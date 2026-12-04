@@ -27,7 +27,8 @@
 //   stone     with `dropStone` above 0 (the setting's default 64): of each stone-like kind (cobblestone, dirt,
 //             gravel, andesite, ...) that many kept and the rest dropped, after every step above (what the stash step
 //             already does in a job with no chest and no box, there keeping 16); never at home with chests, never
-//             what a `!get` job of the last hour was getting
+//             what a `!get` job of the last hour was getting, never what a job wants (a build that can still go on:
+//             its items and scaffold kinds)
 //
 // At home with chests (and `autoUnload` on) the unload is the step for the loot, the junk, the stone and the spare
 // empty boxes (tasks/process/unload.ts: the chore's trigger counts free slots too); the plan there merges and moves
@@ -109,7 +110,10 @@ export interface RoomOptions {
   maxStack?: (name: string) => number;
   /** `keepMobGear`: mob gear is never junk. */
   keepMobGear?: boolean;
-  /** never junk: what a running job wants (a build's bill, a `!get`'s item). */
+  /**
+   * never junk: what a running job wants (a build's bill, a `!get`'s item). Track B29: nor dropped as stone; a build
+   * stopped with cells left to do wants its items and scaffold kinds too (tasks/process/build.ts buildStockOf).
+   */
   wanted?: ReadonlySet<string>;
 }
 
@@ -290,7 +294,8 @@ export function planRoom(slots: readonly RoomSlot[], opts: RoomOptions = {}): Ro
   const stoneKeep = opts.stoneKeep ?? 0;
   if (need() && !opts.home && !skip.has('stone')) {
     if (stoneKeep > 0) {
-      const kinds = STONE_LIKE.filter((name) => !opts.protect?.has(name)).map((name) => {
+      // (Track B29: nor what a job wants: `wanted`, a build's items and scaffold kinds while it can go on)
+      const kinds = STONE_LIKE.filter((name) => !opts.protect?.has(name) && !opts.wanted?.has(name)).map((name) => {
         const mine = [...inv.values()].filter((s) => s.name === name);
         const have = mine.reduce((a, s) => a + s.count, 0);
         const after = Math.ceil(Math.min(have, stoneKeep) / maxOf(name));

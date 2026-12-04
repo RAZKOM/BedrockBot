@@ -134,6 +134,9 @@ describe.skipIf(!RUN)('@bds build: a build never starves (decision 0154 addendum
     await fresh(b, [['cooked_beef', 32], ['stone', 384]], [['stone_pickaxe', 1], ['dirt', 16], ['stone', 192], ['cooked_beef', 2], ...TOOLS.slice(0, 28).map((t): [string, number] => [t, 1])]);
     b.settings.set('foodStock', 5);
     const site = { x: L.home.x + 80, z: L.home.z };
+    // (the bot by the site while it is cleared: a server with the default tick distance loads only the chunks within 4
+    // of a player)
+    await teleport(b, centre({ x: site.x + 6, y: F, z: site.z + 12 }));
     await clearArea(b.truth, { x: site.x + 6, z: site.z + 12 }, 16, 6);
     await teleport(b, centre({ x: site.x - 3, y: F, z: site.z - 3 }));
     await sleep(1500);

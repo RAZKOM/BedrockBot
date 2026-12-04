@@ -33,7 +33,7 @@
 // build places) and says so when nothing makes room; `fetch skip missing` builds without what cannot be got.
 import type { ChatLine } from './text.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildBoxes, setBuildKeeps, setBuildKinds, setBuildNeed, type BuildEnd, type BuildKinds } from '../tasks/process/build.ts';
+import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildBoxes, setBuildKeeps, setBuildKinds, setBuildNeed, setBuildStock, type BuildEnd, type BuildKinds } from '../tasks/process/build.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
 import { fillAtWorldWater } from '../skills/build/bucket.ts';
@@ -41,11 +41,11 @@ import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, can
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { hasDrain } from '../skills/build/drain.ts'; // Track B19
-import { BuildJob, buildCells, changedNote, layersNote, sectionsOf, type JobDeps, type Survey } from '../skills/build/job.ts';
+import { BuildJob, buildCells, changedNote, layersNote, sectionsOf, type JobDeps, type RoundAsk, type RoundLeft, type Survey } from '../skills/build/job.ts';
 import { columnsOf, comeDown, Keeper, waterDrop, WATER_DROP_HEALTH } from '../skills/build/descent.ts'; // Track B22
 import { waterWorks } from '../world/dimension.ts'; // Track B22
 import { melts } from '../skills/build/melt.ts'; // Track B17
-import { looseOnlyItems, materialsLine, materialsOf, usable, type Materials } from '../skills/build/materials.ts';
+import { looseOnlyItems, materialsLine, materialsOf, reserveWithout, usable, type Materials } from '../skills/build/materials.ts';
 import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
 import { cannotLine, endLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll, type EndPart } from '../skills/build/reply.ts'; // Track B5
 import { BuildProgress, buildProgressFile, fileHash, loadProgress, type ProgressData } from '../skills/build/progress.ts';
@@ -394,6 +394,23 @@ export function kindsOf(materials: Readonly<Record<string, number>>): { boxes: s
   const all = Object.keys(materials).filter((k) => (materials[k] ?? 0) > 0);
   // (Track B16: and the items that count only while carried loose: the unload never stores them)
   return { boxes: all.filter((k) => isShulkerBox(k)), items: all.filter((k) => !isShulkerBox(k)).map((k) => k.replace(/\/\d+$/, '')), loose: looseOnlyItems(materials) };
+}
+
+/** Track B29: what a bill is of: blocks and scaffold, and the scaffold's kind and the kinds that are none (a round's). */
+type ScaffoldAsk = Pick<RoundAsk, 'materials' | 'scaffoldPeak' | 'scaffoldKind' | 'scaffoldOff'>;
+
+/**
+ * Track B29 (decision 0167 addendum 4): what a round's asks left for a later round to keep room free, for its log line
+ * (empty when the room rule left nothing out): `; left 5 slots free for the kinds the next sections run out of (dirt,
+ * oak_planks) and a take: 192 cobblestone, 64 light_gray_terracotta wait for a later round`.
+ */
+export function roundLeftText(l: RoundLeft | undefined): string {
+  if (!l) return '';
+  const parts = Object.entries(l.out).map(([k, v]) => `${v} ${k}`);
+  if (l.scaffold > 0) parts.push(`${l.scaffold} scaffold blocks`);
+  if (!parts.length) return '';
+  const open = l.open.length > 6 ? `${l.open.slice(0, 6).join(', ')} and ${l.open.length - 6} more` : l.open.join(', ');
+  return `; left ${l.free} slots free for the kinds the next sections run out of${open ? ` (${open})` : ''} and a take: ${parts.join(', ')} wait for a later round`;
 }
 
 /**
@@ -981,6 +998,18 @@ export class BuildController {
     return { ...k, boxes: join(k.boxes, r.kinds.boxes), items: join(k.items, r.kinds.items), loose: join(k.loose, r.kinds.loose) };
   }
 
+  /**
+   * Track B29 (decision 0167 addendum 4): what a build that exists keeps from the home chores' throws (tasks/process/build.ts
+   * buildStockOf): its items, and with the scaffold on the throwaway kinds its scaffold is made of. While it runs, while
+   * it is stopped with cells left (a resume goes on with what is carried), while a refused fetch build is kept; none once
+   * it is done or another build replaced it.
+   */
+  stockKinds(): string[] {
+    const k = this.buildKinds();
+    if (k.items.length === 0 && k.boxes.length === 0) return [];
+    return [...new Set([...k.items, ...(this.h.scaffold() ? THROWAWAY_BLOCKS : [])])];
+  }
+
   /** Track B16: a fetch build refused after its plan: its kinds and when (buildKinds). */
   private refusedBuild: { kinds: BuildKinds; at: number; label: string } | undefined;
 
@@ -1125,6 +1154,18 @@ export class BuildController {
   }
 
   /**
+   * Track B29 (decision 0167 addendum 4): a fetch round's asks (BuildJob.roundNeed with RoundRoom). Its slots: the free
+   * slots now, where every carried stack holds its slot (freeSlots counts the throwaway kinds' as free, and roundNeed counts
+   * what is had of a kind as there already: a map art's carried cobblestone and dirt were counted twice), the slots it may
+   * park and its share of the boxes' room, less the food's. The asks leave SLOT_MARGIN free, or a slot for each kind the
+   * next sections need and the asks leave short and the take's (HOME_TAKE_FREE), and the scaffold's new stacks.
+   */
+  roundAsks(job: BuildJob, boxShare = 0): ReturnType<BuildJob['roundNeed']> {
+    const slots = freeSlotsOf(this.h.slots?.() ?? []) + this.parkable([...Object.keys(job.plan.materials), ...this.looseOnly()]) + boxShare - this.foodSlots();
+    return job.roundNeed(Math.max(0, slots), (it) => this.stackOf(it), { margin: SLOT_MARGIN, keepFree: HOME_TAKE_FREE });
+  }
+
+  /**
    * Track B9 (decision 0134): slots of other items (not the build's: freeSlots counts them as taken) that a fetch round
    * parks in the home chests when short of room: not the kit, the throwaway reserve or a shulker box; at most the home
    * chests' free slots.
@@ -1166,17 +1207,20 @@ export class BuildController {
     }
   }
 
-  private materialsFor(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>): Materials {
+  private materialsFor(plan: ScaffoldAsk): Materials {
     const boxed = this.h.boxed?.bind(this.h);
-    return materialsOf(plan, this.h.inventory, { throwawayMin: this.h.throwawayMin() }, boxed);
+    // (Track B29: the reserve is held by the throwaway kinds the build is not short of)
+    return materialsOf(plan, this.h.inventory, reserveWithout({ throwawayMin: this.h.throwawayMin() }, plan.scaffoldOff), boxed, plan.scaffoldOff);
   }
 
   /** Track B2: the bill of materials of a plan against the inventory, the boxes and the home chests (Track B3: or of a round's need). */
-  billFor(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, m: Materials = this.materialsFor(plan)): Bill {
+  billFor(plan: ScaffoldAsk, m: Materials = this.materialsFor(plan)): Bill {
     const own = billNeeds(plan.materials);
     const need = new Map(own);
-    if (m.scaffoldShort > 0) need.set('cobblestone', (need.get('cobblestone') ?? 0) + m.scaffoldShort);
-    const r = { throwawayMin: this.h.throwawayMin() };
+    // (Track B29: under the kind the round asks its scaffold as, cobblestone unless the build is short of it)
+    const scaffoldKind = plan.scaffoldKind ?? 'cobblestone';
+    if (m.scaffoldShort > 0) need.set(scaffoldKind, (need.get(scaffoldKind) ?? 0) + m.scaffoldShort);
+    const r = reserveWithout({ throwawayMin: this.h.throwawayMin() }, plan.scaffoldOff); // (Track B29)
     const loose = new Map<string, number>();
     const names = new Set<string>(need.keys());
     for (const s of this.h.slots?.().slice(0, 36) ?? []) if (s && s.count > 0) names.add(s.name);
@@ -1201,7 +1245,10 @@ export class BuildController {
     // Track B17 (decision 0146): snowballs are got only with a shovel and snow known near (never the build's own)
     const noSnow = [...need.keys()].some((k) => SNOW_ITEMS.has(k)) ? this.snowWhy(ctx) : undefined;
     // Track B18: what a get of a throwaway kind is for, said with the step
-    const reserveShort = Math.max(0, r.throwawayMin - carriedThrowaway);
+    // (Track B29: what the reserve's kinds carry: a kind the build is short of holds none of it, so a round that brings
+    // the scaffold's kind brings the reserve's share too and the short kind's blocks stay the build's)
+    const reserveKinds = r.throwaway ?? THROWAWAY_BLOCKS;
+    const reserveShort = Math.max(0, r.throwawayMin - reserveKinds.reduce((a, k) => a + this.h.inventory.count(k), 0));
     this.throwawayWhy = m.scaffoldShort > 0 || reserveShort > 0 ? `throwaway blocks: ${carriedThrowaway} carried; ${m.scaffoldShort} short for ${plan.scaffoldPeak} scaffold blocks, ${reserveShort} short of the reserve ${r.throwawayMin}` : undefined;
     const bill = billOf({
       need,
@@ -1212,7 +1259,7 @@ export class BuildController {
       ...(ctx?.recipes ? { recipes: ctx.recipes } : {}),
       ...(ctx?.chain ? { chain: ctx.chain } : {}),
       furnaceNear: ctx?.furnaceNear() ?? false,
-      reserve: { kinds: THROWAWAY_BLOCKS, short: reserveShort },
+      reserve: { kinds: reserveKinds, short: reserveShort },
       silk: carriesSilkTouch(this.h.slots?.().slice(0, 36) ?? []), // Track B11
       ...(noSnow ? { noSnow } : {}), // Track B17
       ...(ctx?.dimension ? { dimension: ctx.dimension() } : {}), // Track B20
@@ -1227,7 +1274,8 @@ export class BuildController {
       }
     }
     // Track B27: the scaffold short (counted under cobblestone above): a round asked for a throwaway kind gets it
-    if (m.scaffoldShort > 0) bill.scaffold = { item: 'cobblestone', short: m.scaffoldShort, kinds: THROWAWAY_BLOCKS };
+    // (Track B29: not the kinds the build is short of: an ask for one of them is the build's own)
+    if (m.scaffoldShort > 0) bill.scaffold = { item: scaffoldKind, short: m.scaffoldShort, kinds: THROWAWAY_BLOCKS.filter((k) => !(plan.scaffoldOff ?? []).includes(k)) };
     return bill;
   }
 
@@ -2289,12 +2337,17 @@ export class BuildController {
    * a full carried box the next sections do not place into the home chests (and the loose build items the stretch does not
    * place into the room that made), a whole carried box that holds nothing the next sections place, then a tool carried
    * twice or more that is worse than the best of its item and has no Mending. What it put away, or undefined.
+   * Track B29 (decision 0167 addendum 4): last, with fewer than UNBOX_MIN free still, the build's own blocks placed latest
+   * (laterSlots; what it parked of them added to `later`): before, such a round stopped with the inventory full of blocks
+   * the build places later.
    */
-  private async makeRoom(job: BuildJob, items: readonly string[], keep: Readonly<Record<string, number>>, cancelled: () => boolean): Promise<string | undefined> {
+  private async makeRoom(job: BuildJob, items: readonly string[], keep: Readonly<Record<string, number>>, cancelled: () => boolean, later?: Record<string, number>): Promise<string | undefined> {
     const bx = this.h.boxes?.();
-    if (!this.h.parkSlots || !bx?.list || (this.h.parkRoom?.() ?? 0) <= 0) return undefined;
+    if (!this.h.parkSlots || (this.h.parkRoom?.() ?? 0) <= 0) return undefined;
     const free = (): number => freeSlotsOf(this.h.slots?.() ?? []);
     if (free() >= UNBOX_FREE) return undefined;
+    // (decision 0167's steps 1 to 3 work with the carried boxes; Track B29's step 4 without them too)
+    if (!bx?.list && (free() >= UNBOX_MIN || this.laterSlots(job, items).length === 0)) return undefined;
     await this.toHomeFor('making room', this.takeChest(items)); // (Track B27: to the chest of what the round is for)
     if (cancelled()) return undefined;
     const soon = job.needNext();
@@ -2305,7 +2358,7 @@ export class BuildController {
     const free0 = free();
     // (a pass of the three kinds after the other; another pass while one made room: a box's stacks need 2 free slots,
     // which a whole box put away may give)
-    for (let pass = 0; pass < 3 && free() < UNBOX_FREE && !cancelled(); pass++) {
+    for (let pass = 0; bx?.list && pass < 3 && free() < UNBOX_FREE && !cancelled(); pass++) {
       const f0 = free();
       // 1. the stacks of a full box the next sections do not place (a stack or more a visit: two slots stay free)
       if (bx.unbox) {
@@ -2367,8 +2420,46 @@ export class BuildController {
       }
       if (free() <= f0) break;
     }
+    // 4. Track B29: still short of a take's room: the build's own blocks placed latest, as few slots as get UNBOX_MIN free
+    if (free() < UNBOX_MIN && !cancelled()) {
+      const pick = this.laterSlots(job, items).slice(0, UNBOX_MIN - free());
+      if (pick.length) {
+        const p = await this.h.parkSlots(pick, cancelled);
+        const put = Object.entries(p.parked).filter(([, v]) => v > 0);
+        for (const [k, v] of put) if (later) later[k] = (later[k] ?? 0) + v;
+        if (put.length) done.push(`${put.map(([k, v]) => `${v} ${k}`).join(', ')} (placed later; a later round brings them back)`);
+      }
+    }
     if (!done.length) return undefined;
     return `made room at home: put ${done.join(', ')} into the chests (${free0} -> ${free()} free slots)`;
+  }
+
+  /**
+   * Track B29 (decision 0167 addendum 4): the slots of the build's own blocks a round with no room may park, the blocks
+   * placed latest first (BuildJob.nextUse; one placed no more before any): never a kind the round is for, the next cell's,
+   * a loose-only item, a kept slot, a box or the kit; a throwaway kind last, and only what is carried of the throwaway
+   * kinds beyond the running section's scaffold and the reserve.
+   */
+  laterSlots(job: BuildJob, items: readonly string[]): number[] {
+    const slots = (this.h.slots?.() ?? []).slice(0, 36);
+    const use = job.nextUse();
+    const own = new Set(kindsOf(job.plan.materials).items);
+    const skip = new Set<string>([...items, ...this.looseOnly()]);
+    const next = job.nextItem();
+    if (next) skip.add(next);
+    const kept = this.keptNow();
+    let spare = THROWAWAY_BLOCKS.reduce((n, k) => n + this.h.inventory.count(k), 0) - this.h.throwawayMin() - job.scaffoldsLeft();
+    const cand = slots.flatMap((s, i) => (s && s.count > 0 && own.has(s.name) && !skip.has(s.name) && !kept.has(i) && !isShulkerBox(s.name) && !(this.h.kit?.(s.name) ?? false) ? [{ i, count: s.count, at: use.get(s.name) ?? Infinity, low: THROWAWAY_BLOCKS.includes(s.name) }] : []));
+    cand.sort((a, b) => Number(a.low) - Number(b.low) || b.at - a.at || a.count - b.count);
+    const out: number[] = [];
+    for (const c of cand) {
+      if (c.low) {
+        if (c.count > spare) continue;
+        spare -= c.count;
+      }
+      out.push(c.i);
+    }
+    return out;
   }
 
   /** decision 0167: the build's own items (every section's), loose ones of which a round may stow. */
@@ -2954,8 +3045,9 @@ export class BuildController {
         // spare box the rounds ended at 1 free slot and the house stopped at 5 955 of 9 573. The ones the round does not
         // name are parked by deadWeight and give their slots to the next round.)
         // (decision 0154 addendum: a slot kept for the food the round takes at home, when it will take some)
-        const need = job.roundNeed(Math.max(0, this.freeSlots([]) + this.parkable([...Object.keys(job.plan.materials), ...this.looseOnly()]) + boxShare - this.foodSlots()), (it) => this.stackOf(it));
-        this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} (out of ${[...new Set(end.items)].join(', ')}${end.room ? ', for room' : ''}): ${Object.entries(need.materials).map(([k, v]) => `${v} ${k}`).join(', ')}, scaffolds ${need.scaffoldPeak}${boxRoom ? ` (with ${boxRoom} free slots in my boxes)` : ''}; ${free0} free slots`);
+        // (Track B29, decision 0167 addendum 4: the asks leave room for the kinds the next sections run out of: roundAsks)
+        const need = this.roundAsks(job, boxShare);
+        this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} (out of ${[...new Set(end.items)].join(', ')}${end.room ? ', for room' : ''}): ${Object.entries(need.materials).map(([k, v]) => `${v} ${k}`).join(', ')}, scaffolds ${need.scaffoldPeak}${boxRoom ? ` (with ${boxRoom} free slots in my boxes)` : ''}; ${free0} free slots${roundLeftText(need.left)}`);
         let stopped = await this.fetchLoop(run.ctx.line, f, () => this.billFor(need));
         // Track B10 (decision 0135): a round with nothing to do for items the boxes hold takes them out itself
         // (Track B15: not a round for room that made none: no box opens with too few free slots, its stop says why below)
@@ -2974,7 +3066,10 @@ export class BuildController {
         if (!run.cancelled && stopped !== 'cancelled' && free1 < UNBOX_MIN && ((!stopped && end.room) || stopped?.includes('inventory is full'))) {
           // (the round's process stays: a stop or a death during it ends the round as during its steps)
           if (!f.cancelled) this.fetching = f;
-          const made = await this.makeRoom(job, end.items, need.materials, () => run.cancelled || f.cancelled);
+          const later: Record<string, number> = {};
+          const made = await this.makeRoom(job, end.items, need.materials, () => run.cancelled || f.cancelled, later);
+          // (Track B29: the build's blocks placed later it parked are not taken back by the round's once more)
+          for (const [k, v] of Object.entries(later)) need.materials[k] = Math.max(0, (need.materials[k] ?? 0) - v);
           if (this.fetching === f) this.fetching = undefined;
           const free2 = freeSlotsOf(this.h.slots?.() ?? []);
           if (made && !run.cancelled) {
@@ -3581,6 +3676,9 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   // a runner with a large build's hooks (the supply looked up when it is used, as in runnerDeps)
   const withHooks = (hooks: RunnerHooks): RunnerDeps => {
     const o: RunnerDeps = { ...runnerDeps, ...hooks };
+    // Track B29: in a job the reserve is held by the throwaway kinds the build is not short of (surplus under 0)
+    const sur = hooks.scaffoldSurplus;
+    if (sur) o.reserve = () => reserveWithout(runnerDeps.reserve(), THROWAWAY_BLOCKS.filter((k) => (sur(k) ?? 0) < 0));
     Object.defineProperty(o, 'supply', { get: () => runnerDeps.supply, enumerable: true });
     return o;
   };
@@ -3830,6 +3928,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   setBuildKeeps(d.task, () => c.keeps()); // Track B6: never unloaded for a take's room while the build runs
   setBuildBoxes(d.task, () => c.boxKinds()); // Track B9: the room chore never fills a box the build places
   setBuildKinds(d.task, () => c.buildKinds()); // Track B15: nor the home logistics, and a build's items stay loose
+  setBuildStock(d.task, () => c.stockKinds()); // Track B29: nor junk, nor thrown as stone, while the build can go on
   setBuildNeed(d.task, () => c.needAhead()); // Track B15: a craft's planks are no planks the build still places
   skills.nav.setBuildKept(() => c.keptCells()); // Track B15: no walk, mine, farm or dig-out breaks a placed cell of the build
   skills.perch = () => c.perched(); // Track B3: on a build's column the guard strikes without a step (decision 0051's rule)

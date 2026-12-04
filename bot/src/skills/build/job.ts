@@ -63,6 +63,47 @@ export const AGAIN_ROUNDS = 3;
 export const KEPT_AHEAD_SECTIONS = 2;
 export const KEPT_AHEAD_MAX = 128;
 
+/**
+ * Track B29: the room a fetch round leaves beside its asks (BuildJob.roundNeed's `room`). After the take the free slots
+ * are at least `margin`, and at least one for each kind the next sections need that is not carried enough to finish
+ * them, plus `keepFree` (the slot a take keeps): when such a kind runs out, its round has a slot to bring it into.
+ */
+export interface RoundRoom {
+  /** Free slots a round leaves at least (the controller's SLOT_MARGIN: the pickups, a tool, food). */
+  margin: number;
+  /** Slots a take keeps free (bill.ts HOME_TAKE_FREE). */
+  keepFree: number;
+}
+
+/**
+ * Track B29: a fetch round's asks (BuildJob.roundNeed): the blocks and the scaffold, the kind the scaffold is asked under
+ * and the throwaway kinds whose carried blocks are no scaffold (only when not cobblestone and none), what the room rule
+ * left out.
+ */
+export type RoundAsk = Pick<Plan, 'materials' | 'scaffoldPeak'> & { left?: RoundLeft; scaffoldKind?: string; scaffoldOff?: string[] };
+
+/** Track B29: what the rule of RoundRoom kept out of a round (BuildJob.roundNeed with `room`). */
+export interface RoundLeft {
+  /** The free slots the asks leave (the scaffold's stacks taken off): the margin, or one a kind of `open` and the take's. */
+  free: number;
+  /** The kinds the next sections need that the round leaves not carried enough (each has a slot for when it runs out). */
+  open: string[];
+  /** What the asks would hold more with the inventory filled to the margin, by item, the scaffold blocks under `scaffold`. */
+  out: Record<string, number>;
+  scaffold: number;
+}
+
+/** Track B29: the largest x in [lo, hi] with `ok(x)` for `ok` true up to some x and false after it; lo - 1 when none. */
+function largest(lo: number, hi: number, ok: (x: number) => boolean): number {
+  if (hi < lo || !ok(lo)) return lo - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (ok(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
 export interface JobSection {
   spec: BuildSpec;
   area: Area;
@@ -864,9 +905,43 @@ export class BuildJob implements BuildWork {
    * boxes' room, with the slots of build items carried counted as taken), one slot more for each kind not had; a round
    * with no room at all still asks one stack of the next kind.
    */
-  roundNeed(slots: number, stack: (item: string) => number): Pick<Plan, 'materials' | 'scaffoldPeak'> {
+  roundNeed(slots: number, stack: (item: string) => number, room?: RoundRoom): RoundAsk {
     const out: Record<string, number> = {};
     let used = 0;
+    const heldOf = (it: string): number => Math.max(0, this.d.have?.(it) ?? 0);
+    // Track B29 (decision 0167 addendum 4): with `room`, what the next sections need, by kind (the reserve's open kinds)
+    const horizon = room ? this.nextCounts() : undefined;
+    const scaffoldStack = Math.max(1, stack(THROWAWAY_BLOCKS[0]!));
+    // Track B29: the kind the scaffold is asked under and the kinds that are no scaffold (the build's own, short)
+    const kinds = this.d.have ? this.scaffoldKinds() : undefined;
+    const off = new Set(kinds?.off ?? []);
+    const offHeld = [...off].reduce((n, k) => n + heldOf(k), 0);
+    // Track B29: the stacks the round's scaffold adds: the scaffold blocks less the throwaway blocks had beyond what the
+    // build's own asks of those kinds use (as the bill counts its scaffold short: materials.ts materialsOf)
+    const scaffoldStacks = (o: (k: string) => number, sc: number): number => {
+      if (sc <= 0) return 0;
+      const own = THROWAWAY_BLOCKS.reduce((n, k) => n + (off.has(k) ? 0 : Math.min(o(k), heldOf(k))), 0);
+      const spare = Math.max(0, (this.d.scaffoldHave?.() ?? 0) - offHeld - own);
+      return Math.ceil(Math.max(0, sc - spare) / scaffoldStack);
+    };
+    // Track B29: the slots the round leaves free beside its asks: the margin, or a slot for each kind the next sections
+    // need that the asks leave short of them and the take's, at most half the round's slots (with more kinds open than
+    // that no reserve gives each its slot: the asks, the kinds that run out soonest, keep the other half); and the
+    // scaffold's stacks (`it` at `v`: an ask being tried)
+    const half = Math.floor(slots / 2);
+    const reserve = (sc: number, it?: string, v = 0): number => {
+      if (!room || !horizon) return 0;
+      const o = (k: string): number => (k === it ? v : (out[k] ?? 0));
+      let open = 0;
+      for (const [k, n] of horizon) if (Math.max(heldOf(k), o(k)) < n) open++;
+      return Math.max(room.margin, Math.min(open + room.keepFree, half)) + scaffoldStacks(o, sc);
+    };
+    const now = this.runner?.remainingNeed();
+    // Track B18 (decision 0147): a running section whose steps left place no scaffold asks none (16 at least while it
+    // places some). On the Realm a round for 2 campfires in a section of peak 0 asked 16 and ran `!get cobblestone 20`
+    // near home before its craft (the scaffold short and the throwaway reserve's)
+    let scaffolds = now && now.scaffolds <= 0 ? 0 : Math.max(now?.scaffolds ?? 0, 16);
+    if (!this.runner && this.sections[this.index]) scaffolds = Math.max(scaffolds, 24);
     // Track B10 (decision 0135): a kind not had kept one slot more (the stack a craft or a take passes through).
     // Track B13 (decision 0138): one such slot a round, not one a kind: the kinds pass through the same free slots one
     // take after the other and end in the boxes, a slot each. A slot a kind halved the kinds a furnished stretch's round
@@ -875,30 +950,42 @@ export class BuildJob implements BuildWork {
     let transit = false;
     const add = (it: string, n: number, force = false): number => {
       const st = Math.max(1, stack(it));
-      const held = Math.max(0, this.d.have?.(it) ?? 0);
+      const held = heldOf(it);
       const cost = (m: number) => Math.max(0, Math.ceil(m / st) - Math.ceil(held / st));
       const cur = out[it] ?? 0;
       const keep = !transit && cur + n > held ? 1 : 0;
       // (the most of it the slots left hold: the stacks it has, the ones it may add, less what is asked already)
-      const room = force ? st + held - cur : (Math.ceil(Math.max(held, cur) / st) + Math.max(0, slots - used - keep)) * st - cur;
-      const a = Math.min(n, Math.max(0, room));
+      const most = force ? st + held - cur : (Math.ceil(Math.max(held, cur) / st) + Math.max(0, slots - used - keep)) * st - cur;
+      let a = Math.min(n, Math.max(0, most));
+      if (a > 0 && room && !force) {
+        // Track B29: no more than leaves the reserve free (an ask that takes no slot more, what is had of a kind, always
+        // fits); the amount that finishes the kind for the next sections closes one of its slots, so the two sides of it
+        // are searched apart (on each side the slots taken only grow)
+        const r0 = reserve(scaffolds);
+        const fits = (x: number): boolean => {
+          const more = cost(cur + x) - cost(cur) + (cur + x > held ? keep : 0);
+          const r = reserve(scaffolds, it, cur + x);
+          return (more <= 0 && r <= r0) || used + more + r <= slots;
+        };
+        const close = (horizon?.get(it) ?? Infinity) - cur;
+        let best = largest(1, Math.min(a, close - 1), fits);
+        // (`largest` answers lo - 1 when none from lo fits: here a value of the side below, not checked)
+        const done = close >= 1 && close <= a ? largest(close, a, fits) : 0;
+        if (done >= close) best = Math.max(best, done);
+        a = Math.max(0, best);
+      }
       if (a <= 0) return 0;
       used += cost(cur + a) - cost(cur) + (cur + a > held ? keep : 0);
       if (cur + a > held) transit = true;
       out[it] = cur + a;
       return a;
     };
-    const now = this.runner?.remainingNeed();
     // the scaffold tool first (it broke; one slot each), when the round can get it
     const tool = now?.tool;
     if (tool && (this.d.canFetch?.([tool.item]) ?? false)) {
       out[tool.item] = tool.n;
       used += tool.n;
     }
-    // Track B18 (decision 0147): a running section whose steps left place no scaffold asks none (16 at least while it
-    // places some). On the Realm a round for 2 campfires in a section of peak 0 asked 16 and ran `!get cobblestone 20`
-    // near home before its craft (the scaffold short and the throwaway reserve's)
-    let scaffolds = now && now.scaffolds <= 0 ? 0 : Math.max(now?.scaffolds ?? 0, 16);
     // Track B10 (decision 0135): the cells in build order until the room runs out (on the Realm a round sized to the
     // whole section asked about 25 kinds, thousands of blocks, of a kit leaving about 15 slots, and stuck on a bring)
     const seq = now?.seq ?? [...(this.sections[this.index]?.items ?? new Map<string, number>())].map(([item, n]) => ({ item, n }));
@@ -926,10 +1013,88 @@ export class BuildJob implements BuildWork {
     // (no stack is filled up from later cells: what a round brings is the prefix the runner places before it runs out
     // again, so nothing of it is left over to fill the boxes; filled up, a test kit of 17 slots stuck in round 8)
     if (short !== undefined && !got && !tool) add(short, (now?.items ?? this.sections[this.index]?.items)?.get(short) ?? 1, true);
-    if (short === undefined) this.roundAhead(add);
-    if (!this.runner && this.sections[this.index]) scaffolds = Math.max(scaffolds, 24);
-    if (scaffolds > 0) scaffolds += this.keptAhead(now?.kept ?? 0, slots, stack);
-    return { materials: out, scaffoldPeak: scaffolds };
+    // (Track B29: with `room` a kind carried in plenty for the next sections is not topped up for the ones after them)
+    if (short === undefined) this.roundAhead(add, room ? (it) => heldOf(it) > 0 && heldOf(it) >= (horizon?.get(it) ?? 0) : undefined);
+    if (scaffolds > 0) {
+      const ahead = this.keptAhead(now?.kept ?? 0, slots, stack);
+      // (Track B29: with `room`, as far as the reserve leaves stacks for it)
+      scaffolds += room ? Math.max(0, largest(0, ahead, (x) => used + reserve(scaffolds + x) <= slots)) : ahead;
+    }
+    // (Track B29: the scaffold's kind and the kinds that are no scaffold, when not cobblestone and none: the bill's)
+    const sk = kinds && (kinds.off.length > 0 || (scaffolds > 0 && kinds.ask !== THROWAWAY_BLOCKS[0])) ? { scaffoldKind: kinds.ask, scaffoldOff: kinds.off } : {};
+    if (!room || !horizon) return { materials: out, scaffoldPeak: scaffolds, ...sk };
+    return { materials: out, scaffoldPeak: scaffolds, ...sk, left: this.roundLeft(slots, stack, room, out, scaffolds, used + scaffoldStacks((k) => out[k] ?? 0, scaffolds), horizon) };
+  }
+
+  /**
+   * Track B29: what the rule of RoundRoom kept out of a round: against the asks with the inventory filled to the margin
+   * (roundNeed without `room`), what it leaves for a later round, the kinds of the next sections it leaves short and the
+   * slots its asks leave free.
+   */
+  private roundLeft(slots: number, stack: (item: string) => number, room: RoundRoom, out: Readonly<Record<string, number>>, scaffolds: number, taken: number, horizon: ReadonlyMap<string, number>): RoundLeft {
+    const heldOf = (it: string): number => Math.max(0, this.d.have?.(it) ?? 0);
+    const full = this.roundNeed(Math.max(0, slots - room.margin), stack);
+    const left: Record<string, number> = {};
+    for (const [k, n] of Object.entries(full.materials)) if (n > (out[k] ?? 0)) left[k] = n - (out[k] ?? 0);
+    const open = [...horizon].filter(([k, n]) => Math.max(heldOf(k), out[k] ?? 0) < n).map(([k]) => k);
+    return { free: Math.max(0, slots - taken), open, out: left, scaffold: Math.max(0, full.scaffoldPeak - scaffolds) };
+  }
+
+  /** Track B29: the throwaway kinds' surplus, a second at most old (scaffoldSurplus). */
+  private surplusCache: { at: number; runner: object | undefined; of: Map<string, number | undefined> } | undefined;
+
+  /**
+   * Track B29 (decision 0167 addendum 4): of a throwaway kind the rest of the build places (the running section's steps
+   * left and every section after it), what is had of it (carried beyond the reserve, boxed) and loose at home beyond that
+   * need and the scaffold's use (the running section's at once and the kept columns of the next sections, as a round
+   * asks). Undefined for a kind the rest of the build does not place, and without the home chests' counts (a build with
+   * no fetch, or no take from home: nothing tells what can still be had). On the live map art the pillars took the dirt
+   * the art needs (222 on its bill, 9 carried, 244 at home) while 5 454 cobblestone at home lay beyond its bill: every
+   * pillar left the next round `out of dirt`.
+   */
+  scaffoldSurplus(kind: string): number | undefined {
+    if (!this.d.have || !this.d.homeLoose) return undefined;
+    const t = Date.now();
+    if (!this.surplusCache || this.surplusCache.runner !== this.runner || t - this.surplusCache.at > 1000) {
+      const need = this.needAhead();
+      const home = this.d.homeLoose();
+      const now = this.runner?.remainingNeed();
+      const per = this.keptSeen.sections > 0 ? this.keptSeen.blocks / this.keptSeen.sections : (now?.kept ?? 0);
+      const use = (now ? Math.max(0, now.scaffolds) : 0) + Math.min(KEPT_AHEAD_MAX, Math.ceil(per * KEPT_AHEAD_SECTIONS));
+      const of = new Map<string, number | undefined>();
+      for (const k of THROWAWAY_BLOCKS) {
+        const n = need.get(k) ?? 0;
+        of.set(k, n > 0 ? Math.max(0, this.d.have(k)) + (home.get(k) ?? 0) - n - use : undefined);
+      }
+      this.surplusCache = { at: t, runner: this.runner, of };
+    }
+    return this.surplusCache.of.get(kind);
+  }
+
+  /**
+   * Track B29: the kind a round asks its scaffold blocks under and the throwaway kinds that are no scaffold (`off`: a
+   * surplus under 0, the build's own). Cobblestone, as before, unless the build is short of it; then the kind the home
+   * chests hold the most of beyond the build's need. When no kind the build is not short of can be had, the rule is
+   * off (`on` false, no kind off): cobblestone, as before.
+   */
+  scaffoldKinds(): { ask: string; off: string[]; on: boolean } {
+    const cob = THROWAWAY_BLOCKS[0]!;
+    const s = THROWAWAY_BLOCKS.map((k) => ({ k, v: this.scaffoldSurplus(k) }));
+    const off = s.filter((x) => x.v !== undefined && x.v < 0).map((x) => x.k);
+    if (!off.includes(cob)) return { ask: cob, off, on: true };
+    // (beyond the build's need at home: all of a kind the build does not place)
+    const home = this.d.homeLoose?.();
+    const best = s
+      .filter((x) => !off.includes(x.k))
+      .map((x) => ({ k: x.k, n: x.v ?? home?.get(x.k) ?? 0 }))
+      .filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n)[0];
+    return best ? { ask: best.k, off, on: true } : { ask: cob, off: [], on: false };
+  }
+
+  /** Track B29: the surplus the runner ranks its scaffold kinds by (RunnerDeps.scaffoldSurplus), while the rule is on. */
+  private scaffoldRank(kind: string): number | undefined {
+    return this.scaffoldKinds().on ? this.scaffoldSurplus(kind) : undefined;
   }
 
   /**
@@ -953,7 +1118,7 @@ export class BuildJob implements BuildWork {
    * of 1 039 to do) each sent the bot home 230 blocks for one or a few blocks (`fetch round 2 ... : 1
    * light_gray_terracotta`) while the barrels held thousands of each: 26 cells placed in 37 minutes.
    */
-  private roundAhead(add: (item: string, n: number) => number): void {
+  private roundAhead(add: (item: string, n: number) => number, plenty?: (item: string) => boolean): void {
     const loose = this.d.homeLoose?.();
     if (!loose?.size) return;
     const taken = new Map<string, number>();
@@ -961,7 +1126,7 @@ export class BuildJob implements BuildWork {
       const sec = this.sections[i]!;
       if (sec.cleanup) continue;
       for (const [item, n] of sec.items) {
-        if (unboxable(item)) continue;
+        if (unboxable(item) || plenty?.(item)) continue;
         const want = Math.min(n, (loose.get(item) ?? 0) - (taken.get(item) ?? 0));
         if (want <= 0) continue;
         const a = add(item, want);
@@ -1008,15 +1173,49 @@ export class BuildJob implements BuildWork {
    * round that makes room at home never puts away out of a carried box.
    */
   needNext(): Set<string> {
-    const out = new Set<string>(this.runner?.remainingNeed().items.keys() ?? []);
+    return new Set(this.nextCounts().keys());
+  }
+
+  /**
+   * Track B29 (decision 0167 addendum 4): what the next sections place (as needNext: the running section's steps left and
+   * the section after it, the next two before a section runs), by item: the horizon a fetch round leaves room for.
+   */
+  nextCounts(): Map<string, number> {
+    const out = new Map<string, number>(this.runner?.remainingNeed().items ?? []);
     let n = 0;
     for (let i = this.runner ? this.index + 1 : this.index; i < this.sections.length && n < 2; i++) {
       const s = this.sections[i]!;
       if (s.cleanup) continue;
-      for (const k of s.items.keys()) out.add(k);
+      for (const [k, c] of s.items) out.set(k, (out.get(k) ?? 0) + c);
       if (++n >= (this.runner ? 1 : 2)) break;
     }
     return out;
+  }
+
+  /**
+   * Track B29 (decision 0167 addendum 4): where each kind the build still places is placed next, in cells from now (the
+   * running section's steps in order; a later section's kinds at its start): a round with no slot for what it is out of
+   * parks the kinds placed latest first.
+   */
+  nextUse(): Map<string, number> {
+    const out = new Map<string, number>();
+    let at = 0;
+    for (const e of this.runner?.remainingNeed().seq ?? []) {
+      if (!out.has(e.item)) out.set(e.item, at);
+      at += e.n;
+    }
+    for (let i = this.runner ? this.index + 1 : this.index; i < this.sections.length; i++) {
+      const s = this.sections[i]!;
+      if (s.cleanup) continue;
+      for (const k of s.items.keys()) if (!out.has(k)) out.set(k, at);
+      for (const c of s.items.values()) at += c;
+    }
+    return out;
+  }
+
+  /** Track B29: the scaffold blocks the running section's steps left need at once (0 between sections). */
+  scaffoldsLeft(): number {
+    return Math.max(0, this.runner?.remainingNeed().scaffolds ?? 0);
   }
 
   /** Track B13: the kind the running section's next cell places (undefined between sections). */
@@ -1031,7 +1230,10 @@ export class BuildJob implements BuildWork {
     const short = Object.entries(plan.materials)
       .filter(([it]) => this.d.have!(it) <= 0 && !unboxable(it))
       .map(([it]) => it);
-    if (plan.scaffoldPeak > 0 && (this.d.scaffoldHave?.() ?? Infinity) < plan.scaffoldPeak) short.push('cobblestone');
+    // (Track B29: the carried blocks of a kind the build is short of are no scaffold, and the scaffold is asked as its kind)
+    const sk = this.scaffoldKinds();
+    const have = (this.d.scaffoldHave?.() ?? Infinity) - sk.off.reduce((n, k) => n + Math.max(0, this.d.have!(k)), 0);
+    if (plan.scaffoldPeak > 0 && have < plan.scaffoldPeak) short.push(sk.ask);
     return short;
   }
 
@@ -1124,6 +1326,7 @@ export class BuildJob implements BuildWork {
             keptAt: (base, n) => this.keptRun(base, n), // Track B22
             avoid: (c) => this.isBuildCell(c), // Track B4: no box on any cell of the build
             buildItems: () => this.itemsAll(), // Track B11: what of them is loose and not this section's makes room
+            scaffoldSurplus: (k) => this.scaffoldRank(k), // Track B29: no scaffold of a kind the build is short of
             planAgain: () => this.mayPlanAgain(), // Track B11: cut off from the plan's stands
             leftDug: true, // Track B27: what a climb leaves is dug at the end (addLeftOut): a stand may be climbed to
             noWay: this.noWay, // Track B27: walks that found no way from one spot, over every runner of the job

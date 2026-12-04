@@ -175,6 +175,23 @@ export function buildKindsOf(task: object): BuildKinds {
   return buildKinds.get(task)?.() ?? { boxes: [], items: [] };
 }
 
+/** per task, what a build that exists keeps from the home chores' throws (Track B29). */
+const stocks = new WeakMap<object, () => readonly string[]>();
+
+/** register the build's stock (chat/commands-build.ts). */
+export function setBuildStock(task: object, fn: () => readonly string[]): void {
+  stocks.set(task, fn);
+}
+
+/**
+ * Track B29 (decision 0167 addendum 4): a build that exists (running, or stopped with cells left to do)'s items and
+ * scaffold kinds (none without one, or once it is done): never junk, and never thrown as stone by the room chore (with
+ * a map art stopped, the chore threw 473 of the cobblestone it places).
+ */
+export function buildStockOf(task: object): readonly string[] {
+  return stocks.get(task)?.() ?? [];
+}
+
 /** per task, what the running build's cells still to place use, by item. */
 const buildNeeds = new WeakMap<object, () => ReadonlyMap<string, number> | undefined>();
 

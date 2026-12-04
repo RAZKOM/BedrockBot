@@ -36,6 +36,17 @@ export interface ReserveOptions {
   throwaway?: readonly string[];
 }
 
+/**
+ * Track B29 (decision 0167 addendum 4): the reserve held by the throwaway kinds not in `off` (the kinds the build is
+ * short of: what is carried of them is the build's own, so the reserve keeps none of it); `r` itself with none off.
+ */
+export function reserveWithout(r: ReserveOptions, off: readonly string[] | undefined): ReserveOptions {
+  if (!off?.length) return r;
+  const kinds = r.throwaway ?? THROWAWAY_BLOCKS;
+  const keep = kinds.filter((k) => !off.includes(k));
+  return keep.length === kinds.length ? r : { ...r, throwaway: keep };
+}
+
 /** Of `item`, how many the build may use (the throwaway reserve kept). */
 export function usable(inv: InventoryCounts, item: string, r: ReserveOptions): number {
   const kinds = r.throwaway ?? THROWAWAY_BLOCKS;
@@ -61,7 +72,12 @@ export function looseOnlyItems(materials: Readonly<Record<string, number>>): str
   return [...out];
 }
 
-export function materialsOf(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, inv: InventoryCounts, r: ReserveOptions, boxed?: (item: string) => number): Materials {
+/**
+ * The bill of a plan's materials against the inventory and the boxes. Track B29 (decision 0167 addendum 4): `off`, the
+ * throwaway kinds the build is short of (BuildJob.scaffoldKinds): their blocks are no scaffold, so the scaffold short
+ * does not count them.
+ */
+export function materialsOf(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, inv: InventoryCounts, r: ReserveOptions, boxed?: (item: string) => number, off?: readonly string[]): Materials {
   const kinds = r.throwaway ?? THROWAWAY_BLOCKS;
   const lines = Object.entries(plan.materials)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -72,7 +88,11 @@ export function materialsOf(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, inv:
     });
   const throwawayAfter = kinds.reduce((n, k) => n + inv.count(k) + (boxed?.(k) ?? 0), 0) - lines.filter((l) => kinds.includes(l.item)).reduce((n, l) => n + Math.min(l.need, l.have), 0);
   const reserveShort = Math.max(0, r.throwawayMin - throwawayAfter);
-  const scaffoldShort = Math.max(0, plan.scaffoldPeak - Math.max(0, throwawayAfter));
+  const offAfter = (off ?? []).filter((k) => kinds.includes(k)).reduce((n, k) => {
+    const l = lines.find((x) => x.item === k);
+    return n + inv.count(k) + (boxed?.(k) ?? 0) - (l ? Math.min(l.need, l.have) : 0);
+  }, 0);
+  const scaffoldShort = Math.max(0, plan.scaffoldPeak - Math.max(0, throwawayAfter - Math.max(0, offAfter)));
   return { lines, reserveShort, scaffoldShort, ok: lines.every((l) => l.missing === 0) && scaffoldShort === 0 };
 }
 

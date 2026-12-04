@@ -128,6 +128,12 @@ export interface RunnerDeps {
    */
   buildItems?: (() => readonly string[]) | undefined;
   /**
+   * Track B29 (decision 0167 addendum 4): of a throwaway kind the rest of the build places, what is had and at home
+   * beyond the build's need and the scaffold's use (a job: BuildJob.scaffoldSurplus); under 0 the kind is no scaffold.
+   * Undefined (or no hook): a kind the build does not place, or nothing known.
+   */
+  scaffoldSurplus?: ((kind: string) => number | undefined) | undefined;
+  /**
    * Track B11 (decision 0136): the bot is cut off from the plan's stands at `at` (CUT_WALKS walks in a row found no
    * way). True when the caller plans the rest again from where the bot stands (a job: the section, with the scaffold
    * blocks it needs to get in); the run then ends `again`. Without it, or on false, the cells wait.
@@ -326,7 +332,7 @@ export function timeLine(t: Readonly<Record<string, number>>): string {
 }
 
 /** Track B3: what a large build (job.ts) and a build's progress hook into a runner (Track B4: and the cells no box goes on). */
-export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'planAgain' | 'leftDug' | 'noWay' | 'buildBox' | 'down' | 'food'>;
+export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'scaffoldSurplus' | 'planAgain' | 'leftDug' | 'noWay' | 'buildBox' | 'down' | 'food'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
 // (Track B15, decision 0144: `room`: the round is asked for room, not for items: the next block is in a carried box,
@@ -2498,9 +2504,33 @@ export class BuildRunner implements BuildWork {
     // column's cobblestone cell on its top waited `out of cobblestone on the column`, was climbed again 4 times with the
     // dirt still carried, and skipped (with every cell over it)
     const hold = this.columnHold();
-    const held = (k: string): number => ((hold?.get(k) ?? 0) > 0 ? HELD_RANK : 0);
-    const rank = (k: string): number => (this.harvested(k) ? 0 : UNHARVESTED_RANK) + Number(used.has(k)) + held(k);
-    return [...kinds].filter((k) => all || this.d.inventory.count(k) > 0).sort((a, b) => rank(a) - rank(b));
+    // Track B29 (decision 0167 addendum 4): a kind the rest of the build places counts as used, and of the kinds tied
+    // the one with the largest surplus comes first; a kind whose carried and home blocks do not cover the build's need
+    // and the scaffold's use (a surplus under 0) is no scaffold at all. A kind with a surplus that the running column's
+    // cells place ranks after the others only while what is carried of it is fewer than those cells and the column's
+    // blocks (B27's top cell). On the live map art a pillar went up as 15 dirt (dirt 222 on the art's bill, 9 carried,
+    // 244 at home; cobblestone, the column's own kind, 5 454 at home beyond its bill) and every round after it was `out
+    // of dirt`
+    const sur = (k: string): number | undefined => this.d.scaffoldSurplus?.(k);
+    let height = 0; // (the running column's: its pillar step)
+    if (hold)
+      for (let j = Math.min(this.index, this.plan.steps.length - 1); j >= 0; j--) {
+        const s = this.plan.steps[j]!;
+        if (s.op === 'pillar') {
+          height = s.height;
+          break;
+        }
+      }
+    const tight = (k: string): boolean => sur(k) === undefined || this.d.inventory.count(k) < (hold?.get(k) ?? 0) + height;
+    const held = (k: string): number => ((hold?.get(k) ?? 0) > 0 && tight(k) ? HELD_RANK : 0);
+    const carried = (k: string): boolean => this.d.inventory.count(k) > 0;
+    const rank = (k: string): number => (this.harvested(k) ? 0 : UNHARVESTED_RANK) + Number(used.has(k) || (carried(k) && sur(k) !== undefined)) + held(k);
+    // (of the kinds tied the larger surplus first: carried, one the build does not place; not carried (`all`: the kind a
+    // round is asked for), one with a surplus known before one that may be nowhere)
+    const more = (k: string): number => sur(k) ?? (carried(k) ? Infinity : -1);
+    return [...kinds]
+      .filter((k) => (all || this.d.inventory.count(k) > 0) && !((sur(k) ?? 0) < 0))
+      .sort((a, b) => rank(a) - rank(b) || (more(a) === more(b) ? 0 : more(b) > more(a) ? 1 : -1));
   }
 
   /**

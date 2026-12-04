@@ -28,7 +28,13 @@
 //           blocks out, 2 free slots (a job fetched in rounds): every round's trip home goes to that chest, and
 //           `!build status`, read every 250 ms, never says `(paused)` while the build's own trip holds the body
 //           (B27_BEFORE=1: the measure on the old code, its expectations of the fix left out)
-//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status|chestwalk)
+//   nextkinds (Track B29) 13 slots of a fixed load, an art of 6 kinds whose kinds run out one after another, a row of
+//           cells hanging under a bar (columns) and a row of the art's dirt placed after it, carried and home holding
+//           the art's dirt and no more: no stop, every round leaves its free slots, no scaffold block of dirt
+//           (B29_BEFORE=1: every rule as before; B29_BEFORE=scaffold: only the scaffold's kind)
+//   stopchore (Track B29) a build stopped with 9 stacks of cobblestone and 5 of dirt carried and 2 free slots,
+//           dropStone 64: the room chore throws none of the build's blocks (B29_BEFORE=1: as before)
+//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status|chestwalk|nextkinds|stopchore)
 //   BUILD_ROOM_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -39,6 +45,7 @@ import { homeCounts } from '../../src/chat/commands-build.ts';
 import { homeControlOf } from '../../src/chat/commands-home.ts';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { writeSchem, type JavaCell } from '../../src/skills/build/formats/schem.ts';
+import { BuildJob } from '../../src/skills/build/job.ts';
 import { isShulkerBox, shulkerContents } from '../../src/skills/container/chest.ts';
 import { Containers } from '../../src/world/containers.ts';
 import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
@@ -148,16 +155,20 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     if (boxes(b).length <= n0) throw new Error(`the ${colour} box was not picked up`);
   }
   /** Every cell of `cells` at `at` against the world (names only); the rest of the box air. */
-  async function compare(b: BuildBot, size: Vec3, cells: JavaCell[], at: Vec3): Promise<{ diffs: number; compared: number; first: unknown[] }> {
+  // (`strip`: the rows of z one truth call compares; a layer of many kinds in one call is a message the server drops)
+  async function compare(b: BuildBot, size: Vec3, cells: JavaCell[], at: Vec3, strip = size.z): Promise<{ diffs: number; compared: number; first: unknown[] }> {
     const cellAt = new Map(cells.map((x) => [`${x.pos.x},${x.pos.y},${x.pos.z}`, x.java.replace(/\[.*$/, '')] as const));
     let diffs = 0;
     let compared = 0;
     const first: unknown[] = [];
     for (let y = 0; y < size.y; y++) {
-      const d = await b.truth.blocksDiff({ x: at.x, y: at.y + y, z: at.z }, { x: at.x + size.x - 1, y: at.y + y, z: at.z + size.z - 1 }, (p) => cellAt.get(`${p.x - at.x},${p.y - at.y},${p.z - at.z}`) ?? 'air');
-      diffs += d.diffs;
-      compared += d.count;
-      first.push(...d.first.slice(0, 10));
+      for (let z0 = 0; z0 < size.z; z0 += strip) {
+        const z1 = Math.min(size.z, z0 + strip) - 1;
+        const d = await b.truth.blocksDiff({ x: at.x, y: at.y + y, z: at.z + z0 }, { x: at.x + size.x - 1, y: at.y + y, z: at.z + z1 }, (p) => cellAt.get(`${p.x - at.x},${p.y - at.y},${p.z - at.z}`) ?? 'air');
+        diffs += d.diffs;
+        compared += d.count;
+        first.push(...d.first.slice(0, 10));
+      }
     }
     return { diffs, compared, first };
   }
@@ -172,6 +183,12 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     await truthLoaded(b.truth, 'set', [L.chest.x, L.chest.y, L.chest.z, 'chest']);
     await truthLoaded(b.truth, 'container', [L.chest.x, L.chest.y, L.chest.z, 'clear']);
     await b.truth.ok('clear', [b.name]);
+  }
+  // (a site far from home is set and read with the bot by it: a server with the default tick distance loads only the
+  // chunks within 4 of a player)
+  async function clearAt(b: BuildBot, c: { x: number; z: number }, r: number, h: number): Promise<void> {
+    await teleport(b, centre({ x: c.x, y: F, z: c.z }));
+    await clearArea(b.truth, c, r, h);
   }
   const idle = (b: BuildBot, what: string): Promise<true> => until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 120_000, what, 500);
 
@@ -288,7 +305,7 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     const b = bot!;
     const LEN = 112;
     const site = { x: L.home.x + 6, y: F, z: L.home.z + 4 };
-    for (let x = 0; x < LEN + 28; x += 28) await clearArea(b.truth, { x: site.x + x, z: site.z }, 14, 6);
+    for (let x = 0; x < LEN + 28; x += 28) await clearAt(b, { x: site.x + x, z: site.z }, 14, 6);
     await freshSite(b); // (after: the strip's clearing takes the home chest away)
     const cells: JavaCell[] = [];
     for (let x = 0; x < LEN; x++) {
@@ -324,6 +341,7 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
       const end = await until(() => b.said.slice(from).find((x) => (x.startsWith(`build ${label}:`) && !/: (fetching|fetch round \d+: made room)/.test(x)) || /^build: (nothing fetched|fetch for .* stopped)/.test(x)), 1_500_000, 'the end line', 1000);
       await idle(b, 'the build over');
       const s = (Date.now() - t0) / 1000;
+      await teleport(b, centre({ x: site.x + LEN / 2, y: F, z: site.z - 2 }));
       const cmp = await compare(b, size, cells, site);
       const logs = b.logs.slice(logFrom);
       const rounds = logs.filter((l) => /build: fetch round \d+ for .* done in \d+ commands/.test(l));
@@ -347,7 +365,7 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
       b.settings.set('flyMin', flyMin0);
       await b.command('!build stop').catch(() => undefined);
       await idle(b, 'the stop over').catch(() => undefined);
-      for (let x = 0; x < LEN + 28; x += 28) await clearArea(b.truth, { x: site.x + x, z: site.z }, 14, 6).catch(() => undefined);
+      for (let x = 0; x < LEN + 28; x += 28) await clearAt(b, { x: site.x + x, z: site.z }, 14, 6).catch(() => undefined);
     }
   }, 1_800_000);
 
@@ -508,7 +526,7 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
   it.skipIf(!want('status'))('status: `!build status` through a resume that walks home to read the chests: it says the resume and its step, never idle', async () => {
     const b = bot!;
     const site = { x: L.home.x + 56, y: F, z: L.home.z + 4 };
-    await clearArea(b.truth, site, 14, 6);
+    await clearAt(b, site, 14, 6);
     await freshSite(b);
     await b.truth.ok('give', [b.name, 'end_stone', 64]);
     await b.truth.ok('give', [b.name, 'dirt', 16]);
@@ -528,7 +546,12 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     // the end stone it carries gone; a player puts it in the home chest after the last read (the memory: none at home)
     await buildCmd('clear', b.name, 'end_stone');
     await until(() => (b.built.mobility!.world.inventory.count('end_stone') === 0 ? true : undefined), 10_000, 'no end stone carried');
+    // (the bot by the home chest while it is filled and back where it stood: a server with the default tick distance
+    // loads only the chunks within 4 of a player)
+    const stood = b.task.position()!;
+    await teleport(b, centre(L.home));
     await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, 'end_stone', 64, 1]);
+    await teleport(b, stood);
     from = b.said.length;
     const logFrom = b.logs.length;
     // the status as the owner asks it (the chat command) every 2 s, and the controller's line every 250 ms, from the
@@ -602,7 +625,7 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     const before = process.env.B27_BEFORE === '1';
     const LEN = 24;
     const site = { x: L.home.x + 80, y: F, z: L.home.z + 4 };
-    await clearArea(b.truth, { x: site.x + 12, z: site.z }, 14, 6);
+    await clearAt(b, { x: site.x + 12, z: site.z }, 14, 6);
     await freshSite(b);
     const near = { x: L.home.x + 30, y: F, z: L.home.z };
     await truthLoaded(b.truth, 'set', [near.x, near.y, near.z, 'chest']);
@@ -662,6 +685,7 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
       polling = false;
       await poll;
       const s = (Date.now() - t0) / 1000;
+      await teleport(b, centre({ x: site.x + LEN / 2, y: F, z: site.z - 2 }));
       const cmp = await compare(b, size, cells, site);
       const logs = b.logs.slice(logFrom);
       const homeTrips = logs.filter((l) => l.includes('build: trip home for '));
@@ -708,7 +732,227 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
       await b.command('!build stop').catch(() => undefined);
       await idle(b, 'the stop over').catch(() => undefined);
       await truthLoaded(b.truth, 'container', [near.x, near.y, near.z, 'clear']).catch(() => undefined);
-      await clearArea(b.truth, { x: site.x + 12, z: site.z }, 14, 6).catch(() => undefined);
+      await clearAt(b, { x: site.x + 12, z: site.z }, 14, 6).catch(() => undefined);
     }
   }, 1_800_000);
+
+  /**
+   * Track B29: the rules before (B29_BEFORE=1, the measure on the old rules): the round's asks as before (the throwaway
+   * kinds' stacks counted free, no room kept), no build block parked to make room, no stock kept by a stopped build.
+   */
+  const asBefore = (b: BuildBot, only?: 'scaffold'): (() => void) => {
+    interface Old { roundAsks?: unknown; laterSlots?: unknown; stockKinds?: unknown; freeSlots(i: string[]): number; parkable(i: string[]): number; looseOnly(): string[]; foodSlots(): number; stackOf(i: string): number }
+    const c = b.build as unknown as Old;
+    // (the scaffold's kind: B27's rank and cobblestone asked, the build's own kinds counted as scaffold)
+    const kinds0 = Object.getOwnPropertyDescriptor(BuildJob.prototype, 'scaffoldKinds')!;
+    Object.defineProperty(BuildJob.prototype, 'scaffoldKinds', { ...kinds0, value: () => ({ ask: 'cobblestone', off: [], on: false }) });
+    if (!only) {
+      c.roundAsks = (job: { plan: { materials: Record<string, number> }; roundNeed(s: number, st: (i: string) => number): unknown }, boxShare = 0) =>
+        job.roundNeed(Math.max(0, c.freeSlots([]) + c.parkable([...Object.keys(job.plan.materials), ...c.looseOnly()]) + boxShare - c.foodSlots()), (it) => c.stackOf(it));
+      c.laterSlots = () => [];
+      c.stockKinds = () => [];
+    }
+    return () => {
+      Object.defineProperty(BuildJob.prototype, 'scaffoldKinds', kinds0);
+      delete c.roundAsks;
+      delete c.laterSlots;
+      delete c.stockKinds;
+    };
+  };
+  /** B29_BEFORE=1: every rule of B29 as before; B29_BEFORE=scaffold: only the scaffold's kind (point 0). */
+  const beforeMode = (): { before: boolean; only?: 'scaffold' } => (process.env.B29_BEFORE === 'scaffold' ? { before: true, only: 'scaffold' } : { before: process.env.B29_BEFORE === '1' });
+  /** The blocks placed out of the build's cells (scaffold, a pillar's, a support's), by kind, from the place lines. */
+  const scaffoldPlaced = (logs: readonly string[], at: Vec3, cells: readonly JavaCell[]): Record<string, number> => {
+    const own = new Set(cells.map((x) => `${x.pos.x},${x.pos.y},${x.pos.z}`));
+    const out: Record<string, number> = {};
+    for (const l of logs) {
+      const m = /place \((-?\d+), (-?\d+), (-?\d+)\) (\S+) via .*: ok after/.exec(l);
+      if (!m || own.has(`${Number(m[1]) - at.x},${Number(m[2]) - at.y},${Number(m[3]) - at.z}`)) continue;
+      out[m[4]!] = (out[m[4]!] ?? 0) + 1;
+    }
+    return out;
+  };
+
+  // Track B29: a live map art stopped twice in 40 minutes, `my inventory is full (1 free slot): no slot for the dirt the
+  // build is out of (the home chests hold 244) and nothing more to park at home`: 13 slots of a fixed load, and each round
+  // before had asked as much as filled the inventory (the cobblestone and dirt it places counted free and had at once),
+  // so the next kind to run out had no slot; and its pillars went up on the dirt the art needs, so every round after one
+  // was `out of dirt`. Here an art of 6 kinds in 3 bands on the ground (a job fetched in rounds), then a row of 16
+  // cobblestone cells hanging 8 up under a stone bar (a column is the only way to them: the column's own kind is
+  // cobblestone) and a row of 16 dirt cells on a second stone bar 10 up (placed after it). 12 tools the build never
+  // touches and a stone pickaxe (the scaffold's), 3 stacks of cobblestone and 1 of dirt carried, the kinds in two home chests: each kind's count, the dirt 64
+  // fewer (the carried stack is the rest: carried and home cover the art's dirt and nothing more). B29_BEFORE=1: every
+  // rule as before; B29_BEFORE=scaffold: only the scaffold's kind as before (the measure on the old rules).
+  it.skipIf(!want('nextkinds'))('nextkinds: 13 slots of fixed load, 6 kinds that run out one after another, the art’s dirt no scaffold: every round leaves room for the next, no stop', async () => {
+    const b = bot!;
+    const { before, only } = beforeMode();
+    const tag = before ? (only ? ' (before, the scaffold kind)' : ' (before)') : '';
+    const W = 48;
+    const D = 32;
+    const H = 12; // (the bars' height and the cells on them, cleared)
+    const site = { x: L.home.x + 5, y: F, z: L.home.z + 5 };
+    // (the bot stands in the site's middle while the site is set or read: a server with the default tick distance loads
+    // only the chunks within 4 of a player, and the site's far corner lies further from home)
+    const mid = { x: site.x + W / 2 + 0.5, y: F, z: site.z + D + 5.5 };
+    const clearSite = async (): Promise<void> => {
+      await teleport(b, mid);
+      for (let dx = 0; dx < W; dx += 28) for (let dz = 0; dz < D + 20; dz += 28) await clearArea(b.truth, { x: site.x + dx + 10, z: site.z + dz + 10 }, 14, H);
+    };
+    await clearSite();
+    await freshSite(b); // (after: the site's clearing takes the home chest away)
+    const chest2 = { x: L.chest.x, y: F, z: L.home.z - 2 };
+    await truthLoaded(b.truth, 'set', [chest2.x, chest2.y, chest2.z, 'chest']);
+    await truthLoaded(b.truth, 'container', [chest2.x, chest2.y, chest2.z, 'clear']);
+    const BANDS = [
+      ['cobblestone', 'cobblestone', 'cobblestone', 'cobblestone', 'light_gray_terracotta', 'light_gray_terracotta', 'light_gray_terracotta', 'dirt', 'white_wool', 'oak_planks'],
+      ['cobblestone', 'cobblestone', 'dirt', 'dirt', 'dirt', 'dirt', 'white_wool', 'white_wool', 'smooth_stone', 'smooth_stone'],
+      ['light_gray_terracotta', 'light_gray_terracotta', 'light_gray_terracotta', 'oak_planks', 'oak_planks', 'oak_planks', 'smooth_stone', 'smooth_stone', 'dirt', 'dirt'],
+    ];
+    const cells: JavaCell[] = [];
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) cells.push({ pos: { x, y: 0, z }, java: BANDS[Math.floor((z * 3) / D)]![(x * 7 + z * 3) % 10]! });
+    // the hanging cobblestone (under the bar 9 up) and the dirt on the second bar (its top 10 up)
+    const ROW = { x0: 16, x1: 31, hang: D + 3, top: D + 8 };
+    const bars: JavaCell[] = [];
+    for (let x = ROW.x0; x <= ROW.x1; x++) {
+      cells.push({ pos: { x, y: 8, z: ROW.hang }, java: 'cobblestone' }, { pos: { x, y: 10, z: ROW.top }, java: 'dirt' });
+      bars.push({ pos: { x, y: 9, z: ROW.hang }, java: 'stone' }, { pos: { x, y: 9, z: ROW.top }, java: 'stone' });
+    }
+    await teleport(b, mid);
+    // (a floor of stone under the site and 3 blocks round it: grass beside the art's dirt turns it to grass over the
+    // build's minutes, which the compare would count; after freshSite, whose clearing lays grass up to the site)
+    await truthLoaded(b.truth, 'fill', [site.x - 3, F - 1, site.z - 3, site.x + W + 2, F - 1, site.z + ROW.top + 3, 'stone']);
+    await truthLoaded(b.truth, 'fill', [site.x + ROW.x0, site.y + 9, site.z + ROW.hang, site.x + ROW.x1, site.y + 9, site.z + ROW.hang, 'stone']);
+    await truthLoaded(b.truth, 'fill', [site.x + ROW.x0, site.y + 9, site.z + ROW.top, site.x + ROW.x1, site.y + 9, site.z + ROW.top, 'stone']);
+    await teleport(b, centre(L.home));
+    const size = { x: W, y: 11, z: ROW.top + 1 };
+    writeFileSync(join(builds, 'kindsart.schem'), writeSchem(size, cells, 3));
+    const kinds = new Map<string, number>();
+    for (const x of cells) kinds.set(x.java, (kinds.get(x.java) ?? 0) + 1);
+    for (const [i, [k, n0]] of [...kinds].entries()) {
+      const at = i % 2 === 0 ? L.chest : chest2;
+      const n = k === 'dirt' ? n0 - 64 : n0;
+      if (n >= 64) await truthLoaded(b.truth, 'chestput', [at.x, at.y, at.z, k, 64, Math.floor(n / 64)]);
+      if (n % 64) await truthLoaded(b.truth, 'chestput', [at.x, at.y, at.z, k, n % 64, 1]);
+    }
+    // (the stone pickaxe digs the scaffold: without one a round would go to make one)
+    const tools = ['wooden_hoe', 'stone_hoe', 'iron_hoe', 'golden_hoe', 'diamond_hoe', 'wooden_shovel', 'stone_shovel', 'iron_shovel', 'golden_shovel', 'diamond_shovel', 'shears', 'fishing_rod', 'stone_pickaxe'];
+    for (const t of tools) await b.truth.ok('give', [b.name, t, 1]);
+    await b.truth.ok('give', [b.name, 'cobblestone', 64 * 3]);
+    await b.truth.ok('give', [b.name, 'dirt', 64]);
+    await until(() => (free(b) === 36 - 13 - 4 ? true : undefined), 10_000, `${36 - 13 - 4} free slots`);
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+    say(`nextkinds${tag}: kinds ${JSON.stringify(Object.fromEntries(kinds))} (dirt 64 fewer at home); kit ${free(b)} free | ${slotsLine(b)}`);
+    const restore = before ? asBefore(b, only) : undefined;
+    const label = `file kindsart at ${site.x} ${site.y} ${site.z}`;
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const fetchFrom = b.build.fetched.length;
+    const t0 = Date.now();
+    try {
+      await b.command(`!build file kindsart ${site.x} ${site.y} ${site.z} fetch`);
+      // the end: the build's status idle again with this build as its last (an alert the job says on its way, such as a
+      // round's or a short kind's, is no end), or a fetch that stopped before it began
+      let busy = false;
+      const end = await until(() => {
+        const st = b.build.status();
+        if (!st.startsWith('build: idle')) busy = true;
+        else if (busy && st.includes(label)) return b.said.slice(from).filter((x) => x.startsWith(`build ${label}: `) && /: (done, |stopped at |nothing fetched)/.test(x)).at(-1) ?? st;
+        return b.said.slice(from).find((x) => /^build: (nothing fetched|fetch for .* stopped)/.test(x));
+      }, 2_700_000, 'the end line', 1000);
+      say(`nextkinds${tag}: the end after ${((Date.now() - t0) / 1000).toFixed(0)} s: ${end}; said on the way: ${b.said.slice(from).filter((x) => x.startsWith(`build ${label}: `) && x !== end).join(' || ') || 'none'}`);
+      await idle(b, 'the build over');
+      const s = (Date.now() - t0) / 1000;
+      await teleport(b, mid);
+      const cmp = await compare(b, size, [...cells, ...bars], site, 4);
+      const logs = b.logs.slice(logFrom);
+      const asks = logs.filter((l) => /build: fetch round \d+ for .* free slots/.test(l) && !l.includes(' done in '));
+      const rounds = logs.filter((l) => /build: fetch round \d+ for .* done in \d+ commands/.test(l));
+      const after = rounds.map((l) => Number(/; (\d+) free slots after it/.exec(l)?.[1] ?? NaN));
+      const stops = b.said.slice(from).filter((x) => /inventory is full|stopped|cannot get/.test(x));
+      const made = b.said.slice(from).filter((x) => x.includes('made room at home: put '));
+      const scaffold = scaffoldPlaced(logs, site, cells);
+      const pillars = logs.filter((l) => /place \(.*: ok after .*, (jump|rising), landed/.test(l)).map((l) => /\) (\S+) via /.exec(l)?.[1] ?? '?');
+      const pillarKinds: Record<string, number> = {};
+      for (const k of pillars) pillarKinds[k] = (pillarKinds[k] ?? 0) + 1;
+      say(`nextkinds${tag}: ${end} (${s.toFixed(0)} s); ${rounds.length} rounds, free slots after each ${JSON.stringify(after)}; ${stops.length} stops; ${made.length} rooms made; scaffold placed ${JSON.stringify(scaffold)}, pillar jumps ${JSON.stringify(pillarKinds)}; blocksdiff ${cmp.diffs} of ${cmp.compared} ${JSON.stringify(cmp.first.slice(0, 5))}; ${free(b)} free at the end`);
+      say(`nextkinds: asks ${asks.join(' || ')}`);
+      say(`nextkinds: rounds ${rounds.join(' || ')}`);
+      say(`nextkinds: stops and rooms ${[...stops, ...made].join(' || ')}; fetch steps ${b.build.fetched.slice(fetchFrom).join(' | ')}`);
+      if (before) return;
+      expect(stops).toEqual([]);
+      expect(end).toMatch(/: done, /);
+      expect(placedOf(end)).toBe(cells.length);
+      expect(cmp.diffs).toBe(0);
+      // every round leaves a slot for a take at least (before: rounds ended at 1 free slot)
+      for (const n of after) expect(n).toBeGreaterThanOrEqual(2);
+      // the art's dirt is no scaffold (before: the hanging row's columns climbed on it)
+      expect(pillars.length).toBeGreaterThan(0);
+      expect(scaffold.dirt ?? 0).toBe(0);
+    } finally {
+      restore?.();
+      await b.command('!build stop').catch(() => undefined);
+      await idle(b, 'the stop over').catch(() => undefined);
+      await truthLoaded(b.truth, 'container', [chest2.x, chest2.y, chest2.z, 'clear']).catch(() => undefined);
+      await truthLoaded(b.truth, 'set', [chest2.x, chest2.y, chest2.z, 'air']).catch(() => undefined);
+      await b.truth.ok('clear', [b.name]).catch(() => undefined);
+      await clearSite().catch(() => undefined);
+    }
+  }, 3_300_000);
+
+  // Track B29: with the live art stopped, the idle room chore threw 473 of the cobblestone the art places (`dropped 473
+  // cobblestone (dropStone 64)`). Here a floor of cobblestone and dirt stopped after a few cells with 9 stacks of
+  // cobblestone and 5 of dirt carried and tools to 2 free slots (under the chore's floor of 4): the chore throws none of
+  // the build's while it can still go on.
+  it.skipIf(!want('stopchore'))('stopchore: a stopped build with its blocks carried: the room chore throws none of them', async () => {
+    const b = bot!;
+    const before = process.env.B29_BEFORE === '1';
+    await freshSite(b);
+    const cells: JavaCell[] = [];
+    for (let x = 0; x < 6; x++) for (let z = 0; z < 6; z++) cells.push({ pos: { x, y: 0, z }, java: (x + z) % 2 ? 'cobblestone' : 'dirt' });
+    writeFileSync(join(builds, 'stopfloor.schem'), writeSchem({ x: 6, y: 1, z: 6 }, cells, 3));
+    const tools = ['wooden_hoe', 'stone_hoe', 'iron_hoe', 'golden_hoe', 'diamond_hoe', 'wooden_shovel', 'stone_shovel', 'iron_shovel', 'golden_shovel', 'diamond_shovel', 'wooden_pickaxe', 'stone_pickaxe', 'iron_pickaxe', 'golden_pickaxe', 'diamond_pickaxe', 'wooden_axe', 'stone_axe', 'iron_axe', 'golden_axe', 'shears'];
+    for (const t of tools) await b.truth.ok('give', [b.name, t, 1]);
+    await b.truth.ok('give', [b.name, 'cobblestone', 64 * 9]);
+    await b.truth.ok('give', [b.name, 'dirt', 64 * 5]);
+    await until(() => (free(b) === 2 ? true : undefined), 10_000, '2 free slots');
+    const room = homeControlOf(b.task)!.room!;
+    const restore = before ? asBefore(b) : undefined;
+    const dropStone0 = b.settings.get('dropStone');
+    b.settings.set('dropStone', 64);
+    const site = { x: L.home.x + 3, y: F, z: L.home.z + 4 };
+    const label = `file stopfloor at ${site.x} ${site.y} ${site.z}`;
+    let from = b.said.length;
+    try {
+      await b.command(`!build file stopfloor ${site.x} ${site.y} ${site.z}`);
+      await until(() => ((!b.build.status().startsWith('build: idle') && placedOf(b.build.status()) >= 4) || ended(b, label, from) ? true : undefined), 300_000, '4 placed', 250);
+      expect(ended(b, label, from)).toBeUndefined();
+      from = b.said.length;
+      await b.command('!build stop');
+      await b.reply((x) => x.startsWith('stopped build ') || x.startsWith('build: '), from, 60_000);
+      await idle(b, 'the stop over');
+      const inv = b.built.mobility!.world.inventory;
+      const c0 = inv.count('cobblestone');
+      const d0 = inv.count('dirt');
+      const logFrom = b.logs.length;
+      const passes0 = room.stats.passes;
+      const plan = room.plan();
+      say(`stopchore${before ? ' (before)' : ''}: stopped (${b.build.status()}), ${free(b)} free, ${c0} cobblestone, ${d0} dirt; the chore's plan: ${plan.steps.map((x) => `${x.kind} ${'name' in x ? x.name : ''} ${'count' in x ? x.count : ''}`).join(', ') || 'none'}${plan.short?.length ? ` (short: ${plan.short.join('; ')})` : ''}`);
+      // the chore's settle (3 s, nothing else in control and the inventory unchanged) and a pass, if it plans one
+      await sleep(20_000);
+      const thrown = b.logs.slice(logFrom).filter((l) => l.includes('(dropStone') || l.includes('inventory: threw'));
+      say(`stopchore${before ? ' (before)' : ''}: after 20 s: ${inv.count('cobblestone')} cobblestone, ${inv.count('dirt')} dirt, ${free(b)} free; ${room.stats.passes - passes0} passes; ${thrown.join(' || ') || 'nothing thrown'}`);
+      if (before) return;
+      expect(plan.steps.filter((x) => x.kind === 'stone')).toEqual([]);
+      expect(thrown).toEqual([]);
+      expect(inv.count('cobblestone')).toBe(c0);
+      expect(inv.count('dirt')).toBe(d0);
+    } finally {
+      restore?.();
+      b.settings.set('dropStone', dropStone0);
+      await b.truth.ok('clear', [b.name]).catch(() => undefined);
+      await b.truth.ok('kill', ['@e[type=item]']).catch(() => undefined);
+    }
+  }, 600_000);
 });
