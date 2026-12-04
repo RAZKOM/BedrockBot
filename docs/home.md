@@ -105,7 +105,7 @@ these chests. Nothing is ever sorted by itself.
 
 **What the bot keeps.** Never put away: its best tool of each kind and its best armour, food (up to `foodReserve`, 64
 items; the crops beyond it go), 32 of each seed it replants (`seedReserve`), totems, ender chests, the rockets and
-their fireworks box, 2 milk buckets (`milkKeep`), the paper, gunpowder and sugar cane for one batch of rockets, its
+their fireworks box (with no fireworks box, `fireworksKeep` loose rockets: the rest is put away), 2 milk buckets (`milkKeep`), the paper, gunpowder and sugar cane for one batch of rockets, its
 best elytra, 16 throwaway blocks for pillaring (`throwawayMin`), one empty shulker box for when its inventory fills
 away from home, and its `bot_loot` boxes. Worse gear and gear it has no use for (bows, crossbows, tridents, fishing
 rods) are put away, unless they are junk. A piece with Mending is never put away (it mends while carried), nor what a

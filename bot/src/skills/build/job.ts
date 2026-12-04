@@ -865,6 +865,28 @@ export class BuildJob implements BuildWork {
     return n;
   }
 
+  /**
+   * Track K9 (skills/items/upkeep.ts, the upkeep decision at a fetch round, after its take): what the job still expects
+   * from here, from its own counts. The fetch rounds left: what the cells still to place need beyond what is carried
+   * now, over what is carried for them (a round brings about as much again); with nothing carried for them, the rounds
+   * so far over the cells done, times the cells left. The scaffold blocks left to dig: the scaffold blocks dug so far over
+   * the cells done, times the cells left. 0 for what it cannot tell yet (nothing carried, no cell done). `need`: the
+   * blocks still needed beyond what is carried; `carried`: what is carried for them.
+   */
+  expectedUse(): { rounds: number; scaffoldDigs: number; cellsLeft: number; need: number; carried: number } {
+    const s = this.stats;
+    const left = this.remainingCells();
+    const per = (n: number): number => (s.processed > 0 ? Math.ceil((n * left) / s.processed) : 0);
+    let need = 0;
+    let held = 0;
+    for (const [k, n] of this.needAhead()) {
+      need += n;
+      held += Math.min(n, Math.max(0, this.d.have?.(k) ?? 0));
+    }
+    const rounds = held > 0 ? Math.ceil((need - held) / held) : per(this.rounds);
+    return { rounds, scaffoldDigs: per(s.scaffoldsRemoved), cellsLeft: left, need: Math.max(0, need - held), carried: held };
+  }
+
   etaS(): number | undefined {
     const s = this.stats;
     // Track B22: from a long enough stretch only (a resume's first tiny rounds said `eta 50434 min`)

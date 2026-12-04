@@ -219,7 +219,7 @@ export const SETTING_DEFS = {
   autoRockets: { kind: 'boolean', default: false, description: 'by day, idle at home under fireworksKeep: craft rockets from the home chests into the fireworks box' },
   elytraSpare: { kind: 'boolean', default: true, description: 'a trip the elytra does not cover first puts on a better one: carried, out of a carried box, or out of the home chests in reach (the worn one is carried back)' },
   autoElytra: { kind: 'boolean', default: false, description: 'by day, idle at home with the elytra under 100 uses over its worn limit: a better one out of the carried boxes or the home chests' },
-  autoRepair: { kind: 'boolean', default: false, description: 'by day, idle at home with the elytra (no Mending) under 100 uses over its worn limit: renew it with phantom membranes at an anvil within 24 blocks (never its last renewal)' },
+  autoRepair: { kind: 'boolean', default: false, description: 'renew at an anvil within 24 blocks when it saves time, never the last renewal: a low elytra idle at home (Mending too), in a build the elytra and set-aside pickaxes' },
   // takeoff and roofs, the rocket economy, fly-then-walk (docs/flight.md)
   flyTakeoffRun: { kind: 'number', default: 12, min: 2, max: 64, integer: true, unit: 'blocks', description: 'flight: the sky over the start and over this many blocks along the takeoff heading must be free up to the cruise height (an unknown cell counts as a roof), else !fly refuses and goto / come walk to open sky first' },
   flyRetryBlocks: { kind: 'number', default: 32, min: 8, max: 256, integer: true, unit: 'blocks', description: 'flight: goto / come that walk because the sky is closed try the takeoff again every this many blocks of walking' },

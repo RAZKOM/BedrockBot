@@ -22,7 +22,8 @@ the lines), `skills/fly/kitops.ts` (the refill, the swaps). Test: `bot/test/e2e/
 
 - **Never lost.** Never dropped by the keeper (`neverDrop`), never stashed by the stash step (`depositable`; the box is
   never the stash box), never unloaded by `!unload` (the box is kept as `flight_kit`, the rockets by
-  `keepOnDropItems`), kept by `!drop items` **and** `!drop all` (`kept the flight kit (elytra, 23 rockets, the fireworks
+  `keepOnDropItems`; with no fireworks box only `fireworksKeep` loose rockets, the hotbar's first: unloader.ts
+  `looseRocketKeep`, decision 0121 addendum point 14), kept by `!drop items` **and** `!drop all` (`kept the flight kit (elytra, 23 rockets, the fireworks
   box); !drop flightkit drops it`); `!drop flightkit` drops it, the worn elytra included.
 - **Never a build's material.** A build never counts, places, parks or stows into the fireworks box, the elytra or the
   rockets, even when it places shulker boxes of the box's colour (docs/build.md "The kit is never a material", decision

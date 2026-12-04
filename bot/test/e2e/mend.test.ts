@@ -1086,11 +1086,13 @@ describe.skipIf(!E2E)('@bds mend: the elytra mended from experience the bot gath
     }
   }, 400_000);
 
-  it.skipIf(!CASES)('Track K6: the chore (autoMend): off by default; on, by day at home, it smelts raw iron out of the home chest and mends the elytra, the hour bound counted', async () => {
+  it.skipIf(!CASES)('Track K6: the chore (autoMend, on by default): off while the case sets up; on, by day at home, it smelts raw iron out of the home chest and mends the elytra, the hour bound counted', async () => {
     const b = bot!;
     const chest = { x: area.x - 2, y: F, z: area.z + 2 };
     try {
-      expect(b.settings.get('autoMend')).toBe(false);
+      // on by default since decision 0110 point 10 (the owner, 2026-11-23); off while the case sets up, so the chore starts
+      // only once the chest and the elytra are as the case wants them
+      b.settings.set('autoMend', false);
       await setUp(b, [['coal', 2], ['cobblestone', 16]], true);
       unquiet(b);
       await truthLoaded(b.truth, 'set', [chest.x, chest.y, chest.z, 'chest']);
