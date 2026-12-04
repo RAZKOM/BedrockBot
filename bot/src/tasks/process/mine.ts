@@ -6,7 +6,7 @@
 // while the job explores for more ore (nothing known, below n) the status line says so with the
 // round and the blocks dug (`mine iron_ore 212/1000: exploring (round 3, 420 blocks)`).
 import type { TagLike } from '../../chat/levels.ts';
-import type { MineOptions, MineState, MineTask } from '../../skills/mine/miner.ts';
+import { minedCount, type MineOptions, type MineState, type MineTask } from '../../skills/mine/miner.ts';
 import { minedItem } from '../../skills/items/catalog.ts';
 import { branchSkipOf } from '../../skills/mine/branch.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
@@ -52,7 +52,7 @@ export function mineExtras(task: Pick<MineTask, 'stats'>): string {
 export function mineEnd(task: MineTask, state: MineState = task.state, want = task.opts?.count ?? 1, block = task.opts?.block ?? '?'): JobResult {
   const name = task.quotas[0]?.label === 'ores' ? 'ores' : ([...task.names][0] ?? block);
   const short = state === 'done' ? '' : `${mineShort(state, name, task.lastError, branchSkipOf(task))}${mineExtras(task)}`;
-  return counted(task.stats.mined, want, short, name);
+  return counted(minedCount(task), want, short, name); // a kind whose drops a pillar places: the items the job holds
 }
 
 export class MineProcess extends BaseProcess {
@@ -112,7 +112,8 @@ export class MineProcess extends BaseProcess {
       this.started && this.controlled && this.task.running && this.task.state !== 'collect',
       {
         label: 'mine',
-        done: () => this.task.stats.mined >= (this.opts.count ?? 1), // the end sweep: no trip home for room it no longer needs
+        // the end sweep: no trip home for room it no longer needs (a climb's reserve is still needed)
+        done: () => (this.task.quotas?.length ? this.task.quotas.every((q) => q.got >= q.want) : this.task.stats.mined >= (this.opts.count ?? 1)),
         wanted: (n) => [...names].some((b) => minedItem(b) === n),
         pause: () => this.task.pause(),
         resume: () => this.task.resume(),
@@ -139,7 +140,7 @@ export class MineProcess extends BaseProcess {
   }
 
   behaviour(): string {
-    return `mining ${this.task.stats.mined}/${this.opts.count ?? 1} ${[...this.task.names][0] ?? this.opts.block}`;
+    return `mining ${minedCount(this.task)}/${this.opts.count ?? 1} ${[...this.task.names][0] ?? this.opts.block}`;
   }
 
   /** The work clock's count (watchdog.ts WorkWatch): the blocks mined. */
@@ -147,24 +148,25 @@ export class MineProcess extends BaseProcess {
     return this.task.stats.mined;
   }
 
-  /** Decision 0153: the blocks mined so far (a resumed job asks only for the rest). */
+  /** Decision 0153: the blocks mined so far, a kind whose drops a pillar places by the items held (a resumed job asks only for the rest). */
   jobCounts(): { got: number; wanted: number } {
-    return { got: this.task.stats.mined, wanted: this.opts.count ?? 1 };
+    return { got: minedCount(this.task), wanted: this.opts.count ?? 1 };
   }
 
   /** Where the job is (small fields; a restart may go on with the count still wanted): mined of want, the trips home. */
   checkpoint(): { block: string; mined: number; want: number; trips: number } {
-    return { block: [...this.task.names][0] ?? this.opts.block, mined: this.task.stats.mined, want: this.opts.count ?? 1, trips: this.stash.trips };
+    return { block: [...this.task.names][0] ?? this.opts.block, mined: minedCount(this.task), want: this.opts.count ?? 1, trips: this.stash.trips };
   }
 
   status(): ProcessStatus {
     const s = this.task.stats;
     const want = this.opts.count ?? 1;
+    const got = minedCount(this.task);
     const state = this.controlled ? this.task.state : this.started ? 'paused' : 'waiting';
     const elapsedS = s.startedAt !== undefined ? (Date.now() - s.startedAt) / 1000 : 0;
-    const etaS = s.mined > 0 && elapsedS > 0 ? ((want - s.mined) * elapsedS) / s.mined : undefined;
+    const etaS = got > 0 && got < want && elapsedS > 0 ? ((want - got) * elapsedS) / got : undefined;
     const vein = this.task.vein ? `, vein ${this.task.vein.done}/${this.task.vein.size}` : '';
-    const what = this.task.quotas.length > 1 ? `mine: ${this.task.quotaLine()}` : `mine ${[...this.task.names][0] ?? this.opts.block} ${s.mined}/${want}`; // several kinds
+    const what = this.task.quotas.length > 1 ? `mine: ${this.task.quotaLine()}` : `mine ${[...this.task.names][0] ?? this.opts.block} ${got}/${want}`; // several kinds
     const explore = this.controlled ? this.task.exploreLine() : undefined; // `mine iron_ore 212/1000: exploring (round 3, 420 blocks)`
     if (explore) return { line: `${what}: ${explore}`, etaS };
     return { line: `${what} (${state}, ${s.blacklisted.length} skipped${vein})`, etaS };

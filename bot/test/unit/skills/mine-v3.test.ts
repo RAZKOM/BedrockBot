@@ -4,7 +4,8 @@
 // blocks), veins mined as one group (status `vein n/m`, one collect over the group, the quota stops it),
 // several kinds with quotas nearest first across kinds, `ores`, the chat and !get forms, the NL steps.
 import { describe, expect, it } from 'vitest';
-import { isJobDrop, jobDropNames, kindNames, MineTask, pillarSpendsJob, type MineDeps, type MinePlan } from '../../../src/skills/mine/miner.ts';
+import { isJobDrop, jobDropNames, jobOwnBlocks, kindNames, minedCount, MineTask, TOP_UP_ROUNDS, type MineDeps, type MinePlan } from '../../../src/skills/mine/miner.ts';
+import { DEFAULT_THROWAWAY } from '../../../src/skills/nav/actions.ts';
 import { OreMemory } from '../../../src/skills/mine/seen.ts';
 import type { TunnelWorld } from '../../../src/skills/mine/tunnel.ts';
 import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
@@ -366,15 +367,6 @@ describe('several kinds in one trip', () => {
 });
 
 describe('job drops (a !get sand job picks up sand, not only ore drops)', () => {
-  it("pillarSpendsJob: a job whose own drops are throwaway blocks (a pillar would place what it was asked for)", () => {
-    expect(pillarSpendsJob(jobDropNames(kindNames('stone')))).toBe(true);
-    expect(pillarSpendsJob(jobDropNames(kindNames('cobblestone')))).toBe(true);
-    expect(pillarSpendsJob(jobDropNames(kindNames('dirt')))).toBe(true);
-    expect(pillarSpendsJob(jobDropNames(kindNames('diamond_ore')))).toBe(false);
-    expect(pillarSpendsJob(jobDropNames(kindNames('iron_ore')))).toBe(false);
-    expect(pillarSpendsJob(jobDropNames(kindNames('coal_ore')))).toBe(false);
-  });
-
   it('jobDropNames: the kinds themselves plus what they drop', () => {
     const d = jobDropNames(['sand', 'minecraft:stone', 'gravel', 'grass_block']);
     for (const n of ['sand', 'stone', 'cobblestone', 'gravel', 'flint', 'grass_block', 'dirt']) expect(d.has(n)).toBe(true);
@@ -387,5 +379,157 @@ describe('job drops (a !get sand job picks up sand, not only ore drops)', () => 
     expect(isJobDrop(d, 'deepslate_coal_ore')).toBe(true);
     expect(isJobDrop(d, 'cobblestone')).toBe(false);
     expect(isJobDrop(d, 'rotten_flesh')).toBe(false);
+  });
+});
+
+describe("a kind whose drops a pillar places (`!get cobblestone`, `!get dirt`): it ends with the count asked carried", () => {
+  /**
+   * The harness with the inventory as the count: a dug dirt block lies as a drop until a collect picks it up (the first
+   * `lose` drops vanish instead, `bonus` more come with the first); a walk with placing takes its height in throwaway
+   * blocks out of the slots: the kinds `skills.pillarLast` names last (the miner's own blocks), else in the default order
+   * (dirt before andesite).
+   */
+  function ownHarness(w: World, carried: Record<string, number>, lose = 0, bonus = 0) {
+    const h = harness(w);
+    const slots: (ItemStack | null)[] = [{ name: 'iron_pickaxe', networkId: 1, count: 1, metadata: 0 }, ...Object.entries(carried).map(([name, count], i) => ({ name, networkId: 10 + i, count, metadata: 0 }))];
+    h.deps.inventory = { slots };
+    const count = (n: string) => slots.reduce((a, s) => a + (s?.name === n ? s.count : 0), 0);
+    const add = (n: string, k: number) => {
+      const s = slots.find((x) => x?.name === n);
+      if (s) s.count += k;
+      else slots.push({ name: n, networkId: 50, count: k, metadata: 0 });
+    };
+    let pending = 0;
+    let lost = lose;
+    let extra = bonus; // more of the kind picked up at the first collect (a tunnel's drops)
+    const dig = h.deps.skills.dig.bind(h.deps.skills);
+    h.deps.skills.dig = (p, o) => {
+      if (w.blockAt(p)?.name === 'dirt') pending++;
+      return dig(p, o);
+    };
+    h.deps.skills.collect = () => {
+      const gone = Math.min(lost, pending);
+      lost -= gone;
+      const k = pending - gone + extra;
+      extra = 0;
+      pending = 0;
+      if (k > 0) add('dirt', k);
+      const gained: Record<string, number> = k > 0 ? { dirt: k } : {};
+      return Promise.resolve({ ok: true, gained, pickedUp: k, skipped: 0, ticks: 1, corrections: 0 });
+    };
+    h.deps.throwaways = () => DEFAULT_THROWAWAY.reduce((a, n) => a + count(n), 0);
+    const goto = h.deps.skills.goto.bind(h.deps.skills);
+    const placed: string[] = [];
+    h.deps.skills.goto = (g, o) => {
+      if (g.type !== 'block' || !o?.allowPlace) return goto(g, o);
+      h.calls.push(`goto block ${key(g.p)} place`);
+      let n = Math.max(0, g.p.y - Math.floor(h.pos.y));
+      const last = h.deps.skills.pillarLast;
+      const order = [...DEFAULT_THROWAWAY].sort((a, b) => (last?.(a) ? 1 : 0) - (last?.(b) ? 1 : 0));
+      for (const k of order) {
+        const t = Math.min(n, count(k));
+        if (t > 0) placed.push(`${t} ${k}`);
+        add(k, -t);
+        n -= t;
+      }
+      if (n > 0) return Promise.resolve({ ok: false, reason: 'unreachable' });
+      h.pos = { x: g.p.x + 0.5, y: g.p.y, z: g.p.z + 0.5 };
+      return Promise.resolve({ ok: true });
+    };
+    return { h, count, placed };
+  }
+
+  /** a shaft column of stone at x 0 z 0 through a stone-brick shell (no staircase up), a 3 x 3 x 2 dirt pocket under it at y -11..-10. */
+  function pocket(): World {
+    const w = new World();
+    w.fill({ x: -3, y: -9, z: -3 }, { x: 3, y: -1, z: 3 }, 'stone_bricks');
+    w.fill({ x: 0, y: -9, z: 0 }, { x: 0, y: -1, z: 0 }, 'stone');
+    w.fill({ x: -1, y: -11, z: -1 }, { x: 1, y: -10, z: 1 }, 'dirt');
+    return w;
+  }
+
+  it('a climb out by a pillar: its blocks beyond the other kinds carried are mined first, the others placed first; done with the count carried (before: `3/3 done` with fewer dirt than it began with)', async () => {
+    const w = pocket();
+    const { h, count, placed } = ownHarness(w, { dirt: 12, andesite: 4 });
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'dirt', count: 3 })).toBe('done');
+    expect(t.stats.tunnels.map((x) => x.mode)).toEqual(['shaft', 'climb']);
+    expect(h.pos.y).toBe(0);
+    // the climb from y -10: 10 blocks and CLIMB_SPARE, the 4 andesite first, then 6 of the job's dirt, mined for it before the climb
+    expect(placed).toEqual(['4 andesite', '6 dirt']);
+    expect(t.stats.reserve).toBe(7);
+    expect(t.stats.mined).toBe(10);
+    expect(count('dirt') - 12).toBe(4);
+    expect(t.quotas[0]!.held).toBe(4);
+    expect(mineEndLine(t)).toBe('mine dirt: 4/3 done');
+    // the status and the count a resumed job goes on from are the items held too (not the 10 blocks broken)
+    const p = new MineProcess(t, { block: 'dirt', count: 3 });
+    expect(p.jobCounts()).toEqual({ got: 4, wanted: 3 });
+    expect(p.status().line).toMatch(/^mine dirt 4\/3 /);
+  });
+
+  it("the job's own blocks carried over its count go into the climb's: none more mined", async () => {
+    const w = pocket();
+    const { h, count, placed } = ownHarness(w, { dirt: 12, andesite: 4 }, 0, 8); // 8 more dirt with the first pickup
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'dirt', count: 3 })).toBe('done');
+    expect(placed).toEqual(['4 andesite', '6 dirt']);
+    expect(t.stats.reserve).toBe(0);
+    expect(t.stats.mined).toBe(3);
+    expect(count('dirt') - 12).toBe(5);
+    expect(mineEndLine(t)).toBe('mine dirt: 5/3 done');
+  });
+
+  it('short after the job (a drop never picked up): the rest mined from where it ends, the count read from the inventory', async () => {
+    const w = new World();
+    for (const x of [2, 3, 4, 5]) w.load({ x, y: 0, z: 0 }, 'dirt');
+    const { h, count } = ownHarness(w, {}, 1);
+    h.probe = { status: 'found', path: [{ x: 0, z: 0, feet: 0 }] };
+    h.deps.plan = () => ({ status: 'found', path: [{}, {}] });
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'dirt', count: 2 })).toBe('done');
+    expect(t.stats.topUps).toBe(1);
+    expect(t.stats.mined).toBe(3);
+    expect(count('dirt')).toBe(2);
+    expect(mineEndLine(t)).toBe('mine dirt: 2/2 done');
+  });
+
+  it(`still short after ${TOP_UP_ROUNDS} rounds: the end line says what it holds and why (before: \`2/2 done\` with none carried)`, async () => {
+    const w = new World();
+    for (let x = 2; x <= 12; x++) w.load({ x, y: 0, z: 0 }, 'dirt');
+    const { h, count } = ownHarness(w, {}, Infinity);
+    h.probe = { status: 'found', path: [{ x: 0, z: 0, feet: 0 }] };
+    h.deps.plan = () => ({ status: 'found', path: [{}, {}] });
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'dirt', count: 2 })).toBe('failed');
+    expect(t.stats.topUps).toBe(TOP_UP_ROUNDS);
+    expect(count('dirt')).toBe(0);
+    expect(minedCount(t)).toBe(0);
+    expect(mineEndLine(t)).toBe('mine dirt: failed: got 0 of 2 dirt: some of their drops were never picked up: run it again for the rest');
+  });
+
+  it('an ore job counts the blocks it broke as before: no reserve, no top-up', async () => {
+    const w = new World();
+    w.load({ x: 0, y: -11, z: 0 }, 'coal_ore');
+    const h = harness(w);
+    h.throwaway = 20;
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'coal_ore', count: 1 })).toBe('done');
+    expect(t.stats.reserve).toBe(0);
+    expect(t.stats.topUps).toBe(0);
+    expect(t.quotas[0]!.held).toBeUndefined();
+    expect(mineEndLine(t)).toBe('mine coal_ore: 1/1 done');
+  });
+
+  it("jobOwnBlocks: the throwaway kinds among a kind's drops", () => {
+    expect([...jobOwnBlocks(kindNames('stone'))].sort()).toEqual(['cobblestone', 'stone']);
+    expect([...jobOwnBlocks(kindNames('cobblestone'))]).toEqual(['cobblestone']);
+    expect([...jobOwnBlocks(kindNames('deepslate'))].sort()).toEqual(['cobbled_deepslate']);
+    expect([...jobOwnBlocks(kindNames('dirt'))]).toEqual(['dirt']);
+    expect([...jobOwnBlocks(kindNames('netherrack'))]).toEqual(['netherrack']);
+    expect([...jobOwnBlocks(kindNames('iron_ore'))]).toEqual([]);
+    expect([...jobOwnBlocks(kindNames('diamond_ore'))]).toEqual([]);
+    expect([...jobOwnBlocks(kindNames('coal_ore'))]).toEqual([]);
+    expect([...jobOwnBlocks(kindNames('sand'))]).toEqual([]);
   });
 });

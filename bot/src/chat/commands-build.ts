@@ -961,6 +961,15 @@ export class BuildController {
     return !!plan && (plan.materials[name] ?? 0) > 0;
   }
 
+  /**
+   * A block the running build places, scaffold kinds too (BotSkills.buildPlaces): a mining job's walk pillars (a fetch
+   * round's `!get cobblestone`) place it after the job's own blocks, so the art's dirt is not climbed on.
+   */
+  buildPlaces(name: string): boolean {
+    const plan = this.jobRun?.job.plan ?? (this.proc && !this.proc.done ? this.proc.runner.plan : undefined);
+    return !!plan && (plan.materials[name] ?? 0) > 0;
+  }
+
   buildKinds(): BuildKinds {
     const k = this.storedKinds();
     // Track B16 (decision 0145): a fetch build refused after its plan (`nothing fetched`, a fetch that stopped) is still
@@ -3825,6 +3834,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   skills.nav.setBuildKept(() => c.keptCells()); // Track B15: no walk, mine, farm or dig-out breaks a placed cell of the build
   skills.perch = () => c.perched(); // Track B3: on a build's column the guard strikes without a step (decision 0051's rule)
   skills.noPillar = (n) => c.noPillar(n); // Track B25: no walk pillars with the build's own blocks
+  skills.buildPlaces = (n) => c.buildPlaces(n); // Track GC1: a mining job's walk pillars place the build's blocks last
   // Track B3: a build that was running when the bot went away goes on once it is back (buildResume), once a session:
   // RESUME_DELAY_MS after the spawn, alive, and with no command of its own running (a `!chests scan`, a `!goto`: after it);
   // with buildResume off it waits for the setting (turned on later in the session, the build goes on then)

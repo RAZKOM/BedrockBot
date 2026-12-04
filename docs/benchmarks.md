@@ -313,7 +313,38 @@ The causes named, in that order (the first two fixed, the third tried and droppe
    Where a staircase was planned the pillar is gone (the third and fourth spots: 12 and 15 blocks dug, 6 to 7 s more
    than the pillar). The two runs still short met a hollow the job had dug round the body, where the staircase plan
    (greedy, a step at a time) found no step up (`no floor at ...`, `more than 64 steps`): the pillar, the last resort,
-   still spent 5 and 3 of the job's blocks.
+   still spent 5 and 3 of the job's blocks. Point 6 replaces this order.
+
+6. **A kind whose drops a pillar places ends with its count** (skills/mine/miner.ts `climbReserve`, `topUp`,
+   `minedCount`; skills/index.ts `BotSkills.pillarLast`; decision 0127 addendum "a kind whose drops a pillar places
+   ends with its count"; docs/dev/mining.md "A kind whose drops a pillar places"). Two arms (2026-12-04) on the same
+   five spots, every run on a freshly reset world: **before** (the tree of point 5 and the falling-block fix,
+   c194a739) and **after**. The climb back up: from `mine: back up to ...` until the job's end; the blocks the bot
+   placed on it, by kind.
+
+   | Job | Arm | Done | Time (median, s) | Each run (s) | Items each run | Items / h (median) | Slow (median) | The climb (s) | Blocks it dug | Blocks it placed |
+   |---|---|---|---|---|---|---|---|---|---|---|
+   | get-cobble | before | 4 of 5 | 80.7 | 69, 85, 82, 80, 81 | 60, 66, 67, 65, 66 | 2 931 | 1.58 | 4.8, 10.7, 10.8, 9.6, 10.1 | 0, 14, 13, 12, 11 | 4 cobblestone, 0, 0, 0, 0 |
+   | get-cobble | after | 5 of 5 | 78.9 | 79, 80, 74, 74, 80 | 65, 65, 64, 64, 64 | 2 966 | 1.58 | 4.8, 5.7, 4.6, 5.6, 5.5 | 0, 0, 0, 0, 0 | 3, 4, 4, 4, 3 dirt |
+   | mine-coal-live | after | 5 of 5 | 53.4 | 49, 61, 58, 53, 53 | 32, 32, 33, 32, 33 | 2 157 | 1.73 | - | - | - |
+   | mine-iron-live | after | 5 of 5 | 75.3 | 59, 95, 51, 119, 75 | 16, 16, 16, 16, 16 | 765 | 1.75 | - | - | - |
+
+   Before, 4 runs climbed by a staircase (11 to 14 blocks dug, 9.6 to 10.8 s) and the first found none (`no floor at
+   ...`) and pillared with 4 of the job's cobblestone while it carried a dirt block: `64/64 done` with 60. After, every
+   climb was a pillar of the dirt the job had picked up on its way (3 to 4 blocks, 4.6 to 5.7 s) and the end line says
+   the inventory's count (`65/64 done`, `64/64 done`). The job carried other throwaway blocks in every run (11 to 21:
+   the dirt and the stone kinds it walked over), so no run had to mine its climb's blocks first and none needed a rest
+   after the climb. A first version that asked for the climb's blocks where the count was met ran 3 runs (73, 81 and
+   74 s; 64, 65, 64 cobblestone, the same dirt pillars); its estimate there said 3 blocks where the climb placed 4.
+   The ore jobs keep their climb (decision 0072 point 72's order) and count the blocks they broke: one after arm each,
+   against point 5's after rows (53.8 and 82.8 s), within their spread.
+
+   Where nothing else is carried the e2e measures it (test/e2e/mine-tunnel.test.ts `stone`, bds-dig: `!mine stone 6`
+   from a cell in bedrock down a column of calcite to a pocket of stone, 16 cobblestone carried for the shaft's way
+   back, then the same with 16 dirt too): before, `6/6 done` both times with 4 cobblestone fewer than at the start
+   (the pillar placed 10 and 11 of them; the dirt was not placed); after, `7/6 done` both times with 7 more: with
+   nothing else carried it mined 11 more first (17 in all, 26.3 s against 16.7 s) and pillared with 11 of them; with
+   the dirt it mined none more and pillared with 11 dirt (18.6 s against 18.8 s).
 
 ### Tried and dropped
 

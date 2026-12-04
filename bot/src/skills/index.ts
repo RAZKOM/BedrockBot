@@ -229,7 +229,8 @@ export class BotSkills implements Skills {
             // a scaffold walk places the kinds that come back when dug again (scaffoldItems)
             {
               const hook = this.navHook;
-              const kinds = (hook ? this.scaffoldItems() : [...(opts.actions?.throwawayItems ?? DEFAULT_THROWAWAY)]).filter((k) => !this.noPillar?.(k)); // (Track B25)
+              let kinds = (hook ? this.scaffoldItems() : [...(opts.actions?.throwawayItems ?? DEFAULT_THROWAWAY)]).filter((k) => !this.noPillar?.(k)); // (Track B25)
+              kinds = this.pillarOrder(kinds); // a mining job's own blocks only when no other kind is carried
               if (hook && kinds.length === 0) return Promise.resolve({ ok: false as const, reason: 'no_scaffold_item' });
               const before = this.world.blockAt?.(p);
               const wasFree = !!before && before.boxes.length === 0 && before.name !== 'unknown'; // only a cell free before the click is ever ours
@@ -683,6 +684,38 @@ export class BotSkills implements Skills {
    * 2 short.
    */
   noPillar: ((name: string) => boolean) | undefined;
+
+  /**
+   * Kinds a walk's pillar places only when no other throwaway kind is carried (skills/mine/miner.ts: a mining job's own
+   * blocks while it runs, so `!get cobblestone 64` climbs out on the dirt it picked up before its cobblestone).
+   */
+  pillarLast: ((name: string) => boolean) | undefined;
+
+  /**
+   * Kinds a running build places (commands-build.ts: its plan's materials, a default throwaway kind such as a map art's
+   * dirt among them, which noPillar leaves free): while a mining job runs (`pillarLast`), a walk's pillar places them
+   * after the job's own blocks, so a fetch round's `!get cobblestone` never climbs out on the art's dirt.
+   */
+  buildPlaces: ((name: string) => boolean) | undefined;
+
+  /**
+   * The kinds a pillar may place while a mining job runs, best tier only (the placer takes the held item first when it is
+   * listed, so a later kind is left out, not ranked): the kinds carried that are neither the job's own nor a running
+   * build's, else the job's own carried, else every kind (a walk can still climb). No job: the kinds as given.
+   */
+  pillarOrder(kinds: readonly string[]): string[] {
+    const last = this.pillarLast;
+    if (!last) return [...kinds];
+    const build = this.buildPlaces;
+    const carried = (k: string): boolean => this.throwawayCount([k]) > 0;
+    const first = kinds.filter((k) => !last(k) && !build?.(k) && carried(k));
+    if (first.length > 0) return first;
+    if (build) {
+      const notBuild = kinds.filter((k) => last(k) || !build(k));
+      if (notBuild.some(carried)) return notBuild;
+    }
+    return [...kinds];
+  }
 
   /** On pending scaffold, or digging down from it: combat strikes but does not move, flee comes down first. */
   onScaffold(): boolean {
