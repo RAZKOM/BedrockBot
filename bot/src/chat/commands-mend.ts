@@ -31,6 +31,8 @@ import { foodControllerOf } from './commands-food.ts';
 import { homeControlOf } from './commands-home.ts';
 import { smeltControlOf, smeltLine } from './commands-smelt.ts';
 import { survivalKitOf } from './commands-survival.ts';
+import { repairControlOf } from './commands-repair.ts'; // Track K9: the pieces the build's upkeep parked at home
+import { hasMending } from '../skills/survival/tools.ts';
 
 /** Ores within this many blocks of the bot are a `!mend` source. */
 export const MEND_ORE_NEAR = 24;
@@ -330,6 +332,26 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       cancel: () => {
         if (pve.mover.nav.busy) pve.mover.cancel();
         d.skills?.cancel();
+      },
+      // Track K9 (decision 0121 addendum, carry or park): a set-aside Mending piece a build's upkeep put into the home
+      // chests is taken back by the chore at home (the chest memory says a Mending one of that name is there)
+      parked: () => {
+        const rc = repairControlOf(task);
+        const records = homeControlOf(task)?.logistics.records() ?? [];
+        for (const name of [...(rc?.parked.keys() ?? [])]) {
+          if (records.some((r) => (r.mending?.[name] ?? 0) > 0)) return name;
+          rc?.unpark(name); // none there any more (taken out by hand): forgotten
+        }
+        return undefined;
+      },
+      bringBack: async (name, cancelled) => {
+        const s = supplyOf(task);
+        if (!s) return false;
+        const before = s.loose(name);
+        const r = await s.ensure(name, before + 1, { home: true, boxes: false, cancelled, pick: { accept: (st) => hasMending(st) && (st.damage ?? 0) > 0, rank: (st) => st.damage ?? 0 } });
+        const ok = r.loose > before;
+        if (ok || !cancelled()) repairControlOf(task)?.unpark(name);
+        return ok;
       },
       log,
     }),

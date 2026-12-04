@@ -99,6 +99,11 @@ for 5 to 10 s: rockets come in whole climbs.
   ...`. `!status` shows `rockets 40/64` (`rockets 0/64 (no gunpowder)` when short); the web panel has a `rockets` row.
 - `!unload` keeps the materials for one refill to `fireworksKeep`: 22 paper and 22 gunpowder for 64, and sugar cane for
   the paper not carried.
+- With no fireworks box carried, `!unload` (and the unload chore) keeps `fireworksKeep` loose rockets, the hotbar's
+  stacks first, and stores the rest at home like loot; with a fireworks box, or `fireworksKeep` 0, every loose rocket
+  stays. 480 loose rockets are 8 slots; `!rockets` takes them back out of the home chests up to `fireworksKeep`. To
+  carry them all in one slot instead, give the bot an empty shulker box and name it with `!fly box <slot>`: the room
+  chore moves the loose rockets beyond two stacks into it and `!rockets` crafts into it.
 
 ### A walk instead of a flight is always explained
 
@@ -312,9 +317,10 @@ one use in eight chips it, and it breaks in the end. A worn elytra is taken off,
   five times; the sixth is its last, so the bot refuses it unless you say `!repair last`.
 - `!repair status`: the elytra's uses and penalty, `N renewals left before too expensive`, the membranes carried, boxed
   and at home, the level, `anvil at x y z` or `no anvil within 24 blocks`, and `autoRepair`.
-- `autoRepair` (off): by day, idle near home with the elytra (no Mending) under 100 uses over its worn limit, it renews
-  it with membranes only (it never combines an elytra away), never the last renewal; a try that changes nothing waits
-  10 minutes. It shows as the goal `elytra renewal`.
+- `autoRepair` (off): by day, idle near home with the elytra under 100 uses over its worn limit, it renews it with
+  membranes only (it never combines an elytra away), never the last renewal; a Mending one too, since the anvil is
+  hours quicker than experience (see "Upkeep by time"); a try that changes nothing waits 10 minutes. It shows as the
+  goal `elytra renewal`. In a build it also keeps up the elytra and set-aside pickaxes when that saves the build time.
 - Phantom membranes come from phantoms, which appear to a player who has not slept for three nights. The bot sleeps
   and does not hunt them: store membranes at home or give them to it.
 
@@ -329,6 +335,129 @@ one use in eight chips it, and it breaks in the end. A worn elytra is taken off,
 | `repair: no elytra on my back or carried` | give it the elytra |
 | `repair: could not reach the anvil at x y z` | clear the way, or move the bot nearer |
 | `repair: the anvil refused it (status 9: ...)` | the server counted a higher cost; nothing was spent |
+
+## Upkeep by time
+
+With `autoRepair` on, a worn or set-aside piece a job relies on (the elytra for its trips, a pickaxe for its digs) is
+kept up in whatever way costs the job the least time. It is decided at a job's natural points, never in the middle of a
+step:
+
+- a build's fetch round, at home after the take and before the trip back (the anvil by the home chests is in reach only
+  there: once the bot is on its way back it is too far);
+- a build's start at home (a `clear` or a `replace` prices its digs, a far build its first trip);
+- the renewal chore, idle at home by day.
+
+### The rule
+
+Each option is priced in seconds over the use the job still expects:
+
+| Option | What it costs the job |
+|---|---|
+| go without | the trips the elytras to hand do not cover, walked; the digs the usable tools do not cover, made with the stone pickaxes a build makes as it goes (else by hand) |
+| renew at an anvil | the walk to an anvil within 24 blocks of the bot or of home and back, the material made loose (carried, out of a carried box, out of the home chests), the operation, and the renewal itself (below); then the trips flown, or the digs at the renewed tool's speed |
+| combine two pieces | tools only: two pieces of one kind that are both set aside or worn, when the result keeps every enchantment of both (one of the two is spent) |
+| mend by experience | the points needed over the points a minute the sources at hand pay; a build site pays none, so never there |
+| park (carry or park) | a fetch round only: the set-aside Mending pieces nothing else chose and, with no fireworks box, the rocket stacks beyond what the trips need, put into the home chests in one visit; against the fetch rounds their slots cost |
+
+The bot takes the cheapest when it saves at least 30 s on going without; otherwise nothing changes and nothing is said.
+
+- **A renewal costs time too**: 300 s over the renewals the item has left after it (5 left: 60 s; 1 left: 300 s), so
+  a few are kept. The last renewal is never taken. Levels are not time: an operation the levels do not cover, or one
+  the anvil refuses (40 levels or more), is not taken.
+- **A long build renews more than once.** A renewed elytra flies about 30 trips of 210 to 270 blocks before it is
+  worn again, so the price of renewing now counts the renewals after it: before a trip out from home that the elytras
+  to hand no longer cover there and back, another renewal while the membranes to hand (carried, boxed, the home chests
+  in reach) last, the levels left after the earlier ones pay it (no experience is counted on the way) and it is not the
+  last; each costs what the first does, and its prior-work penalty rises (4 membranes: 4, 5, 7, 11, 19 levels, and the
+  6th, 35 levels, would be the last, so it is kept). The trips after the last renewal it can make are walked, and that
+  is priced too. Each fetch round decides again with what is really left.
+- **A tool's material is spent sparingly**: only the units the job's digs need (a netherite ingot is dear); of two
+  renewals that save the same, the one with fewer units. A usable piece is never spent, and the bot is never left
+  without a pickaxe that harvests what the job digs.
+- **What a build expects**: the fetch rounds left from what its cells still need beyond what it carries after the take
+  (a round brings about as much again); the trips are the one back now and two for each round left, each as long as
+  the way from home to the build's nearest edge (a build within `flyMin` is walked anyway); the scaffold blocks left to
+  dig from those dug so far per cell done.
+- **Carry or park**: a Mending piece set aside to be mended (under its mending reserve) is never used, so carried it
+  only takes a slot the build's blocks could fill, and slots cost fetch rounds. Where nothing mends it (a build site:
+  no experience), a round at home puts all such pieces into the home chests in one visit when the rounds their slots
+  save are worth more than the visit and 30 s: the blocks still needed over what a round brings, with and without
+  the pieces' slots (a stack of 64 each), each round its two trips as they go now (flown or walked). The mend chore
+  (`autoMend`), idle at home, takes them back out one at a time before it mends. The elytra, worn armour and usable
+  pieces are never parked.
+- **Rockets beyond the trips** go in the same visit when no fireworks box is carried (with one, the box holds them in a
+  slot): the bot keeps `fireworksKeep` or what the build's trips still burn plus what one flight wants at hand
+  (the flight's own rocket estimate for the way home, twice over for the one at hand), whichever is more, the hotbar's
+  stacks first, and the whole stacks beyond that are slots for the blocks. They are not taken back: `!rockets` and
+  the flight's own checks fetch rockets when short.
+- **A Mending elytra is renewed too** when the anvil is quicker than experience: the mend chore pays about 45 uses an
+  hour, so an elytra at 51 of 432 waits hours there against a minute at the anvil. Mending still mends it after.
+- **The anvil is never placed.** With none in reach and a renewal there worth 3 minutes or more, a build says it once:
+  `an anvil within 24 blocks of home would let me renew the elytra (4 phantom membranes, 4 levels) and save about 10
+  min on this build`. The chore says once `... would let me renew the elytra (4 phantom membranes, 4 levels) and fly
+  the trips I walk now`. Both are requests to the owner, so they are `quiet` lines: the public chat shows them
+  (docs/chat-style.md "Levels and channels").
+- The lines, each within a chat reply (256 characters): `upkeep: renewed the elytra with 4 phantom membranes (4
+  levels): the 5 trips left on this build fly in about 2 min less than walking` (on a long build `...; 1 more renewal
+  expected (4 membranes; 5 levels)`, or `...; then 28 trips walked (no phantom membranes left)`), `upkeep: combined two
+  netherite pickaxes set aside (184 + 198 -> 625/2031, 2 levels): the 432 cobblestone left to dig on this build go in
+  about 2 min less than the digs with stone pickaxe`, `upkeep: put 3 netherite pickaxes set aside for mending (nothing
+  mends them here; the mend chore takes them back) and 192 rockets over the 64 kept (no fireworks box) into the home
+  chests: 6 more slots, about 3.6 fewer fetch rounds, about 3 min less`. The log has every option with its seconds and
+  why one was not taken (`upkeep: the elytra 51/432 for 5 trips of 203 blocks: renew 4 phantom membranes (4 levels)
+  (saves 72 s): ...`).
+
+### The time model
+
+One model (bot/src/skills/items/upkeep.ts `UPKEEP`), each value with where it was measured:
+
+| Value | Used | Measured |
+|---|---|---|
+| a trip walked | 3.8 blocks a second over the straight line | a live map art: trips of 215 to 221 blocks walked in 41 to 72 s (mean 56 s) |
+| a trip flown | the flight's own estimate (1.35 blocks a tick and 8 s) and 8 s | live: 272 blocks in 26 to 27 s against an estimate of 18 s; bds-fly: 400 blocks in 24 to 34 s |
+| a trip's wear | the takeoff's own need for the trip (wear.ts `tripUses`: the flight's seconds with its slack and a go-around, 1.2 uses a second at the Unbreaking level's share, 4 on top): 12 uses for 216 to 240 blocks with Unbreaking III, so a renewal flies about 32 such trips | live: a renewed elytra (Mending, Unbreaking III) worn again after about 380 uses over trips of 210 to 270 blocks, 12 to 13 a trip; on a flat test server 2 to 8 a trip of 300 blocks |
+| the operation | 4 s | live: 3.6 s after the fetch; the repair e2e 3 to 5 s |
+| the material | loose 0 s, out of a carried box 6 s, out of the home chests 9 s | live: 4 membranes out of a box in a barrel in 8.7 s |
+| a dig | the break table by tier (the digger uses no Efficiency) | cobblestone: a stone pickaxe 0.75 s, a netherite one 0.35 s |
+| a stone pickaxe made | 8.5 s, spread over its uses | 13 to 21 s for 2 in a fetch round |
+| experience | 0 points a minute at a site; the mend chore 0.375; `!mend` at a furnace 4.2 | docs/survival.md "Mending" |
+| a renewal | 300 s over the renewals left after it | a choice: it keeps a margin |
+| a park | 9 s for all the slots (one chest visit at home), a slot carrying 64 blocks | the build e2e (below) |
+| rockets a trip burns | the flight's estimate (plan.ts `estimateRockets`, the climb as `!goto` counts it) | docs/flight.md "Rockets" |
+
+### Measured
+
+On a flat test server (BDS 1.26.60), before (`autoRepair` off) and after:
+
+- **The elytra, idle at home** (a Mending Unbreaking III elytra at 51 uses, 8 phantom membranes in a home chest, an
+  anvil 3 blocks from it, 30 levels; 6 trips of 300 blocks, out and home): every trip walked, 54.8 s each, 329 s in
+  all -> the chore renewed it (51 -> 432, 4 membranes, 4 levels), every trip flown, 20.7 s each, 124 s in all.
+- **No anvil**: the same trips walked (54.9 s each) and the chore's line said once.
+- **The pickaxes in a `clear`** (432 cobblestone, two Mending netherite pickaxes set aside at 184 and 198 uses, no
+  usable pickaxe, 30 levels, an anvil by the home chest): dug with stone pickaxes made on the way, 558 s (45 blocks a
+  minute) -> combined at the start (184 + 198 -> 625 of 2 031, 2 levels), 293 to 314 s (79 to 85 blocks a minute).
+  The decision priced 324 s without against 217 s with the combine; the run saved 244 to 265 s.
+- **A build fetched in rounds** (a strip of 384 cells 200 to 390 blocks from home, 2 free slots, the elytra at 51 uses,
+  membranes and an anvil by the home chest, 30 levels, three Mending netherite pickaxes set aside and 256 loose rockets
+  with no fireworks box): 7 fetch rounds, all 16 trips walked (37 to 70 s each), 977 s from the command, 3 free slots
+  at each round's start -> the first round renewed the elytra (the decision: 328 s against 583 s walked) and parked
+  the pickaxes and the 192 rockets beyond the 64 kept (6 slots, priced at 3.6 fewer rounds): 4 fetch rounds, every
+  trip after the renewal flown (7 trips, 13 to 29 s), 9 free slots at each later round's start, 393 s.
+
+### Still missing
+
+- Only a build (its fetch rounds and its start) and the idle chore decide; `!mine`, `!quarry` and the other jobs keep
+  their own rules.
+- A spare elytra at home counts only through the swap before a trip (`elytraSpare`), not as an option priced here.
+- The piece a combine spends is not priced (it is set aside, so it does nothing for the job either way).
+- The scaffold blocks a build still digs are a guess from those dug so far per cell done.
+- A trip's wear is the live one (12 uses for 240 blocks with Unbreaking III); on a flat test server the trips wore 2
+  to 8, so there the price expects more renewals than happen. The levels gained on the way are not counted.
+- A park at a round's end frees its slots from the next round on; a slot is taken to carry 64 blocks.
+- The pieces parked are remembered while the bot runs: after a restart they stay in the chests until a mend or a
+  person takes them out.
+- An anvil farther than a short walk from where the bot stands at home may be refused by the walk; then one line says
+  why (`upkeep: the elytra was not renewed: ...`) and the job goes on without.
 
 ## Settings
 
@@ -348,11 +477,11 @@ Change one with `!set <name> <value>`.
 | Setting | Default | What it changes |
 |---|---|---|
 | `fireworksMin` | 16 | fewer rockets in the hotbar: refill from the box, and ask you when the box is empty too |
-| `fireworksKeep` | 64 | rockets kept in all (0 to 640, 0 off): `!rockets` crafts to it, `!unload` keeps materials for it |
+| `fireworksKeep` | 64 | rockets kept in all (0 to 640, 0 off): `!rockets` crafts to it, `!unload` keeps materials for it and, with no fireworks box, stores the loose rockets beyond it |
 | `autoRockets` | off | by day, idle at home under `fireworksKeep`: craft rockets from the home chests into the box |
 | `elytraSpare` | on | a trip the elytra does not cover first puts on a better one; off: never swaps |
 | `autoElytra` | off | by day, idle at home with a low elytra: put on a better one from the boxes or home chests |
-| `autoRepair` | off | by day, idle at home: renew a low elytra (no Mending) with membranes at an anvil |
+| `autoRepair` | off | by day, idle at home: renew a low elytra with membranes at an anvil (a Mending one when quicker than experience); in a build, the elytra and set-aside pickaxes when it saves time |
 | `toolWearLimit` | 10 | the elytra's worn limit is this plus 20 uses |
 | `mendOnTheWay` | on | a damaged Mending piece (the elytra too) is held in the hand while experience comes |
 

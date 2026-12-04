@@ -90,6 +90,9 @@ import { boxStacks, spareTools, wholeBoxes, wornTools, type RoomBox } from '../s
 import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track F23: the slot `!fly box` named
 import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot's own named boxes
 import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // which line goes first (decision 0164)
+import { upkeepFor } from './commands-repair.ts'; // Track K9: the upkeep decision at the start and the fetch rounds
+import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
+import { BuildUpkeep } from './build-upkeep.ts'; // Track K9
 
 /** A build's line that needs the owner (out of blocks, cut off, nothing fetched, a fetch stopped): before any reply (decision 0164). */
 export const BUILD_ALERT: LineTag = { level: 'quiet', priority: 'alert' };
@@ -295,6 +298,12 @@ export interface BuildHost {
    * box, a box that holds items, the flight kit, the tools). `inventory` counts without them; the bill says them.
    */
   kept?(): readonly KeptSlot[];
+  /**
+   * Track K9 (decision 0121 addendum): the upkeep decision by time (chat/commands-repair.ts upkeepFor): the elytra for the
+   * trips and the tools for the digs the build still expects, renewed at an anvil near the bot or home when that saves the
+   * build time. What it did; undefined: nothing to ask (no repair controller).
+   */
+  upkeep?(use: UpkeepUse, cancelled: () => boolean): Promise<UpkeepDone | undefined>;
 }
 
 /** Track B4 (decision 0129): what a build does with the carried shulker boxes (skills/supply/supply.ts). */
@@ -751,6 +760,8 @@ const ALL = ` (all: ${MORE})`;
 
 export class BuildController {
   private readonly h: BuildHost;
+  /** Track K9: the upkeep decision at the start and at each fetch round at home (chat/build-upkeep.ts). */
+  private readonly upkeep: BuildUpkeep;
   /** The last plan (for `!build materials` without arguments). */
   last: Plan | undefined;
   /** Track B2: the unknown blocks of the last plan's file. */
@@ -823,6 +834,7 @@ export class BuildController {
 
   constructor(h: BuildHost) {
     this.h = h;
+    this.upkeep = new BuildUpkeep(h, BUILD_ALERT); // Track K9
   }
 
   private now(): number {
@@ -1091,6 +1103,7 @@ export class BuildController {
     // Track B4: the shulker boxes handed over (dropped near the bot) first, so the bill counts what they hold
     this.startStep('picking up the shulker boxes handed over', parsed.spec.label); // Track B26
     if (parsed.fetch && !(await this.pickUpHanded(reply))) return;
+    await this.upkeep.start(parsed.spec, BuildController.boxOfSpec(parsed.spec), parsed.fetch, () => this.disposed, () => this.startStep('the tools first: an anvil renewal that saves the build time', parsed.spec.label)); // Track K9
     this.startStep('planning');
     // Track B3: over one section: a job, planned a section at a time
     if (buildCells(parsed.spec) > SECTION_CELLS) return this.startJob(ctx, parsed.spec, reply);
@@ -3089,6 +3102,7 @@ export class BuildController {
         if (!run.cancelled && stopped !== 'cancelled') {
           await this.takeFood(`fetch round ${n}`, () => run.cancelled);
           await this.parkWornTools(`fetch round ${n}`, () => run.cancelled); // Track B25
+          await this.upkeep.round(job, `fetch round ${n}`, () => run.cancelled || f.cancelled); // Track K9: at home, before the trip back
         }
         // Track B26: a round for the scaffold tool that ended with no usable one carried makes one (its own bill: a stone
         // pickaxe of 3 cobblestone and 2 sticks), else says plainly that it cannot and how the scaffold is dug instead
@@ -3923,6 +3937,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     },
     kit: kitItem,
     worn: (s) => isWorn(s as ItemStack, survivalKitOf(d.task)?.toolOk ?? (() => true)), // Track B25
+    upkeep: (use, cancelled) => upkeepFor(d.task, use, cancelled), // Track K9
   });
   controllers.set(d.task, c);
   setBuildKeeps(d.task, () => c.keeps()); // Track B6: never unloaded for a take's room while the build runs

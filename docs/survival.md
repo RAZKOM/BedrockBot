@@ -163,7 +163,8 @@ or held, so the bot takes care of it:
   supply the experience. Any command that moves the bot ends it.
 - **By itself at home** (`autoMend`, on): by day, idle within 16 blocks of home with no hostile near, and a Mending
   piece at or under 75 % of its uses, it takes what waits in a furnace and smelts raw metal from the home chests on a
-  furnace already there: at most 32 items an hour, never what it carries, never food.
+  furnace already there: at most 32 items an hour, never what it carries, never food. A set-aside Mending piece a
+  build put into the home chests (docs/flight.md "Upkeep by time") is taken back out first, then mended.
 
 What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour; a whole elytra is 432 uses. A
 flight wears about 1.2 uses a second.

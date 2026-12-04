@@ -10,6 +10,8 @@
 //                     the chore
 // Also wired here: the renewal chore (autoRepair, default off, its goal row) and the takeoff's hint (repairHintFor:
 // chat/commands-fly.ts offers `!repair` when an elytra refuses a trip). Registered by the afk task after the elytra.
+// Track K9 (decision 0121 addendum): upkeepFor, the upkeep decision by time a build asks at its start and at each fetch
+// round at home (tasks/process/repair.ts RepairController.upkeep).
 import { isAnvil } from '../skills/items/anvil.ts';
 import { ANVIL_REACH, anvilDistance, AnvilUser } from '../skills/items/anvil-use.ts';
 import { classify, entityFeet } from '../skills/combat/hostiles.ts';
@@ -20,7 +22,7 @@ import { heldBySave } from '../skills/test/guard.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts';
 import { registerGoal } from '../tasks/goals.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { ANVIL_NEAR, REPAIR_THREAT, RepairController, repairLines, type RepairAsk, type RepairMode } from '../tasks/process/repair.ts';
+import { ANVIL_NEAR, REPAIR_THREAT, RepairController, repairLines, type RepairAsk, type RepairMode, type UpkeepDone, type UpkeepUse } from '../tasks/process/repair.ts';
 import type { Vec3 } from '../world/types.ts';
 import { nearBlockBound, nearWalk } from '../skills/nav/nearway.ts';
 import { elytraControlOf } from './commands-elytra.ts';
@@ -45,6 +47,12 @@ export function repairControlOf(task: object | undefined): RepairController | un
 /** The takeoff's refusal tail for the elytra (chat/commands-fly.ts): `; !repair renews it at an anvil (...)` or ''. */
 export function repairHintFor(task: object | undefined, need: ElytraNeed): string {
   return repairControlOf(task)?.tripHint(need) ?? '';
+}
+
+/** Track K9: the upkeep decision of a task (chat/commands-build.ts); undefined without the repair controller. */
+export function upkeepFor(task: object | undefined, use: UpkeepUse, cancelled: () => boolean): Promise<UpkeepDone | undefined> {
+  const c = repairControlOf(task);
+  return c ? c.upkeep(use, cancelled) : Promise.resolve(undefined);
 }
 
 const USAGE = 'usage: !repair [elytra|<item>] [membranes|combine] [last] | status';
@@ -155,10 +163,21 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
     afterJob: () => {
       if (task.home?.get()) void pve.returnHome('repair', { ifIdle: true, timeoutTicks: 6000 });
     },
+    say: (line) => d.chat.say(line, { level: 'quiet', topic: 'repair' }), // Track K9: the chore's one line when only an anvil is missing: a request to the owner, so quiet (the public chat shows a chore's lines at quiet only)
+    // Track K9: carry or park: set-aside Mending pieces into the home chests in a fetch round (none owed to a chest)
+    park: async (slots, cancelled) => {
+      const hc = homeControlOf(task);
+      if (!hc) return { parked: {}, reason: 'no home logistics' };
+      const owed = hc.logistics.owedSlots();
+      const r = await hc.logistics.park(cancelled, slots.filter((i) => !owed.has(i)));
+      const parked: Record<string, number> = {};
+      for (const m of r.moved) parked[m.name] = (parked[m.name] ?? 0) + m.count;
+      return { parked, reason: r.reason };
+    },
     log,
   });
   controllers.set(task, controller);
-  registerGoal(task, { id: 'repair', label: 'elytra renewal', setting: 'autoRepair', process: controller.chore.name, target: () => `an elytra without Mending under 100 uses over its worn limit renewed with phantom membranes at an anvil within ${ANVIL_NEAR} blocks of home` });
+  registerGoal(task, { id: 'repair', label: 'elytra renewal', setting: 'autoRepair', process: controller.chore.name, target: () => `a low elytra renewed with phantom membranes at an anvil within ${ANVIL_NEAR} blocks of home (Mending too); in a build, what saves it time` });
   const stop = task.stop.bind(task);
   task.stop = () => {
     controller.dispose();
@@ -172,7 +191,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
     help: '[elytra|<item>] [membranes|combine] [last] | status (renew a worn elytra at an anvil within 24 blocks: phantom membranes, else a second elytra combined; checks the levels and the cost first)',
     group: 'work',
     example: '!repair elytra membranes',
-    auto: 'with autoRepair on I renew an elytra without Mending low on uses with phantom membranes at an anvil near home by day; a trip my elytra does not cover says when !repair would',
+    auto: 'with autoRepair on I renew a low elytra with phantom membranes at an anvil near home by day (a Mending one when that is quicker than experience), and in a build whatever saves it time: the elytra for its trips, set-aside pickaxes for its digs',
     run: ({ reply, args }) => {
       const ask = parseRepairArgs(args);
       if (ask === 'status') {

@@ -18,6 +18,12 @@
 //   last renewal. A pass that changed nothing waits REPAIR_BACKOFF_MS.
 // - RepairController.tripHint: the takeoff's refusal for the elytra (chat/commands-fly.ts spareFor) offers `!repair` when
 //   the renewal it would pay covers the trip.
+// - Track K9 (decision 0121 addendum): RepairController.upkeep, the upkeep decision by time (skills/items/upkeep.ts) at a
+//   job's natural point (a build's start and its fetch rounds at home): the elytra for the trips the job still expects
+//   (renewed with membranes when that costs the job less time than walking the trips, a Mending one too), a set-aside
+//   tool for its digs (renewed with its material, or two set-aside ones combined). With autoRepair off it does nothing.
+//   The chore renews a Mending elytra too when an anvil renewal is quicker than mending it by experience (the chore's
+//   own rate), never the last renewal, and says once when an anvil near home would let it.
 import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
@@ -27,6 +33,8 @@ import { checkOp, chooseBase, combineOp, materialOp, penaltyLine, pieceOf, piece
 import type { AnvilOutcome, AnvilUse } from '../../skills/items/anvil-use.ts';
 import { covers, ELYTRA, ELYTRA_LOW_USES, type ElytraNeed, type ElytraState } from '../../skills/supply/elytra.ts';
 import { maxDurability } from '../../skills/survival/tools.ts';
+import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, elytraHand, flySeconds, mendOrRenew, parkLine, rocketHold, rocketsKeep, tripsWith, UPKEEP, usableTool, walkSeconds, type Means, type ParkItem, type ToolHand } from '../../skills/items/upkeep.ts';
+import { isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
 /** An anvil this near the bot is walked to (blocks). */
@@ -48,6 +56,14 @@ export interface RepairAsk {
   mode?: RepairMode;
   /** Pay for the item's last renewal (after it every operation would be too expensive). */
   last?: boolean;
+  /** Track K9 (the upkeep decision): the target in this player slot, not the most worn of the item. */
+  slot?: number;
+  /** Track K9: a combine with the piece in this player slot only. */
+  with?: number;
+  /** Track K9: at most this many units of the repair material (a tool's: only what the job's digs need). */
+  units?: number;
+  /** Track K9: this anvil (one near home the upkeep found), not the nearest within ANVIL_NEAR of the bot. */
+  anvil?: Vec3;
 }
 
 /** A second piece to combine with, and where it is. */
@@ -218,8 +234,38 @@ export interface RepairDeps {
   cancel(): void;
   idle?(): boolean;
   afterJob?(): void;
+  /** Track K9: a line said to the owner (the chore's one line when an anvil near home would let it renew). */
+  say?(line: string): void;
+  /** Track K9: these inventory slots, whole, into the chests at home (the home logistics' park); what moved by item. */
+  park?(slots: readonly number[], cancelled: () => boolean): Promise<{ parked: Record<string, number>; reason?: string | undefined }>;
   log?: Logger;
   now?: () => number;
+}
+
+/** Track K9: what a job still expects of the pieces it relies on (RepairController.upkeep). */
+export interface UpkeepUse {
+  /** Trips of `blocks` each, flown when the elytra covers them (a trip within flyMin is walked anyway: none). */
+  trips?: { count: number; blocks: number } | undefined;
+  /** Digs of `block` (the scaffold kind, the blocks a clear digs); `fallback`: the tool the job makes when none is left. */
+  digs?: { count: number; block: string; fallback?: string | undefined } | undefined;
+  /** The job in the lines' words (`this build`). */
+  job: string;
+  /** Experience points a minute the sources at hand pay (a job's site: 0). */
+  mendPpm?: number;
+  /** The home point: an anvil within ANVIL_NEAR of it counts too (the bot at a home chest farther off). */
+  home?: Vec3 | undefined;
+  /**
+   * A fetch round at home (carry or park): the blocks the job still needs beyond what it carries, what it carries for
+   * them now, and the trip's length (home to the job; flown when the elytra covers it).
+   */
+  rounds?: { need: number; carried: number; blocks: number } | undefined;
+}
+
+/** Track K9: what the upkeep did: the lines to say (one a piece changed), the alert to say once a job, the log lines. */
+export interface UpkeepDone {
+  lines: string[];
+  asks: string[];
+  logs: string[];
 }
 
 /** Where the target is. */
@@ -248,6 +294,7 @@ export class RepairJob {
   /** The target: the elytra at hand (on the back, else the kit's), or the most worn carried piece of the item. */
   locate(d: RepairDeps): Located | undefined {
     const inv = d.inventory;
+    if (this.ask.slot !== undefined) return this.reread(d, { slot: this.ask.slot, worn: false }); // Track K9
     if (sameName(this.ask.item, ELYTRA)) {
       const c = d.elytra()?.current;
       if (!c) return undefined;
@@ -279,11 +326,11 @@ export class RepairJob {
     const inv = d.inventory;
     const out: Spare[] = [];
     inv.slots.slice(0, 36).forEach((it, i) => {
-      if (i === target.slot || !it || !sameName(it.name, this.ask.item)) return;
+      if (i === target.slot || !it || !sameName(it.name, this.ask.item) || (this.ask.with !== undefined && i !== this.ask.with)) return;
       const p = pieceFrom(it, inv.rawItem?.(0, i));
       if (p) out.push({ piece: p, slot: i });
     });
-    if (sameName(this.ask.item, ELYTRA)) {
+    if (sameName(this.ask.item, ELYTRA) && this.ask.with === undefined) {
       const max = maxDurability(ELYTRA) ?? 432;
       for (const s of d.elytra()?.spares ?? []) {
         if (s.source !== 'box' || s.slot === undefined) continue;
@@ -301,7 +348,8 @@ export class RepairJob {
     let material: RepairInput['material'];
     if (mats) {
       const a = d.available(mats);
-      material = { name: mats[0]!, have: storage ? a.loose + a.boxes + (a.homeInReach ? a.home : 0) : a.loose };
+      const have = storage ? a.loose + a.boxes + (a.homeInReach ? a.home : 0) : a.loose;
+      material = { name: mats[0]!, have: this.ask.units !== undefined ? Math.min(have, this.ask.units) : have }; // (Track K9: a cap)
     }
     const spares = this.spares(d, target);
     return { target: target.piece, ...(material ? { material } : {}), spares: storage ? spares : spares.filter((s) => s.slot !== undefined), levels: d.level(), ...(this.ask.mode ? { mode: this.ask.mode } : {}), ...(this.ask.last ? { last: true } : {}) };
@@ -331,7 +379,7 @@ export class RepairJob {
       plan = planRepair(this.input(d, target, true));
     }
     if (!plan.ok) return end(plan.why);
-    const anvil = d.anvils(d.position(), ANVIL_NEAR)[0];
+    const anvil = this.ask.anvil ?? d.anvils(d.position(), ANVIL_NEAR)[0];
     if (!anvil) return end(`no anvil within ${ANVIL_NEAR} blocks (I never place one)`);
     const mats = repairMaterials(this.ask.item) ?? [];
     const matWord = itemWord(mats[0] ?? 'material');
@@ -547,20 +595,42 @@ export class RepairChore extends BaseProcess {
 
   /** Why the chore would not renew the elytra now (undefined: it would). */
   reason(): string | undefined {
+    return this.look().why;
+  }
+
+  /**
+   * Why the chore would not renew the elytra now (undefined: it would), and (Track K9) the one line for the owner when
+   * only an anvil is missing. A Mending elytra is renewed too when the anvil is quicker than mending it by experience at
+   * the chore's rate (skills/items/upkeep.ts mendOrRenew: the walk, the fetch, the operation and the renewal's price
+   * against the points over UPKEEP.mendChorePpm with autoMend on, never with it off); before, never.
+   */
+  look(): { why?: string; ask?: string } {
     const d = this.c.d;
     const s = d.elytra();
     const cur = s?.current;
-    if (!cur) return 'no elytra at hand';
+    if (!cur) return { why: 'no elytra at hand' };
     const tw = d.settings.get('toolWearLimit');
-    if (covers(cur, tw, { uses: ELYTRA_LOW_USES })) return `the elytra has ${ELYTRA_LOW_USES} uses or more over its worn limit`;
-    if (cur.mending) return 'the elytra has Mending: it is mended with experience (!mend)';
-    if (d.anvils(d.position(), ANVIL_NEAR).length === 0) return `no anvil within ${ANVIL_NEAR} blocks`;
+    if (covers(cur, tw, { uses: ELYTRA_LOW_USES })) return { why: `the elytra has ${ELYTRA_LOW_USES} uses or more over its worn limit` };
     const job = new RepairJob({ item: ELYTRA, mode: 'membranes' });
     const t = job.locate(d);
-    if (!t) return 'no elytra at hand';
+    if (!t) return { why: 'no elytra at hand' };
     const p = planRepair(job.input(d, t, true));
-    return p.ok ? undefined : p.why;
+    const me = d.position();
+    const anvil = d.anvils(me, ANVIL_NEAR)[0];
+    if (p.ok && cur.mending) {
+      const a = d.available(repairMaterials(ELYTRA) ?? []);
+      const m = mendOrRenew(p.op, anvil ? Math.hypot(anvil.x + 0.5 - me.x, anvil.y - me.y, anvil.z + 0.5 - me.z) : 0, { loose: a.loose, boxes: a.boxes, home: a.homeInReach ? a.home : 0 }, d.settings.get('autoMend') ? UPKEEP.mendChorePpm : 0);
+      if (!m.renew) return { why: `the elytra has Mending and mending it by experience is quicker here (${m.why})` };
+    }
+    if (!anvil) {
+      const ask = p.ok ? `an anvil within ${ANVIL_NEAR} blocks of home would let me renew the elytra (${p.op.units} phantom membrane${p.op.units === 1 ? '' : 's'}, ${p.op.cost} level${p.op.cost === 1 ? '' : 's'}) and fly the trips I walk now` : undefined;
+      return { why: `no anvil within ${ANVIL_NEAR} blocks`, ...(ask ? { ask } : {}) };
+    }
+    return p.ok ? {} : { why: p.why };
   }
+
+  /** Track K9: the no-anvil line was said this session (again only after an anvil was found or the elytra renewed). */
+  private asked = false;
 
   override wants(): boolean {
     const d = this.c.d;
@@ -580,16 +650,24 @@ export class RepairChore extends BaseProcess {
     const cur = d.elytra()?.current;
     if (!cur || covers(cur, d.settings.get('toolWearLimit'), { uses: ELYTRA_LOW_USES })) return false;
     this.stats.checks++;
-    const why = this.reason();
+    const look = this.look();
+    const why = look.why;
     if (why) {
       this.lastWhy = why;
       this.nextTry = now + REPAIR_BACKOFF_MS;
+      // Track K9: only an anvil is missing: said once (the anvil is the owner's block; the bot never places one)
+      if (look.ask && !this.asked) {
+        this.asked = true;
+        d.log?.info(`repair chore: ${look.ask}`);
+        d.say?.(look.ask);
+      } else if (!look.ask && why !== `no anvil within ${ANVIL_NEAR} blocks`) this.asked = false;
       return false;
     }
+    this.asked = false;
     this.job = new RepairJob({ item: ELYTRA, mode: 'membranes' });
     this.stats.started++;
     this.lastWhy = '';
-    d.log?.info(`repair chore: the elytra at ${cur.left} uses: renewing it with phantom membranes`);
+    d.log?.info(`repair chore: the elytra at ${cur.left} uses${cur.mending ? ' (Mending: the anvil is quicker than mending it by experience)' : ''}: renewing it with phantom membranes`);
     return true;
   }
 
@@ -679,6 +757,148 @@ export class RepairController {
     const job = new RepairJob(ask);
     const t = job.locate(this.d);
     return t ? planRepair(job.input(this.d, t, true)) : undefined;
+  }
+
+  /**
+   * Track K9 (decision 0121 addendum): the upkeep decision at a job's natural point (skills/items/upkeep.ts). The elytra
+   * for `use.trips` and the tools that dig `use.digs.block` are priced in seconds; the one option that saves the job the
+   * most (at least UPKEEP.minSaveS) is done here, at an anvil within ANVIL_NEAR of the bot (walked to, never placed), with
+   * the job's own process holding the body (no process of its own). Nothing at all with autoRepair off. A line for each
+   * piece renewed; with no anvil in reach and a renewal there worth UPKEEP.askS or more, the line that says so (`asks`:
+   * the caller says it once a job).
+   */
+  async upkeep(use: UpkeepUse, cancelled: () => boolean): Promise<UpkeepDone> {
+    const out: UpkeepDone = { lines: [], asks: [], logs: [] };
+    const d = this.d;
+    if (!d.settings.get('autoRepair')) return out;
+    const tw = d.settings.get('toolWearLimit');
+    const mendAt = d.settings.get('mendAt');
+    const anvilAt = (): Vec3 | undefined => d.anvils(d.position(), ANVIL_NEAR)[0] ?? (use.home ? d.anvils(use.home, ANVIL_NEAR)[0] : undefined);
+    const near = (): { distance: number } | undefined => {
+      const a = anvilAt();
+      const p = d.position();
+      return a ? { distance: Math.hypot(a.x + 0.5 - p.x, a.y - p.y, a.z + 0.5 - p.z) } : undefined;
+    };
+    const means = (names: readonly string[]): Means => {
+      const a = d.available(names);
+      return { loose: a.loose, boxes: a.boxes, home: a.homeInReach ? a.home : 0 };
+    };
+    // the elytra, for the trips (with autoFly off every trip is walked: nothing to gain)
+    const trips = use.trips;
+    if (trips && trips.count > 0 && d.settings.get('autoFly')) {
+      const a0 = anvilAt();
+      const job = new RepairJob({ item: ELYTRA, mode: 'membranes', ...(a0 ? { anvil: a0 } : {}) });
+      const t = job.locate(d);
+      if (t) {
+        const spares = (d.elytra()?.spares ?? []).map((p) => ({ left: p.left, mending: p.mending, unbreaking: p.unbreaking ?? 0 }));
+        const dec = decideElytra({ piece: t.piece, spares, trips: trips.count, blocks: trips.blocks, toolWearLimit: tw, anvil: near(), levels: d.level(), membranes: means(repairMaterials(ELYTRA) ?? []), mendPpm: use.mendPpm ?? 0 });
+        out.logs.push(`upkeep: the elytra ${t.piece.left}/${t.piece.max} for ${trips.count} trip${trips.count === 1 ? '' : 's'} of ${Math.round(trips.blocks)} blocks: ${decisionLog(dec)}`);
+        if (dec.best.kind === 'renew') {
+          const r = await this.serial(() => job.run(d, cancelled));
+          if (r.ok) out.lines.push(doneLine('elytra', dec, { trips: trips.count, job: use.job, ...(r.paid !== undefined ? { paid: r.paid } : {}) }));
+          else if (r.reason !== 'interrupted') out.lines.push(`upkeep: the elytra was not renewed: ${r.why ?? 'failed'}`);
+        } else if (dec.ask) out.asks.push(askLine('elytra', dec.ask, { radius: ANVIL_NEAR, job: use.job }));
+      }
+    }
+    // the tools, for the digs
+    const digs = use.digs;
+    if (digs && digs.count > 0 && !cancelled()) {
+      const inv = d.inventory;
+      const tools: ToolHand[] = [];
+      inv.slots.slice(0, 36).forEach((it, i) => {
+        if (!it || it.count <= 0 || maxDurability(it.name) === undefined) return;
+        const p = pieceOf(it, inv.rawItem?.(0, i));
+        if (p) tools.push({ ...p, slot: i });
+      });
+      const dec = decideDigs({
+        block: digs.block,
+        digs: digs.count,
+        tools,
+        toolWearLimit: tw,
+        mendAt,
+        fallback: digs.fallback,
+        anvil: near(),
+        levels: d.level(),
+        material: (name) => {
+          const m = repairMaterials(name);
+          return m ? { name: m[0]!, means: means(m) } : undefined;
+        },
+        mendPpm: use.mendPpm ?? 0,
+      });
+      out.logs.push(`upkeep: the tools for ${digs.count} ${digs.block} to dig: ${decisionLog(dec)}`);
+      const b = dec.best;
+      if ((b.kind === 'renew' || b.kind === 'combine') && b.slot !== undefined) {
+        const name = inv.slots[b.slot]?.name ?? '';
+        const a1 = anvilAt();
+        const at = a1 ? { anvil: a1 } : {};
+        const ask: RepairAsk = b.kind === 'renew' ? { item: name, slot: b.slot, mode: 'membranes', ...at, ...(b.op?.units !== undefined ? { units: b.op.units } : {}) } : { item: name, slot: b.slot, mode: 'combine', ...at, ...(b.with !== undefined ? { with: b.with } : {}) };
+        const r = await this.serial(() => new RepairJob(ask).run(d, cancelled));
+        if (r.ok) out.lines.push(doneLine('digs', dec, { digs: digs.count, block: digs.block, job: use.job, ...(r.paid !== undefined ? { paid: r.paid } : {}) }));
+        else if (r.reason !== 'interrupted') out.lines.push(`upkeep: the ${name.replace(/_/g, ' ')} was not ${b.kind === 'combine' ? 'combined' : 'renewed'}: ${r.why ?? 'failed'}`);
+      } else if (dec.ask) out.asks.push(askLine('digs', dec.ask, { radius: ANVIL_NEAR, job: use.job }));
+    }
+    // carry or park: slots carried for nothing that the rounds could fill: the set-aside Mending pieces nothing chose, at a
+    // site where nothing mends them, and with no fireworks box the rockets beyond what the trips need (a live map art
+    // carried six such netherite pickaxes and seven stacks of rockets and stopped twice with its inventory full)
+    const rounds = use.rounds;
+    if (rounds && d.park && !cancelled()) {
+      const inv = d.inventory;
+      const items: ParkItem[] = [];
+      const pieces: string[] = [];
+      const rockets: { slot: number; count: number }[] = [];
+      let fireworksBox = false;
+      inv.slots.slice(0, 36).forEach((it, i) => {
+        if (!it || it.count <= 0) return;
+        if (isFireworksBox(it.name, inv.rawItem?.(0, i))) fireworksBox = true;
+        if (it.name === ROCKET) rockets.push({ slot: i, count: it.count });
+        if (it.name === ELYTRA || maxDurability(it.name) === undefined) return;
+        const p = pieceOf(it, inv.rawItem?.(0, i));
+        if (p && p.enchants.some((e) => e.id === 26) && !usableTool(p, tw, mendAt)) {
+          items.push({ slot: i, name: it.name, count: 1, why: 'mending' });
+          pieces.push(`${p.name} ${p.left}/${p.max}`);
+        }
+      });
+      const keep = fireworksBox ? Infinity : rocketsKeep(Number(d.settings.get('fireworksKeep')) || 0, use.trips?.count ?? 0, rounds.blocks, Number(d.settings.get('flyMaxClimb')) || 0);
+      const hold = rocketHold(rockets, keep);
+      for (const r of rockets) if ((hold.get(r.slot) ?? r.count) === 0) items.push({ slot: r.slot, name: ROCKET, count: r.count, why: 'rockets' });
+      if (items.length) {
+        // a round's trips as they go now: flown when autoFly is on and the elytra at hand covers one, else walked
+        const cur = new RepairJob({ item: ELYTRA }).locate(d);
+        const flies = d.settings.get('autoFly') && rounds.blocks > 0 && !!cur && tripsWith([elytraHand(cur.piece)], 1, rounds.blocks, tw).flown === 1;
+        const tripS = flies ? flySeconds(rounds.blocks) : walkSeconds(rounds.blocks);
+        const dec = decidePark({ items, need: rounds.need, carried: rounds.carried, roundS: 2 * tripS, mendPpm: use.mendPpm ?? 0 });
+        const extra = items.filter((x) => x.why === 'rockets');
+        const what = [
+          ...(pieces.length ? [`${pieces.length} set-aside Mending piece${pieces.length === 1 ? '' : 's'} (${pieces.join(', ')})`] : []),
+          ...(extra.length ? [`${extra.length} stack${extra.length === 1 ? '' : 's'} of rockets beyond the ${keep} kept (${extra.reduce((n, x) => n + x.count, 0)})`] : []),
+        ];
+        out.logs.push(`upkeep: ${what.join(', ')}: ${dec.park.length ? 'park' : 'carry'}: ${dec.why}`);
+        if (dec.park.length) {
+          const r = await d.park(dec.park.map((x) => x.slot), cancelled);
+          const asked = new Map<string, number>();
+          for (const x of dec.park) if (x.why === 'mending') asked.set(x.name, (asked.get(x.name) ?? 0) + 1);
+          const names = [...asked].flatMap(([k, c]) => Array<string>(Math.min(c, r.parked[k] ?? 0)).fill(k));
+          for (const k of names) this.parked.set(k, (this.parked.get(k) ?? 0) + 1);
+          const n = r.parked[ROCKET] ?? 0;
+          if (names.length || n > 0) out.lines.push(parkLine(names, n > 0 ? { n, keep: rockets.reduce((a, x) => a + x.count, 0) - n } : undefined, dec));
+          if (r.reason) out.logs.push(`upkeep: the park left some: ${r.reason}`);
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Track K9: the set-aside Mending pieces the upkeep put into the home chests, by item name (in memory: a restart forgets
+   * them; they stay in the chests). The mend chore takes one back at home before it mends (tasks/process/mend.ts).
+   */
+  readonly parked = new Map<string, number>();
+
+  /** Track K9: one parked piece is carried again (the mend chore took it back), or is no longer in the chests. */
+  unpark(name: string): void {
+    const n = (this.parked.get(name) ?? 0) - 1;
+    if (n > 0) this.parked.set(name, n);
+    else this.parked.delete(name);
   }
 
   /**

@@ -53,6 +53,10 @@
 // materials one craft round to `fireworksKeep` (default 64) stays (materialsReserve, keep reason `rocket_reserve`):
 // ceil(keep / 3) paper and gunpowder, and sugar cane for the paper that round lacks; the rest is unloaded like loot.
 //
+// Track K9 (decision 0121 addendum point 14, docs/flight.md "Upkeep by time"): with no fireworks box carried, the loose
+// rockets beyond `fireworksKeep` are unloaded like loot (looseRocketKeep: the hotbar's stacks kept first); with a fireworks
+// box, or `fireworksKeep` 0, every loose rocket stays as before. A live build carried 430 to 480 loose rockets (7 slots).
+//
 // decision 0108, docs/dev/flight-kit.md "An elytra on hand": an elytra is gear and stays, but a low spare (UnloadSlot.store,
 // skills/supply/elytra.ts elytraToStore: not the one with the most uses, under 100 uses over its worn limit, no Mending)
 // is unloaded like loot, so the elytra the stock rule swaps out do not fill the inventory; the best one never is.
@@ -62,7 +66,8 @@
 // their caps, what the chests hold counted first) is never moved, boxed or kept: it is listed in `junk` and the
 // logistics drops it at the end of the unload.
 import { keepOnDropItems } from '../../chat/commands-survival.ts';
-import { materialsReserve } from '../fly/rockets.ts';
+import { materialsReserve, ROCKET } from '../fly/rockets.ts';
+import { rocketHold } from '../items/upkeep.ts';
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { isShulkerBox, maxStackOf } from '../container/chest.ts';
 import type { Vec3 } from '../../world/types.ts';
@@ -355,6 +360,18 @@ interface SimChest {
   empties: number;
 }
 
+/**
+ * Track K9: the loose rockets each slot keeps when only `fireworksKeep` of them stay: no fireworks box carried and
+ * `fireworksKeep` over 0 (skills/items/upkeep.ts rocketHold: the hotbar's first). Empty: every loose rocket is kept.
+ */
+export function looseRocketKeep(slots: readonly UnloadSlot[], fireworksKeep: number | undefined): Map<number, number> {
+  if (!fireworksKeep || fireworksKeep <= 0 || slots.some((s) => s.flightKit && isShulkerBox(s.name) && s.count > 0)) return new Map();
+  return rocketHold(
+    slots.filter((s) => bareName(s.name) === ROCKET && s.count > 0).map((s) => ({ slot: s.slot, count: s.count })),
+    fireworksKeep,
+  );
+}
+
 /** Why an item is never unloaded (`keepOnDropItems`), without the shulker boxes (handled apart). */
 export function keptItem(name: string): boolean {
   return !isShulkerBox(name) && keepOnDropItems(name) && !CROP_FOODS.has(bareName(name)); // crops: the food reserve (cropReserve)
@@ -582,6 +599,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   if (!opts.tidy && (opts.filling ?? opts.boxing ?? true)) planFillSteps(slots, sims, movable, carriedSpares, usedSpares, plan, opts, maxOf);
   if (opts.tidy) planTidySteps(sims, carriedSpares, usedSpares, plan, opts, maxOf);
   else if (opts.boxing ?? true) planBoxSteps(slots, sims, movable, carriedSpares, usedSpares, plan, opts, maxOf);
+  const rocketKeep = looseRocketKeep(slots, opts.fireworksKeep); // Track K9
   // kinds with a home (rule 1) claim their room first
   const home = (name: string) => sims.some((x) => (x.contents[name] ?? 0) + (x.inBoxes[name] ?? 0) > 0);
   for (const s of [...slots].sort((a, b) => Number(!home(a.name)) - Number(!home(b.name)) || a.slot - b.slot)) {
@@ -628,7 +646,11 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
       keep(s.name, movable.get(s.slot) ?? s.count, 'kept');
       continue;
     }
-    if (keptItem(s.name) && !s.store && (!isGear(s.name) || gear.has(s.slot))) {
+    const rk = rocketKeep.get(s.slot); // Track K9: no fireworks box: the rockets over fireworksKeep go like loot
+    if (rk !== undefined && rk < s.count) {
+      if (rk > 0) keep(s.name, rk, 'kept');
+      movable.set(s.slot, s.count - rk);
+    } else if (keptItem(s.name) && !s.store && (!isGear(s.name) || gear.has(s.slot))) {
       keep(s.name, s.count, 'kept');
       continue;
     }

@@ -525,6 +525,13 @@ export interface MendChoreDeps {
   job(chore: { cap(): number; spent(n: number): void }): MendJob;
   /** Stop what the job runs (the walk, the furnace). */
   cancel(): void;
+  /**
+   * Track K9 (decision 0121 addendum, carry or park): a set-aside Mending piece a build's upkeep put into the home chests
+   * (nothing mends it at a build site), by item name, while the chests hold one; undefined: none.
+   */
+  parked?(): string | undefined;
+  /** Track K9: take that piece back out of the home chests (the most worn Mending one); true when it is carried. */
+  bringBack?(name: string, cancelled: () => boolean): Promise<boolean>;
   now?(): number;
   log?: { info(m: string): void; warn(m: string): void };
 }
@@ -587,7 +594,9 @@ export class MendChore extends BaseProcess {
     if (Math.hypot(me.x - home.x, me.z - home.z) > MEND_CHORE_HOME) return false;
     if (d.threat()) return false;
     const low = choreLow(d.pieces());
-    if (!low) {
+    // Track K9: with none carried, a piece the upkeep parked at home is taken back first
+    const back = low ? undefined : d.parked?.();
+    if (!low && !back) {
       this.lastWhy = `no Mending piece at or under ${Math.round(MEND_CHORE_SHARE * 100)} % of its uses`;
       return false;
     }
@@ -597,16 +606,29 @@ export class MendChore extends BaseProcess {
       return false;
     }
     this.run0 = d.job({ cap: () => this.ledger.left(this.now()), spent: (n) => this.ledger.add(this.now(), n) });
+    this.bring = back;
     this.stats.started++;
     this.lastWhy = '';
-    d.log?.info(`mend chore: the ${low.name} at ${low.left}/${low.max}`);
+    d.log?.info(low ? `mend chore: the ${low.name} at ${low.left}/${low.max}` : `mend chore: the ${back} set aside in the chests at home: taking it back to mend it`);
     return true;
   }
+
+  /** Track K9: the parked piece the pass takes back out of the home chests first. */
+  private bring: string | undefined;
 
   protected run(t: number): void {
     const job = this.run0;
     if (job?.phase !== 'starting') return;
-    void job.run().then(
+    const bring = this.bring;
+    this.bring = undefined;
+    const d = this.d;
+    const first = async (): Promise<void> => {
+      if (!bring || !d.bringBack) return;
+      job.phase = `the ${bring} out of the chests at home`;
+      const ok = await d.bringBack(bring, () => this.run0 !== job || job.aborted !== undefined);
+      d.log?.info(`mend chore: the ${bring} ${ok ? 'taken back out of the chests at home' : 'not taken back (none in the chests at home)'}`);
+    };
+    void first().then(() => job.run()).then(
       (r) => {
         if (this.run0 !== job) return;
         this.end(job, r);

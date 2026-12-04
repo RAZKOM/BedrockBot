@@ -136,10 +136,14 @@ describe('the trip home of a full inventory', () => {
   });
 
   it('everything carried is kit: nothing a chest takes, so the trip says what to do', async () => {
-    const inv = Array.from({ length: 36 }, () => item('firework_rocket'));
+    const inv = Array.from({ length: 36 }, () => item('totem_of_undying', 1));
     const { h, t } = trip({ inv });
     await h.logistics.scan(never);
     expect(t.refusal()).toBe(ALL_KIT_WHY);
+    // Track K9: loose rockets with no fireworks box are kit only up to fireworksKeep (64): the rest is a chest's
+    const rockets = trip({ inv: Array.from({ length: 36 }, () => item('firework_rocket')) });
+    await rockets.h.logistics.scan(never);
+    expect(rockets.t.refusal()).toBeUndefined();
   });
 
   it('home farther than TRIP_MAX_BLOCKS: refused at once with why and what to do, no walk; at the limit it goes', async () => {

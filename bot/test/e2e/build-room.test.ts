@@ -34,7 +34,15 @@
 //           (B29_BEFORE=1: every rule as before; B29_BEFORE=scaffold: only the scaffold's kind)
 //   stopchore (Track B29) a build stopped with 9 stacks of cobblestone and 5 of dirt carried and 2 free slots,
 //           dropStone 64: the room chore throws none of the build's blocks (B29_BEFORE=1: as before)
-//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status|chestwalk|nextkinds|stopchore)
+//   elytra  (Track K9) a strip 200 blocks from home fetched in rounds (2 free slots), a Mending Unbreaking III elytra at 51
+//           uses (44 kept for mending: no trip covered), phantom membranes in the home chest, an anvil by it, 30 levels,
+//           autoFly on, and three Mending netherite pickaxes set aside (0, 10 and 150 uses: nothing mends them at the
+//           site): the first fetch round renews the elytra at the anvil and the trips after it fly, and puts the three
+//           pickaxes and the 192 loose rockets beyond the 64 kept (no fireworks box) into the home chest, so the rounds
+//           after it carry 6 stacks more (autoRepair is set on once the
+//           build holds the body, so the renewal chore, idle at home, does not renew it first);
+//           K9_BEFORE=1 autoRepair off, as before: every trip walked, the pickaxes and 256 loose rockets carried
+//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status|chestwalk|nextkinds|stopchore|elytra)
 //   BUILD_ROOM_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,6 +56,7 @@ import { writeSchem, type JavaCell } from '../../src/skills/build/formats/schem.
 import { BuildJob } from '../../src/skills/build/job.ts';
 import { isShulkerBox, shulkerContents } from '../../src/skills/container/chest.ts';
 import { Containers } from '../../src/world/containers.ts';
+import { elytraControlOf } from '../../src/chat/commands-elytra.ts';
 import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
 
 const F = FEET_Y;
@@ -955,4 +964,158 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
       await b.truth.ok('kill', ['@e[type=item]']).catch(() => undefined);
     }
   }, 600_000);
+  // Track K9: on a Realm map art every fetch trip (about 210 to 280 blocks each way) was walked: the elytra (Mending, 51
+  // uses) did not cover one, while membranes, levels and an anvil were at home. The upkeep decision at the fetch round,
+  // after the take and before the trip back, renews it when the trips the build still expects save more than it costs.
+  it.skipIf(!want('elytra'))('elytra: a worn Mending elytra, membranes and an anvil at home, a strip 200 blocks out: the first fetch round renews it, the trips after it fly', async () => {
+    const b = bot!;
+    const before = process.env.K9_BEFORE === '1';
+    const OUT = 200;
+    const LEN = 192;
+    const site = { x: L.home.x + OUT, y: F, z: L.home.z + 4 };
+    // the strip lies beyond the chunks loaded round home: the body stands by each stretch while it is cleared
+    const clearStrip = async (): Promise<void> => {
+      for (let x = 0; x < LEN + 28; x += 28) {
+        await teleport(b, centre({ x: site.x + x, y: F, z: site.z }));
+        await clearArea(b.truth, { x: site.x + x, z: site.z }, 14, 6);
+      }
+      await teleport(b, centre(L.home));
+    };
+    await clearStrip();
+    await freshSite(b);
+    const anvil = { x: L.home.x - 3, y: F, z: L.home.z - 2 };
+    await truthLoaded(b.truth, 'set', [anvil.x, anvil.y, anvil.z, 'anvil']);
+    const cells: JavaCell[] = [];
+    for (let x = 0; x < LEN; x++) for (const z of [0, 1]) cells.push({ pos: { x, y: 0, z }, java: 'gray_terracotta' });
+    const size = { x: LEN, y: 1, z: 2 };
+    writeFileSync(join(builds, 'k9strip.schem'), writeSchem(size, cells, 3));
+    for (let left = cells.length + 16; left > 0; left -= 64) await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, 'gray_terracotta', Math.min(64, left), 1]);
+    await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, 'phantom_membrane', 8, 1]);
+    // the kit: 256 loose rockets and no fireworks box (the live shape), an iron chestplate worn, the elytra (Mending,
+    // Unbreaking III) at 51 uses, three Mending netherite pickaxes set aside (0, 10 and 150 uses), 30 levels, tools: 2
+    // free slots
+    const inv = b.built.mobility!.world.inventory;
+    for (const slot of [0, 9, 10, 11]) await b.truth.ok('setslot', [b.name, slot, 'firework_rocket', 64]);
+    await b.truth.ok('equip', [b.name, 'Chest', 'iron_chestplate', 1]);
+    await b.truth.ok('setslot', [b.name, 2, 'elytra', 1, 432 - 51]);
+    const ASIDE = [0, 10, 150];
+    for (const [k, left] of ASIDE.entries()) await b.truth.ok('setslot', [b.name, 3 + k, 'netherite_pickaxe', 1, 2031 - left]);
+    await until(() => (inv.slots[2]?.name === 'elytra' && inv.slots[5]?.name === 'netherite_pickaxe' ? true : undefined), 5000, 'the elytra and the pickaxes');
+    const enchant = async (slot: number, list: readonly (readonly [string, number])[]): Promise<void> => {
+      for (const [ench, lvl] of list) {
+        const n = (inv.slots[slot]?.enchants ?? []).length;
+        b.task.pve!.hotbar.select(slot);
+        await b.built.mobility!.loop.waitTicks(4);
+        await buildCmd('enchant', b.name, ench, String(lvl));
+        await until(() => ((inv.slots[slot]?.enchants ?? []).length > n ? true : undefined), 5000, `${ench} on slot ${slot}`);
+      }
+    };
+    await enchant(2, [
+      ['mending', 1],
+      ['unbreaking', 3],
+    ]);
+    for (const k of ASIDE.keys()) await enchant(3 + k, [['mending', 1]]);
+    b.task.pve!.hotbar.select(8);
+    await buildCmd('xp', '-30000L', b.name);
+    await sleep(300);
+    await buildCmd('xp', '30L', b.name);
+    for (const t of [...TOOLS.filter((x) => !['wooden_sword', 'stone_sword', 'golden_sword', 'wooden_hoe', 'golden_hoe', 'wooden_shovel'].includes(x)), 'netherite_sword', 'netherite_axe']) await b.truth.ok('give', [b.name, t, 1]);
+    await until(() => (free(b) === 2 ? true : undefined), 10_000, '2 free slots');
+    const left = (): number | undefined => elytraControlOf(b.task)?.d.source.state().current?.left;
+    await until(() => (left() === 51 && b.built.mobility!.world.self.level === 30 ? true : undefined), 5000, 'the elytra at 51, level 30');
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+    say(`elytra${before ? ' (before)' : ''}: kit ${free(b)} free | ${slotsLine(b)}`);
+    const fly0 = b.settings.get('autoFly');
+    const flyMin0 = b.settings.get('flyMin');
+    const repair0 = b.settings.get('autoRepair');
+    b.settings.set('flyMin', 20);
+    b.settings.set('autoFly', true);
+    b.settings.set('autoRepair', false);
+    const label = `file k9strip at ${site.x} ${site.y} ${site.z}`;
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const uses: string[] = [];
+    let polling = true;
+    let last = left();
+    const t0 = Date.now();
+    void (async () => {
+      while (polling) {
+        const u = left();
+        if (u !== last) uses.push(`${((Date.now() - t0) / 1000).toFixed(0)} s ${last} -> ${u}`);
+        last = u;
+        await sleep(250);
+      }
+    })();
+    try {
+      await b.command(`!build file k9strip ${site.x} ${site.y} ${site.z} fetch`);
+      if (!before) {
+        await until(() => (b.processes.userProcesses().length > 0 ? true : undefined), 120_000, 'the build holds the body', 50);
+        b.settings.set('autoRepair', true);
+      }
+      const end = await until(() => b.said.slice(from).find((x) => (x.startsWith(`build ${label}:`) && !/: (fetching|fetch round \d+: made room)/.test(x)) || /^build: (nothing fetched|fetch for .* stopped)/.test(x)), 1_500_000, 'the end line', 1000);
+      await idle(b, 'the build over');
+      const s = (Date.now() - t0) / 1000;
+      const logs = b.logs.slice(logFrom);
+      const rounds = logs.filter((l) => /build: fetch round \d+ for .* done in \d+ commands/.test(l));
+      const upkeep = logs.filter((l) => l.includes(': upkeep: '));
+      const renewed = b.said.slice(from).filter((l) => l.startsWith('upkeep: renewed the elytra'));
+      // the build's trips home and back, flown or walked (build: trip ...: N blocks: flew in S s / walked (...) in S s)
+      const tripLines = logs.filter((l) => /build: trip (home for|back to the build)/.test(l));
+      const flights = tripLines.filter((l) => /: flew in \d+ s/.test(l)).length;
+      const walks = tripLines.filter((l) => /: walked( \(.*\))? in \d+ s/.test(l)).length;
+      const refused = logs.filter((l) => l.includes(': not flying')).length;
+      const parkedLine = b.said.slice(from).filter((l) => l.startsWith('upkeep: put '));
+      // the free slots each round starts with (before its take) and the Mending pickaxes still carried
+      const roundFree = logs.flatMap((l) => /build: fetch round (\d+) for .*; (\d+) free slots$/.exec(l)?.slice(1, 3).join(': ') ?? []);
+      const aside = inv.slots.slice(0, 36).filter((x) => x?.name === 'netherite_pickaxe' && (x.enchants ?? []).some((e) => e.id === 26)).length;
+      const rockets = inv.slots.slice(0, 36).reduce((n, x) => n + (x?.name === 'firework_rocket' ? x.count : 0), 0);
+      say(`elytra${before ? ' (before)' : ''}: ${end} (${s.toFixed(0)} s); ${rounds.length} rounds; free slots at each round's start ${roundFree.join(', ') || '-'}; set-aside pickaxes carried at the end ${aside}; rockets carried at the end ${rockets}; elytra uses ${uses.join(', ') || 'unchanged'} (now ${left()}); refused for its uses ${refused}; trips flown ${flights}, walked ${walks}; level ${b.built.mobility!.world.self.level}`);
+      say(`elytra: said ${[...renewed, ...parkedLine].join(' || ') || '-'}`);
+      for (const l of upkeep) say(`elytra: ${l}`);
+      for (const l of logs.filter((x) => x.includes('build: trip back to the build: ') || x.includes('trip home for'))) say(`elytra: trip ${l}`);
+      // the strip against the world, a stretch at a time with the body by it (its chunks are not loaded from home)
+      const cmp = { diffs: 0, compared: 0 };
+      for (let x0 = 0; x0 < LEN; x0 += 48) {
+        const n = Math.min(48, LEN - x0);
+        await teleport(b, centre({ x: site.x + x0 + n / 2, y: F, z: site.z - 3 }));
+        const part = cells.filter((c0) => c0.pos.x >= x0 && c0.pos.x < x0 + n).map((c0) => ({ ...c0, pos: { ...c0.pos, x: c0.pos.x - x0 } }));
+        const r = await compare(b, { x: n, y: 1, z: 2 }, part, { x: site.x + x0, y: site.y, z: site.z });
+        cmp.diffs += r.diffs;
+        cmp.compared += r.compared;
+      }
+      say(`elytra${before ? ' (before)' : ''}: blocksdiff ${cmp.diffs} of ${cmp.compared}`);
+      expect(end).toMatch(/: done, /);
+      expect(cmp.diffs).toBe(0);
+      if (before) {
+        expect(renewed).toEqual([]);
+        expect(parkedLine).toEqual([]);
+        expect(left()).toBe(51);
+        expect(aside).toBe(3); // the rockets are only reported: a take's room rule may store the stacks over fireworksKeep
+        expect(flights).toBe(0);
+        return;
+      }
+      expect(renewed).toHaveLength(1);
+      expect(renewed[0]).toMatch(/^upkeep: renewed the elytra with 4 phantom membranes \(4 levels\): the \d+ trips left on this build fly in about \d+ (s|min) less than walking$/);
+      expect(uses.some((u) => u.endsWith('-> 432'))).toBe(true); // renewed, then worn by the flights after it
+      expect(left()!).toBeGreaterThan(51);
+      expect(flights).toBeGreaterThan(0);
+      expect(parkedLine).toHaveLength(1);
+      // the rockets beyond fireworksKeep go with the pieces, unless the take's room rule stored them first (loot now)
+      expect(parkedLine[0]).toMatch(/^upkeep: put 3 netherite pickaxes set aside for mending \(nothing mends them here; the mend chore takes them back\)( and \d+ rockets over the 64 kept \(no fireworks box\))? into the home chests: \d more slots, about [\d.]+ fewer fetch rounds, about \d+ (s|min) less$/);
+      expect(aside).toBe(0);
+      expect(rockets).toBeGreaterThan(0);
+      expect(rockets).toBeLessThanOrEqual(64);
+    } finally {
+      polling = false;
+      b.settings.set('autoFly', fly0);
+      b.settings.set('flyMin', flyMin0);
+      b.settings.set('autoRepair', repair0);
+      await b.command('!build stop').catch(() => undefined);
+      await idle(b, 'the stop over').catch(() => undefined);
+      await truthLoaded(b.truth, 'set', [anvil.x, anvil.y, anvil.z, 'air']).catch(() => undefined);
+      await clearStrip().catch(() => undefined);
+    }
+  }, 1_800_000);
 });
