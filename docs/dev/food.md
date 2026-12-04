@@ -20,7 +20,7 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/stock.ts` | the hunt window and the home bounds (`HUNT_TICKS`, `HUNT_BACK_BY`, `HUNT_HOME_START`, `HUNT_HOME_RADIUS`), `LONG_JOB_MS` |
 | `bot/src/skills/food/pen.ts` | `detectPen` (flood fill), `PenDetector` (10 s memory per cell), `PEN_KEEP` 2, `penGates`, `penExit`, `leavePen`, `closePenGates`, `inPenOrRim`, `insidePen` |
 | `bot/src/skills/food/herds.ts` | `HerdMemory` (`observe` once a second, `next`, `liveCells`), `markOffers`, `HERD_RANGE` 200, `CLEAR_RADIUS` 32, `EMPTY_MS` 2.5 s, `TRACKED` 32 |
-| `bot/src/skills/food/breed.ts` | `BREED_FOOD`, `Breeder.breed` (pairs, feed, stand clear, babies), `feedTransaction`, `breedable`, `BREED_COOLDOWN_MS` 5 min |
+| `bot/src/skills/food/breed.ts` | `BREED_FOOD`, `Breeder.breed` (pairs, feed, stand clear, babies), `feedTransaction`, `breedable`, `BREED_COOLDOWN_MS` 5 min; the end line's food used and reason (`Breeder.census`, `shortWhy`, `breedDetails`) |
 | `bot/src/world/cache/herds.ts` | `HerdMarks` (the herd mark store, `herds.json` beside the region files; `WorldCache.herds`) |
 | `bot/src/tasks/process/food.ts` | `FoodJob` (hunt, then cook; resumable; walks to remembered herds), `FoodProcess` (user: `!food`, `!cook`), `FoodChore` (auto, `PRIORITY.chore` 30), `FoodController`, `BreedProcess` (user), `BreedChore` (auto), `parseChorePen`; `FOOD_RADIUS` 48, `DEFAULT_FOOD_ITEMS` 8, `BREED_RADIUS` 16, `COOK_NEAR` 32, `HOME_RETURN_NEAR` 64 |
 | `bot/src/tasks/process/food-stock.ts` | `FoodStockProcess`: a job's food stock (auto, `PRIORITY.user + 2`) |
@@ -284,6 +284,15 @@ tries per animal. Then stand clear (inside a pen: walk out and close the gate; e
 to 10 s for babies near the pairs. Fed animals are remembered for 5 minutes: never fed again, and the hunt spares them
 (and any mob in love).
 
+**The end line** (`breedReply`, the `fed n/m` line; `breedDetails`) adds the food used, by item (carried at the start
+minus at the end: `, 2 wheat used`, `, 1 carrot, 1 potato used`) and, when fewer pairs than asked were fed, why
+(`shortWhy`): `only N <kind> were ready within 16 blocks` (or `in the pen` for the chore) when fewer than two a pair
+were ready at the start, with what the others of the kind there were (`not ready: 1 baby, 2 fed in the last 5
+minutes, 1 already in love`, `Breeder.census`); `the other ready <kind> stand on the other side of a fence`; `N <kind>
+did not take the food`; `N <kind> walked off or could not be reached`; `out of <food> (2 a pair)`. The other lines
+(`no food`, `no two ... ready`, `did not take the food`, `stopped after`) are unchanged. A job paused and resumed counts
+the food of all its parts (`mergeBreed` in tasks/process/food.ts adds up `used` with the rest of the result).
+
 | Kind | Food (first preferred) |
 |---|---|
 | cow, mooshroom, sheep | wheat |
@@ -291,7 +300,7 @@ to 10 s for babies near the pairs. Fed animals are remembered for 5 minutes: nev
 | chicken | wheat seeds, beetroot seeds, pumpkin seeds, melon seeds, torchflower seeds, pitcher pod |
 | rabbit | dandelion (`yellow_flower` on older data), carrot, golden carrot |
 
-Only cows (wheat) were bred in the tests; the other kinds' foods are vanilla facts.
+Cows and sheep (wheat) were bred in the tests; the other kinds' foods are vanilla facts.
 
 ### The breeding chore
 
@@ -355,8 +364,12 @@ Verified by the food-breed e2e, 6 of 6 feeds taken:
 | click | `inventory_transaction { transaction: { legacy: { legacy_request_id: 0 }, transaction_type: 'item_use_on_entity', actions: [], transaction_data: { entity_runtime_id, action_type: 'interact', hotbar_slot: selected, hand: 'main_hand', held_item: the wheat as the server sent it, player_pos: eye, click_pos: aim point - mob position } } }`, the food selected and the view on the mob, eye within 3 blocks | the wheat count drops by 1 (`inventory_slot`) and `set_entity_data` carries `flags.inlove: true` within 2 to 3 ticks; the two parents walk together and `add_entity` of a cow with `flags.baby: true` follows **3.1 to 3.4 s** after the second feed |
 
 So the right click on a mob is the attack packet with `action_type: 'interact'`. bedrock-protocol decodes the
-love-mode actor flag as `inlove` (`BabyTracker.inLove`); the bot saw it on both parents in every run (once only on one
-parent within the 20-tick wait: the item count decided). The milk click is the same transaction with an empty bucket.
+love-mode actor flag as `inlove` (`BabyTracker.inLove`). The new count and the flag come within one tick of each
+other, in either order, and a feed counts at whichever the bot reads first: in 104 feeds on bds-food (the food-breed
+e2e's `BREED_REPEAT` case) every cow got the flag, 62 times 14 to 46 ms before the count, 42 times 0 to 32 ms after.
+So `fed cow #N (... in love false)` in the log is the flag one packet behind, not a feed without effect (decision 0127
+addendum "the breed job's short runs had a calf in the pen"). The milk click is the same transaction with an empty
+bucket.
 
 ## Tests
 
@@ -374,7 +387,7 @@ BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e food- --silent=false  
 | `bot/test/unit/skills/cook-race.test.ts` | "Fuel before the input" |
 | `bot/test/unit/food-safety.test.ts` | the hunt window, the food stock, rotten flesh |
 | `bot/test/e2e/food-gather.test.ts`, `food-truth.ts` | `!food`, `!cook`, the chore on bds-food |
-| `bot/test/e2e/food-herds.test.ts`, `food-breed.test.ts` | herd marks, pens, breeding on bds-food |
+| `bot/test/e2e/food-herds.test.ts`, `food-breed.test.ts` | herd marks, pens, breeding on bds-food; `BREED_REPEAT=N` (off by default; `BREED_KIND`, `BREED_PAIRS`, `BREED_SPAWN`, `BREED_OUT`): the benchmark's breed job N times, one row a run (the herd before and after, every feed, the love flags, the food used) |
 | `bot/test/e2e/gaunt-food.test.ts` | food through a long job (bds-gaunt) |
 | `bot/test/e2e/early-round2.test.ts` | the cook's fuel and the batch's time (`mix`, `short`) |
 

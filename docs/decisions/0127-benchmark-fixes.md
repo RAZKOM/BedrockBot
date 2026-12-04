@@ -92,7 +92,8 @@ From the benchmark's runs (docs/benchmarks.md "Results: the common jobs"):
   4 minutes of runs of 485 and 500 s.
 - **Farming** harvests at 6 to 7 ticks a crop, then plants, then walks 1 block at a time to the drops: 81 crops in
   about 78 s.
-- **Breeding**: a cow fed with no effect (`in love false`) is not fed again; 1 pair of 2 in 2 of 10 runs.
+- **Breeding** (done: the addendum "the breed job's short runs had a calf in the pen"): 1 pair of 2 in 2 of 10 runs;
+  read at first as a cow fed with no effect (`in love false`), measured as a calf among the four cows.
 - **Unload**: the home chore can start the unload before the command (1 of 10 runs).
 - **The flight** is not ranked: its pace is a sprint's over the straight line, which an elytra beats; 51 to 133 s for
   949 to 1273 blocks.
@@ -247,3 +248,48 @@ Measured, not taken:
 
 The miner's digging and safety rules, the count rules of the addendum above, the trail walk back, the held and repair
 bounds of decision 0072, the planner's costs and moves, the follower and the end lines are unchanged.
+
+## Addendum: the breed job's short runs had a calf in the pen (2026-12-04)
+
+The open point on breeding read the bot's log line `fed cow #N (3 ticks; in love false)` as a feed with no effect, and
+the cow as never fed again. Measured on bds-food (test/e2e/food-breed.test.ts, `BREED_REPEAT`: the benchmark's pen, a
+7 x 7 fence ring with no gate, 4 cows summoned at its inner corners the way the benchmark summoned them, the bot in the
+middle with 16 wheat; the truth pack's `herd` with each cow's baby flag before and after, the server's `inlove` flags
+and the wheat in the inventory every tick), on the code before the change:
+
+- **The short runs had a calf in the pen.** The truth pack's plain summon (the Script API's `spawnEntity`) runs the
+  cow's spawn event, which makes a calf 1 time in 20. With three adults the job can feed one pair: it fed it, found
+  one ready cow left and ended `breed: fed 1/2 cow pairs, 1 baby so far` 4.6 s after the command, as the benchmark's
+  two short runs did (4.6 s each). `!breed cow 2`: 19 of 20 runs fed 2 pairs (2 calves and 4 wheat each, 4.6 to 9.0 s);
+  the twentieth had 3 adults and a calf (the truth and the bot's baby tracker agree) and fed 1. With the calf placed on
+  purpose (3 adults and 1 calf): 3 of 3 the same line. `!breed cow 1`: 10 of 10, 3 of them with a calf in the pen. Over
+  the 30 runs 4 had a calf (4 of 120 cows).
+- **`in love false` is the order of two packets.** The server sends the new wheat count (`inventory_slot`) and the love
+  flag (`set_entity_data`) within one tick of each other, and a feed counts at whichever the bot reads first. In 104
+  feeds every cow got the flag: 62 times 14 to 46 ms before the count dropped, 42 times 0 to 32 ms after (41 of those
+  logged `in love false`; each went into love and its pair made its calf). No feed lost a pair, so the feed rule stays.
+
+What changed:
+
+1. **The benchmark's pen holds four adults** (test/e2e/bench-jobs.test.ts, the `breed` entry): the cows are summoned
+   grown up (`summon cow x y z 0 0 minecraft:ageable_grow_up`, as food-breed's adults), and the row counts the calves
+   at the start (`calves0`) and the wheat used (`wheatUsed`).
+2. **The end line says what happened** (skills/food/breed.ts `shortWhy`, `breedDetails`; chat/commands-food.ts
+   `breedReply`; docs/dev/food.md "Breeding"): the food used, and when fewer pairs than asked were fed, why:
+   `breed: fed 1/2 cow pairs, 1 baby so far, 2 wheat used; only 3 cows were ready within 16 blocks (not ready: 1
+   baby)`. The reasons: fewer than two a pair ready at the start (with what the others there were: babies, fed in the
+   last 5 minutes, already in love), a mob that did not take the food, one that walked off or could not be reached, the
+   rest on the other side of a fence, the food running out. Any kind, and the chore's pen (`in the pen`).
+
+Measured after, on the same pen (bds-food): `!breed cow 2` with the plain summon, 10 runs: 9 fed 2 pairs (`breed: fed
+2/2 cow pairs, 2 babies so far, 4 wheat used`, 4.4 to 9.9 s) and the tenth, with a calf among the four, said why
+(`breed: fed 1/2 cow pairs, 1 baby so far, 2 wheat used; only 3 cows were ready within 16 blocks (not ready: 1
+baby)`, 4.6 s); with the calf placed on purpose, 3 of 3 that line (4.5 to 5.5 s); `!breed sheep 2` with four adult
+sheep, 10 of 10 `fed 2/2 sheep pairs, 2 babies so far, 4 wheat used` (6.4 to 8.4 s). Every one of the 84 feeds got
+the love flag.
+
+The benchmark's breed job on the new set-up (the seed-7 world reset before every run, the same five spots, 10 runs an
+arm): before (the base's end line) and after, both 10 of 10 with no calf at the start, 2 calves and 4 wheat each run;
+the median 5.1 and 6.4 s (4.3 to 6.9 and 5.0 to 8.5 s), the feeding the same (until the bot left the pen, median 2.0
+and 2.1 s) and the rest the wait for the calves (docs/benchmarks.md "The fixes, before and after" point 8). The 80
+feeds all made their pair's calf; 43 logged `in love false`.

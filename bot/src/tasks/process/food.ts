@@ -609,7 +609,10 @@ const NO_BREED: Omit<BreedResult, 'ok' | 'reason'> = { kind: undefined, fed: 0, 
 
 function mergeBreed(a: BreedResult | undefined, b: BreedResult): BreedResult {
   if (!a) return b;
-  return { ...b, kind: b.kind ?? a.kind, fed: a.fed + b.fed, pairs: a.pairs + b.pairs, babies: a.babies + b.babies, refused: a.refused + b.refused, ms: a.ms + b.ms, ok: a.ok || b.ok };
+  // the food used adds up over the parts of a job (the end line says the whole job's)
+  const used = { ...a.used };
+  for (const [k, n] of Object.entries(b.used ?? {})) used[k] = (used[k] ?? 0) + n;
+  return { ...b, kind: b.kind ?? a.kind, fed: a.fed + b.fed, pairs: a.pairs + b.pairs, babies: a.babies + b.babies, refused: a.refused + b.refused, ms: a.ms + b.ms, ok: a.ok || b.ok, used };
 }
 
 /** `!breed [type] [n]`: a user process around Breeder.breed; after a pause it goes on with the pairs left. */

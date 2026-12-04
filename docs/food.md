@@ -36,8 +36,12 @@ The commands need walking on and are owner only; without walking they answer `<c
   `pen cow 3`).
 - `!cook`: `cooking 4 beef`, then `cooked 4 cooked_beef in the furnace at 7 -60 3 (41 s, fuel 1 coal); food carried 32
   points`. A furnace cooks an item in 10 s, a smoker in 5 s; the bot waits by it.
-- `!breed cow 1`: `breeding 1 cow pair`, then `breed: fed 1/1 cow pair, 1 baby so far`. A calf comes about 3 s after
-  the second feed.
+- `!breed cow 1`: `breeding 1 cow pair`, then `breed: fed 1/1 cow pair, 1 baby so far, 2 wheat used`. A calf comes
+  about 3 s after the second feed.
+- `!breed cow 2` with three grown cows and a calf in the pen: `breed: fed 1/2 cow pairs, 1 baby so far, 2 wheat used;
+  only 3 cows were ready within 16 blocks (not ready: 1 baby)`. When fewer pairs than asked were fed, the line says
+  why: how many were ready and what the others were (babies, fed in the last 5 minutes, already in love), one that did
+  not take the food or could not be reached, the rest on the other side of a fence, or the food running out.
 - `!breed pen here`: `breed: chorePen 120 64 -30, pen 7 x 5 (35 cells), 4 cows + 1 baby; !set autoBreed on to breed
   it by itself`.
 

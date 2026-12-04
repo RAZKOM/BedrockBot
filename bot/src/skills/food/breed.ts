@@ -13,7 +13,9 @@
 // a few seconds later. Verified on BDS 1.26.60.6 by the food-breed e2e (docs/dev/food.md "Packets").
 // After feeding, the bot steps 4 blocks away from the pair (it would stand in their way) and waits up
 // to 10 s for the babies. Parents can breed again after 5 minutes (vanilla); fed mobs are remembered
-// for that long and never fed twice, and the hunt spares them (Hunter `spare`).
+// for that long and never fed twice, and the hunt spares them (Hunter `spare`). The result counts the food used and,
+// when fewer pairs than asked were fed, says why (`shortWhy`: how many were ready and what the others were, a mob
+// that did not take the food or could not be reached, a fence between them, the food running out).
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
@@ -50,13 +52,26 @@ export function breedFoodOf(kind: string): readonly string[] {
 
 /** Items carried (slots 0..35) that a kind breeds with. */
 export function breedItemCount(slots: readonly (ItemStack | null | undefined)[], kind: string): number {
-  const food = breedFoodOf(kind);
   let n = 0;
+  for (const c of breedItemCounts(slots, kind).values()) n += c;
+  return n;
+}
+
+/** Items carried (slots 0..35) that a kind breeds with, by item (no namespace). */
+export function breedItemCounts(slots: readonly (ItemStack | null | undefined)[], kind: string): Map<string, number> {
+  const food = breedFoodOf(kind);
+  const out = new Map<string, number>();
   for (let i = 0; i < Math.min(slots.length, 36); i++) {
     const it = slots[i];
-    if (it && it.count > 0 && food.includes(short(it.name))) n += it.count;
+    const name = it ? short(it.name) : '';
+    if (it && it.count > 0 && food.includes(name)) out.set(name, (out.get(name) ?? 0) + it.count);
   }
-  return n;
+  return out;
+}
+
+/** The plural of a kind for the replies (`cows`; `sheep` stays `sheep`). */
+export function kindPlural(kind: string): string {
+  return kind === 'sheep' ? kind : `${kind}s`;
 }
 
 /** Score for the hotbar puller: a breeding item of `kind` (preferred first), else 0. */
@@ -164,6 +179,52 @@ export interface BreedResult {
   /** Feeds the server did not take (no item used, no love mode). */
   refused: number;
   ms: number;
+  /** The kind's food used, by item (carried at the start minus at the end). */
+  used?: Record<string, number> | undefined;
+  /** Why fewer pairs than asked were fed, in plain words (only then). */
+  why?: string | undefined;
+}
+
+/** What the `!breed` end line adds after the babies: the food used, then why a pair is short (`, 2 wheat used; ...`). */
+export function breedDetails(r: Pick<BreedResult, 'used' | 'why'>): string {
+  const used = Object.entries(r.used ?? {})
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => `${n} ${k}`);
+  return `${used.length ? `, ${used.join(', ')} used` : ''}${r.why ? `; ${r.why}` : ''}`;
+}
+
+/** The kind's mobs round a point as the breeder sees them: ready adults, babies, adults in love, adults fed lately. */
+export interface HerdCensus {
+  ready: number;
+  babies: number;
+  inLove: number;
+  fedLately: number;
+}
+
+/** Why fewer pairs than wanted: the herd at the start, and what the job met. Undefined when nothing explains it. */
+export function shortWhy(a: {
+  kind: string;
+  want: number;
+  where: string;
+  census: HerdCensus;
+  noFood?: string | undefined;
+  split?: boolean;
+  refused: number;
+  gone: number;
+}): string | undefined {
+  const parts: string[] = [];
+  const plural = kindPlural(a.kind);
+  const one = (n: number, word: string, many: string): string => `${n} ${n === 1 ? word : many}`;
+  if (a.census.ready < 2 * a.want) {
+    const c = a.census;
+    const not = [c.babies ? one(c.babies, 'baby', 'babies') : '', c.fedLately ? `${c.fedLately} fed in the last 5 minutes` : '', c.inLove ? `${c.inLove} already in love` : ''].filter(Boolean);
+    parts.push(`only ${c.ready} ${c.ready === 1 ? a.kind : plural} ${c.ready === 1 ? 'was' : 'were'} ready ${a.where}${not.length ? ` (not ready: ${not.join(', ')})` : ''}`);
+  }
+  if (a.split) parts.push(`the other ready ${plural} stand on the other side of a fence`);
+  if (a.refused) parts.push(`${one(a.refused, a.kind, plural)} did not take the food`);
+  if (a.gone) parts.push(`${one(a.gone, a.kind, plural)} walked off or could not be reached`);
+  if (a.noFood) parts.push(`out of ${a.noFood} (2 a pair)`);
+  return parts.length ? parts.join('; ') : undefined;
 }
 
 /** Adult food mobs that may be fed now: not babies, not dead, not in love, not fed within the cooldown. */
@@ -250,6 +311,22 @@ export class Breeder {
     });
   }
 
+  /** The kind's mobs within the area (and pen) by state, for the end line's reason. */
+  census(o: Pick<BreedOptions, 'center' | 'radius' | 'pen'>, kind: string): HerdCensus {
+    const d = this.d;
+    const out: HerdCensus = { ready: this.candidates({ ...o, kind }).get(kind)?.length ?? 0, babies: 0, inLove: 0, fedLately: 0 };
+    for (const e of d.entities().values()) {
+      if (isPlayerEntity(e) || foodKindOf(e.type) !== kind || d.isDead?.(e.runtimeId)) continue;
+      const f = entityFeet(e);
+      if (Math.hypot(f.x - o.center.x, f.z - o.center.z) > o.radius || Math.abs(f.y - o.center.y) > 8) continue;
+      if (o.pen && d.penOf?.(e)?.id !== o.pen.id) continue;
+      if (d.isBaby(e.runtimeId)) out.babies++;
+      else if (d.isInLove?.(e.runtimeId)) out.inLove++;
+      else if (this.fedRecently(e.runtimeId)) out.fedLately++;
+    }
+    return out;
+  }
+
   /** The kind to breed: the given one, else the one with the most breedable adults (2+) and 2+ items carried. */
   chooseKind(o: Pick<BreedOptions, 'kind' | 'center' | 'radius' | 'pen'>): { kind: string | undefined; reason?: BreedReason } {
     const c = this.candidates(o);
@@ -274,8 +351,16 @@ export class Breeder {
   async breed(o: BreedOptions, cancelled: () => boolean): Promise<BreedResult> {
     const t0 = this.now();
     const res: BreedResult = { ok: false, reason: 'done', kind: undefined, fed: 0, pairs: 0, babies: 0, refused: 0, ms: 0 };
+    // the kind's food carried at the start (what the end line counts as used)
+    const start: { food?: Map<string, number> } = {};
+    const used = (): Record<string, number> | undefined => {
+      if (!start.food || !res.kind) return undefined;
+      const now = breedItemCounts(this.d.inventory.slots, res.kind);
+      return Object.fromEntries([...start.food].map(([k, n]) => [k, Math.max(0, n - (now.get(k) ?? 0))]));
+    };
     const finish = (reason: BreedReason): BreedResult => {
       this.current = undefined;
+      res.used = used();
       res.reason = reason;
       res.ok = reason === 'done' && res.pairs > 0;
       res.ms = this.now() - t0;
@@ -287,10 +372,17 @@ export class Breeder {
     const kind = pick.kind;
     const babiesFrom = performance.now();
     const mids: Vec3[] = [];
+    // what the end line says: the food used, and why fewer pairs than asked
+    start.food = breedItemCounts(this.d.inventory.slots, kind);
+    const census = this.census(o, kind);
+    const miss = { noFood: undefined as string | undefined, split: false, gone: 0 };
+    const why = (): string | undefined =>
+      res.pairs >= o.pairs ? undefined : shortWhy({ kind, want: o.pairs, where: o.pen ? 'in the pen' : `within ${o.radius} blocks`, census, ...miss, refused: res.refused });
     for (let p = 0; p < o.pairs; p++) {
       if (cancelled()) return finish('interrupted');
       if (breedItemCount(this.d.inventory.slots, kind) < 2) {
         if (res.pairs === 0) return finish('no_food');
+        miss.noFood = breedFoodOf(kind)[0];
         break;
       }
       const list = this.candidates({ ...o, kind }).get(kind) ?? [];
@@ -306,6 +398,7 @@ export class Breeder {
       const pair = samePenPair(list, (e) => this.d.penOf?.(e)?.id, dist);
       if (!pair) {
         if (res.pairs === 0) return finish('no_pair');
+        miss.split = true;
         break;
       }
       const [a, b] = pair;
@@ -317,6 +410,7 @@ export class Breeder {
           fedPair++;
           res.fed++;
         } else if (r === 'refused') res.refused++;
+        else miss.gone++;
       }
       if (fedPair === 2) {
         res.pairs++;
@@ -328,6 +422,7 @@ export class Breeder {
         return finish('refused');
       }
     }
+    res.why = why();
     if (mids.length === 0) return finish(res.refused > 0 ? 'refused' : 'no_pair');
     // stand clear of the pairs (4 blocks from the first pair, on the bot's side)
     await this.standClear(mids[0]!, cancelled);
@@ -341,7 +436,8 @@ export class Breeder {
     }
     res.babies = this.babiesNear(babiesFrom, mids);
     this.totals.babies += res.babies;
-    this.log.info(`breed: ${res.pairs} ${kind} pair(s) fed, ${res.babies} baby(ies) after ${Math.round((this.now() - t0) / 100) / 10} s`);
+    res.used = used();
+    this.log.info(`breed: ${res.pairs} of ${o.pairs} ${kind} pair(s) fed, ${res.babies} baby(ies) after ${Math.round((this.now() - t0) / 100) / 10} s${breedDetails(res)}`);
     return finish(cancelled() ? 'interrupted' : 'done');
   }
 

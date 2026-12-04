@@ -20,7 +20,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { strip } from './style.ts';
 import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCounts } from '../skills/food/finder.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
-import { Breeder, BREED_FOOD, breedItemCount, type BreedResult } from '../skills/food/breed.ts';
+import { Breeder, BREED_FOOD, breedDetails, breedItemCount, type BreedResult } from '../skills/food/breed.ts';
 import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts';
 import { closePenGates, leavePen, PenDetector, penNear, type Pen } from '../skills/food/pen.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
@@ -442,7 +442,7 @@ export function breedReply(r: BreedResult, want: number): string {
     case 'interrupted':
       return `breed: stopped after ${r.pairs}/${want} pairs`;
     default:
-      return `breed: fed ${r.pairs}/${want} ${kind} pair${want === 1 ? '' : 's'}, ${r.babies} ${r.babies === 1 ? 'baby' : 'babies'} so far`;
+      return `breed: fed ${r.pairs}/${want} ${kind} pair${want === 1 ? '' : 's'}, ${r.babies} ${r.babies === 1 ? 'baby' : 'babies'} so far${breedDetails(r)}`;
   }
 }
 
