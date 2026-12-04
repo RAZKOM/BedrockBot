@@ -61,6 +61,9 @@ import type { ChainOptions } from '../skills/craft/chain.ts';
 import type { RecipeIndex } from '../skills/craft/recipes.ts';
 import { furnacesCarried } from '../skills/food/furnace.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
+import { planChests } from '../skills/home/memory.ts'; // Track B27: a park's first chest (parkFirst)
+import type { ChestRecord } from '../world/cache/chests.ts';
+import { placeStacks } from '../skills/home/unloader.ts';
 import { supplyOf } from '../skills/supply/supply.ts'; // Track BJ
 import { THROWAWAY_BLOCKS } from '../skills/survival/keeper.ts';
 import { canHarvestWith } from '../skills/items/obtain.ts'; // Track B3: the scaffold tool
@@ -69,7 +72,7 @@ import { survivalKitOf } from './commands-survival.ts';
 import { junkPickup, type JunkItem, type JunkOptions } from '../skills/inventory/junk.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { WINDOW_ARMOR } from '../skills/survival/armour.ts';
-import type { ItemStack } from '../world/types.ts';
+import type { ItemStack, Vec3 } from '../world/types.ts';
 import { pointsOf, STOCK_HOME_NEAR } from '../skills/food/stock.ts'; // Track B21: a far build's food
 import { buildFoodStep, FOOD_ROUND_RETRY_MS, homeFoodPoints, homeFoodTakes, STARVE_STOP_HEALTH, type BuildFoodStep } from '../skills/build/food.ts'; // decision 0154 addendum
 import { DEFAULT_TOOL_WEAR_LIMIT, durabilityLeft } from '../skills/survival/tools.ts'; // Track B21
@@ -90,6 +93,24 @@ import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // whic
 
 /** A build's line that needs the owner (out of blocks, cut off, nothing fetched, a fetch stopped): before any reply (decision 0164). */
 export const BUILD_ALERT: LineTag = { level: 'quiet', priority: 'alert' };
+
+/** Track B27: the radius of the miner's scan (skills/mine/miner.ts, 32 by default): what a `!get` mines round the bot. */
+export const GET_SCAN = 32;
+
+/**
+ * Track B27: the home chest a park of these stacks opens first when it starts from `here`, as the park chooses it
+ * (logistics.ts doPark: the chests the unload's rules put the stacks in, decision 0166, the nearest first; no shulker
+ * box block). Undefined when no read chest takes any. A park's trip home ends there, not at the home point.
+ */
+export function parkFirst(stacks: readonly { slot: number; name: string; count: number }[], records: readonly ChestRecord[], here: Vec3 | undefined): Cell | undefined {
+  if (stacks.length === 0) return undefined;
+  const chests = planChests(records).filter((c) => !isShulkerBox(c.kind));
+  const placed = placeStacks(stacks, chests, here);
+  const list = chests.filter((c) => placed.has(c.key));
+  if (here) list.sort((a, b) => Math.hypot(a.pos.x - here.x, a.pos.z - here.z) - Math.hypot(b.pos.x - here.x, b.pos.z - here.z));
+  const p = list[0]?.pos;
+  return p && { x: p.x, y: p.y, z: p.z };
+}
 /** The build's start line: a reply, also for a build the queue started (decision 0164). */
 export const BUILD_START: LineTag = { level: 'normal', priority: 'reply' };
 
@@ -153,6 +174,11 @@ export interface BillContext {
   snowNear?(skip: (c: Cell) => boolean): boolean;
   /** Track B20 (decision 0149): the dimension the bot is in (a block of another one is not mined: catalog.ts notGotIn). */
   dimension?(): number;
+  /**
+   * Track B27: the bot stands so deep in the base (protectRadius of home) that a `!get` mines nothing: every block of
+   * the miner's scan round it (GET_SCAN) is protected (FetchNow.inBase).
+   */
+  inBase?(): boolean;
 }
 
 /** What the controller needs from the bot (faked in the unit tests). */
@@ -242,6 +268,10 @@ export interface BuildHost {
    */
   homeLoose?(): ReadonlyMap<string, number>;
   takeHome?(want: Readonly<Record<string, number>>, cancelled: () => boolean, keepFree: number): Promise<{ taken: Record<string, number>; chests: number; reason?: string }>;
+  /** Track B27: where the read home containers holding loose stacks of these items stand (the take's chests). */
+  takeFrom?(items: readonly string[]): Cell[];
+  /** Track B27: the home chest a park of the carried stacks of these items opens first from here (parkFirst). */
+  parkTo?(items: readonly string[]): Cell | undefined;
   /**
    * Track B21: the food points carried (loose and boxed, real food) and the `foodStock` setting; undefined: no food rule.
    * decision 0154 addendum: and `foodMin`, the food bar and the health (the build's food step, skills/build/food.ts).
@@ -728,6 +758,42 @@ export class BuildController {
    */
   private starting: { label: string; resumed: boolean; step: string; t0: number; stepAt: number } | undefined;
   /**
+   * Track B27: the build's own work that holds the body while its build process is paused (a trip through the host's
+   * approach, which goes the way `!goto` goes: a walk or a flight process of its own), for the status: `walking to
+   * section 6 of 72 (120 blocks to go, 34 s)`. Before, `!build status` said `(paused)` all through such a trip, as for a
+   * build another command holds.
+   */
+  private doing: { what: string; to?: Cell; t0: number; before: ReadonlySet<unknown>; mine: number } | undefined;
+
+  /**
+   * Track B27: the line of the build's own work now (BuildProcess.own), undefined when none runs or when something else
+   * holds the body meanwhile: `!pause`, or a user process added since the work began beyond the `mine` it adds itself
+   * (a trip's walk: 1), such as an owner's `!goto` that pre-empts the trip. Then the build says `(paused)` as before.
+   */
+  doingLine(): string | undefined {
+    const d = this.doing;
+    if (!d) return undefined;
+    if ((this.h.processes as Partial<Pick<ProcessManager, 'paused'>>).paused === true) return undefined;
+    if (this.h.processes.userProcesses().filter((p) => !d.before.has(p)).length > d.mine) return undefined;
+    const me = this.h.position();
+    const left = d.to && me ? Math.round(Math.hypot(d.to.x + 0.5 - me.x, d.to.z + 0.5 - me.z)) : undefined;
+    return `${d.what} (${left !== undefined ? `${left} blocks to go, ` : ''}${Math.round((this.now() - d.t0) / 1000)} s)`;
+  }
+
+  /**
+   * Track B27: `fn` as the build's own work `what` (doingLine), adding `mine` user processes of its own (a trip through the
+   * host's approach: 1; a box step whose process is already added: 0); the work before it is the line again after.
+   */
+  private async own<T>(what: string, to: Cell | undefined, fn: () => Promise<T>, mine = 0): Promise<T> {
+    const before = this.doing;
+    this.doing = { what, ...(to ? { to } : {}), t0: this.now(), before: new Set(this.h.processes.userProcesses()), mine };
+    try {
+      return await fn();
+    } finally {
+      this.doing = before;
+    }
+  }
+  /**
    * Track B26: worn tools (no use left, no Mending) the build put into the home chests, by name. The chest memory counts
    * items, not their wear: a round for the scaffold pickaxe took back the worn ones it had parked and parked them again
    * (the B25 tall run, rounds 10 to 13). The home counts of the bill and the takes leave these out, so the round crafts one.
@@ -1151,6 +1217,8 @@ export class BuildController {
         if (note) it.kept = note;
       }
     }
+    // Track B27: the scaffold short (counted under cobblestone above): a round asked for a throwaway kind gets it
+    if (m.scaffoldShort > 0) bill.scaffold = { item: 'cobblestone', short: m.scaffoldShort, kinds: THROWAWAY_BLOCKS };
     return bill;
   }
 
@@ -1373,7 +1441,7 @@ export class BuildController {
     // decision 0154 addendum: a plain run (no rounds) says when food runs low and stops before starving to death
     const fed: FoodState = {};
     const food = this.h.food ? { food: () => this.foodStep(fed, plan.spec.label, false) } : {};
-    const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up), ...food } : this.h.food ? food : undefined));
+    const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up), ...food } : this.h.food ? food : undefined), () => this.doingLine());
     this.proc = p;
     atLevel(BUILD_START, () => say(`building ${planLine(plan)}`));
     if (progress) progress.setKinds(kindsOf(plan.materials)); // Track B15
@@ -1451,7 +1519,8 @@ export class BuildController {
     }
     // a !stop / !build stop / replacement answers for itself; a death is said (Track B5: in the lines it fits)
     // (decision 0164: the end is a reply; out of blocks or cut off from the stands needs the owner: an alert)
-    if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l, end.state === 'restock' || end.state === 'again' ? BUILD_ALERT : 'quiet');
+    // (Track B27: a stop because the bot seems stuck needs the owner too)
+    if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l, end.state === 'restock' || end.state === 'again' || (end.state === 'stopped' && end.alert) ? BUILD_ALERT : 'quiet');
   }
 
   stop(): string {
@@ -1520,6 +1589,9 @@ export class BuildController {
     const s = this.starting;
     if (s && !run) return `build: ${s.resumed ? 'resuming' : 'starting'} ${s.label}: ${s.step} (${Math.round((this.now() - s.stepAt) / 1000)} s; ${Math.round((this.now() - s.t0) / 1000)} s in all)`;
     const p = this.proc;
+    // Track B27: the build's own trip between its processes (the walk back after a first fetch, a job between two runs)
+    const own = !p || p.done ? this.doingLine() : undefined;
+    if (own) return run ? `build: ${progressLine(run.job)}, ${run.job.detail()}: ${own}` : `build: ${own}`;
     if (!p || p.done) return run ? `build: ${progressLine(run.job)}, ${run.job.detail()}` : `build: idle${this.ends.length ? ` (last: ${this.ends[this.ends.length - 1]})` : ''}`;
     return p.statusText();
   }
@@ -1563,6 +1635,17 @@ export class BuildController {
     return `cannot get ${cannotText(bill.cannot)}; the build still needs ${more.join(', ')}: put ${out.length === 1 ? 'it' : 'them'} in a home chest and !build resume`;
   }
 
+  /**
+   * Track B27: the stop of a fetch in the base whose next step was a `!get` (FetchStep.base, bill.ts BASE_OUT): what the
+   * build still needs of each kind beyond what is carried, for the owner to put in a home chest. On the Realm a round
+   * ran `!get dirt 69` at home (dirt a colour of the art, the home chests out of it) and stopped `changed nothing`.
+   */
+  private baseOut(why: string, base: readonly { item: string; n: number }[]): string {
+    const ahead = this.jobRun?.job.needAhead();
+    const more = base.map((q) => `${Math.max(q.n, (ahead?.get(q.item) ?? 0) - this.h.inventory.count(q.item) - (this.h.boxed?.(q.item) ?? 0))} ${q.item}`);
+    return `${why}; the build still needs ${more.join(', ')}: put ${base.length === 1 ? 'it' : 'them'} in a home chest and !build resume`;
+  }
+
   /** Track B26: the step a start or a resume is at (status), logged when it is a trip or a read. */
   private startStep(step: string, label?: string): void {
     const s = this.starting;
@@ -1596,7 +1679,8 @@ export class BuildController {
     const carryOnly = new Set([...looseOnly, ...JOB_CARRIED]);
     const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0 || looseOnly.has(n), roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)), carryOnly } : {};
     const kept = this.keptNow(); // Track F23: never counted, planned on, parked or stowed (Track B21: a fresh scaffold pickaxe is no kept slot)
-    return { slots, ...(kept.size ? { kept } : {}), ...(ctx?.recipes ? { recipes: ctx.recipes } : {}), ...(ctx?.chain ? { chain: ctx.chain } : {}), ...boxes, ...park, ...homeFull, ...loose, ...build, stack: (it: string) => this.stackOf(it) };
+    const base = ctx?.inBase ? { inBase: ctx.inBase() } : {}; // Track B27: no get in the base, a round's gets first out of it
+    return { slots, ...base, ...(kept.size ? { kept } : {}), ...(ctx?.recipes ? { recipes: ctx.recipes } : {}), ...(ctx?.chain ? { chain: ctx.chain } : {}), ...boxes, ...park, ...homeFull, ...loose, ...build, stack: (it: string) => this.stackOf(it) };
   }
 
   /** A signature of the inventory (the no-progress check). */
@@ -1700,9 +1784,10 @@ export class BuildController {
       }
       if (next.kind === 'stuck') {
         // Track B6: what cannot be got may be in a home chest the memory read before it changed: read them again once
-        if (bill.cannot.length && !rescanned && this.h.rescan) {
+        // (Track B27: and a get a fetch in the base does not run: home may have been filled since it was read)
+        if ((bill.cannot.length || next.base) && !rescanned && this.h.rescan) {
           rescanned = true;
-          const r = await this.readHomeAgain(cannotText(bill.cannot)); // (Track B20: at home when out of reach)
+          const r = await this.readHomeAgain(next.base ? next.base.map((q) => `${q.n} ${q.item}`).join(', ') : cannotText(bill.cannot)); // (Track B20: at home when out of reach)
           if (f.cancelled || this.fetching !== f) return 'cancelled';
           const drop = await dropped(); // Track B16
           if (f.cancelled || this.fetching !== f) return 'cancelled';
@@ -1734,7 +1819,8 @@ export class BuildController {
           this.h.log.info(`build: fetch for ${f.label}: ${next.why}: enough for the build to go on, the rest with the next round`);
           break;
         }
-        stopped = next.why;
+        // Track B27: a get the base gave no way to run (FetchStep.base) says what the build still needs of it, for home
+        stopped = next.base ? this.baseOut(next.why, next.base) : next.why;
         break;
       }
       if (f.step >= MAX_FETCH_STEPS || this.now() - f.t0 > FETCH_TIMEOUT_MS) {
@@ -1799,7 +1885,9 @@ export class BuildController {
       // Track B6 (decision 0131): a step done at home (a take from its chests, the furnace, a smelt) from farther than
       // flyMin: the trip there first, flown when it can be
       if (next.kind === 'run' && /^(bring .* home|furnace|smelt )/.test(next.command)) await this.toHomeFor(`!${command}`);
-      if (next.kind === 'park' || next.kind === 'home') await this.toHomeFor(command); // Track B9: the park is done at the home chests (Track B13: the take too)
+      // Track B9: the park is done at the home chests (Track B13: the take too; Track B27: a take's trip goes to the
+      // nearest chest that holds what it takes, which the take opens first, a park's to the chest it opens first)
+      if (next.kind === 'park' || next.kind === 'home') await this.toHomeFor(command, next.kind === 'home' ? this.takeChest(Object.keys(next.want)) : this.parkChest(next.items));
       if (f.cancelled || this.fetching !== f) return 'cancelled';
       f.step++;
       // (a chat command is said with its prefix, a box step in words)
@@ -1910,7 +1998,7 @@ export class BuildController {
     f.box = p;
     f.homeTakes = (f.homeTakes ?? 0) + 1;
     this.h.processes.add(p);
-    const line = await p.result;
+    const line = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27: the status says it)
     if (f.box === p) delete f.box;
     this.h.log.info(`build: fetch for ${f.label}: ${line}`);
   }
@@ -1934,7 +2022,7 @@ export class BuildController {
     f.box = p;
     f.parks = (f.parks ?? 0) + 1;
     this.h.processes.add(p);
-    const line = await p.result;
+    const line = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27: the status says it)
     if (f.box === p) delete f.box;
     this.h.log.info(`build: fetch for ${f.label}: ${line}`);
   }
@@ -1978,7 +2066,7 @@ export class BuildController {
     f.box = p;
     f.boxSteps = (f.boxSteps ?? 0) + 1;
     this.h.processes.add(p);
-    const line = await p.result;
+    const line = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27: the status says it)
     if (f.box === p) delete f.box;
     this.h.log.info(`build: fetch for ${f.label}: ${line}`);
     return line;
@@ -2025,7 +2113,7 @@ export class BuildController {
     if (!off) return false;
     const spot = boxFreeSpot(off, box, this.avoidNow());
     this.h.log.info(`build: no cell for a shulker box here: to ${spot.x} ${spot.y} ${spot.z}, off the build`);
-    return this.h.approach(spot, { why: 'off the build for a shulker box', r: 1 });
+    return this.own('walking off the build for a shulker box', spot, () => this.h.approach!(spot, { why: 'off the build for a shulker box', r: 1 }), 1);
   }
 
   /** Track B4: the cells no box goes on now: the running job's build and its section's stands, else the last plan's cells. */
@@ -2069,7 +2157,7 @@ export class BuildController {
     );
     this.boxProc = p;
     this.h.processes.add(p);
-    const end = await p.result;
+    const end = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27)
     if (this.boxProc === p) this.boxProc = undefined;
     if (got > 0) reply(`build: picked up ${got} shulker box${got === 1 ? '' : 'es'} lying near me (${bx.carried()} carried now)`);
     this.h.log.info(`build: handed-over boxes: ${got} picked up (${end})`);
@@ -2101,7 +2189,7 @@ export class BuildController {
     );
     this.boxProc = p;
     this.h.processes.add(p);
-    const end = await p.result;
+    const end = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27)
     if (this.boxProc === p) this.boxProc = undefined;
     this.h.log.info(`build: shulker boxes ${why}: ${end}`);
   }
@@ -2198,7 +2286,7 @@ export class BuildController {
     if (!this.h.parkSlots || !bx?.list || (this.h.parkRoom?.() ?? 0) <= 0) return undefined;
     const free = (): number => freeSlotsOf(this.h.slots?.() ?? []);
     if (free() >= UNBOX_FREE) return undefined;
-    await this.toHomeFor('making room');
+    await this.toHomeFor('making room', this.takeChest(items)); // (Track B27: to the chest of what the round is for)
     if (cancelled()) return undefined;
     const soon = job.needNext();
     for (const it of items) soon.add(it);
@@ -2399,13 +2487,38 @@ export class BuildController {
     return this.h.rescan();
   }
 
-  /** Track B6: before a step done at home, the trip there when it is farther than flyMin (the step would walk it). */
-  private async toHomeFor(why: string): Promise<void> {
+  /**
+   * Track B6: before a step done at home, the trip there when it is farther than flyMin (the step would walk it).
+   * Track B27: `to`, a home chest the step opens first (takeChest), instead of the home point.
+   */
+  private async toHomeFor(why: string, to?: Cell): Promise<void> {
     const h = this.h.home?.();
     const p = this.h.position();
     const min = this.h.flyMin?.();
     if (!h || !p || !this.h.approach || min === undefined || Math.hypot(h.x - p.x, h.z - p.z) <= min) return;
-    await this.travel(h, `home for ${why}`);
+    await this.travel(to ?? h, `home for ${why}`);
+  }
+
+  /**
+   * Track B27: the home chest a take of these items opens first when it starts from here: the nearest one that holds a
+   * loose stack of any (the take, logistics.ts takeLoose, opens the nearest such chest to where the bot stands, then the
+   * next nearest). The trip home goes to it, never to the home point first: on the Realm every round's trip ended at the
+   * home point and the take then walked 43 blocks back towards the build to the barrel that held the cobblestone.
+   * Undefined without a home, a read chest that holds any, or the host's reader.
+   */
+  takeChest(items: readonly string[]): Cell | undefined {
+    const me = this.h.position();
+    const at = this.h.takeFrom?.(items) ?? [];
+    if (!me || at.length === 0 || !this.h.home?.()) return undefined;
+    return [...at].sort((a, b) => Math.hypot(a.x + 0.5 - me.x, a.z + 0.5 - me.z) - Math.hypot(b.x + 0.5 - me.x, b.z + 0.5 - me.z))[0];
+  }
+
+  /**
+   * Track B27: the home chest a park of these items opens first (parkFirst): the park's trip home goes to it, as a
+   * take's goes to takeChest. Undefined without a home, a chest that takes any, or the host's reader: the home point.
+   */
+  parkChest(items: readonly string[]): Cell | undefined {
+    return this.h.home?.() ? this.h.parkTo?.(items) : undefined;
   }
 
   /** Track B6: the box of the build running (or planned last), for the landing off it. */
@@ -2426,7 +2539,8 @@ export class BuildController {
     const box = this.buildBox();
     const me = this.h.position();
     const land = box && me ? landOff(box, c, me, this.h.world) : undefined;
-    return this.h.approach(c, { why, ...(land ? { land } : {}), ...(r !== undefined ? { r } : {}) });
+    // (Track B27: the status says the trip while it holds the body)
+    return this.own(`walking ${why}`, c, () => this.h.approach!(c, { why, ...(land ? { land } : {}), ...(r !== undefined ? { r } : {}) }), 1);
   }
 
   /**
@@ -2630,7 +2744,8 @@ export class BuildController {
       have: (item) => usable(this.h.inventory, item, r()) + (this.h.boxed?.(item) ?? 0),
       ...(ctx.fetch && this.h.takeHome && this.h.homeLoose ? { homeLoose: () => this.homeLooseNow() } : {}), // Track B21: rounds take ahead
       scaffoldHave: () => Math.max(0, THROWAWAY_BLOCKS.reduce((a, k) => a + this.h.inventory.count(k) + (this.h.boxed?.(k) ?? 0), 0) - this.h.throwawayMin()),
-      ...(this.h.approach ? { approach: (c: Cell, o?: { r?: number }) => this.travel(c, o?.r !== undefined ? 'to the cells a plan could not reach' : 'back to the build', o?.r) } : {}), // Track B6: flown when far (Track B20: `r`)
+      // Track B6: flown when far (Track B20: `r`; Track B27: the job's own why, for the status and the trip's line)
+      ...(this.h.approach ? { approach: (c: Cell, o?: { r?: number; why?: string }) => this.travel(c, o?.why ?? (o?.r !== undefined ? 'to the cells a plan could not reach' : 'back to the build'), o?.r) } : {}),
       // Track B4: the boxes a stop, a death or a restart left out, picked up before anything is built
       ...(this.h.boxes ? { boxesFirst: (cancelled: () => boolean) => this.boxesFirst(cancelled) } : {}),
       ...(this.h.cancel ? { cancel: () => this.h.cancel!() } : {}),
@@ -2759,7 +2874,7 @@ export class BuildController {
     let p: BuildProcess | undefined;
     try {
       for (;;) {
-        p = new BuildProcess(job);
+        p = new BuildProcess(job, () => this.doingLine()); // (Track B27: its own trips say what they do)
         this.proc = p;
         this.h.processes.add(p);
         end = await p.result;
@@ -3484,6 +3599,13 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
           const inBase = (p: Cell): boolean => !!area && Math.hypot(p.x + 0.5 - area.x, p.y + 0.5 - area.y, p.z + 0.5 - area.z) <= area.r;
           return !!me && world.find((b, p) => (b.name === 'snow' || b.name === 'snow_layer') && !skip(p) && !inBase(p), { origin: me, radius: SNOW_NEAR, max: 1 }).length > 0;
         },
+        // Track B27: the miner's scan round the bot wholly in the base (protectRadius round home): a `!get` there mines
+        // nothing (in a base smaller than the scan it reaches past it)
+        inBase: () => {
+          const me = mob.position();
+          const area = skills.nav.breakRules().protectedArea;
+          return !!me && !!area && area.r > 0 && Math.hypot(me.x - area.x, me.y - area.y, me.z - area.z) + GET_SCAN <= area.r;
+        },
       };
     },
     files: () => listStructures(dirs),
@@ -3537,7 +3659,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
           const t0 = Date.now();
           let r: { ok: boolean; reason?: string };
           try {
-            r = await pve.walk({ type: 'block', p: goal }, { timeoutTicks: 6000, beside: true }, `walking to ${why}`);
+            r = await pve.walk({ type: 'block', p: goal }, { timeoutTicks: 6000, beside: true }, why.startsWith('to ') ? `walking ${why}` : `walking to ${why}`); // (Track B27: a job's `to section 7 of 72`)
           } finally {
             off();
           }
@@ -3653,6 +3775,27 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     },
     // Track B13 (decision 0138): several kinds' loose stacks out of the home chests in one job
     homeLoose: () => homeControlOf(d.task)?.logistics.looseCounts() ?? new Map<string, number>(),
+    // Track B27: the read home containers that hold loose stacks of the items (the take's own choice: bring.ts sourceRecords)
+    takeFrom: (items) => {
+      const hc = homeControlOf(d.task);
+      if (!hc) return [];
+      const want = new Set(items.map((i) => i.replace(/^minecraft:/, '')));
+      return sourceRecords(hc.logistics.records())
+        .filter((r) => !isShulkerBox(r.kind) && Object.entries(r.contents).some(([k, v]) => v > 0 && want.has(k.replace(/^minecraft:/, ''))))
+        .map((r) => ({ x: r.x, y: r.y, z: r.z }));
+    },
+    // Track B27: the chest the park opens first (the same stacks the park hook chooses, but for the boxes)
+    parkTo: (items) => {
+      const hc = homeControlOf(d.task);
+      if (!hc) return undefined;
+      const want = new Set(items);
+      const stacks: { slot: number; name: string; count: number }[] = [];
+      for (let i = 0; i < 36; i++) {
+        const s = world.inventory.slots[i];
+        if (s && s.count > 0 && want.has(s.name)) stacks.push({ slot: i, name: s.name, count: s.count });
+      }
+      return parkFirst(stacks, hc.logistics.records(), mob.position());
+    },
     takeHome: async (want, cancelled, keepFree) => {
       const hc = homeControlOf(d.task);
       if (!hc) return { taken: {}, chests: 0, reason: 'no home logistics' };

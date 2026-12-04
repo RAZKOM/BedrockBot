@@ -226,7 +226,21 @@ export interface DropResult {
   why?: string;
   hpLost: number;
   ticks: number;
+  /** Track B27: how far sideways from the landing cell's middle the body came down (blocks). */
+  off?: number;
 }
+
+/**
+ * Track B27: a water drop's fall carries the speed the body stepped off with. It leaves the top's edge at about 0.115
+ * blocks a tick and keeps most of it (air inertia 0.91 a tick): by the movement model it comes down 1.0 to 1.2 blocks
+ * past the landing's middle, over the next cell's edge (a drop of 8, 14 and 30 from a 1-wide top: x 2.48, 2.60 and 2.73
+ * for a landing cell from 1 to 2). On the Realm's valley art 26 of 114 water drops came down on the art beside the
+ * landing (a strip higher than it), stranded there (`shut in`, walks `unreachable`). So once in the air the body holds
+ * the back key while it still moves away from the top or is past the landing's middle (DROP_BRAKE_TICKS at most), and
+ * lets go: it drifts back a little, the top's side stopping it, and comes down in the landing cell. Whole keys only: BDS corrects a fractional move (a step off at 0.2 of the
+ * forward key came down 1.5 to 1.7 past the middle on bds-build, 67 of 125 drops, as the server and the bot disagreed).
+ */
+export const DROP_BRAKE_TICKS = 20;
 
 /** Bedrock yaw towards (dx, dz): 0 = +z (south), 90 = -x, -90 = +x, 180 = -z. */
 export function yawTowards(dx: number, dz: number): number {
@@ -249,18 +263,52 @@ export async function waterDrop(d: DropDeps, land: Cell, cancelled: () => boolea
   d.want(true);
   try {
     const yaw = yawTowards(land.x + 0.5 - p0.x, land.z + 0.5 - p0.z);
+    // (Track B27: how far the body is from the top's middle towards the landing)
+    const mid = { x: Math.floor(p0.x) + 0.5, z: Math.floor(p0.z) + 0.5 };
+    const dl = Math.hypot(land.x + 0.5 - mid.x, land.z + 0.5 - mid.z) || 1;
+    const dir = { x: (land.x + 0.5 - mid.x) / dl, z: (land.z + 0.5 - mid.z) / dl };
+    const past = (): number => {
+      const p = d.position();
+      return p ? (p.x - mid.x) * dir.x + (p.z - mid.z) * dir.z : 0;
+    };
+    // (Track B27: to the edge sneaking, whose edge rule holds the body on the top, then off it with the sneak let go: the
+    // first tick after it moves as a sneak's, so the body leaves slowly)
+    d.move({ forward: 1, yaw, sneak: true, sprint: false, jump: false });
+    let at = past();
+    for (let still = 0; still < 2 && d.onGround() && ticks < 40 && !cancelled(); ) {
+      await d.waitTicks(1);
+      ticks++;
+      const now = past();
+      still = now - at < 0.005 ? still + 1 : 0;
+      at = now;
+    }
     d.move({ forward: 1, yaw, sneak: false, sprint: false, jump: false });
-    while (d.onGround() && ticks < 40 && !cancelled()) {
+    while (d.onGround() && ticks < 60 && !cancelled()) {
       await d.waitTicks(1);
       ticks++;
     }
-    d.move({ forward: 0 });
-    if (d.onGround()) return { ok: false, why: 'did not step off', hpLost: 0, ticks };
+    if (d.onGround()) {
+      d.move({ forward: 0 });
+      return { ok: false, why: 'did not step off', hpLost: 0, ticks };
+    }
+    // (Track B27: the back key while the body still moves away from the top or is past the landing's middle; let go,
+    // it drifts back towards the top a little, and the top's side stops it in the landing cell)
+    d.move({ forward: -1, yaw, sneak: false, sprint: false, jump: false });
+    let last = past();
+    let braking = 0;
     // the fall (about 50 blocks in 50 ticks at most)
     while (!d.onGround() && !d.inWater() && ticks < 200 && !cancelled()) {
       await d.waitTicks(1);
       ticks++;
+      if (braking < 0) continue;
+      const now = past();
+      if ((now <= dl && now - last <= 0) || ++braking >= DROP_BRAKE_TICKS) {
+        d.move({ forward: 0 });
+        braking = -1;
+      }
+      last = now;
     }
+    d.move({ forward: 0 });
     // the clutch picks its water up (the fall guard holds the follower meanwhile)
     for (let i = 0; i < 140 && d.clutching() && !cancelled(); i++) {
       await d.waitTicks(1);
@@ -275,7 +323,8 @@ export async function waterDrop(d: DropDeps, land: Cell, cancelled: () => boolea
   const hpLost = Math.max(0, h0 - d.health());
   const there = !!p && Math.abs(p.x - (land.x + 0.5)) <= 1.5 && Math.abs(p.z - (land.z + 0.5)) <= 1.5 && p.y <= land.y + 1.2;
   if (!there) log.warn(`build: water drop towards ${fmtCell(land)} ended at ${p ? `${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` : '?'}`);
-  return { ok: there && d.health() > 0, ...(there ? {} : { why: 'landed elsewhere' }), hpLost, ticks };
+  const off = p ? Math.round(Math.hypot(p.x - (land.x + 0.5), p.z - (land.z + 0.5)) * 100) / 100 : undefined;
+  return { ok: there && d.health() > 0, ...(there ? {} : { why: 'landed elsewhere' }), hpLost, ticks, ...(off !== undefined ? { off } : {}) };
 }
 
 /** What the way down before a walk uses (the job's comeDown, wired in commands-build.ts). */

@@ -14,7 +14,7 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { planDrain, PlanError, type Plan, type PlanOptions, type Skip } from './plan.ts';
-import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
+import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type NoWayWalks, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
 import { isLiquid, type Area, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
 import { itemsLeft, itemsUsed, layerFill, layerText, placementOf, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
@@ -56,6 +56,12 @@ export const UNDONE_ROUNDS = 4;
  * deep at most: a floor cell placed in one lets the cells that stand on it go in the next (bottom up).
  */
 export const AGAIN_ROUNDS = 3;
+/**
+ * Track B27: a fetch round's scaffold blocks cover the blocks this many sections after the running one leave standing
+ * (decision 0160's kept columns: used up, never dug back), at this job's mean so far, up to KEPT_AHEAD_MAX.
+ */
+export const KEPT_AHEAD_SECTIONS = 2;
+export const KEPT_AHEAD_MAX = 128;
 
 export interface JobSection {
   spec: BuildSpec;
@@ -111,7 +117,7 @@ export interface JobDeps {
   /** Throwaway blocks that can go into scaffolds now (beyond the reserve). */
   scaffoldHave?(): number;
   /** Walk near a cell (after a fetch round; Track B20: `r` how near, default the host's). */
-  approach?(c: Cell, o?: { r?: number }): Promise<boolean>;
+  approach?(c: Cell, o?: { r?: number; why?: string }): Promise<boolean>;
   /**
    * Track B4 (decision 0129): the shulker boxes a stop, a death or a restart left in the world (the progress file's),
    * walked to and picked up before anything is built; `cancelled` is the job's pause.
@@ -179,7 +185,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks', 'idleColumns', 'boundedFails', 'detourClimbs', 'stuckStops'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -594,6 +600,8 @@ export class BuildJob implements BuildWork {
   private runner: BuildRunner | undefined;
   /** The sections done: their stats. */
   private readonly agg = emptyStats();
+  /** Track B27: the blocks the sections run so far planned to leave standing, and how many sections (keptAhead). */
+  private readonly keptSeen = { blocks: 0, sections: 0 };
   /** Done before this job started (a resume). */
   readonly base: number;
   /**
@@ -920,7 +928,22 @@ export class BuildJob implements BuildWork {
     if (short !== undefined && !got && !tool) add(short, (now?.items ?? this.sections[this.index]?.items)?.get(short) ?? 1, true);
     if (short === undefined) this.roundAhead(add);
     if (!this.runner && this.sections[this.index]) scaffolds = Math.max(scaffolds, 24);
+    if (scaffolds > 0) scaffolds += this.keptAhead(now?.kept ?? 0, slots, stack);
     return { materials: out, scaffoldPeak: scaffolds };
+  }
+
+  /**
+   * Track B27: the scaffold blocks the sections after the running one will leave standing (decision 0160): the blocks
+   * the sections run so far planned to keep, on average (else the running section's: `kept`), for KEPT_AHEAD_SECTIONS
+   * sections, at most KEPT_AHEAD_MAX and the stacks of `slots` but 2. A kept column uses its blocks up; before, a round got
+   * the running section's peak only and on the Realm the next kept column of 28 to 40 blocks used it up at once: 13
+   * rounds in 50 minutes, 4 of them for cobblestone a column had just used up.
+   */
+  private keptAhead(kept: number, slots: number, stack: (item: string) => number): number {
+    const per = this.keptSeen.sections > 0 ? this.keptSeen.blocks / this.keptSeen.sections : kept;
+    if (per <= 0) return 0;
+    const room = Math.max(0, slots - 2) * Math.max(1, stack(THROWAWAY_BLOCKS[0]!));
+    return Math.min(KEPT_AHEAD_MAX, room, Math.ceil(per * KEPT_AHEAD_SECTIONS));
   }
 
   /**
@@ -1102,6 +1125,8 @@ export class BuildJob implements BuildWork {
             avoid: (c) => this.isBuildCell(c), // Track B4: no box on any cell of the build
             buildItems: () => this.itemsAll(), // Track B11: what of them is loose and not this section's makes room
             planAgain: () => this.mayPlanAgain(), // Track B11: cut off from the plan's stands
+            leftDug: true, // Track B27: what a climb leaves is dug at the end (addLeftOut): a stand may be climbed to
+            noWay: this.noWay, // Track B27: walks that found no way from one spot, over every runner of the job
             buildBox: () => this.wholeBox(), // Track B11: the reach proof looks over the whole build
             down: async () => (await this.downFirst('box work', true)).came, // decision 0167: no box work up on the build
             ...(this.d.food ? { food: () => this.d.food!() } : {}), // decision 0154 addendum: food between two steps
@@ -1445,6 +1470,10 @@ export class BuildJob implements BuildWork {
     if (redone.size && this.agg.wrong?.length) this.agg.wrong = this.agg.wrong.filter((w) => !redone.has(key(w.pos)));
     this.noteServed(r); // Track B22
     for (const k of r.noBases) this.noBases.add(k); // Track B26
+    if (sec0 && !sec0.cleanup) {
+      this.keptSeen.blocks += r.remainingNeed().kept; // Track B27
+      this.keptSeen.sections++;
+    }
     // a left scaffold dug is not the build's work: its time counts, its digs do not (nor a drain's, nor a redo's places)
     addStats(this.agg, workOf(sec0, r.stats));
     if (sec0?.undone) this.placedAgain += r.stats.placed; // Track B19
@@ -1690,6 +1719,8 @@ export class BuildJob implements BuildWork {
   private readonly instantFails = new Map<string, number>();
   /** Track B22: why the job stops (a walk that keeps failing at once from where the bot stands, no way down). */
   private stuck: string | undefined;
+  /** Track B27 (runner.ts STUCK_WALKS): the runners' walks that found no way from one spot, kept over planning again. */
+  private readonly noWay: NoWayWalks = { walks: 0, cut: false };
 
   /**
    * Track B22: the job's walks (approach): down first when up on the build; a walk that fails within a second without
@@ -1701,7 +1732,7 @@ export class BuildJob implements BuildWork {
     await this.downFirst(why);
     const before = this.feetCell();
     const t0 = Date.now();
-    const ok = await this.d.approach(to, o).catch(() => false);
+    const ok = await this.d.approach(to, { ...o, why }).catch(() => false); // (Track B27: `why` for the status)
     if (ok) return true;
     const after = this.feetCell();
     if (!before || !after || key(before) !== key(after) || Date.now() - t0 > 1500) return false;
@@ -1712,7 +1743,7 @@ export class BuildJob implements BuildWork {
     const down = await this.downFirst(why, true);
     if (down.came) {
       this.instantFails.delete(k);
-      return this.d.approach(to, o).catch(() => false);
+      return this.d.approach(to, { ...o, why }).catch(() => false);
     }
     if (down.stuck) this.stuck = `the walk ${why} fails at once from ${before.x} ${before.y} ${before.z} (${down.stuck})`;
     return false;
@@ -1972,7 +2003,7 @@ export class BuildJob implements BuildWork {
     const to = { x: Math.max(b.min.x, Math.min(b.max.x, Math.floor(me.x))), y: b.min.y, z: Math.max(b.min.z, Math.min(b.max.z, Math.floor(me.z))) };
     if (Math.hypot(me.x - to.x, me.z - to.z) <= BACK_FAR) return;
     this.log.info(`build: walking to section ${this.index + 1} of ${this.sections.length} (${Math.round(Math.hypot(me.x - to.x, me.z - to.z))} blocks away)`);
-    await this.go(to, `to section ${this.index + 1}`);
+    await this.go(to, `to section ${this.index + 1} of ${this.sections.length}`); // (Track B27: the status says it)
   }
 
   private async walkBack(): Promise<void> {

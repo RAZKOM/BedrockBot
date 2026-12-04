@@ -21,9 +21,10 @@ export class BuildProcess extends BaseProcess {
   private resolve!: (e: BuildEnd) => void;
   readonly startedAt = Date.now();
 
-  constructor(runner: BuildWork) {
+  constructor(runner: BuildWork, own?: () => string | undefined) {
     super();
     this.runner = runner;
+    this.own = own;
     this.result = new Promise((r) => {
       this.resolve = r;
     });
@@ -85,15 +86,30 @@ export class BuildProcess extends BaseProcess {
     return d ? `, ${d}` : '';
   }
 
+  /**
+   * Track B27: what the build's own work is doing while another process of the build holds the body (its trip to a
+   * section, back to the build or home, a box step: chat/commands-build.ts BuildController.doingLine), undefined when
+   * none runs. Without it, or with none running, a process that does not hold the body says `(paused)`: another command
+   * (`!stop`, `!pause`, a user's `!goto`, a flee) has it.
+   */
+  own: (() => string | undefined) | undefined;
+
+  /** ` (paused)` while another command holds the body, `: <what>` while the build's own work does, '' when it runs. */
+  private held(): string {
+    if (this.controlled) return '';
+    const own = this.own?.();
+    return own ? `: ${own}` : ' (paused)';
+  }
+
   status(): ProcessStatus {
     const eta = this.runner.etaS();
-    return { line: `build ${this.runner.plan.spec.label}: ${progressLine(this.runner)}${this.more()}${this.controlled ? '' : ' (paused)'}`, etaS: eta };
+    return { line: `build ${this.runner.plan.spec.label}: ${progressLine(this.runner)}${this.more()}${this.held()}`, etaS: eta };
   }
 
   /** `build: 212 / 640 placed, 3 skipped, eta 4 min` (`, section 3 of 12` for a large build) */
   statusText(): string {
     const eta = etaText(this.runner.etaS());
-    return `build: ${progressLine(this.runner)}${this.more()}${eta ? `, eta ${eta}` : ''}${this.controlled ? '' : ' (paused)'}`;
+    return `build: ${progressLine(this.runner)}${this.more()}${eta ? `, eta ${eta}` : ''}${this.held()}`;
   }
 }
 
