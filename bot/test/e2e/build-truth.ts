@@ -172,13 +172,15 @@ export interface BuildBotExtra {
   at?: Vec3;
   /** reconnect after a kick or a drop (a short backoff); off by default, as before. */
   reconnect?: boolean;
+  /** Track B30: the chunk radius the bot asks for (the connection's default, 10, when absent). */
+  viewDistance?: number;
 }
 
 /** Connect a bot running the afk task (walking on), wired like the CLI (index.ts). */
 export async function startBuildBot(prefix: string, builds: string, options: Partial<CommonTaskOptions> = {}, extra: BuildBotExtra = {}): Promise<BuildBot> {
   const name = extra.name ?? uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
-  const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: extra.reconnect ? { baseMs: 1000, capMs: 4000, jitter: 0.2 } : false });
+  const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: extra.reconnect ? { baseMs: 1000, capMs: 4000, jitter: 0.2 } : false, ...(extra.viewDistance ? { viewDistance: extra.viewDistance } : {}) });
   const metrics = new Metrics();
   metrics.attach(conn);
   const chat = new Chat(conn, { log, owners: parseOwners([]), maxReplies: 50 });
@@ -253,7 +255,8 @@ export async function startBuildBot(prefix: string, builds: string, options: Par
     const t0 = Date.now();
     while (Date.now() - t0 < 10_000 && !(t.position() && hdist(t.position()!, extra.at) < 0.05)) await sleep(50);
   }
-  await mob.world.waitForChunks(4, { ...(extra.at ? { center: extra.at } : {}), timeoutMs: 30_000 });
+  // (a circle of that radius holds the square of a small chunk radius, as craft-truth's)
+  await mob.world.waitForChunks(extra.viewDistance ? Math.max(1, Math.min(4, Math.floor((extra.viewDistance - 1) / Math.SQRT2))) : 4, { ...(extra.at ? { center: extra.at } : {}), timeoutMs: 30_000 });
   await mob.loop.waitTicks(10);
   return {
     name,

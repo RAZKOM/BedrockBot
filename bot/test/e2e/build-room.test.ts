@@ -1146,6 +1146,10 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
       say(`elytra${before ? ' (before)' : ''}: blocksdiff ${cmp.diffs} of ${cmp.compared}`);
       expect(end).toMatch(/: done, /);
       expect(cmp.diffs).toBe(0);
+      // Track B30: the end line's count is the build's (K9's first run said `384 / 336 placed`: a section's plan skips
+      // were in no total)
+      const [, placed, total] = /: done, (\d+) \/ (\d+) placed/.exec(end) ?? [];
+      expect(placed).toBe(total);
       if (before) {
         expect(renewed).toEqual([]);
         expect(parkedLine).toEqual([]);

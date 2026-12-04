@@ -908,7 +908,8 @@ a strip top: a walk planned from there, with only drops down, failed in 0 s and 
   each column's top block, the highest cell of the file there, is read from the world; a tile not loaded is walked
   near first. A block above a top (up to 64 over the art) is dug, a missing or wrong top is dug if needed and placed
   again; then the check runs once more (`PIXEL_ROUNDS`, 2). The end line says `map pixels: N checked, N fixed` and,
-  when any, how many are still wrong or could not be read.
+  when any, how many are still wrong or could not be read. Since decision 0160's addendum it is part of the end check,
+  which reads every cell counted done too ("The end check").
 - **Small faults.** A section with nothing left to place (all marked, or all in place) is passed without the walk to it
   (a resume walked about 6 s to each of 5 sections to plan `0 to do`). A stand whose walk touched unloaded world is
   given up after one try (`the walk to the stand at X Y Z touched unloaded world: not tried again`). The eta waits for
@@ -2080,6 +2081,147 @@ then came down by walks and digs for 9 hours, with no water drop at all.
   comes down first; a smaller build needs a start on the ground.
 - Up on a walkway a cell is placed from a stand along it within the time of a way down and a walk (`walkwayServes`, 5.4
   s); a cell farther along comes off the walkway even when its column would take longer than the walk.
+
+## The end check (decision [0160](decisions/0160-scaffold-the-build-hides.md) addendum)
+
+Asked whether anything checks that no block is missing once a build says done: on a live 2 x 2 valley map art the
+answer was no, three ways. The art's done line had no `map pixels:` part: the pixel check walked to a part of the art
+that was not loaded, the walk (a trip of the build's own) paused the build, and the check was not taken up again when
+the build went on, so the art ended `done` unchecked. A restart's resume counted `118934 of 118730 done` and `51427 not
+loaded yet (kept done)`: cells kept done that nobody read again before `done`, and more marked cells than the build
+had. And the job's total then grew to 119 090: the resume chose the valley's supports again from the ground it saw, 156
+supports in sections done long before, never placed. Since the end check every job (a large build, one fetched in
+rounds, any resume) reads what it counts done before it says done, and a build the plain run would not check runs as a
+job.
+
+### What it reads
+
+After the last section (and the section check's rounds, the sweep, the cleanup and the melt round), every cell the
+progress marks done is read from the world, part by part (`TILE_SIDE`, 32 x 32 columns):
+
+- a cell holding its block (or what the block becomes once placed) is done;
+- air (or a liquid, or a layered cell with fewer layers than the file) where its block was is gone: placed again by a
+  section of its own (`[end check]`), counted among the cells undone since placed;
+- another block is left (never dug: someone changed it) and counted;
+- the build's own water and its snow have their checks (the drain, the melt round), as before.
+
+A map art's column tops are read in the same pass (decision 0160 point 5): a block above a top (up to 64 over the art)
+is dug, a missing or wrong top is dug if needed and placed again (`[pixels]` sections). The check then reads again: a
+round after the first reads only the parts a section since then changed and those it could not read. The cells gone
+share the section check's end rounds (`UNDONE_END_ROUNDS`, 2: a cell broken again after each is left and said, never
+placed in a loop); a map art's tops have the pixel rounds (`END_ROUNDS`, 2). The log says each round (`build: end
+check: 4484 cells counted done read (2 walks to parts not loaded): 0 gone, 0 another block (left), 0 not read (not
+loaded)`). The end line says it on a map art, beside the pixels, and on any build whose check walked, found another
+block or could not read a cell: `done, 512 / 512 placed, 0 skipped ...; end check: 512 cells read (3 walks to parts not
+loaded); map pixels: 512 checked, 1 fixed`.
+
+### Parts not loaded
+
+The bot's world model holds only the chunks round it (the server's chunk radius, and the model drops a column 2 chunks
+past that). On the Realm the radius is 10 chunks (about 160 blocks) while a 2 x 2 art's corners are about 181 blocks
+from its middle: no spot sees the whole art, so the check always walks there. The parts loaded are read first; then the
+nearest part not read is walked near (its middle within the build's box, 16 blocks, `END_NEAR`) and read right after
+the walk, with every other part loaded by then. What each part gave is kept in the job: across the pause each walk makes
+(a walk is a trip of the build's own, which pauses its process; the job takes the check up where it was when it runs
+again) and across the rounds, so the parts read before a walk are not lost when they drop out of view behind it. A part
+the walk did not load is read as it is: its cells are not read. Its own line says each walk (`build: end check: the
+part at X Z is not loaded (D blocks away): walking near it to read it`).
+
+### Builds that run as a job
+
+A small build (one section that fits) runs plain: one plan, one runner, no end check. Two kinds of it now run as a job:
+
+- **A map art**, whatever its size: its pixels and cells are read before `done` (a plain run read none).
+- **A build partly past the loaded world**: its plan skips the cells whose chunks are not loaded (`unloaded`), and a
+  plain run left them out of its count. A flat art of 512 cells two map squares wide, started from one end with a
+  chunk radius of 4, planned `192 to place, 320 skipped (unloaded)` and ended `done, 192 / 192 placed, 0 skipped`: 320
+  cells never placed, never counted. A job walks there, plans them and reads every cell before `done` (one line says
+  it: `build: 320 cells past the loaded world: run as a job (...)`).
+
+### What it cannot read
+
+A cell counted done that could not be read is no done build: the job stops with them, never `done` over cells nobody
+read (`the end check could not read 50 cells of the build (their parts did not load where I walked): !build resume
+reads them`). The resume says the cells it keeps done unread (`; 5660 not loaded yet (kept done; read before the
+end)`), and a resume of a done map art reads every cell again with its pixels (`; done before: every cell is read again
+and its map pixels checked`).
+
+### The build's own cells at a resume
+
+The resume counts the build's own cells: its total is the cells of the build as it is resolved now, and a cell the
+progress marks done that is no cell of the build now is unmarked and said (`; 2 marked done that are no cell of the
+build now (dropped)`; before, the marks counted: `118934 of 118730 done`).
+
+A valley map art's supports (the blocks under an art block over a drop, decision 0133) are chosen once, when the build
+starts, and kept in the progress (`supports`, a bitset over the box like the cells done): every resume builds the same
+supports, whatever ground it sees then. A progress from before kept none: its supports are, once, the cells it marks
+done that are no art cell, and those the art computes now under art blocks not placed yet; one line says it and they
+are kept from then on (`build: X: N supports kept from now on (...)`).
+
+### A plan made again that is the one cut off
+
+A section whose walks to its stands found no way from where the bot stood (cut off) is planned again from there; when
+that plan is the same as the one cut off (the same steps, the same stands), the same walks would fail again. Then the
+runner climbs to its first stand at once (`build: section 56 of 72 planned again from X Y Z is the plan that was cut
+off: climbing to its stands at once`) instead of walking first. On the live art a section of 5 cells was planned twice
+the same, and the same walk failed again for about 45 s before the climb that got there.
+
+### A command given during a fetch round
+
+A fetch round runs its steps as processes of their own (the box steps, the `!get`s, the trips): each one added after an
+owner's command outranked it (the manager runs the newest user process), so a `!repair elytra` typed during a round was
+paused by the round's next step, again and again, and the next `!repair` said `repair: busy already`. Now a command
+given after the build began (any user process in a scope of its own; the round's own steps and those its dispatch makes
+are the build's) is waited for: the build's next step, its next process, the round's food, upkeep and box steps start
+only once it has ended, said once a command (`build X: waiting for !repair elytra to end; the fetch round goes on after
+it`, then in the log `... ended: the fetch round goes on (waited 12 s)`). The time waited does not count against the
+round's limits. A round's upkeep step (decision 0121 addendum, run inline) stops at once when a command takes control
+from the round (`build: fetch for X: !repair elytra was given: the upkeep step stops (the round waits for it)`), so the
+command's own work never waits behind it.
+
+### A section's plan skips are in its work
+
+The status total is the cells to place (decision 0160 point 6). A section's plan that skipped cells (out of the loaded
+world, out of reach) left them out of the section's work, and the sweep that placed them later is in no total: a strip
+of 70 cells whose plan found 31 past the loaded world said `70 / 64 placed`. A section's plan skips are now in its work
+(a column's own step skipped is not: its cells are); an [again] section of the skips of a section in no total (the
+sweep's) is in none either. K9's e2e of a 384-cell strip said `384 / 336 placed`.
+
+### Measured (decision 0160 addendum, BDS 1.26.60.6, flat, peaceful)
+
+e2e build-endcheck (`BUILD_ENDCHECK=1`): a flat map art 256 x 2 (512 cells, two map squares wide) started from its west
+end, the bot's chunk radius 4 (its world model drops a column 7 chunks off, 112 blocks), before -> after:
+
+- **art** (a placed cell at the west end set to air while the bot stood about 200 blocks east, its chunk not in the
+  bot's model): a plain run, `192 to place, 320 skipped (unloaded)`, then `done, 192 / 192 placed, 0 skipped in 73 s`
+  with no end check and no `map pixels:` (the bot never went east, 320 of the 1 536 cells compared differ: the art's
+  east part never placed) -> `done, 512 / 512 placed, 0 skipped in 200 s (4 sections); end check: 512 cells read (2
+  walks to parts not loaded); map pixels: 512 checked, 1 fixed`; the cell found by the check after its walks and placed
+  again, the world equal to the file (0 of 1 536 cells differ).
+- **restart** (6 cells at the east end set to air, the bot gone and back at the west end, the 6 unknown to it): after
+  the art before, the resume said `192 of 192 done; done before: its map pixels are checked` (the 320 not placed and
+  the 6 gone unsaid) -> the resume said `512 of 512 done; 320 not loaded yet (kept done; read before the end); done
+  before: every cell is read again and its map pixels checked`, the check walked 3 times and placed the 6 again (a flat
+  art's cell is its column's top: the pixel check's): `done, 512 / 512 placed ...; end check: 512 cells read (3 walks
+  to parts not loaded); map pixels: 512 checked, 6 fixed` in 49 s, 0 of 1 536 cells differ.
+
+e2e build-room `elytra` (decision 0121 addendum's strip of 384 cells, 200 blocks from home, fetched in 4 rounds):
+`384 / 336 placed` -> `done, 384 / 384 placed, 0 skipped in 147 s (2 sections, 4 fetch rounds); end check: 384 cells
+read (1 walk to parts not loaded)`, 0 of 384 cells differ.
+
+### Still missing (decision 0160 addendum)
+
+- No Realm run.
+- A small build that runs plain (one section that fits, all of it loaded, not a map art, no fetch) has no end check;
+  its runner checks each placement as before, and a cell its plan finds holding another block is out of its count.
+- A part is read once a round: a cell changed in a part read before the bot walked on is seen only by the next round
+  (if any) or a resume.
+- The check reads the world model, not the map item: a map's own pixels are not compared.
+- A cell left holding another block is said, never dug or placed.
+- A command given during a step the round dispatched keeps the step: the round waits for the command at its next step.
+  The trips home and the takes and parks done inline (not as processes) are not cut short by a command.
+- The supports kept for a progress from before are those it marks and those the art computes under art not placed yet:
+  a support the run before chose differently and never placed is not known.
 
 ## Food through a build (decision [0154](decisions/0154-tall-valley-builds.md) addendum, decision [0168](decisions/0168-no-takeoff-a-knock-kills.md))
 

@@ -35,7 +35,8 @@ import type { ChatLine } from './text.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildBoxes, setBuildKeeps, setBuildKinds, setBuildNeed, setBuildStock, type BuildEnd, type BuildKinds } from '../tasks/process/build.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
-import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
+import { BaseProcess, PRIORITY, type Process, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
+import { scopeMark } from './scope.ts'; // Track B30
 import { fillAtWorldWater } from '../skills/build/bucket.ts';
 import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_OUT, HOME_TAKE_FREE, inventoryFullWhy, noRoomFor, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, stowUndoes, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
@@ -83,7 +84,7 @@ import { homeControlOf } from './commands-home.ts';
 import { flyControlOf } from './commands-fly.ts';
 import { cellKey } from '../skills/nav/grid.ts'; // Track B15: a build's placed cells as the navigator's keys // Track B15: a trip's walk says the flight's recorded refusal
 import { smeltControlOf } from './commands-smelt.ts';
-import { groundTop, standsAbove } from '../skills/build/mapart.ts'; // Track B7, B8
+import { groundTop, resumeSupports, standsAbove } from '../skills/build/mapart.ts'; // Track B7, B8, B30
 import { worldSource } from '../skills/terrain/query.ts'; // Track B7
 import { keptCounts, keptNote, keptSet, keptSlots, type KeptSlot } from '../skills/build/kept.ts'; // Track F23
 import { boxStacks, spareTools, wholeBoxes, wornTools, type RoomBox } from '../skills/build/room.ts'; // decision 0167
@@ -478,6 +479,9 @@ interface Fetching {
   room?: boolean;
   /** Track B15: what the round's first bill had of each item, carried or boxed (what it brought is counted against it). */
   had0?: Map<string, number>;
+  /** Track B30: the round's upkeep step runs (K9: inline, under the round's process), and the user command that cut it short. */
+  upkeep?: boolean;
+  upkeepCut?: string;
 }
 
 /** Track B3: no stand of a build beside a drop deeper than this (a fall of more than 3 blocks costs health). */
@@ -671,11 +675,14 @@ export class FetchProcess extends BaseProcess {
   readonly kind = 'user' as const;
   private readonly line: () => string;
   private readonly stopped: (reason: StopReason) => void;
+  private readonly paused: (() => void) | undefined;
 
-  constructor(line: () => string, stopped: (reason: StopReason) => void) {
+  /** `paused`: Track B30, another process took control (the round's own steps, or a user command). */
+  constructor(line: () => string, stopped: (reason: StopReason) => void, paused?: () => void) {
     super();
     this.line = line;
     this.stopped = stopped;
+    this.paused = paused;
   }
 
   get priority(): number {
@@ -684,7 +691,9 @@ export class FetchProcess extends BaseProcess {
 
   protected run(): void {}
 
-  protected halt(): void {}
+  protected halt(why: 'pause' | 'stop'): void {
+    if (why === 'pause') this.paused?.();
+  }
 
   protected override onStopped(reason: StopReason): void {
     this.stopped(reason);
@@ -893,6 +902,11 @@ export class BuildController {
 
   /** A build phase begins: the hold process is there until the last phase ends (release). */
   private acquire(): void {
+    // Track B30: a user command given from here on is the user's own (waitForUser)
+    if (this.holds === 0) {
+      this.scopeFloor = scopeMark();
+      this.stepScopes = [];
+    }
     this.holds++;
     if (!this.holdProc || this.holdProc.done) {
       const label = () => this.jobRun?.job.plan.spec.label ?? this.fetching?.label ?? this.last?.spec.label ?? 'build';
@@ -1130,8 +1144,18 @@ export class BuildController {
     if (parsed.spec.places.some((p) => melts(p.name))) return this.startJob(ctx, parsed.spec, reply);
     // Track B19 (decision 0148): water or lava in the cells a file leaves empty inside its box: a job, which drains it
     if (parsed.spec.kind === 'file' && hasDrain(this.h.world, parsed.spec.places)) return this.startJob(ctx, parsed.spec, reply);
+    // Track B30 (decision 0160 addendum): a map art is a job, whose end check reads every cell and pixel before `done` (a
+    // plain run reads none)
+    if (parsed.spec.map) return this.startJob(ctx, parsed.spec, reply);
     const plan = await this.plan(parsed.spec, reply);
     if (!plan) return;
+    // Track B30: cells past the loaded world: a job, which walks there, plans them and reads them before `done` (a plain
+    // run left them out of its count: `done, 192 / 192 placed` for a strip of 512 whose plan skipped 320 not loaded)
+    const unloaded = plan.skipped.filter((x) => x.reason === 'unloaded').length;
+    if (unloaded > 0 && this.h.approach) {
+      this.h.log.info(`build: ${unloaded} cell${unloaded === 1 ? '' : 's'} past the loaded world: run as a job (it walks there, plans ${unloaded === 1 ? 'it' : 'them'} and reads every cell before done)`);
+      return this.startJob(ctx, parsed.spec, reply);
+    }
     // Track B20 (decision 0149): cells no walk of the plan reaches from here: a job, which walks to them and plans again
     if (plan.unreached?.length && this.h.approach) {
       this.h.log.info(`build: ${plan.unreached.length} cells no walk from here gets to: run as a job (it walks there and plans again)`);
@@ -1500,6 +1524,8 @@ export class BuildController {
       { args: ctx.args, feet: ctx.feet, label: spec.label, kind: spec.kind, ...(ctx.file ? { file: ctx.file } : {}), box, total, fetch: ctx.fetch, owner: { type: ctx.line.type, source: ctx.line.source, xuid: ctx.line.xuid } },
       { warn: (m) => this.h.log.warn(m), ...(this.h.now ? { now: () => this.h.now!() } : {}) },
     );
+    // Track B30 (decision 0160 addendum): a valley art's supports are kept: its resumes build the same ones
+    if (spec.map) p.setSupports(spec.places.filter((b) => b.support).map((b) => b.pos));
     this.progress = p;
     return p;
   }
@@ -1791,14 +1817,27 @@ export class BuildController {
     // Track B18 (decision 0147): a get of a throwaway kind says what it is for (the scaffold short, the reserve's)
     const why = command.startsWith('get ') && this.throwawayWhy ? ` (${this.throwawayWhy})` : '';
     this.h.log.info(`build: fetch for ${f.label}: step ${f.step}: !${command}${why}`);
+    // (Track B30: the scopes the dispatch makes are the build's step's, not a user command's)
+    const lo = scopeMark();
     this.h.dispatch(line, command);
-    const t0 = this.now();
+    const hi = scopeMark();
+    if (hi > lo) this.stepScopes.push([lo, hi]);
+    let t0 = this.now();
     let started = this.h.processes.userProcesses().filter((p) => !before.has(p) && FETCH_PROCESSES.has(p.name));
     while (!f.cancelled && started.length === 0 && this.now() - t0 < FETCH_START_MS) {
       await this.sleep(100);
       started = this.h.processes.userProcesses().filter((p) => !before.has(p) && FETCH_PROCESSES.has(p.name));
     }
-    while (!f.cancelled && started.some((p) => !p.done) && this.now() - t0 < FETCH_STEP_MS && this.now() - f.t0 < FETCH_TIMEOUT_MS) await this.sleep(FETCH_POLL_MS);
+    while (!f.cancelled && started.some((p) => !p.done) && this.now() - t0 < FETCH_STEP_MS && this.now() - f.t0 < FETCH_TIMEOUT_MS) {
+      const a = this.now();
+      await this.sleep(FETCH_POLL_MS);
+      // (Track B30: while a user command holds the body the step waits for it: that time is not the step's)
+      if (this.foreign().length) {
+        const w = this.now() - a;
+        t0 += w;
+        f.t0 += w;
+      }
+    }
   }
 
   /**
@@ -1823,9 +1862,99 @@ export class BuildController {
         this.h.log.info(l);
         if (reason === 'death') this.h.say(l, BUILD_ALERT);
       },
+      // Track B30: a user command that takes control from the round cuts its upkeep step short (K9 runs it inline, so the
+      // command's own work waited behind it: `!repair` on RepairController.serial), the round waits for the command
+      () => void this.cutUpkeep(f),
     );
     this.h.processes.add(f.proc);
     return f;
+  }
+
+  // ---- Track B30: a user command given while the build runs is the user's: the build's own steps wait for it
+
+  /** The scope id the build began at (acquire): a command given after it is the user's own, not the build's. */
+  private scopeFloor: number | undefined;
+  /** The scope ids the build's step dispatches made (a build run in no command's scope: its steps get scopes of their own). */
+  private stepScopes: [number, number][] = [];
+
+  /** `!repair elytra`: the command a user process was added for. */
+  private commandOf(p: Process): string {
+    const s = (this.h.processes as Partial<Pick<ProcessManager, 'scopeOf'>>).scopeOf?.call(this.h.processes, p);
+    const c = s?.command.trim();
+    return c ? (c.startsWith('!') ? c : `!${c}`) : `!${p.name}`;
+  }
+
+  /**
+   * The user processes of a command given after the build began (its scope newer than scopeFloor, made by none of the
+   * build's dispatches): the user's own work, which the build's steps wait for (waitForUser). A process of the build's
+   * own (its scope, or none) never is.
+   */
+  private foreign(): Process[] {
+    const floor = this.scopeFloor;
+    const scopeOf = (this.h.processes as Partial<Pick<ProcessManager, 'scopeOf'>>).scopeOf;
+    if (floor === undefined || !scopeOf) return [];
+    return this.h.processes.userProcesses().filter((p) => {
+      if (p.done) return false;
+      const s = scopeOf.call(this.h.processes, p);
+      return s !== undefined && s.id >= floor && !this.stepScopes.some(([lo, hi]) => s.id >= lo && s.id < hi);
+    });
+  }
+
+  /**
+   * Track B30: while a user command given after the build began holds a process, the build's next step waits for it (a
+   * step of its own added after it outranks it: the manager's newest user process has control, so a fetch round's box
+   * steps took control from a `!repair` again and again, and the build's next process kept it paused for hours, `repair:
+   * busy already`). Said once a command: `build X: waiting for !repair elytra to end; <what> goes on after it`. The time
+   * waited does not count against the round's limits. True when it waited.
+   */
+  private async waitForUser(what: string, cancelled: () => boolean, f?: Fetching): Promise<boolean> {
+    const label = this.jobRun?.job.plan.spec.label ?? f?.label ?? this.fetching?.label ?? 'build';
+    const said = new Set<Process>();
+    const t0 = this.now();
+    let last: string | undefined;
+    for (;;) {
+      if (cancelled()) break;
+      const fs = this.foreign();
+      if (!fs.length) break;
+      const u = fs[0]!;
+      if (!said.has(u)) {
+        said.add(u);
+        last = this.commandOf(u);
+        const l = `build ${label}: waiting for ${last} to end; ${what} goes on after it`;
+        this.h.log.info(l);
+        this.h.say(l);
+      }
+      await this.sleep(FETCH_POLL_MS);
+    }
+    if (!said.size) return false;
+    const w = this.now() - t0;
+    if (f) {
+      f.t0 += w;
+      f.stepAt += w;
+    }
+    this.h.log.info(`build ${label}: ${last} ended: ${what} goes on (waited ${Math.round(w / 1000)} s)`);
+    return true;
+  }
+
+  /**
+   * Track B30: the round's upkeep step (K9) stops for a user command given meanwhile: at once when the command takes
+   * control from the round (FetchProcess pause), else at the step's next check of `cancelled`. True when cut.
+   */
+  private cutUpkeep(f: Fetching): boolean {
+    if (f.upkeepCut !== undefined) return true;
+    if (!f.upkeep) return false;
+    const u = this.foreign()[0];
+    if (!u) return false;
+    f.upkeepCut = this.commandOf(u);
+    this.h.log.info(`build: fetch for ${f.label}: ${f.upkeepCut} was given: the upkeep step stops (the round waits for it)`);
+    this.h.cancel?.();
+    return true;
+  }
+
+  /** Track B30: a step's process of the build's, added once no user command waits (waitForUser). */
+  private async addStep(p: BoxWorkProcess, f?: Fetching): Promise<void> {
+    await this.waitForUser(f ? 'the fetch round' : 'the build', () => (f ? f.cancelled : false) || this.disposed, f);
+    this.h.processes.add(p);
   }
 
   /**
@@ -1863,6 +1992,11 @@ export class BuildController {
     const lostWhy = (at: string): string => `the connection was lost ${at}, and I was not back in time to count again`;
     for (;;) {
       if (f.cancelled || this.fetching !== f) return 'cancelled';
+      // Track B30: a user command given meanwhile runs first; the bill is made again after it (it may have moved items)
+      if (await this.waitForUser('the fetch round', () => f.cancelled || this.fetching !== f, f)) {
+        if (f.cancelled || this.fetching !== f) return 'cancelled';
+        bill = billNow();
+      }
       this.keepBill(bill); // Track B6: what this bill brings and makes from is not unloaded for a take's room
       const now = this.fetchNow();
       const free = freeSlotsOf(now.slots);
@@ -2091,7 +2225,7 @@ export class BuildController {
     );
     f.box = p;
     f.homeTakes = (f.homeTakes ?? 0) + 1;
-    this.h.processes.add(p);
+    await this.addStep(p, f); // Track B30: after a user command given meanwhile
     const line = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27: the status says it)
     if (f.box === p) delete f.box;
     this.h.log.info(`build: fetch for ${f.label}: ${line}`);
@@ -2115,7 +2249,7 @@ export class BuildController {
     );
     f.box = p;
     f.parks = (f.parks ?? 0) + 1;
-    this.h.processes.add(p);
+    await this.addStep(p, f); // Track B30: after a user command given meanwhile
     const line = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27: the status says it)
     if (f.box === p) delete f.box;
     this.h.log.info(`build: fetch for ${f.label}: ${line}`);
@@ -2159,7 +2293,7 @@ export class BuildController {
     };
     f.box = p;
     f.boxSteps = (f.boxSteps ?? 0) + 1;
-    this.h.processes.add(p);
+    await this.addStep(p, f); // Track B30: after a user command given meanwhile
     const line = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27: the status says it)
     if (f.box === p) delete f.box;
     this.h.log.info(`build: fetch for ${f.label}: ${line}`);
@@ -2250,7 +2384,7 @@ export class BuildController {
       () => this.h.cancel?.(),
     );
     this.boxProc = p;
-    this.h.processes.add(p);
+    await this.addStep(p); // Track B30: after a user command given meanwhile
     const end = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27)
     if (this.boxProc === p) this.boxProc = undefined;
     if (got > 0) reply(`build: picked up ${got} shulker box${got === 1 ? '' : 'es'} lying near me (${bx.carried()} carried now)`);
@@ -2282,7 +2416,7 @@ export class BuildController {
       () => this.h.cancel?.(),
     );
     this.boxProc = p;
-    this.h.processes.add(p);
+    await this.addStep(p); // Track B30: after a user command given meanwhile
     const end = await this.own(p.behaviour(), undefined, () => p.result); // (Track B27)
     if (this.boxProc === p) this.boxProc = undefined;
     this.h.log.info(`build: shulker boxes ${why}: ${end}`);
@@ -2671,8 +2805,12 @@ export class BuildController {
    * approach, which flies a trip farther than flyMin when it can. A goal at the build is flown to a cell LAND_MARGIN
    * outside its box on the side the bot comes from, so the flight never lands on the build or a scaffold column.
    */
-  private travel(c: Cell, why: string, r?: number): Promise<boolean> {
-    if (!this.h.approach) return Promise.resolve(false);
+  private async travel(c: Cell, why: string, r?: number): Promise<boolean> {
+    if (!this.h.approach) return false;
+    // Track B30: a trip of a fetch round (or after the build) waits for a user command given meanwhile; the job's own trips
+    // run under its process, which such a command pauses
+    const f = this.fetching;
+    if (f || !this.proc || this.proc.done) await this.waitForUser(f ? 'the fetch round' : 'the build', () => (f ? f.cancelled || this.fetching !== f : false) || this.disposed, f);
     const box = this.buildBox();
     const me = this.h.position();
     const land = box && me ? landOff(box, c, me, this.h.world) : undefined;
@@ -3012,6 +3150,12 @@ export class BuildController {
     let p: BuildProcess | undefined;
     try {
       for (;;) {
+        // Track B30: a user command given during the round (or before the build's first process) runs first
+        await this.waitForUser('the build', () => run.cancelled || this.disposed);
+        if (run.cancelled) {
+          end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
+          break;
+        }
         p = new BuildProcess(job, () => this.doingLine()); // (Track B27: its own trips say what they do)
         this.proc = p;
         this.h.processes.add(p);
@@ -3125,9 +3269,19 @@ export class BuildController {
           free1 = freeSlotsOf(this.h.slots?.() ?? []);
         }
         if (!run.cancelled && stopped !== 'cancelled') {
+          await this.waitForUser('the fetch round', () => run.cancelled || f.cancelled, f); // Track B30
           await this.takeFood(`fetch round ${n}`, () => run.cancelled);
           await this.parkWornTools(`fetch round ${n}`, () => run.cancelled); // Track B25
-          await this.upkeep.round(job, `fetch round ${n}`, () => run.cancelled || f.cancelled); // Track K9: at home, before the trip back
+          await this.waitForUser('the fetch round', () => run.cancelled || f.cancelled, f); // Track B30
+          // Track K9: at home, before the trip back. Track B30: a user command that takes control from the round stops it
+          // (FetchProcess pause), and the round waits for that command
+          f.upkeep = true;
+          try {
+            await this.upkeep.round(job, `fetch round ${n}`, () => run.cancelled || f.cancelled || this.cutUpkeep(f));
+          } finally {
+            f.upkeep = false;
+          }
+          if (f.upkeepCut) await this.waitForUser('the fetch round', () => run.cancelled || f.cancelled, f);
         }
         // Track B26: a round for the scaffold tool that ended with no usable one carried makes one (its own bill: a stone
         // pickaxe of 3 cobblestone and 2 sticks), else says plainly that it cannot and how the scaffold is dug instead
@@ -3345,6 +3499,14 @@ export class BuildController {
     // Track B22 (decision 0160): a done map art is resumed for its pixel check (each column's top against the file)
     if (isDone && !/(^|\s)map(\s|$)/.test(d.args.join(' '))) return reply(`build: ${d.label} is done (nothing to resume)`);
     let loaded: (Structure & { file?: string }) | undefined;
+    // (Track B30: the progress first: a valley art's supports are the ones it kept)
+    let progress: BuildProgress;
+    try {
+      progress = file ? new BuildProgress(file, d, { warn: (m) => this.h.log.warn(m), ...(this.h.now ? { now: () => this.h.now!() } : {}) }) : this.progress!;
+    } catch (e) {
+      return reply(`build: cannot resume ${d.label}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    let found: number | undefined;
     const parsed = parseSpec(d.args, {
       feet: d.feet,
       load: (n) => {
@@ -3352,18 +3514,23 @@ export class BuildController {
         return loaded;
       },
       ...this.mapContext(false), // Track B8: the supports of a valley map art against the world as it is now
+      // Track B30 (decision 0160 addendum): the supports it started with (a progress from before: found once, then kept)
+      supports: (art, compute) => {
+        const kept = progress.supportCells();
+        const out = resumeSupports(art, kept, compute, () => progress.cells(), (c) => progress.has(c));
+        if (!kept) {
+          found = out.length;
+          progress.setSupports(out);
+        }
+        return out;
+      },
     });
     if (!parsed.ok) return reply(`build: cannot resume ${d.label}: ${parsed.error}`);
     if (isDone && !parsed.spec.map) return reply(`build: ${d.label} is done (nothing to resume)`);
     if (d.file && loaded && structureHash(loaded) !== d.file.sha256) return reply(`build: cannot resume ${d.label}: ${d.file.name} changed since it started`);
     const by = line ?? lineOf(d.owner);
     if (!by) return reply(`build: cannot resume ${d.label}: no owner to run it as`);
-    let progress: BuildProgress;
-    try {
-      progress = file ? new BuildProgress(file, d, { warn: (m) => this.h.log.warn(m), ...(this.h.now ? { now: () => this.h.now!() } : {}) }) : this.progress!;
-    } catch (e) {
-      return reply(`build: cannot resume ${d.label}: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    if (found !== undefined) this.h.log.info(`build: ${d.label}: ${found} supports kept from now on (the progress had none kept: the ones it marks done and those under art blocks not placed yet)`);
     this.progress = progress;
     // Track B4: the boxes the run before left out are the Supply's to pick up (first: JobDeps.boxesFirst), then watched
     const bx = this.h.boxes?.();
@@ -3372,6 +3539,9 @@ export class BuildController {
     if (bx && nBoxes) bx.adopt(boxCells);
     this.watchBoxes(progress);
     const { survey, left, leftovers } = BuildJob.survey(parsed.spec, this.h.world, progress);
+    // Track B30: the build's own count of cells (a total that held cells no longer in it said `118934 of 118730 done`)
+    if (survey.cells !== undefined) progress.setTotal(survey.cells);
+    const total = survey.cells ?? d.total;
     const changed = survey.air + survey.other + (survey.low ?? 0);
     const verb = parsed.spec.kind === 'clear' ? 'dug' : parsed.spec.kind === 'replace' ? 'replaced' : 'placed';
     // Track B19 (decision 0148): each count with its own examples (the other block's list named an air cell placed again)
@@ -3382,8 +3552,10 @@ export class BuildController {
     const scaff = survey.leftovers ? `; ${survey.leftovers} scaffold block${survey.leftovers === 1 ? '' : 's'} left from before (${hidden ? `${dug ? `${dug} dug first, ` : ''}${hidden} hidden under the build: left` : 'dug first'})` : '';
     const boxes = bx && nBoxes ? `; ${nBoxes} shulker box${nBoxes === 1 ? '' : 'es'} left out (picked up first)` : '';
     // (Track B15: cells whose chunk is not loaded yet are kept done, not read as air)
-    const unseen = survey.unknown ? `; ${survey.unknown} not loaded yet (kept done)` : '';
-    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${d.total} done${what}${scaff}${boxes}${unseen}${isDone ? '; done before: its map pixels are checked' : ''}`])) reply(l);
+    // (Track B30: and read by the end check before the build says done)
+    const unseen = survey.unknown ? `; ${survey.unknown} not loaded yet (kept done; read before the end)` : '';
+    const stale = survey.stale ? `; ${survey.stale} marked done that are no cell of the build now (dropped)` : '';
+    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${total} done${what}${stale}${scaff}${boxes}${unseen}${isDone ? '; done before: every cell is read again and its map pixels checked' : ''}`])) reply(l);
     this.lastUnknown = parsed.unknown ?? [];
     const ctx: StartCtx = { line: by, args: [...d.args], feet: d.feet, fetch: d.fetch, ...(d.file ? { file: d.file } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}) };
     // Track B6: held from here (a rescan before a cannot may wait) until the job's own hold has it

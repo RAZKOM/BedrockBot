@@ -48,6 +48,12 @@ export interface SpecContext {
   solid?: SolidAt;
   /** Track B8: what stands in or over an art cell (mapart.ts standsAbove): a map art over it is refused. */
   above?: (x: number, z: number, y: number) => { y: number; name: string } | undefined;
+  /**
+   * Track B30 (decision 0160 addendum): a valley map art's supports when the build has some already (a resume: the ones
+   * its progress kept, mapart.ts resumeSupports). `art` the art's own cells, `compute` the supports from the world now.
+   * Without it they are computed (a new build).
+   */
+  supports?: (art: readonly BuildBlock[], compute: () => Cell[]) => Cell[];
 }
 
 /** Track B2: `unknown` are a file's blocks with no Bedrock block, left out of the spec (`skip unknown` or allowUnknown). */
@@ -315,12 +321,14 @@ function mapSpec(argsIn: readonly string[], ctx: SpecContext, o: { fetch: boolea
     }
   }
   // Track B8: the supports under the art's blocks that have nothing to click (never seen on the map), as build cells
-  const supports = v ? mapSupports(places, { side: TILE_SIDE, origin: { x: at.x, z: at.z }, solid: ctx.solid }) : [];
+  // (Track B30: chosen once; a resume gets the ones the build started with, never a new set from the world as loaded then)
+  const compute = (): Cell[] => mapSupports(places, { side: TILE_SIDE, origin: { x: at.x, z: at.z }, solid: ctx.solid });
+  const supports = v ? (ctx.supports ? ctx.supports(places, compute) : compute()) : [];
   const skipped = unknown.reduce((a, u) => a + u.count, 0);
   const label = `file ${s.name} map${v ? ' valley' : ''} at ${at.x} ${at.y} ${at.z} (${mapText(layout)})${skipped && o.skipUnknown ? `, ${skipped} unknown skipped` : ''}`;
   const resolved = ['file', name, 'map', String(layout.corner.x), String(y), String(layout.corner.z), ...(v ? ['valley'] : []), ...(o.skipUnknown ? ['skip', 'unknown'] : []), ...(o.fetch ? ['fetch'] : [])];
   const note = v ? `${valleyText(v)}${groundNote}; ${supports.length} ${MAP_SUPPORT} supports under blocks with nothing to click` : undefined;
-  const spec: BuildSpec = { kind: 'file', label, places: [...places, ...supports.map((c) => ({ pos: c, name: MAP_SUPPORT }))], map: true, ...(v ? { free: true, column: Math.min(MAP_COLUMN_MAX, Math.max(1, high - 3)) } : {}), ...(note ? { note } : {}) };
+  const spec: BuildSpec = { kind: 'file', label, places: [...places, ...supports.map((c) => ({ pos: c, name: MAP_SUPPORT, support: true as const }))], map: true, ...(v ? { free: true, column: Math.min(MAP_COLUMN_MAX, Math.max(1, high - 3)) } : {}), ...(note ? { note } : {}) };
   return { ok: true, fetch: o.fetch, spec, args: resolved, ...(unknown.length ? { unknown } : {}) };
 }
 

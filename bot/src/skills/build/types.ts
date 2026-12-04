@@ -11,6 +11,11 @@ export interface BuildBlock {
   name: string;
   /** Block states from a structure file: the click gives them and the runner verifies them (states.ts, decision 0124). */
   states?: Readonly<Record<string, unknown>>;
+  /**
+   * Track B30 (decision 0160 addendum): a valley map art's support (mapart.ts mapSupports), not a pixel: the supports are
+   * chosen once, when the build starts, and kept in its progress (a resume builds the same cells).
+   */
+  support?: true;
 }
 
 export type BuildKind = 'fill' | 'clear' | 'replace' | 'wall' | 'floor' | 'pillar' | 'file';
