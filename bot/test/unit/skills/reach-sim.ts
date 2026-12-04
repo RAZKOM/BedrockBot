@@ -112,6 +112,8 @@ export interface SimOptions {
   interrupt?: (tick: number, skills: BotSkills, pos: Readonly<Vec3>) => (() => Promise<unknown>) | undefined;
   /** the options of the goto asked again after the detour (default `{ resume: true }`). */
   resumeOpts?: Partial<NavGotoOptions>;
+  /** a walk of the caller's own in place of the goto (several gotos: skills/mine/trail.ts trailGoto); the report is its last goto's. */
+  walk?: (skills: BotSkills, goal: NavGoal, opts: NavGotoOptions) => Promise<SkillResult>;
 }
 
 /** `REACH_SIM_BESIDE=1` gives every goto of the closed loop `beside`, as `!goto` passes it (the bench's `--beside`, the ladder's tests run with it). */
@@ -423,7 +425,8 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   let gen = 0;
   const startGoto = (opts: NavGotoOptions): Promise<unknown> => {
     const g = ++gen;
-    return skills.goto(o.goal ?? { type: 'block', p: pair.goal }, opts).then((r) => {
+    const goal = o.goal ?? { type: 'block' as const, p: pair.goal };
+    return (o.walk ? o.walk(skills, goal, opts) : skills.goto(goal, opts)).then((r) => {
       if (g === gen) result = r;
     });
   };

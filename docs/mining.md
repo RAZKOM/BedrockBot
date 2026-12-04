@@ -100,7 +100,10 @@ The depths (`mineBranchY auto`): coal 40, iron 16, copper 48, gold -16, redstone
 (only on a mountain). `!set mineBranchY 12` digs every ore's tunnel at y 12. It starts outside the base: standing
 within `protectRadius` of home, it first walks out past the base's edge. It puts a torch down every 8 blocks when
 `allowPlace` is on and it carries torches. A blocked staircase (gravel, water) backs up and turns. When the run ends by
-itself, the bot walks back up the staircase (`walking back to the surface`) and then home when home is set.
+itself, the bot walks back up the staircase (`walking back to the surface`) and then home when home is set. It
+walks back the way it came, through its own tunnels and up the steps it dug, a short stretch at a time; where it
+dropped down on the way (a hole it dug straight down, a ledge), it climbs back up there, building up with the blocks
+it dug or digging a few steps, instead of digging a new tunnel.
 
 ## Quarry and tunnel
 

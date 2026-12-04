@@ -52,9 +52,10 @@ import { sweepItems, SWEEP_RADIUS } from '../collect/sweep.ts';
 import type { EntityInfo } from '../../world/types.ts';
 import { chooseTunnel, climbTo, PILLAR_SPARE, planTunnel, runTunnel, type TunnelPlan, type TunnelWorld } from './tunnel.ts'; // climbTo
 import { oreKind, veinCentre, veinFrom, veinRadius } from './vein.ts';
+import { Trail, walkTrail } from './trail.ts'; // the way back along the run's own way
 import { DEFAULT_JUNK } from '../survival/keeper.ts';
 import { classify } from '../terrain/classify.ts';
-import { DIG_SETTLE_TICKS } from '../nav/actions.ts';
+import { DEFAULT_THROWAWAY, DIG_SETTLE_TICKS } from '../nav/actions.ts';
 import { durabilityLeft, hasMending } from '../survival/tools.ts';
 
 export type MineState = 'idle' | 'scan' | 'walk' | 'dig' | 'collect' | 'waiting' | 'paused' | 'done' | 'none_left' | 'low_health' | 'no_pickaxe' | 'stopped' | 'failed';
@@ -96,6 +97,8 @@ export interface TunnelRecord {
   ms: number;
   ok: boolean;
   why?: string;
+  /** the climb walked the run's own way back (trail.ts): the legs walked. */
+  legs?: number;
 }
 
 /** one vein group. */
@@ -384,6 +387,8 @@ export class MineTask {
   private shaftDepth = 0;
   /** the explore fallback runs (nothing known): its round; undefined while ore is known. */
   exploring: { round: number } | undefined;
+  /** the cells the run's feet stood in (fed each tick while it runs: wire.ts), the way back (trail.ts). */
+  readonly trail = new Trail();
 
   constructor(deps: MineDeps) {
     this.d = deps;
@@ -438,6 +443,7 @@ export class MineTask {
     this.surface = undefined;
     this.shaftDepth = 0;
     this.exploring = undefined;
+    this.trail.clear();
     this.d.memory.watch(this.names);
     Object.assign(this.stats, newStats());
     this.stats.startedAt = this.now();
@@ -1523,35 +1529,72 @@ export class MineTask {
     const w = this.d.tunnelWorld;
     this.log.info(`mine: back up to ${fmt(top)}`);
     // the walk / pillar / staircase sequence lives in tunnel.ts climbTo (shared with !quarry)
-    const g = await climbTo(
+    let placed = 0;
+    // a job whose own drops are throwaway blocks (stone's cobblestone, dirt) digs its way up before it pillars with them
+    const pillarLast = pillarSpendsJob(this.drops);
+    const climb = async (to: Vec3) => {
+      const g = await climbTo(
+        {
+          dig: (p, o) => sk.dig(p, o),
+          goto: (gl, o) => sk.goto(gl, o),
+          breakRule: (p) => w?.breakRule(p),
+          free: (p) => w?.cell(p)?.open,
+          position: () => this.d.position(),
+          waitTicks: (n) => this.d.waitTicks(n),
+          alive: () => this.alive(gen),
+          ...(this.d.throwaways ? { throwaways: this.d.throwaways } : {}),
+          pillarLast,
+        },
+        w,
+        to,
+        {
+          phase: (ph) => {
+            this.state = ph;
+          },
+          onDug: (c) => {
+            this.stats.tunnelled++;
+            this.d.memory.noteDug(c);
+          },
+          log: (m) => this.log.info(`mine: ${m}`),
+        },
+      );
+      placed += g.placed;
+      return g;
+    };
+    // the way the run opened first, a leg at a time (trail.ts): a leg no plain walk does (a shaft it dug down, a drop it
+    // took) is that climb to the leg's end; no way along it, or a leg that fails: the climb to the top as before
+    // (a waypoint is a cell a body stands in now: a cell of a shaft it dug down lost its floor; a cell not loaded is taken)
+    const stand = (p: Vec3): boolean => {
+      const [c, h, f] = [w?.cell(p), w?.cell({ ...p, y: p.y + 1 }), w?.cell({ ...p, y: p.y - 1 })];
+      return !c || !h || !f || (c.open && h.open && f.solid);
+    };
+    const back = await walkTrail(
       {
-        dig: (p, o) => sk.dig(p, o),
         goto: (gl, o) => sk.goto(gl, o),
-        breakRule: (p) => w?.breakRule(p),
-        free: (p) => w?.cell(p)?.open,
         position: () => this.d.position(),
-        waitTicks: (n) => this.d.waitTicks(n),
-        alive: () => this.alive(gen),
-        ...(this.d.throwaways ? { throwaways: this.d.throwaways } : {}),
-      },
-      w,
-      top,
-      {
-        phase: (ph) => {
-          this.state = ph;
+        ...(w ? { stand } : {}),
+        climb: async (p) => {
+          const g = await climb(p);
+          return g.ok ? { ok: true, dug: g.dug } : { ok: false, reason: g.interrupted ? 'interrupted' : (g.reason ?? 'failed'), dug: g.dug };
         },
-        onDug: (c) => {
-          this.stats.tunnelled++;
-          this.d.memory.noteDug(c);
-        },
+        lastDug: () => sk.status?.().lastGoto?.actions.dig ?? 0,
         log: (m) => this.log.info(`mine: ${m}`),
       },
+      this.trail,
+      top,
+      { allowBreak: false, allowPlace: false },
     );
+    if (back?.interrupted || !this.alive(gen)) return;
+    if (back?.ok) {
+      this.stats.tunnels.push({ mode: 'climb', target: { ...top }, planned: 0, dug: back.dug, placed, ms: this.now() - t0, ok: true, legs: back.walked });
+      this.surface = undefined;
+      return;
+    }
+    const g = await climb(top);
     if (g.interrupted) return;
-    this.stats.tunnels.push({ mode: 'climb', target: { ...top }, planned: 0, dug: g.dug, placed: g.placed, ms: this.now() - t0, ok: g.ok, ...(g.ok ? {} : { why: g.reason ?? 'failed' }) });
+    this.stats.tunnels.push({ mode: 'climb', target: { ...top }, planned: 0, dug: g.dug + (back?.dug ?? 0), placed, ms: this.now() - t0, ok: g.ok, ...(g.ok ? {} : { why: g.reason ?? 'failed' }) });
     if (g.ok) this.surface = undefined;
   }
-
   private addCollected(gained: Record<string, number>): void {
     for (const [k, v] of Object.entries(gained)) if (v > 0) this.stats.collected[k] = (this.stats.collected[k] ?? 0) + v;
   }
@@ -1645,6 +1688,10 @@ export function jobDropNames(blockNames: Iterable<string>): Set<string> {
     for (const d of BLOCK_DROPS[n] ?? []) out.add(d);
   }
   return out;
+}
+/** The job's drops (jobDropNames) hold a throwaway block kind: a pillar would place what the job was asked for. */
+export function pillarSpendsJob(jobDrops: ReadonlySet<string>): boolean {
+  return DEFAULT_THROWAWAY.some((n) => jobDrops.has(n));
 }
 export function isJobDrop(jobDrops: ReadonlySet<string>, name: string): boolean {
   const n = name.startsWith('minecraft:') ? name.slice(10) : name;

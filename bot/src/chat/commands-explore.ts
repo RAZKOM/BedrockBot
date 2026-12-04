@@ -18,6 +18,7 @@ import { blockGoal } from '../tasks/mobility.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { ExploreProcess } from '../tasks/process/explore.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
+import { trailGoto } from '../skills/mine/trail.ts';
 import { splitNow } from '../tasks/process/readiness.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
 
@@ -111,7 +112,7 @@ export function registerExploreCommands(d: CommandDeps): Explorer | undefined {
       for (const e of world.entities.values()) if (e.type === 'minecraft:item' && Math.hypot(e.pos.x - (p.x + 0.5), e.pos.y - (p.y + 0.5), e.pos.z - (p.z + 0.5)) <= r) n++;
       return n;
     },
-    returnUp: (start, why, pickups) => {
+    returnUp: (start, why, pickups, trail) => {
       log.info(`branch: back to the surface at ${start.x} ${start.y} ${start.z} (${why})${pickups.length ? `, through ${pickups.length} holes with drops` : ''}`);
       void (async () => {
         // drops the miner's collect left in their holes first (the planner digs the head room)
@@ -120,7 +121,17 @@ export function registerExploreCommands(d: CommandDeps): Explorer | undefined {
           if (r.ok) await loop.waitTicks(10);
           else if (r.reason === 'interrupted') return;
         }
-        const r = await pve.walk(blockGoal(start), { allowBreak: true, timeoutTicks: 6000 }, 'walking back to the surface'); // digging allowed: the miner's own tunnels may have dropped it into a pocket
+        // the way the run opened, a leg at a time (skills/mine/trail.ts), each leg a walk of its own; then as before from
+        // where it stands. Digging allowed: the miner's own tunnels may have dropped it into a pocket. A leg no plain walk
+        // does (a shaft the miner dug down, a drop it took) is climbed with a pillar allowed, that leg only
+        const walk: Parameters<typeof trailGoto>[0] = (g, o) => pve.walk(g, o, 'walking back to the surface');
+        const dug = (): number => nav.lastReport?.actions.dig ?? 0;
+        const stand = (q: Vec3): boolean => {
+          const f = nav.grid.stand(q.x, q.y, q.z);
+          return f === undefined || Number.isFinite(f);
+        };
+        const back = trail ? trailGoto(walk, trail, { position, stand, climbPlace: true, lastDug: dug, log: (m) => log.info(`branch: ${m}`) }) : walk;
+        const r = await back(blockGoal(start), { allowBreak: true, timeoutTicks: 6000 });
         if (!r.ok) log.warn(`branch: back to the surface: ${r.reason}`);
         if (r.ok && d.task.home?.get()) void pve.returnHome(`branch mining ${why}`, { ifIdle: true, timeoutTicks: 6000 });
       })();

@@ -274,7 +274,46 @@ The causes named, in that order (the first two fixed, the third tried and droppe
 
    Their times are within the spread of the older rows (80.2 and 58.3 s), and no collect of the ten runs met an item
    no way reaches. get-cobble's four short runs are the miner's walk back up to the start (`mine: back up to ...`):
-   after `mine stone: 64/64 done` it pillared with 3 to 5 of the cobblestone it had mined.
+   after `mine stone: 64/64 done` it pillared with 3 to 5 of the cobblestone it had mined (point 5).
+
+5. **The way back walks the mine's own way** (skills/mine/trail.ts; decision 0127 addendum "the way back walks the
+   mine's own way"; docs/dev/mining.md "The way back walks the mine's own way"). Two arms (2026-12-03) on the same five
+   spots, every run on a freshly reset world: **before** (the tree before the change) and **after**. The walk back:
+   from `branch: back to the surface at ...` or `mine: back up to ...` until the walk ends; `-`: the run ended at its
+   start's height and walked nothing back.
+
+   | Job | Arm | Done | Time (median, s) | Each run (s) | Items each run | Items / h (median) | Slow (median) | The walk back (s) | Blocks it dug |
+   |---|---|---|---|---|---|---|---|---|---|
+   | mine-diamond-live | before | 5 of 5 | 320.8 | 482, 321, 495, 250, 192 | 4, 4, 4, 4, 4 | 45 | 1.71 | 256, 158, 255, 86, 83 | 340, 125, 276, 76, 63 |
+   | mine-diamond-live | after | 5 of 5 | 210.0 | 300, 170, 317, 210, 147 | 4, 4, 4, 4, 4 | 69 | 1.66 | 72, 53, 74, 43, 37 | 0, 0, 0, 0, 0 |
+   | mine-iron-live | before | 5 of 5 | 84.8 | 55, 95, 57, 137, 85 | 16, 16, 16, 16, 16 | 679 | 1.78 | 16, -, -, 20, 26 | 0, -, -, 0, 0 |
+   | mine-iron-live | after | 5 of 5 | 82.8 | 57, 100, 54, 120, 83 | 16, 16, 16, 16, 16 | 696 | 1.75 | 18, -, -, 20, 28 | 0, -, -, 0, 0 |
+   | mine-coal-live | before | 5 of 5 | 51.8 | 51, 59, 53, 52, 52 | 32, 32, 32, 32, 33 | 2 224 | 1.71 | 11, 12, 8, 10, 10 | 12, 0, 0, 0, 0 |
+   | mine-coal-live | after | 5 of 5 | 53.8 | 51, 59, 55, 49, 54 | 32, 32, 32, 32, 33 | 2 208 | 1.67 | 11, 13, 9, 10, 10 | 12, 0, 0, 0, 0 |
+
+   Before, the diamond run's way back was one goto from where the run ended (off the staircase, down falls and shafts
+   it had dug, often in a cave) to the staircase's top: its first plans were cut by their budget in 4 of 5 runs, the
+   plain search went up the cave towards the goal into dead ends, and the long dig search ran in 3 (121, 251 and 338
+   blocks to dig). After, every run walked back along the cells it had stood in: 74 to 152 cells in 4 to 9 legs, 1 to
+   3 of them climbed (a shaft it had dug down, a fall), 0 blocks dug, no long dig search; the median run 110 s
+   shorter. The iron and coal runs are within their spread; 3 of their 10 ways back were long enough to take the
+   mine's way (33 to 58 cells, 0.8 to 2.5 s slower than the one goto before), the others were refused it (the start
+   11 to 16 blocks off, or a way of 143 blocks for 45 straight) and walked as before.
+
+   The climb back up after `!get cobblestone 64` (point 4) is the same walk back: the miner's climb put a staircase of
+   at most 12 blocks before the pillar and a longer one after it, so it pillared with the job's own blocks. A job whose
+   drops are throwaway blocks now digs a staircase of any length first (decision 0127 addendum point 5). The before arm
+   ran the trail's tree without that change:
+
+   | Job | Arm | Done | Time (median, s) | Each run (s) | Items each run | Items / h (median) | Slow (median) | The walk back (s) | Blocks it dug | Blocks it placed |
+   |---|---|---|---|---|---|---|---|---|---|---|
+   | get-cobble | before | 2 of 5 | 74.1 | 74, 80, 71, 72, 82 | 64, 61, 59, 59, 66 | 2 962 | 1.57 | 9, 6, 5, 6, 10 | 10, 0, 0, 0, 11 | 0, 4, 5, 5, 0 |
+   | get-cobble | after | 3 of 5 | 81.5 | 87, 79, 82, 85, 76 | 69, 60, 68, 66, 61 | 2 858 | 1.58 | 14, 6, 12, 13, 4 | 16, 0, 12, 15, 0 | 0, 5, 0, 0, 3 |
+
+   Where a staircase was planned the pillar is gone (the third and fourth spots: 12 and 15 blocks dug, 6 to 7 s more
+   than the pillar). The two runs still short met a hollow the job had dug round the body, where the staircase plan
+   (greedy, a step at a time) found no step up (`no floor at ...`, `more than 64 steps`): the pillar, the last resort,
+   still spent 5 and 3 of the job's blocks.
 
 ### Tried and dropped
 

@@ -14,6 +14,7 @@ import { probePath } from '../home/reach.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
 import { MineTask } from './miner.ts';
 import { OreMemory } from './seen.ts';
+import { noteStanding } from './trail.ts';
 import { shaftHazard, tunnelCell, type TunnelWorld } from './tunnel.ts'; // tunnelCell; shaftHazard
 
 /** Node / time budget of a probe plan (the navigator's own main plan allows 40 000 nodes / 250 ms). */
@@ -110,6 +111,11 @@ export function createMinerFor(p: FarmParts, settings: MinerSettings = {}): { mi
     belowRule: (q) => shaftHazard(tunnelWorld, q), // the shaft hazards under a candidate below the feet
     ...(settings.toolOk ? { toolOk: settings.toolOk } : {}),
     ...(p.log ? { log: p.log } : {}),
+  });
+  // the run's way, cell by cell while it runs (pre-emptions and the trips home included: the way stays joined),
+  // standing cells only (trail.ts: the way back walks along it)
+  loop.onBeforeStep(() => {
+    if (mine.running) noteStanding(mine.trail, loop.state);
   });
   return { mine, memory };
 }

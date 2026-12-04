@@ -474,6 +474,11 @@ export async function runTunnel(io: TunnelIO, w: TunnelWorld, plan: TunnelPlan, 
 /** What climbing back up needs: the tunnel IO and the throwaway blocks carried (a pillar). */
 export interface ClimbIO extends TunnelIO {
   throwaways?(): number;
+  /**
+   * The pillar only when no staircase got there: the job's own drops are throwaway blocks (stone's cobblestone, dirt),
+   * which a pillar would spend from what the job was asked for.
+   */
+  pillarLast?: boolean;
 }
 
 export interface ClimbResult {
@@ -509,7 +514,10 @@ export function climbWay(from: Vec3, top: Vec3): number {
  * walked one), which before dug a shallow pit's few steps. So a staircase of at most DIG_WAY_MAX_BLOCKS goes before
  * the pillar, as that walk's dig way did: it adds the blocks it digs, where a pillar spends throwaway blocks a job may
  * have mined for (a `!get cobblestone 20` ended with 19 when its climb out of a 3-deep pit pillared once). A longer
- * one goes after the pillar (a 10-deep shaft: the pillar 6.1 s, a staircase of 24 blocks 21.6 s).
+ * one goes after the pillar (a 10-deep shaft: the pillar 6.1 s, a staircase of 24 blocks 21.6 s), unless
+ * `io.pillarLast` (the job's own drops are throwaway blocks): then the pillar only when no staircase got there (a
+ * `!get cobblestone 64` ended with 59 to 61 when its climb pillared after the job was done; a hollow the job dug round
+ * the body may still have no planned staircase, and then the pillar spends them).
  * `hooks.phase` hears the walk / dig phases (the miner's state).
  */
 export async function climbTo(io: ClimbIO, w: TunnelWorld | undefined, top: Vec3, hooks: { phase?(p: 'walk' | 'dig'): void; onDug?(p: Vec3): void; log?(m: string): void } = {}): Promise<ClimbResult> {
@@ -548,12 +556,14 @@ export async function climbTo(io: ClimbIO, w: TunnelWorld | undefined, top: Vec3
     if (plan.ok && plan.dug <= DIG_WAY_MAX_BLOCKS) short = plan;
   }
   if (short && !(await staircase(short))) return cut();
-  if (!g.ok && have0 > 0) {
-    // the pillar from where the body stands now (the staircase's end when it stopped part way)
+  // the pillar from where the body stands now (the staircase's end when it stopped part way)
+  const pillar = async (): Promise<boolean> => {
     const at = io.position();
     g = await io.goto({ type: 'block', p: top }, { allowBreak: false, allowPlace: true, timeoutTicks: 2400, ...(at ? { maxWay: climbWay(at, top) } : bound) });
-    if (!io.alive()) return cut();
-  }
+    return io.alive();
+  };
+  if (!g.ok && have0 > 0 && !io.pillarLast && !(await pillar())) return cut();
   if (!g.ok && !short && !(await staircase(undefined))) return cut();
+  if (!g.ok && have0 > 0 && io.pillarLast && !(await pillar())) return cut();
   return { ok: g.ok, ...(g.ok ? {} : { reason: g.reason ?? 'failed' }), dug, placed: Math.max(0, have0 - (io.throwaways?.() ?? 0)) };
 }

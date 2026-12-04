@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ItemStack, Vec3 } from '../../../src/world/types.ts';
 import type { MineState } from '../../../src/skills/mine/miner.ts';
+import { Trail } from '../../../src/skills/mine/trail.ts';
 import {
   attachBranch,
   BASE_EXIT_MARGIN,
@@ -54,7 +55,7 @@ function fakeHost(w: Voxels, start: Vec3, over: Partial<BranchHost> = {}) {
   const dug: Vec3[] = [];
   const walks: Vec3[] = [];
   const said: string[] = [];
-  const returns: { start: Vec3; why: string; pickups: readonly Vec3[] }[] = [];
+  const returns: { start: Vec3; why: string; pickups: readonly Vec3[]; trail?: Trail }[] = [];
   let health = 20;
   let slots: (ItemStack | null)[] = [{ name: 'iron_pickaxe', count: 1, networkId: 1, metadata: 0 }, { name: 'torch', count: 16, networkId: 2, metadata: 0 }];
   const free = (p: Vec3) => OPEN.has(w.get(p));
@@ -104,7 +105,7 @@ function fakeHost(w: Voxels, start: Vec3, over: Partial<BranchHost> = {}) {
     allowPlace: () => false,
     waitTicks: () => Promise.resolve(),
     say: (m) => said.push(m),
-    returnUp: (s, why, pickups) => returns.push({ start: s, why, pickups }),
+    returnUp: (s, why, pickups, trail) => returns.push({ start: s, why, pickups, ...(trail ? { trail } : {}) }),
     ...over,
   };
   return {
@@ -132,6 +133,7 @@ function fakeTask(names: string[], count = 3) {
     opts: { count },
     running: true,
     isPaused: false,
+    trail: new Trail(),
     onDone: (fn: (s: MineState) => void) => {
       fns.add(fn);
       return () => fns.delete(fn);
@@ -442,7 +444,7 @@ describe('branch mining: branchMore (the miner hook)', () => {
     expect(f.said[0]).toBe('branch mining iron_ore: none known, digging down to y 16 (staircase from 0 64 0)');
     task.end('none_left');
     expect(f.said[1]).toMatch(/^branch iron_ore: 0\/3 in \d+ s; iron at y 16: staircase 48 steps, tunnel 3 \+ 1 in 1 branches, 0 finds, 149 blocks dug, 4 blocks of tunnel without iron/);
-    expect(f.returns).toEqual([{ start: { x: 0, y: 64, z: 0 }, why: 'exhausted', pickups: [] }]);
+    expect(f.returns).toEqual([{ start: { x: 0, y: 64, z: 0 }, why: 'exhausted', pickups: [], trail: task.trail }]); // the way back walks the task's trail
   });
 
   // measured on a fresh plains world, `!home set` where the kit ended, then `!mine iron_ore 33`: the staircase

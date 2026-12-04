@@ -4,7 +4,7 @@
 // blocks), veins mined as one group (status `vein n/m`, one collect over the group, the quota stops it),
 // several kinds with quotas nearest first across kinds, `ores`, the chat and !get forms, the NL steps.
 import { describe, expect, it } from 'vitest';
-import { isJobDrop, jobDropNames, kindNames, MineTask, type MineDeps, type MinePlan } from '../../../src/skills/mine/miner.ts';
+import { isJobDrop, jobDropNames, kindNames, MineTask, pillarSpendsJob, type MineDeps, type MinePlan } from '../../../src/skills/mine/miner.ts';
 import { OreMemory } from '../../../src/skills/mine/seen.ts';
 import type { TunnelWorld } from '../../../src/skills/mine/tunnel.ts';
 import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
@@ -366,6 +366,15 @@ describe('several kinds in one trip', () => {
 });
 
 describe('job drops (a !get sand job picks up sand, not only ore drops)', () => {
+  it("pillarSpendsJob: a job whose own drops are throwaway blocks (a pillar would place what it was asked for)", () => {
+    expect(pillarSpendsJob(jobDropNames(kindNames('stone')))).toBe(true);
+    expect(pillarSpendsJob(jobDropNames(kindNames('cobblestone')))).toBe(true);
+    expect(pillarSpendsJob(jobDropNames(kindNames('dirt')))).toBe(true);
+    expect(pillarSpendsJob(jobDropNames(kindNames('diamond_ore')))).toBe(false);
+    expect(pillarSpendsJob(jobDropNames(kindNames('iron_ore')))).toBe(false);
+    expect(pillarSpendsJob(jobDropNames(kindNames('coal_ore')))).toBe(false);
+  });
+
   it('jobDropNames: the kinds themselves plus what they drop', () => {
     const d = jobDropNames(['sand', 'minecraft:stone', 'gravel', 'grass_block']);
     for (const n of ['sand', 'stone', 'cobblestone', 'gravel', 'flint', 'grass_block', 'dirt']) expect(d.has(n)).toBe(true);
