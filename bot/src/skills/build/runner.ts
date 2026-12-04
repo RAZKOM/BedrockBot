@@ -31,6 +31,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { Vec3 } from '../../world/types.ts';
 import type { DigResult } from '../dig/digger.ts';
 import type { NavGoal } from '../nav/goals.ts';
+import { nearWay } from '../nav/nearway.ts'; // Track B27: a near stand's walk is bounded
 import type { ManyOptions, ManyResult, PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
@@ -132,6 +133,14 @@ export interface RunnerDeps {
    * blocks it needs to get in); the run then ends `again`. Without it, or on false, the cells wait.
    */
   planAgain?: ((at: Cell) => boolean) | undefined;
+  /**
+   * Track B27: the caller digs the scaffold blocks a run leaves out once its sections are done (a job: addLeftOut,
+   * decision 0138), so a walk to a stand may climb with scaffold blocks (standWalk). A plain run digs only the blocks
+   * of its plan's own steps: there a stand is walked to as before.
+   */
+  leftDug?: boolean | undefined;
+  /** Track B27 (STUCK_WALKS): the walks that found no way from one spot, kept over a job's runners. */
+  noWay?: NoWayWalks | undefined;
   /**
    * Track B11 (decision 0136): the whole build's box (a job: every section's cells). The reach proof looks over it, not
    * over the running plan's cells alone: with a box cut round an upper floor's cells its side faces lay over the floor
@@ -259,6 +268,14 @@ export interface RunnerStats {
    */
   waited?: number;
   climbs?: number;
+  /** Track B27: columns not climbed because every cell on them waited (columnIdle). */
+  idleColumns?: number;
+  /** Track B27: walks to a place stand that only a long way reached, climbed to with scaffold blocks instead (standWalk). */
+  detourClimbs?: number;
+  /** Track B27: bounded walks to a near stand (a box stand, a place stand from the build's cells) that found no short way. */
+  boundedFails?: number;
+  /** Track B27: runs stopped because walks in a row found no way from one spot (STUCK_WALKS). */
+  stuckStops?: number;
   proved?: number;
   /** Active (not paused) ms so far. */
   activeMs: number;
@@ -309,13 +326,13 @@ export function timeLine(t: Readonly<Record<string, number>>): string {
 }
 
 /** Track B3: what a large build (job.ts) and a build's progress hook into a runner (Track B4: and the cells no box goes on). */
-export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox' | 'down' | 'food'>;
+export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'planAgain' | 'leftDug' | 'noWay' | 'buildBox' | 'down' | 'food'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
 // (Track B15, decision 0144: `room`: the round is asked for room, not for items: the next block is in a carried box,
 // no inventory slot takes it out and no carried box takes anything in; the round parks at home what the stretch does
 // not place; decision 0154 addendum: `food`, a food round, for food alone)
-export type RunnerEnd = { state: 'done' } | { state: 'stopped'; reason: string } | { state: 'paused' } | { state: 'restock'; items: string[]; room?: boolean; food?: boolean } | { state: 'again' };
+export type RunnerEnd = { state: 'done' } | { state: 'stopped'; reason: string; alert?: boolean } | { state: 'paused' } | { state: 'restock'; items: string[]; room?: boolean; food?: boolean } | { state: 'again' };
 
 /**
  * Track B3: what a build process drives: one runner, or a large build's job (job.ts) of one runner a section.
@@ -458,6 +475,14 @@ export const DIG_COST = { scaffold: 1, world: 4, build: 6, lost: 30 } as const;
 export const COLUMN_CLIMBS = 4;
 /** Track B21: a wait for the cell's item on a column top (`out of <item> on the column`): a climb again can place it. */
 export const ITEM_WAIT = /^out of .+ on the column$/;
+/**
+ * Track B27: the rank a scaffold kind gets on a column whose own cells still place it (scaffoldItems): after the other
+ * kinds a carried tool harvests, before the kinds none harvests (UNHARVESTED_RANK: dug again by hand, they are lost).
+ */
+const HELD_RANK = 2;
+const UNHARVESTED_RANK = 4;
+/** Track B27: a column whose cells all wait for a cell left open under or beside them is not climbed (columnIdle). */
+const IDLE = 'idle:';
 /** Track B11: how far round the plan's cells the reach proof looks (sideways, and up and down). */
 const REACH_MARGIN = 3;
 /**
@@ -490,7 +515,29 @@ export const CLIMB_SCAN_MAX = 400_000;
 export const CUT_PROBE = 4;
 export const CUT_PROBES = 2;
 export const PROBE_FAR = 8;
-const NO_WAY = /unreachable|no progress possible|no path/;
+// (Track B27: `corrected`, a goto the server kept moving back to where it began: no way from here either)
+const NO_WAY = /unreachable|no progress possible|no path|\bcorrected\b/;
+/**
+ * Track B27: walks that found no way from one spot (the body within STUCK_NEAR of where the first of them started),
+ * with no walk that got anywhere and no step done between them. Once the runner has found itself cut off there (no
+ * plan from here, no stand farther on: CUT_PROBE) with STUCK_WALKS of them counted, the next one stops the build, and
+ * STUCK_MAX stop it in any case: the bot seems stuck, and its cells stay to do (a resume goes on). On the Realm a body
+ * the world model put in the air in a cave (the server had a block the model lacked) failed 765 walks from where it
+ * stood in 33 minutes, every one `unreachable` in a few ticks; the runners skipped 206 columns and 1 816 cells, each
+ * section planned again from there. A job keeps one record over all its runners (RunnerDeps.noWay); a runner planned
+ * again starts from it. A walk that finds no way for a while and then does (the world round the bot still loading)
+ * recovers within a few: Track B9's unit case fails 6 and is done.
+ */
+export const STUCK_WALKS = 8;
+export const STUCK_MAX = 16;
+export const STUCK_NEAR = 1.5;
+export interface NoWayWalks {
+  /** where the body stood at the first of them. */
+  at?: Vec3 | undefined;
+  walks: number;
+  /** the runner found itself cut off there (cutOff: every cell that needs a walk waits). */
+  cut: boolean;
+}
 /** Track B10: blocks that drop nothing (or something else) when dug by hand or a pickaxe: dug last to get out. */
 const NO_DROP = /glass|pane|leaves|^ice$|packed_ice|blue_ice|glowstone|sea_lantern|bookshelf|^beehive$|bee_nest|^budding|_coral(_block|_fan)?$|^(.*_)?froglight$|^turtle_egg$|^cake$|_ore$|^stone$|^deepslate$|grass_block|mycelium|podzol|dirt_path|grass_path|^clay$|^snow$|^bush$|_bush$|azalea$/;
 /** Track B10: blocks never dug to get out (unbreakable, or what they hold would spill). */
@@ -604,6 +651,7 @@ export class BuildRunner implements BuildWork {
     this.plan = plan;
     this.d = this.timed(deps);
     this.log = deps.log ?? silentLogger;
+    this.noWay = deps.noWay ?? { walks: 0, cut: false };
     this.total = plan.steps.filter((s) => WORK.has(s.op)).length;
     for (const s of plan.steps) if (s.op === 'place') for (const c of cellsOf(s)) this.pending.add(key(c));
     // Track B10: the build's cells already holding their block are the build's too (a dig-out digs them last)
@@ -682,6 +730,10 @@ export class BuildRunner implements BuildWork {
   private tripBack = false;
   /** Track B13: the feet cells a climb was tried from (once a cell). */
   private readonly climbedFrom = new Set<string>();
+  /** Track B27 (STUCK_WALKS): the walks that found no way from one spot (the job's record, else this runner's). */
+  private readonly noWay: NoWayWalks;
+  /** Track B27: why the run stops: the bot seems stuck (set by a walk, acted on after the step). */
+  private stuckLine: string | undefined;
 
   /** Track B4: a cell no shulker box is set down on (the plan's cells, scaffolds and stands; the job's whole build). */
   private noBox = (p: Cell): boolean => this.footprint.has(key(p)) || (this.d.avoid?.(p) ?? false);
@@ -803,6 +855,7 @@ export class BuildRunner implements BuildWork {
         }
         let last = 'failed';
         let ok = false;
+        let idle: string | undefined;
         let wait = this.waitsFor(step) ?? this.cutWait(step);
         for (let attempt = 0; attempt < STEP_ATTEMPTS && !wait; attempt++) {
           if (attempt > 0) {
@@ -817,8 +870,11 @@ export class BuildRunner implements BuildWork {
             ok = true;
             this.version++;
             this.joined();
+            this.unstuck();
             break;
           }
+          // Track B27: walks in a row found no way from where the bot stands: stopped, the cells not skipped
+          if (this.stuckLine !== undefined) return await this.stopStuck(epoch);
           if (r.startsWith('fatal:')) return await this.stopCleaning(r.slice(6), epoch);
           // Track B3: out of a block on the ground with a restock: the job fetches, then runs this step again
           // (Track B15: `restock:room:<item>`: a round for room, the item in a carried box)
@@ -826,6 +882,11 @@ export class BuildRunner implements BuildWork {
           if (r.startsWith('restock:')) return { state: 'restock', items: r.slice(8).split(',') };
           // Track B11: cut off from the plan's stands: the caller plans again from where the bot stands
           if (r === 'again:') return { state: 'again' };
+          // Track B27: a column none of whose cells can be clicked: not climbed, its cells wait
+          if (r.startsWith(IDLE)) {
+            idle = r.slice(IDLE.length);
+            break;
+          }
           // Track B11: a cell that cannot be done now waits (no second try): its item on a column top, a walk proved impossible
           if (r.startsWith('wait:')) {
             wait = r.slice(5);
@@ -838,6 +899,10 @@ export class BuildRunner implements BuildWork {
           }
           last = r;
           if ((step.op === 'place' || step.op === 'dig' || step.op === 'replace') && step.top && !this.atTop(step.top)) break; // no walking back up: skip
+        }
+        if (idle !== undefined) {
+          this.idleColumn(idle);
+          continue;
         }
         if (wait) {
           this.wait(step, wait);
@@ -925,7 +990,7 @@ export class BuildRunner implements BuildWork {
    * once, and the scaffold tool while the runner wants one (it asked: none carried harvests the scaffold kind) and
    * scaffold blocks are left to dig (`tool`: SCAFFOLD_PICK, enough for those digs, at most SCAFFOLD_PICKS).
    */
-  remainingNeed(): { items: Map<string, number>; scaffolds: number; tool?: { item: string; n: number }; seq: { item: string; n: number }[] } {
+  remainingNeed(): { items: Map<string, number>; scaffolds: number; tool?: { item: string; n: number }; seq: { item: string; n: number }[]; kept: number } {
     const items = new Map<string, number>();
     // Track B10: the items in build order (a round takes them in this order until its room runs out)
     const seq: { item: string; n: number }[] = [];
@@ -960,12 +1025,14 @@ export class BuildRunner implements BuildWork {
       }
       peak = Math.max(peak, out);
     }
+    // Track B27: the blocks this section's columns leave standing in all (the job's guess for the sections after it)
+    const kept = this.plan.steps.reduce((a, s) => a + (s.op === 'descend' ? (s.keep ?? 0) : 0), 0);
     // (Track B25: nor once a tool the wear rule lets dig the kind is carried: the round brought one, a later toolRestock
     // ends the ask; before, every round until then asked SCAFFOLD_PICKS more on top of the fresh ones carried)
-    if (digs === 0 || !this.toolAsked || (this.toolKind !== undefined && this.d.harvests?.(this.toolKind))) return { items, scaffolds: peak, seq };
+    if (digs === 0 || !this.toolAsked || (this.toolKind !== undefined && this.d.harvests?.(this.toolKind))) return { items, scaffolds: peak, seq, kept };
     // the ones carried are worn (none harvests the kind) and the bill would count them as had: that many more
     const n = Math.min(SCAFFOLD_PICKS, Math.ceil(digs / (maxDurability(SCAFFOLD_PICK) ?? 131))) + this.d.inventory.count(SCAFFOLD_PICK);
-    return { items, scaffolds: peak, tool: { item: SCAFFOLD_PICK, n }, seq };
+    return { items, scaffolds: peak, tool: { item: SCAFFOLD_PICK, n }, seq, kept };
   }
 
   /**
@@ -1267,7 +1334,7 @@ export class BuildRunner implements BuildWork {
     for (const [radius, down, up] of [[BOX_STAND_RADIUS, 2, 2], [BOX_STAND_FAR, BOX_STAND_FAR_DOWN, 2]] as const) {
       const to = this.boxStand(radius, down, up);
       if (!to) continue;
-      const r = await this.walk({ type: 'block', p: to }, epoch); // Track B10: dug out first when shut in
+      const r = await this.walk({ type: 'block', p: to }, epoch, to); // (Track B27: bounded, a near stand)
       if (epoch !== this.epoch) return last;
       if (!r.ok) continue;
       last = await job(this.noBox);
@@ -1290,7 +1357,7 @@ export class BuildRunner implements BuildWork {
           last = await job(this.noBox);
           if (epoch !== this.epoch || !last.reason?.includes('no free cell for the box')) return last;
           const to = this.boxStand(BOX_STAND_RADIUS, 2, 2);
-          if (to && (await this.walk({ type: 'block', p: to }, epoch)).ok && epoch === this.epoch) {
+          if (to && (await this.walk({ type: 'block', p: to }, epoch, to)).ok && epoch === this.epoch) {
             last = await job(this.noBox);
             if (epoch !== this.epoch || !last.reason?.includes('no free cell for the box')) return last;
           }
@@ -1532,6 +1599,56 @@ export class BuildRunner implements BuildWork {
       if (this.missing.has(key(floor)) && this.stands(t, (f) => canPlaceFrom(this.d, f, t)).length === 0) return `waits for ${fmtCell(floor)} (the floor of its stand)`;
     }
     return undefined;
+  }
+
+  /**
+   * Track B27: before a column is climbed, its cells as waitsFor would see them on its top: one with a side that can be
+   * clicked now (or that a scaffold step of the column fills), or with no side left open, goes: the column is climbed
+   * (undefined). When every cell waits (no side to click, a side this run left open or a cell of the column before it that
+   * waits), why the first does: the column is not climbed. On the Realm's valley art 77 columns were climbed, about 12 s
+   * each, only for every cell on them to wait (`waits for <cell> (nothing else to click)`) and be dug down again.
+   */
+  private columnIdle(base: Cell, height: number): string | undefined {
+    if (this.missing.size === 0) return undefined;
+    const fill = new Set<string>();
+    for (let k = 0; k < height; k++) fill.add(key(add(base, 0, k, 0))); // (the column's own blocks are clicked too)
+    const open = new Set<string>();
+    let first: string | undefined;
+    for (let j = this.index + 1; j < this.plan.steps.length; j++) {
+      const s = this.plan.steps[j]!;
+      if (s.op === 'descend') break;
+      if (s.op === 'scaffold') fill.add(key(s.pos));
+      // (the column digs or replaces too, or takes down a scaffold block put up before it: climbed as before)
+      if (s.op === 'dig' || s.op === 'replace' || (s.op === 'unscaffold' && this.outstanding.has(key(s.pos)))) return undefined;
+      if (s.op !== 'place' || this.finished.has(j)) continue;
+      const sides = SIDES6.map((d) => add(s.pos, d.x, d.y, d.z));
+      const gap = sides.find((c) => this.missing.has(key(c)) || open.has(key(c)));
+      if (!gap || sides.some((c) => fill.has(key(c)) || clickable(this.d.blockAt(c)))) return undefined;
+      for (const c of cellsOf(s)) open.add(key(c));
+      first ??= `waits for ${fmtCell(gap)} (nothing else to click)`;
+    }
+    return first;
+  }
+
+  /** Track B27: the column whose pillar step is at `index` is not climbed (columnIdle): its cells wait, its steps pass. */
+  private idleColumn(why: string): void {
+    const step = this.plan.steps[this.index]!;
+    let j = this.index + 1;
+    let n = 0;
+    for (; j < this.plan.steps.length; j++) {
+      const s = this.plan.steps[j]!;
+      if (s.op === 'descend') break;
+      if (this.finished.has(j) || this.waiting.has(j)) continue;
+      if (s.op === 'place' || s.op === 'dig' || s.op === 'replace') {
+        this.wait(s, (s.op === 'place' ? this.waitsFor(s) : undefined) ?? why, j);
+        n++;
+      } else this.finished.add(j);
+    }
+    this.finished.add(this.index);
+    if (j < this.plan.steps.length) this.finished.add(j);
+    this.stats.idleColumns = (this.stats.idleColumns ?? 0) + 1;
+    this.log.info(`build: the column at ${fmtCell('base' in step ? step.base : step.pos)} not climbed: its ${n} cell${n === 1 ? '' : 's'} wait (${why})`);
+    this.index = j + 1;
   }
 
   /** The step at `index` waits (`why`): counted, its cell left open for the later ones. */
@@ -1786,7 +1903,7 @@ export class BuildRunner implements BuildWork {
       }
     }
     this.stats.walks++;
-    const r = await this.walk(list.length === 1 ? { type: 'block', p: list[0]! } : { type: 'any', goals: list.map((p) => ({ type: 'block' as const, p })) }, epoch);
+    const r = await this.standWalk(list, epoch);
     if (epoch !== this.epoch) return 'interrupted';
     // (a walk the goto found no way for is not tried twice more from the same cell)
     if (!r.ok) {
@@ -1829,6 +1946,52 @@ export class BuildRunner implements BuildWork {
     this.cut = undefined;
     this.cutAsked = false;
     this.tripBack = false;
+  }
+
+  /** Track B27 (STUCK_WALKS): a walk that got somewhere, or a step done: the walks that found no way start again. */
+  private unstuck(): void {
+    this.noWay.at = undefined;
+    this.noWay.walks = 0;
+    this.noWay.cut = false;
+  }
+
+  /**
+   * Track B27 (STUCK_WALKS): a walk of the runner from `from` ended: one that got there clears the record; one that
+   * found no way and left the body where it was counts (from where the body stands: a body the server pushes about by
+   * a block is still on the same spot); any other end (moved on the way, interrupted, a timeout) leaves it as it was.
+   * `refused`: no walk tried, the runner knows it is cut off where it stands (a column's base: Track B11's cut).
+   */
+  private noteWalk(from: Vec3 | undefined, r: SkillResult, refused = false): void {
+    if (r.ok) {
+      this.unstuck();
+      return;
+    }
+    const now = this.d.position();
+    if (!now || !(refused || NO_WAY.test(r.reason ?? ''))) return;
+    if (from && Math.hypot(now.x - from.x, now.y - from.y, now.z - from.z) > STUCK_NEAR) return;
+    const s = this.noWay;
+    if (!s.at || Math.hypot(now.x - s.at.x, now.y - s.at.y, now.z - s.at.z) > STUCK_NEAR) {
+      s.at = { x: now.x, y: now.y, z: now.z };
+      s.walks = 0;
+      s.cut = false;
+    }
+    s.walks++;
+    if ((s.cut && s.walks >= STUCK_WALKS) || s.walks >= STUCK_MAX) {
+      const c = cellOf(s.at);
+      this.stuckLine ??= `I seem to be stuck at ${c.x} ${c.y} ${c.z}: ${s.walks} walks in a row from there found no way${s.cut ? ' (no plan from here and no stand farther on)' : ''}; the cells stay to do: move me (or reconnect me) and !build resume`;
+    }
+  }
+
+  /** Track B27: the run stops because the bot seems stuck (said as an alert); its cells are left to do, not skipped. */
+  private async stopStuck(epoch: number): Promise<RunnerEnd> {
+    const why = this.stuckLine!;
+    this.stats.stuckStops = (this.stats.stuckStops ?? 0) + 1;
+    this.log.warn(`build: ${why}`);
+    const end = await this.stopCleaning(why, epoch);
+    // (a resume counts afresh: the clean-up's own walks are not held against it)
+    this.stuckLine = undefined;
+    this.unstuck();
+    return end.state === 'stopped' ? { ...end, alert: true } : end;
   }
 
   /** Track B13 (decision 0138): the bot is back from a trip: the next walk that finds no way asks for a plan at once. */
@@ -1901,8 +2064,10 @@ export class BuildRunner implements BuildWork {
       const at = this.feet();
       if (at && this.d.onGround() && this.unreachable(at, [p])) continue; // proved: no walk
       this.stats.walks++;
+      const from = this.d.position();
       const r = await this.d.goto({ type: 'block', p }, { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false });
       if (epoch !== this.epoch) return undefined;
+      this.noteWalk(from, r); // Track B27
       if (r.ok) {
         this.log.info(`build: ${this.cutWalks} walks in a row found no way to a stand, a stand farther on (${p.x} ${p.y} ${p.z}) is reached: the cells behind wait`);
         this.joined();
@@ -1918,8 +2083,43 @@ export class BuildRunner implements BuildWork {
       return 'again';
     }
     this.cut = key(g);
+    // Track B27 (STUCK_WALKS): cut off on the spot the walks that found no way started from
+    const at = this.noWay.at;
+    const now = this.d.position();
+    if (at && now && Math.hypot(now.x - at.x, now.y - at.y, now.z - at.z) <= STUCK_NEAR) this.noWay.cut = true;
     this.log.info(`build: cut off at ${g.x} ${g.y} ${g.z}: ${this.cutWalks} walks in a row found no way to a stand${probes.length ? `, nor to ${probes.length} farther on` : ''}; every cell that needs a walk waits`);
     return undefined;
+  }
+
+  /**
+   * Track B27: the walk to a place stand (the nearest of `list` first) from a cell of the build (a cell the build places,
+   * or a scaffold block out), in a run whose caller digs what a climb leaves (RunnerDeps.leftDug: a job). Bounded first
+   * by the nearest (nav/nearway.ts nearWay); a stand no short walk reaches is
+   * climbed to with scaffold blocks within the same bound (climb: a walk that may pillar up and bridge, what it places
+   * dug at the end); only when that fails too the walk of any length, as before. On the Realm the art's terraces differ
+   * by 2 blocks or more: a stand 1.4 blocks off was a walk of 129 blocks down to the valley floor and back up (35 s), and
+   * such detours were 9.2 of an excerpt's 53 minutes. From the ground beside the build the walk is as before: getting
+   * into a build no walk enters is decisions 0136 and 0138's (a plan from here, then the climb of a cut off).
+   */
+  private async standWalk(list: readonly Cell[], epoch: number): Promise<SkillResult> {
+    const goal: NavGoal = list.length === 1 ? { type: 'block', p: list[0]! } : { type: 'any', goals: list.map((p) => ({ type: 'block' as const, p })) };
+    const f = this.feet();
+    const at = this.d.position();
+    if (!this.d.leftDug || !f || !this.highBuild(add(f, 0, -1, 0))) return this.walk(goal, epoch);
+    const bounded0 = this.stats.boundedFails ?? 0;
+    const r = await this.walk(goal, epoch, list[0]);
+    // (a walk that touched unloaded world: its stands are given up by the caller, decision 0160's rule)
+    if (r.ok || epoch !== this.epoch || (this.stats.boundedFails ?? 0) === bounded0 || (r.reason ?? '').includes('unloaded')) return r;
+    if (at && this.d.onGround() && !this.inColumnPhase()) {
+      const near = list[0]!;
+      const maxWay = nearWay(at, { x: near.x + 0.5, y: near.y, z: near.z + 0.5 });
+      if (await this.climb(f, list, epoch, { maxWay, why: `no walk of ${maxWay} blocks or less from ${fmtCell(f)} gets to a stand for the next cell` })) {
+        this.stats.detourClimbs = (this.stats.detourClimbs ?? 0) + 1;
+        return { ok: true };
+      }
+      if (epoch !== this.epoch) return { ok: false, reason: 'interrupted' };
+    }
+    return this.walk(goal, epoch);
   }
 
   /**
@@ -1927,15 +2127,17 @@ export class BuildRunner implements BuildWork {
    * pillar up with scaffold blocks (never dig). What it placed on the way is found by looking through the box of the
    * start and the stands before and after, and kept as scaffold blocks out (the progress has them; dug at the end).
    * True when the bot got to a stand.
+   * Track B27 (`o.maxWay`: standWalk): to `goals` only (no stand ahead), bounded, said with `o.why`, and no mark on `f`
+   * (the climb of a cut off from there is still to come).
    */
-  private async climb(f: Cell, goals: readonly Cell[], epoch: number): Promise<boolean> {
-    this.climbedFrom.add(key(f));
+  private async climb(f: Cell, goals: readonly Cell[], epoch: number, o?: { maxWay: number; why: string }): Promise<boolean> {
+    if (!o) this.climbedFrom.add(key(f));
     const carried = this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0);
     if (goals.length === 0 || carried <= 0) return false;
     const d2 = (c: Cell) => (c.x - f.x) ** 2 + (c.y - f.y) ** 2 + (c.z - f.z) ** 2;
     // (the stands asked for, and those of the steps ahead: a column's base on the floor below a roof is a way in too)
     const seen = new Set<string>();
-    const near = [...goals, ...this.standsAhead()].filter((c) => !seen.has(key(c)) && !!seen.add(key(c))).sort((a, b) => d2(a) - d2(b)).slice(0, 2 * MAX_STANDS);
+    const near = [...goals, ...(o ? [] : this.standsAhead())].filter((c) => !seen.has(key(c)) && !!seen.add(key(c))).sort((a, b) => d2(a) - d2(b)).slice(0, 2 * MAX_STANDS);
     const all = [f, ...near];
     const lo = { x: Math.min(...all.map((c) => c.x)) - 3, y: Math.min(...all.map((c) => c.y)) - 1, z: Math.min(...all.map((c) => c.z)) - 3 };
     const hi = { x: Math.max(...all.map((c) => c.x)) + 3, y: Math.max(...all.map((c) => c.y)) + 2, z: Math.max(...all.map((c) => c.z)) + 3 };
@@ -1957,9 +2159,11 @@ export class BuildRunner implements BuildWork {
       return out;
     };
     const before = new Set(throwaway().map(key));
-    this.log.info(`build: no walk from ${fmtCell(f)} gets to the build's stands and no plan from here: climbing to one with scaffold blocks (${carried} carried)`);
+    this.log.info(`build: ${o?.why ?? `no walk from ${fmtCell(f)} gets to the build's stands and no plan from here`}: climbing to one with scaffold blocks (${carried} carried)`);
     this.stats.walks++;
-    const r = await this.d.goto(near.length === 1 ? { type: 'block', p: near[0]! } : { type: 'any', goals: near.map((p) => ({ type: 'block' as const, p })) }, { timeoutTicks: CLIMB_TICKS, allowBreak: false, allowPlace: true, digWay: false });
+    const from = this.d.position();
+    const r = await this.d.goto(near.length === 1 ? { type: 'block', p: near[0]! } : { type: 'any', goals: near.map((p) => ({ type: 'block' as const, p })) }, { timeoutTicks: CLIMB_TICKS, allowBreak: false, allowPlace: true, digWay: false, ...(o ? { maxWay: o.maxWay } : {}) });
+    if (!o) this.noteWalk(from, r); // Track B27 (a bounded one proves no short way only)
     let left = 0;
     for (const c of throwaway()) {
       if (before.has(key(c))) continue;
@@ -1996,7 +2200,9 @@ export class BuildRunner implements BuildWork {
     // the roof of another waited `cut off` after every trip
     const epoch = this.epoch;
     if (this.d.onGround() && this.unreachable(f, [c])) return this.climb(f, [c], epoch); // proved: no walk searched
+    const from = this.d.position();
     const r = await this.d.goto({ type: 'block', p: c }, { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false });
+    this.noteWalk(from, r); // Track B27
     if (r.ok) this.joined();
     if (!r.ok && NO_WAY.test(r.reason ?? '') && epoch === this.epoch) return this.climb(this.feet() ?? f, [c], epoch);
     // Track B13: a walk that ended for another reason (a timeout, stuck on the way) left the bot somewhere between: back
@@ -2012,20 +2218,37 @@ export class BuildRunner implements BuildWork {
    * A walk of the build (never digging or pillaring); when it fails and the bot is shut in where it stands (its own
    * blocks round it, or a pocket it was pushed or fell into), it digs itself out (getOut) and walks once more.
    */
-  private async walk(goal: NavGoal, epoch: number): Promise<SkillResult> {
+  private async walk(goal: NavGoal, epoch: number, near?: Cell): Promise<SkillResult> {
     // Track B11 (decision 0136): nor by the navigator's dig way: it digs `natural` blocks when it finds no way on foot,
     // and a build's own stone, dirt, ore and leaves are that to it (a walk of a house's restart dug a block of its stone
     // floor's second layer; the fetch round after it smelted a stone to put it back). Shut in, the runner digs out by
     // its own rule, which knows the build's cells (getOut).
-    const opts = { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false };
+    // Track B27 (`near`: a box stand the runner found close by, a place stand from the build's cells: standWalk): the
+    // walk is worth a short way only (decision 0127's bound, nav/nearway.ts nearWay): one no such way reaches is
+    // answered in a few ticks and the caller tries its next choice. On the Realm such walks to a box stand a block up
+    // beside the feet on the art searched 24 plans, about 50 s each and 10 in the run, into unloaded world, before
+    // `unreachable`.
+    const f0 = near ? this.d.position() : undefined;
+    const opts = { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false, ...(near && f0 ? { maxWay: nearWay(f0, { x: near.x + 0.5, y: near.y, z: near.z + 0.5 }) } : {}) };
+    const from = this.d.position();
     const r = await this.d.goto(goal, opts);
     if (r.ok) {
       this.failedAt = undefined;
+      this.noteWalk(from, r); // Track B27
       return r;
     }
-    if (epoch !== this.epoch || !(await this.unstick(r.reason, epoch)) || epoch !== this.epoch) return r;
+    // (a bounded walk's none proves no short way only: no dig-out from it, and not counted as stuck)
+    if (opts.maxWay !== undefined) {
+      this.stats.boundedFails = (this.stats.boundedFails ?? 0) + 1;
+      return r;
+    }
+    if (epoch !== this.epoch || !(await this.unstick(r.reason, epoch)) || epoch !== this.epoch) {
+      this.noteWalk(from, r); // Track B27
+      return r;
+    }
     const again = await this.d.goto(goal, opts);
     if (again.ok) this.failedAt = undefined;
+    this.noteWalk(this.d.position(), again); // (from where the dig-out left the body)
     return again;
   }
 
@@ -2270,8 +2493,40 @@ export class BuildRunner implements BuildWork {
       if (s.op === 'place' || s.op === 'replace') for (const [item] of usedBy(s)) used.add(item);
     }
     const kinds = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
-    const rank = (k: string): number => (this.harvested(k) ? 0 : 2) + Number(used.has(k));
+    // Track B27: a kind the running column's own cells still place comes after the other harvested kinds: on the
+    // Realm's valley art the pillar took the cobblestone (the first kind of a tie: both kinds were the art's) and the
+    // column's cobblestone cell on its top waited `out of cobblestone on the column`, was climbed again 4 times with the
+    // dirt still carried, and skipped (with every cell over it)
+    const hold = this.columnHold();
+    const held = (k: string): number => ((hold?.get(k) ?? 0) > 0 ? HELD_RANK : 0);
+    const rank = (k: string): number => (this.harvested(k) ? 0 : UNHARVESTED_RANK) + Number(used.has(k)) + held(k);
     return [...kinds].filter((k) => all || this.d.inventory.count(k) > 0).sort((a, b) => rank(a) - rank(b));
+  }
+
+  /**
+   * Track B27: of each throwaway kind, what the running column's own place steps still use (from the step at `index` to
+   * its descend), while the bot climbs or stands on a column; undefined outside one.
+   */
+  private columnHold(): Map<string, number> | undefined {
+    let p0 = -1;
+    for (let j = Math.min(this.index, this.plan.steps.length - 1); j >= 0; j--) {
+      const op = this.plan.steps[j]!.op;
+      if (op === 'descend') return undefined;
+      if (op === 'pillar') {
+        p0 = j;
+        break;
+      }
+    }
+    if (p0 < 0) return undefined;
+    let end = p0 + 1;
+    while (end < this.plan.steps.length && this.plan.steps[end]!.op !== 'descend') end++;
+    const from = Math.max(this.index, p0 + 1);
+    const out = new Map<string, number>();
+    for (const k of this.d.reserve().throwaway ?? THROWAWAY_BLOCKS) {
+      const n = this.needOf(k, from, end);
+      if (n > 0) out.set(k, n);
+    }
+    return out.size ? out : undefined;
   }
 
   /** Track B3: the hand or a carried tool harvests block `k` (it drops when dug). */
@@ -2929,6 +3184,12 @@ export class BuildRunner implements BuildWork {
     // Track B21: a column begun here that the bot is no longer on (pushed or fallen off, a pillar that failed part way):
     // its blocks are dug first and it is put up again from its base. The walk to the base, which its own block fills,
     // was `unreachable` three times, and every cell of the column was skipped.
+    // Track B27: a column none of whose cells can be clicked now (each waits for a cell left open under or beside it, or
+    // for one of the column's own that waits) is not climbed: its cells wait at once
+    if (!onColumn && !this.outstanding.has(key(base))) {
+      const idle = this.columnIdle(base, height);
+      if (idle) return `${IDLE}${idle}`;
+    }
     if (!onColumn && this.outstanding.has(key(base))) {
       let h = 0;
       while (this.outstanding.has(key(add(base, 0, h, 0)))) h++;
@@ -2941,7 +3202,10 @@ export class BuildRunner implements BuildWork {
     if (!onColumn) {
       if (!f || key(f) !== key(base) || !this.d.onGround()) {
         this.stats.walks++;
-        if (this.cut !== undefined && f && key(f) === this.cut) return 'walk to the column: cut off';
+        if (this.cut !== undefined && f && key(f) === this.cut) {
+          this.noteWalk(this.d.position(), { ok: false, reason: 'cut off' }, true); // Track B27: a column skipped skips its cells
+          return 'walk to the column: cut off';
+        }
         const r = await this.walk({ type: 'block', p: base }, epoch); // Track B10
         if (epoch !== this.epoch) return 'interrupted';
         if (!r.ok) {
@@ -3084,7 +3348,7 @@ export class BuildRunner implements BuildWork {
     const r = await this.d.waterDrop!(l.land, () => epoch !== this.epoch);
     if (epoch !== this.epoch) return 'interrupted';
     this.stats.waterDrops = (this.stats.waterDrops ?? 0) + 1;
-    this.log.info(`build: water drop of ${l.drop} off the column at ${fmtCell(base)} onto ${fmtCell(l.land)}: ${r.ok ? 'down' : `failed (${r.why ?? '?'})`}, ${r.hpLost} HP lost, ${r.ticks} ticks (${keep} block${keep === 1 ? '' : 's'} left under the build)`);
+    this.log.info(`build: water drop of ${l.drop} off the column at ${fmtCell(base)} onto ${fmtCell(l.land)}: ${r.ok ? 'down' : `failed (${r.why ?? '?'})`}, ${r.hpLost} HP lost, ${r.ticks} ticks${r.off !== undefined ? `, ${r.off} from its middle` : ''} (${keep} block${keep === 1 ? '' : 's'} left under the build)`);
     if (r.ok) return true;
     // (down somewhere below the top all the same: the kept blocks stay, the walks go on from where the bot is)
     const g = this.feet();

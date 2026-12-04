@@ -496,7 +496,9 @@ describe('Track B22: the water drop (waterDrop) moves the body and waits for the
     expect(wantedInAir).toBe(true);
     expect(wanted).toBe(false);
     expect(clutch).toBe(0);
-    expect(moves[0]).toMatchObject({ forward: 1, sneak: false });
+    // (Track B27: to the edge sneaking, then off it with the sneak let go)
+    expect(moves[0]).toMatchObject({ forward: 1, sneak: true });
+    expect(moves[1]).toMatchObject({ forward: 1, sneak: false });
     expect(moves[0]!.yaw).toBeCloseTo(-90, 0);
   });
 

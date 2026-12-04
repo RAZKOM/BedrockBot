@@ -27,6 +27,7 @@ import type { Vec3 } from '../connection/types.ts';
 import type { Logger } from '../log.ts';
 import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
+import type { ItemStack } from '../world/types.ts'; // Track B27
 import { blocksSeen } from '../world/seen.ts';
 import { HomeLogistics, junkCleanLine, type ScanReport, unloadLine, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
@@ -308,6 +309,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     log,
     label: 'supply',
     notify: (line: string) => d.chat.say(line),
+    toolOk: (it) => mob.skills.digger?.toolOk(it as ItemStack) ?? true, // Track B27: a box is dug by the digger's tool rule
     // decision 0167: a box dug and not picked up is looked for where its item lies (off a column, on the ground below)
     boxDrops: () => [...world.entities.values()].filter((e) => e.type === 'minecraft:item' && (e.item?.name ?? '').endsWith('shulker_box')).map((e) => ({ ...e.pos })),
   });

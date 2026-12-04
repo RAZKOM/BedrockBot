@@ -1459,6 +1459,292 @@ On bds-build, before (the base source) -> after, one run each:
 - A stone pickaxe is the only scaffold tool made; a build whose scaffold is another kind (netherrack, deepslate) asks for
   the pickaxe the same way.
 
+## Where a map art's hours went (decision [0167](decisions/0167-a-build-never-loses-what-it-carries.md) addendum 3)
+
+### The hours of a live map art
+
+A live valley map art ran 4.8 hours and placed 12 254 cells (2 574 an hour), with the builder of decision 0167
+addendum 2 less its last fixes. Its log, cut by what the bot was doing (a walk is the time of its goto, a pillar jump,
+a place and a dig of a scaffold block each the time from the line before it):
+
+| What | Minutes |
+|---|---|
+| Walks under 20 blocks inside a section | 51.3 |
+| Placing | 46.6 |
+| Walks of 20 blocks or more inside a section | 39.8 |
+| Pillar jumps | 35.6 |
+| Shulker box work (placed, opened, taken from, dug, picked up) | 34.4 |
+| Scaffold blocks dug | 19.4 |
+| Fetch rounds: the trip home | 12.0 |
+| Fetch rounds: the trip back | 11.6 |
+| Fetch rounds: at home (the chests, the park) | 10.8 |
+| Fetch rounds: from the landing to the next stand, and at the site | 5.9 |
+| Walks that ended `unreachable` | 8.3 |
+| Pickups | 3.3 |
+| Water drops | 3.3 |
+| The inventory (stows, hotbar moves) | 2.3 |
+
+Inside those, the time no cell gained:
+
+- **Columns climbed for nothing.** 86 of the 362 columns climbed placed no cell: 17.2 minutes. In 77 every cell on the
+  top waited for a cell under or beside it that the run had left open (`waits for <cell> (nothing else to click)`), so
+  each was climbed, waited on and dug down again; in 50 a cell waited for its item (`out of cobblestone on the column`,
+  the next point).
+- **A pillar that ate its own column's cobblestone.** The art placed both cobblestone and dirt; with a tie in rank the
+  pillar took the first scaffold kind, cobblestone, and the column's cobblestone cell on its top waited for it. The
+  column was climbed again (decision 0154's rule for an item wait) with the dirt still carried, the same way, until its
+  4 climbs were used and the cell was skipped, with every cell over it.
+- **Shulker boxes dug by hand.** 443 box digs at 60 ticks each, about 22 minutes: the Mending pickaxes set aside to be
+  mended sat in the hotbar, and the box dig judged the fastest tool by itself without the digger's tool rule.
+- **Walks to a box stand with no way.** A walk to a stand for a shulker box a block up beside the feet searched 24
+  plans, into unloaded world, about 50 s, before it said `unreachable`: 10 such walks, about 8 minutes.
+- **Water drops a cell long.** 26 of 114 water drops came down a cell past their landing, on the art's next strip, and
+  the bot was stranded there (`shut in`, walks `unreachable`).
+- **Every trip home to the home point.** A round's trip home ended at the home point; the take then walked about 43
+  blocks back towards the build to the barrel that held the round's blocks.
+- **Walks inside sections.** 112 walks of 20 blocks or more went more than twice the straight line plus 5 (23.6
+  minutes): ways round the art's own terraces (below, "A stand only a long walk reaches is climbed to").
+
+The same art after decision 0167 addendum 2 (53 minutes of it, the cells near its end, few to place): fetch rounds 23
+minutes (the trip back 7.3, the trip home 5.8, at the site 5.3, at home 2.3, the rest of the way 2.3), walks of 20
+blocks or more inside a section 13.3 minutes (9.2 of them walks more than twice the straight line plus 5, one of 129
+blocks to a stand 1.4 blocks off at the same height), pillar jumps 5.4, placing 0.7. Of its 13 fetch rounds, 4 for
+cobblestone ended `done in 0 commands, 0 s` (below, "A round for the scaffold's blocks gets them"), and the loop guard
+of addendum 1 stopped the build after three of them. A kept column of 28 to 40 blocks used up a round's 49 at once. The
+trips home were walked: the elytra had too few uses left for them.
+
+Later the same art lost 1 hour 40 minutes to a body it could not move. During a fetch round's mine the bot came to stand
+in a dug cave where its world model lacked a block the server had: about 13 000 movement corrections at one spot. The
+round took 68 minutes (its `!get cobblestone 493` 14, the trip home that never left 5, the park 50); the runners then
+failed 765 walks from where it stood (two spots, 8 blocks apart: it fell once) in 33 minutes, each `unreachable` in a
+few ticks, and every section planned again from there skipped its cells: 206 columns (`pillar ... walk to the column:
+unreachable`) and 1 816 cells, until a take that moved nothing stopped the build (below, "A build stops when the bot
+seems stuck"). A rejoin put the model right. After it a round walked home first and ran `!get cobblestone 366` there,
+where the base's protection covers every block in the mine's reach: 0 mined, and the build stopped; a later round did
+the same with `!get dirt 69`, dirt being a colour of the art the home chests were out of (below, "No `!get` in the
+base"); at the site a round had mined 50 cobblestone in 40 s. A shulker box left standing 8 blocks over the feet was
+never walked to: its break answered `unreachable` at once, three times, and the bot went home without it (below, "A box
+left standing is walked to").
+
+### A column whose cells all wait is not climbed
+
+Before the runner climbs a column, it looks at the column's cells as the top would see them (skills/build/runner.ts
+`columnIdle`): a cell goes when a side of it can be clicked now, is one of the column's own blocks, or is a scaffold
+block the column puts up, or when no side of it is a cell the run left open. When no cell goes (each waits for a cell
+left open, or for a cell of the same column that waits) the column is not climbed: its cells wait at once with the
+reason the top would have given, and its pillar, scaffold and descend steps pass (`idleColumns` in the stats; the log
+says `build: the column at <cell> not climbed: its N cells wait (...)`). The cells are skipped at the end of the run and
+planned once more by the job, as cells that waited were before. A column that also digs or replaces, or takes down a
+scaffold block put up before it, is climbed as before.
+
+### The pillar keeps its column's own kind
+
+The pillar's block is the first of the throwaway kinds carried, ranked (`scaffoldItems`): kinds the hand or a carried
+tool harvests first, then kinds the build does not place. Now, on a column, a throwaway kind that the column's own
+cells still place ranks after every other harvested kind (`columnHold`, `HELD_RANK`), so the pillar climbs on the other
+kind and keeps that one for its cells. With only that kind carried the pillar still takes it.
+
+### Walks to a box stand are bounded
+
+The runner's walk to a stand for a shulker box that it found close by (`boxStand`, within `BOX_STAND_RADIUS` or
+`BOX_STAND_FAR`) is bounded the way decision 0127 bounds a near walk: the navigator's search may cost at most `nearWay`
+from where the bot stands (skills/nav/nearway.ts: 24, or 3 times the straight line plus 16). A walk that finds no way
+within it is answered in a few ticks, and the box work goes on to its next choice. A bounded walk that ends without a
+way is never taken as shut in: no dig-out follows it (`boundedFails` in the stats). The walk down off the build, to a
+column's base and the job's trips are unbounded, as before (a way down from a height can cost far more than its
+straight line); the walk to a place stand is below ("A stand only a long walk reaches is climbed to").
+
+### A water drop comes down in its landing cell
+
+The water drop off a kept column (decision 0154 addendum) walked off the top at full speed and let go once in the air.
+The body leaves the top's edge fast and keeps most of that speed through the fall (air inertia 0.91 a tick): by the
+movement model it comes down 1.0 to 1.2 blocks past the landing's middle, over the next cell (a drop of 8, 14 and 30
+from a 1-wide top: x 2.48, 2.60 and 2.73 for a landing cell from 1 to 2). The live failures had come down 0.9 to 1.4
+blocks past it. Now (skills/build/descent.ts `waterDrop`, `DROP_BRAKE_TICKS`) the body walks to the edge sneaking, whose
+edge rule holds it on the top, then steps off with the sneak let go (the first tick after it still moves as a sneak's,
+so it leaves slowly), and once in the air holds the back key while it still moves away from the top or is past the
+landing's middle (20 ticks at most); let go, it drifts back a little and the top's side stops it. By the model it comes
+down 0.2 from the landing's middle on the top's side for any drop of 5 or more beside a strip 4 high, never on the
+strip. Only whole keys are used: BDS corrects a fraction of a key, and a step off at 0.2 of the forward key, which the
+model brought down by the middle, came down 1.5 to 1.7 past it on the test server (67 of 125 drops). The log line of
+each drop says how far from the landing's middle it came down (`, 0.2 from its middle`).
+
+### A shulker box is dug by the digger's tool rule
+
+A box is dug with the tool the digger would choose under its own tool rule (a tool worn to its limit or set aside to be
+mended is none), while that tool has more than `BOX_DIG_KEEP` (64) uses left (skills/supply/boxes.ts `boxDigSlot`).
+Below that the fastest other tool the rule allows with more than 64 left digs it, and only with none the hand. Before,
+the fastest tool in the hotbar was judged by itself: a pickaxe set aside to be mended, or one at its last 64 uses, sent
+every box dig to the hand while another pickaxe the build carried had a hundred uses.
+
+### The status of the build's own trips
+
+The job's trips (to a section, back to the build, to the cells a plan could not reach), a fetch round's trip home and
+the box steps run as processes of their own beside the build's (the walk is the one `!goto` uses, so it can fly). While
+one held the body, the build's process was not in control and `!build status` added `(paused)`, as for a build another
+command holds. Now the controller keeps the build's own work (chat/commands-build.ts `own`, `doingLine`) and the status
+says it instead: `build: 1 204 / 4 484 placed, 3 skipped, section 6 of 72: walking to section 7 of 72 (120 blocks to go,
+34 s)`, also between two processes of the job and on the trip back after a first fetch. `(paused)` stays for a real
+hold: `!pause`, or a user process added after the trip began (an owner's `!goto` that pre-empts it). The job's trips
+pass their own words to the trip, so its log line says them too (`build: trip to section 7 of 72: ...`).
+
+### A take's trip goes to its chest
+
+A fetch round's step done at home (a take, a park) went to the home point first when the bot was farther than
+`flyMin` from it. A take then opened the read home chests that hold a loose stack of what it takes, the nearest to where
+the bot stands first (skills/home/logistics.ts `takeLoose`). Now a take's trip goes to that chest: of the read home
+containers that hold a loose stack of any item the round takes (the take's own choice, skills/home/bring.ts
+`sourceRecords`; no shulker box), the nearest to the bot when the round starts (`takeChest`; the host's `takeFrom`).
+So does the trip of a round that makes room at home before its take (decision 0167 addendum 1), for the kinds the
+runner ran out of. A park's trip goes to the chest the park opens first: the read home chests the unload's rules put
+its stacks in (decision 0166: the same item, its family, an empty chest, else any chest with room; no shulker box),
+the nearest to the bot (chat/commands-build.ts `parkFirst`; the host's `parkTo`).
+Without a home, a read chest that takes any or the host's reader, the trip goes to the home point as before.
+
+### A round for the scaffold's blocks gets them
+
+A fetch round for a kind the runner ran out of is done once some of that kind is carried or boxed (decision 0138: the
+build goes on with what is had, the next round gets the rest). For the scaffold's throwaway kinds one block is no
+column: the runner asks for them when the column's blocks are not all carried (`columnShort`). The bill counts the
+scaffold's short under cobblestone and caps what is carried of a throwaway kind at the build's own cells of it, so
+(for example) 12 cobblestone carried with 20 dirt made the round `done` before its get while the column still lacked
+21. Now the bill keeps the scaffold short (`Bill.scaffold`, BuildController.billFor), and a round asked for a throwaway
+kind is not done while it is short: its first step takes that kind from home or gets it (`!get cobblestone 21`). A get
+that brings none twice stops the round with why, as any step does (decision 0136).
+
+A round's scaffold blocks also cover the blocks the coming sections' columns leave standing (decision 0160: used up,
+never dug back): the mean of the blocks the sections run so far planned to keep, else the running section's, for
+`KEPT_AHEAD_SECTIONS` (2) sections, at most `KEPT_AHEAD_MAX` (128) and the stacks of the round's room but 2
+(skills/build/job.ts `keptAhead`). Without columns kept, nothing changes.
+
+### No `!get` in the base: the scaffold and a material home is out of are mined at the site
+
+The owner gives a build's own materials, and the bot crafts what is made of them; the scaffold is in none of those
+counts, so its throwaway blocks are the bot's own to get. A `!get` mines nothing deep in the base: every block of
+`protectRadius` round home is protected, and the miner scans 32 blocks round the bot (`GET_SCAN`), so the host's
+`inBase` is true while that scan lies wholly inside the protected sphere (in a base smaller than the scan, a get reaches
+past it and runs as before). So no fetch runs a `!get` there (skills/build/bill.ts `nextFetchStep`, `FetchNow.inBase`,
+`BASE_OUT`), and a round mines where it starts, out of the base, at the site:
+
+- **Out of the base**, a round runs first, before its park and its trip home, the get of the scaffold's blocks
+  (`Bill.scaffold` short, the get of its kind) or else the get of a kind the runner ran out of that is not carried,
+  boxed or in a home chest (a build material such as dirt, an art's colour).
+- **In the base**, a fetch whose next step would be a get does what else it can there first (the park, the takes, the
+  crafts). Then the scaffold's share is left to the next round at the site, and a round with nothing else left is done;
+  a build material, or what makes one, stops the fetch with `cannot get 69 dirt (the home chests are out of it; a !get
+  mines nothing this deep in the base); the build still needs 422 dirt: put it in a home chest and !build resume`, after
+  the home chests are read once more (they may have been filled since). A round that brought what the coming cells place
+  goes on with it as before (decision 0144), and its next round, at the site, gets the kind first.
+
+What the home chests hold of a kind is taken as before (the bill gets only what home lacks).
+
+### A build stops when the bot seems stuck
+
+A runner's walk that found no way (`unreachable`, `no path`, `no progress possible`, or `corrected`: a goto the server
+kept moving back to where it began, which the runner treats as no way from here throughout, its cut off included) and
+left the body where it was is counted, from where the body stands (within `STUCK_NEAR`, 1.5 blocks: a body the server
+pushes about by a block is still on the same spot); a walk that got somewhere, a step done, or a failure farther off
+starts the count again (a job keeps one count over all its runners, so planning again does not, `RunnerDeps.noWay`). The
+walks to a place stand, a column's base, a box stand's unbounded walk, the probes to stands farther on, the walk back
+after a trip and the climb all count; a bounded walk does not (it proves no short way only). Once the runner has found
+itself cut off on that spot (decision 0136: no plan from here, no climb, no stand farther on reached) with at least
+`STUCK_WALKS` (8) counted, the next such walk, or a column's walk it no longer tries there, stops the build; `STUCK_MAX`
+(16) stop it in any case (skills/build/runner.ts `noteWalk`, `stopStuck`). The scaffold blocks of the section come down
+where they can, as for any stop, and the end line is an alert: `build <label>: stopped at N / M placed, ...: I seem to
+be stuck at X Y Z: 8 walks in a row from there found no way (no plan from here and no stand farther on); the cells stay
+to do: move me (or reconnect me) and !build resume`. The cells are not skipped: a resume plans them again. Before, the
+cut off's rule let every cell that needed a walk wait, the section's end skipped them, and the next section was planned
+from the same spot.
+
+### A box left standing is walked to
+
+A shulker box whose break was interrupted stays standing until the box layer's recover breaks it (decision 0052). The
+recover walked to it only when the box stood more than 3.5 blocks off across the ground; one 8 blocks over the feet
+was dug from where the bot stood, out of reach, and answered `unreachable` at once. Now the distance is measured in
+three dimensions (skills/supply/boxes.ts `recover`).
+
+### A stand only a long walk reaches is climbed to
+
+In a job (whose end digs the scaffold blocks a climb leaves, decision 0138; a map art always runs as one), from a cell
+of the build (one the build places, or a scaffold block out), the walk to a place stand is bounded first by the nearest
+stand (`nearWay`, as a box stand's walk above). A stand no walk within it reaches is climbed to within the
+same bound: the walk that may pillar up and bridge with scaffold blocks (decision 0138's climb; what it places is kept
+as scaffold blocks out and dug at the end), to the stands of that cell only (`standWalk`, `detourClimbs` in the stats).
+Only when that finds no way either does the walk of any length follow, as before; a walk that touched unloaded world
+is given up as decision 0160 says. On an art whose terraces differ by 2 or more, a stand beside the bot is often a walk
+down to the floor and back up; a few blocks placed are the player's way. From the ground beside the build the walk is
+as before: getting into a build no walk enters is decisions 0136 and 0138's (a plan from where the bot stands, then the
+climb of a cut off). A plain build (one section, everything carried) walks as before too: it digs only the scaffold of
+its plan's own steps (`RunnerDeps.leftDug`). The navigator places no block inside the base (`protectRadius`), so near
+home the climb finds no way and the walk of any length follows.
+
+### Measured (decision 0167 addendum 3, BDS 1.26.60, flat, peaceful)
+
+Before (the base source) -> after, on bds-build:
+
+- **A stand only a long walk reaches** (e2e build-height `detour`: a job of 4 333 cells, the bot on a terrace of the
+  build 3 up, the cell's stands on the terrace beside it 2 higher, whose only stair is on its far side): the walk of
+  96.1 blocks (388 ticks), the build 20 s, 0 climbs -> the bounded walk refused in 4 ticks, a climb of 8.8 blocks with
+  1 dirt block placed (54 ticks), the block dug at the end, the build 6 s; blocksdiff 0 of 13 545 both.
+- **A take's trip and the status** (e2e build-room `chestwalk`: the build's blocks only in a chest 30 blocks from the
+  home point towards a site 80 out, flyMin 20, 2 free slots, 192 cells in 3 fetch rounds): 3 trips home to the home
+  point, 346 blocks walked while fetching in 69 s, the build 161 s; of 618 status lines (one every 250 ms) 142 said
+  `(paused)` and none what the build did -> 4 trips home, the 3 takes' to that chest and the park's (a compass) to the
+  chest it filled, an empty one by the home point; 238 blocks walked while fetching in 52 s, the build 143 s; of 548
+  status lines none said `(paused)` and 143 said what the build did (`walking to ...`); blocksdiff 0 of 192 both.
+- **The map art** (e2e build-mapart-tall, water drops, 21 extra columns), decision 0167 addendum 2's source -> this one:
+  done, 4 484 of 4 484 with 0 skipped both, 77.3 -> 76.9 min, fetch rounds 10 -> 9, blocksdiff 0 of 46 080, map pixels 1
+  920 checked and 0 fixed, the scaffold dug with a pickaxe 725 times and by hand 0, 125 falls with 0 HP lost and 0
+  deaths; its 125 water drops all came down in their landing cell, 0.02 to 0.21 from its middle, 43 ticks a drop on
+  average (with the step off at 0.2 of the forward key, an earlier version of this change: 67 of 125 landed elsewhere,
+  1.5 to 1.7 past the middle, and one drop cost 2 HP; the build was done all the same, 76.5 min). The time lines of the
+  run: pillar jumps 1 671 s, placing 940 s, walks 914 s.
+- The unit file of these fixes (build-b27, 43 tests): 32 of the 40 run on the base source fail (the `corrected` case and
+  the water drop's whole keys came after that run); the 8 that pass are "as before" cases. The pillar's kind, the idle
+  column, the bounded box stand walk, the water drop beside a strip, the box dig's tool and the scaffold round are shown
+  there: no e2e case reproduces those faults (the tall art's landings have no strip higher than them beside; the
+  `cobble` case is green on the base too: its column is too short to run out).
+- **A body that cannot move** (unit, build-b27: a job of a 5 x 5 floor whose every walk answers `unreachable` without
+  moving the bot): the job ended `done` with nothing placed -> stopped after 8 walks with the stuck line as an alert,
+  0 cells skipped, 0 placed; a walk that gets somewhere starts the count again (done, 25 of 25).
+- **The gets in and out of the base** (unit, build-b27): the scaffold (12 cobblestone carried, 21 short, a park and a
+  take at home in the same round): the park first, the get after it at home -> the get first at the site; in the base
+  no get of them, and with nothing else left the round is done. A material (a round out of dirt, 69 short, none at
+  home): the park first, then `!get dirt 69` at home -> the get first at the site; in the base the park and the takes,
+  then the stop that says home is out of it and what the build still needs; a start's fetch in the base stops the
+  same way.
+- **A box left 8 blocks over the feet** (unit, build-b27): no walk, the break out of reach -> one walk, then the break.
+- The builder e2e, one run each: build-room 9 of 9, build-height 6 of 6, build-box 3 of 3,
+  build-food 4 of 4, build-craft 2 of 2 at the first try, build-kit 1 of 1.
+
+### Still missing (decision 0167 addendum 3)
+
+- No Realm run.
+- The climb to a stand runs in a job only, from a cell of the build; the navigator places no block on a floor that is
+  not a full block (an art of carpets) nor inside the base (`protectRadius`): there the walk of any length follows.
+- The kept columns ahead are a guess from the sections run so far: a section with far taller columns than those before
+  it still runs short, and its round then gets the rest.
+- A user process that begins and ends inside one of the build's trips is not seen: the status counts the processes
+  added since the trip began.
+- A take's trip goes to the nearest chest that holds any of the round's items; a round of several kinds still walks
+  between the home chests as the take goes.
+- The box open retries of the live log (about 2 minutes) and the trips walked because the elytra had too few uses left
+  were not looked into.
+- A body the world model holds in the wrong place is not put right by the build: it stops and says so. The model's
+  repair and the walks that keep failing from one spot are navigation's.
+- A plain build (one section) whose bot is cut off still lets its cells wait and skips them at its end when no walk
+  follows the cut off; only a job's next runner, or `STUCK_MAX` walks, stop it.
+- The scaffold's get is always cobblestone (stone mined): at a site with no stone in the mine's reach (a flat world of
+  dirt) it brings none twice and the round stops as before; no other throwaway kind is tried.
+- A site deep inside the base gets no blocks by `!get` at all: the home chests must hold them. `inBase` is a sphere
+  test with the miner's default scan; a get that would explore past the scan is not run there either.
+- No e2e makes the bot stuck (the model and the server would have to disagree); the stop is shown by the unit test only.
+  A walk the server kept moving back is known by the word `corrected` in its reason: the navigator that ends a walk so
+  is not in this source, so that case is shown with a stand-in reason only.
+- Out of the base only the scaffold's get and the get of an asked kind none of which is carried, boxed or at home run
+  before the trip home; a get for what makes an asked kind (a smelt's input, a craft's) keeps its turn in the round,
+  and in the base it stops the round like a material.
+
 ## Food through a build (decision [0154](decisions/0154-tall-valley-builds.md) addendum, decision [0168](decisions/0168-no-takeoff-a-knock-kills.md))
 
 A build of hours must never starve the bot. The food stock ([food.md](food.md) "What it does by itself") refills only

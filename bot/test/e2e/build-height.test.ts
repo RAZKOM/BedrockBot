@@ -12,15 +12,24 @@
 //   overhang  (Track B26) a cell that hangs 8 up, reached from a column whose base the bot stands in 0.28 off the middle
 //             towards a block 4 up in the column beside it: the runner centres before the jump; done, 0 skipped, the
 //             scaffold all back, nothing on the ground
+//   cobble    (Track B27) a cell of cobblestone that hangs 8 up, reached from a column, with a dirt cell on the ground
+//             (both scaffold kinds are the build's), 3 cobblestone and 40 dirt carried: the pillar climbs on the dirt and
+//             keeps the cobblestone for the cell; done in one climb, 0 skipped (B27_BEFORE=1: the measure on the old
+//             code, its expectations of the fix left out)
+//   detour    (Track B27) a job: the bot on a terrace of the build 3 up, the cell on a terrace 2 higher beside
+//             it whose only stair is on its far side: no walk of the near bound gets to a stand, so the bot climbs
+//             with scaffold blocks (dug at the end) instead of the walk round; done, the area as built (B27_BEFORE=1:
+//             the measure on the old code)
 //   BUILD_HEIGHT=1        run it (with BDS_E2E=1)
-//   BUILD_HEIGHT_ONLY     a regular expression of the cases to run (strip|drop|scaffold|overhang)
+//   BUILD_HEIGHT_ONLY     a regular expression of the cases to run (strip|drop|scaffold|overhang|cobble|detour)
 //   BUILD_HEIGHT_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
+import { writeSchem } from '../../src/skills/build/formats/schem.ts';
 import { isShulkerBox, shulkerContents } from '../../src/skills/container/chest.ts';
 import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
 
@@ -276,4 +285,110 @@ describe.skipIf(!RUN)('@bds build: no box lost at height (decision 0167)', () =>
     expect(inv.count('cobblestone')).toBe(cobble0);
     expect(ground.items ?? []).toEqual([]);
   }, 600_000);
+
+  // Track B27: on the Realm's valley art the pillar took the cobblestone (the first scaffold kind of a tie: the art placed
+  // both cobblestone and dirt) and the column's cobblestone cell on its top waited `out of cobblestone on the column`; the
+  // column was climbed again with the dirt still carried, 4 more times, and the cell skipped with every cell over it.
+  // Here a cobblestone cell hangs under a block 8 up (a column is the only way), a dirt cell lies on the ground; the bot
+  // carries 3 cobblestone (fewer than the column's blocks) and 40 dirt.
+  it.skipIf(!want('cobble'))('cobble: a column whose top cell is cobblestone, both scaffold kinds the build’s: the pillar takes the dirt; done in one climb', async () => {
+    const b = bot!;
+    const before = process.env.B27_BEFORE === '1';
+    await teleport(b, centre(home));
+    await clearArea(b.truth, home, 24, 24);
+    await b.truth.ok('clearmobs', [c.x + 0.5, F, c.z + 0.5, 60]);
+    await b.truth.ok('clear', [b.name]);
+    await b.truth.ok('give', [b.name, 'dirt', 40]);
+    await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+    await b.truth.ok('give', [b.name, 'cobblestone', 3]);
+    const o = { x: c.x + 3, y: F, z: c.z + 3 };
+    const t = { x: o.x, y: F + 8, z: o.z };
+    const dirt = { x: o.x + 2, y: F, z: o.z };
+    await truthLoaded(b.truth, 'set', [t.x, t.y + 1, t.z, 'stone']); // what the cell hangs under (its only face)
+    writeFileSync(join(builds, 'cobblecell.schem'), writeSchem({ x: 3, y: 9, z: 1 }, [{ pos: { x: 0, y: 8, z: 0 }, java: 'cobblestone' }, { pos: { x: 2, y: 0, z: 0 }, java: 'dirt' }], 3));
+    await teleport(b, centre({ x: o.x - 3, y: F, z: o.z }));
+    await sleep(1000);
+    const inv = b.built.mobility!.world.inventory;
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const t0 = Date.now();
+    const label = `file cobblecell at ${o.x} ${o.y} ${o.z}`;
+    await b.command(`!build file cobblecell ${o.x} ${o.y} ${o.z}`);
+    const end = await until(() => ended(b, label, from) ?? b.said.slice(from).find((x) => x.startsWith('build file cobblecell') && / done, | stopped/.test(x)), 600_000, 'the end line', 500);
+    await idle(b, 'the build over');
+    await sleep(1500);
+    const s = (Date.now() - t0) / 1000;
+    const expected = (q: Vec3): string => (q.x === t.x && q.z === t.z && (q.y === t.y || q.y === t.y + 1) ? (q.y === t.y ? 'cobblestone' : 'stone') : q.x === dirt.x && q.y === dirt.y && q.z === dirt.z ? 'dirt' : 'air');
+    const diff = await b.truth.blocksDiff({ x: o.x - 3, y: F, z: o.z - 3 }, { x: o.x + 3, y: t.y + 2, z: o.z + 3 }, expected);
+    const logs = b.logs.slice(logFrom);
+    const jumps = logs.filter((l) => /place \(.*jump, landed/.test(l)).length;
+    const climbs = logs.filter((l) => /the column at .* again \(climb \d+\)/.test(l));
+    const outOf = logs.filter((l) => l.includes('out of cobblestone on the column')).length;
+    say(`cobble${before ? ' (before)' : ''}: ${end} (${s.toFixed(0)} s); ${jumps} pillar jumps, ${climbs.length} climbs again, ${outOf} waits out of cobblestone; cobblestone ${inv.count('cobblestone')} dirt ${inv.count('dirt')} after; blocksdiff ${diff.diffs} of ${diff.count} ${JSON.stringify(diff.first.slice(0, 5))}`);
+    say(`cobble: logs ${logs.filter((l) => /pillar|again|skipped|waits|out of/.test(l)).slice(-12).join(' || ')}`);
+    if (before) return;
+    expect(end).toMatch(/: done, 2 \/ 2 placed, 0 skipped/);
+    expect(climbs).toEqual([]);
+    expect(outOf).toBe(0);
+    expect(diff.diffs).toBe(0);
+  }, 900_000);
+
+  // Track B27: on the Realm's valley art the terraces differ by 2 blocks or more, and a stand 1.4 blocks off was a walk
+  // of 129 blocks down to the valley floor and back up; such walks were 9.2 of an excerpt's 53 minutes. Here the bot
+  // stands on a terrace of the build (A: 7 x 7, its top 3 up), the cell is on a higher terrace beside it (B: 31 x 27,
+  // its top 5 up, 2 over A's) whose only stair is on its far side. Both terraces are the build's (there already), so it
+  // is over one section of cells and runs as a job, as a map art does (a job digs what a climb leaves at the end). 64
+  // blocks from home: the base's protectRadius (48 by default) lets no walk place a block, and the Realm's art is far
+  // from home.
+  it.skipIf(!want('detour'))('detour: a cell whose stands only a long walk reaches from the build’s terrace: a climb with scaffold blocks, dug at the end', async () => {
+    const b = bot!;
+    const before = process.env.B27_BEFORE === '1';
+    const o = { x: home.x + 64, y: F, z: home.z };
+    await teleport(b, centre({ x: o.x, y: F, z: o.z - 20 })); // (beside the terraces: not inside one when it is filled)
+    await clearArea(b.truth, o, 34, 12);
+    await b.truth.ok('clearmobs', [o.x + 0.5, F, o.z + 0.5, 60]);
+    await b.truth.ok('clear', [b.name]);
+    await b.truth.ok('give', [b.name, 'dirt', 40]);
+    await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+    await b.truth.ok('give', [b.name, 'oak_planks', 4]);
+    const A = { x0: o.x - 3, x1: o.x + 3, z0: o.z - 10, z1: o.z - 4, top: F + 2 };
+    const B = { x0: o.x - 15, x1: o.x + 15, z0: o.z - 3, z1: o.z + 23, top: F + 4 };
+    await truthLoaded(b.truth, 'fill', [A.x0, F, A.z0, A.x1, A.top, A.z1, 'stone']);
+    await truthLoaded(b.truth, 'fill', [B.x0, F, B.z0, B.x1, B.top, B.z1, 'stone']);
+    for (let i = 0; i < 4; i++) await truthLoaded(b.truth, 'fill', [o.x, F, B.z1 + 1 + i, o.x, B.top - 1 - i, B.z1 + 1 + i, 'stone']); // the stair
+    const t = { x: o.x, y: B.top + 1, z: B.z0 + 5 }; // 5 in from B's near edge: no stand on A reaches it
+    const inBox = (q: Vec3, r: typeof A): boolean => q.y >= F && q.y <= r.top && q.x >= r.x0 && q.x <= r.x1 && q.z >= r.z0 && q.z <= r.z1;
+    const inStair = (q: Vec3): boolean => q.x === o.x && q.z > B.z1 && q.z <= B.z1 + 4 && q.y >= F && q.y <= B.top - 1 - (q.z - B.z1 - 1);
+    // the schem (its corner at B.x0 F A.z0): both terraces (there already) and the cell, 4 333 cells
+    const corner = { x: B.x0, y: F, z: A.z0 };
+    const cells: { pos: Vec3; java: string }[] = [];
+    for (const r of [A, B]) for (let x = r.x0; x <= r.x1; x++) for (let y = F; y <= r.top; y++) for (let z = r.z0; z <= r.z1; z++) cells.push({ pos: { x: x - corner.x, y: y - corner.y, z: z - corner.z }, java: 'stone' });
+    cells.push({ pos: { x: t.x - corner.x, y: t.y - corner.y, z: t.z - corner.z }, java: 'oak_planks' });
+    writeFileSync(join(builds, 'detour.schem'), writeSchem({ x: B.x1 - B.x0 + 1, y: t.y - F + 1, z: B.z1 - A.z0 + 1 }, cells, 3));
+    await teleport(b, centre({ x: o.x, y: A.top + 1, z: A.z0 + 2 }));
+    await sleep(1000);
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const t0 = Date.now();
+    const label = `file detour at ${corner.x} ${corner.y} ${corner.z}`;
+    await b.command(`!build file detour ${corner.x} ${corner.y} ${corner.z}`);
+    const end = await until(() => ended(b, label, from) ?? b.said.slice(from).find((x) => x.startsWith('build file detour') && / done, | stopped/.test(x)), 600_000, 'the end line', 500);
+    await idle(b, 'the build over');
+    await sleep(1500);
+    const s = (Date.now() - t0) / 1000;
+    const expected = (q: Vec3): string => (q.x === t.x && q.y === t.y && q.z === t.z ? 'oak_planks' : inBox(q, A) || inBox(q, B) || inStair(q) ? 'stone' : 'air');
+    const diff = await b.truth.blocksDiff({ x: B.x0 - 2, y: F, z: A.z0 - 2 }, { x: B.x1 + 2, y: t.y + 3, z: B.z1 + 7 }, expected);
+    const logs = b.logs.slice(logFrom);
+    const walked = logs.reduce((a, l) => a + Number(/ info goto .*: ok after \d+ ticks, ([0-9.]+) blocks/.exec(l)?.[1] ?? 0), 0);
+    const climbs = logs.filter((l) => l.includes('climbing to one with scaffold blocks'));
+    const placed = logs.filter((l) => l.includes(' info place (')).length;
+    const job = logs.some((l) => /section \d+ of \d+|sections?\)/.test(l));
+    say(`detour${before ? ' (before)' : ''}: ${end} (${s.toFixed(0)} s); ${job ? 'a job' : 'not a job'}; walked ${walked.toFixed(1)} blocks, ${climbs.length} climbs, ${placed} blocks placed in all; blocksdiff ${diff.diffs} of ${diff.count} ${JSON.stringify(diff.first.slice(0, 5))}`);
+    say(`detour: logs ${logs.filter((l) => /climb|: ok after|unreachable after|stand|skipped|dug|scaffold block/.test(l)).slice(-12).map((l) => l.replace(/"goals":\[.*\]\}/, '...').slice(0, 220)).join(' || ')}`);
+    await clearArea(b.truth, o, 34, 12);
+    if (before) return;
+    expect(end).toMatch(/: done, /);
+    expect(climbs.length).toBeGreaterThanOrEqual(1);
+    expect(diff.diffs).toBe(0);
+  }, 900_000);
 });

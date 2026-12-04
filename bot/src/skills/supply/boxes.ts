@@ -81,6 +81,8 @@ export interface BoxOpsDeps {
    * for there, within DROP_LOOK sideways of its cell and anywhere below it. Without it only round the cell itself.
    */
   boxDrops?(): Vec3[];
+  /** Track B27: the digger's tool rule (a tool worn or set aside to be mended is none); without it every tool counts. */
+  toolOk?(item: { name: string; damage?: number }): boolean;
 }
 
 /**
@@ -135,12 +137,28 @@ export const BOX_HIGH = 'none where its drop stays in reach';
  */
 export const BOX_DIG_KEEP = 64;
 
-/** the hotbar slot to dig a shulker box `block` from (a hand slot once the best tool is low), or undefined (the best). */
-export function boxDigSlot(block: string, slots: readonly ({ name: string; damage?: number } | null | undefined)[]): number | undefined {
-  const best = chooseTool(block, slots, 0);
-  const s = best && best.item !== null ? slots[best.slot] : undefined;
-  const left = s ? durabilityLeft({ name: s.name, damage: s.damage ?? 0 }) : undefined;
-  if (left === undefined || left > BOX_DIG_KEEP) return undefined;
+type ToolSlot = { name: string; damage?: number } | null | undefined;
+
+/**
+ * the hotbar slot to dig a shulker box `block` from, or undefined (the digger's own choice). `ok`: the digger's tool rule
+ * (skills/dig/digger.ts toolOk: a tool worn to its wear limit or set aside to be mended counts as an empty hand).
+ * The digger's own choice when that tool has more than BOX_DIG_KEEP uses left (or is no tool); else the fastest other
+ * tool the rule allows with more than that left; else a hand slot.
+ * Track B27: before, the fastest tool in the hotbar was judged by itself, the rule not asked: a pickaxe set aside to be
+ * mended, or one at BOX_DIG_KEEP uses, sent every box dig to the hand while another pickaxe the build carried had
+ * hundreds of uses (on the Realm 443 box digs by hand, 60 ticks each, about 22 minutes of a map art's 4.8 hours: the
+ * Mending pickaxes set aside, 0 to 204 uses left, sat in the hotbar).
+ */
+export function boxDigSlot(block: string, slots: readonly ToolSlot[], ok: (item: { name: string; damage?: number }) => boolean = () => true): number | undefined {
+  const isTool = (s: ToolSlot): s is { name: string; damage?: number } => !!s && maxDurability(s.name) !== undefined;
+  const left = (s: { name: string; damage?: number }): number => durabilityLeft({ name: s.name, damage: s.damage ?? 0 }) ?? Infinity;
+  const own = chooseTool(block, slots.map((s) => (isTool(s) && !ok(s) ? null : s)), 0);
+  const ownSlot = own && own.item !== null ? slots[own.slot] : undefined;
+  if (!isTool(ownSlot) || left(ownSlot) > BOX_DIG_KEEP) return undefined;
+  const fresh = chooseTool(block, slots.map((s) => (isTool(s) && (!ok(s) || left(s) <= BOX_DIG_KEEP) ? null : s)), 0);
+  const freshSlot = fresh && fresh.item !== null ? slots[fresh.slot] : undefined;
+  const hand = chooseTool(block, [null], 0);
+  if (fresh && isTool(freshSlot) && (!hand || fresh.ticks < hand.ticks)) return fresh.slot;
   for (let i = 0; i < HOTBAR_SIZE; i++) {
     const it = slots[i];
     if (!it || maxDurability(it.name) === undefined) return i;
@@ -318,7 +336,9 @@ export class BoxOps {
       }
       if (!this.inRange(at)) continue; // far away: kept (chat said where)
       const feet = this.d.position();
-      if (feet && Math.hypot(feet.x - x - 0.5, feet.z - z - 0.5) > 3.5) await this.d.skills.goto({ type: 'near', p: centre(at), r: 2 }, { timeoutTicks: 400 });
+      // (Track B27: by the distance in three dimensions: a box 8 blocks over the feet was never walked to, its break
+      // answered `unreachable` (out of reach) at once, and the build went home without it)
+      if (feet && Math.hypot(feet.x - x - 0.5, feet.y - y, feet.z - z - 0.5) > 3.5) await this.d.skills.goto({ type: 'near', p: centre(at), r: 2 }, { timeoutTicks: 400 });
       const back = await this.breakAndPickUp(at, () => false);
       this.log.info(`${this.label}: the box left standing at ${fmtPos(at)}: ${typeof back === 'number' ? 'picked up' : back}`);
     }
@@ -661,7 +681,7 @@ export class BoxOps {
     // a box broken meanwhile (a player, a mob, an explosion): no dig, straight to the pickup
     const b = this.d.blockAt(at);
     if (b && b.name !== 'unknown' && isShulkerBox(b.name)) {
-      const hand = boxDigSlot(b.name, this.d.inventory.slots); // the tool's last uses are kept
+      const hand = boxDigSlot(b.name, this.d.inventory.slots, (it) => this.d.toolOk?.(it) ?? true); // the tool's last uses are kept (Track B27: by the digger's rule)
       const dg = await this.d.skills.dig(at, hand === undefined ? undefined : { tool: hand });
       // still standing: `standing` keeps the cell (the chore ignores it; `recover` breaks it later)
       if (!dg.ok && dg.reason !== 'no_block') {

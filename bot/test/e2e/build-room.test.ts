@@ -24,7 +24,11 @@
 //           inventory, and the model matches the server after it
 //   status  (Track B26) a build stopped 56 blocks from home, its blocks put in the home chest after the last read,
 //           resumed: `!build status` says the resume and its step (the trip home to read the chests), never idle
-//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status)
+//   chestwalk (Track B27) the build's blocks only in a second home chest 30 blocks from the home point towards a site 80
+//           blocks out, 2 free slots (a job fetched in rounds): every round's trip home goes to that chest, and
+//           `!build status`, read every 250 ms, never says `(paused)` while the build's own trip holds the body
+//           (B27_BEFORE=1: the measure on the old code, its expectations of the fix left out)
+//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status|chestwalk)
 //   BUILD_ROOM_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -587,4 +591,124 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     expect(idleSeen).toBe(0);
     expect(idleAsked).toEqual([]);
   }, 900_000);
+
+  // Track B27: on the Realm every fetch round's trip home ended at the home point, and the take then walked 43 blocks
+  // back towards the build to the barrel that held the round's cobblestone; and all through the build's own trips (to a
+  // section, back to the build) `!build status` said `(paused)`. Here the build's blocks are only in a second chest 30
+  // blocks from the home point towards the site, 80 blocks out (flyMin 20); 2 free slots, so a job fetched in rounds,
+  // each making room at home first.
+  it.skipIf(!want('chestwalk'))('chestwalk: each round goes to the chest that holds its blocks, and the status says the build’s own trips', async () => {
+    const b = bot!;
+    const before = process.env.B27_BEFORE === '1';
+    const LEN = 24;
+    const site = { x: L.home.x + 80, y: F, z: L.home.z + 4 };
+    await clearArea(b.truth, { x: site.x + 12, z: site.z }, 14, 6);
+    await freshSite(b);
+    const near = { x: L.home.x + 30, y: F, z: L.home.z };
+    await truthLoaded(b.truth, 'set', [near.x, near.y, near.z, 'chest']);
+    await truthLoaded(b.truth, 'container', [near.x, near.y, near.z, 'clear']);
+    const cells: JavaCell[] = [];
+    for (let x = 0; x < LEN; x++) for (let z = 0; z < 8; z++) cells.push({ pos: { x, y: 0, z }, java: 'gray_terracotta' });
+    const size = { x: LEN, y: 1, z: 8 };
+    writeFileSync(join(builds, 'chestrow.schem'), writeSchem(size, cells, 3));
+    for (let left = cells.length + 16; left > 0; left -= 64) await truthLoaded(b.truth, 'chestput', [near.x, near.y, near.z, 'gray_terracotta', Math.min(64, left), 1]);
+    for (const t of [...TOOLS, 'netherite_sword', 'netherite_axe']) await b.truth.ok('give', [b.name, t, 1]);
+    await b.truth.ok('give', [b.name, 'dirt', 16]);
+    await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+    await until(() => (free(b) === 2 ? true : undefined), 10_000, '2 free slots');
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    // (the scan reads the chests the bot's world shows within homeChestRadius: the one 30 out, once it is seen)
+    const radius0 = b.settings.get('homeChestRadius');
+    b.settings.set('homeChestRadius', 32);
+    await until(() => (String(b.built.mobility!.world.blockAt(near)?.name ?? '').endsWith('chest') ? true : undefined), 20_000, 'the chest 30 out seen by the bot');
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+    await teleport(b, centre({ x: site.x - 2, y: F, z: site.z }));
+    await sleep(1500);
+    const fly0 = b.settings.get('autoFly');
+    const flyMin0 = b.settings.get('flyMin');
+    b.settings.set('flyMin', 20); // (every trip past 20 blocks goes the build's trip way, with its line)
+    b.settings.set('autoFly', true);
+    const label = `file chestrow at ${site.x} ${site.y} ${site.z}`;
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    // the controller's line and the feet every 250 ms from the command to the end line
+    const seen: { t: number; line: string; x: number; z: number }[] = [];
+    let polling = true;
+    // (each new status line is noted at once, and 180 s with no new log line, status or chat ends the wait: stalled)
+    let moved = Date.now();
+    let marks = '';
+    const poll = (async () => {
+      while (polling) {
+        const p = b.task.position();
+        const line = b.build.status();
+        if (p) seen.push({ t: Date.now(), line, x: p.x, z: p.z });
+        const m = `${b.logs.length}|${b.said.length}|${line}`;
+        if (m !== marks) {
+          if (line !== marks.split('|')[2]) say(`chestwalk: status ${line}`);
+          marks = m;
+          moved = Date.now();
+        }
+        await sleep(250);
+      }
+    })();
+    const t0 = Date.now();
+    try {
+      await b.command(`!build file chestrow ${site.x} ${site.y} ${site.z} fetch`);
+      // (as farsite: a fetch that stops before the job says so in its own words)
+      const end = await until(() => b.said.slice(from).find((x) => (x.startsWith(`build ${label}:`) && !/: (fetching|fetch round \d+: made room)/.test(x)) || /^build: (nothing fetched|fetch for .* stopped)/.test(x)) ?? (Date.now() - moved > 180_000 ? `stalled: ${b.build.status()}` : undefined), 1_500_000, 'the end line', 1000);
+      if (end.startsWith('stalled')) say(`chestwalk: ${end}; said ${b.said.slice(from).slice(-8).join(' || ')}; processes ${b.processes.userProcesses().map((x) => x.name).join(', ')}`);
+      else await idle(b, 'the build over');
+      polling = false;
+      await poll;
+      const s = (Date.now() - t0) / 1000;
+      const cmp = await compare(b, size, cells, site);
+      const logs = b.logs.slice(logFrom);
+      const homeTrips = logs.filter((l) => l.includes('build: trip home for '));
+      const goalOf = (l: string): string => /in \d+ s to (-?\d+ -?\d+ -?\d+)/.exec(l)?.[1] ?? '?';
+      const rounds = logs.filter((l) => /build: fetch round \d+ for .* done in \d+ commands/.test(l) || /build: fetch for .* done in \d+ commands/.test(l));
+      // the walk of each fetch: the feet's way while the status says fetching
+      let walked = 0;
+      let fetchS = 0;
+      for (let i = 1; i < seen.length; i++) {
+        if (!seen[i]!.line.startsWith('build: fetching') || !seen[i - 1]!.line.startsWith('build: fetching')) continue;
+        walked += Math.hypot(seen[i]!.x - seen[i - 1]!.x, seen[i]!.z - seen[i - 1]!.z);
+        fetchS += (seen[i]!.t - seen[i - 1]!.t) / 1000;
+      }
+      const paused = seen.filter((x) => x.line.endsWith('(paused)'));
+      const walking = seen.filter((x) => x.line.includes(': walking '));
+      const plain = (x: string): string => x.replace(/ \(\d+ blocks to go, \d+ s\)/, '').replace(/ \(\d+ s; \d+ s in all\)/, '').replace(/\d+ \/ \d+ placed/, 'N placed');
+      const turns = seen.map((x) => plain(x.line)).filter((x, i, a) => i === 0 || a[i - 1] !== x);
+      say(`chestwalk${before ? ' (before)' : ''}: ${end} (${s.toFixed(0)} s); ${homeTrips.length} trips home, to ${homeTrips.map(goalOf).join(', ')} (the chest ${near.x} ${near.y} ${near.z}, the home point ${L.home.x} ${L.home.y} ${L.home.z}); walked while fetching ${walked.toFixed(0)} blocks in ${fetchS.toFixed(0)} s; status ${seen.length} lines, ${paused.length} (paused), ${walking.length} walking; blocksdiff ${cmp.diffs} of ${cmp.compared}`);
+      say(`chestwalk: trips ${homeTrips.join(' || ')}`);
+      say(`chestwalk: rounds ${rounds.join(' || ')}`);
+      say(`chestwalk: status in turn ${turns.join(' | ')}`);
+      say(`chestwalk: said ${b.said.slice(from).slice(-8).join(' || ')}`);
+      expect(end).toMatch(/: done, /);
+      expect(cmp.diffs).toBe(0);
+      expect(homeTrips.length).toBeGreaterThan(0);
+      if (before) return;
+      // a take's trip (and one to make room for it) ends at the chest that holds its blocks, a park's at the chest the
+      // park puts its stacks in (by the unload's rules: the compass into the empty chest by the home point)
+      for (const l of homeTrips) {
+        if (!l.includes('trip home for park at home')) {
+          expect(goalOf(l)).toBe(`${near.x} ${near.y} ${near.z}`);
+          continue;
+        }
+        const parked = logs.slice(logs.indexOf(l)).map((x) => / park: .* -> \S+ (-?\d+ -?\d+ -?\d+)/.exec(x)?.[1]).find((x) => x !== undefined);
+        expect(goalOf(l)).toBe(parked);
+      }
+      expect(paused).toEqual([]);
+      expect(walking.length).toBeGreaterThan(0);
+    } finally {
+      polling = false;
+      b.settings.set('autoFly', fly0);
+      b.settings.set('flyMin', flyMin0);
+      b.settings.set('homeChestRadius', radius0);
+      await b.command('!build stop').catch(() => undefined);
+      await idle(b, 'the stop over').catch(() => undefined);
+      await truthLoaded(b.truth, 'container', [near.x, near.y, near.z, 'clear']).catch(() => undefined);
+      await clearArea(b.truth, { x: site.x + 12, z: site.z }, 14, 6).catch(() => undefined);
+    }
+  }, 1_800_000);
 });

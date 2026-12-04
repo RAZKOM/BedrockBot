@@ -159,6 +159,12 @@ export interface Bill {
   cannot: { item: string; n: number; why: string }[];
   /** Nothing to bring, make or get: the inventory and the boxes hold the build. */
   ok: boolean;
+  /**
+   * Track B27: the scaffold blocks the need is short of (the throwaway kinds carried, less what the build's own cells
+   * use, against the scaffold peak) and the kind the bill counts them under (BuildController.billFor). A fetch round asked
+   * for a throwaway kind is not done while some are short: a column climbs on all of its blocks at once.
+   */
+  scaffold?: { item: string; short: number; kinds: readonly string[] };
 }
 
 export interface BillInput {
@@ -688,6 +694,12 @@ export interface FetchNow {
   /** Track B13: what the round was asked for (the kinds the build ran out of): had, the round gets nothing by `!get`. */
   asked?: readonly string[];
   /**
+   * Track B27: where the bot stands now: in the base (true: so deep within protectRadius of home that every block a
+   * `!get` would scan is protected) or out of it (false). No get runs in the base; out of it a round's get of the scaffold's throwaway blocks
+   * or of a kind the runner ran out of runs before anything else (undefined: the bill's order as before).
+   */
+  inBase?: boolean;
+  /**
    * Track F23 (decision 0143): the inventory slots that are no material (skills/build/kept.ts: the fireworks box, a named
    * box, a box that holds items, the flight kit and the tools): never counted as carried, planned on, parked or stowed;
    * they still take their slots.
@@ -786,7 +798,11 @@ export type FetchStep =
   | { kind: 'park'; items: string[]; boxes?: number }
   | { kind: 'home'; want: Record<string, number>; keep?: number }
   | { kind: 'done' }
-  | { kind: 'stuck'; why: string };
+  /** (Track B27: `base`, the gets a fetch in the base did not run: what the build still needs of each, BASE_OUT) */
+  | { kind: 'stuck'; why: string; base?: { item: string; n: number }[] };
+
+/** Track B27: why a fetch in the base runs no `!get` (FetchNow.inBase). */
+export const BASE_OUT = 'a !get mines nothing this deep in the base';
 
 /**
  * Track B11 (decision 0136): the item a fetch command is run for (what a bring, a get, a craft or a smelt must leave the
@@ -1059,6 +1075,40 @@ function capToSlots(now: FetchNow, want: readonly { item: string; n: number }[],
  */
 export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   if (b.cannot.length) return { kind: 'stuck', why: `cannot get ${b.cannot.map((c) => `${c.n} ${c.item} (${c.why})`).join(', ')}` };
+  // Track B27: no `!get` runs in the base (protectRadius of home), where every block it could mine is protected, and a
+  // round mines where it starts, out of the base, before its trip home. The scaffold's throwaway blocks are the bot's
+  // own to get (the owner gives the build's materials, and the bot crafts what is made of them; the scaffold is in none
+  // of those counts); a kind the runner ran out of that home holds none of is got there first too. On the Realm a round
+  // walked home first and ran `!get cobblestone 366` there (`skipped 48643 blocks: protected_area`, 0 mined), another
+  // `!get dirt 69` (dirt is a colour of the art), and the build stopped `changed nothing` each time; at the site a round
+  // had mined 50 cobblestone in 40 s
+  if (now.inBase !== undefined && b.get.length) {
+    const sc0 = b.scaffold && b.scaffold.short > 0 ? b.scaffold : undefined;
+    const ofScaffold = (q: { item: string }): boolean => !!sc0 && (q.item === sc0.item || sc0.kinds.includes(q.item));
+    const as = { ...now, inBase: undefined };
+    if (now.inBase) {
+      const r = nextFetchStep(b, as);
+      if (r.kind !== 'run' || !r.command.startsWith('get ')) return r;
+      // the round's next step is a get: what else it does here first (takes, crafts, a park), then the scaffold's share
+      // is left to the next round at the site, and a build material (or what makes one) stops it: home is out of it
+      const nb = { ...b, get: [] };
+      const r2 = nextFetchStep(nb, as);
+      if (r2.kind !== 'stuck' && r2.kind !== 'done') return r2;
+      const base = b.get.map((q) => ({ item: q.item, n: ofScaffold(q) ? q.n - sc0!.short : q.n })).filter((q) => q.n > 0);
+      if (base.length) return { kind: 'stuck', why: `cannot get ${base.map((q) => `${q.n} ${q.item}`).join(', ')} (${HOME_OUT}; ${BASE_OUT})`, base };
+      return r2.kind === 'done' || billSteps(nb).length === 0 ? { kind: 'done' } : r2;
+    }
+    if (now.round && freeSlotsOf(now.slots) > FETCH_FREE_MIN) {
+      // (an asked kind's own get, none of it carried, boxed or in a home chest: the take of home's comes first)
+      const out = (it: string): boolean => {
+        const row = b.items.find((i) => i.item === it);
+        return !!row && row.loose + row.boxed <= 0 && !b.bring.some((x) => x.item === it);
+      };
+      const asked = new Set(now.asked ?? []);
+      const g = b.get.find((q) => ofScaffold(q)) ?? b.get.find((q) => asked.has(q.item) && out(q.item));
+      if (g) return { kind: 'run', command: `get ${g.command} ${g.count}` };
+    }
+  }
   const crafts = b.items.filter((i) => i.how === 'craft' && i.make > 0);
   const inputs = new Set(crafts.flatMap((i) => (i.from ?? '').split(', ').map((s) => s.replace(/^\d+ /, ''))));
   const boxes = now.boxed !== undefined;
@@ -1130,9 +1180,14 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   // carried nor boxed): its take, else its making (the get, the furnace, the smelt, the craft) first. On the Realm a round
   // `(out of stone)` with no stone loose at home took and stowed 3 kinds at a time for 40 commands and never got to the
   // `!get cobblestone` and the smelt the stone needed (they come after every take), and the build stopped.
-  const missing = now.round ? (now.asked ?? []).filter((it) => {
+  // Track B27: a throwaway kind asked while the bill is short of scaffold blocks is not had, carried or not (it is asked
+  // as the kind the bill counts the scaffold under): one block is no column. On the Realm 4 of 13 rounds for the
+  // cobblestone a kept column had used up ended `done in 0 commands` with some carried, and the loop guard stopped the build
+  const sc = b.scaffold && b.scaffold.short > 0 ? b.scaffold : undefined;
+  const scaffoldAsked = (it: string): boolean => !!sc && (it === sc.item || sc.kinds.includes(it));
+  const missing = now.round ? [...new Set((now.asked ?? []).map((it) => (scaffoldAsked(it) ? sc!.item : it)))].filter((it) => {
     const row = b.items.find((i) => i.item === it);
-    return !!row && row.loose + row.boxed <= 0 && row.need > 0;
+    return !!row && row.need > 0 && (row.loose + row.boxed <= 0 || scaffoldAsked(it));
   }) : [];
   // Track B13 (decision 0138): with the home chests' loose stacks known, every kind of this class (what the crafts
   // use, or finished blocks) they hold comes in one step, in the bill's order, as many as fit (Track B15: `first` first)
@@ -1329,7 +1384,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
       return row ? row.loose + row.boxed : held(now, it) + (now.boxed?.get(it) ?? 0);
     };
     const asked = now.asked ?? [];
-    if (asked.length ? asked.every((it) => hadOf(it) > 0) : b.items.some((i) => i.loose + i.boxed > 0)) return { kind: 'done' };
+    if (asked.length ? asked.every((it) => hadOf(it) > 0 && !scaffoldAsked(it)) : b.items.some((i) => i.loose + i.boxed > 0)) return { kind: 'done' };
     const g = getStep();
     if (g) return g;
   }
