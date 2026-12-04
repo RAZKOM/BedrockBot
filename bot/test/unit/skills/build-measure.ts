@@ -8,6 +8,7 @@ import { placeSections, sectionsOf, tiles } from '../../../src/skills/build/job.
 import { planBuild, type Plan, type PlanOptions } from '../../../src/skills/build/plan.ts';
 import { add, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from '../../../src/skills/build/types.ts';
 import { columnsOf, keepRuleOf } from '../../../src/skills/build/descent.ts';
+import { walkwayFlood, walkwayKind, walkwayPath, type WalkwayRule } from '../../../src/skills/build/walkway.ts';
 import { FLOOR_Y, FlatWorld } from './build-fakes.ts';
 import type { Structure } from '../../../src/skills/build/formats/mcstructure.ts';
 import { MAP_COLOURS } from '../../../src/skills/build/mapart.ts';
@@ -56,6 +57,12 @@ export interface Measure {
   unreachableBases: number;
   firstUnreachable: string[];
   planMs: number;
+  /** Track B28: walks along the build to a walkway stand, their blocks and seconds (walkway.ts WALKWAY_S), the kept tops stayed on, the ways down off a walkway by water before a walk. */
+  walkways?: number;
+  walkwayBlocks?: number;
+  walkwaySeconds?: number;
+  stays?: number;
+  offs?: number;
   /** Seconds by the rates above, and cells an hour. */
   seconds: number;
   perHour: number;
@@ -190,6 +197,17 @@ interface State {
   m: Measure;
   /** Track B22: the scaffold runs left standing, `[x, y, z, n]` (the job's progress). */
   kept: number[][];
+  /** Track B28: up on the build (a walkway, a kept top stayed on): a walk off it comes down by water first. */
+  up?: boolean;
+  /** Track B28: the build's cells (walkway floors once placed). */
+  build?: Set<string>;
+}
+
+/** Track B28: the walkway rule of the measure (as the planner's: the build's cells and the kept runs, the bucket carried). */
+function walkRule(st: State): WalkwayRule {
+  const kept = new Set<string>();
+  for (const [x, y, z, n] of st.kept) for (let k = 0; k < n!; k++) kept.add(`${x},${y! + k},${z}`);
+  return { floor: (c) => st.build?.has(key(c)) === true || kept.has(key(c)), safeEdge: 3, water: true };
 }
 
 /** Apply a plan's steps to the world (the planner's own view of each), checking and counting each walk. */
@@ -198,6 +216,14 @@ function apply(w: FlatWorld, g: Grid, plan: Plan, st: State): void {
   const go = (to: Cell, base: boolean): void => {
     if (key(to) === key(st.at)) return;
     m.moves++;
+    if (st.up) {
+      // Track B28: off the walkway by water first, then the walk from the landing (taken as the ground under it)
+      st.up = false;
+      m.offs = (m.offs ?? 0) + 1;
+      m.walked += Math.abs(to.x - st.at.x) + Math.abs(to.z - st.at.z);
+      st.at = to;
+      return;
+    }
     const d = walkLength(g, st.at, to);
     if (d === undefined) {
       m.unreachable++;
@@ -212,6 +238,27 @@ function apply(w: FlatWorld, g: Grid, plan: Plan, st: State): void {
     g.set(p, name !== 'air');
   };
   for (const s of plan.steps) {
+    if (s.op === 'place' && s.walkway && s.stand) {
+      // Track B28: a walk along the build, priced by the walkway flood on the world as it is
+      if (key(s.stand) !== key(st.at)) {
+        const fl = walkwayFlood(w, st.at, walkRule(st));
+        const n = fl.get(key(s.stand));
+        const path = n ? walkwayPath(fl, s.stand) : undefined;
+        if (!n || !path) {
+          m.unreachable++;
+          if (m.firstUnreachable.length < 8) m.firstUnreachable.push(`walkway ${s.stand.x} ${s.stand.y} ${s.stand.z} from ${st.at.x} ${st.at.y} ${st.at.z}`);
+        } else {
+          m.walkways = (m.walkways ?? 0) + 1;
+          m.walkwayBlocks = (m.walkwayBlocks ?? 0) + path.length - 1;
+          m.walkwaySeconds = (m.walkwaySeconds ?? 0) + n.s;
+        }
+        st.at = s.stand;
+      }
+      st.up = walkwayKind(w, st.at, walkRule(st)) === 'walkway';
+      set(s.pos, s.name);
+      m.placed++;
+      continue;
+    }
     if (s.op === 'place') {
       if (s.stand) go(s.stand, false);
       set(s.pos, s.name);
@@ -241,6 +288,12 @@ function apply(w: FlatWorld, g: Grid, plan: Plan, st: State): void {
       if (keep) st.kept.push([s.base.x, s.base.y, s.base.z, keep]);
       if (s.way === 'water') m.drops++;
       st.at = keep && s.land ? s.land : s.base;
+      if (s.stay) {
+        // Track B28: up on the kept top
+        st.at = add(s.base, 0, keep, 0);
+        st.up = true;
+        m.stays = (m.stays ?? 0) + 1;
+      }
     } else if (s.op === 'dig') {
       if (s.stand) go(s.stand, false);
       set(s.pos, 'air');
@@ -258,7 +311,7 @@ export function measureJob(spec: BuildSpec, start: Cell, o: Omit<PlanOptions, 's
   const box = sec.box;
   const g = new Grid({ min: { x: box.min.x - 10, y: FLOOR_Y - 2, z: box.min.z - 10 }, max: { x: box.max.x + 10, y: box.max.y + 8, z: box.max.z + 10 } });
   const m: Measure = { sections: 0, cells: sec.cells, placed: 0, skipped: 0, reasons: {}, columns: 0, columnBlocks: 0, highest: 0, kept: 0, drops: 0, supports: 0, moves: 0, walked: 0, unreachable: 0, unreachableBases: 0, firstUnreachable: [], planMs: 0, seconds: 0, perHour: 0 };
-  const st: State = { at: { ...start }, m, kept: [] };
+  const st: State = { at: { ...start }, m, kept: [], build: new Set(spec.places.map((p) => key(p.pos))) };
   const { keep: keepAs, ...rest } = o;
   const opts: Omit<PlanOptions, 'start' | 'area'> = { scaffold: true, safeEdge: 3, maxColumn: 6, ...(spec.free ? { free: true } : {}), ...rest };
   // Track B22: the job's keep rule over each section's area (the whole build's columns)
@@ -287,7 +340,7 @@ export function measureJob(spec: BuildSpec, start: Cell, o: Omit<PlanOptions, 's
   m.skipped = skipped.size;
   m.firstSkipped = [...skipped].slice(0, 6).map(([k, r]) => `${k.replaceAll(',', ' ')} ${r}`);
   for (const r of skipped.values()) m.reasons[r] = (m.reasons[r] ?? 0) + 1;
-  m.seconds = (m.columnBlocks - m.kept) * PILLAR_S + m.kept * PILLAR_UP_S + m.drops * DROP_S + m.placed * PLACE_S + m.moves * WALK_S;
+  m.seconds = (m.columnBlocks - m.kept) * PILLAR_S + m.kept * PILLAR_UP_S + (m.drops + (m.offs ?? 0)) * DROP_S + m.placed * PLACE_S + m.moves * WALK_S + (m.walkwaySeconds ?? 0);
   m.perHour = m.seconds > 0 ? Math.round((m.placed / m.seconds) * 3600) : 0;
   return m;
 }
@@ -297,7 +350,7 @@ export function measureLine(name: string, m: Measure): string {
   const r = Object.entries(m.reasons)
     .map(([k, v]) => `${v} ${k}`)
     .join(', ');
-  return `${name}: ${m.placed} placed of ${m.cells}, ${m.skipped} skipped${r ? ` (${r})` : ''}${m.firstSkipped?.length ? ` [${m.firstSkipped.join('; ')}]` : ''}; ${m.sections} sections; ${m.columns} columns of ${m.columnBlocks} blocks (${(m.columnBlocks / Math.max(1, m.placed)).toFixed(2)} a cell, highest ${m.highest}${m.kept ? `; ${m.kept} left standing, ${m.drops} water drops` : ''}), ${m.supports} support scaffolds; ${m.moves} walks of ${m.walked} blocks (${(m.placed / Math.max(1, m.moves)).toFixed(1)} cells a walk), ${m.unreachable} unreachable (${m.unreachableBases} to a column's base)${m.firstUnreachable.length ? ` [${m.firstUnreachable.join('; ')}]` : ''}; about ${Math.round(m.seconds / 3600)} h at the Realm's rates (${m.perHour} cells an hour); planned in ${Math.round(m.planMs / 1000)} s`;
+  return `${name}: ${m.placed} placed of ${m.cells}, ${m.skipped} skipped${r ? ` (${r})` : ''}${m.firstSkipped?.length ? ` [${m.firstSkipped.join('; ')}]` : ''}; ${m.sections} sections; ${m.columns} columns of ${m.columnBlocks} blocks (${(m.columnBlocks / Math.max(1, m.placed)).toFixed(2)} a cell, highest ${m.highest}${m.kept ? `; ${m.kept} left standing, ${m.drops} water drops` : ''}), ${m.supports} support scaffolds; ${m.moves} walks of ${m.walked} blocks (${(m.placed / Math.max(1, m.moves)).toFixed(1)} cells a walk), ${m.unreachable} unreachable (${m.unreachableBases} to a column's base)${m.firstUnreachable.length ? ` [${m.firstUnreachable.join('; ')}]` : ''}${m.walkways || m.stays ? `; walkways: ${m.walkways ?? 0} walks of ${m.walkwayBlocks ?? 0} blocks in ${Math.round(m.walkwaySeconds ?? 0)} s, ${m.stays ?? 0} kept tops stayed on, ${m.offs ?? 0} ways down off the build` : ''}; about ${Math.round(m.seconds / 3600)} h at the Realm's rates (${m.perHour} cells an hour); planned in ${Math.round(m.planMs / 1000)} s`;
 }
 
 const KINDS = Object.keys(MAP_COLOURS).filter((k) => !/grass|leaves|purple_concrete|mycelium|amethyst/.test(k)).slice(0, 27);

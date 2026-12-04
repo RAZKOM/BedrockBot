@@ -547,6 +547,28 @@ describe('closed loop: the navigator drops 12 blocks; the FallGuard clutches', (
     ends.guard.dispose();
   });
 
+  it('Track B28: a wanted fall counts from where it started (wantedFrom), not from a stand the prediction had on the way', async () => {
+    // 3 blocks to the stone: no damage, no clutch even when wanted (the fall counted here starts at the last stand)
+    const plain = await fallRun(-57, { before: (r) => (r.guard.wanted = () => true) });
+    expect(placeClicks(plain.clicks)).toBe(0);
+    plain.guard.dispose();
+    // the same 3 blocks of a wanted fall that started 15 over the stone (a Realm water drop stood on its column's face
+    // 7 over the landing in the prediction; the server's fall went on): clutched
+    const from = await fallRun(-57, {
+      before: (r) => {
+        r.guard.wanted = () => true;
+        r.guard.wantedFrom = () => -45;
+      },
+    });
+    expect(placeClicks(from.clicks)).toBe(1);
+    expect(from.guard.last?.counted ?? 0).toBeGreaterThan(14);
+    from.guard.dispose();
+    // not wanted: wantedFrom counts for nothing
+    const off = await fallRun(-57, { before: (r) => (r.guard.wantedFrom = () => -45) });
+    expect(placeClicks(off.clicks)).toBe(0);
+    off.guard.dispose();
+  });
+
   it('B4: no clutch for a fall within the margin, in creative, in a fight or in the base unless it kills', async () => {
     const small = await fallRun(-54); // 6 blocks: 3 HP of 12 above the margin
     expect(placeClicks(small.clicks)).toBe(0);

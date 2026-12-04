@@ -137,6 +137,12 @@ export class FallGuard {
    * damage it would cost is clutched, not only one over the margin's rule (shouldClutch).
    */
   wanted: () => boolean = () => false;
+  /**
+   * Track B28 (decision 0169 addendum 2): the feet height a wanted fall started at. Its landing counts the way down from
+   * there at least: the prediction may stand on something on the way the server does not (a Realm drop stood on its
+   * column's face 7 over the landing), which ends the fall counted here and not the server's.
+   */
+  wantedFrom: () => number | undefined = () => undefined;
   /** The last clutch tried or refused (tests, status). */
   last: ClutchRecord | undefined;
   readonly stats = { clutches: 0, placed: 0, recovered: 0, refused: 0, waterLeft: 0 };
@@ -704,7 +710,8 @@ export class FallGuard {
     const loop = this.d.loop;
     const base = { ...loop.command, jump: false };
     let b: BodyState = { pos: { ...s.pos }, vel: { ...s.vel }, onGround: false, collidedHorizontally: s.collidedHorizontally, collidedVertically: s.collidedVertically, jumpTicks: 0, sprinting: s.sprinting, sneaking: base.sneak, inWater: s.inWater, inLava: s.inLava, gliding: s.gliding, boostTicks: s.boostTicks };
-    let counted = this.counted;
+    const from = this.wanted() ? this.wantedFrom() : undefined; // (Track B28)
+    let counted = from !== undefined ? Math.max(this.counted, from - s.pos.y) : this.counted;
     for (let k = 1; k <= PREDICT_TICKS; k++) {
       // the movement effects of each predicted input (Slow Falling, Levitation ... as the loop will simulate them)
       const at = s.tick + BigInt(k);

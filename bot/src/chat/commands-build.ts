@@ -45,11 +45,11 @@ import { BuildJob, buildCells, changedNote, layersNote, sectionsOf, type JobDeps
 import { columnsOf, comeDown, Keeper, waterDrop, WATER_DROP_HEALTH } from '../skills/build/descent.ts'; // Track B22
 import { waterWorks } from '../world/dimension.ts'; // Track B22
 import { melts } from '../skills/build/melt.ts'; // Track B17
-import { looseOnlyItems, materialsLine, materialsOf, reserveWithout, usable, type Materials } from '../skills/build/materials.ts';
+import { BUILD_GEAR, bucketGear, looseOnlyItems, materialsLine, materialsOf, reserveWithout, usable, type Materials } from '../skills/build/materials.ts';
 import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
 import { cannotLine, endLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll, type EndPart } from '../skills/build/reply.ts'; // Track B5
 import { BuildProgress, buildProgressFile, fileHash, loadProgress, type ProgressData } from '../skills/build/progress.ts';
-import { BuildRunner, CENTRE_OK, etaText, progressLine, SCAFFOLD_PICK, timeLine, UNBOX_MIN, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
+import { BuildRunner, CENTRE_OK, etaText, progressLine, SCAFFOLD_PICK, timeLine, UNBOX_MIN, walkwayLine, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
 import { clickable, type BlockReader } from '../skills/build/sim.ts';
 import { BUILD_USAGE, parseSpec, type SpecContext } from '../skills/build/spec.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
@@ -203,6 +203,8 @@ export interface BuildHost {
   keepMode?(): 'map' | 'on' | 'off';
   waterReady?(): boolean;
   comeDown?: JobDeps['comeDown'];
+  /** Track B28 (decision 0169): JobDeps.walkways (the buildWalkways setting). */
+  walkways?(): boolean;
   /** Track B1: a block's collision boxes by name and states (the world registry), for the planner's stands. */
   shapeOf?: (name: string, states: Readonly<Record<string, unknown>> | undefined) => readonly (readonly number[])[] | undefined;
   processes: Pick<ProcessManager, 'add' | 'stop' | 'find' | 'userProcesses'>;
@@ -420,6 +422,11 @@ export function roundLeftText(l: RoundLeft | undefined): string {
   if (!parts.length) return '';
   const open = l.open.length > 6 ? `${l.open.slice(0, 6).join(', ')} and ${l.open.length - 6} more` : l.open.join(', ');
   return `; left ${l.free} slots free for the kinds the next sections run out of${open ? ` (${open})` : ''} and a take: ${parts.join(', ')} wait for a later round`;
+}
+
+/** Track B28 (decision 0169 addendum 1): a build that exists keeps its gear, the water bucket, whatever made its kinds. */
+export function withGear(k: BuildKinds): BuildKinds {
+  return k.items.length || k.boxes.length ? { ...k, loose: [...new Set([...(k.loose ?? []), ...BUILD_GEAR])] } : k;
 }
 
 /**
@@ -919,7 +926,19 @@ export class BuildController {
    */
   private looseOnly(): string[] {
     const m = this.jobRun?.job.plan.materials ?? (this.proc && !this.proc.done ? this.proc.runner.plan.materials : undefined);
-    return m ? looseOnlyItems(m) : [];
+    return m ? [...new Set([...looseOnlyItems(m), ...BUILD_GEAR])] : []; // (Track B28: and its gear, the water bucket)
+  }
+
+  /**
+   * Track B28 (decision 0169 addendum): the build that exists comes down off its columns by water (it keeps the scaffold
+   * the build hides, or walks walkways): a round with no water bucket carried brings one (bucketGear).
+   */
+  private wantsBucket(billed?: BuildSpec): boolean {
+    // (the build billed, else the one that runs or was planned last)
+    const spec = billed ?? (this.jobRun?.job.plan ?? (this.proc && !this.proc.done ? this.proc.runner.plan : this.last))?.spec;
+    if (!spec || spec.kind === 'clear' || spec.kind === 'replace' || !this.h.scaffold()) return false;
+    const mode = this.h.keepMode?.() ?? 'off';
+    return mode === 'on' || (mode === 'map' && spec.map === true) || (this.h.walkways?.() ?? false);
   }
 
   /** Track B9: the shulker box kinds the build places, running or stopped (the room chore never fills one). */
@@ -1000,7 +1019,7 @@ export class BuildController {
   }
 
   buildKinds(): BuildKinds {
-    const k = this.storedKinds();
+    const k = withGear(this.storedKinds()); // (Track B28: and its gear)
     // Track B16 (decision 0145): a fetch build refused after its plan (`nothing fetched`, a fetch that stopped) is still
     // the owner's build until another build command or `!build stop`, or REFUSED_KEEP_MS (the owner brings what was
     // missing and runs it again): its boxes are no spares, its items never boxed, its loose-only items never stored
@@ -1146,7 +1165,9 @@ export class BuildController {
 
   /** Track B3: the options every plan is made with. */
   private planOptions(): Omit<PlanOptions, 'start'> {
-    return { scaffold: this.h.scaffold(), shapeOf: this.h.shapeOf, maxColumn: this.h.columnMax?.() ?? 6, safeEdge: SAFE_EDGE };
+    // (Track B28, decision 0169: a build not run as a job walks walkways too, with the setting on)
+    const walkways = this.h.walkways?.() ? { walkways: { water: this.h.waterReady?.() ?? false } } : {};
+    return { scaffold: this.h.scaffold(), shapeOf: this.h.shapeOf, maxColumn: this.h.columnMax?.() ?? 6, safeEdge: SAFE_EDGE, ...walkways };
   }
 
   private stackOf(item: string): number {
@@ -1227,12 +1248,15 @@ export class BuildController {
   }
 
   /** Track B2: the bill of materials of a plan against the inventory, the boxes and the home chests (Track B3: or of a round's need). */
-  billFor(plan: ScaffoldAsk, m: Materials = this.materialsFor(plan)): Bill {
+  billFor(plan: ScaffoldAsk & { spec?: BuildSpec }, m: Materials = this.materialsFor(plan)): Bill {
     const own = billNeeds(plan.materials);
     const need = new Map(own);
     // (Track B29: under the kind the round asks its scaffold as, cobblestone unless the build is short of it)
     const scaffoldKind = plan.scaffoldKind ?? 'cobblestone';
     if (m.scaffoldShort > 0) need.set(scaffoldKind, (need.get(scaffoldKind) ?? 0) + m.scaffoldShort);
+    // Track B28 (decision 0169 addendum): the water bucket is build gear: with none carried, one from the home chests
+    const home0 = this.h.bill?.()?.home();
+    for (const [k, n] of bucketGear({ wants: this.wantsBucket(plan.spec), carried: (i) => this.h.inventory.count(i), home: (i) => home0?.get(i) ?? 0 })) need.set(k, Math.max(need.get(k) ?? 0, n));
     const r = reserveWithout({ throwawayMin: this.h.throwawayMin() }, plan.scaffoldOff); // (Track B29)
     const loose = new Map<string, number>();
     const names = new Set<string>(need.keys());
@@ -1581,7 +1605,7 @@ export class BuildController {
     else line = `build ${r.plan.spec.label}: ${end.reason} at ${progressLine(r)}`;
     this.ends.push(line);
     this.h.log.info(line);
-    this.h.log.info(`build: time ${timeLine(s.time) || 'under a second each'} (${s.walks} walks, ${s.retries} retries)`); // Track B3
+    this.h.log.info(`build: time ${timeLine(s.time) || 'under a second each'} (${s.walks} walks, ${s.retries} retries)${walkwayLine(s)}`); // Track B3 (Track B28: the walkways)
     // Track B5: the lists in full for `!build more` when the line names only some
     const said = fitLines([line]);
     if (said.cut || endCut || skips.length > 3 || wrongs.length > 3 || (r.plan.refused?.length ?? 0) > 3 || kinds.length > MISSING_KINDS) {
@@ -2866,6 +2890,7 @@ export class BuildController {
       ...(this.h.keepMode ? { keepMode: () => this.h.keepMode!() } : {}),
       ...(this.h.waterReady ? { waterReady: () => this.h.waterReady!() } : {}),
       ...(this.h.comeDown ? { comeDown: this.h.comeDown } : {}),
+      ...(this.h.walkways ? { walkways: () => this.h.walkways!() } : {}), // Track B28
       // decision 0154 addendum: the food step between two steps (a food round, a stop before starving to death)
       ...(this.h.food ? { food: () => (this.jobRun ? this.foodStep(this.jobRun, this.jobRun.job.plan.spec.label) : undefined) } : {}),
       log: this.h.log,
@@ -3550,8 +3575,14 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     if (home && me && Math.hypot(me.x - home.x, me.y - home.y, me.z - home.z) <= home.r + 2) return 'inside the base';
     return undefined;
   };
-  const dropWater = (land: Cell, cancelled: () => boolean) =>
-    waterDrop(
+  const dropWater = async (land: Cell, cancelled: () => boolean) => {
+    // Track B28 (decision 0169 addendum 2): the server's corrections while the body drops (no end on a stand it denies)
+    let fix: { y: number; onGround: boolean; count: number } | undefined;
+    const offFix = mob.loop.onEvent((e) => {
+      if (e.kind === 'correction') fix = { y: e.server.y, onGround: e.onGround, count: e.count };
+    });
+    try {
+      return await waterDrop(
       {
         position: () => mob.position(),
         onGround: () => mob.loop.state.onGround,
@@ -3564,14 +3595,22 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
           if (i >= 9 && (await survivalKitOf(d.task)?.hotbar(i)) === undefined) return 'the water bucket did not go into the hotbar';
           return falls.bucketSlot() >= 0 ? true : 'no water bucket in the hotbar';
         },
-        want: (on) => (falls.wanted = on ? () => true : () => false),
+        want: (on, from) => {
+          falls.wanted = on ? () => true : () => false;
+          falls.wantedFrom = on && from !== undefined ? () => from : () => undefined; // (Track B28)
+        },
+        fix: () => fix,
         clutching: () => falls.busy,
         health: () => world.self.health,
         log,
       },
       land,
       cancelled,
-    );
+      );
+    } finally {
+      offFix();
+    }
+  };
   const runnerDeps: RunnerDeps = {
     blockAt: (p) => world.blockAt(p),
     position: () => mob.position(),
@@ -3626,9 +3665,16 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     },
     waterDrop: dropWater, // Track B22
     canWaterDrop,
+    // Track B28 (decision 0169): the body's keys on a walkway (whole keys, the sneak held: walkway.ts)
+    walkMove: { position: () => mob.position(), onGround: () => mob.loop.state.onGround, waitTicks: (n) => mob.loop.waitTicks(n), move: (c) => mob.loop.setCommand(c), log },
     bucketUp: async () => {
       const i = bucketSlot();
       if (i >= 9 && waterReady()) await survivalKitOf(d.task)?.hotbar(i);
+    },
+    // Track B28 (decision 0169 addendum 3): on a walkway any fall is the clutch's (a knock off it)
+    clutchWanted: (on) => {
+      falls.wanted = on ? () => true : () => false;
+      falls.wantedFrom = () => undefined;
     },
     // Track B26: onto the middle of the column, sneaking (on a column top a step past its edge is a fall)
     centre: async (cell) => {
@@ -3747,6 +3793,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     // Track B22 (decision 0160): the scaffold the build hides stays (buildScaffoldKeep); the way down before a walk
     keepMode: () => d.settings.get('buildScaffoldKeep') as 'map' | 'on' | 'off',
     waterReady,
+    walkways: () => d.settings.get('buildWalkways') === true, // Track B28 (decision 0169)
     comeDown: (o) =>
       comeDown(
         {

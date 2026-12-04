@@ -73,6 +73,27 @@ export function looseOnlyItems(materials: Readonly<Record<string, number>>): str
 }
 
 /**
+ * Track B28 (decision 0169 addendum): the gear of a build that exists (running, paused, stopped or resumable), carried
+ * loose like the items above: the water bucket of the water descent off a column or a walkway (descent.ts), and an
+ * empty one to fill. The unload never stores them and a round never parks them (a live map art's `!get` unloaded the
+ * bucket at home and the build dug every kept column down the long way for 9 hours).
+ */
+export const BUILD_GEAR: readonly string[] = ['water_bucket', 'bucket'];
+
+/**
+ * Track B28 (decision 0169 addendum): what a round brings of the build's bucket when the build comes down by water
+ * (`wants`) and carries no water bucket: a full one from the home chests, else an empty one from there to fill when
+ * none is carried; nothing when home has neither (the columns are dug down as before, no stop).
+ */
+export function bucketGear(o: { wants: boolean; carried: (item: string) => number; home: (item: string) => number }): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!o.wants || o.carried('water_bucket') > 0) return out;
+  if (o.home('water_bucket') > 0) out.set('water_bucket', 1);
+  else if (o.carried('bucket') <= 0 && o.home('bucket') > 0) out.set('bucket', 1);
+  return out;
+}
+
+/**
  * The bill of a plan's materials against the inventory and the boxes. Track B29 (decision 0167 addendum 4): `off`, the
  * throwaway kinds the build is short of (BuildJob.scaffoldKinds): their blocks are no scaffold, so the scaffold short
  * does not count them.

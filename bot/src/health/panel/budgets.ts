@@ -60,9 +60,9 @@ export const PANEL_BUDGETS = {
    * Discord list with its Add took it from 190 351 to 193 517 on the same fixture: raised to 194 500.
    * Decision 0165 addendum's `recover` and `recoverTeleport` rows took it to 195 756 on the same fixture: raised to
    * 196 500. The vitals' words (`self.healthWord`, `self.foodWord`) and the danger alert (`danger`) in the embedded
-   * state add 52 bytes, within it.
+   * state add 52 bytes, within it. Decision 0169's `buildWalkways` row took it to 197 094: raised to 197 500.
    */
-  html: 196_500,
+  html: 197_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -100,9 +100,9 @@ export const PANEL_BUDGETS = {
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
    * to 24 253: raised from 24 200. The vitals' words and the danger
-   * alert add 52 bytes, within it.
+   * alert add 52 bytes, within it. Decision 0169's `buildWalkways` row took it to 24 425: raised from 24 400.
    */
-  snapshot: 24_400,
+  snapshot: 24_500,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
   delta: 4_000,
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */
