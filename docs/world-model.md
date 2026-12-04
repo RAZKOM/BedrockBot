@@ -31,7 +31,8 @@ world.checksum(a, b);                                       // same rule as trut
 | `version-shims/` | one module per game version (`1.26.51.ts`, `1.26.60.ts`) plus `index.ts` (`shimFor`, `SHIMS`) and `palette.ts` (loads `bot/data/block-palette/<version>.json`, `fastBlockHash`, shape donors) |
 | `subchunk.ts` | own network subchunk decoder (`decodeSubChunk`) and the in-memory `Section` / `Layer` format |
 | `chunks.ts` | `ChunkStore`: `level_chunk`, batched `subchunk_request`, `subchunk` decode, column cache, unload by distance |
-| `updates.ts` | `BlockUpdates`: `update_block`, `update_subchunk_blocks`, `block_entity_data`, `onBlockUpdate` |
+| `updates.ts` | `BlockUpdates`: `update_block`, `update_block_synced` (falling blocks), `update_subchunk_blocks`, `block_entity_data`, `onBlockUpdate` |
+| `repair.ts` | `BlockRepair`: the sections round the body asked for again when the server's corrections say the model is wrong there ("Blocks the server says are wrong") |
 | `entities.ts` | `EntityTracker`: players, mobs, item drops |
 | `inventory.ts` | `Inventory`: windows, hotbar selection |
 | `find.ts` | `BlockFinder`: `find()` with a per-section index for `log`, `leaves`, `chest` |
@@ -52,7 +53,7 @@ level_chunk (sub_chunk_count 0, highest_subchunk_count N)
              up to 8 columns per packet, at most 48 columns in flight, closest first, retry after 5 s
 subchunk { origin, entries[] } ─> per entry: success (decode) | success_all_air | y_index_out_of_bounds (air)
                                    | chunk_not_found (drop column); column loaded when nothing is pending
-update_block / update_subchunk_blocks ─> Section.set + onBlockUpdate (layer 0)
+update_block / update_block_synced / update_subchunk_blocks ─> Section.set + onBlockUpdate (layer 0)
 block_entity_data ─> column.blockEntities
 add_player / add_entity / add_item_entity / move_entity_delta / move_entity / move_player (others)
   / set_entity_motion / remove_entity (by unique id) / take_item_entity ─> entities
@@ -68,6 +69,40 @@ Measured on bds-world (flat world, view distance 10): the server sends 369 colum
 them in 55 `subchunk_request` packets and has radius 4 loaded about 150 ms after spawn and all 369
 within about 3 s. Block updates reach the model 30 to 61 ms after the truth pack's reply line (both
 are sent in the same server tick; the reply happens to arrive first).
+
+## Blocks the server says are wrong
+
+Decision [0092](decisions/0092-packets-the-bot-cannot-read.md) "Addendum (2026-12-04): blocks the model did not
+apply". Two rules keep the model's blocks equal to the server's where the body walks.
+
+**Falling blocks.** BDS moves a falling block (measured with gravel) with `update_block_synced`, never with
+`update_block`: one packet for the cell it leaves (air) and one for the cell it lands in (the block), both
+with the falling entity's id (BDS 1.26.60.6 marks them `create` and `destroy`). The model applies both like an
+`update_block` (`BlockUpdates.handleUpdateBlockSynced`). Without them it kept every gravel where it hung and air where
+it lay: the cells over a dug cell, a column whose support a command removed, a mine face whose top fell in
+(e2e `world-falling.test.ts`).
+
+**Repair from corrections.** The server corrects the predicted body (`correct_player_move_prediction`) when its own
+simulation put the body elsewhere. A run of corrections at about one spot means the model's blocks there are wrong:
+the prediction fell into a cell the server holds full, or walked into one the server keeps free. `BlockRepair`
+(`World.repair`):
+
+1. `REPAIR_RUN` (4) corrections in a row, each within `REPAIR_GAP_MS` (2.5 s) of the one before and within
+   `REPAIR_NEAR_XZ` (1) / `REPAIR_NEAR_Y` (1.5) blocks of the run's first, ask the server for the sections that hold
+   any cell within `REPAIR_RADIUS` (8) blocks of the body: one `subchunk_request` a column (`ChunkStore.refresh`),
+   which the server answers as for a new column. Corrections that move (a fall the prediction did not simulate over
+   unloaded world, a knock-back, a walk corrected along its way) never form a run.
+2. A walk with no standable node where the body stands asks too (`ask`; the navigator, once a goto, before it counts
+   a failure: [dev/pathfinding.md](dev/pathfinding.md) "A walk the server holds in place").
+3. The answer replaces the sections as any answer does (the navigator drops its caches and plans again). One line
+   says what changed: `world: the server put me back at X,Y,Z 4 times in a row; I asked the server for the blocks round
+   me again: 2 blocks were not what I had (gravel at ... where I had air; ...)`, or `they were what I had`, or
+   `no answer in 3.0 s` (WARN).
+4. At most one ask in `REPAIR_MIN_GAP_MS` (5 s); an answer that changed nothing keeps that spot quiet for
+   `REPAIR_QUIET_MS` (30 s): the cause is not the blocks there.
+
+`World.repair.stats` counts runs, asks, answers and changed cells; `World.repair.enabled = false` and
+`World.updates.applySynced = false` are the behaviour before (the e2e's `before` cases), not settings.
 
 ## Decode path
 
@@ -255,12 +290,14 @@ look through this rule) or one that judges none (and why); a new chore fails it 
 |---|---|
 | `test/unit/world/registry.test.ts` | known hashes (air, bedrock, dirt, grass_block, oak_log, stone, read from the capture) resolve; `blockHash` equals prismarine; oak_log round trip; either packet order; unknown-id counting |
 | `test/unit/world/subchunk.test.ts` | every bits-per-block width, 0-bit negative ids, two layers, v8/v9, block entity NBT, malformed input, and agreement with prismarine-chunk on every recorded subchunk |
-| `test/unit/world/chunks.test.ts` | request batching and cap, results, retry, unload, registry deferral, dimension change, legacy payloads, updates, block entities, checksum |
+| `test/unit/world/chunks.test.ts` | request batching and cap, results, retry, unload, registry deferral, dimension change, legacy payloads, updates (falling blocks too), block entities, checksum |
+| `test/unit/world/repair.test.ts` | a run of corrections at one spot asks the sections round it again and the answer replaces them, with the log line; moving corrections, slow runs, a quiet spot, no answer, `ask` |
 | `test/unit/world/entities-inventory.test.ts` | entity add/move/remove (both move_entity_delta shapes), self state, corrections, inventory packets |
 | `test/unit/world/find.test.ts` | class index vs full scan, index maintenance, perf (102 400-block scan median about 1 ms, budget 5 ms) |
 | `test/unit/world/world-replay.test.ts` | replays `fixtures/<FIXTURE_VERSION>/world-chunks.jsonl.gz` (default 1.26.60; `FIXTURE_VERSION=1.26.51` for the old one) offline and compares the model with every truth reply recorded inside it |
 | `test/e2e/world-chunks.test.ts` | flat layers in every column within 48 blocks; 200 random positions (and all 20 000 blocks of 5 random 20 x 10 x 20 boxes) vs `truth:blocks`, 100 % |
 | `test/e2e/world-updates.test.ts` | 20 `truth:set` blocks seen within 2 ticks, chest block entities, 5 x 5 x 5 `truth:fill`, model checksum = `truth:checksum` |
+| `test/e2e/world-falling.test.ts` | gravel columns opened by a command, dug from below and from a face: the model against `truth:blocks` after each fall; `FALL_BEFORE=1` the model as it was, and a section asked again |
 | `test/e2e/world-entities.test.ts` | `truth:spawnitem` drop within 0.5 blocks of truth, then resting and removal; `truth:give` matches `truth:inv` slot for slot |
 | `test/e2e/world-record.test.ts` | opt-in (`WORLD_RECORD=1`): re-records the fixture |
 

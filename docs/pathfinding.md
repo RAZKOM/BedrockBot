@@ -160,6 +160,7 @@ none)`: the bot is within 8 blocks of the spot, as near as it can get, and says 
 | You see | What it means, and what to do |
 |---|---|
 | `goto: timeout` | the bot got no nearer for too long: 1 hour for `!goto`, 5 minutes for a walk with no time of its own. The clock starts again each time it gets a block nearer (up to 20 times in all). The supervisor's watchdog ends a walk that gets nowhere sooner. Walk it part of the way, or pick a nearer spot |
+| `goto: corrected (the server held me at X,Y,Z: 20 corrections in a row ...)` | the server kept putting the bot back on one spot: the bot asks the server for the blocks round it and plans again on them first; this answer means that did not free it. After 3 such walks from one spot the next ones end at once (`every walk from X,Y,Z has failed the same way ...`) for a minute, or until a block near it changes: free it (dig or place round it), or move it with `/tp` |
 | `goto: blacklisted` | a work goal (a log, a chest, an ore) that failed 3 times is skipped for 5 minutes. `!goto`, going home and the night shelter are never skipped this way |
 | `trapped in water: no swim exit and no step to dig (stone: no tool breaks it in time ...)` | a pool whose rim is too high to swim out of and too hard to dig by hand: give the bot a pickaxe (a wooden one digs stone out of water), or dig a step for it. It never digs built blocks (`stone_bricks: protected or built`) or in the base |
 | `no waypoint "x" (!wp list)` | no waypoint by that name: `!wp list` shows them |

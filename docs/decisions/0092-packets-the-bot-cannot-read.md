@@ -56,6 +56,33 @@ which both readings take as nothing.
 - The Realm answered `inventory_mismatch` (86 and 103 ms), so the resync works there as on BDS.
 - The Realm sends `*` as start_game's `game_version`.
 
+## Addendum (2026-12-04): blocks the model did not apply
+
+A packet the bot does not listen to does the same harm as one it cannot read. On the Realm (2026-12-03) a mine with
+a netherite pickaxe dug under gravel; the model kept the gravel where it had hung and air where it had landed. From
+then on the prediction fell into a cell the server held full and the server put the body back every 6 ticks: 13 115
+corrections in about 90 minutes, all `replayed 0`, and every walk from there failed until a restart loaded the
+chunks again (no correction after it).
+
+5. **Falling blocks are applied.** BDS sends a falling block's moves (measured with gravel) as `update_block_synced`
+   (the cell it leaves becomes air, the cell it lands in the block, each with the falling entity's id), never as
+   `update_block`. The world model did not read it. `BlockUpdates.handleUpdateBlockSynced` applies them as an
+   `update_block`.
+6. **The server's corrections repair the blocks round the body.** Whatever the cause (a packet like this one, a
+   packet lost, a prediction of a break the server did not make), a run of corrections at one spot proves the model
+   wrong there. `BlockRepair` (world/repair.ts): 4 corrections in a row within 1 block (1.5 up or down) and 2.5 s of
+   each other, or a walk with no standable node where the body stands, ask the server again for the sections within 8
+   blocks of the body (`subchunk_request` for columns already loaded; BDS answers it as for a new column), the answer
+   replaces them, and one line says which blocks were not what the model had. At most one ask in 5 s; an answer that
+   changed nothing keeps that spot quiet for 30 s. Corrections that move never ask: after a teleport over unloaded
+   world the prediction held the body while the server let it fall (RC3, 4 corrections, each lower), the model was
+   missing there, not wrong, and the replay followed as soon as the chunks came.
+7. **No setting.** Turning either off gains nothing; the e2e's before cases switch them off in code
+   (`BlockUpdates.applySynced`, `BlockRepair.enabled`).
+
+The walks that ran into such a spot get bounds of their own: decision 0072, "Addendum: a walk the server holds in
+place (2026-12-04)".
+
 ## Measured
 
 - **The Realm (2026-11-16, three cases)**: the read error came 0 to 160 ms after the bot asked to swap two shulker
@@ -72,3 +99,14 @@ which both readings take as nothing.
   "refused (timeout)" after 2.2 s and the model still disagreed with the server 6 s later; with it the swap was ok in
   473 ms (RakNet) and 303 ms (NetherNet), and the model matched the server 657 ms and 499 ms after the request. BDS
   answers the `inventory_mismatch` request within one tick (90 ms on RakNet, 64 ms on NetherNet).
+- **Falling blocks** (e2e `world-falling`, BDS 1.26.60.6 with a netherite pickaxe and shovel, gravel over stone): every
+  fall came as `update_block_synced` only (8 packets for a column of 4: 4 cells left, 4 landings; 4 `add_entity`
+  falling blocks), none as `update_block`. The model against `truth:blocks` 60 ticks after each step, before -> after:
+  a column whose stone a command removed 2 -> 0 cells wrong, a column dug from below 5 -> 0, the landed gravel dug
+  again 3 -> 0, a face of 3 columns dug from beside 11 -> 0. A section asked again for a loaded column was answered
+  at once and left 0 cells wrong (the `before` cases, 2 of 2).
+- **The repair from corrections** (e2e `nav-falling`, the fall not applied, the repair on): a body teleported onto a
+  gravel that fell into a hole under it got 5 corrections, one ask, the model right after it, and its goto arrived
+  with 0 corrections (before: 15 corrections and the model still wrong after the goto); a walk into a gravel column
+  that fell across its way got 5 corrections and arrived in 118 and 123 ticks (before: `timeout` after 639 and 643
+  ticks, 94 plans, 101 corrections, 6 cells wrong); with the fall applied, 95 ticks and 0 corrections (2 runs each).

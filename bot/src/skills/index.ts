@@ -201,9 +201,13 @@ export class BotSkills implements Skills {
             };
           }
         : undefined;
+    // the blocks round the body asked again when the server's corrections or a walk with no place to stand say the model
+    // is wrong there (world/repair.ts)
+    const repair = (opts.world as { repair?: { ask(p: Vec3, why: string): boolean; onRepaired(fn: (r: { changed: number }) => void): () => void } }).repair;
+    const repairHooks = repair ? { repair: (p: Vec3, why: string) => repair.ask(p, why), onRepaired: (fn: (changed: number) => void) => repair.onRepaired((r) => fn(r.changed)) } : {};
     this.nav = new Navigator(
       this.loop,
-      { source, onBlockUpdate: (fn) => opts.world.onBlockUpdate(fn), ...(onSection ? { onSection } : {}) },
+      { source, onBlockUpdate: (fn) => opts.world.onBlockUpdate(fn), ...(onSection ? { onSection } : {}), ...repairHooks },
       {
         ...opts,
         logger: this.log,

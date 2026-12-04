@@ -87,6 +87,15 @@ export interface UpdateBlock {
   layer: number;
 }
 
+/**
+ * a falling block leaving its cell (air) or landing (the block), with the falling entity's id: BDS 1.26.60 sends this,
+ * never update_block, for falling gravel (measured: transition `create` for the cell left, `destroy` for the landing).
+ */
+export interface UpdateBlockSynced extends UpdateBlock {
+  entity_unique_id?: bigint | number;
+  transition_type?: string | number;
+}
+
 export interface BlockUpdateEntry {
   position: PVec3;
   runtime_id: number;
