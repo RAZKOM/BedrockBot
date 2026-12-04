@@ -963,3 +963,62 @@ describe('the goals cross the thread boundary', () => {
     expect(structuredClone(g)).toEqual(g);
   });
 });
+
+describe('MineTask: the climb back up after a run that went down walks the run\'s own way first (trail.ts)', () => {
+  /** The harness with each goto noting the cells the body passed (the loop's trail notes, wire.ts), a cell at a time. */
+  function walkedHarness(t: { trail: MineTask['trail'] } | undefined, h: H): void {
+    const sk = h.deps.skills;
+    h.deps = {
+      ...h.deps,
+      skills: {
+        ...h.deps.skills,
+        goto: async (g, o) => {
+          const a = feetOf(h.pos);
+          const r = await sk.goto(g, o);
+          const b = feetOf(h.pos);
+          const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z));
+          for (let i = 0; i <= n; i++) t?.trail.note({ x: a.x + Math.round(((b.x - a.x) * i) / Math.max(1, n)) + 0.5, y: a.y + Math.round(((b.y - a.y) * i) / Math.max(1, n)), z: a.z + Math.round(((b.z - a.z) * i) / Math.max(1, n)) + 0.5 });
+          return r;
+        },
+      },
+    };
+  }
+
+  it('an ore 20 under the floor 20 off: back up to where the run left the surface along the trail, the legs digging nothing', async () => {
+    const w = new World();
+    w.load({ x: 20, y: -20, z: 0 }, 'iron_ore');
+    const h = harness(w);
+    const ref: { trail: MineTask['trail'] } = { trail: undefined as never };
+    walkedHarness(ref, h);
+    const t = new MineTask(h.deps);
+    ref.trail = t.trail;
+    expect(await t.start({ block: 'iron_ore', count: 1 })).toBe('done');
+    const climb = t.stats.tunnels.at(-1)!;
+    expect(climb).toMatchObject({ mode: 'climb', target: { x: 0, y: 0, z: 0 }, ok: true });
+    expect(climb.legs).toBeGreaterThanOrEqual(1);
+    expect(h.calls.at(-1)).toBe('goto block'); // the last leg: a walk with no dig, no place
+    expect(feetOf(h.pos)).toEqual({ x: 0, y: 0, z: 0 });
+  });
+
+  it('no trail (nothing noted), or a mine dug round the body (an ore 6 under): the climb as before (climbTo), no legs', async () => {
+    const w = new World();
+    w.load({ x: 6, y: -6, z: 0 }, 'iron_ore');
+    const h = harness(w);
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'iron_ore', count: 1 })).toBe('done');
+    const climb = t.stats.tunnels.at(-1)!;
+    expect(climb).toMatchObject({ mode: 'climb', target: { x: 0, y: 0, z: 0 }, ok: true });
+    expect(climb.legs).toBeUndefined();
+    const w2 = new World();
+    w2.load({ x: 6, y: -6, z: 0 }, 'iron_ore');
+    const h2 = harness(w2);
+    const ref: { trail: MineTask['trail'] } = { trail: undefined as never };
+    walkedHarness(ref, h2);
+    const t2 = new MineTask(h2.deps);
+    ref.trail = t2.trail;
+    expect(await t2.start({ block: 'iron_ore', count: 1 })).toBe('done');
+    expect(t2.trail.size).toBeGreaterThan(1);
+    expect(t2.stats.tunnels.at(-1)).toMatchObject({ mode: 'climb', ok: true });
+    expect(t2.stats.tunnels.at(-1)!.legs).toBeUndefined();
+  });
+});

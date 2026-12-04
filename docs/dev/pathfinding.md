@@ -1770,8 +1770,9 @@ the pillar walk carry `maxWay` = `climbWay(from, top)`, the near bound plus `CLI
 height (a pillar's jump and place is about 5.3 blocks of walking). The bound also cuts the dig way's levels inside that
 first walk (a dug block is priced far above a walked one), which before dug the few steps out of a shallow pit; so a
 staircase of at most `DIG_WAY_MAX_BLOCKS` goes before the pillar, as that dig way did, and a climb does not spend the
-throwaway blocks a job mined where a short staircase would do. A longer staircase comes after the pillar. Measured on bds-dig (the mine e2e's
-`realm` case): the walk up out of the pit before the staircase 1.22 to 1.29 M nodes and 17 to 20 s, after 27 000
+throwaway blocks a job mined where a short staircase would do. A longer staircase comes after the pillar, except in a
+job whose own drops are throwaway blocks (the miner's `pillarLast`: any staircase first). Measured on bds-dig (the mine
+e2e's `realm` case): the walk up out of the pit before the staircase 1.22 to 1.29 M nodes and 17 to 20 s, after 27 000
 nodes and 0.5 to 0.7 s, with the same answer.
 
 **A goal only a placed block reaches** (decision 0072 "Addendum: a goal only a placed block reaches"). A goto that may

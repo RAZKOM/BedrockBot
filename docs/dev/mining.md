@@ -38,6 +38,7 @@ and the other way round: they exclude each other.
 | `bot/src/tasks/process/mine.ts` | `MineProcess` |
 | `bot/src/chat/commands-farm.ts` | `!mine` (with `!farm`), `registerFarmCommands` (called from tasks/registry.ts), the passive ore scan |
 | `bot/src/skills/mine/tunnel.ts` | `planTunnel` (the direct tunnel / shaft plan on the world model), `shaftRule`, `shaftHazard` (the hazard half of `shaftRule`, shared with mode `baritone`), `chooseTunnel`, `clearStep` (the step primitive, also branch mining's), `runTunnel`, `stairStep` / `flatStep` / `shaftStep`, `climbTo`; `tunnelCell` (the cell view from the shared rule set, nav/baritone/helper.ts) |
+| `bot/src/skills/mine/trail.ts` | `Trail` (the feet cells a mining job stood in, linked in order; `way`), `legs`, `walkTrail` / `trailGoto` (the walk back a leg at a time: "The way back walks the mine's own way") |
 | `bot/src/skills/mine/vein.ts` | `veinFrom` (18-connected flood fill of one ore kind), `oreKind`, `veinCentre` / `veinRadius` |
 | `bot/src/skills/collect/sweep.ts` | `sweepItems` (the floor sweep: one entity scan when nothing is near), `isWoodDrop`, `isFoodDrop` |
 | `miner.ts` `jobDropNames` / `isJobDrop` | what a job's sweeps and hole walks pick up: the ore drops (`isMineDrop`) plus the job's own block kinds and what they drop (`BLOCK_DROPS`: stone to cobblestone, gravel to gravel and flint, grass to dirt ...). Ore drops alone left every sand item of `!get sand 256` on the floor |
@@ -238,7 +239,12 @@ ms in the cave).
   a pillar with throwaway blocks (the navigator's pillar-up moves). A staircase of at most 12 dug blocks (the dig
   way's `DIG_WAY_MAX_BLOCKS`) goes before the pillar: it adds the blocks it digs, where a pillar spends blocks the job
   may have mined for (a `!get cobblestone 20` ended with 19 when its climb out of a 3-deep pit pillared once). A longer
-  one goes after it (out of a 10-deep shaft the pillar took 6.1 s, a staircase of 24 blocks 21.6 s). Every cell it
+  one goes after it (out of a 10-deep shaft the pillar took 6.1 s, a staircase of 24 blocks 21.6 s), except in a job
+  whose own drops are throwaway blocks (`pillarSpendsJob`: stone, cobblestone, dirt, deepslate ...): there a staircase
+  of any length goes first and the pillar only when none gets there (`climbTo`'s `pillarLast`; a `!get cobblestone 64`
+  said done with 59 to 61 when the climb after its last block pillared). The staircase plan is greedy, a step at a
+  time: in a hollow the job dug round the body it may find no step up (`no floor at ...`), and then the pillar still
+  spends the job's blocks (2 of 5 benchmark runs ended 60 and 61). Every cell it
   digs is under the same rules as a walk's: the base, a build's placed and kept cells, and the navigator's kept cells
   (a quarry's treads). This is `returnUp`.
 - **One primitive**: `clearStep` digs the direct tunnels and branch mining's staircase and tunnels
@@ -452,7 +458,7 @@ Absolute coordinates, so it continues after the miner walked off to an ore, a pa
 | ore in the way | a layout cell holding the asked ore is left to the miner once (the step returns, the scan finds it in the tunnel wall, the loop mines and collects it); still there the next time: dug as a tunnel block |
 | torches | `allowPlace` on and torches carried: one on the floor of the cell just left, every 8 blocks of tunnel |
 | stop | n mined (the miner), `mineTunnelLen` tunnel blocks (main + branches) at the Y without a find, health below 10, no pickaxe, blocked |
-| end | a run that ended by itself (not `!stop` / `!mine stop`) walks back to the staircase's top (`walking back to the surface`, a user process through the PvE walk, so trip readiness applies) and then home when a home point is set |
+| end | a run that ended by itself (not `!stop` / `!mine stop`) walks back to the staircase's top (`walking back to the surface`, a user process through the PvE walk, so trip readiness applies) along the run's own way ("The way back walks the mine's own way") and then home when a home point is set |
 
 ### A blocked staircase backs up and turns
 
@@ -469,6 +475,52 @@ in the new direction, and the steps below it stay as a dead end. A step tried on
 (`detoursTried`). After `DETOURS` (6) detours in one run, a tip blocked all three ways ends the run as before:
 `staircase blocked at x y z after 6 detour(s)`. The dig rules are the same for every step, so a detour never digs next
 to water or lava, nor under gravel.
+
+### The way back walks the mine's own way
+
+A mine's walk back to where it began (the branch run's `walking back to the surface`, the miner's `returnUp` after a run
+that went down) used to be one goto to that cell. The way there is long: up the staircase, back through the miner's
+own cuts and the caves it walked, with drops it took that no walk climbs back. As one goto the planner did not find it
+within its budget and the long dig search dug a new way through the rock (decision 0127 "Addendum: the way back walks
+the mine's own way").
+
+So a mining job records its way (`skills/mine/trail.ts` `Trail`, fed every tick by `wire.ts` while the job runs,
+pre-emptions and trips home included): each feet cell the body stood in (on the ground or in water), linked to the cell
+stood in before it (not across a move of more than `TRAIL_LINK_MAX` 6 blocks: a teleport, a respawn). The walk back
+(`walkTrail`) finds the cheapest way along those cells from the body to the goal (Dijkstra over the steps stood in and
+the trail cells touching each other; a climb of more than one block is priced as the dig it needs; a cell no body can
+stand in now `NO_STAND_PRICE`, 4, more) and walks it in legs of `LEG_CELLS` (16) cells, each to a cell the body stood in
+and can stand in now (`stand`: its two cells open and a floor under them). A cell that fails it is passed over to the
+first one after it along the way that passes: a shaft dug straight down has no waypoint in it, since the body stood in
+each of its cells and dug that cell's floor next (on the benchmark the first leg into such a shaft asked for a cell in
+its air; the goto ended `not standable` and the climb spent 30 s on the ladder before the walk fell back). The price is
+for a staircase: on each step the body also stood at the step's edge, its centre over the step below while its box
+still rested on the upper one, so the trail holds a second chain of cells one above each step, with no floor. A way up
+along those edges costs what the way up the steps does; on the benchmark the way took the edges, every cell of it was
+passed over and one leg took 80 steps of the staircase at once (874 ticks of its 1 200). The log line of the way says
+the stretches passed over (`N cells no body stands in now: ...`). A leg is first a walk that digs and places nothing, bounded as the
+climb's walk is (`climbWay`, decision 0072 point 72), so its search is small and ends at once when no plain way is
+there. Where the body took a one-way move on the way down (a fall of 2 or 3, a shaft dug straight down, a descent whose
+head room for the climb back was never dug), that walk finds nothing and the leg is climbed instead: the miner's
+`climbTo` to the leg's end (its bounded walk, a short staircase, the pillar), and on the branch run's walk the same walk
+with the caller's own options and a pillar allowed for that leg only (`climbPlace`: `allowPlace` on, so the planner
+pillars back up the shaft's own column with the blocks the run dug instead of digging a staircase beside it; a goal
+that near takes the short dig steps of point 71). The branch run's walk (chat/commands-explore.ts, `trailGoto`) makes each leg a PvE walk of its own
+(`pve.walk`, the walk a trip takes: the flight layer wraps it, and a leg 16 cells long is far under any flight's
+distance, so it walks); the miner's climb (`returnUp`, before `climbTo` to the top) takes the miner's own goto. A wrapper
+around the walk's mover would not do: the flight layer replaces `pve.walk` with its own function, which walks with the
+controller's mover.
+
+The trail is for a long way back only. A goal nearer than `TRAIL_MIN_DIST` (24 blocks, straight) is left to the climb and
+the plain walk, whose bounded searches find a near way (a mine dug round the body, a vein a few shafts deep: walked
+back cell by cell it took longer than the climb straight up). So is a trail way longer than `TRAIL_DETOUR` (2) times the
+straight distance, one that winds back and forth through a mine's own cuts. A body off the trail by more than
+`TRAIL_ENTRY_R` (4) blocks, a goal off it, a trail with no way between them, or a leg that fails ends the trail walk; the
+walk goes on from where the body stands as before (one goto, the climb's walk, pillar and staircase). Each reason the
+trail is not taken is logged (`the way back: not along the mine's own way (N cells): ...`). In the miner a pause or
+pre-emption ends it like a goto (`interrupted`); taken up again, the way is found again from where the body stands. On
+the branch run's walk a leg is a process of its own: a pre-emption pauses that leg and it goes on after, a `!stop` ends
+the walk back. `!quarry` walks its own treads already (`walkStairs`) and is unchanged.
 
 ## Where a run leaves the body
 

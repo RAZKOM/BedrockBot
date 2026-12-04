@@ -21,7 +21,7 @@
 //   drops      an ore's drop the miner's collect left in its hole (a hole in a 1-wide tunnel wall is
 //              no cell to stand in): the bot walks into the hole cell (the planner digs the head room)
 //   end        the host walks back to the surface (the staircase's top) and home (`returnUp`), through
-//              the holes whose drops are still there
+//              the holes whose drops are still there, along the run's own way (the task's trail, trail.ts)
 //
 // The layout lives in absolute coordinates, so the run picks up where it was after the miner walked
 // off to an ore, after a pre-emption (guard, flee, night, the stash step) or a `!pause`.
@@ -32,6 +32,7 @@ import type { Goal } from '../nav/goals.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { MineState } from './miner.ts';
+import type { Trail } from './trail.ts';
 import { clearStep, flatStep, stairStep, type Dir, type Step } from './tunnel.ts'; // one step primitive for the staircase and the direct tunnels
 
 export { flatStep, stairStep, type Dir, type Step } from './tunnel.ts';
@@ -206,8 +207,8 @@ export interface BranchHost {
   yaw?(): number | undefined;
   /** A chat line (the run's own summary at the end). */
   say?(msg: string): void;
-  /** Walk back to the surface (the staircase's top) and home, after the run ended by itself. */
-  returnUp?(start: Vec3, why: string, pickups: readonly Vec3[]): void;
+  /** Walk back to the surface (the staircase's top) and home, after the run ended by itself; along the run's own way (the task's trail, trail.ts) when it has one. */
+  returnUp?(start: Vec3, why: string, pickups: readonly Vec3[], trail?: Trail): void;
   /** Item entities within `r` blocks of the centre of cell p (drops left in an ore's hole). */
   itemsNear?(p: Vec3, r: number): number;
   /** the base around home (`protectRadius`; the navigator's break rules): a run never starts its staircase inside it. */
@@ -225,6 +226,8 @@ export interface BranchTask {
   readonly running: boolean;
   readonly isPaused: boolean;
   onDone(fn: (s: MineState) => void): () => void;
+  /** the cells the run's feet stood in (the way back). */
+  readonly trail?: Trail;
 }
 
 export type BranchPhase = 'stairs' | 'main' | 'branch' | 'back' | 'done';
@@ -828,5 +831,5 @@ function onRunEnd(h: BranchHost, run: BranchRun, task: BranchTask, state: MineSt
   if (state === 'stopped') return; // !stop / !mine stop: the owner decides where the bot goes
   h.say?.(line);
   const pos = h.position();
-  if (s.dug > 0 && (!pos || !same({ x: Math.floor(pos.x), y: Math.floor(pos.y + 1e-6), z: Math.floor(pos.z) }, s.start))) h.returnUp?.(s.start, s.end ?? state, run.leftDrops());
+  if (s.dug > 0 && (!pos || !same({ x: Math.floor(pos.x), y: Math.floor(pos.y + 1e-6), z: Math.floor(pos.z) }, s.start))) h.returnUp?.(s.start, s.end ?? state, run.leftDrops(), task.trail);
 }

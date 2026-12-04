@@ -539,6 +539,36 @@ describe('climbTo: the walks that dig nothing are bounded (docs/dev/pathfinding.
     expect(pillar.allowBreak).toBe(false);
     expect(pillar.maxWay).toBe(climbWay({ x: 0.5, y: -3, z: 0.5 }, top));
   });
+
+  it("pillarLast (the job's own drops are throwaway blocks): the long staircase before the pillar, none spent; the pillar only when no staircase gets there", async () => {
+    const pit = { x: 0, y: -10, z: 0 };
+    const top = { x: 0, y: 0, z: 0 };
+    const v = new Voxels(0);
+    v.box(pit, { x: 0, y: -1, z: 0 }, 'air');
+    const io = Object.assign(
+      climbIo(v, pit, (o) => o.allowBreak === true || o.allowPlace === true),
+      { pillarLast: true },
+    );
+    const r = await climbTo(io as never, tw(v), top);
+    expect(r.ok).toBe(true);
+    expect(r.dug).toBeGreaterThan(DIG_WAY_MAX_BLOCKS);
+    expect(r.placed).toBe(0);
+    expect(io.throwaway).toBe(16);
+    expect(io.asked.some((o) => o.allowPlace)).toBe(false);
+    // no staircase (a protected block in every way up): the pillar after all
+    const v2 = new Voxels(0);
+    v2.box({ x: -12, y: -13, z: -12 }, { x: 12, y: -1, z: 12 }, 'stone_bricks');
+    v2.box(pit, { x: 0, y: -1, z: 0 }, 'air');
+    const io2 = Object.assign(
+      climbIo(v2, pit, (o) => o.allowPlace === true),
+      { pillarLast: true },
+    );
+    const r2 = await climbTo(io2 as never, tw(v2), top);
+    expect(r2.ok).toBe(true);
+    expect(r2.dug).toBe(0);
+    expect(r2.placed).toBe(1);
+    expect(io2.asked.map((o) => (o.allowPlace ? 'pillar' : 'walk'))).toEqual(['walk', 'pillar']);
+  });
 });
 
 describe('minerTunnelWorld: a tunnel or a staircase back up digs nothing a walk would not', () => {
