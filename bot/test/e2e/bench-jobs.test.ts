@@ -290,13 +290,16 @@ const JOBS: Job[] = [
     setup: async (b, c) => {
       const s = c.spot;
       await platform(b, s, 6);
-      // a 7 x 7 fence ring round the spot, 4 cows inside
+      // a 7 x 7 fence ring round the spot, 4 adult cows inside: summoned grown up (a plain spawn is a calf about 1 time
+      // in 20, and with 3 adults the job can feed one pair only)
       await truthLoaded(b.truth, 'fill', [s.x - 3, s.y, s.z - 3, s.x + 3, s.y, s.z + 3, 'oak_fence']);
       await truthLoaded(b.truth, 'fill', [s.x - 2, s.y, s.z - 2, s.x + 2, s.y, s.z + 2, 'air']);
-      for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]] as const) await b.truth.summon('cow', { x: s.x + dx + 0.5, y: s.y, z: s.z + dz + 0.5 });
+      for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]] as const) await benchCmd('summon', 'cow', String(s.x + dx + 0.5), String(s.y), String(s.z + dz + 0.5), '0', '0', 'minecraft:ageable_grow_up');
       await teleport(b, { x: s.x + 0.5, y: s.y, z: s.z + 0.5 });
       await sleep(1000);
       c.extra.cows0 = (await b.truth.near({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 }, 5)).filter((m) => m.typeId === 'minecraft:cow').length;
+      const herd = await b.truth.ok<{ mobs: { typeId: string; baby: boolean }[] }>('herd', [s.x + 0.5, s.y, s.z + 0.5, 5]);
+      c.extra.calves0 = herd.mobs.filter((m) => m.typeId === 'minecraft:cow' && m.baby).length;
     },
     after: async (b, c) => {
       const s = c.spot;
@@ -304,7 +307,8 @@ const JOBS: Job[] = [
       const cows = (await b.truth.near({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 }, 5)).filter((m) => m.typeId === 'minecraft:cow').length;
       c.extra.cows = cows;
       c.extra.babies = cows - Number(c.extra.cows0 ?? 4);
-      await b.truth.cleanup().catch(() => undefined);
+      c.extra.wheatUsed = 16 - ((await b.truth.craftinv(b.name)).counts.wheat ?? 0);
+      await b.truth.clearAround({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 }, 5).catch(() => undefined);
     },
     yieldOf: (c) => Number(c.extra.babies ?? 0),
   },

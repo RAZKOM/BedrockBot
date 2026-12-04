@@ -3,11 +3,30 @@
 //   2. `!breed cow 1` with 2 adult cows in a fenced pen and wheat in the inventory: a calf within 10 s
 //      (truth `herd` shows baby: true), 2 wheat used, the bot's tracker saw both parents in love;
 //   3. `autoBreed on`: the chore walks into the chorePen and breeds 2 more cows there (a second calf).
+//   4. (BREED_REPEAT=N, off by default) the benchmark's breed job N times, each in a fresh spot: a 7 x 7 fence ring with
+//      no gate, 4 mobs of BREED_KIND (cow) spawned inside at its corners the way the benchmark does (BREED_SPAWN=spawn: the
+//      Script API's spawnEntity, a baby about 1 time in 20; `adult`: all grown; `baby1`: 3 adults and 1 baby), the bot
+//      in the middle with 16 of the kind's food, then `!breed <kind> BREED_PAIRS` (2). Each run is one row (BREED_OUT, a
+//      jsonl file): the end line, the time, the server's herd before and after (truth `herd`, baby flags), every feed
+//      (the mob, its result, the food in the bot's inventory before and after, love mode as the bot saw it then and
+//      whether the server's `inlove` flag came at all), the food used (truth), and the bot's view of each mob at the end.
+//      Run it alone: `-t repeat`.
 // Needs BDS_E2E=1 and bds-food with the truth pack (`node scripts/bds.mjs --profile food up` and `... pack`).
+import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RuntimeSettings } from '../../src/config/settings.ts';
 import { foodControllerOf, foodExtrasOf } from '../../src/chat/commands-food.ts';
+import type { Logger } from '../../src/log.ts';
+import { entityFeet } from '../../src/skills/combat/hostiles.ts';
+import { breedFoodOf } from '../../src/skills/food/breed.ts';
+import type { EntityInfo } from '../../src/world/types.ts';
 import { centre, clearArea, E2E, FEET_Y, foodCmd, prepareServer, privateArea, sleep, startFoodBot, teleport, truthLoaded, until, type FoodBot } from './food-truth.ts';
+
+const REPEAT = Number(process.env.BREED_REPEAT ?? 0);
+const REPEAT_KIND = process.env.BREED_KIND ?? 'cow';
+const REPEAT_PAIRS = Number(process.env.BREED_PAIRS ?? 2);
+const REPEAT_SPAWN = process.env.BREED_SPAWN ?? 'spawn';
+const REPEAT_OUT = process.env.BREED_OUT;
 
 describe.skipIf(!E2E)('food v2: breeding (Track AF)', () => {
   let bot: FoodBot | undefined;
@@ -153,4 +172,159 @@ describe.skipIf(!E2E)('food v2: breeding (Track AF)', () => {
     await b.command('!set autoBreed off');
     await b.reply((s) => s.startsWith('autoBreed'), n2);
   }, 180_000);
+
+  it.runIf(REPEAT > 0)(`repeat: !breed ${REPEAT_KIND} ${REPEAT_PAIRS}, ${REPEAT} runs (${REPEAT_SPAWN})`, async () => {
+    const b = bot!;
+    const ctl = foodControllerOf(b.task)!;
+    const ext = foodExtrasOf(ctl)!;
+    const w = b.built.mobility!.world;
+    const loop = b.built.mobility!.loop;
+    const food = breedFoodOf(REPEAT_KIND)[0]!;
+    const foodCount = (): number => breedFoodOf(REPEAT_KIND).reduce((n, f) => n + w.inventory.count(f), 0);
+    // the breeder's own lines and its feeds, read through its private members (instrumentation only)
+    const internals = ext.breeder as unknown as { log: Logger; feed: (e: EntityInfo, kind: string, cancelled: () => boolean) => Promise<unknown> };
+    const lines: { t: number; s: string }[] = [];
+    const inner = internals.log;
+    const t00 = performance.now();
+    const at = (): number => Math.round(performance.now() - t00);
+    internals.log = {
+      debug: (m, ...r) => inner.debug(m, ...r),
+      info: (m, ...r) => {
+        if (m.startsWith('breed')) lines.push({ t: at(), s: m });
+        inner.info(m, ...r);
+      },
+      warn: (m, ...r) => {
+        lines.push({ t: at(), s: `warn ${m}` });
+        inner.warn(m, ...r);
+      },
+      error: (m, ...r) => inner.error(m, ...r),
+    };
+    interface Feed {
+      rid: string;
+      t: number;
+      ms: number;
+      result: unknown;
+      foodBefore: number;
+      foodAfter: number;
+      loveAtEnd: boolean;
+      babyInTracker: boolean;
+    }
+    let feeds: Feed[] = [];
+    const feedOrig = internals.feed.bind(ext.breeder);
+    internals.feed = async (e, kind, cancelled) => {
+      const f: Feed = { rid: String(e.runtimeId), t: at(), ms: 0, result: undefined, foodBefore: foodCount(), foodAfter: 0, loveAtEnd: false, babyInTracker: ext.babies.isBaby(e.runtimeId) };
+      const r = await feedOrig(e, kind, cancelled);
+      f.ms = at() - f.t;
+      f.result = r;
+      f.foodAfter = foodCount();
+      f.loveAtEnd = ext.babies.isInLove(e.runtimeId);
+      feeds.push(f);
+      return r;
+    };
+    // the server's love and baby flags as they come (set_entity_data), by runtime id
+    let flags: { t: number; rid: string; inlove: boolean; baby: boolean }[] = [];
+    const offFlags = b.conn.on('set_entity_data', (p: Record<string, unknown>) => {
+      for (const m of (p.metadata as { key: string; value: unknown }[] | undefined) ?? []) {
+        if (m.key !== 'flags' || !m.value || typeof m.value !== 'object') continue;
+        const v = m.value as { inlove?: boolean; baby?: boolean };
+        flags.push({ t: at(), rid: String(p.runtime_entity_id), inlove: v.inlove === true, baby: v.baby === true });
+      }
+    });
+    // the food in the bot's inventory every tick (a drop is the server's inventory_slot)
+    let foodTicks: { t: number; n: number }[] = [];
+    let lastFood = -1;
+    const offTick = loop.onBeforeStep(() => {
+      const n = foodCount();
+      if (n !== lastFood) foodTicks.push({ t: at(), n });
+      lastFood = n;
+    });
+    const summary: Record<string, number> = {};
+    const herdAt = async (c: { x: number; z: number }) =>
+      (await b.truth.ok<{ mobs: { entityId: string; baby: boolean; typeId: string; location: { x: number; y: number; z: number } }[] }>('herd', [c.x + 0.5, FEET_Y, c.z + 0.5, 6])).mobs.filter((m) => m.typeId === `minecraft:${REPEAT_KIND}`);
+    try {
+      for (let i = 0; i < REPEAT; i++) {
+        const s = { x: HOME.x - 60 + (i % 5) * 24, y: FEET_Y, z: HOME.z + 40 + Math.floor(i / 5) * 24 };
+        await teleport(b, centre(s));
+        await b.truth.clearAround(centre(s), 12);
+        await clearArea(b.truth, s, 6, 4);
+        // the benchmark's pen: a 7 x 7 fence ring with no gate, the mobs at its inner corners
+        await truthLoaded(b.truth, 'fill', [s.x - 3, s.y, s.z - 3, s.x + 3, s.y, s.z + 3, 'oak_fence']);
+        await truthLoaded(b.truth, 'fill', [s.x - 2, s.y, s.z - 2, s.x + 2, s.y, s.z + 2, 'air']);
+        const corners = [[-2, -2], [2, -2], [-2, 2], [2, 2]] as const;
+        for (const [k, [dx, dz]] of corners.entries()) {
+          const p = { x: s.x + dx + 0.5, y: s.y, z: s.z + dz + 0.5 };
+          if (REPEAT_SPAWN === 'spawn') await b.truth.summon(REPEAT_KIND, p);
+          else {
+            const event = REPEAT_SPAWN === 'baby1' && k === 3 ? 'minecraft:entity_born' : 'minecraft:ageable_grow_up';
+            await foodCmd('summon', REPEAT_KIND, String(p.x), String(p.y), String(p.z), '0', '0', event);
+          }
+        }
+        await b.truth.ok('clear', [b.name]);
+        await b.truth.ok('give', [b.name, food, 16]);
+        await teleport(b, centre(s));
+        await until(() => (foodCount() === 16 ? true : undefined), 5_000, `${food} in the model`);
+        await sleep(1000);
+        const before = await herdAt(s);
+        const byUnique = (id: string): EntityInfo | undefined => [...w.entities.values()].find((e) => String(e.uniqueId) === id);
+        const herdBefore = before.map((m) => ({ id: m.entityId, rid: String(byUnique(m.entityId)?.runtimeId ?? '?'), baby: m.baby, trackerBaby: (() => {
+          const e = byUnique(m.entityId);
+          return e ? ext.babies.isBaby(e.runtimeId) : undefined;
+        })() }));
+        feeds = [];
+        flags = [];
+        foodTicks = [];
+        lines.length = 0;
+        const n0 = b.said.length;
+        const t0 = at();
+        await b.command(`!breed ${REPEAT_KIND} ${REPEAT_PAIRS}`);
+        const end = await b.reply((x) => x.startsWith('breed:'), n0, 90_000);
+        const seconds = (at() - t0) / 1000;
+        await sleep(2000);
+        const after = await herdAt(s);
+        const inv = await b.truth.counts(b.name);
+        // love mode per fed mob: did the server's flag come at all, and how long after the feed began
+        const rows = feeds.map((f) => {
+          const love = flags.find((x) => x.rid === f.rid && x.inlove && x.t >= f.t);
+          return { ...f, loveFlagAfterMs: love ? love.t - f.t : null };
+        });
+        const view = [...w.entities.values()]
+          .filter((e) => e.type === `minecraft:${REPEAT_KIND}` && Math.hypot(e.pos.x - (s.x + 0.5), e.pos.z - (s.z + 0.5)) < 6)
+          .map((e) => ({ rid: String(e.runtimeId), unique: String(e.uniqueId), baby: ext.babies.isBaby(e.runtimeId), inLove: ext.babies.isInLove(e.runtimeId), fed: ext.breeder.fedRecently(e.runtimeId), pen: ext.pens.penAt(entityFeet(e))?.id ?? null }));
+        const babiesBefore = before.filter((m) => m.baby).length;
+        const babiesAfter = after.filter((m) => m.baby).length;
+        const row = {
+          run: i,
+          kind: REPEAT_KIND,
+          pairs: REPEAT_PAIRS,
+          spawn: REPEAT_SPAWN,
+          end,
+          seconds,
+          adultsBefore: before.length - babiesBefore,
+          babiesBefore,
+          calves: babiesAfter - babiesBefore,
+          foodUsed: 16 - (inv[food] ?? 0),
+          foodModel: foodCount(),
+          herdBefore,
+          feeds: rows,
+          flags: flags.filter((x) => x.inlove || x.baby),
+          foodTicks,
+          lines,
+          view,
+        };
+        const tag = end.startsWith(`breed: fed ${REPEAT_PAIRS}/${REPEAT_PAIRS}`) ? 'full' : 'short';
+        summary[tag] = (summary[tag] ?? 0) + 1;
+        note(`repeat ${i}: "${end}" ${seconds.toFixed(1)} s; truth ${row.adultsBefore} adults + ${babiesBefore} babies before, ${row.calves} calves; ${food} used ${row.foodUsed}; feeds ${rows.map((f) => `#${f.rid} ${String(f.result)} ${f.foodBefore}->${f.foodAfter} love ${f.loveAtEnd ? 'yes' : 'no'}${f.loveFlagAfterMs === null ? ' (no flag)' : ` (flag +${f.loveFlagAfterMs} ms)`}`).join(', ')}`);
+        if (REPEAT_OUT) appendFileSync(REPEAT_OUT, `${JSON.stringify(row)}\n`);
+        await b.truth.clearAround(centre(s), 12);
+        await sleep(500);
+      }
+    } finally {
+      internals.log = inner;
+      internals.feed = feedOrig;
+      offFlags();
+      offTick();
+    }
+    note(`repeat: ${JSON.stringify(summary)} of ${REPEAT}`);
+    expect((summary.full ?? 0) + (summary.short ?? 0)).toBe(REPEAT);
+  }, 120_000 + REPEAT * 90_000);
 });

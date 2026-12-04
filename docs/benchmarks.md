@@ -44,7 +44,7 @@ the mountain, over the forest, round the lakes), about 1000 by elytra (949 to 12
 | get-cobble, get-dirt | `!get cobblestone 64`, `!get dirt 64` | stone | none | 420 s |
 | farm | `!farm` | stone | a 9 x 9 field of ripe wheat round a water cell | 400 s |
 | get-wheat | `!get wheat` | stone | the same field | 400 s |
-| breed | `!breed cow 2` | stone, 16 wheat | a 7 x 7 fence pen, 4 cows | 120 s |
+| breed | `!breed cow 2` | stone, 16 wheat | a 7 x 7 fence pen, 4 adult cows (summoned grown up) | 120 s |
 | unload | `!unload` | a full inventory of mined loot (34 stacks) | 4 chests round home | 180 s |
 | home-chore | none (the chore, `autoUnload` on) | the same | the same | 180 s |
 | bring | `!bring iron_ingot 192 home` | stone | 3 chests 13 to 14 off home (192 iron, torches), scanned first | 180 s |
@@ -166,7 +166,8 @@ By failure rate:
    three sides (straight, right, left): gravel over the step at y 100, 70 and 22 (`gravity_above`), water beside it at
    y 52 (`next_to_liquid`). The run ended `blocked` 18 to 42 steps down and the miner said `none_left`. The one run that
    was done met nothing on the way.
-2. `!breed cow 2` fed one pair of two in 1 of 5 runs (decision 0127 "Open points").
+2. `!breed cow 2` fed one pair of two in 1 of 5 runs (decision 0127 "Open points"): the set-up had summoned a calf
+   among the four cows (point 8 below).
 
 By distance from a player's pace (with the break delay; the jobs the pace does not describe left out):
 
@@ -399,6 +400,27 @@ The causes named, in that order (the first two fixed, the third tried and droppe
    Not changed: the coal job's way back takes 7 to 13 s of every run (13 to 25 %), the climb and then a walk of 26 to
    35 blocks back to where the run began (10 to 15 blocks off); ending at open sky where the climb comes up would save
    the walk but changes where a mining job ends.
+
+8. **The breed job's pen holds four adults** (the `breed` entry of test/e2e/bench-jobs.test.ts; skills/food/breed.ts
+   `shortWhy`, `breedDetails`; decision 0127 addendum "the breed job's short runs had a calf in the pen";
+   docs/dev/food.md "Breeding"). The short runs above had a calf among the four cows: the plain summon makes a calf
+   about 1 time in 20, and with three adults the job can feed one pair only. The set-up now summons the cows grown up
+   and counts the calves at the start and the wheat used. Two arms (2026-12-04) on the same five spots, every run on a
+   freshly reset world, 10 runs each: **before** (the base's end line, on the new set-up) and **after** (the end line
+   with the food used and, when a pair is short, why). Feeding: from the command until the bot left the pen.
+
+   | Job | Arm | Done | Time (median, s) | Each run (s) | Calves each run | Wheat used each run | Calves at the start | Feeding (s) |
+   |---|---|---|---|---|---|---|---|---|
+   | breed | before | 10 of 10 | 5.1 | 6.9, 5.8, 5.6, 4.3, 6.8, 5.0, 5.1, 5.0, 5.0, 5.0 | 2 | 4 | 0 | 1.4 to 2.9 (median 2.0) |
+   | breed | after | 10 of 10 | 6.4 | 6.8, 6.9, 6.8, 5.0, 6.8, 5.0, 8.5, 5.0, 6.1, 5.6 | 2 | 4 | 0 | 1.4 to 3.1 (median 2.1) |
+
+   The feeding took the same time in both arms; the rest of a run is the wait for the calves, which comes when the two
+   parents have walked together (2.7 to 4.5 s before, 2.7 to 5.3 s after), and the after arm's higher median is that
+   wait: the change adds no wait and no packet, and the breed e2e's runs of the same pen give a median of 6.7 s before
+   (20 runs) and 6.8 s after (10 runs). Every one of the 80 feeds made its pair's calf (43 logged `in love false`: the flag a packet behind the
+   count). After, the end line is `breed: fed 2/2 cow pairs, 2 babies so far, 4 wheat used`; with a calf among the
+   four (the breed e2e, the plain summon) `breed: fed 1/2 cow pairs, 1 baby so far, 2 wheat used; only 3 cows were
+   ready within 16 blocks (not ready: 1 baby)`.
 
 ### Tried and dropped
 

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { describeSetting, parseSettingValue, RuntimeSettings, SETTING_DEFS, SettingError } from '../../../src/config/settings.ts';
 import { breedReply, foodReply } from '../../../src/chat/commands-food.ts';
-import { Breeder, breedable, breedItemCount, breedFoodOf, feedTransaction, samePenPair } from '../../../src/skills/food/breed.ts';
+import { Breeder, breedable, breedItemCount, breedFoodOf, feedTransaction, samePenPair, type BreedResult } from '../../../src/skills/food/breed.ts';
 import type { Cooker } from '../../../src/skills/food/cook.ts';
 import { pickTarget } from '../../../src/skills/food/finder.ts';
 import { cellKey, HerdMemory, markOffers } from '../../../src/skills/food/herds.ts';
@@ -16,7 +16,7 @@ import { Hunter } from '../../../src/skills/food/hunter.ts';
 import { detectPen, inPenOrRim, PenDetector, penExit, penGates, penNear, type Pen } from '../../../src/skills/food/pen.ts';
 import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
 import type { FightResult } from '../../../src/skills/combat/combat.ts';
-import { BREED_PERIOD_MS, FoodController, FoodJob, noPenLine, parseChorePen, type FoodDeps } from '../../../src/tasks/process/food.ts';
+import { BREED_PERIOD_MS, BreedProcess, FoodController, FoodJob, noPenLine, parseChorePen, type FoodDeps } from '../../../src/tasks/process/food.ts';
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import { HerdMarks, type HerdMark } from '../../../src/world/cache/herds.ts';
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
@@ -267,17 +267,18 @@ describe('herd marks', () => {
 
 // ---- breeding -----------------------------------------------------------------------------------------
 
-function breedRig(opts: { wheat?: number; cows?: EntityInfo[]; refuse?: boolean } = {}) {
+function breedRig(opts: { wheat?: number; food?: [string, number][]; cows?: EntityInfo[]; refuse?: boolean; refuseIds?: bigint[]; babyIds?: bigint[]; penOf?: (e: EntityInfo) => Pen | undefined } = {}) {
   const entities = new Map<bigint, EntityInfo>();
   for (const e of opts.cows ?? [ent(1, 'cow', 3, 0), ent(2, 'cow', 4, 1), ent(3, 'cow', 10, 0)]) entities.set(e.runtimeId, e);
   const slots: (ItemStack | null)[] = Array.from({ length: 36 }, () => null);
   slots[0] = item('iron_sword', 1);
   if (opts.wheat) slots[14] = item('wheat', opts.wheat);
+  for (const [i, [name, n]] of (opts.food ?? []).entries()) slots[2 + i] = item(name, n);
   const inv = { slots, selected: 0 };
   const pos = { x: 0, y: 0, z: 0 };
   const sent: { name: string; params: Record<string, unknown> }[] = [];
   const love = new Set<bigint>();
-  const babies = new Set<bigint>();
+  const babies = new Set<bigint>(opts.babyIds ?? []);
   const born: bigint[] = [];
   const log: string[] = [];
   const breeder = new Breeder({
@@ -317,6 +318,7 @@ function breedRig(opts: { wheat?: number; cows?: EntityInfo[]; refuse?: boolean 
         sent.push({ name, params });
         if (name !== 'inventory_transaction' || opts.refuse) return;
         const td = (params.transaction as { transaction_data: { entity_runtime_id: bigint; hotbar_slot: number } }).transaction_data;
+        if (opts.refuseIds?.includes(td.entity_runtime_id)) return;
         const s = slots[td.hotbar_slot]!;
         slots[td.hotbar_slot] = s.count > 1 ? item(s.name, s.count - 1) : null;
         love.add(td.entity_runtime_id);
@@ -331,6 +333,7 @@ function breedRig(opts: { wheat?: number; cows?: EntityInfo[]; refuse?: boolean 
     isBaby: (r) => babies.has(r),
     isInLove: (r) => love.has(r),
     babiesSince: () => [...born],
+    ...(opts.penOf ? { penOf: opts.penOf } : {}),
   });
   return { breeder, entities, slots, inv, sent, love, log };
 }
@@ -399,10 +402,87 @@ describe('breeding', () => {
     expect(penNear(penAt, { x: 2, y: -63, z: 2 })).toBeUndefined();
   });
 
+  it('a pair short: the end line says how many were ready and why the others were not, and the food used', async () => {
+    const C = { x: 0, y: 0, z: 0 };
+    const four = () => [ent(1, 'cow', 3, 0), ent(2, 'cow', 4, 1), ent(3, 'cow', 5, 0), ent(4, 'cow', 6, 1)];
+    // the benchmark's pen with one calf among the four: one pair only, and the line says so
+    const calf = breedRig({ wheat: 16, cows: four(), babyIds: [4n] });
+    const r1 = await calf.breeder.breed({ kind: 'cow', pairs: 2, center: C, radius: 16 }, () => false);
+    expect(r1).toMatchObject({ reason: 'done', pairs: 1, fed: 2, used: { wheat: 2 }, why: 'only 3 cows were ready within 16 blocks (not ready: 1 baby)' });
+    expect(breedReply(r1, 2)).toBe('breed: fed 1/2 cow pairs, 1 baby so far, 2 wheat used; only 3 cows were ready within 16 blocks (not ready: 1 baby)');
+    // a parent fed in the last 5 minutes does not count either (one more !breed after the first)
+    const r1b = await calf.breeder.breed({ kind: 'cow', pairs: 1, center: C, radius: 16 }, () => false);
+    expect(r1b.reason).toBe('no_pair');
+    // all four ready, one does not take the food: that is the reason, not the count
+    const ref = breedRig({ wheat: 16, cows: four(), refuseIds: [3n] });
+    const r2 = await ref.breeder.breed({ kind: 'cow', pairs: 2, center: C, radius: 16 }, () => false);
+    expect(r2).toMatchObject({ pairs: 1, refused: 1, used: { wheat: 3 }, why: '1 cow did not take the food' });
+    // the food runs out after the first pair
+    const out = await breedRig({ wheat: 3, cows: four() }).breeder.breed({ kind: 'cow', pairs: 2, center: C, radius: 16 }, () => false);
+    expect(out).toMatchObject({ pairs: 1, used: { wheat: 2 }, why: 'out of wheat (2 a pair)' });
+    // the other two stand on the other side of a fence
+    const penA: Pen = { id: 'A', y: 0, min: { x: 2, z: -1 }, max: { x: 5, z: 2 }, cells: 16, fences: 20 };
+    const split = breedRig({ wheat: 16, cows: [...four().slice(0, 3), ent(4, 'cow', 9, 0)], penOf: (e) => (e.pos.x < 6 ? penA : undefined) });
+    const r3 = await split.breeder.breed({ kind: 'cow', pairs: 2, center: C, radius: 16 }, () => false);
+    expect(r3).toMatchObject({ pairs: 1, why: 'the other ready cows stand on the other side of a fence' });
+    // a full job says no reason; its line still counts the food
+    const full = await breedRig({ wheat: 16, cows: four() }).breeder.breed({ kind: 'cow', pairs: 2, center: C, radius: 16 }, () => false);
+    expect(full).toMatchObject({ pairs: 2, used: { wheat: 4 } });
+    expect(full.why).toBeUndefined();
+    expect(breedReply(full, 2)).toMatch(/^breed: fed 2\/2 cow pairs, \d babies so far, 4 wheat used$/);
+  });
+
+  it('every kind: the pen and its own food in the line (the chore breeds a pen; sheep stay sheep)', async () => {
+    const C = { x: 0, y: 0, z: 0 };
+    const pen: Pen = { id: 'P', y: 0, min: { x: 2, z: -1 }, max: { x: 8, z: 2 }, cells: 28, fences: 26 };
+    const sheep = breedRig({ wheat: 16, cows: [ent(1, 'sheep', 3, 0), ent(2, 'sheep', 4, 1), ent(3, 'sheep', 5, 0)], penOf: () => pen });
+    const rs = await sheep.breeder.breed({ kind: 'sheep', pairs: 2, center: C, radius: 16, pen }, () => false);
+    expect(rs).toMatchObject({ pairs: 1, used: { wheat: 2 }, why: 'only 3 sheep were ready in the pen' });
+    // pigs: carrots first, then potatoes; each item counted
+    const pigs = breedRig({ food: [['carrot', 1], ['potato', 4]], cows: [ent(1, 'pig', 3, 0), ent(2, 'pig', 4, 1), ent(3, 'pig', 5, 0), ent(4, 'pig', 6, 1, 0)], babyIds: [3n, 4n] });
+    const rp = await pigs.breeder.breed({ kind: 'pig', pairs: 2, center: C, radius: 16 }, () => false);
+    expect(rp).toMatchObject({ pairs: 1, used: { carrot: 1, potato: 1 }, why: 'only 2 pigs were ready within 16 blocks (not ready: 2 babies)' });
+    expect(breedReply(rp, 2)).toBe('breed: fed 1/2 pig pairs, 1 baby so far, 1 carrot, 1 potato used; only 2 pigs were ready within 16 blocks (not ready: 2 babies)');
+    // chickens: seeds
+    const hens = await breedRig({ food: [['wheat_seeds', 8]], cows: [ent(1, 'chicken', 3, 0), ent(2, 'chicken', 4, 1)] }).breeder.breed({ kind: 'chicken', pairs: 1, center: C, radius: 16 }, () => false);
+    expect(hens).toMatchObject({ pairs: 1, used: { wheat_seeds: 2 } });
+  });
+
   it('replies', () => {
     expect(breedReply({ ok: true, reason: 'done', kind: 'cow', fed: 2, pairs: 1, babies: 1, refused: 0, ms: 3000 }, 1)).toBe('breed: fed 1/1 cow pair, 1 baby so far');
+    expect(breedReply({ ok: true, reason: 'done', kind: 'cow', fed: 2, pairs: 1, babies: 1, refused: 0, ms: 3000, used: { wheat: 2 } }, 1)).toBe('breed: fed 1/1 cow pair, 1 baby so far, 2 wheat used');
+    expect(breedReply({ ok: true, reason: 'done', kind: 'cow', fed: 3, pairs: 1, babies: 1, refused: 1, ms: 3000, used: { wheat: 3 }, why: '1 cow did not take the food' }, 2)).toBe(
+      'breed: fed 1/2 cow pairs, 1 baby so far, 3 wheat used; 1 cow did not take the food',
+    );
+    // the other lines keep their words
+    expect(breedReply({ ok: false, reason: 'interrupted', kind: 'cow', fed: 2, pairs: 1, babies: 0, refused: 0, ms: 0, used: { wheat: 2 } }, 2)).toBe('breed: stopped after 1/2 pairs');
     expect(breedReply({ ok: false, reason: 'no_food', kind: 'pig', fed: 0, pairs: 0, babies: 0, refused: 0, ms: 0 }, 2)).toBe('breed: no food for the pigs (carrot / potato / beetroot)');
     expect(breedReply({ ok: false, reason: 'no_pair', kind: undefined, fed: 0, pairs: 0, babies: 0, refused: 0, ms: 0 }, 2)).toMatch(/^breed: no two adults of a kind ready within 16 blocks/);
+  });
+
+  it('a `!breed` paused and resumed: its parts merged, the food used is the sum of both parts', async () => {
+    const parts: ((r: BreedResult) => void)[] = [];
+    const asked: number[] = [];
+    const breeder = {
+      current: undefined,
+      breed: (o: { pairs: number }) => {
+        asked.push(o.pairs);
+        return new Promise<BreedResult>((res) => parts.push(res));
+      },
+    };
+    const deps = { breeder, cancel: () => {} } as unknown as FoodDeps;
+    const p = new BreedProcess(deps, { kind: 'cow', pairs: 2, center: { x: 0, y: 64, z: 0 }, radius: 16 });
+    p.start();
+    p.pause();
+    // the first part ends after the pause: one pair fed, kept for the resume
+    parts[0]!({ ok: false, reason: 'interrupted', kind: 'cow', fed: 2, pairs: 1, babies: 1, refused: 0, ms: 2000, used: { wheat: 2 } });
+    await flush();
+    p.resume();
+    expect(asked).toEqual([2, 1]);
+    parts[1]!({ ok: true, reason: 'done', kind: 'cow', fed: 2, pairs: 1, babies: 1, refused: 0, ms: 3000, used: { wheat: 2 } });
+    const r = await p.result;
+    expect(r).toMatchObject({ ok: true, fed: 4, pairs: 2, babies: 1, ms: 5000, used: { wheat: 4 } });
+    expect(breedReply(r, 2)).toBe('breed: fed 2/2 cow pairs, 1 baby so far, 4 wheat used');
   });
 });
 

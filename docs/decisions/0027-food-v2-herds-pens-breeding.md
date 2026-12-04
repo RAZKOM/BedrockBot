@@ -105,7 +105,7 @@ of all `food-` suites: 8/8 green in 242.3 s and 226.2 s:
   pen and closed its gate, so only other doors on the way are affected.
 - Herd marks record what the tracker sees; a herd that moved is found again only when the bot passes within about 80
   blocks. Marks are not shared between bots.
-- Breeding was verified with cows (wheat); the other kinds' foods are vanilla facts, not measured here. No sheep
-  shearing, no egg collection.
+- Breeding was verified with cows and sheep (wheat; sheep in decision 0127's addendum "the breed job's short runs had a
+  calf in the pen"); the other kinds' foods are vanilla facts, not measured here. No sheep shearing, no egg collection.
 - The chore hunts within 48 blocks first, then walks to remembered herds within 200 blocks; with nothing in range and
   no herd remembered it looks again every 10 minutes.
