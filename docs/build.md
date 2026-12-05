@@ -1113,6 +1113,14 @@ and has to gather no more than the next blocks need.
   slot of logs, and the boxes' room went to blocks placed much later. A round costs only its steps when its materials
   are boxed (no trip); at a far site each round that needs the home chests is a trip home ("Trips, chores and a full
   inventory").
+- **The rest of the build's need of the kinds it fetches** (Track B32, decision 0160 addendum 3). A round that brings
+  a kind (the running section needs more of it than is had) brings, of that kind, what the sections after it still
+  place too: every section, the end check's repair and pixel sections included, as far as the room holds and as far
+  as it can be had without a gather (carried, boxed, loose at home, or crafted from those: `stocked`, the bill with no
+  `!get`). Other kinds stay with their own sections (the rule above), so nothing is crafted ahead that the round does
+  not bring anyway. Before, only kinds loose at home were taken ahead (decision 0154): a crafted kind came a section at
+  a time. On a live map art the pixel rounds made 1 806 dirt pixels coarse dirt part by part, 18 to 60 coarse dirt a
+  round with 26 to 28 slots free: 14 rounds.
 - **Park what the round does not use.** With fewer than 8 free slots and free slots in the read home chests, the
   round's first step is `park at home: tuff, quartz, red_shulker_box, ...`: every loose stack of the kinds the round's
   bill does not use goes into the home chests (the nearest read chest with room first, never a shulker box block, each
@@ -2236,6 +2244,34 @@ of 70 cells whose plan found 31 past the loaded world said `70 / 64 placed`. A s
 (a column's own step skipped is not: its cells are); an [again] section of the skips of a section in no total (the
 sweep's) is in none either. K9's e2e of a 384-cell strip said `384 / 336 placed`.
 
+### `still wrong` is what the world holds after the last round (Track B32)
+
+A round's sections change the parts they work in, and the next round reads those parts again: the parts a section
+places in, the parts it digs in (a pixel round's dig sections, which place nothing: before, only the parts placed in
+were read again, so a part whose blocks over its tops were all dug kept its first reading and the end line said `51
+still wrong after 2 rounds` of blocks no longer there), and every loaded part (a walk or a fall changes parts no
+section names). The last round reads the wrong tops and the blocks over tops it found once more before the line, and
+says only those the world still shows; a column read wrong again is not counted fixed (`N fixed`).
+
+### Placed never past the total (Track B32)
+
+A cell the plan finds holding another block (`occupied`: a dirt pixel still dirt where the plan builds coarse dirt, a
+top of an art built before) is no work of its section; a later round that places it (a pixel round, an end-check round)
+counts it in the build's total as it places it. Before, the total left such cells out and the placed count went past
+it: a resume of a stopped pixel round said `117877 / 117718` and then `119021 / 117718 placed` (its 1 303 dirt tops,
+unmarked by the stop, placed by the next pixel round); a new build over an art built before, `16 / 0`.
+
+### No scaffold outlives the build (Track B32)
+
+The scaffold a run leaves out (the climbs, the walks with scaffold blocks, decision 0138) is dug once the sections are
+done, and again after each end-check round that adds sections: those sections climb too, and their blocks were left
+standing over the art (32 at one `done`). A climb keeps every throwaway block that appears near the body while it
+walks (the world's block updates), wherever the walk went: the scan of a box round its start and its goals missed a
+pillar staircase built above that box (169 blocks over a live art, found by its end check a day later). A scaffold
+block still out when the build ends (no dig reached it) is said in the end line (`scaffold: ... / N still out (out of
+reach)`). `climb ended: unreachable; 0 scaffold blocks left on the way` is the same climb ending with no way found and
+nothing placed: it leaves nothing.
+
 ### Measured (decision 0160 addendum, BDS 1.26.60.6, flat, peaceful)
 
 e2e build-endcheck (`BUILD_ENDCHECK=1`): a flat map art 256 x 2 (512 cells, two map squares wide) started from its west
@@ -2257,6 +2293,14 @@ end, the bot's chunk radius 4 (its world model drops a column 7 chunks off, 112 
 e2e build-room `elytra` (decision 0121 addendum's strip of 384 cells, 200 blocks from home, fetched in 4 rounds):
 `384 / 336 placed` -> `done, 384 / 384 placed, 0 skipped in 147 s (2 sections, 4 fetch rounds); end check: 384 cells
 read (1 walk to parts not loaded)`, 0 of 384 cells differ.
+
+e2e build-repair (`BUILD_REPAIR=1`, Track B32): an art of 128 x 8 (384 dirt pixels in three parts, 12 cobblestone
+blocks over the tops of a fourth, a staircase and a floating pillar) built, its dirt pixels set back to dirt, resumed,
+stopped as its pixel round started (the tops unmarked, still dirt) and resumed again: `3 fetch rounds` of 128 coarse
+dirt each, `done, 1024 / 640 placed ...; map pixels: 1024 checked, 393 fixed (384 dirt pixels made coarse_dirt), 9
+still wrong` with 0 cells wrong in the world -> 1 round of 384 coarse dirt, `done, 1024 / 1024 placed ...; map pixels:
+1024 checked, 393 fixed (384 dirt pixels made coarse_dirt)`, 0 cells wrong; about 860 s both (the home 10 blocks from
+the art), no block left over the art either way (6 scaffolds placed, 6 removed).
 
 ### Still missing (decision 0160 addendum)
 

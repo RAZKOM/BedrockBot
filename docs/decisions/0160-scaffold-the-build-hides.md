@@ -137,3 +137,36 @@ Measured on BDS 1.26.60.6 with e2e build-dirt:
     resumed. The resume said `12 dirt pixels to build again as coarse_dirt`. One part needed one dig section and one
     place section, and the end line said `map pixels: 128 checked, 12 fixed (12 dirt pixels made coarse_dirt)`.
     Afterwards 0 cells differed from the file.
+
+## Addendum 3 (2026-12-05): repair rounds that bring enough, true counts, no scaffold left
+
+The pass that made a live map art's dirt pixels coarse dirt (addendum 2, point 16) showed four faults. Its repair rounds
+brought 18 to 60 coarse dirt each with 26 to 28 slots free: 14 rounds for 1 806 pixels. Its end line said `51 still
+wrong after 2 rounds` of blocks the last round had dug. A resume of the stopped pass said `117877 / 117718 placed`, then
+`119021 / 117718`. And scaffold stood over the art after `done`: 32 blocks the end check's own sections had left out,
+and on an earlier day a pillar staircase of 169 blocks found by the end check. Details in [../build.md](../build.md)
+"What a fetch round gathers" and "The end check". No new setting.
+
+18. **A round brings the rest of the build's need of the kinds it brings.** When the running section needs more of a
+    kind than is had, the round asks, of that kind, what every section after it places too (the end check's repair and
+    pixel sections included), as far as the room holds and as far as it can be had without a gather: carried, boxed,
+    loose at home, or crafted from those. Kinds the round does not bring keep decision 0134's rule (their own section's
+    round), so nothing is crafted ahead that the round would not craft anyway.
+19. **`still wrong` is the world after the last round.** A round's dig sections make the next round read their parts
+    again, as its place sections do, and so does every loaded part; the last round reads the wrong tops and the blocks
+    over tops once more and says only those the world still shows. A column read wrong again is not counted fixed.
+20. **Placed never past the total.** A cell the plan finds holding another block is no work of its section; a later
+    round that places it counts it in the total as it does.
+21. **No scaffold outlives the build.** The scaffold a run leaves out is dug when the sections are done and again after
+    each end-check round that adds sections. A climb keeps every throwaway block that appears near the body while it
+    walks (the world's block updates), not only those in the box it scans. A scaffold block still out at the end is
+    said in the end line.
+
+Measured (e2e build-repair, BDS 1.26.60.6, flat, peaceful): an art of 128 x 8 (384 dirt pixels in three parts, 12
+cobblestone blocks over the tops of a fourth) built, its dirt pixels set back to dirt, resumed, stopped as its pixel
+round started and resumed again. Before: 3 fetch rounds of 128 coarse dirt each, `done, 1024 / 640 placed ... 393
+fixed ..., 9 still wrong` with 0 cells wrong in the world (blocksdiff). After: 1 round of 384 coarse dirt, `done, 1024 /
+1024 placed ... 393 fixed`, nothing said still wrong, 0 cells wrong. Both runs took about 860 s (the home chests 10
+blocks from the art: a round there costs little; at a far home each round saved is a trip) and left no block over the
+art (6 scaffolds placed, 6 removed); the scaffold an end-check round leaves out and a climb above its scanned box are
+shown by unit tests (build-b32).

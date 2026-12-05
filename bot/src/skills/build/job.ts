@@ -15,7 +15,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { planDrain, PlanError, type Plan, type PlanOptions, type Skip } from './plan.ts';
 import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type NoWayWalks, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
-import { isLiquid, type Area, type BlockReader } from './sim.ts';
+import { isLiquid, type Area, type BlockLike, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
 import { itemsLeft, itemsUsed, layerFill, layerText, placementOf, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
 import { melts, meltsAt, MELT_LIGHT, MELT_ROUNDS } from './melt.ts';
@@ -76,6 +76,13 @@ interface EndRound {
 const endRead0 = (): EndRound => ({ read: 0, other: 0, unread: 0, checked: 0, pxUnread: 0, gone: new Map(), wrong: new Map(), above: [] });
 /** Track B30: the part (TILE_SIDE x TILE_SIDE columns) a cell is in. */
 const partOf = (c: { x: number; z: number }): string => `${Math.floor(c.x / TILE_SIDE)},${Math.floor(c.z / TILE_SIDE)}`;
+
+/** Track B32: the end check's parts a box's columns lie in. */
+function partsOver(b: { min: Cell; max: Cell }): Set<string> {
+  const out = new Set<string>();
+  for (let x = Math.floor(b.min.x / TILE_SIDE); x <= Math.floor(b.max.x / TILE_SIDE); x++) for (let z = Math.floor(b.min.z / TILE_SIDE); z <= Math.floor(b.max.z / TILE_SIDE); z++) out.add(`${x},${z}`);
+  return out;
+}
 /**
  * Track B22: a job's eta only after this many cells (or a tenth of the build, less) and this much active time since it
  * started or resumed.
@@ -193,6 +200,11 @@ export interface JobDeps {
   have?(item: string): number;
   /** Track B21: the loose items in the home chests by kind (a round takes the sections ahead's kinds of these). */
   homeLoose?(): ReadonlyMap<string, number>;
+  /**
+   * Track B32: of `n` of an item, how many a round can have without a gather: carried, boxed, loose in the home chests
+   * and made from those (a round tops the kinds it brings up with the rest of the build's need of them: roundSame).
+   */
+  stocked?: ((item: string, n: number) => number) | undefined;
   /** Throwaway blocks that can go into scaffolds now (beyond the reserve). */
   scaffoldHave?(): number;
   /** Walk near a cell (after a fetch round; Track B20: `r` how near, default the host's). */
@@ -717,6 +729,10 @@ export class BuildJob implements BuildWork {
   found = 0;
   /** Track B19: cells of `base` found gone since (undone since placed): not placed now. */
   private baseGone = 0;
+  /** Track B32: cells the sections' plans found holding another block (Plan.occupiedAt): in no section's work. */
+  private readonly outOfTotal = new Set<string>();
+  /** Track B32: of those, the ones the end check places again: in the total from then on. */
+  private recounted = 0;
   private running = false;
   private epoch = 0;
   /** Sections whose start asked for a restock already. */
@@ -914,7 +930,7 @@ export class BuildJob implements BuildWork {
 
   /** Work in all: what is done before, the planned sections' work, the cells of the sections not planned yet. */
   get total(): number {
-    let n = this.base + this.found;
+    let n = this.base + this.found + this.recounted;
     for (const s of this.sections) if (!s.sweep && !s.cleanup && !s.drain && !s.redo && !s.undone && !s.uncounted) n += s.work ?? s.cells;
     return n;
   }
@@ -1102,8 +1118,12 @@ export class BuildJob implements BuildWork {
     // (no stack is filled up from later cells: what a round brings is the prefix the runner places before it runs out
     // again, so nothing of it is left over to fill the boxes; filled up, a test kit of 17 slots stuck in round 8)
     if (short !== undefined && !got && !tool) add(short, (now?.items ?? this.sections[this.index]?.items)?.get(short) ?? 1, true);
+    // Track B32: the kinds the round brings, topped up with what the rest of the build places of them
+    const same = short === undefined ? this.roundSame(add, out, heldOf) : new Set<string>();
     // (Track B29: with `room` a kind carried in plenty for the next sections is not topped up for the ones after them)
-    if (short === undefined) this.roundAhead(add, room ? (it) => heldOf(it) > 0 && heldOf(it) >= (horizon?.get(it) ?? 0) : undefined);
+    // (Track B32: nor a kind roundSame topped up already)
+    const plenty = room ? (it: string) => heldOf(it) > 0 && heldOf(it) >= (horizon?.get(it) ?? 0) : undefined;
+    if (short === undefined) this.roundAhead(add, same.size ? (it) => same.has(it) || (plenty?.(it) ?? false) : plenty);
     if (scaffolds > 0) {
       const ahead = this.keptAhead(now?.kept ?? 0, slots, stack);
       // (Track B29: with `room`, as far as the reserve leaves stacks for it)
@@ -1198,6 +1218,34 @@ export class BuildJob implements BuildWork {
     if (per <= 0) return 0;
     const room = Math.max(0, slots - 2) * Math.max(1, stack(THROWAWAY_BLOCKS[0]!));
     return Math.min(KEPT_AHEAD_MAX, room, Math.ceil(per * KEPT_AHEAD_SECTIONS));
+  }
+
+  /**
+   * Track B32: a round whose running section fits tops each kind it brings (asked beyond what is had) up with what the
+   * sections after it place of that kind, the repair, pixel and end check sections included, as far as the room holds
+   * (`add`, with the reserve of RoundRoom) and as far as it can be had without a gather (`stocked`: carried, boxed, loose
+   * at home, made from those: a derived kind is crafted in bulk). Only the kinds the round fetches anyway: no other kind
+   * is crafted ahead (Track B9). On the Realm a pixel round needing 1 806 coarse dirt took the running part's 18 to 60 a
+   * round with 26 to 28 slots free: 14 rounds, 8 638 s.
+   */
+  private roundSame(add: (item: string, n: number) => number, out: Readonly<Record<string, number>>, heldOf: (item: string) => number): ReadonlySet<string> {
+    const stocked = this.d.stocked;
+    if (!stocked) return new Set();
+    // (the kinds the round brings: asked beyond what is had; never a block no box takes, which comes when its cell is next)
+    const kinds = new Set(Object.keys(out).filter((k) => (out[k] ?? 0) > heldOf(k) && !unboxable(k)));
+    if (!kinds.size) return kinds;
+    const rest = new Map<string, number>();
+    for (let i = this.index + 1; i < this.sections.length; i++) {
+      const sec = this.sections[i]!;
+      if (sec.cleanup) continue;
+      for (const [k, n] of sec.items) if (kinds.has(k) && n > 0) rest.set(k, (rest.get(k) ?? 0) + n);
+    }
+    for (const [k, n] of rest) {
+      const cur = out[k] ?? 0;
+      const can = Math.min(n, Math.max(0, stocked(k, cur + n) - cur));
+      if (can > 0) add(k, can);
+    }
+    return new Set(rest.keys());
   }
 
   /**
@@ -1369,6 +1417,10 @@ export class BuildJob implements BuildWork {
             const check = await this.endCheck();
             if (check === 'paused' || epoch !== this.epoch) return { state: 'paused' };
             if (check === 'none' || this.index >= this.sections.length) break;
+            // Track B32: what the end check's sections leave out (a climb's blocks in a pixel round) is dug after them, before
+            // its next read: the dig of what is left ran once, before the first check, and a done art kept 32 such blocks
+            this.leftOut = false;
+            this.cleaned = false;
           }
           const s = this.sections[this.index]!;
           // Track B22: a section with nothing left to place is passed without the walk to it (a resume walked about 6 s
@@ -1536,6 +1588,14 @@ export class BuildJob implements BuildWork {
       }
       this.recheck();
       this.drainEnd(); // Track B19
+      // Track B32: the scaffold blocks the progress has out and the world still holds at the end (out of reach of every
+      // dig): said on the end line, never left without a word
+      const still = (this.d.progress?.scaffoldCells() ?? []).filter((c) => {
+        const b = this.d.world.blockAt(c);
+        return b !== undefined && THROWAWAY_BLOCKS.includes(blockId(b.name)) && !this.keptCells.has(key(c));
+      });
+      this.scaffoldLeft = still.length;
+      if (still.length) this.log.info(`build: ${still.length} scaffold block${still.length === 1 ? '' : 's'} still out at the end (no dig got to ${still.length === 1 ? 'it' : 'them'}; first at ${still.slice(0, 3).map((c) => `${c.x} ${c.y} ${c.z}`).join(', ')})`);
       // (Track B19: the end's rounds spent and cells still gone: said, never placed in a loop)
       if (this.undoneEndRounds >= UNDONE_END_ROUNDS) this.goneAgain = Math.max(this.goneAgain, this.findUndone().length);
       // Track B30: cells counted done the end check could not read (their part did not load where the bot walked) are no
@@ -2009,7 +2069,14 @@ export class BuildJob implements BuildWork {
       for (const sec of this.sections.slice(this.endFrom)) {
         for (const b of sec.spec.places) reads.delete(partOf(b.pos));
         for (const c of sec.drain ?? []) reads.delete(partOf(c));
+        // Track B32: and the parts a section dug in (a pixel round's digs, a scaffold column's, a clear's box): kept from
+        // the round before, a part whose blocks over its tops were all dug still said them `still wrong` (51 on the
+        // Realm's line, 10 the next time while /testforblock read every one of them air)
+        for (const c of sec.spec.digs ?? []) reads.delete(partOf(c));
+        if (sec.spec.box && !sec.spec.digs) for (const k of partsOver(sec.spec.box)) reads.delete(k);
       }
+      // Track B32: every part loaded now is read again (no walk: what a climb, a fall or a player left there since is seen)
+      for (const [k, p] of parts) if (reads.has(k) && this.partKnown(p)) reads.delete(k);
       this.endFrom = this.sections.length;
       this.endWalked = new Set();
     }
@@ -2071,6 +2138,25 @@ export class BuildJob implements BuildWork {
       return lf ? lf.fill === 'low' : !(sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name));
     };
     for (const [k, b] of st.gone) if (!stillGone(b)) st.gone.delete(k);
+    // Track B32: a block over a top and a wrong top a part's read found are read again too (a read kept from a round
+    // before, of a part not loaded now, is what it last read): the counts, `still wrong` with them, are of the world now
+    const known = (c: Cell): BlockLike | undefined => {
+      const w = this.d.world.blockAt(c);
+      return w && w.name !== 'unknown' ? w : undefined;
+    };
+    const tops = new Set(st.wrong.keys());
+    for (const [k, t] of st.wrong) {
+      const w = known(t.pos);
+      const want = this.resolved().get(k)?.placement;
+      if (w && want && (pixelRight(want.name, w.name) || pixelRight(want.placed, w.name))) st.wrong.delete(k);
+    }
+    st.above = st.above.filter((c) => {
+      const w = known(c);
+      if (!w) return true;
+      // (a wrong top is in both lists: dug first while it is still wrong)
+      if (tops.has(key(c))) return st.wrong.has(key(c)) && !isAirName(w.name) && w.boxes.length > 0;
+      return w.boxes.length > 0 && !isLiquid(w);
+    });
     const gone = [...st.gone.values()];
     const wrong = [...st.wrong.values()];
     const above = st.above;
@@ -2079,8 +2165,10 @@ export class BuildJob implements BuildWork {
     this.endRead = { read: st.read, walks: this.endWalks, other: st.other, unread: st.unread };
     this.log.info(`build: end check: ${one(st.read, 'cell')} counted done read${walks ? ` (${one(walks, 'walk')} to parts not loaded)` : ''}: ${gone.length} gone, ${st.other} another block (left), ${st.unread} not read (not loaded)`);
     if (spec.map) {
-      const fixedBefore = this.pixelFix.size;
-      const bad = new Set([...above.map((c) => `${c.x},${c.z}`), ...wrong.map((b) => `${b.pos.x},${b.pos.z}`)]).size;
+      const badCols = new Set([...above.map((c) => `${c.x},${c.z}`), ...wrong.map((b) => `${b.pos.x},${b.pos.z}`)]);
+      const bad = badCols.size;
+      // (Track B32: a column a round set out to fix and read wrong again after it is not counted fixed)
+      const fixedBefore = [...this.pixelFix].filter((c) => !badCols.has(c)).length;
       const made = this.madeOf();
       this.pixels = { checked: st.checked, fixed: fixedBefore, wrong: last ? bad : 0, unread: st.pxUnread, ...(made.length ? { made } : {}) };
       if (!above.length && !wrong.length) this.log.info(`build: map pixels: ${st.checked} checked, ${fixedBefore} fixed, ${st.pxUnread} not read (not loaded)`);
@@ -2126,6 +2214,13 @@ export class BuildJob implements BuildWork {
       // (the ones counted placed come off the count: marked in the progress, or all of them in a job without one)
       let marked = 0;
       for (const b of blocks) {
+        // Track B32: a cell no section counted (its plan found another block there: the dirt top of an art built before,
+        // left unmarked by a stop in the pixel round) goes into the total now; before, the round placed it and the count
+        // passed the total (`117877 / 117718 placed` after a resume, `119021 / 117718` at done)
+        if (this.outOfTotal.delete(key(b.pos))) {
+          this.recounted++;
+          continue;
+        }
         if (!this.d.progress) marked++;
         else if (this.d.progress.has(b.pos)) {
           this.d.progress.unmark(b.pos);
@@ -2187,6 +2282,8 @@ export class BuildJob implements BuildWork {
   private keeper: Keeper | undefined;
   /** Track B22: scaffold blocks a run before left hidden under the build (left at the resume). */
   keptBefore = 0;
+  /** Track B32: scaffold blocks still out in the world when the job ended (no dig got to them): the end line says them. */
+  scaffoldLeft = 0;
 
   /** Track B22 (decision 0160): the keep rule for a section's area (undefined: off, a clear, a cleanup). */
   private keepRule(area: Area): PlanOptions['keep'] {
@@ -2337,6 +2434,13 @@ export class BuildJob implements BuildWork {
         if (s.spec.digs) this.log.info(`build: map pixels: ${s.cells} block${s.cells === 1 ? '' : 's'} over or in the tops of the part at ${b.min.x} ${b.min.z} .. ${b.max.x} ${b.max.z}: ${plan.work} to dig, ${plan.skipped.length} out of reach`);
         else this.log.info(`build: scaffold left by the run before at ${b.min.x} ${b.min.y} ${b.min.z} (${s.cells} high): ${plan.work} to dig, ${plan.skipped.length} out of reach`);
         return plan;
+      }
+      // Track B32: the cells its plan found holding another block are in no section's work (out of the total) until the end
+      // check places one again (a map art's wrong top: endCheck counts it then); a cell planned again with a step is in
+      if (!s.sweep && !s.redo && !s.undone && !s.uncounted) {
+        for (const c of plan.occupiedAt ?? []) this.outOfTotal.add(key(c));
+        for (const st of plan.steps) if (st.op === 'place') this.outOfTotal.delete(key(st.pos));
+        for (const x of plan.skipped) this.outOfTotal.delete(key(x.pos));
       }
       this.plan.already += before ? 0 : plan.already;
       // Track B22: cells a section's plan finds in place already (not marked: a placement a stop cut, a chunk not loaded

@@ -146,6 +146,12 @@ export interface RunnerDeps {
    * of its plan's own steps: there a stand is walked to as before.
    */
   leftDug?: boolean | undefined;
+  /**
+   * Track B32: the world's block updates (World.onBlockUpdate): a climb keeps every throwaway block that appears round
+   * the body while it walks, wherever the walk went (the scan of a box round its start and goals missed a pillar
+   * staircase the walk made above that box). Without it, the scan alone.
+   */
+  blockUpdates?: ((fn: (p: Cell, before: BlockLike | undefined, after: BlockLike) => void) => () => void) | undefined;
   /** Track B27 (STUCK_WALKS): the walks that found no way from one spot, kept over a job's runners. */
   noWay?: NoWayWalks | undefined;
   /**
@@ -552,6 +558,11 @@ export const CUT_AHEAD = 12;
  */
 export const CLIMB_TICKS = 2400;
 export const CLIMB_SCAN_MAX = 400_000;
+/**
+ * Track B32: a throwaway block that appears this near the body while a climb walks (sideways and down; 2 over the feet)
+ * is the climb's (RunnerDeps.blockUpdates): the navigator places its pillar and bridge blocks within reach.
+ */
+export const CLIMB_NEAR = 5;
 export const CUT_PROBE = 4;
 export const CUT_PROBES = 2;
 export const PROBE_FAR = 8;
@@ -2416,14 +2427,34 @@ export class BuildRunner implements BuildWork {
       return out;
     };
     const before = new Set(throwaway().map(key));
+    // Track B32: and every throwaway block that appears round the body while it walks (a cell that held no block before),
+    // wherever the walk goes: the box above misses a walk that pillars up over it (a pillar staircase over a live
+    // art's tops, 169 blocks, was found by the end check a day later)
+    const appeared = new Map<string, Cell>();
+    const off = this.d.blockUpdates?.((p, was, now) => {
+      if (!kinds.has(blockId(now.name)) || (was && was.boxes.length > 0 && !isWaterBlock(was))) return;
+      const me = this.d.position();
+      if (!me || Math.abs(p.x + 0.5 - me.x) > CLIMB_NEAR || Math.abs(p.z + 0.5 - me.z) > CLIMB_NEAR || p.y > me.y + 2 || p.y < me.y - CLIMB_NEAR) return;
+      appeared.set(key(p), { x: p.x, y: p.y, z: p.z });
+    });
     this.log.info(`build: ${o?.why ?? `no walk from ${fmtCell(f)} gets to the build's stands and no plan from here`}: climbing to one with scaffold blocks (${carried} carried)`);
     this.stats.walks++;
     const from = this.d.position();
-    const r = await this.d.goto(near.length === 1 ? { type: 'block', p: near[0]! } : { type: 'any', goals: near.map((p) => ({ type: 'block' as const, p })) }, { timeoutTicks: CLIMB_TICKS, allowBreak: false, allowPlace: true, digWay: false, ...(o ? { maxWay: o.maxWay } : {}) });
+    let r: SkillResult;
+    try {
+      r = await this.d.goto(near.length === 1 ? { type: 'block', p: near[0]! } : { type: 'any', goals: near.map((p) => ({ type: 'block' as const, p })) }, { timeoutTicks: CLIMB_TICKS, allowBreak: false, allowPlace: true, digWay: false, ...(o ? { maxWay: o.maxWay } : {}) });
+    } finally {
+      off?.();
+    }
     if (!o) this.noteWalk(from, r); // Track B27 (a bounded one proves no short way only)
     let left = 0;
-    for (const c of throwaway()) {
-      if (before.has(key(c))) continue;
+    const found = new Map(throwaway().map((c) => [key(c), c] as const));
+    for (const [k, c] of appeared) {
+      const b = this.d.blockAt(c);
+      if (b && kinds.has(blockId(b.name))) found.set(k, c);
+    }
+    for (const [k, c] of found) {
+      if (before.has(k) || this.outstanding.has(k)) continue;
       this.out(c, true);
       left++;
     }

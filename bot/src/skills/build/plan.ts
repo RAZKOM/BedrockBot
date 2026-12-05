@@ -109,6 +109,11 @@ export interface Plan {
   occupied: number;
   /** Track B17: of `occupied`, layered cells holding more of their block than the file (more snow layers). */
   higher?: number;
+  /**
+   * Track B32: the cells counted `occupied` (in no step, not in `work`): a job keeps them out of its total until its end
+   * check places one again (a map art's wrong top), which then counts it.
+   */
+  occupiedAt?: Cell[];
   /** Cells the planner gave up on, with the reason (they are not in `steps`). */
   skipped: Skip[];
   /** Scaffold blocks placed in all (support blocks + column blocks) and the most at one time. */
@@ -1201,6 +1206,7 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     }
     if (lf?.fill === 'high') {
       plan.occupied++;
+      (plan.occupiedAt ??= []).push(b.pos); // Track B32
       plan.higher = (plan.higher ?? 0) + 1;
       continue;
     }
@@ -1208,7 +1214,10 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     // (Track B19, decision 0148: any other block goes into water or lava, a source or flowing: sim.ts placeInto)
     if (lf?.fill !== 'low' && !(pl.water ? replaceable(w) || isWaterBlock(w) : placeInto(w))) {
       if (o.ours?.has(key(b.pos))) plan.skipped.push({ pos: b.pos, reason: OURS_IN_IT });
-      else plan.occupied++;
+      else {
+        plan.occupied++;
+        (plan.occupiedAt ??= []).push(b.pos); // Track B32
+      }
       continue;
     }
     if (!cellsOf(b.pos, pl).every((c) => placeInto(world.blockAt(c)))) {
