@@ -98,3 +98,42 @@ end check: 512 cells read (2 walks to parts not loaded); map pixels: 512 checked
 bot's view found and placed again. Across a restart with 6 cells broken out of view, the resume kept 320 cells done
 unread, the check walked 3 times and placed the 6 (`6 fixed`). 0 cells differ from the file after both. A strip of 384 cells fetched in 4 rounds: `384 / 336 placed` -> `384 / 384
 placed`.
+
+## Addendum 2 (2026-12-04): pixels by map colour, dirt pixels as coarse dirt
+
+On a live 2 x 2 map art the owner saw grass in the art on the panel's map. Three cells the file wants as `dirt` held
+`grass`. The ground's grass spreads onto exposed dirt tops on random ticks, then on to the dirt beside them. The end
+check reported `169 blocks over or in an art top to dig, 0 tops to place again`. It could not see the grass, because it
+took grass for the dirt placed (decision 0135, a house's rule). Details are in [../build.md](../build.md) "Pixels by map
+colour". No new setting.
+
+13. **A map art's pixel is checked by its map colour.** A column top is right when it is the wanted block, or another
+    block with the same Bedrock map colour. Grass on a dirt pixel is wrong. A block the game turns into another (dirt)
+    is never right for another block's pixel. Builds that are not map arts keep decision 0135's rule.
+14. **A pixel of a block the game changes is built as a stable block of the same colour.** For now that means dirt
+    pixels become coarse dirt. The plan swaps it in; the art file is not changed. The hidden cells and the supports keep
+    their blocks. The start line, the materials reply and the status say it once.
+15. **Coarse dirt is crafted** from 2 dirt and 2 gravel, which make 4. Gravel is a raw material like any other: it comes
+    from `!get` or the home chests. The owner gives the file's own materials, and the bot crafts the ones derived from
+    them.
+16. **An art built before is fixed by its end check.** On a resume, a dirt pixel marked done that holds dirt or grass
+    stays done, and the resume line counts it. The pixel rounds dig it and place coarse dirt. The end line counts them
+    (`(K dirt pixels made coarse_dirt)`).
+17. **The pixel round works part by part.** Each part of 32 x 32 columns gets one section that digs the listed cells
+    (the blocks over or in its tops) and then one section that places its tops. Before, every column had a dig section
+    of its own. The digs also take tops that a resume left as another block, which were skipped before.
+
+Measured on BDS 1.26.60.6 with e2e build-dirt:
+
+- On a map, coarse dirt and dirt show the same colour, 130,94,66 level.
+- With random ticks at 200 for 60 s, grass took 16 of 16 dirt cells beside it and 0 of 16 coarse dirt cells.
+- A flat art of 16 x 8 with 86 dirt pixels was measured before and after this addendum:
+  - Before, it was built with dirt and the end line said `map pixels: 128 checked, 0 fixed`. After the 60 s, all 86
+    pixels were grass. Six were then set back to dirt and the art was resumed. The resume said `128 checked, 0 fixed`,
+    and 86 cells still differed from the file with coarse dirt for dirt.
+  - After, the start line said `dirt pixels built as coarse_dirt (...)`. One fetch round took dirt and gravel from
+    the home chest and crafted 86 coarse dirt. The build ended with 0 cells different from the file and `128 checked,
+    0 fixed`. After the 60 s, 0 pixels were green. Six pixels were then set to grass and 6 to dirt, and the art was
+    resumed. The resume said `12 dirt pixels to build again as coarse_dirt`. One part needed one dig section and one
+    place section, and the end line said `map pixels: 128 checked, 12 fixed (12 dirt pixels made coarse_dirt)`.
+    Afterwards 0 cells differed from the file.

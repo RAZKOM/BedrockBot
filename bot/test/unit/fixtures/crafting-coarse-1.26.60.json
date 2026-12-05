@@ -1,0 +1,75 @@
+{
+ "note": "Track B31: the coarse dirt recipe (2 dirt + 2 gravel -> 4 coarse_dirt, a 2 x 2 grid) from the BDS 1.26.60.6 crafting_data of fixtures/1.26.60/login-idle.jsonl.gz; `items` maps output network ids to names",
+ "items": {
+  "-962": "coarse_dirt"
+ },
+ "shaped_recipes": [
+  {
+   "recipe_id": "minecraft:coarse_dirt",
+   "width": 2,
+   "height": 2,
+   "input": [
+    {
+     "type": "valid",
+     "descriptor_type": "name",
+     "name": "minecraft:dirt:0",
+     "metadata": 0,
+     "count": 1
+    },
+    {
+     "type": "valid",
+     "descriptor_type": "name",
+     "name": "minecraft:gravel",
+     "metadata": 32767,
+     "count": 1
+    },
+    {
+     "type": "valid",
+     "descriptor_type": "name",
+     "name": "minecraft:gravel",
+     "metadata": 32767,
+     "count": 1
+    },
+    {
+     "type": "valid",
+     "descriptor_type": "name",
+     "name": "minecraft:dirt:0",
+     "metadata": 0,
+     "count": 1
+    }
+   ],
+   "output": [
+    {
+     "network_id": -962,
+     "count": 4,
+     "metadata": 0,
+     "block_runtime_id": 1884368513,
+     "extra": {
+      "has_nbt": 0,
+      "can_place_on": [],
+      "can_destroy": []
+     }
+    }
+   ],
+   "uuid": "e3461517-1bc8-d933-0f7c-641542ab16ae",
+   "block": "crafting_table",
+   "priority": 0,
+   "assume_symmetry": true,
+   "unlocking_requirement": {
+    "context": "none",
+    "ingredients": [
+     {
+      "type": "valid",
+      "descriptor_type": "name",
+      "name": "minecraft:gravel",
+      "metadata": 32767,
+      "count": 1
+     }
+    ]
+   },
+   "network_id": 3734
+  }
+ ],
+ "shapeless_recipes": [],
+ "clear_recipes": true
+}

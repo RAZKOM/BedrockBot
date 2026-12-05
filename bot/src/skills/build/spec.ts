@@ -19,7 +19,7 @@ import { withoutUnheld } from './hang.ts';
 import type { Structure, UnknownBlock } from './formats/mcstructure.ts';
 import { parseRotation, placeStructure, type Rotation } from './formats/index.ts';
 import { TILE_SIDE } from './job.ts';
-import { MAP_COLUMN_MAX, MAP_SUPPORT, mapArtObstacles, mapArtY, mapColourRefusals, mapCorner, mapLayout, mapSupports, mapText, valley, valleyText, type GroundTop, type SolidAt } from './mapart.ts';
+import { MAP_COLUMN_MAX, MAP_SUPPORT, mapArtObstacles, mapArtY, mapColourRefusals, mapCorner, mapLayout, mapSupports, mapText, stableNote, stablePixels, valley, valleyText, type GroundTop, type SolidAt } from './mapart.ts';
 import { unsupportedBlock } from './states.ts';
 import { blockId, MAX_BUILD_CELLS, type BuildBlock, type BuildKind, type BuildSpec, type Cell } from './types.ts';
 
@@ -327,8 +327,13 @@ function mapSpec(argsIn: readonly string[], ctx: SpecContext, o: { fetch: boolea
   const skipped = unknown.reduce((a, u) => a + u.count, 0);
   const label = `file ${s.name} map${v ? ' valley' : ''} at ${at.x} ${at.y} ${at.z} (${mapText(layout)})${skipped && o.skipUnknown ? `, ${skipped} unknown skipped` : ''}`;
   const resolved = ['file', name, 'map', String(layout.corner.x), String(y), String(layout.corner.z), ...(v ? ['valley'] : []), ...(o.skipUnknown ? ['skip', 'unknown'] : []), ...(o.fetch ? ['fetch'] : [])];
-  const note = v ? `${valleyText(v)}${groundNote}; ${supports.length} ${MAP_SUPPORT} supports under blocks with nothing to click` : undefined;
-  const spec: BuildSpec = { kind: 'file', label, places: [...places, ...supports.map((c) => ({ pos: c, name: MAP_SUPPORT, support: true as const }))], map: true, ...(v ? { free: true, column: Math.min(MAP_COLUMN_MAX, Math.max(1, high - 3)) } : {}), ...(note ? { note } : {}) };
+  // Track B31 (decision 0160 addendum 2): a pixel of a block the game turns into another (dirt: grass spreads to it) is
+  // built as a block of the same map colour that stays (coarse_dirt); the file is not changed, hidden cells and supports
+  // keep their block. A resume parses the file again: an art built before gets the same plan (its dirt pixels fixed)
+  const st = stablePixels(places);
+  const valleyNote = v ? `${valleyText(v)}${groundNote}; ${supports.length} ${MAP_SUPPORT} supports under blocks with nothing to click` : undefined;
+  const note = [valleyNote, stableNote(st.stable)].filter((x) => x).join('; ') || undefined;
+  const spec: BuildSpec = { kind: 'file', label, places: [...st.places, ...supports.map((c) => ({ pos: c, name: MAP_SUPPORT, support: true as const }))], map: true, ...(v ? { free: true, column: Math.min(MAP_COLUMN_MAX, Math.max(1, high - 3)) } : {}), ...(note ? { note } : {}), ...(st.stable.length ? { stable: st.stable } : {}) };
   return { ok: true, fetch: o.fetch, spec, args: resolved, ...(unknown.length ? { unknown } : {}) };
 }
 
