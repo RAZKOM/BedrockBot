@@ -235,13 +235,16 @@ ms in the cave).
   (liquid, dripstone, a cave), the ore is skipped with that reason instead of a long staircase down beside it.
 - `mineTunnelLen` caps the planned blocks of one tunnel (plan longer: skipped for the run).
 - **Back up**: a run that tunnelled below its first tunnel's start goes back there at its end (done or nothing left):
-  the walk (staircases are climbable), then a staircase dug up (`planTunnel` with a feet goal) and the walk again, or
-  a pillar with throwaway blocks (the navigator's pillar-up moves). A staircase of at most 12 dug blocks (the dig
-  way's `DIG_WAY_MAX_BLOCKS`) goes before the pillar: it adds the blocks it digs, where a pillar spends blocks the job
-  may have mined for (a `!get cobblestone 20` ended with 19 when its climb out of a 3-deep pit pillared once). A longer
-  one goes after it (out of a 10-deep shaft the pillar took 6.1 s, a staircase of 24 blocks 21.6 s). Every cell it
-  digs is under the same rules as a walk's: the base, a build's placed and kept cells, and the navigator's kept cells
-  (a quarry's treads). This is `returnUp`. A kind whose drops a pillar places climbs the other way round (below).
+  the walk (staircases are climbable), then a pillar with throwaway blocks (the navigator's pillar-up moves), then a
+  staircase dug up (`planTunnel` with a feet goal) and the walk again (`climbTo`'s `pillarFirst`). The pillar goes
+  first because it is the quicker climb: about 12 ticks a block against a staircase step's two digs and a walk (out of
+  a 10-deep shaft the pillar took 6.1 s, a staircase of 24 blocks 21.6 s; a coal job's staircase of 12 digs up 5
+  blocks 7.5 s: decision 0127 addendum "where the ore jobs' time goes"). An ore job's pillar places the throwaway
+  blocks it carries, as its walks' pillars do (what they picked up on the way); a kind whose drops a pillar places
+  mines the pillar's blocks first (below). Every cell it digs is under the same rules as a walk's: the base, a
+  build's placed and kept cells, and the navigator's kept cells (a quarry's treads). This is `returnUp`.
+  `!quarry`'s climb keeps the older order: a staircase of at most 12 dug blocks (`DIG_WAY_MAX_BLOCKS`) before the
+  pillar, a longer one after it.
 - **One primitive**: `clearStep` digs the direct tunnels and branch mining's staircase and tunnels
   (`BranchRun.doStep`); `stairStep` / `flatStep` live in tunnel.ts (branch.ts re-exports them).
 
@@ -266,10 +269,10 @@ count asked for carried, or says what it holds and why:
 - **The pillar places the job's own blocks last** (`BotSkills.pillarLast`, set while the job runs, cleared when it
   pauses or ends): any walk's pillar places the other throwaway kinds carried first, the job's own only when none is,
   and a running build's blocks (`BotSkills.buildPlaces`: a map art's dirt) only when nothing else is carried.
-- **The pillar before the staircase** (`climbTo`'s `pillarFirst`): with its blocks mined first the pillar is the
-  quickest way up; a staircase of any length only when the pillar does not get there. A staircase took 11.5 to 13.1 s
-  where the pillar took 5.4 to 6.2 s, and the greedy staircase plan finds no step up in a hollow the job dug round the
-  body.
+- **The pillar before the staircase** (`climbTo`'s `pillarFirst`, every miner climb: decision 0127 addendum
+  "where the ore jobs' time goes"): with its blocks mined first the pillar is the quickest way up; a staircase of
+  any length only when the pillar does not get there. A staircase took 11.5 to 13.1 s where the pillar took 5.4 to
+  6.2 s, and the greedy staircase plan finds no step up in a hollow the job dug round the body.
 - **The count is the inventory's** (`MineQuota.held`, `minedCount`): the items of its own kinds gained while the job
   ran (what a pause, a stash step or another job moved left out), not the blocks it broke. The end line, the job's
   result, its status and the count a resumed job goes on from say that count.

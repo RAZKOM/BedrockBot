@@ -226,6 +226,23 @@ describe('shaft and the way back up', () => {
     expect(h.calls).toContain('goto block 0,0,0 place');
   });
 
+  it('an ore job climbs out of a short pit by a pillar, not a staircase, while it carries throwaway blocks', async () => {
+    const w = new World();
+    w.load({ x: 0, y: -5, z: 0 }, 'coal_ore');
+    const h = harness(w);
+    h.throwaway = 20;
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'coal_ore', count: 1 })).toBe('done');
+    expect(h.pos.y).toBe(0);
+    const climb = t.stats.tunnels.find((x) => x.mode === 'climb')!;
+    // before: a staircase of at most 12 blocks went first (9 blocks dug, nothing placed)
+    expect(climb).toMatchObject({ ok: true, dug: 0 });
+    expect(climb.placed).toBeGreaterThan(0);
+    const from = h.calls.indexOf('dig 0,-5,0');
+    expect(h.calls.slice(from + 1).filter((c) => c.startsWith('dig'))).toEqual([]);
+    expect(h.calls).toContain('goto block 0,0,0 place');
+  });
+
   it('without throwaway blocks: a staircase dug back up', async () => {
     const w = new World();
     w.load({ x: 0, y: -11, z: 0 }, 'coal_ore');

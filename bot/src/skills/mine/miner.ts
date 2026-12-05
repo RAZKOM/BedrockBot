@@ -1653,9 +1653,10 @@ export class MineTask {
     this.log.info(`mine: back up to ${fmt(top)}`);
     // the walk / pillar / staircase sequence lives in tunnel.ts climbTo (shared with !quarry)
     let placed = 0;
-    // a job whose own drops are throwaway blocks (stone's cobblestone, dirt) mined the pillar's blocks before the climb
-    // (climbReserve): the pillar first, a staircase only when it does not get there
-    const pillarFirst = this.ownKinds.size > 0;
+    // the pillar first, a staircase only when it does not get there: a pillar climbs a block in about 12 ticks, a
+    // staircase's steps (two digs and a walk each) in 30 to 40. A job whose own drops are throwaway blocks (stone's
+    // cobblestone, dirt) mined the pillar's blocks before the climb (climbReserve); an ore job's pillar places the
+    // throwaway blocks it carries, as its walks' pillars do (what the walks picked up on the way)
     const own0 = [...this.ownCounts().values()].reduce((a, n) => a + n, 0);
     const climb = async (to: Vec3) => {
       const g = await climbTo(
@@ -1668,7 +1669,7 @@ export class MineTask {
           waitTicks: (n) => this.d.waitTicks(n),
           alive: () => this.alive(gen),
           ...(this.d.throwaways ? { throwaways: this.d.throwaways } : {}),
-          pillarFirst,
+          pillarFirst: true,
         },
         w,
         to,

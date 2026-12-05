@@ -345,6 +345,61 @@ The causes named, in that order (the first two fixed, the third tried and droppe
    (the pillar placed 10 and 11 of them; the dirt was not placed); after, `7/6 done` both times with 7 more: with
    nothing else carried it mined 11 more first (17 in all, 26.3 s against 16.7 s) and pillared with 11 of them; with
    the dirt it mined none more and pillared with 11 dirt (18.6 s against 18.8 s).
+7. **Where the ore jobs' time goes, and the climb out of a pit** (skills/mine/miner.ts `returnUp`, skills/mine/tunnel.ts
+   `climbTo`'s `pillarFirst`; decision 0127 addendum "where the ore jobs' time goes"; docs/dev/mining.md "Direct
+   tunnels (`tunnel.ts`)"). Three arms (2026-12-04) on the same five spots, every run on a freshly reset world:
+   **before** (the tree of point 6 with counters of why the follower sprinted or not, nothing else), **after** (this
+   change) and **dig** (the after tree with a dug block priced at the planner's default 12 for the miner's walks to
+   its ores instead of the `digPenalty` setting's 60; measured, not taken, below).
+
+   | Job | Arm | Done | Time (median, s) | Each run (s) | Items each run | Items / h (median) | Slow (median) | Slow with the break delay |
+   |---|---|---|---|---|---|---|---|---|
+   | mine-iron-live | before | 5 of 5 | 75.2 | 58, 102, 56, 117, 75 | 17, 16, 16, 16, 16 | 766 | 1.78 | 1.40 |
+   | mine-iron-live | after | 5 of 5 | 73.9 | 61, 98, 53, 123, 74 | 17, 16, 16, 16, 16 | 779 | 1.78 | 1.42 |
+   | mine-iron-live | dig | 5 of 5 | 73.8 | 53, 86, 56, 78, 74 | 16, 16, 16, 16, 16 | 780 | 1.78 | 1.35 |
+   | mine-coal-live | before | 5 of 5 | 54.4 | 49, 58, 56, 50, 54 | 32, 32, 32, 32, 34 | 2 250 | 1.70 | 1.26 |
+   | mine-coal-live | after | 5 of 5 | 52.8 | 45, 59, 56, 51, 53 | 32, 32, 33, 32, 33 | 2 250 | 1.69 | 1.25 |
+   | mine-coal-live | dig | 5 of 5 | 52.7 | 47, 47, 57, 53, 53 | 32, 34, 32, 32, 33 | 2 254 | 1.70 | 1.25 |
+   | get-cobble | after | 5 of 5 | 76.6 | 77, 78, 73, 76, 78 | 65, 65, 64, 64, 64 | 3 040 | 1.56 | 1.11 |
+   | mine-diamond-live | after | 5 of 5 | 209.2 | 303, 170, 316, 209, 153 | 4, 4, 4, 4, 4 | 69 | 1.66 | 1.16 |
+
+   Where the time went (before, shares of each run): iron walked 42 to 60 %, dug 20 to 30 %, placed and other actions
+   6 to 20 %, planned 1 to 7 %, picked up 3 to 9 %; coal dug 46 to 66 % and walked 25 to 37 %. With the 5 ticks a
+   player also waits between two blocks the jobs are 1.26 (coal) and 1.40 (iron) times a player's pace, not 1.7. The
+   options, each against these runs:
+
+   - *The order of the ores*: rejected. The way in the order the job took them equals the shortest order over the same
+     ores (every order tried) in 10 of 10 runs (coal spot 4: 18 blocks against 17).
+   - *Walking against tunnelling*: the largest cost, not changed here. On iron spots 1 to 3 the job pillared 3 to 8
+     blocks up out of the shaft it had dug, walked across and dug 4 to 11 blocks down to the next ore at about the same
+     depth, 9 to 19 s a leg, where a tunnel along the ore's depth was shorter: the planner priced each dug block at the
+     `digPenalty` setting (60, about a 13-block walk) where it costs about 12 ticks. The dig arm priced it at 12 for the
+     miner's walks to its ores only: iron 409 -> 347 s over the five runs (spots 0, 1 and 3: 61 -> 53, 98 -> 86, 123 ->
+     78 s; spot 3's way 316 -> 130 blocks, its plan waits 12 -> 1.6 s), coal 264 -> 257 s, the medians the same, 0
+     corrections, all done. Not taken: a planner cost change, and where an owner raises `digPenalty` (500 on a world
+     that should keep its ground) a fixed price would override it for every mining walk; decision 0127's addendum
+     names it as an open point.
+   - *More sprinting*: rejected. The walks sprinted 4 to 9 % of the ticks a path was followed. Why not, by tick: the
+     walk run ahead too short (a drop, a jump or the path's end within 6 nodes) 40 to 52 %, forward released near a
+     stop 13 to 22 %, in the air 13 to 15 %, a move that is not a walk (a dig down, a pillar, a climb) 8 to 15 %, a turn
+     over 15 degrees 4 to 5 %. Sprinting through steps and turns was measured and dropped ("Tried and dropped": the
+     server's corrections), and a pit's legs are a few blocks between drops.
+   - *Scans and planning*: rejected. 8 to 45 scans a run took 51 to 262 ms in all. The plan waits (0.7 to 8 s, most
+     on iron spots 1 and 3) are searches from the bottom of a shaft, where no partial plan reaches 5 blocks from the
+     start; they go with the walking against tunnelling above (1.6 s on spot 3 in the dig arm).
+   - *Pickups*: rejected. 2 to 8 s a run (3 to 9 %): the item's pickup delay and the steps to it.
+   - *The climb out of a pit*: taken. An ore job's climb back up dug a staircase of up to 12 blocks before it pillared
+     (decision 0072 point 72's order, kept so that a pillar would not spend blocks a job had mined for, which GC1's
+     climb reserve now covers for the jobs that mine them). On coal spot 0 the staircase was 12 digs and 7.5 s for 5
+     blocks up, then a walk of 2 s; after, one walk with a pillar of 4 cobblestone the job had picked up: the way back
+     9.7 -> 7.2 s, the run 49.0 -> 45.4 s. The other 9 runs
+     had pillared or walked the mine's way back already and are unchanged within their spread; get-cobble keeps 5 of
+     5 with 64 or more (76.6 s against point 6's 78.9 s); mine-diamond-live 209.2 s (point 5's 210.0 s), its way back
+     43 to 72 s with 0 blocks dug.
+
+   Not changed: the coal job's way back takes 7 to 13 s of every run (13 to 25 %), the climb and then a walk of 26 to
+   35 blocks back to where the run began (10 to 15 blocks off); ending at open sky where the climb comes up would save
+   the walk but changes where a mining job ends.
 
 ### Tried and dropped
 
