@@ -16,6 +16,11 @@ export interface BuildBlock {
    * chosen once, when the build starts, and kept in its progress (a resume builds the same cells).
    */
   support?: true;
+  /**
+   * Track B31 (decision 0160 addendum 2): a map art's pixel built as another block of the same map colour that the game
+   * never turns into another block (mapart.ts MAP_STABLE: a dirt pixel as coarse_dirt): the file's block.
+   */
+  was?: string;
 }
 
 export type BuildKind = 'fill' | 'clear' | 'replace' | 'wall' | 'floor' | 'pillar' | 'file';
@@ -47,6 +52,13 @@ export interface BuildSpec {
   map?: boolean;
   /** Track B8: what was chosen, said with the plan line (`valley 77 high, was 145; y -60 over ground -61; ...`). */
   note?: string;
+  /** Track B31: a map art's pixels built as another block (mapart.ts stablePixels), by kind. */
+  stable?: { from: string; to: string; n: number }[];
+  /**
+   * Track B31: a clear's cells to dig (in its box): only these, highest first (a map art's pixel round digs the blocks
+   * over its tops and its wrong tops of one part in one section). Without it a clear digs its whole box.
+   */
+  digs?: Cell[];
 }
 
 /**

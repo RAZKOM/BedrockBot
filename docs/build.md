@@ -615,7 +615,50 @@ blocks, mushroom stem, verdant froglight, ...), except:
 With `map` these are refused like unknown blocks (`art: 2 blocks have no Bedrock block or map colour: purple_concrete
 x 2 (another map colour: Bedrock's purple is lighter)`); `skip unknown` builds without them. Blocks with no Bedrock
 block at all are the Java reader's unknown blocks ("Unknown blocks"). Dirt next to grass turns into grass on a random
-tick (a map art's dirt beside the ground's grass may change colour).
+tick, so a map art builds its dirt pixels as coarse dirt (next part).
+
+### Pixels by map colour (Track B31, decision [0160](decisions/0160-scaffold-the-build-hides.md) addendum 2)
+
+On a live 2 x 2 map art the dirt pixels turned into grass: the ground's grass beside the art spreads onto a dirt top in
+the light on a random tick, and from there to the dirt pixels beside it. On a map grass is green and dirt brown. The end
+check could not see it: it took grass for the dirt placed, a rule meant for houses (decision 0135: a resume of a house
+found 180 such cells).
+
+- **A pixel is right by its map colour.** A map art's column top is right when it is the block the art wants (lit or
+  powered alike), or another block with the same Bedrock map colour (`MAP_COLOURS`, `mapart.ts pixelRight`):
+  `jungle_planks` or `packed_mud` on a dirt pixel is right, grass on it is wrong. A kind whose Bedrock colour differs
+  from Java's (grass, leaves, the purples) matches only itself. A block the game turns into another (dirt) is never
+  right for another block's pixel. Other builds keep the house rule: grass where dirt was placed is the dirt placed.
+- **Dirt pixels are built as coarse dirt.** It has the same map colour, and grass never spreads to it. The plan swaps
+  the block in (`MAP_STABLE`). The file stays as it is, and the hidden cells under a top and a valley art's supports
+  keep their own blocks. Dirt is the only block in the colour table that the game changes on an open top: raw copper
+  does not oxidise and packed ice does not melt. Grass, leaves and mycelium are refused for their colour anyway. The start line, the materials reply and the status each say it once: `dirt pixels built as
+  coarse_dirt (same map colour; grass does not spread to it)`.
+- **Coarse dirt is crafted:** 2 dirt and 2 gravel make 4, a 2 x 2 recipe that needs no table. The bill gets gravel
+  with `!get gravel` or from the home chests, like any raw material. For an art with 1 806 dirt pixels, the bill makes
+  452 crafts from 904 dirt and 904 gravel. Each dirt or grass pixel the bot digs drops a dirt, so an art that is
+  already built mostly needs gravel.
+- **An art built before is fixed on `!build resume`.** Every dirt pixel the progress marks done, whether it is grass
+  now or still dirt, stays done and is counted on the resume line: `; 16 dirt pixels to build again as coarse_dirt
+  (same map colour; grass does not spread to it)`. The end check's pixel rounds then dig each one and place coarse
+  dirt. The end line counts them: `map pixels: 128 checked, 16 fixed (16 dirt pixels made coarse_dirt)`.
+
+Measured on BDS 1.26.60.6 with e2e build-dirt (`BUILD_DIRT=1`), flat and peaceful:
+
+- **Colours.** On a map, level with the block north of them, dirt and coarse dirt both show 130,94,66. That is dirt's
+  Java colour 151,109,77 times 220/255. Grass shows 125,162,75 (plains).
+- **Spread.** The random tick speed was raised to 200 for 60 s. Every cell with grass round it was counted, both level
+  with the ground and one block above it. Grass took 16 of 16 dirt cells and 0 of 16 coarse dirt cells.
+- **A flat art of 16 x 8 with 86 dirt pixels**, fetched from a home chest of dirt and gravel, with the rest of the
+  blocks carried.
+  - Before, dirt was placed and the end line said `map pixels: 128 checked, 0 fixed`. Two pixels were already grass at
+    the end. After 60 s at random tick speed 200, all 86 dirt pixels were grass. Six were set back to dirt and the art
+    was resumed. The resume said `128 checked, 0 fixed`, and 86 cells still differed.
+  - After, one fetch round took dirt and gravel and crafted 86 coarse dirt (`craft coarse_dirt 86`). The art was built
+    with 0 cells different, and 0 pixels were green after the same 60 s. Six pixels were then set to grass and 6 to
+    dirt, and the art was resumed. The resume said `12 dirt pixels to build again as coarse_dirt (...)`, and the end
+    line said `map pixels: 128 checked, 12 fixed (12 dirt pixels made coarse_dirt)`. Each part had one dig section and
+    one place section, and afterwards 0 cells differed.
 
 ### Far away
 
@@ -2105,8 +2148,14 @@ progress marks done is read from the world, part by part (`TILE_SIDE`, 32 x 32 c
 - another block is left (never dug: someone changed it) and counted;
 - the build's own water and its snow have their checks (the drain, the melt round), as before.
 
-A map art's column tops are read in the same pass (decision 0160 point 5): a block above a top (up to 64 over the art)
-is dug, a missing or wrong top is dug if needed and placed again (`[pixels]` sections). The check then reads again: a
+A map art's column tops are read in the same pass (decision 0160 point 5). A top is checked by its map colour ("Pixels
+by map colour"). A block above a top, up to 64 over the art, is dug. A missing or wrong top is dug if it needs to be
+and placed again. Since Track B31 the pixel round works part by part: for each part of 32 x 32 columns, nearest first,
+one `[pixels]` section digs the part's blocks over or in its tops, highest first (a clear of the listed cells only),
+and the next section places its tops again. Before this, the round made one dig section a column and then one place
+section for all the tops: a plan and a walk for every pixel, which is far too many on a resumed art with about 1 800
+dirt pixels. The round's digs also take the tops that a resume left as another block. Before, those were skipped, so
+the place found the cell taken and the wrong top stayed. The check then reads again: a
 round after the first reads only the parts a section since then changed and those it could not read. The cells gone
 share the section check's end rounds (`UNDONE_END_ROUNDS`, 2: a cell broken again after each is left and said, never
 placed in a loop); a map art's tops have the pixel rounds (`END_ROUNDS`, 2). The log says each round (`build: end

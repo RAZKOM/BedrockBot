@@ -193,6 +193,8 @@ export interface MaterialsSummary {
   bill?: Bill;
   refused?: readonly { name: string; reason: string }[];
   unknown?: readonly { java: string; count: number; reason: string }[];
+  /** Track B31: what the plan builds otherwise than the file, said once (`dirt pixels built as coarse_dirt (...)`). */
+  note?: string;
   /** At the end of the last line: where the rest is, and a hint (`(add fetch ...)`). */
   tail: string;
 }
@@ -230,6 +232,7 @@ export function mostLine(materials: Readonly<Record<string, number>>, tail = '')
 export function materialsSummary(s: MaterialsSummary): string[] {
   const lines = [totalsLine(s), mostLine(s.materials)];
   const extra: string[] = [];
+  if (s.note) extra.push(s.note); // Track B31
   if (s.refused?.length) extra.push(`${s.refused.length} refused (${new Set(s.refused.map((r) => r.reason)).size} reason${new Set(s.refused.map((r) => r.reason)).size === 1 ? '' : 's'})`);
   if (s.unknown?.length) {
     const n = s.unknown.reduce((a, u) => a + u.count, 0);
@@ -248,7 +251,7 @@ export function materialsSummary(s: MaterialsSummary): string[] {
  * names them, one reason for all), the bill's steps, every unknown block. Each fact once, packed to `max` bytes a line.
  */
 export function materialsFullDense(s: MaterialsSummary & { scaffolds?: number; refusedText?: string }, max = FULL_BYTES): string[] {
-  const notes = materialsNotes(s.m, s.scaffolds ?? 0);
+  const notes = [...materialsNotes(s.m, s.scaffolds ?? 0), ...(s.note ? [s.note] : [])]; // (Track B31: the plan's note)
   const out = [`${totalsLine({ ...s, tail: '' }, 'count')}${notes.length ? `; ${notes.join('; ')}` : ''}`];
   if (s.refusedText) out.push(`build: ${s.refusedText}`);
   const b = s.bill;

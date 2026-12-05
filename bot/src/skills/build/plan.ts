@@ -1029,7 +1029,10 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
   if (spec.kind === 'clear' || spec.kind === 'replace') {
     const box = spec.box;
     if (!box) throw new PlanError(`${spec.kind} needs a box`);
-    const cells = topDown(box, start);
+    // Track B31: a clear of listed cells (a map art's pixel round: one part's blocks over its tops and its wrong tops)
+    // digs those only, in the box's order (highest first)
+    const listed = spec.digs ? new Set(spec.digs.map(key)) : undefined;
+    const cells = listed ? topDown(box, start).filter((c) => listed.has(key(c))) : topDown(box, start);
     if (cells.length > MAX_BUILD_CELLS) throw new PlanError(`${cells.length} cells is too big (at most ${MAX_BUILD_CELLS})`);
     const rep = spec.replace;
     if (rep) {

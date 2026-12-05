@@ -84,7 +84,7 @@ import { homeControlOf } from './commands-home.ts';
 import { flyControlOf } from './commands-fly.ts';
 import { cellKey } from '../skills/nav/grid.ts'; // Track B15: a build's placed cells as the navigator's keys // Track B15: a trip's walk says the flight's recorded refusal
 import { smeltControlOf } from './commands-smelt.ts';
-import { groundTop, resumeSupports, standsAbove } from '../skills/build/mapart.ts'; // Track B7, B8, B30
+import { groundTop, remadeText, resumeSupports, stableNote, standsAbove } from '../skills/build/mapart.ts'; // Track B7, B8, B30, B31
 import { worldSource } from '../skills/terrain/query.ts'; // Track B7
 import { keptCounts, keptNote, keptSet, keptSlots, type KeptSlot } from '../skills/build/kept.ts'; // Track F23
 import { boxStacks, spareTools, wholeBoxes, wornTools, type RoomBox } from '../skills/build/room.ts'; // decision 0167
@@ -773,6 +773,11 @@ export interface BuildFullText {
 
 /** Track B5: where the rest of a reply is. */
 const ALL = ` (all: ${MORE})`;
+/** Track B31: a materials summary's note of what the plan builds otherwise than the file (mapart.ts stableNote). */
+const noteOf = (spec: BuildSpec): { note?: string } => {
+  const n = stableNote(spec.stable);
+  return n ? { note: n } : {};
+};
 
 export class BuildController {
   private readonly h: BuildHost;
@@ -1420,6 +1425,12 @@ export class BuildController {
       if (lines[0]!.length + 2 + r.length <= BILL_LINE_MAX) lines[0] = `${lines[0]!}; ${r}`;
       else lines.push(`build: ${r}`);
     }
+    // Track B31: a map art's pixels built as another block (coarse_dirt for dirt), said once
+    const sn = stableNote(plan.spec.stable);
+    if (sn) {
+      if (lines[0]!.length + 2 + sn.length <= BILL_LINE_MAX) lines[0] = `${lines[0]!}; ${sn}`;
+      else lines.push(`build: ${sn}`);
+    }
     if (bill && !m.ok) lines.push(...billLines(plan.spec.label, bill, width));
     lines.push(...unknownLines(unknown, Infinity));
     return lines;
@@ -1428,7 +1439,8 @@ export class BuildController {
   /** The materials' full text kept for `!build more`: with a bill, each fact once (materialsFullDense); else materialsFull. */
   private materialsKept(plan: Pick<Plan, 'spec' | 'scaffolds' | 'refused' | 'materials'>, m: Materials, bill: Bill | undefined, unknown: readonly UnknownBlock[], prefix = 'materials for ', hint = ''): string[] {
     if (!bill || m.ok) return this.materialsFull(plan, m, bill, unknown, prefix, hint, FULL_BYTES);
-    const dense = materialsFullDense({ prefix, label: plan.spec.label, materials: plan.materials, m, bill, unknown, tail: '', scaffolds: plan.scaffolds, ...(plan.refused?.length ? { refusedText: refusedLine(plan.refused, Infinity, Infinity) } : {}) });
+    const sn = stableNote(plan.spec.stable); // Track B31
+    const dense = materialsFullDense({ prefix, label: plan.spec.label, materials: plan.materials, m, bill, unknown, tail: '', scaffolds: plan.scaffolds, ...(plan.refused?.length ? { refusedText: refusedLine(plan.refused, Infinity, Infinity) } : {}), ...(sn ? { note: sn } : {}) });
     if (hint) dense[0] = `${dense[0]!} ${hint}`;
     return dense;
   }
@@ -1442,7 +1454,7 @@ export class BuildController {
       'refused',
       `build ${plan.spec.label} refused`,
       full,
-      () => materialsSummary({ prefix: 'build: ', label: plan.spec.label, materials: plan.materials, m, bill, ...(plan.refused ? { refused: plan.refused } : {}), tail: ` ${hint.slice(0, -1)}; all: ${MORE})` }),
+      () => materialsSummary({ prefix: 'build: ', label: plan.spec.label, materials: plan.materials, m, bill, ...(plan.refused ? { refused: plan.refused } : {}), ...noteOf(plan.spec), tail: ` ${hint.slice(0, -1)}; all: ${MORE})` }),
       REPLY_LINES,
       () => this.materialsKept({ ...plan, scaffolds }, m, bill, [], 'build: ', hint),
     );
@@ -1509,7 +1521,7 @@ export class BuildController {
       'materials',
       title,
       full,
-      () => materialsSummary({ prefix: 'materials for ', label: p.spec.label, materials: p.materials, m, ...(bill ? { bill } : {}), ...(p.refused ? { refused: p.refused } : {}), unknown, tail: ALL }),
+      () => materialsSummary({ prefix: 'materials for ', label: p.spec.label, materials: p.materials, m, ...(bill ? { bill } : {}), ...(p.refused ? { refused: p.refused } : {}), ...noteOf(p.spec), unknown, tail: ALL }),
       REPLY_LINES,
       () => this.materialsKept(p, m, bill, unknown),
     );
@@ -3555,7 +3567,10 @@ export class BuildController {
     // (Track B30: and read by the end check before the build says done)
     const unseen = survey.unknown ? `; ${survey.unknown} not loaded yet (kept done; read before the end)` : '';
     const stale = survey.stale ? `; ${survey.stale} marked done that are no cell of the build now (dropped)` : '';
-    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${total} done${what}${stale}${scaff}${boxes}${unseen}${isDone ? '; done before: every cell is read again and its map pixels checked' : ''}`])) reply(l);
+    // (Track B31: a map art built before: its pixels of a block the game changes, built again as one of the same colour)
+    const rt = remadeText(survey.remadeBy);
+    const remade = rt ? `; ${rt}` : '';
+    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${total} done${what}${stale}${remade}${scaff}${boxes}${unseen}${isDone ? '; done before: every cell is read again and its map pixels checked' : ''}`])) reply(l);
     this.lastUnknown = parsed.unknown ?? [];
     const ctx: StartCtx = { line: by, args: [...d.args], feet: d.feet, fetch: d.fetch, ...(d.file ? { file: d.file } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}) };
     // Track B6: held from here (a rescan before a cannot may wait) until the job's own hold has it

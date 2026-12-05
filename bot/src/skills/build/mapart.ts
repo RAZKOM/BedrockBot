@@ -5,7 +5,8 @@
 // noob line just north of it, and, without a y, the art's lowest block of each column above the ground of that column.
 import { REPLACEABLE } from '../place/place.ts';
 import type { TerrainSource } from '../terrain/query.ts';
-import type { BuildBlock, Cell } from './types.ts';
+import { sameKind } from './states.ts';
+import { blockId, type BuildBlock, type Cell } from './types.ts';
 
 /** Blocks a scale-0 map covers on each side. */
 export const MAP_SIDE = 128;
@@ -187,6 +188,8 @@ export const MAP_COLOURS: Readonly<Record<string, readonly [number, number, numb
   dark_oak_planks: [102, 76, 51],
   clay: [164, 168, 184],
   dirt: [151, 109, 77],
+  // Track B31: measured on BDS 1.26.60.6 (e2e build-dirt): dirt's colour (130 94 66 level, as dirt)
+  coarse_dirt: [151, 109, 77],
   deepslate: [100, 100, 100],
   gray_wool: [76, 76, 76],
   stone: [112, 112, 112],
@@ -273,6 +276,75 @@ export const MAP_COLOURS: Readonly<Record<string, readonly [number, number, numb
   coal_block: [25, 25, 25],
   honey_block: [216, 127, 51],
 };
+
+// ---- Track B31 (decision 0160 addendum 2, docs/build.md "Pixels by map colour"): a pixel is right by its colour
+
+/**
+ * Blocks the game turns into another block where they lie on a map art, and the block of the same map colour built for
+ * them instead: grass spreads to dirt (green on the map, dirt is brown), never to coarse dirt (measured on BDS 1.26.60.6,
+ * e2e build-dirt: at random tick speed 200 for 60 s, 16 of 16 dirt cells beside grass turned to grass, 0 of 16 coarse
+ * dirt; both show 130 94 66 level on a map).
+ */
+export const MAP_STABLE: Readonly<Record<string, { to: string; why: string }>> = {
+  dirt: { to: 'coarse_dirt', why: 'grass does not spread to it' },
+};
+
+/** The colour a Bedrock map shows for a block (MAP_COLOURS), undefined for a kind not known or whose colour differs. */
+export function mapColourOf(name: string): readonly [number, number, number] | undefined {
+  const n = blockId(name);
+  return MAP_COLOUR_DIFFERS[n] !== undefined ? undefined : MAP_COLOURS[n];
+}
+
+/**
+ * A map art's top block `have` where the art wants `want`: right when it is that block (sameKind: lit or powered alike,
+ * but grass is not dirt) or another block of the same map colour, never a block the game turns into another (MAP_STABLE:
+ * dirt, which grass spreads to).
+ */
+export function pixelRight(want: string, have: string): boolean {
+  if (sameKind(want, have)) return true;
+  if (MAP_STABLE[blockId(have)]) return false;
+  const a = mapColourOf(want);
+  const b = mapColourOf(have);
+  return !!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
+/**
+ * A map art's cells with each column's top (its pixel; a support never) of a MAP_STABLE kind built as its stable block
+ * (`was` the file's block), and the counts by kind. A hidden cell keeps its block (the map never shows it).
+ */
+export function stablePixels(places: readonly BuildBlock[]): { places: BuildBlock[]; stable: { from: string; to: string; n: number }[] } {
+  const top = new Map<number, number>();
+  places.forEach((b, i) => {
+    if (b.support) return;
+    const k = colKey(b.pos.x, b.pos.z);
+    const t = top.get(k);
+    if (t === undefined || b.pos.y > places[t]!.pos.y) top.set(k, i);
+  });
+  const tops = new Set(top.values());
+  const n = new Map<string, number>();
+  const out = places.map((b, i) => {
+    const s = tops.has(i) ? MAP_STABLE[blockId(b.name)] : undefined;
+    if (!s) return b;
+    const from = blockId(b.name);
+    n.set(from, (n.get(from) ?? 0) + 1);
+    const { states: _states, ...rest } = b;
+    return { ...rest, name: s.to, was: b.name };
+  });
+  return { places: out, stable: [...n].map(([from, c]) => ({ from, to: MAP_STABLE[from]!.to, n: c })) };
+}
+
+/** What a map art's plan says once (the bill, the start line, the status): `dirt pixels built as coarse_dirt (...)`. */
+export function stableNote(stable: readonly { from: string; to: string }[] | undefined): string | undefined {
+  if (!stable?.length) return undefined;
+  return stable.map((s) => `${s.from} pixels built as ${s.to} (same map colour; ${MAP_STABLE[s.from]?.why ?? 'it stays'})`).join('; ');
+}
+
+/** A resume's count of pixels built before as the file's block: `16 dirt pixels to build again as coarse_dirt (...)`. */
+export function remadeText(by: Readonly<Record<string, number>> | undefined): string | undefined {
+  const e = Object.entries(by ?? {}).filter(([k, n]) => n > 0 && MAP_STABLE[k]);
+  if (!e.length) return undefined;
+  return e.map(([k, n]) => `${n} ${k} pixel${n === 1 ? '' : 's'} to build again as ${MAP_STABLE[k]!.to} (same map colour; ${MAP_STABLE[k]!.why})`).join('; ');
+}
 
 /** A map pixel's shade: its block higher than, level with or lower than the block north of it, whatever the step. */
 export type Shade = 'higher' | 'level' | 'lower';

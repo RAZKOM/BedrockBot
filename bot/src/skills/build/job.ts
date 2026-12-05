@@ -26,6 +26,7 @@ import { add, blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type Buil
 import { columnsOf, Keeper, keepRuleOf, STEP_DROP, type DownWay } from './descent.ts'; // Track B22
 import { walkwayKind } from './walkway.ts'; // Track B28
 import type { BuildFoodStep } from './food.ts'; // decision 0154 addendum
+import { pixelRight, stableNote } from './mapart.ts'; // Track B31
 
 
 /** A section's area around its cells, sideways (the stands' room). */
@@ -256,6 +257,13 @@ export interface Survey {
    */
   cells?: number;
   stale?: number;
+  /**
+   * Track B31 (decision 0160 addendum 2): a map art's pixels marked done that hold the file's block (or what the game
+   * made of it: grass for dirt) where the plan builds another of the same map colour (coarse_dirt): kept done, in `done`,
+   * dug and placed again by the end check's pixel rounds. By the file's block.
+   */
+  remade?: number;
+  remadeBy?: Record<string, number>;
 }
 
 /** Track B30: a plan's steps as a string (two plans of the same steps compare equal). */
@@ -670,7 +678,9 @@ export function changedNote(r: BuildWork): string {
   const e = r.endRead;
   if (e && (r.pixels || e.walks || e.other || e.unread)) parts.push(`end check: ${e.read} cell${e.read === 1 ? '' : 's'} read${e.walks ? ` (${e.walks} walk${e.walks === 1 ? '' : 's'} to parts not loaded)` : ''}${e.other ? `, ${e.other} hold another block (left)` : ''}${e.unread ? `, ${e.unread} could not be read (not loaded)` : ''}`);
   const px = r.pixels;
-  if (px) parts.push(`map pixels: ${px.checked} checked, ${px.fixed} fixed${px.wrong ? `, ${px.wrong} still wrong` : ''}${px.unread ? `, ${px.unread} could not be read (not loaded)` : ''}`);
+  // (Track B31: with the pixels of a block the game changes built again as the stable one: `(16 dirt pixels made coarse_dirt)`)
+  const made = px?.made?.length ? ` (${px.made.map((m) => `${m.n} ${m.from} pixel${m.n === 1 ? '' : 's'} made ${m.to}`).join(', ')})` : '';
+  if (px) parts.push(`map pixels: ${px.checked} checked, ${px.fixed} fixed${made}${px.wrong ? `, ${px.wrong} still wrong` : ''}${px.unread ? `, ${px.unread} could not be read (not loaded)` : ''}`);
   const u = r.undoneCount;
   if (u) parts.push(`${u} cell${u === 1 ? '' : 's'} undone since placed, ${r.placedAgain} placed again${r.goneAgain ? `, ${r.goneAgain} gone again (left after ${UNDONE_END_ROUNDS} rounds)` : ''}`);
   const d = r.drained;
@@ -956,7 +966,9 @@ export class BuildJob implements BuildWork {
 
   detail(): string {
     const a = this.at;
-    return `section ${a.section} of ${a.of}${this.rounds ? `, ${this.rounds} fetch round${this.rounds === 1 ? '' : 's'}` : ''}`;
+    // (Track B31: a map art whose plan builds some pixels as another block says it once)
+    const st = stableNote(this.plan.spec.stable);
+    return `section ${a.section} of ${a.of}${this.rounds ? `, ${this.rounds} fetch round${this.rounds === 1 ? '' : 's'}` : ''}${st ? `; ${st}` : ''}`;
   }
 
   pause(): void {
@@ -1863,8 +1875,10 @@ export class BuildJob implements BuildWork {
   }
 
   /** Track B22 (decision 0160): a map art's end check: columns checked, fixed, still wrong, not read. */
-  pixels: { checked: number; fixed: number; wrong: number; unread: number } | undefined;
+  pixels: { checked: number; fixed: number; wrong: number; unread: number; made?: { from: string; to: string; n: number }[] } | undefined;
   private pixelFix = new Set<string>();
+  /** Track B31: the columns fixed whose pixel the plan builds as another block (BuildBlock.was), with the file's block. */
+  private readonly stableFix = new Map<string, { from: string; to: string }>();
 
   /**
    * Track B30 (decision 0160 addendum): what the end check read in its last round: the cells counted done read, the
@@ -1931,6 +1945,8 @@ export class BuildJob implements BuildWork {
     // a map art's column tops first (decision 0160): a top fixed by the pixel check is no cell left below
     const highest = this.box.max.y + PIXEL_ABOVE;
     const res = this.resolved();
+    // (Track B31: a top right by its map colour, another block than the file's: no cell holding another block)
+    const right = new Set<string>();
     for (const t of p.tops) {
       const b = this.d.world.blockAt(t.pos);
       if (!b || b.name === 'unknown') {
@@ -1944,10 +1960,12 @@ export class BuildJob implements BuildWork {
         if (a && a.boxes.length > 0 && !isLiquid(a)) st.above.push(c);
       }
       const want = res.get(key(t.pos))?.placement;
-      if (!want || !(sameBlock(want.name, b.name) || sameBlock(want.placed, b.name))) {
+      // Track B31 (decision 0160 addendum 2): by its map colour (mapart.ts pixelRight): grass on a dirt pixel is wrong (green
+      // on the map, dirt is brown; sameBlock takes it for the dirt placed, a house's rule), a block of the same colour right
+      if (!want || !(pixelRight(want.name, b.name) || pixelRight(want.placed, b.name))) {
         st.wrong.set(key(t.pos), t);
         if (!isAirName(b.name) && b.boxes.length > 0) st.above.push(t.pos); // dug first, then placed
-      }
+      } else right.add(key(t.pos));
     }
     for (const { block, placement: pl } of p.cells) {
       if (!pr?.has(block.pos)) continue;
@@ -1958,7 +1976,7 @@ export class BuildJob implements BuildWork {
       }
       st.read++;
       // (the build's water and its snow have checks of their own: drainEnd, addMelted; a wrong top is the pixel check's)
-      if (pl.water || melts(pl) || st.wrong.has(key(block.pos))) continue;
+      if (pl.water || melts(pl) || st.wrong.has(key(block.pos)) || right.has(key(block.pos))) continue;
       const lf = layerFill(pl, w);
       if (lf) {
         if (lf.fill === 'low') st.gone.set(key(block.pos), block);
@@ -2063,7 +2081,8 @@ export class BuildJob implements BuildWork {
     if (spec.map) {
       const fixedBefore = this.pixelFix.size;
       const bad = new Set([...above.map((c) => `${c.x},${c.z}`), ...wrong.map((b) => `${b.pos.x},${b.pos.z}`)]).size;
-      this.pixels = { checked: st.checked, fixed: fixedBefore, wrong: last ? bad : 0, unread: st.pxUnread };
+      const made = this.madeOf();
+      this.pixels = { checked: st.checked, fixed: fixedBefore, wrong: last ? bad : 0, unread: st.pxUnread, ...(made.length ? { made } : {}) };
       if (!above.length && !wrong.length) this.log.info(`build: map pixels: ${st.checked} checked, ${fixedBefore} fixed, ${st.pxUnread} not read (not loaded)`);
       else if (last) this.log.info(`build: map pixels: ${st.checked} checked, ${fixedBefore} fixed, ${bad} still wrong after ${END_ROUNDS} rounds, ${st.pxUnread} not read`);
     }
@@ -2080,11 +2099,14 @@ export class BuildJob implements BuildWork {
     if (undone.length) this.undoneEndRounds++;
     if (pixelsNow) {
       for (const c of above) this.pixelFix.add(`${c.x},${c.z}`);
-      for (const b of wrong) this.pixelFix.add(`${b.pos.x},${b.pos.z}`);
+      for (const b of wrong) {
+        this.pixelFix.add(`${b.pos.x},${b.pos.z}`);
+        // (Track B31: a pixel the plan builds as another block, fixed: it is that block now)
+        if (b.was) this.stableFix.set(`${b.pos.x},${b.pos.z}`, { from: blockId(b.was), to: blockId(b.name) });
+      }
       this.log.info(`build: map pixels: ${st.checked} checked: ${one(above.length, 'block')} over or in an art top to dig, ${one(wrong.length, 'top')} to place again (first at ${[...above, ...wrong.map((b) => b.pos)].slice(0, 3).map((c) => `${c.x} ${c.y} ${c.z}`).join(', ')})`);
     }
-    const added: JobSection[] = pixelsNow ? cleanupSections(above, spec.label, this.box.min.y) : [];
-    for (const sec of added) sec.spec = { ...sec.spec, label: `${spec.label} [pixels]` };
+    const added: JobSection[] = [];
     // the cells to place again: the gone ones (undone since placed: counted by kind, as the section check does) and a
     // map art's wrong tops; the marked ones come off the placed count, which they go back on as they are placed
     const again = new Map<string, BuildBlock>();
@@ -2099,8 +2121,8 @@ export class BuildJob implements BuildWork {
       for (const [k, n] of kinds) this.undoneSince.set(k, (this.undoneSince.get(k) ?? 0) + n);
       this.log.info(`build: end check: ${one(undone.length, 'cell')} counted done ${undone.length === 1 ? 'is' : 'are'} gone (${[...kinds].map(([k, n]) => `${n} ${k}`).join(', ')}; first at ${undone.slice(0, 3).map((b) => `${b.pos.x} ${b.pos.y} ${b.pos.z}`).join(', ')}): placed again`);
     }
-    if (again.size) {
-      const blocks = [...again.values()];
+    const blocks = [...again.values()];
+    if (blocks.length) {
       // (the ones counted placed come off the count: marked in the progress, or all of them in a job without one)
       let marked = 0;
       for (const b of blocks) {
@@ -2114,20 +2136,50 @@ export class BuildJob implements BuildWork {
       this.agg.placed -= fromRun;
       this.agg.processed = Math.max(0, this.agg.processed - fromRun);
       this.baseGone = Math.min(this.base, this.baseGone + marked - fromRun);
+    }
+    const placeSection = (part: BuildBlock[]): JobSection => {
+      const items = new Map<string, number>();
+      for (const b of part) {
+        const r = this.resolved().get(key(b.pos));
+        // (a wrong top is dug first: all its items; a gone cell: what it lacks)
+        if (r) for (const [k, v] of st.wrong.has(key(b.pos)) ? itemsUsed(r.placement) : itemsLeft(r.placement, this.d.world.blockAt(b.pos))) items.set(k, (items.get(k) ?? 0) + v);
+      }
+      return { spec: { kind: spec.kind, label: `${spec.label} [${undone.length ? 'end check' : 'pixels'}]`, places: part }, area: insideArea(boxOf(part.map((b) => b.pos))!, this.wholeBox(), this.box.min.y), cells: part.length, items, undone: true };
+    };
+    if (pixelsNow) {
+      // Track B31: part by part (TILE_SIDE x TILE_SIDE columns, the nearest first, each beside the last): one section digs
+      // the part's blocks over its tops and its wrong tops (highest first), the next places its tops again. A section a
+      // column for the digs (cleanupSections) was a plan and a walk for each: on a resumed art every dirt pixel is one
+      const all: ({ pos: Cell; dig: true } | { pos: Cell; block: BuildBlock })[] = [...above.map((c) => ({ pos: c, dig: true as const })), ...blocks.map((b) => ({ pos: b.pos, block: b }))];
+      for (const part of tiles(all, this.box, this.d.position() ?? this.box.min, Infinity)) {
+        const digs = part.filter((c) => 'dig' in c).map((c) => c.pos);
+        const puts = part.flatMap((c) => ('block' in c ? [c.block] : []));
+        for (let i = 0; i < digs.length; i += SECTION_CELLS) {
+          const d = digs.slice(i, i + SECTION_CELLS);
+          const box = boxOf(d)!;
+          added.push({ spec: { kind: 'clear', label: `${spec.label} [pixels]`, places: [], box, digs: d }, area: insideArea(box, this.wholeBox(), Math.min(box.min.y, this.box.min.y)), cells: d.length, items: new Map(), cleanup: true });
+        }
+        for (let i = 0; i < puts.length; i += SECTION_CELLS) added.push(placeSection(puts.slice(i, i + SECTION_CELLS)));
+      }
+    } else if (blocks.length) {
       const box = boxOf(blocks.map((b) => b.pos))!;
       const groups = sparseBuild(this.plan.work, this.box) ? tiles(blocks, this.box, this.d.position() ?? box.min, SECTION_CELLS) : [blocks];
-      for (const part of groups) {
-        const items = new Map<string, number>();
-        for (const b of part) {
-          const r = this.resolved().get(key(b.pos));
-          // (a wrong top is dug first: all its items; a gone cell: what it lacks)
-          if (r) for (const [k, v] of st.wrong.has(key(b.pos)) ? itemsUsed(r.placement) : itemsLeft(r.placement, this.d.world.blockAt(b.pos))) items.set(k, (items.get(k) ?? 0) + v);
-        }
-        added.push({ spec: { kind: spec.kind, label: `${spec.label} [${undone.length ? 'end check' : 'pixels'}]`, places: part }, area: insideArea(boxOf(part.map((b) => b.pos))!, this.wholeBox(), this.box.min.y), cells: part.length, items, undone: true });
-      }
+      for (const part of groups) added.push(placeSection(part));
     }
     this.sections.push(...added);
     return added.length ? 'added' : 'none';
+  }
+
+  /** Track B31: the pixels fixed that the plan builds as another block, by the file's block. */
+  private madeOf(): { from: string; to: string; n: number }[] {
+    const by = new Map<string, { from: string; to: string; n: number }>();
+    for (const m of this.stableFix.values()) {
+      const k = `${m.from}>${m.to}`;
+      const e = by.get(k);
+      if (e) e.n++;
+      else by.set(k, { ...m, n: 1 });
+    }
+    return [...by.values()];
   }
 
   /** Track B22: the whole build's cells by column (the keep rule and the way down read them). */
@@ -2248,7 +2300,8 @@ export class BuildJob implements BuildWork {
       this.log.info(`build: drain of ${s.drain.length} liquid cell${s.drain.length === 1 ? '' : 's'} the file leaves empty: ${plan.drain?.filled ?? 0} to fill and dig again, ${plan.drain?.left.length ?? 0} out of reach`);
       return plan;
     }
-    const skip = this.left.size && (s.spec.kind === 'clear' || s.spec.kind === 'replace') ? (c: Cell) => this.left.has(key(c)) : undefined;
+    // (Track B31: not a map art's pixel digs: a wrong top a resume found another block, and left, is dug and placed again)
+    const skip = this.left.size && (s.spec.kind === 'clear' || s.spec.kind === 'replace') && !s.spec.digs ? (c: Cell) => this.left.has(key(c)) : undefined;
     try {
       // Track B8 (decision 0133): a valley map art is planned free (a stand places every ready cell it reaches)
       const free = this.plan.spec.free ? { free: true } : {};
@@ -2279,7 +2332,10 @@ export class BuildJob implements BuildWork {
       // places them later is in no total (K9's strip ended `384 / 336 placed`: 48 cells past the loaded chunks)
       s.work = plan.work + this.cellSkips(s, plan) + before;
       if (s.cleanup) {
-        this.log.info(`build: scaffold left by the run before at ${s.spec.box!.min.x} ${s.spec.box!.min.y} ${s.spec.box!.min.z} (${s.cells} high): ${plan.work} to dig, ${plan.skipped.length} out of reach`);
+        const b = s.spec.box!;
+        // (Track B31: a map art's pixel round digs a part's blocks over its tops and its wrong tops in one section)
+        if (s.spec.digs) this.log.info(`build: map pixels: ${s.cells} block${s.cells === 1 ? '' : 's'} over or in the tops of the part at ${b.min.x} ${b.min.z} .. ${b.max.x} ${b.max.z}: ${plan.work} to dig, ${plan.skipped.length} out of reach`);
+        else this.log.info(`build: scaffold left by the run before at ${b.min.x} ${b.min.y} ${b.min.z} (${s.cells} high): ${plan.work} to dig, ${plan.skipped.length} out of reach`);
         return plan;
       }
       this.plan.already += before ? 0 : plan.already;
@@ -2573,6 +2629,8 @@ export class BuildJob implements BuildWork {
       for (const e of r.placement.extra) want.set(key({ x: r.block.pos.x + e.offset.x, y: r.block.pos.y + e.offset.y, z: r.block.pos.z + e.offset.z }), { ...r.placement, name: e.name, final: e.check });
     }
     out.cells = want.size;
+    // Track B31: a map art's pixels the plan builds as another block (BuildBlock.was), by cell
+    const was = new Map(spec.places.flatMap((p) => (p.was ? [[key(p.pos), p.was] as const] : [])));
     for (const c of cells) {
       const b = world.blockAt(c);
       const pl = want.get(key(c));
@@ -2599,7 +2657,14 @@ export class BuildJob implements BuildWork {
         left.push(c);
         note(c, `${blockId(b.name)} ${layerText(lf)} (more than the file)`);
       } else if (lf?.fill === 'done' || (sameBlock(pl.name, b.name) && statesMatch(pl.final, b.states))) out.done++;
-      else if (isAirName(b.name) || b.boxes.length === 0) {
+      else if (was.has(key(c)) && sameBlock(was.get(key(c))!, b.name)) {
+        // Track B31 (decision 0160 addendum 2): the file's block (or grass, which the game made of dirt) on a pixel built
+        // as another block now: done, made the other block by the end check's pixel rounds (an art built before)
+        out.done++;
+        const k = blockId(was.get(key(c))!);
+        out.remade = (out.remade ?? 0) + 1;
+        (out.remadeBy ??= {})[k] = (out.remadeBy[k] ?? 0) + 1;
+      } else if (isAirName(b.name) || b.boxes.length === 0) {
         out.air++;
         progress.unmark(c);
         note(c, isAirName(b.name) ? 'air' : blockId(b.name), 'air'); // (Track B19: water or lava named as it is)

@@ -345,13 +345,14 @@ describe('Track B8: !build file <name> map ... valley', () => {
     const supports = r.spec.places.length - s.blocks.length;
     expect(supports).toBeGreaterThan(0);
     expect(r.spec.places.slice(s.blocks.length).every((p) => p.name === MAP_SUPPORT)).toBe(true);
-    expect(r.spec.note).toBe(`${valleyText(v)}; y 71 over ground 70..70; ${supports} cobblestone supports under blocks with nothing to click`);
+    // (Track B31: the art's dirt pixels are built as coarse dirt, said once)
+    expect(r.spec.note).toBe(`${valleyText(v)}; y 71 over ground 70..70; ${supports} cobblestone supports under blocks with nothing to click; dirt pixels built as coarse_dirt (same map colour; grass does not spread to it)`);
     expect(Math.max(...r.spec.places.map((p) => p.pos.y))).toBe(71 + v.after - 1);
     // the resolved args (no ground given): the same cells
     const again = parseSpec(r.args!, { load: () => s, solid: flat });
     expect(again.ok && again.spec.places.map((p) => key(p.pos)).sort()).toEqual(r.spec.places.map((p) => key(p.pos)).sort());
-    // the same map as the file
-    const back = r.spec.places.map((p) => ({ ...p, pos: { x: p.pos.x - 960, y: p.pos.y - 71, z: p.pos.z + 65 } }));
+    // the same map as the file (Track B31: a pixel built as another block of the same map colour read as the file's)
+    const back = r.spec.places.map((p) => ({ ...p, name: p.was ?? p.name, pos: { x: p.pos.x - 960, y: p.pos.y - 71, z: p.pos.z + 65 } }));
     expect(pixelDiffs(mapPixels(s.blocks), mapPixels(back, { rule: 'bedrock', at: { x: 960, z: -65 } }))).toEqual([]);
     // without valley: the plain build, as before
     const plain = parseSpec(['file', 'art', 'map', '960', '71', '-64'], ctx);
