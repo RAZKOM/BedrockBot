@@ -24,6 +24,15 @@
 //   tool for its digs (renewed with its material, or two set-aside ones combined). With autoRepair off it does nothing.
 //   The chore renews a Mending elytra too when an anvil renewal is quicker than mending it by experience (the chore's
 //   own rate), never the last renewal, and says once when an anvil near home would let it.
+// - Track K10 (decision 0121 addendum 2): `!repair` from wherever the bot is (RepairController.fromAnywhere). The means
+//   are what the storage index knows at home, boxed included, in reach or not, and the anvil is one within ANVIL_NEAR of
+//   the bot, else of home, else one seen or remembered (the world cache's marks) within ANVIL_SEEN of the bot
+//   (findAnvil). When the means are at home and the bot is not, or the anvil is by home beyond ANVIL_WALK, the job ends
+//   asking for the trip home (reason `travel`, nothing moved); the controller says the trip with its price (flown or
+//   walked, the seconds), makes it the way `!goto` goes (flown when the kit covers it) and runs the job again there. The
+//   chore and the upkeep never travel (their stop is priced where the bot stands), and the upkeep's job is given up when
+//   it runs past twice its priced stop and UPKEEP.overrunS (a build is never held longer than the decision priced it). A
+//   second elytra remembered at home that is not there, or does not fit, is said, and the next way is chosen.
 import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
@@ -37,8 +46,12 @@ import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, e
 import { isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
-/** An anvil this near the bot is walked to (blocks). */
+/** An anvil this near the bot is walked to (blocks); Track K10: or this near home. */
 export const ANVIL_NEAR = 24;
+/** Track K10: an anvil (or home) farther than this from the bot: the trip home first (a near walk is bounded: nav/nearway.ts). */
+export const ANVIL_WALK = 48;
+/** Track K10: an anvil seen or remembered (the world cache's marks) within this of the bot is used too. */
+export const ANVIL_SEEN = 48;
 /** The chore runs only with the bot this near home (blocks, horizontal). */
 export const REPAIR_HOME = 16;
 /** A hostile this near: the chore does not start. */
@@ -64,6 +77,11 @@ export interface RepairAsk {
   units?: number;
   /** Track K9: this anvil (one near home the upkeep found), not the nearest within ANVIL_NEAR of the bot. */
   anvil?: Vec3;
+  /**
+   * Track K10: the job may end asking for the trip home first (reason `travel`): the means at home count in reach or not.
+   * Only `!repair` (RepairController.fromAnywhere) sets it; the chore and the upkeep stay where they are.
+   */
+  trip?: boolean;
 }
 
 /** A second piece to combine with, and where it is. */
@@ -111,10 +129,12 @@ export function planRepair(i: RepairInput): RepairPlan {
     const r = checkOp(op, i.levels, { last: i.last === true });
     return r ? { ok: false, kind: r.kind, why: r.why, op } : { ok: true, op, kind: 'material', units: op.units ?? 0 };
   }
-  if (i.mode === 'membranes') return { ok: false, kind: 'no_means', why: `no ${matWord ?? `repair material for the ${word}`} carried, in the carried boxes or in the chests at home in reach` };
+  // Track K10: the short case said plainly: what to get (the means are counted carried, boxed and in the chests at home)
+  const mats = matWord ? (matWord.endsWith('s') ? matWord : `${matWord}s`) : undefined;
+  if (i.mode === 'membranes') return { ok: false, kind: 'no_means', why: mats ? `no ${mats} carried, boxed or in the chests at home: get more ${mats}` : `no repair material for the ${word}` };
   if (i.spares.length === 0) {
-    if (i.mode === 'combine') return { ok: false, kind: 'no_means', why: `no second ${word} to combine with (carried, in a carried box or in the chests at home in reach)` };
-    return { ok: false, kind: 'no_means', why: `${matWord ? `no ${matWord}` : `the ${word} has no repair material I know`} and no second ${word} to combine with (carried, in the carried boxes or in the chests at home in reach)` };
+    if (i.mode === 'combine') return { ok: false, kind: 'no_means', why: `no second ${word} to combine with (carried, boxed or in the chests at home): give me one` };
+    return { ok: false, kind: 'no_means', why: mats ? `no ${mats} and no second ${word} to combine with (carried, boxed or in the chests at home): get more ${mats}, or give me a second ${word}` : `the ${word} has no repair material I know and no second ${word} to combine with (carried, boxed or in the chests at home): give me a second ${word}` };
   }
   if (t.left >= t.max && i.spares.every((s) => s.piece.enchants.every((e) => t.enchants.some((f) => f.id === e.id && f.lvl >= e.lvl)))) return { ok: false, kind: 'nothing', why: `nothing to gain: the ${word} is at ${t.left}/${t.max}` };
   // both ways round for each second piece: the same uses and enchantments, different levels (chooseBase says why)
@@ -161,7 +181,11 @@ export interface RepairReport {
   /** It was on the back and is again (false: it could not be put on again). */
   worn?: boolean;
   why?: string;
-  reason: 'done' | 'refused' | 'failed' | 'interrupted';
+  /** Track K10 (reason `travel`): the trip home the job needs first, and what is there. */
+  travel?: { to: Vec3; blocks: number; why: string };
+  /** Track K10: the trips made first (`went home first (197 blocks in 52 s)`). */
+  trips?: string[];
+  reason: 'done' | 'refused' | 'failed' | 'interrupted' | 'travel';
 }
 
 /** Chat replies are cut at 256 characters (chat.ts maxReplyLength): parts are packed into lines under REPLY_MAX. */
@@ -186,7 +210,7 @@ export function packLines(parts: readonly string[], head = 'repair: ', max = REP
 /** The reply of `!repair`: one line, or two when it does not fit one. */
 export function repairLines(r: RepairReport): string[] {
   if (r.reason === 'interrupted') return [`repair: stopped${r.why ? ` (${r.why})` : ''}`];
-  if (!r.ok) return packLines([`repair: ${r.why ?? 'failed'}`, ...(r.fetched?.length ? [`fetched ${r.fetched.join(', ')} (carried now)`] : [])]);
+  if (!r.ok) return packLines([`repair: ${r.why ?? 'failed'}`, ...(r.trips ?? []), ...(r.fetched?.length ? [`fetched ${r.fetched.join(', ')} (carried now)`] : [])]);
   const op = r.op!;
   const shown = { ...op, result: { ...op.result, ...(r.after ? { left: r.after.left, repairCost: r.after.repairCost } : {}) } };
   const lv = r.levels?.before !== undefined && r.levels.after !== undefined ? ` (level ${r.levels.before} -> ${r.levels.after})` : '';
@@ -195,6 +219,10 @@ export function repairLines(r: RepairReport): string[] {
   if (r.worn === false) parts.push('it could not be put on again: carried');
   if (r.base) parts.push(r.base);
   if (r.fetched?.length) parts.push(`fetched ${r.fetched.join(', ')}`);
+  if (r.trips?.length) parts.push(...r.trips);
+  // Track K10: a renewal short of full says plainly what would fill it
+  const more = op.kind === 'material' && sameName(op.target.name, ELYTRA) ? unitsNeeded({ ...op.target, left: r.after?.left ?? op.result.left }) : 0;
+  if (more > 0) parts.push(`${more} more phantom membrane${more === 1 ? '' : 's'} would fill it: get more phantom membranes`);
   return packLines(parts);
 }
 
@@ -238,6 +266,12 @@ export interface RepairDeps {
   say?(line: string): void;
   /** Track K9: these inventory slots, whole, into the chests at home (the home logistics' park); what moved by item. */
   park?(slots: readonly number[], cancelled: () => boolean): Promise<{ parked: Record<string, number>; reason?: string | undefined }>;
+  /** Track K10: the chests at home are in reach (HomeLogistics.inReach); absent: what `available` says. */
+  homeInReach?(): boolean;
+  /** Track K10: what the bot sees within `radius` of this point is first-hand: every column there is loaded with its ground (a far column a server sends with no sections reads all air); absent: yes. */
+  loaded?(p: Vec3, radius: number): boolean;
+  /** Track K10: the trip to `to` the way `!goto` goes (flown when the kit covers it, else walked): arrived, or why not. */
+  travel?(to: Vec3, why: string): Promise<{ ok: boolean; why?: string | undefined; interrupted?: boolean }>;
   log?: Logger;
   now?: () => number;
 }
@@ -278,6 +312,39 @@ interface Located {
 
 const pieceFrom = (it: ItemStack | null | undefined, raw: unknown): AnvilPiece | undefined => (it && it.count > 0 ? pieceOf(it, raw) : undefined);
 const sameName = (a: string, b: string): boolean => a.replace(/^minecraft:/, '') === b.replace(/^minecraft:/, '');
+
+/** Track K10: an anvil the job can use, where it was found and how far it is from the bot (blocks). */
+export interface AnvilChoice {
+  at: Vec3;
+  /** `here`: within ANVIL_NEAR of the bot; `home`: within ANVIL_NEAR of home; `seen`: seen or remembered within ANVIL_SEEN of the bot. */
+  where: 'here' | 'home' | 'seen';
+  distance: number;
+}
+
+/**
+ * Track K10: the anvil to use. On the Realm a `!repair` 39 blocks from the anvil beside home said `no anvil within 24
+ * blocks`: only the bot's surroundings were searched. Now: within ANVIL_NEAR of the bot, else within ANVIL_NEAR of home
+ * (the loaded world, or the world cache's marks of columns not loaded), else one seen or remembered within ANVIL_SEEN of
+ * the bot. `homeFirst` (the means are at home and the bot goes there): the one by home before the one here.
+ */
+export function findAnvil(d: Pick<RepairDeps, 'anvils' | 'position' | 'home'>, o: { homeFirst?: boolean; seen?: boolean } = {}): AnvilChoice | undefined {
+  const me = d.position();
+  const home = d.home();
+  const at = (p: Vec3 | undefined, where: AnvilChoice['where']): AnvilChoice | undefined => (p ? { at: p, where, distance: Math.hypot(p.x + 0.5 - me.x, p.y - me.y, p.z + 0.5 - me.z) } : undefined);
+  const here = (): AnvilChoice | undefined => at(d.anvils(me, ANVIL_NEAR)[0], 'here');
+  const byHome = (): AnvilChoice | undefined => (home ? at(d.anvils({ x: home.x + 0.5, y: home.y, z: home.z + 0.5 }, ANVIL_NEAR)[0], 'home') : undefined);
+  const first = o.homeFirst ? (byHome() ?? here()) : (here() ?? byHome());
+  return first ?? (o.seen === false ? undefined : at(d.anvils(me, ANVIL_SEEN)[0], 'seen'));
+}
+
+/** Track K10: the refusal when no anvil is known (`no anvil within 24 blocks of me or of home, nor one I remember within 48 blocks (I never place one)`). */
+export function noAnvilWhy(home: boolean): string {
+  return home ? `no anvil within ${ANVIL_NEAR} blocks of me or of home, nor one I remember within ${ANVIL_SEEN} blocks (I never place one)` : `no anvil within ${ANVIL_SEEN} blocks that I know of (I never place one)`;
+}
+
+const fmtCell = (p: Vec3): string => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
+/** The chore's reason with no anvil it would walk to. */
+const NO_ANVIL_CHORE = `no anvil within ${ANVIL_NEAR} blocks of me or of home`;
 
 /** One pass (see the file comment). */
 export class RepairJob {
@@ -342,13 +409,17 @@ export class RepairJob {
     return out;
   }
 
-  /** The planner's input: `storage` counts the carried boxes and the chests at home in reach, else what is loose only. */
-  input(d: RepairDeps, target: Located, storage: boolean): RepairInput {
+  /**
+   * The planner's input: `storage` counts the carried boxes and the chests at home in reach, else what is loose only.
+   * Track K10: `home` true counts the chests at home in reach or not (the storage index, boxed included: the trip home
+   * fetches them); false never; absent: in reach only.
+   */
+  input(d: RepairDeps, target: Located, storage: boolean, home?: boolean): RepairInput {
     const mats = repairMaterials(this.ask.item);
     let material: RepairInput['material'];
     if (mats) {
       const a = d.available(mats);
-      const have = storage ? a.loose + a.boxes + (a.homeInReach ? a.home : 0) : a.loose;
+      const have = storage ? a.loose + a.boxes + ((home ?? a.homeInReach) ? a.home : 0) : a.loose;
       material = { name: mats[0]!, have: this.ask.units !== undefined ? Math.min(have, this.ask.units) : have }; // (Track K9: a cap)
     }
     const spares = this.spares(d, target);
@@ -367,22 +438,50 @@ export class RepairJob {
     let target = this.locate(d);
     if (!target) return end(sameName(this.ask.item, ELYTRA) ? 'no elytra on my back or carried' : maxDurability(this.ask.item) === undefined ? `a ${word} has no uses to renew` : `no ${word} carried`);
     const at = { slot: target.slot, worn: target.worn };
-    let plan = planRepair(this.input(d, target, true));
+    const mats = repairMaterials(this.ask.item) ?? [];
+    const matWord = itemWord(mats[0] ?? 'material');
+    // Track K10: where the bot stands against home: the chests at home in reach, and whether the job may ask for the trip
+    const home = d.home();
+    const reach = d.homeInReach?.() ?? d.available(mats).homeInReach;
+    const trip = this.ask.trip === true && !!home && !reach;
+    const toHome = (why: string): RepairReport => {
+      const me = d.position();
+      rep.travel = { to: home!, blocks: Math.hypot(home!.x + 0.5 - me.x, home!.z + 0.5 - me.z), why };
+      return end(`the trip home first: ${why}`, 'travel');
+    };
+    let plan = planRepair(this.input(d, target, true, reach || trip));
     // a second elytra only in the chests at home: fetched, then planned (its uses are read at the chest)
     const es = d.elytra();
-    if (!plan.ok && plan.kind === 'no_means' && this.ask.mode !== 'membranes' && sameName(this.ask.item, ELYTRA) && es && es.home > 0 && es.homeInReach && d.elytraFromHome) {
+    let missing = '';
+    if (!plan.ok && plan.kind === 'no_means' && this.ask.mode !== 'membranes' && sameName(this.ask.item, ELYTRA) && es && es.home > 0 && (es.homeInReach || trip) && d.elytraFromHome) {
+      if (!es.homeInReach) return toHome(`a second elytra in the chests at home to combine with`);
       this.phase = 'a second elytra out of the chests at home';
       const got = await d.elytraFromHome((st) => (maxDurability(ELYTRA) ?? 432) - (st.damage ?? 0), cancelled);
       if (cancelled()) return end('', 'interrupted');
       if (got.got > 0) (rep.fetched ??= []).push('an elytra out of the chests at home');
+      // Track K10: a remembered spare that is not there (or does not fit) is said, and the next way is chosen
+      // (short: the refusal before it and this fit one chat reply)
+      else missing = !got.why || got.why.includes('fewer there than remembered') ? 'the elytra I remembered at home was not there' : `the elytra at home: ${got.why.replace(/^the chests at home gave none /, '')}`;
       target = this.reread(d, at) ?? target;
-      plan = planRepair(this.input(d, target, true));
+      plan = planRepair(this.input(d, target, true, true));
     }
-    if (!plan.ok) return end(plan.why);
-    const anvil = this.ask.anvil ?? d.anvils(d.position(), ANVIL_NEAR)[0];
-    if (!anvil) return end(`no anvil within ${ANVIL_NEAR} blocks (I never place one)`);
-    const mats = repairMaterials(this.ask.item) ?? [];
-    const matWord = itemWord(mats[0] ?? 'material');
+    if (!plan.ok) return end(missing ? `${plan.why}; ${missing}` : plan.why);
+    // Track K10: the means at home and the bot away: the trip home first, to the anvil by home when there is one
+    const a0 = plan.kind === 'material' ? d.available(mats) : undefined;
+    const fromHome = plan.kind === 'material' && a0 ? Math.max(0, plan.units - a0.loose - a0.boxes) : 0;
+    const needHome = fromHome > 0 && !reach;
+    const choice = this.ask.anvil ? { at: this.ask.anvil, where: 'here' as const, distance: Math.hypot(this.ask.anvil.x + 0.5 - d.position().x, this.ask.anvil.z + 0.5 - d.position().z) } : findAnvil(d, { homeFirst: needHome });
+    const meansWord = needHome ? `${fromHome} ${matWord}${fromHome === 1 ? '' : 's'} in the chests at home` : '';
+    if (!choice) {
+      // home not in sight: the anvil there is not known first-hand; the trip shows it (the means there too)
+      if (trip && d.loaded && !d.loaded(home, ANVIL_NEAR)) return toHome(`${meansWord ? `${meansWord}, and ` : ''}an anvil looked for by home (home is out of sight)`);
+      return end(noAnvilWhy(!!home));
+    }
+    const anvil = choice.at;
+    // (a seen one is within ANVIL_SEEN of the block centre; an anvil the caller chose, the upkeep's, was priced by it)
+    const far = !this.ask.anvil && choice.distance > ANVIL_WALK + 2;
+    if (trip && (needHome || (far && choice.where === 'home'))) return toHome(`${meansWord ? `${meansWord} and ` : ''}${choice.where === 'home' ? `the anvil at ${fmtCell(anvil)} by home` : `then the anvil at ${fmtCell(anvil)}`}`);
+    if (far) return end(`the anvil I know at ${fmtCell(anvil)} is ${Math.round(choice.distance)} blocks away (I walk to one within ${ANVIL_WALK}): bring me nearer, or !repair from home`);
     // the means into the inventory
     if (plan.kind === 'material') {
       const loose = d.available(mats).loose;
@@ -615,16 +714,17 @@ export class RepairChore extends BaseProcess {
     const t = job.locate(d);
     if (!t) return { why: 'no elytra at hand' };
     const p = planRepair(job.input(d, t, true));
-    const me = d.position();
-    const anvil = d.anvils(me, ANVIL_NEAR)[0];
+    // Track K10: the anvil by home counts too (the bot idles within REPAIR_HOME of home, the anvil may be farther from it),
+    // and the walk to it is priced from where the bot stands
+    const anvil = findAnvil(d);
     if (p.ok && cur.mending) {
       const a = d.available(repairMaterials(ELYTRA) ?? []);
-      const m = mendOrRenew(p.op, anvil ? Math.hypot(anvil.x + 0.5 - me.x, anvil.y - me.y, anvil.z + 0.5 - me.z) : 0, { loose: a.loose, boxes: a.boxes, home: a.homeInReach ? a.home : 0 }, d.settings.get('autoMend') ? UPKEEP.mendChorePpm : 0);
+      const m = mendOrRenew(p.op, anvil ? anvil.distance : 0, { loose: a.loose, boxes: a.boxes, home: a.homeInReach ? a.home : 0 }, d.settings.get('autoMend') ? UPKEEP.mendChorePpm : 0);
       if (!m.renew) return { why: `the elytra has Mending and mending it by experience is quicker here (${m.why})` };
     }
-    if (!anvil) {
+    if (!anvil || anvil.distance > ANVIL_WALK + 2) {
       const ask = p.ok ? `an anvil within ${ANVIL_NEAR} blocks of home would let me renew the elytra (${p.op.units} phantom membrane${p.op.units === 1 ? '' : 's'}, ${p.op.cost} level${p.op.cost === 1 ? '' : 's'}) and fly the trips I walk now` : undefined;
-      return { why: `no anvil within ${ANVIL_NEAR} blocks`, ...(ask ? { ask } : {}) };
+      return { why: NO_ANVIL_CHORE, ...(ask ? { ask } : {}) };
     }
     return p.ok ? {} : { why: p.why };
   }
@@ -660,7 +760,7 @@ export class RepairChore extends BaseProcess {
         this.asked = true;
         d.log?.info(`repair chore: ${look.ask}`);
         d.say?.(look.ask);
-      } else if (!look.ask && why !== `no anvil within ${ANVIL_NEAR} blocks`) this.asked = false;
+      } else if (!look.ask && why !== NO_ANVIL_CHORE) this.asked = false;
       return false;
     }
     this.asked = false;
@@ -723,6 +823,11 @@ export class RepairChore extends BaseProcess {
   }
 }
 
+/** Track K10: `upkeep: the elytra renewal was given up after 75 s (its stop was priced at 21 s; walking to the anvil at ...): this build goes on without it`. */
+export function overLine(what: string, o: { s: number; stopS: number; phase: string }, job: string): string {
+  return `upkeep: ${what} was given up after ${Math.round(o.s)} s (its stop was priced at ${o.stopS} s; ${o.phase}): ${job} goes on without it`;
+}
+
 /** Builds the chore, starts `!repair`, gives the status and the takeoff's hint. */
 export class RepairController {
   readonly chore: RepairChore;
@@ -752,11 +857,64 @@ export class RepairController {
     return this.d.processes.add(new RepairProcess(this, ask));
   }
 
+  /** Track K10: a trip of `!repair` is under way (a second `!repair` is busy meanwhile). */
+  traveling = false;
+
+  /**
+   * Track K10: `!repair` from wherever the bot is. The job runs where the bot stands; when it ends asking for the trip
+   * home (the means in the chests at home, the anvil by home), the trip is said with its price (`say`), made the way
+   * `!goto` goes (deps.travel: flown when the kit covers it) and the job runs again at home. One trip at most: a job that
+   * asks again after it is refused with where the bot ended.
+   */
+  async fromAnywhere(ask: RepairAsk, say?: (line: string) => void): Promise<RepairReport> {
+    const trips: string[] = [];
+    const withTrips = (r: RepairReport): RepairReport => (trips.length ? { ...r, trips: [...(r.trips ?? []), ...trips] } : r);
+    for (let leg = 0; ; leg++) {
+      const r = await this.repair({ ...ask, trip: true }).result;
+      if (r.reason !== 'travel' || !r.travel) return withTrips(r);
+      const t = r.travel;
+      if (leg > 0 || !this.d.travel) return withTrips({ ok: false, item: ask.item, reason: 'failed', why: leg > 0 ? `I am still ${Math.round(t.blocks)} blocks from home after the trip there (${t.why})` : `${t.why}, and I cannot make the trip home from here` });
+      const price = this.tripPrice(t.blocks);
+      const line = `repair: going home first (${Math.round(t.blocks)} blocks, ${price}) for ${t.why}`;
+      this.log.info(line);
+      say?.(line);
+      const t0 = this.now();
+      this.traveling = true;
+      let went: { ok: boolean; why?: string | undefined; interrupted?: boolean };
+      try {
+        went = await this.d.travel(t.to, 'the repair');
+      } finally {
+        this.traveling = false;
+      }
+      const secs = Math.round((this.now() - t0) / 1000);
+      if (went.interrupted) return withTrips({ ok: false, item: ask.item, reason: 'interrupted', why: 'on the way home' });
+      if (!went.ok) return withTrips({ ok: false, item: ask.item, reason: 'failed', why: `could not get home for the repair: ${went.why ?? 'the trip failed'}` });
+      trips.push(`went home first (${Math.round(t.blocks)} blocks in ${secs} s)`);
+      this.log.info(`repair: home after ${secs} s (priced ${price})`);
+    }
+  }
+
+  /**
+   * Track K10: the trip home priced as the upkeep prices a trip (skills/items/upkeep.ts): flown when autoFly is on, the
+   * trip is longer than flyMin and the elytra at hand covers it, else walked (`about 52 s walked: the elytra does not
+   * cover it`).
+   */
+  tripPrice(blocks: number): string {
+    const d = this.d;
+    const cur = new RepairJob({ item: ELYTRA }).locate(d);
+    const tw = d.settings.get('toolWearLimit');
+    const flyMin = Number(d.settings.get('flyMin'));
+    const may = !!d.settings.get('autoFly') && Number.isFinite(flyMin) && blocks > flyMin;
+    const covered = !!cur && tripsWith([elytraHand(cur.piece)], 1, blocks, tw).flown === 1;
+    if (may && covered) return `about ${Math.round(flySeconds(blocks))} s flown`;
+    return `about ${Math.round(walkSeconds(blocks))} s walked${may ? (cur ? ': the elytra does not cover it' : ': no elytra') : ''}`;
+  }
+
   /** What `!repair` would do now for the elytra (nothing moves): the plan, or why none. */
   preview(ask: RepairAsk = { item: ELYTRA }): RepairPlan | undefined {
     const job = new RepairJob(ask);
     const t = job.locate(this.d);
-    return t ? planRepair(job.input(this.d, t, true)) : undefined;
+    return t ? planRepair(job.input(this.d, t, true, !!this.d.home())) : undefined;
   }
 
   /**
@@ -794,8 +952,10 @@ export class RepairController {
         const dec = decideElytra({ piece: t.piece, spares, trips: trips.count, blocks: trips.blocks, toolWearLimit: tw, anvil: near(), levels: d.level(), membranes: means(repairMaterials(ELYTRA) ?? []), mendPpm: use.mendPpm ?? 0 });
         out.logs.push(`upkeep: the elytra ${t.piece.left}/${t.piece.max} for ${trips.count} trip${trips.count === 1 ? '' : 's'} of ${Math.round(trips.blocks)} blocks: ${decisionLog(dec)}`);
         if (dec.best.kind === 'renew') {
-          const r = await this.serial(() => job.run(d, cancelled));
+          const h = await this.serial(() => this.held(dec.best.stopS, cancelled, job, (c) => job.run(d, c)));
+          const r = h.r;
           if (r.ok) out.lines.push(doneLine('elytra', dec, { trips: trips.count, job: use.job, ...(r.paid !== undefined ? { paid: r.paid } : {}) }));
+          else if (h.over) out.lines.push(overLine('the elytra renewal', h.over, use.job));
           else if (r.reason !== 'interrupted') out.lines.push(`upkeep: the elytra was not renewed: ${r.why ?? 'failed'}`);
         } else if (dec.ask) out.asks.push(askLine('elytra', dec.ask, { radius: ANVIL_NEAR, job: use.job }));
       }
@@ -832,8 +992,11 @@ export class RepairController {
         const a1 = anvilAt();
         const at = a1 ? { anvil: a1 } : {};
         const ask: RepairAsk = b.kind === 'renew' ? { item: name, slot: b.slot, mode: 'membranes', ...at, ...(b.op?.units !== undefined ? { units: b.op.units } : {}) } : { item: name, slot: b.slot, mode: 'combine', ...at, ...(b.with !== undefined ? { with: b.with } : {}) };
-        const r = await this.serial(() => new RepairJob(ask).run(d, cancelled));
+        const tj = new RepairJob(ask);
+        const h = await this.serial(() => this.held(b.stopS, cancelled, tj, (c) => tj.run(d, c)));
+        const r = h.r;
         if (r.ok) out.lines.push(doneLine('digs', dec, { digs: digs.count, block: digs.block, job: use.job, ...(r.paid !== undefined ? { paid: r.paid } : {}) }));
+        else if (h.over) out.lines.push(overLine(`the ${name.replace(/_/g, ' ')} ${b.kind === 'combine' ? 'combine' : 'renewal'}`, h.over, use.job));
         else if (r.reason !== 'interrupted') out.lines.push(`upkeep: the ${name.replace(/_/g, ' ')} was not ${b.kind === 'combine' ? 'combined' : 'renewed'}: ${r.why ?? 'failed'}`);
       } else if (dec.ask) out.asks.push(askLine('digs', dec.ask, { radius: ANVIL_NEAR, job: use.job }));
     }
@@ -889,6 +1052,33 @@ export class RepairController {
   }
 
   /**
+   * Track K10: an upkeep job held to its price. The decision priced the stop it makes in the job (`stopS`: the walk to
+   * the anvil and back, the material made loose, the operation); past twice that and UPKEEP.overrunS the job is given up
+   * (its cancel, and the running walk or fetch cancelled), so a build is never held much longer than the decision priced.
+   */
+  private async held(stopS: number | undefined, cancelled: () => boolean, job: RepairJob, run: (c: () => boolean) => Promise<RepairReport>): Promise<{ r: RepairReport; over?: { s: number; capS: number; stopS: number; phase: string } }> {
+    const capS = 2 * Math.max(0, stopS ?? 0) + UPKEEP.overrunS;
+    const t0 = this.now();
+    let over: { s: number; capS: number; stopS: number; phase: string } | undefined;
+    const late = (): boolean => {
+      if (!over && this.now() - t0 > capS * 1000) {
+        over = { s: (this.now() - t0) / 1000, capS, stopS: Math.round(stopS ?? 0), phase: job.phase };
+        this.log.info(`upkeep: ${job.line()} given up after ${Math.round(over.s)} s (its stop priced ${over.stopS} s, held at most ${Math.round(capS)} s)`);
+        this.d.cancel();
+      }
+      return over !== undefined;
+    };
+    const timer = setInterval(late, 1000);
+    (timer as { unref?: () => void }).unref?.();
+    try {
+      const r = await run(() => cancelled() || late());
+      return over ? { r, over } : { r };
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
+  /**
    * Track K9: the set-aside Mending pieces the upkeep put into the home chests, by item name (in memory: a restart forgets
    * them; they stay in the chests). The mend chore takes one back at home before it mends (tasks/process/mend.ts).
    */
@@ -911,7 +1101,8 @@ export class RepairController {
       const job = new RepairJob({ item: ELYTRA });
       const t = job.locate(this.d);
       if (!t) return '';
-      const input = job.input(this.d, t, true);
+      // Track K10: the means at home count from anywhere (`!repair` goes home for them), as the chore and `!repair` count them
+      const input = job.input(this.d, t, true, !!this.d.home());
       const p = planRepair({ ...input, last: true });
       const tw = this.d.settings.get('toolWearLimit');
       const after = (op: AnvilOp): boolean => covers({ left: op.result.left, mending: op.result.enchants.some((e) => e.id === 26), unbreaking: op.result.enchants.find((e) => e.id === 17)?.lvl ?? 0 }, tw, need);
@@ -935,7 +1126,7 @@ export class RepairController {
     const job = new RepairJob({ item: ELYTRA });
     const t = job.locate(this.d);
     const lv = this.d.level();
-    const anvil = this.d.anvils(this.d.position(), ANVIL_NEAR)[0];
+    const anvil = findAnvil(this.d); // Track K10: by home too, or one remembered
     const mats = this.d.available(repairMaterials(ELYTRA) ?? []);
     const parts: string[] = [];
     if (t) {
@@ -946,7 +1137,7 @@ export class RepairController {
     } else parts.push('no elytra at hand');
     parts.push(`phantom membranes ${mats.loose} carried${mats.boxes ? `, ${mats.boxes} boxed` : ''}${mats.home ? `, ${mats.home} at home` : ''}`);
     parts.push(`level ${lv ?? '?'}`);
-    parts.push(anvil ? `anvil at ${anvil.x} ${anvil.y} ${anvil.z}` : `no anvil within ${ANVIL_NEAR} blocks`);
+    parts.push(anvil ? `anvil at ${fmtCell(anvil.at)}${anvil.where === 'home' ? ' by home' : ''}${anvil.distance > ANVIL_WALK + 2 ? ` (${Math.round(anvil.distance)} blocks away: !repair goes home first)` : ''}` : NO_ANVIL_CHORE);
     const ch = this.chore;
     const waitS = Math.max(0, Math.ceil((ch.nextTry - this.now()) / 1000));
     parts.push(`autoRepair ${this.d.settings.get('autoRepair') ? 'on' : 'off'}${ch.running ? ', running' : waitS > 0 ? `, next look in ${waitS} s` : ''}${ch.lastWhy ? ` (${ch.lastWhy})` : ''}`);

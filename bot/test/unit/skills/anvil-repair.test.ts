@@ -155,9 +155,10 @@ describe('the plan (planRepair)', () => {
   });
 
   it('refusals with a plain reason', () => {
-    expect(planRepair({ target: ely(132), material: mats(0), spares: [], levels: 30 })).toMatchObject({ ok: false, kind: 'no_means', why: 'no phantom membrane and no second elytra to combine with (carried, in the carried boxes or in the chests at home in reach)' });
+    // (Track K10: the short case says what to get)
+    expect(planRepair({ target: ely(132), material: mats(0), spares: [], levels: 30 })).toMatchObject({ ok: false, kind: 'no_means', why: 'no phantom membranes and no second elytra to combine with (carried, boxed or in the chests at home): get more phantom membranes, or give me a second elytra' });
     expect(planRepair({ target: ely(132), material: mats(0), spares: [{ piece: ely(82), slot: 3 }], levels: 30, mode: 'membranes' })).toMatchObject({ ok: false, kind: 'no_means' });
-    expect(planRepair({ target: ely(132), material: mats(5), spares: [], levels: 30, mode: 'combine' })).toMatchObject({ ok: false, kind: 'no_means', why: 'no second elytra to combine with (carried, in a carried box or in the chests at home in reach)' });
+    expect(planRepair({ target: ely(132), material: mats(5), spares: [], levels: 30, mode: 'combine' })).toMatchObject({ ok: false, kind: 'no_means', why: 'no second elytra to combine with (carried, boxed or in the chests at home): give me one' });
     expect(planRepair({ target: ely(432), material: mats(5), spares: [], levels: 30 })).toMatchObject({ ok: false, kind: 'nothing' });
     expect(planRepair({ target: ely(132), material: mats(5), spares: [], levels: 1 })).toMatchObject({ ok: false, kind: 'levels', why: 'not enough levels: it costs 3 and I have 1' });
     // both full, one with Mending and Unbreaking III, both tagged 15: the way that adds them costs 40, the other gains nothing
@@ -305,11 +306,11 @@ describe('the job (RepairJob) on fakes', () => {
     expect(await new RepairJob({ item: 'elytra' }).run(f1.d, () => false)).toMatchObject({ ok: false, reason: 'refused', why: 'not enough levels: it costs 3 and I have 1' });
     expect(f1.calls).toEqual([]);
     const f2 = fakeDeps({ slots: s1, anvil: undefined });
-    expect((await new RepairJob({ item: 'elytra' }).run(f2.d, () => false)).why).toBe('no anvil within 24 blocks (I never place one)');
+    expect((await new RepairJob({ item: 'elytra' }).run(f2.d, () => false)).why).toBe('no anvil within 24 blocks of me or of home, nor one I remember within 48 blocks (I never place one)');
     const s3 = empty();
     s3[1] = elyItem(132);
     const f3 = fakeDeps({ slots: s3, anvil });
-    expect((await new RepairJob({ item: 'elytra' }).run(f3.d, () => false)).why).toMatch(/^no phantom membrane and no second elytra/);
+    expect((await new RepairJob({ item: 'elytra' }).run(f3.d, () => false)).why).toMatch(/^no phantom membranes and no second elytra/);
     const f4 = fakeDeps({ slots: s3, anvil, home: 8 });
     const r4 = await new RepairJob({ item: 'elytra' }).run(f4.d, () => false);
     expect(r4).toMatchObject({ ok: true, fetched: ['3 phantom membranes'] });

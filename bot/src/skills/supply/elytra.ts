@@ -86,6 +86,42 @@ const pieceOf = (it: ItemStack): { left: number; mending: boolean; unbreaking?: 
   const u = unbreakingLevel(it);
   return { left: durabilityLeft(it) ?? elytraMax(), mending: hasMending(it), ...(u > 0 ? { unbreaking: u } : {}) };
 };
+/** An elytra stack's uses, Mending and Unbreaking (read at a chest, carried or worn). */
+export const elytraUses = pieceOf;
+
+/**
+ * Track K10: the elytras in the chests at home a pass took none of. The chest memory counts items, not their wear: on a
+ * Realm a worn elytra in a barrel by home was counted as a spare (`1 in the chests at home`), every trip walked to the
+ * barrel, took none (the pass only takes one that covers the trip and is better than the one at hand) and said `fewer
+ * there than remembered`, which was not true. Now, after a pass took none, the count the memory holds then is not counted
+ * again until it changes (an elytra stored or taken, the chest read with fewer): said once, then the next way.
+ */
+export class HomeElytraMiss {
+  private miss: { count: number; why: string } | undefined;
+  /** The home count the stock rule may use: the memory's, or 0 while it is still the count a pass took none of. */
+  count(memory: number): number {
+    if (this.miss && this.miss.count !== memory) this.miss = undefined;
+    return this.miss ? 0 : memory;
+  }
+  /** A pass took none; `memory`: the memory's count after it (0: the memory was corrected by the read). */
+  note(memory: number, why: string): void {
+    this.miss = memory > 0 ? { count: memory, why } : undefined;
+  }
+  /** Why the ones at home are not counted now (undefined: they are). */
+  get why(): string | undefined {
+    return this.miss?.why;
+  }
+}
+
+/**
+ * Track K10: why a pass at the home chests took none: the stacks the choice refused there by their uses (`the 1 there:
+ * 54/432, none better than the one at hand for it`), else the take's own reason (`fewer there than remembered` when the
+ * read found fewer).
+ */
+export function homeNoneWhy(refused: readonly { left: number }[], fallback: string | undefined): string {
+  if (!refused.length) return fallback ?? 'the chests at home gave none';
+  return `the ${refused.length} there: ${refused.map((p) => `${p.left}/${elytraMax()}`).join(', ')}, none better than the one at hand for it`;
+}
 
 /**
  * Every elytra to hand (see the file comment). `boxSlots`: the carried boxes items may come out of (Supply.boxes: not the

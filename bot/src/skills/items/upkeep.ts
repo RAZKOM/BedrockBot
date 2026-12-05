@@ -72,6 +72,11 @@ export const UPKEEP = Object.freeze({
   /** No anvil in reach: the owner is told once a job when a renewal there would save this much or more. */
   askS: 180,
   /**
+   * Track K10: an upkeep stop (the walk to the anvil and back, the fetch, the operation) held the job longer than priced is
+   * given up past twice its price and this: a slow walk or a fetch that wanders never holds a build for minutes.
+   */
+  overrunS: 30,
+  /**
    * Pieces put into the home chests in a fetch round, at home (one chest visit for all of them: the walk to the chest the
    * park opens first and the move). Decision 0167's park of worn tools in a round; the build e2e: see docs/flight.md
    * "Upkeep by time".
@@ -101,6 +106,8 @@ export interface UpkeepOption {
   with?: number;
   /** renew: where the material comes from. */
   fetch?: 'loose' | 'box' | 'home';
+  /** Track K10 (renew / combine): the seconds of the stop itself (the walk to the anvil and back, the fetch, the operation). */
+  stopS?: number;
   /** Why it is not taken (no anvil, the levels, too expensive, the last renewal, no material, no experience source). */
   refused?: string;
   /** In words (`4 phantom membranes (4 levels)`). */
@@ -285,13 +292,13 @@ export function renewSeries(i: ElytraUpkeepInput, first: AnvilOp, distance: numb
 }
 
 /**
- * `2 more renewals expected (8 membranes; 5, 7 levels), then 12 trips walked (no phantom membranes left)`: short, so the
- * done line stays within a chat reply (256 characters).
+ * `2 more renewals expected (8 membranes; 5, 7 levels), then 12 trips walked (no phantom membranes left: get more)`: short,
+ * so the done line stays within a chat reply (256 characters). Track K10: the membranes running short says what to do.
  */
 export function laterWords(l: Later | undefined): string {
   if (!l) return '';
   const more = l.renewals > 0 ? `${plural(l.renewals, 'more renewal')} expected (${plural(l.units, 'membrane')}; ${l.levels.join(', ')} levels)` : '';
-  const walk = l.walked > 0 && l.short ? `then ${plural(l.walked, 'trip')} walked (${l.short})` : '';
+  const walk = l.walked > 0 && l.short ? `then ${plural(l.walked, 'trip')} walked (${l.short}${l.short === 'no phantom membranes left' ? ': get more' : ''})` : '';
   return [more, walk].filter((x) => x).join(', ');
 }
 
@@ -312,7 +319,7 @@ export function decideElytra(i: ElytraUpkeepInput): UpkeepDecision {
     const what = `${plural(op.units ?? 0, 'phantom membrane')} (${plural(op.cost, 'level')})`;
     const refusal = checkOp(op, i.levels);
     const rest = f.seconds + renewalPrice(op) + after.seconds;
-    const opt: UpkeepOption = { kind: 'renew', seconds: (i.anvil ? visitS(i.anvil.distance) : 0) + rest, op, fetch: f.from, what, later: after.later, ...(refusal ? { refused: refusal.why } : {}) };
+    const opt: UpkeepOption = { kind: 'renew', seconds: (i.anvil ? visitS(i.anvil.distance) : 0) + rest, op, fetch: f.from, stopS: visitS(i.anvil?.distance ?? 0) + f.seconds, what, later: after.later, ...(refusal ? { refused: refusal.why } : {}) };
     if (!i.anvil) {
       noAnvil = { ...opt, seconds: visitS(0) + rest };
       opt.refused ??= 'no anvil within reach (I never place one)';
@@ -437,7 +444,7 @@ export function decideDigs(i: DigUpkeepInput): UpkeepDecision {
     const f = fetchOf(mat.means, units);
     const refusal = checkOp(op, i.levels);
     const rest = f.seconds + renewalPrice(op) + digsWith(i.block, i.digs, [...usable, { ...t, left: op.result.left }], twl, i.mendAt, fallbackOf);
-    const o: UpkeepOption = { kind: 'renew', seconds: visit(i.anvil?.distance) + rest, op, slot: t.slot, fetch: f.from, what: `the ${word(t.name)} at ${t.left}/${t.max} with ${plural(units, word(mat.name))} (${plural(op.cost, 'level')})`, ...(refusal ? { refused: refusal.why } : {}) };
+    const o: UpkeepOption = { kind: 'renew', seconds: visit(i.anvil?.distance) + rest, op, slot: t.slot, fetch: f.from, stopS: visitS(i.anvil?.distance ?? 0) + f.seconds, what: `the ${word(t.name)} at ${t.left}/${t.max} with ${plural(units, word(mat.name))} (${plural(op.cost, 'level')})`, ...(refusal ? { refused: refusal.why } : {}) };
     note(o, rest);
     options.push(o);
   }
@@ -453,7 +460,7 @@ export function decideDigs(i: DigUpkeepInput): UpkeepDecision {
       const other = c.base === 'a' ? y : x;
       const refusal = checkOp(c.op, i.levels);
       const rest = renewalPrice(c.op) + digsWith(i.block, i.digs, [...usable, { ...base, left: c.op.result.left, enchants: c.op.result.enchants }], twl, i.mendAt, fallbackOf);
-      const o: UpkeepOption = { kind: 'combine', seconds: visit(i.anvil?.distance) + rest, op: c.op, slot: base.slot, with: other.slot, what: `two ${word(x.name)}s set aside (${x.left} + ${y.left} -> ${c.op.result.left}/${x.max}, ${plural(c.op.cost, 'level')})`, ...(refusal ? { refused: refusal.why } : {}) };
+      const o: UpkeepOption = { kind: 'combine', seconds: visit(i.anvil?.distance) + rest, op: c.op, slot: base.slot, with: other.slot, stopS: visitS(i.anvil?.distance ?? 0), what: `two ${word(x.name)}s set aside (${x.left} + ${y.left} -> ${c.op.result.left}/${x.max}, ${plural(c.op.cost, 'level')})`, ...(refusal ? { refused: refusal.why } : {}) };
       note(o, rest);
       options.push(o);
     }

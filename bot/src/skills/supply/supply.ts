@@ -198,6 +198,8 @@ export class Supply {
     }
     if (res.loose < n && opts.home && this.d.withdraw) {
       const before = res.loose;
+      const homeBefore = this.available(ns).home;
+      const carriedBefore = this.carried(ns);
       const w = await this.d.withdraw(cancelled, { item: { word: ns[0] ?? '', names: ns, boxes: false }, want: n, ...(opts.spare ? { spare: opts.spare } : {}), ...(opts.pick ? { pick: opts.pick } : {}) });
       res.loose = this.loose(ns);
       res.fromHome = Math.max(0, res.loose - before);
@@ -206,12 +208,39 @@ export class Supply {
       // a withdrawal that ended "done" with fewer (the chests held fewer than remembered) says so too;
       // a full inventory in words, with why no room was made
       const why = w.reason === 'inventory_full' ? `my inventory is full${w.room?.why ? ` (${w.room.unloaded > 0 ? 'room made short: ' : 'no room made: '}${w.room.why})` : ''}` : w.reason;
-      if (!w.ok || res.loose < n) res.reason = why ?? (res.fromHome > 0 ? `the chests at home gave ${res.fromHome} of ${n - before}` : 'the chests at home gave none (fewer there than remembered)');
+      if (!w.ok || res.loose < n) res.reason = why ?? (res.fromHome > 0 ? `the chests at home gave ${res.fromHome} of ${n - before}` : this.noneWhy(ns, homeBefore, w, !!opts.pick?.accept, carriedBefore));
+      // Track K10: a box holding no more than the want comes along whole (a box of 4 membranes for 4): made loose here
+      if (res.loose < n && opts.boxes !== false && this.carried(ns) > carriedBefore && !cancelled()) {
+        const loose = res.loose;
+        const stop = await this.serial(() => this.fromBoxes(ns, n, res, cancelled, opts.avoid));
+        if (stop) return { ...res, reason: stop };
+        // (the box came from home: counted there, not as the carried boxes')
+        const gained = Math.max(0, res.loose - loose);
+        res.fromBoxes -= gained;
+        res.fromHome += gained;
+        if (res.loose >= n) delete res.reason;
+      }
     }
     res.ok = res.loose >= n;
     if (res.ok) delete res.reason;
     else res.reason ??= this.carried(ns) > 0 ? 'the carried boxes could not give more' : 'no more in the carried boxes';
     return res;
+  }
+
+  /**
+   * Track K10: why the chests at home gave none, as it is. The memory read again at the chest holds fewer: `fewer there
+   * than remembered` (the memory is corrected by that read). Still as many with a choice of stacks (`pick`, an elytra's
+   * uses): they are there but none fits. No chest opened: none was reached. Before, every case said `fewer there than
+   * remembered`, also for a worn elytra the pick refused, which stayed remembered and was tried again on every trip.
+   */
+  private noneWhy(ns: readonly string[], homeBefore: number, w: WithdrawReport, pick: boolean, carriedBefore: number): string {
+    const after = this.available(ns).home;
+    const boxed = this.carried(ns) - carriedBefore;
+    if (boxed > 0) return `the chests at home gave ${boxed} in a box`;
+    if (after < homeBefore) return 'the chests at home gave none (fewer there than remembered)';
+    if (w.chests === 0) return `the chests at home gave none (no chest with ${ns[0]?.replace(/_/g, ' ') ?? 'it'} reached)`;
+    if (pick && after > 0) return `the chests at home gave none (the ${after} there ${after === 1 ? 'does' : 'do'} not fit)`;
+    return 'the chests at home gave none';
   }
 
   /** ensure's carried-box rounds (under the serial lock): 'interrupted' ends ensure at once; other stops are in `res.reason`. */

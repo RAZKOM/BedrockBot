@@ -135,3 +135,36 @@ seconds after a round found the bot 30 blocks out on its way back, out of the an
     wear is the takeoff's own need for it (wear.ts `tripUses`, 12 for 240 blocks with Unbreaking III, as measured live),
     not the flight's seconds alone (8), which counted half the renewals a long build needs. The done line names the
     renewals expected after it, or why the trips after them walk.
+
+## Addendum 2 (2026-12-05): the repair from anywhere (Track K10)
+
+On the live world `!repair` about 200 blocks from home refused with no membranes in reach while four were boxed in a
+barrel at home; 39 blocks from the anvil beside home it said `no anvil within 24 blocks`; and an elytra the storage index
+remembered at home was offered on every trip although the chest held only a worn one the swap refused, each time with
+`fewer there than remembered`. The causes: the home chests counted only within the home reach (point 4's walk, made for
+a bot standing at home), the anvil looked for round the bot alone, and a chest read that gives none said the memory was
+wrong when the item was there but did not fit. Details in [../flight.md](../flight.md) "Renewing an elytra at an anvil".
+
+16. **The means count wherever the storage index knows them.** A plan counts the membranes and second elytras carried,
+    in carried boxes and in the chests at home, boxed ones too, near or far. When what it needs is at home (the
+    membranes, a remembered second elytra, or the anvil by home) and the bot is out of the home reach, `!repair` goes
+    home first, once, says so with the trip's price (flown when `autoFly` and the elytra at hand cover it, else walked)
+    and renews there. The chore and the upkeep never travel; they use what is in reach. A box at home holding no more
+    than the want comes along whole (as `!bring` takes a full box); the supply now takes its items out where the bot
+    stands, where before the fetch ended with none loose and said `fewer there than remembered`.
+17. **Point 4 widened: the anvil is looked for by home too.** One within 24 blocks of the bot, else within 24 of home,
+    else one seen or remembered within 48 of the bot (the world cache now keeps anvils among the blocks it remembers in
+    columns not loaded); with the means at home, the one by home first. The bot walks to one within 48 blocks; with no
+    anvil known and home not in sight, the trip home looks there. Home is in sight only when every column within 24
+    blocks of it is loaded with its ground: on a test server 200 blocks out, home's own column was still loaded while
+    the next one, holding the anvil 4 blocks from home, was not, and a far column can arrive with no sections (all air).
+    The chore counts the anvil by home and prices the walk. Still never placed.
+18. **A remembered piece that is not there is said once.** A chest read at home that gives none says whether the memory
+    was wrong (`fewer there than remembered`) or the item was there and did not fit (`the 1 there: 54/432, none better
+    than the one at hand`); the swap before a trip does not count such a piece again until the chests change, and the
+    repair names the miss in its reply and takes the next way.
+19. **The upkeep is held to its price.** Each renewal or combine the upkeep takes carries its priced stop (the walk to
+    the anvil and back, the material, the operation); one that runs past twice that and 30 s is given up and said, and
+    the job goes on. The chore was already safe: it starts only with no job running and any command preempts it.
+20. **The short case says what to do**: `get more phantom membranes` (none), `N more phantom membranes would fill it`
+    (a renewal short of full), and the long build's `then N trips walked (no phantom membranes left: get more)`.

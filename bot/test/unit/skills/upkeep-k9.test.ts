@@ -77,7 +77,7 @@ describe('the elytra (decideElytra)', () => {
     // the membranes for one only: the trips after it walk, and that is priced (the renewal still pays)
     const one = decideElytra(round({ trips: 60, membranes: { loose: 0, boxes: 0, home: 4 } }));
     expect(one.best.later).toEqual({ renewals: 0, units: 0, levels: [], walked: 28, short: 'no phantom membranes left' });
-    expect(doneLine('elytra', one, { trips: 60, job: 'this build' })).toMatch(/; then 28 trips walked \(no phantom membranes left\)$/);
+    expect(doneLine('elytra', one, { trips: 60, job: 'this build' })).toMatch(/; then 28 trips walked \(no phantom membranes left: get more\)$/);
     expect(one.best.seconds).toBeGreaterThan(two.best.seconds);
     // the levels: 6 pay the first (4), not the second (5)
     expect(decideElytra(round({ trips: 60, levels: 6, membranes: { loose: 0, boxes: 0, home: 20 } })).best.later).toMatchObject({ renewals: 0, short: 'not enough levels', walked: 28 });
@@ -498,7 +498,7 @@ describe('the renewal chore and a Mending elytra', () => {
     const f = fakeDeps({ slots, chore: true });
     const c = new RepairController(f.d);
     expect(c.chore.wants()).toBe(false);
-    expect(c.chore.reason()).toBe('no anvil within 24 blocks');
+    expect(c.chore.reason()).toBe('no anvil within 24 blocks of me or of home'); // (Track K10: the one by home counts too)
     f.clock.now += 3_600_000;
     expect(c.chore.wants()).toBe(false);
     expect(f.said).toEqual(['an anvil within 24 blocks of home would let me renew the elytra (4 phantom membranes, 4 levels) and fly the trips I walk now']);
