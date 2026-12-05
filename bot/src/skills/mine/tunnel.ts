@@ -475,9 +475,9 @@ export async function runTunnel(io: TunnelIO, w: TunnelWorld, plan: TunnelPlan, 
 export interface ClimbIO extends TunnelIO {
   throwaways?(): number;
   /**
-   * The pillar before any staircase: the job's own drops are throwaway blocks (stone's cobblestone, dirt) and it mined
-   * what the pillar places on top of its count before the climb (the miner's climb reserve), so the quickest way up is
-   * the one taken; a staircase of any length only when the pillar does not get there.
+   * The pillar before any staircase, the quickest way up: the miner's climbs (an ore job places what its walks picked
+   * up; a job whose own drops are throwaway blocks mined what the pillar places on top of its count before the climb,
+   * the miner's climb reserve); a staircase of any length only when the pillar does not get there.
    */
   pillarFirst?: boolean;
 }
@@ -516,10 +516,10 @@ export function climbWay(from: Vec3, top: Vec3): number {
  * the pillar, as that walk's dig way did: it adds the blocks it digs, where a pillar spends throwaway blocks a job may
  * have mined for (a `!get cobblestone 20` ended with 19 when its climb out of a 3-deep pit pillared once). A longer
  * one goes after the pillar (a 10-deep shaft: the pillar 6.1 s, a staircase of 24 blocks 21.6 s). With
- * `io.pillarFirst` (a job whose own drops are throwaway blocks and that mined the pillar's blocks before the climb:
- * miner.ts `climbReserve`) the pillar comes right after the walk and a staircase of any length only when it does not
- * get there (a staircase took 11.5 to 13.1 s where the pillar took 5.4 to 6.2 s, and in a hollow the job dug round the
- * body the greedy staircase plan finds no step up).
+ * `io.pillarFirst` (the miner's climbs: an ore job's, and a job whose own drops are throwaway blocks, which mined the
+ * pillar's blocks before the climb: miner.ts `climbReserve`) the pillar comes right after the walk and a staircase of
+ * any length only when it does not get there (a staircase took 11.5 to 13.1 s where the pillar took 5.4 to 6.2 s, and
+ * in a hollow the job dug round the body the greedy staircase plan finds no step up). `!quarry` keeps the order above.
  * `hooks.phase` hears the walk / dig phases (the miner's state).
  */
 export async function climbTo(io: ClimbIO, w: TunnelWorld | undefined, top: Vec3, hooks: { phase?(p: 'walk' | 'dig'): void; onDug?(p: Vec3): void; log?(m: string): void } = {}): Promise<ClimbResult> {

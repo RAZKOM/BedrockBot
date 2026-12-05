@@ -197,3 +197,46 @@ throwaway blocks carried at the climb). With nothing else to place (test/e2e/min
 bedrock up from a pocket of stone, `!mine stone 6`): `6/6 done` with 4 fewer cobblestone than at the start -> `7/6
 done` with 7 more, 11 mined first for the pillar (26.3 s against 16.7 s); with 16 dirt carried too, the pillar of
 dirt, 18.6 s against 18.8 s. Coal and iron (one after arm each): 53.4 and 75.3 s, within point 5's spread.
+
+## Addendum: where the ore jobs' time goes (2026-12-04)
+
+The bench's ore jobs (`!mine iron_ore 16`, `!mine coal_ore 32`) ran at 1.7 to 1.8 times a player's pace. Measured on
+the same five spots, a fresh world each, with counters of why the path follower sprinted or not (docs/benchmarks.md
+"The fixes, before and after" point 7): with the 5 ticks between two blocks that a player also waits, the jobs are
+1.26 (coal) and 1.40 (iron) times a player's pace. Iron walked 42 to 60 % of its time and dug 20 to 30 %; coal dug 46
+to 66 % and walked 25 to 37 %. The options weighed, each against those runs:
+
+- *the order of the ores*: rejected. The order taken equals the shortest order over the same ores in 10 of 10 runs.
+- *more sprinting*: rejected. The walks sprinted 4 to 9 % of their path ticks; 40 to 52 % did not because the walk run
+  ahead ended within 6 nodes at a drop, a jump or the path's end, 13 to 22 % were stops, 13 to 15 % in the air. The
+  rule that would change it is the follower's, measured and dropped above (server corrections).
+- *scans, planning and pickups*: rejected. Scans 51 to 262 ms a run; plan waits of 0.7 to 8 s come from searches out
+  of a shaft's bottom (below); pickups 3 to 9 %, the item's own delay.
+- *the climb out of a pit*: taken (below).
+- *walking against tunnelling*: measured, not taken (below).
+
+1. **The miner's climbs pillar first** (skills/mine/miner.ts `returnUp` passes `pillarFirst` to
+   skills/mine/tunnel.ts `climbTo` for every job, not only a kind whose drops a pillar places). An ore job's climb
+   back up dug a staircase of up to 12 blocks before it pillared (point 72's order), so that a pillar would not spend
+   blocks a job had mined for; the climb reserve of the addendum above covers the jobs that mine them, and an ore
+   job's pillar places the throwaway blocks it carries, as its walks' pillars do. A staircase step is two
+   digs and a walk, a pillar block about 12 ticks: a coal climb of 5 blocks took 7.5 s by a 12-dig staircase, the way
+   back 9.7 -> 7.2 s by a pillar of 4. A staircase still comes when the pillar does not get there (no throwaway blocks
+   carried, no way up a column). `!quarry` keeps point 72's order.
+
+Open, for a decision on the planner's costs:
+
+2. **Walking against tunnelling.** The miner's walk to its ores (a composite goal, digging and placing allowed) prices
+   a dug block at the `digPenalty` setting (60, about a 13-block walk; the planner's own default is 12). On iron, legs
+   of 9 to 19 s pillared 3 to 8 blocks out of a shaft the job had dug, walked across and dug 4 to 11 blocks down to
+   the next ore at about the same depth, where a tunnel along that depth was shorter. Priced at 12 for those walks
+   only (a goto option, the lower of the setting and 12): iron 409 -> 347 s over the five runs (spots 0, 1 and 3: 61
+   -> 53, 98 -> 86, 123 -> 78 s), coal 264 -> 257 s, the medians unchanged, 0 corrections, every run done. Not taken
+   here: it changes what a walk costs, and where an owner raises `digPenalty` to keep the ground (500) a fixed price
+   would override it for every mining walk.
+3. **The way back to where the run began.** The coal job's way back takes 7 to 13 s of every run (13 to 25 %): the
+   climb, then a walk of 26 to 35 blocks to the run's start, 10 to 15 blocks off. Ending at open sky where the climb
+   comes up would save the walk, but changes where a mining job ends.
+
+The miner's digging and safety rules, the count rules of the addendum above, the trail walk back, the held and repair
+bounds of decision 0072, the planner's costs and moves, the follower and the end lines are unchanged.
