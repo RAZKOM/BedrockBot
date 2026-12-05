@@ -1276,6 +1276,45 @@ export class BuildController {
     return materialsOf(plan, this.h.inventory, reserveWithout({ throwawayMin: this.h.throwawayMin() }, plan.scaffoldOff), boxed, plan.scaffoldOff);
   }
 
+  /**
+   * Track B32 (BuildJob.roundSame): of `n` of an item, how many the bot can have without a gather: carried (beyond the
+   * reserve), boxed, loose in the read home chests and made from those (the bill with no `!get`).
+   */
+  stockedOf(item: string, n: number): number {
+    const r = { throwawayMin: this.h.throwawayMin() };
+    const loose = new Map<string, number>();
+    for (const s of this.h.slots?.().slice(0, 36) ?? []) {
+      if (!s || s.count <= 0 || loose.has(s.name)) continue;
+      const u = usable(this.h.inventory, s.name, r);
+      if (u > 0) loose.set(s.name, u);
+    }
+    const bx = this.h.boxes?.();
+    const ctx = this.h.bill?.();
+    const boxed = bx ? bx.contents() : new Map<string, number>();
+    const home = this.lessWorn(ctx?.home() ?? new Map());
+    const can = (m: number): boolean =>
+      (billOf({
+        need: new Map([[item, m]]),
+        loose,
+        boxed,
+        home,
+        ...(ctx?.recipes ? { recipes: ctx.recipes } : {}),
+        ...(ctx?.chain ? { chain: ctx.chain } : {}),
+        furnaceNear: ctx?.furnaceNear() ?? false,
+        get: () => undefined,
+      }).items.find((x) => x.item === item)?.short ?? m) === 0;
+    // (a craft the pool cannot make whole is short whole: the most that can be had, searched)
+    if (n <= 0 || can(n)) return Math.max(0, n);
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (can(mid)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
   /** Track B2: the bill of materials of a plan against the inventory, the boxes and the home chests (Track B3: or of a round's need). */
   billFor(plan: ScaffoldAsk & { spec?: BuildSpec }, m: Materials = this.materialsFor(plan)): Bill {
     const own = billNeeds(plan.materials);
@@ -1602,7 +1641,9 @@ export class BuildController {
     const skips = s.skipped.map((x) => `${x.pos.x} ${x.pos.y} ${x.pos.z} (${x.reason})`);
     const skipped = s.skipped.length ? `; skipped: ${skips.slice(0, 3).join(', ')}${s.skipped.length > 3 ? `, +${s.skipped.length - 3} more` : ''}` : '';
     // (Track B22, decision 0160: and the ones left standing where the finished build hides them)
-    const scaff = s.scaffoldsPlaced ? `, ${s.scaffoldsPlaced} scaffold${s.scaffoldsPlaced === 1 ? '' : 's'} placed / ${s.scaffoldsRemoved} removed${s.scaffoldsKept ? ` / ${s.scaffoldsKept} left hidden` : ''}` : '';
+    // (Track B32: and those still out that no dig got to, said)
+    const outLeft = r instanceof BuildJob && end.state === 'done' ? r.scaffoldLeft : 0;
+    const scaff = s.scaffoldsPlaced ? `, ${s.scaffoldsPlaced} scaffold${s.scaffoldsPlaced === 1 ? '' : 's'} placed / ${s.scaffoldsRemoved} removed${s.scaffoldsKept ? ` / ${s.scaffoldsKept} left hidden` : ''}${outLeft ? ` / ${outLeft} still out (out of reach)` : ''}` : outLeft ? `, ${outLeft} scaffold${outLeft === 1 ? '' : 's'} still out (out of reach)` : '';
     // Track B1: blocks left with states other than the build's, and the refused ones
     const wrongs = (s.wrong ?? []).map((w) => `${w.name} ${w.pos.x} ${w.pos.y} ${w.pos.z} (${w.diff.slice(0, 2).join(', ')})`);
     const wrong = wrongs.length ? `; ${wrongs.length} with other states: ${wrongs.slice(0, 3).join(', ')}${wrongs.length > 3 ? `, +${wrongs.length - 3} more` : ''}` : '';
@@ -3030,6 +3071,7 @@ export class BuildController {
       ...(ctx.fetch ? { canFetch: (items: readonly string[]) => (this.jobRun?.job.rounds ?? 0) < MAX_ROUNDS && (!items.includes(SCAFFOLD_PICK) || this.toolGettable()) } : {}),
       have: (item) => usable(this.h.inventory, item, r()) + (this.h.boxed?.(item) ?? 0),
       ...(ctx.fetch && this.h.takeHome && this.h.homeLoose ? { homeLoose: () => this.homeLooseNow() } : {}), // Track B21: rounds take ahead
+      ...(ctx.fetch && this.h.takeHome && this.h.homeLoose ? { stocked: (item: string, n: number) => this.stockedOf(item, n) } : {}), // Track B32
       scaffoldHave: () => Math.max(0, THROWAWAY_BLOCKS.reduce((a, k) => a + this.h.inventory.count(k) + (this.h.boxed?.(k) ?? 0), 0) - this.h.throwawayMin()),
       // Track B6: flown when far (Track B20: `r`; Track B27: the job's own why, for the status and the trip's line)
       ...(this.h.approach ? { approach: (c: Cell, o?: { r?: number; why?: string }) => this.travel(c, o?.why ?? (o?.r !== undefined ? 'to the cells a plan could not reach' : 'back to the build'), o?.r) } : {}),
@@ -3800,6 +3842,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   };
   const runnerDeps: RunnerDeps = {
     blockAt: (p) => world.blockAt(p),
+    blockUpdates: (fn) => world.onBlockUpdate((p, before, after) => fn(p, before, after)), // Track B32: a climb's blocks
     position: () => mob.position(),
     onGround: () => mob.loop.state.onGround,
     goto: (g, o) => mover.goto(g, o),
