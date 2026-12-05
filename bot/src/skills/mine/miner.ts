@@ -457,14 +457,16 @@ export class MineTask {
     return m;
   }
 
-  /** the job runs again: its own blocks counted from here, and a walk's pillar places them last. */
+  /**
+   * the job runs again: its own blocks counted from here, and a walk's pillar places them last. Set for every job, an
+   * ore job too (no own kinds, so nothing is last for being its own): while it is set, BotSkills.pillarOrder places a
+   * running build's blocks only when no other throwaway kind is carried, so a fetch round's ore job, whose climbs pillar
+   * first, does not climb out on a map art's dirt.
+   */
   private ownGo(): void {
     this.ownBase = this.ownCounts();
     this.ownOpen = true;
-    const sk = this.d.skills;
-    if (this.ownKinds.size === 0) {
-      if (sk.pillarLast === this.ownLast) sk.pillarLast = undefined;
-    } else sk.pillarLast ??= this.ownLast;
+    this.d.skills.pillarLast ??= this.ownLast;
   }
 
   /** the job stops running (a pause, its end): what it gained of its own blocks so far is kept. */
@@ -1656,7 +1658,7 @@ export class MineTask {
     // the pillar first, a staircase only when it does not get there: a pillar climbs a block in about 12 ticks, a
     // staircase's steps (two digs and a walk each) in 30 to 40. A job whose own drops are throwaway blocks (stone's
     // cobblestone, dirt) mined the pillar's blocks before the climb (climbReserve); an ore job's pillar places the
-    // throwaway blocks it carries, as its walks' pillars do (what the walks picked up on the way)
+    // throwaway blocks its walks picked up, a running build's blocks only when nothing else is carried (ownGo)
     const own0 = [...this.ownCounts().values()].reduce((a, n) => a + n, 0);
     const climb = async (to: Vec3) => {
       const g = await climbTo(

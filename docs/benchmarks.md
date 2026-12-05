@@ -376,9 +376,8 @@ The causes named, in that order (the first two fixed, the third tried and droppe
      `digPenalty` setting (60, about a 13-block walk) where it costs about 12 ticks. The dig arm priced it at 12 for the
      miner's walks to its ores only: iron 409 -> 347 s over the five runs (spots 0, 1 and 3: 61 -> 53, 98 -> 86, 123 ->
      78 s; spot 3's way 316 -> 130 blocks, its plan waits 12 -> 1.6 s), coal 264 -> 257 s, the medians the same, 0
-     corrections, all done. Not taken: a planner cost change, and where an owner raises `digPenalty` (500 on a world
-     that should keep its ground) a fixed price would override it for every mining walk; decision 0127's addendum
-     names it as an open point.
+     corrections, all done. Not taken: where an owner raises `digPenalty` (500 on a world that should keep its
+     ground) a fixed price would override it for every mining walk.
    - *More sprinting*: rejected. The walks sprinted 4 to 9 % of the ticks a path was followed. Why not, by tick: the
      walk run ahead too short (a drop, a jump or the path's end within 6 nodes) 40 to 52 %, forward released near a
      stop 13 to 22 %, in the air 13 to 15 %, a move that is not a walk (a dig down, a pillar, a climb) 8 to 15 %, a turn

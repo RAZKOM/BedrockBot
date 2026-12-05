@@ -4,7 +4,8 @@
 // blocks), veins mined as one group (status `vein n/m`, one collect over the group, the quota stops it),
 // several kinds with quotas nearest first across kinds, `ores`, the chat and !get forms, the NL steps.
 import { describe, expect, it } from 'vitest';
-import { isJobDrop, jobDropNames, jobOwnBlocks, kindNames, minedCount, MineTask, TOP_UP_ROUNDS, type MineDeps, type MinePlan } from '../../../src/skills/mine/miner.ts';
+import { isJobDrop, jobDropNames, jobOwnBlocks, kindNames, minedCount, MineTask, TOP_UP_ROUNDS, type MineDeps, type MinePlan, type MineSkills } from '../../../src/skills/mine/miner.ts';
+import { BotSkills } from '../../../src/skills/index.ts';
 import { DEFAULT_THROWAWAY } from '../../../src/skills/nav/actions.ts';
 import { OreMemory } from '../../../src/skills/mine/seen.ts';
 import type { TunnelWorld } from '../../../src/skills/mine/tunnel.ts';
@@ -241,6 +242,51 @@ describe('shaft and the way back up', () => {
     const from = h.calls.indexOf('dig 0,-5,0');
     expect(h.calls.slice(from + 1).filter((c) => c.startsWith('dig'))).toEqual([]);
     expect(h.calls).toContain('goto block 0,0,0 place');
+  });
+
+  /**
+   * A build's fetch round: the climb's pillar placed through BotSkills.pillarOrder (the navigator's place action), with
+   * the build's dirt and cobblestone carried and the dirt held (the placer takes a held item first when it is listed).
+   */
+  function fetchRound(carried: Record<string, number>) {
+    const w = new World();
+    w.load({ x: 0, y: -5, z: 0 }, 'coal_ore');
+    const h = harness(w);
+    h.throwaway = Object.values(carried).reduce((a, n) => a + n, 0);
+    const held = 'dirt';
+    const order = { pillarLast: undefined as MineSkills['pillarLast'], buildPlaces: (n: string) => n === 'dirt', throwawayCount: (k: readonly string[]) => k.reduce((a, n) => a + (carried[n] ?? 0), 0) };
+    const placed: string[] = [];
+    const goto = h.deps.skills.goto.bind(h.deps.skills);
+    h.deps.skills.goto = (g, o) => {
+      if (g.type === 'block' && o?.allowPlace) {
+        order.pillarLast = h.deps.skills.pillarLast;
+        const kinds = BotSkills.prototype.pillarOrder.call(order as unknown as BotSkills, DEFAULT_THROWAWAY);
+        const kind = kinds.includes(held) && (carried[held] ?? 0) > 0 ? held : kinds.find((k) => (carried[k] ?? 0) > 0);
+        const n = Math.max(0, g.p.y - Math.floor(h.pos.y));
+        if (kind && n > 0) {
+          placed.push(`${n} ${kind}`);
+          carried[kind] = (carried[kind] ?? 0) - n;
+        }
+      }
+      return goto(g, o);
+    };
+    return { h, placed };
+  }
+
+  it("an ore job's climb in a build's fetch round places the cobblestone it carries, not the build's dirt (before: the held dirt)", async () => {
+    const { h, placed } = fetchRound({ dirt: 20, cobblestone: 20 });
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'coal_ore', count: 1 })).toBe('done');
+    expect(h.pos.y).toBe(0);
+    expect(placed).toEqual(['5 cobblestone']);
+    expect(h.deps.skills.pillarLast).toBeUndefined(); // cleared at the job's end
+  });
+
+  it("an ore job's climb with only the build's dirt carried still climbs on it", async () => {
+    const { h, placed } = fetchRound({ dirt: 20 });
+    const t = new MineTask(h.deps);
+    expect(await t.start({ block: 'coal_ore', count: 1 })).toBe('done');
+    expect(placed).toEqual(['5 dirt']);
   });
 
   it('without throwaway blocks: a staircase dug back up', async () => {
