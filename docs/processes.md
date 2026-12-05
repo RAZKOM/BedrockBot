@@ -213,6 +213,8 @@ its multi-step job's result, else its last result that is not a step (the queue'
   already got the job's end line in the game is not whispered again, and the public chat does not get it twice. The
   event `job.long` is a note on the panel and Discord and shows in the alert slot ([panel.md](panel.md) "The alert
   slot"); the job's own process and queue notes give way to it, a stall keeps its own `stalled` note.
+  A job that reached a time bound it was given (a `!mend` at its minutes, 15 by default) ended by `time limit`: no
+  alert, no note (the panel's Activity has it).
 
 On the Realm a map art build ended at 12:19 with `fetch round 4 ... nothing moved` and nobody knew for 6 hours: its
 end line was untagged (`verbose`), the build had been resumed after a restart (no command's scope: the chat, at

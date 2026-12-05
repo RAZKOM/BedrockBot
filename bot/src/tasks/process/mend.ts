@@ -28,7 +28,9 @@ import { done, errorResult, failed, partial, type JobResult } from './result.ts'
 export function mendResult(r: MendReport, aborted: string | undefined): JobResult {
   if (aborted) return { state: 'cancelled', by: /^!(stop|mend stop|queue)/.test(aborted) ? 'owner' : 'newer command', why: `stopped (${aborted})` };
   if (/(is mended|every Mending piece is mended|^mended$)/.test(r.why)) return done(r.uses > 0 ? `${r.uses} uses mended` : r.why, { got: r.uses });
-  if (r.uses > 0) return partial(`${r.uses} uses mended, not all: ${r.why}`, { got: r.uses });
+  // the time bound the owner gave (or the 15-minute default) is a limit, not a fault: the job's note gives way (notes.ts)
+  const bound = /^the \d+-minute bound$/.test(r.why) ? { by: 'time limit' as const } : {};
+  if (r.uses > 0) return partial(`${r.uses} uses mended, not all: ${r.why}`, { got: r.uses, ...bound });
   return failed(r.why);
 }
 

@@ -150,6 +150,15 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
   }
 
   // ---- the alert slot
+  // Its `See what happened`: Activity's Earlier list, filtered to what needs a look, scrolled to (on a phone the Now tab
+  // already shows Activity under the alert, so only showing that tab would change nothing on the screen).
+  const lookAtActivity = (): void => {
+    views.show('activity');
+    ui.$('af-bad')?.click?.();
+    ui.$('g-earlier')?.scrollIntoView?.({ block: 'start' });
+  };
+  // a note's pointer to the panel (health/panel/notes.ts, for Discord and the game) says nothing inside the panel
+  const inPanel = (t: string): string => t.replace(/\s*The panel's Activity (shows what led to it|has the rest)\.$/, '');
   const dismissed = (): number => Number(ui.store.get(DISMISS_KEY) ?? '0') || 0;
   function alertOf(s: Lite): Alert | null {
     const dg = s.danger; // tasks/danger.ts: first, the bot may die
@@ -162,7 +171,7 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
         sub: `Since ${new Date(dg.since).toLocaleTimeString()}. The bot says it in the game too, again every 30 min while it lasts.`,
         acts: [
           { label: 'Send it home', cls: 'btn primary', need: 'member', run: () => page.preview({ title: 'Send the bot home', cmd: '!home go' }) },
-          { label: 'See what happened', run: () => views.show('activity') },
+          { label: 'See what happened', run: lookAtActivity },
         ],
       };
     }
@@ -175,7 +184,7 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
         text: `The bot stopped working: ${b.why || 'repeated trouble'}.`,
         sub: `${b.since ? `Since ${new Date(b.since).toLocaleTimeString()}. ` : ''}The queue waits, the jobs stopped, the chores hold. Queued jobs still go in.`,
         acts: [
-          { label: 'See what happened', run: () => views.show('activity') },
+          { label: 'See what happened', run: lookAtActivity },
           { label: 'Release the brake', cls: 'btn primary', need: 'owner', run: () => void page.send('!brake release', true) },
         ],
       };
@@ -204,13 +213,13 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
         label: jn.kind === 'job.long' ? 'Job ended short' : 'No progress',
         text: `${jn.title.charAt(0).toUpperCase()}${jn.title.slice(1)}.`,
         sub: jn.body,
-        acts: [{ label: 'See what happened', run: () => views.show('activity') }, leaveJ],
+        acts: [{ label: 'See what happened', run: lookAtActivity }, leaveJ],
       };
     }
     if (!j && !n) return null;
     const ts = Math.max(j?.endedAt ?? 0, n?.ts ?? 0);
     const leave = { label: 'Leave it', cls: 'btn quiet', run: () => ui.store.set(DISMISS_KEY, String(ts)) };
-    const look = { label: 'See what happened', run: () => views.show('activity') };
+    const look = { label: 'See what happened', run: lookAtActivity };
     return {
       kind: 'stalled',
       crit: false,
@@ -233,7 +242,7 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
     if (box.className !== cls) box.className = cls;
     ui.text('al-lab', a.label);
     ui.text('al-text', a.text);
-    ui.text('al-sub', a.sub);
+    ui.text('al-sub', inPanel(a.sub));
     const sig = `${a.kind}|${a.text}|${a.acts.map((x) => x.label).join(',')}`;
     if (sig === alertSig) return;
     alertSig = sig;

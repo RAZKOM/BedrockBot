@@ -169,7 +169,9 @@ describe('every converted process ends with a result', () => {
 
   it('mend: mended, some uses, none, or stopped', () => {
     expect(mendResult({ line: '', uses: 40, steps: [], why: 'every Mending piece is mended' }, undefined).state).toBe('done');
-    expect(mendResult({ line: '', uses: 12, steps: [], why: 'the 10-minute bound' }, undefined)).toMatchObject({ state: 'partial', why: '12 uses mended, not all: the 10-minute bound' });
+    expect(mendResult({ line: '', uses: 12, steps: [], why: 'the 10-minute bound' }, undefined)).toMatchObject({ state: 'partial', why: '12 uses mended, not all: the 10-minute bound', by: 'time limit' });
+    // its own bound is a limit, not a fault: a long mend's end makes no alert (health/panel/notes.ts LONG_NOT_NOTED)
+    expect(mendResult({ line: '', uses: 12, steps: [], why: 'no source: no furnace output' }, undefined).by).toBeUndefined();
     expect(mendResult({ line: '', uses: 0, steps: [], why: 'no source: no furnace output, no smeltables, no ore near' }, undefined).state).toBe('failed');
     expect(mendResult({ line: '', uses: 3, steps: [], why: 'stopped (!queue remove)' }, '!queue remove')).toMatchObject({ state: 'cancelled', by: 'owner' });
   });
