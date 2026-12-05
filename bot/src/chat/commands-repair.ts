@@ -12,6 +12,9 @@
 // chat/commands-fly.ts offers `!repair` when an elytra refuses a trip). Registered by the afk task after the elytra.
 // Track K9 (decision 0121 addendum): upkeepFor, the upkeep decision by time a build asks at its start and at each fetch
 // round at home (tasks/process/repair.ts RepairController.upkeep).
+// Track K10 (decision 0121 addendum 2): `!repair` from wherever the bot is (RepairController.fromAnywhere): the means in
+// the chests at home (boxed too) and the anvil by home make the trip home first, said with its price; the trip is
+// pve.walk (flown when the kit covers it).
 import { isAnvil } from '../skills/items/anvil.ts';
 import { ANVIL_REACH, anvilDistance, AnvilUser } from '../skills/items/anvil-use.ts';
 import { classify, entityFeet } from '../skills/combat/hostiles.ts';
@@ -140,6 +143,38 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
       const src = elytraControlOf(task)?.d.source;
       return src ? src.fromHome({ accept: () => true, rank }, cancelled) : { got: 0, why: 'no elytra controller' };
     },
+    // Track K10: `!repair` from anywhere: where home is against the bot, and the trip home the way `!goto` goes
+    homeInReach,
+    // every column within `r` loaded and its ground known: far off a server keeps some columns of a place and not others
+    // (an anvil 4 blocks from home in the next column was not there), and sends some with no sections (all air)
+    loaded: (p, r) => {
+      const y = Math.floor(p.y) - 1;
+      for (let cx = Math.floor((p.x - r) / 16); cx <= Math.floor((p.x + r) / 16); cx++) {
+        for (let cz = Math.floor((p.z - r) / 16); cz <= Math.floor((p.z + r) / 16); cz++) {
+          // (the column's cell nearest to p: a column the circle only grazes counts too)
+          const x = Math.min(Math.max(Math.floor(p.x), cx * 16), cx * 16 + 15);
+          const z = Math.min(Math.max(Math.floor(p.z), cz * 16), cz * 16 + 15);
+          if (Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z) > r + 1) continue;
+          // (ground within 16 below home's floor: a column sent with no sections reads air all the way down)
+          let ground = false;
+          for (let dy = 0; dy < 16 && !ground; dy++) {
+            const g = world.blockAt({ x, y: y - dy, z });
+            if (g === undefined) return false;
+            ground = g.name !== 'air';
+          }
+          if (!ground) return false;
+        }
+      }
+      return true;
+    },
+    travel: async (to, why) => {
+      const goal = { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) };
+      // (commands-fly.ts wraps pve.walk: flown when autoFly, the kit and the distance allow; else walked)
+      const r = await pve.walk({ type: 'block', p: goal }, { timeoutTicks: 6000 }, `walking home for ${why}`);
+      if (r.ok) return { ok: true };
+      const interrupted = /^(stopped|interrupted|replaced|cancelled)/.test(r.reason);
+      return { ok: homeInReach(), why: r.reason, ...(interrupted ? { interrupted } : {}) };
+    },
     walkTo: async (p) => {
       const bound = nearBlockBound(mobility.loop.state.pos, p); // an anvil near the body: a near way only (nav/nearway.ts)
       return nearWalk(await mobility.skills.goto({ type: 'getToBlock', p, reach: ANVIL_REACH - 0.5 }, { allowBreak: false, timeoutTicks: 1200, ...bound }), bound.maxWay);
@@ -188,7 +223,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
 
   d.chat.register({
     name: 'repair',
-    help: '[elytra|<item>] [membranes|combine] [last] | status (renew a worn elytra at an anvil within 24 blocks: phantom membranes, else a second elytra combined; checks the levels and the cost first)',
+    help: '[elytra|<item>] [membranes|combine] [last] | status (renew a worn elytra at an anvil near me or by home, going home first when the membranes or the anvil are there: phantom membranes, else a second elytra combined; checks the levels and the cost first)',
     group: 'work',
     example: '!repair elytra membranes',
     auto: 'with autoRepair on I renew a low elytra with phantom membranes at an anvil near home by day (a Mending one when that is quicker than experience), and in a build whatever saves it time: the elytra for its trips, set-aside pickaxes for its digs',
@@ -202,11 +237,12 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
         reply(ask.error);
         return;
       }
-      if (processes.userProcesses().some((p) => p.name === 'repair')) {
+      if (processes.userProcesses().some((p) => p.name === 'repair') || controller.traveling) {
         reply('repair: busy already (!stop ends it)');
         return;
       }
-      void controller.repair(ask).result.then((r) => {
+      // Track K10: from wherever the bot is: the trip home first when the means or the anvil are there (said with its price)
+      void controller.fromAnywhere(ask, (line) => reply(line)).then((r) => {
         for (const line of repairLines(r)) reply(line, 'quiet');
       });
     },

@@ -7,7 +7,8 @@
 // trip is refused for its elytra), the trip readiness's elytra step (tasks/pve.ts trip stock: carried spares only), the
 // elytra chore (autoElytra, default off) and the `!status` part. Registered by the afk task after the rockets.
 import { classify, entityFeet } from '../skills/combat/hostiles.ts';
-import { ELYTRA, elytraPieces, type ElytraState } from '../skills/supply/elytra.ts';
+import { ELYTRA, elytraPieces, elytraUses, HomeElytraMiss, homeNoneWhy, type ElytraState } from '../skills/supply/elytra.ts';
+import type { ItemStack } from '../world/types.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { heldBySave } from '../skills/test/guard.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts';
@@ -59,10 +60,12 @@ export function registerElytraCommands(d: CommandDeps, extra: ElytraCommandExtra
     }
     return best ? `a ${best.name} ${best.d.toFixed(0)} blocks away` : undefined;
   };
+  // Track K10: the ones at home a pass took none of are not counted again until the memory's count changes
+  const homeMiss = new HomeElytraMiss();
   const state = (): ElytraState => {
     const s = supplyOf(task);
     const boxes = s?.boxes().map((b) => b.slot) ?? [];
-    const home = s?.available(ELYTRA).home ?? 0;
+    const home = homeMiss.count(s?.available(ELYTRA).home ?? 0);
     return elytraPieces(inv, boxes, { count: home, inReach: home > 0 && (homeControlOf(task)?.logistics.inReach().inReach ?? false) });
   };
   const controller = new ElytraController({
@@ -88,8 +91,21 @@ export function registerElytraCommands(d: CommandDeps, extra: ElytraCommandExtra
         const s = supplyOf(task);
         if (!s) return { got: 0, why: 'no supply layer' };
         const before = s.loose(ELYTRA);
-        const r = await s.ensure(ELYTRA, before + 1, { cancelled, home: true, boxes: false, pick });
-        return { got: Math.max(0, r.loose - before), why: r.reason };
+        // Track K10: the stacks the choice refuses at the chest, by their uses (said as they are, and not tried again)
+        const refused: { left: number }[] = [];
+        const accept = (st: ItemStack): boolean => {
+          const ok = pick.accept(st);
+          if (!ok) refused.push(elytraUses(st));
+          return ok;
+        };
+        const r = await s.ensure(ELYTRA, before + 1, { cancelled, home: true, boxes: false, pick: { accept, rank: (st: ItemStack) => pick.rank(st) } });
+        const got = Math.max(0, r.loose - before);
+        if (got > 0 || cancelled()) return { got, why: r.reason };
+        const why = homeNoneWhy(refused, r.reason);
+        const left = s.available(ELYTRA).home;
+        homeMiss.note(left, why);
+        log.info(`elytra: the chests at home gave none: ${why}${left > 0 ? `; the ${left} there ${left === 1 ? 'is' : 'are'} not counted as a spare again until the chests change` : ''}`);
+        return { got, why };
       },
     },
     position: () => mobility.loop.state.pos,

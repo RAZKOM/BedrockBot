@@ -28,9 +28,13 @@ const KEEP_NAMES = new Set([
   'warped_stem',
   'wooden_door',
   'iron_door',
+  // Track K10: the anvils (`!repair` finds the one by home from away: tasks/process/repair.ts findAnvil)
+  'anvil',
+  'chipped_anvil',
+  'damaged_anvil',
 ]);
 
-/** Blocks the cache remembers by name and position: logs, containers, workstations, beds, spawners, ores, farmland, doors. */
+/** Blocks the cache remembers by name and position: logs, containers, workstations, anvils, beds, spawners, ores, farmland, doors. */
 export function isInteresting(name: string): boolean {
   if (KEEP_NAMES.has(name)) return true;
   if (name.endsWith('_log')) return !name.startsWith('stripped_');

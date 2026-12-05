@@ -302,10 +302,41 @@ one with 300. The worn one is carried.
 
 ## Renewing an elytra at an anvil
 
-`!repair` renews a worn elytra at an anvil within 24 blocks: with phantom membranes (each gives back 108 of the 432
-uses for 1 level), or with none, by combining it with a second elytra (both uses plus 51, for 2 levels or more). The
-bot walks to the anvil; **it never places one**, even one it carries. Any anvil works, chipped or damaged too; about
-one use in eight chips it, and it breaks in the end. A worn elytra is taken off, renewed and put back on.
+`!repair` renews a worn elytra at an anvil: with phantom membranes (each gives back 108 of the 432 uses for 1 level),
+or with none, by combining it with a second elytra (both uses plus 51, for 2 levels or more). The bot walks to the
+anvil; **it never places one**, even one it carries. Any anvil works, chipped or damaged too; about one use in eight
+chips it, and it breaks in the end. A worn elytra is taken off, renewed and put back on.
+
+- **Which anvil**: one within 24 blocks of the bot, else within 24 blocks of home, else one it has seen or remembers
+  within 48 blocks of it (the world cache keeps anvils in the columns it no longer has loaded). When the membranes are
+  at home and the bot is not, the one by home comes first. It walks to an anvil up to 48 blocks away.
+- **From anywhere**: the membranes and the second elytra count wherever the storage index knows them: carried, in a
+  carried box, or in the chests at home, boxed ones too, near or far. When what the renewal needs is at home (the
+  membranes, the anvil by home, or a remembered second elytra) and the bot is out of reach of the home chests, it goes
+  home first, says so with the trip's price, and renews there: `repair: going home first (197 blocks, about 52 s
+  walked: the elytra does not cover it) for 4 phantom membranes in the chests at home and the anvil at x y z by home`;
+  the reply then ends `...; went home first (197 blocks in 55 s)`. The trip is flown when `autoFly` and the elytra at
+  hand allow it (`about 34 s flown`), else walked. One trip at most; a trip that fails ends the repair
+  (`repair: could not get home for the repair: ...`). With no anvil known and home out of sight it goes home to look
+  (`... and an anvil looked for by home (home is out of sight)`). Out of sight means any column within 24 blocks of
+  home not loaded or without ground: from 200 blocks a server keeps some of home's columns and not others, so an anvil
+  4 blocks from home can be missing from the bot's world while home's own column is there.
+- **A box at home with no more than what is needed** (a box of 4 membranes for a renewal that takes 4) comes along
+  whole, as `!bring` takes a full box; its items are then taken out where the bot stands, and the empty box stays
+  carried until an unload stores it. A box with more is opened in place and put back.
+- Only `!repair` travels; the chore and the upkeep below use what is in reach.
+- **Measured** on a flat test server: the bot 200 blocks from home, the elytra (Mending, Unbreaking III) at 54 uses,
+  4 membranes in a shulker box in a barrel at home, an anvil 4 blocks from home, 30 levels: before, `repair: no phantom
+  membrane ... in reach` after 0.2 s and nothing renewed; after, the trip home walked in 37 s (priced 53 s walked: the
+  elytra did not cover it), the box unpacked, 54 -> 432/432 for 4 levels, 43 s from the command. A worn elytra (30
+  uses) in a home chest, the swap before a trip of 200 blocks: before, `fewer there than remembered` and `1 at home` in 3
+  lines of the way back; after, `the 1 there: 30/432, none better than the one at hand for it` and none on the way back.
+- **A remembered second elytra at home that is not there**, or is there but no better than the one at hand, is said
+  once, the memory corrected, and the next way taken: `repair: no phantom membranes and no second elytra ...: get more
+  phantom membranes, or give me a second elytra; the elytra I remembered at home was not there`. Before a trip, the
+  swap to a better elytra says what it found at the chest: `the chests at home gave none that covers it (the 1 there:
+  30/432, none better than the one at hand for it)`, and that one is not counted as a spare again until the chests
+  change.
 
 - `!repair` (the elytra on its back, else the one it would fly with), `!repair membranes` / `!repair combine` to force
   one way, `!repair last` to allow the item's last renewal, `!repair iron_pickaxe` for another worn item, `!repair
@@ -316,7 +347,10 @@ one use in eight chips it, and it breaks in the end. A worn elytra is taken off,
   each cost 1, 2, 4 and 8 levels. The anvil refuses 40 levels or more. An elytra without Mending can be renewed about
   five times; the sixth is its last, so the bot refuses it unless you say `!repair last`.
 - `!repair status`: the elytra's uses and penalty, `N renewals left before too expensive`, the membranes carried, boxed
-  and at home, the level, `anvil at x y z` or `no anvil within 24 blocks`, and `autoRepair`.
+  and at home, the level, `anvil at x y z` (`by home`, `N blocks away: !repair goes home first`) or `no anvil within 24
+  blocks of me or of home`, and `autoRepair`.
+- A renewal with fewer membranes than would fill the elytra says what would: `...; 2 more phantom membranes would fill
+  it: get more phantom membranes`.
 - `autoRepair` (off): by day, idle near home with the elytra under 100 uses over its worn limit, it renews it with
   membranes only (it never combines an elytra away), never the last renewal; a Mending one too, since the anvil is
   hours quicker than experience (see "Upkeep by time"); a try that changes nothing waits 10 minutes. It shows as the
@@ -326,12 +360,14 @@ one use in eight chips it, and it breaks in the end. A worn elytra is taken off,
 
 | Reply | What to do |
 |---|---|
-| `repair: no anvil within 24 blocks (I never place one)` | bring the bot near an anvil, or place one |
+| `repair: no anvil within 24 blocks of me or of home, nor one I remember within 48 blocks (I never place one)` | place an anvil by home, or bring the bot near one |
+| `repair: the anvil I know at x y z is 70 blocks away (I walk to one within 48): ...` | bring the bot nearer, or `!repair` from home |
 | `repair: not enough levels: it costs 3 and I have 1` | let it gather experience (smelting, ores), then again |
 | `repair: my experience level is not known yet` | wait a moment after it joins |
 | `repair: too expensive: it would cost 40 levels ...` | use membranes or another elytra |
 | `repair: this would be its last renewal: ...` | `!repair last` if you want it anyway |
-| `repair: no phantom membrane carried, ...` / `no second elytra to combine with ...` | give it membranes or a second elytra |
+| `repair: no phantom membranes carried, boxed or in the chests at home: get more phantom membranes` / `no second elytra to combine with (...): give me one` | store membranes at home or give it them, or a second elytra |
+| `repair: could not get home for the repair: ...` | clear the way home, or bring the bot home |
 | `repair: no elytra on my back or carried` | give it the elytra |
 | `repair: could not reach the anvil at x y z` | clear the way, or move the bot nearer |
 | `repair: the anvil refused it (status 9: ...)` | the server counted a higher cost; nothing was spent |
@@ -392,6 +428,12 @@ The bot takes the cheapest when it saves at least 30 s on going without; otherwi
   the flight's own checks fetch rockets when short.
 - **A Mending elytra is renewed too** when the anvil is quicker than experience: the mend chore pays about 45 uses an
   hour, so an elytra at 51 of 432 waits hours there against a minute at the anvil. Mending still mends it after.
+- **A stop is held to its price.** A renewal or a combine the upkeep takes was priced with its stop (the walk to the
+  anvil and back, the material, the operation); one that runs past twice that and 30 s more (a walk that wanders, an
+  anvil not reached) is given up, the build goes on, and one line says so: `upkeep: the elytra renewal was given up
+  after 75 s (its stop was priced at 21 s; walking to the anvil at x y z): this build goes on without it`. The chore
+  never stops a build: it starts only with no job running, and any command preempts it.
+- **The anvil by home counts from anywhere at home**: within 24 blocks of the bot or of home; the walk to it is priced.
 - **The anvil is never placed.** With none in reach and a renewal there worth 3 minutes or more, a build says it once:
   `an anvil within 24 blocks of home would let me renew the elytra (4 phantom membranes, 4 levels) and save about 10
   min on this build`. The chore says once `... would let me renew the elytra (4 phantom membranes, 4 levels) and fly
@@ -399,7 +441,7 @@ The bot takes the cheapest when it saves at least 30 s on going without; otherwi
   (docs/chat-style.md "Levels and channels").
 - The lines, each within a chat reply (256 characters): `upkeep: renewed the elytra with 4 phantom membranes (4
   levels): the 5 trips left on this build fly in about 2 min less than walking` (on a long build `...; 1 more renewal
-  expected (4 membranes; 5 levels)`, or `...; then 28 trips walked (no phantom membranes left)`), `upkeep: combined two
+  expected (4 membranes; 5 levels)`, or `...; then 28 trips walked (no phantom membranes left: get more)`), `upkeep: combined two
   netherite pickaxes set aside (184 + 198 -> 625/2031, 2 levels): the 432 cobblestone left to dig on this build go in
   about 2 min less than the digs with stone pickaxe`, `upkeep: put 3 netherite pickaxes set aside for mending (nothing
   mends them here; the mend chore takes them back) and 192 rockets over the 64 kept (no fireworks box) into the home
@@ -458,6 +500,9 @@ On a flat test server (BDS 1.26.60), before (`autoRepair` off) and after:
   person takes them out.
 - An anvil farther than a short walk from where the bot stands at home may be refused by the walk; then one line says
   why (`upkeep: the elytra was not renewed: ...`) and the job goes on without.
+- The chore and the upkeep never travel for a renewal: from away they wait for the bot to be at home. A worn elytra is
+  not renewed before a long trip out that it does not cover; the trip is walked ("How far an elytra flies"), and
+  `!repair` from anywhere renews it.
 
 ## Settings
 
