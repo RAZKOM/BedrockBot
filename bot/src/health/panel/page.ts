@@ -461,7 +461,7 @@ body{font-size:15px}
 :root:not([data-tab="now"]) .now{padding:6px 14px}
 :root:not([data-tab="now"]) .now-id,:root:not([data-tab="now"]) .vitals,:root:not([data-tab="now"]) .now-why,:root:not([data-tab="now"]) .meter,:root:not([data-tab="now"]) .eta,:root:not([data-tab="now"]) #btn-pause,:root:not([data-tab="now"]) #btn-resume{display:none}
 :root:not([data-tab="now"]) .now-job{grid-column:1}:root:not([data-tab="now"]) .now-btns{grid-column:2}:root:not([data-tab="now"]) .now-btns button{flex:none}
-.alert{grid-template-columns:auto minmax(0,1fr)}.alert .acts{grid-column:1/3}.alert .acts button{flex:1 1 auto;min-height:38px}
+.alert{grid-template-columns:minmax(0,1fr)}.alert .lab{justify-self:start}.alert .acts{grid-column:1}.alert .acts button{flex:1 1 auto;min-height:38px}
 .cmdbar{display:none;align-self:end;z-index:8;border:1px solid var(--line);border-bottom:0;border-radius:12px 12px 0 0;box-shadow:var(--shadow);padding:14px}
 [data-cmd="open"] .cmdbar{display:flex}
 .pal{position:static;order:-1;box-shadow:none;max-height:240px}.pal button{grid-template-columns:minmax(0,1fr);gap:0;padding:8px 10px}

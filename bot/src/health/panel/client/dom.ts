@@ -91,6 +91,7 @@ export interface El {
   addEventListener(t: string, fn: Listener, opts?: { passive?: boolean }): void;
   querySelector(sel: string): El | null;
   focus?(): void;
+  click?(): void;
   scrollIntoView?(o: { block: string }): void;
   getBoundingClientRect?(): Rect;
   setPointerCapture?(id: number): void;

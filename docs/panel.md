@@ -208,6 +208,10 @@ tab.
 | **Stalled** (a queue job the watchdog ended, or a note whose title ends in "stalled", newer than the last look) | `#7 !goto 1 2 3 made no progress, so the watchdog stopped it.` and why | Retry (the preview of `!queue retry <id>`), See what happened, Leave it (kept in `bbpanel-alert`) |
 | **Job ended short** or **No progress** (the newest note of a long job that ended short, `job.long`, or of a job whose count of work stands still, `job.nowork`, newer than the last look and than the stalled one; none once a `job.working` note says it got on again; [processes.md](processes.md) "When a long job ends short", "Working without getting anywhere") | the note's title and the line the bot said | See what happened, Leave it |
 
+**See what happened** goes to Activity's Earlier list, filtered to **Needs a look**, and scrolls to it (on a phone the
+Now tab already shows Activity under the alert). The alert leaves out a note's last sentence that points to the panel's
+Activity (it is for Discord and the game). On a phone the label sits above the text, the buttons under it.
+
 While the brake is on, Run now is off in every preview; Add to queue still works, and the queue goes
 on once the brake is released.
 

@@ -352,6 +352,22 @@ const pageWith = (away: PanelAway | null, storage: Record<string, string> = {}, 
 const ended = (over: Record<string, unknown>) => ({ on: true, me: 'Owner', goals: [], queue: { paused: false, why: null, onFail: 'next', running: null, waiting: [], hold: null, ended: [{ id: 4, command: '!goto 1 2 3', by: 'Owner', via: 'panel', state: 'failed', addedAt: Date.now() - 90_000, startedAt: Date.now() - 60_000, endedAt: Date.now() - 1000, end: 'goto: unreachable', ...over }] } });
 
 describe('Activity (decision 0156, fake DOM)', () => {
+  it("a long job's end in the alert slot: no pointer to the panel inside the panel; See what happened goes to Earlier, filtered to what needs a look, on a phone too", async () => {
+    const now = Date.now();
+    const jl = { id: 3, ts: now - 2000, kind: 'job.long', event: 41, title: 'job build partly done after 2 h 10 min', body: "build ended partly done after 2 h 10 min: 3 of 8 placed. The panel's Activity shows what led to it.", n: 1, ask: null };
+    const h = pageWith(awayBlock({ notes: [jl], asks: [] }));
+    await flush();
+    expect(h.els.get('al-lab')!.textContent).toBe('Job ended short');
+    expect(h.els.get('al-sub')!.textContent).toBe('build ended partly done after 2 h 10 min: 3 of 8 placed.');
+    expect(h.root.dock).toBe('activity'); // a phone opens on Now: Activity shows already
+    const look = h.els.get('al-acts')!.children.find((b) => b.textContent === 'See what happened')!;
+    expect(h.els.get('af-bad')!.classList.contains('on')).toBe(false);
+    look.fire('click');
+    expect(h.els.get('af-bad')!.classList.contains('on')).toBe(true);
+    expect(h.els.get('af-all')!.classList.contains('on')).toBe(false);
+    expect(h.els.get('g-earlier')!.scrolled).toEqual([{ block: 'start' }]);
+  });
+
   it('loads the timeline from the last look; each ended job with its result chip; leaving Activity starts the next look', async () => {
     const seen = String(Date.now() - 2 * 3_600_000);
     const h = pageWith(awayBlock(), { [SEEN_KEY]: seen }, undefined, Number(seen));

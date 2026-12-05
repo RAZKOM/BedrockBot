@@ -116,6 +116,15 @@ export class FakeEl {
   fire(t: string): unknown[] {
     return (this.listeners.get(t) ?? []).map((f) => f());
   }
+  /** a click as the page's own code makes it (`b.click()`): the click listeners. */
+  click(): void {
+    this.fire('click');
+  }
+  /** every scrollIntoView asked of this element (its options). */
+  readonly scrolled: unknown[] = [];
+  scrollIntoView(o: unknown): void {
+    this.scrolled.push(o);
+  }
   querySelector(sel: string): FakeEl {
     let e = this.subs.get(sel);
     if (!e) {
