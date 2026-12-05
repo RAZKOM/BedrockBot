@@ -219,24 +219,31 @@ to 66 % and walked 25 to 37 %. The options weighed, each against those runs:
    skills/mine/tunnel.ts `climbTo` for every job, not only a kind whose drops a pillar places). An ore job's climb
    back up dug a staircase of up to 12 blocks before it pillared (point 72's order), so that a pillar would not spend
    blocks a job had mined for; the climb reserve of the addendum above covers the jobs that mine them, and an ore
-   job's pillar places the throwaway blocks it carries, as its walks' pillars do. A staircase step is two
-   digs and a walk, a pillar block about 12 ticks: a coal climb of 5 blocks took 7.5 s by a 12-dig staircase, the way
-   back 9.7 -> 7.2 s by a pillar of 4. A staircase still comes when the pillar does not get there (no throwaway blocks
-   carried, no way up a column). `!quarry` keeps point 72's order.
+   job's pillar places the throwaway blocks its walks picked up. A staircase step is two digs and a walk, a pillar
+   block about 12 ticks: a coal climb of 5 blocks took 7.5 s by a 12-dig staircase, the way back 9.7 -> 7.2 s by a
+   pillar of 4. A staircase still comes when the pillar does not get there (no throwaway blocks carried, no way up a
+   column). `!quarry` keeps point 72's order.
+2. **A running build's blocks last for an ore job too** (skills/mine/miner.ts `ownGo`). With the pillar first an
+   ore job's climb pillars far more often, and in a build's fetch round it must not place the build's blocks. The
+   miner sets `BotSkills.pillarLast` while any job runs, not only one with own kinds (an ore job has none, so nothing
+   is last for being its own), and `pillarOrder` then places the build's blocks (a map art's dirt) only when no
+   other throwaway kind is carried: an ore job's climb with the build's dirt held and cobblestone carried places the
+   cobblestone (before, the held dirt). The climb's pillar is a goto with placing, so it places through the
+   navigator's place action, which applies that order.
 
-Open, for a decision on the planner's costs:
+Measured, not taken:
 
-2. **Walking against tunnelling.** The miner's walk to its ores (a composite goal, digging and placing allowed) prices
+3. **Walking against tunnelling.** The miner's walk to its ores (a composite goal, digging and placing allowed) prices
    a dug block at the `digPenalty` setting (60, about a 13-block walk; the planner's own default is 12). On iron, legs
    of 9 to 19 s pillared 3 to 8 blocks out of a shaft the job had dug, walked across and dug 4 to 11 blocks down to
    the next ore at about the same depth, where a tunnel along that depth was shorter. Priced at 12 for those walks
    only (a goto option, the lower of the setting and 12): iron 409 -> 347 s over the five runs (spots 0, 1 and 3: 61
-   -> 53, 98 -> 86, 123 -> 78 s), coal 264 -> 257 s, the medians unchanged, 0 corrections, every run done. Not taken
-   here: it changes what a walk costs, and where an owner raises `digPenalty` to keep the ground (500) a fixed price
-   would override it for every mining walk.
-3. **The way back to where the run began.** The coal job's way back takes 7 to 13 s of every run (13 to 25 %): the
+   -> 53, 98 -> 86, 123 -> 78 s), coal 264 -> 257 s, the medians unchanged, 0 corrections, every run done. Not taken:
+   a fixed price overrides the owner's `digPenalty` for every mining walk (500 on a world whose ground should be
+   kept).
+4. **The way back to where the run began.** The coal job's way back takes 7 to 13 s of every run (13 to 25 %): the
    climb, then a walk of 26 to 35 blocks to the run's start, 10 to 15 blocks off. Ending at open sky where the climb
-   comes up would save the walk, but changes where a mining job ends.
+   comes up would save the walk; kept, since it changes where a mining job ends.
 
 The miner's digging and safety rules, the count rules of the addendum above, the trail walk back, the held and repair
 bounds of decision 0072, the planner's costs and moves, the follower and the end lines are unchanged.

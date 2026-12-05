@@ -240,8 +240,9 @@ ms in the cave).
   first because it is the quicker climb: about 12 ticks a block against a staircase step's two digs and a walk (out of
   a 10-deep shaft the pillar took 6.1 s, a staircase of 24 blocks 21.6 s; a coal job's staircase of 12 digs up 5
   blocks 7.5 s: decision 0127 addendum "where the ore jobs' time goes"). An ore job's pillar places the throwaway
-  blocks it carries, as its walks' pillars do (what they picked up on the way); a kind whose drops a pillar places
-  mines the pillar's blocks first (below). Every cell it digs is under the same rules as a walk's: the base, a
+  blocks its walks picked up, a running build's blocks (a map art's dirt) only when nothing else is carried
+  (`BotSkills.pillarLast` is set while any mining job runs, so `pillarOrder` keeps them last); a kind whose drops a
+  pillar places mines the pillar's blocks first (below). Every cell it digs is under the same rules as a walk's: the base, a
   build's placed and kept cells, and the navigator's kept cells (a quarry's treads). This is `returnUp`.
   `!quarry`'s climb keeps the older order: a staircase of at most 12 dug blocks (`DIG_WAY_MAX_BLOCKS`) before the
   pillar, a longer one after it.
