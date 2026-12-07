@@ -73,8 +73,50 @@ interface EndRound {
   gone: Map<string, BuildBlock>;
   wrong: Map<string, BuildBlock>;
   above: Cell[];
+  /** Track B33: the cells read holding another block (counted done or not), with the block. */
+  others: Map<string, HeldCell>;
 }
-const endRead0 = (): EndRound => ({ read: 0, other: 0, unread: 0, checked: 0, pxUnread: 0, gone: new Map(), wrong: new Map(), above: [] });
+const endRead0 = (): EndRound => ({ read: 0, other: 0, unread: 0, checked: 0, pxUnread: 0, gone: new Map(), wrong: new Map(), above: [], others: new Map() });
+
+/** Track B33: a cell of the build holding another block (left as it is), with that block's name. */
+export interface HeldCell {
+  pos: Cell;
+  name: string;
+}
+
+/** Track B33: how many cells a held list's line names before `+N more`. */
+export const HELD_SHOWN = 3;
+
+/**
+ * Track B33 (decision 0160 addendum 4): `3 cells hold another block (left as they are): 1 64 2 stone, ...` (the first
+ * HELD_SHOWN, then `+N more`); `all`: every one (`!build more`); `n`: how many there are when `held` lists only some.
+ * Empty for none.
+ */
+export function heldLine(held: readonly HeldCell[], o: { all?: boolean; n?: number } = {}): string {
+  const n = Math.max(o.n ?? 0, held.length);
+  if (!n) return '';
+  const shown = o.all ? held : held.slice(0, HELD_SHOWN);
+  const more = n > shown.length ? `, +${n - shown.length} more` : '';
+  return `${n} cell${n === 1 ? ' holds' : 's hold'} another block (left as ${n === 1 ? 'it is' : 'they are'}): ${shown.map((h) => `${h.pos.x} ${h.pos.y} ${h.pos.z} ${h.name}`).join(', ')}${more}`;
+}
+
+/**
+ * Track B33: of `cells` (the build's cells a plan found holding another block), those that still do in `world`: not
+ * air, not a liquid, not their own block (a layered cell with more layers than the file is another block).
+ */
+export function heldNow(world: BlockReader, places: readonly BuildBlock[], cells: readonly Cell[]): HeldCell[] {
+  if (!cells.length) return [];
+  const want = new Set(cells.map(key));
+  const out: HeldCell[] = [];
+  for (const { block, placement: pl } of resolveBlocks(places.filter((p) => want.has(key(p.pos)))).cells) {
+    const w = world.blockAt(block.pos);
+    if (!w || w.name === 'unknown' || isAirName(w.name) || w.boxes.length === 0) continue;
+    const lf = layerFill(pl, w);
+    if (lf ? lf.fill !== 'high' : sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name)) continue;
+    out.push({ pos: block.pos, name: blockId(w.name) });
+  }
+  return out;
+}
 /** Track B30: the part (TILE_SIDE x TILE_SIDE columns) a cell is in. */
 const partOf = (c: { x: number; z: number }): string => `${Math.floor(c.x / TILE_SIDE)},${Math.floor(c.z / TILE_SIDE)}`;
 
@@ -241,14 +283,22 @@ export interface Survey {
   done: number;
   /** Done but air now (placed again; for a clear: dug and something is there now: left). */
   air: number;
-  /** Done but another block now (left as it is, reported). */
+  /**
+   * Done but another block now (left as it is, reported). Track B33 (decision 0160 addendum 4): a place build's are
+   * unmarked (in the total, never counted placed: the job's plan finds them occupied and its end check reads them).
+   */
   other: number;
+  /**
+   * Track B33: cells not marked done holding another block (a run before found them occupied, left as they are): not
+   * done, said by the resume line. A map art's pixel the plan builds as another block that holds the file's is none.
+   */
+  held?: number;
   /**
    * A few cells of each kind of change, with what is there now. Track B19 (decision 0148): with the kind they are an
    * example of (`air`, `low`, `other`): the line gives each count its own (`1 another block (left): x y z air` named an
    * air cell placed again as the other block).
    */
-  examples: { pos: Cell; name: string; kind?: 'air' | 'low' | 'other' }[];
+  examples: { pos: Cell; name: string; kind?: 'air' | 'low' | 'other' | 'held' }[];
   /** Scaffold blocks the run before left out (still there): dug first. */
   leftovers: number;
   /** Track B9: cells not marked done that hold their block already (a placement a stop interrupted): marked, in `done`. */
@@ -689,7 +739,8 @@ export function changedNote(r: BuildWork): string {
   // Track B30 (decision 0160 addendum): what the end check read of the cells counted done: said on a map art (with its
   // pixels), and on any build whose check walked, found another block or could not read a cell (else the log says it)
   const e = r.endRead;
-  if (e && (r.pixels || e.walks || e.other || e.unread)) parts.push(`end check: ${e.read} cell${e.read === 1 ? '' : 's'} read${e.walks ? ` (${e.walks} walk${e.walks === 1 ? '' : 's'} to parts not loaded)` : ''}${e.other ? `, ${e.other} hold another block (left)` : ''}${e.unread ? `, ${e.unread} could not be read (not loaded)` : ''}`);
+  // (Track B33: the cells holding another block are a part of the end line of their own, with where: commands-build.ts)
+  if (e && (r.pixels || e.walks || e.other || e.unread)) parts.push(`end check: ${e.read} cell${e.read === 1 ? '' : 's'} read${e.walks ? ` (${e.walks} walk${e.walks === 1 ? '' : 's'} to parts not loaded)` : ''}${e.unread ? `, ${e.unread} could not be read (not loaded)` : ''}`);
   const px = r.pixels;
   // (Track B31: with the pixels of a block the game changes built again as the stable one: `(16 dirt pixels made coarse_dirt)`)
   const made = px?.made?.length ? ` (${px.made.map((m) => `${m.n} ${m.from} pixel${m.n === 1 ? '' : 's'} made ${m.to}`).join(', ')})` : '';
@@ -730,10 +781,12 @@ export class BuildJob implements BuildWork {
   found = 0;
   /** Track B19: cells of `base` found gone since (undone since placed): not placed now. */
   private baseGone = 0;
-  /** Track B32: cells the sections' plans found holding another block (Plan.occupiedAt): in no section's work. */
-  private readonly outOfTotal = new Set<string>();
-  /** Track B32: of those, the ones the end check places again: in the total from then on. */
-  private recounted = 0;
+  /**
+   * Track B32, Track B33 (decision 0160 addendum 4): cells of the build holding another block, left as they are (a
+   * section's plan found them occupied, or the end check found a cell counted done holding one): in the total, never
+   * counted placed; the end check reads them, and the end line says those still holding one.
+   */
+  private readonly held = new Map<string, Cell>();
   private running = false;
   private epoch = 0;
   /** Sections whose start asked for a restock already. */
@@ -931,7 +984,7 @@ export class BuildJob implements BuildWork {
 
   /** Work in all: what is done before, the planned sections' work, the cells of the sections not planned yet. */
   get total(): number {
-    let n = this.base + this.found + this.recounted;
+    let n = this.base + this.found;
     for (const s of this.sections) if (!s.sweep && !s.cleanup && !s.drain && !s.redo && !s.undone && !s.uncounted) n += s.work ?? s.cells;
     return n;
   }
@@ -2029,7 +2082,10 @@ export class BuildJob implements BuildWork {
       } else right.add(key(t.pos));
     }
     for (const { block, placement: pl } of p.cells) {
-      if (!pr?.has(block.pos)) continue;
+      const k = key(block.pos);
+      // (Track B33: the cells held, holding another block, are read too: one that holds its block now is done)
+      const held = this.held.has(k);
+      if (!held && !pr?.has(block.pos)) continue;
       const w = this.d.world.blockAt(block.pos);
       if (!w || w.name === 'unknown') {
         st.unread++;
@@ -2037,17 +2093,57 @@ export class BuildJob implements BuildWork {
       }
       st.read++;
       // (the build's water and its snow have checks of their own: drainEnd, addMelted; a wrong top is the pixel check's)
-      if (pl.water || melts(pl) || st.wrong.has(key(block.pos)) || right.has(key(block.pos))) continue;
-      const lf = layerFill(pl, w);
-      if (lf) {
-        if (lf.fill === 'low') st.gone.set(key(block.pos), block);
+      if (pl.water || melts(pl) || st.wrong.has(k)) continue;
+      if (right.has(k)) {
+        if (held) this.heldDone(block.pos);
         continue;
       }
-      if (sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name)) continue;
-      if (isAirName(w.name) || w.boxes.length === 0) st.gone.set(key(block.pos), block);
-      else st.other++;
+      const lf = layerFill(pl, w);
+      const other = (): void => {
+        st.other++;
+        st.others.set(k, { pos: block.pos, name: blockId(w.name) });
+      };
+      if (lf) {
+        if (lf.fill === 'low') st.gone.set(k, block);
+        else if (lf.fill === 'high') other(); // (Track B33: more layers than the file: another block, as the plan has it)
+        else if (held) this.heldDone(block.pos);
+        continue;
+      }
+      if (sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name)) {
+        if (held) this.heldDone(block.pos);
+        continue;
+      }
+      if (isAirName(w.name) || w.boxes.length === 0) st.gone.set(k, block);
+      else other();
     }
   }
+
+  /** `n` cells counted placed are not (gone, or another block in them): off the placed count, this run's first. */
+  private offPlaced(n: number): void {
+    const fromRun = Math.min(this.agg.placed, n);
+    this.agg.placed -= fromRun;
+    this.agg.processed = Math.max(0, this.agg.processed - fromRun);
+    this.baseGone = Math.min(this.base, this.baseGone + n - fromRun);
+  }
+
+  /** Track B33: a held cell (another block in it) read holding its block: done (marked, counted with the cells found). */
+  private heldDone(c: Cell): void {
+    if (!this.held.delete(key(c))) return;
+    this.d.progress?.mark(c);
+    this.found++;
+  }
+
+  /**
+   * Track B33 (decision 0160 addendum 4): the cells of the build holding another block at the end, left as they are:
+   * what the end check's last round read (the world now where it read none: a job with no progress).
+   */
+  heldCells(): HeldCell[] {
+    if (this.endOthers) return this.endOthers;
+    return heldNow(this.d.world, this.plan.spec.places, [...this.held.values()]);
+  }
+
+  /** Track B33: the end check's last round: the cells holding another block it read. */
+  private endOthers: HeldCell[] | undefined;
 
   /**
    * Track B30 (decision 0160 addendum): the end check of every place build, before it says done. Every cell the progress
@@ -2127,6 +2223,7 @@ export class BuildJob implements BuildWork {
       st.pxUnread += r.pxUnread;
       for (const [c, b] of r.gone) st.gone.set(c, b);
       for (const [c, b] of r.wrong) st.wrong.set(c, b);
+      for (const [c, h] of r.others) st.others.set(c, { ...h }); // (Track B33)
       st.above.push(...r.above);
       if (r.unread || r.pxUnread) reads.delete(k); // (read again by a round after this one)
     }
@@ -2139,6 +2236,36 @@ export class BuildJob implements BuildWork {
       return lf ? lf.fill === 'low' : !(sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name));
     };
     for (const [k, b] of st.gone) if (!stillGone(b)) st.gone.delete(k);
+    // Track B33 (decision 0160 addendum 4): the cells read holding another block, read again (a read kept from before a
+    // pause is old): one holding its block now is done, an empty one is placed; a cell counted done that holds another
+    // block comes off the placed count and is held (in the total, never placed: `placed` counts only what is right;
+    // before, the line said `264 / 264 placed` over 3 cells of stone)
+    let unmarked = 0;
+    for (const [k, h] of st.others) {
+      const w = this.d.world.blockAt(h.pos);
+      if (!w || w.name === 'unknown') continue;
+      const r = this.resolved().get(k);
+      const lf = r ? layerFill(r.placement, w) : undefined;
+      if (r && (lf ? lf.fill === 'done' : sameBlock(r.placement.name, w.name) || sameBlock(r.placement.placed, w.name))) {
+        st.others.delete(k);
+        this.heldDone(h.pos);
+        continue;
+      }
+      if (r && (isAirName(w.name) || w.boxes.length === 0 || lf?.fill === 'low')) {
+        st.others.delete(k);
+        st.gone.set(k, r.block);
+        continue;
+      }
+      h.name = blockId(w.name);
+      if (this.d.progress?.has(h.pos)) {
+        this.d.progress.unmark(h.pos);
+        unmarked++;
+      }
+      this.held.set(k, h.pos);
+    }
+    st.other = st.others.size;
+    this.endOthers = [...st.others.values()];
+    if (unmarked) this.offPlaced(unmarked);
     // Track B32: a block over a top and a wrong top a part's read found are read again too (a read kept from a round
     // before, of a part not loaded now, is what it last read): the counts, `still wrong` with them, are of the world now
     const known = (c: Cell): BlockLike | undefined => {
@@ -2164,7 +2291,7 @@ export class BuildJob implements BuildWork {
     const last = this.endRounds >= END_ROUNDS - 1;
     const one = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`;
     this.endRead = { read: st.read, walks: this.endWalks, other: st.other, unread: st.unread };
-    this.log.info(`build: end check: ${one(st.read, 'cell')} counted done read${walks ? ` (${one(walks, 'walk')} to parts not loaded)` : ''}: ${gone.length} gone, ${st.other} another block (left), ${st.unread} not read (not loaded)`);
+    this.log.info(`build: end check: ${one(st.read, 'cell')} read${walks ? ` (${one(walks, 'walk')} to parts not loaded)` : ''}: ${gone.length} gone, ${st.other} another block (left as it is), ${st.unread} not read (not loaded)`);
     if (spec.map) {
       const badCols = new Set([...above.map((c) => `${c.x},${c.z}`), ...wrong.map((b) => `${b.pos.x},${b.pos.z}`)]);
       const bad = badCols.size;
@@ -2201,37 +2328,32 @@ export class BuildJob implements BuildWork {
     const again = new Map<string, BuildBlock>();
     for (const b of undone) again.set(key(b.pos), b);
     if (pixelsNow) for (const b of wrong) again.set(key(b.pos), b);
-    if (undone.length) {
+    // (Track B33: a held cell found empty is placed, never counted undone since placed: it was never placed)
+    const placedBefore = undone.filter((b) => !this.held.has(key(b.pos)));
+    if (placedBefore.length) {
       const kinds = new Map<string, number>();
-      for (const b of undone) {
+      for (const b of placedBefore) {
         const item = this.resolved().get(key(b.pos))!.placement.item;
         kinds.set(item, (kinds.get(item) ?? 0) + 1);
       }
       for (const [k, n] of kinds) this.undoneSince.set(k, (this.undoneSince.get(k) ?? 0) + n);
-      this.log.info(`build: end check: ${one(undone.length, 'cell')} counted done ${undone.length === 1 ? 'is' : 'are'} gone (${[...kinds].map(([k, n]) => `${n} ${k}`).join(', ')}; first at ${undone.slice(0, 3).map((b) => `${b.pos.x} ${b.pos.y} ${b.pos.z}`).join(', ')}): placed again`);
+      this.log.info(`build: end check: ${one(placedBefore.length, 'cell')} counted done ${placedBefore.length === 1 ? 'is' : 'are'} gone (${[...kinds].map(([k, n]) => `${n} ${k}`).join(', ')}; first at ${placedBefore.slice(0, 3).map((b) => `${b.pos.x} ${b.pos.y} ${b.pos.z}`).join(', ')}): placed again`);
     }
     const blocks = [...again.values()];
     if (blocks.length) {
       // (the ones counted placed come off the count: marked in the progress, or all of them in a job without one)
       let marked = 0;
       for (const b of blocks) {
-        // Track B32: a cell no section counted (its plan found another block there: the dirt top of an art built before,
-        // left unmarked by a stop in the pixel round) goes into the total now; before, the round placed it and the count
-        // passed the total (`117877 / 117718 placed` after a resume, `119021 / 117718` at done)
-        if (this.outOfTotal.delete(key(b.pos))) {
-          this.recounted++;
-          continue;
-        }
+        // Track B32, Track B33: a held cell (its plan found another block there: the dirt top of an art built before, left
+        // unmarked by a stop in the pixel round) is in the total already and was never counted placed: nothing comes off
+        if (this.held.delete(key(b.pos))) continue;
         if (!this.d.progress) marked++;
         else if (this.d.progress.has(b.pos)) {
           this.d.progress.unmark(b.pos);
           marked++;
         }
       }
-      const fromRun = Math.min(this.agg.placed, marked);
-      this.agg.placed -= fromRun;
-      this.agg.processed = Math.max(0, this.agg.processed - fromRun);
-      this.baseGone = Math.min(this.base, this.baseGone + marked - fromRun);
+      this.offPlaced(marked);
     }
     const placeSection = (part: BuildBlock[]): JobSection => {
       const items = new Map<string, number>();
@@ -2428,7 +2550,11 @@ export class BuildJob implements BuildWork {
       const before = s.before ?? 0;
       // Track B30: with the cells its plan skipped (out of reach, not loaded): they are this section's, and the sweep that
       // places them later is in no total (K9's strip ended `384 / 336 placed`: 48 cells past the loaded chunks)
-      s.work = plan.work + this.cellSkips(s, plan) + before;
+      // Track B33 (decision 0160 addendum 4): and the cells its plan found holding another block: they stay in the total
+      // (never counted placed; the end line says them). Before, a file build of 264 over 3 such cells ended `261 / 261`.
+      // (a section in no total, the sweep's and the end check's: its cells are counted where they first were)
+      const counted = !s.cleanup && !s.sweep && !s.redo && !s.undone && !s.uncounted;
+      s.work = plan.work + this.cellSkips(s, plan) + before + (counted ? (plan.occupiedAt?.length ?? 0) : 0);
       if (s.cleanup) {
         const b = s.spec.box!;
         // (Track B31: a map art's pixel round digs a part's blocks over its tops and its wrong tops in one section)
@@ -2436,13 +2562,11 @@ export class BuildJob implements BuildWork {
         else this.log.info(`build: scaffold left by the run before at ${b.min.x} ${b.min.y} ${b.min.z} (${s.cells} high): ${plan.work} to dig, ${plan.skipped.length} out of reach`);
         return plan;
       }
-      // Track B32: the cells its plan found holding another block are in no section's work (out of the total) until the end
-      // check places one again (a map art's wrong top: endCheck counts it then); a cell planned again with a step is in
-      if (!s.sweep && !s.redo && !s.undone && !s.uncounted) {
-        for (const c of plan.occupiedAt ?? []) this.outOfTotal.add(key(c));
-        for (const st of plan.steps) if (st.op === 'place') this.outOfTotal.delete(key(st.pos));
-        for (const x of plan.skipped) this.outOfTotal.delete(key(x.pos));
-      }
+      // Track B32, Track B33: the cells its plan found holding another block are held (in the total, never placed) until
+      // a plan places one (a map art's wrong top: the pixel round) or the end check reads it holding its block
+      for (const c of plan.occupiedAt ?? []) this.held.set(key(c), c);
+      for (const st of plan.steps) if (st.op === 'place') this.held.delete(key(st.pos));
+      for (const x of plan.skipped) this.held.delete(key(x.pos));
       this.plan.already += before ? 0 : plan.already;
       // Track B22: cells a section's plan finds in place already (not marked: a placement a stop cut, a chunk not loaded
       // at the resume) are done: counted with the cells done before, so the total stays (it fell by them as each section
@@ -2703,7 +2827,7 @@ export class BuildJob implements BuildWork {
       else if (b) progress.scaffold(c, false);
     }
     out.leftovers = leftovers.length;
-    const note = (pos: Cell, name: string, kind: 'air' | 'low' | 'other' = 'other') => {
+    const note = (pos: Cell, name: string, kind: 'air' | 'low' | 'other' | 'held' = 'other') => {
       if (out.examples.filter((e) => (e.kind ?? 'other') === kind).length < 3) out.examples.push({ pos, name, kind });
     };
     const cells = [...progress.cells()];
@@ -2760,6 +2884,7 @@ export class BuildJob implements BuildWork {
       } else if (lf?.fill === 'high') {
         out.other++;
         left.push(c);
+        progress.unmark(c); // (Track B33)
         note(c, `${blockId(b.name)} ${layerText(lf)} (more than the file)`);
       } else if (lf?.fill === 'done' || (sameBlock(pl.name, b.name) && statesMatch(pl.final, b.states))) out.done++;
       else if (was.has(key(c)) && sameBlock(was.get(key(c))!, b.name)) {
@@ -2776,6 +2901,9 @@ export class BuildJob implements BuildWork {
       } else {
         out.other++;
         left.push(c);
+        // Track B33 (decision 0160 addendum 4): not counted done (`placed` counts only what is right): the plan finds it
+        // occupied, the total keeps it, the end line says it. Before, it stayed marked and the total dropped it.
+        progress.unmark(c);
         note(c, blockId(b.name));
       }
     }
@@ -2786,6 +2914,20 @@ export class BuildJob implements BuildWork {
       progress.mark(b.pos);
       out.done++;
       out.found++;
+    }
+    // Track B33 (decision 0160 addendum 4): the cells not marked that hold another block (a run before found them
+    // occupied and left them): counted and said, so a resume of a build done but for them says them
+    for (const p of spec.places) {
+      const k = key(p.pos);
+      if (done.has(k) || progress.has(p.pos)) continue;
+      const pl = want.get(k);
+      const b = world.blockAt(p.pos);
+      if (!pl || !b || b.name === 'unknown' || isAirName(b.name) || b.boxes.length === 0) continue;
+      if (was.has(k) && sameBlock(was.get(k)!, b.name)) continue; // (Track B31: the pixel round makes it the stable block)
+      const lf = layerFill(pl, b);
+      if (lf ? lf.fill !== 'high' : sameBlock(pl.name, b.name) && statesMatch(pl.final, b.states)) continue;
+      out.held = (out.held ?? 0) + 1;
+      note(p.pos, blockId(b.name), 'held');
     }
     return { survey: out, left, leftovers };
   }

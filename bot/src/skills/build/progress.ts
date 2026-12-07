@@ -52,6 +52,11 @@ export interface ProgressData {
   total: number;
   /** Cells done. */
   count: number;
+  /**
+   * Track B33 (decision 0160 addendum 4): cells of the build holding another block when it ended, left as they are (in
+   * `total`, never in `count`): a build done but for them is done (`resumable` false).
+   */
+  held?: number;
   done: string;
   /** Track B7: `done` is deflated (raw deflate, then base64). */
   z?: 1;
@@ -228,6 +233,15 @@ export class BuildProgress {
     this.dirty = true;
   }
 
+  /** Track B33: the cells holding another block at the build's end (left as they are; 0: none). */
+  setHeld(n: number): void {
+    const v = n > 0 ? n : undefined;
+    if (v === this.data.held) return;
+    if (v === undefined) delete this.data.held;
+    else this.data.held = v;
+    this.dirty = true;
+  }
+
   /** Track B30 (decision 0160 addendum): a valley art's supports, kept for its resumes (saved with the next save). */
   setSupports(cells: readonly Cell[]): void {
     const sup = new Uint8Array(this.bits.length);
@@ -375,9 +389,12 @@ export class BuildProgress {
     this.dirty = true;
   }
 
-  /** Track B15: the build still to do: not `done`, or done with cells left (a resume goes on). */
+  /**
+   * Track B15: the build still to do: not `done`, or done with cells left (a resume goes on). Track B33: the cells left
+   * holding another block are no cells left.
+   */
   resumable(): boolean {
-    return this.data.state !== 'done' || this.data.count < this.data.total;
+    return this.data.state !== 'done' || this.data.count + (this.data.held ?? 0) < this.data.total;
   }
 
   /** Write what is not written yet. */

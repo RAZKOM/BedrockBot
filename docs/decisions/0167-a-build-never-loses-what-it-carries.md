@@ -215,3 +215,18 @@ dirt -> 34 cobblestone, 1 273 -> 1 253 s; the old rules did not fill the invento
 stop on a full inventory and the park that ends it are shown by unit tests. A stopped build with 574 cobblestone
 carried and `dropStone` 64: 510 dropped -> none. No Realm run. Details and what is still missing:
 [../build.md](../build.md) "Room for what runs out next".
+
+## Addendum 5 (2026-12-07): the build's kind after a kind it never places
+
+Round 4's Realm check: a resumed box of cobblestone and oak planks pillared on cobblestone while it carried 62 dirt.
+Its last cobblestone cell was already placed, so neither kind was used by the steps left. They tied, and the first kind
+listed (cobblestone) won. Details in [../build.md](../build.md) "The pillar keeps its column's own kind". No new
+setting.
+
+32. **A kind the build places anywhere ranks after a kind it never places.** This applies whenever both are
+    harvested and neither is used by the steps left. "Places anywhere" means this plan's cells (those done before
+    too), a job's other sections and its repairs. Point 28's order (the kinds the steps left use, the column's own kind,
+    the surplus) is otherwise unchanged. With only the build's kind carried, the pillar still takes it.
+
+Measured (unit build-b33): the last cobblestone cell placed, 62 dirt and 20 cobblestone carried. Before, the pillar of 4
+went up on cobblestone; after, on dirt. The same holds when only a job's other sections place cobblestone.

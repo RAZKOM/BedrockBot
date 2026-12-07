@@ -494,8 +494,10 @@ describe('the job (Track B3)', () => {
     expect(survey).toMatchObject({ done: 3, air: 1, other: 1 });
     expect(left).toEqual([{ x: 5, y: F, z: 2 }]);
     expect(progress.has({ x: 3, y: F, z: 2 })).toBe(false);
+    // (Track B33: the cell of oak planks is unmarked: in the total, not done; before, it stayed marked and the total had 24)
+    expect(progress.has({ x: 5, y: F, z: 2 })).toBe(false);
     const job = new BuildJob(s, START, jobDeps(bot, { progress }), { survey, left });
-    expect(job.total).toBe(3 + 21);
+    expect(job.total).toBe(3 + 22);
     expect(await job.run()).toEqual({ state: 'done' });
     expect(bot.world.name({ x: 3, y: F, z: 2 })).toBe('stone');
     expect(bot.world.name({ x: 5, y: F, z: 2 })).toBe('oak_planks');

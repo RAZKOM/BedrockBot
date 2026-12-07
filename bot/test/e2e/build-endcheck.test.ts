@@ -13,8 +13,14 @@
 //            end (the east end out of its view) and `!build resume`: the reply keeps them done (not loaded); the end
 //            check walks there and places them again. Passes when it ends done, says the 6 cells (`6 cells ... gone`,
 //            `6 cells undone since placed, 6 placed again`) and blocksdiff is 0.
+//   box      (Track B33, decision 0160 addendum 4; on its own) a small file build (a ring of cobblestone 5 high, a
+//            roof of oak planks: 105 cells, a plain run), built to done; then 5 of its cells set to air and 3 to stone
+//            by the console, and `!build resume`. Passes when the resume reads the build and goes on (before: `is done
+//            (nothing to resume)`), the 5 are placed again, the end line keeps the file's total (`102 / 105 placed`)
+//            and says the 3 (`3 cells hold another block (left as they are): ...`), blocksdiff shows only the 3, and a
+//            second resume answers done with the 3 said. With BUILD_ENDCHECK_BEFORE=1 it asserts the base's answer.
 //   BUILD_ENDCHECK=1        run it (with BDS_E2E=1)
-//   BUILD_ENDCHECK_ONLY     a regular expression of the cases to run (art|restart; restart needs art)
+//   BUILD_ENDCHECK_ONLY     a regular expression of the cases to run (art|restart|box; restart needs art)
 //   BUILD_ENDCHECK_OUT      a file the summary lines are appended to
 //   BUILD_ENDCHECK_VIEW     the bot's chunk radius (4)
 //   BUILD_ENDCHECK_END_MS   how long a case waits for its end line (default 1 200 000)
@@ -250,4 +256,92 @@ describe.skipIf(!RUN)('@bds build: the end check reads what it counts done, part
     expect(r.logs.some((l) => /build: (end check: )?6 cells (counted done are gone|placed before are gone since)|build: map pixels: 512 checked: .*6 tops to place again/.test(l))).toBe(true);
     expect(cmp.diffs).toBe(0);
   }, 2_400_000);
+
+  it.skipIf(!want('box'))('box: a done file build with 5 cells gone and 3 of stone: a resume reads it, places the 5, keeps the total and says the 3 (Track B33)', async () => {
+    const b = bot!;
+    const before = process.env.BUILD_ENDCHECK_BEFORE === '1';
+    const box = 'endbox';
+    // 5 x 6 x 5: a ring of cobblestone 5 high (16 a layer), a roof of oak planks (25)
+    const ring = ['#####', '#...#', '#...#', '#...#', '#####'];
+    const roof = ['ppppp', 'ppppp', 'ppppp', 'ppppp', 'ppppp'];
+    const layers = [ring, ring, ring, ring, ring, roof];
+    writeFileSync(join(builds, `${box}.json`), JSON.stringify({ name: box, layers, legend: { '#': 'cobblestone', p: 'oak_planks' } }));
+    const kindAt = (x: number, y: number, z: number): string | undefined => {
+      const ch = layers[y]?.[z]?.[x];
+      return ch === '#' ? 'cobblestone' : ch === 'p' ? 'oak_planks' : undefined;
+    };
+    const cellsN = layers.flat().join('').replace(/\./g, '').length;
+    const at = { x: layout.x + 40, y: F, z: layout.z + 12 };
+    const cell = (x: number, y: number, z: number): Vec3 => ({ x: at.x + x, y: at.y + y, z: at.z + z });
+    await teleport(b, centre({ x: at.x - 4, y: F, z: at.z + 2 }));
+    await sleep(1500);
+    await clearArea(b.truth, { x: at.x + 2, z: at.z + 2 }, 10, 12);
+    await b.truth.ok('clear', [b.name]);
+    // the build's blocks and more, and dirt (a scaffold kind the build never places: decision 0167 addendum 5)
+    for (const [k, n] of [['cobblestone', 80 + 48], ['oak_planks', 25 + 8], ['dirt', 62], ['stone_pickaxe', 1]] as const) for (let left = n; left > 0; left -= 64) await b.truth.ok('give', [b.name, k, Math.min(64, left)]);
+    await sleep(2000);
+    say(`box: ${cellsN} cells at ${at.x} ${at.y} ${at.z}`);
+    let from = b.said.length;
+    let logFrom = b.logs.length;
+    let t0 = Date.now();
+    await b.command(`!build file ${box} ${at.x} ${at.y} ${at.z}`);
+    const endLine = async (): Promise<{ end: string; s: number }> => {
+      const end = await until(() => b.said.slice(from).find((x) => new RegExp(`^build file ${box}.*: (done|stopped)`).test(x)), END_MS, 'the box end line', 1000);
+      await sleep(1500);
+      const i = b.said.indexOf(end, from);
+      return { end: [end, ...b.said.slice(i + 1, i + 3).filter((x) => !/^(build|resuming|building) /.test(x))].join(' '), s: (Date.now() - t0) / 1000 };
+    };
+    // (the blocks its pillars went up on: a jump-place under the feet, from the move log)
+    const pillarKinds = (since: number): Record<string, number> => {
+      const by: Record<string, number> = {};
+      for (const l of b.logs.slice(since)) {
+        const m = /place \(-?\d+, -?\d+, -?\d+\) (\w+) via up of .*jump/.exec(l);
+        if (m) by[m[1]!] = (by[m[1]!] ?? 0) + 1;
+      }
+      return by;
+    };
+    const first = await endLine();
+    say(`box: built (${first.s.toFixed(0)} s): ${first.end}; pillar blocks ${JSON.stringify(pillarKinds(logFrom))}`);
+    expect(first.end).toMatch(new RegExp(`: done, ${cellsN} / ${cellsN} placed, 0 skipped`));
+    await until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 120_000, 'the build over').catch(() => undefined);
+    // 5 cells to air (3 of the ring's bottom, 2 of the roof), 3 to stone (the ring, higher up)
+    const gone = [cell(0, 0, 0), cell(1, 0, 0), cell(2, 0, 0), cell(1, 5, 1), cell(3, 5, 3)];
+    const stone = [cell(0, 1, 4), cell(4, 2, 4), cell(2, 3, 0)];
+    for (const c of gone) await truthLoaded(b.truth, 'set', [c.x, c.y, c.z, 'air']);
+    for (const c of stone) await truthLoaded(b.truth, 'set', [c.x, c.y, c.z, 'stone']);
+    await sleep(2000);
+    say(`box: ${gone.length} cells set to air, ${stone.length} to stone`);
+    from = b.said.length;
+    logFrom = b.logs.length;
+    t0 = Date.now();
+    await b.command('!build resume');
+    const resumed = await b.reply((x) => x.startsWith('resuming build ') || x.startsWith('build: '), from, 120_000);
+    say(`box: resume: ${resumed}`);
+    const key = (c: Vec3): string => `${c.x},${c.y},${c.z}`;
+    const stoneAt = new Set(stone.map(key));
+    const diffOf = async (want: (c: Vec3) => string) => b.truth.blocksDiff(cell(0, 0, 0), cell(4, 5, 4), want);
+    if (before) {
+      expect(resumed).toBe(`build: file ${box} at ${at.x} ${at.y} ${at.z} is done (nothing to resume)`);
+      const d = await diffOf((c) => kindAt(c.x - at.x, c.y - at.y, c.z - at.z) ?? '*');
+      say(`box: before: blocksdiff ${d.diffs} of ${d.count} against the file ${JSON.stringify(d.first.slice(0, 8))}`);
+      return;
+    }
+    expect(resumed).toMatch(new RegExp(`^resuming build file ${box} .*: ${cellsN - 8} of ${cellsN} done; 8 changed since, 5 air again \\(placed again\\): `));
+    const r = await endLine();
+    say(`box: end (${r.s.toFixed(0)} s): ${r.end}; pillar blocks ${JSON.stringify(pillarKinds(logFrom))}`);
+    for (const l of b.logs.slice(logFrom).filter((x) => /build: (end check|section \d+ of|planned)/.test(x))) say(`box: ${l.replace(/^.*?build: /, 'build: ')}`);
+    await until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 120_000, 'the build over').catch(() => undefined);
+    const d = await diffOf((c) => (stoneAt.has(key(c)) ? 'stone' : (kindAt(c.x - at.x, c.y - at.y, c.z - at.z) ?? '*')));
+    say(`box: blocksdiff ${d.diffs} of ${d.count} (the 3 of stone expected) ${JSON.stringify(d.first.slice(0, 8))}`);
+    expect(r.end).toMatch(new RegExp(`^build file ${box}.*: done, ${cellsN - 3} / ${cellsN} placed, 0 skipped`));
+    expect(r.end).toContain('; 3 cells hold another block (left as they are): ');
+    for (const c of stone) expect(r.end).toContain(`${c.x} ${c.y} ${c.z} stone`);
+    expect(d.diffs).toBe(0);
+    // read again: done, the 3 said, no job
+    from = b.said.length;
+    await b.command('!build resume');
+    const again = await b.reply((x) => x.startsWith('resuming build ') || x.startsWith('build: '), from, 120_000);
+    say(`box: resume again: ${again}`);
+    expect(again).toMatch(new RegExp(`^build: file ${box} .* is done \\(nothing to resume\\): its ${cellsN} cells read, ${cellsN - 3} in place; 3 cells hold another block \\(left as they are\\)`));
+  }, 1_800_000);
 });

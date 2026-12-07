@@ -1,6 +1,6 @@
 // docs/build.md "Commands": `!build` on fakes: parsing, materials replies, refusing and
 // fetching missing blocks, the build as a user process (status, stop, done line), the NL step text.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -578,12 +578,15 @@ describe('large builds (Track B3)', () => {
     t.bot.onStep = undefined;
     const r = await cmd(c, 'resume');
     // a block placed as the stop came (not marked) is found there and counted done
-    expect(r[0]).toMatch(new RegExp(`^resuming build floor 5x5 stone: (${saved.count - 1}|${saved.count}) of 25 done; 1 changed since, 1 another block \\(left\\): ${done[0]!.x} ${F} ${done[0]!.z} oak_planks$`));
+    expect(r[0]).toMatch(new RegExp(`^resuming build floor 5x5 stone: (${saved.count - 1}|${saved.count}) of 25 done; 1 changed since, 1 another block \\(left as it is\\): ${done[0]!.x} ${F} ${done[0]!.z} oak_planks$`));
     await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
-    expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, (23 \/ 23|24 \/ 24) placed/);
+    // (Track B33: the cell of oak planks stays in the total, is not counted placed and is said; before `24 / 24 placed`)
+    const held = `1 cell holds another block (left as it is): ${done[0]!.x} ${F} ${done[0]!.z} oak_planks`;
+    expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, 24 \/ 25 placed/);
+    expect(t.said.at(-1)).toContain(`; ${held}`);
     expect(t.bot.world.name(done[0]!)).toBe('oak_planks');
     expect((JSON.parse(readFileSync(file, 'utf8')) as { state: string }).state).toBe('done');
-    expect(await cmd(c, 'resume')).toEqual(['build: floor 5x5 stone is done (nothing to resume)']);
+    expect(await cmd(c, 'resume')).toEqual([`build: floor 5x5 stone is done (nothing to resume): its 25 cells read, 24 in place; ${held}`]);
   });
 
   it('Track B13: a build that ended done with a cell left (another block stood in it) is resumed: the cell is tried again', async () => {
@@ -597,10 +600,9 @@ describe('large builds (Track B3)', () => {
     await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
     expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, 24 \/ 24 placed/);
     const saved = JSON.parse(readFileSync(file, 'utf8')) as { state: string; count: number; total: number };
-    expect(saved).toMatchObject({ state: 'done', count: 24, total: 24 });
-    // (a small build's total leaves a cell with another block in it out; a large build's counts every cell, and so do
-    // the cells a section skipped out of reach: the file as such a build leaves it)
-    writeFileSync(file, JSON.stringify({ ...saved, total: 25 }));
+    // (Track B33: a small build's total keeps the cell with another block in it, held: done but for it; before the total
+    // left it out and this test wrote 25 into the file)
+    expect(saved).toMatchObject({ state: 'done', count: 24, total: 25, held: 1 });
     // the block in the way is gone; before: `build: floor 5x5 stone is done (nothing to resume)`
     t.bot.world.set(cell, 'air');
     t.said.length = 0;
@@ -609,7 +611,7 @@ describe('large builds (Track B3)', () => {
     await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
     expect(t.bot.world.name(cell)).toBe('stone');
     expect((JSON.parse(readFileSync(file, 'utf8')) as { count: number }).count).toBe(25);
-    expect(await cmd(c, 'resume')).toEqual(['build: floor 5x5 stone is done (nothing to resume)']);
+    expect(await cmd(c, 'resume')).toEqual(['build: floor 5x5 stone is done (nothing to resume): its 25 cells read, 25 in place']);
   });
 
   it('!build stop on a column: the scaffold comes down in a process of its own; the progress forgets it', async () => {

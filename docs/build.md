@@ -91,7 +91,7 @@ Coordinates are block coordinates; `~` is the bot's own feet coordinate and `~N`
 | `!build files [more [page]]` | Track B2: `build files: house (schem, 5x3x5, 65 blocks, 2.1 KB), tower (litematic, 7x20x7, 610 blocks, 4 unknown, 3.0 KB)`: the files of the folders with their format, size, block count, unknown blocks and bytes (at most 40 read; a file that cannot be read with its reason; `too big to build` past 262 144 blocks, 4096 before Track B3); Track B5: past 3 lines `build files: 40 files: ..., +33 more (all: !build more)`, `more [page]` pages through all of them |
 | `!build status` | `build: 212 / 640 placed, 3 skipped, eta 4 min` (`(paused)` while pre-empted), `build: idle (last: ...)`; Track B3: a large build adds its section (`, section 2 of 3`), a fetch round its step (`build: fetching materials for ... (round 4): step 2, !bring ...; 1710 / 5801 placed, ...`) |
 | `!build stop` | `stopped build fill 5x3x5 cobblestone: 40 / 75 placed, 0 skipped`; `build: nothing to stop`; Track B3: with scaffold blocks out (the bot on a column) `...; taking 9 scaffold blocks down`: they come down in a process of their own; Track B4: with a shulker box set down `...; picking up 1 shulker box` (also after the scaffold) |
-| `!build resume` | Track B3: `resuming build file castle at 36967 -60 38508: 1474 of 5801 done`, then as a new build; the cells done before are checked against the world first (`; 3 changed since, 2 air again (placed again): x y z air, x y z air, 1 another block (left): x y z stone`; Track B19: each count with its own examples), scaffold blocks a restart left are dug first (`; 14 scaffold blocks left from before (dug first)`), Track B4: shulker boxes the progress names are picked up before anything is built (`; 1 shulker box left out (picked up first)`); `build: nothing to resume`, `build: ... is done (nothing to resume)` (Track B13: only with every cell done; a build that ended `done` with cells skipped goes on and tries them again), `build: cannot resume ...: castle.schem changed since it started` |
+| `!build resume` | Track B3: `resuming build file castle at 36967 -60 38508: 1474 of 5801 done`, then as a new build; the cells done before are checked against the world first (`; 3 changed since, 2 air again (placed again): x y z air, x y z air, 1 another block (left as it is): x y z stone`; Track B19: each count with its own examples; Track B33: such a cell is not done, the build's total keeps it and its end line says it), scaffold blocks a restart left are dug first (`; 14 scaffold blocks left from before (dug first)`), Track B4: shulker boxes the progress names are picked up before anything is built (`; 1 shulker box left out (picked up first)`); `build: nothing to resume`, `build: ... is done (nothing to resume): its 264 cells read, 261 in place; 3 cells hold another block (left as they are): x y z stone, ...` (Track B13: only with every cell done; a build that ended `done` with cells skipped goes on and tries them again; Track B33: a done build is read first, and one with cells gone, changed or not loaded goes on, `...; done before: every cell is read again`; a done clear or replace answers `is done (nothing to resume)` as before), `build: cannot resume ...: castle.schem changed since it started` |
 
 A build that needs more blocks than the inventory holds is refused with the materials line and `(add
 fetch to get, craft and smelt them first)`, then the bill. With `fetch` the bot works through the bill
@@ -1599,6 +1599,12 @@ kind and keeps that one for its cells. With only that kind carried the pillar st
 home chests' counts the kind with the surplus comes first and a kind the build is short of is none ("The scaffold never
 eats the build's own blocks").
 
+Track B33 (decision 0167 addendum 5): a kind the build places anywhere comes after a kind it never places, even when
+the steps left place neither. "Anywhere" means the cells its plan found done already, the job's other sections and its
+repairs. Before, once a build's last cobblestone cell was placed, cobblestone and dirt tied for the scaffold and the
+first one listed won. A resumed box of cobblestone and oak planks pillared on cobblestone while it carried 62 dirt, and
+a repair of that box later needs the cobblestone.
+
 ### Walks to a box stand are bounded
 
 The runner's walk to a stand for a shulker box that it found close by (`boxStand`, within `BOX_STAND_RADIUS` or
@@ -2257,8 +2263,8 @@ says only those the world still shows; a column read wrong again is not counted 
 
 A cell the plan finds holding another block (`occupied`: a dirt pixel still dirt where the plan builds coarse dirt, a
 top of an art built before) is no work of its section; a later round that places it (a pixel round, an end-check round)
-counts it in the build's total as it places it. Before, the total left such cells out and the placed count went past
-it: a resume of a stopped pixel round said `117877 / 117718` and then `119021 / 117718 placed` (its 1 303 dirt tops,
+counts it in the build's total as it places it (since Track B33 the total holds such a cell from the start: "Cells
+holding another block are said"). Before, the total left such cells out and the placed count went past it: a resume of a stopped pixel round said `117877 / 117718` and then `119021 / 117718 placed` (its 1 303 dirt tops,
 unmarked by the stop, placed by the next pixel round); a new build over an art built before, `16 / 0`.
 
 ### No scaffold outlives the build (Track B32)
@@ -2271,6 +2277,47 @@ pillar staircase built above that box (169 blocks over a live art, found by its 
 block still out when the build ends (no dig reached it) is said in the end line (`scaffold: ... / N still out (out of
 reach)`). `climb ended: unreachable; 0 scaffold blocks left on the way` is the same climb ending with no way found and
 nothing placed: it leaves nothing.
+
+### Cells holding another block are said (Track B33, decision 0160 addendum 4)
+
+A build leaves a cell that holds another block as it is: it never digs a block it did not place. Such a cell stays in
+the build's total, is never counted placed, and the end line says it:
+
+- **The total is the build's.** A cell a section's plan finds holding another block (`occupied`) stays in the
+  section's work, so the total is every cell of the build. Before, a job dropped it: a file build of 264 cells with 3
+  cells of stone in it ended `done, 261 / 261 placed` and never named the 3.
+- **Placed counts only what is right.** A cell counted done that the end check reads holding another block comes off
+  the placed count and is held like the cells the plan found occupied. The resume's survey does the same for the cells
+  it reads changed to another block (`1 another block (left as it is): x y z stone`).
+- **The end check reads the held cells too.** One that holds its block now is done (`found`). An empty one is placed by
+  the check's own section (it is not counted as undone since placed: it never was). One still holding another block is
+  said.
+- **The end line says them**, first among its lists, so they are the last thing a cut takes: `build file box at x y z:
+  done, 261 / 264 placed, 0 skipped in 9 s ...; 3 cells hold another block (left as they are): x y z stone, x y z
+  stone, x y z stone`. Past 3 cells the line says `+N more`, and `!build more` lists them all. When the line is too long
+  only the count stays. A plain run (one plan, no end check) says the cells its plan found occupied that still hold
+  another block at its end. Its count stays its work (`done, 24 / 24 placed ...; 1 cell holds another block (left as it
+  is): ...`), and its progress counts the cell in its total.
+- **The progress keeps how many** (`held`). A build done but for its held cells is done: its home chores no longer keep
+  its blocks for it ("A resumable build keeps its blocks").
+
+Nothing digs a held cell: a setting or argument that replaces them (only where `allowBreak` permits) is not made.
+
+### A resume of a done build reads it (Track B33)
+
+`!build resume` of a done place build reads it before it answers. Before, only a map art did. Its survey reads every
+cell the progress marks done (as any resume does) and every other cell of the build:
+
+- **Every cell known and in place, or holding another block:** `build: file box at x y z is done (nothing to resume):
+  its 264 cells read, 261 in place; 3 cells hold another block (left as they are): ...` (with none held, `its 264 cells
+  read, 264 in place`). No job runs.
+- **Anything gone, changed or not loaded:** the build goes on like any resume (`resuming build file box at x y z: 256
+  of 264 done; 8 changed since, 5 air again (placed again): ..., 3 another block (left as they are): ...; done before:
+  every cell is read again`). It plans what is gone, places it, and its end check reads every cell before it says done
+  again.
+
+A done clear or replace answers `is done (nothing to resume)` as before. Before, a done file build answered `is done
+(nothing to resume)` without reading anything, while 5 of its cells were air and 3 were stone.
 
 ### Measured (decision 0160 addendum, BDS 1.26.60.6, flat, peaceful)
 
@@ -2306,11 +2353,12 @@ the art), no block left over the art either way (6 scaffolds placed, 6 removed).
 
 - No Realm run.
 - A small build that runs plain (one section that fits, all of it loaded, not a map art, no fetch) has no end check;
-  its runner checks each placement as before, and a cell its plan finds holding another block is out of its count.
+  its runner checks each placement as before. Since Track B33 its end line says the cells its plan found holding another
+  block, but its count stays its work.
 - A part is read once a round: a cell changed in a part read before the bot walked on is seen only by the next round
   (if any) or a resume.
 - The check reads the world model, not the map item: a map's own pixels are not compared.
-- A cell left holding another block is said, never dug or placed.
+- A cell left holding another block is said, never dug or placed (no setting replaces it, even with `allowBreak`).
 - A command given during a step the round dispatched keeps the step: the round waits for the command at its next step.
   The trips home and the takes and parks done inline (not as processes) are not cut short by a command.
 - The supports kept for a progress from before are those it marks and those the art computes under art not placed yet:
