@@ -28,6 +28,7 @@ import { corridorUnderFly, setCorridorAirborne } from '../skills/fly/corridor/re
 import type { Window } from '../skills/fly/corridor/stretches.ts';
 import { UnderFlyProcess } from '../tasks/process/corridor.ts';
 import type { ProcessManager } from '../tasks/process/manager.ts';
+import { plural } from './style.ts';
 
 export interface CorridorWiring extends Omit<RocketDeps, 'loop' | 'inventory'> {
   task: object;
@@ -222,7 +223,7 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
             const req = windowRequest(win, from, rockets, { margin: so.margin ?? win.margin, maxMs: style.prove!.maxMs, maxNodes: style.prove!.maxNodes, ...(so.riskCost !== undefined ? { riskCost: so.riskCost } : {}), ...(so.geodesic ? { geodesic: true } : {}), ...(so.pieces !== undefined ? { pieces: so.pieces } : {}), ...(so.midBurns ? { midBurns: true } : {}), ...(so.kit ? { kit: so.kit } : {}) });
             const p = await w.plan(req);
             refillNext = refillable && windowRefillWanted(loose, p.rockets);
-            w.log.info(`corridor: the proof of the window to ${Math.floor(win.end.x)} ${Math.floor(win.end.y)} ${Math.floor(win.end.z)}: ${p.complete ? 'complete' : `partial (${p.why ?? '?'})`} ${p.reached}/${win.goals.length} goals, ${p.ticks} ticks, ${p.rockets} rockets, clearance ${p.clearance.toFixed(2)}, ${p.expanded} expanded in ${p.ms.toFixed(0)} ms${refillable ? ` (on ${rockets} rockets: ${loose} loose and the refill from the fireworks box${refillNext ? ', refilling before the takeoff' : ', no refill needed'})` : ''}`);
+            w.log.info(`corridor: the proof of the window to ${Math.floor(win.end.x)} ${Math.floor(win.end.y)} ${Math.floor(win.end.z)}: ${p.complete ? 'complete' : `partial (${p.why ?? '?'})`} ${p.reached}/${plural(win.goals.length, 'goal')}, ${p.ticks} ticks, ${p.rockets} rockets, clearance ${p.clearance.toFixed(2)}, ${p.expanded} expanded in ${p.ms.toFixed(0)} ms${refillable ? ` (on ${rockets} rockets: ${loose} loose and the refill from the fireworks box${refillNext ? ', refilling before the takeoff' : ', no refill needed'})` : ''}`);
             return proofOf(p);
           },
         }

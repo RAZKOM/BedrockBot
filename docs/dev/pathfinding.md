@@ -2022,7 +2022,9 @@ slices), segments, corrections, motions, stuck and move timeouts, failures, dist
 ticks waited for unloaded chunks; the off-path counts (`offPath`, `skips`, `snaps`, `overruns`), `closeFailed`,
 `reached` and `skipped` of an `any`, `blacklisted`, `corridor`, `why`.
 
-**The log line of an unreachable goto.** A goto that ends `unreachable` without walking a segment logs one WARN line:
+**The log line of an unreachable goto.** A goto that ends `unreachable` without walking a segment logs one WARN line
+(an INFO line, a step, when the caller tries another way after it: `GotoOptions.retried`, set by the mine's climb back
+up and its walk back along its own way, where a pillar or a staircase follows):
 `goto unreachable without a segment: feet (x, y, z)[ airborne], in <block[states]>, on <block>,
 start node x,y,z feet f | none, goal {...}, why <reason>, plans <reason:status/nodes/expanded/ms ...>`.
 Reasons: `no path (exhaustive search, n nodes expanded)` (with 1 node expanded: `: no move

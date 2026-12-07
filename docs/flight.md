@@ -310,9 +310,14 @@ or with none, by combining it with a second elytra (both uses plus 51, for 2 lev
 anvil; **it never places one**, even one it carries. Any anvil works, chipped or damaged too; about one use in eight
 chips it, and it breaks in the end. A worn elytra is taken off, renewed and put back on.
 
-- **Which anvil**: one within 24 blocks of the bot, else within 24 blocks of home, else one it has seen or remembers
-  within 48 blocks of it (the world cache keeps anvils in the columns it no longer has loaded). When the membranes are
-  at home and the bot is not, the one by home comes first. It walks to an anvil up to 48 blocks away.
+- **Which anvil**: one within 24 blocks of the bot, else the one by home, else one it has seen or remembers within 48
+  blocks of it (the world cache keeps anvils in the columns it no longer has loaded). When the membranes are at home
+  and the bot is not, the one by home comes first. It walks to an anvil up to 48 blocks away.
+- **The anvil by home** is the nearest within the home chest radius (`homeChestRadius`, at least 24) of home's centre,
+  measured flat, and up to 16 blocks above or below home's floor, in the loaded world or among the anvils the world
+  cache remembers, so it is found from any distance once the bot has seen it. Measured: an anvil 23.4 blocks from
+  home's centre flat and 7 blocks higher is 24.5 away counting the height; from 9 600 blocks off, `!repair status` said
+  `no anvil within 24 blocks of me or of home` until the height stopped counting.
 - **From anywhere**: the membranes and the second elytra count wherever the storage index knows them: carried, in a
   carried box, or in the chests at home, boxed ones too, near or far. When what the renewal needs is at home (the
   membranes, the anvil by home, or a remembered second elytra) and the bot is out of reach of the home chests, it goes
@@ -351,7 +356,7 @@ chips it, and it breaks in the end. A worn elytra is taken off, renewed and put 
   five times; the sixth is its last, so the bot refuses it unless you say `!repair last`.
 - `!repair status`: the elytra's uses and penalty, `N renewals left before too expensive`, the membranes carried, boxed
   and at home, the level, `anvil at x y z` (`by home`, `N blocks away: !repair goes home first`) or `no anvil within 24
-  blocks of me or of home`, and `autoRepair`.
+  blocks of me or of home` (`... or 32 of home` with a home chest radius past 24), and `autoRepair`.
 - A renewal with fewer membranes than would fill the elytra says what would: `...; 2 more phantom membranes would fill
   it: get more phantom membranes`.
 - `autoRepair` (off): by day, idle near home with the elytra under 100 uses over its worn limit, it renews it with
@@ -359,7 +364,8 @@ chips it, and it breaks in the end. A worn elytra is taken off, renewed and put 
   hours quicker than experience (see "Upkeep by time"); a try that changes nothing waits 10 minutes. It shows as the
   goal `elytra renewal`. In a build it also keeps up the elytra and set-aside pickaxes when that saves the build time.
 - Phantom membranes come from phantoms, which appear to a player who has not slept for three nights. The bot sleeps
-  and does not hunt them: store membranes at home or give them to it.
+  and does not hunt them: store membranes at home or give them to it. While it owns an elytra (worn, carried, boxed or
+  at home) it never throws membranes away as junk: the unload stores them.
 
 | Reply | What to do |
 |---|---|
@@ -479,7 +485,8 @@ The bot takes the cheapest when it saves at least 30 s on going without; otherwi
   anvil not reached) is given up, the build goes on, and one line says so: `upkeep: the elytra renewal was given up
   after 75 s (its stop was priced at 21 s; walking to the anvil at x y z): this build goes on without it`. The chore
   never stops a build: it starts only with no job running, and any command preempts it.
-- **The anvil by home counts from anywhere at home**: within 24 blocks of the bot or of home; the walk to it is priced.
+- **The anvil by home counts from anywhere at home**: within 24 blocks of the bot, or within the home chest radius (at
+  least 24) of home, remembered ones too; the walk to it is priced.
 - **The anvil is never placed.** With none in reach and a renewal there worth 3 minutes or more, a build says it once:
   `an anvil within 24 blocks of home would let me renew the elytra (4 phantom membranes, 4 levels) and save about 10
   min on this build`. The chore says once `... would let me renew the elytra (4 phantom membranes, 4 levels) and fly

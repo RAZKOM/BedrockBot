@@ -22,6 +22,7 @@ import { TILE_SIDE } from './job.ts';
 import { MAP_COLUMN_MAX, MAP_SUPPORT, mapArtObstacles, mapArtY, mapColourRefusals, mapCorner, mapLayout, mapSupports, mapText, stableNote, stablePixels, valley, valleyText, type GroundTop, type SolidAt } from './mapart.ts';
 import { unsupportedBlock } from './states.ts';
 import { blockId, MAX_BUILD_CELLS, type BuildBlock, type BuildKind, type BuildSpec, type Cell } from './types.ts';
+import { plural } from '../../chat/style.ts';
 
 export const BUILD_KINDS: readonly BuildKind[] = ['fill', 'clear', 'replace', 'wall', 'floor', 'pillar', 'file'];
 
@@ -155,7 +156,7 @@ export function lineColumns(x1: number, z1: number, x2: number, z2: number): { x
 }
 
 function tooBig(n: number): void {
-  if (n > MAX_BUILD_CELLS) throw new Error(`${n} cells is too big (at most ${MAX_BUILD_CELLS})`);
+  if (n > MAX_BUILD_CELLS) throw new Error(`${plural(n, 'cell')} is too big (at most ${MAX_BUILD_CELLS})`);
 }
 
 /** Parse `!build <kind> ...` (args without `build`). */
@@ -253,7 +254,7 @@ export function parseSpec(argsIn: readonly string[], ctx: SpecContext = {}): Spe
         if (!ctx.load) throw new Error('file: no structure folder');
         const s = ctx.load(name);
         // Track B2: the file's size with its block count
-        if (s.blocks.length > MAX_BUILD_CELLS) throw new Error(`${s.name}: ${s.blocks.length} blocks in ${s.size.x}x${s.size.y}x${s.size.z} is too big (at most ${MAX_BUILD_CELLS})`);
+        if (s.blocks.length > MAX_BUILD_CELLS) throw new Error(`${s.name}: ${plural(s.blocks.length, 'block')} in ${s.size.x}x${s.size.y}x${s.size.z} is too big (at most ${MAX_BUILD_CELLS})`);
         // Track B2: blocks with no Bedrock block refuse the file unless `skip unknown`
         const unknown = s.unknown ?? [];
         if (unknown.length && !skipUnknown && !ctx.allowUnknown) throw new Error(unknownRefusal(s.name, unknown));
@@ -287,7 +288,7 @@ function mapSpec(argsIn: readonly string[], ctx: SpecContext, o: { fetch: boolea
   if (x === undefined || z === undefined) throw new Error('map: the bot position is unknown; give x z');
   if (!ctx.load) throw new Error('file: no structure folder');
   const s = ctx.load(name);
-  if (s.blocks.length > MAX_BUILD_CELLS) throw new Error(`${s.name}: ${s.blocks.length} blocks in ${s.size.x}x${s.size.y}x${s.size.z} is too big (at most ${MAX_BUILD_CELLS})`);
+  if (s.blocks.length > MAX_BUILD_CELLS) throw new Error(`${s.name}: ${plural(s.blocks.length, 'block')} in ${s.size.x}x${s.size.y}x${s.size.z} is too big (at most ${MAX_BUILD_CELLS})`);
   // blocks with no Bedrock block, and those with another map colour on Bedrock, refuse the file unless `skip unknown`
   const colours = mapColourRefusals(s.blocks);
   const unknown = [...(s.unknown ?? []), ...colours];

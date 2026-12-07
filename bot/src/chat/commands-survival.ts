@@ -26,6 +26,7 @@ import { entityFeet } from '../skills/combat/hostiles.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { isItemName } from '../skills/container/chest.ts';
 import type { Chat } from './chat.ts';
+import { plural } from './style.ts';
 import { ELYTRA, flightKitMemoryOf, flightKitSlots, isElytra, keptKitLine, readKit, ROCKET, type KitInventory } from '../skills/fly/kit.ts'; // the flight kit is kept by !drop all / items
 import { keepBoxNameOf, keepNameOf, keptBoxesLine, keptBoxSlots } from '../skills/home/boxing.ts'; // the named (bot_loot) boxes are kept by !drop all / items
 
@@ -64,7 +65,7 @@ export function mendAsideLine(items: readonly { name: string; left: number | und
   const by = new Map<string, (number | undefined)[]>();
   for (const m of items) by.set(m.name, [...(by.get(m.name) ?? []), m.left]);
   const parts = [...by].map(([name, ls]) => `${ls.length > 1 ? `${ls.length} ` : ''}${name} (${[...ls].sort((a, b) => (a ?? -1) - (b ?? -1)).map((l) => l ?? '?').join(', ')} uses)`);
-  return `${items.length} items with Mending are down to their reserve, set aside so they do not break: ${parts.join(', ')}; !mend gathers experience to mend them, the worst first`;
+  return `${plural(items.length, 'item')} with Mending are down to their reserve, set aside so they do not break: ${parts.join(', ')}; !mend gathers experience to mend them, the worst first`;
 }
 
 /** The kit built for a task (tests, status). */

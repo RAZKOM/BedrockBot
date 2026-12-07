@@ -214,7 +214,7 @@ export function entryFor(input: string): CatalogEntry | undefined {
 export function commandFor(e: CatalogEntry, count: number): string {
   switch (e.strategy) {
     case 'gather':
-      return `gather ${count}`;
+      return `gather ${count} more`; // Track RF4: n logs more than are carried (a bare `!gather n` stops once n are carried)
     case 'mine':
       return `mine ${e.target!} ${count}`;
     case 'hunt':

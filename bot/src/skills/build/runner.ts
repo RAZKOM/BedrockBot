@@ -58,6 +58,7 @@ import { deepEdge, holdEdge, stepDown, walkPath, walkwayFlood, walkwayPath, WALK
 
 const stateTextEq = (a: unknown, b: unknown): boolean => stateText(a) === stateText(b);
 import { add, blockId, cellOf, fmtCell, isAirName, key, type Cell } from './types.ts';
+import { plural } from '../../chat/style.ts';
 
 export interface RunnerDeps {
   blockAt(p: Cell): BlockLike | undefined;
@@ -1307,7 +1308,7 @@ export class BuildRunner implements BuildWork {
       this.stats.refilled = (this.stats.refilled ?? 0) + got;
       for (const [k, v] of Object.entries(r.taken)) this.refilled.set(k, (this.refilled.get(k) ?? 0) + v);
     }
-    this.log.info(`build: ${Object.entries(r.taken).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'} out of ${r.boxes} shulker box${r.boxes === 1 ? '' : 'es'} for the next ${blocks} blocks (${need.size} kinds in ${Math.max(0, cap)} slots)${r.reason ? ` (${r.reason})` : ''}`);
+    this.log.info(`build: ${Object.entries(r.taken).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'} out of ${r.boxes} shulker box${r.boxes === 1 ? '' : 'es'} for the next ${blocks} blocks (${plural(need.size, 'kind')} in ${Math.max(0, cap)} slots)${r.reason ? ` (${r.reason})` : ''}`);
   }
 
   /**
@@ -2172,7 +2173,7 @@ export class BuildRunner implements BuildWork {
       // the loaded chunks cost 24 plans a walk, then a cut off and the same walk again)
       if ((r.reason ?? '').includes('unloaded')) {
         for (const c of list) this.unloadedStands.add(key(c));
-        this.log.info(`build: the walk to ${list.length === 1 ? `the stand at ${list[0]!.x} ${list[0]!.y} ${list[0]!.z}` : `${list.length} stands`} touched unloaded world: not tried again`);
+        this.log.info(`build: the walk to ${list.length === 1 ? `the stand at ${list[0]!.x} ${list[0]!.y} ${list[0]!.z}` : `${plural(list.length, 'stand')}`} touched unloaded world: not tried again`);
       }
       if (!(NO_WAY.test(r.reason ?? '') && this.feet() && f && key(this.feet()!) === key(f))) return `walk: ${r.reason}`;
       const c = await this.cutOff(f, list, epoch);

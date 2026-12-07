@@ -59,3 +59,12 @@ judged by the collect's own count (what it gained) 3 of 3 runs still carried som
 during the fight: in each passing run the collect's count held none of the junk (in one, nothing at all). The first
 clean-up, with no chestplate worn, took the leather chestplate out and the bot put it on (better than none), so it was
 neither thrown nor counted.
+
+## Addendum (2026-12-07): phantom membranes while an elytra is owned (Track RF4)
+
+On the live world the home unload threw 2 phantom membranes away as junk: the surplus over `MEMBRANE_KEEP` (8), with
+240 at home counted first. Membranes are the elytra's renewal material (decision 0121), and they are scarce: phantoms
+come only to a player who has not slept. Decided: while the bot owns an elytra (worn, carried, in a carried box or in
+the home chests: junk.ts `ownsElytra`), no phantom membrane is junk; the unload stores them like any other item, and
+the collect after a fight picks them up. With no elytra the cap stays. Details in [../inventory.md](../inventory.md)
+"Junk" and [../dev/inventory.md](../dev/inventory.md) "The junk rule".

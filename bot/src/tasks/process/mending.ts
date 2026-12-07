@@ -45,6 +45,7 @@ import type { NearWalk } from '../../skills/nav/nearway.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts';
+import { plural } from '../../chat/style.ts';
 
 /** Anvils this near the bot are used (walked to; never placed). */
 export const ANVIL_NEAR = 48;
@@ -178,7 +179,7 @@ export class MendingJob {
     const head = got.length ? `mending: Mending on ${got.length} of ${list.length}: ${got.map(word).join(', ')} (${lv} level${lv === 1 ? '' : 's'}, ${em} emerald${em === 1 ? '' : 's'})` : `mending: Mending on none of ${list.length}`;
     const tail = [...(stopWhy ? [`then ${stopWhy}`] : []), ...skipped].join('; ');
     const line = tail ? `${head}; ${tail}` : head;
-    const result: JobResult = got.length === list.length ? done(`${got.length} items have Mending`) : got.length > 0 ? partial(tail, { got: got.length, wanted: list.length }) : failed(tail || 'none had Mending put on');
+    const result: JobResult = got.length === list.length ? done(`${plural(got.length, 'item')} have Mending`) : got.length > 0 ? partial(tail, { got: got.length, wanted: list.length }) : failed(tail || 'none had Mending put on');
     return { ok: got.length > 0, line, result, done: got, emeralds: em, levels: lv };
   }
 

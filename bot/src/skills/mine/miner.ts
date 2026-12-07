@@ -57,12 +57,15 @@ import { DEFAULT_JUNK } from '../survival/keeper.ts';
 import { classify } from '../terrain/classify.ts';
 import { DEFAULT_THROWAWAY, DIG_SETTLE_TICKS } from '../nav/actions.ts';
 import { durabilityLeft, hasMending } from '../survival/tools.ts';
+import { plural } from '../../chat/style.ts';
 
 export type MineState = 'idle' | 'scan' | 'walk' | 'dig' | 'collect' | 'waiting' | 'paused' | 'done' | 'none_left' | 'low_health' | 'no_pickaxe' | 'stopped' | 'failed';
 
 export interface MineOptions {
   /** Block name as typed (`coal_ore`, `coal`, `minecraft:iron_ore`). */
   block: string;
+  /** Track RF4: the item `!get` was asked for (`cobblestone` for stone): the end line names it instead of the block. */
+  label?: string | undefined;
   /** Blocks to mine. Default 1. */
   count?: number;
   /** Scan radius around the bot. Default 32. */
@@ -1092,7 +1095,7 @@ export class MineTask {
     const refused = this.d.inventory.slots.slice(0, 36).filter((s): s is ItemStack => !!s && s.count > 0 && s.name.endsWith('_pickaxe') && !(ok?.(s) ?? true) && (!b?.harvest || canHarvest(b, toolOf(s.name))));
     if (refused.length === 0) return undefined;
     const mending = refused.filter((s) => hasMending(s));
-    if (mending.length > 1) return `the ${mending.length} pickaxes that mine ${name} are set aside to be mended (${Math.max(...mending.map((s) => durabilityLeft(s) ?? 0))} uses left at most; !mend)`;
+    if (mending.length > 1) return `the ${plural(mending.length, 'pickaxe')} that mine ${name} are set aside to be mended (${Math.max(...mending.map((s) => durabilityLeft(s) ?? 0))} uses left at most; !mend)`;
     if (mending.length === 1) return `the ${mending[0]!.name} is set aside to be mended (${durabilityLeft(mending[0]!) ?? '?'} uses left; !mend)`;
     return `the pickaxe is worn out (${refused.map((s) => `${s.name} ${durabilityLeft(s) ?? '?'} left`).join(', ')})`;
   }
@@ -1421,7 +1424,7 @@ export class MineTask {
       this.fail(t, `tunnel of ${plan.dug} blocks > mineTunnelLen ${this.tunnelLen()}`);
       return 'skip';
     }
-    this.log.info(`mine: ${t.name} at ${fmt(t.p)}: ${plan.mode === 'shaft' ? `shaft ${plan.depth} deep${pillar ? ' (pillar back)' : ' (staircase back)'}` : 'staircase tunnel'}, ${plan.steps.length} steps, ${plan.dug} blocks`);
+    this.log.info(`mine: ${t.name} at ${fmt(t.p)}: ${plan.mode === 'shaft' ? `shaft ${plan.depth} deep${pillar ? ' (pillar back)' : ' (staircase back)'}` : 'staircase tunnel'}, ${plural(plan.steps.length, 'step')}, ${plan.dug} blocks`);
     if (plan.steps.length === 0) return plan.end === 'ore' ? 'ore' : 'ok';
     if (plan.steps.some((s) => s.feet.y < feet.y)) this.surface ??= { ...feet };
     if (plan.mode === 'shaft') this.shaftDepth = Math.max(this.shaftDepth, plan.depth);

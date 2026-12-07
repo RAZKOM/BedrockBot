@@ -68,6 +68,7 @@ import { failed as failedResult, skillResult, type JobResult } from './process/r
 import type { Progress } from './process/watchdog.ts'; // decision 0152
 import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts';
 import { PlayerLocator } from './process/locator.ts';
+import { plural } from '../chat/style.ts';
 
 export interface GuardSettings {
   on: boolean;
@@ -3444,7 +3445,7 @@ class GuardProcess extends BaseProcess {
     if (!ep?.work || ep.phase !== 'fight' || !DUEL_ARCHERS.has(bareType(ep.type))) return;
     const n = this.c.workArchers(this.c.position());
     if (n <= WORK_ARCHERS_MAX) return;
-    this.c.log.info(`guard: ${n} archers within ${WORK_ARCHER_RANGE}: the fight for the work on ${bareType(ep.type)} #${ep.e.runtimeId} ends (workGuard)`);
+    this.c.log.info(`guard: ${plural(n, 'archer')} within ${WORK_ARCHER_RANGE}: the fight for the work on ${bareType(ep.type)} #${ep.e.runtimeId} ends (workGuard)`);
     this.cancelEpisode();
   }
 

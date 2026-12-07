@@ -10,6 +10,7 @@
 // 16 waiting. Before, `!build materials` of a 125-kind house said dozens of lines and the queue dropped all but 24.
 import { BILL_LINE_MAX, billItemText, billSteps, packLines, stepWords, type Bill } from './bill.ts';
 import { materialsNotes, type Materials } from './materials.ts';
+import { plural } from '../../chat/style.ts';
 
 /** Lines a `!build` reply says at most. */
 export const REPLY_LINES = 3;
@@ -154,7 +155,7 @@ export function compactSteps(b: Bill, top = true): string[] {
     if (xs.length === 0) return undefined;
     const best = [...xs].sort((a, c) => n(c) - n(a))[0]!;
     if (xs.length === 1) return `${label}${text(best)}`;
-    return top ? `${label}${text(best)}, +${xs.length - 1} more` : `${label}${xs.length} kinds`;
+    return top ? `${label}${text(best)}, +${xs.length - 1} more` : `${label}${plural(xs.length, 'kind')}`;
   };
   const madeFirst = b.crafts.filter((c) => !b.items.some((i) => i.item === c.item));
   return [
@@ -276,7 +277,7 @@ export function cannotLine(head: string, cannot: readonly { item: string; n: num
   for (const c of cannot) by.set(c.why, (by.get(c.why) ?? 0) + c.n);
   const main = [...by.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
   const entries = [...cannot].sort((a, b) => b.n - a.n || a.item.localeCompare(b.item)).map((c) => `${c.n} ${c.item}${c.why === main ? '' : ` (${c.why})`}`);
-  const what = cannot.length === 1 ? '' : ` ${n} blocks of ${cannot.length} kinds (${by.size === 1 ? main : `mostly: ${main}`})`;
+  const what = cannot.length === 1 ? '' : ` ${plural(n, 'block')} of ${plural(cannot.length, 'kind')} (${by.size === 1 ? main : `mostly: ${main}`})`;
   if (cannot.length === 1) return fitEntries(`${head}cannot get `, [`${entries[0]!} (${main})`], tail)[0]!;
   return fitEntries(`${head}cannot get${what}: `, entries, tail)[0]!;
 }

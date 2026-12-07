@@ -93,6 +93,7 @@ import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot'
 import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // which line goes first (decision 0164)
 import { upkeepFor } from './commands-repair.ts'; // Track K9: the upkeep decision at the start and the fetch rounds
 import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
+import { plural } from './style.ts';
 import { BuildUpkeep } from './build-upkeep.ts'; // Track K9
 
 /** A build's line that needs the owner (out of blocks, cut off, nothing fetched, a fetch stopped): before any reply (decision 0164). */
@@ -1163,7 +1164,7 @@ export class BuildController {
     }
     // Track B20 (decision 0149): cells no walk of the plan reaches from here: a job, which walks to them and plans again
     if (plan.unreached?.length && this.h.approach) {
-      this.h.log.info(`build: ${plan.unreached.length} cells no walk from here gets to: run as a job (it walks there and plans again)`);
+      this.h.log.info(`build: ${plural(plan.unreached.length, 'cell')} no walk from here gets to: run as a job (it walks there and plans again)`);
       return this.startJob(ctx, parsed.spec, reply);
     }
     const m = this.materialsFor(plan);
@@ -1261,7 +1262,7 @@ export class BuildController {
     try {
       const plan = await planBuildAsync(this.h.world, spec, { ...this.planOptions(), start });
       this.last = plan;
-      this.h.log.info(`build: planned ${planLine(plan)} in ${plan.ms.toFixed(0)} ms (${plan.steps.length} steps${plan.stateful ? `, ${plan.stateful} with states, ${plan.turned ?? 0} with a turned view` : ''})`);
+      this.h.log.info(`build: planned ${planLine(plan)} in ${plan.ms.toFixed(0)} ms (${plural(plan.steps.length, 'step')}${plan.stateful ? `, ${plan.stateful} with states, ${plan.turned ?? 0} with a turned view` : ''})`);
       if (plan.refused?.length) this.h.log.info(`build: refused ${plan.refused.map((r) => `${r.name} at ${r.pos.x} ${r.pos.y} ${r.pos.z} (${r.reason})`).join('; ')}`);
       return plan;
     } catch (e) {
@@ -2886,7 +2887,7 @@ export class BuildController {
       const skip = this.missingSkips(plan0);
       const cut = withoutMissing(plan0.spec, skip);
       if (cut.refused.length) {
-        this.h.log.info(`build: skip missing: ${cut.refused.length} cells left out (${[...cut.items].map(([k, n]) => `${n} ${k}`).join(', ')})`);
+        this.h.log.info(`build: skip missing: ${plural(cut.refused.length, 'cell')} left out (${[...cut.items].map(([k, n]) => `${n} ${k}`).join(', ')})`);
         const re = await this.plan(cut.spec, reply);
         if (!re) return;
         plan0 = re;
@@ -3145,7 +3146,7 @@ export class BuildController {
       if (bill.cannot.length && ctx.skipMissing) {
         const cut = withoutMissing(spec, this.missingSkips(whole));
         if (cut.refused.length) {
-          this.h.log.info(`build: skip missing: ${cut.refused.length} cells left out (${[...cut.items].map(([k, n]) => `${n} ${k}`).join(', ')})`);
+          this.h.log.info(`build: skip missing: ${plural(cut.refused.length, 'cell')} left out (${[...cut.items].map(([k, n]) => `${n} ${k}`).join(', ')})`);
           try {
             spec = cut.spec;
             job = make(spec);
@@ -3179,7 +3180,7 @@ export class BuildController {
     const verb = spec.kind === 'clear' ? 'to dig' : spec.kind === 'replace' ? 'to replace' : 'to place';
     const note = spec.note ? `; ${spec.note}` : ''; // Track B8: what a valley map art chose
     if (!resumed) for (const l of this.fit('plan', `build ${label}`, [`building ${label}: ${job.plan.work} ${verb} in ${job.sections.length} section${job.sections.length === 1 ? '' : 's'}${refused}${note}${!m.ok ? '; fetching in rounds as it goes' : ''}`])) reply(l);
-    this.h.log.info(`build: job ${label}: ${job.sections.length} sections (${job.sections.map((s) => s.cells).join(', ')} cells)${resumed ? `, resumed at ${resumed.survey.done} done` : ''}`);
+    this.h.log.info(`build: job ${label}: ${plural(job.sections.length, 'section')} (${job.sections.map((s) => s.cells).join(', ')} cells)${resumed ? `, resumed at ${resumed.survey.done} done` : ''}`);
     void this.runJob(ctx, job, progress).catch((e: unknown) => this.h.log.warn(`build: job ${label}: ${e instanceof Error ? e.message : String(e)}`));
   }
 

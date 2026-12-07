@@ -79,3 +79,11 @@ cell): a jump (9 ticks), while the body climbs it by two 0.5 auto-steps.
 - The partial-blocks lane of `nav-stairs` (snow, slab, then grass) gave 1 correction of 0.417 in 3 of 3 runs after
   stepping off the last slab (the server one tick of falling behind); a plain slab, two slabs and snow + slab walked
   off 3 times each gave 0. Not investigated further.
+
+## Addendum (2026-12-07): a no-way line followed by a retry is a step (Track RF4)
+
+The WARN line of point 6 was logged on the Realm by a mine's climb back up whose first walk (no blocks placed) found no
+way, just before its pillar got there: a warning for a step that went as planned. A goto may now say its caller tries
+another way after it (`GotoOptions.retried`); its no-segment line is then an INFO line, the same words. The mine's climb
+back up (a pillar or a staircase follows) and its walk back along its own way (a climb follows) set it. Details in
+[../dev/pathfinding.md](../dev/pathfinding.md) "The log line of an unreachable goto".

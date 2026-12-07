@@ -41,6 +41,7 @@ import type { TagLike } from '../../chat/levels.ts';
 import type { TripJob, TripResult } from '../home/trip.ts';
 import { BONE_MEAL, CROPS, FARMLAND, FARM_ITEMS, SEEDS, cropOf, fieldCell, posKey, scanField, type CropDef, type FieldCell, type FieldScan } from './crops.ts';
 import { aboutText, emptyField, FIELD_MAX, FIELD_RANGE, floodField, planRoute, routeSeconds, type ColumnKind, type Field, type RoutePlan, type StandOption } from './route.ts';
+import { plural } from '../../chat/style.ts';
 
 export type FarmState = 'idle' | 'done' | 'scan' | 'walk' | 'harvest' | 'bonemeal' | 'till' | 'plant' | 'collect' | 'to_chest' | 'deposit' | 'waiting' | 'full' | 'paused' | 'stopped' | 'failed';
 
@@ -1243,7 +1244,7 @@ export class FarmTask {
         this.planSaid = true;
         this.say(this.fieldLine(field, scan, plan, cells.size, this.foundSaid));
         this.foundSaid = true;
-      } else this.log.info(`farm: route pass ${this.stats.routePasses}: ${cells.size} cells with work, ${plan.stands.length} stands, ${plan.uncovered.length} out of reach of any stand`);
+      } else this.log.info(`farm: route pass ${this.stats.routePasses}: ${plural(cells.size, 'cell')} with work, ${plural(plan.stands.length, 'stand')}, ${plan.uncovered.length} out of reach of any stand`);
       for (const k of plan.uncovered) this.failCellKey(k);
       const before = did();
       await this.followRoute(gen, plan, field, margin, radius, range);
@@ -1360,7 +1361,7 @@ export class FarmTask {
           plan.stands.push(...ext.stands);
           plan.walk += ext.walk;
           this.stats.routeStands += ext.stands.length;
-          this.log.info(`farm: the field grew from ${size} to ${field.cells.size} farmland: ${more.size} more cells with work, ${ext.stands.length} stands appended`);
+          this.log.info(`farm: the field grew from ${size} to ${field.cells.size} farmland: ${more.size} more cells with work, ${plural(ext.stands.length, 'stand')} appended`);
         }
       }
     }
@@ -2275,7 +2276,7 @@ export class FarmTask {
     const missed = list.filter((d) => ents.has(d.id));
     for (const d of missed) this.sweepMissed.add(d.id);
     if (this.sweepMissed.size > 512) for (const id of [...this.sweepMissed]) if (!ents.has(id)) this.sweepMissed.delete(id);
-    this.log.info(`farm: sweep of ${list.length} drops: ${rows.length} row ends, then ${cells.length} cells for ${rest.length} drops left by the rows; ${walked} walked to, ${Math.round(blocks)} blocks, ${gained} items picked up, ${missed.length} drops left`);
+    this.log.info(`farm: sweep of ${plural(list.length, 'drop')}: ${rows.length} row ends, then ${plural(cells.length, 'cell')} for ${plural(rest.length, 'drop')} left by the rows; ${walked} walked to, ${Math.round(blocks)} blocks, ${gained} items picked up, ${plural(missed.length, 'drop')} left`);
     return gained;
   }
 

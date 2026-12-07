@@ -188,6 +188,14 @@ export function openBrackets(s: string): string {
 }
 
 /**
+ * Track RF4: a count with its noun, singular for one (`1 section`, `3 sections`; `many` for an irregular plural:
+ * `plural(n, 'entry', 'entries')`). A build's log said `1 sections`.
+ */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
  * `text` at most `max` long, cut after a whole word, or a whole list item (`, ` or `; `) when that loses little more,
  * with `...` and every bracket the cut left open closed: `ended #3 !farm done (harvested 120 wheat, kept 16 bread, 32
  * wheat_seeds)` at 52 is `ended #3 !farm done (harvested 120 wheat, kept...)`, never `... 120 whea`. Text that fits

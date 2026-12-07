@@ -74,7 +74,7 @@ describe('catalog: item -> strategy', () => {
 
   it('counts default per strategy and are bounded by the command', () => {
     expect(DEFAULT_COUNTS).toEqual({ gather: 16, mine: 8, hunt: 6, farm: 0 });
-    expect(lookup('oak_log')).toMatchObject({ count: 16, command: 'gather 16' });
+    expect(lookup('oak_log')).toMatchObject({ count: 16, command: 'gather 16 more' });
     expect(lookup('coal')).toMatchObject({ count: 8, command: 'mine coal_ore 8' });
     expect(lookup('beef')).toMatchObject({ count: 6, command: 'food 6' });
     expect(lookup('wheat')).toMatchObject({ count: 0, command: 'farm' });
@@ -169,7 +169,7 @@ describe('!get controller', () => {
     h.run('beef');
     h.run('string 3');
     expect(h.replies).toEqual(['getting 20 oak_log: gathering wood', 'getting 4 coal: mining coal_ore', 'getting 6 beef: hunting food mobs (any food mob counts)', 'getting 3 string: hunting spiders (counting spiders killed)']);
-    expect(h.dispatched).toEqual(['gather 20', 'mine coal_ore 4', 'food 6', 'kill spider 3']);
+    expect(h.dispatched).toEqual(['gather 20 more', 'mine coal_ore 4', 'food 6', 'kill spider 3']);
     expect(h.c.job?.process?.name).toBe('kill');
   });
 

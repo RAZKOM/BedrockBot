@@ -33,6 +33,7 @@ import { blockMining, toolOf } from '../../data/mining.ts';
 import { maxDurability, mendReserve } from '../survival/tools.ts';
 import { USES_PER_XP } from '../survival/mend.ts';
 import { checkOp, chooseBase, materialOp, renewalsLeft, unitsNeeded, UNIT_SHARE, type AnvilOp, type AnvilPiece, type Ench } from './anvil.ts';
+import { plural } from '../../chat/style.ts';
 
 /**
  * The one time model of the upkeep decision. Each value with where it was measured.
@@ -144,7 +145,6 @@ export interface UpkeepDecision {
   keep?: UpkeepOption & { save: number };
 }
 
-const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`;
 const minutes = (s: number): string => (!Number.isFinite(s) ? 'never' : s >= 90 ? `about ${Math.round(s / 60)} min` : `about ${Math.max(1, Math.round(s))} s`);
 const word = (n: string): string => n.replace(/^minecraft:/, '').replace(/_/g, ' ');
 
@@ -589,7 +589,7 @@ export function parkLine(names: readonly string[], rockets: { n: number; keep: n
   const w = piecesWords(names);
   const parts = [
     ...(names.length ? [`${w.length > 40 ? plural(names.length, 'item') : w} set aside for mending (nothing mends ${them} here; the mend chore takes ${them} back)`] : []),
-    ...(rockets && rockets.n > 0 ? [`${rockets.n} rockets over the ${rockets.keep} kept (no fireworks box)`] : []),
+    ...(rockets && rockets.n > 0 ? [`${plural(rockets.n, 'rocket')} over the ${rockets.keep} kept (no fireworks box)`] : []),
   ];
   return `upkeep: put ${parts.join(' and ')} into the home chests: ${plural(d.park.length, 'more slot')}, about ${d.rounds.toFixed(1)} fewer fetch rounds, ${minutes(d.save)} less`;
 }

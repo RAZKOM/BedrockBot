@@ -215,7 +215,9 @@ bedrock-protocol; the reconnect covers it. Measured on the Realm: decision 0004 
 
 The `!test` harness ([../runbook.md](../runbook.md) "The Realm as a test server", decision 0075):
 
-- The rights: `skills/test/ops.ts` (start_game and `update_abilities` values plus the `/testfor @s` probe). The
+- The rights: `skills/test/ops.ts` (start_game and `update_abilities` values plus the `/testfor @s` probe; only an
+  `update_abilities` that changes what the server says voids a probe that worked: the Realm resends the same
+  member/normal after every teleport while the commands work). The
   server's permission values are logged at every spawn (`[test] ops: start_game permission operator, commands
   operator, cheats on, achievements off`).
 - The commands: `skills/test/command.ts`. Every command the bot sends and its answer is in the log

@@ -360,7 +360,7 @@ export async function walkTrail(io: TrailIO, trail: Trail, goal: Vec3, opts: Got
   for (const [i, wp] of wps.entries()) {
     const goalOf: Goal = { type: 'block', p: wp };
     const from = io.position() ?? pos;
-    let r = await io.goto(goalOf, { ...legOpts, allowBreak: false, allowPlace: false, digWay: false, maxWay: climbWay(from, wp), timeoutTicks: timeout });
+    let r = await io.goto(goalOf, { ...legOpts, allowBreak: false, allowPlace: false, digWay: false, maxWay: climbWay(from, wp), timeoutTicks: timeout, retried: true }); // (a climb or a placing walk follows: Track RF4)
     res.dug += io.lastDug?.() ?? 0;
     if (!r.ok && !cut(r)) {
       res.climbs++;

@@ -31,6 +31,19 @@ plan step), so `!stop`, `!pause`, `!status` and the command's own replies work a
 old commands (`!gather`, `!mine`, `!food`, `!farm`) stay. Counts above the command's own maximum are cut to it (2304
 logs, 9216 blocks, 64 food) and the reply says so.
 
+**n more, on every route** (Track RF4, decision 0025 addendum). Each route counts what it gets from its start: the mine
+the blocks it mines, the hunt the food items gained, the farm the crops harvested. The gather alone counted the logs
+carried (`!gather N` with no chest ends once N are carried, docs/wood.md), so `!get oak_log 32` with 34 logs carried
+ended at once (`gather done: 34/32 logs`, nothing gathered). The catalog now runs `!gather N more`
+(`GatherOptions.more`: `stats.startCarried` is taken off; `GatherWoodTask.gathered()`), whose start line says `gathering
+32 logs more than the 34 I carry` and whose end line `gather done: 32/32 logs gathered, 66 carried`. The obtain job (an
+item a recipe makes, a smelt) takes the item carried at the start onto the count it is given (`ObtainController.targetsFor`
+with `carried`: `!get iron_ingot 8` with 3 carried plans 11, said `8 more iron_ingot (11 in all)`); with no count one
+carried is enough, and a kit counts what is carried. The build's `!get` steps ask for what it lacks, so they meant n more
+all along. A mine for another item than its block ends naming the item asked for (`asked`, `MineProcess.askedFor`,
+`mineLabel`: `!get cobblestone 64` ends `mine cobblestone: 64/64 done`, not `mine stone`); flint and snow keep the block
+(they count blocks dug).
+
 Defaults: 16 logs, 8 ore or blocks, 6 food, one round of a field. Plain blocks are mined like ores: with `mineSeenOnly`
 off (the default) the nearest one the bot knows, tunnelling to it under the mining safety rules (docs/mining.md). The
 farm round check (`!get wheat`) is unit-tested on fakes; there is no e2e for it.

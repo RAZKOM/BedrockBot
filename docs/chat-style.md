@@ -132,7 +132,9 @@ Add it to `SETTING_DEFS` **and to a group in `SETTING_GROUPS`** (`bot/src/chat/h
    Past the limit a reply waits (see "The reply queue"); it is not lost, but it is late. A job's progress lines get at
    most half of the window (see "Which line goes first").
 6. **Dark colours are not used** (the chat background is dark): the tones in `style.ts` are the palette.
-7. **Reuse the tones.** `cmd` aqua, `ok` green, `bad` red, `warn` yellow, `num` gold, `dim` gray, `head` gold
+7. **Counts agree with their noun**: `plural(n, 'section')` in style.ts says `1 section` and `3 sections`
+   (`plural(n, 'entry', 'entries')` for an irregular plural); never `${n} sections` (a build's log said `1 sections`).
+8. **Reuse the tones.** `cmd` aqua, `ok` green, `bad` red, `warn` yellow, `num` gold, `dim` gray, `head` gold
    bold, `sub` yellow bold, `name` purple. A new tone is a change to `CODE` in style.ts, not a literal elsewhere.
 
 ## Levels and channels

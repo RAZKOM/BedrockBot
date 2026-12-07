@@ -2,9 +2,11 @@
 // peaceful, truth pack). One afk-task bot (walking, the CLI's wiring) in its own random area:
 //   wood     an oak stand of 4 persistent trees (truth:tree), `!get 20 oak_log`: the reply names the
 //            gather process, the gather ends `gather done: N/20 logs`, truth:inv counts >= 20 logs
+//   more     Track RF4: 2 more oaks and 10 logs carried, `!get 8 oak_log`: `gathering 8 logs more than the 10 I carry`,
+//            the gather ends `gather done: N/8 logs gathered, M carried`, truth:inv counts >= 18 logs
 //   coal     4 coal ore buried 3 blocks under the floor 2 blocks from the bot (dirt above, no face
 //            open), `!get coal 4`: `getting 4 coal: mining coal_ore`, the mine process digs down to
-//            them (mineSeenOnly off, the default) and ends `mine coal_ore: 4/4 done`, truth: 4 coal
+//            them (mineSeenOnly off, the default) and ends `mine coal: 4/4 done` (the item asked for), truth: 4 coal
 //   unknown  `!get dragon_egg`: `get: I do not know how to get dragon_egg; I can get: ...`, no process started (bread
 //            was the case until craftable items went to the obtain job)
 // Env: GET_BDS_HOST / GET_BDS_PORT / GET_BDS_CONTAINER (get-truth.ts), GET_VERBOSE=1.
@@ -66,6 +68,31 @@ describe.skipIf(!E2E)('@bds get: one front door (Track AD)', () => {
     expect(counts.oak_log ?? 0).toBeGreaterThanOrEqual(20);
   }, 300_000);
 
+  it('!get 8 oak_log with 10 logs carried gathers 8 more (Track RF4: before, it ended at once with none gathered)', async () => {
+    const b = bot!;
+    await teleport(b, home);
+    await b.truth.ok('clear', [b.name]);
+    await b.truth.ok('give', [b.name, 'iron_axe', 1]);
+    await b.truth.ok('give', [b.name, 'oak_log', 10]);
+    await until(async () => (((await b.truth.counts(b.name)).oak_log ?? 0) === 10 ? true : undefined), 10_000, '10 logs carried', 250);
+    let logs = 0;
+    for (const t of [{ x: area.x + 6, z: area.z - 4 }, { x: area.x + 6, z: area.z + 4 }]) {
+      const r = await truthLoaded<{ logs: number[][] }>(b.truth, 'tree', [t.x, F, t.z, 6, 'oak', 1]);
+      logs += r.logs.length;
+    }
+    await sleep(1000);
+    const from = b.said.length;
+    const t0 = Date.now();
+    await b.command('!get 8 oak_log');
+    const end = await b.reply((s) => s.startsWith('gather '), from, 240_000);
+    const ms = Date.now() - t0;
+    const counts = await b.truth.counts(b.name);
+    notes.push(`more: ${logs} logs planted in 2 trees, 10 carried; replies: ${b.said.slice(from).join(' | ')}; ${(ms / 1000).toFixed(1)} s; inventory ${JSON.stringify(counts)}`);
+    expect(b.said.slice(from)).toContain('gathering 8 logs more than the 10 I carry (no chest: keeping them)');
+    expect(end).toMatch(/^gather done: \d+\/8 logs gathered, \d+ carried$/);
+    expect(counts.oak_log ?? 0).toBeGreaterThanOrEqual(18);
+  }, 300_000);
+
   it('!get coal 4 mines 4 coal ore buried 3 blocks under the floor', async () => {
     const b = bot!;
     await teleport(b, home);
@@ -94,7 +121,7 @@ describe.skipIf(!E2E)('@bds get: one front door (Track AD)', () => {
     }, 30_000, 'coal in the inventory', 500);
     const left = await Promise.all(ores.map(async (p) => String((await truthLoaded<{ typeId: string }>(b.truth, 'block', [p.x, p.y, p.z])).typeId).replace('minecraft:', '')));
     notes.push(`coal: replies ${b.said.slice(from).join(' | ')}; ${(ms / 1000).toFixed(1)} s; inventory ${JSON.stringify(counts)}; ores now ${left.join(',')}`);
-    expect(end).toBe('mine coal_ore: 4/4 done');
+    expect(end).toBe('mine coal: 4/4 done'); // Track RF4: the item asked for
     expect(counts.coal ?? 0).toBe(4);
     expect(left.every((n) => n !== 'coal_ore')).toBe(true);
   }, 300_000);

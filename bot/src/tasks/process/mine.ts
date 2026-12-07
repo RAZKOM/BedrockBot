@@ -52,7 +52,12 @@ export function mineExtras(task: Pick<MineTask, 'stats'>): string {
 export function mineEnd(task: MineTask, state: MineState = task.state, want = task.opts?.count ?? 1, block = task.opts?.block ?? '?'): JobResult {
   const name = task.quotas[0]?.label === 'ores' ? 'ores' : ([...task.names][0] ?? block);
   const short = state === 'done' ? '' : `${mineShort(state, name, task.lastError, branchSkipOf(task))}${mineExtras(task)}`;
-  return counted(minedCount(task), want, short, name); // a kind whose drops a pillar places: the items the job holds
+  return counted(minedCount(task), want, short, mineLabel(task) ?? name); // a kind whose drops a pillar places: the items the job holds
+}
+
+/** Track RF4: the item a one-kind mine was asked for by `!get` (`cobblestone` for `!get cobblestone`), if any. */
+export function mineLabel(task: Pick<MineTask, 'opts' | 'quotas'>): string | undefined {
+  return task.quotas.length <= 1 ? task.opts?.label : undefined;
 }
 
 export class MineProcess extends BaseProcess {
@@ -79,6 +84,12 @@ export class MineProcess extends BaseProcess {
 
   get priority(): number {
     return PRIORITY.user;
+  }
+
+  /** Track RF4: the item `!get` asked for (its end line and result name it, not the block mined for it). */
+  askedFor(label: string): void {
+    this.opts.label = label;
+    if (this.started && this.task.opts) this.task.opts.label = label;
   }
 
   protected run(): void {

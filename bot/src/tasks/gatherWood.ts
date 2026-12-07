@@ -31,6 +31,7 @@ import { Hotbar } from '../world/hotbar.ts';
 import type { EntityInfo, ItemStack } from '../world/types.ts';
 import type { RunningTask, TaskContext, TaskDefinition } from './base.ts';
 import { isWoodDrop, sweepItems } from '../skills/collect/sweep.ts';
+import { plural } from '../chat/style.ts';
 
 export type GatherState =
   | 'idle'
@@ -50,6 +51,11 @@ export interface GatherOptions {
   target: number;
   /** Chest position (block). Without one the task stops once it carries `target` logs. */
   chest?: Vec3;
+  /**
+   * Track RF4: without a chest, `target` logs more than were carried at the start (`!gather 32 more`, what `!get` runs),
+   * not a total carried. With a chest the logs put in are counted anyway.
+   */
+  more?: boolean;
   /** Centre of the tree search. Default: the chest, else the bot's position at start. */
   origin?: Vec3;
   /** Tree search radius around the origin. Default 48. */
@@ -86,6 +92,8 @@ export interface GatherStats {
   deposited: number;
   /** Logs a trip home put into the home chests (no chest of its own): they count toward the target. */
   storedHome: number;
+  /** Track RF4: logs carried at the start of a `more` run without a chest (not counted toward its target). */
+  startCarried: number;
   logsBroken: number;
   treesFelled: number;
   treesFailed: number;
@@ -129,6 +137,14 @@ export function noTreesLine(radius: number, left: { base: number; baseRadius: nu
   if (left.base <= 0) return `no trees within ${radius} blocks`;
   const n = left.base === 1 ? 'the 1 tree' : `the ${left.base} trees`;
   return `no trees within ${radius} blocks outside the base: ${n} near ${left.base === 1 ? 'stands' : 'stand'} within ${left.baseRadius} blocks of home, where I fell none (!set protectRadius makes the base smaller, or send me further out)`;
+}
+
+/** Track RF4: a run shorter than this gives no rate (a 0 s run said `122400000/h`). */
+export const RATE_MIN_S = 10;
+
+/** Track RF4: `n` an hour over `seconds`, or undefined for a run under RATE_MIN_S. */
+export function perHour(n: number, seconds: number): number | undefined {
+  return Number.isFinite(seconds) && seconds >= RATE_MIN_S ? Math.round((n / seconds) * 3600) : undefined;
 }
 
 /** Logs (any kind) carried in the player inventory. */
@@ -194,6 +210,7 @@ export class GatherWoodTask {
     this.opts = opts;
     Object.assign(this.stats, newStats());
     this.stats.startedAt = this.now();
+    this.stats.startCarried = opts.more && !opts.chest ? logsIn(this.d.inventory.slots) : 0;
     this.c0 = this.d.corrections();
     this.treeFails.clear();
     this.missed.clear();
@@ -252,7 +269,7 @@ export class GatherWoodTask {
       chest: this.opts?.chest ?? null,
       carried: logsIn(this.d.inventory.slots),
       elapsedS: +elapsedS.toFixed(1),
-      logsPerHour: elapsedS > 0 ? Math.round((s.deposited / elapsedS) * 3600) : 0,
+      logsPerHour: perHour(this.gathered(), elapsedS) ?? 0,
       lastError: this.lastError ?? null,
       ...s,
     };
@@ -272,6 +289,15 @@ export class GatherWoodTask {
     };
   }
 
+  /**
+   * Track RF4: the logs this run got: put into the chest, or (no chest) carried now and stored by its trips home, less
+   * what was carried at the start of a `more` run. A run with no chest that ended short used to say `0 logs deposited`.
+   */
+  gathered(): number {
+    if (this.opts?.chest) return this.stats.deposited;
+    return Math.max(0, logsIn(this.d.inventory.slots) + this.stats.storedHome - this.stats.startCarried);
+  }
+
   // ---- the loop ----------------------------------------------------------------------------------
 
   private end(gen: number, state: GatherState): GatherState {
@@ -280,8 +306,10 @@ export class GatherWoodTask {
     this.stats.finishedAt = this.now();
     this.stats.corrections = this.d.corrections() - this.c0;
     const s = this.status();
+    const rate = perHour(this.gathered(), Number(s.elapsedS));
+    const got = this.opts?.chest ? `${this.stats.deposited} logs deposited` : `${this.gathered()} logs gathered, ${String(s.carried)} carried`;
     this.log.info(
-      `gather: ${state} after ${String(s.elapsedS)} s: ${this.stats.deposited} logs deposited (${String(s.logsPerHour)}/h), ${this.stats.logsBroken} broken, ` +
+      `gather: ${state} after ${String(s.elapsedS)} s: ${got}${rate === undefined ? '' : ` (${rate}/h)`}, ${this.stats.logsBroken} broken, ` +
         `${this.stats.treesFelled} trees, ${this.stats.trips} trips, ${this.stats.corrections} corrections, ${this.stats.deaths} deaths${this.lastError ? ` (${this.lastError})` : ''}`,
     );
     for (const fn of [...this.doneFns]) fn(state);
@@ -319,8 +347,8 @@ export class GatherWoodTask {
       this.origin ??= this.d.position();
       const carried = logsIn(this.d.inventory.slots);
       const need = o.target - this.stats.deposited;
-      if (!o.chest && carried + this.stats.storedHome >= o.target) {
-        this.stats.deposited = carried + this.stats.storedHome;
+      if (!o.chest && carried + this.stats.storedHome - this.stats.startCarried >= o.target) {
+        this.stats.deposited = carried + this.stats.storedHome - this.stats.startCarried;
         return this.end(gen, 'done');
       }
       if (o.chest && need <= 0) return this.end(gen, 'done');
@@ -406,7 +434,7 @@ export class GatherWoodTask {
       else if (f.reason !== 'interrupted' && f.reason !== 'hostile_near') {
         this.stats.treesFailed++;
         this.treeFails.set(key(tree.base), (this.treeFails.get(key(tree.base)) ?? 0) + 1);
-        this.log.warn(`gather: tree at ${key(tree.base)}: ${f.reason ?? 'failed'} (${f.left.length} logs left)`);
+        this.log.warn(`gather: tree at ${key(tree.base)}: ${f.reason ?? 'failed'} (${plural(f.left.length, 'log')} left)`);
       }
       if (this.paused) continue;
 
@@ -457,7 +485,7 @@ export class GatherWoodTask {
     const members = cluster.logs.slice(0, 8).map((p) => ({ type: 'near' as const, p: { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }, r: 4 }));
     const c = cluster.center;
     this.log.info(
-      `gather: no tree within ${o.searchRadius ?? 48} blocks; walking to a forest of ${cluster.logs.length} logs (${cluster.cached} remembered) ` +
+      `gather: no tree within ${o.searchRadius ?? 48} blocks; walking to a forest of ${plural(cluster.logs.length, 'log')} (${cluster.cached} remembered) ` +
         `at ${Math.round(c.x)} ${Math.round(c.y)} ${Math.round(c.z)}, ${cluster.distance.toFixed(0)} blocks away`,
     );
     this.state = 'find';
@@ -478,7 +506,7 @@ export class GatherWoodTask {
     this.stats.forestsBlacklisted++;
     for (const p of cluster.logs) this.forests?.blacklist?.(p, why);
     const c = cluster.center;
-    this.log.warn(`gather: forest at ${Math.round(c.x)} ${Math.round(c.y)} ${Math.round(c.z)} (${cluster.logs.length} logs) blacklisted: ${why}`);
+    this.log.warn(`gather: forest at ${Math.round(c.x)} ${Math.round(c.y)} ${Math.round(c.z)} (${plural(cluster.logs.length, 'log')}) blacklisted: ${why}`);
   }
 
   /** goto chest -> open -> deposit logs -> close. */
@@ -523,6 +551,7 @@ function newStats(): GatherStats {
     finishedAt: undefined,
     deposited: 0,
     storedHome: 0,
+    startCarried: 0,
     logsBroken: 0,
     treesFelled: 0,
     treesFailed: 0,
@@ -639,9 +668,9 @@ export const gatherTask: TaskDefinition = {
       await mob.loop.waitTicks(10);
       if (!signal.aborted) gather.resume();
     });
-    const begin = (n: number, at: Vec3 | undefined) => {
+    const begin = (n: number, at: Vec3 | undefined, more = false) => {
       if (at) chest = at;
-      void gather.start({ target: n, chest, searchRadius: radius, allowDig });
+      void gather.start({ target: n, chest, searchRadius: radius, allowDig, ...(more ? { more } : {}) });
     };
     if (exitWhenDone) {
       gather.onDone((s) => {
@@ -656,15 +685,15 @@ export const gatherTask: TaskDefinition = {
       });
     }
     registerGatherCommands(ctx.chat, {
-      start: (n, at) => {
+      start: (n, at, more) => {
         const c = at ?? chest;
-        begin(n, at);
-        return `gathering ${n} logs${c ? ` into the chest at ${c.x} ${c.y} ${c.z}` : ' (no chest: keeping them)'}`;
+        begin(n, at, more);
+        return `gathering ${plural(n, 'log')}${c ? ` into the chest at ${c.x} ${c.y} ${c.z}` : ' (no chest: keeping them)'}`;
       },
       stop: () => {
         const was = gather.running;
         gather.stop();
-        return was ? `stopped (${gather.stats.deposited} logs deposited)` : 'not gathering';
+        return was ? `stopped (${gather.gathered()} logs ${gather.opts?.chest ? 'deposited' : 'gathered'})` : 'not gathering';
       },
       status: () => {
         const s = gather.status();

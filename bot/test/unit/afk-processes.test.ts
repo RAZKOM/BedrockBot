@@ -135,7 +135,7 @@ describe('afk processes', () => {
     const g = gatherFake();
     const said: string[] = [];
     const ag = new AfkGather({ deps: g.deps, processes: s.pm, log: silentLogger, say: (m) => said.push(m) });
-    expect(ag.start(1, undefined)).toBe('gathering 1 logs (no chest: keeping them)');
+    expect(ag.start(1, undefined)).toBe('gathering 1 log (no chest: keeping them)');
     await tick();
     expect(g.calls).toEqual(['cancel', 'fell']);
     expect(s.pve.behaviour()).toBe('gathering 0/1 logs');

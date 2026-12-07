@@ -464,7 +464,7 @@ function registerAfkGather(d: CommandDeps): void {
     });
     return;
   }
-  registerGatherCommands(d.chat, { start: (n, at) => g.start(n, at), stop: () => g.stop(), status: () => g.status() });
+  registerGatherCommands(d.chat, { start: (n, at, more) => g.start(n, at, more), stop: () => g.stop(), status: () => g.status() });
 }
 
 function fmt(p: Vec3 | undefined): string {

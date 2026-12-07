@@ -341,7 +341,7 @@ describe('the job (TradeJobRunner on a fake world)', () => {
   it('!trades near reads each villager in view, remembers its offers and where it stands; !trades lists them with the age', async () => {
     const f = host();
     const { o, r } = await go(f.h, { kind: 'read', radius: 24 });
-    expect(o.line).toBe('trades: read 1 of 1 villagers near me: !trades lists what they trade');
+    expect(o.line).toBe('trades: read 1 of 1 villager near me: !trades lists what they trade');
     expect(r).toMatchObject({ state: 'done', got: 1, wanted: 1 });
     expect(f.log).toEqual(['close']); // within reach: no walk
     const rec = f.book.get('-7')!;
@@ -355,7 +355,7 @@ describe('the job (TradeJobRunner on a fake world)', () => {
     expect(why).toBe('no way of 40 blocks or less gets there: clear a way to it, or bring me closer');
     const f = host({ villagers: [{ id: '-7', runtimeId: 7n, feet: { x: 8, y: 64, z: 0 } }], walkFails: why });
     const { o } = await go(f.h, { kind: 'read', radius: 24 });
-    expect(o.line).toBe('trades: read 0 of 1 villagers near me; 1 did not trade (no way of 40 blocks or less gets there: clear a way to it, or bring me closer): !trades lists what they trade');
+    expect(o.line).toBe('trades: read 0 of 1 villager near me; 1 did not trade (no way of 40 blocks or less gets there: clear a way to it, or bring me closer): !trades lists what they trade');
   });
 
   it('a buy: done, with the emeralds carried; the uses kept in the book', async () => {

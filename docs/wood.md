@@ -8,6 +8,7 @@ too, from a pillar it builds and removes again.
 | Command | What it does |
 |---|---|
 | `!gather <n>` | fells trees until it has n logs (1 to 100 000), e.g. `!gather 16`; logs go into the configured chest, or the bot keeps them |
+| `!gather <n> more` | fells trees until it has n logs more than it carries now (what `!get` runs): with 34 carried, `!gather 32 more` gathers 32 and ends with 66 |
 | `!gather <n> x y z` | the same, into the chest at x y z (that chest stays the one for later runs) |
 | `!gather` or `!gather status` | what it is doing |
 | `!gather stop` | stops it (`!stop` does too) |
@@ -26,8 +27,11 @@ gathering 16 logs into the chest at 0 -60 0
 gather done: 16/16 logs
 ```
 
-Without a chest: `gathering 16 logs (no chest: keeping them)`. `!gather stop` answers `stopped (12 logs deposited)`, or
-`not gathering`. `!status` shows the job and its progress (`gathering 9/16 logs`).
+Without a chest: `gathering 16 logs (no chest: keeping them)`; `!gather 32 more` with 34 carried: `gathering 32 logs
+more than the 34 I carry (no chest: keeping them)`, then `gather done: 32/32 logs gathered, 66 carried`. A plain
+`!gather 16` with 16 or more carried ends at once. `!gather stop` answers `stopped (12 logs deposited)` (into a chest)
+or `stopped (12 logs gathered)`, or `not gathering`. The log's end line gives a rate (`(2354/h)`) only for a run of
+10 s or more. `!status` shows the job and its progress (`gathering 9/16 logs`).
 
 ## How it fells a tree
 

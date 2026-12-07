@@ -10,11 +10,22 @@ import { GatherWoodTask, logsIn, type GatherDeps, type GatherOptions, type Gathe
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
 import { counted, failed, type JobResult } from './result.ts';
+import { plural } from '../../chat/style.ts';
 
 /** Decision 0150: how a gather ended (`got` the logs deposited or carried). */
 export function gatherResult(s: GatherState, got: number, want: number, err: string | undefined): JobResult {
   if (s === 'dead') return failed('the bot died while gathering: run it again', { got, wanted: want });
   return counted(got, want, err ?? 'no more trees found near: walk to a forest, then run it again', 'logs');
+}
+
+/**
+ * Track RF4: the gather's end line. Into a chest: `gather done: 16/16 logs`; a total carried (`!gather N`): `gather done:
+ * 24/20 logs`; N more (`!gather N more`, `!get`): `gather done: 32/32 logs gathered, 66 carried` (a `!get oak_log 32` with
+ * 34 logs carried ended at once `gather done: 34/32 logs`, nothing gathered).
+ */
+export function gatherEndLine(s: GatherState, got: number, n: number, o: { chest: boolean; more: boolean; carried: number; why?: string | undefined }): string {
+  const what = o.more ? `logs gathered, ${o.carried} carried` : 'logs';
+  return `gather ${s}: ${got}/${n} ${what}${o.why ? ` (${o.why})` : ''}`;
 }
 
 export class GatherProcess extends BaseProcess {
@@ -74,9 +85,9 @@ export class GatherProcess extends BaseProcess {
     this.resolve('stopped');
   }
 
-  /** Logs gathered so far: deposited (chest) or carried (no chest). */
+  /** Logs gathered so far: deposited (chest) or carried (no chest; a `more` run less what it carried at its start). */
   progress(): number {
-    return this.opts.chest ? this.task.stats.deposited : Number(this.task.status().carried) + this.task.stats.storedHome;
+    return this.opts.chest ? this.task.stats.deposited : Math.max(0, Number(this.task.status().carried) + this.task.stats.storedHome - this.task.stats.startCarried);
   }
 
   behaviour(): string {
@@ -122,24 +133,30 @@ export class AfkGather {
     this.task = new GatherWoodTask({ ...o.deps, log: o.log });
   }
 
-  /** `!gather N [x y z]` (also `--chest` with `tasks.afk.targetLogs`). Returns the reply. */
-  start(n: number, at: Vec3 | undefined): string {
+  /**
+   * `!gather N [x y z]` (also `--chest` with `tasks.afk.targetLogs`); `more` (`!gather N more`, what `!get` runs): N logs
+   * more than are carried now. Returns the reply.
+   */
+  start(n: number, at: Vec3 | undefined, more = false): string {
     if (at) this.chest = at;
     const chest = this.chest;
-    const p = new GatherProcess(this.task, { target: n, ...(chest ? { chest } : {}), searchRadius: this.o.searchRadius ?? 48 });
+    const p = new GatherProcess(this.task, { target: n, ...(chest ? { chest } : {}), ...(more && !chest ? { more } : {}), searchRadius: this.o.searchRadius ?? 48 });
     this.current = p;
     this.o.processes.add(p);
+    const had = more && !chest ? logsIn(this.o.deps.inventory.slots) : 0;
     void p.result.then((s) => {
-      if (s !== 'stopped') atLevel('quiet', () => this.o.say?.(`gather ${s}: ${this.task.stats.deposited || logsIn(this.o.deps.inventory.slots)}/${n} logs${this.task.lastError ? ` (${this.task.lastError})` : ''}`)); // the end line (chat/levels.ts)
+      if (s !== 'stopped') atLevel('quiet', () => this.o.say?.(gatherEndLine(s, chest ? this.task.stats.deposited : p.progress(), n, { chest: !!chest, more: more && !chest, carried: logsIn(this.o.deps.inventory.slots), why: this.task.lastError }))); // the end line (chat/levels.ts)
     });
-    return `gathering ${n} logs${chest ? ` into the chest at ${chest.x} ${chest.y} ${chest.z}` : ' (no chest: keeping them)'}`;
+    if (chest) return `gathering ${plural(n, 'log')} into the chest at ${chest.x} ${chest.y} ${chest.z}`;
+    return more && had > 0 ? `gathering ${plural(n, 'log')} more than the ${had} I carry (no chest: keeping them)` : `gathering ${plural(n, 'log')} (no chest: keeping them)`;
   }
 
   stop(): string {
     const p = this.current;
     if (!p || p.done) return 'not gathering';
+    const got = p.progress();
     this.o.processes.stop(p, 'stopped');
-    return `stopped (${this.task.stats.deposited} logs deposited)`;
+    return `stopped (${got} logs ${p.opts.chest ? 'deposited' : 'gathered'})`;
   }
 
   status(): string {

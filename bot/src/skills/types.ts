@@ -27,6 +27,11 @@ export type SkillResult =
     };
 
 export interface GotoOptions {
+  /**
+   * Track RF4: the caller tries again another way (a pillar, a staircase) when this goto finds none: its `unreachable
+   * without a segment` line is a step of the log (info), not a WARN. Default false.
+   */
+  retried?: boolean;
   /** Give up with 'timeout' after this many ticks. Default 6000 (5 min). */
   timeoutTicks?: number;
   /** Re-plan from the corrected position after a server correction. Default true. */

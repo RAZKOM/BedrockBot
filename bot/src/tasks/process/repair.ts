@@ -376,24 +376,52 @@ export interface AnvilChoice {
  * (the loaded world, or the world cache's marks of columns not loaded), else one seen or remembered within ANVIL_SEEN of
  * the bot. `homeFirst` (the means are at home and the bot goes there): the one by home before the one here.
  */
-export function findAnvil(d: Pick<RepairDeps, 'anvils' | 'position' | 'home'>, o: { homeFirst?: boolean; seen?: boolean } = {}): AnvilChoice | undefined {
+export function findAnvil(d: Pick<RepairDeps, 'anvils' | 'position' | 'home'> & { settings?: Pick<RuntimeSettings, 'get'> | undefined }, o: { homeFirst?: boolean; seen?: boolean } = {}): AnvilChoice | undefined {
   const me = d.position();
   const home = d.home();
   const at = (p: Vec3 | undefined, where: AnvilChoice['where']): AnvilChoice | undefined => (p ? { at: p, where, distance: Math.hypot(p.x + 0.5 - me.x, p.y - me.y, p.z + 0.5 - me.z) } : undefined);
   const here = (): AnvilChoice | undefined => at(d.anvils(me, ANVIL_NEAR)[0], 'here');
-  const byHome = (): AnvilChoice | undefined => (home ? at(d.anvils({ x: home.x + 0.5, y: home.y, z: home.z + 0.5 }, ANVIL_NEAR)[0], 'home') : undefined);
+  const byHome = (): AnvilChoice | undefined => (home ? at(homeAnvil(d, home), 'home') : undefined);
   const first = o.homeFirst ? (byHome() ?? here()) : (here() ?? byHome());
   return first ?? (o.seen === false ? undefined : at(d.anvils(me, ANVIL_SEEN)[0], 'seen'));
 }
 
+/** Track RF4: an anvil this far above or below home's floor still counts as by home (blocks). */
+export const ANVIL_HOME_RISE = 16;
+
+/** Track RF4: how far from home's centre (flat) an anvil counts as by home: the home chest radius, at least ANVIL_NEAR. */
+export function anvilHomeRadius(d: { settings?: Pick<RuntimeSettings, 'get'> | undefined }): number {
+  const r = Number(d.settings?.get('homeChestRadius'));
+  return Math.max(ANVIL_NEAR, Number.isFinite(r) ? r : 0);
+}
+
+/**
+ * Track RF4: the anvil by home: the nearest within anvilHomeRadius of home's centre measured flat, and within
+ * ANVIL_HOME_RISE of its floor, in the loaded world or among the world cache's marks (`anvils` gives both). On the Realm
+ * the anvil 23.4 blocks from home's centre flat was 24.5 away counting the height, and from 9 600 blocks off `!repair
+ * status` said `no anvil within 24 blocks of me or of home` (near home it was found from the bot, not from home).
+ */
+export function homeAnvil(d: Pick<RepairDeps, 'anvils'> & { settings?: Pick<RuntimeSettings, 'get'> | undefined }, home: Vec3): Vec3 | undefined {
+  const c = { x: home.x + 0.5, y: home.y, z: home.z + 0.5 };
+  const r = anvilHomeRadius(d);
+  const flat = (p: Vec3): number => Math.hypot(p.x + 0.5 - c.x, p.z + 0.5 - c.z);
+  const ok = d.anvils(c, Math.hypot(r, ANVIL_HOME_RISE) + 1).filter((p) => flat(p) <= r && Math.abs(p.y - c.y) <= ANVIL_HOME_RISE);
+  return ok.sort((a, b) => flat(a) - flat(b))[0];
+}
+
+/** Track RF4: `no anvil within 24 blocks of me or of home` (with a home chest radius past 24: `... or 32 of home`). */
+function noAnvilNear(homeR: number): string {
+  return `no anvil within ${ANVIL_NEAR} blocks of me or ${homeR === ANVIL_NEAR ? '' : `${homeR} `}of home`;
+}
+
 /** Track K10: the refusal when no anvil is known (`no anvil within 24 blocks of me or of home, nor one I remember within 48 blocks (I never place one)`). */
-export function noAnvilWhy(home: boolean): string {
-  return home ? `no anvil within ${ANVIL_NEAR} blocks of me or of home, nor one I remember within ${ANVIL_SEEN} blocks (I never place one)` : `no anvil within ${ANVIL_SEEN} blocks that I know of (I never place one)`;
+export function noAnvilWhy(home: boolean, homeR = ANVIL_NEAR): string {
+  return home ? `${noAnvilNear(homeR)}, nor one I remember within ${ANVIL_SEEN} blocks (I never place one)` : `no anvil within ${ANVIL_SEEN} blocks that I know of (I never place one)`;
 }
 
 const fmtCell = (p: Vec3): string => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
-/** The chore's reason with no anvil it would walk to. */
-const NO_ANVIL_CHORE = `no anvil within ${ANVIL_NEAR} blocks of me or of home`;
+/** The chore's reason with no anvil it would walk to (`no anvil within 24 blocks of me or of home`). */
+const noAnvilChore = (d: { settings?: Pick<RuntimeSettings, 'get'> | undefined }): string => noAnvilNear(anvilHomeRadius(d));
 
 /** One pass (see the file comment). */
 export class RepairJob {
@@ -535,8 +563,8 @@ export class RepairJob {
     const meansWord = needHome ? `${fromHome} ${matWord}${fromHome === 1 ? '' : 's'} in the chests at home` : '';
     if (!choice) {
       // home not in sight: the anvil there is not known first-hand; the trip shows it (the means there too)
-      if (trip && d.loaded && !d.loaded(home, ANVIL_NEAR)) return toHome(`${meansWord ? `${meansWord}, and ` : ''}an anvil looked for by home (home is out of sight)`);
-      return end(noAnvilWhy(!!home));
+      if (trip && d.loaded && !d.loaded(home, anvilHomeRadius(d))) return toHome(`${meansWord ? `${meansWord}, and ` : ''}an anvil looked for by home (home is out of sight)`);
+      return end(noAnvilWhy(!!home, anvilHomeRadius(d)));
     }
     const anvil = choice.at;
     // (a seen one is within ANVIL_SEEN of the block centre; an anvil the caller chose, the upkeep's, was priced by it)
@@ -784,8 +812,8 @@ export class RepairChore extends BaseProcess {
       if (!m.renew) return { why: `the elytra has Mending and mending it by experience is quicker here (${m.why})` };
     }
     if (!anvil || anvil.distance > ANVIL_WALK + 2) {
-      const ask = p.ok ? `an anvil within ${ANVIL_NEAR} blocks of home would let me renew the elytra (${p.op.units} phantom membrane${p.op.units === 1 ? '' : 's'}, ${p.op.cost} level${p.op.cost === 1 ? '' : 's'}) and fly the trips I walk now` : undefined;
-      return { why: NO_ANVIL_CHORE, ...(ask ? { ask } : {}) };
+      const ask = p.ok ? `an anvil within ${anvilHomeRadius(d)} blocks of home would let me renew the elytra (${p.op.units} phantom membrane${p.op.units === 1 ? '' : 's'}, ${p.op.cost} level${p.op.cost === 1 ? '' : 's'}) and fly the trips I walk now` : undefined;
+      return { why: noAnvilChore(d), ...(ask ? { ask } : {}) };
     }
     return p.ok ? {} : { why: p.why };
   }
@@ -821,7 +849,7 @@ export class RepairChore extends BaseProcess {
         this.asked = true;
         d.log?.info(`repair chore: ${look.ask}`);
         d.say?.(look.ask);
-      } else if (!look.ask && why !== NO_ANVIL_CHORE) this.asked = false;
+      } else if (!look.ask && why !== noAnvilChore(d)) this.asked = false;
       return false;
     }
     this.asked = false;
@@ -992,7 +1020,7 @@ export class RepairController {
     if (!d.settings.get('autoRepair')) return out;
     const tw = d.settings.get('toolWearLimit');
     const mendAt = d.settings.get('mendAt');
-    const anvilAt = (): Vec3 | undefined => d.anvils(d.position(), ANVIL_NEAR)[0] ?? (use.home ? d.anvils(use.home, ANVIL_NEAR)[0] : undefined);
+    const anvilAt = (): Vec3 | undefined => d.anvils(d.position(), ANVIL_NEAR)[0] ?? (use.home ? homeAnvil(d, use.home) : undefined);
     const near = (): { distance: number } | undefined => {
       const a = anvilAt();
       const p = d.position();
@@ -1202,7 +1230,7 @@ export class RepairController {
     } else parts.push('no elytra at hand');
     parts.push(`phantom membranes ${mats.loose} carried${mats.boxes ? `, ${mats.boxes} boxed` : ''}${mats.home ? `, ${mats.home} at home` : ''}`);
     parts.push(`level ${lv ?? '?'}`);
-    parts.push(anvil ? `anvil at ${fmtCell(anvil.at)}${anvil.where === 'home' ? ' by home' : ''}${anvil.distance > ANVIL_WALK + 2 ? ` (${Math.round(anvil.distance)} blocks away: !repair goes home first)` : ''}` : NO_ANVIL_CHORE);
+    parts.push(anvil ? `anvil at ${fmtCell(anvil.at)}${anvil.where === 'home' ? ' by home' : ''}${anvil.distance > ANVIL_WALK + 2 ? ` (${Math.round(anvil.distance)} blocks away: !repair goes home first)` : ''}` : noAnvilChore(this.d));
     const ch = this.chore;
     const waitS = Math.max(0, Math.ceil((ch.nextTry - this.now()) / 1000));
     parts.push(`autoRepair ${this.d.settings.get('autoRepair') ? 'on' : 'off'}${ch.running ? ', running' : waitS > 0 ? `, next look in ${waitS} s` : ''}${ch.lastWhy ? ` (${ch.lastWhy})` : ''}`);

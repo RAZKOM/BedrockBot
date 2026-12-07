@@ -11,6 +11,7 @@ import type { Connection } from '../connection/connection.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { isOwner, senderOf, type Chat } from './chat.ts';
 import { whisperOwners } from './commands.ts';
+import { plural } from './style.ts';
 
 let pkgVersion: string | undefined;
 
@@ -88,7 +89,7 @@ export function attachWelcome(o: WelcomeOptions): () => void {
     } catch (e) {
       log.warn(`welcome: could not store lastWelcomed: ${e instanceof Error ? e.message : String(e)}`);
     }
-    log.info(`welcome: whispered ${name} the ${version} welcome (${lines.length} lines)`);
+    log.info(`welcome: whispered ${name} the ${version} welcome (${plural(lines.length, 'line')})`);
   };
 
   const offLine = o.chat.onLine((line) => {

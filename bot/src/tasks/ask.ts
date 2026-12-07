@@ -17,6 +17,7 @@
 import { events, type EventBus } from '../events/bus.ts';
 import { clipText, durationText } from '../events/registry.ts';
 import { silentLogger, type Logger } from '../log.ts';
+import { plural } from '../chat/style.ts';
 
 export interface AskChoice {
   /** The word `!answer` takes (`retry`); lower case, no spaces. */
@@ -264,7 +265,7 @@ export class AskBox {
       if (!target) return `ask: no question #${a[0]} waits${list.length ? ` (open: ${list.map((v) => `#${v.id}`).join(', ')})` : ''}`;
     } else {
       if (!list.length) return 'ask: no question waits';
-      if (list.length > 1) return `ask: ${list.length} questions wait (${list.map((v) => `#${v.id}`).join(', ')}): ${this.pre}answer <id> <choice>`;
+      if (list.length > 1) return `ask: ${plural(list.length, 'question')} wait (${list.map((v) => `#${v.id}`).join(', ')}): ${this.pre}answer <id> <choice>`;
       target = this.open.get(list[0]!.id);
       choiceWord = a[0];
     }
