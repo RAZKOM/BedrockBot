@@ -8,6 +8,7 @@ import { isShulkerBox, shulkerContents, shulkerSlotsUsed } from '../../skills/co
 import { armourScore, armourSlotOf } from '../../skills/survival/armour.ts';
 import { foodInfo } from '../../skills/survival/eat.ts';
 import { maxDurability } from '../../skills/survival/tools.ts';
+import { renewalsLeft } from '../../skills/items/anvil.ts';
 import type { ItemStack } from '../../world/types.ts';
 
 /** Glyphs the page has (page.ts GLYPHS); `item` is the plain coloured tile. The list lives in shared.ts (decision 0061: the page's modules read it too). */
@@ -26,8 +27,8 @@ export interface PanelItem {
   colour: string;
   /** 2 to 3 letters (`ISw`, `Co`, `USB`). */
   abbr: string;
-  /** Tools, weapons, armour: uses left, the maximum, percent left (0..100, rounded). */
-  dur?: { left: number; max: number; pct: number };
+  /** Tools, weapons, armour: uses left, the maximum, percent left (0..100, rounded); Track K11: the anvil renewals left of a piece renewed before. */
+  dur?: { left: number; max: number; pct: number; renewals?: number };
   /** Shulker boxes: `known` false when the raw item is not there (changed locally since the server sent it). */
   box?: { known: boolean; stacks: number; items: [string, number][]; more: number };
 }
@@ -152,11 +153,11 @@ export function itemAbbr(name: string): string {
 }
 
 /** Uses left, maximum and percent for an item with durability (undefined: none). */
-export function durabilityOf(item: Pick<ItemStack, 'name' | 'damage'>): PanelItem['dur'] {
+export function durabilityOf(item: Pick<ItemStack, 'name' | 'damage' | 'repairCost'>): PanelItem['dur'] {
   const max = maxDurability(item.name);
   if (max === undefined) return undefined;
   const left = Math.max(0, Math.min(max, max - (item.damage ?? 0)));
-  return { left, max, pct: Math.round((left / max) * 100) };
+  return { left, max, pct: Math.round((left / max) * 100), ...(item.repairCost && item.repairCost > 0 ? { renewals: renewalsLeft(item.repairCost) } : {}) };
 }
 
 /** A shulker box's contents from its raw wire item (NBT `Items`), biggest kinds first. */

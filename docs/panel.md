@@ -320,7 +320,8 @@ else a colour from an FNV-1a hash of the name, so the same item has the same col
 2 to 3 letter abbreviation in the corner (`Co` cobblestone, `ISw` iron sword, `USB` undyed shulker
 box), the count when above 1, and a **durability bar** (green above 50 %, yellow above 20 %, red
 below) on tools, weapons and armour (NBT `Damage` against the durability tables of
-`skills/survival/tools.ts`). Hovering shows the full name, count, durability and box contents;
+`skills/survival/tools.ts`). Hovering shows the full name, count, durability and box contents (the details line adds
+an item's anvil renewals left once it has been renewed: `, 1 anvil renewal left`);
 **tapping a cell** shows them in the line under the grid and opens the cell's menu ("Inventory menu"
 below; tap again to close). Empty armour slots show a diagonal stroke.
 

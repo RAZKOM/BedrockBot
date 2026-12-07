@@ -1,11 +1,12 @@
 // decision 0121, docs/dev/flight-kit.md "Renewing an elytra at an anvil": an item renewed at an anvil, owner-only
 // like every command:
-//   !repair [elytra|<item>] [membranes|combine] [last]
+//   !repair [elytra|<item>] [membranes|combine] [anyway] [last]
 //                     the elytra at hand (on the back, else the one the kit puts on) or the most worn carried <item>, at an
 //                     anvil within 24 blocks (walked to; never placed): its repair material (phantom membranes) out of the
 //                     inventory, the carried boxes or the chests at home in reach, else a second one combined; the levels
 //                     and the cost checked before it pays, and the item's last renewal (after it every operation would be
-//                     too expensive) only with `last`; a worn elytra goes on again afterwards
+//                     too expensive) only with `last`; a worn elytra goes on again afterwards; Track K11: a Mending piece
+//                     above half is refused with what mends it unless `anyway` (a renewal's penalty lasts)
 //   !repair status    the elytra's uses, its prior-work penalty and the renewals left, the membranes, the levels, the anvil,
 //                     the chore
 // Also wired here: the renewal chore (autoRepair, default off, its goal row) and the takeoff's hint (repairHintFor:
@@ -58,26 +59,28 @@ export function upkeepFor(task: object | undefined, use: UpkeepUse, cancelled: (
   return c ? c.upkeep(use, cancelled) : Promise.resolve(undefined);
 }
 
-const USAGE = 'usage: !repair [elytra|<item>] [membranes|combine] [last] | status';
+const USAGE = 'usage: !repair [elytra|<item>] [membranes|combine] [anyway] [last] | status';
 
-/** `!repair` arguments: the item (default elytra), the mode, `last`; `{ error }` (the reply) when they do not parse. */
+/** `!repair` arguments: the item (default elytra), the mode, `anyway` (Track K11), `last`; `{ error }` (the reply) when they do not parse. */
 export function parseRepairArgs(args: readonly string[]): RepairAsk | 'status' | { error: string } {
   const words = args.map((a) => a.toLowerCase());
   if (words.length === 1 && words[0] === 'status') return 'status';
   let item: string | undefined;
   let mode: RepairMode | undefined;
   let last = false;
+  let anyway = false;
   for (const w of words) {
     if (w === 'membranes' || w === 'membrane' || w === 'material' || w === 'phantom_membrane') mode = 'membranes';
     else if (w === 'combine') mode = 'combine';
     else if (w === 'last') last = true;
+    else if (w === 'anyway') anyway = true;
     else if (item === undefined) {
       const name = w.replace(/^minecraft:/, '');
       if (maxDurability(name) === undefined) return { error: `repair: ${name} has no uses to renew; ${USAGE}` };
       item = name;
     } else return { error: USAGE };
   }
-  return { item: item ?? ELYTRA, ...(mode ? { mode } : {}), ...(last ? { last: true } : {}) };
+  return { item: item ?? ELYTRA, ...(mode ? { mode } : {}), ...(anyway ? { anyway: true } : {}), ...(last ? { last: true } : {}) };
 }
 
 export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra = {}): RepairController | undefined {
@@ -223,7 +226,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
 
   d.chat.register({
     name: 'repair',
-    help: '[elytra|<item>] [membranes|combine] [last] | status (renew a worn elytra at an anvil near me or by home, going home first when the membranes or the anvil are there: phantom membranes, else a second elytra combined; checks the levels and the cost first)',
+    help: '[elytra|<item>] [membranes|combine] [anyway] [last] | status (renew a worn elytra at an anvil near me or by home, going home first when the membranes or the anvil are there: phantom membranes, else a second elytra combined; checks the levels and the cost first; a Mending one above half is mended instead unless anyway, the last renewal only with last)',
     group: 'work',
     example: '!repair elytra membranes',
     auto: 'with autoRepair on I renew a low elytra with phantom membranes at an anvil near home by day (a Mending one when that is quicker than experience), and in a build whatever saves it time: the elytra for its trips, set-aside pickaxes for its digs',

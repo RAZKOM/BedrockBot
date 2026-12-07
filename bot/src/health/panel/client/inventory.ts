@@ -99,7 +99,7 @@ export function setupInventory(page: Page): (s: Lite) => void {
     const lines = [`${where(picked)}: ${it ? nice(it.name) : 'empty'}`];
     if (it) {
       lines.push(`count ${it.count}`);
-      if (it.dur) lines.push(`durability ${it.dur.left} of ${it.dur.max} (${it.dur.pct}%)`);
+      if (it.dur) lines.push(`durability ${it.dur.left} of ${it.dur.max} (${it.dur.pct}%)${it.dur.renewals !== undefined ? `, ${it.dur.renewals ? `${it.dur.renewals} anvil renewal${it.dur.renewals === 1 ? '' : 's'} left` : 'no anvil renewal left'}` : ''}`);
       if (it.box) lines.push(`shulker box: ${boxLine(it.box)}`);
     }
     ui.text('iteminfo', lines.join('\n'));

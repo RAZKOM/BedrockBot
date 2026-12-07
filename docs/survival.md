@@ -44,7 +44,7 @@ All of this needs walking on (`--walk`, `--home`, `--shelter` or a Realm). Witho
 | `!sleep on`, `!sleep off` | sleep by itself at night or only when asked (saved as `autoSleep`) | `sleep: auto off (only on !sleep; saved as the setting autoSleep)` |
 | `!sleep status` | the bed, the nights slept and refused, the nights without sleep | `sleep: auto on, phase idle, bed 120 64 -30; slept 2, refused 1; 0 night(s) in a row without sleep (phantoms after 3)` |
 | `!mend [<piece>] [minutes]` | gather experience until the damaged Mending pieces are mended (or the one named), for up to 15 minutes by default (1 to 120) | `mend: elytra 132 -> 143/432 in 2 min: smelted 8 raw_iron; stopped: ...` |
-| `!mend status` | which pieces have Mending and how worn they are | `mend: Mending on elytra 131/432, diamond_pickaxe 1200/1561, diamond_chestplate 500/528 (worn), diamond_sword full; no Mending: trident (1/250, worn out: cannot be mended), diamond_axe` |
+| `!mend status` | which pieces have Mending and how worn they are | `mend: Mending on elytra 131/432, diamond_pickaxe 1200/1561, diamond_chestplate 500/528 (worn), diamond_sword full; no Mending: trident (1/250, worn out: cannot be mended), diamond_axe`; a piece renewed at an anvil adds its renewals left: `elytra 235/432 (worn) (1 renewal left)` |
 | `!mend stop` | stop the mending job | `mend: stopping` |
 
 `!drop all` and `!drop items` keep the flight kit (elytra, rockets, the fireworks box) and the bot's named loot boxes;

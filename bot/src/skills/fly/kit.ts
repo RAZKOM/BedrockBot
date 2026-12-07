@@ -8,6 +8,7 @@
 // `!drop all` / `!drop items`; `!drop flightkit` drops it.
 import { DEFAULT_MEND_AT, durabilityLeft, hasMending, maxDurability, mendReserve, unbreakingLevel } from '../survival/tools.ts';
 import { isShulkerBox, shulkerContents, shulkerSlotsUsed } from '../container/chest.ts';
+import { renewalsWord } from '../items/anvil.ts';
 import type { ItemStack } from '../../world/types.ts';
 
 export const ROCKET = 'firework_rocket';
@@ -94,6 +95,8 @@ export interface FlightKit {
   elytraMending?: boolean;
   /** the Unbreaking level of the elytra at hand (absent: none): a trip costs it a share of the uses (wear.ts useShare). */
   elytraUnbreaking?: number;
+  /** Track K11: the anvil's prior-work tag of the elytra at hand (absent: never renewed): `!fly status` says the renewals left. */
+  elytraRepairCost?: number;
   /** Rockets in the hotbar (slots 0..8) and in the whole inventory. */
   rocketsHotbar: number;
   rockets: number;
@@ -137,7 +140,8 @@ export function readKit(inv: KitInventory, memory: FlightKitMemory = {}): Flight
   const elytraLeft = piece ? durabilityLeft(piece) : undefined;
   const elytraMending = !!piece && hasMending(piece);
   const elytraUnbreaking = piece ? unbreakingLevel(piece) : 0;
-  return { elytraSlot, elytraWorn, elytraLeft, ...(elytraMending ? { elytraMending } : {}), ...(elytraUnbreaking > 0 ? { elytraUnbreaking } : {}), rocketsHotbar, rockets, boxSlot, boxRockets: box };
+  const elytraRepairCost = piece?.repairCost ?? 0;
+  return { elytraSlot, elytraWorn, elytraLeft, ...(elytraMending ? { elytraMending } : {}), ...(elytraUnbreaking > 0 ? { elytraUnbreaking } : {}), ...(elytraRepairCost > 0 ? { elytraRepairCost } : {}), rocketsHotbar, rockets, boxSlot, boxRockets: box };
 }
 
 /**
@@ -281,8 +285,10 @@ export function windowRefillWanted(loose: number, planRockets?: number): boolean
 }
 
 /** `elytra 410/432, 23 rockets (16 in the hotbar), box 64` for status lines. */
-export function kitLine(kit: FlightKit): string {
-  const el = kit.elytraWorn || kit.elytraSlot >= 0 ? `elytra ${kit.elytraLeft ?? '?'}/${elytraMax()}${kit.elytraWorn ? ' (on)' : ''}` : 'no elytra';
+export function kitLine(kit: FlightKit, o: { renewals?: boolean } = {}): string {
+  // Track K11: `!fly status` (o.renewals) says the renewals left of an elytra renewed at an anvil: `elytra 235/432 (on, 1 renewal left)`
+  const tags = [...(kit.elytraWorn ? ['on'] : []), ...(o.renewals && renewalsWord(kit.elytraRepairCost) ? [renewalsWord(kit.elytraRepairCost)] : [])];
+  const el = kit.elytraWorn || kit.elytraSlot >= 0 ? `elytra ${kit.elytraLeft ?? '?'}/${elytraMax()}${tags.length ? ` (${tags.join(', ')})` : ''}` : 'no elytra';
   const box = kit.boxSlot >= 0 ? `, box ${kit.boxRockets}` : ', no box';
   return `${el}, ${kit.rockets} rocket${kit.rockets === 1 ? '' : 's'} (${kit.rocketsHotbar} in the hotbar)${box}`;
 }

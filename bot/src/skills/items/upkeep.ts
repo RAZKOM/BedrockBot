@@ -11,7 +11,9 @@
 //   renew     at an anvil within reach (never placed): the item's repair material (phantom membranes for an elytra,
 //             netherite ingots, diamonds ... for a tool; a tool's only as many units as the job needs), carried, boxed
 //             or at home in reach; the walk there and back, the fetch, the operation, and the renewal itself as a cost:
-//             RENEWAL_S over the renewals the item has left after it (the last is never taken: anvil.ts checkOp)
+//             RENEWAL_S over the renewals the item has left after it (the last is never taken: anvil.ts checkOp; Track
+//             K11: said once a job when it would have saved UPKEEP.askS). Track K11: an elytra is renewed only when a
+//             trip before the next decision needs it (the penalty a renewal adds lasts: spent early it gains less)
 //   combine   two pieces of one kind neither usable now (both set aside or worn: a tool only; an elytra combine spends an
 //             elytra, the owner's call of decision 0121), the result keeping every enchantment of both
 //   mend      by experience (decision 0110): the points needed over the points a minute of the sources at hand; at a
@@ -135,6 +137,11 @@ export interface UpkeepDecision {
   save: number;
   /** No anvil in reach and a renewal there would save at least UPKEEP.askS: the option it would be (said once a job). */
   ask?: UpkeepOption & { save: number };
+  /**
+   * Track K11: the renewal now would be the piece's last (kept: never spent by the upkeep) and would save at least
+   * UPKEEP.askS, priced with UPKEEP.renewalS for it: said once a job (keepLine), so the owner can spend it.
+   */
+  keep?: UpkeepOption & { save: number };
 }
 
 const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -313,16 +320,28 @@ export function decideElytra(i: ElytraUpkeepInput): UpkeepDecision {
   // renew with membranes: as many as the damage needs (a renewal costs its tag whatever it gains)
   const have = meansTotal(i.membranes);
   const op = have > 0 ? materialOp(i.piece, 'phantom_membrane', have) : undefined;
+  let keep: UpkeepDecision['keep'];
   if (op) {
     const f = fetchOf(i.membranes, op.units ?? 0);
     const after = renewSeries(i, op, i.anvil?.distance ?? 0);
     const what = `${plural(op.units ?? 0, 'phantom membrane')} (${plural(op.cost, 'level')})`;
     const refusal = checkOp(op, i.levels);
+    // Track K11: a renewal is spent when a trip before the next decision needs it, not before: the elytras to hand
+    // covering the trip back now and the next one home, the next round decides again (a live Mending elytra renewed at
+    // 235/432 gained 197 uses for a renewal that, spent at 51, gains 381; the penalty went 15 -> 31, one renewal left)
+    const soon = Math.min(2, i.trips);
+    const notYet = soon > 0 && tripsWith([at, ...spares], soon, i.blocks, i.toolWearLimit).flown >= soon ? `the elytra covers the next ${plural(soon, 'trip')}: renewed when a trip needs it` : undefined;
     const rest = f.seconds + renewalPrice(op) + after.seconds;
-    const opt: UpkeepOption = { kind: 'renew', seconds: (i.anvil ? visitS(i.anvil.distance) : 0) + rest, op, fetch: f.from, stopS: visitS(i.anvil?.distance ?? 0) + f.seconds, what, later: after.later, ...(refusal ? { refused: refusal.why } : {}) };
+    const opt: UpkeepOption = { kind: 'renew', seconds: (i.anvil ? visitS(i.anvil.distance) : 0) + rest, op, fetch: f.from, stopS: visitS(i.anvil?.distance ?? 0) + f.seconds, what, later: after.later, ...(refusal ? { refused: refusal.why } : notYet ? { refused: notYet } : {}) };
     if (!i.anvil) {
       noAnvil = { ...opt, seconds: visitS(0) + rest };
       opt.refused ??= 'no anvil within reach (I never place one)';
+    }
+    // Track K11: the last renewal is never spent by the upkeep, and when it would have saved the job UPKEEP.askS or more
+    // that is said (once a job): the owner decides (`!repair <piece> last`), not the upkeep
+    if (refusal?.kind === 'last' && !notYet && i.anvil) {
+      const s = without.seconds - (visitS(i.anvil.distance) + f.seconds + UPKEEP.renewalS + after.seconds);
+      if (s >= UPKEEP.askS) keep = { ...opt, save: s };
     }
     options.push(opt);
   } else options.push({ kind: 'renew', seconds: Infinity, what: 'phantom membranes', refused: 'no phantom membranes to hand' });
@@ -332,7 +351,9 @@ export function decideElytra(i: ElytraUpkeepInput): UpkeepDecision {
     const after = tripsWith([{ ...at, left: i.piece.max }, ...spares], i.trips, i.blocks, i.toolWearLimit);
     options.push(i.mendPpm > 0 ? { kind: 'mend', seconds: (points / i.mendPpm) * 60 + after.seconds, what: `${points} experience points` } : { kind: 'mend', seconds: Infinity, what: `${points} experience points`, refused: 'no source of experience here' });
   }
-  return choose(without, options, noAnvil);
+  const out = choose(without, options, noAnvil);
+  if (keep && out.best === without) out.keep = keep;
+  return out;
 }
 
 // ---- a tool for digs --------------------------------------------------------------------------------------------------
@@ -593,6 +614,18 @@ export function doneLine(kind: 'elytra' | 'digs', d: UpkeepDecision, o: { trips?
 export function askLine(kind: 'elytra' | 'digs', a: UpkeepOption & { save: number }, o: { radius: number; job: string }): string {
   const what = kind === 'elytra' ? `renew the elytra (${a.what.replace(/ \((\d+ levels?)\)$/, ', $1')})` : a.kind === 'combine' ? `combine ${a.what}` : `renew ${a.what}`;
   return `an anvil within ${o.radius} blocks of home would let me ${what} and save ${minutes(a.save)} on ${o.job}`;
+}
+
+/**
+ * Track K11: the last renewal kept, said once a job: `the elytra has 1 renewal left (prior-work penalty 31) and I keep it:
+ * spent now it would save about 6 min on this build; !repair elytra last spends it, or !mend elytra mends it`. Within a
+ * chat reply (256 characters).
+ */
+export function keepLine(k: UpkeepOption & { save: number }, o: { job: string }): string {
+  const op = k.op!;
+  const item = op.target.name.replace(/^minecraft:/, '');
+  const mending = op.target.enchants.some((e) => e.id === 26);
+  return `the ${word(item)} has 1 renewal left (prior-work penalty ${op.target.repairCost}) and I keep it: spent now it would save ${minutes(k.save)} on ${o.job}; !repair ${item} last spends it${mending ? `, or !mend ${item} mends it` : ''}`;
 }
 
 /** The decision in one log line: every option and its seconds. */

@@ -17,6 +17,9 @@
 //   too dear   an operation of 40 levels or more is refused ("too expensive", status 9, the status too few levels
 //              get); 39 and 38 were paid
 //
+// Track K11: a renewal's lasting cost is the penalty: renewalsLeft counts what an item still has, renewalsWord says it in a
+// status line, and mendFirst keeps a Mending piece above half from spending one (decision 0121 addendum 3).
+//
 // Only the elytra was measured. The other items' materials and the enchantment multipliers the elytra cannot carry are
 // the game's documented values, used as the best estimate: a wrong estimate costs a refusal (the server computes the
 // cost itself and refuses what the levels do not cover), never levels the bot did not count.
@@ -177,6 +180,24 @@ export function renewalsLeft(rc: number, extra = UNIT_LEVELS): number {
   for (let r = rc; minCost(r, extra) < TOO_EXPENSIVE && n < 64; r = nextPenalty(r)) n++;
   return n;
 }
+
+/**
+ * Track K11: the renewals a piece has left, for a status line: `2 renewals left`, `1 renewal left`, `no renewal left`;
+ * '' for a piece never renewed (no prior-work penalty: the line stays short).
+ */
+export function renewalsWord(rc: number | undefined): string {
+  if (rc === undefined || !(rc > 0)) return '';
+  const n = renewalsLeft(rc);
+  return n > 0 ? `${n} renewal${n === 1 ? '' : 's'} left` : 'no renewal left';
+}
+
+/**
+ * Track K11: a piece with Mending and more than this share of its uses is mended, not renewed, unless asked (`!repair
+ * <piece> anyway`). Each renewal raises the prior-work penalty for good (a live elytra went 15 -> 31 for 197 uses: one
+ * renewal left), while experience mends it with nothing that lasts.
+ */
+export const MEND_FIRST_SHARE = 0.5;
+export const mendFirst = (p: Pick<AnvilPiece, 'left' | 'max' | 'enchants'>): boolean => p.enchants.some((e) => e.id === ENCH_MENDING) && p.left > p.max * MEND_FIRST_SHARE;
 
 /** The enchantments after `target` takes `sacrifice`'s, and the levels they cost (see the file comment). */
 export function mergeEnchants(target: readonly Ench[], sacrifice: readonly Ench[], book = false): { enchants: Ench[]; cost: number } {

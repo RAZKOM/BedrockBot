@@ -11,6 +11,10 @@
 //   worn    the live case: the elytra in the home chest is there but worn (30 uses), the bot's at 54 does not cover a
 //           trip of 200 blocks: the swap before the trip takes none, says why as it is, and the way back does not count
 //           it as a spare again
+//   mending Track K11 (decision 0121 addendum 3): at home, a Mending Unbreaking III elytra at 300 of 432 uses, 4 phantom
+//           membranes carried, an anvil, 30 levels: `!repair elytra` says what mends it and changes nothing (the uses,
+//           the membranes, the levels, the penalty); `!repair elytra anyway` renews it (2 membranes, 2 levels, the
+//           penalty 0 -> 1) and the status lines say its renewals left
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { elytraControlOf } from '../../src/chat/commands-elytra.ts';
@@ -28,7 +32,7 @@ const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 /** How far from home the bot is sent. */
 const FAR = 200;
 
-describe.skipIf(!RUN)('@bds repair from away (Track K10)', () => {
+describe.skipIf(!RUN)('@bds repair from away (Track K10, K11)', () => {
   const area = privateArea();
   const notes: string[] = [];
   let bot: CraftBot | undefined;
@@ -196,6 +200,46 @@ describe.skipIf(!RUN)('@bds repair from away (Track K10)', () => {
       expect(r.last).toMatch(/get more phantom membranes, or give me a second elytra; the elytra I remembered at home was not there$/);
       expect(r2.last).not.toMatch(/remembered/); // (the memory corrected: not looked for again)
     }
+  }, 600_000);
+
+  it.skipIf(!want('mending'))('mending: a Mending elytra above half is mended, not renewed; `anyway` renews it (Track K11)', async () => {
+    const b = bot!;
+    await freshHome(b, { anvil: true, levels: 30 });
+    await b.truth.ok('setslot', [b.name, 4, 'phantom_membrane', 4]);
+    await until(() => (inv(b).slots[4]?.name === 'phantom_membrane' ? true : undefined), 5000, 'the membranes');
+    await flightKit(b, 300);
+    const state = (): string => `elytra ${elytraLeft(b)}/432 penalty ${inv(b).slots[2]?.repairCost ?? 0}, ${inv(b).slots[4]?.count ?? 0} membranes, level ${self(b).level}`;
+    const before = state();
+    const r = await ask(b, '!repair elytra', (l) => l.startsWith('repair: '), 120_000);
+    await b.built.mobility!.loop.waitTicks(20);
+    const mid = state();
+    say(`mending${tag}: ${before}; \`!repair elytra\` ${r.s.toFixed(1)} s: said ${r.said.filter((l) => l.startsWith('repair')).join(' || ')}; after: ${mid}`);
+    if (BEFORE) {
+      expect(r.last).toMatch(/^repair: elytra 300 -> 432\/432 with 2 phantom membranes/);
+      return;
+    }
+    expect(r.said.join(' | ')).toMatch(/^repair: the elytra has Mending and 300\/432 uses: mend it rather than renew it \(a renewal now costs 2 levels and leaves 5;/);
+    expect(r.said.join(' | ')).toMatch(/!mend elytra 20 mends it \(66 experience points, about 16 min at a furnace\).*!repair elytra anyway renews it now/);
+    expect(mid).toBe('elytra 300/432 penalty 0, 4 membranes, level 30');
+    const a = await ask(b, '!repair elytra anyway', (l) => l.startsWith('repair: '), 300_000);
+    await b.built.mobility!.loop.waitTicks(20);
+    const after = state();
+    say(`mending${tag}: \`!repair elytra anyway\` ${a.s.toFixed(1)} s: said ${a.said.filter((l) => l.startsWith('repair')).join(' || ')}; after: ${after}`);
+    expect(a.last).toMatch(/^repair: elytra 300 -> 432\/432 with 2 phantom membranes for 2 levels \(level 30 -> 28\); prior-work penalty 0 -> 1/);
+    expect(after).toBe('elytra 432/432 penalty 1, 2 membranes, level 28');
+    // the status lines say the renewals left now that it has a penalty
+    const lines: string[] = [];
+    for (const cmd of ['!elytra status', '!fly status', '!mend status', '!repair status']) {
+      const from = b.said.length;
+      await b.command(cmd);
+      await b.reply((l) => /^(elytra|fly|mend|repair)[ :]/.test(l), from, 20_000);
+      await sleep(500);
+      lines.push(...b.said.slice(from));
+    }
+    say(`mending${tag}: status: ${lines.join(' || ')}`);
+    expect(lines.join(' | ')).toMatch(/elytra 432\/432 \(Unbreaking III, covers about \d+ blocks, 5 renewals left\)/);
+    expect(lines.join(' | ')).toMatch(/fly: elytra 432\/432 \(5 renewals left\)/);
+    expect(lines.join(' | ')).toMatch(/repair: elytra 432\/432 \((Mending, Unbreaking III|Unbreaking III, Mending), penalty 1\) carried, 5 renewals left before too expensive/);
   }, 600_000);
 
   it.skipIf(!want('worn'))('worn: the elytra remembered at home is there but worn: the swap before a trip says why, and it is not counted again', async () => {
