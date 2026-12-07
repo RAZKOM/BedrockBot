@@ -168,3 +168,49 @@ wrong when the item was there but did not fit. Details in [../flight.md](../flig
     the job goes on. The chore was already safe: it starts only with no job running and any command preempts it.
 20. **The short case says what to do**: `get more phantom membranes` (none), `N more phantom membranes would fill it`
     (a renewal short of full), and the long build's `then N trips walked (no phantom membranes left: get more)`.
+
+## Addendum 3 (2026-12-07): renewals kept for when they are needed (Track K11)
+
+On the live world `!repair elytra` at home renewed a Mending elytra at 235 of 432 uses: 2 membranes for 17 levels, 235 ->
+432, and the prior-work penalty went 15 -> 31. One renewal is left (the next costs 32 levels or more and leaves 63), and
+after it the elytra can never be renewed again; experience would have mended the same 197 uses with nothing that lasts.
+Point 3 guarded the last renewal only, and the upkeep (point 8) priced a renewal at 300 s over the renewals left after
+it, so with long trips ahead it would renew a Mending elytra above half too (the decision priced the far trips walked,
+not the renewal the next round could make). Details in [../flight.md](../flight.md) "Renewals are kept for when they
+are needed" and "Upkeep by time".
+
+21. **A Mending piece above half is mended, not renewed, by `!repair`** (anvil.ts `mendFirst`, more than half its uses):
+    the reply says what mends it and the time (`!mend <piece> N`, the points and the minutes at a furnace's 4.2 points a
+    minute) and how to renew it anyway (`!repair <piece> anyway`; `last` implies `anyway`). Nothing moves first. At or
+    under half, or without Mending, `!repair` renews as before.
+22. **The last renewal** (point 3) is still refused unless `last`; the reply now says `!repair <piece> last spends it`
+    and, with Mending, what mends it. A piece with **no renewal left** (every operation 40 levels or more, both pieces'
+    tags counted in a combine) is said as such before anything moves (no trip home first, no walk to the anvil), with
+    what mends it or `use another <piece>`. The takeoff's hint names the command that would do it (`!repair last`,
+    `!repair anyway`).
+23. **The upkeep spends a renewal only when a trip needs it.** While the elytras to hand cover the next two trips (the
+    one back now and the next one home, where the next fetch round decides again) the renewal is refused (`the elytra
+    covers the next 2 trips: renewed when a trip needs it`). Spent at about 60 uses the same renewal gains about 370
+    uses, against 197 at 235. An elytra above half that does not cover them (very long trips) is renewed: the upkeep's
+    own jobs pass `anyway`, since the decision already found the trip needs it.
+24. **A last renewal the upkeep keeps is said** once a build when spending it would save the job `UPKEEP.askS` (3
+    minutes) or more, priced at `UPKEEP.renewalS` for it: `the elytra has 1 renewal left (prior-work penalty 31) and I
+    keep it: spent now it would save about 9 min on this build; !repair elytra last spends it, or !mend elytra mends it`.
+    The upkeep never spends it (point 8 unchanged).
+25. **The renewals left in the status lines** of a piece renewed before (a penalty over 0): `!elytra status` and
+    `!status`, `!fly status`, `!mend status` and the panel's item details; `!repair status` already said them. A piece
+    never renewed shows nothing more.
+
+Measured on bds-act (flat, BDS 1.26.60.6), the e2e repair-away case `mending`: a Mending
+Unbreaking III elytra at 300 of 432 uses, 4 membranes carried, an anvil 4 blocks off, 30 levels. Before, `!repair elytra`
+renewed it in 1.0 s: 300 -> 432 with 2 membranes for 2 levels, penalty 0 -> 1. After, the same command answered in 0.2 s
+with `the elytra has Mending and 300/432 uses: mend it rather than renew it (a renewal now costs 2 levels and leaves 5;
+...)` and `!mend elytra 20 mends it (66 experience points, about 16 min at a furnace); !repair elytra anyway renews it
+now`. Uses, membranes, levels and penalty were unchanged (300, 4, 30, 0). `!repair elytra anyway` then renewed it as
+before in 1.0 s (300 -> 432, 2 membranes, 2 levels, penalty 0 -> 1), and `!elytra status`, `!fly status`, `!mend
+status` and `!repair status` each said `5 renewals left`. The 13 new unit cases (repair-k11) fail on the base source; a
+14th guards that a Mending piece at or under half, or one without Mending, is renewed as before.
+
+Not done: the chore (point 10) is unchanged (it starts only under 100 uses over the worn limit, below half); the
+renewal's time price (300 s over the renewals left after it) is unchanged; a set-aside tool is renewed by the upkeep only
+when it is not usable now, as before.

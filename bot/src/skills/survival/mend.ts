@@ -17,6 +17,7 @@
 import { isElytra } from '../fly/kit.ts';
 import type { ItemStack } from '../../world/types.ts';
 import { durabilityLeft, hasMending, maxDurability, mendReserve, setAsideForMending } from './tools.ts';
+import { renewalsWord } from '../items/anvil.ts';
 
 /** Uses one experience point mends (measured: 10 orbs of 1 point mended 20 uses, worn or held). */
 export const USES_PER_XP = 2;
@@ -39,6 +40,8 @@ export interface MendPiece {
   aside: boolean;
   /** At or under the worn-tool limit: not used; without Mending it cannot be mended. */
   wornOut: boolean;
+  /** Track K11: the anvil's prior-work tag (NBT `RepairCost`) when over 0: `!mend status` says the renewals left. */
+  repairCost?: number;
 }
 
 export interface GearInventory {
@@ -57,7 +60,7 @@ export function gearPieces(inv: GearInventory, toolWearLimit: number, mendAt: nu
     if (max === undefined || left === undefined) return;
     const mending = hasMending(it);
     const aside = mending && (!!setAsideForMending(it, toolWearLimit, mendAt) || (left <= Math.max(toolWearLimit, mendReserve(it.name, mendAt)) && left < max));
-    out.push({ name: it.name, where, slot, left, max, mending, aside, wornOut: left <= toolWearLimit });
+    out.push({ name: it.name, where, slot, left, max, mending, aside, wornOut: left <= toolWearLimit, ...(it.repairCost && it.repairCost > 0 ? { repairCost: it.repairCost } : {}) });
   };
   (inv.window(WINDOW_ARMOR)?.slots ?? []).forEach((it, i) => add(it, 'worn', i));
   add(inv.window(WINDOW_OFFHAND)?.slots[0], 'offhand', 0);
@@ -98,7 +101,9 @@ export function mendStatusLine(pieces: readonly MendPiece[]): string {
   if (pieces.length === 0) return 'mend: nothing with durability carried, worn or held';
   const withM = pieces.filter((p) => p.mending).sort((a, b) => a.left / a.max - b.left / b.max);
   const without = pieces.filter((p) => !p.mending);
-  const m = withM.map((p) => `${p.name} ${wearOf(p)}${p.aside ? ' (set aside)' : ''}${p.where === 'worn' ? ' (worn)' : ''}`);
+  // (Track K11: the renewals an anvil has left for a piece renewed before: `elytra 235/432 (worn) (1 renewal left)`)
+  const rn = (p: MendPiece): string => (renewalsWord(p.repairCost) ? ` (${renewalsWord(p.repairCost)})` : '');
+  const m = withM.map((p) => `${p.name} ${wearOf(p)}${p.aside ? ' (set aside)' : ''}${p.where === 'worn' ? ' (worn)' : ''}${rn(p)}`);
   const n = without.map((p) => (p.wornOut ? `${p.name} (${p.left}/${p.max}, worn out: cannot be mended)` : p.name));
   const parts = [withM.length ? `Mending on ${m.join(', ')}` : 'no Mending on anything'];
   if (withM.length && without.length) parts.push(`no Mending: ${n.join(', ')}`);

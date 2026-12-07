@@ -33,16 +33,22 @@
 //   chore and the upkeep never travel (their stop is priced where the bot stands), and the upkeep's job is given up when
 //   it runs past twice its priced stop and UPKEEP.overrunS (a build is never held longer than the decision priced it). A
 //   second elytra remembered at home that is not there, or does not fit, is said, and the next way is chosen.
+// - Track K11 (decision 0121 addendum 3): a renewal's penalty lasts. A piece with no renewal left is said as such before
+//   anything moves (spentWhy); `!repair` on a Mending piece above half is refused with what mends it and the time
+//   (mendFirstWhy; `anyway` renews it, `last` too); the last renewal's refusal says how to spend it; the upkeep's own
+//   jobs pass `anyway` (its decision renews only when a trip needs the piece) and say once a job a last renewal it keeps.
 import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemStack } from '../../world/types.ts';
 import type { NearWalk } from '../../skills/nav/nearway.ts';
-import { checkOp, chooseBase, combineOp, materialOp, penaltyLine, pieceOf, pieceText, renewalsLeft, repairMaterials, unitsNeeded, type AnvilOp, type AnvilPiece, type OpRefusal } from '../../skills/items/anvil.ts';
+import { checkOp, chooseBase, combineOp, materialOp, mendFirst, minCost, penaltyLine, pieceOf, pieceText, renewalsLeft, repairMaterials, TOO_EXPENSIVE, unitsNeeded, type AnvilOp, type AnvilPiece, type OpRefusal } from '../../skills/items/anvil.ts';
 import type { AnvilOutcome, AnvilUse } from '../../skills/items/anvil-use.ts';
 import { covers, ELYTRA, ELYTRA_LOW_USES, type ElytraNeed, type ElytraState } from '../../skills/supply/elytra.ts';
 import { maxDurability } from '../../skills/survival/tools.ts';
-import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, elytraHand, flySeconds, mendOrRenew, parkLine, rocketHold, rocketsKeep, tripsWith, UPKEEP, usableTool, walkSeconds, type Means, type ParkItem, type ToolHand } from '../../skills/items/upkeep.ts';
+import { USES_PER_XP } from '../../skills/survival/mend.ts';
+import { MEND_DEFAULT_MIN } from './mend.ts';
+import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, elytraHand, flySeconds, keepLine, mendOrRenew, parkLine, rocketHold, rocketsKeep, tripsWith, UPKEEP, usableTool, walkSeconds, type Means, type ParkItem, type ToolHand } from '../../skills/items/upkeep.ts';
 import { isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
@@ -69,6 +75,12 @@ export interface RepairAsk {
   mode?: RepairMode;
   /** Pay for the item's last renewal (after it every operation would be too expensive). */
   last?: boolean;
+  /**
+   * Track K11: renew a Mending piece above half too (`!repair <piece> anyway`; `last` implies it). Without it such a piece
+   * is refused with what mends it: a renewal raises the penalty for good, experience does not. The upkeep sets it (its
+   * decision renews only when a trip needs the piece now).
+   */
+  anyway?: boolean;
   /** Track K9 (the upkeep decision): the target in this player slot, not the most worn of the item. */
   slot?: number;
   /** Track K9: a combine with the piece in this player slot only. */
@@ -164,6 +176,41 @@ export function opLine(op: AnvilOp, paid?: number): string {
   return `${w} ${op.target.left} -> ${op.result.left}/${op.target.max} ${how} for ${levels}`;
 }
 
+/**
+ * Track K11: what mends a Mending piece and how long it takes at a furnace (UPKEEP.mendFurnacePpm): `!mend elytra 25 mends
+ * it (99 experience points, about 24 min at a furnace)`; the minutes asked for when the default bound is too short.
+ */
+export function mendHint(p: Pick<AnvilPiece, 'name' | 'left' | 'max'>): string {
+  const item = p.name.replace(/^minecraft:/, '');
+  const points = Math.ceil(Math.max(0, p.max - p.left) / USES_PER_XP);
+  const min = points / UPKEEP.mendFurnacePpm;
+  const bound = Math.min(120, Math.ceil(min / 5) * 5);
+  const took = min >= 90 ? `about ${Math.round(min / 60)} h` : `about ${Math.max(1, Math.round(min))} min`;
+  return `!mend ${item}${bound > MEND_DEFAULT_MIN ? ` ${bound}` : ''} mends it (${points} experience point${points === 1 ? '' : 's'}, ${took} at a furnace)`;
+}
+
+/**
+ * Track K11: a piece with no renewal left (its prior-work penalty makes every operation 40 levels or more, both pieces' tags
+ * counted in a combine): said before anything moves, not as `too expensive` at the anvil.
+ */
+export function spentWhy(p: AnvilPiece): { why: string; notes: string[] } {
+  const w = itemWord(p.name);
+  const mending = p.enchants.some((e) => e.id === 26);
+  return { why: `the ${w} cannot be renewed any more: its prior-work penalty is ${p.repairCost}, so any renewal would cost ${minCost(p.repairCost)} levels or more and the anvil refuses ${TOO_EXPENSIVE} or more`, notes: [mending ? mendHint(p) : `use another ${w}`] };
+}
+
+/**
+ * Track K11: `!repair` on a Mending piece above half (anvil.ts mendFirst): refused with what to do. `plan`: what the
+ * renewal now would be (its levels and the renewals it leaves), or why it is refused (`last`: the one renewal left is kept).
+ */
+export function mendFirstWhy(p: AnvilPiece, plan: RepairPlan): { why: string; notes: string[] } {
+  const w = itemWord(p.name);
+  const item = p.name.replace(/^minecraft:/, '');
+  const left = renewalsLeft(p.repairCost);
+  const now = left === 1 ? ' (its 1 renewal left is kept for when it is worn)' : plan.ok ? ` (a renewal now costs ${plan.op.cost} level${plan.op.cost === 1 ? '' : 's'} and leaves ${renewalsLeft(plan.op.result.repairCost)}; each one raises the next one's cost for good)` : ` (${left} renewals left; each one raises the next one's cost for good)`;
+  return { why: `the ${w} has Mending and ${p.left}/${p.max} uses: mend it rather than renew it${now}`, notes: [mendHint(p), left === 1 ? `!repair ${item} last spends it now` : `!repair ${item} anyway renews it now`] };
+}
+
 export interface RepairReport {
   ok: boolean;
   item: string;
@@ -185,6 +232,8 @@ export interface RepairReport {
   travel?: { to: Vec3; blocks: number; why: string };
   /** Track K10: the trips made first (`went home first (197 blocks in 52 s)`). */
   trips?: string[];
+  /** Track K11: what to do instead, after a refusal (`!mend elytra 25 mends it (...)`, `!repair elytra anyway renews it now`). */
+  notes?: string[];
   reason: 'done' | 'refused' | 'failed' | 'interrupted' | 'travel';
 }
 
@@ -210,7 +259,7 @@ export function packLines(parts: readonly string[], head = 'repair: ', max = REP
 /** The reply of `!repair`: one line, or two when it does not fit one. */
 export function repairLines(r: RepairReport): string[] {
   if (r.reason === 'interrupted') return [`repair: stopped${r.why ? ` (${r.why})` : ''}`];
-  if (!r.ok) return packLines([`repair: ${r.why ?? 'failed'}`, ...(r.trips ?? []), ...(r.fetched?.length ? [`fetched ${r.fetched.join(', ')} (carried now)`] : [])]);
+  if (!r.ok) return packLines([`repair: ${r.why ?? 'failed'}`, ...(r.notes ?? []), ...(r.trips ?? []), ...(r.fetched?.length ? [`fetched ${r.fetched.join(', ')} (carried now)`] : [])]);
   const op = r.op!;
   const shown = { ...op, result: { ...op.result, ...(r.after ? { left: r.after.left, repairCost: r.after.repairCost } : {}) } };
   const lv = r.levels?.before !== undefined && r.levels.after !== undefined ? ` (level ${r.levels.before} -> ${r.levels.after})` : '';
@@ -437,6 +486,12 @@ export class RepairJob {
     };
     let target = this.locate(d);
     if (!target) return end(sameName(this.ask.item, ELYTRA) ? 'no elytra on my back or carried' : maxDurability(this.ask.item) === undefined ? `a ${word} has no uses to renew` : `no ${word} carried`);
+    // Track K11: a piece with no renewal left is said as such before anything moves
+    const notes = (n: { why: string; notes: string[] }): RepairReport => {
+      rep.notes = n.notes;
+      return end(n.why);
+    };
+    if (renewalsLeft(target.piece.repairCost) === 0) return notes(spentWhy(target.piece));
     const at = { slot: target.slot, worn: target.worn };
     const mats = repairMaterials(this.ask.item) ?? [];
     const matWord = itemWord(mats[0] ?? 'material');
@@ -450,6 +505,8 @@ export class RepairJob {
       return end(`the trip home first: ${why}`, 'travel');
     };
     let plan = planRepair(this.input(d, target, true, reach || trip));
+    // Track K11: a Mending piece above half is mended, not renewed (a renewal's penalty lasts), unless asked
+    if (!this.ask.anyway && !this.ask.last && mendFirst(target.piece)) return notes(mendFirstWhy(target.piece, plan));
     // a second elytra only in the chests at home: fetched, then planned (its uses are read at the chest)
     const es = d.elytra();
     let missing = '';
@@ -465,7 +522,11 @@ export class RepairJob {
       target = this.reread(d, at) ?? target;
       plan = planRepair(this.input(d, target, true, true));
     }
-    if (!plan.ok) return end(missing ? `${plan.why}; ${missing}` : plan.why);
+    if (!plan.ok) {
+      // Track K11: the last renewal is refused with how to spend it anyway (and, with Mending, what mends it)
+      if (plan.kind === 'last') rep.notes = [`!repair ${this.ask.item.replace(/^minecraft:/, '')} last spends it`, ...(target.piece.enchants.some((e) => e.id === 26) ? [mendHint(target.piece)] : [])];
+      return end(missing ? `${plan.why}; ${missing}` : plan.why);
+    }
     // Track K10: the means at home and the bot away: the trip home first, to the anvil by home when there is one
     const a0 = plan.kind === 'material' ? d.available(mats) : undefined;
     const fromHome = plan.kind === 'material' && a0 ? Math.max(0, plan.units - a0.loose - a0.boxes) : 0;
@@ -945,7 +1006,7 @@ export class RepairController {
     const trips = use.trips;
     if (trips && trips.count > 0 && d.settings.get('autoFly')) {
       const a0 = anvilAt();
-      const job = new RepairJob({ item: ELYTRA, mode: 'membranes', ...(a0 ? { anvil: a0 } : {}) });
+      const job = new RepairJob({ item: ELYTRA, mode: 'membranes', anyway: true, ...(a0 ? { anvil: a0 } : {}) }); // (Track K11: the decision renews only for a trip that needs it)
       const t = job.locate(d);
       if (t) {
         const spares = (d.elytra()?.spares ?? []).map((p) => ({ left: p.left, mending: p.mending, unbreaking: p.unbreaking ?? 0 }));
@@ -958,6 +1019,7 @@ export class RepairController {
           else if (h.over) out.lines.push(overLine('the elytra renewal', h.over, use.job));
           else if (r.reason !== 'interrupted') out.lines.push(`upkeep: the elytra was not renewed: ${r.why ?? 'failed'}`);
         } else if (dec.ask) out.asks.push(askLine('elytra', dec.ask, { radius: ANVIL_NEAR, job: use.job }));
+        else if (dec.keep) out.asks.push(keepLine(dec.keep, { job: use.job })); // Track K11: the last renewal kept is said (once a job)
       }
     }
     // the tools, for the digs
@@ -991,7 +1053,7 @@ export class RepairController {
         const name = inv.slots[b.slot]?.name ?? '';
         const a1 = anvilAt();
         const at = a1 ? { anvil: a1 } : {};
-        const ask: RepairAsk = b.kind === 'renew' ? { item: name, slot: b.slot, mode: 'membranes', ...at, ...(b.op?.units !== undefined ? { units: b.op.units } : {}) } : { item: name, slot: b.slot, mode: 'combine', ...at, ...(b.with !== undefined ? { with: b.with } : {}) };
+        const ask: RepairAsk = b.kind === 'renew' ? { item: name, slot: b.slot, mode: 'membranes', anyway: true, ...at, ...(b.op?.units !== undefined ? { units: b.op.units } : {}) } : { item: name, slot: b.slot, mode: 'combine', anyway: true, ...at, ...(b.with !== undefined ? { with: b.with } : {}) };
         const tj = new RepairJob(ask);
         const h = await this.serial(() => this.held(b.stopS, cancelled, tj, (c) => tj.run(d, c)));
         const r = h.r;
@@ -1103,12 +1165,15 @@ export class RepairController {
       if (!t) return '';
       // Track K10: the means at home count from anywhere (`!repair` goes home for them), as the chore and `!repair` count them
       const input = job.input(this.d, t, true, !!this.d.home());
-      const p = planRepair({ ...input, last: true });
+      // Track K11: the command that would do it: `!repair last` for the last renewal, `!repair anyway` for a Mending piece above half
+      const p0 = planRepair(input);
+      const p = p0.ok ? p0 : planRepair({ ...input, last: true });
+      const cmd = `!repair${!p0.ok && p0.kind === 'last' ? ' last' : mendFirst(t.piece) ? ' anyway' : ''}`;
       const tw = this.d.settings.get('toolWearLimit');
       const after = (op: AnvilOp): boolean => covers({ left: op.result.left, mending: op.result.enchants.some((e) => e.id === 26), unbreaking: op.result.enchants.find((e) => e.id === 17)?.lvl ?? 0 }, tw, need);
       const how = (op: AnvilOp): string => (op.kind === 'material' ? `${op.units} phantom membrane${op.units === 1 ? '' : 's'}` : 'combined with the second elytra');
-      if (p.ok) return after(p.op) ? `; !repair renews it at an anvil (${how(p.op)}, ${p.op.cost} level${p.op.cost === 1 ? '' : 's'}: ${p.op.result.left}/${p.op.target.max})` : '';
-      if (p.kind === 'levels' && p.op && after(p.op)) return `; !repair at an anvil would cover it with ${p.op.cost} levels (I have ${input.levels ?? '?'})`;
+      if (p.ok) return after(p.op) ? `; ${cmd} renews it at an anvil (${how(p.op)}, ${p.op.cost} level${p.op.cost === 1 ? '' : 's'}: ${p.op.result.left}/${p.op.target.max}${cmd.endsWith(' last') ? ', its last renewal' : ''})` : '';
+      if (p.kind === 'levels' && p.op && after(p.op)) return `; ${cmd} at an anvil would cover it with ${p.op.cost} levels (I have ${input.levels ?? '?'})`;
       return '';
     } catch (err) {
       this.log.warn(`repair: the trip hint: ${err instanceof Error ? err.message : String(err)}`);

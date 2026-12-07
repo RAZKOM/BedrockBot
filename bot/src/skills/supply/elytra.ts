@@ -17,6 +17,7 @@
 import { elytraMax, elytraWornLimit, isElytra } from '../fly/kit.ts';
 import { tripCover, tripReach, unbreakingSaid, useShare, type TripShape } from '../fly/wear.ts';
 import { durabilityLeft, hasMending, unbreakingLevel } from '../survival/tools.ts';
+import { renewalsWord } from '../items/anvil.ts';
 import { tagEnchants } from '../../world/inventory.ts';
 import type { ItemStack } from '../../world/types.ts';
 
@@ -37,6 +38,8 @@ export interface ElytraPiece {
   mending: boolean;
   /** the Unbreaking level (0 or absent: none): a trip costs it a share of the uses (fly/wear.ts useShare). */
   unbreaking?: number;
+  /** Track K11: the anvil's prior-work tag (NBT `RepairCost`) of a carried or worn one, when over 0 (the renewals left in its line). */
+  repairCost?: number;
 }
 
 export interface ElytraState {
@@ -82,9 +85,9 @@ export interface ElytraInventory {
   window?(id: number): { readonly slots: readonly (ItemStack | null)[] } | undefined;
 }
 
-const pieceOf = (it: ItemStack): { left: number; mending: boolean; unbreaking?: number } => {
+const pieceOf = (it: ItemStack): { left: number; mending: boolean; unbreaking?: number; repairCost?: number } => {
   const u = unbreakingLevel(it);
-  return { left: durabilityLeft(it) ?? elytraMax(), mending: hasMending(it), ...(u > 0 ? { unbreaking: u } : {}) };
+  return { left: durabilityLeft(it) ?? elytraMax(), mending: hasMending(it), ...(u > 0 ? { unbreaking: u } : {}), ...(it.repairCost && it.repairCost > 0 ? { repairCost: it.repairCost } : {}) };
 };
 /** An elytra stack's uses, Mending and Unbreaking (read at a chest, carried or worn). */
 export const elytraUses = pieceOf;
@@ -225,12 +228,13 @@ function noSpareWhy(s: ElytraState, toolWearLimit: number, need: ElytraNeed): st
   return parts.join('; ');
 }
 
-/** `58/432 (covers about 600 blocks)`, `25/432 (worn: no flights)`. */
-export function pieceLine(p: Pick<ElytraPiece, 'left' | 'mending' | 'unbreaking'>, toolWearLimit: number): string {
+/** `58/432 (covers about 600 blocks)`, `25/432 (worn: no flights)`; Track K11: `..., 1 renewal left)` once renewed at an anvil. */
+export function pieceLine(p: Pick<ElytraPiece, 'left' | 'mending' | 'unbreaking' | 'repairCost'>, toolWearLimit: number): string {
   const limit = limitOf(p, toolWearLimit);
   const reach = p.left > limit ? `covers about ${roundBlocks(reachBlocks(p.left, limit, p.unbreaking ?? 0))} blocks` : p.mending ? 'set aside to be mended' : 'worn: no flights';
   const u = unbreakingSaid(p.unbreaking ?? 0);
-  return `${p.left}/${elytraMax()} (${u ? `${u}, ` : ''}${reach})`;
+  const r = renewalsWord(p.repairCost);
+  return `${p.left}/${elytraMax()} (${u ? `${u}, ` : ''}${reach}${r ? `, ${r}` : ''})`;
 }
 
 const roundBlocks = (n: number): number => (n >= 1000 ? Math.round(n / 100) * 100 : Math.round(n / 10) * 10);

@@ -70,7 +70,8 @@ fly: rockets: 30 at hand; the fireworks box holds 64; a 200-block flight burns a
 ```
 
 The first line adds ` (worn: no flights)` or ` (set aside to be mended: no flights)`, `, box named: slot N`, and the
-flight under way. The second says `no fireworks box (nothing refills the hotbar under fireworksMin 16)` when there is
+flight under way; an elytra renewed at an anvil before shows its renewals left (`elytra 235/432 (on, 1 renewal left)`,
+see "Renewals are kept for when they are needed"). The second says `no fireworks box (nothing refills the hotbar under fireworksMin 16)` when there is
 none, and ` (N in my other boxes)` for rockets in other carried boxes; its first distance is `flyMin`.
 
 ## Rockets
@@ -296,7 +297,9 @@ one with 300. The worn one is carried.
 - `!elytra` swaps now when the one at hand has fewer than 100 uses over its worn limit (about 1 500 blocks):
   `elytra: put on the spare from a carried box: 432/432 (covers about 7200 blocks); the worn one (58/432) is carried`,
   or `elytra: ... covers it already`.
-- `!elytra status`: `elytra 58/432 (covers about 120 blocks); spares: 432 loose; worn limit 30; autoElytra off`.
+- `!elytra status`: `elytra 58/432 (covers about 120 blocks); spares: 432 loose; worn limit 30; autoElytra off`. An
+  elytra renewed at an anvil before adds its renewals left: `elytra 235/432 (Unbreaking III, covers about N blocks, 1
+  renewal left)`.
 - `!unload` stores a low elytra without Mending, but keeps the one with the most uses and any Mending one.
 - A Mending elytra is mended from experience: `!mend elytra` (docs/survival.md "Mending").
 
@@ -339,8 +342,8 @@ chips it, and it breaks in the end. A worn elytra is taken off, renewed and put 
   change.
 
 - `!repair` (the elytra on its back, else the one it would fly with), `!repair membranes` / `!repair combine` to force
-  one way, `!repair last` to allow the item's last renewal, `!repair iron_pickaxe` for another worn item, `!repair
-  status`.
+  one way, `!repair anyway` to renew a Mending one above half (below), `!repair last` to allow the item's last renewal
+  (it implies `anyway`), `!repair iron_pickaxe` for another worn item, `!repair status`.
 - `repair: elytra 132 -> 432/432 with 3 phantom membranes for 3 levels (level 30 -> 27); prior-work penalty 0 -> 1
   (the next renewal 2 levels or more, 5 more before too expensive); on my back again`.
 - **The cost grows**: each renewal raises the item's penalty (0, 1, 3, 7, 15, 31, 63); four renewals of one membrane
@@ -365,12 +368,45 @@ chips it, and it breaks in the end. A worn elytra is taken off, renewed and put 
 | `repair: not enough levels: it costs 3 and I have 1` | let it gather experience (smelting, ores), then again |
 | `repair: my experience level is not known yet` | wait a moment after it joins |
 | `repair: too expensive: it would cost 40 levels ...` | use membranes or another elytra |
-| `repair: this would be its last renewal: ...` | `!repair last` if you want it anyway |
+| `repair: this would be its last renewal: ...; !repair elytra last spends it` | `!repair elytra last` if you want it anyway, or mend it |
+| `repair: the elytra has Mending and 235/432 uses: mend it rather than renew it (...)` | `!mend elytra 25`, or `!repair elytra anyway` |
+| `repair: the elytra cannot be renewed any more: its prior-work penalty is 63, ...` | mend it (Mending), or use another elytra |
 | `repair: no phantom membranes carried, boxed or in the chests at home: get more phantom membranes` / `no second elytra to combine with (...): give me one` | store membranes at home or give it them, or a second elytra |
 | `repair: could not get home for the repair: ...` | clear the way home, or bring the bot home |
 | `repair: no elytra on my back or carried` | give it the elytra |
 | `repair: could not reach the anvil at x y z` | clear the way, or move the bot nearer |
 | `repair: the anvil refused it (status 9: ...)` | the server counted a higher cost; nothing was spent |
+
+### Renewals are kept for when they are needed
+
+A renewal's real price is the prior-work penalty it leaves for good: each one doubles it (0, 1, 3, 7, 15, 31, 63) and the
+item has about five or six before the anvil refuses every operation as too expensive. A Mending piece is mended by
+experience with nothing that lasts, so a renewal is kept for when mending cannot do it: no experience source where the
+job runs, a trip that needs the item now, or no Mending.
+
+- **`!repair` on a Mending piece above half** (more than half its uses) does not renew it. It says what mends it and how
+  to renew it anyway, and nothing moves: `repair: the elytra has Mending and 235/432 uses: mend it rather than renew it
+  (a renewal now costs 17 levels and leaves 1; each one raises the next one's cost for good)`, then `!mend elytra 25
+  mends it (99 experience points, about 24 min at a furnace); !repair elytra anyway renews it now`. The minutes come
+  from `!mend` smelting at a furnace (about 4.2 points a minute; a point mends 2 uses); the bound is asked for when its
+  15-minute default is short. At or under half, or without Mending, `!repair` renews as before.
+- **One renewal left** (penalty 31): that renewal is the item's last, so it is refused unless `last`, and the reply
+  says how to spend it and what mends it: `...; !repair elytra last spends it; !mend elytra 45 mends it (...)`. A
+  Mending piece above half with one left says `(its 1 renewal left is kept for when it is worn)` and `!repair elytra
+  last spends it now`.
+- **None left** (penalty 63): said before anything moves (no trip home first, no walk to the anvil): `repair: the
+  elytra cannot be renewed any more: its prior-work penalty is 63, so any renewal would cost 64 levels or more and the
+  anvil refuses 40 or more`, then what mends it, or `use another elytra`.
+- The takeoff's refusal names the command that would do it: `!repair last renews it at an anvil (..., its last
+  renewal)`, or `!repair anyway` for a Mending one above half.
+- **Status**: where the bot says a piece's wear it adds its renewals left once it has a penalty: `!elytra status` and
+  `!status` (`..., 1 renewal left)`), `!fly status` (`elytra 235/432 (on, 1 renewal left)`), `!mend status` (`elytra
+  235/432 (worn) (1 renewal left)`), `!repair status` (`N renewals left before too expensive`) and the panel's item
+  details (`durability 235 of 432 (54%), 1 anvil renewal left`). A piece never renewed shows nothing more.
+- **Measured** on a flat test server (BDS 1.26.60), a Mending Unbreaking III elytra at 300 uses, 4 membranes, an anvil,
+  30 levels. Before, `!repair elytra` renewed it at once (2 membranes, 2 levels, penalty 0 -> 1). After, it said what
+  mends it in 0.2 s and nothing changed. `!repair elytra anyway` renewed it as before, and every status line said `5
+  renewals left`.
 
 ## Upkeep by time
 
@@ -400,6 +436,16 @@ The bot takes the cheapest when it saves at least 30 s on going without; otherwi
 - **A renewal costs time too**: 300 s over the renewals the item has left after it (5 left: 60 s; 1 left: 300 s), so
   a few are kept. The last renewal is never taken. Levels are not time: an operation the levels do not cover, or one
   the anvil refuses (40 levels or more), is not taken.
+- **A renewal is spent when a trip needs it.** While the elytras to hand cover the next two trips (the one back now and
+  the next one home, where the next round decides again), the elytra is not renewed, whatever renewing now would save
+  over walking the far trips: spent early a renewal gains less (on a live map art a Mending elytra renewed at 235/432
+  gained 197 uses and its penalty went 15 -> 31, one renewal left; spent at about 60 uses the same renewal gains about
+  370). The log says `renew ... [the elytra covers the next 2 trips: renewed when a trip needs it]`. An elytra above
+  half that does not cover them (very long trips) is renewed: the trip needs it now.
+- **The last renewal kept is said.** When the renewal now would be the item's last and spending it would save the job 3
+  minutes or more (priced at 300 s for the renewal), the build says it once: `the elytra has 1 renewal left (prior-work
+  penalty 31) and I keep it: spent now it would save about 9 min on this build; !repair elytra last spends it, or !mend
+  elytra mends it`. The upkeep never spends it.
 - **A long build renews more than once.** A renewed elytra flies about 30 trips of 210 to 270 blocks before it is
   worn again, so the price of renewing now counts the renewals after it: before a trip out from home that the elytras
   to hand no longer cover there and back, another renewal while the membranes to hand (carried, boxed, the home chests
