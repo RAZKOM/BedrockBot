@@ -223,8 +223,10 @@ describe('cells undone since placed (Track B19)', () => {
     expect(n).toBe(2 + UNDONE_END_ROUNDS);
     expect(job.undoneSince.get('stone')).toBe(1 + UNDONE_END_ROUNDS);
     expect(job.goneAgain).toBe(1);
-    // (Track B30: the end check reads the dirt in the second cell and says it)
-    expect(changedNote(job)).toBe(`; end check: 2 cells read, 1 hold another block (left); 3 cells undone since placed, 3 placed again, 1 gone again (left after ${UNDONE_END_ROUNDS} rounds)`);
+    // (Track B30: the end check reads the dirt in the second cell and says it; Track B33: by where, in a part of its own:
+    // the cell is held, off the placed count)
+    expect(changedNote(job)).toBe(`; end check: 2 cells read; 3 cells undone since placed, 3 placed again, 1 gone again (left after ${UNDONE_END_ROUNDS} rounds)`);
+    expect(job.heldCells()).toEqual([{ pos: at(4, 4), name: 'dirt' }]);
   });
 
   it('one read of each done cell: 100 000 cells checked in well under a second a check', () => {
@@ -312,7 +314,7 @@ describe('the resume line (Track B19)', () => {
       },
       'placed again',
     );
-    expect(t).toBe(`, 1 air again (placed again): 1 ${F} 1 air, 1 another block (left): 2 ${F} 2 dirt`);
+    expect(t).toBe(`, 1 air again (placed again): 1 ${F} 1 air, 1 another block (left as it is): 2 ${F} 2 dirt`);
   });
 
   it('the survey names water in a done cell as water, among the cells placed again', () => {

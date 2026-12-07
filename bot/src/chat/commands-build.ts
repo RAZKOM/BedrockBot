@@ -42,7 +42,7 @@ import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, can
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { hasDrain } from '../skills/build/drain.ts'; // Track B19
-import { BuildJob, buildCells, changedNote, layersNote, sectionsOf, type JobDeps, type RoundAsk, type RoundLeft, type Survey } from '../skills/build/job.ts';
+import { BuildJob, buildCells, changedNote, heldLine, heldNow, HELD_SHOWN, layersNote, sectionsOf, type JobDeps, type RoundAsk, type RoundLeft, type Survey, type HeldCell } from '../skills/build/job.ts';
 import { columnsOf, comeDown, Keeper, waterDrop, WATER_DROP_HEALTH } from '../skills/build/descent.ts'; // Track B22
 import { waterWorks } from '../world/dimension.ts'; // Track B22
 import { melts } from '../skills/build/melt.ts'; // Track B17
@@ -50,7 +50,7 @@ import { BUILD_GEAR, bucketGear, looseOnlyItems, materialsLine, materialsOf, res
 import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
 import { cannotLine, endLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll, type EndPart } from '../skills/build/reply.ts'; // Track B5
 import { BuildProgress, buildProgressFile, fileHash, loadProgress, type ProgressData } from '../skills/build/progress.ts';
-import { BuildRunner, CENTRE_OK, etaText, progressLine, SCAFFOLD_PICK, timeLine, UNBOX_MIN, walkwayLine, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
+import { BuildRunner, CENTRE_OK, etaText, progressLine, SCAFFOLD_PICK, timeLine, UNBOX_MIN, walkwayLine, type BuildWork, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
 import { clickable, type BlockReader } from '../skills/build/sim.ts';
 import { BUILD_USAGE, parseSpec, type SpecContext } from '../skills/build/spec.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
@@ -1606,7 +1606,8 @@ export class BuildController {
     const box = ctx ? BuildController.boxOfSpec(plan.spec) : undefined;
     let progress: BuildProgress | undefined;
     try {
-      progress = ctx && box ? this.newProgress(ctx, plan.spec, box, plan.work + plan.already) : undefined;
+      // (Track B33: with the cells holding another block: they are the build's, left as they are)
+      progress = ctx && box ? this.newProgress(ctx, plan.spec, box, plan.work + plan.already + plan.occupied) : undefined;
     } catch (e) {
       this.h.log.warn(`build: no progress kept: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -1622,6 +1623,7 @@ export class BuildController {
     this.acquire(); // Track B6: until the boxes after it are back
     void p.result.then(async (end) => {
       try {
+        if (end.state === 'done') progress?.setHeld(this.heldOf(p.runner).length); // Track B33
         progress?.setState(end.state === 'done' ? 'done' : this.disposed || (end.state === 'cancelled' && end.reason === 'dispose') ? 'running' : 'stopped');
         this.ended(p, end);
         if (end.state !== 'cancelled' && !this.disposed) await this.boxesAfter('after the build'); // Track B4
@@ -1630,6 +1632,15 @@ export class BuildController {
       }
     });
     this.h.processes.add(p);
+  }
+
+  /**
+   * Track B33 (decision 0160 addendum 4): the build's cells holding another block at its end, left as they are: a job's
+   * end check's, a plain run's cells its plan found occupied that still are.
+   */
+  private heldOf(r: BuildWork): HeldCell[] {
+    if (r instanceof BuildJob) return r.heldCells();
+    return heldNow(this.h.world, r.plan.spec.places, r.plan.occupiedAt ?? []);
   }
 
   private ended(p: BuildProcess, end: BuildEnd): void {
@@ -1665,11 +1676,17 @@ export class BuildController {
     // lists after them, cut from the last when the line is too long (a list cut leaves its count): the chat's cut took
     // the melt count behind a long list. And a job's undone cells and drained liquid.
     let endCut = false;
+    // Track B33 (decision 0160 addendum 4): the cells left holding another block, said (a done build with wrong blocks
+    // left by choice says so); before, they left the total and the line said nothing
+    const held = end.state === 'done' ? this.heldOf(r) : [];
     if (end.state === 'done') {
       const head = `build ${r.plan.spec.label}: done, ${progressLine(r)} in ${secs.toFixed(0)} s${rate ? ` (${rate.toFixed(0)} blocks/min)` : ''}${job}${scaff}${plain}${layers}${changedNote(r)}`;
       const nw = wrongs.length;
-      // (the lists in their order; the last is cut first: what was refused, the states, the skipped cells, the missing kinds)
+      const nh = held.length;
+      // (the lists in their order; the last is cut first: what was refused, the states, the skipped cells, the missing kinds,
+      // the cells holding another block)
       const parts: EndPart[] = [
+        ...(nh ? [{ full: `; ${heldLine(held)}`, short: `; ${nh} cell${nh === 1 ? ' holds' : 's hold'} another block (left as ${nh === 1 ? 'it is' : 'they are'})` }] : []),
         ...(missing ? [{ full: missing }] : []),
         ...(skipped ? [{ full: skipped }] : []),
         ...(nw ? [{ full: wrong, short: `; ${nw} with other states` }] : []),
@@ -1688,8 +1705,8 @@ export class BuildController {
     this.h.log.info(`build: time ${timeLine(s.time) || 'under a second each'} (${s.walks} walks, ${s.retries} retries)${walkwayLine(s)}`); // Track B3 (Track B28: the walkways)
     // Track B5: the lists in full for `!build more` when the line names only some
     const said = fitLines([line]);
-    if (said.cut || endCut || skips.length > 3 || wrongs.length > 3 || (r.plan.refused?.length ?? 0) > 3 || kinds.length > MISSING_KINDS) {
-      this.keep('end', `build ${r.plan.spec.label}: the end`, [line, ...(kinds.length ? [`missing by kind: ${kinds.join(', ')}`] : []), ...(skips.length ? [`skipped: ${skips.join(', ')}`] : []), ...(wrongs.length ? [`with other states: ${wrongs.join(', ')}`] : []), ...(r.plan.refused?.length ? [refusedLine(r.plan.refused, Infinity, Infinity)] : [])]);
+    if (said.cut || endCut || skips.length > 3 || wrongs.length > 3 || (r.plan.refused?.length ?? 0) > 3 || kinds.length > MISSING_KINDS || held.length > HELD_SHOWN) {
+      this.keep('end', `build ${r.plan.spec.label}: the end`, [line, ...(held.length ? [heldLine(held, { all: true })] : []), ...(kinds.length ? [`missing by kind: ${kinds.join(', ')}`] : []), ...(skips.length ? [`skipped: ${skips.join(', ')}`] : []), ...(wrongs.length ? [`with other states: ${wrongs.join(', ')}`] : []), ...(r.plan.refused?.length ? [refusedLine(r.plan.refused, Infinity, Infinity)] : [])]);
     }
     // a !stop / !build stop / replacement answers for itself; a death is said (Track B5: in the lines it fits)
     // (decision 0164: the end is a reply; out of blocks or cut off from the stands needs the owner: an alert)
@@ -3400,6 +3417,7 @@ export class BuildController {
     const after = end.state !== 'cancelled' && !this.disposed ? this.boxesAfter('after the build') : undefined;
     // the task stopping (a restart) leaves it `running` whatever the process was stopped with (the task's other parts
     // stop their processes in their own order, before or after the manager's dispose)
+    if (end.state === 'done') progress.setHeld(job.heldCells().length); // Track B33: done but for these (left as they are)
     progress.setState(end.state === 'done' ? 'done' : this.disposed || run.reason === 'dispose' || (end.state === 'cancelled' && end.reason === 'dispose') ? 'running' : 'stopped');
     if (p) this.ended(p, end);
     await after; // Track B6: the hold stays until the boxes are back
@@ -3550,9 +3568,11 @@ export class BuildController {
     this.diedOut = false;
     // Track B13 (decision 0138): a build that ended `done` with cells left (skipped: out of reach from where the bot
     // stood, a block in the way) goes on: its skips are tried again
-    const isDone = d.state === 'done' && d.count >= d.total;
-    // Track B22 (decision 0160): a done map art is resumed for its pixel check (each column's top against the file)
-    if (isDone && !/(^|\s)map(\s|$)/.test(d.args.join(' '))) return reply(`build: ${d.label} is done (nothing to resume)`);
+    // (Track B33: the cells it left holding another block are no cells left)
+    const isDone = d.state === 'done' && d.count + (d.held ?? 0) >= d.total;
+    // Track B22 (decision 0160): a done map art is resumed for its pixel check (each column's top against the file);
+    // Track B33 (decision 0160 addendum 4): a done place build is read (below), a clear or a replace is done
+    if (isDone && (d.kind === 'clear' || d.kind === 'replace')) return reply(`build: ${d.label} is done (nothing to resume)`);
     let loaded: (Structure & { file?: string }) | undefined;
     // (Track B30: the progress first: a valley art's supports are the ones it kept)
     let progress: BuildProgress;
@@ -3581,7 +3601,6 @@ export class BuildController {
       },
     });
     if (!parsed.ok) return reply(`build: cannot resume ${d.label}: ${parsed.error}`);
-    if (isDone && !parsed.spec.map) return reply(`build: ${d.label} is done (nothing to resume)`);
     if (d.file && loaded && structureHash(loaded) !== d.file.sha256) return reply(`build: cannot resume ${d.label}: ${d.file.name} changed since it started`);
     const by = line ?? lineOf(d.owner);
     if (!by) return reply(`build: cannot resume ${d.label}: no owner to run it as`);
@@ -3597,6 +3616,17 @@ export class BuildController {
     // Track B30: the build's own count of cells (a total that held cells no longer in it said `118934 of 118730 done`)
     if (survey.cells !== undefined) progress.setTotal(survey.cells);
     const total = survey.cells ?? d.total;
+    // Track B33 (decision 0160 addendum 4): a done build is read before it is said done: the survey read every cell it
+    // marks done and every other cell of the build; with all of them known and nothing gone it is done (the cells left
+    // holding another block said), else it goes on like any resume, its end check reading every cell again. Before, a
+    // done file build answered `is done (nothing to resume)` unread, over 5 cells gone and 3 of another block.
+    if (isDone && !parsed.spec.map && !survey.air && !survey.low && !survey.other && !survey.unknown && !survey.stale && survey.done + (survey.held ?? 0) >= total) {
+      progress.setHeld(survey.held ?? 0);
+      progress.flush();
+      const ex = survey.examples.filter((e) => e.kind === 'held').map((e) => ({ pos: e.pos, name: e.name }));
+      const held = survey.held ? `; ${heldLine(ex, { n: survey.held })}` : '';
+      return reply(`build: ${d.label} is done (nothing to resume): its ${total} cells read, ${survey.done} in place${held}`);
+    }
     const changed = survey.air + survey.other + (survey.low ?? 0);
     const verb = parsed.spec.kind === 'clear' ? 'dug' : parsed.spec.kind === 'replace' ? 'replaced' : 'placed';
     // Track B19 (decision 0148): each count with its own examples (the other block's list named an air cell placed again)
@@ -3613,7 +3643,11 @@ export class BuildController {
     // (Track B31: a map art built before: its pixels of a block the game changes, built again as one of the same colour)
     const rt = remadeText(survey.remadeBy);
     const remade = rt ? `; ${rt}` : '';
-    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${total} done${what}${stale}${remade}${scaff}${boxes}${unseen}${isDone ? '; done before: every cell is read again and its map pixels checked' : ''}`])) reply(l);
+    // (Track B33: the cells not marked that hold another block, left as they are)
+    const heldEx = survey.examples.filter((e) => e.kind === 'held').map((e) => ({ pos: e.pos, name: e.name }));
+    const held = survey.held ? `; ${heldLine(heldEx, { n: survey.held })}` : '';
+    const again = isDone ? `; done before: every cell is read again${parsed.spec.map ? ' and its map pixels checked' : ''}` : '';
+    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${total} done${what}${held}${stale}${remade}${scaff}${boxes}${unseen}${again}`])) reply(l);
     this.lastUnknown = parsed.unknown ?? [];
     const ctx: StartCtx = { line: by, args: [...d.args], feet: d.feet, fetch: d.fetch, ...(d.file ? { file: d.file } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}) };
     // Track B6: held from here (a rescan before a cannot may wait) until the job's own hold has it
@@ -3676,7 +3710,7 @@ export function resumeChanges(survey: Survey, again: string): string {
   const parts: string[] = [];
   if (survey.air) parts.push(`${survey.air} air again (${again})${ex('air')}`);
   if (survey.low) parts.push(`${survey.low} with fewer layers (topped up)${ex('low')}`);
-  if (survey.other) parts.push(`${survey.other} another block (left)${ex('other')}`);
+  if (survey.other) parts.push(`${survey.other} another block (left as ${survey.other === 1 ? 'it is' : 'they are'})${ex('other')}`);
   return parts.map((x) => `, ${x}`).join('');
 }
 

@@ -171,7 +171,9 @@ describe('Track B30: the end check reads what it counts done, part by part (Buil
     expect(await t.job.run()).toEqual({ state: 'done' });
     expect(t.walks).toEqual([]);
     expect(t.job.endRead).toEqual({ read: 16, walks: 0, other: 1, unread: 0 });
-    expect(changedNote(t.job)).toContain('end check: 16 cells read, 1 hold another block (left)');
+    // (Track B33: the cell holding another block is said by where, in a part of its own: commands-build.ts)
+    expect(changedNote(t.job)).toContain('end check: 16 cells read');
+    expect(t.job.heldCells()).toEqual([{ pos: { x: 3, y: F, z: 1 }, name: 'dirt' }]);
   });
 });
 

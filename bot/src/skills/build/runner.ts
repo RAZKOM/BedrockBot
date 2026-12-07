@@ -528,6 +528,8 @@ const gearFailed = new WeakMap<object, number>();
  */
 const HELD_RANK = 2;
 const UNHARVESTED_RANK = 4;
+/** Track B33: the rank a scaffold kind the build places anywhere, but not from here on, gets over one it never places. */
+const OWN_RANK = 0.5;
 /** Track B27: a column whose cells all wait for a cell left open under or beside them is not climbed (columnIdle). */
 const IDLE = 'idle:';
 /** Track B11: how far round the plan's cells the reach proof looks (sideways, and up and down). */
@@ -2813,13 +2815,34 @@ export class BuildRunner implements BuildWork {
     const tight = (k: string): boolean => sur(k) === undefined || this.d.inventory.count(k) < (hold?.get(k) ?? 0) + height;
     const held = (k: string): number => ((hold?.get(k) ?? 0) > 0 && tight(k) ? HELD_RANK : 0);
     const carried = (k: string): boolean => this.d.inventory.count(k) > 0;
-    const rank = (k: string): number => (this.harvested(k) ? 0 : UNHARVESTED_RANK) + Number(used.has(k) || (carried(k) && sur(k) !== undefined)) + held(k);
+    // Track B33 (decision 0167 addendum 5): a kind the build places anywhere (this plan's cells done before too, the
+    // job's other sections, its repairs) comes after a kind it never places, when neither is used from here on. On the
+    // Realm a resumed box of cobblestone and oak planks pillared on cobblestone with 62 dirt carried: its last cobblestone
+    // cell was placed, so both kinds tied and the first listed won
+    const own = (k: string): number => (this.ownKinds().has(k) ? OWN_RANK : 0);
+    const rank = (k: string): number => (this.harvested(k) ? 0 : UNHARVESTED_RANK) + (used.has(k) || (carried(k) && sur(k) !== undefined) ? 1 : own(k)) + held(k);
     // (of the kinds tied the larger surplus first: carried, one the build does not place; not carried (`all`: the kind a
     // round is asked for), one with a surplus known before one that may be nowhere)
     const more = (k: string): number => sur(k) ?? (carried(k) ? Infinity : -1);
     return [...kinds]
       .filter((k) => (all || this.d.inventory.count(k) > 0) && !((sur(k) ?? 0) < 0))
       .sort((a, b) => rank(a) - rank(b) || (more(a) === more(b) ? 0 : more(b) > more(a) ? 1 : -1));
+  }
+
+  /** Track B33: the throwaway kinds the build places anywhere (scaffoldItems: after the ones it never places). */
+  private owned: Set<string> | undefined;
+
+  private ownKinds(): Set<string> {
+    if (this.owned) return this.owned;
+    const throwaway = new Set(this.d.reserve().throwaway ?? THROWAWAY_BLOCKS);
+    const out = new Set<string>();
+    for (const k of [...Object.keys(this.plan.materials), ...(this.d.buildItems?.() ?? [])]) if (throwaway.has(k)) out.add(k);
+    for (const b of this.plan.spec.places) {
+      const k = blockId(b.name);
+      if (throwaway.has(k)) out.add(k);
+    }
+    this.owned = out;
+    return out;
   }
 
   /**

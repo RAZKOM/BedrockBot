@@ -170,3 +170,33 @@ fixed ..., 9 still wrong` with 0 cells wrong in the world (blocksdiff). After: 1
 blocks from the art: a round there costs little; at a far home each round saved is a trip) and left no block over the
 art (6 scaffolds placed, 6 removed); the scaffold an end-check round leaves out and a climb above its scanned box are
 shown by unit tests (build-b32).
+
+## Addendum 4 (2026-12-07): wrong blocks are said, a done build is read again
+
+Round 4's Realm check ran a file build of 264 cells (a box of cobblestone and oak planks). After it was done, 5 of its
+cells were set to air and 3 to stone. `!build resume` answered `is done (nothing to resume)` without reading anything.
+A new `!build file` of the same box planned `5 to place, 256 there already, 3 occupied (left)` and ended `done, 5 / 5`.
+After a stop and a resume the job ended `done, 261 / 261 placed`. The total had lost the 3 cells of stone, and no line
+named them. Details in [../build.md](../build.md) "The end check" ("Cells holding another block are said", "A resume
+of a done build reads it"). No new setting.
+
+22. **A cell holding another block stays in the total.** The cells a section's plan finds occupied are in its work, so
+    the total is every cell of the build. Such a cell is held: never counted placed, and never dug.
+23. **Placed counts only what is right.** A cell counted done that the end check, or a resume's survey, reads holding
+    another block comes off the placed count and is held. The end check reads the held cells too: one holding its
+    block now is done, and an empty one is placed.
+24. **The end line says the held cells:** `N cells hold another block (left as they are): x y z block, ...`, the first
+    3 and then a count, with all of them in `!build more`. A plain run says the cells its plan found occupied that
+    still hold another block. The progress keeps how many there are, and a build done but for them is done.
+25. **A resume of a done place build reads it.** When every cell is known and in place, or holding another block, it
+    answers done with its count and the held cells. Otherwise it goes on like any resume, and its end check reads every
+    cell. A done clear or replace answers as before. Replacing a held cell (a setting or argument, only with
+    `allowBreak`) is not made: a build never digs what it did not place.
+
+Measured: unit file build-b33, 10 tests, 9 of them fail on the source before (the 10th guards the pillar's own kind when
+nothing else is carried). A floor of 25 with 5 cells set to air and 3 to oak planks: before, the resume answered `is
+done (nothing to resume)`. After, it said `17 of 25 done; 8 changed since, 5 air again (placed again): ..., 3 another
+block (left as they are): ...; done before: every cell is read again`, placed the 5, and ended `done, 22 / 25 placed
+...; 3 cells hold another block (left as they are): ...`. A second resume answered `is done (nothing to resume): its 25
+cells read, 22 in place; 3 cells hold another block ...`. A job over 3 cells of dirt: `22 / 22` -> `22 / 25 placed`. A
+cell swapped after its section ran: `25 / 25` -> `24 / 25`. No Realm run.
