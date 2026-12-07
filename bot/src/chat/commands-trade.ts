@@ -29,6 +29,7 @@ import type { ProcessManager } from '../tasks/process/manager.ts';
 import type { Containers } from '../world/containers.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import type { TagLike } from './levels.ts';
+import { plural } from './style.ts';
 
 /** `!trades near` reads the villagers within this many blocks. */
 export const READ_RADIUS = 24;
@@ -188,7 +189,7 @@ export class TradeJobRunner implements TradeRunner {
     return {
       got: n,
       wanted: all.length,
-      line: `trades: read ${n} of ${all.length} villagers near me${why}: !trades lists what they trade`,
+      line: `trades: read ${n} of ${plural(all.length, 'villager')} near me${why}: !trades lists what they trade`,
       ...(n < all.length ? { short: skipped.length ? 'some did not open their trades' : 'it stopped before the last ones' } : {}),
     };
   }

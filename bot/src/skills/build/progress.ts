@@ -14,6 +14,7 @@ import { basename, dirname, join } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { waypointsLocation } from '../../waypoints/store.ts';
 import type { BuildKind, Cell } from './types.ts';
+import { plural } from '../../chat/style.ts';
 
 /** Saves while cells are done: at most this often. */
 export const SAVE_MS = 10_000;
@@ -147,7 +148,7 @@ export class BuildProgress {
 
   constructor(file: string | undefined, data: Omit<ProgressData, 'v' | 'done' | 'count' | 'at' | 'state'> & Partial<Pick<ProgressData, 'done' | 'count' | 'state'>>, o: { now?: () => number; warn?: (m: string) => void } = {}) {
     const n = volume(data.box);
-    if (n > PROGRESS_MAX_CELLS) throw new Error(`a box of ${n} cells is too big to keep progress for`);
+    if (n > PROGRESS_MAX_CELLS) throw new Error(`a box of ${plural(n, 'cell')} is too big to keep progress for`);
     this.file = file;
     this.now = o.now ?? Date.now;
     this.warn = o.warn ?? (() => undefined);

@@ -16,7 +16,8 @@
 //              crossbow rank by their uses only: the one best is kept when no other is carried, boxed or at home (the
 //              unload stores bows: UNUSED_GEAR). `keepMobGear` (setting, default off) turns this part off
 //   surplus    arrows beyond ARROW_KEEP when a bow or crossbow is kept (none kept: every arrow), phantom membranes beyond
-//              MEMBRANE_KEEP (the elytra renewal's material, `!repair`), what the home chests hold counted first
+//              MEMBRANE_KEEP (the elytra renewal's material, `!repair`), what the home chests hold counted first; none
+//              while an elytra is owned (worn, carried, boxed or at home: ownsElytra, Track RF4)
 //
 // Pure: slots in, picks out. Nothing here drops anything.
 import { armourScore, armourSlotOf } from '../survival/armour.ts';
@@ -203,8 +204,21 @@ function bowKept(items: readonly JunkItem[], opts: JunkOptions, gear: ReadonlySe
   return (opts.stored?.bow ?? 0) + (opts.stored?.crossbow ?? 0) > 0;
 }
 
+/**
+ * Track RF4: an elytra is owned: worn, among `items`, in `own`, in the carried boxes or in the home chests. While one is,
+ * phantom membranes (its renewal material) are never junk: the unload stores them instead (the home unload threw two
+ * away with 240 at home, as the surplus over MEMBRANE_KEEP).
+ */
+export function ownsElytra(items: readonly JunkItem[], opts: Pick<JunkOptions, 'worn' | 'own' | 'boxed' | 'stored'>): boolean {
+  const is = (n: string): boolean => bare(n) === 'elytra';
+  if ((opts.worn ?? []).some((w) => is(typeof w === 'string' ? w : w.name))) return true;
+  if ([...items, ...(opts.own ?? [])].some((i) => i.count > 0 && is(i.name))) return true;
+  return (opts.boxed?.elytra ?? 0) + (opts.stored?.elytra ?? 0) > 0;
+}
+
 /** The cap of a capped item (CAPPED), with what the home chests hold taken off. */
-function capOf(name: string, keepsBow: boolean, opts: JunkOptions): number {
+function capOf(name: string, keepsBow: boolean, opts: JunkOptions, items: readonly JunkItem[] = []): number {
+  if (name === 'phantom_membrane' && ownsElytra(items, opts)) return Infinity;
   const stored = opts.stored?.[name] ?? 0;
   const cap = name === 'arrow' ? (keepsBow ? (opts.arrowKeep ?? ARROW_KEEP) : 0) : (opts.membraneKeep ?? MEMBRANE_KEEP);
   return Math.max(0, cap - stored);
@@ -229,7 +243,7 @@ export function junkOf(items: readonly JunkItem[], opts: JunkOptions = {}): Junk
   for (const name of CAPPED) {
     if (protect.has(name) || names.has(name)) continue;
     const mine = items.filter((i) => bare(i.name) === name && i.count > 0);
-    let over = mine.reduce((a, i) => a + i.count, 0) - capOf(name, keepsBow, opts);
+    let over = mine.reduce((a, i) => a + i.count, 0) - capOf(name, keepsBow, opts, items);
     // the main inventory's smallest stacks first (the hotbar keeps the arrows the bow shoots)
     for (const it of [...mine].sort((a, b) => Number(a.slot >= 0 && a.slot < 9) - Number(b.slot >= 0 && b.slot < 9) || a.count - b.count || b.slot - a.slot)) {
       if (over <= 0) break;
@@ -253,7 +267,7 @@ export function junkPickup(item: Omit<JunkItem, 'slot'>, items: readonly JunkIte
   if (CAPPED.includes(n) && !names.has(n)) {
     // capped: skipped once what is carried reaches the cap (a pile that fits under it, even in part, is picked up)
     const have = items.filter((i) => bare(i.name) === n).reduce((a, i) => a + i.count, 0);
-    return have >= capOf(n, bowKept(items, opts, mobGearJunk(items, opts)), opts);
+    return have >= capOf(n, bowKept(items, opts, mobGearJunk(items, opts)), opts, items);
   }
   return junkOf([...items, { ...item, slot: -1 }], opts).some((p) => p.slot === -1 && p.count >= item.count);
 }

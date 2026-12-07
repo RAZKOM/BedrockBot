@@ -530,7 +530,8 @@ export async function climbTo(io: ClimbIO, w: TunnelWorld | undefined, top: Vec3
   // the walks that dig nothing are worth a near way only (climbWay): the staircase is dug when they find none
   const from = io.position();
   const bound = from ? { maxWay: climbWay(from, top) } : {};
-  let g = await io.goto({ type: 'block', p: top }, { allowBreak: false, allowPlace: false, timeoutTicks: 1200, ...bound });
+  // (Track RF4: a pillar or a staircase follows when it finds no way: its no-way line is a step, not a warning)
+  let g = await io.goto({ type: 'block', p: top }, { allowBreak: false, allowPlace: false, timeoutTicks: 1200, ...bound, ...(have0 > 0 || w ? { retried: true } : {}) });
   if (!io.alive()) return cut();
   // the staircase from where the body stands now; false when the body is gone
   const staircase = async (plan: TunnelPlan | undefined): Promise<boolean> => {

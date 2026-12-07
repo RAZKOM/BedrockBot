@@ -11,7 +11,7 @@
 // - a question (`ask.asked`) is never folded with another and skips the window (it needs an answer before its wait
 //   runs out; the box keeps at most 4 open), but has its own cooldown of ASK_NOTE_COOLDOWN_MS.
 import { durationText, formatEvent, type BotEvent } from '../../events/registry.ts';
-import { cutWords } from '../../chat/style.ts';
+import { cutWords, plural } from '../../chat/style.ts';
 import { jobAlertTimes } from '../../tasks/process/watchdog.ts';
 
 export const NOTE_COOLDOWN_MS = 60_000;
@@ -244,7 +244,7 @@ export class NoteLimiter {
       const list = items.join('; ');
       return { id: this.nextId++, ts: now, kind: d.kind, event: d.event, title: clip(`${n} ${d.group} in ${durationText((d.ts - first) / 1000)}`, NOTE_TITLE_MAX), body: clip(`${list}. The panel's Activity has each one's why.`, NOTE_BODY_MAX), n, ask: d.ask, line: clip(list, NOTE_LINE_MAX) };
     }
-    const title = n > 1 ? `${d.title} (${n} times in ${durationText((d.ts - first) / 1000)})` : d.title;
+    const title = n > 1 ? `${d.title} (${plural(n, 'time')} in ${durationText((d.ts - first) / 1000)})` : d.title;
     return { id: this.nextId++, ts: now, kind: d.kind, event: d.event, title: clip(title, NOTE_TITLE_MAX), body: clip(n > 1 ? `The last: ${d.body}` : d.body, NOTE_BODY_MAX), n, ask: d.ask, ...(d.line ? { line: d.line } : {}) };
   }
 }

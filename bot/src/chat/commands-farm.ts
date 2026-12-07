@@ -23,7 +23,7 @@ import { useCachedForests, type GatherWoodTask } from '../tasks/gatherWood.ts';
 import type { Mobility } from '../tasks/mobility.ts';
 import { FarmProcess } from '../tasks/process/farm.ts';
 import type { ProcessManager } from '../tasks/process/manager.ts';
-import { MineProcess, mineEnd } from '../tasks/process/mine.ts';
+import { MineProcess, mineEnd, mineLabel } from '../tasks/process/mine.ts';
 import { stateWord } from '../tasks/process/result.ts';
 import { Containers } from '../world/containers.ts';
 import { Hotbar } from '../world/hotbar.ts';
@@ -179,7 +179,7 @@ export function mineEndLine(m: MineTask): string {
     if (m.state === 'stopped') return `${head}, stopped`;
     return `${head}, ${m.state}${m.lastError ? ` (${m.lastError})` : ''}`;
   }
-  const name = m.quotas[0]?.label === 'ores' ? 'ores' : ([...m.names][0] ?? m.opts?.block ?? '?'); // `ores`
+  const name = mineLabel(m) ?? (m.quotas[0]?.label === 'ores' ? 'ores' : ([...m.names][0] ?? m.opts?.block ?? '?')); // `ores`; Track RF4: `!get`'s item
   const want = m.opts?.count ?? 0;
   const got = minedCount(m); // a kind whose drops a pillar places: the items the job holds (the inventory)
   if (m.state === 'done') return `mine ${name}: ${got}/${want} done`;

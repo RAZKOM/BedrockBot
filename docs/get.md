@@ -14,7 +14,11 @@ farmed or crafted and does it. When its inventory fills on the way it makes room
 | `!get stop` | stop the job `!get` started (else any running gather, mine, food or farm job) |
 | `!get status` | what the job is doing, and the last time the inventory filled |
 
-The default amounts: 16 logs, 8 ore or blocks, 6 food, the whole field once. A count above what the command can do is
+**n is always n more** than the bot has: `!get oak_log 32` with 34 logs carried gathers 32 more (66 carried at the
+end), as `!get cobblestone 64` mines 64 more. The same for the mined, hunted and farmed items, and for an item a recipe
+makes (`!get iron_ingot 8` smelts 8 more); with no count, a recipe item already carried is enough (`already
+carried`), and `!get kit` counts what is carried. The default amounts: 16 logs, 8 ore or blocks, 6 food, the whole
+field once. A count above what the command can do is
 cut to it (2304 logs, 9216 blocks, 64 food) and the reply says so:
 `getting 9216 sand: ... (asked 20000, at most 9216)`.
 
@@ -26,8 +30,9 @@ cut to it (2304 logs, 9216 blocks, 64 food) and the reply says so:
 
 | You type | The bot says |
 |---|---|
-| `!get 20 oak_log` | `getting 20 oak_log: gathering wood`, then the gather's replies (`gathering 20 logs (no chest: keeping them)`, `gather done: 24/20 logs`) |
-| `!get coal 4` | `getting 4 coal: mining coal_ore`, `mining 4 coal_ore/deepslate_coal_ore`, `mine coal_ore: 4/4 done` |
+| `!get 20 oak_log` | `getting 20 oak_log: gathering wood`, then the gather's replies (`gathering 20 logs (no chest: keeping them)`, `gather done: 24/20 logs gathered, 24 carried`) |
+| `!get 32 oak_log` with 34 logs carried | `gathering 32 logs more than the 34 I carry (no chest: keeping them)`, then `gather done: 32/32 logs gathered, 66 carried` |
+| `!get coal 4` | `getting 4 coal: mining coal_ore`, `mining 4 coal_ore/deepslate_coal_ore`, `mine coal: 4/4 done` (the end line names the item asked for: `!get cobblestone 64` ends `mine cobblestone: 64/64 done`) |
 | `!get coal 4` with coal stored at home | `getting 4 coal: the chests hold 64 (!bring coal 4 fetches it); mining coal_ore anyway`: it still mines (`getSuggestsBring`) |
 | `!get wheat` | `getting wheat: farming wheat (one round of the field)`, `farming r=8 around ...`, then `get wheat: 81 wheat harvested (81 crops in all), the field is done` |
 | `!get iron 8 coal 16` | `getting 8 raw_iron, 16 coal: mining iron_ore, coal_ore in one trip`, `mining in one trip: 8 iron_ore, 16 coal_ore`, at the end `mine iron+coal: iron 8/8, coal 16/16 done` |
@@ -42,8 +47,8 @@ The words `!get` knows (also with `minecraft:` and in the plural):
 
 | Item words | How | Runs | What counts |
 |---|---|---|---|
-| wood, log(s), tree(s), timber | gather | `!gather n` | logs; any log kind counts |
-| oak, oak_log, oak_wood, birch, spruce, jungle, acacia, dark_oak, mangrove, cherry, pale_oak (and `_log`, `_wood`) | gather | `!gather n` | `<kind>_log`; the bot fells any tree, so other kinds count too |
+| wood, log(s), tree(s), timber | gather | `!gather n more` | logs; any log kind counts |
+| oak, oak_log, oak_wood, birch, spruce, jungle, acacia, dark_oak, mangrove, cherry, pale_oak (and `_log`, `_wood`) | gather | `!gather n more` | `<kind>_log`; the bot fells any tree, so other kinds count too |
 | coal, coal_ore, deepslate_coal_ore | mine | `!mine coal_ore n` | coal |
 | iron, raw_iron, iron_ore, iron_ingot | mine | `!mine iron_ore n` | raw_iron (`!get iron_ingot` also smelts: "Items a recipe makes") |
 | gold, raw_gold, gold_ore | mine | `!mine gold_ore n` | raw_gold |

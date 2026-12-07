@@ -23,6 +23,7 @@ import { bucketsFor } from './water.ts';
 import { drainCells, DRAIN_MAX } from './drain.ts';
 import type { BuildProgress } from './progress.ts';
 import { add, blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
+import { plural } from '../../chat/style.ts';
 import { columnsOf, Keeper, keepRuleOf, STEP_DROP, type DownWay } from './descent.ts'; // Track B22
 import { walkwayKind } from './walkway.ts'; // Track B28
 import type { BuildFoodStep } from './food.ts'; // decision 0154 addendum
@@ -2460,7 +2461,7 @@ export class BuildJob implements BuildWork {
       this.plan.stateful = (this.plan.stateful ?? 0) + (plan.stateful ?? 0);
       this.plan.turned = (this.plan.turned ?? 0) + (plan.turned ?? 0);
       this.plan.ms += plan.ms;
-      this.log.info(`build: section ${this.index + 1} of ${this.sections.length} (${s.cells} cells${s.sweep ? ', the sweep' : s.late ? ', the last blocks' : ''}): ${plan.work} to do, ${plan.already} already, ${plan.skipped.length} skipped, ${plan.scaffolds} scaffolds (peak ${plan.scaffoldPeak}), ${plan.steps.length} steps in ${(performance.now() - t0).toFixed(0)} ms`);
+      this.log.info(`build: section ${this.index + 1} of ${this.sections.length} (${s.cells} cells${s.sweep ? ', the sweep' : s.late ? ', the last blocks' : ''}): ${plan.work} to do, ${plan.already} already, ${plan.skipped.length} skipped, ${plan.scaffolds} scaffolds (peak ${plan.scaffoldPeak}), ${plural(plan.steps.length, 'step')} in ${(performance.now() - t0).toFixed(0)} ms`);
       return plan;
     } catch (e) {
       // a section that cannot be planned is skipped whole (the rest goes on)
@@ -2657,7 +2658,7 @@ export class BuildJob implements BuildWork {
       }
       const next = await again(at);
       this.planFrom = { cell: key(at), done: this.doneOf(this.agg) };
-      this.log.info(`build: section ${this.index + 1} planned again from ${at.x} ${at.y} ${at.z}: ${next.unreached?.length ?? 0} cells no walk gets to (${n} before), ${next.skipped.length} skipped (${cur.skipped.length} before)`);
+      this.log.info(`build: section ${this.index + 1} planned again from ${at.x} ${at.y} ${at.z}: ${plural(next.unreached?.length ?? 0, 'cell')} no walk gets to (${n} before), ${next.skipped.length} skipped (${cur.skipped.length} before)`);
       const better = (next.unreached?.length ?? 0) < n;
       cur = next;
       if (!better) break;

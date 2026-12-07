@@ -25,6 +25,7 @@ import { lookup, lookupMulti, parseGetArgs, unknownReply, type Lookup } from '..
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
+import { MineProcess } from '../tasks/process/mine.ts';
 import type { ChatLine } from './text.ts';
 import type { TagLike } from './levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
@@ -60,6 +61,15 @@ export function startLine(f: Found): string {
   const what = f.strategy === 'farm' && f.count === 0 ? f.item : `${f.count} ${f.item}`;
   const how = f.strategy === 'farm' && f.count === 0 ? `${f.doing} (one round of the field)` : f.doing;
   return `getting ${what}: ${how}${f.note ? ` (${f.note})` : ''}`;
+}
+
+/**
+ * Track RF4: the item a one-kind mine names at its end (`mine cobblestone: 64/64 done`, not `mine stone`): the catalog's
+ * item when it is not the block mined and is what is counted (flint and snow count the blocks dug: their block is named).
+ */
+export function asked(f: Found, multi = false): string | undefined {
+  if (multi || f.strategy !== 'mine' || f.note || !f.target || f.target === 'ores' || f.item === f.target) return undefined;
+  return f.item;
 }
 
 /** Everything `!get` needs from the bot, faked in the unit tests. */
@@ -117,6 +127,9 @@ export class GetController {
     const before = new Set(this.h.processes.userProcesses());
     this.h.dispatch(line, f.command);
     const started = this.h.processes.userProcesses().find((x) => !before.has(x) && x.name === GET_PROCESSES[kind]);
+    // Track RF4: a mine for another item (`!get cobblestone` mines stone) ends naming the item asked for
+    const label = asked(f, !!multi);
+    if (label && started instanceof MineProcess) started.askedFor(label);
     const job: GetJob = { item: f, command: f.command, process: started, startedAt: Date.now() };
     this.job = job;
     if (f.strategy === 'farm' && started) job.timer = setInterval(() => this.checkFarm(job, reply), FARM_CHECK_MS);

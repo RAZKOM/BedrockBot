@@ -214,3 +214,22 @@ status` and `!repair status` each said `5 renewals left`. The 13 new unit cases 
 Not done: the chore (point 10) is unchanged (it starts only under 100 uses over the worn limit, below half); the
 renewal's time price (300 s over the renewals left after it) is unchanged; a set-aside tool is renewed by the upkeep only
 when it is not usable now, as before.
+
+## Addendum 4 (2026-12-07): the anvil by home from far away (Track RF4)
+
+26. **The anvil by home is looked for within the home chest radius** (`homeChestRadius`, at least 24) of home's centre,
+    measured flat, and up to 16 blocks above or below home's floor (`ANVIL_HOME_RISE`). Before, it was looked for within 24
+    blocks counting the height. The search includes the anvils the world cache remembers in columns the bot no longer has
+    loaded, so an anvil seen once is found from any distance. The same radius is used by the status line, the "home is out
+    of sight" check, the chore's ask and the upkeep's anvil. The no-anvil line names the radius when it is past 24 (`no
+    anvil within 24 blocks of me or 32 of home`).
+
+What went wrong: `!repair status` from 9 600 blocks off said `no anvil within 24 blocks of me or of home` while an anvil
+stood 23.4 blocks from home's centre, measured flat, and 7 blocks higher. That is 24.5 blocks counting the height.
+
+Unit cases in rf4.test.ts fail on the base source: an anvil 23.4 flat and 7 up, found from 9 600 blocks off, and
+one 27 blocks off with a radius of 32. A third case guards that an anvil far above or below home is not taken.
+
+Not measured yet: the e2e repair-away case `faranvil` puts an anvil 27 blocks from home, sets `homeChestRadius` 32,
+and runs `!repair status` from 2 000 blocks and `!repair elytra` from 600. It was written but not run, because the PC
+test queue was blocked.

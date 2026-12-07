@@ -86,3 +86,11 @@ Answers come 40 to 110 ms after the request; an unknown command answers `command
 `commands.generic.syntax`. The fresh-elytra threshold of decision 5 is 250 uses today (enough for a run of about
 3 700 blocks: the takeoff refuses a trip its elytra does not cover), not 100; an elytra with Mending is kept and noted
 (docs/runbook.md "The Realm as a test server").
+
+## Addendum (2026-12-07): only a change voids the probe (Track RF4)
+
+On the Realm the server took the bot's op flags (update_abilities member / normal) while its commands kept working, and
+resent the same member / normal after every teleport. Each resend moved the signals' time past the probe, so the verdict
+fell back to `not_op` and `!test cmd` was refused until `!test op` probed again. Decided: an `update_abilities` that says
+what the server said before changes nothing (its time is not taken); only a change (a /deop after the probe, a /op)
+counts against a probe that worked. Details in [../dev/runbook.md](../dev/runbook.md) "The Realm as a test server".

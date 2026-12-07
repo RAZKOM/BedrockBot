@@ -19,6 +19,7 @@ import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { CANE, GUNPOWDER, PAPER, planRockets, ROCKET, tripRocketNeed, type RocketCounts, type RocketItem, type RocketPlan, type RocketStockInput, type RocketStep } from '../../skills/fly/rockets.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
+import { plural } from '../../chat/style.ts';
 
 /** The chore runs only with the bot this near home (blocks, horizontal). */
 export const ROCKETS_HOME = 16;
@@ -102,7 +103,7 @@ export interface RocketJobOptions {
 }
 
 const stepLine = (s: RocketStep): string =>
-  s.kind === 'craft' ? `craft ${s.n} rockets` : s.kind === 'paper' ? `${s.n} paper from sugar cane` : `${s.n} ${s.item} from ${s.kind === 'boxes' ? 'a carried box' : 'the chests at home'}`;
+  s.kind === 'craft' ? `craft ${plural(s.n, 'rocket')}` : s.kind === 'paper' ? `${s.n} paper from sugar cane` : `${s.n} ${s.item} from ${s.kind === 'boxes' ? 'a carried box' : 'the chests at home'}`;
 
 /** `5 gunpowder from a carried box, craft 15 rockets` (status lines). */
 export function planLine(p: RocketPlan): string {
@@ -152,7 +153,7 @@ export class RocketJob {
         if (r.made <= 0) rep.short ??= `no paper: ${r.line}`;
         continue;
       }
-      this.phase = `crafting ${step.n} rockets`;
+      this.phase = `crafting ${plural(step.n, 'rocket')}`;
       const r = await d.source.craft(ROCKET, step.n, cancelled);
       rep.crafted += r.made;
       if (r.made < step.n) rep.short ??= r.made > 0 ? r.line : `no rockets crafted: ${r.line}`;

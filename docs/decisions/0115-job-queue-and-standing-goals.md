@@ -133,3 +133,10 @@ job started 6.8 to 8.3 s after the chore ended (docs/processes.md "Chores and th
 With the seen-area rule (2026-11-30, on bds-core): the goal case alone 5 of 5 and the full suite 2 of 2 (11 of 11
 each). The chore started -0.1 to 0.7 s after the walk ended and ran 1.0 to 3.7 s; the next job started 6.2 to 8.4 s
 after it; the cow was in view at every check, so no run waited for the area, and no run said a 10-minute back-off.
+
+## Addendum (2026-12-07): kept end lines shown plain (Track RF4)
+
+On the Realm `!queue` showed `#21 !help done (§7========§r §6§lcommands§r ...)`: end lines kept before the plain-words
+rule (decision 0150) were shown as kept, colour codes and a cut frame rule included. `!queue` and the panel now read
+every kept end line and why through the same plain-words rule, which also takes a frame rule cut short as the block's
+title (`answered with commands in the chat`). Details in [../queue.md](../queue.md).

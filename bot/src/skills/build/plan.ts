@@ -24,6 +24,7 @@ import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type Bu
 import { bucketsFor, fillsBySelf, isSource, isWaterBlock } from './water.ts';
 import { chooseLanding, heightOver, Keeper, landings, landingOpen, STEP_DROP, WATER_DROP_MAX, type KeepRule } from './descent.ts';
 import { walkwayFlood, walkwayKind, WALKWAY_S, type WalkwayNode, type WalkwayRule } from './walkway.ts';
+import { plural } from '../../chat/style.ts';
 
 /** Track B3 (decision 0128): a scaffold column is kept for the next cells while it reaches them, grown by at most this much. */
 export const COLUMN_GROW = 3;
@@ -1038,7 +1039,7 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     // digs those only, in the box's order (highest first)
     const listed = spec.digs ? new Set(spec.digs.map(key)) : undefined;
     const cells = listed ? topDown(box, start).filter((c) => listed.has(key(c))) : topDown(box, start);
-    if (cells.length > MAX_BUILD_CELLS) throw new PlanError(`${cells.length} cells is too big (at most ${MAX_BUILD_CELLS})`);
+    if (cells.length > MAX_BUILD_CELLS) throw new PlanError(`${plural(cells.length, 'cell')} is too big (at most ${MAX_BUILD_CELLS})`);
     const rep = spec.replace;
     if (rep) {
       const why = unsupportedBlock(rep.to);
@@ -1150,7 +1151,7 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
   }
 
   // ---- place kinds
-  if (spec.places.length > MAX_BUILD_CELLS) throw new PlanError(`${spec.places.length} blocks is too big (at most ${MAX_BUILD_CELLS})`);
+  if (spec.places.length > MAX_BUILD_CELLS) throw new PlanError(`${plural(spec.places.length, 'block')} is too big (at most ${MAX_BUILD_CELLS})`);
   // Track B1 (decision 0124): every block's placement (the click its states need, what is verified) or refusal; a
   // file build lists its refusals and builds the rest, a typed one stops at the first
   const seen = new Set<string>();

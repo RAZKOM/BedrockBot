@@ -68,6 +68,7 @@ import { proveShortcutInWorker } from '../skills/fly/cave/proof.ts';
 import { CAVE_STYLE, caveExecutorOptions, caveStretchOptions } from '../skills/fly/cave/style.ts';
 import { takeoffWet } from '../skills/fly/takeoff-water.ts';
 import { cellPrice, LAND_MOBS, landMobsNear, landMobsSaid, type LandMob } from '../skills/fly/landmobs.ts';
+import { plural } from './style.ts';
 import { FLEE_FLY, fleeAway, fleeBearings, fleeHeadings, fleeHomeClear, fleeToward, type FleeFlight } from '../skills/fly/flee.ts'; // fleeToward
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { takeoffHealthWhy } from '../skills/fly/health.ts'; // decision 0168
@@ -523,7 +524,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       target: { x: aim.x, z: aim.z, top: Math.round(aim.y) - APPROACH_HEIGHT, half: 2, bearing: aim.bearing, entry: { line, goal: { x: centre.x, z: centre.z, top: goal.y, half: 2 }, ...(cached ? { unconfirmed: true } : {}) } },
       confirm: () => {
         const r = entryWorldSame(asked, entryLive);
-        return { same: r.same, line: r.same === 'same' ? `${asked.cells.size} cells the same` : r.same === 'changed' ? `the cell ${r.cell?.x} ${r.cell?.y} ${r.cell?.z} is not what the proof flew` : `${r.unknown} of ${asked.cells.size} cells not loaded yet` };
+        return { same: r.same, line: r.same === 'same' ? `${plural(asked.cells.size, 'cell')} the same` : r.same === 'changed' ? `the cell ${r.cell?.x} ${r.cell?.y} ${r.cell?.z} is not what the proof flew` : `${r.unknown} of ${plural(asked.cells.size, 'cell')} not loaded yet` };
       },
     };
   };
@@ -560,7 +561,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const { line } = pick;
     const gate = guidePoint(line.guide, line.from).pos;
     const n = cached();
-    log.info(`${head} -> in along the drawn line ${line.guide.path}: onto its line ${Math.round(Math.hypot(gate.x - centre.x, gate.z - centre.z))} blocks from the goal and ${Math.round(gate.y - centre.y)} over it at about ${guideSpeed(line.guide, line.from).toFixed(1)} a tick, ${Math.round(line.open - line.from)} blocks of open air to its roof, ${Math.round(guideLength(line.guide) - line.open)} under it to the touchdown on ${pick.cell.x === goal.x && pick.cell.y === goal.y && pick.cell.z === goal.z ? "the goal's cell" : `the cell ${pick.cell.x - goal.x} ${pick.cell.y - goal.y} ${pick.cell.z - goal.z} from the goal's (every flight of the proof stood within ${pick.proof.far.toFixed(1)} of the goal)`} (${pick.sims} simulated, ${Date.now() - t0} ms${n ? `; ${n} cells from the world cache: to be confirmed on the live world before the line is committed to` : ''})`);
+    log.info(`${head} -> in along the drawn line ${line.guide.path}: onto its line ${Math.round(Math.hypot(gate.x - centre.x, gate.z - centre.z))} blocks from the goal and ${Math.round(gate.y - centre.y)} over it at about ${guideSpeed(line.guide, line.from).toFixed(1)} a tick, ${Math.round(line.open - line.from)} blocks of open air to its roof, ${Math.round(guideLength(line.guide) - line.open)} under it to the touchdown on ${pick.cell.x === goal.x && pick.cell.y === goal.y && pick.cell.z === goal.z ? "the goal's cell" : `the cell ${pick.cell.x - goal.x} ${pick.cell.y - goal.y} ${pick.cell.z - goal.z} from the goal's (every flight of the proof stood within ${pick.proof.far.toFixed(1)} of the goal)`} (${pick.sims} simulated, ${Date.now() - t0} ms${n ? `; ${plural(n, 'cell')} from the world cache: to be confirmed on the live world before the line is committed to` : ''})`);
     return entryOffer(line, goal, w.asked, n);
   };
   const learnedEntryFor = async (goal: Vec3, label: string): Promise<EntryOffer | undefined> => {
@@ -1042,7 +1043,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!h) return undefined;
     const t = hopTarget(h.drawn, h.cell);
     const target: FlyTarget = { ...t, half: h.piece ? 2 : half, label: h.piece ? `${label} (a piece of the way)` : label, goal: h.piece ? { x: h.cell.x, y: h.cell.y, z: h.cell.z } : goal, routeTakeoff: h.route, takeoffYaw: h.drawn.guide.yaw };
-    return { target, line: `flying ${h.length} blocks under the roof ${h.piece ? `towards ${label}, a piece of the way` : `to ${label}`} along a drawn line (walking would be ~${Math.round(walkMinutes(h.length))} min)`, ...(h.piece ? { piece: true } : {}) };
+    return { target, line: `flying ${plural(h.length, 'block')} under the roof ${h.piece ? `towards ${label}, a piece of the way` : `to ${label}`} along a drawn line (walking would be ~${Math.round(walkMinutes(h.length))} min)`, ...(h.piece ? { piece: true } : {}) };
   };
   const underOptions = (from: Vec3, goalY: number, rockets: number) => {
     const burn = kitBurn();
@@ -1995,7 +1996,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         log.info(`fly: the walk to ${name} stopped for a window: ${m.refuse}; walking on`);
         continue;
       }
-      log.info(`fly: the walk to ${name} stopped at ${cellLine(here)} for a window under the roof to ${cellLine(go.w.win.end)} (${go.w.win.blocks.toFixed(0)} blocks, ${go.w.win.goals.length} goals, ${go.w.win.width} x ${go.w.win.height}, margin ${go.w.win.margin}; ${go.line})`);
+      log.info(`fly: the walk to ${name} stopped at ${cellLine(here)} for a window under the roof to ${cellLine(go.w.win.end)} (${go.w.win.blocks.toFixed(0)} blocks, ${plural(go.w.win.goals.length, 'goal')}, ${go.w.win.width} x ${go.w.win.height}, margin ${go.w.win.margin}; ${go.line})`);
       const out = await flyWayWindow(wiring, go.w.win, `to ${cellLine(go.w.win.end)}`, plan, from, stretch);
       windows++;
       if (out.ok) landed++;
@@ -2016,7 +2017,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const plain = () => {
       const at = position();
       const way = at && !opts.way ? wayFromHere(foundWays, at, goal.p, Date.now()) : undefined;
-      if (way) log.info(`walk: from the landing cell along the landing probe's way (${way.length} nodes, ${pathBlocks(way).toFixed(1)} blocks)`);
+      if (way) log.info(`walk: from the landing cell along the landing probe's way (${plural(way.length, 'node')}, ${pathBlocks(way).toFixed(1)} blocks)`);
       // with `flyCaveWindows` the stretches of the way a proven window is faster on are flown
       if (way && wayWindowsOn()) return wayWalk(goal, opts, label, way);
       return walk0(goal, way ? { ...opts, way } : opts, label);
@@ -2378,7 +2379,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         return;
       }
       points = route;
-      label = `route ${prefix} (${route.length} waypoints)`;
+      label = `route ${prefix} (${plural(route.length, 'waypoint')})`;
       if (!args.slice(2).some((a) => a.toLowerCase() === 'noshortcut')) shortcut = named.find((p) => p.name.toLowerCase() === `${prefix}_shortcut`.toLowerCase());
     }
     const k = readKit(inv, memory());

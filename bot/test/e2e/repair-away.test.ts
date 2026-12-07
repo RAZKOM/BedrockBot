@@ -15,11 +15,17 @@
 //           membranes carried, an anvil, 30 levels: `!repair elytra` says what mends it and changes nothing (the uses,
 //           the membranes, the levels, the penalty); `!repair elytra anyway` renews it (2 membranes, 2 levels, the
 //           penalty 0 -> 1) and the status lines say its renewals left
-import { appendFileSync } from 'node:fs';
+//   faranvil Track RF4: the anvil 27 blocks from home (flat), homeChestRadius 32, the world cache open as the CLI opens
+//           it: at home and from 2 000 blocks out (home's columns unloaded) `!repair status` names it `by home`; from
+//           600 blocks out, with 4 membranes carried and the elytra at 54, `!repair elytra` goes home for it and renews
+import { appendFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { elytraControlOf } from '../../src/chat/commands-elytra.ts';
 import { supplyOf } from '../../src/skills/supply/supply.ts';
 import type { Vec3 } from '../../src/world/types.ts';
+import { openWorldCache } from '../../src/world/cache/index.ts';
 import { clearArea, craftCmd, E2E, FEET_Y, prepareServer, privateArea, sleep, startCraftBot, teleport, truthLoaded, until, type CraftBot } from './craft-truth.ts';
 
 const F = FEET_Y;
@@ -31,6 +37,8 @@ const OUT = process.env.REPAIR_AWAY_OUT;
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 /** How far from home the bot is sent. */
 const FAR = 200;
+/** Track RF4: the far anvil's distance from home (flat; past 24, within a home chest radius of 32). */
+const FAR_ANVIL = 27;
 
 describe.skipIf(!RUN)('@bds repair from away (Track K10, K11)', () => {
   const area = privateArea();
@@ -289,6 +297,53 @@ describe.skipIf(!RUN)('@bds repair from away (Track K10, K11)', () => {
       expect(pass.some((l) => l.includes('the 1 there: 30/432, none better than the one at hand for it'))).toBe(true);
       expect(pass.some((l) => l.includes('fewer there than remembered'))).toBe(false);
       expect(counted).toHaveLength(0);
+    }
+  }, 1_200_000);
+
+  it.skipIf(!want('faranvil'))('faranvil: the anvil 27 blocks from home, homeChestRadius 32, the bot 2 000 blocks out: known by home, and the repair goes home to it (Track RF4)', async () => {
+    const b = bot!;
+    // the world cache, as the CLI opens it (index.ts): the anvils of columns no longer loaded are its marks
+    const cache = openWorldCache(b.built.mobility!.world, { root: mkdtempSync(join(tmpdir(), 'rf4-cache-')), server: 'rf4-faranvil' });
+    const anvil = { x: home.x + FAR_ANVIL, y: F, z: home.z };
+    try {
+      b.settings.set('homeChestRadius', 32);
+      await freshHome(b, { anvil: false, levels: 30 });
+      await truthLoaded(b.truth, 'set', [anvil.x, anvil.y, anvil.z, 'anvil']);
+      await until(() => (b.built.mobility!.world.blockAt(anvil)?.name.endsWith('anvil') ? true : undefined), 5000, 'the far anvil in the model');
+      await flightKit(b, 54);
+      await b.truth.ok('setslot', [b.name, 3, 'phantom_membrane', 4]);
+      await until(() => (inv(b).slots[3]?.name === 'phantom_membrane' ? true : undefined), 5000, 'the membranes');
+      const w = b.built.mobility!.world;
+      const statusAt = async (where: string): Promise<string> => {
+        const r = await ask(b, '!repair status', (l) => l.startsWith('repair: '), 30_000);
+        const line = r.said.filter((l) => !l.startsWith('!')).join(' | ');
+        say(`faranvil${tag}: ${where}: home's column loaded ${w.isLoaded(home.x >> 4, home.z >> 4)}, the anvil's ${w.isLoaded(anvil.x >> 4, anvil.z >> 4)}; ${line}`);
+        return line;
+      };
+      const near = await statusAt(`at home (${fromHome(b).toFixed(0)} blocks)`);
+      // 2 000 blocks out: home's columns are unloaded
+      await teleport(b, { x: home.x + 0.5, y: F, z: home.z + 2000.5 });
+      await until(() => (!w.isLoaded(anvil.x >> 4, anvil.z >> 4) ? true : undefined), 60_000, 'the anvil column unloaded', 500);
+      const farLine = await statusAt(`${fromHome(b).toFixed(0)} blocks out`);
+      if (BEFORE) {
+        expect(farLine).toMatch(/no anvil within 24 blocks of me or of home/);
+        return;
+      }
+      expect(near).toMatch(new RegExp(`anvil at ${anvil.x} ${anvil.y} ${anvil.z}`));
+      expect(farLine).toMatch(new RegExp(`anvil at ${anvil.x} ${anvil.y} ${anvil.z} by home \\(\\d+ blocks away: !repair goes home first\\)`));
+      // nearer (600 blocks: still past the loaded columns), the repair goes home and renews at that anvil
+      await teleport(b, { x: home.x + 0.5, y: F, z: home.z + 600.5 });
+      await until(() => (!w.isLoaded(anvil.x >> 4, anvil.z >> 4) ? true : undefined), 60_000, 'the anvil column unloaded', 500);
+      const r = await ask(b, '!repair elytra', (l) => l.startsWith('repair: ') && !l.startsWith('repair: going home first'), 600_000);
+      say(`faranvil${tag}: !repair elytra from 600 blocks: ${r.s.toFixed(1)} s; the elytra 54 -> ${elytraLeft(b)}; said ${r.said.filter((l) => l.includes('repair')).join(' || ')}`);
+      expect(r.said.join(' | ')).toMatch(new RegExp(`repair: going home first \\(\\d+ blocks, about \\d+ s (walked|flown)[^)]*\\) for the anvil at ${anvil.x} ${anvil.y} ${anvil.z} by home`));
+      expect(r.last).toMatch(/^repair: elytra 54 -> 432\/432 with 4 phantom membranes/);
+      expect(elytraLeft(b)).toBe(432);
+    } finally {
+      cache.close();
+      b.settings.set('homeChestRadius', 16);
+      await teleport(b, centre(home)).catch(() => undefined);
+      await truthLoaded(b.truth, 'set', [anvil.x, anvil.y, anvil.z, 'air']).catch(() => undefined);
     }
   }, 1_200_000);
 });

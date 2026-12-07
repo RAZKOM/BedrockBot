@@ -50,6 +50,8 @@ export interface ObtainTarget {
    * the first trips the e2e kit took 575 s against 274).
    */
   last?: boolean;
+  /** Track RF4: `!get <item> n` asks n more than were carried: `n` is the total to carry, `more` what was asked. */
+  more?: number;
 }
 
 export type ObtainAction =

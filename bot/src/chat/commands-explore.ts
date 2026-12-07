@@ -21,6 +21,7 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import { trailGoto } from '../skills/mine/trail.ts';
 import { splitNow } from '../tasks/process/readiness.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
+import { plural } from './style.ts';
 
 export const MIN_EXPLORE_RADIUS = 16;
 export const MAX_EXPLORE_RADIUS = 1024;
@@ -113,7 +114,7 @@ export function registerExploreCommands(d: CommandDeps): Explorer | undefined {
       return n;
     },
     returnUp: (start, why, pickups, trail) => {
-      log.info(`branch: back to the surface at ${start.x} ${start.y} ${start.z} (${why})${pickups.length ? `, through ${pickups.length} holes with drops` : ''}`);
+      log.info(`branch: back to the surface at ${start.x} ${start.y} ${start.z} (${why})${pickups.length ? `, through ${plural(pickups.length, 'hole')} with drops` : ''}`);
       void (async () => {
         // drops the miner's collect left in their holes first (the planner digs the head room)
         for (const p of pickups) {

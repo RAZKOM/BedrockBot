@@ -27,6 +27,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import { openSide, seal, type SealDeps } from '../skills/survival/seal.ts';
 import type { Vec3 } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
+import { plural } from '../chat/style.ts';
 
 /** Archers within ARCHERS_RANGE that start the rule (one is `workGuard`'s). */
 export const ARCHERS_MIN = 2;
@@ -172,7 +173,7 @@ export class ArchersProcess extends BaseProcess {
       this.ep = { phase: 'build', job: v.job, startAt: this.now(), tries: 0 };
       this.counts.covers++;
       const near = Math.min(...v.archers.map((a) => a.d));
-      this.log.warn(`archers: ${v.archers.length} archers within ${ARCHERS_RANGE} shooting at the work (nearest ${near.toFixed(1)}, health ${this.h.health().toFixed(1)}): walling in`);
+      this.log.warn(`archers: ${plural(v.archers.length, 'archer')} within ${ARCHERS_RANGE} shooting at the work (nearest ${near.toFixed(1)}, health ${this.h.health().toFixed(1)}): walling in`);
       this.h.cancel();
     } else if (resumed) {
       this.log.info(`archers: resuming (${this.ep.phase})`);
@@ -266,7 +267,7 @@ export class ArchersProcess extends BaseProcess {
       this.counts.stopped++;
       this.addWait(ep, now);
       const job = ep.job;
-      const why = `${near.length} archers still within ${ARCHERS_RANGE} after ${Math.round(waited / 1000)} s`;
+      const why = `${plural(near.length, 'archer')} still within ${ARCHERS_RANGE} after ${Math.round(waited / 1000)} s`;
       this.end(`${why}: the job is stopped (the shell stays shut)`);
       this.h.stopJob(job, why);
     }

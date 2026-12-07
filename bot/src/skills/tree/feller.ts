@@ -24,6 +24,7 @@ import { nearWay } from '../nav/nearway.ts';
 import { clearScaffold, onScaffold as standsOnScaffold, pillarStep, ScaffoldRecord, type ClearOptions, type ClearResult } from '../place/scaffold.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { isLeaves, isLog, remainingLogs, type BlockLookup, type Tree } from './tree.ts';
+import { plural } from '../../chat/style.ts';
 
 export interface FellDeps {
   blockAt: BlockLookup;
@@ -444,7 +445,7 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
     res.corrections = deps.state().corrections - c0;
     for (const c of scaffold.cells) if (!res.scaffoldLeft!.some((l) => key(l.p) === key(c.p))) res.scaffoldLeft!.push({ p: c.p, why: reason ?? 'not cleared' });
     const pil = res.pillars ? `, ${res.pillars} pillar(s): ${res.scaffoldPlaced} block(s) placed, ${res.scaffoldRemoved} dug again, ${res.scaffoldLeft!.length} left, ${res.leavesDug} leaves dug` : '';
-    log.info(`fell ${tree.kind} tree at ${key(tree.base)}: ${res.broken.length}/${tree.logs.length} logs, ${res.left.length} left, ${res.repaths} re-path(s)${pil}, ${res.digFailures} dig failure(s), ${res.corrections} correction(s)${reason ? ` (${reason})` : ''}`);
+    log.info(`fell ${tree.kind} tree at ${key(tree.base)}: ${res.broken.length}/${plural(tree.logs.length, 'log')}, ${res.left.length} left, ${res.repaths} re-path(s)${pil}, ${res.digFailures} dig failure(s), ${res.corrections} correction(s)${reason ? ` (${reason})` : ''}`);
     return res;
   };
 
@@ -561,7 +562,7 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
       log.info(`fell: re-path to ${key(spot.cell)} for ${key(target)} failed (${g.reason})`);
     }
     // Pillar up next to it (twice per log at most).
-    let why = `no stand cell reaches it (${spots.length} candidates)`;
+    let why = `no stand cell reaches it (${plural(spots.length, 'candidate')})`;
     if (!moved && canPillar && deps.hostileNear?.()) {
       log.info(`fell: ${key(target)}: no pillar with a hostile mob near`);
       return finish(false, 'hostile_near');

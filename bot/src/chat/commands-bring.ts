@@ -36,6 +36,7 @@ import type { Sender } from './chat.ts';
 import { getControllerOf } from './commands-get.ts';
 import { homeControlOf } from './commands-home.ts';
 import { keepBoxNameOf, notCarriedBoxSlots } from '../skills/home/boxing.ts';
+import { plural } from './style.ts';
 import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // the slot `!fly box` named
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 
@@ -57,7 +58,6 @@ export interface BringHost {
 
 type Found = Extract<Lookup, { command: string }>;
 
-const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** Item names the memory and the inventory know (for the word -> names resolution). */
 function knownNames(records: readonly ChestRecord[], inv: readonly { name: string }[]): Set<string> {
@@ -122,7 +122,7 @@ export class BringController {
     const s = stockOf(records, item);
     const total = s.loose + s.boxed;
     if (total < f.count) return undefined;
-    return `getting ${f.count} ${typed}: the chests hold ${total} (!bring ${typed} ${f.count} fetches it)`;
+    return `getting ${f.count} ${typed}: the chests hold ${total} (!bring ${typed} ${plural(f.count, 'fetch', 'fetches')} it)`;
   }
 
   run(sender: Sender, args: readonly string[], reply: (m: string, tag?: TagLike) => void): void {

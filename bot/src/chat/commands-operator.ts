@@ -66,6 +66,7 @@ import {
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
 import { done, failed, partial, type JobResult } from '../tasks/process/result.ts';
+import { plural } from './style.ts';
 
 /** What operator mode needs from the game: cheats on and the bot op'd. */
 export const OP_NEEDED = "operator commands need cheats on and me op'd (/op <my name> in the server console)";
@@ -521,7 +522,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     }
     const secs = ((now() - t0) / 1000).toFixed(1);
     const saved = plan.saves.length ? `; saving for !undo took ${(saveMs / 1000).toFixed(1)} s` : '';
-    log.info(`operator: ${plan.label}: ${doneParts} of ${plan.steps.length} parts, ${plan.saves.length} saves in ${saveMs} ms, ${secs} s in all${why ? `; ${why}` : ''}`);
+    log.info(`operator: ${plan.label}: ${doneParts} of ${plural(plan.steps.length, 'part')}, ${plural(plan.saves.length, 'save')} in ${saveMs} ms, ${secs} s in all${why ? `; ${why}` : ''}`);
     const counts = { got: doneParts, wanted: plan.steps.length };
     if (plan.kind === 'undo') {
       const e = plan.undo!;
@@ -530,7 +531,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         deleteLater(e.parts.map((p) => p.name));
         return done(`undo: put back ${blocksWord(plan.blocks)} of ${e.label} in ${secs} s`, counts);
       }
-      return doneParts ? partial(`undo: ${doneParts} of ${plan.steps.length} parts put back, then ${why}; !undo yes tries again`, counts) : failed(`undo: failed: ${why}`, counts);
+      return doneParts ? partial(`undo: ${doneParts} of ${plural(plan.steps.length, 'part')} put back, then ${why}; !undo yes tries again`, counts) : failed(`undo: failed: ${why}`, counts);
     }
     const what = blocksWord(plan.kind === 'fill' ? changed || plan.blocks : plan.blocks);
     if (!why) return done(`${cmd}: done: ${what} in ${secs} s (${plan.steps.length} command${plan.steps.length === 1 ? '' : 's'}${saved}); !undo puts it back`, counts);
@@ -540,7 +541,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       deleteLater(names);
       return failed(`${cmd}: failed: ${why}; nothing was changed`, counts);
     }
-    return doneParts ? partial(`${cmd}: ${doneParts} of ${plan.steps.length} parts done, then ${why}; !undo puts back what changed`, counts) : failed(`${cmd}: failed: ${why}`, counts);
+    return doneParts ? partial(`${cmd}: ${doneParts} of ${plural(plan.steps.length, 'part')} done, then ${why}; !undo puts back what changed`, counts) : failed(`${cmd}: failed: ${why}`, counts);
   };
 
   /** Start a job as the user process; its end line is said when it ends. */
@@ -701,7 +702,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       const c = checkPlan(r.plan, facts());
       if (c.refusal) return { ok: false, lines: [c.refusal] };
       const l = previewLines(r.plan, c, r.plan.undo ? agoWords(now() - r.plan.undo.at) : undefined);
-      const parts = r.plan.steps.length > 1 ? ` It goes in ${r.plan.steps.length} parts of at most ${COMMAND_BLOCKS} blocks.` : '';
+      const parts = r.plan.steps.length > 1 ? ` It goes in ${plural(r.plan.steps.length, 'part')} of at most ${COMMAND_BLOCKS} blocks.` : '';
       const how =
         r.plan.kind === 'undo' ? `It loads what was saved (${r.plan.steps.length} part${r.plan.steps.length === 1 ? '' : 's'}).` : `What is there is saved first: !undo puts it back.${parts}`;
       return {

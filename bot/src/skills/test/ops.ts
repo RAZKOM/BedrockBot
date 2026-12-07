@@ -37,7 +37,7 @@ export interface PermissionSignals {
   commandsEnabled?: boolean;
   /** start_game `achievements_disabled`: true once cheats were turned on in that world. */
   achievementsDisabled?: boolean;
-  /** Date.now() of the last update_abilities (or start_game). */
+  /** Date.now() of the last update_abilities that changed what the server says (or of start_game). */
   at?: number;
 }
 
@@ -147,8 +147,10 @@ export class OpDetector {
         const level = typeof p.permission_level === 'string' ? p.permission_level : this.signals.permissionLevel;
         const cmd = typeof p.command_permission === 'string' ? p.command_permission : this.signals.commandPermission;
         const changed = level !== this.signals.permissionLevel || cmd !== this.signals.commandPermission;
-        this.signals = { ...this.signals, ...(level !== undefined ? { permissionLevel: level } : {}), ...(cmd !== undefined ? { commandPermission: cmd } : {}), at: this.now() };
+        // Track RF4: only a change moves `at`: an update that says what the server said before (sent after every
+        // teleport on the Realm) does not void a probe that worked since
         if (!changed) return;
+        this.signals = { ...this.signals, ...(level !== undefined ? { permissionLevel: level } : {}), ...(cmd !== undefined ? { commandPermission: cmd } : {}), at: this.now() };
         this.log.info(`ops: update_abilities ${signalsText(this.signals)}`);
         // promoted: the next ensure() probes again; demoted: judgeOp says not_op at once
         if (signalsSayOp(this.signals) === true && this.probeRec && !this.probeRec.ok) this.probeRec = undefined;

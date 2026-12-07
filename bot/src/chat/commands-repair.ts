@@ -126,7 +126,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
     level: () => world.self.level,
     position: () => mobility.loop.state.pos,
     home: () => task.home?.get(),
-    anvils: (origin: Vec3, radius: number) => world.find((b) => isAnvil(b.name), { origin, radius, max: 4 }).map((p) => ({ x: p.x, y: p.y, z: p.z })),
+    anvils: (origin: Vec3, radius: number) => world.find((b) => isAnvil(b.name), { origin, radius, max: 8 }).map((p) => ({ x: p.x, y: p.y, z: p.z })),
     available: (names) => {
       const s = supplyOf(task);
       const a = s?.available(names);

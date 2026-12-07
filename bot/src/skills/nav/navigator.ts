@@ -1218,6 +1218,7 @@ export class Navigator {
       closeTrapdoors: options.closeTrapdoors ?? true,
       avoidFarmlandDrops: options.avoidFarmlandDrops ?? false, // the farmer: plan around falls onto farmland
       explain: options.explain ?? false,
+      retried: options.retried ?? false, // Track RF4: its no-segment line at info
       beside: options.beside ?? false,
       besideDig: options.besideDig ?? true,
       ...(options.maxWay !== undefined ? { maxWay: options.maxWay } : {}),
@@ -1345,7 +1346,7 @@ export class Navigator {
           if (!r.ok && a.why) report.why = a.why;
           a.explain = undefined;
           this.loop.release();
-          if (!r.ok && r.reason === 'unreachable' && report.segments === 0 && !report.heldRefused) this.log.warn(this.noSegmentLine(a));
+          if (!r.ok && r.reason === 'unreachable' && report.segments === 0 && !report.heldRefused) this.log[a.opts.retried ? 'info' : 'warn'](this.noSegmentLine(a)); // Track RF4: a step when a retry follows
           if (!report.heldRefused) this.settleBlacklist(a, r); // (a goto that never tried blames no goal)
           this.rememberWay(a, r);
           // a goto that ended held where it started counts towards that spot's (nav/held.ts): how far the body ends from

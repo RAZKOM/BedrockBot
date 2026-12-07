@@ -57,6 +57,7 @@ import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
 import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
+import { plural } from './style.ts';
 
 /**
  * decision 0166: a build runs: one of its processes (a section, a hold, its box work) is in the manager, whoever started
@@ -516,7 +517,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         for (const r of all) memory().delete(r);
         chore.pending.clear();
         chore.newSession(); // the first scan of the session is due again
-        return reply(`chests: forgot ${all.length} containers (${bad} unreachable); I read them again the next time I stand near home (or !chests scan)`);
+        return reply(`chests: forgot ${plural(all.length, 'container')} (${bad} unreachable); I read them again the next time I stand near home (or !chests scan)`);
       }
       if (a === 'label') {
         const pos = d.parseBlock(args.slice(1, 4));

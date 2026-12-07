@@ -28,6 +28,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessManager, type ProcessStatus } from '../tasks/process/manager.ts';
 import type { Containers } from '../world/containers.ts';
 import { keepOnDropItems } from './commands-survival.ts';
+import { plural } from './style.ts';
 
 export const CRAFT_COMMANDS = ['craft', 'compact'] as const;
 
@@ -306,7 +307,7 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
     crafter,
     recipes,
     chainOptions: () => ({ ...planOpts(), needed: (name: string) => buildNeedOf(d.task, name), tableNear: crafter.tablesAround().length > 0 }),
-    status: () => `craft: ${crafter.phase}; ${recipes.size} recipes; ${crafter.stats.items} items in ${crafter.stats.crafts} crafts, ${crafter.stats.tablesPlaced} tables placed${crafter.pendingTables.length ? `, ${crafter.pendingTables.length} left standing` : ''}`,
+    status: () => `craft: ${crafter.phase}; ${plural(recipes.size, 'recipe')}; ${crafter.stats.items} items in ${crafter.stats.crafts} crafts, ${crafter.stats.tablesPlaced} tables placed${crafter.pendingTables.length ? `, ${crafter.pendingTables.length} left standing` : ''}`,
   };
   controls.set(d.task, control);
   const stop = d.task.stop.bind(d.task);
@@ -392,7 +393,7 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
       });
     },
   });
-  log.info(`craft: !craft, !compact ready (${recipes.size} recipes known so far)`);
+  log.info(`craft: !craft, !compact ready (${plural(recipes.size, 'recipe')} known so far)`);
   return control;
 }
 

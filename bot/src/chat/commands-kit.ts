@@ -60,7 +60,7 @@ import { isChoreTime } from './commands-food.ts';
 import { flightLine, preemptPort, StepFlights, type Preempt } from './kit-flights.ts';
 import { HUNT_SEARCH_OUT, huntSearch, searchPorts } from './kit-search.ts';
 import { at as atLevel, type TagLike } from './levels.ts'; // a line's level (decision 0151)
-import { cutWords } from './style.ts';
+import { cutWords, plural } from './style.ts';
 
 /** The job's phases while it waits out a night (`!get status`). */
 const PHASE_NIGHT = 'paused for the night';
@@ -284,7 +284,7 @@ function gained(a: Map<string, number>, b: Map<string, number>): number {
 
 /** `crafting_table, stone_sword, 6 food` */
 export function targetsText(targets: readonly ObtainTarget[]): string {
-  return targets.map((t) => (t.n === 1 && t.item !== 'food' ? t.item : `${t.n} ${t.item}`)).join(', ');
+  return targets.map((t) => (t.more !== undefined && t.more < t.n ? `${t.more} more ${t.item} (${t.n} in all)` : t.n === 1 && t.item !== 'food' ? t.item : `${t.n} ${t.item}`)).join(', ');
 }
 
 export class ObtainController {
@@ -316,10 +316,18 @@ export class ObtainController {
   }
 
   /** The kit's targets, or the item's. */
-  static targetsFor(name: string, n: number | undefined): { label: string; targets: ObtainTarget[] } {
+  static targetsFor(name: string, n: number | undefined, have = 0): { label: string; targets: ObtainTarget[] } {
     if (name === 'kit') return { label: 'kit', targets: EARLY_KIT.map((t) => ({ ...t })) };
     if (name === 'kit_iron') return { label: 'kit iron', targets: IRON_KIT.map((t) => ({ ...t })) };
+    // Track RF4: a count is that many more than are carried (`!get iron_ingot 8` with 3 carried: 11 to carry); with
+    // none, one carried is enough
+    if (n !== undefined && have > 0) return { label: name, targets: [{ item: name, n: n + have, more: n }] };
     return { label: name, targets: [{ item: name, n: n ?? 1 }] };
+  }
+
+  /** Track RF4: how many of `item` are carried (worn included), as the plan counts them. */
+  carried(item: string): number {
+    return haveCount(this.planSlots(), item, this.h.options().worn);
   }
 
   /**
@@ -467,7 +475,7 @@ export class ObtainController {
       this.noteStep(job, a, slotsBefore, toolOk);
       // the step's flights go into the end line; a step that was mostly flight ends the job with them
       if (job.flights) {
-        const fl = flightLine(a.command, a.kind === 'gather' ? `${g} of ${a.n} logs` : stepProgress(a, before, after, g), job.flights.seconds, job.flights.text);
+        const fl = flightLine(a.command, a.kind === 'gather' ? `${g} of ${plural(a.n, 'log')}` : stepProgress(a, before, after, g), job.flights.seconds, job.flights.text);
         if (job.flights.mostly) return leave(() => `${head()}: stopped after ${took()}: ${fl}; the step was mostly flight${notes()}`);
         this.note(job, fl);
       }
@@ -1402,7 +1410,8 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
       const iron = ironKitWords(name.split('_'));
       // a smelted item (`iron_ingot`) is the obtain job's too (mined, then smelted)
       if (!isKit && !iron && craft.recipes.byOutput(item).length === 0 && !smeltInputsOf(item)) return false;
-      const { label, targets } = ObtainController.targetsFor(iron ? 'kit_iron' : isKit ? 'kit' : item, n);
+      const kitName = iron ? 'kit_iron' : isKit ? 'kit' : undefined;
+      const { label, targets } = ObtainController.targetsFor(kitName ?? item, n, kitName || n === undefined ? 0 : c.carried(item));
       get.stop();
       c.start(line, label, targets, reply);
       return true;

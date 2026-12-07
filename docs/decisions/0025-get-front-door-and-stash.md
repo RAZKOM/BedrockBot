@@ -108,3 +108,22 @@ run):
 - The miner refuses to dig a sight line under its own feet; the stash walks back to the block the job had the bot on,
   which avoids that after a box pickup, but a miner that ends up standing on the line by itself still skips the ore
   (`mineOne`).
+
+## Addendum (2026-12-07): n is n more, on every route (Track RF4)
+
+On the live world `!get oak_log 32` with 34 logs carried ended at once with `gather done: 34/32 logs`: nothing was
+gathered. The mine, the hunt and the farm count what they get from their start; the gather alone counted the logs
+carried (a bare `!gather N` with no chest ends once N are carried, as docs/wood.md says). Decided:
+
+1. `!get <item> n` means n more than the bot has, on every route. The catalog runs `!gather n more`, a new form of
+   `!gather` that takes the logs carried at its start off its count; a bare `!gather n` keeps its meaning (a total
+   carried). With a chest the logs put in were always counted from the start.
+2. An item a recipe makes or a smelt (the obtain job) adds what is carried to the count it is given (`8 more iron_ingot
+   (11 in all)`); with no count one carried is enough, and a kit counts what is carried, as before.
+3. A one-kind mine for another item than its block ends naming the item asked for (`mine cobblestone: 64/64 done`, not
+   `mine stone`; `mine coal: 4/4 done`); flint and snow keep the block, since they count blocks dug.
+4. The gather's lines say gathered and carried with no chest (`gather done: 32/32 logs gathered, 66 carried`,
+   `stopped (12 logs gathered)`), and its log gives a rate only for a run of 10 s or more (a run that ended at once
+   logged `122400000/h`).
+
+Details in [../get.md](../get.md), [../wood.md](../wood.md) and [../dev/get.md](../dev/get.md) "Dispatch".

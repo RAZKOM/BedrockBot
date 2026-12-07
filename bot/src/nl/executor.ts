@@ -14,6 +14,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import { COMMAND_SPECS, COMMON_FAIL, isTalk, parsePlan, planJsonSchema, planLine, stepChatName, stepCommand, type Plan, type Step, type TalkKind } from './plan.ts'; // isTalk, TalkKind (answer steps)
 import { buildSystemParts, buildUserMessage, systemText, type PromptContext } from './prompt.ts';
 import { NlProviderError, type NlProvider } from './provider.ts';
+import { plural } from '../chat/style.ts';
 
 /** The parts of chat/chat.ts's Chat the front end uses (unit tests fake it). */
 export interface NlChat {
@@ -303,7 +304,7 @@ export class NlFrontEnd {
           return { done: i, ok: false, reason: res.reason };
         }
       }
-      if (n > 1) this.say(`plan done (${n} steps)`);
+      if (n > 1) this.say(`plan done (${plural(n, 'step')})`);
       return { done: n, ok: true };
     } finally {
       if (this.running === r) this.running = undefined;

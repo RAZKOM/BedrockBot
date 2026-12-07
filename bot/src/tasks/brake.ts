@@ -23,6 +23,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import { senderLabel } from '../chat/chat.ts';
 import type { CommandDeps } from './process/deps.ts';
 import type { JobQueue } from './queue.ts';
+import { plural } from '../chat/style.ts';
 
 export const BRAKE_DEATHS = 3;
 export const BRAKE_DEATHS_MS = 30 * 60_000;
@@ -135,12 +136,12 @@ export class Brake {
       case 'life.died': {
         this.d.deaths = [...this.d.deaths.filter((t) => now - t < BRAKE_DEATHS_MS), now];
         const cause = typeof d.cause === 'string' ? d.cause.replace(/^death\.attack\./, '').replace(/\.(player|item)$/, '') : undefined;
-        if (this.d.deaths.length >= BRAKE_DEATHS) this.trip('deaths', `${this.d.deaths.length} deaths in ${span(now - this.d.deaths[0]!)}${cause ? ` (the last: ${cause})` : ''}`, this.d.deaths.length, BRAKE_DEATHS_MS);
+        if (this.d.deaths.length >= BRAKE_DEATHS) this.trip('deaths', `${plural(this.d.deaths.length, 'death')} in ${span(now - this.d.deaths[0]!)}${cause ? ` (the last: ${cause})` : ''}`, this.d.deaths.length, BRAKE_DEATHS_MS);
         break;
       }
       case 'connection.reconnected': {
         this.d.reconnects = [...this.d.reconnects.filter((t) => now - t < BRAKE_RECONNECTS_MS), now];
-        if (this.d.reconnects.length >= BRAKE_RECONNECTS) this.trip('reconnects', `${this.d.reconnects.length} reconnects in ${span(now - this.d.reconnects[0]!)}`, this.d.reconnects.length, BRAKE_RECONNECTS_MS);
+        if (this.d.reconnects.length >= BRAKE_RECONNECTS) this.trip('reconnects', `${plural(this.d.reconnects.length, 'reconnect')} in ${span(now - this.d.reconnects[0]!)}`, this.d.reconnects.length, BRAKE_RECONNECTS_MS);
         break;
       }
       case 'queue.failed':

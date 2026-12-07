@@ -395,15 +395,18 @@ export type AddResult = { ok: true; job: QueueJob; pos: number } | { ok: false; 
  */
 export function endWords(m: string): string {
   const lines = strip(m).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const rule = /^=+(?: (.*?) =+)?$/;
+  // Track RF4: a frame's rule cut short too (`======== commands 3/3 ========...`: an end line kept before this rule,
+  // shown again by `!queue` with its colour codes on the Realm): its title, never the rule
+  const rule = /^={3,}(?:\s*(.*?)\s*(?:={3,}.*|\.\.\.|…)?)?$/;
   const body = lines.filter((l) => !rule.test(l));
-  if (lines.length <= 1) return body[0] ?? '';
   const title = lines.map((l) => rule.exec(l)?.[1]?.replace(/ \d+\/\d+$/, '')).find((t) => !!t);
-  return title ? `answered with ${title} in the chat` : `${body[0] ?? ''}${body.length > 1 ? ` (and ${body.length - 1} more line${body.length === 2 ? '' : 's'})` : ''}`;
+  if (title) return `answered with ${title} in the chat`;
+  if (lines.length <= 1) return body[0] ?? '';
+  return `${body[0] ?? ''}${body.length > 1 ? ` (and ${body.length - 1} more line${body.length === 2 ? '' : 's'})` : ''}`;
 }
 
 /** A job as `!queue` and the panel show it to everyone: no owner setting's value in its command (roles.ts hideCommandText). */
-const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: hideCommandText(j.command), by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ?? null, why: j.why ?? null, endedBy: j.endedBy ?? null, ...((j.try ?? 1) > 1 ? { try: j.try!, tries: j.tries ?? j.try! } : {}) });
+const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: hideCommandText(j.command), by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ? endWords(j.end) : null, why: j.why ? endWords(j.why) : null, endedBy: j.endedBy ?? null, ...((j.try ?? 1) > 1 ? { try: j.try!, tries: j.tries ?? j.try! } : {}) });
 
 /** Decision 0153: `try 2 of 3`. */
 export const tryText = (j: Pick<QueueJob, 'try' | 'tries'>): string => `try ${j.try ?? 1} of ${j.tries ?? j.try ?? 1}`;
