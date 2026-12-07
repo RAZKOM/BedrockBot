@@ -384,7 +384,34 @@ the blacklist refused the goal): `the way down is a 12-block drop (8 HP), refuse
 it would leave 4 HP, the margin is 8` (or `refused: on fire`, `a hostile 10 blocks away`, `health
 unknown`, `long falls are off (!set longFalls on)`). `!goto` prints it in parentheses.
 
-Settings: `longFalls` (on), `fallMargin` (8 HP), `clutch` (on), `clutchMaxDrop` (40 blocks), `hostileFallHp` (0).
+### A fall that saves a walk round
+
+Decision [0070](../decisions/0070-water-travel.md) addendum "a fall that saves a walk round". A goto plans in levels
+("The dig way"): level 0 takes harmless landings only (`nav/digway.ts harmlessFalls`), and a fall that hurts is planned
+only at level 2, after the plain walk and the dig way found no way. So a goto with any walk round a drop walks it,
+however long: off a ledge 5 high (2 HP unarmoured) at 19.8 health with no hostile anywhere, the walk went 80 blocks
+round. The hostile rule ("A fall closed for a moment") was not the cause: the fall was never asked.
+
+The setting `detourFallHp` (0, off: the rule before) lets level 0 take a fall that costs up to that many HP
+(`FallPolicy.walkHp`, `fall/policy.ts`): within the policy's budget (health + absorption - `fallMargin`), within the
+`hostileFallHp` cap while a hostile is near, and none while the policy is closed (a hostile within 16 with
+`hostileFallHp` 0, burning, health unknown). The planner prices each HP as for every long fall (`FALL_HP_COST`, 40
+ticks a HP; 400 on the dig way's level), so the drop is taken only when it saves that much walk. Never a clutch at level 0. Measured on a flat test server
+(`nav-hostile-fall.test.ts` `free` and `detour`): off a tower 5 high with a 46-block way round, 12.1 s walked at 0
+against 4.0 s and 2 HP at 2. It changes when a bot takes damage on purpose,
+so it ships off until it has run on the Realm; 2 is the value to try.
+
+### Why a walk took no fall
+
+A goto whose found way is a walk round says why once (`Navigator.noteFallDetour`, `fall/explain.ts fallDetourLine`):
+when the goal's feet are more than 3 below the start's, the way has no drop deeper than 3, and it is at least twice the
+straight distance and 16 blocks longer than it. The log line: `goto: a way of 78 blocks to a goal 7 away and 5 down,
+with no fall that hurts: <why>`, the why one of `a hostile N blocks away` (or burning, health, as the policy's block
+says), `long falls are off (longFalls)`, `a fall that hurts is planned only where no other way is found (detourFallHp
+0)`, `no fall within N HP shortens it`. Once a goto (its first full plan that is such a way; never an interim plan).
+
+Settings: `longFalls` (on), `fallMargin` (8 HP), `clutch` (on), `clutchMaxDrop` (40 blocks), `hostileFallHp` (0),
+`detourFallHp` (0).
 Measured (`test/e2e/fall-long.test.ts` on bds-gaunt, the planner's cost of the scan): decision 0049 "Measured: long drops in the planner".
 
 ## Movement variety

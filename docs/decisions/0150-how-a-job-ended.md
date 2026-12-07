@@ -122,3 +122,18 @@ woods (17812 -60 18299) (its cell cannot be stood on: no head room: oak_planks o
 it)` and its why whole in `!queue` and the panel (the run before it, with every note partial: `partial`, `stopped near
 woods (...)`); `!chests scan` `read 2 of 2`; a queued `!farm` ended `done` in 128 to 184 s (119 to 120 harvested);
 `!queue`'s ended line held all three jobs whole (216 to 223 characters).
+
+## Addendum (2026-12-07, Track F23): a step that the trip walked on
+
+**Context.** On the Realm a `!goto home` flew, the flight came down off its landing (`landed_off`), and the trip walked
+home as it does after such an end. The flight's own process ended `failed`; its job event made an away note `job fly
+failed` and the timeline counted a failed job, while the trip itself ended done.
+
+**Decision.** A trip's flight (`!goto`, `!come`, the trips home; not the corridor's flights, not the elytra flee) that
+ends where the trip walks on (`tasks/process/fly.ts walksOnAfter`: off its landing, a roof, no landing, no glide, a
+closed sky, the health) ends `failed` with `step` and `onward`, its why `<why>; the trip walked on`. `onward` rides on
+`job.failed` and `job.partial`; the panel's notes make none for it and the timeline does not count it as a job; the
+trip's end (the walk's) is the one that is said and noted. A worn elytra still ends as its own failure.
+
+**Evidence.** Unit: `test/unit/skills/fly-then-walk-f23.test.ts` (`flyResult` for each walk-on reason, not a leg, the
+worn elytra; the job events through a `ProcessManager`: no note, done 1 and failed 0; not a leg: its note as before).

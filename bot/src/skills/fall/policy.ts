@@ -39,6 +39,13 @@ export interface FallPolicy {
   hostileCap?: number;
   /** Review L1: landing cells (nav/grid.ts cellKey) of drops the step-off check refused lately: not planned. */
   refused?: number[];
+  /**
+   * docs/dev/pathfinding.md "Long falls", "A fall that saves a walk round": HP one fall may cost while a walk without a
+   * fall that hurts exists (nav/digway.ts levels 0 and 1, which otherwise take only harmless landings): setting
+   * `detourFallHp`, within the budget (and the hostile cap). Absent: none (the rule before: a fall that hurts only when no
+   * other way is found).
+   */
+  walkHp?: number;
 }
 
 /** Defaults of the planner-side numbers. */
@@ -85,6 +92,8 @@ export interface FallPolicyInputs {
   /** Creative / spectator: no fall damage at all. */
   noDamage?: boolean;
   noWater?: FallPolicy['noWater'];
+  /** setting `detourFallHp` (0: off, the rule before): HP one fall may cost while a walk round it exists (FallPolicy.walkHp). */
+  detourFallHp?: number;
 }
 
 /** The policy for these inputs (undefined: long falls off). */
@@ -113,6 +122,8 @@ export function fallPolicy(i: FallPolicyInputs): FallPolicy | undefined {
   }
   if (!blocked && budget <= 0) blocked = `health ${fmtHp(i.health + i.absorption)} with margin ${i.margin}`;
   const clutch = !blocked && hostileCap === undefined && i.clutchOn && i.bucket && i.waterWorks && !i.noDamage;
+  // a fall that saves a walk round: within the budget the fall policy gives now (the hostile cap included)
+  const walkHp = blocked || i.noDamage ? 0 : Math.min(i.detourFallHp ?? 0, hostileCap ?? budget);
   return {
     hpBudget: blocked ? 0 : (hostileCap ?? budget),
     factor: epfFactor(i.epf),
@@ -125,6 +136,7 @@ export function fallPolicy(i: FallPolicyInputs): FallPolicy | undefined {
     ...(blocked ? { blocked } : {}),
     ...(((blocked && passes) || hostileCap !== undefined) && budget > 0 ? { afterBlock: budget } : {}),
     ...(hostileCap !== undefined ? { hostileCap } : {}),
+    ...(walkHp > 0 ? { walkHp } : {}),
   };
 }
 

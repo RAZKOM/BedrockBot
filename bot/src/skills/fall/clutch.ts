@@ -50,9 +50,11 @@ export interface FallSettings {
   clutchMaxDrop: number;
   /** HP a planned fall may cost with a hostile near (0: none, the rule before; policy.ts hostileFallHp). */
   hostileFallHp?: number;
+  /** HP one fall may cost while a walk round it exists (0: none, the rule before; policy.ts detourFallHp). */
+  detourFallHp?: number;
 }
 
-export const DEFAULT_FALL_SETTINGS: Readonly<FallSettings> = Object.freeze({ longFalls: true, fallMargin: 8, clutch: true, clutchMaxDrop: 40, hostileFallHp: 0 });
+export const DEFAULT_FALL_SETTINGS: Readonly<FallSettings> = Object.freeze({ longFalls: true, fallMargin: 8, clutch: true, clutchMaxDrop: 40, hostileFallHp: 0, detourFallHp: 0 });
 
 /** Eye to the clicked block's min corner at which the clutch clicks (BDS accepts up to 7.19). */
 export const CLUTCH_REACH = 6.5;
@@ -406,6 +408,7 @@ export class FallGuard {
       waterWorks: waterWorks(this.dimension()),
       clutchMax: st.clutchMaxDrop,
       hostileFallHp: st.hostileFallHp ?? 0,
+      detourFallHp: st.detourFallHp ?? 0,
       noDamage: this.noDamage(),
       ...(this.protect() ? { noWater: this.protect()! } : {}),
     });

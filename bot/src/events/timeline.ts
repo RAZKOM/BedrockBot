@@ -239,6 +239,8 @@ export function buildTimeline(list: readonly BotEvent[], o: { since: number; now
         const k = userOpen.get(n) ?? 0;
         if (k > 0 && !job) {
           userOpen.set(n, k - 1);
+          // (a step its job went on from another way counts with that job, not as one of its own)
+          if (d.onward === true) break;
           if (e.kind === 'job.finished') counts.jobs.done++;
           else if (e.kind === 'job.partial') counts.jobs.partial++;
           else if (e.kind === 'job.failed') counts.jobs.failed++;

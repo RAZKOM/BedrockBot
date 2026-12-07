@@ -157,7 +157,8 @@ export interface PveBot {
 }
 
 /** Connect a bot running the afk task (walking on) with the given options; `owners` may use commands. */
-export async function startPveBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { owners?: string[]; values?: Record<string, unknown> } = {}): Promise<PveBot> {
+/** `extra.lines`: the bot's log lines at info and above are pushed here too (`<scope> <line>`). */
+export async function startPveBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { owners?: string[]; values?: Record<string, unknown>; lines?: string[] } = {}): Promise<PveBot> {
   const name = uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
   const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: false });
@@ -174,7 +175,29 @@ export async function startPveBot(prefix: string, options: Partial<CommonTaskOpt
     version: E2E_VERSION,
     options: common,
     values: { 'no-config': true, ...(extra.values ?? {}) }, // waypoints and settings in memory only (never the user's config dir)
-    logger: VERBOSE ? (scope) => createLogger('info', `${name}:${scope}`) : () => silentLogger,
+    logger: (scope) => {
+      const base = VERBOSE ? createLogger('info', `${name}:${scope}`) : silentLogger;
+      const lines = extra.lines;
+      if (!lines) return base;
+      const keep = (m: string): void => {
+        lines.push(`${scope} ${m}`);
+      };
+      return {
+        debug: (m, ...r) => base.debug(m, ...r),
+        info: (m, ...r) => {
+          keep(m);
+          base.info(m, ...r);
+        },
+        warn: (m, ...r) => {
+          keep(m);
+          base.warn(m, ...r);
+        },
+        error: (m, ...r) => {
+          keep(m);
+          base.error(m, ...r);
+        },
+      };
+    },
     position: () => ref.task?.position(),
   });
   const t = afkTask.create(built.ctx) as WalkingTask;

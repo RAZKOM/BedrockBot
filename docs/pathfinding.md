@@ -91,11 +91,12 @@ Change them with `!set <name> <value>`.
 | `allowPlace` | off | walks may build a pillar with throwaway blocks (`!goto` itself never places blocks) |
 | `digPenalty` | 60 | how much the bot dislikes digging: 60 means a walk of about 13 extra blocks beats one dug block. A `!goto` that would otherwise fail still digs |
 | `protectRadius` | 48 | the base: nothing is dug or broken by a walk within this many blocks of home, and no pillar is built there (0 = off; built blocks are never dug anywhere) |
-| `longFalls` | on | walks may drop more than 3 blocks when the fall leaves `fallMargin` health (not burning, no hostile near) |
+| `longFalls` | on | walks may drop more than 3 blocks where no other way is found, when the fall leaves `fallMargin` health (not burning, no hostile near) |
 | `fallMargin` | 8 | the health a planned fall must leave |
 | `clutch` | on | a big fall is landed in water from a bucket in the hotbar; the water is picked up again |
 | `clutchMaxDrop` | 40 | the deepest drop a walk plans with a water landing |
 | `hostileFallHp` | 0 | health a planned fall may cost with a hostile within 16 blocks (0 = none; 6 at most). The fall must then also leave `fallMargin` + 7 and is never a water landing. 2 is the value to try: the bot drops away instead of waiting for the hostile |
+| `detourFallHp` | 0 | health one fall may cost to save a walk round it (0 = a fall that hurts only where no other way is found; 6 at most). Within `fallMargin` and `hostileFallHp`. 2 is the value to try: a 5-block drop instead of a long walk round |
 | `closeDoors` | off | close doors and gates behind after walking through |
 | `closeTrapdoors` | on | close a trapdoor in a floor or ceiling behind after climbing or dropping through it (when it was closed before) |
 | `sprint` | on | sprint on long straight runs (walks, `!follow`) |
@@ -136,6 +137,11 @@ When the only way is a fall that hurts and a hostile within 16 blocks or burning
 still (it fights what comes within reach) and goes on 1 s after the hostile leaves. After 30 s it gives up with the
 `rule falls` answer above plus `; held 30 s for a hostile 13 blocks away`. With `hostileFallHp` above 0 it drops away
 instead when the fall is small enough.
+
+A walk that goes the long way round a drop (twice as long as the straight line and more) says why in the log once:
+`goto: a way of 78 blocks to a goal 7 away and 5 down, with no fall that hurts: a fall that hurts is planned only
+where no other way is found (detourFallHp 0)` (or `a hostile 9 blocks away`, `long falls are off (longFalls)`). To
+let the bot take such a drop, `!set detourFallHp 2`.
 
 A walk that fails at a long drop says what the drop would do: `the way down is a 12-block drop (8 HP), refused: it would
 leave 4 HP, the margin is 8` (or `refused: on fire`, `refused: a hostile 10 blocks away`, `refused: health unknown`, or

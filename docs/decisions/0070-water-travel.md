@@ -260,3 +260,35 @@ planner worker as the session has it). Rules: docs/dev/pathfinding.md "When the 
 0 corrections, 0 stuck, health 20 throughout; the water-travel and digging-out stations in the same suite as before
 (pool2 120, column 101, waterfall 136, lip 100, tunnel 118, lipDirt 145, lipStone with a wooden pickaxe 175, bank3 315,
 the trapped pools refused at once with their reasons).
+
+## Addendum (2026-12-07, Track F23): a fall that saves a walk round
+
+**Context.** On the Realm four gotos at one site walked about 80 blocks round a 5-block drop (2 HP unarmoured) at 19.8
+health, `longFalls` on, `fallMargin` 8. The guess was the hostile rule (no fall that hurts with a hostile within 16,
+decision 0072 point 29). The log said otherwise: each goto's first plan was found at level 0 (point 2 above), and a
+fall that hurts is planned only at level 2, after the plain walk and the dig way found nothing. The fall was never
+asked; nothing said why.
+
+**Decision.**
+
+1. **A setting, default off: `detourFallHp`** (HP, 0 to 6). Level 0 (and 1) may take a fall that costs up to it
+   (`FallPolicy.walkHp`, `nav/digway.ts harmlessFalls`), within the policy's budget, within `hostileFallHp` while a
+   hostile is near, none while the policy is closed; never a clutch; priced as every long fall (`FALL_HP_COST` 40 ticks
+   a HP, `DIG_WAY_HP_COST` 400 on the dig way), so it is taken only when it saves that much walk. Off, the levels are
+   as before. It makes the bot take damage on purpose, so it ships off until a Realm run (2 is the value to try).
+2. **A walk round says why once** (`fall/explain.ts fallDetourLine`, `Navigator.noteFallDetour`): a goto's first full
+   plan that goes down more than 3 with no drop deeper than 3, at least twice the straight distance and 16 blocks
+   longer, logs `goto: a way of N blocks to a goal S away and D down, with no fall that hurts: <why>` (a hostile, the
+   health or burning as the policy blocks, `longFalls` off, the levels with `detourFallHp 0`, or no fall within its HP).
+3. **The 16-block hostile radius stays.** No evidence that it closed a fall that mattered: the Realm's gotos never
+   asked for one, and with `hostileFallHp` 2 (live since 2026-11-13) a 2 HP fall is allowed with a hostile near
+   anyway. Its reasons (decision 0072 point 29) are unchanged.
+
+**Evidence.** Unit: `test/unit/skills/fall-detour-f23.test.ts` (a ledge 5 high with a stair 30 blocks off: level 0
+walks over 60 blocks round while the full policy drops; `detourFallHp` 2 drops at level 0, 1 walks round; the cap and
+blocks; the line's words; in a closed loop the goto logs the line once at 0 and at 2 drops in under a third of the
+ticks). e2e on a flat test server (`test/e2e/nav-hostile-fall.test.ts`, a plank tower 5 high, the goal on the floor 13
+off, a bridge and a stair as the way round, no armour; 3 runs a case): `round`, a zombie shut in glass 12 blocks out,
+walked 46 blocks round in 12.1 s, 0 damage, the line once (`... with no fall that hurts: a hostile 12 blocks away`);
+`free`, no hostile, the same walk and time, the line naming `detourFallHp 0`; `detour` (`detourFallHp` 2) dropped in
+4.0 s, 2 HP, no line.

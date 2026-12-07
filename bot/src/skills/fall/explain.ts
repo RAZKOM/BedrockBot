@@ -3,7 +3,7 @@
 // not a search the tick waits long for): when it finds the goal over a drop deeper than maxDrop, the note
 // names the drop, its damage and why the live policy refused it (health and the margin, burning, a hostile
 // near, health unknown, or long falls switched off). Not for a goal the blacklist refused (BotSkills).
-import { findPath } from '../nav/astar.ts';
+import { findPath, type PathNode } from '../nav/astar.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { Navigator, NavGotoOptions } from '../nav/navigator.ts';
 import type { FallGuard } from './clutch.ts';
@@ -52,4 +52,33 @@ export function explainFallRefusal(
   if (live.blocked) return `${what}, refused: ${live.blocked}`;
   if (worst.dmg > live.hpBudget) return `${what}, refused: it would leave ${hp(+(live.hpBudget + st.fallMargin - worst.dmg).toFixed(1))} HP, the margin is ${st.fallMargin}`;
   return undefined;
+}
+
+/** A found way is a way round when it is at least this many times the straight distance ... */
+export const DETOUR_RATIO = 2;
+/** ... and at least this many blocks longer. */
+export const DETOUR_MIN_BLOCKS = 16;
+
+/**
+ * docs/dev/pathfinding.md "Why a walk took no fall": the line a goto logs once when its found way goes round to a goal
+ * more than 3 blocks lower (DETOUR_RATIO, DETOUR_MIN_BLOCKS) with no drop deeper than 3 blocks in it: why no fall that
+ * hurts shortened it. `live` the live policy (undefined: longFalls off), `level` the goto's (nav/digway.ts: below 2 only
+ * the detourFallHp fall, FallPolicy.walkHp), `straight` the start node's distance to the goal. Undefined: no such way.
+ */
+export function fallDetourLine(live: FallPolicy | undefined, level: number, path: readonly Pick<PathNode, 'x' | 'z' | 'feet' | 'move'>[], straight: number): string | undefined {
+  if (path.length < 2) return undefined;
+  const down = path[0]!.feet - path.at(-1)!.feet;
+  if (down <= 3 + 1e-6) return undefined;
+  let blocks = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    if (b.move === 'drop' && a.feet - b.feet > 3 + 1e-6) return undefined; // a long fall is in it
+    blocks += Math.hypot(b.x - a.x, b.feet - a.feet, b.z - a.z);
+  }
+  if (blocks < DETOUR_RATIO * straight || blocks - straight < DETOUR_MIN_BLOCKS) return undefined;
+  const levelWhy = (p: FallPolicy): string =>
+    level < 2 && !p.walkHp ? 'a fall that hurts is planned only where no other way is found (detourFallHp 0)' : `no fall within ${hp(level < 2 ? Math.min(p.walkHp ?? 0, p.hpBudget) : p.hpBudget)} HP shortens it`;
+  const why = live ? (live.blocked ?? levelWhy(live)) : 'long falls are off (longFalls)';
+  return `a way of ${blocks.toFixed(0)} blocks to a goal ${straight.toFixed(0)} away and ${down.toFixed(0)} down, with no fall that hurts: ${why}`;
 }

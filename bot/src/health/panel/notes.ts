@@ -118,6 +118,8 @@ const LONG_NOT_NOTED = new Set(['time limit', 'disconnect', 'watchdog']);
 function jobNote(e: BotEvent, d: Record<string, unknown>, base: Omit<NoteDraft, 'key' | 'title' | 'body'>): NoteDraft | undefined {
   const queue = e.kind.startsWith('queue.');
   if (!queue && (d.kind !== 'user' || d.queued === true)) return undefined;
+  // a step its job went on from another way (a trip's flight that came down short, then the walk): the job's own end notes
+  if (d.onward === true) return undefined;
   if (typeof d.endedBy === 'string' && NOTED_ELSEWHERE.has(d.endedBy)) return undefined;
   // a job that ran long has one note, job.long's (it ran as long when this one did)
   if (typeof d.durationS === 'number' && d.durationS * 1000 >= jobAlertTimes.longMs && !(typeof d.endedBy === 'string' && LONG_NOT_NOTED.has(d.endedBy))) return undefined;

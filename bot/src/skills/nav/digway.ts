@@ -112,9 +112,9 @@ export function digWayBreakTicks(base: (c: TerrainClass) => number, relax?: { bu
   };
 }
 
-/** Levels 0 and 1: harmless landings only (no damage budget, so no clutch either). */
+/** Levels 0 and 1: harmless landings only (no damage budget, so no clutch either); `walkHp` a fall (detourFallHp, fall/policy.ts) when set. */
 export function harmlessFalls(p: FallPolicy): FallPolicy {
-  return { ...p, hpBudget: Math.min(0, p.hpBudget), clutch: false };
+  return { ...p, hpBudget: Math.min(p.walkHp ?? 0, p.hpBudget), clutch: false };
 }
 
 /** Level 2: the full budget; a hurt priced DIG_WAY_HP_COST a HP while the dig way is open. */
