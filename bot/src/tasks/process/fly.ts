@@ -33,7 +33,7 @@ import { ARRIVE_NEAR, arrivalOver, cruiseOver, tripCover, tripCoverLine, WEAR } 
 import type { SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
-import { skillResult, type JobResult } from './result.ts';
+import { failed, skillResult, type JobResult } from './result.ts';
 import { plural } from '../../chat/style.ts';
 import { takeoffHealthWhy } from '../../skills/fly/health.ts'; // decision 0168
 
@@ -232,6 +232,23 @@ export const ENTRY_CONFIRM_EVERY = 5;
 
 export type FlyPhase = 'prepare' | 'flying' | 'after' | 'done';
 
+/**
+ * A flight's end after which its trip walks the rest (commands-fly.ts afterFlight): it came down off its landing, under
+ * a roof, on the nearest dry ground, with no glide, under a closed sky, or its takeoff was refused for the health.
+ */
+export function walksOnAfter(reason: string | undefined): boolean {
+  return reason === 'landed_off' || reason === 'roof' || reason === 'no_landing' || reason === 'no_glide' || reason?.startsWith('fly: no open sky') === true || reason?.startsWith('fly: health ') === true;
+}
+
+/**
+ * docs/processes.md "How a job ended", decision 0150 addendum: a trip's flight (`leg`) that ends where the trip walks on
+ * is one step of the trip, not its end: failed all the same, with `onward` (its event makes no note; the trip's own end does).
+ */
+export function flyResult(r: { ok: boolean; reason?: string }, leg: boolean): JobResult {
+  const j = skillResult(r);
+  return leg && !r.ok && walksOnAfter(r.reason) ? failed(`${j.why ?? 'failed'}; the trip walked on`, { step: true, onward: true }) : j;
+}
+
 export interface FlyOutcome {
   ok: boolean;
   reason?: string;
@@ -274,12 +291,14 @@ export class FlyProcess extends BaseProcess {
    * `as`: the trip home (pve.returnHome through commands-fly) flies as the low-priority home return: named `home`,
    * kind `auto`, PRIORITY.home, so !stop, a death and a new command drop it as they drop the walk home.
    */
-  constructor(target: FlyTarget, deps: FlyDeps, as: { name?: string; kind?: ProcessKind; priority?: number; flee?: boolean } = {}) {
+  /** `leg`: a trip walks the rest after this flight when it ends short (flyResult: one step of the trip). */
+  constructor(target: FlyTarget, deps: FlyDeps, as: { name?: string; kind?: ProcessKind; priority?: number; flee?: boolean; leg?: boolean } = {}) {
     super();
     this.name = as.name ?? 'fly';
     this.kind = as.kind ?? 'user';
     this.prio = as.priority ?? PRIORITY.user;
     this.flee = as.flee === true;
+    const leg = as.leg === true;
     this.target = target;
     this.d = deps;
     this.log = deps.log ?? silentLogger;
@@ -288,7 +307,7 @@ export class FlyProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
-    this.outcome = this.outcomeFrom(this.result, (r) => skillResult(r));
+    this.outcome = this.outcomeFrom(this.result, (r) => flyResult(r, leg));
   }
 
   get priority(): number {

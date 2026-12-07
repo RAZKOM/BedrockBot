@@ -1129,6 +1129,41 @@ in about 1.4 s at the sprint against 15 to 22 s and 2 rockets for the flight; 12
 drop the ledge takeoff and the glide down take and a fall no walk takes without hurt, so a glide down a cliff a few
 blocks out by the plane stays a flight. Not done: the landing's own walk to the goal is not compared with the body's
 (one more probe on every trip); a landing 9 or more blocks off that is no nearer the goal than the body is still flown.
+The next section prices a landing away from the goal against that walk.
+
+### Fly, then walk: only for the walk it saves
+
+Decision [0076](../decisions/0076-land-by-time.md), addendum 2. A goal under a roof, in a house or under a cliff has its
+landing on the nearest open ground with a walk to it, which may be most of the trip from where the body stands. A 57-block
+`!goto home` (`flyMin` 50) flew 47 blocks to land 55 blocks of walk from home: about 10 s of flight and 13 s of walk
+after it, against 17.5 s of walking the whole way. The trip lost time even before its flight failed.
+
+`autoFly` (`commands-fly.ts flyThenWalk`, `landprice.ts flyThenWalkWorth`) asks every flight whose landing is not the
+goal, after the landing is found:
+
+| Price | How |
+|---|---|
+| the flight | `flightSeconds` of the distance to the landing (the cruise at 1.35 blocks a tick, 8 s for the takeoff and the touchdown) |
+| the walk after it | the landing's own `walkS` (its probe's path, "Landing by time") |
+| the walk the whole way | first the straight line at `PATH_MIN_S_PER_BLOCK`, a lower bound; when that does not settle it, a probe of the walk from the body to the goal as the landing's walks are probed (6000 nodes, 400 ms), priced by its path; no walk found: no bound (the flight goes); the probe cut: the unconfirmed estimate |
+
+The flight goes when it saves at least `FLY_SAVE_MIN_S` (10 s) and the walk after its landing is at most
+`FLY_LAND_SHARE_MAX` (half) of the walk the whole way. Both rules only get easier as the whole walk gets longer, so a far
+trip is proven by the straight line alone and only a short one costs the probe. Refused, the spot counts as a refused
+takeoff (16 blocks, 5 minutes) and the trip walks, saying once `walking to <goal> (57 blocks), not flying: a flight would
+save no time (it would land 22 blocks from <goal>)`; the log has both prices (`walking the whole way 13.9 s by its path;
+flying 9.0 s, then walking 5.5 s: saves -0.6 s ...: walking`). A goal that is landed on (no walk after it) is not asked:
+`flyMin` is the owner's rule for those. `!fly` is not asked either: the owner asked for the flight.
+
+Measured on a flat test server (`test/e2e/fly-gain.test.ts`): a goal under a stone roof 22 blocks each way, the start 57
+blocks out. The base source flew 34 blocks to land 22 blocks from the goal and walked: 13.5 to 13.7 s (3 runs). Now it
+walks: 11.3 to 11.4 s (5 runs; `walking the whole way 13.9 s by its path; flying 9.0 s, then walking 5.5 s`).
+
+A trip's flight that ends where the trip walks on (`landed_off`, `roof`, `no_landing`, `no_glide`, a closed sky, the
+health; `tasks/process/fly.ts walksOnAfter`) is one step of the trip (`flyResult`: failed, `step`, `onward`). Its job
+event says `...; the trip walked on`, makes no away note and is not counted as a failed job; the trip's own end (the
+walk's) is the one that notifies. A worn elytra still ends with its own line, and a corridor's flights and the elytra
+flee are not trips of this kind.
 
 ### The walk after a landing takes the probe's way
 

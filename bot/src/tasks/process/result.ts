@@ -33,6 +33,8 @@ export interface JobResult {
   why?: string;
   /** One step of a larger job: the job's own end decides over it. */
   step?: boolean;
+  /** A step that ended short while its job went on another way (a trip's flight, then the walk): its end notifies nobody. */
+  onward?: boolean;
 }
 
 /** A value that already is a JobResult (an old shape carries `reason` or `ok`, never both state words and those). */
@@ -54,6 +56,7 @@ const clean = (r: JobResult): JobResult => {
   if (r.got !== undefined) out.got = r.got;
   if (r.why) out.why = cutWords(r.why, 200);
   if (r.step) out.step = true;
+  if (r.onward) out.onward = true;
   return out;
 };
 

@@ -227,6 +227,56 @@ export function decideGoAround(q: GoAroundQuestion): GoAroundAnswer {
 }
 
 /**
+ * docs/dev/flight.md "Fly, then walk: only for the walk it saves" (decision 0076, addendum 2): a flight that lands away
+ * from its goal is flown only when it saves at least this many seconds against walking the whole way ...
+ */
+export const FLY_SAVE_MIN_S = 10;
+/** ... and the walk after its landing is at most this share of the walk the whole way (else most of the trip is walked anyway). */
+export const FLY_LAND_SHARE_MAX = 0.5;
+
+/** How the walk the whole way was priced: the probe's path, an unconfirmed estimate, the straight line's lower bound, or no walk found. */
+export type WalkAllPrice = WalkPrice | 'line' | 'none';
+
+export interface FlyThenWalkQuestion {
+  /** Seconds of walking the whole way (Infinity: the probe found no walk). */
+  walkAllS: number;
+  walkAllBy: WalkAllPrice;
+  /** Seconds of the flight to the landing, the takeoff and the touchdown included (plan.ts flightSeconds). */
+  flyS: number;
+  /** Seconds of the walk from the landing to the goal (the landing's walkS). */
+  landWalkS: number;
+}
+
+export interface FlyThenWalkAnswer {
+  fly: boolean;
+  /** Seconds the flight saves (negative: it costs time). */
+  saveS: number;
+  /** One line for the log: the prices on both sides. */
+  line: string;
+  /** Why not, in plain words (`no time`, `only 4 s`, `most of the walk`); undefined when it flies. */
+  why?: string;
+}
+
+const priceWord = (by: WalkAllPrice): string => (by === 'path' ? 'by its path' : by === 'pace' ? `at ${WALK_S_PER_BLOCK} s a block` : by === 'line' ? 'at least, by the straight line' : by === 'none' ? 'no walk found' : 'unconfirmed');
+
+/**
+ * Fly, then walk? Only when the flight saves FLY_SAVE_MIN_S or more against walking the whole way, and the walk after
+ * its landing is at most FLY_LAND_SHARE_MAX of that walk. Both rules only get easier as the whole walk gets longer, so a
+ * lower bound of it that passes them proves the flight (the caller probes the walk only when the bound does not).
+ */
+export function flyThenWalkWorth(q: FlyThenWalkQuestion): FlyThenWalkAnswer {
+  const saveS = q.walkAllS - q.flyS - q.landWalkS;
+  const share = q.walkAllS > 0 ? q.landWalkS / q.walkAllS : Infinity; // (no walk found, walkAllS Infinity: 0)
+  const saves = saveS >= FLY_SAVE_MIN_S;
+  const shareOk = share <= FLY_LAND_SHARE_MAX;
+  const fly = saves && shareOk;
+  const why = fly ? undefined : !saves ? (saveS < 1 ? 'no time' : `only ${Math.round(saveS)} s`) : 'most of the walk';
+  const all = Number.isFinite(q.walkAllS) ? `${s1(q.walkAllS)} s ${priceWord(q.walkAllBy)}` : priceWord(q.walkAllBy);
+  const line = `walking the whole way ${all}; flying ${s1(q.flyS)} s, then walking ${s1(q.landWalkS)} s: saves ${s1(saveS)} s (at least ${FLY_SAVE_MIN_S} s), the walk after the landing ${Number.isFinite(share) ? `${Math.round(share * 100)} %` : 'all'} of the whole walk (at most ${Math.round(FLY_LAND_SHARE_MAX * 100)} %): ${fly ? 'flying' : 'walking'}`;
+  return { fly, saveS, line, ...(why ? { why } : {}) };
+}
+
+/**
  * the hold over a goal whose ground is not all loaded: the best confirmed landing on the loaded part
  * (`partialWalkS`) is taken when no landing on the unloaded part could save more than waiting for the next look costs:
  * `boundWalkS` is the least walk any unloaded column could have (its straight distance from the goal, walked at

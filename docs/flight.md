@@ -115,6 +115,16 @@ about 10`. Other reasons: `no elytra (I need one in the inventory or on my back)
 for a refill, a landing where the bot already is. The elytra is named before the rockets. Nothing is said with
 `autoFly` off or under `flyMin`.
 
+**A flight that saves little is not flown.** When the goal is no place to land (under a roof, in a house), the flight
+lands on the nearest open ground and the bot walks the rest. Such a trip flies only when it saves at least 10 s against
+walking the whole way and the walk after the landing is at most half of that walk. Otherwise it walks and says
+`walking to home (57 blocks), not flying: a flight would save no time (it would land 22 blocks from home)` (or `only 6
+s`, or `little: most of the way would still be walked`). To fly anyway, use `!fly home`; to land nearer, give the goal
+open ground nearby.
+
+A trip's flight that comes down short (off its landing, under a roof) and walks on to the goal is part of the trip: the
+trip's end says how it went, and the short flight leaves no away note of its own.
+
 **No takeoff at a health a knock kills** (decision [0168](decisions/0168-no-takeoff-a-knock-kills.md)): under
 `fleeHealth` (8), and never under 6 (with `fleeHealth` 0), no flight takes off. A trip walks and says `walking to
 <goal> (300 blocks), not flying: health 3.0 is under 8: no takeoff (a knock at the takeoff or the landing would

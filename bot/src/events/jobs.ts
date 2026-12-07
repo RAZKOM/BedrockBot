@@ -105,7 +105,8 @@ function settle(p: Process, r: JobResult, token?: StopReason): void {
   const durationS = seconds(t);
   const why = r.why ? clip(r.why) : undefined;
   const endedBy = r.by ? { endedBy: r.by } : {};
-  const whose = { kind: p.kind, ...(t.queued ? { queued: true } : {}) };
+  // (`onward`: a step its job went on from another way, decision 0150 addendum: no note of its own)
+  const whose = { kind: p.kind, ...(t.queued ? { queued: true } : {}), ...(r.onward ? { onward: true } : {}) };
   if (r.state === 'done') {
     events.emit('job.finished', { job: p.name, result: why ?? 'done', durationS, ...countsOf(r) });
     if (p.name === 'home') events.emit('home.arrived', { durationS });

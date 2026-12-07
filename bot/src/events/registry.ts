@@ -182,14 +182,14 @@ export const EVENT_KINDS = {
     category: 'job',
     severity: 'alert',
     doc: 'a job ended by itself short of its goal (state partial: got some, or skipped some), with why and what would finish it; `kind` and `queued` say whose (decision 0152: a command typed outside the queue notifies)',
-    schema: z.object({ job: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), kind: z.enum(['user', 'auto']).optional(), queued: z.boolean().optional() }),
+    schema: z.object({ job: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), kind: z.enum(['user', 'auto']).optional(), queued: z.boolean().optional(), onward: z.boolean().optional() }),
     format: (d) => `${d.job} partly done: ${d.why} (${durationText(d.durationS)})`,
   }),
   'job.failed': def({
     category: 'job',
     severity: 'alert',
-    doc: 'a job ended without its goal (state failed), with why; `endedBy` when a death, a restart, a limit, the watchdog or the brake ended it; `kind` and `queued` as for job.partial',
-    schema: z.object({ job: text, reason: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), endedBy: endedBy.optional(), kind: z.enum(['user', 'auto']).optional(), queued: z.boolean().optional() }),
+    doc: 'a job ended without its goal (state failed), with why; `endedBy` when a death, a restart, a limit, the watchdog or the brake ended it; `kind` and `queued` as for job.partial; `onward`: one step of a job that went on another way (a trip\'s flight, then the walk), which notifies nobody',
+    schema: z.object({ job: text, reason: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), endedBy: endedBy.optional(), kind: z.enum(['user', 'auto']).optional(), queued: z.boolean().optional(), onward: z.boolean().optional() }),
     format: (d) => `${d.job} ${d.endedBy === 'watchdog' ? 'stalled' : 'failed'}: ${d.reason} (${durationText(d.durationS)})`,
   }),
   'job.stopped': def({

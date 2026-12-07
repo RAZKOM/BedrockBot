@@ -199,3 +199,40 @@ Exact landings take no price, so fly-land's spread is the noise of the two runs.
   fastest pace is 0.248, so the hold waits a little less than it could.
 - **The forced landing's price** (brain.ts, the nearest safe ground) converts the target's walk back to blocks at 0.3 s
   a block: an approximation with the walk priced by its path.
+
+## Addendum 2: Track F23 (2026-12-07), fly-then-walk only for the walk it saves
+
+**Context.** A landing away from the goal was priced against other landings (its walk after it), never against not
+flying. On the Realm a 57-block `!goto home` (`flyMin` 50) chose `flying 47 blocks to 55 blocks from home, then
+walking`: the flight about 10 s by `flightSeconds`, the landing's walk 13.3 s by its path, against 17.5 s for the walk
+the whole way (76 blocks, measured when the trip walked after the flight came down short). The flight could not save
+time even had it landed.
+
+**Decision.**
+
+1. **A flight that lands away from its goal must save time.** `autoFly` asks it once its landing is found
+   (`landprice.ts flyThenWalkWorth`, `commands-fly.ts flyThenWalk`): the walk the whole way against the flight
+   (`flightSeconds` of the distance to the landing) plus the landing's walk (`walkS`). It flies when the saving is at
+   least `FLY_SAVE_MIN_S` (10 s) and the landing's walk is at most `FLY_LAND_SHARE_MAX` (half) of the walk the whole
+   way. Why 10 s: a takeoff and a touchdown are about 8 s and the riskiest part of a trip (decision 0168), and a few
+   seconds saved is inside the spread of either price; half: a landing whose walk is most of the trip turns any error of
+   the flight's price into a loss.
+2. **The walk the whole way is priced as cheaply as it can be.** First the straight line at `PATH_MIN_S_PER_BLOCK` (the
+   path's fastest pace, a lower bound): it settles every far trip. Only when it does not is the walk probed from the
+   body to the goal with the landings' probe budget (6 000 nodes, 400 ms) and priced by its path; a probe that finds no
+   walk lets the flight go; a cut probe gives the unconfirmed estimate.
+3. **Refused, the trip walks and says why once**: `walking to <goal> (N blocks), not flying: a flight would save no
+   time | only N s | little: most of the way would still be walked (it would land N blocks from <goal>)`; the spot is a
+   refused takeoff (16 blocks, 5 minutes) so the walk's re-checks do not ask again there; the log has both prices.
+   A goal landed on is not asked (`flyMin` is the owner's rule for it), nor `!fly`.
+4. **A trip's flight that comes down short is a step of the trip** (decision 0150 addendum "a step that the trip walked
+   on"): no away note, not a failed job.
+
+**Evidence.** Unit: `test/unit/skills/fly-then-walk-f23.test.ts` (the Realm's numbers walk; a long trip flies on the
+straight line; under 10 s and over half walk; no walk found flies). e2e on a flat test server (`test/e2e/fly-gain.test.ts`,
+a goal under a stone roof 22 blocks each way, the start 57 blocks out, `flyMin` 50): before, the trip flew 34 blocks to
+land 22 from the goal, 13.5 to 13.7 s to `arrived` (3 runs); after, it walked, 11.3 to 11.4 s (5 runs), and said why on
+the first of each set.
+
+**Open.** No Realm run. The flight's price is `flightSeconds` (cruise and a fixed 8 s), not the planner's; the corridor's
+flights (underground goals) keep their own price.

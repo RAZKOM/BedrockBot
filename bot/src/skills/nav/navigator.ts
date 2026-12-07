@@ -38,6 +38,7 @@ import { trappedWhy, waterDigConditions } from './digout.ts';
 import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BACK, clearlyShorter, nearestOnWay, nodeOnWay, wayActions, wayBlocks, wayBroken, wayFrom } from './way.ts';
 import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, SHORT_DIG_GOAL, SHORT_DIG_SCALE, SHORT_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, shortDigOptions, type DigWayLevel } from './digway.ts'; // the long and the short dig searches
 import { isNaturalTerrain } from '../place/scaffold.ts';
+import { fallDetourLine } from '../fall/explain.ts'; // F23: why no fall shortened a way round
 import { nearWay } from './nearway.ts';
 import { HeldRun, HeldSpots, spotWords } from './held.ts'; // a walk the server holds in place
 import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
@@ -2716,7 +2717,7 @@ export class Navigator {
       // off, a dug way of 8 blocks at 600 a block went past every search's budget: `dig_budget` on 22 of 553 pairs)
       o.costs = { ...o.costs, dig: Math.min(o.costs?.dig ?? DIG_WAY_PRICE, DIG_WAY_PRICE) };
     }
-    if (o.falls) o.falls = a.level < 2 ? harmlessFalls(o.falls) : lastResortFalls(o.falls, dig);
+    if (o.falls) o.falls = lastResortFalls(a.level < 2 ? harmlessFalls(o.falls) : o.falls, dig); // (a detourFallHp fall on the dig way: priced as at level 2)
     if (a.level === 2) this.closedBound(a, o);
     // at the last level, a goal in unloaded world with no partial end worth walking is headed for by the
     // frontier end (a few legs a goto: the loaded world moves with the body and the next one may lead back)
@@ -3574,10 +3575,21 @@ export class Navigator {
     line(`goto: plan (${search.reason}${tag}, ${search.via}) ${res.status}, ${res.path.length} nodes, ${wayBlocks(res.path).toFixed(1)} blocks, ${res.expanded} expanded, ${res.ms.toFixed(1)} ms over ${search.slices} tick(s)${res.frontier ? ', to the frontier' : ''}${res.unknown ? ', unknown touched' : ''}${res.path.length > 1 ? `, ends ${res.path.slice(-3).map((n) => `${n.move} ${n.x} ${n.feet.toFixed(1)} ${n.z}`).join(', ')}` : ''}`); // where it ends
   }
 
+  /** fall/explain.ts fallDetourLine, once a goto (docs/dev/pathfinding.md "Why a walk took no fall"). */
+  private readonly fallNoted = new WeakSet<Active>();
+  private noteFallDetour(a: Active, res: PathResult, search: Search): void {
+    if (this.fallNoted.has(a) || !this.walkGoal(a) || res.path.length < 2) return;
+    const line = fallDetourLine(this.fallPolicy?.(), a.level, res.path, goalDistance(search.goal, res.path[0]!) ?? 0);
+    if (!line) return;
+    this.fallNoted.add(a);
+    this.log.info(`goto: ${line}`);
+  }
+
   /** Returns false when the goto finished or must wait. */
   private onMainResult(a: Active, res: PathResult, search: Search, flags: { interim?: boolean } = {}): boolean {
     this.record(a, res, search, flags);
     a.lastMain = res.status;
+    if (res.status === 'found' && !flags.interim) this.noteFallDetour(a, res, search); // F23: why no fall shortened a way round
     // a short walk that digs (digway.ts SHORT_DIG_GOAL): no walk within the near bound, the short dig search from the
     // same node next; no way from that either (or only a partial one: it digs cheaply), the plain search and its ladder
     // as before, which give the answer when there is no way at all

@@ -61,8 +61,9 @@ export const PANEL_BUDGETS = {
    * Decision 0165 addendum's `recover` and `recoverTeleport` rows took it to 195 756 on the same fixture: raised to
    * 196 500. The vitals' words (`self.healthWord`, `self.foodWord`) and the danger alert (`danger`) in the embedded
    * state add 52 bytes, within it. Decision 0169's `buildWalkways` row took it to 197 094: raised to 197 500.
+   * Decision 0070's `detourFallHp` row (Track F23) took it to 197 761: raised to 198 000.
    */
-  html: 197_500,
+  html: 198_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**

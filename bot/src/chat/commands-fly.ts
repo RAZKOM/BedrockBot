@@ -43,7 +43,7 @@ import { searchFloors } from '../skills/fly/floors.ts';
 import { wayFromHere, type FoundWay } from '../skills/nav/way.ts'; // the landing probe's way handed to the walk
 import type { Goal, GotoOptions, SkillResult } from '../skills/types.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { FlightProcess, FlyProcess, landingLine, plannedArrival, plannedCruise, targetFromPlan, type EntryOffer, type FlyOutcome, type FlyTarget, type LandingHint } from '../tasks/process/fly.ts';
+import { FlightProcess, FlyProcess, landingLine, plannedArrival, plannedCruise, targetFromPlan, walksOnAfter, type EntryOffer, type FlyOutcome, type FlyTarget, type LandingHint } from '../tasks/process/fly.ts';
 import { PRIORITY } from '../tasks/process/manager.ts';
 import { waypointStoreOf, waypointGoal } from './commands-nav.ts';
 import { survivalKitOf } from './commands-survival.ts';
@@ -59,7 +59,7 @@ import type { CorridorReport, SkyHint, StepOutcome } from '../skills/fly/corrido
 import { CORRIDOR_HEALTH_MIN, corridorEndLine, flyWayWindow, REFILL_MOB_REACH, runCorridorTrip, stopCorridorTrip, type CorridorWiring, type TripStyle } from './commands-corridor.ts';
 import { nodeFeet, wayAt, wayGate, wayMobs, wayPrice, wayProven, WayScout, wayStretchOptions, WAY_ARM_NEAR, WAY_NEAR, WAY_OVER_S, WAY_PROVE_MS, WAY_PROVE_NODES, WAY_START_OFF, WAY_TICK_MS, type WayWindow } from '../skills/fly/cave/waywin.ts';
 import { windowRequest } from '../skills/fly/corridor/drive.ts';
-import { PATH_PACE } from '../skills/fly/landprice.ts';
+import { flyThenWalkWorth, PATH_MIN_S_PER_BLOCK, PATH_PACE, walkPriceOf, walkSeconds, type FlyThenWalkAnswer } from '../skills/fly/landprice.ts';
 import type { RoutePlan } from '../skills/fly/route/types.ts';
 import type { PathNode } from '../skills/nav/astar.ts';
 import { DEFAULT_COSTS } from '../skills/nav/costs.ts';
@@ -806,7 +806,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * `adopt`: take over the flight in the air for this target (FlyProcess.adopt) instead of a takeoff; the trip before it hands over.
    * `home`: the trip home (the returnHome wrapper below): the FlyProcess runs as the home return (`home`, auto, PRIORITY.home).
    */
-  const start = (target: FlyTarget, o: { adopt?: { cruiseY?: number }; home?: boolean; flee?: boolean } = {}): FlyProcess => {
+  // (`leg` false: no walk follows a flight that ends short (the corridor's own steps); the elytra flee has none either)
+  const start = (target: FlyTarget, o: { adopt?: { cruiseY?: number }; home?: boolean; flee?: boolean; leg?: boolean } = {}): FlyProcess => {
+    const leg = o.leg ?? !o.flee; // a trip walks the rest after a flight that ends short (tasks/process/fly.ts flyResult)
     if (!o.adopt) terrain.clear(); // a flight reads the columns afresh (a taken-over flight keeps what it read)
 
     const p = new FlyProcess(target, {
@@ -835,7 +837,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       supply,
       log,
       // (an elytra flee holds the body from the ask on: over the flight on foot and the guard, under the flight in the air)
-    }, o.home ? { name: 'home', kind: 'auto', priority: PRIORITY.home } : o.flee ? { name: 'fleefly', kind: 'auto', priority: PRIORITY.flee + 0.5, flee: true } : {});
+    }, { ...(o.home ? { name: 'home', kind: 'auto' as const, priority: PRIORITY.home } : o.flee ? { name: 'fleefly', kind: 'auto' as const, priority: PRIORITY.flee + 0.5, flee: true } : {}), ...(leg ? { leg } : {}) });
     if (o.adopt) {
       current?.handOver(); // replaced below without landing: the flight is this trip's now
       p.adopt(o.adopt.cruiseY);
@@ -1275,13 +1277,35 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * the flight's target for a goal (the landing plan: the goal itself, a confirmed cell, the
    * nearest dry ground, or the goal held high while its ground is not loaded) and the reply line.
    */
-  const planFlight = async (from: Vec3, goalBlock: Vec3, label: string, half: number, exact: boolean, hint?: LandingHint): Promise<{ target: FlyTarget; line: string; said: string | undefined }> => {
+  const planFlight = async (from: Vec3, goalBlock: Vec3, label: string, half: number, exact: boolean, hint?: LandingHint): Promise<{ target: FlyTarget; line: string; said: string | undefined; walk: number }> => {
     const plan = await landingFor(goalBlock, label, exact ? half : undefined, hint);
     const target = targetFromPlan(plan, { label, goal: goalBlock, half, ...(exact ? { exact: half } : {}), ...(hint ?? {}) });
     const distance = hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 });
     const walk = plan.kind === 'cell' || plan.kind === 'fallback' ? plan.walk : 0;
     const line = walk > 0 ? `flying ${Math.round(hdist(from, target))} blocks to ${Math.round(walk)} blocks from ${label}, then walking` : `flying (${Math.round(distance)} blocks; walking would be ~${Math.round(walkMinutes(distance))} min)`;
-    return { target, line, said: plan.kind === 'fallback' ? landingLine(target, walk) : undefined };
+    return { target, line, said: plan.kind === 'fallback' ? landingLine(target, walk) : undefined, walk };
+  };
+  /**
+   * docs/dev/flight.md "Fly, then walk: only for the walk it saves" (decision 0076, addendum 2): a flight whose landing is
+   * `walk` blocks from the goal against the walk the whole way from `from` (landprice.ts flyThenWalkWorth). The straight
+   * line's lower bound first (a far trip is proven without a probe); else the walk the whole way is probed as the landing's
+   * walks are (its path's ticks), and a probe that found no walk (none) lets the flight go.
+   */
+  const flyThenWalk = async (from: Vec3, goalBlock: Vec3, target: FlyTarget, walk: number): Promise<FlyThenWalkAnswer> => {
+    const flyS = flightSeconds(hdist(from, target));
+    const landWalkS = target.walkS ?? walkSeconds({ blocks: walk, known: false });
+    const straight = hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 });
+    const bound = flyThenWalkWorth({ walkAllS: straight * PATH_MIN_S_PER_BLOCK, walkAllBy: 'line', flyS, landWalkS });
+    if (bound.fly) return bound;
+    const nav = probeNavOf(pve.mover);
+    if (!nav) return flyThenWalkWorth({ walkAllS: walkSeconds({ blocks: straight, known: true }), walkAllBy: 'pace', flyS, landWalkS });
+    const r = await landingProbe(nav, goalBlock, { budget: { nodes: LAND_PROBE_NODES, ms: LAND_PROBE_MS }, surface: LAND_PROBE_SURFACE })(from);
+    if (r.status === 'found') {
+      const w = { blocks: r.blocks, known: true, ...(r.ticks !== undefined ? { ticks: r.ticks } : {}) };
+      return flyThenWalkWorth({ walkAllS: walkSeconds(w), walkAllBy: walkPriceOf(w), flyS, landWalkS });
+    }
+    if (r.status === 'none') return flyThenWalkWorth({ walkAllS: Infinity, walkAllBy: 'none', flyS, landWalkS });
+    return flyThenWalkWorth({ walkAllS: walkSeconds({ blocks: straight, known: false }), walkAllBy: 'unknown', flyS, landWalkS });
   };
   /**
    * Fly instead of walking? `fly`: the landing target (the goal when it is landable, else the nearest
@@ -1390,6 +1414,18 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       log.info(`fly: no flight to ${label}: its landing ${fmt(f.target)} is ${hdist(from, f.target).toFixed(1)} blocks from the body by the plane and ${(f.target.top - from.y).toFixed(0)} by height (within ${LAND_HERE_H} and ${LAND_HERE_DY}): walking`);
       return refuse(`the landing found is where I stand (${fmt(f.target)})`);
     }
+    // docs/dev/flight.md "Fly, then walk: only for the walk it saves": a landing away from the goal is flown to only when
+    // the flight saves time against the walk the whole way (the Realm, 2026-12-07: a 57-block `!goto home` flew 47 blocks
+    // to land 55 blocks of walk from home, and the walk after it was most of the trip); the spot counts as a refused takeoff
+    if (f.walk > 0) {
+      const worth = await flyThenWalk(from, goalBlock, f.target, f.walk);
+      if (!worth.fly) {
+        refusedTakeoffs.push({ x: from.x, z: from.z, at: Date.now() });
+        log.info(`fly: no flight to ${label}: its landing ${fmt(f.target)} is ${Math.round(f.walk)} blocks of walk from it; ${worth.line}`);
+        return refuse(`a flight would save ${worth.why === 'most of the walk' ? 'little: most of the way would still be walked' : worth.why} (it would land ${Math.round(f.walk)} blocks from ${label})`);
+      }
+      if (!o.quiet) log.info(`fly: the flight to ${label} lands ${Math.round(f.walk)} blocks of walk from it; ${worth.line}`);
+    }
     // asked again with the landing known (a goal whose ground is not loaded yet is held over: counted)
     // and with the cruise the flight will plan (FlyProcess plannedCruise): the same question as its preparation, so a
     // walk's re-check does not start a flight the preparation refuses or one that lands as worn after its takeoff
@@ -1420,7 +1456,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // no_glide too: the server let no glide start (rockets that fired nothing at the takeoff; the Realm, 2026-11-09, the trip
     // home ended there 520 blocks short): the walk goes on and looks for another takeoff on the way
     // (decision 0168: and a takeoff the health refused: the trip walks)
-    if (r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'no_glide' || r.reason?.startsWith('fly: no open sky') || r.reason?.startsWith('fly: health ')) return walk();
+    // (tasks/process/fly.ts walksOnAfter: the same ends make the flight one step of the trip, which notifies nobody)
+    if (r.ok || walksOnAfter(r.reason)) return walk();
     if (r.reason === 'interrupted' || r.reason === 'replaced') return Promise.resolve({ ok: false, reason: 'interrupted' });
     // the elytra did not cover the trip after all (the count with the elytra on the back), or the flight came down
     // on the worn landing short of its goal: the body stands on safe ground and the trip goes on on foot, said once
@@ -2279,7 +2316,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const f = await planFlight(from, cell, label, 1, true, hint);
     Object.assign(f.target, tk);
     if (controller.active) return { ok: false, reason: 'already flying', at: from };
-    const r = await start(f.target).result;
+    const r = await start(f.target, { leg: false }).result;
     for (let i = 0; i < 40 && Math.hypot(loop.state.vel.x, loop.state.vel.z) > 0.003; i++) await loop.waitTicks(1);
     const rep = r.report;
     return { ok: r.ok, ...(r.ok ? {} : { reason: r.reason ?? 'failed' }), at: { ...loop.state.pos }, rockets: rep?.rockets ?? 0, corrections: rep?.corrections ?? 0, held: rep?.held ?? 0 };
