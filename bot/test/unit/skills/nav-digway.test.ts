@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { W3_STATIONS, waterStation, type WaterStation, type WaterStationName } from '../../../../packs/truth/src/water-layout.ts';
+import { DEFAULT_FALL_SETTINGS } from '../../../src/skills/fall/clutch.ts';
 import { fallPolicy, type FallPolicy } from '../../../src/skills/fall/policy.ts';
 import { BotSkills } from '../../../src/skills/index.ts';
 import type { NavActions } from '../../../src/skills/nav/actions.ts';
@@ -160,13 +161,14 @@ function fakeActions(gen: GenWorld, log: string[], loop: { waitTicks(n: number):
   };
 }
 
-async function drive(gen: GenWorld, start: Vec3, goal: NavGoal, opts: { digWay?: boolean; health?: number; maxTicks?: number; goto?: GotoOptions } = {}): Promise<Drive> {
+async function drive(gen: GenWorld, start: Vec3, goal: NavGoal, opts: { digWay?: boolean; health?: number; maxTicks?: number; goto?: GotoOptions; detourFallHp?: number } = {}): Promise<Drive> {
   const { conn, loop } = harness(start);
   const log: string[] = [];
   const info: string[] = [];
   const world = { ...fakeWorld(gen), self: { health: opts.health ?? 20, food: 20, healthKnown: true } };
   const logger = { debug() {}, info: (m: string) => info.push(m), warn: (m: string) => info.push(m), error() {} };
   const skills = new BotSkills({ loop, world, actions: fakeActions(gen, log, loop), logger, mainMs: 1000, ...(opts.digWay !== undefined ? { digWay: opts.digWay } : {}) });
+  if (opts.detourFallHp !== undefined) skills.falls.settings = () => ({ ...DEFAULT_FALL_SETTINGS, detourFallHp: opts.detourFallHp });
   conn.tick(5);
   let result: SkillResult | undefined;
   const p = skills.goto(goal, opts.goto).then((r) => (result = r));
@@ -225,13 +227,23 @@ describe('Track W3 navigator: the levels, closed loop', () => {
     expect(run.pos.y).toBeCloseTo(st.goal.y, 3);
   });
 
-  it('drop6: the dig way digs down rather than take the 6-block fall (3 HP) the long-fall policy allows', async () => {
+  it('drop6: the dig way digs down rather than take the 6-block fall (3 HP) the long-fall policy allows (detourFallHp 0)', async () => {
     const { gen, st } = stationWorld('drop6');
-    const run = await drive(gen, st.start, goalOf(st), { digWay: true });
+    const run = await drive(gen, st.start, goalOf(st), { digWay: true, detourFallHp: 0 });
     expect(run.result, run.info.join('\n')).toEqual({ ok: true });
     expect(run.log.length).toBeGreaterThanOrEqual(3);
     expect(run.maxFall).toBeLessThan(3.5);
     expect(run.info.some((l) => l.includes('fall of'))).toBe(false); // the FallGuard saw no fall that hurts
+  });
+
+  it('drop6 at the default detourFallHp 2 (Track F24): never the 3 HP fall; the dig way digs less and drops at most 2 HP', async () => {
+    const { gen, st } = stationWorld('drop6');
+    const run = await drive(gen, st.start, goalOf(st), { digWay: true });
+    expect(run.result, run.info.join('\n')).toEqual({ ok: true });
+    expect(run.log.length).toBeGreaterThanOrEqual(1);
+    expect(run.log.length).toBeLessThan(3);
+    expect(run.maxFall).toBeGreaterThan(3.5); // a drop that hurts ...
+    expect(run.maxFall).toBeLessThan(5.5); // ... shorter than the 6-block fall: 5 blocks, 2 HP
   });
 
   it('drop6 with the dig way off: level 2 takes the fall the policy allows (decision 0057)', async () => {

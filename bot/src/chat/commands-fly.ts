@@ -12,10 +12,10 @@ import type { Vec3 } from '../connection/types.ts';
 import { FlightController, skyQuery } from '../skills/fly/controller.ts';
 import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, routeTakeoffOptions, smallPlatform, verticalTakeoff, type Ledge, type SimDeps } from '../skills/fly/glide.ts';
 import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, SupplyWatch } from '../skills/fly/kit.ts';
-import { burnSaid, kitBurnOf, openBurnOf, type BurnRange } from '../skills/fly/burn.ts';
+import { BURN_PLAIN, burnSaid, kitBurnOf, openBurnOf, wholeGain, type BurnRange } from '../skills/fly/burn.ts';
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
-import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, flightSeconds, hdist, takeoffSky, walkMinutes, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
+import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, flightSeconds, hdist, landingRim, takeoffSky, walkMinutes, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
 import { cruiseOver, isTripCoverLine, tripCover, tripCoverLine } from '../skills/fly/wear.ts'; // cruiseOver
 import { perched, standsOn } from '../skills/fly/ground.ts';
 import { pathBlocks, probeOpenSky, probePath } from '../skills/home/reach.ts'; // the walk from a landing cell to the goal
@@ -59,7 +59,7 @@ import type { CorridorReport, SkyHint, StepOutcome } from '../skills/fly/corrido
 import { CORRIDOR_HEALTH_MIN, corridorEndLine, flyWayWindow, REFILL_MOB_REACH, runCorridorTrip, stopCorridorTrip, type CorridorWiring, type TripStyle } from './commands-corridor.ts';
 import { nodeFeet, wayAt, wayGate, wayMobs, wayPrice, wayProven, WayScout, wayStretchOptions, WAY_ARM_NEAR, WAY_NEAR, WAY_OVER_S, WAY_PROVE_MS, WAY_PROVE_NODES, WAY_START_OFF, WAY_TICK_MS, type WayWindow } from '../skills/fly/cave/waywin.ts';
 import { windowRequest } from '../skills/fly/corridor/drive.ts';
-import { flyThenWalkWorth, PATH_MIN_S_PER_BLOCK, PATH_PACE, walkPriceOf, walkSeconds, type FlyThenWalkAnswer } from '../skills/fly/landprice.ts';
+import { flyThenWalkDecide, flyThenWalkWhy, PATH_PACE, takeoffTurn, walkSeconds, type FlyThenWalkAnswer } from '../skills/fly/landprice.ts';
 import type { RoutePlan } from '../skills/fly/route/types.ts';
 import type { PathNode } from '../skills/nav/astar.ts';
 import { DEFAULT_COSTS } from '../skills/nav/costs.ts';
@@ -79,6 +79,14 @@ export const FLY_COMMANDS = ['fly', 'land'] as const;
 export const LAND_PROBE_NODES = 6000;
 export const LAND_PROBE_MS = 400;
 export const LAND_BUDGET_MS = 6000;
+/**
+ * Track F24: the probe of the walk the whole way for fly-then-walk (commands-fly.ts flyThenWalk). The landings' budget
+ * (6 000 nodes) was cut on the Realm's 52- to 70-block trips home (the navigator's own plans of those walks: 9 674 to
+ * 16 629 nodes, 47 to 177 ms in the worker); this one fits a trip the straight line's bound does not settle. Sliced on the
+ * main thread as every probe; a cut one leaves the walk at its lower bound (landprice.ts walkAllOf).
+ */
+export const WALK_ALL_PROBE_NODES = 30_000;
+export const WALK_ALL_PROBE_MS = 1000;
 /**
  * the landing probe plans without the surface preference (landprobe.ts): on the owner's cave its first cells
  * took 41 000 nodes with it and 17 600 without, the same walk within 1 % of its ticks (docs/dev/flight-landing.md "The walk priced by its path").
@@ -1286,26 +1294,31 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return { target, line, said: plan.kind === 'fallback' ? landingLine(target, walk) : undefined, walk };
   };
   /**
-   * docs/dev/flight.md "Fly, then walk: only for the walk it saves" (decision 0076, addendum 2): a flight whose landing is
-   * `walk` blocks from the goal against the walk the whole way from `from` (landprice.ts flyThenWalkWorth). The straight
-   * line's lower bound first (a far trip is proven without a probe); else the walk the whole way is probed as the landing's
-   * walks are (its path's ticks), and a probe that found no walk (none) lets the flight go.
+   * docs/dev/flight.md "Fly, then walk: only for the walk it saves" (decision 0076, addenda 2 and 3): a flight whose
+   * landing is `walk` blocks from the goal against the walk the whole way from `from` (landprice.ts flyThenWalkDecide).
+   * The flight is priced with the way down from its climb's top where it is flown in over the landing's rim (flightPrice:
+   * the cruise, or the first rocket's whole rise with the rockets at hand) and refused when its takeoff heads away from the landing (`tk`: the jump's heading);
+   * the walk is the straight line's lower bound first (a far trip is proven without a probe), else probed with a budget
+   * for a whole short trip (WALK_ALL_PROBE_*), priced by its path; a probe that found no walk lets the flight go, one
+   * that confirmed nothing leaves the walk at its lower bound.
    */
-  const flyThenWalk = async (from: Vec3, goalBlock: Vec3, target: FlyTarget, walk: number): Promise<FlyThenWalkAnswer> => {
-    const flyS = flightSeconds(hdist(from, target));
+  const flyThenWalk = async (from: Vec3, goalBlock: Vec3, target: FlyTarget, walk: number, tk: { ledge?: Ledge; takeoffYaw?: number; vertical?: number; routeTakeoff?: TakeoffRoute }): Promise<FlyThenWalkAnswer> => {
     const landWalkS = target.walkS ?? walkSeconds({ blocks: walk, known: false });
     const straight = hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 });
-    const bound = flyThenWalkWorth({ walkAllS: straight * PATH_MIN_S_PER_BLOCK, walkAllBy: 'line', flyS, landWalkS });
-    if (bound.fly) return bound;
+    const pc = plannedCruise(from, target, skyTop, d.settings);
+    // (with flyWayDown on, a landing with something standing round it is flown in over that and straight down: the brain's rule, plan.ts landingRim)
+    const rim = d.settings.get('flyWayDown') === true ? landingRim(target, (x, z) => skyTop(x, z)).rim : undefined;
+    const flight = { distance: hdist(from, target), fromY: from.y, floorY: target.top, cruiseY: pc.cruiseY, gain: wholeGain(kitBurn() ?? BURN_PLAIN), ...(tk.vertical !== undefined ? { vertical: tk.vertical } : {}), ...(rim !== undefined ? { rim } : {}) };
+    // (a jump's heading only: a ledge steps off where it stands, a vertical takeoff and a route turn at height or out of the way)
+    const jump = tk.ledge === undefined && tk.vertical === undefined && tk.routeTakeoff === undefined && tk.takeoffYaw !== undefined;
     const nav = probeNavOf(pve.mover);
-    if (!nav) return flyThenWalkWorth({ walkAllS: walkSeconds({ blocks: straight, known: true }), walkAllBy: 'pace', flyS, landWalkS });
-    const r = await landingProbe(nav, goalBlock, { budget: { nodes: LAND_PROBE_NODES, ms: LAND_PROBE_MS }, surface: LAND_PROBE_SURFACE })(from);
-    if (r.status === 'found') {
-      const w = { blocks: r.blocks, known: true, ...(r.ticks !== undefined ? { ticks: r.ticks } : {}) };
-      return flyThenWalkWorth({ walkAllS: walkSeconds(w), walkAllBy: walkPriceOf(w), flyS, landWalkS });
-    }
-    if (r.status === 'none') return flyThenWalkWorth({ walkAllS: Infinity, walkAllBy: 'none', flyS, landWalkS });
-    return flyThenWalkWorth({ walkAllS: walkSeconds({ blocks: straight, known: false }), walkAllBy: 'unknown', flyS, landWalkS });
+    return flyThenWalkDecide({
+      straight,
+      flight,
+      landWalkS,
+      ...(jump ? { turn: takeoffTurn(tk.takeoffYaw!, from, target) } : {}),
+      probe: async () => (nav ? landingProbe(nav, goalBlock, { budget: { nodes: WALK_ALL_PROBE_NODES, ms: WALK_ALL_PROBE_MS }, surface: LAND_PROBE_SURFACE })(from) : undefined),
+    });
   };
   /**
    * Fly instead of walking? `fly`: the landing target (the goal when it is landable, else the nearest
@@ -1418,11 +1431,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // the flight saves time against the walk the whole way (the Realm, 2026-12-07: a 57-block `!goto home` flew 47 blocks
     // to land 55 blocks of walk from home, and the walk after it was most of the trip); the spot counts as a refused takeoff
     if (f.walk > 0) {
-      const worth = await flyThenWalk(from, goalBlock, f.target, f.walk);
+      const worth = await flyThenWalk(from, goalBlock, f.target, f.walk, tk);
       if (!worth.fly) {
         refusedTakeoffs.push({ x: from.x, z: from.z, at: Date.now() });
         log.info(`fly: no flight to ${label}: its landing ${fmt(f.target)} is ${Math.round(f.walk)} blocks of walk from it; ${worth.line}`);
-        return refuse(`a flight would save ${worth.why === 'most of the walk' ? 'little: most of the way would still be walked' : worth.why} (it would land ${Math.round(f.walk)} blocks from ${label})`);
+        // (W14: the goal is named once, by the trip's own line; the landing's distance is the walk it leaves)
+        return refuse(flyThenWalkWhy(worth.why, f.walk));
       }
       if (!o.quiet) log.info(`fly: the flight to ${label} lands ${Math.round(f.walk)} blocks of walk from it; ${worth.line}`);
     }

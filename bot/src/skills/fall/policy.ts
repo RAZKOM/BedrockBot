@@ -92,7 +92,7 @@ export interface FallPolicyInputs {
   /** Creative / spectator: no fall damage at all. */
   noDamage?: boolean;
   noWater?: FallPolicy['noWater'];
-  /** setting `detourFallHp` (0: off, the rule before): HP one fall may cost while a walk round it exists (FallPolicy.walkHp). */
+  /** setting `detourFallHp` (2 by default since Track F24; 0: off, the rule before): HP one fall may cost while a walk round it exists (FallPolicy.walkHp). */
   detourFallHp?: number;
 }
 

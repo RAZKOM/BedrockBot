@@ -96,7 +96,7 @@ Change them with `!set <name> <value>`.
 | `clutch` | on | a big fall is landed in water from a bucket in the hotbar; the water is picked up again |
 | `clutchMaxDrop` | 40 | the deepest drop a walk plans with a water landing |
 | `hostileFallHp` | 0 | health a planned fall may cost with a hostile within 16 blocks (0 = none; 6 at most). The fall must then also leave `fallMargin` + 7 and is never a water landing. 2 is the value to try: the bot drops away instead of waiting for the hostile |
-| `detourFallHp` | 0 | health one fall may cost to save a walk round it (0 = a fall that hurts only where no other way is found; 6 at most). Within `fallMargin` and `hostileFallHp`. 2 is the value to try: a 5-block drop instead of a long walk round |
+| `detourFallHp` | 2 | health one fall may cost to save a walk round it (0 = a fall that hurts only where no other way is found; 6 at most). Within `fallMargin` and `hostileFallHp`. At 2 a 5-block drop is taken instead of a long walk round (on the Realm in full netherite: 0.4 HP, 1.7 s against 11 s round) |
 | `closeDoors` | off | close doors and gates behind after walking through |
 | `closeTrapdoors` | on | close a trapdoor in a floor or ceiling behind after climbing or dropping through it (when it was closed before) |
 | `sprint` | on | sprint on long straight runs (walks, `!follow`) |
@@ -140,8 +140,9 @@ instead when the fall is small enough.
 
 A walk that goes the long way round a drop (twice as long as the straight line and more) says why in the log once:
 `goto: a way of 78 blocks to a goal 7 away and 5 down, with no fall that hurts: a fall that hurts is planned only
-where no other way is found (detourFallHp 0)` (or `a hostile 9 blocks away`, `long falls are off (longFalls)`). To
-let the bot take such a drop, `!set detourFallHp 2`.
+where no other way is found (detourFallHp 0)` (or `a hostile 9 blocks away`, `long falls are off (longFalls)`, `no fall
+within 2 HP shortens it`). `detourFallHp` (2) lets the bot take a drop that costs up to 2 HP instead; `!set detourFallHp
+0` keeps it to the long way round.
 
 A walk that fails at a long drop says what the drop would do: `the way down is a 12-block drop (8 HP), refused: it would
 leave 4 HP, the margin is 8` (or `refused: on fire`, `refused: a hostile 10 blocks away`, `refused: health unknown`, or

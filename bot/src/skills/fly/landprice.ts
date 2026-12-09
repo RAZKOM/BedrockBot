@@ -19,6 +19,9 @@
 // a walk a probe confirmed is priced by the probe's own plan (its path cost in ticks, the surface preference
 // taken out: `probeTicks`), not by its length at one pace; WALK_S_PER_BLOCK prices only walks no probe planned.
 import { TICKS } from '../nav/costs.ts'; // the probe's walking pace
+import { APPROACH_DISTANCE, APPROACH_HEIGHT, CLIMB_RUN, flightSeconds, GLIDE_RATIO, yawDiff, yawTo } from './plan.ts'; // the short flight's price (F24)
+import type { ProbeOutcome } from './landing.ts'; // a type only
+import { plural } from '../../chat/style.ts';
 
 /**
  * Seconds a go-around costs: the median time between two go-around decisions on the Realm (91 pairs, 2026-10-30 to
@@ -234,8 +237,11 @@ export const FLY_SAVE_MIN_S = 10;
 /** ... and the walk after its landing is at most this share of the walk the whole way (else most of the trip is walked anyway). */
 export const FLY_LAND_SHARE_MAX = 0.5;
 
-/** How the walk the whole way was priced: the probe's path, an unconfirmed estimate, the straight line's lower bound, or no walk found. */
-export type WalkAllPrice = WalkPrice | 'line' | 'none';
+/**
+ * How the walk the whole way was priced: the probe's path, an unconfirmed estimate, the straight line's lower bound
+ * (`line`; `cut`: the same bound after a probe that confirmed no walk), or no walk found.
+ */
+export type WalkAllPrice = WalkPrice | 'line' | 'cut' | 'none';
 
 export interface FlyThenWalkQuestion {
   /** Seconds of walking the whole way (Infinity: the probe found no walk). */
@@ -245,6 +251,14 @@ export interface FlyThenWalkQuestion {
   flyS: number;
   /** Seconds of the walk from the landing to the goal (the landing's walkS). */
   landWalkS: number;
+  /**
+   * docs/dev/flight.md "Fly, then walk: the flight's own price" (Track F24): degrees the takeoff's first heading is off
+   * the landing's bearing (a jump takeoff whose run towards the landing is blocked turns round to the first clear
+   * heading). Over TAKEOFF_TURN_MAX the flight is not taken. Absent: a takeoff that heads for the landing.
+   */
+  turn?: number;
+  /** the flight's way down (seconds of `flyS`, flightPrice), said in the log line. */
+  downS?: number;
 }
 
 export interface FlyThenWalkAnswer {
@@ -253,27 +267,153 @@ export interface FlyThenWalkAnswer {
   saveS: number;
   /** One line for the log: the prices on both sides. */
   line: string;
-  /** Why not, in plain words (`no time`, `only 4 s`, `most of the walk`); undefined when it flies. */
+  /** Why not, in plain words (`no time`, `only 4 s`, `most of the walk`, `heads away`); undefined when it flies. */
   why?: string;
 }
 
-const priceWord = (by: WalkAllPrice): string => (by === 'path' ? 'by its path' : by === 'pace' ? `at ${WALK_S_PER_BLOCK} s a block` : by === 'line' ? 'at least, by the straight line' : by === 'none' ? 'no walk found' : 'unconfirmed');
+const priceWord = (by: WalkAllPrice): string =>
+  by === 'path' ? 'by its path' : by === 'pace' ? `at ${WALK_S_PER_BLOCK} s a block` : by === 'line' ? 'at least, by the straight line' : by === 'cut' ? 'at least, by the straight line (the probe confirmed no walk in its budget)' : by === 'none' ? 'no walk found' : 'unconfirmed';
+
+/**
+ * Track F24: a takeoff whose first heading is more than this many degrees off the landing's bearing is not taken for a
+ * flight that lands away from its goal (the Realm, 2026-12-09: the run towards home was blocked, the jump took off
+ * 150 degrees away, met a solid ahead in its climb after 20 ticks and came down 15 blocks farther from home).
+ */
+export const TAKEOFF_TURN_MAX = 90;
 
 /**
  * Fly, then walk? Only when the flight saves FLY_SAVE_MIN_S or more against walking the whole way, and the walk after
  * its landing is at most FLY_LAND_SHARE_MAX of that walk. Both rules only get easier as the whole walk gets longer, so a
  * lower bound of it that passes them proves the flight (the caller probes the walk only when the bound does not).
+ * A takeoff heading more than TAKEOFF_TURN_MAX away from the landing is never taken for it.
  */
 export function flyThenWalkWorth(q: FlyThenWalkQuestion): FlyThenWalkAnswer {
   const saveS = q.walkAllS - q.flyS - q.landWalkS;
   const share = q.walkAllS > 0 ? q.landWalkS / q.walkAllS : Infinity; // (no walk found, walkAllS Infinity: 0)
   const saves = saveS >= FLY_SAVE_MIN_S;
   const shareOk = share <= FLY_LAND_SHARE_MAX;
-  const fly = saves && shareOk;
-  const why = fly ? undefined : !saves ? (saveS < 1 ? 'no time' : `only ${Math.round(saveS)} s`) : 'most of the walk';
+  const away = q.turn !== undefined && Math.abs(q.turn) > TAKEOFF_TURN_MAX;
+  const fly = saves && shareOk && !away;
+  const why = fly ? undefined : away ? 'heads away' : !saves ? (saveS < 1 ? 'no time' : `only ${Math.round(saveS)} s`) : 'most of the walk';
   const all = Number.isFinite(q.walkAllS) ? `${s1(q.walkAllS)} s ${priceWord(q.walkAllBy)}` : priceWord(q.walkAllBy);
-  const line = `walking the whole way ${all}; flying ${s1(q.flyS)} s, then walking ${s1(q.landWalkS)} s: saves ${s1(saveS)} s (at least ${FLY_SAVE_MIN_S} s), the walk after the landing ${Number.isFinite(share) ? `${Math.round(share * 100)} %` : 'all'} of the whole walk (at most ${Math.round(FLY_LAND_SHARE_MAX * 100)} %): ${fly ? 'flying' : 'walking'}`;
+  const down = q.downS !== undefined && q.downS > 0.05 ? ` (${s1(q.downS)} s of it the way down from the climb's top)` : '';
+  const turn = q.turn !== undefined && Math.abs(q.turn) > 1 ? `; the takeoff heads ${Math.round(Math.abs(q.turn))} degrees off the landing (at most ${TAKEOFF_TURN_MAX})` : '';
+  const line = `walking the whole way ${all}; flying ${s1(q.flyS)} s${down}, then walking ${s1(q.landWalkS)} s: saves ${s1(saveS)} s (at least ${FLY_SAVE_MIN_S} s), the walk after the landing ${Number.isFinite(share) ? `${Math.round(share * 100)} %` : 'all'} of the whole walk (at most ${Math.round(FLY_LAND_SHARE_MAX * 100)} %)${turn}: ${fly ? 'flying' : 'walking'}`;
   return { fly, saveS, line, ...(why ? { why } : {}) };
+}
+
+/**
+ * docs/dev/flight.md "Fly, then walk: the flight's own price" (Track F24): the sink of a short flight's way down from the
+ * top of its climb (blocks a tick). The Realm, 2026-12-09: two 71- and 81-block trips home climbed on their first
+ * crafted rocket to y 118 (a cruise of 82 and 89) and came down over the landing's rim onto a floor at 64: 54 blocks in
+ * 287 and 451 braking ticks (0.19 and 0.12); the spiral's 0.15 (wear.ts WEAR.spiralSink) sits between them.
+ */
+export const WAY_DOWN_SINK = 0.15;
+/**
+ * The blocks of a way down over APPROACH_HEIGHT that flightSeconds already holds (its 8 s for the takeoff and the
+ * touchdown): on a flat test server, 70 blocks to a landing with a rim 11 over its floor came in at 25 to 35 over the
+ * floor (15 to 25 over the approach's height) and landed in 152 to 208 ticks (91 to 144 of them braking), under
+ * flightSeconds' 11 s (test/e2e/fly-gain.test.ts `realm`).
+ */
+export const WAY_DOWN_FREE = 20;
+/** brain.ts climb: a flight to a landing at most this far hands its climb to the approach at once (no whole climb). */
+export const CLIMB_HANDOVER = APPROACH_DISTANCE + 6;
+
+/** What prices a flight to a landing: plan.ts flightSeconds and the height its climb leaves to lose. */
+export interface FlightShape {
+  /** blocks to the landing (the plane). */
+  distance: number;
+  /** the takeoff's feet y and the landing's floor (feet) y. */
+  fromY: number;
+  floorY: number;
+  /** the cruise's feet y (tasks/process/fly.ts plannedCruise). */
+  cruiseY: number;
+  /** the rise of the first rocket at the climb pitch (burn.ts wholeGain of the rockets at hand: 31 plain, 42 crafted). */
+  gain: number;
+  /** a vertical takeoff's height before the climb (glide.ts verticalTakeoff). */
+  vertical?: number;
+  /**
+   * the landing's rim (plan.ts landingRim, with `flyWayDown` on): the flight comes in over what stands round the landing
+   * and down by the brake over its centre. Absent: an approach along the ground, which flightSeconds counts.
+   */
+  rim?: number;
+}
+
+/**
+ * The seconds of a flight to a landing: flightSeconds (the cruise at 1.35 a tick, 8 s for the takeoff and an approach
+ * from APPROACH_HEIGHT along the ground) and, for a landing flown in over its rim (`rim`), the way down flightSeconds does
+ * not count: the top of the climb (the cruise, or the first rocket's whole rise over the takeoff for a landing past
+ * CLIMB_HANDOVER, where the climb runs) less what the glide loses after the climb (GLIDE_RATIO), down to the approach's
+ * height over the landing and the WAY_DOWN_FREE blocks flightSeconds holds, at WAY_DOWN_SINK. A long trip glides it
+ * away (about nothing added); a short one past CLIMB_HANDOVER loses most of the rocket's rise over its landing. The
+ * Realm's two trips (rims 10 and 12 over the floor): 17.7 and 16.4 s against 26.4 and 17.0 s flown (flightSeconds alone:
+ * 11 and 11). Without a rim the approach glides down on its way in: on a flat test server 67 blocks with no rim flew in
+ * 154 to 181 ticks (flightSeconds 11 s).
+ */
+export function flightPrice(s: FlightShape): { s: number; downS: number } {
+  if (s.rim === undefined) return { s: flightSeconds(Math.max(0, s.distance)), downS: 0 };
+  const start = s.fromY + Math.max(0, s.vertical ?? 0);
+  const climbs = s.distance > CLIMB_HANDOVER;
+  const top = climbs ? Math.max(s.cruiseY, start + Math.max(0, s.gain)) : start;
+  const run = climbs ? Math.max(0, top - start) * CLIMB_RUN : 0;
+  const glideLoss = Math.max(0, s.distance - run) / GLIDE_RATIO;
+  const excess = Math.max(0, top - (s.floorY + APPROACH_HEIGHT) - glideLoss - WAY_DOWN_FREE);
+  const downS = excess / WAY_DOWN_SINK / TICKS_PER_S;
+  return { s: flightSeconds(Math.max(0, s.distance)) + downS, downS };
+}
+
+/**
+ * The walk the whole way for fly-then-walk, with the uncertainty on the walk's side: a probe's path where it found one,
+ * no walk where it found none, else (a probe cut by its budget, no standable start, no probe) the straight line at the
+ * path's fastest pace, a lower bound: a walk nothing confirmed is never taken for longer than it can be (the Realm,
+ * 2026-12-09: three 70-block walks cut at 6 000 nodes were priced 46.5 s and flown; walked, they took 29 to 31 s).
+ */
+export function walkAllOf(straight: number, probe: ProbeOutcome | undefined): { s: number; by: WalkAllPrice } {
+  if (probe?.status === 'found') {
+    const w: WalkEstimate = { blocks: probe.blocks, known: true, ...(probe.ticks !== undefined ? { ticks: probe.ticks } : {}) };
+    return { s: walkSeconds(w), by: walkPriceOf(w) };
+  }
+  if (probe?.status === 'none') return { s: Infinity, by: 'none' };
+  return { s: Math.max(0, straight) * PATH_MIN_S_PER_BLOCK, by: probe ? 'cut' : 'line' };
+}
+
+/** degrees a takeoff heading `yaw` is off the bearing from `from` to `to` (0: straight at it). */
+export function takeoffTurn(yaw: number, from: { x: number; z: number }, to: { x: number; z: number }): number {
+  return yawDiff(yawTo(from, to), yaw);
+}
+
+export interface FlyThenWalkCase {
+  /** blocks in a straight line from the body to the goal. */
+  straight: number;
+  flight: FlightShape;
+  landWalkS: number;
+  turn?: number;
+  /** the walk the whole way probed (only when the straight line's bound does not settle it); undefined: no probe at hand. */
+  probe: () => Promise<ProbeOutcome | undefined>;
+}
+
+/**
+ * The refusal's words after `walking to <goal> (N blocks), not flying: ` (commands-fly.ts sayWalk names the goal and
+ * its straight distance): `a flight would save no time (the landing would leave 50 blocks to walk)`; a takeoff that
+ * heads away: `the only clear takeoff here heads away from it`. `walk`: the blocks of walk from the landing to the goal.
+ */
+export function flyThenWalkWhy(why: string | undefined, walk: number): string {
+  if (why === 'heads away') return 'the only clear takeoff here heads away from it';
+  const save = why === 'most of the walk' ? 'little: most of the way would still be walked' : (why ?? 'no time');
+  return `a flight would save ${save} (the landing would leave ${plural(Math.round(walk), 'block')} to walk)`;
+}
+
+/**
+ * commands-fly.ts flyThenWalk's decision: the straight line's bound first (a far trip is proven without a probe; a
+ * takeoff that heads away is refused at once), else the probe of the walk the whole way, priced by walkAllOf.
+ */
+export async function flyThenWalkDecide(c: FlyThenWalkCase): Promise<FlyThenWalkAnswer> {
+  const fp = flightPrice(c.flight);
+  const ask = (walkAllS: number, walkAllBy: WalkAllPrice): FlyThenWalkAnswer => flyThenWalkWorth({ walkAllS, walkAllBy, flyS: fp.s, landWalkS: c.landWalkS, downS: fp.downS, ...(c.turn !== undefined ? { turn: c.turn } : {}) });
+  const bound = ask(Math.max(0, c.straight) * PATH_MIN_S_PER_BLOCK, 'line');
+  if (bound.fly || bound.why === 'heads away') return bound;
+  const all = walkAllOf(c.straight, await c.probe());
+  return ask(all.s, all.by);
 }
 
 /**

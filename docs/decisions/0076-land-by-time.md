@@ -236,3 +236,44 @@ the first of each set.
 
 **Open.** No Realm run. The flight's price is `flightSeconds` (cruise and a fixed 8 s), not the planner's; the corridor's
 flights (underground goals) keep their own price.
+
+## Addendum 3: Track F24 (2026-12-09), the flight's own price and an unknown walk on the walk's side
+
+**Context.** On the Realm (check round 5) four `!goto home` trips of 52 to 70 blocks to a home under a roof. One walked
+with the right line. Three flew and were no faster than walking: 39.5 s flown against 30.7 s walked, 31.0 against 29.1,
+and one whose jump took off 143 degrees away from its landing (the run towards it was blocked), met a solid ahead after
+20 ticks and walked 165 blocks. Each was priced `walking the whole way 38 to 47 s unconfirmed; flying 11 s`. The
+landings' probe (6 000 nodes) had been cut on walks the navigator planned in 9 674 to 16 629 nodes. An unconfirmed walk
+costs 1.5 times its blocks at 0.3 s plus 15 s, and the 15 s alone clears the 10 s rule. The flights took 17 and 26 s:
+each climbed on its first crafted rocket to about 54 over the landing's floor and came down over trees and roofs (287
+and 451 braking ticks).
+
+**Decision.**
+
+5. **The uncertainty is on the walk's side.** The walk the whole way gets its own probe budget (30 000 nodes, 1 000
+   ms). A probe that confirms nothing (cut, no standable start) leaves the walk at the straight line's lower bound
+   (`landprice.ts walkAllOf`), never at the unconfirmed estimate. A landing's own walk keeps the unconfirmed price: there
+   the uncertainty also counts against the flight.
+6. **The flight is priced with its way down where it comes straight down** (`flightPrice`): a landing with a rim (with
+   `flyWayDown` on, `plan.ts landingRim`), flown in over what stands round it and down by the brake. A landing with no
+   rim is approached along the ground and costs `flightSeconds` as before. A landing with a rim past the climb's
+   handover (62 blocks) gets the climb's top: the cruise, or the takeoff (a vertical takeoff's rise included) plus the
+   first rocket's whole rise with the rockets at hand. What the glide does not lose after the climb, down to the
+   approach's height over the landing and less the 20 blocks `flightSeconds` already holds (`WAY_DOWN_FREE`, measured
+   on a flat test server), is added at 0.15 blocks a tick. A landing within the handover, or a long trip, costs about `flightSeconds`
+   as before.
+7. **A takeoff that heads away is not taken for a flight that lands away from its goal.** A jump whose first heading is
+   more than 90 degrees off the landing's bearing refuses the flight. The trip walks and says `the only clear takeoff
+   here heads away from it`.
+8. **The walk line names the goal once** and says the walk the landing leaves: `walking to <goal> (N blocks), not
+   flying: a flight would save no time (the landing would leave N blocks to walk)`.
+
+**Evidence.** Unit: `test/unit/skills/fly-then-walk-f24.test.ts` (the four trips with their logged numbers: north,
+south and east walk, west walks as before, the base prices flew north and south; a 340-block trip flies on the straight
+line alone; the words). e2e on a flat test server (`test/e2e/fly-gain.test.ts` `open`, `realm` and `long`): where the
+flight is faster (12.4 to 16.1 s against 21.7 to 22.2 s walked) it still flies; a first version that charged the whole
+way down for every landing walked there and lost 7 s, which gave the rim rule and `WAY_DOWN_FREE` (20 blocks that
+`flightSeconds` already holds). Numbers in docs/dev/flight.md "Fly, then walk: the flight's own price".
+
+**Open.** No Realm run of the new prices. The short flight itself still climbs a whole rocket and brakes down over its
+landing; this addendum prices that, it does not shorten it. The takeoff rule asks the jump's heading only.

@@ -50,11 +50,11 @@ export interface FallSettings {
   clutchMaxDrop: number;
   /** HP a planned fall may cost with a hostile near (0: none, the rule before; policy.ts hostileFallHp). */
   hostileFallHp?: number;
-  /** HP one fall may cost while a walk round it exists (0: none, the rule before; policy.ts detourFallHp). */
+  /** HP one fall may cost while a walk round it exists (2 by default; 0: none, the rule before; policy.ts detourFallHp). */
   detourFallHp?: number;
 }
 
-export const DEFAULT_FALL_SETTINGS: Readonly<FallSettings> = Object.freeze({ longFalls: true, fallMargin: 8, clutch: true, clutchMaxDrop: 40, hostileFallHp: 0, detourFallHp: 0 });
+export const DEFAULT_FALL_SETTINGS: Readonly<FallSettings> = Object.freeze({ longFalls: true, fallMargin: 8, clutch: true, clutchMaxDrop: 40, hostileFallHp: 0, detourFallHp: 2 }); // detourFallHp as config/settings.ts (F24)
 
 /** Eye to the clicked block's min corner at which the clutch clicks (BDS accepts up to 7.19). */
 export const CLUTCH_REACH = 6.5;
