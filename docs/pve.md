@@ -45,7 +45,13 @@ Add `now` at the end of `!follow`, `!come` or `!kill` to go at night without a c
 With guard on the bot fights hostile mobs within the radius of home (or of itself when no home is set, while it follows or
 runs a command, or when it is far from home). A mob that hits the bot is fought wherever it is. A neutral mob is fought only
 once it hits or targets the bot. After the fight the bot picks up the drops (only when nothing else hostile is within 16)
-and walks back home.
+and walks back home: from wherever the chase ended when the fight started near home (within the radius plus 16), but not
+when it started far out.
+
+**Home again when idle.** After a job that started near home (a mend, a mine, a gather, a build...) left the bot more than 8
+blocks out, the bot walks home once it has been idle a minute and nothing hostile is near, and guards there. Not after
+`!goto`, `!come`, `!follow` or `!fly`: the bot stays where you sent it. A job started far from home, or one that ended more than 256 blocks out,
+leaves it where the job ended.
 
 What guard leaves alone:
 

@@ -8,9 +8,14 @@ import { describe, expect, it } from 'vitest';
 import { collectItems, type CollectDeps } from '../../../src/skills/collect/collect.ts';
 import { junkCleanLine, unloadLine } from '../../../src/skills/home/logistics.ts';
 import { planUnload, unloadableStacks, type PlanChest, type UnloadSlot } from '../../../src/skills/home/unloader.ts';
-import { ARROW_KEEP, chestJunk, dropOrders, isMobGear, junkCandidate, junkOf, junkPickup, MEMBRANE_KEEP, mobGearJunk, neverSpare, type JunkItem } from '../../../src/skills/inventory/junk.ts';
+import { ARROW_KEEP, chestJunk, dropOrders, isMobGear, junkCandidate, junkOf, junkPickup, MEMBRANE_KEEP, mobGearJunk, neverSpare, strayGear, type JunkItem } from '../../../src/skills/inventory/junk.ts';
+import { armourScore, armourSlotOf, WINDOW_ARMOR } from '../../../src/skills/survival/armour.ts';
+import { repairMaterials } from '../../../src/skills/items/anvil.ts';
+import { RecoveredMarks, recoveredSlots, setRecoveredMarks } from '../../../src/skills/items/recovered.ts';
+import { inventoryTools } from '../../../src/skills/survival/index.ts';
+import { mendStatusLine, type MendPiece } from '../../../src/skills/survival/mend.ts';
 import { planRoom, type RoomSlot } from '../../../src/skills/inventory/room.ts';
-import { ENCH_MENDING, ENCH_UNBREAKING } from '../../../src/skills/survival/tools.ts';
+import { ENCH_MENDING, ENCH_UNBREAKING, maxDurability } from '../../../src/skills/survival/tools.ts';
 import { ENCH_PROTECTION } from '../../../src/skills/fall/damage.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import { PveController } from '../../../src/tasks/pve.ts';
@@ -396,5 +401,115 @@ describe('!unload junk: the junk out of the home chests', () => {
     const g = fakeHome({ containers: { '3,0,0': { kind: 'chest', items: [item('coal', 5)] } }, inv: [], dropJunk: () => async () => ({ dropped: [] }) });
     await g.logistics.scan(never);
     expect(junkCleanLine(await g.logistics.unload(never, { junk: true }))).toBe('unload junk: no junk in the chests at home or carried');
+  });
+});
+
+// Track RF5 (decision 0137 addendum 2): on the live world a collect after a fight gained a copper_helmet (no mob gear:
+// the copper tier was unknown) and a skeleton's bow with its arrows was carried through the whole round, shown in
+// `!inv` tools and `!mend status`, and thrown only at the home unload (the home holding a bow). The pickup now judges as
+// the unload does: against the home chests and the carried boxes too; a player's things are never junk.
+describe('Track RF5: mob gear at the pickup, as at the unload', () => {
+  it('copper armour and a copper sword are mob gear: a plain copper helmet beside a netherite one is junk at the pickup', () => {
+    for (const n of ['copper_helmet', 'copper_chestplate', 'copper_leggings', 'copper_boots', 'copper_sword', 'minecraft:copper_helmet']) expect(isMobGear(n)).toBe(true);
+    expect(isMobGear('copper_pickaxe')).toBe(false);
+    expect(armourSlotOf('copper_helmet')).toBe(0);
+    expect(armourScore('copper_chestplate')).toBe(40);
+    expect([maxDurability('copper_helmet'), maxDurability('copper_chestplate'), maxDurability('copper_leggings'), maxDurability('copper_boots'), maxDurability('copper_pickaxe')]).toEqual([121, 176, 165, 143, 190]);
+    expect([...mobGearJunk([j(0, 'copper_helmet')], { worn: netherite })]).toEqual([0]);
+    expect(junkPickup({ name: 'copper_helmet', count: 1 }, [j(0, 'diamond_sword')], { worn: netherite })).toBe(true);
+    // nothing worn on the head: better than none, kept (and put on)
+    expect(junkPickup({ name: 'copper_helmet', count: 1 }, [j(0, 'diamond_sword')], { worn: [] })).toBe(false);
+    expect(repairMaterials('copper_chestplate')).toEqual(['copper_ingot']);
+  });
+
+  /** A PvE controller on a model inventory: `put(slot, id, count)` sets a slot (ids: NAMES). */
+  const NAMES: Record<number, string> = { 1: 'netherite_sword', 2: 'bow', 3: 'arrow', 4: 'bone', 5: 'iron_sword', 6: 'netherite_helmet', 7: 'copper_helmet' };
+  const v4 = (id: number, count: number): ItemV4 => ({ network_id: id, count, metadata: 0, has_stack_id: false, block_runtime_id: 0 });
+  const rig = () => {
+    const toItem = (i: ItemV4): ItemStack | null => (i.network_id === 0 ? null : { name: NAMES[i.network_id]!, networkId: i.network_id, count: i.count, metadata: 0 });
+    const inventory = new Inventory(toItem, () => 1n);
+    const put = (slot: number, id: number, n: number): void => inventory.handleInventorySlot({ window_id: 0, slot, item: v4(id, n) });
+    put(0, 1, 1);
+    const loop = Object.assign(new FakeLoop(), { waitTicks: async (): Promise<void> => undefined });
+    const gains: [number, number, number][] = [];
+    class Mover extends FakeMover {
+      collect(): Promise<unknown> {
+        for (const [s, id, n] of gains) put(s, id, n);
+        return Promise.resolve({ ok: true });
+      }
+    }
+    const pve = new PveController({ source: new FakeSource(), world: { entities: new Map(), inventory, self: { runtimeId: 1n, health: 20 } }, loop, skills: new Mover(), home: () => undefined, shelter: () => undefined, inactive: () => false, options: {} });
+    const thrown: { name: string; count: number; slots?: number[] }[][] = [];
+    pve.junkThrow = async (orders) => {
+      thrown.push(orders);
+      for (const o of orders) for (let s = 0; s < 36; s++) if (inventory.slots[s]?.name === o.name && (!o.slots || o.slots.includes(s))) put(s, 0, 0);
+    };
+    return { inventory, put, pve, gains, thrown };
+  };
+  const ground = (name: string, count = 1): ItemStack => ({ name, networkId: 9, count, metadata: 0 });
+
+  it("the collect's filter: a bow and arrows are left on the ground when the home chests keep a bow (and its 64 arrows); the first bow with none at home is taken", () => {
+    const r = rig();
+    expect(r.pve.pickupFilter().filter(ground('bow'))).toBe(true); // nothing known of home: the one best bow
+    r.pve.junkHave = () => ({ stored: { bow: 1, arrow: ARROW_KEEP }, boxed: {} });
+    expect(r.pve.pickupFilter().filter(ground('bow'))).toBe(false);
+    expect(r.pve.pickupFilter().filter(ground('arrow', 6))).toBe(false);
+    expect(r.pve.pickupFilter().filter(ground('bone', 2))).toBe(true);
+    // a bow in a carried box counts the same
+    r.pve.junkHave = () => ({ stored: {}, boxed: { bow: 1 } });
+    expect(r.pve.pickupFilter().filter(ground('bow'))).toBe(false);
+    r.pve.junkHave = () => ({ stored: {}, boxed: {} });
+    expect(r.pve.pickupFilter().filter(ground('bow'))).toBe(true);
+  });
+
+  it('collectAfterFight: the bow, its arrows and a copper helmet picked up with the bones are thrown at once; the bones stay', async () => {
+    const r = rig();
+    r.pve.junkHave = () => ({ stored: { bow: 1, arrow: 200 }, boxed: {} });
+    r.inventory.handleInventorySlot({ window_id: WINDOW_ARMOR, slot: 0, item: v4(6, 1) });
+    const before = r.pve.junkSnapshot();
+    r.gains.push([2, 2, 1], [3, 3, 6], [4, 4, 2], [5, 7, 1]);
+    await r.pve.collectAfterFight(before);
+    expect(r.thrown).toEqual([[{ name: 'bow', count: 1, slots: [2] }, { name: 'copper_helmet', count: 1, slots: [5] }, { name: 'arrow', count: 6 }]]);
+    expect(r.inventory.slots.slice(0, 6).map((s) => s?.name ?? null)).toEqual(['netherite_sword', null, null, null, 'bone', null]);
+  });
+
+  it("a player's things (fetched by !recover) are never junk at the pickup: their iron sword stays, the bot's own spare goes", async () => {
+    const r = rig();
+    const marks = new RecoveredMarks({ slots: () => r.inventory.slots });
+    setRecoveredMarks(r.inventory, marks);
+    try {
+      marks.capture('Steve');
+      r.put(6, 5, 1);
+      marks.update();
+      marks.endCapture();
+      expect([...recoveredSlots(r.inventory)]).toEqual([6]);
+      const before = r.pve.junkSnapshot();
+      r.gains.push([7, 5, 1]);
+      await r.pve.collectAfterFight(before);
+      expect(r.thrown).toEqual([[{ name: 'iron_sword', count: 1, slots: [7] }]]);
+      expect(r.inventory.slots[6]?.name).toBe('iron_sword');
+    } finally {
+      setRecoveredMarks(r.inventory, undefined);
+    }
+  });
+
+  it('the home unload and the pickup see the same: junkHave counts the read home chests and the carried boxes', async () => {
+    const h = fakeHome({ containers: { '3,0,0': { kind: 'chest', items: [item('bow', 1), item('arrow', 64)] } }, inv: [] });
+    await h.logistics.scan(never);
+    expect(h.logistics.junkHave()).toEqual({ stored: { bow: 1, arrow: 64 }, boxed: {} });
+  });
+
+  it("`!inv` tools and `!mend status` leave out a mob's bow or crossbow (no Mending); a Mending bow is still mended; a trident is named as before", () => {
+    const ok = () => true;
+    const bow: ItemStack = { name: 'bow', networkId: 1, count: 1, metadata: 0, damage: 4 };
+    const pick: ItemStack = { name: 'netherite_pickaxe', networkId: 2, count: 1, metadata: 0, damage: 918 };
+    expect(inventoryTools([pick, bow, null], ok)).toEqual(['netherite_pickaxe 1113/2031']);
+    expect(strayGear('bow') && strayGear('crossbow') && strayGear('minecraft:bow')).toBe(true);
+    expect(strayGear('trident') || strayGear('netherite_pickaxe') || strayGear('iron_sword')).toBe(false);
+    const piece = (name: string, mending: boolean): MendPiece => ({ name, where: 'carried', slot: 0, left: 10, max: maxDurability(name)!, mending, aside: false, wornOut: false });
+    const axe = { ...piece('netherite_axe', true), left: 2031 };
+    expect(mendStatusLine([axe, piece('netherite_pickaxe', false), piece('bow', false)])).toBe('mend: Mending on netherite_axe full; no Mending: netherite_pickaxe');
+    expect(mendStatusLine([axe, piece('bow', true)])).toBe('mend: Mending on bow 10/384, netherite_axe full');
+    expect(mendStatusLine([axe, piece('trident', false)])).toBe('mend: Mending on netherite_axe full; no Mending: trident');
   });
 });

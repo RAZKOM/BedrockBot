@@ -344,7 +344,17 @@ of sand, so an empty shulker box from the chest of spares takes it.
 
 1. **The spare**: a carried unnamed empty box (not the stash step's), else one taken out of the chest the plan names
    (into the last free hotbar slot, which the keeper's restock does not use first; with a full hotbar a movable hotbar
-   stack goes to the main inventory first, while the window is open).
+   stack goes to the main inventory first, while the window is open). With every hotbar slot still full after that
+   (kept items only), no spare is taken: the step fails `no free hotbar slot to place a shulker box from`
+   (logistics.ts `NO_HOTBAR_SLOT`; the same in the overflow's `viaSpareBox`), since the place would fail anyway.
+   A step that took a spare out of a chest remembers that chest and the empty boxes carried before it (the debt's
+   `spareFrom`, `spares`): when the step fails or is cut short, `settle` puts back what it took of the item and then
+   `returnSpare` puts one empty box back into that chest (the step's own box first while it is still empty) when more
+   are carried than before, `unload: put the empty shulker box taken for <item> back into <chest>`; when it cannot
+   (the chest full, the walk failed) the unload's line says `kept an empty shulker box from chest X Y Z: it could not
+   go back (...)`. The overflow's spare goes back the same way when it was not filled. Before, `settle` matched only a
+   box holding the item, so on the live world a tidy step whose place failed (`the box is not in the hotbar`: a full
+   hotbar and another box of that name earlier in the inventory) kept the empty spare it took, with no line.
 2. **Rounds** (at most 4): walk to the target chest, take its loose stacks of the item (fullest first, as many as the
    box's free slots and the inventory's free slots allow), move the box into the hotbar while the window is open if
    the place skill would pick another box, close; place the box next to the bot (`placesExactly`: the selected hotbar

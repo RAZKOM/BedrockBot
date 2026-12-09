@@ -68,3 +68,17 @@ come only to a player who has not slept. Decided: while the bot owns an elytra (
 the home chests: junk.ts `ownsElytra`), no phantom membrane is junk; the unload stores them like any other item, and
 the collect after a fight picks them up. With no elytra the cap stays. Details in [../inventory.md](../inventory.md)
 "Junk" and [../dev/inventory.md](../dev/inventory.md) "The junk rule".
+
+## Addendum (2026-12-08): the pickup judges as the unload, copper is mob gear (Track RF5)
+
+On the live world mob gear was picked up after fights and carried for hours: a copper helmet, a bow and its arrows.
+The bow was listed among the bot's tools in `!inv` and as a piece without Mending in `!mend status`. Three causes: a
+copper helmet was no mob gear (copper armour and the copper sword came with Bedrock 1.21.110); the collect after a
+fight judged its loot against the inventory alone, so the first bow was the one bow kept, while the home chests held
+one and the next unload would have thrown it; and the status lines named every carried tool. Decided: copper armour
+and the copper sword are mob gear (ranked between stone and iron); the pickup and its throw judge with the same view
+as the unload (the home chests read and the carried boxes), and a player's things fetched by `!recover` are never junk
+there; a bow or crossbow the bot does not use is not named as its gear in `!inv` or `!mend status`. Kept: a bow is
+still kept when none is carried, boxed or at home (the unload stores it), and anything enchanted is never junk.
+Measured: unit (inventory-junk.test.ts, 6 cases, all fail on the base source). Details in
+[../inventory.md](../inventory.md) "Junk" and [../dev/inventory.md](../dev/inventory.md) "The junk rule".

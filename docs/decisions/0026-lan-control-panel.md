@@ -51,3 +51,14 @@ not be slowed (the physics loop runs every 50 ms).
   tool; anyone needing more uses an SSH tunnel to the loopback panel instead.
 - One more `!command` (`!panel`) and a `panel` config block; `HealthServerOptions` gains `host` and
   `auth`.
+
+## Addendum (2026-12-08): a command's first answer comes back (Track RF5)
+
+On the live world `!build file` sent from the panel came back `replies: []`: the panel's command call returned the
+replies said while the command ran, and `!build file` reads and plans its file first and says its start line about
+170 ms later. Decided: when a command said nothing during the call, `POST /api/cmd` waits up to 3 s
+(`FIRST_REPLY_MS`) for the first line of that command (the chat tap's scope of the command) and returns it with the
+other lines of that same moment; a later line of the command is not added. A command that stays silent for 3 s still
+answers with no reply, and the in-process handle (the Discord door) is unchanged. Measured: unit
+(panel-server.test.ts, 2 cases, both fail on the base source). Details in [../panel.md](../panel.md) "Commands from
+the panel".

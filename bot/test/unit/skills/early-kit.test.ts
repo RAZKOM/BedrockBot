@@ -23,7 +23,7 @@ const OWN_DEFAULTS: Record<string, boolean> = { ...M9_DEFAULTS, ...M10_DEFAULTS,
 it('the rules are on by default (Tracks M9, M10 and E7: their own defaults)', () => {
   const rules = PVE_RULES_DEFAULT as unknown as Record<string, boolean>;
   expect(Object.entries(rules).every(([k, v]) => (k in OWN_DEFAULTS ? v === OWN_DEFAULTS[k] : v))).toBe(true);
-  expect(Object.keys(PVE_RULES_DEFAULT).sort()).toEqual(['archerDuel', 'bareArcher', 'fleeLong', 'legHold', 'poison', 'poisonBite', 'shooterHome', 'shooterWay', 'volley', 'witchCrowd', 'witchRush', 'milkCure', 'bladeStrike', 'healHome', ...Object.keys(OWN_DEFAULTS)].sort()); // + healHome (food-safety.test.ts); + creeperReach, off (creeper-reach.test.ts); + bladeStrike (blade-strike.test.ts); + shooterWay, poisonBite, witchCrowd (m5-rules.test.ts); + volley, bareArcher (m6-rules.test.ts); + witchRush, milkCure (m7-rules.test.ts); + followRun, sprintJump, craftBlade (m9-rules.test.ts); + backHome, followHome (m10-rules.test.ts)
+  expect(Object.keys(PVE_RULES_DEFAULT).sort()).toEqual(['archerDuel', 'bareArcher', 'fleeLong', 'legHold', 'poison', 'poisonBite', 'shooterHome', 'shooterWay', 'volley', 'witchCrowd', 'witchRush', 'milkCure', 'bladeStrike', 'healHome', 'jobHome', ...Object.keys(OWN_DEFAULTS)].sort()); // + jobHome (m10-rules.test.ts, Track RF5); + healHome (food-safety.test.ts); + creeperReach, off (creeper-reach.test.ts); + bladeStrike (blade-strike.test.ts); + shooterWay, poisonBite, witchCrowd (m5-rules.test.ts); + volley, bareArcher (m6-rules.test.ts); + witchRush, milkCure (m7-rules.test.ts); + followRun, sprintJump, craftBlade (m9-rules.test.ts); + backHome, followHome (m10-rules.test.ts)
 });
 
 describe('the archer at home (archerDuel)', () => {

@@ -264,7 +264,7 @@ arrows, phantom membranes), so the chests filled and the build's crafts found no
 | Kind | Junk | Kept |
 |---|---|---|
 | name | the keeper's junk list (the survival kit's `junk` setting, `DEFAULT_JUNK` in survival/keeper.ts: rotten flesh, poisonous potatoes, string, spider eyes) | bones (bone meal) and gunpowder (rockets): the keeper never drops them; anything a running job wants (a build's bill, a `!get`'s item, a farm's produce) |
-| mob gear | bows, crossbows, and swords and armour of the tiers mobs wear or hold (wooden, stone, golden and iron swords; leather, chainmail, golden and iron armour), damaged or not | a piece with any enchantment (decision 0166, junk.ts neverSpare); a piece the spare judgement keeps (junk.ts spareGear, decision 0166): per use (an armour slot, the sword, the bow, the crossbow) every piece the bot owns is ranked (the unloader's rank: the armour score, the tool tier; then the uses left, a piece known by name only counting as unworn; then what the bot already has before a candidate), and the first is never spare; what it owns is the armour worn, what it carries, what its carried boxes hold and what the home chests hold; the slots a caller keeps (`keep`: a tool kept for mending, what a running build carries) count as owned and are never judged; a bow or crossbow when none is carried, boxed or at home |
+| mob gear | bows, crossbows, and swords and armour of the tiers mobs wear or hold (wooden, stone, copper, golden and iron swords; leather, chainmail, copper, golden and iron armour), damaged or not | a piece with any enchantment (decision 0166, junk.ts neverSpare); a piece the spare judgement keeps (junk.ts spareGear, decision 0166): per use (an armour slot, the sword, the bow, the crossbow) every piece the bot owns is ranked (the unloader's rank: the armour score, the tool tier; then the uses left, a piece known by name only counting as unworn; then what the bot already has before a candidate), and the first is never spare; what it owns is the armour worn, what it carries, what its carried boxes hold and what the home chests hold; the slots a caller keeps (`keep`: a tool kept for mending, what a running build carries) count as owned and are never judged; a bow or crossbow when none is carried, boxed or at home |
 | arrows | every arrow when no bow or crossbow is kept; beyond `ARROW_KEEP` (64) when one is | up to 64, counted with what the home chests hold |
 | phantom membranes | beyond `MEMBRANE_KEEP` (8), carried and in the home chests together, and only while no elytra is owned (junk.ts ownsElytra: worn, among the items judged, in `own`, in the carried boxes or the home chests) | every one while an elytra is owned (the renewal's material: the home unload threw 2 away with 240 at home, Track RF4); else 8: two renewals of a fully worn elytra (`!repair` takes 4) |
 
@@ -280,7 +280,19 @@ Where it acts:
   before the collect started (the collect's own count held none of the junk in 3 of 3 runs). So the inventory is
   counted by name when each fight starts (`junkSnapshot`), and after the collect (10 ticks for the last pickup's slot
   update) the junk of every kind that grew since is thrown away (`pve: picked up junk with the drops (...): throwing
-  it away`), once more if the walk out of the throw's reach picked more up (at most 3 rounds).
+  it away`), once more if the walk out of the throw's reach picked more up (at most 3 rounds). The filter and the
+  throw judge with what the unload judges with: the home chests read and the carried boxes (`HomeLogistics.junkHave`,
+  wired as `PveController.junkHave` in chat/commands-home.ts and spread into the builder's filter), and the slots
+  `!recover` fetched for a player (items/recovered.ts `recoveredSlots`) as `keep`. Before, the pickup saw only the
+  inventory, so the first bow of a fight was "the one bow" and its arrows were kept with it, while the next unload
+  would have thrown both.
+- Copper armour and the copper sword (Bedrock 1.21.110 on: mobs wear and hold them) are mob gear: armour.ts
+  MATERIALS (2, 4, 3, 1 points), tools.ts TIERS 190 and ARMOUR_MAX (121, 176, 165, 143), junk.ts TOOL_RANK 2.5
+  (between stone and iron), anvil.ts repairMaterials (copper ingots). Before, a copper helmet was no mob gear and was
+  never junk.
+- `!inv` tools (survival/index.ts `inventoryTools`) and `!mend status`'s pieces without Mending (mend.ts
+  `mendStatusLine`) leave out `strayGear` (junk.ts: a bow or crossbow, the unused mob gear): the bot never uses them,
+  so they are not its gear. A Mending bow is still mended and named; a trident is named as before.
 - The builder's own pickups (the drops of a dug column, a scaffold or a wrong block: `chat/commands-build.ts
   buildPickupFilter`) pass the same filter, with the running build's items protected, so mob loot lying among the
   drops stays where it is.

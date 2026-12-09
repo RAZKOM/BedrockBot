@@ -95,7 +95,11 @@ distance, last known position), `lastHitBy`, counters, `ignored` and `probes` ("
 The owner's behaviour (idle, follow, come, a goto from `!goto` / `!home go`, kill) is the foreground. A guard fight
 (fight, then pick up drops within 8 blocks) or a flight is an episode that suspends it and, when no other threat is in
 range, resumes it: follow starts again, the goto is re-issued (its chat reply comes when it really ends). An idle bot with a
-home walks back home after a guard fight. Rules are evaluated every 5 ticks.
+home walks back home after a guard fight that started in the home area (within `guardRadius` + `CHASE_EXTRA`, 16 + 16, of
+home), wherever the chase ended, or that ended in it (`guardWalksHome`); a fight that started far out does not send it home.
+Before (Track RF5), only where the fight ended counted: a chase that ended past the home area left the idle bot there, and
+the next fight from there was centred on the bot, so each chase could take it farther (on the live world the idle bot was
+found guarding 57 blocks from home). Rules are evaluated every 5 ticks.
 
 ### Guard targets
 
@@ -1643,6 +1647,7 @@ So nothing in the world ends the chase: the bot needs food and a way to break it
 
 | rule | default | what it does |
 |---|---|---|
+| `jobHome` | **on** | Track RF5. Every `JOB_HOME_EVERY` (20) ticks: a user process seen for the first time arms it when the bot is in the home area then (`guardRadius` + `CHASE_EXTRA` of home) and it is no placing command; a placing command (`PLACING_JOBS`: `goto`, `come`, `follow`, `fly`) disarms it. Once no user process is left and nothing runs for `JOB_HOME_IDLE_MS` (60 s), a bot farther than `JOB_HOME_AT` (8, level) from home walks home as the home return (`returnHome`, `ifIdle`) when the way is clear and it is within `JOB_HOME_MAX` (256; farther: `staying here (more than 256 to walk)`, disarmed, so a far site is not walked back from) (the `backHome` checks: a walk home queued, the elytra flee, the night shelter, `homeWayBlock`). Log: `idle after <jobs>, N blocks from home: not home yet: <why>` once a reason, then the home return's line. Why: a `!mend` from home ends wherever its last ore step left the bot, and nothing took an idle bot back (`!mend` and some other jobs call no `returnHome`). The idle wait leaves room for a next command; the chores at home run within 8 |
 | `backHome` | **on** | A flight on foot that starts within `BACK_HOME_ARM` (48) of home arms the way back (a later flight farther out keeps it armed). Once no job runs, the bot walks home as the home return (`returnHome`: the normal nav, 300 s at most) when the way is clear (`backHomeBlock`): no melee mob within `FLEE_SCAN` + 8 (24) of the bot, no archer or witch within `FLEE_SCAN` (16) of it, and none within `SHOOTER_HOME` (16) of home or `SHOOTER_WAY` (16) of the way there, the ones out of view counted 60 s where they were last seen (`SHOOTER_MEMORY_MS`). Home (within `BACK_HOME_AT`, 3), a death, a command, `stop()` or 10 min after the flight (`BACK_HOME_MS`) disarm it; a new flight pre-empts the walk and arms it again. Nothing is looked at while a job runs (the flight's own first tick on the home point would disarm it otherwise). In the flight, the home leg is not taken past an archer or a witch on the way at any health (`shooterWay` alone acts at low health only). Log: `flee: not home yet: <why>` once a reason, then `flee: nothing near: returning home to x y z` |
 | `followHome` | off | While an archer follows (within 24), the flight may take its home leg when home is ahead: every archer and witch known is at least `FOLLOW_HOME_LEAD` (4) farther from home than the bot and none is on the way (`homeAhead`); that leg asks the walk to close the gates and doors it opens behind it (`closeDoors`). Guard does not start a fist chase of such an archer. Log: `flee: home ahead of every archer (health H): home, closing the doors behind`. Off: it helps only behind a door the walk does close, which the bot cannot know of a home, a flight's re-plan drops the close, and on open ground home is where the pillager catches up |
 

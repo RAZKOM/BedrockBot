@@ -132,7 +132,10 @@ last read.
 or is labelled `boxes`, `shulkers` or `spares`). When a chest is too full for what the bot carries of an item, it takes
 a spare, sets it down beside itself, fills it with that item from the chest and from its own load, breaks it, picks it
 up and puts the full box back into that chest. When every chest is full it fills spares with the rest and stores them
-(up to 3 a run). Spare empty boxes the bot carries beyond one go back to the chest of spares by themselves.
+(up to 3 a run). Spare empty boxes the bot carries beyond one go back to the chest of spares by themselves. A spare
+it took for a box that could not be filled goes back into the chest it came from at once (`unload: put the empty
+shulker box taken for cobblestone back into chest 1 2 3`); when it cannot, the unload's line says so. With every
+hotbar slot holding something it keeps, it takes no spare at all: a box can only be set down from the hotbar.
 
 **Full boxes.** The bot also fills a whole box when:
 

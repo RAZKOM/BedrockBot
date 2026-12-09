@@ -792,6 +792,72 @@ describe('home logistics: boxing at the chests and named boxes (Track AV)', () =
       expect(h.logistics.tidyDue()).toBe(false);
     });
 
+    // Track RF5: on the live world a tidy step took a second empty box out of a chest, failed, and the bot carried it on
+    // with nothing said (the put-back matched only a box holding the item)
+    const boxesIn = (h: ReturnType<typeof home>, key: string) => h.boxes.get(key)!.slots.filter((x) => x && isShulkerBox(x.name)).length;
+    const boxesCarried = (h: ReturnType<typeof home>) => h.inv.filter((x) => x && isShulkerBox(x.name)).length;
+
+    it('Track RF5: the place fails: the empty spare the step took goes back into the chest it came from, and a log line says so', async () => {
+      const lines: string[] = [];
+      const log = { info: (m: string) => void lines.push(m), warn: (m: string) => void lines.push(m), error: (m: string) => void lines.push(m), debug: () => undefined };
+      const h = fakeHome({
+        containers: {
+          '3,0,0': { kind: 'chest', items: Array.from({ length: 27 }, () => item('cobblestone', 64)) },
+          '-3,0,0': { kind: 'chest', items: [box(), box(), box(), ...Array.from({ length: 20 }, () => item('cobblestone'))] },
+        },
+        inv: [item('iron_pickaxe', 1)],
+        log,
+      });
+      h.settings.set('throwawayMin', '0');
+      await h.logistics.scan(never);
+      h.fail.place = true;
+      const r = await h.logistics.tidy(never);
+      expect(r.boxed).toEqual([]);
+      expect(boxesCarried(h)).toBe(0);
+      expect(boxesIn(h, '-3,0,0')).toBe(3);
+      expect(cobbleIn(h, '3,0,0')).toBe(27 * 64);
+      expect(lines.filter((l) => l.includes('put the empty shulker box taken for cobblestone back into chest -3 0 0'))).toHaveLength(1);
+    });
+
+    it('Track RF5: the bot keeps its own empty spare: only the one the step took goes back', async () => {
+      const h = home(27, 64);
+      h.inv[9] = box(); // the one kept for the stash step (no bot_loot box carried): never this step's spare
+      await h.logistics.scan(never);
+      h.fail.place = true;
+      await h.logistics.tidy(never);
+      expect(boxesCarried(h)).toBe(1);
+      expect(boxesIn(h, '-3,0,0')).toBe(3);
+    });
+
+    it('Track RF5: every hotbar slot holding what the bot keeps: no spare is taken (it could never be placed), nothing carried away', async () => {
+      const h = home(27, 64);
+      const kit = ['iron_pickaxe', 'iron_axe', 'iron_shovel', 'iron_sword', 'iron_hoe', 'shears', 'diamond_pickaxe', 'diamond_axe', 'diamond_shovel'];
+      kit.forEach((n, i) => (h.inv[i] = item(n, 1)));
+      for (let i = 9; i < 35; i++) h.inv[i] = item('stone'); // one main slot free: nothing can leave the hotbar
+      await h.logistics.scan(never);
+      const r = await h.logistics.tidy(never);
+      expect(r.boxed ?? []).toEqual([]);
+      expect(boxesCarried(h)).toBe(0);
+      expect(boxesIn(h, '-3,0,0')).toBe(3);
+      expect(h.calls.filter((c) => c.startsWith('place'))).toEqual([]);
+    });
+
+    it('Track RF5: a spare that cannot go back is said in the end line', async () => {
+      const h = home(27, 64);
+      await h.logistics.scan(never);
+      // the place fails, and meanwhile someone fills the chest of spares: the box cannot go back
+      const spares = h.boxes.get('-3,0,0')!;
+      Object.defineProperty(h.fail, 'place', {
+        get: () => {
+          for (let i = 0; i < 27; i++) spares.slots[i] ??= item('dirt', 64);
+          return true;
+        },
+      });
+      const r = await h.logistics.unload(never);
+      expect(boxesCarried(h)).toBe(1);
+      expect(unloadLine(r)).toContain('kept an empty shulker box from chest -3 0 0: it could not go back');
+    });
+
     /** Cobblestone in chest 3 (loose and in its boxes), and whether any box elsewhere holds some. */
     const inChest = (h: ReturnType<typeof home>) => {
       const c = h.boxes.get('3,0,0')!;

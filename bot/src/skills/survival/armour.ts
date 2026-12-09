@@ -33,6 +33,7 @@ const MATERIALS: Readonly<Record<string, { points: readonly [number, number, num
   leather: { points: [1, 3, 2, 1], toughness: 0 },
   golden: { points: [2, 5, 3, 1], toughness: 0 },
   chainmail: { points: [2, 5, 4, 1], toughness: 0 },
+  copper: { points: [2, 4, 3, 1], toughness: 0 }, // Track RF5: mobs wear it (Bedrock 1.21.110 on)
   iron: { points: [2, 6, 5, 2], toughness: 0 },
   diamond: { points: [3, 8, 6, 3], toughness: 2 },
   netherite: { points: [3, 8, 6, 3], toughness: 3 },

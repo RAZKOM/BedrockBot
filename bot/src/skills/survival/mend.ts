@@ -18,6 +18,7 @@ import { isElytra } from '../fly/kit.ts';
 import type { ItemStack } from '../../world/types.ts';
 import { durabilityLeft, hasMending, maxDurability, mendReserve, setAsideForMending } from './tools.ts';
 import { renewalsWord } from '../items/anvil.ts';
+import { strayGear } from '../inventory/junk.ts';
 
 /** Uses one experience point mends (measured: 10 orbs of 1 point mended 20 uses, worn or held). */
 export const USES_PER_XP = 2;
@@ -100,7 +101,8 @@ const wearOf = (p: MendPiece): string => (p.left >= p.max ? 'full' : `${p.left}/
 export function mendStatusLine(pieces: readonly MendPiece[]): string {
   if (pieces.length === 0) return 'mend: nothing with durability carried, worn or held';
   const withM = pieces.filter((p) => p.mending).sort((a, b) => a.left / a.max - b.left / b.max);
-  const without = pieces.filter((p) => !p.mending);
+  // (Track RF5: a mob's bow or crossbow is not the bot's gear to mend: named only with Mending)
+  const without = pieces.filter((p) => !p.mending && !strayGear(p.name));
   // (Track K11: the renewals an anvil has left for a piece renewed before: `elytra 235/432 (worn) (1 renewal left)`)
   const rn = (p: MendPiece): string => (renewalsWord(p.repairCost) ? ` (${renewalsWord(p.repairCost)})` : '');
   const m = withM.map((p) => `${p.name} ${wearOf(p)}${p.aside ? ' (set aside)' : ''}${p.where === 'worn' ? ' (worn)' : ''}${rn(p)}`);

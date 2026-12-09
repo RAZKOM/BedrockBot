@@ -891,7 +891,7 @@ To print the worst case:
 | `GET /api/face/<id>` | decision 0161: a player's face, 8 x 8 `image/png` cut from their skin (`id` the `positions` topic's: `bot` or a runtime id), `cache-control: private, max-age=86400` (the page adds the face's version as `?v=`); 403 below a member; 404 `{"error":"no face for this player"}` (no classic skin, or not seen); `HEAD` the same without the body; 405 other methods ([dev/map.md](dev/map.md) "Faces") |
 | `GET /tex/<block>.png` | decision 0062: the block's 16 x 16 top face from the installed game's art (the same allowlist and cache as `/icons/`), or 404 and the map keeps the colour |
 | `GET /icons/<name>.png` | the item's icon (`image/png`, 16 x 16 or 32 x 32), or 404 `{"error":"no icon for this item"}`; `HEAD` the same without the body; 405 other methods ("Item icons") |
-| `POST /api/cmd` `{"text":"!wp set base"}` | 200 `{"command":"!wp set base","ok":true,"replies":["waypoint base set to 10 -60 20"]}` (a command the device's role does not reach: its refusal as the reply); 409 `ok:false` + `error` when there is no owner to run as; 400 bad body; 401 not signed in; 413 body over 4 KiB; 429 over 5 commands per second; 405 other methods |
+| `POST /api/cmd` `{"text":"!wp set base"}` | 200 `{"command":"!wp set base","ok":true,"replies":["waypoint base set to 10 -60 20"]}` (a command the device's role does not reach: its refusal as the reply; a command with no reply during the call: its first answer, waited for up to 3 s); 409 `ok:false` + `error` when there is no owner to run as; 400 bad body; 401 not signed in; 413 body over 4 KiB; 429 over 5 commands per second; 405 other methods |
 | `GET /api/me` | decision 0155 ("Sign-in"): `{"role":"owner","name":"Steve","device":{...}}` for a signed-in device (`device` null for the token); else 401 `{"error","pending","discord"}`: `pending` is this browser's code while it waits (`{"code","expiresAt","sent"}`, `sent` once a Discord code went out), `discord` whether a code can go by Discord; the first answer after someone let the page in sets the device cookie |
 | `POST /api/login/start` `{}` | 200 `{"code":"123456","expiresAt":...,"discord":false}` and the `bbpend` cookie (a page that asks again replaces its own code); 429 over 10 a minute or 20 waiting |
 | `POST /api/login/discord` `{"user":"1234"}` | a code by Discord for this page to the user named (the last 4 digits of the id, the whole id, or the gamertag `discordUsers` gives them; nothing with one user listed): 200 `{"sent":true}`; 400 no sign-in waiting; 404 no such user, or not an owner or a member; 429 one was sent for this page, or 5 in 10 minutes; 503 the Discord bot is off |
@@ -986,8 +986,12 @@ the game. Every panel command is logged first: `panel: !wp set panel (as Steve, 
 
 Replies are captured by wrapping the chat instance's `say` (everything the bot says goes through it),
 so they also go to the game chat, exactly as when the owner typed the command there. The replies said
-during the call come back in the response; later ones (`arrived at`, `kill zombie: 3/3 done`) appear in the
-bot chat of the sender's devices ("The bot chat": the `chat` topic, or the next poll's `chat`).
+during the call come back in the response; a command that said nothing during the call (it answers after a wait of its
+own: `!build file` reads and plans the file first) is waited for up to 3 s (`FIRST_REPLY_MS`, health/panel/index.ts
+`ChatTap.firstOf`) and its first answer comes back, with the other lines of that same moment. Later ones (`arrived
+at`, `kill zombie: 3/3 done`) appear in the bot chat of the sender's devices ("The bot chat": the `chat` topic, or
+the next poll's `chat`). Before, `!build file` from the panel came back `replies: []` and its start line showed in
+the chat only (it is said about 170 ms after the call). A command silent for 3 s still answers with no reply.
 
 Discord is a second door to the same path (ADR 0118, [discord.md](discord.md)): a command from an allowed Discord
 user is one chat line through `Chat.handle` with that user's role (decision 0155: a bare id in `discordUsers` an
