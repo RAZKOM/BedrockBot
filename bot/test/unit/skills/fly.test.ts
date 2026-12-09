@@ -489,11 +489,13 @@ describe('fly: the kit rules', () => {
   it('SupplyWatch says the low-fireworks line once per count and the worn-elytra line once per use count', () => {
     const w = new SupplyWatch();
     const low = readKit(inv([item('firework_rocket', 9), item('elytra')]));
-    expect(w.check(low, 16, 10)).toEqual([fireworksLowLine(9)]);
-    expect(fireworksLowLine(9)).toBe('fireworks low: 9 rockets left and the box is empty; give me more (drop them or !bring fireworks_rocket 64)');
+    expect(w.check(low, 16, 10)).toEqual([fireworksLowLine(9, false)]);
+    // (W5, Track FR2: no box carried is not `the box is empty`; the item is firework_rocket)
+    expect(fireworksLowLine(9, false)).toBe('fireworks low: 9 rockets left and no fireworks box; give me more (drop them or !bring firework_rocket 64)');
+    expect(fireworksLowLine(9)).toBe('fireworks low: 9 rockets left and the box is empty; give me more (drop them or !bring firework_rocket 64)');
     expect(w.check(low, 16, 10)).toEqual([]);
     const lower = readKit(inv([item('firework_rocket', 7), item('elytra')]));
-    expect(w.check(lower, 16, 10)).toEqual([fireworksLowLine(7)]);
+    expect(w.check(lower, 16, 10)).toEqual([fireworksLowLine(7, false)]);
     const boxed = readKit(inv([item('firework_rocket', 7), item('elytra'), item('undyed_shulker_box')], null, { 2: raw64 }));
     expect(w.check(boxed, 16, 10)).toEqual([]);
     const worn = readKit(inv([item('firework_rocket', 40), item('elytra', 1, 432 - 25)]));
@@ -518,7 +520,7 @@ describe('fly: the kit rules', () => {
  * |x|, |z| <= 10 with a 2-high tunnel at x = 0 (the bot underground), optionally a mountain plateau
  * 100 high around the player (its top more than 80 above the bot: skyTop's scan starts inside it).
  */
-function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; y: number; z: number }; users?: number; slots?: (ItemStack | null)[]; health?: number; stocks?: unknown[] } = {}) {
+function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; y: number; z: number }; users?: number; slots?: (ItemStack | null)[]; health?: number; stocks?: unknown[]; busy?: boolean } = {}) {
   const solid = (x: number, y: number, z: number): boolean => {
     if (y < -64 || y > 319) return false;
     if (y <= FEET - 1) return true;
@@ -530,7 +532,7 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
   const slots: (ItemStack | null)[] = o.slots ? [...o.slots, ...Array.from({ length: 36 - o.slots.length }, () => null)] : [item('firework_rocket', 64), item('elytra', 1, 0), ...Array.from({ length: 34 }, () => null)];
   const inventory = { slots, selected: 0, rawItem: () => undefined, window: (id: number) => (id === 120 ? { slots: [null, null, null, null] } : undefined) };
   const world = { blockAt: (p: { x: number; y: number; z: number }) => block(solid(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))), inventory, entityTracker: {}, self: { health: o.health ?? 20, dimension: 0 }, cache: undefined };
-  const loop = { state: { ready: true, pos: { x: 0.5, y: FEET, z: 0.5 }, gliding: false, onGround: true }, waitTicks: () => Promise.resolve() };
+  const loop = { state: { ready: true, pos: { x: 0.5, y: FEET, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, gliding: false, onGround: true }, waitTicks: () => Promise.resolve() };
   const added: unknown[] = [];
   const said: string[] = [];
   const walks: Goal[] = [];
@@ -556,7 +558,8 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
     mobility: { loop },
     skills: { nav: {} },
     world,
-    processes: { add: (p: unknown) => added.push(p), find: () => [], stop: () => true, userProcesses: () => Array.from({ length: o.users ?? 0 }, () => ({})) },
+    // (`busy`: another process holds the body, a chore)
+    processes: { add: (p: unknown) => added.push(p), find: () => [], stop: () => true, userProcesses: () => Array.from({ length: o.users ?? 0 }, () => ({})), active: o.busy ? { name: 'chore' } : undefined },
     settings,
     pve,
     log: silentLogger,
@@ -766,7 +769,76 @@ describe('fly: long trips with no box (Track FR1)', () => {
     const out: string[] = [];
     r.cmds.get('fly')!.run({ args: ['0', String(FEET), '3000'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} });
     expect(await waitFor(() => out.find((l) => l.startsWith('flying to')))).toBeDefined();
-    expect(out).toContain('fly: 4 rockets at hand and the flight needs about 26: if they run out I come down and walk the rest');
+    expect(out).toContain('fly: 4 rockets at hand, under the 26 I want for this flight: if they run out I come down and walk the rest');
+    // (W6, Track FR2: the price does not say the rockets at hand again beside the warning)
+    expect(out.find((l) => l.startsWith('flying to'))).toMatch(/; about \d+ rockets and \d+ of the elytra's uses\)$/);
+  });
+});
+
+// Track FR2 (docs/dev/flight-kit.md "Long trips with no box"): `!fly` keeps its own rocket rule under a roof, a trip
+// that crafts its rockets first decides after them, and the walk after an out-of-rockets landing is said once
+describe('fly: !fly under a roof, rockets crafted before the decision, one walk line (Track FR2)', () => {
+  const waitFor = async <T>(f: () => T | undefined): Promise<T | undefined> => {
+    for (let i = 0; i < 250; i++) {
+      const v = f();
+      if (v !== undefined) return v;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    return undefined;
+  };
+  interface Walker {
+    walk(g: Goal, o?: unknown, label?: string): Promise<SkillResult>;
+  }
+
+  it('!fly from under a roof on 2 rockets (under the automatic need): walks out to take off, saying so (it walked the whole way unsaid)', async () => {
+    const r = comeRig({ tunnel: true, slots: [item('firework_rocket', 2), item('elytra', 1, 0)] });
+    const out: string[] = [];
+    r.cmds.get('fly')!.run({ args: ['0', String(FEET), '300'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} });
+    await waitFor(() => (r.walks.length ? true : undefined));
+    expect(out[0]).toMatch(/: walking to a takeoff site for /);
+    // the walk out to open sky, not the walk to the goal
+    expect(r.walks[0]).toEqual({ type: 'block', p: { x: 0, y: FEET + 7, z: 4 } });
+    expect(r.said.some((l) => l.startsWith('fly: no open sky here'))).toBe(true);
+  });
+
+  it('a !goto whose trip crafts its rockets first: crafted, then flown (it said `not flying: no firework rockets` and crafted after)', async () => {
+    let made = false;
+    const stock = {
+      name: 'rockets',
+      needed: () => !made,
+      run: () => {
+        made = true;
+        r.slots[0] = item('firework_rocket', 64);
+        return Promise.resolve();
+      },
+    };
+    const r = comeRig({ slots: [null, item('elytra', 1, 0)], stocks: [stock] });
+    void (r.pve as unknown as Walker).walk({ type: 'block', p: { x: 0, y: FEET, z: 300 } });
+    const fly = await waitFor(() => r.added.find((p): p is FlyProcess => p instanceof FlyProcess));
+    expect(made).toBe(true);
+    expect(fly).toBeDefined();
+    expect(r.said.some((l) => l.includes('not flying'))).toBe(false);
+  });
+
+  it('... while a chore holds the body (the readiness crafts them in the walk): the reason names what it will craft', async () => {
+    const stock = { name: 'rockets', needed: () => true, run: () => Promise.resolve() };
+    const r = comeRig({ slots: [null, item('elytra', 1, 0)], stocks: [stock], busy: true });
+    await (r.pve as unknown as Walker).walk({ type: 'block', p: { x: 0, y: FEET, z: 300 } });
+    expect(r.said[0]).toMatch(/^walking to 0 -60 300 \(300 blocks\), not flying: I craft rockets from the paper and gunpowder I carry first \(none at hand\), then fly if they cover the way$/);
+  });
+
+  it('!fly that came down out of rockets with nothing to craft from: one line says it walks the rest, not two', async () => {
+    const r = comeRig({ slots: [item('firework_rocket', 4), item('elytra', 1, 0)] });
+    const out: string[] = [];
+    r.cmds.get('fly')!.run({ args: ['0', String(FEET), '3000'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} });
+    const fly = await waitFor(() => r.added.find((p): p is FlyProcess => p instanceof FlyProcess));
+    r.slots[0] = null; // every rocket burnt
+    (fly as unknown as { end(r: SkillResult): void }).end({ ok: false, reason: 'no_rockets' });
+    await waitFor(() => (r.walks.length ? true : undefined));
+    await new Promise((res) => setTimeout(res, 50));
+    const walkLines = [...out, ...r.said].filter((l) => /^(fly: )?walking/.test(l));
+    expect(walkLines).toHaveLength(1);
+    expect(walkLines[0]).toMatch(/^fly: walking the rest/);
   });
 });
 

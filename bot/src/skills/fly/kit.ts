@@ -165,9 +165,13 @@ export function elytraWornLine(left: number, mending = false): string {
   return mending ? `elytra set aside to be mended: ${plural(left, 'use')} left (it has Mending: !mend); I will not fly it until then` : `elytra worn: ${plural(left, 'use')} left; I will not fly until it is mended or replaced`;
 }
 
-/** `fireworks low: 9 rockets left and the box is empty; give me more (drop them or !bring fireworks_rocket 64)` */
-export function fireworksLowLine(rockets: number): string {
-  return `fireworks low: ${rockets} rocket${rockets === 1 ? '' : 's'} left and the box is empty; give me more (drop them or !bring fireworks_rocket 64)`;
+/**
+ * `fireworks low: 9 rockets left and the box is empty; give me more (drop them or !bring firework_rocket 64)`; with no
+ * fireworks box carried (`box` false) `... left and no fireworks box; ...` (W5, Track FR2: it said the box was empty with
+ * none carried, and named the item `fireworks_rocket`, which `!bring` does not know).
+ */
+export function fireworksLowLine(rockets: number, box = true): string {
+  return `fireworks low: ${rockets} rocket${rockets === 1 ? '' : 's'} left and ${box ? 'the box is empty' : 'no fireworks box'}; give me more (drop them or !bring firework_rocket 64)`;
 }
 
 /** `kept the flight kit (elytra, 23 rockets, the fireworks box); !drop flightkit drops it` */
@@ -248,8 +252,18 @@ export const PRICE_SAID_FROM = 1000;
  * from what is carried (` (60 crafted from what I carry)`). `rockets`: the energy model's for the rockets at hand
  * (plan.ts estimateRockets, LONG_BURN_PER for crafted ones); `uses`: the flight's seconds (the server takes one a second).
  */
-export function tripPriceLine(rockets: number, have: number, uses: number, crafted = 0): string {
-  return `about ${plural(rockets, 'rocket')} of the ${have} at hand${crafted > 0 ? ` (${crafted} crafted from what I carry)` : ''} and ${uses} of the elytra's uses`;
+// (W6, Track FR2: `short`, fewer at hand than the flight's need: the rockets at hand are said once, by the line of
+// their own (rocketsUnderNeedLine); the price said `about 15 rockets of the 4 at hand` beside it)
+export function tripPriceLine(rockets: number, have: number, uses: number, crafted = 0, short = false): string {
+  return `about ${plural(rockets, 'rocket')}${short ? '' : ` of the ${have} at hand${crafted > 0 ? ` (${crafted} crafted from what I carry)` : ''}`} and ${uses} of the elytra's uses`;
+}
+
+/**
+ * W6, Track FR2: a flight that goes on fewer rockets than its need (rocketNeed: twice the energy model's): `fly: 4
+ * rockets at hand, under the 30 I want for this flight: if they run out I come down and walk the rest`.
+ */
+export function rocketsUnderNeedLine(have: number, need: number): string {
+  return `fly: ${plural(have, 'rocket')} at hand, under the ${need} I want for this flight: if they run out I come down and walk the rest`;
 }
 
 /**
@@ -327,7 +341,7 @@ export class SupplyWatch {
     if (kit.boxRockets === 0 && kit.rockets < fireworksMin && (kit.elytraWorn || kit.elytraSlot >= 0)) {
       if (this.saidRockets !== kit.rockets) {
         this.saidRockets = kit.rockets;
-        out.push(fireworksLowLine(kit.rockets));
+        out.push(fireworksLowLine(kit.rockets, kit.boxSlot >= 0));
       }
     } else this.saidRockets = undefined;
     if (kit.elytraLeft !== undefined && kit.elytraLeft <= elytraWornLimit(toolWearLimit, kit)) {

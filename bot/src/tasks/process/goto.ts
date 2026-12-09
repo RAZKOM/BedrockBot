@@ -120,6 +120,12 @@ export interface GotoProcessOptions {
   skipWithin?: number;
   /** Awaited before the first look and the walk (home return: the columns round home and the bot loaded); undefined: none. */
   ready?: () => Promise<void> | undefined;
+  /**
+   * Track FR2, decision 0150 addendum: the walk is one step of a larger trip (a leg of a flight's way: the corridor's
+   * walks). A failed walk waits for this answer before its end is told: true, the trip went on another way after it (or
+   * arrived): the step's end notifies nobody (`onward`); false, the trip gave up there: its end is the trip's one note.
+   */
+  onward?: Promise<boolean>;
 }
 
 export class GotoProcess extends BaseProcess {
@@ -146,7 +152,13 @@ export class GotoProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
-    this.outcome = this.outcomeFrom(this.result, skillResult);
+    const onward = o.onward;
+    this.outcome = onward
+      ? this.outcomeFrom(
+          this.result.then(async (r) => ({ r, on: !r.ok && (await onward.catch(() => false)) })),
+          ({ r, on }) => (on ? { ...skillResult(r), step: true, onward: true } : skillResult(r)),
+        )
+      : this.outcomeFrom(this.result, skillResult);
   }
 
   get priority(): number {

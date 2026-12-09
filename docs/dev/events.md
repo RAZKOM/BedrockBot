@@ -49,8 +49,8 @@ counts and `endedBy`; the away timeline and the summary count `partly done` on i
 were notable before), so the owner hears of a job that ended short ([away.md](away.md) "Alert rules"). `job.partial`
 and `job.failed` carry `kind` (user or auto) and `queued` (the process ran inside a queued job), so a note is made once
 per job: from the queue event for a queued job, from the job event for a typed command, never for a chore. `onward`
-marks a trip's flight that came down short and that the trip walked on from: no note, not counted as a job (the trip
-is; decision 0150). A watchdog stop is `job.failed` / `queue.failed` with `endedBy` `watchdog` (its text says `stalled`); there is no kind of its own.
+marks a step a trip went on from (a trip's flight that came down short or out of rockets, a corridor's walk leg that
+failed before the trip went another way): no note, not counted as a job (the trip is; decision 0150). A watchdog stop is `job.failed` / `queue.failed` with `endedBy` `watchdog` (its text says `stalled`); there is no kind of its own.
 `brake.tripped` (alert) and `brake.released` (notable) are the brake ([queue.md](../queue.md) "The brake").
 
 ## Emitting

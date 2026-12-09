@@ -61,7 +61,7 @@ Track AT had left the packet questions open (which flag starts a glide, how the 
    `fireworksMin` rockets in the hotbar the box is placed, emptied into the hotbar up to a stack and
    picked up again (the stash primitive), before a flight and after a landing, never in the air.
    When the box is empty too the owner hears `fireworks low: 9 rockets left and the box is empty;
-   give me more (drop them or !bring fireworks_rocket 64)` once per count; a worn elytra gives
+   give me more (drop them or !bring firework_rocket 64)` once per count; a worn elytra gives
    `elytra worn: 25 uses left; I will not fly until it is mended or replaced` and `!fly` refuses.
 7. **`!come` and `!goto` fly over `flyMin` blocks** (default 200) when `autoFly` is on and the kit is
    ready, and walk the last metres after the landing; in the Nether only under a clear ceiling along

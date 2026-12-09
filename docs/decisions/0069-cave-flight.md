@@ -196,3 +196,17 @@ stops 6 short); a 2-high bore is refused.
   The flight should be able to land before a pinch, walk it and take off again (today the cost of two switches makes the
   walk cheaper; the layer's costs are decision 0066's).
 - The bench's walks and cruises are stubs (a walk stands on its cell at once); the walked blocks are reported, not timed.
+
+## Addendum (2026-12-09, Track FR2): the same way after no way
+
+**Context.** On the Realm a corridor trip home walked a leg to a cell no walk reaches (`unreachable after 2 ticks`),
+planned again from the same cell, got the same 4-block walk and walked it again, four times in 0.3 s, until the
+re-plans ran out (`no corridor worked after 4 re-plans`).
+
+**Decision.** A walk leg that fails for want of a way (`unreachable`, `no path`, `no progress`) is remembered with the
+cell the body stood in, the mode and the leg's standable end (`executor.ts wayKey`). The next plan from that cell that
+starts with the same leg ends the trip: `<why>, and the plan from here is the same way`. Any other failure (a fight cut
+the walk, a timeout) is walked again as before; a plan with another first leg clears it.
+
+**Evidence.** Unit `test/unit/skills/fly-fr2.test.ts`: the same walk after `unreachable` is walked once and planned
+twice (5 walks on the base source); a walk cut for another reason is walked again.
