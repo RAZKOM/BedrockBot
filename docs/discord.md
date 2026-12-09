@@ -308,7 +308,7 @@ of many `key value` pairs becomes a short list. `!pos` is `pos 10.50 64.00 -3.50
 **pos** 10.50 64.00 -3.50
 ...
 **processes**
-- [active] walking to 10 -60 3, 24 blocks left, eta 6 s
+- [active] walking to 10 -60 3, 24 blocks of walk left, eta 6 s
 - [paused] gather 3/10 logs
 ```
 

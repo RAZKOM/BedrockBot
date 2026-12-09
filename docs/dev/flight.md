@@ -1072,6 +1072,17 @@ A walk line names its goal in one pair of brackets: a label that ends in its own
 them (`walking to home (183 57 -85, 70 blocks), not flying: ...`, `labelWith`); it said `home (183 57 -85) (70
 blocks)`.
 
+The corridor stands a body where the walk does (decision 0069 addendum, Track FR3). Its cell view (`ports.solid`) calls
+any block with a collision box solid, so a partial block's cell (a slab, a carpet, an enchanting table) was no standable
+cell, and the end of a walk leg on it was lifted to the cell over it (`legEnd`, `standableNear`): with the goal's cell
+right, the last leg walked to the cell over the table and ended `unreachable` 4.4 blocks from home, 4 trips of 4. A cell
+now counts as standable when the cell view says so or when the navigator's own rule does (`CorridorPorts.stand`, wired
+to `NavGrid.stand`: a partial block in the cell is its floor, the feet inside it): `legEnd`, a flown leg's end, the
+cells a sky stretch flies to and the nearest standable cell (`standableNear` takes the same rule) all ask it. A full
+floor is the same cell either way. Tests: `bot/test/unit/skills/fly-fr3.test.ts` (the executor's last leg onto a 0.75
+block, with and without the rule), `bot/test/e2e/fly-home-partial.test.ts` with `FR2_CORRIDOR=1` (a world cache and the
+coarse layer, `flyCave` on: the trip in is the corridor's).
+
 ## Glide down (a walk with no way on)
 
 Decision [0054](../decisions/0054-glide-down-and-ledge-takeoff.md). From a mob farm's platform high over the goal,
@@ -1166,7 +1177,7 @@ goal, after the landing is found:
 |---|---|
 | the flight | `landprice.ts flightPrice`: `flightSeconds` of the distance to the landing (the cruise at 1.35 blocks a tick, 8 s for the takeoff and the touchdown) and the way down from the climb's top (next section) |
 | the walk after it | the landing's own `walkS` (its probe's path, "Landing by time") |
-| the walk the whole way | first the straight line at `PATH_MIN_S_PER_BLOCK`, a lower bound; when that does not settle it, a probe of the walk from the body to the goal (`WALK_ALL_PROBE_NODES` 30 000 nodes, `WALK_ALL_PROBE_MS` 1 000 ms), priced by its path; no walk found: no bound (the flight goes); a probe that confirmed nothing (cut, no start): the straight line's lower bound again (`walkAllOf`) |
+| the walk the whole way | first the straight line at `PATH_MIN_S_PER_BLOCK`, a lower bound; when that does not settle it, a probe of the walk from the body to the goal (`WALK_ALL_PROBE_NODES` 30 000 nodes, `WALK_ALL_PROBE_MS` 1 000 ms), priced by its path; a probe that confirmed nothing (cut, no start) or found no walk within its own rules: the straight line's lower bound again (`walkAllOf`, `cut` and `nowalk`) |
 
 The flight goes when it saves at least `FLY_SAVE_MIN_S` (10 s) and the walk after its landing is at most
 `FLY_LAND_SHARE_MAX` (half) of the walk the whole way. Both rules only get easier as the whole walk gets longer, so a far
@@ -1174,8 +1185,15 @@ trip is proven by the straight line alone and only a short one costs the probe. 
 takeoff (16 blocks, 5 minutes) and the trip walks, saying once `walking to <goal> (57 blocks), not flying: a flight would
 save no time (the landing would leave 22 blocks to walk)` (`flyThenWalkWhy`: the goal is named once, by the trip; the
 22 is the walk from the landing, not its straight distance); the log has both prices (`walking the whole way 13.9 s by
-its path; flying 9.0 s, then walking 5.5 s: saves -0.6 s ...: walking`). A goal that is landed on (no walk after it) is not asked:
-`flyMin` is the owner's rule for those. `!fly` is not asked either: the owner asked for the flight.
+its path; flying 9.0 s, then walking 5.5 s: saves -0.6 s ...: walking`). A goal that is landed on (no walk after it) is not asked,
+except under Slow Falling (next section): `flyMin` is the owner's rule for those. `!fly` is not asked either: the owner
+asked for the flight.
+
+A probe that found no walk is no proof that there is none (Track FR3). The probe plans with no breaking, no placing, no
+long fall and no sprint, within its own budget, so `none` says only that its rules found no way; the walker, with its
+full rules, may. The Realm: a 67-block `!goto home` flew because the probe said no walk (`saves inf s`), and took 51 s
+against 30 to 40 s on foot. Such a walk is priced at the straight line's lower bound (`nowalk`: `at least, by the
+straight line (the probe found no walk within its own rules)`), like a cut probe.
 
 Measured on a flat test server (`test/e2e/fly-gain.test.ts`): a goal under a stone roof 22 blocks each way, the start 57
 blocks out. The base source flew 34 blocks to land 22 blocks from the goal and walked: 13.5 to 13.7 s (3 runs). Now it
@@ -1241,6 +1259,28 @@ A flight with a rim on flat ground comes in at 15 to 25 blocks over the approach
 `realm` case the decision did not see the rim yet (some columns round the landing not known from 80 blocks out: priced
 without the way down, as the brain flies until it knows them); with the rim, the price would have been 14.4 s and the
 trip would still fly (the unit case of it).
+
+#### Under Slow Falling
+
+Track FR3. Slow Falling makes the glide's gravity 0.01 instead of 0.08 (`physics.ts EFFECTS.slowFallGravity`), and
+no pitch the descent and the brake fly makes up for it: from the top of the climb to the touchdown the body sinks about
+`SLOW_FALL_SINK` (0.03 blocks a tick; offline on the brain and `stepBody`, 70 to 250 blocks, the top 22 to 55 over the
+floor: 0.029 to 0.033, against 0.16 to 0.27 without it). A flight of 80 to 180 blocks that climbs 60 to 80 over its
+landing then takes most of a minute, landing or no rim. The Realm, check round 8: every short trip home was flown under a
+Slow Falling of 60 s that the check gave the bot (for its drops after a teleport) 13 to 18 s before the takeoff, and took
+50 to 62 s against a price of 14 to 18 s; the model held the server's height to the touchdown (no correction on the way
+down), so the slow way down was the effect's, not a fault of the descent.
+
+`flightPrice` takes the seconds the effect still lasts (`FlightShape.slowS`, from the input loop's effect tracker:
+`EffectTracker.ticksLeft`; `Infinity` for an effect with no end known): `SLOW_FALL_TOP_S` (2.5 s) to the climb's top,
+then the height from the top to the landing's floor at `SLOW_FALL_SINK` while the effect lasts and at `WAY_DOWN_SINK`
+after it (`slowFallSeconds`), when that is longer than the price without it. Under the effect a landing on the goal is
+asked too (with no walk after it), and a refusal says `a flight would save no time (under Slow Falling its way down is
+slow)`. `!fly` still flies and its line says the time with the effect (`flying to home (172 blocks, about 58 s under Slow
+Falling; ...)`). Through the price, round 8's trips: `!goto home` from 79 blocks (the top at y 125 over a floor at 57,
+45 s of the effect left) is priced 59 s and 13 s of walk after it, flown in 51 s; it walks now (30 to 40 s on foot). `!fly home` from 172
+is said about 63 s, flown in 50 to 62 s. A faster way down under the effect (a steeper dive to lose the height) would
+change the descent: not done, the owner's choice; without the effect nothing changes.
 
 A trip's flight that ends where the trip walks on (`landed_off`, `roof`, `no_landing`, `no_glide`, a closed sky, the
 health; `tasks/process/fly.ts walksOnAfter`) is one step of the trip (`flyResult`: failed, `step`, `onward`). Its job

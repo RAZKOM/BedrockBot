@@ -156,6 +156,8 @@ export class ProcessManager {
   private readonly workJobs = new Map<object, string>();
   /** `!stop`'s quiet: until this time (now()) the auto processes under the commands wait (quiet()). */
   private quietUntil: number | undefined;
+  /** Track FR3 (W6): the chores wait until then for a trip's next step (bridge). */
+  private bridgeUntil: number | undefined;
   private readonly now: () => number;
 
   constructor(opts: ProcessManagerOptions = {}) {
@@ -232,6 +234,7 @@ export class ProcessManager {
     if (this.has(p)) return p;
     if (p.kind === 'user') {
       this.quietUntil = undefined; // work given: the chores may run again after it
+      this.bridgeUntil = undefined; // (a trip's next step came)
       for (const e of [...this.entries]) {
         if (e.p.kind === 'user' && e.p.name === p.name) this.remove(e, 'replaced');
         else if (e.p.kind === 'auto' && this.dropOnUser.includes(e.p.name)) this.remove(e, 'dropped');
@@ -353,6 +356,15 @@ export class ProcessManager {
     const was = c && !c.p.done && this.quietHeld(c.p) ? lineOrName(c.p, true) : undefined;
     this.arbitrate();
     return was;
+  }
+
+  /**
+   * Track FR3 (W6): one step of a trip ended and the trip is deciding its next (a walk to a takeoff site, then the
+   * flight): for `ms`, or until a user process is added, no chore takes the body (it took it in the 64 ms between the
+   * steps, then lost it to the flight at once). Only the chores: the walk home and survival run as before.
+   */
+  bridge(ms: number): void {
+    this.bridgeUntil = this.now() + ms;
   }
 
   /** ms left of `!stop`'s quiet (0: none). */
@@ -483,7 +495,8 @@ export class ProcessManager {
   /** A chore the brake holds (holdChores), or an auto process under the commands `!stop`'s quiet holds (quiet). */
   private choreHeld(p: Process): boolean {
     if (this.quietHeld(p)) return true;
-    return this.choresHeldFor !== undefined && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
+    const bridged = this.bridgeUntil !== undefined && this.now() < this.bridgeUntil;
+    return (this.choresHeldFor !== undefined || bridged) && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
   }
 
   /** `!stop`'s quiet holds it: an auto process ranked under the commands (a chore, the walk home). */

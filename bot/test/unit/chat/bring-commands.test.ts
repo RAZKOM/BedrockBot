@@ -58,7 +58,7 @@ describe('!bring', () => {
     t.pending.withdraw[0]!(report({ taken: { torch: 64 }, from: ['chest 3 0 0', 'chest -8 0 0'], carried: 64, chests: 2 }));
     await flush();
     expect(t.calls).toEqual(['withdraw 64 torch', 'deliver Steve']);
-    expect(t.c.status()).toBe('bring: bring 64 torch to Steve: walking to Steve, 12 blocks left (running)');
+    expect(t.c.status()).toBe('bring: bring 64 torch to Steve: walking to Steve, 12 blocks of walk left (running)');
     t.pending.deliver[0]!({ ok: true, at: 'player' });
     await flush();
     expect(t.said[1]).toBe('brought 64 torches (from 2 chests)');

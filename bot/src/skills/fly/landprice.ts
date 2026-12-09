@@ -239,9 +239,11 @@ export const FLY_LAND_SHARE_MAX = 0.5;
 
 /**
  * How the walk the whole way was priced: the probe's path, an unconfirmed estimate, the straight line's lower bound
- * (`line`; `cut`: the same bound after a probe that confirmed no walk), or no walk found.
+ * (`line`; `cut`: the same bound after a probe that confirmed no walk in its budget; `nowalk` (Track FR3): the same bound
+ * after a probe that found no walk within its own rules), or no walk at all (`none`: only a proof of no way, which no
+ * probe gives: walkAllOf never answers it).
  */
-export type WalkAllPrice = WalkPrice | 'line' | 'cut' | 'none';
+export type WalkAllPrice = WalkPrice | 'line' | 'cut' | 'nowalk' | 'none';
 
 export interface FlyThenWalkQuestion {
   /** Seconds of walking the whole way (Infinity: the probe found no walk). */
@@ -259,6 +261,8 @@ export interface FlyThenWalkQuestion {
   turn?: number;
   /** the flight's way down (seconds of `flyS`, flightPrice), said in the log line. */
   downS?: number;
+  /** Track FR3: the way down is priced under Slow Falling (flightPrice `slow`), said in the log line. */
+  slow?: boolean;
 }
 
 export interface FlyThenWalkAnswer {
@@ -272,7 +276,19 @@ export interface FlyThenWalkAnswer {
 }
 
 const priceWord = (by: WalkAllPrice): string =>
-  by === 'path' ? 'by its path' : by === 'pace' ? `at ${WALK_S_PER_BLOCK} s a block` : by === 'line' ? 'at least, by the straight line' : by === 'cut' ? 'at least, by the straight line (the probe confirmed no walk in its budget)' : by === 'none' ? 'no walk found' : 'unconfirmed';
+  by === 'path'
+    ? 'by its path'
+    : by === 'pace'
+      ? `at ${WALK_S_PER_BLOCK} s a block`
+      : by === 'line'
+        ? 'at least, by the straight line'
+        : by === 'cut'
+          ? 'at least, by the straight line (the probe confirmed no walk in its budget)'
+          : by === 'nowalk'
+            ? 'at least, by the straight line (the probe found no walk within its own rules)'
+            : by === 'none'
+              ? 'no walk found'
+              : 'unconfirmed';
 
 /**
  * Track F24: a takeoff whose first heading is more than this many degrees off the landing's bearing is not taken for a
@@ -296,7 +312,7 @@ export function flyThenWalkWorth(q: FlyThenWalkQuestion): FlyThenWalkAnswer {
   const fly = saves && shareOk && !away;
   const why = fly ? undefined : away ? 'heads away' : !saves ? (saveS < 1 ? 'no time' : `only ${Math.round(saveS)} s`) : 'most of the walk';
   const all = Number.isFinite(q.walkAllS) ? `${s1(q.walkAllS)} s ${priceWord(q.walkAllBy)}` : priceWord(q.walkAllBy);
-  const down = q.downS !== undefined && q.downS > 0.05 ? ` (${s1(q.downS)} s of it the way down from the climb's top)` : '';
+  const down = q.downS !== undefined && q.downS > 0.05 ? ` (${s1(q.downS)} s of it the way down from the climb's top${q.slow ? ' under Slow Falling' : ''})` : '';
   const turn = q.turn !== undefined && Math.abs(q.turn) > 1 ? `; the takeoff heads ${Math.round(Math.abs(q.turn))} degrees off the landing (at most ${TAKEOFF_TURN_MAX})` : '';
   const line = `walking the whole way ${all}; flying ${s1(q.flyS)} s${down}, then walking ${s1(q.landWalkS)} s: saves ${s1(saveS)} s (at least ${FLY_SAVE_MIN_S} s), the walk after the landing ${Number.isFinite(share) ? `${Math.round(share * 100)} %` : 'all'} of the whole walk (at most ${Math.round(FLY_LAND_SHARE_MAX * 100)} %)${turn}: ${fly ? 'flying' : 'walking'}`;
   return { fly, saveS, line, ...(why ? { why } : {}) };
@@ -337,6 +353,35 @@ export interface FlightShape {
    * and down by the brake over its centre. Absent: an approach along the ground, which flightSeconds counts.
    */
   rim?: number;
+  /** Track FR3: seconds the body's Slow Falling still lasts (Infinity: no end known; 0 or absent: none). */
+  slowS?: number;
+}
+
+/**
+ * Track FR3, docs/dev/flight.md "Fly, then walk: the flight's own price": under Slow Falling a flight loses its height
+ * this fast from the top of its climb to the touchdown (blocks a tick), wherever it goes: the glide's gravity is 0.01
+ * instead of 0.08 (physics.ts EFFECTS.slowFallGravity) and no pitch the descent and the brake fly makes up for it.
+ * Offline (the brain on stepBody, 70 to 250 blocks, the climb's top 22 to 55 over the floor): 0.029 to 0.033, against
+ * 0.16 to 0.27 without it. The Realm, round 8: every short trip home was flown under a Slow Falling of 60 s (the check's
+ * own, for its drops after a teleport) and took 50 to 62 s against a price of 14 to 18 s; the model held the server's
+ * height to the end (no correction on the way down), so the slow way down was the effect's, not a fault of the descent.
+ */
+export const SLOW_FALL_SINK = 0.03;
+/** ... the seconds from the takeoff to the climb's top, before the way down begins (offline: 45 to 58 ticks). */
+export const SLOW_FALL_TOP_S = 2.5;
+
+/**
+ * Track FR3: the seconds of a flight that loses `height` blocks from its climb's top while a Slow Falling lasts `slowS`
+ * more seconds: SLOW_FALL_TOP_S to the top, then SLOW_FALL_SINK while the effect lasts and WAY_DOWN_SINK after it (0 for
+ * no effect: the caller's own price stands).
+ */
+export function slowFallSeconds(height: number, slowS: number): number {
+  if (!(slowS > 0) || height <= 0) return 0;
+  const slowFor = Math.max(0, slowS - SLOW_FALL_TOP_S);
+  const slowAll = height / SLOW_FALL_SINK / TICKS_PER_S;
+  if (slowFor >= slowAll) return SLOW_FALL_TOP_S + slowAll;
+  const rest = height - slowFor * TICKS_PER_S * SLOW_FALL_SINK;
+  return SLOW_FALL_TOP_S + slowFor + rest / WAY_DOWN_SINK / TICKS_PER_S;
 }
 
 /**
@@ -350,31 +395,42 @@ export interface FlightShape {
  * 11 and 11). Without a rim the approach glides down on its way in: on a flat test server 67 blocks with no rim flew in
  * 154 to 181 ticks (flightSeconds 11 s).
  */
-export function flightPrice(s: FlightShape): { s: number; downS: number } {
-  if (s.rim === undefined) return { s: flightSeconds(Math.max(0, s.distance)), downS: 0 };
+export function flightPrice(s: FlightShape): { s: number; downS: number; slow?: boolean } {
   const start = s.fromY + Math.max(0, s.vertical ?? 0);
   const climbs = s.distance > CLIMB_HANDOVER;
   const top = climbs ? Math.max(s.cruiseY, start + Math.max(0, s.gain)) : start;
-  const run = climbs ? Math.max(0, top - start) * CLIMB_RUN : 0;
-  const glideLoss = Math.max(0, s.distance - run) / GLIDE_RATIO;
-  const excess = Math.max(0, top - (s.floorY + APPROACH_HEIGHT) - glideLoss - WAY_DOWN_FREE);
-  const downS = excess / WAY_DOWN_SINK / TICKS_PER_S;
-  return { s: flightSeconds(Math.max(0, s.distance)) + downS, downS };
+  let price: { s: number; downS: number };
+  if (s.rim === undefined) price = { s: flightSeconds(Math.max(0, s.distance)), downS: 0 };
+  else {
+    const run = climbs ? Math.max(0, top - start) * CLIMB_RUN : 0;
+    const glideLoss = Math.max(0, s.distance - run) / GLIDE_RATIO;
+    const excess = Math.max(0, top - (s.floorY + APPROACH_HEIGHT) - glideLoss - WAY_DOWN_FREE);
+    const downS = excess / WAY_DOWN_SINK / TICKS_PER_S;
+    price = { s: flightSeconds(Math.max(0, s.distance)) + downS, downS };
+  }
+  // Track FR3: under Slow Falling the whole height from the climb's top down is lost slowly, rim or not (the price
+  // without it said 14 s for the Realm's 60 s trips home)
+  const slow = slowFallSeconds(Math.max(0, top - s.floorY), s.slowS ?? 0);
+  if (slow <= price.s) return price;
+  return { s: slow, downS: slow - SLOW_FALL_TOP_S, slow: true };
 }
 
 /**
  * The walk the whole way for fly-then-walk, with the uncertainty on the walk's side: a probe's path where it found one,
- * no walk where it found none, else (a probe cut by its budget, no standable start, no probe) the straight line at the
- * path's fastest pace, a lower bound: a walk nothing confirmed is never taken for longer than it can be (the Realm,
+ * else (a probe cut by its budget, one that found no walk, no standable start, no probe) the straight line at the path's
+ * fastest pace, a lower bound: a walk nothing confirmed is never taken for longer than it can be (the Realm,
  * 2026-12-09: three 70-block walks cut at 6 000 nodes were priced 46.5 s and flown; walked, they took 29 to 31 s).
+ * Track FR3: a probe that found no walk proves none either. It plans by narrower rules than the walk (no digging, no
+ * placing, no fall past the safe drop, the walking pace with no sprint jump, a budget), so its `none` is only that no
+ * walk of its kind was found; it was priced as no walk at all and any flight saved `inf s` (the Realm, round 8: a
+ * 67-block `!goto home` flew for 63 s where the walk took 37 s, 157 blocks round).
  */
 export function walkAllOf(straight: number, probe: ProbeOutcome | undefined): { s: number; by: WalkAllPrice } {
   if (probe?.status === 'found') {
     const w: WalkEstimate = { blocks: probe.blocks, known: true, ...(probe.ticks !== undefined ? { ticks: probe.ticks } : {}) };
     return { s: walkSeconds(w), by: walkPriceOf(w) };
   }
-  if (probe?.status === 'none') return { s: Infinity, by: 'none' };
-  return { s: Math.max(0, straight) * PATH_MIN_S_PER_BLOCK, by: probe ? 'cut' : 'line' };
+  return { s: Math.max(0, straight) * PATH_MIN_S_PER_BLOCK, by: probe?.status === 'none' ? 'nowalk' : probe ? 'cut' : 'line' };
 }
 
 /** degrees a takeoff heading `yaw` is off the bearing from `from` to `to` (0: straight at it). */
@@ -397,10 +453,12 @@ export interface FlyThenWalkCase {
  * its straight distance): `a flight would save no time (the landing would leave 50 blocks to walk)`; a takeoff that
  * heads away: `the only clear takeoff here heads away from it`. `walk`: the blocks of walk from the landing to the goal.
  */
-export function flyThenWalkWhy(why: string | undefined, walk: number): string {
+export function flyThenWalkWhy(why: string | undefined, walk: number, slow = false): string {
   if (why === 'heads away') return 'the only clear takeoff here heads away from it';
   const save = why === 'most of the walk' ? 'little: most of the way would still be walked' : (why ?? 'no time');
-  return `a flight would save ${save} (the landing would leave ${plural(Math.round(walk), 'block')} to walk)`;
+  // (Track FR3: a landing on the goal is priced against the walk only under Slow Falling: its way down is the reason)
+  if (Math.round(walk) < 1) return `a flight would save ${save}${slow ? ' (under Slow Falling its way down is slow)' : ''}`;
+  return `a flight would save ${save} (the landing would leave ${plural(Math.round(walk), 'block')} to walk${slow ? '; under Slow Falling its way down is slow' : ''})`;
 }
 
 /**
@@ -409,7 +467,7 @@ export function flyThenWalkWhy(why: string | undefined, walk: number): string {
  */
 export async function flyThenWalkDecide(c: FlyThenWalkCase): Promise<FlyThenWalkAnswer> {
   const fp = flightPrice(c.flight);
-  const ask = (walkAllS: number, walkAllBy: WalkAllPrice): FlyThenWalkAnswer => flyThenWalkWorth({ walkAllS, walkAllBy, flyS: fp.s, landWalkS: c.landWalkS, downS: fp.downS, ...(c.turn !== undefined ? { turn: c.turn } : {}) });
+  const ask = (walkAllS: number, walkAllBy: WalkAllPrice): FlyThenWalkAnswer => flyThenWalkWorth({ walkAllS, walkAllBy, flyS: fp.s, landWalkS: c.landWalkS, downS: fp.downS, ...(fp.slow ? { slow: true } : {}), ...(c.turn !== undefined ? { turn: c.turn } : {}) });
   const bound = ask(Math.max(0, c.straight) * PATH_MIN_S_PER_BLOCK, 'line');
   if (bound.fly || bound.why === 'heads away') return bound;
   const all = walkAllOf(c.straight, await c.probe());

@@ -47,7 +47,7 @@ describe.skipIf(!E2E)('@bds fly: fly, then walk (Track AU2)', () => {
     const flying = await b.reply((s) => s.startsWith('flying') || s.startsWith('fly: ') || s.startsWith('goto: '), from, 20_000);
     const arrived = await b.reply((s) => s.startsWith('arrived at ') || s.startsWith('goto: '), from, 240_000);
     const said = b.said.slice(from);
-    const decision = said.find((s) => /^flying \d+ blocks to \d+ blocks from .*, then walking$/.test(s) || /^fly: landing \d+ blocks from .*, then walking$/.test(s)); // `(under the overhang)` or nothing
+    const decision = said.find((s) => /^flying \d+ blocks to \d+ blocks from .*, then walking$/.test(s) || /^fly: (the landing moved \(.*\): )?landing (\d+ blocks? from|by) .*, then walking$/.test(s)); // `(under the overhang)` or nothing
     const g = await b.truth.glide(b.name);
     const dmg = await b.truth.damageSince(since, b.name);
     const logs = b.logs.slice(n0);

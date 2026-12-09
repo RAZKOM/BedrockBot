@@ -135,3 +135,14 @@ home on an enchanting table and on a bottom slab both ended `fly: landed, but th
 11.2 and 7.8 blocks from home; after, both `walked to home`, 0.33 and 0.02 from its centre at its height, in 18.3 and
 17.1 s. A `!fly` 300 blocks from under the roof on 3 rockets (want 6) walked 10 blocks to a takeoff site, said the
 warning and was gliding after 5.1 s.
+
+## Addendum: Track FR3 (2026-12-09), rockets said once a trip
+
+The Realm's round 8: a `!fly` on 4 rockets said `fireworks low: 4 rockets left ...` beside the warning `fly: 4 rockets
+at hand, under the 6 I want ...`, and `fireworks low: 0 rockets left` at the landing out of rockets before the walk's own
+line: three rocket lines a trip. And 24 rockets crafted before a roofed `!fly` were never said (the price names crafted
+ones only from 1 000 blocks). Now `SupplyWatch.check` takes `rocketsSaid`: a count another line of the trip says (the
+warning of a `!fly` under its need, the walk after a landing out of rockets) is taken as said, so that count is not said
+again. A roofed `!fly` that crafted its rockets first says them in its first line (`...: walking to a takeoff site for
+<goal> (crafted 24 rockets from the paper and gunpowder I carry)`). Unit `fly-fr3.test.ts` (W4) and `fly.test.ts` "the
+lines of a trip that flies"; they fail on the base source.

@@ -111,8 +111,8 @@ Row: the process in control. Column: a process that starts wanting control.
 |---|---|
 | `!pause` | holds every user process (the active one stops where it is); guard, flee and night keep running. `paused: walking to 10 -60 3 (!resume to continue)`. Commands given while paused wait too. |
 | `!resume` | releases them; the newest continues. `resumed: walking to 10 -60 3`. After `!stop` it ends the wait for the chores (below) |
-| `!stop` | stops every user process (the active one and those it pre-empted), a pending home return and the chore running now (the home unload, the food or farm chore, the blocks chore); guard stays on, night keeps running. For 5 minutes after it no chore and no walk home starts by itself (`STOP_QUIET_MS`); a new command that starts work, `!resume` or a death ends the wait. `stopped (was walking to 10 -60 3, 31 blocks left); guarding r=16; no chore or walk home for 5 min (new work or !resume ends the wait)`. An interrupted walk stays quiet: only the `!stop` reply names it |
-| `!status` | the status line (with `behaviour ...`) and a second line with the stack: `processes: [active] walking to 10 -60 3, 31 blocks left, eta 6 s; [paused] gather 3/8 logs (paused, 1 tree), eta 40 s`; `[held]` while `!pause` holds them; `processes: idle` |
+| `!stop` | stops every user process (the active one and those it pre-empted), a pending home return and the chore running now (the home unload, the food or farm chore, the blocks chore); guard stays on, night keeps running. For 5 minutes after it no chore and no walk home starts by itself (`STOP_QUIET_MS`); a new command that starts work, `!resume` or a death ends the wait. `stopped (was walking to 10 -60 3, 31 blocks of walk left); guarding r=16; no chore or walk home for 5 min (new work or !resume ends the wait)`. An interrupted walk stays quiet: only the `!stop` reply names it |
+| `!status` | the status line (with `behaviour ...`) and a second line with the stack: `processes: [active] walking to 10 -60 3, 31 blocks of walk left, eta 6 s; [paused] gather 3/8 logs (paused, 1 tree), eta 40 s`; `[held]` while `!pause` holds them; `processes: idle` |
 | `!gather N [x y z]` / `!gather stop` / `!gather` | gather N logs (into the chest at x y z, else the `--chest`, else keep them) as a user process |
 
 **A command taken over by something else says so.** When control moves from one process to another, the one losing it
@@ -147,11 +147,18 @@ like this:
 - A command the owner types that does work holds the queue until it has ended, then the queue goes on by itself
   ([queue.md](queue.md) "A command typed meanwhile"; a bare `!stop` pauses it). Its process stacks over the job's or
   replaces it, by the rules above.
+- Between two steps of a trip (a walk to a takeoff site, then the flight; a flight, then the walk in) the trip decides
+  its next step with no process holding the body. The step's end holds the chores for `TRIP_STEP_GAP_MS` (5 s) or until
+  the next step's user process is added (`ProcessManager.bridge`, Track FR3); the walk home and survival are not held.
+  The mend chore started in the 64 ms between a walk and its flight and lost the body to the flight at once.
 - The standing goals (`tasks/goals.ts`, `!goals`, the panel's Settings) list the chores with their settings and
   their last runs, taken from `onControl`. A chore that gives the body back to idle emits no control event, so the
   list also closes a run when the chore is no longer `active`.
 
 ### ETA
+
+A walk's status says that length as `N blocks of walk left` (Track FR3): the way, not the straight line a flight's
+`N blocks short of <goal> in a straight line` counts.
 
 `goto`, `come`, `home`, `flee` and the night retreat: the remaining length of the navigator's plan
 from the bot (`navRemaining`: the polyline from the bot through the nodes not yet passed, plus the
@@ -175,7 +182,9 @@ promise: `outcome`, a `JobResult` (tasks/process/result.ts) with
 - `why`: one plain sentence that says what would let the job finish (`got 3 of 8 iron_ore: no more iron_ore known
   near: explore further, or mine elsewhere`), at most 200 characters;
 - `step`: the result of a step of a larger job (a build's fetch hand-over, its box work), which never decides the job
-  over a non-step result.
+  over a non-step result;
+- `trip`: the command a walk is the last step of (Track FR3: `fly`): a failed walk in after a `!fly` landing, or a
+  corridor walk the trip gave up after, is told as that job (`job fly failed`), not as `goto`.
 
 How the manager's stop maps: `stopped` (`!stop`, `!queue remove`) is cancelled by the owner; `replaced` and `dropped`
 are cancelled by a newer command; `death` fails, by death; `dispose` (the bot exiting) fails, by restart; `stalled`
@@ -241,7 +250,7 @@ logs). The queue keeps it in its file, so after a restart the next try asks only
 Decision [0152](decisions/0152-watchdog-brake-alerts.md). A user process (a typed or queued command) that has the body
 and gets nowhere for `stallMinutes` (10 min; 0 = never) is stopped by the manager: `failed`, ended by the watchdog,
 with what it was doing and since when nothing changed. The bot says it in chat (`goto: stopped, nothing changed for 10
-min since 14:02 (walking to 120 64 -40, 37 blocks left): see what holds it up, then run it again`), the job's events
+min since 14:02 (walking to 120 64 -40, 37 blocks of walk left): see what holds it up, then run it again`), the job's events
 carry it (`job.failed` / `queue.failed` with `endedBy: watchdog`), and it is a note on the panel
 ([away.md](away.md) "Alerts"). `tasks/process/watchdog.ts` keeps one clock per process; the manager reads it every tick.
 So a job that gets nowhere no longer holds the body until someone looks, and the queued jobs behind it go on.

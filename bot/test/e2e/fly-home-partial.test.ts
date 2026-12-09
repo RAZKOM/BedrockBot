@@ -8,9 +8,17 @@
 //             saying so (it walked the whole way unsaid)
 // FR2=1 runs it (with BDS_E2E=1); FR2_ONLY=home|roofed one case; FR2_OUT=<file> the lines; FR2_BEFORE=1 records only
 // (the base source). Env: FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts; FR2 ran on bds-act: 19158), FLY_AREA.
-import { appendFileSync } from 'node:fs';
+// Track FR3: FR2_CORRIDOR=1 gives the bot a world cache and the coarse layer over it (as the live bot has) and turns
+// `flyCave` on, so the trip in after the landing is the corridor's (its last walk leg ended on the cell over the block,
+// `unreachable`, 4.4 blocks from home on the Realm); the case then asks that the corridor planned the trip.
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
+import { silentLogger } from '../../src/log.ts';
+import { attachCoarseLayer } from '../../src/skills/coarse/index.ts';
+import { WorldCache } from '../../src/world/cache/cache.ts';
 import { E2E, FEET_Y, giveFlightKit, hdist, prepareServer, privateArea, sleep, startFlyBot, teleport, truthLoaded, until, type FlyBot } from './fly-truth.ts';
 
 const F = FEET_Y;
@@ -19,6 +27,7 @@ const ONLY = process.env.FR2_ONLY;
 const OUT = process.env.FR2_OUT;
 const BEFORE = process.env.FR2_BEFORE === '1';
 const FROM = Number(process.env.FR2_FROM ?? 150);
+const CORRIDOR = process.env.FR2_CORRIDOR === '1';
 /** The roof's half width round home and its height over the floor. */
 const ROOF = { half: 9, y: 3 } as const;
 
@@ -26,6 +35,7 @@ describe.skipIf(!RUN)('@bds fly: a home on a partial block under a roof (Track F
   const area = privateArea();
   const notes: string[] = [];
   let bot: FlyBot | undefined;
+  let coarse: { cache: WorldCache; dir: string; detach: () => void } | undefined;
   const note = (line: string): void => {
     notes.push(line);
     if (OUT) appendFileSync(OUT, `${new Date().toISOString()} ${line}\n`);
@@ -65,6 +75,18 @@ describe.skipIf(!RUN)('@bds fly: a home on a partial block under a roof (Track F
     bot = await startFlyBot('Part');
     bot.settings.set('autoFly', true);
     bot.settings.set('flyMin', 50);
+    if (CORRIDOR) {
+      // (as index.ts does: the cache over the live world, the coarse layer over the cache, attached to the navigator)
+      const dir = mkdtempSync(join(tmpdir(), 'bb-fr3-e2e-'));
+      const cache = new WorldCache({ dir, flushIntervalMs: 0, logger: silentLogger });
+      const mob = bot.built.mobility!;
+      cache.attach(mob.world);
+      const layer = attachCoarseLayer(mob.world);
+      if (!layer) throw new Error('no coarse layer: the world has no cache');
+      const off = mob.skills.nav.attachCoarse(layer.layer, { minBlocks: () => 96 });
+      coarse = { cache, dir, detach: () => (off(), layer.detach()) };
+      bot.settings.set('flyCave', 'on');
+    }
   }, 120_000);
 
   afterAll(async () => {
@@ -72,6 +94,11 @@ describe.skipIf(!RUN)('@bds fly: a home on a partial block under a roof (Track F
       await bot.command('!stop').catch(() => undefined);
       await sleep(1000);
       await bot.stop();
+    }
+    if (coarse) {
+      coarse.detach();
+      coarse.cache.close();
+      rmSync(coarse.dir, { recursive: true, force: true });
     }
     console.log(`[fly-home-partial e2e] area cell ${area.cell} (${area.x}, ${area.z})\n  ${notes.join('\n  ')}`);
   }, 60_000);
@@ -108,13 +135,14 @@ describe.skipIf(!RUN)('@bds fly: a home on a partial block under a roof (Track F
       const plans = logs.filter((l) => l.includes('corridor: plan ')).length;
       const unreachable = logs.filter((l) => l.includes('unreachable')).length;
       const said = b.said.slice(from);
-      note(`${BEFORE ? 'before' : 'after'} ${block}: home feet y ${(home.y - F).toFixed(2)} over the floor; end ${end}; at ${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}, ${hdist(p, { x: c.h.x + 0.5, z: c.h.z + 0.5 }).toFixed(2)} from home, ${s.toFixed(1)} s; ${plans} corridor plans, ${unreachable} unreachable lines; said: ${said.join(' | ')}`);
+      note(`${BEFORE ? 'before' : 'after'}${CORRIDOR ? ' (corridor)' : ''} ${block}: home feet y ${(home.y - F).toFixed(2)} over the floor; end ${end}; at ${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}, ${hdist(p, { x: c.h.x + 0.5, z: c.h.z + 0.5 }).toFixed(2)} from home, ${s.toFixed(1)} s; ${plans} corridor plans, ${unreachable} unreachable lines; said: ${said.join(' | ')}`);
       if (BEFORE) continue;
       expect(glided).toBe(true);
       expect(end).not.toMatch(/failed|unreachable/);
       expect(hdist(p, { x: c.h.x + 0.5, z: c.h.z + 0.5 })).toBeLessThan(1);
       expect(Math.abs(p.y - home.y)).toBeLessThan(0.2);
       expect(said.filter((l) => l.includes('failed'))).toEqual([]);
+      if (CORRIDOR) expect(plans).toBeGreaterThan(0); // (the corridor took the trip in)
     }
   }, 600_000);
 

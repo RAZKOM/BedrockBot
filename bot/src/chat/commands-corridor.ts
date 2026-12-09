@@ -45,6 +45,8 @@ export interface CorridorWiring extends Omit<RocketDeps, 'loop' | 'inventory'> {
   solid: (x: number, y: number, z: number) => boolean | undefined;
   /** a cell a body may stand on (the real solids). */
   floor?: (x: number, y: number, z: number) => boolean | undefined;
+  /** Track FR3: the walk's own rule for a cell a body stands in, a partial block in the cell its floor (CorridorPorts.stand). */
+  stand?: (x: number, y: number, z: number) => boolean | undefined;
   loaded: (cx: number, cz: number) => boolean;
   dim: () => number;
   /** The body's health (hotfix 2026-11-06: the trip ends on a death or below CORRIDOR_HEALTH_MIN). */
@@ -194,6 +196,7 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
     dim: w.dim,
     solid: w.solid,
     ...(w.floor ? { floor: w.floor } : {}),
+    ...(w.stand ? { stand: w.stand } : {}),
     loaded: (x, z) => w.loaded(x >> 4, z >> 4),
     waitLoaded,
     flySky: w.flySky,

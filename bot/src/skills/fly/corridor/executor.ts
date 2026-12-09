@@ -111,6 +111,13 @@ export interface CorridorPorts {
   solid: CellSolid;
   /** a cell a body may stand on (the real solids, water not among them); default `solid`. */
   floor?: CellSolid;
+  /**
+   * Track FR3: the walk's own rule for a cell a body stands in (the navigator's NavGrid.stand): true also for a cell whose
+   * own block is a partial one the body stands on inside it (a slab, a carpet, snow layers, an enchanting table, a path).
+   * `solid` calls such a cell solid, so a goal on one was lifted to the cell over it, which no walk reaches. Absent: the
+   * cell view alone, as before.
+   */
+  stand?: CellSolid;
   loaded(x: number, z: number): boolean;
   /** Resolves true once the chunks round every point are loaded, false after `timeoutMs`. */
   waitLoaded(points: readonly Vec3[], timeoutMs: number): Promise<boolean>;
@@ -302,7 +309,7 @@ export class CorridorExecutor {
       this.r.ok = ok;
       if (reason) this.r.reason = reason;
       this.r.seconds = Math.round((Date.now() - t0) / 100) / 10;
-      this.log.info(`corridor: ${ok ? 'arrived at' : 'gave up on'} ${label}${reason ? ` (${reason})` : ''}: ${this.r.plans} corridor plans (${this.r.replans} re-plans), ${plural(this.r.cruises, 'cruise')}, ${plural(this.r.windows, 'window')} underground, ${plural(this.r.walks, 'walk')}, ${plural(this.r.rockets, 'rocket')}, ${plural(this.r.corrections, 'correction')}, ${this.r.trackerReplans} route re-plans, ${this.r.held} held, ${this.r.seconds} s`);
+      this.log.info(`corridor: ${ok ? 'arrived at' : 'gave up on'} ${label}${reason ? ` (${reason})` : ''}: ${plural(this.r.plans, 'corridor plan')} (${plural(this.r.replans, 're-plan')}), ${plural(this.r.cruises, 'cruise')}, ${plural(this.r.windows, 'window')} underground, ${plural(this.r.walks, 'walk')}, ${plural(this.r.rockets, 'rocket')}, ${plural(this.r.corrections, 'correction')}, ${plural(this.r.trackerReplans, 'route re-plan')}, ${this.r.held} held, ${this.r.seconds} s`);
       return this.r;
     };
     try {
@@ -404,10 +411,20 @@ export class CorridorExecutor {
     return { ok: true };
   }
 
+  /** Track FR3: a body stands in this cell: the cell view's rule (a floor under it, room at the feet and head) or the walk's (`stand`: a partial block in the cell is its floor). */
+  private standsIn(c: Vec3): boolean {
+    return standable(this.p.solid, c.x, c.y, c.z, this.floor) || this.p.stand?.(c.x, c.y, c.z) === true;
+  }
+
+  /** the standable cell nearest `p` by both rules (stretches.ts standableNear). */
+  private standNear(p: Vec3): Vec3 | undefined {
+    return standableNear(this.p.solid, p, 2, this.floor, this.p.stand);
+  }
+
   /** a walk leg's end where a body stands: its own cell, else the standable cell nearest it. */
   private legEnd(leg: Pick<CorridorLeg, 'to'>): Vec3 {
     const to = cellOf(leg.to);
-    return standable(this.p.solid, to.x, to.y, to.z, this.floor) ? to : (standableNear(this.p.solid, to, 2, this.floor) ?? to);
+    return this.standsIn(to) ? to : (this.standNear(to) ?? to);
   }
 
   private async walkLeg(leg: CorridorLeg, i: number): Promise<{ how: string; res: LegResult }> {
@@ -457,7 +474,7 @@ export class CorridorExecutor {
     // the leg's end where the body can stand: its own cell, else (the end of a partial corridor, a face in mid-air:
     // trip C cruised to a cell in the sky and walked at it) the trip's goal, else the standable cell nearest it
     let legEnd = cellOf(leg.to);
-    if (!standable(this.p.solid, legEnd.x, legEnd.y, legEnd.z, this.floor)) legEnd = towards ?? standableNear(this.p.solid, legEnd, 2, this.floor) ?? legEnd;
+    if (!this.standsIn(legEnd)) legEnd = towards ?? this.standNear(legEnd) ?? legEnd;
     for (const [k, s] of stretches.entries()) {
       if (this.p.stopped()) return { how: 'fly', res: { ok: false, reason: 'interrupted', fatal: true } };
       const last = k === stretches.length - 1;
@@ -502,7 +519,7 @@ export class CorridorExecutor {
       if (near(at, cell, 0.8)) return { ok: true };
       // landed near (a miss, the slide, the go-arounds run out over a small opening): walk the rest
       const off = at ? hd(at, cell) : Infinity;
-      if (at && off <= SKY_WALK_MAX && standable(this.p.solid, cell.x, cell.y, cell.z, this.floor)) { // never a walk to a cell nobody stands in
+      if (at && off <= SKY_WALK_MAX && this.standsIn(cell)) { // never a walk to a cell nobody stands in
         if (off > 4) this.log.info(`corridor: the cruise to ${label} ended at ${fmt(at)}, ${plural(Math.round(off), 'block')} from it (${f.reason ?? 'missed'}): walking there`);
         const w = await this.walk(cell, `walking into ${label}`);
         if (w.ok || near(w.at ?? this.p.position(), cell, 1.5)) return { ok: true };
@@ -593,12 +610,12 @@ export class CorridorExecutor {
         if (!proven) {
           // no window from here has a complete plan: walk to the first goal of the window (or the stretch's end) and look again
           const first = win?.goals[0];
-          const cell = first?.kind === 'waypoint' ? standableNear(this.p.solid, { x: (first.box.min.x + first.box.max.x) / 2, y: first.box.min.y, z: (first.box.min.z + first.box.max.z) / 2 }, 2, this.floor) : undefined;
+          const cell = first?.kind === 'waypoint' ? this.standNear({ x: (first.box.min.x + first.box.max.x) / 2, y: first.box.min.y, z: (first.box.min.z + first.box.max.z) / 2 }) : undefined;
           // a first goal the body already stands at (the window starts on its floor), or no progress twice: the next goal, then the end
           let to = cell ?? win?.end ?? end; // the window's landing before the stretch's end
           if (near(pos, to, 1.5) || stuckWalks >= 1) {
             const second = win?.goals[1];
-            const next = second?.kind === 'waypoint' ? standableNear(this.p.solid, { x: (second.box.min.x + second.box.max.x) / 2, y: second.box.min.y, z: (second.box.min.z + second.box.max.z) / 2 }, 2, this.floor) : undefined;
+            const next = second?.kind === 'waypoint' ? this.standNear({ x: (second.box.min.x + second.box.max.x) / 2, y: second.box.min.y, z: (second.box.min.z + second.box.max.z) / 2 }) : undefined;
             // (with no standable second goal, the window's landing before the stretch's end: a window cut back
             // to nothing walked to a stretch end 82 blocks on)
             const land = win && !near(pos, win.end, 1.5) && to !== win.end ? win.end : undefined;

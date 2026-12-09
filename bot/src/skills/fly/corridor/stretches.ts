@@ -403,8 +403,13 @@ export function viaGoal(c: Vec3): RouteGoal {
   return { kind: 'waypoint', box: { min: { x: x - 1, y, z: z - 1 }, max: { x: x + 2, y: y + 3, z: z + 2 } } };
 }
 
-/** the standable cell nearest a point (its own cell, then the ring round it at the same feet height, a block up or down), undefined when none. */
-export function standableNear(solid: CellSolid, p: Vec3, reach = 2, floor: CellSolid = solid): Vec3 | undefined {
+/**
+ * the standable cell nearest a point (its own cell, then the ring round it at the same feet height, a block up or down),
+ * undefined when none. `stand` (Track FR3): the walk's own rule, which also stands a body on a partial block inside the
+ * cell itself (a slab, a carpet, an enchanting table: `solid` calls that cell solid, so without it the cell over the block
+ * was taken, one no walk reaches).
+ */
+export function standableNear(solid: CellSolid, p: Vec3, reach = 2, floor: CellSolid = solid, stand?: CellSolid): Vec3 | undefined {
   const x0 = Math.floor(p.x);
   const z0 = Math.floor(p.z);
   const y0 = Math.floor(p.y + 1e-6);
@@ -414,7 +419,7 @@ export function standableNear(solid: CellSolid, p: Vec3, reach = 2, floor: CellS
         for (let dx = -r; dx <= r; dx++) {
           for (let dz = -r; dz <= r; dz++) {
             if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-            if (standable(solid, x0 + dx, y, z0 + dz, floor)) return { x: x0 + dx, y, z: z0 + dz };
+            if (standable(solid, x0 + dx, y, z0 + dz, floor) || stand?.(x0 + dx, y, z0 + dz) === true) return { x: x0 + dx, y, z: z0 + dz };
           }
         }
       }

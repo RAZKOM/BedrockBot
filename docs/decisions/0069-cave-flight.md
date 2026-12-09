@@ -210,3 +210,21 @@ the walk, a timeout) is walked again as before; a plan with another first leg cl
 
 **Evidence.** Unit `test/unit/skills/fly-fr2.test.ts`: the same walk after `unreachable` is walked once and planned
 twice (5 walks on the base source); a walk cut for another reason is walked again.
+
+## Addendum (2026-12-09, Track FR3): a walk leg stands where the walk does
+
+**Context.** With the goal's cell right (Track FR2), the Realm's `!fly home` to a home on a 0.75-high block still ended
+`unreachable` 4.4 blocks from home, 4 trips of 4. The corridor's cell view calls every block with a collision box solid,
+so the cell holding the block was no standable cell for it, and the end of the last walk leg was lifted to the cell over
+the block (`legEnd`, `standableNear`): a cell the navigator has no node in.
+
+**Decision.** A cell is standable for the executor when its cell view says so or when the walk's own rule does
+(`CorridorPorts.stand`, wired to `NavGrid.stand`: a partial block in the cell is the floor and the feet stand inside it).
+Every place the executor picks a standing cell asks it: a walk leg's end, a flown leg's end, the cells of a sky stretch
+and the nearest standable cell. A port with no `stand` keeps the cell view alone; a full floor is the same cell either
+way.
+
+**Evidence.** Unit `test/unit/skills/fly-fr3.test.ts`: the last leg onto a 0.75 block walks to the block's own cell and
+arrives (on the base source it walked to the cell over it and the trip failed); `standableNear` takes the rule. e2e
+`fly-home-partial` with `FR2_CORRIDOR=1` (a world cache and the coarse layer, `flyCave` on): docs/dev/flight.md "The
+goal's cell".

@@ -277,3 +277,24 @@ way down for every landing walked there and lost 7 s, which gave the rim rule an
 
 **Open.** No Realm run of the new prices. The short flight itself still climbs a whole rocket and brakes down over its
 landing; this addendum prices that, it does not shorten it. The takeoff rule asks the jump's heading only.
+
+## Addendum 4: Track FR3 (2026-12-09), a probe's `none` and the way down under Slow Falling
+
+**Context.** The Realm, check round 8. A 67-block `!goto home` flew because the probe of the walk the whole way said
+`none` (`saves inf s`) and took 51 s against 30 to 40 s on foot. Short trips home took 50 to 62 s against prices of 14 to
+18 s: every one ran under a Slow Falling of 60 s that the check gave the bot 13 to 18 s before the takeoff.
+
+**Decision.**
+
+1. A probe's `none` is no proof of no walk: the probe plans with no breaking, no placing, no long fall and its own
+   budget. Its walk is priced at the straight line's lower bound (`walkAllOf` `nowalk`), as a cut probe is.
+2. Under Slow Falling the way down from the climb's top is priced at `SLOW_FALL_SINK` (0.03 blocks a tick; the brain on
+   `stepBody`: 0.029 to 0.033) for as long as the effect lasts and at `WAY_DOWN_SINK` after it (`flightPrice` `slowS`,
+   read from the input loop's effect tracker), whenever that is longer than the price without it. Under the effect a
+   landing on the goal is priced against the walk too. `!fly` says the time with it and flies.
+3. The descent itself is unchanged: a steeper way down under the effect would be a changed descent, the owner's choice.
+
+**Evidence.** Offline runs of the brain on `stepBody` (70 to 250 blocks): the sink numbers above. With the effect lasting
+the measured 42 to 47 s of the flight, the Realm's trips are priced 59 s (79 blocks, flown in 51 s) and 63 s (172 blocks,
+flown in 50 to 62 s). Unit `test/unit/skills/fly-fr3.test.ts` and `fly-then-walk-f24.test.ts`; they fail on the base
+source. Numbers in docs/dev/flight.md "Under Slow Falling".

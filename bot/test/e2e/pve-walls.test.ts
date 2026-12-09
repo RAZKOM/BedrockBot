@@ -119,7 +119,7 @@ describe.skipIf(!E2E)('pve: guard and walls on the way (Track AO)', () => {
     let arrivedMs: number | undefined;
     while (Date.now() - t0 < limitMs) {
       const beh = b.pve.behaviour();
-      behaviours.add(beh.replace(/\d+ blocks left.*/, ''));
+      behaviours.add(beh.replace(/\d+ blocks of walk left.*/, ''));
       const now = beh.startsWith('fighting');
       if (now && !fighting) {
         const e = b.built.mobility!.world.entities.get(zombieRid);

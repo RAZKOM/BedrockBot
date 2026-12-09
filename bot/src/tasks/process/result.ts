@@ -35,6 +35,11 @@ export interface JobResult {
   step?: boolean;
   /** A step that ended short while its job went on another way (a trip's flight, then the walk): its end notifies nobody. */
   onward?: boolean;
+  /**
+   * Track FR3 (W1): the job a step belongs to, by the command the player typed (`fly`): a step whose end is its job's one
+   * end (the trip gave up there) is told under that name, not the step's own (`job goto failed` for a `!fly home`).
+   */
+  trip?: string;
 }
 
 /** A value that already is a JobResult (an old shape carries `reason` or `ok`, never both state words and those). */
@@ -57,6 +62,7 @@ const clean = (r: JobResult): JobResult => {
   if (r.why) out.why = cutWords(r.why, 200);
   if (r.step) out.step = true;
   if (r.onward) out.onward = true;
+  if (r.trip) out.trip = r.trip;
   return out;
 };
 

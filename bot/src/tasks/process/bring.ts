@@ -160,7 +160,7 @@ export class BringProcess extends BaseProcess {
     const state = this.controlled ? 'running' : this.runs > 0 ? 'paused' : 'waiting';
     const left = this.controlled && this.phase === 'deliver' ? this.runner.remaining?.() : undefined;
     const what = `bring ${this.job.want} ${this.job.item.word} to ${this.target()}`;
-    const doing = this.phase === 'withdraw' ? 'taking from the chests' : `walking to ${this.target()}${left !== undefined ? `, ${plural(Math.round(left), 'block')} left` : ''}`;
+    const doing = this.phase === 'withdraw' ? 'taking from the chests' : `walking to ${this.target()}${left !== undefined ? `, ${plural(Math.round(left), 'block')} of walk left` : ''}`;
     return { line: `${what}: ${doing} (${state})` };
   }
 }

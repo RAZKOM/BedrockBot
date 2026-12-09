@@ -126,6 +126,8 @@ export interface GotoProcessOptions {
    * arrived): the step's end notifies nobody (`onward`); false, the trip gave up there: its end is the trip's one note.
    */
   onward?: Promise<boolean>;
+  /** Track FR3 (W1): the trip's command (`fly`) when the walk is its last step: a failed walk the trip gave up after is told as that job (JobResult.trip). */
+  trip?: string;
 }
 
 export class GotoProcess extends BaseProcess {
@@ -156,9 +158,9 @@ export class GotoProcess extends BaseProcess {
     this.outcome = onward
       ? this.outcomeFrom(
           this.result.then(async (r) => ({ r, on: !r.ok && (await onward.catch(() => false)) })),
-          ({ r, on }) => (on ? { ...skillResult(r), step: true, onward: true } : skillResult(r)),
+          ({ r, on }) => (on ? { ...skillResult(r), step: true, onward: true } : !r.ok && o.trip ? { ...skillResult(r), trip: o.trip } : skillResult(r)),
         )
-      : this.outcomeFrom(this.result, skillResult);
+      : this.outcomeFrom(this.result, (r) => (!r.ok && o.trip ? { ...skillResult(r), trip: o.trip } : skillResult(r)));
   }
 
   get priority(): number {
@@ -249,6 +251,7 @@ export class GotoProcess extends BaseProcess {
     const left = this.remaining();
     const sprint = (this.o.opts?.sprint ?? true) && (this.o.sprint?.() ?? true);
     const eta = etaFor(left, this.o.mover.nav.lastReport, sprint);
-    return { line: `${this.label}${left !== undefined ? `, ${plural(Math.round(left), 'block')} left` : ''}`, etaS: eta };
+    // (Track FR3, W7: the blocks the walk's way still has, not the straight line a landing's `short of` counts)
+    return { line: `${this.label}${left !== undefined ? `, ${plural(Math.round(left), 'block')} of walk left` : ''}`, etaS: eta };
   }
 }

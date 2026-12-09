@@ -335,13 +335,17 @@ export class SupplyWatch {
   private saidRockets: number | undefined;
   private saidUses: number | undefined;
 
-  /** The lines to say now (none when nothing is low or it was said for this count already). */
-  check(kit: FlightKit, fireworksMin: number, toolWearLimit: number): string[] {
+  /**
+   * The lines to say now (none when nothing is low or it was said for this count already). `rocketsSaid` (Track FR3, W4):
+   * another line of the trip says the rockets already (the warning of a flight on fewer than its need, the walk after an
+   * out-of-rockets landing): this count is taken as said, so a trip says its rockets once, not three times.
+   */
+  check(kit: FlightKit, fireworksMin: number, toolWearLimit: number, o: { rocketsSaid?: boolean } = {}): string[] {
     const out: string[] = [];
     if (kit.boxRockets === 0 && kit.rockets < fireworksMin && (kit.elytraWorn || kit.elytraSlot >= 0)) {
       if (this.saidRockets !== kit.rockets) {
         this.saidRockets = kit.rockets;
-        out.push(fireworksLowLine(kit.rockets, kit.boxSlot >= 0));
+        if (!o.rocketsSaid) out.push(fireworksLowLine(kit.rockets, kit.boxSlot >= 0));
       }
     } else this.saidRockets = undefined;
     if (kit.elytraLeft !== undefined && kit.elytraLeft <= elytraWornLimit(toolWearLimit, kit)) {

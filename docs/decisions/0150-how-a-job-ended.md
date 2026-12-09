@@ -151,3 +151,11 @@ the trip went on (or arrived): `step` and `onward`, no note; it gave up there: f
 
 **Evidence.** Unit `test/unit/skills/fly-fr2.test.ts` ("a walk that is one step of a trip", "a trip's flight that came
 down out of rockets"); both fail on the base source.
+
+## Addendum (2026-12-09, Track FR3): the trip's note under the command typed
+
+A `!fly home` whose walk in failed left the away note `job goto failed`: the walk is a goto process of its own. A walk
+that is the last step of a `!fly` trip (the walk in after the landing, a corridor walk the trip gave up after) carries
+the trip's command (`GotoProcessOptions.trip`, `JobResult.trip`), and its failure is told as that job (`job fly
+failed`); a step the trip went on from stays a step with no note. Unit `test/unit/skills/fly-fr3.test.ts` (W1); fails
+on the base source.

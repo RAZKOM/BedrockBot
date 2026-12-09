@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
 import { flyEndLine, registerFlyCommands } from '../../../src/chat/commands-fly.ts';
+import { inScope, newScope } from '../../../src/chat/scope.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { silentLogger } from '../../../src/log.ts';
 import type { Goal, SkillResult } from '../../../src/skills/types.ts';
@@ -535,6 +536,7 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
   const loop = { state: { ready: true, pos: { x: 0.5, y: FEET, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, gliding: false, onGround: true }, waitTicks: () => Promise.resolve() };
   const added: unknown[] = [];
   const said: string[] = [];
+  const tags: unknown[] = []; // (the level each said line was given, in order)
   const walks: Goal[] = [];
   const comes: string[] = [];
   const playerAt = { x: 0.5, y: o.mountain ? FEET + 101 : FEET, z: 300.5 };
@@ -552,7 +554,7 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
   const settings = new RuntimeSettings();
   const task = { name: 'afk', stop: () => {}, ...(o.home ? { home: { get: () => o.home } } : {}) };
   const deps = {
-    chat: { register: (c: { name: string; run(ctx: unknown): void }) => void cmds.set(c.name, c), say: (m: string) => said.push(m) },
+    chat: { register: (c: { name: string; run(ctx: unknown): void }) => void cmds.set(c.name, c), say: (m: string, t?: unknown) => (said.push(m), tags.push(t)) },
     task,
     conn: { queue: () => {} },
     mobility: { loop },
@@ -567,7 +569,7 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
     needsWalking: (c: string) => `${c} needs walking`,
   } as unknown as CommandDeps;
   registerFlyCommands(deps);
-  return { pve: pve as unknown as { come(n: string): Promise<SkillResult>; returnHome(why: string, o?: { ifIdle?: boolean; walkMax?: number }): Promise<SkillResult> }, said, walks, comes, added, settings, homes, slots, cmds };
+  return { pve: pve as unknown as { come(n: string): Promise<SkillResult>; returnHome(why: string, o?: { ifIdle?: boolean; walkMax?: number }): Promise<SkillResult> }, said, tags, walks, comes, added, settings, homes, slots, cmds };
 }
 // (the takeoff is simulated before the reply now: wait for the first line, up to 5 s)
 const settle = async (rig?: { said: string[] }): Promise<void> => {
@@ -839,6 +841,50 @@ describe('fly: !fly under a roof, rockets crafted before the decision, one walk 
     const walkLines = [...out, ...r.said].filter((l) => /^(fly: )?walking/.test(l));
     expect(walkLines).toHaveLength(1);
     expect(walkLines[0]).toMatch(/^fly: walking the rest/);
+  });
+});
+
+// Track FR3 (W2, W5): a trip that flies says so at the level of its walk line; a roofed `!fly` says the rockets it crafted
+describe('fly: the lines of a trip that flies (Track FR3)', () => {
+  const waitFor = async <T>(f: () => T | undefined): Promise<T | undefined> => {
+    for (let i = 0; i < 250; i++) {
+      const v = f();
+      if (v !== undefined) return v;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    return undefined;
+  };
+
+  it('a !goto that flies says `flying` at the normal level, as its `walking to` (only the verbose level said it)', async () => {
+    const r = comeRig();
+    // (in the command's scope, as `!goto` runs it)
+    inScope(newScope('chat', '!goto 0 -60 300'), () => void (r.pve as unknown as { walk(g: Goal): Promise<SkillResult> }).walk({ type: 'block', p: { x: 0, y: FEET, z: 300 } }));
+    await waitFor(() => r.added.find((p): p is FlyProcess => p instanceof FlyProcess));
+    const i = r.said.findIndex((l) => l.startsWith('flying'));
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(r.tags[i]).toBe('normal');
+  });
+
+  it('a !fly from under a roof that crafted its rockets first says how many it crafted (it said nothing of them)', async () => {
+    const r = comeRig({
+      tunnel: true,
+      slots: [item('firework_rocket', 2), item('elytra', 1, 0)],
+      stocks: [
+        {
+          name: 'rockets',
+          needed: () => false,
+          run: () => Promise.resolve(),
+          craftFor: () => {
+            r.slots[0] = item('firework_rocket', 26);
+            return Promise.resolve(24);
+          },
+        },
+      ],
+    });
+    const out: string[] = [];
+    r.cmds.get('fly')!.run({ args: ['0', String(FEET), '300'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} });
+    await waitFor(() => (out.some((l) => l.includes('takeoff site')) ? true : undefined));
+    expect(out.find((l) => l.includes('takeoff site'))).toMatch(/: walking to a takeoff site for .+ \(crafted 24 rockets from the paper and gunpowder I carry\)$/);
   });
 });
 

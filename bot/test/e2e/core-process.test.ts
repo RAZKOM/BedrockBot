@@ -199,7 +199,7 @@ describe.skipIf(!E2E)('core: process manager', () => {
     const status = await b.reply((s) => s.startsWith('status:'), n);
     const stackLine = await b.reply((s) => s.startsWith('processes:'), n);
     expect(status).toContain(`behaviour walking to ${g1.x} ${g1.y} ${g1.z}`);
-    const m = /\[active\] walking to (-?\d+) (-?\d+) (-?\d+), (\d+) blocks left, eta (\d+) s/.exec(stackLine);
+    const m = /\[active\] walking to (-?\d+) (-?\d+) (-?\d+), (\d+) blocks of walk left, eta (\d+) s/.exec(stackLine);
     expect(m, stackLine).not.toBeNull();
     const etaS = Number(m![5]);
     const left = Number(m![4]);
@@ -236,7 +236,7 @@ describe.skipIf(!E2E)('core: process manager', () => {
     expect(hdist(p2, p3)).toBeGreaterThan(3);
     n = b.said.length;
     await b.command('!stop');
-    expect(await b.reply((s) => s.startsWith('stopped'), n)).toMatch(new RegExp(`^stopped \\(was walking to ${g2.x} ${g2.y} ${g2.z}, \\d+ blocks left\\); idle; no chore or walk home for 5 min \\(new work or !resume ends the wait\\)$`));
+    expect(await b.reply((s) => s.startsWith('stopped'), n)).toMatch(new RegExp(`^stopped \\(was walking to ${g2.x} ${g2.y} ${g2.z}, \\d+ blocks of walk left\\); idle; no chore or walk home for 5 min \\(new work or !resume ends the wait\\)$`));
     // the stopped walk stays quiet (commands-nav.ts: `interrupted` is not reported; the !stop line named it)
     await sleep(700);
     expect(b.said.slice(n).filter((s) => s.startsWith('goto:'))).toEqual([]);

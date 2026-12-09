@@ -46,12 +46,18 @@ of landing first. In plain words: "fly to me", "fly home", "land".
 
 ## What you see
 
-- `flying (420 blocks; walking would be ~1 min)`: an automatic flight starts.
+- `flying (420 blocks; walking would be ~1 min)`: an automatic flight starts (at the same level as the trip's
+  `walking to ...`, so whoever saw the walk sees the flight too).
 - `flying 980 blocks to 23 blocks from home, then walking`: the goal is no place to land; it lands near and walks.
 - `flying to home (300 blocks, about 20 s, then walking 5 blocks; elytra 410/432 (on), 30 rockets (12 in the hotbar),
   box 64)`: a `!fly` starts.
 - `walking 27 blocks to take off from X Y Z, then flying (420 blocks; walking would be ~1 min)`: no takeoff where it
-  is; it walks to a better spot first.
+  is; it walks to a better spot first. A `!fly` from under a roof says `no open sky here (...): walking to a takeoff
+  site for <goal>`, with `(crafted 24 rockets from the paper and gunpowder I carry)` when it crafted them first.
+  Between the walk and the flight no chore (mending, the chests) takes the bot.
+- Under Slow Falling the way down from the climb's top is slow (it sinks about 0.6 blocks a second): `!fly` says the
+  time with it (`about 58 s under Slow Falling`), and a short automatic trip that a walk does sooner walks and says
+  `not flying: a flight would save no time (under Slow Falling its way down is slow)`.
 - `flying on to <goal> (N blocks)`: a new command taken over in the air. In the last 15 blocks of a landing:
   `fly: too close to the landing to turn now; landing first, then going to <goal>`.
 - The end: `landed at x y z, 0.0 from the aim (home); 4 rockets, 0 go-arounds, 50 s`, then `walked to <goal>` or
@@ -59,8 +65,9 @@ of landing first. In plain words: "fly to me", "fly home", "land".
 - `fly: missed <goal> after N go-arounds; landed at x y z, N blocks from it; ...`: it came down off its spot. The log
   line `flight: ended (landed_off)` says why; `over the model's top` or `under the model's top` in it means a block the
   bot's map does not describe (a fence, a slab, an eave). Report that line whole.
-- `fireworks low: 9 rockets left and the box is empty; give me more (drop them or !bring fireworks_rocket 64)`: said
-  once when the rockets run low.
+- `fireworks low: 9 rockets left and the box is empty; give me more (drop them or !bring firework_rocket 64)`: said
+  once when the rockets run low; not when another line of the trip already said the rockets (the warning of a `!fly` on
+  fewer than its need, the walk after a landing out of rockets): a trip says its rockets once.
 
 `!fly status` gives two lines:
 
@@ -174,8 +181,10 @@ side with a 3-high ceiling, a hole) up to 32 blocks to the open sky (`flyRoute`)
 
 - `!fly <x y z>` lands on that block when the block is a good landing; `!fly home`, `!fly <waypoint>`, `!fly <player>`,
   `!goto` and `!come` land on the nearest good spot within `flyLandSearch` (48) blocks that has a walking path, and walk
-  the rest. The log says `fly: landing 5 blocks from home (under the overhang), then walking`. At the end:
-  `walked to <goal>`, or `fly: landed, but the walk to <goal> failed (...)`.
+  the rest. The log says `fly: landing 5 blocks from home (under the overhang), then walking` (`landing by home` when
+  it is less than a block). At the end: `walked to <goal>`, or `fly: landed, but the walk to <goal> failed (...)`; a
+  `!fly` whose walk in failed leaves one away note, `job fly failed`, under the command you typed. A goal on a slab, a
+  carpet or an enchanting table is walked onto, the trip in by the underground ways (`flyCave` on) too.
 - It lands only on dry ground: never in water, on lava, cactus, magma, fire, a portal, berry bushes, powder snow, a
   wither rose, dripstone, a lily pad or scaffolding; never on a fence, a wall, a pane or a post; with `flyLandOver` on,
   never on a roof or a pillar top as an emergency landing.
@@ -205,7 +214,8 @@ side with a 3-high ceiling, a hole) up to 32 blocks to the open sky (`flyRoute`)
   `the landing lies under a roof 22 over its floor, ... no flight comes down onto it (a landing needs the open sky over
   it, or a way in from the side)`. Turn `flyWayDown` on, or set a waypoint outside under the open sky.
 - **Mobs** (`flyLandMobs`): no spot within 12 blocks of a creeper; spots near other hostiles cost a little; a creeper
-  that walks under the landing in the last seconds sends the bot around to a spot clear of it; and it strikes mobs in
+  that walks under the landing in the last seconds sends the bot around to a spot clear of it (`fly: the landing moved
+  (a hostile by the first spot): landing 22 blocks from <goal>, then walking`); and it strikes mobs in
   reach on the way down (with a sword or other blade in hand). Log: `flight: landing look: a creeper 4.0 from the
   touchdown, ...: the landing moved to ...`.
 - **Water**: after a landing in water, or any walk that ends with the head under water, the bot swims straight up and
