@@ -601,7 +601,7 @@ The health rule, `pveFloor` in tasks/pve.ts, in order:
 | eat | every mob 8 or more away, food below 20, something to eat; with no blade in the hotbar also no ranged mob within 16 (an archer or a witch hits from 8 to 15) |
 | back off | the flight on foot with the reflex striking behind it; with no blade a witch within 16 starts one below 14 health |
 | elytra flee | setting `fleeFly` (off), where a takeoff can be made (the elytra and 3 loose rockets, the column over the body open 8 up, the overworld; "The elytra flee"). With no blade in the hotbar: at every flee trigger, before the flight on foot, and below 14 health with an archer or a witch in sight. With a blade: from 6 health down, and once running has failed (caught or cornered within 20 s) or the health is critical (4 or less with a melee mob within 3, or 8 or less with a hit in the last 3 s, or with `sealIn` on and the shell possible 14 or less with a hit in the last 3 s and 3 shooters in sight). A real flight: jump, wings, a rocket, 96 blocks away from the hostiles (home when that is 48 to 400 blocks off and clear), landing with the look at hostile mobs; at most once in 30 s |
-| seal in | as the elytra flee, when it cannot go; at night with no blade, at the first hit with an archer or a witch in sight (`bareNight`, "The seal-in"); setting `sealIn` (off); at most once in 30 s |
+| seal in | as the elytra flee, when it cannot go; before a run has failed where the shell is the better move (`shellFirst`, "The seal-in": no blade and hit with an archer or a witch in sight, at night at any health and by day under 14; no sprint left and low with a melee mob within 6); from a dodge as from a run; setting `sealIn` (off); at most once in 30 s |
 | defend | none of the above: guard defends in place |
 
 #### The seal-in
@@ -610,11 +610,53 @@ The health rule, `pveFloor` in tasks/pve.ts, in order:
 stone and its kinds, planks; never a block that falls, burns, is worth keeping or does something): the four cells round the
 feet, the four round the head, a support beside the roof in the open and the one over the head, the side facing the nearest
 mob first. Without them, on dirt or grass, the dig-in: the 3 cells under the feet straight down (each dirt-like, the walls
-and the floor under them solid: no cave, no liquid), then the first cell dug roofed with the dirt it gave. Then it eats and
-waits until 18 health (5 min at most) and opens the side away from the mobs (a dig-in: its roof; the walk out is the next
-goto's). Out of the cell: only at full health (`SEAL_LEAVE_HEALTH` 20) and with no threat within 16 or at day, else at the
-5-minute limit. Log lines `floor: seal in (...)`, `seal: dug in 3 deep, 1 block(s) placed`, `floor: sealed in (...)`,
-`floor: opening the shell (...)`.
+and the floor under them solid: no cave, no liquid), then the first cell dug roofed with the dirt it gave. Then it eats,
+heals and watches, and opens once the threat is gone (below); out, it takes the shell down. Log lines `floor: seal in
+(...)`, `seal: dug in 3 deep, 1 block(s) placed`, `floor: sealed in (...)`, `floor: opening the shell (clear, health 14.0,
+after 41 s)`, `floor: out of the shell (clear): 10 block(s) picked up, 0 left`.
+
+The shell is a technique the bot chooses (Track M13, decision 0079 decisions 75 to 78), with `sealIn` on and the shell
+possible where the body stands:
+
+- **When.** The floors ask for it when running has failed or the health is critical (as the elytra flee, when that
+  cannot go), and before any run where a run is the worse move (`shellFirst`, any time of day, with or without a blade):
+  no blade carried with an archer or a witch in sight within 16 and a hit in the last 3 s, at night at any health
+  (Track M12's bare night) and by day under `FLY_SHOOTER_HEALTH` (14); and the food at 6 or under (no sprint) below
+  `fleeHealth` with a melee mob within 6 (they keep up with a walk). The elytra flee still comes first where it can go.
+  The dodge asks too (a dodge is a run across the line of fire): before, it never sealed while dodging.
+- **Inside: the watch.** `shellWatch`: a live hostile within `SHELL_WATCH` (16, level) and 8 up or down, or within
+  `SHELL_WATCH_SHOOTER` (24) when it hurts from afar (an archer, a witch, a blaze: `RANGED_TYPES`) or targets the bot.
+  It eats as before. A hit in the last 1.5 s through a cell that came open (a blast, a block a mob stood in) with a
+  hostile in the watch builds the shell again (`SHELL_REPAIRS`, 2 at most; not a dig-in).
+- **Out** (`shellExit`): with the watch clear for `SHELL_CLEAR_MS` (2 s): at once when a player is within 16 (someone
+  came and the mobs are dead: the rescue), else once the health is at the carry-on mark (`fleeHealth` + `FLEE_RECOVER`,
+  14 by default), else at once when nothing would heal it in there (no food to eat and the food under 18: no
+  regeneration). With a hostile in the watch: never below the mark; at the mark after `SHELL_HOLD_MAX_MS` (10 min) the
+  side away from it opens and the rest stays up. Never by the clock: the night shell of Track M12 stayed shut until day
+  (`NIGHT_SEAL_MAX_MS`), and a player who killed the mobs round it found it waiting there.
+- **The take-down.** Out with the watch clear, the cells the shell placed (every try's, not the column under the feet)
+  that still hold a shell block are dug nearest first, each with `requireHarvest` (no stone broken by hand for nothing:
+  cobblestone with no pickaxe stays), and stopped as soon as a hostile is in the watch; the drops are picked up within 3
+  (`collectShell`, the shell's kinds only). The doorway (the side or a dig-in's roof) is dug whatever the tool. Phase
+  `unseal` between the doorway and the end (the harness counts the bot out from there).
+- **Lines.** One line to the game (quiet, the `danger` topic) when the shell is up: `walled myself in at health 7 of 20
+  (too hungry to outrun them; a zombie 2 blocks off and 3 more): I come out once they are gone`; one when it is out: why,
+  how long, the health before and after, the blocks: `out of my shell after 41 s: the mobs are gone and a player is here;
+  health 7 -> 9 of 20; picked up 10 blocks` (`picked up 8 blocks, left 2 standing (a zombie 9 blocks off came)`, `left its 8
+  blocks standing (no tool of mine digs them up)`, `a zombie 2 blocks off still about after 10 min 0 s, with the health to carry
+  on; ...; the rest of the shell stays up`). Status: `walled in, waiting for the mobs to go (a witch 9 blocks off)`,
+  `walled in, healing to health 14 before I come out`, `taking my shell down`.
+- **A shell that did not go up is none.** A dig-in whose digging stopped (a dig timed out, the body left the hole) is
+  tried once more like an open surface shell, then the episode ends and the other floors act; a hole dug to its depth
+  with its roof open stays (only a shot from straight over it reaches in). While the shell's blocks are placed or dug the
+  reflex strikes with the hand as it is (no swap to the blade: `building`).
+- **Measured** (bds-gaunt, `gaunt-mobs` MOBS_RESCUE: the mobs round a shell removed, killed by iron golems, or removed
+  with a player brought beside it). Before, every shell opened at full health whatever happened round it: 38 to 62 s
+  after the last of four zombies was gone, and a bare night shell still shut 125 s after a player had cleared the
+  skeletons and the witch. After: 2.6 to 4.4 s after the mobs with a player there, 12 to 20 s without one from 7 health
+  (the health to 14; 34 to 70 s from 1), the blocks picked up with a pickaxe; with cobblestone and no pickaxe the
+  doorway by hand adds about 20 s. A stone-kit dig-in under four skeletons and a witch: 3 deaths of 3 before, 0 after.
+  The numbers: decision 0079 "Measured: Track M13".
 
 - **The dig-in falls in**: a body standing on the edge of the first dug cell never fell in while the centring sneaked (a
   sneaking body does not walk off an edge). The centring walks (no sneak) when it is to fall into the hole, it tries 3 times,
@@ -629,13 +671,12 @@ goto's). Out of the cell: only at full health (`SEAL_LEAVE_HEALTH` 20) and with 
 - **Under 3 shooters or more** (archers or a witch, in sight within 16) with the shell possible, critical (the seal) comes at
   14 health with a hit in the last 3 s instead of 8: 10 blocks take about 2 s, and runs sealed at 7, 3 and 2 health before.
   Only with `sealIn` on: with it off nothing changes.
-- **The bare night** (`bareNight`, Track M12): at night (time of day 12 000 to 23 000), with no sword or axe carried, an
-  archer or a witch in sight within 16 and the shell possible, a hit in the last 3 s is critical at any health: the shell goes
-  up at the first hit instead of after a run has failed, and it stays shut until day (`NIGHT_SEAL_MAX_MS`, 10 min at most)
-  instead of opening at full health with no mob within 16. A bare hand does not end what shoots it, a run does not get out
-  of a witch's reach for long (she follows), and she throws only at what she sees. Only with `sealIn` on. Line:
-  `floor: seal in (health 14.0 while running, no blade at night with a shooter in sight)` (or `floor: seal in (health 14.0,
-  witch at 9.6)` when it comes before any run).
+- **The bare night** (Track M12, now a case of `shellFirst`): at night (time of day 12 000 to 23 000), with no sword or
+  axe carried, an archer or a witch in sight within 16 and the shell possible, a hit in the last 3 s is critical at any
+  health: the shell goes up at the first hit instead of after a run has failed. A bare hand does not end what shoots it, a
+  run does not get out of a witch's reach for long (she follows), and she throws only at what she sees. It opens by the
+  watch like any shell (a witch within 24 keeps it shut). Line: `floor: seal in (health 14.0 while running, shot at night
+  with no sword)` (or `floor: seal in (health 14.0, witch at 9.6; shot at night with no sword)` before any run).
 
 #### The witch, by kit
 
@@ -978,8 +1019,11 @@ spider once. The numbers: decision 0079 "Measured: the dodge on real ground" and
 
 The idle nights with no blade (Track M12, 15 nights a side on the flat gauntlet): with `sealIn` off 5 deaths (a witch's
 potions twice, arrows, melee mobs), each at the end of a run at low health; with it on none, the shell up in 3 of the 15
-(once a melee mob at 7 health, twice `bareNight` at 16 and 19 health, shut until dawn). The floor at night for a bare hand
-is out of sight, not a run; `sealIn` stays off until it has been run on real ground (decision 0079 decision 74).
+(once a melee mob at 7 health, twice `bareNight` at 16 and 19 health, shut until dawn). The floor at night for a bare
+hand is out of sight, not a run; `sealIn` stays off until it has been run on real ground (decision 0079 decision 74).
+With the shell's exit by the watch (Track M13, 6 more nights a side): off 2 deaths (an enderman, a witch), on none; the
+two night shells held to the night's end because hostiles stayed in their watch; a shell whose mobs were killed opened
+at once with a player there, at 14 health without one.
 
 ## The elytra flee
 

@@ -86,6 +86,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
     const task = d.task as typeof d.task | undefined;
     // the kit is built by registerSurvivalCommands after this registration: look it up when needed
     if (task) p.kit = () => survivalKitOf(task);
+    p.tell = (line) => d.chat.say(line, { level: 'quiet', topic: 'danger' }); // Track M13: the shell's two lines (walled in, out again)
     // the elytra flee floor (setting fleeFly, default off): the flight's own entry point (commands-fly.ts
     // `flee`, registered after this: looked up when asked). Ready where a takeoff can be made: the elytra and the rockets
     // at hand, open sky over the body, no flight in the air

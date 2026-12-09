@@ -271,7 +271,7 @@ describe('Track M12: the bare night (no blade at night, shot by what it cannot r
     s.hit();
     expect(s.pve.critical(me)).toBe(false); // sealIn off (the default): as before (18 > 8)
     s.pve.settings.set('sealIn', true);
-    expect(s.pve.bareNight(me)).toBe(true);
+    expect(s.pve.shellFirst(me, true)).toBe('shot at night with no sword');
     expect(s.pve.critical(me)).toBe(true);
     s.clock.tod = 6_000;
     expect(s.pve.critical(me)).toBe(false); // day
@@ -295,23 +295,20 @@ describe('Track M12: the bare night (no blade at night, shot by what it cannot r
     u.pve.dispose();
   });
 
-  it('a shell put up for the bare night stays shut until day, past the full-health, no-mob exit and past 5 min', () => {
+  it('a shell put up for the bare night opens once nothing is in its watch, not at day (Track M13: never "until day")', () => {
     type Ep = Record<string, unknown>;
     interface Flee { ep: Ep | undefined; sealing: Promise<void> | undefined; sealStep(ep: Ep, t: number, now: number, me: Vec3): void; token: number }
-    for (const nightSeal of [true, false]) {
+    for (const witch of [false, true]) {
       const s = night(18_000, { health: 20 });
       s.pve.settings.set('sealIn', true);
+      if (witch) s.ents.set(7n, mob(7n, 'minecraft:witch', { x: 20.5, y: F, z: 0.5 })); // out of 16, in the watch (24)
       const f = s.pve.fleeProcess as unknown as Flee;
       const now = performance.now();
-      const ep: Ep = { phase: 'sealed', sealedAt: now - 400_000, night: nightSeal, bites: 0, start: { ...me }, startAt: now - 400_000 };
+      const ep: Ep = { phase: 'sealed', sealedAt: now - 60_000, bites: 0, start: { ...me }, startAt: now - 60_000 };
       f.ep = ep;
       f.sealStep(ep, f.token, now, me);
-      expect(f.sealing !== undefined).toBe(!nightSeal); // the plain shell opens (full health, no mob within 16, past 5 min)
-      if (nightSeal) {
-        s.clock.tod = 23_600; // day
-        f.sealStep(ep, f.token, now, me);
-        expect(f.sealing).toBeDefined();
-      }
+      f.sealStep(ep, f.token, now + 2001, me); // (2 s and a little: a sum less its start is not always 2000 in floating point)
+      expect(f.sealing !== undefined).toBe(!witch); // full health, nothing in the watch for 2 s: out at night
       s.pve.dispose();
     }
   });

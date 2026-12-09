@@ -9,7 +9,7 @@
 //
 // Kits (MOBS_KITS, default bare,live,kb2): `bare` no weapon, no armour, 8 bread; `live` the netherite set, a netherite sword,
 // a shield, 16 cooked beef, 32 cobblestone; `kb2` the live kit with Knockback II on the sword; `armour` the live kit with
-// no sword (a lost or broken blade). the early-game kits
+// no sword (a lost or broken blade); `blocks` bare with 32 cobblestone, `pick` that and a stone pickaxe. the early-game kits
 // (16 bread each, no elytra): `none` nothing else; `stone` a stone sword, pickaxe, axe and shovel, no armour, no shield;
 // `iron` an iron sword, the iron set, a shield, a stone pickaxe and shovel. `mats` the `none` kit with 4 cobblestone,
 // 2 sticks and 4 oak planks (a stone sword and its crafting table; PveRules craftBlade).
@@ -39,7 +39,7 @@ import { appendFileSync } from 'node:fs';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { flyControlOf } from '../../src/chat/commands-fly.ts';
 import { survivalKitOf } from '../../src/chat/commands-survival.ts';
-import { centre, E2E, FEET_Y, fill, gauntCmd, GAUNT_CONTAINER, prepareServer, privateArea, serverBuild, sleep, startGauntBot, teleport, uniqueName, until, type GauntBot, type HurtRecord } from './gaunt-truth.ts';
+import { centre, connectPlayer, E2E, FEET_Y, fill, gauntCmd, GAUNT_CONTAINER, prepareServer, privateArea, serverBuild, sleep, startGauntBot, teleport, uniqueName, until, type GauntBot, type HurtRecord } from './gaunt-truth.ts';
 import { blockDamage, cleanSpot, harnessDeaths } from './pve-truth.ts';
 import { accountLine, accountNight } from './mend-night.ts';
 
@@ -49,6 +49,18 @@ const MILK = Number(process.env.MOBS_MILK ?? '0') || 0;
 const CELL_FILTER = (process.env.MOBS_CELLS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const SECONDS = Number(process.env.MOBS_SECONDS ?? 60);
 const CLEAR_AT = process.env.MOBS_CLEAR_AT ? Number(process.env.MOBS_CLEAR_AT) : undefined; // the cell's mobs removed at this second (the seal-in's way out)
+/**
+ * MOBS_RESCUE=kill|golem|player[,...] (Track M13, the rescue): MOBS_RESCUE_AFTER seconds (default 15) after the seal-in
+ * is shut, the cell's mobs are taken: `kill` removes them (no drops), `golem` summons two iron golems 3 blocks off the
+ * shell to kill them, `player` brings a second player 4 blocks off the shell and removes them. A list is taken in turn,
+ * one a repeat. The row's `seal` gets when the rescue came, when the last mob was gone, when the bot was out, the health
+ * then, and the bot's chat lines of the run.
+ */
+const RESCUE = (process.env.MOBS_RESCUE ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const RESCUE_AFTER = Number(process.env.MOBS_RESCUE_AFTER ?? 15);
+/** MOBS_HEALTH / MOBS_FOOD (Track M13): each run starts at this health and food (the rescue: a low, hungry bot its mobs keep up with). */
+const START_HEALTH = process.env.MOBS_HEALTH !== undefined ? Number(process.env.MOBS_HEALTH) : undefined;
+const START_FOOD = process.env.MOBS_FOOD !== undefined ? Number(process.env.MOBS_FOOD) : undefined;
 const HARD = process.env.MOBS_HARD === '1';
 const NIGHT = process.env.MOBS_NIGHT === '1';
 /**
@@ -120,7 +132,7 @@ const COVER_CLEAR = 10;
 /** MOBS_TERRAIN=doors: the room's half side (blocks from the spot to its walls). */
 const ROOM_HALF = 12;
 /** the bot's lines kept in a run's row (`lines`). */
-const LINE_RE = /^(flee|guard|floor|pve|home|shelter|craft|blade)\b/;
+const LINE_RE = /^(flee|guard|floor|pve|home|shelter|craft|blade|seal)\b|^dig .*: timeout/; // (seal, a dig's timeout: Track M13)
 let lineSink: ((msg: string) => void) | undefined;
 
 interface MobSpec {
@@ -245,7 +257,9 @@ interface CellResult {
   /** MOBS_TERRAIN=doors: every 5 s, the room's gates open and the mobs still inside it (`s:open N,inside M`). */
   doors?: string[];
   /** The seal-in, when it went up: seconds from the start to sealed and to out, the damage and health inside, the bites. */
-  seal?: { sealedS: number; outS: number | null; damageInside: number; healthIn: number; healthMax: number; bites: number; dugIn: boolean; build: { placed: number; open: number; reason?: string; tries: number } | null };
+  seal?: { sealedS: number; outS: number | null; damageInside: number; healthIn: number; healthMax: number; bites: number; dugIn: boolean; build: { placed: number; open: number; reason?: string; tries: number } | null; rescue?: string; rescueS?: number | null; goneS?: number | null; outAfterGoneS?: number | null; healthOut?: number | null };
+  /** the bot's chat lines in the run (the shell's lines: in, out). */
+  said?: string[];
 }
 
 const r1 = (v: number): number => Math.round(v * 10) / 10;
@@ -300,9 +314,10 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     }
     // `empty` nothing at all, not even food (a first day; the long case's hunger: the sprint stops under 6 food)
     if (kit === 'empty') return;
-    if (kit === 'bare' || kit === 'blocks') {
+    if (kit === 'bare' || kit === 'blocks' || kit === 'pick') {
       await t.give(b.name, 'bread', 8);
-      if (kit === 'blocks') await t.give(b.name, 'cobblestone', 32); // the seal-in's kit: bare with blocks for the shell
+      if (kit !== 'bare') await t.give(b.name, 'cobblestone', 32); // the seal-in's kit: bare with blocks for the shell
+      if (kit === 'pick') await t.give(b.name, 'stone_pickaxe', 1); // `pick`: and a pickaxe (the shell taken down and picked up)
       return;
     }
     // the early-game kits. `none` nothing but bread; `stone` a stone sword and stone tools, no armour, no shield;
@@ -478,8 +493,12 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     return c;
   }
 
-  async function runCell(b: GauntBot, kit: string, cell: Cell): Promise<CellResult> {
+  /** MOBS_RESCUE=player: the second player, connected once (kept far off between runs). */
+  let rescuer: Awaited<ReturnType<typeof connectPlayer>> | undefined;
+
+  async function runCell(b: GauntBot, kit: string, cell: Cell, rescue?: string): Promise<CellResult> {
     const c = await freshSpot(b);
+    const said0 = b.said.length;
     b.pve.setGuard({ on: true, radius: 16 });
     const deaths0 = b.built.respawn!.deaths;
     const reflex0 = reflexHits(b);
@@ -493,6 +512,12 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     // the mine cell lays its sand first (a 2-deep line of 12 east of the bot)
     if (cell.activity === 'mine') await fill(b, { x: c.x - 0.5 + 2, y: FEET_Y - 1, z: c.z - 0.5 }, { x: c.x - 0.5 + 13, y: FEET_Y - 1, z: c.z - 0.5 }, 'sand');
     if (cell.activity === 'eat') await b.truth.setFood(b.name, 6, 0);
+    if (START_FOOD !== undefined) await b.truth.setFood(b.name, START_FOOD, 0);
+    if (START_HEALTH !== undefined) {
+      const h = START_HEALTH;
+      await b.truth.setHealth(b.name, h);
+      await until(() => (Math.abs(b.pve.health() - h) < 0.1 ? true : undefined), 4_000, 'the start health').catch(() => undefined);
+    }
     if (cell.activity === 'landed') {
       // the bot drops in from 3 blocks up right as the mobs appear (the walk after a landing)
       await b.truth.tp(b.name, { x: c.x, y: FEET_Y + 3, z: c.z }, 0, 0);
@@ -581,7 +606,10 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     let died = false;
     // the seal-in: when the flee process's episode is sealed, and when it is over
     let sealed: { tick: number; s: number; hp: number; max: number; dugIn: boolean; bites: number; build?: { placed: number; open: number; reason?: string; tries: number } } | undefined;
-    let outAt: { tick: number; s: number } | undefined;
+    let outAt: { tick: number; s: number; hp: number } | undefined;
+    // MOBS_RESCUE: when the rescue came and when the last of the cell's mobs was gone after it
+    let rescueS: number | null = null;
+    let goneS: number | null = null;
     interface SealEp {
       phase?: string;
       dugIn?: boolean;
@@ -616,7 +644,21 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         if (ep?.phase === 'sealed') {
           sealed.max = Math.max(sealed.max, b.pve.health());
           sealed.bites = ep.bites ?? sealed.bites;
-        } else outAt = { tick: await b.truth.now(), s: r1((Date.now() - t0) / 1000) };
+        } else outAt = { tick: await b.truth.now(), s: r1((Date.now() - t0) / 1000), hp: r1(b.pve.health()) };
+      }
+      if (rescue && sealed && !outAt && rescueS === null && Date.now() - t0 >= (sealed.s + RESCUE_AFTER) * 1000) {
+        rescueS = r1((Date.now() - t0) / 1000);
+        const me = b.pve.position();
+        if (rescue === 'golem') {
+          for (const dx of [3, -3]) await b.truth.ok('summonx', ['iron_golem', (me.x + dx).toFixed(2), FEET_Y, me.z.toFixed(2), b.truth.runTag, '-']);
+        } else {
+          if (rescue === 'player') {
+            rescuer ??= await connectPlayer(uniqueName('GmbHelp'));
+            await b.truth.ok('tp', [rescuer.name, me.x + 4, FEET_Y, me.z, 0, 0]);
+            await sleep(500);
+          }
+          await b.truth.cleanup();
+        }
       }
       if (b.built.respawn!.deaths > deaths0) {
         died = true;
@@ -651,9 +693,11 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       }
       if (left.every((x) => x.valid === false || (x.health ?? 1) <= 0)) {
         clearS ??= r1((Date.now() - t0) / 1000);
+        if (rescueS !== null) goneS ??= r1((Date.now() - t0) / 1000);
         // sealed in: watch it come out; MOBS_POISON_WAIT: the witch's poison still on the bot takes the health on
         // down after the last mob died, so the run's lowest health is read until it ends (within MOBS_SECONDS)
-        if (!act && !(sealed && !outAt) && !(POISON_WAIT && poisoned(b)) && !(HOME_WAIT && wasOut && homeS === null)) break;
+        // (Track M13: and the shell's take-down after the way out, phase `unseal`, to its end and its line)
+        if (!act && !(sealed && !outAt) && fleeEp()?.phase !== 'unseal' && !(POISON_WAIT && poisoned(b)) && !(HOME_WAIT && wasOut && homeS === null)) break;
       }
       if (act && clearS !== null) {
         const done = await Promise.race([act, sleep(100).then(() => undefined)]);
@@ -756,10 +800,13 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
               bites: sealed.bites,
               dugIn: sealed.dugIn,
               build: sealed.build ?? null,
+              ...(rescue ? { rescue, rescueS, goneS, outAfterGoneS: outAt && goneS !== null ? r1(outAt.s - goneS) : null, healthOut: outAt?.hp ?? null } : {}),
             },
           }
         : {}),
+      ...(b.said.length > said0 ? { said: b.said.slice(said0, said0 + 12).map((s) => s.slice(0, 300)) } : {}),
     };
+    if (rescuer) await b.truth.ok('tp', [rescuer.name, c.x + 100, FEET_Y + 2, c.z + 100, 0, 0]).catch(() => undefined);
     // the elytra flee of this cell (asked, how it ended), and a flight still in the air brought down before the next
     const fly1 = fleeFlyCounts(b);
     const asked = (floorCounts(b).fly ?? 0) - (floors0.fly ?? 0);
@@ -783,7 +830,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
   }
 
   const fmtRow = (r: CellResult): string =>
-    `${r.label}${r.ab ? ` [${r.ab}]` : ''}${r.rep !== undefined && REPEAT > 1 ? ` #${r.rep + 1}` : ''} ${r.kit} ${r.cell}${r.hard ? ' (hard)' : ''}${r.time === 'noon' ? ' (day)' : ''}: ${r.harness ? `HARNESS FAILURE (${r.harness}), not counted; ` : ''}${r.died ? `DIED${r.deathCauses?.length ? ` (${r.deathCauses.join(', ')})` : ''}` : 'alive'} after ${r.seconds} s, damage ${r.damage} (${r.perMinute}/min, lowest ${r.minHealth}), hits ${Object.entries(r.hitsByType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, ${r.cleared ? `cleared in ${r.clearS} s` : `${r.left} left`}${r.poisonLeftS ? `, poisoned ${r.poisonLeftS} s more at the end (health ${r.endHealth})` : ''}${r.rushes ? `, rushes ${r.rushes}` : ''}${r.cures ? `, milk ${r.cures}` : ''}, reflex ${r.reflexHits}${r.potions ? `, potions ${r.potionsNear}/${r.potions} near (steps ${r.potionSteps})` : ''}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.endFromSpot !== undefined ? `, end ${r.endFromSpot} from the spot (at most ${r.maxFromSpot})${r.homeS != null ? `, home again at ${r.homeS} s` : ''}${r.lastHitS != null ? `, last hit at ${r.lastHitS} s` : ''}` : ''}${r.activity !== 'idle' ? `, ${r.activity}: ${r.activityDone}` : ''}${r.friendly ? `, FRIENDLY ${r.friendly}` : ''}${r.seal ? `, sealed at ${r.seal.sealedS} s${r.seal.dugIn ? ' (dug in)' : ''} health ${r.seal.healthIn} -> ${r.seal.healthMax}, ${r.seal.bites} bites, ${r.seal.damageInside} damage inside, ${r.seal.outS !== null ? `out at ${r.seal.outS} s` : 'still in'}` : ''}${r.fleeFly ? `, elytra flee asked ${r.fleeFly.asked} (${r.fleeFly.landed} landed, ${r.fleeFly.ended} ended otherwise, ${r.fleeFly.refused} refused), ${r.fleeFly.fromSpot} from the spot at the end${r.fleeFly.last ? `: ${r.fleeFly.last.slice(0, 160)}` : ''}` : ''}`;
+    `${r.label}${r.ab ? ` [${r.ab}]` : ''}${r.rep !== undefined && REPEAT > 1 ? ` #${r.rep + 1}` : ''} ${r.kit} ${r.cell}${r.hard ? ' (hard)' : ''}${r.time === 'noon' ? ' (day)' : ''}: ${r.harness ? `HARNESS FAILURE (${r.harness}), not counted; ` : ''}${r.died ? `DIED${r.deathCauses?.length ? ` (${r.deathCauses.join(', ')})` : ''}` : 'alive'} after ${r.seconds} s, damage ${r.damage} (${r.perMinute}/min, lowest ${r.minHealth}), hits ${Object.entries(r.hitsByType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, ${r.cleared ? `cleared in ${r.clearS} s` : `${r.left} left`}${r.poisonLeftS ? `, poisoned ${r.poisonLeftS} s more at the end (health ${r.endHealth})` : ''}${r.rushes ? `, rushes ${r.rushes}` : ''}${r.cures ? `, milk ${r.cures}` : ''}, reflex ${r.reflexHits}${r.potions ? `, potions ${r.potionsNear}/${r.potions} near (steps ${r.potionSteps})` : ''}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.endFromSpot !== undefined ? `, end ${r.endFromSpot} from the spot (at most ${r.maxFromSpot})${r.homeS != null ? `, home again at ${r.homeS} s` : ''}${r.lastHitS != null ? `, last hit at ${r.lastHitS} s` : ''}` : ''}${r.activity !== 'idle' ? `, ${r.activity}: ${r.activityDone}` : ''}${r.friendly ? `, FRIENDLY ${r.friendly}` : ''}${r.seal ? `, sealed at ${r.seal.sealedS} s${r.seal.dugIn ? ' (dug in)' : ''} health ${r.seal.healthIn} -> ${r.seal.healthMax}, ${r.seal.bites} bites, ${r.seal.damageInside} damage inside, ${r.seal.outS !== null ? `out at ${r.seal.outS} s` : 'still in'}${r.seal.rescue ? `, rescue ${r.seal.rescue} at ${r.seal.rescueS ?? '-'} s, the last mob gone at ${r.seal.goneS ?? '-'} s, out ${r.seal.outAfterGoneS ?? '-'} s after it at health ${r.seal.healthOut ?? '-'}` : ''}` : ''}${r.fleeFly ? `, elytra flee asked ${r.fleeFly.asked} (${r.fleeFly.landed} landed, ${r.fleeFly.ended} ended otherwise, ${r.fleeFly.refused} refused), ${r.fleeFly.fromSpot} from the spot at the end${r.fleeFly.last ? `: ${r.fleeFly.last.slice(0, 160)}` : ''}` : ''}`;
 
   beforeAll(async () => {
     await prepareServer({ time: TIME });
@@ -810,6 +857,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       bot.pve.stop();
       await bot.truth.cleanup().catch(() => undefined);
       await bot.stop();
+      await rescuer?.close().catch(() => undefined);
     }
     console.log(`gauntlet:\n  ${results.map(fmtRow).join('\n  ')}`);
     console.log(`gauntlet harness failures: ${harnessRuns.length}${harnessRuns.length ? `\n  ${harnessRuns.map(fmtRow).join('\n  ')}` : ''}`);
@@ -828,7 +876,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
           // a run the harness spoiled (a death no mob caused, damage from blocks) is written apart and run again
           for (let tries = 0; ; tries++) {
             await setKit(b, kit);
-            const r = await runCell(b, kit, cell);
+            const r = await runCell(b, kit, cell, RESCUE.length ? RESCUE[Math.floor(rep / sides) % RESCUE.length] : undefined);
             if (side) r.ab = `${AB ?? AB_RULE}=${side}`;
             if (REPEAT > 1) r.rep = Math.floor(rep / sides);
             console.log(fmtRow(r));
@@ -907,8 +955,21 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
             if (ring.length > 400) ring.shift();
           })
         : () => undefined;
+      // Track M13: the time the night's shells held the bot shut, and how many went up
+      let shutMs = 0;
+      let shells = 0;
+      let wasShut = false;
+      let lastPoll = Date.now();
       for (;;) {
         await sleep(2000);
+        {
+          const ph = (b.task.processes?.find('flee')[0] as unknown as { ep?: { phase?: string } } | undefined)?.ep?.phase;
+          const shut = ph === 'sealed';
+          if (shut) shutMs += Date.now() - lastPoll;
+          if (shut && !wasShut) shells++;
+          wasShut = shut;
+          lastPoll = Date.now();
+        }
         if (TRACE && b.built.respawn!.deaths > deathsSeen) {
           deathsSeen = b.built.respawn!.deaths;
           const ev = (await b.truth.hurtlog(since)).events.filter((h) => h.victimName === b.name);
@@ -962,8 +1023,10 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       const floorLines = timed;
       const sealLines = floorLines.filter((l) => / (floor: (seal in|sealed in|opening|the shell)|seal: |night shell)/.test(l));
       const sealPart = sealLines.length ? `, seal: ${sealLines.length} line(s)` : '';
-      console.log(`${line}${sealPart}`);
-      if (OUT) appendFileSync(OUT, `${JSON.stringify({ label: LABEL, night: kit, ...(side ? { ab: `${AB ?? AB_RULE}=${side}` } : {}), line: `${line}${sealPart}`, deaths: b.built.respawn!.deaths - deaths0, damage: r1(mine.reduce((s, h) => s + h.damage, 0)), lowest: r1(minHealth), byType, causes: mine.reduce<Record<string, number>>((m, h) => ((m[h.cause] = r1((m[h.cause] ?? 0) + h.damage)), m), {}), killedBy: mine.filter((h) => (h.healthAfter ?? 1) <= 0).map((h) => (h.damagerType ?? h.cause).replace('minecraft:', '')), floorLines })}\n`, 'utf8');
+      const shutPart = shells ? `, shut in ${shells}x for ${r1(shutMs / 1000)} s` : '';
+      const nightSaid = b.said.slice(said0).filter((s2) => /shell|walled|wall myself|out of/.test(s2)).slice(0, 20).map((s2) => s2.slice(0, 300));
+      console.log(`${line}${sealPart}${shutPart}`);
+      if (OUT) appendFileSync(OUT, `${JSON.stringify({ label: LABEL, night: kit, ...(side ? { ab: `${AB ?? AB_RULE}=${side}` } : {}), shells, shutS: r1(shutMs / 1000), said: nightSaid, line: `${line}${sealPart}${shutPart}`, deaths: b.built.respawn!.deaths - deaths0, damage: r1(mine.reduce((s, h) => s + h.damage, 0)), lowest: r1(minHealth), byType, causes: mine.reduce<Record<string, number>>((m, h) => ((m[h.cause] = r1((m[h.cause] ?? 0) + h.damage)), m), {}), killedBy: mine.filter((h) => (h.healthAfter ?? 1) <= 0).map((h) => (h.damagerType ?? h.cause).replace('minecraft:', '')), floorLines })}\n`, 'utf8');
       b.pve.setGuard({ on: false });
       b.pve.stop();
       await b.truth.clearAround(c, 96);

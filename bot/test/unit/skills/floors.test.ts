@@ -406,6 +406,8 @@ describe('the per-mob rules (PveController)', () => {
     src.emit('start_game', { entity_id: -42n });
     src.emit('set_health', { health: 12 });
     for (const [i, dx, dz] of [[7n, 10, 0], [8n, -10, 0], [9n, 0, 10]] as const) ents.set(i, mob(i, 'minecraft:skeleton', { x: 0.5 + dx, y: -60, z: 0.5 + dz }));
+    // a blade: with none, one shooter's hit under 14 is a shell case of its own (Track M13, m13-shell.test.ts)
+    inventory.setItem(0, 1, stack('iron_sword', 1));
     (pve as unknown as { recentHits: { damage: number; at: number }[] }).recentHits.push({ damage: 4, at: performance.now() });
     const me = { x: 0.5, y: -60, z: 0.5 };
     expect(pve.shootersWithin(me, 16)).toBe(3);
