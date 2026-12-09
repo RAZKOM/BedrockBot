@@ -13,7 +13,7 @@
 // on at the same step. Progress (progress.ts) is marked as cells are done.
 import { silentLogger, type Logger } from '../../log.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
-import { planDrain, PlanError, type Plan, type PlanOptions, type Skip } from './plan.ts';
+import { cellFill, planDrain, PlanError, type Plan, type PlanOptions, type Skip } from './plan.ts';
 import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type NoWayWalks, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
 import { isLiquid, type Area, type BlockLike, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
@@ -348,7 +348,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks', 'idleColumns', 'boundedFails', 'detourClimbs', 'stuckStops', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -895,6 +895,15 @@ export class BuildJob implements BuildWork {
           sec.cells -= n;
           sec.there = n;
         }
+      }
+      // Track B34 (decision 0160 addendum 5): nor in the bill or the sections' items, the cells holding another block that
+      // the plan leaves as they are (plan.ts cellFill, the plan's own rule; they stay in the sections' cells: the total).
+      // A resume of a box with 6 such cells billed `8 cobblestone, 3 oak_planks` for 5 cells that needed 3 and 2, and
+      // refused with 4 and 2 carried. (Not a map art's: its pixel rounds dig a wrong top and place it.)
+      if (!spec.map) {
+        const thereAt = new Set(there.map((b) => key(b.pos)));
+        const ours = new Set([...(d.progress?.scaffoldCells() ?? []), ...(o.leftovers ?? [])].map(key));
+        placed.push(...BuildJob.leftHeld(spec.places.filter((p) => !done(p.pos) && !thereAt.has(key(p.pos))), d.world, ours));
       }
       // Track B17 (decision 0146): nor in the sections' items (a round before a section is planned asks its items: on a
       // resume it asked again for the cells done before)
@@ -3118,6 +3127,23 @@ export class BuildJob implements BuildWork {
   }
 
   /** The blocks of `blocks` whose cell holds them already, with the states a placement gives and every cell they fill. */
+  /**
+   * Track B34 (decision 0160 addendum 5): of `blocks`, those whose cell holds another block the plan leaves as it is
+   * (plan.ts cellFill `high` or `other`): never billed. Not a cell not loaded or not known (billed: nothing says it is
+   * held), nor one holding a scaffold block of the build (`ours`: dug, then placed).
+   */
+  static leftHeld(blocks: readonly BuildBlock[], world: BlockReader, ours: ReadonlySet<string>): BuildBlock[] {
+    const out: BuildBlock[] = [];
+    for (const r of resolveBlocks(blocks).cells) {
+      if (ours.has(key(r.block.pos))) continue;
+      const w = world.blockAt(r.block.pos);
+      if (!w || w.name === 'unknown') continue;
+      const f = cellFill(r.placement, w);
+      if (f === 'high' || f === 'other') out.push(r.block);
+    }
+    return out;
+  }
+
   static inPlace(blocks: readonly BuildBlock[], world: BlockReader): BuildBlock[] {
     const out: BuildBlock[] = [];
     for (const r of resolveBlocks(blocks).cells) {

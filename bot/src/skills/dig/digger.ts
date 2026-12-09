@@ -426,7 +426,7 @@ export class Digger {
         const ticks = Number(this.loop.state.tick - job.startTick);
         const ms = performance.now() - job.startedAt;
         this.lastBreakTick = this.loop.state.tick;
-        this.log.info(`dig ${fmt(p)}: ${job.original} -> ${after.name} after ${ticks} ticks (expected ${expected}, slot ${slot} ${item ?? 'hand'})`);
+        this.log.info(`dig ${fmt(p)}: ${job.original} -> ${after.name} after ${ticks} ticks (expected ${expected}, slot ${slot} ${item ?? 'hand'}${item && !toolOf(item) ? ' (no tool: as the hand)' : ''})`); // (Track B34: a block held is no tool)
         // Release the button: BDS keeps mining the position until abort_break (stop_break and
         // predict_break do not end it), so a block placed there later would break at once.
         this.complete(job, { ok: true, ...job.result, ticks, ms }, 'abort_break');

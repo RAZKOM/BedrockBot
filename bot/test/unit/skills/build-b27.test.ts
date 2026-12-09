@@ -466,10 +466,10 @@ describe('Track B27: a place stand only a long walk reaches is climbed to', () =
     expect(stats.detourClimbs).toBeUndefined();
   });
 
-  it('from the ground beside the build (not on it): the walk of any length at once, as before (decisions 0136, 0138)', async () => {
+  it('from the ground beside the build (not on it): the short way, then the walk of any length, no climb (decisions 0136, 0138; Track B34)', async () => {
     const { res, seen, stats } = await run((o) => o.maxWay === undefined, true, false);
     expect(res).toBe(true);
-    expect(seen).toEqual(['walk']);
+    expect(seen).toEqual(['walk bounded', 'walk']);
     expect(stats.detourClimbs).toBeUndefined();
   });
 
@@ -492,10 +492,10 @@ describe('Track B27: a place stand only a long walk reaches is climbed to', () =
     expect(told.every((t) => t === true)).toBe(true);
   });
 
-  it('a plain run (nobody digs what a climb leaves at the end): the walk of any length at once, as before', async () => {
+  it('a plain run (nobody digs what a climb leaves at the end): the short way, then the walk of any length, no climb (Track B34)', async () => {
     const { res, seen, stats } = await run((o) => o.maxWay === undefined, true, true, false);
     expect(res).toBe(true);
-    expect(seen).toEqual(['walk']);
+    expect(seen).toEqual(['walk bounded', 'walk']);
     expect(stats.detourClimbs).toBeUndefined();
   });
 
@@ -544,7 +544,8 @@ describe('Track B27: walks that keep finding no way from one spot stop the build
     expect(job.stats.placed).toBe(0);
     expect(job.stats.skipped).toEqual([]);
     expect(job.stats.stuckStops).toBe(1);
-    expect(walks()).toBe(8);
+    // (Track B34: the 8 walks of any length, and before them a short way tried once from the spot by each plan's runner)
+    expect(walks()).toBe(10);
   });
 
   it('walks the server kept moving back (`corrected`) count the same', async () => {
@@ -552,7 +553,7 @@ describe('Track B27: walks that keep finding no way from one spot stop the build
     const end = await job.run();
     expect(end).toMatchObject({ state: 'stopped', alert: true });
     expect(job.stats.skipped).toEqual([]);
-    expect(walks()).toBe(8);
+    expect(walks()).toBe(10); // (Track B34: 8 and the 2 short ways, as above)
   });
 
   it('a walk that gets somewhere starts the count again: the build goes on and is done', async () => {

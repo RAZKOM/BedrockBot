@@ -18,7 +18,10 @@
 //            by the console, and `!build resume`. Passes when the resume reads the build and goes on (before: `is done
 //            (nothing to resume)`), the 5 are placed again, the end line keeps the file's total (`102 / 105 placed`)
 //            and says the 3 (`3 cells hold another block (left as they are): ...`), blocksdiff shows only the 3, and a
-//            second resume answers done with the 3 said. With BUILD_ENDCHECK_BEFORE=1 it asserts the base's answer.
+//            second resume answers done with the 3 said. Track B34 (decision 0160 addendum 5): before the resume the
+//            bot carries exactly what the 5 cells need (3 cobblestone, 2 oak planks) and dirt for its scaffold, so the
+//            resume goes on only when its bill leaves the 3 held cells out. With BUILD_ENDCHECK_BEFORE=1 it asserts the
+//            base's answer (the resume refused: `need 3 more cobblestone`).
 //   BUILD_ENDCHECK=1        run it (with BDS_E2E=1)
 //   BUILD_ENDCHECK_ONLY     a regular expression of the cases to run (art|restart|box; restart needs art)
 //   BUILD_ENDCHECK_OUT      a file the summary lines are appended to
@@ -304,6 +307,11 @@ describe.skipIf(!RUN)('@bds build: the end check reads what it counts done, part
     say(`box: built (${first.s.toFixed(0)} s): ${first.end}; pillar blocks ${JSON.stringify(pillarKinds(logFrom))}`);
     expect(first.end).toMatch(new RegExp(`: done, ${cellsN} / ${cellsN} placed, 0 skipped`));
     await until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 120_000, 'the build over').catch(() => undefined);
+    // Track B34: exactly what the 5 cells need (3 cobblestone, 2 oak planks), the scaffold's dirt and the pickaxe: the
+    // bill of a resume that counted the 3 held cells asks 6 cobblestone and refuses
+    await b.truth.ok('clear', [b.name]);
+    for (const [k, n] of [['cobblestone', 3], ['oak_planks', 2], ['dirt', 62], ['stone_pickaxe', 1]] as const) await b.truth.ok('give', [b.name, k, n]);
+    await sleep(2000);
     // 5 cells to air (3 of the ring's bottom, 2 of the roof), 3 to stone (the ring, higher up)
     const gone = [cell(0, 0, 0), cell(1, 0, 0), cell(2, 0, 0), cell(1, 5, 1), cell(3, 5, 3)];
     const stone = [cell(0, 1, 4), cell(4, 2, 4), cell(2, 3, 0)];
@@ -321,9 +329,10 @@ describe.skipIf(!RUN)('@bds build: the end check reads what it counts done, part
     const stoneAt = new Set(stone.map(key));
     const diffOf = async (want: (c: Vec3) => string) => b.truth.blocksDiff(cell(0, 0, 0), cell(4, 5, 4), want);
     if (before) {
-      expect(resumed).toBe(`build: file ${box} at ${at.x} ${at.y} ${at.z} is done (nothing to resume)`);
-      const d = await diffOf((c) => kindAt(c.x - at.x, c.y - at.y, c.z - at.z) ?? '*');
-      say(`box: before: blocksdiff ${d.diffs} of ${d.count} against the file ${JSON.stringify(d.first.slice(0, 8))}`);
+      // (Track B34's base: the held cells billed, the resume refused)
+      const refused = await b.reply((x) => / need \d+ more cobblestone/.test(x), from, 60_000);
+      say(`box: before: ${refused}`);
+      expect(refused).toContain('need 3 more cobblestone');
       return;
     }
     expect(resumed).toMatch(new RegExp(`^resuming build file ${box} .*: ${cellsN - 8} of ${cellsN} done; 8 changed since, 5 air again \\(placed again\\): `));

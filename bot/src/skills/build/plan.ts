@@ -17,7 +17,7 @@
 // Cells already holding the wanted block count as done; cells holding another solid block are left
 // (`occupied`) by fill-type builds. The planner is synchronous; `planBuildAsync` yields to the event
 // loop between chunks so a big plan does not stall the bot's ticks.
-import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockReader } from './sim.ts';
+import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockLike, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
 import { doorHinge, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, resolveBlocks, sameBlock, statesMatch, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
 import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
@@ -912,6 +912,22 @@ const STEP_TRIES = 4;
 /** Track B9: a step search walks back over this many unreached stands at most. */
 const STEP_NODES = 20_000;
 
+/**
+ * Track B34: what a cell of the build holds for its placement, the plan's rule: `already` (its block, its states; a
+ * layered cell with as many layers as the file), `high` (a layered cell with more layers than the file: another block),
+ * `other` (another block the placement does not go into: occupied, left as it is) or `open` (placed, or topped up). A
+ * cell the plan leaves (`already`, `high`, `other`) is never billed (BuildJob's bill reads it the same way).
+ */
+export function cellFill(pl: Placement, w: BlockLike): 'already' | 'high' | 'other' | 'open' {
+  const lf = layerFill(pl, w);
+  if (lf?.fill === 'done' || (!lf && sameBlock(pl.name, w.name) && statesMatch(pl.final, w.states))) return 'already';
+  if (lf?.fill === 'high') return 'high';
+  // (Track B14: a source goes into a cell of flowing water too; a bubble column that is still plain water waits for the game)
+  // (Track B19, decision 0148: any other block goes into water or lava, a source or flowing: sim.ts placeInto)
+  if (lf?.fill !== 'low' && !(pl.water ? replaceable(w) || isWaterBlock(w) : placeInto(w))) return 'other';
+  return 'open';
+}
+
 /** Plan a build. Throws PlanError for a bad spec (too big, unsupported block). */
 export function planBuild(world: BlockReader, spec: BuildSpec, o: PlanOptions): Plan {
   const gen = planSteps(world, spec, o);
@@ -1200,20 +1216,20 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     }
     // Track B17 (decision 0146): a layered cell (snow layers, sea pickles, candles) of its own block counts by layer: as
     // many as the file is there already, more is another block (left, said), fewer is placed onto (topped up)
-    const lf = layerFill(pl, w);
-    if (lf?.fill === 'done' || (!lf && sameBlock(pl.name, w.name) && statesMatch(pl.final, w.states))) {
+    // (Track B34: the rule is cellFill, which a job's bill reads too)
+    const fill = cellFill(pl, w);
+    if (fill === 'already') {
       plan.already++;
       continue;
     }
-    if (lf?.fill === 'high') {
+    if (fill === 'high') {
       plan.occupied++;
       (plan.occupiedAt ??= []).push(b.pos); // Track B32
       plan.higher = (plan.higher ?? 0) + 1;
       continue;
     }
-    // (Track B14: a source goes into a cell of flowing water too; a bubble column that is still plain water waits for the game)
-    // (Track B19, decision 0148: any other block goes into water or lava, a source or flowing: sim.ts placeInto)
-    if (lf?.fill !== 'low' && !(pl.water ? replaceable(w) || isWaterBlock(w) : placeInto(w))) {
+    const lf = layerFill(pl, w);
+    if (fill === 'other') {
       if (o.ours?.has(key(b.pos))) plan.skipped.push({ pos: b.pos, reason: OURS_IN_IT });
       else {
         plan.occupied++;
