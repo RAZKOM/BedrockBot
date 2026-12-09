@@ -272,6 +272,16 @@ mineshaft whose top is near home, the line's cell was over the bot's head, so th
 out over its old spot and tried to fly home from there. Now the leg ends at the shaft's top; the next takeoff check
 finds home within `flyMin` and walks. Unit test: `test/unit/skills/open-sky-exit.test.ts`.
 
+### Out under the sky: one site, then longer legs
+
+Track FR4. A leg that ends under open sky where the takeoff is still refused (trees round a clearing, a slope in the
+climb) asks the takeoff-site search once from there (`walkOut`: `tripFly` with `site` for the first such leg; a site
+is walked to and flown from through `runAuto`, as a trip's first decision does), so the walk goes to one chosen site.
+The legs after it scan from half `flyRetryBlocks` on first, then the nearer cells (sites.ts `legScan`; under a roof the
+nearest first, as before). The case: from under a canopy the first leg reached the sky 33 blocks out, then eight legs
+of 4 blocks in 22 s, each a full set of takeoff sims, before the ninth took off. Unit test: `fly-fr4.test.ts` "W10";
+the moves are not measured on a world (no e2e of the canopy).
+
 ### Foliage
 
 The emergency / `roof` landing ground (`groundAt`) never takes a column whose top is leaves, azalea or vines. It takes

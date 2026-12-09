@@ -1150,3 +1150,13 @@ export function flightSeconds(distance: number): number {
 export function walkMinutes(distance: number): number {
   return (distance * 3.564) / 20 / 60;
 }
+
+/**
+ * Track FR4 (W1): the walk's time as a line says it: seconds under a minute (to 5 s, at least 5), whole minutes from
+ * one up (`walking would be ~0 min` was said of a 65-block walk).
+ */
+export function walkTimeSaid(distance: number): string {
+  const s = walkMinutes(distance) * 60;
+  if (s < 60) return `~${Math.max(5, Math.round(s / 5) * 5)} s`;
+  return `~${Math.round(s / 60)} min`;
+}

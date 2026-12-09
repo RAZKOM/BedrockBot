@@ -202,7 +202,7 @@ describe.skipIf(!E2E)('@bds fly: the flight kit rules (Track AU)', () => {
     await b.command(`!goto ${target.x} ${target.y} ${target.z}`);
     const flying = await b.reply((s) => s.startsWith('flying (') || s.startsWith('goto: '), from, 15_000);
     notes.push(`goto on: ${flying}`);
-    expect(flying).toMatch(/^flying \(300 blocks; walking would be ~1 min\)$/);
+    expect(flying).toMatch(/^flying \(300 blocks; walking would be ~55 s\)$/);
     const arrived = await b.reply((s) => s.startsWith('arrived at ') || s.startsWith('goto: '), from, 150_000);
     expect(arrived).toBe(`arrived at ${target.x} ${target.y} ${target.z}`);
     const g = await b.truth.glide(b.name);

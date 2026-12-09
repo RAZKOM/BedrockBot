@@ -523,3 +523,29 @@ with a full inventory, no cell for the box) have run on the test servers only.
   it was not seen.
 - `!goto` and `!come` with the box alone and no refill possible walk with the reason in the log only, as for any kit
   that is not ready.
+
+## Addendum: Track FR4 (2026-12-09), the trip around a flight
+
+From the Realm's round 9:
+
+- **No automatic eat during a takeoff or a glide.** An eat 13 ticks after `!fly` was asked held the hand through the
+  takeoff, and the first takeoff ended after 10 ticks and flew again. Now no automatic eat starts in the air, and from
+  a flight's preparation to its takeoff only an urgent one (food 10 or under, or health under 10: the walk's rule), for
+  which the takeoff waits (60 ticks at most). The choice: a hungry bot eats after the landing, since the bite and the
+  rockets need the same hand and a slot change cuts the bite; an urgent one eats first, since a flight of minutes at
+  low food loses health it may need at the landing.
+- **`!status` names the trip in the air.** The flight in the air is an auto process; it now names the process it holds
+  the body for (`Process.holdsFor`): `flying to <goal>: cruise, N blocks left, N rockets` and who asked, not `in the
+  air ... (by itself)`.
+- **The elytra that flies is said.** A better elytra put on at the takeoff's checks, after the flight's first line
+  named the one worn, is said: `fly: the elytra I wore (263/432) does not cover this trip: flying on another (432/432)`.
+- **The walk's time under a minute is in seconds** (`walking would be ~10 s`; it said `~0 min` of 65 blocks).
+- **Out under the sky, one takeoff site.** A walk out whose leg ends under open sky with the takeoff still refused asks
+  the takeoff-site search once from there and walks to the site in one go; the legs after it start from half
+  `flyRetryBlocks` (the Realm: eight 4-block legs in 22 s under a canopy, each with its takeoff sims).
+- **Looked at, not changed: the hilltop takeoff that hurt 2 of 3 times** (0.8 and 0.9, one tick after the first rocket,
+  heading 120 from a small platform; once none at the same spot and heading). The log's `heading 90: clear only by
+  steering 1 tick; heading 120: clear` is not the tell: the heading clear without steering already wins (glide.ts
+  `jumpTakeoff`), and 120 was that heading every time. In the climb after it the server held the body 0.65 to 0.85
+  higher than the model, in the hurt takeoff and the unhurt one alike. The cause needs the blocks round the spot or a recording
+  of that takeoff.

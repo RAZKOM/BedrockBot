@@ -416,15 +416,16 @@ export function statusNow(s: StatusSource): StatusNow {
   const a = pm?.active;
   const q = s.queue?.();
   const out: StatusNow = {};
-  if (a) {
-    const line = a.behaviour?.() ?? a.status().line;
-    out.doing = a.kind === 'auto' ? { line, byItself: true } : { line, by: startedBy(s.by?.(a), () => q?.running?.by) };
+  const owner = a?.holdsFor?.() ?? a; // Track FR4 (W2): the flight in the air is its trip's step
+  if (a && owner) {
+    const line = a !== owner ? owner.status().line : (a.behaviour?.() ?? a.status().line);
+    out.doing = owner.kind === 'auto' ? { line, byItself: true } : { line, by: startedBy(s.by?.(owner), () => q?.running?.by) };
   }
   if (pm?.paused) out.held = true;
   const waiting = q?.waiting ?? [];
   if (waiting.length) out.next = { what: waiting[0]!.command, more: waiting.length - 1 };
   else {
-    const paused = (pm?.stack() ?? []).filter((e) => e.kind === 'user' && e.state !== 'active');
+    const paused = (pm?.stack() ?? []).filter((e) => e.kind === 'user' && e.state !== 'active' && !(owner !== a && e.line === out.doing?.line));
     if (paused.length) out.next = { what: paused[0]!.line, more: paused.length - 1 };
   }
   out.health = s.health?.();
