@@ -19,7 +19,7 @@
 // for `goal` the walk arrives. The table is printed; FLY_YARD_OUT=<file> appends every row as a JSON line.
 // FLY_YARD_OLD=1: the flight as it was before the track (plan.ts LAND_SWITCH for the circle, `flyLandOver` off for the
 // nearest safe ground), measured and printed, nothing asserted.
-// FLY_YARD_RUNS=5 the runs a case (default 5), FLY_YARD_ONLY=goal,exact,mid picks cases. FLY_ROCKETS=crafted, FLY_KIT_BURN=1
+// FLY_YARD_RUNS=5 the runs a case (default 5), FLY_YARD_ONLY=goal,exact,mid picks cases. FLY_ROCKETS=crafted, FLY_KIT_BURN=0
 // as in fly-truth.ts. Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts), FLY_AREA, FLY_VERBOSE=1.
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

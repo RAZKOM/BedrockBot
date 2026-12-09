@@ -970,3 +970,79 @@ describe('fly: the takeoff`s health floor and the trip home from far away (decis
     expect(near.homes).toEqual(['respawn']);
   });
 });
+
+// Track FR5 (docs/dev/flight-kit.md "Part of a trip the elytra does not cover", "Rockets by need"; decisions 0107 and 0083
+// addenda): a trip past the elytra's range flies as far as it safely covers and walks the rest, said in one line; the
+// flight plans on the burn of the rockets it carries by default
+describe('fly: part of a trip the elytra does not cover, the burn of the rockets carried (Track FR5)', () => {
+  const waitFor = async <T>(f: () => T | undefined): Promise<T | undefined> => {
+    for (let i = 0; i < 400; i++) {
+      const v = f();
+      if (v !== undefined) return v;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    return undefined;
+  };
+  const flyOf = (r: { added: unknown[] }) => waitFor(() => r.added.find((p): p is FlyProcess => p instanceof FlyProcess));
+  const PART_LINE = /^flying (\d+) of the 3000 blocks to (.+) and walking the rest \((\d+) blocks; the elytra has 150 uses left, 30 kept for the landing: enough for about \1; about \d+ rockets of the 64 at hand and \d+ of the elytra's uses\)$/;
+
+  it('!fly 3000 blocks on an elytra with 150 uses: flown to a stop on the straight way (it was refused: `not flying (walk: !goto)`), the split said in one line', async () => {
+    const r = comeRig({ slots: [item('firework_rocket', 64), item('elytra', 1, 432 - 150)] });
+    const out: string[] = [];
+    r.cmds.get('fly')!.run({ args: ['0', String(FEET), '3000'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} });
+    const fly = await flyOf(r);
+    expect(out.find((l) => l.includes('not flying'))).toBeUndefined();
+    expect(fly).toBeDefined();
+    // the stop: on the straight way, as far as the elytra covers with its landing and cruise asked again (1 714 at most)
+    expect(fly!.target.x).toBeCloseTo(0.5, 5);
+    expect(fly!.target.z).toBeGreaterThan(800);
+    expect(fly!.target.z).toBeLessThanOrEqual(1714.5);
+    expect(fly!.target.label).toBe(`a stop on the way to 0 ${FEET} 3000`);
+    const line = r.said.find((l) => l.startsWith('flying '));
+    expect(line, String(r.said)).toMatch(PART_LINE);
+    const m = PART_LINE.exec(line!)!;
+    expect(Number(m[1]) + Number(m[3])).toBe(3000);
+    expect(Math.abs(Number(m[1]) - (fly!.target.z - 0.5))).toBeLessThanOrEqual(1);
+  });
+
+  it('!goto (the trip home) the same: flown in part, not walked whole; the elytra covering the whole trip flies it whole as before', async () => {
+    const r = comeRig({ home: { x: 0, y: FEET, z: 3000 }, slots: [item('firework_rocket', 64), item('elytra', 1, 432 - 150)] });
+    void r.pve.returnHome('dawn');
+    const fly = await flyOf(r);
+    expect(fly).toBeDefined();
+    expect(r.homes).toEqual([]); // not walked
+    expect(fly!.target.z).toBeGreaterThan(800);
+    expect(fly!.target.z).toBeLessThan(1715);
+    expect(r.said.filter((l) => l.includes('not flying'))).toEqual([]);
+    const whole = comeRig({ home: { x: 0, y: FEET, z: 3000 } });
+    void whole.pve.returnHome('dawn');
+    expect((await flyOf(whole))!.target).toMatchObject({ x: 0.5, z: 3000.5, label: 'home' });
+  });
+
+  it('no part worth a flight (30 uses over the limit): refused and walked as before; a part that leaves more than walkMax to walk after a respawn: not flown', async () => {
+    const r = comeRig({ home: { x: 0, y: FEET, z: 3000 }, slots: [item('firework_rocket', 64), item('elytra', 1, 432 - 60)] });
+    await r.pve.returnHome('dawn');
+    expect(r.homes).toEqual(['dawn']);
+    expect(r.said).toEqual([expect.stringMatching(/^walking to home \(3000 blocks\), not flying: the elytra has 60 uses left \(30 kept for the landing\) and the trip of 3000 blocks needs about \d+$/)]);
+    const far = comeRig({ home: { x: 0, y: FEET, z: 3000 }, slots: [item('firework_rocket', 64), item('elytra', 1, 432 - 150)] });
+    const res = await far.pve.returnHome('respawn', { walkMax: 1000 });
+    expect(res.ok).toBe(false);
+    expect((res as { reason?: string }).reason).toMatch(/^cannot fly: the elytra covers about \d+ blocks of the way, and the rest is \d+ blocks of walk$/);
+    expect(far.added.some((p) => p instanceof FlyProcess)).toBe(false);
+  });
+
+  it('crafted rockets (flight duration 1): the flight plans on their burn, 19 to 31 ticks, with nothing set (it planned on 9 to 21 unless flyKitBurn was set); off on the setting, plain rockets: nothing told', async () => {
+    const crafted = { ...item('firework_rocket', 64), flight: 1 };
+    const burnOf = (p: FlyProcess | undefined) => (p as unknown as { d: { burn?: () => unknown } } | undefined)?.d.burn?.();
+    const r = comeRig({ slots: [crafted, item('elytra', 1, 0)] });
+    void r.pve.come('Steve');
+    expect(burnOf(await flyOf(r))).toEqual({ min: 19, max: 31, nominal: 25 });
+    const off = comeRig({ slots: [crafted, item('elytra', 1, 0)] });
+    off.settings.set('flyKitBurn', false);
+    void off.pve.come('Steve');
+    expect(burnOf(await flyOf(off))).toBeUndefined();
+    const plain = comeRig();
+    void plain.pve.come('Steve');
+    expect(burnOf(await flyOf(plain))).toBeUndefined();
+  });
+});

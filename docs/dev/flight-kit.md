@@ -540,16 +540,17 @@ falls that led to it, the reproduction and every measurement: decision 0107.
 
 | File | What |
 |---|---|
-| `bot/src/skills/fly/wear.ts` | `WEAR` (the numbers), `tripUses` / `tripCover` / `tripCoverLine` (the takeoff's question), `useShare` (Unbreaking), `arrivalOver` (where a held flight comes in), `descentUses` / `wornLimitAt` (the limit in the air), `diveTicks`, `UsesCount` (the brain's own count) |
+| `bot/src/skills/fly/wear.ts` | `WEAR` (the numbers), `tripUses` / `tripCover` / `tripCoverLine` (the takeoff's question), `tripPart` / `tripPartLine` (the part of a trip it covers), `useShare` (Unbreaking), `arrivalOver` (where a held flight comes in), `descentUses` / `wornLimitAt` (the limit in the air), `diveTicks`, `UsesCount` (the brain's own count) |
 | `bot/src/world/inventory.ts`, `packets.ts`, `index.ts` | `handleArmorDamage`, `armourIndex`: `player_armor_damage` sets a worn piece's damage in the inventory model |
 | `bot/src/skills/fly/brain.ts` | `wornAt`, `groundRound`, `topAhead`, the worn dive (`beginWornDive`, `flyWornDive`), the rocket held back (`landAsk`), the cruise's cap (`CRUISE_OVER`); `BrainOptions.wornCover` / `cruiseCap` (code switches for the tests), `elytraUnbreaking`; `FlightStats.worn` |
 | `bot/src/skills/fly/controller.ts` | the flight's end on a glide lost at the elytra's last use (`glide_lost`) |
 | `bot/src/skills/fly/glide.ts` | `simulateFlight`'s `elytra` (the uses as the server counts them, the glide's end at one, what the brain is told) |
 | `bot/src/tasks/process/fly.ts` | `FlyProcess.prepare` asks before anything is moved and again with the elytra on the back; `plannedCruise`, `plannedArrival` |
-| `bot/src/chat/commands-fly.ts` | `coverOf`, `noCover` (the reply, once a goal and a count), the question in `autoFly`, `!fly` and a new trip in the air; the walk after a refusal and after a worn landing; `flyEndLine`'s `glide_lost` |
+| `bot/src/chat/commands-fly.ts` | `coverOf`, `noCover` (the reply, once a goal and a count), the question in `autoFly`, `!fly` and a new trip in the air; `coverShort` (the part flown to a stop on the way); the walk after a refusal and after a worn landing; `flyEndLine`'s `glide_lost` |
 | `bot/src/skills/test/kit.ts` | the test kit's line for a replaced elytra (it names the count as the old one's) |
 | `bot/scripts/open-burn-probe.ts` | `--wear off`: the flights without these rules; `--hash`: a hash of every tick's position |
 | `bot/test/unit/skills/fly-wear.test.ts`, `bot/test/e2e/fly-wear.test.ts` | the guards and the server cases ("Tests" below) |
+| `bot/test/unit/skills/fly-fr5.test.ts`, `fly.test.ts` "Track FR5", `bot/test/e2e/fly-long.test.ts` (`part`) | the part of a trip: the rule, the hop-loop guard, the line, the trips (`!fly`, the trip home, `walkMax`) |
 
 ### The server's wear rule
 
@@ -636,8 +637,9 @@ the bot already gives its replies (the distance at 1.35 blocks a tick and 8 s); 
 A new bare elytra covers about 7 200 blocks to a goal it has to hold over (`tripReach`; the line says 7 242). The
 question is asked where the trip is decided (`autoFly` for `!goto`, `!come` and the trip home; `!fly`), when the flight
 is prepared, and once more with the elytra on the back: the server sends the slot when a piece is put on, so that count
-is the server's whatever the model had. A trip the elytra does not cover is not flown in part: a worn landing comes
-down on ground nobody chose.
+is the server's whatever the model had. A trip the elytra does not cover is never flown on the hope that it will: a worn
+landing comes down on ground nobody chose. What the elytra does cover of it is flown as a trip of its own, to a stop on
+the way ("Part of a trip the elytra does not cover" below); the refusals here are for the part too short to fly.
 
 - `!goto`, `!come`: `fly: the elytra has 58 uses left (30 kept for the landing) and the trip of 98995 blocks needs about
   5082, more than a new elytra has (432; one flies about 7242 blocks): not flying; walking`, said once for a goal and a
@@ -649,6 +651,43 @@ down on ground nobody chose.
   walking the rest` and walks.
 - A spare to hand is put on first ("An elytra on hand"); a renewal at an anvil is offered when it would cover the trip
   ("Renewing an elytra at an anvil").
+
+### Part of a trip the elytra does not cover
+
+Track FR5 (decision 0097 addendum, points 20 to 24). A trip the elytra does not cover whole is flown as far as the
+elytra safely covers and the rest is walked, said in one line:
+
+    flying 1714 of the 3000 blocks to rc2 and walking the rest (1286 blocks; the elytra has 150 uses left, 30 kept for
+    the landing: enough for about 1714; about 5 rockets of the 64 at hand and 71 of the elytra's uses)
+
+(the price at its end is the part's, as every flight of 1 000 blocks and more says it: "Long trips with no box").
+
+The rule (`wear.ts tripPart`, `commands-fly.ts coverShort`):
+
+1. **The part** is the longest flight the uses over the worn limit cover by the first ask, counted with a hold over the
+   stop (`tripUses(part, { hold: true })`: the stop is a point nobody chose and its ground is seldom loaded at the
+   takeoff). A bare elytra with 100 uses flies 742 blocks of a long trip, 150 uses 1 714, a new one 7 249.
+2. **The stop** is the point that far along the straight way to the goal, at its ground's height where the model or the
+   world cache knows it (else the start's height: the flight holds over it until its ground loads). The flight to it is
+   decided as any automatic flight is (`autoFlyFrom` with `part`): the takeoff or a takeoff site, the landing search
+   round the stop (dry ground with a walking path), the fly-then-walk price, and the elytra asked again with the landing
+   and the cruise known. Refused there, the part is shortened by a fifth and asked again (`PART_TRIES` 4); refused for
+   anything else, the trip is walked with the elytra's line as before.
+3. **Never in the air on the hope**: the part is a whole flight of its own, so the preparation's ask with the elytra on
+   the back, the brain's worn limit and the worn dive guard it as they guard every flight; the flights the takeoff
+   allows are flown to their landings with no worn landing (fly-wear.test.ts "(a) the invariant").
+4. **No part under `flyMin`** (the trip is walked and the refusal said as before). After a worn landing the elytra is at
+   its limit for the height it was at, and no part of `flyMin` or more is left (the guard for every level and height:
+   fly-fr5.test.ts), so the walk's re-checks cannot start a string of hops.
+5. **After the landing** the trip's walk goes on to the goal, watched as every walk after a flight is: where the elytra
+   still covers a part worth a flight from there (the takeoff asks at 1.2 uses a second, the flights wear 0.9 to 1.03),
+   the re-check flies it.
+6. The trip home after a respawn (`walkMax`) flies no part that leaves more than `walkMax` to walk: `cannot fly: the
+   elytra covers about 742 blocks of the way, and the rest is 2258 blocks of walk`. A `!fly` to a player is not flown
+   in part (the player moves).
+
+`coverShort` is the one place a trip the elytra does not cover decides what to do instead: a choice to mend the
+elytra first and fly the whole trip (Track XP1) goes there, before the part is planned.
 
 ### Unbreaking at the takeoff
 

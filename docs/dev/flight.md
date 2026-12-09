@@ -534,8 +534,9 @@ Decision [0083](../decisions/0083-open-air-kit-burn.md). Crafted rockets (flight
 the test kit's plain rockets burn 9 to 21 and every number of the open-air stack was measured with those. The lines
 under a roof already fly the kit's burn ([flight-lines.md](flight-lines.md)); the flight in the open (the climb, the
 cruise, the route planner and its tracker, the proofs of a takeoff without a line) planned with 9 to 21. One setting,
-`flyKitBurn` (default off), makes the open-air stack plan with the burn of the rockets in the hotbar. With plain
-rockets, or with the setting off, every flight is tick for tick what it was.
+`flyKitBurn`, makes the open-air stack plan with the burn of the rockets in the hotbar; it is on by default since Track
+FR5 (the flight reads the rockets it carries; the owner sets nothing: "On by default" below). With plain rockets, or
+with the setting off, every flight is tick for tick what it was before decision 0083.
 
 | File | What |
 |---|---|
@@ -546,7 +547,7 @@ rockets, or with the setting off, every flight is tick for tick what it was.
 | `bot/src/skills/fly/glide.ts` | a simulation flies the nominal burn the brain is told; a searched takeoff's proof flies the kit's five burns |
 | `bot/src/chat/commands-fly.ts`, `commands-corridor.ts`, `bot/src/tasks/process/fly.ts` | `openBurn`: the kit with `flyKitBurn` on; one set of options for every takeoff's simulation (`simOptions`); the flight's first line |
 | `bot/src/skills/fly/controller.ts` | the landing's line: `max y N (the climb to N, for N)` |
-| `bot/src/config/settings.ts`, `bot/src/chat/help.ts` | `flyKitBurn` (default off) |
+| `bot/src/config/settings.ts`, `bot/src/chat/help.ts` | `flyKitBurn` (default on since Track FR5) |
 | `bot/scripts/open-burn-probe.ts` | whole open-air flights offline with each rocket's burn drawn from a kit's range, the brain told or not |
 | `bot/scripts/route-takeoff-probe.ts`, `route-plan-probe.ts`, `route-land-probe.ts` (`--told`) | the searched takeoffs, the route search's cost and the route landings with a kit's burn |
 
@@ -650,10 +651,12 @@ have none). Measuring them needs that recipe in the crafter, or a crafter block 
 
 ### How to check it on a world
 
-`!set flyKitBurn on`, then a series of trips; `!set flyKitBurn off` and the same series again to compare.
+A series of trips with crafted rockets as the bot is (on); `!set flyKitBurn off` and the same series again to compare,
+then `!set flyKitBurn default`.
 
 - Every flight's first line ends `; planned for rockets that burn 19 to 31 (flight duration 1) ticks`. Without those
-  words the setting is off or the hotbar's rockets carry no flight duration.
+  words the setting is off (a `!set` kept in the settings file: `!set flyKitBurn default` takes the default) or the
+  hotbar's rockets carry no flight duration.
 - Each landing's line has `max y N (the climb to N, for N)`: the first top should be within 12 of what the climb went
   for. After `flight: retargeted` there is one top-up; the flight's `max y` should be the same within 10 from run to
   run.
@@ -1464,7 +1467,7 @@ Every flight setting (`bot/src/config/settings.ts`, the flight group of `!help`)
 | `flyMargin` | 15 | the cruise fires only when the glide ahead would reach the approach entry with less than this to spare (less for short glides: `distance / 30 − 5`, none under 150 blocks) |
 | `flyHighCruise` | auto | `always` cruises at y 328 or higher (over everything), `off` never, `auto` only for trips of 1500+ blocks over unknown terrain whose glide needs nearly that height anyway |
 | `flyDescent` | auto | `dive` / `auto` dive steeply to the approach when the simulated profile is clear (else the circle; auto from 24 over the approach, dive from 16), `spiral` always circles |
-| `flyKitBurn` | off | the flight in the open (the climb, the cruise's top-ups, the route planner's landings and takeoffs, a corridor's windows, every takeoff's proof) plans with the burn of the rockets in the hotbar (a crafted rocket: 19 to 31 ticks) instead of the plain rocket's 9 to 21: a burning rocket is flown to the height it was fired for and no higher, a top-up buys what the flight can use, the plans branch at the kit's burns. With plain rockets it changes nothing. Off: on the Realm it saved some rockets and no time ("The open-air flight on the burn of the rockets at hand") |
+| `flyKitBurn` | on (Track FR5) | the flight in the open (the climb, the cruise's top-ups, the route planner's landings and takeoffs, a corridor's windows, every takeoff's proof) plans with the burn of the rockets in the hotbar (a crafted rocket: 19 to 31 ticks) instead of the plain rocket's 9 to 21: a burning rocket is flown to the height it was fired for and no higher, a top-up buys what the flight can use, the plans branch at the kit's burns. With plain rockets it changes nothing. Off: every flight plans on the plain burn, as before decision 0083 ("The open-air flight on the burn of the rockets at hand") |
 
 **Landing**
 
@@ -1561,7 +1564,7 @@ search), 0054 (glide down, prone), 0055 (terrain, dive, sites), 0057 (manoeuvres
 | Test | What |
 |---|---|
 | `bot/test/unit/skills/fly.test.ts` | the geometry, the planner, whole trips on `stepBody` (the economy, the tree, the roof, the walled platform), the kit rules, the supply lines |
-| `bot/test/e2e/fly-truth.ts`, `fly-glide.test.ts`, `fly-land.test.ts`, `fly-kit.test.ts` | the e2e suites on bds-fly: the 100-block glide, the platform landings, the kit (`fly-truth.ts` `FLY_KIT_BURN=1` turns `flyKitBurn` on for every flight suite) |
+| `bot/test/e2e/fly-truth.ts`, `fly-glide.test.ts`, `fly-land.test.ts`, `fly-kit.test.ts` | the e2e suites on bds-fly: the 100-block glide, the platform landings, the kit (`fly-truth.ts` `FLY_KIT_BURN=0` turns `flyKitBurn` off for every flight suite) |
 | `bot/test/e2e/fly-envelope*.ts`, `bot/test/unit/skills/flight-envelope.test.ts` | the flight-envelope harness and its cases, the model changes it led to ([../flight-envelope.md](../flight-envelope.md)) |
 | `bot/test/e2e/fly-economy.test.ts`, `fly-roof.test.ts`, `fly-descent.test.ts`, `fly-walk.test.ts` | the rocket economy of 300 / 600 / 1200-block flights (`FLY_ECON_BASELINE=1` measures the code before the economy), the room and the tree, the 10 + 10 descents, fly then walk (the pit, the house) |
 | `bot/test/unit/skills/fly-landing.test.ts`, `surface.test.ts`; `bot/test/e2e/fly-overhang.test.ts` | the farm replica on the model, the big roof, the sea, the hold; the swim up and drowning; the e2e farm / roof / water / seabed / sneak cases (`FLY_BF_TRAPDOOR=0` gives a bare hole over the ladder) |
@@ -1572,7 +1575,7 @@ search), 0054 (glide down, prone), 0055 (terrain, dive, sites), 0057 (manoeuvres
 | `bot/test/unit/skills/fly-floors.test.ts`, `floor-building.ts`; `bot/test/e2e/fly-floors.test.ts`; `bot/scripts/floor-search-bench.ts` | the floor the walk reaches: the made-up building offline, on the server and in the bench |
 | `bot/test/unit/skills/fly-maneuvers.test.ts`, `fly-maneuvers-route.test.ts`, `fly-brake.test.ts`, `fly-worlds.ts`; `bot/test/e2e/fly-maneuver.test.ts` | every manoeuvre on stepBody against the model; the route edges flown as the route planner flies them; the brake family, the precision goals, the pillar / shaft / roof / wall / farm trips, the go-around shortening, the flare regression; the e2e pillar / roof3 / roof4 / shaft2 / shaft1 / wall / farm cases |
 | `bot/test/unit/skills/fly-kit-burn.test.ts` | the setting is off by default and in the flight group; what the open-air flight is told (nothing with the setting off, nothing with plain rockets, the hotbar's range with crafted or mixed ones); what a rocket buys by its burn (the 15-tick table, the kit's, the pitch for a gain); the kit in a state (a rocket's range, the branches' burns, the robust check's range, with none 9 to 21); the tracker's states and belief; whole flights with crafted burns on flat ground (told: the top within 16 of the cruise height in 8 of 8 and on no more rockets; untold over 25 in at least one); a hill across the way (no more rockets told); a target moved up in flight (told, the tops within 10 of each other); a takeoff's simulation flies the burn it is told and a searched way out is proven at 25, 19, 31, 22, 28 |
-| `bot/test/e2e/fly-open.test.ts` | the open-air flight on the server with plain and crafted rockets (`FLY_ROCKETS=crafted`: rockets crafted by the bot; `FLY_KIT_BURN=1`); `fly-route.test.ts` takes `FLY_ROCKETS=crafted` too |
+| `bot/test/e2e/fly-open.test.ts` | the open-air flight on the server with plain and crafted rockets (`FLY_ROCKETS=crafted`: rockets crafted by the bot; `FLY_KIT_BURN=0`: the setting off); `fly-route.test.ts` takes `FLY_ROCKETS=crafted` too |
 | `bot/test/unit/skills/fly-box-only.test.ts`; `bot/test/e2e/fly-box-only.test.ts` | `rocketsForFlight` for loose, boxed and other-box kits; the jump takeoff on the flat falling short with 0 rockets and clearing with the box's 64; a source guard that no takeoff, hop, exit piece or site search in `commands-fly.ts` is given the loose count; the refill's end lines; `refillRoom` and `refillCheck` (a full inventory and a 1 x 1 column top refused before anything is placed, one free slot enough); the refill picking the box up after a pre-emption, a failed break and a missed pickup said as such; `FlyProcess.prepare` ending with the refill's line, refusing to leave a box behind, and refilling with nothing loose at `fireworksMin` 0; the e2e's twelve box cases |
 
 | `bot/test/unit/skills/fly-course.test.ts`; `bot/test/e2e/fly-course.test.ts` | the obstacle courses offline and on the server |

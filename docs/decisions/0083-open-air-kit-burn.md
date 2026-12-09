@@ -1,6 +1,6 @@
 # 0083: The open-air flight plans with the burn of the rockets at hand (flight v2, Track F10)
 
-Date: 2026-11-12. Status: accepted, behind `flyKitBurn` (default off). Builds on
+Date: 2026-11-12. Status: accepted, behind `flyKitBurn` (default off; on since Track FR5, see the addendum). Builds on
 [0082](0082-drawn-entries-and-hops.md) (the addendum, decision 13: the burn is the burn of the rockets at hand, for the
 lines under a roof), [0081](0081-drawn-lines.md) (a burning rocket capped at a height whatever its burn: `capPitch`),
 [0064](0064-route-landings-and-takeoffs.md) and [0058](0058-flight-planner.md) (the route planner, its burn branches
@@ -310,3 +310,33 @@ No damage in a flight on either side, no go-around, no `roof`.
 - **A corridor's windows with crafted rockets were not flown** with the setting on or off (the cave replica's windows
   need `flyCave` and the corridor; the trips there fly the lines): the kit reaches their trackers and proofs by the same
   state field the tunnels above flew with.
+
+## Addendum: Track FR5 (2026-12-09), on by default
+
+The rockets the bot makes are crafted (flight duration 1, the only recipe the server has), so with the setting off every
+flight in the open planned a burn of 9 to 21 ticks for a rocket that burns 19 to 31. The brief of Track FR5 decided
+that the flight reads the rockets it carries and plans on their burn by default: `flyKitBurn` is on by default
+(`config/settings.ts`). Nothing else changed: plain rockets in the hotbar tell nothing, so a flight on them is tick
+for tick what it was, and the lines under a roof read the kit's burn as before (0082).
+
+**The setting stays**, as an off switch: the short flight to a cell the brake lands ("Open points") was slower told,
+and a flight that needs the old plan can be compared with `!set flyKitBurn off`. A settings file that holds `false`
+from an earlier `!set` keeps the setting off; `!set flyKitBurn default` takes the new default. The e2e suites fly with
+it on; `FLY_KIT_BURN=0` turns it off for every flight suite (`fly-truth.ts`).
+
+**Measured** on the test server (flat, crafted rockets, one trip a distance, `fly-long.test.ts` `measure`): the top
+over the cruise height, the time to the goal, the rockets and the elytra's uses.
+
+| Trip | Off (base source) | Off (this source) | On |
+| --- | --- | --- | --- |
+| 250 blocks | | 14.5 over, 16 s, 1 rocket, 11 uses | |
+| 500 blocks | 20.6 over, 37 s, 2, 32 | 26.9 over, 39 s, 2, 34 | 14.0 over, 34 s, 2, 29 |
+| 1 000 blocks | 6.2 over, 49 s, 3, 45 | 3.4 over, 48 s, 3, 46 | 11.5 over, 51 s, 3, 44 |
+| 3 000 blocks | 176 over, 112 s, 9, 107 | 171 over, 110 s, 9, 107 | 170 over, 117 s, 9, 116 |
+
+The 500-block trip, whose climb is one rocket, gains what the decision was for: the top 14 over its cruise height
+against 21 and 27, 3 to 5 s and 3 to 5 uses less. At 1 000 blocks and more the trip's own top-ups and its long climb
+(the 3 000-block trip climbs far over its cruise height for the glide on purpose, both sides alike) set the numbers:
+the rockets are the same. The 3 000-block trip on took 7 s and 9 uses more: it came down by a spiral where both off
+trips dived (2 269 ticks against 2 148), the descent's choice by the height the body arrives at ("Open points"), one
+trip a side. Every trip landed on its goal.

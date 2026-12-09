@@ -67,8 +67,9 @@ async function trip(o: { dist: number; boxes?: BlockBox[]; kit: BurnRange; told?
 }
 
 describe('fly: the open-air flight on the burn of the rockets at hand (Track F10)', () => {
-  it('the setting flyKitBurn is off by default and listed with the flight settings', () => {
-    expect(SETTING_DEFS.flyKitBurn.default).toBe(false);
+  // (Track FR5: on by default: the flight reads the rockets it carries and plans on their burn, the owner sets nothing)
+  it('the setting flyKitBurn is on by default and listed with the flight settings', () => {
+    expect(SETTING_DEFS.flyKitBurn.default).toBe(true);
     expect(SETTING_DEFS.flyKitBurn.kind).toBe('boolean');
     expect(SETTING_GROUPS.find(([g]) => g === 'flight')?.[1]).toContain('flyKitBurn');
   });

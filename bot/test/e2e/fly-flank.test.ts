@@ -21,7 +21,7 @@
 // FLY_FLANK_OLD=1: `flyWayDown` off, the trip as it was before the track (the landing a floor of the cavern, the flight
 // down on the hill or beside it, the walk round into the tunnel), measured and printed, nothing asserted.
 // FLY_FLANK_RUNS=5 the runs a case (default 5), FLY_FLANK_ONLY=goal,mouth picks cases, FLY_FLANK_SETTLE=8000 the ms a flight
-// waits on the pillar before it is asked (the area's chunks). FLY_ROCKETS=crafted, FLY_KIT_BURN=1
+// waits on the pillar before it is asked (the area's chunks). FLY_ROCKETS=crafted, FLY_KIT_BURN=0
 // as in fly-truth.ts. Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts), FLY_AREA, FLY_VERBOSE=1.
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
