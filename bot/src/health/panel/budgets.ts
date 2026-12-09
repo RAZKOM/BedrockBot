@@ -63,8 +63,9 @@ export const PANEL_BUDGETS = {
    * state add 52 bytes, within it. Decision 0169's `buildWalkways` row took it to 197 094: raised to 197 500.
    * Decision 0070's `detourFallHp` row (Track F23) took it to 197 761: raised to 198 000.
    * Decision 0110's `fightOrbs` row (Track K12) took it to 198 409: raised to 199 000.
+   * Decision 0110's `mendTrips` row and the longer `autoMend` description (Track XP1) took it to 199 161: raised to 200 000.
    */
-  html: 199_000,
+  html: 200_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**

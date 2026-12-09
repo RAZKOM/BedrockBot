@@ -185,10 +185,49 @@ Track K6 (addenda, 2026-11-20; ../dev/survival.md "Mending"):
 18. **The chore asks for a source before it takes the body (addendum, Track RF10).** With no source it does not start
     (the reason kept for `!mend status`, logged once, 10 minutes' wait); it waits while another chore is at work; the
     home chore's job it cut runs again (decision 0012 addendum, Track RF10).
+19. **The gear is kept usable without a command: the source is chosen by time (addendum, Track XP1;
+    tasks/xp-plan.ts).** The owner (2026-12-09): nobody will ever tell the bot to mend; it should not sit idle for hours
+    but go and mend by the fastest way it knows near, if it is worth the time. The chore (point 10) and a trip's
+    readiness price every source the bot knows of now as points a minute that reach the piece while it runs plus the
+    seconds before it pays (the walk, a withdrawal, the setup), for the points wanted, and run the fastest; the bot's
+    own furnace output is always taken first. Idle, nothing under 1 point a minute runs (`XP_WORTH_PPM`: a smelt of
+    cobblestone is not worth the walk), and the night's fights at home are an offer of their own (2.25 points a minute
+    from dusk; when they pay the most the chore waits for them). A piece nearly full is never a need (the chore's 75 %
+    stays). The rates are in ../dev/survival.md "Choosing a source of experience".
+20. **What may cost the owner or the bot.** A source that walks and digs away from where the bot stands (the ore near)
+    or out of the home's reach (water 24 to 64 blocks from home) runs by itself only with `mendTrips` on (default
+    off, the rule for anything that can kill the bot). The home's coal and charcoal may be burnt as fuel by the chore;
+    its logs and planks only when the need is critical (a piece set aside, a trip waiting on it). The chore's bound of
+    32 items an hour limits the smelts only; the other sources are bounded by the pass (10 minutes), the need and the
+    interrupts (any command, a hostile within 16, the night).
+21. **Fishing is a source (skills/fish/fisher.ts).** With a rod carried, or one out of the chests at home, at open
+    water near home: a catch pays about 3.3 points as orbs at the body; the piece comes into the hand the tick after
+    the reel (the orbs are picked up 0.03 to 2 s after they spawn) and is held while they come (15 of 18 points
+    reached it; worn, 18 of 18). With Lure III a bite comes 8 to 11 s after the cast on average, plain 24 s: about 14
+    and 6 points a minute, the fastest source a home without raw ore has. A typed `!mend` fishes after the ore near,
+    before the post. The server's equipment packet for the rod's wear after the reel crosses the hold's select: a
+    selection that moved with no select of the client's own is the server's, and the hold selects the piece again; a
+    skill's select still ends it. A hook that lies on dry ground 3 s after the cast is reeled in, and the water aimed at
+    must go on 2.5 blocks past the cell (the hook lands past the look's point).
+    Two notes of the Realm's round 10 go with it: the chore waits while any process is at work, whatever its rank, and
+    while a walk home has not ended (it took the guard's walk home after a fight 0.24 s into it, twice); a hold that
+    mended nothing (neither the held piece nor a worn one gained) is not counted as a hold and quiets the watcher only
+    for orbs still near at its time limit (holds of 19 to 53 ticks at 1308 -> 1308, one the hand was taken from after
+    21 ticks, were counted and quieted). Unit xp1.test.ts, 3 cases that fail on the base rules.
+22. **A trip the elytra does not cover (the trip readiness's `mend` step).** Walking it against mending the
+    shortfall at the best offer and flying; the mend runs only when it saves 30 s or more and the offer holds the whole
+    need, and it stops at the uses the trip needs. A carried spare that covers the trip goes on instead (Track K4).
+    Flying the part the elytra covers and walking the rest is priced and said, not flown.
 
 ## Not built
 
 - Mob grinding (a spawner or a dark room as a source).
+- Trading and breeding as sources of the chore (Track XP1 measured them, "Measured: the sources the chore chooses
+  from"): a trade spends what the owner keeps (crops sold, emeralds paid) and a breed needs the animals penned and
+  fed; both need a rule for what may be spent before they run by themselves.
+- A flight that ends short of its goal on purpose (fly the part a worn elytra covers, walk the rest): priced by the
+  trip's plan, not flown.
+- A rod crafted when none is carried or stored (string and sticks).
 - The Nether trip for quartz (../dev/nether.md "Quartz for experience"): on a generated Nether a median of about 220
   quartz ores lay within 32 of a site and some within 16 at 6 of 10 sites; `!mine quartz_ore 5` took 15 to 111 s for
   15 to 18 points (about 1 200 to 8 600 uses an hour while it lasts; a whole elytra is about 63 ores). Not built: a
@@ -350,6 +389,29 @@ test/e2e/mend.test.ts, bds-farm, by day: 8 raw iron in a chest at home, 2 coal c
 looks, the elytra at 132/432 in slot 20; `autoMend` on: `mend chore: mend: elytra 132 -> 144/432 in 1 min: smelted 8
 raw_iron from the chests at home; stopped: no source of experience: ...`, +12 uses, and `!mend status` says `autoMend
 on; 8 of 32 items this hour` (3 of 3 runs, 10 to 12 uses each).
+
+## Measured: the sources the chore chooses from
+
+Track XP1, test/e2e/xp-sources.test.ts on bds-farm (flat, peaceful), the bot by a 7 x 7 pool 3 deep:
+
+- Fishing (`XP_PROBE=fish`, 18 catches): a plain rod bit after 17 to 32 s (24 on average, n3), Lure III after 2.4 to
+  17 s (8 to 11 on average, n15); a catch paid 0 to 5 points (3.3 on average) as 1 to 3 orbs spawned at the body,
+  picked up 0.03 to 2.3 s later. A worn Mending elytra took all 18 points of 5 catches (36 uses); the elytra brought
+  into the hand the tick after the reel took 15 of 18 (30 uses, 3 to the bar). The rod lost one use a catch.
+- The chore by itself (`XP_PROBE=chore`): home by the pool, a Mending elytra at 132/432 carried, a rod with Lure III
+  carried, no raw metal and no furnace. Before Track XP1 the chore found no source and never started. The first build
+  started fishing 0.5 s after `autoMend` went on but mended 10 uses in 6 minutes: after each reel the server's
+  `player_hotbar` packet (the rod's slot, `select_slot` true) moved the model's selection back to the rod under the
+  hold (`no hold of the elytra for fish: the hand was taken (hotbar slot 2: fishing_rod) at once`), the model and the
+  server then disagreed on the hand and the casts stalled. With the rod announced before every cast and the hold
+  selecting the piece again after a server's packet: 132 -> 392/432 in 8.1 minutes (48 catches in two steps of 24,
+  +124 and +118 uses at the steps' ends; 260 uses, 130 points, 16 points to the bar; 3 of 53 holds mended nothing),
+  about 1 900 uses an hour; the whole need of 300 uses in about 9 to 10 minutes.
+- Breeding (`XP_PROBE=breed`, `!breed cow 1`, n3): 2 to 5 points a pair as 2 or 3 orbs 3.7 to 4.5 blocks from the
+  feet, picked up 3 to 4.9 s later; 12.3 s a pair, the wheat and a pair ready to breed (once in 5 minutes) needed.
+- Trading (`XP_PROBE=trade`): not measured. With the summoned farmer's trades read (`trades: read 1 of 1 villager
+  near me`), `!trade` found no villager buying wheat or potatoes (2 runs), so no trade ran; the probe stays for the
+  next track (a villager whose trades are read after it took its profession).
 
 ## Measured: the walk home after a fight
 

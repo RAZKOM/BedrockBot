@@ -48,6 +48,8 @@ export interface MendPiece {
 export interface GearInventory {
   readonly slots: readonly (ItemStack | null)[];
   readonly selected: number;
+  /** The client's own selections so far (world/inventory.ts): a change with none is the server's. */
+  readonly selects?: number;
   window(id: number): { readonly slots: readonly (ItemStack | null)[] } | undefined;
 }
 

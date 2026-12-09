@@ -151,6 +151,15 @@ export class Inventory {
     return this._selected;
   }
 
+  /**
+   * Track XP1: the client's own selections so far (`select`): a selection that changed while this count did not came
+   * from a server packet (after a fishing rod's reel, its wear's equipment packet), not from a skill.
+   */
+  get selects(): number {
+    return this._selects;
+  }
+  private _selects = 0;
+
   /** Item in the selected hotbar slot. */
   get held(): ItemStack | null {
     return this.slots[this._selected] ?? null;
@@ -357,7 +366,9 @@ export class Inventory {
 
   /** The client changed the selected slot itself (it must also send mob_equipment). */
   select(slot: number): void {
-    if (slot >= 0 && slot < 9) this._selected = slot;
+    if (slot < 0 || slot >= 9) return;
+    this._selected = slot;
+    this._selects++;
   }
 
   private emit(window: number, slot: number | undefined): void {

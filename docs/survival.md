@@ -176,7 +176,8 @@ or held, so the bot takes care of it:
   piece is worn or held as the orb is picked up, mostly in a fight (the sword is in the hand). Full pieces take none.
 - **`!mend`**: gathers experience on purpose, cheapest first: what waits in a furnace, smelting raw iron, gold, copper,
   raw food or cobblestone it carries or that lies in the chests at home, then mining coal, lapis, redstone, diamond or
-  quartz ore it has seen within 24 blocks. With no fuel carried it takes coal, charcoal, logs or planks out of the
+  quartz ore it has seen within 24 blocks, then fishing with a rod it carries (or one from the chests at home) at open
+  water within 24 blocks of home. With no fuel carried it takes coal, charcoal, logs or planks out of the
   chests at home when they are in reach. A smelt is sized to the time you gave it (`!mend elytra 1` smelts what one
   minute allows); the experience comes as the output is taken out, so a smelt cut short says what went in and what
   came out, and the next `!mend` takes the rest. With `mendPost` on, at night it can also wait at home and let its fights
@@ -184,13 +185,27 @@ or held, so the bot takes care of it:
   else to use it says what it needs.
   Any command that moves the bot ends it.
 - **By itself at home** (`autoMend`, on): by day, idle within 16 blocks of home with no hostile near, and a Mending
-  piece at or under 75 % of its uses, it takes what waits in a furnace it filled itself and smelts raw metal from the home chests on a
-  furnace already there: at most 32 items an hour, never what it carries, never food. With nothing to smelt it does not
-  start (`!mend status` says why) and it does not cut its chest upkeep at home. A set-aside Mending piece a
-  build put into the home chests (docs/flight.md "Upkeep by time") is taken back out first, then mended.
+  piece at or under 75 % of its uses, it mends without being asked. Nobody has to type `!mend`: it takes what waits in
+  a furnace it filled itself first, then picks the source that mends fastest from what it knows near home, its walk
+  there counted: smelting raw metal from the home chests on a furnace already there (at most 32 items an hour, never
+  what it carries, never food), fishing at water near home with a rod (Lure makes it much faster), or waiting for the
+  night when its fights at home would pay more. A source that pays less than about a point a minute (cobblestone) is
+  not worth the walk. It burns coal or charcoal from the home chests as fuel, the logs and planks there only for a piece
+  already set aside. With nothing worth it, it does not start (`!mend status` says why) and it does not cut its chest
+  upkeep at home. A piece nearly full (431 of 432) never sends it anywhere. Your command, a hostile or the night stops
+  it at once. A set-aside Mending piece a build put into the home chests (docs/flight.md "Upkeep by time") is taken
+  back out first, then mended. With `mendTrips` on (off by default) it may also dig the ores it has seen near, and fish
+  at water up to 64 blocks from home.
+- **Before a trip**: when a long walk could fly but the Mending elytra has too few uses for it (`!fly` would refuse and
+  walk), the bot prices both: walking the whole way, or mending the elytra just enough first and flying. It mends first
+  only when that is clearly faster, and says why in its log (`mending the elytra first (40 points, fishing at the water
+  6 blocks off: about 2 min) and flying (about 1 min) beats walking (about 13 min)`). A carried spare elytra that covers
+  the trip goes on instead.
 
-What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour; a whole elytra is 432 uses. A
-flight wears about 1.2 uses a second.
+What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour; fishing with a plain rod about
+700, with Lure III about 1 900 (measured: by itself at home the bot took an elytra from 132 to 392 of its 432 uses in 8
+minutes; a whole elytra in about 14 minutes); a whole elytra is 432 uses. A flight wears
+about 1.2 uses a second.
 
 `!inv` marks Mending pieces `(Mending)` and a worn-out one `(worn: !mend)`. Its items part lists the 8 biggest kinds
 by count, then how many more kinds it carries (`..., and 6 more kinds`). `!elytra status` says when a damaged elytra
@@ -205,7 +220,8 @@ Change with `!set <name> <value>`.
 | `toolWearLimit` | 10 | a tool, weapon or armour piece with this many uses left or fewer is not used (0 to 2000) |
 | `mendAt` | 10 | a Mending piece at or under this percent of its uses is set aside to be mended (0 = off) |
 | `mendOnTheWay` | on | hold a carried damaged Mending piece while experience comes |
-| `autoMend` | on | mend by itself at home by day from furnaces and the raw metal in the home chests |
+| `autoMend` | on | mend by itself at home by day, from the fastest source near home (furnaces, raw metal in the home chests, fishing), and before a trip the elytra does not cover |
+| `mendTrips` | off | the mending by itself may also dig the ores near and fish at water farther from home |
 | `fightOrbs` | on | after a fight, hold a damaged Mending piece while picking up the drops, and take the orbs before the walk home |
 | `mendPost` | off | `!mend` at night may wait at home and use the experience of its fights |
 | `throwawayMin` | 16 | throwaway blocks kept in the hotbar |

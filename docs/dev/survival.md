@@ -60,8 +60,10 @@ then the defaults (`DEFAULT_SURVIVAL_SETTINGS` in skills/survival/index.ts):
 | `bot/src/skills/survival/mend.ts` | `gearPieces`, `turnPiece`, `mendQueue`, `mendStatusLine`, `USES_PER_XP` (the pure Mending rules) |
 | `bot/src/tasks/mend-hand.ts` | `MendHand`: the hold of a carried Mending piece while orbs come (the furnace takes, the watcher, the ore hook, `preselect`) |
 | `bot/src/tasks/mend-threat.ts` | `holdThreat`, `walkThreat`, `nearHostile`: the hold rule and the walk rule |
-| `bot/src/tasks/process/mend.ts` | `chooseMendSource`, `MendJob` (`!mend`), `postCheck` (the post), `MendChore` (`autoMend`), `parseMendArgs`, `SMELT_XP`, `ORE_XP` |
-| `bot/src/chat/commands-mend.ts` | `registerMendCommands`, `mendControlOf(task)`; `!mend`; `MEND_ORE_NEAR` 24, `WALK_TICKS` 100 |
+| `bot/src/tasks/process/mend.ts` | `chooseMendSource`, `MendJob` (`!mend`), `postCheck` (the post), `MendChore` (`autoMend`), `parseMendArgs`, `SMELT_XP`, `ORE_XP`; `mendOffers`, `planMendSource`, `planState` (the chore's and the trip's choice by time) |
+| `bot/src/tasks/xp-plan.ts` | `XP_RATE`, `XP_FISH`, `upkeepNeed`, `tripNeed`, `priceOffer`, `chooseOffer`, `tripPlan`: which source of experience, by time |
+| `bot/src/skills/fish/fisher.ts` | `findFishSpot`, `rodSlot`, `Fisher` (one cast to the reel on the wire) |
+| `bot/src/chat/commands-mend.ts` | `registerMendCommands`, `mendControlOf(task)`; `!mend`; `MEND_ORE_NEAR` 24, `WALK_TICKS` 100; the fishing step, the chore's inline ore step, the trip readiness's `mend` step |
 | `packs/truth/src/surv.ts` | truth commands `food`, `setfood`, `givedamaged`, `setslot`, `durability`, `unequip`, `items`, `uselog` |
 | `packs/truth/src/gaunt.ts` | truth `bed x y z direction` (both halves), `sleeping player` (`Player.isSleeping`, time of day) |
 | `docker/compose.surv.yml` | `bds-surv` |
@@ -369,6 +371,8 @@ n3 a case unless said):
 | a skeleton killed | 5 points | 3 orbs 5.3 to 6.3 blocks off | 10 | 12.5 to 12.9 s |
 | a spider | not killed in 60 s in 2 of 3 runs (it walked off by day); killed in 6 s once, its orbs 4.1 blocks off | | | |
 | a phantom (summoned 6 up by day) | burned in the daylight 67 to 70 blocks away in 3 of 3: no orbs near the bot | | | |
+| a fish caught (a rod with Lure III; test/e2e/xp-sources.test.ts `XP_PROBE=fish`) | 0 to 5 a catch, 3.3 on average (n18) | 1 to 3 orbs at the body, picked up 0.03 to 2.3 s later | 6.6 | a bite 8 to 11 s after the cast (plain: 24 s) |
+| a cow pair bred (`!breed cow 1`, `XP_PROBE=breed`) | 2 to 5 (n3) | 2 or 3 orbs by the calf, 3.7 to 4.5 blocks off, picked up 3 to 4.9 s later | 6 | 12.3 s; a pair breeds once in 5 minutes |
 
 The furnace pays everything it has stored when the output is taken (the cooker takes it once a batch, so one take pays
 the whole batch); a worn Mending elytra gained 12 uses from 8 raw iron, the bar 0. A kill's orbs lie where they fell
@@ -388,6 +392,10 @@ Computed from the rates above, not measured over a day:
   short flight or two; a long trip needs `!mend` (an hour of iron smelting mends more than a whole elytra's 432 uses).
 - Nether quartz near a portal: about 1 200 to 8 600 uses an hour while it lasts ([nether.md](nether.md) "Quartz for
   experience").
+- Fishing at water near home (Track XP1): about 1 900 uses an hour with Lure III (measured: the chore by itself, 48
+  catches in 8.1 min, the elytra 132 -> 392/432), about 750 with a plain rod (priced from the bites, not run as a
+  chore), the piece in the hand after each reel; a rod has 384 uses, one a catch: about an hour of fishing with Lure
+  III, 3 plain.
 
 ### Reading Mending and setting a piece aside
 
@@ -439,8 +447,9 @@ those orbs for 200 ticks.
   furnace opens (one swap, undone after the furnace is closed) and is held at each take. The take itself never walks.
 - **The watcher.** Orbs within 8 with the hand free (no user process: a command's own steps hold at their takes; no
   walk, no fight, the survival kit idle, not gliding) and no hostile that can hurt the bot during the hold start the
-  same hold: the orbs of a reflex kill or of a guard fight once it is over. After a hold that mended nothing the orbs
-  it left near start no hold for 200 ticks (not after one a hostile ended: the kill's orbs come next); since Track K12
+  same hold: the orbs of a reflex kill or of a guard fight once it is over. After a hold that ran out with orbs still
+  near and mended nothing (since Track XP1 only then, "A hold that mended nothing" below) the orbs it left near start
+  no hold for 200 ticks (not after one a hostile ended: the kill's orbs come next); since Track K12
   only those orbs: a new kill's orbs start a hold at once (the quiet for every orb let points go to the bar on busy
   nights with the hand free and no hostile able to reach).
 - **After a fight** (`fightOrbs`, Track K12). The guard's walk to a fight's drops (`PveController.collecting`: since
@@ -465,6 +474,12 @@ those orbs for 200 ticks.
   is no hold: not counted in the stats or the ledger, no quiet after it (`mend: no hold of the elytra for orbs (ended: a
   hostile (a phantom 24 blocks off flying, with a line on me) after 3 ticks)`, `stats.skipped.cut`). A phantom far off with a
   line on the bot ends a hold in 2 or 3 ticks; those were counted as holds and made the hold counts mean little.
+- **A hold that mended nothing** (Track XP1). Neither the held piece nor a worn one gained a use: not a hold (`mend: the
+  hold of the pickaxe for orbs mended nothing in 21 ticks (orbs near: 1; ended: the hand was taken ...): not counted`,
+  `stats.skipped.nothing`). It quiets the watcher for the orbs it left only when they still lay near at its time limit
+  (`unreached`: orbs that do not come); ended by the hand taken, a hostile or the orbs gone elsewhere (the bar, another
+  player) it does not, and the same orbs start the next hold once the hand is free. A Realm night logged holds of 19 to
+  53 ticks at 1308 -> 1308 with orbs near, and one of 21 ticks the hand was taken from, each counted and quieting.
 - **The walk to the orbs.** A kill's orbs fall 4 to 6 blocks off and lie there, so a watcher hold walks once to the
   nearest orb still farther than 1.5 blocks 20 ticks in (no digging, 5 s at most: `WALK_TICKS` 100), under the walk
   rule ("The walk to a kill's orbs with hostiles near"); orbs within 2.5 blocks (`ORB_THROW_R`, and 2 in height) of
@@ -558,12 +573,15 @@ the one named is, the bound (`MEND_DEFAULT_MIN` 15, 1 to 120 minutes) or no sour
    with the home in reach also to the fuel in the chests at home (`homeFuel`: coal and charcoal, then logs, then
    planks, `MEND_HOME_FUEL`): the step carries `fuelHome`, the items to bring, and the job takes them out
    (`withdrawFuel`, the home withdrawal) before it smelts (`mend: fuel out of the chests at home: 8 oak_log`). Before
-   Track RF9 a job with no fuel carried stopped `needs fuel` beside chests holding 1 652 logs. The mend chore never
-   takes fuel from home;
+   Track RF9 a job with no fuel carried stopped `needs fuel` beside chests holding 1 652 logs. The mend chore takes
+   only the coal and charcoal at home (since Track XP1; the logs and planks only for a piece set aside or a trip);
 3. the same out of the chests at home while they are in reach (the home withdrawal);
 4. the ore near (`MEND_ORE_NEAR` 24, outside the base: coal, lapis, redstone, diamond, quartz; `ORE_XP`, quartz counted
    at 3.5 points an ore) with a pickaxe that harvests it, the turn piece held after each ore while its orbs come;
-5. the post, by night only, with `mendPost` on (below);
+5. fishing (Track XP1, "Fishing for experience" below): a rod carried or in the chests at home, open water within 24
+   of home;
+6. the post, by night only, with `mendPost` on (below);
+
 A furnace the bot did not fill is never a source (Track RF11): its output is someone else's smelt. Track RF8 took it
 last (`took 64 copper_ingot out of the furnace at 10 64 -20 (not mine: ...)`), Track RF11 removed that source; with
 nothing else left the job says what it needs (`no source of experience: needs ...`). Before Track RF8 these came first
@@ -706,7 +724,9 @@ and runs a `!mend` job with the cheap sources only:
   cobblestone, not food), withdrawn and smelted on a furnace already standing where the cooker looks (it never crafts
   or sets one down), with the fuel carried.
 
-Never what is carried (that stock may be on its way somewhere), never food, never the ore near, never the post.
+Never what is carried (that stock may be on its way somewhere), never food, never the post; the ore near only with
+`mendTrips`. Since Track XP1 the chore does not take these in a fixed order: it prices them with fishing and the
+night's fights and runs the fastest worth its time ("Choosing a source of experience" below).
 
 Since Track RF10 the chore asks for its source before it takes the body: with none (no furnace output known, no raw
 ore at home, no fuel) it does not start, logs `mend chore: the elytra at 300/432: not now: no source of experience:
@@ -714,7 +734,9 @@ ore at home, no fuel) it does not start, logs `mend chore: the elytra at 300/432
 of one rank wins), ended in no time with nothing done, and the reading was not taken up again. It also waits while
 another chore is at work (an auto process at chore rank or above that is not idle). A home chore job another chore cut
 (its chest reading, its unload) runs again first when the body is free, at home and with no user process, whatever
-the next look would start. The
+the next look would start. Since Track XP1 any process at work keeps the body from the chore whatever its rank, and a
+walk home not yet ended does too (on the Realm the chore took the guard's walk home after a fight 0.24 s into it, the
+walk ranked under the chores): the chore asks again when it is over, no timer. The
 smelt runs inside the chore's own process (`SmeltControl.inline`): a user process of its own would pre-empt the chore
 that started it. A typed command pre-empts the chore and ends its pass; `!mend` ends it too.
 
@@ -725,6 +747,107 @@ else is not turned into ingots, nor the carried fuel burnt, by a chore nobody as
 waits 10 minutes. `!mend status` adds the chore: `autoMend on; 8 of 32 items this hour`, or why it waits (`no Mending
 piece at or under 75 % of its uses`, `the bound of 32 items smelted in the last hour`, `no home set`). The chore's
 replies start `mend chore: `.
+
+### Choosing a source of experience
+
+Since Track XP1 nobody has to type `!mend` for the gear to stay usable: the chore and the trip readiness choose the
+source by time (tasks/xp-plan.ts, decision 0110 points 19 to 24). The typed `!mend` keeps its fixed order above (with
+fishing after the ore near).
+
+**The need.** Idle (`upkeepNeed`): a Mending piece at or under `XP_UPKEEP_SHARE` (75 %) of its uses; the job then
+mends every damaged Mending piece to full. A piece nearly full never sends the bot anywhere (431 of 432 is no need).
+Critical: a piece set aside at `mendAt` (it is not used until mended). A trip (`tripNeed`): the elytra lacks
+`need - (left - limit)` uses for the trip (fly/wear.ts `tripCover`); the points for them and `XP_TRIP_MARGIN` (5), never
+past full; none when the elytra covers the trip, has no Mending, or no elytra could cover it. A trip's need is
+critical.
+
+**The offers** (tasks/process/mend.ts `mendOffers`): each source the bot knows of now, as points a minute that reach
+the piece while it runs (`ppm`), the seconds before it pays (`setupS`: the walk at 3.8 blocks a second, a withdrawal
+from the chests at home 9 s, the furnace's setup 15 s) and what it holds (`cap`):
+
+| Offer | ppm | Setup | Notes |
+| --- | --- | --- | --- |
+| a smelt of raw iron or copper (the chore: from the chests at home) | 4.2 (0.7 an item, 6 items a minute) | 15 s, a withdrawal 9 s, fuel from home 9 s | the hour's bound: 32 items |
+| a smelt of raw gold | 6 | the same | |
+| cooking raw food (a typed `!mend` only) | 2.1 | 15 s | |
+| a smelt of cobblestone | 0.6 | 15 s | under the idle worth (1 a minute): never idle |
+| the ore near | `ORE_XP` x 0.86 x 6 (coal 5.2, lapis or quartz 18, diamond 26) | the walk to the nearest | risky (`mendTrips`) |
+| fishing | `XP_FISH`: 2.8 points a catch reach the piece, a catch every 27 s plain, 22, 17, 12 s at Lure I, II, III (6.2 to 14) | the walk to the bank, 12 s, a rod from home 9 s | water within 24 of home; to 64 risky |
+| the night's fights at home | 2.25 (`nightPpm`) | the seconds to dusk | passive: no step, the bot idles |
+
+The bot's own furnace output is not an offer: it is always taken first (it is free and waiting). The owner's furnaces
+are never the chore's.
+
+**The price** (`priceOffer`): `seconds = setupS + points / ppm x 60` for the points wanted (or all the offer holds),
+and the rate over that time. **The choice** (`chooseOffer`): the fastest rate wins. Idle, nothing under `XP_WORTH_PPM`
+(1 point a minute) runs: a smelt of cobblestone is not worth the walk, and with the night near its fights win (the
+chore then waits: `not now: the night's fights at home (night in 5 min) pay the most now`). A risky offer (a dig away
+from where the bot stands, water out of the home's reach) only with `mendTrips` on (default off). Fuel: the chore and
+the trip take coal and charcoal out of the chests at home; logs and planks only when the need is critical (a piece set
+aside, a trip waiting). The chore logs its choice and what it passed over as it starts: `mend chore: fishing at the
+water 6 blocks off (14 points a minute; about 9 min for 116 of 116 points); passed over: smelting 32 raw_iron from the
+chests at home (3.6 points a minute)`.
+
+**The chore with the planner.** The pass (`MendChore`, 10 minutes) runs the chosen step, then chooses again, until the
+need is met, its bound, or a step that paid nothing (that source is not chosen again in the pass). The hour's bound of
+32 items limits only the smelts: a chore that may fish does not stop on it. Any command, a hostile within 16 or the
+night ends it as before. The chore's ore step (with `mendTrips`) is dug inline (`mineInline`: the nearest exposed ores,
+the piece in the hand at each break), since a `!mine` of its own would be a user process that pre-empts the chore.
+
+**A trip** (the readiness's `mend` step, tasks/process/readiness.ts `TripStock`): before a long walk that may fly,
+when the worn or carried Mending elytra does not cover the trip and no carried spare does (the elytra's own step puts
+that on), `tripPlan` compares walking the whole way (`walkSeconds`) with mending the shortfall at the best offer and
+flying (`flySeconds`); the mend runs only when it saves 30 s or more (`XP_TRIP_SAVE_S`) and the offer holds the whole
+need. The line goes to the log: `trip: the elytra is short by 40 points for 3000 blocks: mending the elytra first (40
+points, fishing at the water 6 blocks off: about 2 min) and flying (about 1 min) beats walking (about 13 min)`. The
+job stops at the uses the trip needs (`MendChoreJob.until`), not at full. Flying the part the elytra covers and walking
+the rest is priced and said (`; flying the 400 blocks it covers and walking the rest would take about 11 min`), not
+flown: no flight ends short of its goal on purpose yet.
+
+### Fishing for experience
+
+skills/fish/fisher.ts. The place (`findFishSpot`): a standing cell on solid ground near home (24 blocks, 64 with
+`mendTrips`) from which a cast reaches open water (a 3 x 3 surface with air over it) 2 to 5 blocks off, the surface at
+most 3 under the feet and going on 2.5 blocks past the cell aimed at (`FISH_OVERSHOOT`: the hook lands past the look's
+point), the line clear; nearest home first. A pond of 3 x 3 is no place: the hook flies over it. A place whose casts
+threw no hook, lost it, landed it on dry ground or had no bite in 60 s 3 times running is not offered again for an
+hour. The rod (`rodSlot`): the carried rod with the most uses over the worn-tool limit, else
+one out of the chests at home (the home withdrawal; a rod is unloaded there as gear the bot does not use).
+
+The cast on the wire (measured on BDS 1.26.60.6, test/e2e/xp-sources.test.ts `XP_PROBE=fish`): the rod held, an
+`inventory_transaction` `item_use` `click_air` (as a bite of food starts) throws a `minecraft:fishing_hook` entity
+along the look; the server sends `fish_hook_tease` events as the fish swims up, then `fish_hook_hook` on the hook at
+the bite; the same click reels in: the catch flies to the body and its orbs spawn at the body (0.8 to 1.2 blocks from
+the feet), picked up 0.03 to 2 s later; one use of the rod a catch. The piece is put into the hand the tick after the
+reel (`MendHand.preselect`) and held while the orbs come (`catchOrbs('fish')`); the next cast selects the rod again.
+
+What the cast keeps right:
+
+- The rod's slot is announced (`mob_equipment`) before every cast, even when the model has it selected. After a reel
+  the server sends an equipment packet for the rod's wear that crosses the hold's own select and moves the model's
+  selection back to the rod while the server holds the piece. The hold (tasks/mend-hand.ts) tells this from a skill
+  taking the hand by the inventory's count of the client's own selections (world/inventory.ts `selects`): a selection
+  that moved with no select of the client's is the server's, and the piece is selected again (3 times at most,
+  `HOLD_RESELECT`); a skill's select still ends the hold.
+- 3 s after the cast (`FISH_WATER_MS`) the hook must float on water (its cell or the one under it is water,
+  `hookInWater`); one on dry ground is reeled in and counts as a miss.
+- A hold that has the hand while the hook is out (the watcher's, for orbs of the last catch that came late): BDS takes
+  the hook in as the hand leaves the rod (3 times in a 4-minute run of about 25 casts); the cast ends `the hand left the rod`,
+  which is no miss of the place, and the next cast throws again. A hook still out when the hand comes back is reeled
+  in on a bite within 1.5 s, or by the next cast before it throws.
+- The body off its bank cell by more than 1.2 blocks is walked back before the next cast; the holds at a bank never
+  walk to orbs (the catch's orbs come to the body, a step there can be into the water).
+
+| Case (bds-farm, Lure III unless said) | Bite after the cast | Points a catch | Where they went |
+| --- | --- | --- | --- |
+| a plain rod, nothing with Mending (n3) | 17 to 32 s, 24 on average | 0 to 3 (6 in 3) | the bar |
+| Lure III, nothing with Mending (n5) | 2.4 to 14 s, 7.6 | 1 to 5 (17 in 5) | the bar |
+| Lure III, a Mending elytra worn (n5) | 2.9 to 17 s, 8.0 | 2 to 5 (18 in 5) | the elytra 36 uses, the bar 0 |
+| Lure III, the elytra into the hand the tick after the reel (n5) | 8.1 to 14 s, 11.2 | 2 to 5 (18 in 5) | the elytra 30 uses, the bar 3 |
+| the chore by itself (`XP_PROBE=chore`, Lure III, the hold after each reel, n48) | a catch every 10 s with the reel and the hold | 3.0 (146 in 48) | the elytra 260 uses (130 points), the bar 16 |
+
+The hook lands about 7.6 blocks out on a cast aimed 6 off. A catch is a fish (cod, salmon, pufferfish) or now and then
+junk or a treasure (a bowl, leather, a nautilus shell): the bot keeps or throws it as any other pickup.
 
 ## Tests
 
@@ -743,6 +866,8 @@ BDS_E2E=1 PVE_BDS_PORT=19182 PVE_BDS_CONTAINER=bds-surv pnpm --filter bot exec v
 | `bot/test/unit/skills/sleep.test.ts`, `bot/test/unit/night-bed.test.ts` | the sleep controller and the bed routine |
 | `bot/test/unit/fire-escape.test.ts`, `bot/test/unit/nether.test.ts` | the fire escape, BurnWatch, FireProcess |
 | `bot/test/unit/skills/mend.test.ts`, `bot/test/unit/tasks/mend-post-chore.test.ts` | Mending rules, the post, the chore |
+| `bot/test/unit/xp1.test.ts` | the choice by time, the trip's plan, the place to fish, one cast on fakes, the hold after a reel |
+| `bot/test/e2e/xp-sources.test.ts` | what fishing and breeding pay on bds-farm (`XP_PROBE=fish,breed`; `trade` is written, its villager's trades did not list the crops), the chore fishing by itself (`XP_PROBE=chore`, `XP_CHORE_MIN`; every log line of the run to `<XP_OUT>-chore-log.txt`) |
 | `bot/test/e2e/surv-{eat,keep,avoid}.test.ts`, `surv-truth.ts` | the kit on bds-surv |
 | `bot/test/e2e/gaunt-sleep.test.ts`, `gaunt-food.test.ts`, `gaunt-mobs.test.ts` | sleeping, food through a night, the post's nights (`MOBS_NIGHT=1 MOBS_NIGHT_MEND=post\|watch`) on bds-gaunt; where each kill's points go (`MOBS_NIGHT_KIT=elytra,mending` a kit a night, `MOBS_ACCOUNT=<file>`: test/e2e/mend-night.ts, "Where a night's kill points go") |
 | `bot/test/e2e/pve-fire.test.ts` | the fire escape on bds-pve (`FIRE_CASE=probe`, `pit`, the ledge, wood and lava cases) |
