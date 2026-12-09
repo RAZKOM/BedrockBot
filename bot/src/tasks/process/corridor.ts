@@ -17,6 +17,7 @@ import type { StretchReport } from '../../skills/fly/corridor/drive.ts';
 import type { StepOutcome } from '../../skills/fly/corridor/executor.ts';
 import type { Window } from '../../skills/fly/corridor/stretches.ts';
 
+import { plural } from '../../chat/style.ts';
 export interface UnderFlyDeps {
   kitOps: Pick<FlightKitOps, 'wearElytra' | 'rocketsToHotbar'> & Partial<Pick<FlightKitOps, 'refillFromBox'>>;
   inventory: KitInventory;
@@ -79,7 +80,7 @@ export class UnderFlyProcess extends BaseProcess {
   }
 
   status(): ProcessStatus {
-    return { line: this.phase === 'flying' ? `flying ${this.label} (corridor, ${Math.round(this.w.blocks)} blocks)` : `readying the flight kit (corridor, ${this.label})` };
+    return { line: this.phase === 'flying' ? `flying ${this.label} (corridor, ${plural(Math.round(this.w.blocks), 'block')})` : `readying the flight kit (corridor, ${this.label})` };
   }
 
   protected run(t: number): void {
@@ -153,7 +154,7 @@ export class UnderFlyProcess extends BaseProcess {
       const r = await this.flight.done;
       this.report = r;
       this.log.info(
-        `corridor: window ${this.label}: ${r.end}, ${r.reached}/${r.goals} goals, ${r.ticks} ticks, ${r.rockets} rockets, ${r.hits} local hits, ${r.corrections} corrections (max ${r.maxCorrection.toFixed(2)}), ${r.held} held, ${r.windows} trackers, ${r.stats.plans} plans (${r.stats.replans} re, ${r.stats.partial} partial, ${Math.round(r.stats.planMs)} ms), landed at ${r.landedAt.x.toFixed(1)} ${r.landedAt.y.toFixed(1)} ${r.landedAt.z.toFixed(1)}`,
+        `corridor: window ${this.label}: ${r.end}, ${r.reached}/${r.goals} goals, ${r.ticks} ticks, ${plural(r.rockets, 'rocket')}, ${r.hits} local hits, ${plural(r.corrections, 'correction')} (max ${r.maxCorrection.toFixed(2)}), ${r.held} held, ${r.windows} trackers, ${r.stats.plans} plans (${r.stats.replans} re, ${r.stats.partial} partial, ${Math.round(r.stats.planMs)} ms), landed at ${r.landedAt.x.toFixed(1)} ${r.landedAt.y.toFixed(1)} ${r.landedAt.z.toFixed(1)}`,
       );
       // the body may still glide (a failed window): wait for the ground before handing back
       for (let i = 0; i < 200 && this.d.airborne(); i++) await this.d.waitTicks(1);

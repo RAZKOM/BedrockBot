@@ -142,9 +142,9 @@ export function targetFromPlan(plan: LandingPlan, base: { label: string; goal: V
     case 'goal':
       return { ...plan.target, ...common, cell: plan.cell };
     case 'cell':
-      return { ...plan.target, ...common, cell: plan.cell, then: `then walking ${Math.round(plan.walk)} blocks` };
+      return { ...plan.target, ...common, cell: plan.cell, then: `then walking ${plural(Math.round(plan.walk), 'block')}` };
     case 'fallback':
-      return { ...plan.target, ...common, cell: plan.cell, fallback: plan.why, then: `then trying to walk ${Math.round(plan.walk)} blocks` };
+      return { ...plan.target, ...common, cell: plan.cell, fallback: plan.why, then: `then trying to walk ${plural(Math.round(plan.walk), 'block')}` };
   }
 }
 
@@ -153,7 +153,7 @@ export function landingLine(t: FlyTarget, walk: number): string | undefined {
   if (t.hold || !t.cell || t.cell.kind === 'goal') return undefined;
   const at = `${t.cell.x} ${t.cell.feet} ${t.cell.z}`;
   if (t.fallback) return `fly: no landing spot near ${t.label} with a walking path (${t.fallback}); landing on dry ground at ${at}, then trying to walk`;
-  return `fly: landing ${Math.round(walk)} blocks from ${t.label}${t.bearing !== undefined ? ' (under the overhang)' : ''}, then walking`;
+  return `fly: landing ${plural(Math.round(walk), 'block')} from ${t.label}${t.bearing !== undefined ? ' (under the overhang)' : ''}, then walking`;
 }
 
 export interface FlyDeps {
@@ -325,7 +325,7 @@ export class FlyProcess extends BaseProcess {
     const c = this.d.controller.status();
     if (this.phase === 'flying' && c.active) {
       const left = c.distance ?? this.distance;
-      return { line: `flying to ${this.target.label}: ${c.phase ?? '?'}${c.descending ? ` (${c.descending})` : ''}, ${Math.round(left)} blocks left, ${c.rockets} rocket${c.rockets === 1 ? '' : 's'}${this.target.then ? `, ${this.target.then}` : ''}`, etaS: flightSeconds(left) - 8 };
+      return { line: `flying to ${this.target.label}: ${c.phase ?? '?'}${c.descending ? ` (${c.descending})` : ''}, ${plural(Math.round(left), 'block')} left, ${c.rockets} rocket${c.rockets === 1 ? '' : 's'}${this.target.then ? `, ${this.target.then}` : ''}`, etaS: flightSeconds(left) - 8 };
     }
     if (this.phase === 'prepare') return { line: `readying the flight kit for ${this.target.label}` };
     if (this.phase === 'after') return { line: `landed near ${this.target.label}: the chestplate and the rockets` };
@@ -466,7 +466,7 @@ export class FlyProcess extends BaseProcess {
       // (and whenever nothing is loose, whatever fireworksMin says: the flight was decided on the box's rockets)
       const r = await this.d.kitOps.refillFromBox(() => t === this.token);
       if (t !== this.token) return;
-      this.notes.push(`refill before: ${r.ok ? `${r.taken} rockets` : (r.reason ?? 'failed')}`);
+      this.notes.push(`refill before: ${r.ok ? `${plural(r.taken, 'rocket')}` : (r.reason ?? 'failed')}`);
       kit = this.kit();
       const line = refillEndLine(r, kit.rockets);
       if (line) {
@@ -598,7 +598,7 @@ export class FlyProcess extends BaseProcess {
       return;
     }
     this.log.info(
-      `fly: to ${this.target.label} (${Math.round(this.distance)} blocks): ${glide ? `a glide down (no climb, ${this.kit().rocketsHotbar} rockets at hand)` : `cruise y ${cruiseY.toFixed(1)}${high ? ' (the high cruise)' : ''} (highest column ${cz.highest ?? '?'}, ${cz.unknown} unknown, the glide needs ${cz.needed.toFixed(0)})`}${ledge ? `, a ledge takeoff from ${ledge.x} ${ledge.feet} ${ledge.z} heading ${Math.round(ledge.yaw)}` : ''}${vertical !== undefined ? `, a vertical takeoff ${vertical} up, then heading ${Math.round(this.target.takeoffYaw ?? 0)}` : ''}${routeTakeoff?.hop && routeTakeoff.guide ? `, a hop along ${guideSaid(routeTakeoff.guide.line)} under the roof to a touchdown at ${routeTakeoff.exit.x} ${routeTakeoff.exit.y} ${routeTakeoff.exit.z} (about ${routeTakeoff.ticks} ticks; no climb, no cruise)` : routeTakeoff ? `, a route takeoff ${routeTakeoff.guide ? `along ${guideSaid(routeTakeoff.guide.line)} ` : ''}out to ${routeTakeoff.exit.x} ${routeTakeoff.exit.y} ${routeTakeoff.exit.z} (${routeTakeoff.ticks} ticks, ${routeTakeoff.rockets} rockets ${routeTakeoff.drawn ? 'rolled' : routeTakeoff.guide ? 'recorded' : 'planned'}${routeTakeoff.goals.length > 1 ? `, ${plural(routeTakeoff.goals.length, 'goal')} under the roof` : ''}), then ${routeTakeoff.proven ? 'the proven climb curving to ' : ''}heading ${Math.round(this.target.takeoffYaw ?? routeTakeoff.yaw)}` : ''}${this.target.route ? `, a route landing in from ${Math.round(this.target.route.bearing)}` : ''}; ${kitLine(this.kit())}${burn ? `; planned for rockets that burn ${burnSaid(burn)} ticks` : ''}`,
+      `fly: to ${this.target.label} (${plural(Math.round(this.distance), 'block')}): ${glide ? `a glide down (no climb, ${plural(this.kit().rocketsHotbar, 'rocket')} at hand)` : `cruise y ${cruiseY.toFixed(1)}${high ? ' (the high cruise)' : ''} (highest column ${cz.highest ?? '?'}, ${cz.unknown} unknown, the glide needs ${cz.needed.toFixed(0)})`}${ledge ? `, a ledge takeoff from ${ledge.x} ${ledge.feet} ${ledge.z} heading ${Math.round(ledge.yaw)}` : ''}${vertical !== undefined ? `, a vertical takeoff ${vertical} up, then heading ${Math.round(this.target.takeoffYaw ?? 0)}` : ''}${routeTakeoff?.hop && routeTakeoff.guide ? `, a hop along ${guideSaid(routeTakeoff.guide.line)} under the roof to a touchdown at ${routeTakeoff.exit.x} ${routeTakeoff.exit.y} ${routeTakeoff.exit.z} (about ${routeTakeoff.ticks} ticks; no climb, no cruise)` : routeTakeoff ? `, a route takeoff ${routeTakeoff.guide ? `along ${guideSaid(routeTakeoff.guide.line)} ` : ''}out to ${routeTakeoff.exit.x} ${routeTakeoff.exit.y} ${routeTakeoff.exit.z} (${routeTakeoff.ticks} ticks, ${plural(routeTakeoff.rockets, 'rocket')} ${routeTakeoff.drawn ? 'rolled' : routeTakeoff.guide ? 'recorded' : 'planned'}${routeTakeoff.goals.length > 1 ? `, ${plural(routeTakeoff.goals.length, 'goal')} under the roof` : ''}), then ${routeTakeoff.proven ? 'the proven climb curving to ' : ''}heading ${Math.round(this.target.takeoffYaw ?? routeTakeoff.yaw)}` : ''}${this.target.route ? `, a route landing in from ${Math.round(this.target.route.bearing)}` : ''}; ${kitLine(this.kit())}${burn ? `; planned for rockets that burn ${burnSaid(burn)} ticks` : ''}`,
     );
     this.phase = 'flying';
     // the terrain floor, the clearance, the high cruise and the descent mode (a glide down keeps its simulated plan: no floor)
@@ -652,7 +652,7 @@ export class FlyProcess extends BaseProcess {
     const p = this.d.position();
     const out = p ? hdist(p, offer.target) : 0;
     if (c.phase === 'land' || c.phase === 'done' || c.phase === 'approach' || c.phase === 'route' || out < ENTRY_TAKE_MIN) {
-      this.log.info(`fly: the ${said} for ${label} comes too late for this flight (${c.phase ?? '?'}, ${Math.round(out)} blocks from its line): the landing as without it`);
+      this.log.info(`fly: the ${said} for ${label} comes too late for this flight (${c.phase ?? '?'}, ${plural(Math.round(out), 'block')} from its line): the landing as without it`);
       return;
     }
     const fallback = this.target;
@@ -800,7 +800,7 @@ export class FlyProcess extends BaseProcess {
     if (kit.rocketsHotbar < min && kit.boxRockets > 0 && r.ok && !this.flee) {
       const f = await this.d.kitOps.refillFromBox(() => t === this.token);
       if (t !== this.token) return;
-      this.notes.push(`refill after: ${f.ok ? `${f.taken} rockets` : (f.reason ?? 'failed')}`);
+      this.notes.push(`refill after: ${f.ok ? `${plural(f.taken, 'rocket')}` : (f.reason ?? 'failed')}`);
       kit = this.kit();
       // (a box the refill could not pick up again is said, with where it stands)
       if (f.where && !f.pickedUp) this.d.say(boxLeftLine(f));
@@ -837,6 +837,6 @@ export class FlightProcess extends BaseProcess {
 
   status(): ProcessStatus {
     const c = this.controller.status();
-    return { line: c.active ? `in the air: ${c.phase ?? '?'}${c.distance !== undefined ? `, ${Math.round(c.distance)} blocks to go` : ''}, ${c.rockets} rockets` : 'on the ground' };
+    return { line: c.active ? `in the air: ${c.phase ?? '?'}${c.distance !== undefined ? `, ${plural(Math.round(c.distance), 'block')} to go` : ''}, ${plural(c.rockets, 'rocket')}` : 'on the ground' };
   }
 }

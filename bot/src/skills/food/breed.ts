@@ -568,3 +568,44 @@ export class Breeder {
     await this.d.mover.goto({ type: 'near', p, r: 1 }, { timeoutTicks: 100 });
   }
 }
+
+/** Track RF6 (W12): a known pen (the chorePen) within this many blocks (flat) is looked in by `!breed` too. */
+export const BREED_PEN_NEAR = 48;
+
+/** The middle of a pen's inside, at its feet level. */
+export function penCentre(pen: Pen): Vec3 {
+  return { x: (pen.min.x + pen.max.x + 1) / 2, y: pen.y, z: (pen.min.z + pen.max.z + 1) / 2 };
+}
+
+/** Where a `!breed` job looks for its pairs (BreedOptions' area). */
+export interface BreedArea {
+  kind: string | undefined;
+  center: Vec3;
+  radius: number;
+  pen?: Pen | undefined;
+}
+
+export type BreedCheck =
+  | { ok: true; area: BreedArea; atPen: boolean }
+  | { ok: false; reason: 'no_food' | 'no_pair'; kind: string | undefined; penLooked: Pen | undefined };
+
+/**
+ * Track RF6 (W12): `!breed`'s check before it starts (and says it starts): two ready adults of the kind and the food
+ * for them round the bot (`radius`), else in the known pen (the chorePen) when it is within BREED_PEN_NEAR blocks; the
+ * job then looks there. On the live world `!breed cow 2` at home said `breeding 2 cow pairs`, then at once `no two cows
+ * ready within 16 blocks` with the chore's pen about 25 blocks off, and left a failed-job note. A refusal here starts
+ * nothing: the reply says why and what to do.
+ */
+export function breedCheck(b: Pick<Breeder, 'chooseKind'>, o: { kind?: string | undefined; me: Vec3; radius: number; pen?: Pen | undefined }): BreedCheck {
+  const here = b.chooseKind({ kind: o.kind, center: o.me, radius: o.radius });
+  if (!here.reason && here.kind) return { ok: true, area: { kind: here.kind, center: o.me, radius: o.radius }, atPen: false };
+  const pen = o.pen;
+  const c = pen ? penCentre(pen) : undefined;
+  if (!pen || !c || Math.hypot(c.x - o.me.x, c.z - o.me.z) > BREED_PEN_NEAR) return { ok: false, reason: here.reason === 'no_food' ? 'no_food' : 'no_pair', kind: here.kind ?? o.kind, penLooked: undefined };
+  // the whole pen (at most 25 x 25) from its middle
+  const radius = Math.max(o.radius, Math.ceil(Math.hypot(pen.max.x - pen.min.x + 1, pen.max.z - pen.min.z + 1) / 2) + 1);
+  const there = b.chooseKind({ kind: o.kind, center: c, radius, pen });
+  if (!there.reason && there.kind) return { ok: true, area: { kind: there.kind, center: c, radius, pen }, atPen: true };
+  const reason = here.reason === 'no_food' || there.reason === 'no_food' ? 'no_food' : 'no_pair';
+  return { ok: false, reason, kind: there.kind ?? here.kind ?? o.kind, penLooked: pen };
+}

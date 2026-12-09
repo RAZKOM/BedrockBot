@@ -88,3 +88,22 @@ after 6.1 / 4.5 s.
 
 The flee case ran with the reflex on until it was split into the flee (reflex off) and the hold (reflex on) and
 failed there: the hold is the rule's choice for that setup, not a fault of the manager.
+
+## Addendum (2026-12-09): `!stop` stops the chores too, and starts nothing for 5 minutes (Track RF6)
+
+On the live world `!stop` during a home chore answered `stopped (was returning home); reading the chests at home`
+and the chore went on reading the chests; after each teleport of 60 to 70 blocks the bot walked home again (162
+blocks once). `!stop` ended the user processes and the pending home return only: the chore running (the home chore,
+auto, under the user priority) was never asked, and every rule that sends the bot home by itself (the idle walk home
+after a job, the guard's way home, the home return) started again within seconds.
+
+Decided: `!stop` ends the user processes and the home return as before, and also holds the auto processes under the
+user priority for `STOP_QUIET_MS` (5 minutes): the chore running now is paused and named in the reply, and no chore
+and no walk home starts until a user process is added (a new command that starts work), `!resume`, or a death. The
+idle walk home after a job and the guard's walk home are disarmed by `!stop`. Guard, flee and night (above the user
+priority) are not held: what keeps the bot alive keeps running. The reply ends `no chore or walk home for 5 min (new
+work or !resume ends the wait)`. Rejected: "until the next command" for any command (a `!status` would end it);
+holding the chores until `!resume` alone (an owner who forgets would lose the unloads for good).
+
+Measured: unit (process-manager.test.ts, m10-rules.test.ts: the quiet held, each of its ends, the idle walk home
+after `!stop`; both fail on the base source). Details in [../processes.md](../processes.md) "Commands".

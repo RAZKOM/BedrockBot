@@ -56,6 +56,7 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import { carriesPickaxe, carriesTorch, dirFromYaw, placeTorch, TORCH_EVERY, TORCH_RESTOCK, turnRight, type Dir } from './branch.ts';
 import { climbTo, type TunnelWorld } from './tunnel.ts';
 
+import { plural } from '../../chat/style.ts';
 export interface Box {
   min: Vec3;
   max: Vec3;
@@ -183,7 +184,7 @@ export function checkQuarryBox(b: Box, minY = -64): string | undefined {
  */
 export function checkQuarrySite(b: Box, feet: Vec3, blockAt: (p: Vec3) => unknown, minY = -64, first?: Box): string | undefined {
   const d = Math.hypot(Math.max(b.min.x - feet.x, 0, feet.x - b.max.x), Math.max(b.min.y - feet.y, 0, feet.y - b.max.y), Math.max(b.min.z - feet.z, 0, feet.z - b.max.z));
-  if (d > QUARRY_MAX_AWAY) return `the box is ${Math.round(d)} blocks away (at most ${QUARRY_MAX_AWAY}): !goto near it first`;
+  if (d > QUARRY_MAX_AWAY) return `the box is ${plural(Math.round(d), 'block')} away (at most ${QUARRY_MAX_AWAY}): !goto near it first`;
   const at = unloadedCorner(first ? { min: { ...first.min, y: b.min.y }, max: { ...first.max, y: b.max.y } } : b, blockAt, minY);
   return at ? `the box is not loaded (${fmtCell(at)}): !goto near it first` : undefined;
 }

@@ -25,6 +25,7 @@ import { AreaWatch, type ViewSource } from '../../world/seen.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
+import { plural } from '../../chat/style.ts';
 /** The chore runs only with the bot this near home (blocks, horizontal). */
 export const MILK_HOME = 16;
 /** The chore checks once a second. */
@@ -412,7 +413,7 @@ export class MilkChore extends BaseProcess {
         this.lastWhy = why;
         return false;
       }
-      const none = `no cow, mooshroom or goat within ${range} blocks of home`;
+      const none = `no cow, mooshroom or goat within ${plural(range, 'block')} of home`;
       if (!storage) return skip(none, `milk: ${none}; I look again in 10 min (bring one near home, or !milk far)`);
     }
     this.job = new MilkJob({ keep, cows: true, center: () => home, radius: range });

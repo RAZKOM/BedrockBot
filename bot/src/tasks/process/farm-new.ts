@@ -15,6 +15,7 @@ import type { FarmOptions, FarmState } from '../../skills/farm/farmer.ts';
 import type { FarmPlotJob, PlotJobDeps } from '../../skills/farm/setup.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
+import { plural } from '../../chat/style.ts';
 /** The chore works a farm whose middle is within this many blocks of the bot. */
 export const FARM_CHORE_RANGE = 64;
 /** Ripe crops that start a harvest whatever the food carried (or a quarter of the crops when that is fewer). */
@@ -196,7 +197,7 @@ export class FarmChore extends BaseProcess {
     const me = d.position();
     if (!me) return 'not spawned';
     const far = Math.hypot(f.water.x - me.x, f.water.z - me.z);
-    if (far > FARM_CHORE_RANGE) return `the farm is ${Math.round(far)} blocks away (more than ${FARM_CHORE_RANGE})`;
+    if (far > FARM_CHORE_RANGE) return `the farm is ${plural(Math.round(far), 'block')} away (more than ${FARM_CHORE_RANGE})`;
     const field = d.field(f.water, f.n);
     if (!field) return 'the farm is not loaded';
     const ripeMin = ripeMinOf(field);
@@ -221,7 +222,7 @@ export class FarmChore extends BaseProcess {
     const ripeMin = field ? ripeMinOf(field) : 1;
     let why: string | undefined;
     if (field && ripe >= ripeMin) why = `${ripe} of ${field.crops ?? field.cells} crops ripe`;
-    else if (hungry && field && ripe >= hungryRipeOf(d.wheat())) why = `${d.foodPoints()} food points carried (< ${d.settings.get('foodMin')}), ${ripe} crops ripe`;
+    else if (hungry && field && ripe >= hungryRipeOf(d.wheat())) why = `${d.foodPoints()} food points carried (< ${d.settings.get('foodMin')}), ${plural(ripe, 'crop')} ripe`;
     else if (hungry && d.wheat() >= BREAD_WHEAT) why = `${d.foodPoints()} food points carried, ${d.wheat()} wheat for bread`;
     // bare farmland and no harvest due: seeds from the grass round the plot, then planted
     const bare = field?.bare ?? 0;
@@ -254,7 +255,7 @@ export class FarmChore extends BaseProcess {
         const got = carried < job.bare && d.seedPass ? await d.seedPass(job.water, job.n, job.bare, cancelled) : 0;
         if (cancelled()) return false;
         this.stats.seedsGot += got;
-        d.log?.info(`farm chore: ${got} seeds from the grass, ${d.seeds?.() ?? 0} carried for ${job.bare} bare cells`);
+        d.log?.info(`farm chore: ${plural(got, 'seed')} from the grass, ${d.seeds?.() ?? 0} carried for ${job.bare} bare cells`);
         this.phase = 'farm';
       }
       if (this.phase === 'farm') {

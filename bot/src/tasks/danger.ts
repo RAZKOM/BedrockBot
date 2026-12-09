@@ -25,6 +25,7 @@ import { chooseFood } from '../skills/survival/eat.ts';
 import type { ItemStack } from '../world/types.ts';
 import type { CommandDeps } from './process/deps.ts';
 
+import { plural } from '../chat/style.ts';
 /** How long a danger lasts before it is said, and how long it is gone before "over" is said. */
 export const DANGER_HOLD_MS = 60_000;
 /** While it lasts, the line again this often. */
@@ -107,7 +108,7 @@ export const AT_HOME = 'at home';
 export function dangerWhere(o: { pos?: Vec3 | undefined; dimension?: number | undefined; home?: Vec3 | undefined; radius: number; fallback?: string | undefined }): string | undefined {
   if (!o.pos || !o.home || (o.dimension ?? 0) !== 0) return o.fallback;
   const d = Math.hypot(o.pos.x - (o.home.x + 0.5), o.pos.z - (o.home.z + 0.5));
-  return d <= o.radius ? AT_HOME : `${Math.round(d)} blocks from home`;
+  return d <= o.radius ? AT_HOME : `${plural(Math.round(d), 'block')} from home`;
 }
 
 /** The game copy's level: an alert (shown at every level but off), sent before any reply (decision 0164); the danger line and "out of danger" alike, and the job lines to the owners (tellOwners with its own topic). */

@@ -16,6 +16,7 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { climbWay } from './tunnel.ts';
 
+import { plural } from '../../chat/style.ts';
 /** Cells a trail keeps at most (a run of hours); past it nothing more is noted (the walk back falls back as before). */
 export const TRAIL_MAX_CELLS = 50_000;
 /** Trail cells a leg of the walk back covers. */
@@ -159,7 +160,7 @@ export class Trail {
           todo.push(v);
         }
     }
-    return `no way joins them: ${seen.size} cells joined to the body's end, the nearest the goal at ${fmt(this.cells[best]!)}`;
+    return `no way joins them: ${plural(seen.size, 'cell')} joined to the body's end, the nearest the goal at ${fmt(this.cells[best]!)}`;
   }
 
   /**
@@ -321,7 +322,7 @@ export interface TrailWalk {
  */
 export async function walkTrail(io: TrailIO, trail: Trail, goal: Vec3, opts: GotoOptions = {}): Promise<TrailWalk | undefined> {
   const not = (why: string): undefined => {
-    io.log?.(`the way back: not along the mine's own way (${trail.size} cells): ${why}`);
+    io.log?.(`the way back: not along the mine's own way (${plural(trail.size, 'cell')}): ${why}`);
     return undefined;
   };
   const pos = io.position();
@@ -352,8 +353,8 @@ export async function walkTrail(io: TrailIO, trail: Trail, goal: Vec3, opts: Got
       n0 = -1;
     }
   }
-  const tail = passedN ? `; ${passedN} cells no body stands in now: ${passed.join(', ')}` : '';
-  io.log?.(`the way back along the mine's own way: ${way.length} cells from ${fmt(way[0]!)}, ${wps.length} legs${tail}`);
+  const tail = passedN ? `; ${plural(passedN, 'cell')} no body stands in now: ${passed.join(', ')}` : '';
+  io.log?.(`the way back along the mine's own way: ${plural(way.length, 'cell')} from ${fmt(way[0]!)}, ${plural(wps.length, 'leg')}${tail}`);
   const { resume: _resume, way: _way, maxWay: _maxWay, ...legOpts } = opts;
   const timeout = Math.min(opts.timeoutTicks ?? LEG_TICKS, LEG_TICKS);
   const cut = (r: SkillResult): boolean => !r.ok && r.reason === 'interrupted';
@@ -393,7 +394,7 @@ export function trailGoto(goto: TrailIO['goto'], trail: Trail, io: Omit<TrailIO,
     if (goal.type !== 'block') return goto(goal, opts);
     const t = await walkTrail({ ...io, goto }, trail, goal.p, opts);
     if (t?.ok) {
-      io.log?.(`the way back: ${t.walked} legs (${t.climbs} climbed), ${t.cells} cells, ${t.dug} blocks dug`);
+      io.log?.(`the way back: ${plural(t.walked, 'leg')} (${t.climbs} climbed), ${plural(t.cells, 'cell')}, ${plural(t.dug, 'block')} dug`);
       return { ok: true };
     }
     if (t?.interrupted) return { ok: false, reason: 'interrupted' };

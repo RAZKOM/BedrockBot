@@ -233,3 +233,12 @@ one 27 blocks off with a radius of 32. A third case guards that an anvil far abo
 Not measured yet: the e2e repair-away case `faranvil` puts an anvil 27 blocks from home, sets `homeChestRadius` 32,
 and runs `!repair status` from 2 000 blocks and `!repair elytra` from 600. It was written but not run, because the PC
 test queue was blocked.
+
+## Addendum 5 (2026-12-09): `!repair status` follows the renewal rules (Track RF6)
+
+On the live world `!repair status` offered `full with 1 phantom membrane for 32 levels` for a Mending elytra at
+427/432 with one renewal left, which `!repair` itself refuses (Addendum 3), and said `penalty 31`, a number players do
+not use. Decided: the status line offers a renewal the way `!repair` would treat it: a Mending piece above half says
+what mends it and `!repair <item> anyway`; the last renewal is said as kept, with `!repair <item> last` and its price;
+other pieces as before. The prior-work number is left out of the status (`N renewals left before too expensive`
+says what it means); the log lines keep it. Measured: unit (repair-k11.test.ts, 2 cases, fail on the base source).

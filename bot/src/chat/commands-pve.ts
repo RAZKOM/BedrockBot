@@ -25,6 +25,7 @@ import { gameRulesOf } from '../world/game-rules.ts';
 import { splitNow, type TripCheck } from '../tasks/process/readiness.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { flyControlOf, type FlyControl } from './commands-fly.ts'; // the elytra flee's entry point
+import { STOP_QUIET_MS } from '../tasks/process/manager.ts'; // `!stop`'s quiet (decision 0012 addendum 2026-12-09)
 
 export interface PveCommandDeps {
   follow(name: string, o?: { urgent?: boolean }): string;
@@ -204,6 +205,9 @@ async function defendOnce(p: NonNullable<CommandDeps['pve']>): Promise<boolean> 
   return true;
 }
 
+/** `!stop`'s last words: the chores and the walks home wait (tasks/process/manager.ts STOP_QUIET_MS). */
+export const STOP_QUIET_LINE = `no chore or walk home for ${STOP_QUIET_MS / 60_000} min (new work or !resume ends the wait)`;
+
 export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined): void {
   if (!deps) {
     for (const name of PVE_COMMANDS) {
@@ -267,11 +271,11 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
   });
   chat.register({
     name: 'stop',
-    help: '(stop every command; guard and night keep running)',
+    help: '(stop every command and chore; guard and night keep running)',
     tier: 'front', group: 'control', example: '!stop',
     run: ({ reply }) => {
       const was = deps.stop();
-      reply(`stopped (was ${was}); ${deps.behaviour()}`);
+      reply(`stopped (was ${was}); ${deps.behaviour()}; ${STOP_QUIET_LINE}`);
     },
   });
   chat.register({

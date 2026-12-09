@@ -329,8 +329,11 @@ export function penaltyLine(op: AnvilOp): string {
   return `prior-work penalty ${before} -> ${after} (${left > 0 ? `the next renewal ${minCost(after)} levels or more, ${left} more before too expensive` : 'no renewal after this one: too expensive'})`;
 }
 
-/** `elytra 132/432 (Mending, penalty 3)`. */
-export function pieceText(p: AnvilPiece): string {
-  const tags = [...p.enchants.map((e) => enchantName(e)), ...(p.repairCost > 0 ? [`penalty ${p.repairCost}`] : [])];
+/**
+ * `elytra 132/432 (Mending, penalty 3)` (the log lines). `penalty: false` (Track RF6, `!repair status`): without the
+ * prior-work number, a word players do not use; the renewals left say what it means.
+ */
+export function pieceText(p: AnvilPiece, o: { penalty?: boolean } = {}): string {
+  const tags = [...p.enchants.map((e) => enchantName(e)), ...(p.repairCost > 0 && o.penalty !== false ? [`penalty ${p.repairCost}`] : [])];
   return p.book ? `an enchanted book (${tags.join(', ') || 'nothing'})` : `${p.name} ${p.left}/${p.max}${tags.length ? ` (${tags.join(', ')})` : ''}`;
 }

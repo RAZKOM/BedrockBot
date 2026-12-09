@@ -110,9 +110,9 @@ Row: the process in control. Column: a process that starts wanting control.
 | Command | Effect |
 |---|---|
 | `!pause` | holds every user process (the active one stops where it is); guard, flee and night keep running. `paused: walking to 10 -60 3 (!resume to continue)`. Commands given while paused wait too. |
-| `!resume` | releases them; the newest continues. `resumed: walking to 10 -60 3` |
-| `!stop` | stops every user process (the active one and those it pre-empted) and a pending home return; guard stays on, night keeps running. `stopped (was walking to 10 -60 3, 31 blocks left); guarding r=16`. An interrupted walk stays quiet: only the `!stop` reply names it |
-| `!status` | the status line (with `behaviour ...`) and a second line with the stack: `processes: [active] walking to 10 -60 3, 31 blocks left, eta 6 s; [paused] gather 3/8 logs (paused, 1 trees), eta 40 s`; `[held]` while `!pause` holds them; `processes: idle` |
+| `!resume` | releases them; the newest continues. `resumed: walking to 10 -60 3`. After `!stop` it ends the wait for the chores (below) |
+| `!stop` | stops every user process (the active one and those it pre-empted), a pending home return and the chore running now (the home unload, the food or farm chore, the blocks chore); guard stays on, night keeps running. For 5 minutes after it no chore and no walk home starts by itself (`STOP_QUIET_MS`); a new command that starts work, `!resume` or a death ends the wait. `stopped (was walking to 10 -60 3, 31 blocks left); guarding r=16; no chore or walk home for 5 min (new work or !resume ends the wait)`. An interrupted walk stays quiet: only the `!stop` reply names it |
+| `!status` | the status line (with `behaviour ...`) and a second line with the stack: `processes: [active] walking to 10 -60 3, 31 blocks left, eta 6 s; [paused] gather 3/8 logs (paused, 1 tree), eta 40 s`; `[held]` while `!pause` holds them; `processes: idle` |
 | `!gather N [x y z]` / `!gather stop` / `!gather` | gather N logs (into the chest at x y z, else the `--chest`, else keep them) as a user process |
 
 ### Chores and the queue

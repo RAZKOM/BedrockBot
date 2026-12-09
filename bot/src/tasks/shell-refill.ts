@@ -16,6 +16,7 @@ import type { BlockInfo, ItemStack } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type Process, type ProcessManager, type ProcessStatus } from './process/manager.ts';
 import { WorkProcess } from './process/recover.ts';
 
+import { plural } from '../chat/style.ts';
 /** Ways out of the base tried by one refill. */
 export const REFILL_EXITS = 3;
 /**
@@ -155,7 +156,7 @@ export class BlocksChore extends BaseProcess {
     if (!d.enabled() || !d.isDay() || d.busy() || d.threat() || d.short() <= 0) return false;
     this.running = true;
     this.stats.started++;
-    d.log?.info(`blocks chore: the night shell is ${d.short()} blocks short: digging`);
+    d.log?.info(`blocks chore: the night shell is ${plural(d.short(), 'block')} short: digging`);
     return true;
   }
 

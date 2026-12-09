@@ -64,9 +64,9 @@ interface Pending {
 /** The item actors the bot threw itself (one per bot, registered under its inventory model: `thrownFor`). */
 export class ThrownItems {
   private readonly pending: Pending[] = [];
-  private readonly ids = new Map<bigint, { name: string; count: number; until: number; at: Vec3 | undefined }>();
-  /** Kinds the bot picked back up after throwing them: where they were thrown, until when they stay unthrown there. */
-  private readonly back: { name: string; at: Vec3 | undefined; until: number }[] = [];
+  private readonly ids = new Map<bigint, { name: string; count: number; until: number; at: Vec3 | undefined; away?: boolean }>();
+  /** Kinds the bot picked back up after throwing them: where they were thrown, until when they stay unthrown there; `away`: a throw it walked away from. */
+  private readonly back: { name: string; at: Vec3 | undefined; until: number; away: boolean }[] = [];
   /** Items of the bot's own throws it picked back up, by name, since it started (never trimmed: callers take differences). */
   private readonly returnedBy = new Map<string, number>();
   private readonly now: () => number;
@@ -108,6 +108,17 @@ export class ThrownItems {
     return false;
   }
 
+  /**
+   * Track RF6: these item actors are a throw the body walked away from (throwAway), not a drop at the feet (the keeper's
+   * junk at 36 of 36, which runs during walks): `cameBack` tells them apart for a thrower that walks away itself.
+   */
+  markAway(runtimeIds: readonly bigint[]): void {
+    for (const id of runtimeIds) {
+      const x = this.ids.get(id);
+      if (x) x.away = true;
+    }
+  }
+
   /** An item actor was taken (take_item_entity): one of the bot's throws taken by the bot itself came back. */
   taken(runtimeId: bigint, byBot: boolean): void {
     const x = this.ids.get(runtimeId);
@@ -115,16 +126,21 @@ export class ThrownItems {
     this.ids.delete(runtimeId);
     if (!byBot || x.until <= this.now()) return;
     this.returnedBy.set(x.name, (this.returnedBy.get(x.name) ?? 0) + x.count);
-    this.back.push({ name: x.name, at: x.at ?? this.position(), until: this.now() + THROWN_BACK_MS });
+    this.back.push({ name: x.name, at: x.at ?? this.position(), until: this.now() + THROWN_BACK_MS, away: x.away ?? false });
     this.stats.back++;
   }
 
-  /** Did a throw of `name` near `at` (default: the feet now) come back within THROWN_BACK_MS? Then it is not thrown there again. */
-  cameBack(name: string, at: Vec3 | undefined = this.position()): boolean {
+  /**
+   * Did a throw of `name` near `at` (default: the feet now) come back within THROWN_BACK_MS? Then it is not thrown there
+   * again. `away` (Track RF6): asked by a thrower that walks away from its throw (throwAway): only a throw the body
+   * walked away from counts. A drop at the feet that came back (the keeper's at 36 of 36 during a walk) says nothing of
+   * a throw that walks clear; on the live world one left 4 rotten flesh and 1 string carried through the next unload.
+   */
+  cameBack(name: string, at: Vec3 | undefined = this.position(), o: { away?: boolean } = {}): boolean {
     const t = this.now();
     this.trim(t);
     const n = bare(name);
-    return this.back.some((b) => b.name === n && (!b.at || !at || Math.hypot(b.at.x - at.x, b.at.z - at.z) <= THROWN_BACK_R));
+    return this.back.some((b) => b.name === n && (!o.away || b.away) && (!b.at || !at || Math.hypot(b.at.x - at.x, b.at.z - at.z) <= THROWN_BACK_R));
   }
 
   /** Items of its own throws the bot picked back up, by name, since it started: a job takes the difference over its run. */
@@ -156,14 +172,34 @@ export class ThrownItems {
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 
 /**
- * Where the bot's own recent throws lie (ThrownItems.recent, the item actors still on the ground): the planner keeps a
- * walk off them (nav/avoidance.ts AvoidanceDeps.throws), so the walk after a throw does not hand them back.
+ * Where the bot's own throws lie (ThrownItems.recent over THROWN_KEEP_MS, the item actors still on the ground): the
+ * planner keeps a walk off them (nav/avoidance.ts AvoidanceDeps.throws), so no walk hands them back while they lie there.
+ * Track RF6: it was the last 2 minutes only; on the live world the unload threw 1 spider eye and 3 arrows by a home
+ * chest, and the walk home 161 s later went over them and picked both back up.
  */
 export function throwSpots(t: ThrownItems | undefined, entities: ReadonlyMap<bigint, EntityInfo>): Vec3[] {
-  return (t?.recent() ?? []).flatMap((id) => {
+  return (t?.recent(THROWN_KEEP_MS) ?? []).flatMap((id) => {
     const e = entities.get(id);
     return e ? [e.pos] : [];
   });
+}
+
+/**
+ * Track RF6: what of a throw really left the inventory: per kind, the keeper's count (`dropped`, its drop requests) but
+ * never more than the carried count fell (`before` - `after`, read once the walk out of reach ended). `back`: the kinds
+ * that did not all go (thrown and taken back at once, or a drop the server did not take), for the line to say.
+ */
+export function leftInventory(dropped: readonly { name: string; count: number }[], before: (name: string) => number, after: (name: string) => number): { dropped: { name: string; count: number }[]; back: { name: string; count: number }[] } {
+  const asked = new Map<string, number>();
+  for (const d of dropped) asked.set(d.name, (asked.get(d.name) ?? 0) + d.count);
+  const out: { name: string; count: number }[] = [];
+  const back: { name: string; count: number }[] = [];
+  for (const [name, n] of asked) {
+    const gone = Math.max(0, Math.min(n, before(name) - after(name)));
+    if (gone > 0) out.push({ name, count: gone });
+    if (gone < n) back.push({ name, count: n - gone });
+  }
+  return { dropped: out, back };
 }
 
 /** A report's `dropped` less what came back and is still carried (`back`, returnedSince): what really stays thrown (the line counts it). */
@@ -336,6 +372,7 @@ export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
   await d.waitTicks(6);
   const items = mine();
   out.seen = items.length;
+  d.thrown()?.markAway(items.map((e) => e.runtimeId)); // Track RF6: a walk-away throw (cameBack's `away`)
   const at = d.position();
   if (!at || items.length === 0) return out;
   if (!items.some((e) => Math.hypot(e.pos.x - at.x, e.pos.z - at.z) < THROW_CLEAR_R)) return out;

@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Chat, type CommandDef } from '../../src/chat/chat.ts';
 import { registerProcessCommands } from '../../src/chat/commands.ts';
-import { registerPveCommandsFor } from '../../src/chat/commands-pve.ts';
+import { registerPveCommandsFor, STOP_QUIET_LINE } from '../../src/chat/commands-pve.ts';
 import { Metrics } from '../../src/connection/metrics.ts';
 import { RuntimeSettings, SETTINGS_VALUE_KEY } from '../../src/config/settings.ts';
 import { silentLogger } from '../../src/log.ts';
@@ -192,7 +192,7 @@ describe('afk processes', () => {
     expect(s.mover.gotos.at(-1)!.goal).toEqual({ type: 'block', p: { x: 40, y: -60, z: 0 } });
     expect(run('resume')).toEqual(['nothing paused']);
     // !stop: the goto ends (interrupted), guard stays on
-    expect(run('stop')).toEqual(['stopped (was walking to 40 -60 0); guarding r=16']);
+    expect(run('stop')).toEqual([`stopped (was walking to 40 -60 0); guarding r=16; ${STOP_QUIET_LINE}`]);
     expect(await walk).toEqual({ ok: false, reason: 'interrupted' });
     expect(s.pve.guard.on).toBe(true);
     expect(run('pause')).toEqual(['nothing to pause (commands given now wait for !resume)']);

@@ -1,6 +1,6 @@
 // decision 0075: command_request out, command_output back (skills/test/command.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CommandRunner, isPermissionRefusal, parseCommandOutput, resultText, type CommandSource } from '../../../src/skills/test/command.ts';
+import { CommandRunner, isPermissionRefusal, parseCommandOutput, ranNothing, resultText, type CommandSource } from '../../../src/skills/test/command.ts';
 
 /** command_output as BDS 1.26.60.6 sent it (bds-fly3, 2026-11-08). */
 const OUT_TP = { origin: { type: 'player', uuid: 'u1', request_id: '', player_entity_id: 0n }, output_type: 'alloutput', success_count: 1, output: [{ message_id: 'commands.tp.success.coordinates', success: true, parameters: ['T1Probe', '0.50', '-60.00', '0.50'] }], has_data: false };
@@ -76,6 +76,30 @@ describe('CommandRunner', () => {
     const q = r.run('/tellraw @a {"rawtext":[]}'); // success is silent on BDS
     await vi.advanceTimersByTimeAsync(1200);
     expect(await q).toMatchObject({ ok: false, error: 'timeout' });
+  });
+
+  it('Track RF6 (W2): a /fill that changes no block (count 0, its own success message) ran and changed nothing: no refusal, no WARN', async () => {
+    const c = new FakeConn();
+    const warns: string[] = [];
+    const infos: string[] = [];
+    const log = { info: (m: string) => infos.push(m), warn: (m: string) => warns.push(m), debug: () => undefined, error: () => undefined };
+    const r = new CommandRunner(c, { uuid: () => 'u1', log });
+    const p = r.run('/fill 0 64 0 2 66 2 air');
+    await vi.advanceTimersByTimeAsync(0);
+    c.answer({ origin: { uuid: 'u1' }, success_count: 0, output: [{ message_id: 'commands.fill.success', success: true, parameters: ['0'] }] });
+    const res = await p;
+    expect(res).toMatchObject({ ok: false, none: true, messageId: 'commands.fill.success' });
+    expect(resultText(res)).toMatch(/^changed nothing commands\.fill\.success \[0\]/);
+    expect(warns).toEqual([]);
+    expect(infos[0]).toMatch(/^command \/fill 0 64 0 2 66 2 air: changed nothing/);
+    expect(r.counts).toMatchObject({ sent: 1, ok: 0, refused: 0, none: 1 });
+    expect(ranNothing(0, 'commands.fill.success')).toBe(true);
+    expect(ranNothing(0, 'commands.generic.permission.selector')).toBe(false); // a refusal stays one
+    expect(ranNothing(0, 'commands.fill.outOfWorld')).toBe(false);
+    expect(ranNothing(3, 'commands.fill.success')).toBe(false);
+    // `!run`'s reply says it ran
+    const src = (await import('node:fs')).readFileSync(new URL('../../../src/chat/commands-test.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/r\.none \? 'ran, changed nothing' : 'refused'/);
   });
 
   it('one command at a time, a gap between them', async () => {

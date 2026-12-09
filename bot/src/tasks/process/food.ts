@@ -31,7 +31,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { CookResult, Cooker } from '../../skills/food/cook.ts';
 import { inventoryFoodPoints, rawFoodCounts } from '../../skills/food/finder.ts';
 import type { Hunter, HuntResult } from '../../skills/food/hunter.ts';
-import { breedFoodOf, breedItemCount, type Breeder, type BreedResult } from '../../skills/food/breed.ts';
+import { breedFoodOf, breedItemCount, type BreedArea, type Breeder, type BreedResult } from '../../skills/food/breed.ts';
 import { foodKindOf } from '../../skills/food/finder.ts';
 import { isPlayerEntity } from '../../skills/combat/hostiles.ts';
 import { cellKey, HERD_RANGE, type HerdMemory } from '../../skills/food/herds.ts';
@@ -43,6 +43,7 @@ import { stashFor } from '../../skills/container/stash.ts';
 import { herdTripOk, huntRefusal } from '../../skills/food/stock.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, partial, reasonWords, type JobResult } from './result.ts';
+import { plural } from '../../chat/style.ts';
 import type { Progress } from './watchdog.ts'; // decision 0152
 
 /** Decision 0150: how a food job ended: a hunt counts the food items of `want`; a cook what it cooked. */
@@ -256,7 +257,7 @@ export class FoodJob {
           if (!m) break;
           this.trip = m;
           this.visited.add(cellKey(m.cx, m.cz));
-          d.log?.info(`food: nothing left within ${FOOD_RADIUS} blocks; walking to the herd remembered at ${Math.round(m.x)} ${Math.round(m.y)} ${Math.round(m.z)} (${Math.round(Math.hypot(m.x - here.x, m.z - here.z))} blocks)`);
+          d.log?.info(`food: nothing left within ${FOOD_RADIUS} blocks; walking to the herd remembered at ${Math.round(m.x)} ${Math.round(m.y)} ${Math.round(m.z)} (${plural(Math.round(Math.hypot(m.x - here.x, m.z - here.z)), 'block')})`);
         }
         const m = this.trip;
         const from = d.position();
@@ -265,7 +266,7 @@ export class FoodJob {
         const w = await d.hunter.walkTo({ x: m.x, y: m.y, z: m.z }, 4, Math.max(600, Math.ceil(dist * 15)));
         if (cancelled()) return false; // paused or stopped: a resume walks on to the same mark
         this.trip = undefined;
-        this.trips.push(`${Math.round(m.x)} ${Math.round(m.z)}: ${Math.round(dist)} blocks, ${w.ok ? 'reached' : w.reason} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+        this.trips.push(`${Math.round(m.x)} ${Math.round(m.z)}: ${plural(Math.round(dist), 'block')}, ${w.ok ? 'reached' : w.reason} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
         this.center = { x: m.x, y: m.y, z: m.z };
         await d.waitTicks?.(20); // the entity tracker catches up after the walk
         if (cancelled()) return false;
@@ -479,7 +480,7 @@ export class FoodChore extends BaseProcess {
     this.job = new FoodJob(want, { hunt: true, cook: true, trip });
     this.job.center = center;
     this.stats.started++;
-    this.d.log?.info(`food chore: ${c.points} food points carried (< ${c.min}), hunting ${want} items`);
+    this.d.log?.info(`food chore: ${c.points} food points carried (< ${c.min}), hunting ${plural(want, 'item')}`);
     return true;
   }
 
@@ -493,7 +494,7 @@ export class FoodChore extends BaseProcess {
     this.last = r;
     this.stats.finished++;
     this.nextTry = this.now() + RETRY_MS;
-    this.d.log?.info(`food chore: the day is over, the hunt stops after ${r.gained} items from ${r.killed} kills; going home`);
+    this.d.log?.info(`food chore: the day is over, the hunt stops after ${plural(r.gained, 'item')} from ${plural(r.killed, 'kill')}; going home`);
     // after this arbitration (wants() runs inside it): the home return is a process of its own
     queueMicrotask(() => this.d.afterJob?.());
   }
@@ -528,7 +529,7 @@ export class FoodChore extends BaseProcess {
     this.stats.finished++;
     this.nextTry = this.now() + (r.gained === 0 ? NOTHING_FOUND_BACKOFF_MS : RETRY_MS);
     if (r.gained === 0) this.stats.nothingFound++;
-    this.d.log?.info(`food chore: done, ${r.gained} items from ${r.killed} kills (${r.reason})${r.cook ? `, cook ${r.cook.reason}` : ''}`);
+    this.d.log?.info(`food chore: done, ${plural(r.gained, 'item')} from ${plural(r.killed, 'kill')} (${r.reason})${r.cook ? `, cook ${r.cook.reason}` : ''}`);
     this.d.afterJob?.();
   }
 
@@ -573,13 +574,14 @@ export class FoodController {
     return this.d.processes.add(new FoodProcess(this.d, new FoodJob(n, { hunt: true, cook: true, pens })));
   }
 
-  /** `!breed [type] [n]`. */
-  breed(kind: string | undefined, pairs: number): BreedProcess | undefined {
+  /** `!breed [type] [n]`; `area`: where the command's check found the pairs (Track RF6: the known pen too). */
+  breed(kind: string | undefined, pairs: number, area?: BreedArea): BreedProcess | undefined {
     if (!this.d.breeder) return undefined;
     this.chore.drop();
     this.breedChore?.drop();
-    this.log.info(`breed: ${pairs} pair(s) of ${kind ?? 'any kind'}`);
-    return this.d.processes.add(new BreedProcess(this.d, { kind, pairs, center: this.d.position(), radius: BREED_RADIUS }));
+    this.log.info(`breed: ${pairs} pair(s) of ${kind ?? 'any kind'}${area?.pen ? ` in the pen ${area.pen.id}` : ''}`);
+    const where = area ? { center: area.center, radius: area.radius, ...(area.pen ? { pen: area.pen } : {}) } : { center: this.d.position(), radius: BREED_RADIUS };
+    return this.d.processes.add(new BreedProcess(this.d, { kind, pairs, ...where }));
   }
 
   /** `!cook`. */
@@ -798,7 +800,7 @@ export class BreedChore extends BaseProcess {
       d.log?.info(`breed chore: ${why}; next look in 10 min`);
       return false;
     };
-    if (far > HERD_RANGE) return skip(`the pen is ${Math.round(far)} blocks away (more than ${HERD_RANGE})`);
+    if (far > HERD_RANGE) return skip(`the pen is ${plural(Math.round(far), 'block')} away (more than ${HERD_RANGE})`);
     const look = this.lookAtPen(pos);
     // "no animals in the pen" only for a pen the bot has seen (world/seen.ts); the herd mark of its cell else
     const p = this.plan(pos, look.seen);

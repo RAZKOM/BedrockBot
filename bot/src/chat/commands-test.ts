@@ -653,7 +653,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
         return;
       }
       const r = await runner.run(c.command, { pace: true });
-      const said = `${r.ok ? `ok (${r.successCount})` : r.error ? `no answer (${r.error})` : 'refused'}${r.messageId ? `: ${r.messageId}${r.params.length ? ` [${r.params.join(', ').slice(0, 80)}]` : ''}` : ''}`;
+      const said = `${r.ok ? `ok (${r.successCount})` : r.error ? `no answer (${r.error})` : r.none ? 'ran, changed nothing' : 'refused'}${r.messageId ? `: ${r.messageId}${r.params.length ? ` [${r.params.join(', ').slice(0, 80)}]` : ''}` : ''}`;
       log.info(`run: ${c.command}: ${said}, ${r.ms} ms`);
       reply(`run ${c.command.split(' ')[0]}: ${said}`, 'quiet');
     })();

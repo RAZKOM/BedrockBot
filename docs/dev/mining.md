@@ -449,7 +449,7 @@ line in `MineTask.run`): each call digs one step of the layout and returns to th
 normal mine loop mines whatever the new cells exposed (or, with `mineSeenOnly` off, whatever came within its 32-block
 scan). Chat: `branch mining iron_ore: none known, digging down to y 16 (staircase from x y z)` when it starts; at the
 end, besides the usual `mine iron_ore: 3/3 done`, `branch iron_ore: 3/3 in 148 s; iron at y 16: staircase 50 steps,
-tunnel 3 + 8 in 1 branches, 3 finds, 169 blocks dug` (plus the reason when the layout ended it:
+tunnel 3 + 8 in 1 branch, 3 finds, 169 blocks dug` (plus the reason when the layout ended it:
 `, 64 blocks of tunnel without iron (mineTunnelLen 64)`, `health 9`, `no pickaxe`, `staircase blocked at ...`).
 
 With `mineSeenOnly` off (the default) the scan sees buried ore through the rock, so the run tunnels to the first ore

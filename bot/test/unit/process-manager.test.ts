@@ -6,7 +6,7 @@ import { RuntimeSettings } from '../../src/config/settings.ts';
 import type { Goal } from '../../src/skills/nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../../src/skills/types.ts';
 import { etaFor, GotoProcess, navRemaining, settingsMover, walkSpeed, type ProcessMover } from '../../src/tasks/process/goto.ts';
-import { BaseProcess, formatEta, formatStack, PRIORITY, ProcessManager, type ProcessKind, type ProcessStatus } from '../../src/tasks/process/manager.ts';
+import { BaseProcess, formatEta, formatStack, PRIORITY, ProcessManager, STOP_QUIET_MS, type ProcessKind, type ProcessStatus } from '../../src/tasks/process/manager.ts';
 
 /** A process that records its lifecycle calls; `want` and `prio` are switched by the test. */
 class Rec extends BaseProcess {
@@ -189,6 +189,58 @@ describe('ProcessManager', () => {
     expect(formatEta(undefined)).toBeUndefined();
     expect(formatEta(4.4)).toBe('4 s');
     expect(formatEta(185)).toBe('3 min 5 s');
+  });
+
+  it(`Track RF6 (W1): \`!stop\`'s quiet: the chore in control loses the body and is named; chores and the walk home wait ${STOP_QUIET_MS / 60_000} min, a command, !resume or a death; survival runs on`, () => {
+    const log: string[] = [];
+    let now = 1_000_000;
+    const pm = new ProcessManager({ now: () => now });
+    // the live case: a guard fight's walk home pre-empted by the home chore's chest reading
+    const chore = new Rec('home-chore', 'auto', PRIORITY.chore, log, true);
+    pm.add(chore);
+    const home = new Rec('home', 'auto', PRIORITY.home, log);
+    pm.add(home);
+    pm.tick();
+    expect(pm.active).toBe(chore);
+    const lines = pm.stopUser(['home']);
+    expect(lines).toEqual(['home line']);
+    expect(pm.active).toBe(chore); // before the quiet: the chore went on (the live bug)
+    expect(pm.quiet()).toBe('home-chore line');
+    expect(pm.active).toBeUndefined();
+    expect(log.filter((l) => l.startsWith('home-chore'))).toEqual(['home-chore:start', 'home-chore:pause']);
+    expect(pm.quietLeft()).toBe(STOP_QUIET_MS);
+    // a walk home asked for meanwhile waits too; the night shelter, the food stock and the walk home to heal do not
+    const again = pm.add(new Rec('home', 'auto', PRIORITY.home, log));
+    pm.tick();
+    expect(pm.active).toBeUndefined();
+    const night = pm.add(new Rec('night', 'auto', PRIORITY.night, log, true));
+    pm.tick();
+    expect(pm.active).toBe(night);
+    night.want = false;
+    pm.tick();
+    expect(pm.active).toBeUndefined();
+    // the time: the chore takes the body again
+    now += STOP_QUIET_MS + 1;
+    pm.tick();
+    expect(pm.active).toBe(chore);
+    // !resume ends the wait at once
+    expect(pm.quiet()).toBe('home-chore line');
+    expect(pm.active).toBeUndefined();
+    expect(pm.unhold()).toBe(true);
+    expect(pm.active).toBe(chore);
+    // a command that gives work ends it (the walk home is dropped by the command, as before)
+    pm.quiet();
+    const job = new Rec('mine', 'user', PRIORITY.user, log);
+    pm.add(job);
+    expect(pm.quietLeft()).toBe(0);
+    expect(pm.has(again)).toBe(false);
+    job.complete();
+    pm.tick();
+    expect(pm.active).toBe(chore);
+    // a death ends it
+    pm.quiet();
+    pm.onDeath();
+    expect(pm.quietLeft()).toBe(0);
   });
 });
 

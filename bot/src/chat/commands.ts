@@ -427,7 +427,7 @@ export function registerProcessCommands(deps: CommandDeps): void {
   });
   deps.chat.register({
     name: 'resume',
-    help: '(continue after !pause)',
+    help: '(continue after !pause; after !stop, the chores and the walk home start again)',
     group: 'control', example: '!resume',
     run: ({ reply }) => {
       const was = pm.unhold();

@@ -8,6 +8,7 @@ import type { ExploreOptions, ExploreState, Explorer } from '../../skills/explor
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import type { PrepPhase } from './readiness.ts';
 
+import { plural } from '../../chat/style.ts';
 /** Trip readiness as the PvE controller offers it (tasks/pve.ts prepNeeded / prepare). */
 export interface ExplorePrep {
   needed(): boolean;
@@ -88,6 +89,6 @@ export class ExploreProcess extends BaseProcess {
     const s = this.task.stats;
     const state = this.preparing ? `preparing: ${this.preparing}` : this.controlled ? this.task.state : this.started ? 'paused' : 'waiting';
     const left = Math.max(0, s.cells - s.visited - s.water - s.lava - s.unreachable - s.covered);
-    return { line: `explore r=${this.opts.radius} ${s.visited} cells visited, ${s.newColumns} new chunks (${state}, ${left} cells open)` };
+    return { line: `explore r=${this.opts.radius} ${plural(s.visited, 'cell')} visited, ${s.newColumns} new chunks (${state}, ${plural(left, 'cell')} open)` };
   }
 }

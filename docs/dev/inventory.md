@@ -232,16 +232,21 @@ away dug stone and made more, and the collect and the next throw went round for 
   and within `THROWN_BACK_R` (8 blocks) of where it was thrown, `cameBack(name)` is true and the keeper's plan, the
   stash step's `dropJunk` (it throws through `throwAway` now, never at its feet), the room chore's drop and `!unload`'s
   junk throw at home leave that kind carried (`stash: not throwing cobblestone again here: picked back up after the
-  last throw`). Elsewhere, or after 2 minutes, it is thrown again.
+  last throw`). Elsewhere, or after 2 minutes, it is thrown again. The home throw counts only a throw that walked
+  away (`throwAway` marks its stacks, `cameBack(name, at, { away: true })`): the keeper's drop at the feet comes back
+  as a rule (it stands still), and on the Realm such a drop at the start of a walk kept 4 rotten flesh and 1 string
+  out of the next unload's throw without a word. What the home throw keeps for this reason is said in its line
+  (`kept 4 rotten_flesh: it came back after the last throw here`).
 
 A job that walks on after a throw must not walk over it. At home the throws land where the next walks go: on
 bds-home `!unload` threw 60 junk and walked clear, then the home chore's walks to the next chests went over the stacks,
 picked 59 items back up, and `!unload junk` then left them carried (the rule above) while the reply had said they were
 thrown away. So:
 
-- **Every walk keeps off the bot's own recent throws.** The planner's avoidance (docs/dev/survival.md "Avoidance")
-  counts each own thrown stack of the last 2 minutes still on the ground (`ThrownItems.recent`, `throwSpots`) like a
-  hostile mob of radius 1.3: a cell on the stack costs about 36 ticks, so a walk goes round it when a short way exists
+- **Every walk keeps off the bot's own throws.** The planner's avoidance (docs/dev/survival.md "Avoidance")
+  counts each own thrown stack still on the ground, for as long as it lies (`THROWN_KEEP_MS`, 5 minutes, an item's
+  despawn time; `ThrownItems.recent`, `throwSpots`), like a hostile mob of radius 1.3 (2 minutes until Track RF6: on
+  the Realm a `!goto home` 161 s after an unload walked over its junk and carried it again): a cell on the stack costs about 36 ticks, so a walk goes round it when a short way exists
   and crosses it when none does (a 1-wide tunnel). A goal on or beside a stack is reached as before. The home throws
   install it (`commands-home.ts`, the first throw); nothing else changes in the planner.
 - **The throw lands away from where the job goes next** (`ThrowAwayDeps.clearOf`, `throwDirection`'s `clear`): the
@@ -252,6 +257,9 @@ thrown away. So:
   replies of `!unload` and `!unload junk` count as thrown only what is not carried again (`lessReturned`) and add what
   came back (`unload junk: threw away 0 phantom_membrane, 128 rotten_flesh (from 2 chests), 128 in all; 12
   phantom_membrane came back to me on my way and I still carry them (!drop phantom_membrane)`).
+- **The unload's throw counts what left the inventory** (`leftInventory`): for each kind the count carried before
+  the throw minus after it, never more than was asked; what did not go is named and logged (`inventory: ... came back
+  to me after the throw`), never said as thrown.
 
 ## The junk rule
 

@@ -9,6 +9,7 @@ import type { FarmOptions, FarmState, FarmTask } from '../../skills/farm/farmer.
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, type JobResult } from './result.ts';
 
+import { plural } from '../../chat/style.ts';
 /**
  * Decision 0150: how a farm run ended (it runs until stopped; `done` after its rounds, `failed` with the farmer's error;
  * full with no trip home that could help after a harvest: partly done, with why).
@@ -91,7 +92,7 @@ export class FarmProcess extends BaseProcess {
     const c = this.opts.center;
     const state = this.controlled ? this.task.state : this.started ? 'paused' : 'waiting';
     const follow = this.opts.follow ? `, following (${this.task.areas.length} area${this.task.areas.length === 1 ? '' : 's'})` : '';
-    return { line: `farm r=${this.opts.radius ?? 8} at ${fmtC(c)}${follow}: ${s.harvested} harvested, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${s.trips} trips (${state})` };
+    return { line: `farm r=${this.opts.radius ?? 8} at ${fmtC(c)}${follow}: ${s.harvested} harvested, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${plural(s.trips, 'trip')} (${state})` };
   }
 }
 

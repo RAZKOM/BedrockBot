@@ -147,7 +147,8 @@ export function noteFor(e: BotEvent): NoteDraft | undefined {
       // never waits behind the window: the bot stopped working until the owner looks
       return { ...base, key: e.kind, urgent: true, title: 'the bot stopped working (the brake)', body: `${String(d.why)}. The queue holds and its jobs stopped; it still eats, flees and shelters. !brake release lets it work again.`, line: clip(`${String(d.why)}: !brake release lets it work again`, NOTE_LINE_MAX) };
     case 'life.died':
-      return { ...base, key: e.kind, title: 'the bot died', body: `${text}. It respawns by itself; what it carried lies at the spot for 5 minutes. The panel's Activity shows what led to it.`, line: deathLine(d) };
+      // Track RF6: with keepInventory on (known at the death) nothing lies at the spot
+      return { ...base, key: e.kind, title: 'the bot died', body: `${text}. ${d.kept === true ? 'It respawns by itself with its things (the world keeps inventories): nothing lies at the spot.' : 'It respawns by itself; what it carried lies at the spot for 5 minutes.'} The panel's Activity shows what led to it.`, line: deathLine(d) };
     case 'life.playerdied': // decision 0165: an owner's or member's death
       return { ...base, key: e.kind, title: clip(`${String(d.player)} died`, NOTE_TITLE_MAX), body: clip(`${text}. The bot told them in the game; the waypoint ${String(d.waypoint)} marks the spot.`, NOTE_BODY_MAX), line: clip(text, NOTE_LINE_MAX) };
     case 'life.danger': {

@@ -593,7 +593,7 @@ export class MineTask {
 
   /** `exploring (round 3, 420 blocks)` while the explore fallback runs, else undefined. */
   exploreLine(): string | undefined {
-    return this.exploring ? `exploring (round ${this.exploring.round}, ${this.exploredBlocks()} blocks)` : undefined;
+    return this.exploring ? `exploring (round ${this.exploring.round}, ${plural(this.exploredBlocks(), 'block')})` : undefined;
   }
 
   private exploredBlocks(): number {
@@ -1198,7 +1198,7 @@ export class MineTask {
     this.stats.composites++;
     this.stats.compositeMembers += cands.length;
     if (head) this.stats.targeted.push({ ...head.p });
-    this.log.info(`mine: composite of ${cands.length}${head ? ` (nearest ${head.name}${head.kind === 'drop' ? ' drop' : ''} at ${fmt(head.p)}, ${estimate(feet, head.p).toFixed(0)} blocks; ${this.d.memory.size} seen, ${this.d.memory.recalled} remembered)` : ''}`);
+    this.log.info(`mine: composite of ${cands.length}${head ? ` (nearest ${head.name}${head.kind === 'drop' ? ' drop' : ''} at ${fmt(head.p)}, ${plural(Math.round(estimate(feet, head.p)), 'block')}; ${this.d.memory.size} seen, ${this.d.memory.recalled} remembered)` : ''}`);
     this.state = 'walk';
     // the ores of the composite as they are before the walk: a path into the column of one ore may dig
     // another on the way (e2e mine-baritone, the cave: 3 raw iron, 1 counted); those count as mined
@@ -1424,7 +1424,7 @@ export class MineTask {
       this.fail(t, `tunnel of ${plan.dug} blocks > mineTunnelLen ${this.tunnelLen()}`);
       return 'skip';
     }
-    this.log.info(`mine: ${t.name} at ${fmt(t.p)}: ${plan.mode === 'shaft' ? `shaft ${plan.depth} deep${pillar ? ' (pillar back)' : ' (staircase back)'}` : 'staircase tunnel'}, ${plural(plan.steps.length, 'step')}, ${plan.dug} blocks`);
+    this.log.info(`mine: ${t.name} at ${fmt(t.p)}: ${plan.mode === 'shaft' ? `shaft ${plan.depth} deep${pillar ? ' (pillar back)' : ' (staircase back)'}` : 'staircase tunnel'}, ${plural(plan.steps.length, 'step')}, ${plural(plan.dug, 'block')}`);
     if (plan.steps.length === 0) return plan.end === 'ore' ? 'ore' : 'ok';
     if (plan.steps.some((s) => s.feet.y < feet.y)) this.surface ??= { ...feet };
     if (plan.mode === 'shaft') this.shaftDepth = Math.max(this.shaftDepth, plan.depth);

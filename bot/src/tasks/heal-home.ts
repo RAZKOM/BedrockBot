@@ -16,6 +16,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import type { Vec3 } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
 
+import { plural } from '../chat/style.ts';
 /** Home or the shelter farther than this (blocks, level): no walk (the bot guards itself where it is, as before). */
 export const HEAL_FAR = 400;
 /** Within this of the place (blocks, level) the bot is there. */
@@ -171,7 +172,7 @@ export class HealHomeProcess extends BaseProcess {
     const same = this.ep?.to.x === dest.to.x && this.ep.to.y === dest.to.y && this.ep.to.z === dest.to.z;
     if (!this.ep || !same) {
       this.ep = { to: dest.to, kind: dest.kind, phase: atDest(v.me, dest.to) ? 'hold' : 'walk', at: this.now(), walking: false };
-      this.log.info(`heal: health ${v.health.toFixed(1)} < ${v.mark} after a flee: ${this.ep.phase === 'hold' ? `holding at ${dest.kind}` : `to ${dest.kind} ${dest.to.x} ${dest.to.y} ${dest.to.z} (${Math.round(dest.d)} blocks) to heal`}`);
+      this.log.info(`heal: health ${v.health.toFixed(1)} < ${v.mark} after a flee: ${this.ep.phase === 'hold' ? `holding at ${dest.kind}` : `to ${dest.kind} ${dest.to.x} ${dest.to.y} ${dest.to.z} (${plural(Math.round(dest.d), 'block')}) to heal`}`);
     }
     this.step(t);
   }

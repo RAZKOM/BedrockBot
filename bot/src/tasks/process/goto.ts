@@ -14,6 +14,7 @@ import type { GotoReport } from '../../skills/nav/navigator.ts';
 import type { GotoOptions, SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { skillResult, type JobResult } from './result.ts';
+import { plural } from '../../chat/style.ts';
 import type { Progress } from './watchdog.ts'; // decision 0152
 
 /** What the goto process walks with (BotSkills satisfies it; usually wrapped by `settingsMover`). */
@@ -230,6 +231,6 @@ export class GotoProcess extends BaseProcess {
     const left = this.remaining();
     const sprint = (this.o.opts?.sprint ?? true) && (this.o.sprint?.() ?? true);
     const eta = etaFor(left, this.o.mover.nav.lastReport, sprint);
-    return { line: `${this.label}${left !== undefined ? `, ${Math.round(left)} blocks left` : ''}`, etaS: eta };
+    return { line: `${this.label}${left !== undefined ? `, ${plural(Math.round(left), 'block')} left` : ''}`, etaS: eta };
   }
 }

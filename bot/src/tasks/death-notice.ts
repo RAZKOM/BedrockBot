@@ -31,7 +31,7 @@ import { dimensionWords, waypointStoreOf } from '../chat/commands-nav.ts';
 import type { TagLike } from '../chat/levels.ts';
 import type { Role } from '../chat/roles.ts';
 import { inScope, newScope } from '../chat/scope.ts';
-import { strip as stripCodes } from '../chat/style.ts';
+import { plural, strip as stripCodes } from '../chat/style.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { events } from '../events/index.ts';
 import { silentLogger, type Logger } from '../log.ts';
@@ -518,7 +518,7 @@ export class DeathNotice {
     }
     if (ground !== undefined && ground < pos.y) {
       this.stats.ground++;
-      this.log.info(`death notice: ${msg.name}'s last position ${xyz(pos)} was ${pos.y - ground} blocks above the ground: the spot is the ground`);
+      this.log.info(`death notice: ${msg.name}'s last position ${xyz(pos)} was ${plural(pos.y - ground, 'block')} above the ground: the spot is the ground`);
       return { pos: { ...pos, y: ground }, dim, source: 'last' };
     }
     if (ground === undefined && (isFall(msg.key) || last.falling === true)) {

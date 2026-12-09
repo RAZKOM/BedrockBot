@@ -94,3 +94,11 @@ resent the same member / normal after every teleport. Each resend moved the sign
 fell back to `not_op` and `!test cmd` was refused until `!test op` probed again. Decided: an `update_abilities` that says
 what the server said before changes nothing (its time is not taken); only a change (a /deop after the probe, a /op)
 counts against a probe that worked. Details in [../dev/runbook.md](../dev/runbook.md) "The Realm as a test server".
+
+## Addendum (2026-12-09): a command that changed nothing is no refusal (Track RF6)
+
+A `/fill` over blocks already so answers `success_count` 0 with its own success message (`commands.fill.success
+[0]`); the runner logged it as a WARN `refused` and `!run` said `refused`. Decided: a 0 count answered with the
+command's own `.success` message is `none` (ran, changed nothing): logged at info, counted apart, and `!run` says
+`ran, changed nothing`; a 0 count with any other message stays a refusal. Measured: unit (test-command.test.ts,
+fails on the base source).

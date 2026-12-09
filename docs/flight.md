@@ -364,8 +364,11 @@ chips it, and it breaks in the end. A worn elytra is taken off, renewed and put 
 - **The cost grows**: each renewal raises the item's penalty (0, 1, 3, 7, 15, 31, 63); four renewals of one membrane
   each cost 1, 2, 4 and 8 levels. The anvil refuses 40 levels or more. An elytra without Mending can be renewed about
   five times; the sixth is its last, so the bot refuses it unless you say `!repair last`.
-- `!repair status`: the elytra's uses and penalty, `N renewals left before too expensive`, the membranes carried, boxed
-  and at home, the level, `anvil at x y z` (`by home`, `N blocks away: !repair goes home first`) or `no anvil within 24
+- `!repair status`: the elytra's uses, `N renewals left before too expensive`, what a renewal now would be as
+  `!repair` treats it (`full with 7 phantom membranes for 10 levels`; a Mending elytra above half: `Mending mends it
+  (!mend elytra); !repair elytra anyway renews it (...)`; its last renewal: `its 1 renewal left is kept for when it is
+  worn (!repair elytra last spends it: 1 phantom membrane for 32 levels)`), the membranes carried, boxed and at home,
+  the level, `anvil at x y z` (`by home`, `N blocks away: !repair goes home first`) or `no anvil within 24
   blocks of me or of home` (`... or 32 of home` with a home chest radius past 24), and `autoRepair`.
 - A renewal with fewer membranes than would fill the elytra says what would: `...; 2 more phantom membranes would fill
   it: get more phantom membranes`.

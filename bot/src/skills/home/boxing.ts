@@ -19,6 +19,7 @@ import { isShulkerBox, shulkerContents, shulkerSlotsUsed } from '../container/ch
 import { isFireworksBox } from '../fly/kit.ts';
 import { chestName } from './memory.ts';
 
+import { plural } from '../../chat/style.ts';
 export const DEFAULT_KEEP_BOX_NAME = 'bot_loot';
 /** Slots of a shulker box. */
 export const BOX_SLOTS = 27;
@@ -151,7 +152,7 @@ export function boxesLine(carried: readonly CarriedBox[], records: readonly Ches
   if (named.length) {
     const empty = named.filter((b) => b.used === 0).length;
     const full = named.filter((b) => b.used > 0);
-    const what = [...(empty ? [`${empty} empty`] : []), ...full.map((b) => `1 holding ${top(b.contents) || `${b.used} stacks`}`)];
+    const what = [...(empty ? [`${empty} empty`] : []), ...full.map((b) => `1 holding ${top(b.contents) || `${plural(b.used, 'stack')}`}`)];
     parts.push(`carrying ${namedBoxesWord(named.length, keepName)} (${what.join(', ')})`);
   } else parts.push(`no ${keepNameOf(keepName)} box carried`);
   return `boxes: ${parts.join('; ')}`;

@@ -104,7 +104,7 @@ describe('!test on the afk registry', () => {
     chat.handle(consoleLine('!test'));
     expect(said[4]).toMatch(/^test: testMode off; op: not probed yet/);
     const ctl = testControlOf(task)!;
-    expect(ctl.runner.counts).toEqual({ sent: 0, ok: 0, refused: 0, errors: 0 });
+    expect(ctl.runner.counts).toEqual({ sent: 0, ok: 0, refused: 0, errors: 0, none: 0 });
     expect(respawnClaimed(task)).toBe(false);
     expect(ctl.current()).toBeUndefined();
   });

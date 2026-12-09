@@ -33,7 +33,7 @@ import { testControlOf } from '../chat/commands-test.ts';
 import type { Sender } from '../chat/chat.ts';
 import type { TagLike } from '../chat/levels.ts';
 import { roleAllows, type Role } from '../chat/roles.ts';
-import { strip } from '../chat/style.ts';
+import { plural, strip } from '../chat/style.ts';
 import { currentScope } from '../chat/scope.ts';
 import type { Vec3 } from '../connection/types.ts';
 import type { Logger } from '../log.ts';
@@ -183,7 +183,7 @@ export function recoverCheck(i: RecoverCheckInput): RecoverCheck {
   const same = i.bot.dim === t.dim && i.bot.pos !== undefined;
   const distance = same ? Math.round(hdist(i.bot.pos!, t.spot)) : undefined;
   const how = t.words ? ` (${t.words})` : '';
-  const far = distance !== undefined ? `, ${distance} blocks away` : t.dim === NETHER ? ', through the portal' : ', back through the portal';
+  const far = distance !== undefined ? `, ${plural(distance, 'block')} away` : t.dim === NETHER ? ', through the portal' : ', back through the portal';
   const loss = LOSS_WORDS[t.loss];
   const saw = t.seen !== undefined && t.seen > 0 ? ` I saw ${stacks(t.seen)} fall.` : '';
   const op = i.teleport ? ' I am an operator, so I bring them here with the game\'s commands.' : '';
@@ -779,7 +779,7 @@ export function registerRecoverCommands(d: CommandDeps): RecoverControl | undefi
       await p.result;
       if (cancelled()) return undefined;
       const after = host.freeSlots();
-      log.info(`recover: made room for ${need} stacks: ${before} -> ${after} free slots`);
+      log.info(`recover: made room for ${plural(need, 'stack')}: ${before} -> ${after} free slots`);
       return after - before < need ? `${after} free slots after unloading at home` : undefined;
     },
     teleportBlocked: async () => {

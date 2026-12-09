@@ -548,6 +548,7 @@ async function runOnce(job: Job, i: number, spot: Spot): Promise<Row> {
       if (Date.now() - t0 > job.capS * 1000) {
         capped = true;
         await b.command('!stop');
+        await b.command('!resume'); // (`!stop` holds the chores for 5 min; the next job may be one)
         await sleep(2000);
         break;
       }

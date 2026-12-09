@@ -98,7 +98,7 @@ whatever ore it finds, until it has n:
 
 ```
 branch mining iron_ore: none known, digging down to y 16 (staircase from 120 64 -40)
-branch iron_ore: 3/3 in 148 s; iron at y 16: staircase 50 steps, tunnel 3 + 8 in 1 branches, 3 finds, 169 blocks dug
+branch iron_ore: 3/3 in 148 s; iron at y 16: staircase 50 steps, tunnel 3 + 8 in 1 branch, 3 finds, 169 blocks dug
 ```
 
 The depths (`mineBranchY auto`): coal 40, iron 16, copper 48, gold -16, redstone and diamond -58, lapis 0, emerald 232

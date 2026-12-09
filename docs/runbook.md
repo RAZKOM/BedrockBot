@@ -229,7 +229,7 @@ safety interrupt it and it goes on afterwards, `!pause` holds it, `!stop` ends i
 `fighting zombie`, `fleeing`, `walking to 10 -60 3`, `returning home`, `going to the shelter`,
 `sheltered`, `gathering 3/8 logs`, `paused (...)`; a second line lists the jobs with their times:
 `processes: [active] walking to 10 -60 3, 31 blocks left, eta 6 s; [paused] gather 3/8 logs
-(paused, 1 trees)`. PvE details: docs/pve.md; jobs, priorities and settings: docs/processes.md. The afk task adds
+(paused, 1 tree)`. PvE details: docs/pve.md; jobs, priorities and settings: docs/processes.md. The afk task adds
 `blacklist <n>` (goals, logs and cells the bot skips for now, docs/dev/pathfinding.md "Blacklist") and `waypoints <n>`
 (docs/waypoints.md).
 

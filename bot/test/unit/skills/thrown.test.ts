@@ -2,7 +2,7 @@
 // (by entity id: time, place and item), the throw's direction (a free one, not into a wall), and the walk out of reach.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { lessReturned, returnedSince, setThrown, THROW_AWAY_R, throwAway, throwDirection, thrownFor, ThrownItems, THROWN_BACK_MS, THROWN_BACK_R, THROWN_KEEP_MS, THROWN_MATCH_MS, throwSpots, withReturned } from '../../../src/skills/inventory/thrown.ts';
+import { leftInventory, lessReturned, returnedSince, setThrown, THROW_AWAY_R, throwAway, throwDirection, thrownFor, ThrownItems, THROWN_BACK_MS, THROWN_BACK_R, THROWN_KEEP_MS, THROWN_MATCH_MS, throwSpots, withReturned } from '../../../src/skills/inventory/thrown.ts';
 import { Avoidance, THROWN_AVOID_R } from '../../../src/skills/nav/avoidance.ts';
 import { findPath, NavGrid } from '../../../src/skills/nav/index.ts';
 import { flatGen } from './genworld.ts';
@@ -73,6 +73,24 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
     t += THROWN_BACK_MS;
     expect(th.cameBack('dirt')).toBe(false);
     expect(th.stats.back).toBe(1);
+  });
+
+  it('Track RF6 (W6): a drop at the feet that came back (the keeper at 36 of 36 during a walk) does not stop a throw that walks away; one it walked away from does', () => {
+    const t = 0;
+    const th = new ThrownItems({ position: () => feet, now: () => t });
+    th.expect('rotten_flesh', 4);
+    th.added(ent(1n, 'rotten_flesh', 4, { x: 10.5, y: 65.3, z: 10.5 }));
+    th.expect('string', 1);
+    th.added(ent(2n, 'string', 1, { x: 10.5, y: 65.3, z: 10.5 }));
+    th.markAway([2n]); // throwAway saw this one and walked clear of it
+    th.taken(1n, true);
+    th.taken(2n, true);
+    expect(th.cameBack('rotten_flesh')).toBe(true); // the keeper does not drop it at its feet again here
+    expect(th.cameBack('rotten_flesh', undefined, { away: true })).toBe(false); // the unload throws it, walking clear
+    expect(th.cameBack('string', undefined, { away: true })).toBe(true);
+    const home = readFileSync(new URL('../../../src/chat/commands-home.ts', import.meta.url), 'utf8');
+    expect(home).toMatch(/const orders = all\.filter\(\(o\) => !k\.thrown\?\.cameBack\(o\.name, undefined, \{ away: true \}\)\);/);
+    expect(home).toMatch(/kept \$\{stayed\.map/); // what stays for that reason is said in the unload's line
   });
 
   it('every thrower asks cameBack first: the stash step, the room chore, the home junk throw, the keeper at 36 of 36; the tracker reports takes', () => {
@@ -169,7 +187,7 @@ describe('throwAway: face, drop, walk out of reach', () => {
         return Promise.resolve({ ok: true as const });
       },
     };
-    return { deps, calls, gotos, ents };
+    return { deps, calls, gotos, ents, th };
   };
 
   it('looks up into a free direction before the drop and walks away from stacks that landed in reach', async () => {
@@ -183,6 +201,8 @@ describe('throwAway: face, drop, walk out of reach', () => {
       expect(g.r).toBe(THROW_AWAY_R);
       expect(typeof g.from === 'function' ? g.from() : g.from).toEqual([{ x: feet.x + 1.2, y: 64.1, z: feet.z }]);
     }
+    s.th.taken(9n, true);
+    expect(s.th.cameBack('cobblestone', undefined, { away: true })).toBe(true); // Track RF6: marked a walk-away throw
   });
 
   it('the walk away never digs or places: blocks dug on the way out are the kind just thrown', async () => {
@@ -237,6 +257,23 @@ describe('a throw that came back on the way is said, not counted as gone', () =>
     expect(withReturned(long, [{ name: 'phantom_membrane', count: 4 }])).toBe(`${long}; 4 phantom_membrane came back to me`);
   });
 
+  it('Track RF6 (F5): a throw counts what left the inventory: never more than the carried count fell; what did not go is named', () => {
+    const before = new Map([['spider_eye', 1], ['arrow', 3], ['rotten_flesh', 4]]);
+    const after = new Map([['spider_eye', 1], ['arrow', 0], ['rotten_flesh', 1]]);
+    const r = leftInventory(
+      [{ name: 'spider_eye', count: 1 }, { name: 'arrow', count: 3 }, { name: 'rotten_flesh', count: 2 }, { name: 'rotten_flesh', count: 2 }],
+      (n) => before.get(n) ?? 0,
+      (n) => after.get(n) ?? 0,
+    );
+    expect(r.dropped).toEqual([{ name: 'arrow', count: 3 }, { name: 'rotten_flesh', count: 3 }]);
+    expect(r.back).toEqual([{ name: 'spider_eye', count: 1 }, { name: 'rotten_flesh', count: 1 }]);
+    // all of it gone: as the keeper said
+    expect(leftInventory([{ name: 'arrow', count: 3 }], () => 3, () => 0)).toEqual({ dropped: [{ name: 'arrow', count: 3 }], back: [] });
+    const home = readFileSync(new URL('../../../src/chat/commands-home.ts', import.meta.url), 'utf8');
+    expect(home).toMatch(/const real = leftInventory\(dropped, /);
+    expect(home).toMatch(/return \{ dropped: real\.dropped, /);
+  });
+
   it('the home throws keep the home chests clear and both unload replies say what came back', () => {
     const home = readFileSync(new URL('../../../src/chat/commands-home.ts', import.meta.url), 'utf8');
     expect(home).toMatch(/clearOf: \(\) => logistics\.records\(\)/);
@@ -261,7 +298,7 @@ describe('the walks keep off the recent throws of the bot (nav/avoidance.ts), a 
     return { th, ents };
   };
 
-  it('throwSpots: the recent throws still on the ground (2 min, as cameBack); the Avoidance sources and costs', () => {
+  it('throwSpots: the throws still on the ground, as long as they lie (THROWN_KEEP_MS); the Avoidance sources and costs', () => {
     const t = { v: 0 };
     const { th, ents } = thrownAt(t, [{ x: 5.5, y: -59.9, z: 5.5 }, { x: 8.5, y: -59.9, z: 5.5 }]);
     ents.delete(2n); // picked up by someone: gone
@@ -274,8 +311,11 @@ describe('the walks keep off the recent throws of the bot (nav/avoidance.ts), a 
     expect(fn(5, -60, 8)).toBe(0); // 3 away
     expect(fn(5, -56, 5)).toBe(0); // far above
     expect(a.sources()[0]).toMatchObject({ r: THROWN_AVOID_R, flat: true });
+    // Track RF6: past 2 min still kept off (the live walk home 161 s after an unload's throw picked it back up)
     t.v = THROWN_BACK_MS + 1;
-    expect(throwSpots(th, ents)).toEqual([]); // older than 2 min: walked over like any item
+    expect(throwSpots(th, ents)).toEqual([{ x: 5.5, y: -59.9, z: 5.5 }]);
+    t.v = THROWN_KEEP_MS + 1;
+    expect(throwSpots(th, ents)).toEqual([]); // despawned by now: nothing to keep off
     expect(a.costFn()).toBeUndefined();
     // no throws: no source at all, nothing else changes (the kit's mob, spawner and lava costs stay as they were)
     expect(new Avoidance({ entities: () => new Map() }).costFn()).toBeUndefined();

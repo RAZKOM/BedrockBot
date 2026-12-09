@@ -18,6 +18,7 @@ import type { AnyPacket, Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { eyeToFeet } from './echo.ts';
 
+import { plural } from '../chat/style.ts';
 export interface DeathRecord {
   n: number;
   ts: string;
@@ -67,7 +68,7 @@ export const RESPAWN_HEALTH_MS = 5000;
 
 /** The line a respawn too far to walk home says when no flight goes (`why`: the flight's refusal). */
 export function respawnFarLine(blocks: number, why: string): string {
-  return `I respawned ${Math.round(blocks)} blocks from home and cannot fly: ${why.replace(/^cannot fly: /, '')}; I stay here (bring me an elytra and rockets, or !home go to walk)`;
+  return `I respawned ${plural(Math.round(blocks), 'block')} from home and cannot fly: ${why.replace(/^cannot fly: /, '')}; I stay here (bring me an elytra and rockets, or !home go to walk)`;
 }
 
 /** A hook run after each respawn; `signal` aborts when the bot dies again or disconnects. */
