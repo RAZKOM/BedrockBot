@@ -75,7 +75,7 @@ What notifies: every **alert**, every **question**, and the end of a danger. Eac
 | What happened | The note | What you can do |
 |---|---|---|
 | the bot died | the bot died | nothing at once: it respawns by itself, and what it carried lies at the spot for 5 minutes; on a world that keeps inventories it says the bot kept its things and nothing lies at the spot; the panel's Activity shows what led to it |
-| the bot was kicked | the bot was kicked | nothing when it reconnects by itself; else start it again on its machine |
+| the bot was kicked | the bot was kicked (not for a game version the server refused when the bot joins with its next version by itself: [versions.md](versions.md) "Choosing a version") | nothing when it reconnects by itself; else start it again on its machine |
 | the connection was lost for good | the bot lost the connection for good | start it again on its machine |
 | a question | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` | answer in the panel's alert slot or Activity, or `!answer N <choice>` in the game, before the wait runs out (the default is named) |
 | a job failed, ended partly done or stalled | `job #4 !mine coal 16 failed`, `... partly done`, `... stalled` ("Alerts") | the job's why says what would let it finish |

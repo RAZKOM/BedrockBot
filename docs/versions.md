@@ -25,9 +25,14 @@ takes about 1 s longer to join.
 With nothing set (or `auto`), the bot picks the version for each connection:
 
 - a server that answers a ping (a local BDS) gets the version of the protocol it advertises;
-- a Realm, which has no ping, gets the version that last spawned, else 1.26.60. If the Realm refuses it, the bot tries
-  its next version (1.26.70) once, 1 s later, without waiting for a reconnect. So a Realm that moves to 1.26.70 on
-  release day is joined again about 2.3 s later, with no change and no restart.
+- a Realm, which has no ping, gets the version that joined it last time, else 1.26.60. If the Realm refuses it, the
+  bot tries its next version (1.26.70) once, 1 s later, without waiting for a reconnect. So a Realm that moves to
+  1.26.70 on release day is joined again about 2.3 s later, with no change and no restart.
+- The version that joined is kept per server in `versions/<server>.json` next to the config file (none with
+  `--no-config`), so after a restart the bot speaks it first and no login is refused. When the server moves again,
+  the refusal and the next version follow as above, and the new one is kept.
+- A refusal the bot answers by itself with its next version is not an incident: one INFO line in the log, no
+  `the bot was kicked` note, no Discord message. A real kick, or the last version refused, still notes.
 
 To force one version, pin it: `--version 1.26.70`, `BOT_VERSION=1.26.60`, or `"version": "1.26.60"` in the config file.
 A pinned version is the only one tried. A pin left in a config file, an environment variable or a service definition
@@ -42,7 +47,7 @@ When the bot speaks a version you did not set, the log says so once: `speaking 1
 | What you see | What it means | What to do |
 |---|---|---|
 | `kicked: outdated_client` or `kicked: outdated_server`, exit code 3 | the server refused every version the bot tried (or the pinned one) | run a server of a version the bot speaks, or update the bot (below) |
-| `server refused game version 1.26.60 (outdated_client); trying 1.26.70 in 1000 ms` | a Realm refused the first version; the next one follows | nothing |
+| `server refused game version 1.26.60 (kicked: outdated_client); trying 1.26.70 in 1000 ms` (INFO) | a Realm refused the version tried first; the next one follows, and the one that joins is tried first at the next start | nothing |
 | a refusal before login: `server speaks protocol ... but 1.26.60 is protocol 2225`, exit code 3 | a pinned version, and the server advertises another | remove the pin, or pin the server's version |
 | `pnpm bot:check -- --ping`: `this build speaks 1.26.60 (2225), ...` with a fail | no version of the bot speaks the server's | run a server of a version the bot speaks (this page), or update the bot |
 

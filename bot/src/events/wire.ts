@@ -89,6 +89,7 @@ export function wireEvents(d: WireDeps): EventWiring {
       watch?.enable(false);
       tally?.reset();
       if (info.kind === 'client') return; // our own disconnect (!quit, a signal, --duration): the command is already recorded
+      if (info.versionRetry !== undefined) return; // a version refusal the bot answers with another version: not news
       if (info.kind === 'kick') {
         bus.emit('connection.kicked', { reason: clip(info.kick?.reason ?? info.reason), ...(info.kick?.message ? { message: clip(info.kick.message) } : {}), willReconnect: info.willReconnect });
       } else if (!info.willReconnect) {

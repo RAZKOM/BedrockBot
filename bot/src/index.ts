@@ -17,6 +17,7 @@ import { applyStartupSettings, resolveSettingsFile, RuntimeSettings, SettingErro
 import { NL_CONFIG_DIR_KEY } from './nl/provider.ts';
 import { Connection, VersionGateError } from './connection/connection.ts';
 import { DisconnectLog } from './connection/disconnectLog.ts';
+import { joinedVersionFile, loadJoinedVersion, saveJoinedVersion } from './connection/versionMemory.ts';
 import { HealthServer } from './connection/health.ts';
 import { Metrics } from './connection/metrics.ts';
 import { defaultProfilesFolder, ensureProfilesFolder, isInside, REPO_ROOT } from './connection/realm.ts';
@@ -196,9 +197,12 @@ async function main(argv: string[]): Promise<number> {
     log.info(`realm target: ${server}, account "${target.accountName}", token cache ${target.profilesFolder}, game version ${settings.version}${settings.versions.length > 1 ? ` (else ${settings.versions.slice(1).join(', ')})` : ''}`);
     log.info(settings.record ? `recording packets to ${settings.record} (login redacted)` : 'packet recording off (--no-record)');
   }
+  const joinedFile = settings.versions.length > 1 ? joinedVersionFile(values) : undefined; // the version that joined last time goes first
   const conn = new Connection({
     version: settings.version,
     versions: settings.versions,
+    lastJoined: loadJoinedVersion(joinedFile, (m) => log.warn(m)),
+    onJoined: (v) => saveJoinedVersion(joinedFile, v),
     username,
     logger: log,
     recorder,
@@ -211,7 +215,7 @@ async function main(argv: string[]): Promise<number> {
   const disconnects = new DisconnectLog(settings.disconnectLog);
   disconnects.attach(conn, server);
   conn.onClose((info) => {
-    if (info.kind === 'kick') log.warn(`kick reason: ${JSON.stringify(info.kick ?? info.reason)}`);
+    if (info.kind === 'kick' && info.versionRetry === undefined) log.warn(`kick reason: ${JSON.stringify(info.kick ?? info.reason)}`);
   });
 
   const owners = parseOwners(settings.owners, settings.consoleOwner);

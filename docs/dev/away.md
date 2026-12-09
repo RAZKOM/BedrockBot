@@ -79,7 +79,7 @@ it needs an answer before its wait runs out), and `life.recovered` (notable: the
 |---|---|
 | `life.died` | the bot died |
 | `life.playerdied` | `<player> died` (an owner's or member's death, decision 0165) |
-| `connection.kicked` | the bot was kicked |
+| `connection.kicked` | the bot was kicked (never emitted for a close with `versionRetry`: a version refusal the bot answers with its next version, `events/wire.ts`) |
 | `connection.lost` | the bot lost the connection for good |
 | `ask.asked` | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` |
 | `queue.failed`, `queue.partial`, `job.failed`, `job.partial` | `job #4 !mine coal 16 failed`, `... partly done`, `... stalled` ("Alert rules") |
