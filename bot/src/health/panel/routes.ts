@@ -29,8 +29,8 @@ export interface CommandResult {
 export interface PanelRouteDeps {
   /** The state as the request's sender sees it (null: not signed in). */
   state: (who: PanelPrincipal | null) => PanelState;
-  /** `who`: the signed-in device or the token that sent it (its role is checked by the dispatch). */
-  run: (text: string, who?: PanelPrincipal) => CommandResult;
+  /** `who`: the signed-in device or the token that sent it (its role is checked by the dispatch); Track RF5: may wait for the first reply. */
+  run: (text: string, who?: PanelPrincipal) => CommandResult | Promise<CommandResult>;
   limiter?: RateLimiter;
   /** GET /api/help (the Help tab fetches it once). */
   help?: (who: PanelPrincipal | null) => unknown;
@@ -206,14 +206,19 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
             send(res, 400, { ok: false, error: p.error });
             return;
           }
-          let r: CommandResult;
+          let r: CommandResult | Promise<CommandResult>;
           try {
             const who = principalOf(req);
             r = who ? deps.run(p.text, who) : { ok: false, replies: [], error: 'sign in first' };
           } catch (e) {
             r = { ok: false, replies: [], error: e instanceof Error ? e.message : String(e) };
           }
-          send(res, r.ok ? 200 : 409, { command: p.text, ...r });
+          const fail = (e: unknown): CommandResult => ({ ok: false, replies: [], error: e instanceof Error ? e.message : String(e) });
+          void Promise.resolve(r)
+            .catch(fail)
+            .then((x) => {
+              if (!res.headersSent) send(res, x.ok ? 200 : 409, { command: p.text, ...x });
+            });
         },
         (e: unknown) => {
           if (!res.headersSent) send(res, 413, { error: e instanceof Error ? e.message : String(e) });

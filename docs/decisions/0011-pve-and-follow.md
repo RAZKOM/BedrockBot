@@ -76,3 +76,16 @@ of every hit; the tests in [../dev/pve.md](../dev/pve.md) "Tests"):
 | `!follow` while the owner jumps 8 blocks every 3 s | 2.84 to 3.03 blocks 3 s after each jump; a 400-block teleport -> `lost` -> `waiting` 0.9 blocks from the last position, resumed when the owner came back |
 | Night, guard r=16 at home, natural spawning, 6000 ticks from 16000 (4 runs) | 0 deaths in every run; 3 to 7 kills per run (zombies, skeletons, spiders, a creeper), min health 8 to 16, damage taken 4 to 16 (skeleton arrows, zombies when two came at once); every attack packet accepted (9/9, 12/12, 18/18, 24/24) |
 | Attack packets accepted | 100 % in the night runs; 3 of 4 in duels (an early repeat inside the invulnerability window); no packet was ever rejected for reach or view |
+
+## Addendum (2026-12-08): an idle bot goes home after a chase or a job from home (Track RF5)
+
+On the live world the idle bot was found guarding 57 blocks from home, 43 hours after a job started at home. Two ways
+leave it out: a guard fight walked home only when it ended within the home area (`guardRadius` + 16 of home), so a chase
+that ended past that left the bot where it stood, and the next fight was centred on the bot; and a job started at home
+(a `!mend`'s ore steps) could end away from it with nothing taking the idle bot back. Decided: a guard fight that started
+in the home area walks home from wherever it ended (one that started far out still does not send the bot home: it is
+not sent 1 400 blocks home), and a job that started in the home area and left the bot more than 8 blocks out walks it
+home after 60 s idle with the way clear, up to 256 blocks out (rule `jobHome`, on). The owner's placing commands (`!goto`, `!come`, `!follow`,
+`!fly`) are left alone: the bot stays where it was sent. No setting changed. Measured: unit (m10-rules.test.ts, 5 cases,
+all fail on the base source). Details in [../pve.md](../pve.md) "Guard" and [../dev/pve.md](../dev/pve.md)
+"Foreground and episodes", "The way home rules".

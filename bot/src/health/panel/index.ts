@@ -39,7 +39,7 @@ import { PositionsLive } from './positions.ts'; // decision 0161: the live posit
 import type { BlockColours } from './icons/colours.ts';
 import { isLoopbackInterface, panelAuth, principalOf, RateLimiter, signInRoutes, type DiscordCodeSender, type PanelPrincipal } from './auth.ts';
 import { addressText, agoText, CONFIRM_MS, DeviceBook, devicesFileOf, type PendingDevice, type Subject } from './devices.ts'; // decision 0155: signed-in devices
-import { newScope, currentScope, personOf, playerPerson } from '../../chat/scope.ts';
+import { newScope, currentScope, outsideScope, personOf, playerPerson } from '../../chat/scope.ts';
 import { aRole, hideCommandText, isOwnerSetting, OWNER_SETTINGS, roleAllows, type Role } from '../../chat/roles.ts';
 import { LogRing } from './logRing.ts';
 import { panelRoutes, type CommandResult } from './routes.ts';
@@ -119,6 +119,12 @@ export const CHAT_KEEP = 100;
 export const CHAT_STATE = 30;
 /** People whose own lines are kept at once (the one quiet longest goes first). */
 const CHAT_PEOPLE = 32;
+/**
+ * Track RF5: how long POST /api/cmd waits for the first line of a command that said nothing during its call. `!build
+ * file` answered 170 ms after the call on the live world (it plans first); Discord's first look is 1.5 s. A command that
+ * says nothing at all costs its response this long.
+ */
+export const FIRST_REPLY_MS = 3_000;
 
 interface TapLine extends PanelChatLine {
   id: number;
@@ -169,6 +175,7 @@ export class ChatTap {
   add(text: string, sent: boolean, o: { to?: string; scope?: number; private?: boolean } = {}, ts = Date.now()): void {
     const line: TapLine = { id: ++this.total, ts, text, sent, ...o };
     push(this.recent, line, 64);
+    if (line.scope !== undefined) this.waiters.get(line.scope)?.();
     if (line.private) return;
     if (line.to === undefined) push(this.shared, line, this.capacity);
     else {
@@ -179,6 +186,34 @@ export class ChatTap {
       if (this.own.size > CHAT_PEOPLE) this.own.delete(this.own.keys().next().value!);
     }
     this.onLine?.({ id: line.id, ts, text, sent }, line.to);
+  }
+
+  /** Track RF5: the commands waiting for their first line, by scope id. */
+  private readonly waiters = new Map<number, () => void>();
+
+  /**
+   * Track RF5: resolves once the command of scope `scope` has said a line after `mark` (and the lines said with it in the
+   * same turn), or after `ms`. A command that answers after an await (`!build file` plans first) said nothing during its
+   * call, so the panel's response had no reply (Realm check round 4).
+   */
+  firstOf(mark: number, scope: number, ms: number): Promise<void> {
+    if (this.recent.some((l) => l.id > mark && l.scope === scope)) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settle: ReturnType<typeof setTimeout> | undefined;
+      const done = (): void => {
+        clearTimeout(limit);
+        clearTimeout(settle);
+        if (this.waiters.get(scope) === wake) this.waiters.delete(scope);
+        resolve();
+      };
+      // the lines a command says in one go come in one turn: they are taken together
+      const wake = (): void => {
+        settle ??= outsideScope(() => setTimeout(done, 0));
+      };
+      const limit = outsideScope(() => setTimeout(done, ms));
+      limit.unref?.();
+      this.waiters.set(scope, wake);
+    });
   }
 
   /** Lines added after `total` was `mark` that the command of scope `scope` may show: its own and everyone's. */
@@ -495,10 +530,11 @@ export function setupPanel(d: PanelDeps): Panel {
     pushT.unref();
   };
 
-  const run = (text: string, who?: PanelPrincipal): CommandResult => {
+  /** One command line through Chat.handle (see run); `mark` and `scope` to find its lines after the call. */
+  const start = (text: string, who?: PanelPrincipal): { result: CommandResult; mark?: number; scope?: number } => {
     // decision 0155: the device's player (else the first owner), with the device's role: the dispatch checks it
     const line = who?.player ? playerLine(who.player, text) : panelLine(chat.owners, text);
-    if (!line) return { ok: false, replies: [], error: 'no owner to run commands as (owners empty and consoleOwner off)' };
+    if (!line) return { result: { ok: false, replies: [], error: 'no owner to run commands as (owners empty and consoleOwner off)' } };
     const as = line.type === 'announcement' ? 'console' : line.source;
     const role = who?.role ?? 'owner';
     log.info(`panel: ${hideCommandText(text)} (as ${as}, ${who ? `${who.device ? `device ${who.name}` : 'the token'}, ${aRole(role)}` : 'the bot'})`);
@@ -507,7 +543,19 @@ export function setupPanel(d: PanelDeps): Panel {
     const scope = newScope('panel', text, Date.now(), undefined, role, personsOf(who ?? TOKEN_WHO)[0]);
     viaPanel(() => chat.handle(line, true, scope)); // decision 0059: command.received source panel; typed (the queue holds for it)
     pushSoon(); // decision 0061: the stream shows the effect without waiting for the sampler
-    return { ok: true, replies: replies.since(mark, scope.id) };
+    return { result: { ok: true, replies: replies.since(mark, scope.id) }, mark, scope: scope.id };
+  };
+  const run = (text: string, who?: PanelPrincipal): CommandResult => start(text, who).result;
+  /**
+   * POST /api/cmd (Track RF5): every command's first answer in its replies. A command that said nothing during its call
+   * (it answers after an await: `!build file` plans first) is waited for, up to FIRST_REPLY_MS; later lines come on the
+   * chat topic as before.
+   */
+  const runWaiting = async (text: string, who?: PanelPrincipal): Promise<CommandResult> => {
+    const { result, mark, scope } = start(text, who);
+    if (!result.ok || result.replies.length > 0 || mark === undefined || scope === undefined) return result;
+    await replies.firstOf(mark, scope, FIRST_REPLY_MS);
+    return { ok: true, replies: replies.since(mark, scope) };
   };
 
   const urls = (): string[] => (plan.mode === 'off' || boundPort === undefined ? [] : panelUrls(plan.host, boundPort));
@@ -692,7 +740,7 @@ export function setupPanel(d: PanelDeps): Panel {
   const signIn = signInRoutes({ book: devices, discord: d.discordLogin, botName: () => conn.username });
   const routes = panelRoutes({
     state,
-    run,
+    run: runWaiting, // Track RF5: the first answer of a command that answers after an await too
     limiter: new RateLimiter(5, 1000),
     help: (who) => {
       const h = buildPanelHelp({ commands: () => chat.commandInfo(), settings: d.runtime }); // Help tab

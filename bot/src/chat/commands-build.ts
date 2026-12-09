@@ -3763,7 +3763,7 @@ export function kitSpare(slots: readonly (ItemStack | null | undefined)[]): Set<
  * whatever lies within their radius, mob loot of the fight reflex too; this filter leaves the junk where it lies, by
  * the same rule as the collect after a fight. `protect` keeps the running build's own items (its bill) whatever they are.
  */
-export function buildPickupFilter(inventory: { slots: readonly (ItemStack | null | undefined)[]; window?(id: number): { slots: readonly (ItemStack | null | undefined)[] } | undefined }, opts: Pick<JunkOptions, 'junk' | 'keepMobGear' | 'protect'>): (item: ItemStack) => boolean {
+export function buildPickupFilter(inventory: { slots: readonly (ItemStack | null | undefined)[]; window?(id: number): { slots: readonly (ItemStack | null | undefined)[] } | undefined }, opts: Pick<JunkOptions, 'junk' | 'keepMobGear' | 'protect' | 'stored' | 'boxed'>): (item: ItemStack) => boolean {
   const items: JunkItem[] = inventory.slots.slice(0, 36).flatMap((x, i) => (x && x.count > 0 && !isShulkerBox(x.name) ? [{ slot: i, name: x.name, count: x.count, damage: x.damage, enchants: x.enchants }] : []));
   const worn = (inventory.window?.(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
   return (item) => !junkPickup(item, items, { ...opts, worn });
@@ -3884,9 +3884,10 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     place: (p, o) => skills.place(p, { ...o, skipSlot: skipKept }), // Track F23: never from a kept slot
     dig: (p, o) => skills.dig(p, o?.tool !== undefined ? { tool: o.tool } : undefined), // Track B21: the kept tool's slot
     // Track B12 follow-up: junk lying with the drops stays on the ground (the build's own items are kept)
-    collect: (r, t) => skills.collect(r, t, { filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task) }) }),
+    // (Track RF5: judged against the home chests and the carried boxes too, as the unload judges it)
+    collect: (r, t) => skills.collect(r, t, { filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task), ...homeControlOf(d.task)?.logistics.junkHave() }) }),
     // Track B26: the drops that fell out of the pickup's reach, round where they lie, and how many lie round a cell now
-    collectAt: (origin, r, t) => skills.collect(r, t, { origin, filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task) }) }),
+    collectAt: (origin, r, t) => skills.collect(r, t, { origin, filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task), ...homeControlOf(d.task)?.logistics.junkHave() }) }),
     dropsNear: (c, r) => {
       let n = 0;
       for (const e of world.entities.values()) if (e.type === 'minecraft:item' && Math.hypot(e.pos.x - (c.x + 0.5), e.pos.z - (c.z + 0.5)) <= r && Math.abs(e.pos.y - c.y) <= 3) n += e.item?.count ?? 1;

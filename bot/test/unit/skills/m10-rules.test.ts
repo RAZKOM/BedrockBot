@@ -1,6 +1,7 @@
 // docs/dev/pve.md "after the flight", decision 0079 addendum: the guard tests for this track's rules.
 import { describe, expect, it, vi } from 'vitest';
-import { BACK_HOME_ARM, backHomeBlock, PveController, PVE_RULES_DEFAULT } from '../../../src/tasks/pve.ts';
+import { BACK_HOME_ARM, backHomeBlock, guardWalksHome, JOB_HOME_IDLE_MS, JOB_HOME_MAX, PLACING_JOBS, PveController, PVE_RULES_DEFAULT } from '../../../src/tasks/pve.ts';
+import { BaseProcess, PRIORITY } from '../../../src/tasks/process/manager.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { EntityInfo, Vec3 } from '../../../src/world/types.ts';
 import { FakeLoop, FakeMover, FakeSource, mob } from './pve-fakes.ts';
@@ -278,6 +279,119 @@ describe('home again after a flight (backHome)', () => {
     s.pve.noteFlightStart({ x: 6.5, y: F, z: 0.5 });
     s.pve.onDeath();
     expect(s.pve.backHomeArmed).toBeUndefined();
+    s.pve.dispose();
+  });
+});
+
+// Track RF5 (decision 0011 addendum): on the live world the idle bot was found guarding 57 blocks from home. A guard
+// fight walked home only when it ended within the home area, so a chase that ended past it left the bot out; and a job
+// from home that ended away left it idle there.
+class FakeJob extends BaseProcess {
+  readonly kind = 'user' as const;
+  readonly priority = PRIORITY.user;
+  readonly name: string;
+  constructor(name: string) {
+    super();
+    this.name = name;
+  }
+  protected run(): void {}
+  protected halt(): void {}
+  status() {
+    return { line: this.name };
+  }
+  end(): void {
+    this.finish();
+  }
+}
+
+describe('Track RF5: home again after a guard chase and after a job from home', () => {
+  it('guardWalksHome: a fight that started in the home area walks back from wherever the chase ended; one started far out does not', () => {
+    expect(guardWalksHome({ startedHome: true, homeDist: 40, area: 32 })).toBe(true);
+    expect(guardWalksHome({ startedHome: false, homeDist: 40, area: 32 })).toBe(false);
+    expect(guardWalksHome({ startedHome: false, homeDist: 20, area: 32 })).toBe(true);
+    expect(guardWalksHome({ startedHome: true, homeDist: 1, area: 32 })).toBe(false);
+  });
+
+  it('a guard chase from home that ends 40 blocks out walks home', async () => {
+    const s = controller(20, { x: 0, y: F, z: 0 });
+    s.pve.setGuard({ on: true, radius: 16 });
+    s.loop.pos = { x: 0.5, y: F, z: 6.5 };
+    s.ents.set(7n, mob(7n, 'minecraft:zombie', { x: 0.5, y: F, z: 16.5 }));
+    s.loop.step(5);
+    expect(s.pve.behaviour()).toBe('fighting zombie');
+    s.loop.pos = { x: 0.5, y: F, z: 40.5 }; // it ran, the bot after it
+    s.src.emit('entity_event', { runtime_entity_id: 7n, event_id: 'death_animation', data: 0 });
+    s.loop.step(1);
+    await new Promise<void>((r) => setImmediate(r));
+    await new Promise<void>((r) => setImmediate(r));
+    s.ents.delete(7n);
+    s.loop.step(5);
+    expect(homeWalks(s.mover)).toBe(1);
+    expect(s.pve.behaviour()).toBe('returning home');
+    s.pve.dispose();
+  });
+
+  /** A job added at `start` that ends at `end`, then the loop runs on past the idle time. */
+  const jobThenIdle = (name: string, start: Vec3, end: Vec3, opts: { on?: boolean; idleMs?: number } = {}) => {
+    const s = controller(20, { x: 0, y: F, z: 0 });
+    s.pve.rules.jobHome = opts.on ?? true;
+    s.loop.pos = start;
+    const job = s.pve.processes.add(new FakeJob(name));
+    s.loop.step(40);
+    s.loop.pos = end;
+    s.loop.step(20);
+    job.end();
+    s.loop.step(40);
+    const t = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockReturnValue(t + (opts.idleMs ?? JOB_HOME_IDLE_MS + 1000));
+    s.loop.step(40);
+    spy.mockRestore();
+    return s;
+  };
+
+  it(`is on by default; a job started at home that left the bot 50 out walks it home after ${JOB_HOME_IDLE_MS / 1000} s idle; off, it stays`, () => {
+    expect(PVE_RULES_DEFAULT.jobHome).toBe(true);
+    for (const on of [true, false]) {
+      const s = jobThenIdle('mend', { x: 2.5, y: F, z: 0.5 }, { x: 50.5, y: F, z: 0.5 }, { on });
+      expect(homeWalks(s.mover)).toBe(on ? 1 : 0);
+      if (on) expect(s.pve.behaviour()).toBe('returning home');
+      s.pve.dispose();
+    }
+  });
+
+  it('not before the idle time; not after a placing command (goto, come, follow, fly); not for a job started far out; not within 8 of home; not past JOB_HOME_MAX', () => {
+    const early = jobThenIdle('mend', { x: 2.5, y: F, z: 0.5 }, { x: 50.5, y: F, z: 0.5 }, { idleMs: 30_000 });
+    expect(homeWalks(early.mover)).toBe(0);
+    early.pve.dispose();
+    for (const name of PLACING_JOBS) {
+      const s = jobThenIdle(name, { x: 2.5, y: F, z: 0.5 }, { x: 50.5, y: F, z: 0.5 });
+      expect(homeWalks(s.mover), name).toBe(0);
+      s.pve.dispose();
+    }
+    const far = jobThenIdle('mine', { x: 60.5, y: F, z: 0.5 }, { x: 90.5, y: F, z: 0.5 });
+    expect(homeWalks(far.mover)).toBe(0);
+    far.pve.dispose();
+    const near = jobThenIdle('mine', { x: 2.5, y: F, z: 0.5 }, { x: 6.5, y: F, z: 0.5 });
+    expect(homeWalks(near.mover)).toBe(0);
+    near.pve.dispose();
+    const tooFar = jobThenIdle('build', { x: 2.5, y: F, z: 0.5 }, { x: JOB_HOME_MAX + 20.5, y: F, z: 0.5 });
+    expect(homeWalks(tooFar.mover)).toBe(0);
+    expect(tooFar.pve.jobHomeArmed).toBeUndefined();
+    tooFar.pve.dispose();
+  });
+
+  it('waits while a hostile is near the bot and walks once the way is clear', () => {
+    const s = jobThenIdle('mend', { x: 2.5, y: F, z: 0.5 }, { x: 50.5, y: F, z: 0.5 }, { idleMs: 30_000 });
+    s.pve.setGuard({ on: false });
+    s.ents.set(9n, mob(9n, 'minecraft:zombie', { x: 70.5, y: F, z: 0.5 }));
+    const t = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockReturnValue(t + JOB_HOME_IDLE_MS + 1000);
+    s.loop.step(40);
+    expect(homeWalks(s.mover)).toBe(0);
+    s.ents.delete(9n);
+    s.loop.step(40);
+    spy.mockRestore();
+    expect(homeWalks(s.mover)).toBe(1);
     s.pve.dispose();
   });
 });

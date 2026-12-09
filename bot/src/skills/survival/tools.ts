@@ -10,7 +10,7 @@ import type { ItemStack } from '../../world/types.ts';
 /** Default `toolWearLimit`: a tool with this many uses left or fewer is not chosen. */
 export const DEFAULT_TOOL_WEAR_LIMIT = 10;
 
-const TIERS: Readonly<Record<string, number>> = { wooden: 59, stone: 131, iron: 250, golden: 32, diamond: 1561, netherite: 2031 };
+const TIERS: Readonly<Record<string, number>> = { wooden: 59, stone: 131, copper: 190, iron: 250, golden: 32, diamond: 1561, netherite: 2031 };
 const TOOL_KINDS = ['sword', 'pickaxe', 'axe', 'shovel', 'hoe'];
 const ARMOUR_MAX: Readonly<Record<string, number>> = {
   leather_helmet: 55,
@@ -29,6 +29,10 @@ const ARMOUR_MAX: Readonly<Record<string, number>> = {
   golden_chestplate: 112,
   golden_leggings: 105,
   golden_boots: 91,
+  copper_helmet: 121,
+  copper_chestplate: 176,
+  copper_leggings: 165,
+  copper_boots: 143,
   diamond_helmet: 363,
   diamond_chestplate: 528,
   diamond_leggings: 495,

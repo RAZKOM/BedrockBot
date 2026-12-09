@@ -93,3 +93,14 @@ e2e `home-boxing` cases (g) and (h) on bds-home, 2026-10-30, 2 runs each:
   deposits first and empties the box in the next pass (up to 6 passes).
 - The `!unload` reply lists every deposit; past 256 characters (the chat limit) it becomes `unloaded: 14 stacks into 3
   containers`.
+
+## Addendum (2026-12-08): a spare taken for a failed step goes back (Track RF5)
+
+On the live world the bot carried a second empty shulker box after an unload, with no line saying it took one. The
+unload's tidy step had taken a spare out of a chest, and its place failed (the hotbar was full of kept items, and
+another box of that name sat earlier in the inventory); the step's put-back matched only a box holding the item, so
+the empty spare stayed carried. Decided: a box step or an overflow fill that took a spare out of a chest and did not
+store it full puts one empty box back into that chest and logs it; when it cannot, the unload's line says the box was
+kept and why. A step whose hotbar is full of kept items after the room is made takes no spare (it could never be
+placed). The bot's own carried spares stay as they were. Measured: unit (home-logistics.test.ts, 4 cases, all fail on
+the base source). Details in [../dev/home.md](../dev/home.md) "The box step".

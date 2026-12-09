@@ -324,7 +324,13 @@ interface Debt {
   contents?: Record<string, number>;
   /** Track BJ: failed put-backs so far (MAX_DEBT_TRIES, then given up and said). */
   tries?: number;
+  /** Track RF5: the chest (its key) the step took its empty spare out of, and the empty boxes carried before the step. */
+  spareFrom?: string;
+  spares?: number;
 }
+
+/** Track RF5: why a box step takes no spare out of a chest: every hotbar slot holds what the bot keeps. */
+export const NO_HOTBAR_SLOT = 'no free hotbar slot to place a shulker box from';
 
 /** Track BJ: put-back attempts of a debt before it is given up (the reply says so). */
 export const MAX_DEBT_TRIES = 3;
@@ -1768,6 +1774,18 @@ export class HomeLogistics {
     return out;
   }
 
+  /**
+   * Track RF5 (decision 0137 addendum 2): what the junk rule counts as had beside the inventory, for a pickup away from the
+   * unload (the collect after a fight, a build's pickups): the read home chests by name (`stored`) and what the carried
+   * shulker boxes hold (`boxed`), as the unload's plan counts them. A bow carried through a whole round was thrown
+   * only at the home unload, the home holding one.
+   */
+  junkHave(): { stored: Record<string, number>; boxed: Record<string, number> } {
+    const boxed: Record<string, number> = {};
+    for (const s of this.slots()) for (const [k, v] of Object.entries(s.boxItems ?? {})) boxed[k] = (boxed[k] ?? 0) + v;
+    return { stored: this.storedCounts(), boxed };
+  }
+
   /** Track B12: what the read home chests hold by name, loose and boxed (one chest left out: `but`). */
   private storedCounts(but?: string): Record<string, number> {
     const out: Record<string, number> = {};
@@ -1971,6 +1989,7 @@ export class HomeLogistics {
     const v = await this.visit(from, from.kind, cancelled);
     if (!v.ok) return v.reason;
     let boxSlot: number | undefined;
+    const spares = this.emptyBoxSlots().length; // Track RF5
     try {
       const slot = v.view.slots.findIndex((s, i) => !!s && isShulkerBox(s.name) && this.d.inventory.rawItem?.(v.view.id, i) !== undefined && shulkerSlotsUsed(this.d.inventory.rawItem?.(v.view.id, i)) === 0 && !isKeptBox(s.name, this.d.inventory.rawItem?.(v.view.id, i), this.keepName())); // Track AV: never a named box
       if (slot < 0) {
@@ -1978,6 +1997,11 @@ export class HomeLogistics {
         return 'the box chest holds no empty box any more';
       }
       await this.freeHotbarSlot();
+      // Track RF5: no box taken that could not be placed (see takeSpare)
+      if (this.d.inventory.slots.slice(0, 9).every((st) => !!st && st.count > 0)) {
+        this.remember(from, v.record.kind, v.view);
+        return NO_HOTBAR_SLOT;
+      }
       // the last free hotbar slot: the survival keeper restocks throwaway blocks into the first ones
       const t = await this.d.skills.take(v.view, slot, 1, [8, 7, 6, 5, 4, 3, 2, 1, 0]);
       if (t.moved > 0) rep.requests++;
@@ -1998,11 +2022,18 @@ export class HomeLogistics {
       cancelled,
       { onMoved: (r) => this.addMoved(rep, r.moved, `shulker box (into ${chestName(from)})`) },
     );
-    if ('reason' in put) return put.reason;
+    // Track RF5: a spare left empty by a failure goes back into the box chest (none stays carried unsaid)
+    const back = async (why: string): Promise<string> => {
+      const debt: Debt = { chest: chestKey(from), item: 'the overflow', loose: 0, box: boxSlot, spareFrom: chestKey(from), spares };
+      const r = await this.returnSpare(debt, rep, cancelled);
+      if (r !== 'ok' && r !== 'interrupted') (rep.notes ??= []).push(`kept an empty shulker box from chest ${chestKey(from).replace(/,/g, ' ')}: it could not go back (${r})`);
+      return why;
+    };
+    if ('reason' in put) return back(put.reason);
     if (typeof put.back === 'string') return put.back === 'interrupted' ? put.back : `the box was left on the ground${put.moved > 0 ? '' : ' unfilled'}: ${put.back}`;
     if (cancelled()) return 'interrupted';
     const full = put.back;
-    if (shulkerSlotsUsed(this.d.inventory.rawItem?.(0, full)) === 0) return 'the box was not filled';
+    if (shulkerSlotsUsed(this.d.inventory.rawItem?.(0, full)) === 0) return back('the box was not filled');
     // 5. store the full box in the box chest (or the emptiest chest with a free slot)
     const store = this.memoryTargetForBox(from);
     if (!store) return 'no chest with a free slot for the full box';
@@ -2116,6 +2147,12 @@ export class HomeLogistics {
         return 'the chest holds no empty box any more';
       }
       await this.freeHotbarSlot();
+      // Track RF5: a box is placed from the hotbar only (boxing.ts placesExactly): with every hotbar slot holding what
+      // the bot keeps, a spare taken now could never be placed and stayed carried (the live unload took one so)
+      if (this.d.inventory.slots.slice(0, 9).every((s) => !!s && s.count > 0)) {
+        this.remember(from.pos, v.record.kind, v.view);
+        return NO_HOTBAR_SLOT;
+      }
       const t = await this.d.skills.take(v.view, slot, 1, [8, 7, 6, 5, 4, 3, 2, 1, 0]);
       if (t.moved > 0) rep.requests++;
       this.remember(from.pos, v.record.kind, v.view);
@@ -2151,22 +2188,36 @@ export class HomeLogistics {
    */
   private async boxStep(step: Extract<UnloadStep, { kind: 'box' }>, rep: UnloadReport, cancelled: () => boolean): Promise<string> {
     const before = this.looseCount(step.item);
+    const spares = this.emptyBoxSlots().length;
     this.stepBox = undefined;
+    this.stepSpare = undefined;
     const r = await this.boxStepRun(step, rep, cancelled);
     if (r === 'ok') return r;
-    // what it took out of the chest (a tidy step: the loose stacks too) and a partly filled box go back into that chest
-    const debt: Debt = { chest: step.chest, item: step.item, loose: step.tidy ? Math.max(0, this.looseCount(step.item) - before) : 0, box: this.stepBox };
+    // what it took out of the chest (a tidy step: the loose stacks too) and a partly filled box go back into that chest;
+    // Track RF5: a spare it took out of a chest and left empty goes back into the chest it came from
+    const debt: Debt = { chest: step.chest, item: step.item, loose: step.tidy ? Math.max(0, this.looseCount(step.item) - before) : 0, box: this.stepBox, ...(this.stepSpare !== undefined ? { spareFrom: this.stepSpare, spares } : {}) };
     if (r === 'interrupted') {
       this.debts.push(debt);
       return r;
     }
     const back = await this.settle(debt, rep, cancelled);
-    if (back !== 'ok') this.log.info(`unload: box ${step.item}: ${r}; putting it back into ${step.chest}: ${back}`);
+    if (back !== 'ok') {
+      this.log.info(`unload: box ${step.item}: ${r}; putting it back into ${step.chest}: ${back}`);
+      // Track RF5: the end line says so when the empty box stays carried
+      if (debt.spareFrom !== undefined) (rep.notes ??= []).push(`kept an empty shulker box from chest ${debt.spareFrom.replace(/,/g, ' ')}: it could not go back (${back})`);
+    }
     return r;
   }
 
   /** The box a running box step fills (its inventory slot), for the put-back after a failure. */
   private stepBox: number | undefined;
+  /** Track RF5: the chest (its key) a running box step took its spare out of, for the put-back after a failure. */
+  private stepSpare: string | undefined;
+
+  /** Track RF5: the empty unnamed boxes carried (never the flight kit's, never one without its wire item). */
+  private emptyBoxSlots(): number[] {
+    return carriedSpares(carriedBoxes(this.d.inventory, this.keepName(), this.d.flightBoxSlot?.())).map((b) => b.slot);
+  }
   /** What interrupted box steps left in the inventory: put back at the start of the next run. */
   private readonly debts: Debt[] = [];
 
@@ -2203,9 +2254,50 @@ export class HomeLogistics {
 
   /**
    * Put back what a failed box step took: `loose` items of `item` (fullest stacks first) and the partly filled box
-   * (an unnamed box holding only `item`, in slot `box` or, the slot moved, any such box) into the chest `chest`.
+   * (an unnamed box holding only `item`, in slot `box` or, the slot moved, any such box) into the chest `chest`; Track
+   * RF5: then the spare it took out of the chest `spareFrom`, if it is still carried empty.
    */
   private async settle(d: Debt, rep: { chests: number; requests: number }, cancelled: () => boolean): Promise<string> {
+    const a = await this.settleTaken(d, rep, cancelled);
+    if (a === 'interrupted') return a;
+    const b = await this.returnSpare(d, rep, cancelled);
+    return a !== 'ok' ? a : b;
+  }
+
+  /**
+   * Track RF5: the empty spare a failed box step took out of the chest `d.spareFrom` goes back there. The step's own
+   * box when it is still empty, else any empty unnamed one, while more are carried than before the step (a box filled
+   * and stored, or the spare given back already, leaves nothing to return). On the live world a tidy step took a
+   * second empty box, failed (`the box is not in the hotbar`) and the put-back matched only a box holding the item.
+   */
+  private async returnSpare(d: Debt, rep: { chests: number; requests: number }, cancelled: () => boolean): Promise<string> {
+    if (d.spareFrom === undefined || d.spares === undefined) return 'ok';
+    const empty = this.emptyBoxSlots();
+    if (empty.length <= d.spares) {
+      delete d.spareFrom;
+      return 'ok';
+    }
+    const slot = d.box !== undefined && empty.includes(d.box) ? d.box : empty.at(-1)!;
+    const c = planChests(this.records()).find((x) => x.key === d.spareFrom);
+    if (!c) return 'the chest it came from is not known any more';
+    const v = await this.visit(c.pos, c.kind, cancelled);
+    if (!v.ok) return v.reason;
+    rep.chests++;
+    try {
+      const r = await this.d.skills.depositSlots(v.view, [{ slot, count: 1 }]);
+      rep.requests += r.requests;
+      const rec = this.remember(c.pos, v.record.kind, v.view);
+      if (r.total <= 0) return r.reason ?? 'the chest took nothing';
+      this.log.info(`unload: put the empty shulker box taken for ${d.item} back into ${chestName(rec)}`);
+      delete d.spareFrom;
+      return 'ok';
+    } finally {
+      await this.d.skills.closeContainer(v.view);
+    }
+  }
+
+  /** What a failed box step took (the loose stacks, the partly filled box) back into its target chest. */
+  private async settleTaken(d: Debt, rep: { chests: number; requests: number }, cancelled: () => boolean): Promise<string> {
     const only = (i: number) => this.settles(d, i);
     const box = d.box !== undefined && only(d.box) ? d.box : d.box !== undefined || d.contents ? [...this.boxes.boxKeys()].find(only) : undefined;
     const moves: { slot: number; count: number; name?: string }[] = [];
@@ -2252,6 +2344,7 @@ export class HomeLogistics {
       const r = await this.takeSpare(src, rep, cancelled);
       if (typeof r === 'string') return r;
       box = r;
+      this.stepSpare = chestKey(src.pos); // Track RF5: an empty spare left from a failure goes back there
       from = chestName(this.d.memory().get(src.pos) ?? unreadRecord(src.pos, src.kind));
     }
     this.stepBox = box;

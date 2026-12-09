@@ -19,6 +19,7 @@ import { Avoidance, DEFAULT_AVOID_MOB_RADIUS, DEFAULT_AVOID_SPAWNER_RADIUS, Spaw
 import { wireItemOf } from '../place/place.ts';
 import { exchangeFor, setExchange } from '../container/exchange.ts';
 import { setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts';
+import { strayGear } from '../inventory/junk.ts';
 import { ARMOUR_SLOT_NAMES, ArmourController, type EquipResult, type WearResult } from './armour.ts';
 import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type EatResult, type EatState } from './eat.ts';
 import { DEFAULT_JUNK, DEFAULT_THROWAWAY_MIN, hotbarThrowaway, InventoryKeeper, pickHotbarToolVictim, pickHotbarVictim, THROWAWAY_BLOCKS, type DropResult } from './keeper.ts';
@@ -178,6 +179,17 @@ export function itemsSummary(slots: readonly (ItemStack | null)[], max = 8): str
   const kinds = [...counts.entries()].sort((a, b) => b[1] - a[1]);
   const more = kinds.length > max ? `, and ${kinds.length - max} more kind${kinds.length - max === 1 ? '' : 's'}` : '';
   return kinds.length ? `${kinds.slice(0, max).map(([k, v]) => `${k} x${v}`).join(', ')}${more}` : '';
+}
+
+/**
+ * `!inv`'s tools: every carried item with durability, its uses, Mending and wear. Track RF5: not a mob's bow or crossbow
+ * (strayGear): the bot has no ranged attack, so it is no tool of its own; it shows among the items.
+ */
+export function inventoryTools(slots: readonly (ItemStack | null | undefined)[], toolOk: (s: ItemStack) => boolean): string[] {
+  const mark = (s: ItemStack): string => (hasMending(s) ? ' (Mending)' : '');
+  return slots
+    .filter((s): s is ItemStack => !!s && maxDurability(s.name) !== undefined && !strayGear(s.name))
+    .map((s) => `${s.name} ${durabilityLeft(s)}/${maxDurability(s.name)}${mark(s)}${toolOk(s) ? '' : hasMending(s) ? ' (worn: !mend)' : ' (worn)'}`);
 }
 
 export class SurvivalKit {
@@ -484,9 +496,7 @@ export class SurvivalKit {
     // a piece with Mending says so; a worn-out one without Mending cannot be mended
     const mark = (s: ItemStack): string => (hasMending(s) ? ' (Mending)' : '');
     const worn = this.armour.worn().map((w, i) => `${ARMOUR_SLOT_NAMES[i]} ${w ? `${w.name}${mark(w)}` : '-'}${pins.has(i as 0 | 1 | 2 | 3) ? ' (by hand)' : ''}`);
-    const tools = slots
-      .filter((s): s is ItemStack => !!s && maxDurability(s.name) !== undefined)
-      .map((s) => `${s.name} ${durabilityLeft(s)}/${maxDurability(s.name)}${mark(s)}${this.toolOk(s) ? '' : hasMending(s) ? ' (worn: !mend)' : ' (worn)'}`);
+    const tools = inventoryTools(slots, this.toolOk);
     const food = chooseFood(slots, { food: 0, health: 20 });
     const s = this.settings();
     return (

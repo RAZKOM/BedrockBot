@@ -62,6 +62,8 @@ export function repairMaterials(name: string): readonly string[] | undefined {
       return ['iron_ingot'];
     case 'golden':
       return ['gold_ingot'];
+    case 'copper':
+      return ['copper_ingot'];
     case 'leather':
       return ['leather'];
     case 'stone':

@@ -61,7 +61,8 @@ import { notInView } from '../world/seen.ts';
 import type { Inventory } from '../world/inventory.ts';
 import { armourScore, WINDOW_ARMOR } from '../skills/survival/armour.ts';
 import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.ts';
-import { dropOrders, junkOf, junkPickup, type JunkItem } from '../skills/inventory/junk.ts';
+import { dropOrders, junkOf, junkPickup, type JunkItem, type JunkOptions } from '../skills/inventory/junk.ts';
+import { recoveredSlots } from '../skills/items/recovered.ts'; // Track RF5: a player's things are never junk
 import { etaFor, GotoProcess, navRemaining, settingsMover, type GotoProcessOptions, type ProcessMover } from './process/goto.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type Process, type ProcessStatus, type StopReason } from './process/manager.ts';
 import { failed as failedResult, skillResult, type JobResult } from './process/result.ts'; // decision 0150
@@ -142,6 +143,16 @@ export interface KillResult {
 }
 
 const CHASE_EXTRA = 16;
+
+/**
+ * Track RF5 (decision 0011 addendum): after a guard fight an idle bot with a home walks back when the fight started in
+ * the home area (within `area`: guardRadius + CHASE_EXTRA of home) or ended in it; farther than 1.5 from home. A fight
+ * that started far from home (an idle bot left out there) does not send it home. Before, only where the fight ended
+ * counted: a chase that ended past the home area left the bot there (on the live world it idled 57 blocks out).
+ */
+export function guardWalksHome(i: { startedHome: boolean; homeDist: number; area: number }): boolean {
+  return i.homeDist > 1.5 && (i.startedHome || i.homeDist <= i.area);
+}
 const KILL_SEARCH = 32;
 const FLEE_SCAN = 16;
 /** the rounds of throwing away the junk a collect after a fight picked up, and the ticks the inventory settles first. */
@@ -470,8 +481,25 @@ export interface PveRules {
    * disarms it. The flee also eats under that mark with food under 18 (a bite's clearance holding).
    */
   healHome: boolean;
+  /**
+   * Track RF5 (decision 0011 addendum): a job that started in the home area (guardRadius + CHASE_EXTRA of home) and left
+   * the bot farther than JOB_HOME_AT from home walks it home once it has been idle JOB_HOME_IDLE_MS, as the home return
+   * (returnHome), when backHomeBlock is clear. Not after the owner's placing commands (PLACING_JOBS: a goto, come,
+   * follow, a flight): the owner put the bot there. On the live world the idle bot was found guarding 57 blocks from home.
+   */
+  jobHome: boolean;
 }
-export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false, healHome: true };
+export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false, healHome: true, jobHome: true };
+/** `jobHome`: the commands that put the bot where the owner wants it: the idle after them stays there. */
+export const PLACING_JOBS: ReadonlySet<string> = new Set(['goto', 'come', 'follow', 'fly']);
+/** `jobHome`: idle this long after the last job ended before the walk home (ms): a next command usually comes sooner. */
+export const JOB_HOME_IDLE_MS = 60_000;
+/** `jobHome`: farther than this from home (blocks, level) the idle bot walks home (the chores at home run within 8). */
+export const JOB_HOME_AT = 8;
+/** `jobHome`: farther than this (blocks, level) it stays where the job ended (no long walk: a far site is left to the owner). */
+export const JOB_HOME_MAX = 256;
+/** `jobHome`: looked at every this many ticks. */
+const JOB_HOME_EVERY = 20;
 /** `followHome`: home is ahead when every archer and witch is this much farther from it than the bot (blocks, level). */
 export const FOLLOW_HOME_LEAD = 4;
 /** `backHome`: a flight on foot that starts within this of home (blocks, level) arms the way back. */
@@ -908,6 +936,7 @@ export class PveController {
     this.unsubs.push(loop.onBeforeStep(() => this.potionStep())); // out from under her potion
     this.unsubs.push(loop.onBeforeStep(() => this.cureStep())); // milk against the poison
     this.unsubs.push(loop.onBeforeStep(() => this.backHomeStep())); // home again after a flight
+    this.unsubs.push(loop.onBeforeStep(() => this.jobHomeStep())); // Track RF5: home again after a job from home
     this.unsubs.push(
       this.mobs.onHit((g, damage, cause) => {
         if (cause === 'drowning') {
@@ -1437,19 +1466,30 @@ export class PveController {
   /**
    * decision 0137, docs/dev/inventory.md "The junk rule": the collect after a fight leaves on the ground what it would only throw
    * away again (skills/inventory/junk.ts junkPickup: rotten flesh, mob gear no better than what the bot has, arrows over
-   * the cap), judged against the inventory and the armour worn when the collect starts.
+   * the cap), judged against the inventory and the armour worn when the collect starts, and (Track RF5) what the home
+   * chests and the carried boxes hold, as the unload judges it: a bow when the home keeps one is junk here already.
    */
   pickupFilter(): { filter: (item: ItemStack) => boolean } {
-    const { items, worn, keepMobGear } = this.junkView();
-    return { filter: (item) => !junkPickup(item, items, { worn, keepMobGear }) };
+    const { items, ...opts } = this.junkView();
+    return { filter: (item) => !junkPickup(item, items, opts) };
   }
 
-  /** the inventory (shulker boxes left out), the worn armour and keepMobGear, as the junk rule reads them. */
-  private junkView(): { items: JunkItem[]; worn: string[]; keepMobGear: boolean } {
+  /**
+   * Track RF5: what the home chests and the carried shulker boxes hold by name (commands-home wires the home logistics'
+   * junkHave). Unset: the junk rule sees the inventory and the armour only.
+   */
+  junkHave: (() => Pick<JunkOptions, 'stored' | 'boxed'>) | undefined;
+
+  /**
+   * the inventory (shulker boxes left out), the worn armour, keepMobGear, a player's things kept (decision 0165
+   * addendum: never junk) and what the home chests and carried boxes hold, as the junk rule reads them.
+   */
+  private junkView(): { items: JunkItem[] } & Pick<JunkOptions, 'worn' | 'keepMobGear' | 'keep' | 'stored' | 'boxed'> {
     const inv = this.d.world.inventory;
     const items = inv.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && !s.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
     const worn = (inv.window(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
-    return { items, worn, keepMobGear: this.settings.get('keepMobGear') };
+    const theirs = recoveredSlots(inv);
+    return { items, worn, keepMobGear: this.settings.get('keepMobGear'), ...(theirs.size ? { keep: theirs } : {}), ...(this.junkHave?.() ?? {}) };
   }
 
   /**
@@ -1482,8 +1522,8 @@ export class PveController {
       const now = this.junkSnapshot();
       const gained = new Set([...now].filter(([n, c]) => c > (start.get(n) ?? 0)).map(([n]) => n));
       if (gained.size === 0) return;
-      const { items, worn, keepMobGear } = this.junkView();
-      const picks = junkOf(items, { worn, keepMobGear }).filter((p) => gained.has(bare(p.name)));
+      const { items, ...opts } = this.junkView();
+      const picks = junkOf(items, opts).filter((p) => gained.has(bare(p.name)));
       if (picks.length === 0) return;
       this.log.info(`pve: picked up junk with the drops (${picks.map((p) => `${p.count} ${p.name}`).join(', ')}): throwing it away`);
       await this.junkThrow(dropOrders(picks));
@@ -1681,6 +1721,71 @@ export class PveController {
     this.backHomes++;
     this.d.metrics?.inc('pve.backHome');
     void this.returnHome('flee: nothing near', { timeoutTicks: 6000, ifIdle: true });
+  }
+
+  /** `jobHome`: armed by a job that started in the home area (its names), and when the last job ended (ms). */
+  jobHomeArmed: { names: string[]; endedAt: number | undefined } | undefined;
+  private jobHomeTick = 0;
+  private jobHomeSaid: string | undefined;
+  private readonly jobsSeen = new WeakSet<object>();
+
+  /**
+   * `jobHome` (Track RF5): every JOB_HOME_EVERY ticks. A user process seen for the first time arms it when it is no
+   * placing command and the bot is in the home area then; a placing command disarms it. Once no user process is left
+   * and nothing runs for JOB_HOME_IDLE_MS, a bot farther than JOB_HOME_AT from home walks home (the home return) when
+   * the way is clear (backHomeBlock), the night shelter does not want it and no walk home is queued.
+   */
+  private jobHomeStep(): void {
+    if (++this.jobHomeTick % JOB_HOME_EVERY !== 0) return;
+    const home = this.d.home();
+    if (!this.rules.jobHome || !home || this.health() <= 0) {
+      this.jobHomeArmed = undefined;
+      return;
+    }
+    if (this.d.inactive() || !this.d.loop.state.ready) return;
+    const me = this.position();
+    const far = Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z);
+    const users = this.processes.userProcesses();
+    for (const p of users) {
+      if (this.jobsSeen.has(p)) continue;
+      this.jobsSeen.add(p);
+      if (PLACING_JOBS.has(p.name)) this.jobHomeArmed = undefined;
+      else if (far <= this.guardRadius + CHASE_EXTRA) {
+        const names = this.jobHomeArmed?.names ?? [];
+        this.jobHomeArmed = { names: names.includes(p.name) ? names : [...names, p.name], endedAt: undefined };
+      }
+    }
+    const armed = this.jobHomeArmed;
+    if (!armed) return;
+    if (users.length > 0) {
+      armed.endedAt = undefined;
+      return;
+    }
+    const now = performance.now();
+    armed.endedAt ??= now;
+    if (far <= JOB_HOME_AT) {
+      this.jobHomeArmed = undefined;
+      this.jobHomeSaid = undefined;
+      return;
+    }
+    // a fight, a flight, a chore: looked at again once it ends
+    if (this.processes.active || now - armed.endedAt < JOB_HOME_IDLE_MS) return;
+    if (far > JOB_HOME_MAX) {
+      this.log.info(`idle after ${armed.names.join(', ')}, ${Math.round(far)} blocks from home: staying here (more than ${JOB_HOME_MAX} to walk)`);
+      this.jobHomeArmed = undefined;
+      this.jobHomeSaid = undefined;
+      return;
+    }
+    const wait = this.processes.find('home').length > 0 ? 'a walk home already queued' : this.flyHandover() ? 'the elytra flee' : this.d.night?.wantsShelter() ? 'the night shelter' : this.homeWayBlock(me, home);
+    if (wait) {
+      if (wait !== this.jobHomeSaid) this.log.info(`idle after ${armed.names.join(', ')}, ${Math.round(far)} blocks from home: not home yet: ${wait}`);
+      this.jobHomeSaid = wait;
+      return;
+    }
+    this.jobHomeArmed = undefined;
+    this.jobHomeSaid = undefined;
+    this.d.metrics?.inc('pve.jobHome');
+    void this.returnHome(`idle after ${armed.names.join(', ')}, ${Math.round(far)} blocks from home`, { timeoutTicks: 6000, ifIdle: true });
   }
 
   /** `milkCure`: a drink is under way, and the tick count (checked every CURE_EVERY ticks). */
@@ -3405,6 +3510,11 @@ class GuardProcess extends BaseProcess {
     const d = dist(entityFeet(e), c.position());
     c.log.info(`guard: ${bareType(e.type)} #${e.runtimeId} ${work ? `${d.toFixed(1)} off ${bareType(e.type) === 'witch' ? 'near the work' : 'shooting at the work'} (workGuard)` : inPlace ? 'within reach (defending in place)' : `within ${c.guardRadius} blocks`}, fighting${archerAtHome ? ` (the archer at home, health ${c.health().toFixed(1)}: not standing in its line)` : ''}${rush ? ' (a rush: before her next throw)' : ''}`);
     const opts: FightOptions = inPlace ? { approach: false, maxRange: 5, outOfRangeTicks: 20, timeoutTicks: 600 } : { maxRange: c.guardRadius + CHASE_EXTRA, ...(rush ? { rush: true } : {}) };
+    // Track RF5: where the fight started decides the walk home after it (guardWalksHome): a chase out of the home area
+    // that ended past it left the idle bot there, and the next fights from there took it farther (57 blocks out, live)
+    const home0 = c.d.home();
+    const start = c.position();
+    const startedHome = home0 !== undefined && dist(start, { x: home0.x + 0.5, y: home0.y, z: home0.z + 0.5 }) <= c.guardRadius + CHASE_EXTRA;
     const held = c.junkSnapshot(); // what the fight and its collect pick up is judged against this
     void c.combat.fight(e.runtimeId, opts).then(async (r) => {
       if (t !== this.token) return;
@@ -3425,9 +3535,10 @@ class GuardProcess extends BaseProcess {
       if (!inPlace && !work && !c.d.night?.wantsShelter()) {
         const home = c.d.home();
         const me = c.position();
-        // only a fight in the home area walks back (an idle bot far away now guards itself: it is not sent 1400 blocks home)
+        // only a fight in the home area walks back (an idle bot far away now guards itself: it is not sent 1400 blocks home);
+        // Track RF5: a fight that started in it walks back from wherever the chase ended
         const hd = home ? dist(me, { x: home.x + 0.5, y: home.y, z: home.z + 0.5 }) : 0;
-        if (home && hd > 1.5 && hd <= c.guardRadius + CHASE_EXTRA) void c.returnHome('guard', { timeoutTicks: 2400, ifIdle: true });
+        if (home && guardWalksHome({ startedHome, homeDist: hd, area: c.guardRadius + CHASE_EXTRA })) void c.returnHome('guard', { timeoutTicks: 2400, ifIdle: true });
       }
     });
   }

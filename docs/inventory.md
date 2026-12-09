@@ -54,14 +54,17 @@ Junk is what the bot throws away instead of carrying or storing it:
 | What | Junk | Kept |
 |---|---|---|
 | drops | rotten flesh, poisonous potatoes, string, spider eyes | bones and gunpowder; anything a running job wants |
-| mob gear | bows, crossbows, and wooden, stone, golden and iron swords and leather, chainmail, golden and iron armour, worn or not | a piece with any enchantment; a piece better than everything the bot owns for that use (worn, carried, in its boxes, in the home chests); one bow when none is carried, boxed or stored |
+| mob gear | bows, crossbows, and wooden, stone, copper, golden and iron swords and leather, chainmail, copper, golden and iron armour, worn or not | a piece with any enchantment; a piece better than everything the bot owns for that use (worn, carried, in its boxes, in the home chests); one bow when none is carried, boxed or stored; a player's things fetched by `!recover` |
 | arrows | all of them with no bow; beyond 64 with one | up to 64, counting the home chests |
 | phantom membranes | beyond 8, and only when the bot owns no elytra | all of them while it owns an elytra (worn, carried, boxed or at home): the unload stores them; else 8, counting the home chests (two elytra repairs) |
 
 Diamond and netherite gear, tools, the shield, the trident and the elytra are never junk.
 
 - After a fight the bot does not walk to junk on the ground, and throws away junk it picked up with the loot (`pve:
-  picked up junk with the drops (...): throwing it away`).
+  picked up junk with the drops (...): throwing it away`). It judges the loot the way the unload at home does: a bow
+  is junk there when the home chests or its boxes already hold one, and the arrows with it.
+- A plain bow or crossbow the bot carries is not its gear: `!inv` does not list it among the tools, and `!mend status`
+  does not name it among the pieces without Mending.
 - Away from home it drops junk when its inventory is nearly full.
 - At home `!unload` throws junk away instead of storing it: `...; threw away 40 rotten_flesh, 1 iron_sword (junk)`.
 - `!unload junk` takes the junk out of the chests at home ([home.md](home.md) "Junk out of the chests").

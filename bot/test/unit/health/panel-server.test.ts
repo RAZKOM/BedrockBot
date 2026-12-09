@@ -13,7 +13,7 @@ import { settingsLevels } from '../../../src/chat/levels.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { HealthServer } from '../../../src/connection/health.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';
-import { setupPanel, type Panel, type PanelDeps } from '../../../src/health/panel/index.ts';
+import { ChatTap, FIRST_REPLY_MS, setupPanel, type Panel, type PanelDeps } from '../../../src/health/panel/index.ts';
 import { buildPanelState, phaseOf, dimensionName, QUICK_COMMANDS, type PanelChatLine, type PanelState } from '../../../src/health/panel/state.ts';
 import { CHAT_TOPIC, OWNER_TOPIC, STATE_TOPIC } from '../../../src/health/panel/shared.ts';
 import { parseCommandBody } from '../../../src/health/panel/routes.ts';
@@ -274,6 +274,47 @@ describe('panel over HTTP', () => {
     expect((await post(base, '!nosuch', auth).then(json)).replies).toEqual(['unknown command !nosuch; try !help']);
     expect((await fetch(`${base}/api/cmd`, { method: 'POST', headers: { ...auth, 'content-type': 'text/plain' }, body: '{"text":"!pos"}' })).status).toBe(403);
     expect((await fetch(`${base}/api/cmd`, { headers: auth })).status).toBe(405);
+  });
+
+  // Track RF5: on the live world `!build file` from the panel returned `replies: []`: it plans first and said its start
+  // line 170 ms after the call; `!build files` (said during the call) got its replies
+  it('Track RF5: POST /api/cmd waits for the first answer of a command that answers after an await; a later line is not in it', async () => {
+    const { base, chat } = await startSeparate(TOKEN);
+    chat.register({ name: 'slow', help: 'answers after an await', group: 'control', run: ({ reply }) => {
+      void (async () => {
+        await new Promise((r) => setTimeout(r, 150));
+        reply('slow: planned, building');
+        reply('slow: 2 to place');
+        await new Promise((r) => setTimeout(r, 200));
+        reply('slow: done');
+      })();
+    } });
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const t0 = Date.now();
+    const r = await json(await post(base, '!slow', auth));
+    expect(r).toEqual({ command: '!slow', ok: true, replies: ['slow: planned, building', 'slow: 2 to place'] });
+    expect(Date.now() - t0).toBeLessThan(FIRST_REPLY_MS);
+    // a command that answers during its call is not held
+    expect((await json(await post(base, '!pos', auth))).replies).toEqual(['pos 1.00 -60.00 2.00']);
+  });
+
+  it('Track RF5: ChatTap.firstOf ends at the first line of its own command (the lines of that turn with it), or at its time limit', async () => {
+    const tap = new ChatTap();
+    const mark = tap.total;
+    let done = false;
+    const p = tap.firstOf(mark, 7, 1_000).then(() => (done = true));
+    tap.add('the answer to another person', false, { scope: 8, to: 'Alex' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(done).toBe(false);
+    tap.add('mine', false, { scope: 7 });
+    tap.add('mine too', false, { scope: 7 });
+    await p;
+    expect(tap.since(mark, 7)).toEqual(['mine', 'mine too']);
+    const t0 = Date.now();
+    await tap.firstOf(tap.total, 9, 60);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(50);
+    // a line already said: at once
+    await tap.firstOf(mark, 7, 10_000);
   });
 
   it('the scripts\' route (decision 0155): a Bearer POST /api/cmd runs the owner\'s !test cmd as an owner; with panelTokenLogin off it is 401', async () => {

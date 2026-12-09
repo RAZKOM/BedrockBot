@@ -218,6 +218,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   });
   // the junk a collect after a fight picked up with the drops is thrown away again at once (pve.ts collectAfterFight)
   if (d.task.pve) d.task.pve.junkThrow = (orders) => throwJunk(orders);
+  if (d.task.pve) d.task.pve.junkHave = () => logistics.junkHave(); // Track RF5: judged against the home chests and the carried boxes too
   // a long job's full inventory is a trip home and back (skills/home/trip.ts); a pre-emption stops it like the stash step
   const trip = new HomeTrip({ home, position: () => mob.position(), goto: (g, o) => mover.goto(g, o), logistics, free: () => world.inventory.freeSlots().length, held: () => heldBySave(d.task, 'the trip home'), cancel: () => mob.skills.cancel(), say: (m, t) => d.chat.say(m, t), log });
   setHomeTrip(processes, trip);

@@ -54,8 +54,8 @@ A group word finds every item of a kind. "registry items" is how many items of t
 | `planks` | `plank` `planks` `board` `boards` | name pattern | every `_planks` | 13 |
 | `food` | `food` `foods` `meat` `crop` `crops` | categories | real food, crops, seeds, eggs (the `food` category: the eater's food table) | 39 |
 | `blocks` | `block` `blocks` `building` | categories | stone-like and building blocks (the `blocks` category) | 116 |
-| `tools` | `tool` `tools` `weapon` `weapons` `gear` | survival tables | anything with durability that is not armour (the survival kit's durability table) | 42 |
-| `armour` | `armour` `armor` `armours` `armors` | survival tables | helmets, chestplates, leggings, boots, the elytra (the armour table) | 25 |
+| `tools` | `tool` `tools` `weapon` `weapons` `gear` | survival tables | anything with durability that is not armour (the survival kit's durability table) | 47 |
+| `armour` | `armour` `armor` `armours` `armors` | survival tables | helmets, chestplates, leggings, boots, the elytra (the armour table) | 29 |
 | `shulker` | `shulker` `shulkers` `box` `boxes` | shulker names | every shulker box colour | 18 |
 | `junk` | `junk` `trash` `drops` | categories | what the stash step drops (the `junk` category) | 26 |
 | `wool` | `wool` `wools` | name pattern | every `_wool` | 16 |

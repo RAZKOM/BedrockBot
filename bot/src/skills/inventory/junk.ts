@@ -7,8 +7,8 @@
 //   name       the keeper's junk list (DEFAULT_JUNK: rotten flesh, poisonous potatoes, string, spider eyes), never an
 //              item the keeper never drops (neverDrop: bones make bone meal, gunpowder makes rockets), never an item a
 //              running job wants (`protect`: a build's bill, a `!get`'s item)
-//   mob gear   bows, crossbows, and swords and armour of the tiers mobs wear (wooden, stone, golden, iron swords;
-//              leather, chainmail, golden, iron armour) that the spare judgement (decision 0166, spareGear) finds
+//   mob gear   bows, crossbows, and swords and armour of the tiers mobs wear (wooden, stone, golden, copper, iron
+//              swords; leather, chainmail, golden, copper, iron armour) that the spare judgement (decision 0166, spareGear) finds
 //              spare: the bot owns a better or equal piece for the same use (an armour slot, the sword, the bow, the
 //              crossbow), worn, carried, in its carried boxes or in the home chests; ranked by the unloader's gearRank
 //              (armourScore, the tool tier), then the uses left. Never a piece with any enchantment (neverSpare), nor
@@ -31,15 +31,16 @@ export const MEMBRANE_KEEP = 8;
 /** Capped items: kept up to their cap, the rest is junk. */
 export const CAPPED: readonly string[] = ['arrow', 'phantom_membrane'];
 
-const SWORD_TIERS = new Set(['wooden', 'stone', 'golden', 'iron']);
-const ARMOUR_TIERS = new Set(['leather', 'chainmail', 'golden', 'iron']);
+// (Track RF5: copper too: zombies and skeletons wear copper armour since Bedrock 1.21.110; a copper_helmet was carried)
+const SWORD_TIERS = new Set(['wooden', 'stone', 'golden', 'copper', 'iron']);
+const ARMOUR_TIERS = new Set(['leather', 'chainmail', 'golden', 'copper', 'iron']);
 const RANGED = new Set(['bow', 'crossbow']);
 
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 
 /** Gear the bot has no skill for (no ranged attack, no fishing, no riding): unloaded like loot, never kept by `!unload`. */
 export const UNUSED_GEAR: ReadonlySet<string> = new Set(['bow', 'crossbow', 'trident', 'fishing_rod', 'mace', 'carrot_on_a_stick', 'warped_fungus_on_a_stick', 'brush']);
-const TOOL_RANK: Readonly<Record<string, number>> = { wooden: 0, golden: 1, stone: 2, iron: 3, diamond: 4, netherite: 5 };
+const TOOL_RANK: Readonly<Record<string, number>> = { wooden: 0, golden: 1, stone: 2, copper: 2.5, iron: 3, diamond: 4, netherite: 5 };
 const TOOL_CLASSES = ['sword', 'pickaxe', 'axe', 'shovel', 'hoe'];
 
 /** The class one piece of gear competes in (an armour slot, a tool kind, or the item itself); undefined: no gear, or gear the bot never uses (UNUSED_GEAR). */
@@ -51,6 +52,15 @@ export function gearClass(name: string): string | undefined {
   const us = n.lastIndexOf('_');
   if (us > 0 && TOOL_RANK[n.slice(0, us)] !== undefined && TOOL_CLASSES.includes(n.slice(us + 1))) return n.slice(us + 1);
   return maxDurability(n) !== undefined ? n : undefined;
+}
+
+/**
+ * Track RF5: mob gear the bot never uses itself (a bow, a crossbow: it has no ranged attack, UNUSED_GEAR): not among
+ * its tools in `!inv`, and without Mending not among the pieces `!mend status` names (a Mending one is still mended).
+ */
+export function strayGear(name: string): boolean {
+  const n = bare(name);
+  return UNUSED_GEAR.has(n) && isMobGear(n);
 }
 
 /** The rank of a piece in its class: armourScore for armour, the tier for tools (wooden 0 .. netherite 5). */
