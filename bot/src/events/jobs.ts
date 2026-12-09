@@ -111,9 +111,10 @@ function settle(p: Process, r: JobResult, token?: StopReason): void {
     events.emit('job.finished', { job: p.name, result: why ?? 'done', durationS, ...countsOf(r) });
     if (p.name === 'home') events.emit('home.arrived', { durationS });
   } else if (r.state === 'partial') {
-    events.emit('job.partial', { job: p.name, why: why ?? 'it fell short', durationS, ...countsOf(r), ...whose });
+    events.emit('job.partial', { job: r.trip ?? p.name, why: why ?? 'it fell short', durationS, ...countsOf(r), ...whose });
   } else if (r.state === 'failed') {
-    events.emit('job.failed', { job: p.name, reason: why ?? 'failed', durationS, ...countsOf(r), ...endedBy, ...whose });
+    // (Track FR3, W1: a step that was its trip's end is told as the trip, by the command typed)
+    events.emit('job.failed', { job: r.trip ?? p.name, reason: why ?? 'failed', durationS, ...countsOf(r), ...endedBy, ...whose });
   } else {
     const by = currentActor()?.name;
     events.emit('job.stopped', { job: p.name, reason: token ?? 'stopped', durationS, ...(by ? { by } : {}), ...endedBy, ...(why ? { why } : {}) });

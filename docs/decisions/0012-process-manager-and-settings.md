@@ -120,3 +120,13 @@ walk cut short while it still has control ends with the cause `outside` and `!go
 before it got there (not by a command); send it again`; a `!stop`, `!pause` or a death stay as they were. Measured:
 unit rf7.test.ts (3 cases, fail on the base source); e2e core-process `a !goto sent while the home chore reads the
 chests`. Details in [../processes.md](../processes.md) "Commands".
+
+## Addendum (2026-12-09): the chores wait between a trip's steps (Track FR3)
+
+A trip's next step (the flight after the walk to a takeoff site, the walk in after a flight) is decided with no process
+holding the body, and a chore that was due took it in that gap: the mend chore started 64 ms before the flight and lost
+the body to it at once. The end of a trip's step now holds the chores (auto, from the chore rank up to under the
+commands, not the walk home) for `TRIP_STEP_GAP_MS` (5 s) or until a user process is added (`ProcessManager.bridge`,
+called by commands-fly.ts after each walk and each flight). Survival and the walk home are not held. Unit
+`test/unit/skills/fly-fr3.test.ts` (W6); fails on the base source. Details in [../processes.md](../processes.md)
+"Chores and the queue".

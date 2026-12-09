@@ -200,7 +200,7 @@ over. In plain speech, "bring me 64 torches" and "fetch some coal from home" are
 | `!bring sand 10` (a box of 1728 sand) | `bringing 10 sand to Steve (from 1 chest, some taken out of a shulker box, which goes back)`, `brought 10 sand (from 1 chest; 10 taken out of a shulker box from chest 0 -60 -4, the box went back)` |
 | `!bring dirt 1000` (boxes of 1728 dirt) | `bringing 1000 dirt to Steve (from 1 chest, a full shulker box comes along)`, `brought 1 shulker box holding 1728 dirt (from 1 chest; a full shulker box out of chest 0 -60 -4)` |
 | `!bring coal home` | `bringing 64 coal to home (from 1 chest)`, `brought 64 coal home (from 1 chest)` |
-| `!bring status` | `bring: bring 64 torch to Steve: walking to Steve, 12 blocks left (running)`, or `bring: idle (last: brought ...)` |
+| `!bring status` | `bring: bring 64 torch to Steve: walking to Steve, 12 blocks of walk left (running)`, or `bring: idle (last: brought ...)` |
 | `!bring stop` | `stopped bring ...`, or `bring: nothing to stop` |
 
 A player who is not online gets the items taken home: `Steve is not online, so I took them home`.

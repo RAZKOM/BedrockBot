@@ -117,7 +117,7 @@ function parseEnd(line: string | undefined): Pick<Row, 'plans' | 'windows' | 'wa
     const m = line ? re.exec(line) : null;
     return m ? Number(m[1]) : -1;
   };
-  return { plans: num(/(\d+) corridor plans/), windows: num(/, (\d+) windows underground/), walks: num(/, (\d+) walks/), rockets: num(/, (\d+) rockets/), corrections: num(/, (\d+) corrections/), replans: num(/, (\d+) route re-plans/), seconds: num(/, ([\d.]+) s$/) };
+  return { plans: num(/(\d+) corridor plans?/), windows: num(/, (\d+) windows? underground/), walks: num(/, (\d+) walks?/), rockets: num(/, (\d+) rockets?/), corrections: num(/, (\d+) corrections?/), replans: num(/, (\d+) route re-plans?/), seconds: num(/, ([\d.]+) s$/) };
 }
 
 describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cache (Track F5a)', () => {

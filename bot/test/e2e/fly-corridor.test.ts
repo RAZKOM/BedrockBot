@@ -67,14 +67,14 @@ function parseEnd(line: string | undefined): Omit<Row, 'label' | 'ok' | 'inChamb
     return m ? Number(m[1]) : -1;
   };
   return {
-    plans: num(/(\d+) corridor plans/),
-    replans: num(/\((\d+) re-plans\)/),
-    cruises: num(/, (\d+) cruises/),
-    windows: num(/, (\d+) windows underground/),
-    walks: num(/, (\d+) walks/),
-    rockets: num(/, (\d+) rockets/),
-    corrections: num(/, (\d+) corrections/),
-    routeReplans: num(/, (\d+) route re-plans/),
+    plans: num(/(\d+) corridor plans?/),
+    replans: num(/\((\d+) re-plans?\)/),
+    cruises: num(/, (\d+) cruises?/),
+    windows: num(/, (\d+) windows? underground/),
+    walks: num(/, (\d+) walks?/),
+    rockets: num(/, (\d+) rockets?/),
+    corrections: num(/, (\d+) corrections?/),
+    routeReplans: num(/, (\d+) route re-plans?/),
     held: num(/, (\d+) held/),
     seconds: num(/, ([\d.]+) s$/),
   };

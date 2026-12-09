@@ -95,7 +95,7 @@ describe('the flight is priced with the way down from its climb', () => {
 });
 
 describe('the walk the whole way: what no probe confirmed is never longer than its straight line at the path pace', () => {
-  it('a cut probe, no start, no probe: the lower bound; found: its path; none: no walk', () => {
+  it('a cut probe, no start, no probe, a probe that found no walk: the lower bound; found: its path', () => {
     const cut = walkAllOf(70, CUT);
     expect(cut.by).toBe('cut');
     expect(cut.s).toBeCloseTo(17.3, 1);
@@ -107,7 +107,8 @@ describe('the walk the whole way: what no probe confirmed is never longer than i
     const found = walkAllOf(68, { status: 'found', blocks: 74, ticks });
     expect(found.by).toBe('path');
     expect(found.s).toBeCloseTo(17.7, 1);
-    expect(walkAllOf(68, { status: 'none' })).toEqual({ s: Infinity, by: 'none' });
+    // (Track FR3: a probe's `none` is no proof of no walk: the same lower bound)
+    expect(walkAllOf(68, { status: 'none' })).toEqual({ s: walkAllOf(68, undefined).s, by: 'nowalk' });
   });
 
   it('the probe of the walk the whole way fits the Realm trips (the navigator planned them in 9 674 to 16 629 nodes)', () => {

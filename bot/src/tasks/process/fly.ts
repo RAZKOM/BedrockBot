@@ -149,11 +149,18 @@ export function targetFromPlan(plan: LandingPlan, base: { label: string; goal: V
 }
 
 /** the owner's line for a landing that is not on the goal (undefined for the goal itself or a hold). */
-export function landingLine(t: FlyTarget, walk: number): string | undefined {
+/**
+ * Track FR3 (W3): `moved`, why a landing already said was moved in the air (a hostile by it, its cell no longer landable):
+ * the line says the landing moved, so two landing lines of one flight read as one change. A landing within half a block
+ * of walk says it lands by the goal (it said `landing 0 blocks from`).
+ */
+export function landingLine(t: FlyTarget, walk: number, moved?: string): string | undefined {
   if (t.hold || !t.cell || t.cell.kind === 'goal') return undefined;
   const at = `${t.cell.x} ${t.cell.feet} ${t.cell.z}`;
-  if (t.fallback) return `fly: no landing spot near ${t.label} with a walking path (${t.fallback}); landing on dry ground at ${at}, then trying to walk`;
-  return `fly: landing ${plural(Math.round(walk), 'block')} from ${t.label}${t.bearing !== undefined ? ' (under the overhang)' : ''}, then walking`;
+  const head = moved ? `fly: the landing moved (${moved}): ` : 'fly: ';
+  if (t.fallback) return `${head}no landing spot near ${t.label} with a walking path (${t.fallback}); landing on dry ground at ${at}, then trying to walk`;
+  const w = Math.round(walk);
+  return `${head}landing ${w < 1 ? `by ${t.label}` : `${plural(w, 'block')} from ${t.label}`}${t.bearing !== undefined ? ' (under the overhang)' : ''}, then walking`;
 }
 
 export interface FlyDeps {
@@ -696,6 +703,8 @@ export class FlyProcess extends BaseProcess {
     let mobMoves = 0;
     let holdSince: number | undefined;
     let unknown = 0;
+    /** Track FR3 (W3): why the landing said is being looked for again (its next line says it moved). */
+    let moved: string | undefined;
     const holdTicks = this.d.settings.get('flyHoldS') * 20;
     for (;;) {
       await this.d.waitTicks(10);
@@ -725,6 +734,7 @@ export class FlyProcess extends BaseProcess {
         const price = this.mobsOn() && ticks - lastMobLook >= MOB_LOOK_EVERY ? cellPrice(t.cell, this.d.mobs!(t)) : undefined;
         const mobWhy = price?.refuse ?? (price && price.priceS >= LAND_MOBS.relookS && mobMoves < LAND_MOBS.relooks ? `hostiles that cost ${price.priceS.toFixed(0)} s (${price.note ?? ''})` : undefined);
         if (mobWhy) {
+          moved = 'a hostile by the first spot';
           if (!price?.refuse) mobMoves++;
           lastMobLook = ticks;
           lastLook = ticks;
@@ -733,6 +743,7 @@ export class FlyProcess extends BaseProcess {
           if (!this.d.cellOk || ticks - lastLook < LOOK_EVERY) continue;
           lastLook = ticks;
           if (this.d.cellOk(t.cell)) continue;
+          moved = 'the first spot is no longer landable';
           this.log.info(`fly: the landing cell ${t.cell.x} ${t.cell.feet} ${t.cell.z} is no longer landable (${Math.round(c.distance ?? 0)} blocks out): looking again`);
         }
       } else {
@@ -769,13 +780,17 @@ export class FlyProcess extends BaseProcess {
         if (w.wait) continue;
       } else this.log.info(`fly: ${plan.line}`);
       const next = targetFromPlan(plan, { label: t.label, goal, half: t.half, ...(t.exact !== undefined ? { exact: t.exact } : {}), ...(hint ?? {}) });
-      if (!t.hold && t.cell && next.cell?.x === t.cell.x && next.cell.z === t.cell.z && next.cell.feet === t.cell.feet) continue; // the same cell
+      if (!t.hold && t.cell && next.cell?.x === t.cell.x && next.cell.z === t.cell.z && next.cell.feet === t.cell.feet) {
+        moved = undefined;
+        continue; // the same cell
+      }
       if (!this.d.controller.retarget(next)) {
         this.log.info(`fly: the landing could not be moved now (${c.phase}, ${Math.round(c.distance ?? 0)} blocks out)`);
         continue;
       }
       (this as { target: FlyTarget }).target = next;
-      const line = landingLine(next, plan.kind === 'goal' ? 0 : plan.walk);
+      const line = landingLine(next, plan.kind === 'goal' ? 0 : plan.walk, !t.hold ? moved : undefined);
+      moved = undefined;
       if (line) this.d.say(line);
     }
   }
@@ -807,7 +822,8 @@ export class FlyProcess extends BaseProcess {
       // (a box the refill could not pick up again is said, with where it stands)
       if (f.where && !f.pickedUp) this.d.say(boxLeftLine(f));
     }
-    for (const line of (this.d.supply ?? new SupplyWatch()).check(kit, min, s.get('toolWearLimit'))) this.d.say(line);
+    // (Track FR3, W4: an out-of-rockets landing's rockets are said by the trip's walk line after it)
+    for (const line of (this.d.supply ?? new SupplyWatch()).check(kit, min, s.get('toolWearLimit'), { rocketsSaid: r.reason === 'no_rockets' })) this.d.say(line);
     if (r.ok) this.end({ ok: true });
     else this.end({ ok: false, reason: r.reason ?? 'landed_off' });
   }
