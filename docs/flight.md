@@ -118,9 +118,12 @@ for a refill, a landing where the bot already is. The elytra is named before the
 **A flight that saves little is not flown.** When the goal is no place to land (under a roof, in a house), the flight
 lands on the nearest open ground and the bot walks the rest. Such a trip flies only when it saves at least 10 s against
 walking the whole way and the walk after the landing is at most half of that walk. Otherwise it walks and says
-`walking to home (57 blocks), not flying: a flight would save no time (it would land 22 blocks from home)` (or `only 6
-s`, or `little: most of the way would still be walked`). To fly anyway, use `!fly home`; to land nearer, give the goal
-open ground nearby.
+`walking to home (57 blocks), not flying: a flight would save no time (the landing would leave 22 blocks to walk)` (or
+`only 6 s`, or `little: most of the way would still be walked`). A short flight to a landing among trees or roofs is counted
+with its way down: its first rocket climbs some 30 to 40 blocks, and coming straight down over what stands round the
+landing can take longer than the flight itself. A walk the bot cannot plan ahead is counted at its shortest, so an unknown walk never makes a flight look good.
+When the only clear takeoff heads away from the landing (trees or a wall that way), the trip walks and says `the only
+clear takeoff here heads away from it`. To fly anyway, use `!fly home`; to land nearer, give the goal open ground nearby.
 
 A trip's flight that comes down short (off its landing, under a roof) and walks on to the goal is part of the trip: the
 trip's end says how it went, and the short flight leaves no away note of its own.

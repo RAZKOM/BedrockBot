@@ -1143,21 +1143,83 @@ goal, after the landing is found:
 
 | Price | How |
 |---|---|
-| the flight | `flightSeconds` of the distance to the landing (the cruise at 1.35 blocks a tick, 8 s for the takeoff and the touchdown) |
+| the flight | `landprice.ts flightPrice`: `flightSeconds` of the distance to the landing (the cruise at 1.35 blocks a tick, 8 s for the takeoff and the touchdown) and the way down from the climb's top (next section) |
 | the walk after it | the landing's own `walkS` (its probe's path, "Landing by time") |
-| the walk the whole way | first the straight line at `PATH_MIN_S_PER_BLOCK`, a lower bound; when that does not settle it, a probe of the walk from the body to the goal as the landing's walks are probed (6000 nodes, 400 ms), priced by its path; no walk found: no bound (the flight goes); the probe cut: the unconfirmed estimate |
+| the walk the whole way | first the straight line at `PATH_MIN_S_PER_BLOCK`, a lower bound; when that does not settle it, a probe of the walk from the body to the goal (`WALK_ALL_PROBE_NODES` 30 000 nodes, `WALK_ALL_PROBE_MS` 1 000 ms), priced by its path; no walk found: no bound (the flight goes); a probe that confirmed nothing (cut, no start): the straight line's lower bound again (`walkAllOf`) |
 
 The flight goes when it saves at least `FLY_SAVE_MIN_S` (10 s) and the walk after its landing is at most
 `FLY_LAND_SHARE_MAX` (half) of the walk the whole way. Both rules only get easier as the whole walk gets longer, so a far
 trip is proven by the straight line alone and only a short one costs the probe. Refused, the spot counts as a refused
 takeoff (16 blocks, 5 minutes) and the trip walks, saying once `walking to <goal> (57 blocks), not flying: a flight would
-save no time (it would land 22 blocks from <goal>)`; the log has both prices (`walking the whole way 13.9 s by its path;
-flying 9.0 s, then walking 5.5 s: saves -0.6 s ...: walking`). A goal that is landed on (no walk after it) is not asked:
+save no time (the landing would leave 22 blocks to walk)` (`flyThenWalkWhy`: the goal is named once, by the trip; the
+22 is the walk from the landing, not its straight distance); the log has both prices (`walking the whole way 13.9 s by
+its path; flying 9.0 s, then walking 5.5 s: saves -0.6 s ...: walking`). A goal that is landed on (no walk after it) is not asked:
 `flyMin` is the owner's rule for those. `!fly` is not asked either: the owner asked for the flight.
 
 Measured on a flat test server (`test/e2e/fly-gain.test.ts`): a goal under a stone roof 22 blocks each way, the start 57
 blocks out. The base source flew 34 blocks to land 22 blocks from the goal and walked: 13.5 to 13.7 s (3 runs). Now it
 walks: 11.3 to 11.4 s (5 runs; `walking the whole way 13.9 s by its path; flying 9.0 s, then walking 5.5 s`).
+
+### Fly, then walk: the flight's own price
+
+Decision [0076](../decisions/0076-land-by-time.md), addendum 3. On real ground the first prices were wrong on both sides.
+Three of four 52- to 70-block trips to a goal under a roof flew and were no faster than walking (39.5 s flown against
+30.7 s walked, 31.0 against 29.1, and one that came down at once). The walk the whole way had been priced 38 to 47 s
+"unconfirmed": the landings' probe (6 000 nodes) was cut on walks the navigator planned in 9 674 to 16 629 nodes, and an
+unconfirmed walk is priced at 1.5 times its blocks plus 15 s, so the 15 s alone cleared the 10 s rule. The flight had
+been priced 11 s and took 17 and 26 s. Three rules now:
+
+- **An unknown walk does not make a flight look good.** The probe of the walk the whole way has its own budget, 30 000
+  nodes and 1 000 ms (sliced on the main thread like every probe). A probe that confirms nothing leaves the walk at its
+  lower bound, the straight line at the path's fastest pace. The landing search keeps its unconfirmed price for a
+  landing's own walk: there the uncertainty also falls on the flight's side.
+- **The flight pays for its way down where it comes straight down** (`flightPrice`). Only a landing with a rim is
+  asked: with `flyWayDown` on, something within 14 blocks of it stands more than the spiral's clearance over its floor
+  (`plan.ts landingRim`, the brain's own rule), and the flight comes in over that and down by the brake over the
+  landing's centre. A landing with no rim is approached along the ground, gliding down on the way in, and costs
+  `flightSeconds` as before. A landing with a rim farther than `CLIMB_HANDOVER` (the approach distance and 6, 62
+  blocks) gets the climb: the first rocket is fired whole at the climb pitch (`brain.ts climb`). The top is the
+  cruise, or the takeoff (after a vertical takeoff's rise) plus that rocket's rise (`burn.ts wholeGain` of the rockets at
+  hand: 31 plain, 42 crafted), whichever is higher. The glide loses `GLIDE_RATIO` blocks of height a block after the
+  climb's run (`CLIMB_RUN` a block of height). What is left above the approach's height over the landing, less the
+  `WAY_DOWN_FREE` (20) blocks `flightSeconds` already holds, comes down at `WAY_DOWN_SINK` (0.15 a tick) on top of
+  `flightSeconds`. A landing within the handover gets no climb (the approach
+  takes over at once) and costs `flightSeconds` alone. A long trip glides the height away and costs about the same as
+  before.
+- **A takeoff that heads away is not taken for it.** A jump takeoff whose run towards the landing is blocked turns to the
+  first clear heading, up to 180 degrees round (`plan.ts takeoffSky`). More than `TAKEOFF_TURN_MAX` (90) degrees off the
+  landing's bearing, the trip walks (`takeoffTurn`) and says `the only clear takeoff here heads away from it`. A ledge,
+  a vertical or a route takeoff is not asked: it turns once it is clear of what stands round it.
+
+The Realm's numbers through the new prices (`test/unit/skills/fly-then-walk-f24.test.ts`):
+
+| Trip | Walk the whole way | Flight | Decision |
+|---|---|---|---|
+| north, 70 straight, landing 81 out, a vertical takeoff 6 up | 17.3 s at least (the probe cut) | 17.7 s (6.7 s of it the way down) and 12.1 s of walk | walk (flown 39.5 s, walked 30.7 s) |
+| south, 70 straight, landing 71 out | 17.3 s at least | 16.4 s and 13.3 s | walk (flown 31.0 s, walked 29.1 s) |
+| east, 52 straight, the jump heading 143 degrees off | (not probed) | - | walk |
+| west, 68 straight | 17.7 s by its path | about 10 s and 12.1 s | walk, as before |
+
+The way down's price against the flights flown: 17.7 s for 26.4 s (528 ticks, 451 of them braking) and 16.4 s for 17.0 s
+(341 ticks, 287 braking). Both climbed to about y 118 on one crafted rocket over a floor at 64 (cruises of 89 and 82),
+and both landings had a rim (10 and 12 over the floor: the log's `what stands within 14 blocks of the landing reaches`).
+The walk's lower bound alone already decides both (17.3 s against 23 s and more of flight and walk): the way down's
+price is for trips where the walk is longer.
+
+`WAY_DOWN_FREE` comes from the flat test server (`test/e2e/fly-gain.test.ts`, crafted rockets, 3 runs a row; a goal
+under a stone roof 12 blocks each way, the start 80 blocks out, a wall 5 high across the straight line, so the walk goes
+round its end: 21.7 to 22.2 s; the landing about 70 blocks out and 9 to 12 blocks of walk from the goal):
+
+| Case | Base source (d3b30fb0) | The price without the rim rule or `WAY_DOWN_FREE` | Now |
+|---|---|---|---|
+| `open`: roof 3 over the floor, `flyWayDown` off | flew, 13.0 to 14.3 s | walked, 22.3 s (priced 20.2 s of flight: 7 s lost) | flew, 12.4 to 14.5 s (walk alone 22.1 to 22.2 s) |
+| `realm`: roof 10 over the floor, `flyWayDown` on | - | - | flew, 13.2 to 16.1 s (walk alone 21.7 to 22.1 s); in over a rim 11 over the floor, 25 to 35 over it at the top, 91 to 144 ticks braking |
+
+A flight with a rim on flat ground comes in at 15 to 25 blocks over the approach's height and lands inside
+`flightSeconds` (152 to 208 ticks for 70 blocks against 11 s): those first 20 blocks are not charged again. In the
+`realm` case the decision did not see the rim yet (some columns round the landing not known from 80 blocks out: priced
+without the way down, as the brain flies until it knows them); with the rim, the price would have been 14.4 s and the
+trip would still fly (the unit case of it).
 
 A trip's flight that ends where the trip walks on (`landed_off`, `roof`, `no_landing`, `no_glide`, a closed sky, the
 health; `tasks/process/fly.ts walksOnAfter`) is one step of the trip (`flyResult`: failed, `step`, `onward`). Its job

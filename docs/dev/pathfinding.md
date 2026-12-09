@@ -392,14 +392,16 @@ only at level 2, after the plain walk and the dig way found no way. So a goto wi
 however long: off a ledge 5 high (2 HP unarmoured) at 19.8 health with no hostile anywhere, the walk went 80 blocks
 round. The hostile rule ("A fall closed for a moment") was not the cause: the fall was never asked.
 
-The setting `detourFallHp` (0, off: the rule before) lets level 0 take a fall that costs up to that many HP
+The setting `detourFallHp` (2 since Track F24; 0 is the rule before) lets level 0 take a fall that costs up to that many HP
 (`FallPolicy.walkHp`, `fall/policy.ts`): within the policy's budget (health + absorption - `fallMargin`), within the
 `hostileFallHp` cap while a hostile is near, and none while the policy is closed (a hostile within 16 with
 `hostileFallHp` 0, burning, health unknown). The planner prices each HP as for every long fall (`FALL_HP_COST`, 40
 ticks a HP; 400 on the dig way's level), so the drop is taken only when it saves that much walk. Never a clutch at level 0. Measured on a flat test server
 (`nav-hostile-fall.test.ts` `free` and `detour`): off a tower 5 high with a 46-block way round, 12.1 s walked at 0
-against 4.0 s and 2 HP at 2. It changes when a bot takes damage on purpose,
-so it ships off until it has run on the Realm; 2 is the value to try.
+against 4.0 s and 2 HP at 2. It shipped off until a Realm run (it makes the bot take damage on purpose). On the Realm
+(full netherite, a tower 5 high with a 49-block way round, 3 runs a value): 10.9 to 11.6 s round at 0, 1.6 to 1.7 s and
+0.4 HP a fall at 2, the same with a hostile shut in 13 blocks out (`hostileFallHp` 2); 9 of 9 falls, no water landing,
+no death. So 2 is the default (decision 0070 addendum, Track F24); the e2e's `detour` case runs on the default.
 
 ### Why a walk took no fall
 
@@ -411,7 +413,7 @@ says), `long falls are off (longFalls)`, `a fall that hurts is planned only wher
 0)`, `no fall within N HP shortens it`. Once a goto (its first full plan that is such a way; never an interim plan).
 
 Settings: `longFalls` (on), `fallMargin` (8 HP), `clutch` (on), `clutchMaxDrop` (40 blocks), `hostileFallHp` (0),
-`detourFallHp` (0).
+`detourFallHp` (2).
 Measured (`test/e2e/fall-long.test.ts` on bds-gaunt, the planner's cost of the scan): decision 0049 "Measured: long drops in the planner".
 
 ## Movement variety

@@ -70,7 +70,9 @@ describe('Track R3: the long dig search', () => {
 describe('Track R3: a long trip whose only way digs (allowBreak on, allowPlace off, digPenalty 500)', () => {
   it('long:1:2: the trip crosses the ravine by a dug stair and arrives unhurt, nothing placed', async () => {
     const bw = benchWorld('long', 1);
-    const run = await runPair(bw, bw.pairs[2]!, new Map(), { tools: TOOLS, speed: 1.25, allowBreak: true, allowPlace: false, digPenalty: 500 });
+    // (detourFallHp 0: the dug stair this case is about; at the default 2 since Track F24 the trip takes a 2 HP drop
+    // on the way instead, as the setting allows)
+    const run = await runPair(bw, bw.pairs[2]!, new Map(), { tools: TOOLS, speed: 1.25, allowBreak: true, allowPlace: false, digPenalty: 500, falls: { detourFallHp: 0 } });
     expect(run.died, run.reply).toBe(false);
     expect(run.reply, run.log.slice(-12).join('\n')).toBe('arrived');
     expect(run.damage).toBe(0);

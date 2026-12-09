@@ -12,8 +12,9 @@
 // blocks west at the top's height and a stair down its end (a way of 46 blocks against the 5-block drop):
 //   round     a zombie shut in a glass cell on the floor 12 blocks out: the goto walks round, and its log says once why
 //             no fall shortened the way (`... with no fall that hurts: a hostile N blocks away`)
-//   free      no hostile, detourFallHp 0 (the default): it still walks round, the line names the rule (`detourFallHp 0`)
-//   detour    no hostile, detourFallHp 2: the 2 HP drop instead, no line; the time against `free`'s
+//   free      no hostile, detourFallHp 0 (off): it still walks round, the line names the rule (`detourFallHp 0`)
+//   detour    no hostile, detourFallHp at its default (2 since Track F24): the 2 HP drop instead, no line; the time
+//             against `free`'s
 // R4_RUNS runs a case (default 5), R4_CASES a comma list (default all), R4_OUT a JSONL of the rows. The bot: an iron sword,
 // no armour (a 5-block fall costs 2 HP). Needs BDS_E2E=1 and bds-pve with the truth pack (PVE_BDS_PORT /
 // PVE_BDS_CONTAINER point at another flat one: F23 ran on bds-act).
@@ -102,11 +103,14 @@ describe.skipIf(!E2E)('nav: Track R4 a fall closed while a hostile is near', () 
     return row;
   }
 
-  /** F23: the tower with its way round; `round` a zombie shut in glass 12 out, `detour` detourFallHp 2. */
+  /** F23: the tower with its way round; `round` a zombie shut in glass 12 out, `detour` detourFallHp at its default (2, F24). */
   async function runRound(kind: string, k: number): Promise<{ ok: boolean; note?: string; s: number; fall: number; mob: number; died: boolean; said: string[] }> {
     const b = bot!;
     b.pve.settings.set('hostileFallHp', 0);
-    b.pve.settings.set('detourFallHp', kind === 'detour' ? 2 : 0);
+    if (kind === 'detour') {
+      b.pve.settings.reset('detourFallHp'); // the default (F24)
+      expect(b.pve.settings.get('detourFallHp')).toBe(2);
+    } else b.pve.settings.set('detourFallHp', 0);
     b.built.mobility!.skills.nav.fallHoldTicks = FALL_HOLD_TICKS;
     const { x0, z0, goal } = await tower(b, true);
     if (kind === 'round') {

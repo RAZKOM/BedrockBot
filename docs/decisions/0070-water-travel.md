@@ -271,7 +271,7 @@ asked; nothing said why.
 
 **Decision.**
 
-1. **A setting, default off: `detourFallHp`** (HP, 0 to 6). Level 0 (and 1) may take a fall that costs up to it
+1. **A setting, default off (2 since Track F24, the addendum below): `detourFallHp`** (HP, 0 to 6). Level 0 (and 1) may take a fall that costs up to it
    (`FallPolicy.walkHp`, `nav/digway.ts harmlessFalls`), within the policy's budget, within `hostileFallHp` while a
    hostile is near, none while the policy is closed; never a clutch; priced as every long fall (`FALL_HP_COST` 40 ticks
    a HP, `DIG_WAY_HP_COST` 400 on the dig way), so it is taken only when it saves that much walk. Off, the levels are
@@ -292,3 +292,14 @@ off, a bridge and a stair as the way round, no armour; 3 runs a case): `round`, 
 walked 46 blocks round in 12.1 s, 0 damage, the line once (`... with no fall that hurts: a hostile 12 blocks away`);
 `free`, no hostile, the same walk and time, the line naming `detourFallHp 0`; `detour` (`detourFallHp` 2) dropped in
 4.0 s, 2 HP, no line.
+
+## Addendum (2026-12-09, Track F24): `detourFallHp` 2 by default
+
+The Realm run point 1 waited for (check round 5, full netherite, day, `autoFly` off): a tower 5 high whose only
+harmless way down was 49 blocks round. At 0 the goto walked round in 10.9 to 11.6 s (3 runs). At 2 it took the
+5-block drop in 1.6 to 1.7 s, 0.4 HP each; with a husk shut in glass 13 blocks out (`hostileFallHp` 2) the same, 1.7 s.
+9 of 9 falls, no water landing, no death, health never under 18.7. A rebuilt site with a 21-block way round: 2.6 to 3.6
+s at 2 against 5.5 to 6.5 s at 0. **`detourFallHp` is 2 by default** (`config/settings.ts`,
+`fall/clutch.ts DEFAULT_FALL_SETTINGS`). `fallMargin` and `hostileFallHp` are unchanged: the fall must still leave
+`fallMargin`, and with a hostile within 16 it stays within `hostileFallHp`. Not run on the Realm: unarmoured, at low
+health, with night mobs walking up (the policy's budget and the hostile cap bound those).

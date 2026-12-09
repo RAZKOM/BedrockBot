@@ -3,11 +3,12 @@
 // otherwise: each goto's first plan (`plan (start, worker) found, 69 nodes, 78.8 blocks`) was the plain walk, and a fall
 // that hurts is planned only where that walk finds no way (nav/digway.ts levels: 0 and 1 take harmless landings only).
 //   - the cause, with no hostile anywhere: the level-0 planner walks round; the full policy (level 2) drops
-//   - `detourFallHp` (default 0, the rule before): HP one fall may cost while a walk round it exists
+//   - `detourFallHp` (default 0, the rule before; 2 since Track F24): HP one fall may cost while a walk round it exists
 //   - the goto says once why no fall shortened its way round (fall/explain.ts fallDetourLine)
 import { describe, expect, it } from 'vitest';
 import type { Logger } from '../../../src/log.ts';
 import { BotSkills } from '../../../src/skills/index.ts';
+import { SETTING_DEFS } from '../../../src/config/settings.ts';
 import { DEFAULT_FALL_SETTINGS } from '../../../src/skills/fall/clutch.ts';
 import { fallDamage } from '../../../src/skills/fall/damage.ts';
 import { fallDetourLine } from '../../../src/skills/fall/explain.ts';
@@ -63,9 +64,10 @@ describe('the cause: a fall that hurts is planned only where the plain walk find
 });
 
 describe('detourFallHp: a fall that saves a walk round', () => {
-  it('off by default: the policy carries no walk fall, level 0 walks round as before', () => {
-    expect(DEFAULT_FALL_SETTINGS.detourFallHp).toBe(0);
-    expect(policy().walkHp).toBeUndefined();
+  it('2 by default since Track F24 (the Realm: 9 of 9 such falls, 0.4 HP each); 0 turns it off and level 0 walks round as before', () => {
+    expect(DEFAULT_FALL_SETTINGS.detourFallHp).toBe(2);
+    expect(SETTING_DEFS.detourFallHp.default).toBe(2);
+    expect(policy().walkHp).toBeUndefined(); // (the policy's own input absent: none)
     expect(policy({ detourFallHp: 0 }).walkHp).toBeUndefined();
   });
 
