@@ -1653,6 +1653,17 @@ So nothing in the world ends the chase: the bot needs food and a way to break it
 
 With the pillager following, `backHome` changes nothing: the walk comes once the pillager drops back.
 
+**At home, and what holds a walk home (Track RF7).** After jobs that work the home chests only (`HOME_CHEST_JOBS`:
+`unload`, `chests`) `jobHome` counts the bot home within `homeChestRadius` (16), not 8: the chests are part of home, and
+an unload that ended 13 blocks out among them armed a walk home (`jobHomeAt`). For both walks home an archer or a witch
+near home holds the walk only when it could shoot a body standing there (`shooterSeesHome`: in sight of the eye at
+home), and one near the way only when it sees the way at its nearest point (`shooterOnWay(..., sight = true)`; the
+flight's own checks keep the old rule). A skeleton shut in a room of the house above home (a floor between) held a walk
+home for 7.5 minutes on a live world. A wait for such a shooter lasts at most `HOME_SHOT_WAIT_MS` (2 minutes): then the
+log says once `flee: not home: <why> for 2 min; staying here (the guard or a player can clear it; !home go walks
+anyway)` (jobHome: `idle after <jobs>, N blocks from home: staying here: <why> for 2 min (...)`) and the rule is
+disarmed. A melee mob near the bot still holds the walk without a limit (it is a fight, not a wait).
+
 `!stop` (`stopCommands`) disarms `jobHome` and `backHome` and holds the chores and the home return for
 `STOP_QUIET_MS` (5 minutes, the process manager's `quiet`, decision 0012 addendum 2026-12-09): a walk home these rules
 would start waits until a command starts work, `!resume`, or the 5 minutes end. Guard, flee and night are not held.

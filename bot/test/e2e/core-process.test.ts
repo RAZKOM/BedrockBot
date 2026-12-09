@@ -9,6 +9,8 @@
 //      off, the flight on foot as it runs without the reflex;
 //   4. the same fight with the reflex on (the default): the reflex's hold (decision 0079 decision 23) keeps the bot standing at
 //      low health with the one zombie in reach, and two melee hits within 3 s start the flight after all.
+//   5. (Track RF7) a `!goto` sent while the home chore reads the chests at home walks to its goal (on the Realm it was lost
+//      without a word: the chore's window close cut the new walk short); the chests are placed by truth round home.
 // Each test leaves guard off, no user process behind and the reflex on (afterEach), so one failure cannot cascade.
 // Needs BDS_E2E=1 and bds-core with the truth pack (`node scripts/bds.mjs --profile core up` and `... pack`).
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -137,6 +139,48 @@ describe.skipIf(!E2E)('core: process manager', () => {
     expect(b.metrics.snapshot().counters['process.gather.resumed']).toBeGreaterThanOrEqual(1);
     expect(b.processes.userProcesses()).toHaveLength(0);
   }, 300_000);
+
+  it('a !goto sent while the home chore reads the chests walks to its goal (Track RF7)', async () => {
+    const b = bot!;
+    b.processes.unhold();
+    b.pve.setGuard({ on: false });
+    await b.truth.setHealth(b.name, 20);
+    await teleport(b, centre(HOME));
+    // two rows of 10 chests 6 north and 6 south of home (2 apart: no double chests), off the way east
+    const chests: Vec3[] = [];
+    for (const dz of [-6, 6]) for (let i = 0; i < 10; i++) chests.push({ x: HOME.x - 9 + 2 * i, y: FEET_Y, z: HOME.z + dz });
+    try {
+      // placed with the bot 30 blocks out (not at home: no chore reads them one by one as they come), then home
+      await teleport(b, centre({ x: HOME.x + 30, y: FEET_Y, z: HOME.z }));
+      for (const p of chests) await truthLoaded(b.truth, 'set', [p.x, p.y, p.z, 'chest']);
+      await sleep(1000);
+      await teleport(b, centre(HOME));
+      const tChests = Date.now();
+      // the chore reads them by itself (it is the one in control, reading)
+      await until(() => (b.processes.active?.name === 'home-chore' && b.processes.active.kind === 'auto' ? true : undefined), 60_000, 'the home chore', 50);
+      const tChore = Date.now();
+      await sleep(1500); // between two chests: walking or a window open
+      const busy = b.processes.active?.name;
+      const goal = { x: HOME.x + 18, y: FEET_Y, z: HOME.z };
+      const n = b.said.length;
+      const t0 = Date.now();
+      await b.command(`!goto ${goal.x} ${goal.y} ${goal.z}`);
+      await b.reply((s) => s.startsWith('walking to'), n);
+      const end = await b.reply((s) => s.startsWith('arrived at') || s.startsWith('goto:'), n, 45_000);
+      const ms = Date.now() - t0;
+      const at = (await b.truth.pos(b.name)).location;
+      const line = `goto during the home chore: control was ${busy} ${tChore - tChests} ms after the chests; "${end}" ${ms} ms after the command, ${hdist(at, centre(goal)).toFixed(2)} from the goal`;
+      console.log(line);
+      measurements.push(line);
+      expect(busy).toBe('home-chore');
+      expect(end).toMatch(/^arrived at/);
+      expect(hdist(at, centre(goal))).toBeLessThan(2);
+    } finally {
+      for (const p of chests) await b.truth.ok('set', [p.x, p.y, p.z, 'air']).catch(() => undefined);
+      // the chore the !goto paused reads on once the bot is idle again: let it end before the next case
+      await until(() => (b.processes.active?.name === 'home-chore' ? undefined : true), 60_000, 'the home chore to end', 250).catch(() => undefined);
+    }
+  }, 180_000);
 
   it('!status shows the stack with an ETA; !pause, !resume and !stop during a goto', async () => {
     const b = bot!;

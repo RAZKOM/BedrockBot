@@ -233,7 +233,7 @@ export function registerGetCommands(d: CommandDeps, extra: GetExtra = {}): GetCo
     });
   setStash(processes, stash);
   // a pre-emption (guard, flee, night) or a new command moves control: the stash step stops
-  const offControl = processes.onControl(() => {
+  const offControl = processes.onHandover(() => { // Track RF7: before the new holder starts (its walk is not this step's)
     if (stash.busy) stash.cancel();
   });
   const g = d.task.gather?.task;

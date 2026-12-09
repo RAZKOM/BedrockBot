@@ -43,6 +43,19 @@ export const BED_STAND_RADIUS = 1.8;
 /** phantoms come after 3 nights without sleep; the warning starts after this many. */
 export const PHANTOM_WARN_NIGHTS = 2;
 
+/**
+ * Track RF7 (W14): why no bed was found, with the bed waypoint read: none set, not loaded from here, or set and loaded with
+ * no bed there any more (it was broken or taken), each with what the player can do.
+ */
+export function noBedWhy(wp: Vec3 | undefined, world: BedWorld | undefined): string {
+  const base = 'no bed within 8 of the shelter or home';
+  if (!wp) return `${base} and no bed waypoint (put a bed by home, or give me one: !bed sets it down)`;
+  const at = `${wp.x} ${wp.y} ${wp.z}`;
+  const blk = world?.blockAt(wp);
+  if (!blk || blk.name === 'unknown') return `${base}; the bed waypoint ${at} is not loaded from here`;
+  return `${base}; the bed at the bed waypoint ${at} is gone (put a bed back there, or give me one: !bed sets it down)`;
+}
+
 /** What the night process needs for sleeping (wired by chat/commands-pve.ts). */
 export interface NightBed {
   sleeper: SleepController;
@@ -229,7 +242,8 @@ export class NightProcess extends BaseProcess {
     if (this.bedDeps?.insomnia?.() === false) return; // the world spawns no phantoms; on or not said yet: the warning
     this.warnedTonight = true;
     const beds = this.beds().length;
-    const why = beds === 0 ? 'no bed within 8 of the shelter or home, none at the bed waypoint' : !this.autoSleep ? 'autoSleep is off' : 'the beds were refused';
+    const b = this.bedDeps;
+    const why = beds === 0 ? noBedWhy(b?.waypoint(), b?.world) : !this.autoSleep ? 'autoSleep is off' : 'the beds were refused';
     (this.bedDeps?.log ?? silentLogger).warn(`night: ${this.nightsAwake} nights without sleep (phantoms come after 3): ${why}`);
   }
 

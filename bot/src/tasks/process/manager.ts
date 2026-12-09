@@ -145,6 +145,8 @@ export class ProcessManager {
   private readonly metrics: Metrics | undefined;
   private readonly unsub: (() => void) | undefined;
   private readonly listeners = new Set<(e: { kind: 'control'; from: string | undefined; to: string | undefined }) => void>();
+  /** Track RF7: told when control moves, after the one that had it was paused and before the next one starts. */
+  private readonly handovers = new Set<(e: { from: string | undefined; to: string | undefined }) => void>();
   private readonly watchdog: Watchdog | undefined;
   private readonly onStall: ((p: Process, why: string) => void) | undefined;
   /** The brake holds the chores (why), see holdChores. */
@@ -208,6 +210,17 @@ export class ProcessManager {
     this.listeners.add(fn);
     return () => {
       this.listeners.delete(fn);
+    };
+  }
+
+  /**
+   * Track RF7: `fn` runs when control moves, before the new holder starts: the place to cancel work that belongs to the
+   * one that lost it (a cancel in onControl comes after the new holder's start and would cancel the new holder's walk).
+   */
+  onHandover(fn: (e: { from: string | undefined; to: string | undefined }) => void): () => void {
+    this.handovers.add(fn);
+    return () => {
+      this.handovers.delete(fn);
     };
   }
 
@@ -577,6 +590,7 @@ export class ProcessManager {
         }
       }
     }
+    for (const fn of [...this.handovers]) fn({ from, to: best?.p.name }); // Track RF7: the old holder's work ends first
     if (best && this.entries.includes(best)) {
       const resumed = best.state === 'paused';
       best.state = 'active';

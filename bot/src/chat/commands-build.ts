@@ -93,7 +93,7 @@ import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot'
 import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // which line goes first (decision 0164)
 import { upkeepFor } from './commands-repair.ts'; // Track K9: the upkeep decision at the start and the fetch rounds
 import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
-import { plural } from './style.ts';
+import { moreList, plural } from './style.ts';
 import { BuildUpkeep } from './build-upkeep.ts'; // Track K9
 
 /** A build's line that needs the owner (out of blocks, cut off, nothing fetched, a fetch stopped): before any reply (decision 0164). */
@@ -3703,9 +3703,10 @@ export class BuildController {
  * z air, 1 another block (left): x y z stone`. An example with no kind (a survey made before) goes with `another block`.
  */
 export function resumeChanges(survey: Survey, again: string): string {
+  // (Track RF7: a count with more cells than its examples says how many more: `5 air again (...): a, b, c, +2 more`)
   const ex = (kind: 'air' | 'low' | 'other'): string => {
     const l = survey.examples.filter((e) => (e.kind ?? 'other') === kind).map((e) => `${e.pos.x} ${e.pos.y} ${e.pos.z} ${e.name}`);
-    return l.length ? `: ${l.join(', ')}` : '';
+    return l.length ? `: ${moreList(l, survey[kind] ?? l.length)}` : '';
   };
   const parts: string[] = [];
   if (survey.air) parts.push(`${survey.air} air again (${again})${ex('air')}`);

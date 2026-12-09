@@ -32,6 +32,7 @@ import type { EntityInfo, ItemStack } from '../world/types.ts';
 import type { RunningTask, TaskContext, TaskDefinition } from './base.ts';
 import { isWoodDrop, sweepItems } from '../skills/collect/sweep.ts';
 import { plural } from '../chat/style.ts';
+import { isBuiltBlock } from '../skills/terrain/classify.ts'; // Track RF7 (W15)
 
 export type GatherState =
   | 'idle'
@@ -84,6 +85,48 @@ export interface ForestFinder {
   clusters(origin: Vec3, radius: number): LogCluster[];
   /** Put a log on the blacklist at once (the navigator's NavBlacklist: skipped by the tree finder and by `clusters`). */
   blacklist?(p: Vec3, why: string): void;
+  /** Track RF7 (W15): the loaded block at a cell (builtForest reads round a forest's logs). */
+  blockAt?(p: Vec3): { name: string } | undefined;
+}
+
+/** Track RF7 (W15): a block a player puts in a building beside logs (built blocks, containers, stripped logs). */
+const builtNear = (name: string): boolean => isBuiltBlock(name) || /(^|_)(chest|barrel|furnace|smoker)$/.test(name) || name.startsWith('stripped_');
+
+/**
+ * Track RF7 (W15): why a log cluster is a building and no forest, or undefined: a built block in the cell at its centre (on
+ * the Realm a hopper), or at least half of its loaded logs (4 or more looked at, 32 at most) beside a built block. The
+ * gather walked to such a `forest` and found no tree there.
+ */
+export function builtForest(c: LogCluster, blockAt: (p: Vec3) => { name: string } | undefined): string | undefined {
+  const at = { x: Math.floor(c.center.x), y: Math.floor(c.center.y), z: Math.floor(c.center.z) };
+  const mid = blockAt(at);
+  if (mid && builtNear(mid.name)) return `${mid.name} at its centre ${at.x} ${at.y} ${at.z}`;
+  const side = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+  let seen = 0;
+  let built = 0;
+  for (const p of c.logs) {
+    if (p.cached || seen >= 32) continue;
+    seen++;
+    if (side.some(([dx, dy, dz]) => {
+      const b = blockAt({ x: p.x + dx, y: p.y + dy, z: p.z + dz });
+      return !!b && builtNear(b.name);
+    })) built++;
+  }
+  return seen >= 4 && built * 2 >= seen ? `${built} of ${plural(seen, 'log')} beside built blocks` : undefined;
+}
+
+/** Track RF7 (W15): where a forest is said and searched from: its log nearest to the logs' mean (on a log it found). */
+export function forestAnchor(c: LogCluster): Vec3 {
+  let best = c.logs[0] ?? c.center;
+  let bd = Infinity;
+  for (const p of c.logs) {
+    const d = Math.hypot(p.x - c.center.x, p.y - c.center.y, p.z - c.center.z);
+    if (d < bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  return { x: best.x, y: best.y, z: best.z };
 }
 
 export interface GatherStats {
@@ -168,6 +211,8 @@ export class GatherWoodTask {
   private paused = false;
   private resumeFns: (() => void)[] = [];
   private readonly treeFails = new Map<string, number>();
+  /** Track RF7 (W7): the trunk columns (x z) of the trees this run took logs from: each counts once in treesFelled. */
+  private readonly felled: { x: number; z: number }[] = [];
   /** Drops given up on this run (on the leaves, no way there), where each lay: not walked to again until it moves. */
   private readonly missed = new Map<bigint, Vec3>();
   private readonly doneFns = new Set<(s: GatherState) => void>();
@@ -213,6 +258,7 @@ export class GatherWoodTask {
     this.stats.startCarried = opts.more && !opts.chest ? logsIn(this.d.inventory.slots) : 0;
     this.c0 = this.d.corrections();
     this.treeFails.clear();
+    this.felled.length = 0;
     this.missed.clear();
     this.lastError = undefined;
     this.forest = undefined;
@@ -430,8 +476,13 @@ export class GatherWoodTask {
       this.stats.repaths += f.repaths;
       this.stats.digFailures += f.digFailures;
       if (f.broken.length > 0) this.forest = undefined; // the forest yielded logs
-      if (f.ok) this.stats.treesFelled++;
-      else if (f.reason !== 'interrupted' && f.reason !== 'hostile_near') {
+      // Track RF7 (W7): a tree counts once logs came off it, also when its felling was cut short (a guard fight) and its
+      // rest felled after the resume; on the Realm `1 tree` was said with two felled, the first one cut short
+      if (f.broken.length > 0 && !this.felled.some((c) => Math.abs(c.x - tree.base.x) <= 1 && Math.abs(c.z - tree.base.z) <= 1)) {
+        this.felled.push({ x: tree.base.x, z: tree.base.z });
+        this.stats.treesFelled++;
+      }
+      if (!f.ok && f.reason !== 'interrupted' && f.reason !== 'hostile_near') {
         this.stats.treesFailed++;
         this.treeFails.set(key(tree.base), (this.treeFails.get(key(tree.base)) ?? 0) + 1);
         this.log.warn(`gather: tree at ${key(tree.base)}: ${f.reason ?? 'failed'} (${plural(f.left.length, 'log')} left)`);
@@ -477,13 +528,22 @@ export class GatherWoodTask {
     if (this.stats.forestWalks >= (o.maxForestWalks ?? 8)) return 'none';
     // the logs inside the base are never felled (findTrees leaves them out): a forest there is no forest to walk to
     const inBase = this.d.skills.inBase?.bind(this.d.skills);
-    const cluster = f
-      .clusters(pos, o.forestRadius ?? 256)
-      .map((k) => (inBase ? { ...k, logs: k.logs.filter((p) => !inBase(p)) } : k))
-      .find((k) => k.logs.length > 0);
+    const blockAt = f.blockAt?.bind(f);
+    let cluster: LogCluster | undefined;
+    for (const k of f.clusters(pos, o.forestRadius ?? 256).map((x) => (inBase ? { ...x, logs: x.logs.filter((p) => !inBase(p)) } : x))) {
+      if (k.logs.length === 0) continue;
+      // Track RF7 (W15): logs in a building are no forest: dropped (blacklisted, not walked to again)
+      const built = blockAt ? builtForest(k, blockAt) : undefined;
+      if (built) {
+        this.blacklistForest(k, `a building, not a forest: ${built}`);
+        continue;
+      }
+      cluster = k;
+      break;
+    }
     if (!cluster) return 'none';
     const members = cluster.logs.slice(0, 8).map((p) => ({ type: 'near' as const, p: { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }, r: 4 }));
-    const c = cluster.center;
+    const c = forestAnchor(cluster); // (Track RF7: on a log it found, never inside built blocks)
     this.log.info(
       `gather: no tree within ${o.searchRadius ?? 48} blocks; walking to a forest of ${plural(cluster.logs.length, 'log')} (${cluster.cached} remembered) ` +
         `at ${Math.round(c.x)} ${Math.round(c.y)} ${Math.round(c.z)}, ${cluster.distance.toFixed(0)} blocks away`,
@@ -585,6 +645,8 @@ export function cachedForests(
   return {
     clusters: (origin, radius) =>
       findLogClusters(world, origin, radius, { maxBelow: FOREST_MAX_BELOW, maxAbove: FOREST_MAX_ABOVE, ...(blacklist ? { skip: (p: Vec3) => blacklist.blocked(p) } : {}) }),
+    // Track RF7 (W15): the loaded blocks round a forest's logs (a World has blockAt)
+    ...(typeof (world as { blockAt?: unknown }).blockAt === 'function' ? { blockAt: (p: Vec3) => (world as unknown as { blockAt(p: Vec3): { name: string } | undefined }).blockAt(p) } : {}),
     blacklist: blacklist
       ? (p, why) => {
           // NavBlacklist skips a key after `failures` failures: count them all now (nothing to retry there)

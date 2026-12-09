@@ -1,6 +1,6 @@
 // docs/dev/pve.md "after the flight", decision 0079 addendum: the guard tests for this track's rules.
 import { describe, expect, it, vi } from 'vitest';
-import { BACK_HOME_ARM, backHomeBlock, guardWalksHome, JOB_HOME_IDLE_MS, JOB_HOME_MAX, PLACING_JOBS, PveController, PVE_RULES_DEFAULT } from '../../../src/tasks/pve.ts';
+import { BACK_HOME_ARM, backHomeBlock, guardWalksHome, HOME_SHOT_WAIT_MS, homeShooterWait, JOB_HOME_AT, JOB_HOME_IDLE_MS, JOB_HOME_MAX, jobHomeAt, PLACING_JOBS, PveController, PVE_RULES_DEFAULT } from '../../../src/tasks/pve.ts';
 import { BaseProcess, PRIORITY, STOP_QUIET_MS } from '../../../src/tasks/process/manager.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { EntityInfo, Vec3 } from '../../../src/world/types.ts';
@@ -432,6 +432,85 @@ describe('Track RF6 (W1): `!stop` stops the walks home the bot starts by itself'
       spy.mockRestore();
       expect(homeWalks(s.mover), end).toBe(1);
       expect(s.pve.behaviour()).toBe('returning home');
+      s.pve.dispose();
+    }
+  });
+});
+
+describe('Track RF7 (F2, W12): the walk home with an archer at home, and the home chests', () => {
+  /** A floor at F + 3 over the home area (a room above, the archers in it). */
+  const floorGrid = { stand: () => undefined, cls: (_x: number, y: number) => (y === F + 3 ? { boxes: [[0, 0, 0, 1, 1, 1]], top: 1, leaves: false } : undefined) };
+  /** A job from home that left the bot 50 out, past its idle time, guard off, with `setup` done first; the loop runs on to `ms`. */
+  const idleOut = (setup: (s: ReturnType<typeof controller>) => void, ms = JOB_HOME_IDLE_MS + 1000) => {
+    const s = controller(20, { x: 0, y: F, z: 0 });
+    s.loop.pos = { x: 2.5, y: F, z: 0.5 };
+    const job = s.pve.processes.add(new FakeJob('mend'));
+    s.loop.step(40);
+    s.loop.pos = { x: 50.5, y: F, z: 0.5 };
+    s.pve.setGuard({ on: false });
+    job.end();
+    s.loop.step(40);
+    setup(s);
+    const t = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockReturnValue(t + ms);
+    s.loop.step(40);
+    return { s, t, spy };
+  };
+
+  it('an archer within 16 of home that a floor shuts off from home and the way holds no walk home (before: 7.5 min on the Realm)', () => {
+    for (const floor of [false, true]) {
+      const { s, spy } = idleOut((x) => {
+        if (floor) (x.mover.nav as { grid?: unknown }).grid = floorGrid;
+        x.ents.set(9n, mob(9n, 'minecraft:skeleton', { x: 5.5, y: F + 4, z: 3.5 }));
+      });
+      spy.mockRestore();
+      expect(homeWalks(s.mover), floor ? 'shut off' : 'in sight').toBe(floor ? 1 : 0);
+      s.pve.dispose();
+    }
+  });
+
+  it(`a wait for an archer in sight of home ends after ${HOME_SHOT_WAIT_MS / 60_000} min: the bot stays (disarmed), no walk`, () => {
+    const { s, t, spy } = idleOut((x) => x.ents.set(9n, mob(9n, 'minecraft:skeleton', { x: 5.5, y: F, z: 3.5 })));
+    expect(homeWalks(s.mover)).toBe(0);
+    expect(s.pve.jobHomeArmed).toBeDefined();
+    spy.mockReturnValue(t + JOB_HOME_IDLE_MS + 1000 + HOME_SHOT_WAIT_MS - 5000);
+    s.loop.step(40);
+    expect(s.pve.jobHomeArmed).toBeDefined();
+    spy.mockReturnValue(t + JOB_HOME_IDLE_MS + 1000 + HOME_SHOT_WAIT_MS + 1000);
+    s.loop.step(40);
+    spy.mockRestore();
+    expect(s.pve.jobHomeArmed).toBeUndefined();
+    expect(homeWalks(s.mover)).toBe(0);
+    s.pve.dispose();
+  });
+
+  it('homeShooterWait: only the shooter reasons at home or on the way are capped', () => {
+    const clear = { melee: 0, shooter: false, homeShot: false, wayShot: false };
+    expect(homeShooterWait(backHomeBlock({ ...clear, homeShot: true })!)).toBe(true);
+    expect(homeShooterWait(backHomeBlock({ ...clear, wayShot: true })!)).toBe(true);
+    expect(homeShooterWait(backHomeBlock({ ...clear, shooter: true })!)).toBe(false);
+    expect(homeShooterWait(backHomeBlock({ ...clear, melee: 1 })!)).toBe(false);
+  });
+
+  it(`W12: after a chest job (unload, chests) the bot is home within homeChestRadius; after other jobs within ${JOB_HOME_AT}`, () => {
+    expect(jobHomeAt(['unload'], 16)).toBe(16);
+    expect(jobHomeAt(['chests', 'unload'], 16)).toBe(16);
+    expect(jobHomeAt(['mend'], 16)).toBe(JOB_HOME_AT);
+    expect(jobHomeAt(['unload', 'mend'], 16)).toBe(JOB_HOME_AT);
+    expect(jobHomeAt(['unload'], 4)).toBe(JOB_HOME_AT);
+    // an unload that ended 13 out among the chests walks nothing (before: `idle after unload, 13 blocks from home`)
+    for (const name of ['unload', 'mend']) {
+      const s = controller(20, { x: 0, y: F, z: 0 });
+      s.loop.pos = { x: 2.5, y: F, z: 0.5 };
+      const job = s.pve.processes.add(new FakeJob(name));
+      s.loop.step(40);
+      s.loop.pos = { x: 13.5, y: F, z: 0.5 };
+      job.end();
+      s.loop.step(40);
+      const spy = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + JOB_HOME_IDLE_MS + 1000);
+      s.loop.step(40);
+      spy.mockRestore();
+      expect(homeWalks(s.mover), name).toBe(name === 'unload' ? 0 : 1);
       s.pve.dispose();
     }
   });

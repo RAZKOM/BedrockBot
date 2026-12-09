@@ -77,11 +77,21 @@ export interface CommandResult {
    * blocks already so, `commands.fill.success [0]`). Not `ok` (nothing was done), but no refusal either.
    */
   none?: true;
+  /**
+   * Track RF7 (W9): the server ran it and its selector or test matched nothing (`commands.generic.noTargetMatch`, a
+   * `/testfor...` that failed): an answer (`no match`), no refusal. Not `ok` either.
+   */
+  noMatch?: true;
 }
 
 /** Track RF6: a 0 count answered with the command's own success message (`commands.fill.success`): it ran, nothing changed. */
 export function ranNothing(successCount: number, messageId: string | undefined): boolean {
   return successCount === 0 && typeof messageId === 'string' && /\.success(\.|$)/.test(messageId);
+}
+
+/** Track RF7 (W9): a 0 count whose message says the selector or the test matched nothing: a query's answer, no refusal. */
+export function matchedNothing(successCount: number, messageId: string | undefined): boolean {
+  return successCount === 0 && typeof messageId === 'string' && (messageId === 'commands.generic.noTargetMatch' || /^commands\.testfor(block|blocks)?\.failed/.test(messageId));
 }
 
 /** A refusal for lack of rights (not a syntax error or a missing target). */
@@ -92,7 +102,7 @@ export function isPermissionRefusal(r: Pick<CommandResult, 'ok' | 'messageId'>):
 /** `ok commands.tp.success.coordinates (82 ms)` / `refused commands.generic.permission.selector` / `timeout`. */
 export function resultText(r: CommandResult): string {
   if (r.error) return r.error === 'timeout' ? `no answer in ${Math.round(r.ms)} ms` : r.error.replace('_', ' ');
-  return `${r.ok ? 'ok' : r.none ? 'changed nothing' : 'refused'} ${r.messageId ?? '(no message)'}${r.params.length ? ` [${r.params.join(', ')}]` : ''} (${Math.round(r.ms)} ms)`;
+  return `${r.ok ? 'ok' : r.none ? 'changed nothing' : r.noMatch ? 'no match' : 'refused'} ${r.messageId ?? '(no message)'}${r.params.length ? ` [${r.params.join(', ')}]` : ''} (${Math.round(r.ms)} ms)`;
 }
 
 /** The parts of Connection the runner uses (unit-test seam). */
@@ -217,11 +227,12 @@ export class CommandRunner {
     if (!out) return fail('timeout', ms);
     const first = out.messages[0];
     const none = ranNothing(out.successCount, first?.id);
-    const r: CommandResult = { command, ok: out.successCount > 0, successCount: out.successCount, ...(first?.id ? { messageId: first.id } : {}), params: first?.params ?? [], ms, ...(none ? { none: true as const } : {}) };
+    const noMatch = !none && matchedNothing(out.successCount, first?.id); // Track RF7 (W9)
+    const r: CommandResult = { command, ok: out.successCount > 0, successCount: out.successCount, ...(first?.id ? { messageId: first.id } : {}), params: first?.params ?? [], ms, ...(none ? { none: true as const } : {}), ...(noMatch ? { noMatch: true as const } : {}) };
     if (r.ok) this.counts.ok++;
-    else if (none) this.counts.none++;
+    else if (none || noMatch) this.counts.none++;
     else this.counts.refused++;
-    this.log[r.ok || none ? 'info' : 'warn'](`command ${command}: ${resultText(r)}`);
+    this.log[r.ok || none || noMatch ? 'info' : 'warn'](`command ${command}: ${resultText(r)}`);
     return r;
   }
 }

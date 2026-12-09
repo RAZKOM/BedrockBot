@@ -884,7 +884,7 @@ export class BotSkills implements Skills {
     const chest = this.chest;
     if (!chest) return Promise.resolve(false);
     const id = typeof view === 'number' ? view : view.id;
-    return this.run('container', () => chest.close(id));
+    return chest.close(id); // Track RF7: a close stops no other skill (a cancelled job's close cut the next walk short)
   }
 
   /**

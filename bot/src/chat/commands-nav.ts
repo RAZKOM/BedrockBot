@@ -32,8 +32,20 @@ import { jobBy } from '../events/jobs.ts';
 import type { StatusNow } from './commands.ts';
 import { queueOf } from './commands-queue.ts';
 import { canEatNow } from '../tasks/danger.ts';
+import { CUT_OUTSIDE } from '../tasks/process/goto.ts';
 
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
+/**
+ * Track RF7: a walk that something other than the player stopped (no command, no pre-emption: the walk still had
+ * control) is said, never dropped without a word; a `!stop` or a new command stays quiet (its own line names it).
+ */
+export const CUT_LINE = 'the walk stopped before it got there (not by a command); send it again';
+
+/** The walk ended `interrupted` with the cause `outside` (tasks/process/goto.ts CUT_OUTSIDE). */
+export function cutShort(r: SkillResult): boolean {
+  return !r.ok && r.reason === 'interrupted' && r.cause === CUT_OUTSIDE;
+}
+
 /** `!goto`'s walk: 1 hour (was 5 minutes); the supervisor's watchdog ends a walk that gets nowhere (tasks/process/watchdog.ts). */
 export const GOTO_TICKS = 72_000;
 /**
@@ -196,6 +208,7 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
       void walk(goal, { timeoutTicks: GOTO_TICKS, explain: true, beside: true, besideDig: false },`walking to ${what}`, now ? { urgent: true } : {}).then((r) => {
         // a note: it ended next to, under or within reach of a cell nobody stands in (gotoReply)
         if (r.ok) reply(gotoReply(what, r), 'quiet');
+        else if (cutShort(r)) reply(`goto: ${CUT_LINE}`, 'quiet'); // Track RF7: not by the player: said
         else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // note
       });
     },
@@ -224,6 +237,7 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
       void walk({ type: 'surface' }, { timeoutTicks: TOP_TICKS, allowPlace: true }, 'going up to the surface').then((r) => {
         const p = d.position();
         if (r.ok) reply(`on the surface${p ? ` at ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` : ''}`, 'quiet');
+        else if (cutShort(r)) reply(`top: ${CUT_LINE}`, 'quiet'); // Track RF7
         else if (r.reason !== 'interrupted') reply(`top: ${r.reason}`, 'quiet');
       });
     },

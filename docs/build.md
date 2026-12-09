@@ -3497,7 +3497,7 @@ with a unit test (bot/test/unit/skills/build-b19.test.ts):
   !build more)` (reply.ts `endLine`); `!build more` still has the full text. Before, a long list came before the melt
   count and the chat's cut took it. An entry a later section's runner placed is dropped from the earlier ones, and a
   snow cell with fewer layers at the end is counted as melted, not listed `with other states`.
-- **Each resume count has its own examples.** `; 3 changed since, 2 air again (placed again): x y z air, x y z
+- **Each resume count has its own examples** (Track RF7: a cut list ends `+N more`). `; 3 changed since, 2 air again (placed again): x y z air, x y z
   flowing_water, 1 another block (left): x y z stone` (`resumeChanges`). Before, one list of examples followed the last
   count, so an air cell placed again read as `1 another block (left): x y z air`. A done cell that holds a liquid is
   named as the liquid and placed again.

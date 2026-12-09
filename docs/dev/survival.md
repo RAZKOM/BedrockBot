@@ -259,7 +259,9 @@ it).
   night.
 - **What it says.** The night process counts the nights that ended without sleep (`nightsAwake`, reset by a sleep)
   and, from the second on, logs once at the start of each night's sleep window why there was no sleep (`night: 2
-  nights without sleep (phantoms come after 3): no bed within 8 of the shelter or home, none at the bed waypoint`).
+  nights without sleep (phantoms come after 3): no bed within 8 of the shelter or home; the bed at the bed waypoint x y z
+  is gone (put a bed back there, or give me one: !bed sets it down)`). Track RF7: the line reads the `bed` waypoint
+  (`noBedWhy`): none set, not loaded from here, or set and loaded with no bed there.
   `!sleep status` ends with the count. A world whose `doInsomnia` game rule is false spawns no phantoms: the night
   process asks the rule as the server said it (world/game-rules.ts, `NightBed.insomnia`) and logs no warning there,
   and `!sleep status` ends `(this world has no phantoms)`; with the rule true or not said yet, the warning as above.

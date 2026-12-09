@@ -76,6 +76,12 @@ with more than 9 logs, mostly sideways logs, or a built block (planks, glass, st
 ...), a stripped log or a door / chest touching a log; and no tree with a log inside `protectRadius` of home is ever
 listed (`findTrees`).
 
+A remembered forest (the log clusters of decision 0021) is no forest when a built block stands at its centre or at
+least half of 4 or more loaded logs touch built blocks (also chests, barrels, furnaces, smokers): `builtForest` drops
+it with `gather: forest at x y z (N logs) blacklisted: a building, not a forest: ...`. The walk to a forest goes to the
+log nearest the cluster's mean (`forestAnchor`), never to the mean itself, which lay inside a log house on a live
+world.
+
 ### Felling order
 
 By y, then by distance from the trunk axis (mean x/z of the lowest layer).
@@ -333,7 +339,8 @@ paused by a death.
   a remembered or far forest (`useCachedForests`, decision 0021: the log clusters within `forestRadius` 256, at most
   `maxForestWalks` 8 walks; a forest that yields no tree is blacklisted). 5 rounds without any tree (100 ticks apart)
   -> `failed` (`no trees within 48 blocks`).
-- **fell** (walks to the tree itself, beside its foot first), then **collect** (radius 8 around the base, 300 ticks).
+- **fell** (walks to the tree itself, beside its foot first; every tree that lost a log counts once, also one cut short by
+  a fight or a death and finished later: `treesFelled` keeps the trunk columns counted), then **collect** (radius 8 around the base, 300 ticks).
   The sweep before each target and the collect after each tree share one `missed` map a run ("Collect"): a sapling or
   stick on the leaves that no walk reaches is searched for once, not again before each tree.
 - **deposit** when the logs carried reach what is still missing, or when fewer than 2 inventory slots are free: goto

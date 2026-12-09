@@ -304,6 +304,8 @@ chest of spares at home (a chest holding an empty shulker box, or one labelled b
 | `bring: found no torch: the chests held less than remembered (!chests scan reads them again; ...)` | someone took them: `!chests scan` |
 | `bring: carrying 64 torches but could not get to Steve: not_found` | the bot has the items; `!come` or meet it |
 | `the shulker box from chest 1 2 3 could not go back yet (...)` | the bot keeps it and tries again on the next unload or bring; after 3 tries `gave up putting the shulker box back into chest 1 2 3 (...); it stays with me` |
+| `unload: ...; 3 string left the inventory meanwhile (not into a chest)` | items the bot meant to store left some other way while it walked (thrown away as junk, picked up by you); nothing to do |
+| a teleport during the chest read | the chest job ends where the bot lands and it does not walk back (a log line says so) |
 | `unload: not now: a !test inv full save ... waits for its restore (!test inv restore first)` | `!test inv restore` first ([inventory.md](inventory.md)) |
 
 ## What it does not do

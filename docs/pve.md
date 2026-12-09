@@ -88,7 +88,10 @@ aside from a witch's thrown potion.
   waits meanwhile and goes on after. Any command you give cancels this.
 - **Back home with no blade.** After running on foot with no sword or axe from a place within 48 blocks of home, the bot
   walks home by itself once nothing chases it and the way is clear: no hostile within 24 of it, no archer or witch within
-  16 of it, of home or of the way. It gives up 10 minutes after it ran; a command, a death or another run stops the walk.
+  16 of it, of home or of the way. An archer or a witch near home or the way counts only when it could shoot there: one
+  shut in a room of your house does not hold the walk. When such a shooter holds it for 2 minutes the bot stays where it
+  is (the guard or you can clear it; `!home go` walks anyway). It gives up 10 minutes after it ran; a command, a death
+  or another run stops the walk.
   While a pillager still follows, it does not walk home.
 - **The elytra flee** (`fleeFly`, off): the bot takes off with its elytra and lands about 96 blocks away from the mobs, or
   at home when home is 48 to 400 blocks away and no mob stands in the way. It needs the elytra, 3 rockets in the inventory
