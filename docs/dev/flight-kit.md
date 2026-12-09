@@ -546,11 +546,12 @@ falls that led to it, the reproduction and every measurement: decision 0107.
 | `bot/src/skills/fly/controller.ts` | the flight's end on a glide lost at the elytra's last use (`glide_lost`) |
 | `bot/src/skills/fly/glide.ts` | `simulateFlight`'s `elytra` (the uses as the server counts them, the glide's end at one, what the brain is told) |
 | `bot/src/tasks/process/fly.ts` | `FlyProcess.prepare` asks before anything is moved and again with the elytra on the back; `plannedCruise`, `plannedArrival` |
-| `bot/src/chat/commands-fly.ts` | `coverOf`, `noCover` (the reply, once a goal and a count), the question in `autoFly`, `!fly` and a new trip in the air; `coverShort` (the part flown to a stop on the way); the walk after a refusal and after a worn landing; `flyEndLine`'s `glide_lost` |
+| `bot/src/chat/commands-fly.ts` | `coverOf`, `noCover` (the reply, once a goal and a count), the question in `autoFly`, `!fly` and a new trip in the air; `coverShort` (the part flown to a stop on the way, or mending first: `mendFirst`, `mendThenFly`); the walk after a refusal and after a worn landing; `flyEndLine`'s `glide_lost` |
 | `bot/src/skills/test/kit.ts` | the test kit's line for a replaced elytra (it names the count as the old one's) |
 | `bot/scripts/open-burn-probe.ts` | `--wear off`: the flights without these rules; `--hash`: a hash of every tick's position |
 | `bot/test/unit/skills/fly-wear.test.ts`, `bot/test/e2e/fly-wear.test.ts` | the guards and the server cases ("Tests" below) |
 | `bot/test/unit/skills/fly-fr5.test.ts`, `fly.test.ts` "Track FR5", `bot/test/e2e/fly-long.test.ts` (`part`) | the part of a trip: the rule, the hop-loop guard, the line, the trips (`!fly`, the trip home, `walkMax`) |
+| `bot/test/unit/xp2.test.ts`, `fly.test.ts` "Track XP2", `bot/test/e2e/xp-sources.test.ts` (`trip`) | mending first: the three options, the sources near the start, the mend as a step of the trip ("Mending first") |
 
 ### The server's wear rule
 
@@ -686,8 +687,57 @@ The rule (`wear.ts tripPart`, `commands-fly.ts coverShort`):
    elytra covers about 742 blocks of the way, and the rest is 2258 blocks of walk`. A `!fly` to a player is not flown
    in part (the player moves).
 
-`coverShort` is the one place a trip the elytra does not cover decides what to do instead: a choice to mend the
-elytra first and fly the whole trip (Track XP1) goes there, before the part is planned.
+`coverShort` is the one place a trip the elytra does not cover decides what to do instead; mending first goes there
+("Mending first" below).
+
+### Mending first
+
+Track XP2 (decision 0110, Track XP2 addendum). A trip the Mending elytra does not cover may be faster mended first and flown
+whole than flown in part and walked. `coverShort` asks `tripPlan` (tasks/xp-plan.ts) for the fastest of three:
+
+| Option | Price |
+| --- | --- |
+| the part, then the walk | the part decided: the walk to its takeoff site, `flySeconds` of the flight to the stop, `walkSeconds` of the rest; before it is decided, the estimate from `tripPart` |
+| mend first, then fly it whole | the best offer near the start for the shortfall (`priceOffer`: its walk and setup, the points over its rate), then `flySeconds` of the whole trip |
+| walk it all | `walkSeconds` (3.8 blocks a second) |
+
+The mend wins only when it saves `XP_TRIP_SAVE_S` (30 s) on the better of the other two and its offer holds the whole
+need. The order: the mend is priced against the part's estimate first (no decided part is longer, so a mend that loses
+there loses to any part); then each part the decision tries is priced as it would be flown; with no part flying, the
+mend is weighed against the walk alone. The plan is logged once a goal (`fly: the elytra does not cover the trip to
+...: <plan line>`); a mend that wins is said up front as the trip's line:
+
+    mending the elytra first (about 4 min of fishing for 96 uses), then flying the 3000 blocks: about 6 min against 9 min
+    flying 1147 and walking the rest
+
+(`against N min walking` when no part flies). The rules:
+
+1. **Who may mend first.** A trip's own start only: `!goto` (pve.walk at a trip's start, not a walk nested in one) and
+   `!fly` (`viaAuto` with `mend`). The trips home (after a respawn: it may be in danger; at dawn, after a fight) and
+   `!come` never mend first. `autoMend` off, `autoFly` off, no elytra, an elytra with no Mending, a carried spare that
+   covers the trip (Track K4) or the rockets at hand short of the whole trip (`!goto`'s own rule) leave the choice as
+   Track FR5 made it.
+2. **Near the start.** The sources are those that pay within `XP_TRIP_NEAR` (64) blocks of the body: the bot's own
+   furnace, the home's stock when home is that near, the ore near, water to fish in (searched round the body when it
+   is far from home, a risky offer then: `mendTrips`). A trip far from home with no water near walks or flies in part
+   as before.
+3. **One trip.** The mend runs as a step of the trip (`TripMendProcess`, a user process, through the readiness stock's
+   `mendFor`): it owns the body as the trip does (RF11 `own`), survival pre-empts it and it runs again to the same
+   uses, and the trip's stop (`!stop`, `!fly stop`) ends it and the trip: no flight, no walk after it (FR6's
+   `tripRuns`, the stage `mending the elytra first`). The job stops at the uses the trip needs (`until`), not at full.
+   The need is the whole flight's ask (`wholeAsk`: the goal held over where its ground is not loaded, the cruise
+   `FlyProcess` plans), not the first ask's: on bds-farm a mend to the first ask (176 uses for 3 000 blocks) stopped
+   short of the takeoff's ask (203), and the trip flew a part and walked.
+   A mend that ends short of them (the source ran dry, its time bound) leaves the flight to its own asks: the takeoff
+   asks the elytra again, and a trip it still does not cover is flown in part or walked as before.
+4. **`!fly`** with a trip the elytra does not cover goes ahead (no `(walk: !goto)` refusal) when mending first wins on
+   the estimate; a `!fly` to a player never mends first.
+
+Files: `tasks/xp-plan.ts` (`tripPlan`, `tripMendLine`, `XP_TRIP_NEAR`, `nearOffers`), `tasks/process/mend.ts`
+(`XpOffer.walk` by source, `MendPlan.near`, `TripMendProcess`), `tasks/process/readiness.ts` (`TripMend`,
+`TripStock.tripMend` / `mendFor`), `chat/commands-mend.ts` (`tripMend`, `mendFor`), `chat/commands-fly.ts`
+(`coverShort`, `mendFirst`, `mendWins`, `mendThenFly`), `chat/trip-stop.ts` (`inside`). Tests: unit xp2.test.ts,
+fly.test.ts "Track XP2"; e2e xp-sources.test.ts `XP_PROBE=trip` (bds-farm).
 
 ### Unbreaking at the takeoff
 

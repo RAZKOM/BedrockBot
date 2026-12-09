@@ -14,6 +14,8 @@ import type { Vec3 } from '../../connection/types.ts';
 import type { ItemStack } from '../../world/types.ts';
 import { armourSlotOf } from '../../skills/survival/armour.ts';
 import { inSleepWindow } from '../../skills/survival/sleep.ts';
+import type { XpNeed, XpPriced } from '../xp-plan.ts';
+import type { TripMendEnd } from './mend.ts';
 
 /** Trips longer than this (blocks) are prepared for. */
 export const TRIP_DISTANCE = 16;
@@ -99,6 +101,28 @@ export interface TripStock {
    * wants `need` at hand (RocketsController.craftFor); the rockets crafted (0: none).
    */
   craftFor?(need: number, alive: () => boolean): Promise<number>;
+  /**
+   * Track XP2: the mend's step only: what mending the elytra first takes for a trip of `distance` blocks from where the
+   * body stands (its shortfall, the fastest source near the start, priced; chat/commands-mend.ts); undefined: no mend
+   * for it (the elytra has no Mending, covers the trip, no elytra could, autoMend off). The trip weighs it (tasks/xp-plan.ts
+   * tripPlan) against flying the part the elytra covers and walking. `asked`: the uses the flight's own ask wants for the
+   * trip (its cruise and landing known: more than the first ask's), so the mend ends where the takeoff flies it whole.
+   */
+  tripMend?(distance: number, asked?: number): TripMend | undefined;
+  /** Track XP2: the mend `m` run as a step of the trip (TripMendProcess); `alive` false ends it. */
+  mendFor?(m: TripMend, alive: () => boolean, label: string): Promise<TripMendEnd>;
+}
+
+/** Track XP2: a trip's mend before its flight, priced (TripStock.tripMend). */
+export interface TripMend {
+  /** The points the elytra lacks for the trip, with the margin. */
+  need: XpNeed;
+  /** The fastest source near the start for them, priced (undefined: none). */
+  best: XpPriced | undefined;
+  /** The uses the mend ends at. */
+  until: number;
+  /** The blocks of the trip the elytra flies now (wear.ts tripPart, Track FR5's part; 0: none worth a flight). */
+  part: number;
 }
 
 export interface PrepResult {

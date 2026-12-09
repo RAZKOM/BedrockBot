@@ -13,10 +13,9 @@ import { fuelItems } from '../skills/food/smelt.ts';
 import { setAfterOre } from '../skills/mine/wire.ts';
 import { isExposed } from '../skills/mine/seen.ts';
 import { elytraMax, elytraWornLimit, flightKitMemoryOf, readKit } from '../skills/fly/kit.ts';
-import { tripCover, tripReach } from '../skills/fly/wear.ts';
-import { flySeconds, walkSeconds } from '../skills/items/upkeep.ts';
-import { tripNeed, tripPlan } from '../tasks/xp-plan.ts';
-import type { TripStock } from '../tasks/process/readiness.ts';
+import { tripCover, tripPart } from '../skills/fly/wear.ts';
+import { tripNeed, XP_TRIP_NEAR } from '../tasks/xp-plan.ts';
+import type { TripMend, TripStock } from '../tasks/process/readiness.ts';
 import { elytraControlOf } from './commands-elytra.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { gearPieces, mendStatusLine, USES_PER_XP } from '../skills/survival/mend.ts';
@@ -28,7 +27,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
 import type { SmeltJobResult } from '../tasks/process/smelt.ts';
 import { registerGoal } from '../tasks/goals.ts';
-import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, type MendJobDeps, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
+import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, TripMendProcess, type MendJobDeps, type MendReport, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
 import { dimensionName } from '../world/dimension.ts';
 import type { ItemStack, Vec3 } from '../world/types.ts';
 import { isChoreTime } from './commands-food.ts';
@@ -247,7 +246,10 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   const fishing = (): MendSourceState['fish'] => {
     const home = task.home?.get();
     const me = mobility.loop.state.pos;
-    const around = home ? { x: home.x + 0.5, y: home.y, z: home.z + 0.5 } : me;
+    // (Track XP2: farther than MEND_FISH_FAR from home, the water near the bot: a trip mends first only near its start;
+    // a place out of the home's reach is `far`, a mendTrips source)
+    const awayFromHome = home !== undefined && Math.hypot(me.x - (home.x + 0.5), me.z - (home.z + 0.5)) > MEND_FISH_FAR;
+    const around = home && !awayFromHome ? { x: home.x + 0.5, y: home.y, z: home.z + 0.5 } : me;
     const trips = d.settings.get('mendTrips');
     const spot = fishSpot(around, MEND_FISH_NEAR) ?? (trips ? fishSpot(around, MEND_FISH_FAR) : undefined);
     if (!spot) return undefined;
@@ -491,13 +493,20 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   const critical = (): boolean => pieces().some((p) => p.mending && p.aside);
   /** Track XP1: the home's fuel a job may burn: a typed job all of it; the chore and the trip the coal, the wood when critical. */
   const fuelGroups = (line: ChatLine | undefined): readonly (readonly string[])[] => (line || critical() || tripJob ? MEND_HOME_FUEL : MEND_HOME_FUEL.slice(0, 1));
-  const jobDeps = (line: ChatLine | undefined): MendJobDeps => ({
+  const jobDeps = (line: ChatLine | undefined, nearR?: number): MendJobDeps => ({
     pieces,
     hand,
     // the bot's own output first: the furnace a smelt left its input in (the chore: only that one)
+    // (Track XP2: a trip's mend only near its start: a furnace farther than `nearR` is no source of it)
     furnaces: () => {
       const h = smeltControlOf(task)?.held();
-      return h ? [h] : [];
+      const me = mobility.loop.state.pos;
+      return h && (nearR === undefined || Math.hypot(h.x + 0.5 - me.x, h.z + 0.5 - me.z) <= nearR) ? [h] : [];
+    },
+    homeWalk: () => {
+      const h = task.home?.get();
+      const me = mobility.loop.state.pos;
+      return h ? Math.hypot(h.x + 0.5 - me.x, h.z + 0.5 - me.z) : undefined;
     },
     // (Track RF11: no other furnace: what lies in one the bot did not fill is never taken)
     collect: async (at) => {
@@ -686,15 +695,20 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     return !j || j.aborted !== undefined;
   };
 
-  // ---- Track XP1: the trip readiness (tasks/pve.ts tripStocks): mend the elytra's shortfall before a trip, when faster ----
-  let tripPlanned: { distance: number; until: number; points: number; line: string; minutes: number } | undefined;
-  let tripSaid: string | undefined;
-  /** The plan for a trip to `to`: walking it, or mending the elytra's shortfall first and flying (tasks/xp-plan.ts tripPlan). */
-  const planTrip = (to: Vec3 | undefined): typeof tripPlanned => {
-    if (!to || !d.settings.get('autoMend') || !d.settings.get('autoFly')) return undefined;
-    const at = mobility.loop.state.pos;
-    const distance = Math.hypot(to.x - at.x, to.z - at.z);
-    if (distance <= d.settings.get('flyMin')) return undefined;
+  // ---- Track XP1, XP2: the trip's own mend before its flight (chat/commands-fly.ts coverShort, tasks/pve.ts tripStocks) ---
+  /** A trip's mend job: the trip's sources (the planner's, near the start), to `until` uses of the elytra. */
+  const tripChore = (until: number) => ({ cap: () => MEND_SMELT_MAX, spent: () => undefined, plan: { trips: () => d.settings.get('mendTrips'), critical: () => true, near: XP_TRIP_NEAR }, until });
+  /** A trip's mend runs this many minutes at most: half again its price, MEND_TRIP_MINUTES at most. */
+  const tripMinutes = (mendS: number | undefined): number => Math.min(MEND_TRIP_MINUTES, Math.max(1, Math.ceil(((mendS ?? 60) * 1.5) / 60)));
+  /**
+   * Track XP2: what mending the elytra first takes for a trip of `distance` blocks from where the body stands: its
+   * shortfall (tasks/xp-plan.ts tripNeed), the fastest source near the start for it (XP_TRIP_NEAR), and the part the
+   * elytra flies now (wear.ts tripPart: Track FR5's flight to a stop on the way). Undefined: no mend for this trip.
+   * `asked`: the flight's own ask for the trip's uses (bds-farm: the first ask wanted 176 for 3 000 blocks, the flight
+   * with its cruise known 203, and a mend to the first stopped 11 short; the trip flew a part and walked).
+   */
+  const tripMend = (distance: number, asked?: number): TripMend | undefined => {
+    if (!d.settings.get('autoMend') || distance <= d.settings.get('flyMin')) return undefined;
     // a better elytra carried goes on first (the elytra's own step, Track K4): no mend for this one
     if (elytraControlOf(task)?.tripNeeded(distance) ?? false) return undefined;
     const k = readKit(inv, flightKitMemoryOf(task));
@@ -702,47 +716,74 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     const limit = elytraWornLimit(d.settings.get('toolWearLimit'), k);
     const cover = tripCover(k.elytraLeft, limit, distance, {}, k.elytraUnbreaking ?? 0);
     if (cover.ok) return undefined;
-    const need = tripNeed({ left: cover.left, max: elytraMax(), limit, mending: k.elytraMending === true, need: cover.need, never: cover.never });
+    const need = tripNeed({ left: cover.left, max: elytraMax(), limit, mending: k.elytraMending === true, need: Math.max(cover.need, asked ?? 0), never: cover.never });
     if (!need) return undefined;
-    const probe = new MendJob(jobDeps(undefined), 'elytra', MEND_TRIP_MINUTES, { cap: () => MEND_SMELT_MAX, spent: () => undefined, plan: { trips: () => d.settings.get('mendTrips'), critical: () => true }, until: cover.left + (need.points * USES_PER_XP) });
-    const best = probe.bestOffer(need.points);
-    const coverBlocks = Math.max(0, tripReach(Math.max(0, cover.left - limit), k.elytraUnbreaking ?? 0));
-    const plan = tripPlan({ distance, cover: Math.min(distance, coverBlocks), need, best, walkS: walkSeconds, flyS: flySeconds });
-    const said = `trip: the elytra is short by ${need.points} points for ${Math.round(distance)} blocks: ${plan.line}`;
-    if (said !== tripSaid) log.info(said); // (the readiness asks twice: once for any step, once for this one)
-    tripSaid = said;
-    if (plan.take !== 'mend') return undefined;
-    const minutes = Math.min(MEND_TRIP_MINUTES, Math.max(1, Math.ceil(((plan.mendS ?? 60) * 1.5) / 60)));
-    return { distance, until: cover.left + need.points * USES_PER_XP, points: need.points, line: plan.line, minutes };
+    const until = cover.left + need.points * USES_PER_XP;
+    const probe = new MendJob(jobDeps(undefined, XP_TRIP_NEAR), 'elytra', MEND_TRIP_MINUTES, tripChore(until));
+    const part = tripPart(k.elytraLeft, limit, distance, k.elytraUnbreaking ?? 0, d.settings.get('flyMin') + 1) ?? 0;
+    return { need, best: probe.bestOffer(need.points), until, part };
+  };
+  /** The elytra's uses now (a trip's mend: the watchdog's progress). */
+  const elytraUses = (): number | undefined => readKit(inv, flightKitMemoryOf(task)).elytraLeft;
+  /** One run of a trip's mend job, `alive` polled every 10 ticks (false: the job stops). */
+  const runTripJob = async (j: MendJob, alive: () => boolean): Promise<MendReport> => {
+    tripJob = j;
+    try {
+      const r = j.run();
+      let done = false;
+      void r.finally(() => {
+        done = true;
+      });
+      while (!done) {
+        if (!alive() && !j.aborted) j.aborted = 'stopped';
+        await mobility.loop.waitTicks(10);
+      }
+      return await r;
+    } finally {
+      if (tripJob === j) tripJob = undefined;
+    }
   };
   const tripStock: TripStock = {
     name: 'mend',
-    needed: (to) => {
-      tripPlanned = planTrip(to);
-      return tripPlanned !== undefined;
-    },
-    run: async (alive) => {
-      const t = tripPlanned;
-      tripPlanned = undefined;
-      if (!t || job || tripJob) return;
-      const j = new MendJob(jobDeps(undefined), 'elytra', t.minutes, { cap: () => MEND_SMELT_MAX, spent: () => undefined, plan: { trips: () => d.settings.get('mendTrips'), critical: () => true }, until: t.until });
-      // (the readiness runs in the trip's own process: the chore is already pre-empted)
-      tripJob = j;
-      try {
-        const r = j.run();
-        let done = false;
-        void r.finally(() => {
-          done = true;
-        });
-        while (!done) {
-          if (!alive() && !j.aborted) j.aborted = 'stopped';
-          await mobility.loop.waitTicks(10);
-        }
-        const rep = await r;
-        log.info(`trip: the mend before the flight: ${rep.line}`);
-      } finally {
-        tripJob = undefined;
+    // Track XP2: the readiness mends nothing by itself: the trip's flight weighs mending first against flying the part
+    // the elytra covers and walking (coverShort), says the choice and runs the mend as its own step (mendFor)
+    needed: () => false,
+    run: () => Promise.resolve(),
+    tripMend,
+    // Track XP2: the trip's own mend before its flight (chat/commands-fly.ts coverShort chose it): a step of the trip,
+    // TripMendProcess; the trip's stop (`alive` false) ends it
+    mendFor: async (m, alive, label) => {
+      if (job || tripJob) return { ok: false, reason: `a mend runs already (${(job ?? tripJob)!.phase})` };
+      const minutes = tripMinutes(m.best?.seconds);
+      let cur: MendJob | undefined;
+      const p = processes.add(
+        new TripMendProcess({
+          label,
+          begin: (ok) => {
+            const j = new MendJob(jobDeps(undefined, XP_TRIP_NEAR), 'elytra', minutes, tripChore(m.until));
+            cur = j;
+            return runTripJob(j, ok);
+          },
+          cancel: () => {
+            if (cur && !cur.aborted) cur.aborted = 'stopped';
+            if (pve.mover.nav.busy) pve.mover.cancel();
+            d.skills?.cancel();
+          },
+          uses: () => elytraUses() ?? 0,
+        }),
+      );
+      let ended = false;
+      void p.result.finally(() => {
+        ended = true;
+      });
+      // (polled here, in the trip's own chain: the process runs outside it)
+      while (!ended) {
+        if (!alive()) processes.stop(p, 'stopped');
+        await mobility.loop.waitTicks(10);
       }
+      const end = await p.result;
+      log.info(`trip: the mend before the flight: ${end.report?.line ?? end.reason ?? '?'}`);
+      return end;
     },
   };
   pve.addTripStock(tripStock);

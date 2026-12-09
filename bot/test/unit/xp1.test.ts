@@ -83,9 +83,11 @@ describe('Track XP1: a trip the elytra does not cover', () => {
   const flyS = (b: number): number => b / 27 + 16;
   it('mending the shortfall and flying is taken when it beats walking; the part the elytra covers is priced and said', () => {
     const best = priceOffer({ kind: 'smelt', ppm: 4.2, setupS: 15, cap: 44.8, what: 'smelting 64 raw_iron from the chests at home' }, 40);
-    const p = tripPlan({ distance: 3000, cover: 400, need, best, walkS, flyS });
+    const p = tripPlan({ distance: 3000, cover: 0, need, best, walkS, flyS });
     expect(p.take).toBe('mend');
-    expect(p.line).toMatch(/^mending the elytra first \(40 points, smelting 64 raw_iron from the chests at home: about 10 min\) and flying \(about 2 min\) beats walking \(about 13 min\); flying the 400 blocks it covers/);
+    expect(p.line).toMatch(/^mending the elytra first \(40 points, smelting 64 raw_iron from the chests at home: about 10 min\) and flying \(about 2 min\) beats walking \(about 13 min\)$/);
+    // (Track XP2: with the 400 blocks the elytra covers flown first, the part is quicker than this mend: tripPlan's part)
+    expect(tripPlan({ distance: 3000, cover: 400, need, best, walkS, flyS }).take).toBe('part');
   });
   it('walked: no source, a source that holds too few points, or a mend no quicker than the walk', () => {
     expect(tripPlan({ distance: 3000, cover: 0, need, best: undefined, walkS, flyS }).line).toBe('walking: no source of experience near');

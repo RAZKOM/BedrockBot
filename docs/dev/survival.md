@@ -63,7 +63,7 @@ then the defaults (`DEFAULT_SURVIVAL_SETTINGS` in skills/survival/index.ts):
 | `bot/src/tasks/process/mend.ts` | `chooseMendSource`, `MendJob` (`!mend`), `postCheck` (the post), `MendChore` (`autoMend`), `parseMendArgs`, `SMELT_XP`, `ORE_XP`; `mendOffers`, `planMendSource`, `planState` (the chore's and the trip's choice by time) |
 | `bot/src/tasks/xp-plan.ts` | `XP_RATE`, `XP_FISH`, `upkeepNeed`, `tripNeed`, `priceOffer`, `chooseOffer`, `tripPlan`: which source of experience, by time |
 | `bot/src/skills/fish/fisher.ts` | `findFishSpot`, `rodSlot`, `Fisher` (one cast to the reel on the wire) |
-| `bot/src/chat/commands-mend.ts` | `registerMendCommands`, `mendControlOf(task)`; `!mend`; `MEND_ORE_NEAR` 24, `WALK_TICKS` 100; the fishing step, the chore's inline ore step, the trip readiness's `mend` step |
+| `bot/src/chat/commands-mend.ts` | `registerMendCommands`, `mendControlOf(task)`; `!mend`; `MEND_ORE_NEAR` 24, `WALK_TICKS` 100; the fishing step, the chore's inline ore step, the trip's mend before its flight (`tripMend`, `mendFor`) |
 | `packs/truth/src/surv.ts` | truth commands `food`, `setfood`, `givedamaged`, `setslot`, `durability`, `unequip`, `items`, `uselog` |
 | `packs/truth/src/gaunt.ts` | truth `bed x y z direction` (both halves), `sleeping player` (`Player.isSleeping`, time of day) |
 | `docker/compose.surv.yml` | `bds-surv` |
@@ -794,15 +794,22 @@ need is met, its bound, or a step that paid nothing (that source is not chosen a
 night ends it as before. The chore's ore step (with `mendTrips`) is dug inline (`mineInline`: the nearest exposed ores,
 the piece in the hand at each break), since a `!mine` of its own would be a user process that pre-empts the chore.
 
-**A trip** (the readiness's `mend` step, tasks/process/readiness.ts `TripStock`): before a long walk that may fly,
-when the worn or carried Mending elytra does not cover the trip and no carried spare does (the elytra's own step puts
-that on), `tripPlan` compares walking the whole way (`walkSeconds`) with mending the shortfall at the best offer and
-flying (`flySeconds`); the mend runs only when it saves 30 s or more (`XP_TRIP_SAVE_S`) and the offer holds the whole
-need. The line goes to the log: `trip: the elytra is short by 40 points for 3000 blocks: mending the elytra first (40
-points, fishing at the water 6 blocks off: about 2 min) and flying (about 1 min) beats walking (about 13 min)`. The
-job stops at the uses the trip needs (`MendChoreJob.until`), not at full. Flying the part the elytra covers and walking
-the rest is priced and said (`; flying the 400 blocks it covers and walking the rest would take about 11 min`), not
-flown: no flight ends short of its goal on purpose yet.
+**A trip** (Track XP2, decision 0110, Track XP2 addendum; docs/dev/flight-kit.md "Mending first"): when the worn or carried
+Mending elytra does not cover a trip and no carried spare does (the elytra's own step puts that on), the trip's flight
+decision (chat/commands-fly.ts `coverShort`) asks `tripPlan` for the fastest of three: flying the part the elytra
+covers and walking the rest (Track FR5, priced by its real takeoff, flight and walks once the part is decided),
+mending the shortfall at the best offer near the start and flying the whole trip (`flySeconds`), and walking it all
+(`walkSeconds`). The mend wins only when it saves 30 s or more (`XP_TRIP_SAVE_S`) on the better of the other two and
+the offer holds the whole need. **Near the start**: a trip's offers are those that pay within `XP_TRIP_NEAR` (64)
+blocks of the body (`XpOffer.walk`, `nearOffers`, `MendPlan.near`): the water's stand, the ore, the home for its
+stock (a smelt or a rod at home), the bot's furnace; water far from home is searched round the body and stays a risky
+offer (`mendTrips`). The job stops at the uses the trip needs (`until`), not at full, and runs as a user process of
+its own (tasks/process/mend.ts `TripMendProcess`, the readiness stock's `mendFor`): survival pre-empts it and it runs
+again to the same `until`; the trip's stop ends it and the trip. The trip readiness's `mend` step itself mends nothing
+(its `needed` is false): the choice is said up front by the flight. The plan's line goes to the log once a trip:
+`fly: the elytra does not cover the trip to x (3000 blocks; short by 48 points): mending the elytra first (48 points,
+fishing at the water 6 blocks off: about 4 min) and flying
+(about 2 min) beats flying 1147 blocks and walking the rest (about 9 min) and walking (about 13 min)`.
 
 ### Fishing for experience
 

@@ -332,6 +332,9 @@ Unbreaking I about 13 600, II about 22 400, III about 29 400.
   the landing: enough for about 1714)` (`!goto`, `!fly`): the flight lands near a point on the straight way, then the
   walk goes on (it flies again if the elytra still has uses for more). The trip home after a respawn does not fly a
   part that leaves more than its walk limit on foot.
+- With a Mending elytra and a source of experience near (`autoMend` on), mending it first and flying the whole way may
+  be faster: `mending the elytra first (about 4 min of fishing for 96 uses), then flying the 3000 blocks: about 6 min
+  against 9 min flying 1147 and walking the rest` (docs/survival.md "Mending"). `!stop` during the mend ends the trip.
 - When the part is too short to be worth a flight (under `flyMin`):
   `walking to home (400 blocks), not flying: the elytra has 58 uses left (30 kept for the landing) and the trip of 400
   blocks needs about 43` (`!goto`, `!come`); `!fly` says `fly: the elytra has ...: not flying (walk: !goto)`. A trip no

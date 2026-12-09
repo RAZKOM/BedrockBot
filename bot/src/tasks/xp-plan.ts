@@ -13,9 +13,10 @@
 //   chooseOffer  the fastest offer worth its time: idle upkeep takes nothing under XP_WORTH_PPM (a smelt of cobblestone
 //                is not worth the walk); a source that can cost the bot (a dig away from home: `mendTrips`) only with the
 //                setting on; one that burns what the owner keeps (logs as fuel) only when the need is critical
-//   tripPlan     a trip the elytra does not cover: walk it, or mend the shortfall at the best source and fly, the faster;
-//                flying the part the elytra covers and walking the rest is priced and said, not flown (no flight ends
-//                short of its goal on purpose yet)
+//   tripPlan     a trip the elytra does not cover (Track XP2): the fastest of walking it, flying the part the elytra
+//                covers and walking the rest (Track FR5's flight to a stop on the way), and mending the shortfall at the
+//                best source near the start and flying it whole (taken only when it saves XP_TRIP_SAVE_S on the other two)
+//   tripMendLine the one line a trip says when it mends first
 import { plural } from '../chat/style.ts';
 import type { MendPiece } from '../skills/survival/mend.ts';
 import { mendQueue, pointsToMend, USES_PER_XP } from '../skills/survival/mend.ts';
@@ -70,6 +71,12 @@ export const XP_UPKEEP_SHARE = 0.75;
 export const XP_TRIP_MARGIN = 5;
 /** The least a mend before a trip must save on walking it (seconds), as the upkeep's other choices (UPKEEP.minSaveS). */
 export const XP_TRIP_SAVE_S = 30;
+/**
+ * Track XP2: a trip mends first only at a source near its start: where the source pays is at most this many blocks from
+ * the body (the bank to fish from, the ore, the home's chests and furnace). Far from home the bot does not walk home to
+ * mend and then fly from there.
+ */
+export const XP_TRIP_NEAR = 64;
 
 export type XpKind = 'furnace' | 'smelt' | 'cook' | 'mine' | 'fish' | 'night' | 'post';
 
@@ -93,6 +100,13 @@ export interface XpOffer<S = unknown> {
   /** In words: `fishing at the water 6 blocks off`, `smelting 24 raw_iron from the chests at home`. */
   what: string;
   step?: S;
+  /** Track XP2: blocks from the body to where it pays (the bank, the ore, home); undefined: where the body is. */
+  walk?: number;
+}
+
+/** Track XP2: the offers a trip may mend at: those that pay within `r` blocks of the body (XP_TRIP_NEAR). */
+export function nearOffers<S>(offers: readonly XpOffer<S>[], r: number): XpOffer<S>[] {
+  return offers.filter((o) => (o.walk ?? 0) <= r);
 }
 
 export interface XpPriced<S = unknown> extends XpOffer<S> {
@@ -189,33 +203,67 @@ export function secondsWords(s: number): string {
   return s >= 90 ? `about ${Math.round(s / 60)} min` : `about ${Math.max(1, Math.round(s))} s`;
 }
 
+/** `14 min`, `40 s` (secondsWords without its `about`). */
+function timeWords(s: number): string {
+  return secondsWords(s).replace(/^about /, '');
+}
+
 export interface TripPlan<S = unknown> {
-  take: 'walk' | 'mend';
+  /** `walk` it all; `part`: fly the part the elytra covers and walk the rest (Track FR5); `mend` first, then fly it whole. */
+  take: 'walk' | 'mend' | 'part';
   walkS: number;
   flyS: number;
   /** mend then fly: the mend's seconds (the best offer for the shortfall) and the flight's. */
   mendS?: number;
-  /** fly the part the elytra covers, walk the rest (priced, not flown). */
+  /** fly the part the elytra covers, walk the rest: its seconds and the blocks flown. */
   partS?: number;
+  partBlocks?: number;
   offer?: XpPriced<S>;
   line: string;
 }
 
 /**
- * A trip of `distance` blocks the elytra does not cover: walking it against mending the shortfall at the best offer and
- * flying (the offer must pay the whole need: a source that holds fewer points leaves the trip walked). `cover`: the
- * blocks the elytra flies now (0: none). The mend is taken only when it saves XP_TRIP_SAVE_S or more.
+ * Track XP2 (decision 0110 points 19 to 22, its addendum): a trip of `distance` blocks the elytra does not cover, the
+ * fastest of (a) flying the part it covers and walking the rest, (b) mending the shortfall at the best offer and flying
+ * it whole, (c) walking it all. (a)'s price is `part` when the part was decided (the flight to the stop and the walk
+ * after it), else an estimate from `cover`, the blocks the elytra flies now (0: no part worth a flight). The offer must
+ * pay the whole need (a source that holds fewer points is no mend), and the mend is taken only when it saves
+ * XP_TRIP_SAVE_S or more on the faster of the other two. Before Track XP2 the mend was weighed against the walk alone.
  */
-export function tripPlan<S>(i: { distance: number; cover: number; need: XpNeed; best?: XpPriced<S> | undefined; walkS: (blocks: number) => number; flyS: (blocks: number) => number }): TripPlan<S> {
+export function tripPlan<S>(i: { distance: number; cover: number; need: XpNeed; best?: XpPriced<S> | undefined; walkS: (blocks: number) => number; flyS: (blocks: number) => number; part?: { blocks: number; seconds: number } | undefined }): TripPlan<S> {
   const walkS = i.walkS(i.distance);
   const flyS = i.flyS(i.distance);
-  const partS = i.cover > 0 ? i.flyS(i.cover) + i.walkS(Math.max(0, i.distance - i.cover)) : undefined;
+  const partBlocks = i.part ? i.part.blocks : i.cover > 0 ? Math.min(i.distance, i.cover) : undefined;
+  const partS = i.part ? i.part.seconds : partBlocks !== undefined ? i.flyS(partBlocks) + i.walkS(Math.max(0, i.distance - partBlocks)) : undefined;
+  const parted = partS !== undefined && partBlocks !== undefined && partS < walkS;
+  const otherS = parted ? partS : walkS;
+  const other = parted ? `flying ${plural(Math.round(partBlocks), 'block')} and walking the rest (${secondsWords(partS)})` : `walking (${secondsWords(walkS)})`;
   const whole = i.best && i.best.points >= i.need.points ? i.best : undefined;
   const mendS = whole ? whole.seconds : undefined;
-  const part = partS !== undefined && partS < walkS ? `; flying the ${plural(Math.round(i.cover), 'block')} it covers and walking the rest would take ${secondsWords(partS)}` : '';
-  if (whole && mendS !== undefined && mendS + flyS + XP_TRIP_SAVE_S <= walkS) {
-    return { take: 'mend', walkS, flyS, mendS, ...(partS !== undefined ? { partS } : {}), offer: whole, line: `mending the elytra first (${whole.points} points, ${whole.what}: ${secondsWords(mendS)}) and flying (${secondsWords(flyS)}) beats walking (${secondsWords(walkS)})${part}` };
+  const priced = { walkS, flyS, ...(mendS !== undefined ? { mendS } : {}), ...(partS !== undefined ? { partS } : {}), ...(partBlocks !== undefined ? { partBlocks } : {}) };
+  if (whole && mendS !== undefined && mendS + flyS + XP_TRIP_SAVE_S <= otherS) {
+    return { take: 'mend', ...priced, offer: whole, line: `mending the elytra first (${whole.points} points, ${whole.what}: ${secondsWords(mendS)}) and flying (${secondsWords(flyS)}) beats ${other}${parted ? ` and walking (${secondsWords(walkS)})` : ''}` };
   }
-  const why = !i.best ? 'no source of experience near' : !whole ? `${i.best.what} holds ${i.best.points} of the ${i.need.points} points` : `mending (${secondsWords(mendS!)}) and flying (${secondsWords(flyS)}) is no quicker than walking (${secondsWords(walkS)})`;
-  return { take: 'walk', walkS, flyS, ...(mendS !== undefined ? { mendS } : {}), ...(partS !== undefined ? { partS } : {}), ...(whole ? { offer: whole } : {}), line: `walking: ${why}${part}` };
+  const why = !i.best ? 'no source of experience near' : !whole ? `${i.best.what} holds ${i.best.points} of the ${i.need.points} points` : `mending (${secondsWords(mendS!)}) and flying (${secondsWords(flyS)}) is no quicker than ${other}`;
+  if (parted) return { take: 'part', ...priced, ...(whole ? { offer: whole } : {}), line: `${other} beats walking (${secondsWords(walkS)}); not mending first: ${why}` };
+  return { take: 'walk', ...priced, ...(whole ? { offer: whole } : {}), line: `walking: ${why}` };
+}
+
+/** What an offer does, in one word for the trip's line (`fishing`, `smelting`). */
+function doing(o: Pick<XpOffer, 'kind' | 'what'>): string {
+  return o.kind === 'fish' ? 'fishing' : o.kind === 'smelt' ? 'smelting' : o.kind === 'cook' ? 'cooking' : o.kind === 'mine' ? 'mining' : o.what;
+}
+
+/**
+ * Track XP2: the one line of a trip that mends first, with the time said up front (a `mend` plan):
+ * `mending the elytra first (about 6 min of fishing for 160 uses), then flying the 3000 blocks: about 8 min against
+ * 14 min flying 733 and walking the rest` (or `against 20 min walking`).
+ */
+export function tripMendLine(p: TripPlan, distance: number): string {
+  const o = p.offer;
+  const mendS = p.mendS ?? 0;
+  const uses = o ? Math.round(o.points * USES_PER_XP) : 0;
+  const parted = p.partS !== undefined && p.partBlocks !== undefined && p.partS < p.walkS;
+  const against = parted ? `${timeWords(p.partS!)} flying ${Math.round(p.partBlocks!)} and walking the rest` : `${timeWords(p.walkS)} walking`;
+  return `mending the elytra first (${secondsWords(mendS)} of ${o ? doing(o) : 'mending'} for ${plural(uses, 'use')}), then flying the ${plural(Math.round(distance), 'block')}: ${secondsWords(mendS + p.flyS)} against ${against}`;
 }

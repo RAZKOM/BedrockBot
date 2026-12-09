@@ -446,3 +446,31 @@ Point 13 (Track RF8) left another's furnace output as the job's last source and 
 furnace the bot did not fill is never opened by `!mend` or the mend chore; the job's furnace source is the bot's own
 furnace only (the one a smelt of its left its input in). With no other source the job ends saying what it needs.
 Measured: unit rf11.test.ts W3 and rf8.test.ts W8 (fail on the base source).
+
+## Addendum (2026-12-09): mending first, the part and the walk (Track XP2)
+
+Point 22 weighed mending first only against walking the whole trip, and ran the mend silently as a readiness step.
+Since Track FR5 a trip the elytra does not cover flies the part it covers and walks the rest, which is often faster
+than either. Decided:
+
+1. **The fastest of three.** The trip's flight decision (chat/commands-fly.ts `coverShort`, the hook decision 0097
+   point 24 left) prices flying the part and walking the rest (the part decided: its takeoff, flight and walks), mending
+   first at the best source near the start and flying the whole trip, and walking it all (tasks/xp-plan.ts
+   `tripPlan`). The mend wins only when it saves `XP_TRIP_SAVE_S` (30 s) on the better of the other two and its source
+   holds the whole need. No new setting: `autoMend` turns it on and off, `mendTrips` keeps its meaning (the risky
+   sources).
+2. **Near the start only.** A trip mends at a source that pays within `XP_TRIP_NEAR` (64) blocks of the body; water
+   far from home is a risky source (`mendTrips`). A trip that starts far from any source is flown in part or walked.
+3. **Said up front, one trip.** The choice is said as the trip's first line with the times (`mending the elytra first
+   (about 4 min of fishing for 96 uses), then flying the 3000 blocks: about 6 min against 9 min flying 1147 and walking
+   the rest`). The mend is a step of the trip (`TripMendProcess`): it owns the body, survival pre-empts it and it goes
+   on, and one stop ends the mend and the trip. The readiness's `mend` step no longer mends by itself. The mend is
+   sized to the uses the whole flight will ask for at its takeoff (its cruise and a held goal counted), not to the
+   first ask's: mended to the first, the takeoff asked 27 uses more and the trip flew a part.
+4. **Who may.** `!goto` and `!fly` (a trip's own start); never the trips home (after a respawn the bot may be in
+   danger) nor `!come`, nor a `!fly` to a player. `!fly` goes ahead instead of `(walk: !goto)` when mending first wins.
+
+Measured: unit xp2.test.ts (9 cases) and fly.test.ts "Track XP2" (6 cases); on the base source 15 of them fail (the
+guard that the trips home never mend passes on both). xp1.test.ts's trip case now takes the part where it took the mend
+(the 400 blocks the elytra covers flown first beat a smelt of 10 minutes). The e2e: test/e2e/xp-sources.test.ts
+`XP_PROBE=trip` on bds-farm (see the track's commit for the runs).

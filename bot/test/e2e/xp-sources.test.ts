@@ -8,6 +8,8 @@
 //   XP_PROBE=breed   two cows: `!breed cow 1`; the points, the orbs
 //   XP_PROBE=chore   the mend chore by itself: home by a pool, a worn Mending elytra and a rod with Lure III carried,
 //                    no raw metal and no furnace; it fishes (XP_CHORE_MIN minutes at most, default 6)
+//   XP_PROBE=trip    Track XP2: `!goto` 3 000 blocks with a Mending elytra of XP_TRIP_USES uses (120) by a pool: with Lure III
+//                    it mends first and flies the whole way; with a plain rod it flies the part and walks (XP_TRIP_LURE=3,0)
 // Each case XP_N times (default 3; fishing XP_FISH_N catches, default 6). Lines to XP_OUT.
 // Env: CRAFT_BDS_HOST / CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER (craft-truth.ts), CRAFT_VERBOSE=1, XP_OUT=<file>.
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -18,7 +20,10 @@ import type { Vec3 } from '../../src/world/types.ts';
 import { lookAngles, EYE_HEIGHT } from '../../src/skills/dig/look.ts';
 import { useItemTransaction } from '../../src/skills/survival/eat.ts';
 import { xpTotal } from '../../src/tasks/mend-ledger.ts';
-import { clearArea, craftCmd, E2E, FEET_Y, prepareServer, privateArea, sleep, startCraftBot, teleport, truthLoaded, until, type CraftBot } from './craft-truth.ts';
+import { mendControlOf } from '../../src/chat/commands-mend.ts';
+import type { GlideState } from './fly-truth.ts';
+import { readKit } from '../../src/skills/fly/kit.ts';
+import { clearArea, craftCmd, E2E, FEET_Y, hdist, prepareServer, privateArea, sleep, startCraftBot, teleport, truthLoaded, until, type CraftBot } from './craft-truth.ts';
 
 const F = FEET_Y;
 const PROBE = new Set((process.env.XP_PROBE ?? '').split(',').filter((s) => s !== ''));
@@ -327,6 +332,100 @@ describe.skipIf(!E2E || PROBE.size === 0)('@bds xp sources: what each pays and h
       await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 1, pool.z1, 'air']).catch(() => undefined);
     }
   }, 900_000);
+
+  // ---- Track XP2: a trip the elytra does not cover mends first when that beats flying part of the way -------------------
+  // Home by a pool, a Mending elytra with XP_TRIP_USES (default 120) uses carried in slot 1, 64 rockets, a fishing rod;
+  // `!goto` 3 000 blocks. With Lure III the mend (about 4 min of fishing) and the whole flight beat flying the part the
+  // elytra covers and walking the rest: it says so, fishes, flies and ends at the goal. With a plain rod the mend is far
+  // slower: the part is flown (the line says the split) and the rest walked (the case ends once the walk is under way).
+  it.skipIf(!PROBE.has('trip'))('trip: !goto 3000 blocks mends first with Lure III and ends at its goal; with a plain rod it flies the part', async () => {
+    const b = bot!;
+    const pool = { x0: area.x + 3, x1: area.x + 9, z0: area.z - 3, z1: area.z + 3 };
+    const uses = Number(process.env.XP_TRIP_USES ?? 120);
+    const results: { lure: number; mendLine?: string | undefined; partLine?: string | undefined; glided: boolean; there: boolean; walking: boolean; left: number }[] = [];
+    try {
+      for (const lure of (process.env.XP_TRIP_LURE ?? '3,0').split(',').map(Number)) {
+        b.settings.set('autoMend', false);
+        await clean(b);
+        await resetXp(b);
+        await teleport(b, feet);
+        await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 1, pool.z1, 'water']);
+        b.task.home!.set({ x: area.x, y: F, z: area.z });
+        await item(b, 2, 'fishing_rod', 0, lure > 0 ? [['lure', lure]] : []);
+        await item(b, 1, 'elytra', 432 - uses, [['mending', 1]]);
+        await b.truth.ok('setslot', [b.name, 0, 'firework_rocket', 64]);
+        await until(() => (inv(b).slots[0]?.name === 'firework_rocket' && inv(b).slots[0]!.count === 64 ? true : undefined), 5000, 'the rockets');
+        b.task.pve!.hotbar.select(8);
+        b.settings.set('autoFly', true);
+        // (the trip's own mend, not the idle chore's: the chore is held off for the case)
+        const chore = mendControlOf(b.task)!.chore;
+        chore.nextTry = Infinity;
+        b.settings.set('autoMend', true);
+        await sleep(500);
+        const goal = { x: area.x + (lure > 0 ? 40 : -40), y: F, z: area.z + 3000 };
+        const from = b.said.length;
+        const logFrom = b.logs.length;
+        const w0 = await wear(b);
+        const t0 = Date.now();
+        await b.command(`!goto ${goal.x} ${goal.y} ${goal.z}`);
+        let glided = false;
+        let there = false;
+        let walking = false;
+        let ground = 0;
+        let flewAt: number | undefined;
+        let usesAtTakeoff: number | undefined;
+        const limit = lure > 0 ? 15 * 60_000 : 8 * 60_000;
+        while (Date.now() - t0 < limit && !there) {
+          const g = await b.truth.ok<GlideState>('glide', [b.name]).catch(() => undefined);
+          if (g?.isGliding && !glided) {
+            glided = true;
+            flewAt = Date.now();
+            usesAtTakeoff = readKit(inv(b)).elytraLeft;
+          }
+          const p = b.task.position();
+          there = !!p && hdist(p, { x: goal.x + 0.5, z: goal.z + 0.5 }) < 4 && b.processes.userProcesses().length === 0;
+          if (glided && g && !g.isGliding && g.isOnGround) ground++;
+          if (lure === 0 && glided && ground > 20 && b.processes.userProcesses().length > 0) {
+            walking = true;
+            break;
+          }
+          if (glided && ground > 40 && b.processes.userProcesses().length === 0 && !there) break; // the trip ended short
+          await sleep(500);
+        }
+        const p = b.task.position()!;
+        const said = b.said.slice(from);
+        const mendLine = said.find((s) => s.startsWith('mending the elytra first'));
+        const partLine = said.find((s) => /^flying \d+ of the 3000 blocks/.test(s));
+        const w1 = await wear(b);
+        const left = hdist(p, { x: goal.x + 0.5, z: goal.z + 0.5 });
+        note(`trip lure ${lure}: ${there ? 'there' : walking ? 'walking after the part' : 'NOT there'} in ${((Date.now() - t0) / 1000).toFixed(0)} s (${flewAt ? `took off after ${((flewAt - t0) / 1000).toFixed(0)} s with ${usesAtTakeoff} uses` : 'never flew'}), ${left.toFixed(0)} from the goal; elytra ${432 - (Object.values(w0.slots).find((s) => s.typeId === 'elytra')?.damage ?? w0.chest ?? 0)} -> ${readKit(inv(b)).elytraLeft} uses (server: ${432 - (Object.values(w1.slots).find((s) => s.typeId === 'elytra')?.damage ?? w1.chest ?? 0)}); said ${said.join(' | ')}`);
+        for (const l of b.logs.slice(logFrom).filter((x) => /fly: the elytra does not cover|trip: the mend|fly: the trip to|mend: /.test(x)).slice(0, 12)) note(`  log ${l.slice(0, 300)}`);
+        if (OUT) appendFileSync(OUT.replace(/(\.txt)?$/, `-trip${lure}-log.txt`), `${b.logs.slice(logFrom).join('\n')}\n`);
+        results.push({ lure, mendLine, partLine, glided, there, walking, left });
+        await b.command('!stop');
+        await sleep(2000);
+        b.settings.set('autoMend', false);
+      }
+    } finally {
+      b.settings.set('autoMend', false);
+      b.task.home!.set(undefined);
+      await teleport(b, feet).catch(() => undefined);
+      await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 1, pool.z1, 'air']).catch(() => undefined);
+    }
+    for (const r of results) {
+      expect(r.glided).toBe(true);
+      if (r.lure > 0) {
+        expect(r.mendLine).toMatch(/^mending the elytra first \(about \d+ (min|s) of fishing for \d+ uses\), then flying the 3000 blocks: about \d+ min against \d+ min flying \d+ and walking the rest$/);
+        expect(r.partLine).toBeUndefined();
+        expect(r.there).toBe(true);
+      } else {
+        expect(r.mendLine).toBeUndefined();
+        expect(r.partLine).toMatch(/^flying \d+ of the 3000 blocks to .+ and walking the rest/);
+        expect(r.walking).toBe(true);
+        expect(r.left).toBeGreaterThan(400);
+      }
+    }
+  }, 1_800_000);
 
   // ---- trading --------------------------------------------------------------------------------------------------------
   it.skipIf(!PROBE.has('trade'))('probe trade: what a trade pays and where its orbs come', async () => {
