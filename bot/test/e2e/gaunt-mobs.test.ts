@@ -8,7 +8,8 @@
 // (`gauntlet:`), and one JSON line per cell to MOBS_OUT when set.
 //
 // Kits (MOBS_KITS, default bare,live,kb2): `bare` no weapon, no armour, 8 bread; `live` the netherite set, a netherite sword,
-// a shield, 16 cooked beef, 32 cobblestone; `kb2` the live kit with Knockback II on the sword. the early-game kits
+// a shield, 16 cooked beef, 32 cobblestone; `kb2` the live kit with Knockback II on the sword; `armour` the live kit with
+// no sword (a lost or broken blade). the early-game kits
 // (16 bread each, no elytra): `none` nothing else; `stone` a stone sword, pickaxe, axe and shovel, no armour, no shield;
 // `iron` an iron sword, the iron set, a shield, a stone pickaxe and shovel. `mats` the `none` kit with 4 cobblestone,
 // 2 sticks and 4 oak planks (a stone sword and its crafting table; PveRules craftBlade).
@@ -21,7 +22,9 @@
 // shooterWay, poisonBite, witchCrowd, volley, bareArcher were added); MOBS_AB_RULE=<rule>[,<rule>...] flips them all
 // off / on between the repeats.
 // The idle night (MOBS_NIGHT=1): natural spawning and the daylight cycle on from dusk to dawn (12 000 ticks, about 10 min),
-// the bot idle in the open at its home point, each kit once.
+// the bot idle in the open at its home point, each kit once (MOBS_KITS=bare,bare,armour,armour with MOBS_AB=sealIn: the
+// setting off on the even nights, on on the odd ones). Each night's JSON line has the deaths, what killed, the damage
+// by cause and the floors' lines with their second (the seal-in: sealed, held, opened).
 // Never asserts the bars (it is the measurement); asserts only that the harness itself worked (every cell ran). About
 // 25 min a kit for the full set.
 // every run starts from rest. After a death the respawn's return home (to the run before's spot) is waited for
@@ -328,8 +331,9 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       await t.give(b.name, 'bread', 16);
       await t.give(b.name, 'shield', 1);
     } else {
+      // `armour`: the live kit with no blade (a lost or broken sword): the bare night's second arm
       if (kit === 'kb2') await t.ok('givekb', [b.name, 'netherite_sword', 2, 0]);
-      else await t.give(b.name, 'netherite_sword', 1);
+      else if (kit !== 'armour') await t.give(b.name, 'netherite_sword', 1);
       for (const piece of ['netherite_helmet', 'netherite_chestplate', 'netherite_leggings', 'netherite_boots']) await t.give(b.name, piece, 1);
       await t.give(b.name, 'cooked_beef', 16);
       await t.give(b.name, 'cobblestone', 32);
@@ -845,6 +849,10 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     const b = bot!;
     for (const [night, kit] of KITS.entries()) {
       const NIGHT_KIT = nightKit(night);
+      // MOBS_AB / MOBS_AB_RULE: off on the even nights, on on the odd ones (MOBS_KITS=bare,bare,armour,armour,...)
+      const side = AB || AB_RULE ? (night % 2 === 0 ? 'off' : 'on') : undefined;
+      if (AB) b.pve.settings.set(AB as never, side === 'on' ? 'true' : 'false');
+      if (AB_RULE) for (const k of AB_RULE.split(',')) (b.pve.rules as unknown as Record<string, boolean>)[k.trim()] = side === 'on';
       await setKit(b, kit);
       const c = await freshSpot(b);
       b.pve.setGuard({ on: true, radius: 16 });
@@ -882,7 +890,11 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       let minHealth = 20;
       // every kill's points (Track K12): the bot's log lines kept for the account
       const nightLines: string[] = [];
-      lineSink = (msg) => nightLines.push(msg);
+      const timed: string[] = []; // the floors' lines with their second in the night (sealed, held, opened; the legs)
+      lineSink = (msg) => {
+        nightLines.push(msg);
+        if (/^(floor|seal|flee|night)\b/.test(msg) && timed.length < 600) timed.push(`${r1((Date.now() - t0) / 1000)} ${msg}`);
+      };
       const acct = NIGHT_MEND ? accountNight(b, c, nightLines) : undefined;
       // the trace of each death in the night (the last 400 ticks before it and the server's hits in them)
       const ring: TraceRow[] = [];
@@ -945,9 +957,13 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         if (ACCOUNT) appendFileSync(ACCOUNT, `${JSON.stringify({ label: LABEL, night: kit, arm: NIGHT_KIT ?? 'elytra', mend: NIGHT_MEND, damage: r1(mine.reduce((s2, h) => s2 + h.damage, 0)), lowest: r1(minHealth), deaths: b.built.respawn!.deaths - deaths0, ...account })}
 `, 'utf8');
       }
-      const line = `${LABEL} night ${kit}: ${b.built.respawn!.deaths > deaths0 ? `DIED ${b.built.respawn!.deaths - deaths0}x` : 'alive'} after ${r1((Date.now() - t0) / 1000)} s, damage ${r1(mine.reduce((s, h) => s + h.damage, 0))}, lowest ${r1(minHealth)}, hits ${Object.entries(byType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, kills ${kills}, reflex ${reflexHits(b) - reflex0}, floors ${Object.entries(diffCounts(floorCounts(b), floors0)).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${friendly ? `, FRIENDLY ${friendly} (${friendlyOn})` : ''}${mendPart}`;
-      console.log(line);
-      if (OUT) appendFileSync(OUT, `${JSON.stringify({ label: LABEL, night: kit, line })}\n`, 'utf8');
+      const line = `${LABEL} night ${kit}${side ? ` [${AB ?? AB_RULE}=${side}]` : ''}:${b.built.respawn!.deaths > deaths0 ? `DIED ${b.built.respawn!.deaths - deaths0}x` : 'alive'} after ${r1((Date.now() - t0) / 1000)} s, damage ${r1(mine.reduce((s, h) => s + h.damage, 0))}, lowest ${r1(minHealth)}, hits ${Object.entries(byType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, kills ${kills}, reflex ${reflexHits(b) - reflex0}, floors ${Object.entries(diffCounts(floorCounts(b), floors0)).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${friendly ? `, FRIENDLY ${friendly} (${friendlyOn})` : ''}${mendPart}`;
+      // the floors' own lines (the seal-in: sealed, held, opened; the flight's legs) with their second, and each death's cause
+      const floorLines = timed;
+      const sealLines = floorLines.filter((l) => / (floor: (seal in|sealed in|opening|the shell)|seal: |night shell)/.test(l));
+      const sealPart = sealLines.length ? `, seal: ${sealLines.length} line(s)` : '';
+      console.log(`${line}${sealPart}`);
+      if (OUT) appendFileSync(OUT, `${JSON.stringify({ label: LABEL, night: kit, ...(side ? { ab: `${AB ?? AB_RULE}=${side}` } : {}), line: `${line}${sealPart}`, deaths: b.built.respawn!.deaths - deaths0, damage: r1(mine.reduce((s, h) => s + h.damage, 0)), lowest: r1(minHealth), byType, causes: mine.reduce<Record<string, number>>((m, h) => ((m[h.cause] = r1((m[h.cause] ?? 0) + h.damage)), m), {}), killedBy: mine.filter((h) => (h.healthAfter ?? 1) <= 0).map((h) => (h.damagerType ?? h.cause).replace('minecraft:', '')), floorLines })}\n`, 'utf8');
       b.pve.setGuard({ on: false });
       b.pve.stop();
       await b.truth.clearAround(c, 96);

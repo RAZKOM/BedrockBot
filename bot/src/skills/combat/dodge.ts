@@ -30,8 +30,16 @@ export const DODGE_BAND: Readonly<Record<ShooterKind, readonly [number, number]>
 export const DODGE_CLOSE = 6;
 /** Turn round at most this often (ticks) without a reason: keeps the bot near where it was. */
 export const DODGE_FLIP_TICKS = 60;
-/** the dodge keeps this much safe ground behind it on the way away from the shooters (an arrow's knockback). */
-export const EDGE_MARGIN = 1.3;
+/**
+ * the dodge keeps this much safe ground on each shooter's push line (the way its arrow knocks the body: from the shooter
+ * through the bot), every cell on the way. Measured on bds-gaunt (gaunt-probe `knock`): bare, an arrow moves the body 1.5
+ * to 2.1 blocks along its line in the next 20 ticks (median 1.7, standing or sprinting, from 6 to 14 out; 13 hits), the live
+ * armour 0.7 to 1.1; the most, 2.1, plus the body's half width (0.3), rounded up. 1.3 before: an arrow put a body 1 from
+ * the edge over it (an 8-block cliff, 6 health).
+ */
+export const EDGE_MARGIN = 2.5;
+/** the push line's cells are looked at this far apart, from the body out to EDGE_MARGIN. */
+const EDGE_STEP = 0.5;
 
 export interface DodgeShooter {
   pos: Vec3;
@@ -77,6 +85,41 @@ export function safeCell(grid: GridLike, x: number, y: number, z: number): boole
 function clearAlong(grid: GridLike, me: Vec3, hx: number, hz: number): boolean {
   const y = Math.floor(me.y + 1e-3);
   for (const k of [0.8, 1.6, 2.4]) if (!safeCell(grid, me.x + hx * k, y, me.z + hz * k)) return false;
+  return true;
+}
+
+/**
+ * A run by hand along (hx, hz) (the flight on foot's sprint when no plan starts, PveRules.fleeNoFall) keeps to safe
+ * cells: that heading when its next cells are safe, else the nearest of 30, 60 and 90 degrees off it either way that is;
+ * undefined when none is (the body stands). Without a map: the heading as it is.
+ */
+export function safeHeading(grid: GridLike | undefined, me: Vec3, hx: number, hz: number): { x: number; z: number } | undefined {
+  const n = Math.hypot(hx, hz);
+  if (n < 1e-9) return undefined;
+  if (!grid) return { x: hx / n, z: hz / n };
+  for (const deg of [0, 30, -30, 60, -60, 90, -90]) {
+    const r = (deg * Math.PI) / 180;
+    const x = (hx * Math.cos(r) - hz * Math.sin(r)) / n;
+    const z = (hx * Math.sin(r) + hz * Math.cos(r)) / n;
+    if (clearAlong(grid, me, x, z)) return { x, z };
+  }
+  return undefined;
+}
+
+/**
+ * An arrow's push along (ux, uz) cannot put the body somewhere unsafe: every cell on the line out to EDGE_MARGIN is a safe
+ * cell, or a wall comes first (the push ends against it). A drop, a liquid, something that hurts or a cell not known on the
+ * way: not safe.
+ */
+export function pushSafe(grid: GridLike, me: Vec3, ux: number, uz: number): boolean {
+  const y = Math.floor(me.y + 1e-3);
+  for (let k = EDGE_STEP; k <= EDGE_MARGIN + 1e-9; k += EDGE_STEP) {
+    const x = me.x + ux * k;
+    const z = me.z + uz * k;
+    const feet = grid.cls(Math.floor(x), y, Math.floor(z));
+    if (feet && feet.boxes.length > 0 && !feet.liquid && !feet.danger) return true; // a wall: the push stops there
+    if (!safeCell(grid, x, y, z)) return false;
+  }
   return true;
 }
 
@@ -143,19 +186,41 @@ export function dodgeStep(i: DodgeInput): DodgeStep | undefined {
   // arrow from 3 blocks flies 2 ticks, too short to step out of its way)
   const witch = i.shooters.some((o) => o.kind === 'witch' && Math.hypot(o.pos.x - i.me.x, o.pos.z - i.me.z) < DODGE_BAND.witch[0]);
   const [lo, hi] = DODGE_BAND[witch ? 'witch' : s.kind];
-  // an edge behind (no safe cell 1.3 out on the way away from them, the way an arrow knocks the body): drift back
-  // in, whatever the band says. On bds-gaunt the dodge stood at a plateau's edge and an arrow put it over (8 blocks, 6 health)
-  const yb = Math.floor(i.me.y + 1e-3);
-  const edgeBehind = !safeCell(i.grid, i.me.x + ux * EDGE_MARGIN, yb, i.me.z + uz * EDGE_MARGIN);
-  const out = edgeBehind ? -0.5 : witch || d < DODGE_CLOSE ? 1.5 : d < lo ? 0.6 : d > hi ? -0.3 : 0.25;
+  // an edge on a push line (no safe ground EDGE_MARGIN out the way an arrow knocks the body: from any shooter through
+  // the bot, or along the way out): drift back in, away from it, whatever the band says, and never head towards it. On
+  // bds-gaunt the dodge stood 1 from a plateau's edge and an arrow put it over (8 blocks, 6 health)
+  let ix = 0;
+  let iz = 0;
+  const lines = i.shooters.map((o) => {
+    const px = i.me.x - o.pos.x;
+    const pz = i.me.z - o.pos.z;
+    const pn = Math.max(1e-6, Math.hypot(px, pz));
+    return { x: px / pn, z: pz / pn };
+  });
+  lines.push({ x: ux, z: uz });
+  const unsafe: { x: number; z: number }[] = [];
+  for (const p of lines) {
+    if (pushSafe(i.grid, i.me, p.x, p.z)) continue;
+    unsafe.push(p);
+    ix -= p.x;
+    iz -= p.z;
+  }
+  const inN = Math.hypot(ix, iz);
+  const edgeBehind = inN > 1e-6;
+  const inx = edgeBehind ? ix / inN : 0;
+  const inz = edgeBehind ? iz / inN : 0;
+  const out = edgeBehind ? 0 : witch || d < DODGE_CLOSE ? 1.5 : d < lo ? 0.6 : d > hi ? -0.3 : 0.25;
   const heading = (dir: 1 | -1): { x: number; z: number } => {
     const tx = -uz * dir;
     const tz = ux * dir;
-    const hx = tx + out * ux;
-    const hz = tz + out * uz;
+    const hx = tx + out * ux + 0.5 * inx;
+    const hz = tz + out * uz + 0.5 * inz;
     const n = Math.hypot(hx, hz);
     return { x: hx / n, z: hz / n };
   };
+  // a heading the dodge may take: safe cells ahead, and no part of it along a push line with an edge on it (each line on
+  // its own: the sum of two can point a little towards one of them)
+  const ok = (h: { x: number; z: number }): boolean => clearAlong(i.grid!, i.me, h.x, h.z) && unsafe.every((p) => h.x * p.x + h.z * p.z <= 1e-6);
   let dir = i.dir;
   let flipped = false;
   // a turn now and then (keeps the bot near), never with a shot in the air
@@ -164,20 +229,22 @@ export function dodgeStep(i: DodgeInput): DodgeStep | undefined {
     flipped = true;
   }
   let h = heading(dir);
-  if (!clearAlong(i.grid, i.me, h.x, h.z)) {
+  if (!ok(h)) {
     const other: 1 | -1 = dir === 1 ? -1 : 1;
     const h2 = heading(other);
-    if (clearAlong(i.grid, i.me, h2.x, h2.z)) {
+    if (ok(h2)) {
       dir = other;
       flipped = !flipped;
       h = h2;
-    } else if (clearAlong(i.grid, i.me, ux, uz)) {
+    } else if (ok({ x: ux, z: uz })) {
       h = { x: ux, z: uz };
     } else {
       // at an edge on the way out (a cliff, a ledge's end, water): straight across with no drift out, this way or
       // the other, so the bot runs along the edge instead of giving the body to the ordinary flight (on bds-gaunt that
       // flight took the 8-block drop off a plateau's edge in 3 runs of 3, 6 health each)
-      const along = ([dir, other] as const).map((d) => ({ d, x: -uz * d, z: ux * d })).find((a) => clearAlong(i.grid!, i.me, a.x, a.z));
+      const along = ([dir, other] as const).map((d) => ({ d, x: -uz * d, z: ux * d })).find((a) => ok(a));
+      // (Track M12 tried straight in, away from the edge, here: the falls went from 5 runs of 20 to 1, but the body stood
+      // in the line of fire for up to 39 s and one run of 20 died to arrows: the ordinary flight it is)
       if (!along) return undefined;
       if (along.d !== dir) {
         dir = along.d;

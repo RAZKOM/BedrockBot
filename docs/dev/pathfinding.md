@@ -403,6 +403,21 @@ against 4.0 s and 2 HP at 2. It shipped off until a Realm run (it makes the bot 
 0.4 HP a fall at 2, the same with a hostile shut in 13 blocks out (`hostileFallHp` 2); 9 of 9 falls, no water landing,
 no death. So 2 is the default (decision 0070 addendum, Track F24); the e2e's `detour` case runs on the default.
 
+### A walk that takes no fall that hurts
+
+Decision 0079 addendum (Track M12). A goto with `GotoOptions.hurtFalls: false` plans with the fall rules closed, as a
+hostile within 16 closes them with `hostileFallHp` 0 (`fall/policy.ts noHurtFalls`): no budget, no clutch, no fall to
+save a walk round (`walkHp`), whatever the health. Harmless landings (3 blocks, hay, honey) stay. It does not climb to
+the level that takes the falls that hurt (`nextLevel`), never holds for a fall to open ("A fall closed for a moment":
+a hold stands the body still) and logs no "why a walk took no fall" line; with no other way it ends `unreachable`.
+It is not a second fall rule: the same policy, closed for the whole walk.
+
+Who asks for it: the flight on foot from mobs (`PveRules.fleeNoFall`, docs/dev/pve.md "The flight on foot"). Why: the
+rules close the falls only while a hostile is within 16, and a flight runs out past 16 by design; from there the walk
+had the health above `fallMargin` to spend, and on built ground round a skeleton the run took drops of 4 to 8 (1 to 5
+health) in 7 of 21 runs. Guard tests: `test/unit/skills/m12-edges.test.ts` (a 5-block strip with stairs at its far
+end: walked round by the stairs; without stairs: `unreachable`, no drop, no hold).
+
 ### Why a walk took no fall
 
 A goto whose found way is a walk round says why once (`Navigator.noteFallDetour`, `fall/explain.ts fallDetourLine`):

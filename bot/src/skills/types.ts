@@ -58,6 +58,12 @@ export interface GotoOptions {
    * tree. Default none.
    */
   maxWay?: number;
+  /**
+   * decision 0079 addendum (Track M12), docs/dev/pathfinding.md "A walk that takes no fall that hurts": `false`: this goto
+   * never takes a fall that costs health (fall/policy.ts noHurtFalls: the fall rules as a hostile near closes them), and
+   * holds for no fall to open. The flight on foot from mobs (PveRules.fleeNoFall). Default: the fall rules as they are.
+   */
+  hurtFalls?: boolean;
   /** Close doors and gates the goto opened, once through. Default false. */
   closeDoors?: boolean;
   /** close a trapdoor (hatch) the goto opened in a floor or ceiling, once the body is clear of it. Default true. */

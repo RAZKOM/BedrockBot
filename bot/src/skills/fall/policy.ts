@@ -140,6 +140,21 @@ export function fallPolicy(i: FallPolicyInputs): FallPolicy | undefined {
   };
 }
 
+/**
+ * GotoOptions.hurtFalls false (decision 0079 addendum, Track M12; docs/dev/pathfinding.md "A walk that takes no fall that
+ * hurts"): the policy such a goto plans with is the one a hostile near gives with `hostileFallHp` 0, whatever the health:
+ * no budget, no clutch, no fall to save a walk round, and nothing that passes by itself (no hold: the body would stand
+ * still). Harmless landings stay. Undefined in, undefined out (long falls off: the 3 harmless blocks).
+ */
+export function noHurtFalls(p: FallPolicy | undefined): FallPolicy | undefined {
+  if (!p) return undefined;
+  const q: FallPolicy = { ...p, hpBudget: 0, clutch: false, blocked: p.blocked ?? 'a walk that takes no fall that hurts' };
+  delete q.afterBlock;
+  delete q.hostileCap;
+  delete q.walkHp;
+  return q;
+}
+
 /** The planner's half of the clutch rule: the FallGuard will clutch a planned damage drop of `damage` HP (more than half the budget). */
 export function clutchHelps(damage: number, p: Pick<FallPolicy, 'hpBudget'>): boolean {
   return damage > Math.max(0, p.hpBudget) / 2 + 1e-9;
