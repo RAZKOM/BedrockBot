@@ -34,6 +34,7 @@ import { FOLLOW_MARGIN, GuideFollower } from './follow.ts';
 import type { BurnRange } from '../burn.ts';
 import { GUIDE_STEP, guideLength, type Guide } from './guide.ts';
 import { OPEN_POINTS, OUT_AFTER } from './match.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** The flood's reach (blocks from the start, straight) and cells. */
 export const DRAW_RADIUS = 128;
@@ -752,7 +753,7 @@ export function drawLine(grid: RouteGrid, from: Vec3, way: DrawnWay, top: number
       break;
     }
   }
-  if (open <= 0) return `the line has no ${OPEN_POINTS} blocks of open sky at its end (the exit's air is blocked within ${outMin} blocks on every heading${o.up === false ? '' : ' and straight up'})`;
+  if (open <= 0) return `the line has no ${OPEN_POINTS} blocks of open sky at its end (the exit's air is blocked within ${plural(outMin, 'block')} on every heading${o.up === false ? '' : ' and straight up'})`;
   return { points, open: open * GUIDE_STEP };
 }
 
@@ -893,7 +894,7 @@ export function rollLine(grid: RouteGrid, guide: Guide, open: number, o: { burn?
     if (before.gliding && body.pos.y > Math.floor(body.pos.y) + 0.05 && body.collidedHorizontally) return finish(false, sinceJump, `the roll meets a block ${out.at.toFixed(0)} blocks along the line`);
     if (body.gliding && out.at >= 3) room = Math.min(room, boxClear(grid, body.pos, 0).clearance);
   }
-  return finish(false, maxTicks, `the roll is not at the line's end after ${Math.round(maxTicks)} ticks`);
+  return finish(false, maxTicks, `the roll is not at the line's end after ${plural(Math.round(maxTicks), 'tick')}`);
 }
 
 /**
@@ -959,7 +960,7 @@ export function drawWays(grid: RouteGrid, from: Vec3, top: number, o: { radius?:
   const g = rememberedGrid(grid, from);
   const flood = floodOut(g, from, top, o);
   const tried: string[] = [];
-  if (!flood.ways.length) return { drafts: [], grid: g, cells: flood.cells, ways: 0, tried, why: `no way under the roof to the open sky (a flood of ${flood.cells} cells, within ${o.radius ?? DRAW_RADIUS})` };
+  if (!flood.ways.length) return { drafts: [], grid: g, cells: flood.cells, ways: 0, tried, why: `no way under the roof to the open sky (a flood of ${plural(flood.cells, 'cell')}, within ${o.radius ?? DRAW_RADIUS})` };
   const drafts: DrawnDraft[] = [];
   for (const way of flood.ways) {
     const seen: string[] = [];
@@ -967,7 +968,7 @@ export function drawWays(grid: RouteGrid, from: Vec3, top: number, o: { radius?:
     // (each berth twice: the heights kept clear of what is beside the line, and by the floor and the roof alone)
     for (const [berth, beside] of DRAW_BERTHS.flatMap((b) => [[b, true], [b, false]] as const)) {
       if (none) break;
-      const at = `the way to ${way.x - Math.floor(from.x)} ${way.y - Math.floor(from.y + 1e-6)} ${way.z - Math.floor(from.z)} from here (${way.steps} cells), a berth of ${berth}${beside ? '' : ' over the floor and under the roof'}`;
+      const at = `the way to ${way.x - Math.floor(from.x)} ${way.y - Math.floor(from.y + 1e-6)} ${way.z - Math.floor(from.z)} from here (${plural(way.steps, 'cell')}), a berth of ${berth}${beside ? '' : ' over the floor and under the roof'}`;
       const drawn = drawLine(g, from, way, top, berth, beside);
       if (typeof drawn === 'string') {
         tried.push(`${at}: ${drawn}`);

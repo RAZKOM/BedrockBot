@@ -23,6 +23,7 @@ import { glideVelocity } from '../input/physics.ts';
 import { elytraMax } from './kit.ts';
 import { APPROACH_DISTANCE, APPROACH_HEIGHT, CLIMB_RUN, DEFAULT_CLEARANCE, DEFAULT_MARGIN, flightSeconds, GLIDE_RATIO, glideMargin } from './plan.ts';
 import { FLOOR_AHEAD } from './terrain.ts';
+import { plural } from '../../chat/style.ts';
 
 export const WEAR = Object.freeze({
   /** Gliding ticks a use (the server's rule: one a second). */
@@ -288,11 +289,11 @@ export function tripCover(left: number | undefined, limit: number, distance: num
  * An Unbreaking elytra is named so (`the elytra (Unbreaking III) has ...`, `more than a new one with Unbreaking III has`).
  */
 export function tripCoverLine(c: TripCover, distance: number): string {
-  const trip = `the trip of ${Math.round(distance)} blocks needs about ${c.need}`;
+  const trip = `the trip of ${plural(Math.round(distance), 'block')} needs about ${c.need}`;
   const u = unbreakingSaid(c.unbreaking);
   const what = u ? `the elytra (${u})` : 'the elytra';
   const newOne = u ? `a new one with ${u}` : 'a new elytra';
-  return `${what} has ${c.left} uses left (${c.limit} kept for the landing) and ${trip}${c.never ? `, more than ${newOne} has (${elytraMax()}; one flies about ${c.reach} blocks)` : ''}: not flying`;
+  return `${what} has ${plural(c.left, 'use')} left (${c.limit} kept for the landing) and ${trip}${c.never ? `, more than ${newOne} has (${elytraMax()}; one flies about ${plural(c.reach, 'block')})` : ''}: not flying`;
 }
 
 /** The line is one of `tripCoverLine`'s (a flight refused for the elytra's uses: the trip goes on on foot). */

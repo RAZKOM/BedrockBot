@@ -37,6 +37,7 @@ import { boxClear, sweep, type RouteGrid } from '../route/grid.ts';
 import { FOLLOW_MARGIN, GuideFollower, type FollowBody } from './follow.ts';
 import { entrySaid, guideHead, guideLength, guideNearest, guidePoint, guideTail, type Guide } from './guide.ts';
 import type { GuideMatch } from './match.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** The hand-over window ends this far before the line's last open sky (blocks along it): a body off the line comes onto it in the open, not in the mouth. */
 export const ENTRY_WINDOW_END = 20;
@@ -294,7 +295,7 @@ export class EntryFlier {
       if (due === undefined) return { control: { yaw: out.control.yaw, pitch: this.line.guide.hop && ENTRY_SWITCH.sink && b.vel.y < -ENTRY_SINK_MAX ? Math.min(out.control.pitch, 0) : out.control.pitch }, status: 'line', at: out.at, error: out.error };
       this.keeping = true;
       this.began = `${due}, ${Math.hypot(td.x - b.pos.x, td.z - b.pos.z).toFixed(1)} from the touchdown and ${(b.pos.y - td.y).toFixed(1)} over it at ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} a tick`;
-      this.note?.(`${entrySaid(this.line.guide)}: the touchdown begins (${this.began}), ${this.lineTicks} ticks after the commit`);
+      this.note?.(`${entrySaid(this.line.guide)}: the touchdown begins (${this.began}), ${plural(this.lineTicks, 'tick')} after the commit`);
     }
     this.keepTicks++;
     // the station keeping over the touchdown (brake.ts keepLook: the look back while fast, the creep onto the point, the
@@ -527,7 +528,7 @@ export function entryVerdict(f: EntryFlight): string | undefined {
   if (f.hits) return `hits a solid ${f.hits} time${f.hits === 1 ? '' : 's'}${f.firstHit ? ` (the first at tick ${f.firstHit.tick}, ${f.firstHit.at.toFixed(0)} blocks along the line, ${offsets(f.firstHit.from)} from the goal)` : ''}`;
   if (f.wet) return 'ends in water';
   if (f.lost !== undefined) return `loses the line (${f.lost})`;
-  if (!f.landed) return `still in the air after ${f.ticks} ticks`;
+  if (!f.landed) return `still in the air after ${plural(f.ticks, 'tick')}`;
   if (f.off > ENTRY_TOUCH || Math.abs(f.dy) > ENTRY_TOUCH) return `stands ${f.off.toFixed(1)} from the touchdown${Math.abs(f.dy) > ENTRY_TOUCH ? ` and ${Math.abs(f.dy).toFixed(1)} ${f.dy > 0 ? 'over' : 'under'} it` : ''}`;
   if (f.offGoal > ENTRY_GOAL || Math.abs(f.dyGoal) > ENTRY_GOAL) return `stands ${f.offGoal.toFixed(1)} from the goal${Math.abs(f.dyGoal) > ENTRY_GOAL ? ` and ${Math.abs(f.dyGoal).toFixed(1)} ${f.dyGoal > 0 ? 'over' : 'under'} it` : ''}`;
   if (f.touch.vy < -ENTRY_TOUCH_VY) return `comes down at ${(-f.touch.vy).toFixed(2)} a tick`;
@@ -646,7 +647,7 @@ export async function proveEntry(w: EntryWorld, line: EntryLine, o: { box?: Entr
   }
   return {
     ok: true,
-    line: `clear from ${sims} entry states (up to ${box.side} beside the line, ${box.over} over and ${box.under} under it, ${box.slow} to ${box.fast} of its speed, ${box.heading} degrees off its heading, early and late${skipped ? `; ${skipped} inside the ground left out` : ''}): standing at most ${off.toFixed(1)} from the touchdown${line.goal && (line.goal.x !== line.touchdown.x || line.goal.y !== line.touchdown.y || line.goal.z !== line.touchdown.z) ? ` and ${far.toFixed(1)} from the goal` : ''}, ${roofTicks} ticks at most from the last open sky, never nearer than ${room >= 1 ? '1 or more' : room.toFixed(2)} to a block`,
+    line: `clear from ${sims} entry states (up to ${box.side} beside the line, ${box.over} over and ${box.under} under it, ${box.slow} to ${box.fast} of its speed, ${plural(box.heading, 'degree')} off its heading, early and late${skipped ? `; ${skipped} inside the ground left out` : ''}): standing at most ${off.toFixed(1)} from the touchdown${line.goal && (line.goal.x !== line.touchdown.x || line.goal.y !== line.touchdown.y || line.goal.z !== line.touchdown.z) ? ` and ${far.toFixed(1)} from the goal` : ''}, ${plural(roofTicks, 'tick')} at most from the last open sky, never nearer than ${room >= 1 ? '1 or more' : room.toFixed(2)} to a block`,
     sims,
     room,
     roofTicks,
@@ -660,7 +661,7 @@ function describeCase(c: EntryCase): string {
   if (c.side) parts.push(`${Math.abs(c.side)} ${c.side > 0 ? 'right of' : 'left of'} the line`);
   if (c.up) parts.push(`${Math.abs(c.up)} ${c.up > 0 ? 'over' : 'under'} it`);
   if (c.factor !== 1) parts.push(`${c.factor} of its speed`);
-  if (c.heading) parts.push(`${Math.abs(c.heading)} degrees ${c.heading > 0 ? 'right' : 'left'} of its heading`);
+  if (c.heading) parts.push(`${plural(Math.abs(c.heading), 'degree')} ${c.heading > 0 ? 'right' : 'left'} of its heading`);
   return parts.length ? parts.join(', ') : "the recording's own state";
 }
 

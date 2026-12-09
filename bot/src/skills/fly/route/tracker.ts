@@ -19,6 +19,7 @@ import { boxClear, sweep, type RouteGrid } from './grid.ts';
 import { crossesFloor, inBurnTail, landsOn, passes, replayBurns, stepState, sweepGridFor } from './primitives.ts';
 import { startMarginFor } from './search.ts';
 import { BURN, NO_BOOST, burnTick, cloneState, freshBurn, headingOf, hspeed, landingCells, type BoostRange, type KitBurn, type PrimitiveFamily, type RouteControl, type RouteGoal, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** Ticks of the plan ahead of the body checked against the grid every tick. */
 export const LOOKAHEAD = 20;
@@ -569,18 +570,18 @@ export class RouteTracker {
       this.burnHazard = hit;
       if (!this.o.rules?.tube) {
         this.changed = true;
-        this.o.note?.(`route: the plan's controls under a burn of ${burn} ticks hit at tick ${hit + 1} of ${states.length}: the reference stays nominal`);
+        this.o.note?.(`route: the plan's controls under a burn of ${plural(burn, 'tick')} hit at tick ${hit + 1} of ${states.length}: the reference stays nominal`);
         return;
       }
       // tube: the re-timed reference is where the body is; it is adopted, the hazard asks for a plan (tick) and the
       // horizon steers round it from the body's real state (kept nominal, the reference ran away from the body and the error
       // bail stopped the body, in the open, for a wall it was not going to hit: 5 of 5 bail-outs of a tight-107 trip)
-      this.o.note?.(`route: the plan's controls under a burn of ${burn} ticks hit at tick ${hit + 1} of ${states.length}: the reference re-timed, a plan asked`);
+      this.o.note?.(`route: the plan's controls under a burn of ${plural(burn, 'tick')} hit at tick ${hit + 1} of ${states.length}: the reference re-timed, a plan asked`);
     }
     p.states = states;
     this.changed = true; // (the corridor ahead is checked again on the new reference)
     this.stats.retimed = (this.stats.retimed ?? 0) + 1;
-    this.o.note?.(`route: the plan's reference re-timed to a burn of ${burn} ticks (fired at tick ${F}, now ${now})`);
+    this.o.note?.(`route: the plan's reference re-timed to a burn of ${plural(burn, 'tick')} (fired at tick ${F}, now ${now})`);
   }
 
   /** a rocket of the flight already burns when the tracker takes the body over: `ticks` expected left (the loop's `boostTicks`), up to BURN.max - BURN.nominal more. */
@@ -668,7 +669,7 @@ export class RouteTracker {
           goals = this.o.goals.slice(wp0);
           start = { ...f.state, rockets: Math.max(0, b.rockets - used), wp: 0 };
           this.stats.leadForecasts = (this.stats.leadForecasts ?? 0) + 1;
-          this.o.note?.(`route: the reference ${j - this.cursor} ticks ahead is within ${PLAN_CLEAR_MIN} of a solid: the plan asked from the body's forecast there`);
+          this.o.note?.(`route: the reference ${plural(j - this.cursor, 'tick')} ahead is within ${PLAN_CLEAR_MIN} of a solid: the plan asked from the body's forecast there`);
         }
       }
     }
@@ -699,7 +700,7 @@ export class RouteTracker {
       this.stats.planMs += p.ms;
       if (!p.complete) this.stats.partial++;
       this.stats.first ??= { nodes: p.nodes, expanded: p.expanded, ms: p.ms, ticks: p.ticks, rockets: p.rockets, complete: p.complete, robust: p.robust, clearance: p.clearance };
-      this.o.note?.(`route: ${why}: ${p.complete ? 'plan' : `partial plan (${p.why ?? '?'})`}${p.robust ? '' : ' (not robust)'} ${p.ticks} ticks, ${p.rockets} rockets, clearance ${p.clearance.toFixed(2)}, ${p.expanded} expanded of ${p.nodes} in ${p.ms.toFixed(0)} ms: ${p.edges.map((e) => e.name).join(' ')}`);
+      this.o.note?.(`route: ${why}: ${p.complete ? 'plan' : `partial plan (${p.why ?? '?'})`}${p.robust ? '' : ' (not robust)'} ${plural(p.ticks, 'tick')}, ${plural(p.rockets, 'rocket')}, clearance ${p.clearance.toFixed(2)}, ${p.expanded} expanded of ${p.nodes} in ${p.ms.toFixed(0)} ms: ${p.edges.map((e) => e.name).join(' ')}`);
       // a goal was passed meanwhile (the plan's goals are stale, ask again next tick), or the bail-out began; a plan asked
       // from ahead (replanLead) may start past goals the body has not reached yet
       if (asked < this.wp || (asked !== this.wp && !rl) || this.bail) return;
@@ -1273,7 +1274,7 @@ export class RouteTracker {
       const collisionAt = !tube && blockedAt >= 0 && blockedAt - i <= commit ? this.firstBlocked(i, p.states, PLAN_CLEAR_MIN) : -1;
       if (this.o.rules?.completeOnly && collisionAt >= 0 && b.gliding && commit > 0 && collisionAt - i <= commit && this.plan === p) {
         this.bail = 'brake';
-        this.o.note?.(`route: the plan is blocked ${collisionAt - i} ticks ahead (under the commit horizon of ${commit}): bailing out (the brake, then the sink to the floor)`);
+        this.o.note?.(`route: the plan is blocked ${plural(collisionAt - i, 'tick')} ahead (under the commit horizon of ${commit}): bailing out (the brake, then the sink to the floor)`);
         const c = this.bailControl(cur, now);
         this.yaw = c.yaw;
         this.lastControl = c;
@@ -1305,7 +1306,7 @@ export class RouteTracker {
         // sank into one at 0.2 a tick on a re-timed reference; the bail-out's sink looks for a dry floor instead)
         if (tube && this.forecastHit >= 0 && this.forecastHit < commit && b.gliding && this.plan === p) {
           this.bail = 'brake';
-          this.o.note?.(`route: the body's forecast on its best control collides ${this.forecastHit + 1} ticks ahead at ${this.forecastSpeed.toFixed(2)} a tick: bailing out (the brake, then the sink to the floor)`);
+          this.o.note?.(`route: the body's forecast on its best control collides ${plural(this.forecastHit + 1, 'tick')} ahead at ${this.forecastSpeed.toFixed(2)} a tick: bailing out (the brake, then the sink to the floor)`);
           const c = this.bailControl(cur, now);
           this.yaw = c.yaw;
           this.lastControl = c;
@@ -1368,7 +1369,7 @@ export class RouteTracker {
     const lost = over && (rules?.tube !== true || this.lostTicks >= LOST_TICKS);
     if (b.gliding && (planless || partialOut || lost)) {
       this.bail = 'brake';
-      this.o.note?.(`route: ${planless ? `no plan for ${this.planlessGliding} ticks in the air` : partialOut ? `${this.shortPartials} partial plans in a row under ${rules?.commitTicks} ticks` : `${error.toFixed(1)} blocks off the plan`}: bailing out (the brake, then the sink to the floor)`);
+      this.o.note?.(`route: ${planless ? `no plan for ${plural(this.planlessGliding, 'tick')} in the air` : partialOut ? `${this.shortPartials} partial plans in a row under ${rules?.commitTicks} ticks` : `${error.toFixed(1)} blocks off the plan`}: bailing out (the brake, then the sink to the floor)`);
       const c = this.bailControl(this.stateOf(b), now);
       this.yaw = c.yaw;
       this.lastControl = c;
@@ -1390,7 +1391,7 @@ export class RouteTracker {
           this.stats.uncommitted = (this.stats.uncommitted ?? 0) + 1;
           if (this.refusedFor !== flying) {
             this.refusedFor = flying;
-            this.o.note?.(`route: no rocket ${short ? `on a partial plan cleared ${left} ticks ahead (under ${rules.commitTicks})` : `at ${hspeed(b.vel).toFixed(2)} a tick (over ${rules.fireSpeedMax})`}: the glide goes on unpowered`);
+            this.o.note?.(`route: no rocket ${short ? `on a partial plan cleared ${plural(left, 'tick')} ahead (under ${rules.commitTicks})` : `at ${hspeed(b.vel).toFixed(2)} a tick (over ${rules.fireSpeedMax})`}: the glide goes on unpowered`);
           }
         }
         control = { ...control, fire: false };

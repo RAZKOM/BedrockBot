@@ -16,6 +16,7 @@
 //      changed (world/repair.ts), a goto from there arrives, or the body is moved away.
 import type { SkillResult } from '../types.ts';
 import type { Vec3 } from '../../world/types.ts';
+import { plural } from '../../chat/style.ts';
 
 export const HELD_CORRECTIONS = 20;
 export const HELD_GAP_TICKS = 60;
@@ -69,7 +70,7 @@ export class HeldRun {
   }
 
   words(t: number): string {
-    return `the server held me at ${spotWords(this.pos ?? { x: 0, y: 0, z: 0 })}: ${this.n} corrections in a row over ${((t - this.since) / 20).toFixed(0)} s with no step forward`;
+    return `the server held me at ${spotWords(this.pos ?? { x: 0, y: 0, z: 0 })}: ${plural(this.n, 'correction')} in a row over ${((t - this.since) / 20).toFixed(0)} s with no step forward`;
   }
 }
 

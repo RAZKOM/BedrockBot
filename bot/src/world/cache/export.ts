@@ -20,6 +20,7 @@
 import { writeFileSync } from 'node:fs';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { CLS_AIR, Y_NONE, type CellClass } from './types.ts';
+import { plural } from '../../chat/style.ts';
 
 export const EXTRACT_FORMAT = 'bedrockbot-cache-extract';
 export const EXTRACT_VERSION = 1;
@@ -176,7 +177,7 @@ async function main(argv: string[]): Promise<number> {
     const at = argv.indexOf(flag);
     if (at < 0) return undefined;
     const v = argv.splice(at, n + 1).slice(1).map(Number);
-    if (v.length !== n || v.some((x) => !Number.isFinite(x))) throw new Error(`${flag} takes ${n} numbers`);
+    if (v.length !== n || v.some((x) => !Number.isFinite(x))) throw new Error(`${flag} takes ${plural(n, 'number')}`);
     return v;
   };
   const outAt = argv.indexOf('--out');
@@ -198,7 +199,7 @@ async function main(argv: string[]): Promise<number> {
   const t0 = performance.now();
   const f = extractBox(cache, dim, box, tops);
   const json = JSON.stringify(f);
-  console.error(`export: box ${box.max.x - box.min.x + 1} x ${box.max.y - box.min.y + 1} x ${box.max.z - box.min.z + 1}, ${f.unknown.length} unknown chunks, ${JSON.stringify(f.counts)}, ${json.length} bytes, ${Math.round(performance.now() - t0)} ms`);
+  console.error(`export: box ${box.max.x - box.min.x + 1} x ${box.max.y - box.min.y + 1} x ${box.max.z - box.min.z + 1}, ${f.unknown.length} unknown chunks, ${JSON.stringify(f.counts)}, ${plural(json.length, 'byte')}, ${Math.round(performance.now() - t0)} ms`);
   if (out) {
     writeFileSync(out, json);
     return 0;

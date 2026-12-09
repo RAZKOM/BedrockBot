@@ -40,6 +40,7 @@ import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, 
 import { isNaturalTerrain } from '../place/scaffold.ts';
 import { fallDetourLine } from '../fall/explain.ts'; // F23: why no fall shortened a way round
 import { nearWay } from './nearway.ts';
+import { plural } from '../../chat/style.ts';
 import { HeldRun, HeldSpots, spotWords } from './held.ts'; // a walk the server holds in place
 import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 
@@ -1358,10 +1359,10 @@ export class Navigator {
           // (a refused goto after the first from its spot: the caller's loop may send many, one line said why)
           const quiet = !!report.heldRefused && (this.heldSpots.current?.refusals ?? 0) > 1;
           const line =
-            `goto ${JSON.stringify(goal)}: ${r.ok ? 'ok' : r.reason} after ${report.ticks} ticks, ${report.distance.toFixed(1)} blocks, ` +
+            `goto ${JSON.stringify(goal)}: ${r.ok ? 'ok' : r.reason} after ${plural(report.ticks, 'tick')}, ${report.distance.toFixed(1)} blocks, ` +
               `${report.plans.length} plan(s)${report.plans.some((p) => p.via === 'worker') ? ' (worker)' : ''}, ${report.segments} segment(s), ${report.corrections} correction(s), ${report.stuck} stuck, max tick ${report.maxTickMs} ms` +
-              `${report.held ? `, held ${report.held} ticks for a fall` : ''}` +
-              `${report.perchStarts ? `, ${report.perchStarts} plan(s) from a perch` : ''}${report.settleTicks ? `, ${report.settleTicks} ticks settling` : ''}` +
+              `${report.held ? `, held ${plural(report.held, 'tick')} for a fall` : ''}` +
+              `${report.perchStarts ? `, ${report.perchStarts} plan(s) from a perch` : ''}${report.settleTicks ? `, ${plural(report.settleTicks, 'tick')} settling` : ''}` +
               `${report.reached ? `, reached member ${report.reached.index}` : ''}${skipped.length ? `, skipped ${skipped.join(' ')}` : ''}${report.blacklisted?.length ? `, blacklisted ${report.blacklisted.join(' ')}` : ''}` +
               `${report.corridor ? `, corridor ${report.corridor.status ?? 'pending'} (${report.corridor.requests} request(s), ${report.corridor.passed} waypoint(s) passed, ${report.corridor.failed} failed)` : ''}`;
           if (quiet) this.log.debug(line);
@@ -1497,7 +1498,7 @@ export class Navigator {
    */
   private noPathWhy(res: PathResult): string {
     if (res.digOut) return trappedWhy(res.digOut, res.expanded); // in water, no swim exit, no step to dig
-    const why = `no path (exhaustive search, ${res.expanded} nodes expanded)`;
+    const why = `no path (exhaustive search, ${plural(res.expanded, 'node')} expanded)`;
     const s = res.path[0];
     return res.expanded <= 1 && s ? `${why}: no move from the ${explainStart(this.grid, s)}` : why;
   }
@@ -2202,7 +2203,7 @@ export class Navigator {
     a.replan = 'retry';
     a.waitUntil = a.t + 1;
     this.loop.release();
-    this.log.info(path ? `goto: the way the "why" search found breaks no rule (${path.length} nodes): planning on with the searches weighted (open walk ${a.openWalks}/${OPEN_WALKS})` : `goto: ${stuck ? 'the walk stuck' : 'the searches were cut'}: planning on with them weighted before the answer (open walk ${a.openWalks}/${OPEN_WALKS})`);
+    this.log.info(path ? `goto: the way the "why" search found breaks no rule (${plural(path.length, 'node')}): planning on with the searches weighted (open walk ${a.openWalks}/${OPEN_WALKS})` : `goto: ${stuck ? 'the walk stuck' : 'the searches were cut'}: planning on with them weighted before the answer (open walk ${a.openWalks}/${OPEN_WALKS})`);
   }
 
   /** the open way (walkOpenWay) adopted as the goto's path when the weighted search went nowhere. */
@@ -2227,7 +2228,7 @@ export class Navigator {
       this.log.info(`goto: the way the "why" search found starts away from the body; not walked`);
       return false;
     }
-    this.log.info(`goto: walking the way the "why" search found (${p.length - from} nodes)`);
+    this.log.info(`goto: walking the way the "why" search found (${plural(p.length - from, 'node')})`);
     a.path = from === 0 ? p : [{ ...p[from]!, move: 'start' }, ...p.slice(from + 1)];
     a.status = 'found';
     a.way = undefined;
@@ -2323,7 +2324,7 @@ export class Navigator {
     if (on >= 0) {
       const path = wayFrom(k.path, on);
       a.report.plans.push({ reason, tick: a.t, status: k.whole ? 'found' : 'partial', nodes: path.length, expanded: 0, ms: 0, slices: 0, way: 'on', blocks: +wayBlocks(path).toFixed(1) });
-      this.log.info(`goto: walking ${k.source === 'own' ? 'on along its way' : `the ${k.source} way`} from node ${on} of ${k.path.length - 1} (${reason}): ${path.length} nodes, ${wayBlocks(path).toFixed(1)} blocks${k.whole ? '' : ', to its end near the goal'}`);
+      this.log.info(`goto: walking ${k.source === 'own' ? 'on along its way' : `the ${k.source} way`} from node ${on} of ${k.path.length - 1} (${reason}): ${plural(path.length, 'node')}, ${wayBlocks(path).toFixed(1)} blocks${k.whole ? '' : ', to its end near the goal'}`);
       this.walkPath(a, path, k.whole ? 'found' : 'partial');
       a.way = { whole: k.whole, source: k.source };
       if (k.source !== 'own' && reason === 'start') this.startKeep(a, path[0]!, reason);
@@ -2375,7 +2376,7 @@ export class Navigator {
       return false;
     }
     const path = res.path.concat(r.way.path.slice(j + 1));
-    this.log.info(`goto: back onto its way at node ${j} by ${res.path.length} nodes (${wayBlocks(res.path).toFixed(1)} blocks): ${path.length} nodes, ${wayBlocks(path).toFixed(1)} blocks`);
+    this.log.info(`goto: back onto its way at node ${j} by ${plural(res.path.length, 'node')} (${wayBlocks(res.path).toFixed(1)} blocks): ${plural(path.length, 'node')}, ${wayBlocks(path).toFixed(1)} blocks`);
     this.walkPath(a, path, r.way.whole ? 'found' : 'partial');
     a.way = { whole: r.way.whole, source: r.way.source };
     if (r.way.source !== 'own' && search.reason === 'start') this.startKeep(a, path[0]!, search.reason);
@@ -2638,7 +2639,7 @@ export class Navigator {
     this.loop.release();
     a.why = why;
     a.report.sealed = n;
-    this.log.info(`goto: no way at all (${why}): the goal is closed off by blocks no goto digs (bedrock, lava, blocks beside water or lava, under sand or gravel, built or in the base; ${n} cells inside): no bigger search`);
+    this.log.info(`goto: no way at all (${why}): the goal is closed off by blocks no goto digs (bedrock, lava, blocks beside water or lava, under sand or gravel, built or in the base; ${plural(n, 'cell')} inside): no bigger search`);
     this.giveUp(a);
     return true;
   }
@@ -2680,10 +2681,10 @@ export class Navigator {
       a.noProgress = undefined;
       a.replan = 'retry';
       a.waitUntil = a.t + 1;
-      this.log.info(`goto: no way without a placed block (${why}): no walk, jump, drop or dig from here gets to the goal (${n} cells it could be reached from), and this goto places none: as near as a near walk gets, then the answer`);
+      this.log.info(`goto: no way without a placed block (${why}): no walk, jump, drop or dig from here gets to the goal (${plural(n, 'cell')} it could be reached from), and this goto places none: as near as a near walk gets, then the answer`);
       return true;
     }
-    this.log.info(`goto: no way without a placed block (${why}): no walk, jump, drop or dig from here gets to the goal (${n} cells it could be reached from), and this goto places none: no bigger search`);
+    this.log.info(`goto: no way without a placed block (${why}): no walk, jump, drop or dig from here gets to the goal (${plural(n, 'cell')} it could be reached from), and this goto places none: no bigger search`);
     this.giveUp(a);
     return true;
   }
@@ -2954,7 +2955,7 @@ export class Navigator {
         a.report.stuck++;
         a.report.moveTimeouts++;
         const n = a.path[passed + 1]!;
-        this.log.info(`goto: move to ${fmt(n)} (${n.move}, est ${est.toFixed(1)} ticks) timed out after ${a.t - a.passTick} ticks at ${fmt(s.pos)}`);
+        this.log.info(`goto: move to ${fmt(n)} (${n.move}, est ${est.toFixed(1)} ticks) timed out after ${plural(a.t - a.passTick, 'tick')} at ${fmt(s.pos)}`);
         a.passTick = a.t;
         a.lastProgressTick = a.t;
         this.failAndReplan(a, s, 'timeout', 'move timeout');
@@ -2968,7 +2969,7 @@ export class Navigator {
       a.lastProgressTick = a.t;
     } else if (a.t - a.lastProgressTick >= this.stuckTicks) {
       a.report.stuck++;
-      this.log.info(`goto: no progress for ${this.stuckTicks} ticks at ${fmt(s.pos)} (node ${f.index}/${f.path.length - 1})`);
+      this.log.info(`goto: no progress for ${plural(this.stuckTicks, 'tick')} at ${fmt(s.pos)} (node ${f.index}/${f.path.length - 1})`);
       a.lastProgressTick = a.t;
       if (this.failAndReplan(a, s, 'stuck', 'stuck')) return;
     }
@@ -3225,7 +3226,7 @@ export class Navigator {
         rep.ms = +c.ms.toFixed(1);
         const st = corridorState(c);
         rep.waypoints = st?.wps.length ?? 0;
-        this.log.info(`goto: corridor (${why}) ${c.status}: ${c.legs.length} leg(s), ${Math.round(c.blocks)} blocks, ${st?.wps.length ?? 0} waypoint(s), ${c.expanded} expanded, ${c.ms.toFixed(0)} ms${c.reason ? ` (${c.reason})` : ''}`);
+        this.log.info(`goto: corridor (${why}) ${c.status}: ${c.legs.length} leg(s), ${plural(Math.round(c.blocks), 'block')}, ${st?.wps.length ?? 0} waypoint(s), ${c.expanded} expanded, ${c.ms.toFixed(0)} ms${c.reason ? ` (${c.reason})` : ''}`);
         a.corridor = st;
         if (!st) return;
         // the plan under way aims at the raw goal (or an old corridor): re-plan towards the corridor
@@ -3410,7 +3411,7 @@ export class Navigator {
       // "on the ground" for a body set 0.5 over a fence's top; the Realm, 2026-11-14: a failure counted there)
       const airborne = !s.onGround || (this.lowPerch && restsOn(this.loop.world, s.pos) === false);
       if (airborne && !s.inWater && !s.inLava && a.settled < this.settleTicks) {
-        if (a.settled === 0) this.log.info(`goto: no start node at ${fmt(s.pos)} while the body is in the air: waiting for it to settle (up to ${this.settleTicks} ticks)`);
+        if (a.settled === 0) this.log.info(`goto: no start node at ${fmt(s.pos)} while the body is in the air: waiting for it to settle (up to ${plural(this.settleTicks, 'tick')})`);
         a.settled += SETTLE_STEP;
         a.report.settleTicks = a.settled;
         a.replan = reason;
@@ -3572,7 +3573,7 @@ export class Navigator {
     // one line a plan at INFO for a walk to a place (a `block` or `xz` goal: the walks a Realm series asks
     // about), with the blocks of its path; the other goals' plans (a follow, a pickup, a flee) stay at debug
     const line = this.walkGoal(a) ? this.log.info.bind(this.log) : this.log.debug.bind(this.log);
-    line(`goto: plan (${search.reason}${tag}, ${search.via}) ${res.status}, ${res.path.length} nodes, ${wayBlocks(res.path).toFixed(1)} blocks, ${res.expanded} expanded, ${res.ms.toFixed(1)} ms over ${search.slices} tick(s)${res.frontier ? ', to the frontier' : ''}${res.unknown ? ', unknown touched' : ''}${res.path.length > 1 ? `, ends ${res.path.slice(-3).map((n) => `${n.move} ${n.x} ${n.feet.toFixed(1)} ${n.z}`).join(', ')}` : ''}`); // where it ends
+    line(`goto: plan (${search.reason}${tag}, ${search.via}) ${res.status}, ${plural(res.path.length, 'node')}, ${wayBlocks(res.path).toFixed(1)} blocks, ${res.expanded} expanded, ${res.ms.toFixed(1)} ms over ${search.slices} tick(s)${res.frontier ? ', to the frontier' : ''}${res.unknown ? ', unknown touched' : ''}${res.path.length > 1 ? `, ends ${res.path.slice(-3).map((n) => `${n.move} ${n.x} ${n.feet.toFixed(1)} ${n.z}`).join(', ')}` : ''}`); // where it ends
   }
 
   /** fall/explain.ts fallDetourLine, once a goto (docs/dev/pathfinding.md "Why a walk took no fall"). */
@@ -3606,7 +3607,7 @@ export class Navigator {
         }
         if (search.short === 'walk') {
           a.shortDig = { key, r: nearWay(s0, { x: s0.x + d, y: s0.y, z: s0.z }) };
-          this.log.info(`goto: no walk to the goal ${d.toFixed(1)} blocks off within ${a.shortDig.r} blocks (${res.expanded} expanded): the short dig search (digs at ${DIG_WAY_PRICE} a block at most, the heuristic x ${SHORT_DIG_WEIGHT}, within ${a.shortDig.r} blocks)`);
+          this.log.info(`goto: no walk to the goal ${d.toFixed(1)} blocks off within ${plural(a.shortDig.r, 'block')} (${res.expanded} expanded): the short dig search (digs at ${DIG_WAY_PRICE} a block at most, the heuristic x ${SHORT_DIG_WEIGHT}, within ${plural(a.shortDig.r, 'block')})`);
         } else {
           a.shortDig = undefined;
           a.shortTried.add(key);
@@ -3623,7 +3624,7 @@ export class Navigator {
         a.report.shortDigPlans = (a.report.shortDigPlans ?? 0) + 1;
         let digs = 0;
         for (const n of res.path) digs += n.act?.dig?.length ?? 0;
-        this.log.info(`goto: the short dig search found a way (${res.path.length} nodes, ${digs} block(s) to dig, ${res.expanded} expanded)`);
+        this.log.info(`goto: the short dig search found a way (${plural(res.path.length, 'node')}, ${digs} block(s) to dig, ${res.expanded} expanded)`);
       }
     }
     // the long dig search's partial answer is walked only towards a corridor waypoint (the corridor's next
@@ -3633,7 +3634,7 @@ export class Navigator {
     // from inside the holes no stair was left (the next plans and the "why" answer: `rule place`)
     // (a near end's partial way that digs nothing is walked: it is the walk to the node nearest the goal)
     if (search.long && !flags.interim && res.status !== 'found' && res.path.length > 1 && search.wp === undefined && !(search.near && !res.path.some((p) => p.act?.dig?.length))) {
-      this.log.info(`goto: the long dig search found no whole way (a partial way of ${res.path.length} nodes, ${res.expanded} expanded): not walked`);
+      this.log.info(`goto: the long dig search found no whole way (a partial way of ${plural(res.path.length, 'node')}, ${res.expanded} expanded): not walked`);
       res = { ...res, path: res.path.slice(0, 1), reason: 'no_progress' };
     }
     // after an open way (walkOpenWay) the weighted search found nothing to walk: the open way itself
@@ -3818,11 +3819,11 @@ export class Navigator {
         a.report.longDigPlans = (a.report.longDigPlans ?? 0) + 1;
         let digs = 0;
         for (const n of res.path) digs += n.act?.dig?.length ?? 0;
-        this.log.info(`goto: the long dig search found ${res.status === 'found' ? 'a way' : 'a partial way'} (${res.path.length} nodes, ${digs} block(s) to dig, ${res.expanded} expanded)${search.wp !== undefined ? ` towards corridor waypoint ${search.wp}` : ''}`);
+        this.log.info(`goto: the long dig search found ${res.status === 'found' ? 'a way' : 'a partial way'} (${plural(res.path.length, 'node')}, ${digs} block(s) to dig, ${res.expanded} expanded)${search.wp !== undefined ? ` towards corridor waypoint ${search.wp}` : ''}`);
       }
       if (res.frontier && !flags.interim) {
         a.frontierLegs++;
-        this.log.info(`goto: no way in the loaded world: heading into the unloaded world towards the goal (frontier leg ${a.frontierLegs}/${FRONTIER_MAX_LEGS}, ${res.path.length} nodes)`);
+        this.log.info(`goto: no way in the loaded world: heading into the unloaded world towards the goal (frontier leg ${a.frontierLegs}/${FRONTIER_MAX_LEGS}, ${plural(res.path.length, 'node')})`);
       }
     }
     this.walkPath(a, res.path, search.wp !== undefined && res.status === 'found' ? 'partial' : res.status); // a reached waypoint is not the goal: the leg's end plans on
@@ -4070,7 +4071,7 @@ export class Navigator {
       a.report.overruns = (a.report.overruns ?? 0) + 1;
       const p = undug; // the cell not dug yet
       if (run.kind === 'dig' && p) a.noBreak.add(cellKey(p.x, p.y, p.z)); // like a failed dig: not planned again this goto
-      this.actionFailed(a, s, run, `overrun (${a.t - run.started} ticks, cost ${node.cost.toFixed(1)})`, 'overrun');
+      this.actionFailed(a, s, run, `overrun (${plural(a.t - run.started, 'tick')}, cost ${node.cost.toFixed(1)})`, 'overrun');
       return;
     }
     if (a.t - run.started > run.timeout) {

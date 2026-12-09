@@ -92,6 +92,7 @@ import { GuideFollower } from './learn/follow.ts';
 import { entrySaid, guideLength, guideSaid, type Guide } from './learn/guide.ts';
 import { ENTRY_JOIN, EntryFlier, entryJoin } from './learn/entry.ts';
 import { clearGround, clearOfCreepers, LAND_MOBS, touchdownThreat, type CreeperTrack, type LandMob } from './landmobs.ts';
+import { plural } from '../../chat/style.ts';
 import { descentUses, ROCKET_RISE, ROCKET_USES, useShare, UsesCount, WEAR, wornLimitAt } from './wear.ts'; // useShare
 
 /** `route`: the RouteTracker flies the last blocks onto a route landing (docs/dev/flight-routes.md "Route landings and takeoffs"). */
@@ -904,7 +905,7 @@ export class FlightBrain {
     this.goaroundY = undefined;
     this.walled = undefined;
     this.resetPlanners();
-    this.o.note?.(`way down: ${said ? `${said}: ` : ''}what stands within ${Math.round(reach)} blocks of the landing reaches ${(r.rim - t.top).toFixed(0)} over its floor: in over that (the brake over the landing's centre), then straight down onto the floor; ${(b.pos.y - t.top).toFixed(0)} over the floor now, ${hdist(b.pos, t).toFixed(0)} out`);
+    this.o.note?.(`way down: ${said ? `${said}: ` : ''}what stands within ${plural(Math.round(reach), 'block')} of the landing reaches ${(r.rim - t.top).toFixed(0)} over its floor: in over that (the brake over the landing's centre), then straight down onto the floor; ${(b.pos.y - t.top).toFixed(0)} over the floor now, ${hdist(b.pos, t).toFixed(0)} out`);
     return true;
   }
 
@@ -926,7 +927,7 @@ export class FlightBrain {
       for (let y = Math.floor(t.top) + 1; y <= Math.floor(t.top) + r.over && under === undefined; y++) if (this.o.obstacle?.(cx, y, cz)) under = y - t.top;
       return `the landing lies under a roof${under !== undefined ? ` ${under.toFixed(0)} over its floor` : ''}, the ground over it reaches ${r.over.toFixed(0)} over that floor: no flight comes down onto it${t.bearing === undefined ? ' (a landing needs the open sky over it, or a way in from the side)' : ' but along its corridor'}`;
     }
-    if (r.why === 'high') return `what stands within ${OVER.reach} blocks of the landing reaches ${r.over.toFixed(0)} over its floor: the way straight down onto it would be that long (${OVER.max} at the most)`;
+    if (r.why === 'high') return `what stands within ${plural(OVER.reach, 'block')} of the landing reaches ${r.over.toFixed(0)} over its floor: the way straight down onto it would be that long (${OVER.max} at the most)`;
     return undefined;
   }
 
@@ -1026,7 +1027,7 @@ export class FlightBrain {
     this.tracker = undefined;
     // a target that is not landable yet is held over from the cruise (no approach to it)
     if (target.hold && (this.phase === 'approach' || this.phase === 'goaround')) this.phase = 'cruise';
-    if (wasHold && !target.hold && this.holding) this.o.note?.(`holding over: the landing is confirmed after ${this.stats.holdTicks} ticks of holding`);
+    if (wasHold && !target.hold && this.holding) this.o.note?.(`holding over: the landing is confirmed after ${plural(this.stats.holdTicks, 'tick')} of holding`);
     this.holding = undefined;
     this.dive = undefined;
     if (this.phase === 'goaround') this.outbound = true;
@@ -1132,7 +1133,7 @@ export class FlightBrain {
     const dive = b.gliding && b.pos.y - g.high > WEAR.diveFrom;
     this.stats.worn = { left, said: this.usesSaid, over, limit, ...(dive ? { dive: { from: b.pos.y, pullAt: g.high + WEAR.pullOver } } : {}) };
     this.o.note?.(
-      `${this.endReason === 'elytra_worn' ? 'elytra worn' : `a landing (${this.endReason ?? '?'}) the elytra's uses no longer cover by its circle`}: ${left} uses left${this.usesSaid !== undefined && this.usesSaid !== left ? ` (the server last said ${this.usesSaid})` : ''}, ${over.toFixed(0)} over the ground: the way down needs about ${descentUses(over, b.vel, g.high - g.low, this.share)} (landing at ${limit} or fewer${left > limit ? '; a rocket now would climb past what the uses left cover' : ''})${dive ? `: a dive to ${WEAR.pullOver} over the ground round the body (y ${(g.high + WEAR.pullOver).toFixed(0)}), then the landing` : ': the landing'}`,
+      `${this.endReason === 'elytra_worn' ? 'elytra worn' : `a landing (${this.endReason ?? '?'}) the elytra's uses no longer cover by its circle`}: ${plural(left, 'use')} left${this.usesSaid !== undefined && this.usesSaid !== left ? ` (the server last said ${this.usesSaid})` : ''}, ${over.toFixed(0)} over the ground: the way down needs about ${descentUses(over, b.vel, g.high - g.low, this.share)} (landing at ${limit} or fewer${left > limit ? '; a rocket now would climb past what the uses left cover' : ''})${dive ? `: a dive to ${WEAR.pullOver} over the ground round the body (y ${(g.high + WEAR.pullOver).toFixed(0)}), then the landing` : ': the landing'}`,
     );
     if (!dive) return;
     this.wornDive = { phase: 'dive', from: b.pos.y, since: this.stats.ticks };
@@ -1160,7 +1161,7 @@ export class FlightBrain {
     if (d.phase === 'pull' && (b.vel.y > WEAR.pullEnd || this.stats.ticks - (d.pullSince ?? 0) > WEAR.pullTicks)) {
       const ticks = this.stats.ticks - d.since;
       if (this.stats.worn?.dive) Object.assign(this.stats.worn.dive, { out: b.pos.y, ticks });
-      this.o.note?.(`worn dive: from y ${d.from.toFixed(0)} to y ${b.pos.y.toFixed(0)} in ${ticks} ticks (${(ticks / WEAR.useTicks).toFixed(1)} uses), out of the pull ${(b.pos.y - g.high).toFixed(0)} over the ground round the body at ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} a tick, ${this.usesNow ?? '?'} uses left: the landing from here`);
+      this.o.note?.(`worn dive: from y ${d.from.toFixed(0)} to y ${b.pos.y.toFixed(0)} in ${plural(ticks, 'tick')} (${(ticks / WEAR.useTicks).toFixed(1)} uses), out of the pull ${(b.pos.y - g.high).toFixed(0)} over the ground round the body at ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} a tick, ${this.usesNow ?? '?'} uses left: the landing from here`);
       this.wornDive = undefined;
       this.emergency = this.emergencyTarget(b);
       this.resetPlanners();
@@ -1382,7 +1383,7 @@ export class FlightBrain {
     } else if (was === 'approach' || was === 'land' || was === 'route') {
       const c = this.lastChoice;
       when = `in the ${was === 'land' ? 'forced landing' : was === 'route' ? 'route landing' : 'approach'}${c ? ` (${c.style}, its last plan: ${c.kind})` : ''}`;
-      needed = t.cells ? `the plan needed the touchdown inside the landing's ${t.cells.size} cells` : `the plan needed the touchdown within ${(t.half + 0.5).toFixed(1)} of the centre`;
+      needed = t.cells ? `the plan needed the touchdown inside the landing's ${plural(t.cells.size, 'cell')}` : `the plan needed the touchdown within ${(t.half + 0.5).toFixed(1)} of the centre`;
     } else {
       when = `in the ${was}`;
       needed = 'the path ahead needed to be clear of it (steerClear looks 20 ticks ahead along the look, not under a body that sinks beside its heading)';
@@ -1412,14 +1413,14 @@ export class FlightBrain {
         const after = this.stats.ticks - (this.routeOutAt ?? this.stats.ticks);
         if (this.stats.routeSkyAt === undefined && (!obstacle || takeoffSky(b.pos, this.target, this.o.cruiseY, 0, (x, y, z) => obstacle(x, y, z)).ok)) {
           this.stats.routeSkyAt = this.stats.ticks;
-          this.o.note?.(`route takeoff: open sky over the body at ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${b.pos.z.toFixed(1)}, ${(b.pos.y - (this.startY ?? b.pos.y)).toFixed(0)} over the start, ${after} ticks after the exit: out; the heading turns from ${Math.round(this.heldYaw)} to the target's as the path ahead clears`);
+          this.o.note?.(`route takeoff: open sky over the body at ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${b.pos.z.toFixed(1)}, ${(b.pos.y - (this.startY ?? b.pos.y)).toFixed(0)} over the start, ${plural(after, 'tick')} after the exit: out; the heading turns from ${Math.round(this.heldYaw)} to the target's as the path ahead clears`);
         }
         if (this.stats.routeSkyAt !== undefined) {
           const want = yawTo(b.pos, this.target);
           if (Math.abs(yawDiff(this.heldYaw, want)) < 1) {
             this.curving = false;
             this.stats.routeHeadingAt = this.stats.ticks;
-            this.o.note?.(`route takeoff: the climb's heading reached the target's (${Math.round(want)}) at ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${b.pos.z.toFixed(1)}, ${(b.pos.y - (this.startY ?? b.pos.y)).toFixed(0)} over the start, ${after} ticks after the exit (it left the exit on ${Math.round(this.stats.routeExitYaw ?? want)}): the flight goes on as any other`);
+            this.o.note?.(`route takeoff: the climb's heading reached the target's (${Math.round(want)}) at ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${b.pos.z.toFixed(1)}, ${(b.pos.y - (this.startY ?? b.pos.y)).toFixed(0)} over the start, ${plural(after, 'tick')} after the exit (it left the exit on ${Math.round(this.stats.routeExitYaw ?? want)}): the flight goes on as any other`);
             return want;
           }
           const next = turnTowards(this.heldYaw, want, CURVE_STEP);
@@ -1517,7 +1518,7 @@ export class FlightBrain {
     if (b.gliding) {
       if (h >= LEDGE_SPEED) {
         this.stats.ledgeDrop = (this.startY ?? b.pos.y) - b.pos.y;
-        this.o.note?.(`ledge takeoff: gliding at ${h.toFixed(2)} blocks a tick, ${this.stats.ledgeDrop.toFixed(1)} under the edge, after ${this.ledgeWalk} ticks of walk`);
+        this.o.note?.(`ledge takeoff: gliding at ${h.toFixed(2)} blocks a tick, ${this.stats.ledgeDrop.toFixed(1)} under the edge, after ${plural(this.ledgeWalk, 'tick')} of walk`);
         this.phase = 'climb';
         return this.climb(i, ctl);
       }
@@ -1633,7 +1634,7 @@ export class FlightBrain {
       const hit = pathAhead(b, ctl.yaw, 0, 60, obstacle);
       const h = Math.hypot(b.vel.x, b.vel.z);
       this.emergencyWithin = hit !== undefined ? Math.max(6, hit * h - 2) : undefined;
-      this.o.note?.(`nothing clears the solid ahead in the ${this.phase} at ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${b.pos.z.toFixed(1)} (heading ${Math.round(ctl.yaw)}, ${h.toFixed(2)} a tick, ${hdist(b.pos, this.target).toFixed(0)} from the target${hit !== undefined ? `, the straight glide hits in ${hit} ticks` : ''}): landing on the ground before it (roof)`);
+      this.o.note?.(`nothing clears the solid ahead in the ${this.phase} at ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${b.pos.z.toFixed(1)} (heading ${Math.round(ctl.yaw)}, ${h.toFixed(2)} a tick, ${hdist(b.pos, this.target).toFixed(0)} from the target${hit !== undefined ? `, the straight glide hits in ${plural(hit, 'tick')}` : ''}): landing on the ground before it (roof)`);
       this.landNow('roof', b);
     }
     return true;
@@ -1726,7 +1727,7 @@ export class FlightBrain {
       return true;
     };
     if (pathAhead({ ...b, boostTicks: Math.max(b.boostTicks, 1) }, ctl.yaw, this.burnPitch, LOOKAHEAD_TICKS, obstacle) === undefined && (this.upSince === undefined || over())) {
-      if (this.upSince !== undefined) this.o.note?.(`route takeoff: up out of the pit: ${(b.pos.y - this.upSince.y).toFixed(0)} blocks straight up in ${this.stats.ticks - this.upSince.tick} ticks, the path ahead on heading ${Math.round(ctl.yaw)} is clear from here`);
+      if (this.upSince !== undefined) this.o.note?.(`route takeoff: up out of the pit: ${(b.pos.y - this.upSince.y).toFixed(0)} blocks straight up in ${plural(this.stats.ticks - this.upSince.tick, 'tick')}, the path ahead on heading ${Math.round(ctl.yaw)} is clear from here`);
       this.upSince = undefined;
       return false;
     }
@@ -1785,7 +1786,7 @@ export class FlightBrain {
             // 60 blocks ahead, which here is the cave's floor), and never on towards the roof waiting for a way to open
             const before = Math.max(6, hdist(b.pos, this.escape.roof) - ENTRY_ESCAPE_BEFORE);
             this.escape = undefined;
-            this.o.note?.(`learned entry: no way up and out from where it was given up (a rocket's path meets a block on each of ${looks.length} looks): landing on the nearest ground, within ${before.toFixed(0)} blocks`);
+            this.o.note?.(`learned entry: no way up and out from where it was given up (a rocket's path meets a block on each of ${plural(looks.length, 'look')}): landing on the nearest ground, within ${before.toFixed(0)} blocks`);
             this.emergencyWithin = before;
             this.landNow('roof', b);
             return this.landing() ? this.approach(i, ctl, this.aim) : { ...ctl, glide: false };
@@ -1862,7 +1863,7 @@ export class FlightBrain {
     // a route landing: the cruise goes on along the bearing to the hand-over, where the route tracker takes
     // the body from its real state; no approach of the landing families
     if (routedNear && this.target.route) {
-      this.o.note?.(`route landing: handing over to the route tracker ${d.toFixed(0)} out, ${(b.pos.y - this.target.top).toFixed(1)} over the cell at ${h.toFixed(2)} a tick${b.boostTicks > 0 ? `, a rocket burning (${b.boostTicks} ticks)` : ''} (planned in from ${Math.round(this.target.route.bearing)}: ${this.target.route.edges})`);
+      this.o.note?.(`route landing: handing over to the route tracker ${d.toFixed(0)} out, ${(b.pos.y - this.target.top).toFixed(1)} over the cell at ${h.toFixed(2)} a tick${b.boostTicks > 0 ? `, a rocket burning (${plural(b.boostTicks, 'tick')})` : ''} (planned in from ${Math.round(this.target.route.bearing)}: ${this.target.route.edges})`);
       this.phase = 'route';
       this.tracker = undefined;
       this.stats.entryAbove ??= aboveEntry;
@@ -1870,7 +1871,7 @@ export class FlightBrain {
     }
     // the approach starts at APPROACH_DISTANCE, earlier when high (the planner's dive candidates take about 2.5 blocks per block of height)
     if (!routed && !entry && d <= APPROACH_DISTANCE + Math.min(this.target.bearing !== undefined ? 8 : 40, Math.max(0, aboveEntry - 6) * 2.5)) {
-      if (this.target.bearing !== undefined) this.o.note?.(`approach along the corridor (in from ${Math.round(this.target.bearing)}) from ${Math.round(d)} blocks out, ${Math.round(aboveEntry + APPROACH_HEIGHT)} above the floor`);
+      if (this.target.bearing !== undefined) this.o.note?.(`approach along the corridor (in from ${Math.round(this.target.bearing)}) from ${plural(Math.round(d), 'block')} out, ${Math.round(aboveEntry + APPROACH_HEIGHT)} above the floor`);
       this.phase = 'approach';
       this.resetPlanners();
       this.stats.entryAbove ??= aboveEntry;
@@ -2204,16 +2205,16 @@ export class FlightBrain {
     if (!this.avoid) {
       if (terrainShort <= 0 || fl?.need === undefined) return;
       const what = fl.src === 'assumed' ? `unknown columns (assumed up to y ${Math.round(fl.top)})` : `terrain at y ${fl.top} (${fl.src})`;
-      const reason = `${what} ${Math.round(fl.at)} blocks ahead at ${fl.x} ${fl.z}`;
+      const reason = `${what} ${plural(Math.round(fl.at), 'block')} ahead at ${fl.x} ${fl.z}`;
       this.avoid = { reason, y0: b.pos.y, maxY: b.pos.y, rockets0: this.stats.rockets, clearTicks: 0 };
-      this.o.note?.(`terrain ahead: ${reason} needs y ${fl.need.toFixed(0)}, the glide would be at ${(b.pos.y + climbMomentum(b.vel.y)).toFixed(0)}: pulling up (${rockets} rockets)`);
+      this.o.note?.(`terrain ahead: ${reason} needs y ${fl.need.toFixed(0)}, the glide would be at ${(b.pos.y + climbMomentum(b.vel.y)).toFixed(0)}: pulling up (${plural(rockets, 'rocket')})`);
       return;
     }
     const a = this.avoid;
     a.maxY = Math.max(a.maxY, b.pos.y);
     a.clearTicks = terrainShort < -4 && b.boostTicks === 0 ? a.clearTicks + 1 : 0;
     if (a.clearTicks < 20) return;
-    const line = `${a.reason}: gained ${(a.maxY - a.y0).toFixed(0)} blocks (y ${a.y0.toFixed(0)} -> ${a.maxY.toFixed(0)}), ${this.stats.rockets - a.rockets0} rockets`;
+    const line = `${a.reason}: gained ${(a.maxY - a.y0).toFixed(0)} blocks (y ${a.y0.toFixed(0)} -> ${a.maxY.toFixed(0)}), ${plural(this.stats.rockets - a.rockets0, 'rocket')}`;
     this.stats.avoidances.push(line);
     this.o.note?.(`terrain cleared: ${line}`);
     this.avoid = undefined;
@@ -2234,7 +2235,7 @@ export class FlightBrain {
     if (!best) return;
     this.detour = { yaw: best.yaw, until: this.stats.ticks + DETOUR_TICKS };
     this.floorAt = -1000;
-    this.o.note?.(`terrain ahead too steep to climb in time (${this.floor ? `y ${Math.round(this.floor.top)} ${Math.round(this.floor.at)} blocks out` : '?'}): a detour heading ${Math.round(yawDiff(yawTo(b.pos, this.target), best.yaw))} degrees off the bearing for ${DETOUR_TICKS} ticks`);
+    this.o.note?.(`terrain ahead too steep to climb in time (${this.floor ? `y ${Math.round(this.floor.top)} ${plural(Math.round(this.floor.at), 'block')} out` : '?'}): a detour heading ${plural(Math.round(yawDiff(yawTo(b.pos, this.target), best.yaw)), 'degree')} off the bearing for ${DETOUR_TICKS} ticks`);
   }
 
   /** a dive descent may be looked for (flyDescent, no corridor, no hold, high enough, near enough). */
@@ -2289,7 +2290,7 @@ export class FlightBrain {
       this.dive = { p: plan.profile, phase: 'dive', from: b.pos.y, since: this.stats.ticks, aborted: false };
       this.stats.dives++;
       this.stats.descents.push(`dive ${plan.profile.divePitch}/${plan.profile.pullPitch} at ${Math.round(hdist(b.pos, this.target))} out from ${Math.round(b.pos.y - this.target.top)} above`);
-      this.o.note?.(`dive descent from ${aboveEntry.toFixed(0)} over the entry, ${hdist(b.pos, this.target).toFixed(0)} out: ${plan.why} (${plan.sims} simulations)`);
+      this.o.note?.(`dive descent from ${aboveEntry.toFixed(0)} over the entry, ${hdist(b.pos, this.target).toFixed(0)} out: ${plan.why} (${plural(plan.sims, 'simulation')})`);
       return 'dive';
     }
     if (last && !plan.wait && this.diveWhy !== plan.why) this.o.note?.(`no dive descent (${plan.why}): the descent circle`);
@@ -2315,7 +2316,7 @@ export class FlightBrain {
         this.diveBanned = true;
         return false;
       }
-      this.o.note?.(`dive descent: handed over after ${t} ticks, ${hdist(b.pos, this.target).toFixed(0)} out, ${aboveEntry.toFixed(1)} over the entry at ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} blocks a tick (from y ${dv.from.toFixed(0)})`);
+      this.o.note?.(`dive descent: handed over after ${plural(t, 'tick')}, ${hdist(b.pos, this.target).toFixed(0)} out, ${aboveEntry.toFixed(1)} over the entry at ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} blocks a tick (from y ${dv.from.toFixed(0)})`);
       this.phase = 'approach';
       this.resetPlanners();
       this.stats.entryAbove ??= aboveEntry;
@@ -2331,7 +2332,7 @@ export class FlightBrain {
       // (only the ticks until the pull-out: the profile pulls out over the ground, a held dive would not)
       const until = Math.min(DIVE_AHEAD, Math.floor((b.pos.y - dv.p.pullAt) / Math.max(1, -b.vel.y)));
       const ahead = until > 0 ? pathAhead(b, ctl.yaw, ctl.pitch, until, cells.obstacle) : undefined;
-      if (ahead !== undefined) why = `a solid ${ahead} ticks ahead`;
+      if (ahead !== undefined) why = `a solid ${plural(ahead, 'tick')} ahead`;
       else if (t > 0 && t % DIVE_RECHECK === 0) {
         const s = simulateDive(b, i.yaw, this.target, dv.p, 'dive', cells);
         if (!s.ok && s.why && !/too far|too near|over the entry|under the entry/.test(s.why)) why = s.why;
@@ -2668,7 +2669,7 @@ export class FlightBrain {
     };
     if (up < LAND_MOBS.commit && d < aim.half + 2) return once(`landing look: ${said}: too low to go round, landing (the guard has it at the touchdown)`);
     const next = this.clearLanding(b, mobs, aim);
-    if (!next) return once(`landing look: ${said}: no ground clear of the creepers known within ${LAND_MOBS.moveWithin} blocks, landing as planned`);
+    if (!next) return once(`landing look: ${said}: no ground clear of the creepers known within ${plural(LAND_MOBS.moveWithin, 'block')}, landing as planned`);
     const name = next.name ?? `${Math.floor(next.x)} ${next.top} ${Math.floor(next.z)}`;
     if (this.phase === 'land') {
       // a forced landing: no rocket is spent on it; the ground is moved while the glide still reaches it
@@ -2682,7 +2683,7 @@ export class FlightBrain {
       return undefined;
     }
     const rounds = this.stats.mobRounds ?? 0;
-    if (rounds >= LAND_MOBS.rounds || i.rockets <= 0) return once(`landing look: ${said}: ${i.rockets <= 0 ? 'no rocket to go round on' : `${rounds} rounds flown for creepers`}, landing as planned`);
+    if (rounds >= LAND_MOBS.rounds || i.rockets <= 0) return once(`landing look: ${said}: ${i.rockets <= 0 ? 'no rocket to go round on' : `${plural(rounds, 'round')} flown for creepers`}, landing as planned`);
     this.stats.mobRounds = rounds + 1;
     this.mobNote(`landing look: ${said}: the landing moved to ${name} (${hdist(next, aim).toFixed(0)} blocks on, clear of every creeper known), going round to it (round ${rounds + 1})`);
     this.switchTarget(next);
@@ -2750,9 +2751,9 @@ export class FlightBrain {
       const td = choice.touchdown;
       const why =
         td.kind !== 'landed'
-          ? `no landing plan for ${this.missingNow} ticks (best: ${choice.style} ${td.kind}, cost ${choice.cost.toFixed(0)}, ${td.off.toFixed(1)} from the centre)`
+          ? `no landing plan for ${plural(this.missingNow, 'tick')} (best: ${choice.style} ${td.kind}, cost ${choice.cost.toFixed(0)}, ${td.off.toFixed(1)} from the centre)`
           : `hard touchdown ahead (cost ${choice.cost.toFixed(0)}: vy ${td.vel.y.toFixed(2)}, h ${Math.hypot(td.vel.x, td.vel.z).toFixed(2)}, ${td.off.toFixed(1)} from the centre)`;
-      const line = `${why} at ${d.toFixed(0)} blocks out, ${(b.pos.y - aim.top).toFixed(0)} above, ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} blocks a tick${aim.walk ? `, a walk landing of ${aim.cells?.size ?? 0} cells` : `, half ${aim.half}`}`;
+      const line = `${why} at ${d.toFixed(0)} blocks out, ${(b.pos.y - aim.top).toFixed(0)} above, ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} blocks a tick${aim.walk ? `, a walk landing of ${plural(aim.cells?.size ?? 0, 'cell')}` : `, half ${aim.half}`}`;
       this.stats.goAroundReasons.push(line);
       // a plan that met a wall (or none at all) on the way to a landing with no rim: what stands between is the
       // landing's rim from here on, out to that wall. A body high enough comes in over it at once; else the go-around is
@@ -2819,7 +2820,7 @@ export class FlightBrain {
       }
       // no go-around left: land on the nearest safe ground instead and report
       this.noWay = this.whyNoWay(this.target);
-      this.o.note?.(`no go-around left (${this.stats.goArounds} flown, ${i.rockets} rockets): the nearest safe ground; ${line}${this.noWay ? `; ${this.noWay}` : ''}`);
+      this.o.note?.(`no go-around left (${this.stats.goArounds} flown, ${plural(i.rockets, 'rocket')}): the nearest safe ground; ${line}${this.noWay ? `; ${this.noWay}` : ''}`);
       this.landNow(this.stats.goArounds >= this.o.goArounds ? 'landed_off' : 'no_rockets', b);
       return this.approach(i, ctl, this.aim);
     }
@@ -2846,7 +2847,7 @@ export class FlightBrain {
     }
     const e = this.emergencyTarget(b);
     const blocks = hdist(e, t) + 3 * Math.abs(e.top - t.top) + (t.walkS ?? 0) / WALK_S_PER_BLOCK;
-    out.push({ offer: { what: `the nearest safe ground ${Math.round(hdist(e, t))} blocks from the target`, walkS: walkSeconds({ blocks, known: false }), extraS: down(e.top) } });
+    out.push({ offer: { what: `the nearest safe ground ${plural(Math.round(hdist(e, t)), 'block')} from the target`, walkS: walkSeconds({ blocks, known: false }), extraS: down(e.top) } });
     return out;
   }
 
@@ -2941,7 +2942,7 @@ export class FlightBrain {
     this.lastChoice = { pitch: out.control.pitch, cost: out.error, kind: out.status, phase: 'route', style: 'route' };
     const d = hdist(b.pos, this.target);
     if (out.status === 'failed' || this.tracker.stats.ticks > ROUTE_MAX_TICKS) {
-      const line = `the route tracker ${out.status === 'failed' ? 'found no plan' : `flew ${this.tracker.stats.ticks} ticks without a touchdown`} at ${d.toFixed(0)} blocks out, ${(b.pos.y - this.target.top).toFixed(0)} above, ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} blocks a tick (${this.tracker.stats.plans} plans, ${this.tracker.stats.partial} partial)`;
+      const line = `the route tracker ${out.status === 'failed' ? 'found no plan' : `flew ${plural(this.tracker.stats.ticks, 'tick')} without a touchdown`} at ${d.toFixed(0)} blocks out, ${(b.pos.y - this.target.top).toFixed(0)} above, ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} blocks a tick (${plural(this.tracker.stats.plans, 'plan')}, ${this.tracker.stats.partial} partial)`;
       this.stats.goAroundReasons.push(line);
       this.tracker = undefined;
       if (this.stats.goArounds < this.o.goArounds && i.rockets > 0) {
@@ -2953,7 +2954,7 @@ export class FlightBrain {
         this.resetPlanners();
         return this.goaround(i, ctl);
       }
-      this.o.note?.(`no go-around left (${this.stats.goArounds} flown, ${i.rockets} rockets): the nearest safe ground; ${line}`);
+      this.o.note?.(`no go-around left (${this.stats.goArounds} flown, ${plural(i.rockets, 'rocket')}): the nearest safe ground; ${line}`);
       this.landNow(this.stats.goArounds >= this.o.goArounds ? 'landed_off' : 'no_rockets', b);
       return this.approach(i, ctl, this.aim);
     }
@@ -2993,13 +2994,13 @@ export class FlightBrain {
       this.stats.routeTakeoffEnd = out.done ? 'out' : out.status === 'failed' ? 'no plan' : 'out of time';
       if (!out.done && rt.underRoof) {
         // a way out under a roof that lost its plan never goes on as a blind climb: down on the nearest ground
-        this.o.note?.(`route takeoff: ${this.stats.routeTakeoffEnd} after ${ticks} ticks under the roof (${this.tracker.stats.plans} plans, ${this.tracker.stats.partial} partial): no climb without a plan here, landing`);
+        this.o.note?.(`route takeoff: ${this.stats.routeTakeoffEnd} after ${plural(ticks, 'tick')} under the roof (${plural(this.tracker.stats.plans, 'plan')}, ${this.tracker.stats.partial} partial): no climb without a plan here, landing`);
         this.tracker = undefined;
         this.curving = false;
         this.landNow('roof', b);
         return this.landing() ? this.approach(i, ctl, this.aim) : { ...ctl, glide: false };
       }
-      this.o.note?.(`route takeoff: ${out.done ? 'out through the exit' : out.status === 'failed' ? 'no plan' : 'out of time'} after ${ticks} ticks, ${this.stats.routeTakeoffRockets ?? 0} rocket${this.stats.routeTakeoffRockets === 1 ? '' : 's'} (${this.tracker.stats.plans} plans, ${this.tracker.stats.partial} partial, max error ${this.tracker.stats.maxError.toFixed(2)}); the climb ${this.curving ? `keeps the exit's line until the sky is open, then turns to heading ${Math.round(yawTo(b.pos, this.target))} as the path ahead clears` : `turns to heading ${Math.round(this.climbYaw(b))}`}`);
+      this.o.note?.(`route takeoff: ${out.done ? 'out through the exit' : out.status === 'failed' ? 'no plan' : 'out of time'} after ${plural(ticks, 'tick')}, ${this.stats.routeTakeoffRockets ?? 0} rocket${this.stats.routeTakeoffRockets === 1 ? '' : 's'} (${plural(this.tracker.stats.plans, 'plan')}, ${this.tracker.stats.partial} partial, max error ${this.tracker.stats.maxError.toFixed(2)}); the climb ${this.curving ? `keeps the exit's line until the sky is open, then turns to heading ${Math.round(yawTo(b.pos, this.target))} as the path ahead clears` : `turns to heading ${Math.round(this.climbYaw(b))}`}`);
       this.tracker = undefined;
       this.phase = 'climb';
       this.routeOutAt = this.stats.ticks;
@@ -3058,7 +3059,7 @@ export class FlightBrain {
       this.follower = undefined;
       this.flier = new EntryFlier({ grid: this.o.route!.grid, line: en.line, at: out.at, committed: true, note: (m) => this.o.note?.(m) });
       this.stats.entry = { name: en.line.guide.path, said: entrySaid(en.line.guide), joins: 1, misses: 0, committedAt: this.stats.ticks };
-      this.o.note?.(`hop: ${out.at.toFixed(0)} of ${guideLength(guide.line).toFixed(0)} blocks along ${guideSaid(guide.line)} after ${f.stats.ticks} ticks, ${this.stats.routeTakeoffRockets ?? 0} rocket${this.stats.routeTakeoffRockets === 1 ? '' : 's'} (at most ${f.stats.maxError.toFixed(2)} off it, slowed ${f.stats.taps} ticks, ${Math.hypot(b.vel.x, b.vel.y, b.vel.z).toFixed(2)} a tick${b.boostTicks > 0 ? ', a rocket still burning' : ''}): the touchdown's flier has it from here`);
+      this.o.note?.(`hop: ${out.at.toFixed(0)} of ${guideLength(guide.line).toFixed(0)} blocks along ${guideSaid(guide.line)} after ${plural(f.stats.ticks, 'tick')}, ${this.stats.routeTakeoffRockets ?? 0} rocket${this.stats.routeTakeoffRockets === 1 ? '' : 's'} (at most ${f.stats.maxError.toFixed(2)} off it, slowed ${plural(f.stats.taps, 'tick')}, ${Math.hypot(b.vel.x, b.vel.y, b.vel.z).toFixed(2)} a tick${b.boostTicks > 0 ? ', a rocket still burning' : ''}): the touchdown's flier has it from here`);
       this.phase = 'entry';
       return this.entry(i, ctl);
     }
@@ -3070,14 +3071,14 @@ export class FlightBrain {
       const ok = open || (out.status === 'done' && !hop);
       this.stats.routeTakeoffEnd = ok ? 'out' : out.status === 'lost' ? 'off the line' : 'out of time';
       this.follower = undefined;
-      const flown = `${out.at.toFixed(0)} of ${guideLength(guide.line).toFixed(0)} blocks along it, at most ${f.stats.maxError.toFixed(2)} off it, steered ${f.stats.steered} ticks${f.stats.blocked ? `, ${f.stats.blocked} ticks with no clear look` : ''}`;
+      const flown = `${out.at.toFixed(0)} of ${guideLength(guide.line).toFixed(0)} blocks along it, at most ${f.stats.maxError.toFixed(2)} off it, steered ${plural(f.stats.steered, 'tick')}${f.stats.blocked ? `, ${plural(f.stats.blocked, 'tick')} with no clear look` : ''}`;
       if (!ok) {
-        this.o.note?.(`route takeoff: ${guideSaid(guide.line)} lost after ${ticks} ticks (${out.why ?? 'out of time'}; ${flown}): no climb without the line here, landing`);
+        this.o.note?.(`route takeoff: ${guideSaid(guide.line)} lost after ${plural(ticks, 'tick')} (${out.why ?? 'out of time'}; ${flown}): no climb without the line here, landing`);
         this.curving = false;
         this.landNow('roof', b);
         return this.landing() ? this.approach(i, ctl, this.aim) : { ...ctl, glide: false };
       }
-      this.o.note?.(`route takeoff: out along ${guideSaid(guide.line)} after ${ticks} ticks, ${this.stats.routeTakeoffRockets ?? 0} rocket${this.stats.routeTakeoffRockets === 1 ? '' : 's'} (${open ? 'open sky over the body' : "the line's end"}, ${flown}); the climb ${this.curving ? `keeps this line until the sky is open, then turns to heading ${Math.round(yawTo(b.pos, this.target))} as the path ahead clears` : `turns to heading ${Math.round(this.climbYaw(b))}`}`);
+      this.o.note?.(`route takeoff: out along ${guideSaid(guide.line)} after ${plural(ticks, 'tick')}, ${this.stats.routeTakeoffRockets ?? 0} rocket${this.stats.routeTakeoffRockets === 1 ? '' : 's'} (${open ? 'open sky over the body' : "the line's end"}, ${flown}); the climb ${this.curving ? `keeps this line until the sky is open, then turns to heading ${Math.round(yawTo(b.pos, this.target))} as the path ahead clears` : `turns to heading ${Math.round(this.climbYaw(b))}`}`);
       this.phase = 'climb';
       this.routeOutAt = this.stats.ticks;
       ctl.glide = b.gliding || !b.onGround;
@@ -3137,7 +3138,7 @@ export class FlightBrain {
     }
     const late = f.committed && f.lineTicks + f.keepTicks > ENTRY_MAX_TICKS;
     if (out.status === 'lost' || late) {
-      const why = late ? `${f.lineTicks + f.keepTicks} ticks after the commit and not standing` : (out.why ?? 'lost');
+      const why = late ? `${plural(f.lineTicks + f.keepTicks, 'tick')} after the commit and not standing` : (out.why ?? 'lost');
       Object.assign(st, { end: 'lost', why, maxError: f.follower.stats.maxError, taps: f.follower.stats.taps });
       this.o.note?.(`${entrySaid(en.line.guide)}: the line ${en.line.guide.path} lost ${out.at.toFixed(0)} of ${guideLength(en.line.guide).toFixed(0)} blocks along it (${why}; at most ${f.follower.stats.maxError.toFixed(2)} off it): no glide without the line under a roof, landing`);
       this.flier = undefined;
@@ -3332,7 +3333,7 @@ export class FlightBrain {
     const roofTicks = f.roofAt !== undefined ? f.ticks - f.roofAt : undefined;
     Object.assign(st, { end: f.committed ? 'landed' : 'lost', ticks, ...(roofTicks !== undefined ? { roofTicks } : {}), maxError: f.follower.stats.maxError, taps: f.follower.stats.taps });
     const g = en.goal;
-    this.o.note?.(`${entrySaid(en.line.guide)}: standing ${Math.hypot(b.pos.x - g.x, b.pos.z - g.z).toFixed(1)} from the goal${Math.abs(b.pos.y - g.top) > 0.01 ? ` (${Math.abs(b.pos.y - g.top).toFixed(1)} ${b.pos.y > g.top ? 'over' : 'under'} it)` : ''} along ${en.line.guide.path}: ${f.committed ? `${ticks} ticks after the commit${roofTicks !== undefined ? `, ${roofTicks} from the line's last open sky` : ''} (${f.keepTicks} of them the touchdown)` : 'down before the commit'}, at most ${f.follower.stats.maxError.toFixed(2)} off the line, slowed ${f.follower.stats.taps} ticks`);
+    this.o.note?.(`${entrySaid(en.line.guide)}: standing ${Math.hypot(b.pos.x - g.x, b.pos.z - g.z).toFixed(1)} from the goal${Math.abs(b.pos.y - g.top) > 0.01 ? ` (${Math.abs(b.pos.y - g.top).toFixed(1)} ${b.pos.y > g.top ? 'over' : 'under'} it)` : ''} along ${en.line.guide.path}: ${f.committed ? `${plural(ticks, 'tick')} after the commit${roofTicks !== undefined ? `, ${roofTicks} from the line's last open sky` : ''} (${f.keepTicks} of them the touchdown)` : 'down before the commit'}, at most ${f.follower.stats.maxError.toFixed(2)} off the line, slowed ${plural(f.follower.stats.taps, 'tick')}`);
   }
 
   /**

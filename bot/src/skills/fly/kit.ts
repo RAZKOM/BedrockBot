@@ -10,6 +10,7 @@ import { DEFAULT_MEND_AT, durabilityLeft, hasMending, maxDurability, mendReserve
 import { isShulkerBox, shulkerContents, shulkerSlotsUsed } from '../container/chest.ts';
 import { renewalsWord } from '../items/anvil.ts';
 import type { ItemStack } from '../../world/types.ts';
+import { plural } from '../../chat/style.ts';
 
 export const ROCKET = 'firework_rocket';
 export const ELYTRA = 'elytra';
@@ -160,7 +161,7 @@ export function elytraMax(): number {
 
 /** `elytra worn: 25 uses left; I will not fly until it is mended or replaced` */
 export function elytraWornLine(left: number, mending = false): string {
-  return mending ? `elytra set aside to be mended: ${left} uses left (it has Mending: !mend); I will not fly it until then` : `elytra worn: ${left} uses left; I will not fly until it is mended or replaced`;
+  return mending ? `elytra set aside to be mended: ${plural(left, 'use')} left (it has Mending: !mend); I will not fly it until then` : `elytra worn: ${plural(left, 'use')} left; I will not fly until it is mended or replaced`;
 }
 
 /** `fireworks low: 9 rockets left and the box is empty; give me more (drop them or !bring fireworks_rocket 64)` */
@@ -229,7 +230,7 @@ export function rocketsAtHand(kit: Pick<FlightKit, 'rockets' | 'boxRockets'>, ot
 
 /** `14 rockets at hand (loose, in the boxes) and the flight of 600 blocks needs about 16` (a walk's reason). */
 export function rocketsShortLine(have: number, need: number, distance: number): string {
-  return `${have} rocket${have === 1 ? '' : 's'} at hand (loose, in the boxes) and the flight of ${Math.round(distance)} blocks needs about ${need}`;
+  return `${have} rocket${have === 1 ? '' : 's'} at hand (loose, in the boxes) and the flight of ${plural(Math.round(distance), 'block')} needs about ${need}`;
 }
 
 /**

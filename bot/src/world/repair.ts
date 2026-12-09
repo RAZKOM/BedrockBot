@@ -17,6 +17,7 @@
 import { silentLogger, type Logger } from '../log.ts';
 import type { ChunkStore, Column } from './chunks.ts';
 import type { Correction, Vec3 } from './types.ts';
+import { plural } from '../chat/style.ts';
 
 /** corrections in a row at about one spot before the blocks round the body are asked for again. */
 export const REPAIR_RUN = 4;
@@ -114,7 +115,7 @@ export class BlockRepair {
     const run = this.run!;
     if (run.n < REPAIR_RUN) return;
     // one ask a run: a run that goes on after its answer asks again only once its spot may be asked again
-    if (this.ask(c.pos, `the server put me back at ${fmtPos(c.pos)} ${run.n} times in a row`)) {
+    if (this.ask(c.pos, `the server put me back at ${fmtPos(c.pos)} ${plural(run.n, 'time')} in a row`)) {
       this.stats.runs++;
       run.n = 0;
     }
@@ -201,7 +202,7 @@ export class BlockRepair {
     } else if (changed > 0) {
       this.stats.changed++;
       this.quiet = undefined;
-      this.log.info(`${head}: ${changed} block${changed === 1 ? ' was' : 's were'} not what I had (${named.join('; ')}${changed > named.length ? '; ...' : ''})${answered < p.asked ? `; ${p.asked - answered} of ${p.asked} parts did not come` : ''}`);
+      this.log.info(`${head}: ${changed} block${changed === 1 ? ' was' : 's were'} not what I had (${named.join('; ')}${changed > named.length ? '; ...' : ''})${answered < p.asked ? `; ${p.asked - answered} of ${plural(p.asked, 'part')} did not come` : ''}`);
     } else {
       this.stats.matched++;
       this.quiet = { at: p.at, until: this.now() + REPAIR_QUIET_MS };

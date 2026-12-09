@@ -23,6 +23,7 @@ import { assumedTop, type TerrainQuery } from './terrain.ts';
 import type { TakeoffRoute } from './route/takeoff.ts';
 import { routeClock } from './route/types.ts';
 import { BURN_PLAIN, proofBurns, proofDuds, proofMixes, searchProofBurns } from './burn.ts';
+import { plural } from '../../chat/style.ts';
 
 /** The ledge's fall corridor: no solid at the body's height (feet .. head + 1) this many blocks out along the heading, a block either side. */
 export const LEDGE_CORRIDOR = 10;
@@ -185,7 +186,7 @@ export function findLedges(q: CellQuery, from: Vec3, bearing: number, o: { minDr
     }
   }
   out.sort((a, b) => a.score - b.score);
-  const why = out.length ? undefined : !edges ? `no edge on the ${plat.size}-cell platform` : `${edges} edges: ${shallow} with less than ${minDrop} blocks of drop, ${blocked} with a wall or overhang in the fall corridor`;
+  const why = out.length ? undefined : !edges ? `no edge on the ${plat.size}-cell platform` : `${plural(edges, 'edge')}: ${shallow} with less than ${plural(minDrop, 'block')} of drop, ${blocked} with a wall or overhang in the fall corridor`;
   return { ledges: out.map(({ score: _s, ...l }) => l), cells: plat.size, why };
 }
 
@@ -443,9 +444,9 @@ export function landedOn(target: LandingTarget, r: SimResult): boolean {
 /** Why a simulated flight is not a landing on the target (for the log and the owner). */
 export function simWhy(target: LandingTarget, r: SimResult): string {
   const e = r.end;
-  if (r.hits > 0) return `hits a wall or ceiling ${r.hits} times`;
+  if (r.hits > 0) return `hits a wall or ceiling ${plural(r.hits, 'time')}`;
   if (r.wet) return 'ends in water';
-  if (!e) return r.ticks >= SIM_MAX_TICKS ? `still flying after ${r.ticks} ticks` : `stopped in ${r.phase} (unknown world)`;
+  if (!e) return r.ticks >= SIM_MAX_TICKS ? `still flying after ${plural(r.ticks, 'tick')}` : `stopped in ${r.phase} (unknown world)`;
   const off = hdist(e.landedAt, target);
   if (!e.ok && e.reason !== 'landed_off') return `${e.reason === 'no_rockets' ? 'short of the landing (it needs a rocket)' : e.reason}: down at ${Math.floor(e.landedAt.x)} ${Math.floor(e.landedAt.y)} ${Math.floor(e.landedAt.z)}, ${off.toFixed(0)} blocks from it`;
   return `down ${off.toFixed(0)} blocks from the landing at y ${e.landedAt.y.toFixed(0)}`;
@@ -492,11 +493,11 @@ export async function ledgeTakeoff(
     const ok = sim.hits === 0 && !sim.wet && (sim.end ? landedOn(target, sim) : sim.phase !== 'land' && sim.phase !== 'takeoff');
     if (ok) {
       tried.push(`${at}: clear${sim.stats.ledgeDrop !== undefined ? ` (gliding ${sim.stats.ledgeDrop.toFixed(1)} under the edge)` : ''}`);
-      return { ledge, line: `${found.ledges.length} ledges on ${found.cells} cells: ${tried.join('; ')}` };
+      return { ledge, line: `${plural(found.ledges.length, 'ledge')} on ${plural(found.cells, 'cell')}: ${tried.join('; ')}` };
     }
-    tried.push(`${at}: ${sim.end ? simWhy(target, sim) : sim.hits ? `hits a solid ${sim.hits} times` : sim.wet ? 'ends in water' : `${sim.phase} after ${sim.ticks} ticks`}`);
+    tried.push(`${at}: ${sim.end ? simWhy(target, sim) : sim.hits ? `hits a solid ${plural(sim.hits, 'time')}` : sim.wet ? 'ends in water' : `${sim.phase} after ${plural(sim.ticks, 'tick')}`}`);
   }
-  return { ledge: undefined, line: `${found.ledges.length} ledges on ${found.cells} cells, none clear: ${tried.join('; ')}` };
+  return { ledge: undefined, line: `${plural(found.ledges.length, 'ledge')} on ${plural(found.cells, 'cell')}, none clear: ${tried.join('; ')}` };
 }
 
 /**
@@ -525,7 +526,7 @@ export async function jumpTakeoff(
       return { yaw, line: tried.join('; ') };
     }
     if (ok) steered ??= yaw;
-    tried.push(`heading ${Math.round(yaw)}: ${ok ? `clear only by steering ${sim.stats.steered} ticks` : sim.unknownHits ? `the climbing turn enters terrain not loaded (${sim.unknownHits} ticks)` : sim.hits ? `hits a solid ${sim.hits} times` : sim.end ? simWhy(target, sim) : `${sim.phase} after ${sim.ticks} ticks`}`);
+    tried.push(`heading ${Math.round(yaw)}: ${ok ? `clear only by steering ${plural(sim.stats.steered, 'tick')}` : sim.unknownHits ? `the climbing turn enters terrain not loaded (${plural(sim.unknownHits, 'tick')})` : sim.hits ? `hits a solid ${plural(sim.hits, 'time')}` : sim.end ? simWhy(target, sim) : `${sim.phase} after ${plural(sim.ticks, 'tick')}`}`);
 
   }
   return { yaw: steered, line: tried.join('; ') };
@@ -658,8 +659,8 @@ export async function routeTakeoff(
   const fly = (burn?: number | ((rocket: number) => number), dud = false): Promise<SimResult> =>
     simulateFlight(world, from, target, { ...opts, takeoffYaw: yaw, route: { ...flight.route, grid, plan }, routeTakeoff: flight.takeoff }, { rockets, yaw, maxTicks, until: (b) => b.phase === 'approach', wait, ...(burn !== undefined ? { burn } : {}), ...(endLag !== undefined ? { endLag } : {}), ...(dud ? { dud: (rocket: number) => rocket === 0 } : {}) });
   const verdict = (sim: SimResult): string | undefined => {
-    if (sim.stats.routeTakeoffEnd !== 'out') return sim.stats.routeTakeoffEnd ? `the way out ended ${sim.stats.routeTakeoffEnd}` : sim.end ? `down before the exit (${sim.end.ok ? 'landed' : sim.end.reason})` : `still on the way out after ${sim.ticks} ticks`;
-    if (sim.unknownHits) return `enters terrain not loaded (${sim.unknownHits} ticks)`;
+    if (sim.stats.routeTakeoffEnd !== 'out') return sim.stats.routeTakeoffEnd ? `the way out ended ${sim.stats.routeTakeoffEnd}` : sim.end ? `down before the exit (${sim.end.ok ? 'landed' : sim.end.reason})` : `still on the way out after ${plural(sim.ticks, 'tick')}`;
+    if (sim.unknownHits) return `enters terrain not loaded (${plural(sim.unknownHits, 'tick')})`;
     // (a head bump on the way out, a ceiling touched while rising and no wall met, is the route plan's business as it was before
     // the cave work: the room, the hole and the stack take off under their roofs so; every other contact refuses)
     const hits = sim.hits - (sim.bumps ?? 0);
@@ -668,7 +669,7 @@ export async function routeTakeoff(
     if (hits) return `hits a solid ${hits} time${hits === 1 ? '' : 's'}${where}`;
     if (sim.wet) return `ends in water${learned && sim.firstWet ? ` (at tick ${sim.firstWet.tick} in the ${sim.firstWet.phase}, ${sim.firstWet.up.toFixed(0)} over the start and ${sim.firstWet.out.toFixed(0)} blocks from it)` : ''}`;
     if (sim.end) return landedOn(target, { ...sim, hits }) ? undefined : simWhy(target, { ...sim, hits });
-    return sim.phase === 'land' || sim.phase === 'takeoff' ? `${sim.phase} after ${sim.ticks} ticks` : undefined;
+    return sim.phase === 'land' || sim.phase === 'takeoff' ? `${sim.phase} after ${plural(sim.ticks, 'tick')}` : undefined;
   };
   // (a line that carries its rockets' burn (burn.ts: a crafted rocket's is ten ticks longer) is proven with it)
   // (a searched way out is proven with the burn the open-air flight is told, `opts.burn`: its nominal, the two ends
@@ -683,13 +684,13 @@ export async function routeTakeoff(
   for (const burn of burns) {
     const x = verdict(await fly(burn));
     sims++;
-    if (x !== undefined) return { ok: false, line: `clear at the nominal burn; ${x} at a burn of ${burn} ticks`, sims };
+    if (x !== undefined) return { ok: false, line: `clear at the nominal burn; ${x} at a burn of ${plural(burn, 'tick')}`, sims };
   }
   const mixes = learned && !o.burns ? (kit ? proofMixes(kit) : LEARNED_PROOF_MIXES) : [];
   for (const [first, rest] of mixes) {
     const x = verdict(await fly((rocket) => (rocket === 0 ? first : rest)));
     sims++;
-    if (x !== undefined) return { ok: false, line: `clear at every single burn; ${x} with a first rocket of ${first} ticks and ${rest} for the later ones`, sims };
+    if (x !== undefined) return { ok: false, line: `clear at every single burn; ${x} with a first rocket of ${plural(first, 'tick')} and ${rest} for the later ones`, sims };
   }
   // and with a first rocket that fires nothing (the Realm's one failed learned exit): the rocket after it at the
   // nominal burn and at the extremes. A line that clears everything else and not this is still proven, and says so: the
@@ -700,7 +701,7 @@ export async function routeTakeoff(
       const x = verdict(await fly(burn, true));
       sims++;
       if (x !== undefined) {
-        dud = { ok: false, line: `with a first rocket that fires nothing: ${x} at a burn of ${burn} ticks for the one after it` };
+        dud = { ok: false, line: `with a first rocket that fires nothing: ${x} at a burn of ${plural(burn, 'tick')} for the one after it` };
         break;
       }
     }
@@ -708,7 +709,7 @@ export async function routeTakeoff(
   }
   const s = sim.stats;
   const turned = s.routeHeadingAt !== undefined ? `the heading from ${Math.round(s.routeExitYaw ?? yaw)} at the exit to the target's by tick ${s.routeHeadingAt}` : `the heading ${Math.round(s.routeExitYaw ?? yaw)} from the exit on`;
-  return { ok: true, ticks: sim.ticks + hdist(sim.body.pos, target) / PROOF_CRUISE_SPEED, ...(s.routeSkyAt !== undefined ? { out: s.routeSkyAt } : {}), ...(dud ? { dud: dud.ok } : {}), line: `clear at burns of ${[kit?.nominal ?? GLIDE.boostTicks, ...burns].join(', ')} ticks${mixes.length ? ` and of ${mixes.map(([a, b]) => `${a} then ${b}`).join(', ')}` : ''}${dud?.ok ? ` ${dud.line}` : ''}${dud && !dud.ok ? `; ${dud.line}` : ''} (through the exit at tick ${s.routeTakeoffTicks ?? '?'}, ${s.routeSkyAt !== undefined ? `open sky at tick ${s.routeSkyAt}` : 'no open sky in the simulation'}, ${turned}${s.steered ? `, steered ${s.steered} ticks` : ''})`, sims };
+  return { ok: true, ticks: sim.ticks + hdist(sim.body.pos, target) / PROOF_CRUISE_SPEED, ...(s.routeSkyAt !== undefined ? { out: s.routeSkyAt } : {}), ...(dud ? { dud: dud.ok } : {}), line: `clear at burns of ${[kit?.nominal ?? GLIDE.boostTicks, ...burns].join(', ')} ticks${mixes.length ? ` and of ${mixes.map(([a, b]) => `${a} then ${b}`).join(', ')}` : ''}${dud?.ok ? ` ${dud.line}` : ''}${dud && !dud.ok ? `; ${dud.line}` : ''} (through the exit at tick ${s.routeTakeoffTicks ?? '?'}, ${s.routeSkyAt !== undefined ? `open sky at tick ${s.routeSkyAt}` : 'no open sky in the simulation'}, ${turned}${s.steered ? `, steered ${plural(s.steered, 'tick')}` : ''})`, sims };
 }
 
 /** a hop's simulation gives up this many ticks after its line's own (the touchdown's brake and sink). */
@@ -767,7 +768,7 @@ export async function routeHop(
     const hurt = damageForCounted(sim.fall ?? 0);
     if (hurt > 0 && PROOF_SWITCH.fall) return `comes down with a fall of ${(sim.fall ?? 0).toFixed(0)} blocks counted (its sink was over 0.5 a tick all the way down to the touchdown: ${hurt} damage)`;
     if (sim.wet) return `ends in water${sim.firstWet ? ` (at tick ${sim.firstWet.tick} in the ${sim.firstWet.phase}, ${sim.firstWet.up.toFixed(0)} over the start and ${sim.firstWet.out.toFixed(0)} blocks from it)` : ''}`;
-    if (!sim.end) return `still in the ${sim.phase} after ${sim.ticks} ticks`;
+    if (!sim.end) return `still in the ${sim.phase} after ${plural(sim.ticks, 'tick')}`;
     const at = sim.end.landedAt;
     const off = Math.hypot(at.x - goal.x, at.z - goal.z);
     const dy = at.y - goal.top;
@@ -784,12 +785,12 @@ export async function routeHop(
   for (const burn of proofBurns(kit)) {
     const x = verdict(await fly(burn));
     sims++;
-    if (x !== undefined) return { ok: false, line: `clear at the nominal burn; ${x} at a burn of ${burn} ticks`, sims };
+    if (x !== undefined) return { ok: false, line: `clear at the nominal burn; ${x} at a burn of ${plural(burn, 'tick')}`, sims };
   }
   for (const [first, rest] of proofMixes(kit)) {
     const x = verdict(await fly((rocket) => (rocket === 0 ? first : rest)));
     sims++;
-    if (x !== undefined) return { ok: false, line: `clear at every single burn; ${x} with a first rocket of ${first} ticks and ${rest} for the later ones`, sims };
+    if (x !== undefined) return { ok: false, line: `clear at every single burn; ${x} with a first rocket of ${plural(first, 'tick')} and ${rest} for the later ones`, sims };
   }
   // docs/dev/flight-lines.md "A flight under a roof is decided standing": the burn's end seen LATE. The loop learns of a
   // burn's end from the rocket's removal, a round trip after the server's body flew its first input without the boost;
@@ -808,7 +809,7 @@ export async function routeHop(
       const of: number[] = [];
       const x = verdict(await simulateFlight(world, from, target, { ...opts, takeoffYaw: yaw, route: { ...flight.route, grid }, routeTakeoff: flight.takeoff }, { rockets, yaw, maxTicks, burn: (rocket) => (of[rocket] ??= kit.min + Math.floor(rnd() * (kit.max - kit.min + 1))), endLate: () => late }));
       sims++;
-      if (x !== undefined) return { ok: false, line: `clear at every burn and mix with a burn's end seen ${GLIDE.boostEndLag} ticks late; with it seen ${late} ticks late, as this connection's rockets are, and burns of ${of.join(', ')} ticks: ${x}`, sims };
+      if (x !== undefined) return { ok: false, line: `clear at every burn and mix with a burn's end seen ${plural(GLIDE.boostEndLag, 'tick')} late; with it seen ${plural(late, 'tick')} late, as this connection's rockets are, and burns of ${of.join(', ')} ticks: ${x}`, sims };
     }
   }
   // (a first rocket that fires nothing: a flight that does not come to the goal then, and comes down with no hard hit and
@@ -820,11 +821,11 @@ export async function routeHop(
     sims++;
     if (x === undefined) continue;
     // (nor one that comes down with a fall counted)
-    if (d.hard || d.wet || !d.end || (PROOF_SWITCH.fall && damageForCounted(d.fall ?? 0) > 0)) return { ok: false, line: `clear at every burn and mix; with a first rocket that fires nothing: ${x} at a burn of ${burn} ticks for the one after it`, sims };
-    dud = `with a first rocket that fires nothing it comes down short of the goal with no hit (${x} at a burn of ${burn} ticks for the one after it)`;
+    if (d.hard || d.wet || !d.end || (PROOF_SWITCH.fall && damageForCounted(d.fall ?? 0) > 0)) return { ok: false, line: `clear at every burn and mix; with a first rocket that fires nothing: ${x} at a burn of ${plural(burn, 'tick')} for the one after it`, sims };
+    dud = `with a first rocket that fires nothing it comes down short of the goal with no hit (${x} at a burn of ${plural(burn, 'tick')} for the one after it)`;
     break;
   }
-  return { ok: true, ticks: sim.ticks, far, sims, ...(dud !== undefined ? { dud: false } : {}), line: `standing within ${far.toFixed(1)} of the goal at burns of ${[kit.nominal, ...proofBurns(kit)].join(', ')} ticks and of ${proofMixes(kit).map(([a, b]) => `${a} then ${b}`).join(', ')}${dud !== undefined ? `; ${dud}` : ` and with a first rocket that fires nothing (the next at ${proofDuds(kit).join(', ')})`}; ${sim.ticks} ticks at the nominal burn on ${sim.stats.rockets} rocket${sim.stats.rockets === 1 ? '' : 's'}` };
+  return { ok: true, ticks: sim.ticks, far, sims, ...(dud !== undefined ? { dud: false } : {}), line: `standing within ${far.toFixed(1)} of the goal at burns of ${[kit.nominal, ...proofBurns(kit)].join(', ')} ticks and of ${proofMixes(kit).map(([a, b]) => `${a} then ${b}`).join(', ')}${dud !== undefined ? `; ${dud}` : ` and with a first rocket that fires nothing (the next at ${proofDuds(kit).join(', ')})`}; ${plural(sim.ticks, 'tick')} at the nominal burn on ${sim.stats.rockets} rocket${sim.stats.rockets === 1 ? '' : 's'}` };
 }
 
 /** The vertical takeoff's straight climb: the lowest and highest hand-over over the start, and the step between the heights tried. */
@@ -876,7 +877,7 @@ export async function verticalTakeoff(
       tried.push(`${top} up, heading ${Math.round(sky.yaw)}: clear`);
       return { top, yaw: sky.yaw, line: tried.join('; ') };
     }
-    tried.push(`${top} up: ${sim.hits ? `hits a solid ${sim.hits} times` : sim.end ? simWhy(target, sim) : `${sim.phase} after ${sim.ticks} ticks`}`);
+    tried.push(`${top} up: ${sim.hits ? `hits a solid ${plural(sim.hits, 'time')}` : sim.end ? simWhy(target, sim) : `${sim.phase} after ${plural(sim.ticks, 'tick')}`}`);
     if (sims >= VERTICAL_SIMS) break;
   }
   return { line: tried.length ? tried.join('; ') : `no height up to ${Math.min(open - VERTICAL_SPARE, highest)} with open sky around it` };
@@ -932,11 +933,11 @@ export async function planGlideDown(deps: SimDeps & { cell: CellQuery }, from: V
     const at = `${ledge.x} ${ledge.feet} ${ledge.z} heading ${Math.round(ledge.yaw)}`;
     if (landedOn(target, sim)) {
       const e = sim.end!;
-      tried.push(`${at}: lands ${hdist(e.landedAt, target).toFixed(1)} from the centre in ${sim.ticks} ticks`);
-      return { ok: true, ledge, sim, line: `${head}: ${found.ledges.length} ledges on ${found.cells} cells, ${Math.round(now() - t0)} ms: ${tried.join('; ')}` };
+      tried.push(`${at}: lands ${hdist(e.landedAt, target).toFixed(1)} from the centre in ${plural(sim.ticks, 'tick')}`);
+      return { ok: true, ledge, sim, line: `${head}: ${plural(found.ledges.length, 'ledge')} on ${plural(found.cells, 'cell')}, ${Math.round(now() - t0)} ms: ${tried.join('; ')}` };
     }
     tried.push(`${at}: ${simWhy(target, sim)}`);
   }
   const why = `no simulated glide lands there (${tried.join('; ')})`;
-  return { ok: false, why, line: `${head}: ${found.ledges.length} ledges on ${found.cells} cells, ${Math.round(now() - t0)} ms: ${tried.join('; ')}` };
+  return { ok: false, why, line: `${head}: ${plural(found.ledges.length, 'ledge')} on ${plural(found.cells, 'cell')}, ${Math.round(now() - t0)} ms: ${tried.join('; ')}` };
 }

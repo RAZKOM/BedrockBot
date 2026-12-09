@@ -182,7 +182,8 @@ bds-get: `bot/test/e2e/get-front.test.ts`, `get-stash.test.ts`, `get-truth.ts`. 
 
 - `get-front`: an oak stand of 4 persistent trees, `!get 20 oak_log` (the reply names the gather process, `gather
   done: 24/20 logs`, truth counts >= 20 oak logs); 4 coal ore 3 blocks under the floor (stone around), `!get coal 4`
-  (`mine coal_ore: 4/4 done`, 4 coal, the ores gone); `!get bread` (the unknown reply, no process started).
+  (`mine coal_ore: 4/4 done`, 4 coal, the ores gone); `!get dragon_egg` (the unknown reply, no process started: within the 256-byte reply, the right words first,
+  whole items, the rest as `and N more`).
 - `get-stash`: inventory full (stone pickaxe, a shulker box, 34 stacks of cobblestone, 0 free), `!get coal 4`: the
   stash step places, fills (27 stacks, 27 requests), breaks and picks up the box, the job finishes 4/4; the box item's
   NBT holds 1728 cobblestone and the box placed again holds 1728 cobblestone (truth:container), no box or drop left;

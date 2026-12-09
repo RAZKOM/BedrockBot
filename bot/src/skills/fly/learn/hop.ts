@@ -31,6 +31,7 @@ import { DRAW_BERTHS, DRAW_CAP_MAX, DRAW_HEADROOM, DRAW_LIFT, DRAW_ROCKET_TICK, 
 import { ticksOf } from './drawin.ts';
 import { ENTRY_KEEP_LAST, type EntryLine } from './entry.ts';
 import { guideLength, type Guide } from './guide.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** The entry's flier takes the body this far before the touchdown (blocks along the line: where its touchdown may begin). */
 export const HOP_HAND = ENTRY_KEEP_LAST;
@@ -92,7 +93,7 @@ export function drawHop(grid: RouteGrid, from: Vec3, way: { x: number; y: number
   const points = [{ ...from }, ...line, td];
   const n = points.length;
   const length = guideLength({ points });
-  if (length < last.min) return `${length.toFixed(0)} blocks of line: too short to fly (a rocket burns up to ${Math.round(burnBlocks((burn ?? BURN_PLAIN).max))} blocks of flight; under ${last.min} it is walked)`;
+  if (length < last.min) return `${length.toFixed(0)} blocks of line: too short to fly (a rocket burns up to ${plural(Math.round(burnBlocks((burn ?? BURN_PLAIN).max)), 'block')} of flight; under ${last.min} it is walked)`;
   const speeds = lineSpeeds(points).map((v, i) => Math.min(v, HOP_END + ((DRAW_CAP_MAX - HOP_END) * Math.min(HOP_SLOW, n - 1 - i)) / HOP_SLOW));
   const p1 = points[Math.min(n - 1, 4)]!;
   let lo = Infinity;
@@ -128,7 +129,7 @@ export function drawHopsOn(g: RouteGrid, from: Vec3, way: DrawnWay, goal: { x: n
   const tried: string[] = [];
   const seen: string[] = [];
   for (const [berth, beside] of DRAW_BERTHS.flatMap((b) => [[b, true], [b, false]] as const)) {
-    const at = `${way.steps} cells of the flood to the cell ${c.x - goal.x} ${c.y - goal.y} ${c.z - goal.z} from the goal's, a berth of ${berth}${beside ? '' : ' over the floor and under the roof'}`;
+    const at = `${plural(way.steps, 'cell')} of the flood to the cell ${c.x - goal.x} ${c.y - goal.y} ${c.z - goal.z} from the goal's, a berth of ${berth}${beside ? '' : ' over the floor and under the roof'}`;
     const d = drawHop(g, from, way, goal, berth, beside, `hop ${hops.length + 1}`, burn);
     if (typeof d === 'string') {
       tried.push(`${at}: ${d}`);
@@ -159,7 +160,7 @@ export function drawHops(grid: RouteGrid, from: Vec3, goal: { x: number; y: numb
     const f = floodTo(g, from, c, { radius: o.radius ?? HOP_RADIUS, max: o.max ?? HOP_FLOOD_MAX, top, ...(o.aim !== undefined ? { aim: o.aim } : {}) });
     looked += f.cells;
     if (!f.way) {
-      tried.push(`no way under the roof to the cell ${c.x - goal.x} ${c.y - goal.y} ${c.z - goal.z} from the goal's (${f.cells} cells looked at)`);
+      tried.push(`no way under the roof to the cell ${c.x - goal.x} ${c.y - goal.y} ${c.z - goal.z} from the goal's (${plural(f.cells, 'cell')} looked at)`);
       // (a goal the flood does not reach is not reached by way of the cell beside it either: one flood says so)
       break;
     }

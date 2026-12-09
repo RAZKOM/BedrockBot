@@ -121,7 +121,7 @@ describe('a walk the server holds in place (nav/held.ts)', () => {
     expect(said()).toBe(1);
     for (let i = 0; i < 5; i++) expect((await h.goto(held)).ticks).toBeLessThanOrEqual(2);
     expect(said()).toBe(1);
-    expect(h.info.filter((l) => /^goto \{.*\}: corrected after [12] ticks/.test(l))).toHaveLength(1);
+    expect(h.info.filter((l) => /^goto \{.*\}: corrected after (1 tick|2 ticks)/.test(l))).toHaveLength(1);
     // a block placed near the spot: a real try again
     gen.set(2, S + 1, 3, 'stone');
     const again = await h.goto(held);

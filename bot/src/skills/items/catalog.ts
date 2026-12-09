@@ -264,13 +264,46 @@ export function lookup(name: string, count?: number): Lookup {
   return { ...e, count: c, command: commandFor(e, c), name: n };
 }
 
-/** The categories for the unknown reply. */
+/** The categories for the unknown reply, one item each. */
+export const CATEGORY_ITEMS: readonly string[] = [
+  'wood',
+  'ores (coal, iron, gold, copper, diamond, redstone, lapis, emerald, `ores`)',
+  'stone',
+  'dirt',
+  'sand',
+  'gravel',
+  'clay',
+  'flint',
+  'snow',
+  'food (beef, pork, mutton)',
+  'string',
+  'crops (wheat, carrots, potatoes, beetroot)',
+];
+
+/** The categories for the unknown reply, all of them. */
 export function categories(): string {
-  return 'wood, ores (coal, iron, gold, copper, diamond, redstone, lapis, emerald, `ores`), stone, dirt, sand, gravel, clay, flint, snow, food (beef, pork, mutton), string, crops (wheat, carrots, potatoes, beetroot)'; // fits a 256-character chat reply with the unknown prefix (253)
+  return CATEGORY_ITEMS.join(', ');
 }
 
-export function unknownReply(name: string): string {
-  return `get: I do not know how to get ${name}; I can get: ${categories()}`;
+/** The longest unknown name the reply repeats whole (a longer one is cut, so the list keeps its room). */
+const UNKNOWN_NAME_MAX = 40;
+
+/**
+ * Track SM1: `get: I do not know how to get <name>; I can get: <categories>`, at most `max` UTF-8 bytes (the chat reply
+ * limit) by itself: the list ends at a whole item, the rest as `and N more`, so the chat layer never cuts it mid-word
+ * (`!get dragon_egg` was 258 bytes and the chat cut its last item mid-word).
+ */
+export function unknownReply(name: string, max = 256): string {
+  const shown = name.length > UNKNOWN_NAME_MAX ? `${name.slice(0, UNKNOWN_NAME_MAX - 3)}...` : name;
+  const head = `get: I do not know how to get ${shown}; I can get: `;
+  const size = (s: string): number => Buffer.byteLength(s, 'utf8');
+  const all = head + categories();
+  if (size(all) <= max) return all;
+  for (let n = CATEGORY_ITEMS.length - 1; n > 0; n--) {
+    const out = `${head}${CATEGORY_ITEMS.slice(0, n).join(', ')} and ${CATEGORY_ITEMS.length - n} more`;
+    if (size(out) <= max) return out;
+  }
+  return `get: I do not know how to get ${shown}`;
 }
 
 /**

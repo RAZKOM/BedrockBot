@@ -12,7 +12,7 @@
 // Env: GET_BDS_HOST / GET_BDS_PORT / GET_BDS_CONTAINER (get-truth.ts), GET_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
-import { categories } from '../../src/skills/items/catalog.ts';
+import { CATEGORY_ITEMS } from '../../src/skills/items/catalog.ts';
 import { clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startGetBot, teleport, truthLoaded, until, type GetBot } from './get-truth.ts';
 
 const F = FEET_Y;
@@ -132,7 +132,18 @@ describe.skipIf(!E2E)('@bds get: one front door (Track AD)', () => {
     await b.command('!get dragon_egg');
     const r = await b.reply((s) => s.startsWith('get: '), from);
     notes.push(`unknown: ${r}`);
-    expect(r).toBe(`get: I do not know how to get dragon_egg; I can get: ${categories()}`); // 253 characters: fits a 256-character chat reply
+    // Track SM1: the rule, not one string: fits the 256-byte reply by itself, the right words first, whole items, the
+    // rest as `and N more` (it was 258 bytes and the chat cut its last item mid-word)
+    const head = 'get: I do not know how to get dragon_egg; I can get: ';
+    expect(Buffer.byteLength(r, 'utf8')).toBeLessThanOrEqual(256);
+    expect(r.startsWith(head)).toBe(true);
+    const list = r.slice(head.length);
+    const m = / and (\d+) more$/.exec(list);
+    const shown = m ? list.slice(0, m.index) : list;
+    const k = CATEGORY_ITEMS.findIndex((_, i) => CATEGORY_ITEMS.slice(0, i + 1).join(', ') === shown) + 1;
+    expect(k).toBeGreaterThan(0); // ends at a whole item
+    expect(k + (m ? Number(m[1]) : 0)).toBe(CATEGORY_ITEMS.length);
+    expect(r).not.toMatch(/\.\.\.$/);
     await sleep(500);
     expect(b.processes.userProcesses()).toHaveLength(0);
   }, 60_000);

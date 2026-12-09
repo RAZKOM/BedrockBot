@@ -37,7 +37,8 @@ cut to it (2304 logs, 9216 blocks, 64 food) and the reply says so:
 | `!get wheat` | `getting wheat: farming wheat (one round of the field)`, `farming r=8 around ...`, then `get wheat: 81 wheat harvested (81 crops in all), the field is done` |
 | `!get iron 8 coal 16` | `getting 8 raw_iron, 16 coal: mining iron_ore, coal_ore in one trip`, `mining in one trip: 8 iron_ore, 16 coal_ore`, at the end `mine iron+coal: iron 8/8, coal 16/16 done` |
 | `!get ores 32` | `getting 32 ores: mining every ore kind in one trip (n blocks of any ore)`, `mining 32 ores (every kind)`, `mine ores: 32/32 done` |
-| `!get bread` | `get: I do not know how to get bread; I can get: wood, ores (coal, iron, gold, copper, diamond, redstone, lapis, emerald), stone, dirt, sand, gravel, flint, clay, food (beef, pork, mutton, chicken), string, crops (wheat, carrots, potatoes, beetroot)` |
+| `!get bread` | `get: I do not know how to get bread; I can get: wood, ores (coal, iron, gold, copper, diamond, redstone, lapis, emerald, `ores`), stone, dirt, sand, gravel, clay, flint, snow, food (beef, pork, mutton), string, crops (wheat, carrots, potatoes, beetroot)` |
+| `!get dragon_egg` | the same, fitted to one chat reply: the list ends at a whole word and says the rest as `and N more` (`..., string and 1 more`); a name longer than 40 characters is shortened with `...` |
 | `!get stop` | `stopped mine coal_ore 2/4 (dig, 0 skipped)`, or `get: nothing to stop` |
 | `!get status` | `get: 4 coal via !mine coal_ore 4: mine coal_ore 2/4 (dig, 0 skipped); stash: 1 attempts (1 ok, 0 full), last: shulker box at ...: moved 1728 cobblestone in 27 requests (28 on the shared Containers), picked up again, box full`; `get: idle`; `get: idle (last: 8 oak_log via !gather 8)` |
 

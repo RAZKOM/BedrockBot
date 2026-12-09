@@ -29,6 +29,7 @@ import { FlightBrain, type BrainOptions, type FlightEnd, type FlightEndReason as
 import { hdist, type FlightBody, type LandingTarget } from './plan.ts';
 import { ROCKET_COOLDOWN, RocketHand, type RocketInventory, type RocketLag } from './rocket.ts'; // the rocket plumbing shared with route/live.ts
 import type { TerrainQuery } from './terrain.ts';
+import { plural } from '../../chat/style.ts';
 import { UNANSWERED_ROCKETS, wetAt } from './takeoff-water.ts'; // no flight from water
 
 export { ROCKET_COOLDOWN };
@@ -126,7 +127,7 @@ export type FlightEndReason = BrainEndReason | 'no_glide' | 'no_elytra' | 'in_wa
 
 /** a landing target for the log (`12.5 64 -3.5 (half 1)`, `... (12 cells, walk, in from 270)`, `... (hold)`). */
 export function describeTarget(t: LandingTarget): string {
-  const how = t.hold ? 'hold' : t.cells ? `${t.cells.size} cells${t.walk ? ', walk' : ''}${t.bearing !== undefined ? `, in from ${Math.round(t.bearing)} under the roof at y ${t.ceiling ?? '?'}` : ''}` : `half ${t.half}`;
+  const how = t.hold ? 'hold' : t.cells ? `${plural(t.cells.size, 'cell')}${t.walk ? ', walk' : ''}${t.bearing !== undefined ? `, in from ${Math.round(t.bearing)} under the roof at y ${t.ceiling ?? '?'}` : ''}` : `half ${t.half}`;
   return `${t.x.toFixed(1)} ${t.top} ${t.z.toFixed(1)} (${how})`;
 }
 
@@ -535,7 +536,7 @@ export class FlightController {
         this.firstRocket = true;
         this.log.info(`flight: the first rocket at tick ${this.tickNo}, ${this.glidingTicks} gliding ticks in: ${this.glideOn ? `the server's glide confirmed${this.glideOnAt !== undefined ? ` at tick ${this.glideOnAt}` : ' before the flight'}` : `the server's glide not confirmed after ${ROCKET_GLIDE_WAIT} gliding ticks, fired without it`}`);
       }
-      if (!this.everGlided && ++this.unanswered === UNANSWERED_ROCKETS) this.log.warn(`flight: ${this.unanswered} rockets fired and the server has not confirmed the glide: no more rockets until it does`);
+      if (!this.everGlided && ++this.unanswered === UNANSWERED_ROCKETS) this.log.warn(`flight: ${plural(this.unanswered, 'rocket')} fired and the server has not confirmed the glide: no more rockets until it does`);
       this.rockets.fire(rockets.slot, state.pos, this.tickNo);
     }
     if (out.end) this.settling = { ticks: 0, end: out.end, at: { ...state.pos } };
@@ -599,11 +600,11 @@ export class FlightController {
     this.endReason = reason;
     // how late this flight's rockets were seen (the entity after the use), and what a hop's proof takes from it
     const adds = this.rockets.adds;
-    if (adds.length) this.log.info(`flight: rocket lag: ${adds.length === 1 ? 'the entity' : `the ${adds.length} entities`} came ${adds.join(', ')} tick${adds.length === 1 && adds[0] === 1 ? '' : 's'} after ${adds.length === 1 ? 'its use' : 'their uses'}${this.rockets.lasted.length ? ` and went ${this.rockets.lasted.join(', ')} ticks after` : ''}; of the last ${this.lag.count} rockets nine in ten within ${this.lag.usual ?? '?'}, the longest ${this.lag.worst ?? '?'}: a burn's end is taken as seen ${this.lag.late} ticks late`);
+    if (adds.length) this.log.info(`flight: rocket lag: ${adds.length === 1 ? 'the entity' : `the ${plural(adds.length, 'entity', 'entities')}`} came ${adds.join(', ')} tick${adds.length === 1 && adds[0] === 1 ? '' : 's'} after ${adds.length === 1 ? 'its use' : 'their uses'}${this.rockets.lasted.length ? ` and went ${this.rockets.lasted.join(', ')} ticks after` : ''}; of the last ${plural(this.lag.count, 'rocket')} nine in ten within ${this.lag.usual ?? '?'}, the longest ${this.lag.worst ?? '?'}: a burn's end is taken as seen ${plural(this.lag.late, 'tick')} late`);
     this.log.info(
       `flight: ${ok ? 'landed' : `ended (${reason})`} at ${r.landedAt ? `${r.landedAt.x.toFixed(2)} ${r.landedAt.y.toFixed(2)} ${r.landedAt.z.toFixed(2)}` : '?'}` +
-        `${r.off !== undefined ? `, ${r.off.toFixed(2)} from the centre` : ''}; ${r.rockets} rockets (${r.rocketsBy.climb} climb, ${r.rocketsBy.cruise} cruise, ${r.rocketsBy.goaround} go-around), ${r.goArounds} go-arounds${r.landingPrices?.length ? ` (${r.landingPrices.length} priced)` : ''}${r.mobRounds ? `, ${r.mobRounds} round${r.mobRounds === 1 ? '' : 's'} for a creeper at the landing` : ''}, ${r.ticks} ticks, ${r.corrections} corrections` +
-        `${r.touchdown ? `, touchdown vy ${r.touchdown.vy.toFixed(3)} h ${r.touchdown.h.toFixed(3)}` : ''}, max y ${r.maxY.toFixed(1)}${r.climbTop !== undefined && r.climbGoal !== undefined ? ` (the climb to ${r.climbTop.toFixed(1)}, for ${r.climbGoal.toFixed(1)})` : ''}${r.descents.length ? `, descent ${r.descents.join('; ')}` : ''}${r.steered ? `, steered ${r.steered} ticks` : ''}${r.holdTicks ? `, held ${r.holdTicks} ticks` : ''}${r.slide !== undefined ? `, slide ${r.slide.toFixed(2)}${r.sneak ? ' (sneaking)' : ''}` : ''}${r.ledgeDrop !== undefined ? `, ledge takeoff (gliding ${r.ledgeDrop.toFixed(1)} under the edge)` : ''}${r.avoidances?.length ? `, ${r.avoidances.length} terrain avoidance${r.avoidances.length === 1 ? '' : 's'}` : ''}${r.dives ? `, ${r.dives} dive${r.dives === 1 ? '' : 's'}` : ''}${r.held ? `, held by the server ${r.held} times` : ''}${r.landStyle ? `, landing ${r.landStyle}${r.landStyle === 'brake' ? ` (${r.brakeTicks} ticks braked / station-kept${r.brakeRescues ? `, ${r.brakeRescues} instead of a go-around` : ''})` : ''}` : ''}${r.routeTicks ? `, landing route (${r.routeTicks} ticks on the route tracker, ${r.routePlans} plans, ${r.routeReplans} re-plans, max error ${r.routeMaxError?.toFixed(2)})` : ''}${r.routeTakeoffTicks !== undefined ? `, route takeoff (${r.routeTakeoffTicks} ticks)` : ''}${r.entry ? `, ${r.entry.said ?? 'learned entry'} ${r.entry.name} (${r.entry.end ?? 'not flown'}, ${r.entry.joins} joined, ${r.entry.misses} missed${r.entry.ticks !== undefined ? `, ${r.entry.ticks} ticks from the commit` : ''})` : ''}${r.why ? `; ${r.why}` : ''}`,
+        `${r.off !== undefined ? `, ${r.off.toFixed(2)} from the centre` : ''}; ${plural(r.rockets, 'rocket')} (${r.rocketsBy.climb} climb, ${r.rocketsBy.cruise} cruise, ${r.rocketsBy.goaround} go-around), ${r.goArounds} go-arounds${r.landingPrices?.length ? ` (${r.landingPrices.length} priced)` : ''}${r.mobRounds ? `, ${r.mobRounds} round${r.mobRounds === 1 ? '' : 's'} for a creeper at the landing` : ''}, ${plural(r.ticks, 'tick')}, ${plural(r.corrections, 'correction')}` +
+        `${r.touchdown ? `, touchdown vy ${r.touchdown.vy.toFixed(3)} h ${r.touchdown.h.toFixed(3)}` : ''}, max y ${r.maxY.toFixed(1)}${r.climbTop !== undefined && r.climbGoal !== undefined ? ` (the climb to ${r.climbTop.toFixed(1)}, for ${r.climbGoal.toFixed(1)})` : ''}${r.descents.length ? `, descent ${r.descents.join('; ')}` : ''}${r.steered ? `, steered ${plural(r.steered, 'tick')}` : ''}${r.holdTicks ? `, held ${plural(r.holdTicks, 'tick')}` : ''}${r.slide !== undefined ? `, slide ${r.slide.toFixed(2)}${r.sneak ? ' (sneaking)' : ''}` : ''}${r.ledgeDrop !== undefined ? `, ledge takeoff (gliding ${r.ledgeDrop.toFixed(1)} under the edge)` : ''}${r.avoidances?.length ? `, ${r.avoidances.length} terrain avoidance${r.avoidances.length === 1 ? '' : 's'}` : ''}${r.dives ? `, ${r.dives} dive${r.dives === 1 ? '' : 's'}` : ''}${r.held ? `, held by the server ${plural(r.held, 'time')}` : ''}${r.landStyle ? `, landing ${r.landStyle}${r.landStyle === 'brake' ? ` (${r.brakeTicks} ticks braked / station-kept${r.brakeRescues ? `, ${r.brakeRescues} instead of a go-around` : ''})` : ''}` : ''}${r.routeTicks ? `, landing route (${plural(r.routeTicks, 'tick')} on the route tracker, ${r.routePlans} plans, ${r.routeReplans} re-plans, max error ${r.routeMaxError?.toFixed(2)})` : ''}${r.routeTakeoffTicks !== undefined ? `, route takeoff (${plural(r.routeTakeoffTicks, 'tick')})` : ''}${r.entry ? `, ${r.entry.said ?? 'learned entry'} ${r.entry.name} (${r.entry.end ?? 'not flown'}, ${r.entry.joins} joined, ${r.entry.misses} missed${r.entry.ticks !== undefined ? `, ${plural(r.entry.ticks, 'tick')} from the commit` : ''})` : ''}${r.why ? `; ${r.why}` : ''}`,
     );
     this.brain = undefined;
     const resolve = this.resolve;

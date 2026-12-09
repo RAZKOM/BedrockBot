@@ -49,6 +49,7 @@ import type { RouteGrid } from './route/grid.ts';
 import { planLandingRoute, type LandingRouteSpec } from './route/landing.ts';
 import { routeClock, type KitBurn } from './route/types.ts';
 import type { Planner } from './route/tracker.ts';
+import { plural } from '../../chat/style.ts';
 
 /** A cell of the live world model as the search sees it. */
 export interface CellBlock {
@@ -552,7 +553,7 @@ export async function preciseGoal(view: ColumnView, look: BlockLookup, obstacle:
     const r = await planLandingRoute(route.grid, spec, { ...(prefer !== undefined ? { prefer } : {}), ...(route.rockets !== undefined ? { rockets: route.rockets } : {}), ...(route.kit ? { kit: route.kit } : {}) }, route.plan);
     if (!r.route) return undefined;
     const t: LandingTarget = { ...base, bearing: r.route.bearing, route: r.route, ...(f.ceiling !== undefined && room <= OPEN_SKY ? { ceiling: f.ceiling } : {}) };
-    return { target: t, line: `${what}, a route landing in from ${r.route.bearing} (${r.route.ticks} ticks, ${r.route.rockets} rockets; ${r.route.nodes} nodes in ${r.route.ms.toFixed(0)} ms: ${r.route.edges}; tried ${r.tried.length} bearing${r.tried.length === 1 ? '' : 's'})` };
+    return { target: t, line: `${what}, a route landing in from ${r.route.bearing} (${plural(r.route.ticks, 'tick')}, ${plural(r.route.rockets, 'rocket')}; ${plural(r.route.nodes, 'node')} in ${r.route.ms.toFixed(0)} ms: ${r.route.edges}; tried ${r.tried.length} bearing${r.tried.length === 1 ? '' : 's'})` };
   };
   // the route before the brake (`ROUTE_FIRST`, measured in docs/dev/flight-routes.md "The obstacle course")
   const routeFirst = route !== undefined && (route.first ?? (ROUTE_FIRST === 'always' || (ROUTE_FIRST === 'covered' && room <= OPEN_SKY)));
@@ -956,7 +957,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     const cell: LandingCell = { x: gx, z: gz, feet: own.feet, kind: 'goal' };
     const target: LandingTarget =
       o.exact !== undefined ? { x: gx + 0.5, z: gz + 0.5, top: own.feet, half: o.exact } : walkTarget(cell, cellsAround(view, cell, 'open', walkSlack(0) + 1, o.headroom), { walkS: 0, walkKnown: true });
-    return { kind: 'goal', cell, walk: 0, target, line: `landing for ${label}: the goal itself (${fmtCell(cell)}, ${o.exact !== undefined ? 'exact' : `${target.cells?.size ?? 1} cells`})` };
+    return { kind: 'goal', cell, walk: 0, target, line: `landing for ${label}: the goal itself (${fmtCell(cell)}, ${o.exact !== undefined ? 'exact' : `${plural(target.cells?.size ?? 1, 'cell')}`})` };
   }
   // an exact goal that is no plain floor (a pillar top, a shaft floor, an edge, under a low roof): the
   // brake / elevator landing onto it when its simulation lands (flyLandStyle flare: the flare search below)
@@ -971,7 +972,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
   await yieldNow();
   // a partly loaded window answers only when asked (the hold's look), and only with a confirmed landing
   const partial = live < columns * (o.liveShare ?? 0.85);
-  if (partial && (!o.partial || live < columns * PARTIAL_MIN_SHARE)) return { kind: 'unknown', line: `landing for ${label}: only ${live} of ${columns} columns loaded around the goal` };
+  if (partial && (!o.partial || live < columns * PARTIAL_MIN_SHARE)) return { kind: 'unknown', line: `landing for ${label}: only ${live} of ${plural(columns, 'column')} loaded around the goal` };
   // a covered goal (a cave, a room, the floor under a rim) ranks its candidates by the walk flood from its own floor
   const covered = own !== undefined && !own.hazard && (underRim || view.kindOf(own, 2) !== 'open');
   // (with `sky` the flood goes on to the cave's mouth, and the open ground it meets beyond the window is a candidate)
@@ -1224,9 +1225,9 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     .slice(0, 10)
     .map((p) => `${fmtCell(p.c)}${p.c.kind === 'roof' ? `/roof${p.corridor ? ` b${p.corridor.bearing}` : ''}` : ''}:${p.result}`)
     .join(', ');
-  const floodNote = flood ? `, walk flood ${flood.floors} floors${flood.entrance ? ` (open sky ${flood.entrance.steps} steps from the goal at ${fmtCell(flood.entrance)}${farCells ? `, ${farCells} cells there beyond the window` : ''})` : ', no open sky reached'}` : '';
-  const mobNote = mobRefused ? `, ${mobRefused} cells refused for a creeper` : '';
-  const head = `landing for ${label}: ${list.length} candidates (${roofs} under a roof)${mobNote}, ${probes} probes, ${sims} approach sims${unsimulated ? ` (${unsimulated} approach${unsimulated === 1 ? '' : 'es'} not simulated: budget)` : ''}${floodNote}, ${ms} ms${tried ? `: ${tried}` : ''}`;
+  const floodNote = flood ? `, walk flood ${plural(flood.floors, 'floor')}${flood.entrance ? ` (open sky ${plural(flood.entrance.steps, 'step')} from the goal at ${fmtCell(flood.entrance)}${farCells ? `, ${plural(farCells, 'cell')} there beyond the window` : ''})` : ', no open sky reached'}` : '';
+  const mobNote = mobRefused ? `, ${plural(mobRefused, 'cell')} refused for a creeper` : '';
+  const head = `landing for ${label}: ${plural(list.length, 'candidate')} (${roofs} under a roof)${mobNote}, ${plural(probes, 'probe')}, ${sims} approach sims${unsimulated ? ` (${unsimulated} approach${unsimulated === 1 ? '' : 'es'} not simulated: budget)` : ''}${floodNote}, ${ms} ms${tried ? `: ${tried}` : ''}`;
   // a landable cell's target, priced in seconds of walk
   const targetOf = (l: Landable): { cell: LandingCell; walk: number; target: LandingTarget } => {
     const c = l.c;
@@ -1261,11 +1262,11 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
       walk,
       target,
       ...(unloaded ? { unloaded } : {}),
-      line: `${head} -> ${fmtCell(cell)}${best.corridor ? ` under a roof (ceiling ${best.c.ceiling}), in from ${best.corridor.bearing}` : ''}, ${Math.round(walk)} blocks of walk (${target.walkS!.toFixed(1)} s ${byNote(best.by)}), ${chosen.target.cells?.size ?? 1} cells${altNote}${unloaded ? `; ${live} of ${columns} columns loaded, the nearest unloaded ${bound.toFixed(0)} out` : ''}`,
+      line: `${head} -> ${fmtCell(cell)}${best.corridor ? ` under a roof (ceiling ${best.c.ceiling}), in from ${best.corridor.bearing}` : ''}, ${plural(Math.round(walk), 'block')} of walk (${target.walkS!.toFixed(1)} s ${byNote(best.by)}), ${plural(chosen.target.cells?.size ?? 1, 'cell')}${altNote}${unloaded ? `; ${live} of ${plural(columns, 'column')} loaded, the nearest unloaded ${bound.toFixed(0)} out` : ''}`,
     };
   }
   // a partly loaded window with nothing confirmed says nothing (the hold waits for more of it)
-  if (partial) return { kind: 'unknown', line: `${head} -> nothing confirmed on the loaded part (${live} of ${columns} columns loaded)` };
+  if (partial) return { kind: 'unknown', line: `${head} -> nothing confirmed on the loaded part (${live} of ${plural(columns, 'column')} loaded)` };
   // nothing confirmed: the nearest safe dry ground; a probe that ran out of budget before one that proved there is no way
   // (not a cell whose approach the simulation did not land, while another is known)
   const rank = (s: Probed['status'] | undefined, c: Candidate): number => (nearNoApproach(c) ? 2.5 : s === 'limited' || s === 'nostart' ? 0 : s === undefined ? 1 : s === 'none' ? 3 : 2);
@@ -1304,7 +1305,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
   const cells = pick.kind === 'ground' ? new Set([columnKey(pick.x, pick.z)]) : cellsAround(view, pick, 'open', 2.5, o.headroom);
   const why = deps.probe ? (probed.length ? 'no walking path from any landing cell near it' : 'no landing cell near it') : 'no path check available';
   const walkS = walkSeconds({ blocks: est, known: false });
-  return { kind: 'fallback', cell: pick, walk: est, target: walkTarget(pick, cells, { walkS, walkKnown: false, walkBy: 'unknown', name: fmtCell(pick) }), why, line: `${head} -> none confirmed: dry ground at ${fmtCell(pick)} (${why}; about ${walkS.toFixed(0)} s of walk, unconfirmed: ${Math.round(est)} blocks x ${UNKNOWN_DETOUR} + ${UNKNOWN_RISK_S} s)` };
+  return { kind: 'fallback', cell: pick, walk: est, target: walkTarget(pick, cells, { walkS, walkKnown: false, walkBy: 'unknown', name: fmtCell(pick) }), why, line: `${head} -> none confirmed: dry ground at ${fmtCell(pick)} (${why}; about ${walkS.toFixed(0)} s of walk, unconfirmed: ${plural(Math.round(est), 'block')} x ${UNKNOWN_DETOUR} + ${UNKNOWN_RISK_S} s)` };
 }
 
 /** The walk from `p` to the goal is still what the plan said: the landing cell is dry, sound and live (re-checked in the descent; a precision goal dry, safe and with PRECISE_HEADROOM). */

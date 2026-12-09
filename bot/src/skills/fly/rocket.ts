@@ -18,6 +18,7 @@ import { wireItemOf } from '../place/place.ts';
 import { useItemTransaction } from '../survival/eat.ts';
 import { burnRange } from './burn.ts';
 import { isRocket } from './kit.ts';
+import { plural } from '../../chat/style.ts';
 
 /** Ticks between two rockets (the item-use transaction must settle; the boost of one rocket lasts 12 to 18). */
 export const ROCKET_COOLDOWN = 4;
@@ -236,14 +237,14 @@ export class RocketHand {
           const g = this.gone.splice(late, 1)[0]!;
           this.late++;
           this.came(tick() - g.tick);
-          this.log.info(`${this.scope}: a rocket entity ${tick() - g.tick} ticks after the use at tick ${g.tick} that was written off, ${from(g.at).toFixed(1)} from where it was used (${from(p).toFixed(1)} from the body now): that rocket did fire, the write-off was wrong`);
+          this.log.info(`${this.scope}: a rocket entity ${plural(tick() - g.tick, 'tick')} after the use at tick ${g.tick} that was written off, ${from(g.at).toFixed(1)} from where it was used (${from(p).toFixed(1)} from the body now): that rocket did fire, the write-off was wrong`);
         }
         return;
       }
       // (ours when it appears near the body now, or near where the body used the rocket: the server spawns it at its
       // own body, and at 1.5 a tick the local body is a round trip of ticks past that when the packet is read)
       if (from(p) > ROCKET_NEAR && from(use.at) > ROCKET_NEAR) {
-        this.log.info(`${this.scope}: a rocket entity ${from(p).toFixed(1)} from the body and ${from(use.at).toFixed(1)} from where the rocket was used at tick ${use.tick} (${tick() - use.tick} ticks ago): not taken as ours`);
+        this.log.info(`${this.scope}: a rocket entity ${from(p).toFixed(1)} from the body and ${from(use.at).toFixed(1)} from where the rocket was used at tick ${use.tick} (${plural(tick() - use.tick, 'tick')} ago): not taken as ours`);
         return;
       }
       this.pending.shift();

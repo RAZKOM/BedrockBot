@@ -38,6 +38,7 @@ import type { RouteGrid } from './grid.ts';
 import { planRoute } from './search.ts';
 import type { Planner } from './tracker.ts';
 import { NO_BOOST, routeClock, type KitBurn, type RouteGoal, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** The flood fill's reach (cells) and the open sky an exit needs over it (cells of known air). */
 export const EXIT_FLOOD_MAX = 6000;
@@ -427,11 +428,11 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
       return undefined;
     }
     if (!p.complete) {
-      tried.push(`${at}: no plan (${p.why ?? '?'}; ${p.nodes} nodes, ${p.ms.toFixed(0)} ms)`);
+      tried.push(`${at}: no plan (${p.why ?? '?'}; ${plural(p.nodes, 'node')}, ${p.ms.toFixed(0)} ms)`);
       return undefined;
     }
     const route: TakeoffRoute = { exit: e, goals, margin: far ? wayMargin : margin, ...(far ? { riskCost: wayRisk } : {}), weight, yaw, ticks: p.ticks, rockets: p.rockets, edges: p.edges.map((k) => k.name).join(' '), nodes: p.nodes, ms: p.ms, ...(far ? { pieces: WAY_PIECES } : {}) };
-    const planned = `${at}: ${p.ticks} ticks, ${p.rockets} rockets, ${p.nodes} nodes, ${p.ms.toFixed(0)} ms (${route.edges})`;
+    const planned = `${at}: ${plural(p.ticks, 'tick')}, ${plural(p.rockets, 'rocket')}, ${plural(p.nodes, 'node')}, ${p.ms.toFixed(0)} ms (${route.edges})`;
     if (!o.prove) {
       tried.push(planned);
       return route;
@@ -463,7 +464,7 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
       learned++;
       const route = learnedRoute(o.burn ? { ...m, guide: { ...m.guide, burn: o.burn } } : m, from, yaw);
       const g = m.guide;
-      const at = `the learned way out along ${g.path} (it left the ground ${m.off.toFixed(1)} from here, ${m.open.toFixed(0)} blocks to open sky in ${route.ticks} ticks, ${route.rockets} rocket${route.rockets === 1 ? '' : 's'}, its line ${room >= LINE_ROOM_MAX ? `${LINE_ROOM_MAX} or more` : room.toFixed(2)} from the nearest block)`;
+      const at = `the learned way out along ${g.path} (it left the ground ${m.off.toFixed(1)} from here, ${m.open.toFixed(0)} blocks to open sky in ${plural(route.ticks, 'tick')}, ${route.rockets} rocket${route.rockets === 1 ? '' : 's'}, its line ${room >= LINE_ROOM_MAX ? `${LINE_ROOM_MAX} or more` : room.toFixed(2)} from the nearest block)`;
       const proof = await o.prove(route);
       if (!proof.ok) {
         tried.push(`${at}: ${proof.line}: refused`);
@@ -507,7 +508,7 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
         continue;
       }
       proofs++;
-      const at = `the drawn way out ${l.guide.path} (to ${l.exit.x} ${l.exit.y} ${l.exit.z}, ${l.steps} cells of the flood, ${l.open.toFixed(0)} blocks to open sky, rolled in ${l.ticks} ticks on ${l.rockets} rocket${l.rockets === 1 ? '' : 's'}, drawn with a berth of ${l.berth}, its roll ${l.room >= LINE_ROOM_MAX ? `${LINE_ROOM_MAX} or more` : l.room.toFixed(2)} from the nearest block)`;
+      const at = `the drawn way out ${l.guide.path} (to ${l.exit.x} ${l.exit.y} ${l.exit.z}, ${plural(l.steps, 'cell')} of the flood, ${l.open.toFixed(0)} blocks to open sky, rolled in ${plural(l.ticks, 'tick')} on ${l.rockets} rocket${l.rockets === 1 ? '' : 's'}, drawn with a berth of ${l.berth}, its roll ${l.room >= LINE_ROOM_MAX ? `${LINE_ROOM_MAX} or more` : l.room.toFixed(2)} from the nearest block)`;
       const route = drawnRoute(l, from, yaw);
       const proof = await o.prove(route);
       if (!proof.ok) {
@@ -535,7 +536,7 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
     if (tried.length && spent()) break;
     if (refused.some((q) => Math.hypot(q.x - e.x, q.y - e.y, q.z - e.z) < EXIT_APART)) continue;
     const n0 = tried.length;
-    const r = await attempt(e, [exitGoal(e)], `${e.x} ${e.y} ${e.z} (${e.steps} cells away)`, false);
+    const r = await attempt(e, [exitGoal(e)], `${e.x} ${e.y} ${e.z} (${plural(e.steps, 'cell')} away)`, false);
     if (!r && tried.length > n0 && tried[tried.length - 1]!.endsWith(': refused')) refused.push(e);
     if (!r) continue;
     if (!o.prove) return { route: r, exits: exits.length, tried, ...more };
@@ -547,7 +548,7 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
   if (best || !o.far) return { route: best, exits: exits.length, tried, ...more };
   // none of the exits has a climb that clears (or there is none): the ways out under the roof
   const out = waysOut(grid, from, o.far.top, { ...(o.far.radius !== undefined ? { radius: o.far.radius } : {}), ...(o.far.tries !== undefined ? { tries: o.far.tries } : {}) });
-  if (!out.ways.length) tried.push(`no way out under the roof to the open sky (a flood of ${out.cells} cells, within ${o.far.radius ?? WAY_RADIUS})`);
+  if (!out.ways.length) tried.push(`no way out under the roof to the open sky (a flood of ${plural(out.cells, 'cell')}, within ${o.far.radius ?? WAY_RADIUS})`);
   // (a way out beside one that had no plan or no clear climb is the same mouth: two cells of the owner's cave's mouth, 13 apart,
   // were two searches of 2 s to the same end)
   const failed: WayOut[] = [];
@@ -558,7 +559,7 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
     }
     if (failed.some((q) => Math.hypot(q.x - w.x, q.y - w.y, q.z - w.z) < 2 * WAY_APART)) continue;
     const goals = wayGoals(w, grid);
-    const r = await attempt(w, goals, `the way out at ${w.x} ${w.y} ${w.z} (${w.steps} cells under the roof, ${goals.length} goals)`, true);
+    const r = await attempt(w, goals, `the way out at ${w.x} ${w.y} ${w.z} (${plural(w.steps, 'cell')} under the roof, ${plural(goals.length, 'goal')})`, true);
     if (r) return { route: r, exits: exits.length, tried, ways: out.ways.length, ...more };
     failed.push(w);
   }
