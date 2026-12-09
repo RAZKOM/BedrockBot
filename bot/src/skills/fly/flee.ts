@@ -15,6 +15,7 @@
 //     (landmobs.ts): never inside a creeper's range, away from the rest;
 //   - it never lands because the health is low (a flight's own rule, tasks/process/fly.ts): the health is why it flies.
 import type { LandMob } from './landmobs.ts';
+import { plural } from '../../chat/style.ts';
 
 export const FLEE_FLY = Object.freeze({
   /** Loose rockets a flee needs before it takes off. */
@@ -148,7 +149,7 @@ export function fleeToward(from: { x: number; z: number }, away: number, home: {
   for (const yaw of bearings) {
     for (let far = FLEE_FLY.far - 16; far >= FLEE_SHORT; far -= 16) {
       const c = at(yaw, far);
-      if (c.d <= FLEE_LEASH && ok(c.x, c.z)) return { x: c.x, z: c.z, yaw, far, why: `${far} blocks to stay within ${FLEE_LEASH} of home (${Math.round(c.d)})` };
+      if (c.d <= FLEE_LEASH && ok(c.x, c.z)) return { x: c.x, z: c.z, yaw, far, why: `${plural(far, 'block')} to stay within ${FLEE_LEASH} of home (${Math.round(c.d)})` };
     }
   }
   // the hostiles stand between the body and home: the shortest flee on the bearing nearest home (the least drift)

@@ -20,6 +20,7 @@ import type { ItemRegistry, ItemStateEntry, StartGame } from './packets.ts';
 import type { BlockInfo, Box } from './types.ts';
 import { shimFor, SHIMS, type VersionShim } from './version-shims/index.ts';
 import { fastBlockHash, loadPalette, paletteFromMinecraftData, shapeDonor, type BlockPalette } from './version-shims/palette.ts';
+import { plural } from '../chat/style.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -338,7 +339,7 @@ export class BlockRegistry {
     }
     this._ready = true;
     this.log.debug(
-      `registry ${this._version} ready: ${this.byRuntimeId.size} block runtime ids (${this._hashed ? 'hashed' : 'sequential'}, ${this.blockDataSource}${palette ? `, ${this.extCount} states beyond minecraft-data ${BLOCK_DATA_VERSION}` : ''}), ${itemstates.length} items, ${Math.round(performance.now() - t0)} ms`,
+      `registry ${this._version} ready: ${this.byRuntimeId.size} block runtime ids (${this._hashed ? 'hashed' : 'sequential'}, ${this.blockDataSource}${palette ? `, ${plural(this.extCount, 'state')} beyond minecraft-data ${BLOCK_DATA_VERSION}` : ''}), ${plural(itemstates.length, 'item')}, ${Math.round(performance.now() - t0)} ms`,
     );
     const fns = [...this.readyFns];
     this.readyFns.clear();

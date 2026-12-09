@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GetController, startLine } from '../../src/chat/commands-get.ts';
 import type { ChatLine } from '../../src/chat/text.ts';
-import { categories, commandFor, DEFAULT_COUNTS, entryFor, lookup, minedItem, parseGetArgs, unknownReply } from '../../src/skills/items/catalog.ts';
+import { categories, CATEGORY_ITEMS, commandFor, DEFAULT_COUNTS, entryFor, lookup, minedItem, parseGetArgs, unknownReply } from '../../src/skills/items/catalog.ts';
 import type { Process } from '../../src/tasks/process/manager.ts';
 
 describe('catalog: item -> strategy', () => {
@@ -70,6 +70,29 @@ describe('catalog: item -> strategy', () => {
     for (const n of ['bread', 'glass', 'diamond_sword', 'planks', 'xyz']) expect(entryFor(n), n).toBeUndefined();
     expect(unknownReply('bread')).toBe(`get: I do not know how to get bread; I can get: ${categories()}`);
     expect(lookup('bread')).toEqual({ strategy: 'unknown', name: 'bread' });
+  });
+
+  it('Track SM1: the unknown reply fits the chat reply limit by itself and ends at a whole item', () => {
+    const head = (n: string) => `get: I do not know how to get ${n}; I can get: `;
+    // the list after the head: the first k items whole, then `and N more` for the rest (or all of them)
+    const wholeItems = (list: string): boolean => {
+      const m = / and (\d+) more$/.exec(list);
+      const shown = m ? list.slice(0, m.index) : list;
+      const k = CATEGORY_ITEMS.findIndex((_, i) => CATEGORY_ITEMS.slice(0, i + 1).join(', ') === shown) + 1;
+      return k > 0 && k + (m ? Number(m[1]) : 0) === CATEGORY_ITEMS.length && (m === null) === (k === CATEGORY_ITEMS.length);
+    };
+    for (const n of ['bread', 'dragon_egg', 'x', 'enchanted_golden_apple', 'a'.repeat(40)]) {
+      const r = unknownReply(n);
+      expect(Buffer.byteLength(r, 'utf8'), n).toBeLessThanOrEqual(256);
+      expect(r.startsWith(head(n)), n).toBe(true);
+      expect(wholeItems(r.slice(head(n).length)), r).toBe(true);
+    }
+    expect(unknownReply('dragon_egg')).toMatch(/, string and 1 more$/);
+    expect(unknownReply('bread')).toBe(`${head('bread')}${categories()}`); // all of it when it fits
+    // a longer name is cut so the list keeps its room
+    const long = unknownReply('z'.repeat(80));
+    expect(Buffer.byteLength(long, 'utf8')).toBeLessThanOrEqual(256);
+    expect(long).toContain(`${'z'.repeat(37)}...; I can get: wood, `);
   });
 
   it('counts default per strategy and are bounded by the command', () => {

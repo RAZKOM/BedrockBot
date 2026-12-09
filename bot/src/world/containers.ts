@@ -24,6 +24,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import { rawLike, WINDOW_ARMOR, WINDOW_INVENTORY, WINDOW_OFFHAND, windowId, type Inventory } from './inventory.ts';
 import type { ItemV4, WindowIdField } from './packets.ts';
 import type { ItemStack, PacketSource, Vec3 } from './types.ts';
+import { plural } from '../chat/style.ts';
 
 export interface ContainerOpenPacket {
   window_id: WindowIdField;
@@ -350,7 +351,7 @@ export class Containers {
         } else if (window !== WINDOW_ARMOR && window !== WINDOW_OFFHAND) {
           // (an armour or offhand slot the requester fills after the response: the server's inventory_slot confirms it, armour.ts)
           this.stats.unknownSlots++;
-          this.log.warn(`item_stack_response ${r.request_id}: ${s.count} items in unknown slot ${window}:${slot}`);
+          this.log.warn(`item_stack_response ${r.request_id}: ${plural(s.count, 'item')} in unknown slot ${window}:${slot}`);
         }
       }
     }

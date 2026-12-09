@@ -23,6 +23,7 @@ import type {
   Vec3,
 } from './types.ts';
 import { createLogger, type Logger } from '../log.ts';
+import { plural } from '../chat/style.ts';
 
 export const TICK_MS = 50;
 /** Eye height above the feet for a standing player. */
@@ -689,7 +690,7 @@ export class Connection {
     try {
       f = this.readErrors.capture(packet, e, { gameVersion: this._gameVersion, ...(this.serverVersion ? { serverVersion: this.serverVersion } : {}), ...(transport ? { transport } : {}), session, tick: this._tick, ...(batch ? { batch } : {}) }, packetNames(this._sessionVersion));
     } catch (err) {
-      this.log.warn(`unreadable packet (${packet.length} bytes): ${errorMessage(e)}; the capture failed: ${errorMessage(err)}`);
+      this.log.warn(`unreadable packet (${plural(packet.length, 'byte')}): ${errorMessage(e)}; the capture failed: ${errorMessage(err)}`);
       return;
     }
     this.log.warn(readFailureLine(f));

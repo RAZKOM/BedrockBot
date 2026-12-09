@@ -17,6 +17,7 @@ import { gridOfSnapshot, snapshotGrid, SNAPSHOT_MAX, type GridSnapshot } from '.
 import { BURN, type KitBurn } from '../route/types.ts';
 import { flyWindow, type WindowRun } from './bench.ts';
 import { CAVE_STYLE, caveStretchOptions, type CaveStyle } from './style.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** The burns a window is proven over: the nominal, the shortest and the longest (F0's range). */
 export const PROOF_BURNS: readonly number[] = [BURN.nominal, BURN.min, BURN.max];
@@ -73,11 +74,11 @@ export async function proveShortcut(grid: RouteGrid, points: readonly Vec3[], o:
     // (plans 40 ticks late at 2 s) and the owner's shortcut was never proven although its plan exists
     const req = windowRequest(win, from, 16, { ...caveStretchOptions(win, style), maxMs: o.maxMs ?? style.proveMs, maxNodes: o.maxNodes ?? style.proveNodes, ...(o.kit ? { kit: o.kit } : {}) });
     const plan = planRoute(req, grid);
-    lines.push(`window ${n} (${Math.round(win.blocks)} blocks, ${win.goals.length} goals, margin ${margin.toFixed(2)}): the plan from standing ${plan.complete ? 'complete' : `partial (${plan.why ?? '?'})`} ${plan.reached}/${win.goals.length}, ${plan.ticks} ticks, ${plan.rockets} rockets, clearance ${plan.clearance.toFixed(2)}${plan.robust ? '' : ', not robust'}, ${plan.expanded} expanded in ${plan.ms.toFixed(0)} ms`);
+    lines.push(`window ${n} (${plural(Math.round(win.blocks), 'block')}, ${plural(win.goals.length, 'goal')}, margin ${margin.toFixed(2)}): the plan from standing ${plan.complete ? 'complete' : `partial (${plan.why ?? '?'})`} ${plan.reached}/${win.goals.length}, ${plural(plan.ticks, 'tick')}, ${plural(plan.rockets, 'rocket')}, clearance ${plan.clearance.toFixed(2)}${plan.robust ? '' : ', not robust'}, ${plan.expanded} expanded in ${plan.ms.toFixed(0)} ms`);
     // (as the executor proves a window: complete, robust to the burn when the style asks, clear of the walls; a plan that is
     // not robust flew into the floor of a clean 3 x 3 bore at burn 9 when flown as the first plan)
     const robustOk = plan.robust || !style.proveRobust;
-    if (!plan.complete || !robustOk || plan.clearance < style.proveClearMin) return { proven: false, windows: n, lines, reason: `window ${n}: ${!plan.complete ? `no complete plan from standing (${plan.reached}/${win.goals.length} goals)` : !robustOk ? 'the plan from standing is not robust to the burn' : `the plan keeps only ${plan.clearance.toFixed(2)} from a solid`}` };
+    if (!plan.complete || !robustOk || plan.clearance < style.proveClearMin) return { proven: false, windows: n, lines, reason: `window ${n}: ${!plan.complete ? `no complete plan from standing (${plan.reached}/${plural(win.goals.length, 'goal')})` : !robustOk ? 'the plan from standing is not robust to the burn' : `the plan keeps only ${plan.clearance.toFixed(2)} from a solid`}` };
     for (const burn of o.burns ?? (o.kit ? [o.kit.nominal, o.kit.min, o.kit.max] : PROOF_BURNS)) {
       const r: WindowRun = await flyWindow(world, from, win.goals, margin, { burn, maxMs: o.maxMs ?? PROOF_PLAN_MS, maxNodes: o.maxNodes ?? PROOF_PLAN_NODES, style: true, variant: style, ...(o.kit ? { kit: o.kit } : {}) }, undefined, plan, undefined, win.height);
       // clean: on the landing, or stopped and sunk onto the floor within SHORT_OK of it (a bail-out before the landing is the
@@ -85,8 +86,8 @@ export async function proveShortcut(grid: RouteGrid, points: readonly Vec3[], o:
       const short = Math.hypot(r.at.x - (win.end.x + 0.5), r.at.z - (win.end.z + 0.5));
       const landed = r.end === 'done' || (r.end === 'ground' && short <= SHORT_OK);
       const ok = landed && r.hits === 0 && r.minClearance >= margin;
-      lines.push(`window ${n} (${Math.round(win.blocks)} blocks, ${win.goals.length} goals, margin ${margin.toFixed(2)}), burn ${burn}: ${r.end} ${r.reached}/${r.goals}${r.end !== 'done' ? ` ${short.toFixed(1)} from the landing` : ''}, ${r.hits} hits, clearance ${r.minClearance.toFixed(2)}, ${r.ticks} ticks, ${r.rockets} rockets, ${r.plans} plans (${r.partial} partial)${r.bailed ? ', bailed out (stopped and sank)' : ''}`);
-      if (!ok) return { proven: false, windows: n, lines, reason: `window ${n} at burn ${burn}: ${!landed ? `ended ${r.end} ${r.reached}/${r.goals}, ${short.toFixed(1)} from the landing${r.bailed ? ' (bailed out)' : ''}` : r.hits ? `${r.hits} hits` : `clearance ${r.minClearance.toFixed(2)} under ${margin.toFixed(2)}`}` };
+      lines.push(`window ${n} (${plural(Math.round(win.blocks), 'block')}, ${plural(win.goals.length, 'goal')}, margin ${margin.toFixed(2)}), burn ${burn}: ${r.end} ${r.reached}/${r.goals}${r.end !== 'done' ? ` ${short.toFixed(1)} from the landing` : ''}, ${plural(r.hits, 'hit')}, clearance ${r.minClearance.toFixed(2)}, ${plural(r.ticks, 'tick')}, ${plural(r.rockets, 'rocket')}, ${plural(r.plans, 'plan')} (${r.partial} partial)${r.bailed ? ', bailed out (stopped and sank)' : ''}`);
+      if (!ok) return { proven: false, windows: n, lines, reason: `window ${n} at burn ${burn}: ${!landed ? `ended ${r.end} ${r.reached}/${r.goals}, ${short.toFixed(1)} from the landing${r.bailed ? ' (bailed out)' : ''}` : r.hits ? `${plural(r.hits, 'hit')}` : `clearance ${r.minClearance.toFixed(2)} under ${margin.toFixed(2)}`}` };
     }
     from = { x: win.end.x + 0.5, y: win.end.y, z: win.end.z + 0.5 };
   }

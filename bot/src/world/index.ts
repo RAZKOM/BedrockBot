@@ -27,6 +27,7 @@ import { DimensionWatcher } from './dimension.ts';
 import { CreditsWatcher } from './credits.ts';
 import { InventoryResync } from './resync.ts';
 import { BlockRepair } from './repair.ts';
+import { plural } from '../chat/style.ts';
 
 export const EYE_HEIGHT = 1.62;
 
@@ -180,7 +181,7 @@ export class World implements WorldView {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         off();
-        reject(new Error(`timed out after ${opts.timeoutMs ?? 30_000} ms waiting for chunks (${missing()} of ${(2 * radius + 1) ** 2} columns missing)`));
+        reject(new Error(`timed out after ${opts.timeoutMs ?? 30_000} ms waiting for chunks (${missing()} of ${plural((2 * radius + 1) ** 2, 'column')} missing)`));
       }, opts.timeoutMs ?? 30_000);
       const off = this.chunks.onColumnLoaded(() => {
         if (missing() === 0) {

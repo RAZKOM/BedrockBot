@@ -19,6 +19,7 @@ import type { RouteGrid } from './grid.ts';
 import { planRoute } from './search.ts';
 import type { Planner } from './tracker.ts';
 import { NO_BOOST, type KitBurn, type RouteGoal, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
+import { plural } from '../../../chat/style.ts';
 
 /**
  * The entry the route is planned from: this far out along the bearing, this high over the cell's top (or rim), at this
@@ -228,13 +229,13 @@ export async function planLandingRoute(grid: RouteGrid, spec: LandingRouteSpec, 
         continue;
       }
       if (p.complete) {
-        tried.push(`${Math.round(bearing)} w${weight}: ${p.ticks} ticks, ${p.rockets} rockets, ${p.nodes} nodes, ${p.ms.toFixed(0)} ms (${p.edges.map((e) => e.name).join(' ')})`);
+        tried.push(`${Math.round(bearing)} w${weight}: ${plural(p.ticks, 'tick')}, ${plural(p.rockets, 'rocket')}, ${plural(p.nodes, 'node')}, ${p.ms.toFixed(0)} ms (${p.edges.map((e) => e.name).join(' ')})`);
         return {
           route: { bearing, entry: start.pos, yaw: start.yaw, speed: ROUTE_ENTRY_SPEED, goals, margin, weight, ticks: p.ticks, rockets: p.rockets, edges: p.edges.map((e) => e.name).join(' '), nodes: p.nodes, ms: p.ms },
           tried,
         };
       }
-      tried.push(`${Math.round(bearing)} w${weight}: no plan (${p.why ?? '?'}; ${p.nodes} nodes, ${p.ms.toFixed(0)} ms)`);
+      tried.push(`${Math.round(bearing)} w${weight}: no plan (${p.why ?? '?'}; ${plural(p.nodes, 'node')}, ${p.ms.toFixed(0)} ms)`);
       // (a bearing whose entry is inside a solid, or whose every edge hits at once, is no better at another weight)
       if (p.nodes <= 1) break;
     }

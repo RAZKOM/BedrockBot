@@ -26,6 +26,7 @@ import { DRAW_BERTHS, drawLine, floodOutSteps, lineSpeeds, rememberedGrid, resam
 import { chooseTouchdown, ENTRY_LEAD_IN, ENTRY_WINDOW, ENTRY_WINDOW_END, entryAim, type EntryLine, type EntryProof, type EntryWorld } from './entry.ts';
 import { guideLength, type Guide } from './guide.ts';
 import type { GuideMatch } from './match.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** The line goes on this far past the roof into the open (blocks): the hand-over window and its distance from the roof (learn/entry.ts) and a few more; at least DRAW_IN_MIN of it must be free. */
 export const DRAW_IN_OUT = ENTRY_WINDOW + ENTRY_WINDOW_END + 6;
@@ -90,7 +91,7 @@ export function drawEntry(grid: RouteGrid, touchdown: Vec3, way: DrawnWay, top: 
       break;
     }
   }
-  if (last < DRAW_IN_MIN) return `only ${Math.max(0, last)} blocks of the line under open sky before its roof (the hand-over needs ${DRAW_IN_MIN})`;
+  if (last < DRAW_IN_MIN) return `only ${plural(Math.max(0, last), 'block')} of the line under open sky before its roof (the hand-over needs ${DRAW_IN_MIN})`;
   // it comes down all the way: what it climbs from the roof's edge on is counted
   let climb = 0;
   for (let i = last + 1; i < n; i++) climb += Math.max(0, points[i]!.y - points[i - 1]!.y);
@@ -121,7 +122,7 @@ export async function drawEntries(grid: RouteGrid, touchdown: Vec3, top: number,
     if (o.yieldNow) await o.yieldNow();
   }
   const tried: string[] = [];
-  if (!flood.ways.length) return { entries: [], cells: flood.cells, ways: 0, tried, why: `no way under the roof from the goal to the open sky (a flood of ${flood.cells} cells)` };
+  if (!flood.ways.length) return { entries: [], cells: flood.cells, ways: 0, tried, why: `no way under the roof from the goal to the open sky (a flood of ${plural(flood.cells, 'cell')})` };
   const entries: DrawnEntry[] = [];
   const fx = Math.floor(touchdown.x);
   const fy = Math.floor(touchdown.y + 1e-6);
@@ -130,7 +131,7 @@ export async function drawEntries(grid: RouteGrid, touchdown: Vec3, top: number,
     const seen: string[] = [];
     for (const [berth, beside] of DRAW_BERTHS.flatMap((b) => [[b, true], [b, false]] as const)) {
       if (o.yieldNow) await o.yieldNow();
-      const at = `the opening ${way.x - fx} ${way.y - fy} ${way.z - fz} from the touchdown (${way.steps} cells of the flood), a berth of ${berth}${beside ? '' : ' over the floor and under the roof'}`;
+      const at = `the opening ${way.x - fx} ${way.y - fy} ${way.z - fz} from the touchdown (${plural(way.steps, 'cell')} of the flood), a berth of ${berth}${beside ? '' : ' over the floor and under the roof'}`;
       const d = drawEntry(g, touchdown, way, top, berth, beside, `drawn in ${entries.length + 1}`);
       if (typeof d === 'string') {
         tried.push(`${at}: ${d}`);

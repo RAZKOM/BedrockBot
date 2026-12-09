@@ -23,6 +23,7 @@ import type { Vec3 } from '../../world/types.ts';
 import { MODIFIERS, type BreakConditions } from '../dig/breakTime.ts';
 import type { TerrainClass } from '../terrain/classify.ts';
 import { avoidBreaking, avoidWalkingInto, fullFloor, getMiningDurationTicks, type BreakReason, type CellReader, type MiningContext } from './baritone/helper.ts';
+import { plural } from '../../chat/style.ts';
 
 /** The server's break time for a body swimming at the surface: off the ground, speed / 5 (measured). */
 export const WATER_DIG_FACTOR = 1 / MODIFIERS.offGround;
@@ -139,7 +140,7 @@ export function trappedWhy(r: DigOutReport, expanded: number): string {
   const parts = Object.entries(r.refused)
     .sort((a, b) => b[1].count - a[1].count)
     .map(([why, v]) => `${v.block}: ${REFUSAL_TEXT[why as DigOutRefusal] ?? why} x ${v.count}`);
-  return `trapped in water: no swim exit and no step to dig (${parts.length ? parts.join('; ') : 'no rim block beside the surface'}; ${expanded} nodes expanded)`;
+  return `trapped in water: no swim exit and no step to dig (${parts.length ? parts.join('; ') : 'no rim block beside the surface'}; ${plural(expanded, 'node')} expanded)`;
 }
 
 /** The break conditions of a dig from this body (the Digger's expected ticks: the server's in-water and off-ground modifiers, measured). */

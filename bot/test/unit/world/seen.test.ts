@@ -24,6 +24,11 @@ describe('notInView', () => {
     // the column of the far edge (x 124 -> cx 7) not loaded yet
     expect(notInView(view({ at: HOME, loaded: (cx) => cx !== 7 }).src, HOME, 24)).toMatch(/^[0-9]+ chunks of it not loaded yet$/);
   });
+
+  it('Track SM1: one block is said as one', () => {
+    expect(notInView(view({ at: { x: 101, y: 64, z: 100 } }).src, HOME, ENTITY_VIEW)).toBe(`it is 1 block away (I see ${ENTITY_VIEW} blocks round me)`);
+    expect(notInView(view({ at: HOME }).src, HOME, 1, 0)).toBe('1 block is more than I can see (0)');
+  });
 });
 
 describe('AreaWatch', () => {

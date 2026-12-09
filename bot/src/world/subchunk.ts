@@ -7,6 +7,7 @@
 // a state id, which is wrong for hashed ids. The unit tests cross-check this decoder against
 // prismarine-chunk on recorded payloads.
 import nbt from 'prismarine-nbt';
+import { plural } from '../chat/style.ts';
 
 /** Index of a block inside a 16^3 section: x, then z, then y (Bedrock's XZY order). */
 export function localIndex(x: number, y: number, z: number): number {
@@ -193,7 +194,7 @@ function readLayer(r: Reader, resolve: (runtimeId: number) => number): Layer {
     palette[k] = resolve(rid);
   }
   for (let k = 0; k < 4096; k++) {
-    if (raw[k]! >= size) throw new Error(`subchunk: palette index ${raw[k]} out of range (${size} entries)`);
+    if (raw[k]! >= size) throw new Error(`subchunk: palette index ${raw[k]} out of range (${plural(size, 'entry', 'entries')})`);
   }
   if (size === 1) return new Layer(palette, runtimeIds, 1, null);
   const index = size <= 256 ? Uint8Array.from(raw) : raw;

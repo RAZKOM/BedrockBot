@@ -14,6 +14,7 @@
 // target; else the brain waits (the window is still ahead) or flies the circle (too close: it never fits).
 import type { Vec3 } from '../../connection/types.ts';
 import { APPROACH_HEIGHT, approachYaw, entryTop, glideRollout, hdist, hitsObstacle, midpoint, type FlightBody, type LandingTarget, type Obstacle } from './plan.ts';
+import { plural } from '../../chat/style.ts';
 
 /** The hand-over window: this many blocks before the target centre (the planner starts at 56). */
 export const DIVE_END_MIN = 48;
@@ -170,7 +171,7 @@ export function planDive(body: FlightBody, yaw: number, target: LandingTarget, c
   for (const c of passing.slice(0, 4)) {
     const s = simulateDive(body, yaw, target, c.p, 'dive', cells);
     sims++;
-    if (s.ok) return { ok: true, profile: c.p, sim: s, wait: false, why: `dive ${c.p.divePitch} to y ${c.p.pullAt.toFixed(0)}, pull ${c.p.pullPitch}: ${s.ticks} ticks, hand-over ${s.end.d.toFixed(0)} out ${(s.end.y - entry).toFixed(1)} over the entry at ${s.end.h.toFixed(2)}, clearance ${Number.isFinite(s.minClear) ? s.minClear.toFixed(0) : '-'}`, sims };
+    if (s.ok) return { ok: true, profile: c.p, sim: s, wait: false, why: `dive ${c.p.divePitch} to y ${c.p.pullAt.toFixed(0)}, pull ${c.p.pullPitch}: ${plural(s.ticks, 'tick')}, hand-over ${s.end.d.toFixed(0)} out ${(s.end.y - entry).toFixed(1)} over the entry at ${s.end.h.toFixed(2)}, clearance ${Number.isFinite(s.minClear) ? s.minClear.toFixed(0) : '-'}`, sims };
     lastWhy = s.why ?? '?';
   }
   if (passing.length) return { ok: false, wait: false, why: `every dive meets the terrain (${lastWhy})`, sims };

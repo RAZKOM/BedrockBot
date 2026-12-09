@@ -134,6 +134,8 @@ Add it to `SETTING_DEFS` **and to a group in `SETTING_GROUPS`** (`bot/src/chat/h
 6. **Dark colours are not used** (the chat background is dark): the tones in `style.ts` are the palette.
 7. **Counts agree with their noun**: `plural(n, 'section')` in style.ts says `1 section` and `3 sections`
    (`plural(n, 'entry', 'entries')` for an irregular plural); never `${n} sections` (a build's log said `1 sections`).
+   **A one-line reply that lists things fits the reply limit by itself**: whole items, the rest as `and N more`
+   (`!get <unknown>`: catalog.ts `unknownReply`). The chat layer's cut is the last resort and ends inside the list.
 8. **Reuse the tones.** `cmd` aqua, `ok` green, `bad` red, `warn` yellow, `num` gold, `dim` gray, `head` gold
    bold, `sub` yellow bold, `name` purple. A new tone is a change to `CODE` in style.ts, not a literal elsewhere.
 

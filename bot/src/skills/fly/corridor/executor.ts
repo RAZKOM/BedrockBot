@@ -18,6 +18,7 @@ import type { RoutePlan } from '../route/types.ts';
 import type { CoarseMode, Corridor, CorridorLeg, CorridorProvider, PortalId } from './coarse-port.ts';
 import { flightSpace } from './cost.ts';
 import { changeCell, LANDING_REACH, nextWindow, splitLeg, standable, standableNear, UNDER_TAIL_MIN, WINDOW_BLOCKS, type CellSolid, type Stretch, type Window } from './stretches.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** An underground fly leg is walked instead when more than this share of its underground part is unknown space (the layer's unknownFraction for the leg, or the executor's sampling). */
 export const UNKNOWN_FLY_MAX = 0.25;
@@ -287,7 +288,7 @@ export class CorridorExecutor {
       this.r.ok = ok;
       if (reason) this.r.reason = reason;
       this.r.seconds = Math.round((Date.now() - t0) / 100) / 10;
-      this.log.info(`corridor: ${ok ? 'arrived at' : 'gave up on'} ${label}${reason ? ` (${reason})` : ''}: ${this.r.plans} corridor plans (${this.r.replans} re-plans), ${this.r.cruises} cruises, ${this.r.windows} windows underground, ${this.r.walks} walks, ${this.r.rockets} rockets, ${this.r.corrections} corrections, ${this.r.trackerReplans} route re-plans, ${this.r.held} held, ${this.r.seconds} s`);
+      this.log.info(`corridor: ${ok ? 'arrived at' : 'gave up on'} ${label}${reason ? ` (${reason})` : ''}: ${this.r.plans} corridor plans (${this.r.replans} re-plans), ${plural(this.r.cruises, 'cruise')}, ${plural(this.r.windows, 'window')} underground, ${plural(this.r.walks, 'walk')}, ${plural(this.r.rockets, 'rocket')}, ${plural(this.r.corrections, 'correction')}, ${this.r.trackerReplans} route re-plans, ${this.r.held} held, ${this.r.seconds} s`);
       return this.r;
     };
     for (;;) {
@@ -298,7 +299,7 @@ export class CorridorExecutor {
       if (this.r.plans > this.o.maxReplans) return end(false, `no corridor worked after ${this.r.replans} re-plans`);
       let c = await this.p.provider.plan({ start, goal, dim: this.p.dim(), modes: this.o.modes, startMode: 'walk', goalStanding: true, maxMs: this.o.planMs });
       this.r.plans++;
-      this.log.info(`corridor: plan ${this.r.plans} to ${label}: ${c.status}, ${c.legs.length} legs (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${Math.round(c.blocks)} blocks, ${Math.round(c.unknownFraction * 100)}% unknown${c.reason ? `: ${c.reason}` : ''}`);
+      this.log.info(`corridor: plan ${this.r.plans} to ${label}: ${c.status}, ${plural(c.legs.length, 'leg')} (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${plural(Math.round(c.blocks), 'block')}, ${Math.round(c.unknownFraction * 100)}% unknown${c.reason ? `: ${c.reason}` : ''}`);
       // a partial corridor's end is a good place to search from (the sweep of the sky is behind it): the second
       // search is asked before anything flies and joined, so the cruise aims at the real change into the cave
       const last = c.legs[c.legs.length - 1];
@@ -307,7 +308,7 @@ export class CorridorExecutor {
         this.r.joins++;
         if (c2.status === 'found' && c2.legs.length) {
           c = joinCorridors(c, c2);
-          this.log.info(`corridor: the search from the partial end found the rest (${c2.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}, ${c2.ms.toFixed(0)} ms): joined, ${c.legs.length} legs (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${Math.round(c.blocks)} blocks`);
+          this.log.info(`corridor: the search from the partial end found the rest (${c2.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}, ${c2.ms.toFixed(0)} ms): joined, ${plural(c.legs.length, 'leg')} (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${plural(Math.round(c.blocks), 'block')}`);
         } else this.log.info(`corridor: the search from the partial end: ${c2.status}${c2.reason ? ` (${c2.reason})` : ''}; following the partial corridor`);
       }
       if (c.status === 'none' || c.legs.length === 0) return end(false, c.reason ?? 'no corridor');
@@ -400,7 +401,7 @@ export class CorridorExecutor {
     const unknown = this.undergroundUnknown(leg, stretches);
     if (stretches.some((s) => s.space === 'under') && unknown > this.o.unknownMax) {
       // never commit a flight into unknown space underground: the walk explores, the layer re-plans as the chunks arrive
-      this.log.info(`corridor: leg ${i + 1} (fly, ${Math.round(leg.blocks)} blocks) runs ${Math.round(unknown * 100)}% through unknown space underground (over ${Math.round(this.o.unknownMax * 100)}%): walking it`);
+      this.log.info(`corridor: leg ${i + 1} (fly, ${plural(Math.round(leg.blocks), 'block')}) runs ${Math.round(unknown * 100)}% through unknown space underground (over ${Math.round(this.o.unknownMax * 100)}%): walking it`);
       const w = await this.walkLeg(leg, i);
       return { how: 'walk (unknown)', res: w.res };
     }
@@ -428,7 +429,7 @@ export class CorridorExecutor {
           cell = changeAt();
         }
       }
-      if (!cell) return { how: 'fly', res: { ok: false, reason: `no floor known where leg ${i + 1} changes at ${s.leave ? fmt(s.leave.center) : '?'}`, ...(s.leave ? { mark: { id: s.leave.id, mode: 'fly' as const } } : {}) } };
+      if (!cell) return { how: 'fly', res: { ok: false, reason: `no floor known where leg ${plural(i + 1, 'change')} at ${s.leave ? fmt(s.leave.center) : '?'}`, ...(s.leave ? { mark: { id: s.leave.id, mode: 'fly' as const } } : {}) } };
       const r = s.space === 'sky' ? await this.skyStretch(s, cell, i) : await this.underStretch(s, cell, i);
       if (!r.ok) return { how: 'fly', res: r };
       // the change flown through worked
@@ -456,16 +457,16 @@ export class CorridorExecutor {
       // landed near (a miss, the slide, the go-arounds run out over a small opening): walk the rest
       const off = at ? hd(at, cell) : Infinity;
       if (at && off <= SKY_WALK_MAX && standable(this.p.solid, cell.x, cell.y, cell.z, this.floor)) { // never a walk to a cell nobody stands in
-        if (off > 4) this.log.info(`corridor: the cruise to ${label} ended at ${fmt(at)}, ${Math.round(off)} blocks from it (${f.reason ?? 'missed'}): walking there`);
+        if (off > 4) this.log.info(`corridor: the cruise to ${label} ended at ${fmt(at)}, ${plural(Math.round(off), 'block')} from it (${f.reason ?? 'missed'}): walking there`);
         const w = await this.walk(cell, `walking into ${label}`);
         if (w.ok || near(w.at ?? this.p.position(), cell, 1.5)) return { ok: true };
       }
       // came down whole far off (the go-arounds ran out): one more approach from there; else the change failed
       if (at && off > SKY_WALK_MAX && f.reason !== undefined && SKY_RETRY_REASONS.includes(f.reason) && tries < SKY_RETRIES) {
-        this.log.info(`corridor: the cruise to ${label} ended at ${fmt(at)}, ${Math.round(hd(at, cell))} blocks from it (${f.reason}): flying it again`);
+        this.log.info(`corridor: the cruise to ${label} ended at ${fmt(at)}, ${plural(Math.round(hd(at, cell)), 'block')} from it (${f.reason}): flying it again`);
         continue;
       }
-      return { ok: false, reason: `the cruise to ${label} ended ${at ? `at ${fmt(at)}, ${Math.round(hd(at, cell))} blocks from it` : 'somewhere'} (${f.reason ?? 'missed'})`, ...(s.leave ? { mark: { id: s.leave.id, mode: 'fly' as const } } : {}) };
+      return { ok: false, reason: `the cruise to ${label} ended ${at ? `at ${fmt(at)}, ${plural(Math.round(hd(at, cell)), 'block')} from it` : 'somewhere'} (${f.reason ?? 'missed'})`, ...(s.leave ? { mark: { id: s.leave.id, mode: 'fly' as const } } : {}) };
     }
   }
 
@@ -487,7 +488,7 @@ export class CorridorExecutor {
         stalls = 0;
       } else if (++stalls >= STALL_STEPS) {
         // windows and walks that bring the body no closer (a window that bails out where it took off, a walk to a goal it stands at): walk the rest
-        this.log.info(`corridor: no headway towards ${fmt(end)} in ${stalls} steps: walking the rest`);
+        this.log.info(`corridor: no headway towards ${fmt(end)} in ${plural(stalls, 'step')}: walking the rest`);
         const w = await this.walk(end, `walking the rest underground to ${fmt(end)} (no headway)`);
         if (w.ok || near(w.at ?? this.p.position(), end, 1.5)) return { ok: true };
         return { ok: false, reason: `the walk underground to ${fmt(end)} failed (${w.reason ?? '?'})`, ...(s.portals[0] ? { mark: { id: s.portals[0].id, mode: 'walk' as const } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
@@ -539,7 +540,7 @@ export class CorridorExecutor {
           // cut back to the goals the plan reached: the window ends at the last portal or via point among them
           const shorter = nextWindow(s, pos, { ...winOpts, maxBlocks: Math.max(1, (win.goalS[pf.reached - 1] ?? 0) + 0.5) });
           if (!shorter || shorter.goals.length >= win.goals.length) break;
-          this.log.info(`corridor: the plan for the window to ${fmt(win.end)} reached ${pf.reached} of ${win.goals.length} goals (${pf.ms.toFixed(0)} ms): cut back to ${fmt(shorter.end)} (${Math.round(shorter.blocks)} blocks, ${shorter.goals.length} goals)`);
+          this.log.info(`corridor: the plan for the window to ${fmt(win.end)} reached ${pf.reached} of ${plural(win.goals.length, 'goal')} (${pf.ms.toFixed(0)} ms): cut back to ${fmt(shorter.end)} (${plural(Math.round(shorter.blocks), 'block')}, ${plural(shorter.goals.length, 'goal')})`);
           this.r.cuts++;
           win = shorter;
         }
@@ -572,7 +573,7 @@ export class CorridorExecutor {
           continue;
         }
       }
-      this.log.info(`corridor: leg ${i + 1}: underground window ${this.r.windows + 1} from ${fmt(pos)} to ${fmt(win.end)} (${Math.round(win.blocks)} blocks, ${win.goals.length} goals, margin ${win.margin}${win.cut ? ', cut' : ''})`);
+      this.log.info(`corridor: leg ${i + 1}: underground window ${this.r.windows + 1} from ${fmt(pos)} to ${fmt(win.end)} (${plural(Math.round(win.blocks), 'block')}, ${plural(win.goals.length, 'goal')}, margin ${win.margin}${win.cut ? ', cut' : ''})`);
       this.r.windows++;
       const f = await this.p.flyUnder(win, `underground to ${fmt(win.end)}`, plan);
       this.add(f);
@@ -585,7 +586,7 @@ export class CorridorExecutor {
       tries++;
       if (tries > UNDER_RETRIES) {
         const p = win.portals[0] ?? s.enter;
-        return { ok: false, reason: `the flight underground to ${fmt(win.end)} failed ${tries} times (${f.reason ?? '?'})`, ...(p ? { mark: { id: p.id, mode: 'fly' as const } } : {}) };
+        return { ok: false, reason: `the flight underground to ${fmt(win.end)} failed ${plural(tries, 'time')} (${f.reason ?? '?'})`, ...(p ? { mark: { id: p.id, mode: 'fly' as const } } : {}) };
       }
       this.log.info(`corridor: the window ended ${at ? `at ${fmt(at)}` : '?'} (${f.reason ?? '?'}): flying again from there`);
     }

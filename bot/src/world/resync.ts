@@ -16,6 +16,7 @@
 import { silentLogger, type Logger } from '../log.ts';
 import type { Inventory } from './inventory.ts';
 import type { PacketSource } from './types.ts';
+import { plural } from '../chat/style.ts';
 
 /** Packets whose loss can leave the inventory model stale. */
 export const INVENTORY_PACKETS: ReadonlySet<string> = new Set([
@@ -136,7 +137,7 @@ export class InventoryResync {
     if (t - this.sentAt < RESYNC_WAIT_MS) return;
     if (this.tries < RESYNC_TRIES) return this.send(this.reason, t);
     this.stats.gaveUp++;
-    this.log.warn(`inventory: the server sent no inventory after ${this.tries} requests (${this.reason}); the model is used as it is`);
+    this.log.warn(`inventory: the server sent no inventory after ${plural(this.tries, 'request')} (${this.reason}); the model is used as it is`);
     this.sentAt = undefined;
     this.tries = 0;
     inv.clearUnsure();

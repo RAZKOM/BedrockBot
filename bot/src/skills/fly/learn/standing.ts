@@ -15,6 +15,7 @@
 //   4 an answer that is stale a second time is given up with a line that says what the trip does instead (it walks, and
 //     the walk asks again as it gets on). Nothing is thrown away twice in a row without that line.
 import type { Vec3 } from '../../../connection/types.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** The hold the body is taken with (tasks/process/stand.ts StandProcess, or a test's). */
 export interface StandHold {
@@ -77,7 +78,7 @@ export async function decideStanding<T>(d: StandingDeps, what: string, tolerance
       const from = d.position();
       if (!h.held || !from) {
         const by = d.holder?.();
-        const gaveUp = h.over ? 'the stand was stopped' : `${by ? `${by} has the body` : 'the body is not held'} after ${waited} ticks`;
+        const gaveUp = h.over ? 'the stand was stopped' : `${by ? `${by} has the body` : 'the body is not held'} after ${plural(waited, 'tick')}`;
         d.log(`fly: ${what} is not decided: ${gaveUp}${stale ? ` (${stale} answer${stale === 1 ? '' : 's'} came stale before)` : ''}; the trip walks, and the walk asks again as it gets on`);
         return { asks, stale, gaveUp };
       }

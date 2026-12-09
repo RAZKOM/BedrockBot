@@ -7,6 +7,7 @@
 // The same holds for a walk to a block the caller found near the body (a chest, a crafting table, an anvil, an
 // enchanting table, a villager: `nearBlockBound`), with its failure in a player's words (`nearWalk`).
 import type { Vec3 } from '../../world/types.ts';
+import { plural } from '../../chat/style.ts';
 
 /** The bound: at least `min` blocks of flat walking, else `factor` x the distance + `plus`. */
 export const NEAR_WAY = Object.freeze({ min: 24, factor: 3, plus: 16 });
@@ -50,7 +51,7 @@ export function nearWalk(r: { ok: boolean; reason?: string; note?: string }, max
 export function nearWalkWhy(r: { reason?: string; note?: string }, maxWay?: number): string {
   switch (r.reason) {
     case 'unreachable':
-      return maxWay !== undefined ? `no way of ${maxWay} blocks or less gets there: clear a way to it, or bring me closer` : 'no way there was found: clear a way to it, or bring me closer';
+      return maxWay !== undefined ? `no way of ${plural(maxWay, 'block')} or less gets there: clear a way to it, or bring me closer` : 'no way there was found: clear a way to it, or bring me closer';
     case 'stopped short':
       return r.note ? `I stopped short of it (${r.note})` : 'I stopped short of it';
     case 'timeout':

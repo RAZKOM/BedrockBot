@@ -28,6 +28,7 @@ import { BURN, RISK_RANGE, type KitBurn, type RouteGoal, type RoutePlan, type Ro
 import { gridOfSnapshot, snapshotFor } from '../route/worker.ts';
 import { WaypointProvider, type RoutePoint } from './route.ts';
 import { CAVE_STYLE, caveExecutorOptions, caveStretchOptions, type CaveStyle } from './style.ts';
+import { plural } from '../../../chat/style.ts';
 
 export interface CaveBenchOptions {
   seed?: number;
@@ -377,7 +378,7 @@ export async function flyTrip(cave: TripWorld, provider: CorridorProvider, start
       const req = windowRequest(win, pos, 16, { ...so, maxNodes: st.proveNodes, maxMs: o.maxMs === undefined ? st.proveMs : Math.max(o.maxMs, st.proveMs) });
       const g = gridOfSnapshot(snapshotFor(cave.grid, req));
       const p = planRoute(req, g);
-      o.note?.(`proof: ${p.complete ? 'complete' : `partial (${p.why ?? '?'})`} ${p.reached}/${win.goals.length} goals, ${p.ticks} ticks, ${p.rockets} rockets, clearance ${p.clearance.toFixed(2)}, ${p.expanded} expanded in ${p.ms.toFixed(0)} ms`);
+      o.note?.(`proof: ${p.complete ? 'complete' : `partial (${p.why ?? '?'})`} ${p.reached}/${plural(win.goals.length, 'goal')}, ${plural(p.ticks, 'tick')}, ${plural(p.rockets, 'rocket')}, clearance ${p.clearance.toFixed(2)}, ${p.expanded} expanded in ${p.ms.toFixed(0)} ms`);
       return Promise.resolve(proofOf(p));
     },
     flyUnder: async (win, _label, plan) => {
@@ -509,7 +510,7 @@ export function caveScoreLine(name: string, s: CaveScore): string {
 }
 
 export function caveTripLine(t: CaveTrip): string {
-  return `${t.name}: ${t.arrived ? 'arrived' : `gave up (${t.reason ?? '?'})`}, ${t.legs} windows (${t.legsClean} clean, ${t.landed} landed), ${t.cruises} cruises, ${t.walks} walks (${t.walkedBlocks.toFixed(0)} blocks), flown ${t.flownBlocks.toFixed(0)}, damage ${t.damage.toFixed(1)} (max hit ${t.maxHit.toFixed(1)}, ${t.hits} hits), ${t.bailouts} bail-outs, ${t.water} water, ${t.rockets} rockets, ${t.ticks} ticks, ${t.plans} corridor plans (${t.replans} re), ${t.proofs} proofs (${t.cuts} cut, ${t.unproven} unproven), ${(t.ms / 1000).toFixed(1)} s [${t.corridor}]`;
+  return `${t.name}: ${t.arrived ? 'arrived' : `gave up (${t.reason ?? '?'})`}, ${plural(t.legs, 'window')} (${t.legsClean} clean, ${t.landed} landed), ${plural(t.cruises, 'cruise')}, ${plural(t.walks, 'walk')} (${t.walkedBlocks.toFixed(0)} blocks), flown ${t.flownBlocks.toFixed(0)}, damage ${t.damage.toFixed(1)} (max hit ${t.maxHit.toFixed(1)}, ${plural(t.hits, 'hit')}), ${t.bailouts} bail-outs, ${t.water} water, ${plural(t.rockets, 'rocket')}, ${plural(t.ticks, 'tick')}, ${t.plans} corridor plans (${t.replans} re), ${plural(t.proofs, 'proof')} (${t.cuts} cut, ${t.unproven} unproven), ${(t.ms / 1000).toFixed(1)} s [${t.corridor}]`;
 }
 
 /** The burns a cave is scored over: the range's ends and middle, and random draws (as the obstacle course's COURSE_BURNS). */
@@ -567,9 +568,9 @@ export function burnsHold(start: Readonly<RouteState>, p: RoutePlan, grid: Route
     if (first) continue;
     const at = r.hitAt ?? 0;
     const edge = p.edges.filter((e) => e.at < Math.max(1, at)).pop()?.name ?? '?';
-    const which = n > 1 && new Set(burns).size === 1 ? `every rocket at ${burns[0]} ticks` : `a burn of ${burns.find((b) => b !== kit.nominal) ?? kit.nominal} ticks`;
+    const which = n > 1 && new Set(burns).size === 1 ? `every rocket at ${burns[0]} ticks` : `a burn of ${plural(burns.find((b) => b !== kit.nominal) ?? kit.nominal, 'tick')}`;
     first = r.hit ? `${which} comes within ${margin.toFixed(2)} of a solid at tick ${at} (${edge})` : r.reached < until ? `${which} passes ${r.reached} of the ${until} via points` : `${which} still burns where the landing begins`;
   }
-  if (failed) return { ok: false, clearance: 0, branches: sets.length, failed, why: `${first}; ${failed} of ${sets.length} burns fail` };
-  return { ok: true, clearance, branches: sets.length, failed: 0, why: `every burn of ${kit.min} to ${kit.max} ticks holds, clearance ${clearance.toFixed(2)} after the takeoff` };
+  if (failed) return { ok: false, clearance: 0, branches: sets.length, failed, why: `${first}; ${failed} of ${plural(sets.length, 'burn')} fail` };
+  return { ok: true, clearance, branches: sets.length, failed: 0, why: `every burn of ${kit.min} to ${plural(kit.max, 'tick')} holds, clearance ${clearance.toFixed(2)} after the takeoff` };
 }

@@ -10,6 +10,7 @@
 import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+import { plural } from '../chat/style.ts';
 
 /** How a batch was framed: each packet's declared length, which one failed, and how many bytes the batch lacked. */
 export interface BatchFraming {
@@ -280,7 +281,7 @@ export class ReadErrorCapture {
     }
     const d = this.disk();
     if (d.files >= this.maxFiles) {
-      f.skipped = `${d.files} files already (limit ${this.maxFiles})`;
+      f.skipped = `${plural(d.files, 'file')} already (limit ${this.maxFiles})`;
       return f;
     }
     const doc: Record<string, unknown> = {
@@ -307,7 +308,7 @@ export class ReadErrorCapture {
       text = JSON.stringify(doc, null, 1);
     }
     if (d.bytes + text.length > this.maxBytes) {
-      f.skipped = `${d.bytes} bytes of files already (limit ${this.maxBytes})`;
+      f.skipped = `${plural(d.bytes, 'byte')} of files already (limit ${this.maxBytes})`;
       return f;
     }
     const stamp = new Date(at).toISOString().replace(/[:.]/g, '-');
@@ -328,6 +329,6 @@ export class ReadErrorCapture {
 /** The WARN line for a failure (one line: the packet by id and name, the error, the file). */
 export function readFailureLine(f: ReadFailure): string {
   const what = `${f.id ?? '?'}${f.name ? ` ${f.name}` : ''}`;
-  const framing = f.batch && f.batch.short > 0 ? `; its batch was ${f.batch.short} bytes short` : '';
-  return `unreadable packet ${what} (${f.length} bytes): ${f.error}${framing}; ${f.file ? `bytes saved to ${f.file}` : `bytes not saved (${f.skipped ?? '?'})`}`;
+  const framing = f.batch && f.batch.short > 0 ? `; its batch was ${plural(f.batch.short, 'byte')} short` : '';
+  return `unreadable packet ${what} (${plural(f.length, 'byte')}): ${f.error}${framing}; ${f.file ? `bytes saved to ${f.file}` : `bytes not saved (${f.skipped ?? '?'})`}`;
 }

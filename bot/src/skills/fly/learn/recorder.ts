@@ -7,6 +7,7 @@
 // flown out of that range has gaps, recorded as such. Coordinates are the owner's world: the files live in the config
 // directory (never in the repository).
 import type { EntityInfo } from '../../../world/types.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** Eye position over feet of a standing player (world/entities.ts PLAYER_EYE_HEIGHT). */
 const EYE = 1.62;
@@ -215,7 +216,7 @@ export function summarizePath(p: LearnedPath): PathSummary {
 export function pathLine(p: LearnedPath): string {
   const m = summarizePath(p);
   const gaps = m.gaps ? `, ${m.gaps} gap${m.gaps === 1 ? '' : 's'} (${m.gapSeconds} s out of my view)` : '';
-  return `${p.name}: ${m.seconds} s, ${m.length} blocks (${m.straight} straight), flown ${m.flownSeconds} s, ${m.rockets} rocket${m.rockets === 1 ? '' : 's'}, top speed ${m.maxSpeed} b/s, y ${m.minY}..${m.maxY}${gaps}`;
+  return `${p.name}: ${m.seconds} s, ${plural(m.length, 'block')} (${m.straight} straight), flown ${m.flownSeconds} s, ${m.rockets} rocket${m.rockets === 1 ? '' : 's'}, top speed ${m.maxSpeed} b/s, y ${m.minY}..${m.maxY}${gaps}`;
 }
 
 /** A path name: letters, digits, `_` and `-`, up to 32. */

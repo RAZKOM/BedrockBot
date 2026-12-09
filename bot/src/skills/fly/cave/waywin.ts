@@ -18,6 +18,7 @@ import { MAX_JUMP_RISE } from '../../nav/astar.ts';
 import type { KitBurn, RoutePlan } from '../route/types.ts';
 import { boreMargin, lineClear, nextWindow, standable, WINDOW_STEP, type CellSolid, type Stretch, type Window } from '../corridor/stretches.ts';
 import { CAVE_STYLE, caveStretchOptions } from './style.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** A node of the way as the walk has it (nav/astar.ts PathNode: the cell, the feet height, the move's ticks into it). */
 export interface WayNode {
@@ -368,7 +369,7 @@ export function wayGate(g: WayGateInput): { take: boolean; line: string; saveS: 
   const save = g.walkS - cost;
   const need = Math.max(WAY_SAVE_MIN_S, WAY_SAVE_SHARE * g.walkS);
   const prices = `the walk ${g.walkS.toFixed(1)} s, the window ${cost.toFixed(1)} s (${g.flyS.toFixed(1)} s of flight${g.proofS ? `, ${g.proofS.toFixed(1)} s of proof` : ''}, ${(g.overS ?? WAY_OVER_S).toFixed(1)} s more)`;
-  if (g.loose < g.rockets + WAY_ROCKET_RESERVE) return { take: false, saveS: save, line: `${prices}: ${g.loose} rockets at hand, the plan fires ${g.rockets} and ${WAY_ROCKET_RESERVE} stay: walked` };
+  if (g.loose < g.rockets + WAY_ROCKET_RESERVE) return { take: false, saveS: save, line: `${prices}: ${plural(g.loose, 'rocket')} at hand, the plan fires ${g.rockets} and ${WAY_ROCKET_RESERVE} stay: walked` };
   if (save < need) return { take: false, saveS: save, line: `${prices}: saves ${save.toFixed(1)} s, under the ${need.toFixed(1)} s a window must: walked` };
   return { take: true, saveS: save, line: `${prices}: saves ${save.toFixed(1)} s` };
 }
@@ -400,7 +401,7 @@ export function wayGate(g: WayGateInput): { take: boolean; line: string; saveS: 
  */
 export function wayProven(p: Pick<RoutePlan, 'complete' | 'robust' | 'clearance' | 'reached' | 'states'> & Partial<Pick<RoutePlan, 'flightClearance'>>, win: Pick<Window, 'margin' | 'goals'>): { ok: boolean; why: string } {
   const need = Math.max(CAVE_STYLE.proveClearMin, win.margin);
-  if (!p.complete) return { ok: false, why: `partial, ${p.reached} of ${win.goals.length} goals` };
+  if (!p.complete) return { ok: false, why: `partial, ${p.reached} of ${plural(win.goals.length, 'goal')}` };
   if (!p.robust) return { ok: false, why: 'not robust to the burn' };
   const clr = p.flightClearance !== undefined && p.flightClearance > p.clearance + 0.005 ? `clearance ${p.clearance.toFixed(2)} at the takeoff, ${p.flightClearance.toFixed(2)} after it` : `clearance ${p.clearance.toFixed(2)}`;
   if (!wayLandsUnpowered(p, win.goals.length)) return { ok: false, why: `${clr}, but a rocket still burns where its landing begins` };

@@ -28,6 +28,7 @@ import { ENTRY_AIR, ENTRY_SOLID, entryTouchdowns, type EntryLine } from './entry
 import { FOLLOW_MARGIN } from './follow.ts';
 import { guideLength } from './guide.ts';
 import { drawHopsOn, HOP_FLOOD_MAX, HOP_RADIUS, hopLast, type DrawnHop } from './hop.ts';
+import { plural } from '../../../chat/style.ts';
 
 interface Cell {
   x: number;
@@ -194,7 +195,7 @@ async function proveAlong(sim: SimDeps, live: RouteGrid, from: Vec3, way: DrawnW
     const p = await routeHop(sim, from, hopTarget(h, h.cell), { cruiseY: from.y + 24, margin: o.margin, goArounds: 0 }, o.rockets, { route: { grid: live, plan: o.plan }, takeoff: routeTakeoffOptions(route, true) }, { planTicks: route.ticks, yaw: h.guide.yaw, ...(o.late !== undefined ? { late: o.late } : {}) });
     sims += p.sims;
     const length = Math.round(guideLength(h.guide));
-    tried.push(`${h.guide.path} (${length} blocks of line, ${h.at}, ${Math.round(h.climb)} from its lowest to its highest): ${p.line}${p.ok ? '' : ': refused'}`);
+    tried.push(`${h.guide.path} (${plural(length, 'block')} of line, ${h.at}, ${Math.round(h.climb)} from its lowest to its highest): ${p.line}${p.ok ? '' : ': refused'}`);
     if (p.ok) return { hop: { drawn: h, route, cell: h.cell, goal, length, frail: p.dud === false }, sims };
   }
   return { sims };
@@ -214,7 +215,7 @@ async function alongWay(w: UnderWorld, sim: SimDeps, live: RouteGrid, from: Vec3
     const r = await proveAlong(sim, live, from, way, goal, { x: way.x, y: way.y, z: way.z }, o, t0, tried, left);
     return r.hop ? { hop: r.hop, sims: r.sims } : { sims: r.sims };
   }
-  const why = goal ? `the live model ends ${reach} cells along a way of ${cells.length}` : reach >= cells.length ? `the way out's ${cells.length} cells are all in the live model and no line out along it was proven` : `the way out: the live model ends ${reach} cells along its ${cells.length}`;
+  const why = goal ? `the live model ends ${plural(reach, 'cell')} along a way of ${cells.length}` : reach >= cells.length ? `the way out's ${plural(cells.length, 'cell')} are all in the live model and no line out along it was proven` : `the way out: the live model ends ${plural(reach, 'cell')} along its ${cells.length}`;
   const least = Math.ceil(hopLast(o.burn).min * 0.7);
   let looked = 0;
   for (let j = Math.min(cells.length - 1, reach) - UNDER_STOP; j >= least && left.n > 0; j -= UNDER_STEP) {
@@ -227,7 +228,7 @@ async function alongWay(w: UnderWorld, sim: SimDeps, live: RouteGrid, from: Vec3
     if (r.hop) return { hop: { ...r.hop, piece: { of: cells.length, to: j, why } }, sims };
     if (r.short) break;
   }
-  if (!looked) tried.push(`${why}; no floor to stand on under its first ${Math.max(0, Math.min(cells.length - 1, reach) - UNDER_STOP)} cells`);
+  if (!looked) tried.push(`${why}; no floor to stand on under its first ${plural(Math.max(0, Math.min(cells.length - 1, reach) - UNDER_STOP), 'cell')}`);
   else tried.push(`${why}; no piece of it proven`);
   return { sims };
 }
@@ -252,14 +253,14 @@ export async function pickHop(w: UnderWorld, sim: SimDeps, from: Vec3, goal: Cel
   let sims = 0;
   let found: UnderPick['hop'];
   if (!c) tried.push('no cell a body can stand in within reach of the goal');
-  else if (!f?.way) tried.push(`no way under the roof to the cell ${c.x - goal.x} ${c.y - goal.y} ${c.z - goal.z} from the goal's (${cells} cells looked at)`);
+  else if (!f?.way) tried.push(`no way under the roof to the cell ${c.x - goal.x} ${c.y - goal.y} ${c.z - goal.z} from the goal's (${plural(cells, 'cell')} looked at)`);
   else {
     const r = await alongWay(w, sim, live, from, f.way, goal, o, t0, tried);
     sims = r.sims;
     found = r.hop;
   }
-  const head = `fly: hop: to ${label} under the roof: ${cells} cells looked at in ${Math.round(drawMs)} ms`;
-  const flown = found ? `${found.piece ? `a piece: ${found.length} blocks of line to a cell ${found.piece.to} of ${found.piece.of} cells along the way (${found.piece.why}); the trip asks again from there` : `along the drawn line ${found.drawn.guide.path} to the touchdown ${found.cell.x - goal.x} ${found.cell.y - goal.y} ${found.cell.z - goal.z} from the goal's cell`}` : 'no hop';
+  const head = `fly: hop: to ${label} under the roof: ${plural(cells, 'cell')} looked at in ${Math.round(drawMs)} ms`;
+  const flown = found ? `${found.piece ? `a piece: ${plural(found.length, 'block')} of line to a cell ${found.piece.to} of ${plural(found.piece.of, 'cell')} along the way (${found.piece.why}); the trip asks again from there` : `along the drawn line ${found.drawn.guide.path} to the touchdown ${found.cell.x - goal.x} ${found.cell.y - goal.y} ${found.cell.z - goal.z} from the goal's cell`}` : 'no hop';
   return { ...(found ? { hop: found } : {}), tried, cells, sims, drawMs, said: `${head}; ${tried.join('; ')} -> ${flown} (${sims} simulated, ${Math.round(now() - t0)} ms)` };
 }
 
@@ -280,7 +281,7 @@ export function scoutHop(w: UnderWorld, from: Vec3, goal: Cell, o: Pick<UnderOpt
   const c = entryTouchdowns(seenCls, goal).find(stands);
   if (!c) return { may: false, cells: 0, why: 'no cell a body can stand in within reach of the goal' };
   const f = floodTo(seen, from, c, { radius: HOP_RADIUS, max: HOP_FLOOD_MAX, top: o.top });
-  if (!f.way) return { may: false, cells: f.cells, why: `no way under the roof to the goal's cell (${f.cells} cells looked at)` };
+  if (!f.way) return { may: false, cells: f.cells, why: `no way under the roof to the goal's cell (${plural(f.cells, 'cell')} looked at)` };
   const cells = f.way.way;
   const reach = liveReach(w, cells);
   const drawn = (way: DrawnWay, to: Cell): { may: boolean; cells: number; why: string } => {
@@ -294,7 +295,7 @@ export function scoutHop(w: UnderWorld, from: Vec3, goal: Cell, o: Pick<UnderOpt
     if (!t) continue;
     return drawn({ x: t.cell.x, y: t.cell.y, z: t.cell.z, steps: j + t.down.length, cost: 0, way: [...cells.slice(0, j + 1), ...t.down] }, t.cell);
   }
-  return { may: false, cells: f.cells, why: `the live model ends ${reach} cells along a way of ${cells.length} and there is no floor to stand on under its first ${Math.max(0, Math.min(cells.length - 1, reach) - UNDER_STOP)} cells` };
+  return { may: false, cells: f.cells, why: `the live model ends ${plural(reach, 'cell')} along a way of ${cells.length} and there is no floor to stand on under its first ${plural(Math.max(0, Math.min(cells.length - 1, reach) - UNDER_STOP), 'cell')}` };
 }
 
 /**
@@ -314,14 +315,14 @@ export async function pickExitPiece(w: UnderWorld, sim: SimDeps, from: Vec3, o: 
   let found: UnderPick['hop'];
   const way: DrawnWay | undefined = f.ways[0];
   const drawMs = now() - t0;
-  if (!way) tried.push(`no way under the roof to the open sky in the world cache either (a flood of ${f.cells} cells, within ${EXIT_RADIUS})`);
+  if (!way) tried.push(`no way under the roof to the open sky in the world cache either (a flood of ${plural(f.cells, 'cell')}, within ${EXIT_RADIUS})`);
   else {
     const r = await alongWay(w, sim, live, from, way, undefined, o, t0, tried);
     sims = r.sims;
     found = r.hop;
   }
-  const head = `fly: way out: ${cells} cells looked at in ${Math.round(drawMs)} ms`;
-  const flown = found ? `a piece of it: ${found.length} blocks of line to a cell ${found.piece!.to} of ${found.piece!.of} cells along it (${found.piece!.why}); the trip asks again from there` : 'no piece of it';
+  const head = `fly: way out: ${plural(cells, 'cell')} looked at in ${Math.round(drawMs)} ms`;
+  const flown = found ? `a piece of it: ${plural(found.length, 'block')} of line to a cell ${found.piece!.to} of ${plural(found.piece!.of, 'cell')} along it (${found.piece!.why}); the trip asks again from there` : 'no piece of it';
   return { ...(found ? { hop: found } : {}), tried, cells, sims, drawMs, said: `${head}; ${tried.join('; ')} -> ${flown} (${sims} simulated, ${Math.round(now() - t0)} ms)` };
 }
 

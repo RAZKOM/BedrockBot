@@ -42,6 +42,7 @@ import {
   type RolloutState,
   type Touchdown,
 } from './plan.ts';
+import { plural } from '../../chat/style.ts';
 
 /** The state a manoeuvre starts from and hands over: the body (feet, blocks a tick, boost left) with the look it holds. */
 export type ManeuverState = RolloutState;
@@ -440,7 +441,7 @@ export function runManeuver<P>(m: Maneuver<P>, p: P, start: ManeuverState, o: Ru
         const td = touch(k);
         if (td) return td.kind === 'landed' ? { end: 'landed', why: `landed ${td.off.toFixed(2)} from the centre`, touchdown: td } : { end: td.kind === 'wall' ? 'hit' : 'missed', why: `${td.kind} at ${td.pos.x.toFixed(1)} ${td.pos.y.toFixed(1)} ${td.pos.z.toFixed(1)}`, touchdown: td };
       } else if (o.obstacle && (hitsObstacle(o.obstacle, k.next, berth) || hitsObstacle(o.obstacle, midpoint(k.pos, k.next), berth))) {
-        return { end: 'hit', why: `a solid at ${Math.floor(k.next.x)} ${Math.floor(k.next.y)} ${Math.floor(k.next.z)} after ${k.t} ticks` };
+        return { end: 'hit', why: `a solid at ${Math.floor(k.next.x)} ${Math.floor(k.next.y)} ${Math.floor(k.next.z)} after ${plural(k.t, 'tick')}` };
       }
       return undefined;
     },
@@ -452,7 +453,7 @@ export function runManeuver<P>(m: Maneuver<P>, p: P, start: ManeuverState, o: Ru
     ...base,
     ok: end === 'done' || end === 'landed',
     end,
-    ...(stop ? { why: stop.why } : end === 'timeout' ? { why: `no exit after ${r.ticks} ticks` } : {}),
+    ...(stop ? { why: stop.why } : end === 'timeout' ? { why: `no exit after ${plural(r.ticks, 'tick')}` } : {}),
     out,
     ticks: r.ticks,
     rockets: r.rockets,

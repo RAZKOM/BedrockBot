@@ -28,6 +28,7 @@ import { glideVelocity } from '../../input/physics.ts';
 import { boxClear, sweep, type RouteGrid } from '../route/grid.ts';
 import { BURN } from '../route/types.ts';
 import { guideLength, guideNearest, guidePoint, type Guide } from './guide.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** The glide checked ahead every tick (ticks), and the aim's distance along the line: the blocks the body covers in the horizon, within these bounds. */
 export const FOLLOW_HORIZON = 6;
@@ -281,7 +282,7 @@ export class GuideFollower {
         this.air = 0;
         this.jumps++;
       }
-      if (this.firstJump >= 0 && tick - this.firstJump > FOLLOW_NO_GLIDE) return { control: { yaw, pitch: 0, fire: false }, status: 'lost', at: this.at, error: near.dist, why: `no glide ${tick - this.firstJump} ticks after the jump (${this.jumps} jumps)` };
+      if (this.firstJump >= 0 && tick - this.firstJump > FOLLOW_NO_GLIDE) return { control: { yaw, pitch: 0, fire: false }, status: 'lost', at: this.at, error: near.dist, why: `no glide ${plural(tick - this.firstJump, 'tick')} after the jump (${plural(this.jumps, 'jump')})` };
       return { control: { yaw, pitch: Math.min(0, pitch), fire: false, jump: b.onGround }, status: 'takeoff', at: this.at, error: near.dist };
     }
     // the burn: a rocket seen burning counts as fired; a recorded rocket whose place the body reaches while one burns is
@@ -298,7 +299,7 @@ export class GuideFollower {
     if (FOLLOW_SWITCH.dud && !boosting && this.wasBoosting && this.sinceFire < FOLLOW_DUD_TICKS) {
       this.refire = true;
       this.duds++;
-      this.note?.(`${this.said}: rocket ${this.fired} fired nothing (its burn taken back after ${this.sinceFire} ticks, ${this.at.toFixed(0)} blocks along the line at ${speed.toFixed(2)} a tick): asked for again`);
+      this.note?.(`${this.said}: rocket ${this.fired} fired nothing (its burn taken back after ${plural(this.sinceFire, 'tick')}, ${this.at.toFixed(0)} blocks along the line at ${speed.toFixed(2)} a tick): asked for again`);
     }
     this.wasBoosting = boosting;
     while (boosting && this.next < this.g.rockets.length && this.due(this.g.rockets[this.next]!)) this.next++;
@@ -381,7 +382,7 @@ export class GuideFollower {
       if (this.notedFor !== this.fired) {
         this.notedFor = this.fired;
         const r = this.g.rockets[this.next];
-        this.note?.(`${this.said}: rocket ${this.fired + 1} asked for ${this.at.toFixed(0)} blocks along it, ${this.air} ticks off the ground (${r && this.due(r) ? (this.g.drawn ? "the takeoff's" : 'where the recording fired one') : this.refire ? 'the one before fired nothing' : `the body at ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} a tick with line ahead`})`);
+        this.note?.(`${this.said}: rocket ${this.fired + 1} asked for ${this.at.toFixed(0)} blocks along it, ${plural(this.air, 'tick')} off the ground (${r && this.due(r) ? (this.g.drawn ? "the takeoff's" : 'where the recording fired one') : this.refire ? 'the one before fired nothing' : `the body at ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} a tick with line ahead`})`);
       }
     }
     return { control: { yaw: look.yaw, pitch: look.pitch, fire }, status: 'following', at: this.at, error: near.dist, ...(look.crash ? { crash: true } : {}) };

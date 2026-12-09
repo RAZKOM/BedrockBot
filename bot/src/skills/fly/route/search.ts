@@ -14,6 +14,7 @@ import { buildField, fieldDistance, type DistanceField } from './field.ts'; // t
 import { HEURISTIC_SPEED, edgeOf, libraryFor, replay } from './primitives.ts';
 import { boxClear, type RouteGrid } from './grid.ts';
 import { BURN, EDGE_TICKS, MID_BURNS, RISK_COST, RISK_RANGE, ROCKET_COST, cloneState, routeClock, goalPoint, hspeed, type Maneuver, type RouteControl, type RouteEdge, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
+import { plural } from '../../../chat/style.ts';
 
 /** Blocks of height one rocket can buy at most (straight up: 22 while burning, coasting to 33; at -55 with the momentum 44). */
 export const ROCKET_UP = 45;
@@ -467,6 +468,6 @@ function searchOnce(req: RouteRequest, grid: RouteGrid, o: SearchOptions): Route
     }
   }
   effort.ms = routeClock.now() - t0;
-  const why = effort.budget === 'none' ? 'no route: the open list emptied (every primitive from every reached state hits)' : `the ${effort.budget} budget ran out ${best.s.wp} of ${req.goals.length} goals in`;
+  const why = effort.budget === 'none' ? 'no route: the open list emptied (every primitive from every reached state hits)' : `the ${effort.budget} budget ran out ${best.s.wp} of ${plural(req.goals.length, 'goal')} in`;
   return unwind(best, req, effort, false, why);
 }

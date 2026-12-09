@@ -18,6 +18,7 @@
 // and the callers do nothing they did not do before (the flights without mobs are tick for tick the same).
 import { bareType, classify, entityFeet, isCreeper, isFlying, RANGED_TYPES } from '../combat/hostiles.ts';
 import type { EntityInfo } from '../../world/types.ts';
+import { plural } from '../../chat/style.ts';
 
 export type LandMobKind = 'creeper' | 'melee' | 'ranged' | 'flying';
 
@@ -186,7 +187,7 @@ export function cellPrice(cell: { x: number; z: number; feet: number }, mobs: re
     }
   }
   if (price === 0) return { priceS: 0 };
-  const parts = [creepers ? `${creepers === 1 ? 'a creeper' : `${creepers} creepers`} ${nearest!.toFixed(0)} off` : '', melee ? `${melee} melee` : '', ranged ? `${ranged} shooting` : ''].filter(Boolean);
+  const parts = [creepers ? `${creepers === 1 ? 'a creeper' : `${plural(creepers, 'creeper')}`} ${nearest!.toFixed(0)} off` : '', melee ? `${melee} melee` : '', ranged ? `${ranged} shooting` : ''].filter(Boolean);
   return { priceS: Math.min(LAND_MOBS.capS, price), note: parts.join(', ') };
 }
 

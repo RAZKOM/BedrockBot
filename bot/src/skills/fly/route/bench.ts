@@ -14,6 +14,7 @@ import { planRoute } from './search.ts';
 import { checkRobust } from './robust.ts';
 import { RouteTracker, type TrackerStats } from './tracker.ts';
 import { BURN, headingOf, type PrimitiveFamily, type RoutePlan, type RouteRequest } from './types.ts';
+import { plural } from '../../../chat/style.ts';
 
 export interface BenchOptions {
   seed?: number;
@@ -294,6 +295,6 @@ export const COURSE_BURNS: readonly (number | 'random')[] = [BURN.min, 12, BURN.
 /** A one-line summary of a result for the tables. */
 export function benchLine(r: BenchResult): string {
   const f = r.stats.first;
-  return `${r.name}: ${r.success ? 'ok' : r.end} ${r.reached}/${r.goals} goals, ${r.hits} hits${r.hitSpeed !== undefined ? ` (at ${r.hitSpeed.toFixed(2)} b/t)` : ''}, clearance ${r.minClearance.toFixed(2)}, ${r.ticks} ticks, ${r.rockets} rockets, plans ${r.stats.plans} (${r.stats.replans} re, ${r.stats.partial} partial) ${r.stats.planMs.toFixed(0)} ms, first ${f ? `${f.expanded} expanded in ${f.ms.toFixed(0)} ms${f.complete ? '' : ' partial'}` : '-'}, max error ${r.stats.maxError.toFixed(2)}${r.robust ? `, robust ${r.robust.robust ? 'yes' : 'NO'} (${r.robust.branches} branches, clearance ${r.robust.clearance.toFixed(2)})` : ''}`;
+  return `${r.name}: ${r.success ? 'ok' : r.end} ${r.reached}/${plural(r.goals, 'goal')}, ${plural(r.hits, 'hit')}${r.hitSpeed !== undefined ? ` (at ${r.hitSpeed.toFixed(2)} b/t)` : ''}, clearance ${r.minClearance.toFixed(2)}, ${plural(r.ticks, 'tick')}, ${plural(r.rockets, 'rocket')}, plans ${r.stats.plans} (${r.stats.replans} re, ${r.stats.partial} partial) ${r.stats.planMs.toFixed(0)} ms, first ${f ? `${f.expanded} expanded in ${f.ms.toFixed(0)} ms${f.complete ? '' : ' partial'}` : '-'}, max error ${r.stats.maxError.toFixed(2)}${r.robust ? `, robust ${r.robust.robust ? 'yes' : 'NO'} (${plural(r.robust.branches, 'branch', 'branches')}, clearance ${r.robust.clearance.toFixed(2)})` : ''}`;
 }
 

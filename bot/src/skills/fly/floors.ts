@@ -22,7 +22,7 @@ import type { PathResult } from '../nav/astar.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import { dropAt, LEDGE_MIN_DROP, standable } from './glide.ts';
 import type { CellQuery } from './plan.ts';
-import { cutWords } from '../../chat/style.ts';
+import { cutWords, plural } from '../../chat/style.ts';
 import { routeClock } from './route/types.ts';
 
 /** Floors are looked for within this many blocks of the feet, horizontally ... */
@@ -224,7 +224,7 @@ export async function searchFloors<T>(d: FloorDeps<T>, from: Vec3, o: { radius?:
   const reached: { f: LedgeFloor; walk: number; why: string }[] = [];
   while (left.length) {
     if (probes >= (o.probes ?? FLOOR_PROBES) || sims >= (o.sims ?? FLOOR_SIMS) || now() - t0 > budget) {
-      stop = `the search's limit (${probes} probes, ${sims} takeoffs, ${Math.round(now() - t0)} ms)`;
+      stop = `the search's limit (${plural(probes, 'probe')}, ${plural(sims, 'takeoff')}, ${Math.round(now() - t0)} ms)`;
       break;
     }
     probes++;
@@ -236,7 +236,7 @@ export async function searchFloors<T>(d: FloorDeps<T>, from: Vec3, o: { radius?:
     }
     if (r.status !== 'found') {
       if (r.status === 'none' && !r.limited && !r.unknown) closed = r.expanded;
-      stop = `the walk reaches none of the ${left.length} left (${r.status}${r.limited ? ', the probe\'s limit' : ''}${r.unknown ? ', unloaded world' : ''}, ${r.expanded} nodes)`;
+      stop = `the walk reaches none of the ${left.length} left (${r.status}${r.limited ? ', the probe\'s limit' : ''}${r.unknown ? ', unloaded world' : ''}, ${plural(r.expanded, 'node')})`;
       break;
     }
     const end = r.path[r.path.length - 1]!;
@@ -260,14 +260,14 @@ export async function searchFloors<T>(d: FloorDeps<T>, from: Vec3, o: { radius?:
         probes,
         reached: reached.length + 1,
         sims,
-        tail: `${cellName(f)} (a floor of ${f.cells} cells, ${f.edges} on an edge, ${Math.round(walk)} blocks of walk, ${f.feet - Math.floor(from.y + 1e-3)} levels up): ${tk.how}${reached.length ? `; before it ${reached.map((x) => `${cellName(x.f)}: ${x.why}`).join(', ')}` : ''}`,
+        tail: `${cellName(f)} (a floor of ${plural(f.cells, 'cell')}, ${f.edges} on an edge, ${plural(Math.round(walk), 'block')} of walk, ${plural(f.feet - Math.floor(from.y + 1e-3), 'level')} up): ${tk.how}${reached.length ? `; before it ${reached.map((x) => `${cellName(x.f)}: ${x.why}`).join(', ')}` : ''}`,
       });
     }
     reached.push({ f, walk, why: tk.why });
   }
-  const tail = `none${reached.length ? ` (${reached.map((x) => `${cellName(x.f)}, ${Math.round(x.walk)} blocks of walk: ${x.why}`).join('; ')})` : ''}${stop ? `; ${stop}` : ''}`;
+  const tail = `none${reached.length ? ` (${reached.map((x) => `${cellName(x.f)}, ${plural(Math.round(x.walk), 'block')} of walk: ${x.why}`).join('; ')})` : ''}${stop ? `; ${stop}` : ''}`;
   // (the owner's words: a reply is 256 characters, so the first floor's reason only, cut short; the log has the rest)
-  const reach = closed !== undefined ? `, all it reaches is ${closed} cells` : '';
+  const reach = closed !== undefined ? `, all it reaches is ${plural(closed, 'cell')}` : '';
   const said = reached.length
     ? `${reached.length} reached, ${cellName(reached[0]!.f)}: ${cutWords(reached[0]!.why, 80)}`
     : `none of ${scan.floors.length} with an edge within ${radius}${reach}`;

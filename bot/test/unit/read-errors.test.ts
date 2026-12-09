@@ -53,6 +53,11 @@ function warnings(): { log: Logger; warns: string[] } {
 }
 
 describe('read errors: the pure parts', () => {
+  it('Track SM1: one byte is said as one', () => {
+    const f: ReadFailure = { at: 0, id: 1, name: 'login', length: 1, error: 'e', skipped: 'x', batch: { bytes: 1, packets: [2], index: 0, short: 1 } };
+    expect(readFailureLine(f)).toBe('unreadable packet 1 login (1 byte): e; its batch was 1 byte short; bytes not saved (x)');
+  });
+
   it('varints, packet ids and names: item_stack_response is 148 (0x94 0x01) in 1.26.60', () => {
     expect(readVarint(Buffer.from([0x94, 0x01]))).toEqual({ value: 148, size: 2 });
     expect(readVarint(Buffer.from([0x94]))).toBeUndefined();

@@ -16,6 +16,7 @@
 // finds none in an area it has not seen does not wait its long back-off: it looks again at its next check (the bot
 // arrives, the view fills), or walks there first.
 import type { Vec3 } from './types.ts';
+import { plural } from '../chat/style.ts';
 
 /** Blocks (horizontal) from the bot within which the server sends the mobs: a second player was tracked at 70 and not at 80 (decision 0018). */
 export const ENTITY_VIEW = 64;
@@ -44,7 +45,7 @@ export function notInView(src: ViewSource, center: Vec3, radius: number, range =
   if (!me) return 'my position is not known yet';
   const far = Math.hypot(center.x - me.x, center.z - me.z);
   if (what === 'mobs' && far + radius > range) {
-    return radius > range ? `${Math.round(radius)} blocks is more than I can see (${range})` : `it is ${Math.round(far)} blocks away (I see ${range} blocks round me)`;
+    return radius > range ? `${plural(Math.round(radius), 'block')} is more than I can see (${range})` : `it is ${plural(Math.round(far), 'block')} away (I see ${plural(range, 'block')} round me)`;
   }
   const r = Math.max(0, radius);
   let missing = 0;
