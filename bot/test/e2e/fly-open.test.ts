@@ -12,7 +12,7 @@
 // flight lands within 3 of the cell with 0 damage. The numbers are the test's product: the table is printed, and with
 // FLY_OPEN_OUT=<file> every row is appended to it as a JSON line.
 // FLY_ROCKETS=crafted: the kit's rockets are a player's (flight duration 1, 19 to 31 ticks; fly-truth.ts).
-// FLY_KIT_BURN=1: `flyKitBurn` on (the flight plans with the kit's burn; fly-truth.ts); default off, as the setting.
+// FLY_KIT_BURN=0: `flyKitBurn` off (the flight plans with the plain rocket's burn; fly-truth.ts); default on, as the setting.
 // FLY_OPEN_ONLY=flat650,hill650 picks cases, FLY_OPEN_RUNS=5 the runs a case (default 3).
 // Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts), FLY_AREA, FLY_VERBOSE=1.
 import { appendFileSync } from 'node:fs';

@@ -194,7 +194,7 @@ export async function startFlyBot(prefix: string, options: Partial<CommonTaskOpt
   const chat = new Chat(conn, { log, owners: parseOwners([]), maxReplies: 50 });
   const common: CommonTaskOptions = { nudgeIntervalS: 240, heartbeat: false, home: undefined, shelter: undefined, walk: true, respawnDelayMs: 1000, ...options };
   const settings = extra.settings ?? new RuntimeSettings();
-  if (KIT_BURN) settings.set('flyKitBurn', true);
+  if (!KIT_BURN) settings.set('flyKitBurn', false);
   if (WAY_DOWN) settings.set('flyWayDown', true);
   if (LAND_MOBS_ON) settings.set('flyLandMobs', true);
   const logs: string[] = [];
@@ -323,10 +323,11 @@ export async function removePlatform(bot: FlyBot, c: { x: number; z: number }, t
  */
 export const CRAFTED_ROCKETS = process.env.FLY_ROCKETS === 'crafted';
 /**
- * FLY_KIT_BURN=1: every flight bot of the e2e runs with `flyKitBurn` on (the flight in the open plans with the
- * burn of the rockets in its hotbar; with the script API's plain rockets that changes nothing). Default off, as the setting.
+ * `flyKitBurn` for every flight bot of the e2e: on (the setting's default since Track FR5: the flight in the open plans
+ * with the burn of the rockets in its hotbar; with the script API's plain rockets that changes nothing); FLY_KIT_BURN=0
+ * turns it off (the plain rocket's 9 to 21, as before Track FR5).
  */
-export const KIT_BURN = process.env.FLY_KIT_BURN === '1';
+export const KIT_BURN = process.env.FLY_KIT_BURN !== '0';
 /** FLY_WAY_DOWN=1 flies every suite of this harness with `flyWayDown` on (off by default, as the bot's). */
 export const WAY_DOWN = process.env.FLY_WAY_DOWN === '1';
 /** FLY_LAND_MOBS=1 flies every suite of this harness with `flyLandMobs` on (off by default, as the bot's): on a server with no mobs every flight must be what it is with it off. */

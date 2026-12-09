@@ -1,9 +1,11 @@
 // e2e (tag @bds), docs/dev/flight.md "Takeoff and roofs": no takeoff under a roof, the walk
 // to open sky, the path ahead of the climb; on bds-fly (flat, peaceful, fall damage ON, truth pack). One
 // afk-task bot (walking, the CLI's wiring) with the flight kit; truth-built structures in a private area:
-//   roof      a room (roof 4 above the floor, a doorway) around the start: `!fly` refuses with the roof line;
-//             `!goto` 300 blocks walks out of the room first and takes off once outside (the position changes
-//             on foot, a flight starts, 0 damage, arrived)
+//   roof      a room (roof 4 above the floor, a doorway) around the start: `!fly` goes out of it (Track FR2's own rule
+//             under a roof: no refusal), flies and lands at its goal, 0 damage; `!goto` 300 blocks takes off out of the
+//             doorway where a route takeoff is proven, else walks out of the room first (the position changes on foot
+//             before a flight starts), and arrives with 0 damage (Track FR5: the case expected the roof refusal and the
+//             walk out of before the route takeoffs out of a room)
 //   tunnel    a tunnel 6 blocks under a raised surface with a stair up (the owner's underground case, review item 1):
 //             `!goto` 300 blocks walks up to an open-sky cell on the surface first (`openSkyLeg`), then flies, arrives
 //   tree      a tree-height obstacle (3 x 3, 8 high) 10 blocks ahead on the climb line: the sky check turns the
@@ -32,7 +34,7 @@ describe.skipIf(!E2E)('@bds fly: roofs and the path ahead (Track AU2)', () => {
     console.log(`[fly-roof e2e] area cell ${area.cell} (${area.x}, ${area.z})\n  ${notes.join('\n  ')}`);
   }, 60_000);
 
-  it('a room with the roof 4 above the floor: !fly refuses with the roof line; !goto 300 walks out and takes off outside with 0 damage', async () => {
+  it('a room with the roof 4 above the floor: !fly goes out of it, flies and lands at its goal with 0 damage; !goto 300 takes off out of the doorway or walks out first, and arrives with 0 damage', async () => {
     const b = bot!;
     const ax = area.x;
     const az = area.z;
@@ -44,28 +46,51 @@ describe.skipIf(!E2E)('@bds fly: roofs and the path ahead (Track AU2)', () => {
     await teleport(b, home);
     await giveFlightKit(b, { rockets: 64 });
     const target = { x: ax, y: F, z: az + 300 };
+    // `!fly` from the room (Track FR5: since Track FR2 a roofed `!fly` keeps its own rule and goes: it takes off out of
+    // the room where a takeoff out of it is proven, else walks to a takeoff site outside; it flies and lands at the goal)
+    const flySince = await b.truth.now();
+    const f0 = b.logs.length;
     let from = b.said.length;
     await b.command(`!fly ${target.x} ${target.y} ${target.z}`);
-    const refused = await b.reply((s) => s.startsWith('fly: ') || s.startsWith('flying'), from);
-    notes.push(`roof: !fly -> ${refused}`);
-    expect(refused).toBe(`fly: no open sky here (roof at y ${F + 4}, 4 blocks up); walk outside first`);
-    // !goto: the walk out, then the flight
+    const went = await b.reply((s) => s.startsWith('fly: ') || s.startsWith('flying') || s.includes('walking to a takeoff site'), from);
+    notes.push(`roof: !fly -> ${went}`);
+    expect(went).toMatch(/^flying to |: walking to a takeoff site for /);
+    const down = await until(async () => {
+      const g = await b.truth.glide(b.name);
+      return hdist(g.location, { x: target.x + 0.5, z: target.z + 0.5 }) < 3 && !g.isGliding && g.isOnGround && b.processes.userProcesses().length === 0 ? g : undefined;
+    }, 180_000, 'the !fly from the room at its goal', 500);
+    const flyDmg = await b.truth.damageSince(flySince, b.name);
+    const flyLanded = b.logs.slice(f0).find((l) => l.includes('flight: landed') || l.includes('flight: ended'));
+    const takeoff = b.logs.slice(f0).find((l) => /fly: to .*cruise y/.test(l));
+    notes.push(`roof: !fly said ${b.said.slice(from).join(' | ')} | truth ${down.location.x.toFixed(1)} ${down.location.y.toFixed(1)} ${down.location.z.toFixed(1)} damage ${flyDmg.total}${flyDmg.causes.length ? ` (${flyDmg.causes.join(',')})` : ''} | ${takeoff ?? 'no takeoff log'} | ${flyLanded ?? 'no flight log'}`);
+    expect(flyLanded).toMatch(/flight: landed/);
+    expect(b.said.slice(from).some((s) => s.includes('walk outside first'))).toBe(false); // no refusal
+    expect(flyDmg.total).toBe(0);
+    // !goto from the room: the walk out, then the flight
+    await teleport(b, home);
+    await giveFlightKit(b, { rockets: 64 });
     const since = await b.truth.now();
     const n0 = b.logs.length;
     from = b.said.length;
     await b.command(`!goto ${target.x} ${target.y} ${target.z}`);
     // (`walking to ...` is !goto's own first line; the flight's decision follows it)
-    // the takeoff-site search finds the open sky outside the door first (`walking N blocks to take off from X Y Z, then flying`)
+    // the takeoff out of the room: a route takeoff out of the doorway where one is proven (`flying (N blocks; ...)`,
+    // the takeoff flown out of the door), else the walk out first: the takeoff-site search finds the open sky outside
+    // the door (`walking N blocks to take off from X Y Z, then flying`) or the walk towards it
     const first = await b.reply((s) => s.startsWith('fly: ') || s.startsWith('flying') || s.startsWith('goto: ') || s.startsWith('walking ') && s.includes('to take off from'), from, 15_000);
     notes.push(`roof: !goto -> ${first}`);
-    expect(first).toMatch(/^fly: no open sky here \(roof at y -56, 4 blocks up\); walking towards \S+ \S+ \S+ and taking off outside$|^walking \d+ blocks to take off from -?\d+ -?\d+ -?\d+, then flying/);
-    // on foot first: the position changes while no flight has started
-    const moved = await until(async () => {
-      const g = await b.truth.glide(b.name);
-      return hdist(g.location, home) > 6 && !g.isGliding && b.logs.slice(n0).every((l) => !l.includes('flight: to')) ? g : undefined;
-    }, 60_000, 'the walk out of the room', 200);
-    notes.push(`roof: walked to ${moved.location.x.toFixed(1)} ${moved.location.y.toFixed(1)} ${moved.location.z.toFixed(1)} before any flight`);
-    const flying = await b.reply((s) => s.startsWith('flying'), from, 120_000);
+    expect(first).toMatch(/^fly: no open sky here \(roof at y -56, 4 blocks up\); walking towards \S+ \S+ \S+ and taking off outside$|^walking \d+ blocks to take off from -?\d+ -?\d+ -?\d+, then flying|^flying \(\d+ blocks; walking would be ~\d+ (?:s|min)\)$/);
+    if (!first.startsWith('flying')) {
+      // on foot first: the position changes while no flight has started
+      const moved = await until(async () => {
+        const g = await b.truth.glide(b.name);
+        return hdist(g.location, home) > 6 && !g.isGliding && b.logs.slice(n0).every((l) => !l.includes('flight: to')) ? g : undefined;
+      }, 60_000, 'the walk out of the room', 200);
+      notes.push(`roof: walked to ${moved.location.x.toFixed(1)} ${moved.location.y.toFixed(1)} ${moved.location.z.toFixed(1)} before any flight`);
+    } else {
+      notes.push(`roof: ${b.logs.slice(n0).find((l) => /fly: to .*cruise y/.test(l)) ?? 'no takeoff log'}`);
+    }
+    const flying = first.startsWith('flying') ? first : await b.reply((s) => s.startsWith('flying'), from, 120_000);
     notes.push(`roof: ${flying}`);
     expect(flying).toMatch(/^flying \(\d+ blocks; walking would be ~\d+ (?:s|min)\)$/);
     const fromFlying = b.said.indexOf(flying, from) + 1;

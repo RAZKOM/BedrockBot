@@ -16,7 +16,7 @@ import { BURN_PLAIN, burnSaid, kitBurnOf, openBurnOf, wholeGain, type BurnRange 
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
 import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, flightSeconds, hdist, landingRim, LONG_BURN_PER, takeoffSky, walkTimeSaid, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
-import { cruiseOver, isTripCoverLine, tripCover, tripCoverLine } from '../skills/fly/wear.ts'; // cruiseOver
+import { cruiseOver, isTripCoverLine, tripCover, tripCoverLine, tripPart, tripPartLine } from '../skills/fly/wear.ts'; // cruiseOver
 import { perched, standsOn } from '../skills/fly/ground.ts';
 import { pathBlocks, probeOpenSky, probePath } from '../skills/home/reach.ts'; // the walk from a landing cell to the goal
 import { probeNavOf } from '../skills/combat/pathReach.ts';
@@ -127,6 +127,9 @@ export const LIVE_WAIT_MS = 3000;
 export const DRAWN_START_OFF = 1;
 /** the pieces of a way flown at most for one trip. */
 export const PIECES_MAX = 12;
+/** Track FR5: a stop on the way the elytra's ask refused (its landing and cruise known) is asked this many times at most, each this much nearer. */
+export const PART_TRIES = 4;
+export const PART_SHORTER = 0.8;
 /**
  * docs/dev/flight-lines.md "A flight under a roof is decided standing"; decisions/0082 addendum 2: a hop that lost its line
  * (the flight ended `roof`: braked, down under the roof short of its touchdown) is asked again at once from where the
@@ -1250,7 +1253,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   }
   // (`hop_ask`: a walk's re-check under a roof: a hop may be flown from about here; the walk stops and the hop is decided standing)
   // (`own`, Track FR2: the answer of a decision asked with `!fly`'s own rocket rule, AutoAsk.own: the trip's later questions ask with it too)
-  type AutoFly = ({ kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean; warn?: string } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string } | { kind: 'hop_ask'; why: string }) & { own?: boolean };
+  // (`part`, Track FR5: a flight to a stop on the way, the blocks of the trip the elytra covers: the rest is walked)
+  type AutoFly = ({ kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean; warn?: string; part?: number } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string } | { kind: 'hop_ask'; why: string }) & { own?: boolean };
   /**
    * what an automatic flight is asked with. `own` (Track FR2): `!fly`'s own rocket rule, a flight on any rocket at hand (it
    * warns when they are under the need, rocketsUnderNeedLine) instead of the automatic rule's need (rocketsWhy): a `!fly`
@@ -1262,6 +1266,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     walking?: boolean;
     auto?: boolean;
     own?: boolean;
+    /** Track FR5: the decision for a stop on the way of a trip the elytra does not cover whole (coverShort): no part of a part, no hop. */
+    part?: boolean;
   }
   /** the options of a trip's later question after an answer `f` (its `own` rule carried on). */
   const askOf = (f: { own?: boolean } | undefined, o: AutoAsk = {}): AutoAsk => (f?.own ? { ...o, own: true } : o);
@@ -1451,7 +1457,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!r || !o.own) return r;
     // (a flight on `!fly`'s own rule on fewer rockets than its need says so with its line: sayFlight)
     const at = position();
-    const warn = r.kind === 'fly' && at ? underNeed(hdist(at, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 })) : undefined;
+    // (Track FR5: a flight to a stop on the way needs the rockets of its part)
+    const warn = r.kind === 'fly' && at ? underNeed(r.part ?? hdist(at, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 })) : undefined;
     return { ...r, own: true, ...(warn ? { warn } : {}) };
   };
   const autoFly0 = async (goalBlock: Vec3, label: string, half: number, o: AutoAsk): Promise<AutoFly | undefined> => {
@@ -1483,7 +1490,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const distance = hdist(from, goalTarget);
     // (a hop is measured by its line, not by the straight distance: two places 100 blocks apart under a roof
     // may be 500 blocks of passage from each other. It is asked from HOP_ASK_MIN blocks on; every other flight from flyMin)
-    const hopping = hopOn() && distance > HOP_ASK_MIN && dim() === OVERWORLD;
+    const hopping = hopOn() && distance > HOP_ASK_MIN && dim() === OVERWORLD && !o.part;
     if (distance <= d.settings.get('flyMin') && !hopping) return undefined;
     // a refusal of a trip farther than flyMin is recorded with why (decline: the trip says it once, sayWalk)
     const over = distance > d.settings.get('flyMin');
@@ -1505,8 +1512,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (dim() !== OVERWORLD && !(dim() === NETHER && ceilingClear(from, goalTarget))) return refuse(dim() === NETHER ? 'the Nether ceiling is too low along the way' : 'no flight in this dimension');
     // a trip the elytra does not cover is walked, and the owner is told why (a far goal: no elytra covers it)
     // (logged here, said once by the trip: sayWalk)
+    // (Track FR5: the part of it the elytra covers is flown to a stop on the way and the rest walked: coverShort)
     const cover = coverOf(k, distance);
-    if (!cover.ok) return refuse(coverWhy(noCover(cover, distance, label, spare, true)));
+    if (!cover.ok) return (o.part ? undefined : await coverShort(from, goalBlock, label, half, k, cover, distance, o)) ?? refuse(coverWhy(noCover(cover, distance, label, spare, true)));
     const fewRockets = o.own ? undefined : rocketsWhy(k, boxed, distance); // (`!fly`'s own rule: any rocket at hand)
     if (fewRockets) return refuse((!o.walking ? craftsFirst(goalBlock) : undefined) ?? fewRockets);
     // from under a roof to a goal under a roof, the hop first: a line drawn through the cave and proven from
@@ -1590,7 +1598,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       k = readKit(inv, memory());
       held = coverOf(k, hdist(from, f.target), f.target.hold === true, cruise);
     }
-    if (!held.ok) return refuse(coverWhy(noCover(held, hdist(from, f.target), label, heldSpare, true)));
+    if (!held.ok) {
+      // (Track FR5: a stop asked with its landing and cruise known: the caller shortens the part; the whole trip: its part)
+      if (o.part) partShort = true;
+      return (o.part ? undefined : await coverShort(from, goalBlock, label, half, k, held, distance, o)) ?? refuse(coverWhy(noCover(held, hdist(from, f.target), label, heldSpare, true)));
+    }
     // under fireworksMin with no box to refill from, the flight still goes (its rockets cover it); the owner is
     // asked for more once (SupplyWatch: once a count)
     // (Track FR3, W4: a `!fly` on fewer rockets than its need says them in its warning, sayFlight: not here as well)
@@ -1599,6 +1611,47 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     Object.assign(f.target, tk);
     // Track FR1: a long flight says what it will cost (the rockets and the elytra's uses)
     return { kind: 'fly', ...f, line: priced(f.line, distance) };
+  };
+  /** Track FR5: the decision for a stop was refused by the elytra's ask with its landing and cruise known (coverShort shortens the part). */
+  let partShort = false;
+  /**
+   * Track FR5, docs/dev/flight-kit.md "Part of a trip the elytra does not cover": a trip the elytra does not cover whole
+   * (`cover`: the ask that refused it) is flown as far as the elytra safely covers, to a stop on the straight way to the
+   * goal (wear.ts tripPart: the uses over the worn limit, a hold over the stop counted), landed there on ground the
+   * landing search confirms, and the rest is walked (the trip's own walk, re-checked on the way as every walk is). The
+   * stop is decided as any flight is (the takeoff, the landing, the elytra asked again with the landing and the cruise:
+   * refused there, the part is shortened, PART_TRIES times); nothing is flown when the part is under flyMin. Before this
+   * (decision 0107) such a trip was walked whole.
+   *
+   * This is the one place a trip the elytra does not cover decides what to do instead: a choice to mend the elytra
+   * first (Track XP1: the mend-then-fly choice) goes here, before the part is planned.
+   */
+  const coverShort = async (from: Vec3, goalBlock: Vec3, label: string, half: number, k: ReturnType<typeof readKit>, cover: ReturnType<typeof coverOf>, distance: number, o: AutoAsk): Promise<AutoFly | undefined> => {
+    if (k.elytraLeft === undefined || dim() !== OVERWORLD) return undefined;
+    const least = d.settings.get('flyMin') + 1;
+    const spend = k.elytraLeft - cover.limit;
+    // (the second ask refused a trip the first one covered: its share of the need)
+    let part = tripPart(k.elytraLeft, cover.limit, distance, k.elytraUnbreaking ?? 0, least) ?? (cover.need > spend && spend > 0 ? Math.floor((distance * spend) / cover.need) : undefined);
+    const gx = goalBlock.x + 0.5;
+    const gz = goalBlock.z + 0.5;
+    for (let i = 0; i < PART_TRIES && part !== undefined && part >= least && part < distance; i++) {
+      const sx = Math.floor(from.x + ((gx - from.x) * part) / distance);
+      const sz = Math.floor(from.z + ((gz - from.z) * part) / distance);
+      // (its ground where it is known, else the start's height: a stop whose ground is not loaded is held over)
+      const top = skyTop(sx, sz);
+      const stop = { x: sx, y: top !== undefined ? top + 1 : Math.floor(from.y + 1e-6), z: sz };
+      partShort = false;
+      const r = await autoFlyFrom(from, stop, `a stop on the way to ${label}`, half, { ...o, part: true });
+      if (r?.kind === 'fly') {
+        log.info(`fly: the elytra does not cover the trip to ${label} (${Math.round(distance)} blocks, needs about ${cover.need}, ${spend} over the limit): flying ${part} to the stop ${stop.x} ${stop.y} ${stop.z}, then walking`);
+        return { ...r, part, line: priced(tripPartLine(part, distance, label, k.elytraLeft, cover.limit, k.elytraUnbreaking ?? 0), part) };
+      }
+      if (r?.kind === 'site') return { ...r, line: r.line.replace(/, then flying \(.*\)$/, `, then flying ${part} of the ${plural(Math.round(distance), 'block')} to ${label} and walking the rest`) };
+      if (r) return r;
+      if (!partShort) return undefined;
+      part = Math.floor(part * PART_SHORTER);
+    }
+    return undefined;
   };
   /**
    * Track FR3 (W2): a command's trip that flies says so at the level of its first line (`walking to ...`, said while the
@@ -2449,7 +2502,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (opts.walkMax !== undefined && from && hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }) > opts.walkMax) {
         declined = undefined;
         const far = await autoFly(goal, 'home', 1, { site: false, quiet: true, auto: true });
-        if (far?.kind !== 'fly' || controller.active) {
+        // (Track FR5: a flight to a stop on the way that leaves more than walkMax to walk is no flight home)
+        const left = far?.kind === 'fly' && far.part !== undefined ? hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }) - far.part : 0;
+        if (left > opts.walkMax) declined = `the elytra covers about ${far?.kind === 'fly' ? far.part : 0} blocks of the way, and the rest is ${plural(Math.round(left), 'block')} of walk`;
+        if (far?.kind !== 'fly' || controller.active || left > opts.walkMax) {
           const no = far?.kind === 'walk_out' ? far.roof.replace(/^fly: /, '').replace(/; walk outside first$/, '') : (declined ?? (d.settings.get('autoFly') ? 'no flight was found' : 'autoFly is off'));
           declined = undefined;
           return { ok: false, reason: `cannot fly: ${no}` };
@@ -2888,8 +2944,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         return;
       }
       // a trip the elytra does not cover is not started (a far goal: no elytra covers it, and the reply says so)
+      // (Track FR5: unless a part of it worth a flight is covered: flown to a stop on the way, the rest walked, by the
+      // automatic flight's way with `!fly`'s own rule below: coverShort)
       const cover = coverOf(k, distance);
-      if (!cover.ok) {
+      const partly = !cover.ok && !t.player && dim() === OVERWORLD && tripPart(k.elytraLeft, cover.limit, distance, k.elytraUnbreaking ?? 0, d.settings.get('flyMin') + 1) !== undefined;
+      if (!cover.ok && !partly) {
         reply(`fly: ${tripCoverLine(cover, distance)}${spareTail} (walk: !goto)`);
         return;
       }
@@ -2913,6 +2972,15 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           }
         }
         return walk0({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`, undefined, 'fly'); // (W1: its failure is the `!fly`'s)
+      };
+      // the trip by the automatic flight's way, asked with `!fly`'s own rocket rule: a takeoff site, the flight (Track
+      // FR5: to a stop on the way when the elytra covers only a part), the rest walked and re-checked on the way
+      const viaAuto = async (): Promise<void> => {
+        const auto = await tripFly(t.goal, t.label, t.half, { own: true });
+        const w = auto ? await runAuto(auto, () => t.goal, t.label, t.half, rest, (leg) => walk0(leg, {}, `walking to ${t.label} (to open sky)`)) : await rest();
+        if (said) return;
+        if (w.ok) reply(`walked to ${t.label}`, 'quiet');
+        else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
       };
       const plain = async (): Promise<void> => {
       const from = position();
@@ -2940,11 +3008,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           // Track FR2 (F2): asked with `!fly`'s own rocket rule (any rocket at hand; the rockets were crafted above when
           // short), the warning said with the flight's line when they are under the need (autoFly `warn`), and a refusal
           // said (tripFly): it was asked with the automatic rule, refused on the need unsaid and walked the whole way
-          const auto = await tripFly(t.goal, t.label, t.half, { own: true });
-          const w = auto ? await runAuto(auto, () => t.goal, t.label, t.half, rest, (leg) => walk0(leg, {}, `walking to ${t.label} (to open sky)`)) : await rest();
-          if (said) return;
-          if (w.ok) reply(`walked to ${t.label}`, 'quiet');
-          else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
+          await viaAuto();
           return;
         }
         // nothing loose and the box's refill cannot be made here: the reason, not `flying to` and then the refusal
@@ -2981,6 +3045,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         if (f.said) reply(f.said);
         const r = await retryShort(await p.result, from, t.goal, t.label, t.half, true); // (`!fly`'s own rocket rule)
         if (r.reason === 'interrupted' || r.reason === 'replaced') return;
+        // Track FR5: the preparation's ask (its landing and cruise known, the elytra on the back) found the elytra short of
+        // the whole trip: the part it covers is flown and the rest walked, as a trip whose first ask fell short
+        if (isTripCoverLine(r.reason) && !t.player && live()) {
+          await viaAuto();
+          return;
+        }
         reply(flyEndLine(r), 'quiet');
         // on the goal itself (an exact landing that stood on it): nothing to walk. The server's slide goes on after the
         // settle (bds-fly: 0.6 to 1.0 blocks more, once to a 3x3 platform's edge, held there by the sneak): wait for
@@ -3012,6 +3082,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
       })();
       };
+      // Track FR5: the elytra covers a part of the trip: its flight to a stop on the way says the split, the rest is walked
+      if (partly) {
+        void viaAuto();
+        return;
+      }
       // a long trip to a covered goal (a cave, a chamber) follows the coarse layer's corridor when the task has one
       const provider = corridorProviderOf(task, skills.nav.coarseLayer);
       const top = skyTop(t.goal.x, t.goal.z);

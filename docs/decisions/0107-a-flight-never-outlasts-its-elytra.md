@@ -161,6 +161,17 @@ offline grid had looked otherwise because it forces the cruise over the glide's 
   on the long trips and 2.1 to 2.2 on the short ones, within 25 of decision 2's ask but for a goal under the ground; a
   new elytra flies the three trips the Realm flew on one, as before the correction.
 
+## Addendum, 2026-12-09 (Track FR5): the covered part is flown
+
+Decision 4 is narrowed: a trip the elytra does not cover is still never flown on the hope that it will (no flight is
+taken off that a worn landing would have to end), but the part of it the elytra does cover, `flyMin` or more, is flown
+as a trip of its own to a stop on the straight way, landed on ground the landing search confirms, and the rest walked.
+The stop's flight is asked by every rule here (the first ask with a hold over the stop, the second with its landing
+and cruise, the preparation's with the elytra on the back), so the invariant (grid (a)) holds for it. The rules and
+lines: decision [0097](0097-rockets-on-hand.md) addendum (Track FR5, points 20 to 24) and
+[../dev/flight-kit.md](../dev/flight-kit.md) "Part of a trip the elytra does not cover". The open point "A trip is
+refused, not flown in part" is closed by it.
+
 ## Measured
 
 The rules are in [../dev/flight-kit.md](../dev/flight-kit.md) "A flight never outlasts its elytra". Servers: bds-fly,
@@ -385,7 +396,8 @@ the ground 127 over it.
   circle instead of the dive), which the takeoff does not know; a trip at the edge over mountains can still end on the
   worn landing (covered: it stands with uses to spare, and the walk goes on).
 - **A trip is refused, not flown in part.** An elytra with 200 uses does not fly 4 000 blocks of a 6 000-block trip; the
-  bot walks all of it. Flying the covered part to a landing chosen before the takeoff is not built.
+  bot walks all of it. Flying the covered part to a landing chosen before the takeoff is not built. (Closed: built by
+  Track FR5, the addendum above.)
 - **The margin of the takeoff's first ask is a guess at how long a trip takes**, from five flights on the Realm and three
   on the test server: 15 %, one go-around, an 8 s hold. A hold of `flyHoldS` (30 s) or two go-arounds are not counted;
   the worn landing ends such a flight short of its goal, on its dive, and the bot walks the rest.

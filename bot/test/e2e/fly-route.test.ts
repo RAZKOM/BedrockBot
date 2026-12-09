@@ -169,7 +169,7 @@ describe.skipIf(!E2E)('@bds fly: the route planner on the server (Track F2)', ()
         maxMs: 600,
         maxNodes: 40_000,
         planner: (grid) => planner.plannerOver(grid),
-        // (FLY_KIT_BURN=1: the tracker plans and tracks on the burn of the rockets in the hotbar)
+        // (flyKitBurn on, the default: the tracker plans and tracks on the burn of the rockets in the hotbar; FLY_KIT_BURN=0 not)
         ...(KIT_BURN && kitBurn ? { kit: kitBurn } : {}),
         note: (m) => lines.push(m),
         trace: (t, s, k, st) => {

@@ -120,8 +120,9 @@ for 5 to 10 s: rockets come in whole climbs.
   home chests (when the bot is at home), then crafting: 1 paper and 1 gunpowder make 3 rockets (no crafting table
   needed), from the inventory, the carried boxes or the home chests. Paper is made from sugar cane (3 cane, 3 paper)
   only when paper is short and a crafting table is carried or near. Crafted rockets go into the fireworks box. They are
-  flight duration 1, the only recipe the server has: one climbs as far as two plain ones. With `flyKitBurn` on and
-  crafted rockets, a flight's first line ends `; planned for rockets that burn 19 to 31 (flight duration 1) ticks`.
+  flight duration 1, the only recipe the server has: one climbs as far as two plain ones. With crafted rockets (and
+  `flyKitBurn` on, its default), a flight's first line ends `; planned for rockets that burn 19 to 31 (flight
+  duration 1) ticks`.
 - Replies: `rockets: 40 of 64 carried; getting 24` (` (held: !resume)` when paused), then `rockets: 64 carried (60
   crafted, 6 paper from sugar cane, 60 into the fireworks box)`, or with `; N short of 64: <why>`;
   `rockets: 64 carried already (fireworksKeep 64)`; `rockets: 0 of 64 carried; 64 short: no gunpowder (carried, in the
@@ -142,7 +143,7 @@ for 5 to 10 s: rockets come in whole climbs.
 A trip farther than `flyMin` that walks says why, once (not again for 60 s):
 `walking to home (612 blocks), not flying: 3 rockets at hand (loose, in the boxes) and the flight of 612 blocks needs
 about 10: give me 7 more, or 3 paper and 3 gunpowder`. Other reasons: `no elytra (I need one in the inventory or on my back)`, a worn elytra, `no firework rockets
-(give me some, or a shulker box of them)`, a trip the elytra does not cover, the Nether, no room to set the box down
+(give me some, or a shulker box of them)`, a trip the elytra does not cover even in part worth a flight, the Nether, no room to set the box down
 for a refill, a landing where the bot already is. The elytra is named before the rockets. Nothing is said with
 `autoFly` off or under `flyMin`. A trip that will craft its rockets from what it carries does that before it decides,
 so it does not say it walks for want of them; when something else is using the bot at that moment, it says `not
@@ -322,11 +323,17 @@ path only when a simulation of the whole flight comes out clean; otherwise it do
 
 ## How far an elytra flies
 
-The bot reads the server's count of the elytra's uses and refuses a trip the elytra does not cover; it never flies part
-of the way. It keeps 30 uses for the landing (`toolWearLimit` 10 + 20), 44 with Mending (that one is set aside to be
-mended). A new elytra flies about 7 200 blocks; Unbreaking I about 13 600, II about 22 400, III about 29 400.
+The bot reads the server's count of the elytra's uses. A trip the elytra does not cover whole is flown as far as the
+elytra covers: the bot lands on safe ground on the way and walks the rest. It keeps 30 uses for the landing
+(`toolWearLimit` 10 + 20), 44 with Mending (that one is set aside to be mended). A new elytra flies about 7 200 blocks;
+Unbreaking I about 13 600, II about 22 400, III about 29 400.
 
-- `walking to home (400 blocks), not flying: the elytra has 58 uses left (30 kept for the landing) and the trip of 400
+- `flying 1714 of the 3000 blocks to rc2 and walking the rest (1286 blocks; the elytra has 150 uses left, 30 kept for
+  the landing: enough for about 1714)` (`!goto`, `!fly`): the flight lands near a point on the straight way, then the
+  walk goes on (it flies again if the elytra still has uses for more). The trip home after a respawn does not fly a
+  part that leaves more than its walk limit on foot.
+- When the part is too short to be worth a flight (under `flyMin`):
+  `walking to home (400 blocks), not flying: the elytra has 58 uses left (30 kept for the landing) and the trip of 400
   blocks needs about 43` (`!goto`, `!come`); `!fly` says `fly: the elytra has ...: not flying (walk: !goto)`. A trip no
   elytra covers says `more than a new elytra has (432; one flies about 7242 blocks)`. It adds what would help: a spare
   (`no spare that covers it`), `it has Mending: !mend elytra mends it (N experience)`, or `!repair renews it at an
@@ -608,7 +615,8 @@ On a flat test server (BDS 1.26.60), before (`autoRepair` off) and after:
 - An anvil farther than a short walk from where the bot stands at home may be refused by the walk; then one line says
   why (`upkeep: the elytra was not renewed: ...`) and the job goes on without.
 - The chore and the upkeep never travel for a renewal: from away they wait for the bot to be at home. A worn elytra is
-  not renewed before a long trip out that it does not cover; the trip is walked ("How far an elytra flies"), and
+  not renewed before a long trip out that it does not cover; the trip flies what it covers and walks the rest, or is
+  walked when that part is under `flyMin` ("How far an elytra flies"), and
   `!repair` from anywhere renews it.
 
 ## Settings
@@ -654,7 +662,7 @@ Change one with `!set <name> <value>`.
 | `flyMargin` | 15 | spare height kept on a long glide before firing another rocket |
 | `flyHighCruise` | auto | `always` flies above the build limit (costs rockets), `off` never, `auto` for very long trips over unknown ground |
 | `flyDescent` | auto | from high up, dive steeply when safe (`auto`, `dive`) or always circle down (`spiral`) |
-| `flyKitBurn` | off | plan the climb for the rockets carried (crafted ones push longer); saves rockets, no time |
+| `flyKitBurn` | on | plan the climb for the rockets carried (crafted ones push longer); off: plan as for plain rockets |
 | `flyCruise` | 25 | no longer used; kept so old settings files load |
 
 **Landing**
@@ -717,9 +725,9 @@ reason is in the log); `!fly` says why at once.
 ## What it does not do
 
 - It never flies in the End; in the Nether only under a clear ceiling along the way. There is no wind or weather.
-- It does not fly part of a trip the elytra does not cover; it walks all of it (10 000 blocks is past a new elytra:
-  about 30 min on foot). It does not land midway to craft while rockets remain; it crafts before the takeoff and where
-  the rockets ran out. A lost glide with no water bucket is a
+- It does not mend or renew an elytra on the way: a trip past the elytra's uses flies what they cover and walks the
+  rest (10 000 blocks is past a new elytra: about 7 200 flown, the rest on foot). It does not land midway to craft while
+  rockets remain; it crafts before the takeoff and where the rockets ran out. A lost glide with no water bucket is a
   fall.
 - It plans with the blocks it has seen: on a server with a short view distance a far cruise height may count as a roof.
   Unloaded ground ahead is taken as 24 blocks over the highest known ground; a taller mountain there is steered around

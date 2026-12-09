@@ -284,6 +284,38 @@ export function tripCover(left: number | undefined, limit: number, distance: num
 }
 
 /**
+ * Track FR5, docs/dev/flight-kit.md "Part of a trip the elytra does not cover": the longest flight (whole blocks, under
+ * `distance`) the elytra's uses over its worn limit cover by the takeoff's first ask, counted with a hold over a stop
+ * whose ground is not loaded yet (the stop is a point on the way nobody chose: its ground is seldom loaded at the
+ * takeoff). Undefined when the uses are unknown, when it covers the whole trip (no part: the trip is flown), or when the
+ * part is under `least` (flyMin: not worth a flight). The flight to the stop is asked again with its landing and its
+ * cruise known, as every flight is (the caller shortens it when that ask refuses), and the brain keeps the way down
+ * covered in the air: a part is a whole flight of its own, never one cut short in the air.
+ */
+export function tripPart(left: number | undefined, limit: number, distance: number, unbreaking = 0, least = 0): number | undefined {
+  if (left === undefined || !(distance > 0)) return undefined;
+  const spend = left - limit;
+  if (tripUses(distance, { hold: true }, unbreaking) <= spend) return undefined;
+  let d = Math.min(Math.floor(distance) - 1, tripReach(spend, unbreaking));
+  // (tripReach reads the formula backwards without its roundings: stepped to the last block the ask fits)
+  while (d > 0 && tripUses(d, { hold: true }, unbreaking) > spend) d--;
+  while (d + 1 < distance && tripUses(d + 1, { hold: true }, unbreaking) <= spend) d++;
+  return d >= Math.max(1, least) ? d : undefined;
+}
+
+/**
+ * Track FR5: the one line of a trip flown in part: `flying 3100 of the 9400 blocks to rc2 and walking the rest (6300
+ * blocks; the elytra has 160 uses left, 30 kept for the landing: enough for about 3100)`. An Unbreaking elytra is named
+ * so (`the elytra (Unbreaking I) has ...`).
+ */
+export function tripPartLine(part: number, distance: number, label: string, left: number, limit: number, unbreaking = 0): string {
+  const u = unbreakingSaid(unbreaking);
+  const p = Math.round(part);
+  const total = Math.round(distance);
+  return `flying ${p} of the ${plural(total, 'block')} to ${label} and walking the rest (${plural(total - p, 'block')}; the elytra${u ? ` (${u})` : ''} has ${plural(left, 'use')} left, ${limit} kept for the landing: enough for about ${p})`;
+}
+
+/**
  * `the elytra has 58 uses left (30 kept for the landing) and the trip of 2250 blocks needs about 125: not flying`; for a
  * trip no elytra covers: `... needs about 5300, more than a new elytra has (432; one flies about 8900 blocks): not flying`.
  * An Unbreaking elytra is named so (`the elytra (Unbreaking III) has ...`, `more than a new one with Unbreaking III has`).

@@ -5,7 +5,9 @@
 //   short     `!goto` 3 000 blocks with 16 rockets and nothing to craft from: the first line (flies or walks, and why)
 //   out       `!fly` 3 000 blocks with 4 rockets and nothing to craft from: where it comes down and what it does then
 //   craft     `!fly` 3 000 blocks with 4 rockets, 22 paper and 22 gunpowder: crafts before the takeoff, flies, lands
-// FR1=1 runs it (with BDS_E2E=1, FLY_ROCKETS=crafted); FR1_ONLY=measure|short|out|craft one case; FR1_OUT=<file> the
+//   part      Track FR5: `!goto` and `!fly` 3 000 blocks with 64 rockets on an elytra that covers about half of it
+//             (FR5_PART_USES, default 120 uses left): flown as far as it covers, landed, then walked (the line says the split)
+// FR1=1 runs it (with BDS_E2E=1, FLY_ROCKETS=crafted); FR1_ONLY=measure|short|out|craft|part one case; FR1_OUT=<file> the
 // lines; FR1_BEFORE=1 records only (the base source: no assertions on what the track changed).
 // Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts: 19210 / bds-fly2 here), FLY_AREA, FLY_VERBOSE=1.
 import { appendFileSync } from 'node:fs';
@@ -20,6 +22,7 @@ const ONLY = process.env.FR1_ONLY;
 const OUT = process.env.FR1_OUT;
 const BEFORE = process.env.FR1_BEFORE === '1';
 const DISTS = (process.env.FR1_DIST ?? '500,1000,3000').split(',').map(Number).filter((n) => n > 0);
+const PART_USES = Number(process.env.FR5_PART_USES ?? 120);
 
 describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Track FR1)', () => {
   const area = privateArea();
@@ -34,9 +37,9 @@ describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Trac
   const rocketsOf = (b: FlyBot): number => kitOf(b).rockets;
 
   /** the kit with exactly `n` rockets (crafted ones are made 3 a craft: the extra are cleared), `mats` paper and gunpowder. */
-  const kit = async (b: FlyBot, n: number, mats = 0): Promise<void> => {
+  const kit = async (b: FlyBot, n: number, mats = 0, elytraUses = 432): Promise<void> => {
     await teleport(b, home);
-    await giveFlightKit(b, { rockets: n });
+    await giveFlightKit(b, { rockets: n, elytraDamage: 432 - elytraUses });
     const extra = rocketsOf(b) - n;
     if (extra > 0) {
       await flyCmd('clear', b.name, 'firework_rocket', '0', String(extra));
@@ -82,6 +85,10 @@ describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Trac
     const said = b.said.slice(from);
     const logs = b.logs.slice(logFrom);
     const ended = logs.filter((l) => /flight: (ended|landed)|flight: .*rockets \(\d+ climb/.test(l));
+    // (Track FR5: the flight's planned cruise and the burn it planned with, from its first line)
+    const plan = logs.find((l) => /fly: to .*cruise y/.test(l));
+    const cruise = plan ? Number(/cruise y (-?[\d.]+)/.exec(plan)?.[1]) : NaN;
+    const top = ended.map((l) => Number(/max y (-?[\d.]+)/.exec(l)?.[1])).find((n) => Number.isFinite(n)) ?? NaN;
     const out = {
       said,
       first: said.find((x) => x.startsWith('flying') || x.includes('not flying') || x.startsWith('fly: ')) ?? 'none',
@@ -94,6 +101,9 @@ describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Trac
       rockets: r0 - rocketsOf(b),
       elytraUses: e0 !== undefined && kitOf(b).elytraLeft !== undefined ? e0 - kitOf(b).elytraLeft! : NaN,
       ended: ended.slice(0, 3).join(' || '),
+      cruise,
+      top,
+      told: plan ? (/planned for rockets that burn ([^;]+?) ticks/.exec(plan)?.[1] ?? 'plain') : '?',
       users: b.processes.userProcesses().map((x) => x.name).join(','),
     };
     return out;
@@ -122,7 +132,7 @@ describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Trac
       await kit(b, 64);
       const goal = { x: area.x, y: F, z: area.z + dist };
       const r = await trip(b, `!goto ${goal.x} ${goal.y} ${goal.z}`, goal, 120_000 + dist * 60);
-      note(`measure ${dist}: first "${r.first}"; glided ${r.glided}; ${r.there ? 'there' : 'NOT there'} in ${r.s.toFixed(0)} s, ${r.left.toFixed(1)} from the goal; rockets ${r.rockets}; elytra uses ${r.elytraUses}; landed "${r.landed}"; ${r.ended}`);
+      note(`measure ${dist}: cruise y ${r.cruise}, top ${r.top} (${(r.top - r.cruise).toFixed(1)} over), planned for ${r.told}; first "${r.first}"; glided ${r.glided}; ${r.there ? 'there' : 'NOT there'} in ${r.s.toFixed(0)} s, ${r.left.toFixed(1)} from the goal; rockets ${r.rockets}; elytra uses ${r.elytraUses}; landed "${r.landed}"; ${r.ended}`);
       await b.command('!stop');
       await sleep(1500);
       expect(r.glided).toBe(true);
@@ -194,4 +204,27 @@ describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Trac
       expect(r.said.some((x) => x.startsWith('landed (out of rockets)'))).toBe(false);
     }
   }, 600_000);
+
+  // Track FR5 (decision 0107 addendum): a trip past the elytra's range flies as far as it safely covers, lands, walks the rest
+  for (const how of ['!goto', '!fly'] as const) {
+    it.skipIf(ONLY !== undefined && ONLY !== 'part')(`64 crafted rockets, an elytra with ${PART_USES} uses: ${how} 3000 blocks flies part of the way and walks the rest`, async () => {
+      const b = bot!;
+      await kit(b, 64, 0, PART_USES);
+      const goal = { x: area.x + (how === '!goto' ? 40 : -40), y: F, z: area.z + 3000 };
+      const r = await trip(b, `${how} ${goal.x} ${goal.y} ${goal.z}`, goal, 420_000, true);
+      const p = b.task.position()!;
+      const flown = hdist(p, home);
+      note(`part ${how}: first "${r.first}"; glided ${r.glided}; came down ${flown.toFixed(0)} from the start, ${r.left.toFixed(0)} from the goal in ${r.s.toFixed(0)} s; rockets ${r.rockets}; elytra uses ${r.elytraUses} (left ${kitOf(b).elytraLeft}); walking after ${r.walking} (${r.users}); said ${r.said.join(' | ')}; ${r.ended}`);
+      await b.command('!stop');
+      await sleep(2000);
+      if (!BEFORE) {
+        expect(r.first).toMatch(/^flying \d+ of the 3000 blocks to .+ and walking the rest \(\d+ blocks; the elytra has \d+ uses left, 30 kept for the landing: enough for about \d+/);
+        expect(r.glided).toBe(true);
+        expect(r.walking).toBe(true);
+        expect(flown).toBeGreaterThan(400);
+        expect(r.left).toBeGreaterThan(400);
+        expect(kitOf(b).elytraLeft).toBeGreaterThan(30); // never under the worn limit: the part was the elytra's to fly
+      }
+    }, 600_000);
+  }
 });

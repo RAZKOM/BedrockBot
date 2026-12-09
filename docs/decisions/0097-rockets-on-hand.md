@@ -168,3 +168,26 @@ Measured: unit `fly-fr4.test.ts` (F3: a glide out of rockets over ground the fli
 landing stays `no_rockets`) and `fly.test.ts` "Track FR4" (W3). The glide's landing was looked at, not changed: offline
 (a ridge, steps of 10, a plateau 30 high) the glide out of rockets lands before the rise with no impact, and on ground
 it does not see it sets down at about -0.15 blocks a tick (the Realm's touchdown: -0.19, no damage).
+
+## Addendum: Track FR5 (2026-12-09), part of a trip the elytra does not cover
+
+Point 13 left two things to the owner; the brief of Track FR5 decided one: a trip past the elytra's range is flown as
+far as the elytra safely covers and walked the rest. Before, it was refused and walked whole (decision 0107, point 4),
+so an elytra with 150 uses walked all of a 3 000-block trip of which it covers more than half. Rules and lines:
+[../dev/flight-kit.md](../dev/flight-kit.md) "Part of a trip the elytra does not cover".
+
+20. **The part** (`wear.ts tripPart`): the longest flight the uses over the worn limit cover by the takeoff's first ask,
+    counted with a hold over the stop. Under `flyMin` there is none: the trip is refused and walked as before.
+21. **The stop** is the point that far along the straight way, decided as any automatic flight is (`commands-fly.ts
+    coverShort`, `autoFlyFrom` with `part`): the takeoff or a takeoff site, a landing on confirmed dry ground round it,
+    the elytra asked again with the landing and the cruise known (refused there: the part a fifth shorter, four times
+    at most), and the preparation's ask with the elytra on the back. So no part is a flight that could end in the air
+    with the elytra broken: it is a whole trip the rules of decision 0107 allow.
+22. **One line says the split**: `flying 1714 of the 3000 blocks to rc2 and walking the rest (1286 blocks; the elytra
+    has 150 uses left, 30 kept for the landing: enough for about 1714; ...)`. The rest is the trip's walk, re-checked on
+    the way (it flies again where the elytra still covers a part worth a flight). `!fly` goes the same way (its own
+    rocket rule; a player is not flown to in part), also when its preparation's ask is the one that falls short.
+23. **The trip home after a respawn** flies no part that leaves more than `walkMax` on foot (decision 0168: flown or not
+    made).
+24. **The hook for a mend first**: `coverShort` is the one place a trip the elytra does not cover chooses what to do
+    instead; a mend-then-fly choice (Track XP1) goes there, before the part is planned.
