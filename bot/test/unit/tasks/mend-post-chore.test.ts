@@ -176,7 +176,7 @@ describe('the chore (autoMend)', () => {
           {
             pieces: () => [piece(o.left ?? 200)],
             hand: { want: undefined, job: false },
-            furnaces: () => [],
+            furnaces: () => [{ x: 1, y: 64, z: 0 }], // (Track RF10: a source at hand, else the chore waits)
             collect: () => Promise.resolve(0),
             carried: () => new Map(),
             rawFood: () => 0,

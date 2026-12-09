@@ -80,6 +80,11 @@ export interface Process {
   behaviour?(): string;
   /** Track FR4 (W2): an auto process that holds the body for another's step (the flight in the air for its trip): `!status` names that one. */
   holdsFor?(): Process | undefined;
+  /**
+   * Track RF10 (F1): what is left of the walk it is on (blocks along its way, the ETA): `!status` adds it to the
+   * behaviour, as `!status all` and the panel say it (`walking to rc2, 3282 blocks of walk left, eta 9 min 45 s`).
+   */
+  walkLeft?(): { blocks: number; etaS?: number | undefined } | undefined;
   /** Called by the manager when the process is added (BaseProcess keeps it for finish()). */
   attach?(m: ProcessManager): void;
   /** How the job ended (decision 0150, result.ts): the job events and the queue read it before `result`. */

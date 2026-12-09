@@ -162,7 +162,11 @@ or held, so the bot takes care of it:
   the drops, and takes the fight's orbs this way before it walks home (`fightOrbs`, on). It never takes armour off and
   never does this while a mob could hurt it. The piece that needs the points most gets them: a damaged Mending tool
   already in its hand keeps the orbs rather than handing them to a carried piece that needs fewer. It does not walk to
-  orbs lying by something it just threw away (it would pick the junk back up).
+  orbs lying by something it just threw away (it would pick the junk back up). If it was on its way home after the
+  fight it goes home once the orbs are taken, every time; while it does something else (your command, its upkeep) it
+  does not walk to orbs at all. Junk it picks up on the way to the orbs is thrown away again at once. After a fight it
+  walks to the drops and the orbs only when no mob near can reach it there (a drowned in a lake behind a wall does not
+  stop it).
 - **Where the points went**: `!mend status` adds a line for the last hour (`mend: the last hour: elytra +40 uses,
   helmet +6 uses; 4 points to the experience bar (3 in fights, 1 while walking); orbs 3 left lying (about 5 points)`),
   and a `!mend` job's end line is followed by `mend: where the points went: ...` for the job. Each orb mends one
@@ -182,7 +186,8 @@ or held, so the bot takes care of it:
   Any command that moves the bot ends it.
 - **By itself at home** (`autoMend`, on): by day, idle within 16 blocks of home with no hostile near, and a Mending
   piece at or under 75 % of its uses, it takes what waits in a furnace it filled itself and smelts raw metal from the home chests on a
-  furnace already there: at most 32 items an hour, never what it carries, never food. A set-aside Mending piece a
+  furnace already there: at most 32 items an hour, never what it carries, never food. With nothing to smelt it does not
+  start (`!mend status` says why) and it does not cut its chest upkeep at home. A set-aside Mending piece a
   build put into the home chests (docs/flight.md "Upkeep by time") is taken back out first, then mended.
 
 What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour; a whole elytra is 432 uses. A

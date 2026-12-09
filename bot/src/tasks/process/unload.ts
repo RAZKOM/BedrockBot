@@ -268,6 +268,13 @@ export class HomeChore extends BaseProcess {
 
   override wants(): boolean {
     if (this.running) return true;
+    // Track RF10 (W7): a job another process took the body from goes on once the body is free again (on a live world
+    // the mend chore took it from the chest reading twice and the reading was not taken up again), while the bot is
+    // still at home with no command
+    if (this.cut) {
+      if (this.job === this.cut && this.d.atHome() && this.d.idle()) return true;
+      this.cut = undefined;
+    }
     const t = this.now();
     if (this.d.getEnded?.()) this.getWaiting = true;
     if (t - this.lastCheck < CHECK_MS) return this.job !== undefined;
@@ -354,6 +361,7 @@ export class HomeChore extends BaseProcess {
     if (tok !== this.token) return; // paused or stopped meanwhile: run() starts it again on resume
     this.running = false;
     this.job = undefined;
+    this.cut = undefined;
     this.last = r;
     const t = this.now();
     if (job.kind === 'scan') {
@@ -397,13 +405,18 @@ export class HomeChore extends BaseProcess {
     // a job that just ended gives control back without cancelling anything
     if (!this.running) return;
     this.running = false;
+    this.cut = this.job; // (Track RF10: taken up again by wants)
     this.d.runner.cancel();
   }
 
   protected override reset(): void {
     this.running = false;
     this.job = undefined;
+    this.cut = undefined;
   }
+
+  /** Track RF10 (W7): the job a pre-emption cut (it runs again when the chore has the body back). */
+  private cut: HomeJob | undefined;
 
   behaviour(): string {
     const k = this.job?.kind;

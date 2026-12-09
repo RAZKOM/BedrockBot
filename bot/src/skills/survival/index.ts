@@ -18,7 +18,7 @@ import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../../world/type
 import { Avoidance, DEFAULT_AVOID_MOB_RADIUS, DEFAULT_AVOID_SPAWNER_RADIUS, SpawnerIndex, type SpawnerWorld } from '../nav/avoidance.ts';
 import { wireItemOf } from '../place/place.ts';
 import { exchangeFor, setExchange } from '../container/exchange.ts';
-import { pickupLine, setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts';
+import { pickupLevel, pickupLine, setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts';
 import { strayGear } from '../inventory/junk.ts';
 import { ARMOUR_SLOT_NAMES, ArmourController, type EquipResult, type WearResult } from './armour.ts';
 import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type EatResult, type EatState } from './eat.ts';
@@ -293,11 +293,12 @@ export class SurvivalKit {
       this.unsubs.push(world.entityTracker.onAdd((e) => t.added(e)));
       const offTake = world.entityTracker.onTake?.((e, by) => {
         const mine = by === world.self.runtimeId;
-        // Track RF9 (W15): every pickup has a line (a lead came into the inventory with none); at debug inside a collect
-        // or a job (their own lines count what they gained), at info otherwise
-        const line = mine ? pickupLine(e, t.has(e.runtimeId)) : undefined;
+        // Track RF9 (W15): every pickup has a line (a lead came into the inventory with none); Track RF10 (F4, W9): an own
+        // throw back always at info, at debug inside a collect or a job that picks up its own work, at info otherwise
+        const own = t.has(e.runtimeId);
+        const line = mine ? pickupLine(e, own) : undefined;
         if (line) {
-          if (deps.skills.status?.().running === 'collect' || this.jobNow?.() !== undefined) this.log.debug(line);
+          if (pickupLevel(own, deps.skills.status?.().running === 'collect', this.jobNow?.()) === 'debug') this.log.debug(line);
           else this.log.info(line);
         }
         t.taken(e.runtimeId, mine); // a throw picked back up

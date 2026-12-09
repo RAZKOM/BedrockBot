@@ -1564,6 +1564,11 @@ export class PveController {
     } finally {
       this.collecting = false;
     }
+    await this.throwPickedJunk(start);
+  }
+
+  /** Track RF10 (W5): the junk of every kind the inventory gained since `start` thrown away (collectAfterFight, the walk to a kill's orbs). */
+  async throwPickedJunk(start: ReadonlyMap<string, number>, where = 'with the drops'): Promise<void> {
     if (!this.junkThrow) return;
     for (let round = 0; round < JUNK_ROUNDS; round++) {
       await this.settle(JUNK_SETTLE_TICKS);
@@ -1573,7 +1578,7 @@ export class PveController {
       const { items, ...opts } = this.junkView();
       const picks = junkOf(items, opts).filter((p) => gained.has(bare(p.name)));
       if (picks.length === 0) return;
-      this.log.info(`pve: picked up junk with the drops (${picks.map((p) => `${p.count} ${p.name}`).join(', ')}): throwing it away`);
+      this.log.info(`pve: picked up junk ${where} (${picks.map((p) => `${p.count} ${p.name}`).join(', ')}): throwing it away`);
       await this.junkThrow(dropOrders(picks));
     }
   }
@@ -1582,6 +1587,9 @@ export class PveController {
     const loop = this.d.loop;
     return loop.waitTicks ? loop.waitTicks(n) : new Promise((res) => setTimeout(res, n * 50));
   }
+
+  /** Track RF10 (W5): the walk to a fight's drops blocked by the walk rule of the orbs (chat/commands-mend.ts); unset: any other threat within 16. */
+  dropsBlocked: ((killed: EntityInfo) => boolean) | undefined;
 
   /** a live threat within r other than `except` (the one just killed: it is listed for its death animation). */
   otherThreatWithin(me: Vec3, r: number, except: bigint): boolean {
@@ -3651,7 +3659,7 @@ class GuardProcess extends BaseProcess {
       if (work && bareType(e.type) === 'witch') c.workWitchFought(e, r); // not killed: held (the ignore does not apply to her)
       // the drops only with no other hostile within 16 (the collect walk ran 11 s next to a witch at 4.5
       // and a spider at 2 with no fight, a live-kit mixed-8 death with the reflex off)
-      if (r.ok && !inPlace && !c.otherThreatWithin(c.position(), 16, e.runtimeId)) {
+      if (r.ok && !inPlace && !(c.dropsBlocked?.(e) ?? c.otherThreatWithin(c.position(), 16, e.runtimeId))) { // Track RF10 (W5): the orb walk's rule when wired
         ep.phase = 'collect';
         await c.collectAfterFight(held); // not the junk (and the junk the fight and the walk picked up thrown away again)
         if (t !== this.token) return;

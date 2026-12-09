@@ -195,7 +195,7 @@ says where it is), `!boxes`, `!portal`.
 Two quiet lines (chat-style.md "Levels and channels": they show on every channel):
 
 ```
-doing: walking to 10 -60 3, 24 blocks of walk left for Steve; next: !mine coal_ore 8 (+2 more)
+doing: walking to 10 -60 3, 24 blocks of walk left, eta 8 s for Steve; next: !mine coal_ore 8 (+2 more)
 near home (12 blocks); health 6 of 20 (critical); !status all: details
 ```
 

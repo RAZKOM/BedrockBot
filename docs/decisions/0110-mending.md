@@ -170,6 +170,21 @@ Track K6 (addenda, 2026-11-20; ../dev/survival.md "Mending"):
     coal, charcoal, logs or planks out of the chests at home when it carries too little (the mend chore does not); a
     step that took out less than it put in says `put N ... in the furnace, took M ... out: the rest is still in it`; an
     empty furnace is no step and no line. Measured: unit rf9.test.ts (fails on the base source).
+17. **No walk to the orbs cuts the walk home; one rule for the walk to a fight's drops (addendum, Track RF10).** On
+    the Realm the guard's walk home after a kill was cut twice in a night by the watcher's walk to the orbs, and nothing
+    walked the bot home after (it stood 10 to 12 blocks from home for 2 minutes): the hold had started with the hand
+    free in the moment before the walk home did, and only a hold started during the walk home stopped and restarted it.
+    Decided: the body is looked at when the hold walks; a walk home is stopped right before the walk to the orbs and
+    started again after the hold, every time; anything else holding the body gets no walk (`the body is busy`); a
+    running walk home is not a free hand. The junk the walk to the orbs picked up is thrown away after the hold, as after
+    the guard's collect. The guard's walk to the drops asks the walk rule of the orbs (`dropsThreat`) instead of `no
+    other hostile within 16`, so the two walks over one kill's ground follow one rule (the owner's to keep or not: the
+    collect now runs with a hostile within 16 that cannot reach the bot). A hold a hostile ended within 6 ticks that
+    mended nothing is not counted and does not quiet the watcher (a far phantom's line ended holds in 2 or 3 ticks).
+    Measured: "Measured: the walk home after a fight"; unit rf10.test.ts (fails on the base source).
+18. **The chore asks for a source before it takes the body (addendum, Track RF10).** With no source it does not start
+    (the reason kept for `!mend status`, logged once, 10 minutes' wait); it waits while another chore is at work; the
+    home chore's job it cut runs again (decision 0012 addendum, Track RF10).
 
 ## Not built
 
@@ -335,6 +350,18 @@ test/e2e/mend.test.ts, bds-farm, by day: 8 raw iron in a chest at home, 2 coal c
 looks, the elytra at 132/432 in slot 20; `autoMend` on: `mend chore: mend: elytra 132 -> 144/432 in 1 min: smelted 8
 raw_iron from the chests at home; stopped: no source of experience: ...`, +12 uses, and `!mend status` says `autoMend
 on; 8 of 32 items this hour` (3 of 3 runs, 10 to 12 uses each).
+
+## Measured: the walk home after a fight
+
+test/e2e/mend.test.ts, bds-farm, by night on easy, home set, a damaged Mending elytra carried, 4 runs a way
+(`MEND_HOME_WAY`). `late` forces the live order: guard off, the bot 7 blocks from home, a zombie 4 off killed by the
+reflex, the walk home started 600 ms into the watcher's hold (its walk to the orbs comes at tick 20, as on the Realm
+0.9 s after the walk home began). Base source: 1 of 4 home within 45 s; three times the walk home was cut by the walk to
+the orbs and the bot stood 10 to 12 blocks from home with nothing running, as on the Realm. Now: 4 of 4, 8.9 to 10.5 s
+after the kill (`mend: the orbs of the fight first, then home`), +10 uses each. `guard` (the guard fights a zombie
+summoned 12 off home and walks home): base 6 of 6 (5.5 to 9.0 s; the walk home starts before the hold there), now 4 of
+4 (8.3 to 10.9 s). With the walk home started at once (no delay) the base went home 4 of 4 too: the walk left the
+orbs behind before the hold walked.
 
 ## Open points
 

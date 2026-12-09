@@ -246,13 +246,19 @@ thrown away. So:
 - **Every walk keeps off the bot's own throws.** The planner's avoidance (docs/dev/survival.md "Avoidance")
   counts each own thrown stack still on the ground, for as long as it lies (`THROWN_KEEP_MS`, 5 minutes, an item's
   despawn time; `ThrownItems.recent`, `throwSpots`), like a hostile mob of radius 1.3 (2 minutes until Track RF6: on
-  the Realm a `!goto home` 161 s after an unload walked over its junk and carried it again): a cell on the stack costs about 36 ticks, so a walk goes round it when a short way exists
-  and crosses it when none does (a 1-wide tunnel). A goal on or beside a stack is reached as before. The home throws
+  the Realm a `!goto home` 161 s after an unload walked over its junk and carried it again): a cell on the stack costs
+  about 107 ticks (`THROWN_WEIGHT` 3 times a mob's cost since Track RF10; 36 before, and on the Realm `!goto home` after
+  an unload still crossed the throw by the home door), so a walk goes round it when a way of up to about 30 more blocks
+  a cell exists and crosses it when none does (a 1-wide tunnel). A goal on or beside a stack is reached as before. The home throws
   install it (`commands-home.ts`, the first throw); nothing else changes in the planner.
 - **The throw lands away from where the job goes next** (`ThrowAwayDeps.clearOf`, `throwDirection`'s `clear`): the
   home throws name the home's containers, and of the free directions the bot takes the one whose landing point
   (`THROW_LAND`, 3 blocks out) is farthest from the nearest of them. The container it stands at (within 2.5 blocks)
-  and any farther than 16 blocks are not counted.
+  and any farther than 16 blocks are not counted. Since Track RF10 the home throws name home too (`goesTo`), however
+  far: the throw lands on the far side from it (`THROW_NEXT_R`, a point 8 blocks towards it counts as a container), and
+  the walk out of reach keeps no farther from home than the bot stood plus a block (`runAway`'s `tether`; with no such
+  walk, any way out). On the Realm the throw by a chest beside the door went out of the door, and the walk out of reach
+  went 3 blocks on the same way: the next `!goto home` walked back over it.
 - **What came back anyway is said.** `ThrownItems.returned` counts the bot's own throws it took back, by name; the
   replies of `!unload` and `!unload junk` count as thrown only what is not carried again (`lessReturned`) and add what
   came back (`unload junk: threw away 0 phantom_membrane, 128 rotten_flesh (from 2 chests), 128 in all; 12
@@ -266,9 +272,11 @@ thrown away. So:
   orbs lie within 2.5 blocks of an own throw (docs/dev/survival.md "On the way"); on the Realm such a walk took back
   the 7 rotten flesh a fight's junk throw had just left.
 - **Every pickup has a log line** (`pickupLine`, skills/survival/index.ts at `entities.onTake` for the bot's own takes):
-  `pickup: 1 lead at 240 72 -125`, `pickup: 7 rotten_flesh at 240 72 -125 (my own throw, back)`. At debug while a
-  collect runs or a user job holds the bot (its own lines say what it picked up), at info otherwise: a pickup outside a
-  known job (a walk over a drop, an orb walk) is never silent. No chat line.
+  `pickup: 1 lead at 240 72 -125`, `pickup: 7 rotten_flesh at 240 72 -125 (my own throw, back)`. Which are INFO
+  (Track RF10, `pickupLevel`): an own throw back always, whatever runs (a throw that came back is a fault to see); a
+  pickup with no job or during a walk (`goto`, `come`, `follow`, `fly`, `bring`, `portal`, `surface`: a walk picks up
+  nothing on purpose); DEBUG while a collect runs or during a job that picks up as its work (mining, farming, building:
+  their own lines count it). No chat line.
 
 ## The junk rule
 

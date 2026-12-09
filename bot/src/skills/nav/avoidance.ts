@@ -26,7 +26,7 @@
 // docs/dev/inventory.md "A drop stays dropped": the bot's own thrown stacks (`throws`, skills/inventory/thrown.ts
 // throwSpots) are sources of radius THROWN_AVOID_R, horizontal like a mob's: the server hands a stack to a body that
 // passes within about a block, so a walk after a throw (the home chore going to the next chest) goes round it when a
-// short detour exists (a cell on the stack costs about 36 ticks, 10 sprinted blocks) and over it when there is none.
+// short detour exists (a cell on the stack costs about 107 ticks, 30 sprinted blocks: THROWN_WEIGHT) and over it when there is none.
 import { classify, entityFeet } from '../combat/hostiles.ts';
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 
@@ -53,6 +53,8 @@ export interface AvoidanceCosts {
 export const DEFAULT_AVOIDANCE_COSTS: Readonly<AvoidanceCosts> = Object.freeze({ base: 8, slope: 12, margin: 1, max: 80, mobHeight: 3, lavaNear: 60, lavaFar: 8 });
 /** The radius kept round each of the bot's own thrown stacks (the pickup reach, about 1 block, and half a body). */
 export const THROWN_AVOID_R = 1.3;
+/** Track RF10 (F4): an own throw's cost counts this many times (a cell on the stack about 107 ticks, 30 sprinted blocks). */
+export const THROWN_WEIGHT = 3;
 /** lava within this many blocks of the bot becomes a source. */
 export const LAVA_RADIUS = 20;
 
@@ -94,6 +96,8 @@ export interface AvoidanceSource {
   flat: boolean;
   /** a lava cell (block position in x, y, z; zone and r unused). */
   lava?: true;
+  /** Track RF10 (F4): the cost counts this many times (an own throw: THROWN_WEIGHT); default 1. */
+  weight?: number;
 }
 
 /** Penalty for distance d from a source with radius r (0 outside r + margin). */
@@ -125,7 +129,7 @@ export function costFunction(sources: readonly AvoidanceSource[], c: AvoidanceCo
       } else {
         d = Math.hypot(dx, y - s.y, dz);
       }
-      if (d < s.zone) sum += Math.min(c.max, c.base + c.slope * (s.zone - d));
+      if (d < s.zone) sum += (s.weight ?? 1) * Math.min(c.max, c.base + c.slope * (s.zone - d));
     }
     return sum;
   };
@@ -183,7 +187,7 @@ export class Avoidance {
     }
     let throws = 0;
     for (const p of this.throws?.() ?? []) {
-      out.push({ x: p.x, y: Math.floor(p.y + 1e-3), z: p.z, r: THROWN_AVOID_R, zone: THROWN_AVOID_R + this.c.margin, flat: true });
+      out.push({ x: p.x, y: Math.floor(p.y + 1e-3), z: p.z, r: THROWN_AVOID_R, zone: THROWN_AVOID_R + this.c.margin, flat: true, weight: THROWN_WEIGHT });
       throws++;
     }
     this.last = { mobs, spawners, ...(this.lava ? { lava } : {}), ...(throws ? { throws } : {}) };

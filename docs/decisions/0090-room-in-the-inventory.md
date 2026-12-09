@@ -197,3 +197,16 @@ says the box did not open; the junk throw's line counts what left the inventory;
 own throws; every pickup of the bot's own is logged (debug inside a collect or a job, info otherwise; no chat); the
 unload's first count runs the planner's keep rules on the inventory as it will be after the boxes are emptied, so it
 counts what the end counts. Measured: unit rf9.test.ts and stash.test.ts (fail on the base source).
+
+## Addendum (2026-12-09): a home throw lands away from home, and walks keep farther off it (Track RF10)
+
+On the Realm an unload's junk throw by a chest beside the home door flew out of the door; the walk out of reach went
+3 blocks on the same way, and the next `!goto home` walked back over the stack and carried it again, with no line at
+info. The planner's cost on an own throw (about 36 ticks a cell) lost to a straight way home. Decided: the home throws
+name where the bot walks next (home, however far, `ThrowAwayDeps.goesTo`): the throw lands on the far side from it and
+the walk out of reach keeps no farther from it than the bot stood plus a block (with no such walk, any way out); an
+own throw's planner cost counts 3 times (`THROWN_WEIGHT`, about 107 ticks a cell: a detour of up to about 30 blocks a
+cell wins); a pickup of an own throw logs at info whatever runs, other pickups at info with no job or on a walk and at
+debug in a collect or a job that picks up as its work. The guard's collect and the mend watcher's walk to a fight's
+orbs throw the junk they picked up the same way. Measured: unit rf10.test.ts (fails on the base source). Not measured:
+a home throw on a real home (the e2e home is flat ground).

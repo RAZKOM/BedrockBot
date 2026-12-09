@@ -15,7 +15,7 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import { gearPieces, mendStatusLine } from '../skills/survival/mend.ts';
 import { HOLD_MAX_TICKS, MEND_THREAT, MendHand } from '../tasks/mend-hand.ts';
 import { ledgerLine, LEDGER_KEEP_MS, MendLedger, xpTotal, type LedgerState } from '../tasks/mend-ledger.ts';
-import { holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
+import { dropsThreat, holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
 import { isNight } from '../tasks/night.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
@@ -46,6 +46,8 @@ const POST_AWAY_MS = 30_000;
 /** A step's process must appear within this long of its command. */
 const START_MS = 5000;
 const POLL_MS = 250;
+/** Track RF10 (W5): the guard's walk to a fight's drops is judged over this many ticks (the collect's own bound). */
+const DROPS_TICKS = 200;
 
 export interface MendControl {
   hand: MendHand;
@@ -95,6 +97,22 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     log.info(`mend: the walk to the orbs with ${n}: none within ${MEND_THREAT} can reach me or the orbs`);
     return undefined;
   };
+  // Track RF10 (F2): a walk home under way (the home process in control, also while it plans or waits for the world
+  // round home: the navigator is idle then)
+  const homeRuns = (): boolean => {
+    const p = processes.active;
+    return p?.name === 'home' && !p.done;
+  };
+  // Track RF10 (W5): the guard's walk to a fight's drops by the one rule of the walk to a kill's orbs (walkThreat over
+  // the collect's time, from the bot to where the kill fell): a drowned in a lake within 16 that cannot reach the bot or
+  // the drops no longer keeps the collect (and its junk throw) from running while the watcher's walk goes there
+  pve.dropsBlocked = (killed) => {
+    const t = dropsThreat(threatDeps, mobility.loop.state.pos, killed, DROPS_TICKS, MEND_THREAT);
+    if (t) log.info(`guard: no walk to the drops: ${t.why}`);
+    return t !== undefined; // (a probe still running: no walk)
+  };
+  // Track RF10 (W5): what the inventory held before the watcher's walk to orbs (the junk it picks up goes after)
+  let orbWalkFrom: Map<string, number> | undefined;
   const hand = new MendHand({
     inventory: inv,
     select: (slot) => void pve.hotbar.select(slot),
@@ -102,15 +120,24 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     move: (a, b) => survivalKitOf(task)?.moveSlot(a, b) ?? Promise.resolve({ ok: false, reason: 'no survival kit' }),
     entities: () => world.entities,
     position: () => mobility.loop.state.pos,
-    walkTo: async (p) => (await mobility.skills.goto({ type: 'near', p, r: 0.8 }, { allowBreak: false, timeoutTicks: WALK_TICKS })).ok,
+    walkTo: async (p) => {
+      orbWalkFrom = pve.junkSnapshot();
+      return (await mobility.skills.goto({ type: 'near', p, r: 0.8 }, { allowBreak: false, timeoutTicks: WALK_TICKS })).ok;
+    },
+    afterWalk: async () => {
+      const from = orbWalkFrom;
+      orbWalkFrom = undefined;
+      if (from) await pve.throwPickedJunk(from, 'on the walk to the orbs');
+    },
     throws: () => throwSpots(survivalKitOf(task)?.thrown, world.entities), // Track RF9 (F5): no walk onto the bot's own throws
     threat,
     near,
     walkBlocked,
     handFree: () => {
       const s = mobility.loop.state;
-      // no user process (a job's own steps hold at their takes; a mine or a walk keeps its hand), no fight, no walk, the kit idle
-      return s.ready && !s.gliding && world.self.health > 0 && processes.userProcesses().length === 0 && !pve.combat.busy && !mobility.skills.nav.busy && !(survivalKitOf(task)?.busy ?? false);
+      // no user process (a job's own steps hold at their takes; a mine or a walk keeps its hand), no fight, no walk, the
+      // kit idle; Track RF10 (F2): no walk home either, also while it plans or waits for the world round home (homeWalk)
+      return s.ready && !s.gliding && world.self.health > 0 && processes.userProcesses().length === 0 && !pve.combat.busy && !mobility.skills.nav.busy && !(survivalKitOf(task)?.busy ?? false) && !homeRuns();
     },
     // Track K12 (`fightOrbs`): the walk home after a fight waits for the fight's orbs; the walk to its drops holds the piece
     homeWalk: () => {

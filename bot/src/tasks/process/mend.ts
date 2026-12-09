@@ -439,6 +439,28 @@ export class MendJob {
     });
   }
 
+  /** The step for the next points now (chooseMendSource over what is at hand; the chore's sources only for a chore). */
+  private choose(points: number, tried: ReadonlySet<string>, opened: ReadonlySet<string>): MendStep | { kind: 'none'; why: string } {
+    const d = this.d;
+    const furnaces = d.furnaces().filter((p) => !opened.has(`${p.x},${p.y},${p.z}`));
+    const own = new Set(furnaces.map((p) => `${p.x},${p.y},${p.z}`));
+    const theirs = (d.theirs?.() ?? []).filter((p) => !opened.has(`${p.x},${p.y},${p.z}`) && !own.has(`${p.x},${p.y},${p.z}`));
+    const state: MendSourceState = { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore ? undefined : d.ore(), tried, oreBlocked: this.chore ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.() };
+    return chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
+  }
+
+  /**
+   * Track RF10 (W7): why no step could start now (chooseMendSource's `none`), or undefined (a source is at hand, or
+   * nothing to mend: the run says so). The chore asks this before it takes the body: on a live world it took the body from
+   * the home chore's chest reading twice and ended in 0 s with `no source of experience`.
+   */
+  noSource(): string | undefined {
+    const need = mendNeed(this.d.pieces(), this.want);
+    if (need.queue.length === 0 || need.points <= 0) return undefined;
+    const chosen = this.choose(need.points, new Set(), new Set());
+    return chosen.kind === 'none' ? chosen.why : undefined;
+  }
+
   async run(): Promise<MendReport> {
     try {
       const r = await this.work();
@@ -485,11 +507,7 @@ export class MendJob {
           why = this.want ? `the ${this.want} is mended` : 'every Mending piece is mended';
           break;
         }
-        const furnaces = d.furnaces().filter((p) => !opened.has(`${p.x},${p.y},${p.z}`));
-        const own = new Set(furnaces.map((p) => `${p.x},${p.y},${p.z}`));
-        const theirs = (d.theirs?.() ?? []).filter((p) => !opened.has(`${p.x},${p.y},${p.z}`) && !own.has(`${p.x},${p.y},${p.z}`));
-        const state: MendSourceState = { points: need.points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore ? undefined : d.ore(), tried, oreBlocked: this.chore ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.() };
-        const chosen = chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
+        const chosen = this.choose(need.points, tried, opened);
         if (chosen.kind === 'none') {
           why = chosen.why;
           break;
@@ -612,7 +630,8 @@ export function choreLow(pieces: readonly MendPiece[]): MendPiece | undefined {
 
 /** What the chore reads (chat/commands-mend.ts wires the bot; unit tests pass fakes). */
 export interface MendChoreDeps {
-  processes: Pick<ProcessManager, 'userProcesses'>;
+  /** (`active`: Track RF10 (W7), another chore at work keeps the body: the chore waits for it) */
+  processes: Pick<ProcessManager, 'userProcesses'> & Partial<Pick<ProcessManager, 'active'>>;
   settings: { get(k: 'autoMend'): boolean };
   /** By day (the chores' clock). */
   isDay(): boolean;
@@ -709,7 +728,19 @@ export class MendChore extends BaseProcess {
       this.nextTry = now + 60_000;
       return false;
     }
-    this.run0 = d.job({ cap: () => this.ledger.left(this.now()), spent: (n) => this.ledger.add(this.now(), n) });
+    // Track RF10 (W7): another chore at work (the home chore reading the chests) keeps the body until it is done
+    const other = d.processes.active;
+    if (other && other !== this && other.kind === 'auto' && other.priority >= PRIORITY.chore && !(other.idle?.() ?? false)) return false;
+    const job = d.job({ cap: () => this.ledger.left(this.now()), spent: (n) => this.ledger.add(this.now(), n) });
+    // Track RF10 (W7): no source at hand (a piece parked at home is a pass of its own): the body is not taken
+    const none = back ? undefined : job.noSource();
+    if (none) {
+      if (this.lastWhy !== none) d.log?.info(`mend chore: the ${low!.name} at ${low!.left}/${low!.max}: not now: ${none}`);
+      this.lastWhy = none;
+      this.nextTry = now + MEND_CHORE_BACKOFF_MS;
+      return false;
+    }
+    this.run0 = job;
     this.bring = back;
     this.stats.started++;
     this.lastWhy = '';
