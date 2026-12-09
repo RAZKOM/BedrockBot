@@ -397,11 +397,29 @@ export interface MobTrackerOptions {
   headInWater?: () => boolean;
   /** a drop of 1 while the bot is poisoned is the poison (cause `poison`, no attacker guess). Default off. */
   poisonCause?: () => boolean;
+  /**
+   * Track FR7 (W11): what the body was doing, for a drop no mob is guessed for (bodyHitNote: a fall, a glide, lava);
+   * undefined when nothing is known. It goes to the onHit listeners as `note`.
+   */
+  bodyCause?: () => string | undefined;
   now?: () => number;
 }
 
 /** why a health drop came without a mob guess. `poison`, a tick of the bot's own poison (MobTrackerOptions.poisonCause). */
 export type HitCause = 'drowning' | 'poison';
+
+/**
+ * Track FR7 (W11): the cause of a health drop no mob is guessed for, from what the body was doing: `a fall of 4.2
+ * blocks` (landed within a second), `gliding: flying into a block` (in the air on the elytra with no mob in reach: the
+ * glide's own damage), `in lava`; else `no mob in reach, the cause not seen`. The Realm's takeoff of round 11 said
+ * `took 0.5 damage` and nothing more.
+ */
+export function bodyHitNote(o: { fall?: number | undefined; gliding?: boolean; inLava?: boolean }): string {
+  if (o.inLava) return 'in lava';
+  if (o.fall !== undefined) return `a fall of ${o.fall.toFixed(1)} blocks`;
+  if (o.gliding) return 'gliding: flying into a block';
+  return 'no mob in reach, the cause not seen';
+}
 
 /** Bedrock's effect id of Poison (mob_effect effect_id). */
 export const POISON_EFFECT = 19;
@@ -462,7 +480,7 @@ export class MobTracker {
   private readonly o: MobTrackerOptions;
   private readonly now: () => number;
   private readonly unsubs: (() => void)[] = [];
-  private readonly hitFns = new Set<(h: HitGuess | undefined, damage: number, cause?: HitCause) => void>();
+  private readonly hitFns = new Set<(h: HitGuess | undefined, damage: number, cause?: HitCause, note?: string) => void>();
 
   constructor(source: MobPacketSource, opts: MobTrackerOptions) {
     this.o = opts;
@@ -542,7 +560,7 @@ export class MobTracker {
   }
 
   /** Called with the guess (or undefined) on every own health drop. */
-  onHit(fn: (h: HitGuess | undefined, damage: number, cause?: HitCause) => void): () => void {
+  onHit(fn: (h: HitGuess | undefined, damage: number, cause?: HitCause, note?: string) => void): () => void {
     this.hitFns.add(fn);
     return () => {
       this.hitFns.delete(fn);
@@ -642,7 +660,9 @@ export class MobTracker {
         this.lastHitBy = guess;
         this.hitAt.set(guess.runtimeId, guess.at);
       }
-      for (const fn of [...this.hitFns]) fn(guess, damage, cause);
+      // (Track FR7, W11: no mob guessed: what the body was doing)
+      const note = !guess && !cause ? this.o.bodyCause?.() : undefined;
+      for (const fn of [...this.hitFns]) fn(guess, damage, cause, note);
     }
   }
 

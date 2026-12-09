@@ -192,3 +192,20 @@ so an elytra with 150 uses walked all of a 3 000-block trip of which it covers m
 24. **The hook for a mend first**: `coverShort` is the one place a trip the elytra does not cover chooses what to do
     instead; a mend-then-fly choice (Track XP1) goes there, before the part is planned. (Used since Track XP2: decision
     0110, its Track XP2 addendum: the part, mending first and the walk, the fastest wins.)
+
+## Addendum: Track FR7 (2026-12-09), the rest of a part walked; the price not low
+
+Seen on the Realm: a `!fly` part landed on its stop and never walked the rest. With `flyCave` on and the goal's
+ground not loaded, the rest went to the corridor, whose one leg was a 1 265-block cruise the elytra refused on each of
+its five plans; `fly: done` was said at the landing. The part priced 72 of the elytra's uses for 1 716 blocks and used
+80. Rules: [../dev/flight-kit.md](../dev/flight-kit.md) "Part of a trip the elytra does not cover" (point 5) and "Long
+trips with no box"; [../dev/flight-routes.md](../dev/flight-routes.md) (the corridor's stretches).
+
+25. **The rest is walked.** The rest of a trip the elytra does not cover from where the body stands is the trip's walk
+    (re-checked on the way, point 22), for `!fly` as for `!goto`: never a corridor.
+26. **A corridor never flies what the elytra refuses.** A sky stretch asks the elytra's cover before its takeoff; a
+    cruise refused by it (there or by the flight's own ask) is walked to its cell, and a walk that gets nowhere ends the
+    trip at the next plan that draws the same leg, not five plans later.
+27. **The part's landing is a step of the trip**: no end line while it walks on; a stop in the walk names the walk.
+28. **The uses said are not low**: the flight's seconds with 15 % (`priceUses`), the measured flights 2 under to 5
+    over on the Realm. The takeoff's ask is unchanged and over every measured flight, so the part is the same.

@@ -164,6 +164,15 @@ export const ROCKET_CRUISE_CLIMB = 31;
 export const DEFAULT_MARGIN = 15;
 /** The default height cap of the climb above the start (`flyMaxClimb`): a longer glide is topped up on the way. */
 export const DEFAULT_MAX_CLIMB = 120;
+/**
+ * Track FR7 (W9): the cruise is planned at this feet height at most (the build limit, 320, less CRUISE_TOP_ROOM): the
+ * climb tops out over its cruise by its momentum (crafted rockets on the Realm, round 11: 6 to 17.7 over; FR5's flat
+ * trips 3 to 26.9 on the plain rocket's plan) and a cruise planned at 302.8 climbed to 319.8. Over this the glide's need
+ * is topped up on the way (a rocket from the level glide), as for a climb capped by flyMaxClimb. The high cruise
+ * (terrain.ts HIGH_CRUISE_Y) is a mode of its own and is not capped.
+ */
+export const CRUISE_TOP_ROOM = 20;
+export const CRUISE_CEILING = 320 - CRUISE_TOP_ROOM;
 /** Blocks of ground a rocket climb covers per block of height gained (measured 1.3 blocks/tick forward at 1.06 up). */
 export const CLIMB_RUN = 1.25;
 /** Below this horizontal speed the glide stalls (the dive term no longer feeds it): pitch down. */
@@ -224,7 +233,7 @@ export function columnsAlong(a: { x: number; z: number }, b: { x: number; z: num
  * spare (`glideMargin`) and the distance the climb itself covers taken off (about CLIMB_RUN blocks per
  * block climbed; two rounds settle the circular estimate), capped at `maxClimb` above the start (a
  * longer glide is topped up on the way: one rocket from a level glide buys about ROCKET_CRUISE_CLIMB
- * blocks, cheaper than a level boost); never under `clearance` above every known column top under the
+ * blocks, cheaper than a level boost) and at CRUISE_CEILING (Track FR7); never under `clearance` above every known column top under the
  * straight line (with any unknown column, 24 more: unknown is not air) nor under the approach entry. (Track
 
  * AU's `flyCruise` cap above the higher end is gone: it made every long flight cruise 25 blocks up and
@@ -268,7 +277,9 @@ export function cruiseHeight(
     const climbRun = Math.max(0, needed - from.y) * CLIMB_RUN;
     needed = entry + Math.max(0, distance - APPROACH_DISTANCE - climbRun) / GLIDE_RATIO + spare + 2;
   }
-  const y = Math.max(terrain, Math.min(needed, from.y + maxClimb), entry + 2);
+  // (Track FR7, W9: never planned within CRUISE_TOP_ROOM of the build limit for the glide alone; the terrain and the
+  // approach entry still win, and a start already over the ceiling is not climbed down from)
+  const y = Math.max(terrain, Math.min(needed, from.y + maxClimb, Math.max(CRUISE_CEILING, from.y)), entry + 2);
   return { y, highest, unknown, needed };
 }
 

@@ -166,3 +166,11 @@ edges while the model ran on, are what this decision answers.
   never logged a dive attempt. Not analysed further; the fallback is the safe circle (0 damage).
 - `flyHighCruise auto` is conservative (offline the high cruise cost 2 to 3 times the rockets). Whether the Realm's
   chunk-edge holds go away at y 328 is not measured.
+
+## Addendum (2026-12-09, Track FR7): room under the build limit
+
+A part flight on the Realm planned its cruise at y 302.8 (1 716 blocks from y 183) and climbed to 319.8, under a
+block of the build limit (320). The climb's momentum overshoots the cruise by 6 to 27 (Realm and test-server
+flights), so `cruiseHeight` caps the planned cruise at `CRUISE_CEILING` (300: the limit less `CRUISE_TOP_ROOM` 20)
+unless the start is already higher; the terrain floor (the clearance over the highest column) and the high cruise
+still win over it. A trip that wanted more than 300 flies the rest of its glide line on rockets in the cruise.

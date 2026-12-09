@@ -7,12 +7,20 @@
 //   craft     `!fly` 3 000 blocks with 4 rockets, 22 paper and 22 gunpowder: crafts before the takeoff, flies, lands
 //   part      Track FR5: `!goto` and `!fly` 3 000 blocks with 64 rockets on an elytra that covers about half of it
 //             (FR5_PART_USES, default 120 uses left): flown as far as it covers, landed, then walked (the line says the split)
-// FR1=1 runs it (with BDS_E2E=1, FLY_ROCKETS=crafted); FR1_ONLY=measure|short|out|craft|part one case; FR1_OUT=<file> the
+//   rest      Track FR7: the `!fly` part with flyCave on and the coarse layer over a fresh world cache (the corridor's
+//             provider; the goal's ground not loaded): the rest is walked to the goal (no corridor, no `fly: done` at the
+//             landing), and `!stop` in that walk names it and ends the trip
+// FR1=1 runs it (with BDS_E2E=1, FLY_ROCKETS=crafted); FR1_ONLY=measure|short|out|craft|part|rest one case; FR1_OUT=<file> the
 // lines; FR1_BEFORE=1 records only (the base source: no assertions on what the track changed).
 // Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts: 19210 / bds-fly2 here), FLY_AREA, FLY_VERBOSE=1.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
+import { silentLogger } from '../../src/log.ts';
+import { attachCoarseLayer } from '../../src/skills/coarse/index.ts';
+import { WorldCache } from '../../src/world/cache/cache.ts';
 import { readKit } from '../../src/skills/fly/kit.ts';
 import { CRAFTED_ROCKETS, E2E, FEET_Y, flyCmd, giveFlightKit, hdist, prepareServer, privateArea, sleep, startFlyBot, teleport, until, type FlyBot } from './fly-truth.ts';
 
@@ -227,4 +235,61 @@ describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Trac
       }
     }, 600_000);
   }
+  // Track FR7 (decision 0107 addendum): the rest of a `!fly` part is walked even with the corridor on, and a stop in it ends the trip
+  it.skipIf(ONLY !== undefined && ONLY !== 'rest')(`64 crafted rockets, an elytra with ${PART_USES} uses, flyCave on and a coarse layer: !fly 3000 blocks walks the rest, !stop in that walk`, async () => {
+    const b = bot!;
+    const mob = b.built.mobility!;
+    const dir = mkdtempSync(join(tmpdir(), 'bb-fr7-e2e-'));
+    const cache = new WorldCache({ dir, flushIntervalMs: 0, logger: silentLogger });
+    cache.attach(mob.world);
+    const coarse = attachCoarseLayer(mob.world);
+    if (!coarse) throw new Error('no coarse layer: the world has no cache');
+    const offNav = mob.skills.nav.attachCoarse(coarse.layer, { minBlocks: () => 96 });
+    b.settings.set('flyCave', 'on');
+    try {
+      await kit(b, 64, 0, PART_USES);
+      const goal = { x: area.x + 80, y: F, z: area.z + 3000 };
+      const logFrom = b.logs.length;
+      const tripSaid = b.said.length;
+      const r = await trip(b, `!fly ${goal.x} ${goal.y} ${goal.z}`, goal, 420_000, true);
+      // walk on for a while (the base source: the corridor planned here, its cruise refused, the trip given up)
+      const p0 = b.task.position()!;
+      await sleep(10_000);
+      const p1 = b.task.position()!;
+      const walked = hdist(p0, p1);
+      const busy = b.processes.userProcesses().map((x) => x.name).join(',');
+      const sayFrom = b.said.length;
+      await b.command('!stop');
+      const stopLine = await b.reply((x) => x.startsWith('stopped'), sayFrom, 10_000).catch(() => 'none');
+      await sleep(3000);
+      const p2 = b.task.position()!;
+      await sleep(5000);
+      const p3 = b.task.position()!;
+      const logs = b.logs.slice(logFrom);
+      const corridor = logs.filter((l) => l.includes('corridor: plan '));
+      const done = b.said.slice(tripSaid, sayFrom).filter((x) => x.startsWith('fly: done')); // (the landing to the stop)
+      note(`rest: first "${r.first}"; glided ${r.glided}; came down ${hdist(p0, home).toFixed(0)} from the start, ${r.left.toFixed(0)} from the goal in ${r.s.toFixed(0)} s; cruise y ${r.cruise}, top ${r.top}; elytra uses ${r.elytraUses} (left ${kitOf(b).elytraLeft}); walking ${r.walking} (${r.users}); walked ${walked.toFixed(1)} in 10 s (${busy}); corridor plans ${corridor.length}; fly: done ${done.length}; stop "${stopLine}"; moved after the stop ${hdist(p2, p3).toFixed(1)} in 5 s, users after "${b.processes.userProcesses().map((x) => x.name).join(',')}"; said ${r.said.join(' | ')}`);
+      if (!BEFORE) {
+        expect(r.first).toMatch(/^flying \d+ of the \d+ blocks to .+ and walking the rest/);
+        expect(r.glided).toBe(true);
+        expect(r.walking).toBe(true);
+        expect(corridor).toEqual([]);
+        expect(done).toEqual([]);
+        expect(walked).toBeGreaterThan(20);
+        expect(r.cruise).toBeLessThanOrEqual(300);
+        expect(stopLine).toMatch(/^stopped \(was .*walking/);
+        expect(stopLine).not.toMatch(/\(flying\)/);
+        expect(hdist(p2, p3)).toBeLessThan(1.5);
+        expect(b.processes.userProcesses()).toEqual([]);
+      }
+    } finally {
+      b.settings.set('flyCave', 'off');
+      offNav();
+      coarse.detach();
+      cache.close();
+      rmSync(dir, { recursive: true, force: true });
+      await b.command('!stop');
+      await sleep(2000);
+    }
+  }, 600_000);
 });

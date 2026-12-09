@@ -583,6 +583,11 @@ the sky over the goal) and follows the legs:
   hole, round through the mouth): a cruise from standing that close does not fly (the takeoff, a flare and down on the
   spot in 14 ticks, no rocket); one that came down whole farther off (`landed_off`: its go-arounds ran out) is flown
   once more (`SKY_RETRIES` 1) before the change fails;
+- a cruise the elytra does not cover (the sky stretch asks the elytra's cover before its takeoff, and a `FlyProcess`
+  refused by the elytra's ask is the same: `refused: 'elytra'`) is walked to its cell (`walk (elytra)` in the legs);
+  a walk that gets nowhere fails the leg with the same way's key, so the plan from there that draws the same leg ends
+  the trip instead of asking the elytra again (Track FR7; before, the Realm's 1 265-block cruise was refused on all
+  five plans);
 - a failure (no floor known at a change, a cruise that ends far off, a window failed 3 times, a walk that fails) marks
   its portal `failed` for the mode and plans again from where the body stands (`MAX_REPLANS` 4);
 - a partial corridor is followed to its end and planned again from there;

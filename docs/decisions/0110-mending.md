@@ -474,3 +474,11 @@ Measured: unit xp2.test.ts (9 cases) and fly.test.ts "Track XP2" (6 cases); on t
 guard that the trips home never mend passes on both). xp1.test.ts's trip case now takes the part where it took the mend
 (the 400 blocks the elytra covers flown first beat a smelt of 10 minutes). The e2e: test/e2e/xp-sources.test.ts
 `XP_PROBE=trip` on bds-farm (see the track's commit for the runs).
+
+## Addendum (2026-12-09): a trip takes the body from the watcher (Track FR7)
+
+On the Realm the watcher's hold and its walk to orbs ran on into a `!fly` takeoff. Decided: the body is the trip's
+from its first step (`ProcessManager.own`, decision of Track RF11) or a user process's from its start; either ends a
+watcher hold at its next tick and stops the walk to the orbs at the walk's next step, and the hand is not free for a
+new hold while a trip owns it. Rules: [../dev/survival.md](../dev/survival.md) "A trip takes the body from the hold".
+Measured: unit fr7.test.ts W2 (fails on the base source).

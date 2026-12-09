@@ -265,6 +265,24 @@ export function tripUses(distance: number, shape: TripShape = {}, unbreaking = 0
   return Math.ceil(seconds * WEAR.perSecond * share) + WEAR.tripMargin + cruiseKeep(over, share);
 }
 
+/**
+ * Track FR7 (W14), docs/dev/flight-kit.md "Long trips with no box": the elytra's uses a flight of `distance`
+ * blocks is said to cost in its first line (the price, not the takeoff's cautious ask): its seconds (plan.ts
+ * flightSeconds) as long as the Realm's trips take (WEAR.tripSlack) at one use a second, the elytra's share by its
+ * Unbreaking level. flightSeconds alone was low on every Realm trip of round 11 (296 to 1 716 blocks: 21.5 to 80.8 s
+ * flown against 19 to 72), 4.3 s on average, a tenth (the part flight said 72 and used 80, a go-around after a phantom's
+ * hit among them); with the slack the six are 2 under to 5 over (the part: 83). On a flat test world (FR5) it says more
+ * than flown on long trips (3 000 blocks: 137 against 107 to 116). A go-around is not counted apart: the ask counts one.
+ */
+export function priceUses(distance: number, unbreaking = 0): number {
+  return Math.ceil(priceSeconds(distance) * useShare(unbreaking));
+}
+
+/** Track FR7 (W14): the seconds a flight's first line says (`about 137 s`): as priceUses counts them, so the two agree. */
+export function priceSeconds(distance: number): number {
+  return flightSeconds(Math.max(0, distance)) * WEAR.tripSlack;
+}
+
 /** The longest flight (blocks) an elytra with `uses` to spend covers (tripUses read backwards, a held goal); `unbreaking` as there. */
 export function tripReach(uses: number, unbreaking = 0): number {
   const seconds = ((uses - WEAR.tripMargin) / (WEAR.perSecond * useShare(unbreaking)) - WEAR.goAroundS - WEAR.holdS) / WEAR.tripSlack;
