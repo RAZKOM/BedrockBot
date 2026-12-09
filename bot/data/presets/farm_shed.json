@@ -1,0 +1,72 @@
+{
+ "format": "bedrockbot-preset",
+ "version": 1,
+ "name": "farm_shed",
+ "about": "a 7 x 5 farm shed open at the front: oak log posts, plank walls with windows, a spruce roof, two chests, a crafting table and torches",
+ "ground": "level",
+ "size": [7, 5, 5],
+ "door": {
+  "at": [3, 1, 0],
+  "out": "north"
+ },
+ "bill": {
+  "cobblestone": 35,
+  "oak_planks": 29,
+  "spruce_planks": 28,
+  "oak_log": 19,
+  "glass": 4,
+  "torch": 3,
+  "chest": 2,
+  "crafting_table": 1
+ },
+ "layers": [
+  ["ccccccc", "ccccccc", "ccccccc", "ccccccc", "ccccccc"],
+  ["L.....L", "p.....p", "p.....p", "pC.K.Cp", "LpppppL"],
+  ["L.....L", "pw...ep", "g.....g", "p..s..p", "LpgpgpL"],
+  ["L.....L", "p.....p", "p.....p", "p.....p", "LpppppL"],
+  ["LBBBBBL", "rrrrrrr", "rrrrrrr", "rrrrrrr", "rrrrrrr"]
+ ],
+ "legend": {
+  "c": "cobblestone",
+  "L": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "y"
+   }
+  },
+  "B": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "x"
+   }
+  },
+  "p": "oak_planks",
+  "r": "spruce_planks",
+  "g": "glass",
+  "K": "crafting_table",
+  "C": {
+   "name": "chest",
+   "states": {
+    "minecraft:cardinal_direction": "north"
+   }
+  },
+  "w": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "west"
+   }
+  },
+  "e": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "east"
+   }
+  },
+  "s": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "south"
+   }
+  }
+ }
+}

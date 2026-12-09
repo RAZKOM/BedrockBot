@@ -107,6 +107,108 @@ replaces the old). Track B3: a build over 4096 cells, or one whose blocks do not
 sections with fetch rounds between them ("Large builds (Track B3)"); every build keeps its progress, and one that was
 running when the bot went away goes on by itself when it is back (`buildResume`).
 
+## Design
+
+`!design` asks Claude to design a structure for a real place in the world; the builder builds it when you say so
+(decision [0170](decisions/0170-designs-from-claude.md); how it works: [dev/design.md](dev/design.md)). Asking is the
+owner's alone: each design is a paid call to the Claude API with the key `!do` uses (natural-language.md "Setup with the
+Claude API"); without a key `!design` says how to set one.
+
+| Command | Reply |
+|---|---|
+| `!design <words>` | for where you stand, its front facing you: `designing "a nice house" (about a minute or more; the design comes in a later line)`, then `design oak_beam_cottage: an oak-framed cottage with a cobblestone base`, `9x8x9 at 112 64 -31, 255 blocks + 5 of site work, 68 cells dug; has 5 of 7 kinds; from home 120 cobblestone; to get 24 glass; about 5 min to build`, `cost $0.35; !build design oak_beam_cottage builds it` |
+| `!design at <waypoint\|x y z> <words>` | the same round a waypoint or a cell (from Discord or the panel, where nobody stands at the place), its front facing your way when you stand near the bot, else south |
+| `!design list` | `designs (2, newest first; !build design <name> builds one): hill_house (underground_house, 9x5x9, 266 blocks, 426 dug), oak_beam_cottage (9x8x9, 260 blocks, 68 dug)` |
+| `!design forget <name>` | `design hill_house forgotten` |
+| `!design cost` | `designs this month: $2.14 in 5 calls of the $40.00 budget (design.monthlyUsd)` |
+| `!design presets` | `presets (8; !build preset <name> [x y z] [rotation] builds one, !design may start from one): animal_pen (9x5x9, 120 items), bridge_segment (3x3x4, 21 items, repeats), ...` |
+| `!build design <name> [fetch [skip missing]]` | builds it where it was designed: its dug cells first (`build design hill_house [dig out]: done, 426 / 426 dug ...`), then its site work (`build design hill_house [site work]: done ...`), then its structure (`build file hill_house at ...`), each with the bill, fetch rounds, scaffold and resume of every build; `!build materials design <name>` counts its structure's blocks at its place |
+| `!build preset <name> [x y z] [rotation] [fetch [skip missing]]` | builds a preset with its floor in the ground under the bot's feet, its corner there (or its corner at x y z), turned by 0, 90, 180 or 270: the cells it stands in dug first, then its blocks |
+
+Say what you want in plain words: "a nice house", "a small stone tower", "an underground house" (the site's layers under
+the ground are read and the house is dug out, with a stairway in), "a bridge across this gap". With "only what you
+carry" (or "using only the block types in your inventory") the design uses only the blocks the bot carries, each at
+most the count it has; otherwise it may use what the home chests hold and what the bot can mine, chop, craft and smelt
+itself. `!design list`, `cost` and `presets` a member may read; `!build design` and `!build preset` a member may build.
+
+### Two parts: the structure and the site work
+
+A design is a **structure** and the **site work** that fits it into the place. The structure is one of the presets
+(below) or one drawn for this request; the model takes the closest preset when one fits (a shorter, cheaper answer) and
+draws a new one when none does. The site work is always written for the real ground: a slope levelled or cut back, a
+dip filled, a foundation down to the ground under a corner that overhangs, trees and boulders in the way dug, a
+stairway down to a door dug into a hill, a path or steps to the door, a retaining wall where a slope is cut. The reply's
+`+ 5 of site work, 68 cells dug` counts it, and the bill counts both parts.
+
+`!build design <name>` builds the parts in order: the cells to dig (both parts' digs and the natural blocks where
+either part builds), then the site work's blocks, then the structure. Each part is a build like any other (the same
+bill, fetch, scaffold, resume and end check); the next starts when the last one ended done. A dig-out opens its own
+way in as it goes, so cells out of reach when it was planned come in reach: a dig or site work part that ended with
+cells left goes round again by itself while each round gets more of them (8 rounds at most). One that gets no more
+says `!build design <name> tries again`, and that command starts from what is left.
+
+What a design never does: it never builds by itself; it never digs, replaces or builds into a block a player built
+(site work that would fill a cell leaves a block standing there, and site work that would replace one is refused); its
+site work never lies in the structure's own cells; it never uses water or lava, redstone whose working depends on the
+order blocks are placed, blocks the bot cannot get, or blocks it has nothing to place against (a beam of logs on its
+side with nothing at either end); it never builds or digs in water or lava, beside them or under
+sand and gravel. A design that fails these checks goes back to the model with what was wrong, twice at most; then the
+reply says what was wrong and nothing is saved (`design: no buildable design after 3 rounds ($1.10): what was wrong:
+...`). A refusal and an answer cut off at its length are said the same way. The design is checked against the world as
+it is when it is made; build it soon.
+
+The site the model reads is at most 48 x 48 blocks and 32 high or deep, sized by the words (a small build 16 across, a
+dig-out 24 to 32, a bridge or a large build 48). A design that needs more, or a site whose chunks are not loaded, is out
+of reach of one `!design`.
+
+Designs are files in `build/designs` next to the config file (`<name>.json`, a JSON layer file the builder reads like
+any other, with the design's place in the world, its digs and its site work); `!build file <name>` builds the
+structure's blocks alone (no digs, no site work) wherever you say.
+
+### Presets
+
+Presets are builds that ship with the bot: each was designed on a test site, checked like any design and built once
+on a test server. `!design presets` lists them; `!build preset <name>` builds one on level ground with no call and no
+cost; `!design` may start from one and write only the site work for the place.
+
+| Preset | Size (x y z) | Ground | What |
+|---|---|---|---|
+| `starter_house` | 7x7x7 | level | a cobblestone house with oak log corners, a pitched oak roof, glass windows, a door, a crafting table, a furnace, a chest and torches |
+| `large_house` | 11x13x9 | level | a two-storey house: a stone brick base, oak plank walls, log corners and beams, stairs inside, windows all round, a stone gable roof |
+| `underground_house` | 9x5x9 | buried | a 7 x 7 room dug into stone, 3 high, lined, with a plank floor, torches, a crafting table, a furnace, a chest and a door on its west side |
+| `storage_room` | 9x5x7 | level | a stone brick room with 24 chests along three walls, a crafting table, a furnace, high windows and a slab roof |
+| `watch_tower` | 5x13x5 | level | a stone tower with a ladder inside up to a walled lookout under a slab roof |
+| `bridge_segment` | 3x3x4 | span | one 4-long piece of a bridge: a stone brick deck, fence rails, log posts with a torch; copies join end to end |
+| `farm_shed` | 7x5x5 | level | a shed open at the front: log posts, plank walls with windows, a spruce roof, two chests, a crafting table |
+| `animal_pen` | 9x5x9 | level | an oak-fenced pen with a gate and a roofed stable in one corner |
+
+The ground a preset needs: `level` stands on flat ground with its floor in the ground's top layer (`!build preset`
+digs the cells it stands in, the site work of a `!design` levels or fills the ground first); `buried` is dug into the
+ground and needs a way down to its door, which only `!design` writes for the place (`!build preset` refuses it and says
+so); `span` repeats along its length (a design asks for as many copies as the gap needs) and rests its ends on the
+ground. The files are `bot/data/presets/<name>.json`: a short header (the name, what it is, the ground, its size, its
+door's cell and the way out, its repeat step, its bill) and the layer format's layers and legend. A file of the same
+name in your `builds/` folder wins for `!build file`; `!build files` lists only your own files.
+
+### The `design` config block
+
+| Key | Default | What |
+|---|---|---|
+| `model` | `claude-fable-5-2` | the model that designs |
+| `effort` | `high` | the model's effort (`low`, `medium`, `high`, `xhigh`, `max`) |
+| `timeoutMs` | 600000 | how long one call may take |
+| `maxTokens` | 64000 | the answer's length at most (its thinking included) |
+| `monthlyUsd` | 40 | the month's spend at most (UTC months); past it `!design` is refused until the month turns |
+
+```json
+{ "design": { "monthlyUsd": 20 } }
+```
+
+Each call's cost is the API's usage at the model's prices (with the 5-minute cache: the rules are sent once and read
+back cheaply in a repair round): a design took $0.09 to $0.57 in the measured runs, less when it starts from a preset
+([dev/design.md](dev/design.md) "Measured"). The month's spend counts every call, a refused or failed one too; `!do`
+is not counted.
+
 ## Order rules
 
 - **Place builds**: bottom layer first. Inside a layer the cell farthest from where the bot stood

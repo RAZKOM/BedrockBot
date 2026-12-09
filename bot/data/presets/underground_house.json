@@ -1,0 +1,105 @@
+{
+ "format": "bedrockbot-preset",
+ "version": 1,
+ "name": "underground_house",
+ "about": "a 7 x 7 room dug into stone, 3 high: stone brick and cobblestone lining, a plank floor, wall torches, a crafting table, a furnace, a chest and a door on its west side",
+ "ground": "buried",
+ "size": [9, 5, 9],
+ "door": {
+  "at": [0, 1, 4],
+  "out": "west"
+ },
+ "bill": {
+  "cobblestone": 144,
+  "stone_bricks": 63,
+  "oak_planks": 45,
+  "torch": 6,
+  "oak_log": 4,
+  "crafting_table": 1,
+  "wooden_door": 1,
+  "furnace": 1,
+  "chest": 1
+ },
+ "layers": [
+  ["ccccccccc", "cLpppppLc", "cpppppppc", "cpppppppc", "cpppppppc", "cpppppppc", "cpppppppc", "cLpppppLc", "ccccccccc"],
+  ["ccccccccc", "c.......c", "c.......c", "c......kc", "D......fc", "c......hc", "c.......c", "c.......c", "ccccccccc"],
+  ["bbbbbbbbb", "b...n...b", "bw.....eb", "b.......b", "........b", "b.......b", "bw.....eb", "b...s...b", "bbbbbbbbb"],
+  ["bbbbbbbbb", "b.......b", "b.......b", "b.......b", "b.......b", "b.......b", "b.......b", "b.......b", "bbbbbbbbb"],
+  ["ccccccccc", "ccccccccc", "ccccccccc", "ccccccccc", "ccccccccc", "ccccccccc", "ccccccccc", "ccccccccc", "ccccccccc"]
+ ],
+ "legend": {
+  "c": "cobblestone",
+  "b": "stone_bricks",
+  "p": "oak_planks",
+  "L": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "y"
+   }
+  },
+  "k": "crafting_table",
+  "f": {
+   "name": "furnace",
+   "states": {
+    "minecraft:cardinal_direction": "west"
+   }
+  },
+  "h": {
+   "name": "chest",
+   "states": {
+    "minecraft:cardinal_direction": "west"
+   }
+  },
+  "D": {
+   "name": "wooden_door",
+   "states": {
+    "minecraft:cardinal_direction": "north",
+    "door_hinge_bit": 0,
+    "open_bit": 0,
+    "upper_block_bit": 0
+   }
+  },
+  "n": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "north"
+   }
+  },
+  "s": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "south"
+   }
+  },
+  "e": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "east"
+   }
+  },
+  "w": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "west"
+   }
+  }
+ },
+ "clear": [
+  [
+   1,
+   1,
+   1,
+   7,
+   3,
+   7
+  ],
+  [
+   0,
+   2,
+   4,
+   0,
+   2,
+   4
+  ]
+ ]
+}

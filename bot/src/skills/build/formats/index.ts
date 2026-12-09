@@ -18,6 +18,7 @@ import { readMcstructure, StructureError, type Structure, type StructureFormat }
 import { readSchem } from './schem.ts';
 import { readSchematic } from './schematic.ts';
 import { readVanilla } from './vanilla.ts';
+import { PRESETS_DIR } from '../design/presets.ts';
 
 export { readLayers } from './layers.ts';
 export { readMcstructure, writeMcstructure, StructureError, type Structure, type UnknownBlock } from './mcstructure.ts';
@@ -45,8 +46,23 @@ export function buildDirs(values: Readonly<Record<string, unknown>> = {}, env: N
     const flag = typeof values.config === 'string' ? values.config : undefined;
     out.push(join(dirname(locateConfig(flag, env, cwd).path), 'builds'));
   }
+  // decision 0170: the designs `!design` made (`!build design <name>` and `!build file <name>` read them)
+  const designs = designDir(values, env, cwd);
+  if (designs) out.push(designs);
   out.push(join(cwd, 'worlds'));
+  out.push(PRESETS_DIR); // decision 0170: the presets that ship with the bot (`!build preset <name>`), found last
   return out;
+}
+
+/**
+ * decision 0170: the folder `!design` keeps its designs in: `values.designs` (tests), else `build/designs` next to the
+ * config file; none with `--no-config`.
+ */
+export function designDir(values: Readonly<Record<string, unknown>> = {}, env: NodeJS.ProcessEnv = process.env, cwd: string = env.INIT_CWD ?? process.cwd()): string | undefined {
+  if (typeof values.designs === 'string' && values.designs) return values.designs;
+  if (values['no-config'] === true) return undefined;
+  const flag = typeof values.config === 'string' ? values.config : undefined;
+  return join(dirname(locateConfig(flag, env, cwd).path), 'build', 'designs');
 }
 
 const formatOf = (file: string): StructureFormat | undefined => STRUCTURE_EXTENSIONS.find(([e]) => file.toLowerCase().endsWith(e))?.[1];

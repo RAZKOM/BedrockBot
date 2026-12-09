@@ -96,9 +96,10 @@ export const PANEL_BUDGETS = {
    * 293 122 (36 modules, 97 799 gzip): raised to 295 000. The per-person bot chat and the owner's settings (decision
    * 0155 "Addendum: whose replies") and the vitals' words and the danger alert in the Now strip together took it to
    * 295 714: raised to 296 500. The alert slot's long job that ended short and job that gets nowhere
-   * (tasks/job-alerts.ts; client/shell.ts 12 370) took it to 296 690: raised to 297 500.
+   * (tasks/job-alerts.ts; client/shell.ts 12 370) took it to 296 690: raised to 297 500. Decision 0170: who may ask
+   * for a design (preview.ts, the rule of `!design` and the member's line) took it to 297 637: raised to 298 000.
    */
-  modules: 297_500,
+  modules: 298_000,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it

@@ -1,0 +1,303 @@
+// A design's answer and its file (docs/dev/design.md "The answer", decision 0170). A design is two parts: the structure
+// (a preset or a new one, in its own frame) and the site work that fits it into the terrain (in the site's frame).
+//
+//   { "name": "oak_cottage", "about": "a one-room oak cottage on a cobblestone footing",
+//     "structure": { "preset": "starter_house" },                       // or a new one:
+//     "structure": { "layers": [ ["#####", "#...#", "##D##"], ... ],    // the JSON layer format (formats/layers.ts)
+//                    "legend": { "#": "oak_planks", "D": { "name": "wooden_door", "states": { ... } } },
+//                    "clear": [ [1, 1, 1, 3, 3, 3] ] },                // its own cells dug to air, in its frame
+//     "origin": [12, -1, 6], "rotation": 0,                              // the structure's min corner in the site, its turn
+//     "site": { "dig":  [ [x1, y1, z1, x2, y2, z2] ],                   // site work, in the site's frame: dug to air
+//               "fill": [ { "box": [...], "block": "cobblestone" } ],    // the free cells of a box get the block
+//               "set":  [ { "box": [...], "block": "gravel" } ] } }      // every cell of a box becomes the block
+//
+// `origin` is where the structure's min corner goes in the site's frame (site.ts), after `rotation` (0, 90, 180, 270
+// clockwise from above, the min corner of the turned frame as the anchor: formats/index.ts placeStructure). Its clear
+// boxes are cells of its own frame and turn with it: layers skip air, so what is dug is a field of its own. The site
+// work is not turned: levelling, a footing down to solid ground, a cut into a slope, trees in the way, a way down to a
+// buried door, paths and steps, a retaining wall. The builder digs every dug cell of both parts first, then builds the
+// site work's blocks, then the structure. The file keeps the structure's layers padded to its frame (the copies of a
+// repeating preset drawn out), so `!build file <name>` reads the size the checks turned, and the design's place in the
+// world: `at`, `rotation`, the cells to dig, the site work's cells.
+import { z } from 'zod';
+import { placeStructure, type Rotation } from '../formats/index.ts';
+import { readLayers } from '../formats/layers.ts';
+import type { Structure } from '../formats/mcstructure.ts';
+import { unfence } from '../../../nl/anthropic.ts';
+import type { BuildBlock, Cell } from '../types.ts';
+import { LegendValueSchema, MAX_REPEAT, presetStructure, type LegendValue, type Preset } from './presets.ts';
+
+/** A design's name: lower case letters, digits and `_` (a file name and a `!build design` argument). */
+export const DESIGN_NAME_RE = /^[a-z0-9][a-z0-9_]{0,39}$/;
+/** Clear boxes (and site work entries of each kind) an answer may have. */
+export const MAX_CLEAR_BOXES = 64;
+/** A design's frame on each axis (the site's bound). */
+export const MAX_DESIGN_SIDE = 48;
+export const MAX_DESIGN_TALL = 32;
+/** Site work cells at most (all its boxes). */
+export const MAX_SITE_CELLS = 40_000;
+
+const Int = z.number().int();
+const Box = z.tuple([Int, Int, Int, Int, Int, Int]);
+const BlockBox = z.object({ box: Box, block: LegendValueSchema }).strict();
+
+export const DesignAnswerSchema = z
+  .object({
+    name: z.string().regex(DESIGN_NAME_RE, 'name: lower case letters, digits and _ (at most 40)'),
+    about: z.string().min(1).max(160),
+    structure: z
+      .object({
+        preset: z.string().optional(),
+        repeat: Int.min(1).max(MAX_REPEAT).optional(),
+        layers: z.array(z.array(z.string().max(MAX_DESIGN_SIDE))).min(1).max(MAX_DESIGN_TALL).optional(),
+        legend: z.record(z.string(), LegendValueSchema).optional(),
+        clear: z.array(Box).max(MAX_CLEAR_BOXES).optional(),
+      })
+      .strict(),
+    origin: z.tuple([Int, Int, Int]),
+    rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+    site: z
+      .object({
+        dig: z.array(Box).max(MAX_CLEAR_BOXES).optional(),
+        fill: z.array(BlockBox).max(MAX_CLEAR_BOXES).optional(),
+        set: z.array(BlockBox).max(MAX_CLEAR_BOXES).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export type DesignAnswer = z.infer<typeof DesignAnswerSchema>;
+type Box6 = [number, number, number, number, number, number];
+
+/** The JSON object of an answer text: the text itself, a fenced block, or the span from the first `{` to the last `}`. */
+export function answerJson(text: string): unknown {
+  const t = unfence(text);
+  try {
+    return JSON.parse(t);
+  } catch {
+    const a = t.indexOf('{');
+    const b = t.lastIndexOf('}');
+    if (a < 0 || b <= a) throw new Error('the answer holds no JSON object');
+    try {
+      return JSON.parse(t.slice(a, b + 1));
+    } catch (e) {
+      throw new Error(`the answer's JSON does not parse (${e instanceof Error ? e.message.slice(0, 120) : String(e)})`, { cause: e });
+    }
+  }
+}
+
+/** The answer's design, or what is wrong with its shape (each a line the repair round sends back). */
+export function parseAnswer(text: string): { ok: true; answer: DesignAnswer } | { ok: false; errors: string[] } {
+  let raw: unknown;
+  try {
+    raw = answerJson(text);
+  } catch (e) {
+    return { ok: false, errors: [e instanceof Error ? e.message : String(e)] };
+  }
+  const r = DesignAnswerSchema.safeParse(raw);
+  if (!r.success) return { ok: false, errors: r.error.issues.slice(0, 20).map((i) => `${i.path.join('.') || 'answer'}: ${i.message}`) };
+  const st = r.data.structure;
+  if (st.preset !== undefined && (st.layers || st.legend || st.clear)) return { ok: false, errors: ['structure: either "preset" (with "repeat") or "layers" and "legend" (with "clear"), not both'] };
+  if (st.preset === undefined && (!st.layers || !st.legend)) return { ok: false, errors: ['structure: give "preset" (a preset\'s name) or a new structure\'s "layers" and "legend"'] };
+  if (st.preset === undefined && st.repeat !== undefined) return { ok: false, errors: ['structure.repeat: only with a preset that repeats'] };
+  return { ok: true, answer: r.data };
+}
+
+/** A site work block: `fill` goes in a free cell only (the ground's solid blocks stay), `set` in any (what is there is dug). */
+export type SitePlace = BuildBlock & { mode: 'fill' | 'set' };
+
+/** The design in the world: its structure's blocks and dug cells, its site work, its min corner and turned size. */
+export interface PlacedDesign {
+  /** The structure as `!build file` reads the saved file (the padded frame). */
+  structure: Structure;
+  /** The padded layers and the legend (the saved file's). */
+  layers: string[][];
+  legend: Record<string, LegendValue>;
+  at: Cell;
+  rotation: Rotation;
+  /** The turned frame's size in the world. */
+  size: Cell;
+  /** The structure's blocks and its own clear cells, in the world. */
+  places: BuildBlock[];
+  clears: Cell[];
+  /** The site work in the world: its blocks (later boxes over earlier ones, `set` over `fill`) and its dug cells. */
+  site: { places: SitePlace[]; digs: Cell[] };
+  preset?: string;
+  repeat?: number;
+}
+
+/** The cells of a box (inclusive corners, either order). */
+function boxCells(b: Box6): Cell[] {
+  const [x1, y1, z1, x2, y2, z2] = b;
+  const out: Cell[] = [];
+  for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) for (let z = Math.min(z1, z2); z <= Math.max(z1, z2); z++) out.push({ x, y, z });
+  return out;
+}
+const boxSize = (b: Box6): number => (Math.abs(b[3] - b[0]) + 1) * (Math.abs(b[4] - b[1]) + 1) * (Math.abs(b[5] - b[2]) + 1);
+const legendBlock = (v: LegendValue): { name: string; states?: Record<string, string | number | boolean> } => (typeof v === 'string' ? { name: v } : { name: v.name, ...(v.states ? { states: v.states } : {}) });
+
+/**
+ * Turn and place an answer at the site (origin = the site frame's world cell of x 0, y 0, z 0); `presets` are the ones
+ * a structure may name.
+ */
+export function placeAnswer(a: DesignAnswer, origin: Cell, presets: ReadonlyMap<string, Preset> = new Map()): { ok: true; placed: PlacedDesign } | { ok: false; errors: string[] } {
+  const st = a.structure;
+  let src: { layers: string[][]; legend: Record<string, LegendValue>; clear: Box6[] };
+  let preset: Preset | undefined;
+  if (st.preset !== undefined) {
+    preset = presets.get(st.preset);
+    if (!preset) return { ok: false, errors: [`structure.preset: no preset "${st.preset.slice(0, 40)}" (the presets: ${[...presets.keys()].join(', ') || 'none'})`] };
+    if (st.repeat !== undefined && st.repeat > 1 && !preset.repeat) return { ok: false, errors: [`structure.repeat: ${preset.name} does not repeat (only a preset with a repeat step does)`] };
+    const t = presetStructure(preset, st.repeat ?? 1);
+    src = { layers: t.layers, legend: t.legend, clear: t.clear };
+  } else src = { layers: st.layers!, legend: st.legend!, clear: (st.clear ?? []) };
+  let s: Structure;
+  try {
+    s = readLayers(JSON.stringify({ name: a.name, layers: src.layers, legend: src.legend }), a.name);
+  } catch (e) {
+    return { ok: false, errors: [e instanceof Error ? e.message : String(e)] };
+  }
+  const errors: string[] = [];
+  const frame = { ...s.size };
+  src.clear.forEach((b, i) => {
+    const [x1, y1, z1, x2, y2, z2] = b;
+    if (Math.min(x1, y1, z1, x2, y2, z2) < 0) errors.push(`structure.clear[${i}]: coordinates are in the structure's own frame and start at 0`);
+    frame.x = Math.max(frame.x, x1 + 1, x2 + 1);
+    frame.y = Math.max(frame.y, y1 + 1, y2 + 1);
+    frame.z = Math.max(frame.z, z1 + 1, z2 + 1);
+  });
+  if (frame.x > MAX_DESIGN_SIDE || frame.z > MAX_DESIGN_SIDE || frame.y > MAX_DESIGN_TALL) errors.push(`the structure is ${frame.x} x ${frame.y} x ${frame.z} (x, y, z) with its clear boxes: at most ${MAX_DESIGN_SIDE} x ${MAX_DESIGN_TALL} x ${MAX_DESIGN_SIDE}`);
+  const siteBoxes = [...(a.site?.dig ?? []), ...(a.site?.fill ?? []).map((f) => f.box), ...(a.site?.set ?? []).map((f) => f.box)] as Box6[];
+  const siteCells = siteBoxes.reduce((n, b) => n + boxSize(b), 0);
+  if (siteCells > MAX_SITE_CELLS) errors.push(`the site work's boxes hold ${siteCells} cells: at most ${MAX_SITE_CELLS}`);
+  if (errors.length) return { ok: false, errors };
+  // the layers padded to the frame: a layer for each y, layer 0 with a row for each z, its row 0 a column for each x
+  const layers = src.layers.map((l) => [...l]);
+  while (layers.length < frame.y) layers.push([]);
+  const l0 = layers[0]!;
+  while (l0.length < frame.z) l0.push('');
+  if ([...l0[0]!].length < frame.x) l0[0] = l0[0]! + ' '.repeat(frame.x - [...l0[0]!].length);
+  const structure = readLayers(JSON.stringify({ name: a.name, layers, legend: src.legend }), a.name);
+  const rot: Rotation = a.rotation;
+  const at = { x: origin.x + a.origin[0], y: origin.y + a.origin[1], z: origin.z + a.origin[2] };
+  const places = placeStructure(structure, at, rot);
+  const seen = new Set<string>();
+  const cells: BuildBlock[] = [];
+  for (const b of src.clear) {
+    for (const c of boxCells(b)) {
+      const k = `${c.x},${c.y},${c.z}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      cells.push({ pos: c, name: 'air' });
+    }
+  }
+  const clears = placeStructure({ size: structure.size, blocks: cells }, at, rot).map((b) => b.pos);
+  const size = rot === 90 || rot === 270 ? { x: structure.size.z, y: structure.size.y, z: structure.size.x } : { ...structure.size };
+  // the site work: its frame is the site's, not turned
+  const w = (c: Cell): Cell => ({ x: origin.x + c.x, y: origin.y + c.y, z: origin.z + c.z });
+  const digSeen = new Set<string>();
+  const digs: Cell[] = [];
+  for (const b of (a.site?.dig ?? []) as Box6[]) {
+    for (const c of boxCells(b)) {
+      const k = `${c.x},${c.y},${c.z}`;
+      if (digSeen.has(k)) continue;
+      digSeen.add(k);
+      digs.push(w(c));
+    }
+  }
+  const sitePlace = new Map<string, SitePlace>();
+  for (const [mode, list] of [['fill', a.site?.fill ?? []], ['set', a.site?.set ?? []]] as const) {
+    for (const f of list) {
+      const blk = legendBlock(f.block);
+      for (const c of boxCells(f.box)) {
+        const p = w(c);
+        sitePlace.set(`${p.x},${p.y},${p.z}`, { pos: p, name: blk.name, ...(blk.states ? { states: blk.states } : {}), mode });
+      }
+    }
+  }
+  return {
+    ok: true,
+    placed: {
+      structure,
+      layers,
+      legend: src.legend,
+      at,
+      rotation: rot,
+      size,
+      places,
+      clears,
+      site: { places: [...sitePlace.values()], digs },
+      ...(preset ? { preset: preset.name, ...(st.repeat && st.repeat > 1 ? { repeat: st.repeat } : {}) } : {}),
+    },
+  };
+}
+
+// ---- the saved file ---------------------------------------------------------------------------------------------
+
+/** What a saved design file holds: a JSON layer file of its structure (formats/layers.ts reads name, layers, legend) and the rest. */
+export interface DesignFile {
+  format: 'bedrockbot-design';
+  version: 2;
+  name: string;
+  about: string;
+  /** The preset it builds (and its copies), none: a structure of its own. */
+  preset?: string;
+  repeat?: number;
+  layers: string[][];
+  legend: Record<string, LegendValue>;
+  /** The structure's min corner in the world and its turn: `!build design <name>` builds it there. */
+  at: [number, number, number];
+  rotation: Rotation;
+  /** The structure's size in the world (x, y, z). */
+  size: [number, number, number];
+  /** World cells dug before any block goes in (both parts: the site work's, the structure's clear boxes, the natural blocks in their cells), highest first. */
+  digs: [number, number, number][];
+  /** The site work's blocks by kind, world cells: built after the digs, before the structure. */
+  site: { block: LegendValue; cells: [number, number, number][] }[];
+  /** Where it was asked for (the owner's feet or the place named, its facing, the dimension). */
+  asked: { x: number; y: number; z: number; facing: string; dimension?: number | undefined };
+  request: string;
+  model: string;
+  usd: number;
+  created: string;
+  /** The structure's blocks and the site work's (cells each part fills, the doors' upper halves aside). */
+  blocks: number;
+  siteBlocks: number;
+}
+
+export function isDesignFile(v: unknown): v is DesignFile {
+  const o = v as Partial<DesignFile> | undefined;
+  return !!o && o.format === 'bedrockbot-design' && o.version === 2 && typeof o.name === 'string' && Array.isArray(o.layers) && Array.isArray(o.at) && Array.isArray(o.digs) && Array.isArray(o.site);
+}
+
+/** A saved design's structure blocks in the world (as `!build file <name> <at> <rotation>` places them). */
+export function designPlaces(d: DesignFile): BuildBlock[] {
+  const s = readLayers(JSON.stringify({ name: d.name, layers: d.layers, legend: d.legend }), d.name);
+  return placeStructure(s, { x: d.at[0], y: d.at[1], z: d.at[2] }, d.rotation);
+}
+
+/** A saved design's site work blocks in the world. */
+export function designSite(d: DesignFile): BuildBlock[] {
+  const out: BuildBlock[] = [];
+  for (const g of d.site) {
+    const b = legendBlock(g.block);
+    for (const [x, y, z] of g.cells) out.push({ pos: { x, y, z }, name: b.name, ...(b.states ? { states: b.states } : {}) });
+  }
+  return out;
+}
+
+/** The site work's blocks grouped by kind for the file. */
+export function siteGroups(blocks: readonly BuildBlock[]): DesignFile['site'] {
+  const by = new Map<string, DesignFile['site'][number]>();
+  for (const b of blocks) {
+    const k = `${b.name}|${JSON.stringify(b.states ?? {})}`;
+    let g = by.get(k);
+    if (!g) {
+      g = { block: b.states && Object.keys(b.states).length ? { name: b.name, states: b.states as Record<string, string | number | boolean> } : b.name, cells: [] };
+      by.set(k, g);
+    }
+    g.cells.push([b.pos.x, b.pos.y, b.pos.z]);
+  }
+  return [...by.values()];
+}

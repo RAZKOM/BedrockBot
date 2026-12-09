@@ -91,6 +91,14 @@ describe('roles: the pure parts', () => {
     expect(GUEST_COMMANDS).toEqual(['help', 'commands', 'status', 'pos', 'health', 'inv', 'role', 'queue', 'trades']);
   });
 
+  it('decision 0170: asking for a design is a paid call, the owner\'s; its list, cost and presets a member\'s to read', () => {
+    expect(requiredRole('design', ['a', 'nice', 'house'])).toBe('owner');
+    expect(requiredRole('design', ['list', 'a', 'house'])).toBe('owner'); // (the words of a design, not the list)
+    expect(requiredRole('design', ['forget', 'hut'])).toBe('owner');
+    for (const a of ['list', 'cost', 'presets', 'PRESETS']) expect(requiredRole('design', [a])).toBe('member');
+    expect(requiredRole('build', ['preset', 'starter_house'])).toBe('member');
+  });
+
   it('an owner\'s settings (ids, gamertags): an owner\'s to read; their values and Discord people stay out of the events, the logs and the queue', () => {
     for (const k of OWNER_SETTINGS) {
       expect(requiredRole('set', [k])).toBe('owner');
@@ -197,7 +205,7 @@ describe('the one check in the dispatch (the afk registry; the console an owner,
     }
     expect(b.settings.get('guardRadius')).toBe(16);
     expect(b.settings.get('members')).toBe('Alex');
-    expect(b.send(line('chat', 'Alex', '!role'))).toEqual(['you are a member: every command except settings, roles, the brake, !run, !test, !quit and the world commands (!fill, !empty, !clone, !structure, !undo)']);
+    expect(b.send(line('chat', 'Alex', '!role'))).toEqual(['you are a member: every command except settings, roles, the brake, !run, !test, !quit, !design and the world commands (!fill, !empty, !clone, !structure, !undo)']);
   });
 
   it('a guest: the read-only commands; anything else refused once per 10 min, an unknown command ignored', () => {

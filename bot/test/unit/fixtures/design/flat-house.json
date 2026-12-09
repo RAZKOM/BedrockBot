@@ -1,0 +1,269 @@
+{
+ "scene": "flat-house",
+ "words": "design a nice house",
+ "effort": "high",
+ "presets": [
+  "animal_pen",
+  "bridge_segment",
+  "farm_shed",
+  "large_house",
+  "starter_house",
+  "storage_room",
+  "underground_house",
+  "watch_tower"
+ ],
+ "kind": "ok",
+ "calls": 1,
+ "usd": 0.3495,
+ "seconds": 69,
+ "name": "oak_beam_cottage",
+ "about": "a 9 x 7 cobblestone cottage with oak log corners and beams, a spruce floor, an oak gable roof, glass windows, torches and a gravel path to the door",
+ "size": {
+  "x": 9,
+  "y": 8,
+  "z": 9
+ },
+ "at": {
+  "x": 96,
+  "y": -61,
+  "z": 205
+ },
+ "blocks": 255,
+ "siteBlocks": 5,
+ "digs": 68,
+ "need": {
+  "stone_bricks": 28,
+  "spruce_planks": 35,
+  "oak_log": 36,
+  "cobblestone": 37,
+  "wooden_door": 1,
+  "crafting_table": 1,
+  "furnace": 1,
+  "chest": 2,
+  "torch": 6,
+  "glass": 11,
+  "oak_stairs": 72,
+  "oak_planks": 16,
+  "oak_slab": 9,
+  "gravel": 5
+ },
+ "repairs": 0,
+ "notes": [],
+ "answer": {
+  "name": "oak_beam_cottage",
+  "about": "a 9 x 7 cobblestone cottage with oak log corners and beams, a spruce floor, an oak gable roof, glass windows, torches and a gravel path to the door",
+  "structure": {
+   "layers": [
+    [
+     ".........",
+     "SSSSSSSSS",
+     "SpppppppS",
+     "SpppppppS",
+     "SpppppppS",
+     "SpppppppS",
+     "SpppppppS",
+     "SSSSSSSSS",
+     "........."
+    ],
+    [
+     ".........",
+     "LcccDcccL",
+     "c.......c",
+     "c.......c",
+     "c.......c",
+     "c.......c",
+     "cku...hhc",
+     "LcccccccL",
+     "........."
+    ],
+    [
+     "...x.x...",
+     "Lcgc.cgcL",
+     "c.......c",
+     "g.......g",
+     "c.......c",
+     "g.......g",
+     "c.......c",
+     "LcgcgcgcL",
+     "........."
+    ],
+    [
+     "nnnnnnnnn",
+     "LbbbbbbbL",
+     "B...t...B",
+     "B.......B",
+     "Bw.....eB",
+     "B.......B",
+     "B...q...B",
+     "LbbbbbbbL",
+     "mmmmmmmmm"
+    ],
+    [
+     ".........",
+     "nnnnnnnnn",
+     "o.......o",
+     "o.......o",
+     "g.......g",
+     "o.......o",
+     "o.......o",
+     "mmmmmmmmm",
+     "........."
+    ],
+    [
+     ".........",
+     ".........",
+     "nnnnnnnnn",
+     "o.......o",
+     "o.......o",
+     "o.......o",
+     "mmmmmmmmm",
+     ".........",
+     "........."
+    ],
+    [
+     ".........",
+     ".........",
+     ".........",
+     "nnnnnnnnn",
+     "o.......o",
+     "mmmmmmmmm",
+     ".........",
+     ".........",
+     "........."
+    ],
+    [
+     ".........",
+     ".........",
+     ".........",
+     ".........",
+     "lllllllll",
+     ".........",
+     ".........",
+     ".........",
+     "........."
+    ]
+   ],
+   "legend": {
+    "S": "stone_bricks",
+    "p": "spruce_planks",
+    "c": "cobblestone",
+    "o": "oak_planks",
+    "g": "glass",
+    "L": {
+     "name": "oak_log",
+     "states": {
+      "pillar_axis": "y"
+     }
+    },
+    "b": {
+     "name": "oak_log",
+     "states": {
+      "pillar_axis": "x"
+     }
+    },
+    "B": {
+     "name": "oak_log",
+     "states": {
+      "pillar_axis": "z"
+     }
+    },
+    "D": {
+     "name": "wooden_door",
+     "states": {
+      "minecraft:cardinal_direction": "west",
+      "door_hinge_bit": 0,
+      "open_bit": 0,
+      "upper_block_bit": 0
+     }
+    },
+    "k": "crafting_table",
+    "u": {
+     "name": "furnace",
+     "states": {
+      "minecraft:cardinal_direction": "north"
+     }
+    },
+    "h": {
+     "name": "chest",
+     "states": {
+      "minecraft:cardinal_direction": "north"
+     }
+    },
+    "x": {
+     "name": "torch",
+     "states": {
+      "torch_facing_direction": "south"
+     }
+    },
+    "t": {
+     "name": "torch",
+     "states": {
+      "torch_facing_direction": "north"
+     }
+    },
+    "q": {
+     "name": "torch",
+     "states": {
+      "torch_facing_direction": "south"
+     }
+    },
+    "w": {
+     "name": "torch",
+     "states": {
+      "torch_facing_direction": "west"
+     }
+    },
+    "e": {
+     "name": "torch",
+     "states": {
+      "torch_facing_direction": "east"
+     }
+    },
+    "n": {
+     "name": "oak_stairs",
+     "states": {
+      "weirdo_direction": 2,
+      "upside_down_bit": 0
+     }
+    },
+    "m": {
+     "name": "oak_stairs",
+     "states": {
+      "weirdo_direction": 3,
+      "upside_down_bit": 0
+     }
+    },
+    "l": {
+     "name": "oak_slab",
+     "states": {
+      "minecraft:vertical_half": "bottom"
+     }
+    }
+   }
+  },
+  "origin": [
+   12,
+   -1,
+   7
+  ],
+  "rotation": 0,
+  "site": {
+   "set": [
+    {
+     "box": [
+      16,
+      -1,
+      3,
+      16,
+      -1,
+      7
+     ],
+     "block": "gravel"
+    }
+   ]
+  }
+ },
+ "rounds": [
+  "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-fable-5-2\",\"id\":\"msg_011ChrdEUPq5GP6yjLqoDk6H\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":415,\"cache_creation_input_tokens\":7025,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":7025,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":7,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}           }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}          }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0             }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"```json\\n{\\n  \\\"name\\\": \\\"oak_beam_cottage\\\",\\n  \\\"about\\\": \\\"a 9 x 7 cobblestone cottage with oak log corners and beams, a spruce floor, an oak gable roof, glass windows, torches and a gravel path to the door\\\",\\n  \\\"structure\\\": {\\n    \\\"layers\\\": [\\n      [\\n        \\\".........\\\",\\n        \\\"SSSSSSSSS\\\",\\n        \\\"SpppppppS\\\",\\n        \\\"SpppppppS\\\",\\n        \\\"SpppppppS\\\",\\n        \\\"SpppppppS\\\",\\n        \\\"SpppppppS\\\",\\n        \\\"SSSSSSSSS\\\",\\n        \\\".........\\\"\\n      ],\\n      [\\n        \\\".........\\\",\\n        \\\"LcccDcccL\\\",\\n        \\\"c.......c\\\",\\n        \\\"c.......c\\\",\\n        \\\"c.......c\\\",\\n        \\\"c.......c\\\",\\n        \\\"cku...hhc\\\",\\n        \\\"LcccccccL\\\",\\n        \\\".........\\\"\\n      ],\\n      [\\n        \\\"...x.x...\\\",\\n        \\\"Lcgc.cgcL\\\",\\n        \\\"c.......c\\\",\\n        \\\"g.......g\\\",\\n        \\\"c.......c\\\",\\n        \\\"g.......g\\\",\\n        \\\"c.......c\\\",\\n        \\\"LcgcgcgcL\\\",\\n        \\\".........\\\"\\n      ],\\n      [\\n        \\\"nnnnnnnnn\\\",\\n        \\\"LbbbbbbbL\\\",\\n        \\\"B...t...B\\\",\\n        \\\"B.......B\\\",\\n        \\\"Bw.....eB\\\",\\n        \\\"B.......B\\\",\\n        \\\"B...q...B\\\",\\n        \\\"LbbbbbbbL\\\",\\n        \\\"mmmmmmmmm\\\"\\n      ],\\n      [\\n        \\\".........\\\",\\n        \\\"nnnnnnnnn\\\",\\n        \\\"o.......o\\\",\\n        \\\"o.......o\\\",\\n        \\\"g.......g\\\",\\n        \\\"o.......o\\\",\\n        \\\"o.......o\\\",\\n        \\\"mmmmmmmmm\\\",\\n        \\\".........\\\"\\n      ],\\n      [\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\"nnnnnnnnn\\\",\\n        \\\"o.......o\\\",\\n        \\\"o.......o\\\",\\n        \\\"o.......o\\\",\\n        \\\"mmmmmmmmm\\\",\\n        \\\".........\\\",\\n        \\\".........\\\"\\n      ],\\n      [\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\"nnnnnnnnn\\\",\\n        \\\"o.......o\\\",\\n        \\\"mmmmmmmmm\\\",\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\".........\\\"\\n      ],\\n      [\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\"lllllllll\\\",\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\".........\\\",\\n        \\\".........\\\"\\n      ]\\n    ],\\n    \\\"legend\\\": {\\n      \\\"S\\\": \\\"stone_bricks\\\",\\n      \\\"p\\\": \\\"spruce_planks\\\",\\n      \\\"c\\\": \\\"cobblestone\\\",\\n      \\\"o\\\": \\\"oak_planks\\\",\\n      \\\"g\\\": \\\"glass\\\",\\n      \\\"L\\\": { \\\"name\\\": \\\"oak_log\\\", \\\"states\\\": { \\\"pillar_axis\\\": \\\"y\\\" } },\\n      \\\"b\\\": { \\\"name\\\": \\\"oak_log\\\", \\\"states\\\": { \\\"pillar_axis\\\": \\\"x\\\" } },\\n      \\\"B\\\": { \\\"name\\\": \\\"oak_log\\\", \\\"states\\\": { \\\"pillar_axis\\\": \\\"z\\\" } },\\n      \\\"D\\\": { \\\"name\\\": \\\"wooden_door\\\", \\\"states\\\": { \\\"minecraft:cardinal_direction\\\": \\\"west\\\", \\\"door_hinge_bit\\\": 0, \\\"open_bit\\\": 0, \\\"upper_block_bit\\\": 0 } },\\n      \\\"k\\\": \\\"crafting_table\\\",\\n      \\\"u\\\": { \\\"name\\\": \\\"furnace\\\", \\\"states\\\": { \\\"minecraft:cardinal_direction\\\": \\\"north\\\" } },\\n      \\\"h\\\": { \\\"name\\\": \\\"chest\\\", \\\"states\\\": { \\\"minecraft:cardinal_direction\\\": \\\"north\\\" } },\\n      \\\"x\\\": { \\\"name\\\": \\\"torch\\\", \\\"states\\\": { \\\"torch_facing_direction\\\": \\\"south\\\" } },\\n      \\\"t\\\": { \\\"name\\\": \\\"torch\\\", \\\"states\\\": { \\\"torch_facing_direction\\\": \\\"north\\\" } },\\n      \\\"q\\\": { \\\"name\\\": \\\"torch\\\", \\\"states\\\": { \\\"torch_facing_direction\\\": \\\"south\\\" } },\\n      \\\"w\\\": { \\\"name\\\": \\\"torch\\\", \\\"states\\\": { \\\"torch_facing_direction\\\": \\\"west\\\" } },\\n      \\\"e\\\": { \\\"name\\\": \\\"torch\\\", \\\"states\\\": { \\\"torch_facing_direction\\\": \\\"east\\\" } },\\n      \\\"n\\\": { \\\"name\\\": \\\"oak_stairs\\\", \\\"states\\\": { \\\"weirdo_direction\\\": 2, \\\"upside_down_bit\\\": 0 } },\\n      \\\"m\\\": { \\\"name\\\": \\\"oak_stairs\\\", \\\"states\\\": { \\\"weirdo_direction\\\": 3, \\\"upside_down_bit\\\": 0 } },\\n      \\\"l\\\": { \\\"name\\\": \\\"oak_slab\\\", \\\"states\\\": { \\\"minecraft:vertical_half\\\": \\\"bottom\\\" } }\\n    }\\n  },\\n  \\\"origin\\\": [12, -1, 7],\\n  \\\"rotation\\\": 0,\\n  \\\"site\\\": {\\n    \\\"set\\\": [\\n      { \\\"box\\\": [16, -1, 3, 16, -1, 7], \\\"block\\\": \\\"gravel\\\" }\\n    ]\\n  }\\n}\\n```\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1               }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":415,\"cache_creation_input_tokens\":7025,\"cache_read_input_tokens\":0,\"output_tokens\":6897,\"output_tokens_details\":{\"thinking_tokens\":5423},\"iterations\":[{\"input_tokens\":415,\"output_tokens\":6897,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":7025,\"cache_creation\":{\"ephemeral_5m_input_tokens\":7025,\"ephemeral_1h_input_tokens\":0},\"type\":\"message\",\"model\":null}]}    }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"           }\n\n"
+ ]
+}

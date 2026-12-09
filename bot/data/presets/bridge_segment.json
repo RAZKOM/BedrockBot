@@ -1,0 +1,36 @@
+{
+ "format": "bedrockbot-preset",
+ "version": 1,
+ "name": "bridge_segment",
+ "about": "one 3 x 4 segment of a bridge: a stone brick deck, oak fence rails on both sides, oak log posts with a torch; copies join end to end",
+ "ground": "span",
+ "size": [3, 3, 4],
+ "repeat": [0, 0, 4],
+ "bill": {
+  "stone_bricks": 12,
+  "oak_fence": 6,
+  "oak_log": 2,
+  "torch": 1
+ },
+ "layers": [
+  ["sss", "sss", "sss", "sss"],
+  ["l.l", "f.f", "f.f", "f.f"],
+  ["t..", "...", "...", "..."]
+ ],
+ "legend": {
+  "s": "stone_bricks",
+  "f": "oak_fence",
+  "l": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "y"
+   }
+  },
+  "t": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "top"
+   }
+  }
+ }
+}

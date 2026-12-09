@@ -24,6 +24,7 @@ import { registerFoodCommands } from '../chat/commands-food.ts';
 import { registerGetCommands } from '../chat/commands-get.ts';
 import { registerUxCommands } from '../chat/modes.ts';
 import { registerBuildCommands } from '../chat/commands-build.ts';
+import { registerDesignCommands } from '../chat/commands-design.ts'; // decision 0170: !design
 import { registerHomeCommands } from '../chat/commands-home.ts';
 import { registerExploreCommands } from '../chat/commands-explore.ts';
 import { registerQuarryCommands } from '../chat/commands-quarry.ts';
@@ -420,6 +421,7 @@ export const afkTask: TaskDefinition = {
       registerUxCommands, // !mode, !help settings, next-step hints, the welcome whisper (docs/ux.md)
       registerRoleCommands, // decision 0155: the members list read live, !role, !say
       (d) => void registerBuildCommands(d, { values: ctx.values, logger: ctx.logger('build') }), // !build (fill, clear, replace, wall, floor, pillar, file)
+      (d) => void registerDesignCommands(d, ctx.values), // !design: Claude designs a build for a site (after !build: it reads the builder; decision 0170)
       (d) => void registerHomeCommands(d, { containers, logger: ctx.logger('home') }), // !unload, !stock, !chests, the home chore (after !get)
       (d) => void registerExploreCommands(d), // !explore, branch mining for !mine
       registerQuarryCommands, // !quarry, !tunnel (docs/dev/mining.md "Quarry and tunnel")

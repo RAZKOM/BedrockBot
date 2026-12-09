@@ -55,6 +55,42 @@ export interface SpecContext {
    * Without it they are computed (a new build).
    */
   supports?: (art: readonly BuildBlock[], compute: () => Cell[]) => Cell[];
+  /**
+   * decision 0170: a design's parts before its structure: the cells to dig now (`design <name> dig`) and the site work's
+   * blocks still to build (`design <name> site`); or why there is no such design.
+   */
+  design?: (name: string) => { digs: Cell[]; site: BuildBlock[] } | string;
+  /** decision 0170: a preset's cells to dig now where it goes (`preset <name> x y z rot dig`), or why there are none. */
+  preset?: (name: string, at: Cell, rot: Rotation) => { digs: Cell[] } | string;
+}
+
+/** decision 0170: `!build design <name>`'s and `!build preset <name>`'s usage. */
+export const DESIGN_BUILD_USAGE = 'design <name> [fetch [skip missing]]';
+export const PRESET_BUILD_USAGE = 'preset <name> [x y z] [0|90|180|270] [fetch [skip missing]]';
+
+/** decision 0170: `preset <name> [x y z] [rot] [flags]`: the preset's place (the cell under the bot's feet without x y z), its turn, the flags. */
+export function presetPlace(args: readonly string[], feet: Cell | undefined): { name: string; at: Cell; rot: Rotation; flags: string[] } | string {
+  const rest = [...args];
+  const flags: string[] = [];
+  for (;;) {
+    const last = rest[rest.length - 1]?.toLowerCase();
+    if (rest.length > 2 && last === 'fetch') flags.unshift(rest.pop()!.toLowerCase());
+    else if (rest.length > 3 && last === 'missing' && rest[rest.length - 2]!.toLowerCase() === 'skip') flags.unshift(...rest.splice(-2).map((f) => f.toLowerCase()));
+    else break;
+  }
+  const name = (rest[1] ?? '').toLowerCase();
+  if (!name || ![2, 3, 5, 6].includes(rest.length)) return `usage: !build ${PRESET_BUILD_USAGE}`;
+  try {
+    // (no x y z: the floor, the preset's first layer, goes in the ground under the feet: a level preset's door at the ground)
+    const at = rest.length >= 5 ? xyz(rest, 2, feet) : feet ? { x: Math.floor(feet.x), y: Math.floor(feet.y) - 1, z: Math.floor(feet.z) } : undefined;
+    if (!at) return 'preset: the bot position is unknown; give x y z';
+    const r = rest.length === 3 ? rest[2] : rest.length === 6 ? rest[5] : '0';
+    const rot = parseRotation(r ?? '0');
+    if (rot === undefined) return `rotation must be 0, 90, 180 or 270, got "${r ?? ''}"`;
+    return { name, at, rot, flags };
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
 }
 
 /** Track B2: `unknown` are a file's blocks with no Bedrock block, left out of the spec (`skip unknown` or allowUnknown). */
@@ -179,6 +215,45 @@ export function parseSpec(argsIn: readonly string[], ctx: SpecContext = {}): Spe
     } else break;
   }
   if (skipMissing && !fetch) return { ok: false, error: `${SKIP_MISSING} goes with fetch (!build ... fetch ${SKIP_MISSING}): without fetch a build missing blocks is refused` };
+  // decision 0170: the parts of a design or a preset before its structure (a file build of the design's or the preset's
+  // file): `design <name> dig` (what both parts dig), `design <name> site` (the site work's blocks), `preset <name> x y z
+  // rot dig` (a preset's clear cells and the natural blocks in its cells)
+  const head = (args[0] ?? '').toLowerCase();
+  if (head === 'design' || head === 'preset') {
+    const name = (args[1] ?? '').toLowerCase();
+    const part = (args[args.length - 1] ?? '').toLowerCase();
+    let digs: Cell[];
+    let label: string;
+    if (head === 'design') {
+      if (args.length !== 3 || (part !== 'dig' && part !== 'site')) return { ok: false, error: `usage: !build ${DESIGN_BUILD_USAGE}` };
+      const d = ctx.design ? ctx.design(name) : 'designs need the config folder (not with --no-config)';
+      if (typeof d === 'string') return { ok: false, error: d };
+      if (part === 'site') {
+        if (d.site.length === 0) return { ok: false, error: `design ${name} has no site work left` };
+        return { ok: true, ...(skipMissing ? { skipMissing } : {}), fetch, spec: withoutUnheld({ kind: 'file', label: `design ${name} [site work]`, places: d.site }) };
+      }
+      digs = d.digs;
+      label = `design ${name} [dig out]`;
+    } else {
+      if (args.length !== 7 || part !== 'dig') return { ok: false, error: `usage: !build ${PRESET_BUILD_USAGE}` };
+      const at = xyz(args, 2, ctx.feet);
+      const rot = parseRotation(args[5] ?? '');
+      if (rot === undefined) return { ok: false, error: `rotation must be 0, 90, 180 or 270, got "${args[5] ?? ''}"` };
+      const d = ctx.preset ? ctx.preset(name, at, rot) : `no preset ${name}`;
+      if (typeof d === 'string') return { ok: false, error: d };
+      digs = d.digs;
+      label = `preset ${name} at ${at.x} ${at.y} ${at.z}${rot ? ` (${rot})` : ''} [dig out]`;
+    }
+    if (digs.length === 0) return { ok: false, error: `${head} ${name} digs nothing` };
+    if (digs.length > MAX_BUILD_CELLS) return { ok: false, error: `${plural(digs.length, 'cell')} to dig is too many (at most ${MAX_BUILD_CELLS})` };
+    let min = { ...digs[0]! };
+    let max = { ...digs[0]! };
+    for (const c of digs) {
+      min = { x: Math.min(min.x, c.x), y: Math.min(min.y, c.y), z: Math.min(min.z, c.z) };
+      max = { x: Math.max(max.x, c.x), y: Math.max(max.y, c.y), z: Math.max(max.z, c.z) };
+    }
+    return { ok: true, ...(skipMissing ? { skipMissing } : {}), fetch, spec: { kind: 'clear', label, places: [], box: { min, max }, digs } };
+  }
   const kind = (args[0] ?? '').toLowerCase() as BuildKind;
   if (!BUILD_KINDS.includes(kind)) return { ok: false, error: `unknown build "${args[0] ?? ''}" (${BUILD_KINDS.join(', ')})` };
   const feet = ctx.feet;

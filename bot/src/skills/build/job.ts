@@ -634,9 +634,12 @@ export function boxSections(spec: BuildSpec, max = SECTION_CELLS): Sectioned {
   const sz = b.max.z - b.min.z + 1;
   const sy = b.max.y - b.min.y + 1;
   const sections: JobSection[] = [];
+  // decision 0170: a clear of listed cells (a design's dig-out) counts those in each section, and a section with none is none
+  const inBox = (c: Cell, min: Cell, max2: Cell): boolean => c.x >= min.x && c.x <= max2.x && c.y >= min.y && c.y <= max2.y && c.z >= min.z && c.z <= max2.z;
   const add = (min: Cell, max2: Cell) => {
     const n = sections.length + 1;
-    const cells = (max2.x - min.x + 1) * (max2.y - min.y + 1) * (max2.z - min.z + 1);
+    const cells = spec.digs ? spec.digs.filter((c) => inBox(c, min, max2)).length : (max2.x - min.x + 1) * (max2.y - min.y + 1) * (max2.z - min.z + 1);
+    if (spec.digs && cells === 0) return;
     const items = new Map<string, number>();
     if (spec.replace) items.set(spec.replace.to, cells);
     sections.push({ spec: { ...spec, label: `${spec.label} [${n}]`, places: [], box: { min, max: max2 } }, area: sectionArea({ min, max: max2 }, b.min.y), cells, items });
@@ -666,7 +669,7 @@ export function boxSections(spec: BuildSpec, max = SECTION_CELLS): Sectioned {
     }
   }
   const materials: Record<string, number> = spec.replace ? { [spec.replace.to]: sx * sy * sz } : {};
-  return { sections, refused: [], box: { min: { ...b.min }, max: { ...b.max } }, cells: sx * sy * sz, materials };
+  return { sections, refused: [], box: { min: { ...b.min }, max: { ...b.max } }, cells: spec.digs ? spec.digs.length : sx * sy * sz, materials };
 }
 
 /** Sections for any build kind. */
@@ -677,6 +680,7 @@ export function sectionsOf(spec: BuildSpec, start: Cell, max = SECTION_CELLS): S
 /** How many cells a build has (to choose one plan or a job). */
 export function buildCells(spec: BuildSpec): number {
   if (spec.kind === 'clear' || spec.kind === 'replace') {
+    if (spec.digs) return spec.digs.length; // (decision 0170: a clear of listed cells)
     const b = spec.box;
     return b ? (b.max.x - b.min.x + 1) * (b.max.y - b.min.y + 1) * (b.max.z - b.min.z + 1) : 0;
   }

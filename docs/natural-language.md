@@ -46,6 +46,10 @@ the real counts.
 **Rate.** One call at a time, and calls start at least 2 s apart (a second `!do` right after the first waits out the
 rest). Nothing is tried again by itself: a failed call says one line and runs nothing; type `!do` again.
 
+**The same key designs builds.** `!design` (build.md "Design") reads this key from the same two places; it needs no
+`nl` block, has its own model, limits and monthly budget in the `design` block, and its spend is counted apart from
+`!do`'s.
+
 ## Setup with Ollama
 
 Ollama runs a model on your own machine (or another one on your network): no account, no key, no cost per call.

@@ -1,0 +1,132 @@
+{
+ "scene": "stone-house",
+ "words": "design an underground house",
+ "effort": "high",
+ "presets": [
+  "animal_pen",
+  "bridge_segment",
+  "farm_shed",
+  "large_house",
+  "starter_house",
+  "storage_room",
+  "underground_house",
+  "watch_tower"
+ ],
+ "kind": "ok",
+ "calls": 1,
+ "usd": 0.0986,
+ "seconds": 20,
+ "name": "underground_house_stone",
+ "about": "the 7 x 7 underground house preset set in the stone under the grass, door west toward the owner, reached by a dug 8-step stairway",
+ "preset": "underground_house",
+ "size": {
+  "x": 9,
+  "y": 5,
+  "z": 9
+ },
+ "at": {
+  "x": 120,
+  "y": 55,
+  "z": 196
+ },
+ "blocks": 266,
+ "siteBlocks": 0,
+ "digs": 426,
+ "need": {
+  "cobblestone": 144,
+  "oak_log": 4,
+  "oak_planks": 45,
+  "crafting_table": 1,
+  "wooden_door": 1,
+  "furnace": 1,
+  "chest": 1,
+  "stone_bricks": 63,
+  "torch": 6
+ },
+ "repairs": 0,
+ "notes": [],
+ "answer": {
+  "name": "underground_house_stone",
+  "about": "the 7 x 7 underground house preset set in the stone under the grass, door west toward the owner, reached by a dug 8-step stairway",
+  "structure": {
+   "preset": "underground_house"
+  },
+  "origin": [
+   12,
+   -9,
+   8
+  ],
+  "rotation": 0,
+  "site": {
+   "dig": [
+    [
+     4,
+     -1,
+     12,
+     4,
+     0,
+     12
+    ],
+    [
+     5,
+     -2,
+     12,
+     5,
+     0,
+     12
+    ],
+    [
+     6,
+     -3,
+     12,
+     6,
+     -1,
+     12
+    ],
+    [
+     7,
+     -4,
+     12,
+     7,
+     -2,
+     12
+    ],
+    [
+     8,
+     -5,
+     12,
+     8,
+     -3,
+     12
+    ],
+    [
+     9,
+     -6,
+     12,
+     9,
+     -4,
+     12
+    ],
+    [
+     10,
+     -7,
+     12,
+     10,
+     -5,
+     12
+    ],
+    [
+     11,
+     -8,
+     12,
+     11,
+     -6,
+     12
+    ]
+   ]
+  }
+ },
+ "rounds": [
+  "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-fable-5-2\",\"id\":\"msg_011ChrdKZ1XUyDpVmHxb5Js3\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1961,\"cache_creation_input_tokens\":471,\"cache_read_input_tokens\":6541,\"cache_creation\":{\"ephemeral_5m_input_tokens\":471,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}             }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}   }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0 }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"```json\\n{\\\"name\\\":\\\"underground_house_stone\\\",\\\"about\\\":\\\"the 7 x 7 underground house preset set in the stone under the grass, door west toward the owner, reached by a dug 8-step stairway\\\",\\\"structure\\\":{\\\"preset\\\":\\\"underground_house\\\"},\\\"origin\\\":[12,-9,8],\\\"rotation\\\":0,\\\"site\\\":{\\\"dig\\\":[[4,-1,12,4,0,12],[5,-2,12,5,0,12],[6,-3,12,6,-1,12],[7,-4,12,7,-2,12],[8,-5,12,8,-3,12],[9,-6,12,9,-4,12],[10,-7,12,10,-5,12],[11,-8,12,11,-6,12]]}}\\n```\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1     }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":1961,\"cache_creation_input_tokens\":471,\"cache_read_input_tokens\":6541,\"output_tokens\":1923,\"output_tokens_details\":{\"thinking_tokens\":1691},\"iterations\":[{\"input_tokens\":1961,\"output_tokens\":1923,\"cache_read_input_tokens\":6541,\"cache_creation_input_tokens\":471,\"cache_creation\":{\"ephemeral_5m_input_tokens\":471,\"ephemeral_1h_input_tokens\":0},\"type\":\"message\",\"model\":null}]}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"              }\n\n"
+ ]
+}
