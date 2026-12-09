@@ -88,6 +88,8 @@ export interface TeleportEvent {
   mode: MovePlayerPacket['mode'];
   /** Feet position. */
   to: Vec3;
+  /** Track RF7: the feet before it (undefined before the first spawn). */
+  from?: Vec3;
   inFlight: number;
 }
 
@@ -668,6 +670,7 @@ export class InputLoop {
     this.cmd = { ...this.cmd, yaw: p.yaw, pitch: p.pitch };
     if (p.mode === 'rotation') return;
     const tp = serverStateFromMovePlayer(p);
+    const from = this.ready ? { ...this.body.pos } : undefined;
     const out = applyTeleport(this.history, this.body, tp, this.engine, this.world);
     this.body = out.state;
     this.history = out.history;
@@ -680,7 +683,7 @@ export class InputLoop {
       this.emit({ kind: 'ready', feet: { ...tp.pos } });
     }
     this.log.info(`teleport (${p.mode}) to feet ${fmt(tp.pos)} at server tick ${tp.tick}; in flight ${out.inFlight}`);
-    this.emit({ kind: 'teleport', tick: tp.tick, mode: p.mode, to: { ...tp.pos }, inFlight: out.inFlight });
+    this.emit({ kind: 'teleport', tick: tp.tick, mode: p.mode, to: { ...tp.pos }, ...(from ? { from } : {}), inFlight: out.inFlight });
   }
 }
 

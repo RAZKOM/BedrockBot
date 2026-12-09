@@ -107,3 +107,16 @@ holding the chores until `!resume` alone (an owner who forgets would lose the un
 
 Measured: unit (process-manager.test.ts, m10-rules.test.ts: the quiet held, each of its ends, the idle walk home
 after `!stop`; both fail on the base source). Details in [../processes.md](../processes.md) "Commands".
+
+## Addendum (2026-12-09): the process losing control cancels only its own work, before the new one starts (Track RF7)
+
+On the live world a `!goto` sent while the home chore read the chests was lost without a word: the chore's cancel
+closed the open chest through `BotSkills.run('container')`, whose `begin()` stops every skill, and the walk the new
+`!goto` had started a tick earlier ended `interrupted after 1 tick`. The home trip and the stash step cancelled from
+`onControl`, which runs after the new holder's start, with the same effect. Decided: a window close stops no other
+skill (`closeContainer` closes only), and work a process must give up when it loses control is cancelled from
+`ProcessManager.onHandover`, which runs after the old holder is paused or released and before the new one starts. A
+walk cut short while it still has control ends with the cause `outside` and `!goto` / `!top` say `the walk stopped
+before it got there (not by a command); send it again`; a `!stop`, `!pause` or a death stay as they were. Measured:
+unit rf7.test.ts (3 cases, fail on the base source); e2e core-process `a !goto sent while the home chore reads the
+chests`. Details in [../processes.md](../processes.md) "Commands".

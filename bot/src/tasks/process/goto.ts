@@ -98,6 +98,9 @@ export function goalText(g: Goal): string {
   }
 }
 
+/** Track RF7: the `cause` of an `interrupted` walk that no command and no pre-emption stopped (the walk still had control). */
+export const CUT_OUTSIDE = 'outside';
+
 export interface GotoProcessOptions {
   goal: Goal;
   opts?: GotoOptions;
@@ -177,7 +180,10 @@ export class GotoProcess extends BaseProcess {
     // along the way it was on (the navigator kept it), not along whatever a fresh plan from here finds
     void this.o.mover.goto(g, resumed ? { ...this.o.opts, resume: true } : this.o.opts).then(
       (r) => {
-        if (t === this.token) this.end(!r.ok && this.there() ? { ok: true } : r);
+        if (t !== this.token) return;
+        // Track RF7: cut short while this walk still had control: no command and no pre-emption stopped it, so the
+        // caller is told (`cause: 'outside'`; a !stop or a new command ends it through the manager, as before)
+        this.end(!r.ok && this.there() ? { ok: true } : !r.ok && r.reason === 'interrupted' ? { ...r, cause: CUT_OUTSIDE } : r);
       },
       (e: unknown) => {
         if (t === this.token) this.end({ ok: false, reason: e instanceof Error ? e.message : String(e) });

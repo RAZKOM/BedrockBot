@@ -492,6 +492,15 @@ export interface PveRules {
 export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false, healHome: true, jobHome: true };
 /** `jobHome`: the commands that put the bot where the owner wants it: the idle after them stays there. */
 export const PLACING_JOBS: ReadonlySet<string> = new Set(['goto', 'come', 'follow', 'fly']);
+/**
+ * Track RF7 (W12): the jobs that work the home chests (`!unload`, `!chests`): the chests are part of home, so after them
+ * the bot is home within homeChestRadius (not JOB_HOME_AT): an unload that ended 13 out among the chests armed the walk home.
+ */
+export const HOME_CHEST_JOBS: ReadonlySet<string> = new Set(['unload', 'chests']);
+/** Track RF7: how far from home (blocks, level) jobHome counts the bot home after the jobs `names`. */
+export function jobHomeAt(names: readonly string[], chestRadius: number): number {
+  return names.length > 0 && names.every((n) => HOME_CHEST_JOBS.has(n)) ? Math.max(JOB_HOME_AT, chestRadius) : JOB_HOME_AT;
+}
 /** `jobHome`: idle this long after the last job ended before the walk home (ms): a next command usually comes sooner. */
 export const JOB_HOME_IDLE_MS = 60_000;
 /** `jobHome`: farther than this from home (blocks, level) the idle bot walks home (the chores at home run within 8). */
@@ -531,6 +540,15 @@ export function backHomeBlock(i: { melee: number; shooter: boolean; homeShot: bo
   if (i.homeShot) return `an archer or a witch within ${SHOOTER_HOME} of home`;
   if (i.wayShot) return `an archer or a witch within ${SHOOTER_WAY} of the way home`;
   return undefined;
+}
+/**
+ * Track RF7: a walk home (backHome, jobHome) held by an archer or a witch at home or on the way waits at most this long
+ * (ms); then it says what is in the way, once, and stays (the guard or a player clears it; `!home go` walks anyway).
+ */
+export const HOME_SHOT_WAIT_MS = 2 * 60_000;
+/** Track RF7: the backHomeBlock reasons that a shooter at home or on the way gives (the ones HOME_SHOT_WAIT_MS caps). */
+export function homeShooterWait(why: string): boolean {
+  return why.startsWith('an archer or a witch within') && (why.endsWith(' of home') || why.endsWith(' of the way home'));
 }
 /** `followRun`: a far leg from an archer that follows ends this far beyond the archer's distance (blocks). */
 export const FOLLOW_RUN = 32;
@@ -1671,11 +1689,44 @@ export class PveController {
       if (DUEL_ARCHERS.has(t) || t === 'witch') shooter ||= d <= FLEE_SCAN;
       else if (d <= FLEE_SCAN + 8) melee++;
     }
-    return backHomeBlock({ melee, shooter, homeShot: this.shooterNear(to, SHOOTER_HOME), wayShot: this.shooterOnWay(me, to, SHOOTER_WAY) });
+    return backHomeBlock({ melee, shooter, homeShot: this.shooterSeesHome(to, SHOOTER_HOME), wayShot: this.shooterOnWay(me, to, SHOOTER_WAY, true) });
+  }
+
+  /**
+   * Track RF7: a live archer or witch within r of `p` (level) that could shoot a body standing there: in sight of its eye
+   * (skills/combat/targeting.ts lineOfSight). One shut in a room of the house above or beside home (walls or a floor
+   * between) holds no walk home: on the Realm two skeletons inside the building held one for 7.5 min.
+   */
+  shooterSeesHome(p: Vec3, r: number): boolean {
+    const grid = targeting.gridOf(this.mover);
+    const eye = { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 };
+    for (const e of this.d.world.entities.values()) {
+      if (!this.isThreat(e) || this.mobs.get(e.runtimeId)?.dead) continue;
+      const t = bareType(e.type);
+      if (!DUEL_ARCHERS.has(t) && t !== 'witch') continue;
+      const f = entityFeet(e);
+      if (Math.hypot(f.x - eye.x, f.z - eye.z) > r) continue;
+      if (!grid || targeting.lineOfSight(grid, eye, e)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Track RF7: a wait for a shooter at home or on the way (homeShooterWait) that lasts HOME_SHOT_WAIT_MS ends the walk
+   * home's wait: true = give up now (the caller says so once and disarms). `since` (the armed rule) keeps when it began.
+   */
+  private homeShotCapped(why: string, since: { shotAt?: number }): boolean {
+    if (!homeShooterWait(why)) {
+      delete since.shotAt;
+      return false;
+    }
+    const now = performance.now();
+    since.shotAt ??= now;
+    return now - since.shotAt >= HOME_SHOT_WAIT_MS;
   }
 
   /** `backHome`: armed by a flight on foot from near home (when the last one started), undefined when not. */
-  backHomeArmed: { at: number } | undefined;
+  backHomeArmed: { at: number; shotAt?: number } | undefined;
   private backHomeTick = 0;
   private backHomeSaid: string | undefined;
   /** walks home started by `backHome` so far (the PvE status, the gauntlet). */
@@ -1720,6 +1771,12 @@ export class PveController {
       return;
     }
     const why = this.homeWayBlock(me, home);
+    if (why && this.homeShotCapped(why, armed)) {
+      this.log.info(`flee: not home: ${why} for ${HOME_SHOT_WAIT_MS / 60_000} min; staying here (the guard or a player can clear it; !home go walks anyway)`);
+      this.backHomeArmed = undefined;
+      this.backHomeSaid = undefined;
+      return;
+    }
     if (why) {
       if (why !== this.backHomeSaid) this.log.info(`flee: not home yet: ${why}`);
       this.backHomeSaid = why;
@@ -1733,7 +1790,7 @@ export class PveController {
   }
 
   /** `jobHome`: armed by a job that started in the home area (its names), and when the last job ended (ms). */
-  jobHomeArmed: { names: string[]; endedAt: number | undefined } | undefined;
+  jobHomeArmed: { names: string[]; endedAt: number | undefined; shotAt?: number } | undefined;
   private jobHomeTick = 0;
   private jobHomeSaid: string | undefined;
   private readonly jobsSeen = new WeakSet<object>();
@@ -1772,7 +1829,7 @@ export class PveController {
     }
     const now = performance.now();
     armed.endedAt ??= now;
-    if (far <= JOB_HOME_AT) {
+    if (far <= jobHomeAt(armed.names, this.settings.get('homeChestRadius'))) {
       this.jobHomeArmed = undefined;
       this.jobHomeSaid = undefined;
       return;
@@ -1786,6 +1843,12 @@ export class PveController {
       return;
     }
     const wait = this.processes.find('home').length > 0 ? 'a walk home already queued' : this.flyHandover() ? 'the elytra flee' : this.d.night?.wantsShelter() ? 'the night shelter' : this.homeWayBlock(me, home);
+    if (wait && this.homeShotCapped(wait, armed)) {
+      this.log.info(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home: staying here: ${wait} for ${HOME_SHOT_WAIT_MS / 60_000} min (the guard or a player can clear it; !home go walks anyway)`);
+      this.jobHomeArmed = undefined;
+      this.jobHomeSaid = undefined;
+      return;
+    }
     if (wait) {
       if (wait !== this.jobHomeSaid) this.log.info(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home: not home yet: ${wait}`);
       this.jobHomeSaid = wait;
@@ -2449,15 +2512,27 @@ export class PveController {
    * with nothing within 16; the danger was over, so home counted as clear, and each leg home walked back into the
    * skeleton that had followed it out (seen again at 11 to 15, the next arrow the last).
    */
-  shooterOnWay(me: Vec3, to: Vec3, r: number): boolean {
+  shooterOnWay(me: Vec3, to: Vec3, r: number, sight = false): boolean {
     const b = { x: to.x + 0.5, z: to.z + 0.5 };
     // behind the bot (away from home): the way home runs from it, not past it
     const onWay = (f: Vec3): boolean => (f.x - me.x) * (b.x - me.x) + (f.z - me.z) * (b.z - me.z) >= 0 && segmentDistance(f, me, b) <= r;
+    // Track RF7 (`sight`, the walks home): a live one counts only when it sees the way at its nearest point (a skeleton shut
+    // in a room of the house beside the way shoots nobody on it)
+    const grid = sight ? targeting.gridOf(this.mover) : undefined;
+    const seesWay = (e: EntityInfo, f: Vec3): boolean => {
+      if (!grid) return true;
+      const dx = b.x - me.x;
+      const dz = b.z - me.z;
+      const len = dx * dx + dz * dz;
+      const t = len > 0 ? Math.max(0, Math.min(1, ((f.x - me.x) * dx + (f.z - me.z) * dz) / len)) : 0;
+      return targeting.lineOfSight(grid, { x: me.x + t * dx, y: me.y + t * (to.y - me.y) + 1.62, z: me.z + t * dz }, e);
+    };
     for (const e of this.d.world.entities.values()) {
       if (!this.isThreat(e) || this.mobs.get(e.runtimeId)?.dead) continue;
       const t = bareType(e.type);
       if (!DUEL_ARCHERS.has(t) && t !== 'witch') continue;
-      if (onWay(entityFeet(e))) return true;
+      const f = entityFeet(e);
+      if (onWay(f) && seesWay(e, f)) return true;
     }
     return this.rememberedShooters().some(onWay); // and the ones out of the server's range
   }

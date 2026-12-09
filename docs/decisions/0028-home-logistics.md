@@ -98,3 +98,12 @@ not rewritten; the keeper's hotbar restock had left the model wrong in 3 of abou
   scan read it. Superseded by decision 0052: a cancel breaks and picks the box up again (`placeBox`, the shared box
   state's `standing` and `recover`).
 - No ender chest support (the slot type is unverified).
+
+## Addendum (2026-12-09): a teleport ends a chest job; the unload names what left another way (Track RF7)
+
+After each teleport during the home chore's chest read the bot walked home again to the next chest, and an unload line
+counted stacks while some of the planned items had left the inventory another way (the keeper's throw) and were named
+nowhere; its log read `unload: unload:`. Decided: a chest job seeing the bot moved more than 16 blocks by a teleport
+ends where the bot is, with a log line and no walk back; the unload line adds `N <item> left the inventory meanwhile
+(not into a chest)` for planned kinds that are neither carried nor stored. Measured: unit rf7.test.ts (3 cases, fail on
+the base source). Details in [../dev/home.md](../dev/home.md) "One job at a time, but never for good".

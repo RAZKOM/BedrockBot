@@ -102,3 +102,10 @@ A `/fill` over blocks already so answers `success_count` 0 with its own success 
 command's own `.success` message is `none` (ran, changed nothing): logged at info, counted apart, and `!run` says
 `ran, changed nothing`; a 0 count with any other message stays a refusal. Measured: unit (test-command.test.ts,
 fails on the base source).
+
+## Addendum (2026-12-09): a query that matched nothing is an answer (Track RF7)
+
+`/testfor` with no player answered a 0 count with `commands.testfor.failed` and the runner logged a WARN `refused`.
+Decided: a 0 count whose message says no target matched (`commands.generic.noTargetMatch`, `commands.testfor*.failed`)
+is `none` with `noMatch`: logged at info and `!run` says `ran, no match`; a permission refusal stays one. Measured: unit
+rf7.test.ts (2 cases, fail on the base source).

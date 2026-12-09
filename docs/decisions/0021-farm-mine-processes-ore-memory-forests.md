@@ -157,3 +157,11 @@ field complete).
   and found them unreachable one after the other: hence the window of 24 below to 48 above the bot.
 - `decodeSeenMarks` over the stored records of a natural-terrain run (bds-cache, cache-gather: 2 013 chunks) costs
   0.021 ms per chunk, so a login of 369 columns pays under 10 ms for the carry.
+
+## Addendum (2026-12-09): a log house is no forest (Track RF7)
+
+On the live world a remembered forest's centre lay inside a log house, and the gather walked there. Decided: a
+remembered forest with a built block at its centre, or with at least half of 4 or more loaded logs beside built blocks,
+is blacklisted (`builtForest`), and a walk to a forest goes to the log nearest its mean (`forestAnchor`). Every tree
+that lost a log counts once in `treesFelled`, also one cut short and finished later. Measured: unit rf7.test.ts (3
+cases, fail on the base source). Details in [../dev/wood.md](../dev/wood.md) "Not trees" and "GatherWood".

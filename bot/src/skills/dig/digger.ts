@@ -18,6 +18,7 @@
 import type { Vec3 } from '../../connection/types.ts';
 import { blockMining, toolOf } from '../../data/mining.ts';
 import { silentLogger, type Logger } from '../../log.ts';
+import { plural } from '../../chat/style.ts'; // Track RF7 (W8)
 import type { BlockInfo, ItemStack } from '../../world/types.ts';
 import type { TickExtrasProvider } from '../input/inputLoop.ts';
 import type { SkillResult } from '../types.ts';
@@ -281,7 +282,7 @@ export class Digger {
         job.queue = [];
         job.pending.clear();
         const ticks = job.firstTick !== undefined && job.lastTick !== undefined ? Number(job.lastTick - job.firstTick) : 0;
-        this.log.info(`dig: ${job.broken.length} of ${cells.length} instant blocks in ${ticks} ticks (${job.perTick} a tick)${job.failed.length ? `, ${job.failed.length} not: ${[...new Set(job.failed.map((f) => f.reason))].join(', ')}` : ''}`);
+        this.log.info(`dig: ${job.broken.length} of ${plural(cells.length, 'instant block')} in ${plural(ticks, 'tick')} (${job.perTick} a tick)${job.failed.length ? `, ${job.failed.length} not: ${[...new Set(job.failed.map((f) => f.reason))].join(', ')}` : ''}`);
         resolve({ ok: job.failed.length === 0, ...(reason ? { reason } : {}), broken: job.broken, failed: job.failed, ticks });
       };
       this.many = job;
@@ -426,7 +427,7 @@ export class Digger {
         const ticks = Number(this.loop.state.tick - job.startTick);
         const ms = performance.now() - job.startedAt;
         this.lastBreakTick = this.loop.state.tick;
-        this.log.info(`dig ${fmt(p)}: ${job.original} -> ${after.name} after ${ticks} ticks (expected ${expected}, slot ${slot} ${item ?? 'hand'}${item && !toolOf(item) ? ' (no tool: as the hand)' : ''})`); // (Track B34: a block held is no tool)
+        this.log.info(`dig ${fmt(p)}: ${job.original} -> ${after.name} after ${plural(ticks, 'tick')} (expected ${expected}, slot ${slot} ${item ?? 'hand'}${item && !toolOf(item) ? ' (no tool: as the hand)' : ''})`); // (Track B34: a block held is no tool)
         // Release the button: BDS keeps mining the position until abort_break (stop_break and
         // predict_break do not end it), so a block placed there later would break at once.
         this.complete(job, { ok: true, ...job.result, ticks, ms }, 'abort_break');
@@ -503,7 +504,7 @@ export class Digger {
       job.startTick = tick;
       job.startedAt = performance.now();
       job.phase = job.expected <= 0 ? 'waiting' : 'breaking';
-      this.log.debug(`dig ${fmt(job.p)}: start_break at tick ${tick}, face ${job.face}, expect ${job.expected} ticks`);
+      this.log.debug(`dig ${fmt(job.p)}: start_break at tick ${tick}, face ${job.face}, expect ${plural(job.expected, 'tick')}`);
       const actions = job.expected <= 0 ? [act('start_break'), act('predict_break'), act('stop_break')] : [act('start_break')];
       if (job.expected <= 0) this.predicted(job);
       return { input_data: ['block_action'], block_action: actions };
@@ -511,7 +512,7 @@ export class Digger {
 
     const rel = Number(tick - job.startTick!);
     if (rel > job.timeoutTicks) {
-      this.log.info(`dig ${fmt(job.p)}: timeout after ${rel} ticks (expected ${job.expected}); ${job.restores} restore(s)`);
+      this.log.info(`dig ${fmt(job.p)}: timeout after ${plural(rel, 'tick')} (expected ${job.expected}); ${plural(job.restores, 'restore')}`);
       this.complete(job, { ok: false, reason: 'timeout' }, undefined);
       return { input_data: ['block_action'], block_action: [act('abort_break')] };
     }

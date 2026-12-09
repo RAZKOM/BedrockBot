@@ -85,6 +85,8 @@ export const UNREACHABLE_RETRY_MS = 60 * 60_000;
 export const MAX_READS_PER_SCAN = 64;
 /** Candidates probed from the bot's position to pick the next container of a scan (the real path, not the straight line). */
 export const NEXT_PROBES = 8;
+/** Track RF7 (W2): a teleport farther than this (blocks) during a chest job ends the job where the bot is. */
+export const MOVED_FAR = 16;
 
 export interface HomeSkills {
   goto(goal: NavGoal, opts?: GotoOptions): Promise<SkillResult>;
@@ -247,6 +249,11 @@ export interface UnloadReport {
   blocked?: { item: string; chest: string; why: 'no_spare' | 'boxes_full' }[];
   /** Track B12: junk thrown away (by item), and why some was not (`junkWhy`). */
   dropped?: { name: string; count: number }[];
+  /**
+   * Track RF7 (W5): items the unload meant to move that left the inventory some other way while it ran (not into a chest,
+   * not thrown by the unload): named in the end line, so its counts agree with what left.
+   */
+  gone?: { name: string; count: number }[];
   junkWhy?: string;
   /** Track B12: `!unload junk`: the chests the junk came out of, and the junk still in the chests after it. */
   cleaned?: { chests: number; left: { name: string; count: number }[] };
@@ -415,8 +422,35 @@ export class HomeLogistics {
     return this.serial(fn);
   }
 
+  /**
+   * Track RF7 (W2): the job running now: its `cancelled` and whether something outside (a teleport) moved the bot far
+   * during it. Such a job ends where the bot is (its walks would walk it all the way back), with one log line.
+   */
+  private job: { cancelled: (() => boolean) | undefined; moved?: string } | undefined;
+
+  /**
+   * Track RF7 (W2): the bot was teleported from `from` to `to`. More than MOVED_FAR during a job: the job ends where the
+   * bot is (its walk now under way is its own and is stopped; a job cancelled before is left alone, as the walk running
+   * then is the next holder's). On the Realm a 70-block teleport during the chest-read chore walked the bot home.
+   */
+  teleported(from: Vec3 | undefined, to: Vec3): void {
+    const j = this.job;
+    if (!j || j.moved !== undefined || !from) return;
+    const d = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+    if (d <= MOVED_FAR) return;
+    if (!j.cancelled || j.cancelled()) return; // (a build's box work under `exclusive` keeps its own rules)
+    j.moved = `moved ${plural(Math.round(d), 'block')} by a teleport`;
+    this.log.info(`home: ${j.moved} during a chest job: it ends here (no walk back)`);
+    this.d.skills.cancel();
+  }
+
+  /** Track RF7: the running job was moved far (`teleported`): its steps end as cancelled ones do. */
+  private moved(): boolean {
+    return this.job?.moved !== undefined;
+  }
+
   /** Run `fn` after the previous job ended (serialised), counted in `busy`. */
-  private async serial<T>(fn: () => Promise<T>): Promise<T> {
+  private async serial<T>(fn: () => Promise<T>, cancelled?: () => boolean): Promise<T> {
     const prev = this.chain;
     let release!: () => void;
     this.chain = new Promise((r) => {
@@ -430,7 +464,13 @@ export class HomeLogistics {
       const late = await Promise.race([prev.then(() => false), new Promise<boolean>((r) => (timer = setTimeout(() => r(true), LOCK_MAX_MS)))]);
       clearTimeout(timer);
       if (late) this.log.warn(`home: a job before this one has not ended in ${LOCK_MAX_MS / 60_000} min: going on without it`);
-      return await fn();
+      const job = { cancelled };
+      this.job = job;
+      try {
+        return await fn();
+      } finally {
+        if (this.job === job) this.job = undefined;
+      }
     } finally {
       this.running--;
       release();
@@ -470,6 +510,13 @@ export class HomeLogistics {
   }
 
   /** The inventory as the unloader sees it (with shulker box contents from the raw items). */
+  /** Track RF7: the items carried now (inventory slots 0 to 35), by name. */
+  private carriedKinds(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const st of this.d.inventory.slots.slice(0, 36)) if (st && st.count > 0) out.set(st.name, (out.get(st.name) ?? 0) + st.count);
+    return out;
+  }
+
   slots(): UnloadSlot[] {
     const out: UnloadSlot[] = [];
     const keep = this.keepName();
@@ -616,19 +663,22 @@ export class HomeLogistics {
   private readonly stands = new Map<string, Vec3>();
 
   private async visit(p: Vec3, kind: string, cancelled: () => boolean): Promise<{ ok: true; view: ContainerView; record: ChestRecord } | { ok: false; reason: string }> {
+    // Track RF7: a cancelled job walks nowhere (the walk would be the new holder's); one moved far by a teleport ends
+    if (cancelled() || this.moved()) return { ok: false, reason: 'interrupted' };
     let stand = this.stands.get(chestKey(p));
     if (!stand && this.d.probe && this.walkLimit() > 0) {
       const here = this.d.position();
       if (here) stand = standOf(await this.d.probe(chestGoal(p), here));
     }
     let g = stand ? await this.d.skills.goto({ type: 'block', p: stand }, { timeoutTicks: 800 }) : { ok: false as const, reason: 'no stand' };
-    if (!g.ok && !cancelled() && g.reason !== 'interrupted') g = await this.d.skills.goto(chestGoal(p), { timeoutTicks: 800 }); // 40 s: a stuck walk must not eat the scan // 40 s: the probe already said it is reachable; a stuck walk must not eat the scan // within reach from any height (stacked chests, shelves, Track AN: up to 3 blocks above the feet); `near` failed for chests above floor level on the Realm
-    if (cancelled()) return { ok: false, reason: 'interrupted' };
+    if (!g.ok && !cancelled() && !this.moved() && g.reason !== 'interrupted') g = await this.d.skills.goto(chestGoal(p), { timeoutTicks: 800 }); // 40 s: a stuck walk must not eat the scan // 40 s: the probe already said it is reachable; a stuck walk must not eat the scan // within reach from any height (stacked chests, shelves, Track AN: up to 3 blocks above the feet); `near` failed for chests above floor level on the Realm
+    if (cancelled() || this.moved()) return { ok: false, reason: 'interrupted' };
     if (!g.ok) return { ok: false, reason: `goto: ${g.reason ?? 'failed'}` };
     let o = await this.d.skills.open(p);
     // a container opened and closed a moment ago sometimes misses one click (seen with barrels): once more
-    if (!o.ok && o.reason === 'timeout' && !cancelled()) o = await this.d.skills.open(p);
-    if (cancelled()) {
+    if (!o.ok && o.reason === 'timeout' && !cancelled() && !this.moved()) o = await this.d.skills.open(p);
+    // (Track RF7: an open cut by a teleport says nothing about the chest: not marked unreachable)
+    if (cancelled() || this.moved()) {
       if (o.ok) await this.d.skills.closeContainer(o.view);
       return { ok: false, reason: 'interrupted' };
     }
@@ -702,12 +752,12 @@ export class HomeLogistics {
    * `retry` (Track AN) probes the ones remembered as unreachable again; `only` limits the scan to these blocks.
    */
   scan(cancelled: () => boolean, opts: ScanOptions = {}): Promise<ScanReport> {
-    return this.serial(() => this.doScan(cancelled, opts));
+    return this.serial(() => this.doScan(cancelled, opts), cancelled);
   }
 
   /** Unload at home (see the file comment). */
   unload(cancelled: () => boolean, opts: { all?: boolean; junk?: boolean; hold?: readonly string[] } = {}): Promise<UnloadReport> {
-    if (opts.junk) return this.heldReport('unload junk') ?? this.serial(() => this.doCleanJunk(cancelled)); // Track B12: `!unload junk`
+    if (opts.junk) return this.heldReport('unload junk') ?? this.serial(() => this.doCleanJunk(cancelled), cancelled); // Track B12: `!unload junk`
     // `hold`: a job's own items stay through this unload (skills/home/trip.ts: a tunnel's torches)
     const hold = opts.hold?.length ? new Set(opts.hold) : undefined;
     return (
@@ -719,7 +769,7 @@ export class HomeLogistics {
         } finally {
           this.jobHold = undefined;
         }
-      })
+      }, cancelled)
     );
   }
 
@@ -736,7 +786,7 @@ export class HomeLogistics {
 
   /** The idle chore's tidy job: the home chests' own full boxes' worth into spares (tidy steps only). */
   tidy(cancelled: () => boolean): Promise<UnloadReport> {
-    return this.heldReport('tidy') ?? this.serial(() => this.doTidy(cancelled));
+    return this.heldReport('tidy') ?? this.serial(() => this.doTidy(cancelled), cancelled);
   }
 
   /**
@@ -744,7 +794,7 @@ export class HomeLogistics {
    * stash step's one go into the chest of spares; nothing else is moved.
    */
   returnSpares(cancelled: () => boolean): Promise<UnloadReport> {
-    return this.heldReport('spares') ?? this.serial(() => this.doReturnSpares(cancelled));
+    return this.heldReport('spares') ?? this.serial(() => this.doReturnSpares(cancelled), cancelled);
   }
 
   /** Track V1 follow-up: the chest of spares known at home (unloader.ts spareChestState). */
@@ -766,7 +816,7 @@ export class HomeLogistics {
 
   /** Track AS: take `want` of the item out of the chests at home (see the file comment); what is carried counts first. */
   withdraw(cancelled: () => boolean, req: WithdrawRequest): Promise<WithdrawReport> {
-    return this.serial(() => this.doWithdraw(cancelled, req));
+    return this.serial(() => this.doWithdraw(cancelled, req), cancelled);
   }
 
   /**
@@ -779,7 +829,7 @@ export class HomeLogistics {
   park(cancelled: () => boolean, slots: readonly number[]): Promise<ParkReport> {
     const why = this.d.held?.();
     if (why !== undefined) return Promise.resolve({ moved: [], chests: 0, requests: 0, left: slots.length, reason: `held: ${why}` });
-    return this.serial(() => this.doPark(cancelled, slots));
+    return this.serial(() => this.doPark(cancelled, slots), cancelled);
   }
 
   /** Track B9: free slots in the read chests at home a park can use (planChests, no shulker box block). */
@@ -861,7 +911,7 @@ export class HomeLogistics {
    * the chest and back to the home point.
    */
   takeLoose(cancelled: () => boolean, want: Readonly<Record<string, number>>, opts: { keepFree?: number } = {}): Promise<TakeLooseReport> {
-    return this.serial(() => this.doTakeLoose(cancelled, want, Math.max(0, opts.keepFree ?? 1)));
+    return this.serial(() => this.doTakeLoose(cancelled, want, Math.max(0, opts.keepFree ?? 1)), cancelled);
   }
 
   /** Track B13: what the read chests at home hold loose, by item (not what is inside their shulker boxes). */
@@ -958,7 +1008,7 @@ export class HomeLogistics {
     const why = this.d.held?.();
     if (why !== undefined) return Promise.resolve(sortReport(`held: ${why}`));
     if (this.d.building?.()) return Promise.resolve(sortReport('building'));
-    return this.serial(() => this.doSort(cancelled));
+    return this.serial(() => this.doSort(cancelled), cancelled);
   }
 
   private async doSort(cancelled: () => boolean): Promise<SortReport> {
@@ -1617,10 +1667,21 @@ export class HomeLogistics {
       if (reason) rep.reason = reason;
       rep.shared = this.requests() - r0;
       rep.ms = this.now() - t0;
+      const gone = goneMeanwhile(planned, this.carriedKinds(), rep); // Track RF7 (W5)
+      if (gone.length) rep.gone = gone;
       this.lastUnload = rep;
-      this.log.info(`unload: ${unloadLine(rep)} (${rep.requests} requests, ${rep.shared} on the shared Containers, ${(rep.ms / 1000).toFixed(1)} s)`);
+      const line = unloadLine(rep);
+      this.log.info(`${line.startsWith('unload: ') ? line : `unload: ${line}`} (${rep.requests} requests, ${rep.shared} on the shared Containers, ${(rep.ms / 1000).toFixed(1)} s)`); // (Track RF7: no `unload: unload:`)
       return rep;
     };
+    // Track RF7 (W5): what the unload means to move, by kind and count: a kind of it that leaves the inventory some other
+    // way while it runs (the survival keeper throws junk when the inventory is full) is named in the end line
+    const planned = new Map<string, number>();
+    const plan0 = this.plan(opts.all);
+    for (const m of plan0.moves) planned.set(m.name, (planned.get(m.name) ?? 0) + m.count);
+    for (const c of plan0.compact ?? []) planned.delete(c.kind); // (crafted into blocks: they leave as other items)
+    const carried0 = this.carriedKinds();
+    for (const [k, n] of planned) planned.set(k, Math.min(n, carried0.get(k) ?? 0));
     if (!this.d.home()) return finish('no_home');
     if (this.records().filter((r) => r.readAt > 0).length === 0) return finish('no_chests');
     if (cancelled()) return finish('interrupted');
@@ -1911,7 +1972,7 @@ export class HomeLogistics {
       if (reason) rep.reason = reason;
       rep.shared = this.requests() - r0;
       rep.ms = this.now() - t0;
-      this.log.info(`unload (spare boxes): ${unloadLine(rep)} (${rep.requests} requests, ${rep.shared} on the shared Containers, ${(rep.ms / 1000).toFixed(1)} s)`);
+      this.log.info(`unload (spare boxes): ${unloadLine(rep).replace(/^unload: /, '')} (${rep.requests} requests, ${rep.shared} on the shared Containers, ${(rep.ms / 1000).toFixed(1)} s)`);
       return rep;
     };
     if (!this.d.home()) return finish('no_home');
@@ -2645,6 +2706,24 @@ export function junkCleanLine(rep: UnloadReport): string {
   return line;
 }
 
+/**
+ * Track RF7 (W5): of the kinds the unload meant to move (`planned`: kind -> count carried at the start), how many left the
+ * inventory neither into a chest (`moved`) nor by its own throw (`dropped`): `planned - carried now - moved - dropped`, when
+ * over 0. A kind the unload's box or fill steps handled is left out (their items come and go through the inventory).
+ */
+export function goneMeanwhile(planned: ReadonlyMap<string, number>, now: ReadonlyMap<string, number>, rep: Pick<UnloadReport, 'moved' | 'dropped' | 'boxed' | 'filled'>): { name: string; count: number }[] {
+  const out: { name: string; count: number }[] = [];
+  const stepped = new Set([...(rep.boxed ?? []).map((b) => b.item), ...(rep.filled ?? []).map((f) => f.item)]);
+  for (const [name, n] of planned) {
+    if (stepped.has(name)) continue;
+    const moved = rep.moved.filter((m) => m.name === name).reduce((a, m) => a + m.count, 0);
+    const dropped = (rep.dropped ?? []).filter((x) => x.name === name).reduce((a, x) => a + x.count, 0);
+    const gone = n - (now.get(name) ?? 0) - moved - dropped;
+    if (gone > 0) out.push({ name, count: gone });
+  }
+  return out;
+}
+
 /** `unloaded: 64 coal -> chest 100 63 -48, ...; 1 shulker box filled; kept 16 cobblestone, 1 bread; left 5 dirt (no room)` */
 export function unloadLine(rep: UnloadReport): string {
   if (rep.reason === 'no_home') return 'unload: no home set (!home set)';
@@ -2687,6 +2766,7 @@ export function unloadLine(rep: UnloadReport): string {
   }
   if (rep.notes?.length) parts.push(...rep.notes); // Track BJ: owed boxes not back yet
   if (rep.dropped?.length) parts.push(`threw away ${junkLine(rep.dropped)} (junk)`); // Track B12
+  if (rep.gone?.length) parts.push(`${rep.gone.map((g) => `${g.count} ${g.name}`).join(', ')} left the inventory meanwhile (not into a chest)`); // Track RF7
   if (rep.junkWhy) parts.push(`junk: ${rep.junkWhy}`);
   if (rep.reason && rep.reason !== 'no_home' && rep.reason !== 'no_chests') parts.push(rep.reason === 'interrupted' ? 'interrupted' : rep.reason);
   // Track AV: a line past 256 characters (chat cuts there) says `unloaded: 14 stacks into 3 containers` instead of the list

@@ -89,3 +89,14 @@ home after 60 s idle with the way clear, up to 256 blocks out (rule `jobHome`, o
 `!fly`) are left alone: the bot stays where it was sent. No setting changed. Measured: unit (m10-rules.test.ts, 5 cases,
 all fail on the base source). Details in [../pve.md](../pve.md) "Guard" and [../dev/pve.md](../dev/pve.md)
 "Foreground and episodes", "The way home rules".
+
+## Addendum (2026-12-09): a shooter holds a walk home only when it could shoot there, and for 2 minutes at most (Track RF7)
+
+On the live world two skeletons inside the house above home held the walk home for 7.5 minutes: an archer within 16
+of home counted whatever stood between, and the wait had no end. An unload that ended 13 blocks out among the home
+chests armed `jobHome`'s walk home. Decided: for the walks home (`backHome`, `jobHome`) an archer or a witch near home
+counts only in sight of the eye at home, and one near the way only in sight of the way's nearest point; such a wait
+lasts at most 2 minutes, is said once and disarms the rule (`!home go` walks anyway); after jobs that work the home
+chests the bot is home within `homeChestRadius`. The flight's own shooter checks are unchanged. Measured: unit
+(m10-rules.test.ts, 4 cases, fail on the base source). Details in [../pve.md](../pve.md) "Back home with no blade" and
+[../dev/pve.md](../dev/pve.md) "The way home rules".

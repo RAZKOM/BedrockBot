@@ -85,7 +85,7 @@ describe('Track B33: a done build is read again by a resume; its cells holding a
     t.said.length = 0;
     const r = await cmd(c, 'resume');
     // (the line is cut where it runs past a chat line)
-    expect(r.join(' ')).toBe(`resuming build floor 5x5 stone: 17 of 25 done; 8 changed since, 5 air again (placed again): ${air.slice(0, 3).map((p) => `${p.x} ${F} ${p.z} air`).join(', ')}, 3 another block (left as they are): ${other.map((p) => `${p.x} ${F} ${p.z} oak_planks`).join(', ')}; done before: every cell is read again`);
+    expect(r.join(' ')).toBe(`resuming build floor 5x5 stone: 17 of 25 done; 8 changed since, 5 air again (placed again): ${air.slice(0, 3).map((p) => `${p.x} ${F} ${p.z} air`).join(', ')}, +2 more, 3 another block (left as they are): ${other.map((p) => `${p.x} ${F} ${p.z} oak_planks`).join(', ')}; done before: every cell is read again`);
     await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
     const end = t.said.at(-1)!;
     // all 25 in the total, 22 placed (the 3 of oak planks are not), the 3 said

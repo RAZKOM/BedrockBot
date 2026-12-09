@@ -195,6 +195,12 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** Track RF7 (W6): a list cut to its first items says how many more: `a, b, c, +2 more` (`total` items in all). */
+export function moreList(shown: readonly string[], total: number, sep = ', '): string {
+  const rest = total - shown.length;
+  return rest > 0 ? `${shown.join(sep)}${shown.length ? sep : ''}+${rest} more` : shown.join(sep);
+}
+
 /**
  * `text` at most `max` long, cut after a whole word, or a whole list item (`, ` or `; `) when that loses little more,
  * with `...` and every bracket the cut left open closed: `ended #3 !farm done (harvested 120 wheat, kept 16 bread, 32

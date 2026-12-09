@@ -233,7 +233,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   const trip = new HomeTrip({ home, position: () => mob.position(), goto: (g, o) => mover.goto(g, o), logistics, free: () => world.inventory.freeSlots().length, held: () => heldBySave(d.task, 'the trip home'), cancel: () => mob.skills.cancel(), say: (m, t) => d.chat.say(m, t), log });
   setHomeTrip(processes, trip);
   if (d.task.gather?.task) d.task.gather.task.trip = (job) => trip.run(job);
-  processes.onControl(() => trip.cancel());
+  processes.onHandover(() => trip.cancel()); // Track RF7: before the new holder starts (its walk is not this trip's)
   const runner: HomeRunner = {
     unload: (c, o) => logistics.unload(c, o),
     scan: (c, o) => logistics.scan(c, o),
@@ -288,6 +288,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   const offSpawn = d.conn.onSpawn(() => chore.newSession());
   const offClose = typeof d.conn.onClose === 'function' ? d.conn.onClose(() => closes++) : undefined;
   const offs: (() => void)[] = []; // the room chore's inventory hook
+  // Track RF7 (W2): a teleport far from where the bot stood ends the chest job running then (no walk back)
+  if (typeof mob.loop.onEvent === 'function') offs.push(mob.loop.onEvent((e) => {
+    if (e.kind === 'teleport') logistics.teleported(e.from, e.to);
+  }));
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {
     offBlocks();

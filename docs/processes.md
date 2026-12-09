@@ -115,6 +115,14 @@ Row: the process in control. Column: a process that starts wanting control.
 | `!status` | the status line (with `behaviour ...`) and a second line with the stack: `processes: [active] walking to 10 -60 3, 31 blocks left, eta 6 s; [paused] gather 3/8 logs (paused, 1 tree), eta 40 s`; `[held]` while `!pause` holds them; `processes: idle` |
 | `!gather N [x y z]` / `!gather stop` / `!gather` | gather N logs (into the chest at x y z, else the `--chest`, else keep them) as a user process |
 
+**A command taken over by something else says so.** When control moves from one process to another, the one losing it
+cancels its own work before the new one starts (`ProcessManager.onHandover`: the home trip and the stash step cancel
+there, not in `onControl`, which runs after the new start), and closing a chest window stops no other skill
+(`BotSkills.closeContainer`): on a live world a `!goto` sent while the home chore read the chests was lost without a
+word, the chore's window close cut the new walk after 1 tick. A walk that is cut short while it still has control (not
+by `!stop`, `!pause` or a death) ends with the cause `outside` (tasks/process/goto.ts `CUT_OUTSIDE`) and `!goto` and
+`!top` answer `goto: the walk stopped before it got there (not by a command); send it again`.
+
 ### Chores and the queue
 
 The job queue (`tasks/queue.ts`, [queue.md](queue.md), decision 0115) is not a process: it sends the

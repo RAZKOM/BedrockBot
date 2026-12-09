@@ -69,6 +69,17 @@ The logistics' jobs (scan, unload, withdraw, park, take) and the supply's box jo
 warning in the log: a box step that never ended (its waits were due at ticks of a clock that had started again, see
 docs/build.md "Every box step ends") held every later job until the bot was restarted.
 
+**A teleport ends the job (Track RF7).** A chest job (scan, unload, withdraw) that sees the bot moved more than
+`MOVED_FAR` (16) blocks by a teleport (the input loop's `teleport` event carries `from` and `to`) ends where the bot
+is: the walk to the next chest is stopped, the chest it was going to is not marked, and the log says `home: moved N
+blocks by a teleport during a chest job: it ends here (no walk back)`. Before, every teleport during the home chore's
+chest read was followed by a walk back (162 blocks once).
+
+**The unload line counts what left.** The unload plans its moves from what is carried; a kind it meant to store that
+left the inventory some other way while it walked (the keeper's throw, a death drop, a player's take) is named:
+`; 3 string left the inventory meanwhile (not into a chest)` (`goneMeanwhile`), so the stacks counted and the items
+gone agree. The log says `unload:` once.
+
 ## Discovery
 
 - Where: every chest, trapped chest, barrel and shulker box block within `homeChestRadius` (default 16, a sphere around
