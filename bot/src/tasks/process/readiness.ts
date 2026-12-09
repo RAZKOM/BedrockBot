@@ -92,7 +92,13 @@ export interface TripStock {
   readonly name: 'milk' | 'rockets' | 'elytra';
   /** The trip to `to` (undefined: unknown) wants this step. */
   needed(to: Vec3 | undefined): boolean;
-  run(alive: () => boolean): Promise<void>;
+  /** `to`: the trip's goal, as `needed` was asked with. */
+  run(alive: () => boolean, to?: Vec3): Promise<void>;
+  /**
+   * Track FR1: the rockets' step only: rockets crafted where the bot stands from what it carries for a flight that
+   * wants `need` at hand (RocketsController.craftFor); the rockets crafted (0: none).
+   */
+  craftFor?(need: number, alive: () => boolean): Promise<number>;
 }
 
 export interface PrepResult {

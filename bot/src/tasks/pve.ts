@@ -1304,7 +1304,7 @@ export class PveController {
     for (const stock of [...this.tripStocks]) {
       if (!alive() || !stock.needed(to)) continue;
       phase(stock.name);
-      await stock.run(alive);
+      await stock.run(alive, to);
     }
   }
 

@@ -83,7 +83,19 @@ for 5 to 10 s: rockets come in whole climbs.
 - **An automatic flight** (`!goto`, `!come`, a trip home, a build's trip) goes only when the rockets at hand (loose, in
   the fireworks box, in other carried boxes) are at least twice what it is expected to use: 300 blocks want 6, 600 want
   8, 1 000 want 14, 1 490 want 16. Short of that, the bot first crafts from what it carries (it never walks to storage
-  for it). `!fly <goal>` flies with any rocket at all.
+  for it). For a trip whose need is over `fireworksKeep` (past about 6 000 blocks) it crafts up to the need.
+  `!fly <goal>` flies with any rocket at all; short of the need, it first crafts from the paper and gunpowder it
+  carries, and with nothing to craft from it adds `fly: 4 rockets at hand and the flight needs about 26: if they run
+  out I come down and walk the rest`.
+- **A long flight says its cost**: from 1 000 blocks the first line ends with the rockets it will likely burn and the
+  elytra uses (about one a second of flight): `flying to home (3000 blocks, about 119 s; ...; about 9 rockets of the
+  64 at hand and 119 of the elytra's uses)`, with `(60 crafted from what I carry)` when it crafted them first. Crafted
+  rockets climb further than plain ones: 3 000 blocks is priced 9 crafted, 13 plain (measured on flat ground: 9).
+- **Out of rockets in the air**, a flight glides down to safe ground short of its goal and says `landed (out of
+  rockets) at ...`; the trip does not end there. It crafts rockets where it stands from what it carries and goes on
+  (`fly: crafted 30 rockets from the paper and gunpowder I carry; going on`: the walk flies again once they cover the
+  rest), or walks the rest and says what would help (`fly: walking the rest (no rockets left and nothing to craft
+  them from: give me rockets, or paper and gunpowder)`). It never crafts in the air.
 - **`fireworksMin`** is not a flight limit: it is when the box refills the hotbar, and when the bot asks you for more.
 - **`!rockets`** gets rockets up to `fireworksKeep`, counted everywhere it carries them, cheapest first: rockets in the
   home chests (when the bot is at home), then crafting: 1 paper and 1 gunpowder make 3 rockets (no crafting table
@@ -110,7 +122,7 @@ for 5 to 10 s: rockets come in whole climbs.
 
 A trip farther than `flyMin` that walks says why, once (not again for 60 s):
 `walking to home (612 blocks), not flying: 3 rockets at hand (loose, in the boxes) and the flight of 612 blocks needs
-about 10`. Other reasons: `no elytra (I need one in the inventory or on my back)`, a worn elytra, `no firework rockets
+about 10: give me 7 more, or 3 paper and 3 gunpowder`. Other reasons: `no elytra (I need one in the inventory or on my back)`, a worn elytra, `no firework rockets
 (give me some, or a shulker box of them)`, a trip the elytra does not cover, the Nether, no room to set the box down
 for a refill, a landing where the bot already is. The elytra is named before the rockets. Nothing is said with
 `autoFly` off or under `flyMin`.
@@ -660,6 +672,7 @@ No setting turns off the elytra wear rules: they stop a death.
 | `fly: no rockets at hand and the refill ... failed (the inventory is full: ...); make room (one free slot besides the box), ...` | free one slot |
 | `fly: the fireworks box is still standing at X Y Z (...)` / `... lies on the ground near X Y Z (...)` | break it and give it back, or `!goto X Y Z` over it |
 | `fly: no clear climb from here (...); walk outside first` | trees or walls all around: move it to open ground (`!goto` walks out by itself) |
+| `landed (out of rockets) at ...`, then `fly: walking the rest (no rockets left and nothing to craft them from: ...)` | it walks on by itself; give it rockets, or paper and gunpowder, and the walk flies again |
 | `fly: no glide down to <goal>: ...` | no safe glide down: give it rockets or bring it down another way |
 | `goto: unreachable (no takeoff here (a roof 3 up) or from any floor the walk reaches (...); the walk: ...)` | shut in: open a way out (a door, a ladder to a roof with an edge) |
 | `fly: I landed somewhere I cannot stand up (...); help me out` | it came down under 2 blocks of room (a canopy, a slab roof): break a block over it, or turn on `allowBreak` |
@@ -678,7 +691,9 @@ reason is in the log); `!fly` says why at once.
 ## What it does not do
 
 - It never flies in the End; in the Nether only under a clear ceiling along the way. There is no wind or weather.
-- It does not fly part of a trip the elytra does not cover; it walks all of it. A lost glide with no water bucket is a
+- It does not fly part of a trip the elytra does not cover; it walks all of it (10 000 blocks is past a new elytra:
+  about 30 min on foot). It does not land midway to craft while rockets remain; it crafts before the takeoff and where
+  the rockets ran out. A lost glide with no water bucket is a
   fall.
 - It plans with the blocks it has seen: on a server with a short view distance a far cruise height may count as a roof.
   Unloaded ground ahead is taken as 24 blocks over the highest known ground; a taller mountain there is steered around

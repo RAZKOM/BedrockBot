@@ -1121,14 +1121,25 @@ export function approachHopeless(c: Pick<ApproachChoice<unknown>, 'touchdown' | 
 /**
  * Rockets a flight of `distance` blocks with a climb of `climb` blocks needs (the energy
  * model): one per ROCKET_CLIMB blocks of climb (at least one: the takeoff), plus a top-up per
- * ROCKET_CRUISE_CLIMB x GLIDE_RATIO blocks of glide beyond what the climb's height covers.
+ * ROCKET_CRUISE_CLIMB x GLIDE_RATIO blocks of glide beyond what the climb's height covers. `per`: what a rocket buys in
+ * the climb and from the glide (default the plain rocket's; LONG_BURN_PER for rockets that burn longer).
  */
-export function estimateRockets(distance: number, climb: number): number {
-  const up = Math.max(ROCKET_CLIMB, climb); // the takeoff's rocket climbs at least one rocket's worth
-  const climbRockets = Math.ceil(up / ROCKET_CLIMB);
+export function estimateRockets(distance: number, climb: number, per: { climb: number; cruise: number } = { climb: ROCKET_CLIMB, cruise: ROCKET_CRUISE_CLIMB }): number {
+  const up = Math.max(per.climb, climb); // the takeoff's rocket climbs at least one rocket's worth
+  const climbRockets = Math.ceil(up / per.climb);
   const glide = Math.max(0, up - APPROACH_HEIGHT) * GLIDE_RATIO + up * CLIMB_RUN + APPROACH_DISTANCE;
-  return climbRockets + Math.ceil(Math.max(0, distance - glide) / (ROCKET_CRUISE_CLIMB * GLIDE_RATIO));
+  return climbRockets + Math.ceil(Math.max(0, distance - glide) / (per.cruise * GLIDE_RATIO));
 }
+
+/**
+ * Track FR1, docs/dev/flight-kit.md "Long trips with no box": the height a rocket of flight duration 1 or more (the
+ * crafted one, which burns about ten ticks longer: burn.ts) buys in the climb and from a level glide. One climbs as far
+ * as two plain ones (decision 0097, flat400); fired from a level glide it rises 42 (burn.ts: the whole rise at the climb
+ * pitch). The flights it prices were flown with `flyKitBurn` off, as on the live bot (bds-fly2, 2026-12-09, flat ground,
+ * no box): 500 blocks 2 rockets (2 climb), 1 000 blocks 3 (3 climb), 3 000 blocks 9 (4 climb, 5 cruise); this prices
+ * 2, 4 and 9, where the plain model says 4, 7 and 13.
+ */
+export const LONG_BURN_PER = Object.freeze({ climb: 2 * ROCKET_CLIMB, cruise: 42 });
 
 /** Seconds a flight of `distance` blocks takes at the cruise speed (measured 1.3 to 1.5 blocks per tick) plus takeoff and landing. */
 export function flightSeconds(distance: number): number {

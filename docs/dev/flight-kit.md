@@ -178,15 +178,79 @@ re-check, the floor search) is decided by the rockets the way needs.
   also after the landing). The refill rules are unchanged: under `fireworksMin` in the hotbar and rockets in the box,
   the box refills the hotbar before the takeoff and after the landing.
 - **Too few for the way**: the trip walks and says so (`walking to home (612 blocks), not flying: 3 rockets at hand
-  (loose, in the boxes) and the flight of 612 blocks needs about 10`; "No silent walk"). The elytra is asked first (an
+  (loose, in the boxes) and the flight of 612 blocks needs about 10: give me 7 more, or 3 paper and 3 gunpowder`; "No
+  silent walk"; the tail is `rocketsShortLine`'s, 3 rockets a craft). The elytra is asked first (an
   elytra at all, worn, then the trip's cover): a 99 km trip with 64 rockets and an elytra of 58 uses says the elytra,
   not the 646 rockets.
-- `!fly <goal>` itself flies with any rocket at hand (the owner's command).
+- `!fly <goal>` itself flies with any rocket at hand (the owner's command), after crafting up to the need from what
+  it carries ("Long trips with no box").
 - **`!fly status`** has a second line: the rockets at hand, the fireworks box or that there is none (nothing refills the
   hotbar then), and what a flight of `flyMin` blocks and one of 1 000 burn and want at hand: `fly: rockets: 30 at hand;
   no fireworks box (nothing refills the hotbar under fireworksMin 16); a 50-block flight burns about 1 (wants 2 at
   hand), a 1000-block one about 7 (wants 14 at hand)`. Rockets in other carried boxes add ` (N in my other boxes)`; a
   carried box says `the fireworks box holds N`.
+
+## Long trips with no box
+
+Decision 0097 addendum (Track FR1). Code: `tasks/process/rockets.ts` (`tripNeed`, `tripRun`, `craftFor`),
+`tasks/process/readiness.ts` (`TripStock.craftFor`), `chat/commands-fly.ts` (`priceRockets`, `priced`, `craftHere`,
+`outOfRockets`, the `!fly` craft before the takeoff), `skills/fly/kit.ts` (`rocketsShortLine`, `tripPriceLine`,
+`PRICE_SAID_FROM`), `skills/fly/plan.ts` (`LONG_BURN_PER`), `skills/fly/brain.ts` (the end reason of a body out of
+rockets before a solid). Tests: `bot/test/unit/skills/fly-long.test.ts`, `bot/test/unit/skills/fly.test.ts` "long
+trips with no box", `bot/test/e2e/fly-long.test.ts`.
+
+With no fireworks box the rockets at hand are all a trip has. The rules:
+
+- **The need stays the plain rocket's, twice over** ("Rockets by need"). Crafted rockets (flight duration 1) climb
+  about twice as far, so a flight on them burns 0.4 to 0.7 of the plain estimate on flat ground; the margin is kept for
+  real ground (the Realm's 1 490 blocks fired 9 to 10, where flat ground fires about 5).
+- **The readiness crafts to the trip's need.** The trip readiness's rockets step crafts from what is carried up to
+  `fireworksKeep`, or up to the flight's own need when that is more (`tripNeed`: past about 6 000 blocks with
+  `flyMaxClimb` 120: 7 000 blocks want 52, 10 000 want 72). It used to stop at `fireworksKeep` and the trip walked.
+- **`!fly` crafts before the takeoff.** Under its need, with paper and gunpowder carried, `!fly` crafts first
+  (`craftFor`: up to the need or `fireworksKeep`, what is carried only, the rockets left loose), once a command, then
+  runs again. With nothing to craft from it flies and says, in a line of its own, that it may come down and walk.
+- **The price, from 1 000 blocks** (`PRICE_SAID_FROM`): the first line of a flight ends `about N rockets of the M at
+  hand and U of the elytra's uses`. N is the energy model with `LONG_BURN_PER` (climb 36, cruise top-up 42) when the
+  rockets at hand are crafted, else the plain model; U is the flight's seconds (one use a second).
+- **Out of rockets in the air.** A body gliding down with no rocket left before a solid it cannot clear ends
+  `no_rockets` (it ended `roof`, and the line said `no open sky ahead: a roof; walk outside first`); the landing is
+  the same. A trip whose flight ended `no_rockets` no longer ends there: the rest of the way over `flyMin` gets rockets
+  crafted where the body stands, and the trip goes on through the flying walk, which flies again once the rockets
+  cover the rest; with nothing to craft from it walks and says what would help. `!fly` does the same.
+- **A walk for want of rockets says what would help**: `...: give me 10 more, or 4 paper and 4 gunpowder`.
+- Lines over the chat's byte limit are cut by the server: the warning and the out-of-rockets line are their own
+  messages after the flight's line (a joined line was cut on bds-fly2).
+
+### The planner, by distance
+
+`flyMaxClimb` 120, a new Mending elytra (432 uses), the plain model:
+
+| distance | estimate | need at hand | readiness target | flight s | walk min | elytra uses | covered |
+|---|---|---|---|---|---|---|---|
+| 500 | 4 | 8 | 16 | 27 | 1.5 | 49 | yes |
+| 1 000 | 7 | 14 | 16 | 45 | 3.0 | 74 | yes |
+| 3 000 | 13 | 26 | 26 | 119 | 8.9 | 176 | yes |
+| 7 000 | 26 | 52 | 52 | 267 | 20.8 | 380 | yes |
+| 10 000 | 36 | 72 | 72 | 378 | 29.7 | 533 | no: walked |
+
+A new elytra flies about 7 000 blocks (Mending; 7 200 plain); a trip past that walks all the way.
+
+### Measured
+
+bds-fly2 (flat, peaceful), crafted rockets, `flyKitBurn` off, no box; before (base, one run) and after (two runs):
+
+| case | before | after |
+|---|---|---|
+| `!goto` 500, 64 rockets | flown 33 s, 2 rockets, 29 uses | flown 27 and 38 s, 2 rockets, 24 and 32 uses |
+| `!goto` 1 000, 64 rockets | flown 48 s, 3 rockets, 44 uses | flown 47 and 58 s, 3 and 4 rockets, 44 and 52 uses; priced 4 and 45 |
+| `!goto` 3 000, 64 rockets | flown 115 s, 9 rockets (4 climb, 5 cruise), 113 uses | flown 111 s, 9 and 10 rockets, 109 and 106 uses; priced 9 and 119 |
+| `!goto` 3 000, 16 rockets, nothing to craft from | walked: `needs about 26` | walked: `needs about 26: give me 10 more, or 4 paper and 4 gunpowder` |
+| `!fly` 3 000, 4 rockets, nothing to craft from | down about 1 340 short as `a roof; walk outside first` (a solid on the way), then walked | warned up front; down 1 578 and 1 423 short as `landed (out of rockets)`, then `walking the rest (...: give me rockets, or paper and gunpowder)` and walked |
+| `!fly` 3 000, 4 rockets, 22 paper and 22 gunpowder | took off on 4, down 1 413 short, then crafted 62 on the ground and walked 1 413 blocks | crafted 60 first, flown 111 and 119 s on 9 rockets, landed on the goal, 55 left |
+
+The 3 000-block flights on crafted rockets climbed to about 240 over the ground where 60 was planned (`flyKitBurn`
+off plans for plain rockets' burn).
 
 ## No silent walk
 

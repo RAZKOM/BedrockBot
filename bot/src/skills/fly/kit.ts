@@ -11,6 +11,7 @@ import { isShulkerBox, shulkerContents, shulkerSlotsUsed } from '../container/ch
 import { renewalsWord } from '../items/anvil.ts';
 import type { ItemStack } from '../../world/types.ts';
 import { plural } from '../../chat/style.ts';
+import { ROCKETS_PER_CRAFT } from './rockets.ts';
 
 export const ROCKET = 'firework_rocket';
 export const ELYTRA = 'elytra';
@@ -228,9 +229,27 @@ export function rocketsAtHand(kit: Pick<FlightKit, 'rockets' | 'boxRockets'>, ot
   return kit.rockets + kit.boxRockets + Math.max(0, otherRockets);
 }
 
-/** `14 rockets at hand (loose, in the boxes) and the flight of 600 blocks needs about 16` (a walk's reason). */
+/**
+ * `14 rockets at hand (loose, in the boxes) and the flight of 600 blocks needs about 16: give me 2 more, or 1 paper and 1
+ * gunpowder` (a walk's reason). Track FR1: what would help is said (the trip readiness has crafted what it carried).
+ */
 export function rocketsShortLine(have: number, need: number, distance: number): string {
-  return `${have} rocket${have === 1 ? '' : 's'} at hand (loose, in the boxes) and the flight of ${plural(Math.round(distance), 'block')} needs about ${need}`;
+  const more = Math.max(1, need - have);
+  const pairs = Math.ceil(more / ROCKETS_PER_CRAFT);
+  return `${have} rocket${have === 1 ? '' : 's'} at hand (loose, in the boxes) and the flight of ${plural(Math.round(distance), 'block')} needs about ${need}: give me ${more} more, or ${pairs} paper and ${pairs} gunpowder`;
+}
+
+/** Track FR1: a flight this long or longer says what it will cost in its first line (tripPriceLine). */
+export const PRICE_SAID_FROM = 1000;
+
+/**
+ * Track FR1, docs/dev/flight-kit.md "Long trips with no box": a long flight's price, said up front:
+ * `about 9 rockets of the 45 at hand and 119 of the elytra's uses`; `crafted`: of those at hand, the ones crafted for it
+ * from what is carried (` (60 crafted from what I carry)`). `rockets`: the energy model's for the rockets at hand
+ * (plan.ts estimateRockets, LONG_BURN_PER for crafted ones); `uses`: the flight's seconds (the server takes one a second).
+ */
+export function tripPriceLine(rockets: number, have: number, uses: number, crafted = 0): string {
+  return `about ${plural(rockets, 'rocket')} of the ${have} at hand${crafted > 0 ? ` (${crafted} crafted from what I carry)` : ''} and ${uses} of the elytra's uses`;
 }
 
 /**

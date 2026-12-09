@@ -1,0 +1,197 @@
+// e2e (tag @bds), docs/dev/flight-kit.md "Long trips with no box"; decision 0097 addendum (Track FR1): long trips on
+// crafted rockets (flight duration 1) with no fireworks box to refill from, on bds-fly2 (flat, peaceful, fall damage on,
+// truth pack). One afk bot, a fixed rocket count each case (crafted with `!craft`, the rest cleared), no box:
+//   measure   `!goto` 500 / 1 000 / 3 000 blocks with 64 rockets (FR1_DIST="500,1000,3000"): rockets, elytra uses, time
+//   short     `!goto` 3 000 blocks with 16 rockets and nothing to craft from: the first line (flies or walks, and why)
+//   out       `!fly` 3 000 blocks with 4 rockets and nothing to craft from: where it comes down and what it does then
+//   craft     `!fly` 3 000 blocks with 4 rockets, 22 paper and 22 gunpowder: crafts before the takeoff, flies, lands
+// FR1=1 runs it (with BDS_E2E=1, FLY_ROCKETS=crafted); FR1_ONLY=measure|short|out|craft one case; FR1_OUT=<file> the
+// lines; FR1_BEFORE=1 records only (the base source: no assertions on what the track changed).
+// Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts: 19210 / bds-fly2 here), FLY_AREA, FLY_VERBOSE=1.
+import { appendFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Vec3 } from '../../src/connection/types.ts';
+import { readKit } from '../../src/skills/fly/kit.ts';
+import { CRAFTED_ROCKETS, E2E, FEET_Y, flyCmd, giveFlightKit, hdist, prepareServer, privateArea, sleep, startFlyBot, teleport, until, type FlyBot } from './fly-truth.ts';
+
+const F = FEET_Y;
+const RUN = E2E && process.env.FR1 === '1';
+const ONLY = process.env.FR1_ONLY;
+const OUT = process.env.FR1_OUT;
+const BEFORE = process.env.FR1_BEFORE === '1';
+const DISTS = (process.env.FR1_DIST ?? '500,1000,3000').split(',').map(Number).filter((n) => n > 0);
+
+describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Track FR1)', () => {
+  const area = privateArea();
+  const notes: string[] = [];
+  let bot: FlyBot | undefined;
+  const home: Vec3 = { x: area.x + 0.5, y: F, z: area.z + 0.5 };
+  const note = (line: string): void => {
+    notes.push(line);
+    if (OUT) appendFileSync(OUT, `${new Date().toISOString()} ${line}\n`);
+  };
+  const kitOf = (b: FlyBot) => readKit(b.built.mobility!.world.inventory);
+  const rocketsOf = (b: FlyBot): number => kitOf(b).rockets;
+
+  /** the kit with exactly `n` rockets (crafted ones are made 3 a craft: the extra are cleared), `mats` paper and gunpowder. */
+  const kit = async (b: FlyBot, n: number, mats = 0): Promise<void> => {
+    await teleport(b, home);
+    await giveFlightKit(b, { rockets: n });
+    const extra = rocketsOf(b) - n;
+    if (extra > 0) {
+      await flyCmd('clear', b.name, 'firework_rocket', '0', String(extra));
+      await until(() => (rocketsOf(b) === n ? true : undefined), 5000, `${n} rockets in the model`);
+    }
+    if (mats > 0) {
+      await b.truth.setslot(b.name, 22, 'paper', mats);
+      await b.truth.setslot(b.name, 23, 'gunpowder', mats);
+      const inv = b.built.mobility!.world.inventory;
+      await until(() => (inv.slots[22]?.name === 'paper' && inv.slots[23]?.name === 'gunpowder' ? true : undefined), 5000, 'the materials in the model');
+    }
+    await sleep(500);
+  };
+
+  /** a trip: the command, then until it stands still within 4 of the goal with no user process, or `ms` passes. */
+  const trip = async (b: FlyBot, cmd: string, goal: Vec3, ms: number, stopOnWalk = false) => {
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const r0 = rocketsOf(b);
+    const e0 = kitOf(b).elytraLeft;
+    const t0 = Date.now();
+    await b.command(cmd);
+    let glided = false;
+    let there = false;
+    let walking = false;
+    let groundAfterGlide = 0;
+    while (Date.now() - t0 < ms && !there) {
+      const g = await b.truth.glide(b.name).catch(() => undefined);
+      if (g?.isGliding) glided = true;
+      const p = b.task.position();
+      there = !!p && hdist(p, { x: goal.x + 0.5, z: goal.z + 0.5 }) < 4 && b.processes.userProcesses().length === 0;
+      // after the flight: a walk under way (a user process and the body moving on the ground)
+      if (glided && g && !g.isGliding && g.isOnGround) groundAfterGlide++;
+      if (stopOnWalk && glided && groundAfterGlide > 20 && b.processes.userProcesses().length > 0) {
+        walking = true;
+        break;
+      }
+      if (glided && groundAfterGlide > 20 && b.processes.userProcesses().length === 0 && !there) break; // the trip ended short
+      await sleep(500);
+    }
+    const p = b.task.position();
+    const s = (Date.now() - t0) / 1000;
+    const said = b.said.slice(from);
+    const logs = b.logs.slice(logFrom);
+    const ended = logs.filter((l) => /flight: (ended|landed)|flight: .*rockets \(\d+ climb/.test(l));
+    const out = {
+      said,
+      first: said.find((x) => x.startsWith('flying') || x.includes('not flying') || x.startsWith('fly: ')) ?? 'none',
+      landed: said.find((x) => x.startsWith('landed')) ?? 'none',
+      glided,
+      there,
+      walking,
+      s,
+      left: p ? hdist(p, { x: goal.x + 0.5, z: goal.z + 0.5 }) : NaN,
+      rockets: r0 - rocketsOf(b),
+      elytraUses: e0 !== undefined && kitOf(b).elytraLeft !== undefined ? e0 - kitOf(b).elytraLeft! : NaN,
+      ended: ended.slice(0, 3).join(' || '),
+      users: b.processes.userProcesses().map((x) => x.name).join(','),
+    };
+    return out;
+  };
+
+  beforeAll(async () => {
+    if (!CRAFTED_ROCKETS) throw new Error('FR1 measures crafted rockets: run it with FLY_ROCKETS=crafted');
+    await prepareServer();
+    bot = await startFlyBot('Long');
+    bot.settings.set('autoFly', true);
+    await teleport(bot, home);
+  }, 120_000);
+
+  afterAll(async () => {
+    if (bot) {
+      await bot.command('!stop').catch(() => undefined);
+      await sleep(1000);
+      await bot.stop();
+    }
+    console.log(`[fly-long e2e] area cell ${area.cell} (${area.x}, ${area.z})\n  ${notes.join('\n  ')}`);
+  }, 60_000);
+
+  it.skipIf(ONLY !== undefined && ONLY !== 'measure')('64 crafted rockets, no box: !goto 500 / 1000 / 3000 blocks', async () => {
+    const b = bot!;
+    for (const dist of DISTS) {
+      await kit(b, 64);
+      const goal = { x: area.x, y: F, z: area.z + dist };
+      const r = await trip(b, `!goto ${goal.x} ${goal.y} ${goal.z}`, goal, 120_000 + dist * 60);
+      note(`measure ${dist}: first "${r.first}"; glided ${r.glided}; ${r.there ? 'there' : 'NOT there'} in ${r.s.toFixed(0)} s, ${r.left.toFixed(1)} from the goal; rockets ${r.rockets}; elytra uses ${r.elytraUses}; landed "${r.landed}"; ${r.ended}`);
+      await b.command('!stop');
+      await sleep(1500);
+      expect(r.glided).toBe(true);
+      expect(r.there).toBe(true);
+    }
+  }, 1_800_000);
+
+  it.skipIf(ONLY !== undefined && ONLY !== 'short')('16 crafted rockets, nothing to craft from: !goto 3000 blocks', async () => {
+    const b = bot!;
+    await kit(b, 16);
+    const goal = { x: area.x, y: F, z: area.z + 3000 };
+    const from = b.said.length;
+    await b.command(`!goto ${goal.x} ${goal.y} ${goal.z}`);
+    const first = await b.reply((s) => s.startsWith('flying') || s.includes('not flying'), from, 40_000).catch((e: unknown) => `none: ${String(e)}`);
+    let glided = false;
+    for (let i = 0; i < 20; i++) {
+      const g = await b.truth.glide(b.name).catch(() => undefined);
+      if (g?.isGliding) glided = true;
+      await sleep(500);
+    }
+    note(`short: first "${first}"; said ${b.said.slice(from).join(' | ')}; glided in 10 s ${glided}`);
+    if (glided) {
+      // it flew: let it land, and say how far it got on 16
+      const t0 = Date.now();
+      while (Date.now() - t0 < 300_000) {
+        const g = await b.truth.glide(b.name).catch(() => undefined);
+        if (g && !g.isGliding && g.isOnGround) break;
+        await sleep(1000);
+      }
+      const p = b.task.position()!;
+      note(`short: came down ${hdist(p, { x: goal.x + 0.5, z: goal.z + 0.5 }).toFixed(0)} from the goal; rockets left ${rocketsOf(b)}; said ${b.said.slice(from).join(' | ')}`);
+    }
+    await b.command('!stop');
+    await sleep(2000);
+  }, 600_000);
+
+  it.skipIf(ONLY !== undefined && ONLY !== 'out')('4 crafted rockets, nothing to craft from: !fly 3000 blocks', async () => {
+    const b = bot!;
+    await kit(b, 4);
+    const goal = { x: area.x + 20, y: F, z: area.z + 3000 };
+    const r = await trip(b, `!fly ${goal.x} ${goal.y} ${goal.z}`, goal, 420_000, true);
+    const p = b.task.position()!;
+    note(`out: first "${r.first}"; glided ${r.glided}; came down ${hdist(p, home).toFixed(0)} from the start, ${r.left.toFixed(0)} from the goal in ${r.s.toFixed(0)} s; rockets ${r.rockets}; elytra uses ${r.elytraUses}; landed "${r.landed}"; walking after ${r.walking} (${r.users}); said ${r.said.join(' | ')}; ${r.ended}`);
+    await b.command('!stop');
+    await sleep(2000);
+    if (!BEFORE) {
+      expect(r.glided).toBe(true);
+      // said up front, and at the landing: out of rockets (it used to say `a roof; walk outside first`), then the walk
+      expect(r.said).toContain('fly: 4 rockets at hand and the flight needs about 26: if they run out I come down and walk the rest');
+      expect(r.landed).toMatch(/^landed \(out of rockets\)/);
+      expect(r.said.some((x) => x.includes('walking the rest'))).toBe(true);
+      expect(r.walking).toBe(true);
+    }
+  }, 600_000);
+
+  it.skipIf(ONLY !== undefined && ONLY !== 'craft')('4 crafted rockets, 22 paper and 22 gunpowder: !fly 3000 blocks', async () => {
+    const b = bot!;
+    await kit(b, 4, 22);
+    const goal = { x: area.x - 20, y: F, z: area.z + 3000 };
+    const r = await trip(b, `!fly ${goal.x} ${goal.y} ${goal.z}`, goal, 420_000, true);
+    note(`craft: first "${r.first}"; glided ${r.glided}; ${r.there ? 'there' : 'NOT there'} in ${r.s.toFixed(0)} s, ${r.left.toFixed(0)} from the goal; rockets ${r.rockets} (left ${rocketsOf(b)}); elytra uses ${r.elytraUses}; landed "${r.landed}"; walking after ${r.walking}; said ${r.said.join(' | ')}; ${r.ended}`);
+    await b.command('!stop');
+    await sleep(2000);
+    if (!BEFORE) {
+      expect(r.glided).toBe(true);
+      expect(r.there).toBe(true);
+      expect(r.first).toMatch(/\(60 crafted from what I carry\) and \d+ of the elytra's uses\)$/);
+      expect(r.landed).toMatch(/^landed at /); // on the goal, not short of it
+      expect(r.said.some((x) => x.startsWith('landed (out of rockets)'))).toBe(false);
+    }
+  }, 600_000);
+});
