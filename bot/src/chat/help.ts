@@ -299,7 +299,7 @@ export interface HintFacts {
 }
 
 /** End of a !mine / !gather / !food job (the replies those jobs end with). */
-const JOB_END = /^(mine \S+: (\d+\/\d+|stopped)|gather \w+: \d+\/\d+ logs|food: (\d+\/\d+ items|stopped after))/;
+const JOB_END = /^(mine \S+: (\d+\/\d+|stopped)|gather \w+: \d+\/\d+ (\w+ )?logs|food: (\d+\/\d+ items|stopped after))/;
 const FOOD_END = /^food: \d+\/\d+ items/;
 const GET_UNKNOWN = 'get: I do not know how to get ';
 

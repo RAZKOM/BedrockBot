@@ -76,6 +76,20 @@ export function durabilityLeft(item: Pick<ItemStack, 'name' | 'damage'>): number
   return Math.max(0, max - (item.damage ?? 0));
 }
 
+/** Track RF11: the grid repair's bonus, a share of the item's whole durability (the game: 5 %). */
+export const COMBINE_BONUS = 0.05;
+
+/**
+ * Track RF11: the wear of the item two worn ones of one kind make in the grid: the uses both have left and a bonus of
+ * COMBINE_BONUS of the whole (floored), at most new. A bow (384 uses) at 300 and 250 worn: 84 + 134 + 19 = 237 left.
+ */
+export function combinedDamage(name: string, a: number, b: number): number {
+  const max = maxDurability(name);
+  if (max === undefined) return 0;
+  const left = Math.max(0, max - a) + Math.max(0, max - b) + Math.floor(max * COMBINE_BONUS);
+  return Math.max(0, max - left);
+}
+
 /** Bedrock's enchantment id of Mending (NBT `ench` id 26). */
 export const ENCH_MENDING = 26;
 /** Default `mendAt`: a Mending item at or under this share of its durability (percent) is set aside to be mended. */

@@ -97,3 +97,13 @@ came back; the home throw skips a kind only when a throw that walked away from i
 not count), and says so in the line (`kept 4 rotten_flesh: it came back after the last throw here`). Measured: unit
 (thrown.test.ts, the new cases fail on the base source). Details in [../dev/inventory.md](../dev/inventory.md)
 "A drop stays dropped".
+
+## Addendum (2026-12-09): plain bows of one kind combine (Track RF11)
+
+Skeleton fights fill the inventory with worn bows, and the rule kept one and threw the rest, uses and all. Decided:
+before a junk throw the spare plain bows are joined into the kept plain bow in the 2 x 2 crafting grid while it is
+worn (the game's grid repair, a multi recipe: both bows' uses left and 5 % of the whole), and only the rest is
+thrown. A join loses every enchantment, so an enchanted bow is never joined, as the kept one or as a spare. A plain bow
+on the ground is picked up while the kept one is worn. Checked on BDS first (e2e bow-combine.test.ts on bds-core: the
+server takes the join and the wear is as predicted, 3 of 3 pairs); unit rf11.test.ts W5 fails on the base source.
+Details in [../dev/inventory.md](../dev/inventory.md) "Bows of one kind combine".

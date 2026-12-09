@@ -96,7 +96,7 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
   it('every thrower asks cameBack first: the stash step, the room chore, the home junk throw, the keeper at 36 of 36; the tracker reports takes', () => {
     const src = (p: string) => readFileSync(new URL(`../../../src/${p}`, import.meta.url), 'utf8');
     expect(src('chat/commands-get.ts')).toMatch(/cameBack: \(n\) => survivalKitOf\(d\.task\)\?\.thrown\?\.cameBack\(n\)/);
-    expect(src('chat/commands-get.ts')).toMatch(/throwAway: \(drops\) => throwAway\(throwDeps\(/);
+    expect(src('chat/commands-get.ts')).toMatch(/throwAway: \(drops\) => throwAway\((\{ \.\.\.)?throwDeps\(/); // (Track RF11: with the next walk's goal)
     const home = src('chat/commands-home.ts');
     expect(home.match(/k\.thrown\?\.cameBack\(/g)).toHaveLength(2);
     expect(src('skills/survival/keeper.ts')).toMatch(/st\.kind !== 'drop' \|\| !this\.d\.thrown\?\.\(\)\?\.cameBack\?\.\(st\.item\)/);
@@ -117,7 +117,7 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
     const kit = readFileSync(new URL('../../../src/skills/survival/index.ts', import.meta.url), 'utf8');
     expect(kit).toMatch(/entityTracker\.onAdd\(\(e\) => t\.added\(e\)\)/);
     const home = readFileSync(new URL('../../../src/chat/commands-home.ts', import.meta.url), 'utf8');
-    expect(home).toMatch(/drop: async \(name, count(, slots)?\) => \{[\s\S]{0,500}throwAway\(/);
+    expect(home).toMatch(/drop: async \(name, count(, slots)?\) => \{[\s\S]{0,1000}throwAway\(/); // (Track RF11: the bow join comes first)
   });
 });
 

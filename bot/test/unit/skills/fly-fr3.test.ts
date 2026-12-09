@@ -8,7 +8,7 @@
 //     trip a walk does sooner walks (it flew 50 to 62 s home, priced 14 to 18 s)
 //   - F3: a probe that found no walk within its own rules prices the walk at the straight line's lower bound
 //   - the lines: a failed `!fly` trip's note names the `!fly` (W1), a landing moved in the air says so (W3), a trip's
-//     rockets said once (W4), the chores wait between a trip's steps (W6), a walk's `left` is its way (W7)
+//     rockets said once (W4), a walk's `left` is its way (W7)
 // (every case uses what the base source has too, so each fails there for its own rule, not an import)
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { events } from '../../../src/events/bus.ts';
@@ -20,7 +20,7 @@ import { SupplyWatch, type FlightKit } from '../../../src/skills/fly/kit.ts';
 import { flightPrice, flyThenWalkDecide, flyThenWalkWhy, walkAllOf } from '../../../src/skills/fly/landprice.ts';
 import { landingLine, type FlyTarget } from '../../../src/tasks/process/fly.ts';
 import { GotoProcess } from '../../../src/tasks/process/goto.ts';
-import { BaseProcess, PRIORITY, ProcessManager, type ProcessKind, type ProcessStatus } from '../../../src/tasks/process/manager.ts';
+import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import type { Vec3 } from '../../../src/world/types.ts';
 import { corridorWorld } from './fly-corridor-world.ts';
 
@@ -202,68 +202,6 @@ describe('W4: a trip says its rockets once (kit.ts SupplyWatch `rocketsSaid`)', 
     expect(check(kit(3))).toEqual(['fireworks low: 3 rockets left and no fireworks box; give me more (drop them or !bring firework_rocket 64)']);
     // the landing out of rockets: its walk line says them
     expect(check(kit(0), true)).toEqual([]);
-  });
-});
-
-describe("W6: the chores wait between a trip's steps (ProcessManager.bridge)", () => {
-  class P extends BaseProcess {
-    want = true;
-    readonly name: string;
-    readonly kind: ProcessKind;
-    private readonly prio: number;
-    constructor(name: string, kind: ProcessKind, prio: number) {
-      super();
-      this.name = name;
-      this.kind = kind;
-      this.prio = prio;
-    }
-    get priority(): number {
-      return this.prio;
-    }
-    override wants(): boolean {
-      return !this.done && this.want;
-    }
-    protected run(): void {}
-    protected halt(): void {}
-    status(): ProcessStatus {
-      return { line: this.name };
-    }
-  }
-  const bridge = (pm: ProcessManager, ms: number): void => (pm as unknown as { bridge?: (ms: number) => void }).bridge?.(ms);
-
-  it('a chore does not take the body in the gap; the next step, the walk home and the time end the wait', () => {
-    let now = 1000;
-    const pm = new ProcessManager({ now: () => now });
-    const mend = pm.add(new P('mend', 'auto', PRIORITY.chore));
-    mend.want = false;
-    pm.tick();
-    // the walk to the takeoff site ended; the trip decides its flight
-    bridge(pm, 5000);
-    mend.want = true;
-    pm.tick();
-    expect(pm.active).toBeUndefined();
-    // the flight: a user process takes the body, the wait is over
-    const fly = pm.add(new P('fly', 'user', PRIORITY.user));
-    pm.tick();
-    expect(pm.active).toBe(fly);
-    fly.want = false;
-    pm.tick();
-    expect(pm.active).toBe(mend);
-    // a trip that ends there: the walk home is no chore and goes; the chore runs after the wait
-    const pm2 = new ProcessManager({ now: () => now });
-    const chore = pm2.add(new P('mend', 'auto', PRIORITY.chore));
-    bridge(pm2, 5000);
-    pm2.tick();
-    expect(pm2.active).toBeUndefined();
-    const home = pm2.add(new P('home', 'auto', PRIORITY.home));
-    pm2.tick();
-    expect(pm2.active).toBe(home);
-    home.want = false;
-    now += 5001;
-    pm2.tick();
-    expect(pm2.active).toBe(chore);
-    pm.dispose();
-    pm2.dispose();
   });
 });
 

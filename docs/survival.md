@@ -180,9 +180,8 @@ or held, so the bot takes care of it:
   chests at home when they are in reach. A smelt is sized to the time you gave it (`!mend elytra 1` smelts what one
   minute allows); the experience comes as the output is taken out, so a smelt cut short says what went in and what
   came out, and the next `!mend` takes the rest. With `mendPost` on, at night it can also wait at home and let its fights
-  supply the experience. Only when nothing else is left does it take the output of a furnace it did not fill (someone
-  else's smelt), and it says so: `took 64 copper_ingot out of the furnace at 10 64 -20 (not mine: no other source of
-  experience; they are with me now)`; the items stay with the bot until it unloads (ask for them back, or `!unload`).
+  supply the experience. It never takes the output of a furnace it did not fill (someone else's smelt); with nothing
+  else to use it says what it needs.
   Any command that moves the bot ends it.
 - **By itself at home** (`autoMend`, on): by day, idle within 16 blocks of home with no hostile near, and a Mending
   piece at or under 75 % of its uses, it takes what waits in a furnace it filled itself and smelts raw metal from the home chests on a

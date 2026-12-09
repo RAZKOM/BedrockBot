@@ -17,7 +17,7 @@ export interface CatalogEntry {
   strategy: Exclude<Strategy, 'unknown'>;
   /** The item the owner gets (reply: `getting 16 oak_log`). */
   item: string;
-  /** mine: the block to dig; farm: the crop block; hunt: the mob for `!kill` (else `!food`). */
+  /** mine: the block to dig; farm: the crop block; hunt: the mob for `!kill` (else `!food`); gather: the wood kind (else any). */
   target?: string;
   /** What the reply says the bot does (`gathering wood`, `mining coal_ore`). */
   doing: string;
@@ -33,6 +33,14 @@ export const DEFAULT_COUNTS: Record<CatalogEntry['strategy'], number> = { gather
 export const MAX_COUNTS: Record<CatalogEntry['strategy'], number> = { gather: 2304, mine: 9216, hunt: 64, farm: 2304 };
 
 const WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak'];
+/** Track RF11: the wood kinds a gather can be asked for by name (`!get oak_log`, `!gather 8 more oak`). */
+export const WOOD_KINDS: readonly string[] = WOODS;
+
+/** Track RF11: the wood kind a word names (`oak`, `oak_log`, `oak_wood`, `minecraft:dark_oak_log`), or undefined. */
+export function woodKindOf(word: string): string | undefined {
+  const n = word.toLowerCase().replace(/^minecraft:/, '');
+  return WOODS.find((k) => n === k || n === `${k}_log` || n === `${k}_wood` || n === `${k}_logs`);
+}
 
 const ORES: Record<string, { item: string; ore: string }> = {
   coal: { item: 'coal', ore: 'coal_ore' },
@@ -190,8 +198,9 @@ export function entryFor(input: string): CatalogEntry | undefined {
     // wood
     if (n === 'wood' || n === 'log' || n === 'tree' || n === 'timber') return { strategy: 'gather', item: 'logs', doing: 'gathering wood', note: 'any log kind counts' };
     const w = WOODS.find((k) => n === k || n === `${k}_log` || n === `${k}_wood` || n === `stripped_${k}_log`);
-    // Track RF8 (W4): the gather counts every log kind (5 oak and 5 birch ended `10/8 logs` for `!get oak_log 8`): said for oak too
-    if (w) return { strategy: 'gather', item: `${w}_log`, doing: 'gathering wood', note: 'any log kind counts' };
+    // Track RF11: a kind named is the kind counted (Track RF8 counted every kind: 5 oak and 5 birch ended `10/8 logs` for
+    // `!get oak_log 8`); the gather fells that kind's trees only. `!get log` (above) still takes any kind
+    if (w) return { strategy: 'gather', item: `${w}_log`, target: w, doing: `gathering ${w} wood` };
     // Track AQ: every ore kind in one trip (`!get ores 32`: n blocks in all, no quota per kind)
     if (n === 'ores' || n === 'ore' || n === 'all_ores' || n === 'every_ore') return { strategy: 'mine', item: 'ores', target: 'ores', doing: 'mining every ore kind in one trip', note: 'n blocks of any ore' };
     // ores: coal, coal_ore, deepslate_coal_ore, raw_iron, iron_ingot, diamonds ...
@@ -215,7 +224,8 @@ export function entryFor(input: string): CatalogEntry | undefined {
 export function commandFor(e: CatalogEntry, count: number): string {
   switch (e.strategy) {
     case 'gather':
-      return `gather ${count} more`; // Track RF4: n logs more than are carried (a bare `!gather n` stops once n are carried)
+      // Track RF4: n logs more than are carried (a bare `!gather n` stops once n are carried); Track RF11: of the kind named
+      return `gather ${count} more${e.target ? ` ${e.target}` : ''}`;
     case 'mine':
       return `mine ${e.target!} ${count}`;
     case 'hunt':

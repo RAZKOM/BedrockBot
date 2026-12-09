@@ -23,8 +23,9 @@ export function gatherResult(s: GatherState, got: number, want: number, err: str
  * 24/20 logs`; N more (`!gather N more`, `!get`): `gather done: 32/32 logs gathered, 66 carried` (a `!get oak_log 32` with
  * 34 logs carried ended at once `gather done: 34/32 logs`, nothing gathered).
  */
-export function gatherEndLine(s: GatherState, got: number, n: number, o: { chest: boolean; more: boolean; carried: number; why?: string | undefined }): string {
-  const what = o.more ? `logs gathered, ${o.carried} carried` : 'logs';
+export function gatherEndLine(s: GatherState, got: number, n: number, o: { chest: boolean; more: boolean; carried: number; why?: string | undefined; kind?: string | undefined }): string {
+  const logs = o.kind ? `${o.kind} logs` : 'logs'; // (Track RF11: the kind asked for, the only one counted)
+  const what = o.more ? `${logs} gathered, ${o.carried} carried` : logs;
   return `gather ${s}: ${got}/${n} ${what}${o.why ? ` (${o.why})` : ''}`;
 }
 
@@ -91,8 +92,13 @@ export class GatherProcess extends BaseProcess {
     return this.opts.chest ? this.task.stats.deposited : this.task.gathered();
   }
 
+  /** Track RF11: where the gather works next (GatherWoodTask.walkGoal). */
+  walkGoal(): Vec3 | undefined {
+    return this.task.walkGoal();
+  }
+
   behaviour(): string {
-    return `gathering ${this.progress()}/${this.opts.target} logs`;
+    return `gathering ${this.progress()}/${this.opts.target} ${this.opts.kind ? `${this.opts.kind} logs` : 'logs'}`;
   }
 
   /** Decision 0153: the logs so far (into a chest: a resumed job asks only for the rest). */
@@ -106,7 +112,7 @@ export class GatherProcess extends BaseProcess {
     const done = this.progress();
     const elapsedS = Number(st.elapsedS) - this.pausedMs / 1000;
     const etaS = this.started && done > 0 && elapsedS > 0 ? ((this.opts.target - done) * elapsedS) / done : undefined;
-    return { line: `gather ${done}/${this.opts.target} logs (${state}, ${plural(this.task.stats.treesFelled, 'tree')})`, etaS };
+    return { line: `gather ${done}/${this.opts.target} ${this.opts.kind ? `${this.opts.kind} logs` : 'logs'} (${state}, ${plural(this.task.stats.treesFelled, 'tree')})`, etaS };
   }
 }
 
@@ -135,21 +141,23 @@ export class AfkGather {
   }
 
   /**
-   * `!gather N [x y z]` (also `--chest` with `tasks.afk.targetLogs`); `more` (`!gather N more`, what `!get` runs): N logs
-   * more than are carried now. Returns the reply.
+   * `!gather N [more] [kind] [x y z]` (also `--chest` with `tasks.afk.targetLogs`); `more` (`!gather N more`, what `!get`
+   * runs): N logs more than are carried now; `kind` (Track RF11: `oak`, what `!get oak_log` runs): only that wood kind
+   * counts and only its trees are felled. Returns the reply.
    */
-  start(n: number, at: Vec3 | undefined, more = false): string {
+  start(n: number, at: Vec3 | undefined, more = false, kind?: string): string {
     if (at) this.chest = at;
     const chest = this.chest;
-    const p = new GatherProcess(this.task, { target: n, ...(chest ? { chest } : {}), ...(more && !chest ? { more } : {}), searchRadius: this.o.searchRadius ?? 48 });
+    const p = new GatherProcess(this.task, { target: n, ...(chest ? { chest } : {}), ...(more && !chest ? { more } : {}), ...(kind ? { kind } : {}), searchRadius: this.o.searchRadius ?? 48 });
     this.current = p;
     this.o.processes.add(p);
-    const had = more && !chest ? logsHeld(this.o.deps.inventory) : 0;
+    const had = more && !chest ? logsHeld(this.o.deps.inventory, kind) : 0;
     void p.result.then((s) => {
-      if (s !== 'stopped') atLevel('quiet', () => this.o.say?.(gatherEndLine(s, chest ? this.task.stats.deposited : p.progress(), n, { chest: !!chest, more: more && !chest, carried: logsIn(this.o.deps.inventory.slots), why: this.task.lastError }))); // the end line (chat/levels.ts)
+      if (s !== 'stopped') atLevel('quiet', () => this.o.say?.(gatherEndLine(s, chest ? this.task.stats.deposited : p.progress(), n, { chest: !!chest, more: more && !chest, carried: logsIn(this.o.deps.inventory.slots, kind), why: this.task.lastError, kind }))); // the end line (chat/levels.ts)
     });
-    if (chest) return `gathering ${plural(n, 'log')} into the chest at ${chest.x} ${chest.y} ${chest.z}`;
-    return more && had > 0 ? `gathering ${plural(n, 'log')} more than the ${had} I carry (no chest: keeping them)` : `gathering ${plural(n, 'log')} (no chest: keeping them)`;
+    const logs = kind ? `${kind} log` : 'log';
+    if (chest) return `gathering ${plural(n, logs)} into the chest at ${chest.x} ${chest.y} ${chest.z}`;
+    return more && had > 0 ? `gathering ${plural(n, logs)} more than the ${had} I carry (no chest: keeping them)` : `gathering ${plural(n, logs)} (no chest: keeping them)`;
   }
 
   stop(): string {

@@ -564,12 +564,12 @@ the one named is, the bound (`MEND_DEFAULT_MIN` 15, 1 to 120 minutes) or no sour
 4. the ore near (`MEND_ORE_NEAR` 24, outside the base: coal, lapis, redstone, diamond, quartz; `ORE_XP`, quartz counted
    at 3.5 points an ore) with a pickaxe that harvests it, the turn piece held after each ore while its orbs come;
 5. the post, by night only, with `mendPost` on (below);
-6. last, the other furnaces where the cooker looks (`MendJobDeps.theirs`, `{ kind: 'collect', theirs: true }`): their
-   output is someone else's smelt, so it is taken only when no other source is left, and the step says so: `took 64
-   copper_ingot out of the furnace at 10 64 -20 (not mine: no other source of experience; they are with me now)`. The
-   mend chore never opens them (Track RF8; before, these came first and the log read `smelted 64 copper_ingot ...
-   (0 s)` for output the bot never put in: commands-smelt.ts `smeltLine` now says `took ... out of the furnace at ...
-   (already smelted; nothing put in)` when the cook put nothing in, `CookResult.put` 0).
+A furnace the bot did not fill is never a source (Track RF11): its output is someone else's smelt. Track RF8 took it
+last (`took 64 copper_ingot out of the furnace at 10 64 -20 (not mine: ...)`), Track RF11 removed that source; with
+nothing else left the job says what it needs (`no source of experience: needs ...`). Before Track RF8 these came first
+and the log read `smelted 64 copper_ingot ... (0 s)` for output the bot never put in: commands-smelt.ts `smeltLine`
+says `took ... out of the furnace at ... (already smelted; nothing put in)` when the cook put nothing in
+(`CookResult.put` 0), for the bot's own furnace.
 
 A smelt step is cut to what one furnace smelts in the time the bound leaves (`smeltFit`: 10 s an item after 15 s for
 the walk and the take); with less than one item's time left the job stops on the bound instead (`!mend elytra 1` with

@@ -417,7 +417,7 @@ describe('several kinds in one trip', () => {
     expect(lookupMulti(['iron', '8', 'coal', '16'])).toMatchObject({ command: 'mine iron_ore 8 coal_ore 16' });
     expect(lookupMulti(['8', 'iron', 'and', '16', 'coal'])).toMatchObject({ command: 'mine iron_ore 8 coal_ore 16' });
     expect(lookupMulti(['iron', '8'])).toBeUndefined();
-    expect(lookupMulti(['iron', '8', 'oak_log', '4'])).toMatchObject({ error: 'several items in one !get are ores and mined blocks only (oak_log is gathering wood)' });
+    expect(lookupMulti(['iron', '8', 'oak_log', '4'])).toMatchObject({ error: 'several items in one !get are ores and mined blocks only (oak_log is gathering oak wood)' });
     expect(lookup('ores', 32)).toMatchObject({ strategy: 'mine', command: 'mine ores 32' });
   });
 

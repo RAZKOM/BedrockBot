@@ -411,7 +411,9 @@ refused with the tail.
   grid repair of two worn items being of that kind in the game; the packet gives only a uuid and a network id each, so
   which is which is not known). The recipe index keeps shaped and shapeless recipes only (`RecipeIndex.multi` records
   the uuids). The crafter would have to send a multi recipe's network id and predict an output the server computes (the
-  sum of both uses and a bonus); whether BDS takes that request was not measured. Not built.
+  sum of both uses and a bonus); whether BDS takes that request was not measured. Not built. Since Track RF11 the
+  join is measured on bows (docs/dev/inventory.md "Bows of one kind combine": BDS takes it, the wear is both uses
+  and 5 %) and `Crafter.combine` sends it; two worn elytra through it are not tried (a join loses Mending).
 - **The anvil**: phantom membranes or a second elytra ("Renewing an elytra at an anvil" below).
 
 ## Renewing an elytra at an anvil

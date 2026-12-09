@@ -18,7 +18,7 @@ import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../../world/type
 import { Avoidance, DEFAULT_AVOID_MOB_RADIUS, DEFAULT_AVOID_SPAWNER_RADIUS, SpawnerIndex, type SpawnerWorld } from '../nav/avoidance.ts';
 import { wireItemOf } from '../place/place.ts';
 import { exchangeFor, setExchange } from '../container/exchange.ts';
-import { pickupLevel, pickupLine, setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts';
+import { pickupLevel, pickupLine, setThrown, thrownFor, throwSpots, ThrownItems } from '../inventory/thrown.ts';
 import { strayGear } from '../inventory/junk.ts';
 import { ARMOUR_SLOT_NAMES, ArmourController, type EquipResult, type WearResult } from './armour.ts';
 import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type EatResult, type EatState } from './eat.ts';
@@ -317,6 +317,9 @@ export class SurvivalKit {
       },
       origin: () => (loop.state.ready ? loop.state.pos : undefined),
       lavaWorld: world, // lava proximity costs (nav/avoidance.ts LavaIndex)
+      // Track RF11: every walk keeps off the bot's own throws from the first one on (the stash step's, the room chore's),
+      // not only after a throw at home set it (nav/avoidance.ts THROWN_WEIGHT)
+      ...(this.thrown ? { throws: () => throwSpots(this.thrown, world.entities) } : {}),
     });
     deps.skills.nav.cellCost = () => this.avoidance.costFn();
     if (deps.combat) deps.combat.toolOk = this.toolOk;

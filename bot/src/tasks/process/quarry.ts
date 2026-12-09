@@ -15,6 +15,7 @@ import type { QuarryJob, QuarryState } from '../../skills/mine/quarry.ts';
 import { THROWAWAY_BLOCKS } from '../../skills/survival/keeper.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { StashStep } from './stashStep.ts';
+import type { Vec3 } from '../../world/types.ts';
 import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
 
 /** Decision 0150: how a quarry or a tunnel ended (`dug`, `skipped` cells; `summary` its line with the skip reasons). */
@@ -77,6 +78,12 @@ export class QuarryProcess extends BaseProcess {
   wanted(name: string): boolean {
     const keep = this.keepStone();
     return this.job.dugNames().some((b) => minedItem(b) === name && (keep || !isStashJunk(name)));
+  }
+
+  /** Track RF11: where it digs (the stair head, else the box's middle at the start's height): a junk throw lands away from it. */
+  walkGoal(): Vec3 | undefined {
+    const s = this.job.spec;
+    return s.exit ?? { x: Math.floor((s.box.min.x + s.box.max.x) / 2), y: s.start.y, z: Math.floor((s.box.min.z + s.box.max.z) / 2) };
   }
 
   tick(): void {

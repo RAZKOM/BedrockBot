@@ -24,6 +24,7 @@ import { jobAdded, jobFinished, jobRemoved } from '../../events/jobs.ts'; // dec
 import { currentScope, inScope, type CommandScope } from '../../chat/scope.ts'; // a user process says its lines in its command's scope
 import { errorResult, noteStop, stopWhyOf, stopped as stoppedResult, type JobResult } from './result.ts'; // decision 0150: how a job ended
 import { Watchdog, WorkWatch, type BodySignal, type Progress, type WatchRecord, type WorkAlert, type WorkView } from './watchdog.ts'; // decision 0152: the watchdog; the work clock
+import type { Vec3 } from '../../world/types.ts';
 
 export const PRIORITY = {
   flee: 100,
@@ -85,6 +86,8 @@ export interface Process {
    * behaviour, as `!status all` and the panel say it (`walking to rc2, 3282 blocks of walk left, eta 9 min 45 s`).
    */
   walkLeft?(): { blocks: number; etaS?: number | undefined } | undefined;
+  /** Track RF11: the block its walk goes to (a walk's goal, a job's next work): a junk throw lands away from it (nextWalk). */
+  walkGoal?(): Vec3 | undefined;
   /** Called by the manager when the process is added (BaseProcess keeps it for finish()). */
   attach?(m: ProcessManager): void;
   /** How the job ended (decision 0150, result.ts): the job events and the queue read it before `result`. */
@@ -163,8 +166,8 @@ export class ProcessManager {
   private readonly workJobs = new Map<object, string>();
   /** `!stop`'s quiet: until this time (now()) the auto processes under the commands wait (quiet()). */
   private quietUntil: number | undefined;
-  /** Track FR3 (W6): the chores wait until then for a trip's next step (bridge). */
-  private bridgeUntil: number | undefined;
+  /** Track RF11: the trips that own the body now (own), each with what it is for. */
+  private readonly trips = new Map<object, string>();
   private readonly now: () => number;
 
   constructor(opts: ProcessManagerOptions = {}) {
@@ -241,7 +244,6 @@ export class ProcessManager {
     if (this.has(p)) return p;
     if (p.kind === 'user') {
       this.quietUntil = undefined; // work given: the chores may run again after it
-      this.bridgeUntil = undefined; // (a trip's next step came)
       for (const e of [...this.entries]) {
         if (e.p.kind === 'user' && e.p.name === p.name) this.remove(e, 'replaced');
         else if (e.p.kind === 'auto' && this.dropOnUser.includes(e.p.name)) this.remove(e, 'dropped');
@@ -366,12 +368,43 @@ export class ProcessManager {
   }
 
   /**
-   * Track FR3 (W6): one step of a trip ended and the trip is deciding its next (a walk to a takeoff site, then the
-   * flight): for `ms`, or until a user process is added, no chore takes the body (it took it in the 64 ms between the
-   * steps, then lost it to the flight at once). Only the chores: the walk home and survival run as before.
+   * Track RF11: a trip owns the body from its start to its end (`!fly`, a `!goto` or `!come` that may fly, the trip home
+   * that flies: a walk to a takeoff site, the flight, the walk in): while it does, no chore takes the body, also between
+   * its steps, when no process of the trip holds it and the trip decides its next step (the mend chore took the body in
+   * the 64 ms between a walk to a takeoff site and its flight). Danger and survival interrupt as ever (they rank over the
+   * chores) and the walk home is not held (a trip home walks as it). The returned release ends the hold at once: nothing
+   * waits after a trip; a second call does nothing. Replaces Track FR3's 5 s hold after each step.
    */
-  bridge(ms: number): void {
-    this.bridgeUntil = this.now() + ms;
+  own(why: string): () => void {
+    const key = {};
+    this.trips.set(key, why);
+    this.arbitrate();
+    return () => {
+      if (this.trips.delete(key)) this.arbitrate();
+    };
+  }
+
+  /**
+   * Track RF11: where the body walks next: the walk goal (Process.walkGoal) of the process in control, else of the one
+   * ranked first of those waiting (a walk a fight paused goes on after it). undefined: none walks anywhere. A junk throw
+   * lands away from it (skills/inventory/thrown.ts goesTo), so the next walk does not lead back over the throw.
+   */
+  nextWalk(): Vec3 | undefined {
+    const order = this.entries.filter((e) => !e.p.done).sort((a, b) => (a === this.current ? -1 : b === this.current ? 1 : this.rank(b) - this.rank(a)));
+    for (const e of order) {
+      try {
+        const g = e.p.walkGoal?.();
+        if (g) return g;
+      } catch {
+        // (a process that cannot say: the next one)
+      }
+    }
+    return undefined;
+  }
+
+  /** Track RF11: what the trip that owns the body is for (the newest; undefined: no trip owns it). */
+  get ownedBy(): string | undefined {
+    return [...this.trips.values()].at(-1);
   }
 
   /** ms left of `!stop`'s quiet (0: none). */
@@ -502,8 +535,7 @@ export class ProcessManager {
   /** A chore the brake holds (holdChores), or an auto process under the commands `!stop`'s quiet holds (quiet). */
   private choreHeld(p: Process): boolean {
     if (this.quietHeld(p)) return true;
-    const bridged = this.bridgeUntil !== undefined && this.now() < this.bridgeUntil;
-    return (this.choresHeldFor !== undefined || bridged) && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
+    return (this.choresHeldFor !== undefined || this.trips.size > 0) && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
   }
 
   /** `!stop`'s quiet holds it: an auto process ranked under the commands (a chore, the walk home). */

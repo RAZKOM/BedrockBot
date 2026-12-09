@@ -110,14 +110,14 @@ describe('W8: the `!mend` lines and the owner\'s furnace output', () => {
   const base: MendSourceState = { points: 100, furnaces: [], carried: new Map(), rawFood: 0, fuelItems: 0, home: new Map(), tried: new Set() };
   const at = { x: 181, y: 57, z: -86 };
 
-  it('a furnace the bot did not fill is the last source; its own furnace output stays the first', () => {
+  it('a furnace the bot did not fill is no source (Track RF11; Track RF8 took it last); its own furnace output stays the first', () => {
     expect(chooseMendSource({ ...base, theirs: [at], carried: new Map([['raw_iron', 8]]), fuelItems: 8 })).toMatchObject({ kind: 'smelt', item: 'raw_iron' });
     expect(chooseMendSource({ ...base, theirs: [at], ore: { block: 'coal_ore', count: 4 } })).toMatchObject({ kind: 'mine' });
-    expect(chooseMendSource({ ...base, theirs: [at] })).toEqual({ kind: 'collect', at, theirs: true });
+    expect(chooseMendSource({ ...base, theirs: [at] })).toMatchObject({ kind: 'none' });
     expect(chooseMendSource({ ...base, furnaces: [at], carried: new Map([['raw_iron', 8]]), fuelItems: 8 })).toEqual({ kind: 'collect', at });
   });
 
-  it('the job\'s end: the real time, and the take of another\'s output said as such (before: `in 1 min: took 64 out of the furnace`)', async () => {
+  it('the job end: the real time; the furnace output of another is never taken (Track RF11; before: `took 64 copper_ingot out of the furnace ... (not mine ...)`)', async () => {
     let left = 2029;
     let now = 0;
     const d: MendJobDeps = {
@@ -140,7 +140,8 @@ describe('W8: the `!mend` lines and the owner\'s furnace output', () => {
       now: () => now,
     };
     const r = await new MendJob(d, 'netherite_axe', 2).run();
-    expect(r.line).toBe('mend: netherite_axe 2029 -> 2031/2031 in 4 s: took 64 copper_ingot out of the furnace at 181 57 -86 (not mine: no other source of experience; they are with me now); stopped: the netherite_axe is mended');
+    expect(left).toBe(2029); // nothing collected: the furnace is not the bot's
+    expect(r.line).not.toContain('copper_ingot');
     expect([jobTime(4300), jobTime(59_400), jobTime(150_000)]).toEqual(['4 s', '59 s', '3 min']);
   });
 
@@ -208,9 +209,10 @@ describe('W12: the stash step\'s boxed logs count; the unload\'s first count hol
   });
 });
 
-describe('W4: `!get oak_log` says that any log counts, as the count does', () => {
-  it('the catalog note for every wood kind (before: none for oak)', () => {
-    for (const n of ['oak_log', 'oak', 'birch_log', 'wood']) expect([n, entryFor(n)?.note]).toEqual([n, 'any log kind counts']);
+describe('W4: `!get log` says that any log counts, as the count does (Track RF11: a kind named counts that kind)', () => {
+  it('the catalog note for a plain log; none for a kind named', () => {
+    for (const n of ['wood', 'log', 'logs']) expect([n, entryFor(n)?.note]).toEqual([n, 'any log kind counts']);
+    for (const n of ['oak_log', 'oak', 'birch_log']) expect([n, entryFor(n)?.note]).toEqual([n, undefined]); // Track RF11: a kind named counts that kind
   });
 });
 

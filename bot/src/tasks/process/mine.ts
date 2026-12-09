@@ -11,6 +11,7 @@ import { minedItem } from '../../skills/items/catalog.ts';
 import { branchSkipOf } from '../../skills/mine/branch.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { StashStep } from './stashStep.ts'; // the stash step, shared with the quarry
+import type { Vec3 } from '../../world/types.ts';
 import { counted, reasonWords, type JobResult } from './result.ts';
 
 import { plural } from '../../chat/style.ts';
@@ -149,6 +150,11 @@ export class MineProcess extends BaseProcess {
   protected override onStopped(_reason: StopReason): void {
     if (this.started) this.task.stop();
     this.resolve('stopped');
+  }
+
+  /** Track RF11: the target it works at (the last one chosen): a junk throw lands away from it. */
+  walkGoal(): Vec3 | undefined {
+    return this.task.stats.targeted.at(-1);
   }
 
   behaviour(): string {

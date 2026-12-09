@@ -43,6 +43,7 @@ import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import { wireItemOf } from '../place/place.ts';
 import { isBuiltBlock } from '../terrain/classify.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
+import { combinedDamage } from '../survival/tools.ts';
 import { gridSlots, OUTPUT_CONTAINER, OUTPUT_SLOT, planCraft, usedText, type CraftPlan, type PlanOptions, type Recipe, type RecipeIndex } from './recipes.ts';
 
 /**
@@ -197,7 +198,7 @@ export interface CrafterDeps {
   loop: CrafterLoop;
   world: CrafterWorld;
   containers: CrafterContainers;
-  recipes: Pick<RecipeIndex, 'byOutput'>;
+  recipes: Pick<RecipeIndex, 'byOutput'> & Partial<Pick<RecipeIndex, 'repairId'>>;
   /** Own runtime entity id (the target of `interact open_inventory`). */
   runtimeId: () => bigint;
   hotbar?: { rawItem(slot: number): ItemV4 | undefined; noteRaw?(slot: number, item: ItemV4 | undefined): void };
@@ -245,6 +246,11 @@ export interface CraftResult {
   /** Grid items dropped on the ground at the end: the inventory had no room for them, or their give-back was refused. */
   dropped?: Record<string, number>;
 }
+
+export { combinedDamage } from '../survival/tools.ts';
+
+/** Track RF11: what Crafter.combine did (`slot`: where the joined item is, `damage`: its predicted wear). */
+export type CombineResult = { ok: true; slot: number; damage: number } | { ok: false; reason: string; status?: unknown };
 
 const samePos = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
 const fmt = (p: Vec3) => `${p.x} ${p.y} ${p.z}`;
@@ -421,6 +427,86 @@ export class Crafter {
       release?.();
       if (outer) this.running = false;
       this.log.info(`craft ${item} x${n}: ${craftLine(res)} (${res.batches} batch${res.batches === 1 ? '' : 'es'}, ${res.requests} request${res.requests === 1 ? '' : 's'})`);
+    }
+  }
+
+  /**
+   * Track RF11: two worn items of one kind in the inventory slots `a` and `b` joined in the 2 x 2 grid into one (the
+   * game's grid repair, a multi recipe: RecipeIndex.repairId): its uses are both items' uses left and a bonus
+   * (combinedDamage), and it carries no enchantment, so the caller never joins an enchanted piece this way. The result
+   * goes into slot `a`. Same screen, requests and give-back as a craft (see the file comment).
+   */
+  async combine(a: number, b: number, recipeId?: number): Promise<CombineResult> {
+    const inv = this.d.world.inventory;
+    const A = inv.slots[a];
+    const B = inv.slots[b];
+    const id = recipeId ?? this.d.recipes.repairId?.(); // (`recipeId`: a probe of the server's multi recipes)
+    if (!A || !B || a === b || A.name !== B.name || A.count !== 1 || B.count !== 1) return { ok: false, reason: 'not two single items of one kind' };
+    if (id === undefined) return { ok: false, reason: 'the server sent no grid repair recipe' };
+    if (this.running) return { ok: false, reason: 'busy' };
+    if (!this.d.loop.state.ready) return { ok: false, reason: 'not ready' };
+    this.running = true;
+    for (let i = 0; i < OWN_WAIT_TICKS && inv.owned; i++) await this.d.loop.waitTicks(1);
+    const release = inv.own?.();
+    const damage = combinedDamage(A.name, A.damage ?? 0, B.damage ?? 0);
+    try {
+      const window = await this.open(undefined);
+      if (window === undefined) return { ok: false, reason: 'the inventory screen did not open' };
+      try {
+        // fill: one item into each of the first two grid cells
+        const grid = new Map<number, ItemStack>();
+        const fill: Record<string, unknown>[] = [];
+        const before = [
+          { slot: a, item: A, raw: inv.rawItem?.(0, a), gslot: 28 },
+          { slot: b, item: B, raw: inv.rawItem?.(0, b), gslot: 29 },
+        ];
+        for (const x of before) {
+          fill.push({ type_id: 'place', legacy_type_id: 1, count: 1, source: playerSlotInfo(x.slot, x.item.stackId), destination: slotInfo('crafting_input', x.gslot, 0) });
+          inv.setItem(0, x.slot, null);
+          const g: ItemStack = { ...x.item };
+          delete g.stackId;
+          grid.set(x.gslot, g);
+          inv.setItem(window, x.gslot, g);
+        }
+        const f = await this.req.send(fill, 60);
+        if (!isOk(f)) {
+          for (const x of before) {
+            inv.setItem(0, x.slot, x.item, x.raw);
+            inv.setItem(window, x.gslot, null);
+          }
+          return { ok: false, reason: `the grid fill was refused (${JSON.stringify(f.status)})` };
+        }
+        this.applyResponse(f, window, grid);
+        // the repair: craft, consume both cells, the output into slot a
+        const rid = this.req.peekId();
+        const actions: Record<string, unknown>[] = [{ type_id: 'craft_recipe', legacy_type_id: CRAFT_RECIPE_WIRE_TYPE, recipe_network_id: id, times_crafted: 1 }];
+        for (const [gslot, g] of grid) actions.push({ type_id: 'consume', legacy_type_id: 5, count: 1, source: slotInfo('crafting_input', gslot, g.stackId) });
+        actions.push({ type_id: 'place', legacy_type_id: 1, count: 1, source: slotInfo(OUTPUT_CONTAINER, OUTPUT_SLOT, rid), destination: playerSlotInfo(a, undefined) });
+        const out: ItemStack = { name: A.name, networkId: A.networkId, count: 1, metadata: A.metadata, ...(A.blockRuntimeId !== undefined ? { blockRuntimeId: A.blockRuntimeId } : {}), damage };
+        const gridBefore = new Map(grid);
+        inv.setItem(0, a, out);
+        for (const gslot of grid.keys()) inv.setItem(window, gslot, null);
+        grid.clear();
+        const r = await this.req.send(actions, 60);
+        if (!isOk(r)) {
+          inv.setItem(0, a, null);
+          for (const [gslot, g] of gridBefore) {
+            grid.set(gslot, g);
+            inv.setItem(window, gslot, g);
+          }
+          return { ok: false, reason: `the grid repair was refused (${JSON.stringify(r.status)})`, status: r.status };
+        }
+        this.applyResponse(r, window, grid);
+        this.keepOut(r, a, out, undefined);
+        this.noteHotbar(a);
+        return { ok: true, slot: a, damage };
+      } finally {
+        await this.giveBack(window, undefined, true);
+        await this.close(window);
+      }
+    } finally {
+      release?.();
+      this.running = false;
     }
   }
 
