@@ -1,0 +1,84 @@
+# 0170: Designs from Claude: `!design`, the two-part design and the presets
+
+Date: 2026-12-09. Status: accepted. It adds to [0020](0020-natural-language-front-end.md) (the Claude API transport:
+the same key, the same error lines, Node's fetch, no SDK) and to [0033](0033-builder.md) (the builder builds a design
+like any structure file). One new config block (`design`), no new setting, no new dependency. Details are in
+[../build.md](../build.md) "Design" and "Presets" and [../dev/design.md](../dev/design.md).
+
+## Context
+
+The owner asks for things the builder can build but nobody has drawn: "a nice house", "an underground house", "a bridge
+across this gap using only the block types in your inventory". A model can draw them, but its answer is only useful when
+it fits the real terrain, uses blocks the bot can get, and is something the builder can place in order. A wrong answer
+must never reach the world, and every call costs the owner money.
+
+A house is the same house on any flat place; what changes from place to place is the work round it: a slope levelled or
+filled, a foundation down to the ground, trees in the way, a stairway down to a door dug into a hill, a path. Drawing the
+whole house again for each place costs a long answer every time, and a house drawn once, checked and built once is
+better than one drawn fresh.
+
+The builder reads structure files: the JSON layer format (`formats/layers.ts`) lists what each cell holds and skips
+air. A dig-out (a cellar, a tunnel, a door into a hill) is cells that must become air, which the layer format cannot say:
+a `.` or a space is "leave the world as it is", not "dig".
+
+## Decision
+
+1. **The model designs, the bot checks, the owner builds.** `!design <words>` reads the site round the owner (or a
+   waypoint, a cell), sends it with the materials, the rules and the presets to Claude (`claude-fable-5-2`, effort
+   `high`, streamed, the server's fallback on), and checks the answer: it parses, its block ids and states are the
+   game's, the builder can place every block (each block clicked onto a face its states name has a block at that face
+   before it), every cell lies in the site, no cell is a block a player built, nothing floats, nothing falls, nothing is built or dug in water or lava, a dig-out never touches water or lava and has a way
+   in from the open air, and the bill fits what the bot can get (or, with "only what you carry", what it carries). A
+   failed check goes back to the model with its errors, at most twice. The answer is data: only the checked design is
+   saved, and nothing is built until the owner types `!build design <name>`.
+2. **A design is two parts: the structure and the site work.** The structure is a preset by name (with a count of
+   copies for one that repeats) or a structure of its own (layers, legend, `clear` boxes), drawn in its own frame and
+   turned by the answer's rotation. The site work fits it into the world, in the site's frame and never turned: `dig`
+   boxes (cells made air: a slope cut back, a stairway, trees and boulders in the way), `fill` boxes (a block put in the
+   free cells only: a foundation down to the ground, a filled dip, a path) and `set` boxes (every cell made the block, a
+   natural block dug first: a path through grass, a retaining wall in a cut slope). The model picks the closest preset
+   when one fits (a short answer: only the site work is new) and writes the site work for the real terrain either way.
+   The two parts are kept apart in the saved design, the bill counts both, the site work never lies in the structure's
+   own cells and never touches a block a player built (a `fill` leaves every block standing, a `set` on one is an
+   error).
+3. **The dig-out is a field of its own, `clear`: boxes of cells in the structure's frame.** Not a legend kind: a legend
+   character that means "dig" would change what an existing layer file means to `!build file` (which would read it as a
+   block named `air` and refuse or skip it), and the layer format would no longer be "the blocks, air skipped". Boxes are
+   short for the model to write (a room is one box) and turn with the layers. The saved file keeps the world cells to
+   dig (`digs`: both parts' dug cells and the natural blocks in the cells either part builds), so the dig-out is fixed
+   when the design is made and a resume digs the same cells.
+4. **The design file is a JSON layer file with more fields.** `<config dir>/build/designs/<name>.json` (format
+   `bedrockbot-design`, version 2) holds the structure's padded layers and legend (a preset's copied in, so a later
+   change to the preset changes no saved design; `!build file <name>` and the bill read it like any layer file), its
+   place (`at`, `rotation`), `digs`, the site work's blocks by kind (`site`), the preset it came from, the request, the
+   model and its cost. `!build design <name>` runs three parts, each a job like any build (its order, scaffold, fetch,
+   resume and end check): the dug cells (a clear of those cells only), then the site work's blocks still free, then the
+   structure as a file build at `at` with `rotation`. The next part starts when the last one ended done; a dig or site part that
+   ends with cells left goes round again while each round gets more (a dig-out brings its deeper cells in reach), and
+   one that gets no more says so: the next `!build design <name>` starts from what is left. A structure file of the
+   same name in a build folder found first is refused, not built in its place.
+5. **The presets are product data that ship with the bot.** `bot/data/presets/<name>.json` (format
+   `bedrockbot-preset`, version 1): a header (name, about, the ground it needs: `level`, `buried` or `span`, size, the
+   door's cell and the way out, the repeat step of one that repeats, the bill) and the layers, legend and `clear` boxes.
+   They are part of the program, like the block and recipe data it reads, not plans or notes: a test keeps each header
+   true to its layers and each preset passing the design checks on a site of its ground. The build folders find them
+   last (a file of the same name in the owner's folders wins for `!build file`); `!build files` leaves them out and
+   `!design presets` lists them. `!build preset <name> [x y z] [rotation]` builds a `level` or `span` preset with its
+   own dig-out; a `buried` one needs a way down for its place, which only `!design` writes. Each preset was drawn by
+   the model on a recorded site, checked by the same checks and built once on a test server; one is added the same way.
+6. **The money is guarded.** One design at a time; the month's spend is counted from every call's usage (a refused, cut
+   or failed answer costs too) in `design-spend.json` beside the designs, against `design.monthlyUsd` (default 40);
+   past it `!design` is refused until the month turns. Asking for a design is the owner's alone; `!design list`,
+   `cost` and `presets` are a member's to read, and `!build design` and `!build preset` a member's to build (building
+   costs nothing). The prices are one table in code with the model ids.
+7. **The call keeps playing.** The call runs beside whatever the bot does (no process holds the body); `!design` says
+   `designing ...` at once and the design comes in a later line.
+
+## Consequences
+
+- A design is checked against the world as it was read; a block placed in the site afterwards is found when the build
+  runs (a cell a player built since is left as it is, a dig cell holding the design's own block is not dug again).
+- The model sees the site as text: a 48 x 48 slice at most, 32 tall or deep. Larger designs and sites that span
+  unloaded chunks are out of reach of one `!design`.
+- A preset is the same for every place; a place it does not suit gets a structure of its own (a longer, dearer answer).
+- The checks cannot judge taste: a design that passes is buildable, not necessarily good.

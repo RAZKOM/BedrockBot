@@ -1,8 +1,8 @@
 // Who may do what (decision 0155, docs/commands.md "Who may do what"). Three roles:
 //
 //   owner    the `owners` of the config file (and the server console while consoleOwner is on): every command
-//   member   the `members` setting: every command except settings, roles, the brake, !run, !test, !quit and the world
-//            commands (!fill, !empty, !clone, !structure, !undo: decision 0157)
+//   member   the `members` setting: every command except settings, roles, the brake, !run, !test, !quit, !design (a paid
+//            call: decision 0170) and the world commands (!fill, !empty, !clone, !structure, !undo: decision 0157)
 //   guest    everyone else: the read-only commands only (GUEST_COMMANDS)
 //
 // The role of every command line is decided in one place, Chat.handleLine (the dispatch), whatever door the line came
@@ -110,6 +110,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   clone: 'owner',
   structure: 'owner',
   undo: 'owner',
+  design: (a) => (a.length === 1 && ['list', 'cost', 'presets'].includes(first(a)) ? 'member' : 'owner'), // decision 0170: each design is a paid Claude call; its list, cost and presets are read only (`!build design` and `!build preset` build: a member's)
   set: (a) => (a.length === 0 || (a.length === 1 && !isOwnerSetting(first(a))) ? 'member' : 'owner'), // an owner's setting is theirs to read too
   mode: readOr(['', 'status']),
   verbose: (a) => (a.length <= 1 ? 'member' : 'owner'),
@@ -147,7 +148,7 @@ export const GUEST_COMMANDS: readonly string[] = Object.keys(COMMAND_ROLES).filt
 /** What `have` may do, in words (`!role`). */
 export function roleWords(r: Role, prefix = '!'): string {
   if (r === 'owner') return 'every command';
-  if (r === 'member') return `every command except settings, roles, the brake, ${prefix}run, ${prefix}test, ${prefix}quit and the world commands (${WORLD_COMMANDS.map((c) => `${prefix}${c}`).join(', ')})`;
+  if (r === 'member') return `every command except settings, roles, the brake, ${prefix}run, ${prefix}test, ${prefix}quit, ${prefix}design and the world commands (${WORLD_COMMANDS.map((c) => `${prefix}${c}`).join(', ')})`;
   return `only ${GUEST_COMMANDS.map((c) => `${prefix}${c}`).join(', ')}`;
 }
 

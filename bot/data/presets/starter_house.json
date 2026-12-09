@@ -1,0 +1,104 @@
+{
+ "format": "bedrockbot-preset",
+ "version": 1,
+ "name": "starter_house",
+ "about": "a 7 x 7 cobblestone starter house: oak log corners, a pitched oak roof, glass windows, a door, a crafting table, a furnace, a chest and four torches",
+ "ground": "level",
+ "size": [7, 7, 7],
+ "door": {
+  "at": [3, 1, 0],
+  "out": "north"
+ },
+ "bill": {
+  "cobblestone": 74,
+  "oak_planks": 48,
+  "oak_stairs": 42,
+  "oak_log": 12,
+  "glass": 8,
+  "torch": 4,
+  "wooden_door": 1,
+  "crafting_table": 1,
+  "furnace": 1,
+  "chest": 1
+ },
+ "layers": [
+  ["ccccccc", "cpppppc", "cpppppc", "cpppppc", "cpppppc", "cpppppc", "ccccccc"],
+  ["LccDccL", "c.....c", "c.....c", "c.....c", "c.....c", "cKF..Cc", "LcccccL"],
+  ["Lgc.cgL", "c.....c", "g.....g", "c.....c", "g.....g", "c.....c", "LcgcgcL"],
+  ["LcccccL", "c..n..c", "c.....c", "cw...ec", "c.....c", "c..s..c", "LcccccL"],
+  ["apppppb", "a.....b", "a.....b", "a.....b", "a.....b", "a.....b", "apppppb"],
+  [".apppb.", ".a...b.", ".a...b.", ".a...b.", ".a...b.", ".a...b.", ".apppb."],
+  ["..apb..", "..apb..", "..apb..", "..apb..", "..apb..", "..apb..", "..apb.."]
+ ],
+ "legend": {
+  "c": "cobblestone",
+  "p": "oak_planks",
+  "g": "glass",
+  "L": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "y"
+   }
+  },
+  "D": {
+   "name": "wooden_door",
+   "states": {
+    "minecraft:cardinal_direction": "west",
+    "door_hinge_bit": 0,
+    "open_bit": 0,
+    "upper_block_bit": 0
+   }
+  },
+  "K": "crafting_table",
+  "F": {
+   "name": "furnace",
+   "states": {
+    "minecraft:cardinal_direction": "north"
+   }
+  },
+  "C": {
+   "name": "chest",
+   "states": {
+    "minecraft:cardinal_direction": "north"
+   }
+  },
+  "n": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "north"
+   }
+  },
+  "s": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "south"
+   }
+  },
+  "w": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "west"
+   }
+  },
+  "e": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "east"
+   }
+  },
+  "a": {
+   "name": "oak_stairs",
+   "states": {
+    "weirdo_direction": 0,
+    "upside_down_bit": 0
+   }
+  },
+  "b": {
+   "name": "oak_stairs",
+   "states": {
+    "weirdo_direction": 1,
+    "upside_down_bit": 0
+   }
+  }
+ }
+}

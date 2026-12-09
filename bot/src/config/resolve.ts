@@ -9,6 +9,7 @@ import type { ConnectTarget, NethernetSignalling, RealmTarget, Transport, Vec3 }
 import type { BotConfig } from './config.ts';
 import { parseVec3 } from './config.ts';
 import { NL_VALUE_KEY, resolveNlConfig, type NlConfig } from '../nl/provider.ts';
+import { DESIGN_VALUE_KEY, resolveDesignConfig, type DesignConfig } from '../skills/build/design/config.ts';
 import { DEFAULT_HOST, DEFAULT_METRICS_INTERVAL_S, DEFAULT_NUDGE_INTERVAL_S, DEFAULT_PORT, DEFAULT_VERSION } from './defaults.ts';
 import { supportedVersions } from '../connection/protocol.ts';
 import { SHIMS } from '../world/version-shims/index.ts';
@@ -101,6 +102,7 @@ export interface Settings {
   updateCheckHours: number;
   taskConfig: Record<string, unknown>;
   nl: NlConfig; // the `nl` block with defaults (natural-language front end)
+  design: DesignConfig; // the `design` block with defaults (`!design`, decision 0170)
   panel: PanelSettings; // LAN control panel (docs/panel.md)
 }
 
@@ -263,6 +265,7 @@ export function resolveSettings(cli: CliValues, cfg: BotConfig, env: ResolveEnv)
     updateCheckHours: seconds(cli['update-check-hours'], '--update-check-hours', true) ?? cfg.updateCheckHours ?? (target.kind === 'realm' ? 24 : 0),
     taskConfig: cfg.tasks?.[task] ?? {},
     nl: (cli[NL_VALUE_KEY] = resolveNlConfig(cfg.nl)), // also handed to the task through its CLI values (ctx.values.$nl)
+    design: (cli[DESIGN_VALUE_KEY] = resolveDesignConfig(cfg.design)), // `!design` (ctx.values.$design; decision 0170)
     panel: { host: cfg.panel?.host ?? '127.0.0.1', port: cfg.panel?.port, token: panelToken(env.panelToken) ?? cfg.panel?.token },
   };
 }

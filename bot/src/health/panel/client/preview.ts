@@ -76,6 +76,8 @@ function ownersOnly(w: string, a: readonly string[]): boolean {
       return f === 'devices' || f === 'revoke';
     case 'mending':
       return f === 'slot';
+    case 'design': // decision 0170
+      return !(a.length === 1 && ['list', 'cost', 'presets'].includes(f.toLowerCase()));
     default:
       return false;
   }
@@ -100,7 +102,7 @@ export function allowed(role: Role, cmd: string): boolean {
 /** The preview's line when the role does not reach the command. */
 export function refusedLine(role: Role): string {
   return role === 'member'
-    ? 'A member may not change the settings, the roles or the brake, nor use !run, !test, !quit or the world commands (!fill, !empty, !clone, !structure, !undo): the owner can.'
+    ? 'A member may not change the settings, the roles or the brake, nor use !run, !test, !quit, !design (but its list, cost and presets) or the world commands (!fill, !empty, !clone, !structure, !undo): the owner can.'
     : 'Only the bot\'s owners and members may send commands: ask the owner to add you to the members.';
 }
 

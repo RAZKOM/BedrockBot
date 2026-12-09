@@ -26,7 +26,7 @@ anywhere in the repository names a heading that is not there.
 - [farming.md](farming.md): `!farm`: harvest, replant, bone meal, new fields
 - [food.md](food.md): hunting, cooking and the food chore
 - [crafting.md](crafting.md): `!craft`, `!compact` and compaction when a chest is full
-- [build.md](build.md): `!build`: boxes, walls, floors, pillars and structure files from the bot's own blocks
+- [build.md](build.md): `!build`: boxes, walls, floors, pillars and structure files from the bot's own blocks; `!design`: a build designed by Claude for a place, its site work and the presets that ship with the bot
 - [operator.md](operator.md): `!fill`, `!empty`, `!clone`, `!structure`, `!undo`: the owner's box changes at once with the game's commands on a world where the bot is op'd, shown first and undone
 - [enchanting-brewing.md](enchanting-brewing.md): `!enchant` at an enchanting table, `!brew` at a brewing stand
 - [trading.md](trading.md): `!trades`, `!trade`: what the villagers trade, remembered; buying and selling for emeralds; villagers never hit
@@ -78,6 +78,7 @@ while the bot harvests and replants a field: [map-farm.webp](media/map-farm.webp
 - [dev/farming.md](dev/farming.md): the field, its route, planting and new fields
 - [dev/food.md](dev/food.md): hunting, cooking, fuel and the food chore
 - [dev/home.md](dev/home.md): home logistics: the chest memory, unloading, boxing, supply and the trip home
+- [dev/design.md](dev/design.md): `!design`: the call, the prompt, the site slice, the two-part answer, the checks, the design file, the presets
 - [dev/operator.md](dev/operator.md): operator mode: the commands sent, the parts, the preview's count and checks, the job and the undo book
 - [dev/enchanting-brewing.md](dev/enchanting-brewing.md): the enchanting table and the brewing stand on the wire: the offers, the choice, the power, the steps, the fuel
 - [dev/trading.md](dev/trading.md): villager trading: the trade window's packets, the book, the choice of offer and the job
@@ -318,4 +319,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0167](decisions/0167-a-build-never-loses-what-it-carries.md): A build never loses what it carries
 - [0168](decisions/0168-no-takeoff-a-knock-kills.md): No takeoff that a knock kills, and no walk home from a far respawn
 - [0169](decisions/0169-walkways.md): Walkways: the build's own blocks at height as stands
+- [0170](decisions/0170-designs-from-claude.md): Designs from Claude: `!design`, the two-part design and the presets
 <!-- decisions:end -->

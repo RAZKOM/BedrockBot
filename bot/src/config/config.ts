@@ -17,6 +17,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { NlConfigSchema } from '../nl/provider.ts';
+import { DesignConfigSchema } from '../skills/build/design/config.ts';
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const port = z.number().int().min(1).max(65535);
@@ -94,6 +95,7 @@ export const ConfigSchema = z
     settings: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).optional(),
     nl: NlConfigSchema.optional(), // { provider: 'ollama' | 'anthropic' | 'none', url, model, timeoutMs, maxTokens } (docs/natural-language.md)
     panel: PanelConfigSchema.optional(), // LAN control panel { host, port, token } (docs/panel.md)
+    design: DesignConfigSchema.optional(), // `!design` { model, effort, timeoutMs, maxTokens, monthlyUsd } (docs/build.md "Design", decision 0170)
   })
   .strict();
 

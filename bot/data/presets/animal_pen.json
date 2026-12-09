@@ -1,0 +1,86 @@
+{
+ "format": "bedrockbot-preset",
+ "version": 1,
+ "name": "animal_pen",
+ "about": "a 9 x 9 oak-fenced animal pen with a gate and torch-topped posts, and a roofed stable open to the pen in one corner with a chest and log bales",
+ "ground": "level",
+ "size": [9, 5, 9],
+ "door": {
+  "at": [4, 1, 0],
+  "out": "north"
+ },
+ "bill": {
+  "oak_fence": 28,
+  "spruce_slab": 25,
+  "spruce_planks": 20,
+  "oak_log": 18,
+  "oak_planks": 18,
+  "torch": 6,
+  "glass": 3,
+  "fence_gate": 1,
+  "chest": 1
+ },
+ "layers": [
+  [".........", ".........", ".........", ".........", ".........", "sssss....", "sssss....", "sssss....", "sssss...."],
+  ["ffffGffff", "f.......f", "f.......f", "f.......f", "f.......f", "L...L...f", "p...p...f", "pcHHp...f", "LpppLffff"],
+  ["f..f.f..f", ".........", ".........", ".........", ".........", "L...L....", "g...g....", "p..Hp....", "LpgpL...f"],
+  ["t..t.t..t", ".........", ".........", ".........", ".........", "LBBBL....", "pw..p....", "p...p....", "LpppL...t"],
+  [".........", ".........", ".........", ".........", "SSSSS....", "SSSSS....", "SSSSS....", "SSSSS....", "SSSSS...."]
+ ],
+ "legend": {
+  "s": "spruce_planks",
+  "f": "oak_fence",
+  "G": {
+   "name": "fence_gate",
+   "states": {
+    "minecraft:cardinal_direction": "north",
+    "open_bit": 0,
+    "in_wall_bit": 0
+   }
+  },
+  "L": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "y"
+   }
+  },
+  "B": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "x"
+   }
+  },
+  "H": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "x"
+   }
+  },
+  "p": "oak_planks",
+  "g": "glass",
+  "c": {
+   "name": "chest",
+   "states": {
+    "minecraft:cardinal_direction": "north"
+   }
+  },
+  "t": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "top"
+   }
+  },
+  "w": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "west"
+   }
+  },
+  "S": {
+   "name": "spruce_slab",
+   "states": {
+    "minecraft:vertical_half": "bottom"
+   }
+  }
+ }
+}

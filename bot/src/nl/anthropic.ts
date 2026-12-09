@@ -150,6 +150,8 @@ export interface ResponseContext {
   /** The retry-after header (seconds), if any. */
   retryAfter?: string | null | undefined;
   key?: string | undefined;
+  /** The config block whose model and limits the lines name (default `nl`; `!design` says `design`). */
+  setting?: string | undefined;
 }
 
 /** The error line for an HTTP error status (a plain chat line: what went wrong and what to do). */
@@ -157,6 +159,7 @@ export function errorLine(body: unknown, c: ResponseContext): string {
   const err = typeof body === 'object' && body !== null ? (body as { error?: { type?: unknown; message?: unknown; details?: { error_code?: unknown } } }).error : undefined;
   const message = typeof err?.message === 'string' ? scrubKey(err.message, c.key).replace(/\s+/g, ' ').trim().slice(0, 120) : '';
   const code = typeof err?.details?.error_code === 'string' ? err.details.error_code : '';
+  const block = c.setting ?? 'nl';
   switch (c.status) {
     case 400:
       return `the Claude API refused the request${message ? `: ${message}` : ''}`;
@@ -165,9 +168,9 @@ export function errorLine(body: unknown, c: ResponseContext): string {
     case 402:
       return 'the Claude API refused the call over billing: check the plan and payment in the Claude Console';
     case 403:
-      return `the Claude API key may not use this: check the key's workspace in the Claude Console, or nl.model`;
+      return `the Claude API key may not use this: check the key's workspace in the Claude Console, or ${block}.model`;
     case 404:
-      return `the Claude API does not know the model "${c.model}": check nl.model in config.json`;
+      return `the Claude API does not know the model "${c.model}": check ${block}.model in config.json`;
     case 413:
       return 'the request is too large for the Claude API: try fewer words';
     case 429: {

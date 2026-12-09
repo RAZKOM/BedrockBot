@@ -1,0 +1,321 @@
+// The site a design is made for (docs/dev/design.md "The site", decision 0170): a slice of the world the bot has
+// loaded, sized by what the request implies, read once when `!design` is asked and said to the model as text.
+//
+// The slice's frame is the world's axes (x east, z south, y up) moved so that column 0, row 0 is its north-west corner
+// and y 0 is the site's feet level: a design's origin is given in it, and nothing is turned to the owner's view (the
+// owner's facing is said in words, so the model draws the front where the owner looks).
+//
+// Per column: the ground's height (the y of the first free cell over the top solid or liquid block) and that top
+// block. For a dig-out (`underground`, `cellar`, ...) every layer from `depth` under the lowest ground to the highest
+// ground, cell by cell: stone, dirt, ores, caves, water and lava. Blocks a player built (terrain/classify.ts
+// `protect`: crafted blocks, containers, beds) are `#` wherever they are, and a design never touches them.
+import type { BlockInfo } from '../../../world/types.ts';
+import { classify } from '../../terrain/classify.ts';
+import { REPLACEABLE } from '../../place/place.ts';
+import type { Cardinal } from '../states.ts';
+import type { Cell } from '../types.ts';
+
+export type SiteKind = 'surface' | 'dig' | 'span';
+
+/** What the request implies: the kind, the slice's side and how far it reaches up and down from the site. */
+export interface SitePlan {
+  kind: SiteKind;
+  /** Columns and rows of the square slice. */
+  side: number;
+  /** Cells under the lowest ground a dig-out may go (a surface build: how far down the ground is read). */
+  depth: number;
+  /** Cells over the site's feet a build may reach. */
+  up: number;
+}
+
+/** The slice's most (the brief's bound: about 48 x 48, 32 tall or deep). */
+export const SITE_MAX_SIDE = 48;
+export const SITE_MAX_TALL = 32;
+
+const DIG_RE = /\b(underground|under ?ground|below (the )?ground|cellar|basement|bunker|vault|dug[- ]?out|dig(s|ging)?|dug|cave|mine|tunnel|crypt|beneath|burrow|hobbit)\b/i;
+const SPAN_RE = /\b(bridge|across|span(ning)?|over (the|this|that) (gap|river|ravine|canyon|water|lake|valley|stream|chasm))\b/i;
+const LARGE_RE = /\b(large|big|huge|great|castle|mansion|tower|palace|temple|church|cathedral|keep|fort(ress)?|manor|hall|warehouse|barn)\b/i;
+const SMALL_RE = /\b(small|tiny|little|shed|hut|well|fountain|statue|bench|lamp|lamppost|kiosk|stall|shrine|pond|gazebo|outhouse|doghouse|mailbox|porch)\b/i;
+const DEEP_RE = /\b(deep|large|big|huge|two[- ]stor(e)?y|levels?|floors)\b/i;
+
+/** The slice a request implies (a dig-out, a span over a gap, a surface build small, plain or large). */
+export function sitePlanFor(words: string): SitePlan {
+  if (DIG_RE.test(words)) return { kind: 'dig', side: LARGE_RE.test(words) ? 32 : 24, depth: DEEP_RE.test(words) ? 24 : 16, up: 8 };
+  if (SPAN_RE.test(words)) return { kind: 'span', side: SITE_MAX_SIDE, depth: SITE_MAX_TALL, up: 16 };
+  if (LARGE_RE.test(words)) return { kind: 'surface', side: SITE_MAX_SIDE, depth: 12, up: SITE_MAX_TALL };
+  if (SMALL_RE.test(words)) return { kind: 'surface', side: 16, depth: 8, up: 16 };
+  return { kind: 'surface', side: 32, depth: 12, up: 24 };
+}
+
+/** Reads one cell of the world (undefined: not loaded). */
+export interface SiteReader {
+  blockAt(p: Cell): BlockInfo | undefined;
+}
+
+/** A cell as the design checks see it. */
+export interface SiteCell {
+  name: string;
+  /** Air or a plant a block goes into (place.ts REPLACEABLE, no liquid). */
+  free: boolean;
+  liquid: 'water' | 'lava' | undefined;
+  /** Has a collision box (a block that holds another up). */
+  solid: boolean;
+  /** Built by a player (classify.ts protect): never dug, never built over. */
+  built: boolean;
+  /** Falls when the block under it goes (sand, gravel, ...). */
+  gravity: boolean;
+}
+
+const AIR = new Set(['air', 'cave_air', 'void_air', 'structure_void', 'light_block']);
+
+/** A build reader's block as the terrain classes read it (a test world's has no state id). */
+export function asBlockInfo(b: { name: string; boxes: readonly (readonly number[])[]; hardness?: number | undefined; states?: Readonly<Record<string, unknown>> | undefined; stateId?: number | undefined }): BlockInfo {
+  return { name: b.name, stateId: typeof b.stateId === 'number' ? b.stateId : -1, states: b.states ?? {}, hardness: b.hardness ?? 0, solid: b.boxes.length > 0, boxes: b.boxes as BlockInfo['boxes'] };
+}
+
+export function siteCellOf(info: BlockInfo | undefined): SiteCell | undefined {
+  if (!info || info.name === 'unknown') return undefined;
+  const c = classify(info);
+  const free = !c.liquid && (AIR.has(info.name) || REPLACEABLE.has(info.name) || info.name.startsWith('light_block'));
+  return { name: info.name, free, liquid: c.liquid, solid: c.boxes.length > 0 && !c.liquid, built: c.protect, gravity: c.gravity };
+}
+
+export interface SiteSlice {
+  plan: SitePlan;
+  /** World cell of slice x 0, y 0, z 0 (the north-west corner at the site's feet level). */
+  origin: Cell;
+  side: number;
+  /** The site (the owner's feet, or the place named) in slice coordinates (y 0). */
+  site: { x: number; z: number };
+  facing: Cardinal;
+  /** Centred on a place named (`!design at ...`) rather than ahead of the owner. */
+  centred: boolean;
+  /** Per column [z * side + x]: the ground height (first free y over the top block), undefined when not loaded. */
+  ground: (number | undefined)[];
+  /** Per column: the top block (`built` when a player built it). */
+  top: (SiteCell | undefined)[];
+  /** The y range (relative) the slice reads: a design's cells must lie in it. */
+  low: number;
+  high: number;
+  /** A dig-out's layers (relative y) shown cell by cell. */
+  layers?: { from: number; to: number };
+  /** Columns not loaded. */
+  unknown: number;
+  read: (x: number, y: number, z: number) => SiteCell | undefined;
+}
+
+/** The slice coordinates of the site (the owner's feet two cells in from the edge behind them, or the centre). */
+export function siteSpot(side: number, facing: Cardinal, centred: boolean): { x: number; z: number } {
+  const mid = Math.floor(side / 2);
+  if (centred) return { x: mid, z: mid };
+  switch (facing) {
+    case 'south':
+      return { x: mid, z: 2 };
+    case 'north':
+      return { x: mid, z: side - 3 };
+    case 'east':
+      return { x: 2, z: mid };
+    case 'west':
+      return { x: side - 3, z: mid };
+  }
+}
+
+/** Read the slice round `feet` (a cell) for `plan`. Cells are read again later through `read` (the checks). */
+export function readSite(reader: SiteReader, feet: Cell, facing: Cardinal, plan: SitePlan, o: { centred?: boolean } = {}): SiteSlice {
+  const side = Math.min(SITE_MAX_SIDE, plan.side);
+  const centred = o.centred ?? false;
+  const site = siteSpot(side, facing, centred);
+  const origin = { x: feet.x - site.x, y: feet.y, z: feet.z - site.z };
+  const cache = new Map<string, SiteCell | undefined>();
+  const read = (x: number, y: number, z: number): SiteCell | undefined => {
+    const k = `${x},${y},${z}`;
+    if (cache.has(k)) return cache.get(k);
+    const c = siteCellOf(reader.blockAt({ x: origin.x + x, y: origin.y + y, z: origin.z + z }));
+    cache.set(k, c);
+    return c;
+  };
+  const scanHigh = plan.up;
+  const scanLow = -Math.max(plan.depth, 8);
+  const ground: (number | undefined)[] = [];
+  const top: (SiteCell | undefined)[] = [];
+  let unknown = 0;
+  for (let z = 0; z < side; z++) {
+    for (let x = 0; x < side; x++) {
+      let g: number | undefined;
+      let t: SiteCell | undefined;
+      let seen = false;
+      for (let y = scanHigh; y >= scanLow; y--) {
+        const c = read(x, y, z);
+        if (!c) continue;
+        seen = true;
+        if (c.free) continue;
+        g = y + 1;
+        t = c;
+        break;
+      }
+      if (!seen) unknown++;
+      // (a column open all the way down the scan: its ground is under it)
+      if (seen && g === undefined) g = scanLow;
+      ground.push(seen ? g : undefined);
+      top.push(t);
+    }
+  }
+  const known = ground.filter((g): g is number => g !== undefined);
+  const gMin = known.length ? Math.min(...known) : 0;
+  const gMax = known.length ? Math.max(...known) : 0;
+  let low = Math.max(-SITE_MAX_TALL, Math.min(gMin, 0) - plan.depth);
+  const high = Math.min(SITE_MAX_TALL, Math.max(gMax, 0) + plan.up);
+  let layers: SiteSlice['layers'];
+  if (plan.kind === 'dig') {
+    const to = Math.max(gMax, 0);
+    const from = Math.max(to - SITE_MAX_TALL + 1, Math.min(gMin, 0) - plan.depth);
+    layers = { from, to };
+    low = from;
+  }
+  return { plan, origin, side, site, facing, centred, ground, top, low, high, ...(layers ? { layers } : {}), unknown, read };
+}
+
+// ---- the text --------------------------------------------------------------------------------------------------
+
+/** Characters with a fixed meaning in the site's grids. */
+export const SITE_CHARS = { free: '.', water: '~', lava: '%', built: '#', unknown: '?' } as const;
+const POOL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@&*+=<>^';
+
+/** One character a block name, by how often it occurs (its first letter when free). */
+function legendOf(counts: Map<string, number>): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<string>(Object.values(SITE_CHARS));
+  for (const [name] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+    const first = name.replace(/^(deepslate_|cobbled_)/, '')[0] ?? 'x';
+    const pick = [first, first.toUpperCase(), ...POOL].find((c) => !used.has(c));
+    if (!pick) break;
+    used.add(pick);
+    out.set(name, pick);
+  }
+  return out;
+}
+
+function charOf(c: SiteCell | undefined, legend: Map<string, string>): string {
+  if (!c) return SITE_CHARS.unknown;
+  if (c.built) return SITE_CHARS.built;
+  if (c.liquid === 'water') return SITE_CHARS.water;
+  if (c.liquid === 'lava') return SITE_CHARS.lava;
+  if (c.free) return SITE_CHARS.free;
+  return legend.get(c.name) ?? '!';
+}
+
+const CARDINAL_AXIS: Record<Cardinal, string> = { south: '+z', north: '-z', east: '+x', west: '-x' };
+const LEFT_OF: Record<Cardinal, Cardinal> = { south: 'east', north: 'west', east: 'north', west: 'south' };
+const RIGHT_OF: Record<Cardinal, Cardinal> = { south: 'west', north: 'east', east: 'south', west: 'north' };
+
+/** The column header: the tens over the units. */
+function header(side: number, pad: string): string[] {
+  const tens = Array.from({ length: side }, (_, x) => (x % 10 === 0 ? String(Math.floor(x / 10) % 10) : ' ')).join('');
+  const units = Array.from({ length: side }, (_, x) => String(x % 10)).join('');
+  return [`${pad}${tens}`, `${pad}${units}`];
+}
+
+/** Cells a grid says by position at most when they differ from its most common one (else the grid in full). */
+const EXCEPTIONS_MAX = 40;
+
+/**
+ * A grid of rows (z) of characters (x), after `<all> `: `s` when every cell is one character, `s except c at 0,0
+ * 13,2; i at 4,6 (x,z)` when few differ, else (on lines of their own) the grid with its column header.
+ */
+function gridLines(rows: readonly string[], all: string): string[] {
+  const counts = new Map<string, number>();
+  for (const r of rows) for (const c of r) counts.set(c, (counts.get(c) ?? 0) + 1);
+  const common = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '?';
+  const odd = new Map<string, string[]>();
+  let n = 0;
+  rows.forEach((r, z) => {
+    [...r].forEach((c, x) => {
+      if (c === common) return;
+      n++;
+      odd.set(c, [...(odd.get(c) ?? []), `${x},${z}`]);
+    });
+  });
+  if (n === 0) return [`${all} ${common}`];
+  if (n <= EXCEPTIONS_MAX) return [`${all} ${common} except ${[...odd].map(([c, at]) => `${c} at ${at.join(' ')}`).join('; ')} (x,z)`];
+  const out = header(rows[0]?.length ?? 0, '      ');
+  // (the rows after a row that repeat it are said once)
+  for (let z = 0; z < rows.length; ) {
+    out.push(`z ${String(z).padStart(2)}: ${rows[z]}`);
+    let k = z + 1;
+    while (k < rows.length && rows[k] === rows[z]) k++;
+    if (k > z + 1) out.push(`z ${z + 1}${k - 1 > z + 1 ? `..${k - 1}` : ''}: same as z ${z}`);
+    z = k;
+  }
+  return out;
+}
+
+/** The slice as the model reads it: the frame, the owner, the ground heights, the top blocks, a dig-out's layers. */
+export function siteText(s: SiteSlice): string {
+  const n = s.side;
+  const lines: string[] = [];
+  lines.push(`SITE: a ${n} x ${n} slice of the world. Frame: x = column 0..${n - 1} (west to east), z = row 0..${n - 1} (north to south), y = height relative to the site's feet level (y 0). Every coordinate below and in your answer is in this frame.`);
+  const where = s.centred ? `The site (the place the owner named) is at x ${s.site.x}, z ${s.site.z}, y 0, in the middle of the slice. Put the build round it, its front (door, entrance, open side) facing ${s.facing} (${CARDINAL_AXIS[s.facing]}), unless the request says otherwise.` : `The owner stands at x ${s.site.x}, z ${s.site.z}, y 0, facing ${s.facing} (${CARDINAL_AXIS[s.facing]}): in front of them is ${s.facing}, their left ${LEFT_OF[s.facing]}, their right ${RIGHT_OF[s.facing]}. The slice reaches mostly in front of them; put the build in front of the owner, its front (door, entrance, open side) facing the owner, unless the request says otherwise.`;
+  lines.push(where);
+  lines.push(`The design's cells must lie in the slice: x and z 0..${n - 1}, y ${s.low}..${s.high}.`);
+  if (s.unknown) lines.push(`${s.unknown} columns are not loaded (?): keep the build off them.`);
+  // the ground heights
+  const known = s.ground.filter((g): g is number => g !== undefined);
+  lines.push('');
+  lines.push('GROUND HEIGHT per column: the y of the first free cell over the ground (flat ground at the owner\'s level is 0; a block placed on it is at y 0; -5 is a hole 5 deep). ? = not loaded.');
+  if (known.length === n * n && known.every((g) => g === known[0])) lines.push(`every column: ${known[0]}`);
+  else {
+    const w = Math.max(2, ...s.ground.map((g) => (g === undefined ? 1 : String(g).length))) + 1;
+    const rowText = (z: number): string => Array.from({ length: n }, (_, x) => {
+      const g = s.ground[z * n + x];
+      return (g === undefined ? '?' : String(g)).padStart(w);
+    }).join('');
+    lines.push(`x:   ${Array.from({ length: n }, (_, x) => String(x).padStart(w)).join('')}`);
+    // (the rows after a row that repeat it are said once)
+    for (let z = 0; z < n; ) {
+      const row = rowText(z);
+      lines.push(`z ${String(z).padStart(2)}:${row}`);
+      let k = z + 1;
+      while (k < n && rowText(k) === row) k++;
+      if (k > z + 1) lines.push(`z ${z + 1}${k - 1 > z + 1 ? `..${k - 1}` : ''}: same as z ${z}`);
+      z = k;
+    }
+  }
+  // the top blocks
+  const counts = new Map<string, number>();
+  const count = (c: SiteCell | undefined): void => {
+    if (c && !c.built && !c.liquid && !c.free) counts.set(c.name, (counts.get(c.name) ?? 0) + 1);
+  };
+  for (const c of s.top) count(c);
+  const layerRows: { y: number; rows: string[] }[] = [];
+  if (s.layers) for (let y = s.layers.to; y >= s.layers.from; y--) for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) count(s.read(x, y, z));
+  const legend = legendOf(counts);
+  lines.push('');
+  lines.push(`Legend for the grids below: ${SITE_CHARS.free} free (air or a plant), ${SITE_CHARS.water} water, ${SITE_CHARS.lava} lava, ${SITE_CHARS.built} built by a player (never dig, replace or build into it), ${SITE_CHARS.unknown} not loaded, ${[...legend].map(([name, ch]) => `${ch} ${name}`).join(', ')}.`);
+  lines.push('');
+  lines.push('TOP BLOCK per column (the block the ground height stands on; water or lava when the column ends in it):');
+  const topRows = Array.from({ length: n }, (_, z) => Array.from({ length: n }, (_, x) => charOf(s.top[z * n + x], legend)).join(''));
+  lines.push(...gridLines(topRows, 'every column:'));
+  if (s.layers) {
+    for (let y = s.layers.to; y >= s.layers.from; y--) {
+      const rows: string[] = [];
+      for (let z = 0; z < n; z++) rows.push(Array.from({ length: n }, (_, x) => charOf(s.read(x, y, z), legend)).join(''));
+      layerRows.push({ y, rows });
+    }
+    lines.push('');
+    lines.push(`UNDERGROUND, layer by layer from y ${s.layers.to} down to y ${s.layers.from} (rows z 0..${n - 1} top to bottom, columns x 0..${n - 1} left to right):`);
+    let prev: string[] | undefined;
+    let prevY = 0;
+    for (const l of layerRows) {
+      if (prev?.join('') === l.rows.join('')) {
+        lines.push(`y ${l.y}: same as y ${prevY}`);
+        continue;
+      }
+      const g = gridLines(l.rows, 'all');
+      if (g.length === 1) lines.push(`y ${l.y}: ${g[0]}`);
+      else lines.push(`y ${l.y}:`, ...g);
+      prev = l.rows;
+      prevY = l.y;
+    }
+  }
+  return lines.join('\n');
+}

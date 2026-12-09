@@ -1,0 +1,316 @@
+// One design call to the Claude API (docs/dev/design.md "The call", decision 0170): a streamed POST to the Messages
+// endpoint with Node's own fetch (no SDK, decision 0020), the key, the version header and the error lines of
+// nl/anthropic.ts.
+//
+//   headers  x-api-key, anthropic-version, content-type, anthropic-beta: server-side-fallback-2026-07-01
+//   request  { model, max_tokens, stream: true, output_config: { effort }, fallbacks: 'default',
+//              system: [ { type: 'text', text: <rules, schema, examples>, cache_control: ephemeral } ],
+//              messages: [ { role: 'user', content: [ { text: <materials>, cache_control: ephemeral }, { text: <site, request> } ] },
+//                          (a repair round: the answer back as the assistant's text, the checks' errors as the user's) ] }
+//   stream   message_start (model, usage), content_block_start (text | thinking | fallback), content_block_delta
+//            (text_delta: the answer), message_delta (stop_reason, stop_details, usage with iterations), message_stop,
+//            error (a failure mid-stream), ping
+//
+// No `thinking` field, no temperature / top_p / top_k and no assistant prefill: the model refuses them. A refusal
+// (`stop_reason: refusal`) is an answer, not an error: its category is said; the server-side fallback runs the
+// request on another model first and `usage.iterations` says when one did. The cost is the usage priced from PRICES
+// (each iteration at its own model's prices when the usage itemises them).
+import { silentLogger, type Logger } from '../../../log.ts';
+import { ANTHROPIC_MESSAGES_URL, ANTHROPIC_VERSION, errorLine, scrubKey, type ResponseContext } from '../../../nl/anthropic.ts';
+
+/** The beta that lets a refused request run on a fallback model, server-side (`fallbacks: 'default'`). */
+export const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+
+/** US dollars per million tokens. */
+export interface Price {
+  input: number;
+  output: number;
+  cacheRead: number;
+  /** A 5-minute cache write (1.25 x input). */
+  cacheWrite: number;
+}
+
+/**
+ * The prices of the design model and of the models a fallback may run (the Claude API's price list, 2026-12). A model
+ * not listed is priced as the design model (the dearest) and the cost said as an estimate.
+ */
+export const PRICES: Readonly<Record<string, Price>> = {
+  'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+};
+const DEAREST = PRICES['claude-fable-5-2']!;
+
+export interface Tokens {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export const NO_TOKENS: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+export function addTokens(a: Tokens, b: Tokens): Tokens {
+  return { input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite };
+}
+
+/** The price of `t` on `model` (an unknown model: the design model's prices, `estimated`). */
+export function costOf(t: Tokens, model: string): { usd: number; estimated: boolean } {
+  const p = PRICES[model];
+  const q = p ?? DEAREST;
+  return { usd: (t.input * q.input + t.output * q.output + t.cacheRead * q.cacheRead + t.cacheWrite * q.cacheWrite) / 1e6, estimated: !p };
+}
+
+/** `$0.42`, `$0.004`: two digits past the point, three under a cent. */
+export function usdText(usd: number): string {
+  return usd > 0 && usd < 0.01 ? `$${usd.toFixed(3)}` : `$${usd.toFixed(2)}`;
+}
+
+export class DesignApiError extends Error {
+  /** What the call cost before it failed (input billed on a stream cut mid-way), when known. */
+  readonly usd: number;
+  constructor(message: string, usd = 0) {
+    super(message);
+    this.name = 'DesignApiError';
+    this.usd = usd;
+  }
+}
+
+export interface ApiMessage {
+  role: 'user' | 'assistant';
+  content: string | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }[];
+}
+
+export interface DesignRequest {
+  model: string;
+  effort: string;
+  maxTokens: number;
+  timeoutMs: number;
+  /** The fixed, cached system block. */
+  system: string;
+  messages: ApiMessage[];
+}
+
+export interface DesignCall {
+  /** The answer's text (every text block, a fallback's continuation after the declined part). */
+  text: string;
+  /** end_turn, max_tokens, refusal, ... */
+  stop: string;
+  /** stop_details.category of a refusal (null: none given). */
+  refusal?: { category: string | null };
+  /** The model that answered (message_start). */
+  model: string;
+  /** The fallback model that served the answer, when one did. */
+  fallback?: string;
+  tokens: Tokens;
+  usd: number;
+  estimated: boolean;
+  ms: number;
+}
+
+/** The request body (no thinking, no sampling, no prefill: the model's rules). */
+export function designBody(r: DesignRequest): Record<string, unknown> {
+  return {
+    model: r.model,
+    max_tokens: r.maxTokens,
+    stream: true,
+    output_config: { effort: r.effort },
+    fallbacks: 'default',
+    system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }],
+    messages: r.messages,
+  };
+}
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+function tokensOf(u: Record<string, unknown> | undefined): Partial<Tokens> {
+  if (!u) return {};
+  const out: Partial<Tokens> = {};
+  if ('input_tokens' in u) out.input = num(u.input_tokens);
+  if ('output_tokens' in u) out.output = num(u.output_tokens);
+  if ('cache_read_input_tokens' in u) out.cacheRead = num(u.cache_read_input_tokens);
+  if ('cache_creation_input_tokens' in u) out.cacheWrite = num(u.cache_creation_input_tokens);
+  return out;
+}
+
+/** The parsed events of an SSE text (`event:` and `data:` lines, blank-line separated). */
+export function* sseEvents(text: string): Generator<{ event: string; data: string }> {
+  for (const chunk of text.split(/\r?\n\r?\n/)) {
+    let event = 'message';
+    const data: string[] = [];
+    for (const line of chunk.split(/\r?\n/)) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+    }
+    if (data.length) yield { event, data: data.join('\n') };
+  }
+}
+
+/**
+ * The state a stream builds up event by event (pure: the tests feed recorded streams through it). `end()` gives the
+ * call's result or throws its error.
+ */
+export class StreamState {
+  text = '';
+  stop = '';
+  category: string | null | undefined;
+  model = '';
+  fallbackTo: string | undefined;
+  tokens: Tokens = { ...NO_TOKENS };
+  iterations: { type: string; model?: string; tokens: Tokens }[] | undefined;
+  error: string | undefined;
+  private blocks = new Map<number, string>();
+
+  feed(event: string, data: string): void {
+    let d: Record<string, unknown>;
+    try {
+      d = JSON.parse(data) as Record<string, unknown>;
+    } catch {
+      return; // (a keep-alive or a line this reader does not know)
+    }
+    const type = typeof d.type === 'string' ? d.type : event;
+    switch (type) {
+      case 'message_start': {
+        const m = d.message as { model?: unknown; usage?: Record<string, unknown> } | undefined;
+        if (typeof m?.model === 'string') this.model = m.model;
+        this.tokens = { ...this.tokens, ...tokensOf(m?.usage) };
+        return;
+      }
+      case 'content_block_start': {
+        const b = d.content_block as { type?: unknown; to?: { model?: unknown } } | undefined;
+        const kind = typeof b?.type === 'string' ? b.type : '';
+        this.blocks.set(num(d.index), kind);
+        if (kind === 'fallback' && typeof b?.to?.model === 'string') this.fallbackTo = b.to.model;
+        return;
+      }
+      case 'content_block_delta': {
+        const delta = d.delta as { type?: unknown; text?: unknown } | undefined;
+        if (delta?.type === 'text_delta' && typeof delta.text === 'string') this.text += delta.text;
+        return;
+      }
+      case 'message_delta': {
+        const delta = d.delta as { stop_reason?: unknown; stop_details?: { category?: unknown } | null } | undefined;
+        if (typeof delta?.stop_reason === 'string') this.stop = delta.stop_reason;
+        if (delta?.stop_details && typeof delta.stop_details === 'object') this.category = typeof delta.stop_details.category === 'string' ? delta.stop_details.category : null;
+        const u = d.usage as Record<string, unknown> | undefined;
+        this.tokens = { ...this.tokens, ...tokensOf(u) };
+        if (Array.isArray(u?.iterations)) {
+          this.iterations = (u.iterations as Record<string, unknown>[]).map((it) => ({ type: typeof it.type === 'string' ? it.type : 'message', ...(typeof it.model === 'string' ? { model: it.model } : {}), tokens: { ...NO_TOKENS, ...tokensOf(it) } }));
+        }
+        return;
+      }
+      case 'error': {
+        const e = d.error as { type?: unknown; message?: unknown } | undefined;
+        this.error = `${typeof e?.type === 'string' ? e.type : 'error'}${typeof e?.message === 'string' ? `: ${e.message}` : ''}`;
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /** The served-by model when a fallback ran (a fallback_message iteration, else a fallback block). */
+  fallback(): string | undefined {
+    const it = this.iterations?.find((i) => i.type === 'fallback_message');
+    if (it) return it.model ?? this.model;
+    return this.fallbackTo;
+  }
+
+  /** The cost: each iteration at its own model's prices when the usage itemises them, else the top-level usage. */
+  cost(requested: string): { usd: number; estimated: boolean } {
+    if (this.iterations?.length) {
+      let usd = 0;
+      let estimated = false;
+      for (const it of this.iterations) {
+        const c = costOf(it.tokens, it.model ?? (it.type === 'fallback_message' ? this.model || requested : requested));
+        usd += c.usd;
+        estimated ||= c.estimated;
+      }
+      return { usd, estimated };
+    }
+    return costOf(this.tokens, this.model || requested);
+  }
+}
+
+export interface CallOptions {
+  key: string;
+  keySource: 'env' | 'file';
+  fetch?: typeof fetch;
+  log?: Logger;
+  now?: () => number;
+}
+
+const TIMEOUT_NAMES = new Set(['TimeoutError', 'AbortError']);
+
+/** One streamed design call: the answer, its stop and its cost; a DesignApiError (a plain chat line) for anything else. */
+export async function callDesign(r: DesignRequest, o: CallOptions): Promise<DesignCall> {
+  const f = o.fetch ?? fetch;
+  const log = o.log ?? silentLogger;
+  const now = o.now ?? Date.now;
+  const t0 = now();
+  const secs = Math.round(r.timeoutMs / 1000);
+  const signal = AbortSignal.timeout(r.timeoutMs);
+  let res: Response;
+  try {
+    res = await f(ANTHROPIC_MESSAGES_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': o.key, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-beta': FALLBACK_BETA },
+      body: JSON.stringify(designBody(r)),
+      signal,
+    });
+  } catch (e) {
+    if (e instanceof Error && TIMEOUT_NAMES.has(e.name)) throw new DesignApiError(`the Claude API did not answer within ${secs} s: try again, or raise design.timeoutMs`);
+    const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : e instanceof Error ? e.message : String(e);
+    throw new DesignApiError(`cannot reach the Claude API (${scrubKey(cause, o.key).slice(0, 80)}): check this machine's internet connection`);
+  }
+  if (!res.ok) {
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      body = undefined;
+    }
+    const ctx: ResponseContext = { status: res.status, model: r.model, maxTokens: r.maxTokens, keySource: o.keySource, retryAfter: res.headers.get('retry-after'), key: o.key, setting: 'design' };
+    const line = errorLine(body, ctx);
+    log.warn(`design: ${r.model}: HTTP ${res.status}: ${scrubKey(line, o.key)}`);
+    throw new DesignApiError(line);
+  }
+  const st = new StreamState();
+  try {
+    if (!res.body) throw new DesignApiError('the Claude API answered with no stream: try again');
+    const decoder = new TextDecoder();
+    let buf = '';
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      buf += decoder.decode(chunk, { stream: true });
+      const cut = buf.lastIndexOf('\n\n');
+      if (cut < 0) continue;
+      for (const ev of sseEvents(buf.slice(0, cut))) st.feed(ev.event, ev.data);
+      buf = buf.slice(cut + 2);
+    }
+    buf += decoder.decode();
+    for (const ev of sseEvents(buf)) st.feed(ev.event, ev.data);
+  } catch (e) {
+    const spent = st.cost(r.model).usd;
+    if (e instanceof DesignApiError) throw new DesignApiError(e.message, spent);
+    if (e instanceof Error && TIMEOUT_NAMES.has(e.name)) throw new DesignApiError(`the Claude API did not finish the design within ${secs} s: try again, or raise design.timeoutMs`, spent);
+    throw new DesignApiError(`the answer stream broke off (${scrubKey(e instanceof Error ? e.message : String(e), o.key).slice(0, 80)}): try again`, spent);
+  }
+  const c = st.cost(r.model);
+  const ms = now() - t0;
+  log.info(`design: ${st.model || r.model} usage: input ${st.tokens.input}, cache read ${st.tokens.cacheRead}, cache write ${st.tokens.cacheWrite}, output ${st.tokens.output}, stop ${st.stop || 'none'}${st.fallback() ? `, served by ${st.fallback()}` : ''}, $${c.usd.toFixed(4)} (${ms} ms)`);
+  if (st.error) throw new DesignApiError(`the Claude API stopped the answer (${scrubKey(st.error, o.key).slice(0, 100)}): try again in a minute`, c.usd);
+  if (!st.stop) throw new DesignApiError('the answer stream ended before the answer did: try again', c.usd);
+  const fb = st.fallback();
+  return {
+    text: st.text,
+    stop: st.stop,
+    ...(st.stop === 'refusal' ? { refusal: { category: st.category ?? null } } : {}),
+    model: st.model || r.model,
+    ...(fb ? { fallback: fb } : {}),
+    tokens: st.tokens,
+    usd: c.usd,
+    estimated: c.estimated,
+    ms,
+  };
+}

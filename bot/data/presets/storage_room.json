@@ -1,0 +1,90 @@
+{
+ "format": "bedrockbot-preset",
+ "version": 1,
+ "name": "storage_room",
+ "about": "a 9 x 7 stone brick storage room: 24 chests two high along three walls, a crafting table, a furnace, torches, high windows and a slab roof",
+ "ground": "level",
+ "size": [9, 5, 7],
+ "door": {
+  "at": [4, 1, 0],
+  "out": "north"
+ },
+ "bill": {
+  "cobblestone_slab": 63,
+  "stone_bricks": 59,
+  "oak_planks": 35,
+  "cobblestone": 28,
+  "chest": 24,
+  "oak_log": 18,
+  "glass": 11,
+  "torch": 2,
+  "wooden_door": 1,
+  "crafting_table": 1,
+  "furnace": 1
+ },
+ "layers": [
+  ["ccccccccc", "cpppppppc", "cpppppppc", "cpppppppc", "cpppppppc", "cpppppppc", "ccccccccc"],
+  ["LsssDsssL", "sE.....Ws", "sE.....Ws", "sE.....Ws", "sE.....Ws", "sLNNkNNLs", "LsssssssL"],
+  ["Lsgs.sgsL", "sE.t.t.Ws", "sE.....Ws", "sE.....Ws", "sE.....Ws", "sLNNfNNLs", "LsssssssL"],
+  ["LsssssssL", "s.......s", "g.......g", "g.......g", "g.......g", "sL.....Ls", "LssgggssL"],
+  ["rrrrrrrrr", "rrrrrrrrr", "rrrrrrrrr", "rrrrrrrrr", "rrrrrrrrr", "rrrrrrrrr", "rrrrrrrrr"]
+ ],
+ "legend": {
+  "c": "cobblestone",
+  "p": "oak_planks",
+  "s": "stone_bricks",
+  "g": "glass",
+  "L": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "y"
+   }
+  },
+  "D": {
+   "name": "wooden_door",
+   "states": {
+    "minecraft:cardinal_direction": "west",
+    "door_hinge_bit": 0,
+    "open_bit": 0,
+    "upper_block_bit": 0
+   }
+  },
+  "E": {
+   "name": "chest",
+   "states": {
+    "minecraft:cardinal_direction": "east"
+   }
+  },
+  "W": {
+   "name": "chest",
+   "states": {
+    "minecraft:cardinal_direction": "west"
+   }
+  },
+  "N": {
+   "name": "chest",
+   "states": {
+    "minecraft:cardinal_direction": "north"
+   }
+  },
+  "k": "crafting_table",
+  "f": {
+   "name": "furnace",
+   "states": {
+    "minecraft:cardinal_direction": "north"
+   }
+  },
+  "t": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "north"
+   }
+  },
+  "r": {
+   "name": "cobblestone_slab",
+   "states": {
+    "minecraft:vertical_half": "bottom"
+   }
+  }
+ }
+}

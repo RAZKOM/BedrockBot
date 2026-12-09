@@ -1,0 +1,119 @@
+{
+ "scene": "gap-bridge",
+ "words": "design a bridge across this gap using only the block types in your inventory",
+ "effort": "high",
+ "presets": [
+  "animal_pen",
+  "bridge_segment",
+  "farm_shed",
+  "large_house",
+  "starter_house",
+  "storage_room",
+  "underground_house",
+  "watch_tower"
+ ],
+ "kind": "ok",
+ "calls": 1,
+ "usd": 0.0897,
+ "seconds": 21,
+ "name": "ravine_plank_bridge",
+ "about": "a 5-wide, 9-long bridge over the gap: oak plank deck edged in stone bricks, oak fence rails, cobblestone posts with torches, cobble approaches",
+ "size": {
+  "x": 11,
+  "y": 3,
+  "z": 5
+ },
+ "at": {
+  "x": 105,
+  "y": 63,
+  "z": 198
+ },
+ "blocks": 73,
+ "siteBlocks": 18,
+ "digs": 18,
+ "need": {
+  "stone_bricks": 18,
+  "oak_planks": 27,
+  "cobblestone": 24,
+  "oak_fence": 16,
+  "torch": 6
+ },
+ "repairs": 0,
+ "notes": [],
+ "answer": {
+  "name": "ravine_plank_bridge",
+  "about": "a 5-wide, 9-long bridge over the gap: oak plank deck edged in stone bricks, oak fence rails, cobblestone posts with torches, cobble approaches",
+  "structure": {
+   "layers": [
+    [
+     ".sssssssss.",
+     ".ppppppppp.",
+     ".ppppppppp.",
+     ".ppppppppp.",
+     ".sssssssss."
+    ],
+    [
+     "cffffcffffc",
+     "...........",
+     "...........",
+     "...........",
+     "cffffcffffc"
+    ],
+    [
+     "t....t....t",
+     "...........",
+     "...........",
+     "...........",
+     "t....t....t"
+    ]
+   ],
+   "legend": {
+    "s": "stone_bricks",
+    "p": "oak_planks",
+    "c": "cobblestone",
+    "f": "oak_fence",
+    "t": {
+     "name": "torch",
+     "states": {
+      "torch_facing_direction": "top"
+     }
+    }
+   }
+  },
+  "origin": [
+   5,
+   -1,
+   22
+  ],
+  "rotation": 0,
+  "site": {
+   "set": [
+    {
+     "box": [
+      3,
+      -1,
+      23,
+      5,
+      -1,
+      25
+     ],
+     "block": "cobblestone"
+    },
+    {
+     "box": [
+      15,
+      -1,
+      23,
+      17,
+      -1,
+      25
+     ],
+     "block": "cobblestone"
+    }
+   ]
+  }
+ },
+ "rounds": [
+  "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-fable-5-2\",\"id\":\"msg_011ChrdM4A19Ws9ZrkcL4Jmy\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":717,\"cache_creation_input_tokens\":98,\"cache_read_input_tokens\":6541,\"cache_creation\":{\"ephemeral_5m_input_tokens\":98,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":8,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}              }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}              }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0     }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"```json\\n{\\\"name\\\":\\\"ravine_plank_bridge\\\",\\\"about\\\":\\\"a 5-wide, 9-long bridge over the gap: oak plank deck edged in stone bricks, oak fence rails, cobblestone posts with torches, cobble approaches\\\",\\\"structure\\\":{\\\"layers\\\":[[\\\".sssssssss.\\\",\\\".ppppppppp.\\\",\\\".ppppppppp.\\\",\\\".ppppppppp.\\\",\\\".sssssssss.\\\"],[\\\"cffffcffffc\\\",\\\"...........\\\",\\\"...........\\\",\\\"...........\\\",\\\"cffffcffffc\\\"],[\\\"t....t....t\\\",\\\"...........\\\",\\\"...........\\\",\\\"...........\\\",\\\"t....t....t\\\"]],\\\"legend\\\":{\\\"s\\\":\\\"stone_bricks\\\",\\\"p\\\":\\\"oak_planks\\\",\\\"c\\\":\\\"cobblestone\\\",\\\"f\\\":\\\"oak_fence\\\",\\\"t\\\":{\\\"name\\\":\\\"torch\\\",\\\"states\\\":{\\\"torch_facing_direction\\\":\\\"top\\\"}}}},\\\"origin\\\":[5,-1,22],\\\"rotation\\\":0,\\\"site\\\":{\\\"set\\\":[{\\\"box\\\":[3,-1,23,5,-1,25],\\\"block\\\":\\\"cobblestone\\\"},{\\\"box\\\":[15,-1,23,17,-1,25],\\\"block\\\":\\\"cobblestone\\\"}]}}\\n```\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1  }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":717,\"cache_creation_input_tokens\":98,\"cache_read_input_tokens\":6541,\"output_tokens\":2042,\"output_tokens_details\":{\"thinking_tokens\":1690},\"iterations\":[{\"input_tokens\":717,\"output_tokens\":2042,\"cache_read_input_tokens\":6541,\"cache_creation_input_tokens\":98,\"cache_creation\":{\"ephemeral_5m_input_tokens\":98,\"ephemeral_1h_input_tokens\":0},\"type\":\"message\",\"model\":null}]} }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"             }\n\n"
+ ]
+}

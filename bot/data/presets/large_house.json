@@ -1,0 +1,139 @@
+{
+ "format": "bedrockbot-preset",
+ "version": 1,
+ "name": "large_house",
+ "about": "an 11 x 9 two-storey house: a stone brick base, oak plank walls, log corners and beams, a staircase inside, pane windows all round, torches on both floors, a stone gable roof",
+ "ground": "level",
+ "size": [11, 13, 9],
+ "door": {
+  "at": [5, 1, 0],
+  "out": "north"
+ },
+ "bill": {
+  "oak_planks": 297,
+  "stone_stairs": 88,
+  "stone_bricks": 71,
+  "oak_log": 56,
+  "glass_pane": 31,
+  "cobblestone_slab": 11,
+  "torch": 8,
+  "oak_fence": 5,
+  "oak_stairs": 4,
+  "chest": 2,
+  "wooden_door": 1,
+  "crafting_table": 1,
+  "furnace": 1
+ },
+ "layers": [
+  ["sssssssssss", "sppppppppps", "sppppppppps", "sppppppppps", "sppppppppps", "sppppppppps", "sppppppppps", "sppppppppps", "sssssssssss"],
+  ["sssssDsssss", "sc.......fs", "s.........s", "s.........s", "s.........s", "s.........s", "s.........s", "s..uppp..hs", "sssssssssss"],
+  ["Lpggp.pggpL", "p.........p", "p.........p", "g.........g", "g.........g", "g.........g", "p.........p", "p...upp...p", "LpggpppggpL"],
+  ["LpppppppppL", "p....3....p", "p.........p", "p.........p", "p1.......2p", "p.........p", "p.........p", "p....up.4.p", "LpppppppppL"],
+  ["LXXXXXXXXXL", "ZpppppppppZ", "ZpppppppppZ", "ZpppppppppZ", "ZpppppppppZ", "ZpppppppppZ", "ZpppppppppZ", "Zpp...upppZ", "LXXXXXXXXXL"],
+  ["LpppppppppL", "p........hp", "p.........p", "p.........p", "p.........p", "p.........p", "p.FFFF....p", "p.F.......p", "LpppppppppL"],
+  ["LpggpgpggpL", "p.........p", "p.........p", "g.........g", "g.........g", "g.........g", "p.........p", "p.........p", "LpggpppggpL"],
+  ["LpppppppppL", "p....3....p", "p.........p", "p.........p", "p1.......2p", "p.........p", "p.........p", "p.......4.p", "LpppppppppL"],
+  ["aaaaaaaaaaa", "p.........p", "p.........p", "p.........p", "p.........p", "p.........p", "p.........p", "p.........p", "bbbbbbbbbbb"],
+  ["...........", "aaaaaaaaaaa", "p.........p", "p.........p", "g.........g", "p.........p", "p.........p", "bbbbbbbbbbb", "..........."],
+  ["...........", "...........", "aaaaaaaaaaa", "p.........p", "p.........p", "p.........p", "bbbbbbbbbbb", "...........", "..........."],
+  ["...........", "...........", "...........", "aaaaaaaaaaa", "ppppppppppp", "bbbbbbbbbbb", "...........", "...........", "..........."],
+  ["...........", "...........", "...........", "...........", "eeeeeeeeeee", "...........", "...........", "...........", "..........."]
+ ],
+ "legend": {
+  "1": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "west"
+   }
+  },
+  "2": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "east"
+   }
+  },
+  "3": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "north"
+   }
+  },
+  "4": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "south"
+   }
+  },
+  "s": "stone_bricks",
+  "p": "oak_planks",
+  "L": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "y"
+   }
+  },
+  "X": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "x"
+   }
+  },
+  "Z": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "z"
+   }
+  },
+  "g": "glass_pane",
+  "D": {
+   "name": "wooden_door",
+   "states": {
+    "minecraft:cardinal_direction": "west",
+    "door_hinge_bit": 0,
+    "open_bit": 0,
+    "upper_block_bit": 0
+   }
+  },
+  "c": "crafting_table",
+  "f": {
+   "name": "furnace",
+   "states": {
+    "minecraft:cardinal_direction": "west"
+   }
+  },
+  "h": {
+   "name": "chest",
+   "states": {
+    "minecraft:cardinal_direction": "west"
+   }
+  },
+  "u": {
+   "name": "oak_stairs",
+   "states": {
+    "weirdo_direction": 0,
+    "upside_down_bit": 0
+   }
+  },
+  "F": "oak_fence",
+  "a": {
+   "name": "stone_stairs",
+   "states": {
+    "weirdo_direction": 2,
+    "upside_down_bit": 0
+   }
+  },
+  "b": {
+   "name": "stone_stairs",
+   "states": {
+    "weirdo_direction": 3,
+    "upside_down_bit": 0
+   }
+  },
+  "e": {
+   "name": "cobblestone_slab",
+   "states": {
+    "minecraft:vertical_half": "bottom"
+   }
+  }
+ }
+}
