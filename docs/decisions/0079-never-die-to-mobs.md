@@ -486,7 +486,44 @@ The dodge on built ground (`gaunt-dodge`, bare, `mobDodge` on), an arrow's push 
     would justify `sealIn` on: idle nights with no blade, at least 10 a side, deaths on the off side and none on the on
     side, no death in a shell, and the same on real ground (a shell on a slope, among trees, at a cave mouth). On the
     flat gauntlet the first part holds (15 nights a side: 5 deaths off, 0 on; "Measured: Track M12"); real ground has
-    not been run, so it stays the owner's choice.
+    not been run, so it stays the owner's choice. (Track M13: the shell no longer stays shut until day; decision 76.)
+
+## Addendum: Track M13 (2026-12-09)
+
+The owner on decision 74: hiding in a shell is welcome as a way to heal the bot knows by itself, but a bot whose mobs a
+player came and killed must not wait in there until morning. The shell, the night shell included, opened by a rule of
+health and the clock (`SEAL_LEAVE_HEALTH` 20, `SEAL_MAX_MS` 5 min, the bare night's `NIGHT_SEAL_MAX_MS` until day);
+on bds-gaunt a bare bot walled in at night was still in 125 s after a player came and the last mob was gone, at full
+health (`gaunt-mobs` MOBS_RESCUE, "Measured: Track M13"). Decisions 75 to 78; docs/dev/pve.md "The seal-in".
+
+75. **The shell is a technique the bot chooses** (`shellFirst` in tasks/pve.ts, a case of `critical`), with `sealIn` on
+    and the shell possible where the body stands, any time of day, with or without a blade: besides a run that failed
+    and the critical health (as before), before any run where a run is the worse move: no blade with an archer or a
+    witch in sight within 16 and a hit in the last 3 s, at night at any health (decision 74) and by day under
+    `FLY_SHOOTER_HEALTH` 14 (where the elytra flee takes shooters on too); and no sprint left (food 6 or under) below
+    `fleeHealth` with a melee mob within 6 (decision 17: three zombies kept 2 to 3 blocks behind a bot at food 6). The
+    elytra flee still comes first where it can go, and a dodge asks as a run does (before, nothing sealed while dodging).
+76. **It opens as soon as the threat is gone** (`shellExit`): with no hostile in the shell's watch for 2 s
+    (`shellWatch`: a live hostile within 16 level and 8 up or down; one that hurts from afar or targets the bot within
+    24): at once with a player within 16 (the rescue), else at the carry-on mark (`fleeHealth` + `FLEE_RECOVER`, 14 by
+    default: the flight's own recovery mark), else at once when nothing would heal it in there (no food and the food
+    under 18). With a hostile in the watch it never leaves below the mark; at the mark after `SHELL_HOLD_MAX_MS` (10 min)
+    the side away from it opens. Never by the clock alone: `NIGHT_SEAL_MAX_MS`, the night's "until day",
+    `SEAL_LEAVE_HEALTH` and `SEAL_MAX_MS` are gone (decision 74's night shell now opens by the watch; a witch within 24
+    still keeps it shut, the case that made decision 74 hold it). Why 14 and not 20: a shell is a place to heal from
+    critical to able to run or fight again, which is what the flight's recovery asks; and on a rescue the player is there.
+77. **Out, the shell is taken down and its blocks picked up**: the cells the shell placed that still hold a shell block,
+    nearest first, each dug only with a carried tool that harvests it (`requireHarvest`: cobblestone with no pickaxe
+    stays; a fist takes 10 s a block for nothing), stopped as soon as a hostile is in the watch, then the drops within 3
+    (the shell's kinds only). The doorway is dug whatever the tool. One line going in, one coming out (quiet, the
+    `danger` topic): why, how long, the health before and after, the blocks picked up or left; `!status` says what it
+    waits for. With hostiles still near after 10 min the rest stays up.
+78. **A shell that did not go up is none**: a dig-in whose digging stopped is tried once more (as an open surface shell
+    is), then the episode ends and the other floors act (before, the bot stood in the open, `sealed`, and was shot dead:
+    the `stone` kit in `seal-5` 3 of 3 before; after, the first try failed in both shells, once a dig's timeout under
+    hits, once a body pushed off its cell, and the second went up both times, 0 deaths). While the shell's blocks are
+    placed or dug the reflex strikes with the hand as it is (no swap to the blade mid-dig: the timeout before came 0.4 s
+    into the first dig of a bot with a stone sword next to a witch; the swap is one cause, not the only one).
 
 ## Measured: early-game kits
 
@@ -1393,3 +1430,70 @@ a witch's poison caught a bot that was running with the witch out of sight: `bar
 - **A witch out of sight**: her poison still runs after the bot has run out of her sight; the bare night then does not
   seal (no shooter in sight). A shell at the first potion seen, while she is still in sight, would.
 - No run on the Realm.
+
+## Measured: Track M13
+
+bds-gaunt (BDS 1.26.60, normal difficulty), decisions 75 to 78, `sealIn` on. **The rescue** (`gaunt-mobs` MOBS_RESCUE:
+15 s after the shell is up the cell's mobs are removed (`/kill`), killed by two iron golems summoned 3 blocks off the
+shell, or removed with a second player brought 4 blocks off it; out = the episode leaves `sealed`, the doorway dug).
+Before: the base source; after: decisions 75 to 78. Kits: `blocks` (32 cobblestone, bread, no tool, no blade), `pick`
+(the same and a stone pickaxe), `stone` (stone sword and tools, no blocks: the dig-in).
+
+Four zombies (`zombie-4`, midnight, the bot set to health 7 and food 6), seconds from the last mob gone to out, and
+the health out:
+
+| kit | /kill | golem | player | health out | blocks left in the world |
+|---|---|---|---|---|---|
+| `blocks`, before | 62.0 | 46.9 | 60.7 | 20, 20, 20 | 8 each |
+| `blocks`, after | 38.0 | 22.5 | 23.1 | 19, 20, 16 | 8 each (no pickaxe) |
+| `pick`, after | 20.0 | 15.4 | 4.2 | 14, 14, 10 | not read (the run ended at the doorway; in `seal-5` none, 10 of 10 picked up twice) |
+| `stone` (dug in), before | 42.9 | 38.2 | 41.6 | 20, 20, 20 | none (a hole 3 deep) |
+| `stone` (dug in), after | 17.6 | 11.8 | 2.6 | 14, 14, 10 | none (a hole 3 deep) |
+
+Before, every shell opened at full health whatever happened round it (about 58 s in); after, at 14 (about 33 s in) or at
+once with a player there. The `blocks` kit's doorway is 2 cobblestone dug by hand, about 20 s of each of its numbers.
+In all 15 runs the shell went up within 3 s, 0 damage inside, 0 deaths.
+
+Four skeletons and a witch at midnight (`seal-5`, full health):
+
+| kit | before | after |
+|---|---|---|
+| `blocks` | 2 shells of 3 (the third ran with no hit); in at 150 s, 82 s after a golem and 125 s after a player had cleared them, at 20 health | 1 shell of 3 (two ran); out 22.5 s after the golem (the doorway by hand) at 20 |
+| `pick` | (not run) | 2 shells of 3 (one ran); out 4.3 s after `/kill`, 4.4 s after the player, all 10 blocks picked up |
+| `stone` | 3 deaths of 3 (`dig-in: timeout`, then shot in the open) | 0 deaths; 2 shells of 3 (the first dig-in failed both times, the second went up at 2 health; out at 14, 70 s and 34 s after the mobs, healing from 1); the third ran, lowest 1 (a witch's poison) |
+
+**Idle nights** (`gaunt-mobs` MOBS_NIGHT as in "Measured: Track M12": natural spawns and the clock from dusk to dawn, no
+blade, `bare` and `armour`; `sealIn` off on even nights, on on odd ones), after decisions 75 to 78:
+
+| | nights | deaths | damage a night | lowest | walled in | shut in |
+|---|---|---|---|---|---|---|
+| bare, `sealIn` off | 3 | 1 (an enderman) | 16.0 | 2 | - | - |
+| bare, `sealIn` on | 3 | 0 | 3.0 | 15 | 1 (shot at night with no sword, at 16) | 318 s, to the night's end |
+| armour, `sealIn` off | 3 | 1 (a witch) | 14.4 | 0 | - | - |
+| armour, `sealIn` on | 3 | 0 | 4.0 | 13.4 | 1 (the same, at 19.5) | 471 s, to the night's end |
+
+Both night shells held to the end of the night because the watch never cleared for 2 s (zombies 3 and 5 blocks off when
+they went up, the night's spawns after): the threat was still there, so the shell stayed shut, as decision 76 asks;
+Track M12's shells were shut until day whatever was round them (253 s on its bare night). With the rescue cells above
+that is the difference: the clock no longer keeps a bot in, the mobs do. Over Track M12's nights and these: `sealIn` on
+0 deaths in 21 nights, off 7 in 21.
+
+**The live kit**: `test/e2e/pve-combat.test.ts` on bds-pve 13 of 13 after (`sealIn` off, its default).
+
+**On by default?** The flat numbers favour `sealIn` on: 0 deaths in 21 nights with it against 7 without, the `stone` kit
+under four skeletons and a witch 0 deaths of 3 against 3 of 3, and out 2.6 to 4.4 s after a rescue with a player
+there. It stays off: it places and digs blocks in the world, and decision 74's bar (the same on real ground: a slope,
+trees, a cave mouth, sand or gravel under a dig-in) has not been run. The proposal: on once a run of the night and the
+`seal-5` and `zombie-4` cells on real ground shows no death in a shell; the owner's choice.
+
+## Open points: Track M13
+
+- **A shell of cobblestone with no pickaxe** opens by hand: about 10 s a block, 20 s for the doorway, with the mobs
+  gone; its other 8 blocks stay in the world (dug only with a tool that harvests them). Dirt, where the bot carries
+  both, would open in a moment; the block choice does not look at the tools carried.
+- **The watch is distance only**: any hostile within 16 (24 for one that shoots or hunts the bot) keeps the shell shut,
+  one that cannot reach the bot too (behind a wall, across water). At the carry-on mark the 10-minute hold bounds it.
+- **The first dig-in under fire** still failed in both stone-kit shells (a dig's timeout under hits, a body pushed off
+  its cell); the second try went up both times, at 2 health. A dig-in that keeps digging from where the body is would
+  be sooner.
+- **No run on real ground** (a slope, trees, a cave mouth) and none on the Realm.

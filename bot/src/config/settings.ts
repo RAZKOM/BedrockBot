@@ -201,7 +201,7 @@ export const SETTING_DEFS = {
   // never die to common mobs (docs/pve.md, decision 0079)
   mobReflex: { kind: 'boolean', default: true, description: 'strike hostiles in reach under every activity, without stopping the work (never players, pets, villagers, golems)' },
   fleeFly: { kind: 'boolean', default: false, description: 'the elytra flee: in danger from mobs under open sky, take off (jump, wings, a rocket) and land on safe ground far from them, home when that is near; needs the elytra and 3 rockets at hand' },
-  sealIn: { kind: 'boolean', default: false, description: 'last floor against mobs: no way away, wall itself in with throwaway blocks and eat there' },
+  sealIn: { kind: 'boolean', default: false, description: 'wall itself in to heal when that is its best way to stay alive; out once the mobs are gone' },
   mobDodge: { kind: 'boolean', default: false, description: 'with no sword or axe, run across an archer or witch line of fire instead of away from it (hand-steered, safe cells only)' },
   smeltShell: { kind: 'boolean', default: false, description: 'a smelt past dusk with no shelter or home within 16: wait walled in by the furnace, out at the end (by night at dawn)' }, // docs/dev/early-game.md "The furnace wait", decision 0100
   nightShell: { kind: 'boolean', default: false, description: 'at night in a shelter under the open sky: wall itself in with throwaway blocks (10 on open ground), dig one side open at dawn' }, // docs/early-game.md, decision 0098

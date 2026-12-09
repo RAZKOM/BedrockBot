@@ -41,7 +41,7 @@ import * as targeting from '../skills/combat/targeting.ts'; // reachability-awar
 import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
 import { dodgeStep, POTION_STEP_TICKS, potionSideStep, safeHeading, type DodgeShooter } from '../skills/combat/dodge.ts'; // across the line of fire
-import { canSealHere, seal, sealCells, openSide, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
+import { canSealHere, seal, sealCells, sealItems, openSide, SEAL_BLOCKS, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
 import { clickableName } from '../skills/place/place.ts'; // the seal's faces
 import { FollowController, type FollowLoop, type FollowTarget } from '../skills/follow/follow.ts';
 import type { Goal, NavGoal } from '../skills/nav/goals.ts';
@@ -71,6 +71,7 @@ import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripC
 import { PlayerLocator } from './process/locator.ts';
 import { plural } from '../chat/style.ts';
 import { tripOwn } from '../chat/trip-stop.ts';
+import { durationText } from '../events/registry.ts'; // Track M13: the shell's lines
 import { isNight } from './night.ts'; // Track M12: the bare night's shell
 
 export interface GuardSettings {
@@ -113,7 +114,8 @@ export interface PveSkills extends CombatMover {
   collect(radius: number, timeoutTicks: number, opts?: { filter?: (item: ItemStack) => boolean }): Promise<unknown>; // the filter (the junk stays on the ground)
   /** the seal-in floor places and digs (BotSkills has both). */
   place?(p: Vec3, opts?: { item?: string | string[]; look?: boolean; jump?: boolean; timeoutTicks?: number }): Promise<{ ok: boolean; reason?: string }>;
-  dig?(p: Vec3): Promise<{ ok: boolean; reason?: string }>;
+  /** (`requireHarvest`: Track M13's take-down: no block broken that drops nothing with the tools carried) */
+  dig?(p: Vec3, opts?: { requireHarvest?: boolean }): Promise<{ ok: boolean; reason?: string }>;
 }
 
 export interface PveDeps {
@@ -257,15 +259,42 @@ export const FLY_FIRST_HEALTH = 6;
 export const FLIGHT_STRIKE_REACH = 5.5;
 /** with no blade and the elytra flee able, a shooter in sight within FLEE_SCAN starts it below this health (as WITCH_FLEE_HEALTH for the flight on foot). */
 export const FLY_SHOOTER_HEALTH = 14;
-/** Sealed in: open up again once the health is back to this and no mob is within 16 or it is day (at most after SEAL_MAX_MS). */
-export const SEAL_LEAVE_HEALTH = 20;
-const SEAL_MAX_MS = 300_000;
 /**
- * Track M12 (decision 0079 addendum): a shell put up for the bare night (`bareNight`) stays shut until day, at most this
- * long (a night, dusk to dawn, is 11 000 ticks, about 9 min). The shell is what keeps a witch from throwing (she throws
- * only at what she sees); opened at full health with no mob within 16, the bot meets her again.
+ * Track M13 (decision 0079 addendum, docs/dev/pve.md "The seal-in"): the shell's watch, the hostiles that keep it shut.
+ * A live hostile within SHELL_WATCH (level) of the feet and SHELL_WATCH_DY up or down, and an archer, a witch or any
+ * hostile that targets the bot within SHELL_WATCH_SHOOTER: what can reach the body once it is out (a melee mob walks up,
+ * an archer shoots from 15, a witch walks in and throws; on bds-gaunt a shell opened with no mob within 16 met the witch
+ * again, Track M12). Nothing else keeps it shut: not the night, not the clock.
  */
-export const NIGHT_SEAL_MAX_MS = 600_000;
+export const SHELL_WATCH = 16;
+export const SHELL_WATCH_SHOOTER = 24;
+export const SHELL_WATCH_DY = 8;
+/** the watch has been clear this long (ms) before the shell opens (a mob a moment out of the server's list is not gone). */
+export const SHELL_CLEAR_MS = 2000;
+/** a player this near (level) with the watch clear: out at once, whatever the health (the rescue). */
+export const SHELL_PLAYER_NEAR = 16;
+/**
+ * with a hostile still in the watch the shell holds at most this long (ms), then opens once the health is at the carry-on
+ * mark (fleeHealth + FLEE_RECOVER); below the mark it never opens while one is in the watch.
+ */
+export const SHELL_HOLD_MAX_MS = 600_000;
+/** a shell found open in the watch (a blast, a cell that came open) with a hit in the last 1.5 s is built again this often at most. */
+export const SHELL_REPAIRS = 2;
+/** the shell's blocks are picked up within this of the feet once it is taken down, for at most this many ticks. */
+const SHELL_PICKUP_R = 3;
+const SHELL_PICKUP_TICKS = 100;
+/** a health for a player's line: `7`, `7.5`. */
+function hpText(h: number): string {
+  return String(Math.round(h * 2) / 2);
+}
+/** the shell's blocks in the line out: what came back, what stands and why. */
+function shellBlocksText(got: number, left: number, stopped: string | undefined): string {
+  const why = stopped ?? 'no tool of mine digs them up';
+  if (!left) return got ? `; picked up ${plural(got, 'block')}` : '';
+  return got ? `; picked up ${plural(got, 'block')}, left ${left} standing (${why})` : `; left its ${plural(left, 'block')} standing (${why})`;
+}
+/** with the food at this or under the body cannot sprint (the input loop's rule): melee mobs keep up with a run. */
+export const SPRINT_LOST_FOOD = 6;
 /** A potion's level motion within this angle's cosine of the line to the bot is coming at it (about 50 degrees: she aims where the bot was). */
 const POTION_AIM_COS = 0.65;
 /** Builds of a surface shell before the bot settles in it as it is (the second from where the body is then). */
@@ -653,7 +682,7 @@ export const FLEE_LEG_BAND = 3;
 
 export type FleeLeg = 'away' | 'home' | 'far';
 export interface FleeLegInput {
-  phase: FleeLeg | 'seal' | 'sealed' | 'dodge';
+  phase: FleeLeg | 'seal' | 'sealed' | 'unseal' | 'dodge';
   /** A shelter or home to go to. */
   dest: boolean;
   /** The nearest threat (blocks, level; Infinity with none). */
@@ -738,6 +767,24 @@ export function pveFloor(i: FloorInput): Floor {
   return 'defend';
 }
 
+/**
+ * Track M13: why the shell opens now (undefined: it stays shut). `player`: the watch clear and a player near (the rescue);
+ * `clear`: the watch clear and the health at the carry-on mark; `noheal`: the watch clear and nothing would bring the
+ * health back in there (no food to eat and the food under 18, so no regeneration); `held`: hostiles still in the watch
+ * after SHELL_HOLD_MAX_MS with the health at the mark. Never below the mark while a hostile is in the watch, and never by
+ * the clock alone (not "until day").
+ */
+export type ShellExit = 'player' | 'clear' | 'noheal' | 'held';
+export function shellExit(i: { clearMs: number | undefined; heldMs: number; health: number; mark: number; player: boolean; canHeal: boolean }): ShellExit | undefined {
+  if (i.clearMs !== undefined) {
+    if (i.clearMs < SHELL_CLEAR_MS) return undefined;
+    if (i.player) return 'player';
+    if (i.health >= i.mark) return 'clear';
+    return i.canHeal ? undefined : 'noheal';
+  }
+  return i.heldMs >= SHELL_HOLD_MAX_MS && i.health >= i.mark ? 'held' : undefined;
+}
+
 /** what an elytra flee came to, as the guard reads it (skills/fly/flee.ts FleeFlight). */
 export interface FleeFlightResult {
   /** The body stands on ground again after a flight. */
@@ -780,6 +827,11 @@ export class PveController {
   readonly stats = { fights: 0, kills: 0, flees: 0, guardTriggers: 0 };
   /** The survival kit (eat, equip) for flee eating and trip readiness; wired by chat/commands-pve.ts. */
   kit: (() => TripKit | undefined) | undefined;
+  /**
+   * Track M13: one line to the players in the game (the shell's two lines: walled in, out again), wired by
+   * chat/commands-pve.ts at the quiet level; unset (the unit tests, a bare controller): the log only.
+   */
+  tell: ((line: string) => void) | undefined;
   /**
    * The stock steps of the trip readiness, in order (`addTripStock`): milk (chat/commands-milk.ts, decision 0096), the milk
    * buckets missing to `milkKeep` out of the carried boxes and (at home) the home chests; rockets (chat/commands-rockets.ts,
@@ -889,7 +941,7 @@ export class PveController {
       entities: () => world.entities,
       mobs: this.mobs,
       attack: (rid, o) => this.combat.attack(rid, o),
-      blade: () => this.rules.bladeStrike,
+      blade: () => this.rules.bladeStrike && !this.fleeProcess?.building, // Track M13: no swap to the blade while the shell's blocks are dug or placed
       // (under a flight only while the body comes down onto its landing: flightStrike; from farther there)
       enabled: () => this.settings.get('mobReflex') && !deps.inactive() && (this.processes.active?.name !== 'flight' || this.flightStrike?.() === true),
       reach: () => (this.processes.active?.name === 'flight' ? FLIGHT_STRIKE_REACH : REFLEX_REACH),
@@ -2530,22 +2582,104 @@ export class PveController {
     // blocks take about 2 s; round 2's seal-5 cell sealed at 7, 3 and 2 health and two of them died building it). Only
     // where the shell can go up (sealIn on), so the defaults (run) do not change.
     if (h <= FLOOR_CRITICAL_CROWD && hit && this.shootersWithin(me, 16) >= SEAL_CROWD && this.canSeal()) return true;
-    if (hit && this.bareNight(me)) return true; // Track M12: no blade at night, shot by what it cannot reach
+    if (this.shellFirst(me, hit)) return true; // Tracks M12, M13: walling in before a run has failed
     if (h > FLOOR_CRITICAL_HIT) return false;
     if (hit) return true; // still being hit at 8: two arrows from death, a dig-in takes about 3 s
     return h <= FLOOR_CRITICAL && this.meleeWithin(me, FLOOR_CRITICAL_RANGE);
   }
 
+  /** a hit taken within the last `ms`. */
+  hitWithin(ms: number): boolean {
+    const now = performance.now();
+    return this.recentHits.some((x) => now - x.at < ms);
+  }
+
   /**
-   * Track M12 (decision 0079 addendum, the bare night): night, no blade carried, an archer or a witch in sight within
-   * FLEE_SCAN and the shell possible (sealIn on). With a hit in the last 3 s it is critical at any health: the shell goes
-   * up while there is health to build it and stays until day (NIGHT_SEAL_MAX_MS). On bds-gaunt the bare night that died
-   * ran from one witch for 2 min (two legs given up after 60 s) and was killed by her potions at 12 to 6 health.
+   * Track M13 (decision 0079 addendum): the cases where the shell is the best move before a run has failed, with the
+   * shell possible where the body stands (sealIn on), in plain words; undefined: none.
+   *   - no blade, an archer or a witch in sight within FLEE_SCAN and a hit in the last 3 s: at night at any health
+   *     (Track M12, the bare night: a fist does not end what shoots it, a witch follows a run and throws across it, and
+   *     the run meets the night's other mobs), by day below FLY_SHOOTER_HEALTH (where the elytra flee takes shooters on
+   *     too: a run on foot is not enough there);
+   *   - no sprint left (food SPRINT_LOST_FOOD or under) below fleeHealth with a melee mob within DODGE_MELEE: the mobs
+   *     keep up with a run at a walk (decision 0079 decision 17: 3 zombies kept 2 to 3 blocks behind a bot at food 6).
+   * Any time of day, with or without a blade; the other critical cases (a hit at 8 or under, a melee mob at 4 or under,
+   * three shooters at 14) and a failed run ask for the shell as before.
    */
-  bareNight(me: Vec3): boolean {
-    if (!this.settings.get('sealIn') || this.hasBlade()) return false;
-    const tod = this.timeOfDay();
-    return tod !== undefined && isNight(tod) && this.shootersWithin(me, FLEE_SCAN) > 0 && this.canSeal();
+  shellFirst(me: Vec3, hit: boolean): string | undefined {
+    if (!this.settings.get('sealIn')) return undefined;
+    const h = this.health();
+    let why: string | undefined;
+    if (hit && !this.hasBlade() && this.shootersWithin(me, FLEE_SCAN) > 0) {
+      const tod = this.timeOfDay();
+      const night = tod !== undefined && isNight(tod);
+      if (night || h < FLY_SHOOTER_HEALTH) why = night ? 'shot at night with no sword' : 'shot with no sword';
+    }
+    if (!why && this.food() <= SPRINT_LOST_FOOD && this.low() && this.meleeWithin(me, DODGE_MELEE)) why = 'too hungry to outrun them';
+    return why !== undefined && this.canSeal() ? why : undefined;
+  }
+
+  /**
+   * Track M13: the hostiles that keep a shell shut (SHELL_WATCH), nearest first: within SHELL_WATCH level of the feet
+   * and SHELL_WATCH_DY up or down; what hurts from afar (archers, witches, blazes: RANGED_TYPES) and whatever targets
+   * the bot within SHELL_WATCH_SHOOTER.
+   */
+  shellWatch(me: Vec3): { e: EntityInfo; d: number }[] {
+    const out: { e: EntityInfo; d: number }[] = [];
+    for (const e of this.d.world.entities.values()) {
+      if (!this.isThreat(e)) continue;
+      const f = entityFeet(e);
+      if (Math.abs(f.y - me.y) > SHELL_WATCH_DY) continue;
+      const d = Math.hypot(f.x - me.x, f.z - me.z);
+      const t = bareType(e.type);
+      const far = RANGED_TYPES.has(t) || this.mobs.targetsUs(e.runtimeId);
+      if (d <= (far ? SHELL_WATCH_SHOOTER : SHELL_WATCH)) out.push({ e, d });
+    }
+    return out.sort((a, b) => a.d - b.d);
+  }
+
+  /**
+   * Track M13: why the shell goes up now, in plain words for the walled-in line (shellFirst's case, else the critical
+   * case that holds, else the run that failed).
+   */
+  shellWhy(me: Vec3): string {
+    const hit = this.hitWithin(3000);
+    const first = this.shellFirst(me, hit);
+    if (first) return first;
+    const h = this.health();
+    if (hit && h <= FLOOR_CRITICAL_CROWD && this.shootersWithin(me, 16) >= SEAL_CROWD) return 'shot at by too many';
+    if (hit && h <= FLOOR_CRITICAL_HIT) return 'still being hit at low health';
+    if (h <= FLOOR_CRITICAL && this.meleeWithin(me, FLOOR_CRITICAL_RANGE)) return 'a mob on me at low health';
+    return 'could not get away';
+  }
+
+  /**
+   * Track M13: the shell's blocks picked up after its take-down, within SHELL_PICKUP_R. Only the shell's own kinds: no
+   * junk comes with them, so this is no collect after a fight (collectAfterFight).
+   */
+  collectShell(): Promise<unknown> {
+    return this.mover.collect(SHELL_PICKUP_R, SHELL_PICKUP_TICKS, { filter: (it) => SEAL_BLOCKS.includes(it.name.replace(/^minecraft:/, '')) });
+  }
+
+  /** Track M13: a player (not the bot) within r (level) of `me`. */
+  playerNear(me: Vec3, r: number): boolean {
+    const self = this.d.world.self.runtimeId;
+    for (const e of this.d.world.entities.values()) {
+      if (e.runtimeId === self || !isPlayerEntity(e)) continue;
+      const f = entityFeet(e);
+      if (Math.hypot(f.x - me.x, f.z - me.z) <= r && Math.abs(f.y - me.y) <= SHELL_WATCH_DY) return true;
+    }
+    return false;
+  }
+
+  /** Track M13: the health to carry on at once the threat is gone (the flight's recovery mark, fleeHealth + FLEE_RECOVER). */
+  carryOnHealth(): number {
+    return Math.min(20, this.fleeHealth + FLEE_RECOVER);
+  }
+
+  /** Track M13: the health comes back by waiting: the food at 18 or more (regeneration), or something to eat. */
+  canHeal(): boolean {
+    return this.food() >= 18 || this.hasFood();
   }
 
   /**
@@ -2838,6 +2972,32 @@ export class PveController {
 
 // ---- processes ------------------------------------------------------------------------------------
 
+/** Track M13: a shell's own record (the walled-in line, the watch, the blocks to take down). */
+interface Shell {
+  /** why it walled in, in plain words, and the nearest hostile then (`a witch 9 blocks off`). */
+  why: string;
+  near: string;
+  /** the health when it walled in (when the shell was asked for, then when it was up). */
+  healthIn: number;
+  /** every cell the shell placed (the take-down digs these and nothing else). */
+  placed: Vec3[];
+  /** since when the watch has been clear (performance.now() ms). */
+  clearSince?: number;
+  /** builds again after a hit in an opened shell (SHELL_REPAIRS). */
+  repairs: number;
+  /** the walled-in line was said. */
+  said?: boolean;
+}
+
+const NOTHING_NEAR = 'nothing near';
+/** Track M13: `a witch 9 blocks off` (the nearest of the watch), or `nothing near`. */
+function nearText(w: readonly { e: EntityInfo; d: number }[]): string {
+  const n = w[0];
+  if (!n) return NOTHING_NEAR;
+  const t = bareType(n.e.type).replace(/_/g, ' ');
+  return `${/^[aeiou]/.test(t) ? 'an' : 'a'} ${t} ${plural(Math.max(1, Math.round(n.d)), 'block')} off${w.length > 1 ? ` and ${w.length - 1} more` : ''}`;
+}
+
 /**
  * Flee v2 (priority 100, docs/dev/pve.md "The flight on foot"). Every 5 ticks while active:
  *   away  runAway to FLEE_AWAY (12) from every threat within 24
@@ -2856,7 +3016,7 @@ class FleeProcess extends BaseProcess {
   readonly name = 'flee';
   readonly kind = 'auto' as const;
   protected override persistent = true;
-  private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; night?: boolean; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined } } | undefined;
+  private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'unseal' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; shell?: Shell; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined } } | undefined;
   private plan: { why: 'low' | 'creeper'; threat: EntityInfo; foot?: true } | undefined;
   private cooldownUntil = 0;
   /** The last flight ended cornered (no way away): the cooldown then holds even for a hard trigger. */
@@ -3033,7 +3193,10 @@ class FleeProcess extends BaseProcess {
       this.holdAutoEat();
       // a threat in reach: sprint away by hand at once (planning takes a moment; a zombie hits every second)
       if (mode !== 'seal' && c.threatsNear(me, 4).length > 0) this.panic = 10;
-      if (mode === 'seal') c.log.warn(`floor: seal in (health ${c.health().toFixed(1)}, ${bareType(plan.threat.type)} at ${dist(entityFeet(plan.threat), me).toFixed(1)})`);
+      if (mode === 'seal') {
+        this.shellFor(this.ep, me);
+        c.log.warn(`floor: seal in (health ${c.health().toFixed(1)}, ${bareType(plan.threat.type)} at ${dist(entityFeet(plan.threat), me).toFixed(1)}; ${this.ep.shell!.why})`);
+      }
     } else if (resumed) {
       c.log.info(`flee: resuming (${this.ep.phase})`);
     }
@@ -3143,7 +3306,7 @@ class FleeProcess extends BaseProcess {
     if (!ep || t !== this.token || !this.controlled) return;
     const now = performance.now();
     const me = c.position();
-    if (ep.phase === 'seal' || ep.phase === 'sealed') {
+    if (ep.phase === 'seal' || ep.phase === 'sealed' || ep.phase === 'unseal') {
       this.sealStep(ep, t, now, me);
       return;
     }
@@ -3156,6 +3319,8 @@ class FleeProcess extends BaseProcess {
       }
       if (shooters.length > 0) {
         if (ep.dodge) ep.dodge.clearSince = undefined;
+        // Track M13: the dodge is a way to run too; when running is not working the shell is chosen here as well
+        if (c.critical(me) && this.floorFor(me, true) === 'seal') this.intoShell(ep, t, now, me, 'while dodging');
         return;
       }
       const melee = c.meleeWithin(me, DODGE_MELEE);
@@ -3195,14 +3360,7 @@ class FleeProcess extends BaseProcess {
         return;
       }
       if (f === 'seal') {
-        c.log.warn(`floor: seal in (health ${c.health().toFixed(1)} while running, ${c.bareNight(me) ? 'no blade at night with a shooter in sight' : `a melee mob within ${FLOOR_CRITICAL_RANGE}`})`);
-        c.floorUsed('seal');
-        if (this.walking && c.mover.nav.busy) c.mover.cancel();
-        this.walking = false;
-        this.panic = 0;
-        c.d.loop.release();
-        ep.phase = 'seal';
-        this.sealStep(ep, t, now, me);
+        this.intoShell(ep, t, now, me, 'while running');
         return;
       }
     }
@@ -3365,9 +3523,38 @@ class FleeProcess extends BaseProcess {
     });
   }
 
+  /** Track M13: the shell's blocks are being placed or dug (the reflex keeps the hand as it is meanwhile). */
+  get building(): boolean {
+    return this.sealing !== undefined;
+  }
+
+  /** Track M13: the episode's shell record, made the first time (why it walls in, the nearest hostile, the health then). */
+  private shellFor(ep: NonNullable<FleeProcess['ep']>, me: Vec3): Shell {
+    const c = this.c;
+    return (ep.shell ??= { why: c.shellWhy(me), near: nearText(c.shellWatch(me)), healthIn: c.health(), placed: [], repairs: 0 });
+  }
+
+  /** Track M13: into the shell from a run or a dodge (running is not working, or the shell is the better move). */
+  private intoShell(ep: NonNullable<FleeProcess['ep']>, t: number, now: number, me: Vec3, how: string): void {
+    const c = this.c;
+    const shell = this.shellFor(ep, me);
+    c.log.warn(`floor: seal in (health ${c.health().toFixed(1)} ${how}, ${shell.why})`);
+    c.floorUsed('seal');
+    if (this.walking && c.mover.nav.busy) c.mover.cancel();
+    this.walking = false;
+    this.panic = 0;
+    c.d.loop.release();
+    ep.dodge = undefined;
+    ep.phase = 'seal';
+    this.sealStep(ep, t, now, me);
+  }
+
   /**
-   * the seal-in. `seal`: place the shell (skills/survival/seal.ts), standing still; `sealed`: eat to full and
-   * wait until the health is back to SEAL_LEAVE_HEALTH (at most 5 min), then open the side away from the mobs and end.
+   * the seal-in (Track M13, docs/dev/pve.md "The seal-in"). `seal`: place the shell (skills/survival/seal.ts), standing
+   * still; `sealed`: eat and watch (shellWatch), built again after a hit through a cell that came open (SHELL_REPAIRS),
+   * opened once shellExit says so: the side away from the mobs (a dug-in shell through its roof); `unseal`: the rest of
+   * the shell dug (only blocks a carried tool harvests) and its blocks picked up while the watch stays clear, then one
+   * line: why it came out, how long it was in, the health before and after, the blocks picked up.
    */
   private sealStep(ep: NonNullable<FleeProcess['ep']>, t: number, now: number, me: Vec3): void {
     const c = this.c;
@@ -3379,7 +3566,7 @@ class FleeProcess extends BaseProcess {
         return;
       }
       this.sealAt = now;
-      ep.night ??= c.bareNight(me); // Track M12: shut until day
+      this.shellFor(ep, me);
       // stand still where the shell goes: no walk, no fight moving the body (a debug run on bds-gaunt dug the first two
       // cells of a dig-in and was 3 blocks off it for the third: guard's fight was still walking)
       if (c.mover.nav.busy) c.mover.cancel();
@@ -3393,18 +3580,32 @@ class FleeProcess extends BaseProcess {
         (r) => {
           this.sealing = undefined;
           if (t !== this.token || this.ep !== ep) return;
+          const shell = this.shellFor(ep, c.position());
+          shell.placed.push(...r.placed);
           const tries = (ep.seal?.tries ?? 0) + 1;
           ep.seal = { placed: (ep.seal?.placed ?? 0) + r.placed.length, open: r.open, reason: r.reason, tries, openCells: r.openCells };
-          // a surface shell left open (the body knocked off its cell, a cell that would not take a block)
+          // a shell left open (the body knocked off its cell, a cell that would not take a block, a dig-in that stopped)
           // is built again from where the body is, once; an open shell is no shelter from arrows
-          if (!r.ok && !r.dugIn && tries < SEAL_TRIES) {
+          if (!r.ok && tries < SEAL_TRIES) {
             c.log.warn(`floor: the shell is open (${r.open} cell(s)${r.reason ? `, ${r.reason}` : ''}), building it again`);
             return;
           }
+          // Track M13: a dig-in whose digging stopped is still no hole after that, no shelter: the episode ends and the other
+          // floors act (on bds-gaunt three stone-kit bots stood 6 to 9 s in a `sealed` dig-in whose first dig had timed out
+          // and died there to the arrows). A hole dug to its depth whose roof is open stays (a shot from straight over it only).
+          if (!r.ok && r.dugIn && r.reason) {
+            this.end(`the shell did not go up (${r.reason})`, 0);
+            return;
+          }
           ep.phase = 'sealed';
-          ep.sealedAt = performance.now();
+          ep.sealedAt ??= performance.now();
           ep.dugIn = r.dugIn;
           c.log.warn(`floor: sealed in (${r.placed.length} placed${r.open ? `, ${r.open} cell(s) open` : ''}${r.reason ? `, ${r.reason}` : ''}), health ${c.health().toFixed(1)}`);
+          if (!shell.said) {
+            shell.said = true;
+            shell.healthIn = c.health(); // (the health once it is up: a shell built under fire is entered lower)
+            c.tell?.(`walled myself in at health ${hpText(shell.healthIn)} of 20 (${shell.why}${shell.near === NOTHING_NEAR ? '' : `; ${shell.near}`}): I come out once they are gone`);
+          }
         },
         (e: unknown) => {
           this.sealing = undefined;
@@ -3414,6 +3615,8 @@ class FleeProcess extends BaseProcess {
       );
       return;
     }
+    if (this.sealing || ep.phase !== 'sealed') return;
+    const shell = this.shellFor(ep, me);
     // sealed: eat (whatever is near: the shell is between), stay still
     const kit = c.kit?.();
     if (kit && c.food() < 20 && !(kit as { busy?: boolean }).busy) {
@@ -3425,24 +3628,103 @@ class FleeProcess extends BaseProcess {
       });
     }
     const at = ep.sealedAt ?? now;
-    // out at full health once no mob is within 16 or it is day (the archers burn), else at SEAL_MAX_MS
-    const tod = c.timeOfDay();
-    const day = tod !== undefined && (tod < 12_500 || tod > 23_500);
-    const clear = c.threatsNear(me, 16).length === 0;
-    if (ep.night ? now - at < NIGHT_SEAL_MAX_MS && !day : now - at < SEAL_MAX_MS && (c.health() < SEAL_LEAVE_HEALTH || !(clear || day))) return;
-    if (this.sealing) return;
-    // a dug-in shell opens through its roof (the cell over the head); the walk out is the next goto's
-    const side = ep.dugIn ? [{ x: Math.floor(me.x), y: Math.floor(me.y + 1e-3) + 2, z: Math.floor(me.z) }] : openSide(me, c.threatsNear(me, 16));
+    const watch = c.shellWatch(me);
+    if (watch.length > 0) shell.clearSince = undefined;
+    else shell.clearSince ??= now;
     const deps = c.sealDeps();
-    c.log.info(`floor: opening the shell (health ${c.health().toFixed(1)}, after ${((now - at) / 1000).toFixed(0)} s)`);
+    // a hit through a cell that came open (a blast, a block a mob stood in) with a hostile in the watch: built again
+    if (deps && !ep.dugIn && watch.length > 0 && shell.repairs < SHELL_REPAIRS && c.hitWithin(1500) && sealCells(me, deps.solid).length > 0) {
+      shell.repairs++;
+      c.log.warn(`floor: hit in the shell (health ${c.health().toFixed(1)}, ${nearText(watch)}): building it again`);
+      if (ep.seal) ep.seal.tries = 0;
+      ep.phase = 'seal';
+      return;
+    }
+    const exit = shellExit({
+      clearMs: shell.clearSince === undefined ? undefined : now - shell.clearSince,
+      heldMs: now - at,
+      health: c.health(),
+      mark: c.carryOnHealth(),
+      player: watch.length === 0 && c.playerNear(me, SHELL_PLAYER_NEAR),
+      canHeal: c.canHeal(),
+    });
+    if (!exit) return;
+    // a dug-in shell opens through its roof (the cell over the head); the walk out is the next goto's
+    const side = ep.dugIn ? [{ x: Math.floor(me.x), y: Math.floor(me.y + 1e-3) + 2, z: Math.floor(me.z) }] : openSide(me, watch.map((w) => entityFeet(w.e)));
+    const healthIn = shell.healthIn;
+    const inS = (now - at) / 1000;
+    const why =
+      exit === 'player'
+        ? 'the mobs are gone and a player is here'
+        : exit === 'clear'
+          ? 'the mobs are gone'
+          : exit === 'noheal'
+            ? 'the mobs are gone (nothing left to eat, so no more healing in there)'
+            : `${nearText(watch)} still about after ${durationText(inS)}, with the health to carry on`;
+    c.log.info(`floor: opening the shell (${exit}, health ${c.health().toFixed(1)}, after ${inS.toFixed(0)} s${watch.length ? `, ${nearText(watch)}` : ''})`);
+    const before = sealItems(c.d.world.inventory.slots).total;
     this.sealing = (async () => {
       for (const p of side) {
         if (deps?.solid(p.x, p.y, p.z) === true) await deps.dig(p).catch(() => undefined);
       }
+      if (this.ep !== ep) return;
+      const healthOut = c.health();
+      // out: the take-down (the rest of the shell, while nothing is in the watch), then the line
+      ep.phase = 'unseal';
+      const down = exit === 'held' || !deps || ep.dugIn ? { left: 0, stopped: undefined } : await this.takeDown(ep, shell, deps, side);
+      const got = Math.max(0, sealItems(c.d.world.inventory.slots).total - before);
+      const blocks = ep.dugIn
+        ? ''
+        : exit === 'held'
+          ? '; the rest of the shell stays up'
+          : shellBlocksText(got, down.left, down.stopped);
+      c.log.info(`floor: out of the shell (${exit}): ${got} block(s) picked up, ${down.left} left${down.stopped ? ` (${down.stopped})` : ''}`);
+      c.tell?.(`out of my shell after ${durationText(inS)}: ${why}; health ${hpText(healthIn)} -> ${hpText(healthOut)} of 20${blocks}`);
     })().finally(() => {
       this.sealing = undefined;
       if (this.ep === ep) this.end('unsealed', 2000);
     });
+  }
+
+  /**
+   * Track M13: the shell's other blocks dug (the cells it placed that still hold a shell block, the column under the feet
+   * left alone), nearest first, each only with a carried tool that harvests it (`requireHarvest`: no stone broken by hand
+   * for nothing), stopped by a hostile in the watch (the shell stays round the body then); the drops picked up within
+   * SHELL_PICKUP_R.
+   */
+  private async takeDown(ep: NonNullable<FleeProcess['ep']>, shell: Shell, deps: SealDeps, opened: readonly Vec3[]): Promise<{ left: number; stopped: string | undefined }> {
+    const c = this.c;
+    const me = c.position();
+    const fx = Math.floor(me.x);
+    const fy = Math.floor(me.y + 1e-3);
+    const fz = Math.floor(me.z);
+    const key = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
+    const skip = new Set(opened.map(key));
+    const cells: Vec3[] = [];
+    for (const p of shell.placed) {
+      if (skip.has(key(p)) || (p.x === fx && p.z === fz && p.y < fy)) continue;
+      skip.add(key(p));
+      cells.push(p);
+    }
+    const far = (p: Vec3): number => Math.hypot(p.x + 0.5 - me.x, p.y - fy, p.z + 0.5 - me.z);
+    cells.sort((a, b) => far(a) - far(b));
+    const ours = (p: Vec3): boolean => deps.solid(p.x, p.y, p.z) === true && SEAL_BLOCKS.includes((deps.block?.(p.x, p.y, p.z) ?? '').replace(/^minecraft:/, ''));
+    let left = 0;
+    let dug = 0;
+    for (let i = 0; i < cells.length; i++) {
+      const p = cells[i]!;
+      if (this.ep !== ep) return { left: left + cells.slice(i).filter(ours).length, stopped: 'stopped' };
+      if (!ours(p)) continue;
+      const w = c.shellWatch(c.position());
+      if (w.length > 0) return { left: left + cells.slice(i).filter(ours).length, stopped: `${nearText(w)} came` };
+      const r = c.mover.dig ? await c.mover.dig(p, { requireHarvest: true }).catch(() => ({ ok: false })) : { ok: false };
+      if (r.ok) dug++;
+      else left++;
+    }
+    if (dug > 0 && this.ep === ep && c.shellWatch(c.position()).length === 0) {
+      await c.collectShell().catch(() => undefined);
+    }
+    return { left, stopped: undefined };
   }
 
   /** Eat below health 10 when every hostile is at least 8 blocks away (the kit's eat; one at a time). */
@@ -3524,7 +3806,14 @@ class FleeProcess extends BaseProcess {
     const ep = this.ep;
     if (!ep) return { line: 'flee: watching' };
     const left = this.controlled ? navRemaining(this.c.mover.nav, this.c.position()) : undefined;
-    if (ep.phase === 'seal' || ep.phase === 'sealed') return { line: ep.phase === 'seal' ? 'sealing in (mobs)' : 'sealed in, eating and waiting' };
+    if (ep.phase === 'seal') return { line: 'walling myself in (mobs)' };
+    if (ep.phase === 'unseal') return { line: 'taking my shell down' };
+    if (ep.phase === 'sealed') {
+      // Track M13: what it waits for in there, in plain words
+      const w = this.c.shellWatch(this.c.position());
+      const mark = this.c.carryOnHealth();
+      return { line: w.length ? `walled in, waiting for the mobs to go (${nearText(w)})` : this.c.health() < mark ? `walled in, healing to health ${mark} before I come out` : 'walled in, coming out' };
+    }
     const where = ep.phase === 'home' && ep.dest ? `to ${ep.dest.kind} ${ep.dest.to.x} ${ep.dest.to.y} ${ep.dest.to.z}` : ep.phase === 'far' ? `away (up to ${FLEE_FAR})` : `away (${FLEE_AWAY})`;
     return { line: `fleeing ${where}${left !== undefined && ep.phase === 'home' ? `, ${plural(Math.round(left), 'block')} left` : ''}`, etaS: ep.phase === 'home' ? etaFor(left, this.c.mover.nav.lastReport, true) : undefined };
   }

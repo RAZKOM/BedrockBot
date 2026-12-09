@@ -98,9 +98,20 @@ aside from a witch's thrown potion.
   at home when home is 48 to 400 blocks away and no mob stands in the way. It needs the elytra, 3 rockets in the inventory
   and open sky over it, in the overworld; under a roof or in a cave it cannot. With a sword or axe in the hotbar it flies
   only from 6 health down or when running has failed; without one it flies at the first sign of danger.
-- **Walling in** (`sealIn`, off): when it cannot get away, the bot builds a shell of 10 throwaway blocks around itself (or
-  digs 3 blocks down into dirt), eats, and opens the side away from the mobs at full health. At night with no sword or
-  axe, it walls in at the first hit from an archer or a witch and stays in until morning.
+- **Walling in** (`sealIn`, off): a way to heal that the bot picks by itself when it is the best way to stay alive and it
+  cannot fly off. It builds a shell of 10 throwaway blocks around itself (or digs 3 blocks down into dirt) when running
+  is not working (low health and still being hit, a mob on it), when it is too hungry to outrun the mobs (food 6 or less:
+  no sprint), or with no sword or axe when an archer or a witch hits it (at night at any health, by day under 14).
+  Inside it eats and heals, and it comes out as soon as the mobs are gone: no hostile within 16 blocks of it (an archer,
+  a witch or one hunting it within 24) and its health back to 14 (`fleeHealth` + 6), or at once when a player is near
+  (you came to help and the mobs are dead). Not by the clock: a shell put up at night opens at night when nothing is
+  left. With hostiles still near it stays while its health is low; after 10 minutes at 14 or more it opens the side
+  away from them. Out with nothing near, it takes the shell down and picks its blocks up (only blocks a tool it carries
+  digs: cobblestone needs a pickaxe; the rest stays up). It says one line going in and one coming out:
+  `walled myself in at health 7 of 20 (too hungry to outrun them; a zombie 2 blocks off and 3 more): I come out once
+  they are gone`, then `out of my shell after 41 s: the mobs are gone and a player is here; health 7 -> 9 of 20;
+  picked up 10 blocks`. `!status` says what it waits for (`walled in, waiting for the mobs to go (a witch 9 blocks off)`,
+  `walled in, healing to health 14 before I come out`).
 - **Dodging** (`mobDodge`, off): with no sword or axe, the bot sprints across an archer's or witch's line of fire
   instead of away from it, keeping 2.5 blocks from any edge an arrow could push it over. It ships off: on a hillside or
   a narrow ledge an arrow can still push it off.
@@ -220,7 +231,7 @@ Change them with `!set <name> <value>`.
 | `guardWhileWalking` | `near` | while the bot walks for you: `reach` fights only mobs in reach, `near` also mobs closing in within 6 blocks, `all` as when idle |
 | `mobReflex` | on | strike hostiles in reach under every activity |
 | `fleeFly` | off | the elytra flee |
-| `sealIn` | off | wall itself in as the last resort |
+| `sealIn` | off | wall itself in to heal when that is the best way to stay alive; out once the mobs are gone |
 | `mobDodge` | off | with no sword or axe, run across an archer's line of fire |
 | `workGuard` | on | with guard off, fight a lone archer or a witch that attacks a job |
 | `workArchers` | off | with guard off, wall in from two archers or more shooting at a job |
@@ -292,7 +303,8 @@ killed the bot, not a mob.
 - The dodge was tried on built test ground (cliffs, slopes, caves, ledges, water, lava): on a hillside or a narrow
   ledge it can still be pushed off; the shell has been tried on flat test ground only.
 - A bot with no weapon at night can still die running at low health; keep it under a roof, give it a sword, or turn on
-  `sealIn` (on flat test ground: no death in 15 nights with it, 5 deaths in 15 without).
+  `sealIn` (on flat test ground: no death in 21 nights with it, 7 deaths in 21 without). Walled in at night with mobs
+  standing round the shell, it stays in until they go (at dawn most burn), at most 10 minutes once its health is 14.
 - Guard does not dig or build to reach a mob.
 - While running away it does not face the mobs behind it.
 - Against archers it builds no cover, pillar or shell (`sealIn`, off, is the only defence that places blocks); it does not

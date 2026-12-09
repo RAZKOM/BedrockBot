@@ -1,8 +1,9 @@
-// Seal in (docs/dev/pve.md "Never die to common mobs", decision 0079): the last floor against mobs. With no way
-// away (a flight caught or cornered, the health 4 or less with a melee mob next to it) and the `sealIn` setting on, the bot
-// walls itself in where it stands: the four cells round its feet, the four round its head, the one over its head, each
-// only when it is not solid already; then it eats and waits, and opens one side again (the side away from the mobs) once
-// the health is back.
+// Seal in (docs/dev/pve.md "The seal-in", decision 0079): a way to heal the bot chooses against mobs. Where the shell is
+// its best move (a run that failed, the health critical, a run that cannot work: tasks/pve.ts shellFirst) and the
+// `sealIn` setting on, the bot walls itself in where it stands: the four cells round its feet, the four round its head,
+// the one over its head, each only when it is not solid already; then it eats and watches, opens one side again (the
+// side away from the mobs) as soon as no hostile that can reach it is near and its health is enough to carry on, and
+// takes the shell down (Track M13: the opening and the take-down are tasks/pve.ts's).
 //
 // The block: throwaway blocks first (cobblestone, cobbled deepslate, dirt, netherrack, then stone and its kinds), never a
 // block that falls (sand, gravel, concrete powder), burns away from a creeper's fire as easily (wool, leaves), is worth
