@@ -238,6 +238,17 @@ export function withReturned(line: string, back: readonly { name: string; count:
   return Buffer.byteLength(full) <= 256 ? full : `${line}; ${what} came back to me`;
 }
 
+/**
+ * Track RF9 (W15): one log line for an item the bot picked up (take_item_entity by the bot): `pickup: 1 lead at 240 72
+ * -125`; one of its own throws: `pickup: 7 rotten_flesh at 245 66 -130 (my own throw, back)`. Undefined for an actor that
+ * is no item. On a live world a lead and a throw of 7 rotten flesh came into the inventory with no line naming them.
+ */
+export function pickupLine(e: Pick<EntityInfo, 'type' | 'pos' | 'item'>, own: boolean): string | undefined {
+  if (e.type !== 'minecraft:item' || !e.item) return undefined;
+  const at = `${Math.floor(e.pos.x)} ${Math.floor(e.pos.y)} ${Math.floor(e.pos.z)}`;
+  return `pickup: ${e.item.count} ${bare(e.item.name)} at ${at}${own ? ' (my own throw, back)' : ''}`;
+}
+
 /** An item actor at `p` spawned at the body standing at `feet` (unknown feet: yes). */
 function spawnedAt(p: Vec3, feet: Vec3 | undefined): boolean {
   if (!feet) return true;

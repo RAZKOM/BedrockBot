@@ -19,6 +19,7 @@
 // MEND_CHORE_ITEMS_HOUR items an hour; MendChore).
 import type { Vec3 } from '../../connection/types.ts';
 import { mendQueue, pointsToMend, type MendPiece } from '../../skills/survival/mend.ts';
+import { smeltedOf } from '../../skills/food/smelt.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus } from './manager.ts';
 import { done, errorResult, failed, partial, type JobResult } from './result.ts';
 
@@ -78,12 +79,33 @@ export const MEND_SMELT_MAX = 64;
 export const MEND_MINE_MAX = 16;
 /** The job's default time bound (minutes). */
 export const MEND_DEFAULT_MIN = 15;
+/** Wood kinds whose logs and planks burn (the nether stems do not). */
+const BURNING_WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak'];
+/**
+ * Track RF9 (W10): the fuel a typed `!mend` takes out of the chests at home in reach when it carries none, best first:
+ * coal or charcoal (8 items each), then logs, then planks (1.5 each). Each group counts alike (any log kind).
+ */
+export const MEND_HOME_FUEL: readonly (readonly string[])[] = [['coal', 'charcoal'], BURNING_WOODS.map((w) => `${w}_log`), BURNING_WOODS.map((w) => `${w}_planks`)];
+
+/** Track RF9 (W9): a furnace smelts an item in 200 ticks (10 s; the smoker and the blast furnace in half). */
+export const MEND_SMELT_ITEM_MS = 10_000;
+/** ... and a smelt step's walk to the furnace, the open, the fuel and the last take take about this long (ms). */
+export const MEND_SMELT_SLACK_MS = 15_000;
+
+/**
+ * Track RF9 (W9): what a smelt or cook step puts in so that it is done within the time left (ms): a `!mend` with a
+ * 1-minute bound put 16 raw iron in, was cut after 6 smelted and took none out. 0: no time for one.
+ */
+export function smeltFit(n: number, leftMs: number): number {
+  return Math.max(0, Math.min(n, Math.floor((leftMs - MEND_SMELT_SLACK_MS) / MEND_SMELT_ITEM_MS)));
+}
 
 export type MendStep =
   /** `theirs`: a furnace the bot did not fill (the owner's output, taken only with no other source: Track RF8) */
   | { kind: 'collect'; at: Vec3; theirs?: true }
-  | { kind: 'smelt'; item: string; n: number; from: 'carried' | 'home'; xp: number }
-  | { kind: 'cook'; n: number; xp: number }
+  /** `fuelHome`: items' worth of fuel to take out of the chests at home first (Track RF9: none carried) */
+  | { kind: 'smelt'; item: string; n: number; from: 'carried' | 'home'; xp: number; fuelHome?: number }
+  | { kind: 'cook'; n: number; xp: number; fuelHome?: number }
   | { kind: 'mine'; block: string; n: number; xp: number }
   | { kind: 'post'; at: string };
 
@@ -207,6 +229,11 @@ export interface MendSourceState {
   rawFood: number;
   /** Items the carried fuel smelts (smelt.ts fuelItems). */
   fuelItems: number;
+  /**
+   * Track RF9 (W10): items the fuel in the chests at home in reach smelts (coal, charcoal, logs, planks; a typed job
+   * only: the chore never burns the home's stock). A `!mend` said `needs fuel` with 1 652 oak logs at home.
+   */
+  homeFuel?: number;
   /** What the chests at home hold of the smeltables while they are in reach (the chest memory), name -> count. */
   home: ReadonlyMap<string, number>;
   /** An ore the ore memory knows near with a pickaxe that harvests it, and how many. */
@@ -230,13 +257,16 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
   const carried = [...s.carried].filter(([n, c]) => c > 0 && SMELT_XP[n] !== undefined && !s.tried.has(`smelt:${n}`)).sort((a, b) => SMELT_XP[b[0]]! - SMELT_XP[a[0]]! || b[1] - a[1]);
   const food = s.rawFood > 0 && !s.tried.has('cook') && cap > 0;
   const best = cap > 0 ? carried[0] : undefined;
-  const fuel = s.fuelItems > 0;
-  if (fuel && best && (!food || SMELT_XP[best[0]]! >= FOOD_XP)) return { kind: 'smelt', item: best[0], n: Math.min(want(SMELT_XP[best[0]]!, best[1]), s.fuelItems), from: 'carried', xp: SMELT_XP[best[0]]! };
-  if (fuel && food) return { kind: 'cook', n: Math.min(s.rawFood, s.fuelItems), xp: FOOD_XP };
+  // the fuel carried, then (Track RF9) the fuel at home: a step that burns more than is carried takes the rest first
+  const fuelAll = s.fuelItems + Math.max(0, s.homeFuel ?? 0);
+  const fuel = fuelAll > 0;
+  const withFuel = (step: Extract<MendStep, { kind: 'smelt' | 'cook' }>): MendStep => (step.n > s.fuelItems ? { ...step, fuelHome: step.n - Math.max(0, s.fuelItems) } : step);
+  if (fuel && best && (!food || SMELT_XP[best[0]]! >= FOOD_XP)) return withFuel({ kind: 'smelt', item: best[0], n: Math.min(want(SMELT_XP[best[0]]!, best[1]), fuelAll), from: 'carried', xp: SMELT_XP[best[0]]! });
+  if (fuel && food) return withFuel({ kind: 'cook', n: Math.min(s.rawFood, fuelAll), xp: FOOD_XP });
   // the chests at home in reach
   const home = [...s.home].filter(([n, c]) => c > 0 && SMELT_XP[n] !== undefined && !s.tried.has(`home:${n}`)).sort((a, b) => SMELT_XP[b[0]]! - SMELT_XP[a[0]]! || b[1] - a[1]);
   const h = cap > 0 ? home[0] : undefined;
-  if (fuel && h) return { kind: 'smelt', item: h[0], n: Math.min(want(SMELT_XP[h[0]]!, h[1]), s.fuelItems), from: 'home', xp: SMELT_XP[h[0]]! };
+  if (fuel && h) return withFuel({ kind: 'smelt', item: h[0], n: Math.min(want(SMELT_XP[h[0]]!, h[1]), fuelAll), from: 'home', xp: SMELT_XP[h[0]]! });
   if (s.ore && ORE_XP[s.ore.block] !== undefined && !s.tried.has(`mine:${s.ore.block}`) && !s.oreBlocked) {
     const xp = ORE_XP[s.ore.block]!;
     return { kind: 'mine', block: s.ore.block, n: Math.max(1, Math.min(s.ore.count, MEND_MINE_MAX, Math.ceil(s.points / xp))), xp };
@@ -247,7 +277,7 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
   if (s.theirs?.length) return { kind: 'collect', at: s.theirs[0]!, theirs: true };
   const missing: string[] = [];
   if (cap <= 0) missing.push(`no more smelting this hour (the chore's bound: ${MEND_CHORE_ITEMS_HOUR} items an hour)`);
-  else if (!fuel && (best || food || h)) missing.push('fuel (coal, charcoal, planks or logs) for the smelt');
+  else if (!fuel && (best || food || h)) missing.push('fuel (coal, charcoal, planks or logs, carried or in the chests at home in reach) for the smelt');
   else missing.push('something to smelt (raw iron, gold or copper, raw food, cobblestone: carried or in the chests at home in reach)');
   if (s.ore && s.oreBlocked && !s.tried.has(`mine:${s.ore.block}`)) missing.push(`or the ${s.ore.block} near mined (not now: ${s.oreBlocked})`);
   else missing.push('or a coal, lapis, redstone, diamond or quartz ore the bot has seen near with a pickaxe');
@@ -274,8 +304,11 @@ export function stepCommand(s: MendStep): string | undefined {
  * bot did not fill: `took 64 copper_ingot out of the furnace at x y z (not mine: no other source; they are with me now)`.
  * `what`: the items taken, when the collect said them.
  */
-export function stepDone(s: MendStep, n: number, what?: string): string {
+export function stepDone(s: MendStep, n: number, what?: string, taken?: number): string {
   if (s.kind === 'collect') return `took ${what?.length ? what : n} out of the furnace at ${s.at.x} ${s.at.y} ${s.at.z}${s.theirs ? ' (not mine: no other source of experience; they are with me now)' : ''}`;
+  // Track RF9 (W9): a smelt cut short says what came out and that the rest is still in the furnace (its own furnace: the
+  // next `!mend` takes it first), not `smelted 16 raw_iron` with none smelted out
+  if (s.kind === 'smelt' && taken !== undefined && taken < n) return `put ${n} ${s.item}${s.from === 'home' ? ' from the chests at home' : ''} in the furnace, took ${taken} ${smeltedOf(s.item) ?? 'smelted'} out: the rest is still in it (the next !mend takes it)`;
   if (s.kind === 'smelt') return `smelted ${n} ${s.item}${s.from === 'home' ? ' from the chests at home' : ''}`;
   if (s.kind === 'cook') return `cooked ${n} raw food`;
   if (s.kind === 'post') return `stood at the post (${s.at}) for ${n} kill${n === 1 ? '' : 's'}`;
@@ -345,6 +378,10 @@ export interface MendJobDeps {
   home(): ReadonlyMap<string, number>;
   /** Take `n` of `item` out of the chests at home (the home withdrawal); items taken. */
   withdraw(item: string, n: number): Promise<number>;
+  /** Track RF9 (W10): items the fuel in the chests at home in reach smelts (a typed job; undefined: none counted). */
+  homeFuel?(): number;
+  /** Track RF9 (W10): take fuel for `items` items out of the chests at home; the items the carried fuel smelts after. */
+  withdrawFuel?(items: number): Promise<number>;
   /** An ore the ore memory knows near with a pickaxe that harvests it. */
   ore(): { block: string; count: number } | undefined;
   /** Dispatch a command and wait for its process (`name`) to end or `ms` to pass; the last reply meanwhile. */
@@ -451,17 +488,35 @@ export class MendJob {
         const furnaces = d.furnaces().filter((p) => !opened.has(`${p.x},${p.y},${p.z}`));
         const own = new Set(furnaces.map((p) => `${p.x},${p.y},${p.z}`));
         const theirs = (d.theirs?.() ?? []).filter((p) => !opened.has(`${p.x},${p.y},${p.z}`) && !own.has(`${p.x},${p.y},${p.z}`));
-        const state: MendSourceState = { points: need.points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), home: d.home(), ore: this.chore ? undefined : d.ore(), tried, oreBlocked: this.chore ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.() };
-        const step = chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
-        if (step.kind === 'none') {
-          why = step.why;
+        const state: MendSourceState = { points: need.points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore ? undefined : d.ore(), tried, oreBlocked: this.chore ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.() };
+        const chosen = chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
+        if (chosen.kind === 'none') {
+          why = chosen.why;
           break;
+        }
+        let step: MendStep = chosen;
+        if (step.kind === 'smelt' || step.kind === 'cook') {
+          // Track RF9 (W9): no more in than the time left smelts
+          const fit = smeltFit(step.n, this.minutes * 60_000 - (d.now() - this.startedAt));
+          if (fit < 1) {
+            d.log?.info(`mend: too little of the ${this.minutes}-minute bound left to smelt`);
+            why = `the ${this.minutes}-minute bound`;
+            break;
+          }
+          if (fit < step.n) {
+            d.log?.info(`mend: ${fit} of ${step.n} ${step.kind === 'smelt' ? step.item : 'raw food'} smelt in the time left`);
+            const { fuelHome, ...rest } = step;
+            const more = fuelHome === undefined ? 0 : Math.max(0, fit - (step.n - fuelHome));
+            step = { ...rest, n: fit, ...(more > 0 ? { fuelHome: more } : {}) };
+          }
         }
         const u0 = usesOf(d.pieces());
         const key = stepKey(step);
         d.hand.refusal = undefined;
         let n = 0;
         let what: string | undefined;
+        /** Track RF9 (W9): what a smelt step took out of the furnace (its experience comes with that). */
+        let taken: number | undefined;
         if (step.kind === 'collect') {
           opened.add(`${step.at.x},${step.at.y},${step.at.z}`);
           this.phase = `the output of the furnace at ${step.at.x} ${step.at.y} ${step.at.z}`;
@@ -491,23 +546,40 @@ export class MendJob {
               continue;
             }
           }
+          // Track RF9 (W10): the fuel the carried fuel does not cover, out of the chests at home first
+          if ((step.kind === 'smelt' || step.kind === 'cook') && step.fuelHome && d.withdrawFuel) {
+            this.phase = `fuel out of the chests at home`;
+            const now = await d.withdrawFuel(step.fuelHome);
+            if (this.aborted) continue;
+            if (now <= 0) {
+              d.log?.info('mend: the chests at home gave no fuel');
+              tried.add(key);
+              continue;
+            }
+          }
           const cmd = stepCommand(step)!;
           const name = step.kind === 'smelt' ? 'smelt' : step.kind === 'cook' ? 'cook' : 'mine';
           const c0 = step.kind === 'smelt' ? (d.carried().get(step.item) ?? 0) : step.kind === 'cook' ? d.rawFood() : 0;
+          const product = step.kind === 'smelt' ? smeltedOf(step.item) : undefined;
+          const p0 = product ? (d.carried().get(product) ?? 0) : 0;
           this.phase = `!${cmd}`;
           const last = await d.run(cmd, name, MEND_STEP_MS, () => this.aborted !== undefined || d.now() - this.startedAt > this.minutes * 60_000);
           n = step.kind === 'smelt' ? c0 - (d.carried().get(step.item) ?? 0) : step.kind === 'cook' ? c0 - d.rawFood() : Number(/(\d+)\/\d+/.exec(last ?? '')?.[1] ?? 0);
+          if (product) taken = Math.max(0, (d.carried().get(product) ?? 0) - p0);
           if (step.kind === 'smelt' && n > 0) this.chore?.spent(n);
           d.log?.info(`mend: !${cmd}: ${last ?? 'no reply'}`);
         }
         const gained = usesOf(d.pieces()) - u0;
-        if (n > 0 || step.kind === 'post') steps.push(stepDone(step, n, what));
+        if (n > 0 || step.kind === 'post') steps.push(stepDone(step, n, what, taken));
         if (n <= 0 || gained <= 0) tried.add(key);
         // a step that paid nothing: the hand's last refusal says why (`not held: a zombie 5 blocks off with a clear way to me`)
         // (read through a function: the step's awaits set it, which the narrowing above does not see)
         const refused = gained <= 0 ? refusalOf(d.hand) : undefined;
         if (refused) cause = refused;
-        d.log?.info(`mend: ${stepDone(step, n, what)}: +${gained} uses${refused ? ` (${refused})` : ''}`);
+        // Track RF9 (W9): a smelt that took nothing out paid no experience yet
+        else if (gained <= 0 && n > 0 && taken === 0) cause = 'nothing came out of the furnace yet (its experience comes with the output)';
+        // Track RF9 (W8): an empty furnace is no source: no line of its own (the collect said it held nothing)
+        if (step.kind !== 'collect' || n > 0) d.log?.info(`mend: ${stepDone(step, n, what, taken)}: +${gained} uses${refused ? ` (${refused})` : ''}`);
         if (postEnd) {
           why = postEnd;
           break;

@@ -314,7 +314,11 @@ field fills it, the unload empties it and keeps it. The unload's first line coun
 boxes by the emptying's own rule (unloader.ts `boxesToEmpty`: a box with stacks in it that is not the flight kit's and
 not unread, named boxes only with `!unload all`), so `unloading 24 stacks (19 of them out of 1 shulker box) into 90
 known containers` agrees with the `unloaded:` line that follows (`unloadStartLine`; before, `unloading 5 stacks`
-left the box out).
+left the box out). The box's part is counted the way the end counts (Track RF9, unloader.ts `startCount`, `emptiedSlots`): the
+emptied boxes' contents are laid out in the free slots as the emptying will put them, and the planner's own
+`unloadableStacks` runs on that inventory, so what the unload keeps of them (the throwaway reserve, the crop, milk and
+rocket reserves, the flight kit) is not counted; `(N of them out of ...)` is left out when no stack of the box goes.
+Before, a box's every stack was counted: `unloading 26 stacks (23 out of 1 shulker box)` then `unloaded: 23 stacks`.
 
 ## Boxing
 

@@ -48,6 +48,14 @@ export const ORB_PICKED = 1.5;
 export const PRESELECT_MS = 1500;
 /** After a watcher hold that mended nothing, no watcher hold for this long (orbs that lie out of reach). */
 export const WATCH_QUIET_TICKS = 200;
+/**
+ * Track RF9 (F5): no walk to orbs that lie this near one of the bot's own throws (blocks): the walk ends within 0.8 of
+ * the orb and the body picks items up about 1.3 from its centre, so the throw would come back (on a live world the walk
+ * to a kill's orbs picked up the 7 rotten flesh the bot had just thrown away there).
+ */
+export const ORB_THROW_R = 2.5;
+/** A hold the hand was taken from within this many ticks never held (a fight starting): it is not counted as one. */
+export const HOLD_TAKEN_TICKS = 2;
 
 export interface MendHandDeps {
   inventory: GearInventory;
@@ -63,6 +71,8 @@ export interface MendHandDeps {
    * within 1 of it, no digging, a few seconds at most; ok when it got there. Without it no walk.
    */
   walkTo?(p: Vec3): Promise<boolean>;
+  /** Track RF9 (F5): where the bot's own throws lie (skills/inventory/thrown.ts throwSpots): no walk to orbs by them. */
+  throws?(): readonly Vec3[];
   /** A hostile that can hurt the bot during a hold (tasks/mend-threat.ts holdThreat), or undefined; `pending`: only a probe running. */
   threat(): { why: string; pending?: boolean } | undefined;
   /** The strict rule for a walk away from where the bot stands: a hostile within MEND_THREAT (its line), or undefined. */
@@ -200,6 +210,8 @@ export class MendHand {
 
   /** why no walk to orbs at `to` now (walkBlocked, else the strict rule), or undefined. */
   private walkBlock(to: Vec3): { why: string; pending?: boolean } | undefined {
+    // Track RF9 (F5): not onto what the bot threw away (the walk would pick it back up)
+    if ((this.d.throws?.() ?? []).some((t) => Math.hypot(t.x - to.x, t.z - to.z) <= ORB_THROW_R && Math.abs(t.y - to.y) <= 2)) return { why: 'they lie by what I threw away (the walk would pick it back up)' };
     if (this.d.walkBlocked) return this.d.walkBlocked(to);
     const n = this.d.near?.();
     return n ? { why: n } : undefined;
@@ -349,6 +361,8 @@ export class MendHand {
     let seen = 0;
     // why the hold ended, for its line (a hold that ends at once mends nothing: the line must say what ended it)
     let ended = 'the time limit';
+    /** Track RF9 (W12): the hand was taken back before the hold held (a fight starting): no hold at all. */
+    let takenAtOnce = false;
     const first = await this.settle();
     if (first) {
       if (inv.selected === prep.hot && prev !== prep.hot) this.d.select(prev);
@@ -375,6 +389,7 @@ export class MendHand {
         }
         if (inv.selected !== prep.hot) {
           ended = `the hand was taken (hotbar slot ${inv.selected}: ${inv.slots[inv.selected]?.name ?? 'empty'})`; // a skill took the hand
+          takenAtOnce = t < HOLD_TAKEN_TICKS;
           break;
         }
         // orbs that lie where they fell (a kill's, an ore's, a furnace's behind its block): one short walk to the nearest
@@ -409,6 +424,13 @@ export class MendHand {
     }
     const now = this.pieces().find((x) => x.name === prep.piece.name && (x.slot === prep.hot || x.where === 'held')) ?? undefined;
     const after = now?.left ?? left0;
+    if (takenAtOnce && after <= left0) {
+      // Track RF9 (W12): on a live dawn two elytra holds `lasted 0 ticks` as a fight took the hand: counted as holds that
+      // mended nothing, they quieted the watcher for the orbs they left
+      this.stats.skipped.taken = (this.stats.skipped.taken ?? 0) + 1;
+      this.log.info(`mend: no hold of the ${prep.piece.name} for ${why}: ${ended} at once`);
+      return { hold: { why: 'taken' }, ...(act ? { value: value as T } : {}) };
+    }
     this.stats.holds++;
     if (after > left0) this.stats.uses[why] = (this.stats.uses[why] ?? 0) + (after - left0);
     const worn = this.wornUses();
@@ -502,7 +524,7 @@ export class MendHand {
     void this.catchOrbs(drops ? 'drops' : 'orbs')
       .then((r) => {
         // (orbs that did not come: quiet; a hold a hostile ended or never let start is tried again once it is gone)
-        if (r.why !== 'hostile' && (r.after === undefined || r.after === r.before)) {
+        if (r.why !== 'hostile' && r.why !== 'taken' && (r.after === undefined || r.after === r.before)) {
           this.quietUntil = this.ticks + WATCH_QUIET_TICKS;
           this.quietOrbs = this.orbIdsNear();
         }

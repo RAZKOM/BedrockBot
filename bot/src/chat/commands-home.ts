@@ -54,6 +54,7 @@ import { compactRunner, sortLine, unloadStartLine } from '../skills/home/unloade
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
 import { leftInventory, lessReturned, returnedSince, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
+import { junkLine } from '../skills/inventory/junk.ts'; // Track RF9 (F5): the throw's log line counts what left
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
 import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
@@ -116,6 +117,9 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     return undefined;
   }
   const log = extra.logger ?? d.log;
+  // Track RF9 (W15): a pickup during a job is logged at debug (the job counts it), one with none running at info
+  const kit0 = survivalKitOf(d.task);
+  if (kit0) kit0.jobNow = () => processes.userProcesses()[0]?.name;
   const mover = settingsMover(mob.skills, d.settings);
   const local = new ChestMemory();
   const memory = (): ChestMemoryStore => world.cache?.chests ?? local;
@@ -173,10 +177,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       goto: (g, o) => mob.skills.goto(g, o),
       clearOf: () => logistics.records(), // the home's containers: the next walk goes there, the throw lands away from them
     });
-    if (r.dropped > 0) log.info(`inventory: threw away ${r.dropped} junk: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
     // Track RF6: the line counts what left the inventory, not the drop requests (the live unload said it threw a spider
-    // eye and 3 arrows the bot still carried)
+    // eye and 3 arrows the bot still carried); Track RF9 (F5): the log line too
     const real = leftInventory(dropped, (n) => before.get(n) ?? 0, (n) => world.inventory.count(n));
+    if (r.dropped > 0) log.info(`inventory: threw away ${junkLine(real.dropped)} (junk): ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
     const back = real.back.length > 0 ? `${real.back.map((b) => `${b.count} ${b.name}`).join(', ')} came back to me` : undefined;
     if (back) log.info(`inventory: ${back} after the throw`);
     const reason = [why, kept, back].filter(Boolean).join('; ');

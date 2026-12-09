@@ -8,7 +8,7 @@
 // `!mend` mine step (the miner's hook). Registered by the afk task after the smelt commands (the cooker, the furnaces).
 import { gridOf } from '../skills/combat/targeting.ts';
 import { canHarvestCarried } from '../skills/craft/table-spot.ts';
-import { rawFoodCounts } from '../skills/food/finder.ts';
+import { fuelValue, rawFoodCounts } from '../skills/food/finder.ts';
 import { fuelItems } from '../skills/food/smelt.ts';
 import { setAfterOre } from '../skills/mine/wire.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
@@ -21,7 +21,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
 import type { SmeltJobResult } from '../tasks/process/smelt.ts';
 import { registerGoal } from '../tasks/goals.ts';
-import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_CHORE_MINUTES, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, type MendJobDeps, type PostInput, type PostResult } from '../tasks/process/mend.ts';
+import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, type MendJobDeps, type PostInput, type PostResult } from '../tasks/process/mend.ts';
 import { dimensionName } from '../world/dimension.ts';
 import type { Vec3 } from '../world/types.ts';
 import { isChoreTime } from './commands-food.ts';
@@ -35,6 +35,7 @@ import { smeltControlOf, smeltLine } from './commands-smelt.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { repairControlOf } from './commands-repair.ts'; // Track K9: the pieces the build's upkeep parked at home
 import { hasMending } from '../skills/survival/tools.ts';
+import { throwSpots } from '../skills/inventory/thrown.ts';
 
 /** Ores within this many blocks of the bot are a `!mend` source. */
 export const MEND_ORE_NEAR = 24;
@@ -102,6 +103,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     entities: () => world.entities,
     position: () => mobility.loop.state.pos,
     walkTo: async (p) => (await mobility.skills.goto({ type: 'near', p, r: 0.8 }, { allowBreak: false, timeoutTicks: WALK_TICKS })).ok,
+    throws: () => throwSpots(survivalKitOf(task)?.thrown, world.entities), // Track RF9 (F5): no walk onto the bot's own throws
     threat,
     near,
     walkBlocked,
@@ -291,6 +293,26 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
         if (n > 0) m.set(k, n);
       }
       return m;
+    },
+    // Track RF9 (W10): a typed job's fuel may come out of the chests at home in reach (the chore never burns the home's)
+    homeFuel: () => {
+      const s = supplyOf(task);
+      if (!s || !line || !(homeControlOf(task)?.logistics.inReach().inReach ?? false)) return 0;
+      return MEND_HOME_FUEL.reduce((a, names) => a + s.available(names).home * fuelValue(names[0]!), 0);
+    },
+    withdrawFuel: async (items) => {
+      const s = supplyOf(task);
+      if (!s) return fuelItems(inv.slots);
+      const cancelled = (): boolean => job?.aborted !== undefined;
+      for (const names of MEND_HOME_FUEL) {
+        const left = items - fuelItems(inv.slots);
+        if (left <= 0 || cancelled()) break;
+        if (s.available(names).home <= 0) continue;
+        const want = Math.ceil(left / fuelValue(names[0]!));
+        const r = await s.ensure(names, s.loose(names) + want, { home: true, boxes: false, cancelled });
+        log.info(`mend: fuel out of the chests at home: ${r.fromHome} ${names[0]}${names.length > 1 ? ' (or the like)' : ''}${r.reason ? ` (${r.reason})` : ''}`);
+      }
+      return fuelItems(inv.slots);
     },
     withdraw: async (item, n) => {
       const s = supplyOf(task);

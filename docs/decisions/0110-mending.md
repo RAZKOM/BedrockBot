@@ -156,6 +156,20 @@ Track K6 (addenda, 2026-11-20; ../dev/survival.md "Mending"):
     32 blocks of the bot (`LEDGER_LYING_R`) while in view; an orb seen only far off that despawned or left the view is
     no loss of the bot's (another player's kill, a farm at the edge of view). Measured: unit rf8.test.ts (fails on
     the base source, which counted every orb removed away from the body).
+15. **The neediest piece keeps the hand; a hold a fight takes at once is none (addendum, Track RF9).** On the Realm a
+    night's kills went to an axe 2 uses short while a pickaxe at about half its uses was in the hand: the turn looked
+    at carried pieces only, and each hold moved the hand off the pickaxe. Decided: the turn ranks the held piece with
+    the carried ones (set aside first, then the smallest share, the elytra on a tie) and no hold moves the hand off a
+    damaged Mending piece that ranks first. A hold whose hand a skill took back within 2 ticks and that mended nothing
+    is not counted and does not quiet the watcher for its orbs (the round's log had dozens of `0 ticks` holds). Nothing
+    new happens in a fight (no swap mid-fight), so no setting. The watcher's walk to orbs keeps 2.5 blocks off the
+    bot's own throws (the walk had picked the thrown junk back up). Measured: unit rf9.test.ts (fails on the base
+    source).
+16. **A `!mend` smelt fits its bound, brings its fuel, and says what came out (addendum, Track RF9).** A smelt step is
+    cut to what one furnace smelts in the time the bound leaves (`smeltFit`); a typed job with the home in reach takes
+    coal, charcoal, logs or planks out of the chests at home when it carries too little (the mend chore does not); a
+    step that took out less than it put in says `put N ... in the furnace, took M ... out: the rest is still in it`; an
+    empty furnace is no step and no line. Measured: unit rf9.test.ts (fails on the base source).
 
 ## Not built
 

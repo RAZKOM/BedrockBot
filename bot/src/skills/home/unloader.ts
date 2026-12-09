@@ -702,10 +702,52 @@ export function boxesToEmpty(slots: readonly UnloadSlot[], all: boolean): { boxe
   return { boxes: b.length, stacks: b.reduce((a, s) => a + (s.boxUsed ?? 0), 0) };
 }
 
+/**
+ * Track RF9 (W11): the inventory as it is once the boxes boxesToEmpty names are emptied: each box empty, what it held
+ * laid out as loose stacks in the free slots (then past slot 35 when they do not fit; the planner counts them alike).
+ */
+export function emptiedSlots(slots: readonly UnloadSlot[], all: boolean, maxOf: (name: string) => number = maxStackOf): UnloadSlot[] {
+  const boxes = new Set(slots.filter((s) => isShulkerBox(s.name) && s.count > 0 && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) > 0 && (s.named === true || all)));
+  const used = new Set(slots.filter((s) => s.count > 0).map((s) => s.slot));
+  const free = Array.from({ length: 36 }, (_, i) => i).filter((i) => !used.has(i));
+  let k = 0;
+  const next = (): number => (k < free.length ? free[k++]! : 36 + k++ - free.length);
+  const out: UnloadSlot[] = slots.map((s) => {
+    if (!boxes.has(s)) return s;
+    const r: UnloadSlot = { ...s, boxUsed: 0 };
+    delete r.boxItems;
+    return r;
+  });
+  for (const b of boxes) {
+    for (const [name, n] of Object.entries(b.boxItems ?? {})) {
+      for (let left = n; left > 0; ) {
+        const c = Math.min(left, Math.max(1, maxOf(name)));
+        out.push({ slot: next(), name, count: c });
+        left -= c;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Track RF9 (W11): the unload's start count as its end means it: the stacks it stores once the boxes it empties first
+ * are emptied, what it keeps (the throwaway reserve, the food, the kit) left out whether it lay loose or in a box.
+ * `fromBoxes`: how many of them the emptying adds. On a live world `!unload all` began `unloading 26 stacks (23 of them
+ * out of 1 shulker box)` and ended `unloaded: 23 stacks`: 3 stacks the unload keeps were in the first count.
+ */
+export function startCount(slots: readonly UnloadSlot[], all: boolean, opts: Parameters<typeof unloadableStacks>[1] = {}): { stacks: number; fromBoxes: number; boxes: number } {
+  const e = boxesToEmpty(slots, all);
+  const before = unloadableStacks(slots, opts).stacks;
+  if (e.boxes === 0) return { stacks: before, fromBoxes: 0, boxes: 0 };
+  const after = unloadableStacks(emptiedSlots(slots, all), opts).stacks;
+  return { stacks: after, fromBoxes: Math.max(0, after - before), boxes: e.boxes };
+}
+
 /** `unloading 24 stacks (19 of them out of 1 shulker box) into 90 known containers`: the unload's start line (Track RF8). */
 export function unloadStartLine(load: { stacks: number; fullBoxes: number }, emptied: { boxes: number; stacks: number }, known: number, held = false): string {
   const total = load.stacks + emptied.stacks;
-  const out = emptied.boxes ? ` (${emptied.stacks} of them out of ${emptied.boxes === 1 ? '1 shulker box' : `${emptied.boxes} shulker boxes`})` : '';
+  const out = emptied.boxes && emptied.stacks ? ` (${emptied.stacks} of them out of ${emptied.boxes === 1 ? '1 shulker box' : `${emptied.boxes} shulker boxes`})` : '';
   const whole = Math.max(0, load.fullBoxes - emptied.boxes); // full boxes stored as they are
   return `unloading ${total} stack${total === 1 ? '' : 's'}${out}${whole ? ` and ${whole} full shulker box${whole === 1 ? '' : 'es'}` : ''} into ${known} known container${known === 1 ? '' : 's'}${held ? ' (held: !resume)' : ''}`;
 }

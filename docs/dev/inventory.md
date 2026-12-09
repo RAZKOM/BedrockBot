@@ -260,6 +260,15 @@ thrown away. So:
 - **The unload's throw counts what left the inventory** (`leftInventory`): for each kind the count carried before
   the throw minus after it, never more than was asked; what did not go is named and logged (`inventory: ... came back
   to me after the throw`), never said as thrown.
+- **The junk throw's line counts what left too** (Track RF9): `!unload`'s and the home chore's junk throw logs `inventory:
+  threw away 7 rotten_flesh (junk): ...` from `leftInventory`, after the throw, not from what it meant to throw.
+- **A walk to experience orbs keeps off them as well**: the mend watcher's walk to a kill's orbs is refused when the
+  orbs lie within 2.5 blocks of an own throw (docs/dev/survival.md "On the way"); on the Realm such a walk took back
+  the 7 rotten flesh a fight's junk throw had just left.
+- **Every pickup has a log line** (`pickupLine`, skills/survival/index.ts at `entities.onTake` for the bot's own takes):
+  `pickup: 1 lead at 240 72 -125`, `pickup: 7 rotten_flesh at 240 72 -125 (my own throw, back)`. At debug while a
+  collect runs or a user job holds the bot (its own lines say what it picked up), at info otherwise: a pickup outside a
+  known job (a walk over a drop, an orb walk) is never silent. No chat line.
 
 ## The junk rule
 

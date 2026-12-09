@@ -18,7 +18,7 @@ import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../../world/type
 import { Avoidance, DEFAULT_AVOID_MOB_RADIUS, DEFAULT_AVOID_SPAWNER_RADIUS, SpawnerIndex, type SpawnerWorld } from '../nav/avoidance.ts';
 import { wireItemOf } from '../place/place.ts';
 import { exchangeFor, setExchange } from '../container/exchange.ts';
-import { setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts';
+import { pickupLine, setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts';
 import { strayGear } from '../inventory/junk.ts';
 import { ARMOUR_SLOT_NAMES, ArmourController, type EquipResult, type WearResult } from './armour.ts';
 import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type EatResult, type EatState } from './eat.ts';
@@ -96,6 +96,8 @@ export interface SurvivalSkills {
   readonly nav: { readonly busy: boolean; cellCost: (() => ((x: number, y: number, z: number) => number) | undefined) | undefined };
   readonly digger?: { readonly busy: boolean; toolOk: (item: ItemStack) => boolean } | undefined;
   readonly placer?: { readonly busy: boolean } | undefined;
+  /** the skill running now (BotSkills.status: `collect` names what it gains in its own line). */
+  status?(): { running?: string | undefined };
 }
 
 export interface SurvivalLoop {
@@ -212,6 +214,11 @@ export class SurvivalKit {
   private pauseEatUntil = 0;
   /** the item actors the bot threw (undefined without an entity tracker). */
   thrown: ThrownItems | undefined;
+  /**
+   * Track RF9 (W15): the job running now (a user process's name), if any: a pickup during one is logged at debug, one
+   * with nothing running at info (chat/commands-home.ts wires the process manager).
+   */
+  jobNow: (() => string | undefined) | undefined;
   /** the Hunger effect on the bot (rotten flesh): what it will still take is counted by the eating rules. */
   readonly hunger: HungerWatch;
   readonly stats = { passes: 0 };
@@ -268,7 +275,17 @@ export class SurvivalKit {
       this.thrown = t;
       setThrown(world.inventory, t);
       this.unsubs.push(world.entityTracker.onAdd((e) => t.added(e)));
-      const offTake = world.entityTracker.onTake?.((e, by) => t.taken(e.runtimeId, by === world.self.runtimeId)); // a throw picked back up
+      const offTake = world.entityTracker.onTake?.((e, by) => {
+        const mine = by === world.self.runtimeId;
+        // Track RF9 (W15): every pickup has a line (a lead came into the inventory with none); at debug inside a collect
+        // or a job (their own lines count what they gained), at info otherwise
+        const line = mine ? pickupLine(e, t.has(e.runtimeId)) : undefined;
+        if (line) {
+          if (deps.skills.status?.().running === 'collect' || this.jobNow?.() !== undefined) this.log.debug(line);
+          else this.log.info(line);
+        }
+        t.taken(e.runtimeId, mine); // a throw picked back up
+      });
       if (offTake) this.unsubs.push(offTake);
     }
     this.spawners = new SpawnerIndex(world, () => (loop.state.ready ? loop.state.pos : undefined));

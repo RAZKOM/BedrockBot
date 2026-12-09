@@ -100,7 +100,8 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
     const home = src('chat/commands-home.ts');
     expect(home.match(/k\.thrown\?\.cameBack\(/g)).toHaveLength(2);
     expect(src('skills/survival/keeper.ts')).toMatch(/st\.kind !== 'drop' \|\| !this\.d\.thrown\?\.\(\)\?\.cameBack\?\.\(st\.item\)/);
-    expect(src('skills/survival/index.ts')).toMatch(/onTake\?\.\(\(e, by\) => t\.taken\(e\.runtimeId, by === world\.self\.runtimeId\)\)/);
+    // (Track RF9: the handler also logs the pickup, pickupLine)
+    expect(src('skills/survival/index.ts')).toMatch(/onTake\?\.\(\(e, by\) => \{\s*const mine = by === world\.self\.runtimeId;[\s\S]*?t\.taken\(e\.runtimeId, mine\);/);
     expect(src('world/entities.ts')).toMatch(/for \(const fn of \[\.\.\.this\.takeFns\]\) fn\(e, toBigInt\(p\.target\)\)/);
   });
 

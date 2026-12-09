@@ -395,7 +395,10 @@ Computed from the rates above, not measured over a day:
   the only pickaxe is set aside. A Mending elytra is set aside at 10 % (44 of 432 uses). The owner is told once when an
   item goes under its reserve (checked every 200 ticks; told again only after it rose above it).
 - **Whose turn** (`turnPiece`, skills/survival/mend.ts): worn and held pieces mend where they are. Of the damaged
-  Mending pieces only carried, the one set aside first, then the smallest share of its uses left, the elytra on a tie.
+  Mending pieces carried or held, the one set aside first, then the smallest share of its uses left, the elytra on a
+  tie (`needier`). When that is the piece already in the hand, nothing is moved: no hold takes the hand off a damaged
+  Mending piece for one that needs the points less (Track RF9: a pickaxe at 1050 of 2031 in the hand gave the hand to an
+  axe 2 uses short for a whole night's kills). `!mend <piece>` still names its own piece.
 - **The test harness** keeps an elytra with Mending under `elytraMin` (a fresh one from `/replaceitem` has no
   enchantments) and notes `elytra on the back: kept, it has Mending (60 uses left; !mend elytra)`.
 
@@ -414,7 +417,11 @@ Every refusal is logged: `mend: not held: a zombie 5 blocks off with a clear way
 for furnace: a skeleton 12 blocks off with a line on me`, `mend: not held: no hotbar slot free of tools, weapons and
 rockets to bring the elytra into`; the hold's own line says what ended it (`ended: a hostile (...)`, `no orb near`,
 `the time limit`, `the hand was taken (...)`) and names a worn piece's share (`... 132 -> 138/432; worn:
-iron_chestplate +6`).
+iron_chestplate +6`). A hold whose hand a skill took back within 2 ticks (`HOLD_TAKEN_TICKS`: the guard's fight putting
+the blade back) that mended nothing is no hold: `mend: no hold of the elytra for orbs: the hand was taken (hotbar slot
+4: netherite_axe) at once`, counted in `stats.skipped.taken`, not in the holds, and the orbs it left start the next hold
+(no quiet after it). Before Track RF9 a night of fights logged dozens of 0-tick holds, each counted and each quieting
+those orbs for 200 ticks.
 
 ### On the way: furnace takes and the watcher
 
@@ -437,7 +444,11 @@ iron_chestplate +6`).
   started again is not stopped a second time. Measured: "Where a night's kill points go".
 - **The walk to the orbs.** A kill's orbs fall 4 to 6 blocks off and lie there, so a watcher hold walks once to the
   nearest orb still farther than 1.5 blocks 20 ticks in (no digging, 5 s at most: `WALK_TICKS` 100), under the walk
-  rule ("The walk to a kill's orbs with hostiles near"); an ore's hold does the same, and a furnace job's end (the
+  rule ("The walk to a kill's orbs with hostiles near"); orbs within 2.5 blocks (`ORB_THROW_R`, and 2 in height) of
+  something the bot threw away (`MendHandDeps.throws`, the survival kit's `ThrownItems`) are not walked to: `mend: no
+  walk to the orbs 5.0 blocks off: they lie by what I threw away (the walk would pick it back up)` (Track RF9: the
+  walk to a fight's orbs picked up the 7 rotten flesh just thrown away, and the throw's line still counted them as
+  gone); an ore's hold does the same, and a furnace job's end (the
   window closed) walks to its orbs still lying within 8 (a take's hold can run its 70 ticks with orbs near the furnace
   that never come).
 - In a fight the blade, the shield and the armour stay as they are (skills/combat is unchanged).
@@ -515,7 +526,12 @@ the one named is, the bound (`MEND_DEFAULT_MIN` 15, 1 to 120 minutes) or no sour
 1. the bot's own furnace (`SmeltControl.held()`: the one a smelt of its left its input in; the output taken, once a
    job);
 2. a smelt of what is carried (`SMELT_XP`: raw gold 1 an item, raw iron and copper 0.7, raw food 0.35 by `!cook`,
-   cobblestone 0.1; logs and sand are kept), sized to the points wanted and to the fuel carried;
+   cobblestone 0.1; logs and sand are kept), sized to the points wanted and to the fuel carried, and for a typed job
+   with the home in reach also to the fuel in the chests at home (`homeFuel`: coal and charcoal, then logs, then
+   planks, `MEND_HOME_FUEL`): the step carries `fuelHome`, the items to bring, and the job takes them out
+   (`withdrawFuel`, the home withdrawal) before it smelts (`mend: fuel out of the chests at home: 8 oak_log`). Before
+   Track RF9 a job with no fuel carried stopped `needs fuel` beside chests holding 1 652 logs. The mend chore never
+   takes fuel from home;
 3. the same out of the chests at home while they are in reach (the home withdrawal);
 4. the ore near (`MEND_ORE_NEAR` 24, outside the base: coal, lapis, redstone, diamond, quartz; `ORE_XP`, quartz counted
    at 3.5 points an ore) with a pickaxe that harvests it, the turn piece held after each ore while its orbs come;
@@ -526,6 +542,14 @@ the one named is, the bound (`MEND_DEFAULT_MIN` 15, 1 to 120 minutes) or no sour
    mend chore never opens them (Track RF8; before, these came first and the log read `smelted 64 copper_ingot ...
    (0 s)` for output the bot never put in: commands-smelt.ts `smeltLine` now says `took ... out of the furnace at ...
    (already smelted; nothing put in)` when the cook put nothing in, `CookResult.put` 0).
+
+A smelt step is cut to what one furnace smelts in the time the bound leaves (`smeltFit`: 10 s an item after 15 s for
+the walk and the take); with less than one item's time left the job stops on the bound instead (`!mend elytra 1` with
+16 raw iron put all 16 in and ran past its minute before Track RF9). A step's experience comes with its output: one
+that put items in and took fewer out says so, `put 16 raw_iron in the furnace, took 0 iron_ingot out: the rest is still
+in it (the next !mend takes it)`, and with nothing mended the cause is `nothing came out of the furnace yet (its
+experience comes with the output)`. A furnace that held nothing gives no step and no line (the collect's log says
+`the furnace at 10 64 -20 held nothing to take`, not `took 0 ...`).
 
 The piece comes into the hotbar once for the whole job (a move or swap per ore takes longer than the orbs). A step that
 gave nothing is not chosen again. The steps are the bot's own commands; `!mend stop`, `!stop` and every command that

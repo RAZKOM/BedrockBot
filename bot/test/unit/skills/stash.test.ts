@@ -47,6 +47,8 @@ interface Opts {
   onDrop?: (name: string, n: number, slots: (ItemStack | null)[]) => void;
   /** the walk to a chest answers this failure (a goto reason). */
   chestWalk?: string;
+  /** Track RF9 (F4): this many opens answer `timeout` (no container_open) first. */
+  openFails?: number;
 }
 
 function harness(o: Opts) {
@@ -61,6 +63,7 @@ function harness(o: Opts) {
   const containers = { stats: { requests: 0 }, opts: { chestSlotType: 'container' } };
   const slotTypes: string[] = [];
   let placeFails = o.placeFails ?? 0;
+  let openFails = o.openFails ?? 0;
   let box: string | undefined;
   const settings = new RuntimeSettings();
   if (o.settings?.stashChest) settings.applyStartup('stashChest', o.settings.stashChest);
@@ -82,6 +85,10 @@ function harness(o: Opts) {
     },
     open: async (p) => {
       calls.push(`open ${key(p)}`);
+      if (openFails > 0) {
+        openFails--;
+        return { ok: false, reason: 'timeout' };
+      }
       return { ok: true, view: { id: 1, slots: [] }, open: { id: 1, type: 'container', pos: p, openedAt: 0 } };
     },
     deposit: async (_view, filter) => {
@@ -362,6 +369,26 @@ describe('stash step', () => {
     const h = harness({ slots: full([item('stone_pickaxe', 1), item('undyed_shulker_box', 1)]), placeFails: 1 });
     expect(await h.stash.ifFull({ label: 'mine' })).toBe(true);
     expect(h.calls.slice(0, 2)).toEqual(['place 1,0,0 up undyed_shulker_box', 'place -1,0,0 up undyed_shulker_box']);
+  });
+
+  it('Track RF9 (F4): a box that did not answer the click is clicked again: the stash boxes the filler instead of dropping it', async () => {
+    const h = harness({ slots: full([item('stone_pickaxe', 1), item('undyed_shulker_box', 1)]), openFails: 1 });
+    expect(await h.stash.ifFull({ label: 'gather' })).toBe(true);
+    expect(h.calls.filter((c) => c.startsWith('open'))).toEqual(['open 1,0,0', 'open 1,0,0']);
+    expect(h.dropped).toEqual([]);
+    const a = h.stash.attempts[0]!;
+    expect(a.steps.map((s) => s.kind)).toEqual(['shulker']);
+    expect(a.steps[0]).toMatchObject({ ok: true, pickedUp: true, moved: { cobblestone: 27 * 64 } });
+  });
+
+  it('Track RF9 (F4): a box that never opens says so in its line (not `moved nothing in 0 requests`), is picked up, then the junk goes', async () => {
+    const h = harness({ slots: full([item('stone_pickaxe', 1), item('undyed_shulker_box', 1)]), openFails: 5 });
+    expect(await h.stash.ifFull({ label: 'gather' })).toBe(true);
+    expect(h.calls.filter((c) => c.startsWith('open'))).toHaveLength(2);
+    const a = h.stash.attempts[0]!;
+    expect(a.steps.map((s) => s.kind)).toEqual(['shulker', 'drop']);
+    expect(stepLine(a.steps[0]!)).toBe('shulker box at 1 0 0: did not open (no answer to the click, 2 tries), picked up again');
+    expect(h.slots.filter((s) => s?.name === 'undyed_shulker_box')).toHaveLength(1);
   });
 
   it('interrupted (a pre-emption cancels the skills): true, nothing else runs', async () => {
