@@ -118,6 +118,17 @@ after it moves to 1.26.70 (2259), with no config change and no redeploy on relea
   that version terminally, the next candidate not refused yet is tried 1 s later (`VERSION_RETRY_MS`, not a
   reconnect: no backoff, and also with reconnect off). The refused set is cleared on every spawn. When every
   candidate has been refused, the connect fails as it did before.
+- The version that last spawned outlives the process (Track VP1): `connection/versionMemory.ts` keeps it per server
+  in `<config dir>/versions/<server>.json` (`{v: 1, version, at}`, the server id of the waypoints, written
+  atomically and only when it changes; none with `--no-config`). `index.ts` hands it to the Connection as
+  `lastJoined` (ignored when it is not a candidate) and saves every spawn's version through `onJoined`; only with
+  more than one candidate. Before, every start of a Realm bot on 1.26.70 logged in with 1.26.60 first and was kicked.
+- A refusal answered with another version is a planned fallback, not an incident: the close carries
+  `versionRetry: <next>` (`CloseInfo`), `events/wire.ts` emits no `connection.kicked` for it (no away note, no Discord
+  message), `index.ts` writes no `kick reason:` warning, and the Connection logs one INFO line (`server refused game
+  version 1.26.60 (kicked: outdated_client); trying 1.26.70 in 1000 ms`; the kick itself goes to debug). A non-version
+  kick, and the refusal of the last candidate (`willReconnect: false`, exit code 3), are told as before. The
+  disconnect log and the metrics still count it. Tests: unit `connection-version-probe`.
 - Terminal refusals measured on local BDS:
   - 2225 against BDS 1.26.70.24: play_status `failed_client`, then the kick `outdated_client`;
   - 2259 against BDS 1.26.65.1: play_status `failed_spawn`, then `outdated_server`.

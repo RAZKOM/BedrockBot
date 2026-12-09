@@ -83,3 +83,27 @@ services signalling (the Realm path) on 2259; an ack for the type-3 discovery pa
 copies; a spawn works without one). The release may change the protocol number: then the 1.26.70 attempt is refused
 too, and the data is derived again for the release or taken from minecraft-data's branch (tools/bump-version
 playbook, "A preview's protocol").
+
+## Addendum (2026-12-09): the version that joined goes first, and its fallback is not an incident (Track VP1)
+
+On a Realm on 1.26.70 every start logged in with 1.26.60 first, was kicked with `outdated_client`, waited 1 s and
+joined with 1.26.70. The planned fallback logged two warnings and raised the away note `the bot was kicked`, which the
+owner read as an incident. The version that last spawned lived in memory only, so a restart always began with the
+preferred version.
+
+Decided:
+- The version that joined is kept per server (`connection/versionMemory.ts`, `<config dir>/versions/<server>.json`)
+  and is the first one tried at the next start when no ping decides (a Realm), so a start costs no refused login.
+  When the server refuses it, the fallback runs as before over the configured order, and the version that joins
+  replaces it. A remembered version that is not a candidate (another configuration, a pin) is ignored.
+- A terminal version refusal that the bot answers with its next version is not an incident: the close carries
+  `versionRetry`, no `connection.kicked` event (no away note, no Discord message), no `kick reason:` warning, one
+  INFO line. A non-version kick and the refusal of the last candidate are told as before.
+
+Rejected: keeping the remembered version in the token cache folder (that folder holds sign-in secrets only); a probe
+before the login (a Realm has no ping).
+
+Measured: unit `connection-version-probe` (the probe refusal raises no event and no note and logs one INFO line; a
+real kick and the last refusal still note; the remembered version is the only login at the next start; a remembered
+version that is refused falls back and is replaced); 4 of its 6 cases fail on the base source. Details in
+[../dev/versions.md](../dev/versions.md) "One build, two protocols".

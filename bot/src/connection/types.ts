@@ -276,4 +276,9 @@ export interface CloseInfo {
   willReconnect: boolean;
   /** Delay before the next attempt (ms), when willReconnect. */
   retryInMs?: number;
+  /**
+   * The server refused the session's game version and the bot tries this one next by itself (no ping protocol to go
+   * by, a Realm): a planned fallback, not an incident (no away note, no kick warning).
+   */
+  versionRetry?: string;
 }

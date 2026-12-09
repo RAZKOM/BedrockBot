@@ -92,6 +92,14 @@ export interface ConnectionOptions {
    * and after a terminal version refusal the next version not refused yet (docs/dev/versions.md "One build, two protocols").
    */
   versions?: readonly string[];
+  /**
+   * The version that joined this server last time (versionMemory.ts keeps it per server): with no ping protocol to go
+   * by (a Realm) it is tried first, as the last spawn is, so a start costs no refused login. Ignored when it is not one
+   * of `versions`; when the server refuses it the fallback is as without it.
+   */
+  lastJoined?: string | undefined;
+  /** Told the session version of every spawn (versionMemory.ts saves it for the next start). */
+  onJoined?: (version: string) => void;
   /** Offline-mode username. */
   username: string;
   logger?: Logger;
@@ -202,6 +210,7 @@ export class Connection {
   private readonly makeClient: ClientFactory;
   private readonly pingServer: PingFn;
   private readonly onDeviceCode: (prompt: DeviceCodePrompt) => void;
+  private readonly onJoined: ((version: string) => void) | undefined;
 
   private _state: ConnectionState = 'idle';
   /** Date.now() of the last state change (the panel's offline banner, docs/panel.md). */
@@ -268,6 +277,8 @@ export class Connection {
     this.viewDistance = opts.viewDistance ?? 10;
     this.makeClient = opts.createClient ?? defaultCreateClient;
     this.pingServer = opts.ping ?? defaultPing;
+    if (opts.lastJoined !== undefined && this.versions.includes(opts.lastJoined)) this.spawnedVersion = opts.lastJoined;
+    this.onJoined = opts.onJoined;
     this.onDeviceCode =
       opts.onDeviceCode ??
       ((p) => {
@@ -658,7 +669,8 @@ export class Connection {
       const kick = p.message ? { reason: String(p.reason), message: p.message } : { reason: String(p.reason) };
       const terminal = TERMINAL_KICK_REASONS.has(String(p.reason)) || prev?.terminal === true;
       this.lastReason.set(session, { reason, kind: 'kick', kick, terminal });
-      this.log.warn(reason);
+      // a version refusal is told once by endSession (the next version tried, or the connect ends)
+      this.log[terminal ? 'debug' : 'warn'](reason);
     });
     client.on('error', (e: Error) => {
       const packet = tap.reading;
@@ -728,6 +740,11 @@ export class Connection {
     this.setState('spawned');
     this.spawnedAt = performance.now();
     this.log.info(`spawned as ${this.username} (runtime id ${this._runtimeId})${this._sessionVersion !== this.version ? ` speaking ${this._sessionVersion}` : ''}`);
+    try {
+      this.onJoined?.(this._sessionVersion);
+    } catch (e) {
+      this.log.warn(`keeping the joined version failed: ${errorMessage(e)}`);
+    }
     this.startTicker();
     this.firstSpawn?.resolve();
     this.firstSpawn = undefined;
@@ -774,9 +791,10 @@ export class Connection {
       }
       this._retryAt = Date.now() + VERSION_RETRY_MS;
       this.setState('connecting');
-      this.log.warn(`server refused game version ${refused} (${reason}); trying ${next} in ${VERSION_RETRY_MS} ms`);
+      // the bot answers it by itself: one info line, and no incident (CloseInfo.versionRetry: no away note, no kick line)
+      this.log.info(`server refused game version ${refused} (${reason}); trying ${next} in ${VERSION_RETRY_MS} ms`);
       this.recorder?.record('meta', 'version_refused', { version: refused, next, reason }, this._tick);
-      this.emitClose(this.closeInfo(end, true, VERSION_RETRY_MS));
+      this.emitClose({ ...this.closeInfo(end, true, VERSION_RETRY_MS), versionRetry: next });
       this.reconnectTimer = setTimeout(() => {
         this.reconnectTimer = undefined;
         void this.attemptOnce();

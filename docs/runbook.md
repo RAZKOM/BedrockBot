@@ -115,7 +115,7 @@ recording flags can also be set in the config file (next part); the flag wins.
 | `--log-dir <dir>` | `bot/logs` | `disconnects.jsonl` and `metrics.json` (git-ignored) |
 | `--metrics-interval <s>` | 60 | how often `metrics.json` is rewritten |
 | `--no-reconnect` | | exit (code 1) instead of reconnecting |
-| `--version <ver>` | `auto` (env `BOT_VERSION`) | game version. `auto` (or unset): per connection, the version the server advertises; on a Realm, the version that last spawned, else 1.26.60, then the next one after a refusal (docs/versions.md). A version pins it: `1.26.60`, `1.26.70` (the preview), `1.26.51` for the rollback server |
+| `--version <ver>` | `auto` (env `BOT_VERSION`) | game version. `auto` (or unset): per connection, the version the server advertises; on a Realm, the version that joined last time (kept in `<config dir>/versions/`), else 1.26.60, then the next one after a refusal (docs/versions.md). A version pins it: `1.26.60`, `1.26.70` (the preview), `1.26.51` for the rollback server |
 | `--host`, `--port` | 127.0.0.1, 19132 | the BDS to join |
 | `--transport nethernet` | `raknet` | NetherNet with LAN signalling (local BDS); `--port` is then ignored |
 | `--username <name>` | per task (`AfkBot`, `EchoBot`) | offline name |
