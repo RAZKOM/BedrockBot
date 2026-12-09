@@ -148,8 +148,8 @@ function menuDur(ms: number): string {
   return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 }
 
-/** Commands that still work while the bot is not in the game (they answer from the bot's own state). */
-const OFFLINE_OK = ['status', 'help', 'set', 'mode', 'panel', 'stop', 'pause', 'resume', 'queue', 'goals']; // a queued job waits for the bot
+/** Commands that still work while the bot is not in the game (also the dispatch's: chat.ts notInGameText). */
+const OFFLINE_OK = ['status', 'help', 'set', 'mode', 'panel', 'stop', 'pause', 'resume', 'queue', 'goals', 'quit']; // a queued job waits for the bot
 export function offlineOk(cmd: string | null | undefined): boolean {
   const w = String(cmd ?? '').trim().replace(/^!/, '').split(/\s+/)[0]!.toLowerCase();
   return OFFLINE_OK.includes(w);

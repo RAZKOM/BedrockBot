@@ -60,7 +60,7 @@ import { chestNeighbours, findContainers, isHomeContainer, visitOrder, visitOrde
 import { chestName, fmtPos, partnerKeys, planChests, recordFrom, signOf, unreadRecord } from './memory.ts';
 import { chestGoal, homeChestReach, standOf, verdict } from './reach.ts';
 import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
-import { compactRunner, heldBack, MAX_SORT_TRIPS, placeStacks, planSort, planUnload, roomChoice, slotsForTake, sortLine, sortReport, SORT_FREE, spareChestState, unloadableStacks, type SortReport, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
+import { boxesToEmpty, compactRunner, heldBack, MAX_SORT_TRIPS, placeStacks, planSort, planUnload, roomChoice, slotsForTake, sortLine, sortReport, SORT_FREE, spareChestState, unloadableStacks, type SortReport, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
 import { familyOf } from './families.ts'; // decision 0166
 import { recoveredSlots } from '../items/recovered.ts'; // a player's things fetched by !recover (decision 0165 addendum)
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
@@ -578,6 +578,11 @@ export class HomeLogistics {
   }
 
   /** What the autoUnload chore looks at: unloadable stacks carried and full boxes; Track V1: the spare empty boxes and the free slots. */
+  /** Track RF8: the carried boxes an unload (`all`: every full one) empties first, and the stacks they hold (unloader.ts boxesToEmpty). */
+  emptied(all: boolean): { boxes: number; stacks: number } {
+    return boxesToEmpty(this.slots(), all);
+  }
+
   load(): { stacks: number; fullBoxes: number; spares: number; free: number } {
     const r = this.reserve();
     const worn = (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
@@ -1671,7 +1676,7 @@ export class HomeLogistics {
       if (gone.length) rep.gone = gone;
       this.lastUnload = rep;
       const line = unloadLine(rep);
-      this.log.info(`${line.startsWith('unload: ') ? line : `unload: ${line}`} (${rep.requests} requests, ${rep.shared} on the shared Containers, ${(rep.ms / 1000).toFixed(1)} s)`); // (Track RF7: no `unload: unload:`)
+      this.log.info(`${line.startsWith('unload: ') ? line : `unload: ${line}`} (${plural(rep.requests, 'request')}, ${rep.shared} on the shared Containers, ${(rep.ms / 1000).toFixed(1)} s)`); // (Track RF7: no `unload: unload:`)
       return rep;
     };
     // Track RF7 (W5): what the unload means to move, by kind and count: a kind of it that leaves the inventory some other
@@ -1885,7 +1890,7 @@ export class HomeLogistics {
       rep.shared = this.requests() - r0;
       rep.ms = this.now() - t0;
       this.lastUnload = rep;
-      this.log.info(`unload junk: ${junkCleanLine(rep)} (${rep.requests} requests, ${(rep.ms / 1000).toFixed(1)} s)`);
+      this.log.info(`unload junk: ${junkCleanLine(rep)} (${plural(rep.requests, 'request')}, ${(rep.ms / 1000).toFixed(1)} s)`);
       return rep;
     };
     if (!this.d.home()) return finish('no_home');
@@ -1972,7 +1977,7 @@ export class HomeLogistics {
       if (reason) rep.reason = reason;
       rep.shared = this.requests() - r0;
       rep.ms = this.now() - t0;
-      this.log.info(`unload (spare boxes): ${unloadLine(rep).replace(/^unload: /, '')} (${rep.requests} requests, ${rep.shared} on the shared Containers, ${(rep.ms / 1000).toFixed(1)} s)`);
+      this.log.info(`unload (spare boxes): ${unloadLine(rep).replace(/^unload: /, '')} (${plural(rep.requests, 'request')}, ${rep.shared} on the shared Containers, ${(rep.ms / 1000).toFixed(1)} s)`);
       return rep;
     };
     if (!this.d.home()) return finish('no_home');

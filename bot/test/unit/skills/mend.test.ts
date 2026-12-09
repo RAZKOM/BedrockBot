@@ -640,7 +640,7 @@ describe('the source (chooseMendSource) and the job (MendJob)', () => {
     const t = jobRig({ carried: { raw_iron: 300 }, fuel: 400, elytra: 10 });
     expect((await new MendJob(t.d, undefined, 5).run()).why).toBe('the 5-minute bound');
     const none = jobRig({});
-    expect((await new MendJob(none.d, undefined, 15).run()).line).toMatch(/^mend: nothing mended in 1 min; stopped: no source of experience: needs something to smelt/);
+    expect((await new MendJob(none.d, undefined, 15).run()).line).toMatch(/^mend: nothing mended in 0 s; stopped: no source of experience: needs something to smelt/);
     const full = jobRig({ elytra: 432 });
     expect((await new MendJob(full.d, undefined, 15).run()).line).toBe('mend: every Mending piece is mended');
     expect((await new MendJob(full.d, 'trident', 15).run()).line).toBe('mend: no trident with Mending carried, worn or held');
@@ -667,7 +667,7 @@ describe('the source (chooseMendSource) and the job (MendJob)', () => {
     r.refuseWith('not held: a zombie 5 blocks off with a clear way to me (6 path blocks)');
     const rep = await new MendJob(r.d, 'elytra', 15).run();
     expect(rep.uses).toBe(0);
-    expect(rep.line).toMatch(/^mend: nothing mended \(uses gained 0: not held: a zombie 5 blocks off with a clear way to me \(6 path blocks\)\) in 1 min: smelted 8 raw_iron; stopped: no source/);
+    expect(rep.line).toMatch(/^mend: nothing mended \(uses gained 0: not held: a zombie 5 blocks off with a clear way to me \(6 path blocks\)\) in 0 s: smelted 8 raw_iron; stopped: no source/);
   });
   it('the mine source keeps the strict rule: a hostile within 16 and the ores near wait, said in the reply', () => {
     const s = chooseMendSource({ points: 10, furnaces: [], carried: new Map(), rawFood: 0, fuelItems: 0, home: new Map(), tried: new Set(), ore: { block: 'coal_ore', count: 5 }, oreBlocked: 'a zombie 9 blocks off (within 16)' });

@@ -351,8 +351,9 @@ export class SurvivalKit {
   equip(opts: { reset?: boolean } = {}): Promise<EquipResult> {
     return this.exclusive<EquipResult>(
       () => {
-        if (opts.reset) this.armour.clearPins();
-        return this.armour.equip();
+        // Track RF8: an elytra worn by hand comes off for the best chestplate (`!equip` is the undo of `!equip slot <n>`)
+        const r = opts.reset ? this.armour.reset() : { elytraOff: false };
+        return this.armour.equip(r);
       },
       { ok: false, equipped: [], failed: [], reason: 'busy' },
     );

@@ -109,3 +109,11 @@ fails on the base source).
 Decided: a 0 count whose message says no target matched (`commands.generic.noTargetMatch`, `commands.testfor*.failed`)
 is `none` with `noMatch`: logged at info and `!run` says `ran, no match`; a permission refusal stays one. Measured: unit
 rf7.test.ts (2 cases, fail on the base source).
+
+## Addendum (2026-12-09): every plain "nothing matched" is an answer (Track RF8)
+
+`/clear` of an item nobody carried still answered `commands.clear.failure.no.items` and was logged as `refused`.
+Decided: the no-match list (skills/test/command.ts `NO_MATCH`) holds every Bedrock message that says a command found
+nothing to act on: no target, `/testfor*` failed, `/clear` no items, an effect not active, `/execute if` false, a
+score test failed, a tag not removed, a compare failed, a `/locate` or a list with none, a ticking area not found;
+a permission, syntax or unknown-item refusal stays one. Measured: unit rf8.test.ts (fails on the base source).

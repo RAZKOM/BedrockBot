@@ -83,13 +83,16 @@ export function planArmour(
   worn: readonly (ItemStack | null | undefined)[],
   ok: (item: ItemStack) => boolean = () => true,
   keep: ReadonlySet<ArmourSlot> = new Set(),
+  elytraOff = false,
 ): ArmourMove[] {
   const score = (it: ItemStack | null | undefined): number => (it ? armourScore(it.name) - (ok(it) ? 0 : 1000) : -Infinity);
   const out: ArmourMove[] = [];
   for (const s of [0, 1, 2, 3] as const) {
     if (keep.has(s)) continue; // a manual choice (pinned) stays on
     const cur = worn[s] ?? null;
-    if (s === 1 && cur && wearsElytra(cur.name)) continue; // an elytra on the back stays on (the flight puts the chestplate back itself)
+    // an elytra on the back stays on (the flight puts the chestplate back itself); `elytraOff` (Track RF8: `!equip` after
+    // an elytra worn by hand) ranks it as no armour, so the best chestplate carried goes back on
+    if (s === 1 && cur && wearsElytra(cur.name) && !elytraOff) continue;
     let best: { from: number; item: ItemStack; score: number } | undefined;
     for (let i = 0; i < Math.min(slots.length, 36); i++) {
       const it = slots[i];
@@ -190,9 +193,20 @@ export class ArmourController {
     this.pins.clear();
   }
 
-  /** The pieces a pass would put on (pinned slots left alone). */
-  plan(): ArmourMove[] {
-    return planArmour(this.d.inventory.slots, this.worn(), this.d.toolOk, new Set(this.pinned().keys()));
+  /** The pieces a pass would put on (pinned slots left alone; `elytraOff`: a worn elytra counts as no chestplate). */
+  plan(elytraOff = false): ArmourMove[] {
+    return planArmour(this.d.inventory.slots, this.worn(), this.d.toolOk, new Set(this.pinned().keys()), elytraOff);
+  }
+
+  /**
+   * `!equip` without arguments (Track RF8): forget the manual choices, and when the elytra on the back was put on by hand
+   * (`!equip slot <n>`, the panel's Wear this) the pass takes it off for the best chestplate carried. An elytra the flight
+   * put on is no manual choice: it stays (the flight puts the chestplate back itself).
+   */
+  reset(): { elytraOff: boolean } {
+    const elytraOff = wearsElytra(this.pinned().get(1));
+    this.pins.clear();
+    return { elytraOff };
   }
 
   /** `!equip slot <n>`: wear exactly that piece (or the elytra), even a worse one, and pin it. */
@@ -205,10 +219,10 @@ export class ArmourController {
     return ok ? { ok: true, item: m.item, slot: m.slot, replaces: m.replaces } : { ok: false, item: m.item, slot: m.slot, reason: 'the item stack request was refused' };
   }
 
-  /** Put on every better piece (one screen for all of them). */
-  async equip(): Promise<EquipResult> {
+  /** Put on every better piece (one screen for all of them); `elytraOff`: see `reset`. */
+  async equip(opts: { elytraOff?: boolean } = {}): Promise<EquipResult> {
     if (this.running) return { ok: false, equipped: [], failed: [], reason: 'busy' };
-    const moves = this.plan();
+    const moves = this.plan(opts.elytraOff);
     if (moves.length === 0) return { ok: true, equipped: [], failed: [] };
     this.running = true;
     this.stats.passes++;

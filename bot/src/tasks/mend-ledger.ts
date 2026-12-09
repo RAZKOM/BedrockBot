@@ -18,7 +18,11 @@ export const LEDGER_PICK_R = 3;
 export const LEDGER_MATCH_TICKS = 8;
 /** What is kept (ms): `!mend status` says the last hour. */
 export const LEDGER_KEEP_MS = 60 * 60_000;
-/** Orbs farther than this from the bot are not counted as lying near (the server shows entities farther than this). */
+/**
+ * Orbs farther than this from the bot are not counted as lying near (the server shows entities farther than this), and
+ * an orb gone that never came this near is not the bot's loss (Track RF8 W9: 198 orbs, about 1 035 points, counted `gone`
+ * on the Realm with none near the bot: a player's farm in view).
+ */
 export const LEDGER_LYING_R = 32;
 
 export type LedgerState = 'held' | 'fight' | 'walk' | 'job' | 'refused' | 'idle';
@@ -80,13 +84,17 @@ export function shortPiece(name: string): string {
 interface OrbSeen {
   first: number;
   last: Vec3;
+  /** The nearest it came to the bot (blocks). */
+  near: number;
 }
+
+const dist3 = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 export class MendLedger {
   private readonly entries: LedgerEntry[] = [];
   private readonly orbs = new Map<bigint, OrbSeen>();
-  /** Orbs gone: when, and whether at the body. */
-  private readonly goneLog: { at: number; first: number; picked: boolean }[] = [];
+  /** Orbs gone: when, whether at the body, and the nearest each came to the bot. */
+  private readonly goneLog: { at: number; first: number; picked: boolean; near: number }[] = [];
   private xp: number | undefined;
   private uses = new Map<string, { left: number; n: number }>();
   /** Ticks since an orb last went at the body. */
@@ -102,14 +110,15 @@ export class MendLedger {
   orbGone(id: bigint, pos: Vec3, me: Vec3, now: number): void {
     const s = this.orbs.get(id);
     this.orbs.delete(id);
-    const picked = Math.hypot(pos.x - me.x, pos.y - me.y, pos.z - me.z) <= LEDGER_PICK_R;
+    const d = dist3(pos, me);
+    const picked = d <= LEDGER_PICK_R;
     if (picked) {
       this.sincePick = 0;
       // (rises that came just before the removal: the orb's)
       for (const p of this.pending) if (this.tickNo - p.tick <= LEDGER_MATCH_TICKS) this.entries.push({ at: p.at, to: p.to, points: p.points, state: p.state });
       this.pending = [];
     }
-    this.goneLog.push({ at: now, first: s?.first ?? now, picked });
+    this.goneLog.push({ at: now, first: s?.first ?? now, picked, near: Math.min(s?.near ?? Infinity, d) });
   }
 
   tick(t: LedgerTick): void {
@@ -118,8 +127,11 @@ export class MendLedger {
     for (const o of t.orbs) {
       seen.add(o.id);
       const s = this.orbs.get(o.id);
-      if (s) s.last = { ...o.pos };
-      else this.orbs.set(o.id, { first: t.now, last: { ...o.pos } });
+      const d = dist3(o.pos, t.me);
+      if (s) {
+        s.last = { ...o.pos };
+        s.near = Math.min(s.near, d);
+      } else this.orbs.set(o.id, { first: t.now, last: { ...o.pos }, near: d });
     }
     // (one no longer seen whose removal never came: forgotten, not counted)
     for (const id of this.orbs.keys()) if (!seen.has(id)) this.orbs.delete(id);
@@ -175,11 +187,12 @@ export class MendLedger {
         barBy[e.state] = (barBy[e.state] ?? 0) + e.points;
       } else uses.set(e.to, (uses.get(e.to) ?? 0) + e.points * USES_PER_XP);
     }
-    // (picked up in the window, whenever first seen; gone away or lying: only orbs that came in it)
+    // (picked up in the window, whenever first seen; gone away or lying: only orbs that came in it, and gone: only those that
+    // came within LEDGER_LYING_R of the bot, Track RF8)
     const gone = this.goneLog.filter((g) => g.at >= from);
     const me = this.me;
-    const lying = me ? [...this.orbs.values()].filter((o) => o.first >= from && Math.hypot(o.last.x - me.x, o.last.y - me.y, o.last.z - me.z) <= LEDGER_LYING_R).length : 0;
-    return { uses, bar, barBy, picked: gone.filter((g) => g.picked).length, points, lying, gone: gone.filter((g) => !g.picked && g.first >= from).length };
+    const lying = me ? [...this.orbs.values()].filter((o) => o.first >= from && dist3(o.last, me) <= LEDGER_LYING_R).length : 0;
+    return { uses, bar, barBy, picked: gone.filter((g) => g.picked).length, points, lying, gone: gone.filter((g) => !g.picked && g.first >= from && g.near <= LEDGER_LYING_R).length };
   }
 }
 

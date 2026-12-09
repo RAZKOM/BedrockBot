@@ -17,7 +17,7 @@ import { applyStartupSettings, resolveSettingsFile, RuntimeSettings, SettingErro
 import { NL_CONFIG_DIR_KEY } from './nl/provider.ts';
 import { Connection, VersionGateError } from './connection/connection.ts';
 import { DisconnectLog } from './connection/disconnectLog.ts';
-import { joinedVersionFile, loadJoinedVersion, saveJoinedVersion } from './connection/versionMemory.ts';
+import { joinedVersionFile, loadJoinedVersion, saveJoinedVersion, versionOrderText } from './connection/versionMemory.ts';
 import { HealthServer } from './connection/health.ts';
 import { Metrics } from './connection/metrics.ts';
 import { defaultProfilesFolder, ensureProfilesFolder, isInside, REPO_ROOT } from './connection/realm.ts';
@@ -192,16 +192,17 @@ async function main(argv: string[]): Promise<number> {
   const server = settings.server;
   const username = settings.username ?? def.defaultUsername ?? 'Bot';
   const recorder = settings.record ? new PacketRecorder(settings.record, { includeRaw: settings.recordRaw }) : undefined;
+  const joinedFile = settings.versions.length > 1 ? joinedVersionFile(values) : undefined; // the version that joined last time goes first
+  const lastJoined = loadJoinedVersion(joinedFile, (m) => log.warn(m));
   if (target.kind === 'realm') {
     ensureProfilesFolder(target.profilesFolder); // owner-only (0700) when it makes it
-    log.info(`realm target: ${server}, account "${target.accountName}", token cache ${target.profilesFolder}, game version ${settings.version}${settings.versions.length > 1 ? ` (else ${settings.versions.slice(1).join(', ')})` : ''}`);
+    log.info(`realm target: ${server}, account "${target.accountName}", token cache ${target.profilesFolder}, ${versionOrderText(settings.versions.length ? settings.versions : [settings.version], lastJoined)}`); // Track RF8: the order tried
     log.info(settings.record ? `recording packets to ${settings.record} (login redacted)` : 'packet recording off (--no-record)');
   }
-  const joinedFile = settings.versions.length > 1 ? joinedVersionFile(values) : undefined; // the version that joined last time goes first
   const conn = new Connection({
     version: settings.version,
     versions: settings.versions,
-    lastJoined: loadJoinedVersion(joinedFile, (m) => log.warn(m)),
+    lastJoined,
     onJoined: (v) => saveJoinedVersion(joinedFile, v),
     username,
     logger: log,

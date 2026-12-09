@@ -6,7 +6,7 @@
 // dead, resumed after the respawn, like `--task gather`). `--task gather` itself is unchanged.
 import type { Vec3 } from '../../connection/types.ts';
 import type { Logger } from '../../log.ts';
-import { GatherWoodTask, logsIn, type GatherDeps, type GatherOptions, type GatherState } from '../gatherWood.ts';
+import { GatherWoodTask, logsHeld, logsIn, type GatherDeps, type GatherOptions, type GatherState } from '../gatherWood.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
 import { counted, failed, type JobResult } from './result.ts';
@@ -87,7 +87,8 @@ export class GatherProcess extends BaseProcess {
 
   /** Logs gathered so far: deposited (chest) or carried (no chest; a `more` run less what it carried at its start). */
   progress(): number {
-    return this.opts.chest ? this.task.stats.deposited : Math.max(0, Number(this.task.status().carried) + this.task.stats.storedHome - this.task.stats.startCarried);
+    // (Track RF8: the logs the stash step boxed count, GatherWoodTask.gathered)
+    return this.opts.chest ? this.task.stats.deposited : this.task.gathered();
   }
 
   behaviour(): string {
@@ -143,7 +144,7 @@ export class AfkGather {
     const p = new GatherProcess(this.task, { target: n, ...(chest ? { chest } : {}), ...(more && !chest ? { more } : {}), searchRadius: this.o.searchRadius ?? 48 });
     this.current = p;
     this.o.processes.add(p);
-    const had = more && !chest ? logsIn(this.o.deps.inventory.slots) : 0;
+    const had = more && !chest ? logsHeld(this.o.deps.inventory) : 0;
     void p.result.then((s) => {
       if (s !== 'stopped') atLevel('quiet', () => this.o.say?.(gatherEndLine(s, chest ? this.task.stats.deposited : p.progress(), n, { chest: !!chest, more: more && !chest, carried: logsIn(this.o.deps.inventory.slots), why: this.task.lastError }))); // the end line (chat/levels.ts)
     });

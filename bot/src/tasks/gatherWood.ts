@@ -25,6 +25,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import type { BotSkills, Tree } from '../skills/index.ts';
 import type { TripJob, TripResult } from '../skills/home/trip.ts';
 import { isLog } from '../skills/tree/tree.ts';
+import { isShulkerBox, shulkerContents } from '../skills/container/chest.ts';
 import { Containers } from '../world/containers.ts';
 import { findLogClusters, type LogCluster } from '../world/find.ts';
 import { Hotbar } from '../world/hotbar.ts';
@@ -156,7 +157,8 @@ export interface GatherStats {
 
 export interface GatherDeps {
   skills: Pick<BotSkills, 'findTrees' | 'fellTree' | 'collect' | 'goto' | 'open' | 'deposit' | 'closeContainer' | 'cancel' | 'status'> & { inBase?(p: Vec3): boolean };
-  inventory: { readonly slots: readonly (ItemStack | null)[]; freeSlots(): number[] };
+  /** `rawItem` (the wire item's NBT): the logs inside the carried shulker boxes count too (Track RF8, logsHeld). */
+  inventory: { readonly slots: readonly (ItemStack | null)[]; freeSlots(): number[]; rawItem?(window: number, slot: number): unknown };
   /** Feet position when known. */
   position: () => Vec3 | undefined;
   /** The bot can act (spawned, input loop ready, alive). */
@@ -194,6 +196,20 @@ export function perHour(n: number, seconds: number): number | undefined {
 export function logsIn(slots: readonly (ItemStack | null)[]): number {
   let n = 0;
   for (const s of slots.slice(0, 36)) if (s && isLog(s.name)) n += s.count;
+  return n;
+}
+
+/**
+ * Track RF8 (W12): the logs the bot holds: loose, and inside the shulker boxes it carries (their NBT). The stash step boxes
+ * the gather's own logs when the inventory fills; counted loose only they were lost (`!stop` said `gather 0/64 logs` with
+ * 31 logs boxed).
+ */
+export function logsHeld(inv: { readonly slots: readonly (ItemStack | null)[]; rawItem?(window: number, slot: number): unknown }): number {
+  let n = logsIn(inv.slots);
+  inv.slots.slice(0, 36).forEach((s, i) => {
+    if (!s || !isShulkerBox(s.name) || !inv.rawItem) return;
+    for (const [name, c] of Object.entries(shulkerContents(inv.rawItem(0, i)))) if (isLog(name)) n += c * s.count;
+  });
   return n;
 }
 
@@ -255,7 +271,7 @@ export class GatherWoodTask {
     this.opts = opts;
     Object.assign(this.stats, newStats());
     this.stats.startedAt = this.now();
-    this.stats.startCarried = opts.more && !opts.chest ? logsIn(this.d.inventory.slots) : 0;
+    this.stats.startCarried = opts.more && !opts.chest ? logsHeld(this.d.inventory) : 0;
     this.c0 = this.d.corrections();
     this.treeFails.clear();
     this.felled.length = 0;
@@ -341,7 +357,7 @@ export class GatherWoodTask {
    */
   gathered(): number {
     if (this.opts?.chest) return this.stats.deposited;
-    return Math.max(0, logsIn(this.d.inventory.slots) + this.stats.storedHome - this.stats.startCarried);
+    return Math.max(0, logsHeld(this.d.inventory) + this.stats.storedHome - this.stats.startCarried);
   }
 
   // ---- the loop ----------------------------------------------------------------------------------
@@ -393,20 +409,28 @@ export class GatherWoodTask {
       this.origin ??= this.d.position();
       const carried = logsIn(this.d.inventory.slots);
       const need = o.target - this.stats.deposited;
-      if (!o.chest && carried + this.stats.storedHome - this.stats.startCarried >= o.target) {
-        this.stats.deposited = carried + this.stats.storedHome - this.stats.startCarried;
+      if (!o.chest && this.gathered() >= o.target) {
+        this.stats.deposited = this.gathered();
         return this.end(gen, 'done');
       }
       if (o.chest && need <= 0) return this.end(gen, 'done');
       const full = this.d.inventory.freeSlots().length < minFree;
       if (full) this.stats.inventoryFull++;
       if (full && this.stash && !(o.chest && carried > 0)) {
-        // the stash step (chest, shulker box, drop junk); still full: the job ends
-        if (await this.stash.ifFull({ label: 'gather', chest: o.chest, wanted: isLog })) continue;
+        // the stash step (chest, shulker box, drop junk); still full: the job ends. Track RF8: logs it boxed still count
+        // (logsHeld); logs it put into a stash chest count as stored
+        const h0 = logsHeld(this.d.inventory);
+        const stashed = await this.stash.ifFull({ label: 'gather', chest: o.chest, wanted: isLog });
+        if (!o.chest) this.stats.storedHome += Math.max(0, h0 - logsHeld(this.d.inventory));
+        if (stashed) continue;
         if (this.trip && !o.chest) {
+          const h1 = logsHeld(this.d.inventory);
           const r = await this.trip({ label: 'gather', cancelled: () => !this.alive(gen) || this.paused });
           if (!this.alive(gen)) break;
-          for (const [n, c] of Object.entries(r.stored)) if (isLog(n)) this.stats.storedHome += c;
+          // (the logs it stored: by name, or what left the inventory with a box stored whole)
+          let logs = 0;
+          for (const [n, c] of Object.entries(r.stored)) if (isLog(n)) logs += c;
+          this.stats.storedHome += Math.max(logs, h1 - logsHeld(this.d.inventory));
           if (r.ok || r.interrupted) continue;
           this.lastError = r.why ?? 'inventory full';
           return this.end(gen, 'failed');

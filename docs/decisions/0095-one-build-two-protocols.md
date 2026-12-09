@@ -107,3 +107,10 @@ Measured: unit `connection-version-probe` (the probe refusal raises no event and
 real kick and the last refusal still note; the remembered version is the only login at the next start; a remembered
 version that is refused falls back and is replaced); 4 of its 6 cases fail on the base source. Details in
 [../dev/versions.md](../dev/versions.md) "One build, two protocols".
+
+## Addendum (2026-12-09): the start line says which version goes first (Track RF8)
+
+After Track VP1 the Realm's start line still named the configured order (`game version 1.26.60 (else 1.26.70,
+1.26.51)`) while the remembered version was tried first. Decided: it reads `game version 1.26.70 first (it joined last
+time), else 1.26.60, 1.26.51` when a remembered version is a candidate and not already first (connection/versionMemory.ts
+`versionOrderText`); otherwise the configured order as before. Measured: unit rf8.test.ts.

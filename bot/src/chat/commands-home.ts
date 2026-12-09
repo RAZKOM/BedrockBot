@@ -50,7 +50,7 @@ import { classify } from '../skills/combat/hostiles.ts'; // the room chore
 import { TABLE_REACH } from '../skills/craft/crafter.ts';
 import { readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
-import { compactRunner, sortLine } from '../skills/home/unloader.ts';
+import { compactRunner, sortLine, unloadStartLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
 import { leftInventory, lessReturned, returnedSince, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
@@ -462,8 +462,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(junkCleanLine(lessReturned(r.report, back())), back()) : 'unload junk: stopped', 'quiet'));
         return;
       }
-      const load = logistics.load();
-      reply(`unloading ${load.stacks} stack${load.stacks === 1 ? '' : 's'}${load.fullBoxes ? ` and ${load.fullBoxes} full shulker box${load.fullBoxes === 1 ? '' : 'es'}` : ''} into ${known} known container${known === 1 ? '' : 's'}${processes.paused ? ' (held: !resume)' : ''}`);
+      // Track RF8 (W12): the count includes what the unload empties out of the carried boxes first
+      reply(unloadStartLine(logistics.load(), logistics.emptied(a === 'all'), known, processes.paused));
       const p = start({ kind: 'unload', all: a === 'all' });
       const back = backFrom();
       void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(unloadLine(lessReturned(r.report, back())), back()) : 'unload: stopped', 'quiet'));

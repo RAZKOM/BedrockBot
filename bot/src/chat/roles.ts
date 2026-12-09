@@ -126,7 +126,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', build: 'member', chests: 'member', colors: 'member',
   come: 'member', compact: 'member', cook: 'member', craft: 'member', do: 'member', drop: 'member', eat: 'member',
   elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fly: 'member', follow: 'member',
-  food: 'member', furnace: 'member', gather: 'member', get: 'member', goals: 'member', goto: 'member', home: 'member',
+  food: 'member', furnace: 'member', gather: 'member', get: 'member', goals: 'member', goto: 'member', hold: 'member', home: 'member',
   kill: 'member', land: 'member', learn: 'member', mend: 'member', milk: 'member', mine: 'member', nether: 'member',
   no: 'member', notify: 'member', offhand: 'member', overworld: 'member', pause: 'member',
   portal: 'member', quarry: 'member', repair: 'member', resume: 'member', rockets: 'member', say: 'member',

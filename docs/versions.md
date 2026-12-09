@@ -29,7 +29,8 @@ With nothing set (or `auto`), the bot picks the version for each connection:
   bot tries its next version (1.26.70) once, 1 s later, without waiting for a reconnect. So a Realm that moves to
   1.26.70 on release day is joined again about 2.3 s later, with no change and no restart.
 - The version that joined is kept per server in `versions/<server>.json` next to the config file (none with
-  `--no-config`), so after a restart the bot speaks it first and no login is refused. When the server moves again,
+  `--no-config`), so after a restart the bot speaks it first and no login is refused. The Realm's start line says so:
+  `game version 1.26.70 first (it joined last time), else 1.26.60, 1.26.51`. When the server moves again,
   the refusal and the next version follow as above, and the new one is kept.
 - A refusal the bot answers by itself with its next version is not an incident: one INFO line in the log, no
   `the bot was kicked` note, no Discord message. A real kick, or the last version refused, still notes.

@@ -72,3 +72,14 @@ one more menu entry (Craft... on an item, or a recipe list).
 - `!drop <item> <n>` drops from the smallest stacks first, not necessarily from the tapped cell; the
   count is what the cell showed.
 - Stop on a process sends `!stop`, which ends every user command (there is no per-process stop).
+
+## Addendum (2026-12-09): `!hold`, and `!equip slot` says its way back (Track RF8)
+
+On the Realm the owner wanted the elytra in the hand and sent `!equip slot 2`, which wore it in place of the
+chestplate; no command held a carried item, and `!equip` afterwards kept the elytra on. Decided: `!hold <0..8 | item>`
+(`!select` the same; chat/commands-panel.ts) holds a hotbar slot, or a carried item moved into the hotbar first, until
+a job of the bot's picks another item, and says so. `!equip slot <n>` names the slot it came from, the piece it
+replaced and the undo: `kept on until !equip, which puts the best armour back on (to hold slot 2 in the hand instead:
+!hold 2)`; `!equip` after an elytra worn by hand puts the best chestplate back on (skills/survival/armour.ts `reset`,
+`planArmour(..., elytraOff)`); an elytra the flight put on (no pin) stays. Measured: unit rf8.test.ts and
+survival.test.ts (fail on the base source).

@@ -345,7 +345,12 @@ paused by a death.
   stick on the leaves that no walk reaches is searched for once, not again before each tree.
 - **deposit** when the logs carried reach what is still missing, or when fewer than 2 inventory slots are free: goto
   `near` the chest (r 2), open, deposit every `*_log` stack, close. Logs of any kind count; saplings, apples and sticks
-  are picked up but never counted or deposited.
+  are picked up but never counted or deposited. `!get oak_log` says so (`getting 20 oak_log: gathering wood (any log
+  kind counts)`, the catalog's note on every wood kind).
+- **the count** (`gathered()`): the logs held (`logsHeld`: loose stacks and the logs inside carried shulker boxes,
+  read from the box's wire NBT) plus what went into a chest or home, less what was carried at the start. Logs the
+  stash step boxes stay held; logs it puts into the stash chest leave the inventory and are added to the stored count,
+  so the count never goes back (Track RF8; before, 31 logs boxed by the stash step took a gather from 31 to 0 of 64).
 - **death**: tasks/respawn.ts presses respawn; on its `death` event the task pauses (skills cancelled), its
   after-respawn hook waits for the chunks and resumes from `find`. Items dropped at the death are not fetched back
   explicitly (collect may pick them up later if they lie near a tree). The respawn point must be near the forest

@@ -190,7 +190,8 @@ export function entryFor(input: string): CatalogEntry | undefined {
     // wood
     if (n === 'wood' || n === 'log' || n === 'tree' || n === 'timber') return { strategy: 'gather', item: 'logs', doing: 'gathering wood', note: 'any log kind counts' };
     const w = WOODS.find((k) => n === k || n === `${k}_log` || n === `${k}_wood` || n === `stripped_${k}_log`);
-    if (w) return { strategy: 'gather', item: `${w}_log`, doing: 'gathering wood', ...(w === 'oak' ? {} : { note: 'any log kind counts' }) };
+    // Track RF8 (W4): the gather counts every log kind (5 oak and 5 birch ended `10/8 logs` for `!get oak_log 8`): said for oak too
+    if (w) return { strategy: 'gather', item: `${w}_log`, doing: 'gathering wood', note: 'any log kind counts' };
     // Track AQ: every ore kind in one trip (`!get ores 32`: n blocks in all, no quota per kind)
     if (n === 'ores' || n === 'ore' || n === 'all_ores' || n === 'every_ore') return { strategy: 'mine', item: 'ores', target: 'ores', doing: 'mining every ore kind in one trip', note: 'n blocks of any ore' };
     // ores: coal, coal_ore, deepslate_coal_ore, raw_iron, iron_ingot, diamonds ...

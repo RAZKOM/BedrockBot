@@ -46,6 +46,7 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, type DepositResult, type OpenResult } from './chest.ts'; // shulker names, NBT reader and slot type live in chest.ts now
 import { isFireworksBox } from '../fly/kit.ts'; // the fireworks box is never the stash box
 import { isKeptBox, keepNameOf, placesExactly } from '../home/boxing.ts'; // the named (bot_loot) boxes first
+import { plural } from '../../chat/style.ts'; // Track RF8 (W13): `1 slot free`, `1 request`
 export { isShulkerBox, SHULKER_BOXES, SHULKER_SLOT_TYPE, shulkerSlotsUsed } from './chest.ts'; // re-exported for older callers
 
 /** Fewer free inventory slots than this: stash. */
@@ -383,7 +384,7 @@ export class Stash {
     const label = job.label ?? 'job';
     const a: StashAttempt = { job: label, freeBefore: this.free(), freeAfter: 0, ok: false, interrupted: false, steps: [], ms: 0 };
     this.stats.attempts++;
-    this.log.info(`stash (${label}): ${a.freeBefore} slots free; stashChest ${this.d.settings.get('stashChest')}, stashShulker ${this.d.settings.get('stashShulker') ? 'on' : 'off'}`);
+    this.log.info(`stash (${label}): ${plural(a.freeBefore, 'slot')} free; stashChest ${this.d.settings.get('stashChest')}, stashShulker ${this.d.settings.get('stashShulker') ? 'on' : 'off'}`);
     const alive = () => gen === this.gen;
     const start = this.d.position();
     try {
@@ -447,11 +448,11 @@ export class Stash {
     }
     if (a.ok) {
       this.stats.ok++;
-      this.log.info(`stash (${a.job}): ${a.freeBefore} -> ${a.freeAfter} slots free in ${(a.ms / 1000).toFixed(1)} s: ${steps}`);
+      this.log.info(`stash (${a.job}): ${a.freeBefore} -> ${a.freeAfter} slot${a.freeAfter === 1 ? '' : 's'} free in ${(a.ms / 1000).toFixed(1)} s: ${steps}`);
       return true;
     }
     this.stats.full++;
-    this.log.warn(`stash (${a.job}): inventory still full (${a.freeAfter} slots free): ${steps}`);
+    this.log.warn(`stash (${a.job}): inventory still full (${plural(a.freeAfter, 'slot')} free): ${steps}`);
     this.d.say?.(`stash: inventory full (${steps})`);
     return false;
   }
@@ -835,7 +836,7 @@ export function stepLine(s: StashStep): string {
   const where = s.where ? ` at ${fmt(s.where)}` : '';
   const head = s.kind === 'chest' ? `chest${where}` : s.kind === 'shulker' ? `shulker box${where}` : 'dropped junk';
   const verb = s.kind === 'drop' ? '' : 'moved ';
-  const tail = s.kind === 'drop' ? '' : ` in ${s.requests} requests (${s.shared} on the shared Containers)`;
+  const tail = s.kind === 'drop' ? '' : ` in ${plural(s.requests, 'request')} (${s.shared} on the shared Containers)`;
   const pick = s.kind === 'shulker' && s.pickedUp ? ', picked up again' : '';
   const why = s.reason === 'container_full' ? `, ${s.kind === 'chest' ? 'chest' : 'box'} full` : s.reason ? ` (${s.reason})` : '';
   return `${head}: ${verb}${movedLine(s.moved)}${tail}${pick}${why}${s.repacked ? `; ${repackLine(s.repacked)}` : ''}`;

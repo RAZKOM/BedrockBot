@@ -27,6 +27,7 @@ import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import { feedTransaction } from '../food/breed.ts';
 import { inventorySlot, isOk, slotInfo, type StackResponseLike } from '../survival/screen.ts';
 import { parseUpdateTrade, type Offer, type TradeItem, type TradeWindow } from './offers.ts';
+import { plural } from '../../chat/style.ts';
 
 /** The trade's input slots (container name, slot). */
 export const INGREDIENT_A = { container: 'trade2_ingredient1', slot: 4 } as const;
@@ -274,7 +275,7 @@ export class Trader {
       run.requests = this.requests - req0;
       run.ms = Date.now() - t0;
     }
-    this.log.info(`trade ${offer.buyA.count} ${offer.buyA.name}${offer.buyB ? ` + ${offer.buyB.count} ${offer.buyB.name}` : ''} -> ${offer.sell.count} ${offer.sell.name}: ${run.trades} of ${times} (${run.stop}${run.status !== undefined ? ` status ${String(run.status)}` : ''}, ${run.requests} requests, ${run.ms} ms)`);
+    this.log.info(`trade ${offer.buyA.count} ${offer.buyA.name}${offer.buyB ? ` + ${offer.buyB.count} ${offer.buyB.name}` : ''} -> ${offer.sell.count} ${offer.sell.name}: ${run.trades} of ${times} (${run.stop}${run.status !== undefined ? ` status ${String(run.status)}` : ''}, ${plural(run.requests, 'request')}, ${run.ms} ms)`);
     return run;
   }
 

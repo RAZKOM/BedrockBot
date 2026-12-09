@@ -122,7 +122,7 @@ export class GetController {
     this.clearJob();
     const hint = p ? this.stockHint?.(f, p.name) : undefined; // a single kind; a multi-kind job has no hint
     const cut = p?.count !== undefined && p.count > f.count ? ` (asked ${p.count}, at most ${f.count})` : ''; // the catalog clamps to the command's maximum
-    reply((hint ? `${hint}; ${f.doing} anyway` : multi ? `getting ${f.item}: ${f.doing}` : startLine(f)) + cut);
+    reply((hint ? `${hint}; ${f.doing} anyway${f.note ? ` (${f.note})` : ''}` : multi ? `getting ${f.item}: ${f.doing}` : startLine(f)) + cut);
     const kind = f.command.split(' ')[0]!;
     const before = new Set(this.h.processes.userProcesses());
     this.h.dispatch(line, f.command);

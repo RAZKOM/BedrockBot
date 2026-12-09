@@ -179,7 +179,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
   });
   chat.register({
     name: 'equip',
-    help: '[slot <0..35> | <item>] (wear the best armour from the inventory; with a slot or an item: wear exactly that piece or the elytra, kept on until !equip)',
+    help: '[slot <0..35> | <item>] (wear the best armour from the inventory, an elytra worn by hand taken off too; with a slot or an item: wear exactly that piece or the elytra, kept on until !equip; !hold holds a slot in the hand)',
     group: 'home', example: '!equip slot 12', auto: 'it puts on better armour as soon as it carries some, except over a piece worn by hand',
     run: ({ reply, args }) => {
       const want = parseEquipArgs(args, deps.mob?.world.inventory.slots ?? []);
@@ -368,11 +368,15 @@ export function parseEquipArgs(args: readonly string[], slots: readonly (ItemSta
   return { kind: 'error', reason: `equip: no ${name} in the inventory` };
 }
 
-/** The reply to `!equip slot <n>`. */
+/**
+ * The reply to `!equip slot <n>`: what it did and how to undo it (Track RF8 W2: `!equip slot 2` meant to hold slot 2 wore
+ * the elytra in it, and the reply did not say that `!equip` was the way back, nor how to hold a slot).
+ */
 export function wearReply(r: { ok: boolean; item?: string; slot?: number; replaces?: string | null; reason?: string }, from: number): string {
   if (!r.ok) return `equip: ${r.item ? `${r.item}: ` : ''}${r.reason ?? 'failed'}`;
   const where = r.slot !== undefined ? ARMOUR_SLOT_NAMES[r.slot] : 'armour';
-  return `equip: wearing ${r.item} (${where})${r.replaces ? `, ${r.replaces} into slot ${from}` : ''}; kept on until !equip`;
+  const hold = from < 9 ? ` (to hold slot ${from} in the hand instead: !hold ${from})` : '';
+  return `equip: wearing ${r.item} (${where}) from slot ${from}${r.replaces ? `, ${r.replaces} into slot ${from}` : ''}; kept on until !equip, which puts the best armour back on${hold}`;
 }
 
 /** `!drop flightkit`: the elytra (worn too), every rocket and the fireworks box. */
