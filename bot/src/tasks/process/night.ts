@@ -31,6 +31,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { SkillResult } from '../../skills/types.ts';
 import { findBeds, inSleepWindow, type BedWorld, type SleepController, type SleepResult } from '../../skills/survival/sleep.ts';
 
+import { plural } from '../../chat/style.ts';
 /** Retry delay after a refusal (monsters near, not night yet) or a failed walk. */
 export const BED_RETRY_MS = 20_000;
 /** Failures per night before the beds are given up until the next night. */
@@ -431,7 +432,7 @@ export class NightProcess extends BaseProcess {
         case 'walking': {
           const m = this.bedDeps?.mover;
           const left = m ? navRemaining(m.nav, this.position()) : undefined;
-          return { line: `night: going to bed${at}${left !== undefined ? `, ${Math.round(left)} blocks left` : ''}`, etaS: m ? etaFor(left, m.nav.lastReport, true) : undefined };
+          return { line: `night: going to bed${at}${left !== undefined ? `, ${plural(Math.round(left), 'block')} left` : ''}`, etaS: m ? etaFor(left, m.nav.lastReport, true) : undefined };
         }
         case 'defending':
         case 'waiting': {
@@ -447,7 +448,7 @@ export class NightProcess extends BaseProcess {
     if (this.night.walking && s) {
       const left = this.mover ? navRemaining(this.mover.nav, this.position()) : undefined;
       return {
-        line: `night: going to the shelter ${s.x} ${s.y} ${s.z}${left !== undefined ? `, ${Math.round(left)} blocks left` : ''}`,
+        line: `night: going to the shelter ${s.x} ${s.y} ${s.z}${left !== undefined ? `, ${plural(Math.round(left), 'block')} left` : ''}`,
         etaS: this.mover ? etaFor(left, this.mover.nav.lastReport, true) : undefined,
       };
     }

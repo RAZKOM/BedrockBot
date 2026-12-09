@@ -36,6 +36,14 @@ export const PRIORITY = {
   home: 20,
 } as const;
 
+/**
+ * `!stop` (decision 0012 addendum 2026-12-09): this long after it, or until a command adds work (a user process), a
+ * `!resume` or a death, the auto processes ranked under the commands (the chores, the walk home) do not get the body.
+ * On the live world a `!stop` during the home chore's chest reading said it stopped and the chore went on, walking
+ * 162 blocks back home after a teleport.
+ */
+export const STOP_QUIET_MS = 5 * 60_000;
+
 export type ProcessKind = 'user' | 'auto';
 /** `stalled`: the watchdog (watchdog.ts); `brake`: the brake (tasks/brake.ts). Both fail the job. */
 export type StopReason = 'stopped' | 'replaced' | 'death' | 'dropped' | 'dispose' | 'stalled' | 'brake';
@@ -144,8 +152,12 @@ export class ProcessManager {
   /** The work clock (watchWork), and the jobs that have a work count by their key (watchdog.ts WorkView.key). */
   private work: { w: WorkWatch; heldBy?: (() => string | undefined) | undefined; on: (a: WorkAlert) => void } | undefined;
   private readonly workJobs = new Map<object, string>();
+  /** `!stop`'s quiet: until this time (now()) the auto processes under the commands wait (quiet()). */
+  private quietUntil: number | undefined;
+  private readonly now: () => number;
 
   constructor(opts: ProcessManagerOptions = {}) {
+    this.now = opts.now ?? (() => Date.now());
     this.inactive = opts.inactive ?? (() => false);
     this.dropOnUser = opts.dropOnUser ?? ['home'];
     this.log = opts.log ?? silentLogger;
@@ -206,6 +218,7 @@ export class ProcessManager {
   add<P extends Process>(p: P): P {
     if (this.has(p)) return p;
     if (p.kind === 'user') {
+      this.quietUntil = undefined; // work given: the chores may run again after it
       for (const e of [...this.entries]) {
         if (e.p.kind === 'user' && e.p.name === p.name) this.remove(e, 'replaced');
         else if (e.p.kind === 'auto' && this.dropOnUser.includes(e.p.name)) this.remove(e, 'dropped');
@@ -306,16 +319,42 @@ export class ProcessManager {
     return this.watchdog?.records ?? [];
   }
 
-  /** `!resume`. Returns false when nothing was held. */
+  /** `!resume`. Returns false when nothing was held (neither `!pause` nor `!stop`'s quiet). */
   unhold(): boolean {
-    const was = this.held;
+    const was = this.held || this.quietLeft() > 0;
     this.held = false;
+    this.quietUntil = undefined;
     this.arbitrate();
     return was;
   }
 
+  /**
+   * `!stop` (STOP_QUIET_MS): for `ms`, or until a user process is added, `!resume` or a death, the auto processes ranked
+   * under the commands (the chores at 30, the walk home at 20) do not get the body; the one in control loses it now (it
+   * is released: its skill is cancelled, it plans again afterwards). Survival (flee, the guard fight, the night
+   * shelter, the walk home to heal, the food stock) runs on. Returns what the one in control was doing, if any.
+   */
+  quiet(ms: number = STOP_QUIET_MS): string | undefined {
+    const c = this.current;
+    this.quietUntil = this.now() + ms;
+    const was = c && !c.p.done && this.quietHeld(c.p) ? lineOrName(c.p, true) : undefined;
+    this.arbitrate();
+    return was;
+  }
+
+  /** ms left of `!stop`'s quiet (0: none). */
+  quietLeft(): number {
+    const u = this.quietUntil;
+    if (u === undefined) return 0;
+    const left = u - this.now();
+    if (left > 0) return left;
+    this.quietUntil = undefined;
+    return 0;
+  }
+
   /** At a death: stop the user processes that do not survive it and the named auto processes. */
   onDeath(alsoNames: readonly string[] = []): void {
+    this.quietUntil = undefined; // the walk home after the respawn is no chore the owner stopped
     for (const e of [...this.entries]) {
       if ((e.p.kind === 'user' && !e.p.survivesDeath) || alsoNames.includes(e.p.name)) this.remove(e, 'death');
     }
@@ -428,9 +467,15 @@ export class ProcessManager {
     }
   }
 
-  /** A chore the brake holds (holdChores). */
+  /** A chore the brake holds (holdChores), or an auto process under the commands `!stop`'s quiet holds (quiet). */
   private choreHeld(p: Process): boolean {
+    if (this.quietHeld(p)) return true;
     return this.choresHeldFor !== undefined && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
+  }
+
+  /** `!stop`'s quiet holds it: an auto process ranked under the commands (a chore, the walk home). */
+  private quietHeld(p: Process): boolean {
+    return p.kind === 'auto' && p.priority < PRIORITY.user && this.quietLeft() > 0;
   }
 
   /** Sort key: priority first, newer additions win among equals. */

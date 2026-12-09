@@ -52,6 +52,7 @@ import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, e
 import { isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
+import { plural } from '../../chat/style.ts';
 /** An anvil this near the bot is walked to (blocks); Track K10: or this near home. */
 export const ANVIL_NEAR = 24;
 /** Track K10: an anvil (or home) farther than this from the bot: the trip home first (a near walk is bounded: nav/nearway.ts). */
@@ -209,6 +210,26 @@ export function mendFirstWhy(p: AnvilPiece, plan: RepairPlan): { why: string; no
   const left = renewalsLeft(p.repairCost);
   const now = left === 1 ? ' (its 1 renewal left is kept for when it is worn)' : plan.ok ? ` (a renewal now costs ${plan.op.cost} level${plan.op.cost === 1 ? '' : 's'} and leaves ${renewalsLeft(plan.op.result.repairCost)}; each one raises the next one's cost for good)` : ` (${left} renewals left; each one raises the next one's cost for good)`;
   return { why: `the ${w} has Mending and ${p.left}/${p.max} uses: mend it rather than renew it${now}`, notes: [mendHint(p), left === 1 ? `!repair ${item} last spends it now` : `!repair ${item} anyway renews it now`] };
+}
+
+/**
+ * Track RF6 (K11's rules in `!repair status`): what a renewal now would be, as `!repair` would treat it. A plain one:
+ * `full with 1 phantom membrane for 32 levels`. A Mending piece above half (mendFirst): what mends it, and the command that
+ * renews it anyway. The last renewal: kept, and the command that spends it. None: nothing to renew, or too expensive.
+ * On the live world the status offered `full with 1 phantom membrane for 32 levels` for a Mending elytra at 427/432 with
+ * 1 renewal left, which `!repair` itself refuses.
+ */
+export function renewOffer(p: AnvilPiece): string | undefined {
+  const units = unitsNeeded(p);
+  const left = renewalsLeft(p.repairCost);
+  if (units <= 0 || left <= 0) return undefined;
+  const item = p.name.replace(/^minecraft:/, '');
+  const mat = repairMaterials(p.name)?.[0] ?? 'material';
+  const cost = `${units} ${itemWord(mat)}${units === 1 ? '' : 's'} for ${materialOp(p, mat, units)?.cost ?? p.repairCost + units} levels`;
+  const mending = mendFirst(p) ? `Mending mends it (!mend ${item}); ` : '';
+  if (left === 1) return `${mending}its 1 renewal left is kept for when it is worn (!repair ${item} last spends it: ${cost})`;
+  if (mending) return `${mending}!repair ${item} anyway renews it (${cost})`;
+  return `full with ${cost}`;
 }
 
 export interface RepairReport {
@@ -570,7 +591,7 @@ export class RepairJob {
     // (a seen one is within ANVIL_SEEN of the block centre; an anvil the caller chose, the upkeep's, was priced by it)
     const far = !this.ask.anvil && choice.distance > ANVIL_WALK + 2;
     if (trip && (needHome || (far && choice.where === 'home'))) return toHome(`${meansWord ? `${meansWord} and ` : ''}${choice.where === 'home' ? `the anvil at ${fmtCell(anvil)} by home` : `then the anvil at ${fmtCell(anvil)}`}`);
-    if (far) return end(`the anvil I know at ${fmtCell(anvil)} is ${Math.round(choice.distance)} blocks away (I walk to one within ${ANVIL_WALK}): bring me nearer, or !repair from home`);
+    if (far) return end(`the anvil I know at ${fmtCell(anvil)} is ${plural(Math.round(choice.distance), 'block')} away (I walk to one within ${ANVIL_WALK}): bring me nearer, or !repair from home`);
     // the means into the inventory
     if (plan.kind === 'material') {
       const loose = d.available(mats).loose;
@@ -962,9 +983,9 @@ export class RepairController {
       const r = await this.repair({ ...ask, trip: true }).result;
       if (r.reason !== 'travel' || !r.travel) return withTrips(r);
       const t = r.travel;
-      if (leg > 0 || !this.d.travel) return withTrips({ ok: false, item: ask.item, reason: 'failed', why: leg > 0 ? `I am still ${Math.round(t.blocks)} blocks from home after the trip there (${t.why})` : `${t.why}, and I cannot make the trip home from here` });
+      if (leg > 0 || !this.d.travel) return withTrips({ ok: false, item: ask.item, reason: 'failed', why: leg > 0 ? `I am still ${plural(Math.round(t.blocks), 'block')} from home after the trip there (${t.why})` : `${t.why}, and I cannot make the trip home from here` });
       const price = this.tripPrice(t.blocks);
-      const line = `repair: going home first (${Math.round(t.blocks)} blocks, ${price}) for ${t.why}`;
+      const line = `repair: going home first (${plural(Math.round(t.blocks), 'block')}, ${price}) for ${t.why}`;
       this.log.info(line);
       say?.(line);
       const t0 = this.now();
@@ -978,7 +999,7 @@ export class RepairController {
       const secs = Math.round((this.now() - t0) / 1000);
       if (went.interrupted) return withTrips({ ok: false, item: ask.item, reason: 'interrupted', why: 'on the way home' });
       if (!went.ok) return withTrips({ ok: false, item: ask.item, reason: 'failed', why: `could not get home for the repair: ${went.why ?? 'the trip failed'}` });
-      trips.push(`went home first (${Math.round(t.blocks)} blocks in ${secs} s)`);
+      trips.push(`went home first (${plural(Math.round(t.blocks), 'block')} in ${secs} s)`);
       this.log.info(`repair: home after ${secs} s (priced ${price})`);
     }
   }
@@ -1224,13 +1245,13 @@ export class RepairController {
     const parts: string[] = [];
     if (t) {
       const left = renewalsLeft(t.piece.repairCost);
-      parts.push(`${pieceText(t.piece)}${t.worn ? ' on my back' : ' carried'}, ${left > 0 ? `${left} renewal${left === 1 ? '' : 's'} left before too expensive` : 'too expensive to renew'}`);
-      const units = unitsNeeded(t.piece);
-      if (units > 0) parts.push(`full with ${units} phantom membrane${units === 1 ? '' : 's'} for ${t.piece.repairCost + units} levels`);
+      parts.push(`${pieceText(t.piece, { penalty: false })}${t.worn ? ' on my back' : ' carried'}, ${left > 0 ? `${left} renewal${left === 1 ? '' : 's'} left before too expensive` : 'too expensive to renew'}`);
+      const offer = renewOffer(t.piece);
+      if (offer) parts.push(offer);
     } else parts.push('no elytra at hand');
     parts.push(`phantom membranes ${mats.loose} carried${mats.boxes ? `, ${mats.boxes} boxed` : ''}${mats.home ? `, ${mats.home} at home` : ''}`);
     parts.push(`level ${lv ?? '?'}`);
-    parts.push(anvil ? `anvil at ${fmtCell(anvil.at)}${anvil.where === 'home' ? ' by home' : ''}${anvil.distance > ANVIL_WALK + 2 ? ` (${Math.round(anvil.distance)} blocks away: !repair goes home first)` : ''}` : noAnvilChore(this.d));
+    parts.push(anvil ? `anvil at ${fmtCell(anvil.at)}${anvil.where === 'home' ? ' by home' : ''}${anvil.distance > ANVIL_WALK + 2 ? ` (${plural(Math.round(anvil.distance), 'block')} away: !repair goes home first)` : ''}` : noAnvilChore(this.d));
     const ch = this.chore;
     const waitS = Math.max(0, Math.ceil((ch.nextTry - this.now()) / 1000));
     parts.push(`autoRepair ${this.d.settings.get('autoRepair') ? 'on' : 'off'}${ch.running ? ', running' : waitS > 0 ? `, next look in ${waitS} s` : ''}${ch.lastWhy ? ` (${ch.lastWhy})` : ''}`);

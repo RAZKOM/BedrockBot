@@ -283,3 +283,20 @@ describe('the renewals left in the status lines', () => {
     expect(renewalsLeft(pieceOf(elyItem(235, 15))!.repairCost)).toBe(2);
   });
 });
+
+describe('Track RF6 (F4, W4): `!repair status` follows the renewal rules and says no penalty number', () => {
+  const status = (worn: ItemStack): string => new RepairController(world({ slots: empty(), worn, at: atHome, anvils: [ANVIL], home: 240, level: 118 }).d).statusLine();
+  it('the live elytra (Mending, 427/432, 1 renewal left): the renewal is not offered: what mends it and how to spend the last one', () => {
+    const line = status(elyItem(427, 31));
+    expect(line).not.toMatch(/penalty/);
+    expect(line).not.toMatch(/full with/);
+    expect(line).toMatch(/^repair: elytra 427\/432 \((Mending, Unbreaking III|Unbreaking III, Mending)\) on my back, 1 renewal left before too expensive/);
+    expect(line).toMatch(/Mending mends it \(!mend elytra\); its 1 renewal left is kept for when it is worn \(!repair elytra last spends it: 1 phantom membrane for 32 levels\)/);
+  });
+  it('a Mending one above half with renewals to spare: what mends it, `anyway` renews; a worn one or one without Mending: the renewal as before', () => {
+    expect(status(elyItem(300, 3))).toMatch(/Mending mends it \(!mend elytra\); !repair elytra anyway renews it \(\d+ phantom membranes for \d+ levels\)/);
+    expect(status(elyItem(100, 3))).toMatch(/full with \d+ phantom membranes for \d+ levels/);
+    expect(status(elyItem(100, 3))).not.toMatch(/Mending mends it|penalty/);
+    expect(status(item('elytra', { damage: 332 }))).toMatch(/^repair: elytra 100\/432 on my back, \d+ renewals left before too expensive(; | \| repair: )full with \d+ phantom membranes for \d+ levels/);
+  });
+});

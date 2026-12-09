@@ -72,6 +72,16 @@ export interface CommandResult {
   ms: number;
   /** Set when there was no answer to read. */
   error?: CommandError;
+  /**
+   * Track RF6: the server ran it and it changed nothing (success_count 0 with its own success message: a `/fill` of
+   * blocks already so, `commands.fill.success [0]`). Not `ok` (nothing was done), but no refusal either.
+   */
+  none?: true;
+}
+
+/** Track RF6: a 0 count answered with the command's own success message (`commands.fill.success`): it ran, nothing changed. */
+export function ranNothing(successCount: number, messageId: string | undefined): boolean {
+  return successCount === 0 && typeof messageId === 'string' && /\.success(\.|$)/.test(messageId);
 }
 
 /** A refusal for lack of rights (not a syntax error or a missing target). */
@@ -82,7 +92,7 @@ export function isPermissionRefusal(r: Pick<CommandResult, 'ok' | 'messageId'>):
 /** `ok commands.tp.success.coordinates (82 ms)` / `refused commands.generic.permission.selector` / `timeout`. */
 export function resultText(r: CommandResult): string {
   if (r.error) return r.error === 'timeout' ? `no answer in ${Math.round(r.ms)} ms` : r.error.replace('_', ' ');
-  return `${r.ok ? 'ok' : 'refused'} ${r.messageId ?? '(no message)'}${r.params.length ? ` [${r.params.join(', ')}]` : ''} (${Math.round(r.ms)} ms)`;
+  return `${r.ok ? 'ok' : r.none ? 'changed nothing' : 'refused'} ${r.messageId ?? '(no message)'}${r.params.length ? ` [${r.params.join(', ')}]` : ''} (${Math.round(r.ms)} ms)`;
 }
 
 /** The parts of Connection the runner uses (unit-test seam). */
@@ -121,7 +131,7 @@ export class CommandRunner {
   private lastSent = -Infinity;
   private readonly off: () => void;
   private disposed = false;
-  readonly counts = { sent: 0, ok: 0, refused: 0, errors: 0 };
+  readonly counts = { sent: 0, ok: 0, refused: 0, errors: 0, none: 0 };
 
   constructor(conn: CommandSource, opts: CommandRunnerOptions = {}) {
     this.conn = conn;
@@ -206,10 +216,12 @@ export class CommandRunner {
     const ms = this.now() - t;
     if (!out) return fail('timeout', ms);
     const first = out.messages[0];
-    const r: CommandResult = { command, ok: out.successCount > 0, successCount: out.successCount, ...(first?.id ? { messageId: first.id } : {}), params: first?.params ?? [], ms };
+    const none = ranNothing(out.successCount, first?.id);
+    const r: CommandResult = { command, ok: out.successCount > 0, successCount: out.successCount, ...(first?.id ? { messageId: first.id } : {}), params: first?.params ?? [], ms, ...(none ? { none: true as const } : {}) };
     if (r.ok) this.counts.ok++;
+    else if (none) this.counts.none++;
     else this.counts.refused++;
-    this.log[r.ok ? 'info' : 'warn'](`command ${command}: ${resultText(r)}`);
+    this.log[r.ok || none ? 'info' : 'warn'](`command ${command}: ${resultText(r)}`);
     return r;
   }
 }

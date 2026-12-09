@@ -212,6 +212,28 @@ describe('W10: counts say `1 section` (Track RF4)', () => {
     expect(bad).toEqual([]);
   });
 
+  it('Track RF6 (W7): no `${count} trees` either in the jobs, home and the mine: any count before a plural noun goes through plural()', () => {
+    // the live lines: `gather: done ...: 1 trees, 0 trips`, `unloaded: 1 stacks into 1 container`, `mine: composite of 64
+    // (nearest stone at ..., 1 blocks; ...)`
+    const src = join(dirname(fileURLToPath(import.meta.url)), '../../src');
+    const files = ['tasks', 'skills/home', 'skills/mine'].flatMap((d) => readdirSync(join(src, d), { recursive: true }).map((f) => join(d, String(f)))).filter((f) => f.endsWith('.ts') && !f.endsWith('queue.ts'));
+    const nouns = 'trees|stacks|containers|blocks|chests|items|logs|cells|boxes|pairs|crops|walks|trips|slots|kinds|deaths|kills|corrections|nodes|steps|branches|finds|legs|seeds|chunks|rockets';
+    const pat = new RegExp(`(/|of )?\\$\\{([^{}\`]+)\\} (${nouns})\\b`, 'g');
+    // constants and settings (`${FOOD_RADIUS} blocks`), decimals, strings, `x of ${n}` and `a/${n}`: left alone
+    const skip = /['"]|\?\?|toFixed|String\(|^[A-Z0-9_.]+$|[Rr]adius|RANGE|NEAR|MAX|\?\s/;
+    const bad: string[] = [];
+    for (const f of files) {
+      readFileSync(join(src, f), 'utf8')
+        .split('\n')
+        .forEach((l, i) => {
+          if (/^\s*(\/\/|\*)/.test(l)) return;
+          for (const m of l.matchAll(pat)) if (!m[1] && !skip.test(m[2]!)) bad.push(`${f}:${i + 1}: ${m[0]}`);
+        });
+    }
+    expect(bad).toEqual([]);
+    expect(readFileSync(join(src, 'skills/mine/miner.ts'), 'utf8')).toContain("plural(Math.round(estimate(feet, head.p)), 'block')");
+  });
+
   it('plural', () => {
     expect(plural(1, 'section')).toBe('1 section');
     expect(plural(3, 'section')).toBe('3 sections');

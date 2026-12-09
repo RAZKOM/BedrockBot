@@ -3,6 +3,7 @@
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, failed, type JobResult } from './result.ts';
 
+import { plural } from '../../chat/style.ts';
 export type TradeJob =
   | { kind: 'buy'; item: string; want: number }
   | { kind: 'sell'; item: string; want: number }
@@ -117,6 +118,6 @@ export class TradeProcess extends BaseProcess {
     const state = this.controlled ? 'running' : this.runs > 0 ? 'paused' : 'waiting';
     const left = this.controlled ? this.runner.remaining?.() : undefined;
     const n = this.job.kind === 'read' ? `${this.progress.read.length} read` : `${this.progress.got} of ${this.job.want}`;
-    return { line: `trade: ${this.what()}: ${this.progress.doing}${left !== undefined ? `, ${Math.round(left)} blocks left` : ''}; ${n} (${state})` };
+    return { line: `trade: ${this.what()}: ${this.progress.doing}${left !== undefined ? `, ${plural(Math.round(left), 'block')} left` : ''}; ${n} (${state})` };
   }
 }

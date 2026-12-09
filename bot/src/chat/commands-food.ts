@@ -20,7 +20,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { strip } from './style.ts';
 import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCounts } from '../skills/food/finder.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
-import { Breeder, BREED_FOOD, breedDetails, breedItemCount, type BreedResult } from '../skills/food/breed.ts';
+import { Breeder, BREED_FOOD, breedCheck, breedDetails, breedItemCount, kindPlural, penCentre, type BreedCheck, type BreedResult } from '../skills/food/breed.ts';
 import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts';
 import { closePenGates, leavePen, PenDetector, penNear, type Pen } from '../skills/food/pen.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
@@ -411,16 +411,23 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
         reply('usage: !breed [type] [n 1..8]');
         return;
       }
+      // Track RF6 (W12): the check first (round the bot, else in the known pen when near); a refusal starts nothing
       if (kind && breedItemCount(world.inventory.slots, kind) < 2) {
-        reply(`breed: no ${BREED_FOOD[kind]!.join(' / ')} for the ${kind}s (2 per pair)`);
+        reply(breedRefusal({ ok: false, reason: 'no_food', kind, penLooked: undefined }, n));
         return;
       }
-      const p = food.breed(kind, n);
+      const check = breedCheck(breeder, { kind, me: mobility.loop.state.pos, radius: BREED_RADIUS, pen: chorePen() });
+      if (!check.ok) {
+        log.info(`breed: refused before starting (${check.reason}${check.penLooked ? `, the pen ${check.penLooked.id} looked in too` : ''})`);
+        reply(breedRefusal(check, n));
+        return;
+      }
+      const p = food.breed(kind, n, check.area);
       if (!p) {
         reply('breed: not available');
         return;
       }
-      reply(`breeding ${n} ${kind ?? 'animal'} pair${n === 1 ? '' : 's'}`);
+      reply(`breeding ${n} ${kind ?? check.area.kind ?? 'animal'} pair${n === 1 ? '' : 's'}${check.atPen && check.area.pen ? ` in the pen at ${cellText(penCentre(check.area.pen))}` : ''}`);
       void p.result.then((r) => {
         reply(breedReply(r, n), 'quiet');
       });
@@ -429,16 +436,34 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
   return food;
 }
 
+const cellText = (p: Vec3): string => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
+
+/**
+ * Track RF6 (W12): `!breed`'s refusal before it starts: no job, no failed-job note. Without the food it says what the
+ * player can do (hand some over, or `!bring` it from the chests at home); without a pair, where it looked.
+ */
+export function breedRefusal(c: Extract<BreedCheck, { ok: false }>, pairs: number): string {
+  const kind = c.kind;
+  if (c.reason === 'no_food') {
+    if (!kind) return 'breed: no food for any kind with a pair near me: hand me some, or !bring it from the chests at home (!breed <kind> says what it eats)';
+    const foods = BREED_FOOD[kind] ?? [];
+    const need = 2 * pairs;
+    return `breed: no ${foods.join(' / ') || 'food'} for the ${kindPlural(kind)} (2 per pair): hand me ${need}, or !bring ${foods[0] ?? 'it'} ${need} from the chests at home`;
+  }
+  const where = `within ${BREED_RADIUS} blocks of me${c.penLooked ? ` or in the pen at ${cellText(penCentre(c.penLooked))}` : ''}`;
+  return `breed: no two ${kind ? kindPlural(kind) : 'adults of a kind'} ready ${where} (babies, and parents fed in the last 5 minutes, do not count): call me to them and try again`;
+}
+
 /** the `!breed` result line. */
 export function breedReply(r: BreedResult, want: number): string {
   const kind = r.kind ?? 'animal';
   switch (r.reason) {
     case 'no_food':
-      return `breed: no food for ${r.kind ? `the ${kind}s (${BREED_FOOD[kind]?.join(' / ') ?? '?'})` : 'any kind with a pair nearby'}`;
+      return breedRefusal({ ok: false, reason: 'no_food', kind: r.kind, penLooked: undefined }, want);
     case 'no_pair':
-      return `breed: no two ${r.kind ? `${kind}s` : 'adults of a kind'} ready within ${BREED_RADIUS} blocks (babies, and parents fed in the last 5 minutes, do not count)`;
+      return `breed: no two ${r.kind ? kindPlural(kind) : 'adults of a kind'} ready within ${BREED_RADIUS} blocks (babies, and parents fed in the last 5 minutes, do not count)`;
     case 'refused':
-      return `breed: the ${kind}s did not take the food`;
+      return `breed: the ${kindPlural(kind)} did not take the food`;
     case 'interrupted':
       return `breed: stopped after ${r.pairs}/${want} pairs`;
     default:

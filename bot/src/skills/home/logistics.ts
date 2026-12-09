@@ -877,7 +877,7 @@ export class HomeLogistics {
     const finish = (reason?: string): TakeLooseReport => {
       if (reason) rep.reason = reason;
       const took = Object.entries(rep.taken).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing';
-      this.log.info(`take: ${reason ? `ended (${reason})` : 'done'}: took ${took} from ${plural(rep.from.length, 'container')} in ${rep.chests} trips (${((this.now() - t0) / 1000).toFixed(1)} s)`);
+      this.log.info(`take: ${reason ? `ended (${reason})` : 'done'}: took ${took} from ${plural(rep.from.length, 'container')} in ${plural(rep.chests, 'trip')} (${((this.now() - t0) / 1000).toFixed(1)} s)`);
       return rep;
     };
     if (!this.d.home()) return finish('no_home');
@@ -1202,7 +1202,7 @@ export class HomeLogistics {
       rep.carried = this.carried(req.item);
       rep.ms = this.now() - t0;
       const took = Object.entries(rep.taken).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing';
-      this.log.info(`bring: withdraw ${rep.ok ? 'done' : `ended (${reason})`}: took ${took}${rep.boxes.length ? ` (${rep.boxes.length} full shulker boxes)` : ''} from ${plural(rep.from.length, 'container')} in ${rep.chests} trips; carrying ${rep.carried} (${(rep.ms / 1000).toFixed(1)} s)`);
+      this.log.info(`bring: withdraw ${rep.ok ? 'done' : `ended (${reason})`}: took ${took}${rep.boxes.length ? ` (${rep.boxes.length} full shulker boxes)` : ''} from ${plural(rep.from.length, 'container')} in ${plural(rep.chests, 'trip')}; carrying ${rep.carried} (${(rep.ms / 1000).toFixed(1)} s)`);
       return rep;
     };
     if (!this.d.home()) return finish('no_home');
@@ -1539,7 +1539,7 @@ export class HomeLogistics {
         rep.reachable = out.length;
         reachKeys = out.map((x) => chestKey(x.f.p));
         reach = out.sort((a, b) => a.blocks - b.blocks);
-        this.log.info(`chests: probed ${probes} containers in ${((rep.probeMs ?? 0) / 1000).toFixed(1)} s (${probes ? ((rep.probeMs ?? 0) / probes).toFixed(1) : 0} ms each): ${out.length} within ${walk} path blocks, ${rep.unreachable!.length} unreachable`);
+        this.log.info(`chests: probed ${plural(probes, 'container')} in ${((rep.probeMs ?? 0) / 1000).toFixed(1)} s (${probes ? ((rep.probeMs ?? 0) / probes).toFixed(1) : 0} ms each): ${out.length} within ${walk} path blocks, ${rep.unreachable!.length} unreachable`);
       }
     }
     // the nearest MAX_READS_PER_SCAN by path length (straight line without probes), visited nearest-neighbour
@@ -2419,7 +2419,7 @@ export class HomeLogistics {
       const rec = this.remember(target.pos, w.record.kind, w.view);
       if (r.total <= 0) return `storing the box: ${r.reason ?? 'failed'}`;
       (rep.boxed ??= []).push({ item: step.item, stacks: used, chest: chestName(rec), from, took, rounds, ms: this.now() - t0 });
-      this.log.info(`unload: boxed ${used} stacks of ${step.item} (${took} out of ${chestName(rec)}, ${rounds} round${rounds === 1 ? '' : 's'}) into a shulker box from ${from}, stored in ${chestName(rec)} (${((this.now() - t0) / 1000).toFixed(1)} s)`);
+      this.log.info(`unload: boxed ${plural(used, 'stack')} of ${step.item} (${took} out of ${chestName(rec)}, ${rounds} round${rounds === 1 ? '' : 's'}) into a shulker box from ${from}, stored in ${chestName(rec)} (${((this.now() - t0) / 1000).toFixed(1)} s)`);
       return 'ok';
     } finally {
       await this.d.skills.closeContainer(w.view);
@@ -2641,7 +2641,7 @@ export function junkCleanLine(rep: UnloadReport): string {
   if (rep.junkWhy) parts.push(`junk: ${rep.junkWhy}`);
   if (rep.reason) parts.push(rep.reason === 'interrupted' ? 'interrupted' : rep.reason);
   let line = parts.join('; ');
-  if (line.length > 256) line = `unload junk: threw away ${total} items of ${plural(thrown.length, 'kind')}${n ? ` from ${plural(n, 'chest')}` : ''}${rep.reason ? `; ${rep.reason}` : ''}`;
+  if (line.length > 256) line = `unload junk: threw away ${plural(total, 'item')} of ${plural(thrown.length, 'kind')}${n ? ` from ${plural(n, 'chest')}` : ''}${rep.reason ? `; ${rep.reason}` : ''}`;
   return line;
 }
 
@@ -2671,7 +2671,7 @@ export function unloadLine(rep: UnloadReport): string {
     g.n++;
     groups.set(k, g);
   }
-  for (const g of groups.values()) parts.push(g.n === 1 ? `boxed ${g.stacks} stacks of ${g.item} from ${g.chest} into a shulker (box from ${g.from})` : `boxed ${g.stacks} stacks of ${g.item} from ${g.chest} into ${plural(g.n, 'shulker')} (boxes from ${g.from})`);
+  for (const g of groups.values()) parts.push(g.n === 1 ? `boxed ${plural(g.stacks, 'stack')} of ${g.item} from ${g.chest} into a shulker (box from ${g.from})` : `boxed ${plural(g.stacks, 'stack')} of ${g.item} from ${g.chest} into ${plural(g.n, 'shulker')} (boxes from ${g.from})`);
   if (rep.emptiedNamed) parts.push(`emptied ${namedBoxesWord(rep.emptiedNamed, rep.keepName)}`);
   const kept = rep.kept.map((k) => `${k.count} ${k.name}`);
   if (rep.namedKept) kept.unshift(namedBoxesWord(rep.namedKept, rep.keepName));
@@ -2694,7 +2694,7 @@ export function unloadLine(rep: UnloadReport): string {
   if (line.length > 256 && moved) {
     const stacks = rep.moved.reduce((n, m) => n + Math.ceil(m.count / maxStackOf(m.name)), 0);
     const chests = new Set(rep.moved.map((m) => m.to)).size;
-    parts[0] = `unloaded: ${stacks} stacks into ${chests} container${chests === 1 ? '' : 's'}`;
+    parts[0] = `unloaded: ${plural(stacks, 'stack')} into ${chests} container${chests === 1 ? '' : 's'}`;
     return parts.join('; ');
   }
   return line;

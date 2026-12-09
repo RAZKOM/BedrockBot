@@ -28,6 +28,7 @@ import { AreaWatch } from '../../world/seen.ts';
 import { choreTrip, COOK_NEAR, FOOD_RADIUS, FoodJob, type FoodDeps } from './food.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './manager.ts';
 
+import { plural } from '../../chat/style.ts';
 /** The user processes the stock never pauses (a flight in the air, the owner's own follow and come, a portal trip). */
 export const NEVER_PAUSES: readonly string[] = ['fly', 'flight', 'follow', 'come', 'portal', 'fleefly'];
 /** The stock looks at most this often (ms). */
@@ -240,7 +241,7 @@ export class FoodStockProcess extends BaseProcess {
       const over = await job.hunting.run(f, cancelled);
       if (!over || cancelled()) return false;
       const r = job.hunting.result();
-      job.steps.push(`hunted ${r.gained} items (${r.reason})${r.cook && Object.keys(r.cook.cooked).length ? `, cooked ${Object.entries(r.cook.cooked).map(([k, v]) => `${v} ${k}`).join(', ')}` : ''}`);
+      job.steps.push(`hunted ${plural(r.gained, 'item')} (${r.reason})${r.cook && Object.keys(r.cook.cooked).length ? `, cooked ${Object.entries(r.cook.cooked).map(([k, v]) => `${v} ${k}`).join(', ')}` : ''}`);
       job.hunt = false;
       job.homeCook = home !== undefined;
     }
@@ -263,7 +264,7 @@ export class FoodStockProcess extends BaseProcess {
     this.job = undefined;
     const after = this.d.points();
     const stock = this.stock();
-    if (why && job.hunting) job.steps.push(`the hunt stopped after ${job.hunting.gained} items (${why})`);
+    if (why && job.hunting) job.steps.push(`the hunt stopped after ${plural(job.hunting.gained, 'item')} (${why})`);
     this.last = { before: job.before, after, steps: [...job.steps] };
     const short = after < stock;
     if (short) this.stats.short++;

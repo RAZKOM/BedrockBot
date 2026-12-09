@@ -54,7 +54,7 @@ Every event has a kind and a severity. The table is generated from the bot's reg
 | `connection.disconnected` | notable | `reason` `kind` `sessionS` `retryInS?` | the session ended and a reconnect is scheduled (kicks have their own kind) |
 | `connection.kicked` | alert | `reason` `message?` `willReconnect` | the server sent a disconnect packet |
 | `connection.lost` | alert | `reason` `kind` | the session ended for good: a version mismatch, retries used up, reconnect off (the bot leaving on purpose is not recorded) |
-| `life.died` | alert | `n` `cause` `messages?` `at?` | the bot died (cause from death_info when the server sent one) |
+| `life.died` | alert | `n` `cause` `messages?` `at?` `kept?` | the bot died (cause from death_info when the server sent one; kept: the world keeps inventories, when known) |
 | `life.respawned` | info | `at` | back alive after a death |
 | `life.playerdied` | alert | `player` `cause` `at?` `dim` `waypoint` | an owner or member died: where (when known), how, and the waypoint that marks it |
 | `life.danger` | alert | `why` `health` `food` `sinceS` `again` `text` | the bot has been starving with nothing to eat, or at critical health, for a minute (`again`: still so, every 30 min); `text` is the line it said |

@@ -4,7 +4,7 @@
 // refused), the chat commands and the option parsing.
 import { describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../../src/chat/chat.ts';
-import { KILL_REFUSED, registerPveCommands, type PveCommandDeps } from '../../../src/chat/commands-pve.ts';
+import { KILL_REFUSED, registerPveCommands, STOP_QUIET_LINE, type PveCommandDeps } from '../../../src/chat/commands-pve.ts';
 import { FLEE_LONG, PveController, pveOptionsFrom, refusedKillType, type PveNight } from '../../../src/tasks/pve.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { EntityInfo, Vec3 } from '../../../src/world/types.ts';
@@ -264,7 +264,7 @@ describe('chat commands', () => {
     expect(c.run('follow', [])).toEqual(['usage: !follow <name> (the console has no position)']);
     expect(c.run('follow', ['bot'])).toEqual(['I cannot follow myself']);
     expect(c.run('come', [], steve)).toEqual(['coming to Steve']);
-    expect(c.run('stop', [])).toEqual(['stopped (was following Steve); idle']);
+    expect(c.run('stop', [])).toEqual([`stopped (was following Steve); idle; ${STOP_QUIET_LINE}`]);
     expect(c.run('guard', ['24'])).toEqual(['guard on, radius 24']);
     expect(c.run('guard', ['off'])).toEqual(['guard off, radius 24']);
     expect(c.run('guard', [])).toEqual(['guard off, radius 24; idle']);

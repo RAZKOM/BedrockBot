@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { describeSetting, parseSettingValue, RuntimeSettings, SETTING_DEFS, SettingError } from '../../../src/config/settings.ts';
-import { breedReply, foodReply } from '../../../src/chat/commands-food.ts';
-import { Breeder, breedable, breedItemCount, breedFoodOf, feedTransaction, samePenPair, type BreedResult } from '../../../src/skills/food/breed.ts';
+import { breedRefusal, breedReply, foodReply } from '../../../src/chat/commands-food.ts';
+import { BREED_PEN_NEAR, breedCheck, Breeder, breedable, breedItemCount, breedFoodOf, feedTransaction, samePenPair, type BreedResult } from '../../../src/skills/food/breed.ts';
 import type { Cooker } from '../../../src/skills/food/cook.ts';
 import { pickTarget } from '../../../src/skills/food/finder.ts';
 import { cellKey, HerdMemory, markOffers } from '../../../src/skills/food/herds.ts';
@@ -456,8 +456,52 @@ describe('breeding', () => {
     );
     // the other lines keep their words
     expect(breedReply({ ok: false, reason: 'interrupted', kind: 'cow', fed: 2, pairs: 1, babies: 0, refused: 0, ms: 0, used: { wheat: 2 } }, 2)).toBe('breed: stopped after 1/2 pairs');
-    expect(breedReply({ ok: false, reason: 'no_food', kind: 'pig', fed: 0, pairs: 0, babies: 0, refused: 0, ms: 0 }, 2)).toBe('breed: no food for the pigs (carrot / potato / beetroot)');
+    expect(breedReply({ ok: false, reason: 'no_food', kind: 'pig', fed: 0, pairs: 0, babies: 0, refused: 0, ms: 0 }, 2)).toBe('breed: no carrot / potato / beetroot for the pigs (2 per pair): hand me 4, or !bring carrot 4 from the chests at home');
     expect(breedReply({ ok: false, reason: 'no_pair', kind: undefined, fed: 0, pairs: 0, babies: 0, refused: 0, ms: 0 }, 2)).toMatch(/^breed: no two adults of a kind ready within 16 blocks/);
+  });
+
+  it('Track RF6 (W12): `!breed` checks before it starts: round the bot, else in the known pen when near; a refusal says what to do', () => {
+    // the live case: at home, the cows in the chore's pen about 25 blocks off (before: `breeding 2 cow pairs`, then at once
+    // `no two cows ready within 16 blocks` and a failed-job note)
+    const pen: Pen = { id: '20,0,-3', y: 0, min: { x: 20, z: -3 }, max: { x: 26, z: 3 }, cells: 49, fences: 32 };
+    const inPen = (e: EntityInfo): Pen | undefined => (e.pos.x >= 20 && e.pos.x <= 27 && Math.abs(e.pos.z) <= 4 ? pen : undefined);
+    const penned = [ent(1, 'cow', 22, 0), ent(2, 'cow', 24, 1)];
+    const home = { x: 0, y: 0, z: 0 };
+    const r = breedRig({ wheat: 4, cows: penned, penOf: inPen });
+    expect(r.breeder.chooseKind({ kind: 'cow', center: home, radius: 16 }).reason).toBe('no_pair'); // (what the job saw before)
+    const c = breedCheck(r.breeder, { kind: 'cow', me: home, radius: 16, pen });
+    expect(c).toMatchObject({ ok: true, atPen: true, area: { kind: 'cow', center: { x: 23.5, y: 0, z: 0.5 }, pen } });
+    // no pen known, or the pen farther than BREED_PEN_NEAR: refused, nothing started; the reply says where it looked
+    const none = breedCheck(r.breeder, { kind: 'cow', me: home, radius: 16 });
+    expect(none).toEqual({ ok: false, reason: 'no_pair', kind: 'cow', penLooked: undefined });
+    expect(breedCheck(r.breeder, { kind: 'cow', me: { x: -BREED_PEN_NEAR - 10, y: 0, z: 0 }, radius: 16, pen }).ok).toBe(false);
+    const empty = breedCheck(breedRig({ wheat: 4, cows: [ent(1, 'cow', 22, 0)], penOf: inPen }).breeder, { kind: 'cow', me: home, radius: 16, pen });
+    expect(empty).toMatchObject({ ok: false, reason: 'no_pair', penLooked: pen });
+    if (!empty.ok) expect(breedRefusal(empty, 2)).toBe('breed: no two cows ready within 16 blocks of me or in the pen at 23 0 0 (babies, and parents fed in the last 5 minutes, do not count): call me to them and try again');
+    // cows near, no wheat: the food line says what the player can do
+    const hungry = breedCheck(breedRig({ wheat: 1 }).breeder, { kind: 'cow', me: home, radius: 16, pen });
+    expect(hungry).toMatchObject({ ok: false, reason: 'no_food', kind: 'cow' });
+    if (!hungry.ok) expect(breedRefusal(hungry, 2)).toBe('breed: no wheat for the cows (2 per pair): hand me 4, or !bring wheat 4 from the chests at home');
+    expect(breedRefusal({ ok: false, reason: 'no_pair', kind: 'sheep', penLooked: undefined }, 1)).toMatch(/^breed: no two sheep ready within 16 blocks of me \(/);
+    // any kind: the cows round the bot first
+    expect(breedCheck(breedRig({ wheat: 4 }).breeder, { me: home, radius: 16, pen })).toMatchObject({ ok: true, atPen: false, area: { kind: 'cow', center: home } });
+    // the command: the check before the first line, the job given the pen's area
+    const src = readFileSync(new URL('../../../src/chat/commands-food.ts', import.meta.url), 'utf8');
+    const at = (re: RegExp): number => src.search(re);
+    expect(at(/const check = breedCheck\(breeder, /)).toBeGreaterThan(0);
+    expect(at(/const check = breedCheck\(breeder, /)).toBeLessThan(at(/const p = food\.breed\(kind, n, check\.area\)/));
+    expect(at(/const p = food\.breed\(kind, n, check\.area\)/)).toBeLessThan(at(/reply\(`breeding \$\{n\}/));
+  });
+
+  it('Track RF6 (W12): the job looks where the check found the pairs (the pen\'s middle and the pen)', () => {
+    const pen: Pen = { id: '20,0,-3', y: 0, min: { x: 20, z: -3 }, max: { x: 26, z: 3 }, cells: 49, fences: 32 };
+    const r = jobRig({ wheat: 8 });
+    const ctl = new FoodController(r.deps);
+    const p = ctl.breed('cow', 2, { kind: 'cow', center: { x: 23.5, y: 0, z: 0.5 }, radius: 16, pen })!;
+    expect(p.opts).toMatchObject({ kind: 'cow', pairs: 2, center: { x: 23.5, y: 0, z: 0.5 }, radius: 16, pen });
+    r.pm.stop(p);
+    expect(ctl.breed('cow', 1)!.opts).toMatchObject({ radius: 16 });
+    expect(ctl.breed('cow', 1)!.opts.pen).toBeUndefined();
   });
 
   it('a `!breed` paused and resumed: its parts merged, the food used is the sum of both parts', async () => {

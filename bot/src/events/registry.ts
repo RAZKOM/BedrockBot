@@ -100,8 +100,8 @@ export const EVENT_KINDS = {
   'life.died': def({
     category: 'life',
     severity: 'alert',
-    doc: 'the bot died (cause from death_info when the server sent one)',
-    schema: z.object({ n: z.number(), cause: text, messages: z.array(text).optional(), at: vec3.optional() }),
+    doc: 'the bot died (cause from death_info when the server sent one; kept: the world keeps inventories, when known)',
+    schema: z.object({ n: z.number(), cause: text, messages: z.array(text).optional(), at: vec3.optional(), kept: z.boolean().optional() }),
     format: (d) => `died (${d.cause.replace(/^death\.attack\./, '')}) at ${xyz(d.at)}`,
   }),
   'life.respawned': def({

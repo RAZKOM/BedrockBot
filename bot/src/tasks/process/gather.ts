@@ -105,7 +105,7 @@ export class GatherProcess extends BaseProcess {
     const done = this.progress();
     const elapsedS = Number(st.elapsedS) - this.pausedMs / 1000;
     const etaS = this.started && done > 0 && elapsedS > 0 ? ((this.opts.target - done) * elapsedS) / done : undefined;
-    return { line: `gather ${done}/${this.opts.target} logs (${state}, ${this.task.stats.treesFelled} trees)`, etaS };
+    return { line: `gather ${done}/${this.opts.target} logs (${state}, ${plural(this.task.stats.treesFelled, 'tree')})`, etaS };
   }
 }
 
@@ -156,7 +156,7 @@ export class AfkGather {
     if (!p || p.done) return 'not gathering';
     const got = p.progress();
     this.o.processes.stop(p, 'stopped');
-    return `stopped (${got} logs ${p.opts.chest ? 'deposited' : 'gathered'})`;
+    return `stopped (${plural(got, 'log')} ${p.opts.chest ? 'deposited' : 'gathered'})`;
   }
 
   status(): string {

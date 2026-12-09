@@ -33,6 +33,7 @@ import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { MineState } from './miner.ts';
 import type { Trail } from './trail.ts';
+import { plural } from '../../chat/style.ts';
 import { clearStep, flatStep, stairStep, type Dir, type Step } from './tunnel.ts'; // one step primitive for the staircase and the direct tunnels
 
 export { flatStep, stairStep, type Dir, type Step } from './tunnel.ts';
@@ -355,7 +356,7 @@ export class BranchRun {
   /** `iron: staircase 52 steps to y 16, tunnel 3 + 32 in 2 branches, 1 find, 160 blocks dug` */
   summary(): string {
     const s = this.stats;
-    return `${s.ore} at y ${s.targetY}: staircase ${s.stairSteps} steps, tunnel ${s.mainLen} + ${s.branchLen} in ${s.branches} branches, ${s.finds} finds, ${s.dug} blocks dug`;
+    return `${s.ore} at y ${s.targetY}: staircase ${plural(s.stairSteps, 'step')}, tunnel ${s.mainLen} + ${s.branchLen} in ${plural(s.branches, 'branch', 'branches')}, ${plural(s.finds, 'find')}, ${plural(s.dug, 'block')} dug`;
   }
 
   /** Count the ore the miner mined since the last look (a find resets the tunnel count). */
@@ -401,7 +402,7 @@ export class BranchRun {
     if (await this.pickUp()) return true;
     if (this.h.health() < BRANCH_MIN_HEALTH) return this.finish('low_health', `health ${this.h.health()}`);
     if (!carriesPickaxe(this.h.slots())) return this.finish('no_pickaxe', 'no pickaxe');
-    if (this.phase !== 'stairs' && s.sinceFind >= this.h.tunnelLen()) return this.finish('exhausted', `${s.sinceFind} blocks of tunnel without ${s.ore} (mineTunnelLen ${this.h.tunnelLen()})`);
+    if (this.phase !== 'stairs' && s.sinceFind >= this.h.tunnelLen()) return this.finish('exhausted', `${plural(s.sinceFind, 'block')} of tunnel without ${s.ore} (mineTunnelLen ${this.h.tunnelLen()})`);
     switch (this.phase) {
       case 'stairs':
         return this.stairs();
@@ -542,7 +543,7 @@ export class BranchRun {
     this.trail.push({ feet: { ...feet }, dir: d });
     this.stats.stairSteps++;
     if (this.tip.y === this.stats.targetY) {
-      this.h.log?.info(`branch: reached y ${this.tip.y} at ${fmt(this.tip)} after ${this.stats.stairSteps} steps`);
+      this.h.log?.info(`branch: reached y ${this.tip.y} at ${fmt(this.tip)} after ${plural(this.stats.stairSteps, 'step')}`);
       this.enterMain();
     }
   }
@@ -643,7 +644,7 @@ export class BranchRun {
   }
 
   private endBranch(why: string): boolean {
-    this.h.log?.info(`branch: branch ${this.stats.branches} ends after ${this.bLen} blocks (${why})`);
+    this.h.log?.info(`branch: branch ${this.stats.branches} ends after ${plural(this.bLen, 'block')} (${why})`);
     this.bDir = undefined;
     this.bTip = undefined;
     this.side++;
@@ -807,7 +808,7 @@ export async function branchMore(task: BranchTask, skills: object): Promise<bool
     }
     const run = new BranchRun(h, task, feet, dir, t.ore, t.y);
     r.run = run;
-    h.log?.info(`branch: no ${t.ore} known: branch mining at y ${t.y} (${t.why}) from ${fmt(feet)}, staircase ${Math.abs(feet.y - t.y)} steps`);
+    h.log?.info(`branch: no ${t.ore} known: branch mining at y ${t.y} (${t.why}) from ${fmt(feet)}, staircase ${plural(Math.abs(feet.y - t.y), 'step')}`);
     h.say?.(`branch mining ${[...task.names][0] ?? t.ore}: none known, digging down to y ${t.y} (staircase from ${fmt(feet)})`);
     const off = task.onDone((state) => {
       off();

@@ -1190,10 +1190,19 @@ export class PveController {
     return was;
   }
 
-  /** `!stop`: every command and what it pre-empted, plus a pending home return; guard, flee and night keep running. */
+  /**
+   * `!stop`: every command and what it pre-empted, plus a pending home return; then the quiet (decision 0012 addendum
+   * 2026-12-09): the chore in control loses the body, and for STOP_QUIET_MS (or until a command gives work, `!resume`, a
+   * death) no chore and no walk home starts; the walks home armed by a flight on foot (`backHome`) or a job (`jobHome`)
+   * are disarmed. Guard, flee and night keep running. Returns what was running (every command, then the chore).
+   */
   stopCommands(): string {
     this.fleeFlight?.cancel(); // the owner's !stop ends an elytra flee too (in the air it lands)
+    this.backHomeArmed = undefined;
+    this.jobHomeArmed = undefined;
     const lines = this.processes.stopUser(['home']);
+    const chore = this.processes.quiet();
+    if (chore && !lines.includes(chore)) lines.push(chore);
     return lines.length ? lines.join(', ') : this.behaviour();
   }
 
@@ -1316,7 +1325,7 @@ export class PveController {
     if (opts.ifIdle && this.processes.userProcesses().length > 0) return Promise.resolve({ ok: false, reason: 'busy' });
     const me = this.position();
     const far = me ? Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z) : 0;
-    if (opts.walkMax !== undefined && far > opts.walkMax) return Promise.resolve({ ok: false, reason: `far: ${Math.round(far)} blocks from home, more than ${opts.walkMax} to walk` });
+    if (opts.walkMax !== undefined && far > opts.walkMax) return Promise.resolve({ ok: false, reason: `far: ${plural(Math.round(far), 'block')} from home, more than ${opts.walkMax} to walk` });
     for (const p of this.processes.find('home')) this.processes.stop(p, 'replaced');
     this.log.info(`${why}: returning home to ${home.x} ${home.y} ${home.z}`);
     const p = new GotoProcess({
@@ -1771,21 +1780,21 @@ export class PveController {
     // a fight, a flight, a chore: looked at again once it ends
     if (this.processes.active || now - armed.endedAt < JOB_HOME_IDLE_MS) return;
     if (far > JOB_HOME_MAX) {
-      this.log.info(`idle after ${armed.names.join(', ')}, ${Math.round(far)} blocks from home: staying here (more than ${JOB_HOME_MAX} to walk)`);
+      this.log.info(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home: staying here (more than ${JOB_HOME_MAX} to walk)`);
       this.jobHomeArmed = undefined;
       this.jobHomeSaid = undefined;
       return;
     }
     const wait = this.processes.find('home').length > 0 ? 'a walk home already queued' : this.flyHandover() ? 'the elytra flee' : this.d.night?.wantsShelter() ? 'the night shelter' : this.homeWayBlock(me, home);
     if (wait) {
-      if (wait !== this.jobHomeSaid) this.log.info(`idle after ${armed.names.join(', ')}, ${Math.round(far)} blocks from home: not home yet: ${wait}`);
+      if (wait !== this.jobHomeSaid) this.log.info(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home: not home yet: ${wait}`);
       this.jobHomeSaid = wait;
       return;
     }
     this.jobHomeArmed = undefined;
     this.jobHomeSaid = undefined;
     this.d.metrics?.inc('pve.jobHome');
-    void this.returnHome(`idle after ${armed.names.join(', ')}, ${Math.round(far)} blocks from home`, { timeoutTicks: 6000, ifIdle: true });
+    void this.returnHome(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home`, { timeoutTicks: 6000, ifIdle: true });
   }
 
   /** `milkCure`: a drink is under way, and the tick count (checked every CURE_EVERY ticks). */
@@ -2975,7 +2984,7 @@ class FleeProcess extends BaseProcess {
   private end(why: string, cooldownMs: number): void {
     const ep = this.ep;
     if (!ep) return;
-    this.c.log.info(`flee: ${why} after ${((performance.now() - ep.startAt) / 1000).toFixed(1)} s (${Math.round(dist(ep.start, this.c.position()))} blocks${ep.bites ? `, ate ${ep.bites}` : ''})`);
+    this.c.log.info(`flee: ${why} after ${((performance.now() - ep.startAt) / 1000).toFixed(1)} s (${plural(Math.round(dist(ep.start, this.c.position())), 'block')}${ep.bites ? `, ate ${ep.bites}` : ''})`);
     this.token++;
     if (this.walking && this.c.mover.nav.busy) this.c.mover.cancel();
     this.walking = false;
@@ -3377,7 +3386,7 @@ class FleeProcess extends BaseProcess {
     const left = this.controlled ? navRemaining(this.c.mover.nav, this.c.position()) : undefined;
     if (ep.phase === 'seal' || ep.phase === 'sealed') return { line: ep.phase === 'seal' ? 'sealing in (mobs)' : 'sealed in, eating and waiting' };
     const where = ep.phase === 'home' && ep.dest ? `to ${ep.dest.kind} ${ep.dest.to.x} ${ep.dest.to.y} ${ep.dest.to.z}` : ep.phase === 'far' ? `away (up to ${FLEE_FAR})` : `away (${FLEE_AWAY})`;
-    return { line: `fleeing ${where}${left !== undefined && ep.phase === 'home' ? `, ${Math.round(left)} blocks left` : ''}`, etaS: ep.phase === 'home' ? etaFor(left, this.c.mover.nav.lastReport, true) : undefined };
+    return { line: `fleeing ${where}${left !== undefined && ep.phase === 'home' ? `, ${plural(Math.round(left), 'block')} left` : ''}`, etaS: ep.phase === 'home' ? etaFor(left, this.c.mover.nav.lastReport, true) : undefined };
   }
 }
 
@@ -3801,7 +3810,7 @@ class ComeProcess extends BaseProcess {
     const p = this.prep.line();
     if (p) return { line: `${p} (then coming to ${this.who})` };
     const left = this.controlled ? navRemaining(this.c.mover.nav, this.c.position()) : undefined;
-    return { line: `coming to ${this.who}${left !== undefined ? `, ${Math.round(left)} blocks left` : ''}`, etaS: etaFor(left, this.c.mover.nav.lastReport, this.c.settings.get('sprint')) };
+    return { line: `coming to ${this.who}${left !== undefined ? `, ${plural(Math.round(left), 'block')} left` : ''}`, etaS: etaFor(left, this.c.mover.nav.lastReport, this.c.settings.get('sprint')) };
   }
 }
 

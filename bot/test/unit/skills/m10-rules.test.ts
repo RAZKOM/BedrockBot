@@ -1,7 +1,7 @@
 // docs/dev/pve.md "after the flight", decision 0079 addendum: the guard tests for this track's rules.
 import { describe, expect, it, vi } from 'vitest';
 import { BACK_HOME_ARM, backHomeBlock, guardWalksHome, JOB_HOME_IDLE_MS, JOB_HOME_MAX, PLACING_JOBS, PveController, PVE_RULES_DEFAULT } from '../../../src/tasks/pve.ts';
-import { BaseProcess, PRIORITY } from '../../../src/tasks/process/manager.ts';
+import { BaseProcess, PRIORITY, STOP_QUIET_MS } from '../../../src/tasks/process/manager.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { EntityInfo, Vec3 } from '../../../src/world/types.ts';
 import { FakeLoop, FakeMover, FakeSource, mob } from './pve-fakes.ts';
@@ -393,5 +393,46 @@ describe('Track RF5: home again after a guard chase and after a job from home', 
     spy.mockRestore();
     expect(homeWalks(s.mover)).toBe(1);
     s.pve.dispose();
+  });
+});
+
+describe('Track RF6 (W1): `!stop` stops the walks home the bot starts by itself', () => {
+  it('a job from home stopped by `!stop` 50 out does not walk the idle bot home (jobHome disarmed)', () => {
+    const s = controller(20, { x: 0, y: F, z: 0 });
+    s.loop.pos = { x: 2.5, y: F, z: 0.5 };
+    s.pve.processes.add(new FakeJob('mend'));
+    s.loop.step(40);
+    s.loop.pos = { x: 50.5, y: F, z: 0.5 };
+    s.loop.step(20);
+    expect(s.pve.jobHomeArmed?.names).toEqual(['mend']);
+    expect(s.pve.stopCommands()).toBe('mend');
+    expect(s.pve.jobHomeArmed).toBeUndefined();
+    s.loop.step(40);
+    const t = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockReturnValue(t + JOB_HOME_IDLE_MS + 1000);
+    s.loop.step(80);
+    spy.mockRestore();
+    expect(homeWalks(s.mover)).toBe(0);
+    s.pve.dispose();
+  });
+
+  it(`a walk home asked for after \`!stop\` (after a guard fight, a chore) waits ${STOP_QUIET_MS / 60_000} min; \`!resume\` or the time ends the wait`, () => {
+    for (const end of ['resume', 'time'] as const) {
+      const s = controller(20, { x: 0, y: F, z: 0 });
+      s.loop.pos = { x: 40.5, y: F, z: 0.5 };
+      s.pve.stopCommands();
+      void s.pve.returnHome('guard', { timeoutTicks: 2400, ifIdle: true });
+      s.loop.step(20);
+      expect(homeWalks(s.mover)).toBe(0);
+      expect(s.pve.behaviour()).toBe('guarding r=16');
+      const t = Date.now();
+      const spy = vi.spyOn(Date, 'now').mockReturnValue(t + (end === 'time' ? STOP_QUIET_MS + 1000 : 1000));
+      if (end === 'resume') expect(s.pve.processes.unhold()).toBe(true);
+      s.loop.step(5);
+      spy.mockRestore();
+      expect(homeWalks(s.mover), end).toBe(1);
+      expect(s.pve.behaviour()).toBe('returning home');
+      s.pve.dispose();
+    }
   });
 });

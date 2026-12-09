@@ -82,3 +82,18 @@ there; a bow or crossbow the bot does not use is not named as its gear in `!inv`
 still kept when none is carried, boxed or at home (the unload stores it), and anything enchanted is never junk.
 Measured: unit (inventory-junk.test.ts, 6 cases, all fail on the base source). Details in
 [../inventory.md](../inventory.md) "Junk" and [../dev/inventory.md](../dev/inventory.md) "The junk rule".
+
+## Addendum (2026-12-09): the unload says what left the inventory, and a throw is not walked over (Track RF6)
+
+On the live world an unload said `threw away 1 spider_eye, 3 arrow (junk)` and both were carried again 8 minutes
+later: the throw was real, but the walks keep off a throw for 2 minutes only and a `!goto home` 161 s later went
+over the stacks. Another unload kept 4 rotten flesh and 1 string, both junk: the keeper had dropped them at the
+bot's feet (a full inventory, at the start of a walk) and picked them up again, and the home throw skips any kind
+that came back after a throw within 8 blocks and 2 minutes, saying nothing.
+
+Decided: the walks keep off the bot's own throws for as long as the stacks lie (`THROWN_KEEP_MS`, 5 minutes); the
+unload's line counts what left the inventory (the count before minus after, never more than asked) and names what
+came back; the home throw skips a kind only when a throw that walked away from it came back (a drop at the feet does
+not count), and says so in the line (`kept 4 rotten_flesh: it came back after the last throw here`). Measured: unit
+(thrown.test.ts, the new cases fail on the base source). Details in [../dev/inventory.md](../dev/inventory.md)
+"A drop stays dropped".

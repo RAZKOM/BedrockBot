@@ -13,6 +13,7 @@ import type { NavGoal } from '../nav/goals.ts';
 import type { NavGrid } from '../nav/grid.ts';
 import type { GotoOptions } from '../types.ts';
 
+import { plural } from '../../chat/style.ts';
 /** Node budget of one probe (the navigator's main plan in the worker allows 500 000). */
 export const PROBE_NODES = 4000;
 /** Search time budget of one probe (ms, summed over its slices). */
@@ -37,9 +38,9 @@ export function homeChestReach(home: Vec3 | undefined, feet: Vec3 | undefined, c
   if (!feet) return { inReach: false, why: 'my position is unknown' };
   const reach = Math.max(0, chestRadius) + HOME_REACH_EXTRA;
   const across = Math.hypot(feet.x - (home.x + 0.5), feet.z - (home.z + 0.5));
-  if (across > reach) return { inReach: false, why: `I am ${Math.round(across)} blocks from home (they count within ${reach})` };
+  if (across > reach) return { inReach: false, why: `I am ${plural(Math.round(across), 'block')} from home (they count within ${reach})` };
   const dy = feet.y - home.y;
-  if (Math.abs(dy) > HOME_REACH_DY) return { inReach: false, why: `I am ${Math.round(Math.abs(dy))} blocks ${dy > 0 ? 'above' : 'below'} home (they count within ${HOME_REACH_DY} up or down)` };
+  if (Math.abs(dy) > HOME_REACH_DY) return { inReach: false, why: `I am ${plural(Math.round(Math.abs(dy)), 'block')} ${dy > 0 ? 'above' : 'below'} home (they count within ${HOME_REACH_DY} up or down)` };
   return { inReach: true };
 }
 
@@ -76,11 +77,11 @@ export function standOf(r: PathResult | undefined): Vec3 | undefined {
 export function verdict(r: PathResult, walk: number, nodes = PROBE_NODES): ProbeVerdict {
   if (r.status === 'found') {
     const blocks = pathBlocks(r.path);
-    if (walk > 0 && blocks > walk) return { ok: false, reason: `path ${Math.round(blocks)} blocks`, blocks };
+    if (walk > 0 && blocks > walk) return { ok: false, reason: `path ${plural(Math.round(blocks), 'block')}`, blocks };
     return { ok: true, blocks };
   }
   if (r.status === 'none') return { ok: false, reason: 'no path' };
-  if (r.limited) return { ok: false, reason: `no path within ${nodes} nodes` };
+  if (r.limited) return { ok: false, reason: `no path within ${plural(nodes, 'node')}` };
   return { ok: false, reason: 'no path in the loaded world' }; // partial without a limit: every loaded cell tried, unloaded ones at the edge
 }
 

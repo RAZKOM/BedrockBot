@@ -24,6 +24,7 @@ import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ScanReport, UnloadReport } from './logistics.ts';
 
+import { plural } from '../../chat/style.ts';
 /** After a trip home fewer free slots than this: the trip did not help (the rest is kit), the job ends. */
 export const TRIP_MIN_FREE = 4;
 /** The estimate of the unload itself (s): measured 2.2 to 6.9 s for 10 stacks, more for a full inventory and boxes. */
@@ -41,7 +42,7 @@ export const NO_HOME_WHY = 'inventory full and no home is set: !home set by a ch
 export const NO_ROOM_WHY = 'inventory full and no home chest has room: put a chest at home, or !home set';
 /** The refusal of a trip past TRIP_MAX_BLOCKS: what was refused, why, and what the owner can do. */
 export function farWhy(dist: number): string {
-  return `inventory full and home is ${Math.round(dist)} blocks away: I only go home to unload by myself within ${TRIP_MAX_BLOCKS} blocks; !home go sends me home, or !drop <item> makes room`;
+  return `inventory full and home is ${plural(Math.round(dist), 'block')} away: I only go home to unload by myself within ${TRIP_MAX_BLOCKS} blocks; !home go sends me home, or !drop <item> makes room`;
 }
 
 /**
@@ -183,7 +184,7 @@ export class HomeTrip {
       if (r.interrupted) this.stats.interrupted++;
       else if (r.ok) this.stats.ok++;
       else this.stats.refused++;
-      this.log.info(`trip home (${job.label}): ${r.ok ? 'done' : r.interrupted ? 'interrupted' : `refused: ${r.why}`}; ${freeBefore} -> ${r.freeAfter} slots free in ${(r.ms / 1000).toFixed(1)} s`);
+      this.log.info(`trip home (${job.label}): ${r.ok ? 'done' : r.interrupted ? 'interrupted' : `refused: ${r.why}`}; ${freeBefore} -> ${plural(r.freeAfter, 'slot')} free in ${(r.ms / 1000).toFixed(1)} s`);
       return r;
     };
     if (this.busy) return res({ ok: false, interrupted: true });

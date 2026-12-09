@@ -55,6 +55,7 @@ describe.skipIf(!E2E)('@bds early blocks: the night shell\'s blocks are kept (Tr
     b.settings.set('protectRadius', '48');
     await craftCmd('time', 'set', '6000');
     await b.command('!stop');
+    await b.command('!resume'); // (`!stop` holds the chores for 5 min: the cases here wait for the blocks chore)
     await sleep(1500);
     b.task.shelter!.set(undefined);
     b.task.home?.set(undefined);

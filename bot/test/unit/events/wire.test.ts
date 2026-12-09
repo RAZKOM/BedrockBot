@@ -8,6 +8,7 @@ import { currentActor, viaPanel } from '../../../src/events/actor.ts';
 import { EventBus } from '../../../src/events/bus.ts';
 import type { BotEvent } from '../../../src/events/registry.ts';
 import { wireEvents, type EventWiring } from '../../../src/events/wire.ts';
+import { noteFor } from '../../../src/health/panel/notes.ts';
 
 class Hub<A extends unknown[]> {
   readonly fns = new Set<(...a: A) => void>();
@@ -124,5 +125,21 @@ describe('wireEvents', () => {
     w.flush();
     expect(kinds()).toEqual(['life.died', 'life.respawned', 'combat.damage']);
     expect(seen[0]!.data).toEqual({ n: 2, cause: 'death.attack.fall', messages: ['Bot'] });
+  });
+
+  it("Track RF6 (F2): a death carries the world's keepInventory as the server said it (`kept`), and the note says nothing lies at the spot", () => {
+    packets.get('start_game')!.fire({ gamerules: [{ name: 'keepinventory', editable: true, type: 'bool', value: true }] });
+    respawn.fire({ kind: 'death', death: { n: 3, cause: 'death.attack.generic', messages: [], at: { x: 1, y: 64, z: 2 } } });
+    respawn.fire({ kind: 'respawn', feet: { x: 1, y: 2, z: 3 } });
+    const died = seen.find((e) => e.kind === 'life.died')!;
+    expect(died.data).toEqual({ n: 3, cause: 'death.attack.generic', at: { x: 1, y: 64, z: 2 }, kept: true });
+    expect(noteFor(died)!.body).toMatch(/^died \(generic\) at 1 64 2\. It respawns by itself with its things \(the world keeps inventories\): nothing lies at the spot\./);
+    // off: the things lie at the spot, as before
+    packets.get('game_rules_changed')!.fire({ rules: [{ name: 'keepInventory', editable: true, type: 'bool', value: false }] });
+    respawn.fire({ kind: 'death', death: { n: 4, cause: 'death.attack.generic', messages: [], at: undefined } });
+    respawn.fire({ kind: 'respawn', feet: { x: 1, y: 2, z: 3 } });
+    const off = seen.filter((e) => e.kind === 'life.died')[1]!;
+    expect(off.data).toMatchObject({ kept: false });
+    expect(noteFor(off)!.body).toMatch(/what it carried lies at the spot for 5 minutes/);
   });
 });

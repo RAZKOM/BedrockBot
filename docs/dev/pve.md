@@ -1653,6 +1653,10 @@ So nothing in the world ends the chase: the bot needs food and a way to break it
 
 With the pillager following, `backHome` changes nothing: the walk comes once the pillager drops back.
 
+`!stop` (`stopCommands`) disarms `jobHome` and `backHome` and holds the chores and the home return for
+`STOP_QUIET_MS` (5 minutes, the process manager's `quiet`, decision 0012 addendum 2026-12-09): a walk home these rules
+would start waits until a command starts work, `!resume`, or the 5 minutes end. Guard, flee and night are not held.
+
 ### The way home check of `followRun`
 
 `followRun` first shut the home leg while an archer stood within 24 of the bot. An archer just past 24 that stood towards

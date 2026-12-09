@@ -52,7 +52,7 @@ import { readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
 import { compactRunner, sortLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
-import { lessReturned, returnedSince, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
+import { leftInventory, lessReturned, returnedSince, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
 import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
@@ -140,11 +140,15 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   const throwJunk = async (all: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
     const k = survivalKitOf(d.task);
     if (!k) return { dropped: [], reason: 'no survival kit' };
-    const orders = all.filter((o) => !k.thrown?.cameBack(o.name)); // picked back up after a throw near here: not thrown again here
+    // picked back up after a throw near here that walked away (Track RF6: not after a drop at the feet): not thrown again here
+    const orders = all.filter((o) => !k.thrown?.cameBack(o.name, undefined, { away: true }));
     if (orders.length === 0) return { dropped: [], reason: 'it came back after the last throw here' };
-    k.avoidance.throws ??= () => throwSpots(k.thrown, world.entities); // every walk keeps off the bot's own recent throws
+    const stayed = all.filter((o) => !orders.includes(o));
+    k.avoidance.throws ??= () => throwSpots(k.thrown, world.entities); // every walk keeps off the bot's own throws while they lie
     const dropped: { name: string; count: number }[] = [];
     let why: string | undefined;
+    const kept = stayed.length ? `kept ${stayed.map((o) => `${o.count} ${o.name}`).join(', ')}: it came back after the last throw here` : undefined;
+    const before = new Map(orders.map((o) => [o.name, world.inventory.count(o.name)])); // Track RF6: what really leaves
     const r = await throwAway({
       position: () => mob.position(),
       solidAt: (p) => {
@@ -170,7 +174,13 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       clearOf: () => logistics.records(), // the home's containers: the next walk goes there, the throw lands away from them
     });
     if (r.dropped > 0) log.info(`inventory: threw away ${r.dropped} junk: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
-    return { dropped, ...(why ? { reason: why } : {}) };
+    // Track RF6: the line counts what left the inventory, not the drop requests (the live unload said it threw a spider
+    // eye and 3 arrows the bot still carried)
+    const real = leftInventory(dropped, (n) => before.get(n) ?? 0, (n) => world.inventory.count(n));
+    const back = real.back.length > 0 ? `${real.back.map((b) => `${b.count} ${b.name}`).join(', ')} came back to me` : undefined;
+    if (back) log.info(`inventory: ${back} after the throw`);
+    const reason = [why, kept, back].filter(Boolean).join('; ');
+    return { dropped: real.dropped, ...(reason ? { reason } : {}) };
   };
   // what of the bot's own throws it picked back up from now on and still carries (skills/inventory/thrown.ts returnedSince)
   const backFrom = (): (() => { name: string; count: number }[]) => {

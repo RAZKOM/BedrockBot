@@ -3,6 +3,8 @@
 //   2. `!breed cow 1` with 2 adult cows in a fenced pen and wheat in the inventory: a calf within 10 s
 //      (truth `herd` shows baby: true), 2 wheat used, the bot's tracker saw both parents in love;
 //   3. `autoBreed on`: the chore walks into the chorePen and breeds 2 more cows there (a second calf).
+//   3b. (Track RF6) from 25 blocks west of the pen: `!breed pig 1` (no carrots) and `!breed sheep 1` (none) are refused
+//      before anything starts; `!breed cow 1` with 2 ready cows in the pen (more than 16 blocks off) breeds them there.
 //   4. (BREED_REPEAT=N, off by default) the benchmark's breed job N times, each in a fresh spot: a 7 x 7 fence ring with
 //      no gate, 4 mobs of BREED_KIND (cow) spawned inside at its corners the way the benchmark does (BREED_SPAWN=spawn: the
 //      Script API's spawnEntity, a baby about 1 time in 20; `adult`: all grown; `baby1`: 3 adults and 1 baby), the bot
@@ -20,7 +22,7 @@ import type { Logger } from '../../src/log.ts';
 import { entityFeet } from '../../src/skills/combat/hostiles.ts';
 import { breedFoodOf } from '../../src/skills/food/breed.ts';
 import type { EntityInfo } from '../../src/world/types.ts';
-import { centre, clearArea, E2E, FEET_Y, foodCmd, prepareServer, privateArea, sleep, startFoodBot, teleport, truthLoaded, until, type FoodBot } from './food-truth.ts';
+import { centre, clearArea, E2E, FEET_Y, foodCmd, hdist, prepareServer, privateArea, sleep, startFoodBot, teleport, truthLoaded, until, type FoodBot } from './food-truth.ts';
 
 const REPEAT = Number(process.env.BREED_REPEAT ?? 0);
 const REPEAT_KIND = process.env.BREED_KIND ?? 'cow';
@@ -171,6 +173,56 @@ describe.skipIf(!E2E)('food v2: breeding (Track AF)', () => {
     const n2 = b.said.length;
     await b.command('!set autoBreed off');
     await b.reply((s) => s.startsWith('autoBreed'), n2);
+  }, 180_000);
+
+  it('Track RF6 (W12): `!breed` 25 blocks from the pen checks first and breeds in the known pen; a refusal starts nothing', async () => {
+    const b = bot!;
+    const w = b.built.mobility!.world;
+    await summonAdults({ x: PEN.x + 1, z: PEN.z + 4 }, 2);
+    await until(() => ([...w.entities.values()].filter((e) => e.type === 'minecraft:cow').length >= 7 ? true : undefined), 15_000, '7 cows tracked');
+    // the bot 25 blocks west of the pen's middle: its cows more than 16 blocks off, the pen (the chorePen) within 48
+    const far = { x: PEN_MID.x - 25, y: FEET_Y, z: PEN_MID.z };
+    // `!stop` first: after the chore the bot walks home by itself (home is 11 blocks from the pen's middle); the stop's
+    // quiet keeps it where it is put (decision 0012 addendum 2026-12-09), and the `!breed` below ends the quiet
+    await b.command('!stop');
+    await teleport(b, centre(far));
+    await sleep(1500);
+    expect(hdist(b.built.mobility!.loop.state.pos, PEN_MID), 'the bot stays 25 blocks out').toBeGreaterThan(20);
+    const breedSeen = (): boolean => b.processes.stack().some((e) => e.name === 'breed');
+    // no food for pigs: refused before anything starts (no `breeding` line, no job)
+    let n = b.said.length;
+    await b.command('!breed pig 1');
+    const pig = await b.reply((s) => s.startsWith('breed'), n);
+    note(`!breed pig 1 (no carrots): ${pig}`);
+    expect(pig).toBe('breed: no carrot / potato / beetroot for the pigs (2 per pair): hand me 2, or !bring carrot 2 from the chests at home');
+    expect(breedSeen()).toBe(false);
+    // no sheep anywhere: refused, and it says where it looked
+    n = b.said.length;
+    await b.command('!breed sheep 1');
+    const sheep = await b.reply((s) => s.startsWith('breed'), n);
+    note(`!breed sheep 1 (none near): ${sheep}`);
+    expect(sheep).toMatch(/^breed: no two sheep ready within 16 blocks of me or in the pen at -?\d+ -?\d+ -?\d+ \(/);
+    expect(breedSeen()).toBe(false);
+    expect(b.said.slice(n).some((s) => s.startsWith('breeding'))).toBe(false);
+    // the live case: two ready cows in the pen, the bot 25 blocks off
+    const wheat0 = w.inventory.count('wheat');
+    const ext = foodExtrasOf(foodControllerOf(b.task)!)!;
+    const me = b.built.mobility!.loop.state.pos;
+    const view = [...w.entities.values()].filter((e) => e.type === 'minecraft:cow').map((e) => {
+      const f = entityFeet(e);
+      return `${e.runtimeId}@${f.x.toFixed(1)},${f.z.toFixed(1)} d${Math.hypot(f.x - me.x, f.z - me.z).toFixed(1)}${ext.babies.isBaby(e.runtimeId) ? ' baby' : ''}${ext.breeder.fedRecently(e.runtimeId) ? ' fed' : ''}`;
+    });
+    note(`before !breed cow 1: bot ${me.x.toFixed(1)},${me.z.toFixed(1)} (truth ${JSON.stringify((await b.truth.pos(b.name)).location)}); ready within 16: ${ext.breeder.candidates({ kind: 'cow', center: me, radius: 16 }).get('cow')?.length ?? 0}; cows ${view.join('; ')}`);
+    n = b.said.length;
+    const t0 = Date.now();
+    await b.command('!breed cow 1');
+    const start = await b.reply((s) => s.startsWith('breeding') || s.startsWith('breed:'), n);
+    const done = await b.reply((s) => s.startsWith('breed:'), n, 90_000);
+    const herd = await cows();
+    note(`!breed cow 1 from ${Math.round(Math.hypot(far.x - PEN_MID.x, far.z - PEN_MID.z))} blocks: "${start}" -> "${done}" in ${((Date.now() - t0) / 1000).toFixed(1)} s; truth herd ${herd.filter((c) => !c.baby).length} adults + ${herd.filter((c) => c.baby).length} calves; wheat ${wheat0} -> ${w.inventory.count('wheat')}`);
+    expect(start).toMatch(/^breeding 1 cow pair in the pen at -?\d+ -?\d+ -?\d+$/);
+    expect(done).toMatch(/^breed: fed 1\/1 cow pair, 1 baby/);
+    expect(w.inventory.count('wheat')).toBe(wheat0 - 2);
   }, 180_000);
 
   it.runIf(REPEAT > 0)(`repeat: !breed ${REPEAT_KIND} ${REPEAT_PAIRS}, ${REPEAT} runs (${REPEAT_SPAWN})`, async () => {

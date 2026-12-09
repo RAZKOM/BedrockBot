@@ -125,8 +125,8 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `cook: no fuel (coal, charcoal, planks, logs, dried kelp blocks)` | give it fuel; it says what it cooked first, if anything |
 | `cook: the furnace holds something else` | empty the furnace's input |
 | `cook: timeout in the furnace` | the furnace stopped cooking with fuel in it; check the furnace |
-| `breed: no wheat for the cows (2 per pair)` | give it the kind's food |
-| `breed: no two cows ready within 16 blocks (babies, and parents fed in the last 5 minutes, do not count)` | wait 5 minutes or bring it nearer; a pair must be on the same side of every fence |
+| `breed: no wheat for the cows (2 per pair): hand me 4, or !bring wheat 4 from the chests at home` | give it the kind's food; nothing was started |
+| `breed: no two cows ready within 16 blocks of me or in the pen at X Y Z (babies, and parents fed in the last 5 minutes, do not count): call me to them and try again` | wait 5 minutes or bring it nearer; a pair must be on the same side of every fence. It looks round itself first, then in the pen set with `!breed pen here` when that pen is within 48 blocks; nothing was started, so no failed job is noted |
 | `breed: the cows did not take the food` | the animals refused; try again later |
 | `breed: stopped after 0/1 pairs` | `!stop` or another command ended it |
 | `food while building <label>: 0 food points carried (under foodMin 10), and the home chests hold no food: put food in a home chest (...)` | a build ran low and home has no food (by the chest memory; `!chests scan` reads them again); the build goes on |

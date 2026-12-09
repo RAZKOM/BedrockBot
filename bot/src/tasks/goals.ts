@@ -15,7 +15,7 @@ import { rocketsReply, type RocketReport } from './process/rockets.ts';
 import type { Process, ProcessManager } from './process/manager.ts';
 import type { FoodJobResult } from './process/food.ts';
 import type { RefillResult } from '../skills/survival/shell-blocks.ts';
-import { cutWords } from '../chat/style.ts';
+import { cutWords, plural } from '../chat/style.ts';
 
 /** A setting's value as the goals read it. */
 export type GoalSettings = (key: SettingKey) => boolean | number | string;
@@ -68,7 +68,7 @@ export const DEFAULT_GOALS: readonly GoalDef[] = [
     target: (s) => `at least ${String(s('foodMin'))} hunger points carried`,
     last: (p) => {
       const r = lastOf<FoodJobResult>(p);
-      return r ? `food: ${r.ok ? 'done' : 'stopped'} (${r.reason}), ${r.gained} items, ${r.killed} killed` : undefined;
+      return r ? `food: ${r.ok ? 'done' : 'stopped'} (${r.reason}), ${plural(r.gained, 'item')}, ${r.killed} killed` : undefined;
     },
   },
   {

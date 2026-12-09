@@ -70,6 +70,7 @@ import { settingsMover } from './process/goto.ts';
 import { formatStack, ProcessManager } from './process/manager.ts';
 import { NightProcess } from './process/night.ts';
 import { PveController, pveOptionsFrom } from './pve.ts';
+import { plural } from '../chat/style.ts';
 import { RESPAWN_HEALTH_MS, RESPAWN_WALK_MAX, respawnFarLine } from './respawn.ts'; // decision 0168: the trip home after a respawn
 
 const TASKS = new Map<string, TaskDefinition>();
@@ -300,7 +301,7 @@ export const afkTask: TaskDefinition = {
         if (signal.aborted) return;
         const me = mob.position();
         const far = me ? Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z) : 0;
-        log.info(`returning home to ${home.x} ${home.y} ${home.z} after death ${death?.n ?? '?'} (${Math.round(far)} blocks; health ${respawn.health ?? `not said in ${RESPAWN_HEALTH_MS} ms`}, ${mob.world.self.health} in the model)`);
+        log.info(`returning home to ${home.x} ${home.y} ${home.z} after death ${death?.n ?? '?'} (${plural(Math.round(far), 'block')}; health ${respawn.health ?? `not said in ${RESPAWN_HEALTH_MS} ms`}, ${mob.world.self.health} in the model)`);
         // (farther than RESPAWN_WALK_MAX: flown with the kit, else the bot stays and says why)
         const r = await p.returnHome('respawn', { timeoutTicks: 6000, walkMax: RESPAWN_WALK_MAX });
         log[r.ok ? 'info' : 'warn'](`return home: ${r.ok ? 'arrived' : r.reason}`);

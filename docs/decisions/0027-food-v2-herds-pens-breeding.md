@@ -109,3 +109,13 @@ of all `food-` suites: 8/8 green in 242.3 s and 226.2 s:
   calf in the pen"); the other kinds' foods are vanilla facts, not measured here. No sheep shearing, no egg collection.
 - The chore hunts within 48 blocks first, then walks to remembered herds within 200 blocks; with nothing in range and
   no herd remembered it looks again every 10 minutes.
+
+## Addendum (2026-12-09): `!breed` checks before it starts, and looks in the known pen (Track RF6)
+
+On the live world `!breed cow 2` at home said `breeding 2 cow pairs`, 2 ms later `breed: no two cows ready within 16
+blocks`, and left the away note `job breed failed`; the cows were in the chore's pen about 25 blocks off. Decided:
+`!breed` checks first (two ready adults of the kind and the food for them) round the bot, else in the chorePen's pen
+when it is within `BREED_PEN_NEAR` (48) blocks; the job then looks there (`breeding 2 cow pairs in the pen at X Y Z`).
+A refusal starts no job, so it leaves no failed-job note, and says what to do: without the food `hand me 4, or !bring
+wheat 4 from the chests at home`; without a pair, where it looked and `call me to them and try again`. Measured: unit
+(food-v2.test.ts, 2 cases, fail on the base source). Details in [../food.md](../food.md) "Pens and herds" and "When it fails".

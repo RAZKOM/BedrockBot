@@ -443,7 +443,7 @@ describe('branch mining: branchMore (the miner hook)', () => {
     expect(n).toBeGreaterThan(48);
     expect(f.said[0]).toBe('branch mining iron_ore: none known, digging down to y 16 (staircase from 0 64 0)');
     task.end('none_left');
-    expect(f.said[1]).toMatch(/^branch iron_ore: 0\/3 in \d+ s; iron at y 16: staircase 48 steps, tunnel 3 \+ 1 in 1 branches, 0 finds, 149 blocks dug, 4 blocks of tunnel without iron/);
+    expect(f.said[1]).toMatch(/^branch iron_ore: 0\/3 in \d+ s; iron at y 16: staircase 48 steps, tunnel 3 \+ 1 in 1 branch, 0 finds, 149 blocks dug, 4 blocks of tunnel without iron/);
     expect(f.returns).toEqual([{ start: { x: 0, y: 64, z: 0 }, why: 'exhausted', pickups: [], trail: task.trail }]); // the way back walks the task's trail
   });
 

@@ -13,6 +13,7 @@ import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './ma
 import { StashStep } from './stashStep.ts'; // the stash step, shared with the quarry
 import { counted, reasonWords, type JobResult } from './result.ts';
 
+import { plural } from '../../chat/style.ts';
 /** What to do when branch mining was not started (skills/mine/branch.ts branchSkipOf). */
 function exploreAdvice(skip: string): string {
   if (skip.startsWith('emerald')) return 'bring me up into the mountains, then run it again';
@@ -44,7 +45,7 @@ export function mineExtras(task: Pick<MineTask, 'stats'>): string {
   const out: string[] = [];
   if (s.unsafe.length) out.push(`${s.unsafe.length} skipped as unsafe`);
   if (s.skipped.length) out.push(`${s.skipped.length} skipped: ${s.skipped[s.skipped.length - 1]!.why}`);
-  if (s.rounds) out.push(`explored ${s.rounds} round${s.rounds === 1 ? '' : 's'} (${s.exploreBlocks} blocks dug)`);
+  if (s.rounds) out.push(`explored ${s.rounds} round${s.rounds === 1 ? '' : 's'} (${plural(s.exploreBlocks, 'block')} dug)`);
   return out.map((x) => `; ${x}`).join('');
 }
 

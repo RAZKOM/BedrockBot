@@ -79,6 +79,7 @@ import { SEEDS } from '../farm/crops.ts';
 import { armourSlotOf } from '../survival/armour.ts';
 import { gearClass, gearRank, junkOf, type JunkPick } from '../inventory/junk.ts';
 
+import { plural } from '../../chat/style.ts';
 /** One inventory slot as the planner sees it. */
 export interface UnloadSlot {
   slot: number;
@@ -1126,5 +1127,5 @@ export function sortLine(rep: SortReport, max = 256): string {
   if (full.length <= max) return full;
   const kinds = new Set(rep.moved.map((m) => m.name)).size;
   const into = new Set(rep.moved.map((m) => m.to)).size;
-  return `chests sort: moved ${items} items of ${kinds} kind${kinds === 1 ? '' : 's'} out of ${rep.chests} chest${rep.chests === 1 ? '' : 's'} into ${into}${leftText}${carried}${why}`.slice(0, max);
+  return `chests sort: moved ${plural(items, 'item')} of ${kinds} kind${kinds === 1 ? '' : 's'} out of ${rep.chests} chest${rep.chests === 1 ? '' : 's'} into ${into}${leftText}${carried}${why}`.slice(0, max);
 }

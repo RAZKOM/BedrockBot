@@ -15,6 +15,7 @@ import { senderLabel, type CommandEvent } from '../chat/chat.ts';
 import { hideCommandText } from '../chat/roles.ts';
 import type { ChatLine } from '../chat/text.ts';
 import type { AnyPacket, CloseInfo, Vec3 } from '../connection/types.ts';
+import { gameRulesOf } from '../world/game-rules.ts';
 import { bareType as bare } from '../skills/combat/hostiles.ts';
 import { setActor, sourceOf } from './actor.ts';
 import { events as defaultBus, type EventBus } from './bus.ts';
@@ -138,18 +139,22 @@ export function wireEvents(d: WireDeps): EventWiring {
   }
 
   // ---- deaths
-  let pending: { death: DeathLike; timer: NodeJS.Timeout } | undefined;
+  // Track RF6: the world's keepInventory at the death (world/game-rules.ts), so the note does not send anyone for things
+  // that never dropped (`!recover` reads the same store)
+  const rules = gameRulesOf(d.conn);
+  let pending: { death: DeathLike; timer: NodeJS.Timeout; kept: boolean | undefined } | undefined;
   const recordDeath = (): void => {
     const p = pending;
     if (!p) return;
     pending = undefined;
     clearTimeout(p.timer);
-    const { death } = p;
+    const { death, kept } = p;
     bus.emit('life.died', {
       n: death.n,
       cause: clip(death.cause),
       ...(death.messages.length ? { messages: death.messages.slice(0, 8).map((m) => clip(String(m))) } : {}),
       ...(death.at ? { at: { x: Math.round(death.at.x * 10) / 10, y: Math.round(death.at.y * 10) / 10, z: Math.round(death.at.z * 10) / 10 } } : {}),
+      ...(kept !== undefined ? { kept } : {}),
     });
   };
   if (d.respawn) {
@@ -160,7 +165,7 @@ export function wireEvents(d: WireDeps): EventWiring {
           recordDeath();
           const timer = setTimeout(recordDeath, d.deathDelayMs ?? DEATH_DELAY_MS);
           timer.unref();
-          pending = { death: e.death, timer };
+          pending = { death: e.death, timer, kept: rules.bool('keepInventory') };
         } else if (e.kind === 'respawn') {
           recordDeath();
           bus.emit('life.respawned', { at: { x: Math.round(e.feet.x * 10) / 10, y: Math.round(e.feet.y * 10) / 10, z: Math.round(e.feet.z * 10) / 10 } });

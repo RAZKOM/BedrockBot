@@ -21,6 +21,7 @@ import { boxPrint, countsLine, planRoom, ROOM_FLOOR, stepLine, type RoomOptions,
 import { isShulkerBox } from '../../skills/container/chest.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus } from './manager.ts';
 
+import { plural } from '../../chat/style.ts';
 /** The chore looks at the inventory at most this often (ms). */
 export const ROOM_CHECK_MS = 1000;
 /** Nothing else in control for this long before a pass starts (ms): the sweep after a fight picks up first. */
@@ -248,13 +249,13 @@ export class RoomChore extends BaseProcess {
     this.passes.push(pass);
     if (this.passes.length > 20) this.passes.shift();
     const lines = pass.steps.map((s) => s.line).join('; ') || 'nothing to do';
-    this.d.log?.info(`inventory: ${pass.freeBefore} -> ${pass.freeAfter} slots free in ${(pass.ms / 1000).toFixed(1)} s${pass.interrupted ? ' (interrupted)' : ''}: ${lines}`);
+    this.d.log?.info(`inventory: ${pass.freeBefore} -> ${plural(pass.freeAfter, 'slot')} free in ${(pass.ms / 1000).toFixed(1)} s${pass.interrupted ? ' (interrupted)' : ''}: ${lines}`);
     if (!pass.interrupted && pass.freeAfter <= pass.freeBefore) this.retryAt = this.now() + ROOM_RETRY_MS;
     // one chat line when something the owner may look for went into a box or was dropped (not junk, not a merge)
     const told = pass.steps.filter((s) => s.ok && (s.step.kind === 'box' || s.step.kind === 'stone'));
     if (told.length > 0 && this.now() - this.lastSay >= ROOM_SAY_MS) {
       this.lastSay = this.now();
-      this.d.say?.(`inventory: ${pass.freeBefore} -> ${pass.freeAfter} slots free: ${told.map((s) => s.line).join('; ')}`);
+      this.d.say?.(`inventory: ${pass.freeBefore} -> ${plural(pass.freeAfter, 'slot')} free: ${told.map((s) => s.line).join('; ')}`);
     }
   }
 

@@ -227,7 +227,7 @@ replies below are from the local test server.
 | `!pos` | its feet position. |
 | `!home set` | the point it walks back to after a death and at dawn. |
 | `!get 8 oak_log` | the front door for work: it decides to gather, mine, hunt or farm. |
-| `!stop` | stops every command it is running. |
+| `!stop` | stops every command and chore it is running; for 5 minutes it starts nothing by itself (`!resume` ends the wait). |
 | `!quit` | `bye (quit by <you>)`, and it disconnects. |
 
 The bot sends at most 8 chat lines in 10 seconds, so that it never floods the chat. Replies past that wait their

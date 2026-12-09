@@ -156,3 +156,11 @@ set off for the deaths, on again for the last one; 2 runs of 7 cases):
 - A refused alone whisper still pauses whispers for a minute, as any refused `/tell` does.
 - Not measured: the Realm; the late whisper to a player still dead is unit-tested only (the e2e's far respawn case
   was dropped).
+
+## Addendum (2026-12-09): the away note on a world that keeps inventories (Track RF6)
+
+The bot's own death left the away note `It respawns by itself; what it carried lies at the spot for 5 minutes` on a world that keeps
+inventories. Decided: the `life.died` event carries `kept` (the keepInventory game rule as the server last said it,
+read at the death, absent when unknown), and the note says `It respawns by itself with its things (the world keeps
+inventories): nothing lies at the spot` when it is true; unknown keeps today's words. Measured: unit
+(wire.test.ts, fails on the base source). Details in [../away.md](../away.md).

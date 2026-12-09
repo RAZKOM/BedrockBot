@@ -135,7 +135,7 @@ const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
  */
 export function noTreesLine(radius: number, left: { base: number; baseRadius: number }): string {
   if (left.base <= 0) return `no trees within ${radius} blocks`;
-  const n = left.base === 1 ? 'the 1 tree' : `the ${left.base} trees`;
+  const n = left.base === 1 ? 'the 1 tree' : `the ${plural(left.base, 'tree')}`;
   return `no trees within ${radius} blocks outside the base: ${n} near ${left.base === 1 ? 'stands' : 'stand'} within ${left.baseRadius} blocks of home, where I fell none (!set protectRadius makes the base smaller, or send me further out)`;
 }
 
@@ -218,7 +218,7 @@ export class GatherWoodTask {
     this.forest = undefined;
     this.origin = opts.origin ?? opts.chest;
     this.state = 'find';
-    this.log.info(`gather: target ${opts.target} logs, chest ${opts.chest ? key(opts.chest) : 'none'}, search radius ${opts.searchRadius ?? 48}`);
+    this.log.info(`gather: target ${plural(opts.target, 'log')}, chest ${opts.chest ? key(opts.chest) : 'none'}, search radius ${opts.searchRadius ?? 48}`);
     const gen = this.gen;
     return this.run(gen).catch((e: unknown) => {
       this.lastError = e instanceof Error ? e.message : String(e);
@@ -307,10 +307,10 @@ export class GatherWoodTask {
     this.stats.corrections = this.d.corrections() - this.c0;
     const s = this.status();
     const rate = perHour(this.gathered(), Number(s.elapsedS));
-    const got = this.opts?.chest ? `${this.stats.deposited} logs deposited` : `${this.gathered()} logs gathered, ${String(s.carried)} carried`;
+    const got = this.opts?.chest ? `${plural(this.stats.deposited, 'log')} deposited` : `${plural(this.gathered(), 'log')} gathered, ${String(s.carried)} carried`;
     this.log.info(
       `gather: ${state} after ${String(s.elapsedS)} s: ${got}${rate === undefined ? '' : ` (${rate}/h)`}, ${this.stats.logsBroken} broken, ` +
-        `${this.stats.treesFelled} trees, ${this.stats.trips} trips, ${this.stats.corrections} corrections, ${this.stats.deaths} deaths${this.lastError ? ` (${this.lastError})` : ''}`,
+        `${plural(this.stats.treesFelled, 'tree')}, ${plural(this.stats.trips, 'trip')}, ${plural(this.stats.corrections, 'correction')}, ${plural(this.stats.deaths, 'death')}${this.lastError ? ` (${this.lastError})` : ''}`,
     );
     for (const fn of [...this.doneFns]) fn(state);
     return state;
@@ -535,7 +535,7 @@ export class GatherWoodTask {
     for (const [name, n] of Object.entries(r.moved)) if (isLog(name)) moved += n;
     this.stats.deposited += moved;
     await this.d.skills.closeContainer(o.view);
-    this.log.info(`gather: deposited ${moved} logs (${this.stats.deposited}/${this.opts?.target ?? 0})${r.ok ? '' : ` - ${r.reason}`}`);
+    this.log.info(`gather: deposited ${plural(moved, 'log')} (${this.stats.deposited}/${this.opts?.target ?? 0})${r.ok ? '' : ` - ${r.reason}`}`);
     if (!r.ok) {
       this.stats.depositFailures++;
       this.lastError = `deposit: ${r.reason}`;
@@ -693,11 +693,11 @@ export const gatherTask: TaskDefinition = {
       stop: () => {
         const was = gather.running;
         gather.stop();
-        return was ? `stopped (${gather.gathered()} logs ${gather.opts?.chest ? 'deposited' : 'gathered'})` : 'not gathering';
+        return was ? `stopped (${plural(gather.gathered(), 'log')} ${gather.opts?.chest ? 'deposited' : 'gathered'})` : 'not gathering';
       },
       status: () => {
         const s = gather.status();
-        return `gather: ${String(s.state)}, ${gather.stats.deposited}/${gather.opts?.target ?? 0} logs, carried ${String(s.carried)}, ${gather.stats.treesFelled} trees, ${String(s.elapsedS)} s`;
+        return `gather: ${String(s.state)}, ${gather.stats.deposited}/${gather.opts?.target ?? 0} logs, carried ${String(s.carried)}, ${plural(gather.stats.treesFelled, 'tree')}, ${String(s.elapsedS)} s`;
       },
     });
     let started = false;
