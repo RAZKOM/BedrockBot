@@ -408,7 +408,8 @@ health went straight back into the fight.
 | Leg 2, `home` | the shelter, else home, when every threat within 24 is more than 60 degrees off the home bearing or farther than home (`homeClear`); also when there is no farther place (the last `far` leg was unreachable: an enclosed area; the planner's mob avoidance takes the way around), when 40 blocks were run, or when the danger is over and no command waits |
 | Leg 2, `far` | home blocked or none: `runAway` to nearest + 6 (at least 16, at most 40); with `healHome` kept near home ("Healing at home after a flee") |
 | Re-planning | checked every 2 s; a running leg is kept unless the nearest threat gained on the bot (every new goto stops the body briefly) |
-| No plan | a leg that cannot start or finds no way (typically: knocked into the air, `no standable node`) with a threat within 8: 15 ticks of sprinting straight away by hand (yaw away from the threats, weighted by 1/d²), then plan again; without a threat near: 1 s standing |
+| No plan | a leg that cannot start or finds no way (typically: knocked into the air, `no standable node`) with a threat within 8: 15 ticks of sprinting straight away by hand (yaw away from the threats, weighted by 1/d²), then plan again; without a threat near: 1 s standing. With `fleeNoFall` the run by hand keeps to safe cells (`dodge.ts safeHeading`: that way, else up to 90 degrees off it; none: the body stands) |
+| No fall that hurts | `PveRules.fleeNoFall` (on): every leg is a goto with `hurtFalls: false` (docs/dev/pathfinding.md "A walk that takes no fall that hurts"). The fall rules close the falls that hurt only while a hostile is within 16, and the flight runs past 16 by design: on built ground (`gaunt-dodge`, bare, two skeletons) the run took drops of 4 to 8 (1 to 5 health) in 7 of 21 runs, the ledge cell in 3 of 3 off its end |
 | Eating | (health below 10, or recovering with food below 18: natural regeneration needs 18, and a run showed the bot stuck at 12 health for minutes because every kit bite after a flight was cut off by the next guard fight) and every hostile 8 or more away: the kit's `eat()` (one bite at a time); the kit's own automatic eating is held for the flight and restored after. The flee eats from food 10 (`EAT_BEFORE_SPRINT_LOST`, `FOOD_SPRINT_EAT`: below 7 the body cannot sprint) |
 | Ends | arrived (10 s before another flight); 2 s out of danger when there is no home to go to or a command waits; cornered (the 4th no-plan in a row with a threat within 4: guard defends in place; 3 s); caught (a threat within 2.5 that keeps hitting the bot for 3 s of the flight: guard defends in place; 3 s); 60 s |
 | Hysteresis | after a flight, for up to 1 min, a melee hostile within 12 starts a flight again (not a fight) until the health is back to `fleeHealth` + 6 (14); no cooldown after a safe end while recovering. Ranged mobs (`RANGED_TYPES`: the archers, the witch, blaze, ghast, breeze, shulker, evocation_illager and drowned; "One archer list") never start a recovery flight: running from an archer in a line only gives it targets (the first gauntlet runs lost 20 health to two skeletons that way) |
@@ -600,7 +601,7 @@ The health rule, `pveFloor` in tasks/pve.ts, in order:
 | eat | every mob 8 or more away, food below 20, something to eat; with no blade in the hotbar also no ranged mob within 16 (an archer or a witch hits from 8 to 15) |
 | back off | the flight on foot with the reflex striking behind it; with no blade a witch within 16 starts one below 14 health |
 | elytra flee | setting `fleeFly` (off), where a takeoff can be made (the elytra and 3 loose rockets, the column over the body open 8 up, the overworld; "The elytra flee"). With no blade in the hotbar: at every flee trigger, before the flight on foot, and below 14 health with an archer or a witch in sight. With a blade: from 6 health down, and once running has failed (caught or cornered within 20 s) or the health is critical (4 or less with a melee mob within 3, or 8 or less with a hit in the last 3 s, or with `sealIn` on and the shell possible 14 or less with a hit in the last 3 s and 3 shooters in sight). A real flight: jump, wings, a rocket, 96 blocks away from the hostiles (home when that is 48 to 400 blocks off and clear), landing with the look at hostile mobs; at most once in 30 s |
-| seal in | as the elytra flee, when it cannot go; setting `sealIn` (off); at most once in 30 s |
+| seal in | as the elytra flee, when it cannot go; at night with no blade, at the first hit with an archer or a witch in sight (`bareNight`, "The seal-in"); setting `sealIn` (off); at most once in 30 s |
 | defend | none of the above: guard defends in place |
 
 #### The seal-in
@@ -628,6 +629,13 @@ goto's). Out of the cell: only at full health (`SEAL_LEAVE_HEALTH` 20) and with 
 - **Under 3 shooters or more** (archers or a witch, in sight within 16) with the shell possible, critical (the seal) comes at
   14 health with a hit in the last 3 s instead of 8: 10 blocks take about 2 s, and runs sealed at 7, 3 and 2 health before.
   Only with `sealIn` on: with it off nothing changes.
+- **The bare night** (`bareNight`, Track M12): at night (time of day 12 000 to 23 000), with no sword or axe carried, an
+  archer or a witch in sight within 16 and the shell possible, a hit in the last 3 s is critical at any health: the shell goes
+  up at the first hit instead of after a run has failed, and it stays shut until day (`NIGHT_SEAL_MAX_MS`, 10 min at most)
+  instead of opening at full health with no mob within 16. A bare hand does not end what shoots it, a run does not get out
+  of a witch's reach for long (she follows), and she throws only at what she sees. Only with `sealIn` on. Line:
+  `floor: seal in (health 14.0 while running, no blade at night with a shooter in sight)` (or `floor: seal in (health 14.0,
+  witch at 9.6)` when it comes before any run).
 
 #### The witch, by kit
 
@@ -670,10 +678,17 @@ across the line of fire (the sum of the ways away from each shooter, the near on
 drifting out to 10 to 18 from an archer and 13 to 20 from a witch (mostly out inside 6 or with a witch inside 13), and turns
 round at most every 60 ticks and only with nothing in the air towards it (a turn is when the arrows hit). Each tick the next
 2.4 blocks of the heading must be a floor with room for the body (no drop, no liquid, nothing that hurts): else the other
-way, else straight out, else the ordinary flight. When the cell 1.3 behind the line out (`EDGE_MARGIN`) is not known safe it
-drifts back in, and when straight out is not clear it runs along the edge across the shot. It bites food right after a shot
-when hungry. It ends when no shooter has a line (`out of the line of fire`) or after 60 s. It ships off because it is steered
-by hand on the bot's own map and falls off cliffs on real ground ("Dodging on real ground").
+way, else straight out, else the ordinary flight. The edge margin (`EDGE_MARGIN` 2.5, `pushSafe`): on each shooter's push
+line (from the shooter through the bot: the way its arrow knocks the body) and on the line out, every cell up to 2.5 blocks
+out (a sample every half block) must be safe or a wall must come first (a wall stops the push); when one is not, the dodge
+drifts back in, away from those edges, and takes no heading with any part along such a line (the other way, straight out
+or along the edge, each only when it closes in on none of them; with none of them, the ordinary flight: straight in, away
+from the edge, was tried and stood the body in the line of fire, one run of 20 dying to arrows). An arrow moves a bare body 1.5 to 2.1 blocks along its
+line in the next 20 ticks, standing or sprinting, from 6 to 14 out (`gaunt-probe` `knock`, 13 hits, median 1.7; the live
+armour 0.7 to 1.1); 2.5 is the most plus the body's half width. It was 1.3 blocks, looked at on the line out only and at
+its end only: an arrow put a body standing 1 from an 8-block edge over it. It bites food right after a shot when hungry.
+It ends when no shooter has a line (`out of the line of fire`) or after 60 s. It ships off because it is steered by hand on the bot's own map ("Dodging on real
+ground").
 
 #### Counts and log lines
 
@@ -950,14 +965,21 @@ judged".
 
 `test/e2e/gaunt-dodge.test.ts`. Bare, `mobDodge` on, two skeletons, 60 s a run, 3 runs a cell; each cell built round the bot
 (trees, a slope of 1 in 2, a cliff 8 high 4 from the bot, a water pool, a lava pool 3 out, a cave mouth, a ledge 5 high).
-Never a step onto a cell not known safe while dodging (`unsafeWhileDodging` 0 in every run). Falls that cost health remain,
-from two causes: the knockback of an arrow on a body near an edge (the dodge drifts back in when the cell 1.3 behind is not
-safe, and runs along the edge when straight out is not clear; it did not end them), and the flight's own run away, which is
-nav's walk and takes a hurting fall at its last level. What it would still take: an edge margin of about 2 blocks for the
-dodge (knockback is about 1), and a nav goal option that never takes a fall that costs health. With the live kit
+Never a step onto a cell not known safe while dodging (`unsafeWhileDodging` at most 1 tick a run). Falls that cost health
+had two causes: the push of an arrow on a body near an edge (the dodge kept 1.3 blocks behind it, on the line out only),
+and the flight's own run away, nav's walk, which took a hurting fall once no hostile was within 16. With the margin of 2.5
+on every push line and the walk that takes no hurting fall (Track M12) the runs with such a fall went from 11 of 21 to 5
+of 20 (46 health to 20), the cliff and the cave to none. What is left: on a slope of 1 in 2 the dodge's level cells give
+out and the run away ends at the side edge, where an arrow puts it over; on a ledge 1 wide with the archer at its end
+every run ends at the other end, in the line of fire. With the live kit
 (`DODGE_KIT=live`, a witch, a spider or a skeleton below or above the bot on sloped and stepped ground and a ledge) every cell
 cleared; before decision 20 the witch on a ledge 5 below was written off as unreachable (`closest 6.0, now 8.5`) and the
-spider once. The numbers: decision 0079 "Measured: the dodge on real ground".
+spider once. The numbers: decision 0079 "Measured: the dodge on real ground" and "Measured: Track M12".
+
+The idle nights with no blade (Track M12, 15 nights a side on the flat gauntlet): with `sealIn` off 5 deaths (a witch's
+potions twice, arrows, melee mobs), each at the end of a run at low health; with it on none, the shell up in 3 of the 15
+(once a melee mob at 7 health, twice `bareNight` at 16 and 19 health, shut until dawn). The floor at night for a bare hand
+is out of sight, not a run; `sealIn` stays off until it has been run on real ground (decision 0079 decision 74).
 
 ## The elytra flee
 

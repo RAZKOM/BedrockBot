@@ -80,7 +80,8 @@ aside from a witch's thrown potion.
 - **Running away.** Below `fleeHealth` (8) with a hostile within 16, or near a creeper below 10 health, the bot runs away
   from the mobs first and then home or to the shelter when the way is clear. It eats when every mob is 8 or more away and
   stays away until its health is back to `fleeHealth` + 6. One zombie alone it fights instead, while it has the health for
-  it. `!status` shows `fleeing away (12)` or `fleeing to home x y z, 12 blocks left`.
+  it. `!status` shows `fleeing away (12)` or `fleeing to home x y z, 12 blocks left`. While running it takes the long way
+  round rather than jump down a drop that would hurt it; where there is no other way, it does not go down.
 - **Fighting archers and witches.** Running from an archer in the open only gives it a target, so up to two archers alone
   are fought, and a witch within 8 is fought first: her potions reach across any run ("Archers, witches and poison").
 - **Home to heal.** After running away at low health, the bot walks home (or to the shelter, whichever is nearer, up to
@@ -98,9 +99,11 @@ aside from a witch's thrown potion.
   and open sky over it, in the overworld; under a roof or in a cave it cannot. With a sword or axe in the hotbar it flies
   only from 6 health down or when running has failed; without one it flies at the first sign of danger.
 - **Walling in** (`sealIn`, off): when it cannot get away, the bot builds a shell of 10 throwaway blocks around itself (or
-  digs 3 blocks down into dirt), eats, and opens the side away from the mobs at full health.
+  digs 3 blocks down into dirt), eats, and opens the side away from the mobs at full health. At night with no sword or
+  axe, it walls in at the first hit from an archer or a witch and stays in until morning.
 - **Dodging** (`mobDodge`, off): with no sword or axe, the bot sprints across an archer's or witch's line of fire
-  instead of away from it. It ships off because it can step off a cliff edge on real ground.
+  instead of away from it, keeping 2.5 blocks from any edge an arrow could push it over. It ships off: on a hillside or
+  a narrow ledge an arrow can still push it off.
 - **Last**: guard defends where the bot is.
 
 ## Archers, witches and poison
@@ -286,8 +289,10 @@ killed the bot, not a mob.
 
 - It has no bow and makes no jump attacks.
 - The elytra flee does not work under a roof, in a cave, outside the overworld, or with fewer than 3 rockets.
-- The dodge and the shell have been tried on flat test ground; on cliffs the dodge can fall.
-- A bot with no weapon at night still dies running at low health; keep it under a roof, or give it a sword.
+- The dodge was tried on built test ground (cliffs, slopes, caves, ledges, water, lava): on a hillside or a narrow
+  ledge it can still be pushed off; the shell has been tried on flat test ground only.
+- A bot with no weapon at night can still die running at low health; keep it under a roof, give it a sword, or turn on
+  `sealIn` (on flat test ground: no death in 15 nights with it, 5 deaths in 15 without).
 - Guard does not dig or build to reach a mob.
 - While running away it does not face the mobs behind it.
 - Against archers it builds no cover, pillar or shell (`sealIn`, off, is the only defence that places blocks); it does not

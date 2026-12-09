@@ -270,9 +270,10 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
       if (b.built.respawn!.dead) return;
       const me = b.pve.position();
       lowestY = Math.min(lowestY, me.y - FEET_Y);
-      const flee = b.task.processes?.find('flee')[0] as unknown as { ep?: { phase?: string } } | undefined;
+      const flee = b.task.processes?.find('flee')[0] as unknown as { ep?: { phase?: string }; panic?: number } | undefined;
       const dodging = flee?.ep?.phase === 'dodge';
-      const what = `${b.task.processes?.active?.name ?? '-'}/${flee?.ep?.phase ?? '-'}`;
+      // (`panic`: the flight's sprint by hand when no plan starts, not nav's walk)
+      const what = `${b.task.processes?.active?.name ?? '-'}/${flee?.ep?.phase ?? '-'}${(flee?.panic ?? 0) > 0 ? '/panic' : ''}`;
       if (loop.state.onGround) {
         if (!wasOnGround && lastGround && lastGround.y - me.y >= 2) lines.push(`drop ${r1(lastGround.y - me.y)} from ${r1(lastGround.x - at.x - 0.5)} ${r1(lastGround.y - FEET_Y)} ${r1(lastGround.z - at.z - 0.5)} (${lastGround.what})`);
         lastGround = { y: me.y, x: me.x, z: me.z, what };

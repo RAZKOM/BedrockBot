@@ -39,6 +39,7 @@ import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BAC
 import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, SHORT_DIG_GOAL, SHORT_DIG_SCALE, SHORT_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, shortDigOptions, type DigWayLevel } from './digway.ts'; // the long and the short dig searches
 import { isNaturalTerrain } from '../place/scaffold.ts';
 import { fallDetourLine } from '../fall/explain.ts'; // F23: why no fall shortened a way round
+import { noHurtFalls } from '../fall/policy.ts'; // Track M12: a goto that takes no fall that hurts
 import { nearWay } from './nearway.ts';
 import { plural } from '../../chat/style.ts';
 import { HeldRun, HeldSpots, spotWords } from './held.ts'; // a walk the server holds in place
@@ -1103,7 +1104,7 @@ export class Navigator {
           : handBreakTicks),
       ...(noBreak ? { noBreak } : {}),
       cellCost: this.cellCost?.() ?? this.pathOpts.cellCost, // avoidance, read live each plan
-      ...(this.fallPolicy ? { falls: this.fallPolicy() } : {}), // long falls, read live each plan
+      ...(this.fallPolicy ? { falls: options.hurtFalls === false ? noHurtFalls(this.fallPolicy()) : this.fallPolicy() } : {}), // long falls, read live each plan (none that hurts: Track M12)
       ...(options.avoidFarmlandDrops ? { farmlandDropCost: FARMLAND_DROP_COST } : {}),
       air: this.airNow(), // read live each plan (a start under water plans its way up within it)
       digOut: this.digOut && this.actions.dig !== undefined,
@@ -1223,6 +1224,7 @@ export class Navigator {
       retried: options.retried ?? false, // Track RF4: its no-segment line at info
       beside: options.beside ?? false,
       besideDig: options.besideDig ?? true,
+      hurtFalls: options.hurtFalls ?? true, // Track M12: false, no fall that costs health
       ...(options.maxWay !== undefined ? { maxWay: options.maxWay } : {}),
       ...(options.digWay === false ? { digWay: false } : {}), // this goto never digs a way
     };
@@ -1555,6 +1557,7 @@ export class Navigator {
    */
   private startHold(a: Active, c: ReachCause): boolean {
     if (c.cls !== 'rule' || c.rules.length !== 1 || c.rules[0] !== 'falls' || !c.fall) return false;
+    if (!a.opts.hurtFalls) return false; // Track M12: no fall that hurts is waited for either
     const left = this.fallHoldTicks - a.heldTicks;
     if (left <= 0) return false;
     const why = this.holdBlock(c.fall);
@@ -2744,7 +2747,7 @@ export class Navigator {
 
   /** the level after the goto's own, undefined at the last one. */
   private nextLevel(a: Active): DigWayLevel | undefined {
-    return a.level === 0 && this.digWayOn(a) ? 1 : a.level < 2 && fallsHurt(this.fallPolicy?.()) ? 2 : undefined;
+    return a.level === 0 && this.digWayOn(a) ? 1 : a.level < 2 && a.opts.hurtFalls && fallsHurt(this.fallPolicy?.()) ? 2 : undefined;
   }
 
   /**
@@ -3579,7 +3582,7 @@ export class Navigator {
   /** fall/explain.ts fallDetourLine, once a goto (docs/dev/pathfinding.md "Why a walk took no fall"). */
   private readonly fallNoted = new WeakSet<Active>();
   private noteFallDetour(a: Active, res: PathResult, search: Search): void {
-    if (this.fallNoted.has(a) || !this.walkGoal(a) || res.path.length < 2) return;
+    if (this.fallNoted.has(a) || !this.walkGoal(a) || res.path.length < 2 || !a.opts.hurtFalls) return;
     const line = fallDetourLine(this.fallPolicy?.(), a.level, res.path, goalDistance(search.goal, res.path[0]!) ?? 0);
     if (!line) return;
     this.fallNoted.add(a);

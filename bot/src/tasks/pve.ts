@@ -40,7 +40,7 @@ import { ARCHER_TYPES, bareType, classify, entityFeet, isPlayerEntity, MobTracke
 import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
 import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
-import { dodgeStep, POTION_STEP_TICKS, potionSideStep, type DodgeShooter } from '../skills/combat/dodge.ts'; // across the line of fire
+import { dodgeStep, POTION_STEP_TICKS, potionSideStep, safeHeading, type DodgeShooter } from '../skills/combat/dodge.ts'; // across the line of fire
 import { canSealHere, seal, sealCells, openSide, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
 import { clickableName } from '../skills/place/place.ts'; // the seal's faces
 import { FollowController, type FollowLoop, type FollowTarget } from '../skills/follow/follow.ts';
@@ -70,6 +70,7 @@ import type { Progress } from './process/watchdog.ts'; // decision 0152
 import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts';
 import { PlayerLocator } from './process/locator.ts';
 import { plural } from '../chat/style.ts';
+import { isNight } from './night.ts'; // Track M12: the bare night's shell
 
 export interface GuardSettings {
   on: boolean;
@@ -258,6 +259,12 @@ export const FLY_SHOOTER_HEALTH = 14;
 /** Sealed in: open up again once the health is back to this and no mob is within 16 or it is day (at most after SEAL_MAX_MS). */
 export const SEAL_LEAVE_HEALTH = 20;
 const SEAL_MAX_MS = 300_000;
+/**
+ * Track M12 (decision 0079 addendum): a shell put up for the bare night (`bareNight`) stays shut until day, at most this
+ * long (a night, dusk to dawn, is 11 000 ticks, about 9 min). The shell is what keeps a witch from throwing (she throws
+ * only at what she sees); opened at full health with no mob within 16, the bot meets her again.
+ */
+export const NIGHT_SEAL_MAX_MS = 600_000;
 /** A potion's level motion within this angle's cosine of the line to the bot is coming at it (about 50 degrees: she aims where the bot was). */
 const POTION_AIM_COS = 0.65;
 /** Builds of a surface shell before the bot settles in it as it is (the second from where the body is then). */
@@ -488,8 +495,15 @@ export interface PveRules {
    * follow, a flight): the owner put the bot there. On the live world the idle bot was found guarding 57 blocks from home.
    */
   jobHome: boolean;
+  /**
+   * Track M12 (decision 0079 addendum): every leg of the flight on foot is a goto that takes no fall that costs health
+   * (GotoOptions.hurtFalls false), and its sprint by hand (no plan) keeps to safe cells. With no hostile within 16 the fall
+   * rules gave the walk the health above fallMargin: on the dodge's built ground (gaunt-dodge) the run away took a drop of
+   * 4 to 8 (1 to 5 health) in 7 of 21 runs. A choice of way only: on by default.
+   */
+  fleeNoFall: boolean;
 }
-export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false, healHome: true, jobHome: true };
+export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false, healHome: true, jobHome: true, fleeNoFall: true };
 /** `jobHome`: the commands that put the bot where the owner wants it: the idle after them stays there. */
 export const PLACING_JOBS: ReadonlySet<string> = new Set(['goto', 'come', 'follow', 'fly']);
 /**
@@ -2494,9 +2508,22 @@ export class PveController {
     // blocks take about 2 s; round 2's seal-5 cell sealed at 7, 3 and 2 health and two of them died building it). Only
     // where the shell can go up (sealIn on), so the defaults (run) do not change.
     if (h <= FLOOR_CRITICAL_CROWD && hit && this.shootersWithin(me, 16) >= SEAL_CROWD && this.canSeal()) return true;
+    if (hit && this.bareNight(me)) return true; // Track M12: no blade at night, shot by what it cannot reach
     if (h > FLOOR_CRITICAL_HIT) return false;
     if (hit) return true; // still being hit at 8: two arrows from death, a dig-in takes about 3 s
     return h <= FLOOR_CRITICAL && this.meleeWithin(me, FLOOR_CRITICAL_RANGE);
+  }
+
+  /**
+   * Track M12 (decision 0079 addendum, the bare night): night, no blade carried, an archer or a witch in sight within
+   * FLEE_SCAN and the shell possible (sealIn on). With a hit in the last 3 s it is critical at any health: the shell goes
+   * up while there is health to build it and stays until day (NIGHT_SEAL_MAX_MS). On bds-gaunt the bare night that died
+   * ran from one witch for 2 min (two legs given up after 60 s) and was killed by her potions at 12 to 6 health.
+   */
+  bareNight(me: Vec3): boolean {
+    if (!this.settings.get('sealIn') || this.hasBlade()) return false;
+    const tod = this.timeOfDay();
+    return tod !== undefined && isNight(tod) && this.shootersWithin(me, FLEE_SCAN) > 0 && this.canSeal();
   }
 
   /**
@@ -2807,7 +2834,7 @@ class FleeProcess extends BaseProcess {
   readonly name = 'flee';
   readonly kind = 'auto' as const;
   protected override persistent = true;
-  private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined } } | undefined;
+  private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; night?: boolean; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined } } | undefined;
   private plan: { why: 'low' | 'creeper'; threat: EntityInfo; foot?: true } | undefined;
   private cooldownUntil = 0;
   /** The last flight ended cornered (no way away): the cooldown then holds even for a hard trigger. */
@@ -3016,7 +3043,12 @@ class FleeProcess extends BaseProcess {
         // decision 0051: on a felling pillar: come down first (sneaking, block by block), no sprint off the top
         c.d.loop.setCommand({ forward: 0, strafe: 0, sprint: false, jump: false, sneak: true });
         void c.mover.descendFirst?.();
-      } else if (ax !== 0 || az !== 0) c.d.loop.setCommand({ yaw: (Math.atan2(-ax, az) * 180) / Math.PI, pitch: 0, forward: 1, strafe: 0, sprint: true, jump: false });
+      } else if (ax !== 0 || az !== 0) {
+        // `fleeNoFall`: the run by hand keeps to safe cells (else the body stands: on a ledge it ran off the end, 8 blocks)
+        const h = c.rules.fleeNoFall ? safeHeading(targeting.gridOf(c.mover), me, ax, az) : { x: ax, z: az };
+        if (h) c.d.loop.setCommand({ yaw: (Math.atan2(-h.x, h.z) * 180) / Math.PI, pitch: 0, forward: 1, strafe: 0, sprint: true, jump: false });
+        else c.d.loop.setCommand({ forward: 0, strafe: 0, sprint: false, jump: false });
+      }
       if (--this.panic === 0) {
         c.d.loop.release();
         if (this.ep) this.ep.goalKey = '';
@@ -3141,7 +3173,7 @@ class FleeProcess extends BaseProcess {
         return;
       }
       if (f === 'seal') {
-        c.log.warn(`floor: seal in (health ${c.health().toFixed(1)} while running, a melee mob within ${FLOOR_CRITICAL_RANGE})`);
+        c.log.warn(`floor: seal in (health ${c.health().toFixed(1)} while running, ${c.bareNight(me) ? 'no blade at night with a shooter in sight' : `a melee mob within ${FLOOR_CRITICAL_RANGE}`})`);
         c.floorUsed('seal');
         if (this.walking && c.mover.nav.busy) c.mover.cancel();
         this.walking = false;
@@ -3271,6 +3303,7 @@ class FleeProcess extends BaseProcess {
     }
     const jump = phase === 'far' && archer !== undefined && c.rules.sprintJump && c.food() > SPRINT_JUMP_FOOD;
     const legOpts: GotoOptions = { timeoutTicks: 1200, sprint: true, ...(jump ? { sprintJump: true } : {}), ...(phase === 'home' && ahead ? { closeDoors: true } : {}) };
+    if (c.rules.fleeNoFall) legOpts.hurtFalls = false; // Track M12: no fall that costs health on the run
     const id = ++this.gotoId;
     this.walking = true;
     void c.mover.goto(goal as Goal, legOpts).then((r) => {
@@ -3324,6 +3357,7 @@ class FleeProcess extends BaseProcess {
         return;
       }
       this.sealAt = now;
+      ep.night ??= c.bareNight(me); // Track M12: shut until day
       // stand still where the shell goes: no walk, no fight moving the body (a debug run on bds-gaunt dug the first two
       // cells of a dig-in and was 3 blocks off it for the third: guard's fight was still walking)
       if (c.mover.nav.busy) c.mover.cancel();
@@ -3373,7 +3407,7 @@ class FleeProcess extends BaseProcess {
     const tod = c.timeOfDay();
     const day = tod !== undefined && (tod < 12_500 || tod > 23_500);
     const clear = c.threatsNear(me, 16).length === 0;
-    if (now - at < SEAL_MAX_MS && (c.health() < SEAL_LEAVE_HEALTH || !(clear || day))) return;
+    if (ep.night ? now - at < NIGHT_SEAL_MAX_MS && !day : now - at < SEAL_MAX_MS && (c.health() < SEAL_LEAVE_HEALTH || !(clear || day))) return;
     if (this.sealing) return;
     // a dug-in shell opens through its roof (the cell over the head); the walk out is the next goto's
     const side = ep.dugIn ? [{ x: Math.floor(me.x), y: Math.floor(me.y + 1e-3) + 2, z: Math.floor(me.z) }] : openSide(me, c.threatsNear(me, 16));

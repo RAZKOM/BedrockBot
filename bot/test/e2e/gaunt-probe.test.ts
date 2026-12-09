@@ -9,6 +9,8 @@
 //   weakness     a fist on a held zombie with and without weakness
 //   arrow        a skeleton (and a pillager) held at 6 / 10 / 14: the arrows' flight ticks, whether it leads a strafing
 //                target, the hits on a bot standing, strafing, reversing at each release, behind a 2-high pillar, in a 2-deep hole
+//   knock        a skeleton and a pillager held at 6 / 10 / 14, the bot standing and sprinting across, bare and in the live
+//                armour: how far each hit pushes the body (the dodge's edge margin)
 //   corner       a free skeleton at 10, the bot walking 18 away round a wall: the arrows after the line of sight is broken
 import { afterAll, beforeAll, describe, expect, it as vit } from 'vitest';
 import { appendFileSync } from 'node:fs';
@@ -461,6 +463,67 @@ describe.skipIf(!E2E)('gaunt: probes for the witch and the archers (Track M1 rou
       await b.truth.cleanup();
     }
   }, 900_000);
+
+  it('knock: an arrow\'s push on the body (a skeleton and a pillager held at 6 / 10 / 14, the bot standing and sprinting across; bare and the live armour; 20 s each)', async () => {
+    // the dodge's edge margin (dodge.ts EDGE_MARGIN) is the ground it keeps behind it against an arrow's push: how far
+    // does a hit move the body? Per hit: the body's level displacement from the hit tick over the next 20 ticks (the
+    // farthest and where it rests), along the arrow's line and across it; standing (no keys) and sprinting across the line
+    // (the dodge's own run, the push added to it: the displacement against the run's own path)
+    const b = bot!;
+    for (const kit of ['bare', 'live'] as const) {
+      for (const shooter of ['skeleton', 'pillager']) {
+        for (const d of [6, 10, 14]) {
+          for (const mode of ['stand', 'sprint'] as const) {
+            const c = await fresh(b);
+            await setKit(b, kit);
+            const sk = await b.truth.summon(shooter, { x: c.x + d, y: FEET_Y, z: c.z });
+            await hold(b, sk.entityId);
+            await tracked(b, sk);
+            const rows: { x: number; z: number; hp: number }[] = [];
+            let dir = 1;
+            const off = loopOf(b).onBeforeStep(() => {
+              const me = loopOf(b).state.pos;
+              rows.push({ x: me.x, z: me.z, hp: b.pve.health() });
+              if (mode === 'sprint') {
+                // across the line (along z), turning 4 blocks out: the push is measured against the straight run
+                if (me.z - c.z > 4) dir = -1;
+                if (me.z - c.z < -4) dir = 1;
+                loopOf(b).setCommand({ yaw: dir > 0 ? 0 : 180, pitch: 0, forward: 1, strafe: 0, sprint: true, jump: false, sneak: false });
+              } else loopOf(b).setCommand({ forward: 0, strafe: 0, sprint: false, jump: false, sneak: false });
+            });
+            const k = keeper(b);
+            await sleep(20_000);
+            off();
+            loopOf(b).release();
+            await k.stop();
+            const pushes: string[] = [];
+            const along: number[] = [];
+            for (let i = 1; i < rows.length - 20; i++) {
+              if (rows[i]!.hp >= rows[i - 1]!.hp - 0.01) continue;
+              const r0 = rows[i - 1]!;
+              let far = 0;
+              let ax = 0;
+              for (let j = i; j <= i + 20; j++) {
+                const r = rows[j]!;
+                // standing: from the spot; sprinting: the run's own z motion left out (the push is along x, the arrow's line)
+                const dx = r.x - r0.x;
+                const dz = mode === 'stand' ? r.z - r0.z : 0;
+                const h = Math.hypot(dx, dz);
+                if (h > far) {
+                  far = h;
+                  ax = -dx; // the shooter is at +x: a push away from it is -x
+                }
+              }
+              along.push(far);
+              pushes.push(`${r1(far)}${ax < 0 ? '(toward)' : ''}`);
+            }
+            note(`knock ${kit} ${shooter} at ${d} ${mode}: ${pushes.length} hits, push [${pushes.join(' ')}] blocks in 20 ticks, median ${r1(med(along))}, most ${r1(Math.max(0, ...along))}`);
+            await b.truth.cleanup();
+          }
+        }
+      }
+    }
+  }, 1_800_000);
 
   it('corner: a free skeleton at 10, the bot walking away behind a wall: the arrows once the line is broken (bare)', async () => {
     const b = bot!;

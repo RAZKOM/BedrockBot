@@ -460,6 +460,34 @@ each new rule was A/B'd from rest by night, and Track M6's A/B rows with deaths 
     ways, 5 of 5 killed both ways, 6 s against 20 s. **It ships off**: better in no cell. Details: docs/pve.md "A
     creeper in reach", ADR 0104.
 
+## Addendum: Track M12 (2026-12-09)
+
+The dodge on built ground (`gaunt-dodge`, bare, `mobDodge` on), an arrow's push (`gaunt-probe` `knock`) and idle nights
+(`gaunt-mobs` MOBS_NIGHT, `sealIn` A/B by night) before and after, on bds-gaunt; the numbers are in "Measured: Track M12".
+
+72. **The dodge keeps 2.5 blocks of safe ground on every push line** (`EDGE_MARGIN`, `pushSafe` in
+    skills/combat/dodge.ts): from each shooter through the bot and along the way out, a sample every half block up to 2.5
+    must be a safe cell or a wall must come first. With an edge on one, the dodge drifts back in and takes no heading with
+    any part along such a line (each line on its own, not their sum); with no way across, the ordinary flight as before
+    (straight in, away from the edge, was tried: 1 run of 20 with a hurting fall instead of 5, but 1 death to arrows; not
+    taken). The margin is measured: an arrow moves a bare body 1.5 to 2.1 blocks along its
+    line in the next 20 ticks (median 1.7, 13 hits, standing or sprinting, 6 to 14 out; the live armour 0.7 to 1.1), and
+    2.5 is the most plus the body's half width. `mobDodge` stays off (decision 27): see "Measured: Track M12".
+73. **`GotoOptions.hurtFalls` false: a walk that takes no fall that costs health**, whatever the health and whether a
+    hostile is near. It reuses the fall rules (`noHurtFalls` in skills/fall/policy.ts: the policy a hostile near gives with
+    `hostileFallHp` 0: no budget, no clutch, no hold for a passing block, the levels' escalation to the full policy
+    skipped); no second rule. The flight on foot asks for it on every leg, and its sprint by hand with no plan keeps to safe
+    cells (`safeHeading`: the heading or the nearest of 30, 60, 90 degrees off it whose next cells are safe; else the body
+    stands). Setting: `PveRules.fleeNoFall`, **on**: it chooses a way and places, breaks and moves nothing by itself.
+74. **The bare night (`bareNight`, under `sealIn`, off): at night with no blade, a hit with an archer or a witch in sight
+    within 16 is critical at any health, and the shell stays shut until day** (`NIGHT_SEAL_MAX_MS`, 10 min). A bare hand
+    does not end what shoots it, a witch follows, and she throws only at what she sees; opened at full health with no mob
+    within 16 the bot met her again. It places or digs blocks, so it is part of `sealIn` and ships off with it. What
+    would justify `sealIn` on: idle nights with no blade, at least 10 a side, deaths on the off side and none on the on
+    side, no death in a shell, and the same on real ground (a shell on a slope, among trees, at a cave mouth). On the
+    flat gauntlet the first part holds (15 nights a side: 5 deaths off, 0 on; "Measured: Track M12"); real ground has
+    not been run, so it stays the owner's choice.
+
 ## Measured: early-game kits
 
 Decisions 32 to 38; how the rules work: docs/dev/pve.md "Early-game kits". bds-pve and bds-gaunt (BDS 1.26.60, normal
@@ -1303,3 +1331,65 @@ verdict, no fall.
   running at low health. A bare-handed bot's floor at night is out of sight (the seal-in or a roof), not a run.
 - **The Realm** could not show the reflex's gain, which is in the mixed crowds with a creeper in them (mobGriefing on there
   left the creeper sets out). The driver must put the bot back on the flat cell before every set.
+
+## Measured: Track M12
+
+bds-gaunt (BDS 1.26.60, normal difficulty), decisions 72 to 74. **The dodge on built ground** (`test/e2e/gaunt-dodge.test.ts`,
+bare, `mobDodge` on, two skeletons, 40 s a run, 3 runs a cell; the cells as in "Measured: the dodge on real ground").
+Falls that cost health, a run each, and what took them (the phase when the body left the ground):
+
+| cell | before | after |
+|---|---|---|
+| trees, water, lava | 0, 0, 0 each | 0, 0, 0 each |
+| slope | 1, 3, 1 (drops 4, 5, 3: the run away once, the dodge twice) | 4, 3, 1 (drops 6, 5: the dodge; 4: the run away) |
+| cliff | 0, 6, 5 (drop 8: the dodge once, the run far once) | 0, 0, 0 |
+| cave | 5, 5, 5 (drop 8: the dodge, the run far, the run away) | 0, 0, 0 |
+| ledge | 5, 5, 5 (drop 8 off its end: the run far) | 6, 6 (drop 8 off its end: an arrow while running away; the third run's spot did not load) |
+| runs with a hurting fall | 11 of 21, 46 health | 5 of 20, 20 health |
+
+0 deaths either way, `unsafeWhileDodging` at most 1 tick a run either way. The cliff and the cave are cured (the margin
+and the walk with no hurting fall); what is left is the slope (the dodge's safe cells are level cells, and on a slope of
+1 in 2 the way across is mostly not level, so the dodge hands the body to the run away near the cell's side edge) and the
+ledge (1 wide and 8 high with the archer at its end: every run away ends at the other end, in the line of fire). A third
+form, straight in away from the edge when no way across is safe: 1 run of 20 with a hurting fall (3 health), but the body
+stood in the line of fire for up to 39 s and 1 run died to arrows (slope, 26 damage): not taken.
+
+**An arrow's push** (`gaunt-probe` `knock`, a skeleton and a pillager held at 6, 10 and 14, the bot standing and
+sprinting across, the body's move along the arrow's line in the 20 ticks after a hit): bare 1.5 to 2.1 blocks (13 hits,
+median 1.7), the live armour 0.7 to 1.1 (14 hits). The pillager hit only from 6.
+
+**Idle nights** (`gaunt-mobs` MOBS_NIGHT: natural spawns and the clock from dusk to dawn, no blade, `bare` with no armour
+and `armour` with the live armour; `sealIn` off on even nights, on on odd ones). Before: the code as it was; after:
+decisions 72 to 74 (6 more bare nights after, 3 a side).
+
+| | nights | deaths | damage a night | lowest | sealed in |
+|---|---|---|---|---|---|
+| bare, `sealIn` off, before | 3 | 1 (a witch) | 16.3 | 1 | - |
+| bare, `sealIn` off, after | 6 | 3 (a skeleton; an enderman and a zombie in one night) | 17.5 | 2 | - |
+| bare, `sealIn` on, before | 3 | 0 | 9.0 | 7 | 1 (a melee mob at 7 health) |
+| bare, `sealIn` on, after | 6 | 0 | 9.5 | 1 | 1 (`bareNight`, at 16 health; shut until dawn, 253 s) |
+| armour, `sealIn` off, before | 3 | 0 | 7.4 | 13.5 | - |
+| armour, `sealIn` off, after | 3 | 1 (a witch) | 9.8 | 1.6 | - |
+| armour, `sealIn` on, before | 3 | 0 | 2.5 | 17.8 | 0 |
+| armour, `sealIn` on, after | 3 | 0 | 4.8 | 13.6 | 1 (`bareNight`, at 18.9 health; shut until dawn) |
+
+`sealIn` off: 5 deaths in 15 nights (two to a witch's potions, one to arrows, two to melee mobs, each at the end of a
+run at low health). On: 0 in 15. The shell went up in 3 of the 15 on-nights; the rest needed none. The off side is the
+default and decisions 72 to 74 do not change it on flat ground (no drop there for the walk with no hurting fall to
+avoid), so its deaths before and after are the same rules. On the night that came down to 1 health with `sealIn` on,
+a witch's poison caught a bot that was running with the witch out of sight: `bareNight` asks for a shooter in sight.
+
+**The live kit**: `test/e2e/pve-combat.test.ts` on bds-pve 13 of 13 after.
+
+## Open points: Track M12
+
+- **The dodge on a slope**: its safe cells are cells on the body's own level; a way across a slope of 1 in 2 is
+  mostly a step up or down, so the dodge gives the body to the run away, which ends at an edge in the line of fire.
+  A safe cell one up or one down would keep the dodge going there.
+- **A ledge with the archer at its end** has no safe answer on foot: every way away ends at the other end in the line of
+  fire. Only a way down (stairs, water) or cover helps.
+- **`sealIn` on real ground** with the bare night: a shell on a slope, among trees, at a cave mouth, and a dig-in on
+  sand or gravel, have not been run.
+- **A witch out of sight**: her poison still runs after the bot has run out of her sight; the bare night then does not
+  seal (no shooter in sight). A shell at the first potion seen, while she is still in sight, would.
+- No run on the Realm.
