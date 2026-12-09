@@ -68,6 +68,11 @@ export interface FlyTarget extends LandingTarget {
   vertical?: number;
   /** the route takeoff (route/takeoff.ts): the tracker flies the body out to the exit, then the climb along `takeoffYaw`. */
   routeTakeoff?: TakeoffRoute;
+  /**
+   * Track FR7: the flight is one step of a trip that goes on after its landing (the part of a trip the elytra covers,
+   * FR5): its landing ends no job (`fly: done` was said with 1 265 blocks still to go), the trip's own end does.
+   */
+  onward?: boolean;
   /** the glide down: no climb (the cruise height is the target's), rockets optional, no refill from the box. */
   glide?: boolean;
 }
@@ -271,8 +276,10 @@ export function walksOnAfter(reason: string | undefined): boolean {
  */
 // (Track FR2: and one that came down out of rockets: every trip goes on from there, crafting what it carries or walking
 // (commands-fly.ts afterFlight's outOfRockets, `!fly`'s own end); it left `job fly failed` while the trip went on)
-export function flyResult(r: { ok: boolean; reason?: string }, leg: boolean): JobResult {
+export function flyResult(r: { ok: boolean; reason?: string }, leg: boolean, onward = false): JobResult {
   const j = skillResult(r);
+  // (Track FR7: a part of a trip landed where it was going: a step its trip goes on after, no job's end)
+  if (onward && r.ok) return { ...j, step: true, onward: true };
   return leg && !r.ok && (walksOnAfter(r.reason) || r.reason === 'no_rockets') ? failed(`${j.why ?? 'failed'}; the trip ${r.reason === 'no_rockets' ? 'went' : 'walked'} on`, { step: true, onward: true }) : j;
 }
 
@@ -327,7 +334,7 @@ export class FlyProcess extends BaseProcess {
     this.kind = as.kind ?? 'user';
     this.prio = as.priority ?? PRIORITY.user;
     this.flee = as.flee === true;
-    const leg = as.leg === true;
+    const leg = as.leg === true || target.onward === true; // (Track FR7: a part of a trip walks on after it too)
     this.target = target;
     this.d = deps;
     this.log = deps.log ?? silentLogger;
@@ -336,7 +343,7 @@ export class FlyProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
-    this.outcome = this.outcomeFrom(this.result, (r) => flyResult(r, leg));
+    this.outcome = this.outcomeFrom(this.result, (r) => flyResult(r, leg, target.onward === true));
   }
 
   get priority(): number {

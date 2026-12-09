@@ -155,6 +155,9 @@ What you see in the log:
 - `flee: not home yet: <why>`, then `flee: nothing near: returning home to x y z` (the walk home with no blade)
 - `guard: the witch is not first at health 9.0 with an archer shooting (...)`
 - `pve: took 1.0 damage (poison, 20 s left), health 9.0, 1.0 once it ends` (poison damage, not a hit)
+- `pve: took 0.5 damage, health 19.5 (gliding: flying into a block)`: a drop no mob is guessed for names what the body
+  was doing (`a fall of 4.2 blocks`, `in lava`, `gliding: flying into a block`; else `no mob in reach, the cause not
+  seen`)
 
 The rules and their numbers: [dev/pve.md](dev/pve.md) "Early-game kits", "Witches and arrows under poison", "Archer
 groups, crossbows", "The live kit's margin", "A run starts at rest", "Losing a following archer", "After the flight".

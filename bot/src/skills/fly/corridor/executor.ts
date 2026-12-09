@@ -7,6 +7,8 @@
 //    on a floor, waiting for chunks between windows; a short one or a short tail after a bend is walked;
 //  - an underground fly leg whose unknown share is over UNKNOWN_FLY_MAX is never flown: it is walked (the
 //    walk explores, the layer re-plans as the chunks arrive);
+//  - a cruise the elytra does not cover (StepOutcome `refused: 'elytra'`, the body never left the ground) is walked to
+//    the same cell (Track FR7);
 //  - a failure marks the portal it happened at (`markPortal(id, mode, 'failed')`) and plans again from where
 //    the body stands (at most MAX_REPLANS), a portal flown through is marked 'ok'.
 // Everything the executor does to the world goes through CorridorPorts, so the unit tests run it over stub
@@ -91,6 +93,11 @@ export interface StepOutcome {
   ticks?: number;
   /** the window bailed out (stopped and sank to the floor) short of its landing. */
   bailed?: boolean;
+  /**
+   * Track FR7: the cruise was refused before any takeoff because the elytra does not cover it (its uses over the worn
+   * limit): the body stands where it stood. The stretch is walked instead (a re-plan would draw the same refused leg).
+   */
+  refused?: 'elytra';
 }
 
 /**
@@ -141,7 +148,7 @@ export interface CorridorPorts {
 
 export interface LegReport {
   mode: CoarseMode;
-  /** How it was travelled: `fly` (sky / under stretches flown), `walk`, `walk (unknown)` (a refused fly leg). */
+  /** How it was travelled: `fly` (sky / under stretches flown), `walk`, `walk (unknown)` (a refused fly leg), `walk (elytra)` (a cruise the elytra does not cover, walked). */
   how: string;
   ok: boolean;
   blocks: number;
@@ -224,8 +231,11 @@ export interface WindowProof {
   plan?: RoutePlan;
 }
 
-/** `noWay` (Track FR2): a walk leg the navigator found no way for (`unreachable`, no path, no progress), from `from`. */
-type LegResult = { ok: true } | { ok: false; reason: string; mark?: { id: PortalId; mode: CoarseMode }; fatal?: boolean; noWay?: string };
+/**
+ * `noWay` (Track FR2): a walk leg the navigator found no way for (`unreachable`, no path, no progress), from `from`.
+ * `walkedFor` (Track FR7): a cruise the elytra refused, walked instead: the leg failed in that walk.
+ */
+type LegResult = { ok: true } | { ok: false; reason: string; mark?: { id: PortalId; mode: CoarseMode }; fatal?: boolean; noWay?: string; walkedFor?: 'elytra' };
 
 /**
  * corridor `b` (found, planned from `a`'s partial end) appended to `a`: a last leg of `a` and a first leg of `b` in
@@ -413,7 +423,9 @@ export class CorridorExecutor {
         // Track FR6 (F3): a walk the navigator found no way for, inside a leg (a fly leg's walk underground) as well as a
         // walk leg, from where the body stands: a re-plan whose first leg is this one ends the trip (the Realm, round 10: a
         // fly leg's walk of 3 blocks to a cell no walk reaches, planned and refused five times over 34 s)
-        if (!r.res.noWay && !r.res.fatal && NO_WAY_RE.test(r.res.reason)) {
+        // (Track FR7: and a walk instead of a cruise the elytra refused that did not get there: a re-plan from here would
+        // draw the same refused cruise, so one whose first leg is this one ends the trip)
+        if (!r.res.noWay && !r.res.fatal && (NO_WAY_RE.test(r.res.reason) || r.res.walkedFor === 'elytra')) {
           const at = this.p.position();
           if (at) return { ...r.res, noWay: wayKey(at, leg.mode === 'walk' ? { mode: leg.mode, to: this.legEnd(leg) } : leg) };
         }
@@ -472,7 +484,11 @@ export class CorridorExecutor {
     return n > 0 ? unknown / n : leg.unknownFraction;
   }
 
+  /** Track FR7: a sky stretch of the leg running now was walked (the elytra refused its cruise). */
+  private walkedElytra = false;
+
   private async flyLeg(leg: CorridorLeg, i: number, towards?: Vec3): Promise<{ how: string; res: LegResult }> {
+    this.walkedElytra = false;
     const stretches = splitLeg(leg, this.classify);
     const unknown = this.undergroundUnknown(leg, stretches);
     if (stretches.some((s) => s.space === 'under') && unknown > this.o.unknownMax) {
@@ -507,11 +523,11 @@ export class CorridorExecutor {
       }
       if (!cell) return { how: 'fly', res: { ok: false, reason: `no floor known where leg ${plural(i + 1, 'change')} at ${s.leave ? fmt(s.leave.center) : '?'}`, ...(s.leave ? { mark: { id: s.leave.id, mode: 'fly' as const } } : {}) } };
       const r = s.space === 'sky' ? await this.skyStretch(s, cell, i) : await this.underStretch(s, cell, i);
-      if (!r.ok) return { how: 'fly', res: r };
+      if (!r.ok) return { how: r.walkedFor === 'elytra' ? 'walk (elytra)' : 'fly', res: r };
       // the change flown through worked
       if (s.leave && !last) this.mark(s.leave.id, 'fly', 'ok');
     }
-    return { how: 'fly', res: { ok: true } };
+    return { how: this.walkedElytra ? 'walk (elytra)' : 'fly', res: { ok: true } };
   }
 
   private async skyStretch(s: Stretch, cell: Vec3, i: number): Promise<LegResult> {
@@ -524,10 +540,24 @@ export class CorridorExecutor {
     const hint: SkyHint | undefined = s.leave?.axis === 'y' && s.leave.min.y >= cell.y + 2 ? { rim: s.leave.min.y } : undefined;
     for (let tries = 0; ; tries++) {
       this.log.info(`corridor: leg ${i + 1}: the cruise to ${fmt(cell)} (${label}${hint ? `, ${hint.rim! - cell.y} under the rim` : ''})${tries ? `, again (${tries + 1})` : ''}`);
-      this.r.cruises++;
       const f = await this.p.flySky(cell, label, hint);
+      if (f.reason === 'interrupted' || this.p.stopped()) {
+        this.r.cruises++; // (a stop in the air: the cruise was flown in part)
+        this.add(f);
+        return { ok: false, reason: 'interrupted', fatal: true };
+      }
+      // Track FR7 (the Realm, round 11: a `!fly` part's rest went into a corridor whose one leg was a cruise of 1 265
+      // blocks the elytra refused; the same leg was planned again five times and the trip gave up standing where it
+      // landed): a cruise the elytra does not cover is walked, to the same cell
+      if (f.refused === 'elytra') {
+        this.log.info(`corridor: leg ${i + 1}: the elytra does not cover the cruise to ${label} (${f.reason ?? 'refused'}): walking there`);
+        this.walkedElytra = true;
+        const w = await this.walk(cell, `walking to ${label} (the elytra does not cover the flight)`);
+        if (w.ok || (w.reason !== 'interrupted' && near(w.at ?? this.p.position(), cell, 1.5))) return { ok: true };
+        return { ok: false, reason: `the walk to ${label} for a cruise the elytra does not cover failed (${w.reason ?? '?'})`, walkedFor: 'elytra', ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
+      }
+      this.r.cruises++;
       this.add(f);
-      if (f.reason === 'interrupted' || this.p.stopped()) return { ok: false, reason: 'interrupted', fatal: true };
       const at = f.at ?? this.p.position();
       if (near(at, cell, 0.8)) return { ok: true };
       // landed near (a miss, the slide, the go-arounds run out over a small opening): walk the rest

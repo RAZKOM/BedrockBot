@@ -95,6 +95,12 @@ export interface MendHandDeps {
   /** The hand is free for the watcher: no user process, no walk, no fight, the kit idle, not gliding. */
   handFree(): boolean;
   /**
+   * Track FR7 (W2): who took the body from the watcher's hold since it began (a trip that owns it: RF11's own(), a user
+   * process), or undefined. The watcher's hold ends at once (its walk to the orbs is stopped by its own wiring): on the
+   * Realm a hold's walk begun 0.1 s before a `!fly` walked on through the takeoff and the climb.
+   */
+  taken?(): string | undefined;
+  /**
    * Track K12 (`fightOrbs`): the only thing that keeps the hand from being free is the walk home after a fight (the
    * low-priority home return). With orbs near the watcher stops that walk (pauseHome), holds and walks to the orbs, and
    * starts it again (resumeHome); once a walk home: the one it started again is not stopped.
@@ -406,6 +412,12 @@ export class MendHand {
         if (threat) {
           ended = `a hostile (${threat.why})`;
           this.refusal = `hold ended: ${threat.why}`;
+          break;
+        }
+        // (Track FR7, W2: the watcher's holds give the body to a trip or a job the moment one takes it)
+        const took = why === 'orbs' || why === 'drops' ? this.d.taken?.() : undefined;
+        if (took) {
+          ended = `the hand was taken: ${took}`;
           break;
         }
         if (inv.selected !== prep.hot && mine !== undefined && inv.selects === mine && reselects < HOLD_RESELECT) {

@@ -765,7 +765,8 @@ describe('fly: long trips with no box (Track FR1)', () => {
     expect(fly).toBeDefined();
     expect(needs).toEqual([26]);
     const first = await waitFor(() => out.find((l) => l.startsWith('flying to')));
-    expect(first).toMatch(/, no box; about \d+ rockets of the 64 at hand \(60 crafted from what I carry\) and 119 of the elytra's uses\)$/);
+    // (Track FR7, W14: the price's uses and seconds as long as the Realm's trips take: wear.ts priceUses, 119 x 1.15)
+    expect(first).toMatch(/^flying to 0 -60 3000 \(3000 blocks, about 137 s; .*, no box; about \d+ rockets of the 64 at hand \(60 crafted from what I carry\) and 137 of the elytra's uses\)$/);
   });
 
   it('!fly on fewer rockets than its need and nothing to craft from: flown, saying it may come down short and walk', async () => {

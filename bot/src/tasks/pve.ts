@@ -36,7 +36,7 @@ import { RuntimeSettings } from '../config/settings.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { events } from '../events/bus.ts'; // decision 0059: combat.flee
 import { bladeScore, CombatController, strikeDamage, type CombatLoop, type CombatMover, type FightOptions, type FightResult } from '../skills/combat/combat.ts';
-import { ARCHER_TYPES, bareType, classify, entityFeet, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
+import { ARCHER_TYPES, bareType, bodyHitNote, classify, entityFeet, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
 import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
 import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
@@ -920,6 +920,11 @@ export class PveController {
       selfPos: () => (loop.state.ready ? loop.state.pos : undefined),
       headInWater: () => world.blockAt !== undefined && loop.state.ready && headInWater((p) => world.blockAt!(p), loop.state.pos),
       poisonCause: () => this.rules.poison,
+      // (Track FR7, W11: a drop no mob is guessed for names what the body was doing)
+      bodyCause: () => {
+        const st = loop.state as { gliding?: boolean; inLava?: boolean };
+        return bodyHitNote({ fall: (deps.skills as { recentFall?: () => number | undefined }).recentFall?.(), gliding: st.gliding === true, inLava: st.inLava === true });
+      },
     });
     this.hotbar = new Hotbar(source, { inventory: world.inventory, runtimeId: () => world.self.runtimeId });
     this.combat = new CombatController({
@@ -1029,7 +1034,7 @@ export class PveController {
     this.unsubs.push(loop.onBeforeStep(() => this.backHomeStep())); // home again after a flight
     this.unsubs.push(loop.onBeforeStep(() => this.jobHomeStep())); // Track RF5: home again after a job from home
     this.unsubs.push(
-      this.mobs.onHit((g, damage, cause) => {
+      this.mobs.onHit((g, damage, cause, note) => {
         if (cause === 'drowning') {
           // not a fight (no duel rule, no flee from a mob); the air came from the server's `air` value when it sent one
           const air = this.mobs.selfAir;
@@ -1065,7 +1070,7 @@ export class PveController {
             if (this.meleeHitTimes.length > 10) this.meleeHitTimes.shift();
           }
         }
-        this.log.info(`pve: took ${damage.toFixed(1)} damage${g ? ` (probably ${bareType(g.type)} #${g.runtimeId}, ${g.why})` : ''}, health ${this.health().toFixed(1)}`);
+        this.log.info(`pve: took ${damage.toFixed(1)} damage${g ? ` (probably ${bareType(g.type)} #${g.runtimeId}, ${g.why})` : note ? ` (${note})` : ''}, health ${this.health().toFixed(1)}`);
       }),
     );
   }

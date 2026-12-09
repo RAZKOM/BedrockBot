@@ -138,6 +138,14 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   };
   // Track RF10 (W5): what the inventory held before the watcher's walk to orbs (the junk it picks up goes after)
   let orbWalkFrom: Map<string, number> | undefined;
+  // Track FR7 (W2): who took the body from the watcher (a trip that owns it, RF11's own(); a user process): its hold
+  // ends and its walk to the orbs stops (the Realm: a walk begun 0.1 s before `!fly` went on through the takeoff)
+  const bodyTaken = (): string | undefined => {
+    const trip = processes.ownedBy;
+    if (trip) return `a trip took the body (${trip})`;
+    const job = processes.userProcesses()[0];
+    return job ? `a job took the body (${job.name})` : undefined;
+  };
   const hand = new MendHand({
     inventory: inv,
     select: (slot) => void pve.hotbar.select(slot),
@@ -147,7 +155,21 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     position: () => mobility.loop.state.pos,
     walkTo: async (p) => {
       orbWalkFrom = pve.junkSnapshot();
-      return (await mobility.skills.goto({ type: 'near', p, r: 0.8 }, { allowBreak: false, timeoutTicks: WALK_TICKS })).ok;
+      // (Track FR7, W2: stopped the tick a trip or a job takes the body; a walk of theirs started since replaced it already)
+      let off: (() => void) | undefined;
+      off = mobility.loop.onBeforeStep(() => {
+        const why = bodyTaken();
+        if (!why || !off) return;
+        off();
+        off = undefined;
+        log.info(`mend: the walk to the orbs stopped: ${why}`);
+        mobility.skills.nav.cancel();
+      });
+      try {
+        return (await mobility.skills.goto({ type: 'near', p, r: 0.8 }, { allowBreak: false, timeoutTicks: WALK_TICKS })).ok;
+      } finally {
+        off?.();
+      }
     },
     afterWalk: async () => {
       const from = orbWalkFrom;
@@ -162,8 +184,10 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       const s = mobility.loop.state;
       // no user process (a job's own steps hold at their takes; a mine or a walk keeps its hand), no fight, no walk, the
       // kit idle; Track RF10 (F2): no walk home either, also while it plans or waits for the world round home (homeWalk)
-      return s.ready && !s.gliding && world.self.health > 0 && processes.userProcesses().length === 0 && !pve.combat.busy && !mobility.skills.nav.busy && !(survivalKitOf(task)?.busy ?? false) && !homeRuns();
+      // (Track FR7, W2: nor a trip that owns the body between its steps)
+      return s.ready && !s.gliding && world.self.health > 0 && bodyTaken() === undefined && !pve.combat.busy && !mobility.skills.nav.busy && !(survivalKitOf(task)?.busy ?? false) && !homeRuns();
     },
+    taken: bodyTaken,
     // Track K12 (`fightOrbs`): the walk home after a fight waits for the fight's orbs; the walk to its drops holds the piece
     homeWalk: () => {
       if (!d.settings.get('fightOrbs')) return false;

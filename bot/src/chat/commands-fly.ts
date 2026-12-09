@@ -15,8 +15,8 @@ import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKi
 import { BURN_PLAIN, burnSaid, kitBurnOf, openBurnOf, wholeGain, type BurnRange } from '../skills/fly/burn.ts';
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
-import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, flightSeconds, hdist, landingRim, LONG_BURN_PER, takeoffSky, walkTimeSaid, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
-import { cruiseOver, isTripCoverLine, tripCover, tripCoverLine, tripPart, tripPartLine } from '../skills/fly/wear.ts'; // cruiseOver
+import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, hdist, landingRim, LONG_BURN_PER, takeoffSky, walkTimeSaid, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
+import { cruiseOver, isTripCoverLine, priceSeconds, priceUses, tripCover, tripCoverLine, tripPart, tripPartLine } from '../skills/fly/wear.ts'; // cruiseOver
 import { perched, standsOn } from '../skills/fly/ground.ts';
 import { pathBlocks, probeOpenSky, probePath } from '../skills/home/reach.ts'; // the walk from a landing cell to the goal
 import { probeNavOf } from '../skills/combat/pathReach.ts';
@@ -771,7 +771,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (distance < PRICE_SAID_FROM) return line;
     const have = rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0);
     // (W6: fewer at hand than the need: the rockets at hand are said by the warning's own line, underNeed)
-    const part = tripPriceLine(priceRockets(distance), have, flightSeconds(distance), crafted, have < flightNeed(distance));
+    // (Track FR7, W14: the uses as long as the trips take, by the elytra's Unbreaking: wear.ts priceUses)
+    const part = tripPriceLine(priceRockets(distance), have, priceUses(distance, readKit(inv, memory()).elytraUnbreaking ?? 0), crafted, have < flightNeed(distance));
     return line.endsWith(')') ? `${line.slice(0, -1)}; ${part})` : `${line}; ${part}`;
   };
   /** W6, Track FR2: a flight on fewer rockets at hand than its need says so in a line of its own (kit.ts rocketsUnderNeedLine); undefined when they cover it. */
@@ -1724,6 +1725,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const mend = m ? mendFirst(m, distance, label, partPrice(), o) : undefined;
         if (mend) return mend;
         log.info(`fly: the elytra does not cover the trip to ${label} (${Math.round(distance)} blocks, needs about ${cover.need}, ${spend} over the limit): flying ${part} to the stop ${stop.x} ${stop.y} ${stop.z}, then walking`);
+        // (Track FR7: the flight to the stop is one step of the trip: its landing ends no job, the trip's end does)
+        r.target.onward = true;
         return { ...r, part, line: priced(tripPartLine(part, distance, label, k.elytraLeft, cover.limit, k.elytraUnbreaking ?? 0), part) };
       }
       if (r?.kind === 'site') return (m ? mendFirst(m, distance, label, partPrice(r.site.walk), o) : undefined) ?? { ...r, line: r.line.replace(/, then flying \(.*\)$/, `, then flying ${part} of the ${plural(Math.round(distance), 'block')} to ${label} and walking the rest`) };
@@ -2827,6 +2830,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const k = readKit(inv, memory());
     // (the sky check and the cruise height are measured from the rim over a cell under an opening)
     const aim: LandingTarget = { x: cell.x + 0.5, z: cell.z + 0.5, top: cell.y, half: 1, ...(hint?.rim !== undefined ? { rim: hint.rim } : {}) };
+    // Track FR7: a cruise the elytra does not cover is not started (a FlyProcess its preparation refuses, `job fly
+    // failed`): the corridor walks the stretch instead (executor.ts skyStretch, `refused`)
+    const cover = coverOf(k, hdist(from, aim), skyTop(cell.x, cell.z) === undefined);
+    if (!cover.ok) return { ok: false, reason: `fly: ${tripCoverLine(cover, hdist(from, aim))}`, at: from, refused: 'elytra' };
     const tk = await takeoffFor(from, aim, skyHere(from, aim), flightRockets(k));
     if ('refuse' in tk) return { ok: false, reason: tk.refuse, at: from };
     const f = await planFlight(from, cell, label, 1, true, hint);
@@ -2835,7 +2842,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const r = await start(f.target, { leg: false }).result;
     for (let i = 0; i < 40 && Math.hypot(loop.state.vel.x, loop.state.vel.z) > 0.003; i++) await loop.waitTicks(1);
     const rep = r.report;
-    return { ok: r.ok, ...(r.ok ? {} : { reason: r.reason ?? 'failed' }), at: { ...loop.state.pos }, rockets: rep?.rockets ?? 0, corrections: rep?.corrections ?? 0, held: rep?.held ?? 0 };
+    // (Track FR7: the preparation's ask, with the landing and the cruise known, refused it on the ground: walked too)
+    const refused = !r.ok && isTripCoverLine(r.reason);
+    return { ok: r.ok, ...(r.ok ? {} : { reason: r.reason ?? 'failed' }), at: { ...loop.state.pos }, rockets: rep?.rockets ?? 0, corrections: rep?.corrections ?? 0, held: rep?.held ?? 0, ...(refused ? { refused: 'elytra' as const } : {}) };
   };
   const corridorWiring = (): CorridorWiring => ({
     task,
@@ -3085,6 +3094,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           if (r.reason === 'interrupted' || r.reason === 'replaced') return;
           reply(flyEndLine(r), 'quiet');
           if (!landed || (r.ok && r.target.cell?.kind === 'goal' && r.report?.onTarget === true)) return;
+          tripRuns.stage('walking the rest'); // (Track FR7, W8)
           const w = t.player ? await come0(t.player) : await walk0({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`);
           if (w.ok) reply(`walked to ${t.label}`, 'normal');
           else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
@@ -3181,7 +3191,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         if (!live()) return { ok: false, reason: 'interrupted' };
         const prov = corridorProviderOf(task, skills.nav.coarseLayer);
         const top = skyTop(t.goal.x, t.goal.z);
-        if (!stood && caveOn() && prov && (top === undefined || top >= t.goal.y)) {
+        // Track FR7: the rest the elytra does not cover from here (after a part flight: FR5) is walked as `!goto`'s is
+        // (the walk, re-checked for a later part on the way), never a corridor: its cruise legs are what the elytra
+        // refuses (the Realm, round 11: one 1 265-block cruise refused five times, the trip gave up where it landed)
+        const here = position();
+        const covers = !here || coverOf(readKit(inv, memory()), hdist(here, goalTarget), top === undefined).ok;
+        if (!stood && covers && caveOn() && prov && (top === undefined || top >= t.goal.y)) {
           tripRuns.stage('following a corridor');
           const r = await runCorridorTrip(corridorWiring(), prov, t.goal, t.label, tripStyle());
           if (!noCorridorAtAll(r)) {
@@ -3258,8 +3273,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const k1 = readKit(inv, memory());
         // (Track FR3: under Slow Falling the way down is slow: the time said is its price)
         const slowS = slowFallS();
-        const about = slowS > 0 ? Math.round(flightPrice({ distance: hdist(from, f.target), fromY: from.y, floorY: f.target.top, cruiseY: plannedCruise(from, f.target, skyTop, d.settings).cruiseY, gain: wholeGain(kitBurn() ?? BURN_PLAIN), slowS }).s) : flightSeconds(distance);
-        reply(priced(`flying to ${t.label} (${Math.round(distance)} blocks, about ${about} s${slowS > 0 && about > flightSeconds(distance) ? ' under Slow Falling' : ''}${walking}; ${kitLine(k1)}${crafted > 0 && distance < PRICE_SAID_FROM ? `; crafted ${plural(crafted, 'rocket')} from the paper and gunpowder I carry` : ''})`, distance, crafted), 'normal');
+        // (Track FR7, W14: the seconds as the price's uses count them: wear.ts priceSeconds)
+        const plainS = Math.round(priceSeconds(distance));
+        const about = slowS > 0 ? Math.max(plainS, Math.round(flightPrice({ distance: hdist(from, f.target), fromY: from.y, floorY: f.target.top, cruiseY: plannedCruise(from, f.target, skyTop, d.settings).cruiseY, gain: wholeGain(kitBurn() ?? BURN_PLAIN), slowS }).s)) : plainS;
+        reply(priced(`flying to ${t.label} (${Math.round(distance)} blocks, about ${about} s${slowS > 0 && about > plainS ? ' under Slow Falling' : ''}${walking}; ${kitLine(k1)}${crafted > 0 && distance < PRICE_SAID_FROM ? `; crafted ${plural(crafted, 'rocket')} from the paper and gunpowder I carry` : ''})`, distance, crafted), 'normal');
         const under = underNeed(distance);
         if (under) reply(under, 'normal');
         if (under) p.rocketsSaid = true; // (Track FR4 W3: the landing says the rockets no more)
@@ -3291,12 +3308,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           const made = left > d.settings.get('flyMin') ? await craftHere(left, live) : 0;
           reply(outOfRocketsLine(made, left), 'quiet');
           if (made <= 0) walkLineSaid(t.label); // (W7: the line above says why it walks; the walk does not say it again)
+          tripRuns.stage('walking the rest'); // (Track FR7, W8: a stop in this walk said `(flying)`)
           const w = t.player ? await pve.come(t.player) : left > d.settings.get('flyMin') ? await pve.walk({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`) : await rest();
           if (w.ok) reply(`walked to ${t.label}`, 'normal');
           else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
           return;
         }
         if (!walkable || !live()) return;
+        tripRuns.stage('walking the rest'); // (Track FR7, W8)
         const w = t.player ? await come0(t.player) : await rest(r.report?.entry?.end === 'landed');
         if (said) return;
         if (w.ok) reply(`walked to ${t.label}`, 'normal');

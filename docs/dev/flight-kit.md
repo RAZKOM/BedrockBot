@@ -225,8 +225,16 @@ With no fireworks box the rockets at hand are all a trip has. The rules:
   they cover the way`. A trip said `not flying: no firework rockets` and crafted 66 half a second later.
 - **The price, from 1 000 blocks** (`PRICE_SAID_FROM`): the first line of a flight ends `about N rockets of the M at
   hand and U of the elytra's uses`. N is the energy model with `LONG_BURN_PER` (climb 36, cruise top-up 42) when the
-  rockets at hand are crafted, else the plain model; U is the flight's seconds (one use a second). Under the need the
-  price leaves the rockets at hand out (`about N rockets and U of the elytra's uses`): the warning says them, once.
+  rockets at hand are crafted, else the plain model; U is the flight's seconds (one use a second) with 15 % on them
+  (`wear.ts priceUses`: `flightSeconds` times `WEAR.tripSlack`, times the share an Unbreaking elytra wears), and the
+  seconds said are the same (`priceSeconds`). Under the need the price leaves the rockets at hand out (`about N rockets
+  and U of the elytra's uses`): the warning says them, once.
+- **The price is not low** (Track FR7). `flightSeconds` (the distance over 27, and 8) was under every trip the Realm
+  flew on crafted rockets, by 4.3 s on average (296 blocks: 21.5 s against 19; 1 716: 80.8 against 72, a go-around
+  after a phantom's hit in it); with the 15 % the six trips are priced 2 under to 5 over (1 716 blocks: 83). On the
+  flat test server's trips (500 to 3 000 blocks) it is 2 under to 30 over (the flat 3 000-block trips flew 107 to 116
+  s). The takeoff's ask (`tripUses`, with its hold) stays over every measured flight, so the part's margin is
+  unchanged.
 - **Out of rockets in the air.** A body gliding down with no rocket left before a solid it cannot clear ends
   `no_rockets` (it ended `roof`, and the line said `no open sky ahead: a roof; walk outside first`); the landing is
   the same. A trip whose flight ended `no_rockets` no longer ends there: the rest of the way over `flyMin` gets rockets
@@ -550,6 +558,7 @@ falls that led to it, the reproduction and every measurement: decision 0107.
 | `bot/src/skills/test/kit.ts` | the test kit's line for a replaced elytra (it names the count as the old one's) |
 | `bot/scripts/open-burn-probe.ts` | `--wear off`: the flights without these rules; `--hash`: a hash of every tick's position |
 | `bot/test/unit/skills/fly-wear.test.ts`, `bot/test/e2e/fly-wear.test.ts` | the guards and the server cases ("Tests" below) |
+| `bot/test/unit/skills/fly-fr7.test.ts`, `bot/test/e2e/fly-long.test.ts` (`rest`) | Track FR7: a `!fly` part's rest walked with the corridor on, a corridor cruise the elytra refuses walked, the stop's stage in the walk, the cruise ceiling, the price against the measured flights |
 | `bot/test/unit/skills/fly-fr5.test.ts`, `fly.test.ts` "Track FR5", `bot/test/e2e/fly-long.test.ts` (`part`) | the part of a trip: the rule, the hop-loop guard, the line, the trips (`!fly`, the trip home, `walkMax`) |
 | `bot/test/unit/xp2.test.ts`, `fly.test.ts` "Track XP2", `bot/test/e2e/xp-sources.test.ts` (`trip`) | mending first: the three options, the sources near the start, the mend as a step of the trip ("Mending first") |
 
@@ -682,7 +691,11 @@ The rule (`wear.ts tripPart`, `commands-fly.ts coverShort`):
    fly-fr5.test.ts), so the walk's re-checks cannot start a string of hops.
 5. **After the landing** the trip's walk goes on to the goal, watched as every walk after a flight is: where the elytra
    still covers a part worth a flight from there (the takeoff asks at 1.2 uses a second, the flights wear 0.9 to 1.03),
-   the re-check flies it.
+   the re-check flies it. For `!fly` too (Track FR7): with `flyCave` on and a goal whose ground is not loaded, the rest
+   the elytra does not cover from the stop is walked, not handed to a corridor (its cruise legs are what the elytra
+   refuses: on the Realm one 1 265-block cruise was refused five times and the trip gave up where it had landed). The
+   part's landing is a step of the trip (`FlyTarget.onward`: no `fly: done` while it walks on), and `!stop` in the walk
+   says `stopped (was the trip to ... (walking the rest))` and ends the trip, as after an out-of-rockets landing.
 6. The trip home after a respawn (`walkMax`) flies no part that leaves more than `walkMax` to walk: `cannot fly: the
    elytra covers about 742 blocks of the way, and the rest is 2258 blocks of walk`. A `!fly` to a player is not flown
    in part (the player moves).

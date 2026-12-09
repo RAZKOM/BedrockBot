@@ -466,6 +466,11 @@ those orbs for 200 ticks.
   bot stood by the orbs). Anything else holding the body by then (a command, the kit, a flight) gets no walk: `mend: no
   walk to the orbs 5.0 blocks off: the body is busy`. While the walk home runs the hand is not free for a new hold
   either (`handFree`: an active `home` process); the stop above is the one way in. Measured: decision 0110 point 17.
+- **A trip takes the body from the hold** (Track FR7). A trip that owns the body (`ProcessManager.own`, RF11: `!fly`,
+  `!goto` and the trips home from their first step, before any process of theirs runs) or a user process that starts
+  during a hold ends the hold at its next tick (`MendHand` `taken`: `ended: the hand was taken: a trip took the body
+  (...)`) and stops its walk to the orbs at the walk's next step (`mend: the walk to the orbs stopped: ...`): the
+  watcher's walk and holds ran on into a `!fly` takeoff on the Realm. The hand is not free while a trip owns the body.
 - **The junk that walk picks up** (Track RF10). The walk to the orbs goes over the kill's drops; what it picked up that
   is junk (the junk rule, as after the guard's own collect) is thrown away right after the hold, before the walk home
   starts again (`PveController.throwPickedJunk`: `pve: picked up junk on the walk to the orbs (2 rotten_flesh):

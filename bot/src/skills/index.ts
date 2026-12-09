@@ -130,6 +130,7 @@ export class BotSkills implements Skills {
   private lastHealth: number | undefined;
   private airTop: number | undefined;
   private landing: { tick: bigint; fall: number } | undefined;
+  private lastTick: bigint | undefined;
   private look: { yaw: number; pitch: number; ticks: number; resolve: () => void } | undefined;
   private readonly unsubs: (() => void)[] = [];
   private parts: SkillsInventoryParts = {};
@@ -277,7 +278,7 @@ export class BotSkills implements Skills {
     this.nav.dropCheck = (from, to, costs) => this.falls.acceptsDrop(from, to, costs);
     this.unsubs.push(
       this.loop.onBeforeStep((tick, s) => {
-        this.trackFall(tick, s.onGround, s.pos.y, s.inWater);
+        this.trackFall(tick, s.onGround, s.pos.y, s.inWater || s.gliding); // (Track FR7: a glide is no fall: its landing is not one)
         this.trackHealth(tick);
         this.stepLook();
       }),
@@ -1002,6 +1003,15 @@ export class BotSkills implements Skills {
     void this.descendFirst(); // decision 0051: a cancel on top of the pillar still comes down
   }
 
+  /**
+   * Track FR7 (W11): the height of a fall of more than 3 blocks the body landed from within `ticks` ticks (its fall
+   * damage comes with it), else undefined. A glide is no fall (trackFall).
+   */
+  recentFall(ticks = 20): number | undefined {
+    const l = this.landing;
+    return l && l.fall > 3 && this.lastTick !== undefined && this.lastTick - l.tick <= BigInt(ticks) ? l.fall : undefined;
+  }
+
   status(): SkillsStatus {
     const s = this.loop.state;
     return {
@@ -1033,6 +1043,7 @@ export class BotSkills implements Skills {
   }
 
   private trackFall(tick: bigint, onGround: boolean, y: number, inWater: boolean): void {
+    this.lastTick = tick;
     if (inWater) {
       this.airTop = undefined;
       return;
