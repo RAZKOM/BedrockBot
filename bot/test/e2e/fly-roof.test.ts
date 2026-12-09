@@ -67,7 +67,7 @@ describe.skipIf(!E2E)('@bds fly: roofs and the path ahead (Track AU2)', () => {
     notes.push(`roof: walked to ${moved.location.x.toFixed(1)} ${moved.location.y.toFixed(1)} ${moved.location.z.toFixed(1)} before any flight`);
     const flying = await b.reply((s) => s.startsWith('flying'), from, 120_000);
     notes.push(`roof: ${flying}`);
-    expect(flying).toMatch(/^flying \(\d+ blocks; walking would be ~\d+ min\)$/);
+    expect(flying).toMatch(/^flying \(\d+ blocks; walking would be ~\d+ (?:s|min)\)$/);
     const fromFlying = b.said.indexOf(flying, from) + 1;
     const arrived = await b.reply((s) => s.startsWith('arrived at ') || s.startsWith('goto: ') || s.startsWith('fly: '), fromFlying, 180_000);
     const g = await b.truth.glide(b.name);
@@ -124,7 +124,7 @@ describe.skipIf(!E2E)('@bds fly: roofs and the path ahead (Track AU2)', () => {
     });
     notes.push(`tunnel: on the surface at ${up.location.x.toFixed(1)} ${up.location.y.toFixed(1)} ${up.location.z.toFixed(1)} before any flight; legs: ${b.logs.slice(n0).filter((l) => l.includes('fly: leg')).map((l) => l.replace(/^\S+ info fly: /, '')).join(' ; ')}`);
     const flying = await b.reply((s) => s.startsWith('flying'), from, 120_000);
-    expect(flying).toMatch(/^flying \(\d+ blocks; walking would be ~\d+ min\)$/);
+    expect(flying).toMatch(/^flying \(\d+ blocks; walking would be ~\d+ (?:s|min)\)$/);
     const fromFlying = b.said.indexOf(flying, from) + 1;
     const arrived = await b.reply((s) => s.startsWith('arrived at ') || s.startsWith('goto: ') || s.startsWith('fly: '), fromFlying, 180_000);
     const g = await b.truth.glide(b.name);

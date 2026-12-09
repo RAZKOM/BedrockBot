@@ -446,7 +446,7 @@ export class ElytraController {
     return { act: c.kind !== 'ok' };
   }
 
-  async forTrip(distance: number, o: { hold?: boolean; climb?: number; over?: number; arrive?: number; act?: boolean; home?: boolean } = {}): Promise<{ changed: boolean; line?: string }> {
+  async forTrip(distance: number, o: { hold?: boolean; climb?: number; over?: number; arrive?: number; act?: boolean; home?: boolean } = {}): Promise<{ changed: boolean; line?: string; before?: number | undefined; after?: number | undefined }> {
     if (!this.d.settings.get('elytraSpare')) return { changed: false };
     // (`climb`, `over`, `arrive`: the flight's preparation and the walk's re-check ask with the cruise known)
     const shape = { ...(o.hold ? { hold: true } : {}), ...(o.climb !== undefined ? { climb: o.climb } : {}), ...(o.over !== undefined ? { over: o.over } : {}), ...(o.arrive !== undefined ? { arrive: o.arrive } : {}) };
@@ -463,7 +463,7 @@ export class ElytraController {
     const r = await this.serial(() => new ElytraJob(need, allow).run(this.d, () => false, this.blocks()));
     if (r.after !== before) this.stats.swaps++;
     this.log.info(`elytra: the trip of ${Math.round(distance)} blocks: ${elytraReply(r, this.d.source.state(), this.tw())}`);
-    return r.ok ? { changed: r.after !== before } : { changed: r.after !== before, line: `; ${r.why ?? 'no spare that covers it'}` };
+    return r.ok ? { changed: r.after !== before, before, after: r.after } : { changed: r.after !== before, before, after: r.after, line: `; ${r.why ?? 'no spare that covers it'}` }; // (the uses: Track FR4 W4)
   }
 
   /** The trip readiness: a trip of `distance` blocks that may fly, the elytra short of it, a carried spare (loose or boxed) that covers it. */

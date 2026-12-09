@@ -11,7 +11,9 @@ All of this needs walking on (`--walk`, `--home`, `--shelter` or a Realm). Witho
 
 - **Eats** when food drops below 18 (the level at which health comes back), or when health is under 10. It picks the
   food that fills best without waste. It does not eat while walking unless food is under 6 or health under 10 (eating
-  slows a player down and the bot would stumble), and not in a fight unless health is under 6. Rotten flesh, spider
+  slows a player down and the bot would stumble), and not in a fight unless health is under 6. It never starts eating
+  in the air, and from the start of a flight's preparation to its takeoff only when food is 10 or under or health
+  under 10 (then the takeoff waits for the bite): a bite holds the hand a rocket needs. Rotten flesh, spider
   eyes, pufferfish and poisonous potatoes are eaten only when nothing else is carried and food is under 6; golden
   apples only under health 6; chorus fruit, suspicious stew and enchanted golden apples never.
 - **Wears the best armour** it carries as soon as it has it (leather, then golden and chainmail, iron, diamond,

@@ -521,7 +521,7 @@ describe('fly: the kit rules', () => {
  * |x|, |z| <= 10 with a 2-high tunnel at x = 0 (the bot underground), optionally a mountain plateau
  * 100 high around the player (its top more than 80 above the bot: skyTop's scan starts inside it).
  */
-function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; y: number; z: number }; users?: number; slots?: (ItemStack | null)[]; health?: number; stocks?: unknown[]; busy?: boolean } = {}) {
+function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; y: number; z: number }; users?: number; slots?: (ItemStack | null)[]; health?: number; stocks?: unknown[]; busy?: boolean; moves?: boolean } = {}) {
   const solid = (x: number, y: number, z: number): boolean => {
     if (y < -64 || y > 319) return false;
     if (y <= FEET - 1) return true;
@@ -544,7 +544,8 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
   const cmds = new Map<string, { name: string; run(ctx: unknown): void }>();
   const pve = {
     returnHome: (why: string) => (homes.push(why), Promise.resolve({ ok: true })),
-    walk: (g: Goal) => (walks.push(g), Promise.resolve({ ok: false, reason: 'interrupted' })),
+    // (`moves`, Track FR4: a walk to a block stands the body on it, ok; else the walk is interrupted at once)
+    walk: (g: Goal) => (walks.push(g), o.moves && g.type === 'block' ? ((loop.state.pos = { x: g.p.x + 0.5, y: g.p.y, z: g.p.z + 0.5 }), Promise.resolve({ ok: true })) : Promise.resolve({ ok: false, reason: 'interrupted' })),
     come: (n: string) => (comes.push(n), Promise.resolve({ ok: true })),
     playerFeet: (n: string) => (n === 'Steve' ? playerAt : undefined),
     mover: undefined,
@@ -607,7 +608,7 @@ describe('fly: the automatic flight of !come (commands-fly.ts)', () => {
     const r = comeRig();
     void r.pve.come('Steve');
     await settle(r);
-    expect(r.said).toEqual(['flying (300 blocks; walking would be ~1 min)']);
+    expect(r.said).toEqual(['flying (300 blocks; walking would be ~55 s)']);
     const fly = r.added.find((p): p is FlyProcess => p instanceof FlyProcess);
     // a landable goal is a walk landing: any of its flat dry neighbourhood (an off-centre touchdown is no go-around)
     expect(fly?.target).toMatchObject({ x: 0.5, z: 300.5, top: FEET, walk: true, label: 'Steve', cell: { kind: 'goal' } });
@@ -633,7 +634,7 @@ describe('fly: the automatic flight of !come (commands-fly.ts)', () => {
     const r = comeRig({ mountain: true });
     void r.pve.come('Steve');
     await settle(r);
-    expect(r.said).toEqual(['flying (300 blocks; walking would be ~1 min)']);
+    expect(r.said).toEqual(['flying (300 blocks; walking would be ~55 s)']);
     const fly = r.added.find((p): p is FlyProcess => p instanceof FlyProcess);
     expect(fly?.target).toMatchObject({ top: FEET + 101, walk: true, cell: { kind: 'goal' } });
   });
@@ -652,7 +653,7 @@ describe('fly: rockets by need and no silent walk (Track F23)', () => {
     const fly = await waitFly(r);
     expect(fly).toBeDefined();
     expect(r.comes).toEqual([]);
-    expect(r.said).toContain('flying (300 blocks; walking would be ~1 min)');
+    expect(r.said).toContain('flying (300 blocks; walking would be ~55 s)');
     expect(r.said.filter((l) => l.startsWith('fireworks low: 20 rockets left'))).toHaveLength(1);
   });
 
@@ -885,6 +886,42 @@ describe('fly: the lines of a trip that flies (Track FR3)', () => {
     r.cmds.get('fly')!.run({ args: ['0', String(FEET), '300'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} });
     await waitFor(() => (out.some((l) => l.includes('takeoff site')) ? true : undefined));
     expect(out.find((l) => l.includes('takeoff site'))).toMatch(/: walking to a takeoff site for .+ \(crafted 24 rockets from the paper and gunpowder I carry\)$/);
+  });
+});
+
+// Track FR4 (W3): a trip says the rockets at hand once and at one level: the roofed `!fly`'s warning at the flight
+// line's level, as the open one's, and the landing after a warned flight says no `fireworks low`
+describe('fly: the rockets said once a trip, at one level (Track FR4)', () => {
+  const waitFor = async <T>(f: () => T | undefined): Promise<T | undefined> => {
+    for (let i = 0; i < 250; i++) {
+      const v = f();
+      if (v !== undefined) return v;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    return undefined;
+  };
+
+  it('a !fly from under a roof on 2 rockets walks out and flies: the warning at the flight line`s level (it was verbose), the flight takes it as said', async () => {
+    const r = comeRig({ tunnel: true, moves: true, slots: [item('firework_rocket', 2), item('elytra', 1, 0)] });
+    const out: string[] = [];
+    inScope(newScope('chat', '!fly 0 -60 300'), () => r.cmds.get('fly')!.run({ args: ['0', String(FEET), '300'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} }));
+    const fly = await waitFor(() => r.added.find((p): p is FlyProcess => p instanceof FlyProcess));
+    expect(fly).toBeDefined();
+    const i = r.said.findIndex((l) => /^fly: 2 rockets at hand, under the \d+ I want for this flight/.test(l));
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(r.tags[i]).toBe('normal');
+    expect(fly!.rocketsSaid).toBe(true);
+  });
+
+  it('the open !fly on fewer rockets than its need: the flight takes them as said; on enough: not', async () => {
+    const r = comeRig({ slots: [item('firework_rocket', 4), item('elytra', 1, 0)] });
+    r.cmds.get('fly')!.run({ args: ['0', String(FEET), '3000'], sender: { kind: 'console' }, reply: () => undefined, line: {} });
+    const fly = await waitFor(() => r.added.find((p): p is FlyProcess => p instanceof FlyProcess && p.rocketsSaid));
+    expect(fly?.rocketsSaid).toBe(true);
+    const full = comeRig();
+    full.cmds.get('fly')!.run({ args: ['0', String(FEET), '300'], sender: { kind: 'console' }, reply: () => undefined, line: {} });
+    const plain = await waitFor(() => full.added.find((p): p is FlyProcess => p instanceof FlyProcess));
+    expect(plain?.rocketsSaid).toBe(false);
   });
 });
 

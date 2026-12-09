@@ -93,6 +93,13 @@ While spawned and alive, at most one inventory action at a time, in this order:
    during a fight unless health < 6; not while digging / placing; **not while the navigator walks unless food < 6 or
    health < 10** (eating slows the body and the movement model does not know it: "Packets"). A hit of 4 or more stops
    the bite (above health 6) and pauses automatic eating 3 s. The previously held slot is selected again afterwards.
+   **Not in the air, and from a flight's preparation to its takeoff only when urgent** (Track FR4, `autoEatBlocked`;
+   `SurvivalKit.flightNow`, wired by chat/commands-fly.ts: `air` while the controller flies, a corridor window is in
+   the air or the FlyProcess is past its takeoff; `prepare` from the FlyProcess's start to its takeoff). Urgent is the
+   walk's rule (`eatWhileWalking`: food 10 or under, or health under 10); the takeoff then waits for the bite, 60 ticks
+   at most (tasks/process/fly.ts `EAT_WAIT_TICKS`, `FlyDeps.eating`). A hungry bot that is not urgent eats after the
+   landing: a bite takes the hand the rockets need, and a rocket's slot change cuts the bite (the Realm: an eat 13
+   ticks after a `!fly` was asked spoiled the first takeoff, which ended `landed_off` after 10 ticks and flew again).
 3. **Keeper** (not during a fight): fewer than `throwawayMin` throwaway blocks in the hotbar and some in the main
    inventory -> the biggest stack moves into an empty hotbar slot (or onto a hotbar stack of the same block, or swaps
    with junk in the hotbar). No empty slot left -> drop junk (least useful first, biggest stacks first) until 2 slots

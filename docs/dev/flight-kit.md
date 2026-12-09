@@ -235,6 +235,19 @@ With no fireworks box the rockets at hand are all a trip has. The rules:
   too. The walk then says nothing of its own (the line `fly: walking the rest (...)` said why: one walk line, not
   two), and the flight's end is a step of its trip (`flyResult`: `no_rockets` on a leg is `onward`), not `job fly
   failed`.
+- **Out of rockets is what ended it, wherever it came down** (Track FR4). A flight that fired rockets, has none at
+  hand and stands more than `APPROACH_DISTANCE` (56) from its landing with nothing else having ended it (the glide set
+  down on ground the flight's model did not hold: a ledge under an eave, columns not loaded) ends `no_rockets`, not
+  `landed_off` (brain.ts `outcome`, `ranOut`); the log keeps the `why` of the touchdown. It used to be told as `fly:
+  missed <goal> ...`, its long walk unsaid (the Realm: 3 363 blocks). Inside the approach's reach the landing
+  families own the touchdown and a miss stays a miss. The glide itself is unchanged: offline (a ridge, steps, a plateau
+  30 high, 1 or 2 rockets over 1 500 blocks) the out-of-rockets glide lands before the rise with no impact; on
+  ground the flight does not see it sets down at about -0.15 a tick, a soft touchdown (the Realm's -0.19).
+- **The rockets said once a trip, at one level** (Track FR4). The warning of a flight under its need is said at the
+  level of the flight's own line (`sayFlight` at `flightLevel`: a roofed `!fly`'s was at the default verbose level,
+  the open one's at normal), and the flight takes the rockets as said (`FlyProcess.rocketsSaid`, set by `start` for a
+  target whose warning `sayFlight` just said, and by the open `!fly` after its warning): its landing says no `fireworks
+  low` for the rockets that are left.
 - **A walk for want of rockets says what would help**: `...: give me 10 more, or 4 paper and 4 gunpowder`.
 - Lines over the chat's byte limit are cut by the server: the warning and the out-of-rockets line are their own
   messages after the flight's line (a joined line was cut on bds-fly2).
@@ -301,6 +314,11 @@ does not cover is walked. This keeps a flyable elytra on hand from what the bot 
 `chat/commands-elytra.ts` (the wiring); the hooks in `chat/commands-fly.ts` (`spareFor`) and `tasks/process/fly.ts`
 (`FlyDeps.elytra`). Tests: `bot/test/unit/skills/elytra-spare.test.ts`, `bot/test/e2e/fly-elytra-spare.test.ts`
 (`K4_BEFORE=1` runs with `elytraSpare` off: every hook then returns before it does anything).
+
+A swap at the takeoff's checks (`spareFor` with the flight's shape, after the flight's first line named the elytra
+worn) is said at that line's level: `fly: the elytra I wore (263/432) does not cover this trip: flying on another
+(432/432)` (Track FR4, kit.ts `spareOnLine`; `forTrip` returns the uses before and after). `!fly`'s own swap before its
+reply needs no line: the reply names the one put on.
 
 The flight kit reads one elytra: the one on the back, else the first carried in slot order. A worn one in an earlier
 slot hides a new one behind it, and the kit looks in no box or chest; the stock rule below is what finds the others.

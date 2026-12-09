@@ -30,6 +30,20 @@ export const SITE_SIMS = 12;
 export const SITE_PROBES = 6;
 export const SITE_BUDGET_MS = 3000;
 
+/**
+ * Track FR4 (W10): the order the walk out looks for its next leg's open-sky cell in, blocks ahead along the line to
+ * the goal. Under a roof (`open` false) the nearest first: the first cell out is the way out. Under open sky already
+ * (the takeoff there was refused: trees, a slope in the climb) a few blocks on change little: from half the step on
+ * first, then the nearer ones (the Realm, round 9: eight legs of 4 blocks in 22 s, each with its own takeoff sims).
+ */
+export function legScan(step: number, open: boolean): number[] {
+  const all: number[] = [];
+  for (let i = SITE_MIN; i <= step; i++) all.push(i);
+  if (!open) return all;
+  const half = Math.max(SITE_MIN, Math.floor(step / 2));
+  return [...all.filter((i) => i >= half), ...all.filter((i) => i < half)];
+}
+
 export interface SiteCell {
   x: number;
   z: number;

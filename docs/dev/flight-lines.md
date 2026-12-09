@@ -359,7 +359,7 @@ and `HOP_BUDGET_MS` in `commands-fly.ts`). `!goto` (the automatic flight, `autoF
 `!fly <waypoint>` and the corridor trips do not. With `flyCaveHop` on any two places under one roof more than 48 blocks
 apart may be flown between (a base, a hall), only what the proof cleared; every such walk first asks for a hop.
 
-The chat line of a hop: `flying N blocks under the roof to <goal> along a drawn line (walking would be ~M min)`; of a
+The chat line of a hop: `flying N blocks under the roof to <goal> along a drawn line (walking would be ~S s, or ~M min from a minute on)`; of a
 piece: `flying N blocks under the roof towards <goal>, a piece of the way along a drawn line (...)`.
 
 ## The burn of the rockets at hand

@@ -319,6 +319,14 @@ export function windowRefillWanted(loose: number, planRockets?: number): boolean
 }
 
 /** `elytra 410/432, 23 rockets (16 in the hotbar), box 64` for status lines. */
+/**
+ * Track FR4 (W4): the line of an elytra swapped in for a trip after `!fly`'s reply named the one worn (the takeoff's
+ * checks, tasks/process/elytra.ts forTrip): the reply's elytra is not the one that flies.
+ */
+export function spareOnLine(before: number | undefined, after: number | undefined): string {
+  return `fly: the elytra I wore (${before ?? '?'}/${elytraMax()}) does not cover this trip: flying on another (${after ?? '?'}/${elytraMax()})`;
+}
+
 export function kitLine(kit: FlightKit, o: { renewals?: boolean } = {}): string {
   // Track K11: `!fly status` (o.renewals) says the renewals left of an elytra renewed at an anvil: `elytra 235/432 (on, 1 renewal left)`
   const tags = [...(kit.elytraWorn ? ['on'] : []), ...(o.renewals && renewalsWord(kit.elytraRepairCost) ? [renewalsWord(kit.elytraRepairCost)] : [])];

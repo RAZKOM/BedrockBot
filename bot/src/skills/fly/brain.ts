@@ -776,6 +776,8 @@ export class FlightBrain {
   private flown: LandStyle | undefined;
   private startY: number | undefined;
   private noRocketTicks = 0;
+  /** Track FR4 (F3): the rockets at hand at the last tick (BrainInput.rockets), for the outcome of a flight that ran out. */
+  private lastRockets: number | undefined;
   /** the descent geometry being flown (far too high near the target). */
   private descent: Descent | undefined;
   /** the cruise's rocket pitch (chosen for the height it should buy; held while it burns) and whether the burning rocket is the cruise's. */
@@ -1259,6 +1261,7 @@ export class FlightBrain {
   step(i: BrainInput): { control: BrainControl; end?: FlightEnd } {
     const b = i.body;
     this.stats.ticks++;
+    this.lastRockets = i.rockets;
     if (this.startY === undefined) {
       this.startY = b.pos.y;
       if (this.o.climbPitch === CLIMB_PITCH) this.o.climbPitch = climbPitchFor(this.o.cruiseY - b.pos.y);
@@ -1342,7 +1345,20 @@ export class FlightBrain {
     if (onTarget) return { ok: true, landedAt: { ...b.pos }, off, onTarget };
     // (the flight stands off its landing and nothing ended it: where the glide ended, on what, what it needed)
     if (was !== undefined) this.offWhy = this.whyOff(b, t, was);
+    // Track FR4 (F3): a glide with no rocket left that came down short of the landing came down because the rockets ran
+    // out, whatever it touched first (the Realm, round 9: out of rockets over hills, the glide ended on a ledge under an
+    // eave 3 363 blocks short and was told as a miss, its walk unsaid). Out of the approach's reach only: inside it the
+    // landing families own the touchdown (as the cruise's own out-of-rockets landing, APPROACH_DISTANCE)
+    if (this.ranOut(off)) return { ok: false, reason: 'no_rockets', landedAt: { ...b.pos }, off, onTarget, ...(this.offWhy ? { why: this.offWhy } : {}) };
     return { ok: false, reason: 'landed_off', landedAt: { ...b.pos }, off, onTarget, ...(this.offWhy ? { why: this.offWhy } : {}) };
+  }
+
+  /**
+   * Track FR4 (F3): the flight fired rockets and has none left at hand, and the body is `off` farther from its landing
+   * than the approach begins: what ended it is the want of rockets (a flight that started with none, a glide down, is not).
+   */
+  private ranOut(off: number): boolean {
+    return this.lastRockets !== undefined && this.lastRockets <= 0 && this.stats.rockets > 0 && off > APPROACH_DISTANCE;
   }
 
   /** the line of a flight that stands off its landing (kept: the outcome is asked again each settling tick). */

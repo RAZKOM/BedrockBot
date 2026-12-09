@@ -146,3 +146,25 @@ warning of a `!fly` under its need, the walk after a landing out of rockets) is 
 again. A roofed `!fly` that crafted its rockets first says them in its first line (`...: walking to a takeoff site for
 <goal> (crafted 24 rockets from the paper and gunpowder I carry)`). Unit `fly-fr3.test.ts` (W4) and `fly.test.ts` "the
 lines of a trip that flies"; they fail on the base source.
+
+## Addendum: Track FR4 (2026-12-09), out of rockets wherever it came down; the rockets said at one level
+
+The Realm's round 9: a `!fly` of 4 031 blocks on 3 rockets came down out of rockets on a ledge under an eave the
+flight's model did not hold, 3 363 blocks short, and said `fly: missed <goal> ...`; the 3 363-block walk after it was
+not said. Nothing in the flight had ended it (the cruise's own out-of-rockets landing and the path check's both look at
+what the model holds), so it was a plain touchdown off the landing: `landed_off`.
+
+18. **A flight that ran out of rockets ends `no_rockets` wherever it came down.** It fired rockets, has none at hand,
+    stands more than `APPROACH_DISTANCE` (56) from its landing, and nothing else ended it: the end is `no_rockets`
+    (brain.ts `ranOut`), so the trip says `landed (out of rockets) ...` and the walk or the craft for the rest
+    (`outOfRockets`, `!fly`'s own branch). A flight that started with none (a glide down) and a miss inside the
+    approach's reach stay as they were.
+19. **The rockets are said once a trip, at one level.** The warning of a flight under its need is said at the level of
+    the flight's own line (a roofed `!fly`'s was verbose, the open one's normal), and the flight it warned for says no
+    `fireworks low` at its landing (`FlyProcess.rocketsSaid`).
+
+Measured: unit `fly-fr4.test.ts` (F3: a glide out of rockets over ground the flight does not see, 1 and 2 rockets over
+1 500 blocks: `landed_off` before, `no_rockets` now; controls: 64 rockets lands on the goal, the plain out-of-rockets
+landing stays `no_rockets`) and `fly.test.ts` "Track FR4" (W3). The glide's landing was looked at, not changed: offline
+(a ridge, steps of 10, a plateau 30 high) the glide out of rockets lands before the rise with no impact, and on ground
+it does not see it sets down at about -0.15 blocks a tick (the Realm's touchdown: -0.19, no damage).

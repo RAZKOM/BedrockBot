@@ -47,7 +47,8 @@ of landing first. In plain words: "fly to me", "fly home", "land".
 ## What you see
 
 - `flying (420 blocks; walking would be ~1 min)`: an automatic flight starts (at the same level as the trip's
-  `walking to ...`, so whoever saw the walk sees the flight too).
+  `walking to ...`, so whoever saw the walk sees the flight too). A walk under a minute is said in seconds
+  (`walking would be ~45 s`).
 - `flying 980 blocks to 23 blocks from home, then walking`: the goal is no place to land; it lands near and walks.
 - `flying to home (300 blocks, about 20 s, then walking 5 blocks; elytra 410/432 (on), 30 rockets (12 in the hotbar),
   box 64)`: a `!fly` starts.
@@ -62,12 +63,20 @@ of landing first. In plain words: "fly to me", "fly home", "land".
   `fly: too close to the landing to turn now; landing first, then going to <goal>`.
 - The end: `landed at x y z, 0.0 from the aim (home); 4 rockets, 0 go-arounds, 50 s`, then `walked to <goal>` or
   `arrived at <goal>` when a walk follows.
+- `landed (out of rockets) at x y z, N blocks short of <goal> in a straight line; ...`: the rockets ran out on the way
+  and the glide came down wherever it reached, on a ledge or a hillside too; the walk for the rest is said next
+  (`fly: walking the rest ...`, or the rockets it crafts first).
+- `fly: the elytra I wore (263/432) does not cover this trip: flying on another (432/432)`: a better elytra was put on
+  after the flight's first line named the one worn.
+- `!status` while a `!goto`, `!come` or `!fly` flies names that trip (`flying to <goal>: cruise, N blocks left, N
+  rockets`) and who asked for it, not `in the air ... (by itself)`.
 - `fly: missed <goal> after N go-arounds; landed at x y z, N blocks from it; ...`: it came down off its spot. The log
   line `flight: ended (landed_off)` says why; `over the model's top` or `under the model's top` in it means a block the
   bot's map does not describe (a fence, a slab, an eave). Report that line whole.
 - `fireworks low: 9 rockets left and the box is empty; give me more (drop them or !bring firework_rocket 64)`: said
   once when the rockets run low; not when another line of the trip already said the rockets (the warning of a `!fly` on
-  fewer than its need, the walk after a landing out of rockets): a trip says its rockets once.
+  fewer than its need, the walk after a landing out of rockets): a trip says its rockets once. That warning comes at
+  the level of the flight's own line, from under a roof as in the open.
 
 `!fly status` gives two lines:
 
@@ -168,7 +177,9 @@ side with a 3-high ceiling, a hole) up to 32 blocks to the open sky (`flyRoute`)
 
 - `fly: no open sky here (roof at y 72, 3 blocks up); walk outside first`: `!fly` under a roof.
 - `fly: no open sky here (roof at y 72, 3 blocks up); walking towards <goal> and taking off outside`: `!goto` or
-  `!come` under a roof; it walks and tries again every `flyRetryBlocks` (32) blocks.
+  `!come` under a roof; it walks and tries again every `flyRetryBlocks` (32) blocks. Once out under the sky with no
+  takeoff where it stands, it looks once for a spot nearby to take off from and walks there in one go (`walking 12
+  blocks to take off from X Y Z, then flying ...`); with none, it walks on in legs of half `flyRetryBlocks` or more.
 - A long walk that did not fly looks again every `flyRecheckBlocks` (24) blocks, when it gets rockets and when it comes
   out from under a roof. It walks to a takeoff spot when walking the whole way would take `flyPreferRatio` (1.5) times
   longer.
@@ -262,7 +273,7 @@ side with a 3-high ceiling, a hole) up to 32 blocks to the open sky (`flyRoute`)
   the bot works out from the blocks it has seen. It flies such a line only when every simulated flight of it (every
   rocket length, a rocket that fails) gets through; otherwise it walks. Before such a flight it waits still for one to
   five seconds while it works it out; a long cave is flown in two to four pieces, a second or two apart:
-  `flying 212 blocks under the roof to <goal> along a drawn line (walking would be ~2 min)` or `... towards <goal>, a
+  `flying 212 blocks under the roof to <goal> along a drawn line (walking would be ~40 s)` or `... towards <goal>, a
   piece of the way along a drawn line ...`. A drawn line through a 550-block cave takes about 30 s; leaving a deep cave
   for home about 75 to 80 s, where walking out took minutes.
 - **The order it tries**: leaving a cave, a hop (when the goal is under a roof too), a recorded way, a drawn way out,

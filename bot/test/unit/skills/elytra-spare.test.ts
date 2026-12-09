@@ -314,7 +314,7 @@ describe('the controller: the takeoff, the readiness, the chore', () => {
     expect(c.ask(400)).toEqual({ act: true });
     expect(await c.forTrip(400, { act: false })).toEqual({ changed: false });
     expect(f.calls).toEqual([]);
-    expect(await c.forTrip(400)).toEqual({ changed: true });
+    expect(await c.forTrip(400)).toEqual({ changed: true, before: 58, after: 432 }); // (the uses before and after: Track FR4 W4)
     expect(f.calls).toEqual(['wear 12']);
     expect(c.ask(400)).toEqual({ act: false });
     c.dispose();

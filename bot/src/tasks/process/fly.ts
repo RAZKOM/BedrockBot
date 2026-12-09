@@ -31,7 +31,7 @@ import { cellPrice, LAND_MOBS, type LandMob } from '../../skills/fly/landmobs.ts
 import { FLOOR_STOP, HIGH_CRUISE_Y, highCruiseWanted, UNKNOWN_SLACK } from '../../skills/fly/terrain.ts'; // FLOOR_STOP, UNKNOWN_SLACK
 import { ARRIVE_NEAR, arrivalOver, cruiseOver, tripCover, tripCoverLine, WEAR } from '../../skills/fly/wear.ts'; // cruiseOver, arrivalOver
 import type { SkillResult } from '../../skills/types.ts';
-import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
+import { BaseProcess, PRIORITY, type Process, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
 import { failed, skillResult, type JobResult } from './result.ts';
 import { plural } from '../../chat/style.ts';
@@ -216,6 +216,8 @@ export interface FlyDeps {
   say(msg: string): void;
   /** decision 0168: the health now (undefined: not known), for the takeoff's floor (skills/fly/health.ts). */
   health?(): number | undefined;
+  /** Track FR4 (F5): a bite is under way (the survival kit's EatController.busy): the takeoff waits for it, EAT_WAIT_TICKS at most. */
+  eating?(): boolean;
   waitTicks(n: number): Promise<void>;
   supply?: SupplyWatch;
   log?: Logger;
@@ -236,6 +238,8 @@ export interface EntryOffer {
 export const ENTRY_TAKE_MIN = 60;
 /** the live world is asked about an entry's proof every this many ticks. */
 export const ENTRY_CONFIRM_EVERY = 5;
+/** Track FR4 (F5): the longest a takeoff waits for a bite already under way (an eat is 32 ticks; with the slot move, 60). */
+export const EAT_WAIT_TICKS = 60;
 
 export type FlyPhase = 'prepare' | 'flying' | 'after' | 'done';
 
@@ -278,6 +282,8 @@ export class FlyProcess extends BaseProcess {
   readonly result: Promise<FlyOutcome>;
   readonly outcome: Promise<JobResult>;
   phase: FlyPhase = 'prepare';
+  /** Track FR4 (W3): the trip said the rockets at hand already (the warning of a flight on fewer than its need): the landing says them no more. */
+  rocketsSaid = false;
   private resolve!: (r: FlyOutcome) => void;
   private readonly d: FlyDeps;
   private readonly log: Logger;
@@ -609,6 +615,11 @@ export class FlyProcess extends BaseProcess {
     this.log.info(
       `fly: to ${this.target.label} (${plural(Math.round(this.distance), 'block')}): ${glide ? `a glide down (no climb, ${plural(this.kit().rocketsHotbar, 'rocket')} at hand)` : `cruise y ${cruiseY.toFixed(1)}${high ? ' (the high cruise)' : ''} (highest column ${cz.highest ?? '?'}, ${cz.unknown} unknown, the glide needs ${cz.needed.toFixed(0)})`}${ledge ? `, a ledge takeoff from ${ledge.x} ${ledge.feet} ${ledge.z} heading ${Math.round(ledge.yaw)}` : ''}${vertical !== undefined ? `, a vertical takeoff ${vertical} up, then heading ${Math.round(this.target.takeoffYaw ?? 0)}` : ''}${routeTakeoff?.hop && routeTakeoff.guide ? `, a hop along ${guideSaid(routeTakeoff.guide.line)} under the roof to a touchdown at ${routeTakeoff.exit.x} ${routeTakeoff.exit.y} ${routeTakeoff.exit.z} (about ${routeTakeoff.ticks} ticks; no climb, no cruise)` : routeTakeoff ? `, a route takeoff ${routeTakeoff.guide ? `along ${guideSaid(routeTakeoff.guide.line)} ` : ''}out to ${routeTakeoff.exit.x} ${routeTakeoff.exit.y} ${routeTakeoff.exit.z} (${routeTakeoff.ticks} ticks, ${plural(routeTakeoff.rockets, 'rocket')} ${routeTakeoff.drawn ? 'rolled' : routeTakeoff.guide ? 'recorded' : 'planned'}${routeTakeoff.goals.length > 1 ? `, ${plural(routeTakeoff.goals.length, 'goal')} under the roof` : ''}), then ${routeTakeoff.proven ? 'the proven climb curving to ' : ''}heading ${Math.round(this.target.takeoffYaw ?? routeTakeoff.yaw)}` : ''}${this.target.route ? `, a route landing in from ${Math.round(this.target.route.bearing)}` : ''}; ${kitLine(this.kit())}${burn ? `; planned for rockets that burn ${burnSaid(burn)} ticks` : ''}`,
     );
+    // Track FR4 (F5): a bite already under way finishes before the takeoff (the eat holds the hand: a rocket's slot
+    // change cuts it and the first glide ticks went to the eat; rc9: a takeoff spoiled, flown again). The eat gate
+    // starts none once the flight is asked for (FlyDeps.eating; skills/survival/index.ts flightNow)
+    for (let i = 0; i < EAT_WAIT_TICKS && this.d.eating?.() === true; i++) await this.d.waitTicks(1);
+    if (t !== this.token) return;
     this.phase = 'flying';
     // the terrain floor, the clearance, the high cruise and the descent mode (a glide down keeps its simulated plan: no floor)
     // the route planner (the route landing's tracker, the route takeoff)
@@ -823,7 +834,8 @@ export class FlyProcess extends BaseProcess {
       if (f.where && !f.pickedUp) this.d.say(boxLeftLine(f));
     }
     // (Track FR3, W4: an out-of-rockets landing's rockets are said by the trip's walk line after it)
-    for (const line of (this.d.supply ?? new SupplyWatch()).check(kit, min, s.get('toolWearLimit'), { rocketsSaid: r.reason === 'no_rockets' })) this.d.say(line);
+    // (Track FR4, W3: nor after a flight whose warning said the rockets at hand under its need: a trip says them once)
+    for (const line of (this.d.supply ?? new SupplyWatch()).check(kit, min, s.get('toolWearLimit'), { rocketsSaid: r.reason === 'no_rockets' || this.rocketsSaid })) this.d.say(line);
     if (r.ok) this.end({ ok: true });
     else this.end({ ok: false, reason: r.reason ?? 'landed_off' });
   }
@@ -834,11 +846,19 @@ export class FlightProcess extends BaseProcess {
   readonly name = 'flight';
   readonly kind = 'auto' as const;
   private readonly controller: FlightController;
+  /** Track FR4 (W2): the trip this flight is a step of (commands-fly.ts: the FlyProcess flying now). */
+  private readonly trip: (() => Process | undefined) | undefined;
 
-  constructor(controller: FlightController) {
+  constructor(controller: FlightController, trip?: () => Process | undefined) {
     super();
     this.controller = controller;
     this.persistent = true;
+    this.trip = trip;
+  }
+
+  /** Track FR4 (W2): `!status` names the trip (`!goto`'s, `!fly`'s, the trip home) the flight in the air is for. */
+  holdsFor(): Process | undefined {
+    return this.controller.active ? this.trip?.() : undefined;
   }
 
   get priority(): number {

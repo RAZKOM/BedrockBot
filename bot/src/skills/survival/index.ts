@@ -194,6 +194,16 @@ export function inventoryTools(slots: readonly (ItemStack | null | undefined)[],
     .map((s) => `${s.name} ${durabilityLeft(s)}/${maxDurability(s.name)}${mark(s)}${toolOk(s) ? '' : hasMending(s) ? ' (worn: !mend)' : ' (worn)'}`);
 }
 
+/**
+ * Whether the automatic eat waits now: in a fight (health 6 or more), with the hands busy, on a walk unless the hunger
+ * is urgent (eatWhileWalking). Track FR4 (F5): in the air always (a rocket's slot change cuts the bite, and a bite held
+ * the hand through a takeoff: the Realm, round 9, a takeoff spoiled and flown again), and while a flight is readied
+ * unless urgent (the takeoff then waits for the bite: tasks/process/fly.ts EAT_WAIT_TICKS).
+ */
+export function autoEatBlocked(o: { fighting: boolean; health: number; busy: boolean; walking: boolean; urgent: boolean; flight?: 'prepare' | 'air' | undefined }): boolean {
+  return (o.fighting && o.health >= 6) || o.busy || (o.walking && !o.urgent) || o.flight === 'air' || (o.flight === 'prepare' && !o.urgent);
+}
+
 export class SurvivalKit {
   readonly eater: EatController;
   readonly armour: ArmourController;
@@ -219,6 +229,12 @@ export class SurvivalKit {
    * with nothing running at info (chat/commands-home.ts wires the process manager).
    */
   jobNow: (() => string | undefined) | undefined;
+  /**
+   * Track FR4 (F5): a flight is being readied (`prepare`: from the ask to the takeoff) or in the air (`air`, a corridor
+   * window too); chat/commands-fly.ts wires it. No automatic eat starts in the air; before the takeoff only an urgent one
+   * (eatWhileWalking: food 10 or under, health under 10), and the takeoff waits for it.
+   */
+  flightNow: (() => 'prepare' | 'air' | undefined) | undefined;
   /** the Hunger effect on the bot (rotten flesh): what it will still take is counted by the eating rules. */
   readonly hunger: HungerWatch;
   readonly stats = { passes: 0 };
@@ -596,7 +612,7 @@ export class SurvivalKit {
       // from food 10 down the bite goes in even while walking: below 7 the body cannot sprint (a flight on foot at
       // food 6 was caught by zombies in bare idle nights)
       const urgent = eatWhileWalking(effectiveFood(self), self.health);
-      const blocked = (this.fighting() && self.health >= 6) || busy || (sk.nav.busy && !urgent);
+      const blocked = autoEatBlocked({ fighting: this.fighting(), health: self.health, busy, walking: sk.nav.busy, urgent, flight: this.flightNow?.() });
       if (!blocked && chooseFood(this.d.world.inventory.slots, self)) {
         void this.exclusive(() => this.eater.eat(), undefined);
         return;

@@ -78,6 +78,8 @@ export interface Process {
   status(): ProcessStatus;
   /** Short behaviour for `!status` (`walking to 10 -60 3`); default status().line. */
   behaviour?(): string;
+  /** Track FR4 (W2): an auto process that holds the body for another's step (the flight in the air for its trip): `!status` names that one. */
+  holdsFor?(): Process | undefined;
   /** Called by the manager when the process is added (BaseProcess keeps it for finish()). */
   attach?(m: ProcessManager): void;
   /** How the job ended (decision 0150, result.ts): the job events and the queue read it before `result`. */
