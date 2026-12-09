@@ -333,6 +333,8 @@ export interface MendJobDeps {
   /** stand at the post until `stop` says why or the post's rule ends it; the kills meanwhile. */
   stand?(stop: () => string | undefined): Promise<PostResult>;
   now(): number;
+  /** Track K12: where the points picked up since `from` (ms) went, in plain words (tasks/mend-ledger.ts ledgerLine). */
+  went?(from: number): string | undefined;
   log?: { info(m: string): void };
 }
 
@@ -345,6 +347,8 @@ export interface MendReport {
   uses: number;
   steps: string[];
   why: string;
+  /** Track K12: where the points picked up during the job went (`elytra +12 uses; 2 points to the experience bar ...`). */
+  went?: string;
 }
 
 const refusalOf = (h: { refusal?: string | undefined }): string | undefined => h.refusal;
@@ -497,7 +501,8 @@ export class MendJob {
     // (no step at all: the stop reason says why)
     const zero = cause ?? (steps.length ? 'no orb reached a Mending piece in the hand or worn' : undefined);
     const none = uses > 0 || !zero ? '' : ` (uses gained 0: ${zero})`;
-    return { line: `mend: ${gain || 'nothing mended'}${none} in ${min} min${steps.length ? `: ${steps.join(', ')}` : ''}; stopped: ${why}`, uses, steps, why };
+    const went = d.went?.(this.startedAt);
+    return { line: `mend: ${gain || 'nothing mended'}${none} in ${min} min${steps.length ? `: ${steps.join(', ')}` : ''}; stopped: ${why}`, uses, steps, why, ...(went ? { went } : {}) };
   }
 }
 

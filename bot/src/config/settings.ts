@@ -126,6 +126,7 @@ export const SETTING_DEFS = {
   avoidSpawnerRadius: { kind: 'number', default: 8, min: 0, max: 64, unit: 'blocks', description: 'planner: keep this far from spawners (placeholder, Track R/S)' },
   mendAt: { kind: 'number', default: 10, min: 0, max: 90, integer: true, unit: '%', description: 'a Mending tool, weapon, armour piece or elytra at or under this share of its durability is set aside, not used until it breaks (!mend repairs it with XP; 0 = off)' },
   mendOnTheWay: { kind: 'boolean', default: true, description: 'a carried damaged Mending piece is held in the hand while experience comes (furnace takes; orbs near, no hostile)' },
+  fightOrbs: { kind: 'boolean', default: true, description: 'after a fight, a damaged Mending piece is held for its orbs while the drops are picked up, and the orbs are taken before the walk home' },
   mendPost: { kind: 'boolean', default: false, description: '!mend by night with no other source: stand at home (or where the bot is with no home) while guard and the reflex kill what comes, the piece held for the orbs' },
   autoMend: { kind: 'boolean', default: true, description: 'by day, idle at home with a Mending piece at or under 75 % of its uses: take the furnace outputs and smelt raw metal from the home chests (at most 32 items an hour)' },
   toolWearLimit: { kind: 'number', default: 10, min: 0, max: 2000, integer: true, unit: 'uses', description: 'do not use a tool with fewer uses left (placeholder, Track S)' },

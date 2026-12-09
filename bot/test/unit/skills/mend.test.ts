@@ -111,7 +111,7 @@ describe('the hand (tasks/mend-hand.ts)', () => {
 
   /** A hand over a fake inventory: orbs come when the act runs, the elytra is mended by them while held. */
   type Threat = { why: string; pending?: boolean } | undefined;
-  const rig = (o: { slots: (ItemStack | null)[]; selected?: number; threat?: () => Threat; near?: () => string | undefined; on?: boolean; move?: boolean; far?: boolean; noPick?: boolean; walkBlocked?: MendHandDeps['walkBlocked'] }) => {
+  const rig = (o: { slots: (ItemStack | null)[]; selected?: number; threat?: () => Threat; near?: () => string | undefined; on?: boolean; move?: boolean; far?: boolean; noPick?: boolean; walkBlocked?: MendHandDeps['walkBlocked']; handFree?: () => boolean; home?: { walk: () => boolean; paused: number; resumed: number }; drops?: () => boolean }) => {
     const inv = invOf(o.slots, o.selected ?? 0);
     const ents = new Map<bigint, EntityInfo>();
     const log: string[] = [];
@@ -156,7 +156,19 @@ describe('the hand (tasks/mend-hand.ts)', () => {
       threat: o.threat ?? (() => undefined),
       ...(o.near ? { near: o.near } : {}),
       ...(o.walkBlocked ? { walkBlocked: o.walkBlocked } : {}),
-      handFree: () => true,
+      handFree: o.handFree ?? (() => true),
+      ...(o.home
+        ? {
+            homeWalk: o.home.walk,
+            pauseHome: () => {
+              o.home!.paused++;
+            },
+            resumeHome: () => {
+              o.home!.resumed++;
+            },
+          }
+        : {}),
+      ...(o.drops ? { dropWalk: o.drops } : {}),
       settings: () => ({ on: o.on ?? true, toolWearLimit: 10, mendAt: 10 }),
       waitTicks: (n) => {
         ticks += n;
@@ -424,6 +436,80 @@ describe('the hand (tasks/mend-hand.ts)', () => {
     expect(e.log.some((l) => l.startsWith('mend: no walk to the orbs 5.0 blocks off: a zombie 12 blocks off, its way'))).toBe(true);
   });
 
+  it("Track K12: the quiet after a hold that mended nothing is for the orbs it left; a new kill's orbs start a hold at once", async () => {
+    const settle = () => new Promise((res) => setTimeout(res, 20));
+    const q = rig({ noPick: true, slots: [item('diamond_sword', 1561), item('elytra', 100, true)] });
+    q.orbs(2, 5);
+    q.hand.tick();
+    await settle();
+    expect(q.hand.stats.holds).toBe(1);
+    q.hand.tick();
+    expect(q.hand.busy).toBe(false); // the same orbs: quiet
+    q.ents.set(99n, { runtimeId: 99n, type: 'minecraft:xp_orb', pos: { x: 3, y: 0, z: 0 } } as EntityInfo);
+    q.hand.tick();
+    expect(q.hand.busy).toBe(true); // a new orb: a hold now
+  });
+
+  it('Track K12 (fightOrbs): the walk to a fight\'s drops: the piece held while it goes, no walk of the hold\'s own; not with a hostile able to reach', async () => {
+    const settle = () => new Promise((res) => setTimeout(res, 20));
+    const r = rig({ far: true, handFree: () => false, drops: () => true, slots: [item('diamond_sword', 1561), item('elytra', 100, true)] });
+    r.orbs(3, 5);
+    r.hand.tick();
+    await settle();
+    expect(r.hand.stats.holds).toBe(1);
+    expect(r.walks).toEqual([]);
+    expect(r.log.some((l) => l.startsWith('mend: held the elytra for drops'))).toBe(true);
+    const t = rig({ far: true, handFree: () => false, drops: () => true, threat: () => ({ why: 'a zombie 6 blocks off with a clear way to me (7 path blocks)' }), slots: [item('diamond_sword', 1561), item('elytra', 100, true)] });
+    t.orbs(3, 5);
+    t.hand.tick();
+    await settle();
+    expect(t.hand.stats.holds).toBe(0);
+  });
+
+  it('Track K12 (fightOrbs): the walk home after a fight is stopped for its orbs once, then started again; a fight since lets the next one be stopped', async () => {
+    const settle = () => new Promise((res) => setTimeout(res, 20));
+    let walking = true;
+    let fight = false;
+    const home = { walk: () => walking && !fight, paused: 0, resumed: 0 };
+    const r = rig({ far: true, handFree: () => false, home, slots: [item('diamond_sword', 1561), item('elytra', 100, true)] });
+    r.orbs(3, 5);
+    r.hand.tick();
+    await settle();
+    expect(home.paused).toBe(1);
+    expect(r.walks).toEqual([5]); // the walk to the fight's orbs
+    expect(r.inv.slots[1]?.damage).toBeLessThan(332);
+    expect(home.resumed).toBe(1);
+    expect(r.log).toContain('mend: the orbs of the fight first, then home');
+    // the walk home again with orbs still near: not stopped a second time
+    r.orbs(2, 5);
+    r.hand.tick();
+    await settle();
+    expect(home.paused).toBe(1);
+    // a fight, then a walk home: stopped again
+    fight = true;
+    r.hand.tick();
+    fight = false;
+    r.hand.tick();
+    await settle();
+    expect(home.paused).toBe(2);
+    // a hostile that can reach the bot: the walk home goes on
+    const h = { walk: () => true, paused: 0, resumed: 0 };
+    const t = rig({ far: true, handFree: () => false, home: h, threat: () => ({ why: 'a zombie 6 blocks off with a clear way to me (7 path blocks)' }), slots: [item('diamond_sword', 1561), item('elytra', 100, true)] });
+    t.orbs(3, 5);
+    t.hand.tick();
+    await settle();
+    expect(h.paused).toBe(0);
+    // no walk home (another busy state, a job): nothing
+    const j = { walk: () => false, paused: 0, resumed: 0 };
+    const u = rig({ far: true, handFree: () => false, home: j, slots: [item('diamond_sword', 1561), item('elytra', 100, true)] });
+    u.orbs(3, 5);
+    u.hand.tick();
+    await settle();
+    expect(j.paused).toBe(0);
+    expect(u.hand.stats.holds).toBe(0);
+    walking = false;
+  });
+
   it('the watcher: orbs near with the hand free start a hold; none mended: quiet for a while; the ore hook only in a job', async () => {
     const r = rig({ slots: [item('diamond_sword', 1561), item('elytra', 100, true)] });
     r.hand.tick();
@@ -558,6 +644,23 @@ describe('the source (chooseMendSource) and the job (MendJob)', () => {
     const full = jobRig({ elytra: 432 });
     expect((await new MendJob(full.d, undefined, 15).run()).line).toBe('mend: every Mending piece is mended');
     expect((await new MendJob(full.d, 'trident', 15).run()).line).toBe('mend: no trident with Mending carried, worn or held');
+  });
+  it('Track K12: the job says where the points picked up since it started went (the ledger), apart from its end line', async () => {
+    const r = jobRig({ carried: { raw_iron: 8 }, fuel: 8 });
+    const asked: number[] = [];
+    r.d.went = (from) => {
+      asked.push(from);
+      return 'elytra +11 uses; 1 points to the experience bar (1 in fights)';
+    };
+    const job = new MendJob(r.d, 'elytra', 15);
+    const rep = await job.run();
+    expect(asked).toEqual([job.startedAt]);
+    expect(rep.went).toBe('elytra +11 uses; 1 points to the experience bar (1 in fights)');
+    expect(rep.line).not.toContain('where the points went');
+    // nothing picked up: no such part
+    const q = jobRig({ carried: { raw_iron: 8 }, fuel: 8 });
+    q.d.went = () => undefined;
+    expect((await new MendJob(q.d, 'elytra', 15).run()).went).toBeUndefined();
   });
   it('nothing mended: the end line says uses gained 0 and why (the hand\'s refusal)', async () => {
     const r = jobRig({ carried: { raw_iron: 8 }, fuel: 8 });

@@ -62,8 +62,9 @@ export const PANEL_BUDGETS = {
    * 196 500. The vitals' words (`self.healthWord`, `self.foodWord`) and the danger alert (`danger`) in the embedded
    * state add 52 bytes, within it. Decision 0169's `buildWalkways` row took it to 197 094: raised to 197 500.
    * Decision 0070's `detourFallHp` row (Track F23) took it to 197 761: raised to 198 000.
+   * Decision 0110's `fightOrbs` row (Track K12) took it to 198 409: raised to 199 000.
    */
-  html: 198_000,
+  html: 199_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -102,8 +103,9 @@ export const PANEL_BUDGETS = {
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
    * to 24 253: raised from 24 200. The vitals' words and the danger
    * alert add 52 bytes, within it. Decision 0169's `buildWalkways` row took it to 24 425: raised from 24 400.
+   * Decision 0110's `fightOrbs` row (Track K12) took it to 24 531: raised from 24 500.
    */
-  snapshot: 24_500,
+  snapshot: 24_600,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
   delta: 4_000,
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */

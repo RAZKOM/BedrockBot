@@ -14,6 +14,7 @@ import { setAfterOre } from '../skills/mine/wire.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { gearPieces, mendStatusLine } from '../skills/survival/mend.ts';
 import { HOLD_MAX_TICKS, MEND_THREAT, MendHand } from '../tasks/mend-hand.ts';
+import { ledgerLine, LEDGER_KEEP_MS, MendLedger, xpTotal, type LedgerState } from '../tasks/mend-ledger.ts';
 import { holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
 import { isNight } from '../tasks/night.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -50,6 +51,8 @@ export interface MendControl {
   /** the autoMend chore. */
   chore: MendChore;
   status(): string;
+  /** Where the points the bot picked up went (tasks/mend-ledger.ts). */
+  ledger: MendLedger;
   /** The hold rule now (tasks/mend-threat.ts): what would stop a hold, or undefined (tests, the log). */
   threat(): { why: string; pending: boolean } | undefined;
 }
@@ -106,6 +109,21 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       // no user process (a job's own steps hold at their takes; a mine or a walk keeps its hand), no fight, no walk, the kit idle
       return s.ready && !s.gliding && world.self.health > 0 && processes.userProcesses().length === 0 && !pve.combat.busy && !mobility.skills.nav.busy && !(survivalKitOf(task)?.busy ?? false);
     },
+    // Track K12 (`fightOrbs`): the walk home after a fight waits for the fight's orbs; the walk to its drops holds the piece
+    homeWalk: () => {
+      if (!d.settings.get('fightOrbs')) return false;
+      const s = mobility.loop.state;
+      const p = processes.active;
+      return p?.name === 'home' && !p.done && s.ready && !s.gliding && world.self.health > 0 && processes.userProcesses().length === 0 && !pve.combat.busy && !(survivalKitOf(task)?.busy ?? false);
+    },
+    pauseHome: () => {
+      for (const p of processes.find('home')) processes.stop(p, 'replaced');
+    },
+    resumeHome: () => void pve.returnHome('mend: the orbs taken', { timeoutTicks: 2400, ifIdle: true }),
+    dropWalk: () => {
+      const s = mobility.loop.state;
+      return d.settings.get('fightOrbs') && pve.collecting && s.ready && !s.gliding && world.self.health > 0 && processes.userProcesses().length === 0 && !pve.combat.busy && !(survivalKitOf(task)?.busy ?? false);
+    },
     settings: () => ({ on: d.settings.get('mendOnTheWay'), ...limits() }),
     waitTicks: (n) => mobility.loop.waitTicks(n),
     log,
@@ -128,7 +146,25 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   mobility.skills.digPredict = (block) => {
     if (ORE_XP[block] !== undefined) hand.preselect();
   };
-  const offTick = mobility.loop.onBeforeStep(() => hand.tick());
+  // Track K12: where the points the bot picks up go (`!mend status`, the job's end line)
+  const ledger = new MendLedger();
+  const ledgerState = (): LedgerState => {
+    if (hand.busy) return 'held';
+    if (pve.combat.busy) return 'fight';
+    if (mobility.skills.nav.busy) return 'walk';
+    if (processes.userProcesses().length > 0) return 'job';
+    return threat() ? 'refused' : 'idle';
+  };
+  const offGone = world.entityTracker.onRemove((e) => {
+    if (e.type.endsWith('xp_orb')) ledger.orbGone(e.runtimeId, e.pos, mobility.loop.state.pos, Date.now());
+  });
+  const offTick = mobility.loop.onBeforeStep(() => {
+    hand.tick();
+    const orbs: { id: bigint; pos: Vec3 }[] = [];
+    for (const e of world.entities.values()) if (e.type.endsWith('xp_orb')) orbs.push({ id: e.runtimeId, pos: e.pos });
+    const self = world.self;
+    ledger.tick({ now: Date.now(), xp: self.level === undefined ? undefined : xpTotal(self.level, self.xpProgress ?? 0), pieces: pieces().filter((p) => p.mending), orbs, me: mobility.loop.state.pos, state: ledgerState });
+  });
 
   // ---- the job ----------------------------------------------------------------------------------------------------------
   let job: MendJob | undefined;
@@ -313,6 +349,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       }
     },
     now: () => Date.now(),
+    went: (from) => ledgerLine(ledger.summary(from)),
     log,
   });
 
@@ -369,12 +406,14 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     job: () => job,
     chore,
     status: () => mendStatusLine(pieces()),
+    ledger,
     threat: () => threat(),
   };
   controls.set(task, control);
   const stop = task.stop.bind(task);
   task.stop = () => {
     offTick();
+    offGone();
     offCommand();
     setAfterOre(world, undefined);
     mobility.skills.digPredict = undefined;
@@ -400,6 +439,9 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       }
       if (a.kind === 'status') {
         reply(`${mendStatusLine(pieces())}${job ? `; running: ${job.phase}` : ''}; ${chore.line()}`);
+        // (its own line: the status can be cut at the chat's limit)
+        const went = ledgerLine(ledger.summary(Date.now() - LEDGER_KEEP_MS));
+        reply(went ? `mend: the last hour: ${went}` : 'mend: the last hour: no experience picked up');
         return;
       }
       if (a.kind === 'stop') {
@@ -424,8 +466,10 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
         .run()
         .then((r) => {
           // the whole line in the log (the reply may be cut at the chat's limit: the post's reason comes last)
-          log.info(`mend: the job's end: ${r.line}`);
+          log.info(`mend: the job's end: ${r.line}${r.went ? `; where the points went: ${r.went}` : ''}`);
           reply(r.line, 'quiet');
+          // (its own line: the end line can be cut at the chat's limit)
+          if (r.went) reply(`mend: where the points went: ${r.went}`, 'quiet');
         })
         .catch((err: unknown) => reply(`mend: failed (${err instanceof Error ? err.message : String(err)})`, 'quiet'))
         .finally(() => {

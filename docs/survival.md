@@ -155,8 +155,16 @@ or held, so the bot takes care of it:
   uses); !mend gathers experience to mend them, the worst first` (chat/commands-survival.ts `mendAsideLine`).
 - **On the way** (`mendOnTheWay`, on): whenever it takes the output of a furnace, and after a fight whose kill left
   experience orbs, it holds a carried damaged Mending piece in its hand while the orbs come, then gives the hand back.
-  It walks a few blocks to orbs lying near when no mob can reach it. It never takes armour off and never does this
-  while a mob could hurt it.
+  It walks a few blocks to orbs lying near when no mob can reach it. After a fight it holds the piece while it picks up
+  the drops, and takes the fight's orbs this way before it walks home (`fightOrbs`, on). It never takes armour off and
+  never does this while a mob could hurt it.
+- **Where the points went**: `!mend status` adds a line for the last hour (`mend: the last hour: elytra +40 uses,
+  helmet +6 uses; 4 points to the experience bar (3 in fights, 1 while walking); orbs 3 left lying (about 5 points)`),
+  and a `!mend` job's end line is followed by `mend: where the points went: ...` for the job. Each orb mends one
+  damaged Mending piece the bot wears or holds, chosen by the game: with a damaged Mending helmet and leggings worn,
+  the elytra in the hand gets a quarter to two fifths of what comes while it is held (the rest mends the armour;
+  nothing is lost). Points go to the experience bar only when no damaged Mending
+  piece is worn or held as the orb is picked up, mostly in a fight (the sword is in the hand). Full pieces take none.
 - **`!mend`**: gathers experience on purpose, cheapest first: what waits in a furnace, smelting raw iron, gold, copper,
   raw food or cobblestone it carries or that lies in the chests at home, then mining coal, lapis, redstone, diamond or
   quartz ore it has seen within 24 blocks. With `mendPost` on, at night it can also wait at home and let its fights
@@ -183,6 +191,7 @@ Change with `!set <name> <value>`.
 | `mendAt` | 10 | a Mending piece at or under this percent of its uses is set aside to be mended (0 = off) |
 | `mendOnTheWay` | on | hold a carried damaged Mending piece while experience comes |
 | `autoMend` | on | mend by itself at home by day from furnaces and the raw metal in the home chests |
+| `fightOrbs` | on | after a fight, hold a damaged Mending piece while picking up the drops, and take the orbs before the walk home |
 | `mendPost` | off | `!mend` at night may wait at home and use the experience of its fights |
 | `throwawayMin` | 16 | throwaway blocks kept in the hotbar |
 | `avoidMobRadius` | 4 | how far paths keep from hostile mobs (0 = off) |

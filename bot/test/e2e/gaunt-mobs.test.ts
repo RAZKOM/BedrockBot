@@ -38,6 +38,7 @@ import { flyControlOf } from '../../src/chat/commands-fly.ts';
 import { survivalKitOf } from '../../src/chat/commands-survival.ts';
 import { centre, E2E, FEET_Y, fill, gauntCmd, GAUNT_CONTAINER, prepareServer, privateArea, serverBuild, sleep, startGauntBot, teleport, uniqueName, until, type GauntBot, type HurtRecord } from './gaunt-truth.ts';
 import { blockDamage, cleanSpot, harnessDeaths } from './pve-truth.ts';
+import { accountLine, accountNight } from './mend-night.ts';
 
 const KITS = (process.env.MOBS_KITS ?? 'bare,live,kb2').split(',').map((s) => s.trim()).filter(Boolean);
 /** milk buckets given on top of the kit (MOBS_MILK, default 0). */
@@ -53,6 +54,20 @@ const NIGHT = process.env.MOBS_NIGHT === '1';
  * only). The row adds the uses mended, the job's end line and the kills.
  */
 const NIGHT_MEND = process.env.MOBS_NIGHT_MEND;
+/**
+ * MOBS_NIGHT_KIT=mending (Track K12, the second arm): the live kit's armour and sword with Mending, the helmet and the
+ * leggings damaged (200 and 250), the chestplate and the boots full, the sword full at dusk. Every night with
+ * MOBS_NIGHT_MEND also counts where each kill's points went (mend-night.ts), one JSON line a night to MOBS_ACCOUNT.
+ */
+const NIGHT_KITS = (process.env.MOBS_NIGHT_KIT ?? '').split(',').map((x) => x.trim());
+/** the arm of the i-th night (MOBS_NIGHT_KIT=elytra,mending alternates them night by night). */
+const nightKit = (i: number): string | undefined => {
+  const k = NIGHT_KITS[i % NIGHT_KITS.length];
+  return k && k !== 'elytra' ? k : undefined;
+};
+const ACCOUNT = process.env.MOBS_ACCOUNT;
+/** MOBS_NIGHT_TAIL=<s>: the clock runs on this long after dawn before the night's row (the orbs collected at dawn). */
+const NIGHT_TAIL = Number(process.env.MOBS_NIGHT_TAIL ?? 0) || 0;
 const OUT = process.env.MOBS_OUT;
 const LABEL = process.env.MOBS_LABEL ?? 'run';
 const TRACE = process.env.MOBS_TRACE; // a JSON line per death: the last 10 s by tick (state) and the server's hurt log
@@ -828,7 +843,8 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
 
   it.skipIf(!NIGHT)('the idle night: dusk to dawn in the open, each kit', async () => {
     const b = bot!;
-    for (const kit of KITS) {
+    for (const [night, kit] of KITS.entries()) {
+      const NIGHT_KIT = nightKit(night);
       await setKit(b, kit);
       const c = await freshSpot(b);
       b.pve.setGuard({ on: true, radius: 16 });
@@ -845,12 +861,13 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         await b.built.mobility!.loop.waitTicks(10);
         await survivalKitOf(b.task)!.moveSlot(8, 20);
         await until(() => (b.built.mobility!.world.inventory.slots[20]?.name === 'elytra' ? true : undefined), 5000, 'the elytra in slot 20');
+        if (NIGHT_KIT === 'mending') await mendingKit(b);
         elytra0 = await elytraDamage(b);
         b.pve.settings.set('mendPost' as never, NIGHT_MEND === 'post' ? 'true' : 'false');
       }
       await gauntCmd('gamerule', 'domobspawning', 'true');
       await gauntCmd('gamerule', 'dodaylightcycle', 'true');
-      await gauntCmd('time', 'set', '12500');
+      await gauntCmd('time', 'set', process.env.MOBS_NIGHT_FROM ?? '12500'); // (a later start: a short night, the harness's smoke run)
       const said0 = b.said.length;
       if (NIGHT_MEND === 'post') {
         // (the night process's clock must read night first: the post refuses `the time of day is not known`)
@@ -863,6 +880,10 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       const since = await b.truth.now();
       const t0 = Date.now();
       let minHealth = 20;
+      // every kill's points (Track K12): the bot's log lines kept for the account
+      const nightLines: string[] = [];
+      lineSink = (msg) => nightLines.push(msg);
+      const acct = NIGHT_MEND ? accountNight(b, c, nightLines) : undefined;
       // the trace of each death in the night (the last 400 ticks before it and the server's hits in them)
       const ring: TraceRow[] = [];
       const loop = b.built.mobility!.loop as unknown as { onBeforeStep(fn: (t: bigint) => void): () => void };
@@ -889,7 +910,16 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         const t = (await b.truth.time()).timeOfDay;
         if (t >= 23_500 || t < 12_000 || Date.now() - t0 > 15 * 60_000) break;
       }
+      if (NIGHT_TAIL > 0) {
+        const tail = Date.now();
+        while (Date.now() - tail < NIGHT_TAIL * 1000) {
+          await sleep(2000);
+          minHealth = Math.min(minHealth, b.pve.health());
+        }
+      }
       offTrace();
+      lineSink = undefined;
+      const account = acct?.stop();
       await gauntCmd('gamerule', 'domobspawning', 'false');
       await gauntCmd('gamerule', 'dodaylightcycle', 'false');
       const hurt = (await b.truth.hurtlog(since)).events;
@@ -907,6 +937,14 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         mendPart = `, mend ${NIGHT_MEND}: elytra +${elytra0 !== undefined && e1 !== undefined ? elytra0 - e1 : '?'} uses (${elytra0 !== undefined ? 432 - elytra0 : '?'} -> ${e1 !== undefined ? 432 - e1 : '?'}), ${end.slice(0, 220)}`;
         say(b, '!mend stop');
       }
+      if (account) {
+        account.kills = kills;
+        const head = `${LABEL} night ${kit}${NIGHT_KIT ? ` (${NIGHT_KIT})` : ''} account: `;
+        console.log(`${head}${accountLine(account)}`);
+        console.log(`${head}lines ${Object.entries(account.lines).map(([k, v]) => `${v}x ${k}`).join(' | ')}`);
+        if (ACCOUNT) appendFileSync(ACCOUNT, `${JSON.stringify({ label: LABEL, night: kit, arm: NIGHT_KIT ?? 'elytra', mend: NIGHT_MEND, damage: r1(mine.reduce((s2, h) => s2 + h.damage, 0)), lowest: r1(minHealth), deaths: b.built.respawn!.deaths - deaths0, ...account })}
+`, 'utf8');
+      }
       const line = `${LABEL} night ${kit}: ${b.built.respawn!.deaths > deaths0 ? `DIED ${b.built.respawn!.deaths - deaths0}x` : 'alive'} after ${r1((Date.now() - t0) / 1000)} s, damage ${r1(mine.reduce((s, h) => s + h.damage, 0))}, lowest ${r1(minHealth)}, hits ${Object.entries(byType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, kills ${kills}, reflex ${reflexHits(b) - reflex0}, floors ${Object.entries(diffCounts(floorCounts(b), floors0)).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${friendly ? `, FRIENDLY ${friendly} (${friendlyOn})` : ''}${mendPart}`;
       console.log(line);
       if (OUT) appendFileSync(OUT, `${JSON.stringify({ label: LABEL, night: kit, line })}\n`, 'utf8');
@@ -918,6 +956,45 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     }
   }, Math.max(60, KITS.length * 17) * 60_000);
 });
+
+/**
+ * Track K12's second arm: the worn armour replaced by Mending pieces (the helmet and the leggings damaged, the chestplate
+ * and the boots full) and Mending on the sword. Each piece is made in hotbar slot 8, enchanted while held and worn by the
+ * survival kit (the plain piece taken off by /replaceitem first).
+ */
+async function mendingKit(b: GauntBot): Promise<void> {
+  const inv = b.built.mobility!.world.inventory;
+  const pieces: [string, string, number, number][] = [
+    ['netherite_helmet', 'slot.armor.head', 0, 200],
+    ['netherite_chestplate', 'slot.armor.chest', 1, 0],
+    ['netherite_leggings', 'slot.armor.legs', 2, 250],
+    ['netherite_boots', 'slot.armor.feet', 3, 0],
+  ];
+  // (the armour rule would wear the piece from slot 8 before /enchant reaches it in the hand: off while it is made)
+  const kit = survivalKitOf(b.task)!;
+  for (const [item, slot, w, damage] of pieces) {
+    kit.overrides.autoArmour = false;
+    await gauntCmd('replaceitem', 'entity', b.name, slot, '0', 'air');
+    b.pve.hotbar.select(8);
+    await b.built.mobility!.loop.waitTicks(4);
+    await b.truth.ok('setslot', [b.name, 8, item, 1, damage]);
+    await until(() => (inv.slots[8]?.name === item ? true : undefined), 5000, `the ${item} in slot 8`);
+    await gauntCmd('enchant', b.name, 'mending', '1');
+    await until(() => ((inv.slots[8]?.enchants ?? []).some((e) => e.id === 26) ? true : undefined), 5000, `Mending on the ${item}`);
+    b.pve.hotbar.select(0);
+    delete kit.overrides.autoArmour;
+    await until(() => (inv.window(120)?.slots[w]?.name === item && (inv.window(120)?.slots[w]?.enchants ?? []).some((e) => e.id === 26) ? true : undefined), 20_000, `the Mending ${item} worn`);
+  }
+  const sw = inv.slots.slice(0, 9).findIndex((s) => s?.name === 'netherite_sword');
+  if (sw >= 0) {
+    b.pve.hotbar.select(sw);
+    await b.built.mobility!.loop.waitTicks(4);
+    await gauntCmd('enchant', b.name, 'mending', '1');
+    await until(() => ((inv.slots[sw]?.enchants ?? []).some((e) => e.id === 26) ? true : undefined), 5000, 'Mending on the sword');
+  }
+  b.pve.hotbar.select(0);
+  await b.built.mobility!.loop.waitTicks(10);
+}
 
 /** the damage of the elytra carried (the server's truth), or undefined. */
 async function elytraDamage(b: GauntBot): Promise<number | undefined> {
