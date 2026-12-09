@@ -158,7 +158,9 @@ or held, so the bot takes care of it:
   experience orbs, it holds a carried damaged Mending piece in its hand while the orbs come, then gives the hand back.
   It walks a few blocks to orbs lying near when no mob can reach it. After a fight it holds the piece while it picks up
   the drops, and takes the fight's orbs this way before it walks home (`fightOrbs`, on). It never takes armour off and
-  never does this while a mob could hurt it.
+  never does this while a mob could hurt it. The piece that needs the points most gets them: a damaged Mending tool
+  already in its hand keeps the orbs rather than handing them to a carried piece that needs fewer. It does not walk to
+  orbs lying by something it just threw away (it would pick the junk back up).
 - **Where the points went**: `!mend status` adds a line for the last hour (`mend: the last hour: elytra +40 uses,
   helmet +6 uses; 4 points to the experience bar (3 in fights, 1 while walking); orbs 3 left lying (about 5 points)`),
   and a `!mend` job's end line is followed by `mend: where the points went: ...` for the job. Each orb mends one
@@ -168,7 +170,10 @@ or held, so the bot takes care of it:
   piece is worn or held as the orb is picked up, mostly in a fight (the sword is in the hand). Full pieces take none.
 - **`!mend`**: gathers experience on purpose, cheapest first: what waits in a furnace, smelting raw iron, gold, copper,
   raw food or cobblestone it carries or that lies in the chests at home, then mining coal, lapis, redstone, diamond or
-  quartz ore it has seen within 24 blocks. With `mendPost` on, at night it can also wait at home and let its fights
+  quartz ore it has seen within 24 blocks. With no fuel carried it takes coal, charcoal, logs or planks out of the
+  chests at home when they are in reach. A smelt is sized to the time you gave it (`!mend elytra 1` smelts what one
+  minute allows); the experience comes as the output is taken out, so a smelt cut short says what went in and what
+  came out, and the next `!mend` takes the rest. With `mendPost` on, at night it can also wait at home and let its fights
   supply the experience. Only when nothing else is left does it take the output of a furnace it did not fill (someone
   else's smelt), and it says so: `took 64 copper_ingot out of the furnace at 10 64 -20 (not mine: no other source of
   experience; they are with me now)`; the items stay with the bot until it unloads (ask for them back, or `!unload`).

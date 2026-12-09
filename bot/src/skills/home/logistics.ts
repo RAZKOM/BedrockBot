@@ -60,7 +60,7 @@ import { chestNeighbours, findContainers, isHomeContainer, visitOrder, visitOrde
 import { chestName, fmtPos, partnerKeys, planChests, recordFrom, signOf, unreadRecord } from './memory.ts';
 import { chestGoal, homeChestReach, standOf, verdict } from './reach.ts';
 import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
-import { boxesToEmpty, compactRunner, heldBack, MAX_SORT_TRIPS, placeStacks, planSort, planUnload, roomChoice, slotsForTake, sortLine, sortReport, SORT_FREE, spareChestState, unloadableStacks, type SortReport, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
+import { compactRunner, startCount, heldBack, MAX_SORT_TRIPS, placeStacks, planSort, planUnload, roomChoice, slotsForTake, sortLine, sortReport, SORT_FREE, spareChestState, unloadableStacks, type SortReport, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
 import { familyOf } from './families.ts'; // decision 0166
 import { recoveredSlots } from '../items/recovered.ts'; // a player's things fetched by !recover (decision 0165 addendum)
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
@@ -580,13 +580,20 @@ export class HomeLogistics {
   /** What the autoUnload chore looks at: unloadable stacks carried and full boxes; Track V1: the spare empty boxes and the free slots. */
   /** Track RF8: the carried boxes an unload (`all`: every full one) empties first, and the stacks they hold (unloader.ts boxesToEmpty). */
   emptied(all: boolean): { boxes: number; stacks: number } {
-    return boxesToEmpty(this.slots(), all);
+    // Track RF9 (W11): the stacks the emptying adds to what is stored, what the unload keeps of them left out
+    const c = startCount(this.slots(), all, this.loadOpts());
+    return { boxes: c.boxes, stacks: c.fromBoxes };
+  }
+
+  /** The keep rules the unload's counts use (load, emptied). */
+  private loadOpts(): Parameters<typeof unloadableStacks>[1] {
+    const r = this.reserve();
+    const worn = (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
+    return { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), ...this.buildOpt(), worn, dropsJunk: !!this.d.dropJunk }; // Track B12: the junk counts when it can be dropped; Track B16: a build's boxes and loose-only items never count
   }
 
   load(): { stacks: number; fullBoxes: number; spares: number; free: number } {
-    const r = this.reserve();
-    const worn = (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
-    const l = unloadableStacks(this.slots(), { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), ...this.buildOpt(), worn, dropsJunk: !!this.d.dropJunk }); // Track B12: the junk counts when it can be dropped; Track B16: a build's boxes and loose-only items never count
+    const l = unloadableStacks(this.slots(), this.loadOpts());
     // (the free slots of the inventory itself: `slots()` leaves out a box owed to a chest)
     return { ...l, free: this.d.inventory.slots.slice(0, 36).filter((s) => !s || s.count <= 0).length + Math.max(0, 36 - this.d.inventory.slots.length) };
   }

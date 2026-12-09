@@ -606,6 +606,7 @@ describe('the source (chooseMendSource) and the job (MendJob)', () => {
         if (refuse) {
           // the hand refused every take: the smelt ran, nothing was mended
           hand.refusal = refuse;
+          carried.set('iron_ingot', (carried.get('iron_ingot') ?? 0) + (carried.get('raw_iron') ?? 0)); // the output taken (Track RF9: the job counts it)
           carried.set('raw_iron', 0);
           return 'smelted 8 iron_ingot';
         }
@@ -613,6 +614,7 @@ describe('the source (chooseMendSource) and the job (MendJob)', () => {
         const k = it === 'iron' ? 'raw_iron' : it!;
         const take = Math.min(Number(n), carried.get(k) ?? 0);
         carried.set(k, (carried.get(k) ?? 0) - take);
+        carried.set('iron_ingot', (carried.get('iron_ingot') ?? 0) + take); // the output taken (Track RF9: the job counts it)
         mend(Math.round(take * 1.4));
         now += take * 10_000;
         return `smelted ${take} iron_ingot`;

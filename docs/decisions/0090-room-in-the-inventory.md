@@ -186,3 +186,14 @@ box's wire NBT), so a stash into the box neither lowers the gather's count nor c
 counts the stacks it will take out of boxes by the same rule as the emptying (skills/home/unloader.ts `boxesToEmpty`,
 `unloadStartLine`: `unloading 24 stacks (19 of them out of 1 shulker box) into 90 known containers`). Measured: unit
 rf8.test.ts (fails on the base source).
+
+## Addendum (2026-12-09): a box that did not open, a throw that came back, the box's count (Track RF9)
+
+On the Realm a stash step's box got no answer to one click and the step dropped its filler instead (`moved nothing in
+0 requests`); a fight's junk throw said `threw away 7 rotten_flesh` and the walk to the fight's orbs picked them back
+up with no line; the unload's start said `26 stacks (23 out of 1 shulker box)` and its end `unloaded: 23 stacks`.
+Decided, keeping point 13: the stash step clicks a box that did not open once more before the drop step and its line
+says the box did not open; the junk throw's line counts what left the inventory; the walk to orbs keeps off the bot's
+own throws; every pickup of the bot's own is logged (debug inside a collect or a job, info otherwise; no chat); the
+unload's first count runs the planner's keep rules on the inventory as it will be after the boxes are emptied, so it
+counts what the end counts. Measured: unit rf9.test.ts and stash.test.ts (fail on the base source).

@@ -219,6 +219,19 @@ export interface StashStep {
   pickedUp?: boolean;
   /** a re-pack: junk taken out of the box and dropped, produce boxed in its place. */
   repacked?: { dropped: number; boxed: Record<string, number> };
+  /** Track RF9 (F4): the placed box never opened: why, and how many clicks it got. */
+  notOpened?: { why: string; tries: number };
+}
+
+/** Track RF9 (F4): open answers worth another click (no container_open, or its contents never came). */
+const OPEN_AGAIN: ReadonlySet<string> = new Set(['timeout', 'no_contents']);
+/** Clicks a placed box gets before the step gives it up. */
+export const OPEN_TRIES = 2;
+/** Ticks between them (the keeper's hotbar moves around the place settle). */
+export const OPEN_AGAIN_TICKS = 10;
+/** An open answer in words. */
+function openWhy(reason: string): string {
+  return reason === 'timeout' ? 'no answer to the click' : reason === 'no_contents' ? 'its contents never came' : reason.replace(/_/g, ' ');
 }
 
 export interface StashAttempt {
@@ -700,10 +713,22 @@ export class Stash {
   private async pack(at: Vec3, step: StashStep, alive: () => boolean, job: StashJob): Promise<Record<string, number>> {
     const sk = this.d.skills;
     const takenOut: Record<string, number> = {};
-    const o = await sk.open(at);
+    let o = await sk.open(at);
     if (!alive()) return takenOut;
+    // Track RF9 (F4): a box that did not answer the click gets another try before the step gives it up (on a live world
+    // one `no container_open` dug the box back and the drop stage threw 1088 cobblestone away; the next step opened it)
+    let tries = 1;
+    while (!o.ok && OPEN_AGAIN.has(o.reason) && tries < OPEN_TRIES) {
+      this.log.info(`stash: the box at ${fmt(at)} did not open (${openWhy(o.reason)}): trying again`);
+      await this.d.waitTicks?.(OPEN_AGAIN_TICKS);
+      if (!alive()) return takenOut;
+      o = await sk.open(at);
+      tries++;
+      if (!alive()) return takenOut;
+    }
     if (!o.ok) {
       step.reason = `open: ${o.reason}`;
+      step.notOpened = { why: openWhy(o.reason), tries };
       return takenOut;
     }
     const r0 = this.requests();
@@ -838,6 +863,8 @@ export function stepLine(s: StashStep): string {
   const verb = s.kind === 'drop' ? '' : 'moved ';
   const tail = s.kind === 'drop' ? '' : ` in ${plural(s.requests, 'request')} (${s.shared} on the shared Containers)`;
   const pick = s.kind === 'shulker' && s.pickedUp ? ', picked up again' : '';
+  // Track RF9 (F4): a box that never opened says so, not `moved nothing in 0 requests ... (open: timeout)`
+  if (s.notOpened) return `${head}: did not open (${s.notOpened.why}, ${plural(s.notOpened.tries, 'try', 'tries')})${pick}`;
   const why = s.reason === 'container_full' ? `, ${s.kind === 'chest' ? 'chest' : 'box'} full` : s.reason ? ` (${s.reason})` : '';
   return `${head}: ${verb}${movedLine(s.moved)}${tail}${pick}${why}${s.repacked ? `; ${repackLine(s.repacked)}` : ''}`;
 }

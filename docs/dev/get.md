@@ -118,7 +118,11 @@ Steps, in order, until 2 slots are free:
    it digs the cell and the one above on one of the 4 sides, under the miner's break rules (nothing beside a liquid,
    under a gravity block, built or inside `protectRadius`). Then open, deposit (slots addressed as `shulker`), close,
    break it (the Digger's best tool; a shulker box drops itself with its contents with any tool), pick it up (collect
-   radius 4, then 6). A failed open or deposit still breaks and picks it up again. The box order and the packing
+   radius 4, then 6). A box whose open got no answer (`timeout`) or whose contents never came (`no_contents`) is
+   clicked again after 10 ticks, up to 2 tries (`OPEN_TRIES`), each logged (`stash: the box at 4 12 -7 did not open (no
+   answer to the click): trying again`); before Track RF9 one lost click sent the filler to the drop step. A box that
+   never opened says so in the step's line (`shulker box at 4 12 -7: did not open (no answer to the click, 2 tries),
+   picked up again`), not `moved nothing in 0 requests`. A failed open or deposit still breaks and picks it up again. The box order and the packing
    priority (a `bot_loot` box first, `DROP_FIRST` junk dropped, produce before valuables before filler, the re-pack)
    are [home.md](home.md) "Packing priority in the stash step".
 3. **Drop junk**: junk only (`STASH_JUNK` in stash.ts: the survival keeper's junk such as rotten flesh and string,

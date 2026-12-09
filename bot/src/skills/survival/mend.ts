@@ -84,7 +84,17 @@ export const usesToMend = (p: Pick<MendPiece, 'left' | 'max'>): number => Math.m
  */
 export function turnPiece(pieces: readonly MendPiece[], want?: string): MendPiece | undefined {
   const can = pieces.filter((p) => mendable(p) && (want ? p.name === want && p.where !== 'worn' && p.where !== 'offhand' : p.where === 'carried'));
-  return can.sort((a, b) => Number(b.aside) - Number(a.aside) || a.left / a.max - b.left / b.max || Number(isElytra(b.name)) - Number(isElytra(a.name)) || a.slot - b.slot)[0];
+  const best = can.sort(needier)[0];
+  // Track RF9 (W12): a damaged Mending piece already in the hand that needs the points as much keeps them; the hold
+  // would take the hand off it (a night's orbs went to an axe 2 uses short while the pickaxe at half its uses was in hand)
+  const held = want ? undefined : pieces.find((p) => p.where === 'held' && mendable(p));
+  if (best && held && needier(held, best) <= 0) return undefined;
+  return best;
+}
+
+/** The turn's order: a piece set aside first, then the smallest share of its uses left, an elytra before others. */
+function needier(a: MendPiece, b: MendPiece): number {
+  return Number(b.aside) - Number(a.aside) || a.left / a.max - b.left / b.max || Number(isElytra(b.name)) - Number(isElytra(a.name)) || a.slot - b.slot;
 }
 
 /** The damaged Mending pieces, the worst share first (`!mend` works through them in this order). */
