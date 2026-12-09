@@ -1542,7 +1542,13 @@ export class PveController {
    */
   async collectAfterFight(before?: ReadonlyMap<string, number>): Promise<void> {
     const start = before ?? this.junkSnapshot();
-    await this.mover.collect(this.collectRadius, 200, this.pickupFilter());
+    // (Track K12: the walk to the drops crosses the kill's orbs: the Mending watcher holds its piece meanwhile)
+    this.collecting = true;
+    try {
+      await this.mover.collect(this.collectRadius, 200, this.pickupFilter());
+    } finally {
+      this.collecting = false;
+    }
     if (!this.junkThrow) return;
     for (let round = 0; round < JUNK_ROUNDS; round++) {
       await this.settle(JUNK_SETTLE_TICKS);
@@ -1727,6 +1733,8 @@ export class PveController {
 
   /** `backHome`: armed by a flight on foot from near home (when the last one started), undefined when not. */
   backHomeArmed: { at: number; shotAt?: number } | undefined;
+  /** The walk to a fight's drops runs (collectAfterFight; Track K12: the Mending watcher holds its piece meanwhile). */
+  collecting = false;
   private backHomeTick = 0;
   private backHomeSaid: string | undefined;
   /** walks home started by `backHome` so far (the PvE status, the gauntlet). */

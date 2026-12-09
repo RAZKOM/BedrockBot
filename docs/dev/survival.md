@@ -425,8 +425,16 @@ iron_chestplate +6`).
   furnace opens (one swap, undone after the furnace is closed) and is held at each take. The take itself never walks.
 - **The watcher.** Orbs within 8 with the hand free (no user process: a command's own steps hold at their takes; no
   walk, no fight, the survival kit idle, not gliding) and no hostile that can hurt the bot during the hold start the
-  same hold: the orbs of a reflex kill or of a guard fight once it is over. A watcher hold that mended nothing waits
-  200 ticks (not one a hostile ended: the kill's orbs come next).
+  same hold: the orbs of a reflex kill or of a guard fight once it is over. After a hold that mended nothing the orbs
+  it left near start no hold for 200 ticks (not after one a hostile ended: the kill's orbs come next); since Track K12
+  only those orbs: a new kill's orbs start a hold at once (the quiet for every orb let points go to the bar on busy
+  nights with the hand free and no hostile able to reach).
+- **After a fight** (`fightOrbs`, Track K12). The guard's walk to a fight's drops (`PveController.collecting`: it runs
+  only with no other hostile within 16) crosses the kill's orbs with the blade in the hand; the watcher now holds the
+  piece while it goes, with no walk of its own (`why` `drops`). The walk home that follows (the low-priority `home`
+  process) is stopped once while orbs lie within 8: the watcher's hold and its walk to the orbs first, under the hold
+  and walk rules, then the walk home is started again (`mend: the orbs of the fight first, then home`); the walk it
+  started again is not stopped a second time. Measured: "Where a night's kill points go".
 - **The walk to the orbs.** A kill's orbs fall 4 to 6 blocks off and lie there, so a watcher hold walks once to the
   nearest orb still farther than 1.5 blocks 20 ticks in (no digging, 5 s at most: `WALK_TICKS` 100), under the walk
   rule ("The walk to a kill's orbs with hostiles near"); an ore's hold does the same, and a furnace job's end (the
@@ -531,6 +539,27 @@ running job's phase and the chore's line. `!inv` marks `(Mending)` on tools and 
 worn-out Mending one. `!elytra status` and the takeoff's refusal add `it has Mending: !mend elytra mends it (151
 experience)` for a damaged Mending elytra.
 
+### Where the points went: the ledger
+
+tasks/mend-ledger.ts `MendLedger` (Track K12), wired in chat/commands-mend.ts. Every tick it reads the bar's total
+points (level and progress, `xpTotal`), the uses of every Mending piece worn, held or carried (summed by short name:
+`elytra`, `helmet`, `sword`) and the orbs in view; the world's remove event tells it when an orb went, at the body
+(within 3 blocks: picked up) or away from it (despawned, or out of view). A rise of a piece's uses or of the bar is
+counted only within 8 ticks of an orb going at the body, before or after it (the server may send a piece's new wear
+a tick before the orb's removal: a furnace take's did), so a piece taken out of a chest, an anvil's renewal or an
+`/xp` is not counted as mending; a kind whose number of pieces changed starts a new baseline. Each rise is put down
+to what the bot was doing then: the piece in the hand (a hold), a fight, a walk, a job, idle with a hostile able to
+reach it (the hold rule says no) or idle with none. It keeps the last hour.
+
+- `!mend status` adds its own line (the status itself can reach the chat's limit): `mend: the last hour: elytra +40
+  uses, helmet +6 uses; 12 points to the experience bar (8 in fights, 4 while walking); orbs 9 left lying, 3 gone
+  before they were picked up (about 19 points)`, or `mend: the last hour: no experience picked up`. Orbs not picked up
+  are priced at the points a picked-up orb gave in the same window.
+- A `!mend` job's end is followed by `mend: where the points went: ...` for the job's own time; the log's `mend: the
+  job's end: ...` line carries both.
+
+The same counting, kept per orb and per kill with the bot's state, is the e2e probe test/e2e/mend-night.ts (below).
+
 ### The post: kills by night as a `!mend` source
 
 `mendPost`, default off; tasks/process/mend.ts `postCheck`. A kill pays 5 points (10 uses) for a zombie or a skeleton,
@@ -563,9 +592,40 @@ the first flight on foot, after 30 s (`POST_AWAY_MS`) farther from home than the
 It stays off because it mends no more than the watcher does anyway (the kills are the guard's, with or without the
 job); what it gives is a `!mend` that does not end at night with `no source of experience`, and an end line with its
 kills. About a quarter to a third of a kill's points mend: with other hostiles about the hold rule refuses a hold or
-ends it, and a kill beside the bot leaves orbs that are picked up before the fight's end frees the hand; how the
-night's losses split between them was not counted. The hold rule is the safety rule; it was not loosened. It needs a
+ends it, and a kill beside the bot leaves orbs that are picked up before the fight's end frees the hand; the split is
+counted in "Where a night's kill points go" below. The hold rule is the safety rule; it was not loosened. It needs a
 blade and a chestplate, so no bare or early kit can start it. Nights measured: decision 0110 "Measured: the post".
+
+### Where a night's kill points go
+
+The game gives each orb whole to one damaged Mending piece the bot wears or holds, chosen at random; a full piece takes
+none, a piece only carried takes none, and with no damaged Mending piece worn or held the points go to the experience
+bar. So where a night's kill points go depends on what is in the hand when each orb is picked up, and on which worn
+pieces are damaged. The gauntlet counts it (test/e2e/mend-night.ts with gaunt-mobs `MOBS_NIGHT=1
+MOBS_NIGHT_MEND=watch MOBS_ACCOUNT=<file>`): natural spawns from dusk to dawn, guard 16 round home, the live kit
+(netherite, a diamond sword) and a damaged Mending elytra carried; `MOBS_NIGHT_KIT=mending` makes the helmet and the
+leggings damaged Mending pieces (the chestplate and the boots full Mending, the sword Mending). Per kill it groups the
+orbs, says which went at the body and what each rise went to (the bar, the elytra, a worn piece, the sword) with what
+the bot was doing, and why each orb not picked up was not: never within 8 of the bot while its hand was free (the
+fight went on, or the kill was far out), held for but not reached (the walk rule said no, or the orbs were farther than
+the walk), within 8 with the hand free and no hold.
+
+What was lost before Track K12, 6 nights (decision 0110 "Measured: where a night's kill points go"):
+
+- **To the bar** (no damaged Mending piece in the hand): in fights (the sword is held), on the walk home after a fight
+  (the home return keeps the hand from being free) and on the walk to the drops, and idle in the 200 ticks after a
+  hold that mended nothing (the watcher's quiet was for every orb, so a new kill's orbs waited).
+- **Lying or gone**: orbs of a kill far out or in a fight that went on, and orbs the walk rule kept the bot from.
+- **To the worn pieces**: with damaged Mending armour worn, the worn pieces take most of what a hold picks up (with
+  two damaged worn pieces the elytra took 23 to 40 of each 100 points picked up while it was held). Nothing is lost there: the armour is
+  mended instead.
+
+Three changes, none of which loosens the hold rule or the walk rule: the quiet after a hold is for the orbs it left
+(a new kill's orbs start a hold at once); the walk to a fight's drops holds the piece (it runs only with no other
+hostile within 16); the walk home after a fight is stopped once for its orbs (`fightOrbs`, on: "The watcher" above).
+With the elytra only, the elytra's points a kill went from 1.96 to 2.73 and the bar's from 1.30 to 1.08; with the
+damaged armour worn the pieces mended 3.26 points a kill before and 3.33 after, orbs not picked up 1.64 -> 1.10. No
+death in 12 nights; the HP lost per kill 0.18 before, 0.16 after.
 
 ### The mend chore
 
@@ -612,7 +672,7 @@ BDS_E2E=1 PVE_BDS_PORT=19182 PVE_BDS_CONTAINER=bds-surv pnpm --filter bot exec v
 | `bot/test/unit/fire-escape.test.ts`, `bot/test/unit/nether.test.ts` | the fire escape, BurnWatch, FireProcess |
 | `bot/test/unit/skills/mend.test.ts`, `bot/test/unit/tasks/mend-post-chore.test.ts` | Mending rules, the post, the chore |
 | `bot/test/e2e/surv-{eat,keep,avoid}.test.ts`, `surv-truth.ts` | the kit on bds-surv |
-| `bot/test/e2e/gaunt-sleep.test.ts`, `gaunt-food.test.ts`, `gaunt-mobs.test.ts` | sleeping, food through a night, the post's nights (`MOBS_NIGHT=1 MOBS_NIGHT_MEND=post\|watch`) on bds-gaunt |
+| `bot/test/e2e/gaunt-sleep.test.ts`, `gaunt-food.test.ts`, `gaunt-mobs.test.ts` | sleeping, food through a night, the post's nights (`MOBS_NIGHT=1 MOBS_NIGHT_MEND=post\|watch`) on bds-gaunt; where each kill's points go (`MOBS_NIGHT_KIT=elytra,mending` a kit a night, `MOBS_ACCOUNT=<file>`: test/e2e/mend-night.ts, "Where a night's kill points go") |
 | `bot/test/e2e/pve-fire.test.ts` | the fire escape on bds-pve (`FIRE_CASE=probe`, `pit`, the ledge, wood and lava cases) |
 | `bot/test/e2e/mend.test.ts` | Mending on bds-farm; probes `MEND_PROBE=rules,furnace,ores,mobs`, `reach`, `account`, `walk`, `MEND_FORCE=1` |
 | `bot/test/e2e/nether-quartz.test.ts`, `nether-stay.test.ts` | quartz near Nether sites (`NETHER_PROBE=quartz`), the stays with mobs (`NETHER_PROBE=stay`, `STAY_KIT`, `STAY_SUMMON`, `STAY_GOLD`, `STAY_BACK`) |

@@ -721,6 +721,11 @@ describe.skipIf(!E2E)('@bds mend: the elytra mended from experience the bot gath
     note(`case two pieces: ${st}`);
     expect(st).toMatch(/Mending on elytra \d+\/432/);
     expect(st).toMatch(/iron_chestplate \d+\/240 \(worn\)/);
+    // Track K12: where the points went, as the server counted them (the chestplate's only since this case), its own line
+    const went = await b.reply((x) => x.startsWith('mend: the last hour'), from2, 8000);
+    note(`case two pieces: ${went}`);
+    if (c > 0) expect(went).toContain(`chestplate +${c} uses`);
+    expect(went).toMatch(/^mend: the last hour: .*elytra \+\d+ uses/);
   }, 300_000);
 
   it.skipIf(!CASES)('`!mend elytra` from smelting what is carried: the reply says what was done and why it stopped', async () => {
@@ -734,6 +739,10 @@ describe.skipIf(!E2E)('@bds mend: the elytra mended from experience the bot gath
     note(`case !mend smelt: ${end}; elytra damage 300 -> ${dmg}; xp ${xp(b).toFixed(1)}`);
     expect(end).toMatch(/^mend: elytra 132 -> 1[34]\d\/432 in \d+ min: .*smelted 8 raw_iron; stopped: no source of experience/);
     expect(dmg).toBeLessThanOrEqual(292);
+    // Track K12: the end line says where the points went, as the server counted them (logged whole: the reply may be cut)
+    const whole = b.logs.filter((l) => l.includes("mend: the job's end:")).pop() ?? '';
+    note(`case !mend smelt, the whole end line: ${whole.replace(/^.*the job's end: /, '')}`);
+    expect(whole).toContain(`where the points went: elytra +${300 - (dmg ?? 300)} uses`);
   }, 500_000);
 
   it.skipIf(!CASES)('`!mend` from mining coal near: the elytra held after each ore while its orbs come', async () => {

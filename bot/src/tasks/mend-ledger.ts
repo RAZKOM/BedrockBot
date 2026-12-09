@@ -1,0 +1,217 @@
+// decision 0110 addendum (Track K12), docs/dev/survival.md "Where the points went": where the experience the bot
+// picks up goes, counted from its own model every tick (the server sends the orbs, the experience bar and every piece's
+// wear; the counts equalled the server's in every case measured). A rise of a Mending piece's uses or of the bar is
+// counted only in the ticks round the moment an orb went at the body (a piece taken out of a chest, an anvil's renewal or an
+// `/xp` is no orb's), with what the bot was doing then: the piece in the hand (`held`), a fight (the blade in the hand), a
+// walk, a job, or idle with the hand refused for a hostile near (`refused`) or not (`idle`). Orbs that went away from the
+// bot (despawned, or out of its view) and orbs still lying are counted too, so `!mend status` and `!mend`'s end line say
+// in plain words how many points went where.
+import type { Vec3 } from '../world/types.ts';
+import { USES_PER_XP } from '../skills/survival/mend.ts';
+
+/** An orb gone this near the feet was picked up (it flies to the body before it is taken). */
+export const LEDGER_PICK_R = 3;
+/**
+ * A rise is an orb's when an orb went at the body this many ticks before or after it at most (the server may send the
+ * piece's new wear a tick before the orb's removal: a furnace take's orbs on the e2e did).
+ */
+export const LEDGER_MATCH_TICKS = 8;
+/** What is kept (ms): `!mend status` says the last hour. */
+export const LEDGER_KEEP_MS = 60 * 60_000;
+/** Orbs farther than this from the bot are not counted as lying near (the server shows entities farther than this). */
+export const LEDGER_LYING_R = 32;
+
+export type LedgerState = 'held' | 'fight' | 'walk' | 'job' | 'refused' | 'idle';
+
+export interface LedgerTick {
+  /** Wall-clock ms. */
+  now: number;
+  /** The total experience points of the bar (level and progress), undefined until the server sent them. */
+  xp: number | undefined;
+  /** Every Mending piece worn, held or carried (gearPieces with mending). */
+  pieces: readonly { name: string; left: number }[];
+  /** The orbs the bot sees. */
+  orbs: readonly { id: bigint; pos: Vec3 }[];
+  me: Vec3;
+  /** What the bot was doing, asked only in a tick with a rise. */
+  state(): LedgerState;
+}
+
+export interface LedgerEntry {
+  at: number;
+  /** A piece's short name (`elytra`, `helmet`, `sword`) or `bar`. */
+  to: string;
+  points: number;
+  state: LedgerState;
+}
+
+export interface LedgerSummary {
+  /** Uses mended by piece (short names). */
+  uses: Map<string, number>;
+  /** Points to the bar, by what the bot was doing. */
+  bar: number;
+  barBy: Partial<Record<LedgerState, number>>;
+  /** Orbs picked up and the points they gave (to price the orbs not picked up). */
+  picked: number;
+  points: number;
+  /** Orbs first seen in the window still lying near the bot, and those that went away from it (despawned, out of view). */
+  lying: number;
+  gone: number;
+}
+
+/** Experience points from level `l` to `l + 1` (the Bedrock and Java table). */
+export function xpToNext(l: number): number {
+  return l <= 15 ? 2 * l + 7 : l <= 30 ? 5 * l - 38 : 9 * l - 158;
+}
+
+/** The bar's total points at level `l` with `progress` (0..1) into the next. */
+export function xpTotal(l: number, progress: number): number {
+  let t = 0;
+  for (let i = 0; i < l; i++) t += xpToNext(i);
+  return t + progress * xpToNext(l);
+}
+
+/** `netherite_helmet` -> `helmet`, `diamond_pickaxe` -> `pickaxe`, `elytra` -> `elytra`. */
+export function shortPiece(name: string): string {
+  const m = /_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$/.exec(name);
+  return m ? m[1]! : name;
+}
+
+interface OrbSeen {
+  first: number;
+  last: Vec3;
+}
+
+export class MendLedger {
+  private readonly entries: LedgerEntry[] = [];
+  private readonly orbs = new Map<bigint, OrbSeen>();
+  /** Orbs gone: when, and whether at the body. */
+  private readonly goneLog: { at: number; first: number; picked: boolean }[] = [];
+  private xp: number | undefined;
+  private uses = new Map<string, { left: number; n: number }>();
+  /** Ticks since an orb last went at the body. */
+  private sincePick = Infinity;
+  /** The tick count, and the rises seen with no orb gone at the body in the window yet (kept LEDGER_MATCH_TICKS). */
+  private tickNo = 0;
+  private pending: (LedgerEntry & { tick: number })[] = [];
+
+  /**
+   * An orb removed (the world's remove event: an orb picked up at once, a furnace take's, is never seen by a tick): at the
+   * body it was picked up, away from it it despawned or went out of view.
+   */
+  orbGone(id: bigint, pos: Vec3, me: Vec3, now: number): void {
+    const s = this.orbs.get(id);
+    this.orbs.delete(id);
+    const picked = Math.hypot(pos.x - me.x, pos.y - me.y, pos.z - me.z) <= LEDGER_PICK_R;
+    if (picked) {
+      this.sincePick = 0;
+      // (rises that came just before the removal: the orb's)
+      for (const p of this.pending) if (this.tickNo - p.tick <= LEDGER_MATCH_TICKS) this.entries.push({ at: p.at, to: p.to, points: p.points, state: p.state });
+      this.pending = [];
+    }
+    this.goneLog.push({ at: now, first: s?.first ?? now, picked });
+  }
+
+  tick(t: LedgerTick): void {
+    // the orbs seen: new ones and where each is (their removal comes by orbGone)
+    const seen = new Set<bigint>();
+    for (const o of t.orbs) {
+      seen.add(o.id);
+      const s = this.orbs.get(o.id);
+      if (s) s.last = { ...o.pos };
+      else this.orbs.set(o.id, { first: t.now, last: { ...o.pos } });
+    }
+    // (one no longer seen whose removal never came: forgotten, not counted)
+    for (const id of this.orbs.keys()) if (!seen.has(id)) this.orbs.delete(id);
+    this.sincePick++;
+    this.tickNo++;
+    this.pending = this.pending.filter((p) => this.tickNo - p.tick <= LEDGER_MATCH_TICKS);
+    // the rises, counted only just after an orb went at the body
+    const orb = this.sincePick <= LEDGER_MATCH_TICKS;
+    let state: LedgerState | undefined;
+    const st = (): LedgerState => (state ??= t.state());
+    const now = new Map<string, { left: number; n: number }>();
+    for (const p of t.pieces) {
+      const k = shortPiece(p.name);
+      const c = now.get(k) ?? { left: 0, n: 0 };
+      now.set(k, { left: c.left + p.left, n: c.n + 1 });
+    }
+    for (const [k, v] of now) {
+      const was = this.uses.get(k);
+      // (a piece more or fewer of that kind: a new baseline, no gain)
+      if (was?.n === v.n && v.left > was.left) this.rise({ at: t.now, to: k, points: (v.left - was.left) / USES_PER_XP, state: st() }, orb);
+    }
+    this.uses = now;
+    if (t.xp !== undefined) {
+      if (this.xp !== undefined && t.xp > this.xp + 0.01) this.rise({ at: t.now, to: 'bar', points: t.xp - this.xp, state: st() }, orb);
+      this.xp = t.xp;
+    }
+    // keep the last hour
+    const old = t.now - LEDGER_KEEP_MS;
+    while (this.entries.length && this.entries[0]!.at < old) this.entries.shift();
+    while (this.goneLog.length && this.goneLog[0]!.at < old) this.goneLog.shift();
+    this.me = t.me;
+  }
+
+  private me: Vec3 | undefined;
+
+  /** A rise: an orb's now (one went at the body in the last ticks), or kept for an orb that goes in the next ones. */
+  private rise(e: LedgerEntry, orb: boolean): void {
+    if (orb) this.entries.push(e);
+    else this.pending.push({ ...e, tick: this.tickNo });
+  }
+
+  /** What came since `from` (ms). */
+  summary(from: number): LedgerSummary {
+    const uses = new Map<string, number>();
+    const barBy: Partial<Record<LedgerState, number>> = {};
+    let bar = 0;
+    let points = 0;
+    for (const e of this.entries) {
+      if (e.at < from) continue;
+      points += e.points;
+      if (e.to === 'bar') {
+        bar += e.points;
+        barBy[e.state] = (barBy[e.state] ?? 0) + e.points;
+      } else uses.set(e.to, (uses.get(e.to) ?? 0) + e.points * USES_PER_XP);
+    }
+    // (picked up in the window, whenever first seen; gone away or lying: only orbs that came in it)
+    const gone = this.goneLog.filter((g) => g.at >= from);
+    const me = this.me;
+    const lying = me ? [...this.orbs.values()].filter((o) => o.first >= from && Math.hypot(o.last.x - me.x, o.last.y - me.y, o.last.z - me.z) <= LEDGER_LYING_R).length : 0;
+    return { uses, bar, barBy, picked: gone.filter((g) => g.picked).length, points, lying, gone: gone.filter((g) => !g.picked && g.first >= from).length };
+  }
+}
+
+const STATE_WORDS: Record<LedgerState, string> = {
+  held: 'with the piece in the hand',
+  fight: 'in fights',
+  walk: 'while walking',
+  job: 'during a job',
+  refused: 'with a mob too near to hold the piece',
+  idle: 'with no piece to hold',
+};
+
+const round = (n: number): number => Math.round(n);
+const pts = (n: number): string => `${round(n)} point${round(n) === 1 ? '' : 's'}`;
+
+/**
+ * In plain words: `elytra +40 uses, helmet +6 uses; 12 points to the experience bar (8 in fights, 4 while walking);
+ * 9 orbs left lying, 3 gone (about 20 points)`; undefined when nothing came.
+ */
+export function ledgerLine(s: LedgerSummary): string | undefined {
+  const parts: string[] = [];
+  const uses = [...s.uses].filter(([, v]) => round(v) > 0).sort((a, b) => b[1] - a[1]);
+  if (uses.length) parts.push(uses.map(([k, v]) => `${k} +${round(v)} use${round(v) === 1 ? '' : 's'}`).join(', '));
+  if (round(s.bar) > 0) {
+    const by = (Object.entries(s.barBy) as [LedgerState, number][]).filter(([, v]) => round(v) > 0).sort((a, b) => b[1] - a[1]);
+    parts.push(`${pts(s.bar)} to the experience bar${by.length ? ` (${by.map(([k, v]) => `${round(v)} ${STATE_WORDS[k]}`).join(', ')})` : ''}`);
+  }
+  const lost = s.lying + s.gone;
+  if (lost > 0) {
+    const per = s.picked > 0 ? s.points / s.picked : 0;
+    const what = [s.lying ? `${s.lying} left lying` : '', s.gone ? `${s.gone} gone before they were picked up` : ''].filter(Boolean).join(', ');
+    parts.push(`orbs ${what}${per > 0 ? ` (about ${pts(lost * per)})` : ''}`);
+  }
+  return parts.length ? parts.join('; ') : undefined;
+}

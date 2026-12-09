@@ -74,6 +74,20 @@ export interface MendHandDeps {
   walkBlocked?(to: Vec3): { why: string; pending?: boolean } | undefined;
   /** The hand is free for the watcher: no user process, no walk, no fight, the kit idle, not gliding. */
   handFree(): boolean;
+  /**
+   * Track K12 (`fightOrbs`): the only thing that keeps the hand from being free is the walk home after a fight (the
+   * low-priority home return). With orbs near the watcher stops that walk (pauseHome), holds and walks to the orbs, and
+   * starts it again (resumeHome); once a walk home: the one it started again is not stopped.
+   */
+  homeWalk?(): boolean;
+  pauseHome?(): void;
+  resumeHome?(): void;
+  /**
+   * Track K12 (`fightOrbs`): the only thing that keeps the hand from being free is the walk to a fight's drops (it runs
+   * only with no other hostile within 16 and crosses the kill's orbs): the watcher holds while it goes, with no walk of
+   * its own.
+   */
+  dropWalk?(): boolean;
   /** `mendOnTheWay` and the worn-tool limits. */
   settings(): { on: boolean; toolWearLimit: number; mendAt: number };
   waitTicks(n: number): Promise<void>;
@@ -364,8 +378,8 @@ export class MendHand {
           break;
         }
         // orbs that lie where they fell (a kill's, an ore's, a furnace's behind its block): one short walk to the nearest
-        // (the hold goes on meanwhile); not during a furnace take, whose window is open
-        if (why !== 'furnace' && !walked && t >= ORB_WALK_AFTER && this.d.walkTo) {
+        // (the hold goes on meanwhile); not during a furnace take, whose window is open, nor on the walk to a fight's drops (it goes there)
+        if (why !== 'furnace' && why !== 'drops' && !walked && t >= ORB_WALK_AFTER && this.d.walkTo) {
           const o = nearestOrb(this.d.entities(), this.d.position());
           const block = o && o.d > ORB_PICKED ? this.walkBlock(o.p) : undefined;
           // (a probe still running: asked again for up to SETTLE_TICKS, then the walk is refused)
@@ -384,7 +398,7 @@ export class MendHand {
         const n = orbsNear(this.d.entities(), this.d.position());
         seen = Math.max(seen, n);
         clear = n === 0 ? clear + 1 : 0;
-        if (t >= (why === 'orbs' ? HOLD_MIN_TICKS : HOLD_ORE_MIN_TICKS) && clear >= HOLD_CLEAR_TICKS) {
+        if (t >= (why === 'orbs' || why === 'drops' ? HOLD_MIN_TICKS : HOLD_ORE_MIN_TICKS) && clear >= HOLD_CLEAR_TICKS) {
           ended = 'no orb near';
           break;
         }
@@ -444,22 +458,60 @@ export class MendHand {
     }
   }
 
-  /** Watcher ticks; no watcher hold before quietUntil (after a hold that mended nothing: orbs that do not come). */
+  /**
+   * Watcher ticks; before quietUntil the orbs a hold that mended nothing left near (quietOrbs: orbs that do not come)
+   * start no hold. Track K12: only those: a new kill's orbs start one at once (a quiet for every orb let points of a
+   * busy night go to the bar with the hand free).
+   */
   private ticks = 0;
   private quietUntil = 0;
+  private quietOrbs = new Set<bigint>();
+
+  /** The orbs within ORB_NEAR now (their ids). */
+  private orbIdsNear(): Set<bigint> {
+    const me = this.d.position();
+    const out = new Set<bigint>();
+    for (const e of this.d.entities().values()) if (e.type.endsWith('xp_orb') && Math.hypot(e.pos.x - me.x, e.pos.y - me.y, e.pos.z - me.z) <= ORB_NEAR) out.add(e.runtimeId);
+    return out;
+  }
+
+  /** The walk home the watcher stopped once already is going on again (not stopped twice). */
+  private homeResumed = false;
 
   /** The watcher (every tick): orbs near with the hand free and no hostile that can hurt the bot: a hold. */
   tick(): void {
     this.ticks++;
-    if (this.running || this.ticks < this.quietUntil || !this.on()) return;
-    if (orbsNear(this.d.entities(), this.d.position()) === 0) return;
-    if (!this.d.handFree() || this.d.threat()) return;
+    if (this.running) return;
+    // (the walk home after a fight: the orbs first, once a walk; a fight or a job since: the next walk home may be stopped)
+    const free = this.d.handFree();
+    const walkHome = !free && this.d.homeWalk?.() === true;
+    // (the walk to a fight's drops: held while it goes over the orbs)
+    const drops = !free && !walkHome && this.d.dropWalk?.() === true;
+    if (!free && !walkHome) this.homeResumed = false;
+    if (!this.on()) return;
+    const near = this.orbIdsNear();
+    if (this.ticks < this.quietUntil) for (const id of this.quietOrbs) near.delete(id);
+    if (near.size === 0) return;
+    const home = walkHome && !this.homeResumed && !!this.d.pauseHome;
+    if ((!free && !home && !drops) || this.d.threat()) return;
     if (!this.turn()) return;
-    void this.catchOrbs('orbs')
+    if (home) {
+      this.d.pauseHome!();
+      this.log.info('mend: the orbs of the fight first, then home');
+    }
+    void this.catchOrbs(drops ? 'drops' : 'orbs')
       .then((r) => {
         // (orbs that did not come: quiet; a hold a hostile ended or never let start is tried again once it is gone)
-        if (r.why !== 'hostile' && (r.after === undefined || r.after === r.before)) this.quietUntil = this.ticks + WATCH_QUIET_TICKS;
+        if (r.why !== 'hostile' && (r.after === undefined || r.after === r.before)) {
+          this.quietUntil = this.ticks + WATCH_QUIET_TICKS;
+          this.quietOrbs = this.orbIdsNear();
+        }
       })
-      .catch((err: unknown) => this.log.warn(`mend: ${err instanceof Error ? err.message : String(err)}`));
+      .catch((err: unknown) => this.log.warn(`mend: ${err instanceof Error ? err.message : String(err)}`))
+      .finally(() => {
+        if (!home) return;
+        this.homeResumed = true;
+        this.d.resumeHome?.();
+      });
   }
 }

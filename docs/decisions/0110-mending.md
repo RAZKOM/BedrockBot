@@ -128,6 +128,21 @@ Track K6 (addenda, 2026-11-20; ../dev/survival.md "Mending"):
     short flight's wear, for 4 coal); a pass that mended nothing waits 10 minutes. The smelt runs inside the chore's
     own process so that a typed command pre-empts it. Tested on a flat server: 8 raw iron in a home chest smelted and
     10 to 12 uses mended, 3 of 3; not measured over a day on a real home.
+11. **Where the points went (addendum, Track K12; tasks/mend-ledger.ts `MendLedger`).** A passive count, every tick,
+    of the rises of every Mending piece's uses and of the bar's points, taken only within 8 ticks of an orb going
+    within 3 blocks of the bot, before or after it (so a piece out of a chest, an anvil or an `/xp` is not counted), each put down to
+    what the bot was doing then, and of the orbs that went away or lie, priced at the window's points an orb. `!mend
+    status` adds the last hour as its own line (`mend: the last hour: elytra +40 uses, helmet +6 uses; 12 points to
+    the experience bar (8 in fights, 4 while walking); orbs 9 left lying (about 15 points)`), and a `!mend` job's end
+    line is followed by `mend: where the points went: ...` for the job. Its own line, because the status can already
+    reach the chat's limit.
+12. **A night's kill points (addendum, Track K12).** Three changes to the watcher; the hold rule and the walk rule are
+    unchanged. (a) The quiet after a hold that mended nothing is for the orbs that hold left near, not for every orb:
+    a new kill's orbs start a hold at once. (b) `fightOrbs` (default on): the guard's walk to a fight's drops
+    (it runs only with no other hostile within 16) holds the piece while it goes, with no walk of the hold's own; (c)
+    the same setting stops the walk home after a fight (the low-priority home return) once while orbs lie within 8:
+    the hold and its walk to the orbs first, then the walk home again. Taking armour off at night to give the elytra
+    the worn pieces' share is not done (an owner choice: "Measured: where a night's kill points go").
 
 ## Not built
 
@@ -257,6 +272,36 @@ elytra (432 uses) is about 60 to 70 ores: 3 to 23 minutes of mining (3 to 22 s a
 7 s each and the walks to and from the portals, at a site with quartz within 16 (6 of 10 sites). The stays with mobs
 that followed: decision 0041 "Measured: stays with mobs".
 
+## Measured: where a night's kill points go
+
+Track K12, bds-gaunt: gaunt-mobs `MOBS_NIGHT=1 MOBS_NIGHT_MEND=watch` with test/e2e/mend-night.ts counting every orb,
+natural spawns dusk to dawn (about 580 s), guard 16 round home, the live kit; a Mending elytra at 132/432 carried.
+Arm "elytra": no other damaged Mending piece. Arm "armour": the helmet and the leggings damaged Mending, the
+chestplate and the boots full Mending, the sword Mending. 3 nights an arm before (the base's rules) and after. Points
+are experience points (1 point = 2 uses); orbs not picked up are priced at the points a picked-up orb gave.
+
+| Arm | Kills | Points picked up | Not picked up | A kill: elytra / bar / other pieces / lost | Damage (nights) | Lowest | Deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| elytra, before | 47 | 153: elytra 92, bar 61 (fights 24, walks 17, idle 20) | 16 orbs, about 26 | 1.96 / 1.30 / 0 / 0.55 | 1.9, 1.1, 4.4 | 17.5 | 0 |
+| elytra, after | 66 | 251: elytra 180, bar 71 (fights 23, walks 10, idle 33, the elytra held 5) | 18 orbs, about 32 | 2.73 / 1.08 / 0 / 0.48 | 2.5, 1.9, 1.5 | 18.1 | 0 |
+| armour, before | 32 | 110: elytra 28, helmet 26, leggings 39, sword 9, bar 6, the rest 3 | 30 orbs, about 52 | 0.88 / 0.19 / 2.38 / 1.64 | 0, 4.1, 2.8 | 15.9 | 0 |
+| armour, after | 39 | 144: elytra 25, helmet 36, leggings 42, sword 19, bar 14, the rest 8 | 25 orbs, about 43 | 0.64 / 0.36 / 2.69 / 1.10 | 0, 7.1, 3.6 | 13.9 | 0 |
+
+Why orbs were not picked up (orbs; before -> after): never within 8 of the bot while its hand was free 27 -> 20,
+held for but not reached 17 -> 20, within 8 with the hand free and no hold 2 -> 3. Full Mending pieces took nothing
+(a picked-up orb gave 1.61 to 1.76 points in either arm, so none went unseen into a full piece); carried pieces took
+nothing. With the two damaged
+worn pieces the elytra took 23 to 40 of each 100 points picked up while it was held: the rest mended the armour.
+
+Safety: 0 deaths in 12 nights; HP lost per kill 0.18 before (14.3 over 79 kills), 0.16 after (16.6 over 105); the
+7.1 night was a zombie's hit and 3 ticks of fire (a burning zombie at dawn), during a guard fight. `fightOrbs` moves
+the bot only under the walk rule and holds only under the hold rule, so it ships on.
+
+The owner's choice that is left: the worn pieces' share. With k damaged Mending pieces worn, a held elytra gets about
+1 in k + 1 of each orb (the armour arm's elytra 0.64 to 0.88 points a kill against 2.73 alone). Taking damaged armour
+off at night would give the elytra the rest at the cost of the armour on a night of fights; keeping the armour full by
+day (the chore mends worn pieces too) gives the same without it. Neither is done here.
+
 ## Measured: the chore
 
 test/e2e/mend.test.ts, bds-farm, by day: 8 raw iron in a chest at home, 2 coal carried, a furnace where the cooker
@@ -270,8 +315,10 @@ on; 8 of 32 items this hour` (3 of 3 runs, 10 to 12 uses each).
   furnace, the bot standing by it.
 - The offhand: the server refuses an elytra there, and a Mending shield in the offhand is mended where it is; no other
   piece is moved into the offhand (the shield goes back only into an empty one).
-- The post's losses: how a night's lost kill points split between holds the rule refused and orbs picked up before the
-  fight's end freed the hand was not counted.
+- A night's losses (counted since Track K12, "Measured: where a night's kill points go"): the bar still takes about
+  1.1 points a kill with the elytra alone, in fights (the sword is in the hand: 23 of 71) and idle (33 of 71: orbs
+  that reached the bot between holds, 10 of them with a hostile able to reach); a tenth to a fifth of the orbs are held
+  for and not reached (the walk rule) or never come near the free hand.
 - The chore was not measured on a real home over a day (how often it starts, what it takes from the chests), nor with
   a furnace the owner keeps for other things.
 - A `!mend` quartz trip to the Nether: not built; what it would need is in decision 0041 "Open points: a Nether trip
