@@ -58,6 +58,9 @@ import { corridorAirborne, corridorProviderOf, corridorWanted } from '../skills/
 import type { CorridorReport, SkyHint, StepOutcome } from '../skills/fly/corridor/executor.ts';
 import { CORRIDOR_HEALTH_MIN, corridorEndLine, flyWayWindow, REFILL_MOB_REACH, runCorridorTrip, stopCorridorTrip, type CorridorWiring, type TripStyle } from './commands-corridor.ts';
 import { TripStops, tripOwn } from './trip-stop.ts';
+import { flySeconds as tripFlyS, walkSeconds as tripWalkS } from '../skills/items/upkeep.ts'; // (Track XP2: a trip's options priced as the mend planner prices them)
+import { tripMendLine, tripPlan, type TripPlan } from '../tasks/xp-plan.ts';
+import type { TripMend } from '../tasks/process/readiness.ts';
 import { nodeFeet, wayAt, wayGate, wayMobs, wayPrice, wayProven, WayScout, wayStretchOptions, WAY_ARM_NEAR, WAY_NEAR, WAY_OVER_S, WAY_PROVE_MS, WAY_PROVE_NODES, WAY_START_OFF, WAY_TICK_MS, type WayWindow } from '../skills/fly/cave/waywin.ts';
 import { windowRequest } from '../skills/fly/corridor/drive.ts';
 import { flightPrice, flyThenWalkDecide, flyThenWalkWhy, PATH_PACE, takeoffTurn, walkSeconds, type FlyThenWalkAnswer } from '../skills/fly/landprice.ts';
@@ -1310,7 +1313,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   // (`own`, Track FR2: the answer of a decision asked with `!fly`'s own rocket rule, AutoAsk.own: the trip's later questions ask with it too)
   // (`part`, Track FR5: a flight to a stop on the way, the blocks of the trip the elytra covers: the rest is walked)
   // (`cause`, Track FR6: why the takeoff here was refused, takeoffFor; undefined: a closed sky)
-  type AutoFly = ({ kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean; warn?: string; part?: number } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string; cause?: TakeoffCause } | { kind: 'hop_ask'; why: string }) & { own?: boolean };
+  // (`mend`, Track XP2: mending the elytra first at a source near the start, then the flight asked again: its one line, the mend priced, the plan)
+  type AutoFly = ({ kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean; warn?: string; part?: number } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string; cause?: TakeoffCause } | { kind: 'hop_ask'; why: string } | { kind: 'mend'; line: string; mend: TripMend; plan: TripPlan }) & { own?: boolean };
   /**
    * what an automatic flight is asked with. `own` (Track FR2): `!fly`'s own rocket rule, a flight on any rocket at hand (it
    * warns when they are under the need, rocketsUnderNeedLine) instead of the automatic rule's need (rocketsWhy): a `!fly`
@@ -1324,6 +1328,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     own?: boolean;
     /** Track FR5: the decision for a stop on the way of a trip the elytra does not cover whole (coverShort): no part of a part, no hop. */
     part?: boolean;
+    /**
+     * Track XP2: the trip may mend the elytra first (coverShort weighs it): a trip's first question (`!fly`, `!goto` and any
+     * pve.walk), not a walk's re-check, a step after the mend or the trip home (it may be in danger after a respawn).
+     */
+    mend?: boolean;
   }
   /** the options of a trip's later question after an answer `f` (its `own` rule carried on). */
   const askOf = (f: { own?: boolean } | undefined, o: AutoAsk = {}): AutoAsk => (f?.own ? { ...o, own: true } : o);
@@ -1679,17 +1688,28 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * refused there, the part is shortened, PART_TRIES times); nothing is flown when the part is under flyMin. Before this
    * (decision 0107) such a trip was walked whole.
    *
-   * This is the one place a trip the elytra does not cover decides what to do instead: a choice to mend the elytra
-   * first (Track XP1: the mend-then-fly choice) goes here, before the part is planned.
+   * This is the one place a trip the elytra does not cover decides what to do instead. Track XP2 (decision 0110,
+   * its Track XP2 addendum): with `o.mend`, mending the elytra first at a source near the start and flying the whole
+   * trip is weighed against the part and against the walk (tasks/xp-plan.ts tripPlan, mendFirst): the part's estimate
+   * first (a mend that beats it beats any part the decision could find, which is never longer), then the part decided
+   * (its flight and the walk after it), or the walk when no part flies.
    */
   const coverShort = async (from: Vec3, goalBlock: Vec3, label: string, half: number, k: ReturnType<typeof readKit>, cover: ReturnType<typeof coverOf>, distance: number, o: AutoAsk): Promise<AutoFly | undefined> => {
     if (k.elytraLeft === undefined || dim() !== OVERWORLD) return undefined;
     const least = d.settings.get('flyMin') + 1;
     const spend = k.elytraLeft - cover.limit;
     // (the second ask refused a trip the first one covered: its share of the need)
-    let part = tripPart(k.elytraLeft, cover.limit, distance, k.elytraUnbreaking ?? 0, least) ?? (cover.need > spend && spend > 0 ? Math.floor((distance * spend) / cover.need) : undefined);
+    const est = tripPart(k.elytraLeft, cover.limit, distance, k.elytraUnbreaking ?? 0, least);
+    let part = est ?? (cover.need > spend && spend > 0 ? Math.floor((distance * spend) / cover.need) : undefined);
+    // Track XP2: what mending first takes (undefined: no mend for this trip), and the choice with the part's estimate
+    // (wear.ts tripPart, as the trip readiness and `!fly` price it)
+    // (and only when the rockets at hand fly the whole trip after it: `!fly`'s own rule, any rocket at hand)
     const gx = goalBlock.x + 0.5;
     const gz = goalBlock.z + 0.5;
+    const mendable = o.mend === true && !o.walking && !o.part && (o.own === true || rocketsWhy(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, distance) === undefined);
+    const m = mendable ? mendStock()?.tripMend?.(distance, wholeAsk(from, goalBlock, k, distance, cover.need)) : undefined;
+    const first = m ? mendFirst(m, distance, label, est ?? 0, o) : undefined;
+    if (first) return first;
     for (let i = 0; i < PART_TRIES && part !== undefined && part >= least && part < distance; i++) {
       const sx = Math.floor(from.x + ((gx - from.x) * part) / distance);
       const sz = Math.floor(from.z + ((gz - from.z) * part) / distance);
@@ -1697,17 +1717,55 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const top = skyTop(sx, sz);
       const stop = { x: sx, y: top !== undefined ? top + 1 : Math.floor(from.y + 1e-6), z: sz };
       partShort = false;
-      const r = await autoFlyFrom(from, stop, `a stop on the way to ${label}`, half, { ...o, part: true });
+      const r = await autoFlyFrom(from, stop, `a stop on the way to ${label}`, half, { ...o, part: true, mend: false });
+      // (Track XP2: the part decided, priced as flown: the flight to the stop, a walk to its takeoff site, the walk after)
+      const partPrice = (walk = 0): { blocks: number; seconds: number } => ({ blocks: part!, seconds: tripWalkS(walk) + tripFlyS(hdist(from, stop)) + tripWalkS(Math.max(0, distance - part!)) });
       if (r?.kind === 'fly') {
+        const mend = m ? mendFirst(m, distance, label, partPrice(), o) : undefined;
+        if (mend) return mend;
         log.info(`fly: the elytra does not cover the trip to ${label} (${Math.round(distance)} blocks, needs about ${cover.need}, ${spend} over the limit): flying ${part} to the stop ${stop.x} ${stop.y} ${stop.z}, then walking`);
         return { ...r, part, line: priced(tripPartLine(part, distance, label, k.elytraLeft, cover.limit, k.elytraUnbreaking ?? 0), part) };
       }
-      if (r?.kind === 'site') return { ...r, line: r.line.replace(/, then flying \(.*\)$/, `, then flying ${part} of the ${plural(Math.round(distance), 'block')} to ${label} and walking the rest`) };
+      if (r?.kind === 'site') return (m ? mendFirst(m, distance, label, partPrice(r.site.walk), o) : undefined) ?? { ...r, line: r.line.replace(/, then flying \(.*\)$/, `, then flying ${part} of the ${plural(Math.round(distance), 'block')} to ${label} and walking the rest`) };
       if (r) return r;
-      if (!partShort) return undefined;
+      if (!partShort) break;
       part = Math.floor(part * PART_SHORTER);
     }
-    return undefined;
+    // (Track XP2: no part flies: mending first against the walk alone)
+    return m ? mendFirst(m, distance, label, 0, o) : undefined;
+  };
+  /**
+   * Track XP2: the uses the whole trip's flight will ask for once its landing and cruise are known (the goal held over
+   * where its ground is not loaded, the cruise FlyProcess plans): a mend to the first ask only stopped short of it
+   * (bds-farm: 176 asked first, 203 at the takeoff after the mend; the trip flew a part). At least `first`.
+   */
+  const wholeAsk = (from: Vec3, goalBlock: Vec3, k: ReturnType<typeof readKit>, distance: number, first: number): number => {
+    const top = skyTop(goalBlock.x, goalBlock.z);
+    const target: LandingTarget = { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5, top: top !== undefined ? top + 1 : goalBlock.y, half: 1, hold: top === undefined };
+    const pc = plannedCruise(from, target, skyTop, d.settings);
+    const cruise = { climb: Math.max(0, pc.cruiseY - from.y), over: cruiseOver(pc.cruiseY, from.y, target.top), arrive: plannedArrival(from, target, pc.cruiseY, skyTop, d.settings) };
+    return Math.max(first, coverOf(k, distance, true, cruise).need);
+  };
+  /** Track XP2: the trip readiness's mend step (chat/commands-mend.ts): what mending the elytra first takes, and its run. */
+  const mendStock = () => pve.tripStocks?.find((s) => s.name === 'mend'); // (a test's fake controller may have none)
+  /** Track XP2: the plan logged once a goal and a plan line (a trip asks a few times: the estimate, the part decided). */
+  let mendLogged = '';
+  /**
+   * Track XP2: the trip's choice with mending first priced (tasks/xp-plan.ts tripPlan): `part` the blocks of the part's
+   * estimate (0: none flies), or the part decided with its price. The mend's answer (its one line), or undefined.
+   */
+  const mendFirst = (m: TripMend, distance: number, label: string, part: number | { blocks: number; seconds: number }, o: AutoAsk): AutoFly | undefined => {
+    const plan = tripPlan({ distance, cover: typeof part === 'number' ? part : 0, need: m.need, best: m.best, walkS: tripWalkS, flyS: tripFlyS, ...(typeof part === 'number' ? {} : { part }) });
+    const key = `${label}|${plan.line}`;
+    if (mendLogged !== key) log.info(`fly: the elytra does not cover the trip to ${label} (${Math.round(distance)} blocks; short by ${m.need.points} points): ${plan.line}`);
+    mendLogged = key;
+    if (plan.take !== 'mend') return undefined;
+    return { kind: 'mend', line: tripMendLine(plan, distance), mend: m, plan, ...(o.own ? { own: true } : {}) };
+  };
+  /** Track XP2: `!fly`'s first look: mending first beats the part's estimate and the walk of a trip of `distance` blocks from here. */
+  const mendWins = (distance: number, asked: number): boolean => {
+    const m = mendStock()?.tripMend?.(distance, asked);
+    return m !== undefined && tripPlan({ distance, cover: m.part, need: m.need, best: m.best, walkS: tripWalkS, flyS: tripFlyS }).take === 'mend';
   };
   /**
    * Track FR3 (W2): a command's trip that flies says so at the level of its first line (`walking to ...`, said while the
@@ -2023,11 +2081,34 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (at && here && hdist(at, here) <= SHORT_FLIGHT) refusedTakeoffs.push({ x: at.x, z: at.z, at: Date.now() });
     return watchWalk(goal, label, half, walk, walk, legWalk, own);
   };
+  /**
+   * Track XP2 (decision 0110 addendum, docs/dev/flight-kit.md "Mending first"): the trip mends the elytra first, then
+   * flies. One line says the choice and its time up front; the mend is a step of the trip (TripMendProcess: the trip owns
+   * the body throughout, a stop of the trip ends the mend and the trip); then the flight is asked again from where the body
+   * stands (a mend that fell short flies the part the elytra covers, or walks, as any trip: no second mend).
+   */
+  const mendThenFly = async (f: Extract<AutoFly, { kind: 'mend' }>, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: LegWalk): Promise<SkillResult> => {
+    const stock = mendStock();
+    if (!stock?.mendFor) return watchWalk(goal, label, half, walk, walk, legWalk, f.own);
+    d.chat.say(f.line, flightLevel());
+    log.info(`fly: the trip to ${label}: ${f.line} (${f.plan.line})`);
+    tripRuns.mayFly(); // (`!fly stop` ends it too)
+    tripRuns.stage('mending the elytra first');
+    const end = await stock.mendFor(f.mend, () => !tripRuns.stopped(), `mending the elytra first, then flying to ${label}`);
+    if (tripRuns.stopped() || (!end.ok && /^(stopped|death|dispose)$/.test(end.reason ?? ''))) return STOPPED;
+    const g = goal();
+    if (!g) return walk();
+    const again = await tripFly(g, label, half, askOf(f));
+    if (tripRuns.stopped()) return STOPPED;
+    if (!again) return watchWalk(goal, label, half, walk, walk, legWalk, f.own);
+    return runAuto(again, goal, label, half, walk, legWalk);
+  };
   const runAuto = async (f: AutoFly, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: LegWalk, pieces = 0, lost = 0): Promise<SkillResult> => {
     if (tripRuns.stopped()) return STOPPED; // (Track FR6: a stopped trip decides nothing more)
     const g0 = goal();
     if (!g0) return walk();
     if (f.kind === 'walk_out') return walkOut(g0, label, half, f, walk, legWalk);
+    if (f.kind === 'mend') return mendThenFly(f, goal, label, half, walk, legWalk);
     // (a walk's own answer, never a trip's first: the walk, watched, stops for it)
     if (f.kind === 'hop_ask') return watchWalk(goal, label, half, walk, walk, legWalk, f.own);
     if (f.kind === 'fly') {
@@ -2439,10 +2520,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   // (Track FR6: each a trip a stop ends between any two of its steps, chat/trip-stop.ts)
   pve.walk = (goal: Goal, opts: GotoOptions = {}, label?: string): Promise<SkillResult> => {
     if (goal.type !== 'block') return walk0(goal, opts, label);
-    return tripRuns.run(label?.replace(/^walking (to )?/, '') ?? fmt(goal.p), () => owned(label ?? 'a walk', () => tripWalk(goal, opts, label))); // (Track RF11: the trip owns the body throughout)
+    // (Track XP2: a trip's own start may mend the elytra first; a walk that is a step of a trip, not)
+    const start = !tripRuns.inside();
+    return tripRuns.run(label?.replace(/^walking (to )?/, '') ?? fmt(goal.p), () => owned(label ?? 'a walk', () => tripWalk(goal, opts, label, start))); // (Track RF11: the trip owns the body throughout)
   };
-  /** pve.walk to a block (a trip: it may fly; above). */
-  const tripWalk = async (goal: Extract<Goal, { type: 'block' }>, opts: GotoOptions, label: string | undefined): Promise<SkillResult> => {
+  /** pve.walk to a block (a trip: it may fly; above). `start`: the trip's own start (Track XP2: it may mend first). */
+  const tripWalk = async (goal: Extract<Goal, { type: 'block' }>, opts: GotoOptions, label: string | undefined, start = false): Promise<SkillResult> => {
     const name = label?.replace(/^walking (to )?/, '') ?? fmt(goal.p);
     // a walk that starts where a landing probe of this trip's goal started (the cell the flight landed on)
     // walks the probe's whole way (GotoOptions.way), read when the walk starts
@@ -2463,7 +2546,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       return afterTakeOver(air, () => pve.walk(goal, opts, label), plain);
     }
     await rocketsFirst(goal.p); // (F4: the readiness's rockets first, then the decision)
-    const f = await tripFly(goal.p, name, 1); // a refusal says why (sayWalk)
+    const f = await tripFly(goal.p, name, 1, start ? { mend: true } : {}); // a refusal says why (sayWalk)
     // a walk that does not fly looks for a takeoff again on the way
     if (!f) return watchWalk(() => goal.p, name, 1, plain, plain, legWalk).then((r) => glideFallback(r, goal.p, name, 1, plain));
     tripRuns.mayFly(); // (Track FR6: a walk that decided a flight, a takeoff site or a walk out: `!fly stop` ends it)
@@ -3081,7 +3164,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       // automatic flight's way with `!fly`'s own rule below: coverShort)
       const cover = coverOf(k, distance);
       const partly = !cover.ok && !t.player && dim() === OVERWORLD && tripPart(k.elytraLeft, cover.limit, distance, k.elytraUnbreaking ?? 0, d.settings.get('flyMin') + 1) !== undefined;
-      if (!cover.ok && !partly) {
+      // (Track XP2: or mending the elytra first at a source near here beats walking it: the same way, coverShort mends first)
+      const mendable = !cover.ok && !partly && !t.player && dim() === OVERWORLD && mendWins(distance, wholeAsk(from, t.goal, k, distance, cover.need));
+      if (!cover.ok && !partly && !mendable) {
         reply(`fly: ${tripCoverLine(cover, distance)}${spareTail} (walk: !goto)`);
         return;
       }
@@ -3111,7 +3196,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       // the trip by the automatic flight's way, asked with `!fly`'s own rocket rule: a takeoff site, the flight (Track
       // FR5: to a stop on the way when the elytra covers only a part), the rest walked and re-checked on the way
       const viaAuto = async (): Promise<void> => {
-        const auto = await tripFly(t.goal, t.label, t.half, { own: true });
+        const auto = await tripFly(t.goal, t.label, t.half, { own: true, mend: true }); // (Track XP2: a `!fly` may mend first)
         const w = auto ? await runAuto(auto, () => t.goal, t.label, t.half, rest, (leg, o) => walk0(leg, o ?? {}, `walking to ${t.label} (to open sky)`, LEG_ONWARD)) : await rest();
         if (said) return;
         if (w.ok) reply(`walked to ${t.label}`, 'quiet');
@@ -3218,9 +3303,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
       })();
       };
-      // Track FR5: the elytra covers a part of the trip: its flight to a stop on the way says the split, the rest is walked
-      if (partly) {
-        void viaAuto();
+      // Track FR5: the elytra covers a part of the trip: its flight to a stop on the way says the split, the rest is walked;
+      // Track XP2: or the elytra is mended first (coverShort weighs the three): one trip that owns the body, a stop ends it
+      if (partly || mendable) {
+        void tripRuns.run(t.label, () => owned(trip, viaAuto), { flies: true });
         return;
       }
       // a long trip to a covered goal (a cave, a chamber) follows the coarse layer's corridor when the task has one

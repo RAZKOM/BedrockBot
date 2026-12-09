@@ -11,6 +11,7 @@ import { silentLogger } from '../../../src/log.ts';
 import type { Goal, SkillResult } from '../../../src/skills/types.ts';
 import { parseBlockArgs, type CommandDeps } from '../../../src/tasks/process/deps.ts';
 import { FlightBrain, climbMomentum } from '../../../src/skills/fly/brain.ts';
+import { tripCover } from '../../../src/skills/fly/wear.ts';
 import { skyQuery } from '../../../src/skills/fly/controller.ts';
 import { elytraWornLimit, fireworksLowLine, flightKitSlots, isFireworksBox, isFlightKitItem, keptKitLine, kitLine, kitReady, readKit, SupplyWatch } from '../../../src/skills/fly/kit.ts';
 import {
@@ -1044,5 +1045,133 @@ describe('fly: part of a trip the elytra does not cover, the burn of the rockets
     const plain = comeRig();
     void plain.pve.come('Steve');
     expect(burnOf(await flyOf(plain))).toBeUndefined();
+  });
+});
+
+// Track XP2 (docs/dev/flight-kit.md "Mending first"; decision 0110, Track XP2 addendum): a trip the elytra does not cover weighs
+// flying the part it covers and walking the rest, mending it first at a source near the start and flying it whole, and
+// walking; the fastest wins (the mend by 30 s). The mend step is the trip readiness's (a fake here: its price, its run)
+describe('fly: mending the elytra first when that beats flying part of the way (Track XP2)', () => {
+  const waitFor = async <T>(f: () => T | undefined, n = 400): Promise<T | undefined> => {
+    for (let i = 0; i < n; i++) {
+      const v = f();
+      if (v !== undefined) return v;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    return undefined;
+  };
+  const flyOf = (r: { added: unknown[] }) => waitFor(() => r.added.find((p): p is FlyProcess => p instanceof FlyProcess));
+  /**
+   * The mend step's fake: a mend of 80 points (160 uses) priced at `seconds`; its run mends the elytra in slot 1 to full,
+   * or (`hold`) waits until the trip is stopped.
+   */
+  const mendStock = (seconds: number, o: { hold?: boolean; part?: number } = {}) => {
+    const s = {
+      asked: [] as number[],
+      uses: [] as (number | undefined)[],
+      runs: 0,
+      slots: undefined as (ItemStack | null)[] | undefined,
+      name: 'mend' as const,
+      needed: () => false,
+      run: () => Promise.resolve(),
+      tripMend: (distance: number, uses?: number) => {
+        s.asked.push(Math.round(distance));
+        s.uses.push(uses);
+        const best = { kind: 'fish' as const, ppm: 14, setupS: 12, cap: 900, what: 'fishing at the water 6 blocks off', points: 80, seconds, rate: (80 / seconds) * 60 };
+        return { need: { points: 80, piece: 'elytra', left: 150, max: 432, critical: true, why: 'trip' as const }, best, until: 310, part: o.part ?? 1714 };
+      },
+      mendFor: async (_m: unknown, alive: () => boolean) => {
+        s.runs++;
+        if (o.hold) {
+          while (alive()) await new Promise((res) => setTimeout(res, 10));
+          return { ok: false, reason: 'stopped' };
+        }
+        s.slots![1] = item('elytra', 1, 0);
+        return { ok: true };
+      },
+    };
+    return s;
+  };
+  const rigWith = (stock: ReturnType<typeof mendStock>, uses = 150, home?: { x: number; y: number; z: number }) => {
+    const r = comeRig({ slots: [item('firework_rocket', 64), item('elytra', 1, 432 - uses)], stocks: [stock], ...(home ? { home } : {}) });
+    stock.slots = r.slots;
+    return r;
+  };
+  const flyCmd = (r: ReturnType<typeof comeRig>, out: string[]) => r.cmds.get('fly')!.run({ args: ['0', String(FEET), '3000'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} });
+  const MEND_LINE = /^mending the elytra first \(about 2 min of fishing for 160 uses\), then flying the 3000 blocks: about 4 min against \d+ min flying 1714 and walking the rest$/;
+
+  it('!fly 3000 blocks on 150 uses, a mend near that beats the part by minutes: mended first (said up front), then flown whole (it flew 1714 and walked the rest)', async () => {
+    const stock = mendStock(120);
+    const r = rigWith(stock);
+    const out: string[] = [];
+    flyCmd(r, out);
+    const fly = await flyOf(r);
+    expect(stock.runs).toBe(1);
+    expect(r.said.find((l) => l.startsWith('mending the elytra first')), String(r.said)).toMatch(MEND_LINE);
+    expect(fly!.target).toMatchObject({ x: 0.5, z: 3000.5 }); // the whole trip, not a stop on the way
+    expect(r.said.some((l) => /^flying \d+ of the 3000 blocks/.test(l))).toBe(false);
+    // the mend is sized to the whole flight's ask (the goal held over, the cruise planned), not the first ask's: a mend to
+    // the first stopped short of the takeoff's ask on bds-farm (176 against 203) and the trip flew a part
+    expect(stock.uses[0]).toBeGreaterThan(tripCover(150, 30, 3000).need);
+  });
+
+  it('the same trip with mending far slower: the part is flown as before and nothing is mended (the mend was priced)', async () => {
+    const stock = mendStock(400);
+    const r = rigWith(stock);
+    flyCmd(r, []);
+    const fly = await flyOf(r);
+    expect(stock.asked).toContain(3000);
+    expect(stock.runs).toBe(0);
+    expect(fly!.target.z).toBeLessThanOrEqual(1714.5);
+    expect(r.said.find((l) => l.startsWith('flying '))).toMatch(/^flying \d+ of the 3000 blocks to .+ and walking the rest/);
+  });
+
+  it('no part worth a flight (60 uses): a quick mend near is taken (`!fly` said `(walk: !goto)`), a slow one is not', async () => {
+    const quick = mendStock(120, { part: 0 });
+    const r = rigWith(quick, 60);
+    flyCmd(r, []);
+    expect((await flyOf(r))!.target).toMatchObject({ z: 3000.5 });
+    expect(r.said.find((l) => l.startsWith('mending the elytra first'))).toMatch(/against \d+ min walking$/);
+    const slow = mendStock(900, { part: 0 });
+    const s = rigWith(slow, 60);
+    const out: string[] = [];
+    flyCmd(s, out);
+    await waitFor(() => (out.length ? true : undefined));
+    expect(out[0]).toMatch(/\(walk: !goto\)$/);
+    expect(slow.runs).toBe(0);
+  });
+
+  it('a walk (the !goto trip) mends first the same way', async () => {
+    const stock = mendStock(120);
+    const r = rigWith(stock);
+    void (r.pve as unknown as { walk(g: Goal, o: object, l: string): Promise<SkillResult> }).walk({ type: 'block', p: { x: 0, y: FEET, z: 3000 } }, {}, 'walking to 0 -60 3000');
+    const fly = await flyOf(r);
+    expect(stock.runs).toBe(1);
+    expect(r.said.some((l) => MEND_LINE.test(l))).toBe(true);
+    expect(fly!.target).toMatchObject({ z: 3000.5 });
+  });
+
+  it('a stop during the mend ends the trip: no flight after it, no walk', async () => {
+    const stock = mendStock(120, { hold: true });
+    const r = rigWith(stock);
+    flyCmd(r, []);
+    await waitFor(() => (stock.runs > 0 ? true : undefined));
+    expect(stock.runs).toBe(1);
+    const lines = (r.pve as unknown as { tripStop(): string[] }).tripStop();
+    expect(lines).toEqual(['the trip to 0 -60 3000 (mending the elytra first)']);
+    await new Promise((res) => setTimeout(res, 300));
+    expect(r.added.some((p) => p instanceof FlyProcess)).toBe(false);
+    expect(r.walks).toEqual([]);
+  });
+
+  it('the trips home never mend first: after a respawn (it may be in danger) nor at dawn', async () => {
+    const stock = mendStock(120);
+    const far = rigWith(stock, 150, { x: 0, y: FEET, z: 3000 });
+    await far.pve.returnHome('respawn', { walkMax: 1000 });
+    const dawn = rigWith(stock, 150, { x: 0, y: FEET, z: 3000 });
+    void dawn.pve.returnHome('dawn');
+    await flyOf(dawn);
+    expect(stock.asked).toEqual([]);
+    expect(stock.runs).toBe(0);
   });
 });

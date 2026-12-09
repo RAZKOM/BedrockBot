@@ -22,8 +22,8 @@ import { mendQueue, pointsToMend, USES_PER_XP, type MendPiece } from '../../skil
 import { smeltedOf } from '../../skills/food/smelt.ts';
 import { walkSeconds } from '../../skills/items/upkeep.ts';
 import { plural } from '../../chat/style.ts';
-import { chooseOffer, fishPpm, ppmWords, secondsWords, XP_FISH, XP_RATE, type XpOffer, type XpPriced } from '../xp-plan.ts';
-import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus } from './manager.ts';
+import { chooseOffer, fishPpm, nearOffers, ppmWords, secondsWords, XP_FISH, XP_RATE, type XpOffer, type XpPriced } from '../xp-plan.ts';
+import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, errorResult, failed, partial, type JobResult } from './result.ts';
 
 /**
@@ -283,6 +283,8 @@ export interface MendSourceState {
   oreWalk?: number | undefined;
   /** Track XP1: seconds until the night (0: night now; undefined: not known or not at home): the night's fights at home. */
   nightInS?: number | undefined;
+  /** Track XP2: blocks from the bot to home (the home's chests and furnace; undefined: no home): the near rule of a trip's mend. */
+  homeWalk?: number | undefined;
 }
 
 /** The step for the next points (see the file comment); `none` says what is missing. */
@@ -345,6 +347,8 @@ export function mendOffers(s: MendSourceState, o: { oreRisky?: boolean } = {}): 
   const withFuel = <T extends Extract<MendStep, { kind: 'smelt' | 'cook' }>>(step: T): T => (step.n > s.fuelItems ? { ...step, fuelHome: step.n - Math.max(0, s.fuelItems) } : step);
   const sized = (xp: number, have: number): number => Math.max(0, Math.min(have, MEND_SMELT_MAX, cap, fuelAll, Math.ceil(s.points / xp)));
   const fuelHome = (n: number): boolean => n > s.fuelItems;
+  // (Track XP2: where each pays, for a trip's near rule: the home's chests and its furnace, the ore, the bank)
+  const atHome = s.homeWalk !== undefined ? { walk: s.homeWalk } : {};
   for (const [from, stock] of [['carried', s.carried], ['home', s.home]] as const) {
     for (const [item, c] of stock) {
       const xp = SMELT_XP[item];
@@ -352,25 +356,25 @@ export function mendOffers(s: MendSourceState, o: { oreRisky?: boolean } = {}): 
       const n = sized(xp, c);
       if (n <= 0) continue;
       const step = withFuel({ kind: 'smelt' as const, item, n, from, xp });
-      out.push({ kind: 'smelt', ppm: smeltPpm(xp), setupS: XP_RATE.smeltSetupS + (from === 'home' ? XP_RATE.fetchHomeS : 0) + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * xp, what: `smelting ${n} ${item}${from === 'home' ? ' from the chests at home' : ''}`, step });
+      out.push({ kind: 'smelt', ppm: smeltPpm(xp), setupS: XP_RATE.smeltSetupS + (from === 'home' ? XP_RATE.fetchHomeS : 0) + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * xp, what: `smelting ${n} ${item}${from === 'home' ? ' from the chests at home' : ''}`, step, ...(from === 'home' || fuelHome(n) ? atHome : {}) });
     }
   }
   if (s.rawFood > 0 && !s.tried.has('cook') && cap > 0) {
     const n = Math.min(s.rawFood, fuelAll, cap);
-    if (n > 0) out.push({ kind: 'cook', ppm: smeltPpm(FOOD_XP), setupS: XP_RATE.smeltSetupS + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * FOOD_XP, what: `cooking ${n} raw food`, step: withFuel({ kind: 'cook', n, xp: FOOD_XP }) });
+    if (n > 0) out.push({ kind: 'cook', ppm: smeltPpm(FOOD_XP), setupS: XP_RATE.smeltSetupS + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * FOOD_XP, what: `cooking ${n} raw food`, step: withFuel({ kind: 'cook', n, xp: FOOD_XP }), ...(fuelHome(n) ? atHome : {}) });
   }
   const ore = s.ore;
   if (ore && ORE_XP[ore.block] !== undefined && !s.tried.has(`mine:${ore.block}`)) {
     const xp = ORE_XP[ore.block]!;
     const n = Math.max(1, Math.min(ore.count, MEND_MINE_MAX, Math.ceil(s.points / xp)));
-    out.push({ kind: 'mine', ppm: (xp * XP_RATE.oreShare * 60) / XP_RATE.oreS, setupS: walkSeconds(s.oreWalk ?? MEND_ORE_WALK), cap: ore.count * xp * XP_RATE.oreShare, ...(o.oreRisky ? { risky: true } : {}), ...(s.oreBlocked ? { refused: s.oreBlocked } : {}), what: `mining the ${ore.block} near`, step: { kind: 'mine', block: ore.block, n, xp } });
+    out.push({ kind: 'mine', ppm: (xp * XP_RATE.oreShare * 60) / XP_RATE.oreS, setupS: walkSeconds(s.oreWalk ?? MEND_ORE_WALK), cap: ore.count * xp * XP_RATE.oreShare, ...(o.oreRisky ? { risky: true } : {}), ...(s.oreBlocked ? { refused: s.oreBlocked } : {}), what: `mining the ${ore.block} near`, step: { kind: 'mine', block: ore.block, n, xp }, walk: s.oreWalk ?? MEND_ORE_WALK });
   }
   const f = s.fish;
   if (f && f.uses > 0 && !s.tried.has('fish')) {
     const n = Math.max(1, Math.min(MEND_FISH_MAX, f.uses, Math.ceil(s.points / XP_FISH.points)));
-    out.push({ kind: 'fish', ppm: fishPpm(f.lure), setupS: walkSeconds(f.walk) + XP_RATE.fishSetupS + (f.rod === 'home' ? XP_RATE.fetchHomeS : 0), cap: f.uses * XP_FISH.points, ...(f.far ? { risky: true } : {}), what: `fishing at the water ${plural(Math.round(f.walk), 'block')} off`, step: { kind: 'fish', stand: f.stand, water: f.water, n, xp: XP_FISH.points, ...(f.rod === 'home' ? { rodHome: true as const } : {}) } });
+    out.push({ kind: 'fish', ppm: fishPpm(f.lure), setupS: walkSeconds(f.walk) + XP_RATE.fishSetupS + (f.rod === 'home' ? XP_RATE.fetchHomeS : 0), cap: f.uses * XP_FISH.points, ...(f.far ? { risky: true } : {}), what: `fishing at the water ${plural(Math.round(f.walk), 'block')} off`, step: { kind: 'fish', stand: f.stand, water: f.water, n, xp: XP_FISH.points, ...(f.rod === 'home' ? { rodHome: true as const } : {}) }, walk: f.rod === 'home' && s.homeWalk !== undefined ? Math.max(f.walk, s.homeWalk) : f.walk });
   }
-  if (s.nightInS !== undefined) out.push({ kind: 'night', ppm: XP_RATE.nightPpm, setupS: Math.max(0, s.nightInS), cap: Infinity, passive: true, what: s.nightInS > 0 ? `the night's fights at home (night in ${Math.round(s.nightInS / 60)} min)` : "the night's fights at home" });
+  if (s.nightInS !== undefined) out.push({ kind: 'night', ppm: XP_RATE.nightPpm, setupS: Math.max(0, s.nightInS), cap: Infinity, passive: true, what: s.nightInS > 0 ? `the night's fights at home (night in ${Math.round(s.nightInS / 60)} min)` : "the night's fights at home", ...atHome });
   return out;
 }
 
@@ -384,9 +388,11 @@ export const MEND_ORE_WALK = 12;
  * set aside or a trip waiting (any rate is worth it, the logs at home may burn). A passive best (the night's fights)
  * is no step: `none` says so, `wait` set.
  */
-export function planMendSource(s: MendSourceState, o: { trips: boolean; critical: boolean }): MendStep | { kind: 'none'; why: string; wait?: true } {
+export function planMendSource(s: MendSourceState, o: { trips: boolean; critical: boolean; near?: number | undefined }): MendStep | { kind: 'none'; why: string; wait?: true } {
   if (s.furnaces.length > 0) return { kind: 'collect', at: s.furnaces[0]! };
-  const c = chooseOffer({ points: s.points, critical: o.critical }, mendOffers(s, { oreRisky: true }), { trips: o.trips });
+  // (Track XP2: a trip's mend only at a source near its start: nearOffers)
+  const offers = mendOffers(s, { oreRisky: true });
+  const c = chooseOffer({ points: s.points, critical: o.critical }, o.near !== undefined ? nearOffers(offers, o.near) : offers, { trips: o.trips });
   const best = c.best;
   if (best?.passive) return { kind: 'none', why: `${best.what} pay the most now (${ppmWords(best.rate)})`, wait: true };
   if (best?.step) return best.step;
@@ -511,6 +517,8 @@ export interface MendJobDeps {
   oreWalk?(): number | undefined;
   /** Track XP1: seconds until the night at home (0: night; undefined: not known or not at home). */
   nightIn?(): number | undefined;
+  /** Track XP2: blocks from the bot to home (undefined: no home). */
+  homeWalk?(): number | undefined;
   log?: { info(m: string): void };
 }
 
@@ -521,6 +529,8 @@ export interface MendJobDeps {
 export interface MendPlan {
   trips(): boolean;
   critical(): boolean;
+  /** Track XP2: a trip's mend: only sources that pay within this many blocks of the body (XP_TRIP_NEAR). */
+  near?: number;
 }
 
 /** A step's time bound (ms): a smelt of 64 is 640 s. */
@@ -570,7 +580,7 @@ export class MendJob {
   private choose(points: number, tried: ReadonlySet<string>, opened: ReadonlySet<string>): MendStep | { kind: 'none'; why: string } {
     const state = this.state(points, tried, opened);
     const plan = this.chore?.plan;
-    if (this.chore && plan) return planMendSource(planState(state, this.chore.cap()), { trips: plan.trips(), critical: plan.critical() });
+    if (this.chore && plan) return planMendSource(planState(state, this.chore.cap()), { trips: plan.trips(), critical: plan.critical(), near: plan.near });
     return chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
   }
 
@@ -583,7 +593,7 @@ export class MendJob {
     const plan = this.chore?.plan;
     // Track XP1: the planner's sources (a typed job takes them after the ore near, the chore and the trip by time)
     // (the night's fights only for the idle chore: a trip does not wait for the night)
-    const more = this.chore && !plan ? {} : { fish: d.fishing?.(), oreWalk: d.oreWalk?.(), ...(plan && this.chore?.until === undefined ? { nightInS: d.nightIn?.() } : {}) };
+    const more = this.chore && !plan ? {} : { fish: d.fishing?.(), oreWalk: d.oreWalk?.(), homeWalk: d.homeWalk?.(), ...(plan && this.chore?.until === undefined ? { nightInS: d.nightIn?.() } : {}) };
     return { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more };
   }
 
@@ -613,7 +623,8 @@ export class MendJob {
     const plan = this.chore?.plan;
     if (!plan || points <= 0) return undefined;
     const s = this.state(points, new Set(), new Set());
-    return chooseOffer({ points, critical: plan.critical() }, mendOffers(planState(s, this.chore.cap()), { oreRisky: true }), { trips: plan.trips() }).best;
+    const offers = mendOffers(planState(s, this.chore.cap()), { oreRisky: true });
+    return chooseOffer({ points, critical: plan.critical() }, plan.near !== undefined ? nearOffers(offers, plan.near) : offers, { trips: plan.trips() }).best;
   }
 
   /**
@@ -1003,5 +1014,92 @@ export class MendChore extends BaseProcess {
     const on = this.d.settings.get('autoMend');
     const used = this.ledger.used(this.now());
     return `autoMend ${on ? 'on' : 'off'}${this.run0 ? `, running: ${this.run0.phase}` : ''}${used ? `; ${used} of ${MEND_CHORE_ITEMS_HOUR} items this hour` : ''}${on && this.lastWhy ? ` (${this.lastWhy})` : ''}`;
+  }
+}
+
+// ---- Track XP2: the mend a trip runs before its flight ------------------------------------------------------------------
+
+export interface TripMendOptions {
+  /** The status line (`mending the elytra first, then flying to cave_end`). */
+  label: string;
+  /** One run of the mend (a MendJob to the trip's uses); `alive` false: the job stops. Resolves with its report. */
+  begin(alive: () => boolean): Promise<MendReport>;
+  /** Ends the step that runs now (the walk to the bank, the cast): a pause or a stop. */
+  cancel(): void;
+  /** The uses of the elytra now (the watchdog's progress: a catch mends some). */
+  uses?(): number;
+}
+
+/** How a trip's mend ended: its report (the last run's when it was stopped), or why it was stopped. */
+export interface TripMendEnd {
+  ok: boolean;
+  report?: MendReport;
+  reason?: string;
+}
+
+/**
+ * Track XP2 (decision 0110 addendum): the mend a trip runs before its flight, as one of the trip's steps (a user
+ * process, as its walk and its flight are). Survival takes the body from it as from a walk: the job stops, and runs again
+ * from where the body stands when the body comes back (the elytra's need is the trip's uses, so it goes on where it was).
+ * A stop of the trip or of the process ends it (`result`: not ok).
+ */
+export class TripMendProcess extends BaseProcess {
+  readonly name = 'tripmend';
+  readonly kind = 'user' as const;
+  readonly result: Promise<TripMendEnd>;
+  private resolve!: (e: TripMendEnd) => void;
+  private running: Promise<unknown> | undefined;
+  private last: MendReport | undefined;
+  private readonly o: TripMendOptions;
+
+  constructor(o: TripMendOptions) {
+    super();
+    this.o = o;
+    this.result = new Promise((r) => {
+      this.resolve = r;
+    });
+  }
+
+  get priority(): number {
+    return PRIORITY.user;
+  }
+
+  protected run(t: number): void {
+    const go = async (): Promise<void> => {
+      // (a run a pause stopped ends first: one job at a time)
+      if (this.running) await this.running;
+      if (t !== this.token || this.done) return;
+      const p = this.o.begin(() => t === this.token && !this.done);
+      this.running = p.catch(() => undefined);
+      try {
+        const r = await p;
+        this.last = r;
+        if (t !== this.token || this.done) return; // paused: the resume runs it again; stopped: onStopped said so
+        this.finish();
+        this.resolve({ ok: true, report: r });
+      } catch (e) {
+        if (t !== this.token || this.done) return;
+        this.finish();
+        this.resolve({ ok: false, reason: e instanceof Error ? e.message : String(e) });
+      }
+    };
+    void go();
+  }
+
+  protected halt(): void {
+    this.o.cancel();
+  }
+
+  protected override onStopped(reason: StopReason): void {
+    this.resolve({ ok: false, reason, ...(this.last ? { report: this.last } : {}) });
+  }
+
+  stallSignal(): { value: number } | undefined {
+    const u = this.o.uses?.();
+    return u === undefined ? undefined : { value: u };
+  }
+
+  status(): ProcessStatus {
+    return { line: this.o.label };
   }
 }

@@ -196,11 +196,15 @@ or held, so the bot takes care of it:
   it at once. A set-aside Mending piece a build put into the home chests (docs/flight.md "Upkeep by time") is taken
   back out first, then mended. With `mendTrips` on (off by default) it may also dig the ores it has seen near, and fish
   at water up to 64 blocks from home.
-- **Before a trip**: when a long walk could fly but the Mending elytra has too few uses for it (`!fly` would refuse and
-  walk), the bot prices both: walking the whole way, or mending the elytra just enough first and flying. It mends first
-  only when that is clearly faster, and says why in its log (`mending the elytra first (40 points, fishing at the water
-  6 blocks off: about 2 min) and flying (about 1 min) beats walking (about 13 min)`). A carried spare elytra that covers
-  the trip goes on instead.
+- **Before a trip**: when a long `!goto` or `!fly` could fly but the Mending elytra has too few uses for all of it,
+  the bot prices three ways: flying the part the elytra covers and walking the rest (docs/flight.md "How far an elytra
+  flies"), mending the elytra just enough first and flying the whole way, and walking it all. It takes the fastest,
+  and mends first only when that saves at least half a minute. It mends only at a source within 64 blocks of where it
+  stands (a furnace, raw metal in the home chests when home is that near, water to fish in with a rod it carries), and
+  says the time before it starts: `mending the elytra first (about 4 min of fishing for 96 uses), then flying the 3000
+  blocks: about 6 min against 9 min flying 1147 and walking the rest`. `!stop` during the mend ends the whole trip. The
+  trip home after a respawn never mends first, nor does `!come`. A carried spare elytra that covers the trip goes on
+  instead.
 
 What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour; fishing with a plain rod about
 700, with Lure III about 1 900 (measured: by itself at home the bot took an elytra from 132 to 392 of its 432 uses in 8
@@ -220,7 +224,7 @@ Change with `!set <name> <value>`.
 | `toolWearLimit` | 10 | a tool, weapon or armour piece with this many uses left or fewer is not used (0 to 2000) |
 | `mendAt` | 10 | a Mending piece at or under this percent of its uses is set aside to be mended (0 = off) |
 | `mendOnTheWay` | on | hold a carried damaged Mending piece while experience comes |
-| `autoMend` | on | mend by itself at home by day, from the fastest source near home (furnaces, raw metal in the home chests, fishing), and before a trip the elytra does not cover |
+| `autoMend` | on | mend by itself at home by day, from the fastest source near home (furnaces, raw metal in the home chests, fishing), and before a trip the elytra does not cover when mending first and flying is faster than flying part of the way and walking |
 | `mendTrips` | off | the mending by itself may also dig the ores near and fish at water farther from home |
 | `fightOrbs` | on | after a fight, hold a damaged Mending piece while picking up the drops, and take the orbs before the walk home |
 | `mendPost` | off | `!mend` at night may wait at home and use the experience of its fights |

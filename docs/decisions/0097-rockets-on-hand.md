@@ -190,4 +190,5 @@ so an elytra with 150 uses walked all of a 3 000-block trip of which it covers m
 23. **The trip home after a respawn** flies no part that leaves more than `walkMax` on foot (decision 0168: flown or not
     made).
 24. **The hook for a mend first**: `coverShort` is the one place a trip the elytra does not cover chooses what to do
-    instead; a mend-then-fly choice (Track XP1) goes there, before the part is planned.
+    instead; a mend-then-fly choice (Track XP1) goes there, before the part is planned. (Used since Track XP2: decision
+    0110, its Track XP2 addendum: the part, mending first and the walk, the fastest wins.)

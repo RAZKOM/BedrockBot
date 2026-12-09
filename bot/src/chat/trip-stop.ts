@@ -50,6 +50,11 @@ export class TripStops {
     return store.run({ run, owner: this }, fn).finally(() => this.live.delete(run));
   }
 
+  /** The running code belongs to a trip of this task (a step of a trip, not a trip's start). */
+  inside(): boolean {
+    return store.getStore()?.owner === this;
+  }
+
   /** The trip the running code belongs to was stopped (false outside every trip of this task). */
   stopped(): boolean {
     const cur = store.getStore();

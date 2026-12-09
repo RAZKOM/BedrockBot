@@ -535,7 +535,7 @@ export interface PveRules {
 }
 export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false, healHome: true, jobHome: true, fleeNoFall: true };
 /** `jobHome`: the commands that put the bot where the owner wants it: the idle after them stays there. */
-export const PLACING_JOBS: ReadonlySet<string> = new Set(['goto', 'come', 'follow', 'fly']);
+export const PLACING_JOBS: ReadonlySet<string> = new Set(['goto', 'come', 'follow', 'fly', 'tripmend']); // (tripmend: a trip's own mend, Track XP2)
 /**
  * Track RF7 (W12): the jobs that work the home chests (`!unload`, `!chests`): the chests are part of home, so after them
  * the bot is home within homeChestRadius (not JOB_HOME_AT): an unload that ended 13 out among the chests armed the walk home.
