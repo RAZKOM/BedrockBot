@@ -171,7 +171,7 @@ describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Trac
     if (!BEFORE) {
       expect(r.glided).toBe(true);
       // said up front, and at the landing: out of rockets (it used to say `a roof; walk outside first`), then the walk
-      expect(r.said).toContain('fly: 4 rockets at hand and the flight needs about 26: if they run out I come down and walk the rest');
+      expect(r.said).toContain('fly: 4 rockets at hand, under the 26 I want for this flight: if they run out I come down and walk the rest');
       expect(r.landed).toMatch(/^landed \(out of rockets\)/);
       expect(r.said.some((x) => x.includes('walking the rest'))).toBe(true);
       expect(r.walking).toBe(true);

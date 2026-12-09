@@ -106,3 +106,32 @@ a trip whose need was over `fireworksKeep` was readied to `fireworksKeep` and wa
     no-go keeps its margin for real ground.
 13. Flying part of a trip the elytra does not cover, and a need priced with the crafted burn, are the owner's to decide;
     both ship off (not built).
+
+## Addendum: Track FR2 (2026-12-09), `!fly`'s own rule under a roof, the decision after the readiness
+
+Context: on the Realm (round 7) a `!fly` from under a roof with 4 rockets, under the automatic need, walked 238 blocks
+saying only that it walked to a takeoff site: the roofed `!fly` was handed to the automatic flight, which refused on the
+need in the log. A `!goto` said `not flying: no firework rockets` and its readiness crafted 66 half a second later. A
+`!fly home` to a home on a block 0.75 high ended `unreachable` 4.7 blocks from it (the goal was the cell over the block).
+Rules and lines: [../dev/flight-kit.md](../dev/flight-kit.md) "Long trips with no box", [../dev/flight.md](../dev/flight.md)
+"The goal's cell".
+
+14. **`!fly` keeps its own rule on every path.** Under a roof it asks the automatic flight's decision with `own`: any
+    rocket at hand (the elytra's rules unchanged), carried through the takeoff site, the walk out, the re-checks on the
+    way and the retry after a short landing; a refusal is said, and a flight under its need says
+    `fly: 4 rockets at hand, under the 26 I want for this flight: if they run out I come down and walk the rest`.
+15. **The readiness's rockets before the decision.** A trip that would craft its rockets from what it carries crafts
+    them before the flight is decided when nothing else holds the body; else its walk's reason names the craft.
+16. **The rockets at hand are said once.** Under the need the price leaves them out (`about 15 rockets and 80 of the
+    elytra's uses`); the warning says them. The low-fireworks line with no box carried says `no fireworks box` and
+    names `firework_rocket`.
+17. **A goal read from a body's feet is the cell it stands in** (floored, not rounded): a body on a slab or a 0.75
+    block stands inside that block's cell.
+
+Measured: unit `test/unit/skills/fly-fr2.test.ts` and `fly.test.ts` "Track FR2": 14 of 15 new cases fail on the base
+source (the one that passes is the control: a walk cut for another reason is walked again). e2e on a flat test server
+(`fly-home-partial`, a stone roof 3 over the floor and 9 each way round home, `!fly home` from 150 blocks): before,
+home on an enchanting table and on a bottom slab both ended `fly: landed, but the walk to home failed (unreachable)`
+11.2 and 7.8 blocks from home; after, both `walked to home`, 0.33 and 0.02 from its centre at its height, in 18.3 and
+17.1 s. A `!fly` 300 blocks from under the roof on 3 rockets (want 6) walked 10 blocks to a takeoff site, said the
+warning and was gliding after 5.1 s.

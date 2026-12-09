@@ -43,7 +43,8 @@ the lines), `skills/fly/kitops.ts` (the refill, the swaps). Test: `bot/test/e2e/
   always runs, and a refill that fails or leaves the box on the ground ends the flight with a line that says so
   (docs/dev/flight.md "A flight from the box alone").
 - **The supply lines** (`SupplyWatch`), each once per count: `fireworks low: 9 rockets left and the box is empty; give
-  me more (drop them or !bring fireworks_rocket 64)` when the box is empty and the rockets are under `fireworksMin`;
+  me more (drop them or !bring firework_rocket 64)` when the box is empty and the rockets are under `fireworksMin`
+  (with no box carried: `... 9 rockets left and no fireworks box; ...`);
   `elytra worn: 25 uses left; I will not fly until it is mended or replaced` at or under the worn limit,
   `toolWearLimit` (10) + 20 = 30 uses (an elytra has 432 and breaks in the air); a Mending elytra is set aside at its
   mending reserve (`mendAt`, 44 uses): `elytra set aside to be mended: 40 uses left (it has Mending: !mend); I will not
@@ -209,15 +210,31 @@ With no fireworks box the rockets at hand are all a trip has. The rules:
   `flyMaxClimb` 120: 7 000 blocks want 52, 10 000 want 72). It used to stop at `fireworksKeep` and the trip walked.
 - **`!fly` crafts before the takeoff.** Under its need, with paper and gunpowder carried, `!fly` crafts first
   (`craftFor`: up to the need or `fireworksKeep`, what is carried only, the rockets left loose), once a command, then
-  runs again. With nothing to craft from it flies and says, in a line of its own, that it may come down and walk.
+  runs again. With nothing to craft from it flies and says, in a line of its own, that it may come down and walk:
+  `fly: 4 rockets at hand, under the 26 I want for this flight: if they run out I come down and walk the rest`.
+- **`!fly` keeps its own rule under a roof.** From under a roof `!fly` walks to a takeoff site as a trip does, but asks
+  the decision with its own rule (`autoFly` `own`: any rocket at hand, the elytra's rules unchanged, and on with
+  `autoFly` off), carried through the takeoff site, the walk out to open sky, the re-checks on the way and the retry
+  after a short landing. A refusal is said (`walking to X (N blocks), not flying: ...`), and a flight under its need
+  says the warning above with its first line. It used to ask with the automatic rule: refused on the need, logged and
+  not said, it walked the whole way.
+- **A trip that crafts first decides after.** A trip whose readiness would craft rockets from what is carried
+  (`TripStock.needed`) crafts them before the flight is decided when nothing else holds the body (`rocketsFirst`), so
+  the decision sees them. While a chore holds the body the readiness crafts them in the walk as before and the walk's
+  reason names it: `not flying: I craft rockets from the paper and gunpowder I carry first (none at hand), then fly if
+  they cover the way`. A trip said `not flying: no firework rockets` and crafted 66 half a second later.
 - **The price, from 1 000 blocks** (`PRICE_SAID_FROM`): the first line of a flight ends `about N rockets of the M at
   hand and U of the elytra's uses`. N is the energy model with `LONG_BURN_PER` (climb 36, cruise top-up 42) when the
-  rockets at hand are crafted, else the plain model; U is the flight's seconds (one use a second).
+  rockets at hand are crafted, else the plain model; U is the flight's seconds (one use a second). Under the need the
+  price leaves the rockets at hand out (`about N rockets and U of the elytra's uses`): the warning says them, once.
 - **Out of rockets in the air.** A body gliding down with no rocket left before a solid it cannot clear ends
   `no_rockets` (it ended `roof`, and the line said `no open sky ahead: a roof; walk outside first`); the landing is
   the same. A trip whose flight ended `no_rockets` no longer ends there: the rest of the way over `flyMin` gets rockets
   crafted where the body stands, and the trip goes on through the flying walk, which flies again once the rockets
-  cover the rest; with nothing to craft from it walks and says what would help. `!fly` does the same.
+  cover the rest; with nothing to craft from it walks and says what would help. `!fly` does the same, for a player
+  too. The walk then says nothing of its own (the line `fly: walking the rest (...)` said why: one walk line, not
+  two), and the flight's end is a step of its trip (`flyResult`: `no_rockets` on a leg is `onward`), not `job fly
+  failed`.
 - **A walk for want of rockets says what would help**: `...: give me 10 more, or 4 paper and 4 gunpowder`.
 - Lines over the chat's byte limit are cut by the server: the warning and the out-of-rockets line are their own
   messages after the flight's line (a joined line was cut on bds-fly2).

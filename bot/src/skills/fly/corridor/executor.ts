@@ -120,8 +120,12 @@ export interface CorridorPorts {
   flyUnder(w: Window, label: string, plan?: RoutePlan): Promise<StepOutcome>;
   /** the plan from standing for a window at the live budget (ExecutorOptions.prove). */
   proveWindow?(w: Window): Promise<WindowProof>;
-  /** Walk to a feet cell (the navigator). */
-  walk(cell: Vec3, label: string): Promise<StepOutcome>;
+  /**
+   * Walk to a feet cell (the navigator). `onward` (Track FR2): the walk is a step of this trip: it resolves true once the
+   * trip goes on after the walk (or arrives), false when the trip gives up after it; a failed walk's end notifies only
+   * then (one note a trip, not one a walk: GotoProcessOptions.onward).
+   */
+  walk(cell: Vec3, label: string, onward?: Promise<boolean>): Promise<StepOutcome>;
   /** The trip was stopped (`!stop`, `!fly stop`). */
   stopped(): boolean;
   log?: Logger;
@@ -213,7 +217,8 @@ export interface WindowProof {
   plan?: RoutePlan;
 }
 
-type LegResult = { ok: true } | { ok: false; reason: string; mark?: { id: PortalId; mode: CoarseMode }; fatal?: boolean };
+/** `noWay` (Track FR2): a walk leg the navigator found no way for (`unreachable`, no path, no progress), from `from`. */
+type LegResult = { ok: true } | { ok: false; reason: string; mark?: { id: PortalId; mode: CoarseMode }; fatal?: boolean; noWay?: string };
 
 /**
  * corridor `b` (found, planned from `a`'s partial end) appended to `a`: a last leg of `a` and a first leg of `b` in
@@ -255,6 +260,10 @@ const hd = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
 const cellOf = (p: Vec3): Vec3 => ({ x: Math.floor(p.x), y: Math.floor(p.y + 1e-6), z: Math.floor(p.z) });
 const fmt = (p: Vec3): string => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
 /** The body stands on (or within NEAR_END of) a cell. */
+/** Track FR2: a walk's end the navigator gives when it found no way (a re-plan from the same cell with the same leg gets the same answer). */
+export const NO_WAY_RE = /unreachable|no path|no progress/;
+/** Track FR2: a leg as it starts from a cell (its mode and its end cell): two plans whose first legs have the same key go the same way. */
+export const wayKey = (from: Vec3, leg: Pick<CorridorLeg, 'mode' | 'to'>): string => `${fmt(cellOf(from))}|${leg.mode}:${fmt(cellOf(leg.to))}`;
 const near = (at: Vec3 | undefined, cell: Vec3, r = NEAR_END): boolean => !!at && hd(at, { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }) <= r && Math.abs(at.y - cell.y) <= 2;
 
 export class CorridorExecutor {
@@ -284,49 +293,62 @@ export class CorridorExecutor {
   async run(goal: Vec3, label = fmt(goal)): Promise<CorridorReport> {
     const t0 = Date.now();
     this.r = { ok: false, plans: 0, replans: 0, legs: [], cruises: 0, windows: 0, walks: 0, rockets: 0, corrections: 0, trackerReplans: 0, held: 0, bailouts: 0, proofs: 0, cuts: 0, unproven: 0, joins: 0, marks: [], seconds: 0 };
+    // Track FR2: the walk leg that just failed for want of a way (`unreachable`), keyed by where the body stood and the
+    // leg: a re-plan from that cell whose first leg is the same ends the trip (the Realm: the same 4-block walk to a
+    // cell no walk reaches, planned and refused four times in 0.3 s)
+    let failedWay: { key: string; reason: string } | undefined;
     const end = (ok: boolean, reason?: string): CorridorReport => {
+      this.settleStep(ok); // the last failed walk: the trip arrived after it (no note), or gave up there (its note)
       this.r.ok = ok;
       if (reason) this.r.reason = reason;
       this.r.seconds = Math.round((Date.now() - t0) / 100) / 10;
       this.log.info(`corridor: ${ok ? 'arrived at' : 'gave up on'} ${label}${reason ? ` (${reason})` : ''}: ${this.r.plans} corridor plans (${this.r.replans} re-plans), ${plural(this.r.cruises, 'cruise')}, ${plural(this.r.windows, 'window')} underground, ${plural(this.r.walks, 'walk')}, ${plural(this.r.rockets, 'rocket')}, ${plural(this.r.corrections, 'correction')}, ${this.r.trackerReplans} route re-plans, ${this.r.held} held, ${this.r.seconds} s`);
       return this.r;
     };
-    for (;;) {
-      if (this.p.stopped()) return end(false, 'interrupted');
-      const start = this.p.position();
-      if (!start) return end(false, 'position unknown');
-      if (near(start, goal, 0.8)) return end(true);
-      if (this.r.plans > this.o.maxReplans) return end(false, `no corridor worked after ${this.r.replans} re-plans`);
-      let c = await this.p.provider.plan({ start, goal, dim: this.p.dim(), modes: this.o.modes, startMode: 'walk', goalStanding: true, maxMs: this.o.planMs });
-      this.r.plans++;
-      this.log.info(`corridor: plan ${this.r.plans} to ${label}: ${c.status}, ${plural(c.legs.length, 'leg')} (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${plural(Math.round(c.blocks), 'block')}, ${Math.round(c.unknownFraction * 100)}% unknown${c.reason ? `: ${c.reason}` : ''}`);
-      // a partial corridor's end is a good place to search from (the sweep of the sky is behind it): the second
-      // search is asked before anything flies and joined, so the cruise aims at the real change into the cave
-      const last = c.legs[c.legs.length - 1];
-      if (c.status === 'partial' && last && this.o.joinMs > 0 && !this.p.stopped()) {
-        const c2 = await this.p.provider.plan({ start: last.to, goal, dim: this.p.dim(), modes: this.o.modes, startMode: last.mode, goalStanding: true, maxMs: this.o.joinMs });
-        this.r.joins++;
-        if (c2.status === 'found' && c2.legs.length) {
-          c = joinCorridors(c, c2);
-          this.log.info(`corridor: the search from the partial end found the rest (${c2.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}, ${c2.ms.toFixed(0)} ms): joined, ${plural(c.legs.length, 'leg')} (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${plural(Math.round(c.blocks), 'block')}`);
-        } else this.log.info(`corridor: the search from the partial end: ${c2.status}${c2.reason ? ` (${c2.reason})` : ''}; following the partial corridor`);
-      }
-      if (c.status === 'none' || c.legs.length === 0) return end(false, c.reason ?? 'no corridor');
-      const r = await this.follow(c, goal);
-      if (r.ok) {
-        if (c.status === 'found') {
-          const at = this.p.position();
-          if (near(at, goal)) {
-            if (!near(at, goal, 0.8)) await this.walk(goal, label);
-            return end(true);
-          }
+    try {
+      for (;;) {
+        if (this.p.stopped()) return end(false, 'interrupted');
+        const start = this.p.position();
+        if (!start) return end(false, 'position unknown');
+        if (near(start, goal, 0.8)) return end(true);
+        if (this.r.plans > this.o.maxReplans) return end(false, `no corridor worked after ${this.r.replans} re-plans`);
+        let c = await this.p.provider.plan({ start, goal, dim: this.p.dim(), modes: this.o.modes, startMode: 'walk', goalStanding: true, maxMs: this.o.planMs });
+        this.r.plans++;
+        this.log.info(`corridor: plan ${this.r.plans} to ${label}: ${c.status}, ${plural(c.legs.length, 'leg')} (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${plural(Math.round(c.blocks), 'block')}, ${Math.round(c.unknownFraction * 100)}% unknown${c.reason ? `: ${c.reason}` : ''}`);
+        // a partial corridor's end is a good place to search from (the sweep of the sky is behind it): the second
+        // search is asked before anything flies and joined, so the cruise aims at the real change into the cave
+        const last = c.legs[c.legs.length - 1];
+        if (c.status === 'partial' && last && this.o.joinMs > 0 && !this.p.stopped()) {
+          const c2 = await this.p.provider.plan({ start: last.to, goal, dim: this.p.dim(), modes: this.o.modes, startMode: last.mode, goalStanding: true, maxMs: this.o.joinMs });
+          this.r.joins++;
+          if (c2.status === 'found' && c2.legs.length) {
+            c = joinCorridors(c, c2);
+            this.log.info(`corridor: the search from the partial end found the rest (${c2.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}, ${c2.ms.toFixed(0)} ms): joined, ${plural(c.legs.length, 'leg')} (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${plural(Math.round(c.blocks), 'block')}`);
+          } else this.log.info(`corridor: the search from the partial end: ${c2.status}${c2.reason ? ` (${c2.reason})` : ''}; following the partial corridor`);
         }
-        continue; // partial, or short of the goal: plan again from here
+        if (c.status === 'none' || c.legs.length === 0) return end(false, c.reason ?? 'no corridor');
+        const first = c.legs[0]!;
+        if (failedWay?.key === wayKey(start, first.mode === 'walk' ? { mode: first.mode, to: this.legEnd(first) } : first)) return end(false, `${failedWay.reason}, and the plan from here is the same way`);
+        failedWay = undefined;
+        const r = await this.follow(c, goal);
+        if (r.ok) {
+          if (c.status === 'found') {
+            const at = this.p.position();
+            if (near(at, goal)) {
+              if (!near(at, goal, 0.8)) await this.walk(goal, label);
+              return end(true);
+            }
+          }
+          continue; // partial, or short of the goal: plan again from here
+        }
+        if (r.fatal) return end(false, r.reason);
+        if (r.noWay) failedWay = { key: r.noWay, reason: r.reason };
+        if (r.mark) this.mark(r.mark.id, r.mark.mode, 'failed');
+        this.r.replans++;
+        this.log.info(`corridor: ${r.reason}; planning again from ${this.p.position() ? fmt(this.p.position()!) : '?'}`);
       }
-      if (r.fatal) return end(false, r.reason);
-      if (r.mark) this.mark(r.mark.id, r.mark.mode, 'failed');
-      this.r.replans++;
-      this.log.info(`corridor: ${r.reason}; planning again from ${this.p.position() ? fmt(this.p.position()!) : '?'}`);
+    } finally {
+      this.settleStep(false); // (a throw: the failed walk before it is told as the trip's end)
     }
   }
 
@@ -336,6 +358,7 @@ export class CorridorExecutor {
   }
 
   private add(s: StepOutcome): void {
+    this.settleStep(true); // a step after a failed walk: the trip went on from it
     this.r.rockets += s.rockets ?? 0;
     this.r.corrections += s.corrections ?? 0;
     this.r.trackerReplans += s.replans ?? 0;
@@ -345,9 +368,27 @@ export class CorridorExecutor {
 
   private async walk(cell: Vec3, label: string): Promise<StepOutcome> {
     this.r.walks++;
-    const w = await this.p.walk(cell, label);
+    let answer!: (onward: boolean) => void;
+    const onward = new Promise<boolean>((res) => {
+      answer = res;
+    });
+    const w = await this.p.walk(cell, label, onward);
     this.add(w);
+    // a failed walk is told once the trip has decided (settleStep: the next step, or the trip's end); a walk that got
+    // there is no one's note either way
+    if (w.ok) answer(true);
+    else this.pendingStep = answer;
     return w;
+  }
+
+  /** Track FR2: the answer a failed walk waits for (CorridorPorts.walk `onward`). */
+  private pendingStep: ((onward: boolean) => void) | undefined;
+
+  /** the trip went on after the last failed walk (true) or gave up there (false): the walk's end is told now. */
+  private settleStep(onward: boolean): void {
+    const s = this.pendingStep;
+    this.pendingStep = undefined;
+    s?.(onward);
   }
 
   private async follow(c: Corridor, goal: Vec3): Promise<LegResult> {
@@ -363,15 +404,20 @@ export class CorridorExecutor {
     return { ok: true };
   }
 
+  /** a walk leg's end where a body stands: its own cell, else the standable cell nearest it. */
+  private legEnd(leg: Pick<CorridorLeg, 'to'>): Vec3 {
+    const to = cellOf(leg.to);
+    return standable(this.p.solid, to.x, to.y, to.z, this.floor) ? to : (standableNear(this.p.solid, to, 2, this.floor) ?? to);
+  }
+
   private async walkLeg(leg: CorridorLeg, i: number): Promise<{ how: string; res: LegResult }> {
     // the leg's end where a body stands (a portal's cell may be in the rock beside the opening: flyC's walk
     // down was a goto to a stone cell, unreachable at once)
-    let to = cellOf(leg.to);
-    if (!standable(this.p.solid, to.x, to.y, to.z, this.floor)) to = standableNear(this.p.solid, to, 2, this.floor) ?? to;
+    const to = this.legEnd(leg);
     const w = await this.walk(to, `leg ${i + 1} (${leg.mode}) to ${fmt(to)}`);
     if (w.ok || near(w.at ?? this.p.position(), to)) return { how: leg.mode, res: { ok: true } };
     const first = leg.portals[0];
-    return { how: leg.mode, res: { ok: false, reason: `the ${leg.mode} leg to ${fmt(to)} failed (${w.reason ?? '?'})`, ...(first ? { mark: { id: first.id, mode: leg.mode } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}) } };
+    return { how: leg.mode, res: { ok: false, reason: `the ${leg.mode} leg to ${fmt(to)} failed (${w.reason ?? '?'})`, ...(first ? { mark: { id: first.id, mode: leg.mode } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}), ...(NO_WAY_RE.test(w.reason ?? '') ? { noWay: wayKey(w.at ?? this.p.position() ?? leg.from, { mode: leg.mode, to }) } : {}) } };
   }
 
   /** The unknown share of the leg's underground part: sampled along its under stretches (the layer's volumes), else the leg's own unknownFraction. */

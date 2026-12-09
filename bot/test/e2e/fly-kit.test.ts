@@ -177,7 +177,7 @@ describe.skipIf(!E2E)('@bds fly: the flight kit rules (Track AU)', () => {
     expect(end).toMatch(/^landed at /);
     const low = await b.reply((s) => s.startsWith('fireworks low: '), from, 10_000);
     notes.push(`whisper: ${low}`);
-    expect(low).toMatch(/^fireworks low: [1-9] rockets? left and the box is empty; give me more \(drop them or !bring fireworks_rocket 64\)$/);
+    expect(low).toMatch(/^fireworks low: [1-9] rockets? left and (the box is empty|no fireworks box); give me more \(drop them or !bring firework_rocket 64\)$/);
     await sleep(2000);
     expect(b.said.slice(from).filter((s) => s.startsWith('fireworks low: ')).length).toBe(1);
   }, 150_000);

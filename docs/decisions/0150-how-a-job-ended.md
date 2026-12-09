@@ -137,3 +137,17 @@ trip's end (the walk's) is the one that is said and noted. A worn elytra still e
 
 **Evidence.** Unit: `test/unit/skills/fly-then-walk-f23.test.ts` (`flyResult` for each walk-on reason, not a leg, the
 worn elytra; the job events through a `ProcessManager`: no note, done 1 and failed 0; not a leg: its note as before).
+
+## Addendum (2026-12-09, Track FR2): a trip of many steps leaves one note
+
+**Context.** On the Realm a `!fly home` ended with four away notes (`job goto failed` and `3 more jobs ended short`):
+each walk leg of the corridor is a goto process with a job event of its own, and four legs failed. A `!fly` whose flight
+came down out of rockets and walked on left `job fly failed`.
+
+**Decision.** A trip's flight that ends `no_rockets` is a step of the trip (`flyResult`: failed, `step`, `onward`, why
+`<why>; the trip went on`), as the other walk-on ends are. A walk that is one step of a larger trip (the corridor's walk
+legs) carries `onward` (`GotoProcessOptions.onward`, a promise): when it fails its end waits for the trip's answer;
+the trip went on (or arrived): `step` and `onward`, no note; it gave up there: failed as before, the trip's one note.
+
+**Evidence.** Unit `test/unit/skills/fly-fr2.test.ts` ("a walk that is one step of a trip", "a trip's flight that came
+down out of rockets"); both fail on the base source.

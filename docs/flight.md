@@ -85,17 +85,20 @@ for 5 to 10 s: rockets come in whole climbs.
   8, 1 000 want 14, 1 490 want 16. Short of that, the bot first crafts from what it carries (it never walks to storage
   for it). For a trip whose need is over `fireworksKeep` (past about 6 000 blocks) it crafts up to the need.
   `!fly <goal>` flies with any rocket at all; short of the need, it first crafts from the paper and gunpowder it
-  carries, and with nothing to craft from it adds `fly: 4 rockets at hand and the flight needs about 26: if they run
-  out I come down and walk the rest`.
+  carries, and with nothing to craft from it adds `fly: 4 rockets at hand, under the 26 I want for this flight: if
+  they run out I come down and walk the rest`. From under a roof `!fly` walks out to a takeoff site and keeps this
+  rule: it flies on the rockets it has and says so, or says why it walks.
 - **A long flight says its cost**: from 1 000 blocks the first line ends with the rockets it will likely burn and the
   elytra uses (about one a second of flight): `flying to home (3000 blocks, about 119 s; ...; about 9 rockets of the
-  64 at hand and 119 of the elytra's uses)`, with `(60 crafted from what I carry)` when it crafted them first. Crafted
+  64 at hand and 119 of the elytra's uses)`, with `(60 crafted from what I carry)` when it crafted them first (under
+  the need the rockets at hand are left out of it: the warning above says them). Crafted
   rockets climb further than plain ones: 3 000 blocks is priced 9 crafted, 13 plain (measured on flat ground: 9).
 - **Out of rockets in the air**, a flight glides down to safe ground short of its goal and says `landed (out of
   rockets) at ...`; the trip does not end there. It crafts rockets where it stands from what it carries and goes on
   (`fly: crafted 30 rockets from the paper and gunpowder I carry; going on`: the walk flies again once they cover the
   rest), or walks the rest and says what would help (`fly: walking the rest (no rockets left and nothing to craft
-  them from: give me rockets, or paper and gunpowder)`). It never crafts in the air.
+  them from: give me rockets, or paper and gunpowder)`; the walk says nothing more). It never crafts in the air. The
+  flight's end is a step of the trip: no `job fly failed` note for it.
 - **`fireworksMin`** is not a flight limit: it is when the box refills the hotbar, and when the bot asks you for more.
 - **`!rockets`** gets rockets up to `fireworksKeep`, counted everywhere it carries them, cheapest first: rockets in the
   home chests (when the bot is at home), then crafting: 1 paper and 1 gunpowder make 3 rockets (no crafting table
@@ -125,7 +128,9 @@ A trip farther than `flyMin` that walks says why, once (not again for 60 s):
 about 10: give me 7 more, or 3 paper and 3 gunpowder`. Other reasons: `no elytra (I need one in the inventory or on my back)`, a worn elytra, `no firework rockets
 (give me some, or a shulker box of them)`, a trip the elytra does not cover, the Nether, no room to set the box down
 for a refill, a landing where the bot already is. The elytra is named before the rockets. Nothing is said with
-`autoFly` off or under `flyMin`.
+`autoFly` off or under `flyMin`. A trip that will craft its rockets from what it carries does that before it decides,
+so it does not say it walks for want of them; when something else is using the bot at that moment, it says `not
+flying: I craft rockets from the paper and gunpowder I carry first (none at hand), then fly if they cover the way`.
 
 **A flight that saves little is not flown.** When the goal is no place to land (under a roof, in a house), the flight
 lands on the nearest open ground and the bot walks the rest. Such a trip flies only when it saves at least 10 s against

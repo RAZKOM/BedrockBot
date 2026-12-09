@@ -244,9 +244,11 @@ export function walksOnAfter(reason: string | undefined): boolean {
  * docs/processes.md "How a job ended", decision 0150 addendum: a trip's flight (`leg`) that ends where the trip walks on
  * is one step of the trip, not its end: failed all the same, with `onward` (its event makes no note; the trip's own end does).
  */
+// (Track FR2: and one that came down out of rockets: every trip goes on from there, crafting what it carries or walking
+// (commands-fly.ts afterFlight's outOfRockets, `!fly`'s own end); it left `job fly failed` while the trip went on)
 export function flyResult(r: { ok: boolean; reason?: string }, leg: boolean): JobResult {
   const j = skillResult(r);
-  return leg && !r.ok && walksOnAfter(r.reason) ? failed(`${j.why ?? 'failed'}; the trip walked on`, { step: true, onward: true }) : j;
+  return leg && !r.ok && (walksOnAfter(r.reason) || r.reason === 'no_rockets') ? failed(`${j.why ?? 'failed'}; the trip ${r.reason === 'no_rockets' ? 'went' : 'walked'} on`, { step: true, onward: true }) : j;
 }
 
 export interface FlyOutcome {

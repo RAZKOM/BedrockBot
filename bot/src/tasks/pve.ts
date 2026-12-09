@@ -1245,8 +1245,9 @@ export class PveController {
   }
 
   /** goto as a user process: survives pre-emption (planned again afterwards); a walk of more than 16 blocks prepares first. */
-  walk(goal: Goal, opts: GotoOptions = {}, label?: string): Promise<SkillResult> {
-    return this.processes.add(new TripGotoProcess(this, { goal, opts, ...(label ? { label } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint') })).result;
+  // (`onward`: a step of a larger trip, GotoProcessOptions.onward: its failure notifies nobody when the trip went on)
+  walk(goal: Goal, opts: GotoOptions = {}, label?: string, onward?: Promise<boolean>): Promise<SkillResult> {
+    return this.processes.add(new TripGotoProcess(this, { goal, opts, ...(label ? { label } : {}), ...(onward ? { onward } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint') })).result;
   }
 
   // ---- trip readiness (tasks/process/readiness.ts) ---------------------------------------

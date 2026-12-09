@@ -1051,6 +1051,27 @@ meanwhile (a loop gated on the token never ran: the flight went for the goal its
 The rings search the inner rings first; a house's roof cells filled them before the ground cells were seen and the
 walk down from the roof was unreachable, which the height rule (3 per block) now prices.
 
+### The goal's cell
+
+Decision 0097 addendum (Track FR2). A goal read from a body's feet (home, a player, the flee's home) is the cell the
+body stands in: `feetCellOf` (commands-fly.ts) floors x, y and z, y with 0.001 added for a float read just under a
+block's top. A body on a partial block stands inside that block's cell: 0.75 over the floor on an enchanting table,
+0.5 on a slab, 0.9375 on a path. `Math.round` made the goal the cell over it (y 57.75 became 58): a cell no walk
+reaches, so the walk in after the landing ended `unreachable` 4.7 blocks from home. `!goto home` reads the waypoint's
+own cell and was right. Tests: `bot/test/unit/skills/fly-fr2.test.ts`, `bot/test/e2e/fly-home-partial.test.ts` (homes
+on a table and on a slab under a roof, `!fly home` from 150 blocks).
+
+The corridor (decision 0069 addendum, Track FR2) ends a trip whose walk leg just failed for want of a way
+(`unreachable`, `no path`, `no progress`: `NO_WAY_RE`) when the next plan from that same cell starts with the same leg
+(`wayKey`: the cell, the mode and the leg's standable end); it planned and walked the same 4 blocks four more times in
+0.3 s. Each walk leg is a goto process of its own: a failed one waits for the trip's answer before its end is told
+(`GotoProcess` `onward`, decision 0150): a step with no note when the trip went on, the trip's one note when it gave up
+there. One trip leaves one note, not one a leg.
+
+A walk line names its goal in one pair of brackets: a label that ends in its own coordinates takes the distance inside
+them (`walking to home (183 57 -85, 70 blocks), not flying: ...`, `labelWith`); it said `home (183 57 -85) (70
+blocks)`.
+
 ## Glide down (a walk with no way on)
 
 Decision [0054](../decisions/0054-glide-down-and-ledge-takeoff.md). From a mob farm's platform high over the goal,

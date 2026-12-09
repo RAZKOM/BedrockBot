@@ -55,8 +55,8 @@ export interface CorridorWiring extends Omit<RocketDeps, 'loop' | 'inventory'> {
   plan: Planner;
   /** The cruise to an exact feet cell (commands-fly: the takeoff chain, planFlight, a FlyProcess); with the executor's hint (the rim over the cell). */
   flySky: (cell: Vec3, label: string, hint?: SkyHint) => Promise<StepOutcome>;
-  /** Walk to a feet cell (the navigator's own walk, not the fly-wrapped one). */
-  walk: (cell: Vec3, label: string) => Promise<StepOutcome>;
+  /** Walk to a feet cell (the navigator's own walk, not the fly-wrapped one); `onward`: CorridorPorts.walk's (Track FR2). */
+  walk: (cell: Vec3, label: string, onward?: Promise<boolean>) => Promise<StepOutcome>;
   log: Logger;
 }
 

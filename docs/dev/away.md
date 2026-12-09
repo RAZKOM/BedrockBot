@@ -110,8 +110,8 @@ Decision 0152. The alert-level events ([../events.md](../events.md) "Kinds"):
   disconnect) or ended partly done;
 - `job.failed` and `job.partial`: the same for a command typed outside the queue. They carry `kind` (user or auto) and
   `queued`, so a note is made once per job: from the queue event for a queued job (its process makes no second note),
-  from the job event for a typed command, never for a chore (`kind` auto), nor for a trip's flight the trip walked on
-  from (`onward`, decision 0150);
+  from the job event for a typed command, never for a chore (`kind` auto), nor for a step a trip went on from (`onward`,
+  decision 0150: a trip's flight that came down short or out of rockets, a corridor's walk leg the trip went past);
 - the watchdog's stop is `job.failed` / `queue.failed` with `endedBy` `watchdog`, worded `stalled`
   ([processes.md](../processes.md) "The watchdog");
 - `brake.tripped` ([queue.md](../queue.md) "The brake");

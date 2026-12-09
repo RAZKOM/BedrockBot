@@ -11,7 +11,7 @@
 import type { Vec3 } from '../connection/types.ts';
 import { FlightController, skyQuery } from '../skills/fly/controller.ts';
 import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, routeTakeoffOptions, smallPlatform, verticalTakeoff, type Ledge, type SimDeps } from '../skills/fly/glide.ts';
-import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, SupplyWatch, PRICE_SAID_FROM, tripPriceLine } from '../skills/fly/kit.ts';
+import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, rocketsUnderNeedLine, SupplyWatch, PRICE_SAID_FROM, tripPriceLine } from '../skills/fly/kit.ts';
 import { BURN_PLAIN, burnSaid, kitBurnOf, openBurnOf, wholeGain, type BurnRange } from '../skills/fly/burn.ts';
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
@@ -151,6 +151,25 @@ export const HOP_WALK = { stand: true, scout: true, late: true, again: true, wat
 export const HOP_ASK_MIN = 48;
 /** a trip's `walking to ..., not flying: why` line is not said again for the same goal and reason within this many ms (one trip's calls in a row). */
 export const WALK_SAY_MS = 60_000;
+
+/**
+ * Track FR2, docs/dev/flight.md "The goal's cell": the cell a body stands in, from its feet: the cell its feet are in,
+ * on any floor. A body on a partial block (a slab 0.5, a bed 0.5625, an enchanting table 0.75, soul sand 0.875, a
+ * snow layer, a carpet) stands in that block's own cell; rounding the feet put the goal a cell over it (home on a 0.75
+ * block, feet 57.75: the goal 58, no walk reaches it and the trip home failed). The small lift takes a position a hair
+ * under a whole block (a float's error) as standing on it.
+ */
+export function feetCellOf(p: { x: number; y: number; z: number }): Vec3 {
+  return { x: Math.floor(p.x), y: Math.floor(p.y + 1e-3), z: Math.floor(p.z) };
+}
+
+/**
+ * W3 (Track FR2): a goal's name with a note in one bracket: `home (183 57 -85)` and `70 blocks` give `home (183 57 -85, 70
+ * blocks)`, `Steve` gives `Steve (70 blocks)` (the walk's line bracketed twice: `home (183 57 -85) (70 blocks)`).
+ */
+export function labelWith(label: string, note: string): string {
+  return label.endsWith(')') ? `${label.slice(0, -1)}, ${note})` : `${label} (${note})`;
+}
 
 export interface FlyExtra {
   containers?: Containers | undefined;
@@ -719,8 +738,16 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   /** a flight's first line with its price (`about 9 rockets of the 45 at hand and 119 of the elytra's uses`) from PRICE_SAID_FROM blocks on. */
   const priced = (line: string, distance: number, crafted = 0): string => {
     if (distance < PRICE_SAID_FROM) return line;
-    const part = tripPriceLine(priceRockets(distance), rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0), flightSeconds(distance), crafted);
+    const have = rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0);
+    // (W6: fewer at hand than the need: the rockets at hand are said by the warning's own line, underNeed)
+    const part = tripPriceLine(priceRockets(distance), have, flightSeconds(distance), crafted, have < flightNeed(distance));
     return line.endsWith(')') ? `${line.slice(0, -1)}; ${part})` : `${line}; ${part}`;
+  };
+  /** W6, Track FR2: a flight on fewer rockets at hand than its need says so in a line of its own (kit.ts rocketsUnderNeedLine); undefined when they cover it. */
+  const underNeed = (distance: number): string | undefined => {
+    const have = rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0);
+    const need = flightNeed(distance);
+    return have < need ? rocketsUnderNeedLine(have, need) : undefined;
   };
   /**
    * Track FR1: rockets crafted where the bot stands from the paper and gunpowder it carries, for a flight of `distance`
@@ -768,6 +795,18 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    */
   const kitWhy = (k: ReturnType<typeof readKit>, boxed: number, distance: number): string | undefined => elytraWhy(k, boxed) ?? rocketsWhy(k, boxed, distance);
   /**
+   * Track FR2 (F4): a trip short of rockets whose readiness crafts them from what is carried (the rockets' trip stock
+   * needs to, before the walk) says so as its reason instead of asking for rockets; the walk's re-check flies once they
+   * cover the way. Undefined when the readiness has nothing to craft.
+   */
+  const craftsFirst = (goalBlock: Vec3): string | undefined => {
+    const stock = pve.tripStocks?.find((s) => s.name === 'rockets');
+    // (with nothing else holding the body they were crafted before the decision already: rocketsFirst)
+    if (!processes.active || !stock?.needed(goalBlock)) return undefined;
+    const have = rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0);
+    return `I craft rockets from the paper and gunpowder I carry first (${have > 0 ? `${have} at hand` : 'none at hand'}), then fly if they cover the way`;
+  };
+  /**
    * docs/dev/flight-kit.md "No silent walk": why the last automatic flight farther than flyMin was not
    * flown (autoFlyFrom's refusal), for the trip's one line (sayWalk). Logged here unless `quiet` (a walk's re-checks).
    */
@@ -778,6 +817,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return undefined;
   };
   let walkSaid: { key: string; at: number } | undefined;
+  /** the trip to `label` said why it walks on already (the out-of-rockets line): its walk's line is logged, not said (W7). */
+  let restSaid: { label: string; at: number } | undefined;
+  const walkLineSaid = (label: string): void => {
+    restSaid = { label, at: Date.now() };
+  };
   /** the last refusal a trip walked for (sayWalk, walkOut), for FlyControl.walkWhy. */
   let lastWalk: { why: string; at: number } | undefined;
   /**
@@ -791,15 +835,17 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (why) lastWalk = { why, at: Date.now() }; // a build's trip line says it
     const from = position();
     if (!why || !from) return;
-    const line = `walking to ${label} (${Math.round(hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }))} blocks), not flying: ${why}`;
+    const line = `walking to ${labelWith(label, plural(Math.round(hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 })), 'block'))}, not flying: ${why}`;
     log.info(`fly: ${line}`);
+    // (W7: a trip that has just said why it walks, the flight's out-of-rockets line, does not say it again)
+    if (restSaid?.label === label && Date.now() - restSaid.at < WALK_SAY_MS) return;
     const key = `${label}|${why}`;
     if (walkSaid?.key === key && Date.now() - walkSaid.at < WALK_SAY_MS) return;
     walkSaid = { key, at: Date.now() };
     d.chat.say(line);
   };
   /** a trip's automatic flight: the refusal recorded afresh, and said (sayWalk) when the trip walks. */
-  const tripFly = async (goalBlock: Vec3, label: string, half: number, o: { site?: boolean; quiet?: boolean; auto?: boolean } = {}): Promise<AutoFly | undefined> => {
+  const tripFly = async (goalBlock: Vec3, label: string, half: number, o: AutoAsk = {}): Promise<AutoFly | undefined> => {
     declined = undefined;
     const f = await autoFly(goalBlock, label, half, o);
     if (!f) sayWalk(label, goalBlock);
@@ -1191,7 +1237,22 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     floor?: { cells: number; edges: number };
   }
   // (`hop_ask`: a walk's re-check under a roof: a hop may be flown from about here; the walk stops and the hop is decided standing)
-  type AutoFly = { kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string } | { kind: 'hop_ask'; why: string };
+  // (`own`, Track FR2: the answer of a decision asked with `!fly`'s own rocket rule, AutoAsk.own: the trip's later questions ask with it too)
+  type AutoFly = ({ kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean; warn?: string } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string } | { kind: 'hop_ask'; why: string }) & { own?: boolean };
+  /**
+   * what an automatic flight is asked with. `own` (Track FR2): `!fly`'s own rocket rule, a flight on any rocket at hand (it
+   * warns when they are under the need, rocketsUnderNeedLine) instead of the automatic rule's need (rocketsWhy): a `!fly`
+   * from under a roof handed over to the automatic flight, which refused on the need and walked the whole way unsaid.
+   */
+  interface AutoAsk {
+    site?: boolean;
+    quiet?: boolean;
+    walking?: boolean;
+    auto?: boolean;
+    own?: boolean;
+  }
+  /** the options of a trip's later question after an answer `f` (its `own` rule carried on). */
+  const askOf = (f: { own?: boolean } | undefined, o: AutoAsk = {}): AutoAsk => (f?.own ? { ...o, own: true } : o);
   /**
    * learn/standing.ts: a decision made with the body held and at rest: the hold is a process of the trip's own
    * rank that stands (tasks/process/stand.ts), the decision is asked from where the body stands then, an answer whose
@@ -1366,8 +1427,17 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * flight would be worth it but the sky over the start is closed: walk towards the goal and try the
    * takeoff again every flyRetryBlocks; undefined: walk.
    */
-  const autoFly = async (goalBlock: Vec3, label: string, half: number, o: { site?: boolean; quiet?: boolean; walking?: boolean; auto?: boolean } = {}): Promise<AutoFly | undefined> => {
-    if (!d.settings.get('autoFly')) return undefined;
+  const autoFly = async (goalBlock: Vec3, label: string, half: number, o: AutoAsk = {}): Promise<AutoFly | undefined> => {
+    const r = await autoFly0(goalBlock, label, half, o);
+    if (!r || !o.own) return r;
+    // (a flight on `!fly`'s own rule on fewer rockets than its need says so with its line: sayFlight)
+    const at = position();
+    const warn = r.kind === 'fly' && at ? underNeed(hdist(at, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 })) : undefined;
+    return { ...r, own: true, ...(warn ? { warn } : {}) };
+  };
+  const autoFly0 = async (goalBlock: Vec3, label: string, half: number, o: AutoAsk): Promise<AutoFly | undefined> => {
+    // (`!fly`'s own ask flies whatever autoFly says: the owner asked for this flight)
+    if (!d.settings.get('autoFly') && !o.own) return undefined;
     const from = position();
     if (!from || controller.active) return undefined;
     // under a roof the flight is decided with the body held and at rest, from where it stands then (a line
@@ -1382,12 +1452,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       return dist > d.settings.get('flyMin') || (hopOn() && dist > HOP_ASK_MIN);
     };
     // (the rockets by the flight's need, not by fireworksMin)
-    const kitted = (): boolean => kitWhy(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0, hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 })) === undefined;
+    // (`own`: any rocket at hand, `!fly`'s rule)
+    const kitted = (): boolean => (o.own ? elytraWhy(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0) : kitWhy(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0, hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 }))) === undefined;
     if (roofed && far() && kitted()) return standing(`the flight to ${label}`, o.auto === true, (at) => autoFlyFrom(at, goalBlock, label, half, o), provenFrom);
     return autoFlyFrom(from, goalBlock, label, half, o);
   };
   /** The automatic flight decided from `from` (the body's place; `autoFly` holds the body there first under a roof). */
-  const autoFlyFrom = async (from: Vec3, goalBlock: Vec3, label: string, half: number, o: { site?: boolean; quiet?: boolean; walking?: boolean }): Promise<AutoFly | undefined> => {
+  const autoFlyFrom = async (from: Vec3, goalBlock: Vec3, label: string, half: number, o: AutoAsk): Promise<AutoFly | undefined> => {
     if (controller.active) return undefined;
     const goalTarget: FlyTarget = { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5, top: goalBlock.y, half, label };
     const distance = hdist(from, goalTarget);
@@ -1407,14 +1478,18 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // (the rockets at hand against the flight's need; fireworksMin only refills the hotbar and asks the owner)
     // (the elytra first: a trip it does not cover says so before the rockets are counted)
     const noKit = elytraWhy(k, boxed);
-    if (noKit) return refuse(noKit);
+    // (F4: no rocket yet, and the trip's readiness crafts them from what is carried: said so, not `give me some`)
+    if (noKit) {
+      const ready = kitReady(k, d.settings.get('toolWearLimit'), boxed);
+      return refuse(!ready.ok && ready.reason === 'no_rockets' && !o.walking ? (craftsFirst(goalBlock) ?? noKit) : noKit);
+    }
     if (dim() !== OVERWORLD && !(dim() === NETHER && ceilingClear(from, goalTarget))) return refuse(dim() === NETHER ? 'the Nether ceiling is too low along the way' : 'no flight in this dimension');
     // a trip the elytra does not cover is walked, and the owner is told why (a far goal: no elytra covers it)
     // (logged here, said once by the trip: sayWalk)
     const cover = coverOf(k, distance);
     if (!cover.ok) return refuse(coverWhy(noCover(cover, distance, label, spare, true)));
-    const fewRockets = rocketsWhy(k, boxed, distance);
-    if (fewRockets) return refuse(fewRockets);
+    const fewRockets = o.own ? undefined : rocketsWhy(k, boxed, distance); // (`!fly`'s own rule: any rocket at hand)
+    if (fewRockets) return refuse((!o.walking ? craftsFirst(goalBlock) : undefined) ?? fewRockets);
     // from under a roof to a goal under a roof, the hop first: a line drawn through the cave and proven from
     // standing to standing (the owner: underground to underground is tried before getting out). None proven: as before
     // (under a roof the live model round the body is waited for first: a body that has just arrived has none)
@@ -1502,8 +1577,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return { kind: 'fly', ...f, line: priced(f.line, distance) };
   };
   /** the reply line of a flight and, for a landing on unconfirmed dry ground, the line saying so. */
-  const sayFlight = (f: { line: string; said?: string | undefined }): void => {
+  const sayFlight = (f: { line: string; said?: string | undefined; warn?: string }): void => {
     d.chat.say(f.line);
+    if (f.warn) d.chat.say(f.warn); // (W6: the rockets at hand under the need, said once in a line of its own)
     if (f.said) d.chat.say(f.said);
   };
   /** After the flight: the walk for the rest (also after a miss or a roof landing), or the flight's failure. */
@@ -1537,6 +1613,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     log.info(`fly: ${end}; ${line.slice('fly: '.length)}`);
     d.chat.say(end);
     d.chat.say(line);
+    if (crafted <= 0) walkLineSaid(r.target.label);
     return walk();
   };
   /**
@@ -1633,7 +1710,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * takeoff again after each; `walk` walks the whole way (the goal's own goto / come) when the legs
    * cannot be planned or the flight is never worth it.
    */
-  const walkOut = async (goalBlock: Vec3, label: string, half: number, first: { roof: string }, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>): Promise<SkillResult> => {
+  const walkOut = async (goalBlock: Vec3, label: string, half: number, first: { roof: string; own?: boolean }, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>): Promise<SkillResult> => {
     d.chat.say(`${first.roof.replace(/; walk outside first$/, '')}; walking towards ${label} and taking off outside`);
     lastWalk = { why: first.roof.replace(/^fly: /, '').replace(/; walk outside first$/, ''), at: Date.now() };
     log.info(`fly: ${first.roof} -> walking out towards ${label}, a takeoff try every ${d.settings.get('flyRetryBlocks')} blocks`);
@@ -1648,7 +1725,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const r = await legWalk(legGoal);
       if (!r.ok) return r.reason === 'interrupted' ? r : walk();
       // (a refusal out here says why, once: tripFly)
-      const again = await tripFly(goalBlock, label, half, { site: false });
+      const again = await tripFly(goalBlock, label, half, askOf(first, { site: false }));
       if (again?.kind === 'fly') {
         sayFlight(again);
         return afterFlight(await start(again.target).result, walk);
@@ -1727,12 +1804,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * A takeoff that came straight down (the Realm, 2026-11-09: a rocket that fired nothing at tick 8 and the flight over 15
    * ticks later where it began; the whole trip then went on foot): flown once more from where the body stands.
    */
-  const retryShort = async (r: FlyOutcome, at: Vec3 | undefined, g: Vec3, label: string, half: number): Promise<FlyOutcome> => {
+  const retryShort = async (r: FlyOutcome, at: Vec3 | undefined, g: Vec3, label: string, half: number, own = false): Promise<FlyOutcome> => {
     const here = position();
     if (r.reason !== 'landed_off' || !at || !here) return r;
     const came = hdist(at, here);
     if (came > SHORT_FLIGHT || hdist(here, { x: g.x + 0.5, z: g.z + 0.5 }) <= 2 * SHORT_FLIGHT) return r;
-    const again = await autoFly(g, label, half, { site: false, quiet: true });
+    const again = await autoFly(g, label, half, { site: false, quiet: true, ...(own ? { own } : {}) });
     if (again?.kind !== 'fly') return r;
     log.info(`fly: the flight came down ${Math.round(came)} blocks from its start; flying again`);
     d.chat.say(`the flight came down ${Math.round(came)} blocks from its start; flying again`);
@@ -1743,17 +1820,17 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * for a takeoff on the way like any long walk (the Realm, 2026-11-09: the climb out of the cave hit its roof and the
    * bot walked all 1072 blocks home); the takeoff it came down from counts as refused.
    */
-  const watched = (at: Vec3 | undefined, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>) => (): Promise<SkillResult> => {
+  const watched = (at: Vec3 | undefined, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>, own = false) => (): Promise<SkillResult> => {
     const here = position();
     if (at && here && hdist(at, here) <= SHORT_FLIGHT) refusedTakeoffs.push({ x: at.x, z: at.z, at: Date.now() });
-    return watchWalk(goal, label, half, walk, walk, legWalk);
+    return watchWalk(goal, label, half, walk, walk, legWalk, own);
   };
   const runAuto = async (f: AutoFly, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>, pieces = 0, lost = 0): Promise<SkillResult> => {
     const g0 = goal();
     if (!g0) return walk();
     if (f.kind === 'walk_out') return walkOut(g0, label, half, f, walk, legWalk);
     // (a walk's own answer, never a trip's first: the walk, watched, stops for it)
-    if (f.kind === 'hop_ask') return watchWalk(goal, label, half, walk, walk, legWalk);
+    if (f.kind === 'hop_ask') return watchWalk(goal, label, half, walk, walk, legWalk, f.own);
     if (f.kind === 'fly') {
       // the Realm: a drawn line is proven from where the body stood when the decision began. Another
       // process may walk the body on while the decision runs (a chore's walk, for the seconds of the live model's wait and
@@ -1765,16 +1842,16 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const moved = p0 && here0 ? Math.hypot(here0.x - p0.x, here0.y - p0.y, here0.z - p0.z) : 0;
       if (moved > DRAWN_START_OFF) {
         log.info(`fly: the body is ${moved.toFixed(1)} blocks from where ${guideSaid(line0!)} was proven (it was walked on while the decision ran): not flown; the walk to ${label} asks again`);
-        return watchWalk(goal, label, half, walk, walk, legWalk);
+        return watchWalk(goal, label, half, walk, walk, legWalk, f.own);
       }
       sayFlight(f);
       const at = position();
       const health0 = world.self.health;
-      const r = await retryShort(await start(f.target).result, at, g0, label, half);
+      const r = await retryShort(await start(f.target).result, at, g0, label, half, f.own);
       // a piece of a way stood where it was to: the trip asks again at once from there (the next piece, the
       // rest of the way as one hop, the way out), PIECES_MAX times at most; else the walk, watched, as after any flight
       if (f.piece && r.ok && pieces < PIECES_MAX) {
-        const again = await autoFly(goal() ?? g0, label, half);
+        const again = await autoFly(goal() ?? g0, label, half, askOf(f));
         if (again) return runAuto(again, goal, label, half, walk, legWalk, pieces + 1, lost);
       }
       // a hop that lost its line braked and came down under the roof short of its touchdown (`roof`). The trip
@@ -1785,10 +1862,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const hurt = health0 !== undefined && world.self.health !== undefined && world.self.health < health0 - 0.5;
       if (HOP_WALK.again && f.target.routeTakeoff?.hop && !r.ok && r.reason === 'roof' && lost < HOP_LOST_AGAIN && pieces < PIECES_MAX && at && here && !hurt && Math.hypot(here.x - at.x, here.y - at.y, here.z - at.z) >= HOP_LOST_FAR) {
         log.info(`fly: the hop to ${label} lost its line ${Math.round(hdist(at, here))} blocks from its start and came down with no damage: asked again from where the body stands (${lost + 1} of ${HOP_LOST_AGAIN} a trip)`);
-        const again = await autoFly(goal() ?? g0, label, half);
+        const again = await autoFly(goal() ?? g0, label, half, askOf(f));
         if (again) return runAuto(again, goal, label, half, walk, legWalk, pieces + 1, lost + 1);
       }
-      return afterFlight(r, watched(at, goal, label, half, walk, legWalk));
+      return afterFlight(r, watched(at, goal, label, half, walk, legWalk, f.own));
     }
     d.chat.say(f.line);
     const s = f.site;
@@ -1796,18 +1873,18 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const r = await legWalk({ type: 'block', p: { x: s.x, y: s.feet, z: s.z } });
     if (!r.ok && r.reason === 'interrupted') return r;
     const g = goal() ?? g0;
-    const again = r.ok ? await autoFly(g, label, half, { site: false }) : undefined;
+    const again = r.ok ? await autoFly(g, label, half, askOf(f, { site: false })) : undefined;
     if (again?.kind === 'fly') {
       sayFlight(again);
       const at = position();
-      return afterFlight(await retryShort(await start(again.target).result, at, g, label, half), watched(at, goal, label, half, walk, legWalk));
+      return afterFlight(await retryShort(await start(again.target).result, at, g, label, half, f.own), watched(at, goal, label, half, walk, legWalk, f.own));
     }
     const here = position();
     if (here) refusedTakeoffs.push({ x: here.x, z: here.z, at: Date.now() });
     const why = !r.ok ? `the walk there failed (${r.reason ?? '?'})` : again?.kind === 'walk_out' ? again.roof.replace(/^fly: /, '').replace(/; walk outside first$/, '') : 'no flight from there';
     log.info(`fly: no takeoff from the site ${s.x} ${s.feet} ${s.z}: ${why}; walking to ${label}`);
     d.chat.say(`fly: no takeoff from ${s.x} ${s.feet} ${s.z} after all (${why}); walking to ${label}`);
-    return watchWalk(goal, label, half, walk, walk, legWalk);
+    return watchWalk(goal, label, half, walk, walk, legWalk, f.own);
   };
   /** `n` cells of air from the body's feet cell up (a jump's room to take a glide), by the live model. */
   const headRoom = (n: number): boolean => {
@@ -1834,7 +1911,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * (standing, dry, no ladder), the takeoff is checked again from there and the flight (or the walk to its
    * site) goes; else the walk resumes. Never while another process (flee, guard, a fight) has control.
    */
-  const watchWalk = async (goal: () => Vec3 | undefined, label: string, half: number, walking: () => Promise<SkillResult>, rest: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>): Promise<SkillResult> => {
+  const watchWalk = async (goal: () => Vec3 | undefined, label: string, half: number, walking: () => Promise<SkillResult>, rest: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>, ownRule = false): Promise<SkillResult> => {
     const every = d.settings.get('flyRecheckBlocks');
     const from = position();
     const g0 = goal();
@@ -1842,7 +1919,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // (with the hop on, a walk under a roof is watched from a hop's least distance on, not from flyMin: a hop
     // that is not proven from the start is asked again as the walk gets on, and flown from where one is proven)
     const least = (): number => (hopOn() ? Math.min(HOP_ASK_MIN, d.settings.get('flyMin')) : d.settings.get('flyMin'));
-    if (!d.settings.get('autoFly') || every <= 0 || !from || !g0 || hdist(from, goalAt(g0)) <= least() + every) return walking();
+    if ((!d.settings.get('autoFly') && !ownRule) || every <= 0 || !from || !g0 || hdist(from, goalAt(g0)) <= least() + every) return walking();
     // the walk's OWN process is watched: the newest user process the walk added. It was whatever had the body
     // when the walk was asked for: with a fight on at that moment (the Realm: a witch) that was the guard, the walk's
     // process was never the one looked for, and the walk went 631 blocks without asking again
@@ -1864,13 +1941,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (hdist(p, goalAt(g)) <= least()) return;
       const k = readKit(inv, memory());
       // (the rockets at hand against the rest of the way's need, not fireworksMin)
-      const kit = kitWhy(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, hdist(p, goalAt(g))) === undefined;
+      const kit = (ownRule ? elytraWhy(k, supplyOf(d.task)?.carried(ROCKET) ?? 0) : kitWhy(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, hdist(p, goalAt(g)))) === undefined;
       const due = state.due(p, kit, openAbove(Math.floor(p.x), Math.floor(p.z), Math.floor(p.y)), every, Date.now());
       if (!due) return;
       busy = true;
       void (async () => {
         try {
-          const f = await autoFly(g, label, half, { quiet: true, walking: true });
+          const f = await autoFly(g, label, half, { quiet: true, walking: true, ...(ownRule ? { own: true } : {}) });
           if (done || !f) return;
           if (f.kind === 'walk_out') {
             state.refused(p, Date.now());
@@ -1906,9 +1983,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (!again) {
         state.refused(position() ?? here, Date.now());
         log.info('fly: no hop from where the walk stopped; walking on');
-        return watchWalk(goal, label, half, rest, rest, legWalk);
+        return watchWalk(goal, label, half, rest, rest, legWalk, ownRule);
       }
-      return runAuto({ kind: 'fly', ...again }, goal, label, half, rest, legWalk);
+      return runAuto({ kind: 'fly', ...again, ...(ownRule ? { own: true } : {}) }, goal, label, half, rest, legWalk);
     }
     if (found.kind === 'fly') {
       // the takeoff again from where the walk stopped (it walked on while the landing was searched)
@@ -1917,7 +1994,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if ('refuse' in tk) {
         state.refused(here, Date.now());
         log.info(`fly: no takeoff where the walk stopped (${tk.refuse}); walking on`);
-        return watchWalk(goal, label, half, rest, rest, legWalk);
+        return watchWalk(goal, label, half, rest, rest, legWalk, ownRule);
       }
       delete found.target.ledge;
       delete found.target.takeoffYaw;
@@ -2118,6 +2195,24 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (!out.ok && /^(stopped|interrupted|replaced)$/.test(out.reason ?? '')) return { ok: false, reason: 'interrupted' };
     }
   };
+  /**
+   * Track FR2 (F4): the trip readiness's rockets before the flight is decided: when the trip to `to` would craft them from
+   * what is carried (the rockets' trip stock, RocketsController.tripRun), they are crafted first, so the decision sees them.
+   * A `!goto` said `walking ..., not flying: no firework rockets` and crafted 66 half a second later in its readiness.
+   * The readiness in the walk's own process finds nothing left to do. Not while another process has the body (a chore
+   * with a chest window open): the readiness crafts them as before, and the walk's line says so (craftsFirst).
+   */
+  let readyGen = 0;
+  const rocketsFirst = async (to: Vec3): Promise<void> => {
+    const stock = pve.tripStocks?.find((s) => s.name === 'rockets');
+    if (!stock || controller.active || processes.active || (pve as { combat?: { target?: unknown } }).combat?.target || !stock.needed(to)) return;
+    const mine = ++readyGen;
+    try {
+      await stock.run(() => mine === readyGen, to);
+    } catch (e) {
+      log.warn(`fly: the rockets before the trip: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   pve.walk = async (goal: Goal, opts: GotoOptions = {}, label?: string): Promise<SkillResult> => {
     if (goal.type !== 'block') return walk0(goal, opts, label);
     const name = label?.replace(/^walking (to )?/, '') ?? fmt(goal.p);
@@ -2136,6 +2231,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const legWalk = (leg: Goal) => walk0(leg, opts, `walking to ${name} (to open sky)`);
     const air = await takeOver(goal.p, name, 1, false);
     if (air) return afterTakeOver(air, () => pve.walk(goal, opts, label), plain);
+    await rocketsFirst(goal.p); // (F4: the readiness's rockets first, then the decision)
     const f = await tripFly(goal.p, name, 1); // a refusal says why (sayWalk)
     // a walk that does not fly looks for a takeoff again on the way
     if (!f) return watchWalk(() => goal.p, name, 1, plain, plain, legWalk).then((r) => glideFallback(r, goal.p, name, 1, plain));
@@ -2182,7 +2278,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const h = task.home?.get();
     if (h) {
       const dHome = hdist(from, h);
-      if (dHome >= FLEE_FLY.homeMin && dHome <= FLEE_FLY.homeMax && fleeHomeClear(from, h, mobs) && landMobsNear(world.entities.values(), pve.mobs, h, FLEE_FLY.safe).length === 0) return { goal: { x: Math.floor(h.x), y: Math.floor(h.y), z: Math.floor(h.z) }, label: 'home', yaw: away };
+      if (dHome >= FLEE_FLY.homeMin && dHome <= FLEE_FLY.homeMax && fleeHomeClear(from, h, mobs) && landMobsNear(world.entities.values(), pve.mobs, h, FLEE_FLY.safe).length === 0) return { goal: feetCellOf(h), label: 'home', yaw: away };
     }
     // `healHome`: with a home, the landing keeps the chain of flees near it (flee.ts fleeToward)
     const landOk = (x: number, z: number): boolean => {
@@ -2280,7 +2376,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!h || controller.active) return returnHome0(why, opts);
     const busy = (): boolean => !!opts.ifIdle && processes.userProcesses().length > 0;
     if (busy()) return { ok: false, reason: 'busy' };
-    const goal = { x: Math.floor(h.x), y: Math.floor(h.y), z: Math.floor(h.z) };
+    const goal = feetCellOf(h);
     // decision 0168: a trip home farther than `walkMax` (after a respawn) is flown or not made: nothing says it walks,
     // and the reason it cannot fly is the answer (the caller says it)
     const from = position();
@@ -2315,13 +2411,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   pve.come = async (name: string, o: { urgent?: boolean } = {}): Promise<SkillResult> => {
     const playerBlock = (): Vec3 | undefined => {
       const feet = pve.playerFeet(name);
-      return feet ? { x: Math.floor(feet.x), y: Math.round(feet.y), z: Math.floor(feet.z) } : undefined;
+      return feet ? feetCellOf(feet) : undefined;
     };
     const block = playerBlock();
     const plain = () => come0(name, o);
     if (!block) return plain();
     const air = await takeOver(block, name, 2, false);
     if (air) return afterTakeOver(air, () => pve.come(name, o), plain);
+    await rocketsFirst(block); // (F4)
     const f = await tripFly(block, name, 2); // a refusal says why (sayWalk)
     const legWalk = (leg: Goal) => walk0(leg, {}, `walking to ${name} (to open sky)`);
     if (!f) return watchWalk(playerBlock, name, 2, plain, plain, legWalk).then((r) => glideFallback(r, block, name, 2, plain));
@@ -2361,7 +2458,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (what.toLowerCase() === 'home') {
       const h = task.home?.get();
       if (!h) return { error: 'fly: no home set (!home set)' };
-      return { goal: { x: Math.floor(h.x), y: Math.round(h.y), z: Math.floor(h.z) }, half: 2, label: 'home' };
+      return { goal: feetCellOf(h), half: 2, label: 'home' };
     }
     const w = waypointStoreOf(task)?.get(what);
     if (w) {
@@ -2371,7 +2468,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     const name = what.toLowerCase() === 'me' ? senderName : what;
     const feet = name ? pve.playerFeet(name) : undefined;
-    if (feet && name) return { goal: { x: Math.floor(feet.x), y: Math.round(feet.y), z: Math.floor(feet.z) }, half: 2, label: name, player: name };
+    if (feet && name) return { goal: feetCellOf(feet), half: 2, label: name, player: name };
     return { error: `fly: no waypoint or player "${what}" (!wp list; a player must be in sight or on the locator bar)` };
   };
 
@@ -2426,8 +2523,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     grid: routeGrid,
     plan: routePlanner,
     flySky: corridorSky,
-    walk: async (cell, label) => {
-      const r = await walk0({ type: 'block', p: cell }, {}, label);
+    // (each walk a step of the trip: a failed one notifies only when the trip gives up after it; one note a trip)
+    walk: async (cell, label, onward) => {
+      const r = await walk0({ type: 'block', p: cell }, {}, label, onward);
       return { ok: r.ok, ...(r.ok ? {} : { reason: r.reason ?? 'failed' }), at: { ...loop.state.pos } };
     },
     log,
@@ -2751,7 +2849,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           // under a roof (indoors at home): the goto's way, a walk to a takeoff site and the flight from there (pve.walk
           // is the flying walk: autoFly, the site, the re-check on the way), the walk for the rest when none is found
           reply(`${tk.refuse.replace(/^fly: /, '').replace(/; walk outside first$/, '')}: walking to a takeoff site for ${t.label}`, 'normal');
-          const auto = await autoFly(t.goal, t.label, t.half);
+          // Track FR2 (F2): asked with `!fly`'s own rocket rule (any rocket at hand; the rockets were crafted above when
+          // short), the warning said with the flight's line when they are under the need (autoFly `warn`), and a refusal
+          // said (tripFly): it was asked with the automatic rule, refused on the need unsaid and walked the whole way
+          const auto = await tripFly(t.goal, t.label, t.half, { own: true });
           const w = auto ? await runAuto(auto, () => t.goal, t.label, t.half, rest, (leg) => walk0(leg, {}, `walking to ${t.label} (to open sky)`)) : await rest();
           if (said) return;
           if (w.ok) reply(`walked to ${t.label}`, 'quiet');
@@ -2782,11 +2883,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         // Track FR1: a long flight says what it will cost; one on fewer rockets than its need (nothing to craft them from)
         // says, in a line of its own (one line would pass the chat's limit), that it may come down short and walk the rest
         const k1 = readKit(inv, memory());
-        const have = rocketsAtHand(k1, supplyOf(d.task)?.carried(ROCKET) ?? 0);
         reply(priced(`flying to ${t.label} (${Math.round(distance)} blocks, about ${flightSeconds(distance)} s${walking}; ${kitLine(k1)}${crafted > 0 && distance < PRICE_SAID_FROM ? `; crafted ${crafted} rockets from the paper and gunpowder I carry` : ''})`, distance, crafted), 'normal');
-        if (have < flightNeed(distance)) reply(`fly: ${plural(have, 'rocket')} at hand and the flight needs about ${flightNeed(distance)}: if they run out I come down and walk the rest`, 'normal');
+        const under = underNeed(distance);
+        if (under) reply(under, 'normal');
         if (f.said) reply(f.said);
-        const r = await retryShort(await p.result, from, t.goal, t.label, t.half);
+        const r = await retryShort(await p.result, from, t.goal, t.label, t.half, true); // (`!fly`'s own rocket rule)
         if (r.reason === 'interrupted' || r.reason === 'replaced') return;
         reply(flyEndLine(r), 'quiet');
         // on the goal itself (an exact landing that stood on it): nothing to walk. The server's slide goes on after the
@@ -2800,12 +2901,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const walkable = r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'elytra_worn' || r.report?.entry?.end === 'landed';
         // Track FR1: out of rockets, down short of the goal: rockets crafted here from what is carried and the rest is the
         // flying walk (it flies again when they cover the rest), else walked; the command used to end there
-        if (r.reason === 'no_rockets' && live() && !t.player) {
+        // (Track FR2: a player's too: the flight's end is a step of the trip, tasks/process/fly.ts flyResult)
+        if (r.reason === 'no_rockets' && live()) {
           const here = position();
           const left = here ? hdist(here, goalTarget) : distance;
           const made = left > d.settings.get('flyMin') ? await craftHere(left, live) : 0;
           reply(outOfRocketsLine(made, left), 'quiet');
-          const w = left > d.settings.get('flyMin') ? await pve.walk({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`) : await rest();
+          if (made <= 0) walkLineSaid(t.label); // (W7: the line above says why it walks; the walk does not say it again)
+          const w = t.player ? await pve.come(t.player) : left > d.settings.get('flyMin') ? await pve.walk({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`) : await rest();
           if (w.ok) reply(`walked to ${t.label}`, 'normal');
           else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
           return;
