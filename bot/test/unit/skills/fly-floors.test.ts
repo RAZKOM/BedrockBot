@@ -232,7 +232,7 @@ describe('the floor search is the trip\'s last try and changes no trip that flie
     expect([...src.matchAll(/searchFloors</g)]).toHaveLength(1);
     expect([...src.matchAll(/await floorSite\(/g)]).toHaveLength(1);
     expect([...src.matchAll(/floorFallback\(r, /g)]).toHaveLength(1);
-    const fb = between('const floorFallback = async', 'const walk00 = pve.walk.bind(pve);');
+    const fb = between('const floorFallback = async', 'const walk0 = pve.walk.bind(pve);');
     expect(fb.indexOf('if (!noWay(r)')).toBeGreaterThan(0);
     expect(fb.indexOf('const from = position();')).toBeGreaterThan(fb.indexOf('if (!noWay(r)'));
     expect(fb.indexOf('await floorSite(from, goalTarget')).toBeGreaterThan(fb.indexOf('const from = position();'));
@@ -242,7 +242,7 @@ describe('the floor search is the trip\'s last try and changes no trip that flie
     expect(walk).toMatch(/const r = await runAuto\(f, \(\) => goal\.p, name, 1, f\.kind === 'walk_out' \? walkOrGlide : plain, legWalk\);\n\s+\/\/[^\n]*\n\s+return f\.kind === 'walk_out' \? floorFallback\(r, f\.roof, goal\.p, name, 1, plain, legWalk\) : r;/);
   });
   it('once a place: a search that led to a floor the trip did not arrive from is not asked again within 16 blocks for 5 minutes, so no loop between a floor and a failing walk', () => {
-    const fb = between('const floorFallback = async', 'const walk00 = pve.walk.bind(pve);');
+    const fb = between('const floorFallback = async', 'const walk0 = pve.walk.bind(pve);');
     const check = fb.indexOf('floorTried.find(');
     expect(check).toBeGreaterThan(0);
     expect(check).toBeLessThan(fb.indexOf('await floorSite('));

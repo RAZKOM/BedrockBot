@@ -377,3 +377,10 @@ orbs behind before the hold walked.
   a furnace the owner keeps for other things.
 - A `!mend` quartz trip to the Nether: not built; what it would need is in decision 0041 "Open points: a Nether trip
   for experience".
+
+## Addendum (2026-12-09): another's furnace is no source (Track RF11)
+
+Point 13 (Track RF8) left another's furnace output as the job's last source and the owner's choice open. Decided: a
+furnace the bot did not fill is never opened by `!mend` or the mend chore; the job's furnace source is the bot's own
+furnace only (the one a smelt of its left its input in). With no other source the job ends saying what it needs.
+Measured: unit rf11.test.ts W3 and rf8.test.ts W8 (fail on the base source).

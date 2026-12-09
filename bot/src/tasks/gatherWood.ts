@@ -24,7 +24,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { BotSkills, Tree } from '../skills/index.ts';
 import type { TripJob, TripResult } from '../skills/home/trip.ts';
-import { isLog } from '../skills/tree/tree.ts';
+import { isLog, logKind } from '../skills/tree/tree.ts';
 import { isShulkerBox, shulkerContents } from '../skills/container/chest.ts';
 import { Containers } from '../world/containers.ts';
 import { findLogClusters, type LogCluster } from '../world/find.ts';
@@ -58,6 +58,11 @@ export interface GatherOptions {
    * not a total carried. With a chest the logs put in are counted anyway.
    */
   more?: boolean;
+  /**
+   * Track RF11: the wood kind asked for (`oak` for `!get oak_log`): only its logs count and only its trees are felled (a
+   * forest whose loaded logs are all of other kinds is passed over). undefined: any log kind counts (`!get log`).
+   */
+  kind?: string;
   /** Centre of the tree search. Default: the chest, else the bot's position at start. */
   origin?: Vec3;
   /** Tree search radius around the origin. Default 48. */
@@ -178,7 +183,8 @@ const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
  * Why a gather found no tree: none in the search radius, or the ones there all stand in the base (protectRadius round
  * home: BotSkills.findTrees leaves the owner's own trees and log builds there alone).
  */
-export function noTreesLine(radius: number, left: { base: number; baseRadius: number }): string {
+export function noTreesLine(radius: number, left: { base: number; baseRadius: number }, kind?: string): string {
+  if (kind !== undefined) return `no ${kind} trees within ${radius} blocks${left.base > 0 ? ' outside the base' : ''} (only ${kind} logs count; !get log takes any kind)`;
   if (left.base <= 0) return `no trees within ${radius} blocks`;
   const n = left.base === 1 ? 'the 1 tree' : `the ${plural(left.base, 'tree')}`;
   return `no trees within ${radius} blocks outside the base: ${n} near ${left.base === 1 ? 'stands' : 'stand'} within ${left.baseRadius} blocks of home, where I fell none (!set protectRadius makes the base smaller, or send me further out)`;
@@ -192,10 +198,16 @@ export function perHour(n: number, seconds: number): number | undefined {
   return Number.isFinite(seconds) && seconds >= RATE_MIN_S ? Math.round((n / seconds) * 3600) : undefined;
 }
 
-/** Logs (any kind) carried in the player inventory. */
-export function logsIn(slots: readonly (ItemStack | null)[]): number {
+/** Track RF11: a log of the kind asked for (`kind`: a wood kind, `oak`), or of any kind without one. */
+export function logCounts(name: string | undefined, kind?: string): boolean {
+  const k = logKind(name?.replace(/^minecraft:/, ''));
+  return k !== undefined && (kind === undefined || k === kind);
+}
+
+/** Logs carried in the player inventory (Track RF11: of `kind` only, when given). */
+export function logsIn(slots: readonly (ItemStack | null)[], kind?: string): number {
   let n = 0;
-  for (const s of slots.slice(0, 36)) if (s && isLog(s.name)) n += s.count;
+  for (const s of slots.slice(0, 36)) if (s && logCounts(s.name, kind)) n += s.count;
   return n;
 }
 
@@ -204,13 +216,28 @@ export function logsIn(slots: readonly (ItemStack | null)[]): number {
  * the gather's own logs when the inventory fills; counted loose only they were lost (`!stop` said `gather 0/64 logs` with
  * 31 logs boxed).
  */
-export function logsHeld(inv: { readonly slots: readonly (ItemStack | null)[]; rawItem?(window: number, slot: number): unknown }): number {
-  let n = logsIn(inv.slots);
+export function logsHeld(inv: { readonly slots: readonly (ItemStack | null)[]; rawItem?(window: number, slot: number): unknown }, kind?: string): number {
+  let n = logsIn(inv.slots, kind);
   inv.slots.slice(0, 36).forEach((s, i) => {
     if (!s || !isShulkerBox(s.name) || !inv.rawItem) return;
-    for (const [name, c] of Object.entries(shulkerContents(inv.rawItem(0, i)))) if (isLog(name)) n += c * s.count;
+    for (const [name, c] of Object.entries(shulkerContents(inv.rawItem(0, i)))) if (logCounts(name, kind)) n += c * s.count;
   });
   return n;
+}
+
+/**
+ * Track RF11: a forest worth a walk for `kind`: one of its logs (the first 32 looked at) is of that kind, or some are not
+ * loaded (remembered: the kind unknown). A forest whose loaded logs are all of other kinds gives nothing that counts.
+ */
+export function forestHasKind(cluster: Pick<LogCluster, 'logs'>, kind: string | undefined, blockAt: ((p: Vec3) => { name: string } | undefined) | undefined): boolean {
+  if (kind === undefined || !blockAt) return true;
+  let unknown = false;
+  for (const p of cluster.logs.slice(0, 32)) {
+    const b = blockAt(p);
+    if (!b) unknown = true;
+    else if (logCounts(b.name, kind)) return true;
+  }
+  return unknown;
 }
 
 export class GatherWoodTask {
@@ -234,6 +261,8 @@ export class GatherWoodTask {
   private readonly doneFns = new Set<(s: GatherState) => void>();
   private c0 = 0;
   private origin: Vec3 | undefined;
+  /** Track RF11: the base of the tree it works at (the last one chosen): where it walks next (walkGoal). */
+  private treeAt: Vec3 | undefined;
   /** remembered / far forests, and the cluster the last forest walk went to (until a tree is felled there). */
   private forests: ForestFinder | undefined;
   private forest: LogCluster | undefined;
@@ -257,6 +286,11 @@ export class GatherWoodTask {
     return !['idle', 'done', 'failed', 'stopped'].includes(this.state);
   }
 
+  /** Track RF11: where the run works next (the tree it is at, else the centre of its search): a junk throw lands away from it. */
+  walkGoal(): Vec3 | undefined {
+    return this.running ? (this.treeAt ?? this.origin) : undefined;
+  }
+
   /** Start (or restart with new options). Resolves when the run ends (done, failed or stopped). */
   start(opts: GatherOptions): Promise<GatherState> {
     if (!Number.isInteger(opts.target) || opts.target <= 0) throw new Error(`target must be a positive integer, got ${opts.target}`);
@@ -271,7 +305,7 @@ export class GatherWoodTask {
     this.opts = opts;
     Object.assign(this.stats, newStats());
     this.stats.startedAt = this.now();
-    this.stats.startCarried = opts.more && !opts.chest ? logsHeld(this.d.inventory) : 0;
+    this.stats.startCarried = opts.more && !opts.chest ? logsHeld(this.d.inventory, opts.kind) : 0;
     this.c0 = this.d.corrections();
     this.treeFails.clear();
     this.felled.length = 0;
@@ -279,8 +313,9 @@ export class GatherWoodTask {
     this.lastError = undefined;
     this.forest = undefined;
     this.origin = opts.origin ?? opts.chest;
+    this.treeAt = undefined;
     this.state = 'find';
-    this.log.info(`gather: target ${plural(opts.target, 'log')}, chest ${opts.chest ? key(opts.chest) : 'none'}, search radius ${opts.searchRadius ?? 48}`);
+    this.log.info(`gather: target ${plural(opts.target, opts.kind ? `${opts.kind} log` : 'log')}, chest ${opts.chest ? key(opts.chest) : 'none'}, search radius ${opts.searchRadius ?? 48}`);
     const gen = this.gen;
     return this.run(gen).catch((e: unknown) => {
       this.lastError = e instanceof Error ? e.message : String(e);
@@ -329,7 +364,7 @@ export class GatherWoodTask {
       state: this.state,
       target: this.opts?.target ?? null,
       chest: this.opts?.chest ?? null,
-      carried: logsIn(this.d.inventory.slots),
+      carried: logsIn(this.d.inventory.slots, this.opts?.kind),
       elapsedS: +elapsedS.toFixed(1),
       logsPerHour: perHour(this.gathered(), elapsedS) ?? 0,
       lastError: this.lastError ?? null,
@@ -357,7 +392,7 @@ export class GatherWoodTask {
    */
   gathered(): number {
     if (this.opts?.chest) return this.stats.deposited;
-    return Math.max(0, logsHeld(this.d.inventory) + this.stats.storedHome - this.stats.startCarried);
+    return Math.max(0, logsHeld(this.d.inventory, this.opts?.kind) + this.stats.storedHome - this.stats.startCarried);
   }
 
   // ---- the loop ----------------------------------------------------------------------------------
@@ -407,7 +442,7 @@ export class GatherWoodTask {
         continue;
       }
       this.origin ??= this.d.position();
-      const carried = logsIn(this.d.inventory.slots);
+      const carried = logsIn(this.d.inventory.slots, o.kind);
       const need = o.target - this.stats.deposited;
       if (!o.chest && this.gathered() >= o.target) {
         this.stats.deposited = this.gathered();
@@ -419,18 +454,18 @@ export class GatherWoodTask {
       if (full && this.stash && !(o.chest && carried > 0)) {
         // the stash step (chest, shulker box, drop junk); still full: the job ends. Track RF8: logs it boxed still count
         // (logsHeld); logs it put into a stash chest count as stored
-        const h0 = logsHeld(this.d.inventory);
+        const h0 = logsHeld(this.d.inventory, o.kind);
         const stashed = await this.stash.ifFull({ label: 'gather', chest: o.chest, wanted: isLog });
-        if (!o.chest) this.stats.storedHome += Math.max(0, h0 - logsHeld(this.d.inventory));
+        if (!o.chest) this.stats.storedHome += Math.max(0, h0 - logsHeld(this.d.inventory, o.kind));
         if (stashed) continue;
         if (this.trip && !o.chest) {
-          const h1 = logsHeld(this.d.inventory);
+          const h1 = logsHeld(this.d.inventory, o.kind);
           const r = await this.trip({ label: 'gather', cancelled: () => !this.alive(gen) || this.paused });
           if (!this.alive(gen)) break;
           // (the logs it stored: by name, or what left the inventory with a box stored whole)
           let logs = 0;
-          for (const [n, c] of Object.entries(r.stored)) if (isLog(n)) logs += c;
-          this.stats.storedHome += Math.max(logs, h1 - logsHeld(this.d.inventory));
+          for (const [n, c] of Object.entries(r.stored)) if (logCounts(n, o.kind)) logs += c;
+          this.stats.storedHome += Math.max(logs, h1 - logsHeld(this.d.inventory, o.kind));
           if (r.ok || r.interrupted) continue;
           this.lastError = r.why ?? 'inventory full';
           return this.end(gen, 'failed');
@@ -469,7 +504,9 @@ export class GatherWoodTask {
       const left = { base: 0, baseRadius: 0 };
       const trees = this.d.skills
         .findTrees(o.searchRadius ?? 48, { origin: this.origin ?? pos, left })
-        .filter((t) => (this.treeFails.get(key(t.base)) ?? 0) < (o.treeAttempts ?? 2));
+        .filter((t) => (this.treeFails.get(key(t.base)) ?? 0) < (o.treeAttempts ?? 2))
+        // Track RF11: with a kind asked for, its trees only (another kind's logs would not count)
+        .filter((t) => o.kind === undefined || t.kind === o.kind);
       if (trees.length === 0) {
         // a remembered (or just far) forest
         const walk = await this.walkToForest(gen, pos, o);
@@ -481,7 +518,7 @@ export class GatherWoodTask {
           continue;
         }
         if (noTree >= (o.noTreeRounds ?? 5)) {
-          this.lastError = noTreesLine(o.searchRadius ?? 48, left);
+          this.lastError = noTreesLine(o.searchRadius ?? 48, left, o.kind);
           return this.end(gen, 'failed');
         }
         this.state = 'waiting';
@@ -491,6 +528,7 @@ export class GatherWoodTask {
       noTree = 0;
       const dist = (t: Tree) => Math.hypot(t.base.x + 0.5 - pos.x, t.base.y - pos.y, t.base.z + 0.5 - pos.z);
       const tree = [...trees].sort((a, b) => dist(a) - dist(b))[0]!;
+      this.treeAt = { ...tree.base };
 
       // fell (the feller walks to the tree itself)
       this.state = 'fell';
@@ -557,6 +595,7 @@ export class GatherWoodTask {
     for (const k of f.clusters(pos, o.forestRadius ?? 256).map((x) => (inBase ? { ...x, logs: x.logs.filter((p) => !inBase(p)) } : x))) {
       if (k.logs.length === 0) continue;
       // Track RF7 (W15): logs in a building are no forest: dropped (blacklisted, not walked to again)
+      if (!forestHasKind(k, o.kind, blockAt)) continue; // Track RF11: none of its loaded logs of the kind asked for
       const built = blockAt ? builtForest(k, blockAt) : undefined;
       if (built) {
         this.blacklistForest(k, `a building, not a forest: ${built}`);
@@ -614,9 +653,10 @@ export class GatherWoodTask {
       this.log.warn(`gather: ${this.lastError}`);
       return false;
     }
-    const r = await this.d.skills.deposit(o.view, (i) => isLog(i.name));
+    const kind = this.opts?.kind;
+    const r = await this.d.skills.deposit(o.view, (i) => logCounts(i.name, kind));
     let moved = 0;
-    for (const [name, n] of Object.entries(r.moved)) if (isLog(name)) moved += n;
+    for (const [name, n] of Object.entries(r.moved)) if (logCounts(name, kind)) moved += n;
     this.stats.deposited += moved;
     await this.d.skills.closeContainer(o.view);
     this.log.info(`gather: deposited ${plural(moved, 'log')} (${this.stats.deposited}/${this.opts?.target ?? 0})${r.ok ? '' : ` - ${r.reason}`}`);
@@ -754,9 +794,9 @@ export const gatherTask: TaskDefinition = {
       await mob.loop.waitTicks(10);
       if (!signal.aborted) gather.resume();
     });
-    const begin = (n: number, at: Vec3 | undefined, more = false) => {
+    const begin = (n: number, at: Vec3 | undefined, more = false, kind?: string) => {
       if (at) chest = at;
-      void gather.start({ target: n, chest, searchRadius: radius, allowDig, ...(more ? { more } : {}) });
+      void gather.start({ target: n, chest, searchRadius: radius, allowDig, ...(more ? { more } : {}), ...(kind ? { kind } : {}) });
     };
     if (exitWhenDone) {
       gather.onDone((s) => {
@@ -771,10 +811,10 @@ export const gatherTask: TaskDefinition = {
       });
     }
     registerGatherCommands(ctx.chat, {
-      start: (n, at, more) => {
+      start: (n, at, more, kind) => {
         const c = at ?? chest;
-        begin(n, at, more);
-        return `gathering ${plural(n, 'log')}${c ? ` into the chest at ${c.x} ${c.y} ${c.z}` : ' (no chest: keeping them)'}`;
+        begin(n, at, more, kind);
+        return `gathering ${plural(n, kind ? `${kind} log` : 'log')}${c ? ` into the chest at ${c.x} ${c.y} ${c.z}` : ' (no chest: keeping them)'}`;
       },
       stop: () => {
         const was = gather.running;

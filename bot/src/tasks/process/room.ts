@@ -58,7 +58,7 @@ export interface RoomChoreDeps {
   /** `count` of slot `from` onto the same item's partial stack in slot `to` (SurvivalKit.merge). */
   merge(from: number, to: number, count: number): Promise<{ ok: boolean; reason?: string }>;
   /** Drop `count` of `name`, the main inventory's smallest stacks first (SurvivalKit.drop). */
-  drop(name: string, count: number, slots?: readonly number[]): Promise<{ ok: boolean; dropped: number; reason?: string }>; // `slots`: only from these stacks
+  drop(name: string, count: number, slots?: readonly number[]): Promise<{ ok: boolean; dropped: number; reason?: string; joined?: number }>; // `slots`: only from these stacks; `joined` (Track RF11): spare bows joined into the kept one, not dropped
   /** Place the box of `box`, deposit `moves()`, pick it up again (Supply.putInto). */
   putIn(box: number, moves: () => { slot: number; count: number; name?: string }[], cancelled: () => boolean): Promise<{ moved: number; reason?: string }>;
   /** Craft `count` of `item` into its blocks (the compaction runner); the line, or undefined when nothing was made. */
@@ -274,8 +274,9 @@ export class RoomChore extends BaseProcess {
       case 'junk':
       case 'stone': {
         const r = await this.d.drop(step.name, step.count, step.kind === 'junk' ? step.from : undefined); // a piece of mob gear from its own stack
-        const line = step.kind === 'junk' ? `dropped ${r.dropped} ${step.name} (junk)` : `dropped ${r.dropped} ${step.name} (dropStone ${step.keep})`;
-        return done(r.dropped > 0, r.ok ? line : `${line}: ${r.reason ?? 'refused'}`);
+        const joined = r.joined ? `joined ${r.joined} spare ${step.name}${r.joined === 1 ? '' : 's'} into the one I keep, ` : ''; // (Track RF11)
+        const line = step.kind === 'junk' ? `${joined}dropped ${r.dropped} ${step.name} (junk)` : `dropped ${r.dropped} ${step.name} (dropStone ${step.keep})`;
+        return done(r.dropped > 0 || (r.joined ?? 0) > 0, r.ok ? line : `${line}: ${r.reason ?? 'refused'}`);
       }
       case 'rockets':
       case 'box': {

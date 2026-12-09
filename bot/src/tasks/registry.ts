@@ -465,7 +465,7 @@ function registerAfkGather(d: CommandDeps): void {
     });
     return;
   }
-  registerGatherCommands(d.chat, { start: (n, at, more) => g.start(n, at, more), stop: () => g.stop(), status: () => g.status() });
+  registerGatherCommands(d.chat, { start: (n, at, more, kind) => g.start(n, at, more, kind), stop: () => g.stop(), status: () => g.status() }); // (Track RF11: the wood kind)
 }
 
 function fmt(p: Vec3 | undefined): string {

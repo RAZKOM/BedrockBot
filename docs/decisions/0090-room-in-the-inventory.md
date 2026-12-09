@@ -210,3 +210,16 @@ cell wins); a pickup of an own throw logs at info whatever runs, other pickups a
 debug in a collect or a job that picks up as its work. The guard's collect and the mend watcher's walk to a fight's
 orbs throw the junk they picked up the same way. Measured: unit rf10.test.ts (fails on the base source). Not measured:
 a home throw on a real home (the e2e home is flat ground).
+
+## Addendum (2026-12-09): every throw lands away from the next walk (Track RF11)
+
+Track RF10 named home as where the bot walks next for the home throws only, and the walks kept off own throws only
+after the first home throw had installed the cost. Decided: every junk throw (the home throws, the room chore's drop,
+the stash step's drop stage) asks the process manager where the bot walks next (`ProcessManager.nextWalk`: the goal of
+the running job's walk, else of the paused or queued job of the highest rank; a process tells it by `walkGoal`), home
+when none walks on, and the survival kit installs the planner's cost on own throws (`THROWN_WEIGHT`) from the start.
+A home throw also keeps out of the cells the chests are read from (`standCells`: beside each container within 16
+blocks, the one the bot stands at too; no landing within `THROW_STAND_R`, 2.5 blocks, of one while a free direction
+lands clear of them all): on the Realm an unload threw into the chest aisle and the home chore, reading the next
+chest 42 s later, carried the throw again. Measured: unit rf11.test.ts W2 (fails on the base source: the throw went
+along the aisle). Not measured: a throw during a job on a real world.

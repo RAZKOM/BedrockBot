@@ -40,7 +40,7 @@ const logs = (n: number): (ItemStack | null)[] => {
 
 describe('F1: `!get <log> n` gets n more (Track RF4)', () => {
   it('the catalog runs `!gather n more`', () => {
-    expect(lookup('oak_log', 32)).toMatchObject({ strategy: 'gather', command: 'gather 32 more' });
+    expect(lookup('oak_log', 32)).toMatchObject({ strategy: 'gather', command: 'gather 32 more oak' });
     expect(lookup('wood')).toMatchObject({ command: 'gather 16 more' });
   });
 
@@ -220,7 +220,8 @@ describe('W10: counts say `1 section` (Track RF4)', () => {
     const nouns = 'trees|stacks|containers|blocks|chests|items|logs|cells|boxes|pairs|crops|walks|trips|slots|kinds|deaths|kills|corrections|nodes|steps|branches|finds|legs|seeds|chunks|rockets';
     const pat = new RegExp(`(/|of )?\\$\\{([^{}\`]+)\\} (${nouns})\\b`, 'g');
     // constants and settings (`${FOOD_RADIUS} blocks`), decimals, strings, `x of ${n}` and `a/${n}`: left alone
-    const skip = /['"]|\?\?|toFixed|String\(|^[A-Z0-9_.]+$|[Rr]adius|RANGE|NEAR|MAX|\?\s/;
+    // (and a wood kind, Track RF11: `${kind} logs` is `oak logs`, no count)
+    const skip = /['"]|\?\?|toFixed|String\(|^[A-Z0-9_.]+$|[Rr]adius|RANGE|NEAR|MAX|\?\s|^(o\.|this\.opts\.)?kind$/;
     const bad: string[] = [];
     for (const f of files) {
       readFileSync(join(src, f), 'utf8')

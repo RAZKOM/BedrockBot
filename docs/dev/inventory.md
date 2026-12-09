@@ -249,8 +249,9 @@ thrown away. So:
   the Realm a `!goto home` 161 s after an unload walked over its junk and carried it again): a cell on the stack costs
   about 107 ticks (`THROWN_WEIGHT` 3 times a mob's cost since Track RF10; 36 before, and on the Realm `!goto home` after
   an unload still crossed the throw by the home door), so a walk goes round it when a way of up to about 30 more blocks
-  a cell exists and crosses it when none does (a 1-wide tunnel). A goal on or beside a stack is reached as before. The home throws
-  install it (`commands-home.ts`, the first throw); nothing else changes in the planner.
+  a cell exists and crosses it when none does (a 1-wide tunnel). A goal on or beside a stack is reached as before. The
+  survival kit installs it with the avoidance (Track RF11; before, the first home throw did, so a throw by the guard or
+  the stash step before any home throw was not kept off); nothing else changes in the planner.
 - **The throw lands away from where the job goes next** (`ThrowAwayDeps.clearOf`, `throwDirection`'s `clear`): the
   home throws name the home's containers, and of the free directions the bot takes the one whose landing point
   (`THROW_LAND`, 3 blocks out) is farthest from the nearest of them. The container it stands at (within 2.5 blocks)
@@ -258,7 +259,17 @@ thrown away. So:
   far: the throw lands on the far side from it (`THROW_NEXT_R`, a point 8 blocks towards it counts as a container), and
   the walk out of reach keeps no farther from home than the bot stood plus a block (`runAway`'s `tether`; with no such
   walk, any way out). On the Realm the throw by a chest beside the door went out of the door, and the walk out of reach
-  went 3 blocks on the same way: the next `!goto home` walked back over it.
+  went 3 blocks on the same way: the next `!goto home` walked back over it. Since Track RF11 every throw asks where the
+  bot walks next as it throws (`ProcessManager.nextWalk`: the goal of the walk the running job, or the paused or queued
+  job of the highest rank, goes on with: a `!goto`'s goal, the tree a gather fells, the last block a mine aimed at, a
+  quarry's exit), home when no job walks on: the home throws, the room chore's drop and the stash step's drop stage.
+- **Not into the cells the chests are read from** (Track RF11, `standCells`, `THROW_STAND_R` 2.5): beside each home
+  container within 16 blocks, the one the bot stands at included, the cells a body stands in to read it (the four
+  sides, at its height or a block below, room for the feet and the head, a floor) are where the next chores stand.
+  Of the free directions only those landing at least 2.5 blocks from all of them are taken while one exists; then the
+  rules above choose. The home throws and the room chore's drop name the home's containers. On the Realm an unload
+  threw 9 rotten flesh into the chest aisle (the chests near the feet were not judged) and the home chore, reading
+  the chest beside it 42 s later, stood there and carried them again.
 - **What came back anyway is said.** `ThrownItems.returned` counts the bot's own throws it took back, by name; the
   replies of `!unload` and `!unload junk` count as thrown only what is not carried again (`lessReturned`) and add what
   came back (`unload junk: threw away 0 phantom_membrane, 128 rotten_flesh (from 2 chests), 128 in all; 12
@@ -329,6 +340,30 @@ Where it acts:
 Every drop goes through `throwAway` ("A drop stays dropped"): the bot walks clear of it, and the collector never picks
 up its own throws. A bot with an armour slot empty puts on a junk piece it takes (better than none): it is then worn,
 not thrown, and not counted. Measured: decision 0137 "Measured".
+
+### Bows of one kind combine
+
+Skeletons drop worn bows, and the junk rule keeps one plain bow (no enchantment) and throws the rest. Since Track RF11
+the spare plain bows are joined into the kept one first while it is worn, in the 2 x 2 crafting grid of the inventory
+screen: the game's grid repair (a multi recipe, whose output the server computes: both items' uses left and a bonus of
+5 % of the whole, floored, at most new; `combinedDamage` in skills/survival/tools.ts). The recipe index keeps the multi
+recipes' network ids (`RecipeIndex.multiIds`, `repairId()` under `REPAIR_ITEM_UUID`), and `Crafter.combine(a, b)` sends
+the same requests as a craft: the two bows placed into grid cells 28 and 29, then `craft_recipe` with the join's id,
+`consume` of both cells and `place` of the output into the first bow's slot.
+
+- **Which bows** (`bowJoins`, junk.ts, pure): the kept bow is the least worn plain bow in the inventory that is no
+  spare; the spares (the junk rule's bow picks) join it most uses left first, as long as the kept one is worn. A
+  join loses every enchantment, so an enchanted bow is never joined, as the kept one or as a spare (an anvil may join
+  it later); with an enchanted bow kept, the plain ones are thrown as before.
+- **Where**: before every junk throw that holds bows (the home throws and the guard's throw after a fight, both
+  through `throwJunk` in chat/commands-home.ts; the room chore's drop). What was joined is not thrown; a join the
+  server refuses is logged and the bow is thrown as before. The room chore's line says it (`joined 1 spare bow into
+  the one I keep, dropped 0 bow (junk)`).
+- **The pickup**: a plain bow on the ground is picked up while the kept plain bow is worn (`junkPickup`); before, a
+  bow more worn than the kept one was left as junk.
+
+Measured on BDS (e2e bow-combine.test.ts on bds-core): the server takes the join and the truth pack reads the
+predicted wear, 3 of 3 pairs (300 + 250 worn: 147; 100 + 380: 77; 383 + 383: 363).
 
 ## Test presets on a server with cheats
 

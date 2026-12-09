@@ -131,6 +131,17 @@ called by commands-fly.ts after each walk and each flight). Survival and the wal
 `test/unit/skills/fly-fr3.test.ts` (W6); fails on the base source. Details in [../processes.md](../processes.md)
 "Chores and the queue".
 
+## Addendum (2026-12-09): a trip owns the body from start to end (Track RF11)
+
+Track FR3's timed gap (the chores held for `TRIP_STEP_GAP_MS`, 5 s, after each step, `ProcessManager.bridge`) is gone:
+it guessed how long a trip decides and held a due chore up to 5 s after a trip's last step. A trip now owns the body
+from its start to its end: `ProcessManager.own(why)` returns a release, and while one is held the chores are held as
+under `!stop` (auto, the chore rank up to under the commands; never survival, never the walk home). commands-fly.ts
+takes it around every trip that may fly (`!fly`, the `!fly via` route, a `!goto` / `!come` with an automatic flight,
+the trip home) and releases it in a `finally`, so nothing waits after a trip and a throw out of a step frees the body.
+Unit `test/unit/rf11.test.ts` (W1); fails on the base source. Details in [../processes.md](../processes.md) "Chores and
+the queue".
+
 ## Addendum (2026-12-09): `!status` says what is left of a walk; a chore asks before it takes the body (Track RF10)
 
 `!status` said `doing: walking to rc2 for the panel` while `!status all` said `walking to rc2, 3282 blocks of walk

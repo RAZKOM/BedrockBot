@@ -32,6 +32,10 @@
 //      way home does not lead back over the throw (live: the unload threw 9 rotten flesh by a door, the walk out of reach
 //      went through the door away from home, and the `!goto home` 16 s later went back over the throw and carried it).
 //      The planner's cost round an own throw (nav/avoidance.ts THROWN_WEIGHT) keeps every walk off it where a detour exists.
+//   6. Track RF11: the cells a body stands in to read the places kept clear (`standCells`: beside each container, the
+//      one the bot stands at too) are where the next chores stand: no throw lands within THROW_STAND_R of one while a
+//      free direction lands clear of them all (the Realm: an unload threw 9 rotten flesh into the chest aisle and the
+//      home chore, reading the chest beside it 42 s later, stood there and carried them again).
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
@@ -60,6 +64,32 @@ export const THROW_HERE_R = 2.5;
 export const THROW_NEAR_R = 16;
 /** Track RF10 (F4): where the bot walks next (`goesTo`) counts by its direction: a point this far along it (blocks). */
 export const THROW_NEXT_R = 8;
+/** Track RF11: a throw lands no nearer a cell a body stands in to read a container than this (blocks; the pickup reaches about 1.5). */
+export const THROW_STAND_R = 2.5;
+
+/**
+ * Track RF11: the cells a body stands in to read `containers` (within THROW_NEAR_R of `feet`, the one it stands at
+ * included): beside each one (the four sides), at its height or a block below, with room for the feet and the head
+ * and a floor under them. Pure.
+ */
+export function standCells(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, containers: readonly Vec3[]): Vec3[] {
+  const out: Vec3[] = [];
+  const seen = new Set<string>();
+  for (const c of containers) {
+    if (Math.hypot(c.x + 0.5 - feet.x, c.z + 0.5 - feet.z) > THROW_NEAR_R) continue;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+      for (const dy of [0, -1]) {
+        const p = { x: c.x + dx, y: c.y + dy, z: c.z + dz };
+        const key = `${p.x},${p.y},${p.z}`;
+        if (seen.has(key)) continue;
+        if (solidAt(p) === false && solidAt({ ...p, y: p.y + 1 }) === false && solidAt({ ...p, y: p.y - 1 }) === true) {
+          seen.add(key);
+          out.push(p);
+        }
+      }
+  }
+  return out;
+}
 /** Track RF10 (F4): the walk out of reach ends no farther from where the bot walks next than this more than it stood (blocks). */
 export const THROW_TETHER_SLACK = 1;
 
@@ -309,9 +339,11 @@ const DIRS: readonly { x: number; z: number }[] = [
  * A direction to throw in from `feet`: no block (and nothing unloaded) within 3 cells at the feet and the head, so the
  * items fly away and do not bounce back. With places to keep clear (`clear`: block positions the job walks to next;
  * those within THROW_HERE_R of the feet left out), the one whose landing point (THROW_LAND out) is farthest from the
- * nearest of them; then one whose opposite is free too (the body steps back that way).
+ * nearest of them; then one whose opposite is free too (the body steps back that way). Track RF11: of the free
+ * directions, only those landing at least THROW_STAND_R from every cell a body stands in to read them (`stands`), while
+ * one does.
  */
-export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, clear: readonly Vec3[] = [], next?: Vec3): { x: number; z: number } | undefined {
+export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, clear: readonly Vec3[] = [], next?: Vec3, stands: readonly Vec3[] = []): { x: number; z: number } | undefined {
   const fy = Math.floor(feet.y + 1e-6);
   const free = (d: { x: number; z: number }, n: number): boolean => {
     for (let k = 1; k <= n; k++)
@@ -321,7 +353,11 @@ export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: 
       }
     return true;
   };
-  const open = DIRS.filter((d) => free(d, 3));
+  const free3 = DIRS.filter((d) => free(d, 3));
+  // Track RF11: not into a cell where the next chores stand to read a container (an aisle), while another way is free
+  const clearOfStands = (d: { x: number; z: number }): boolean => stands.every((s) => Math.hypot(feet.x + d.x * THROW_LAND - (s.x + 0.5), feet.z + d.z * THROW_LAND - (s.z + 0.5)) >= THROW_STAND_R);
+  const outOfAisle = free3.filter(clearOfStands);
+  const open = outOfAisle.length > 0 ? outOfAisle : free3;
   const away = clear.map((p) => ({ x: p.x + 0.5, z: p.z + 0.5 })).filter((p) => {
     const r = Math.hypot(p.x - feet.x, p.z - feet.z);
     return r >= THROW_HERE_R && r <= THROW_NEAR_R;
@@ -404,7 +440,8 @@ export function throwDeps(mob: ThrowBody, thrown: () => ThrownItems | undefined,
 export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
   const feet = d.position();
   const next = d.goesTo?.();
-  const dir = feet ? throwDirection((p) => d.solidAt(p), feet, d.clearOf?.() ?? [], next) : undefined;
+  const clear = d.clearOf?.() ?? [];
+  const dir = feet ? throwDirection((p) => d.solidAt(p), feet, clear, next, standCells((p) => d.solidAt(p), feet, clear)) : undefined;
   if (feet && dir) {
     // a little above the eye, 4 blocks out: the throw carries further than looking straight ahead
     await d.lookAt({ x: feet.x + dir.x * 4, y: feet.y + 1.62 + 1.2, z: feet.z + dir.z * 4 });

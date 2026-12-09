@@ -54,7 +54,8 @@ import { compactRunner, sortLine, unloadStartLine } from '../skills/home/unloade
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
 import { leftInventory, lessReturned, returnedSince, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
-import { junkLine } from '../skills/inventory/junk.ts'; // Track RF9 (F5): the throw's log line counts what left
+import { bowJoins, junkLine } from '../skills/inventory/junk.ts'; // Track RF9 (F5): the throw's log line counts what left
+import { craftControlOf } from './commands-craft.ts'; // Track RF11: plain bows joined in the grid before a throw
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
 import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
@@ -139,11 +140,38 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     // (Track B29: and what a build that can still go on keeps, stopped too: buildStockOf; the room chore's stone step too)
     return { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: [...new Set([...buildKeepsOf(d.task), ...buildStockOf(d.task), ...getProduce()])] };
   };
+  /**
+   * Track RF11 (docs/dev/inventory.md "Bows of one kind combine"): the spare plain bows in `slots` (the junk rule's bow
+   * picks) joined in the crafting grid into the plain bow it keeps while that one is worn (junk.ts bowJoins,
+   * Crafter.combine): the spare slots joined. The rest is thrown as before; an enchanted bow is never joined this way.
+   */
+  const joinBows = async (slots: readonly number[]): Promise<number[]> => {
+    const crafter = craftControlOf(d.task)?.crafter;
+    if (!crafter || slots.length === 0) return [];
+    const items = world.inventory.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
+    const joined: number[] = [];
+    for (const p of bowJoins(items, slots)) {
+      const was = world.inventory.slots[p.keep]?.damage ?? 0;
+      const r = await crafter.combine(p.keep, p.spare);
+      if (!r.ok) {
+        log.info(`inventory: the bow in slot ${p.spare} not joined into the one in slot ${p.keep}: ${r.reason}; it is thrown away`);
+        break;
+      }
+      joined.push(p.spare);
+      log.info(`inventory: joined a spare bow into the one I keep (slot ${p.keep}): worn ${was} -> ${r.damage}`);
+    }
+    return joined;
+  };
   // throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
   // direction, then walk out of its reach (skills/inventory/thrown.ts); one throw for all orders
-  const throwJunk = async (all: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
+  const throwJunk = async (all0: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
     const k = survivalKitOf(d.task);
     if (!k) return { dropped: [], reason: 'no survival kit' };
+    // Track RF11: spare plain bows joined into the kept one first; the ones joined are no longer thrown
+    const bows = all0.find((o) => o.name === 'bow' && o.slots);
+    const joined = bows ? await joinBows(bows.slots!) : [];
+    const all = joined.length === 0 ? all0 : all0.flatMap((o) => (o !== bows ? [o] : o.slots!.length > joined.length ? [{ ...o, count: o.count - joined.length, slots: o.slots!.filter((s) => !joined.includes(s)) }] : []));
+    if (all.length === 0) return { dropped: [] };
     // picked back up after a throw near here that walked away (Track RF6: not after a drop at the feet): not thrown again here
     const orders = all.filter((o) => !k.thrown?.cameBack(o.name, undefined, { away: true }));
     if (orders.length === 0) return { dropped: [], reason: 'it came back after the last throw here' };
@@ -176,7 +204,9 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       entities: () => world.entities,
       goto: (g, o) => mob.skills.goto(g, o),
       clearOf: () => logistics.records(), // the home's containers: the next walk goes there, the throw lands away from them
-      goesTo: () => home(), // Track RF10 (F4): and home, however far: the walk home does not lead back over the throw
+      // Track RF10 (F4): and where the bot walks next, however far: the walk does not lead back over the throw. Track RF11:
+      // the walk a fight or the orbs paused (a `!goto`'s goal, a job's next work), else home
+      goesTo: () => processes.nextWalk?.() ?? home(),
     });
     // Track RF6: the line counts what left the inventory, not the drop requests (the live unload said it threw a spider
     // eye and 3 arrows the bot still carried); Track RF9 (F5): the log line too
@@ -411,6 +441,13 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       if (!k) return { ok: false, dropped: 0, reason: 'no survival kit' };
       // picked back up after a throw near here (the Realm 2026-12-01: the same cobblestone 5 times in 18 s): not again here
       if (k.thrown?.cameBack(name)) return { ok: false, dropped: 0, reason: 'it came back after the last throw here' };
+      // Track RF11: spare plain bows joined into the kept one first (joinBows); the rest thrown
+      const joined = name === 'bow' && slots ? await joinBows(slots) : [];
+      if (joined.length > 0 && joined.length >= count) return { ok: true, dropped: 0, joined: joined.length };
+      if (joined.length > 0) {
+        slots = slots!.filter((s) => !joined.includes(s));
+        count -= joined.length;
+      }
       const r = await throwAway({
         position: () => mob.position(),
         solidAt: (p) => {
@@ -423,9 +460,11 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         thrown: () => k.thrown,
         entities: () => world.entities,
         goto: (g, o) => mob.skills.goto(g, o),
+        goesTo: () => processes.nextWalk?.() ?? home(), // Track RF11: away from where the bot walks next (the walk home when nothing else)
+        clearOf: () => logistics.records(), // Track RF11: and away from the home's containers and the cells the chores read them from
       });
       if (r.dropped > 0) log.info(`inventory: threw ${r.dropped} ${name}: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
-      return r;
+      return joined.length > 0 ? { ...r, joined: joined.length } : r;
     },
     // the box goes down only on a cell that keeps its drop (no ledge, no water or lava, nothing falls in: kitops.ts unsafeBoxCell)
     putIn: (box, moves, cancelled) => {

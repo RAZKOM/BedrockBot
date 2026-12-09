@@ -147,10 +147,13 @@ like this:
 - A command the owner types that does work holds the queue until it has ended, then the queue goes on by itself
   ([queue.md](queue.md) "A command typed meanwhile"; a bare `!stop` pauses it). Its process stacks over the job's or
   replaces it, by the rules above.
-- Between two steps of a trip (a walk to a takeoff site, then the flight; a flight, then the walk in) the trip decides
-  its next step with no process holding the body. The step's end holds the chores for `TRIP_STEP_GAP_MS` (5 s) or until
-  the next step's user process is added (`ProcessManager.bridge`, Track FR3); the walk home and survival are not held.
-  The mend chore started in the 64 ms between a walk and its flight and lost the body to the flight at once.
+- A trip owns the body from its start to its end (`ProcessManager.own`, Track RF11): a `!fly`, a `!goto` or `!come`
+  that may fly, a `!fly via` route and the trip home (to its flight, or to its walk). Between two of its steps (a walk
+  to a takeoff site, then the flight; a flight, then the walk in) no process holds the body while the trip decides,
+  and the chores (auto, from the chore rank up to under the commands) do not start then; `!status` says nothing new.
+  The trip's end releases them at once: nothing waits after a trip. Survival (the flee, the defence, the night, the
+  guard) and the walk home are never held. The mend chore started in the 64 ms between a walk and its flight and lost
+  the body to it at once; Track FR3 then held the chores 5 s after each step, which delayed a chore after the last.
 - Two chores of one rank: the newer wins a tie, so one chore can cut another (the mend chore cut the home chore's
   chest reading on the Realm and ended in no time with nothing done). Since Track RF10 a chore asks whether it has
   work before it takes the body (the mend chore: a source of experience; with none it waits, the reason in `!mend

@@ -226,7 +226,8 @@ export function registerGetCommands(d: CommandDeps, extra: GetExtra = {}): GetCo
       ...(d.pve ? { selectHotbar: (slot: number) => void d.pve!.hotbar.select(slot) } : {}), // the chosen box is the one placed
       toHotbar: (slot) => survivalKitOf(d.task)?.hotbar(slot) ?? Promise.resolve(undefined), // same-coloured boxes: the chosen one into the hotbar
       waitTicks: (n) => mob.loop.waitTicks(n), // a busy junk drop is tried again
-      throwAway: (drops) => throwAway(throwDeps(mob, () => survivalKitOf(d.task)?.thrown, drops)), // junk thrown away from the job, walked away from
+      // junk thrown away from the job, walked away from; Track RF11: away from where the job walks next (its next work)
+      throwAway: (drops) => throwAway({ ...throwDeps(mob, () => survivalKitOf(d.task)?.thrown, drops), goesTo: () => processes.nextWalk?.() }),
       cameBack: (n) => survivalKitOf(d.task)?.thrown?.cameBack(n) ?? false, // picked back up: not thrown again here
       breakBlocker: (p) => breakBlocker(mob.skills.nav.grid, p.x, p.y, p.z, mob.skills.nav.breakRules()), // a mine shaft: dig a cell for the box
       held: () => heldBySave(d.task, 'the stash step'), // no stash while a !test inv save waits

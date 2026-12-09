@@ -273,8 +273,7 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
   }
   // the post, last (it puts the body where the mobs come, and only by night)
   if (s.post?.ok && !s.tried.has('post')) return { kind: 'post', at: s.post.at };
-  // the owner's furnace output, last of all (Track RF8)
-  if (s.theirs?.length) return { kind: 'collect', at: s.theirs[0]!, theirs: true };
+  // (Track RF11: a furnace that is not the bot's is never taken from: `theirs` is no source; Track RF8 took it last)
   const missing: string[] = [];
   if (cap <= 0) missing.push(`no more smelting this hour (the chore's bound: ${MEND_CHORE_ITEMS_HOUR} items an hour)`);
   else if (!fuel && (best || food || h)) missing.push('fuel (coal, charcoal, planks or logs, carried or in the chests at home in reach) for the smelt');

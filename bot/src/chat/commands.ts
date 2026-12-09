@@ -12,6 +12,7 @@ import { richSettings } from './help-rich.ts'; // chat style (docs/chat-style.md
 import { commandRequestPacket } from './route.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { foodLow, healthLow, vitalsOf } from './vitals.ts'; // health and food in words (docs/survival.md)
+import { WOOD_KINDS, woodKindOf } from '../skills/items/catalog.ts'; // Track RF11: `!gather n more oak`
 
 export { commandRequestPacket }; // kept for the importers that knew it from here
 
@@ -329,19 +330,22 @@ export function whisperOwners(conn: Pick<Connection, 'state' | 'queue'>, names: 
 // ---- !gather (tasks/gatherWood.ts) ----------------------------------
 
 export interface GatherCommandDeps {
-  /** Start (or restart) gathering `n` logs; `chest` overrides the configured chest; `more`: n more than are carried. Returns the reply. */
-  start(n: number, chest: Vec3 | undefined, more?: boolean): string;
+  /**
+   * Start (or restart) gathering `n` logs; `chest` overrides the configured chest; `more`: n more than are carried;
+   * `kind` (Track RF11): only that wood kind counts (`oak`). Returns the reply.
+   */
+  start(n: number, chest: Vec3 | undefined, more?: boolean, kind?: string): string;
   /** Stop gathering. Returns the reply. */
   stop(): string;
   /** One-line gather status. */
   status(): string;
 }
 
-/** `!gather <n> [more] [x y z]` | `!gather stop` | `!gather` (status). */
+/** `!gather <n> [more] [<wood kind>] [x y z]` | `!gather stop` | `!gather` (status). */
 export function registerGatherCommands(chat: Chat, deps: GatherCommandDeps): void {
   chat.register({
     name: 'gather',
-    help: '<n> [more] [x y z] | stop (gather n logs into the chest, or until n are carried; more: n more than are carried)',
+    help: '<n> [more] [<wood kind>] [x y z] | stop (gather n logs into the chest, or until n are carried; more: n more than are carried; a kind such as oak: only its logs count)',
     group: 'work', example: '!gather 16', // !get wood runs it
     run: ({ args, reply }) => {
       const [first, ...rest] = args;
@@ -353,24 +357,33 @@ export function registerGatherCommands(chat: Chat, deps: GatherCommandDeps): voi
         reply(deps.stop());
         return;
       }
+      const usage = 'usage: !gather <n> [more] [<wood kind>] [x y z] | stop';
       const n = Number(first);
       if (!Number.isInteger(n) || n <= 0 || n > 100_000) {
-        reply('usage: !gather <n> [more] [x y z] | stop');
+        reply(usage);
         return;
       }
       // Track RF4: `more`: n logs more than are carried (what `!get` runs)
       const more = rest[0]?.toLowerCase() === 'more';
-      const xyz = more ? rest.slice(1) : rest;
+      let xyz = more ? rest.slice(1) : rest;
+      // Track RF11: a wood kind (`oak`, `oak_log`: what `!get oak_log` runs): only its logs count
+      const word = xyz[0];
+      const kind = word !== undefined && !Number.isFinite(Number(word)) ? woodKindOf(word) : undefined;
+      if (word !== undefined && !Number.isFinite(Number(word)) && !kind) {
+        reply(`gather: no wood kind "${word}" (${WOOD_KINDS.join(', ')}); ${usage}`);
+        return;
+      }
+      if (kind) xyz = xyz.slice(1);
       let chest: Vec3 | undefined;
       if (xyz.length > 0) {
         const c = xyz.map(Number);
         if (c.length !== 3 || c.some((v) => !Number.isFinite(v))) {
-          reply('usage: !gather <n> [more] [x y z] | stop');
+          reply(usage);
           return;
         }
         chest = { x: Math.floor(c[0]!), y: Math.floor(c[1]!), z: Math.floor(c[2]!) };
       }
-      reply(more ? deps.start(n, chest, true) : deps.start(n, chest));
+      reply(kind ? deps.start(n, chest, more, kind) : more ? deps.start(n, chest, true) : deps.start(n, chest));
     },
   });
 }

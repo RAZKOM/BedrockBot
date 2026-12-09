@@ -1,9 +1,9 @@
 // e2e (tag @bds), docs/get.md: `!get` as the one front door, on bds-get (flat,
 // peaceful, truth pack). One afk-task bot (walking, the CLI's wiring) in its own random area:
 //   wood     an oak stand of 4 persistent trees (truth:tree), `!get 20 oak_log`: the reply names the
-//            gather process, the gather ends `gather done: N/20 logs`, truth:inv counts >= 20 logs
+//            gather process, the gather ends `gather done: N/20 oak logs` (Track RF11: the kind asked for), truth:inv counts >= 20 logs
 //   more     Track RF4: 2 more oaks and 10 logs carried, `!get 8 oak_log`: `gathering 8 logs more than the 10 I carry`,
-//            the gather ends `gather done: N/8 logs gathered, M carried`, truth:inv counts >= 18 logs
+//            the gather ends `gather done: N/8 oak logs gathered, M carried`, truth:inv counts >= 18 logs
 //   coal     4 coal ore buried 3 blocks under the floor 2 blocks from the bot (dirt above, no face
 //            open), `!get coal 4`: `getting 4 coal: mining coal_ore`, the mine process digs down to
 //            them (mineSeenOnly off, the default) and ends `mine coal: 4/4 done` (the item asked for), truth: 4 coal
@@ -59,12 +59,12 @@ describe.skipIf(!E2E)('@bds get: one front door (Track AD)', () => {
     const t0 = Date.now();
     await b.command('!get 20 oak_log');
     const first = await b.reply((s) => s.startsWith('getting '), from);
-    expect(first).toBe('getting 20 oak_log: gathering wood (any log kind counts)');
+    expect(first).toBe('getting 20 oak_log: gathering oak wood');
     const end = await b.reply((s) => s.startsWith('gather '), from, 240_000);
     const ms = Date.now() - t0;
     const counts = await b.truth.counts(b.name);
     notes.push(`wood: ${logs} logs planted in 4 trees; replies: ${b.said.slice(from).join(' | ')}; ${(ms / 1000).toFixed(1)} s; inventory ${JSON.stringify(counts)}`);
-    expect(end).toMatch(/^gather done: (2\d)\/20 logs/);
+    expect(end).toMatch(/^gather done: (2\d)\/20 oak logs/);
     expect(counts.oak_log ?? 0).toBeGreaterThanOrEqual(20);
   }, 300_000);
 
@@ -88,8 +88,8 @@ describe.skipIf(!E2E)('@bds get: one front door (Track AD)', () => {
     const ms = Date.now() - t0;
     const counts = await b.truth.counts(b.name);
     notes.push(`more: ${logs} logs planted in 2 trees, 10 carried; replies: ${b.said.slice(from).join(' | ')}; ${(ms / 1000).toFixed(1)} s; inventory ${JSON.stringify(counts)}`);
-    expect(b.said.slice(from)).toContain('gathering 8 logs more than the 10 I carry (no chest: keeping them)');
-    expect(end).toMatch(/^gather done: \d+\/8 logs gathered, \d+ carried$/);
+    expect(b.said.slice(from)).toContain('gathering 8 oak logs more than the 10 I carry (no chest: keeping them)');
+    expect(end).toMatch(/^gather done: \d+\/8 oak logs gathered, \d+ carried$/);
     expect(counts.oak_log ?? 0).toBeGreaterThanOrEqual(18);
   }, 300_000);
 

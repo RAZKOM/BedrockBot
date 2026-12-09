@@ -260,6 +260,13 @@ export class GotoProcess extends BaseProcess {
     return { blocks: left, etaS: etaFor(left, this.o.mover.nav.lastReport, sprint) };
   }
 
+  /** Track RF11: the block it walks to (a goal with a place; the surface or a run away has none). */
+  walkGoal(): Vec3 | undefined {
+    const g = this.goal as { type: string; p?: Vec3; x?: number; z?: number };
+    if (g.type === 'xz' && g.x !== undefined && g.z !== undefined) return { x: g.x, y: Math.floor(this.o.position()?.y ?? 0), z: g.z };
+    return g.p && (g.type === 'block' || g.type === 'near') ? { x: Math.floor(g.p.x), y: Math.floor(g.p.y), z: Math.floor(g.p.z) } : undefined;
+  }
+
   status(): ProcessStatus {
     const w = this.walkLeft();
     // (Track FR3, W7: the blocks the walk's way still has, not the straight line a landing's `short of` counts)

@@ -103,6 +103,12 @@ export interface CraftingDataPacket {
 export const GRID_2X2 = { base: 28, width: 2 } as const;
 export const GRID_3X3 = { base: 32, width: 3 } as const;
 /** The crafted result waits in this container / slot of the request. */
+/**
+ * Track RF11: the uuid Bedrock gives its multi recipe that repairs two worn items of one kind in the crafting grid (the
+ * server computes the output: both items' uses left and 5 % of the whole, no enchantment kept). One of the 14 multi recipes
+ * BDS sends; found by trying each with two worn bows on bds-core (e2e bow-combine.test.ts: the 13 others refused, status 33 or 35).
+ */
+export const REPAIR_ITEM_UUID = '00000000-0000-0000-0100-000000000000';
 export const OUTPUT_CONTAINER = 'creative_output';
 export const OUTPUT_SLOT = 50;
 /** Blocks whose recipes the index keeps (the grid size decides between the inventory and a table). */
@@ -186,6 +192,8 @@ export class RecipeIndex {
   readonly stats = { kept: 0, seen: 0, packets: 0 };
   /** Track K4 (ADR 0108): the multi recipes of the last packet (their uuids: the server says no more of them), kept for the evidence of the repair recipe only. */
   multi: string[] = [];
+  /** Track RF11: the multi recipes' network ids by uuid (lower case): the grid repair of two worn items is one (REPAIR_ITEM_UUID). */
+  readonly multiIds = new Map<string, number>();
 
   constructor(itemName: (networkId: number) => string | undefined, source?: { on(name: string, fn: (p: Record<string, unknown>) => void): () => void }) {
     this.itemName = itemName;
@@ -202,6 +210,11 @@ export class RecipeIndex {
     return this.stats.kept;
   }
 
+  /** Track RF11: the network id of the grid repair of two worn items of one kind (a multi recipe), when the server sent it. */
+  repairId(): number | undefined {
+    return this.multiIds.get(REPAIR_ITEM_UUID);
+  }
+
   handle(p: CraftingDataPacket): void {
     this.stats.packets++;
     if (p.clear_recipes) {
@@ -210,6 +223,10 @@ export class RecipeIndex {
     }
     this.stats.seen = 0;
     this.multi = (p.multi_recipes ?? []).map((m) => String(m.uuid));
+    if (p.multi_recipes) {
+      this.multiIds.clear();
+      for (const m of p.multi_recipes) this.multiIds.set(String(m.uuid).toLowerCase(), m.network_id);
+    }
     for (const r of p.shaped_recipes ?? []) {
       this.stats.seen++;
       if (!GRID_BLOCKS.has(r.block)) continue;

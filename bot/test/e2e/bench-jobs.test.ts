@@ -241,8 +241,8 @@ const JOBS: Job[] = [
   mine('mine-coal-stone', 'coal_ore', 32, 'coal', STONE, 300),
   mine('mine-coal-live', 'coal_ore', 32, 'coal', LIVE, 300),
   mine('mine-diamond-live', 'diamond_ore', 4, 'diamond', LIVE, 600),
-  // (`!get oak_log` is the plain wood job: any log kind counts, skills/items/catalog.ts)
-  { id: 'wood', cmd: () => '!get oak_log 64', kit: STONE, items: LOG_KINDS, target: 64, capS: 600 },
+  // (`!get log` is the plain wood job: any log kind counts; a kind named counts that kind only, skills/items/catalog.ts)
+  { id: 'wood', cmd: () => '!get log 64', kit: STONE, items: LOG_KINDS, target: 64, capS: 600 },
   { id: 'get-cobble', cmd: () => '!get cobblestone 64', kit: STONE, items: ['cobblestone'], target: 64, capS: 420 },
   { id: 'get-dirt', cmd: () => '!get dirt 64', kit: STONE, items: ['dirt'], target: 64, capS: 420 },
   {

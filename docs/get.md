@@ -30,8 +30,9 @@ cut to it (2304 logs, 9216 blocks, 64 food) and the reply says so:
 
 | You type | The bot says |
 |---|---|
-| `!get 20 oak_log` | `getting 20 oak_log: gathering wood (any log kind counts)`, then the gather's replies (`gathering 20 logs (no chest: keeping them)`, `gather done: 24/20 logs gathered, 24 carried`) |
-| `!get 32 oak_log` with 34 logs carried | `gathering 32 logs more than the 34 I carry (no chest: keeping them)`, then `gather done: 32/32 logs gathered, 66 carried` |
+| `!get 20 oak_log` | `getting 20 oak_log: gathering oak wood`, then the gather's replies (`gathering 20 oak logs (no chest: keeping them)`, `gather done: 24/20 oak logs gathered, 24 carried`): only oak logs count and only oaks are felled |
+| `!get 20 log` | `getting 20 logs: gathering wood (any log kind counts)`, then `gathering 20 logs ...`: any tree is felled |
+| `!get 32 oak_log` with 34 oak logs carried | `gathering 32 oak logs more than the 34 I carry (no chest: keeping them)`, then `gather done: 32/32 oak logs gathered, 66 carried` |
 | `!get coal 4` | `getting 4 coal: mining coal_ore`, `mining 4 coal_ore/deepslate_coal_ore`, `mine coal: 4/4 done` (the end line names the item asked for: `!get cobblestone 64` ends `mine cobblestone: 64/64 done`) |
 | `!get coal 4` with coal stored at home | `getting 4 coal: the chests hold 64 (!bring coal 4 fetches it); mining coal_ore anyway`: it still mines (`getSuggestsBring`) |
 | `!get wheat` | `getting wheat: farming wheat (one round of the field)`, `farming r=8 around ...`, then `get wheat: 81 wheat harvested (81 crops in all), the field is done` |
@@ -49,7 +50,7 @@ The words `!get` knows (also with `minecraft:` and in the plural):
 | Item words | How | Runs | What counts |
 |---|---|---|---|
 | wood, log(s), tree(s), timber | gather | `!gather n more` | logs; any log kind counts |
-| oak, oak_log, oak_wood, birch, spruce, jungle, acacia, dark_oak, mangrove, cherry, pale_oak (and `_log`, `_wood`) | gather | `!gather n more` | `<kind>_log`; the bot fells any tree, so other kinds count too |
+| oak, oak_log, oak_wood, birch, spruce, jungle, acacia, dark_oak, mangrove, cherry, pale_oak (and `_log`, `_logs`, `_wood`) | gather | `!gather n more <kind>` | `<kind>_log`; only that kind counts and only its trees are felled (with none near: `no oak trees within 48 blocks (only oak logs count; !get log takes any kind)`) |
 | coal, coal_ore, deepslate_coal_ore | mine | `!mine coal_ore n` | coal |
 | iron, raw_iron, iron_ore, iron_ingot | mine | `!mine iron_ore n` | raw_iron (`!get iron_ingot` also smelts: "Items a recipe makes") |
 | gold, raw_gold, gold_ore | mine | `!mine gold_ore n` | raw_gold |
@@ -79,7 +80,7 @@ mined (ores and plain blocks) becomes one `!mine` job: one trip, the nearest blo
 bot does not walk the same ground twice. A kind drops out when its count is met; the job ends when every count is met
 or nothing is left. `!status` shows `mine: iron 5/8, coal 16/16, diamond 0/4 (dig, 0 skipped)`. Wood, food or a crop
 among several is refused: `usage: !get <item> n <item> n ... (several items in one !get are ores and mined blocks
-only (oak_log is gathering wood))`. In plain speech, "get me 8 iron and a stack of coal" does the same.
+only (oak_log is gathering oak wood))`. In plain speech, "get me 8 iron and a stack of coal" does the same.
 
 ## Items a recipe makes
 

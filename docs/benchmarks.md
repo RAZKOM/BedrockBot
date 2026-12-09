@@ -40,7 +40,7 @@ the mountain, over the forest, round the lakes), about 1000 by elytra (949 to 12
 | mine-coal-stone, mine-coal-live | `!mine coal_ore 32` | stone tools / netherite tools and armour | none | 300 s |
 | mine-iron-stone, mine-iron-live | `!mine iron_ore 16` | stone / netherite | none | 420 s |
 | mine-diamond-live | `!mine diamond_ore 4` | netherite (a stone pickaxe cannot harvest it) | none | 600 s |
-| wood | `!get oak_log 64` (any log kind counts) | stone | none | 600 s |
+| wood | `!get log 64` (any log kind counts; `!get oak_log 64` until Track RF11, when a kind named came to count that kind only) | stone | none | 600 s |
 | get-cobble, get-dirt | `!get cobblestone 64`, `!get dirt 64` | stone | none | 420 s |
 | farm | `!farm` | stone | a 9 x 9 field of ripe wheat round a water cell | 400 s |
 | get-wheat | `!get wheat` | stone | the same field | 400 s |

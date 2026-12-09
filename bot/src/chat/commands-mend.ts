@@ -281,9 +281,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       const h = smeltControlOf(task)?.held();
       return h ? [h] : [];
     },
-    // Track RF8 (W8): a typed job opens the other furnaces where the cooker looks (the owner's output) only when no other
-    // source is left, each once (tasks/process/mend.ts chooseMendSource)
-    theirs: () => (line ? (smeltControlOf(task)?.furnaces() ?? []) : []),
+    // (Track RF11: no other furnace: what lies in one the bot did not fill is never taken)
     collect: async (at) => {
       const s = smeltControlOf(task);
       if (!s) return 0;

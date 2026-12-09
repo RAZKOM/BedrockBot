@@ -22,7 +22,7 @@
 // Pure: slots in, picks out. Nothing here drops anything.
 import { armourScore, armourSlotOf } from '../survival/armour.ts';
 import { DEFAULT_JUNK, neverDrop } from '../survival/keeper.ts';
-import { durabilityLeft, maxDurability } from '../survival/tools.ts';
+import { combinedDamage, durabilityLeft, maxDurability } from '../survival/tools.ts';
 
 /** Arrows kept when a bow or crossbow is kept (a stack: the owner's kit carries one with its bow). */
 export const ARROW_KEEP = 64;
@@ -208,6 +208,28 @@ export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 
   return spareGear(candidates, cover);
 }
 
+/**
+ * Track RF11: the plain bows to join in the crafting grid before a throw (Crafter.combine): the plain bow the junk rule
+ * keeps (carried, not one of `spares`, no enchantment; the most uses left) and the spare plain bows (`spares`: the slots
+ * of the bow picks), the most uses left first, while the kept one is worn. A join loses every enchantment, so an
+ * enchanted bow is never one (it is kept: an anvil may join it later). Each pair leaves the joined bow in `keep`; the
+ * spares not listed are thrown as before. Pure.
+ */
+export function bowJoins(items: readonly JunkItem[], spares: readonly number[]): { keep: number; spare: number }[] {
+  const plain = (i: JunkItem): boolean => bare(i.name) === 'bow' && i.count === 1 && !neverSpare(i) && i.slot >= 0 && i.slot < 36;
+  const spare = new Set(spares);
+  const kept = items.filter((i) => plain(i) && !spare.has(i.slot)).sort((a, b) => (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot)[0];
+  if (!kept) return [];
+  let damage = kept.damage ?? 0;
+  const out: { keep: number; spare: number }[] = [];
+  for (const s of items.filter((i) => plain(i) && spare.has(i.slot)).sort((a, b) => (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot)) {
+    if (damage <= 0) break;
+    out.push({ keep: kept.slot, spare: s.slot });
+    damage = combinedDamage('bow', damage, s.damage ?? 0);
+  }
+  return out;
+}
+
 /** A bow or crossbow the junk rule keeps is among `items` (or the home chests hold one). */
 function bowKept(items: readonly JunkItem[], opts: JunkOptions, gear: ReadonlySet<number>): boolean {
   if (items.some((i) => i.count > 0 && RANGED.has(bare(i.name)) && !gear.has(i.slot))) return true;
@@ -274,6 +296,11 @@ export function junkPickup(item: Omit<JunkItem, 'slot'>, items: readonly JunkIte
   const protect = new Set([...(opts.protect ?? [])].map(bare));
   const names = new Set((opts.junk ?? DEFAULT_JUNK).map(bare));
   if (protect.has(n)) return false;
+  // Track RF11: a plain bow the kept plain bow, worn, takes in a join (bowJoins) is picked up, not left
+  if (n === 'bow' && item.count === 1 && !neverSpare(item) && !opts.keepMobGear) {
+    const gear = mobGearJunk(items, opts);
+    if (items.some((i) => bare(i.name) === 'bow' && i.count === 1 && !neverSpare(i) && i.slot >= 0 && i.slot < 36 && !gear.has(i.slot) && (i.damage ?? 0) > 0)) return false;
+  }
   if (CAPPED.includes(n) && !names.has(n)) {
     // capped: skipped once what is carried reaches the cap (a pile that fits under it, even in part, is picked up)
     const have = items.filter((i) => bare(i.name) === n).reduce((a, i) => a + i.count, 0);
