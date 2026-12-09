@@ -512,13 +512,20 @@ the next tick.
 the one named is, the bound (`MEND_DEFAULT_MIN` 15, 1 to 120 minutes) or no source. Sources, cheapest first
 (`chooseMendSource`):
 
-1. the furnaces where the cooker looks (their output taken, once a job);
+1. the bot's own furnace (`SmeltControl.held()`: the one a smelt of its left its input in; the output taken, once a
+   job);
 2. a smelt of what is carried (`SMELT_XP`: raw gold 1 an item, raw iron and copper 0.7, raw food 0.35 by `!cook`,
    cobblestone 0.1; logs and sand are kept), sized to the points wanted and to the fuel carried;
 3. the same out of the chests at home while they are in reach (the home withdrawal);
 4. the ore near (`MEND_ORE_NEAR` 24, outside the base: coal, lapis, redstone, diamond, quartz; `ORE_XP`, quartz counted
    at 3.5 points an ore) with a pickaxe that harvests it, the turn piece held after each ore while its orbs come;
-5. the post, by night only, with `mendPost` on (below).
+5. the post, by night only, with `mendPost` on (below);
+6. last, the other furnaces where the cooker looks (`MendJobDeps.theirs`, `{ kind: 'collect', theirs: true }`): their
+   output is someone else's smelt, so it is taken only when no other source is left, and the step says so: `took 64
+   copper_ingot out of the furnace at 10 64 -20 (not mine: no other source of experience; they are with me now)`. The
+   mend chore never opens them (Track RF8; before, these came first and the log read `smelted 64 copper_ingot ...
+   (0 s)` for output the bot never put in: commands-smelt.ts `smeltLine` now says `took ... out of the furnace at ...
+   (already smelted; nothing put in)` when the cook put nothing in, `CookResult.put` 0).
 
 The piece comes into the hotbar once for the whole job (a move or swap per ore takes longer than the orbs). A step that
 gave nothing is not chosen again. The steps are the bot's own commands; `!mend stop`, `!stop` and every command that
@@ -527,7 +534,9 @@ with a hostile within 16 the ores wait and the reply says so (`or the coal_ore n
 off (within 16))`). The smelt sources stand at the furnace and use the hold rule. A `!mend` typed in the Nether near
 quartz mines it already.
 
-End lines: `mend: elytra 132 -> 143/432 in 2 min: smelted 8 raw_iron; stopped: no source of experience: needs ...`;
+End lines: `mend: elytra 132 -> 143/432 in 2 min: smelted 8 raw_iron; stopped: no source of experience: needs ...`
+(the time is the job's own, `jobTime`: seconds under a minute, `in 4 s`, then whole minutes; it read `in 1 min` for a
+4.3 s job before Track RF8);
 with nothing mended it names the cause, the hand's last refusal in a step that paid nothing: `mend: nothing mended
 (uses gained 0: not held: a zombie 5 blocks off with a clear way to me (6 path blocks)) in 1 min: smelted 8 raw_iron;
 stopped: ...`. The no-source reason lists what is missing: fuel, something to smelt, an ore with a pickaxe, the post's
@@ -554,7 +563,10 @@ reach it (the hold rule says no) or idle with none. It keeps the last hour.
 - `!mend status` adds its own line (the status itself can reach the chat's limit): `mend: the last hour: elytra +40
   uses, helmet +6 uses; 12 points to the experience bar (8 in fights, 4 while walking); orbs 9 left lying, 3 gone
   before they were picked up (about 19 points)`, or `mend: the last hour: no experience picked up`. Orbs not picked up
-  are priced at the points a picked-up orb gave in the same window.
+  are priced at the points a picked-up orb gave in the same window. An orb counts as gone (the bot's loss) only when
+  it came within `LEDGER_LYING_R` (32 blocks) of the bot while in view: an orb seen far off (another player's kill, a
+  farm at the edge of view) that despawned or left the view is no loss of the bot's (Track RF8; before, every orb
+  removed away from the body counted, whatever its distance).
 - A `!mend` job's end is followed by `mend: where the points went: ...` for the job's own time; the log's `mend: the
   job's end: ...` line carries both.
 

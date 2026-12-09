@@ -12,6 +12,7 @@ import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, 
 import { fromDiscord, fromPanel } from '../events/actor.ts';
 import { currentScope, inScope, newScope, outsideScope, type CommandScope } from './scope.ts'; // which command a line is
 import { aRole, refusalText, requiredRole, roleAllows, roleOf, seesSetting, type Role } from './roles.ts'; // who may do what (decision 0155)
+import { offlineOk } from '../health/panel/client/menu.ts'; // Track RF8 (W1): what still answers while the bot is not in the game
 
 /** Longest multi-line block (visible text plus codes) say() lets through when `chatLines` is on; the wire limit is style.ts MAX_WIRE. */
 const MAX_BLOCK = 440;
@@ -227,6 +228,18 @@ export function chatPacket(sourceName: string, message: string): TextPacket {
     platform_chat_id: '',
     has_filtered_message: false,
   };
+}
+
+/**
+ * Track RF8 (W1, decision 0155 addendum): the answer to a command typed while the bot is not in the game (`connecting`:
+ * the first join or a restart's; `closed`: a session ended and the reconnect waits), or undefined when it runs: in the
+ * game, or one of the panel's offline commands (health/panel/client/menu.ts offlineOk: `!status`, `!set`, `!stop`, ...),
+ * which answer from the bot's own state. A command before the first connect (`idle`, a split second at the start) runs.
+ */
+export function notInGameText(state: string, name: string, prefix = '!'): string | undefined {
+  if ((state !== 'connecting' && state !== 'closed') || offlineOk(name)) return undefined;
+  const where = state === 'connecting' ? 'not in the game yet (joining the server)' : 'not in the game (disconnected, reconnecting)';
+  return `${prefix}${name}: ${where}: ask again once I have spawned`;
 }
 
 export class Chat {
@@ -1023,6 +1036,14 @@ export class Chat {
       this.log.info(`refusing ${this.prefix}${cmd.name} from ${senderLabel(sender)} (${aRole(role)}; it needs ${aRole(need)})`);
       this.emit({ kind: 'denied', name: cmd.name, sender });
       if (role !== 'guest' || this.tellGuest(sender)) this.say(refusalText(this.prefix, cmd.name, need), 'quiet');
+      return;
+    }
+    // Track RF8 (W1): a command typed while the bot is not in the game (joining, reconnecting) would answer from an empty
+    // world (`fly: no elytra, 0 rockets` 3 s before the spawn): one rule for every command; the panel's offline list runs
+    const away = typed ? notInGameText(this.conn.state, cmd.name, this.prefix) : undefined;
+    if (away) {
+      this.log.info(`${this.prefix}${cmd.name} from ${senderLabel(sender)}: not run (${this.conn.state})`);
+      this.say(away, 'quiet');
       return;
     }
     this.log.info(`${this.prefix}${cmd.name} from ${senderLabel(sender)}`);

@@ -464,6 +464,23 @@ describe('armour worn by hand (!equip slot, the panel\'s Wear this)', () => {
     expect(ctl.worn()[1]?.name).toBe('elytra');
   });
 
+  it('Track RF8 (W2): `!equip` after an elytra worn by hand puts the best chestplate back on; an elytra the flight put on stays', async () => {
+    const { inv, ctl } = setup({ 14: item('elytra') }, [null, item('netherite_chestplate'), null, null]);
+    expect((await ctl.wearSlot(14)).ok).toBe(true);
+    expect(inv.slots[14]?.name).toBe('netherite_chestplate');
+    const r = ctl.reset(); // !equip (before: clearPins, and the elytra stayed on: `!equip` alone kept it)
+    expect(r).toEqual({ elytraOff: true });
+    expect((await ctl.equip(r)).equipped).toEqual(['chest netherite_chestplate']);
+    expect(ctl.worn()[1]?.name).toBe('netherite_chestplate');
+    expect(inv.slots[14]?.name).toBe('elytra');
+    // the flight's own wear (no pin): `!equip` leaves it on (the flight puts the chestplate back itself)
+    expect(await ctl.wear({ slot: 1, from: 14, item: 'elytra', replaces: 'netherite_chestplate' })).toBe(true);
+    const r2 = ctl.reset();
+    expect(r2).toEqual({ elytraOff: false });
+    expect((await ctl.equip(r2)).equipped).toEqual([]);
+    expect(ctl.worn()[1]?.name).toBe('elytra');
+  });
+
   it('a worse piece is worn on request and stays; !equip (clearPins) or another wear of the slot ends that', async () => {
     const { inv, ctl } = setup({ 2: item('leather_chestplate') }, [null, item('diamond_chestplate'), null, null]);
     expect((await ctl.wearSlot(2)).ok).toBe(true);
@@ -515,8 +532,8 @@ describe('!equip arguments', () => {
     expect(parseEquipArgs(['iron_helmet'], s)).toEqual({ kind: 'error', reason: 'equip: no iron_helmet in the inventory' });
   });
   it('the reply', () => {
-    expect(wearReply({ ok: true, item: 'elytra', slot: 1, replaces: 'netherite_chestplate' }, 14)).toBe('equip: wearing elytra (chest), netherite_chestplate into slot 14; kept on until !equip');
-    expect(wearReply({ ok: true, item: 'iron_boots', slot: 3, replaces: null }, 4)).toBe('equip: wearing iron_boots (feet); kept on until !equip');
+    expect(wearReply({ ok: true, item: 'elytra', slot: 1, replaces: 'netherite_chestplate' }, 14)).toBe('equip: wearing elytra (chest) from slot 14, netherite_chestplate into slot 14; kept on until !equip, which puts the best armour back on');
+    expect(wearReply({ ok: true, item: 'iron_boots', slot: 3, replaces: null }, 4)).toBe('equip: wearing iron_boots (feet) from slot 4; kept on until !equip, which puts the best armour back on (to hold slot 4 in the hand instead: !hold 4)');
     expect(wearReply({ ok: false, reason: 'slot 6 is empty' }, 6)).toBe('equip: slot 6 is empty');
   });
 });

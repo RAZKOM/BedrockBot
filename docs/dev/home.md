@@ -309,6 +309,13 @@ broken and picked up, and the full box goes back into the box chest (the slot it
 plan), else into the emptiest container with a free slot. Up to 3 boxes per run. The overflow box never takes the
 stash step's `DROP_FIRST` junk.
 
+The stash step's box (decision 0090 point 11 and its Track RF8 addendum) is the one unnamed empty box carried: the
+field fills it, the unload empties it and keeps it. The unload's first line counts what it will take out of carried
+boxes by the emptying's own rule (unloader.ts `boxesToEmpty`: a box with stacks in it that is not the flight kit's and
+not unread, named boxes only with `!unload all`), so `unloading 24 stacks (19 of them out of 1 shulker box) into 90
+known containers` agrees with the `unloaded:` line that follows (`unloadStartLine`; before, `unloading 5 stacks`
+left the box out).
+
 ## Boxing
 
 Decision [0044](../decisions/0044-boxing.md): a chest too full for what the bot carries of an item gets a spare box

@@ -114,7 +114,7 @@ then what the bot does by itself, then the tools (see "What `!help` shows"):
 
 ```
 all commands (69): go: follow come wp goto top face nether overworld fly land learn; work: get build explore gather farm mine food breed quarry tunnel craft smelt; fight: guard kill; home: unload bring home drop stock
-control: stop pause resume set do yes no mode verbose answer queue; info: status help commands inv goals health; I do these by myself; you can also ask: sleep eat equip cook chests select offhand compact furnace mend milk elytra repair rockets bed shelter
+control: stop pause resume set do yes no mode verbose answer queue; info: status help commands inv goals health; I do these by myself; you can also ask: sleep eat equip cook chests hold select offhand compact furnace mend milk elytra repair rockets bed shelter
 for testing and checks: colors boxes portal test pos quit; !help <command> explains one
 ```
 
@@ -178,7 +178,7 @@ same thing now):
 | `!shelter` | it walks to the shelter at dusk by itself; the command only sets one |
 | `!sleep` | it sleeps at night by itself when a bed is known (`autoSleep`) |
 | `!eat` | it eats when food drops below 18 or health is low |
-| `!equip`, `!select`, `!offhand` | it puts on better armour, holds the right tool or weapon and puts a shield in the offhand by itself |
+| `!equip`, `!hold` (`!select`), `!offhand` | it puts on better armour, holds the right tool or weapon and puts a shield in the offhand by itself |
 | `!cook` | it cooks after every hunt when a furnace is near home |
 | `!compact` | `!unload` compacts a kind by itself when its chest cannot take the load (`compactOnUnload`) |
 | `!furnace` | the cooker sets one down when raw food waits and none stands near; `!get furnace` and `!get kit iron` run it |

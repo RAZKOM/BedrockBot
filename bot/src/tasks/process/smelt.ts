@@ -62,6 +62,8 @@ export interface SmeltJobResult {
   /** A furnace was crafted for this job. */
   crafted: boolean;
   cook?: CookResult;
+  /** Track RF8 (W8): a collect (`at`, limit 0): the output already in that furnace taken, nothing smelted by this job. */
+  take?: true;
 }
 
 function mergeCook(a: CookResult | undefined, b: CookResult): CookResult {
@@ -171,7 +173,7 @@ export class SmeltJob {
   }
 
   result(): SmeltJobResult {
-    return { ok: this.reason === 'done', reason: this.reason, ...(this.furnace ? { furnace: this.furnace } : {}), crafted: this.crafted, ...(this.cook ? { cook: this.cook } : {}) };
+    return { ok: this.reason === 'done', reason: this.reason, ...(this.furnace ? { furnace: this.furnace } : {}), crafted: this.crafted, ...(this.cook ? { cook: this.cook } : {}), ...(this.req.at && this.req.limit === 0 ? { take: true as const } : {}) };
   }
 
   line(d: SmeltDeps): string {

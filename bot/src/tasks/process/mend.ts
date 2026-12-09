@@ -4,12 +4,13 @@
 // as steps (the obtain job's way, chat/commands-kit.ts) and the hand (tasks/mend-hand.ts) holds the piece that is only
 // carried at each furnace take and after each ore:
 //
-//   chooseMendSource  the cheapest source at hand: the furnaces where the cooker looks (each opened once a job: what
-//                     lies in the output pays the experience stored with it), then a smelt of what is carried (the most
-//                     experience an item first, fuel carried), then the same out of the chests at home in reach (the chest
-//                     memory says what is there), then an ore the ore memory knows near (a pickaxe that harvests it).
-//                     The furnace sources come first: they move the body least (one furnace, the bot waits by it) and
-//                     never leave home; mining walks and digs.
+//   chooseMendSource  the cheapest source at hand: the bot's own furnace output (the furnace its last smelt left its
+//                     input in: what lies in the output pays the experience stored with it), then a smelt of what is
+//                     carried (the most experience an item first, fuel carried), then the same out of the chests at home
+//                     in reach (the chest memory says what is there), then an ore the ore memory knows near (a pickaxe
+//                     that harvests it), then the post. The other furnaces where the cooker looks hold the owner's
+//                     output (Track RF8: a `!mend` took 64 copper ingots it never smelted): opened, each once a job, only
+//                     when no other source is left, and the end line says so.
 //   MendJob           the steps one after the other, the reply at the end
 //
 // decision 0110 addendum, docs/dev/survival.md "Mending": the post (`mendPost`, default off: by night,
@@ -79,7 +80,8 @@ export const MEND_MINE_MAX = 16;
 export const MEND_DEFAULT_MIN = 15;
 
 export type MendStep =
-  | { kind: 'collect'; at: Vec3 }
+  /** `theirs`: a furnace the bot did not fill (the owner's output, taken only with no other source: Track RF8) */
+  | { kind: 'collect'; at: Vec3; theirs?: true }
   | { kind: 'smelt'; item: string; n: number; from: 'carried' | 'home'; xp: number }
   | { kind: 'cook'; n: number; xp: number }
   | { kind: 'mine'; block: string; n: number; xp: number }
@@ -171,7 +173,7 @@ export const MEND_CHORE_BACKOFF_MS = 10 * 60_000;
 /** The chore's sources only: the furnace outputs, and the home stock that pays MEND_CHORE_MIN_XP, `cap` items at most. */
 export function choreState(s: MendSourceState, cap: number): MendSourceState {
   const home = new Map([...s.home].filter(([n]) => (SMELT_XP[n] ?? 0) >= MEND_CHORE_MIN_XP));
-  return { ...s, carried: new Map(), rawFood: 0, home, ore: undefined, oreBlocked: undefined, post: undefined, maxItems: Math.max(0, cap) };
+  return { ...s, theirs: undefined, carried: new Map(), rawFood: 0, home, ore: undefined, oreBlocked: undefined, post: undefined, maxItems: Math.max(0, cap) };
 }
 
 /** The items smelted in the last hour (the chore's bound): a ledger of (time, items). */
@@ -192,8 +194,13 @@ export class HourLedger {
 export interface MendSourceState {
   /** Points still wanted. */
   points: number;
-  /** Furnaces where the cooker looks that this job has not opened yet. */
+  /** The bot's own furnace output (the furnace its last smelt left its input in) that this job has not opened yet. */
   furnaces: readonly Vec3[];
+  /**
+   * Track RF8 (W8): the other furnaces where the cooker looks, not opened yet. What lies in them is the owner's (64 copper
+   * ingots a `!mend` took on the Realm): taken for its points only when no other source is left, and said so.
+   */
+  theirs?: readonly Vec3[] | undefined;
   /** What is carried, name -> count (slots 0..35). */
   carried: ReadonlyMap<string, number>;
   /** Raw food carried (the cooker's rawFoodCounts). */
@@ -236,6 +243,8 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
   }
   // the post, last (it puts the body where the mobs come, and only by night)
   if (s.post?.ok && !s.tried.has('post')) return { kind: 'post', at: s.post.at };
+  // the owner's furnace output, last of all (Track RF8)
+  if (s.theirs?.length) return { kind: 'collect', at: s.theirs[0]!, theirs: true };
   const missing: string[] = [];
   if (cap <= 0) missing.push(`no more smelting this hour (the chore's bound: ${MEND_CHORE_ITEMS_HOUR} items an hour)`);
   else if (!fuel && (best || food || h)) missing.push('fuel (coal, charcoal, planks or logs) for the smelt');
@@ -260,13 +269,23 @@ export function stepCommand(s: MendStep): string | undefined {
   return undefined;
 }
 
-/** What a step did, for the end line: `smelted 64 raw_iron`, `took the output of the furnace at x y z`. */
-export function stepDone(s: MendStep, n: number): string {
-  if (s.kind === 'collect') return `took ${n} out of the furnace at ${s.at.x} ${s.at.y} ${s.at.z}`;
+/**
+ * What a step did, for the end line: `smelted 64 raw_iron`, `took 8 iron_ingot out of the furnace at x y z`; a furnace the
+ * bot did not fill: `took 64 copper_ingot out of the furnace at x y z (not mine: no other source; they are with me now)`.
+ * `what`: the items taken, when the collect said them.
+ */
+export function stepDone(s: MendStep, n: number, what?: string): string {
+  if (s.kind === 'collect') return `took ${what?.length ? what : n} out of the furnace at ${s.at.x} ${s.at.y} ${s.at.z}${s.theirs ? ' (not mine: no other source of experience; they are with me now)' : ''}`;
   if (s.kind === 'smelt') return `smelted ${n} ${s.item}${s.from === 'home' ? ' from the chests at home' : ''}`;
   if (s.kind === 'cook') return `cooked ${n} raw food`;
   if (s.kind === 'post') return `stood at the post (${s.at}) for ${n} kill${n === 1 ? '' : 's'}`;
   return `mined ${n} ${s.block}`;
+}
+
+/** Track RF8 (W8): a job's time as said: `4 s` under a minute (a 4.3 s job said `in 1 min`), else whole minutes. */
+export function jobTime(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`;
 }
 
 /** The pieces the job mends (`want`: one kind) and the points they still need. */
@@ -313,10 +332,12 @@ export interface MendJobDeps {
   hand: { want: string | undefined; job: boolean; stage?(): Promise<void>; unstage?(): Promise<void>; refusal?: string | undefined };
   /** The strict rule for the mine source (a hostile within 16: its line), or undefined. */
   oreBlocked?(): string | undefined;
-  /** The furnaces where the cooker looks. */
+  /** The bot's own furnace output: the furnace its last smelt left its input in (SmeltControl.held). */
   furnaces(): Vec3[];
-  /** Wait out what is in the furnace at `at` and take its output (SmeltControl.collect); items taken. */
-  collect(at: Vec3): Promise<number>;
+  /** Track RF8: the other furnaces where the cooker looks (the owner's output: the last source). */
+  theirs?(): Vec3[];
+  /** Wait out what is in the furnace at `at` and take its output (SmeltControl.collect); items taken (and what they were). */
+  collect(at: Vec3): Promise<number | { n: number; what: string }>;
   carried(): ReadonlyMap<string, number>;
   rawFood(): number;
   fuelItems(): number;
@@ -428,7 +449,9 @@ export class MendJob {
           break;
         }
         const furnaces = d.furnaces().filter((p) => !opened.has(`${p.x},${p.y},${p.z}`));
-        const state: MendSourceState = { points: need.points, furnaces, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), home: d.home(), ore: this.chore ? undefined : d.ore(), tried, oreBlocked: this.chore ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.() };
+        const own = new Set(furnaces.map((p) => `${p.x},${p.y},${p.z}`));
+        const theirs = (d.theirs?.() ?? []).filter((p) => !opened.has(`${p.x},${p.y},${p.z}`) && !own.has(`${p.x},${p.y},${p.z}`));
+        const state: MendSourceState = { points: need.points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), home: d.home(), ore: this.chore ? undefined : d.ore(), tried, oreBlocked: this.chore ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.() };
         const step = chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
         if (step.kind === 'none') {
           why = step.why;
@@ -438,10 +461,13 @@ export class MendJob {
         const key = stepKey(step);
         d.hand.refusal = undefined;
         let n = 0;
+        let what: string | undefined;
         if (step.kind === 'collect') {
           opened.add(`${step.at.x},${step.at.y},${step.at.z}`);
           this.phase = `the output of the furnace at ${step.at.x} ${step.at.y} ${step.at.z}`;
-          n = await d.collect(step.at);
+          const c = await d.collect(step.at);
+          n = typeof c === 'number' ? c : c.n;
+          what = typeof c === 'number' ? undefined : c.what;
         } else if (step.kind === 'post') {
           // stand at the post until dawn, the bounds, a flight, the time bound, mended, or stopped
           this.phase = `at the post (${step.at}) by night`;
@@ -475,13 +501,13 @@ export class MendJob {
           d.log?.info(`mend: !${cmd}: ${last ?? 'no reply'}`);
         }
         const gained = usesOf(d.pieces()) - u0;
-        if (n > 0 || step.kind === 'post') steps.push(stepDone(step, n));
+        if (n > 0 || step.kind === 'post') steps.push(stepDone(step, n, what));
         if (n <= 0 || gained <= 0) tried.add(key);
         // a step that paid nothing: the hand's last refusal says why (`not held: a zombie 5 blocks off with a clear way to me`)
         // (read through a function: the step's awaits set it, which the narrowing above does not see)
         const refused = gained <= 0 ? refusalOf(d.hand) : undefined;
         if (refused) cause = refused;
-        d.log?.info(`mend: ${stepDone(step, n)}: +${gained} uses${refused ? ` (${refused})` : ''}`);
+        d.log?.info(`mend: ${stepDone(step, n, what)}: +${gained} uses${refused ? ` (${refused})` : ''}`);
         if (postEnd) {
           why = postEnd;
           break;
@@ -495,14 +521,13 @@ export class MendJob {
     }
     const after = d.pieces();
     const uses = usesOf(after) - usesOf(before);
-    const min = Math.max(1, Math.round((d.now() - this.startedAt) / 60_000));
     const gain = gainLine(first.queue, after);
     // nothing mended: the line names the cause (the hand's refusal, or that the steps paid experience the piece never got)
     // (no step at all: the stop reason says why)
     const zero = cause ?? (steps.length ? 'no orb reached a Mending piece in the hand or worn' : undefined);
     const none = uses > 0 || !zero ? '' : ` (uses gained 0: ${zero})`;
     const went = d.went?.(this.startedAt);
-    return { line: `mend: ${gain || 'nothing mended'}${none} in ${min} min${steps.length ? `: ${steps.join(', ')}` : ''}; stopped: ${why}`, uses, steps, why, ...(went ? { went } : {}) };
+    return { line: `mend: ${gain || 'nothing mended'}${none} in ${jobTime(d.now() - this.startedAt)}${steps.length ? `: ${steps.join(', ')}` : ''}; stopped: ${why}`, uses, steps, why, ...(went ? { went } : {}) };
   }
 }
 

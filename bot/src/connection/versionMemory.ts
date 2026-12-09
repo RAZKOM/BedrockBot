@@ -35,6 +35,21 @@ export function loadJoinedVersion(file: string | undefined, warn: (m: string) =>
   return undefined;
 }
 
+/**
+ * Track RF8 (W14): the start line's game versions in the order a session with no ping protocol (a Realm) tries them: the
+ * one that joined last time first, said as such, then the configured order (`game version 1.26.70 first (it joined last
+ * time), else 1.26.60, 1.26.51`); without one, `game version 1.26.60 (else 1.26.70, 1.26.51)`. The start line named the
+ * configured order while the remembered version was tried first.
+ */
+export function versionOrderText(versions: readonly string[], lastJoined: string | undefined): string {
+  const first = versions[0];
+  if (first === undefined) return 'no game version';
+  if (lastJoined !== undefined && versions.includes(lastJoined) && lastJoined !== first) {
+    return `game version ${lastJoined} first (it joined last time), else ${versions.filter((v) => v !== lastJoined).join(', ')}`;
+  }
+  return `game version ${first}${versions.length > 1 ? ` (else ${versions.slice(1).join(', ')})` : ''}`;
+}
+
 /** Keeps `version` as the one that joined (atomically: a temp file, then a rename); unchanged content is not rewritten. */
 export function saveJoinedVersion(file: string | undefined, version: string, now: Date = new Date()): void {
   if (!file) return;

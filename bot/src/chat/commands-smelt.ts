@@ -76,6 +76,8 @@ export function smeltLine(r: SmeltJobResult): string {
   const out = Object.entries(c.cooked).map(([k, v]) => `${v} ${k}`);
   const fuel = Object.entries(c.fuel).map(([k, v]) => `${v} ${k}`);
   const where = c.furnace ? ` in the ${(c.block ?? 'furnace').replace(/^lit_/, '')} at ${fmt(c.furnace)}` : '';
+  // Track RF8 (W8): a collect (a `!mend` take of output already there) is no smelt (it read `smelted 64 copper_ingot ... (0 s)`)
+  if (r.take && c.ok && out.length) return `took ${out.join(', ')} out of the ${(c.block ?? 'furnace').replace(/^lit_/, '')}${c.furnace ? ` at ${fmt(c.furnace)}` : ''} (already smelted; nothing put in)${placed}`;
   if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${placed}`;
   const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? 'nothing to smelt' : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason.replace(/_/g, ' ');
   return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${placed}`;

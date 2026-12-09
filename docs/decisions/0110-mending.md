@@ -143,6 +143,19 @@ Track K6 (addenda, 2026-11-20; ../dev/survival.md "Mending"):
     the same setting stops the walk home after a fight (the low-priority home return) once while orbs lie within 8:
     the hold and its walk to the orbs first, then the walk home again. Taking armour off at night to give the elytra
     the worn pieces' share is not done (an owner choice: "Measured: where a night's kill points go").
+13. **Another's furnace output is the last source (addendum, Track RF8).** A `!mend` on the Realm opened a furnace the
+    owner had filled, took 64 copper ingots as its first step and logged `smelted 64 copper_ingot ... (0 s)`. Decided:
+    the job's first source is the bot's own furnace only (the one a smelt of its left its input in); the other
+    furnaces where the cooker looks come after every other source, the post included, and the step says whose they
+    were: `took 64 copper_ingot out of the furnace at x y z (not mine: no other source of experience; they are with me
+    now)`. The mend chore never opens them (as before). A take the cooker put nothing into is logged as a take
+    (`took ... (already smelted; nothing put in)`), not a smelt, and a job's time is said in seconds under a minute
+    (`in 4 s`, not `in 1 min`). Whether the bot should ever take another's output, or hand it back after, is the
+    owner's to choose; the items stay with the bot until it unloads.
+14. **The ledger's gone orbs are the bot's own (addendum, Track RF8).** An orb counts as gone only when it came within
+    32 blocks of the bot (`LEDGER_LYING_R`) while in view; an orb seen only far off that despawned or left the view is
+    no loss of the bot's (another player's kill, a farm at the edge of view). Measured: unit rf8.test.ts (fails on
+    the base source, which counted every orb removed away from the body).
 
 ## Not built
 

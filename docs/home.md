@@ -38,7 +38,7 @@ same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md]
 
 | You type | The bot says |
 |---|---|
-| `!unload` | `unloading 8 stacks into 5 known containers`, then `unloaded: 176 cobblestone -> double chest -3 -60 -1, 32 dirt -> barrel 0 -60 -4, 128 coal -> chest 3 -60 -2, 128 oak_log -> chest 3 -60 2 (wood); kept 16 cobblestone, 1 iron_pickaxe, 5 bread` |
+| `!unload` | `unloading 8 stacks into 5 known containers` (with what it empties out of carried boxes counted: `unloading 24 stacks (19 of them out of 1 shulker box) into 90 known containers`), then `unloaded: 176 cobblestone -> double chest -3 -60 -1, 32 dirt -> barrel 0 -60 -4, 128 coal -> chest 3 -60 -2, 128 oak_log -> chest 3 -60 2 (wood); kept 16 cobblestone, 1 iron_pickaxe, 5 bread` |
 | `!unload`, every chest full | `unloaded: 1904 cobblestone -> shulker box (into chest -3 -60 3); 2 shulker boxes filled and stored; kept ...` |
 | `!unload`, a full box's worth carried | `unloaded: 960 cobbled_deepslate -> chest 2 -60 1; boxed 1 full box of cobbled_deepslate into chest 2 -60 1; kept 4 bot_loot boxes` |
 | `!unload`, a chest holding 27 full stacks of one item | `...; boxed 27 stacks of cobblestone from double chest 3 -60 -1 into a shulker (box from chest -2 -60 2)` |

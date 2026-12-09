@@ -89,9 +89,28 @@ export function ranNothing(successCount: number, messageId: string | undefined):
   return successCount === 0 && typeof messageId === 'string' && /\.success(\.|$)/.test(messageId);
 }
 
-/** Track RF7 (W9): a 0 count whose message says the selector or the test matched nothing: a query's answer, no refusal. */
+/**
+ * Track RF7 (W9), Track RF8 (W10): the failures whose message says only that nothing matched (the language file's
+ * `No targets matched selector`, `no items to remove`, `test failed`, `do not have the effect`, `No ... found`): a query's
+ * answer, no refusal. A syntax error, a missing permission, an unknown name or a full container stays a refusal.
+ */
+export const NO_MATCH: readonly RegExp[] = [
+  /^commands\.generic\.noTargetMatch$/, // any selector that matched nobody (/kill, /tp, /effect ...)
+  /^commands\.testfor(block|blocks)?\.fail(ed|ure)/, // /testfor, /testforblock
+  /^commands\.compare\.failed$/, // /testforblocks: not identical
+  /^commands\.clear\.failure\.no\.items$/, // /clear: none of that item carried
+  /^commands\.effect\.failure\.notActive/, // /effect ... clear: the effect was not on
+  /^commands\.execute\.falseCondition/, // /execute if|unless ...: the test failed
+  /^commands\.scoreboard\.players\.test\.failed$/,
+  /^commands\.tag\.remove\.failed$/, // the target did not have the tag
+  /^commands\.(locate\.biome\.fail|locate\.structure\.fail\.nostructurefound|gettopsolidblock\.notfound|itemswithtag\.fail\.noitemsfound|tagsfromitem\.fail\.notagsfound|bossbar\.list\.none)$/,
+  /^commands\.tickingarea(-remove(_all)?(\.byname|\.byposition)?\.failure|-list\.failure|-preload\.by(name|position)\.failure|\.noneExist)/,
+  /^commands\.schedule\.(tickingarea\.)?(func\.)?clear\.failure$/,
+];
+
+/** Track RF7 (W9), Track RF8 (W10): a 0 count whose message says nothing matched (NO_MATCH): a query's answer, no refusal. */
 export function matchedNothing(successCount: number, messageId: string | undefined): boolean {
-  return successCount === 0 && typeof messageId === 'string' && (messageId === 'commands.generic.noTargetMatch' || /^commands\.testfor(block|blocks)?\.failed/.test(messageId));
+  return successCount === 0 && typeof messageId === 'string' && NO_MATCH.some((r) => r.test(messageId));
 }
 
 /** A refusal for lack of rights (not a syntax error or a missing target). */

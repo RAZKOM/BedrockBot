@@ -19,6 +19,7 @@ import { holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tas
 import { isNight } from '../tasks/night.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
+import type { SmeltJobResult } from '../tasks/process/smelt.ts';
 import { registerGoal } from '../tasks/goals.ts';
 import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_CHORE_MINUTES, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, type MendJobDeps, type PostInput, type PostResult } from '../tasks/process/mend.ts';
 import { dimensionName } from '../world/dimension.ts';
@@ -246,27 +247,32 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   const jobDeps = (line: ChatLine | undefined): MendJobDeps => ({
     pieces,
     hand,
-    // (the chore: only the furnace a smelt left its input in, the output known to wait there; a typed job opens each once)
+    // the bot's own output first: the furnace a smelt left its input in (the chore: only that one)
     furnaces: () => {
-      const s = smeltControlOf(task);
-      if (line) return s?.furnaces() ?? [];
-      const h = s?.held();
+      const h = smeltControlOf(task)?.held();
       return h ? [h] : [];
     },
+    // Track RF8 (W8): a typed job opens the other furnaces where the cooker looks (the owner's output) only when no other
+    // source is left, each once (tasks/process/mend.ts chooseMendSource)
+    theirs: () => (line ? (smeltControlOf(task)?.furnaces() ?? []) : []),
     collect: async (at) => {
       const s = smeltControlOf(task);
       if (!s) return 0;
+      const taken = (r: SmeltJobResult): { n: number; what: string } => {
+        const c = Object.entries(r.cook?.cooked ?? {});
+        return { n: c.reduce((a, [, v]) => a + v, 0), what: c.map(([k, v]) => `${v} ${k}`).join(', ') };
+      };
       // the chore's job runs inside its own process (a process of the collect's would pre-empt it)
       if (!line) {
         const r = await s.inline({ at }, choreCancelled);
         log.info(`mend chore: ${smeltLine(r)}`);
-        return Object.values(r.cook?.cooked ?? {}).reduce((a, b) => a + b, 0);
+        return taken(r);
       }
       const p = s.collect(at);
       stepProcess = p;
       const r = await p.result;
       log.info(`mend: ${smeltLine(r)}`);
-      return Object.values(r.cook?.cooked ?? {}).reduce((a, b) => a + b, 0);
+      return taken(r);
     },
     post,
     stand,

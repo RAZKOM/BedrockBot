@@ -691,6 +691,25 @@ export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOp
   return { stacks, fullBoxes, spares, free };
 }
 
+/**
+ * Track RF8 (W12): the carried boxes an unload empties into the inventory and the stacks they hold: the named (bot_loot)
+ * boxes holding something always, with `all` every other box holding something too; never the fireworks box (the order of
+ * HomeLogistics emptyFullBoxes / emptyNextBox). `!unload all` said `unloading 5 stacks` and ended `24 stacks` (19 out of
+ * the box the stash step filled).
+ */
+export function boxesToEmpty(slots: readonly UnloadSlot[], all: boolean): { boxes: number; stacks: number } {
+  const b = slots.filter((s) => isShulkerBox(s.name) && s.count > 0 && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) > 0 && (s.named === true || all));
+  return { boxes: b.length, stacks: b.reduce((a, s) => a + (s.boxUsed ?? 0), 0) };
+}
+
+/** `unloading 24 stacks (19 of them out of 1 shulker box) into 90 known containers`: the unload's start line (Track RF8). */
+export function unloadStartLine(load: { stacks: number; fullBoxes: number }, emptied: { boxes: number; stacks: number }, known: number, held = false): string {
+  const total = load.stacks + emptied.stacks;
+  const out = emptied.boxes ? ` (${emptied.stacks} of them out of ${emptied.boxes === 1 ? '1 shulker box' : `${emptied.boxes} shulker boxes`})` : '';
+  const whole = Math.max(0, load.fullBoxes - emptied.boxes); // full boxes stored as they are
+  return `unloading ${total} stack${total === 1 ? '' : 's'}${out}${whole ? ` and ${whole} full shulker box${whole === 1 ? '' : 'es'}` : ''} into ${known} known container${known === 1 ? '' : 's'}${held ? ' (held: !resume)' : ''}`;
+}
+
 /** the slots a box takes when `items` are split into stacks of `max`. */
 const stacksOf = (items: number, max: number): number => Math.ceil(items / max);
 

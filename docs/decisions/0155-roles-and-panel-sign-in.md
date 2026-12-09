@@ -93,3 +93,12 @@ Advanced log) held the same text.
 audience, and a stream that opens gets the newest 100 its device reads (docs/panel.md "The bot chat"). A role change
 reaches an open stream when it reconnects. A setting that names people is changed and read by an owner alone; the
 other settings stay readable by a member.
+
+## Addendum (2026-12-09): no command answers from an empty inventory (Track RF8)
+
+On the Realm, `!fly status` sent from the panel during the 30 s join answered `fly: no elytra, 0 rockets` while the
+bot carried both. Decided: the dispatch (chat.ts `notInGameText`), for every channel, does not run a typed command
+while the connection is joining or reconnecting and says `!fly: not in the game yet (joining the server): ask again
+once I have spawned`; the commands of the panel's offline list (`offlineOk`: `!status`, `!set`, `!help`, `!stop`,
+`!quit`, the queue and the like) run as before, and a job's own dispatched steps are the job's business. One list
+for the panel's Run now and the dispatch. Measured: unit rf8.test.ts (fails on the base source).

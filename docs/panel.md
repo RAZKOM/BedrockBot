@@ -449,6 +449,10 @@ While it shows, the inventory cells and the map are greyed (`body.is-offline`), 
 command entries (only local ones such as a box's contents) and says why, and the preview of a command
 that needs the game has Run now off (`The bot is not in the game: Run now is off until the bot is
 back; Add to queue still works.`; `offlineOk` in `menu.ts` is the list of what still runs). The
+same list holds for every channel: a command typed in the game, on the panel or on Discord while the bot is joining or
+reconnecting is not run (it would answer from an empty inventory, `fly: no elytra, 0 rockets`) and says `!fly: not in
+the game yet (joining the server): ask again once I have spawned` (chat.ts `notInGameText`); `!status`, `!set`,
+`!help`, `!stop`, `!quit` and the rest of `offlineOk` still answer. The
 inventory line says `(last known)`. The block is one column on a phone, and the spinner stops with
 `prefers-reduced-motion`.
 
@@ -630,7 +634,7 @@ Two inventory actions had no command; they are ordinary owner commands (`chat/co
 
 | Command | What |
 |---|---|
-| `!select <0..8>` | hold the item in that hotbar slot (`mob_equipment` through the PvE controller's `Hotbar`), reply `selected hotbar slot 2: iron_sword x1` |
+| `!hold <0..8 \| item>` (`!select` the same) | hold the item in that hotbar slot, or a carried item (a main-inventory one is moved into the hotbar first, `SurvivalKit.hotbarWhy`), through the PvE controller's `Hotbar` (`mob_equipment`); reply `holding iron_sword x1 (hotbar slot 2) until a job of mine picks another item` (the next job's tool choice takes the hand back) |
 | `!offhand <item>` | move the first stack of that item (hotbar first) into the offhand: with the inventory screen open, `item_stack_request` `place` from `hotbar` / `inventory` slot n to `{ container_id: 'offhand' }` slot 1, the shield controller's verified request; an occupied offhand is emptied into a free slot first; reply `offhand: totem_of_undying` |
 | `!offhand clear` | the offhand back into the first free slot (main inventory first): `place` from the offhand slot 1; reply `offhand: shield moved back into the inventory` |
 | `!offhand` | what the offhand holds |

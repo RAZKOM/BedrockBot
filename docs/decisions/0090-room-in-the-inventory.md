@@ -174,3 +174,15 @@ slot but the fireworks box's) brings the plain box in by exchanging it with the 
 moved 320 rockets into the fireworks box (0 -> 5 free) and then kept its five empty boxes: the gap the spares job
 (decision 11) closes. That case passed on main's code too: BDS did not reproduce the
 Realm's false verdict, which the unit test reproduces by another box moving during the place.
+
+## Addendum (2026-12-09): the stash step's box is for the field, and its contents count (Track RF8)
+
+On the Realm a wood gather stashed 31 logs into the stash step's box and its progress went back from 31 to 0; the
+`!unload all` that followed said `unloading 5 stacks` and then stored 24, the box's 19 among them. Decided, keeping
+decision 11: the one unnamed empty box carried is the stash step's, and filling it in the field is what it is for;
+`!unload` empties it at home and keeps it, and the spares beyond it go to the chest of spares. What changes is the
+counting: a job that counts its own item counts it inside carried boxes too (tasks/gatherWood.ts `logsHeld`, from the
+box's wire NBT), so a stash into the box neither lowers the gather's count nor counts twice; the unload's first line
+counts the stacks it will take out of boxes by the same rule as the emptying (skills/home/unloader.ts `boxesToEmpty`,
+`unloadStartLine`: `unloading 24 stacks (19 of them out of 1 shulker box) into 90 known containers`). Measured: unit
+rf8.test.ts (fails on the base source).

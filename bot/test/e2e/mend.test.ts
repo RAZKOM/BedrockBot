@@ -737,7 +737,7 @@ describe.skipIf(!E2E)('@bds mend: the elytra mended from experience the bot gath
     await sleep(1000);
     const dmg = await elytraIn20(b);
     note(`case !mend smelt: ${end}; elytra damage 300 -> ${dmg}; xp ${xp(b).toFixed(1)}`);
-    expect(end).toMatch(/^mend: elytra 132 -> 1[34]\d\/432 in \d+ min: .*smelted 8 raw_iron; stopped: no source of experience/);
+    expect(end).toMatch(/^mend: elytra 132 -> 1[34]\d\/432 in \d+ (min|s): .*smelted 8 raw_iron; stopped: no source of experience/);
     expect(dmg).toBeLessThanOrEqual(292);
     // Track K12: the end line says where the points went, as the server counted them (logged whole: the reply may be cut)
     const whole = b.logs.filter((l) => l.includes("mend: the job's end:")).pop() ?? '';

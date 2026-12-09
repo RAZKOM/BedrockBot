@@ -357,10 +357,10 @@ describe('!select and !offhand (Track AR, tier more, group control)', () => {
 
   it('!select: hotbar 0..8 through the hotbar, usage otherwise, needs walking', async () => {
     const h = harness(fakeWorld([null, null, stack('iron_sword')]));
-    expect(await h.run('select', '2')).toEqual(['selected hotbar slot 2: iron_sword x1']);
+    expect(await h.run('select', '2')).toEqual(['holding iron_sword x1 (hotbar slot 2) until a job of mine picks another item']);
     expect(h.selected).toEqual([2]);
-    expect(await h.run('select', '9')).toEqual(['usage: !select <slot 0..8>']);
-    expect(await h.run('select')).toEqual(['usage: !select <slot 0..8>']);
+    expect(await h.run('select', '9')).toEqual(['usage: !hold <slot 0..8 | item> (a slot number is a hotbar slot 0..8)']);
+    expect(await h.run('select')).toEqual(['usage: !hold <slot 0..8 | item>']);
     expect(await harness(undefined).run('select', '1')).toEqual(['select needs a task that can walk']);
     expect([parseHotbarSlot('0'), parseHotbarSlot('8'), parseHotbarSlot('-1'), parseHotbarSlot('1.5')]).toEqual([0, 8, undefined, undefined]);
   });

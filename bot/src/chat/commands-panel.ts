@@ -1,7 +1,8 @@
 // docs/panel.md "Interaction", decision 0039: the two inventory actions the control
 // panel's context menu needs that had no chat command yet. Both are ordinary owner commands (the panel
 // sends them through POST /api/cmd like any other), tier `more`, group `control`:
-//   !select <slot>             make hotbar slot 0..8 the held item (mob_equipment, world/hotbar.ts)
+//   !hold <slot | item>        make hotbar slot 0..8, or a carried item, the held item (mob_equipment, world/hotbar.ts);
+//   !select <slot>             the same (the panel's Select; Track RF8 added !hold and the item)
 //   !offhand <item> | clear    move an inventory stack into the offhand / the offhand back into a free slot
 // The offhand move is the shield controller's verified request (skills/combat/shield.ts): with the
 // inventory screen open, item_stack_request `place` from hotbar|inventory slot N to { container_id:
@@ -27,6 +28,26 @@ export function parseHotbarSlot(arg: string | undefined): number | undefined {
   if (arg === undefined || !/^\d$/.test(arg)) return undefined;
   const n = Number(arg);
   return n >= 0 && n <= 8 ? n : undefined;
+}
+
+const HOLD_USAGE = 'usage: !hold <slot 0..8 | item>';
+
+/** Track RF8 (W2): `!hold` arguments -> the inventory slot (0..35) to hold: a hotbar slot 0..8, or a carried item (the hotbar first). */
+export function parseHoldArgs(args: readonly string[], slots: readonly (ItemStack | null)[]): { slot: number } | { error: string } {
+  const words = args.filter((w) => w !== '');
+  if (words.length === 0) return { error: HOLD_USAGE };
+  if (words.length === 1 && /^\d+$/.test(words[0]!)) {
+    const slot = parseHotbarSlot(words[0]);
+    return slot === undefined ? { error: `${HOLD_USAGE} (a slot number is a hotbar slot 0..8)` } : { slot };
+  }
+  const name = words.join('_').toLowerCase();
+  const slot = findSlot(slots, name);
+  return slot === undefined ? { error: `hold: no ${bare(name)} carried` } : { slot };
+}
+
+/** Track RF8 (W2): `holding iron_sword x1 (hotbar slot 2) until a job of mine picks another item`. */
+export function holdLine(slot: number, it: ItemStack | null): string {
+  return `holding ${it ? `${it.name} x${it.count}` : 'nothing'} (hotbar slot ${slot}${it ? '' : ' is empty'}) until a job of mine picks another item`;
 }
 
 /** The inventory slot (0..35) holding `name`: the hotbar first, then the main inventory. */
@@ -55,6 +76,8 @@ export interface PanelCommandDeps {
 /** The survival kit as the offhand move uses it: busy, and its inventory-screen requests. */
 export interface PanelKit {
   readonly busy: boolean;
+  /** Track RF8: a main-inventory stack into the hotbar (SurvivalKit.hotbarWhy): its hotbar slot, or why not. */
+  hotbarWhy?(slot: number): Promise<number | string>;
   readonly requests: {
     withScreen<T>(fn: () => Promise<T>): Promise<T | { ok: false; reason: string }>;
     send(actions: Record<string, unknown>[]): Promise<{ status: unknown }>;
@@ -63,29 +86,57 @@ export interface PanelKit {
 
 export function registerPanelCommands(d: PanelCommandDeps, kitOf: (task: object) => PanelKit | undefined = survivalKitOf): void {
   const { chat } = d;
+  // Track RF8 (W2): `!hold <slot | item>` puts a hotbar slot or a carried item in the hand (an item in the main inventory is
+  // moved into the hotbar first); it stays there until a job of the bot's picks another item (a tool, a weapon, food, a
+  // block, a piece to mend), and the reply says so. `!select` (the panel's Select) is the same command.
+  const hold = (name: string) => ({ args, reply }: { args: readonly string[]; reply: (m: string, tag?: 'quiet') => void }): void => {
+    const hotbar = d.pve?.hotbar;
+    const world = d.world;
+    if (!hotbar || !world) {
+      reply(d.needsWalking(name));
+      return;
+    }
+    const want = parseHoldArgs(args, world.inventory.slots);
+    if ('error' in want) {
+      reply(want.error);
+      return;
+    }
+    if (want.slot < 9) {
+      hotbar.select(want.slot);
+      reply(holdLine(want.slot, world.inventory.slots[want.slot] ?? null));
+      return;
+    }
+    const kit = kitOf(d.task);
+    if (!kit?.hotbarWhy) {
+      reply(`hold: the ${world.inventory.slots[want.slot]?.name ?? 'item'} is in the main inventory and I cannot move it into the hotbar now`);
+      return;
+    }
+    void kit.hotbarWhy(want.slot).then((to) => {
+      if (typeof to === 'string') {
+        reply(`hold: the ${world.inventory.slots[want.slot]?.name ?? 'item'} did not come into the hotbar: ${to}`, 'quiet');
+        return;
+      }
+      hotbar.select(to);
+      reply(holdLine(to, world.inventory.slots[to] ?? null), 'quiet');
+    });
+  };
+  chat.register({
+    name: 'hold',
+    help: '<slot 0..8 | item> (hold that hotbar slot or a carried item in the hand, until a job of mine picks another item)',
+    tier: 'more',
+    group: 'control',
+    example: '!hold 2',
+    auto: 'it holds the right tool or weapon by itself while digging and fighting',
+    run: hold('hold'),
+  });
   chat.register({
     name: 'select',
-    help: '<slot 0..8> (hold the item in that hotbar slot)',
+    help: '<slot 0..8 | item> (the same as !hold)',
     tier: 'more',
     group: 'control',
     example: '!select 2',
     auto: 'it holds the right tool or weapon by itself while digging and fighting',
-    run: ({ args, reply }) => {
-      const hotbar = d.pve?.hotbar;
-      const world = d.world;
-      if (!hotbar || !world) {
-        reply(d.needsWalking('select'));
-        return;
-      }
-      const slot = parseHotbarSlot(args[0]);
-      if (slot === undefined) {
-        reply('usage: !select <slot 0..8>');
-        return;
-      }
-      hotbar.select(slot);
-      const it = world.inventory.slots[slot];
-      reply(`selected hotbar slot ${slot}: ${it ? `${it.name} x${it.count}` : 'empty'}`);
-    },
+    run: hold('select'),
   });
 
   chat.register({

@@ -423,7 +423,7 @@ export function roundLeftText(l: RoundLeft | undefined): string {
   if (l.scaffold > 0) parts.push(`${l.scaffold} scaffold blocks`);
   if (!parts.length) return '';
   const open = l.open.length > 6 ? `${l.open.slice(0, 6).join(', ')} and ${l.open.length - 6} more` : l.open.join(', ');
-  return `; left ${l.free} slots free for the kinds the next sections run out of${open ? ` (${open})` : ''} and a take: ${parts.join(', ')} wait for a later round`;
+  return `; left ${plural(l.free, 'slot')} free for the kinds the next sections run out of${open ? ` (${open})` : ''} and a take: ${parts.join(', ')} wait for a later round`;
 }
 
 /** Track B28 (decision 0169 addendum 1): a build that exists keeps its gear, the water bucket, whatever made its kinds. */

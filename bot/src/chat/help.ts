@@ -24,7 +24,7 @@ export const GROUP_ORDER: readonly CommandGroup[] = ['go', 'work', 'fight', 'hom
  * Behaviours: what the bot does by itself (its `auto` line says when), typeable to make it happen now or to set it up.
  * `!help all` lists them under their own heading, after what an owner asks for (docs/ux.md "What !help shows").
  */
-export const BY_ITSELF: readonly string[] = ['shelter', 'sleep', 'eat', 'equip', 'select', 'offhand', 'cook', 'compact', 'furnace', 'bed', 'elytra', 'repair', 'rockets', 'mend', 'milk', 'chests'];
+export const BY_ITSELF: readonly string[] = ['shelter', 'sleep', 'eat', 'equip', 'hold', 'select', 'offhand', 'cook', 'compact', 'furnace', 'bed', 'elytra', 'repair', 'rockets', 'mend', 'milk', 'chests'];
 /** Tools for testing and checking the bot, not jobs: the last heading of `!help all`. */
 export const TOOLS: readonly string[] = ['test', 'colors', 'quit', 'pos', 'boxes', 'portal'];
 

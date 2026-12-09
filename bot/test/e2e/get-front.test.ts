@@ -59,7 +59,7 @@ describe.skipIf(!E2E)('@bds get: one front door (Track AD)', () => {
     const t0 = Date.now();
     await b.command('!get 20 oak_log');
     const first = await b.reply((s) => s.startsWith('getting '), from);
-    expect(first).toBe('getting 20 oak_log: gathering wood');
+    expect(first).toBe('getting 20 oak_log: gathering wood (any log kind counts)');
     const end = await b.reply((s) => s.startsWith('gather '), from, 240_000);
     const ms = Date.now() - t0;
     const counts = await b.truth.counts(b.name);

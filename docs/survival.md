@@ -35,15 +35,16 @@ All of this needs walking on (`--walk`, `--home`, `--shelter` or a Realm). Witho
 |---|---|---|
 | `!health` | health and food in words ("Health and food in words" below), the deaths and the last death cause | `health 0.6 of 20 (critical), food 0 of 20 (starving, nothing to eat); deaths 1 (last: zombie)` |
 | `!eat` | eat the best food now | `ate cooked_beef: food 19 -> 20` |
-| `!equip` | wear the best armour carried (and forget pieces worn by hand) | `equip: wearing chest diamond_chestplate` |
-| `!equip slot <0..35>`, `!equip <item>` | wear exactly that piece or the elytra, even a worse one (the panel's **Wear this**) | `equip: wearing elytra (chest), netherite_chestplate into slot 14; kept on until !equip` |
+| `!equip` | wear the best armour carried (and forget pieces worn by hand: an elytra worn by hand comes off for the best chestplate; an elytra the flight put on stays) | `equip: wearing chest diamond_chestplate` |
+| `!equip slot <0..35>`, `!equip <item>` | wear exactly that piece or the elytra, even a worse one (the panel's **Wear this**) | `equip: wearing elytra (chest) from slot 14, netherite_chestplate into slot 14; kept on until !equip, which puts the best armour back on`; a hotbar slot adds `(to hold slot 2 in the hand instead: !hold 2)` |
+| `!hold <0..8>`, `!hold <item>` | hold that hotbar slot, or a carried item (moved into the hotbar first), in the hand until a job of the bot's picks another item (`!select` is the same) | `holding netherite_pickaxe x1 (hotbar slot 4) until a job of mine picks another item` |
 | `!inv` | an inventory summary | `inv 2/36, held 0 iron_sword x1; armour head -, chest -, legs -, feet -; food 20 (best cooked_beef); throwaway 0 in hotbar; tools iron_sword 250/250; items iron_sword x1, cooked_beef x1` |
 | `!drop <item> [n]` | drop an item (all of it without n); the bot faces you and throws it towards you | `dropped 10 stone` |
 | `!drop all`, `!drop items`, `!drop flightkit`, `!drop slot <0..35>` | everything (worn armour too), everything but food, armour, tools and weapons, the elytra and rockets, one slot | `dropped 41 items of 6 kinds` |
 | `!sleep` | go to bed now (at night) | `going to bed at 120 64 -30`, then `sleeping (bed 120 64 -30)`, `good morning (slept 5 s)` |
 | `!sleep on`, `!sleep off` | sleep by itself at night or only when asked (saved as `autoSleep`) | `sleep: auto off (only on !sleep; saved as the setting autoSleep)` |
 | `!sleep status` | the bed, the nights slept and refused, the nights without sleep | `sleep: auto on, phase idle, bed 120 64 -30; slept 2, refused 1; 0 night(s) in a row without sleep (phantoms after 3)` |
-| `!mend [<piece>] [minutes]` | gather experience until the damaged Mending pieces are mended (or the one named), for up to 15 minutes by default (1 to 120) | `mend: elytra 132 -> 143/432 in 2 min: smelted 8 raw_iron; stopped: ...` |
+| `!mend [<piece>] [minutes]` | gather experience until the damaged Mending pieces are mended (or the one named), for up to 15 minutes by default (1 to 120) | `mend: elytra 132 -> 143/432 in 2 min: smelted 8 raw_iron; stopped: ...` (under a minute in seconds: `in 4 s`) |
 | `!mend status` | which pieces have Mending and how worn they are | `mend: Mending on elytra 131/432, diamond_pickaxe 1200/1561, diamond_chestplate 500/528 (worn), diamond_sword full; no Mending: trident (1/250, worn out: cannot be mended), diamond_axe`; a piece renewed at an anvil adds its renewals left: `elytra 235/432 (worn) (1 renewal left)` |
 | `!mend stop` | stop the mending job | `mend: stopping` |
 
@@ -168,9 +169,12 @@ or held, so the bot takes care of it:
 - **`!mend`**: gathers experience on purpose, cheapest first: what waits in a furnace, smelting raw iron, gold, copper,
   raw food or cobblestone it carries or that lies in the chests at home, then mining coal, lapis, redstone, diamond or
   quartz ore it has seen within 24 blocks. With `mendPost` on, at night it can also wait at home and let its fights
-  supply the experience. Any command that moves the bot ends it.
+  supply the experience. Only when nothing else is left does it take the output of a furnace it did not fill (someone
+  else's smelt), and it says so: `took 64 copper_ingot out of the furnace at 10 64 -20 (not mine: no other source of
+  experience; they are with me now)`; the items stay with the bot until it unloads (ask for them back, or `!unload`).
+  Any command that moves the bot ends it.
 - **By itself at home** (`autoMend`, on): by day, idle within 16 blocks of home with no hostile near, and a Mending
-  piece at or under 75 % of its uses, it takes what waits in a furnace and smelts raw metal from the home chests on a
+  piece at or under 75 % of its uses, it takes what waits in a furnace it filled itself and smelts raw metal from the home chests on a
   furnace already there: at most 32 items an hour, never what it carries, never food. A set-aside Mending piece a
   build put into the home chests (docs/flight.md "Upkeep by time") is taken back out first, then mended.
 

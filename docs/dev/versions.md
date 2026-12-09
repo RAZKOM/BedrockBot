@@ -129,6 +129,9 @@ after it moves to 1.26.70 (2259), with no config change and no redeploy on relea
   version 1.26.60 (kicked: outdated_client); trying 1.26.70 in 1000 ms`; the kick itself goes to debug). A non-version
   kick, and the refusal of the last candidate (`willReconnect: false`, exit code 3), are told as before. The
   disconnect log and the metrics still count it. Tests: unit `connection-version-probe`.
+- The Realm's start line names the order really tried (`versionOrderText`, Track RF8): `game version 1.26.70 first (it
+  joined last time), else 1.26.60, 1.26.51`; with no remembered candidate, or one already first, the configured
+  order `game version 1.26.60 (else 1.26.70, 1.26.51)`. Tests: unit rf8.test.ts.
 - Terminal refusals measured on local BDS:
   - 2225 against BDS 1.26.70.24: play_status `failed_client`, then the kick `outdated_client`;
   - 2259 against BDS 1.26.65.1: play_status `failed_spawn`, then `outdated_server`.

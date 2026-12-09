@@ -420,7 +420,7 @@ export class Crafter {
     } finally {
       release?.();
       if (outer) this.running = false;
-      this.log.info(`craft ${item} x${n}: ${craftLine(res)} (${res.batches} batches, ${res.requests} requests)`);
+      this.log.info(`craft ${item} x${n}: ${craftLine(res)} (${res.batches} batch${res.batches === 1 ? '' : 'es'}, ${res.requests} request${res.requests === 1 ? '' : 's'})`);
     }
   }
 

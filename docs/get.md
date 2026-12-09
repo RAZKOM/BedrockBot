@@ -30,7 +30,7 @@ cut to it (2304 logs, 9216 blocks, 64 food) and the reply says so:
 
 | You type | The bot says |
 |---|---|
-| `!get 20 oak_log` | `getting 20 oak_log: gathering wood`, then the gather's replies (`gathering 20 logs (no chest: keeping them)`, `gather done: 24/20 logs gathered, 24 carried`) |
+| `!get 20 oak_log` | `getting 20 oak_log: gathering wood (any log kind counts)`, then the gather's replies (`gathering 20 logs (no chest: keeping them)`, `gather done: 24/20 logs gathered, 24 carried`) |
 | `!get 32 oak_log` with 34 logs carried | `gathering 32 logs more than the 34 I carry (no chest: keeping them)`, then `gather done: 32/32 logs gathered, 66 carried` |
 | `!get coal 4` | `getting 4 coal: mining coal_ore`, `mining 4 coal_ore/deepslate_coal_ore`, `mine coal: 4/4 done` (the end line names the item asked for: `!get cobblestone 64` ends `mine cobblestone: 64/64 done`) |
 | `!get coal 4` with coal stored at home | `getting 4 coal: the chests hold 64 (!bring coal 4 fetches it); mining coal_ore anyway`: it still mines (`getSuggestsBring`) |
@@ -138,7 +138,10 @@ with the job:
 2. **A shulker box it carries** (`stashShulker`, on): it sets the box down beside itself, fills it, breaks it and picks
    it up again. A `bot_loot` box first; junk is dropped before a box is filled, and the job's own items go in before
    filler blocks ([home.md](home.md) "Boxing at the chests"). In a narrow shaft it digs a spot for the box:
-   `stash: no free cell next to the bot: dug 2 blocks for the box at x y z`.
+   `stash: no free cell next to the bot: dug 2 blocks for the box at x y z`. The one plain empty box the bot carries
+   is kept for this step: filling it in the field is what it is for, and `!unload` at home empties it and keeps it.
+   What a job put into a carried box still counts for that job (a gather of 64 logs with 31 of them boxed says
+   `31/64`, not `0/64`).
 3. **Junk dropped**: rotten flesh, string and the like, and filler blocks (cobblestone, dirt, gravel, sand), never the
    job's items, ore, ingots or gems; it keeps 16 blocks for pillaring.
 4. **A trip home**: a mine, a quarry, a tunnel and a gather without a chest walk home, unload and come back
