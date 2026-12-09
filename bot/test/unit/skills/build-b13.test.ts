@@ -633,7 +633,8 @@ describe('what stands in its cell already is not in the bill (Track B13)', () =>
     const bot = new FakeBot(w, new FakeInventory({}), { x: 0.5, y: F, z: 0.5 });
     const deps: JobDeps = { world: w, position: () => bot.feet, plan: (sp: BuildSpec, o: PlanOptions) => Promise.resolve(planBuild(w, sp, o)), runner: (plan, hooks) => new BuildRunner(plan, { ...bot.deps(), ...hooks }), options: { scaffold: true, maxColumn: 6 } };
     // before: stone 6, oak_planks 3 (the whole file), and a fetch refused for what the world already held
-    expect(new BuildJob(s, { x: 0, y: F, z: 0 }, deps, { max: 4096 }).plan.materials).toEqual({ stone: 1, oak_planks: 3 });
+    // (Track B34: nor the cell of dirt, left as it is: 2 oak planks)
+    expect(new BuildJob(s, { x: 0, y: F, z: 0 }, deps, { max: 4096 }).plan.materials).toEqual({ stone: 1, oak_planks: 2 });
     expect(BuildJob.inPlace(places, w).map((b) => b.pos)).toEqual(places.slice(0, 5).map((p) => p.pos));
   });
 });

@@ -287,8 +287,9 @@ describe('Track B30: a plan made again that is the one cut off climbs at once', 
     for (const p of spec.places) expect(w.name(p.pos)).toBe('stone');
     expect(job.agains).toBe(1);
     expect(lines.filter((l) => /^build: section 1 of 1 planned again from 0 -?\d+ 6 is the plan that was cut off: climbing to its stands at once$/.test(l))).toHaveLength(1);
-    // the 2 walks that cut it off, then the climb (before: 2 more walks from the same cell, then the climb)
-    expect(plain).toHaveLength(2);
+    // the 2 walks that cut it off, then the climb (before: 2 more walks from the same cell, then the climb); Track B34:
+    // and the short way tried once before them
+    expect(plain).toHaveLength(3);
     expect(climbs).toBeGreaterThanOrEqual(1);
     expect(job.climbsFirst).toBe(1);
   });

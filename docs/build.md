@@ -1750,16 +1750,32 @@ three dimensions (skills/supply/boxes.ts `recover`).
 
 In a job (whose end digs the scaffold blocks a climb leaves, decision 0138; a map art always runs as one), from a cell
 of the build (one the build places, or a scaffold block out), the walk to a place stand is bounded first by the nearest
-stand (`nearWay`, as a box stand's walk above). A stand no walk within it reaches is climbed to within the
-same bound: the walk that may pillar up and bridge with scaffold blocks (decision 0138's climb; what it places is kept
-as scaffold blocks out and dug at the end), to the stands of that cell only (`standWalk`, `detourClimbs` in the stats).
-Only when that finds no way either does the walk of any length follow, as before; a walk that touched unloaded world
-is given up as decision 0160 says. On an art whose terraces differ by 2 or more, a stand beside the bot is often a walk
-down to the floor and back up; a few blocks placed are the player's way. From the ground beside the build the walk is
-as before: getting into a build no walk enters is decisions 0136 and 0138's (a plan from where the bot stands, then the
-climb of a cut off). A plain build (one section, everything carried) walks as before too: it digs only the scaffold of
-its plan's own steps (`RunnerDeps.leftDug`). The navigator places no block inside the base (`protectRadius`), so near
-home the climb finds no way and the walk of any length follows.
+stand (`nearWay`, as a box stand's walk above). A stand no walk within it reaches is climbed to within the same bound:
+the walk that may pillar up and bridge with scaffold blocks (decision 0138's climb; what it places is kept as scaffold
+blocks out and dug at the end), to the stands of that cell only (`standWalk`, `detourClimbs` in the stats). Only when
+that finds no way either does the walk of any length follow, as before; a walk that touched unloaded world is given up
+as decision 0160 says. On an art whose terraces differ by 2 or more, a stand beside the bot is often a walk down to the
+floor and back up; a few blocks placed are the player's way. From the ground beside the build, and in a plain build (one
+section, everything carried, which digs only the scaffold of its plan's own steps: `RunnerDeps.leftDug`), the walk is
+bounded first too (Track B34), then the walk of any length follows with no climb between; from a cell where the short
+way found none while nothing changed, the walk of any length goes at once (a bot stuck in one spot tries the short way
+once). Getting into a build no walk enters is decisions 0136 and 0138's (a plan from where the bot stands, then the
+climb of a cut off). The navigator places no block inside the base (`protectRadius`), so near home the climb finds no
+way and the walk of any length follows.
+
+### Stands no walk gets to are no goal (Track B34)
+
+A walk to a place stand offers the goto up to 12 stands, nearest the bot first. Some of them can be shut in by the
+build's own blocks, such as the inside of a box whose walls and roof are up. The runner leaves those out of the walk's
+goals. The reach proof's flood from the bot's feet (sim.ts `walkReach` with `all`, at most `STAND_FLOOD_NODES` =
+20 000 cells; a flood past that drops none) tells which stands no walk gets to. The log says `N stands for x y z shut
+in where no walk from x y z gets: walking to the M others`, and the stats count them (`shutStands`). With a stand shut
+in among the goals, the goto's search stayed at the wall nearest it. The first walk of a 5-cell repair on the Realm
+offered 12 stands, 11 of them inside the closed box, and planned 8 times (113 000 to 651 000 nodes) over 31 s. That
+night 4 zombies, a spider and a creeper had spawned inside the box. The navigator's mob avoidance priced every cell
+round it, so each walk round the box searched a great deal (610 000 nodes for a walk of 8.8 blocks). The price of a
+mob that no walk joins to the bot is the navigator's (nav/avoidance.ts, `avoidMobRadius` in docs/survival.md), and it
+is not changed here. A build that leaves a dark room closed at night has mobs in it; lighting it is the player's way.
 
 ### Measured (decision 0167 addendum 3, BDS 1.26.60, flat, peaceful)
 
@@ -2296,12 +2312,26 @@ the build's total, is never counted placed, and the end line says it:
   done, 261 / 264 placed, 0 skipped in 9 s ...; 3 cells hold another block (left as they are): x y z stone, x y z
   stone, x y z stone`. Past 3 cells the line says `+N more`, and `!build more` lists them all. When the line is too long
   only the count stays. A plain run (one plan, no end check) says the cells its plan found occupied that still hold
-  another block at its end. Its count stays its work (`done, 24 / 24 placed ...; 1 cell holds another block (left as it
-  is): ...`), and its progress counts the cell in its total.
+  another block at its end. Since Track B34 its total holds those cells, as a job's does (`done, 24 / 25 placed ...; 1
+  cell holds another block (left as it is): ...`), in `!build status`, the stop line and the end line alike. Before, a
+  plain run of 218 cells with 3 of stone said `/ 215` in its status and its stop while its resume and end said 218.
+  Cells already holding their block when a build begins are no work of it, in a plain run as in a new job; a resume
+  counts them done. A clear or a replace counts its work.
 - **The progress keeps how many** (`held`). A build done but for its held cells is done: its home chores no longer keep
   its blocks for it ("A resumable build keeps its blocks").
 
 Nothing digs a held cell: a setting or argument that replaces them (only where `allowBreak` permits) is not made.
+
+### Held cells are never billed (Track B34, decision 0160 addendum 5)
+
+The bill counts only the cells the build will place. A cell the plan leaves holding another block (`occupied`, or a
+layered cell with more layers than the file) is in the total but not in the bill. That holds for the bill before a
+start, the bill of a resume, a fetch round's ask for the sections not planned yet, and what `!build status` says is
+still needed. A job reads such cells by the plan's own rule (plan.ts `cellFill`) when it starts. Still billed: a cell
+holding a scaffold block of the build (dug, then placed), a cell not loaded, and a map art's wrong tops (its pixel
+rounds dig and place them). On the Realm, a resume of a box with 6 held cells billed `8 cobblestone, 3 oak_planks` for
+5 cells that needed 3 cobblestone and 2 planks, and with 4 and 2 carried it refused a resume it could do. A held cell
+that is emptied later is placed by the end check, and a fetch round brings its block.
 
 ### A resume of a done build reads it (Track B33)
 

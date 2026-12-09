@@ -125,8 +125,8 @@ describe('Track B33: a done build is read again by a resume; its cells holding a
     const c = new BuildController(t.h);
     await cmd(c, `floor 2 ${F} 2 6 6 stone`);
     await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
-    // (a plain run's count is its work: the 24 it places)
-    expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, 24 \/ 24 placed, 0 skipped.*; 1 cell holds another block \(left as it is\): 4 -60 4 oak_planks$/);
+    // (Track B34: a plain run's total is the build's cells, as a job's: the 24 it places and the 1 holding another block)
+    expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, 24 \/ 25 placed, 0 skipped.*; 1 cell holds another block \(left as it is\): 4 -60 4 oak_planks$/);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ state: 'done', count: 24, total: 25, held: 1 });
   });
 });

@@ -354,8 +354,10 @@ const OPENS = /door|fence_gate/;
  * top of every column is reached too (a walk out may come back in anywhere). `true` when a goal is reached or the flood
  * passes REACH_NODES cells. Reachability is transitive: a cell in the set reaches nothing outside it.
  */
-export function walkReach(w: BlockReader, f: Cell, goals: readonly Cell[], box: Area, o: { natural?: (name: string) => boolean; nodes?: number } = {}): true | Set<string> {
-  const want = new Set(goals.map(key));
+export function walkReach(w: BlockReader, f: Cell, goals: readonly Cell[], box: Area, o: { natural?: (name: string) => boolean; nodes?: number; all?: boolean } = {}): true | Set<string> {
+  // (Track B34 `all`: the flood goes on past a goal reached and gives the cells it reached: the goals among them are the
+  // ones a walk may get to, the others none gets to; `true` only when it passes its cap)
+  const want = new Set(o.all ? [] : goals.map(key));
   if (want.has(key(f))) return true;
   const cap = o.nodes ?? REACH_NODES;
   const nat = o.natural;

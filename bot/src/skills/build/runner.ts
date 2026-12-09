@@ -303,6 +303,8 @@ export interface RunnerStats {
   /** Track B27: runs stopped because walks in a row found no way from one spot (STUCK_WALKS). */
   stuckStops?: number;
   proved?: number;
+  /** Track B34: stands left out of a walk's goals, shut in by the build where no walk gets (reachableOf). */
+  shutStands?: number;
   /** Active (not paused) ms so far. */
   activeMs: number;
   retries: number;
@@ -395,7 +397,9 @@ export interface BuildWork {
   /** Scaffold blocks of the build out in the world now. */
   scaffoldsOut?(): number;
   /** Track B22: cells found holding their block already when planned (done: counted in `total`). */
-  readonly found?: number;
+  readonly found?: number | undefined;
+  /** Track B34: the build's cells for the line when `total` (the work) leaves some out (a plain run: BuildRunner.cells). */
+  readonly cells?: number | undefined;
   /** A work that only takes those down (after `!build stop`: a process of its own). */
   cleaner?(reason: string): BuildWork;
 }
@@ -410,6 +414,13 @@ export function cleanerWork(of: BuildWork, clean: () => Promise<RunnerEnd>): Bui
     },
     get total() {
       return of.total;
+    },
+    // (Track B34: and its counts of the cells done before and of the build's cells: the line after a stop says them too)
+    get found() {
+      return of.found;
+    },
+    get cells() {
+      return of.cells;
     },
     get busy() {
       return busy || of.busy;
@@ -535,6 +546,11 @@ const IDLE = 'idle:';
 /** Track B11: how far round the plan's cells the reach proof looks (sideways, and up and down). */
 const REACH_MARGIN = 3;
 /**
+ * Track B34: the cells the whole flood of a walk's stands (BuildRunner.reachableOf) reads at most; past it no stand is
+ * dropped (a large build's open ground, where the flood proves nothing anyway).
+ */
+export const STAND_FLOOD_NODES = 20_000;
+/**
  * Track B11 (decision 0136): cut off. A plan holds from where the bot stood when it was made: its stands are joined to
  * that place, not to wherever a trip, a fall or a death leaves the bot (back from a fetch round on the ground outside
  * a house whose floor lies 2 over it, every walk to a stand was `unreachable` after a search of 120 000 nodes and
@@ -630,6 +646,15 @@ export class BuildRunner implements BuildWork {
   readonly stats: RunnerStats = { placed: 0, dug: 0, replaced: 0, scaffoldsPlaced: 0, scaffoldsRemoved: 0, skipped: [], processed: 0, activeMs: 0, retries: 0, walks: 0, time: Object.fromEntries(TIME_KINDS.map((k) => [k, 0])) as Record<TimeKind, number> };
   /** Work steps in the plan. */
   readonly total: number;
+  /**
+   * Track B34 (decision 0160 addendum 5): a plain run's line counts the cells holding another block (left as they are)
+   * in its total, as a job's does (their section's work). Before, `!build status` said `/ 215` for a build of 218 with 3
+   * such cells, its resume and end `of 218`. (Its cells in place already are no work, as a new job's.)
+   */
+  get cells(): number | undefined {
+    return placeKind(this.plan) && this.plan.occupied ? this.total + this.plan.occupied : undefined;
+  }
+
   /** Track B17: the world's block at a cell (a layered step's items left are read on it). */
   private readonly at = (p: Cell): BlockLike | undefined => this.d.blockAt(p);
   private epoch = 0;
@@ -770,6 +795,8 @@ export class BuildRunner implements BuildWork {
   private version = 0;
   /** Track B11: the last reach proof: the cells a walk from the feet could get to, at `version`. */
   private reached: { v: number; seen: Set<string> } | undefined;
+  /** Track B34: the feet cell (and world version) a short walk from the ground last found no way from (standWalk). */
+  private noShortWay: string | undefined;
   /** Track B11: the box the reach proof looks in (the plan's cells and stands, grown by REACH_MARGIN). */
   private reachArea: Area | undefined;
   /** Track B11: walks in a row that found no way (nothing done between), and the stands they were for. */
@@ -1844,6 +1871,27 @@ export class BuildRunner implements BuildWork {
   }
 
   /**
+   * Track B34 (decision 0160 addendum 5): of `list`, the stands a walk from `f` may get to (sim.ts walkReach's whole
+   * flood, at most STAND_FLOOD_NODES cells): the others are proved out of reach, shut in by the build's own blocks (the
+   * inside of a box whose walls and roof are up), and are no goal of the walk. Offered with the one stand outside, they
+   * held the goto's search at the wall nearest them: on the Realm a 5-cell repair's walk to 12 stands, 11 inside the
+   * closed box, planned 8 times (113 000 to 651 000 nodes each) over 31 s. Undefined when the flood proves nothing (it
+   * passed its cap).
+   */
+  private reachableOf(f: Cell, list: readonly Cell[]): Cell[] | undefined {
+    const r = this.reached;
+    let seen = r?.v === this.version && r.seen.has(key(f)) ? r.seen : undefined;
+    if (!seen) {
+      const s = walkReach(this.d, f, list, this.reachBox(f), { all: true, nodes: STAND_FLOOD_NODES });
+      if (s === true) return undefined;
+      seen = s;
+      this.reached = { v: this.version, seen };
+    }
+    const keep = seen;
+    return list.filter((c) => keep.has(key(c)));
+  }
+
+  /**
    * True when no walk from the feet gets to any of `goals` (sim.ts walkReach, an over-estimate of the goto: its `no` is a
    * proof); the cells it reached are kept while no step changes the world (a cell among them reaches no more).
    */
@@ -2128,7 +2176,7 @@ export class BuildRunner implements BuildWork {
     const f = this.feet();
     if (f && this.d.onGround() && canStand(this.d, f, rules) && ok(f) && (!out || out(f))) return true;
     // Track B9: `out` (a way out once the block is in: a walk search each) only for the nearest, until MAX_STANDS pass
-    const list: Cell[] = [];
+    let list: Cell[] = [];
     for (const s of this.stands(t, ok, prefer, rules)) {
       if (list.length >= MAX_STANDS) break;
       if (!out || out(s)) list.push(s);
@@ -2153,6 +2201,14 @@ export class BuildRunner implements BuildWork {
         if (epoch !== this.epoch) return 'interrupted';
         if (c === 'climbed') return this.feet() && ok(this.feet()!) ? true : 'walk: climbed to the build, not in reach yet';
         return c === 'again' ? 'again:' : 'wait:no walk gets to a stand in reach';
+      }
+    } else if (f && this.d.onGround() && list.length > 1) {
+      // Track B34: the stands no walk gets to (shut in by the build) are no goal of the walk
+      const can = this.reachableOf(f, list);
+      if (can?.length && can.length < list.length) {
+        this.log.info(`build: ${plural(list.length - can.length, 'stand')} for ${fmtCell(t)} shut in where no walk from ${fmtCell(f)} gets: walking to the ${plural(can.length, 'other')}`);
+        this.stats.shutStands = (this.stats.shutStands ?? 0) + list.length - can.length;
+        list = can;
       }
     }
     // Track B30: a plan made again that is the one cut off (BuildJob): its first stand is climbed to at once (the walk
@@ -2369,15 +2425,28 @@ export class BuildRunner implements BuildWork {
    * climbed to with scaffold blocks within the same bound (climb: a walk that may pillar up and bridge, what it places
    * dug at the end); only when that fails too the walk of any length, as before. On the Realm the art's terraces differ
    * by 2 blocks or more: a stand 1.4 blocks off was a walk of 129 blocks down to the valley floor and back up (35 s), and
-   * such detours were 9.2 of an excerpt's 53 minutes. From the ground beside the build the walk is as before: getting
-   * into a build no walk enters is decisions 0136 and 0138's (a plan from here, then the climb of a cut off).
+   * such detours were 9.2 of an excerpt's 53 minutes. From the ground beside the build (Track B34) the short way first
+   * too, then the walk of any length, with no climb between: getting into a build no walk enters is decisions 0136 and
+   * 0138's (a plan from here, then the climb of a cut off).
    */
   private async standWalk(list: readonly Cell[], epoch: number): Promise<SkillResult> {
     const goal: NavGoal = list.length === 1 ? { type: 'block', p: list[0]! } : { type: 'any', goals: list.map((p) => ({ type: 'block' as const, p })) };
     const f = this.feet();
     const at = this.d.position();
-    if (!this.d.leftDug || !f || !this.highBuild(add(f, 0, -1, 0))) return this.walk(goal, epoch);
     const bounded0 = this.stats.boundedFails ?? 0;
+    if (!this.d.leftDug || !f || !this.highBuild(add(f, 0, -1, 0))) {
+      // Track B34 (decision 0160 addendum 5): from the ground too, the short way first (bounded by the nearest stand,
+      // nav/nearway.ts nearWay), then the walk of any length: a stand beside the bot is answered in a few ticks, and a
+      // search over the whole loaded world is made only when no short way gets there
+      // (not again from a cell where the short way found none while nothing changed: the bot stuck in one spot)
+      if (!f || !at) return this.walk(goal, epoch);
+      const here = `${key(f)}@${this.version}`;
+      if (this.noShortWay === here) return this.walk(goal, epoch);
+      const r = await this.walk(goal, epoch, list[0]);
+      if (r.ok || epoch !== this.epoch || (this.stats.boundedFails ?? 0) === bounded0 || (r.reason ?? '').includes('unloaded')) return r;
+      this.noShortWay = here;
+      return this.walk(goal, epoch);
+    }
     const r = await this.walk(goal, epoch, list[0]);
     // (a walk that touched unloaded world: its stands are given up by the caller, decision 0160's rule)
     if (r.ok || epoch !== this.epoch || (this.stats.boundedFails ?? 0) === bounded0 || (r.reason ?? '').includes('unloaded')) return r;
@@ -3787,8 +3856,11 @@ export function progressLine(r: BuildWork): string {
   const done = (kind === 'clear' ? s.dug : kind === 'replace' ? s.replaced : s.placed) + (r.found ?? 0);
   // Track B6: the cells `skip missing` left out count as skipped
   const missing = r.plan.refused?.filter((x) => x.reason === MISSING_REASON).length ?? 0;
-  return `${done} / ${r.total} ${verb}, ${s.skipped.length + missing} skipped`;
+  return `${done} / ${r.cells ?? r.total} ${verb}, ${s.skipped.length + missing} skipped`;
 }
+
+/** Track B34: a build that places blocks (not a clear, not a replace). */
+const placeKind = (plan: Plan): boolean => plan.spec.kind !== 'clear' && plan.spec.kind !== 'replace';
 
 /** `4 min`, `40 s` */
 export function etaText(s: number | undefined): string | undefined {

@@ -200,3 +200,49 @@ block (left as they are): ...; done before: every cell is read again`, placed th
 ...; 3 cells hold another block (left as they are): ...`. A second resume answered `is done (nothing to resume): its 25
 cells read, 22 in place; 3 cells hold another block ...`. A job over 3 cells of dirt: `22 / 22` -> `22 / 25 placed`. A
 cell swapped after its section ran: `25 / 25` -> `24 / 25`. No Realm run.
+
+## Addendum 5 (2026-12-08): held cells are never billed, one total, walks to stands
+
+Round 5's Realm check ran a file build of 218 cells (a 7-wide box of cobblestone with an oak roof) with 3 cells of stone
+in it. After it was done, 5 of its cells were set to air and 3 to andesite. The resume billed `8 cobblestone, 3
+oak_planks` for 5 cells that needed 3 and 2, and with 4 and 2 carried it refused `need 4 more cobblestone, 1 more
+oak_planks`. Given the whole bill it placed exactly 5. During the first run, `!build status` said `/ 215` while the
+resume and the end said 218. The 5-cell repair took 86 s, 79 of them walking. Details in [../build.md](../build.md)
+("Held cells are never billed", "Stands no walk gets to are no goal", "Cells holding another block are said"). No new
+setting.
+
+26. **A held cell is never billed.** The bill counts only the cells the build will place. A job leaves out of its bill
+    and its sections' items every cell its plan will leave holding another block, by the plan's own rule (plan.ts
+    `cellFill`). That covers the start, the resume, the fetch rounds before a section is planned and the status's need.
+    It still bills a cell holding a scaffold block of the build (dug, then placed), a cell not loaded, and every wrong
+    top of a map art (its pixel rounds dig and place them). The held cells stay in the total.
+27. **One total.** A plain run's total holds the cells holding another block, as a job's does, in `!build status`, the
+    stop line and the end line alike. Cells already holding their block when a build begins stay no work of it, in a
+    plain run as in a new job. A clear and a replace keep their work as the total.
+28. **A walk to a stand.** The stands that no walk from the bot gets to are no goal of the walk. These are stands shut
+    in by the build's own blocks, such as the inside of a box whose walls and roof are up. The reach proof's whole flood
+    (sim.ts `walkReach`, `all`, at most 20 000 cells) tells which they are. A walk from the ground goes the short way
+    first, bounded by the nearest stand (`nearWay`), and then the walk of any length, as a walk from the build's top
+    already did. From a cell where the short way found none while the world did not change, it is not tried again (a
+    bot stuck in one spot: decision 0136's count of walks that found no way stays what it was, plus one short way per
+    plan).
+
+Measured: unit file build-b34, 10 tests. 8 of them fail on the source before; the other 2 guard the dig's tool for a
+scaffold block (the fastest carried, else the hand: a shovel when carried). A resume of a floor of 25 with 5 cells set
+to air and 3 to oak planks, 5 stone carried: before, it billed 8 stone and refused `need 3 more stone`. After, it placed
+the 5 and ended `22 / 25`. A job over 17 cells in place, 3 of oak planks and 5 empty: billed `stone 8` -> `stone 5`. A
+plain floor over 1 cell of oak planks: status `/ 24` and end `24 / 24` -> `/ 25` and `24 / 25`. A hole in a closed box
+with the bot outside: walk goals inside the box -> none. A walk from the ground: unbounded at once -> bounded, then
+unbounded. e2e build-endcheck `box` on bds-build (105 cells, 3 of them set to stone and 5 to air, then resumed with 3
+cobblestone and 2 oak planks carried): before, the resume billed `6 cobblestone, 2 oak_planks` and refused `need 3 more
+cobblestone`; after, it placed the 5 and ended `102 / 105` with the 3 held cells said, blocksdiff 0. No Realm run.
+
+The repair's walks (from the raw log) were slow because of mobs inside the box. 4 zombies, a spider and a creeper had
+spawned in its dark inside at night. The guard ignored them (`no path within 4000 nodes`), and the moment the box was
+cleared they came out and were killed. The navigator's mob avoidance (nav/avoidance.ts: up to 80 ticks a feet cell
+for each mob within 5 blocks across and 3 up or down) priced every stand round the box. The first walk went to 12
+stands, 11 of them inside the box, and planned 8 times (113 000 to 651 000 nodes) over 31 s. A walk of 8.8 blocks to
+the north side searched 610 000 nodes in 7.8 s. A walk round the box to its west side took 47 blocks. Point 28 drops
+the stands inside. The price of a mob shut in where no walk joins it to the bot is the navigator's own rule, and it is
+not changed here (see the track's hand-back).
+

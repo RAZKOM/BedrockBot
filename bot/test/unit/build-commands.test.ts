@@ -598,7 +598,8 @@ describe('large builds (Track B3)', () => {
     t.bot.world.set(cell, 'oak_planks');
     await cmd(c, `floor 2 ${F} 2 6 6 stone`);
     await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
-    expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, 24 \/ 24 placed/);
+    // (Track B34: a plain run's total keeps the cell holding another block, as its progress does)
+    expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, 24 \/ 25 placed/);
     const saved = JSON.parse(readFileSync(file, 'utf8')) as { state: string; count: number; total: number };
     // (Track B33: a small build's total keeps the cell with another block in it, held: done but for it; before the total
     // left it out and this test wrote 25 into the file)
