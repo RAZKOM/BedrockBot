@@ -176,6 +176,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       entities: () => world.entities,
       goto: (g, o) => mob.skills.goto(g, o),
       clearOf: () => logistics.records(), // the home's containers: the next walk goes there, the throw lands away from them
+      goesTo: () => home(), // Track RF10 (F4): and home, however far: the walk home does not lead back over the throw
     });
     // Track RF6: the line counts what left the inventory, not the drop requests (the live unload said it threw a spider
     // eye and 3 arrows the bot still carried); Track RF9 (F5): the log line too

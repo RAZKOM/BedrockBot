@@ -8,7 +8,7 @@ import type { BringItem } from '../../skills/home/bring.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, failed, partial, reasonWords, type JobResult } from './result.ts';
 
-import { plural } from '../../chat/style.ts';
+import { walkLeftWords } from './goto.ts'; // Track RF10 (F1): one wording
 /** Decision 0150: how a bring ended: what it carried of `want` (a box counts as delivered whole), and where it went. */
 export function bringResult(r: BringResult | undefined, job: BringJob): JobResult {
   if (!r) return failed(`the chest run or the walk failed: run it again from near home`);
@@ -156,11 +156,17 @@ export class BringProcess extends BaseProcess {
     return this.phase === 'withdraw' ? `taking ${this.job.item.word} out of the chests` : `bringing ${this.job.item.word} to ${this.target()}`;
   }
 
+  /** Track RF10 (F1): the blocks of the walk to the player still to go (`!status`), undefined while it takes from the chests. */
+  walkLeft(): { blocks: number } | undefined {
+    const left = this.controlled && this.phase === 'deliver' ? this.runner.remaining?.() : undefined;
+    return left !== undefined ? { blocks: left } : undefined;
+  }
+
   status(): ProcessStatus {
     const state = this.controlled ? 'running' : this.runs > 0 ? 'paused' : 'waiting';
-    const left = this.controlled && this.phase === 'deliver' ? this.runner.remaining?.() : undefined;
+    const left = this.walkLeft()?.blocks;
     const what = `bring ${this.job.want} ${this.job.item.word} to ${this.target()}`;
-    const doing = this.phase === 'withdraw' ? 'taking from the chests' : `walking to ${this.target()}${left !== undefined ? `, ${plural(Math.round(left), 'block')} of walk left` : ''}`;
+    const doing = this.phase === 'withdraw' ? 'taking from the chests' : `walking to ${this.target()}${left !== undefined ? `, ${walkLeftWords(left)}` : ''}`;
     return { line: `${what}: ${doing} (${state})` };
   }
 }

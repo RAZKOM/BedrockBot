@@ -180,6 +180,18 @@ export function walkThreat(d: HoldThreatDeps, me: Vec3, to: Vec3, ticks: number,
   return pending;
 }
 
+/**
+ * Track RF10 (W5): the guard's walk to a fight's drops by the same rule as the walk to its orbs (walkThreat over `ticks`,
+ * from the bot to where `killed` fell, the killed one left out: it is listed for its death animation). Before, any other
+ * hostile within 16 kept the collect from running, a drowned in a lake that cannot reach the bot too, while the watcher's
+ * walk to the orbs called the same drowned harmless and walked over the drops (and their junk) anyway.
+ */
+export function dropsThreat(d: HoldThreatDeps, me: Vec3, killed: EntityInfo, ticks: number, r: number): HoldThreat | undefined {
+  const all = d.entities();
+  const deps: HoldThreatDeps = { ...d, entities: () => new Map([...all].filter(([id]) => id !== killed.runtimeId)) };
+  return walkThreat(deps, me, entityFeet(killed), ticks, r);
+}
+
 /** The old rule, kept where the body walks away: a hostile within `r` (feet to feet), whatever its way; its line. */
 export function nearHostile(d: Pick<HoldThreatDeps, 'entities' | 'mobs' | 'world'>, me: Vec3, r: number): string | undefined {
   const host = d.world ? { mobs: d.mobs, d: { world: d.world } } : { mobs: d.mobs };

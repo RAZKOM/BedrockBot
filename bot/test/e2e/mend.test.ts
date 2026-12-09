@@ -1130,6 +1130,84 @@ describe.skipIf(!E2E)('@bds mend: the elytra mended from experience the bot gath
     }
   }, 400_000);
 
+  // Track RF10 (F2): the walk home after a fight and the walk to the fight's orbs. Round 9 on the Realm: the guard killed a
+  // zombie, the watcher's hold began in the tick before the walk home did, its walk to the orbs 1 s later cut the walk
+  // home and nothing started it again (the bot stood by the orbs). Here: home set, guard on, a damaged Mending elytra
+  // carried, MEND_HOME_N (3) runs a way (MEND_HOME_WAY, `guard,late`): `guard`, a zombie summoned 12 off home, the
+  // guard fights it and walks home; `late`, the live order forced: guard off, the bot 7 off home, a zombie summoned 4
+  // off the bot, the reflex kills it, and the walk home (`returnHome`) starts 600 ms into the watcher's hold
+  // (MEND_HOME_LATE_MS), before the hold's walk to the orbs at tick 20.
+  // Each run: the kill, then the time to home (within 1.5 of its centre, the walk home ended) and the lines between.
+  it.skipIf(!CASES)('Track RF10: after a fight near home the walk home is never left cut by the walk to the orbs: home every run', async () => {
+    const b = bot!;
+    const home = { x: area.x, y: F, z: area.z };
+    const procs = b.processes;
+    const runs = Number(process.env.MEND_HOME_N ?? 3);
+    const ways = (process.env.MEND_HOME_WAY ?? 'guard,late').split(',');
+    const times: string[] = [];
+    let homes = 0;
+    try {
+      await craftCmd('difficulty', 'easy');
+      await craftCmd('time', 'set', 'midnight');
+      await setUp(b, [['diamond_sword', 1], ['iron_chestplate', 1]], false);
+      b.task.home!.set(home);
+      for (const way of ways) {
+        for (let run = 0; run < runs; run++) {
+          await say(b, way === 'late' ? '!guard off' : '!guard on', (s) => s.startsWith('guard'), 8000);
+          unquiet(b);
+          const side = run % 2 === 0 ? 1 : -1;
+          const start = way === 'late' ? { x: home.x + 0.5 + 7 * side, y: F, z: home.z + 0.5 } : { x: home.x + 0.5, y: F, z: home.z + 0.5 };
+          await teleport(b, start);
+          b.task.pve!.hotbar.select(0); // the sword (the kit's slot 0)
+          await sleep(1500);
+          const logFrom = b.logs.length;
+          const e0 = await elytraIn20(b);
+          const m = await b.truth.summon('zombie', way === 'late' ? { x: start.x + 4 * side, y: F, z: start.z } : { x: home.x + 0.5 + 12 * side, y: F, z: home.z + 0.5 });
+          let killedAt: number | undefined;
+          for (let i = 0; i < 120 && killedAt === undefined; i++) {
+            await sleep(250);
+            const e = await b.truth.entity(m.entityId).catch(() => undefined);
+            if (!e || e.valid === false || (e.health ?? 1) <= 0) killedAt = Date.now();
+          }
+          expect(killedAt, 'the zombie killed').toBeDefined();
+          if (way === 'late') {
+            // the live order: the hold first (the hand free after the reflex kill), the walk home a moment later
+            const held = await until(() => (hand(b).busy ? true : undefined), 6000, 'the hold', 10).catch(() => false);
+            // (12 ticks in: the hold's walk to the orbs comes at tick 20, as on the Realm 0.9 s after the walk home began)
+            await sleep(Number(process.env.MEND_HOME_LATE_MS ?? 600));
+            void b.task.pve!.returnHome('the test: the walk home after the fight', { timeoutTicks: 2400 });
+            if (!held) note(`case home ${way} run ${run + 1}: no hold began within 6 s of the kill (the walk home started anyway)`);
+          }
+          const off = (): number => {
+            const p = b.task.position()!;
+            return Math.hypot(p.x - home.x - 0.5, p.z - home.z - 0.5);
+          };
+          const away = off();
+          const at = await until(() => (off() <= 1.5 && procs.active?.name !== 'home' ? Date.now() : undefined), 45_000, 'home after the fight', 100).catch(() => undefined);
+          await sleep(1500);
+          const e1 = await elytraIn20(b);
+          const lines = b.logs
+            .slice(logFrom)
+            .filter((l) => /:bot info (mend|guard|pve: picked up junk)|job home|returning home|home (started|ended|interrupted)/.test(l))
+            .map((l) => l.replace(/^.*:bot info /, '').slice(0, 160));
+          const s = at === undefined ? undefined : (at - killedAt!) / 1000;
+          times.push(`${way} ${s !== undefined ? s.toFixed(1) : 'not home'}`);
+          if (s !== undefined) homes++;
+          note(`case home ${way} run ${run + 1}: ${s !== undefined ? `home ${s.toFixed(1)} s after the kill` : `NOT HOME 45 s after the kill (${off().toFixed(1)} off, active ${procs.active?.name ?? 'none'})`}; ${away.toFixed(1)} off at the kill; elytra +${(e0 ?? 0) - (e1 ?? 0)} uses | ${lines.join(' | ')}`);
+          await b.truth.cleanup().catch(() => undefined);
+        }
+      }
+      note(`case home: ${homes} of ${runs * ways.length} home; ${times.join(', ')} (s after the kill)`);
+      expect(homes, 'home after every fight').toBe(runs * ways.length);
+    } finally {
+      await say(b, '!guard on', (s) => s.startsWith('guard'), 8000).catch(() => '');
+      b.task.home!.set(undefined);
+      await b.truth.cleanup().catch(() => undefined);
+      await craftCmd('time', 'set', 'noon');
+      await craftCmd('difficulty', 'peaceful');
+    }
+  }, 600_000);
+
   // MEND_PROBE=walk (MEND_WALK=shut,open): a long walled, roofed room (13 x 5 inside) with hostiles near that cannot reach
   // (drowned in a lake beside it, a zombie in a pit, zombies and a skeleton behind the walls), 3 orbs summoned 5 blocks off
   // inside it; `shut` as built, `open` with a doorway in the far wall and a zombie 12 off outside it (a way in). Each run

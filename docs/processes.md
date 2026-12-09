@@ -151,6 +151,11 @@ like this:
   its next step with no process holding the body. The step's end holds the chores for `TRIP_STEP_GAP_MS` (5 s) or until
   the next step's user process is added (`ProcessManager.bridge`, Track FR3); the walk home and survival are not held.
   The mend chore started in the 64 ms between a walk and its flight and lost the body to the flight at once.
+- Two chores of one rank: the newer wins a tie, so one chore can cut another (the mend chore cut the home chore's
+  chest reading on the Realm and ended in no time with nothing done). Since Track RF10 a chore asks whether it has
+  work before it takes the body (the mend chore: a source of experience; with none it waits, the reason in `!mend
+  status`), the mend chore waits while another chore is at work (not idle), and a home chore job another chore cut
+  runs again first once the body is free, at home, with no user process.
 - The standing goals (`tasks/goals.ts`, `!goals`, the panel's Settings) list the chores with their settings and
   their last runs, taken from `onControl`. A chore that gives the body back to idle emits no control event, so the
   list also closes a run when the chore is no longer `active`.
@@ -158,7 +163,9 @@ like this:
 ### ETA
 
 A walk's status says that length as `N blocks of walk left` (Track FR3): the way, not the straight line a flight's
-`N blocks short of <goal> in a straight line` counts.
+`N blocks short of <goal> in a straight line` counts. `!status` (its `doing:` line) says it too since Track RF10, with
+the ETA: `doing: walking to rc2 for the panel, 3282 blocks of walk left, eta 9 min 45 s` (a process's `walkLeft`: the
+`goto`, `home` and the `bring` walk; before, `!status` said the label alone and only `!status all` the rest).
 
 `goto`, `come`, `home`, `flee` and the night retreat: the remaining length of the navigator's plan
 from the bot (`navRemaining`: the polyline from the bot through the nodes not yet passed, plus the

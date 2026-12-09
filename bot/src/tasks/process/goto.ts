@@ -98,6 +98,11 @@ export function goalText(g: Goal): string {
   }
 }
 
+/** `3282 blocks of walk left` (Track FR3 W7; Track RF10 F1: one wording for `!status`, `!status all` and the panel). */
+export function walkLeftWords(blocks: number): string {
+  return `${plural(Math.round(blocks), 'block')} of walk left`;
+}
+
 /** Track RF7: the `cause` of an `interrupted` walk that no command and no pre-emption stopped (the walk still had control). */
 export const CUT_OUTSIDE = 'outside';
 
@@ -247,11 +252,17 @@ export class GotoProcess extends BaseProcess {
     return this.label;
   }
 
-  status(): ProcessStatus {
+  /** Track RF10 (F1): the blocks of its way still to walk and the ETA (`!status`), undefined before a plan. */
+  walkLeft(): { blocks: number; etaS: number | undefined } | undefined {
     const left = this.remaining();
+    if (left === undefined) return undefined;
     const sprint = (this.o.opts?.sprint ?? true) && (this.o.sprint?.() ?? true);
-    const eta = etaFor(left, this.o.mover.nav.lastReport, sprint);
+    return { blocks: left, etaS: etaFor(left, this.o.mover.nav.lastReport, sprint) };
+  }
+
+  status(): ProcessStatus {
+    const w = this.walkLeft();
     // (Track FR3, W7: the blocks the walk's way still has, not the straight line a landing's `short of` counts)
-    return { line: `${this.label}${left !== undefined ? `, ${plural(Math.round(left), 'block')} of walk left` : ''}`, etaS: eta };
+    return { line: `${this.label}${w ? `, ${walkLeftWords(w.blocks)}` : ''}`, etaS: w?.etaS };
   }
 }

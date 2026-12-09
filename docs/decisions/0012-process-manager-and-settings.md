@@ -130,3 +130,16 @@ commands, not the walk home) for `TRIP_STEP_GAP_MS` (5 s) or until a user proces
 called by commands-fly.ts after each walk and each flight). Survival and the walk home are not held. Unit
 `test/unit/skills/fly-fr3.test.ts` (W6); fails on the base source. Details in [../processes.md](../processes.md)
 "Chores and the queue".
+
+## Addendum (2026-12-09): `!status` says what is left of a walk; a chore asks before it takes the body (Track RF10)
+
+`!status` said `doing: walking to rc2 for the panel` while `!status all` said `walking to rc2, 3282 blocks of walk
+left, eta 9 min 45 s`: its line was the process's behaviour, the bare label. A process may now say what is left of its
+walk (`Process.walkLeft`: `goto`, `home`, the `bring` walk), and `!status` adds it with the ETA.
+
+Two chores of one rank share the body by the newest wins: on the Realm the mend chore cut the home chore's chest
+reading, ended in no time with no source, and the reading was not taken up again. Decided: the mend chore asks for its
+source before it takes the body (with none it waits 10 minutes, the reason in `!mend status`) and waits while another
+chore is at work (not idle); a home chore job another chore cut runs again first once the body is free, at home, with
+no user process. The rank and the tie rule are unchanged. Unit `test/unit/rf10.test.ts` (fails on the base source).
+Details in [../processes.md](../processes.md) "Chores and the queue" and "ETA".

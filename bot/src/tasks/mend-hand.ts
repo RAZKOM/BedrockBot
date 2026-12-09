@@ -56,6 +56,11 @@ export const WATCH_QUIET_TICKS = 200;
 export const ORB_THROW_R = 2.5;
 /** A hold the hand was taken from within this many ticks never held (a fight starting): it is not counted as one. */
 export const HOLD_TAKEN_TICKS = 2;
+/**
+ * Track RF10 (W6): a hold a hostile ended within this many ticks that mended nothing is no hold either (a phantom 24 to
+ * 31 blocks off ended live holds after 2 and 3 ticks; each was counted as a hold that mended nothing).
+ */
+export const HOLD_CUT_TICKS = HOLD_MIN_TICKS;
 
 export interface MendHandDeps {
   inventory: GearInventory;
@@ -98,6 +103,11 @@ export interface MendHandDeps {
    * its own.
    */
   dropWalk?(): boolean;
+  /**
+   * Track RF10 (W5): after a watcher hold that walked to orbs, the body still its own: what that walk picked up of the
+   * junk (a kill's rotten flesh the collect left lying by the orbs) goes the junk way (thrown away, as after a collect).
+   */
+  afterWalk?(): Promise<void>;
   /** `mendOnTheWay` and the worn-tool limits. */
   settings(): { on: boolean; toolWearLimit: number; mendAt: number };
   waitTicks(n: number): Promise<void>;
@@ -405,9 +415,12 @@ export class MendHand {
             this.refuse(`no walk to the orbs ${o.d.toFixed(1)} blocks off: ${block.why}`);
           } else if (o && o.d > ORB_PICKED) {
             walked = true;
-            this.stats.walks++;
-            await this.d.walkTo(o.p);
-            continue;
+            if (this.mayWalk(why, o.d)) {
+              this.stats.walks++;
+              this.walkedNow = true;
+              await this.d.walkTo(o.p);
+              continue;
+            }
           }
         }
         const n = orbsNear(this.d.entities(), this.d.position());
@@ -430,6 +443,13 @@ export class MendHand {
       this.stats.skipped.taken = (this.stats.skipped.taken ?? 0) + 1;
       this.log.info(`mend: no hold of the ${prep.piece.name} for ${why}: ${ended} at once`);
       return { hold: { why: 'taken' }, ...(act ? { value: value as T } : {}) };
+    }
+    if (ended.startsWith('a hostile') && ticks < HOLD_CUT_TICKS && after <= left0) {
+      // Track RF10 (W6): a hostile ended it before it held (a far phantom's line came and went): no hold either; the
+      // watcher tries again once the hostile is gone (not quiet)
+      this.stats.skipped.cut = (this.stats.skipped.cut ?? 0) + 1;
+      this.log.info(`mend: no hold of the ${prep.piece.name} for ${why} (ended: ${ended} after ${ticks} ticks)`);
+      return { hold: { why: 'hostile' }, ...(act ? { value: value as T } : {}) };
     }
     this.stats.holds++;
     if (after > left0) this.stats.uses[why] = (this.stats.uses[why] ?? 0) + (after - left0);
@@ -473,11 +493,62 @@ export class MendHand {
       this.dropPre();
       return this.skip('none');
     }
+    this.walkedNow = false;
     try {
       return (await this.hold(prep, why)).hold;
     } finally {
       await this.unprepare(prep);
+      // Track RF10 (W5): what the walk to the orbs picked up of the junk goes the junk way, while the body is still the
+      // watcher's (a walk home it stopped waits for it; a command or a fight that came meanwhile has the body: nothing)
+      if (why === 'orbs' && this.walkedNow && this.d.afterWalk && (this.homeWaits || this.d.handFree())) {
+        this.running = true;
+        try {
+          await this.d.afterWalk();
+        } catch (err) {
+          this.log.warn(`mend: after the walk to the orbs: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+          this.running = false;
+        }
+      }
+      this.walkedNow = false;
+      this.resumeHome();
     }
+  }
+
+  /** The hold under way walked to orbs (catchOrbs: the junk that walk picked up goes after it). */
+  private walkedNow = false;
+  /**
+   * Track RF10 (F2): a walk home the watcher stopped for the orbs, to start again once its hold (and the junk after it)
+   * is over, whichever path stopped it: the watcher's own at the hold's start (`fightOrbs`), or the hold's walk to the
+   * orbs when a walk home began during the hold (on a live night the walk home began 20 ms after the hold, the walk to
+   * the orbs cut it 1 s later, and the bot stood 10 to 12 blocks from home for 2 minutes).
+   */
+  private homeWaits = false;
+
+  /** The stopped walk home starts again (once a walk: the one started again is not stopped by the watcher). */
+  private resumeHome(): void {
+    if (!this.homeWaits) return;
+    this.homeWaits = false;
+    this.homeResumed = true;
+    this.d.resumeHome?.();
+  }
+
+  /**
+   * Track RF10 (F2): may the watcher's hold walk to its orbs now? The walk takes the body: with the hand free (nothing
+   * else moves the body) yes; with a walk home under way it stops that walk first (it starts again after the hold);
+   * with anything else (a command, a fight, the kit) no walk: it would cut that work. Only the watcher's holds (`orbs`):
+   * a `!mend` job's ore hold and a furnace's are the job's own.
+   */
+  private mayWalk(why: string, d: number): boolean {
+    if (why !== 'orbs' || this.homeWaits || this.d.handFree()) return true;
+    if (this.d.homeWalk?.() === true && this.d.pauseHome) {
+      this.d.pauseHome();
+      this.homeWaits = true;
+      this.log.info('mend: the orbs of the fight first, then home');
+      return true;
+    }
+    this.refuse(`no walk to the orbs ${d.toFixed(1)} blocks off: the body is busy`);
+    return false;
   }
 
   /**
@@ -519,6 +590,7 @@ export class MendHand {
     if (!this.turn()) return;
     if (home) {
       this.d.pauseHome!();
+      this.homeWaits = true;
       this.log.info('mend: the orbs of the fight first, then home');
     }
     void this.catchOrbs(drops ? 'drops' : 'orbs')
@@ -530,10 +602,6 @@ export class MendHand {
         }
       })
       .catch((err: unknown) => this.log.warn(`mend: ${err instanceof Error ? err.message : String(err)}`))
-      .finally(() => {
-        if (!home) return;
-        this.homeResumed = true;
-        this.d.resumeHome?.();
-      });
+      .finally(() => this.resumeHome()); // (a hold that never started: the walk home it stopped starts again too)
   }
 }

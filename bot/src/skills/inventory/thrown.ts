@@ -27,6 +27,11 @@
 //      back (bds-home: the membranes thrown at the barrel were picked up on the walk to the next chest and kept, while
 //      the reply said they were thrown away). What came back all the same is counted (`ThrownItems.returned`), so a
 //      reply can say it.
+//   5. Track RF10 (F4): a throw at home knows where the bot walks next (`ThrowAwayDeps.goesTo`: home, however far): the
+//      throw lands on the far side from it, and the walk out of reach stays no farther from it than the bot stood, so the
+//      way home does not lead back over the throw (live: the unload threw 9 rotten flesh by a door, the walk out of reach
+//      went through the door away from home, and the `!goto home` 16 s later went back over the throw and carried it).
+//      The planner's cost round an own throw (nav/avoidance.ts THROWN_WEIGHT) keeps every walk off it where a detour exists.
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
@@ -53,6 +58,10 @@ export const THROW_LAND = 3;
 export const THROW_HERE_R = 2.5;
 /** ... and one farther than this is not on the next few steps (a throw in the field far from home): not judged either. */
 export const THROW_NEAR_R = 16;
+/** Track RF10 (F4): where the bot walks next (`goesTo`) counts by its direction: a point this far along it (blocks). */
+export const THROW_NEXT_R = 8;
+/** Track RF10 (F4): the walk out of reach ends no farther from where the bot walks next than this more than it stood (blocks). */
+export const THROW_TETHER_SLACK = 1;
 
 interface Pending {
   name: string;
@@ -249,6 +258,21 @@ export function pickupLine(e: Pick<EntityInfo, 'type' | 'pos' | 'item'>, own: bo
   return `pickup: ${e.item.count} ${bare(e.item.name)} at ${at}${own ? ' (my own throw, back)' : ''}`;
 }
 
+/** Track RF10 (F4, W9): the walking jobs: a pickup during one is unlooked for and logged at info (a mine or a gather picks up its own work). */
+export const WALK_JOBS: ReadonlySet<string> = new Set(['goto', 'come', 'follow', 'fly', 'bring', 'portal', 'surface']);
+
+/**
+ * Track RF10 (F4, W9): the level of a pickup's line. One of the bot's own throws back is always told (info), whatever
+ * runs: on a live world a home junk throw came back on a `!goto home` with no line at info. Otherwise info unless a
+ * collect runs (its end line counts what it gained) or a job that picks up its own work runs (a mine, a gather, a build:
+ * every block would be a line); a walk picks nothing up on purpose, so a pickup on a walk is told.
+ */
+export function pickupLevel(own: boolean, collecting: boolean, job: string | undefined): 'info' | 'debug' {
+  if (own) return 'info';
+  if (collecting) return 'debug';
+  return job === undefined || WALK_JOBS.has(job) ? 'info' : 'debug';
+}
+
 /** An item actor at `p` spawned at the body standing at `feet` (unknown feet: yes). */
 function spawnedAt(p: Vec3, feet: Vec3 | undefined): boolean {
   if (!feet) return true;
@@ -287,7 +311,7 @@ const DIRS: readonly { x: number; z: number }[] = [
  * those within THROW_HERE_R of the feet left out), the one whose landing point (THROW_LAND out) is farthest from the
  * nearest of them; then one whose opposite is free too (the body steps back that way).
  */
-export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, clear: readonly Vec3[] = []): { x: number; z: number } | undefined {
+export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, clear: readonly Vec3[] = [], next?: Vec3): { x: number; z: number } | undefined {
   const fy = Math.floor(feet.y + 1e-6);
   const free = (d: { x: number; z: number }, n: number): boolean => {
     for (let k = 1; k <= n; k++)
@@ -302,11 +326,25 @@ export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: 
     const r = Math.hypot(p.x - feet.x, p.z - feet.z);
     return r >= THROW_HERE_R && r <= THROW_NEAR_R;
   });
+  // Track RF10 (F4): where the bot walks next, however far, by its direction (a point THROW_NEXT_R along it)
+  const along = nextPoint(feet, next);
+  if (along) away.push(along);
   // the landing point's distance to the nearest place kept clear (none: Infinity, every direction ties)
   const room = (d: { x: number; z: number }): number => Math.min(...away.map((p) => Math.hypot(feet.x + d.x * THROW_LAND - p.x, feet.z + d.z * THROW_LAND - p.z)));
   const best = Math.max(...open.map(room));
   const top = open.filter((d) => room(d) >= best - 0.1);
   return top.find((d) => free({ x: -d.x, z: -d.z }, 2)) ?? top[0];
+}
+
+/** Track RF10 (F4): a point THROW_NEXT_R towards `next` (its block centre) from `feet`, or undefined when it is under the feet. */
+function nextPoint(feet: Vec3, next: Vec3 | undefined): { x: number; z: number } | undefined {
+  if (!next) return undefined;
+  const dx = next.x + 0.5 - feet.x;
+  const dz = next.z + 0.5 - feet.z;
+  const r = Math.hypot(dx, dz);
+  if (r < THROW_HERE_R) return undefined;
+  const k = Math.min(r, THROW_NEXT_R) / r;
+  return { x: feet.x + dx * k, z: feet.z + dz * k };
 }
 
 export interface ThrowAwayDeps {
@@ -323,6 +361,8 @@ export interface ThrowAwayDeps {
   goto(goal: NavGoal, opts?: GotoOptions): Promise<SkillResult>;
   /** Block positions the job walks to after the throw (`!unload junk`: the home's containers): the throw lands away from them. */
   clearOf?(): readonly Vec3[];
+  /** Track RF10 (F4): where the bot walks next however far (home): the throw lands away from it, the walk out of reach keeps to its side. */
+  goesTo?(): Vec3 | undefined;
 }
 
 export interface ThrowAwayResult {
@@ -363,7 +403,8 @@ export function throwDeps(mob: ThrowBody, thrown: () => ThrownItems | undefined,
 /** Face a free direction, drop, and walk out of reach of what was thrown (see the file comment). */
 export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
   const feet = d.position();
-  const dir = feet ? throwDirection((p) => d.solidAt(p), feet, d.clearOf?.() ?? []) : undefined;
+  const next = d.goesTo?.();
+  const dir = feet ? throwDirection((p) => d.solidAt(p), feet, d.clearOf?.() ?? [], next) : undefined;
   if (feet && dir) {
     // a little above the eye, 4 blocks out: the throw carries further than looking straight ahead
     await d.lookAt({ x: feet.x + dir.x * 4, y: feet.y + 1.62 + 1.2, z: feet.z + dir.z * 4 });
@@ -389,7 +430,11 @@ export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
   if (!items.some((e) => Math.hypot(e.pos.x - at.x, e.pos.z - at.z) < THROW_CLEAR_R)) return out;
   const from = (): Vec3[] => mine().map((e) => e.pos);
   // never digs or places: blocks dug on the way out are the very kind thrown (the Realm 2026-12-01, a tunnel)
-  const g = await d.goto({ type: 'runAway', from: () => from(), r: THROW_AWAY_R }, { timeoutTicks: 120, allowBreak: false, allowPlace: false, digWay: false });
+  const opts = { timeoutTicks: 120, allowBreak: false, allowPlace: false, digWay: false };
+  // Track RF10 (F4): on the side of where the bot walks next (no farther from it than it stands), else anywhere
+  const tether = next ? { x: next.x + 0.5, z: next.z + 0.5, r: Math.hypot(next.x + 0.5 - at.x, next.z + 0.5 - at.z) + THROW_TETHER_SLACK } : undefined;
+  let g = await d.goto({ type: 'runAway', from: () => from(), r: THROW_AWAY_R, ...(tether ? { tether } : {}) }, opts);
+  if (!g.ok && tether && g.reason !== 'interrupted') g = await d.goto({ type: 'runAway', from: () => from(), r: THROW_AWAY_R }, opts);
   out.away = g.ok ? 'ok' : (g.reason ?? 'failed');
   return out;
 }

@@ -28,11 +28,12 @@ import { findPlayer } from '../skills/follow/follow.ts';
 import { stripFormatting } from './text.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
+import { formatEta } from '../tasks/process/manager.ts'; // Track RF10 (F1)
 import { jobBy } from '../events/jobs.ts';
 import type { StatusNow } from './commands.ts';
 import { queueOf } from './commands-queue.ts';
 import { canEatNow } from '../tasks/danger.ts';
-import { CUT_OUTSIDE } from '../tasks/process/goto.ts';
+import { CUT_OUTSIDE, walkLeftWords } from '../tasks/process/goto.ts';
 
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
 /**
@@ -410,6 +411,20 @@ export interface StatusSource {
   waypoints: () => readonly Waypoint[];
 }
 
+/**
+ * What the process in control does, in `!status`'s words: its behaviour, and (Track RF10, F1) for a walk what is left of
+ * it as `!status all` says it (`walking to rc2 for the panel` became `walking to rc2, 3282 blocks of walk left, eta 9 min
+ * 45 s for the panel`). A process with no behaviour: its status line, which says it already.
+ */
+export function nowLine(a: Process): string {
+  const b = a.behaviour?.();
+  if (b === undefined) return a.status().line;
+  const w = a.walkLeft?.();
+  if (!w) return b;
+  const eta = formatEta(w.etaS);
+  return `${b}, ${walkLeftWords(w.blocks)}${eta ? `, eta ${eta}` : ''}`;
+}
+
 /** The facts of `!status` (pure over the source). */
 export function statusNow(s: StatusSource): StatusNow {
   const pm = s.processes;
@@ -418,7 +433,7 @@ export function statusNow(s: StatusSource): StatusNow {
   const out: StatusNow = {};
   const owner = a?.holdsFor?.() ?? a; // Track FR4 (W2): the flight in the air is its trip's step
   if (a && owner) {
-    const line = a !== owner ? owner.status().line : (a.behaviour?.() ?? a.status().line);
+    const line = a !== owner ? owner.status().line : nowLine(a); // Track RF10 (F1): a walk says what is left of it
     out.doing = owner.kind === 'auto' ? { line, byItself: true } : { line, by: startedBy(s.by?.(owner), () => q?.running?.by) };
   }
   if (pm?.paused) out.held = true;

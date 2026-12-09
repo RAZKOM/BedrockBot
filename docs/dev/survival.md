@@ -195,7 +195,7 @@ afresh for every main plan (plan-ahead segments reuse the main plan's snapshot) 
 |---|---|---|---|
 | hostile mob (`classify` = hostile, never players, not the current combat target) | horizontal from the cell centre to the mob's feet, only within 3 blocks of height | `avoidMobRadius` (4) | `8 + 12 x (r + 1 - d)` for d < r + 1, at most 80 |
 | spawner (`mob_spawner`, `trial_spawner`) | 3D from the cell centre to the block centre | `avoidSpawnerRadius` (8) | same |
-| the bot's own thrown stack of the last 2 minutes (`Avoidance.throws`, inventory/thrown.ts `throwSpots`) | horizontal, within 3 blocks of height | `THROWN_AVOID_R` (1.3) | same (about 36 ticks on the stack) |
+| the bot's own thrown stack still lying (5 minutes; `Avoidance.throws`, inventory/thrown.ts `throwSpots`) | horizontal, within 3 blocks of height | `THROWN_AVOID_R` (1.3) | 3 times (`THROWN_WEIGHT`, Track RF10: about 107 ticks on the stack) |
 
 A sprinted block costs 3.56 ticks, so crossing the middle of a spawner zone costs about 1 100 extra ticks (any detour
 shorter than about 300 blocks wins), one cell at the edge 8 to 20 ticks. A goal inside a zone stays reachable
@@ -443,12 +443,28 @@ those orbs for 200 ticks.
   it left near start no hold for 200 ticks (not after one a hostile ended: the kill's orbs come next); since Track K12
   only those orbs: a new kill's orbs start a hold at once (the quiet for every orb let points go to the bar on busy
   nights with the hand free and no hostile able to reach).
-- **After a fight** (`fightOrbs`, Track K12). The guard's walk to a fight's drops (`PveController.collecting`: it runs
-  only with no other hostile within 16) crosses the kill's orbs with the blade in the hand; the watcher now holds the
+- **After a fight** (`fightOrbs`, Track K12). The guard's walk to a fight's drops (`PveController.collecting`: since
+  Track RF10 by the walk rule of the orbs, `dropsThreat`, below; with the watcher not wired, no other hostile within 16)
+  crosses the kill's orbs with the blade in the hand; the watcher now holds the
   piece while it goes, with no walk of its own (`why` `drops`). The walk home that follows (the low-priority `home`
   process) is stopped once while orbs lie within 8: the watcher's hold and its walk to the orbs first, under the hold
   and walk rules, then the walk home is started again (`mend: the orbs of the fight first, then home`); the walk it
   started again is not stopped a second time. Measured: "Where a night's kill points go".
+- **No walk cuts the walk home** (Track RF10). The body is looked at when the hold walks, not only when it starts: a
+  hold that began with the hand free (the tick after the kill) often walks to the orbs a second after the walk home
+  began. That walk is stopped right before the walk to the orbs and started again when the hold ends, every time a walk
+  to the orbs would cut it (a cut `home` process ends and nothing walks the bot home after it: round 9 on the Realm, the
+  bot stood by the orbs). Anything else holding the body by then (a command, the kit, a flight) gets no walk: `mend: no
+  walk to the orbs 5.0 blocks off: the body is busy`. While the walk home runs the hand is not free for a new hold
+  either (`handFree`: an active `home` process); the stop above is the one way in. Measured: decision 0110 point 17.
+- **The junk that walk picks up** (Track RF10). The walk to the orbs goes over the kill's drops; what it picked up that
+  is junk (the junk rule, as after the guard's own collect) is thrown away right after the hold, before the walk home
+  starts again (`PveController.throwPickedJunk`: `pve: picked up junk on the walk to the orbs (2 rotten_flesh):
+  throwing it away`).
+- **A hold cut at once** (Track RF10). A hold a hostile ended within 6 ticks (`HOLD_CUT_TICKS`) that mended nothing
+  is no hold: not counted in the stats or the ledger, no quiet after it (`mend: no hold of the elytra for orbs (ended: a
+  hostile (a phantom 24 blocks off flying, with a line on me) after 3 ticks)`, `stats.skipped.cut`). A phantom far off with a
+  line on the bot ends a hold in 2 or 3 ticks; those were counted as holds and made the hold counts mean little.
 - **The walk to the orbs.** A kill's orbs fall 4 to 6 blocks off and lie there, so a watcher hold walks once to the
   nearest orb still farther than 1.5 blocks 20 ticks in (no digging, 5 s at most: `WALK_TICKS` 100), under the walk
   rule ("The walk to a kill's orbs with hostiles near"); orbs within 2.5 blocks (`ORB_THROW_R`, and 2 in height) of
@@ -504,6 +520,11 @@ wall) cannot come to the orbs either: the bot walks there without digging, so a 
 way to the bot. The refusal is logged (`mend: no walk to the orbs 4.2 blocks off: a zombie 6 blocks off with a clear
 way to me (23 path blocks)`), and so is a walk made with a hostile near (`mend: the walk to the orbs with a drowned 6
 blocks off (within 16): none within 16 can reach me or the orbs`). With no hostile within 16 the walk goes as before.
+
+The guard's walk to a fight's drops (the collect after a kill) asks the same rule since Track RF10 (`dropsThreat`: from
+the bot to where the mob fell, over 200 ticks, the killed mob left out): before, any other hostile within 16 kept the
+collect from running while the watcher's walk to the orbs called the same hostile harmless and walked over the drops
+anyway. `guard: no walk to the drops: <why>` when it refuses.
 
 ### Every point accounted
 
@@ -685,7 +706,15 @@ and runs a `!mend` job with the cheap sources only:
   cobblestone, not food), withdrawn and smelted on a furnace already standing where the cooker looks (it never crafts
   or sets one down), with the fuel carried.
 
-Never what is carried (that stock may be on its way somewhere), never food, never the ore near, never the post. The
+Never what is carried (that stock may be on its way somewhere), never food, never the ore near, never the post.
+
+Since Track RF10 the chore asks for its source before it takes the body: with none (no furnace output known, no raw
+ore at home, no fuel) it does not start, logs `mend chore: the elytra at 300/432: not now: no source of experience:
+...` once a reason and waits 10 minutes; before, it pre-empted the home chore's chest reading (the newer of two chores
+of one rank wins), ended in no time with nothing done, and the reading was not taken up again. It also waits while
+another chore is at work (an auto process at chore rank or above that is not idle). A home chore job another chore cut
+(its chest reading, its unload) runs again first when the body is free, at home and with no user process, whatever
+the next look would start. The
 smelt runs inside the chore's own process (`SmeltControl.inline`): a user process of its own would pre-empt the chore
 that started it. A typed command pre-empts the chore and ends its pass; `!mend` ends it too.
 
