@@ -369,6 +369,18 @@ export class SurvivalKit {
     return { food: self.food, health: self.health, hunger: this.hunger.loss() };
   }
 
+  /**
+   * Track FR6 (F5): the automatic bite the next pass would start is an urgent one (eatWhileWalking: food 10 or under,
+   * health under 10) with food at hand: a takeoff waits for it (tasks/process/fly.ts FlyDeps.hungry). False with the
+   * automatic eat off, paused after a hard hit, or in a fight it waits for.
+   */
+  urgentBite(): boolean {
+    const self = this.eatState();
+    if (!this.settings().autoEat || this.n < this.pauseEatUntil || !wantsToEat(self)) return false;
+    if (!eatWhileWalking(effectiveFood(self), self.health) || (this.fighting() && self.health >= 6)) return false;
+    return chooseFood(this.d.world.inventory.slots, self) !== undefined;
+  }
+
   /** the food bar less what the Hunger effect on the bot will still take. */
   foodLeft(): number {
     return effectiveFood(this.eatState());

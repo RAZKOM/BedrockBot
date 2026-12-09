@@ -344,8 +344,9 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
 
   const stopTrip = async (): Promise<void> => {
     const fc = flyControlOf(task);
-    fc?.supersede();
-    stopCorridorTrip(task);
+    // (Track FR6: the one stop of every trip, as `!stop` and `!fly stop`: the chains, their walks, a corridor trip)
+    if (fc) fc.stop();
+    else stopCorridorTrip(task);
     if (fc?.current()?.land('stopped') !== true && fc?.controller.active) fc.controller.landNow('stopped');
     // let a flight in the air come down before its process goes
     for (let i = 0; i < 200 && (loop?.state.gliding ?? false); i++) await new Promise((r) => setTimeout(r, 100));

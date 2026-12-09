@@ -154,3 +154,24 @@ source before it takes the body (with none it waits 10 minutes, the reason in `!
 chore is at work (not idle); a home chore job another chore cut runs again first once the body is free, at home, with
 no user process. The rank and the tie rule are unchanged. Unit `test/unit/rf10.test.ts` (fails on the base source).
 Details in [../processes.md](../processes.md) "Chores and the queue" and "ETA".
+
+## Addendum (2026-12-09): a stop stops the whole trip (Track FR6)
+
+A trip (`!fly`, `!goto` or `!come` that flies, the trips home) is a chain of steps: a decision (seconds of takeoff
+simulations), a walk to a takeoff site or out to open sky in legs, a flight, a corridor's legs, the walk after. `!stop`
+ended the user processes, and between two steps there was none: on the Realm `!stop` between two legs of a walk out
+left legs 8 to 14 going on, `!fly stop` there said `fly: not flying`, and a corridor took a walk stopped a block short
+of its leg's end as the leg walked and began the next leg 30 ms after the stop.
+
+Decided: a trip runs inside one trip context (`chat/trip-stop.ts` `TripStops.run`, carried by AsyncLocalStorage as the
+command scope is); each step asks `stopped()` before it starts and the walks it adds are its own (`tripOwn`). One stop
+(`TripStops.stop`, wired as `pve.tripStop` and `FlyControl.stop`) serves every source: `!stop` (chat, Discord, the
+panel), `!fly stop` and the test harness. It marks the trips stopped, ends their walks, releases the trip's hold on the
+body (Track RF11's `ProcessManager.own`), supersedes the flight chains and stops a corridor trip; `!fly stop` ends only
+the trips that may fly (a `!fly`, the trip home, a walk that decided a flight, a takeoff site or a walk out), not a plain
+walk to a block. A reply with no process running names the trip and its step (`stopped the trip to home
+(walking out to open sky to take off)`). A walk that ended `interrupted` is never a leg's end, however near it stood.
+A flight stopped once the elytra was on puts the chestplate back when the body stands, unless a newer flight wears it.
+Rejected: a process for the whole trip (the steps are processes of their own, with their own priorities and
+pre-emption). Unit `test/unit/skills/fly-fr6.test.ts` (fails on the base source). Details in
+[../processes.md](../processes.md) "Commands".

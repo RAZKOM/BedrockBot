@@ -44,6 +44,16 @@ export function legScan(step: number, open: boolean): number[] {
   return [...all.filter((i) => i >= half), ...all.filter((i) => i < half)];
 }
 
+/**
+ * Track FR6 (W7): what the walk out's line says of its legs, from legScan's own numbers: the leg ends at the first
+ * open-sky cell it can walk to along the line (the nearest first under a roof; from half the step on under open sky).
+ */
+export function legSpacingSaid(step: number): string {
+  const near = legScan(step, false);
+  const open = legScan(step, true);
+  return `a takeoff try at an open-sky cell ${near[0] ?? SITE_MIN} to ${step} blocks on, the nearest first under a roof, from ${open[0] ?? SITE_MIN} on under open sky`;
+}
+
 export interface SiteCell {
   x: number;
   z: number;

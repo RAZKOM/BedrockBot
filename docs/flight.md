@@ -27,8 +27,8 @@ minute. Every flight command is for the owner.
 |---|---|
 | `!fly 120 70 -300` | fly there and land on that block |
 | `!fly home`, `!fly <waypoint>`, `!fly <player>` | fly there, land near and walk the rest |
-| `!fly stop` or `!land` | land now on the nearest safe ground; a `!fly` trip then ends there |
-| `!stop` | stops the trip; a flight in the air still lands first (the chestplate then stays off) |
+| `!fly stop` or `!land` | land now on the nearest safe ground; a `!fly` trip then ends there. `!fly stop` also stops a trip between its steps (walking out to open sky, walking to a takeoff site, between a corridor's legs): `fly: stopped the trip to home (walking out to open sky to take off)` |
+| `!stop` | stops the whole trip in any step; a flight in the air still lands first, then the chestplate goes back on |
 | `!fly status` | the kit and the flight under way (below) |
 | `!fly box 12` / `!fly box none` | name the fireworks box in slot 12, or forget the name |
 | `!goto`, `!come` | fly instead of walking when the goal is more than `flyMin` blocks away and the kit is ready |
@@ -706,6 +706,8 @@ No setting turns off the elytra wear rules: they stop a death.
 | `fly: no rockets at hand and the refill ... failed (the inventory is full: ...); make room (one free slot besides the box), ...` | free one slot |
 | `fly: the fireworks box is still standing at X Y Z (...)` / `... lies on the ground near X Y Z (...)` | break it and give it back, or `!goto X Y Z` over it |
 | `fly: no clear climb from here (...); walk outside first` | trees or walls all around: move it to open ground (`!goto` walks out by itself) |
+| `fly: no takeoff from here: the climb would go into terrain not loaded yet (...)` | the ground round it has not reached the bot yet: wait a moment and send it again; `!goto` walks and takes off on the way |
+| `fly: no takeoff from here: too few rockets for the climb (2 at hand: ...)` | give it rockets; `!goto` walks and takes off on the way where the climb is cheaper |
 | `landed (out of rockets) at ...`, then `fly: walking the rest (no rockets left and nothing to craft them from: ...)` | it walks on by itself; give it rockets, or paper and gunpowder, and the walk flies again |
 | `fly: no glide down to <goal>: ...` | no safe glide down: give it rockets or bring it down another way |
 | `goto: unreachable (no takeoff here (a roof 3 up) or from any floor the walk reaches (...); the walk: ...)` | shut in: open a way out (a door, a ladder to a roof with an edge) |

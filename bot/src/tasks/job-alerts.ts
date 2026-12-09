@@ -245,7 +245,8 @@ export class JobEnds {
     if (!res) return;
     const { r } = res;
     const ms = (job.idleSince ?? now) - job.t0;
-    if (r.state === 'cancelled') return;
+    // (Track FR6: a step its trip went on after, a walk out's leg, notifies nobody: the trip says its own end)
+    if (r.state === 'cancelled' || r.onward === true) return;
     const since = (res.at ?? job.idleSince ?? now) - 1000;
     // a multi-step job with no process of its own: its end line is said by it, in a command this does not know
     const scopes = job.scopes.size > 0 ? job.scopes : undefined;

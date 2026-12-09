@@ -282,6 +282,24 @@ nearest first, as before). The case: from under a canopy the first leg reached t
 of 4 blocks in 22 s, each a full set of takeoff sims, before the ninth took off. Unit test: `fly-fr4.test.ts` "W10";
 the moves are not measured on a world (no e2e of the canopy).
 
+### Bounded legs and a cause that walking out does not change
+
+Track FR6. The walk out's log line says the spacing its legs really use (sites.ts `legSpacingSaid`: `a takeoff try at
+an open-sky cell 4 to 32 blocks on, the nearest first under a roof, from 16 on under open sky`; it said `every 32
+blocks` while the legs were 5 to 20). Each leg is bounded: a leg to an open-sky cell walks at most
+`WALK_OUT_WAY` (3) times `flyRetryBlocks` of path, at least `WALK_OUT_WAY_MIN` (24) blocks; a leg with no open-sky cell
+known ahead goes to a point on the line at about the body's height within `WALK_OUT_NEAR_R` (6), not to any height
+there (a plain `xz` leg from a hilltop walked 307 blocks down into a cave at y 14). Only the way out of a cave
+(`exit`, the nearest open sky by walking) is as long as it is. A leg that ends unwalked (no way, its bound) is not
+planned again: the trip walks the rest, watched, and the leg's walk says no end line of its own (tasks/job-alerts.ts:
+a step its trip went on after, `onward`, notifies nobody; it left `job goto failed` and `goto: failed: no way there was
+found` in chat).
+
+A takeoff refused for a cause a few blocks on does not change, the climb into terrain not loaded yet or too few rockets
+for the climb ("The jump takeoff simulated"), is said once with its cause and walked once towards the goal, the
+takeoff asked again on the way every `flyRecheckBlocks` and not near a refused one (`walkOnce`, `watchWalk`), instead
+of a walk out in legs with 2 to 4 s of simulations each (14 legs in 88 s on 2 rockets).
+
 ### Foliage
 
 The emergency / `roof` landing ground (`groundAt`) never takes a column whose top is leaves, azalea or vines. It takes
@@ -375,6 +393,17 @@ climb needs **no steering** at all. A heading that clears only by steering aroun
 When every heading meets a solid (and no vertical or route takeoff clears), the reply is `fly: no clear climb from here
 (the simulated climb meets a solid on every heading: trees, a wall, none straight up and no route out); walk outside
 first`, and goto / come walk out as before.
+
+A climb into terrain the live model has not loaded (cache-only or unknown columns) is no solid met (Track FR6): each
+refused heading is counted by its cause (glide.ts `climbCause`: a hit in the loaded world or water is `solid`, a hit
+only in unloaded terrain `unloaded`, a glide down short for want of a rocket `rockets`), and the refusal takes the
+commoner of `unloaded` and `rockets` when it is at least as common as `solid` (`takeoffCause`). Before refusing for
+`unloaded` the takeoff waits for the chunks round the body (`liveRound`, at most `LIVE_WAIT_MS`) and simulates the
+headings once more when some were missing. The lines: `fly: no takeoff from here: the climb would go into terrain not
+loaded yet (11 of 12 headings)` and `fly: no takeoff from here: too few rockets for the climb (2 at hand: it comes down
+short on 3 of 3 headings)`, with no `walk outside first` (walking out does not change either: "Bounded legs and a cause
+that walking out does not change"). On the Realm 11 of 12 headings on 2 rockets said `the climbing turn enters terrain
+not loaded` and the reply blamed a solid on every heading.
 
 ### Vertical takeoff (straight up)
 
@@ -1503,8 +1532,9 @@ Every flight setting (`bot/src/config/settings.ts`, the flight group of `!help`)
 
 `flight` (auto, priority 101) wants control from the takeoff until the body stands: flee (100), defend, the night
 retreat and every command wait for the landing. `fly` (user, 40) does the ground work and is cancelled and resumed like
-any command; `!stop` stops it (the flight still lands; the chestplate then stays off), `!fly stop` and `!land` land and
-let the trip finish. `!come` and `!goto` wrap `pve.come` / `pve.walk`: a flight to the target block (half 1 for a
+any command; `!stop` stops it and the whole trip (the flight still lands, then the chestplate goes back on: tasks/process/fly.ts
+`chestBack`, unless a newer flight wears the elytra; decision 0012 "a stop stops the whole trip"), `!fly stop` the
+same; `!land` lands and lets the trip finish. `!come` and `!goto` wrap `pve.come` / `pve.walk`: a flight to the target block (half 1 for a
 block, 2 for a player or home) or to the nearest landable cell near it, then the walk for the rest; under a roof the
 walk comes first ("Takeoff and roofs"). The trips home are the FlyProcess named `home` ("The trips home fly too").
 

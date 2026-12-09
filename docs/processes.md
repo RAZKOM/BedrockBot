@@ -115,6 +115,20 @@ Row: the process in control. Column: a process that starts wanting control.
 | `!status` | the status line (with `behaviour ...`) and a second line with the stack: `processes: [active] walking to 10 -60 3, 31 blocks of walk left, eta 6 s; [paused] gather 3/8 logs (paused, 1 tree), eta 40 s`; `[held]` while `!pause` holds them; `processes: idle`. An auto process that holds the body for another's step names that one (`Process.holdsFor`, Track FR4): the flight in the air says its trip's line (`flying to <goal>: cruise, N blocks left, N rockets`) and who asked for it, not `in the air ... (by itself)`, and the trip is not listed again as next |
 | `!gather N [x y z]` / `!gather stop` / `!gather` | gather N logs (into the chest at x y z, else the `--chest`, else keep them) as a user process |
 
+**A stop stops the whole trip** (decision 0012, Track FR6). A trip that flies (`!fly`, a `!goto` or `!come` that flies,
+the trips home) is a chain of steps: the takeoff decision, a walk to a takeoff site or out to open sky in legs, the
+flight (a part of the way the elytra covers too), a corridor's legs, the walk after it. Between two steps no process
+holds the body (the trip owns it: `ProcessManager.own`), so the chain runs inside a trip (`chat/trip-stop.ts`): every
+step asks whether its trip was stopped before it starts, and the walks it adds and the trip's hold on the body are the
+trip's. `!stop` (chat, Discord, the panel), `!fly stop` and the test harness all use the one stop (`TripStops.stop`):
+the trips are marked stopped, their walks end, the hold is released, the flight lands and a corridor trip ends.
+`!fly stop` ends only the trips that may fly (a `!fly`, the trip home, a `!goto` or `!come` that decided a flight, a
+walk to a takeoff site or out to open sky); a plain walk to a block (a short `!goto`, a build's walk) goes on. With no
+process running at that moment the reply names the trip and its step: `stopped the trip to home (walking out to open
+sky to take off)`, `fly: stopped the trip to home (walking to the takeoff site 12 70 40)`. A walk that ended
+`interrupted` is never a corridor leg's end, however near it stood. A flight stopped once the elytra was on puts the
+chestplate back when the body stands (tasks/process/fly.ts `chestBack`), unless a newer flight wears the elytra.
+
 **A command taken over by something else says so.** When control moves from one process to another, the one losing it
 cancels its own work before the new one starts (`ProcessManager.onHandover`: the home trip and the stash step cancel
 there, not in `onControl`, which runs after the new start), and closing a chest window stops no other skill
