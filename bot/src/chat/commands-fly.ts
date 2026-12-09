@@ -11,11 +11,11 @@
 import type { Vec3 } from '../connection/types.ts';
 import { FlightController, skyQuery } from '../skills/fly/controller.ts';
 import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, routeTakeoffOptions, smallPlatform, verticalTakeoff, type Ledge, type SimDeps } from '../skills/fly/glide.ts';
-import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, SupplyWatch } from '../skills/fly/kit.ts';
+import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, SupplyWatch, PRICE_SAID_FROM, tripPriceLine } from '../skills/fly/kit.ts';
 import { BURN_PLAIN, burnSaid, kitBurnOf, openBurnOf, wholeGain, type BurnRange } from '../skills/fly/burn.ts';
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
-import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, flightSeconds, hdist, landingRim, takeoffSky, walkMinutes, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
+import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, flightSeconds, hdist, landingRim, LONG_BURN_PER, takeoffSky, walkMinutes, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
 import { cruiseOver, isTripCoverLine, tripCover, tripCoverLine } from '../skills/fly/wear.ts'; // cruiseOver
 import { perched, standsOn } from '../skills/fly/ground.ts';
 import { pathBlocks, probeOpenSky, probePath } from '../skills/home/reach.ts'; // the walk from a landing cell to the goal
@@ -710,6 +710,46 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    */
   const flightEstimate = (distance: number): number => estimateRockets(distance, Math.min(d.settings.get('flyMaxClimb'), distance / 10 + 12));
   const flightNeed = (distance: number): number => rocketNeed(flightEstimate(distance));
+  /**
+   * Track FR1, docs/dev/flight-kit.md "Long trips with no box": the rockets a flight of `distance` blocks is likely to
+   * burn with the rockets at hand: crafted ones (a longer burn) climb further (plan.ts LONG_BURN_PER). What the first line
+   * of a long flight says; the need a flight goes on (flightNeed) stays the plain rocket's, twice over.
+   */
+  const priceRockets = (distance: number): number => estimateRockets(distance, Math.min(d.settings.get('flyMaxClimb'), distance / 10 + 12), kitBurn() ? LONG_BURN_PER : undefined);
+  /** a flight's first line with its price (`about 9 rockets of the 45 at hand and 119 of the elytra's uses`) from PRICE_SAID_FROM blocks on. */
+  const priced = (line: string, distance: number, crafted = 0): string => {
+    if (distance < PRICE_SAID_FROM) return line;
+    const part = tripPriceLine(priceRockets(distance), rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0), flightSeconds(distance), crafted);
+    return line.endsWith(')') ? `${line.slice(0, -1)}; ${part})` : `${line}; ${part}`;
+  };
+  /**
+   * Track FR1: rockets crafted where the bot stands from the paper and gunpowder it carries, for a flight of `distance`
+   * blocks whose rockets at hand are under its need (the rockets' trip stock: RocketsController.craftFor, up to the need
+   * or fireworksKeep); the rockets crafted (0: enough already, nothing to craft from, no crafter).
+   */
+  const craftHere = async (distance: number, alive: () => boolean): Promise<number> => {
+    const stock = pve.tripStocks?.find((s) => s.name === 'rockets'); // (a test's fake controller may have none)
+    if (!stock?.craftFor) return 0;
+    const need = flightNeed(distance);
+    if (rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0) >= need) return 0;
+    try {
+      return await stock.craftFor(need, alive);
+    } catch (e) {
+      log.warn(`fly: crafting rockets for the flight: ${e instanceof Error ? e.message : String(e)}`);
+      return 0;
+    }
+  };
+  /**
+   * Track FR1: what a trip says after its flight came down out of rockets, in a line after flyEndLine's `landed (out of
+   * rockets) at ...` (one line would pass the chat's limit with a long goal name): rockets `crafted` from what it carries
+   * and it goes on (a flight again where they cover the rest), the rest walked when it is short, or walked saying what
+   * would help.
+   */
+  const outOfRocketsLine = (crafted: number, rest: number): string => {
+    if (crafted > 0) return `fly: crafted ${crafted} rockets from the paper and gunpowder I carry; going on`;
+    if (rest <= d.settings.get('flyMin')) return 'fly: walking the rest';
+    return 'fly: walking the rest (no rockets left and nothing to craft them from: give me rockets, or paper and gunpowder)';
+  };
   /** kitWhy's first half: kit.ts kitReady (an elytra that may fly, a rocket at all). */
   const elytraWhy = (k: ReturnType<typeof readKit>, boxed: number): string | undefined => {
     const ready = kitReady(k, d.settings.get('toolWearLimit'), boxed);
@@ -1458,7 +1498,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // asked for more once (SupplyWatch: once a count)
     if (!o.quiet && k.boxRockets === 0 && k.rockets < d.settings.get('fireworksMin')) for (const line of supply.check(k, d.settings.get('fireworksMin'), d.settings.get('toolWearLimit'))) d.chat.say(line);
     Object.assign(f.target, tk);
-    return { kind: 'fly', ...f };
+    // Track FR1: a long flight says what it will cost (the rockets and the elytra's uses)
+    return { kind: 'fly', ...f, line: priced(f.line, distance) };
   };
   /** the reply line of a flight and, for a landing on unconfirmed dry ground, the line saying so. */
   const sayFlight = (f: { line: string; said?: string | undefined }): void => {
@@ -1473,6 +1514,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // (tasks/process/fly.ts walksOnAfter: the same ends make the flight one step of the trip, which notifies nobody)
     if (r.ok || walksOnAfter(r.reason)) return walk();
     if (r.reason === 'interrupted' || r.reason === 'replaced') return Promise.resolve({ ok: false, reason: 'interrupted' });
+    // Track FR1: out of rockets in the air, down on safe ground short of the goal: the trip used to end there, far from
+    // anything. Rockets are crafted here from what is carried and the walk goes on, flying again where they cover the
+    // rest (the walk's re-check); with nothing to craft from it walks the rest, saying so
+    if (r.reason === 'no_rockets') return outOfRockets(r, walk);
     // the elytra did not cover the trip after all (the count with the elytra on the back), or the flight came down
     // on the worn landing short of its goal: the body stands on safe ground and the trip goes on on foot, said once
     if (isTripCoverLine(r.reason) || r.reason === 'elytra_worn') {
@@ -1480,6 +1525,19 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       return walk();
     }
     return Promise.resolve({ ok: false, reason: flyEndLine(r) });
+  };
+  /** Track FR1: afterFlight's `no_rockets`: rockets crafted here when the rest is a flight's way, the line, the walk. */
+  const outOfRockets = async (r: FlyOutcome, walk: () => Promise<SkillResult>): Promise<SkillResult> => {
+    const here = position();
+    const g = r.target.goal;
+    const rest = here ? hdist(here, g ? { x: g.x + 0.5, z: g.z + 0.5 } : r.target) : r.distance;
+    const crafted = rest > d.settings.get('flyMin') ? await craftHere(rest, () => true) : 0;
+    const end = flyEndLine(r);
+    const line = outOfRocketsLine(crafted, rest);
+    log.info(`fly: ${end}; ${line.slice('fly: '.length)}`);
+    d.chat.say(end);
+    d.chat.say(line);
+    return walk();
   };
   /**
    * A new trip (`!goto`, `!come`, `!fly`) while a flight is in the air: the flight takes the new goal there
@@ -2468,6 +2526,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   /** the `!fly` runs whose spare elytra pass was made, and what their refusal adds (the run after the pass). */
   const spareAsked = new WeakSet<object>();
   const spareTails = new WeakMap<object, string>();
+  /** Track FR1: the `!fly` commands that crafted rockets before their takeoff (once a command), and how many. */
+  const rocketsCrafted = new WeakMap<object, number>();
   /** the flights a `!fly` started (its chain says the end line; `!fly stop` supersedes that chain and says it instead). */
   const flyOwned = new WeakSet<FlyProcess>();
   const flyDef: Parameters<typeof d.chat.register>[0] = {
@@ -2563,7 +2623,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           }
           flyOwned.add(p);
           const r = await p.result;
-          const landed = r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing';
+          // (Track FR1: down out of rockets is a landing too: it was said as `roof` before, and walked)
+          const landed = r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'no_rockets';
           if (!p.retargeted && landed) {
             void flyDef.run(ctx);
             return;
@@ -2597,6 +2658,28 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         return;
       }
       const spareTail = spareTails.get(ctx) ?? ask.line ?? '';
+      // Track FR1: rockets at hand under the flight's need (flightNeed) and the paper and gunpowder for more carried: they
+      // are crafted here first, then the command runs again (once). Before, `!fly` took off on what it had and came down
+      // out of rockets far from anything (bds-fly2: 4 rockets and 22 of each carried, 3 000 blocks, down 1 400 short)
+      const at0 = position();
+      if (at0 && !rocketsCrafted.has(ctx) && kitReady(readKit(inv, memory()), d.settings.get('toolWearLimit'), Infinity).ok) {
+        const dist0 = hdist(at0, { x: t.goal.x + 0.5, z: t.goal.z + 0.5 });
+        if (rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0) < flightNeed(dist0) && pve.tripStocks?.some((s) => s.name === 'rockets' && s.craftFor !== undefined) === true) {
+          rocketsCrafted.set(ctx, 0);
+          const mine = flyGen;
+          void craftHere(dist0, () => flyGen === mine).then(
+            (n) => {
+              rocketsCrafted.set(ctx, n);
+              if (flyGen === mine) void flyDef.run(ctx);
+            },
+            () => {
+              if (flyGen === mine) void flyDef.run(ctx);
+            },
+          );
+          return;
+        }
+      }
+      const crafted = rocketsCrafted.get(ctx) ?? 0;
       const k = readKit(inv, memory());
       const ready = kitReady(k, d.settings.get('toolWearLimit'), supplyOf(d.task)?.carried(ROCKET) ?? 0);
       if (!ready.ok) {
@@ -2696,7 +2779,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const p = start(f.target);
         flyOwned.add(p);
         const walking = f.target.cell && f.target.cell.kind !== 'goal' ? `, then walking ${Math.round(hdist(f.target, goalTarget))} blocks` : '';
-        reply(`flying to ${t.label} (${Math.round(distance)} blocks, about ${flightSeconds(distance)} s${walking}; ${kitLine(k)})`, 'normal');
+        // Track FR1: a long flight says what it will cost; one on fewer rockets than its need (nothing to craft them from)
+        // says, in a line of its own (one line would pass the chat's limit), that it may come down short and walk the rest
+        const k1 = readKit(inv, memory());
+        const have = rocketsAtHand(k1, supplyOf(d.task)?.carried(ROCKET) ?? 0);
+        reply(priced(`flying to ${t.label} (${Math.round(distance)} blocks, about ${flightSeconds(distance)} s${walking}; ${kitLine(k1)}${crafted > 0 && distance < PRICE_SAID_FROM ? `; crafted ${crafted} rockets from the paper and gunpowder I carry` : ''})`, distance, crafted), 'normal');
+        if (have < flightNeed(distance)) reply(`fly: ${plural(have, 'rocket')} at hand and the flight needs about ${flightNeed(distance)}: if they run out I come down and walk the rest`, 'normal');
         if (f.said) reply(f.said);
         const r = await retryShort(await p.result, from, t.goal, t.label, t.half);
         if (r.reason === 'interrupted' || r.reason === 'replaced') return;
@@ -2710,6 +2798,18 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         // (and after a learned entry that stood, however the flight was then called: the body is beside the goal)
         // (and after the worn landing short of the goal: the body stands on safe ground)
         const walkable = r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'elytra_worn' || r.report?.entry?.end === 'landed';
+        // Track FR1: out of rockets, down short of the goal: rockets crafted here from what is carried and the rest is the
+        // flying walk (it flies again when they cover the rest), else walked; the command used to end there
+        if (r.reason === 'no_rockets' && live() && !t.player) {
+          const here = position();
+          const left = here ? hdist(here, goalTarget) : distance;
+          const made = left > d.settings.get('flyMin') ? await craftHere(left, live) : 0;
+          reply(outOfRocketsLine(made, left), 'quiet');
+          const w = left > d.settings.get('flyMin') ? await pve.walk({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`) : await rest();
+          if (w.ok) reply(`walked to ${t.label}`, 'normal');
+          else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
+          return;
+        }
         if (!walkable || !live()) return;
         const w = t.player ? await come0(t.player) : await rest(r.report?.entry?.end === 'landed');
         if (said) return;

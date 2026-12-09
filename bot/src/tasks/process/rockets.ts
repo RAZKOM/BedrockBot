@@ -404,7 +404,9 @@ export class RocketsController {
   /**
    * The rockets a trip to `to` should start with: 0 when it will not fly (`autoFly` off, no elytra that may fly, not
    * farther than `flyMin`, `fireworksKeep` 0); else the flight's need there and back (never under `fireworksMin`), at most
-   * `fireworksKeep`. An unknown goal: `fireworksMin`.
+   * `fireworksKeep` unless the flight itself wants more (Track FR1: a trip whose flight wants more than `fireworksKeep`,
+   * a long one on an Unbreaking elytra, used to be readied to `fireworksKeep` and then walked). An unknown goal:
+   * `fireworksMin`.
    */
   tripNeed(to: Vec3 | undefined): number {
     const d = this.d;
@@ -415,7 +417,10 @@ export class RocketsController {
     const me = d.position();
     const dist = Math.hypot(to.x - me.x, to.z - me.z);
     if (dist < d.settings.get('flyMin')) return 0;
-    return Math.min(keep, tripRocketNeed(d.estimate(dist), min));
+    const need = tripRocketNeed(d.estimate(dist), min);
+    // (the flight's own need, kit.ts rocketNeed: twice the estimate, the same number without fireworksMin's floor)
+    const flight = Math.max(1, Math.ceil(2 * Math.max(0, d.estimate(dist))));
+    return flight > keep ? flight : Math.min(keep, need);
   }
 
   /** Before a long trip: fewer rockets than its need and the materials carried for at least one craft. */
@@ -425,11 +430,29 @@ export class RocketsController {
     return planRockets(this.d.source.input(this.keep()), { home: false }).crafts > 0;
   }
 
-  /** The trip readiness's pass: what is carried only, up to fireworksKeep, the rockets left loose for the flight. */
-  async tripRun(alive: () => boolean): Promise<RocketReport> {
+  /** The trip readiness's pass: what is carried only, up to fireworksKeep (or the trip's need to `to` when that is more), the rockets left loose for the flight. */
+  async tripRun(alive: () => boolean, to?: Vec3): Promise<RocketReport> {
     this.tripRuns++;
-    const r = await new RocketJob({ keep: this.keep(), home: false, stow: false }).run(this.d, () => !alive());
+    const r = await new RocketJob({ keep: Math.max(this.keep(), this.tripNeed(to)), home: false, stow: false }).run(this.d, () => !alive());
     this.log.info(`trip: ${rocketsReply(r)}`);
+    return r;
+  }
+
+  /**
+   * Track FR1, docs/dev/flight-kit.md "Long trips with no box": rockets crafted where the bot stands from what it
+   * carries (loose and in the carried boxes; never the chests at home, no box round after), up to a flight's `need` or
+   * `fireworksKeep`, whichever is more: `!fly` short of its need before the takeoff (the trip readiness does it for the
+   * automatic trips), and a trip whose flight came down out of rockets. Undefined when nothing is crafted: enough at
+   * hand, `fireworksKeep` 0 (the stock rule off), or nothing to craft from.
+   */
+  async craftFor(need: number, alive: () => boolean): Promise<RocketReport | undefined> {
+    const keep = this.keep();
+    if (keep <= 0 || this.d.source.counts().total >= need) return undefined;
+    const want = Math.max(keep, need);
+    if (planRockets(this.d.source.input(want), { home: false }).crafts <= 0) return undefined;
+    this.tripRuns++;
+    const r = await new RocketJob({ keep: want, home: false, stow: false }).run(this.d, () => !alive());
+    this.log.info(`fly: ${rocketsReply(r)}`);
     return r;
   }
 

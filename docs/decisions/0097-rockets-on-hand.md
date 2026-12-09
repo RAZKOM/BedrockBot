@@ -88,3 +88,21 @@ without the harness's earlier "use once on the ground"): the model read flight d
 straight after the craft, the first rocket fired at tick 10 in 3 of 3 flights (no `fired nothing`), all 3 landed within
 0.11 of their cell with no damage (1 or 2 rockets, 380 to 651 ticks). Again on the final code: 3 of 3 landed 0.02 to
 0.07 off their cell, no damage, 1, 2 and 1 rockets, 385 to 634 ticks, no `fired nothing`.
+
+## Addendum: Track FR1 (2026-12-09), long trips with no box
+
+Measured on a flat test server with crafted rockets and no fireworks box (rules and numbers:
+[../dev/flight-kit.md](../dev/flight-kit.md) "Long trips with no box"): `!fly` took off on whatever it had and came
+down out of rockets far from its goal, even with the paper and gunpowder for 60 more carried; a trip whose flight
+came down out of rockets ended there; a body out of rockets before a solid was told as `a roof; walk outside first`;
+a trip whose need was over `fireworksKeep` was readied to `fireworksKeep` and walked.
+
+11. **Crafted for the trip.** The trip readiness crafts what is carried up to the flight's need when that is over
+    `fireworksKeep`; `!fly` under its need crafts first (once a command); a trip whose flight came down out of rockets
+    crafts where it stands and goes on, flying again when the rockets cover the rest, or walks saying what would help.
+    Only what is carried; never in the air, never a walk to storage.
+12. **The need is unchanged** (twice the plain model). The price said from 1 000 blocks uses the burn at hand
+    (crafted rockets: about half the plain climb's rockets), so it says what the flight will likely burn while the go /
+    no-go keeps its margin for real ground.
+13. Flying part of a trip the elytra does not cover, and a need priced with the crafted burn, are the owner's to decide;
+    both ship off (not built).

@@ -1634,7 +1634,12 @@ export class FlightBrain {
       const hit = pathAhead(b, ctl.yaw, 0, 60, obstacle);
       const h = Math.hypot(b.vel.x, b.vel.z);
       this.emergencyWithin = hit !== undefined ? Math.max(6, hit * h - 2) : undefined;
-      this.o.note?.(`nothing clears the solid ahead in the ${this.phase} at ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${b.pos.z.toFixed(1)} (heading ${Math.round(ctl.yaw)}, ${h.toFixed(2)} a tick, ${hdist(b.pos, this.target).toFixed(0)} from the target${hit !== undefined ? `, the straight glide hits in ${plural(hit, 'tick')}` : ''}): landing on the ground before it (roof)`);
+      // Track FR1: with no rocket left to climb out on (the solid ahead of a body gliding down out of rockets, under
+      // open sky: bds-fly2, a !fly of 3 000 blocks on 4 rockets came down 1 340 short as `a roof; walk outside first`) the
+      // flight ends `no_rockets`, which is why it came down; the landing is the same (the ground before the solid)
+      const why: FlightEndReason = i.rockets <= 0 && b.boostTicks === 0 ? 'no_rockets' : 'roof';
+      this.o.note?.(`nothing clears the solid ahead in the ${this.phase} at ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${b.pos.z.toFixed(1)} (heading ${Math.round(ctl.yaw)}, ${h.toFixed(2)} a tick, ${hdist(b.pos, this.target).toFixed(0)} from the target${hit !== undefined ? `, the straight glide hits in ${plural(hit, 'tick')}` : ''}): landing on the ground before it (${why === 'roof' ? 'roof' : 'no rocket left to climb out on'})`);
+      this.endReason ??= why;
       this.landNow('roof', b);
     }
     return true;

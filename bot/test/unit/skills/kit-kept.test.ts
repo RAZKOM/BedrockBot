@@ -148,7 +148,7 @@ describe('Track F23: rockets by need (skills/fly/kit.ts)', () => {
     const k = readKit({ slots: [st('firework_rocket', 20), st('elytra'), ...Array.from({ length: 34 }, () => null)] });
     expect(rocketsAtHand(k)).toBe(20);
     expect(rocketsAtHand({ rockets: 3, boxRockets: 64 }, 10)).toBe(77);
-    expect(rocketsShortLine(2, 12, 1000.4)).toBe('2 rockets at hand (loose, in the boxes) and the flight of 1000 blocks needs about 12');
+    expect(rocketsShortLine(2, 12, 1000.4)).toBe('2 rockets at hand (loose, in the boxes) and the flight of 1000 blocks needs about 12: give me 10 more, or 4 paper and 4 gunpowder'); // (Track FR1: what would help)
   });
 
   it('`!fly status`\'s rocket line: no fireworks box said, what a flyMin and a 1000-block flight take', () => {

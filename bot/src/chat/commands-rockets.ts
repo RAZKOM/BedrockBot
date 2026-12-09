@@ -163,9 +163,11 @@ export function registerRocketCommands(d: CommandDeps, extra: RocketCommandExtra
   const tripStock: TripStock = {
     name: 'rockets',
     needed: (to) => controller.tripNeeded(to),
-    run: async (alive) => {
-      await controller.tripRun(alive);
+    run: async (alive, to) => {
+      await controller.tripRun(alive, to);
     },
+    // Track FR1: `!fly` short of its need, and a trip whose flight came down out of rockets (chat/commands-fly.ts craftHere)
+    craftFor: async (need, alive) => (await controller.craftFor(need, alive))?.crafted ?? 0,
   };
   pve.addTripStock(tripStock);
   const stop = task.stop.bind(task);
