@@ -106,8 +106,9 @@ describe('W12: the hold goes to the piece that needs the points most', () => {
     fight = false;
     r.hand.tick();
     await flush();
-    expect(r.hand.stats.holds).toBe(1);
-    expect(r.log.some((l) => /^mend: held the elytra for orbs \d+ ticks/.test(l))).toBe(true);
+    // (the orb never comes in this rig: a hold that mended nothing, Track XP1 W3: not counted as one)
+    expect(r.hand.stats.skipped.nothing).toBe(1);
+    expect(r.log.some((l) => /^mend: the hold of the elytra for orbs mended nothing in \d+ ticks/.test(l))).toBe(true);
   });
 });
 

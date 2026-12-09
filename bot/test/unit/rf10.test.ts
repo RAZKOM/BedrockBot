@@ -129,7 +129,7 @@ describe('Track RF10 F2: a walk home the walk to the orbs would cut is stopped f
 });
 
 describe('Track RF10 W6: a hold a hostile cut at once is no hold', () => {
-  it(`a far phantom's line ends the hold within ${HOLD_CUT_TICKS} ticks, nothing mended: not counted, not quiet; a longer one counts`, async () => {
+  it(`a far phantom's line ends the hold within ${HOLD_CUT_TICKS} ticks, nothing mended: not counted, not quiet; a longer one is a hold that mended nothing (Track XP1, W3: not counted either)`, async () => {
     const r = handRig({ pick: false, threat: (t) => (t >= 3 ? { why: 'a phantom 24 blocks off flying, with a line on me' } : undefined) });
     const res = await r.hand.catchOrbs('orbs');
     expect(res.why).toBe('hostile');
@@ -137,8 +137,10 @@ describe('Track RF10 W6: a hold a hostile cut at once is no hold', () => {
     expect(r.hand.stats.skipped.cut).toBe(1);
     expect(r.log.some((l) => /^mend: no hold of the elytra for orbs \(ended: a hostile \(a phantom 24 blocks off flying, with a line on me\) after \d ticks\)$/.test(l))).toBe(true);
     const long = handRig({ pick: false, threat: (t) => (t >= 15 ? { why: 'a zombie 9 blocks off with a clear way to me (10 path blocks)' } : undefined) });
-    await long.hand.catchOrbs('orbs');
-    expect(long.hand.stats.holds).toBe(1);
+    const longRes = await long.hand.catchOrbs('orbs');
+    expect(long.hand.stats.holds).toBe(0);
+    expect(long.hand.stats.skipped.nothing).toBe(1);
+    expect(longRes.why).toBe('hostile');
   });
 });
 

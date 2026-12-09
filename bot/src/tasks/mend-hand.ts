@@ -57,6 +57,11 @@ export const ORB_THROW_R = 2.5;
 /** A hold the hand was taken from within this many ticks never held (a fight starting): it is not counted as one. */
 export const HOLD_TAKEN_TICKS = 2;
 /**
+ * Track XP1: a hold whose selection a server packet moved (no select of the client's own: the equipment packet of a
+ * fishing rod's wear after its reel crosses the hold's select) selects the piece again, this many times at most.
+ */
+export const HOLD_RESELECT = 3;
+/**
  * Track RF10 (W6): a hold a hostile ended within this many ticks that mended nothing is no hold either (a phantom 24 to
  * 31 blocks off ended live holds after 2 and 3 ticks; each was counted as a hold that mended nothing).
  */
@@ -127,7 +132,11 @@ export interface HoldResult {
   piece?: string;
   before?: number;
   after?: number;
-  /** Why no hold: off, none (no damaged Mending piece only carried), hostile, busy, swap failed. */
+  /**
+   * Why no hold: off, none (no damaged Mending piece only carried), hostile, busy, swap failed; Track XP1 (round 10, W3),
+   * a hold that mended nothing: `taken` (the hand was taken), `hostile`, `gone` (the orbs went elsewhere: the bar, another
+   * player), `unreached` (they still lay near when its time ran out: orbs that do not come).
+   */
   why?: string;
 }
 
@@ -384,6 +393,8 @@ export class MendHand {
     let value: T | undefined;
     try {
       if (prev !== prep.hot) this.d.select(prep.hot);
+      let mine = inv.selects;
+      let reselects = 0;
       await this.d.waitTicks(1);
       if (act) value = await act();
       let clear = 0;
@@ -397,14 +408,22 @@ export class MendHand {
           this.refusal = `hold ended: ${threat.why}`;
           break;
         }
+        if (inv.selected !== prep.hot && mine !== undefined && inv.selects === mine && reselects < HOLD_RESELECT) {
+          // the server's packet moved the model's selection, no skill took the hand: the piece again
+          reselects++;
+          this.d.select(prep.hot);
+          mine = inv.selects;
+          continue;
+        }
         if (inv.selected !== prep.hot) {
           ended = `the hand was taken (hotbar slot ${inv.selected}: ${inv.slots[inv.selected]?.name ?? 'empty'})`; // a skill took the hand
           takenAtOnce = t < HOLD_TAKEN_TICKS;
           break;
         }
         // orbs that lie where they fell (a kill's, an ore's, a furnace's behind its block): one short walk to the nearest
-        // (the hold goes on meanwhile); not during a furnace take, whose window is open, nor on the walk to a fight's drops (it goes there)
-        if (why !== 'furnace' && why !== 'drops' && !walked && t >= ORB_WALK_AFTER && this.d.walkTo) {
+        // (the hold goes on meanwhile); not during a furnace take, whose window is open, nor on the walk to a fight's drops (it goes there),
+        // nor at a fishing bank (the catch's orbs come to the body; a step there can be into the water)
+        if (why !== 'furnace' && why !== 'drops' && why !== 'fish' && !walked && t >= ORB_WALK_AFTER && this.d.walkTo) {
           const o = nearestOrb(this.d.entities(), this.d.position());
           const block = o && o.d > ORB_PICKED ? this.walkBlock(o.p) : undefined;
           // (a probe still running: asked again for up to SETTLE_TICKS, then the walk is refused)
@@ -451,10 +470,20 @@ export class MendHand {
       this.log.info(`mend: no hold of the ${prep.piece.name} for ${why} (ended: ${ended} after ${ticks} ticks)`);
       return { hold: { why: 'hostile' }, ...(act ? { value: value as T } : {}) };
     }
-    this.stats.holds++;
-    if (after > left0) this.stats.uses[why] = (this.stats.uses[why] ?? 0) + (after - left0);
     const worn = this.wornUses();
     const wornGain = [...worn].filter(([k, v]) => v > (worn0.get(k) ?? v)).map(([k, v]) => `${k.replace(/#.*$/, '')} +${v - worn0.get(k)!}`);
+    if (after <= left0 && wornGain.length === 0) {
+      // Track XP1 (round 10, W3): a hold that mended nothing (19 to 53 ticks with orbs near, 1308 -> 1308; 21 ticks and the
+      // hand taken) was counted as a hold and quieted the watcher for the orbs it left. Not a hold; the watcher stays
+      // quiet for those orbs only when they still lie near at the time limit (orbs that do not come), so a hand taken
+      // or a hostile lets the next hold take them once it is free
+      const cause = ended.startsWith('a hostile') ? 'hostile' : ended.startsWith('the hand was taken') ? 'taken' : ended === 'the time limit' && orbsNear(this.d.entities(), this.d.position()) > 0 ? 'unreached' : 'gone';
+      this.stats.skipped.nothing = (this.stats.skipped.nothing ?? 0) + 1;
+      this.log.info(`mend: the hold of the ${prep.piece.name} for ${why} mended nothing in ${ticks} ticks (orbs near: ${seen}; ended: ${ended}): not counted`);
+      return { hold: { piece: prep.piece.name, before: left0, after, why: cause }, ...(act ? { value: value as T } : {}) };
+    }
+    this.stats.holds++;
+    if (after > left0) this.stats.uses[why] = (this.stats.uses[why] ?? 0) + (after - left0);
     this.log.info(`mend: held the ${prep.piece.name} for ${why} ${ticks} ticks (orbs near: ${seen}; ended: ${ended}): ${left0} -> ${after}/${prep.piece.max}${wornGain.length ? `; worn: ${wornGain.join(', ')}` : ''}`);
     return { hold: { piece: prep.piece.name, before: left0, after, ...(ended.startsWith('a hostile') ? { why: 'hostile' } : {}) }, ...(act ? { value: value as T } : {}) };
   }
@@ -595,8 +624,9 @@ export class MendHand {
     }
     void this.catchOrbs(drops ? 'drops' : 'orbs')
       .then((r) => {
-        // (orbs that did not come: quiet; a hold a hostile ended or never let start is tried again once it is gone)
-        if (r.why !== 'hostile' && r.why !== 'taken' && (r.after === undefined || r.after === r.before)) {
+        // (orbs that did not come: quiet; a hold a hostile ended or never let start, or whose hand was taken, is tried again
+        // once it is free; Track XP1 (round 10, W3): one that mended nothing quiets only for orbs still near at its time limit)
+        if (r.why === 'unreached' || (r.piece === undefined && r.why !== 'hostile' && r.why !== 'taken')) {
           this.quietUntil = this.ticks + WATCH_QUIET_TICKS;
           this.quietOrbs = this.orbIdsNear();
         }

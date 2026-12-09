@@ -512,6 +512,7 @@ describe('the mend chore takes a parked piece back at home before it mends', () 
     const job = {
       phase: 'starting',
       aborted: undefined,
+      planLine: () => undefined, // (Track XP1: the chore logs its planner's choice as it starts)
       run: () => {
         order.push(`run (${job.phase})`);
         return Promise.resolve({ line: 'mend: netherite_pickaxe 0 -> 2031', uses: 2031, steps: [], why: 'every Mending piece is mended' });

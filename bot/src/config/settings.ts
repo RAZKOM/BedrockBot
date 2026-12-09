@@ -128,7 +128,8 @@ export const SETTING_DEFS = {
   mendOnTheWay: { kind: 'boolean', default: true, description: 'a carried damaged Mending piece is held in the hand while experience comes (furnace takes; orbs near, no hostile)' },
   fightOrbs: { kind: 'boolean', default: true, description: 'after a fight, a damaged Mending piece is held for its orbs while the drops are picked up, and the orbs are taken before the walk home' },
   mendPost: { kind: 'boolean', default: false, description: '!mend by night with no other source: stand at home (or where the bot is with no home) while guard and the reflex kill what comes, the piece held for the orbs' },
-  autoMend: { kind: 'boolean', default: true, description: 'by day, idle at home with a Mending piece at or under 75 % of its uses: take the furnace outputs and smelt raw metal from the home chests (at most 32 items an hour)' },
+  autoMend: { kind: 'boolean', default: true, description: 'by day, idle at home with a Mending piece at or under 75 % of its uses: mend it from the fastest source near home (furnace outputs, raw metal from the home chests at most 32 items an hour, fishing with a rod); before a trip the elytra does not cover, mend it first when that beats walking' },
+  mendTrips: { kind: 'boolean', default: false, description: 'the mending by itself may also dig the ores near and fish at water farther from home (it walks and digs away from home)' }, // Track XP1 (decision 0110)
   toolWearLimit: { kind: 'number', default: 10, min: 0, max: 2000, integer: true, unit: 'uses', description: 'do not use a tool with fewer uses left (placeholder, Track S)' },
   throwawayMin: { kind: 'number', default: 16, min: 0, max: 2304, integer: true, unit: 'blocks', description: 'keep at least this many throwaway blocks (placeholder, Track S)' },
   useBoneMeal: { kind: 'boolean', default: true, description: 'farming: use bone meal on crops (placeholder, Track U)' },

@@ -11,20 +11,28 @@ import { canHarvestCarried } from '../skills/craft/table-spot.ts';
 import { fuelValue, rawFoodCounts } from '../skills/food/finder.ts';
 import { fuelItems } from '../skills/food/smelt.ts';
 import { setAfterOre } from '../skills/mine/wire.ts';
+import { isExposed } from '../skills/mine/seen.ts';
+import { elytraMax, elytraWornLimit, flightKitMemoryOf, readKit } from '../skills/fly/kit.ts';
+import { tripCover, tripReach } from '../skills/fly/wear.ts';
+import { flySeconds, walkSeconds } from '../skills/items/upkeep.ts';
+import { tripNeed, tripPlan } from '../tasks/xp-plan.ts';
+import type { TripStock } from '../tasks/process/readiness.ts';
+import { elytraControlOf } from './commands-elytra.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
-import { gearPieces, mendStatusLine } from '../skills/survival/mend.ts';
+import { gearPieces, mendStatusLine, USES_PER_XP } from '../skills/survival/mend.ts';
 import { HOLD_MAX_TICKS, MEND_THREAT, MendHand } from '../tasks/mend-hand.ts';
 import { ledgerLine, LEDGER_KEEP_MS, MendLedger, xpTotal, type LedgerState } from '../tasks/mend-ledger.ts';
 import { dropsThreat, holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
-import { isNight } from '../tasks/night.ts';
+import { DAWN, DAY_TICKS, DUSK, isNight, timeOfDay } from '../tasks/night.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
 import type { SmeltJobResult } from '../tasks/process/smelt.ts';
 import { registerGoal } from '../tasks/goals.ts';
-import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, type MendJobDeps, type PostInput, type PostResult } from '../tasks/process/mend.ts';
+import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, type MendJobDeps, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
 import { dimensionName } from '../world/dimension.ts';
-import type { Vec3 } from '../world/types.ts';
+import type { ItemStack, Vec3 } from '../world/types.ts';
 import { isChoreTime } from './commands-food.ts';
+import { plural } from './style.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts';
 import { heldBySave } from '../skills/test/guard.ts';
 import type { ChatLine } from './text.ts';
@@ -34,8 +42,10 @@ import { homeControlOf } from './commands-home.ts';
 import { smeltControlOf, smeltLine } from './commands-smelt.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { repairControlOf } from './commands-repair.ts'; // Track K9: the pieces the build's upkeep parked at home
-import { hasMending } from '../skills/survival/tools.ts';
+import { enchantLevel, hasMending, maxDurability } from '../skills/survival/tools.ts';
 import { throwSpots } from '../skills/inventory/thrown.ts';
+import { findFishSpot, Fisher, FISH_ROD, rodSlot, type FishCells, type FishSpot } from '../skills/fish/fisher.ts';
+import { classAt, worldSource } from '../skills/terrain/query.ts';
 
 /** Ores within this many blocks of the bot are a `!mend` source. */
 export const MEND_ORE_NEAR = 24;
@@ -48,6 +58,22 @@ const START_MS = 5000;
 const POLL_MS = 250;
 /** Track RF10 (W5): the guard's walk to a fight's drops is judged over this many ticks (the collect's own bound). */
 const DROPS_TICKS = 200;
+/** Track XP1: water within this many blocks of home (or of the bot with no home) is a place to fish. */
+export const MEND_FISH_NEAR = 24;
+/** Track XP1: with `mendTrips` on, water this far off is a place to fish too (out of the home's reach: `far`). */
+export const MEND_FISH_FAR = 64;
+/** Track XP1: the Lure enchantment's id (Bedrock). */
+const LURE = 24;
+/** Track XP1: a trip's mend runs this many minutes at most. */
+const MEND_TRIP_MINUTES = 15;
+/** Track XP1: a place to fish found is kept this long before it is looked for again (ms). */
+const FISH_SPOT_MS = 60_000;
+/** Track XP1: a cast that threw no hook, lost it, landed it on dry ground or had no bite this many times running: the place does not work. */
+const FISH_MISSES = 3;
+/** The body this far (blocks) off its bank cell is walked back before the next cast. */
+const FISH_STAND_OFF = 1.2;
+/** Track XP1: a rod in the chests at home is priced with this many uses (its wear is read at the chest). */
+const ROD_HOME_USES = 64;
 
 export interface MendControl {
   hand: MendHand;
@@ -196,6 +222,192 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     ledger.tick({ now: Date.now(), xp: self.level === undefined ? undefined : xpTotal(self.level, self.xpProgress ?? 0), pieces: pieces().filter((p) => p.mending), orbs, me: mobility.loop.state.pos, state: ledgerState });
   });
 
+  // ---- Track XP1: fishing for experience (skills/fish/fisher.ts) ----------------------------------------------------------
+  const cells: FishCells = (() => {
+    const src = worldSource(world);
+    return (x, y, z) => classAt(src, x, y, z);
+  })();
+  const fisher = new Fisher({ loop: mobility.loop, source: d.conn, inventory: inv, select: (slot) => void pve.hotbar.select(slot), entities: () => world.entities, cells, log });
+  /** The places found (or none) by where they were looked for and how far, kept FISH_SPOT_MS. */
+  const spotMemo = new Map<string, { at: number; spot: FishSpot | undefined }>();
+  /** A place to fish within `r` of `around` (kept FISH_SPOT_MS; a place that did not work is not offered again for an hour). */
+  const fishSpot = (around: Vec3, r: number): FishSpot | undefined => {
+    const key = `${Math.floor(around.x)},${Math.floor(around.y)},${Math.floor(around.z)},${r}`;
+    const now = Date.now();
+    const kept = spotMemo.get(key);
+    if (kept && now - kept.at < FISH_SPOT_MS) return kept.spot;
+    let spot = findFishSpot(cells, around, r);
+    if (spot && badSpots.has(`${spot.stand.x},${spot.stand.y},${spot.stand.z}`) && now < badSpots.get(`${spot.stand.x},${spot.stand.y},${spot.stand.z}`)!) spot = undefined;
+    spotMemo.set(key, { at: now, spot });
+    return spot;
+  };
+  /** Places to fish whose casts did not reach the water, until when (ms). */
+  const badSpots = new Map<string, number>();
+  const rodOk = (s: ItemStack): boolean => survivalKitOf(task)?.toolOk(s) ?? true;
+  const fishing = (): MendSourceState['fish'] => {
+    const home = task.home?.get();
+    const me = mobility.loop.state.pos;
+    const around = home ? { x: home.x + 0.5, y: home.y, z: home.z + 0.5 } : me;
+    const trips = d.settings.get('mendTrips');
+    const spot = fishSpot(around, MEND_FISH_NEAR) ?? (trips ? fishSpot(around, MEND_FISH_FAR) : undefined);
+    if (!spot) return undefined;
+    const slot = rodSlot(inv.slots, rodOk);
+    const rod = slot === undefined ? undefined : inv.slots[slot];
+    const s = supplyOf(task);
+    const homeRod = !rod && s && (homeControlOf(task)?.logistics.inReach().inReach ?? false) && s.available(FISH_ROD).home > 0;
+    if (!rod && !homeRod) return undefined;
+    const uses = rod ? Math.max(0, (maxDurability(FISH_ROD) ?? 384) - (rod.damage ?? 0) - d.settings.get('toolWearLimit')) : ROD_HOME_USES;
+    const stand = { x: spot.stand.x + 0.5, z: spot.stand.z + 0.5 };
+    const far = home ? Math.hypot(stand.x - (home.x + 0.5), stand.z - (home.z + 0.5)) > MEND_FISH_NEAR : false;
+    return { stand: spot.stand, water: spot.water, walk: Math.hypot(stand.x - me.x, stand.z - me.z), rod: rod ? 'carried' : 'home', uses, lure: rod ? enchantLevel(rod, LURE) : 0, ...(far ? { far } : {}) };
+  };
+  /** The rod into a hotbar slot that is not the job's piece's (a move into an empty one, else a swap). */
+  const rodInHand = async (): Promise<number | undefined> => {
+    const slot = rodSlot(inv.slots, rodOk);
+    if (slot === undefined || slot < 9) return slot;
+    const kit = survivalKitOf(task);
+    if (!kit) return undefined;
+    for (let i = 0; i < 9; i++) if (!inv.slots[i]) return (await kit.moveSlot(slot, i)).ok ? i : undefined;
+    for (let i = 0; i < 9; i++) {
+      const it = inv.slots[i];
+      if (i !== inv.selected && it && maxDurability(it.name) === undefined && it.name !== 'firework_rocket') return (await kit.swapSlots(i, slot)).ok ? i : undefined;
+    }
+    return undefined;
+  };
+  /** Fish a step's catches: the rod (carried, or out of the chests at home), the walk to the bank, the casts. */
+  const fish = async (step: Extract<MendStep, { kind: 'fish' }>, stop: () => boolean): Promise<{ n: number; why: string }> => {
+    const cancelled = (): boolean => stop() || (job ?? tripJob ?? chore.current)?.aborted !== undefined;
+    if (rodSlot(inv.slots, rodOk) === undefined && step.rodHome) {
+      const s = supplyOf(task);
+      if (s) await s.ensure(FISH_ROD, s.loose(FISH_ROD) + 1, { home: true, boxes: false, cancelled, pick: { accept: (st) => rodOk(st), rank: (st) => -(st.damage ?? 0) } });
+      if (cancelled()) return { n: 0, why: 'stopped' };
+    }
+    if (rodSlot(inv.slots, rodOk) === undefined) return { n: 0, why: 'no fishing rod (carried or in the chests at home)' };
+    const at = `${step.stand.x} ${step.stand.y} ${step.stand.z}`;
+    /** The body on the bank cell (a hold's walk or a push can move it off): walked back to when off it. */
+    const onStand = (): boolean => {
+      const me = mobility.loop.state.pos;
+      return Math.hypot(me.x - (step.stand.x + 0.5), me.z - (step.stand.z + 0.5)) <= FISH_STAND_OFF && Math.abs(me.y - step.stand.y) < 1;
+    };
+    const toStand = async (): Promise<string | undefined> => {
+      const walk = await mobility.skills.goto({ type: 'block', p: step.stand }, { allowBreak: false, timeoutTicks: 1200 });
+      return walk.ok ? undefined : `could not walk to the water at ${at} (${walk.reason ?? 'no way'})`;
+    };
+    const first = await toStand();
+    if (cancelled()) return { n: 0, why: 'stopped' };
+    if (first) return { n: 0, why: first };
+    let hot = await rodInHand();
+    if (hot === undefined) return { n: 0, why: 'no hotbar slot for the fishing rod' };
+    let n = 0;
+    let misses = 0;
+    let rodMiss = 0;
+    while (n < step.n && !cancelled()) {
+      if (inv.slots[hot]?.name !== FISH_ROD) {
+        // (a hold or a fight moved it, or it broke)
+        if (rodSlot(inv.slots, rodOk) === undefined) return { n, why: 'the fishing rod is worn out or gone' };
+        hot = await rodInHand();
+        if (hot === undefined) return { n, why: 'no hotbar slot for the fishing rod' };
+      }
+      const t = near();
+      if (t) return { n, why: `a hostile (${t})` };
+      if (hand.busy) {
+        await mobility.loop.waitTicks(5);
+        continue;
+      }
+      if (!onStand()) {
+        const back = await toStand();
+        if (cancelled()) break;
+        if (back) return { n, why: back };
+      }
+      const c = await fisher.cast(hot, step.water, {
+        cancelled: () => cancelled() || near() !== undefined,
+        // the piece into the hand the tick after the reel, held while the catch's orbs come
+        afterReel: async () => {
+          hand.preselect();
+          await hand.catchOrbs('fish', true);
+        },
+      });
+      if (c.bite) {
+        n++;
+        misses = 0;
+        log.debug(`fish: a bite after ${(c.ms / 1000).toFixed(1)} s (catch ${n} of ${step.n})`);
+        continue;
+      }
+      if (c.why === 'cancelled') break;
+      const hook = c.hook ? ` (the hook at ${c.hook.x.toFixed(1)} ${c.hook.y.toFixed(1)} ${c.hook.z.toFixed(1)})` : '';
+      log.info(`fish: ${c.why === 'no bite' ? `no bite in ${Math.round(c.ms / 1000)} s` : c.why} from ${at}${hook}`);
+      // (a hook a hold took in, the hand leaving the rod, says nothing of the place: no miss)
+      if (c.why === 'no hook' || c.why === 'the hook is gone' || c.why === 'not in the water' || c.why === 'no bite') {
+        misses++;
+        if (misses >= FISH_MISSES) {
+          badSpots.set(`${step.stand.x},${step.stand.y},${step.stand.z}`, Date.now() + 3_600_000);
+          spotMemo.clear();
+          return { n, why: `the casts do not reach the water from ${step.stand.x} ${step.stand.y} ${step.stand.z}` };
+        }
+      } else if (c.why === 'the rod is gone') {
+        rodMiss++;
+        if (rodMiss >= FISH_MISSES) return { n, why: 'the fishing rod could not be used' };
+        await mobility.loop.waitTicks(10);
+      }
+    }
+    return { n, why: n >= step.n ? plural(n, 'catch', 'catches') : cancelled() ? 'mended or stopped' : 'stopped' };
+  };
+  /** Seconds until the night at home (0: night now), by the server's clock; undefined: not known or not at home. */
+  const nightIn = (): number | undefined => {
+    const t = pve.timeOfDay();
+    const home = task.home?.get();
+    if (t === undefined || !home || dimensionName(world.self.dimension) !== 'overworld') return undefined;
+    const me = mobility.loop.state.pos;
+    if (Math.hypot(me.x - (home.x + 0.5), me.z - (home.z + 0.5)) > MEND_CHORE_HOME) return undefined;
+    const tod = timeOfDay(t);
+    if (tod >= DUSK && tod < DAWN) return 0;
+    return ((DUSK - tod + DAY_TICKS) % DAY_TICKS) / 20;
+  };
+  /** The trip readiness's job (Track XP1), while it runs. */
+  let tripJob: MendJob | undefined;
+  /**
+   * Track XP1: the chore's and the trip's ore step (no user command to dispatch): the nearest exposed ores of `block`
+   * near, walked to and dug one by one with the piece in the hand at each break (digPredict, afterOre), `n` at most.
+   */
+  const mineInline = async (block: string, n: number, cancelled: () => boolean): Promise<string> => {
+    const blockAt = (p: Vec3): ReturnType<typeof world.blockAt> => world.blockAt(p);
+    const area = mobility.skills.nav.breakRules().protectedArea;
+    const inBase = (p: Vec3): boolean => !!area && Math.hypot(p.x + 0.5 - area.x, p.y + 0.5 - area.y, p.z + 0.5 - area.z) <= area.r;
+    const failed = new Set<string>();
+    let got = 0;
+    let why = '';
+    while (got < n && !cancelled()) {
+      const t = near();
+      if (t) {
+        why = `a hostile (${t})`;
+        break;
+      }
+      const me = mobility.loop.state.pos;
+      const cands = world.find((b, q) => b.name === block && !inBase(q) && !failed.has(`${q.x},${q.y},${q.z}`) && isExposed(blockAt, q), { origin: me, radius: MEND_ORE_NEAR, max: 16 });
+      const at = [...cands].sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y, a.z - me.z) - Math.hypot(b.x - me.x, b.y - me.y, b.z - me.z))[0];
+      if (!at) {
+        why = `no more ${block} in sight near`;
+        break;
+      }
+      const w = await mobility.skills.goto({ type: 'getToBlock', p: at }, { timeoutTicks: 600 });
+      if (cancelled()) break;
+      if (!w.ok) {
+        failed.add(`${at.x},${at.y},${at.z}`);
+        continue;
+      }
+      const r = await mobility.skills.dig(at, { requireHarvest: true });
+      if (!r.ok) {
+        failed.add(`${at.x},${at.y},${at.z}`);
+        continue;
+      }
+      got++;
+      await hand.afterOre();
+      await mobility.skills.collect(4, 60);
+    }
+    log.info(`mend: mined ${got} ${block}${why ? ` (${why})` : ''}`);
+    return got > 0 ? `mined ${got} ${block}` : `mine: ${why || 'none mined'}`;
+  };
+
   // ---- the job ----------------------------------------------------------------------------------------------------------
   let job: MendJob | undefined;
   let stepProcess: Process | undefined;
@@ -273,6 +485,12 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     }
   };
 
+  /** Track XP1: the ore near's distance when `ore` last found it (blocks). */
+  let oreNear: number | undefined;
+  /** A damaged Mending piece set aside (not used until mended): the need is critical. */
+  const critical = (): boolean => pieces().some((p) => p.mending && p.aside);
+  /** Track XP1: the home's fuel a job may burn: a typed job all of it; the chore and the trip the coal, the wood when critical. */
+  const fuelGroups = (line: ChatLine | undefined): readonly (readonly string[])[] => (line || critical() || tripJob ? MEND_HOME_FUEL : MEND_HOME_FUEL.slice(0, 1));
   const jobDeps = (line: ChatLine | undefined): MendJobDeps => ({
     pieces,
     hand,
@@ -319,17 +537,18 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       }
       return m;
     },
-    // Track RF9 (W10): a typed job's fuel may come out of the chests at home in reach (the chore never burns the home's)
+    // Track RF9 (W10): a typed job's fuel may come out of the chests at home in reach; Track XP1: the chore's and the
+    // trip's too, the coal and charcoal only, the logs and planks when the need is critical (a piece set aside, a trip)
     homeFuel: () => {
       const s = supplyOf(task);
-      if (!s || !line || !(homeControlOf(task)?.logistics.inReach().inReach ?? false)) return 0;
-      return MEND_HOME_FUEL.reduce((a, names) => a + s.available(names).home * fuelValue(names[0]!), 0);
+      if (!s || !(homeControlOf(task)?.logistics.inReach().inReach ?? false)) return 0;
+      return fuelGroups(line).reduce((a, names) => a + s.available(names).home * fuelValue(names[0]!), 0);
     },
     withdrawFuel: async (items) => {
       const s = supplyOf(task);
       if (!s) return fuelItems(inv.slots);
-      const cancelled = (): boolean => job?.aborted !== undefined;
-      for (const names of MEND_HOME_FUEL) {
+      const cancelled = (): boolean => (line ? job : (tripJob ?? chore.current))?.aborted !== undefined;
+      for (const names of fuelGroups(line)) {
         const left = items - fuelItems(inv.slots);
         if (left <= 0 || cancelled()) break;
         if (s.available(names).home <= 0) continue;
@@ -343,7 +562,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       const s = supplyOf(task);
       if (!s) return 0;
       const before = s.loose(item);
-      const r = await s.ensure(item, before + n, { home: true, cancelled: () => (line ? job : chore.current)?.aborted !== undefined });
+      const r = await s.ensure(item, before + n, { home: true, cancelled: () => (line ? job : (tripJob ?? chore.current))?.aborted !== undefined });
       return Math.max(0, r.loose - before);
     },
     ore: () => {
@@ -353,18 +572,30 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       const kit = survivalKitOf(task);
       const tools = inv.slots.slice(0, 36).map((s) => (s && (kit?.toolOk(s) ?? true) ? s : null));
       const by = new Map<string, number>();
+      const nearest = new Map<string, number>();
       for (const p of world.find((b, q) => ORE_XP[b.name] !== undefined && !inBase(q), { origin: me, radius: MEND_ORE_NEAR, max: 64 })) {
         const name = world.blockAt(p)?.name;
-        if (name && canHarvestCarried(tools, name)) by.set(name, (by.get(name) ?? 0) + 1);
+        if (!name || !canHarvestCarried(tools, name)) continue;
+        by.set(name, (by.get(name) ?? 0) + 1);
+        const dist = Math.hypot(p.x + 0.5 - me.x, p.y + 0.5 - me.y, p.z + 0.5 - me.z);
+        nearest.set(name, Math.min(nearest.get(name) ?? Infinity, dist));
       }
       const best = [...by].sort((a, b) => b[1] * ORE_XP[b[0]]! - a[1] * ORE_XP[a[0]]!)[0];
+      oreNear = best ? nearest.get(best[0]) : undefined;
       return best ? { block: best[0], count: best[1] } : undefined;
     },
+    // Track XP1: the planner's sources and their prices
+    oreWalk: () => oreNear,
+    fishing,
+    fish,
+    nightIn,
     // the mine source walks and digs away from where the bot stands: the strict rule (no hostile within MEND_THREAT)
     oreBlocked: near,
     run: async (command, name, ms, aborted) => {
-      // the chore: a smelt run inline (its only command step)
+      // the chore: a smelt run inline; Track XP1: the ore near too (mendTrips on), dug inline
       if (!line) {
+        const mm = /^mine (\S+) (\d+)$/.exec(command);
+        if (mm) return mineInline(mm[1]!, Number(mm[2]), () => aborted() || choreCancelled());
         const s = smeltControlOf(task);
         const m = /^smelt (\S+) (\d+)$/.exec(command);
         if (!s || !m) return undefined;
@@ -418,7 +649,8 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       idle: () => !respawnClaimed(task) && !heldBySave(task, 'the mend chore') && !pve.combat.busy && !(survivalKitOf(task)?.busy ?? false),
       pieces,
       busy: () => job !== undefined,
-      job: (c) => new MendJob(jobDeps(undefined), undefined, MEND_CHORE_MINUTES, c),
+      // Track XP1: the chore chooses its source by time (tasks/xp-plan.ts): fishing, the night, the ore near (mendTrips)
+      job: (c) => new MendJob(jobDeps(undefined), undefined, MEND_CHORE_MINUTES, { ...c, plan: { trips: () => d.settings.get('mendTrips'), critical } }),
       cancel: () => {
         if (pve.mover.nav.busy) pve.mover.cancel();
         d.skills?.cancel();
@@ -448,11 +680,72 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   );
   // the standing goals (tasks/goals.ts): the chore is listed with the others in `!goals` and the panel's Settings.
   registerGoal(task, { id: 'mend', label: 'mending', setting: 'autoMend', process: chore.name, target: () => `a Mending piece at or under ${Math.round(MEND_CHORE_SHARE * 100)} % of its uses; at most ${MEND_CHORE_ITEMS_HOUR} items an hour` });
-  /** The chore's pass is over or pre-empted (its inline smelt stops). */
+  /** The chore's pass (or the trip readiness's job) is over or pre-empted (its inline smelt stops). */
   const choreCancelled = (): boolean => {
-    const j = chore.current;
+    const j = tripJob ?? chore.current;
     return !j || j.aborted !== undefined;
   };
+
+  // ---- Track XP1: the trip readiness (tasks/pve.ts tripStocks): mend the elytra's shortfall before a trip, when faster ----
+  let tripPlanned: { distance: number; until: number; points: number; line: string; minutes: number } | undefined;
+  let tripSaid: string | undefined;
+  /** The plan for a trip to `to`: walking it, or mending the elytra's shortfall first and flying (tasks/xp-plan.ts tripPlan). */
+  const planTrip = (to: Vec3 | undefined): typeof tripPlanned => {
+    if (!to || !d.settings.get('autoMend') || !d.settings.get('autoFly')) return undefined;
+    const at = mobility.loop.state.pos;
+    const distance = Math.hypot(to.x - at.x, to.z - at.z);
+    if (distance <= d.settings.get('flyMin')) return undefined;
+    // a better elytra carried goes on first (the elytra's own step, Track K4): no mend for this one
+    if (elytraControlOf(task)?.tripNeeded(distance) ?? false) return undefined;
+    const k = readKit(inv, flightKitMemoryOf(task));
+    if (!k.elytraWorn && k.elytraSlot < 0) return undefined;
+    const limit = elytraWornLimit(d.settings.get('toolWearLimit'), k);
+    const cover = tripCover(k.elytraLeft, limit, distance, {}, k.elytraUnbreaking ?? 0);
+    if (cover.ok) return undefined;
+    const need = tripNeed({ left: cover.left, max: elytraMax(), limit, mending: k.elytraMending === true, need: cover.need, never: cover.never });
+    if (!need) return undefined;
+    const probe = new MendJob(jobDeps(undefined), 'elytra', MEND_TRIP_MINUTES, { cap: () => MEND_SMELT_MAX, spent: () => undefined, plan: { trips: () => d.settings.get('mendTrips'), critical: () => true }, until: cover.left + (need.points * USES_PER_XP) });
+    const best = probe.bestOffer(need.points);
+    const coverBlocks = Math.max(0, tripReach(Math.max(0, cover.left - limit), k.elytraUnbreaking ?? 0));
+    const plan = tripPlan({ distance, cover: Math.min(distance, coverBlocks), need, best, walkS: walkSeconds, flyS: flySeconds });
+    const said = `trip: the elytra is short by ${need.points} points for ${Math.round(distance)} blocks: ${plan.line}`;
+    if (said !== tripSaid) log.info(said); // (the readiness asks twice: once for any step, once for this one)
+    tripSaid = said;
+    if (plan.take !== 'mend') return undefined;
+    const minutes = Math.min(MEND_TRIP_MINUTES, Math.max(1, Math.ceil(((plan.mendS ?? 60) * 1.5) / 60)));
+    return { distance, until: cover.left + need.points * USES_PER_XP, points: need.points, line: plan.line, minutes };
+  };
+  const tripStock: TripStock = {
+    name: 'mend',
+    needed: (to) => {
+      tripPlanned = planTrip(to);
+      return tripPlanned !== undefined;
+    },
+    run: async (alive) => {
+      const t = tripPlanned;
+      tripPlanned = undefined;
+      if (!t || job || tripJob) return;
+      const j = new MendJob(jobDeps(undefined), 'elytra', t.minutes, { cap: () => MEND_SMELT_MAX, spent: () => undefined, plan: { trips: () => d.settings.get('mendTrips'), critical: () => true }, until: t.until });
+      // (the readiness runs in the trip's own process: the chore is already pre-empted)
+      tripJob = j;
+      try {
+        const r = j.run();
+        let done = false;
+        void r.finally(() => {
+          done = true;
+        });
+        while (!done) {
+          if (!alive() && !j.aborted) j.aborted = 'stopped';
+          await mobility.loop.waitTicks(10);
+        }
+        const rep = await r;
+        log.info(`trip: the mend before the flight: ${rep.line}`);
+      } finally {
+        tripJob = undefined;
+      }
+    },
+  };
+  pve.addTripStock(tripStock);
 
   const control: MendControl = {
     hand,
@@ -473,13 +766,15 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     cooker?.setMend(undefined);
     if (job) job.aborted = 'stopped';
     chore.drop();
+    if (tripJob) tripJob.aborted = 'stopped';
+    pve.removeTripStock(tripStock);
     controls.delete(task);
     stop();
   };
 
   d.chat.register({
     name: 'mend',
-    help: '[<piece>] [minutes] | status | stop (gather experience until the damaged Mending pieces are mended, worst first: furnace outputs, smelting what is carried or in the chests at home in reach, ores near; status: which pieces have Mending and their wear)',
+    help: '[<piece>] [minutes] | status | stop (gather experience until the damaged Mending pieces are mended, worst first: furnace outputs, smelting what is carried or in the chests at home in reach, ores near, fishing with a rod by water near home; status: which pieces have Mending and their wear)',
     tier: 'more',
     group: 'home',
     example: '!mend elytra',

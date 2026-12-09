@@ -329,7 +329,9 @@ describe('the hand (tasks/mend-hand.ts)', () => {
     q.orbs(2, 5);
     q.hand.tick();
     await settle();
-    expect(q.hand.stats.holds).toBe(1);
+    // (Track XP1, W3: a hold that mended nothing is not counted as one; orbs still near at its limit quiet the watcher)
+    expect(q.hand.stats.holds).toBe(0);
+    expect(q.hand.stats.skipped.nothing).toBe(1);
     q.hand.tick();
     expect(q.hand.busy).toBe(false);
     // a zombie comes in mid-hold (from the 5th look on): the hold ends, and the next tick tries again once it is gone
@@ -442,7 +444,7 @@ describe('the hand (tasks/mend-hand.ts)', () => {
     q.orbs(2, 5);
     q.hand.tick();
     await settle();
-    expect(q.hand.stats.holds).toBe(1);
+    expect(q.hand.stats.skipped.nothing).toBe(1); // (Track XP1, W3: mended nothing, not counted as a hold)
     q.hand.tick();
     expect(q.hand.busy).toBe(false); // the same orbs: quiet
     q.ents.set(99n, { runtimeId: 99n, type: 'minecraft:xp_orb', pos: { x: 3, y: 0, z: 0 } } as EntityInfo);
@@ -456,9 +458,10 @@ describe('the hand (tasks/mend-hand.ts)', () => {
     r.orbs(3, 5);
     r.hand.tick();
     await settle();
-    expect(r.hand.stats.holds).toBe(1);
+    // (the orbs never come in this rig: Track XP1, W3, a hold that mended nothing is not counted as one)
+    expect(r.hand.stats.skipped.nothing).toBe(1);
     expect(r.walks).toEqual([]);
-    expect(r.log.some((l) => l.startsWith('mend: held the elytra for drops'))).toBe(true);
+    expect(r.log.some((l) => l.startsWith('mend: the hold of the elytra for drops mended nothing'))).toBe(true);
     const t = rig({ far: true, handFree: () => false, drops: () => true, threat: () => ({ why: 'a zombie 6 blocks off with a clear way to me (7 path blocks)' }), slots: [item('diamond_sword', 1561), item('elytra', 100, true)] });
     t.orbs(3, 5);
     t.hand.tick();
@@ -519,12 +522,14 @@ describe('the hand (tasks/mend-hand.ts)', () => {
     await new Promise((res) => setTimeout(res, 10));
     expect(r.inv.slots[1]?.damage).toBeLessThan(332);
     expect(r.hand.stats.uses.orbs).toBeGreaterThan(0);
-    const before = r.hand.stats.holds;
+    // (holds and the holds that mended nothing, Track XP1 W3)
+    const held = (): number => r.hand.stats.holds + (r.hand.stats.skipped.nothing ?? 0);
+    const before = held();
     await r.hand.afterOre();
-    expect(r.hand.stats.holds).toBe(before);
+    expect(held()).toBe(before);
     r.hand.job = true;
     await r.hand.afterOre();
-    expect(r.hand.stats.holds).toBe(before + 1);
+    expect(held()).toBe(before + 1);
     expect(r.ticks()).toBeLessThanOrEqual(3 * (HOLD_MAX_TICKS + 2));
   });
 });

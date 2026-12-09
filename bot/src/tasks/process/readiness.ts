@@ -84,12 +84,12 @@ export function checkTrip(a: { cmd: string; self: TripSelf; timeOfDay: number | 
 }
 
 /** `milk`: the milk buckets missing to `milkKeep`, out of the carried boxes and the chests at home (tasks/pve.ts tripStocks). */
-export type PrepPhase = 'armour' | 'eating' | 'milk' | 'rockets' | 'elytra'; // `rockets`, crafted from what is carried before a flight (tasks/process/rockets.ts); `elytra`, a carried spare put on (tasks/process/elytra.ts)
+export type PrepPhase = 'armour' | 'eating' | 'milk' | 'rockets' | 'elytra' | 'mend'; // `rockets`, crafted from what is carried before a flight (tasks/process/rockets.ts); `elytra`, a carried spare put on (tasks/process/elytra.ts)
 
 /** A stock step of the trip readiness (tasks/pve.ts addTripStock): the milk, the rockets, the elytra. */
 export interface TripStock {
   /** The phase the status line shows while it runs. */
-  readonly name: 'milk' | 'rockets' | 'elytra';
+  readonly name: 'milk' | 'rockets' | 'elytra' | 'mend'; // Track XP1: `mend`, the elytra's shortfall mended before a flight (chat/commands-mend.ts)
   /** The trip to `to` (undefined: unknown) wants this step. */
   needed(to: Vec3 | undefined): boolean;
   /** `to`: the trip's goal, as `needed` was asked with. */

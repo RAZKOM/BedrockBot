@@ -18,8 +18,11 @@
 // chore (`autoMend`, default off: by day at home, the furnace outputs and the home stock of raw metal only, a bound of
 // MEND_CHORE_ITEMS_HOUR items an hour; MendChore).
 import type { Vec3 } from '../../connection/types.ts';
-import { mendQueue, pointsToMend, type MendPiece } from '../../skills/survival/mend.ts';
+import { mendQueue, pointsToMend, USES_PER_XP, type MendPiece } from '../../skills/survival/mend.ts';
 import { smeltedOf } from '../../skills/food/smelt.ts';
+import { walkSeconds } from '../../skills/items/upkeep.ts';
+import { plural } from '../../chat/style.ts';
+import { chooseOffer, fishPpm, ppmWords, secondsWords, XP_FISH, XP_RATE, type XpOffer, type XpPriced } from '../xp-plan.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus } from './manager.ts';
 import { done, errorResult, failed, partial, type JobResult } from './result.ts';
 
@@ -29,7 +32,7 @@ import { done, errorResult, failed, partial, type JobResult } from './result.ts'
  */
 export function mendResult(r: MendReport, aborted: string | undefined): JobResult {
   if (aborted) return { state: 'cancelled', by: /^!(stop|mend stop|queue)/.test(aborted) ? 'owner' : 'newer command', why: `stopped (${aborted})` };
-  if (/(is mended|every Mending piece is mended|^mended$)/.test(r.why)) return done(r.uses > 0 ? `${r.uses} uses mended` : r.why, { got: r.uses });
+  if (/(is mended|every Mending piece is mended|^mended$|has the uses it needs)/.test(r.why)) return done(r.uses > 0 ? `${r.uses} uses mended` : r.why, { got: r.uses });
   // the time bound the owner gave (or the 15-minute default) is a limit, not a fault: the job's note gives way (notes.ts)
   const bound = /^the \d+-minute bound$/.test(r.why) ? { by: 'time limit' as const } : {};
   if (r.uses > 0) return partial(`${r.uses} uses mended, not all: ${r.why}`, { got: r.uses, ...bound });
@@ -107,7 +110,9 @@ export type MendStep =
   | { kind: 'smelt'; item: string; n: number; from: 'carried' | 'home'; xp: number; fuelHome?: number }
   | { kind: 'cook'; n: number; xp: number; fuelHome?: number }
   | { kind: 'mine'; block: string; n: number; xp: number }
-  | { kind: 'post'; at: string };
+  | { kind: 'post'; at: string }
+  /** Track XP1: `n` catches at the open water `water`, cast from `stand` (the rod carried, or `rodHome`: out of the chests at home first) */
+  | { kind: 'fish'; stand: Vec3; water: Vec3; n: number; xp: number; rodHome?: true };
 
 // ---- the post (`mendPost`, default off) --------------------------------------------------------------------------
 // Kills pay best (a zombie or a skeleton 5 points, 10 uses) and come to the bot at night where it idles. The post is that
@@ -198,6 +203,28 @@ export function choreState(s: MendSourceState, cap: number): MendSourceState {
   return { ...s, theirs: undefined, carried: new Map(), rawFood: 0, home, ore: undefined, oreBlocked: undefined, post: undefined, maxItems: Math.max(0, cap) };
 }
 
+/**
+ * Track XP1: the planner's state for the chore and the trip readiness: the chore's smelts (the home stock that pays
+ * MEND_CHORE_MIN_XP, `cap` items at most), never what is carried, food, the owner's furnaces or the post; the ore near,
+ * fishing and the night stay (the planner prices them; the ore near only with `mendTrips`).
+ */
+export function planState(s: MendSourceState, cap: number): MendSourceState {
+  const c = choreState(s, cap);
+  return { ...c, ore: s.ore, oreBlocked: s.oreBlocked, oreWalk: s.oreWalk, fish: s.fish, nightInS: s.nightInS, homeFuel: s.homeFuel };
+}
+
+/** The chore's (and the trip readiness's) job: its smelt bound, its planner, the uses it stops at. */
+export interface MendChoreJob {
+  /** Items it may still smelt this hour. */
+  cap(): number;
+  /** Items smelted (the hour's ledger). */
+  spent(n: number): void;
+  /** Track XP1: choose by time (tasks/xp-plan.ts): the chore's and the trip's jobs. */
+  plan?: MendPlan;
+  /** Track XP1: the uses of the piece named that end the job (a trip's need), else every damaged piece to full. */
+  until?: number;
+}
+
 /** The items smelted in the last hour (the chore's bound): a ledger of (time, items). */
 export class HourLedger {
   private readonly rows: { t: number; n: number }[] = [];
@@ -246,6 +273,16 @@ export interface MendSourceState {
   post?: { ok: true; at: string } | { ok: false; why: string } | undefined;
   /** a smelt takes at most this many items (the chore's hour bound). */
   maxItems?: number | undefined;
+  /**
+   * Track XP1: the planner's sources (the chore and the trip readiness price them; a typed `!mend` takes them after the
+   * ore near). A place to fish (open water by dry ground) with a rod at hand: carried (`rod` its uses left) or in the
+   * chests at home in reach; `walk`: blocks from the bot to the standing cell; `far`: out of the home's reach.
+   */
+  fish?: { stand: Vec3; water: Vec3; walk: number; rod: 'carried' | 'home'; uses: number; lure: number; far?: boolean } | undefined;
+  /** Track XP1: the ore near: blocks to it (its price); undefined: about half of MEND_ORE_NEAR. */
+  oreWalk?: number | undefined;
+  /** Track XP1: seconds until the night (0: night now; undefined: not known or not at home): the night's fights at home. */
+  nightInS?: number | undefined;
 }
 
 /** The step for the next points (see the file comment); `none` says what is missing. */
@@ -271,6 +308,9 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
     const xp = ORE_XP[s.ore.block]!;
     return { kind: 'mine', block: s.ore.block, n: Math.max(1, Math.min(s.ore.count, MEND_MINE_MAX, Math.ceil(s.points / xp))), xp };
   }
+  // Track XP1: fishing, after the ore near
+  const more = mendOffers({ ...s, nightInS: undefined }).find((o) => o.kind === 'fish')?.step;
+  if (more) return more;
   // the post, last (it puts the body where the mobs come, and only by night)
   if (s.post?.ok && !s.tried.has('post')) return { kind: 'post', at: s.post.at };
   // (Track RF11: a furnace that is not the bot's is never taken from: `theirs` is no source; Track RF8 took it last)
@@ -284,9 +324,79 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
   return { kind: 'none', why: `no source of experience: needs ${missing.join(', ')}` };
 }
 
+// ---- Track XP1: the planner's offers (tasks/xp-plan.ts) -----------------------------------------------------------------
+
+/** A fish step takes at most this many catches (the job chooses again after it). */
+export const MEND_FISH_MAX = 24;
+
+/** Points a minute of a smelt of `xp` an item on one furnace. */
+const smeltPpm = (xp: number): number => xp * XP_RATE.smeltItemsPerMin;
+
+/**
+ * Every source in `s` as the planner prices it (tasks/xp-plan.ts XpOffer), each with the step it runs: the smelts and the
+ * cook (the fuel carried, then the fuel at home), the ore near (`oreRisky`: the chore's and the trip's dig away from where
+ * the bot stands), fishing, the night's fights at home (passive). The bot's own furnace output and the owner's
+ * are not offers (the first is always taken first, the second last: chooseMendSource and planMendSource).
+ */
+export function mendOffers(s: MendSourceState, o: { oreRisky?: boolean } = {}): XpOffer<MendStep>[] {
+  const out: XpOffer<MendStep>[] = [];
+  const cap = s.maxItems ?? MEND_SMELT_MAX;
+  const fuelAll = s.fuelItems + Math.max(0, s.homeFuel ?? 0);
+  const withFuel = <T extends Extract<MendStep, { kind: 'smelt' | 'cook' }>>(step: T): T => (step.n > s.fuelItems ? { ...step, fuelHome: step.n - Math.max(0, s.fuelItems) } : step);
+  const sized = (xp: number, have: number): number => Math.max(0, Math.min(have, MEND_SMELT_MAX, cap, fuelAll, Math.ceil(s.points / xp)));
+  const fuelHome = (n: number): boolean => n > s.fuelItems;
+  for (const [from, stock] of [['carried', s.carried], ['home', s.home]] as const) {
+    for (const [item, c] of stock) {
+      const xp = SMELT_XP[item];
+      if (xp === undefined || c <= 0 || s.tried.has(`${from === 'home' ? 'home' : 'smelt'}:${item}`)) continue;
+      const n = sized(xp, c);
+      if (n <= 0) continue;
+      const step = withFuel({ kind: 'smelt' as const, item, n, from, xp });
+      out.push({ kind: 'smelt', ppm: smeltPpm(xp), setupS: XP_RATE.smeltSetupS + (from === 'home' ? XP_RATE.fetchHomeS : 0) + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * xp, what: `smelting ${n} ${item}${from === 'home' ? ' from the chests at home' : ''}`, step });
+    }
+  }
+  if (s.rawFood > 0 && !s.tried.has('cook') && cap > 0) {
+    const n = Math.min(s.rawFood, fuelAll, cap);
+    if (n > 0) out.push({ kind: 'cook', ppm: smeltPpm(FOOD_XP), setupS: XP_RATE.smeltSetupS + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * FOOD_XP, what: `cooking ${n} raw food`, step: withFuel({ kind: 'cook', n, xp: FOOD_XP }) });
+  }
+  const ore = s.ore;
+  if (ore && ORE_XP[ore.block] !== undefined && !s.tried.has(`mine:${ore.block}`)) {
+    const xp = ORE_XP[ore.block]!;
+    const n = Math.max(1, Math.min(ore.count, MEND_MINE_MAX, Math.ceil(s.points / xp)));
+    out.push({ kind: 'mine', ppm: (xp * XP_RATE.oreShare * 60) / XP_RATE.oreS, setupS: walkSeconds(s.oreWalk ?? MEND_ORE_WALK), cap: ore.count * xp * XP_RATE.oreShare, ...(o.oreRisky ? { risky: true } : {}), ...(s.oreBlocked ? { refused: s.oreBlocked } : {}), what: `mining the ${ore.block} near`, step: { kind: 'mine', block: ore.block, n, xp } });
+  }
+  const f = s.fish;
+  if (f && f.uses > 0 && !s.tried.has('fish')) {
+    const n = Math.max(1, Math.min(MEND_FISH_MAX, f.uses, Math.ceil(s.points / XP_FISH.points)));
+    out.push({ kind: 'fish', ppm: fishPpm(f.lure), setupS: walkSeconds(f.walk) + XP_RATE.fishSetupS + (f.rod === 'home' ? XP_RATE.fetchHomeS : 0), cap: f.uses * XP_FISH.points, ...(f.far ? { risky: true } : {}), what: `fishing at the water ${plural(Math.round(f.walk), 'block')} off`, step: { kind: 'fish', stand: f.stand, water: f.water, n, xp: XP_FISH.points, ...(f.rod === 'home' ? { rodHome: true as const } : {}) } });
+  }
+  if (s.nightInS !== undefined) out.push({ kind: 'night', ppm: XP_RATE.nightPpm, setupS: Math.max(0, s.nightInS), cap: Infinity, passive: true, what: s.nightInS > 0 ? `the night's fights at home (night in ${Math.round(s.nightInS / 60)} min)` : "the night's fights at home" });
+  return out;
+}
+
+/** The ore near is priced at this walk when its distance is not known (blocks: half of MEND_ORE_NEAR). */
+export const MEND_ORE_WALK = 12;
+
+/**
+ * Track XP1: the step for the next points by time (the chore's and the trip readiness's choice): the bot's own furnace
+ * output first (it is free and waiting), then the fastest offer worth its time (tasks/xp-plan.ts chooseOffer); `none`
+ * with why. `trips`: the `mendTrips` setting (the ore near and the places out of the home's reach); `critical`: a piece
+ * set aside or a trip waiting (any rate is worth it, the logs at home may burn). A passive best (the night's fights)
+ * is no step: `none` says so, `wait` set.
+ */
+export function planMendSource(s: MendSourceState, o: { trips: boolean; critical: boolean }): MendStep | { kind: 'none'; why: string; wait?: true } {
+  if (s.furnaces.length > 0) return { kind: 'collect', at: s.furnaces[0]! };
+  const c = chooseOffer({ points: s.points, critical: o.critical }, mendOffers(s, { oreRisky: true }), { trips: o.trips });
+  const best = c.best;
+  if (best?.passive) return { kind: 'none', why: `${best.what} pay the most now (${ppmWords(best.rate)})`, wait: true };
+  if (best?.step) return best.step;
+  return { kind: 'none', why: `no source of experience: ${c.why ?? 'none near'}` };
+}
+
 /** The tried key of a step (a step that gave nothing is not chosen again in the job). */
 export function stepKey(s: MendStep): string {
   if (s.kind === 'post') return 'post';
+  if (s.kind === 'fish') return 'fish';
   return s.kind === 'collect' ? `collect:${s.at.x},${s.at.y},${s.at.z}` : s.kind === 'smelt' ? `${s.from === 'home' ? 'home' : 'smelt'}:${s.item}` : s.kind === 'cook' ? 'cook' : `mine:${s.block}`;
 }
 
@@ -311,6 +421,7 @@ export function stepDone(s: MendStep, n: number, what?: string, taken?: number):
   if (s.kind === 'smelt') return `smelted ${n} ${s.item}${s.from === 'home' ? ' from the chests at home' : ''}`;
   if (s.kind === 'cook') return `cooked ${n} raw food`;
   if (s.kind === 'post') return `stood at the post (${s.at}) for ${n} kill${n === 1 ? '' : 's'}`;
+  if (s.kind === 'fish') return `fished ${plural(n, 'catch', 'catches')} at the water by ${s.stand.x} ${s.stand.y} ${s.stand.z}`;
   return `mined ${n} ${s.block}`;
 }
 
@@ -392,7 +503,24 @@ export interface MendJobDeps {
   now(): number;
   /** Track K12: where the points picked up since `from` (ms) went, in plain words (tasks/mend-ledger.ts ledgerLine). */
   went?(from: number): string | undefined;
+  /** Track XP1: a place to fish with a rod at hand (MendSourceState.fish), or undefined. */
+  fishing?(): MendSourceState['fish'];
+  /** Track XP1: fish `step.n` catches (or until `stop` says why); catches made, and why it ended. */
+  fish?(step: Extract<MendStep, { kind: 'fish' }>, stop: () => boolean): Promise<{ n: number; why: string }>;
+  /** Track XP1: blocks to the ore near (its price). */
+  oreWalk?(): number | undefined;
+  /** Track XP1: seconds until the night at home (0: night; undefined: not known or not at home). */
+  nightIn?(): number | undefined;
   log?: { info(m: string): void };
+}
+
+/**
+ * Track XP1: a job that chooses by time (tasks/xp-plan.ts): the chore's and the trip readiness's. `trips`: the
+ * `mendTrips` setting; `critical`: a piece set aside or a trip waiting.
+ */
+export interface MendPlan {
+  trips(): boolean;
+  critical(): boolean;
 }
 
 /** A step's time bound (ms): a smelt of 64 is 640 s. */
@@ -425,9 +553,9 @@ export class MendJob {
   readonly ended: Promise<JobResult>;
   private endWith!: (r: JobResult) => void;
   /** the chore's job: its sources only (choreState), `cap()` items still allowed this hour, `spent` told each smelt. */
-  readonly chore: { cap(): number; spent(n: number): void } | undefined;
+  readonly chore: MendChoreJob | undefined;
 
-  constructor(d: MendJobDeps, want: string | undefined, minutes: number, chore?: { cap(): number; spent(n: number): void }) {
+  constructor(d: MendJobDeps, want: string | undefined, minutes: number, chore?: MendChoreJob) {
     this.d = d;
     this.want = want;
     this.minutes = minutes;
@@ -440,12 +568,32 @@ export class MendJob {
 
   /** The step for the next points now (chooseMendSource over what is at hand; the chore's sources only for a chore). */
   private choose(points: number, tried: ReadonlySet<string>, opened: ReadonlySet<string>): MendStep | { kind: 'none'; why: string } {
+    const state = this.state(points, tried, opened);
+    const plan = this.chore?.plan;
+    if (this.chore && plan) return planMendSource(planState(state, this.chore.cap()), { trips: plan.trips(), critical: plan.critical() });
+    return chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
+  }
+
+  /** What is at hand now for the next points (MendSourceState). */
+  private state(points: number, tried: ReadonlySet<string>, opened: ReadonlySet<string>): MendSourceState {
     const d = this.d;
     const furnaces = d.furnaces().filter((p) => !opened.has(`${p.x},${p.y},${p.z}`));
     const own = new Set(furnaces.map((p) => `${p.x},${p.y},${p.z}`));
     const theirs = (d.theirs?.() ?? []).filter((p) => !opened.has(`${p.x},${p.y},${p.z}`) && !own.has(`${p.x},${p.y},${p.z}`));
-    const state: MendSourceState = { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore ? undefined : d.ore(), tried, oreBlocked: this.chore ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.() };
-    return chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
+    const plan = this.chore?.plan;
+    // Track XP1: the planner's sources (a typed job takes them after the ore near, the chore and the trip by time)
+    // (the night's fights only for the idle chore: a trip does not wait for the night)
+    const more = this.chore && !plan ? {} : { fish: d.fishing?.(), oreWalk: d.oreWalk?.(), ...(plan && this.chore?.until === undefined ? { nightInS: d.nightIn?.() } : {}) };
+    return { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more };
+  }
+
+  /** The points the job still wants: every damaged Mending piece (or the one named) to full, or to `until` uses (a trip's). */
+  private need(): { queue: MendPiece[]; points: number } {
+    const n = mendNeed(this.d.pieces(), this.want);
+    const until = this.chore?.until;
+    if (until === undefined) return n;
+    const p = n.queue[0];
+    return { queue: n.queue, points: p ? Math.max(0, Math.ceil((Math.min(until, p.max) - p.left) / USES_PER_XP)) : 0 };
   }
 
   /**
@@ -454,10 +602,36 @@ export class MendJob {
    * the home chore's chest reading twice and ended in 0 s with `no source of experience`.
    */
   noSource(): string | undefined {
-    const need = mendNeed(this.d.pieces(), this.want);
+    const need = this.need();
     if (need.queue.length === 0 || need.points <= 0) return undefined;
     const chosen = this.choose(need.points, new Set(), new Set());
     return chosen.kind === 'none' ? chosen.why : undefined;
+  }
+
+  /** Track XP1: the fastest offer worth its time for `points` now (the trip readiness's price of a mend), or undefined. */
+  bestOffer(points: number): XpPriced<MendStep> | undefined {
+    const plan = this.chore?.plan;
+    if (!plan || points <= 0) return undefined;
+    const s = this.state(points, new Set(), new Set());
+    return chooseOffer({ points, critical: plan.critical() }, mendOffers(planState(s, this.chore.cap()), { oreRisky: true }), { trips: plan.trips() }).best;
+  }
+
+  /**
+   * Track XP1: the planner's choice now, in words, with the offers it passed over (the chore logs it as it starts):
+   * `fishing at the water 6 blocks off (14 points a minute; about 9 min for 116 of 116 points); passed over: ...`.
+   */
+  planLine(): string | undefined {
+    const plan = this.chore?.plan;
+    if (!plan) return undefined;
+    const need = this.need();
+    if (need.points <= 0) return undefined;
+    const s = this.state(need.points, new Set(), new Set());
+    if (s.furnaces.length > 0) return `the output of my furnace first (${need.points} points wanted)`;
+    const c = chooseOffer({ points: need.points, critical: plan.critical() }, mendOffers(planState(s, this.chore.cap()), { oreRisky: true }), { trips: plan.trips() });
+    const b = c.best;
+    if (!b) return undefined;
+    const other = c.ranked.filter((x) => x !== b).slice(0, 3).map((x) => `${x.what} (${x.no ?? ppmWords(x.rate)})`);
+    return `${b.what} (${ppmWords(b.rate)}; ${secondsWords(b.seconds)} for ${Math.round(b.points)} of ${need.points} points)${other.length ? `; passed over: ${other.join(', ')}` : ''}`;
   }
 
   async run(): Promise<MendReport> {
@@ -501,9 +675,9 @@ export class MendJob {
           why = `the ${this.minutes}-minute bound`;
           break;
         }
-        const need = mendNeed(d.pieces(), this.want);
+        const need = this.need();
         if (need.points <= 0) {
-          why = this.want ? `the ${this.want} is mended` : 'every Mending piece is mended';
+          why = this.chore?.until !== undefined ? `the ${this.want ?? 'piece'} has the uses it needs` : this.want ? `the ${this.want} is mended` : 'every Mending piece is mended';
           break;
         }
         const chosen = this.choose(need.points, tried, opened);
@@ -546,7 +720,7 @@ export class MendJob {
           const stop = (): string | undefined => {
             if (this.aborted) return `stopped (${this.aborted})`;
             if (d.now() - this.startedAt > this.minutes * 60_000) return `the ${this.minutes}-minute bound`;
-            if (mendNeed(d.pieces(), this.want).points <= 0) return 'mended';
+            if (this.need().points <= 0) return 'mended';
             return undefined;
           };
           const r = d.stand ? await d.stand(stop) : { kills: 0, why: 'no post', ms: 0 };
@@ -554,6 +728,14 @@ export class MendJob {
           tried.add(key);
           postEnd = r.why === 'mended' ? undefined : `the post: ${r.why}`;
           d.log?.info(`mend: the post ended after ${Math.round(r.ms / 1000)} s: ${r.why}`);
+        } else if (step.kind === 'fish') {
+          // Track XP1: fishing, until the step's count, the need met, the bound or stopped
+          const stop = (): boolean => this.aborted !== undefined || d.now() - this.startedAt > this.minutes * 60_000 || this.need().points <= 0;
+          this.phase = `fishing at the water by ${step.stand.x} ${step.stand.y} ${step.stand.z}`;
+          const r = d.fish ? await d.fish(step, stop) : { n: 0, why: 'no fishing here' };
+          n = r.n;
+          d.log?.info(`mend: fishing ended: ${r.why}`);
+          if (n <= 0) cause = r.why;
         } else {
           if (step.kind === 'smelt' && step.from === 'home') {
             this.phase = `${step.n} ${step.item} out of the chests at home`;
@@ -629,8 +811,11 @@ export function choreLow(pieces: readonly MendPiece[]): MendPiece | undefined {
 
 /** What the chore reads (chat/commands-mend.ts wires the bot; unit tests pass fakes). */
 export interface MendChoreDeps {
-  /** (`active`: Track RF10 (W7), another chore at work keeps the body: the chore waits for it) */
-  processes: Pick<ProcessManager, 'userProcesses'> & Partial<Pick<ProcessManager, 'active'>>;
+  /**
+   * (`active`: Track RF10 (W7), another chore at work keeps the body: the chore waits for it; Track XP1 (round 10, F6):
+   * any process at work does, and `find`: a walk home not yet ended)
+   */
+  processes: Pick<ProcessManager, 'userProcesses'> & Partial<Pick<ProcessManager, 'active' | 'find'>>;
   settings: { get(k: 'autoMend'): boolean };
   /** By day (the chores' clock). */
   isDay(): boolean;
@@ -722,15 +907,20 @@ export class MendChore extends BaseProcess {
       this.lastWhy = `no Mending piece at or under ${Math.round(MEND_CHORE_SHARE * 100)} % of its uses`;
       return false;
     }
-    if (this.ledger.left(now) <= 0) {
+    // Track RF10 (W7): another chore at work (the home chore reading the chests) keeps the body until it is done. Track
+    // XP1 (round 10, F6): any process at work does, whatever its rank: the walk home after a fight (ranked under the
+    // chores) was taken 0.24 s into it, twice. A walk home not yet ended (waiting for the body or its ground) keeps it too:
+    // the chore asks again when it is over, no timer
+    const other = d.processes.active;
+    if (other && other !== this && !(other.idle?.() ?? false)) return false;
+    if ((d.processes.find?.('home') ?? []).some((p) => !p.done)) return false;
+    const job = d.job({ cap: () => this.ledger.left(this.now()), spent: (n) => this.ledger.add(this.now(), n) });
+    // the hour's bound ends the smelts; Track XP1: a chore that chooses by time has other sources (fishing, the ore near)
+    if (this.ledger.left(now) <= 0 && !job.chore?.plan) {
       this.lastWhy = `the bound of ${MEND_CHORE_ITEMS_HOUR} items smelted in the last hour`;
       this.nextTry = now + 60_000;
       return false;
     }
-    // Track RF10 (W7): another chore at work (the home chore reading the chests) keeps the body until it is done
-    const other = d.processes.active;
-    if (other && other !== this && other.kind === 'auto' && other.priority >= PRIORITY.chore && !(other.idle?.() ?? false)) return false;
-    const job = d.job({ cap: () => this.ledger.left(this.now()), spent: (n) => this.ledger.add(this.now(), n) });
     // Track RF10 (W7): no source at hand (a piece parked at home is a pass of its own): the body is not taken
     const none = back ? undefined : job.noSource();
     if (none) {
@@ -739,6 +929,8 @@ export class MendChore extends BaseProcess {
       this.nextTry = now + MEND_CHORE_BACKOFF_MS;
       return false;
     }
+    const plan = job.planLine();
+    if (plan) d.log?.info(`mend chore: ${plan}`);
     this.run0 = job;
     this.bring = back;
     this.stats.started++;
