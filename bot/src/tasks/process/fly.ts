@@ -218,6 +218,16 @@ export interface FlyDeps {
   health?(): number | undefined;
   /** Track FR4 (F5): a bite is under way (the survival kit's EatController.busy): the takeoff waits for it, EAT_WAIT_TICKS at most. */
   eating?(): boolean;
+  /**
+   * Track FR6 (F5): an urgent automatic bite is due (food at or under the urgent level, food at hand: the survival kit's
+   * urgentBite): the takeoff waits URGENT_START_TICKS at most for it to start, then for it to end (`eating`).
+   */
+  hungry?(): boolean;
+  /**
+   * Track FR6 (F2): another flight is being readied or flies (commands-fly.ts: a newer trip's FlyProcess): a stopped
+   * flight's chestplate is not put back over the elytra that one wears.
+   */
+  kitBusy?(): boolean;
   waitTicks(n: number): Promise<void>;
   supply?: SupplyWatch;
   log?: Logger;
@@ -240,6 +250,10 @@ export const ENTRY_TAKE_MIN = 60;
 export const ENTRY_CONFIRM_EVERY = 5;
 /** Track FR4 (F5): the longest a takeoff waits for a bite already under way (an eat is 32 ticks; with the slot move, 60). */
 export const EAT_WAIT_TICKS = 60;
+/** Track FR6 (F5): the longest a takeoff waits for an urgent bite to start (the survival pass looks every 10 ticks). */
+export const URGENT_START_TICKS = 30;
+/** Track FR6 (F2): the longest a stopped flight's chestplate waits for the landing (ticks; a landing from the cruise is 10 to 30 s). */
+export const CHEST_BACK_TICKS = 1200;
 
 export type FlyPhase = 'prepare' | 'flying' | 'after' | 'done';
 
@@ -397,7 +411,27 @@ export class FlyProcess extends BaseProcess {
       this.log.info(`fly: stopped (${reason}) in the air: landing`);
       this.d.controller.landNow('stopped');
     }
+    if (!this.handedOver) void this.chestBack(reason);
     this.resolve(this.flyEnd({ ok: false, reason: reason === 'replaced' ? 'replaced' : 'interrupted' }));
+  }
+
+  /**
+   * Track FR6 (F2): a flight stopped once the elytra was on (in the air, readying the takeoff, on the landing before its
+   * ground work) puts the chestplate back once the body stands: the landing it was given is waited for (CHEST_BACK_TICKS at
+   * most), then the swap, unless a newer flight flies or is readied (`kitBusy`: it wears the elytra). The Realm, round 10:
+   * `!stop` in the air, the elytra worn 3 minutes on the ground, the walk after it in water held by the server.
+   */
+  private async chestBack(reason: StopReason): Promise<void> {
+    try {
+      if (this.flight) await this.flight.then(() => undefined, () => undefined);
+      for (let i = 0; i < CHEST_BACK_TICKS && this.d.controller.active; i++) await this.d.waitTicks(1);
+      await this.d.waitTicks(5); // (the landing's last corrections, as after())
+      if (!this.kit().elytraWorn || this.d.controller.active || this.d.kitBusy?.() === true) return;
+      const c = await this.d.kitOps.wearChestplate();
+      this.log.info(`fly: stopped (${reason}): ${c.ok ? 'the chestplate is back on' : `the chestplate not put back (${c.reason ?? '?'})`}`);
+    } catch (e) {
+      this.log.warn(`fly: the chestplate after a stop: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   private flyEnd(r: SkillResult): FlyOutcome {
@@ -618,6 +652,12 @@ export class FlyProcess extends BaseProcess {
     // Track FR4 (F5): a bite already under way finishes before the takeoff (the eat holds the hand: a rocket's slot
     // change cuts it and the first glide ticks went to the eat; rc9: a takeoff spoiled, flown again). The eat gate
     // starts none once the flight is asked for (FlyDeps.eating; skills/survival/index.ts flightNow)
+    // Track FR6 (F5): an urgent bite (food at or under the urgent level) is taken before the takeoff: its start is waited
+    // for (the survival pass looks every 10 ticks, and the kit's moves above held the inventory), then its end below
+    // (the Realm, round 10: bread given at food 6, the takeoff 120 ms later, 25 s in the air at food 6). A bite that is not
+    // urgent is not waited for (FR4)
+    for (let i = 0; i < URGENT_START_TICKS && this.d.hungry?.() === true && this.d.eating?.() !== true; i++) await this.d.waitTicks(1);
+    if (t !== this.token) return;
     for (let i = 0; i < EAT_WAIT_TICKS && this.d.eating?.() === true; i++) await this.d.waitTicks(1);
     if (t !== this.token) return;
     this.phase = 'flying';

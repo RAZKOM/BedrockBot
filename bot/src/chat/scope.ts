@@ -16,6 +16,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Role } from './roles.ts';
 import { cutWords } from './style.ts';
+import { outsideTrip } from './trip-stop.ts';
 
 /** Where a command line came from: the game chat, the server console, the panel, Discord, the job queue. */
 export type ScopeVia = 'chat' | 'console' | 'panel' | 'discord' | 'queue';
@@ -75,12 +76,16 @@ export function currentScope(): CommandScope | undefined {
   return store.getStore();
 }
 
-/** Run `fn` in scope `s`; with no scope, outside every scope (so a line is never given to the caller's command). */
+/**
+ * Run `fn` in scope `s`; with no scope, outside every scope (so a line is never given to the caller's command). Outside
+ * every trip too (chat/trip-stop.ts, Track FR6): the process manager runs each process here, and a chore a trip's walk
+ * resumed is no step of that trip.
+ */
 export function inScope<T>(s: CommandScope | undefined, fn: () => T): T {
-  return s ? store.run(s, fn) : store.exit(fn);
+  return outsideTrip(() => (s ? store.run(s, fn) : store.exit(fn)));
 }
 
-/** Run `fn` outside every scope: what it starts (a socket, a timer) belongs to no command. */
+/** Run `fn` outside every scope (and every trip): what it starts (a socket, a timer) belongs to no command. */
 export function outsideScope<T>(fn: () => T): T {
-  return store.exit(fn);
+  return outsideTrip(() => store.exit(fn));
 }

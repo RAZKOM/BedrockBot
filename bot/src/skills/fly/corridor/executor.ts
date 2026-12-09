@@ -406,7 +406,19 @@ export class CorridorExecutor {
       const towards = c.status !== 'found' && i === c.legs.length - 1 ? goal : undefined;
       const r = leg.mode === 'fly' ? await this.flyLeg(leg, i, towards) : await this.walkLeg(leg, i);
       this.r.legs.push({ mode: leg.mode, how: r.how, ok: r.res.ok, blocks: Math.round(leg.blocks) });
-      if (!r.res.ok) return r.res;
+      // Track FR6 (F1): a stop while the leg ran ends the trip there, however near the leg's end the body stood (a walk
+      // stopped a block short was taken as the leg's end and the next leg began 30 ms after the `!stop`)
+      if (this.p.stopped()) return { ok: false, reason: 'interrupted', fatal: true };
+      if (!r.res.ok) {
+        // Track FR6 (F3): a walk the navigator found no way for, inside a leg (a fly leg's walk underground) as well as a
+        // walk leg, from where the body stands: a re-plan whose first leg is this one ends the trip (the Realm, round 10: a
+        // fly leg's walk of 3 blocks to a cell no walk reaches, planned and refused five times over 34 s)
+        if (!r.res.noWay && !r.res.fatal && NO_WAY_RE.test(r.res.reason)) {
+          const at = this.p.position();
+          if (at) return { ...r.res, noWay: wayKey(at, leg.mode === 'walk' ? { mode: leg.mode, to: this.legEnd(leg) } : leg) };
+        }
+        return r.res;
+      }
     }
     return { ok: true };
   }
@@ -432,7 +444,8 @@ export class CorridorExecutor {
     // down was a goto to a stone cell, unreachable at once)
     const to = this.legEnd(leg);
     const w = await this.walk(to, `leg ${i + 1} (${leg.mode}) to ${fmt(to)}`);
-    if (w.ok || near(w.at ?? this.p.position(), to)) return { how: leg.mode, res: { ok: true } };
+    // (Track FR6: a walk stopped near its end is stopped, not arrived)
+    if (w.ok || (w.reason !== 'interrupted' && near(w.at ?? this.p.position(), to))) return { how: leg.mode, res: { ok: true } };
     const first = leg.portals[0];
     return { how: leg.mode, res: { ok: false, reason: `the ${leg.mode} leg to ${fmt(to)} failed (${w.reason ?? '?'})`, ...(first ? { mark: { id: first.id, mode: leg.mode } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}), ...(NO_WAY_RE.test(w.reason ?? '') ? { noWay: wayKey(w.at ?? this.p.position() ?? leg.from, { mode: leg.mode, to }) } : {}) } };
   }
@@ -522,7 +535,7 @@ export class CorridorExecutor {
       if (at && off <= SKY_WALK_MAX && this.standsIn(cell)) { // never a walk to a cell nobody stands in
         if (off > 4) this.log.info(`corridor: the cruise to ${label} ended at ${fmt(at)}, ${plural(Math.round(off), 'block')} from it (${f.reason ?? 'missed'}): walking there`);
         const w = await this.walk(cell, `walking into ${label}`);
-        if (w.ok || near(w.at ?? this.p.position(), cell, 1.5)) return { ok: true };
+        if (w.ok || (w.reason !== 'interrupted' && near(w.at ?? this.p.position(), cell, 1.5))) return { ok: true };
       }
       // came down whole far off (the go-arounds ran out): one more approach from there; else the change failed
       if (at && off > SKY_WALK_MAX && f.reason !== undefined && SKY_RETRY_REASONS.includes(f.reason) && tries < SKY_RETRIES) {
@@ -553,7 +566,7 @@ export class CorridorExecutor {
         // windows and walks that bring the body no closer (a window that bails out where it took off, a walk to a goal it stands at): walk the rest
         this.log.info(`corridor: no headway towards ${fmt(end)} in ${plural(stalls, 'step')}: walking the rest`);
         const w = await this.walk(end, `walking the rest underground to ${fmt(end)} (no headway)`);
-        if (w.ok || near(w.at ?? this.p.position(), end, 1.5)) return { ok: true };
+        if (w.ok || (w.reason !== 'interrupted' && near(w.at ?? this.p.position(), end, 1.5))) return { ok: true };
         return { ok: false, reason: `the walk underground to ${fmt(end)} failed (${w.reason ?? '?'})`, ...(s.portals[0] ? { mark: { id: s.portals[0].id, mode: 'walk' as const } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
       }
       const winOpts = { loaded: (x: number, z: number) => this.p.loaded(x, z), solid: this.p.solid, floor: this.floor, endCell: end, tailMin: this.o.tailMin, landReach: this.o.landReach };
@@ -567,7 +580,7 @@ export class CorridorExecutor {
       if (!this.o.underFly || !win || win.blocks < UNDER_FLY_MIN) {
         // nothing worth flying (a short stretch, the tail after a bend, nothing loaded): walk to the stretch's end
         const w = await this.walk(end, `walking ${win ? 'the rest' : 'on'} underground to ${fmt(end)}`);
-        if (w.ok || near(w.at ?? this.p.position(), end, 1.5)) return { ok: true };
+        if (w.ok || (w.reason !== 'interrupted' && near(w.at ?? this.p.position(), end, 1.5))) return { ok: true };
         return { ok: false, reason: `the walk underground to ${fmt(end)} failed (${w.reason ?? '?'})`, ...(s.portals[0] ? { mark: { id: s.portals[0].id, mode: 'walk' as const } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
       }
       // the window is proven before the takeoff: a complete plan from standing flies it; a partial one cuts the
@@ -625,14 +638,14 @@ export class CorridorExecutor {
           this.r.unproven++;
           this.log.info(`corridor: no complete plan from ${fmt(pos)} for a window underground: walking to ${fmt(to)}`);
           const w = await this.walk(to, `walking underground to ${fmt(to)} (no plan proven)`);
-          if (!(w.ok || near(w.at ?? this.p.position(), to, 1.5))) return { ok: false, reason: `the walk underground to ${fmt(to)} failed (${w.reason ?? '?'})`, ...(s.portals[0] ? { mark: { id: s.portals[0].id, mode: 'walk' as const } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
+          if (!(w.ok || (w.reason !== 'interrupted' && near(w.at ?? this.p.position(), to, 1.5)))) return { ok: false, reason: `the walk underground to ${fmt(to)} failed (${w.reason ?? '?'})`, ...(s.portals[0] ? { mark: { id: s.portals[0].id, mode: 'walk' as const } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
           if (to === end) return { ok: true };
           tries = 0;
           continue;
         }
         if (win.blocks < UNDER_FLY_MIN) {
           const w = await this.walk(win.end, `walking the short piece underground to ${fmt(win.end)}`);
-          if (!(w.ok || near(w.at ?? this.p.position(), win.end, 1.5))) return { ok: false, reason: `the walk underground to ${fmt(win.end)} failed (${w.reason ?? '?'})`, ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
+          if (!(w.ok || (w.reason !== 'interrupted' && near(w.at ?? this.p.position(), win.end, 1.5)))) return { ok: false, reason: `the walk underground to ${fmt(win.end)} failed (${w.reason ?? '?'})`, ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
           continue;
         }
       }

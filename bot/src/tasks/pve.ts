@@ -70,6 +70,7 @@ import type { Progress } from './process/watchdog.ts'; // decision 0152
 import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts';
 import { PlayerLocator } from './process/locator.ts';
 import { plural } from '../chat/style.ts';
+import { tripOwn } from '../chat/trip-stop.ts';
 import { isNight } from './night.ts'; // Track M12: the bare night's shell
 
 export interface GuardSettings {
@@ -830,6 +831,12 @@ export class PveController {
    * body is coming down onto its landing, or settling on it; wired by chat/commands-fly.ts with `flyLandMobs` on).
    */
   flightStrike: (() => boolean) | undefined;
+  /**
+   * Track FR6 (decision 0012 addendum): the trips (`!fly`, `!goto`, `!come`: chat/trip-stop.ts) stopped, wired by
+   * chat/commands-fly.ts: between two of a trip's steps no process holds the body, and its next step started after a
+   * `!stop`. Returns the lines of the trips stopped (`the trip to home (walking out to open sky to take off)`).
+   */
+  tripStop: (() => string[]) | undefined;
 
   /**
    * The elytra flee has the body: from the ask until its flight has ended. Why this is needed: the flee
@@ -1232,7 +1239,10 @@ export class PveController {
     this.fleeFlight?.cancel(); // the owner's !stop ends an elytra flee too (in the air it lands)
     this.backHomeArmed = undefined;
     this.jobHomeArmed = undefined;
+    // Track FR6: the trips first (between two steps none of their processes runs: the line is the trip's)
+    const trips = this.tripStop?.() ?? [];
     const lines = this.processes.stopUser(['home']);
+    if (lines.length === 0) lines.push(...trips);
     const chore = this.processes.quiet();
     if (chore && !lines.includes(chore)) lines.push(chore);
     return lines.length ? lines.join(', ') : this.behaviour();
@@ -1255,13 +1265,17 @@ export class PveController {
 
   /** Walk to within 2 blocks of the player's current position (eating first when the trip is long and food or health is low). */
   come(name: string, o: { urgent?: boolean } = {}): Promise<SkillResult> {
-    return this.processes.add(new ComeProcess(this, name, o.urgent ?? false)).result;
+    const p = this.processes.add(new ComeProcess(this, name, o.urgent ?? false));
+    tripOwn(() => this.processes.stop(p, 'stopped'), p.result); // (Track FR6: a step of a trip ends with its stop)
+    return p.result;
   }
 
   /** goto as a user process: survives pre-emption (planned again afterwards); a walk of more than 16 blocks prepares first. */
   // (`onward`: a step of a larger trip, GotoProcessOptions.onward: its failure notifies nobody when the trip went on)
   walk(goal: Goal, opts: GotoOptions = {}, label?: string, onward?: Promise<boolean>, trip?: string): Promise<SkillResult> {
-    return this.processes.add(new TripGotoProcess(this, { goal, opts, ...(label ? { label } : {}), ...(onward ? { onward } : {}), ...(trip ? { trip } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint') })).result;
+    const p = this.processes.add(new TripGotoProcess(this, { goal, opts, ...(label ? { label } : {}), ...(onward ? { onward } : {}), ...(trip ? { trip } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint') }));
+    tripOwn(() => this.processes.stop(p, 'stopped'), p.result); // (Track FR6: a step of a trip ends with its stop)
+    return p.result;
   }
 
   // ---- trip readiness (tasks/process/readiness.ts) ---------------------------------------

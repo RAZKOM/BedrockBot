@@ -513,23 +513,70 @@ export async function jumpTakeoff(
   opts: Omit<BrainOptions, 'groundAt' | 'obstacle' | 'skyTop' | 'ledge' | 'takeoffYaw'>,
   rockets: number,
   yaws: readonly number[],
-): Promise<{ yaw: number | undefined; line: string }> {
+): Promise<{ yaw: number | undefined; line: string; tally: ClimbTally }> {
   const tried: string[] = [];
+  const tally: ClimbTally = { headings: 0, unloaded: 0, rockets: 0, solid: 0, other: 0 };
   // a climb the path-ahead check had to steer (it saw the solid only 20 ticks ahead: the Realm's steered 3 ticks, then
   // hit) is kept only as the last resort: a heading whose climb needs no steering at all comes first
   let steered: number | undefined;
   for (const yaw of yaws) {
     const sim = await simulateFlight(deps, from, target, { ...opts, takeoffYaw: yaw }, { rockets, yaw, maxTicks: TAKEOFF_SIM_TICKS, until: (b) => b.phase === 'approach' });
     const ok = sim.hits === 0 && !sim.wet && (sim.end ? landedOn(target, sim) : sim.phase !== 'land' && sim.phase !== 'takeoff');
+    tally.headings++;
     if (ok && sim.stats.steered === 0) {
       tried.push(`heading ${Math.round(yaw)}: clear`);
-      return { yaw, line: tried.join('; ') };
+      return { yaw, line: tried.join('; '), tally };
     }
     if (ok) steered ??= yaw;
+    else tally[climbCause(sim)]++;
     tried.push(`heading ${Math.round(yaw)}: ${ok ? `clear only by steering ${plural(sim.stats.steered, 'tick')}` : sim.unknownHits ? `the climbing turn enters terrain not loaded (${plural(sim.unknownHits, 'tick')})` : sim.hits ? `hits a solid ${plural(sim.hits, 'time')}` : sim.end ? simWhy(target, sim) : `${sim.phase} after ${plural(sim.ticks, 'tick')}`}`);
 
   }
-  return { yaw: steered, line: tried.join('; ') };
+  return { yaw: steered, line: tried.join('; '), tally };
+}
+
+/** Track FR6 (F3): why takeoff climbs were refused, by heading: how many were simulated and how many failed for each cause. */
+export interface ClimbTally {
+  headings: number;
+  /** the climb went into terrain the live model has not loaded (cache-only or unknown columns): no wall was met. */
+  unloaded: number;
+  /** the climb came down short for want of a rocket. */
+  rockets: number;
+  /** a wall, a ceiling or water met in the loaded world. */
+  solid: number;
+  other: number;
+}
+
+/** The cause a takeoff climb's simulation was refused for (`jumpTakeoff`): a hit in the loaded world first. */
+export function climbCause(sim: Pick<SimResult, 'hits' | 'unknownHits' | 'wet' | 'end'>): 'unloaded' | 'rockets' | 'solid' | 'other' {
+  const unknown = sim.unknownHits ?? 0;
+  if (sim.wet || sim.hits > unknown) return 'solid';
+  if (unknown > 0) return 'unloaded';
+  if (sim.end && !sim.end.ok && sim.end.reason === 'no_rockets') return 'rockets';
+  return 'other';
+}
+
+/** Track FR6 (F3): the cause a takeoff is refused for, when no heading's climb was clear: the most common cause that is no solid. */
+export type TakeoffCause = 'unloaded' | 'rockets' | 'solid';
+
+/**
+ * The refusal's cause from the headings' tally (undefined when nothing was simulated): the climb into terrain not loaded
+ * yet, or too few rockets for the climb, when that is the commoner of the two and at least as common as a solid met;
+ * else `solid` (the old line: a solid on every heading).
+ */
+export function takeoffCause(t: ClimbTally | undefined): TakeoffCause | undefined {
+  if (!t || t.headings === 0) return undefined;
+  const lead = t.unloaded >= t.rockets ? 'unloaded' : 'rockets';
+  const n = Math.max(t.unloaded, t.rockets);
+  return n > 0 && n >= t.solid ? lead : 'solid';
+}
+
+/** The refusal line of a cause other than `solid` (`fly: ...`; no `walk outside first`: walking out would not change it). */
+export function takeoffCauseLine(cause: 'unloaded' | 'rockets', t: ClimbTally, rockets: number): string {
+  const solid = t.solid > 0 ? `; ${t.solid} meet${t.solid === 1 ? 's' : ''} a solid` : '';
+  return cause === 'unloaded'
+    ? `fly: no takeoff from here: the climb would go into terrain not loaded yet (${t.unloaded} of ${plural(t.headings, 'heading')}${solid})`
+    : `fly: no takeoff from here: too few rockets for the climb (${rockets} at hand: it comes down short on ${t.rockets} of ${plural(t.headings, 'heading')}${solid})`;
 }
 
 /** the burns a route takeoff is proven at besides the nominal: the shortest and the longest a rocket burns (9 to 21 ticks) first, then the two between (route/types.ts MID_BURNS). */

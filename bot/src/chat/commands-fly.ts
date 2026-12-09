@@ -10,7 +10,7 @@
 // added to the manager here.
 import type { Vec3 } from '../connection/types.ts';
 import { FlightController, skyQuery } from '../skills/fly/controller.ts';
-import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, routeTakeoffOptions, smallPlatform, verticalTakeoff, type Ledge, type SimDeps } from '../skills/fly/glide.ts';
+import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, routeTakeoffOptions, smallPlatform, takeoffCause, takeoffCauseLine, verticalTakeoff, type Ledge, type SimDeps, type TakeoffCause } from '../skills/fly/glide.ts';
 import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, rocketsUnderNeedLine, spareOnLine, SupplyWatch, PRICE_SAID_FROM, tripPriceLine } from '../skills/fly/kit.ts';
 import { BURN_PLAIN, burnSaid, kitBurnOf, openBurnOf, wholeGain, type BurnRange } from '../skills/fly/burn.ts';
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
@@ -38,7 +38,7 @@ import { decideStanding, type StandingDeps } from '../skills/fly/learn/standing.
 import { addedSince, StandProcess } from '../tasks/process/stand.ts';
 import { PathStore } from '../skills/fly/learn/store.ts';
 import { pathsDirOf } from './commands-learn.ts'; // where `!learn` keeps its paths
-import { legScan, preferSite, RECHECK_EVERY_MS, RecheckState, SITE_BUDGET_MS, SITE_PROBES, SITE_SIMS, siteCandidates } from '../skills/fly/sites.ts';
+import { legScan, legSpacingSaid, preferSite, RECHECK_EVERY_MS, RecheckState, SITE_BUDGET_MS, SITE_PROBES, SITE_SIMS, siteCandidates } from '../skills/fly/sites.ts';
 import { searchFloors } from '../skills/fly/floors.ts';
 import { wayFromHere, type FoundWay } from '../skills/nav/way.ts'; // the landing probe's way handed to the walk
 import type { Goal, GotoOptions, SkillResult } from '../skills/types.ts';
@@ -57,6 +57,7 @@ import type { BlockInfo, ItemStack } from '../world/types.ts';
 import { corridorAirborne, corridorProviderOf, corridorWanted } from '../skills/fly/corridor/registry.ts';
 import type { CorridorReport, SkyHint, StepOutcome } from '../skills/fly/corridor/executor.ts';
 import { CORRIDOR_HEALTH_MIN, corridorEndLine, flyWayWindow, REFILL_MOB_REACH, runCorridorTrip, stopCorridorTrip, type CorridorWiring, type TripStyle } from './commands-corridor.ts';
+import { TripStops, tripOwn } from './trip-stop.ts';
 import { nodeFeet, wayAt, wayGate, wayMobs, wayPrice, wayProven, WayScout, wayStretchOptions, WAY_ARM_NEAR, WAY_NEAR, WAY_OVER_S, WAY_PROVE_MS, WAY_PROVE_NODES, WAY_START_OFF, WAY_TICK_MS, type WayWindow } from '../skills/fly/cave/waywin.ts';
 import { windowRequest } from '../skills/fly/corridor/drive.ts';
 import { flightPrice, flyThenWalkDecide, flyThenWalkWhy, PATH_PACE, takeoffTurn, walkSeconds, type FlyThenWalkAnswer } from '../skills/fly/landprice.ts';
@@ -105,6 +106,19 @@ export const LEG_PROBES = 6;
  * where the bot already stands: the straight-line legs instead.
  */
 export const EXIT_MIN_BLOCKS = 4;
+/**
+ * Track FR6 (F3): a leg of a walk out is worth at most this many times the step (flyRetryBlocks) of flat walking, and at
+ * least WALK_OUT_WAY_MIN (GotoOptions.maxWay): a leg the walk does not reach within it is given up (the Realm, round 10: a
+ * leg to a column 23 blocks on walked 307 blocks down into a cave at y 14). Not the way out of a cave (`probeOpenSky`).
+ */
+export const WALK_OUT_WAY = 3;
+export const WALK_OUT_WAY_MIN = 24;
+/** Track FR6: a walk out's leg with no open-sky cell known ahead, from under open sky, ends within this of the body's height. */
+export const WALK_OUT_NEAR_R = 6;
+/** Track FR6: a step of a trip (a walk out's leg, a walk to a takeoff site): its failure notifies nobody, the trip goes on after it. */
+const LEG_ONWARD: Promise<boolean> = Promise.resolve(true);
+/** the walk of a leg (a walk out's, a walk to a takeoff site): its goal and the walk's options (a leg's bound). */
+type LegWalk = (leg: Goal, o?: GotoOptions) => Promise<SkillResult>;
 /** a glide down is simulated to the end within this many blocks (a farther goal: the flight with rockets, its takeoff simulated). */
 export const GLIDE_SIM_RANGE = 500;
 /**
@@ -194,6 +208,13 @@ export interface FlyControl {
   state(): { gliding: boolean; rockets: number; phase: string | undefined };
   /** The latest `!fly` chain says nothing more and starts no further step; its corridor trip stops (the test harness, between runs). */
   supersede(): void;
+  /**
+   * Track FR6: the one stop of every trip (`!stop`, `!fly stop`, the test harness; Discord and the panel send `!stop`):
+   * every trip running (chat/trip-stop.ts) starts no further step and its walks end, the `!fly` chains say nothing more,
+   * a corridor trip stops. A flight in the air is not landed here (`!stop` stops its process, `!fly stop` lands it).
+   * The lines of what was stopped; `corridor`: a corridor trip outside every trip was stopped (the cave e2e's legs).
+   */
+  stop(): { lines: string[]; corridor: boolean };
   /** a corridor trip to a feet cell whatever its distance (the cave e2e's legs); undefined without a provider. */
   corridor(goal: Vec3, label: string): Promise<CorridorReport> | undefined;
   /**
@@ -906,6 +927,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   processes.add(new FlightProcess(controller, () => current)); // (Track FR4 W2: `!status` names the trip in the air)
   let current: FlyProcess | undefined;
+  /** Track FR6: the trips of this task (`!fly`, `!goto`, `!come`), each a chain of steps a stop ends between any two. */
+  const tripRuns = new TripStops();
+  /** a trip's step not started: the trip was stopped. */
+  const STOPPED: SkillResult = { ok: false, reason: 'interrupted' };
   /** Track FR4 (W3): the target whose flight's warning said the rockets at hand (sayFlight): its FlyProcess says them no more. */
   let warnedFor: FlyTarget | undefined;
   /**
@@ -934,6 +959,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       say: (m) => d.chat.say(m),
       health: () => (world.self.healthKnown === false ? undefined : world.self.health), // decision 0168: the takeoff's floor
       eating: () => kit?.eater.busy === true, // Track FR4 (F5): a bite under way finishes before the takeoff
+      hungry: () => kit?.urgentBite() === true, // Track FR6 (F5): an urgent bite is taken before the takeoff
+      kitBusy: (): boolean => current !== undefined && current !== p && !current.done, // Track FR6 (F2): a newer flight wears the elytra
       restock: (item, n) => restockFromBoxes(d.task, item, n),
       elytra: (distance, hold, climb, over, arrive) => spareFor(distance, false, hold, climb, over, arrive), // the climb, the cruise's height and the arrival of the second check
       ...(routeOn() ? { route: { grid: routeGrid, plan: routePlanner } } : {}),
@@ -966,6 +993,21 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     flyGen++;
     stopCorridorTrip(task);
   };
+  // (`flying`, `!fly stop`: only the trips that may fly; `!stop` and the harness: every trip)
+  const stopTrips = (o: { flying?: boolean } = {}): { lines: string[]; corridor: boolean } => {
+    const lines = tripRuns.stop(o);
+    flyGen++;
+    const corridor = stopCorridorTrip(task);
+    return { lines, corridor: corridor && lines.length === 0 };
+  };
+  pve.tripStop = () => stopTrips().lines;
+  /** Track FR6: a trip's flight; none when the trip was stopped (it ends `interrupted`, as a stopped flight does). */
+  const fly = (target: FlyTarget): Promise<FlyOutcome> => {
+    if (tripRuns.stopped()) return Promise.resolve({ ok: false, reason: 'interrupted', target, distance: 0, seconds: 0, notes: [] });
+    tripRuns.mayFly();
+    tripRuns.stage('flying');
+    return start(target).result;
+  };
   const control: FlyControl = {
     controller,
     kitOps,
@@ -973,6 +1015,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     current: () => current,
     start,
     supersede,
+    stop: () => stopTrips(),
     state: () => ({ gliding: loop.state.gliding, rockets: readKit(inv, memory()).rocketsHotbar, phase: controller.status().phase }),
     corridor: (goal, label) => {
       const provider = corridorProviderOf(task, skills.nav.coarseLayer);
@@ -1185,8 +1228,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return hopOffer(pick, { x: fc.x, y: fc.y, z: fc.z }, label, half);
   };
   /** a body that has just arrived (a teleport, a respawn, a reconnect) has no chunks round it: a decision under a roof waits for them, this many chunks each way, at most this long. */
-  const liveRound = async (from: Vec3): Promise<void> => {
-    if (typeof world.isLoaded !== 'function') return;
+  // (the chunks missing when it was asked: 0, nothing waited for)
+  const liveRound = async (from: Vec3): Promise<number> => {
+    if (typeof world.isLoaded !== 'function') return 0;
     const cx = Math.floor(from.x) >> 4;
     const cz = Math.floor(from.z) >> 4;
     const missing = (): number => {
@@ -1195,10 +1239,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       return n;
     };
     const m0 = missing();
-    if (!m0) return;
+    if (!m0) return 0;
     const t0 = Date.now();
     while (missing() > 0 && Date.now() - t0 < LIVE_WAIT_MS) await loop.waitTicks(5);
     log.info(`fly: the live model round the body was not loaded (${m0} of ${(2 * LIVE_WAIT_CHUNKS + 1) ** 2} chunks missing): waited ${Date.now() - t0} ms for it (${missing()} still missing)`);
+    return m0;
   };
   /**
    * how this flight takes off: a ledge (ledgeFor), else the jump along the first heading whose
@@ -1206,7 +1251,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * tree canopy, 2026-10-31), else straight up the open column over the bot (verticalFor), else a
    * route out through the planner (routeTakeoffFor), else refused with the line (walk out, or a takeoff site).
    */
-  const takeoffFor = async (from: Vec3, target: LandingTarget, sky: SkyCheck, rockets: number, quiet = false, o: { route?: boolean; said?: string[] } = {}): Promise<{ ledge?: Ledge; takeoffYaw?: number; vertical?: number; routeTakeoff?: TakeoffRoute } | { refuse: string }> => {
+  // (Track FR6, F3: `cause`, why every climb was refused: terrain not loaded yet and too few rockets are said as they are)
+  const takeoffFor = async (from: Vec3, target: LandingTarget, sky: SkyCheck, rockets: number, quiet = false, o: { route?: boolean; said?: string[] } = {}): Promise<{ ledge?: Ledge; takeoffYaw?: number; vertical?: number; routeTakeoff?: TakeoffRoute } | { refuse: string; cause?: TakeoffCause }> => {
     // (`route` false: no route takeoff (the floor search's takeoffs, kept within its budget; the takeoff on arrival
     // there is the whole chain again); `said`: why the ledge takeoff failed, for the floor search's words)
     const routeFor = (): ReturnType<typeof routeTakeoffFor> => (o.route === false ? Promise.resolve(undefined) : routeTakeoffFor(from, target, rockets, quiet));
@@ -1230,15 +1276,24 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const cz = cruiseHeight(from, target, skyTop, { clearance: d.settings.get('flyClearance'), margin: d.settings.get('flyMargin'), maxClimb: d.settings.get('flyMaxClimb') });
     const yaws = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180].map((o) => sky.yaw + o);
     // any heading (the climbing turn back towards the goal is part of the simulation, its corridor checked with unknown-is-not-air)
-    const r = await jumpTakeoff(simDeps(true), from, target, simOptions(cz.y), rockets, yaws);
+    let r = await jumpTakeoff(simDeps(true), from, target, simOptions(cz.y), rockets, yaws);
     if (r.yaw !== undefined && r.yaw === sky.yaw) return { takeoffYaw: r.yaw };
     if (!quiet) log.info(`fly: the simulated climb: ${r.line}`);
+    // Track FR6 (F3): unloaded terrain is no wall: the climb into it is asked again once the chunks round the body came
+    // (a body that has just arrived has none; at most LIVE_WAIT_MS)
+    if (r.yaw === undefined && takeoffCause(r.tally) === 'unloaded' && (await liveRound(from)) > 0) {
+      r = await jumpTakeoff(simDeps(true), from, target, simOptions(cz.y), rockets, yaws);
+      if (!quiet) log.info(`fly: the simulated climb again, with the chunks round the body: ${r.line}`);
+    }
     if (r.yaw !== undefined) return { takeoffYaw: r.yaw };
     const v = await verticalFor(from, target, rockets, quiet);
     if (v) return v;
     const rt = await routeFor();
     if (rt) return rt;
-    return { refuse: 'fly: no clear climb from here (the simulated climb meets a solid on every heading: trees, a wall, none straight up and no route out); walk outside first' };
+    // (the cause said as it is: walking out a few blocks changes neither, walkOut walks watched instead)
+    const cause = takeoffCause(r.tally);
+    if (cause === 'unloaded' || cause === 'rockets') return { refuse: takeoffCauseLine(cause, r.tally, rockets), cause };
+    return { refuse: 'fly: no clear climb from here (the simulated climb meets a solid on every heading: trees, a wall, none straight up and no route out); walk outside first', cause: 'solid' };
   };
   /** a takeoff site to walk to (sites.ts): the cell, the walk there (blocks of the probed path), the flight from there and its takeoff. */
   interface TakeoffSite {
@@ -1254,7 +1309,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   // (`hop_ask`: a walk's re-check under a roof: a hop may be flown from about here; the walk stops and the hop is decided standing)
   // (`own`, Track FR2: the answer of a decision asked with `!fly`'s own rocket rule, AutoAsk.own: the trip's later questions ask with it too)
   // (`part`, Track FR5: a flight to a stop on the way, the blocks of the trip the elytra covers: the rest is walked)
-  type AutoFly = ({ kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean; warn?: string; part?: number } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string } | { kind: 'hop_ask'; why: string }) & { own?: boolean };
+  // (`cause`, Track FR6: why the takeoff here was refused, takeoffFor; undefined: a closed sky)
+  type AutoFly = ({ kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean; warn?: string; part?: number } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string; cause?: TakeoffCause } | { kind: 'hop_ask'; why: string }) & { own?: boolean };
   /**
    * what an automatic flight is asked with. `own` (Track FR2): `!fly`'s own rocket rule, a flight on any rocket at hand (it
    * warns when they are under the need, rocketsUnderNeedLine) instead of the automatic rule's need (rocketsWhy): a `!fly`
@@ -1553,7 +1609,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         log.info(`fly: the takeoff here is refused (${tk.refuse.replace(/^fly: /, '').replace(/; walk outside first$/, '')}); the takeoff-site search: ${s.line}`);
         if (s.site) return { kind: 'site', site: s.site, line: `walking ${Math.round(s.site.walk)} blocks to take off from ${s.site.x} ${s.site.feet} ${s.site.z}, then flying (${Math.round(distance)} blocks; walking would be ${walkTimeSaid(distance)})` };
       }
-      return { kind: 'walk_out', roof: tk.refuse };
+      return { kind: 'walk_out', roof: tk.refuse, ...(tk.cause ? { cause: tk.cause } : {}) };
     }
     // nothing loose and the box's refill cannot be made here: no flight (the walk, as for a kit that is not ready)
     const noRefill = refillRefusal(k);
@@ -1672,6 +1728,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   /** After the flight: the walk for the rest (also after a miss or a roof landing), or the flight's failure. */
   const afterFlight = (r: FlyOutcome, walk: () => Promise<SkillResult>): Promise<SkillResult> => {
+    // (Track FR6: a trip stopped in the air walks no more after its landing)
+    if (tripRuns.stopped()) return Promise.resolve(STOPPED);
+    tripRuns.stage('walking the rest');
     // no_glide too: the server let no glide start (rockets that fired nothing at the takeoff; the Realm, 2026-11-09, the trip
     // home ended there 520 blocks short): the walk goes on and looks for another takeoff on the way
     // (decision 0168: and a takeoff the health refused: the trip walks)
@@ -1692,6 +1751,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   /** Track FR1: afterFlight's `no_rockets`: rockets crafted here when the rest is a flight's way, the line, the walk. */
   const outOfRockets = async (r: FlyOutcome, walk: () => Promise<SkillResult>): Promise<SkillResult> => {
+    if (tripRuns.stopped()) return STOPPED;
     const here = position();
     const g = r.target.goal;
     const rest = here ? hdist(here, g ? { x: g.x + 0.5, z: g.z + 0.5 } : r.target) : r.distance;
@@ -1766,6 +1826,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // farm's spawning box, 45 blocks over the platform, and the leg failed at once); at most LEG_PROBES, the nearest first
     const nav = probeNavOf(pve.mover);
     const tried: string[] = [];
+    // no open-sky cell known ahead: `step` blocks along the line, any height from under a roof (the way out may lead up);
+    // from under open sky at about this height (Track FR6: an `xz` leg from a hilltop walked 307 blocks down into a cave)
+    const ahead = (): Goal => {
+      const x = Math.floor(from.x + ux * step);
+      const z = Math.floor(from.z + uz * step);
+      return open ? { type: 'near', p: { x: x + 0.5, y: Math.floor(from.y + 1e-6), z: z + 0.5 }, r: WALK_OUT_NEAR_R } : { type: 'xz', x, z };
+    };
     // the nearest open sky the bot can walk to (a mineshaft: its top, wherever that is), when it is not right here
     if (nav && !open) {
       const exit = await probeOpenSky(nav, from);
@@ -1788,25 +1855,36 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const r = await probePath(nav, { type: 'near', p: { x: x + 0.5, y: top, z: z + 0.5 }, r: 0.5 }, from, { nodes: LAND_PROBE_NODES, ms: LAND_PROBE_MS, noLongFalls: true });
         if (r?.status === 'found') return { goal, tried };
         tried.push(`${x} ${top} ${z}:${r ? r.status : 'nostart'}`);
-        if (tried.length >= LEG_PROBES) return { goal: { type: 'xz', x: Math.floor(from.x + ux * step), z: Math.floor(from.z + uz * step) }, tried };
+        if (tried.length >= LEG_PROBES) return { goal: ahead(), tried };
       }
     }
-    return { goal: { type: 'xz', x: Math.floor(from.x + ux * step), z: Math.floor(from.z + uz * step) }, tried };
+    return { goal: ahead(), tried };
   };
   /**
    * the sky over the start is closed (indoors, underground, under trees): walk towards the
    * goal in legs of flyRetryBlocks (each to an open-sky cell on the way, `openSkyLeg`) and try the
    * takeoff again after each; `walk` walks the whole way (the goal's own goto / come) when the legs
    * cannot be planned or the flight is never worth it.
+   * Track FR6: a refusal a few blocks on would not change (the climb into terrain not loaded yet, too few rockets for
+   * the climb: `cause`) is decided once: the walk, watched for a takeoff on the way (watchWalk), not legs of seconds of
+   * simulations each. A leg is a bounded walk (WALK_OUT_WAY a block of the step): a leg the walk does not reach within
+   * it (a way down a cave) is given up and the rest walked; the legs' ends notify nobody (the trip goes on after them).
    */
-  const walkOut = async (goalBlock: Vec3, label: string, half: number, first: { roof: string; own?: boolean }, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>): Promise<SkillResult> => {
+  const walkOut = async (goalBlock: Vec3, label: string, half: number, first: { roof: string; own?: boolean; cause?: TakeoffCause }, walk: () => Promise<SkillResult>, legWalk: LegWalk): Promise<SkillResult> => {
+    if (tripRuns.stopped()) return STOPPED;
+    const why = first.roof.replace(/^fly: /, '').replace(/; walk outside first$/, '');
+    lastWalk = { why, at: Date.now() };
+    if (first.cause === 'unloaded' || first.cause === 'rockets') return walkOnce(goalBlock, label, half, first, walk, legWalk);
     d.chat.say(`${first.roof.replace(/; walk outside first$/, '')}; walking towards ${label} and taking off outside`);
-    lastWalk = { why: first.roof.replace(/^fly: /, '').replace(/; walk outside first$/, ''), at: Date.now() };
-    log.info(`fly: ${first.roof} -> walking out towards ${label}, a takeoff try every ${d.settings.get('flyRetryBlocks')} blocks`);
+    const step0 = d.settings.get('flyRetryBlocks');
+    log.info(`fly: ${first.roof} -> walking out towards ${label}, ${legSpacingSaid(step0)}`);
+    tripRuns.mayFly();
+    tripRuns.stage('walking out to open sky to take off');
     // Track FR4 (W10): the first leg that ends under open sky with the takeoff there refused asks the takeoff-site search
     // once (one walk to one chosen site, runAuto); the legs after it are half a step or more (legScan)
     let sited = false;
     for (let leg = 0; leg < 64; leg++) {
+      if (tripRuns.stopped()) return STOPPED;
       const from = position();
       if (!from) return walk();
       const step = d.settings.get('flyRetryBlocks');
@@ -1814,22 +1892,45 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (total <= Math.max(step, d.settings.get('flyMin'))) return walk();
       const open = leg > 0 && landable(Math.floor(from.x), Math.floor(from.z), from.y) !== undefined;
       const { goal: legGoal, tried, exit } = await openSkyLeg(from, goalBlock, step, open);
-      log.info(`fly: leg ${leg + 1} to ${exit !== undefined && legGoal.type === 'block' ? `the nearest open sky by walking ${legGoal.p.x} ${legGoal.p.y} ${legGoal.p.z} (${exit} blocks)` : legGoal.type === 'block' ? `the open-sky cell ${legGoal.p.x} ${legGoal.p.y} ${legGoal.p.z}` : legGoal.type === 'xz' ? `${legGoal.x} ${legGoal.z} (no ${tried.length ? 'reachable ' : ''}open-sky cell known ahead)` : 'the goal'}${tried.length ? ` (no path to ${tried.join(', ')})` : ''}`);
-      const r = await legWalk(legGoal);
-      if (!r.ok) return r.reason === 'interrupted' ? r : walk();
+      if (tripRuns.stopped()) return STOPPED;
+      log.info(`fly: leg ${leg + 1} to ${exit !== undefined && legGoal.type === 'block' ? `the nearest open sky by walking ${legGoal.p.x} ${legGoal.p.y} ${legGoal.p.z} (${exit} blocks)` : legGoal.type === 'block' ? `the open-sky cell ${legGoal.p.x} ${legGoal.p.y} ${legGoal.p.z} (${Math.round(hdist(from, { x: legGoal.p.x + 0.5, z: legGoal.p.z + 0.5 }))} blocks on)` : legGoal.type === 'xz' ? `${legGoal.x} ${legGoal.z} (no ${tried.length ? 'reachable ' : ''}open-sky cell known ahead)` : `${Math.floor(legGoal.p.x)} ${Math.floor(legGoal.p.y)} ${Math.floor(legGoal.p.z)}, at about this height (no ${tried.length ? 'reachable ' : ''}open-sky cell known ahead)`}${tried.length ? ` (no path to ${tried.join(', ')})` : ''}`);
+      // (the way out of a cave, `exit`, is as long as it is; any other leg is bounded)
+      const r = await legWalk(legGoal, exit === undefined ? { maxWay: Math.max(WALK_OUT_WAY_MIN, WALK_OUT_WAY * step) } : {});
+      if (!r.ok) {
+        if (r.reason === 'interrupted') return r;
+        log.info(`fly: leg ${leg + 1} of the walk out to ${label} ended ${r.reason ?? 'failed'}: given up, walking the rest`);
+        return walk();
+      }
       // (a refusal out here says why, once: tripFly)
       const here = position();
       const site = !sited && here !== undefined && landable(Math.floor(here.x), Math.floor(here.z), here.y) !== undefined;
       if (site) sited = true;
       const again = await tripFly(goalBlock, label, half, askOf(first, { site }));
+      if (tripRuns.stopped()) return STOPPED;
+      if (again?.kind === 'walk_out' && (again.cause === 'unloaded' || again.cause === 'rockets')) return walkOnce(goalBlock, label, half, { ...first, roof: again.roof, cause: again.cause }, walk, legWalk);
       if (again?.kind === 'fly') {
         sayFlight(again);
-        return afterFlight(await start(again.target).result, walk);
+        return afterFlight(await fly(again.target), walk);
       }
       if (again?.kind === 'site') return runAuto(again, () => goalBlock, label, half, walk, legWalk);
       if (!again) return walk();
     }
     return walk();
+  };
+  /**
+   * Track FR6 (F3): a takeoff refused for a cause a few blocks on does not change (the climb into terrain not loaded yet,
+   * too few rockets for the climb): said once with its cause, and the walk, watched for a takeoff on the way (watchWalk:
+   * every flyRecheckBlocks, not near a refused takeoff), instead of a walk out of legs with seconds of simulations each.
+   */
+  const walkOnce = (goalBlock: Vec3, label: string, half: number, first: { roof: string; own?: boolean; cause?: TakeoffCause }, walk: () => Promise<SkillResult>, legWalk: LegWalk): Promise<SkillResult> => {
+    const why = first.roof.replace(/^fly: /, '');
+    d.chat.say(`fly: ${why}; walking towards ${label}, looking for a takeoff on the way`);
+    log.info(`fly: ${why} -> walking towards ${label}, the takeoff asked again on the way (no walk out in legs: a few blocks on change nothing)`);
+    const here = position();
+    if (here) refusedTakeoffs.push({ x: here.x, z: here.z, at: Date.now() });
+    tripRuns.mayFly();
+    tripRuns.stage('walking, looking for a takeoff on the way');
+    return watchWalk(() => goalBlock, label, half, walk, walk, legWalk, first.own === true);
   };
   /** the walk ended where the planner has no way on (`unreachable`, `no progress possible`): a glide down may help. */
   const noWay = (r: SkillResult): boolean => !r.ok && ((r as { reason?: string }).reason === 'unreachable' || /no progress|no path/.test((r as { reason?: string }).reason ?? ''));
@@ -1890,7 +1991,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     const lg = target.ledge;
     d.chat.say(`${target.glide ? 'gliding down' : 'flying'} to ${label} (${Math.round(dist)} blocks, ${Math.round(drop)} down; the walk found no way${lg ? `; stepping off at ${lg.x} ${lg.feet} ${lg.z}` : ''}${target.then ? `; ${target.then}` : ''})`);
-    return afterFlight(await start(target).result, walk);
+    return afterFlight(await fly(target), walk);
   };
   /**
    * carry out an automatic flight's decision: fly from here; walk to the takeoff site and fly
@@ -1910,19 +2011,20 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (again?.kind !== 'fly') return r;
     log.info(`fly: the flight came down ${Math.round(came)} blocks from its start; flying again`);
     d.chat.say(`the flight came down ${Math.round(came)} blocks from its start; flying again`);
-    return start(again.target).result;
+    return fly(again.target);
   };
   /**
    * The walk after a flight that came down short (a roof in the climb out of a cave, a takeoff that fell back): re-checked
    * for a takeoff on the way like any long walk (the Realm, 2026-11-09: the climb out of the cave hit its roof and the
    * bot walked all 1072 blocks home); the takeoff it came down from counts as refused.
    */
-  const watched = (at: Vec3 | undefined, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>, own = false) => (): Promise<SkillResult> => {
+  const watched = (at: Vec3 | undefined, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: LegWalk, own = false) => (): Promise<SkillResult> => {
     const here = position();
     if (at && here && hdist(at, here) <= SHORT_FLIGHT) refusedTakeoffs.push({ x: at.x, z: at.z, at: Date.now() });
     return watchWalk(goal, label, half, walk, walk, legWalk, own);
   };
-  const runAuto = async (f: AutoFly, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>, pieces = 0, lost = 0): Promise<SkillResult> => {
+  const runAuto = async (f: AutoFly, goal: () => Vec3 | undefined, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: LegWalk, pieces = 0, lost = 0): Promise<SkillResult> => {
+    if (tripRuns.stopped()) return STOPPED; // (Track FR6: a stopped trip decides nothing more)
     const g0 = goal();
     if (!g0) return walk();
     if (f.kind === 'walk_out') return walkOut(g0, label, half, f, walk, legWalk);
@@ -1944,7 +2046,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       sayFlight(f);
       const at = position();
       const health0 = world.self.health;
-      const r = await retryShort(await start(f.target).result, at, g0, label, half, f.own);
+      const r = await retryShort(await fly(f.target), at, g0, label, half, f.own);
       // a piece of a way stood where it was to: the trip asks again at once from there (the next piece, the
       // rest of the way as one hop, the way out), PIECES_MAX times at most; else the walk, watched, as after any flight
       if (f.piece && r.ok && pieces < PIECES_MAX) {
@@ -1967,14 +2069,16 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     d.chat.say(f.line, flightLevel()); // (Track FR3, W2)
     const s = f.site;
     log.info(`fly: walking ${Math.round(s.walk)} blocks to the takeoff site ${s.x} ${s.feet} ${s.z}${s.floor ? ` (a floor the walk reaches: ${s.floor.cells} cells, ${s.floor.edges} on an edge)` : ''}, then flying ${Math.round(s.flyDist)} blocks to ${label}`);
+    tripRuns.mayFly();
+    tripRuns.stage(`walking to the takeoff site ${s.x} ${s.feet} ${s.z}`);
     const r = await legWalk({ type: 'block', p: { x: s.x, y: s.feet, z: s.z } });
-    if (!r.ok && r.reason === 'interrupted') return r;
+    if ((!r.ok && r.reason === 'interrupted') || tripRuns.stopped()) return STOPPED;
     const g = goal() ?? g0;
     const again = r.ok ? await autoFly(g, label, half, askOf(f, { site: false })) : undefined;
     if (again?.kind === 'fly') {
       sayFlight(again);
       const at = position();
-      return afterFlight(await retryShort(await start(again.target).result, at, g, label, half, f.own), watched(at, goal, label, half, walk, legWalk, f.own));
+      return afterFlight(await retryShort(await fly(again.target), at, g, label, half, f.own), watched(at, goal, label, half, walk, legWalk, f.own));
     }
     const here = position();
     if (here) refusedTakeoffs.push({ x: here.x, z: here.z, at: Date.now() });
@@ -2008,7 +2112,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * (standing, dry, no ladder), the takeoff is checked again from there and the flight (or the walk to its
    * site) goes; else the walk resumes. Never while another process (flee, guard, a fight) has control.
    */
-  const watchWalk = async (goal: () => Vec3 | undefined, label: string, half: number, walking: () => Promise<SkillResult>, rest: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>, ownRule = false): Promise<SkillResult> => {
+  const watchWalk = async (goal: () => Vec3 | undefined, label: string, half: number, walking: () => Promise<SkillResult>, rest: () => Promise<SkillResult>, legWalk: LegWalk, ownRule = false): Promise<SkillResult> => {
+    if (tripRuns.stopped()) return STOPPED;
     const every = d.settings.get('flyRecheckBlocks');
     const from = position();
     const g0 = goal();
@@ -2068,6 +2173,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     done = true;
     clearInterval(timer);
     if (!found || r.ok) return r;
+    if (tripRuns.stopped()) return STOPPED;
     const g = goal();
     const here = position();
     if (!g || !here) return rest();
@@ -2111,7 +2217,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * that led to a floor from which the trip did not arrive is not asked again within FLOOR_ONCE_R blocks for FLOOR_ONCE_MS,
    * so a trip cannot go round between a floor and a failing walk (a trip that arrived leaves no mark). Any other end of the walk is returned as it is: every trip that flies or walks today is untouched.
    */
-  const floorFallback = async (r: SkillResult, roof: string, goalBlock: Vec3, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>): Promise<SkillResult> => {
+  const floorFallback = async (r: SkillResult, roof: string, goalBlock: Vec3, label: string, half: number, walk: () => Promise<SkillResult>, legWalk: LegWalk): Promise<SkillResult> => {
     if (!noWay(r) || !d.settings.get('autoFly')) return r;
     const from = position();
     if (!from || controller.active || dim() !== OVERWORLD) return r;
@@ -2144,7 +2250,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (end.ok) floorTried.splice(floorTried.indexOf(mark), 1);
     return end;
   };
-  const walk0 = pve.walk.bind(pve);
+  const walk00 = pve.walk.bind(pve);
+  // (Track FR6: a stopped trip walks no more: its next walk is not started)
+  const walk0: typeof walk00 = (...a) => (tripRuns.stopped() ? Promise.resolve(STOPPED) : walk00(...a));
   /**
    * Track RF11: a trip owns the body from its start to its end (ProcessManager.own): its steps (a walk to a takeoff site,
    * the flight, the walk in) hand over directly and no chore takes the body between them, while the trip decides its next
@@ -2153,9 +2261,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    */
   const owned = async <T>(why: string, run: () => Promise<T>): Promise<T> => {
     const release = (processes as { own?: (why: string) => () => void }).own?.(why);
+    // (Track FR6: a stop of the trip this runs in releases the hold at once, chat/trip-stop.ts)
+    let ended!: () => void;
+    if (release) tripOwn(release, new Promise<void>((r) => (ended = r)));
     try {
       return await run();
     } finally {
+      ended?.();
       release?.();
     }
   };
@@ -2324,9 +2436,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       log.warn(`fly: the rockets before the trip: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
-  pve.walk = async (goal: Goal, opts: GotoOptions = {}, label?: string): Promise<SkillResult> => {
+  // (Track FR6: each a trip a stop ends between any two of its steps, chat/trip-stop.ts)
+  pve.walk = (goal: Goal, opts: GotoOptions = {}, label?: string): Promise<SkillResult> => {
     if (goal.type !== 'block') return walk0(goal, opts, label);
-    return owned(label ?? 'a walk', () => tripWalk(goal, opts, label)); // (Track RF11: the trip owns the body throughout)
+    return tripRuns.run(label?.replace(/^walking (to )?/, '') ?? fmt(goal.p), () => owned(label ?? 'a walk', () => tripWalk(goal, opts, label))); // (Track RF11: the trip owns the body throughout)
   };
   /** pve.walk to a block (a trip: it may fly; above). */
   const tripWalk = async (goal: Extract<Goal, { type: 'block' }>, opts: GotoOptions, label: string | undefined): Promise<SkillResult> => {
@@ -2343,13 +2456,17 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     };
     // the walk, and a glide down when it finds no way to a goal far below
     const walkOrGlide = async (): Promise<SkillResult> => glideFallback(await plain(), goal.p, name, 1, plain);
-    const legWalk = (leg: Goal) => walk0(leg, opts, `walking to ${name} (to open sky)`);
+    const legWalk: LegWalk = (leg, o) => walk0(leg, { ...opts, ...o }, `walking to ${name} (to open sky)`, LEG_ONWARD);
     const air = await takeOver(goal.p, name, 1, false);
-    if (air) return afterTakeOver(air, () => pve.walk(goal, opts, label), plain);
+    if (air) {
+      tripRuns.mayFly(); // (Track FR6: `!fly stop` ends it)
+      return afterTakeOver(air, () => pve.walk(goal, opts, label), plain);
+    }
     await rocketsFirst(goal.p); // (F4: the readiness's rockets first, then the decision)
     const f = await tripFly(goal.p, name, 1); // a refusal says why (sayWalk)
     // a walk that does not fly looks for a takeoff again on the way
     if (!f) return watchWalk(() => goal.p, name, 1, plain, plain, legWalk).then((r) => glideFallback(r, goal.p, name, 1, plain));
+    tripRuns.mayFly(); // (Track FR6: a walk that decided a flight, a takeoff site or a walk out: `!fly stop` ends it)
     const r = await runAuto(f, () => goal.p, name, 1, f.kind === 'walk_out' ? walkOrGlide : plain, legWalk);
     // the walk out found no way and no glide down was found: a floor the walk reaches, last
     return f.kind === 'walk_out' ? floorFallback(r, f.roof, goal.p, name, 1, plain, legWalk) : r;
@@ -2486,7 +2603,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   // the trips home the bot makes by itself (dawn, respawn, after a guard fight, after a food or branch mining job): they
   // fly too, over flyMin, as the low-priority home return (the owner: far from home it walked the whole way back)
   const returnHome0 = pve.returnHome.bind(pve);
-  pve.returnHome = async (why: string, opts: { timeoutTicks?: number; ifIdle?: boolean; walkMax?: number } = {}): Promise<SkillResult> => {
+  // (Track FR6: a trip a stop ends between its steps, as `!goto`'s)
+  pve.returnHome = (why: string, opts: { timeoutTicks?: number; ifIdle?: boolean; walkMax?: number } = {}): Promise<SkillResult> => tripRuns.run('home', () => homeTrip(why, opts), { flies: true });
+  const homeTrip = async (why: string, opts: { timeoutTicks?: number; ifIdle?: boolean; walkMax?: number }): Promise<SkillResult> => {
     const h = task.home?.get();
     if (!h || controller.active) return returnHome0(why, opts);
     const busy = (): boolean => !!opts.ifIdle && processes.userProcesses().length > 0;
@@ -2495,6 +2614,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // Track RF11: a trip home that flies owns the body from its decision to its end (the flight, then the walk in); one
     // that walks is the walk home alone, as before (a chore may still take the body from it)
     const release = (processes as { own?: (why: string) => () => void }).own?.(`the trip home (${why})`);
+    let ended!: () => void;
+    if (release) tripOwn(release, new Promise<void>((r) => (ended = r))); // (Track FR6: a stop releases the hold at once)
     try {
       // decision 0168: a trip home farther than `walkMax` (after a respawn) is flown or not made: nothing says it walks,
       // and the reason it cannot fly is the answer (the caller says it)
@@ -2511,6 +2632,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           return { ok: false, reason: `cannot fly: ${no}` };
         }
         if (busy()) return { ok: false, reason: 'busy' };
+        if (tripRuns.stopped()) return STOPPED;
+        tripRuns.mayFly();
+        tripRuns.stage('flying');
         for (const p of processes.find('home')) processes.stop(p, 'replaced');
         log.info(`${why}: flying home to ${goal.x} ${goal.y} ${goal.z} (${far.line})`);
         const r = await start(far.target, { home: true }).result;
@@ -2527,31 +2651,40 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         return await returnHome0(why, opts);
       }
       if (busy()) return { ok: false, reason: 'busy' }; // a command came while the landing was looked for
+      if (tripRuns.stopped()) return STOPPED;
+      tripRuns.mayFly();
+      tripRuns.stage('flying');
       for (const p of processes.find('home')) processes.stop(p, 'replaced');
       log.info(`${why}: flying home to ${goal.x} ${goal.y} ${goal.z} (${f.line})`);
       const r = await start(f.target, { home: true }).result;
       return await afterFlight(r, () => returnHome0(why, { ...opts, ifIdle: false }));
     } finally {
+      ended?.();
       release?.();
     }
   };
   const come0 = pve.come.bind(pve);
-  pve.come = async (name: string, o: { urgent?: boolean } = {}): Promise<SkillResult> => {
+  pve.come = (name: string, o: { urgent?: boolean } = {}): Promise<SkillResult> => tripRuns.run(name, () => comeTrip(name, o));
+  const comeTrip = async (name: string, o: { urgent?: boolean }): Promise<SkillResult> => {
     const playerBlock = (): Vec3 | undefined => {
       const feet = pve.playerFeet(name);
       return feet ? feetCellOf(feet) : undefined;
     };
     const block = playerBlock();
-    const plain = () => come0(name, o);
+    const plain = (): Promise<SkillResult> => (tripRuns.stopped() ? Promise.resolve(STOPPED) : come0(name, o));
     if (!block) return plain();
     // (Track RF11: the trip owns the body throughout)
     return owned(`coming to ${name}`, async () => {
       const air = await takeOver(block, name, 2, false);
-      if (air) return afterTakeOver(air, () => pve.come(name, o), plain);
+      if (air) {
+        tripRuns.mayFly();
+        return afterTakeOver(air, () => pve.come(name, o), plain);
+      }
       await rocketsFirst(block); // (F4)
       const f = await tripFly(block, name, 2); // a refusal says why (sayWalk)
-      const legWalk = (leg: Goal) => walk0(leg, {}, `walking to ${name} (to open sky)`);
+      const legWalk: LegWalk = (leg, lo) => walk0(leg, lo ?? {}, `walking to ${name} (to open sky)`, LEG_ONWARD);
       if (!f) return watchWalk(playerBlock, name, 2, plain, plain, legWalk).then((r) => glideFallback(r, block, name, 2, plain));
+      tripRuns.mayFly();
       return runAuto(f, playerBlock, name, 2, plain, legWalk);
     });
   };
@@ -2763,8 +2896,6 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   const spareTails = new WeakMap<object, string>();
   /** Track FR1: the `!fly` commands that crafted rockets before their takeoff (once a command), and how many. */
   const rocketsCrafted = new WeakMap<object, number>();
-  /** the flights a `!fly` started (its chain says the end line; `!fly stop` supersedes that chain and says it instead). */
-  const flyOwned = new WeakSet<FlyProcess>();
   const flyDef: Parameters<typeof d.chat.register>[0] = {
     name: 'fly',
     help: '<x y z> | <waypoint> | <player> | home | via <wp> ... | route <prefix> [noshortcut] | stop | status | box [<slot>] (fly there with the elytra and land on it; via / route: fly the waypoints in order, the cave stretches flown with flyCave on; stop: land now)',
@@ -2776,31 +2907,33 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const { args, sender } = ctx;
       const sub = args[0]?.toLowerCase();
       let gen = flyGen;
-      const live = (): boolean => gen === flyGen;
+      // (Track FR6: and the trip this chain runs in was not stopped: a `!stop` supersedes it as `!fly stop` does)
+      const live = (): boolean => gen === flyGen && !tripRuns.stopped();
       const reply = (m: string, tag?: TagLike): void => {
         if (live()) ctx.reply(m, tag);
         else log.info(`fly: a superseded trip's line not said: ${m}`);
       };
       if (sub === 'stop') {
         const p = current;
-        gen = ++flyGen;
-        const trip = stopCorridorTrip(task); // a corridor trip ends after its step in progress
+        // Track FR6: the one stop of every trip (its next step starts nothing, its walk ends, a corridor trip stops after
+        // its step in progress); a flight in the air lands and does its ground work (the chestplate)
+        const stopped = stopTrips({ flying: true });
+        gen = flyGen;
         if (p?.land('stopped')) {
           reply('landing');
-          // the `!fly` this stops is superseded and says nothing more (no late line in a next trip, no walk on), so
-          // its landing is told here, unless a newer trip supersedes this command too (a `!goto` or `!come` says its own end)
-          if (flyOwned.has(p)) {
-            void p.result.then(
-              (r) => {
-                if (r.reason !== 'interrupted' && r.reason !== 'replaced') reply(flyEndLine(r), 'quiet');
-              },
-              () => undefined,
-            );
-          }
+          // the trip this stops says nothing more (no late line in a next trip, no walk on), so its landing is told
+          // here, unless a newer trip supersedes this command too
+          void p.result.then(
+            (r) => {
+              if (r.reason !== 'interrupted' && r.reason !== 'replaced') reply(flyEndLine(r), 'quiet');
+            },
+            () => undefined,
+          );
         } else if (controller.active) {
           controller.landNow('stopped');
           reply('landing');
-        } else reply(trip ? 'fly: the corridor trip stops after this step' : 'fly: not flying');
+        } else if (stopped.lines.length) reply(`fly: stopped ${stopped.lines.join('; ')}`);
+        else reply(stopped.corridor ? 'fly: the corridor trip stops after this step' : 'fly: not flying');
         return;
       }
       if (sub === 'status') {
@@ -2852,14 +2985,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       // (Track RF11: a trip owns the body from its start to its end, its steps and the moments between them)
       const trip = `flying to ${t.label}`;
       if (controller.active && current?.phase === 'flying') {
-        void owned(trip, async () => {
+        void tripRuns.run(t.label, () => owned(trip, async () => {
           const p = await takeOver(t.goal, t.label, t.half, true);
           if (!p) {
             reply('fly: the flight is landing; try again once it stands', 'quiet');
             return;
           }
-          flyOwned.add(p);
           const r = await p.result;
+          if (!live()) return; // (Track FR6: stopped in the air: nothing after the landing)
           // (Track FR1: down out of rockets is a landing too: it was said as `roof` before, and walked)
           const landed = r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'no_rockets';
           if (!p.retargeted && landed) {
@@ -2872,7 +3005,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           const w = t.player ? await come0(t.player) : await walk0({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`);
           if (w.ok) reply(`walked to ${t.label}`, 'normal');
           else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
-        });
+        }), { flies: true });
         return;
       }
       // docs/dev/flight-kit.md "An elytra on hand": an elytra that does not cover the trip: a better one to hand is put
@@ -2964,6 +3097,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const prov = corridorProviderOf(task, skills.nav.coarseLayer);
         const top = skyTop(t.goal.x, t.goal.z);
         if (!stood && caveOn() && prov && (top === undefined || top >= t.goal.y)) {
+          tripRuns.stage('following a corridor');
           const r = await runCorridorTrip(corridorWiring(), prov, t.goal, t.label, tripStyle());
           if (!noCorridorAtAll(r)) {
             said = true;
@@ -2971,13 +3105,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
             return r.ok ? { ok: true } : { ok: false, reason: r.reason ?? 'failed' };
           }
         }
+        tripRuns.stage('walking the rest');
         return walk0({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`, undefined, 'fly'); // (W1: its failure is the `!fly`'s)
       };
       // the trip by the automatic flight's way, asked with `!fly`'s own rocket rule: a takeoff site, the flight (Track
       // FR5: to a stop on the way when the elytra covers only a part), the rest walked and re-checked on the way
       const viaAuto = async (): Promise<void> => {
         const auto = await tripFly(t.goal, t.label, t.half, { own: true });
-        const w = auto ? await runAuto(auto, () => t.goal, t.label, t.half, rest, (leg) => walk0(leg, {}, `walking to ${t.label} (to open sky)`)) : await rest();
+        const w = auto ? await runAuto(auto, () => t.goal, t.label, t.half, rest, (leg, o) => walk0(leg, o ?? {}, `walking to ${t.label} (to open sky)`, LEG_ONWARD)) : await rest();
         if (said) return;
         if (w.ok) reply(`walked to ${t.label}`, 'quiet');
         else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
@@ -3029,8 +3164,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           reply('fly: already flying', 'quiet');
           return;
         }
+        if (!live()) return; // (Track FR6: stopped while the flight was decided)
+        tripRuns.stage('flying');
         const p = start(f.target);
-        flyOwned.add(p);
         const walking = f.target.cell && f.target.cell.kind !== 'goal' ? `, then walking ${Math.round(hdist(f.target, goalTarget))} blocks` : '';
         // Track FR1: a long flight says what it will cost; one on fewer rockets than its need (nothing to craft them from)
         // says, in a line of its own (one line would pass the chat's limit), that it may come down short and walk the rest
@@ -3099,7 +3235,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (drawnIn) log.info(`fly: ${t.label} lies under a roof and no recording leads into it: the plain flight, its end along a drawn entry when one proves clear`);
       if (!t.player && !learnedIn && !drawnIn && provider && corridorWanted(String(d.settings.get('flyCorridor')), provider, distance, top === undefined || top >= t.goal.y)) {
         reply(`flying to ${t.label} along a corridor (${Math.round(distance)} blocks; ${kitLine(k)})`);
-        void owned(trip, async () => {
+        // (Track FR6: the trip a stop ends, chat/trip-stop.ts)
+        void tripRuns.run(t.label, () => owned(trip, async () => {
+          tripRuns.stage('following a corridor');
           const r = await runCorridorTrip(corridorWiring(), provider, t.goal, t.label, tripStyle());
           // a layer with no corridor at all from here (a start it cannot leave, such as a walled base) is no
           // answer for a flight: the plain flight walks to a takeoff site, flies and lands near the goal, then walks
@@ -3108,10 +3246,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
             reply(`no corridor from here (${r.reason ?? 'none'}); flying the plain way`, 'normal');
             await plain();
           } else reply(corridorEndLine(r, t.label), 'quiet');
-        });
+        }), { flies: true });
         return;
       }
-      void owned(trip, plain);
+      void tripRuns.run(t.label, () => owned(trip, plain), { flies: true }); // (Track FR6: the trip a stop ends, chat/trip-stop.ts)
     },
   };
   d.chat.register(flyDef);
