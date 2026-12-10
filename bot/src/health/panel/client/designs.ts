@@ -4,7 +4,9 @@
 // copy a preset to change (`!design from`) and build it (`!build design`, through the preview with its bill and site).
 // The `designs` topic keeps the lists, the month's spend and a design call in flight current; without the stream the
 // screen asks GET /api/designs while it shows. A new version of the design on screen opens with what changed marked.
-import { DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow } from '../shared.ts';
+// The "game textures" switch (per device, off by default; absent when the server has no art) asks the view with its
+// texture atlas (decision 0061 addendum 2) and draws the blocks with the game's faces.
+import { DESIGN_TEX_KEY, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow } from '../shared.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
 import { dur, nice, why, type El } from './dom.ts';
 import type { Page } from './page.ts';
@@ -18,6 +20,9 @@ interface Open {
   name: string;
   rev: number | null;
 }
+
+/** How long a view waits for its atlas before it shows in colours. */
+const ATLAS_WAIT_MS = 8000;
 
 const usd = (n: number): string => `$${n < 10 ? n.toFixed(2) : n.toFixed(0)}`;
 const ago = (iso: string | null): string => {
@@ -41,6 +46,24 @@ export function setupDesigns(page: Page, views: Views): void {
   const words = el('dg-words');
   const cwords = el('dg-cwords');
   const at = el('dg-at');
+  const texSw = el('dg-tex');
+  /** The device's "game textures" switch: on only when the server has the art and this device turned it on. */
+  const texOn = (): boolean => !!page.last.icons && ui.store.get(DESIGN_TEX_KEY) === '1';
+  /** The atlas image of a view, loaded (null: it did not load in time; the view stays in colours). */
+  const loadAtlas = (url: string): Promise<unknown> =>
+    new Promise((done) => {
+      const img = ui.el('img');
+      const t = env.setTimeout(() => done(null), ATLAS_WAIT_MS);
+      img.addEventListener('load', () => {
+        env.clearTimeout(t);
+        done(img);
+      });
+      img.addEventListener('error', () => {
+        env.clearTimeout(t);
+        done(null);
+      });
+      img.setAttribute('src', url);
+    });
   let sum: DesignsSummary | null = null;
   let joined = false;
   let pollT: unknown = 0;
@@ -91,7 +114,7 @@ export function setupDesigns(page: Page, views: Views): void {
     open = o;
     box.hidden = false;
     say('loading ...');
-    const q = o.kind === 'preset' ? `preset=${encodeURIComponent(o.name)}` : `name=${encodeURIComponent(o.name)}${o.rev ? `&rev=${o.rev}` : ''}`;
+    const q = `${o.kind === 'preset' ? `preset=${encodeURIComponent(o.name)}` : `name=${encodeURIComponent(o.name)}${o.rev ? `&rev=${o.rev}` : ''}`}${texOn() ? '&tex=1' : ''}`;
     let v: DesignView;
     try {
       v = await get<DesignView>(`${DESIGN_VIEW_PATH}?${q}`);
@@ -106,7 +129,10 @@ export function setupDesigns(page: Page, views: Views): void {
     renderView(v);
     const view = await viewer();
     if (!view || n !== asked) return;
+    const img = v.tex && texOn() ? await loadAtlas(v.tex.atlas) : null;
+    if (n !== asked) return;
     say(v.blocks.length || v.site.length ? '' : 'This design places no block.');
+    view.texture(img);
     view.show(v, opts(), same);
   }
 
@@ -124,9 +150,12 @@ export function setupDesigns(page: Page, views: Views): void {
     el('dg-diffline').hidden = !v.diff;
     el('dg-groundsw').hidden = !v.terrain;
     el('dg-diffsw').hidden = !v.diff;
+    el('dg-texsw').hidden = !page.last.icons;
+    texSw.checked = texOn();
     el('dg-change').hidden = v.kind !== 'design';
     el('dg-buildrow').hidden = v.kind !== 'design';
     el('dg-copy').hidden = v.kind !== 'preset';
+    if (v.kind === 'preset' && sum?.presets.find((p) => p.name === v.name)?.ground === 'span') el('dg-busing').value = v.name; // a span preset opened: the bridge form copies it
     const cur = v.versions.find((x) => x.current);
     el('dg-build').disabled = !!cur && cur.rev !== v.rev;
     ui.text('dg-buildnote', cur && cur.rev !== v.rev ? `The build is of the current version (v${cur.rev}): make this one current first.` : '');
@@ -156,6 +185,10 @@ export function setupDesigns(page: Page, views: Views): void {
     v3?.set(opts());
   });
   for (const s of Object.values(sw)) s.addEventListener('change', () => v3?.set(opts()));
+  texSw.addEventListener('change', () => {
+    ui.store.set(DESIGN_TEX_KEY, texSw.checked ? '1' : null);
+    if (open) void openView(open, true); // asked again with (or without) the atlas
+  });
   el('dg-close').addEventListener('click', () => {
     box.hidden = true;
     open = null;
@@ -177,6 +210,15 @@ export function setupDesigns(page: Page, views: Views): void {
     const place = at.value.trim();
     const w = cwords.value.trim();
     void page.send(`!design from ${shown.name}${place ? ` at ${place}` : ''}${w ? ` ${w}` : ''}`, true);
+  });
+  el('dg-bridge').addEventListener('submit', (e) => {
+    e?.preventDefault?.();
+    const a = el('dg-bfrom').value.trim();
+    const b = el('dg-bto').value.trim();
+    if (!a || !b) return;
+    const using = el('dg-busing').value.trim();
+    const w = el('dg-bwords').value.trim();
+    void page.send(`!design bridge ${a} to ${b}${using ? ` using ${using}` : ''}${w ? ` ${w}` : ''}`, true);
   });
   el('dg-build').addEventListener('click', () => {
     const v = shown;
@@ -245,7 +287,7 @@ export function setupDesigns(page: Page, views: Views): void {
     e.hidden = !b;
     if (!b) return;
     const secs = b.secs + Math.max(0, Math.round((Date.now() - got) / 1000));
-    const what = b.kind === 'change' ? `a new version of ${nice(b.name ?? '')}` : b.kind === 'from' ? `a copy of ${nice(b.name ?? '')}` : 'a design';
+    const what = b.kind === 'change' ? `a new version of ${nice(b.name ?? '')}` : b.kind === 'from' ? `a copy of ${nice(b.name ?? '')}` : b.kind === 'bridge' ? `a bridge of ${nice(b.name ?? '')}` : 'a design';
     e.textContent = `Designing ${what}: "${b.words}" ... ${dur(secs)}${b.round ? ` (repair round ${b.round})` : ''}`;
     if (views.shows('designs')) tickT = env.setTimeout(tick, 1000);
   }

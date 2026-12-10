@@ -65,9 +65,10 @@ export const PANEL_BUDGETS = {
    * Decision 0110's `fightOrbs` row (Track K12) took it to 198 409: raised to 199 000.
    * Decision 0110's `mendTrips` row and the longer `autoMend` description (Track XP1) took it to 199 161: raised to 200 000.
    * Decision 0170 addendum's Designs screen (its section, its dock button, its styles and the phone's one column for it)
-   * took it to 203 449: raised to 204 000.
+   * took it to 203 449: raised to 204 000. Decision 0170 addendum 2's bridge form and decision 0061 addendum 2's
+   * textures switch on the Designs screen took it to 204 443: raised to 205 000.
    */
-  html: 204_000,
+  html: 205_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -102,9 +103,12 @@ export const PANEL_BUDGETS = {
    * for a design (preview.ts, the rule of `!design` and the member's line) took it to 297 637: raised to 298 000.
    * Decision 0170 addendum's Designs screen: client/designs.ts (13 613), scene.ts (6 508), viewer.ts (9 967; three.js
    * itself is the `three` row, never a module) and their hooks in boot.ts, dom.ts, main.ts, preview.ts and shared.ts
-   * took it to 329 904 (39 modules, 109 972 gzip): raised to 330 500.
+   * took it to 329 904 (39 modules, 109 972 gzip): raised to 330 500. Decision 0061 addendum 2's textures (the atlas
+   * load and the switch in client/designs.ts, 16 081; the faces' UVs in scene.ts, 8 658; the texture material in
+   * viewer.ts, 11 826) and decision 0170 addendum 2's bridge form took it to 336 915 (39 modules, 111 997 gzip):
+   * raised to 337 500.
    */
-  modules: 330_500,
+  modules: 337_500,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
@@ -186,4 +190,10 @@ export const PANEL_BUDGETS = {
    * them). three 0.187.0: three.module.js 129 714 + three.core.js 290 444 = 420 158 bytes gzipped.
    */
   three: 430_000,
+  /**
+   * decision 0061 addendum 2: one design view's texture atlas (GET /api/designs/atlas/<key>.png), fetched only when the
+   * device's "game textures" switch is on, then kept by the browser (its key is its tiles). 18 x 18 pixels a tile;
+   * measured in docs/panel.md "Measured".
+   */
+  designAtlas: 40_000,
 } as const;

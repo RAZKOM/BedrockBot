@@ -28,7 +28,7 @@ import type { BlockFace } from '../../place/face.ts';
 import { billNeeds, type Bill } from '../bill.ts';
 import { blockId, type BuildBlock, type Cell } from '../types.ts';
 import type { PlacedDesign } from './answer.ts';
-import type { SiteCell, SiteSlice } from './site.ts';
+import { columnIn, rowsOf, type SiteCell, type SiteSlice } from './site.ts';
 
 /** Blocks a design places at most, both parts (the plan of a few sections; a house is a few hundred to a few thousand). */
 export const MAX_DESIGN_BLOCKS = 20_000;
@@ -138,7 +138,7 @@ export function checkDesign(p: PlacedDesign, d: CheckDeps): CheckResult {
   };
   const inSlice = (c: Cell): boolean => {
     const l = local(c);
-    return l.x >= 0 && l.z >= 0 && l.x < s.side && l.z < s.side && l.y >= s.low && l.y <= s.high;
+    return columnIn(s, l.x, l.z) && l.y >= s.low && l.y <= s.high;
   };
   const sitePlaces = p.site.places;
   const all: BuildBlock[] = [...p.places, ...sitePlaces];
@@ -173,7 +173,7 @@ export function checkDesign(p: PlacedDesign, d: CheckDeps): CheckResult {
 
   // ---- in the slice
   const outside = [...all.map((b) => b.pos), ...p.clears, ...p.site.digs].filter((c) => !inSlice(c));
-  if (outside.length) errors.push(`${plural(outside.length, 'cell')} ${outside.length === 1 ? 'lies' : 'lie'} outside the site (x and z 0..${s.side - 1}, y ${s.low}..${s.high}): ${some(outside.map(at))}`);
+  if (outside.length) errors.push(`${plural(outside.length, 'cell')} ${outside.length === 1 ? 'lies' : 'lie'} outside the site (x 0..${s.side - 1}, z 0..${rowsOf(s) - 1}${s.inside ? ', the columns of the strip' : ''}, y ${s.low}..${s.high}): ${some(outside.map(at))}`);
 
   // ---- the two parts apart
   const structAt = new Map<string, BuildBlock>();

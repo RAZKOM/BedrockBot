@@ -201,7 +201,7 @@ function designsHtml(): string {
   <div id="dg-view" class="dg-view" hidden>
     <div class="row"><b id="dg-name"></b><span id="dg-rev" class="muted small"></span><span class="sp"></span>${btn('dg-close', 'Close', 'close the 3D view', 'btn small quiet')}</div>
     <div class="dg-stage"><canvas id="dg-canvas" aria-label="the design in 3D: drag to turn, pinch or wheel to zoom, two fingers or right drag to move"></canvas><div id="dg-msg" class="dg-msg" hidden></div></div>
-    <div class="row small dg-tools"><label class="dg-cut">layers <input type="range" id="dg-cut" min="1" max="1" value="1" step="1" aria-label="layers shown, from the bottom"></label><span id="dg-cutv" class="muted"></span>${sw('dg-site', 'site work')}${sw('dg-ground', 'ground', 'dg-groundsw')}${sw('dg-diff', 'changes', 'dg-diffsw')}</div>
+    <div class="row small dg-tools"><label class="dg-cut">layers <input type="range" id="dg-cut" min="1" max="1" value="1" step="1" aria-label="layers shown, from the bottom"></label><span id="dg-cutv" class="muted"></span>${sw('dg-site', 'site work')}${sw('dg-ground', 'ground', 'dg-groundsw')}${sw('dg-diff', 'changes', 'dg-diffsw')}<label id="dg-texsw" hidden><input type="checkbox" id="dg-tex"> game textures</label></div>
     <p id="dg-diffline" class="small dg-diff" hidden></p>
     <p id="dg-about" class="small"></p>
     <p id="dg-facts" class="small muted"></p>
@@ -213,6 +213,7 @@ function designsHtml(): string {
   </div>
   <div class="grp"><h3>Saved</h3><div id="dg-list" class="dg-list"></div></div>
   <div class="grp"><h3>Presets</h3><div id="dg-presets" class="dg-list"></div></div>
+  <div class="grp" data-need="owner"><h3>Bridge</h3><form id="dg-bridge" class="row dg-bridge" autocomplete="off"><input id="dg-bfrom" maxlength="40" placeholder="from: x y z, a waypoint or here" aria-label="the bridge's first end"><input id="dg-bto" maxlength="40" placeholder="to: x y z, a waypoint or here" aria-label="the bridge's second end"><input id="dg-busing" maxlength="40" placeholder="of: bridge_segment" aria-label="the segment it copies (a span preset or a design made from one)"><input id="dg-bwords" maxlength="300" placeholder="arches, no supports; anything more asks Claude" aria-label="the supports, or more words for one call"><button type="submit" class="btn primary">Bridge</button></form><p class="muted small">The two ends share an x or a z (or it turns once); it is drawn without a call unless the words ask for more than supports.</p></div>
 </section>`;
 }
 
@@ -405,7 +406,7 @@ body.is-stale .dock,body.is-stale .now-job{opacity:.6}
 .dg-list{display:flex;flex-direction:column;gap:4px}
 .dg-item{display:grid;gap:2px;text-align:left;width:100%;background:none;border:1px solid var(--line);border-radius:4px;padding:6px 9px}
 .dg-item.on{border-color:var(--accent);background:var(--accent-soft)}
-.dg-versions{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.dg-bridge input{min-width:0;flex:1 1 9em}.dg-versions{display:flex;flex-direction:column;gap:3px;font-size:13px}
 .dg-ver{display:flex;gap:8px;align-items:center}.dg-ver.on{font-weight:600}.dg-ver .grow,.row .grow{flex:1;min-width:0}
 .linkish{border:0;background:none;padding:0;color:var(--accent);min-height:0}
 .p-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.p-head h2{font-size:15px;flex:1}

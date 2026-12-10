@@ -69,7 +69,7 @@ export function shapeOf(name: string, states: Readonly<Record<string, unknown>> 
     if (on(states.upper_block_bit)) return shape([]); // drawn by its lower half, two cells tall
     const d = states.direction;
     const dq = typeof d === 'number' && !('minecraft:cardinal_direction' in states) ? d : q; // a door's own numbers: 0 east, 1 south, 2 west, 3 north
-    return shape(turn([[0, 0, 6.5, 16, 32, 9.5]], dq + 1));
+    return shape(turn([[0, 0, 6.5, 16, 16, 9.5], [0, 16, 6.5, 16, 32, 9.5]], dq + 1)); // two boxes: each half has its own texture
   }
   if (n.endsWith('_trapdoor')) {
     if (on(states.open_bit)) return shape(turn([[0, 0, 13, 16, 16, 16]], q));

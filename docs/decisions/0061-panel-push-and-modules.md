@@ -176,3 +176,28 @@ ground), drawn only when something changed.
 Rejected: a hand-written WebGL renderer (more code than a module's budget for less); an import map (a page change for
 one library, when three.module.js's relative import already resolves under the same folder); the minified build
 (0.187 ships none).
+
+## Addendum 2 (2026-12-10): the game's block textures in the design view (Track DG3)
+
+The owner asked to see a design with the game's own textures. A per-device switch on the Designs screen ("game
+textures", off by default, `bbpanel-dgtex`); [../panel.md](../panel.md) "Designs", [../dev/design.md](../dev/design.md)
+"The 3D view".
+
+1. **The art comes from the installed `minecraft-assets` package, as the item icons do.** Nothing of it is in git and
+   no CDN serves it. A bot without the package has no item icons and no switch: the view stays in colour.
+2. **One atlas a view, built on its first request and kept.** The view asked with `tex=1` names its atlas and gives
+   each kind six faces (a tile and the axes its texture runs along, from the Java model of the kind's Bedrock states:
+   a log's rings on its ends, a furnace's front its way, the grass and leaves tinted). The atlas is one PNG of
+   16-pixel tiles, each with its edge repeated a pixel out (no texel of a neighbour under a nearest filter), served
+   under `/api/designs/atlas/<key>.png` as immutable: its key is a hash of its tiles. The bot keeps 24 atlases.
+3. **Its own budget row, `designAtlas`** (40 000 bytes), fetched only when the switch is on; 2 to 7 KB for the presets,
+   11 KB for the large house with its ground. The frame is unchanged: one texture for every kind, the same instanced
+   meshes and draw calls. Leaves and cut-out glass take an alpha test; the see-through kinds blend as before.
+
+Rejected: a texture per kind (a fetch and a material each, a draw call more per kind); the art in the repo (it is not
+ours to ship); Bedrock's own pack (the package carries the Java models and the icons already read them).
+
+Measured (2026-12-10, headless Edge, software WebGL, the large house on hills at a 390 x 844 phone): 10 960 bytes of
+atlas and 350 more of faces on the wire; tapped to drawn 171 ms against 168 in colour; a frame's main-thread time
+0.3 ms on average and 1 ms at worst, 2.1 and 6 with the CPU 4 times slower ([../panel.md](../panel.md) "Measured
+(decision 0061 addendum 2)").

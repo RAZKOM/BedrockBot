@@ -311,7 +311,7 @@ describe('the blocks\' shapes and colours; the 3D view\'s pure half', () => {
     expect(shapeOf('oak_stairs', { weirdo_direction: 3 }).boxes[1]).toEqual([0, 8, 0, 16, 16, 8]); // north
     expect(shapeOf('oak_stairs', { weirdo_direction: 0, upside_down_bit: true }).boxes).toEqual([[0, 8, 0, 16, 16, 16], [8, 0, 0, 16, 8, 16]]);
     expect(shapeOf('wooden_door', { upper_block_bit: 1 }).boxes).toEqual([]);
-    expect(shapeOf('wooden_door', { 'minecraft:cardinal_direction': 'west' }).boxes[0]![4]).toBe(32);
+    expect(shapeOf('wooden_door', { 'minecraft:cardinal_direction': 'west' }).boxes[1]![4]).toBe(32);
     expect(shapeOf('glass_pane')).toEqual({ boxes: [[7, 0, 0, 9, 16, 16], [0, 0, 7, 16, 16, 9]], see: true });
     expect(shapeOf('glass').see).toBe(true);
     expect(shapeOf('torch', { torch_facing_direction: 'top' }).boxes).toEqual([[7, 0, 7, 9, 10, 9]]);

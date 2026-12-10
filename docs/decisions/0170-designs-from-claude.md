@@ -137,3 +137,45 @@ itself); the large house copied onto the stone-house scene, asked "on this hills
 level and said so), $0.12 in 22 s. Six calls, $1.07 in all. On a test server (bds-build), the recorded rounds: v2 (the
 porch and the chimney) built and read back 249 of 249 cells, then v3 built over it: the porch's 33 blocks dug in 39 s,
 the structure there already (`build design <name>: done`), 237 of 237 cells read back with the porch's cells air.
+
+## Addendum 2 (2026-12-10): a bridge between two points (Track DG3)
+
+The owner asked for `!design bridge <a> to <b>`: a bridge of the span segment between two points, on any ground, built
+by the builder like any design. Rules for the owner: [../build.md](../build.md) "Bridges"; how it works:
+[../dev/design.md](../dev/design.md) "A bridge".
+
+1. **The bot draws a plain bridge itself, with no call.** Copies of a span segment along the line, its rise as an even
+   slope by stairs of the deck's family (a slab, else a full block, when it has none), pillars down to the ground,
+   arches or none, and a landing at each end, are rules, not taste: the bot computes them and the reply says `no call`
+   and `cost $0 (no call)`. Words beyond the supports ("with lanterns on the posts") go to one call that gets the plan,
+   the segment and the strip and answers the whole bridge, with `!design`'s checks, repair rounds and budget.
+2. **Cardinal lines, or one turn.** The points share an x or a z (one run), or the route is two runs and a square at
+   the corner, the longer run first. A turn needs a segment whose walk is in its middle; else the reply says the points
+   must share an x or a z. A rise steeper than one up a block is refused, not stretched.
+3. **A strip, not a square.** A bridge may be 256 long, far over a design's 48-block site: the ground is read 16 to
+   each side of the line (with the landings), kept with the design as the column runs of a site and a mask of the
+   columns in it. The checks' "outside the slice" means outside the strip.
+4. **It must walk.** Every bridge, drawn or answered (and every change of one), is walked from end to end on the
+   design's floor blocks (and the solid ground near the line) with 2 free cells over each, steps of 1 up or down; one
+   that does not walk is refused, and an answer gets its repair rounds with where the walk stops. Where the deck meets
+   solid ground (a bank, an end) the ground is the deck: nothing is dug there first, which the builder could not reach
+   before the deck is built.
+5. **Refused, with what to do:** points more than 256 apart, a deck or head room through a block a player built, a
+   deck in water or lava, and a part of the line not loaded (`take me near that part first (!goto x y z)`). No pillar
+   stands in water or lava (the builder does not build in liquids), deeper than 24, or in a pit the bot could not walk
+   out of (it builds a pillar from its foot, before the deck: measured on a test server, a dry gap 3 deep with no way
+   out left it stuck down there): the reply says so.
+
+Rejected: any heading (a diagonal deck of blocks is a staircase of corners no segment repeats along); a call for every
+bridge (the plain case is geometry, and a call costs money and a minute); a bigger square site (a 256-long bridge
+would read 65 536 columns, most of them nowhere near it).
+
+Measured (2026-12-10): two real calls through the plan, both checked and walked on their first round: "with lanterns
+on the posts every 8 blocks" on the recorded gap, $0.26 in 41 s (142 blocks + 54 of site work); a turned bridge with
+"arches under it and a lantern on each corner post", $0.59 in 136 s (67 long, 370 blocks + 104 of site work, 285 cells
+dug); $0.85 in all. On a test server (bds-build), `!design bridge` with no call across a gap 20 wide to a bank 3 higher (24 blocks
+along, 7 copies, a rise of 3 by 3 steps), built by `!build design` and walked by `!goto`: over water 2 deep, no pillar,
+126 blocks in 26 s, 126 of 126 read back, walked end to end in 6 s with the feet never under the near bank's level;
+over a dry gap 3 deep with a ramp out of it, 4 pillars (14 blocks of site work) and the deck, 140 blocks in 65 s, 140
+of 140 read back, walked in 5 s the same way. Before the pit rule the same dry gap with no way out left the bot
+stuck at its floor with the top layer's 14 blocks unbuilt.

@@ -200,7 +200,8 @@ cell, removed ones four with their old kind). The answer is gzipped (the large h
 8 664 ground cells: 25 628 bytes; on ground that is all caves, its 24 000-cell cap: 81 164).
 
 - **Shapes** (`designshapes.ts` `shapeOf`): a cube, or a few boxes for the blocks that are not: slabs (top or bottom),
-  stairs by their direction and upside down, doors (the lower half draws the whole door), trapdoors, panes and bars,
+  stairs by their direction and upside down, doors (the lower half draws the whole door, a box a half, so each half
+  has its own texture), trapdoors, panes and bars,
   fences and walls, carpets, plates, rails, snow layers, torches, lanterns, candles, ladders and vines, beds, chests,
   signs, buttons, pots and plants. Glass, ice, water and lava are see-through.
 - **Colours** (`colourOf`): the map art's colour table (`mapart.ts` `MAP_COLOURS`) for the block or the block its
@@ -215,6 +216,75 @@ cell, removed ones four with their old kind). The answer is gzipped (the large h
   the ground and the changes. Drag turns, a wheel or a pinch zooms, a right drag or two fingers move.
 - three.js is served by the panel from the installed package (`vendor.ts`) and imported the first time the screen
   opens (decision 0061's addendum).
+- **Game textures** (decision 0061 addendum 2, a per-device switch, off by default; absent when the bot has no
+  `minecraft-assets` package). The view is asked with `&tex=1`; `icons/blocktex.ts` (`BlockTextures`) gives each kind
+  its faces and the view an atlas: per kind the Java block state's variant that matches its Bedrock states
+  (`javaProps`: the facing, `pillar_axis`, upside down, the slab's half, a door's half; `pickVariant`: the variant
+  that matches, the plain value of what the states do not say), its model resolved as the item icons resolve it; per
+  face direction the texture of the model's largest box toward it, the faces of the same box laid over it (the grass
+  side's overlay) and tinted as the game tints them (`mapTint`: grass, leaves); the variant's x and y turns move the
+  faces and, without `uvlock`, turn their textures (a log on its side has its rings at its ends, a furnace its front
+  its way). A face the model does not have (a ladder's edge, a door's top) takes the model's particle texture; a block
+  with no model box (a chest, water) stays in its colour. A face's code is `tile * 36 + right * 6 + down` (the axes the
+  texture's right and down run along); `client/scene.ts` `boxUv` lays the tile on each box face from the middle of the
+  box's cell, a texel a sixteenth (as the game's default UV: a slab's side shows the texture's lower half, a torch its
+  middle columns), and `viewer.ts` draws those kinds white under one `Texture` (nearest texels, no mipmaps, unflipped,
+  an alpha test: 0.5 for leaves and cut-out glass, 0.05 with blending for the see-through kinds), the site work and
+  the ground tinted as before. The atlas: 16-pixel tiles each with its edge repeated a pixel out (18 x 18 cells, so a
+  nearest texel never reads a neighbour), about square, built on its first request from the package's PNGs and kept
+  (24 atlases, 256 tile lists) by its key, a hash of its tiles; `GET /api/designs/atlas/<key>.png` serves it as
+  immutable. Nothing of the art is in git.
+
+## A bridge
+
+`!design bridge` (decision 0170 addendum 2, `skills/build/design/bridge.ts`; the rules for the owner in
+[../build.md](../build.md) "Bridges"):
+
+1. **The segment** (`segmentOf`, `presetSegment`): a span preset (or a design made from one) as slices across its
+   run: its width, height and step, the walk column (the one nearest the middle with a floor block and 2 free cells
+   over it in every slice), the deck block (that floor block). A preset that repeats along x is turned to run along z
+   first.
+2. **The route** (`routeOf`): one run when the points share an x or a z; else two runs and a square at the corner of
+   the segment's width, the longer run first (the other order tried when it fails). A turn needs an odd width with the
+   walk in the middle, and each run longer than half the width. The deck heights are an even slope over the slices
+   (`round(k * rise / (n - 1))`, so no step is more than 1); a slice with a lower neighbour is a step, its stair rising
+   toward the higher side. The last slice is the segment's first (a post at each end); the corner is level with the
+   lower of its two neighbours.
+3. **The strip** (`stripOf`, site.ts `readStrip`): the frame round the route, 16 out from every centre cell and the
+   landing cells (Chebyshev), as a `SiteSlice` of `side` x `rows` columns with `inside` saying which columns are near
+   the line; the height from the lowest deck less the deepest pillar to the highest deck plus the segment and 3. It is
+   kept with the design (`SiteSnapshot.rows`, `mask`: runs of out and in, the columns out of the strip and its one-cell
+   ring stored empty) and read back with them; `siteText` says it is a strip and gives the line (`bridge`) where a
+   site gives the owner's place. The checks' "outside the slice" is `columnIn` (inside the mask).
+4. **The plan** (`planRoute`): the segment's cells per slice, turned to the heading (`rotateStates`); at a step the
+   deck block becomes the family's stair (`deckFamily`) facing up the slope, or a slab, with a deck block under it;
+   the corner square is deck with rails on its outer sides and posts at its corners. The head room (2 cells over every
+   walk cell) is collected; refusals: a cell the strip cannot read (`unloaded`: the first and last such cell along the
+   line, the blocks from the first end and a `!goto` there), a block a player built in the deck or its head room, water
+   or lava on the deck. Natural blocks in the head room are dug. Pillars at the edge columns of every
+   `round(8 / step)`th post, down to the first solid cell (`drop`: none over water or lava, none deeper than 24, both
+   noted; none in a pit: `walksOut`, a breadth-first search over the strip's ground columns from the pillar's foot,
+   steps of 1 up and falls of 3 at most, to a column beside an end and level with it; the builder builds the pillars
+   from their feet before the deck and would be stuck down there); arches fill a quadratic curve between pillared
+   posts under the deck. The landings run out up to 6 cells from each end, a step of 1 at most toward the ground
+   there, filled under and dug over. A floor cell (the deck, a
+   step, the corner's square) the world holds solid ground in is left out: the ground is the deck there, and the
+   builder, which digs before it builds, could not reach a cell in a far bank before the deck is built. The walk takes
+   the solid ground within 3 of the line as floor.
+5. **The answer** (`bridgeAnswer`): the plan as an ordinary answer in the site's frame (rotation 0): layers with a
+   legend of the blocks used, the site work as fill boxes per block (`cellBoxes`) and dig boxes. It is placed and
+   checked like any answer with `BRIDGE_LIMITS` (a structure up to 308 long, 64 high, 2 048 boxes, 80 000 site
+   cells), and then walked (`walkErrors`): a breadth-first search from the first end's feet over cells standing on a
+   design floor block with 2 clear cells (`PASSABLE_RE` blocks count as clear), steps of 1 up (the head clear at +2)
+   or down. Its line names where the walk stops, for a repair round.
+6. **Words** (`supportsOf`): `no supports`, `arches`, a material (`<block> pillars`, `arches of <block>`, `stone`)
+   change the plan; what is left after the filler words goes to one call (`bridgeText`: the strip, the segment's JSON
+   along +z, the plan's JSON, the owner's words; the answer is the whole bridge, rotation 0) with the same system
+   block, checks, walk and repair rounds. A plan longer than 24 000 characters is not sent (the model would write it
+   all again): the reply asks for the plain bridge, a shorter one or one with no turn.
+7. **The file** keeps `bridge` (`BridgeMeta`: the ends, the segment, the supports, the length, the copies, the turn).
+   A change of a bridge is checked with the same limits and walk, and its prompt says it is a bridge and where its
+   ends are.
 
 ## Building a design
 
@@ -266,6 +336,7 @@ Real calls (Fable 5.2, effort high, on the recorded sites of design-scenes.ts; 2
 | a nice house, flat ground, presets offered | its own oak cottage, 255 blocks + 5 of site work, 68 dug | 1 | $0.35 | 69 s |
 | an underground house, stone, presets offered | the underground_house preset and its stairway, 266 blocks, 426 dug | 1 | $0.10 | 20 s |
 | a bridge with only the carried blocks, presets offered | its own plank bridge within the carried counts (the preset needs logs), 73 blocks + 18 of site work | 1 | $0.09 | 21 s |
+| `!design bridge` with words (decision 0170 addendum 2): "with lanterns on the posts every 8 blocks" on the recorded gap; a turned bridge with "arches under it and a lantern on each corner post" | the plan with lanterns, 142 blocks + 54 of site work; the turned one 67 long, 370 blocks + 104 of site work, 285 dug; both walked | 1 each | $0.26, $0.59 | 41 s, 136 s |
 | the eight presets, each drawn on its own site with no presets offered | 21 to 576 blocks | 1 (the underground house 2) | $0.14 to $0.57, $2.25 in all | 37 to 146 s |
 
 A design that starts from a preset costs a fraction of one drawn whole: its answer is the place and the site work.
@@ -281,6 +352,7 @@ through `!design at` (the test's own fetch, no call), built by the real builder 
 | the bridge_segment preset in 3 copies across a 9-wide gap, turned 270 | 9 dug, 63 blocks; 30 s | 63 of 63 |
 | each level preset by `!build preset` | starter_house 89 s, storage_room 112 s, large_house 273 s, watch_tower 133 s, farm_shed 49 s, animal_pen 61 s; none skipped | every cell |
 | the recorded change rounds (decision 0170 addendum): the starter house copied with a porch (v1), a chimney added (v2) and built; the porch removed (v3) and built over v2 | v2: 66 dug, 3 of site work, 245 blocks in 133 s; v3: the porch's 33 blocks dug in 39 s, then `done, its 197 blocks there already, 1 wooden_door in other states (left)` (the door the bot walked through, left open) | v2 249 of 249; v3 237 of 237 with the porch's cells air |
+| decision 0170 addendum 2: `!design bridge` (no call) across a gap 20 wide to a bank 3 higher, 24 along, rising 3 by 3 steps | over water 2 deep: no pillar, 126 blocks in 26 s; over a dry gap 3 deep with a ramp out: 4 pillars first (14 blocks), then 126 blocks, 65 s; each walked end to end by `!goto` in 5 to 6 s, never down in the gap | 126 of 126; 140 of 140 |
 | one real call for "a small house on this slope" (a grass slope; the call through a relay on the machine with the key) | it picked starter_house turned 180 (its door south), with a cobblestone footing on the low side, a stair doorstep and a gravel path: 12 of site work, 23 dug ($0.08 to $0.19 in three calls, 20 to 29 s); placed by commands | 205 of 205 |
 
 The first build of large_house left its ridge out: a beam of logs along x with nothing at either end (each log is

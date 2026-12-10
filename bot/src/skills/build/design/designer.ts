@@ -5,7 +5,7 @@
 // it comes (`spent`), whatever the end.
 import { silentLogger, type Logger } from '../../../log.ts';
 import { DesignApiError, type ApiMessage, type DesignCall, type DesignRequest } from './api.ts';
-import { parseAnswer, placeAnswer, type DesignAnswer, type PlacedDesign } from './answer.ts';
+import { DESIGN_LIMITS, parseAnswer, placeAnswer, type DesignAnswer, type DesignLimits, type PlacedDesign } from './answer.ts';
 import type { CheckResult } from './check.ts';
 import { repairText } from './prompt.ts';
 import type { Preset } from './presets.ts';
@@ -31,6 +31,8 @@ export interface DesignerDeps {
   mayCall?: () => boolean;
   /** Before each call: its round (0 the first; decision 0170 addendum: the panel's progress line). */
   onRound?: (round: number) => void;
+  /** How large the answer may be (decision 0170 addendum 2: a bridge's strip is longer than a site). */
+  limits?: DesignLimits;
   model: string;
   effort: string;
   maxTokens: number;
@@ -75,9 +77,9 @@ export async function runDesigner(materials: string, request: string, d: Designe
     d.spent(c.usd);
     if (c.stop === 'refusal') return { kind: 'refused', category: c.refusal?.category ?? null, usd, estimated, calls, model, ...(fallback ? { fallback } : {}) };
     if (c.stop === 'max_tokens') return { kind: 'cut', usd, estimated, calls, model, maxTokens: d.maxTokens };
-    const parsed = parseAnswer(c.text);
+    const parsed = parseAnswer(c.text, d.limits ?? DESIGN_LIMITS);
     if (parsed.ok) {
-      const placed = placeAnswer(parsed.answer, d.origin, d.presets);
+      const placed = placeAnswer(parsed.answer, d.origin, d.presets, d.limits ?? DESIGN_LIMITS);
       if (placed.ok) {
         const result = d.check(placed.placed);
         if (result.errors.length === 0) return { kind: 'ok', answer: parsed.answer, placed: placed.placed, result, usd, estimated, calls, model, ...(fallback ? { fallback } : {}), repairs: round };

@@ -47,6 +47,7 @@ import { buildPanelHelp, buildPanelState, liteState, type PanelChatLine, type Pa
 import { buildMemory, chestRows, MEMORY_TTL_MS, type PanelMemory } from './memory.ts';
 import { mapMarks, marksWindow, MARKS_RADIUS } from './marks.ts'; // decision 0062: a window and the block marks
 import { IconBook } from './icons/book.ts'; // decision 0046: the item pictures
+import { BlockTextures } from './icons/blocktex.ts'; // decision 0061 addendum 2: the design view's game textures
 import { assetDir, FsAssets } from './icons/source.ts';
 import { eventRoutes } from '../../events/routes.ts'; // decision 0059: GET /api/events
 import { viaPanel } from '../../events/actor.ts';
@@ -687,7 +688,8 @@ export function setupPanel(d: PanelDeps): Panel {
   const jobs = plan.mode === 'off' ? undefined : new JobsLive({ hub, source: { queue: () => queueOf(runningTask), goals: () => goalsOf(runningTask), runAs: () => chat.owners.names[0] ?? null }, log });
 
   // ---- decision 0170 addendum: the Designs screen (the saved designs and presets, the 3D view's data); its actions are chat commands
-  const designs = plan.mode === 'off' ? undefined : new DesignsLive({ hub, source: () => designCommandOf(runningTask), colours: colours && typeof colours.peek === 'function' ? colours : undefined, log });
+  const artDir = plan.mode === 'off' || d.icons === null ? undefined : assetDir(); // no item pictures asked: no textures either
+  const designs = plan.mode === 'off' ? undefined : new DesignsLive({ hub, source: () => designCommandOf(runningTask), colours: colours && typeof colours.peek === 'function' ? colours : undefined, textures: artDir ? new BlockTextures(new FsAssets(artDir)) : null, log });
 
   // ---- away mode (docs/away.md): the timeline, the notes (notify), the questions; in the lite state
   if (plan.mode !== 'off' || d.discord || d.noteSinks?.length) { // Discord needs the notes without the panel too (the bot too)

@@ -6,6 +6,10 @@
 //   house    `!design at ... <the recording's words>`: the recorded flat-house answer (bot/test/unit/fixtures/design)
 //   cellar   a stone hill made with /fill; the underground_house preset dug into it, a stairway from its door up
 //   bridge   a gap cut in the flat world; the bridge_segment preset in copies from bank to bank
+//   bridgecmd  decision 0170 addendum 2: `!design bridge` across a gap 20 wide with water 2 deep in it, to a bank 3
+//            higher (no call: the plan drawn by the bot, no pillar in the water), built by `!build design`, read back,
+//            then walked end to end by `!goto` (the bot's feet sampled: never down in the gap); the bot starts on the
+//            first end's bank (BUILD_DESIGN_BRIDGE_DRY=1: the gap dry with a ramp out of it, its pillars built)
 //   presets  every level preset with `!build preset <name> x y z`, one after the other (BUILD_DESIGN_PRESETS: a
 //            regular expression of the names)
 //   change   decision 0170 addendum: the recorded change rounds (bot/test/unit/fixtures/design/change-rounds.json): the
@@ -15,11 +19,12 @@
 //            placed by commands (truth:set and truth:setblock with its states: its digs, its site work, its structure)
 //            and read back; it shows the site read off a real server, the model's answer and the checks together
 //   BUILD_DESIGN=1         run it (with BDS_E2E=1)
-//   BUILD_DESIGN_ONLY      a regular expression of the cases (house|cellar|bridge|presets|change|live)
+//   BUILD_DESIGN_ONLY      a regular expression of the cases (house|cellar|bridge|bridgecmd|presets|change|live)
 //   BUILD_DESIGN_RELAY     a shell command that sends one request to the Claude API from a machine holding the key and
 //                          prints the answer: stdin {"url","headers","body"} (its x-api-key a dummy the relay replaces),
 //                          stdout {"status","contentType","body"}; the key never comes to this machine
 //   BUILD_DESIGN_OUT       a file the summary lines are appended to
+//   BUILD_DESIGN_BRIDGE_DRY=1  bridgecmd over a dry gap (pillars built down in it) instead of water
 //   BUILD_DESIGN_END_MS    how long a build waits for its end line (default 2 400 000)
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { spawn } from 'node:child_process';
@@ -50,6 +55,7 @@ const PRESET_ONLY = process.env.BUILD_DESIGN_PRESETS ? new RegExp(process.env.BU
 const OUT = process.env.BUILD_DESIGN_OUT;
 const END_MS = Number(process.env.BUILD_DESIGN_END_MS ?? 2_400_000);
 const RELAY = process.env.BUILD_DESIGN_RELAY;
+const DRY = process.env.BUILD_DESIGN_BRIDGE_DRY === '1';
 /** A key of the right shape for the command's check: the fetch is the test's own, nothing is sent anywhere. */
 const DUMMY_KEY = `sk-ant-api03-${'x'.repeat(93)}AA`;
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
@@ -91,7 +97,9 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
       const r = JSON.parse(out) as { status: number; contentType: string; body: string };
       return new Response(r.body, { status: r.status, headers: { 'content-type': r.contentType } });
     });
+  let fetches = 0;
   const fetchFake = ((url: string | URL, init?: RequestInit) => {
+    fetches++;
     if (relayed) return relayFetch(url, init);
     const body = queue.shift();
     if (body === undefined) return Promise.resolve(new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'no recorded answer left' } }), { status: 500 }));
@@ -303,6 +311,67 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
     expect(d.repeat).toBe(n);
     const r = await readBack(b, d, 'bridge');
     expect(r.diffs).toBe(0);
+  }, 3_000_000);
+
+  it.skipIf(!want('bridgecmd'))('bridgecmd: `!design bridge` across a 20-wide gap of water to a bank 3 higher, built, read back and walked by `!goto`', async () => {
+    const b = bot!;
+    await teleport(b, centre(home));
+    await clearArea(b.truth, home, 30, 20);
+    // the gap: x home-10 .. home+9 (20 wide), 17 across, 3 deep with water in its lower 2; the far bank from home+10, 3 higher
+    await truthLoaded(b.truth, 'fill', [home.x - 10, F - 3, home.z - 8, home.x + 9, F - 1, home.z + 8, 'air']);
+    if (!DRY) await truthLoaded(b.truth, 'fill', [home.x - 10, F - 3, home.z - 8, home.x + 9, F - 2, home.z + 8, 'water']);
+    // dry: a ramp of 3 steps out of the gap south of the line, the way the bot climbs out after building the pillars
+    if (DRY) for (let k = 0; k < 3; k++) await truthLoaded(b.truth, 'fill', [home.x - 10, F - 3, home.z + 3 + k, home.x + 9, F - 3 + k, home.z + 3 + k, 'dirt']);
+    await truthLoaded(b.truth, 'fill', [home.x + 10, F, home.z - 8, home.x + 24, F + 1, home.z + 8, 'dirt']);
+    await truthLoaded(b.truth, 'fill', [home.x + 10, F + 2, home.z - 8, home.x + 24, F + 2, home.z + 8, 'grass_block']);
+    await b.truth.ok('clear', [b.name]);
+    await sleep(1500);
+    const a = { x: home.x - 12, y: F, z: home.z };
+    const to = { x: home.x + 12, y: F + 3, z: home.z };
+    await teleport(b, centre(a)); // (home is in the gap now)
+    const from = b.said.length;
+    queue.length = 0;
+    const calls0 = fetches;
+    await b.command(`!design bridge ${a.x} ${a.y} ${a.z} to ${to.x} ${to.y} ${to.z}`);
+    const line = await b.reply((x) => /^design [a-z0-9_]+ \(a bridge of /.test(x) || x.startsWith('design: '), from, 120_000);
+    await sleep(1000);
+    say(`bridgecmd: ${b.said.slice(from).join(' || ')}`);
+    expect(line).toMatch(/^design [a-z0-9_]+ \(a bridge of bridge_segment, no call\)/);
+    expect(b.said.slice(from).join(' ')).toMatch(/cost \$0 \(no call\)/);
+    expect(fetches - calls0).toBe(0); // the plain bridge makes no call
+    if (DRY) expect(b.said.slice(from).join(' ')).toMatch(/ [1-9]\d* pillars/);
+    const d = loadDesign(designs, /^design ([a-z0-9_]+)/.exec(line)![1]!)!;
+    expect(d.bridge).toMatchObject({ length: 24, from: [a.x, a.y, a.z], to: [to.x, to.y, to.z] });
+    say(`bridgecmd: ${d.blocks} blocks, ${d.siteBlocks} of site work, ${d.digs.length} dug, ${d.bridge!.copies} copies`);
+    // with 32 cobblestone to scaffold with, as a bot carries
+    await giveItems(b, { ...(d.need ?? {}), cobblestone: 32 });
+    await buildDesign(b, 'bridgecmd', d);
+    const at = b.task.position();
+    say(`bridgecmd: the bot ended the build at ${at ? `${at.x.toFixed(1)} ${at.y.toFixed(1)} ${at.z.toFixed(1)}` : '?'}`);
+    const r = await readBack(b, d, 'bridgecmd');
+    expect(r.diffs).toBe(0);
+    // the walk: from the first end to the second with nothing to build with; its feet sampled over the gap
+    await b.truth.ok('clear', [b.name]);
+    await teleport(b, centre(a));
+    const gFrom = b.said.length;
+    const t0 = Date.now();
+    let low = Infinity;
+    const watch = setInterval(() => {
+      const p = b.task.position();
+      if (p && p.x >= home.x - 10 && p.x < home.x + 10) low = Math.min(low, p.y);
+    }, 100);
+    try {
+      await b.command(`!goto ${to.x} ${to.y} ${to.z}`);
+      await sleep(1500);
+      await idle(b, 'bridgecmd: the walk over');
+    } finally {
+      clearInterval(watch);
+    }
+    const end = b.task.position()!;
+    say(`bridgecmd: !goto in ${Math.round((Date.now() - t0) / 1000)} s, ended at ${end.x.toFixed(1)} ${end.y.toFixed(1)} ${end.z.toFixed(1)}, lowest feet over the gap ${low.toFixed(2)}; ${b.said.slice(gFrom).join(' || ')}`);
+    expect(Math.hypot(end.x - (to.x + 0.5), end.z - (to.z + 0.5))).toBeLessThan(1.5);
+    expect(Math.round(end.y)).toBe(to.y);
+    expect(low).toBeGreaterThanOrEqual(F - 0.6); // on the deck (its lowest at the near bank's level), never down in the gap
   }, 3_000_000);
 
   it.skipIf(!want('presets'))('presets: every level preset with `!build preset <name> x y z`, read back', async () => {
