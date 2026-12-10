@@ -102,9 +102,11 @@ aside from a witch's thrown potion.
   cannot fly off. It builds a shell of 10 throwaway blocks around itself (or digs 3 blocks down into dirt) when running
   is not working (low health and still being hit, a mob on it), when it is too hungry to outrun the mobs (food 6 or less:
   no sprint), or with no sword or axe when an archer or a witch hits it (at night at any health, by day under 14).
-  Inside it eats and heals, and it comes out as soon as the mobs are gone: no hostile within 16 blocks of it (an archer,
-  a witch or one hunting it within 24) and its health back to 14 (`fleeHealth` + 6), or at once when a player is near
-  (you came to help and the mobs are dead). Not by the clock: a shell put up at night opens at night when nothing is
+  A flower or leaf litter in the way is dug out first. It counts as walled in only once every wall is up: where the
+  shell cannot close (a mob keeps standing in its place) it runs, flies or fights instead, and says nothing about a
+  shell; an open roof it accepts, and says so. Inside it eats and heals, and it comes out as soon as the mobs are gone:
+  no hostile within 16 blocks of it (an archer, a witch or one hunting it within 24) and its health back to 14
+  (`fleeHealth` + 6), or at once when a player is near (you came to help and the mobs are dead). Not by the clock: a shell put up at night opens at night when nothing is
   left. With hostiles still near it stays while its health is low; after 10 minutes at 14 or more it opens the side
   away from them. Out with nothing near, it takes the shell down and picks its blocks up (only blocks a tool it carries
   digs: cobblestone needs a pickaxe; the rest stays up). It says one line going in and one coming out:
@@ -252,7 +254,8 @@ that otherwise kill a bot with no weapon. Turn on `fleeFly` when the bot carries
 
 ## Testing on a Realm: `!test mobs`
 
-With `testMode` on, cheats on and the bot an operator, `!test mobs <set> [n] [<seconds>s] [force] [bare]` summons a set of
+With `testMode` on, cheats on and the bot an operator, `!test mobs <set> [n] [<seconds>s] [force] [bare] [keephealth]
+[keepfood] [health N] [food N]` summons a set of
 mobs 7 blocks around the bot and records how it does. It runs at least 150 blocks from home, removes only its own mobs at
 the end (and on `!test stop`), and needs keepInventory on.
 
@@ -265,6 +268,12 @@ the end (and on `!test stop`), and needs keepInventory on.
   with no weapon (the elytra flee first, the dodge) can be tried. Nothing is destroyed. The swords still count as carried,
   so the bot still fights archers ("Archers, witches and poison"); to try a bot with no blade at all, put its swords and
   axes in a chest first.
+- Each run starts at full health and food. `keephealth` and `keepfood` start it at what the bot has instead; `health 6`
+  and `food 4` bring them down to that before the mobs come (the food first, with hunger; the health with `/damage`
+  causes that armour does not soften; the health lands within 1 above the number). With food 18 or more the bot heals
+  back on its own, so a low health holds best with a low food too. A food under 18 needs a bot with nothing to eat (it
+  eats under 18): with food carried the run is not run and says so. The run's line then starts `run 1/2 from health 6.4
+  food 4: ...`; a run that could not be set up says so and why (`run 1/2: not run (health / food: ...)`).
 
 Each run prints a line like `test mobs zombie4 run 1/2: alive, damage 0 (lowest 20), hits none, cleared in 28.7 s, reflex
 88, floors none`, and the series a summary. `cleared` means the server was asked and has none of the mobs left

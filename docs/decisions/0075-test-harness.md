@@ -133,3 +133,18 @@ received that player's `update_abilities` (operator at the join, member / normal
 and death sent none), and the base detector fell to `not_op`; with the change it stays `op` and sends no probe. On BDS
 1.26.60.6 `entity_unique_id` (li64) decodes as a 64-bit object, not a bigint: it is read by its value. A console deop of
 the bot now costs one refused probe. Unit test-ops.test.ts (fails on the base source), e2e test-harness.test.ts.
+
+## Addendum (2026-12-09): a run may start where it is told to (Track M14)
+
+Every `!test mobs` run was healed and fed first (instant_health and saturation), so a floor that needs a weak or hungry
+bot (the shell, decision 0079 decision 75) was never tried on the Realm, and armour absorbs a `/damage` meant to set the
+health. Decided: `keephealth` and `keepfood` leave out their half of the restore; `health N` (1 to 20 in halves) and
+`food N` (0 to 20) set them before the summons (`setVitals` in skills/test/recovery.ts): the food first, by
+`/effect hunger` bursts (amplifier 255, then sized to the rest), the health after by `/damage` with the first cause in
+`VITALS_CAUSES` (`override`, `void`, `starve`, `magic`) that lands 90 % of the cut; a run whose vitals were not reached
+is a setup failure, not a result, and its line says why (`not run (...)`). A food under 18 is refused at once while the
+bot carries something it would eat (it eats under 18: on bds-pve, bread carried, the food stood at 9 after 12 bursts). The run line starts `from health 6 food 4`. Also decided: what `!test mobs` says after
+its operator check (the refusals, the start line, each run's line, the summary) is tagged `quiet`: the check is awaited,
+so these lines came after the handler returned, untagged they were `verbose`, and the game channel hid every one (since
+the chat levels; `pve-testmobs`'s first case failed on the base, its refusal logged `(not in the game)`). Measured: unit
+m14-shell.test.ts (fails on the base source); bds-pve `pve-testmobs` (decision 0079 "Measured: Track M14").

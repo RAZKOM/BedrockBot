@@ -525,6 +525,27 @@ health (`gaunt-mobs` MOBS_RESCUE, "Measured: Track M13"). Decisions 75 to 78; do
     placed or dug the reflex strikes with the hand as it is (no swap to the blade mid-dig: the timeout before came 0.4 s
     into the first dig of a bot with a stone sword next to a witch; the swap is one cause, not the only one).
 
+## Addendum: Track M14 (2026-12-09)
+
+On the Realm a bot said `walled myself in` with 9 of its 11 cells open and stood 71 s in the open: the placer refused
+the ring cells that held a flower or leaf litter (`occupied`: a block with no box that is not on its replaceable list),
+the cells over them then had nothing to place against (`no_face`), and decision 78 only read a dig-in's state, never a
+surface shell's. Decisions 79 to 81; docs/dev/pve.md "The seal-in".
+
+79. **Walled in means the walls are up** (`shellGaps` in skills/survival/seal.ts): after the builds the eight wall cells
+    round the feet and the head are read from the world; a cell counts as closed with a block whose box is half a cell
+    high or more (a slab, a chest: no mob walks through). One still open ends the episode as decision 78's failed dig-in
+    does (`floor: the shell did not close (N of 8 wall cell(s) open: ...)` to the log, nothing in game) and the other
+    floors act. Only the roof may stay open, and the walled-in line then says `, the roof open`.
+80. **The shell clears its own cells** (`seal()`): a cell refused as `occupied` that holds a wild plant with no box
+    (`wildPlant`: flowers, leaf litter, bushes, saplings, mushrooms, roots; never a torch, a rail or a crop: those are
+    someone's) is dug by hand and placed again; a cell left with no face gets a support then (`supportPath`: at most 3
+    free cells round the body's column from one with a face, never the body's cells or one that refused a block); a cell
+    the server refused or did not answer for (a mob in it) is tried again `SEAL_RETRY_TICKS` (4) later. The open list
+    names what stands in a cell.
+81. **The take-down counts what came back** (W6): the drops of the doorway and of every block dug are collected once the
+    watch is clear, and the count waits up to `SHELL_PICKUP_WAIT_TICKS` (30 ticks) for as many blocks as were dug.
+
 ## Measured: early-game kits
 
 Decisions 32 to 38; how the rules work: docs/dev/pve.md "Early-game kits". bds-pve and bds-gaunt (BDS 1.26.60, normal
@@ -1497,3 +1518,42 @@ trees, a cave mouth, sand or gravel under a dig-in) has not been run. The propos
   its cell); the second try went up both times, at 2 health. A dig-in that keeps digging from where the body is would
   be sooner.
 - **No run on real ground** (a slope, trees, a cave mouth) and none on the Realm.
+
+## Measured: Track M14
+
+bds-gaunt (BDS 1.26.60, normal difficulty), decisions 79 to 81, `sealIn` on, `zombie-4` at midnight, the bot set to
+health 7 and food 6, the mobs removed (`/kill`) 15 s after the shell is up, 2 runs a kit. Kits `blocks` (32
+cobblestone, bread, no tool) and `pick` (the same and a stone pickaxe). Ground: `flowers` (poppies in every ring cell
+within 2 but the body's), `ledge` (the ground one lower west and north, poppies in the east and south ring cells and in
+the two cells under the step, the Realm case), and flat with the mobs 1.5 blocks off (in the ring cells). Open = wall
+cells round the feet and the head read from the server with no block (of 8).
+
+| ground | before: open | before: said walled in | after: open | after: up in | after: deaths |
+|---|---|---|---|---|---|
+| flowers | 8 in 4 of 4 shells | 4 of 4 | 0 in 4 of 4 | 3.7 to 4.5 s | 0 |
+| ledge | 8 in 4 of 4 shells | 4 of 4 | 0 in 4 of 4 (12 blocks: 2 supports) | 4.4 to 4.6 s | 0 |
+| mobs in the ring | 0 in 4 of 4 | 4 of 4 | 0 in 4 of 4 | 2.3 to 2.4 s | 0 |
+
+Before, the shells on plants placed 0 blocks (`occupied` for the poppies, `no_face` for the cells over them) and the
+line was said; one `pick` bot was hit to 1 health in its open shell. After, the plants are dug (3 s more than on clear
+ground) and on the ledge the two supports go in; the take-down with a pickaxe picked up 10 of 10 (12 of 12 on the
+ledge) in 7 of 8, 9 of 10 once (a drop not reached in the wait; the count said 9). Zombies standing in the ring cells
+did not stop the shell on flat ground before or after: the retry of a refused cell was not needed there.
+
+**The live kit**: `test/e2e/pve-combat.test.ts` on bds-pve 13 of 13 after (`sealIn` off, its default).
+
+**The harness** (bds-pve, `pve-testmobs` "Track M14", the bot in full netherite): `/damage @s 8` with no cause took 2.1;
+with `override`, `void`, `starve` or `magic` it took 8.0 each, so the first cause in `VITALS_CAUSES` sets the health
+through any armour. `!test mobs zombie 1 10s health 6 food 4`: the food to 4 in 4 hunger bursts, the health to 6.0 with
+one `/damage 14 override`, the run line `run 1/1 from health 6 food 4`; `keephealth keepfood` from health 9 food 7:
+`run 1/1 from health 9 food 7`. In 2 of 3 whole-file runs the set-up run did not run, its line saying nothing of why;
+with the reason said: `the food at 9 after 12 hunger bursts (asked 4)`, the bot eating back the bread an earlier case
+left (decision 0075 addendum: now refused at once with food carried).
+
+## Open points: Track M14
+
+- **An unclosed shell's blocks stay in the world**: the episode that ends with `the shell did not close` leaves what it
+  placed (the other floors act at once); it is not taken down.
+- **A cell a mob keeps standing in** was not reproduced on bds-gaunt (zombies 1.5 blocks off were pushed or moved
+  before the place); the retry is proven by unit cases only.
+- **No run on the Realm**: its grass with leaf litter is the case the `ledge` ground copies.

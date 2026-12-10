@@ -145,13 +145,15 @@ describe('faceSupports: a support before a cell with no face', () => {
     const r = await seal({ place: p.place, dig: () => Promise.resolve({ ok: true }), solid: w.solid, face: w.face, position: () => me, threats: () => [], slots: () => [stack('cobblestone', 16)] }, () => false);
     expect(r.ok).toBe(true);
     expect(w.solid(1, 78, 0)).toBe(true);
-    // without the face port the table counts as a face: the code before, the cell over it open
+    // without the face port the table counts as a face in the plan; the cell over it finds no face when it is placed and
+    // (Track M14) gets a support then: closed all the same (the code before Track M14 left it, the roof's support and the
+    // roof open: `1 78 0 no_face, 1 79 0 no_face, 0 79 0 no_face`)
     const w0 = world(() => 76, [], [table]);
     const p0 = placer(w0);
     const r0 = await seal({ place: p0.place, dig: () => Promise.resolve({ ok: true }), solid: w0.solid, position: () => me, threats: () => [], slots: () => [stack('cobblestone', 16)] }, () => false);
-    expect(r0.ok).toBe(false);
-    // the cell over the table, and the roof's support and the roof that went against it
-    expect(openCellsText(r0)).toBe('1 78 0 no_face, 1 79 0 no_face, 0 79 0 no_face');
+    expect(r0.ok).toBe(true);
+    expect(w0.solid(1, 78, 0)).toBe(true);
+    expect(w0.solid(0, 79, 0)).toBe(true);
   });
 
   it('faceSupports never adds a cell when every cell has a face in order', () => {

@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/world/types.ts';
 import { testControlOf } from '../../src/chat/commands-test.ts';
 import { ruleAnswer } from '../../src/skills/test/mobs.ts';
+import { VITALS_CAUSES } from '../../src/skills/test/recovery.ts';
 import { centre, cleanSpot, deathLine, E2E, FEET_Y, fill, prepareServer, privateArea, pveCmd, sleep, startPveBot, teleport, uniqueName, until, type MobInfo, type PveBot } from './pve-truth.ts';
 
 describe.skipIf(!E2E)('pve: !test mobs (Track M1)', () => {
@@ -159,7 +160,9 @@ describe.skipIf(!E2E)('pve: !test mobs (Track M1)', () => {
     const lines = b.said.slice(n0).filter((m) => m.startsWith('test mobs'));
     console.log(lines.join('\n'));
     if (process.env.TESTMOBS_OUT) appendFileSync(process.env.TESTMOBS_OUT, `${lines.join('\n')}\n`); // vitest may hold console output
-    expect(lines.filter((m) => /^test mobs zombie4 run \d\/2: /.test(m))).toHaveLength(2);
+    // one line per run, counted by its number: the test's owner is not in the game, so a whisper to it is refused and the
+    // chat sends that line again to the public chat (`said` then holds both copies; a real owner gets one)
+    expect(new Set(lines.flatMap((m) => /^test mobs zombie4 run (\d)\/2: /.exec(m)?.[1] ?? []))).toEqual(new Set(['1', '2']));
     await sleep(1500);
     const held = (await b.truth.hurtlog(since)).events.filter((h) => h.victimId === cow.entityId || h.victimId === other.entityId);
     console.log(`held mobs: cow ${JSON.stringify(await b.truth.entity(cow.entityId))}, zombie ${JSON.stringify(await b.truth.entity(other.entityId))}, hurt ${JSON.stringify(held)}`);
@@ -273,4 +276,67 @@ describe.skipIf(!E2E)('pve: !test mobs (Track M1)', () => {
   };
   it('Track T2: bare: no blade in the hotbar, the elytra flee asked, the sword back in its slot', () => bareCase(false), 600_000);
   it('Track T2: bare with a full inventory: the stow and the restore exchange, the sword back in its slot', () => bareCase(true), 600_000);
+
+  // Track M14 (rc11 W1, W13): a series that starts at a low health and food. In the netherite set (on the Realm
+  // `/damage @s 12` with no cause took 1.3 through the armour): each /damage cause of recovery.ts VITALS_CAUSES through the
+  // bot's own runner measured once (the note says what this server's armour takes), then `!test mobs zombie 1 10s health 6
+  // food 4` (the run line says where it started), then `keephealth keepfood` at health 9 and food 7 (kept as they are).
+  it('Track M14: health N food N, keephealth keepfood', async () => {
+    const b = bot!;
+    b.task.home!.set({ x: START.x + 400, y: FEET_Y, z: START.z });
+    await teleport(b, centre(START));
+    await cleanSpot(b, START, { r: 20, entities: 40 });
+    // no food carried (the bare cases leave bread): the bot eats under 18, so `food 4` holds only without food
+    await b.truth.ok('clear', [b.name]);
+    await sleep(500);
+    for (const [slot, item] of [
+      ['Head', 'netherite_helmet'],
+      ['Chest', 'netherite_chestplate'],
+      ['Legs', 'netherite_leggings'],
+      ['Feet', 'netherite_boots'],
+    ] as const)
+      await b.truth.ok('equip', [b.name, slot, item, 1]);
+    const toHealth = async (h: number): Promise<void> => {
+      await b.truth.setHealth(b.name, h);
+      await until(() => (Math.abs(b.pve.health() - h) < 0.1 ? true : undefined), 5_000, `health ${h}`).catch(() => undefined);
+    };
+    for (const cause of ['', ...VITALS_CAUSES]) {
+      await toHealth(20);
+      const r = await runner(b).run(`/damage @s 8${cause ? ` ${cause}` : ''}`);
+      await sleep(1200);
+      note(`M14 damage 8 ${cause || '(no cause)'} in netherite: ${r.ok ? 'ok' : (r.messageId ?? r.error)}, health 20 -> ${b.pve.health().toFixed(1)}`);
+    }
+    await toHealth(20);
+    // every line the bot says, sent or not: the series' lines come at `verbose` once the command's handler has returned,
+    // which the game channel may hide (`b.said` keeps only what went on the wire); the panel and Discord read these
+    const lines: string[] = [];
+    const off = b.chat.onSaid((l) => lines.push(l.text));
+    const n0 = lines.length;
+    say(b, '!test mobs zombie 1 10s health 6 food 4');
+    const start = await until(() => lines.slice(n0).find((m) => m.startsWith('test mobs')), 30_000, 'the start line', 250).catch((e: unknown) => {
+      note(`M14 said instead: ${JSON.stringify(lines.slice(n0))}`);
+      throw e;
+    });
+    note(`M14 ${start}`);
+    expect(start).toMatch(/^test mobs zombie: 1 run/);
+    expect(start).toContain(', from health 6 food 4');
+    const line = await until(() => lines.slice(n0).find((m) => m.startsWith("test mobs zombie run 1/1")), 150_000, 'the run line', 250);
+    note(`M14 ${line}`);
+    expect(line).toMatch(/^test mobs zombie run 1\/1 from health 6(\.\d)? food [0-4]: /);
+    await until(() => (lines.slice(n0).some((m) => m.startsWith("test mobs zombie: 1/1 runs")) ? true : undefined), 60_000, 'the summary', 250);
+    await sleep(1500);
+    // kept: what the bot has at the run's start
+    await toHealth(9);
+    await b.truth.ok('setfood', [b.name, 7, 0]);
+    await sleep(500);
+    const n1 = lines.length;
+    say(b, '!test mobs zombie 1 10s keephealth keepfood');
+    const kept = await until(() => lines.slice(n1).find((m) => m.startsWith("test mobs zombie run 1/1")), 150_000, 'the kept run line', 250);
+    note(`M14 ${kept}`);
+    expect(kept).toMatch(/^test mobs zombie run 1\/1 from health (8\.\d|9(\.\d)?) food [67]: /);
+    await until(() => (lines.slice(n1).some((m) => m.startsWith("test mobs zombie: 1/1 runs")) ? true : undefined), 60_000, 'the kept summary', 250);
+    off();
+    await b.truth.ok('unequip', [b.name]).catch(() => undefined);
+    await b.truth.cleanup().catch(() => undefined);
+  }, 420_000);
 });

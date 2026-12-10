@@ -41,7 +41,7 @@ import * as targeting from '../skills/combat/targeting.ts'; // reachability-awar
 import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
 import { dodgeStep, POTION_STEP_TICKS, potionSideStep, safeHeading, type DodgeShooter } from '../skills/combat/dodge.ts'; // across the line of fire
-import { canSealHere, seal, sealCells, sealItems, openSide, SEAL_BLOCKS, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
+import { canSealHere, openCellsText, seal, sealCells, sealItems, openSide, shellGaps, SEAL_BLOCKS, wildPlant, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
 import { clickableName } from '../skills/place/place.ts'; // the seal's faces
 import { FollowController, type FollowLoop, type FollowTarget } from '../skills/follow/follow.ts';
 import type { Goal, NavGoal } from '../skills/nav/goals.ts';
@@ -283,6 +283,8 @@ export const SHELL_REPAIRS = 2;
 /** the shell's blocks are picked up within this of the feet once it is taken down, for at most this many ticks. */
 const SHELL_PICKUP_R = 3;
 const SHELL_PICKUP_TICKS = 100;
+/** Track M14: after the take-down, the count of blocks picked up waits this many ticks at most for the drops still coming. */
+const SHELL_PICKUP_WAIT_TICKS = 30;
 /** a health for a player's line: `7`, `7.5`. */
 function hpText(h: number): string {
   return String(Math.round(h * 2) / 2);
@@ -2931,6 +2933,12 @@ export class PveController {
       threats: () => this.threatsNear(this.position(), 16),
       slots: () => this.d.world.inventory.slots,
       block: (x, y, z) => this.d.world.blockAt?.({ x, y, z })?.name,
+      // Track M14: a wild plant with no box in a cell (a flower, leaf litter): dug before the cell's block
+      plant: (x, y, z) => {
+        const c = grid?.cls(x, y, z);
+        const n = this.d.world.blockAt?.({ x, y, z })?.name;
+        return c === undefined || n === undefined ? undefined : c.boxes.length === 0 && wildPlant(n);
+      },
       settle: (n) => {
         const loop = this.d.loop;
         return loop.waitTicks ? loop.waitTicks(n) : new Promise((res) => setTimeout(res, n * 50));
@@ -3602,6 +3610,24 @@ class FleeProcess extends BaseProcess {
             this.end(`the shell did not go up (${r.reason})`, 0);
             return;
           }
+          // Track M14: a surface shell with a wall cell open is no shell either: the episode ends and the other floors act
+          // (run, the elytra flee, fight), and nothing says it walled in (on the Realm the walled-in line was said with 9 of
+          // its 11 cells open, and the bot stood 71 s in the open as if walled in). Only the roof may stay open (what comes
+          // over the walls: a spider, an arrow from high up), and the line says so.
+          const grid = targeting.gridOf(c.mover);
+          const gaps = r.dugIn
+            ? undefined
+            : shellGaps(c.position(), deps.solid, (x, y, z) => {
+                const b = grid?.cls(x, y, z);
+                return b === undefined ? undefined : b.boxes.length > 0 && b.top >= 0.5;
+              });
+          if (gaps && gaps.walls.length > 0) {
+            const open = openCellsText(r) || gaps.walls.map((p) => `${p.x} ${p.y} ${p.z}`).join(', ');
+            c.log.warn(`floor: the shell did not close (${gaps.walls.length} of 8 wall cell(s) open: ${open}), health ${c.health().toFixed(1)}: the other floors`);
+            c.d.metrics?.inc('pve.seal.open');
+            this.end('the shell did not close', 0);
+            return;
+          }
           ep.phase = 'sealed';
           ep.sealedAt ??= performance.now();
           ep.dugIn = r.dugIn;
@@ -3609,7 +3635,7 @@ class FleeProcess extends BaseProcess {
           if (!shell.said) {
             shell.said = true;
             shell.healthIn = c.health(); // (the health once it is up: a shell built under fire is entered lower)
-            c.tell?.(`walled myself in at health ${hpText(shell.healthIn)} of 20 (${shell.why}${shell.near === NOTHING_NEAR ? '' : `; ${shell.near}`}): I come out once they are gone`);
+            c.tell?.(`walled myself in at health ${hpText(shell.healthIn)} of 20 (${shell.why}${shell.near === NOTHING_NEAR ? '' : `; ${shell.near}`})${gaps?.roof ? ', the roof open' : ''}: I come out once they are gone`);
           }
         },
         (e: unknown) => {
@@ -3669,14 +3695,23 @@ class FleeProcess extends BaseProcess {
     c.log.info(`floor: opening the shell (${exit}, health ${c.health().toFixed(1)}, after ${inS.toFixed(0)} s${watch.length ? `, ${nearText(watch)}` : ''})`);
     const before = sealItems(c.d.world.inventory.slots).total;
     this.sealing = (async () => {
+      let opened = 0;
       for (const p of side) {
-        if (deps?.solid(p.x, p.y, p.z) === true) await deps.dig(p).catch(() => undefined);
+        if (deps?.solid(p.x, p.y, p.z) === true && (await deps.dig(p).catch(() => undefined))?.ok) opened++;
       }
       if (this.ep !== ep) return;
       const healthOut = c.health();
       // out: the take-down (the rest of the shell, while nothing is in the watch), then the line
       ep.phase = 'unseal';
-      const down = exit === 'held' || !deps || ep.dugIn ? { left: 0, stopped: undefined } : await this.takeDown(ep, shell, deps, side);
+      const down = exit === 'held' || !deps || ep.dugIn ? { left: 0, stopped: undefined, dug: 0 } : await this.takeDown(ep, shell, deps, side);
+      // Track M14: the drops of every block dug out (the doorway's too) picked up, and the count waits for them: a pickup
+      // comes a moment after its dig (on the Realm `0 block(s) picked up` was said and the doorway's cobblestone came 1 s later)
+      const dug = opened + down.dug;
+      if (dug > 0 && exit !== 'held' && !ep.dugIn) {
+        if (this.ep === ep && c.shellWatch(c.position()).length === 0) await c.collectShell().catch(() => undefined);
+        const loop = c.d.loop;
+        for (let i = 0; i < SHELL_PICKUP_WAIT_TICKS && sealItems(c.d.world.inventory.slots).total - before < dug; i += 5) await (loop.waitTicks ? loop.waitTicks(5) : new Promise((res) => setTimeout(res, 250)));
+      }
       const got = Math.max(0, sealItems(c.d.world.inventory.slots).total - before);
       const blocks = ep.dugIn
         ? ''
@@ -3697,7 +3732,7 @@ class FleeProcess extends BaseProcess {
    * for nothing), stopped by a hostile in the watch (the shell stays round the body then); the drops picked up within
    * SHELL_PICKUP_R.
    */
-  private async takeDown(ep: NonNullable<FleeProcess['ep']>, shell: Shell, deps: SealDeps, opened: readonly Vec3[]): Promise<{ left: number; stopped: string | undefined }> {
+  private async takeDown(ep: NonNullable<FleeProcess['ep']>, shell: Shell, deps: SealDeps, opened: readonly Vec3[]): Promise<{ left: number; stopped: string | undefined; dug: number }> {
     const c = this.c;
     const me = c.position();
     const fx = Math.floor(me.x);
@@ -3718,18 +3753,15 @@ class FleeProcess extends BaseProcess {
     let dug = 0;
     for (let i = 0; i < cells.length; i++) {
       const p = cells[i]!;
-      if (this.ep !== ep) return { left: left + cells.slice(i).filter(ours).length, stopped: 'stopped' };
+      if (this.ep !== ep) return { left: left + cells.slice(i).filter(ours).length, stopped: 'stopped', dug };
       if (!ours(p)) continue;
       const w = c.shellWatch(c.position());
-      if (w.length > 0) return { left: left + cells.slice(i).filter(ours).length, stopped: `${nearText(w)} came` };
+      if (w.length > 0) return { left: left + cells.slice(i).filter(ours).length, stopped: `${nearText(w)} came`, dug };
       const r = c.mover.dig ? await c.mover.dig(p, { requireHarvest: true }).catch(() => ({ ok: false })) : { ok: false };
       if (r.ok) dug++;
       else left++;
     }
-    if (dug > 0 && this.ep === ep && c.shellWatch(c.position()).length === 0) {
-      await c.collectShell().catch(() => undefined);
-    }
-    return { left, stopped: undefined };
+    return { left, stopped: undefined, dug };
   }
 
   /** Eat below health 10 when every hostile is at least 8 blocks away (the kit's eat; one at a time). */
