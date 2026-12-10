@@ -615,8 +615,8 @@ heals and watches, and opens once the threat is gone (below); out, it takes the 
 (...)`, `seal: dug in 3 deep, 1 block(s) placed`, `floor: sealed in (...)`, `floor: opening the shell (clear, health 14.0,
 after 41 s)`, `floor: out of the shell (clear): 10 block(s) picked up, 0 left`.
 
-The shell is a technique the bot chooses (Track M13, decision 0079 decisions 75 to 78), with `sealIn` on and the shell
-possible where the body stands:
+The shell is a technique the bot chooses (Track M13, decision 0079 decisions 75 to 78; Track M14: 79 to 81),
+with `sealIn` on and the shell possible where the body stands:
 
 - **When.** The floors ask for it when running has failed or the health is critical (as the elytra flee, when that
   cannot go), and before any run where a run is the worse move (`shellFirst`, any time of day, with or without a blade):
@@ -638,7 +638,10 @@ possible where the body stands:
   that still hold a shell block are dug nearest first, each with `requireHarvest` (no stone broken by hand for nothing:
   cobblestone with no pickaxe stays), and stopped as soon as a hostile is in the watch; the drops are picked up within 3
   (`collectShell`, the shell's kinds only). The doorway (the side or a dig-in's roof) is dug whatever the tool. Phase
-  `unseal` between the doorway and the end (the harness counts the bot out from there).
+  `unseal` between the doorway and the end (the harness counts the bot out from there). Track M14: the drops of every
+  block dug out, the doorway's too, are collected, and the count waits up to `SHELL_PICKUP_WAIT_TICKS` (30) for them (a
+  pickup comes a moment after its dig: on the Realm `0 block(s) picked up` was said and the doorway's block came 1 s
+  later).
 - **Lines.** One line to the game (quiet, the `danger` topic) when the shell is up: `walled myself in at health 7 of 20
   (too hungry to outrun them; a zombie 2 blocks off and 3 more): I come out once they are gone`; one when it is out: why,
   how long, the health before and after, the blocks: `out of my shell after 41 s: the mobs are gone and a player is here;
@@ -648,15 +651,32 @@ possible where the body stands:
   `walled in, healing to health 14 before I come out`, `taking my shell down`.
 - **A shell that did not go up is none.** A dig-in whose digging stopped (a dig timed out, the body left the hole) is
   tried once more like an open surface shell, then the episode ends and the other floors act; a hole dug to its depth
-  with its roof open stays (only a shot from straight over it reaches in). While the shell's blocks are placed or dug the
-  reflex strikes with the hand as it is (no swap to the blade: `building`).
+  with its roof open stays (only a shot from straight over it reaches in). Track M14: a surface shell too. After its
+  builds (`SEAL_TRIES`) the wall cells round the feet and the head are read from the world (`shellGaps`): one still
+  open (no block with a box half a cell high or more: air, a plant, a carpet) ends the episode with `floor: the shell did
+  not close (2 of 8 wall cell(s) open: 168 78 -298 rejected, ...)` and nothing said in game; the other floors act (the
+  run, the elytra flee, the fight). Only the roof may stay open (what comes over the walls: a spider, an arrow from high
+  up), and the walled-in line says `, the roof open`. Before, the line was said whatever stayed open: on the Realm with 9
+  of 11 cells open, and the bot stood 71 s in the open.
+- **Building it** (Track M14, `seal()`). A cell the placer refuses as `occupied` that holds a wild plant with no box
+  (`wildPlant`: a flower, leaf litter, a bush, a sapling, short dry grass; never a torch, a rail, a crop) is dug by hand
+  and placed again (on the Realm's grass two ring cells and the two supports under a step down held one; the cells over
+  them then had nothing to place against). A cell with no face (`no_face`: what was planned as its face stayed open) gets
+  a support found then (`supportPath`: the shortest line of free cells, at most 3, round the body's column from one with a
+  face in the world, never through a cell that would not take a block). A cell the server refused or did not answer for
+  (`rejected`, `timeout`: a mob standing in it) is tried again `SEAL_RETRY_TICKS` (4) later, while the reflex pushes the
+  mob. The open cells' line names what stands in a cell (`occupied (oak_slab)`). While the shell's blocks are placed or
+  dug the reflex strikes with the hand as it is (no swap to the blade: `building`).
 - **Measured** (bds-gaunt, `gaunt-mobs` MOBS_RESCUE: the mobs round a shell removed, killed by iron golems, or removed
   with a player brought beside it). Before, every shell opened at full health whatever happened round it: 38 to 62 s
   after the last of four zombies was gone, and a bare night shell still shut 125 s after a player had cleared the
   skeletons and the witch. After: 2.6 to 4.4 s after the mobs with a player there, 12 to 20 s without one from 7 health
   (the health to 14; 34 to 70 s from 1), the blocks picked up with a pickaxe; with cobblestone and no pickaxe the
   doorway by hand adds about 20 s. A stone-kit dig-in under four skeletons and a witch: 3 deaths of 3 before, 0 after.
-  The numbers: decision 0079 "Measured: Track M13".
+  The numbers: decision 0079 "Measured: Track M13". Track M14 (`zombie-4`, health 7, food 6, poppies in the ring cells,
+  or the ground one lower on two sides with poppies in the cells and the supports): before, all 8 wall cells open in 8
+  of 8 shells and `walled myself in` said in each (one bot hit to 1 health inside); after, 0 open in 8 of 8, up in 4.4
+  to 4.6 s (1.5 s on clear ground), 0 deaths; decision 0079 "Measured: Track M14".
 
 - **The dig-in falls in**: a body standing on the edge of the first dug cell never fell in while the centring sneaked (a
   sneaking body does not walk off an edge). The centring walks (no sneak) when it is to fall into the hole, it tries 3 times,

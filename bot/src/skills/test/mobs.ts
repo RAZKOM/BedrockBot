@@ -24,6 +24,10 @@
 // (a free slot, else in exchange with a stack that is no weapon; refused only when there is neither), pulls into the hotbar
 // pass them over until the end, a blade the kit's restore gave into the hotbar goes out again after each restore, and they
 // go back to their hotbar slots however the series ends (in exchange with whatever took the slot).
+// Track M14 (rc11 W1): every run starts with instant_health and saturation, so a low or hungry bot could not be set up.
+// `keephealth` / `keepfood` leave the health / the food as they are at each run's start; `health N` / `food N` bring them
+// down to N after the restore, the food first (recovery.ts setVitals: hunger bursts, /damage with a cause the armour does
+// not take). The run's record and line carry the health and food the mobs found it at (`from health 6 food 4`).
 import type { Vec3 } from '../../connection/types.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo } from '../../world/types.ts';
@@ -83,11 +87,17 @@ export interface MobsSpec {
   force?: boolean;
   /** no blade in the hotbar for the series (the command said `bare`; bare.ts). */
   bare?: boolean;
+  /** Track M14: no instant_health / no saturation at a run's start (`keephealth`, `keepfood`). */
+  keepHealth?: boolean;
+  keepFood?: boolean;
+  /** Track M14: the health / the food brought down to this at a run's start (`health N`, `food N`). */
+  health?: number;
+  food?: number;
 }
 
-/** `!test mobs <set> [n] [<seconds>s] [force] [bare]` -> the spec, or an error line. */
+/** `!test mobs <set> [n] [<seconds>s] [force] [bare] [keephealth] [keepfood] [health N] [food N]` -> the spec, or an error line. */
 export function parseMobsArgs(args: readonly string[]): MobsSpec | { error: string } {
-  const usage = `usage: !test mobs <set> [n] [<seconds>s] [force] [bare]; sets: ${Object.keys(MOB_SETS).join(' ')}`;
+  const usage = `usage: !test mobs <set> [n] [<seconds>s] [force] [bare] [keephealth] [keepfood] [health N] [food N]; sets: ${Object.keys(MOB_SETS).join(' ')}`;
   const set = args[0]?.toLowerCase();
   if (!set) return { error: usage };
   const mobs = MOB_SETS[set];
@@ -96,7 +106,22 @@ export function parseMobsArgs(args: readonly string[]): MobsSpec | { error: stri
   let seconds = MOBS_SECONDS;
   let force = false;
   let bare = false;
-  for (const w of args.slice(1)) {
+  const vit: Pick<MobsSpec, 'keepHealth' | 'keepFood' | 'health' | 'food'> = {};
+  const rest = args.slice(1);
+  for (let i = 0; i < rest.length; i++) {
+    const w = rest[i]!;
+    const lw = w.toLowerCase();
+    if (lw === 'keephealth' || lw === 'keepfood') {
+      vit[lw === 'keephealth' ? 'keepHealth' : 'keepFood'] = true;
+      continue;
+    }
+    if (lw === 'health' || lw === 'food') {
+      const v = Number(rest[++i]);
+      // health in halves from 1 to 20, food whole from 0 to 20
+      if (!Number.isFinite(v) || (lw === 'health' ? v < 1 || v > 20 || v * 2 !== Math.round(v * 2) : v < 0 || v > 20 || v !== Math.round(v))) return { error: `test mobs: ${lw} must be ${lw === 'health' ? '1..20' : '0..20'}` };
+      vit[lw] = v;
+      continue;
+    }
     if (w.toLowerCase() === 'force') {
       force = true;
       continue;
@@ -114,7 +139,15 @@ export function parseMobsArgs(args: readonly string[]): MobsSpec | { error: stri
       if (runs < 1 || runs > MOBS_MAX_RUNS) return { error: `test mobs: runs must be 1..${MOBS_MAX_RUNS}` };
     } else return { error: usage };
   }
-  return { set, mobs, runs, seconds, ...(force ? { force } : {}), ...(bare ? { bare } : {}) };
+  if ((vit.keepHealth && vit.health !== undefined) || (vit.keepFood && vit.food !== undefined)) return { error: 'test mobs: keephealth / keepfood and health / food together: say one' };
+  return { set, mobs, runs, seconds, ...(force ? { force } : {}), ...(bare ? { bare } : {}), ...vit };
+}
+
+/** Track M14: the start line's part for the health and the food (`, from health 6 food kept`), '' when the series restores both. */
+export function vitalsText(spec: Pick<MobsSpec, 'keepHealth' | 'keepFood' | 'health' | 'food'>): string {
+  const h = spec.health !== undefined ? `health ${spec.health}` : spec.keepHealth ? 'health kept' : '';
+  const f = spec.food !== undefined ? `food ${spec.food}` : spec.keepFood ? 'food kept' : '';
+  return h || f ? `, from ${[h, f].filter(Boolean).join(' ')}` : '';
 }
 
 // ---- the checks before a series (for the owner's Realm) ----
@@ -277,6 +310,9 @@ export interface MobRecord {
   reason: string;
   /** the series is `bare` (no blade in the hotbar). */
   bare?: boolean;
+  /** Track M14: the health and the food when the mobs were summoned (a series that keeps or sets them). */
+  startHealth?: number;
+  startFood?: number;
   /** the blades out of the hotbar during this run (`netherite_sword 0 -> 27`), the stow and any keep so far. */
   stowed?: string[];
   /** a blade in the hotbar at the run's start although the series is bare (none could be moved out). */
@@ -314,10 +350,14 @@ export interface MobSeriesPorts {
   run(cmd: string): Promise<{ ok: boolean; successCount?: number; messageId?: string; params?: readonly string[]; error?: string }>;
   /** a mob summoned with its feet in this cell stands there (a floor under it, room, no liquid); undefined = unknown. */
   standable?(x: number, y: number, z: number): boolean | undefined;
-  restore(start: Vec3): Promise<RestoreResult>;
+  restore(start: Vec3, opts?: { keepHealth?: boolean; keepFood?: boolean }): Promise<RestoreResult>;
+  /** Track M14: the food, then the health, down to these (recovery.ts Harness.setVitals); a series that sets them without it is refused. */
+  vitals?(t: { health?: number; food?: number }): Promise<{ ok: boolean; steps: string[]; why?: string }>;
   position(): Vec3;
   home(): Vec3 | undefined;
   health(): number;
+  /** the food bar (Track M14: the run's start). */
+  food?(): number;
   deaths(): number;
   /** the last death's message key (tasks/respawn.ts `lastDeath.cause`). */
   deathCause?(): string | undefined;
@@ -348,7 +388,9 @@ const fmtCounts = (c: Readonly<Record<string, number>>): string => Object.entrie
 
 /** One chat line per run. */
 export function mobRunLine(r: MobRecord): string {
-  return `test mobs ${r.set} run ${r.run}/${r.of}: ${r.died ? `DIED${r.deathCause ? ` (${r.deathCause}${mobDeath(r.deathCause) ? '' : ': not a mob'})` : ''}` : 'alive'}, damage ${r.damage} (lowest ${r.lowest}), hits ${fmtCounts(r.hits)}, ${r.cleared ? `cleared in ${r.clearSeconds} s${r.clearedBy === 'server' ? ' (the server has none)' : r.clearedBy === 'unconfirmed' ? ' (none in sight, the server did not answer)' : ''}` : `${r.left} left after ${r.seconds} s${r.outOfSight ? ` (${r.outOfSight} out of sight)` : ''}${r.end === 'stopped' ? ' (stopped)' : ''}`}, reflex ${r.reflexHits}, floors ${fmtCounts(r.floors)}${r.bare ? `, bare${r.bladeInHotbar ? ' (a blade still in the hotbar)' : ''}` : ''}`;
+  // Track M14: a run that never started (the restore, the health and food, the checks) says why, not `0 left after 0 s`
+  if (r.end === 'setup') return `test mobs ${r.set} run ${r.run}/${r.of}: not run (${r.reason})`;
+  return `test mobs ${r.set} run ${r.run}/${r.of}${r.startHealth !== undefined ? ` from health ${r1(r.startHealth)}${r.startFood !== undefined ? ` food ${r.startFood}` : ''}` : ''}: ${r.died ? `DIED${r.deathCause ? ` (${r.deathCause}${mobDeath(r.deathCause) ? '' : ': not a mob'})` : ''}` : 'alive'}, damage ${r.damage} (lowest ${r.lowest}), hits ${fmtCounts(r.hits)}, ${r.cleared ? `cleared in ${r.clearSeconds} s${r.clearedBy === 'server' ? ' (the server has none)' : r.clearedBy === 'unconfirmed' ? ' (none in sight, the server did not answer)' : ''}` : `${r.left} left after ${r.seconds} s${r.outOfSight ? ` (${r.outOfSight} out of sight)` : ''}${r.end === 'stopped' ? ' (stopped)' : ''}`}, reflex ${r.reflexHits}, floors ${fmtCounts(r.floors)}${r.bare ? `, bare${r.bladeInHotbar ? ' (a blade still in the hotbar)' : ''}` : ''}`;
 }
 
 /** The summary line. */
@@ -503,8 +545,21 @@ export class MobSeries {
     bareFields();
     const blank = (end: MobRecord['end'], reason: string): MobRecord => ({ ...base, seconds: 0, died: false, damage: 0, lowest: p.health(), hits: {}, summoned: 0, left: 0, cleared: false, clearSeconds: null, reflexHits: 0, floors: {}, end, reason });
     await this.untilIdle(); // the run before's elytra flee down first (no /tp in the air)
-    const rest = await p.restore(this.start);
+    const spec = this.spec;
+    const rest = await p.restore(this.start, { ...(spec.keepHealth ? { keepHealth: true } : {}), ...(spec.keepFood ? { keepFood: true } : {}) });
     if (!rest.ok) return blank('setup', `restore: ${rest.why ?? '?'}`);
+    // Track M14: the health and the food the run is asked to start at (after the /tp: the restore's own heal first)
+    if (spec.health !== undefined || spec.food !== undefined) {
+      if (!p.vitals) {
+        this.stopped = true;
+        return blank('setup', 'health / food: no way to set them here');
+      }
+      const v = await p.vitals({ ...(spec.health !== undefined ? { health: spec.health } : {}), ...(spec.food !== undefined ? { food: spec.food } : {}) });
+      if (!v.ok) return blank('setup', `health / food: ${v.why ?? '?'}`);
+      this.log.info(`test mobs ${spec.set} run ${i}: ${v.steps.join(', ')}`);
+    }
+    const vitalsSet = spec.keepHealth === true || spec.keepFood === true || spec.health !== undefined || spec.food !== undefined;
+    const startVitals = vitalsSet ? { startHealth: r1(p.health()), ...(p.food ? { startFood: p.food() } : {}) } : {};
     // the kit's restore may have given a blade into the hotbar (the first free slot): out with it too
     if (this.bare) {
       this.stowedAll.push(...(await this.bare.keep()));
@@ -599,6 +654,7 @@ export class MobSeries {
       }
       return {
         ...base,
+        ...startVitals,
         seconds,
         died: end === 'died',
         ...(deathCause ? { deathCause } : {}),

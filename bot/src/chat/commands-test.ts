@@ -13,7 +13,8 @@
 //                                                      without keepInventory, a creeper set under mobGriefing (unless force)
 //                                                      and a ring of mostly unstandable ground. `bare` moves the
 //                                                      hotbar's blades into the main inventory for the series and back after
-//                                                      (skills/test/bare.ts)
+//                                                      (skills/test/bare.ts); `keephealth` / `keepfood` / `health N` /
+//                                                      `food N` start each run at the health and food as they are or at N
 //   !test inv <full|early|split|rockets|fullbar>       save the inventory, clear the slots a command gives back
 //                                                      exactly (gear, the elytra, boxes and items with NBT stay in place)
 //                                                      and fill them with a preset for the room chore (skills/test/inv.ts)
@@ -36,7 +37,7 @@ import { formatKit, kitView, parseKitText, snapshotKit, type KitEntry } from '..
 import { NEEDS_OP, OpDetector, type OpSource, type OpStatus } from '../skills/test/ops.ts';
 import { claimRespawn, fmtCell, Harness, Recovery, type HarnessPorts } from '../skills/test/recovery.ts';
 import { summaryLine, TEST_LIMITS, TestSeries, type RunKind, type RunSpec, type SeriesSummary } from '../skills/test/series.ts';
-import { MobSeries, mobSummaryLine, parseMobsArgs, type MobsSpec } from '../skills/test/mobs.ts';
+import { MobSeries, mobSummaryLine, parseMobsArgs, vitalsText, type MobsSpec } from '../skills/test/mobs.ts';
 import { safeCell } from '../skills/combat/dodge.ts'; // the ring's ground
 import { gridOf } from '../skills/combat/targeting.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -488,10 +489,12 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
         const g = gridOf(pve.mover);
         return g ? safeCell(g, x + 0.5, y, z + 0.5) : undefined;
       },
-      restore: (start) => harness.restore(start, kit, TEST_LIMITS.elytraMin),
+      restore: (start, o) => harness.restore(start, kit, TEST_LIMITS.elytraMin, o),
+      vitals: (t) => harness.setVitals(t),
       position: () => harnessPorts.position() ?? pve.position(),
       home: () => task.home?.get(),
       health: () => harnessPorts.health() ?? pve.health(),
+      food: () => harnessPorts.food() ?? pve.food(),
       deaths: () => respawn.deaths,
       deathCause: () => respawn.lastDeath?.cause,
       recovered: () => recovery.settled(),
@@ -499,7 +502,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
       dead: (rid) => pve.mobs.get(rid)?.dead === true,
       counters: () => ({ reflex: pve.reflex.totals.hits, taken: pve.taken, floors: pve.floors }),
       onDamage: (fn) => pve.mobs.onHit((_g, dmg) => fn(dmg)),
-      say: (m) => chat.say(m),
+      say: (m) => chat.say(m, 'quiet'), // a run line is the answer the player asked for (Track M14: untagged, it was verbose)
       write: (rec) => {
         if (!file) return;
         try {
@@ -556,17 +559,17 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
     }
     const p0 = harnessPorts.position() ?? pve.position();
     mobStart = { x: Math.floor(p0.x), y: Math.floor(p0.y + 1e-3), z: Math.floor(p0.z) };
-    reply(`test mobs ${spec.set}: ${spec.runs} run${spec.runs === 1 ? '' : 's'} of ${spec.mobs.length} mob${spec.mobs.length === 1 ? '' : 's'} (${spec.seconds} s each) from ${fmtCell(mobStart)}, ${pf.line}${spec.force ? ', force' : ''}${spec.bare ? `, bare (${bare.stowed}${settings.get('fleeFly') ? '' : '; fleeFly is off'})` : ''}, name tag ${tag}${file ? `; ${basename(file)}` : ''}`);
+    reply(`test mobs ${spec.set}: ${spec.runs} run${spec.runs === 1 ? '' : 's'} of ${spec.mobs.length} mob${spec.mobs.length === 1 ? '' : 's'} (${spec.seconds} s each) from ${fmtCell(mobStart)}, ${pf.line}${spec.force ? ', force' : ''}${vitalsText(spec)}${spec.bare ? `, bare (${bare.stowed}${settings.get('fleeFly') ? '' : '; fleeFly is off'})` : ''}, name tag ${tag}${file ? `; ${basename(file)}` : ''}`);
     seriesDone = (async () => {
       try {
         const sum = await s.run();
         const out = mobSummaryLine(sum);
         log.info(out);
-        chat.say(out);
+        chat.say(out, 'quiet');
         return undefined;
       } catch (e) {
         log.error(`test mobs failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
-        chat.say(`test mobs failed: ${e instanceof Error ? e.message : String(e)}`);
+        chat.say(`test mobs failed: ${e instanceof Error ? e.message : String(e)}`, 'quiet');
         return undefined;
       } finally {
         if (mobSeries === s) mobSeries = undefined;
@@ -768,14 +771,17 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
           reply(m.error);
           return;
         }
+        // Track M14: what the series says after the operator check comes after the handler returned, where an untagged
+        // line is `verbose` and the game channel hides it (no refusal, no start line reached the player): a reply, `quiet`
+        const answer = (msg: string): void => reply(msg, 'quiet');
         void (async () => {
           const op = await ops.ensure();
           if (op.state !== 'op') {
-            reply(`test: ${op.state === 'unknown' ? `${NEEDS_OP} (${op.line})` : op.line}`);
+            answer(`test: ${op.state === 'unknown' ? `${NEEDS_OP} (${op.line})` : op.line}`);
             return;
           }
           if (series || mobSeries) return;
-          await startMobs(m, reply);
+          await startMobs(m, answer);
         })();
         return;
       }

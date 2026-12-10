@@ -3,6 +3,9 @@
 //   restore(start)   between runs and after a death: health and food back (/effect instant_health, saturation), the kit
 //                    back (kit.ts planKit: /replaceitem, /give, a fresh elytra for a worn one), then /tp to the run's
 //                    start and the wait until the body is there, the chunks around it are in and it stands
+//                    (Track M14: `keepHealth` / `keepFood` leave either as it is)
+//   setVitals()      Track M14, `!test mobs ... health N food N`: the food, then the health, brought down to a value
+//                    (VITALS_NOTE: by hunger and by /damage with a cause the armour does not take)
 //   heal()           in a run, below TEST_LIMITS.healBelow (series.ts): /effect instant_health (at most every HEAL_GAP_MS)
 //   Recovery         the death path: death -> respawn (tasks/respawn.ts presses the button as always) -> restore at the
 //                    series' start (or the kit alone outside a series) -> idle
@@ -13,6 +16,7 @@
 // tasks/registry.ts), so the walk home and the /tp never race.
 import type { Vec3 } from '../../connection/types.ts';
 import { silentLogger, type Logger } from '../../log.ts';
+import { chooseFood, wantsToEat } from '../survival/eat.ts';
 import { resultText, type CommandResult } from './command.ts';
 import { planKit, type KitEntry, type KitView } from './kit.ts';
 import { NEEDS_OP, type OpStatus } from './ops.ts';
@@ -27,6 +31,28 @@ export const SETTLE_MS = 15_000;
 export const TP_NEAR = 1.5;
 
 const HEAL = ['/effect @s instant_health 1 4 true', '/effect @s saturation 1 4 true'];
+
+/**
+ * Track M14 (rc11 W13): the health is brought down by `/damage @s N <cause>` with the causes armour and Protection do not
+ * take, tried in this order and kept once one lands in full (on the Realm `/damage @s 12` with no cause took 1.3 through
+ * the armour, instant damage II 4.3 to 5 through Protection); each step is measured and the rest asked again, so a
+ * cause that is cut still gets there in more steps.
+ */
+export const VITALS_CAUSES: readonly string[] = ['override', 'void', 'starve', 'magic'];
+/** steps at most for the food and for the health each. */
+export const VITALS_STEPS = 12;
+/** the wait after a /damage (the hurt time is 10 ticks) and after a hunger burst (it lasts 1 s), ms. */
+const DAMAGE_WAIT_MS = 700;
+const HUNGER_WAIT_MS = 1300;
+
+export interface VitalsResult {
+  ok: boolean;
+  /** the health and food reached (`health 6.2, food 4`) and how (`damage override x2`). */
+  steps: string[];
+  why?: string;
+  health?: number;
+  food?: number;
+}
 
 // ---- the claim on the respawn (read by tasks/registry.ts's after-respawn walk home) -----------------------------------
 
@@ -107,8 +133,11 @@ export class Harness {
     return r.ok;
   }
 
-  /** Health and food back, the kit back, then the /tp to `start` (when given) and the settle there. */
-  async restore(start: Vec3 | undefined, kit: readonly KitEntry[] | undefined, elytraMin: number): Promise<RestoreResult> {
+  /**
+   * Health and food back, the kit back, then the /tp to `start` (when given) and the settle there. Track M14: `keepHealth`
+   * sends no instant_health, `keepFood` no saturation (the run starts at what the bot has).
+   */
+  async restore(start: Vec3 | undefined, kit: readonly KitEntry[] | undefined, elytraMin: number, opts: { keepHealth?: boolean; keepFood?: boolean } = {}): Promise<RestoreResult> {
     const steps: string[] = [];
     let commands = 0;
     const send = async (c: string): Promise<CommandResult> => {
@@ -116,13 +145,16 @@ export class Harness {
       return this.p.run(c);
     };
     const failed = (why: string): RestoreResult => ({ ok: false, steps, why, commands });
-    if ((this.p.health() ?? 0) < 20 || (this.p.food() ?? 0) < 20) {
-      for (const c of HEAL) {
+    // both when either is short (as before), less what is kept
+    const short = (this.p.health() ?? 0) < 20 || (this.p.food() ?? 0) < 20;
+    const heal = short ? HEAL.filter((_c, i) => (i === 0 ? !opts.keepHealth : !opts.keepFood)) : [];
+    if (heal.length) {
+      for (const c of heal) {
         const r = await send(c);
         if (!r.ok) return failed(`${c}: ${resultText(r)}`);
       }
       this.lastHeal = this.p.now();
-      steps.push('healed');
+      steps.push(heal.length === 2 ? 'healed' : heal[0] === HEAL[0] ? 'healed (food kept)' : 'fed (health kept)');
     }
     const plan = planKit(kit ?? [], this.p.view(), { elytraMin });
     for (const c of plan.commands) {
@@ -146,6 +178,68 @@ export class Harness {
     for (let i = 0; i < 50 && !(this.p.onGround() && !this.p.gliding()); i++) await this.p.sleep(100);
     steps.push(`tp ${fmtCell(start)} (${((this.p.now() - t0) / 1000).toFixed(1)} s)`);
     return { ok: true, steps, commands };
+  }
+
+  /**
+   * Track M14: the food, then the health, down to the asked values (each only when it is over them): the food by `hunger`
+   * bursts of a second (its saturation first, then about one food point a burst near the end), the health by /damage with
+   * VITALS_CAUSES (whole points, the rest under 1 left). The food first: a full food bar heals the health back.
+   */
+  async setVitals(t: { health?: number; food?: number }): Promise<VitalsResult> {
+    const steps: string[] = [];
+    const failed = (why: string): VitalsResult => ({ ok: false, steps, why });
+    if (t.food !== undefined) {
+      const goal = t.food;
+      // the bot eats under 18 whatever it carries (skills/survival/eat.ts wantsToEat): a lower food cannot hold while it
+      // has something to eat, it is eaten back during the bursts (bds-pve: food 9 after 12 bursts with bread carried)
+      const state = { food: goal, health: t.health ?? this.p.health() ?? 20 };
+      const meal = wantsToEat(state) ? chooseFood(this.p.view().slots, state) : undefined;
+      if (meal) return failed(`it carries ${meal.name} and eats under food 18: take its food out first, or ask food 18 or more`);
+      const start = this.p.food() ?? 20;
+      let bursts = 0;
+      for (let i = 0; i < VITALS_STEPS; i++) {
+        const now = this.p.food();
+        if (now === undefined) return failed('the food is not known');
+        const need = now - goal;
+        if (need <= 0) break;
+        // saturation first (the food does not move): the strongest burst; then about one point a second for each needed
+        const level = now >= start ? 255 : Math.max(0, Math.min(255, Math.round(40 * need) - 1));
+        const r = await this.p.run(`/effect @s hunger 1 ${level} true`);
+        if (!r.ok) return failed(`hunger: ${resultText(r)}`);
+        bursts++;
+        await this.p.sleep(HUNGER_WAIT_MS);
+      }
+      const f = this.p.food();
+      if (f === undefined || f > goal) return failed(`the food at ${f ?? '?'} after ${bursts} hunger bursts (asked ${goal})`);
+      steps.push(`food ${f} (${bursts} hunger burst${bursts === 1 ? '' : 's'})`);
+    }
+    if (t.health !== undefined) {
+      const goal = t.health;
+      const causes = [...VITALS_CAUSES];
+      let cause = 0;
+      let sent = 0;
+      for (let i = 0; i < VITALS_STEPS && cause < causes.length; i++) {
+        const before = this.p.health();
+        if (before === undefined) return failed('the health is not known');
+        const amount = Math.floor(before - goal);
+        if (amount < 1) break;
+        const c = causes[cause]!;
+        const r = await this.p.run(`/damage @s ${amount} ${c}`);
+        sent++;
+        if (!r.ok) {
+          cause++; // this server does not know the cause: the next one
+          continue;
+        }
+        await this.p.sleep(DAMAGE_WAIT_MS);
+        const after = this.p.health() ?? before;
+        // a cause the armour cut (less than 9 tenths landed): the next one for the rest, this one kept when none is better
+        if (before - after < amount * 0.9 && cause < causes.length - 1) cause++;
+      }
+      const h = this.p.health();
+      if (h === undefined || h >= goal + 1) return failed(`the health at ${h?.toFixed(1) ?? '?'} after ${sent} /damage (asked ${goal})`);
+      steps.push(`health ${h.toFixed(1)} (${sent} /damage, ${causes[Math.min(cause, causes.length - 1)]})`);
+    }
+    return { ok: true, steps, ...(this.p.health() !== undefined ? { health: this.p.health()! } : {}), ...(this.p.food() !== undefined ? { food: this.p.food()! } : {}) };
   }
 }
 

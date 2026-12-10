@@ -186,6 +186,87 @@ export function sealCells(me: Vec3, solid: CellTest, threats: readonly Vec3[] = 
   return faceSupports(out, { x: fx, y: fy, z: fz }, solid, face);
 }
 
+/**
+ * Track M14: wild plants a block cannot go into (the placer says `occupied`: they are not replaceable as short grass is)
+ * and that have no collision box: a dig by hand takes them out at once, then the cell takes its block. On the Realm a
+ * shell on open grass stayed open in 9 of its 11 cells: two ring cells and the two supports under a step down held such a
+ * plant, and the cells over them had nothing to place against. Only natural plants: never a torch, a rail, redstone, a
+ * crop or anything someone placed.
+ */
+const WILD_PLANT_RE =
+  /^(dandelion|poppy|blue_orchid|allium|azure_bluet|oxeye_daisy|cornflower|lily_of_the_valley|wither_rose|torchflower|closed_eyeblossom|open_eyeblossom|red_flower|yellow_flower|sunflower|lilac|rose_bush|peony|double_plant|pitcher_plant|.*_tulip|pink_petals|wildflowers|leaf_litter|bush|firefly_bush|short_dry_grass|tall_dry_grass|cactus_flower|sapling|.*_sapling|brown_mushroom|red_mushroom|sweet_berry_bush|nether_sprout|nether_sprouts|crimson_roots|warped_roots|crimson_fungus|warped_fungus|glow_lichen|hanging_roots)$/;
+export function wildPlant(name: string | undefined): boolean {
+  return name !== undefined && WILD_PLANT_RE.test(name.replace(/^minecraft:/, ''));
+}
+
+/** Track M14: cells a support found when the shell is built may take, at most (a corner at the feet, then one over it). */
+export const SUPPORT_PATH_MAX = 3;
+
+/**
+ * Track M14: a support for a cell that has no face now (a cell under it or beside it that was planned as its face stayed
+ * open: a plant in it, a mob standing in it): the shortest line of free cells from one that has a face in the world to a
+ * neighbour of the cell, placed in that order. Only cells round the body's column (the 3 x 3 round the feet, from
+ * SEAL_FLOOR_DEPTH under the feet to the roof's level), never the body, never one `skip` names (a cell that would not take
+ * a block); at most SUPPORT_PATH_MAX. Undefined when there is none (nothing solid within reach: a pillar of air).
+ */
+export function supportPath(c: Vec3, feet: Vec3, solid: CellTest, face: CellTest, skip: (p: Vec3) => boolean = () => false): Vec3[] | undefined {
+  const fx = Math.floor(feet.x);
+  const fy = Math.floor(feet.y + 1e-3);
+  const fz = Math.floor(feet.z);
+  const k = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
+  const body = (p: Vec3): boolean => p.x === fx && p.z === fz && (p.y === fy || p.y === fy + 1);
+  const inside = (p: Vec3): boolean => Math.abs(p.x - fx) <= 1 && Math.abs(p.z - fz) <= 1 && p.y >= fy - SEAL_FLOOR_DEPTH && p.y <= fy + 2;
+  const hasFace = (p: Vec3): boolean => FACE_DIRS.some(([dx, dy, dz]) => {
+    const n = { x: p.x + dx, y: p.y + dy, z: p.z + dz };
+    return !body(n) && face(n.x, n.y, n.z) === true;
+  });
+  const free = (p: Vec3): boolean => inside(p) && !body(p) && solid(p.x, p.y, p.z) === false && !skip(p);
+  const prev = new Map<string, Vec3 | undefined>([[k(c), undefined]]);
+  let frontier: Vec3[] = [c];
+  for (let depth = 1; depth <= SUPPORT_PATH_MAX && frontier.length > 0; depth++) {
+    const next: Vec3[] = [];
+    for (const p of frontier) {
+      for (const [dx, dy, dz] of FACE_DIRS) {
+        const n = { x: p.x + dx, y: p.y + dy, z: p.z + dz };
+        if (prev.has(k(n)) || !free(n)) continue;
+        prev.set(k(n), p);
+        if (hasFace(n)) {
+          // n is placed first, then back along the line to the cell's neighbour
+          const out: Vec3[] = [];
+          for (let q: Vec3 | undefined = n; q && k(q) !== k(c); q = prev.get(k(q))) out.push(q);
+          return out;
+        }
+        next.push(n);
+      }
+    }
+    frontier = next;
+  }
+  return undefined;
+}
+
+/**
+ * Track M14: what of a surface shell round a body at `me` is still open in the world: the ring cells round the feet and
+ * the head (`walls`, what a mob walks or reaches through) and the cell over the head (`roof`). `closed`: a cell that is
+ * not a full block but closes it all the same (a chest, a slab: a box half a cell high or more).
+ */
+export function shellGaps(me: Vec3, solid: CellTest, closed: CellTest = () => false): { walls: Vec3[]; roof: boolean } {
+  const fx = Math.floor(me.x);
+  const fy = Math.floor(me.y + 1e-3);
+  const fz = Math.floor(me.z);
+  const walls: Vec3[] = [];
+  for (const dy of [0, 1]) {
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      if (solid(fx + dx, fy + dy, fz + dz) !== true && closed(fx + dx, fy + dy, fz + dz) !== true) walls.push({ x: fx + dx, y: fy + dy, z: fz + dz });
+    }
+  }
+  return { walls, roof: solid(fx, fy + 2, fz) !== true };
+}
+
 /** The side to open again: the one farthest from every threat (the feet and the head cell of it). */
 export function openSide(me: Vec3, threats: readonly Vec3[]): Vec3[] {
   const fx = Math.floor(me.x);
@@ -247,7 +328,7 @@ export function digInCells(me: Vec3, solid: (x: number, y: number, z: number) =>
 }
 
 export interface SealDeps {
-  place: (p: Vec3, opts: { item: string[]; look?: boolean; jump?: boolean; timeoutTicks?: number }) => Promise<{ ok: boolean; reason?: string }>;
+  place: (p: Vec3, opts: { item: string[]; look?: boolean; jump?: boolean; timeoutTicks?: number }) => Promise<{ ok: boolean; reason?: string; block?: string }>;
   dig: (p: Vec3) => Promise<{ ok: boolean; reason?: string }>;
   solid: (x: number, y: number, z: number) => boolean | undefined;
   /** a click places against this cell's block (solid, nothing it opens); without it solid counts. */
@@ -257,6 +338,11 @@ export interface SealDeps {
   slots: () => readonly (ItemStack | null | undefined)[];
   /** The block's name (the dig-in's check); without it there is no dig-in. */
   block?: (x: number, y: number, z: number) => string | undefined;
+  /**
+   * Track M14: a wild plant with no collision box stands in this cell (a flower, leaf litter, a bush): dug before its
+   * block goes in. Without it, `block`'s name against wildPlant.
+   */
+  plant?: (x: number, y: number, z: number) => boolean | undefined;
   /** Wait a few ticks (the fall after a dig, the dropped block's pickup). */
   settle?: (ticks: number) => Promise<void>;
   /**
@@ -346,12 +432,17 @@ async function digIn(d: SealDeps, cells: Vec3[], cancelled: () => boolean): Prom
 
 /** Passes over the surface shell's cells: the second after the body is put back on its cell's middle. */
 const SEAL_PASSES = 2;
+/** Track M14: ticks between two tries at a cell the server refused or did not answer for (a mob standing in it is pushed by the reflex meanwhile). */
+export const SEAL_RETRY_TICKS = 4;
 
 /**
  * Place the shell (a dig-in when the blocks are short). The body goes onto its cell's middle first (round 2: a body 0.6 wide
  * standing 0.4 off the middle overlaps the next cell, whose block then cannot go in, and the arrows came through that gap);
- * each cell gets up to 3 tries (a mob standing in it: the reflex knocks it out); the cells still open get a second pass after
- * the body is centred again (an arrow's knockback moves it while it builds).
+ * each cell gets up to 3 tries; the cells still open get a second pass after the body is centred again (an arrow's
+ * knockback moves it while it builds). Track M14: a wild plant in a cell (`occupied`) is dug and the cell tried again; a
+ * cell with no face (`no_face`: what was to be its face stayed open) gets a support found then (supportPath) and is tried
+ * again; a cell the server refused or did not answer for (a mob standing in it) is tried again SEAL_RETRY_TICKS later,
+ * while the reflex pushes the mob.
  */
 export async function seal(d: SealDeps, cancelled: () => boolean): Promise<SealResult> {
   let me = d.position();
@@ -371,6 +462,24 @@ export async function seal(d: SealDeps, cancelled: () => boolean): Promise<SealR
   let openCells: Vec3[] = [];
   let openWhy: string[] = [];
   let feet = home;
+  const key = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
+  const plant = d.plant ?? (d.block ? (x: number, y: number, z: number) => wildPlant(d.block!(x, y, z)) : undefined);
+  const face = d.face ?? d.solid;
+  /** one place, a wild plant in the cell dug first (Track M14); the placer's answer. */
+  const put = async (c: Vec3): Promise<{ ok: boolean; reason?: string; block?: string }> => {
+    const item = sealItems(d.slots()).items;
+    let r = await d.place(c, { item: item.length ? item : items, look: false, jump: false, timeoutTicks: 10 });
+    if (!r.ok && r.reason === 'occupied' && plant?.(c.x, c.y, c.z) === true && !cancelled()) {
+      const g = await d.dig(c);
+      if (!g.ok) return { ok: false, reason: `occupied (dig: ${g.reason ?? 'failed'})` };
+      await d.settle?.(2);
+      const again = sealItems(d.slots()).items;
+      r = await d.place(c, { item: again.length ? again : items, look: false, jump: false, timeoutTicks: 10 });
+    }
+    // what stands in a cell that would not take a block, for the open cells' line (`occupied (slab)`)
+    if (!r.ok && r.reason === 'occupied' && r.block) return { ok: false, reason: `occupied (${r.block.replace(/^minecraft:/, '')})` };
+    return r;
+  };
   for (let pass = 0; pass < SEAL_PASSES; pass++) {
     if (d.centre) await d.centre(home);
     me = d.position();
@@ -380,24 +489,47 @@ export async function seal(d: SealDeps, cancelled: () => boolean): Promise<SealR
     open = 0;
     openCells = [];
     openWhy = [];
+    // cells of this pass that would not take a block (a support never goes through them)
+    const failed = new Set<string>();
     for (const c of cells) {
       let done = false;
       let why = 'not placed';
+      let supported = false;
       for (let i = 0; i < 3 && !done && !cancelled(); i++) {
         if (d.solid(c.x, c.y, c.z) === true) {
           done = true;
           break;
         }
-        const r = await d.place(c, { item: sealItems(d.slots()).items.length ? sealItems(d.slots()).items : items, look: false, jump: false, timeoutTicks: 10 });
+        const r = await put(c);
         if (r.ok) {
           placed.push(c);
           done = true;
         } else {
           why = r.reason ?? 'failed';
-          // nothing to place against: a second and third try find none either
-          if (why === 'no_face') break;
+          if (why === 'no_face') {
+            // what was to be its face stayed open: a support found now, once; else a second and third try find none either
+            const path = supported ? undefined : supportPath(c, feet, d.solid, face, (p) => failed.has(key(p)));
+            supported = true;
+            if (!path) break;
+            let laid = true;
+            for (const s of path) {
+              if (cancelled()) break;
+              const q = await put(s);
+              if (!q.ok) {
+                failed.add(key(s));
+                laid = false;
+                break;
+              }
+              placed.push(s);
+            }
+            if (!laid) break;
+            i--; // the support is not a try at the cell
+          } else if (why === 'rejected' || why === 'timeout') {
+            await d.settle?.(SEAL_RETRY_TICKS);
+          }
         }
       }
+      if (!done) failed.add(key(c));
       if (cancelled()) return { ok: false, placed, open: cells.length - placed.length, reason: 'cancelled' };
       if (!done) {
         open++;

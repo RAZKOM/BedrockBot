@@ -124,8 +124,15 @@ const HOME_WAIT = process.env.MOBS_HOME_WAIT === '1';
  * room, whose east gate is between the bot and home).
  */
 const START_OUT = Number(process.env.MOBS_START_OUT ?? 0) || 0;
-/** cover laid round each spot before the run (`trees`, `walls`; see layCover), none by default. */
+/**
+ * cover laid round each spot before the run (`trees`, `walls`; see layCover), none by default. Track M14: `flowers` a
+ * poppy in every cell within 2 of the spot but its own (the shell's ring cells hold a plant a block cannot go into until it
+ * is dug); `ledge` the ground one lower west and north of the spot (the shell's supports go under the ring cells there)
+ * with poppies on the lower ground beside the spot and in the east and south ring cells (the Realm case of rc11 F5).
+ */
 const TERRAIN = process.env.MOBS_TERRAIN;
+/** Track M14: the cell's mobs are summoned this far from the bot (default 7; 1.5 puts them in the shell's cells). */
+const RING_R = Number(process.env.MOBS_RING ?? 7) || 7;
 /** the cover reaches this far from the spot (blocks) and keeps this far off it (the mobs are summoned 7 out). */
 const COVER_R = 44;
 const COVER_CLEAR = 10;
@@ -257,7 +264,7 @@ interface CellResult {
   /** MOBS_TERRAIN=doors: every 5 s, the room's gates open and the mobs still inside it (`s:open N,inside M`). */
   doors?: string[];
   /** The seal-in, when it went up: seconds from the start to sealed and to out, the damage and health inside, the bites. */
-  seal?: { sealedS: number; outS: number | null; damageInside: number; healthIn: number; healthMax: number; bites: number; dugIn: boolean; build: { placed: number; open: number; reason?: string; tries: number } | null; rescue?: string; rescueS?: number | null; goneS?: number | null; outAfterGoneS?: number | null; healthOut?: number | null };
+  seal?: { wallsOpen?: string[]; sealedS: number; outS: number | null; damageInside: number; healthIn: number; healthMax: number; bites: number; dugIn: boolean; build: { placed: number; open: number; reason?: string; tries: number } | null; rescue?: string; rescueS?: number | null; goneS?: number | null; outAfterGoneS?: number | null; healthOut?: number | null };
   /** the bot's chat lines in the run (the shell's lines: in, out). */
   said?: string[];
 }
@@ -415,6 +422,27 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         await fill(b, { x: x0 + ax, y: FEET_Y, z: z0 + az }, { x: x0 + bx, y: FEET_Y + 5, z: z0 + bz }, 'air');
       }
     }
+    if (kind === 'flowers' || kind === 'ledge') {
+      // Track M14: poppies (a plant a block cannot go into) in the shell's cells, and a step down on two sides
+      if (kind === 'ledge') {
+        await fill(b, { x: x0 - 6, y: FEET_Y - 1, z: z0 - 6 }, { x: x0 - 1, y: FEET_Y - 1, z: z0 + 6 }, 'air');
+        await fill(b, { x: x0 - 6, y: FEET_Y - 1, z: z0 - 6 }, { x: x0 + 6, y: FEET_Y - 1, z: z0 - 1 }, 'air');
+        await fill(b, { x: x0 - 6, y: FEET_Y - 2, z: z0 - 6 }, { x: x0 - 1, y: FEET_Y - 2, z: z0 + 6 }, 'grass_block');
+        await fill(b, { x: x0 - 6, y: FEET_Y - 2, z: z0 - 6 }, { x: x0 + 6, y: FEET_Y - 2, z: z0 - 1 }, 'grass_block');
+      }
+      const cells: [number, number, number][] =
+        kind === 'ledge'
+          ? [
+              [x0 + 1, FEET_Y, z0],
+              [x0, FEET_Y, z0 + 1],
+              [x0 - 1, FEET_Y - 1, z0],
+              [x0, FEET_Y - 1, z0 - 1],
+            ]
+          : [];
+      if (kind === 'flowers') for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) if (dx || dz) cells.push([x0 + dx, FEET_Y, z0 + dz]);
+      for (const [x, y, z] of cells) await fill(b, { x, y, z }, { x, y, z }, 'poppy');
+      return;
+    }
     if (kind === 'doors') {
       // `fleeDoors`: a roofless room of cobblestone 4 high, ROOM_HALF from the spot each way, with a closed fence
       // gate in the middle of each side (the gate at the feet, the cell over it open, the wall over that); neither a pillager
@@ -467,6 +495,28 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       }
     }
     if (laid === 0) throw new Error(`no cover laid (${kind})`);
+  }
+
+  /**
+   * Track M14: the shell's 8 wall cells round the body that the server holds open (air, a plant, anything a mob walks
+   * through), as `dx dy dz block` (dy 0 the feet ring, 1 the head ring).
+   */
+  async function serverWallsOpen(b: GauntBot, me: Vec3): Promise<string[]> {
+    const x = Math.floor(me.x);
+    const y = Math.floor(me.y + 1e-3);
+    const z = Math.floor(me.z);
+    const r = await b.truth.ok<{ palette: string[]; runs: [number, number][] }>('blocks', [x - 1, y, z - 1, x + 1, y + 1, z + 1]);
+    const ids: string[] = [];
+    for (const [p, n] of r.runs) for (let i = 0; i < n; i++) ids.push(r.palette[p] ?? '?');
+    const out: string[] = [];
+    ids.forEach((id, i) => {
+      const dy = Math.floor(i / 9);
+      const dz = Math.floor((i % 9) / 3) - 1;
+      const dx = (i % 3) - 1;
+      if (Math.abs(dx) + Math.abs(dz) !== 1) return;
+      if (/(^|:)(air|poppy|dandelion|short_grass|tall_grass|leaf_litter)$|_tulip$|water|lava/.test(id)) out.push(`${dx} ${dy} ${dz} ${id.replace('minecraft:', '')}`);
+    });
+    return out;
   }
 
   async function freshSpot(b: GauntBot): Promise<Vec3> {
@@ -538,7 +588,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     for (let i = 0; i < n; i++) {
       const m = cell.mobs[i]!;
       const a = (2 * Math.PI * i) / n + 0.4;
-      const at = { x: s0.x + 7 * Math.cos(a), y: FEET_Y + (m.flying ? 10 : 0), z: s0.z + 7 * Math.sin(a) };
+      const at = { x: s0.x + RING_R * Math.cos(a), y: FEET_Y + (m.flying ? 10 : 0), z: s0.z + RING_R * Math.sin(a) };
       const r = await b.truth.ok<{ entityId: string }>('summonx', [m.type, at.x.toFixed(2), at.y, at.z.toFixed(2), b.truth.runTag, m.event ?? '-']);
       ids.push(r.entityId);
       if (m.anger) await b.truth.ok('anger', [r.entityId, b.name]).catch(() => undefined);
@@ -605,7 +655,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     let clearS: number | null = null;
     let died = false;
     // the seal-in: when the flee process's episode is sealed, and when it is over
-    let sealed: { tick: number; s: number; hp: number; max: number; dugIn: boolean; bites: number; build?: { placed: number; open: number; reason?: string; tries: number } } | undefined;
+    let sealed: { tick: number; s: number; hp: number; max: number; dugIn: boolean; bites: number; build?: { placed: number; open: number; reason?: string; tries: number }; wallsOpen?: string[] } | undefined;
     let outAt: { tick: number; s: number; hp: number } | undefined;
     // MOBS_RESCUE: when the rescue came and when the last of the cell's mobs was gone after it
     let rescueS: number | null = null;
@@ -639,7 +689,11 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         await b.truth.cleanup();
       }
       const ep = fleeEp();
-      if (!sealed && ep?.phase === 'sealed') sealed = { tick: await b.truth.now(), s: r1((Date.now() - t0) / 1000), hp: r1(b.pve.health()), max: b.pve.health(), dugIn: ep.dugIn === true, bites: ep.bites ?? 0, build: ep.seal };
+      if (!sealed && ep?.phase === 'sealed') {
+        sealed = { tick: await b.truth.now(), s: r1((Date.now() - t0) / 1000), hp: r1(b.pve.health()), max: b.pve.health(), dugIn: ep.dugIn === true, bites: ep.bites ?? 0, build: ep.seal };
+        // Track M14: the shell's wall cells the server holds open when the bot says it is walled in
+        if (!sealed.dugIn) sealed.wallsOpen = await serverWallsOpen(b, b.pve.position()).catch(() => undefined);
+      }
       if (sealed && !outAt) {
         if (ep?.phase === 'sealed') {
           sealed.max = Math.max(sealed.max, b.pve.health());
@@ -800,6 +854,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
               bites: sealed.bites,
               dugIn: sealed.dugIn,
               build: sealed.build ?? null,
+              ...(sealed.wallsOpen ? { wallsOpen: sealed.wallsOpen } : {}),
               ...(rescue ? { rescue, rescueS, goneS, outAfterGoneS: outAt && goneS !== null ? r1(outAt.s - goneS) : null, healthOut: outAt?.hp ?? null } : {}),
             },
           }
