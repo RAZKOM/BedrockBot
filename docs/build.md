@@ -118,8 +118,12 @@ Claude API"); without a key `!design` says how to set one.
 |---|---|
 | `!design <words>` | for where you stand, its front facing you: `designing "a nice house" (about a minute or more; the design comes in a later line)`, then `design oak_beam_cottage: an oak-framed cottage with a cobblestone base`, `9x8x9 at 112 64 -31, 255 blocks + 5 of site work, 68 cells dug; has 5 of 7 kinds; from home 120 cobblestone; to get 24 glass; about 5 min to build`, `cost $0.35; !build design oak_beam_cottage builds it` |
 | `!design at <waypoint\|x y z> <words>` | the same round a waypoint or a cell (from Discord or the panel, where nobody stands at the place), its front facing your way when you stand near the bot, else south |
-| `!design list` | `designs (2, newest first; !build design <name> builds one): hill_house (underground_house, 9x5x9, 266 blocks, 426 dug), oak_beam_cottage (9x8x9, 260 blocks, 68 dug)` |
-| `!design forget <name>` | `design hill_house forgotten` |
+| `!design change <name> <words>` | the next version of a design: `designing v2 of starter_house_porch: "add a chimney" (about a minute or more; it comes in a later line)`, then `design starter_house_porch v2 (from v1): ... and a cobblestone chimney over the furnace`, `6 blocks added, 1 changed; 7x9x9 at 97 -61 204, 245 blocks + 3 of site work, 66 cells dug; ...`, `cost $0.13; !build design starter_house_porch builds it, !design use starter_house_porch v1 goes back` |
+| `!design from <preset> [at <waypoint\|x y z>] [<words>]` | a design of its own that starts from a preset, changed as the words say: `design starter_house_porch (from the preset starter_house): the 7 x 7 cobblestone starter house with a 2-deep covered porch on the front ...`; the preset itself never changes |
+| `!design versions <name>` | `starter_house_porch: v1 "with a covered porch on the front" (242 blocks, $0.29), v2 "add a chimney" (248 blocks, $0.13), v3 current "remove the porch" (203 blocks, $0.12); !design use starter_house_porch v<n> makes one current, ...` |
+| `!design use <name> v<n>` | `design starter_house_porch: v2 is the current version now ("add a chimney", 248 blocks); !build design starter_house_porch builds it` |
+| `!design list` | `designs (2, newest first; !build design <name> builds one): hill_house (underground_house, 9x5x9, 266 blocks, 426 dug), starter_house_porch v3 (7x9x9, 203 blocks, 54 dug)` |
+| `!design forget <name>` | `design hill_house forgotten` (every version) |
 | `!design cost` | `designs this month: $2.14 in 5 calls of the $40.00 budget (design.monthlyUsd)` |
 | `!design presets` | `presets (8; !build preset <name> [x y z] [rotation] builds one, !design may start from one): animal_pen (9x5x9, 120 items), bridge_segment (3x3x4, 21 items, repeats), ...` |
 | `!build design <name> [fetch [skip missing]]` | builds it where it was designed: its dug cells first (`build design hill_house [dig out]: done, 426 / 426 dug ...`), then its site work (`build design hill_house [site work]: done ...`), then its structure (`build file hill_house at ...`), each with the bill, fetch rounds, scaffold and resume of every build; `!build materials design <name>` counts its structure's blocks at its place |
@@ -129,7 +133,9 @@ Say what you want in plain words: "a nice house", "a small stone tower", "an und
 the ground are read and the house is dug out, with a stairway in), "a bridge across this gap". With "only what you
 carry" (or "using only the block types in your inventory") the design uses only the blocks the bot carries, each at
 most the count it has; otherwise it may use what the home chests hold and what the bot can mine, chop, craft and smelt
-itself. `!design list`, `cost` and `presets` a member may read; `!build design` and `!build preset` a member may build.
+itself. `!design list`, `cost`, `presets` and `versions` a member may read; `!build design` and `!build preset` a member
+may build. The panel's Designs screen shows the same designs and presets in 3D and does the same commands
+([panel.md](panel.md) "Designs").
 
 ### Two parts: the structure and the site work
 
@@ -164,6 +170,35 @@ of reach of one `!design`.
 Designs are files in `build/designs` next to the config file (`<name>.json`, a JSON layer file the builder reads like
 any other, with the design's place in the world, its digs and its site work); `!build file <name>` builds the
 structure's blocks alone (no digs, no site work) wherever you say.
+
+### Versions and changes
+
+A design keeps its versions: `!design change <name> <words>` ("add a chimney", "remove the porch", "make the roof
+stone") is one call that gets the current version, the site as it was read when the design was first made and the
+materials now, and answers with the whole changed design; it is checked like a first design (twice more at most) and
+saved as the next version, which becomes the current one. The reply says what changed (blocks added, removed and
+changed, cells more or fewer dug) and how to go back. A change that fails its checks keeps the current version. Each
+change is a paid call like `!design`, counted against `design.monthlyUsd`, and says its cost.
+
+The site is kept with the design, so a change is checked against the ground the design was made for wherever the bot
+is, and the design's own blocks, built since, are not taken for a player's. A design made before versions were kept is
+version 1; its first change reads the site round it again, its own blocks there read as air.
+
+`!design versions <name>` lists the versions with what was asked for each; `!design use <name> v<n>` makes one current
+(going back, or forward again); `!design forget <name>` forgets them all. `!build design <name>` builds the current
+version. Built over another version, it first takes down what that version built and this one does not want: a cell it
+leaves empty or fills with another block is dug when it still holds the other version's block (a block a player put
+there since stays); a block the other version set into the ground is dug only where this one puts another block (a floor
+set into the grass where this one wants nothing stays as it is). A version that only takes blocks away ends with the dig:
+`build design <name>: done, its 198 blocks there already`.
+
+`!design from <preset> [at <place>] [<words>]` copies a preset into a design of its own to change ("with a covered
+porch on the front"); the preset that ships stays as it is. The copy's site work is written for the place like any
+design.
+
+Versions are files too: `build/designs/<name>.json` is the current version, `build/designs/versions/<name>/` holds
+every version (`v1.json`, `v2.json` ...) and the sites they were checked against; the builder's file list never shows
+that folder.
 
 ### Presets
 

@@ -1,0 +1,445 @@
+// decision 0170 addendum, docs/panel.md "Designs", docs/dev/design.md "The 3D view": the Designs screen's data (the
+// `designs` topic, GET /api/designs, GET /api/designs/view: a design's version with its kept ground and what changed,
+// a preset), their byte budgets on the worst cases (40 designs; the large house on a 48 x 48 slice), three.js served
+// from the installed package (and the page's one dynamic import), the blocks' shapes and colours, the 3D view's pure
+// half (scene.ts), and the screen on the fake DOM: the lists, a view, an owner's change, copy and build.
+import { gunzipSync } from 'node:zlib';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { silentLogger } from '../../../src/log.ts';
+import { DesignCommand, type DesignHost } from '../../../src/chat/commands-design.ts';
+import { ENTRY_MODULE, loadClientModules, vendorImport } from '../../../src/health/panel/assets.ts';
+import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
+import { boxGeometry, cellEdges, factsLine, focusBox, mix, sceneCells } from '../../../src/health/panel/client/scene.ts';
+import { diffJson, type Json } from '../../../src/health/panel/client/delta.ts';
+import { DesignsLive, designRow, TERRAIN_MAX, terrainCells, TOPIC_DESIGNS, viewBody } from '../../../src/health/panel/designs.ts';
+import { colourOf, shapeOf } from '../../../src/health/panel/designshapes.ts';
+import { renderPanelPage } from '../../../src/health/panel/page.ts';
+import { DESIGN_VIEW_PATH, DESIGNS_PATH, THREE_DIR, THREE_FILES, THREE_VERSION, THREE_URL, type DesignsSummary, type DesignView } from '../../../src/health/panel/shared.ts';
+import { StreamHub } from '../../../src/health/panel/stream.ts';
+import { installedThreeVersion, vendorRoute } from '../../../src/health/panel/vendor.ts';
+import type { DesignFile } from '../../../src/skills/build/design/answer.ts';
+import { resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
+import { loadPresets, presetStructure } from '../../../src/skills/build/design/presets.ts';
+import { readSite, snapshotSite, type SitePlan } from '../../../src/skills/build/design/site.ts';
+import { addSpend, spendFile } from '../../../src/skills/build/design/store.ts';
+import { saveSite, saveVersion } from '../../../src/skills/build/design/versions.ts';
+import { MAP_COLOURS } from '../../../src/skills/build/mapart.ts';
+import { SceneWorld } from '../skills/design-scenes.ts';
+import { answer, flush, runPage, type FakeEl } from './panel-dom.ts';
+import { fullState } from './panel-fixtures.ts';
+
+const PRESETS = loadPresets().presets;
+const show = (what: string, n: number, budget: number): void => {
+  if (process.env.PANEL_MEASURE) process.stdout.write(`panel budget: ${what} ${n} bytes (budget ${budget})\n`);
+};
+const long = (head: string, n: number): string => `${head} ${'x'.repeat(Math.max(0, n - head.length - 1))}`;
+
+/** Hills with caves, ores and water, so the ground of a 48 x 48 slice shows as much as it can. */
+function hills(): SceneWorld {
+  const h = (x: number, z: number): number => 70 + Math.round(4 * Math.sin(x / 5) + 3 * Math.cos(z / 4) + 2 * Math.sin((x + z) / 3));
+  return new SceneWorld((x, y, z) => {
+    const top = h(x, z);
+    if (y > top) return y <= 66 ? 'water' : 'air';
+    if ((x * 7 + y * 13 + z * 3) % 29 === 0 && y < top - 2) return 'air'; // pockets
+    if (y === top) return 'grass_block';
+    if (y >= top - 3) return 'dirt';
+    if ((x + y * 5 + z * 11) % 37 === 0) return 'coal_ore';
+    if ((x * 3 + y + z * 5) % 41 === 0) return 'iron_ore';
+    return y % 9 === 0 ? 'andesite' : 'stone';
+  });
+}
+
+/** The worst ground for the view: stone with a pocket at every other cell, of many kinds (the ground's cap is reached). */
+function sponge(): SceneWorld {
+  const kinds = ['stone', 'andesite', 'diorite', 'granite', 'deepslate', 'tuff', 'coal_ore', 'iron_ore', 'copper_ore', 'gravel', 'dirt', 'clay'];
+  return new SceneWorld((x, y, z) => (y > 74 ? 'air' : (x + y + z) % 2 === 0 ? 'air' : kinds[Math.abs(x * 7 + y * 3 + z * 5) % kinds.length]));
+}
+
+/** A design of a preset at `at` (the large house: 576 blocks), its site kept from a 48 x 48 slice of the hills. */
+function presetDesign(dir: string, name: string, preset: string, rev: number, o: Partial<DesignFile> = {}, world: SceneWorld = hills(), plan: SitePlan = { kind: 'surface', side: 48, depth: 12, up: 20 }): DesignFile {
+  const p = PRESETS.get(preset)!;
+  const t = presetStructure(p);
+  const feet = { x: 100, y: 72, z: 100 };
+  const slice = readSite(world, feet, 'south', plan, { centred: true });
+  const ref = saveSite(dir, name, snapshotSite(slice));
+  const d: DesignFile = {
+    format: 'bedrockbot-design', version: 2, name, about: long(`the ${preset}`, 160), layers: t.layers, legend: t.legend, at: [94, 71, 96], rotation: 0, size: p.size, digs: [], site: [{ block: 'cobblestone', cells: [[94, 70, 96], [95, 70, 96], [96, 70, 96]] }], asked: { x: feet.x, y: feet.y, z: feet.z, facing: 'south', dimension: 0 },
+    request: long('a large house', 200), model: 'claude-fable-5-2', usd: 0.5741, created: new Date(Date.now() - 3_600_000).toISOString(), blocks: 576, siteBlocks: 3, rev, slice: ref, ...o,
+  };
+  saveVersion(dir, d);
+  return d;
+}
+
+function host(dir: string | undefined): DesignHost {
+  return {
+    config: resolveDesignConfig({}),
+    dir,
+    key: () => ({ state: 'unset' }),
+    log: silentLogger,
+    world: () => undefined,
+    asker: () => undefined,
+    waypoint: () => undefined,
+    dimension: () => 0,
+    stock: () => ({ carried: new Map(), home: new Map() }),
+    canGet: () => [],
+    bill: () => undefined,
+    taken: () => false,
+    presets: () => PRESETS,
+    now: () => Date.now(),
+  };
+}
+
+const call = async (live: DesignsLive, url: string, zip = false): Promise<{ status: number; body: string; head: Record<string, unknown> }> => {
+  const out = { status: 0, body: '', head: {} as Record<string, unknown> };
+  let done: () => void = () => undefined;
+  const ended = new Promise<void>((r) => (done = r));
+  const res = {
+    headersSent: false,
+    writeHead: (s: number, h?: Record<string, unknown>) => {
+      out.status = s;
+      out.head = h ?? {};
+    },
+    end: (b?: string | Buffer) => {
+      out.body = b === undefined ? '' : Buffer.isBuffer(b) ? (zip ? gunzipSync(b).toString('utf8') : b.toString('utf8')) : b;
+      done();
+    },
+  };
+  const hit = live.route()(url.split('?')[0]!, { method: 'GET', url, headers: zip ? { 'accept-encoding': 'gzip, br' } : {} } as never, res as never);
+  expect(hit).toBe(true);
+  await ended;
+  return out;
+};
+
+describe('the designs topic and GET /api/designs', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'panel-designs-'));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+  it('the lists, the month, a call in flight and the last one; 40 designs within the budget; a delta', () => {
+    const dir = join(tmp, 'w', 'build', 'designs');
+    for (let i = 0; i < TOPIC_DESIGNS + 2; i++) presetDesign(dir, `design_number_${String(i).padStart(2, '0')}_with_a_long_name`.slice(0, 40), 'large_house', 1, { created: new Date(Date.now() - i * 60_000).toISOString() });
+    addSpend(spendFile(dir), 3.25, Date.now());
+    const c = new DesignCommand(host(dir));
+    // the last call's line at its longest (600 characters)
+    (c as unknown as { ended: unknown }).ended = { at: Date.now() - 5000, ok: true, kind: 'change', name: 'design_number_00_with_a_long_name', rev: 2, line: long('design design_number_00_with_a_long_name v2 (from v1):', 600), usd: 0.4123 };
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => c });
+    const s = live.summary();
+    expect([s.on, s.designs.length, s.presets.length, s.month]).toEqual([true, TOPIC_DESIGNS, PRESETS.size, { usd: 3.25, calls: 1, budget: 40 }]);
+    expect(s.designs[0]).toMatchObject({ rev: 1, revs: 1, size: [11, 13, 9], blocks: 576, site: 3, kinds: expect.any(Number) as number });
+    expect(s.designs[0]!.top.length).toBe(3);
+    expect(s.presets.find((p) => p.name === 'underground_house')).toMatchObject({ ground: 'buried', items: 266 });
+    const n = Buffer.byteLength(JSON.stringify({ snap: s }));
+    show(`designs snapshot (${TOPIC_DESIGNS} designs, ${PRESETS.size} presets)`, n, PANEL_BUDGETS.designs);
+    expect(n).toBeLessThan(PANEL_BUDGETS.designs);
+    // a call in flight: the seconds and the round move, nothing else
+    (c as unknown as { busy: unknown }).busy = { kind: 'change', name: 'hut', words: long('add a chimney', 400), t0: Date.now() - 41_000, round: 1 };
+    const busy = live.summary();
+    expect(busy.busy).toMatchObject({ kind: 'change', name: 'hut', secs: 41, round: 1 });
+    expect(busy.busy!.words.length).toBe(200);
+    const d = Buffer.byteLength(JSON.stringify({ d: diffJson(s as unknown as Json, busy as unknown as Json) }));
+    // a design saved: its row first, the last call's line (the worst delta)
+    const saved = { ...busy, busy: null, last: { ...busy.last!, secs: 0, line: long('design big v3 (from v2):', 600) }, designs: [{ ...busy.designs[0]!, name: 'a_new_design_with_the_longest_name_ok', rev: 3, revs: 3, ask: long('add', 160), about: long('a', 160) }, ...busy.designs.slice(0, -1)] };
+    const d2 = Buffer.byteLength(JSON.stringify({ d: diffJson(busy as unknown as Json, saved as unknown as Json) }));
+    show('designs delta (a design saved)', d2, PANEL_BUDGETS.designsDelta);
+    expect(d2).toBeLessThan(PANEL_BUDGETS.designsDelta);
+    show('designs delta (a call starts)', d, PANEL_BUDGETS.designsDelta);
+    expect(d).toBeLessThan(PANEL_BUDGETS.designsDelta);
+    live.stop();
+    hub.close();
+  });
+
+  it('no `!design` in the task, or no designs folder: off, the presets still listed', () => {
+    const hub = new StreamHub({ boot: 'x' });
+    expect(new DesignsLive({ hub, source: () => undefined }).summary()).toEqual({ on: false, month: null, busy: null, last: null, designs: [], presets: [] });
+    hub.close();
+    const hub2 = new StreamHub({ boot: 'x' });
+    const off = new DesignsLive({ hub: hub2, source: () => new DesignCommand(host(undefined)) }).summary();
+    expect([off.on, off.presets.length]).toEqual([false, PRESETS.size]);
+    hub2.close();
+  });
+
+  it('a design the command saves or makes current refreshes the topic (one refresh for a burst)', async () => {
+    const dir = join(tmp, 'r', 'build', 'designs');
+    presetDesign(dir, 'hut', 'starter_house', 1);
+    const c = new DesignCommand(host(dir));
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => c });
+    const lines: string[] = [];
+    presetDesign(dir, 'hut', 'large_house', 2, { from: 1, change: 'bigger' });
+    await c.run({ sender: { kind: 'player', name: 'O', xuid: '1' }, args: ['use', 'hut', 'v1'], reply: (m) => lines.push(m) });
+    await c.run({ sender: { kind: 'player', name: 'O', xuid: '1' }, args: ['use', 'hut', 'v2'], reply: (m) => lines.push(m) });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(live.stats.refreshes).toBe(1);
+    expect(live.summary().designs[0]).toMatchObject({ name: 'hut', rev: 2, revs: 2 });
+    live.stop();
+    hub.close();
+  });
+});
+
+describe('GET /api/designs/view', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'panel-view-'));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+  it('a version: its blocks by kind, its site work, the kept ground, what changed from the version before, its versions; within the budget', async () => {
+    const dir = join(tmp, 'a', 'build', 'designs');
+    presetDesign(dir, 'big', 'large_house', 1);
+    const v2 = presetDesign(dir, 'big', 'large_house', 2, { from: 1, change: 'a chimney', layers: [...presetStructure(PRESETS.get('large_house')!).layers, ['k..........']], legend: { ...presetStructure(PRESETS.get('large_house')!).legend, k: 'cobblestone' }, size: [11, 14, 9], blocks: 577 });
+    const c = new DesignCommand(host(dir));
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => c, colours: { load: () => Promise.resolve(), peek: (n) => (n === 'stone_bricks' ? 0x123456 : undefined) } });
+    const r = await call(live, `${DESIGN_VIEW_PATH}?name=big`, true);
+    expect(r.status).toBe(200);
+    expect(r.head['content-encoding']).toBe('gzip');
+    const v = JSON.parse(r.body) as DesignView;
+    expect([v.kind, v.name, v.rev, v.ask, v.versions.map((x) => [x.rev, x.current])]).toEqual(['design', 'big', 2, 'a chimney', [[1, false], [2, true]]]);
+    expect(v.blocks.length / 4).toBe(577);
+    expect(v.site.length / 4).toBe(3);
+    expect(v.diff).toMatchObject({ from: 1, text: '1 block added' });
+    expect(v.diff!.added.length).toBe(3);
+    // every cell inside the frame; the kinds: shapes and colours (the art's where the map art table has none)
+    for (const list of [v.blocks, v.site, v.terrain!]) for (let i = 0; i < list.length; i += 4) for (let a = 0; a < 3; a++) expect(list[i + a]! >= 0 && list[i + a]! < v.size[a]!).toBe(true);
+    expect(v.kinds.find((k) => k.n === 'stone_bricks')!.c).toBe(0x123456);
+    expect(v.kinds.find((k) => k.n === 'cobblestone')!.c).toBe(0x7a7a7a);
+    expect(v.kinds.find((k) => k.n === 'grass_block')!.c).toBe((MAP_COLOURS.grass_block![0] << 16) | (MAP_COLOURS.grass_block![1] << 8) | MAP_COLOURS.grass_block![2]);
+    expect(v.terrain!.length / 4).toBeGreaterThan(2000);
+    expect(v.where).toBe('at 94 71 96, its front to the south');
+    expect(v.feet).toBe(72 - v.origin[1]);
+    const raw = viewBody(v2 && v, false).length;
+    const gz = viewBody(v, true).length;
+    show(`design view raw (the large house, ${v.terrain!.length / 4} ground cells of a 48 x 48 slice)`, raw, PANEL_BUDGETS.designView);
+    show('design view gzipped', gz, PANEL_BUDGETS.designView);
+    expect(gz).toBeLessThan(PANEL_BUDGETS.designView);
+    // an earlier version: what it changed from none
+    const one = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=big&rev=1`)).body) as DesignView;
+    expect([one.rev, one.diff, one.blocks.length / 4]).toEqual([1, null, 576]);
+    // a preset in its own frame, its clear cells as dug ones
+    const p = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?preset=underground_house`)).body) as DesignView;
+    expect([p.kind, p.rev, p.terrain, p.site.length, p.digs.length > 0, p.where]).toEqual(['preset', null, null, 0, true, 'dug into the ground']);
+    // not found, a bad ask
+    expect((await call(live, `${DESIGN_VIEW_PATH}?name=nope`)).status).toBe(404);
+    expect((await call(live, `${DESIGN_VIEW_PATH}?name=big&rev=9`)).status).toBe(404);
+    expect((await call(live, `${DESIGN_VIEW_PATH}?name=big&rev=x`)).status).toBe(400);
+    expect((await call(live, `${DESIGN_VIEW_PATH}?preset=nope`)).status).toBe(404);
+    const list = JSON.parse((await call(live, DESIGNS_PATH)).body) as DesignsSummary;
+    expect(list.designs.map((d) => d.name)).toEqual(['big']);
+    live.stop();
+    hub.close();
+  });
+
+  it('the worst case: the large house on a 48 x 48 slice whose ground is all caves (the ground cut at its cap), gzipped within the budget', async () => {
+    const dir = join(tmp, 'w', 'build', 'designs');
+    presetDesign(dir, 'big', 'large_house', 1, {}, sponge(), { kind: 'span', side: 48, depth: 32, up: 16 });
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => new DesignCommand(host(dir)) });
+    const v = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=big`, true)).body) as DesignView;
+    expect(v.terrain!.length / 4).toBe(TERRAIN_MAX);
+    const raw = viewBody(v, false).length;
+    const gz = viewBody(v, true).length;
+    show(`design view raw (the large house, ${TERRAIN_MAX} ground cells, ${v.kinds.length} kinds)`, raw, PANEL_BUDGETS.designView);
+    show('design view gzipped (worst case)', gz, PANEL_BUDGETS.designView);
+    expect(gz).toBeLessThan(PANEL_BUDGETS.designView);
+    live.stop();
+    hub.close();
+  });
+
+  it('the ground that shows: cells beside a free one, the design\'s own cells left out, the nearest kept', () => {
+    const world = hills();
+    const slice = readSite(world, { x: 0, y: 72, z: 0 }, 'south', { kind: 'surface', side: 16, depth: 8, up: 10 }, { centred: true });
+    const snap = snapshotSite(slice);
+    const all = terrainCells(snap, new Set(), { x: 0, y: 72, z: 0 });
+    expect(all.every((c) => world.blockAt(c.pos)?.name === c.name)).toBe(true);
+    const some = terrainCells(snap, new Set([`${all[0]!.pos.x},${all[0]!.pos.y},${all[0]!.pos.z}`]), { x: 0, y: 72, z: 0 }, 50);
+    expect(some.length).toBe(50);
+    expect(some.some((c) => c.pos.x === all[0]!.pos.x && c.pos.y === all[0]!.pos.y && c.pos.z === all[0]!.pos.z)).toBe(false);
+  });
+
+  it('a design row: its most-used items, every version\'s cost', () => {
+    const d = { format: 'bedrockbot-design', version: 2, name: 'x', about: 'a', layers: [['cco']], legend: { c: 'stone', o: 'oak_planks' }, at: [0, 0, 0], rotation: 0, digs: [], site: [], size: [3, 1, 1], asked: { x: 0, y: 0, z: 0, facing: 'south' }, request: 'r', model: 'm', usd: 0.2, created: 'c', blocks: 3, siteBlocks: 0 } as DesignFile;
+    expect(designRow(d, [{ rev: 1, usd: 0.25 }, { rev: 2, usd: 0.5 }])).toMatchObject({ rev: 1, revs: 2, ask: 'r', top: [['stone', 2], ['oak_planks', 1]], kinds: 2, usd: 0.75 });
+  });
+});
+
+describe('three.js from the installed package (and the page\'s one dynamic import)', () => {
+  it('the two module files, gzipped and immutable, within their budget; nothing else of the package', () => {
+    expect(installedThreeVersion()).toBe(THREE_VERSION);
+    expect(THREE_URL).toBe(`/vendor/three-${THREE_VERSION}/three.module.js`);
+    const route = vendorRoute();
+    const get = (path: string, zip = true) => {
+      const out: { status: number; head: Record<string, unknown>; body: Buffer } = { status: 0, head: {}, body: Buffer.alloc(0) };
+      const hit = route(path, { method: 'GET', headers: zip ? { 'accept-encoding': 'gzip' } : {} } as never, { writeHead: (s: number, h: Record<string, unknown>) => ((out.status = s), (out.head = h)), end: (b?: Buffer | string) => (out.body = Buffer.isBuffer(b) ? b : Buffer.from(b ?? '')) } as never);
+      return { hit, ...out };
+    };
+    let gz = 0;
+    for (const f of THREE_FILES) {
+      const r = get(`${THREE_DIR}${f}`);
+      expect([r.hit, r.status, r.head['content-encoding'], r.head['cache-control']]).toEqual([true, 200, 'gzip', 'private, max-age=31536000, immutable']);
+      gz += r.body.length;
+      expect(gunzipSync(r.body).toString('utf8')).toContain('three');
+    }
+    // three.module.js imports ./three.core.js: the same folder
+    expect(gunzipSync(get(THREE_URL).body).toString('utf8')).toMatch(/from '\.\/three\.core\.js'/);
+    show('three.js (module + core, gzipped)', gz, PANEL_BUDGETS.three);
+    expect(gz).toBeLessThan(PANEL_BUDGETS.three);
+    expect(get(`${THREE_DIR}three.webgpu.js`).status).toBe(404);
+    expect(get(`${THREE_DIR}../package.json`).status).toBe(404);
+    expect(get('/vendor/three-0.1.0/three.module.js').status).toBe(404);
+    expect(get('/api/x').hit).toBe(false);
+    expect(get(THREE_URL, false).head['content-encoding']).toBeUndefined();
+  });
+
+  it('only the entry module\'s vendor loader may import at run time, guarded by the prefix', () => {
+    const mods = loadClientModules();
+    const boot = mods.find((m) => m.path === ENTRY_MODULE)!;
+    expect(vendorImport(boot)).toBe(true);
+    expect(mods.filter((m) => /\bimport\s*\(/.test(m.code)).map((m) => m.path)).toEqual([ENTRY_MODULE]);
+    expect(vendorImport({ path: 'client/designs.ts', code: boot.code })).toBe(false);
+    expect(vendorImport({ path: ENTRY_MODULE, code: `${boot.code}\nconst x = import('./main.ts');` })).toBe(false);
+    expect(vendorImport({ path: ENTRY_MODULE, code: "const v = (url) => import(url);" })).toBe(false);
+  });
+});
+
+describe('the blocks\' shapes and colours; the 3D view\'s pure half', () => {
+  it('slabs, stairs by their direction, doors drawn by their lower half, panes, torches, cubes', () => {
+    expect(shapeOf('stone_brick_slab', { 'minecraft:vertical_half': 'top' }).boxes).toEqual([[0, 8, 0, 16, 16, 16]]);
+    expect(shapeOf('stone_brick_slab').boxes).toEqual([[0, 0, 0, 16, 8, 16]]);
+    expect(shapeOf('oak_stairs', { weirdo_direction: 0 }).boxes).toEqual([[0, 0, 0, 16, 8, 16], [8, 8, 0, 16, 16, 16]]); // east: its back east
+    expect(shapeOf('oak_stairs', { weirdo_direction: 1 }).boxes[1]).toEqual([0, 8, 0, 8, 16, 16]); // west
+    expect(shapeOf('oak_stairs', { weirdo_direction: 2 }).boxes[1]).toEqual([0, 8, 8, 16, 16, 16]); // south
+    expect(shapeOf('oak_stairs', { weirdo_direction: 3 }).boxes[1]).toEqual([0, 8, 0, 16, 16, 8]); // north
+    expect(shapeOf('oak_stairs', { weirdo_direction: 0, upside_down_bit: true }).boxes).toEqual([[0, 8, 0, 16, 16, 16], [8, 0, 0, 16, 8, 16]]);
+    expect(shapeOf('wooden_door', { upper_block_bit: 1 }).boxes).toEqual([]);
+    expect(shapeOf('wooden_door', { 'minecraft:cardinal_direction': 'west' }).boxes[0]![4]).toBe(32);
+    expect(shapeOf('glass_pane')).toEqual({ boxes: [[7, 0, 0, 9, 16, 16], [0, 0, 7, 16, 16, 9]], see: true });
+    expect(shapeOf('glass').see).toBe(true);
+    expect(shapeOf('torch', { torch_facing_direction: 'top' }).boxes).toEqual([[7, 0, 7, 9, 10, 9]]);
+    expect(shapeOf('minecraft:stone')).toEqual({ boxes: [[0, 0, 0, 16, 16, 16]], see: false });
+  });
+
+  it('the map art\'s colour first, then the art\'s average, then the words of the name; grey for the rest', () => {
+    const rgb = (c: readonly [number, number, number]) => (c[0] << 16) | (c[1] << 8) | c[2];
+    expect(colourOf('oak_planks')).toBe(rgb(MAP_COLOURS.oak_planks!));
+    expect(colourOf('oak_stairs')).toBe(rgb(MAP_COLOURS.oak_planks!));
+    expect(colourOf('oak_stairs', (n) => (n === 'oak_stairs' ? 0xabcdef : undefined))).toBe(0xabcdef);
+    expect(colourOf('red_stained_glass')).toBe(rgb(MAP_COLOURS.red_concrete!));
+    expect(colourOf('stone_brick_wall')).toBe(colourOf('stone_bricks'));
+    expect(colourOf('spruce_log')).not.toBe(colourOf('spruce_planks'));
+    expect(colourOf('mystery_block_x')).toBe(0x8a8a80);
+  });
+
+  it('box triangles, the cells that show by switch and layer, line boxes, the first look, colour mixing', () => {
+    const g = boxGeometry([0, 0, 0, 16, 8, 16, 8, 8, 0, 16, 16, 16]);
+    expect([g.pos.length, g.nrm.length]).toEqual([2 * 36 * 3, 2 * 36 * 3]);
+    expect(Math.max(...g.pos)).toBe(1);
+    const v = { blocks: [0, 0, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0], site: [1, 0, 0, 2], digs: [3, 0, 0], terrain: [3, 0, 0, 3, 4, 0, 0, 3], size: [5, 3, 1] as [number, number, number] };
+    const all = sceneCells(v, { site: true, ground: true, changes: true, cut: 3 });
+    expect(all.map((k) => [k.part, k.kind, k.cells.length / 3])).toEqual([[0, 0, 2], [0, 1, 1], [1, 2, 1], [2, 3, 1]]); // the dug ground cell left out
+    expect(sceneCells(v, { site: false, ground: true, changes: true, cut: 3 }).map((k) => [k.part, k.cells.length / 3])).toEqual([[0, 2], [0, 1], [2, 2]]);
+    expect(sceneCells(v, { site: true, ground: false, changes: true, cut: 2 }).map((k) => [k.part, k.cells.length / 3])).toEqual([[0, 1], [0, 1], [1, 1]]); // the layer cut
+    expect(cellEdges([0, 0, 0, 5, 5, 5], 3, 3).length).toBe(12 * 2 * 3);
+    expect(focusBox(v)).toEqual([0, 0, 0, 1, 3, 1]);
+    expect(mix(0x000000, 0xffffff, 0.5)).toBe(0x808080);
+    expect(factsLine({ totals: { blocks: 576, site: 3, digs: 0 }, size: [1, 1, 1] })).toBe('576 blocks, 3 of site work');
+  });
+});
+
+// ---- the screen on the fake DOM ------------------------------------------------------------------------------------
+
+const deep = (e: FakeEl): string => [e.textContent, ...e.children.map(deep)].join(' ');
+
+describe('the Designs screen (fake DOM)', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'panel-designs-page-'));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+  it('joins its topic when it first shows; lists, opens a view, changes it, builds it through the preview, copies a preset', async () => {
+    const dir = join(tmp, 'p', 'build', 'designs');
+    presetDesign(dir, 'big', 'large_house', 1);
+    presetDesign(dir, 'big', 'large_house', 2, { from: 1, change: 'a chimney' });
+    const c = new DesignCommand(host(dir));
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => c });
+    const sum = live.summary();
+    const view = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=big`)).body) as DesignView;
+    const preset = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?preset=starter_house`)).body) as DesignView;
+    const h = runPage(renderPanelPage(fullState()), { stream: true, desktop: true });
+    expect(h.streams[0]!.url).not.toContain('designs');
+    h.tap('dt-designs');
+    expect(h.root.dock).toBe('designs');
+    h.streams.at(-1)!.emit('designs', { snap: sum }, 'd.1');
+    expect(h.streams.at(-1)!.url).toContain('designs');
+    const list = h.els.get('dg-list')!;
+    expect(deep(list)).toContain('big v2');
+    expect(deep(h.els.get('dg-presets')!)).toContain('starter house');
+    expect(h.els.get('dg-month')!.textContent).toBe('this month $0.00 of $40 in 0 calls');
+    // a design opens in the view (three.js is not in the fake DOM: the plain message)
+    h.route = (url) => (url.startsWith(`${DESIGN_VIEW_PATH}?name=big`) ? answer(view) : url.startsWith(`${DESIGN_VIEW_PATH}?preset=`) ? answer(preset) : undefined);
+    list.children[0]!.fire('click');
+    await flush();
+    await flush();
+    expect(h.els.get('dg-view')!.hidden).toBe(false);
+    expect(h.els.get('dg-name')!.textContent).toBe('big');
+    expect(h.els.get('dg-rev')!.textContent).toBe('v2 (current)');
+    expect(h.els.get('dg-diffline')!.textContent).toMatch(/^From v1: no block changed/);
+    expect(h.els.get('dg-msg')!.textContent).toMatch(/^The 3D view could not load here/);
+    expect(deep(h.els.get('dg-versions')!)).toMatch(/v2 current "a chimney"/);
+    expect(h.els.get('dg-cut')!.getAttribute('max')).toBe(String(view.size[1]));
+    // an owner's change: the chat command
+    h.els.get('dg-words')!.value = 'add a chimney';
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ['designing v3 of big: "add a chimney"'] }));
+    h.els.get('dg-change')!.fire('submit');
+    await flush();
+    expect(h.posted.at(-1)).toBe('!design change big add a chimney');
+    // the build through the preview: its bill and its place
+    h.tap('dg-build');
+    expect(h.els.get('pv')!.hidden).toBe(false);
+    expect(h.els.get('pv-title')!.textContent).toBe('Build big v2');
+    expect(h.els.get('pv-checks')!.children.map((x) => x.textContent)).toContain('Where: at 94 71 96, its front to the south.');
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ['build: ...'] }));
+    h.tap('pv-run');
+    await flush();
+    expect(h.posted.at(-1)).toBe('!build design big');
+    // a preset: no change or build; copy it to change
+    h.els.get('dg-presets')!.children.find((b) => deep(b).includes('starter house'))!.fire('click');
+    await flush();
+    await flush();
+    expect([h.els.get('dg-change')!.hidden, h.els.get('dg-buildrow')!.hidden, h.els.get('dg-copy')!.hidden]).toEqual([true, true, false]);
+    h.els.get('dg-cwords')!.value = 'with a stone floor';
+    h.els.get('dg-at')!.value = 'home';
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ['designing from starter_house'] }));
+    h.els.get('dg-copy')!.fire('submit');
+    await flush();
+    expect(h.posted.at(-1)).toBe('!design from starter_house at home with a stone floor');
+    // a call in flight: its line
+    h.streams.at(-1)!.emit('designs', { d: [['s', ['busy'], { kind: 'change', name: 'big', words: 'add a chimney', secs: 40, round: 0 }]] }, 'd.2');
+    expect(h.els.get('dg-busy')!.textContent).toBe('Designing a new version of big: "add a chimney" ... 40 s');
+    expect(h.els.get('dg-busy')!.hidden).toBe(false);
+    // it ends while the design is on screen: the new version opens, with what changed marked
+    const big = h.els.get('dg-list')!.children.find((b) => deep(b).includes('big'))!;
+    big.fire('click');
+    await flush();
+    await flush();
+    expect(h.els.get('dg-name')!.textContent).toBe('big');
+    const v3 = { ...view, rev: 3, ask: 'add a chimney', versions: [...view.versions.map((x) => ({ ...x, current: false })), { rev: 3, from: 2, ask: 'add a chimney', created: view.created, usd: 0.13, blocks: 600, current: true }] };
+    h.route = (url) => (url === `${DESIGN_VIEW_PATH}?name=big&rev=3` ? answer(v3) : undefined);
+    h.streams.at(-1)!.emit('designs', { d: [['s', ['busy'], null], ['s', ['last'], { secs: 0, ok: true, kind: 'change', name: 'big', rev: 3, line: 'design big v3 (from v2): ...', usd: 0.13 }], ['s', ['designs', 0, 'rev'], 3], ['s', ['designs', 0, 'revs'], 3]] }, 'd.3');
+    await flush();
+    await flush();
+    expect(h.fetched).toContain(`${DESIGN_VIEW_PATH}?name=big&rev=3`);
+    expect(h.els.get('dg-rev')!.textContent).toBe('v3 (current)');
+    expect(h.els.get('dg-busy')!.hidden).toBe(true);
+    expect(h.els.get('dg-last')!.textContent).toBe('Last (0 s ago): design big v3 (from v2): ...');
+    // v2 made current again (`!design use big v2` in the game): the open version's list and build row follow
+    const back = { ...v3, versions: v3.versions.map((x) => ({ ...x, current: x.rev === 2 })) };
+    h.route = (url) => (url === `${DESIGN_VIEW_PATH}?name=big&rev=3` ? answer(back) : undefined);
+    h.streams.at(-1)!.emit('designs', { d: [['s', ['designs', 0, 'rev'], 2]] }, 'd.4');
+    await flush();
+    await flush();
+    expect(h.els.get('dg-rev')!.textContent).toBe('v3');
+    expect(h.els.get('dg-build')!.disabled).toBe(true);
+    expect(h.els.get('dg-buildnote')!.textContent).toBe('The build is of the current version (v2): make this one current first.');
+    live.stop();
+    hub.close();
+  });
+});

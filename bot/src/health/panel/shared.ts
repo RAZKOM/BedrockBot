@@ -83,6 +83,25 @@ export const NOTE_FRESH_MS = 10 * 60_000;
 /** Diagnostics reads the Discord lines (GET /api/away) this often while it shows (never streamed). */
 export const AWAY_DISCORD_MS = 10_000;
 
+// ---- the Designs screen (docs/panel.md "Designs", decision 0170 addendum) ------------------------------
+/** The designs topic (state: the saved designs, the presets, the spend, the call in flight) and its routes. */
+export const DESIGNS_TOPIC = 'designs';
+export const DESIGNS_PATH = '/api/designs';
+/** ?name=<design>[&rev=<n>] or ?preset=<name>: one version (or a preset) for the 3D view. */
+export const DESIGN_VIEW_PATH = '/api/designs/view';
+/** The page polls /api/designs this often while the Designs screen shows and the stream does not deliver. */
+export const DESIGNS_POLL_MS = 5000;
+/**
+ * The panel's one outside library (health/panel/vendor.ts): three.js from the installed package, under VENDOR_PREFIX;
+ * the page imports THREE_URL only when Designs opens (client/boot.ts). THREE_VERSION is the package's (a guard test).
+ */
+export const VENDOR_PREFIX = '/vendor/';
+export const THREE_VERSION = '0.187.0';
+export const THREE_DIR = `${VENDOR_PREFIX}three-${THREE_VERSION}/`;
+export const THREE_URL = `${THREE_DIR}three.module.js`;
+/** The files of the package that are served (three.module.js imports ./three.core.js). */
+export const THREE_FILES = Object.freeze(['three.module.js', 'three.core.js'] as const);
+
 /** what GET /api/away adds to the away block: the Discord lines, as `!notify` and `!discord` say them. */
 export interface AwayDiscord {
   /** The webhook's line (`!notify`), absent when the webhook is not wired. */
@@ -95,7 +114,7 @@ export interface AwayDiscord {
  * Decision 0156: the dock's tabs (VIEW_KEY keeps the choice). The map is no tab: a desktop always shows it beside the
  * dock; a phone shows one of its own tabs (PHONE_TABS) and always opens on `now`.
  */
-export const DOCKS = ['activity', 'items', 'settings', 'advanced'] as const;
+export const DOCKS = ['activity', 'items', 'designs', 'settings', 'advanced'] as const;
 export type DockName = (typeof DOCKS)[number];
 /** What a module asks views.ts about: the map, or one of the dock's tabs. */
 export type ViewName = 'map' | DockName;
@@ -172,3 +191,4 @@ export type { PanelAway } from './away.ts';
 export type { Note } from './notes.ts';
 export type { AskView } from '../../tasks/ask.ts';
 export type { Timeline, TimelineGroup, TimelineLine } from '../../events/timeline.ts';
+export type { DesignsSummary, DesignRow, PresetRow, DesignView, ViewKind } from './designs.ts';

@@ -147,3 +147,32 @@ and a delta. A new card raises the piece it lives in. The budgets are enforced t
 - Node 24's `stripTypeScriptTypes` is still marked experimental. Its warning is swallowed for that
   one call. If the API changes, `assets.ts` is the only place to fix, and the unit tests fail loudly
   at load.
+
+## Addendum (2026-12-10): a library served under `/vendor/`, the page's one dynamic import (Track DG2)
+
+The Designs screen ([../panel.md](../panel.md) "Designs", [0170](0170-designs-from-claude.md)'s addendum) draws a
+design in 3D with three.js, which the owner asked for. Three rules change for it:
+
+1. **A library from the installed package, not the repo or a CDN.** three.js (MIT) is a pinned dependency of the bot
+   package. `health/panel/vendor.ts` serves its two ES module files (`three.module.js`, which imports
+   `./three.core.js`) from `node_modules` under `/vendor/three-<version>/`, behind the sign-in like every route,
+   gzipped once at startup and cached as immutable; any other file answers 404, and a bot without the package answers
+   503 (the screen says the 3D view could not load). No copy in the repo (2.1 MB of someone else's code to keep), no
+   CDN (the panel works on a LAN without the internet, and no third party learns who opens it).
+2. **One dynamic `import()`: the entry module's vendor loader.** `client/boot.ts` hands the modules a `vendor(url)`
+   loader through `Env`, like every browser global, which imports only a URL under `VENDOR_PREFIX`. `assets.ts`
+   (`vendorImport`) allows that one `import(` in the entry module and refuses any other dynamic import anywhere. So
+   three.js is fetched the first time Designs opens and never by a page that does not open it; it is never part of
+   `modules`.
+3. **Its own budget row, `three`.** 430 000 bytes gzipped (0.187.0: three.module.js 129 714 + three.core.js
+   290 444 = 420 158), checked by `panel-designs.test.ts` against the installed package. A new three.js version raises
+   it with the measure in the row, like any budget.
+
+three.js ships no types the client's no-DOM type check can use: `client/viewer.ts` declares the small part it uses
+(`ThreeLike`), and the pure half (the cells by kind and part, box triangles, edges, the first look) is
+`client/scene.ts`, tested without three. The view is one instanced mesh per block kind and part (structure, site work,
+ground), drawn only when something changed.
+
+Rejected: a hand-written WebGL renderer (more code than a module's budget for less); an import map (a page change for
+one library, when three.module.js's relative import already resolves under the same folder); the minified build
+(0.187 ships none).

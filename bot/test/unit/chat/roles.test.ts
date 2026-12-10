@@ -97,6 +97,12 @@ describe('roles: the pure parts', () => {
     expect(requiredRole('design', ['forget', 'hut'])).toBe('owner');
     for (const a of ['list', 'cost', 'presets', 'PRESETS']) expect(requiredRole('design', [a])).toBe('member');
     expect(requiredRole('build', ['preset', 'starter_house'])).toBe('member');
+    // the addendum: a design's versions a member's to read; a change, a copy of a preset and a version made current the owner's
+    expect(requiredRole('design', ['versions', 'hut'])).toBe('member');
+    expect(requiredRole('design', ['versions'])).toBe('owner'); // (the words of a design)
+    expect(requiredRole('design', ['change', 'hut', 'add', 'a', 'chimney'])).toBe('owner');
+    expect(requiredRole('design', ['from', 'starter_house'])).toBe('owner');
+    expect(requiredRole('design', ['use', 'hut', 'v1'])).toBe('owner');
   });
 
   it('an owner\'s settings (ids, gamertags): an owner\'s to read; their values and Discord people stay out of the events, the logs and the queue', () => {

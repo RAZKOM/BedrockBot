@@ -21,11 +21,11 @@ export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '
 const scriptJson = (v: unknown): string => JSON.stringify(v).replace(/</g, '\\u003c');
 
 /** Decision 0156: the parts the page always has (tests look for them). */
-export const STATUS_BLOCKS = ['now', 'alert', 'stage', 'cmdbar', 'dock', 'p-activity', 'p-items', 'p-settings', 'p-advanced', 'tabbar', 'pv'] as const;
+export const STATUS_BLOCKS = ['now', 'alert', 'stage', 'cmdbar', 'dock', 'p-activity', 'p-items', 'p-designs', 'p-settings', 'p-advanced', 'tabbar', 'pv'] as const;
 
 /** The command bar's chips: the label of each fixed command (state.ts QUICK_COMMANDS). */
 const CHIP_LABELS: Record<string, string> = { '!come': 'Come to me', '!home go': 'Go home', '!unload': 'Unload', '!eat': 'Eat', '!guard on': 'Guard on', '!status': 'Status' };
-const DOCK_LABELS: Record<string, string> = { activity: 'Activity', items: 'Items', settings: 'Settings', advanced: 'Advanced' };
+const DOCK_LABELS: Record<string, string> = { activity: 'Activity', items: 'Items', designs: 'Designs', settings: 'Settings', advanced: 'Advanced' };
 
 /** One inventory cell; the script sets the glyph, colour, letters, count and durability, and the picture when the server has one (decision 0046). */
 function cell(slot: string, hint: string, extra = ''): string {
@@ -185,6 +185,34 @@ function itemsHtml(): string {
   <div id="iv-carried" class="ivs">${inventoryHtml()}<div id="iteminfo" class="iteminfo muted small">tap or right-click a slot: what it is and what to do with it</div></div>
   <div id="iv-stored" class="ivs" hidden><div id="st-fresh" class="note">-</div>${btn('st-scan', 'Read them now', 'walk to the unread containers and look inside (!chests scan)', 'btn small', 'member')}<div id="st-cats" class="stcats"></div></div>
   <div id="iv-changes" class="ivs" hidden><div id="st-recent"></div></div>
+</section>`;
+}
+
+/**
+ * decision 0170 addendum: Designs (client/designs.ts, viewer.ts): the saved designs and the presets, the one picked in a
+ * 3D view with its versions; an owner changes it by words, makes a version current, copies a preset and builds.
+ */
+function designsHtml(): string {
+  const sw = (id: string, label: string, wrap = ''): string => `<label${wrap ? ` id="${wrap}"` : ''}><input type="checkbox" id="${id}" checked> ${label}</label>`;
+  return `<section class="panel" id="p-designs" aria-label="designs">
+  <div class="p-head"><h2>Designs</h2><span id="dg-month" class="muted small"></span></div>
+  <div id="dg-busy" class="note dg-busy" role="status" hidden></div>
+  <div id="dg-last" class="note small" hidden></div>
+  <div id="dg-view" class="dg-view" hidden>
+    <div class="row"><b id="dg-name"></b><span id="dg-rev" class="muted small"></span><span class="sp"></span>${btn('dg-close', 'Close', 'close the 3D view', 'btn small quiet')}</div>
+    <div class="dg-stage"><canvas id="dg-canvas" aria-label="the design in 3D: drag to turn, pinch or wheel to zoom, two fingers or right drag to move"></canvas><div id="dg-msg" class="dg-msg" hidden></div></div>
+    <div class="row small dg-tools"><label class="dg-cut">layers <input type="range" id="dg-cut" min="1" max="1" value="1" step="1" aria-label="layers shown, from the bottom"></label><span id="dg-cutv" class="muted"></span>${sw('dg-site', 'site work')}${sw('dg-ground', 'ground', 'dg-groundsw')}${sw('dg-diff', 'changes', 'dg-diffsw')}</div>
+    <p id="dg-diffline" class="small dg-diff" hidden></p>
+    <p id="dg-about" class="small"></p>
+    <p id="dg-facts" class="small muted"></p>
+    <p class="small"><span class="muted">takes </span><span id="dg-bill"></span></p>
+    <div id="dg-versions" class="dg-versions" hidden></div>
+    <form id="dg-change" class="row" data-need="owner" autocomplete="off"><input id="dg-words" class="grow" maxlength="400" placeholder="change it: add a chimney, remove the porch" aria-label="what to change"><button type="submit" class="btn primary">Change</button></form>
+    <div id="dg-buildrow" class="row" data-need="owner">${btn('dg-build', 'Build...', 'build the current version (!build design)', 'btn')}<span id="dg-buildnote" class="muted small"></span></div>
+    <form id="dg-copy" class="row" data-need="owner" autocomplete="off" hidden><input id="dg-cwords" class="grow" maxlength="400" placeholder="copy it to change: two floors, a stone base" aria-label="what to change in the copy"><input id="dg-at" maxlength="40" placeholder="where: a waypoint or x y z" aria-label="where it goes (empty: where you stand in the game)"><button type="submit" class="btn primary">Copy</button></form>
+  </div>
+  <div class="grp"><h3>Saved</h3><div id="dg-list" class="dg-list"></div></div>
+  <div class="grp"><h3>Presets</h3><div id="dg-presets" class="dg-list"></div></div>
 </section>`;
 }
 
@@ -366,7 +394,20 @@ body.is-stale .dock,body.is-stale .now-job{opacity:.6}
 .docktabs button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
 .n{font:600 10.5px ui-monospace,monospace;background:var(--warn);color:var(--on-warn);padding:1px 5px;border-radius:2px;margin-left:4px}
 .panel{display:none;flex:1;min-height:0;overflow:auto;padding:12px 14px 20px;gap:14px;flex-direction:column}
-[data-dock="activity"] #p-activity,[data-dock="items"] #p-items,[data-dock="settings"] #p-settings,[data-dock="advanced"] #p-advanced{display:flex}
+[data-dock="activity"] #p-activity,[data-dock="items"] #p-items,[data-dock="designs"] #p-designs,[data-dock="settings"] #p-settings,[data-dock="advanced"] #p-advanced{display:flex}
+[data-dock="designs"] .app{grid-template-columns:minmax(0,1fr) min(720px,62%)}
+.dg-view{display:flex;flex-direction:column;gap:6px}.dg-view[hidden]{display:none}
+.dg-stage{position:relative;height:min(460px,52vh);background:var(--sunk);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.dg-stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.dg-msg{position:absolute;inset:auto 8px 8px 8px;color:var(--ink2);font-size:13px}
+.dg-tools label{display:inline-flex;gap:4px;align-items:center}.dg-cut input{width:120px}
+.dg-diff{color:var(--ink2)}.dg-busy{color:var(--accent)}
+.dg-list{display:flex;flex-direction:column;gap:4px}
+.dg-item{display:grid;gap:2px;text-align:left;width:100%;background:none;border:1px solid var(--line);border-radius:4px;padding:6px 9px}
+.dg-item.on{border-color:var(--accent);background:var(--accent-soft)}
+.dg-versions{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.dg-ver{display:flex;gap:8px;align-items:center}.dg-ver.on{font-weight:600}.dg-ver .grow,.row .grow{flex:1;min-width:0}
+.linkish{border:0;background:none;padding:0;color:var(--accent);min-height:0}
 .p-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.p-head h2{font-size:15px;flex:1}
 .grp h3{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:5px;border-bottom:1px solid var(--soft)}
 .grp h3 .sp{flex:1}.grp h3 label,.grp h3 button{text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink2)}
@@ -448,7 +489,7 @@ ol.stack li{padding:6px 0;border-bottom:1px solid var(--soft);overflow-wrap:anyw
 ${PHONE}{
 body{font-size:15px}
 .app{grid-template-columns:minmax(0,1fr);grid-template-areas:"now" "alert" "main" "tabs"}
-[data-dock="advanced"] .app{grid-template-columns:minmax(0,1fr)}
+[data-dock="advanced"] .app,[data-dock="designs"] .app{grid-template-columns:minmax(0,1fr)}
 .stage,.dock,.cmdbar,.card{grid-area:main}
 :root:not([data-tab="map"]) .stage,[data-tab="map"] .dock,.docktabs{display:none}
 [data-tab="more"] .docktabs{display:flex}
@@ -470,6 +511,7 @@ body{font-size:15px}
 .sheet{left:0;right:0;top:auto;bottom:0;width:auto;max-height:62%;border-radius:12px 12px 0 0}
 button,.btn{min-height:38px}.btn.small,button.small{min-height:32px}.chip{min-height:34px}
 .panel{padding:12px 14px 24px}
+.dg-stage{height:58vh}
 .toast{bottom:84px}
 }
 `;
@@ -527,6 +569,7 @@ ${bringSheetHtml()}
   <nav class="docktabs" role="tablist">${DOCKS.map((d) => `<button type="button" role="tab" id="dt-${d}" data-go="${d}">${DOCK_LABELS[d]}${d === 'activity' ? '<span id="dt-n" class="n" hidden></span>' : ''}</button>`).join('')}</nav>
   ${activityHtml()}
   ${itemsHtml()}
+  ${designsHtml()}
   ${settingsTabHtml(s)}
   ${advancedHtml(s)}
 </aside>

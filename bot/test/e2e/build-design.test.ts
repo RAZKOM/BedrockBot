@@ -8,11 +8,14 @@
 //   bridge   a gap cut in the flat world; the bridge_segment preset in copies from bank to bank
 //   presets  every level preset with `!build preset <name> x y z`, one after the other (BUILD_DESIGN_PRESETS: a
 //            regular expression of the names)
+//   change   decision 0170 addendum: the recorded change rounds (bot/test/unit/fixtures/design/change-rounds.json): the
+//            starter house copied with a porch (v1), a chimney added (v2) and built; the porch removed (v3) and built
+//            over v2: the porch's blocks taken down, the house read back as v3 and the porch's cells as air
 //   live     one real call (only with BUILD_DESIGN_RELAY): `!design` for a grass slope made with /fill, the design
 //            placed by commands (truth:set and truth:setblock with its states: its digs, its site work, its structure)
 //            and read back; it shows the site read off a real server, the model's answer and the checks together
 //   BUILD_DESIGN=1         run it (with BDS_E2E=1)
-//   BUILD_DESIGN_ONLY      a regular expression of the cases (house|cellar|bridge|presets|live)
+//   BUILD_DESIGN_ONLY      a regular expression of the cases (house|cellar|bridge|presets|change|live)
 //   BUILD_DESIGN_RELAY     a shell command that sends one request to the Claude API from a machine holding the key and
 //                          prints the answer: stdin {"url","headers","body"} (its x-api-key a dummy the relay replaces),
 //                          stdout {"status","contentType","body"}; the key never comes to this machine
@@ -26,6 +29,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { designPlaces, designSite, type DesignFile } from '../../src/skills/build/design/answer.ts';
+import { designCells } from '../../src/skills/build/design/versions.ts';
 import { DESIGN_FETCH_KEY } from '../../src/skills/build/design/config.ts';
 import { doorFront, presetStructure, shippedPresets } from '../../src/skills/build/design/presets.ts';
 import { sitePlanFor, siteSpot } from '../../src/skills/build/design/site.ts';
@@ -33,6 +37,7 @@ import { loadDesign } from '../../src/skills/build/design/store.ts';
 import { placeStructure } from '../../src/skills/build/formats/index.ts';
 import { readLayers } from '../../src/skills/build/formats/layers.ts';
 import { itemsUsed, resolveBlocks } from '../../src/skills/build/states.ts';
+import { cellFill } from '../../src/skills/build/plan.ts';
 import { billNeeds } from '../../src/skills/build/bill.ts';
 import type { BuildBlock, Cell } from '../../src/skills/build/types.ts';
 import { clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot, type Diff } from './build-truth.ts';
@@ -114,9 +119,9 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
     return Object.fromEntries(billNeeds(materials));
   }
 
-  /** Every cell of a design against the world: its structure's and site work's blocks, its dug cells air. */
-  async function readBack(b: BuildBot, d: DesignFile, what: string): Promise<{ diffs: number; count: number }> {
-    const want = new Map<string, string>();
+  /** Every cell of a design against the world: its structure's and site work's blocks, its dug cells air (and `also`). */
+  async function readBack(b: BuildBot, d: DesignFile, what: string, also: ReadonlyMap<string, string> = new Map()): Promise<{ diffs: number; count: number }> {
+    const want = new Map<string, string>(also);
     for (const [x, y, z] of d.digs) want.set(`${x},${y},${z}`, 'air');
     const blocks = [...designSite(d), ...designPlaces(d)];
     for (const p of blocks) want.set(k3(p.pos), p.name);
@@ -173,6 +178,12 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
     const d = loadDesign(designs, name!)!;
     expect(d).toBeTruthy();
     say(`${what}: ${d.preset ? `preset ${d.preset}${d.repeat ? ` x${d.repeat}` : ''}` : 'its own structure'}, ${d.blocks} blocks, ${d.siteBlocks} of site work, ${d.digs.length} dug, at ${d.at.join(' ')} turned ${d.rotation}`);
+    await buildDesign(b, what, d);
+    return d;
+  }
+
+  /** `!build materials design <name>`, then `!build design <name>` to its last part's end line (done). */
+  async function buildDesign(b: BuildBot, what: string, d: DesignFile): Promise<void> {
     // its materials: the structure's, at its place
     const mFrom = b.said.length;
     await b.command(`!build materials design ${d.name}`);
@@ -185,7 +196,8 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
     const t0 = Date.now();
     await b.command(`!build design ${d.name}`);
     const fileLabel = `build file ${d.name} at ${d.at[0]} ${d.at[1]} ${d.at[2]}`;
-    const end = await until(() => b.said.slice(bFrom).find((s) => (s.startsWith(fileLabel) && /: (done|stopped|failed)/.test(s)) || s.startsWith('build: ') || s.endsWith('tries again') || /^build design .*: (stopped|failed)/.test(s)), END_MS, `${what}: the end line`, 1000).catch((e: unknown) => {
+    // (a structure with every block there already ends with the design's own done line: a version that only took blocks away)
+    const end = await until(() => b.said.slice(bFrom).find((s) => (s.startsWith(fileLabel) && /: (done|stopped|failed)/.test(s)) || s.startsWith('build: ') || s.endsWith('tries again') || /^build design .*: (stopped|failed)/.test(s) || s.startsWith(`build design ${d.name}: done`)), END_MS, `${what}: the end line`, 1000).catch((e: unknown) => {
       say(`${what}: no end line; replies ${b.said.slice(bFrom).join(' || ')}`);
       say(`${what}: logs ${b.logs.slice(logFrom).filter((l) => /build|design/.test(l)).slice(-40).join(' || ')}`);
       throw e;
@@ -195,7 +207,6 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
     say(`${what}: parts ${b.logs.slice(logFrom).filter((l) => /build: (design|preset) |\[dig out\]: |\[site work\]: |build file .*: done/.test(l)).slice(0, 12).join(' || ')}`);
     expect(end).toMatch(/: done/);
     await again(b, what, end, fileLabel);
-    return d;
   }
 
   /** A structure that ended done with cells skipped (out of reach): `!build resume` tries them again, once. */
@@ -330,6 +341,58 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
     }
     expect(failed).toEqual([]);
   }, 12_000_000);
+
+  it.skipIf(!want('change'))('change: v2 (a porch and a chimney) built, then v3 (the porch removed) built over it: the porch taken down, read back', async () => {
+    const b = bot!;
+    const rec = JSON.parse(readFileSync(new URL('../unit/fixtures/design/change-rounds.json', import.meta.url), 'utf8')) as { steps: { args: string[]; rounds: string[] }[] };
+    const [first, chimney, noPorch] = rec.steps as [{ args: string[]; rounds: string[] }, { args: string[]; rounds: string[] }, { args: string[]; rounds: string[] }];
+    await teleport(b, centre(home));
+    await clearArea(b.truth, home, 30, 20);
+    await b.truth.ok('clear', [b.name]);
+    /** One `!design ...` with its recorded rounds; its saved design. */
+    const ask = async (what: string, args: string[], rounds: string[]): Promise<DesignFile> => {
+      queue.length = 0;
+      queue.push(...rounds);
+      const from = b.said.length;
+      await b.command(`!design ${args.join(' ')}`);
+      const line = await b.reply((x) => /^design [a-z0-9_]+( v\d+ \(from v\d+\))?( \(from the preset [a-z0-9_]+\))?: /.test(x) || x.startsWith('design: '), from, 120_000);
+      await sleep(800);
+      say(`${what}: ${b.said.slice(from).join(' || ')}`);
+      const name = /^design ([a-z0-9_]+)/.exec(line)?.[1];
+      expect(name, line).toBeTruthy();
+      return loadDesign(designs, name!)!;
+    };
+    // v1 copied at home (as the recording was asked: its front to the south), v2 with the chimney
+    const v1 = await ask('change v1', [first.args[0]!, first.args[1]!, 'at', String(home.x), String(home.y), String(home.z), ...first.args.slice(2)], first.rounds);
+    expect(v1.rev).toBe(1);
+    const v2 = await ask('change v2', ['change', v1.name, ...chimney.args.slice(2)], chimney.rounds);
+    expect([v2.rev, v2.from]).toEqual([2, 1]);
+    await giveItems(b, v2.need ?? {});
+    await buildDesign(b, 'change v2', v2);
+    const r2 = await readBack(b, v2, 'change v2');
+    expect(r2.diffs).toBe(0);
+    // v3: the porch removed; built over v2, its porch is taken down (its cells above the ground: air)
+    const v3 = await ask('change v3', ['change', v1.name, ...noPorch.args.slice(2)], noPorch.rounds);
+    expect([v3.rev, v3.from]).toEqual([3, 2]);
+    const mine = designCells(v3);
+    const gone = new Map<string, string>();
+    for (const [k, c] of designCells(v2)) if (!mine.has(k) && c.pos.y >= F) gone.set(k, 'air');
+    say(`change v3: ${gone.size} cells of v2 to take down`);
+    expect(gone.size).toBeGreaterThan(20);
+    await giveItems(b, v3.need ?? {});
+    await buildDesign(b, 'change v3', v3);
+    const r3 = await readBack(b, v3, 'change v3', gone);
+    // the cells a build would leave as another block (another block, or its block in other states), as the bot sees them
+    const other: string[] = [];
+    for (const c of resolveBlocks(designPlaces(v3)).cells) {
+      const w = b.built.mobility?.world.blockAt(c.block.pos);
+      if (w && cellFill(c.placement, w) === 'other') other.push(`${k3(c.block.pos)} ${c.placement.name} ${JSON.stringify(c.placement.final)} holds ${w.name} ${JSON.stringify(w.states)}`);
+    }
+    say(`change v3: ${other.length} cells holding another block or other states${other.length ? `: ${other.join('; ')}` : ''}`);
+    expect(r3.diffs).toBe(0);
+    // (a door or gate the bot walked through is left open: the builder never closes one; measured: v3's door, run 2)
+    expect(other.filter((o) => !/^\S+ \S*(door|gate) .* holds \S*(door|gate) .*"open_bit":(1|true)/.test(o))).toEqual([]);
+  }, 6_000_000);
 
   it.skipIf(!want('live') || !RELAY)('live: one real `!design` for a grass slope, placed by commands and read back', async () => {
     const b = bot!;

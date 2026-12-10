@@ -48,7 +48,7 @@ import { columnsOf, comeDown, Keeper, waterDrop, WATER_DROP_HEALTH } from '../sk
 import { waterWorks } from '../world/dimension.ts'; // Track B22
 import { melts } from '../skills/build/melt.ts'; // Track B17
 import { BUILD_GEAR, bucketGear, looseOnlyItems, materialsLine, materialsOf, reserveWithout, usable, type Materials } from '../skills/build/materials.ts';
-import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
+import { cellFill, planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
 import { cannotLine, endLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll, type EndPart } from '../skills/build/reply.ts'; // Track B5
 import { BuildProgress, buildProgressFile, fileHash, loadProgress, type ProgressData } from '../skills/build/progress.ts';
 import { BuildRunner, CENTRE_OK, etaText, progressLine, SCAFFOLD_PICK, timeLine, UNBOX_MIN, walkwayLine, type BuildWork, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
@@ -58,6 +58,7 @@ import { designPlaces, designSite, type DesignFile } from '../skills/build/desig
 import { PRESETS_DIR, presetPath, presetStructure, shippedPresets, type Preset } from '../skills/build/design/presets.ts';
 import { readLayers } from '../skills/build/formats/layers.ts';
 import { designPath, loadDesign } from '../skills/build/design/store.ts';
+import { undoCells, undoDigs, type UndoCell } from '../skills/build/design/versions.ts';
 import { asBlockInfo, siteCellOf } from '../skills/build/design/site.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
 import { blockId, MAX_BUILD_CELLS, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from '../skills/build/types.ts';
@@ -135,6 +136,8 @@ interface PlacedParts {
   digs: Cell[];
   /** Its site work's blocks (a preset has none). */
   site: BuildBlock[];
+  /** decision 0170 addendum: cells another version of the design built that this one does not want (dug when they hold that block). */
+  undo?: UndoCell[];
   at: Cell;
   rotation: Rotation;
   /** Its structure's file (the design's or the preset's). */
@@ -246,7 +249,7 @@ export interface BuildHost {
   /** Load a structure file by name. */
   load(name: string): Structure & { file?: string };
   /** decision 0170: a design `!design` saved, by name, with its file (none: no such design, or no designs folder). */
-  design?(name: string): (DesignFile & { file: string }) | undefined;
+  design?(name: string): (DesignFile & { file: string; undo?: UndoCell[] }) | undefined;
   /** decision 0170: a preset that ships with the bot, by name, with its file. */
   preset?(name: string): (Preset & { file: string }) | undefined;
   say(m: string, tag?: TagLike): void;
@@ -925,6 +928,7 @@ export class BuildController {
     if ((a === 'design' && part !== 'dig' && part !== 'site') || (a === 'preset' && (args[6] ?? '').toLowerCase() !== 'dig')) {
       const t = a === 'design' ? this.designArgs(line, args) : this.presetArgs(line, args);
       if (typeof t === 'string') return reply(`build: ${t}`);
+      if (!Array.isArray(t)) return reply(t.said);
       todo = t;
     }
     // Track B6: no home chore from here until the build is over (the planning, the fetch's gaps, the boxes after it)
@@ -1456,7 +1460,7 @@ export class BuildController {
   }
 
   /** decision 0170: a design as the builder's parts see it. */
-  private designPlaced(d: DesignFile & { file: string }, flags: readonly string[]): PlacedParts {
+  private designPlaced(d: DesignFile & { file: string; undo?: UndoCell[] }, flags: readonly string[]): PlacedParts {
     const places = designPlaces(d);
     return {
       kind: 'design',
@@ -1464,6 +1468,7 @@ export class BuildController {
       places,
       digs: d.digs.map(([x, y, z]) => ({ x, y, z })),
       site: designSite(d),
+      ...(d.undo?.length ? { undo: d.undo } : {}),
       at: { x: d.at[0], y: d.at[1], z: d.at[2] },
       rotation: d.rotation,
       file: d.file,
@@ -1505,17 +1510,20 @@ export class BuildController {
   /**
    * decision 0170: what is left of a design's or a preset's parts before its structure: the cells to dig (not free, not
    * water or lava, not holding the block the build puts there, not a block a player built: those are left as they are,
-   * `built`; a cell not loaded is kept) and the site work's cells still free.
+   * `built`; a cell not loaded is kept) and the site work's cells still free. decision 0170 addendum: a cell another
+   * version of the design built (`undo`) is dug when it holds that version's block and this one wants another there or
+   * none, so a version built over another takes the other's blocks down first (they are no player's).
    */
-  partsLeft(p: Pick<PlacedParts, 'places' | 'digs' | 'site'>): { digs: Cell[]; site: BuildBlock[]; built: number } {
+  partsLeft(p: Pick<PlacedParts, 'places' | 'digs' | 'site' | 'undo'>): { digs: Cell[]; site: BuildBlock[]; built: number } {
     const key = (c: Cell): string => `${c.x},${c.y},${c.z}`;
     const want = new Map([...p.places, ...p.site].map((b) => [key(b.pos), blockId(b.name)] as const));
     const cellAt = (c: Cell) => {
       const b = this.h.world.blockAt(c);
       return b ? siteCellOf(asBlockInfo(b)) : undefined;
     };
-    const digs: Cell[] = [];
     const seen = new Set<string>();
+    // another version's blocks first: a cell this version digs too is then dug, not left as a player's
+    const digs: Cell[] = p.undo?.length ? undoDigs(p.undo, want, cellAt, seen) : [];
     let built = 0;
     for (const c of p.digs) {
       if (seen.has(key(c))) continue;
@@ -1531,6 +1539,7 @@ export class BuildController {
       if (cell.built) built++;
       else digs.push(c);
     }
+    if (p.undo?.length) digs.sort((a, b) => b.y - a.y || a.x - b.x || a.z - b.z);
     const site = p.site.filter((b) => {
       const cell = cellAt(b.pos);
       return !cell || (cell.free && !sameBlock(blockId(b.name), cell.name));
@@ -1541,9 +1550,10 @@ export class BuildController {
   /**
    * decision 0170: the next part of `!build design <name>` or `!build preset <name> ...`: what it digs (`design <name>
    * dig`, `preset <name> x y z rot dig`), the site work's blocks (`design <name> site`), then its structure (`file <name>
-   * x y z rot`, the design's or the preset's own file).
+   * x y z rot`, the design's or the preset's own file). decision 0170 addendum: a structure whose every block is there
+   * already (a version built over another that only took blocks away) is no build: its done line instead (`{ said }`).
    */
-  private nextPart(p: PlacedParts, line: ChatLine, flags: readonly string[]): string[] | string {
+  private nextPart(p: PlacedParts, line: ChatLine, flags: readonly string[]): string[] | string | { said: string } {
     const { digs, site, built } = this.partsLeft(p);
     if (built) this.h.log.info(`build: ${p.kind} ${p.name}: ${plural(built, 'cell')} it digs ${built === 1 ? 'holds' : 'hold'} a block a player built: left as ${built === 1 ? 'it is' : 'they are'}`);
     const at = [String(p.at.x), String(p.at.y), String(p.at.z), String(p.rotation)];
@@ -1568,11 +1578,36 @@ export class BuildController {
       found = undefined;
     }
     if (!found || resolve(found) !== resolve(p.file)) return found ? `the structure file ${found} has the ${p.kind}'s name: rename one of them` : `${p.kind} ${p.name}: its file is not in a build folder`;
+    const there = this.structureThere(p);
+    if (there) return { said: there };
     return ['file', p.name, ...at, ...flags];
   }
 
+  /**
+   * decision 0170 addendum: the done line of a design or preset whose structure has nothing left to place (each cell
+   * holds its block, or another block the file build would leave too: the plan's `cellFill`), else undefined. A cell
+   * not loaded is left to the build.
+   */
+  structureThere(p: Pick<PlacedParts, 'kind' | 'name' | 'places' | 'at'>): string | undefined {
+    let already = 0;
+    let other = 0;
+    // (its block in other states: a door the bot walked through left open, measured on bds-build)
+    const states = new Map<string, number>();
+    for (const c of resolveBlocks(p.places).cells) {
+      const b = this.h.world.blockAt(c.block.pos);
+      const f = b ? cellFill(c.placement, b) : 'open';
+      if (f === 'open') return undefined;
+      if (f === 'already') already++;
+      else if (b && sameBlock(c.placement.name, b.name)) states.set(c.placement.name, (states.get(c.placement.name) ?? 0) + 1);
+      else other++;
+    }
+    const where = p.kind === 'preset' ? ` at ${p.at.x} ${p.at.y} ${p.at.z}` : '';
+    const moved = [...states].map(([n, k]) => `${k} ${n}`).join(', ');
+    return `build ${p.kind} ${p.name}${where}: done, its ${plural(already, 'block')} there already${moved ? `, ${moved} in other states (left)` : ''}${other ? `, ${plural(other, 'cell')} holding another block (left)` : ''}`;
+  }
+
   /** `!build design <name> [flags]`. */
-  private designArgs(line: ChatLine, args: readonly string[]): string[] | string {
+  private designArgs(line: ChatLine, args: readonly string[]): ReturnType<BuildController['nextPart']> {
     const name = (args[1] ?? '').toLowerCase();
     if (!name) return `usage: !build ${DESIGN_BUILD_USAGE}`;
     if (!this.h.design) return 'designs need the config folder (not with --no-config)';
@@ -1602,7 +1637,7 @@ export class BuildController {
   }
 
   /** `!build preset <name> [x y z] [rot] [flags]`. */
-  private presetArgs(line: ChatLine, args: readonly string[]): string[] | string {
+  private presetArgs(line: ChatLine, args: readonly string[]): ReturnType<BuildController['nextPart']> {
     const pl = presetPlace(args, this.h.position());
     if (typeof pl === 'string') return pl;
     const p = this.h.preset?.(pl.name);
@@ -4368,7 +4403,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     runner: (plan, hooks) => new BuildRunner(plan, hooks ? withHooks(hooks) : runnerDeps),
     dispatch: (line, command) => d.chat.handle({ ...line, body: `${d.chat.prefix}${command}`, message: `${d.chat.prefix}${command}` }),
     load: (name) => loadStructure(name, dirs),
-    ...(designsAt ? { design: (name: string) => { const x = loadDesign(designsAt, name); return x ? { ...x, file: designPath(designsAt, name) } : undefined; } } : {}), // decision 0170
+    ...(designsAt ? { design: (name: string) => { const x = loadDesign(designsAt, name); return x ? { ...x, file: designPath(designsAt, name), undo: undoCells(designsAt, x) } : undefined; } } : {}), // decision 0170 (and its addendum: another version's blocks)
     preset: (name: string) => {
       const x = shippedPresets().get(name);
       const f = presetPath(name);

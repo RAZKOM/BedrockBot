@@ -29,6 +29,8 @@ export interface DesignerDeps {
   spent: (usd: number) => void;
   /** Before each repair round: false stops it (the month's budget ran out). */
   mayCall?: () => boolean;
+  /** Before each call: its round (0 the first; decision 0170 addendum: the panel's progress line). */
+  onRound?: (round: number) => void;
   model: string;
   effort: string;
   maxTokens: number;
@@ -56,6 +58,7 @@ export async function runDesigner(materials: string, request: string, d: Designe
   for (let round = 0; round <= REPAIR_ROUNDS; round++) {
     if (round > 0 && d.mayCall && !d.mayCall()) return { kind: 'failed', errors, usd, estimated, calls, model, ...(fallback ? { fallback } : {}), why: "the month's design budget ran out before a repair round" };
     let c: DesignCall;
+    d.onRound?.(round);
     try {
       calls++;
       c = await d.call({ model: d.model, effort: d.effort, maxTokens: d.maxTokens, timeoutMs: d.timeoutMs, system: d.system, messages });

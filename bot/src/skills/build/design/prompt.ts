@@ -113,6 +113,38 @@ export function requestText(site: string, words: string): string {
   return `${site}\n\nREQUEST from the owner: ${words}\n\nAnswer with the design's JSON object only.`;
 }
 
+/**
+ * decision 0170 addendum: a change to a design (`!design change <name> <words>`): the site (as it was read for the
+ * design), the current version in the answer's schema (a preset drawn out as layers, so it can be changed), and the
+ * owner's words. The answer is the whole design again; what the words do not touch stays as it is.
+ */
+export function changeText(site: string, current: string, o: { name: string; rev: number; about: string; words: string }): string {
+  return `${site}
+
+THE CURRENT DESIGN: version ${o.rev} of "${o.name}" (${o.about}), in the answer's schema, at this site:
+${current}
+
+CHANGE asked by the owner: ${o.words}
+
+Answer with the whole changed design's JSON object only (the same schema, "name": "${o.name}"). Change what the owner asked for and what it needs (a footing, a way in, the site work round it); keep everything else exactly as it is: the same layers and legend, the same origin and rotation, the same site work. A structure drawn from a preset may stay that preset when the change does not touch it; otherwise give it as layers and legend.`;
+}
+
+/**
+ * decision 0170 addendum: a design started from a preset (`!design from <preset> <words>`): the preset's structure drawn
+ * out as layers, placed at the site and changed as the words say. The shipped preset never changes: the design is a copy.
+ */
+export function fromPresetText(site: string, preset: string, structure: string, o: { about: string; words: string }): string {
+  const asked = o.words.trim() ? `CHANGE asked by the owner: ${o.words.trim()}` : 'CHANGE asked by the owner: none: the preset as it is';
+  return `${site}
+
+START FROM THE PRESET "${preset}" (${o.about}), its structure in its own frame:
+${structure}
+
+${asked}
+
+Place it at the site as for any design (its "origin", "rotation" and the site work that fits it into the ground) and change it as the owner asks. Give the structure as "layers", "legend" and "clear" (the preset's, changed), not by the preset's name; keep what the change does not touch as it is. Answer with the design's JSON object only.`;
+}
+
 /** A repair round's user turn: the checks' errors. */
 export function repairText(errors: readonly string[]): string {
   return `The bot checked your design and it cannot be built as it is:\n${errors.map((e) => `- ${e}`).join('\n')}\nFix every one, keep what was right, and answer with the whole corrected JSON object (the same schema) only.`;

@@ -14,6 +14,7 @@ export interface Ev {
   pointerType?: string;
   button?: number;
   deltaY?: number;
+  shiftKey?: boolean;
   preventDefault?(): void;
   stopPropagation?(): void;
 }
@@ -165,6 +166,8 @@ export interface Env {
   notify?: NotifyLike;
   /** Decision 0161: a frame of the live markers (absent: a 33 ms timer). */
   requestAnimationFrame?(fn: () => void): unknown;
+  /** The Designs screen: import a library the panel serves under VENDOR_PREFIX (boot.ts; absent: no 3D view). */
+  vendor?(url: string): Promise<unknown>;
 }
 
 /** docs/dev/away.md "Notifications": what boot.ts finds of the Notification API, the secure context and sound. */

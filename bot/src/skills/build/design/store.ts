@@ -64,10 +64,11 @@ export function listDesigns(dir: string): DesignFile[] {
   return out.sort((a, b) => b.created.localeCompare(a.created) || a.name.localeCompare(b.name));
 }
 
-/** Remove a design; false when there is none of that name. */
+/** Remove a design and its versions (versions.ts); false when there is none of that name. */
 export function forgetDesign(dir: string, name: string): boolean {
   if (!loadDesign(dir, name)) return false;
   rmSync(designPath(dir, name), { force: true });
+  rmSync(join(dir, 'versions', name), { recursive: true, force: true });
   return true;
 }
 

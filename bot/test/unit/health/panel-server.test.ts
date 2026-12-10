@@ -360,7 +360,7 @@ describe('panel over HTTP', () => {
     expect((await fetch(`${base}/api/farm`, { headers: auth })).status).toBe(200);
     const s = await openSse(`${base}/api/stream`, auth);
     try {
-      expect((JSON.parse((await s.next('hello')).data) as { topics: string[] }).topics).toEqual(['state', 'events', 'map', 'map-live', 'storage', 'jobs', 'farm']); // decision 0062: the map's topics; 0065: storage; jobs
+      expect((JSON.parse((await s.next('hello')).data) as { topics: string[] }).topics).toEqual(['state', 'events', 'map', 'map-live', 'storage', 'jobs', 'designs', 'farm']); // decision 0062: the map's topics; 0065: storage; jobs; 0170: designs
       interface Lite {
         lite: boolean;
         settings: { key: string; value: string; source: string }[];
