@@ -168,6 +168,12 @@ like this:
   The trip's end releases them at once: nothing waits after a trip. Survival (the flee, the defence, the night, the
   guard) and the walk home are never held. The mend chore started in the 64 ms between a walk and its flight and lost
   the body to it at once; Track FR3 then held the chores 5 s after each step, which delayed a chore after the last.
+- A chore that lost the body mid-way (to a command, a trip, a fight, held by a trip) remembers where the body stood;
+  when it would take the body back more than 32 blocks from there (`CHORE_DROP_R`) it is dropped instead of resumed:
+  its episode is forgotten (`stop('dropped')`, a reset for a chore) and it judges again from where the body is, by its
+  own rules (the food chore hunts only near home). A chore whose episode ended forgets the place. Track RF12: on the
+  Realm `!fly 880 80 -85` paused the food chore at home; at the goal the chore went on there, found nothing and flew the
+  bot 697 blocks home. The owner's goal wins until the next command or the usual idle return.
 - Two chores of one rank: the newer wins a tie, so one chore can cut another (the mend chore cut the home chore's
   chest reading on the Realm and ended in no time with nothing done). Since Track RF10 a chore asks whether it has
   work before it takes the body (the mend chore: a source of experience; with none it waits, the reason in `!mend

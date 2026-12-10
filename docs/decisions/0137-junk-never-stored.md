@@ -107,3 +107,10 @@ thrown. A join loses every enchantment, so an enchanted bow is never joined, as 
 on the ground is picked up while the kept one is worn. Checked on BDS first (e2e bow-combine.test.ts on bds-core: the
 server takes the join and the wear is as predicted, 3 of 3 pairs); unit rf11.test.ts W5 fails on the base source.
 Details in [../dev/inventory.md](../dev/inventory.md) "Bows of one kind combine".
+
+## Addendum (2026-12-09): spare bows join each other (Track RF12)
+
+With a bow in the home chests every carried bow is a spare, so no kept one took the joins and two worn plain bows were
+thrown whole on the Realm. Decided: with no plain bow kept, the spare plain bows join each other, into the least worn,
+before the throw; the joined bow is then judged as any. An enchanted bow is still never joined. Unit rf12.test.ts F4
+(fails on the base source).

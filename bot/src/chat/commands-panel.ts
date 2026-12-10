@@ -111,13 +111,17 @@ export function registerPanelCommands(d: PanelCommandDeps, kitOf: (task: object)
       reply(`hold: the ${world.inventory.slots[want.slot]?.name ?? 'item'} is in the main inventory and I cannot move it into the hotbar now`);
       return;
     }
+    // Track RF12 (W5): the reply names the item moved, not what the slot held before the move (the model's slot can lag
+    // the swap's answer: `!hold diamond_pickaxe` answered `holding leather x1`)
+    const moved = world.inventory.slots[want.slot] ?? null;
     void kit.hotbarWhy(want.slot).then((to) => {
       if (typeof to === 'string') {
-        reply(`hold: the ${world.inventory.slots[want.slot]?.name ?? 'item'} did not come into the hotbar: ${to}`, 'quiet');
+        reply(`hold: the ${moved?.name ?? 'item'} did not come into the hotbar: ${to}`, 'quiet');
         return;
       }
       hotbar.select(to);
-      reply(holdLine(to, world.inventory.slots[to] ?? null), 'quiet');
+      const now = world.inventory.slots[to] ?? null;
+      reply(holdLine(to, moved && now?.name !== moved.name ? moved : now), 'quiet');
     });
   };
   chat.register({

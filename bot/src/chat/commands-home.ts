@@ -52,7 +52,7 @@ import { readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
 import { compactRunner, sortLine, unloadStartLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
-import { leftInventory, lessReturned, returnedSince, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
+import { HOME_STATION, HOME_WALK_DY, leftInventory, lessReturned, returnedSince, THROW_NEAR_R, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { bowJoins, junkLine } from '../skills/inventory/junk.ts'; // Track RF9 (F5): the throw's log line counts what left
 import { craftControlOf } from './commands-craft.ts'; // Track RF11: plain bows joined in the grid before a throw
@@ -158,9 +158,27 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         break;
       }
       joined.push(p.spare);
-      log.info(`inventory: joined a spare bow into the one I keep (slot ${p.keep}): worn ${was} -> ${r.damage}`);
+      log.info(`inventory: joined a spare bow into the one in slot ${p.keep}: worn ${was} -> ${r.damage}`);
     }
     return joined;
+  };
+  // Track RF12 (F3): the places the home chores walk to besides the containers (home, a bed, a furnace, a table, an
+  // anvil): a home throw keeps off the ways between them (skills/inventory/thrown.ts walkCells)
+  const homeWalks = (): Vec3[] => {
+    const h = home();
+    if (!h) return [];
+    const hx = Math.floor(h.x);
+    const hy = Math.floor(h.y);
+    const hz = Math.floor(h.z);
+    const out: Vec3[] = [{ x: hx, y: hy, z: hz }];
+    for (let x = -THROW_NEAR_R; x <= THROW_NEAR_R; x++)
+      for (let z = -THROW_NEAR_R; z <= THROW_NEAR_R; z++)
+        for (let y = -HOME_WALK_DY - 1; y <= HOME_WALK_DY + 1; y++) {
+          const p = { x: hx + x, y: hy + y, z: hz + z };
+          const b = world.blockAt(p);
+          if (b && HOME_STATION.test(b.name)) out.push(p);
+        }
+    return out;
   };
   // throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
   // direction, then walk out of its reach (skills/inventory/thrown.ts); one throw for all orders
@@ -181,6 +199,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     let why: string | undefined;
     const kept = stayed.length ? `kept ${stayed.map((o) => `${o.count} ${o.name}`).join(', ')}: it came back after the last throw here` : undefined;
     const before = new Map(orders.map((o) => [o.name, world.inventory.count(o.name)])); // Track RF6: what really leaves
+    const others0 = k.thrown?.others(); // Track RF12 (W10): what else of these kinds is picked up meanwhile
     const r = await throwAway({
       position: () => mob.position(),
       solidAt: (p) => {
@@ -207,11 +226,16 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       // Track RF10 (F4): and where the bot walks next, however far: the walk does not lead back over the throw. Track RF11:
       // the walk a fight or the orbs paused (a `!goto`'s goal, a job's next work), else home
       goesTo: () => processes.nextWalk?.() ?? home(),
+      walksTo: homeWalks, // Track RF12 (F3): and off the ways the home chores walk
     });
     // Track RF6: the line counts what left the inventory, not the drop requests (the live unload said it threw a spider
     // eye and 3 arrows the bot still carried); Track RF9 (F5): the log line too
-    const real = leftInventory(dropped, (n) => before.get(n) ?? 0, (n) => world.inventory.count(n));
-    if (r.dropped > 0) log.info(`inventory: threw away ${junkLine(real.dropped)} (junk): ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
+    // Track RF12 (W10): an item of the kind the bot did not throw, picked up on the walk out of reach (the next kill's
+    // rotten flesh), is no throw that came back: it is taken off the count after
+    const others1 = k.thrown?.others();
+    const picked = (n: string): number => Math.max(0, (others1?.get(n) ?? 0) - (others0?.get(n) ?? 0));
+    const real = leftInventory(dropped, (n) => before.get(n) ?? 0, (n) => world.inventory.count(n) - picked(n));
+    if (r.dropped > 0) log.info(`inventory: threw away ${junkLine(real.dropped)} (junk)${r.from ? ` from ${r.from.x} ${r.from.y} ${r.from.z} (off the home's walks)` : ''}: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
     const back = real.back.length > 0 ? `${real.back.map((b) => `${b.count} ${b.name}`).join(', ')} came back to me` : undefined;
     if (back) log.info(`inventory: ${back} after the throw`);
     const reason = [why, kept, back].filter(Boolean).join('; ');
@@ -462,6 +486,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         goto: (g, o) => mob.skills.goto(g, o),
         goesTo: () => processes.nextWalk?.() ?? home(), // Track RF11: away from where the bot walks next (the walk home when nothing else)
         clearOf: () => logistics.records(), // Track RF11: and away from the home's containers and the cells the chores read them from
+        walksTo: homeWalks, // Track RF12 (F3): and off the ways the home chores walk between them
       });
       if (r.dropped > 0) log.info(`inventory: threw ${r.dropped} ${name}: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
       return joined.length > 0 ? { ...r, joined: joined.length } : r;

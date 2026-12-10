@@ -21,7 +21,7 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import { gearPieces, mendStatusLine, USES_PER_XP } from '../skills/survival/mend.ts';
 import { HOLD_MAX_TICKS, MEND_THREAT, MendHand } from '../tasks/mend-hand.ts';
 import { ledgerLine, LEDGER_KEEP_MS, MendLedger, xpTotal, type LedgerState } from '../tasks/mend-ledger.ts';
-import { dropsThreat, holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
+import { choreThreat, dropsThreat, holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
 import { DAWN, DAY_TICKS, DUSK, isNight, timeOfDay } from '../tasks/night.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
@@ -112,6 +112,13 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   const threatDeps: HoldThreatDeps = { entities: () => world.entities, mobs: pve.mobs, world, grid: () => gridOf(pve.mover), path: () => pve.pathReach };
   const threat = () => holdThreat(threatDeps, mobility.loop.state.pos, HOLD_MAX_TICKS);
   const near = (): string | undefined => nearHostile(threatDeps, mobility.loop.state.pos, MEND_THREAT);
+  // Track RF12 (F2): a step that stands at its source (the bank, the ore) stops for a hostile within 16 that can reach
+  // the bot or hurt it from where it is (choreThreat), not for drowned in water they cannot leave; a walker whose way
+  // is not known yet stops it only near (the rule's own `pending`)
+  const reaches = (): string | undefined => {
+    const t = choreThreat(threatDeps, mobility.loop.state.pos, MEND_THREAT);
+    return t === undefined || t.pending ? undefined : t.why;
+  };
   // the walk to orbs that lie: with no hostile within 16 as before; with some, only when the hold rule's tests
   // over the hold and the walk (walkThreat) find none of them able to reach or shoot the bot or the orbs
   const walkBlocked = (to: Vec3): { why: string; pending?: boolean } | undefined => {
@@ -285,8 +292,11 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     const uses = rod ? Math.max(0, (maxDurability(FISH_ROD) ?? 384) - (rod.damage ?? 0) - d.settings.get('toolWearLimit')) : ROD_HOME_USES;
     const stand = { x: spot.stand.x + 0.5, z: spot.stand.z + 0.5 };
     const far = home ? Math.hypot(stand.x - (home.x + 0.5), stand.z - (home.z + 0.5)) > MEND_FISH_NEAR : false;
-    return { stand: spot.stand, water: spot.water, walk: Math.hypot(stand.x - me.x, stand.z - me.z), rod: rod ? 'carried' : 'home', uses, lure: rod ? enchantLevel(rod, LURE) : 0, ...(far ? { far } : {}) };
+    // Track RF12 (W4): a rod at home is priced by its Lure as the chest memory read it (a Lure III rod was priced plain)
+    return { stand: spot.stand, water: spot.water, walk: Math.hypot(stand.x - me.x, stand.z - me.z), rod: rod ? 'carried' : 'home', uses, lure: rod ? enchantLevel(rod, LURE) : homeRodLure(), ...(far ? { far } : {}) };
   };
+  /** Track RF12 (W4): the best Lure of the rods in the chests at home (ChestRecord.lure, the chest memory's last read). */
+  const homeRodLure = (): number => Math.max(0, ...(homeControlOf(task)?.logistics.records() ?? []).filter((r) => (r.contents[FISH_ROD] ?? 0) > 0).map((r) => r.lure ?? 0));
   /** The rod into a hotbar slot that is not the job's piece's (a move into an empty one, else a swap). */
   const rodInHand = async (): Promise<number | undefined> => {
     const slot = rodSlot(inv.slots, rodOk);
@@ -305,7 +315,8 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     const cancelled = (): boolean => stop() || (job ?? tripJob ?? chore.current)?.aborted !== undefined;
     if (rodSlot(inv.slots, rodOk) === undefined && step.rodHome) {
       const s = supplyOf(task);
-      if (s) await s.ensure(FISH_ROD, s.loose(FISH_ROD) + 1, { home: true, boxes: false, cancelled, pick: { accept: (st) => rodOk(st), rank: (st) => -(st.damage ?? 0) } });
+      // (Track RF12, W4: the rod with the most Lure first, then the least worn)
+      if (s) await s.ensure(FISH_ROD, s.loose(FISH_ROD) + 1, { home: true, boxes: false, cancelled, pick: { accept: (st) => rodOk(st), rank: (st) => 1000 * enchantLevel(st, LURE) - (st.damage ?? 0) } });
       if (cancelled()) return { n: 0, why: 'stopped' };
     }
     if (rodSlot(inv.slots, rodOk) === undefined) return { n: 0, why: 'no fishing rod (carried or in the chests at home)' };
@@ -334,7 +345,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
         hot = await rodInHand();
         if (hot === undefined) return { n, why: 'no hotbar slot for the fishing rod' };
       }
-      const t = near();
+      const t = reaches();
       if (t) return { n, why: `a hostile (${t})` };
       if (hand.busy) {
         await mobility.loop.waitTicks(5);
@@ -346,7 +357,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
         if (back) return { n, why: back };
       }
       const c = await fisher.cast(hot, step.water, {
-        cancelled: () => cancelled() || near() !== undefined,
+        cancelled: () => cancelled() || reaches() !== undefined,
         // the piece into the hand the tick after the reel, held while the catch's orbs come
         afterReel: async () => {
           hand.preselect();
@@ -403,7 +414,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     let got = 0;
     let why = '';
     while (got < n && !cancelled()) {
-      const t = near();
+      const t = reaches();
       if (t) {
         why = `a hostile (${t})`;
         break;
@@ -527,6 +538,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       const me = mobility.loop.state.pos;
       return h && (nearR === undefined || Math.hypot(h.x + 0.5 - me.x, h.z + 0.5 - me.z) <= nearR) ? [h] : [];
     },
+    furnaceReadyIn: (at) => smeltControlOf(task)?.readyIn?.(at), // Track RF12 (W3)
     homeWalk: () => {
       const h = task.home?.get();
       const me = mobility.loop.state.pos;
@@ -632,7 +644,9 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
         const s = smeltControlOf(task);
         const m = /^smelt (\S+) (\d+)$/.exec(command);
         if (!s || !m) return undefined;
-        const r = await s.inline({ names: [m[1]!], n: Number(m[2]) }, () => aborted() || choreCancelled());
+        // Track RF12 (W3): the idle chore fills the furnace and goes; it comes back for the output when it is ready (a trip's
+        // mend waits it out: the trip is priced on it)
+        const r = await s.inline({ names: [m[1]!], n: Number(m[2]), ...(tripJob ? {} : { leave: true }) }, () => aborted() || choreCancelled());
         return smeltLine(r);
       }
       const before = new Set(processes.userProcesses());
@@ -678,7 +692,8 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       isDay: () => isChoreTime(pve.timeOfDay()),
       home: () => task.home?.get(),
       position: () => mobility.loop.state.pos,
-      threat: () => nearHostile(threatDeps, mobility.loop.state.pos, MEND_CHORE_HOME),
+      // Track RF12 (F2): a hostile that can reach the bot or shoot it (the drowned in the water by home that cannot: none)
+      threat: () => choreThreat(threatDeps, mobility.loop.state.pos, MEND_CHORE_HOME),
       idle: () => !respawnClaimed(task) && !heldBySave(task, 'the mend chore') && !pve.combat.busy && !(survivalKitOf(task)?.busy ?? false),
       pieces,
       busy: () => job !== undefined,

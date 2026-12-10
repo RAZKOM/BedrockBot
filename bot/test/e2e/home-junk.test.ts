@@ -14,9 +14,10 @@
 //            leather and a golden chestplate, 12 more membranes) and `!unload junk`: the junk leaves the chests (both
 //            chestplates rank below the worn one), 8 membranes stay in all, the coal and the Sharpness sword stay; the
 //            reply says how much
+//   rows     Track RF12: two rows of chests with an aisle; a throw from the aisle lands off it and is not carried again
 // Gated: BDS_E2E=1 HOME_JUNK=1. Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildHome, E2E, FEET_Y, homeCmd, prepareServer, privateArea, removeHome, sleep, startHomeBot, teleport, until, type HomeBot, type HomeLayout } from './home-truth.ts';
+import { buildHome, clearAreaHome, E2E, FEET_Y, homeCmd, prepareServer, privateArea, removeHome, sleep, startHomeBot, teleport, truthLoaded, until, type HomeBot, type HomeLayout } from './home-truth.ts';
 import type { Vec3 } from '../../src/world/types.ts';
 
 const F = FEET_Y;
@@ -252,4 +253,54 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     expect(total).toBe(128 + 12 + 12 + 1 + 1 + 1);
     await b.truth.clearAround({ x: l.home.x + 0.5, y: F, z: l.home.z + 0.5 }, 20);
   }, 300_000);
+
+  // Track RF12 (F3): a home of two rows of 9 chests 8 blocks apart, walls behind both rows and at the west end, open to
+  // the east. The bot stands in the aisle at the west end of the second row (where the Realm's unload threw) with 20
+  // rotten flesh and `!unload`s: the pile must land off the aisle and the rows' fronts (it walks east first), and the
+  // next chest reading does not carry it again. Run alone: `-t rows`.
+  it('rows: a throw at a home of two chest rows lands off the aisle between them', async () => {
+    const b = bot!;
+    const l = L!;
+    const O = { x: area.x + 70, z: area.z };
+    await clearAreaHome(b.truth, { x: O.x + 4, z: O.z + 4 }, 16, 6);
+    await truthLoaded(b.truth, 'fill', [O.x - 1, F, O.z - 1, O.x + 9, F + 1, O.z - 1, 'stone']);
+    await truthLoaded(b.truth, 'fill', [O.x - 1, F, O.z + 9, O.x + 9, F + 1, O.z + 9, 'stone']);
+    await truthLoaded(b.truth, 'fill', [O.x - 1, F, O.z - 1, O.x - 1, F + 1, O.z + 9, 'stone']);
+    await truthLoaded(b.truth, 'fill', [O.x, F, O.z, O.x + 8, F, O.z, 'chest']);
+    await truthLoaded(b.truth, 'fill', [O.x, F, O.z + 8, O.x + 8, F, O.z + 8, 'chest']);
+    const home = { x: O.x + 4, y: F, z: O.z + 4 };
+    try {
+      b.task.home!.set(home);
+      await teleport(b, { x: O.x + 0.5, y: F, z: O.z + 7.5 });
+      await b.truth.ok('clear', [b.name]);
+      let from = b.said.length;
+      await b.command('!chests scan');
+      notes.push(`rows: ${await b.reply((s) => /^chests: \d+ within /.test(s), from, 180_000)}`);
+      await teleport(b, { x: O.x + 0.5, y: F, z: O.z + 7.5 });
+      await b.truth.ok('setslot', [b.name, 9, 'rotten_flesh', 20]);
+      await until(() => (carried(b, 'rotten_flesh') === 20 ? true : undefined), 10_000, 'the flesh in the model');
+      from = b.said.length;
+      const logFrom = b.logs.length;
+      await b.command('!unload');
+      const line = await b.reply((s) => s.startsWith('unloaded') || s.startsWith('unload'), from, 120_000);
+      await until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 60_000, 'the unload done');
+      await sleep(3000);
+      const items = await b.truth.ok<{ items: { typeId: string; amount: number; location: Vec3 }[] }>('items', [home.x + 0.5, F, home.z + 0.5, 24]);
+      const flesh = items.items.filter((i) => i.typeId === 'minecraft:rotten_flesh');
+      const inRows = flesh.filter((i) => i.location.x >= O.x - 0.5 && i.location.x < O.x + 9.5 && i.location.z >= O.z && i.location.z < O.z + 9);
+      notes.push(`rows: reply ${JSON.stringify(line)}; log ${JSON.stringify(b.logs.slice(logFrom).filter((x) => /threw|thrown|came back/.test(x)).map((x) => x.replace(/^\S+ /, '')))}`);
+      notes.push(`rows: the flesh on the ground ${flesh.map((i) => `${i.amount} at ${(i.location.x - O.x).toFixed(1)} ${(i.location.z - O.z).toFixed(1)}`).join(', ')} (from the row origin; the aisle is x 0..9, z 1..8), carried ${carried(b, 'rotten_flesh')}`);
+      expect(flesh.reduce((a, i) => a + i.amount, 0)).toBe(20);
+      expect(inRows).toEqual([]);
+      // the next reading of the rows (the home chore's walk from chest to chest) carries none of it again
+      from = b.said.length;
+      await b.command('!chests scan');
+      notes.push(`rows: again ${await b.reply((s) => /^chests: \d+ within /.test(s), from, 180_000)}; carried after ${carried(b, 'rotten_flesh')}`);
+      expect(carried(b, 'rotten_flesh')).toBe(0);
+    } finally {
+      b.task.home!.set(l.home);
+      await clearAreaHome(b.truth, { x: O.x + 4, z: O.z + 4 }, 16, 6).catch(() => undefined);
+      await b.truth.clearAround({ x: home.x + 0.5, y: F, z: home.z + 0.5 }, 24).catch(() => undefined);
+    }
+  }, 480_000);
 });

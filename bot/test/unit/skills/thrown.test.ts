@@ -2,7 +2,7 @@
 // (by entity id: time, place and item), the throw's direction (a free one, not into a wall), and the walk out of reach.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { leftInventory, lessReturned, returnedSince, setThrown, THROW_AWAY_R, throwAway, throwDirection, thrownFor, ThrownItems, THROWN_BACK_MS, THROWN_BACK_R, THROWN_KEEP_MS, THROWN_MATCH_MS, throwSpots, withReturned } from '../../../src/skills/inventory/thrown.ts';
+import { leftInventory, lessReturned, returnedSince, setThrown, THROW_AWAY_R, throwAway, throwDirection, thrownFor, ThrownItems, THROWN_BACK_MS, THROWN_BACK_R, THROWN_KEEP_MS, THROWN_MATCH_MS, THROWN_REMEMBER_MS, throwSpots, withReturned } from '../../../src/skills/inventory/thrown.ts';
 import { Avoidance, THROWN_AVOID_R } from '../../../src/skills/nav/avoidance.ts';
 import { findPath, NavGrid } from '../../../src/skills/nav/index.ts';
 import { flatGen } from './genworld.ts';
@@ -34,7 +34,10 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
     th.added(ent(2n, 'cobblestone', 64, { x: 10.5, y: 65.3, z: 10.5 }));
     th.added(ent(3n, 'cobblestone', 64, { x: 10.5, y: 65.3, z: 10.5 })); // more than announced: not ours
     expect([th.has(1n), th.has(2n), th.has(3n)]).toEqual([true, true, false]);
+    // (Track RF12: remembered past an item's despawn time, while it may still lie where its chunk did not tick)
     t = 150 + THROWN_KEEP_MS;
+    expect(th.has(1n)).toBe(true);
+    t = 150 + THROWN_REMEMBER_MS;
     expect(th.has(1n)).toBe(false);
   });
 
@@ -101,7 +104,7 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
     expect(home.match(/k\.thrown\?\.cameBack\(/g)).toHaveLength(2);
     expect(src('skills/survival/keeper.ts')).toMatch(/st\.kind !== 'drop' \|\| !this\.d\.thrown\?\.\(\)\?\.cameBack\?\.\(st\.item\)/);
     // (Track RF9: the handler also logs the pickup, pickupLine)
-    expect(src('skills/survival/index.ts')).toMatch(/onTake\?\.\(\(e, by\) => \{\s*const mine = by === world\.self\.runtimeId;[\s\S]*?t\.taken\(e\.runtimeId, mine\);/);
+    expect(src('skills/survival/index.ts')).toMatch(/onTake\?\.\(\(e, by\) => \{\s*const mine = by === world\.self\.runtimeId;[\s\S]*?t\.taken\(e\.runtimeId, mine, e\.item\);/); // (Track RF12, W10: what was taken)
     expect(src('world/entities.ts')).toMatch(/for \(const fn of \[\.\.\.this\.takeFns\]\) fn\(e, toBigInt\(p\.target\)\)/);
   });
 
@@ -299,7 +302,7 @@ describe('the walks keep off the recent throws of the bot (nav/avoidance.ts), a 
     return { th, ents };
   };
 
-  it('throwSpots: the throws still on the ground, as long as they lie (THROWN_KEEP_MS); the Avoidance sources and costs', () => {
+  it('throwSpots: the throws still on the ground, as long as they lie (THROWN_REMEMBER_MS); the Avoidance sources and costs', () => {
     const t = { v: 0 };
     const { th, ents } = thrownAt(t, [{ x: 5.5, y: -59.9, z: 5.5 }, { x: 8.5, y: -59.9, z: 5.5 }]);
     ents.delete(2n); // picked up by someone: gone
@@ -315,8 +318,12 @@ describe('the walks keep off the recent throws of the bot (nav/avoidance.ts), a 
     // Track RF6: past 2 min still kept off (the live walk home 161 s after an unload's throw picked it back up)
     t.v = THROWN_BACK_MS + 1;
     expect(throwSpots(th, ents)).toEqual([{ x: 5.5, y: -59.9, z: 5.5 }]);
+    // Track RF12 (F3): past an item's despawn time still kept off while it lies (its chunk did not tick: the live pile in
+    // the chest aisle 6 minutes after the throw, the bot away meanwhile); gone from the entities: nothing to keep off
     t.v = THROWN_KEEP_MS + 1;
-    expect(throwSpots(th, ents)).toEqual([]); // despawned by now: nothing to keep off
+    expect(throwSpots(th, ents)).toEqual([{ x: 5.5, y: -59.9, z: 5.5 }]);
+    ents.delete(1n);
+    expect(throwSpots(th, ents)).toEqual([]);
     expect(a.costFn()).toBeUndefined();
     // no throws: no source at all, nothing else changes (the kit's mob, spawner and lava costs stay as they were)
     expect(new Avoidance({ entities: () => new Map() }).costFn()).toBeUndefined();

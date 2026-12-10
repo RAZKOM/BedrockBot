@@ -162,12 +162,14 @@ export function findFishSpot(cells: FishCells, around: Vec3, r: number, dy = 8):
   return best?.spot;
 }
 
-/** The rod to fish with: a carried rod with uses over `keep`, the most uses first (its slot), else undefined. */
+/** The rod to fish with: a carried rod with uses over `keep`, the most Lure then the most uses first (its slot), else undefined. */
 export function rodSlot(slots: readonly (ItemStack | null)[], ok: (s: ItemStack) => boolean): number | undefined {
   let best: { i: number; left: number } | undefined;
   slots.slice(0, 36).forEach((s, i) => {
     if (s?.name !== FISH_ROD || !ok(s)) return;
-    const left = -(s.damage ?? 0);
+    // Track RF12 (W4, W12): the rod with the most Lure first (it bites in a third of the time), then the least worn
+    const lure = s.enchants?.find((e) => e.id === 24)?.lvl ?? 0;
+    const left = 1000 * lure - (s.damage ?? 0);
     if (!best || left > best.left) best = { i, left };
   });
   return best?.i;

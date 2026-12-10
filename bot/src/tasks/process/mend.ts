@@ -196,6 +196,12 @@ export const MEND_CHORE_HOME = 16;
 export const MEND_CHORE_MINUTES = 10;
 /** After a pass that mended nothing (ms). */
 export const MEND_CHORE_BACKOFF_MS = 10 * 60_000;
+/**
+ * Track RF12 (Realm round 11, W3): the chore's smelt fills the furnace and goes (CookOptions.leave); it takes the output
+ * when it is ready, waiting at the furnace only for an output ready within this long (ms). The chore stood 53 s by a
+ * 320 s smelt and was pre-empted with nothing taken out: the time paid nothing.
+ */
+export const MEND_FURNACE_WAIT_MS = 20_000;
 
 /** The chore's sources only: the furnace outputs, and the home stock that pays MEND_CHORE_MIN_XP, `cap` items at most. */
 export function choreState(s: MendSourceState, cap: number): MendSourceState {
@@ -487,6 +493,8 @@ export interface MendJobDeps {
   theirs?(): Vec3[];
   /** Wait out what is in the furnace at `at` and take its output (SmeltControl.collect); items taken (and what they were). */
   collect(at: Vec3): Promise<number | { n: number; what: string }>;
+  /** Track RF12 (W3): ms until the furnace at `at` (one the chore filled and went from) has smelted it all; undefined: not known. */
+  furnaceReadyIn?(at: Vec3): number | undefined;
   carried(): ReadonlyMap<string, number>;
   rawFood(): number;
   fuelItems(): number;
@@ -544,6 +552,8 @@ export interface MendReport {
   why: string;
   /** Track K12: where the points picked up during the job went (`elytra +12 uses; 2 points to the experience bar ...`). */
   went?: string;
+  /** Track RF12 (W3): ms until a furnace the job filled and went from is ready (the chore comes back then). */
+  backIn?: number;
 }
 
 const refusalOf = (h: { refusal?: string | undefined }): string | undefined => h.refusal;
@@ -580,14 +590,36 @@ export class MendJob {
   private choose(points: number, tried: ReadonlySet<string>, opened: ReadonlySet<string>): MendStep | { kind: 'none'; why: string } {
     const state = this.state(points, tried, opened);
     const plan = this.chore?.plan;
-    if (this.chore && plan) return planMendSource(planState(state, this.chore.cap()), { trips: plan.trips(), critical: plan.critical(), near: plan.near });
-    return chooseMendSource(this.chore ? choreState(state, this.chore.cap()) : state);
+    // Track RF12 (W3): while a furnace it filled works, the chore fills no other (it comes back for that one)
+    const working = this.working();
+    const cap = this.chore ? (working ? 0 : this.chore.cap()) : 0;
+    const c = this.chore && plan ? planMendSource(planState(state, cap), { trips: plan.trips(), critical: plan.critical(), near: plan.near }) : chooseMendSource(this.chore ? choreState(state, cap) : state);
+    if (c.kind === 'none' && working) return { kind: 'none', why: `the furnace at ${working.at.x} ${working.at.y} ${working.at.z} smelts what I put in (ready in ${Math.ceil(working.ms / 1000)} s): I come back for its output` };
+    return c;
+  }
+
+  /** Track RF12 (W3): a furnace the chore filled and went from that is not ready yet (the soonest), or undefined. */
+  private working(): { at: Vec3; ms: number } | undefined {
+    if (!this.chore || !this.d.furnaceReadyIn) return undefined;
+    let best: { at: Vec3; ms: number } | undefined;
+    for (const at of this.d.furnaces()) {
+      const ms = this.d.furnaceReadyIn(at);
+      if (ms !== undefined && ms > MEND_FURNACE_WAIT_MS && (!best || ms < best.ms)) best = { at, ms };
+    }
+    return best;
+  }
+
+  /** Track RF12 (W3): ms until a furnace the chore filled is worth coming back to (its output ready), or undefined. */
+  backIn(): number | undefined {
+    const w = this.working();
+    return w ? Math.max(1000, w.ms - MEND_FURNACE_WAIT_MS) : undefined;
   }
 
   /** What is at hand now for the next points (MendSourceState). */
   private state(points: number, tried: ReadonlySet<string>, opened: ReadonlySet<string>): MendSourceState {
     const d = this.d;
-    const furnaces = d.furnaces().filter((p) => !opened.has(`${p.x},${p.y},${p.z}`));
+    // Track RF12 (W3): a furnace the chore filled and went from is a source once its output is (nearly) ready
+    const furnaces = d.furnaces().filter((p) => !opened.has(`${p.x},${p.y},${p.z}`) && !(this.chore && (d.furnaceReadyIn?.(p) ?? 0) > MEND_FURNACE_WAIT_MS));
     const own = new Set(furnaces.map((p) => `${p.x},${p.y},${p.z}`));
     const theirs = (d.theirs?.() ?? []).filter((p) => !opened.has(`${p.x},${p.y},${p.z}`) && !own.has(`${p.x},${p.y},${p.z}`));
     const plan = this.chore?.plan;
@@ -809,7 +841,8 @@ export class MendJob {
     const zero = cause ?? (steps.length ? 'no orb reached a Mending piece in the hand or worn' : undefined);
     const none = uses > 0 || !zero ? '' : ` (uses gained 0: ${zero})`;
     const went = d.went?.(this.startedAt);
-    return { line: `mend: ${gain || 'nothing mended'}${none} in ${jobTime(d.now() - this.startedAt)}${steps.length ? `: ${steps.join(', ')}` : ''}; stopped: ${why}`, uses, steps, why, ...(went ? { went } : {}) };
+    const backIn = this.backIn();
+    return { line: `mend: ${gain || 'nothing mended'}${none} in ${jobTime(d.now() - this.startedAt)}${steps.length ? `: ${steps.join(', ')}` : ''}; stopped: ${why}`, uses, steps, why, ...(went ? { went } : {}), ...(backIn !== undefined ? { backIn } : {}) };
   }
 }
 
@@ -832,8 +865,12 @@ export interface MendChoreDeps {
   isDay(): boolean;
   home(): Vec3 | undefined;
   position(): Vec3;
-  /** A hostile within MEND_CHORE_HOME (the strict rule: the chore walks to the chests and the furnace), its line. */
-  threat(): string | undefined;
+  /**
+   * What keeps the chore from the body: its line, or undefined. Track RF12 (F2): a hostile within MEND_CHORE_HOME that can
+   * reach the bot or hurt it from where it is (tasks/mend-threat.ts choreThreat); `pending`: one whose way is not known yet
+   * and not near: the chore does not start for it, a pass under way goes on. A plain line is a threat.
+   */
+  threat(): string | { why: string; pending: boolean } | undefined;
   /** Not held by a test save or a respawn. */
   idle?(): boolean;
   pieces(): MendPiece[];
@@ -853,6 +890,9 @@ export interface MendChoreDeps {
   now?(): number;
   log?: { info(m: string): void; warn(m: string): void };
 }
+
+/** Track RF12: `!mend status`'s reason while a hostile keeps the chore off (`not now: a zombie 9 blocks off ...`). */
+const THREAT_WHY = 'not now: ';
 
 /**
  * autoMend (auto, PRIORITY.chore, default off): by day, no user process, the bot within MEND_CHORE_HOME of home, no hostile
@@ -897,7 +937,10 @@ export class MendChore extends BaseProcess {
 
   override wants(): boolean {
     const d = this.d;
-    if (this.run0) return d.isDay() && !d.threat();
+    if (this.run0) {
+      const t = d.threat();
+      return d.isDay() && !(t && (typeof t === 'string' || !t.pending));
+    }
     const now = this.now();
     if (now - this.lastCheck < 1000 || now < this.nextTry) return false;
     this.lastCheck = now;
@@ -910,7 +953,6 @@ export class MendChore extends BaseProcess {
     }
     const me = d.position();
     if (Math.hypot(me.x - home.x, me.z - home.z) > MEND_CHORE_HOME) return false;
-    if (d.threat()) return false;
     const low = choreLow(d.pieces());
     // Track K9: with none carried, a piece the upkeep parked at home is taken back first
     const back = low ? undefined : d.parked?.();
@@ -918,6 +960,19 @@ export class MendChore extends BaseProcess {
       this.lastWhy = `no Mending piece at or under ${Math.round(MEND_CHORE_SHARE * 100)} % of its uses`;
       return false;
     }
+    // Track RF12 (F2): a hostile that can reach the bot (or shoot it) keeps the chore off, and the chore says why once (the
+    // log, `!mend status`); one whose way is not known yet waits for the probe, saying nothing. (Asked once a piece needs
+    // it: no line for a mob while nothing is to mend.)
+    const t = d.threat();
+    if (t) {
+      const why = typeof t === 'string' ? t : t.why;
+      if (typeof t === 'string' || !t.pending) {
+        if (!this.lastWhy.startsWith(THREAT_WHY)) d.log?.info(`mend chore: not now: ${why}`);
+        this.lastWhy = `${THREAT_WHY}${why}`;
+      }
+      return false;
+    }
+    if (this.lastWhy.startsWith(THREAT_WHY)) this.lastWhy = '';
     // Track RF10 (W7): another chore at work (the home chore reading the chests) keeps the body until it is done. Track
     // XP1 (round 10, F6): any process at work does, whatever its rank: the walk home after a fight (ranked under the
     // chores) was taken 0.24 s into it, twice. A walk home not yet ended (waiting for the body or its ground) keeps it too:
@@ -937,7 +992,7 @@ export class MendChore extends BaseProcess {
     if (none) {
       if (this.lastWhy !== none) d.log?.info(`mend chore: the ${low!.name} at ${low!.left}/${low!.max}: not now: ${none}`);
       this.lastWhy = none;
-      this.nextTry = now + MEND_CHORE_BACKOFF_MS;
+      this.nextTry = now + Math.min(job.backIn() ?? MEND_CHORE_BACKOFF_MS, MEND_CHORE_BACKOFF_MS); // (Track RF12, W3)
       return false;
     }
     const plan = job.planLine();
@@ -984,8 +1039,10 @@ export class MendChore extends BaseProcess {
     this.stats.finished++;
     const gained = (r?.uses ?? 0) > 0;
     if (r) this.stats.uses += r.uses;
-    // a pass cut short (a command, a fight, the night) is asked again soon; one that mended nothing waits
-    this.nextTry = this.now() + (gained || job.aborted ? 1000 : MEND_CHORE_BACKOFF_MS);
+    // a pass cut short (a command, a fight, the night) is asked again soon; one that mended nothing waits; Track RF12 (W3):
+    // one that left a furnace smelting comes back when its output is ready (not before)
+    const back = r?.backIn;
+    this.nextTry = this.now() + (back !== undefined && !job.aborted ? Math.min(back, MEND_CHORE_BACKOFF_MS) : gained || job.aborted ? 1000 : MEND_CHORE_BACKOFF_MS);
     this.d.log?.info(`mend chore: ${r ? r.line : 'error'}`);
     this.yieldControl();
   }

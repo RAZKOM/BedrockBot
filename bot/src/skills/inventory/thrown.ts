@@ -10,7 +10,7 @@
 //   1. the collector skips the item actors the bot threw itself (`ThrownItems`): every drop request the keeper sends
 //      (`!drop`, the room chore's junk and stone, the stash step's filler, the keeper's junk at 36 of 36) is announced
 //      first; an add_item_entity of that item spawned at the bot's body within THROWN_MATCH_MS is the throw, and its
-//      runtime id is skipped by every collect for THROWN_KEEP_MS (the despawn time of an item). Matched by entity id, so
+//      runtime id is skipped by every collect for THROWN_REMEMBER_MS (Track RF12: longer than an item's despawn time). Matched by entity id, so
 //      a zombie's rotten flesh dropped next to the bot's own is still picked up;
 //   2. the body (`throwAway`, the room chore's junk and stone steps, the stash step's junk): it faces a free direction
 //      (no block within 3 cells at the feet and the head, so the throw does not bounce back), looks a little up, drops,
@@ -36,12 +36,25 @@
 //      one the bot stands at too) are where the next chores stand: no throw lands within THROW_STAND_R of one while a
 //      free direction lands clear of them all (the Realm: an unload threw 9 rotten flesh into the chest aisle and the
 //      home chore, reading the chest beside it 42 s later, stood there and carried them again).
+//   7. Track RF12 (Realm round 11, F3): the ways a home chore walks between them are kept clear too, not only the cells
+//      beside the containers (`walkCells`: the straight ways between every two of the stand cells, the home and the
+//      places the chores use there, a bed, a furnace, a table, within HOME_WALK_SPAN of each other). Two rows of chests
+//      with an aisle between: the unload threw from beside the second row and the pile landed in the aisle, 2.8 blocks
+//      from every stand cell, where the next chest reading walked across from row to row and carried it all again. When
+//      no free direction from where the bot stands lands clear of them, it first walks to the nearest place from which
+//      one does (`clearThrowSpots`, never digging or placing); only when none is near does it throw from where it stands.
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 
 /** A thrown item actor is skipped by the collector this long (ms): an item on the ground despawns after 5 minutes. */
 export const THROWN_KEEP_MS = 5 * 60_000;
+/**
+ * Track RF12 (Realm round 11, F3): ... but an item ages only while its chunk ticks: the bot's own throws are remembered
+ * this long (ms), each while its actor is still there (throwSpots asks the entities). The live unload's pile lay in the
+ * aisle 6 minutes later (the bot had been 100 blocks off, out of the ticking range) and the chest reading walked over it.
+ */
+export const THROWN_REMEMBER_MS = 30 * 60_000;
 /** An add_item_entity this soon after the drop request is matched to it (ms). */
 export const THROWN_MATCH_MS = 2_000;
 /** A thrown item spawns at the thrower's body: at most this far from the feet sideways (blocks). */
@@ -93,6 +106,98 @@ export function standCells(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3
 /** Track RF10 (F4): the walk out of reach ends no farther from where the bot walks next than this more than it stood (blocks). */
 export const THROW_TETHER_SLACK = 1;
 
+/** Track RF12 (F3): two places a home chore walks between this near each other (blocks) have their straight way kept clear. */
+export const HOME_WALK_SPAN = 12;
+/** Track RF12 (F3): places on another floor than the feet by more than this are not judged (blocks). */
+export const HOME_WALK_DY = 3;
+/** Track RF12 (F3): the walk to a place a clear throw goes from looks this far from the feet (blocks). */
+export const THROW_SEEK_R = 12;
+/** Track RF12 (F3): ... and tries this many of them (nearest first) before it throws where it stands. */
+export const THROW_SEEK_TRIES = 3;
+/** Track RF12 (F3): the blocks besides the containers a home chore walks to (a bed, a furnace, a table, an anvil). */
+export const HOME_STATION = /(^|_)bed$|furnace$|^smoker$|^lit_smoker$|^crafting_table$|anvil$/;
+
+/**
+ * Track RF12 (F3): the cells (`x,z`) a home chore walks over between `points` (the stand cells, home, the stations): every
+ * cell whose centre lies within `r` of the straight way between two points no more than HOME_WALK_SPAN apart (sideways), on
+ * the feet's floor (within HOME_WALK_DY), the points themselves included. Pure.
+ */
+export function walkCells(points: readonly Vec3[], feetY: number, r: number = THROW_STAND_R): Set<string> {
+  const out = new Set<string>();
+  const seen = new Set<string>();
+  const ps: { x: number; z: number }[] = [];
+  for (const p of points) {
+    if (Math.abs(p.y - feetY) > HOME_WALK_DY) continue;
+    const k = `${Math.floor(p.x)},${Math.floor(p.z)}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    ps.push({ x: Math.floor(p.x) + 0.5, z: Math.floor(p.z) + 0.5 });
+  }
+  const mark = (a: { x: number; z: number }, b: { x: number; z: number }): void => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len2 = dx * dx + dz * dz;
+    for (let x = Math.floor(Math.min(a.x, b.x) - r); x <= Math.floor(Math.max(a.x, b.x) + r); x++)
+      for (let z = Math.floor(Math.min(a.z, b.z) - r); z <= Math.floor(Math.max(a.z, b.z) + r); z++) {
+        const k = `${x},${z}`;
+        if (out.has(k)) continue;
+        const cx = x + 0.5 - a.x;
+        const cz = z + 0.5 - a.z;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, (cx * dx + cz * dz) / len2)) : 0;
+        if (Math.hypot(cx - t * dx, cz - t * dz) < r) out.add(k);
+      }
+  };
+  for (let i = 0; i < ps.length; i++) {
+    mark(ps[i]!, ps[i]!);
+    for (let j = i + 1; j < ps.length; j++) if (Math.hypot(ps[i]!.x - ps[j]!.x, ps[i]!.z - ps[j]!.z) <= HOME_WALK_SPAN) mark(ps[i]!, ps[j]!);
+  }
+  return out;
+}
+
+/** Track RF12 (F3): the point a throw in direction `d` from `feet` is taken to land on. */
+function landing(feet: Vec3, d: { x: number; z: number }): { x: number; z: number } {
+  return { x: feet.x + d.x * THROW_LAND, z: feet.z + d.z * THROW_LAND };
+}
+
+/** Track RF12 (F3): a throw from `feet` in a free direction lands off `walk` (and the stand cells): that direction, else undefined. */
+export function clearThrow(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, walk: ReadonlySet<string>, stands: readonly Vec3[] = []): { x: number; z: number } | undefined {
+  const d = throwDirection(solidAt, feet, [], undefined, stands, walk);
+  if (!d) return undefined;
+  const l = landing(feet, d);
+  if (walk.has(`${Math.floor(l.x)},${Math.floor(l.z)}`)) return undefined;
+  return stands.every((s) => Math.hypot(l.x - (s.x + 0.5), l.z - (s.z + 0.5)) >= THROW_STAND_R) ? d : undefined;
+}
+
+/**
+ * Track RF12 (F3): the standing cells within THROW_SEEK_R of `feet` (nearest first, on its floor give or take 2) from
+ * which a throw lands clear of `walk` (clearThrow), at most `max` of them. Pure.
+ */
+export function clearThrowSpots(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, walk: ReadonlySet<string>, stands: readonly Vec3[] = [], max = THROW_SEEK_TRIES): Vec3[] {
+  const fx = Math.floor(feet.x);
+  const fz = Math.floor(feet.z);
+  const fy = Math.floor(feet.y + 1e-6);
+  const cells: { p: Vec3; d: number }[] = [];
+  for (let dx = -THROW_SEEK_R; dx <= THROW_SEEK_R; dx++)
+    for (let dz = -THROW_SEEK_R; dz <= THROW_SEEK_R; dz++) {
+      const d = Math.hypot(dx, dz);
+      if (d > THROW_SEEK_R || d < 1 || walk.has(`${fx + dx},${fz + dz}`)) continue;
+      for (const dy of [0, 1, -1, 2, -2]) {
+        const p = { x: fx + dx, y: fy + dy, z: fz + dz };
+        if (solidAt(p) === false && solidAt({ ...p, y: p.y + 1 }) === false && solidAt({ ...p, y: p.y - 1 }) === true) {
+          cells.push({ p, d: d + Math.abs(dy) * 0.5 });
+          break;
+        }
+      }
+    }
+  cells.sort((a, b) => a.d - b.d);
+  const out: Vec3[] = [];
+  for (const c of cells) {
+    if (clearThrow(solidAt, { x: c.p.x + 0.5, y: c.p.y, z: c.p.z + 0.5 }, walk, stands)) out.push(c.p);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 interface Pending {
   name: string;
   left: number;
@@ -108,6 +213,8 @@ export class ThrownItems {
   private readonly back: { name: string; at: Vec3 | undefined; until: number; away: boolean }[] = [];
   /** Items of the bot's own throws it picked back up, by name, since it started (never trimmed: callers take differences). */
   private readonly returnedBy = new Map<string, number>();
+  /** Track RF12 (W10): items the bot picked up that were not its own throws, by name, since it started (callers take differences). */
+  private readonly othersBy = new Map<string, number>();
   private readonly now: () => number;
   private readonly position: () => Vec3 | undefined;
   readonly stats = { expected: 0, matched: 0, back: 0 };
@@ -134,11 +241,11 @@ export class ThrownItems {
     const p = this.pending.find((x) => x.name === name && x.left > 0 && spawnedAt(e.pos, x.feet));
     if (!p) return;
     p.left -= e.item.count;
-    this.ids.set(e.runtimeId, { name, count: e.item.count, until: t + THROWN_KEEP_MS, at: p.feet });
+    this.ids.set(e.runtimeId, { name, count: e.item.count, until: t + THROWN_REMEMBER_MS, at: p.feet });
     this.stats.matched++;
   }
 
-  /** Did the bot throw this item actor (within THROWN_KEEP_MS)? */
+  /** Did the bot throw this item actor (within THROWN_REMEMBER_MS)? */
   has(runtimeId: bigint): boolean {
     const x = this.ids.get(runtimeId);
     if (!x) return false;
@@ -159,9 +266,13 @@ export class ThrownItems {
   }
 
   /** An item actor was taken (take_item_entity): one of the bot's throws taken by the bot itself came back. */
-  taken(runtimeId: bigint, byBot: boolean): void {
+  taken(runtimeId: bigint, byBot: boolean, item?: { name: string; count: number }): void {
     const x = this.ids.get(runtimeId);
-    if (!x) return;
+    // Track RF12 (W10): `item` (what the actor was): a pickup by the bot of an item it did not throw is counted (`others`)
+    if (!x) {
+      if (byBot && item && item.count > 0) this.othersBy.set(bare(item.name), (this.othersBy.get(bare(item.name)) ?? 0) + item.count);
+      return;
+    }
     this.ids.delete(runtimeId);
     if (!byBot || x.until <= this.now()) return;
     this.returnedBy.set(x.name, (this.returnedBy.get(x.name) ?? 0) + x.count);
@@ -187,6 +298,14 @@ export class ThrownItems {
     return new Map(this.returnedBy);
   }
 
+  /**
+   * Track RF12 (W10): items the bot picked up that it had not thrown, by name, since it started (a throw takes the
+   * difference over its walk: a zombie's rotten flesh picked up on the walk out of reach is no throw that came back).
+   */
+  others(): ReadonlyMap<string, number> {
+    return new Map(this.othersBy);
+  }
+
   /** The runtime ids thrown and still remembered. */
   list(): bigint[] {
     this.trim(this.now());
@@ -197,7 +316,7 @@ export class ThrownItems {
   recent(ms: number = THROWN_BACK_MS): bigint[] {
     const t = this.now();
     this.trim(t);
-    return [...this.ids].flatMap(([id, x]) => (x.until - THROWN_KEEP_MS > t - ms ? [id] : []));
+    return [...this.ids].flatMap(([id, x]) => (x.until - THROWN_REMEMBER_MS > t - ms ? [id] : []));
   }
 
   private trim(t: number): void {
@@ -211,13 +330,13 @@ export class ThrownItems {
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 
 /**
- * Where the bot's own throws lie (ThrownItems.recent over THROWN_KEEP_MS, the item actors still on the ground): the
+ * Where the bot's own throws lie (ThrownItems.recent over THROWN_REMEMBER_MS, the item actors still on the ground): the
  * planner keeps a walk off them (nav/avoidance.ts AvoidanceDeps.throws), so no walk hands them back while they lie there.
  * Track RF6: it was the last 2 minutes only; on the live world the unload threw 1 spider eye and 3 arrows by a home
  * chest, and the walk home 161 s later went over them and picked both back up.
  */
 export function throwSpots(t: ThrownItems | undefined, entities: ReadonlyMap<bigint, EntityInfo>): Vec3[] {
-  return (t?.recent(THROWN_KEEP_MS) ?? []).flatMap((id) => {
+  return (t?.recent(THROWN_REMEMBER_MS) ?? []).flatMap((id) => {
     const e = entities.get(id);
     return e ? [e.pos] : [];
   });
@@ -341,9 +460,9 @@ const DIRS: readonly { x: number; z: number }[] = [
  * those within THROW_HERE_R of the feet left out), the one whose landing point (THROW_LAND out) is farthest from the
  * nearest of them; then one whose opposite is free too (the body steps back that way). Track RF11: of the free
  * directions, only those landing at least THROW_STAND_R from every cell a body stands in to read them (`stands`), while
- * one does.
+ * one does. Track RF12 (F3): and off the cells a home chore walks over (`walk`, walkCells), while one does.
  */
-export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, clear: readonly Vec3[] = [], next?: Vec3, stands: readonly Vec3[] = []): { x: number; z: number } | undefined {
+export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, clear: readonly Vec3[] = [], next?: Vec3, stands: readonly Vec3[] = [], walk?: ReadonlySet<string>): { x: number; z: number } | undefined {
   const fy = Math.floor(feet.y + 1e-6);
   const free = (d: { x: number; z: number }, n: number): boolean => {
     for (let k = 1; k <= n; k++)
@@ -355,7 +474,7 @@ export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: 
   };
   const free3 = DIRS.filter((d) => free(d, 3));
   // Track RF11: not into a cell where the next chores stand to read a container (an aisle), while another way is free
-  const clearOfStands = (d: { x: number; z: number }): boolean => stands.every((s) => Math.hypot(feet.x + d.x * THROW_LAND - (s.x + 0.5), feet.z + d.z * THROW_LAND - (s.z + 0.5)) >= THROW_STAND_R);
+  const clearOfStands = (d: { x: number; z: number }): boolean => stands.every((s) => Math.hypot(feet.x + d.x * THROW_LAND - (s.x + 0.5), feet.z + d.z * THROW_LAND - (s.z + 0.5)) >= THROW_STAND_R) && !walk?.has(`${Math.floor(feet.x + d.x * THROW_LAND)},${Math.floor(feet.z + d.z * THROW_LAND)}`);
   const outOfAisle = free3.filter(clearOfStands);
   const open = outOfAisle.length > 0 ? outOfAisle : free3;
   const away = clear.map((p) => ({ x: p.x + 0.5, z: p.z + 0.5 })).filter((p) => {
@@ -399,6 +518,11 @@ export interface ThrowAwayDeps {
   clearOf?(): readonly Vec3[];
   /** Track RF10 (F4): where the bot walks next however far (home): the throw lands away from it, the walk out of reach keeps to its side. */
   goesTo?(): Vec3 | undefined;
+  /**
+   * Track RF12 (F3): with `clearOf`, the other places the home chores walk to (home, a bed, a furnace, a table): the ways
+   * between them and the containers' stand cells are kept clear of the throw (walkCells).
+   */
+  walksTo?(): readonly Vec3[];
 }
 
 export interface ThrowAwayResult {
@@ -407,6 +531,8 @@ export interface ThrowAwayResult {
   reason?: string;
   /** The walk out of reach: 'ok', why it failed, or undefined when none was needed. */
   away?: string;
+  /** Track RF12 (F3): the cell the bot walked to first so the throw lands clear of the home's walks (undefined: none needed or found). */
+  from?: Vec3;
   /** Thrown item actors seen. */
   seen: number;
 }
@@ -438,10 +564,30 @@ export function throwDeps(mob: ThrowBody, thrown: () => ThrownItems | undefined,
 
 /** Face a free direction, drop, and walk out of reach of what was thrown (see the file comment). */
 export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
-  const feet = d.position();
+  let feet = d.position();
   const next = d.goesTo?.();
   const clear = d.clearOf?.() ?? [];
-  const dir = feet ? throwDirection((p) => d.solidAt(p), feet, clear, next, standCells((p) => d.solidAt(p), feet, clear)) : undefined;
+  const solid = (p: Vec3): boolean | undefined => d.solidAt(p);
+  const stands = feet ? standCells(solid, feet, clear) : [];
+  // Track RF12 (F3): at home, off the ways the chores walk too; when no throw from here lands clear of them, first to the
+  // nearest place one does (never digging or placing; none reached: from here, as before)
+  let walk: Set<string> | undefined;
+  let spot: Vec3 | undefined;
+  if (feet && clear.length > 0) {
+    walk = walkCells([...stands, ...(d.walksTo?.() ?? [])], feet.y);
+    if (walk.size > 0 && !clearThrow(solid, feet, walk, stands)) {
+      for (const p of clearThrowSpots(solid, feet, walk, stands)) {
+        const g = await d.goto({ type: 'block', p }, { timeoutTicks: 300, allowBreak: false, allowPlace: false, digWay: false });
+        if (g.ok) {
+          spot = p;
+          feet = d.position() ?? feet;
+          break;
+        }
+        if (g.reason === 'interrupted') break;
+      }
+    }
+  }
+  const dir = feet ? throwDirection(solid, feet, clear, next, stands, walk) : undefined;
   if (feet && dir) {
     // a little above the eye, 4 blocks out: the throw carries further than looking straight ahead
     await d.lookAt({ x: feet.x + dir.x * 4, y: feet.y + 1.62 + 1.2, z: feet.z + dir.z * 4 });
@@ -449,7 +595,7 @@ export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
   }
   const known = new Set(d.thrown()?.list() ?? []);
   const r = await d.drop();
-  const out: ThrowAwayResult = { ok: r.ok, dropped: r.dropped, ...(r.reason ? { reason: r.reason } : {}), seen: 0 };
+  const out: ThrowAwayResult = { ok: r.ok, dropped: r.dropped, ...(r.reason ? { reason: r.reason } : {}), seen: 0, ...(spot ? { from: spot } : {}) };
   if (r.dropped <= 0) return out;
   const mine = (): EntityInfo[] => {
     const ids = d.thrown()?.list() ?? [];
