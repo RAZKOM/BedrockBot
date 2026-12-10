@@ -59,6 +59,7 @@ import { PRESETS_DIR, presetPath, presetStructure, shippedPresets, type Preset }
 import { readLayers } from '../skills/build/formats/layers.ts';
 import { designPath, loadDesign } from '../skills/build/design/store.ts';
 import { undoCells, undoDigs, type UndoCell } from '../skills/build/design/versions.ts';
+import { billWords, designBillOf, designNeed, type DesignBill } from '../skills/build/design/bom.ts'; // Track DG6
 import { asBlockInfo, siteCellOf } from '../skills/build/design/site.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
 import { blockId, MAX_BUILD_CELLS, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from '../skills/build/types.ts';
@@ -155,6 +156,11 @@ interface PlacedParts {
 
 /** The build's start line: a reply, also for a build the queue started (decision 0164). */
 export const BUILD_START: LineTag = { level: 'normal', priority: 'reply' };
+/**
+ * Track DG6: a build refused before it starts, said where the player sees it (the chat's quiet level) also when the
+ * command was not typed (a design's next part, the queue): its first line; the rest is in the panel's build card.
+ */
+export const BUILD_REFUSED: LineTag = { level: 'quiet', priority: 'reply' };
 
 export const BUILD_HELP = "fill|clear|replace|wall|floor|pillar|file|design|preset ... [fetch [skip missing]]; design|preset|file ... instant (op'd: the game's commands); materials, files, status, stop, resume, more [page] (builds walls, floors, boxes, saved structures)";
 /** Track B3: after the bot is back, this long before a build that was running goes on (the chunks come in). */
@@ -915,7 +921,7 @@ export class BuildController {
     return this.h.sleep?.(ms) ?? new Promise((r) => setTimeout(r, ms));
   }
 
-  async run(line: ChatLine, args: readonly string[], reply: (m: string) => void): Promise<void> {
+  async run(line: ChatLine, args: readonly string[], reply: (m: string, tag?: TagLike) => void): Promise<void> {
     const a = (args[0] ?? '').toLowerCase();
     if (args.length === 0) return reply(`usage: !build ${BUILD_HELP}`);
     // Track B5: every reply fits the chat (skills/build/reply.ts); what one leaves out `!build more [page]` shows
@@ -939,7 +945,7 @@ export class BuildController {
     const part = (args[2] ?? '').toLowerCase();
     if ((a === 'design' && part !== 'dig' && part !== 'site') || (a === 'preset' && (args[6] ?? '').toLowerCase() !== 'dig')) {
       const t = a === 'design' ? this.designArgs(line, args) : this.presetArgs(line, args);
-      if (typeof t === 'string') return reply(`build: ${t}`);
+      if (typeof t === 'string') return reply(`build: ${t}`, BUILD_REFUSED);
       if (!Array.isArray(t)) return reply(t.said);
       todo = t;
     }
@@ -949,7 +955,7 @@ export class BuildController {
     const st = { label: args.join(' '), resumed: false, step: 'reading the command', t0: this.now(), stepAt: this.now() };
     this.starting = st; // Track B26
     try {
-      await this.runBuild(line, todo, reply, say);
+      await this.runBuild(line, todo, reply);
     } finally {
       if (this.starting === st) this.starting = undefined;
       this.release();
@@ -1181,7 +1187,7 @@ export class BuildController {
     }
   }
 
-  private async runBuild(line: ChatLine, args: readonly string[], reply: (m: string) => void, say: (lines: readonly string[]) => void): Promise<void> {
+  private async runBuild(line: ChatLine, args: readonly string[], reply: (m: string, tag?: TagLike) => void): Promise<void> {
     const session = this.h.session?.(); // Track B16: a drop from here on is seen by the bill
     const feet = this.h.position();
     let loaded: (Structure & { file?: string }) | undefined;
@@ -1196,7 +1202,7 @@ export class BuildController {
       design: (n) => this.designDigs(n), // decision 0170
       preset: (n, at, rot) => this.presetDigs(n, at, rot),
     });
-    if (!parsed.ok) return reply(`build: ${parsed.error}${parsed.error.startsWith('unknown build') ? ` (usage: !build ${BUILD_HELP})` : ''}`);
+    if (!parsed.ok) return reply(`build: ${parsed.error}${parsed.error.startsWith('unknown build') ? ` (usage: !build ${BUILD_HELP})` : ''}`, BUILD_REFUSED);
     this.lastUnknown = parsed.unknown ?? [];
     // Track B33: in creative the blocks come from the creative inventory: a build with or without `fetch` takes what it
     // lacks there, and as a job its rounds are takes (no materials refusal, no fetch, no gather, no upkeep)
@@ -1240,7 +1246,7 @@ export class BuildController {
       if (!m.ok) return this.startJob(ctx, parsed.spec, reply);
     }
     if (!m.ok) {
-      if (!parsed.fetch) return say(this.refusedFor(plan, m, plan.scaffolds, 'first'));
+      if (!parsed.fetch) return this.sayRefused(`build ${plan.spec.label} refused`, this.refusedFor(plan, m, plan.scaffolds, 'first'), reply);
       // Track B3: more than the inventory holds: fetched in rounds as the build goes
       if (!this.fits(plan)) return this.startJob(ctx, parsed.spec, reply);
       return this.fetchThenBuild(line, plan, m, reply, ctx);
@@ -1482,6 +1488,27 @@ export class BuildController {
     return this.billFor({ materials, scaffoldPeak: 0 });
   }
 
+  /**
+   * Track DG6 (decision 0170 addendum 4): a design's bill as a person reads it, from the builder's own bill: the need is
+   * what `!build design` still places now (the site work's cells still free, the structure's cells not holding their
+   * block; a cell not loaded counts), its rows and totals (skills/build/design/bom.ts). The one source of `!design`'s
+   * reply, `!design bill`, `!build materials design` and the panel's table; the instant build reads it too.
+   */
+  designBillOf(d: DesignFile): DesignBill {
+    const site = this.partsLeft({ places: designPlaces(d), digs: [], site: designSite(d) }).site;
+    const sited = designNeed(site);
+    const holds = (b: BuildBlock, pl: Parameters<typeof cellFill>[0]): boolean => {
+      const w = this.h.world.blockAt(b.pos);
+      return !!w && cellFill(pl, w) === 'already';
+    };
+    const own = designNeed(designPlaces(d), holds);
+    const need = new Map(own.need);
+    for (const [k, n] of sited.need) need.set(k, (need.get(k) ?? 0) + n);
+    const blocksOf = new Map(own.blocksOf);
+    for (const [k, v] of sited.blocksOf) blocksOf.set(k, [...new Set([...(blocksOf.get(k) ?? []), ...v])]);
+    return designBillOf(need, this.designBill(Object.fromEntries(need)), blocksOf);
+  }
+
   /** decision 0170: a design as the builder's parts see it. */
   private designPlaced(d: DesignFile & { file: string; undo?: UndoCell[] }, flags: readonly string[]): PlacedParts {
     const places = designPlaces(d);
@@ -1636,7 +1663,7 @@ export class BuildController {
     if (!this.h.design) return 'designs need the config folder (not with --no-config)';
     const d = this.h.design(name);
     if (!d) return `no design ${name} (!design list)`;
-    const flags = args.slice(2).map((f) => f.toLowerCase());
+    const flags = withFetch(args.slice(2).map((f) => f.toLowerCase()));
     return this.nextPart(this.designPlaced(d, flags), line, flags);
   }
 
@@ -1713,7 +1740,8 @@ export class BuildController {
     const p = this.h.preset?.(pl.name);
     if (!p) return `no preset ${pl.name} (!design presets)`;
     if (p.ground === 'buried') return `preset ${p.name} is dug into the ground and needs a way down to its door: ask for it with !design (it writes the way down for the place)`;
-    return this.nextPart(this.presetPlaced(p, pl.at, pl.rot, pl.flags), line, pl.flags);
+    const flags = withFetch(pl.flags);
+    return this.nextPart(this.presetPlaced(p, pl.at, pl.rot, flags), line, flags);
   }
 
   /** The SpecContext hooks: a design's or a preset's parts left now. */
@@ -1882,6 +1910,16 @@ export class BuildController {
     );
   }
 
+  /**
+   * Track DG6: a refusal's lines: the first where the player sees it (BUILD_REFUSED), the rest as before; the whole of it
+   * kept for the panel's build card and `!build more` (a refusal of a design's next part reached only the log before).
+   */
+  private sayRefused(title: string, lines: readonly string[], reply: (m: string, tag?: TagLike) => void): void {
+    const kept = this.full.get('refused');
+    if (kept?.title !== title || this.now() - kept.at > 1000) this.keep('refused', title, lines);
+    lines.forEach((l, i) => (i === 0 ? reply(l, BUILD_REFUSED) : reply(l)));
+  }
+
   /** A fetch refused before any command: what cannot be got, then the totals. */
   private cannotFor(plan: Pick<Plan, 'spec' | 'materials'>, m: Materials, bill: Bill): string[] {
     const full = (w: number) => [...packLines(['build: nothing fetched: cannot get', ...stepWords([cannotText(bill.cannot)])], w), materialsLine(plan.spec.label, m)];
@@ -1909,6 +1947,12 @@ export class BuildController {
     // decision 0170: a design's or a preset's materials are its structure's, at its place (the site work's few blocks
     // are in the `!design` reply's bill)
     const head = (args[0] ?? '').toLowerCase();
+    // Track DG6: a design's materials are its bill (both parts, what is left to place now): the same rows as `!design bill`
+    if (head === 'design' && args.length === 2 && this.h.design) {
+      const d = this.h.design((args[1] ?? '').toLowerCase());
+      if (!d) return [`build: no design ${(args[1] ?? '').toLowerCase()} (!design list)`];
+      return wrapAll([billWords(`design ${d.name}`, this.designBillOf(d).rows)]).slice(0, REPLY_LINES);
+    }
     if (head === 'design' || head === 'preset') {
       const t = this.structureArgs(args);
       if (typeof t === 'string') return [`build: ${t}`];
@@ -3524,7 +3568,7 @@ export class BuildController {
    * A job: a large build, or one fetched in rounds, or a resumed one. Its whole bill first (with `fetch`: what cannot be
    * got refuses it before any command; without: what is missing refuses it, as for a small build), then it runs.
    */
-  private async startJob(ctx: StartCtx, spec0: BuildSpec, reply: (m: string) => void, resumed?: { survey: Survey; left: Cell[]; leftovers: Cell[]; progress: BuildProgress }): Promise<void> {
+  private async startJob(ctx: StartCtx, spec0: BuildSpec, reply: (m: string, tag?: TagLike) => void, resumed?: { survey: Survey; left: Cell[]; leftovers: Cell[]; progress: BuildProgress }): Promise<void> {
     const start = this.h.position();
     if (!start) return reply('build: my position is unknown');
     let spec = spec0;
@@ -3552,8 +3596,7 @@ export class BuildController {
     else if (!m.ok) {
       // Track B5: in the lines that fit (refusedFor, cannotFor), the full text for `!build more`
       if (!ctx.fetch) {
-        for (const l of this.refusedFor({ ...job.plan, ...whole }, m, 0, 'as it goes')) reply(l);
-        return;
+        return this.sayRefused(`build ${job.plan.spec.label} refused`, this.refusedFor({ ...job.plan, ...whole }, m, 0, 'as it goes'), reply);
       }
       this.startStep('counting the materials against the inventory, the boxes and the home chests'); // Track B26
       const b0 = await this.billChecked(whole, m, ctx.session, !!resumed); // Track B6: the home chests read again before a cannot
@@ -4819,3 +4862,12 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
 }
 
 export { etaText };
+
+/**
+ * Track DG6: a design's or a preset's build fetches what its parts need by itself (the owner's `!build design <name>`
+ * needs no `fetch`: a part refused for blocks at home left the bot idle between its parts on the Realm, 2026-12-10); a
+ * build of what cannot be got is still refused by the fetch, with what it cannot get.
+ */
+export function withFetch(flags: readonly string[]): string[] {
+  return flags.includes('fetch') ? [...flags] : ['fetch', ...flags];
+}

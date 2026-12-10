@@ -116,26 +116,30 @@ Claude API"); without a key `!design` says how to set one.
 
 | Command | Reply |
 |---|---|
-| `!design <words>` | for where you stand, its front facing you: `designing "a nice house" (about a minute or more; the design comes in a later line)`, then `design oak_beam_cottage: an oak-framed cottage with a cobblestone base`, `9x8x9 at 112 64 -31, 255 blocks + 5 of site work, 68 cells dug; has 5 of 7 kinds; from home 120 cobblestone; to get 24 glass; about 5 min to build`, `cost $0.35 by Fable 5.2; !build design oak_beam_cottage builds it` |
+| `!design <words>` | for where you stand, its front facing you: `designing "a nice house" (about a minute or more; the design comes in a later line)`, then two short lines: `design oak_beam_cottage: an oak-framed cottage with a cobblestone base` and `9 wide, 8 tall, 9 deep: 255 blocks + 5 for the ground work; missing 24 glass (I can get them); this design cost $0.35 by Fable 5.2; details and materials in the panel (Designs); !build design oak_beam_cottage builds it` (the materials fact is `all materials at home`, `all materials carried`, or the biggest missing kind and how many more; the panel has the rest) |
 | `!design at <waypoint\|x y z> <words>` | the same round a waypoint or a cell (from Discord or the panel, where nobody stands at the place), its front facing your way when you stand near the bot, else south |
-| `!design change <name> <words>` | the next version of a design: `designing v2 of starter_house_porch: "add a chimney" (about a minute or more; it comes in a later line)`, then `design starter_house_porch v2 (from v1): ... and a cobblestone chimney over the furnace`, `6 blocks added, 1 changed; 7x9x9 at 97 -61 204, 245 blocks + 3 of site work, 66 cells dug; ...`, `cost $0.13; !build design starter_house_porch builds it, !design use starter_house_porch v1 goes back` |
+| `!design change <name> <words>` | the next version of a design: `designing v2 of starter_house_porch: "add a chimney" (about a minute or more; it comes in a later line)`, then `design starter_house_porch v2 (from v1): 6 blocks added, 1 changed` and the size, materials and cost line (with `!design use starter_house_porch v1 goes back` when it fits) |
 | `!design from <preset> [at <waypoint\|x y z>] [<words>]` | a design of its own that starts from a preset, changed as the words say: `design starter_house_porch (from the preset starter_house): the 7 x 7 cobblestone starter house with a 2-deep covered porch on the front ...`; the preset itself never changes |
+| `!design bill <name>` | brief, for the chat: `bill for pagoda: missing 248 cobbled deepslate stairs (craft from 372 cobbled deepslate, which I would mine: about 6 min); and 19 kinds at home or carried; about 6 min to get it all (the table and swaps: the panel, Designs)`; the same numbers as `!build materials design <name>` |
+| `!design swap <name> <block> with <block> [only structure\|site]` | the next version with one kind (or a material and its shapes) swapped, no call and no cost: `design pagoda v2 (from v1): swapped 248 cobbled deepslate stairs for stone brick stairs` |
+| `!design swap <name> stored` | every missing kind swapped for the closest stored kind of its shape that holds the count: `design pagoda v3 (from v2): swapped 12 lantern for soul lantern (oak door: no stored kind of its shape holds 2)` |
 | `!design versions <name>` | `starter_house_porch: v1 "with a covered porch on the front" (242 blocks, $0.29), v2 "add a chimney" (248 blocks, $0.13), v3 current "remove the porch" (203 blocks, $0.12); !design use starter_house_porch v<n> makes one current, ...` |
 | `!design use <name> v<n>` | `design starter_house_porch: v2 is the current version now ("add a chimney", 248 blocks); !build design starter_house_porch builds it` |
 | `!design list` | `designs (2, newest first; !build design <name> builds one): hill_house (underground_house, 9x5x9, 266 blocks, 426 dug), starter_house_porch v3 (7x9x9, 203 blocks, 54 dug)` |
 | `!design forget <name>` | `design hill_house forgotten` (every version) |
 | `!design cost` | `designs this month: $2.14 in 5 calls of the $40.00 budget (design.monthlyUsd); by model: Fable 5.2 $1.80 in 3, Sonnet 5.5 $0.34 in 2` |
 | `!design presets` | `presets (8; !build preset <name> [x y z] [rotation] builds one, !design may start from one): animal_pen (9x5x9, 120 items), bridge_segment (3x3x4, 21 items, repeats), ...` |
-| `!build design <name> [fetch [skip missing]]` | builds it where it was designed: its dug cells first (`build design hill_house [dig out]: done, 426 / 426 dug ...`), then its site work (`build design hill_house [site work]: done ...`), then its structure (`build file hill_house at ...`), each with the bill, fetch rounds, scaffold and resume of every build; `!build materials design <name>` counts its structure's blocks at its place |
-| `!build preset <name> [x y z] [rotation] [fetch [skip missing]]` | builds a preset with its floor in the ground under the bot's feet, its corner there (or its corner at x y z), turned by 0, 90, 180 or 270: the cells it stands in dug first, then its blocks |
+| `!build design <name> [skip missing]` | builds it where it was designed, getting what it needs from home and making or gathering the rest by itself (as if `fetch` was given): its dug cells first (`build design hill_house [dig out]: done, 426 / 426 dug ...`), then its site work (`build design hill_house [site work]: done ...`), then its structure (`build file hill_house at ...`), each with the bill, fetch rounds, scaffold and resume of every build; `!build materials design <name>` counts its structure's blocks at its place |
+| `!build preset <name> [x y z] [rotation] [skip missing]` | builds a preset (fetching like a design) with its floor in the ground under the bot's feet, its corner there (or its corner at x y z), turned by 0, 90, 180 or 270: the cells it stands in dug first, then its blocks |
 | `!build design\|preset\|file <name> ... instant` | on an op'd world, the owner's: the same cells at once with the game's commands; a preview (`build: preset large_house at ... instantly: 576 blocks to set in 70 commands ...`), `!build yes` runs it, `!undo` puts it back ("Instant builds" below) |
 
 Say what you want in plain words: "a nice house", "a small stone tower", "an underground house" (the site's layers under
 the ground are read and the house is dug out, with a stairway in), "a bridge across this gap". With "only what you
 carry" (or "using only the block types in your inventory") the design uses only the blocks the bot carries, each at
 most the count it has; otherwise it may use what the home chests hold and what the bot can mine, chop, craft and smelt
-itself. `!design list`, `cost`, `presets` and `versions` a member may read; `!build design` and `!build preset` a member
-may build. The panel's Designs screen shows the same designs and presets in 3D and does the same commands
+itself. `!design list`, `cost`, `presets`, `versions` and `bill` a member may read; `!build design` and `!build preset` a member
+may build. A design build the owner started that is refused or stops says so in one line the player sees (the detail
+is in the panel's build card and `!build more`). The panel's Designs screen shows the same designs and presets in 3D and does the same commands
 ([panel.md](panel.md) "Designs").
 
 ### Two parts: the structure and the site work
@@ -200,6 +204,25 @@ design.
 Versions are files too: `build/designs/<name>.json` is the current version, `build/designs/versions/<name>/` holds
 every version (`v1.json`, `v2.json` ...) and the sites they were checked against; the builder's file list never shows
 that folder.
+
+### The bill and swapping block kinds
+
+A design's bill is the builder's own (decision [0170](decisions/0170-designs-from-claude.md) addendum 4): for every
+kind the cells left to build need, how many the bot carries, how many the home chests hold, how many are missing and how
+it gets them (`craft from 372 cobbled deepslate, which I would mine`, `I would gather them`, `I cannot get them by
+myself`), with the minutes where the pace is known (mining stone-like blocks at 60 a minute, smelting at 10 s an item).
+`!design bill`, `!build materials design`, the `!design` reply's one fact and the panel's table count the same.
+
+A swap makes the next version with no call: `!design swap <name> <from> with <to>`. Blocks are named by id
+(`cobbled_deepslate_stairs`) or in words (`cobbled deepslate stairs`). Naming a material's full block (`cobblestone`,
+`stone_bricks`, `oak_planks`) swaps that material's building shapes with it (its block, stairs, slabs, walls, fences
+and fence gates, each for the same shape of the new material where it has one; the ones it has none of stay and the
+reply says so); naming a shape (`cobblestone stairs`) swaps that kind alone, for the same shape of the material named.
+A stair keeps its facing and whether it is upside down, a slab its half, a log its axis (every state the new kind has).
+`only structure` or `only site` swaps in that part alone. The swapped design is checked like any version (a swap that
+would break a check saves nothing), and `!design use <name> v<n>` goes back. `!design swap <name> stored` swaps each
+missing kind for the stored kind of its shape (carried and at home, less what the design already uses of it) closest in
+name that holds the whole count; a full block is only swapped for one that shares a word of its name.
 
 ### Bridges
 

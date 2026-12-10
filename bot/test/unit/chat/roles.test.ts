@@ -100,6 +100,9 @@ describe('roles: the pure parts', () => {
     // the addendum: a design's versions a member's to read; a change, a copy of a preset and a version made current the owner's
     expect(requiredRole('design', ['versions', 'hut'])).toBe('member');
     expect(requiredRole('design', ['versions'])).toBe('owner'); // (the words of a design)
+    // Track DG6: a design's bill a member's to read; a swap (a new version) the owner's
+    expect(requiredRole('design', ['bill', 'hut'])).toBe('member');
+    expect(requiredRole('design', ['swap', 'hut', 'stored'])).toBe('owner');
     expect(requiredRole('design', ['change', 'hut', 'add', 'a', 'chimney'])).toBe('owner');
     expect(requiredRole('design', ['from', 'starter_house'])).toBe('owner');
     expect(requiredRole('design', ['use', 'hut', 'v1'])).toBe('owner');

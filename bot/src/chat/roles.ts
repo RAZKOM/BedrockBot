@@ -115,7 +115,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   clone: 'owner',
   structure: 'owner',
   undo: 'owner',
-  design: (a) => ((a.length === 1 && ['list', 'cost', 'presets'].includes(first(a))) || (a.length === 2 && first(a) === 'versions') ? 'member' : 'owner'), // decision 0170: each design is a paid Claude call; its list, cost, presets and a design's versions are read only (`!build design` and `!build preset` build: a member's)
+  design: (a) => ((a.length === 1 && ['list', 'cost', 'presets'].includes(first(a))) || (a.length === 2 && ['versions', 'bill'].includes(first(a))) ? 'member' : 'owner'), // decision 0170: each design is a paid Claude call; its list, cost, presets and a design's versions and bill (Track DG6) are read only (`!build design` and `!build preset` build: a member's)
   set: (a) => (a.length === 0 || (a.length === 1 && !isOwnerSetting(first(a))) ? 'member' : 'owner'), // an owner's setting is theirs to read too
   mode: readOr(['', 'status']),
   verbose: (a) => (a.length <= 1 ? 'member' : 'owner'),

@@ -6,11 +6,17 @@
 // screen asks GET /api/designs while it shows. A new version of the design on screen opens with what changed marked.
 // The "game textures" switch (per device, off by default; absent when the server has no art) asks the view with its
 // texture atlas (decision 0061 addendum 2) and draws the blocks with the game's faces.
+// Track DG6: the materials as a table (need, carried, at home, missing, how it is got), the missing kinds first; a tap
+// on a row marks its cells in the view; for an owner each missing kind offers the stored kinds of its shape first, then
+// every kind of it (`!design swap <name> <block> with <block>`), and "Use stored kinds" swaps every missing kind for a
+// stored one that holds the count (`!design swap <name> stored`). The table is asked again when the topic's `stock`
+// changes (the chests changed).
 import { DESIGN_TEX_KEY, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow } from '../shared.ts';
+import { createBom } from './bom.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
 import { dur, nice, why, type El } from './dom.ts';
 import type { Page } from './page.ts';
-import { factsLine, layersOf } from './scene.ts';
+import { factsLine, layersOf, markKinds } from './scene.ts';
 import { createView3D, type ThreeLike, type View3D } from './viewer.ts';
 import type { Views } from './views.ts';
 
@@ -29,6 +35,7 @@ const ago = (iso: string | null): string => {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(t) ? `${dur(Math.max(0, Date.now() - t) / 1000)} ago` : '';
 };
+
 /** `40 oak_planks, 12 glass` (the most-used items). */
 const topText = (top: [string, number][], kinds: number): string => `${top.map(([i, n]) => `${n} ${nice(i)}`).join(', ')}${kinds > top.length ? `, +${kinds - top.length} kinds` : ''}`;
 
@@ -82,7 +89,12 @@ export function setupDesigns(page: Page, views: Views): void {
     if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `${r.status}`);
     return (await r.json()) as T;
   };
-  const opts = () => ({ site: sw.site.checked, ground: sw.ground.checked, changes: sw.changes.checked, cut: Number(cut.value) || 1 });
+  // Track DG6: the materials table (bom.ts); a tapped row marks its kinds in the view
+  const bom = createBom(page, get, () => shown, () => v3?.set(opts()));
+  const opts = () => {
+    const blocks = bom.marked();
+    return { site: sw.site.checked, ground: sw.ground.checked, changes: sw.changes.checked, cut: Number(cut.value) || 1, ...(blocks && shown ? { mark: markKinds(shown, blocks) } : {}) };
+  };
 
   // ---- three.js, the first time the screen opens (boot.ts's `vendor`: the page's one dynamic import)
   const loadThree = (): Promise<ThreeLike> => {
@@ -111,6 +123,7 @@ export function setupDesigns(page: Page, views: Views): void {
   };
   async function openView(o: Open, keep = false): Promise<void> {
     const n = ++asked;
+    if (!keep || o.name !== open?.name) bom.unmark();
     open = o;
     box.hidden = false;
     say('loading ...');
@@ -146,6 +159,7 @@ export function setupDesigns(page: Page, views: Views): void {
     ui.text('dg-about', v.ask && v.kind === 'design' ? `${v.about}. Asked: "${v.ask}"` : v.about);
     ui.text('dg-facts', `${v.dims.join(' x ')} (x y z); ${factsLine(v)}; ${v.where}${v.usd ? `; this version cost ${usd(v.usd)}` : ''}${v.created ? `, made ${ago(v.created)}` : ''}`);
     ui.text('dg-bill', v.bill);
+    bom.render(v);
     ui.text('dg-diffline', v.diff ? `From v${v.diff.from}: ${v.diff.text} (green added, red removed, amber changed)` : '');
     el('dg-diffline').hidden = !v.diff;
     el('dg-groundsw').hidden = !v.terrain;
@@ -229,7 +243,7 @@ export function setupDesigns(page: Page, views: Views): void {
       checks: [
         ['info', `${factsLine(v)}: it digs first, then the site work, then the structure.`],
         ['info', `Where: ${v.where}.`],
-        ['info', `What it takes: ${v.bill}.`],
+        ['info', `What it takes: ${v.bill}${v.bom?.rows.some((r) => r.missing > 0) ? ' (the build gets the missing kinds itself where it can)' : ''}.`],
       ],
     });
   });
@@ -295,6 +309,7 @@ export function setupDesigns(page: Page, views: Views): void {
   const take = (s: DesignsSummary): void => {
     sum = s;
     got = Date.now();
+    if (views.shows('designs')) bom.stock(s.stock); // Track DG6: the chests changed: the table asked again
     if (views.shows('designs')) render(s);
   };
   const poll = (): void => {

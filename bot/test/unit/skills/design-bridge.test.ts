@@ -238,9 +238,9 @@ describe('!design bridge (the command, a fake host)', () => {
   it('the plain bridge: no key needed, no call, $0; saved as a design with its bridge and its strip', async () => {
     const h = host();
     const lines = await run(h, 'bridge here to far');
-    expect(lines[0]).toMatch(/^design bridge \(a bridge of bridge_segment, no call\): a 24-block bridge of bridge_segment from 103 64 200 to 127 67 200, rising 3$/);
-    expect(lines[1]).toMatch(/^24 blocks along, \d+ copies, a rise of 3 by 3 steps, \d+ pillars; \d+ blocks \+ \d+ of site work/);
-    expect(lines[2]).toMatch(/^cost \$0 \(no call\); !build design bridge builds it/);
+    expect(lines[0]).toMatch(/^design bridge: a bridge of bridge_segment, 24 blocks along, a rise of 3 by 3 steps, \d+ pillars$/);
+    expect(lines[1]).toMatch(/^\d+ wide, \d+ tall, \d+ deep: \d+ blocks \+ \d+ for the ground work; .*; no call, no cost; details and materials in the panel \(Designs\); !build design bridge builds it$/);
+    expect(lines).toHaveLength(2);
     const d = loadDesign(h.dir!, 'bridge')!;
     expect(d).toMatchObject({ usd: 0, model: 'none', bridge: { from: [103, 64, 200], to: [127, 67, 200], using: 'bridge_segment', supports: 'pillars', length: 24 } });
     expect(d.slice).toBeDefined();
@@ -249,8 +249,8 @@ describe('!design bridge (the command, a fake host)', () => {
   it('coordinates, `using` a span preset, supports words; a second one gets the next name', async () => {
     const h = host();
     const lines = await run(h, 'bridge 103 64 200 to 127 67 200 using bridge_segment no supports');
-    expect(lines[1]).toMatch(/, no supports;/);
-    expect((await run(h, 'bridge here to far with arches'))[0]).toMatch(/^design bridge_2 /);
+    expect(lines[0]).toMatch(/, no supports$/);
+    expect((await run(h, 'bridge here to far with arches'))[0]).toMatch(/^design bridge_2: /);
   });
 
   it('refuses plainly: a point it cannot read, a segment that is not a span, the planner\'s refusals', async () => {
@@ -282,8 +282,8 @@ describe('!design bridge (the command, a fake host)', () => {
     });
     const out = await run(k, 'bridge here to far with lamps every 8');
     expect(out[0]).toMatch(/^designing a bridge of bridge_segment, 24 blocks along: "with lamps every 8"/);
-    expect(out[1]).toMatch(/^design lamp_bridge \(a bridge of bridge_segment, one call for "with lamps every 8"\)/);
-    expect(out.at(-1)).toMatch(/^cost \$\d/);
+    expect(out[1]).toMatch(/^design lamp_bridge: a bridge of bridge_segment, 24 blocks along, .*: a bridge with lamps every 8$/);
+    expect(out.at(-1)).toMatch(/; this design cost \$\d/);
     expect(sent[0]).toContain('BRIDGE');
     expect(loadDesign(k.dir!, 'lamp_bridge')).toMatchObject({ bridge: { length: 24 } });
   });
@@ -301,9 +301,8 @@ describe('!design bridge (the command, a fake host)', () => {
       });
       const lines = await run(h, step.args.join(' '));
       expect(lines[0]).toMatch(/^designing a bridge of bridge_segment, \d+ blocks along: "with /); // the words as asked (recorded before they were)
-      // (recorded before the reply named the model: decision 0170 addendum 3)
-      expect(lines.slice(1).map((x) => x.replace(/\bcost (\$[0-9.]+) by Fable 5\.2;/, 'cost $1;'))).toEqual(step.lines.slice(1));
-      const d = loadDesign(h.dir!, /^design (\S+) /.exec(step.lines[1]!)![1]!)!;
+      expect(lines.slice(1)).toEqual(step.lines.slice(1));
+      const d = loadDesign(h.dir!, /^design ([^\s:]+)/.exec(step.lines[1]!)![1]!)!;
       expect(d.bridge?.length).toBeGreaterThan(20);
       expect(d.need?.lantern).toBeGreaterThan(0);
     }

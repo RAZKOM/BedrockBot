@@ -68,8 +68,10 @@ export const PANEL_BUDGETS = {
    * took it to 203 449: raised to 204 000. Decision 0170 addendum 2's bridge form and decision 0061 addendum 2's
    * textures switch on the Designs screen took it to 204 443: raised to 205 000. Decision 0157 addendum's
    * `buildInstantRate` row (Track B33) took it to 205 170: raised to 205 500.
+   * Track DG6's materials table on the Designs screen (its box, the "Use stored kinds" button, the table's and the
+   * swap's styles and the phone's folded columns), with that row, took it to 206 319: raised to 206 500.
    */
-  html: 205_500,
+  html: 206_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -107,9 +109,11 @@ export const PANEL_BUDGETS = {
    * took it to 329 904 (39 modules, 109 972 gzip): raised to 330 500. Decision 0061 addendum 2's textures (the atlas
    * load and the switch in client/designs.ts, 16 081; the faces' UVs in scene.ts, 8 658; the texture material in
    * viewer.ts, 11 826) and decision 0170 addendum 2's bridge form took it to 336 915 (39 modules, 111 997 gzip):
-   * raised to 337 500.
+   * raised to 337 500. Track DG6's materials table (client/bom.ts, 7 487, a module of its own: the rows, the marks and
+   * the swaps), its hooks in client/designs.ts (16 878), the mark in scene.ts (8 969) and viewer.ts (11 892) and the
+   * bill types in shared.ts (12 354) took it to 345 557 (40 modules, 115 338 gzip): raised to 346 000.
    */
-  modules: 337_500,
+  modules: 346_000,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
@@ -184,6 +188,8 @@ export const PANEL_BUDGETS = {
    * decision 0170 addendum: one GET /api/designs/view answer, gzipped (a design's version with its blocks, site work,
    * dug cells, the kept site's ground and what changed). The large house on a 48 x 48 slice of hills: 25 628 bytes
    * (8 664 ground cells); on ground all caves, cut at its 24 000-cell cap: 81 164 bytes. Fetched once per design opened.
+   * Track DG6's materials table in it (each kind's row, the stored kinds offered and every kind of a missing one's shape):
+   * 27 963 and 83 937 bytes.
    */
   designView: 96_000,
   /**

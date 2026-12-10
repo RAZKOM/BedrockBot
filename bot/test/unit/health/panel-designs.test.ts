@@ -12,12 +12,13 @@ import { silentLogger } from '../../../src/log.ts';
 import { DesignCommand, type DesignHost } from '../../../src/chat/commands-design.ts';
 import { ENTRY_MODULE, loadClientModules, vendorImport } from '../../../src/health/panel/assets.ts';
 import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
-import { boxGeometry, cellEdges, factsLine, focusBox, mix, sceneCells } from '../../../src/health/panel/client/scene.ts';
+import { boxGeometry, cellEdges, factsLine, focusBox, markKinds, mix, sceneCells } from '../../../src/health/panel/client/scene.ts';
+import { swapChoices } from '../../../src/health/panel/client/bom.ts';
 import { diffJson, type Json } from '../../../src/health/panel/client/delta.ts';
 import { DesignsLive, designRow, TERRAIN_MAX, terrainCells, TOPIC_DESIGNS, viewBody } from '../../../src/health/panel/designs.ts';
 import { colourOf, shapeOf } from '../../../src/health/panel/designshapes.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
-import { DESIGN_VIEW_PATH, DESIGNS_PATH, THREE_DIR, THREE_FILES, THREE_VERSION, THREE_URL, type DesignsSummary, type DesignView } from '../../../src/health/panel/shared.ts';
+import { DESIGN_BILL_PATH, DESIGN_VIEW_PATH, DESIGNS_PATH, THREE_DIR, THREE_FILES, THREE_VERSION, THREE_URL, type DesignBillView, type DesignsSummary, type DesignView } from '../../../src/health/panel/shared.ts';
 import { StreamHub } from '../../../src/health/panel/stream.ts';
 import { installedThreeVersion, vendorRoute } from '../../../src/health/panel/vendor.ts';
 import type { DesignFile } from '../../../src/skills/build/design/answer.ts';
@@ -153,7 +154,7 @@ describe('the designs topic and GET /api/designs', () => {
 
   it('no `!design` in the task, or no designs folder: off, the presets still listed', () => {
     const hub = new StreamHub({ boot: 'x' });
-    expect(new DesignsLive({ hub, source: () => undefined }).summary()).toEqual({ on: false, month: null, busy: null, last: null, designs: [], presets: [] });
+    expect(new DesignsLive({ hub, source: () => undefined }).summary()).toEqual({ on: false, month: null, busy: null, last: null, designs: [], presets: [], stock: 0 });
     hub.close();
     const hub2 = new StreamHub({ boot: 'x' });
     const off = new DesignsLive({ hub: hub2, source: () => new DesignCommand(host(undefined)) }).summary();
@@ -441,5 +442,125 @@ describe('the Designs screen (fake DOM)', () => {
     expect(h.els.get('dg-buildnote')!.textContent).toBe('The build is of the current version (v2): make this one current first.');
     live.stop();
     hub.close();
+  });
+});
+
+// Track DG6 (decision 0170 addendum 4): the materials table: GET /api/designs/bill (the builder's numbers, the stored
+// kinds offered for each missing one), the view's `bom`, the topic's `stock`, and the screen: missing kinds first, a tap
+// marks a kind, a swap goes to the chat as `!design swap`, the table asked again when the chests change.
+describe('Track DG6: the materials table', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'panel-bom-'));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  const stocked = (dir: string, home: Map<string, number>): DesignHost => ({ ...host(dir), stock: () => ({ carried: new Map([['torch', 64]]), home }), canGet: (items) => items.filter((i) => i === 'oak_planks') });
+
+  it('GET /api/designs/bill: each kind\'s need, carried, at home, missing and how; the stored kinds of a missing one\'s shape; asked again when the stock changes', async () => {
+    const dir = join(tmp, 'a', 'build', 'designs');
+    presetDesign(dir, 'big', 'large_house', 1);
+    const home = new Map([['stone_bricks', 5000], ['stone_brick_stairs', 500], ['spruce_stairs', 40]]);
+    const c = new DesignCommand(stocked(dir, home));
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => c });
+    const r = await call(live, `${DESIGN_BILL_PATH}?name=big`);
+    expect(r.status).toBe(200);
+    const b = JSON.parse(r.body) as DesignBillView;
+    expect([b.name, b.rev]).toEqual(['big', 1]);
+    // the missing kinds first; each row's numbers add up; the stairs offered the stored stairs, the one holding the count first
+    const firstReady = b.rows.findIndex((x) => x.missing === 0);
+    expect(firstReady).toBeGreaterThan(0);
+    expect(b.rows.slice(firstReady).every((x) => x.missing === 0)).toBe(true);
+    for (const x of b.rows) expect(x.carried + x.home + x.missing).toBe(x.need);
+    expect(b.rows.find((x) => x.item === 'stone_bricks')).toMatchObject({ missing: 0, how: 'have' });
+    expect(b.rows.find((x) => x.item === 'torch')).toMatchObject({ missing: 0 });
+    const stairs = b.rows.find((x) => x.item === 'stone_stairs')!;
+    expect(stairs).toMatchObject({ shape: 'stairs', how: 'cannot', blocks: ['stone_stairs'] });
+    expect(stairs.offers[0]).toEqual(['stone_brick_stairs', 500]);
+    expect([stairs.name, b.names.stone_stairs, b.names.stone_brick_stairs]).toEqual(['cobblestone stairs', 'cobblestone stairs', undefined]);
+    expect(b.shapes.stairs).toContain('stone_brick_stairs');
+    expect(b.total).toMatch(/^missing \d+ kinds/);
+    // the view carries the same table; its `bill` is the total
+    const v = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=big`)).body) as DesignView;
+    expect(v.bom?.rows).toEqual(b.rows);
+    expect(v.bill).toBe(b.total);
+    // the topic's stock follows the chests
+    const s0 = live.summary().stock;
+    home.set('stone_stairs', 900);
+    expect(live.summary().stock).not.toBe(s0);
+    const again = JSON.parse((await call(live, `${DESIGN_BILL_PATH}?name=big`)).body) as DesignBillView;
+    expect(again.rows.find((x) => x.item === 'stone_stairs')).toMatchObject({ missing: 0 });
+    // not found, a bad ask
+    expect((await call(live, `${DESIGN_BILL_PATH}?name=nope`)).status).toBe(404);
+    expect((await call(live, `${DESIGN_BILL_PATH}?name=big&rev=9`)).status).toBe(404);
+    expect((await call(live, `${DESIGN_BILL_PATH}?name=big&rev=x`)).status).toBe(400);
+    expect((await call(live, DESIGN_BILL_PATH)).status).toBe(400);
+    live.stop();
+    hub.close();
+  });
+
+  it('the screen: the table with the missing kinds first, a tap marks a kind, a swap of a missing kind for a stored one, the swap of all, the table again when the chests change', async () => {
+    const dir = join(tmp, 'p', 'build', 'designs');
+    presetDesign(dir, 'big', 'large_house', 1);
+    const home = new Map([['stone_bricks', 5000], ['stone_brick_stairs', 500]]);
+    const c = new DesignCommand(stocked(dir, home));
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => c });
+    const sum = live.summary();
+    const view = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=big`)).body) as DesignView;
+    const h = runPage(renderPanelPage(fullState()), { stream: true, desktop: true });
+    h.tap('dt-designs');
+    h.streams.at(-1)!.emit('designs', { snap: sum }, 'd.1');
+    h.route = (url) => (url.startsWith(`${DESIGN_VIEW_PATH}?name=big`) ? answer(view) : undefined);
+    h.els.get('dg-list')!.children[0]!.fire('click');
+    await flush();
+    await flush();
+    const t = h.els.get('dg-bomt')!;
+    expect(t.hidden).toBe(false);
+    expect(t.children[0]!.children.map((x) => x.textContent)).toEqual(['block', 'need', 'carried', 'at home', 'missing', 'how I get it']);
+    const rows = t.children.slice(1);
+    expect(rows).toHaveLength(view.bom!.rows.length);
+    expect(rows[0]!.className).toContain('miss');
+    expect(rows.at(-1)!.className).not.toContain('miss');
+    expect(h.els.get('dg-bill')!.textContent).toBe(view.bom!.total);
+    expect(h.els.get('dg-swapall')!.hidden).toBe(false); // a stored kind holds the stairs' count
+    // a tap marks the kind (the row lights; the view would mark its cells), a second clears it
+    const stairsAt = view.bom!.rows.findIndex((x) => x.item === 'stone_stairs');
+    rows[stairsAt]!.children[0]!.fire('click');
+    expect(t.children[stairsAt + 1]!.className).toContain(' on');
+    t.children[stairsAt + 1]!.children[0]!.fire('click');
+    expect(t.children[stairsAt + 1]!.className).not.toContain(' on');
+    // the swap: stored kinds of its shape first, then any kind of it; Swap sends the chat command
+    const how = t.children[stairsAt + 1]!.children[5]!;
+    const swap = how.children.find((x) => x.className === 'dg-swap')!;
+    expect(swap.dataset.need).toBe('owner');
+    const sel = swap.children[0]!;
+    expect(sel.children[1]!.textContent).toBe('stone brick stairs: 500 stored');
+    expect(sel.children.some((o) => o.textContent === '-- any kind of this shape --')).toBe(true);
+    sel.value = 'stone_brick_stairs';
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ['design big v2 (from v1): swapped ...'] }));
+    swap.children[1]!.fire('click');
+    await flush();
+    expect(h.posted.at(-1)).toBe('!design swap big stone_stairs with stone_brick_stairs');
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ['design big v2 (from v1): swapped ...'] }));
+    h.tap('dg-swapall');
+    await flush();
+    expect(h.posted.at(-1)).toBe('!design swap big stored');
+    // the chests change: the table is asked again, the view stays
+    home.set('stone_stairs', 900);
+    const b2 = JSON.parse((await call(live, `${DESIGN_BILL_PATH}?name=big&rev=1`)).body) as DesignBillView;
+    h.route = (url) => (url.startsWith(DESIGN_BILL_PATH) ? answer(b2) : undefined);
+    h.streams.at(-1)!.emit('designs', { d: [['s', ['stock'], live.summary().stock]] }, 'd.2');
+    await flush();
+    await flush();
+    expect(h.fetched).toContain(`${DESIGN_BILL_PATH}?name=big&rev=1`);
+    expect(h.els.get('dg-bill')!.textContent).toBe(b2.total);
+    live.stop();
+    hub.close();
+  });
+
+  it('a kind\'s cells marked in the view: the kinds of a row\'s blocks, in any states; a swap\'s choices', () => {
+    const v = { kinds: [{ n: 'stone_stairs' }, { n: 'oak_planks' }, { n: 'stone_stairs' }, { n: 'stone_brick_slab' }] } as unknown as DesignView;
+    expect(markKinds(v, ['stone_stairs'])).toEqual([0, 2]);
+    expect(markKinds(v, ['stone_brick_slab', 'stone_brick_double_slab'])).toEqual([3]);
+    expect(markKinds(v, [])).toEqual([]);
+    expect(swapChoices({ offers: [['spruce_stairs', 40]], blocks: ['stone_stairs'], shape: 'stairs', need: 100 }, { stairs: ['oak_stairs', 'spruce_stairs', 'stone_stairs'] })).toEqual({ stored: [['spruce_stairs', 'spruce stairs: 40 stored, 60 short']], any: ['oak_stairs'] });
   });
 });
