@@ -191,15 +191,16 @@ export class CommandRunner {
   /**
    * Send `command` (with or without the slash) after the ones before it; resolves with the answer, never rejects.
    * `pace` (the inventory presets' 30 to 70 commands): at the minute's limit wait for room instead of
-   * failing with `rate_limited`.
+   * failing with `rate_limited`. `perMinute` (Track B33, an instant build's buildInstantRate): this command's limit of
+   * the commands sent in the last minute, in place of the runner's.
    */
-  run(command: string, opts: { timeoutMs?: number; pace?: boolean } = {}): Promise<CommandResult> {
-    const next = this.chain.then(() => this.runNow(command, opts.timeoutMs ?? this.timeoutMs, opts.pace ?? false));
+  run(command: string, opts: { timeoutMs?: number; pace?: boolean; perMinute?: number } = {}): Promise<CommandResult> {
+    const next = this.chain.then(() => this.runNow(command, opts.timeoutMs ?? this.timeoutMs, opts.pace ?? false, opts.perMinute ?? this.maxPerMinute));
     this.chain = next.catch(() => undefined);
     return next;
   }
 
-  private async runNow(command0: string, timeoutMs: number, pace = false): Promise<CommandResult> {
+  private async runNow(command0: string, timeoutMs: number, pace = false, maxPerMinute = this.maxPerMinute): Promise<CommandResult> {
     const command = command0.startsWith('/') ? command0 : `/${command0}`;
     const fail = (error: CommandError, ms = 0): CommandResult => {
       this.counts.errors++;
@@ -215,13 +216,15 @@ export class CommandRunner {
     let t = this.now();
     while (this.sentAt.length > 0 && t - this.sentAt[0]! > 60_000) this.sentAt.shift();
     // (a loop: a timer may fire a millisecond early)
-    for (let i = 0; pace && this.sentAt.length >= this.maxPerMinute && i < 100; i++) {
-      await this.sleep(Math.max(5, this.sentAt[0]! + 60_005 - t));
+    for (let i = 0; pace && this.sentAt.length >= maxPerMinute && i < 100; i++) {
+      // (room for this one once every send but the newest maxPerMinute - 1 has left the minute: a burst at a higher
+      // rate just before, an instant build's (Track B33), leaves more than this command's limit in the window)
+      await this.sleep(Math.max(5, this.sentAt[this.sentAt.length - maxPerMinute]! + 60_005 - t));
       if (this.disposed) return fail('stopped');
       t = this.now();
       while (this.sentAt.length > 0 && t - this.sentAt[0]! > 60_000) this.sentAt.shift();
     }
-    if (this.sentAt.length >= this.maxPerMinute) return fail('rate_limited');
+    if (this.sentAt.length >= maxPerMinute) return fail('rate_limited');
     const packet = this.makeUuid ? commandRequestPacket(command, this.makeUuid()) : commandRequestPacket(command);
     const uuid = packet.origin.uuid;
     const answer = new Promise<ParsedOutput | undefined>((resolve) => {

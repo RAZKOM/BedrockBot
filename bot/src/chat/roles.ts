@@ -79,6 +79,11 @@ export type RoleRule = Role | ((args: readonly string[]) => Role);
 const first = (args: readonly string[]): string => (args[0] ?? '').toLowerCase();
 /** Reading is a member's, anything else an owner's (`!brake`, `!mode`). */
 const readOr = (read: readonly string[]) => (args: readonly string[]): Role => (read.includes(first(args)) ? 'member' : 'owner');
+/** Track B33: `!build ... instant [yes]` and `!build yes|no` (an instant build: the game's commands, decision 0157). */
+export function isInstantBuild(args: readonly string[]): boolean {
+  const w = args.map((a) => a.toLowerCase());
+  return (w.length === 1 && (w[0] === 'yes' || w[0] === 'no')) || (w.length >= 2 && w.at(-1) === 'instant') || (w.length >= 3 && w.at(-1) === 'yes' && w.at(-2) === 'instant');
+}
 
 /** Operator mode's world commands (decision 0157): the owner's alone. */
 export const WORLD_COMMANDS: readonly string[] = ['fill', 'empty', 'clone', 'structure', 'undo'];
@@ -124,7 +129,8 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   mending: (a) => (first(a) === 'slot' ? 'owner' : 'member'), // the bot's gear by name a member's; any slot the owner's
   recover: 'member', // decision 0165 addendum: a member's own things only (checked by the command), an owner's anyone's
   // the rest: a member's
-  answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', build: 'member', chests: 'member', colors: 'member',
+  build: (a) => (isInstantBuild(a) ? 'owner' : 'member'), // Track B33: an instant build changes the world with the game's commands
+  answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', chests: 'member', colors: 'member',
   come: 'member', compact: 'member', cook: 'member', craft: 'member', do: 'member', drop: 'member', eat: 'member',
   elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fly: 'member', follow: 'member',
   food: 'member', furnace: 'member', gather: 'member', get: 'member', goals: 'member', goto: 'member', hold: 'member', home: 'member',
@@ -188,7 +194,7 @@ export function aRole(r: Role): string {
 
 /** The reply to a command the sender's role does not reach: what it needs and what they can do. */
 export function refusalText(prefix: string, name: string, need: Role): string {
-  if (WORLD_COMMANDS.includes(name)) return `${prefix}${name}: only the bot's owner may change the world with the game's commands (${WORLD_COMMANDS.map((c) => `${prefix}${c}`).join(', ')}); ask the owner`;
+  if (WORLD_COMMANDS.includes(name) || (name === 'build' && need === 'owner')) return `${prefix}${name}: only the bot's owner may change the world with the game's commands (${WORLD_COMMANDS.map((c) => `${prefix}${c}`).join(', ')}); ask the owner`;
   if (need === 'owner') return `${prefix}${name}: only the bot's owner may do that (settings, roles, the brake, ${prefix}run, ${prefix}test and ${prefix}quit are theirs); ask the owner`;
   return `${prefix}${name}: only the bot's owners and members may use it; you may use ${GUEST_COMMANDS.map((c) => `${prefix}${c}`).join(', ')} (an owner adds members with ${prefix}set members)`;
 }

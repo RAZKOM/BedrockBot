@@ -161,4 +161,33 @@ describe('CommandRunner', () => {
     const e = await r.run('/d', { pace: true });
     expect(e.error).toBe('timeout'); // with pace: waited for room, sent
     expect(c.sent).toHaveLength(3);
-  });});
+  });
+  it('Track B33: after a burst at a higher rate a paced command at the lower one waits until enough has left the minute', async () => {
+    vi.useRealTimers();
+    const c = new FakeConn();
+    let clock = 0;
+    let n = 0;
+    const sleeps: number[] = [];
+    const r = new CommandRunner(c, {
+      uuid: () => `q${++n}`,
+      maxPerMinute: 2,
+      gapMs: 0,
+      timeoutMs: 1,
+      now: () => clock,
+      sleep: (ms) => {
+        sleeps.push(ms);
+        clock += ms;
+        return Promise.resolve();
+      },
+    });
+    for (let i = 0; i < 6; i++) {
+      clock = i * 1000;
+      expect((await r.run(`/b${i}`, { pace: true, perMinute: 6 })).error).toBe('timeout');
+    }
+    clock = 10_000;
+    // 6 in the window, room at 2 a minute: the 5th oldest (sent at 4 s) must leave, at 64 s; one wait
+    expect((await r.run('/after', { pace: true })).error).toBe('timeout');
+    expect(sleeps.filter((ms) => ms > 1)).toEqual([54_005]);
+    expect(c.sent).toHaveLength(7);
+  });
+});

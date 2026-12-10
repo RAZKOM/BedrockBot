@@ -79,6 +79,45 @@ then queue it (`!queue add !fill 0 60 0 4 62 4 stone yes`). Each one is a job wi
 parts went through, `!undo` puts back what changed), failed or stopped. The panel shows the same preview as the chat
 before Run now, and Run now sends the command with `yes`.
 
+## Instant builds
+
+A design, a preset or a structure file can be built at once too: add `instant` to the builder's command.
+
+| Command | What it does |
+|---|---|
+| `!build design <name> instant` | The design `!design` made, where it was made: its dug cells air, its site work and its structure. |
+| `!build preset <name> [x y z] [rotation] instant` | A preset, placed as `!build preset` places it. |
+| `!build file <name> [x y z] [rotation] instant` | A structure file from the `builds` folder. |
+| `!build yes` / `!build no` | Runs the preview that waits, or drops it. |
+
+```
+!build preset large_house 120 64 -40 instant
+build: preset large_house at 120 64 -40 instantly: 576 blocks to set in 70 commands, in 11 x 13 x 9 (1287 blocks) at 120 64 -40 to 130 76 -32; it replaces 576 air
+build: !build yes runs it (70 commands after 1 save for !undo, about 62 s); !build no drops it
+!build yes
+build: preset large_house at 120 64 -40: done: 576 blocks in 70 commands, 61.8 s; saving for !undo took 0.2 s; read back: every cell as planned; !undo puts it back
+```
+
+The bot works out the fewest commands it can: a box of planks over the whole house, the inside emptied after it, the
+windows and the door after that, and a copy of a part it built already where the build repeats (a bridge's spans).
+Torches, doors, ladders and the like go in after the blocks they hang on, sand and gravel after what holds them up,
+water and lava last, so nothing drops. It counts on what the world holds now: a cell that is already as planned
+costs nothing.
+
+The same rules as the other commands: the preview first, nobody in the box, not over a running build, only what the
+bot can see, the whole box saved first so `!undo` puts it back. A block someone built that stands in a cell of the
+build is left as it is and named in the preview (the design's own blocks from a version built before are replaced).
+A chest or a sign that is the build's block already keeps what is in it.
+
+After the commands the bot reads every cell back. When some are not as planned the end line says how many and where
+the first is, and what fixes them: the same command again (`instant` for commands, without it the bot places them
+by hand).
+
+How fast: the bot sends `buildInstantRate` commands a minute at most (60 by default, up to 240): a build of fewer
+commands goes in one burst, about 0.15 s a command. A castle `!design` drew (1 695 blocks) took 183 commands: half a
+minute at 240 a minute, about 3 minutes at 60. A test server took 240 a minute with every answer under a tenth of
+a second; a Realm has not been measured, so the default stays 60.
+
 ## When it fails
 
 | You see | What to do |
@@ -96,6 +135,8 @@ before Run now, and Run now sends the command with `yes`.
 | `fill: cannot run it: nothing waits for a yes (...)` | The preview was more than 5 minutes ago, or there was none: type the whole command again. |
 | `fill: failed: <the server's words>` | The server refused it; its own words say why. |
 | `!fill: only the bot's owner may change the world with the game's commands (...)` | Ask the owner. |
+| `build: design castle: built, but 3 of 1696 cells are not as planned: !build design castle [instant] sets them again, !undo puts it all back (12 64 30 torch holds air)` | Something changed those cells (a torch that had nothing to hang on, sand that fell, a mob): the same command with `instant` sets them again, without it the bot places them by hand. |
+| `build: cannot run it: its box is more than one go takes (262144 blocks): !build file art 0 -60 0 places it by hand` | The build's box is too large to save for `!undo` in one go (a staircased map art): build it by hand. |
 
 ## How it works
 

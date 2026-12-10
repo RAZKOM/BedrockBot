@@ -396,6 +396,24 @@ to choose. Sonnet on `change` needed repair rounds in two of three at about Opus
 more than Opus's cost, and it dropped the segment's plank posts and oak stairs and added torches nobody asked for. Not measured: Haiku on `bridge` and `repair`; more than one run
 of each; designs bigger than the presets. 53 runs (62 real calls), $3.03 in all.
 
+### How large a design gets
+
+Track B33 asked for castles on the recorded flat site (the large site: 48 x 48, 32 up), with the bot's defaults (the
+model, effort high, `design.maxTokens` 64 000 for the thinking and the answer together, `design.timeoutMs` 600 000):
+
+| Request | Outcome | Output tokens (thinking) | Answer | Cost | Time |
+|---|---|---|---|---|---|
+| "a big beautiful castle" | done in one round: its own castle 25 x 11 x 25 (four corner towers, curtain walls with wall-walks, a gatehouse, a two-storey keep), 1 680 blocks + 15 of site work, 134 dug | 42 489 (39 088) | 7 619 characters | $1.71 | 416 s |
+| "a big beautiful castle that fills the whole site, about 46 x 46, ... corner towers up to 30 high, ... a tall keep" | cut (`max_tokens`): no design | 64 000 (58 018) | 21 824 characters written: 11 of its 29 layers of a 46 x 45 castle | $2.57 | 600 s |
+
+So `!design` holds a castle of a quarter of the site at its defaults, and one that fills the site breaks at the
+answer's token limit, with the call's time limit reached in the same second: the thinking took 58 000 of the 64 000
+tokens, and the layers of a castle 46 x 45 and 29 high are about 57 000 characters (some 17 000 tokens) at the rate
+the answer came. Such a call would need about 80 000 tokens and 750 s: `design.maxTokens` (up to 128 000) and
+`design.timeoutMs` (up to 1 800 000) in config.json allow it, at about $3.30 a call, untried. The answer format itself
+fits it (a row at most 48 characters, at most 32 layers, at most 20 000 blocks); a repair round would send the whole
+answer back and cost as much again.
+
 On a test server (`bot/test/e2e/build-design.test.ts`, a flat peaceful world with the truth pack): the recorded answers
 through `!design at` (the test's own fetch, no call), built by the real builder with `!build design <name>` or
 `!build preset <name> x y z`, then every cell read back against the design (block names; a door's upper half too):

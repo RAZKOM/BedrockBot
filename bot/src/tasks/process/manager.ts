@@ -27,6 +27,12 @@ import { Watchdog, WorkWatch, type BodySignal, type Progress, type WatchRecord, 
 import type { Vec3 } from '../../world/types.ts';
 import { plural } from '../../chat/style.ts';
 
+/**
+ * Track B33: the automatic processes that run in creative too: the walk home, and the flight's in-air holder (a `!fly`
+ * or a trip's flight holds the body by it).
+ */
+export const CREATIVE_RUNS: ReadonlySet<string> = new Set(['home', 'flight']);
+
 export const PRIORITY = {
   flee: 100,
   /** Guard fighting in place (inside the night shelter, or while the health is low). */
@@ -151,6 +157,12 @@ export interface ProcessManagerOptions {
   now?: () => number;
   /** A process the watchdog stops, before the stop (in its command's scope: a line said is that command's). */
   onStall?: (p: Process, why: string) => void;
+  /**
+   * Track B33 (docs/processes.md): the bot is in creative now. Then every automatic process but the walk home and a
+   * flight under way (CREATIVE_RUNS) rests (no flee, guard, night shelter, eating, mending or chore: nothing hurts or
+   * tires a creative player); back in survival they go on as before.
+   */
+  creative?: () => boolean;
 }
 
 export class ProcessManager {
@@ -182,6 +194,8 @@ export class ProcessManager {
   private readonly now: () => number;
   /** The watchdog's body signal (Track RF12: where the body stands, for CHORE_DROP_R). */
   private readonly body: (() => BodySignal | undefined) | undefined;
+  /** Track B33: in creative the automatic processes rest (ProcessManagerOptions.creative). */
+  private readonly creative: (() => boolean) | undefined;
 
   constructor(opts: ProcessManagerOptions = {}) {
     this.now = opts.now ?? (() => Date.now());
@@ -192,6 +206,7 @@ export class ProcessManager {
     this.watchdog = opts.stallMs ? new Watchdog({ stallMs: opts.stallMs, ...(opts.body ? { body: opts.body } : {}), ...(opts.now ? { now: opts.now } : {}), log: this.log }) : undefined;
     this.onStall = opts.onStall;
     this.body = opts.body;
+    this.creative = opts.creative;
     this.unsub = opts.onTick?.(() => {
       this.tick();
     });
@@ -549,6 +564,7 @@ export class ProcessManager {
   /** A chore the brake holds (holdChores), or an auto process under the commands `!stop`'s quiet holds (quiet). */
   private choreHeld(p: Process): boolean {
     if (this.quietHeld(p)) return true;
+    if (p.kind === 'auto' && !CREATIVE_RUNS.has(p.name) && this.creative?.() === true) return true; // Track B33
     return (this.choresHeldFor !== undefined || this.trips.size > 0) && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
   }
 

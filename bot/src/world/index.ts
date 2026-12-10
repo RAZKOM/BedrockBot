@@ -1,5 +1,6 @@
 // World facade: wires a packet source (Connection or a replay) to the registry
 // shim, chunk store, block updates, entities, inventory and self state.
+import { CreativeCatalogue } from './creative.ts'; // Track B33
 import { createLogger, type Logger } from '../log.ts';
 import { boxChecksum } from './checksum.ts';
 import { ChunkStore, type ChunkStoreOptions } from './chunks.ts';
@@ -56,6 +57,8 @@ export class World implements WorldView {
   readonly updates: BlockUpdates;
   readonly entityTracker: EntityTracker;
   readonly inventory: Inventory;
+  /** Track B33: the creative menu the server sent (`creative_content`), taken from in creative (skills/build/creative.ts). */
+  readonly creative = new CreativeCatalogue();
   readonly finder: BlockFinder;
   /** the persistent world cache when one is attached (world/cache: `openWorldCache(world, ...)`). */
   cache: CachedTerrain | undefined;
@@ -238,10 +241,13 @@ export class World implements WorldView {
 
   private subscribe(): void {
     const { registry, chunks, updates, entityTracker: ents, inventory: inv, self } = this;
+    /** start_game's `entity_id`: the bot's own unique id (`update_player_game_type` names a player by it). */
+    let selfUnique: bigint | undefined;
 
     this.on<P.StartGame>('start_game', (p) => {
       registry.handleStartGame(p);
       self.runtimeId = toBigInt(p.runtime_entity_id);
+      selfUnique = p.entity_id === undefined ? undefined : toBigInt(p.entity_id);
       self.pos = feet(p.player_position);
       if (p.rotation) {
         self.pitch = p.rotation.x;
@@ -258,6 +264,7 @@ export class World implements WorldView {
     this.on<P.ItemRegistry>('item_registry', (p) => {
       registry.handleItemRegistry(p);
     });
+    this.on('creative_content', (p) => this.creative.handle(p)); // Track B33
     this.on<{ status: string }>('play_status', (p) => {
       if (p.status === 'player_spawn') registry.finalize();
     });
@@ -340,6 +347,10 @@ export class World implements WorldView {
     });
     this.on<P.SetPlayerGameType>('set_player_game_type', (p) => {
       self.gameMode = String(p.gamemode);
+    });
+    // Track B33: BDS 1.26.65 told a `/gamemode` of the bot by this one only (no set_player_game_type came)
+    this.on<P.UpdatePlayerGameType>('update_player_game_type', (p) => {
+      if (selfUnique !== undefined && toBigInt(p.player_unique_id) === selfUnique) self.gameMode = String(p.gamemode);
     });
 
     // Entities.

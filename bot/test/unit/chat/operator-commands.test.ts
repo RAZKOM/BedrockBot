@@ -4,7 +4,9 @@
 // rule (only with `yes`), the panel's preview, and that nothing but /fill, /clone and /structure is ever sent.
 import { describe, expect, it } from 'vitest';
 import { Chat } from '../../../src/chat/chat.ts';
-import { registerOperatorCommands, type OperatorPorts } from '../../../src/chat/commands-operator.ts';
+import { instantAsk, registerOperatorCommands, type InstantCells, type OperatorPorts } from '../../../src/chat/commands-operator.ts';
+import { isInstantBuild, requiredRole } from '../../../src/chat/roles.ts';
+import type { BuildBlock } from '../../../src/skills/build/types.ts';
 import type { ChatLine } from '../../../src/chat/text.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';
@@ -41,6 +43,10 @@ function rig(
     hang?: (cmd: string) => boolean;
     /** Where the server takes commands (default: the loaded world, within 100 of 0 0). */
     reach?: (x: number, z: number) => boolean;
+    /** Track B33: an instant build's cells by its words (`!build ... instant`). */
+    instant?: (args: readonly string[]) => InstantCells | string;
+    /** Track B33: a command the fake server answers as done but does not carry out (a cell read back wrong). */
+    skip?: (cmd: string) => boolean;
   } = {},
 ) {
   const { conn } = connSetup();
@@ -94,11 +100,24 @@ function rig(
           if (!(o.reach ?? ((x: number, z: number) => Math.abs(x) <= 100 && Math.abs(z) <= 100))(q.x, q.z)) return { ok: false, successCount: 0, messageId: 'commands.generic.outOfWorld', params: [], ms: 2 };
           return nameAt(q.x, q.y, q.z) === w[4] ? { ok: true, successCount: 1, messageId: 'commands.testforblock.success', params: [], ms: 2 } : { ok: false, successCount: 0, messageId: 'commands.testforblock.failed.tile', params: [], ms: 2 };
         }
+        if (w[0] === '/setblock') {
+          // (Track B33: the game's answer for a block already so)
+          const q = v(w, 1);
+          if (nameAt(q.x, q.y, q.z) === w[4]) return { ok: false, successCount: 0, messageId: 'commands.setblock.noChange', params: [], ms: 2 };
+          if (!o.skip?.(cmd)) cells.set(k(q.x, q.y, q.z), w[4]!);
+          return { ok: true, successCount: 1, messageId: 'commands.setblock.success', params: [], ms: 2 };
+        }
         if (w[0] === '/fill') {
-          each(v(w, 1), v(w, 4), (x, y, z) => {
-            if (nameAt(x, y, z) !== w[7]) n++;
-            cells.set(k(x, y, z), w[7]!);
-          });
+          const a = v(w, 1);
+          const b = v(w, 4);
+          const hollow = w.slice(8).includes('hollow');
+          if (!o.skip?.(cmd))
+            each(a, b, (x, y, z) => {
+              const inside = hollow && x > a.x && x < b.x && y > a.y && y < b.y && z > a.z && z < b.z;
+              const to = inside ? 'air' : w[7]!;
+              if (nameAt(x, y, z) !== to) n++;
+              cells.set(k(x, y, z), to);
+            });
           return {
             ok: true,
             successCount: 1,
@@ -228,7 +247,7 @@ function rig(
     needsWalking: (c: string) => `${c} ${NEEDS_WALKING}`,
   } as unknown as CommandDeps;
   const book = new OperatorBook(undefined);
-  const control = registerOperatorCommands(d, { book, control: () => ports })!;
+  const control = registerOperatorCommands(d, { book, control: () => ports, readBackMs: 0, ...(o.instant ? { instantCells: o.instant } : {}) })!;
   const outcomes: JobResult[] = [];
   const send = async (text: string): Promise<string[]> => {
     const n = said.length;
@@ -486,5 +505,88 @@ describe('the queue and the panel', () => {
     r.processes.unhold();
     await settle();
     expect(r.outcomes.at(-1)).toMatchObject({ state: 'done' });
+  });
+});
+
+describe('Track B33: !build ... instant: a build sent as the game\'s commands', () => {
+  /** A hut at 10 61 10: walls of cobblestone 5 x 4 x 5 (a hollow box), a glass window, a planks floor; its dug cell. */
+  const hut = (): BuildBlock[] => {
+    const out: BuildBlock[] = [];
+    for (let y = 61; y <= 64; y++)
+      for (let x = 10; x <= 14; x++)
+        for (let z = 10; z <= 14; z++) {
+          const wall = x === 10 || x === 14 || z === 10 || z === 14 || y === 64;
+          if (y === 61 && !wall) out.push({ pos: { x, y, z }, name: 'oak_planks' });
+          else if (wall) out.push({ pos: { x, y, z }, name: x === 12 && y === 62 && z === 10 ? 'glass' : 'cobblestone' });
+        }
+    return out;
+  };
+  const cellsOf = (blocks: BuildBlock[], digs: { x: number; y: number; z: number }[] = []): InstantCells => ({ what: 'preset hut at 10 61 10', again: '!build preset hut 10 61 10', instant: '!build preset hut 10 61 10 instant', cells: { blocks, digs } });
+  const console0 = { kind: 'console' as const };
+  const ask = async (r: ReturnType<typeof rig>, words: string): Promise<string[]> => {
+    const n = r.said.length;
+    const got: string[] = [];
+    const a = instantAsk(words.split(' '))!;
+    r.control.build(a, console0, (m) => got.push(m));
+    await settle(200);
+    for (let i = 0; i < 200 && r.processes.userProcesses().length > 0; i++) await settle(20);
+    return [...got, ...r.said.slice(n)];
+  };
+
+  it('the words: `instant` at the end, `instant yes` runs at once, a bare yes or no answers; the owner\'s, held by the queue only with yes', () => {
+    expect(instantAsk(['preset', 'hut', 'instant'])).toEqual({ args: ['preset', 'hut'], yes: false });
+    expect(instantAsk(['design', 'cabin', 'instant', 'yes'])).toEqual({ args: ['design', 'cabin'], yes: true });
+    expect(instantAsk(['yes'])).toEqual({ confirm: 'yes' });
+    expect(instantAsk(['preset', 'hut'])).toBeUndefined();
+    expect([isInstantBuild(['preset', 'hut', 'instant']), isInstantBuild(['no']), isInstantBuild(['preset', 'hut'])]).toEqual([true, true, false]);
+    expect(requiredRole('build', ['preset', 'hut', '1', '2', '3', 'instant'])).toBe('owner');
+    expect(requiredRole('build', ['yes'])).toBe('owner');
+    expect(requiredRole('build', ['preset', 'hut'])).toBe('member');
+    const has = () => true;
+    expect(queueRefusal('build', ['preset', 'hut', 'instant'], has)).toMatch(/^it changes the world at once/);
+    expect(queueRefusal('build', ['yes'], has)).toBe('it answers a preview that waits: type it');
+    expect(queueRefusal('build', ['preset', 'hut', 'instant', 'yes'], has)).toBeUndefined();
+    expect(queueRefusal('build', ['preset', 'hut'], has)).toBeUndefined();
+  });
+
+  it('the preview first, nothing sent; `!build yes`: the box saved for !undo, then few commands; read back as planned; !undo puts it back', async () => {
+    const r = rig({ instant: () => cellsOf(hut(), [{ x: 12, y: 60, z: 12 }]) });
+    const preview = await ask(r, 'preset hut 10 61 10 instant');
+    expect(r.sent).toEqual([]);
+    expect(preview[0]).toMatch(/^build: preset hut at 10 61 10 instantly: 83 blocks to set in [2-6] commands, in 5 x 5 x 5 \(125 blocks\) at 10 60 10 to 14 64 14; it replaces 82 air, 1 dirt/);
+    expect(preview.join(' ')).toMatch(/!build yes runs it/);
+    const end = await ask(r, 'yes');
+    expect(r.sent[0]).toMatch(/^\/structure save bbundo_1 10 60 10 14 64 14 /);
+    const cmds = r.sent.filter((c) => /^\/(fill|setblock|clone) /.test(c));
+    expect(cmds.length).toBeLessThanOrEqual(6);
+    expect(end.at(-1)).toMatch(new RegExp(`^build: preset hut at 10 61 10: done: 83 blocks in ${cmds.length} commands?, [0-9.]+ s; saving for !undo took [0-9.]+ s; read back: every cell as planned; !undo puts it back$`));
+    for (const b of hut()) expect([b.pos, r.nameAt(b.pos.x, b.pos.y, b.pos.z)]).toEqual([b.pos, b.name]);
+    expect(r.nameAt(12, 60, 12)).toBe('air');
+    expect(r.nameAt(12, 62, 12)).toBe('air'); // (inside the hollow walls)
+    expect(r.book.undos()).toHaveLength(1);
+    await r.send('!undo yes');
+    for (const b of hut()) expect(r.nameAt(b.pos.x, b.pos.y, b.pos.z)).toBe(b.pos.y === 60 ? 'dirt' : 'air');
+    expect(r.nameAt(12, 60, 12)).toBe('dirt');
+    // never anything but the guard's commands
+    expect(r.sent.every((c) => /^\/(fill|setblock|clone|structure|testforblock) /.test(c))).toBe(true);
+  });
+
+  it('a cell the server did not set: the end line names it, with the survival build and a second instant pass', async () => {
+    const r = rig({ instant: () => cellsOf(hut()), skip: (c) => c.includes(' glass') });
+    const end = await ask(r, 'preset hut 10 61 10 instant yes');
+    expect(end.at(-1)).toBe('build: preset hut at 10 61 10: built, but 1 of 82 cells are not as planned: !build preset hut 10 61 10 [instant] sets them again, !undo puts it all back (12 62 10 glass holds cobblestone)');
+  });
+
+  it('refused before anything is sent: a cell not loaded, a player in the box, not op\'d', async () => {
+    const far = rig({ instant: () => cellsOf([{ pos: { x: 150, y: 61, z: 0 }, name: 'stone' }]) });
+    expect((await ask(far, 'preset hut 10 61 10 instant')).join(' ')).toMatch(/^build: cannot run it: .*not loaded/);
+    expect(far.sent).toEqual([]);
+    const busy = rig({ instant: () => cellsOf(hut()) });
+    busy.entities.set(5n, { type: 'minecraft:player', username: 'Alex', pos: { x: 12.5, y: 62 + 1.62, z: 12.5 } });
+    expect((await ask(busy, 'preset hut 10 61 10 instant yes')).join(' ')).toMatch(/Alex/);
+    expect(busy.sent).toEqual([]);
+    const notOp = rig({ op: 'not_op', instant: () => cellsOf(hut()) });
+    expect((await ask(notOp, 'preset hut 10 61 10 instant yes')).join(' ')).toMatch(/op'd/);
+    expect(notOp.sent.filter((c) => !c.startsWith('/testforblock'))).toEqual([]);
   });
 });

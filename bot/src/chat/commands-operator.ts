@@ -5,6 +5,8 @@
 //   !clone <box> to <x y z | waypoint> [masked] [move]           /clone
 //   !structure save <name> <box> | load <name> <corner> [rotate 90|180|270] [mirror x|z|xz] | list | delete <name>
 //   !undo [yes|list]                                             puts back what the last change replaced
+//   !build design|preset|file ... instant                        Track B33: a build's final grid as few commands as its
+//                                                                shape allows (skills/operator/instant.ts); !build yes|no
 // A command without `yes` answers with its preview (the box, its size, the blocks it replaces by kind, what to be
 // careful of) and keeps it 5 minutes: `!<command> yes` runs it, `!<command> no` drops it. A trailing `yes` runs at
 // once (the panel's Run now after its preview, a queued job: tasks/queue.ts refuses one without it). The work is one
@@ -19,6 +21,9 @@ import type { Sender } from './chat.ts';
 import type { TagLike } from './levels.ts';
 import { entityFeet, isPlayerEntity } from '../skills/combat/hostiles.ts';
 import { buildProgressFile, loadProgress } from '../skills/build/progress.ts';
+import { asBlockInfo, siteCellOf } from '../skills/build/design/site.ts';
+import { blockSchema } from '../skills/build/formats/java.ts';
+import { gridBox, gridOf, instantInfo, instantTargets, planInstantAsync, wrongAfter, type BuildCells, type NowCell } from '../skills/operator/instant.ts';
 import type { BuildSpec } from '../skills/build/types.ts';
 import { playerOver, type Box } from '../skills/mine/quarry.ts';
 import {
@@ -35,6 +40,7 @@ import {
   OperatorBook,
   operatorFile,
   OPERATOR_COMMANDS,
+  OPERATOR_MAX_BLOCKS,
   parseCloneArgs,
   parseFillArgs,
   parseStructureArgs,
@@ -44,6 +50,7 @@ import {
   reachCommand,
   reachOf,
   outOfReachWords,
+  splitBox,
   notLoadedWords,
   saveCommand,
   sendable,
@@ -84,7 +91,7 @@ interface Gate {
  */
 export class OperatorProcess extends BaseProcess {
   readonly kind = 'user' as const;
-  readonly name: OperatorCommand;
+  readonly name: OperatorCommand | 'build';
   readonly label: string;
   readonly result: Promise<JobResult>;
   readonly outcome: Promise<JobResult>;
@@ -95,7 +102,7 @@ export class OperatorProcess extends BaseProcess {
   private of = 0;
   private readonly work: (gate: Gate) => Promise<JobResult>;
 
-  constructor(name: OperatorCommand, label: string, work: (gate: Gate) => Promise<JobResult>) {
+  constructor(name: OperatorCommand | 'build', label: string, work: (gate: Gate) => Promise<JobResult>) {
     super();
     this.name = name;
     this.label = label;
@@ -176,7 +183,30 @@ export interface OperatorControl {
   running(): OperatorProcess | undefined;
   /** The preview of a command line for the panel; undefined when it is no operator command. */
   preview(text: string): PanelPreview | undefined;
+  /**
+   * Track B33: `!build <design|preset|file ...> instant [yes]` (`args` without `instant` and `yes`): its preview, or run
+   * at once with `yes`; `!build yes|no` answers the preview that waits.
+   */
+  build(ask: InstantAsk, sender: Sender, reply: Reply): void;
 }
+
+/** Track B33: the words of an instant build: the build's own (`design cabin`) and whether it runs at once; or an answer. */
+export type InstantAsk = { args: readonly string[]; yes: boolean } | { confirm: 'yes' | 'no' };
+
+/** Track B33: `!build ... instant [yes]` or `!build yes|no` read from the build's words; undefined: another build. */
+export function instantAsk(args: readonly string[]): InstantAsk | undefined {
+  const w = args.map((a) => a.toLowerCase());
+  if (w.length === 1 && (w[0] === 'yes' || w[0] === 'no')) return { confirm: w[0] };
+  if (w.length >= 3 && w.at(-1) === 'yes' && w.at(-2) === 'instant') return { args: args.slice(0, -2), yes: true };
+  if (w.length >= 2 && w.at(-1) === 'instant') return { args: args.slice(0, -1), yes: false };
+  return undefined;
+}
+
+/**
+ * Track B33: the most cells an instant build's box holds (the planner's grid, saved whole for !undo): the limit of one
+ * operator change. The owner's 2 x 2 map art (65 792 blocks in a box 256 x 145 x 257 for its steps) is over it.
+ */
+export const INSTANT_BOX_MAX = OPERATOR_MAX_BLOCKS;
 
 const controls = new WeakMap<object, OperatorControl>();
 
@@ -188,7 +218,8 @@ export function operatorOf(task: object): OperatorControl | undefined {
 /** What sends the commands and tells whether the bot is op'd. */
 export interface OperatorPorts {
   runner: {
-    run(cmd: string, o?: { pace?: boolean }): Promise<Answer & { ms: number }>;
+    /** `perMinute`: a rate of the command's own (Track B33: an instant build's, buildInstantRate) over the runner's. */
+    run(cmd: string, o?: { pace?: boolean; perMinute?: number }): Promise<Answer & { ms: number }>;
   };
   ops: {
     ensure(): Promise<{ state: 'op' | 'not_op' | 'unknown'; line: string }>;
@@ -203,9 +234,32 @@ export interface OperatorOptions {
   now?: () => number;
   /** Tests: the command runner and the op check (else `!run`'s, chat/commands-test.ts testControlOf). */
   control?: () => OperatorPorts | undefined;
+  /** Track B33: how long an instant build waits before it reads its cells back (the world model takes the server's updates). */
+  readBackMs?: number;
+  /** Tests (Track B33): an instant build's cells by its words (else the builder's, BuildController.instantCells). */
+  instantCells?: (args: readonly string[]) => InstantCells | string;
 }
 
-type Reply = (m: string, tag?: TagLike) => void;
+/** Track B33: what an instant build sets (BuildController.instantCells): its words for the lines and its cells. */
+export interface InstantCells {
+  what: string;
+  again: string;
+  instant: string;
+  cells: BuildCells;
+}
+
+/** Track B33: the wait before an instant build's cells are read back. */
+export const READ_BACK_MS = 1500;
+
+/**
+ * Track B33: a build command whose cells were as planned already changes nothing, and the game says so (measured on BDS
+ * 1.26.65, docs/dev/operator.md "Instant builds"): a /setblock answers `commands.setblock.noChange`, a /fill its success
+ * with 0 blocks (the runner's `none`), a /clone its success always. Any other answer without success is a refusal.
+ */
+const UNCHANGED_RE = /^commands\.setblock\.noChange$/;
+const unchanged = (r: Answer): boolean => !r.error && (r.none === true || UNCHANGED_RE.test(r.messageId ?? ''));
+
+export type Reply = (m: string, tag?: TagLike) => void;
 type Prepared = { plan: OpPlan; yes: boolean } | { save: SaveAsk } | { del: string } | { lines: string[] } | { confirm: 'yes' | 'no' } | { error: string };
 
 /** `1 block`, `75 blocks`. */
@@ -386,7 +440,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
 
   /** The command runner and the op check (the `!run` ones, registered before these). */
   const runner = (): OperatorPorts | undefined => o.control?.() ?? testControlOf(d.task);
-  const send = async (cmd: string): Promise<Answer> => {
+  const send = async (cmd: string, perMinute?: number): Promise<Answer> => {
     // a guard: only /fill, /clone and /structure ever leave here (never /clear, never !run's refusals)
     if (!sendable(cmd))
       return {
@@ -403,7 +457,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         params: [],
         error: 'the command runner is not ready',
       };
-    const r = await c.runner.run(cmd, { pace: true });
+    const r = await c.runner.run(cmd, { pace: true, ...(perMinute ? { perMinute } : {}) });
     log.debug(`operator: ${cmd}: ${r.ok ? 'ok' : 'refused'} ${r.messageId ?? r.error ?? ''} [${r.params.join(', ')}] ${r.ms} ms`);
     return r;
   };
@@ -511,10 +565,11 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         gate.step(++sent, total);
         continue;
       }
-      const r = await send(s.cmd);
+      const r = await send(s.cmd, plan.build?.perMinute);
       gate.step(++sent, total);
-      if (!r.ok) {
-        why = `the server refused part ${doneParts + 1}: ${serverWords(r)}`;
+      // (Track B33: a build's command that found its cells as planned already changed nothing: no refusal)
+      if (!r.ok && !(plan.build && unchanged(r))) {
+        why = `the server refused ${plan.build ? `command ${doneParts + 1} (${s.cmd.split(' ')[0]})` : `part ${doneParts + 1}`}: ${serverWords(r)}`;
         break;
       }
       changed += plan.kind === 'fill' ? changedOf(r) : 0;
@@ -524,6 +579,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const saved = plan.saves.length ? `; saving for !undo took ${(saveMs / 1000).toFixed(1)} s` : '';
     log.info(`operator: ${plan.label}: ${doneParts} of ${plural(plan.steps.length, 'part')}, ${plural(plan.saves.length, 'save')} in ${saveMs} ms, ${secs} s in all${why ? `; ${why}` : ''}`);
     const counts = { got: doneParts, wanted: plan.steps.length };
+    if (plan.build) return await buildEnd(plan, { doneParts, why, secs, saveMs, undoN, names }, counts);
     if (plan.kind === 'undo') {
       const e = plan.undo!;
       if (!why) {
@@ -545,7 +601,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
   };
 
   /** Start a job as the user process; its end line is said when it ends. */
-  const startJob = (name: OperatorCommand, label: string, work: (g: Gate) => Promise<JobResult>, reply: Reply): void => {
+  const startJob = (name: OperatorCommand | 'build', label: string, work: (g: Gate) => Promise<JobResult>, reply: Reply): void => {
     const p = new OperatorProcess(name, label, work);
     proc = processes.add(p);
     void p.outcome.then((r) => reply(r.why ?? `${name}: ${r.state}`, 'quiet'));
@@ -584,7 +640,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     void reachCheck(cmd, boxes).then((far) => (far ? reply(far) : show()), show); // no answer: the run asks again
   };
 
-  const confirm = (cmd: OperatorCommand, answer: 'yes' | 'no', sender: Sender, reply: Reply): void => {
+  const confirm = (cmd: OperatorCommand | 'build', answer: 'yes' | 'no', sender: Sender, reply: Reply): void => {
     const key = keyOf(sender, cmd);
     const p = pending.get(key);
     pending.delete(key);
@@ -676,9 +732,86 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     });
   }
 
+  // ---- Track B33: instant builds ------------------------------------------------------------------------------------
+
+  let planning: string | undefined;
+  const nowCell = (p: { x: number; y: number; z: number }): NowCell | undefined => {
+    const b = world.blockAt(p);
+    if (!b || b.name === 'unknown') return undefined;
+    const c = siteCellOf(asBlockInfo(b));
+    return c ? { block: b, free: c.free, liquid: !!c.liquid, built: c.built } : undefined;
+  };
+  /** The build's grid and plan as an OpPlan (planned a slice at a time: the bot keeps its ticks), or why not. */
+  const planBuild = async (c: InstantCells): Promise<OpPlan | string> => {
+    const no = (why: string): string => `build: cannot run it: ${why}`;
+    const t = instantTargets(c.cells, nowCell, blockSchema());
+    if (t.unloaded) return no(notLoadedWords(t.unloaded, facts().self));
+    if (t.input.targets.length === 0) return no(`${c.what} sets no block`);
+    const g = gridOf(t.input, INSTANT_BOX_MAX);
+    if ('error' in g) {
+      if (g.error === 'unloaded' && g.at) return no(notLoadedWords(g.at, facts().self));
+      if (g.error === 'too_big') return no(`its box is more than one go takes (${INSTANT_BOX_MAX} blocks): ${c.again} places it by hand`);
+      return no(`${c.what} sets no block`);
+    }
+    const r = await planInstantAsync(g);
+    const perMinute = d.settings.get('buildInstantRate');
+    const { info, steps } = instantInfo(g, r, t, { what: c.what, again: c.again, instant: c.instant, perMinute });
+    const box = gridBox(g);
+    log.info(`operator: build ${c.what}: ${plural(r.cells, 'cell')} to set in ${box.max.x - box.min.x + 1} x ${box.max.y - box.min.y + 1} x ${box.max.z - box.min.z + 1}: ${plural(r.ops.length, 'command')} (${plural(r.clones, 'clone')}; naive ${r.naive}; ${r.strategy}: ${Object.entries(r.tried).map(([k, v]) => `${k} ${v}`).join(', ')}) planned in ${r.ms} ms`);
+    return { kind: 'build', command: 'build', label: `build ${c.what} instantly`, changes: [box], reads: [], steps, saves: splitBox(box, false), blocks: r.cells, build: info };
+  };
+  const buildAsk = (ask: InstantAsk, sender: Sender, reply: Reply): void => {
+    if ('confirm' in ask) return confirm('build', ask.confirm, sender, reply);
+    pending.delete(keyOf(sender, 'build'));
+    const busy = busyLine('build');
+    if (busy) return reply(busy);
+    if (planning) return reply(`build: cannot run it now: I am planning ${planning}: ask again in a moment`);
+    const bc = o.instantCells ? undefined : buildControllerOf(d.task);
+    if (!bc && !o.instantCells) return reply('build: cannot run it: the builder is not ready yet: try again in a moment');
+    const c = o.instantCells ? o.instantCells(ask.args) : bc!.instantCells(ask.args);
+    if (typeof c === 'string') return reply(`build: ${c}`);
+    planning = c.what;
+    void planBuild(c).then(
+      (p) => {
+        planning = undefined;
+        if (typeof p === 'string') return reply(p);
+        offer(p, ask.yes, sender, reply);
+      },
+      (e: unknown) => {
+        planning = undefined;
+        reply(`build: cannot run it: ${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
+  };
+
+  /** An instant build's end line: what was sent, the time, the cells read back (the wrong ones named, with what fixes them). */
+  const buildEnd = async (plan: OpPlan, x: { doneParts: number; why: string | undefined; secs: string; saveMs: number; undoN: number | undefined; names: string[] }, counts: { got: number; wanted: number }): Promise<JobResult> => {
+    const b = plan.build!;
+    const head = `build: ${b.what}`;
+    if (x.why && x.doneParts === 0) {
+      if (x.undoN !== undefined) {
+        book.dropUndo(x.undoN);
+        deleteLater(x.names);
+      }
+      return failed(`${head}: failed: ${x.why}; nothing was changed`, counts);
+    }
+    await new Promise((r) => setTimeout(r, o.readBackMs ?? READ_BACK_MS));
+    const wrong = wrongAfter(b.check, (p) => world.blockAt(p));
+    // (the first one named, the rest counted: the line stays within a chat line; the log names 12)
+    const where = wrong.length ? `${wrong[0]!.pos.x} ${wrong[0]!.pos.y} ${wrong[0]!.pos.z} ${wrong[0]!.want} holds ${wrong[0]!.have}${wrong.length > 1 ? `, +${wrong.length - 1} more` : ''}` : '';
+    log.info(`operator: ${plan.label}: read back ${plural(b.check.length, 'cell')}, ${wrong.length} not as planned${wrong.length ? `: ${wrong.slice(0, 12).map((w) => `${w.pos.x} ${w.pos.y} ${w.pos.z} ${w.want} holds ${w.have}`).join(', ')}` : ''}`);
+    if (x.why) return partial(`${head}: ${x.doneParts} of ${plural(plan.steps.length, 'command')} sent, then ${x.why}; !undo puts back what changed${wrong.length ? ` (${plural(wrong.length, 'cell')} not as planned)` : ''}`, counts);
+    const saved = plan.saves.length ? `; saving for !undo took ${(x.saveMs / 1000).toFixed(1)} s` : '';
+    const sent = `${plural(b.cells, 'block')} in ${plural(plan.steps.length, 'command')}, ${x.secs} s${saved}`;
+    if (!wrong.length) return done(`${head}: done: ${sent}; read back: every cell as planned; !undo puts it back`, counts);
+    // (a job's why is cut at 200 characters: what fixes it first, the cells last)
+    return partial(`${head}: built, but ${wrong.length} of ${plural(b.check.length, 'cell')} ${b.check.length === 1 ? 'is' : 'are'} not as planned: ${b.again} [instant] sets them again, !undo puts it all back (${where})`, counts);
+  };
+
   const control: OperatorControl = {
     book,
     running: live,
+    build: buildAsk,
     preview: (text) => {
       const [w = '', ...args] = text.trim().replace(/^!/, '').split(/\s+/).filter(Boolean);
       const name = w.toLowerCase() as OperatorCommand;

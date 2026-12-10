@@ -15,13 +15,16 @@
 //             not loaded, outside the world or over OPERATOR_MAX_BLOCKS
 //   undo      before a change what is there is saved as structures bbundo_<n> (bbundo_<n>_<k> in parts); !undo loads
 //             them back and deletes them; the book keeps the newest UNDO_KEEP (the older ones' structures are deleted)
-//   commands  only /fill, /clone and /structure (sendable()); never /clear, never anything else
+//   commands  only /fill, /setblock, /clone and /structure (sendable()); never /clear, never anything else
+//   builds    Track B33 (decision 0157 addendum "instant builds"): `!build design|preset|file ... instant` is a plan of kind
+//             `build`, its commands planned by instant.ts; the same preview, saves, undo and job as the others
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Vec3 } from '../../world/types.ts';
 import { waypointsLocation } from '../../waypoints/store.ts';
 import { boxCells, boxSize, layerParts, parseBoxWords, playerOver, runs, type Box } from '../mine/quarry.ts';
 import { isBuiltBlock } from '../terrain/classify.ts';
+import type { InstantInfo } from './instant.ts';
 
 /** The most blocks one /fill or /clone takes (the game's limit). */
 export const COMMAND_BLOCKS = 32_768;
@@ -307,7 +310,7 @@ const onShell = (b: Box, c: Vec3): boolean => c.x === b.min.x || c.x === b.max.x
 // ---- commands -------------------------------------------------------------------------------------------------------
 
 /** Every command operator mode sends starts so (/testforblock only asks; it changes nothing): never /clear (the inventory command), never anything of !run's refusals. */
-const SENDABLE = /^\/(fill|clone|structure|testforblock) /;
+const SENDABLE = /^\/(fill|setblock|clone|structure|testforblock) /;
 
 export function sendable(cmd: string): boolean {
   return SENDABLE.test(cmd) && !/[\r\n]/.test(cmd);
@@ -350,12 +353,12 @@ export interface OpStep {
   fill?: { block: string; mode: FillMode; whole: Box };
 }
 
-export type PlanKind = 'fill' | 'clone' | 'load' | 'undo';
+export type PlanKind = 'fill' | 'clone' | 'load' | 'undo' | 'build';
 
 export interface OpPlan {
   kind: PlanKind;
-  /** The chat command (`fill`, `empty`, `clone`, `structure`, `undo`). */
-  command: OperatorCommand;
+  /** The chat command (`fill`, `empty`, `clone`, `structure`, `undo`; `build` for an instant build). */
+  command: OperatorCommand | 'build';
   /** What it does, in a few words: `fill 12 x 4 x 9 at 1 2 3 to 12 5 11 with oak_planks`. */
   label: string;
   /** The boxes it changes (checked, counted, saved for undo). */
@@ -371,6 +374,8 @@ export interface OpPlan {
   clone?: CloneAsk;
   load?: LoadAsk & { size: Vec3 };
   undo?: UndoEntry;
+  /** Track B33: an instant build (instant.ts). */
+  build?: InstantInfo;
 }
 
 const total = (bs: readonly Box[]): number => bs.reduce((n, b) => n + boxCells(b), 0);
@@ -489,6 +494,8 @@ export interface Tally {
 
 /** The group key of a clone's cells in Tally.into (the copy's blocks are in Tally.copy). */
 export const COPY = '@copy';
+/** Track B33: the group key of an instant build's cells in Tally.into. */
+export const BUILD = '@build';
 
 const bare = (n: string): string => n.replace(/^minecraft:/, '');
 
@@ -552,6 +559,12 @@ export function tallyPlan(p: OpPlan, blockAt: BlockAt): Tally {
     if (u) t.unloaded = u;
     return !u;
   };
+  if (p.build) {
+    // Track B33: read when the build was planned (the grid's cells): what each cell it sets holds now
+    if (p.build.replaced.size) t.into.set(BUILD, new Map(p.build.replaced));
+    t.same = p.build.same;
+    return t;
+  }
   if (p.fill) {
     const a = p.fill;
     go(a.box, (c, n) => count(cellTarget(a.block, a.mode, a.box, c, n), n));
@@ -779,10 +792,44 @@ const floorV = (p: Vec3): Vec3 => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: 
 
 // ---- the lines ------------------------------------------------------------------------------------------------------
 
+const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+/** `40 s`, `3 min`, `1 h 20 min`. */
+export function secondsWords(s: number): string {
+  if (s < 90) return `${Math.max(1, Math.round(s))} s`;
+  const m = Math.round(s / 60);
+  return m < 90 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+/**
+ * Track B33: about how long `n` commands take through the runner (skills/test/command.ts): one at a time, each its gap
+ * and its answer (about `each` s: 0.15 s measured on BDS), and at most `perMinute` within any minute (a minute's worth
+ * goes at once, the next waits for room).
+ */
+export function commandSeconds(n: number, perMinute: number, each = 0.2): number {
+  const full = Math.floor(Math.max(0, n - 1) / Math.max(1, perMinute));
+  return full * 60 + (n - full * perMinute) * each;
+}
+
+/**
+ * Track B33: an instant build's preview line: what is built where, its cells and commands, what it replaces by kind,
+ * what is there already and what it leaves (a block someone built in its cells).
+ */
+export function buildSummary(b: InstantInfo, box: Box, t: Tally | undefined): string {
+  const copies = b.copies ? ` (${b.copies} of them ${b.copies === 1 ? 'a copy' : 'copies'} of what it built before)` : '';
+  const replaced = t?.into.get(BUILD);
+  const parts = [`${plural(b.cells, 'block')} to set in ${plural(b.commands, 'command')}${copies}, in ${boxWords(box)}`];
+  if (replaced?.size) parts.push(`it replaces ${kindsWords(replaced)}`);
+  if (b.same) parts.push(`${b.same} already as planned`);
+  if (b.left.length) parts.push(`${plural(b.left.length, 'cell')} holding a block someone built left as ${b.left.length === 1 ? 'it is' : 'they are'}`);
+  return `build: ${b.what} instantly: ${parts.join('; ')}`;
+}
+
 /** How many commands a plan sends, in words: `1 command` / `4 parts, 8 commands with the undo saves`. */
 export function commandWords(p: OpPlan): string {
   const n = p.steps.length + p.saves.length;
   if (p.kind === 'undo') return `${p.steps.length} command${p.steps.length === 1 ? '' : 's'}`;
+  if (p.build) return `${plural(p.steps.length, 'command')} after ${plural(p.saves.length, 'save')} for !undo, about ${secondsWords(commandSeconds(n, p.build.perMinute))}`;
   if (p.steps.length === 1 && p.saves.length <= 1) return 'one command, after saving what is there for !undo';
   return `${p.steps.length} part${p.steps.length === 1 ? '' : 's'} of at most ${COMMAND_BLOCKS} blocks, ${n} commands with the saves for !undo`;
 }
@@ -794,10 +841,16 @@ export function previewLines(p: OpPlan, c: Checked, ago?: string): { summary: st
   let summary: string;
   if (p.fill) summary = `${cmd}: ${boxWords(p.fill.box)}: ${t ? changeWords(t) : '?'}${t?.same ? `; ${t.same} already ${p.fill.block}` : ''}${t?.kept ? `; ${t.kept} left as they are` : ''}`;
   else if (p.clone) summary = `clone: ${boxWords(p.clone.box)} onto ${at(cloneDest(p.clone).min)} to ${at(cloneDest(p.clone).max)}${p.clone.move ? ' (moved: the box becomes air)' : ''}: ${t ? changeWords(t) : '?'}${t?.same ? `; ${t.same} the same already` : ''}${t?.kept ? `; ${t.kept} left as they are (masked)` : ''}`;
+  else if (p.build) summary = buildSummary(p.build, p.changes[0]!, t);
   else if (p.load) summary = `structure: load ${p.load.name} at ${boxWords(p.changes[0]!)}${p.load.rotate ? `, rotated ${p.load.rotate}` : ''}${p.load.mirror !== 'none' ? `, mirrored ${p.load.mirror}` : ''}: ${t ? changeWords(t, p.load.name) : '?'}`;
   else summary = `undo: puts back what ${p.undo?.label ?? 'the last command'} changed${ago ? ` ${ago}` : ''}: ${p.changes.map((b) => `${at(b.min)} to ${at(b.max)}`).slice(0, 2).join(', ')}${p.changes.length > 2 ? ` and ${p.changes.length - 2} more parts` : ''} (${p.blocks} blocks${t ? `, now ${kindsWords(t.into.get('?') ?? new Map(), 3)}` : ''})`;
   const careful = c.warnings.length ? `${cmd}: careful: ${c.warnings.join('; ')}` : undefined;
   const hint = `${cmd}: !${cmd} yes runs it (${commandWords(p)}); !${cmd} no drops it`;
+  if (p.build?.refused.length) {
+    const why = [...new Set(p.build.refused.map((r) => r.reason))].slice(0, 2).join('; ');
+    const extra = `${plural(p.build.refused.length, 'block')} of it no command sets (${why})`;
+    return { summary, careful: careful ? `${careful}; ${extra}` : `${cmd}: careful: ${extra}`, hint };
+  }
   return { summary, careful, hint };
 }
 
@@ -809,6 +862,8 @@ export interface Answer {
   messageId?: string;
   params: readonly string[];
   error?: string;
+  /** Track RF6 (skills/test/command.ts): it ran and changed nothing (`commands.fill.success [0]`). */
+  none?: true;
 }
 
 /** A refused or unanswered command in words a player reads, with the server's own words in brackets. */

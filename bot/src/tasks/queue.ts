@@ -44,7 +44,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import type { AskAnswer, AskSpec } from './ask.ts';
 import { currentScope, inScope, newScope, playerPerson, type CommandScope } from '../chat/scope.ts';
 import { currentTag, toTag, type TagLike } from '../chat/levels.ts';
-import { hideCommandText, type Role } from '../chat/roles.ts';
+import { hideCommandText, isInstantBuild, type Role } from '../chat/roles.ts';
 import { PRIORITY, type Process } from './process/manager.ts';
 import { causeText, keepsText, resumePlan, retryCause, retryDelayMs, typedNote, type Progress, type ResumePlan, type RetryCause, type TryEnd } from './retry.ts'; // decision 0153
 
@@ -194,6 +194,13 @@ export function queueRefusal(name: string, args: readonly string[], has: (name: 
  */
 function operatorRefusal(n: string, args: readonly string[]): string | undefined {
   const a = (args[0] ?? '').toLowerCase();
+  // Track B33: an instant build (`!build ... instant yes`) is one too; another build is the builder's own
+  if (n === 'build') {
+    if (!isInstantBuild(args)) return undefined;
+    if (args.length === 1) return 'it answers a preview that waits: type it';
+    if ((args.at(-1) ?? '').toLowerCase() !== 'yes') return 'it changes the world at once: see its preview first (type !build ... instant), then queue it with yes at the end';
+    return undefined;
+  }
   const changes = n === 'fill' || n === 'empty' || n === 'clone' || n === 'undo' || (n === 'structure' && (a === 'load' || a === 'yes' || a === 'no'));
   if (!changes || (n === 'undo' && (a === 'list' || a === 'yes') && args.length === 1)) return undefined;
   if (args.length === 1 && (a === 'yes' || a === 'no')) return 'it answers a preview that waits: type it';
