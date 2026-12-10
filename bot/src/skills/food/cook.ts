@@ -273,6 +273,8 @@ export interface CookResult {
   put?: number;
   /** Track RF12 (W3): `left`: ticks until what is in the input slot is smelted. */
   readyTicks?: number;
+  /** Track FR8 (W10): `left`: what is in the input slot (the experience its output will pay: a trip's mend offer). */
+  input?: { name: string; count: number };
   ticks: number;
 }
 
@@ -453,7 +455,8 @@ export class Cooker {
     if (!input) return 'done';
     // wait until the input is used up (or the fuel ran out), taking the output as it grows
     const per = cookTicksOf(w.block);
-    // Track RF12 (W3): or go now and come back for the output
+    // Track RF12 (W3): or go now and come back for the output (Track FR8: what it smelts, for its output's experience)
+    if (o.leave) res.input = { name: input.name, count: input.count };
     if (o.leave) {
       res.readyTicks = input.count * per;
       return 'left';

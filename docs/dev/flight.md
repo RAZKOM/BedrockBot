@@ -522,7 +522,7 @@ model ran on.
 
 - **The floor** (`terrain.ts terrainFloor`). The columns under the next 200 blocks of the heading are scanned every 2
   blocks, every 4 ticks. Each is live (the model; subchunks not received above a solid take the cache's top when
-  higher), cache, or unknown. The floor is seeded from a ring 16 blocks out, not the column under the body.
+  higher, and with no cache top the column is unknown: `liveColumn`, Track FR8), cache, or unknown. The floor is seeded from a ring 16 blocks out, not the column under the body.
   - A known column needs `top + 1 + flyClearance + s / 10` at the body, `s` blocks before it.
   - An unknown column is assumed to stand at `knownMax + 24 + 0.25 × (blocks past the last known column)`, capped at
     320.

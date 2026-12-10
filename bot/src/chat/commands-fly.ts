@@ -16,13 +16,13 @@ import { BURN_PLAIN, burnSaid, kitBurnOf, openBurnOf, wholeGain, type BurnRange 
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
 import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, hdist, landingRim, LONG_BURN_PER, takeoffSky, walkTimeSaid, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
-import { cruiseOver, isTripCoverLine, priceSeconds, priceUses, tripCover, tripCoverLine, tripPart, tripPartLine } from '../skills/fly/wear.ts'; // cruiseOver
+import { cruiseKeep, groundRound, isTripCoverLine, partLeast, priceSeconds, priceUses, stopShape, tripCover, tripCoverLine, tripPart, tripPartLine, useShare } from '../skills/fly/wear.ts';
 import { perched, standsOn } from '../skills/fly/ground.ts';
 import { pathBlocks, probeOpenSky, probePath } from '../skills/home/reach.ts'; // the walk from a landing cell to the goal
 import { probeNavOf } from '../skills/combat/pathReach.ts';
 import { findLanding, isHazardName, isLiquidName, stillLandable, WET_ABOVE, type BlockLookup, type LandingPlan } from '../skills/fly/landing.ts';
 import { landingProbe } from '../skills/fly/landprobe.ts'; // the walk priced by the probe's path
-import { TerrainMemo, type TerrainColumn } from '../skills/fly/terrain.ts';
+import { liveColumn, TerrainMemo, type TerrainColumn } from '../skills/fly/terrain.ts';
 import type { RouteGrid } from '../skills/fly/route/grid.ts';
 import { planTakeoffRoute, type TakeoffRoute } from '../skills/fly/route/takeoff.ts';
 import { RoutePlannerClient } from '../skills/fly/route/worker.ts';
@@ -53,8 +53,8 @@ import { NETHER, OVERWORLD } from '../world/dimension.ts';
 import type { Containers } from '../world/containers.ts';
 import type { Logger } from '../log.ts';
 import { inventorySlot, type StackRequests } from '../skills/survival/screen.ts';
-import type { BlockInfo, ItemStack } from '../world/types.ts';
-import { corridorAirborne, corridorProviderOf, corridorWanted } from '../skills/fly/corridor/registry.ts';
+import type { BlockInfo, EntityInfo, ItemStack } from '../world/types.ts';
+import { CORRIDOR_MIN, corridorAirborne, corridorProviderOf, corridorWanted } from '../skills/fly/corridor/registry.ts';
 import type { CorridorReport, SkyHint, StepOutcome } from '../skills/fly/corridor/executor.ts';
 import { CORRIDOR_HEALTH_MIN, corridorEndLine, flyWayWindow, REFILL_MOB_REACH, runCorridorTrip, stopCorridorTrip, type CorridorWiring, type TripStyle } from './commands-corridor.ts';
 import { TripStops, tripOwn } from './trip-stop.ts';
@@ -147,6 +147,21 @@ export const PIECES_MAX = 12;
 /** Track FR5: a stop on the way the elytra's ask refused (its landing and cruise known) is asked this many times at most, each this much nearer. */
 export const PART_TRIES = 4;
 export const PART_SHORTER = 0.8;
+/**
+ * Track FR8 (Realm round 12, W1): the first line of a trip flown in part from a takeoff site: the part is not named
+ * (the takeoff decides it again at the site, and its own line names it once): `walking 46 blocks to take off from 176 66
+ * -87, then flying part of the 1329 blocks to 1462 73 -390 and walking the rest`. It named the estimate's 796, then the
+ * site's line the 636 flown.
+ */
+export function partSiteLine(site: { x: number; feet: number; z: number; walk: number }, distance: number, label: string): string {
+  return `walking ${Math.round(site.walk)} blocks to take off from ${site.x} ${site.feet} ${site.z}, then flying part of the ${plural(Math.round(distance), 'block')} to ${label} and walking the rest`;
+}
+/**
+ * Track FR8 (Realm round 12, W9): no trip mends the elytra first in danger: a fight on, a hostile within this many
+ * blocks, or the health under half (MEND_FIRST_HEALTH); it flies the part it covers or walks instead.
+ */
+export const MEND_FIRST_MOBS = 16;
+export const MEND_FIRST_HEALTH = 10;
 /**
  * docs/dev/flight-lines.md "A flight under a roof is decided standing"; decisions/0082 addendum 2: a hop that lost its line
  * (the flight ended `roof`: braked, down under the roof short of its touchdown) is asked again at once from where the
@@ -668,8 +683,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   /**
    * docs/dev/flight.md "Terrain-safe cruise": a column's highest solid block and where it came from:
    * the live model when the chunk is loaded (subchunks not received above a solid count as unknown: the
-   * cache's top, when higher, is taken), else the world cache, else unknown. Overworld only (the Nether's
-   * bedrock roof is no terrain to fly over: its flights keep the ceiling check).
+   * cache's top, when higher, is taken; with no cache top the column is unknown: Track FR8, terrain.ts liveColumn),
+   * else the world cache, else unknown. Overworld only (the Nether's bedrock roof is no terrain to fly over: its flights
+   * keep the ceiling check).
    */
   const terrainColumn = (x: number, z: number): TerrainColumn => {
     if (dim() !== OVERWORLD) return { top: undefined, src: 'unknown' };
@@ -677,16 +693,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const t = world.cache?.columnTop(x, z);
       return t === undefined ? { top: undefined, src: 'unknown' } : { top: t, src: 'cache' };
     }
-    let unknownAbove = false;
-    for (let y = 319; y >= -64; y--) {
-      const b = world.blockAt({ x, y, z });
-      if (b === undefined) {
-        unknownAbove = true;
-        continue;
-      }
-      if (b.solid) return { top: unknownAbove ? Math.max(y, world.cache?.columnTop(x, z) ?? y) : y, src: 'live' };
-    }
-    return { top: -65, src: 'live' };
+    return liveColumn((y) => world.blockAt({ x, y, z })?.solid, () => world.cache?.columnTop(x, z));
   };
   const terrain = new TerrainMemo(terrainColumn);
   // the memo forgets a chunk's columns when the chunk (or one of its subchunks) arrives
@@ -892,7 +899,19 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   // (`cruise`: the climb and the cruise's height over the ground, where the cruise is known (the walk's re-check,
   // a new trip in the air): the same question as the flight's preparation asks; wear.ts tripUses)
   // (the calibration: `cruise.arrive`, the height over the goal the flight reaches it at: plannedArrival)
-  const coverOf = (k: ReturnType<typeof readKit>, distance: number, hold = false, cruise: { climb?: number; over?: number; arrive?: number } = {}) => tripCover(k.elytraLeft, elytraWornLimit(d.settings.get('toolWearLimit'), k), distance, { hold, ...cruise }, k.elytraUnbreaking ?? 0);
+  const coverOf = (k: ReturnType<typeof readKit>, distance: number, hold = false, cruise: { climb?: number; over?: number; arrive?: number; relief?: number } = {}) => tripCover(k.elytraLeft, elytraWornLimit(d.settings.get('toolWearLimit'), k), distance, { hold, ...cruise }, k.elytraUnbreaking ?? 0);
+  /**
+   * Track FR8 (Realm round 12, F2): the cruise's height over the ground round a stop or a goal and that ground's relief
+   * (wear.ts stopShape over groundRound, on the terrain query the brain reads in the air): the flight's worn limit as it
+   * comes in there is asked with the trip, counted as the brain counts it.
+   */
+  const shapeAt = (cruiseY: number, fromY: number, t: { x: number; z: number; top: number }): { over: number; relief: number } => {
+    const top = (x: number, z: number): number | undefined => {
+      const c = terrain.query(x, z);
+      return c.src === 'unknown' ? undefined : c.top;
+    };
+    return stopShape(cruiseY, fromY, t.top, groundRound(top, t.x, t.z, t.top));
+  };
   /** the line of a trip the elytra does not cover: logged, and said unless `quiet`, once for a goal and a count (a walk's re-checks ask every few blocks). */
   let coverSaid = '';
   let coverLogged = '';
@@ -1655,7 +1674,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // and with the cruise the flight will plan (FlyProcess plannedCruise): the same question as its preparation, so a
     // walk's re-check does not start a flight the preparation refuses or one that lands as worn after its takeoff
     const pc = plannedCruise(from, f.target, skyTop, d.settings);
-    const cruise = { climb: Math.max(0, pc.cruiseY - from.y), over: cruiseOver(pc.cruiseY, from.y, f.target.top), arrive: plannedArrival(from, f.target, pc.cruiseY, skyTop, d.settings) };
+    const cruise = { climb: Math.max(0, pc.cruiseY - from.y), ...shapeAt(pc.cruiseY, from.y, f.target), arrive: plannedArrival(from, f.target, pc.cruiseY, skyTop, d.settings) };
     let held = coverOf(k, hdist(from, f.target), f.target.hold === true, cruise);
     let heldSpare = '';
     if (!held.ok) {
@@ -1697,26 +1716,50 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    */
   const coverShort = async (from: Vec3, goalBlock: Vec3, label: string, half: number, k: ReturnType<typeof readKit>, cover: ReturnType<typeof coverOf>, distance: number, o: AutoAsk): Promise<AutoFly | undefined> => {
     if (k.elytraLeft === undefined || dim() !== OVERWORLD) return undefined;
-    const least = d.settings.get('flyMin') + 1;
+    // Track FR8 (F4): a part worth a flight: PART_LEAST blocks or more and PART_SAVE_S saved on walking it (wear.ts partLeast)
+    const least = Math.max(d.settings.get('flyMin') + 1, partLeast(tripWalkS, tripFlyS));
     const spend = k.elytraLeft - cover.limit;
+    const unbreaking = k.elytraUnbreaking ?? 0;
+    const gx = goalBlock.x + 0.5;
+    const gz = goalBlock.z + 0.5;
+    /** the stop `part` blocks along the straight way (its ground where it is known, else the start's height: a stop whose ground is not loaded is held over). */
+    const stopAt = (part: number): Vec3 => {
+      const sx = Math.floor(from.x + ((gx - from.x) * part) / distance);
+      const sz = Math.floor(from.z + ((gz - from.z) * part) / distance);
+      const top = skyTop(sx, sz);
+      return { x: sx, y: top !== undefined ? top + 1 : Math.floor(from.y + 1e-6), z: sz };
+    };
+    // Track FR8 (F2): what the flight's worn limit asks over the fixed one as it comes in to the stop (the cruise it will
+    // plan over the ground round the stop, its relief: shapeAt), kept out of the part's first ask; the most of those met
+    // as the part shortens, so the estimate only shortens (a few rounds: the keep changes little between them)
+    const keepAt = (part: number): number => {
+      const s = stopAt(part);
+      const t: LandingTarget = { x: s.x + 0.5, z: s.z + 0.5, top: s.y, half: 1, hold: skyTop(s.x, s.z) === undefined };
+      const sh = shapeAt(plannedCruise(from, t, skyTop, d.settings).cruiseY, from.y, t);
+      return cruiseKeep(sh.over, useShare(unbreaking), sh.relief);
+    };
+    let keep = 0;
+    let est = tripPart(k.elytraLeft, cover.limit, distance, unbreaking, least);
+    for (let i = 0; i < 3 && est !== undefined; i++) {
+      const more = Math.max(keep, keepAt(est));
+      if (more === keep) break;
+      keep = more;
+      est = tripPart(k.elytraLeft, cover.limit, distance, unbreaking, least, keep);
+    }
     // (the second ask refused a trip the first one covered: its share of the need)
-    const est = tripPart(k.elytraLeft, cover.limit, distance, k.elytraUnbreaking ?? 0, least);
     let part = est ?? (cover.need > spend && spend > 0 ? Math.floor((distance * spend) / cover.need) : undefined);
     // Track XP2: what mending first takes (undefined: no mend for this trip), and the choice with the part's estimate
     // (wear.ts tripPart, as the trip readiness and `!fly` price it)
     // (and only when the rockets at hand fly the whole trip after it: `!fly`'s own rule, any rocket at hand)
-    const gx = goalBlock.x + 0.5;
-    const gz = goalBlock.z + 0.5;
-    const mendable = o.mend === true && !o.walking && !o.part && (o.own === true || rocketsWhy(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, distance) === undefined);
+    // (Track FR8, W9: and never in danger: a fight on, a hostile near or the health low: the trip goes as Track FR5 made it)
+    const danger = o.mend === true ? mendDanger() : undefined;
+    if (danger) log.info(`fly: the trip to ${label} does not mend the elytra first: ${danger}`);
+    const mendable = o.mend === true && !danger && !o.walking && !o.part && (o.own === true || rocketsWhy(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, distance) === undefined);
     const m = mendable ? mendStock()?.tripMend?.(distance, wholeAsk(from, goalBlock, k, distance, cover.need)) : undefined;
     const first = m ? mendFirst(m, distance, label, est ?? 0, o) : undefined;
     if (first) return first;
     for (let i = 0; i < PART_TRIES && part !== undefined && part >= least && part < distance; i++) {
-      const sx = Math.floor(from.x + ((gx - from.x) * part) / distance);
-      const sz = Math.floor(from.z + ((gz - from.z) * part) / distance);
-      // (its ground where it is known, else the start's height: a stop whose ground is not loaded is held over)
-      const top = skyTop(sx, sz);
-      const stop = { x: sx, y: top !== undefined ? top + 1 : Math.floor(from.y + 1e-6), z: sz };
+      const stop = stopAt(part);
       partShort = false;
       const r = await autoFlyFrom(from, stop, `a stop on the way to ${label}`, half, { ...o, part: true, mend: false });
       // (Track XP2: the part decided, priced as flown: the flight to the stop, a walk to its takeoff site, the walk after)
@@ -1729,7 +1772,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         r.target.onward = true;
         return { ...r, part, line: priced(tripPartLine(part, distance, label, k.elytraLeft, cover.limit, k.elytraUnbreaking ?? 0), part) };
       }
-      if (r?.kind === 'site') return (m ? mendFirst(m, distance, label, partPrice(r.site.walk), o) : undefined) ?? { ...r, line: r.line.replace(/, then flying \(.*\)$/, `, then flying ${part} of the ${plural(Math.round(distance), 'block')} to ${label} and walking the rest`) };
+      // (Track FR8, W1: the part is named once, by the takeoff's own line at the site: it decides the part again there)
+      if (r?.kind === 'site') return (m ? mendFirst(m, distance, label, partPrice(r.site.walk), o) : undefined) ?? { ...r, line: partSiteLine(r.site, distance, label) };
       if (r) return r;
       if (!partShort) break;
       part = Math.floor(part * PART_SHORTER);
@@ -1746,11 +1790,25 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const top = skyTop(goalBlock.x, goalBlock.z);
     const target: LandingTarget = { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5, top: top !== undefined ? top + 1 : goalBlock.y, half: 1, hold: top === undefined };
     const pc = plannedCruise(from, target, skyTop, d.settings);
-    const cruise = { climb: Math.max(0, pc.cruiseY - from.y), over: cruiseOver(pc.cruiseY, from.y, target.top), arrive: plannedArrival(from, target, pc.cruiseY, skyTop, d.settings) };
+    const cruise = { climb: Math.max(0, pc.cruiseY - from.y), ...shapeAt(pc.cruiseY, from.y, target), arrive: plannedArrival(from, target, pc.cruiseY, skyTop, d.settings) };
     return Math.max(first, coverOf(k, distance, true, cruise).need);
   };
   /** Track XP2: the trip readiness's mend step (chat/commands-mend.ts): what mending the elytra first takes, and its run. */
   const mendStock = () => pve.tripStocks?.find((s) => s.name === 'mend'); // (a test's fake controller may have none)
+  /**
+   * Track FR8 (W9): why the trip may not mend the elytra first now (a fight on, a hostile within MEND_FIRST_MOBS, the
+   * health under MEND_FIRST_HEALTH), or undefined. The trips home the bot makes by itself never ask; a typed trip
+   * (`!goto`, `!fly`, `!fly home` too: the owner typed it) asks this.
+   */
+  const mendDanger = (): string | undefined => {
+    if (pve.combat?.target) return 'a fight is on';
+    const at = position();
+    const ents = (world as { entities?: ReadonlyMap<bigint, EntityInfo> }).entities;
+    const mob = at && ents ? landMobsNear(ents.values(), pve.mobs, at, MEND_FIRST_MOBS)[0] : undefined;
+    if (mob) return `a ${mob.type} ${Math.round(Math.hypot(mob.x - at!.x, mob.z - at!.z))} blocks off`;
+    const h = world.self.healthKnown === false ? undefined : world.self.health;
+    return h !== undefined && h < MEND_FIRST_HEALTH ? `health ${h.toFixed(1)} (under ${MEND_FIRST_HEALTH})` : undefined;
+  };
   /** Track XP2: the plan logged once a goal and a plan line (a trip asks a few times: the estimate, the part decided). */
   let mendLogged = '';
   /**
@@ -1845,7 +1903,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // (from the height the flight will fly at over the goal: the flight's worn limit there and the spiral after a
     // hold, from the height it reaches the goal at: the calibration)
     const flyY = from ? Math.max(cruiseY ?? from.y, from.y) : 0;
-    const cover = from ? coverOf(readKit(inv, memory()), hdist(from, target), target.hold === true, { over: cruiseOver(flyY, target.top, target.top), arrive: plannedArrival({ ...from, y: flyY }, target, flyY, skyTop, d.settings) }) : undefined;
+    const cover = from ? coverOf(readKit(inv, memory()), hdist(from, target), target.hold === true, { ...shapeAt(flyY, target.top, target), arrive: plannedArrival({ ...from, y: flyY }, target, flyY, skyTop, d.settings) }) : undefined;
     if (from && cover && !cover.ok) {
       noCover(cover, hdist(from, target), label, '; landing here first');
       old.land('stopped');
@@ -2063,9 +2121,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * A takeoff that came straight down (the Realm, 2026-11-09: a rocket that fired nothing at tick 8 and the flight over 15
    * ticks later where it began; the whole trip then went on foot): flown once more from where the body stands.
    */
+  // (Track FR8, Realm round 12 F4: not a part of a trip: a 60-block part came down 1 block from its start, was flown again
+  // from there and came down there again; the walk after it, re-checked, does not ask near a takeoff that came down: watched)
   const retryShort = async (r: FlyOutcome, at: Vec3 | undefined, g: Vec3, label: string, half: number, own = false): Promise<FlyOutcome> => {
     const here = position();
-    if (r.reason !== 'landed_off' || !at || !here) return r;
+    if (r.reason !== 'landed_off' || !at || !here || r.target.onward === true) return r;
     const came = hdist(at, here);
     if (came > SHORT_FLIGHT || hdist(here, { x: g.x + 0.5, z: g.z + 0.5 }) <= 2 * SHORT_FLIGHT) return r;
     const again = await autoFly(g, label, half, { site: false, quiet: true, ...(own ? { own } : {}) });
@@ -3173,7 +3233,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       // (Track FR5: unless a part of it worth a flight is covered: flown to a stop on the way, the rest walked, by the
       // automatic flight's way with `!fly`'s own rule below: coverShort)
       const cover = coverOf(k, distance);
-      const partly = !cover.ok && !t.player && dim() === OVERWORLD && tripPart(k.elytraLeft, cover.limit, distance, k.elytraUnbreaking ?? 0, d.settings.get('flyMin') + 1) !== undefined;
+      const partly = !cover.ok && !t.player && dim() === OVERWORLD && tripPart(k.elytraLeft, cover.limit, distance, k.elytraUnbreaking ?? 0, Math.max(d.settings.get('flyMin') + 1, partLeast(tripWalkS, tripFlyS))) !== undefined; // (Track FR8: a part worth a flight)
       // (Track XP2: or mending the elytra first at a source near here beats walking it: the same way, coverShort mends first)
       const mendable = !cover.ok && !partly && !t.player && dim() === OVERWORLD && mendWins(distance, wholeAsk(from, t.goal, k, distance, cover.need));
       if (!cover.ok && !partly && !mendable) {
@@ -3196,7 +3256,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         // refuses (the Realm, round 11: one 1 265-block cruise refused five times, the trip gave up where it landed)
         const here = position();
         const covers = !here || coverOf(readKit(inv, memory()), hdist(here, goalTarget), top === undefined).ok;
-        if (!stood && covers && caveOn() && prov && (top === undefined || top >= t.goal.y)) {
+        // Track FR8 (Realm round 12, W12): and only for a rest farther than CORRIDOR_MIN, the corridor trip's own floor
+        // (corridorWanted): a `!fly home` landed 12 blocks from home under its roof and planned a 69-block corridor for 4 s
+        // (`partial: search limit hit (4000 ms)`, then 2.5 s more from its end: the cache's cells count every block with a
+        // box as solid, a closed door too (world/cache/classes.ts cellClassOf), so the ground search finds no way in through
+        // one and sweeps its whole ellipse) before the navigator walked it (52 blocks); a rest that near is
+        // the navigator's walk
+        const far = !here || hdist(here, goalTarget) > CORRIDOR_MIN;
+        if (!stood && covers && far && caveOn() && prov && (top === undefined || top >= t.goal.y)) {
           tripRuns.stage('following a corridor');
           const r = await runCorridorTrip(corridorWiring(), prov, t.goal, t.label, tripStyle());
           if (!noCorridorAtAll(r)) {

@@ -209,3 +209,25 @@ trips with no box"; [../dev/flight-routes.md](../dev/flight-routes.md) (the corr
 27. **The part's landing is a step of the trip**: no end line while it walks on; a stop in the walk names the walk.
 28. **The uses said are not low**: the flight's seconds with 15 % (`priceUses`), the measured flights 2 under to 5
     over on the Realm. The takeoff's ask is unchanged and over every measured flight, so the part is the same.
+
+## Addendum: Track FR8 (2026-12-09), the part keeps its way down; no hops
+
+On the Realm a 636-block part planned with a flat 30 uses kept came down worn 227 blocks short of its stop: 203 over
+the ground there the brain's worn limit asked 68 (its lowest ground a cave floor read from a column whose higher
+subchunks were never received). The walk after another part re-checked and flew hops of 183, 60, 60 and 94 blocks; one
+came down 1 block from its start and was flown again from there. Rules: [../dev/flight-kit.md](../dev/flight-kit.md)
+"Part of a trip the elytra does not cover" (points 1, 4, 5 and 6).
+
+29. **The part keeps its way down.** The uses a part may spend are those over the worn limit less what the brain's limit
+    asks as it comes in to the stop: the way down from the planned cruise over the lowest ground within 32 blocks of the
+    stop, with that ground's relief (the brain's own reading). A stop that asks more than the uses over the limit is
+    no part.
+30. **A partly received column is no ground.** A live column with subchunks not received above its highest solid is
+    the cache's top, or unknown, never the deepest solid received.
+31. **A part is worth a flight**: 200 blocks or more and 30 s saved on walking it, the takeoff and landing counted.
+    A part that comes down off its stop is not flown again from there.
+32. **A part's end for wear is a step**: the worn landing or the cover refusal of a leg is no job's failure.
+33. **The part is said once**: a takeoff from a site says `part of` the trip; the flight's own line names the blocks.
+34. **A near rest is the navigator's walk**: no corridor plan for a rest within `CORRIDOR_MIN` (96) blocks.
+
+Measured: unit skills/fly-fr8.test.ts (fails on the base source); the e2e in the track's commit.

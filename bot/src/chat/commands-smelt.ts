@@ -120,6 +120,8 @@ export interface SmeltControl {
    * undefined: no such furnace known).
    */
   readyIn?(at: Vec3): number | undefined;
+  /** Track FR8 (W10): what that furnace smelts (the input left in it: its output's experience), or undefined. */
+  leftOutput?(at: Vec3): { item: string; n: number } | undefined;
 }
 
 const controls = new WeakMap<object, SmeltControl>();
@@ -209,7 +211,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
   /** the last smelt process (an interrupted one left its input in a furnace). */
   let lastSmelt: SmeltProcess | undefined;
   /** Track RF12 (W3): the furnace an inline smelt with `leave` filled and went from, and when its output is all smelted (ms). */
-  let leftIn: { at: Vec3; readyAt: number } | undefined;
+  let leftIn: { at: Vec3; readyAt: number; item?: string; n?: number } | undefined;
   const same = (a: Vec3, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
   const control: SmeltControl = {
     furnaces,
@@ -221,6 +223,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     },
     held: () => (lastSmelt && !lastSmelt.job.over ? lastSmelt.job.heldAt : undefined) ?? leftIn?.at,
     readyIn: (at) => (leftIn && same(leftIn.at, at) ? Math.max(0, leftIn.readyAt - Date.now()) : undefined),
+    leftOutput: (at) => (leftIn?.item !== undefined && leftIn.n !== undefined && same(leftIn.at, at) ? { item: leftIn.item, n: leftIn.n } : undefined),
     collect: (at) => {
       if (leftIn && same(leftIn.at, at)) leftIn = undefined; // (Track RF12: its output is taken now)
       // limit 0: nothing more goes in (the job plans the next smelt itself); what is in it is waited out and taken
@@ -233,7 +236,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       await job.run(deps(0), cancelled);
       const r = job.result();
       // Track RF12 (W3): a furnace filled and gone from is the bot's own output (held); a collect there takes it
-      if (r.reason === 'left' && r.cook?.furnace) leftIn = { at: { ...r.cook.furnace }, readyAt: Date.now() + (r.cook.readyTicks ?? 0) * 50 };
+      if (r.reason === 'left' && r.cook?.furnace) leftIn = { at: { ...r.cook.furnace }, readyAt: Date.now() + (r.cook.readyTicks ?? 0) * 50, ...(r.cook.input ? { item: r.cook.input.name, n: r.cook.input.count } : {}) };
       else if (o.at && leftIn && same(leftIn.at, o.at) && !cancelled()) leftIn = undefined;
       return r;
     },

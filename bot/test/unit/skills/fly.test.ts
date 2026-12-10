@@ -1099,7 +1099,7 @@ describe('fly: mending the elytra first when that beats flying part of the way (
     return r;
   };
   const flyCmd = (r: ReturnType<typeof comeRig>, out: string[]) => r.cmds.get('fly')!.run({ args: ['0', String(FEET), '3000'], sender: { kind: 'console' }, reply: (m: string) => out.push(m), line: {} });
-  const MEND_LINE = /^mending the elytra first \(about 2 min of fishing for 160 uses\), then flying the 3000 blocks: about 4 min against \d+ min flying 1714 and walking the rest$/;
+  const MEND_LINE = /^mending the elytra first \(about 2 min of fishing for 160 uses\), then flying the 3000 blocks: about 4 min against \d+ min flying \d+ and walking the rest$/; // (Track FR8: the part is priced with its stop's way down)
 
   it('!fly 3000 blocks on 150 uses, a mend near that beats the part by minutes: mended first (said up front), then flown whole (it flew 1714 and walked the rest)', async () => {
     const stock = mendStock(120);

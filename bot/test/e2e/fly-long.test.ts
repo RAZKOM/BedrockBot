@@ -10,7 +10,9 @@
 //   rest      Track FR7: the `!fly` part with flyCave on and the coarse layer over a fresh world cache (the corridor's
 //             provider; the goal's ground not loaded): the rest is walked to the goal (no corridor, no `fly: done` at the
 //             landing), and `!stop` in that walk names it and ends the trip
-// FR1=1 runs it (with BDS_E2E=1, FLY_ROCKETS=crafted); FR1_ONLY=measure|short|out|craft|part|rest one case; FR1_OUT=<file> the
+//   fr8       Track FR8: the `!fly` part (its cruise high over the flat ground): it reaches its stop (no worn landing), the
+//             walk after it flies no hop (`partLeast`), and `!stop` in that walk says no failure (`goto: failed`, `job fly failed`)
+// FR1=1 runs it (with BDS_E2E=1, FLY_ROCKETS=crafted); FR1_ONLY=measure|short|out|craft|part|rest|fr8 one case; FR1_OUT=<file> the
 // lines; FR1_BEFORE=1 records only (the base source: no assertions on what the track changed).
 // Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts: 19210 / bds-fly2 here), FLY_AREA, FLY_VERBOSE=1.
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -290,6 +292,48 @@ describe.skipIf(!RUN)('@bds fly: long trips on crafted rockets with no box (Trac
       rmSync(dir, { recursive: true, force: true });
       await b.command('!stop');
       await sleep(2000);
+    }
+  }, 600_000);
+
+  // Track FR8 (decision 0097 addendum, points 29 to 34): the part reaches its stop, the walk flies no hop, a stop says no failure
+  it.skipIf(ONLY !== undefined && ONLY !== 'fr8')(`64 crafted rockets, an elytra with ${PART_USES} uses: !fly 3000 blocks reaches its stop, walks with no hop, !stop with no failure`, async () => {
+    const b = bot!;
+    await kit(b, 64, 0, PART_USES);
+    const goal = { x: area.x - 80, y: F, z: area.z + 3000 };
+    const logFrom = b.logs.length;
+    const r = await trip(b, `!fly ${goal.x} ${goal.y} ${goal.z}`, goal, 420_000, true);
+    const part = Number(/^flying (\d+) of the/.exec(r.first)?.[1] ?? NaN);
+    const p0 = b.task.position()!;
+    const down = hdist(p0, home);
+    // the first flight's landing: how far from the stop it aimed at (`flight: landed at ..., D from the centre`; `ended (elytra_worn)` short)
+    const aim = Number(/landed at [^,]+, (-?[\d.]+) from the centre/.exec(r.ended)?.[1] ?? NaN);
+    // the walk for 40 s: glides counted (a hop) and how far it went
+    let hops = 0;
+    for (let i = 0; i < 80; i++) {
+      const g = await b.truth.glide(b.name).catch(() => undefined);
+      if (g?.isGliding) hops++;
+      await sleep(500);
+    }
+    const p1 = b.task.position()!;
+    const sayFrom = b.said.length;
+    await b.command('!stop');
+    const stopLine = await b.reply((x) => x.startsWith('stopped'), sayFrom, 10_000).catch(() => 'none');
+    await sleep(4000);
+    const logs = b.logs.slice(logFrom);
+    const failed = [...b.said.slice(sayFrom), ...logs].filter((l) => /goto: failed|job fly failed|note job fly/.test(l));
+    const worn = logs.filter((l) => /elytra_worn|the elytra is worn/.test(l));
+    note(`fr8: first "${r.first}"; part ${part}; came down ${down.toFixed(0)} from the start (the first landing ${aim} from its stop's centre), ${r.left.toFixed(0)} from the goal in ${r.s.toFixed(0)} s; cruise y ${r.cruise}, top ${r.top}; elytra uses ${r.elytraUses} (left ${kitOf(b).elytraLeft}); walking ${r.walking}; walked ${hdist(p0, p1).toFixed(0)} in 40 s with ${hops} gliding samples; worn ${worn.length}; stop "${stopLine}"; failure lines ${failed.length} ${failed.slice(0, 2).join(' | ')}; said ${r.said.join(' | ')}`);
+    if (!BEFORE) {
+      expect(r.first).toMatch(/^flying \d+ of the \d+ blocks to .+ and walking the rest/);
+      expect(r.glided).toBe(true);
+      expect(r.walking).toBe(true);
+      expect(worn).toEqual([]);
+      expect(aim).toBeLessThan(16); // at its stop (the landing search round it), not short of it
+      expect(down).toBeGreaterThan(part - 64);
+      expect(hops).toBe(0);
+      expect(hdist(p0, p1)).toBeGreaterThan(40);
+      expect(stopLine).toMatch(/^stopped \(was .*walking/);
+      expect(failed).toEqual([]);
     }
   }, 600_000);
 });

@@ -827,11 +827,13 @@ from the chests at home 9 s, the furnace's setup 15 s) and what it holds (`cap`)
 | cooking raw food (a typed `!mend` only) | 2.1 | 15 s | |
 | a smelt of cobblestone | 0.6 | 15 s | under the idle worth (1 a minute): never idle |
 | the ore near | `ORE_XP` x 0.86 x 6 (coal 5.2, lapis or quartz 18, diamond 26) | the walk to the nearest | risky (`mendTrips`) |
-| fishing | `XP_FISH`: 2.8 points a catch reach the piece, a catch every 27 s plain, 22, 17, 12 s at Lure I, II, III (6.2 to 14) | the walk to the bank, 12 s, a rod from home 9 s | water within 24 of home; to 64 risky |
+| fishing | `XP_FISH`: 2.8 points a catch reach the piece, a catch every 27 s plain, 21, 15, 9 s at Lure I, II, III (6.2 to 18.7; Lure III measured 16 to 21 points a minute: the chore n48, the Realm's chore and a trip's mend, Track FR8) | the walk to the bank, 12 s, a rod from home 9 s | water within 24 of home; to 64 risky |
 | the night's fights at home | 2.25 (`nightPpm`) | the seconds to dusk | passive: no step, the bot idles |
 
-The bot's own furnace output is not an offer: it is always taken first (it is free and waiting). The owner's furnaces
-are never the chore's.
+The bot's own furnace output is not an offer of the chore: it is always taken first (it is free and waiting). A
+trip's mend prices it as an offer of its own (Track FR8): the furnace the smelting chore left filled, its input's
+`SMELT_XP`, ready or due, `smeltSetupS` + its wait + `collectS` (5 s) (docs/dev/flight-kit.md "Mending first"). The
+owner's furnaces are never the chore's.
 
 **The price** (`priceOffer`): `seconds = setupS + points / ppm x 60` for the points wanted (or all the offer holds),
 and the rate over that time. **The choice** (`chooseOffer`): the fastest rate wins. Idle, nothing under `XP_WORTH_PPM`

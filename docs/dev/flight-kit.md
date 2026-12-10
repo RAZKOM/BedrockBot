@@ -677,6 +677,17 @@ The rule (`wear.ts tripPart`, `commands-fly.ts coverShort`):
 1. **The part** is the longest flight the uses over the worn limit cover by the first ask, counted with a hold over the
    stop (`tripUses(part, { hold: true })`: the stop is a point nobody chose and its ground is seldom loaded at the
    takeoff). A bare elytra with 100 uses flies 742 blocks of a long trip, 150 uses 1 714, a new one 7 249.
+   **The way down at the stop is kept** (Track FR8, `tripPart`'s `keep`): the brain's worn limit rises with the height
+   of the way down over the lowest ground within 32 blocks and with the ground's relief there (`wornLimitAt`), so the
+   part keeps `cruiseKeep(over, share, relief)` for the stop, the height from the cruise `FlyProcess` plans to the
+   lowest ground round the stop (`groundRound`, `stopShape`: the brain's own reading, an unknown column raising the
+   highest by `UNKNOWN_SLACK`). The estimate is refined with the stop it gives (three rounds, the largest keep), and
+   every held ask (`autoFlyFrom`, `wholeAsk`, the takeover, the preparation) counts the relief too. On the Realm a
+   636-block part was planned with a flat 30 kept; 203 over the ground the way down asked 68 and the flight came down
+   worn at 83 uses, 227 blocks short of its stop. A part whose stop asks more than the uses over the limit is no part
+   (the walk). A live column whose higher subchunks were not received is no ground to count from (`liveColumn`:
+   unknown, or the cache's top, never the deepest solid received), so the brain's lowest ground is not a cave floor
+   nobody sees.
 2. **The stop** is the point that far along the straight way to the goal, at its ground's height where the model or the
    world cache knows it (else the start's height: the flight holds over it until its ground loads). The flight to it is
    decided as any automatic flight is (`autoFlyFrom` with `part`): the takeoff or a takeoff site, the landing search
@@ -686,9 +697,14 @@ The rule (`wear.ts tripPart`, `commands-fly.ts coverShort`):
 3. **Never in the air on the hope**: the part is a whole flight of its own, so the preparation's ask with the elytra on
    the back, the brain's worn limit and the worn dive guard it as they guard every flight; the flights the takeoff
    allows are flown to their landings with no worn landing (fly-wear.test.ts "(a) the invariant").
-4. **No part under `flyMin`** (the trip is walked and the refusal said as before). After a worn landing the elytra is at
-   its limit for the height it was at, and no part of `flyMin` or more is left (the guard for every level and height:
-   fly-fr5.test.ts), so the walk's re-checks cannot start a string of hops.
+4. **No part under `partLeast`** (the trip is walked and the refusal said as before): `PART_LEAST` (200) blocks or
+   more, and longer still until the flight (`flySeconds`, its takeoff and landing counted) saves `PART_SAVE_S` (30 s)
+   on walking it (`walkSeconds`): 202 blocks with the upkeep's prices; never under `flyMin`. After a worn landing the
+   elytra is at its limit for the height it was at, and no part of that length is left (the guard for every level and
+   height: fly-fr5.test.ts), so the walk's re-checks cannot start a string of hops (the Realm, before: hops of 183, 60,
+   60 and 94 blocks in 50 s, 8 to 11 uses each). A part that comes down off its stop is not flown again from where it
+   came down (`retryShort` skips a target with `onward`): one came down 1 block from its start, flew again from there
+   and came down there again.
 5. **After the landing** the trip's walk goes on to the goal, watched as every walk after a flight is: where the elytra
    still covers a part worth a flight from there (the takeoff asks at 1.2 uses a second, the flights wear 0.9 to 1.03),
    the re-check flies it. For `!fly` too (Track FR7): with `flyCave` on and a goal whose ground is not loaded, the rest
@@ -696,7 +712,15 @@ The rule (`wear.ts tripPart`, `commands-fly.ts coverShort`):
    refuses: on the Realm one 1 265-block cruise was refused five times and the trip gave up where it had landed). The
    part's landing is a step of the trip (`FlyTarget.onward`: no `fly: done` while it walks on), and `!stop` in the walk
    says `stopped (was the trip to ... (walking the rest))` and ends the trip, as after an out-of-rockets landing.
-6. The trip home after a respawn (`walkMax`) flies no part that leaves more than `walkMax` to walk: `cannot fly: the
+   A part that comes down for the elytra's wear (the worn landing, `elytra_worn`, or the ask with the elytra on the back
+   refusing it) is a step of the trip as well (Track FR8, `flyResult`: no `job fly failed` note, no `goto: failed:
+   elytra worn` after a stop in the walk). The rest is walked by the navigator where it is within `CORRIDOR_MIN` (96)
+   blocks of the body: a corridor plan for a near goal under a roof searched the cache's cells (a closed door is solid
+   there) for its whole 4 s budget before the navigator walked the 52 blocks.
+6. **Said once.** A part that takes off from a site says `walking N blocks to take off from x y z, then flying part of
+   the D blocks to <goal> and walking the rest` and the flight's own line names the part it decided (`partSiteLine`;
+   the estimate's blocks were said first, then the part flown).
+7. The trip home after a respawn (`walkMax`) flies no part that leaves more than `walkMax` to walk: `cannot fly: the
    elytra covers about 742 blocks of the way, and the rest is 2258 blocks of walk`. A `!fly` to a player is not flown
    in part (the player moves).
 
@@ -726,21 +750,27 @@ mend is weighed against the walk alone. The plan is logged once a goal (`fly: th
 (`against N min walking` when no part flies). The rules:
 
 1. **Who may mend first.** A trip's own start only: `!goto` (pve.walk at a trip's start, not a walk nested in one) and
-   `!fly` (`viaAuto` with `mend`). The trips home (after a respawn: it may be in danger; at dawn, after a fight) and
-   `!come` never mend first. `autoMend` off, `autoFly` off, no elytra, an elytra with no Mending, a carried spare that
+   `!fly` (`viaAuto` with `mend`), a typed `!fly home` too. The trips home the bot makes by itself (after a respawn: it
+   may be in danger; at dawn, after a fight) and `!come` never mend first, and no trip mends first in danger (Track
+   FR8, `mendDanger`): a fight on, a hostile within `MEND_FIRST_MOBS` (16) blocks or the health under
+   `MEND_FIRST_HEALTH` (10); the part or the walk is decided as without a mend. `autoMend` off, `autoFly` off, no elytra, an elytra with no Mending, a carried spare that
    covers the trip (Track K4) or the rockets at hand short of the whole trip (`!goto`'s own rule) leave the choice as
    Track FR5 made it.
 2. **Near the start.** The sources are those that pay within `XP_TRIP_NEAR` (64) blocks of the body: the bot's own
    furnace, the home's stock when home is that near, the ore near, water to fish in (searched round the body when it
    is far from home, a risky offer then: `mendTrips`). A trip far from home with no water near walks or flies in part
-   as before.
+   as before. The bot's own furnace output is an offer of its own (Track FR8, `MendSourceState.output`): what the
+   smelting chore left in a furnace it knows the experience of (`SMELT_XP` of the input it left, `SmeltControl.leftOutput`),
+   ready or due within the trip's mend, priced with its wait (`smeltSetupS` + the seconds until smelted + `collectS`;
+   before, a trip's mend weighed the chore's sources only, and 32 raw iron's 22 points on one take were no offer).
 3. **One trip.** The mend runs as a step of the trip (`TripMendProcess`, a user process, through the readiness stock's
    `mendFor`): it owns the body as the trip does (RF11 `own`), survival pre-empts it and it runs again to the same
    uses, and the trip's stop (`!stop`, `!fly stop`) ends it and the trip: no flight, no walk after it (FR6's
    `tripRuns`, the stage `mending the elytra first`). The job stops at the uses the trip needs (`until`), not at full.
    The need is the whole flight's ask (`wholeAsk`: the goal held over where its ground is not loaded, the cruise
    `FlyProcess` plans), not the first ask's: on bds-farm a mend to the first ask (176 uses for 3 000 blocks) stopped
-   short of the takeoff's ask (203), and the trip flew a part and walked.
+   short of the takeoff's ask (203), and the trip flew a part and walked. A trip the first ask covers and the whole
+   flight's ask does not is weighed too (Track FR8: 225 uses for 3 000 blocks, 176 against 210, flew a part unweighed).
    A mend that ends short of them (the source ran dry, its time bound) leaves the flight to its own asks: the takeoff
    asks the elytra again, and a trip it still does not cover is flown in part or walked as before.
 4. **`!fly`** with a trip the elytra does not cover goes ahead (no `(walk: !goto)` refusal) when mending first wins on
@@ -750,7 +780,7 @@ Files: `tasks/xp-plan.ts` (`tripPlan`, `tripMendLine`, `XP_TRIP_NEAR`, `nearOffe
 (`XpOffer.walk` by source, `MendPlan.near`, `TripMendProcess`), `tasks/process/readiness.ts` (`TripMend`,
 `TripStock.tripMend` / `mendFor`), `chat/commands-mend.ts` (`tripMend`, `mendFor`), `chat/commands-fly.ts`
 (`coverShort`, `mendFirst`, `mendWins`, `mendThenFly`), `chat/trip-stop.ts` (`inside`). Tests: unit xp2.test.ts,
-fly.test.ts "Track XP2"; e2e xp-sources.test.ts `XP_PROBE=trip` (bds-farm).
+fly.test.ts "Track XP2", fr8.test.ts, skills/fly-fr8.test.ts; e2e xp-sources.test.ts `XP_PROBE=trip` (bds-farm).
 
 ### Unbreaking at the takeoff
 

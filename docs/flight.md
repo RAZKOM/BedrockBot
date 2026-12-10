@@ -325,7 +325,8 @@ path only when a simulation of the whole flight comes out clean; otherwise it do
 
 The bot reads the server's count of the elytra's uses. A trip the elytra does not cover whole is flown as far as the
 elytra covers: the bot lands on safe ground on the way and walks the rest. It keeps 30 uses for the landing
-(`toolWearLimit` 10 + 20), 44 with Mending (that one is set aside to be mended). A new elytra flies about 7 200 blocks;
+(`toolWearLimit` 10 + 20), 44 with Mending (that one is set aside to be mended), and more for a part whose stop is
+high over its ground (the way down from the cruise wears it too). A new elytra flies about 7 200 blocks;
 Unbreaking I about 13 600, II about 22 400, III about 29 400.
 
 - `flying 1714 of the 3000 blocks to rc2 and walking the rest (1286 blocks; the elytra has 150 uses left, 30 kept for
@@ -336,7 +337,8 @@ Unbreaking I about 13 600, II about 22 400, III about 29 400.
 - With a Mending elytra and a source of experience near (`autoMend` on), mending it first and flying the whole way may
   be faster: `mending the elytra first (about 4 min of fishing for 96 uses), then flying the 3000 blocks: about 6 min
   against 9 min flying 1147 and walking the rest` (docs/survival.md "Mending"). `!stop` during the mend ends the trip.
-- When the part is too short to be worth a flight (under `flyMin`):
+- When the part is too short to be worth a flight (under about 200 blocks, or saving less than half a minute on walking
+  it):
   `walking to home (400 blocks), not flying: the elytra has 58 uses left (30 kept for the landing) and the trip of 400
   blocks needs about 43` (`!goto`, `!come`); `!fly` says `fly: the elytra has ...: not flying (walk: !goto)`. A trip no
   elytra covers says `more than a new elytra has (432; one flies about 7242 blocks)`. It adds what would help: a spare
@@ -620,7 +622,7 @@ On a flat test server (BDS 1.26.60), before (`autoRepair` off) and after:
   why (`upkeep: the elytra was not renewed: ...`) and the job goes on without.
 - The chore and the upkeep never travel for a renewal: from away they wait for the bot to be at home. A worn elytra is
   not renewed before a long trip out that it does not cover; the trip flies what it covers and walks the rest, or is
-  walked when that part is under `flyMin` ("How far an elytra flies"), and
+  walked when that part is too short to be worth a flight ("How far an elytra flies"), and
   `!repair` from anywhere renews it.
 
 ## Settings
