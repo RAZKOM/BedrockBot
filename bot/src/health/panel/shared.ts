@@ -89,6 +89,8 @@ export const DESIGNS_TOPIC = 'designs';
 export const DESIGNS_PATH = '/api/designs';
 /** ?name=<design>[&rev=<n>] or ?preset=<name>: one version (or a preset) for the 3D view. */
 export const DESIGN_VIEW_PATH = '/api/designs/view';
+/** Track DG6: a design version's bill now (the screen asks it again when the stock changes). */
+export const DESIGN_BILL_PATH = '/api/designs/bill';
 /** decision 0061 addendum 2: GET <prefix><key>.png, a view's texture atlas (its key from the view's `tex`), kept as immutable. */
 export const DESIGN_ATLAS_PREFIX = '/api/designs/atlas/';
 /** The Designs screen's "game textures" switch, per device (localStorage; off unless set to 1). */
@@ -195,4 +197,4 @@ export type { PanelAway } from './away.ts';
 export type { Note } from './notes.ts';
 export type { AskView } from '../../tasks/ask.ts';
 export type { Timeline, TimelineGroup, TimelineLine } from '../../events/timeline.ts';
-export type { DesignsSummary, DesignRow, PresetRow, DesignView, ViewKind } from './designs.ts';
+export type { DesignsSummary, DesignRow, PresetRow, DesignView, ViewKind, DesignBillView, BillRowView } from './designs.ts';

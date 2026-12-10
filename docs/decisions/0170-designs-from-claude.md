@@ -212,3 +212,50 @@ the bridge segment's blocks. One model chosen by the size of the words: the job 
 size is not a measure of the task. Sonnet for `draw`: its three drawings passed the checks in one round each at a
 sixth of Fable's cost, but the checks do not judge how a building looks, and the owner wants the better drawing. A design bigger than the presets (the next track) may change this: measure
 again then.
+
+## Addendum 4 (2026-12-10): a bill a person can read, swapping block kinds, and a design build that fetches (Track DG6)
+
+The owner, after `!design` drew a pagoda, read `13x25x13 at 720 100 -275, 1448 blocks + 123 of site work, 41 cells
+dug; has 0 of 20 kinds; from home 437 cobblestone, ...; to get 248 cobbled_deepslate_stairs; ...` and asked what it
+meant: what is missing, and could it use other kinds it has stored. Then: the chat should say little, the web UI the
+rest. And a real fault: `!build design cherry_blossom_pagoda_keep` dug its site, then its site part was refused (`add
+fetch to get, craft and smelt them first`) though the materials were at home, and the refusal was said at the verbose
+level, so the bot stood idle with no line the owner saw. Rules for the owner: [../build.md](../build.md) "The bill and
+swapping block kinds"; the screen: [../panel.md](../panel.md) "Designs"; how it works: [../dev/design.md](../dev/design.md)
+"The reply, the bill and swaps".
+
+1. **Two short lines in the chat, the rest in the panel.** A design's reply is its name and what it is (or what
+   changed, or what was swapped), then the size in words, the one materials fact that matters (`all materials at
+   home`, `missing 248 cobbled deepslate stairs (I can get them)`), the cost and `details and materials in the panel
+   (Designs)`, with the build command and a change's way back while the line holds them. For the pagoda: `13 wide, 25
+   tall, 13 deep: 1 448 blocks + 123 for the ground work; missing 248 cobbled deepslate stairs (I can get them); this
+   design cost $2.16 by Fable 5.2; details and materials in the panel (Designs)` (203 bytes; its build command, 52
+   more, no longer fits once the cost names the model, addendum 3; a shorter name keeps it). A count is said with its
+   noun's plural where the noun counts one by one (`11 cobblestone slabs`, `5 glass panes`), as it is for a stuff or
+   a plural name (`8 cobblestone`, `72 oak stairs`). `!design bill <name>` stays for a player without the panel: the missing kinds first, each with how
+   it is got, then how many kinds are at home or carried.
+2. **One bill.** The builder's own `billOf` over the cells left to build is the only count: `!build materials design`,
+   `!design bill`, the reply's fact and the panel's table read the same rows (need, carried, at home, missing, how).
+   The minutes are given only where the pace is known (mining stone-like blocks, smelting); a total with a kind of
+   unknown pace has none rather than a guess.
+3. **A swap is a version, with no call.** `!design swap <name> <block> with <block> [only structure|site]` and
+   `!design swap <name> stored` rewrite the current version's answer (a material's full block takes its building
+   shapes with it; a shape swaps that kind; the states the new kind has are kept), place it at the kept site and run
+   every check before it is saved as the next version; `!design use` goes back. `stored` takes, for each missing kind,
+   the stored kind of the same shape that holds the count, closest in name; a full block only for one sharing a word of
+   its name (a lantern is no swap for cobblestone).
+4. **A design build fetches by itself.** `!build design` and `!build preset` always carry `fetch`: the owner asked for
+   the build, and the build getting what it needs from home (and making or gathering the rest) is what it means. A
+   refusal of a build (`BUILD_REFUSED`: quiet, a reply) is said where the player sees it, also when the part was
+   dispatched by the chain, its whole text kept for the panel's build card.
+
+Rejected: a longer chat reply with the whole bill (the owner reads the panel); a swap through a model call (a kind for a
+kind is a rule, and a call costs money and a minute); swapping a full block for any stored full block (by
+count alone cobblestone would go for lanterns); a `fetch` the owner must remember (the fault above).
+
+Measured (2026-12-10, a test server, bds-build): a house designed with every kind given, then the oak stairs taken
+away and 100 spruce stairs stored instead: `!design bill` said `missing 72 oak stairs (craft from 108 oak planks), 8
+cobblestone (I would mine them: under a minute)`; `!design swap <name> stored` made version 2 with 72 spruce stairs
+for the oak ones in 1 s, no call (no stored kind holds the cobblestone, said); `!build design` with no `fetch` got the
+cobblestone and built it (68 dug, 255 blocks and the site work, 181 s with a resume for 2 skipped cells), 261 of 261
+cells read back as designed.

@@ -9,6 +9,14 @@
 //                                         a bridge between two points from copies of a span segment (decision 0170
 //                                         addendum 2): drawn by the bot with no call; words beyond its supports (`no
 //                                         supports`, `arches`, `cobblestone pillars`) go to one call
+//   !design bill <name>                   what the current version still takes: the missing kinds first, with how the
+//                                         bot gets them, then how many are at home or carried (Track DG6; the table is
+//                                         the panel's)
+//   !design swap <name> <block> with <block> [only structure|site]
+//   !design swap <name> stored            a new version with every cell of a kind replaced (states kept where the new
+//                                         kind has them; a material's full block takes its stairs, slabs and walls
+//                                         along), or every missing kind for the closest stored kind of its shape that
+//                                         holds the count: no call, checked like any design (decision 0170 addendum 4)
 //   !design versions <name>               a design's versions and what was asked for each
 //   !design use <name> v<n>               makes a version the current one (`!build design <name>` builds it)
 //   !design list                          the saved designs
@@ -40,7 +48,7 @@ import { buildDirs, designDir, STRUCTURE_EXTENSIONS } from '../skills/build/form
 import { blockSchema, type BlockSchema } from '../skills/build/formats/java.ts';
 import { viewCardinal, type Cardinal } from '../skills/build/states.ts';
 import type { Bill } from '../skills/build/bill.ts';
-import { blockId, type Cell } from '../skills/build/types.ts';
+import { blockId, type BuildBlock, type Cell } from '../skills/build/types.ts';
 import { LINE_BYTES, REPLY_LINES, cutBytes, wrapAll } from '../skills/build/reply.ts';
 import { callDesign, modelShort, usdText, type DesignCall, type DesignRequest } from '../skills/build/design/api.ts';
 import { DESIGN_FETCH_KEY, DESIGN_VALUE_KEY, resolveDesignConfig, type DesignConfig, type DesignJob } from '../skills/build/design/config.ts';
@@ -52,9 +60,13 @@ import { readSite, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, type S
 import { addSpend, forgetDesign, freeName, listDesigns, loadDesign, monthByModel, monthSpend, spendFile } from '../skills/build/design/store.ts';
 import { placeAnswer, siteGroups, type BridgeMeta, type DesignAnswer, type DesignFile, type DesignLimits, type PlacedDesign } from '../skills/build/design/answer.ts';
 import { BRIDGE_LIMITS, bridgeAnswer, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type Segment } from '../skills/build/design/bridge.ts';
-import { answerOf, askOf, designDiff, diffText, keepFirst, listVersions, loadSite, nextRev, revOf, saveSite, saveVersion, useVersion, withoutDesign } from '../skills/build/design/versions.ts';
+import { answerOf, askOf, designDiff, diffText, keepFirst, listVersions, loadSite, needOf, nextRev, revOf, saveSite, saveVersion, useVersion, withoutDesign } from '../skills/build/design/versions.ts';
+import { billWords, countedName, countName, designBillOf, designNeed, materialsFact, num, plainName, type DesignBill } from '../skills/build/design/bom.ts'; // Track DG6
+import { blockNamed, storedOffers, swapAnswer, swapPlan, type SwapPart } from '../skills/build/design/swap.ts';
+import { designPlaces, designSite } from '../skills/build/design/answer.ts';
+import { DESIGN_LIMITS } from '../skills/build/design/answer.ts';
 
-export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | from <preset> [at <place>] [<words>] | bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] | versions <name> | use <name> v<n> | list | forget <name> | presets | cost (Claude designs a build for where you stand; !build design <name> builds it)';
+export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | from <preset> [at <place>] [<words>] | bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] | bill <name> | swap <name> <block> with <block> [only structure|site] | swap <name> stored | versions <name> | use <name> v<n> | list | forget <name> | presets | cost (Claude designs a build for where you stand; !build design <name> builds it)';
 
 /** "only what you carry", "using only the block types in your inventory": the carried counts are the limit. */
 export const CARRIED_ONLY_RE = /\b(only|just)\b[^.]*\b(inventory|carry|carrying|carried|on you|you have|you've got)\b/i;
@@ -82,6 +94,8 @@ export interface DesignHost {
   stock(): { carried: Map<string, number>; home: Map<string, number> } | undefined;
   canGet(items: readonly string[]): string[];
   bill(materials: Record<string, number>): Bill | undefined;
+  /** Track DG6: a design's bill as the builder counts it now (BuildController.designBillOf); none: no builder. */
+  designBill?(d: DesignFile): DesignBill | undefined;
   /** A structure file of this name is in a build folder (a design's name never shadows one). */
   taken(name: string): boolean;
   /** The presets a design may start from (presets.ts shippedPresets). */
@@ -94,7 +108,7 @@ export interface DesignHost {
 
 /** What a design call in flight is (the panel's progress line). */
 export interface DesignBusy {
-  kind: 'new' | 'change' | 'from' | 'bridge';
+  kind: 'new' | 'change' | 'from' | 'bridge' | 'swap';
   /** The design changed (`change`) or the preset started from (`from`). */
   name?: string;
   words: string;
@@ -141,6 +155,8 @@ interface Job {
   bridge?: BridgeMeta & { steps: number; pillars: number; rise: number; notes: string[] };
   /** A bridge drawn with no call: its outcome is ready. */
   plain?: DesignOutcome;
+  /** Track DG6: a swap: what it swapped (the reply's first line). */
+  swapped?: string;
 }
 
 const tasks = new WeakMap<object, DesignCommand>();
@@ -224,6 +240,41 @@ export class DesignCommand {
     return { line: billSummary(need, b), bill: b };
   }
 
+  /**
+   * Track DG6: a design's bill now, the builder's own (BuildController.designBillOf); without a builder (a test, a
+   * task with none), what the stock covers of its saved need.
+   */
+  designBill(d: DesignFile): DesignBill {
+    const b = this.h.designBill?.(d);
+    if (b) return b;
+    const blocks = [...designSite(d), ...designPlaces(d)];
+    const { blocksOf } = designNeed(blocks);
+    const need = needOf(d);
+    return designBillOf(need, this.h.bill(Object.fromEntries(need)) ?? stockBill(need, this.h.stock(), (items) => this.h.canGet(items)), blocksOf);
+  }
+
+  /** Track DG6: what the bot carries and has at home together, by item (the screen's offers, `swap stored`). */
+  stockAll(): Map<string, number> {
+    const st = this.h.stock();
+    const out = new Map<string, number>();
+    for (const m of [st?.carried, st?.home]) for (const [k, n] of m ?? []) if (n > 0) out.set(blockId(k), (out.get(blockId(k)) ?? 0) + n);
+    return out;
+  }
+
+  /** Track DG6: a number that changes when the stock does (the panel's bill refreshes on it). */
+  stockKey(): number {
+    let h = 2166136261;
+    for (const [k, n] of [...this.stockAll()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      for (const ch of `${k}=${n};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    }
+    return h >>> 0;
+  }
+
+  /** The palette the checks and swaps read. */
+  schema(): BlockSchema | undefined {
+    return this.h.schema ?? blockSchema();
+  }
+
   run(c: { sender: Sender; args: readonly string[]; reply: (m: string, tag?: TagLike) => void }): Promise<void> | void {
     const a = (c.args[0] ?? '').toLowerCase();
     if (c.args.length === 0) return c.reply(`usage: !design ${DESIGN_HELP}`);
@@ -235,11 +286,13 @@ export class DesignCommand {
       return;
     }
     if (a === 'versions' && c.args.length === 2) return this.versions((c.args[1] ?? '').toLowerCase(), c.reply);
+    if (a === 'bill' && c.args.length === 2) return this.billReply((c.args[1] ?? '').toLowerCase(), c.reply);
+    if (a === 'swap' && c.args.length >= 3) return this.swap(c, (c.args[1] ?? '').toLowerCase(), c.args.slice(2));
     if (a === 'use' && c.args.length === 3) return this.use((c.args[1] ?? '').toLowerCase(), c.args[2] ?? '', c.reply);
     if (a === 'change' && c.args.length >= 3) return this.change(c, (c.args[1] ?? '').toLowerCase(), c.args.slice(2).join(' ').trim());
     if (a === 'from' && c.args.length >= 2) return this.fromPreset(c, (c.args[1] ?? '').toLowerCase(), c.args.slice(2));
     if (a === 'bridge' && c.args.length >= 4) return this.bridge(c, c.args.slice(1));
-    if (['change', 'versions', 'use', 'from', 'bridge'].includes(a)) return c.reply(`usage: !design ${a} ${USAGE[a]}`);
+    if (['change', 'versions', 'use', 'from', 'bridge', 'bill', 'swap'].includes(a)) return c.reply(`usage: !design ${a} ${USAGE[a]}`);
     return this.design(c);
   }
 
@@ -378,24 +431,9 @@ export class DesignCommand {
     if (!cur) return c.reply(`design: no design ${name} (!design list)`);
     const mats = this.materials(words);
     if (typeof mats === 'string') return c.reply(mats);
-    let slice: SiteSlice;
-    let snap: SiteSnapshot | undefined;
-    let sliceRef: string | undefined;
-    const kept = loadSite(dir, name, cur.slice);
-    if (kept) {
-      slice = siteFromSnapshot(kept);
-      sliceRef = cur.slice;
-    } else {
-      // a design made before versions keeps no site: read it again round the design, its own blocks as air
-      const world = this.h.world();
-      if (!world) return c.reply('design: needs a task with a world and the builder');
-      const centre = { x: Math.floor(cur.at[0] + cur.size[0] / 2), y: cur.asked.y, z: Math.floor(cur.at[2] + cur.size[2] / 2) };
-      const facing = (['north', 'south', 'east', 'west'] as const).find((f) => f === cur.asked.facing) ?? 'south';
-      const site = this.site(centre, facing, sitePlanFor(cur.request), true, withoutDesign(world, cur));
-      if (typeof site === 'string') return c.reply(site === 'design: the site is not loaded (I must be near it)' ? `design: ${name} was made before designs kept their site, and its site is not loaded: I must be near it` : site);
-      slice = site.slice;
-      snap = site.snap;
-    }
+    const ks = this.keptSite(name, cur);
+    if (typeof ks === 'string') return c.reply(ks);
+    const { slice, snap, sliceRef } = ks;
     const presets = this.h.presets();
     const current = expandPreset(answerOf(cur, slice.origin), presets);
     const br = cur.bridge;
@@ -406,6 +444,111 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     c.reply(`designing v${nextRevOf(dir, name)} of ${name}: "${short(words)}" (about a minute or more; it comes in a later line)`);
     const walk = br ? { limits: BRIDGE_LIMITS, walk: { from: { x: br.from[0], y: br.from[1], z: br.from[2] }, to: { x: br.to[0], y: br.to[1], z: br.to[2] }, ...(br.turn ? { turn: { x: br.turn[0], y: br.turn[1], z: br.turn[2] } } : {}) } } : {};
     return this.start({ kind: 'change', name, words, slice, snap, ...(sliceRef ? { sliceRef } : {}), feet: { x: cur.asked.x, y: cur.asked.y, z: cur.asked.z }, materials: mats.text, request, carried: mats.carried, carriedOnly: mats.carriedOnly, base: cur, ...walk }, c.reply);
+  }
+
+  /** The site a design was checked against: the kept one, else (made before versions) read again round it, its own blocks as air. */
+  private keptSite(name: string, cur: DesignFile): { slice: SiteSlice; snap?: SiteSnapshot; sliceRef?: string } | string {
+    const kept = loadSite(this.h.dir!, name, cur.slice);
+    if (kept && cur.slice) return { slice: siteFromSnapshot(kept), sliceRef: cur.slice };
+    const world = this.h.world();
+    if (!world) return 'design: needs a task with a world and the builder';
+    const centre = { x: Math.floor(cur.at[0] + cur.size[0] / 2), y: cur.asked.y, z: Math.floor(cur.at[2] + cur.size[2] / 2) };
+    const facing = (['north', 'south', 'east', 'west'] as const).find((f) => f === cur.asked.facing) ?? 'south';
+    const site = this.site(centre, facing, sitePlanFor(cur.request), true, withoutDesign(world, cur));
+    if (typeof site === 'string') return site === 'design: the site is not loaded (I must be near it)' ? `design: ${name} was made before designs kept their site, and its site is not loaded: I must be near it` : site;
+    return { slice: site.slice, snap: site.snap };
+  }
+
+  /** `!design bill <name>`: brief, the missing kinds first with how they are got, then how many are at home (Track DG6). */
+  private billReply(name: string, reply: (m: string) => void): void {
+    if (!this.h.dir) return reply('design: needs the config folder (not with --no-config)');
+    const d = loadDesign(this.h.dir, name);
+    if (!d) return reply(`no design ${name} (!design list)`);
+    for (const l of fit([billWords(`${name}${revOf(d) > 1 ? ` v${revOf(d)}` : ''}`, this.designBill(d).rows)])) reply(l);
+  }
+
+  /**
+   * `!design swap <name> <block> with <block> [only structure|site]` and `!design swap <name> stored` (Track DG6,
+   * decision 0170 addendum 4): the next version with the kinds swapped in its answer (skills/build/design/swap.ts), placed
+   * and checked at its kept site like a change, saved and said like one; no call, no cost.
+   */
+  private swap(c: { reply: (m: string, tag?: TagLike) => void }, name: string, args: readonly string[]): Promise<void> | void {
+    if (!this.h.dir) return c.reply('design: needs the config folder (not with --no-config)');
+    const cur = loadDesign(this.h.dir, name);
+    if (!cur) return c.reply(`design: no design ${name} (!design list)`);
+    if (this.busy?.kind === 'change' && this.busy.name === name) return c.reply(`design ${name}: a change is being designed (wait for it, then swap)`);
+    const schema = this.schema();
+    if (!schema) return c.reply('design: swap: the block palette of this game version is not installed');
+    const words = args.map((w) => w.toLowerCase());
+    let part: SwapPart = 'all';
+    const only = words.lastIndexOf('only');
+    if (only > 0 && only === words.length - 2) {
+      const p = words[only + 1];
+      if (p !== 'structure' && p !== 'site') return c.reply(`usage: !design swap ${USAGE.swap}`);
+      part = p;
+      words.splice(only);
+    }
+    const ks = this.keptSite(name, cur);
+    if (typeof ks === 'string') return c.reply(ks);
+    const presets = this.h.presets();
+    const base = expandPreset(answerOf(cur, ks.slice.origin), presets);
+    // the kinds of the part swapped, and how many cells each has
+    const cells: BuildBlock[] = part === 'site' ? designSite(cur) : part === 'structure' ? designPlaces(cur) : [...designSite(cur), ...designPlaces(cur)];
+    const count = new Map<string, number>();
+    for (const b of cells) count.set(blockId(b.name), (count.get(blockId(b.name)) ?? 0) + 1);
+    const kinds = new Set(count.keys());
+    let map: Map<string, string>;
+    const notes: string[] = [];
+    if (words.length === 1 && words[0] === 'stored') {
+      const bill = this.designBill(cur);
+      const stock = this.stockAll();
+      const used = new Map(bill.need);
+      map = new Map();
+      for (const r of bill.rows.filter((x) => x.missing > 0)) {
+        let done = false;
+        for (const k of r.blocks.filter((b) => kinds.has(b))) {
+          const o = storedOffers(k, r.need, stock, schema, used, 1)[0];
+          if (!o || o.have < r.need) continue;
+          map.set(k, o.block);
+          used.set(o.block, (used.get(o.block) ?? 0) + r.need);
+          done = true;
+        }
+        if (!done) notes.push(`${plainName(r.item)}: no stored kind of its shape holds ${num(r.need)}`);
+      }
+      if (!map.size) return c.reply(bill.rows.some((x) => x.missing > 0) ? `design ${name}: no stored kind holds what is missing (${notes.slice(0, 3).join('; ')}); the panel's Designs offers other kinds` : `design ${name}: nothing is missing, nothing to swap`);
+    } else {
+      const w = words.indexOf('with');
+      if (w <= 0 || w === words.length - 1) return c.reply(`usage: !design swap ${USAGE.swap}`);
+      const plan = swapPlan(words.slice(0, w).join(' '), words.slice(w + 1).join(' '), kinds, schema);
+      if (typeof plan === 'string') return c.reply(`design ${name}: swap: ${plan}`);
+      map = plan.map;
+      for (const k of plan.kept) notes.push(`${plainName(k)} kept (no such shape of ${plainName(blockNamed(words.slice(w + 1).join(' '), schema) ?? '')})`);
+    }
+    const answer = swapAnswer(base, map, part, schema);
+    const limits = cur.bridge ? BRIDGE_LIMITS : DESIGN_LIMITS;
+    const placed = placeAnswer(answer, ks.slice.origin, presets, limits);
+    if (!placed.ok) return c.reply(`design ${name}: the swap does not place: ${placed.errors.slice(0, 3).join('; ')}`);
+    const br = cur.bridge;
+    const said = [...map].map(([f, t]) => `${countName(count.get(f) ?? 0, f)} for ${countedName(count.get(f) ?? 0, t)}`);
+    const job: Job = {
+      kind: 'swap',
+      name,
+      words: `swap ${[...map].map(([f, t]) => `${f} with ${t}`).join(', ')}${part !== 'all' ? ` (only the ${part === 'site' ? 'site work' : 'structure'})` : ''}`,
+      slice: ks.slice,
+      snap: ks.snap,
+      ...(ks.sliceRef ? { sliceRef: ks.sliceRef } : {}),
+      feet: { x: cur.asked.x, y: cur.asked.y, z: cur.asked.z },
+      materials: '',
+      request: '',
+      carried: new Map(),
+      carriedOnly: false,
+      base: cur,
+      swapped: `swapped ${said.join(', ')}${notes.length ? ` (${notes.join('; ')})` : ''}`,
+      ...(br ? { limits: BRIDGE_LIMITS, walk: { from: { x: br.from[0], y: br.from[1], z: br.from[2] }, to: { x: br.to[0], y: br.to[1], z: br.to[2] }, ...(br.turn ? { turn: { x: br.turn[0], y: br.turn[1], z: br.turn[2] } } : {}) } } : {}),
+    };
+    const result = this.checkJob(job, placed.placed);
+    if (result.errors.length) return c.reply(`design ${name}: the swap does not pass the checks, nothing saved: ${result.errors.slice(0, 3).join('; ')}`);
+    return this.finish({ ...job, plain: { kind: 'ok', answer, placed: placed.placed, result, usd: 0, estimated: false, calls: 0, model: cur.model, models: [], repairs: 0 } }, c.reply);
   }
 
   /** `!design from <preset> [at <place>] [<words>]`: a design of its own, the preset's structure copied and changed. */
@@ -666,57 +809,68 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       return say([`design: ${name} was not saved: ${e instanceof Error ? e.message : String(e)} (${cost})`], false, out.usd);
     }
     this.changed();
-    const mins = Math.max(1, Math.round((file.blocks + file.siteBlocks + file.digs.length) / DESIGN_BLOCKS_PER_MIN));
-    const work = [file.siteBlocks ? `${file.siteBlocks} of site work` : '', file.digs.length ? `${plural(file.digs.length, 'cell')} dug` : ''].filter(Boolean).join(', ');
-    const rounds = out.repairs ? ` (${out.repairs + 1} rounds)` : '';
+    // Track DG6 (the owner, 2026-12-10: the chat says little, the panel the rest): one line of what it is, one of its
+    // size in words, the one materials fact, the cost, and where the details are; the bill is the builder's own
+    const rounds = out.repairs ? ` after ${out.repairs + 1} rounds` : '';
     const from = file.preset ? ` (preset ${file.preset}${file.repeat ? ` x${file.repeat}` : ''})` : file.basedOn && !base ? ` (from the preset ${file.basedOn})` : '';
-    const bill = billSummary(out.result.need, job.carriedOnly ? undefined : this.h.bill(Object.fromEntries(out.result.need)));
-    if (job.bridge) {
+    const fact = job.carriedOnly ? 'built from what I carry' : materialsFact(this.designBill(file).rows);
+    const size = `${sizeWords(file.size)}: ${num(file.blocks)} blocks${file.siteBlocks ? ` + ${num(file.siteBlocks)} for the ground work` : ''}`;
+    const paid = out.calls ? `this design cost ${cost}${rounds}${by}` : 'no call, no cost';
+    const notes = [...(job.bridge?.notes ?? []), ...out.result.notes];
+    let first: string;
+    const extra: string[] = [];
+    if (job.swapped && base) {
+      first = `design ${name} v${rev} (from v${revOf(base)}): ${job.swapped}`;
+      extra.push(`!design use ${name} v${revOf(base)} goes back`);
+    } else if (base) {
+      first = `design ${name} v${rev} (from v${revOf(base)}): ${diffText(designDiff(base, file)) || 'no block changed'}`;
+      extra.push(`!design use ${name} v${revOf(base)} goes back`);
+    } else if (job.bridge) {
       const b = job.bridge;
-      const called = out.calls ? `one call for "${short(job.words, 60)}"` : 'no call';
       const rise = b.rise ? `, a rise of ${Math.abs(b.rise)}${b.steps ? ` by ${plural(b.steps, 'step')}` : ''}` : '';
       const sup = b.supports === 'none' ? ', no supports' : `, ${plural(b.pillars, 'pillar')}${b.supports === 'arches' ? ' with arches' : ''}`;
-      const notes = [...b.notes, ...out.result.notes];
-      say(
-        [
-          `design ${name} (a bridge of ${b.using}, ${called}): ${out.answer.about}`,
-          `${plural(b.length, 'block')} along, ${b.copies} ${b.copies === 1 ? 'copy' : 'copies'}${rise}${sup}${b.turn ? `, turning at ${b.turn[0]} ${b.turn[2]}` : ''}; ${file.blocks} blocks${work ? ` + ${work}` : ''}; ${bill}; about ${mins} min to build`,
-          `cost ${out.calls ? cost : '$0 (no call)'}${rounds}${by}; !build design ${name} builds it${notes.length ? ` (${notes.join('; ')})` : ''}`,
-        ],
-        true,
-        out.usd,
-        { name, rev },
-      );
-      return;
-    }
-    if (base) {
-      const changed = diffText(designDiff(base, file)) || 'no block changed';
-      say(
-        [
-          `design ${name} v${rev} (from v${revOf(base)}): ${out.answer.about}`,
-          `${changed}; ${file.size.join('x')} at ${file.at.join(' ')}, ${file.blocks} blocks${work ? ` + ${work}` : ''}; ${bill}; about ${mins} min to build`,
-          `cost ${cost}${rounds}${by}; !build design ${name} builds it, !design use ${name} v${revOf(base)} goes back${out.result.notes.length ? ` (${out.result.notes.join('; ')})` : ''}`,
-        ],
-        true,
-        out.usd,
-        { name, rev },
-      );
-      return;
-    }
-    say(
-      [
-        `design ${name}${from}: ${out.answer.about}`,
-        `${file.size.join('x')} at ${file.at.join(' ')}, ${file.blocks} blocks${work ? ` + ${work}` : ''}; ${bill}; about ${mins} min to build`,
-        `cost ${cost}${rounds}${by}; !build design ${name} builds it${out.result.notes.length ? ` (${out.result.notes.join('; ')})` : ''}`,
-      ],
-      true,
-      out.usd,
-      { name, rev },
-    );
+      first = `design ${name}: a bridge of ${b.using}, ${plural(b.length, 'block')} along${rise}${sup}${b.turn ? `, turning at ${b.turn[0]} ${b.turn[2]}` : ''}${out.calls ? `: ${out.answer.about}` : ''}`;
+    } else first = `design ${name}${from}: ${out.answer.about}`;
+    if (notes.length) this.h.log.info(`design: ${name} v${rev}: ${notes.join('; ')}`);
+    say([cutBytes(first, LINE_BYTES), replyLine([size, fact, paid], [DETAILS, `!build design ${name} builds it`, ...extra])], true, out.usd, { name, rev });
+    if (notes.length && this.ended) this.ended.line = `${this.ended.line} (${notes.join('; ')})`.slice(0, 600);
   }
 }
 
+/** Where the details of a design are (Track DG6: the chat says little). */
+export const DETAILS = 'details and materials in the panel (Designs)';
+
+/** `13 wide, 25 tall, 13 deep` (x, y, z). */
+export function sizeWords(size: readonly number[]): string {
+  return `${num(size[0] ?? 0)} wide, ${num(size[1] ?? 0)} tall, ${num(size[2] ?? 0)} deep`;
+}
+
+/** The parts joined by `; ` with as many of the optional ones (in order) as fit one chat line; the needed ones cut last. */
+export function replyLine(needed: readonly string[], optional: readonly string[], max = LINE_BYTES): string {
+  let line = needed.join('; ');
+  for (const o of optional) {
+    const next = `${line}; ${o}`;
+    if (Buffer.byteLength(next, 'utf8') <= max) line = next;
+  }
+  return cutBytes(line, max);
+}
+
+/** Track DG6: what the stock covers of a need when no builder counts it (a test, a task with none); the rest is got (`canGet`: the host's rule) or cannot be. */
+export function stockBill(need: ReadonlyMap<string, number>, stock: { carried: ReadonlyMap<string, number>; home: ReadonlyMap<string, number> } | undefined, canGet: (items: string[]) => readonly string[] = () => []): Bill {
+  const gets = new Set(canGet([...need.keys()]));
+  const items = [...need].map(([item, n]) => {
+    const loose = Math.min(n, stock?.carried.get(item) ?? 0);
+    const home = Math.min(n - loose, stock?.home.get(item) ?? 0);
+    const left = n - loose - home;
+    return { item, need: n, loose, boxed: 0, home, make: gets.has(item) ? left : 0, short: gets.has(item) ? 0 : left };
+  });
+  const cannot = items.filter((i) => i.short > 0).map((i) => ({ item: i.item, n: i.short, why: 'not in my stock' }));
+  return { items, bring: [], unbox: [], crafts: [], smelts: [], furnace: false, fuel: [], get: [], cannot, ok: cannot.length === 0 && items.every((i) => i.home === 0) };
+}
+
 const USAGE: Record<string, string> = {
+  bill: '<name> (what its blocks take: the missing kinds and how I get them; the table is in the panel, Designs)',
+  swap: '<name> <block> with <block> [only structure|site], or <name> stored (!design swap hut cobbled deepslate stairs with stone brick stairs)',
   bridge: '<x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] (!design bridge here to 140 70 -20 using bridge_segment)',
   change: '<name> <words> (the next version of a design: !design change oak_cottage add a chimney)',
   versions: '<name>',
@@ -727,7 +881,7 @@ const USAGE: Record<string, string> = {
 const nextRevOf = (dir: string, name: string): number => nextRev(dir, name);
 
 /** decision 0170 addendum 3: the job a call does (its model: `design.models.<job>`; a repair round's: `repair`). */
-export const JOB_OF: Readonly<Record<DesignBusy['kind'], DesignJob>> = { new: 'draw', from: 'fit', bridge: 'bridge', change: 'change' };
+export const JOB_OF: Readonly<Record<DesignBusy['kind'], DesignJob>> = { new: 'draw', from: 'fit', bridge: 'bridge', change: 'change', swap: 'change' }; // (a swap makes no call)
 
 /** `Sonnet 5.5`, `Fable 5.2, then Sonnet 5.5` (each model once, in the order the rounds asked them). */
 export function modelsText(models: readonly string[]): string {
@@ -839,6 +993,7 @@ function hostOf(d: CommandDeps, values: Readonly<Record<string, unknown>>): Desi
     stock: () => buildControllerOf(d.task)?.designStock(),
     canGet: (items) => buildControllerOf(d.task)?.canGet(items) ?? [],
     bill: (m) => buildControllerOf(d.task)?.designBill(m),
+    designBill: (file) => buildControllerOf(d.task)?.designBillOf(file), // Track DG6
     taken: (n) => shippedPresets().has(n) || dirs.filter((x) => x !== dir).some((x) => STRUCTURE_EXTENSIONS.some(([e]) => existsSync(join(x, `${n}${e}`)))),
     presets: () => shippedPresets(),
     self: () => d.world?.self.pos,

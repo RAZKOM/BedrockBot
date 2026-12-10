@@ -290,6 +290,7 @@ The builder and `!get` tag their own lines (chat/commands-build.ts `BUILD_START`
 | Line | Priority |
 |---|---|
 | `building ...` (also for a build the queue or an auto-resume started) | reply (`normal`) |
+| a build refused before it starts (`build: ...: need 75 more cobblestone ... (add fetch to get ...)`, a spec it cannot read, a design part it cannot start), also when a design's next part was dispatched (`BUILD_REFUSED`): its first line; the rest plain, the whole kept for the build card | reply (`quiet`) |
 | a build's end line: `done`, `stopped at ...` | reply (`quiet`) |
 | `stopped at ...: out of ...`, `stopped at ...: cut off from the build's stands` | alert |
 | `build: nothing fetched: cannot get ...` and its totals line, `build: fetch for ... stopped after ...` (a command that changed nothing, nothing moved, brought none), a fetch round's stop, a fetch ended by a death | alert |

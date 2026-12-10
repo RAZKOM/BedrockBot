@@ -347,9 +347,8 @@ describe('!design change, from, versions and use (the command, recorded answers)
     // the world moved on (the bot is far away: nothing loaded); the kept site still checks the change
     const lines = await run(new DesignCommand({ ...h, world: () => ({ blockAt: () => undefined }) }), ['change', 'cobble_hut', 'add', 'a', 'chimney']);
     expect(lines[0]).toBe('designing v2 of cobble_hut: "add a chimney" (about a minute or more; it comes in a later line)');
-    expect(lines[1]).toMatch(/^design cobble_hut v2 \(from v1\): a 5 x 5 cobblestone hut/);
-    expect(lines[2]).toMatch(/^2 blocks added; 5x6x5 at 98 -60 203, 75 blocks \+ 3 of site work, 3 cells dug; all 6 kinds carried; about 1 min to build$/);
-    expect(lines[3]).toMatch(/^cost \$0\.08 by Fable 5\.2; !build design cobble_hut builds it, !design use cobble_hut v1 goes back$/);
+    expect(lines[1]).toBe('design cobble_hut v2 (from v1): 2 blocks added');
+    expect(lines[2]).toBe('5 wide, 6 tall, 5 deep: 75 blocks + 3 for the ground work; missing 5 glass panes and 2 more kinds (I can get them); this design cost $0.08 by Fable 5.2; details and materials in the panel (Designs); !build design cobble_hut builds it');
     // the call: the site as it was read, the current version in the answer's schema, the words; the same system block
     const change = sent[1]!.body;
     const turn = change.messages[0]!.content as { text: string }[];
@@ -364,7 +363,7 @@ describe('!design change, from, versions and use (the command, recorded answers)
     expect([v2.rev, v2.from, v2.change, v2.request, v2.slice, v2.blocks]).toEqual([2, 1, 'add a chimney', 'a small hut', v1.slice, 75]);
     expect(loadVersion(h.dir!, 'cobble_hut', 1)!.blocks).toBe(73);
     // a third, then the versions and back to v2
-    expect((await run(c, ['change', 'cobble_hut', 'remove', 'the', 'path']))[2]).toMatch(/^3 blocks removed, 3 fewer cells dug; /);
+    expect((await run(c, ['change', 'cobble_hut', 'remove', 'the', 'path']))[1]).toMatch(/: 3 blocks removed, 3 fewer cells dug$/);
     expect(await run(c, ['versions', 'cobble_hut'])).toEqual(['cobble_hut: v1 "a small hut" (76 blocks, $0.08), v2 "add a chimney" (78 blocks, $0.08), v3 current "remove the path" (75 blocks, $0.08); !design use cobble_hut v<n> makes one current, !design change cobble_hut <words> makes the next']);
     expect(await run(c, ['use', 'cobble_hut', 'v2'])).toEqual(['design cobble_hut: v2 is the current version now ("add a chimney", 78 blocks); !build design cobble_hut builds it']);
     expect(await run(c, ['use', 'cobble_hut', '2'])).toEqual(['design cobble_hut: v2 is the current version already']);
@@ -406,8 +405,7 @@ describe('!design change, from, versions and use (the command, recorded answers)
     saveDesign(h.dir!, old);
     for (const b of designPlaces(old)) h.scene.world.set(b.pos, b.name);
     const lines = await run(c, ['change', 'cobble_hut', 'add', 'a', 'chimney']);
-    expect(lines[1]).toMatch(/^design cobble_hut v2 \(from v1\)/);
-    expect(lines[2]).toMatch(/^2 blocks added; /);
+    expect(lines[1]).toMatch(/^design cobble_hut v2 \(from v1\): 2 blocks added$/);
     const turn = sent[1]!.body.messages[0]!.content as { text: string }[];
     expect(turn[1]!.text).toContain('THE CURRENT DESIGN: version 1');
     expect(listVersions(h.dir!, 'cobble_hut').map((v) => v.rev)).toEqual([1, 2]);
@@ -465,10 +463,10 @@ describe('!design change, from, versions and use (the command, recorded answers)
     const said: string[][] = [];
     for (const s of rec.steps) said.push(await run(c, s.args));
     // the same lines as on the day but the cost (a recorded stream's usage is the day's)
-    const plain = (l: string[]) => l.map((x) => x.replace(/^cost \$[0-9.]+( by [A-Za-z0-9., ]+?(?=[;(]))?/, 'cost'));
+    const plain = (l: string[]) => l.map((x) => x.replace(/cost \$[0-9.]+( by [A-Za-z0-9., ]+?(?=[;(]))?/, 'cost'));
     expect(said.map(plain)).toEqual(rec.steps.map((s) => plain(s.lines)));
-    expect(said[1]![2]).toMatch(/^6 blocks added, 1 changed; /);
-    expect(said[2]![2]).toMatch(/^45 blocks removed, 12 fewer cells dug; /);
+    expect(said[1]![1]).toMatch(/: 6 blocks added, 1 changed$/);
+    expect(said[2]![1]).toMatch(/: 45 blocks removed, 12 fewer cells dug$/);
     const v2 = loadVersion(h.dir!, 'starter_house_porch', 2)!;
     const v3 = loadDesign(h.dir!, 'starter_house_porch')!;
     expect([v3.rev, v3.from, v3.change, v3.basedOn, v3.slice]).toEqual([3, 2, 'remove the porch', 'starter_house', v2.slice]);
@@ -487,6 +485,41 @@ describe('!design change, from, versions and use (the command, recorded answers)
     expect(over.every((b) => at.has(`${b.pos.x},${b.pos.y},${b.pos.z}`))).toBe(true);
     expect(swap.every((b) => at.has(key(b.pos)))).toBe(true);
     expect(undo.every((u) => !u.names.includes(mine.get(`${u.pos.x},${u.pos.y},${u.pos.z}`)?.name ?? 'air'))).toBe(true);
+  });
+
+  it('Track DG6: `!design swap` makes the next version with no call: a material swapped with its shapes, a missing kind for a stored one; checked; `use` goes back', async () => {
+    const sent: Sent[] = [];
+    const h = host([answerSse(HUT)], sent);
+    const c = new DesignCommand(h);
+    await run(c, ['a', 'small', 'hut']);
+    const v1 = loadDesign(h.dir!, 'cobble_hut')!;
+    expect(v1.need?.cobblestone).toBe(41);
+    // a material: every cobblestone cell (the structure and the site work) stone bricks, at the kept site, wherever the bot is
+    const far = new DesignCommand({ ...h, world: () => ({ blockAt: () => undefined }) });
+    const lines = await run(far, ['swap', 'cobble_hut', 'cobblestone', 'with', 'stone', 'bricks']);
+    expect(lines[0]).toBe('design cobble_hut v2 (from v1): swapped 41 cobblestone for stone bricks');
+    expect(lines[1]).toMatch(/^5 wide, 4 tall, 5 deep: 73 blocks \+ 3 for the ground work; .*; no call, no cost; details and materials in the panel \(Designs\); !build design cobble_hut builds it/);
+    expect(lines).toHaveLength(2);
+    expect(sent).toHaveLength(1); // no call
+    const v2 = loadDesign(h.dir!, 'cobble_hut')!;
+    expect([v2.rev, v2.from, v2.usd, v2.need?.cobblestone, v2.need?.stone_bricks, v2.blocks, v2.slice]).toEqual([2, 1, 0, undefined, 41, v1.blocks, v1.slice]);
+    const last = far.lastNow()!;
+    expect([last.ok, last.kind, last.name, last.rev, last.usd], JSON.stringify(last)).toEqual([true, 'swap', 'cobble_hut', 2, 0]);
+    // only the structure: the site work keeps its kind
+    expect((await run(c, ['swap', 'cobble_hut', 'stone_bricks', 'with', 'cobblestone', 'only', 'structure']))[0]).toMatch(/^design cobble_hut v3 \(from v2\): swapped \d+ stone bricks for cobblestone$/);
+    // `stored`: a missing kind for the stored kind of its shape that holds the count; the kinds with none said
+    const stored = await run(c, ['swap', 'cobble_hut', 'stored']);
+    expect(stored[0]).toMatch(/^design cobble_hut v4 \(from v3\): swapped 5 glass panes for glass \(.*no stored kind of its shape holds/);
+    expect(loadDesign(h.dir!, 'cobble_hut')!.need).toMatchObject({ glass: 5 });
+    // refusals: no such kind, an unknown block, the usage; nothing saved
+    expect(await run(c, ['swap', 'cobble_hut', 'lava', 'with', 'stone'])).toEqual(['design cobble_hut: swap: the design has no lava']);
+    expect((await run(c, ['swap', 'cobble_hut', 'cobblestone', 'with', 'nonsense']))[0]).toMatch(/^design cobble_hut: swap: "nonsense" is no block I know/);
+    expect((await run(c, ['swap', 'cobble_hut', 'cobblestone']))[0]).toMatch(/^usage: !design swap /);
+    expect(listVersions(h.dir!, 'cobble_hut').map((v) => v.rev)).toEqual([1, 2, 3, 4]);
+    // `use` goes back
+    expect((await run(c, ['use', 'cobble_hut', 'v1']))[0]).toMatch(/^design cobble_hut: v1 is the current version now/);
+    // the brief bill: the missing kinds first, then how many at home or carried
+    expect(await run(c, ['bill', 'cobble_hut'])).toEqual([expect.stringMatching(/^bill for cobble_hut: missing 5 glass panes \(.*\), .*; and \d+ kinds at home or carried/) as string]);
   });
 
   it('the change and from prompts', () => {

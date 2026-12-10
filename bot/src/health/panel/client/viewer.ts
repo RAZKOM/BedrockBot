@@ -96,7 +96,7 @@ export interface View3D {
 
 const SITE_TINT = 0xffc861;
 const GROUND_DIM = 0x8a8f98;
-const COLOURS = { dig: 0x9fd3ff, added: 0x2fd47a, removed: 0xff5a4e, changed: 0xffb020 };
+const COLOURS = { dig: 0x9fd3ff, added: 0x2fd47a, removed: 0xff5a4e, changed: 0xffb020, mark: 0xff3df0 };
 
 export function createView3D(T: ThreeLike, canvas: El, raf: (fn: () => void) => unknown, dpr: number): View3D {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -156,6 +156,8 @@ export function createView3D(T: ThreeLike, canvas: El, raf: (fn: () => void) => 
     if (!v) return draw();
     const shapes = new Map<number, Geo>();
     const m4 = new T.Matrix4();
+    // Track DG6: a tapped bill row's kinds stand out (outlined), the rest of the design faint
+    const marked = o.mark?.length ? new Set(o.mark) : null;
     for (const kc of sceneCells(v, o)) {
       const k = v.kinds[kc.kind];
       if (!k?.b.length || !kc.cells.length) continue;
@@ -170,12 +172,14 @@ export function createView3D(T: ThreeLike, canvas: El, raf: (fn: () => void) => 
       const ground = kc.part === 2;
       const base = faces ? 0xffffff : k.c;
       const colour = kc.part === 1 ? mix(base, SITE_TINT, 0.4) : ground ? mix(base, GROUND_DIM, 0.35) : base;
-      const see = ground || k.t === 1;
+      const faint = !!marked && !ground && !marked.has(kc.kind);
+      const see = ground || k.t === 1 || faint;
       const mat = new T.MeshLambertMaterial(
         faces
-          ? { map: atlas, color: colour, alphaTest: see ? 0.05 : 0.5, transparent: see, opacity: ground ? 0.3 : 1, depthWrite: !see } // glass's texels say how clear it is
-          : { color: colour, transparent: see, opacity: ground ? 0.3 : see ? 0.55 : 1, depthWrite: !see },
+          ? { map: atlas, color: colour, alphaTest: see ? 0.05 : 0.5, transparent: see, opacity: ground ? 0.3 : faint ? 0.12 : 1, depthWrite: !see } // glass's texels say how clear it is
+          : { color: colour, transparent: see, opacity: ground ? 0.3 : faint ? 0.12 : see ? 0.55 : 1, depthWrite: !see },
       );
+      if (marked?.has(kc.kind) && !ground) lines(cellEdges(kc.cells, 3, o.cut, 0.03), COLOURS.mark, 1);
       own.push(mat);
       const n = kc.cells.length / 3;
       const mesh = new T.InstancedMesh(g, mat, n);

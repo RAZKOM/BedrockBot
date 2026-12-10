@@ -205,7 +205,7 @@ function designsHtml(): string {
     <p id="dg-diffline" class="small dg-diff" hidden></p>
     <p id="dg-about" class="small"></p>
     <p id="dg-facts" class="small muted"></p>
-    <p class="small"><span class="muted">takes </span><span id="dg-bill"></span></p>
+    <div class="dg-bom"><div class="row small"><b>Materials</b><span id="dg-bill" class="muted grow"></span><button type="button" id="dg-swapall" class="btn small" data-need="owner" hidden>Use stored kinds</button></div><div id="dg-bomt" class="dg-bomt" role="table" aria-label="the materials: need, carried, at home, missing, how it is got"></div></div>
     <div id="dg-versions" class="dg-versions" hidden></div>
     <form id="dg-change" class="row" data-need="owner" autocomplete="off"><input id="dg-words" class="grow" maxlength="400" placeholder="change it: add a chimney, remove the porch" aria-label="what to change"><button type="submit" class="btn primary">Change</button></form>
     <div id="dg-buildrow" class="row" data-need="owner">${btn('dg-build', 'Build...', 'build the current version (!build design)', 'btn')}<span id="dg-buildnote" class="muted small"></span></div>
@@ -408,6 +408,11 @@ body.is-stale .dock,body.is-stale .now-job{opacity:.6}
 .dg-item.on{border-color:var(--accent);background:var(--accent-soft)}
 .dg-bridge input{min-width:0;flex:1 1 9em}.dg-versions{display:flex;flex-direction:column;gap:3px;font-size:13px}
 .dg-ver{display:flex;gap:8px;align-items:center}.dg-ver.on{font-weight:600}.dg-ver .grow,.row .grow{flex:1;min-width:0}
+.dg-bomt{display:grid;grid-template-columns:minmax(9em,1.4fr) repeat(4,minmax(3.2em,auto)) minmax(10em,2fr);font-size:13px;border-top:1px solid var(--line)}
+.dg-br{display:contents}.dg-br>*{padding:4px 6px;border-bottom:1px solid var(--line);min-width:0}.dg-br.hd>*{color:var(--ink2);font-size:12px}
+.dg-bn{text-align:right;font-variant-numeric:tabular-nums}.dg-br.miss .dg-bm{color:var(--bad,#e5534b);font-weight:600}.dg-br.on>*{background:var(--accent-soft)}
+.dg-bk{display:flex;gap:6px;align-items:center;cursor:pointer}.dg-bk img{width:16px;height:16px;image-rendering:pixelated}
+.dg-swap{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}.dg-swap select{min-width:0;flex:1 1 9em}
 .linkish{border:0;background:none;padding:0;color:var(--accent);min-height:0}
 .p-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.p-head h2{font-size:15px;flex:1}
 .grp h3{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:5px;border-bottom:1px solid var(--soft)}
@@ -513,6 +518,7 @@ body{font-size:15px}
 button,.btn{min-height:38px}.btn.small,button.small{min-height:32px}.chip{min-height:34px}
 .panel{padding:12px 14px 24px}
 .dg-stage{height:58vh}
+.dg-bomt{grid-template-columns:minmax(0,1fr) repeat(3,auto)}.dg-bc{display:none}.dg-br .dg-bhow{grid-column:1/-1;padding-top:0}
 .toast{bottom:84px}
 }
 `;

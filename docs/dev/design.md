@@ -183,8 +183,9 @@ Decision 0170's addendum. `versions.ts`; `!design change|from|versions|use` in `
   the slice to the preset: a large one 48 across, a buried one a dig-out's).
 - **What changed.** `designDiff(a, b)` over both parts' cells (`designCells`: the site work, then the structure over
   it): added, removed and changed blocks (another block or other states) and the dug cells added and removed;
-  `diffText` says it in the reply and the panel. A change reply is the design's line, then what changed with the
-  facts, then the cost and `!design use <name> v<from>`.
+  `diffText` says it in the reply and the panel. A change reply's first line is the name, the version and what
+  changed; its second the size, the one materials fact, the cost, the panel pointer and `!design use <name> v<from>`
+  (the last while it fits, below).
 - **A build over another version.** `undoCells(dir, d)`: the cells another version builds that `d` leaves empty or
   fills with another block, each with the blocks those versions put there, leaving out a cell `d` leaves empty that was
   not free (or water or lava) in that version's kept site: the ground a version set a block into stays unless `d` puts
@@ -299,7 +300,61 @@ cell, removed ones four with their old kind). The answer is gzipped (the large h
    A change of a bridge is checked with the same limits and walk, and its prompt says it is a bridge and where its
    ends are.
 
+## The reply, the bill and swaps
+
+Track DG6 (decision 0170 addendum 4). The owner reads the chat little and the panel much: a design's reply is two
+lines (`commands-design.ts` `finish`). The first: `design <name>[ vN (from vM)]: ` and what it is (a new design), what
+changed (`diffText`, a change), what was swapped (a swap) or the bridge's plan. The second, `replyLine`: the size in
+words (`sizeWords`: `13 wide, 25 tall, 13 deep: 1 448 blocks + 123 for the ground work`), the materials fact
+(`materialsFact`) and the cost (`this design cost $2.16 by Fable 5.2`, with `then <model>` after a repair round on another;
+`no call, no cost`) always; then `details and materials in
+the panel (Designs)` (`DETAILS`), `!build design <name> builds it` and a change's way back, each while the line stays
+within `LINE_BYTES` (250). Notes (a cut answer, kinds a swap kept) go to the log and the panel's last line.
+
+- **One bill** (`skills/build/design/bom.ts`). `BuildController.designBillOf(d)` is the source: the site work still to
+  build (`partsLeft`) and the structure's cells not holding their block now, as items (`designNeed`: `resolveBlocks`,
+  `itemsUsed`, `billNeeds`; a double slab is its slab), through the builder's `designBill` (the same `billOf` as `!build
+  materials`). `billRows` turns its `BillItem`s into rows: carried (`loose + boxed`), at home, missing (`make +
+  short`), how (`have`, `craft`, `smelt`, `mine`, `gather`, `hunt`, `get`, `cannot`) with words and minutes. The
+  minutes share the bill's `get` steps out to the rows that use them (each unit once): stone-like blocks mined at
+  `MINE_PER_MIN` (60; the direct tunnel does 73 to 74 with iron on stone, docs/dev/mining.md), a smelt `SMELT_S` (10 s);
+  a row whose getting has no known pace has none, and so has the total. Rows sort the missing first, those it cannot
+  get first among them. `!design bill` (`billWords`, 680 bytes: whole entries while they fit, the rest counted), the
+  `!design` fact, `!build materials design` and the panel all read these rows. With no builder (a test, a task without
+  one) `stockBill` counts the stock and the host's `canGet`. Kinds are said by the game's names (`plainName`:
+  underscores as spaces, and `GAME_NAMES` for Bedrock's odd ids: `stone_stairs` is `cobblestone stairs`,
+  `wooden_door` `oak door`); the panel gets the same names with the table (`names`). A count takes its noun's plural
+  where the noun counts one by one (`countName`, `countedName`: `11 cobblestone slabs`, `5 glass panes`, `2 bookshelves`;
+  the `COUNTED` last words), and stays as it is for a stuff or a plural name (`8 cobblestone`, `72 oak stairs`).
+- **Families** (`swap.ts`). `familyOf(name)` splits a block into a material stem and a shape by its suffix (`_stairs`,
+  `_slab`, `_double_slab`, `_wall`, `_fence`, `_fence_gate`, doors, logs, terracotta, concrete, wool ...; planks and
+  `_bricks`/`_tiles` are a material's full block), with a table for Bedrock's odd names (`stone_stairs` is cobblestone
+  stairs, `normal_stone_stairs` stone, `end_bricks` end stone brick, `wooden_door` oak). `memberOf(stem, shape)` finds
+  the palette's block of a material in a shape. `swapPlan(from, to, kinds)`: a full block to a full block maps every
+  kind of the design of that material in `FAMILY_SHAPES` to the same shape of the new one (or keeps it, said); one
+  shape maps that kind (and a slab's double slab). `keptStates` keeps each state the new kind has with that value
+  (`weirdo_direction`, `upside_down_bit`, `minecraft:vertical_half`, `pillar_axis` ...). `swapAnswer` swaps the legend
+  and the site work's blocks (`only structure|site` one part).
+- **A swap is a version.** `!design swap` expands the current version's answer at its kept site (`keptSite`, like a
+  change), swaps it, places it (`placeAnswer`), runs the checks (`checkJob`; a bridge's walk too) and saves it through
+  `finish` as the next version, `kind: 'swap'`, `usd: 0`. `stored` takes each missing row's kinds and the first
+  `storedOffers` entry that holds the row's need: the stored kinds (carried and at home, less what the design itself
+  uses, `used`) of the same shape, those holding the count first, then by `closeness` (the words of the stems they
+  share), then by count; a full block needs a shared word.
+- **The panel** (`health/panel/designs.ts` `billView`, `GET /api/designs/bill`; `client/bom.ts`): the rows with each
+  missing one's `offers` (6 at most) and `shapes` (every kind of a missing row's shape, `shapeKinds`, 120 at most);
+  the topic's `stock` is a hash of the stock (`stockKey`) that the screen compares with the table's to ask again. A
+  tapped row's kinds are the view's `mark` (`markKinds`): those kinds outlined, the others at 0.12 opacity.
+
 ## Building a design
+
+`!build design <name>` (and `!build preset`) gets what it needs by itself: the flags always carry `fetch`
+(`withFetch`), so each part, dispatched as `design <name> site fetch` and so on, brings from home and makes or gathers
+the rest, as `!build ... fetch` does. A refusal of a build (its spec, its materials, a part it cannot start) says its
+first line with `BUILD_REFUSED` (quiet, a reply: the player sees it even when the part was dispatched, whose lines are
+otherwise progress) and keeps the whole under `refused` for the build card and `!build more`. Seen on the Realm before
+it: a pagoda's site part, dispatched after its dig, was refused for want of `fetch` at the verbose level and the bot
+stood idle with no line the owner saw.
 
 `!build design <name>` runs the parts in order, each a builder job of its own with the builder's fetch rounds,
 scaffold, resume and end check:

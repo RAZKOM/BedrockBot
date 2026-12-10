@@ -11,6 +11,18 @@ export interface SceneOpts {
   changes: boolean;
   /** Cells with y (from the view's origin) below this show. */
   cut: number;
+  /** Track DG6: the kinds (indexes into the view's kinds) a tapped bill row marks; the rest of the design shows faint. */
+  mark?: number[];
+}
+
+/** Track DG6: the view's kinds that are one of `blocks` (a bill row's block kinds), in any states. */
+export function markKinds(v: Pick<DesignView, 'kinds'>, blocks: readonly string[]): number[] {
+  const want = new Set(blocks);
+  const out: number[] = [];
+  v.kinds.forEach((k, i) => {
+    if (want.has(k.n)) out.push(i);
+  });
+  return out;
 }
 
 /** One kind's cells (x y z, three numbers a cell) in a part. */

@@ -15,11 +15,14 @@
 //   change   decision 0170 addendum: the recorded change rounds (bot/test/unit/fixtures/design/change-rounds.json): the
 //            starter house copied with a porch (v1), a chimney added (v2) and built; the porch removed (v3) and built
 //            over v2: the porch's blocks taken down, the house read back as v3 and the porch's cells as air
+//   swap     Track DG6: the recorded flat house designed, then its oak stairs taken away and spruce stairs carried;
+//            `!design swap <name> stored` (no call) makes v2 with the spruce stairs, `!build design` (no `fetch`) builds
+//            it, read back
 //   live     one real call (only with BUILD_DESIGN_RELAY): `!design` for a grass slope made with /fill, the design
 //            placed by commands (truth:set and truth:setblock with its states: its digs, its site work, its structure)
 //            and read back; it shows the site read off a real server, the model's answer and the checks together
 //   BUILD_DESIGN=1         run it (with BDS_E2E=1)
-//   BUILD_DESIGN_ONLY      a regular expression of the cases (house|cellar|bridge|bridgecmd|presets|change|live)
+//   BUILD_DESIGN_ONLY      a regular expression of the cases (house|cellar|bridge|bridgecmd|presets|change|swap|live)
 //   BUILD_DESIGN_RELAY     a shell command that sends one request to the Claude API from a machine holding the key and
 //                          prints the answer: stdin {"url","headers","body"} (its x-api-key a dummy the relay replaces),
 //                          stdout {"status","contentType","body"}; the key never comes to this machine
@@ -195,7 +198,7 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
     // its materials: the structure's, at its place
     const mFrom = b.said.length;
     await b.command(`!build materials design ${d.name}`);
-    const m = await b.reply((x) => x.startsWith('materials for') || x.startsWith('build'), mFrom, 120_000);
+    const m = await b.reply((x) => x.startsWith('materials for') || x.startsWith('bill for') || x.startsWith('build'), mFrom, 120_000);
     await sleep(1000);
     say(`${what}: materials ${b.said.slice(mFrom).join(' || ')}`);
     expect(m).not.toMatch(/^build: /);
@@ -254,6 +257,52 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
     await b.truth.ok('clear', [b.name]);
     const d = await designAndBuild(b, 'house', home, rec.words, rec.rounds, rec.need);
     const r = await readBack(b, d, 'house');
+    expect(r.diffs).toBe(0);
+  }, 3_000_000);
+
+  it.skipIf(!want('swap'))('swap: the recorded house with its oak stairs missing; `!design swap <name> stored` takes the stored spruce stairs (a new version, no call); `!build design` builds it with no `fetch`, read back', async () => {
+    const b = bot!;
+    const rec = JSON.parse(readFileSync(new URL('../unit/fixtures/design/flat-house.json', import.meta.url), 'utf8')) as { words: string; rounds: string[]; need: Record<string, number> };
+    await teleport(b, centre(home));
+    await clearArea(b.truth, home, 30, 20);
+    await b.truth.ok('clear', [b.name]);
+    // designed with everything carried (its checks count it), then everything but the oak stairs carried, and 100 spruce stairs
+    await giveItems(b, rec.need);
+    queue.length = 0;
+    queue.push(...rec.rounds);
+    let from = b.said.length;
+    await b.command(`!design at ${home.x} ${home.y} ${home.z} ${rec.words}`);
+    const line = await b.reply((s) => /^design [a-z0-9_]+( \(preset [^)]*\))?: /.test(s) || s.startsWith('design: '), from, 120_000);
+    await sleep(800);
+    say(`swap v1: ${b.said.slice(from).join(' || ')}`);
+    const name = /^design ([a-z0-9_]+)/.exec(line)?.[1];
+    expect(name, line).toBeTruthy();
+    const v1 = loadDesign(designs, name!)!;
+    expect(v1.need?.oak_stairs).toBeGreaterThan(0);
+    await b.truth.ok('clear', [b.name]);
+    const rest = Object.fromEntries(Object.entries(rec.need).filter(([k]) => k !== 'oak_stairs'));
+    await giveItems(b, { ...rest, spruce_stairs: 100 - 8 });
+    // the brief bill names the missing stairs first
+    from = b.said.length;
+    await b.command(`!design bill ${name}`);
+    const bill = await b.reply((s) => s.startsWith(`bill for ${name}`) || s.startsWith('design'), from, 60_000);
+    say(`swap bill: ${bill}`);
+    expect(bill).toMatch(new RegExp(`^bill for ${name}: missing \\d+ oak stairs`));
+    // the swap: no call, a new version
+    const calls = fetches;
+    from = b.said.length;
+    await b.command(`!design swap ${name} stored`);
+    const swapped = await b.reply((s) => s.startsWith(`design ${name}`), from, 60_000);
+    await sleep(800);
+    say(`swap v2: ${b.said.slice(from).join(' || ')}`);
+    expect(swapped).toMatch(new RegExp(`^design ${name} v2 \\(from v1\\): swapped \\d+ oak stairs for spruce stairs`));
+    expect(fetches).toBe(calls);
+    const v2 = loadDesign(designs, name!)!;
+    expect([v2.rev, v2.from, v2.usd, v2.need?.oak_stairs, v2.need?.spruce_stairs]).toEqual([2, 1, 0, undefined, v1.need!.oak_stairs]);
+    // built with no `fetch` (the build gets what it needs by itself), read back: the spruce stairs where the oak ones were
+    await buildDesign(b, 'swap v2', v2);
+    expect(b.said.slice(from).some((s) => s.includes('add fetch'))).toBe(false);
+    const r = await readBack(b, v2, 'swap v2');
     expect(r.diffs).toBe(0);
   }, 3_000_000);
 

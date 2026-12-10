@@ -9,6 +9,10 @@
 //                                  and the kept site's ground by kind (a palette of shapes and colours), what changed
 //                                  from the version it was made from, its versions, its bill now and where it stands;
 //                                  with tex=1 and the game's art installed, its kinds' faces in a texture atlas
+//   GET /api/designs/bill?name=<design>[&rev=<n>]
+//                                  Track DG6: that version's bill now (the builder's own: need, carried, at home,
+//                                  missing, how it is got), the stored kinds offered for each missing one and every
+//                                  kind of its shape; asked again when the topic's `stock` changes (the chests changed)
 //   GET /api/designs/atlas/<key>.png
 //                                  that atlas (decision 0061 addendum 2; icons/blocktex.ts), built on first use
 //
@@ -17,6 +21,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import type { DesignCommand } from '../../chat/commands-design.ts';
+import { GAME_NAMES, type BillRow, type DesignBill } from '../../skills/build/design/bom.ts';
+import { familyOf, shapeKinds, storedOffers } from '../../skills/build/design/swap.ts';
 import type { Logger } from '../../log.ts';
 import { designPlaces, designSite, type DesignFile } from '../../skills/build/design/answer.ts';
 import { presetStructure, type Preset } from '../../skills/build/design/presets.ts';
@@ -30,7 +36,7 @@ import type { HealthRoute } from '../map/routes.ts';
 import { PANEL_BUDGETS } from './budgets.ts';
 import { colourOf, shapeOf } from './designshapes.ts';
 import type { BlockTextures } from './icons/blocktex.ts';
-import { DESIGN_ATLAS_PREFIX, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_TOPIC } from './shared.ts';
+import { DESIGN_ATLAS_PREFIX, DESIGN_BILL_PATH, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_TOPIC } from './shared.ts';
 import type { StreamHub, Topic } from './stream.ts';
 
 /** The topic is sampled this often while a stream listens (the seconds of a call in flight). */
@@ -81,10 +87,67 @@ export interface DesignsSummary {
   /** false: this task has no `!design` (no builder) or no designs folder; the screen lists the presets only. */
   on: boolean;
   month: { usd: number; calls: number; budget: number } | null;
-  busy: { kind: 'new' | 'change' | 'from' | 'bridge'; name: string | null; words: string; secs: number; round: number } | null;
-  last: { secs: number; ok: boolean; kind: 'new' | 'change' | 'from' | 'bridge'; name: string | null; rev: number | null; line: string; usd: number } | null;
+  busy: { kind: 'new' | 'change' | 'from' | 'bridge' | 'swap'; name: string | null; words: string; secs: number; round: number } | null;
+  last: { secs: number; ok: boolean; kind: 'new' | 'change' | 'from' | 'bridge' | 'swap'; name: string | null; rev: number | null; line: string; usd: number } | null;
+  /** Track DG6: changes when what the bot carries or the home chests hold changes (an open bill is asked again). */
+  stock: number;
   designs: DesignRow[];
   presets: PresetRow[];
+}
+
+/** Track DG6: one row of a design's bill on the screen (bom.ts BillRow, with its offers). */
+export interface BillRowView {
+  item: string;
+  name: string;
+  need: number;
+  carried: number;
+  home: number;
+  missing: number;
+  cannot: number;
+  how: BillRow['how'];
+  words: string;
+  mins: number | null;
+  /** The design's block kinds of this item (a tap marks their cells in the view). */
+  blocks: string[];
+  /** Its shape (`stairs`, `block`, ...): the kinds `shapes` lists for it. */
+  shape: string;
+  /** Stored kinds of the same shape, closest first, and how many the bot has of each (missing rows only). */
+  offers: [string, number][];
+}
+
+/** Track DG6: GET /api/designs/bill (and a view's `bom`). */
+export interface DesignBillView {
+  name: string;
+  rev: number;
+  rows: BillRowView[];
+  /** `missing 2 kinds, about 15 min to get them`. */
+  total: string;
+  /** Every kind of each missing row's shape (the swap's other choices). */
+  shapes: Record<string, string[]>;
+  /** The topic's stock number it was made at. */
+  stock: number;
+  /** The game's names of the kinds listed whose ids say otherwise (`stone_stairs`: `cobblestone stairs`). */
+  names: Record<string, string>;
+}
+
+/** Offers a missing row carries at most. */
+export const BILL_OFFERS = 6;
+
+/** A design's bill for the screen: its rows, each missing one with the stored kinds of its shape and every kind of it. */
+export function billView(c: Pick<DesignCommand, 'stockAll' | 'stockKey' | 'schema'>, d: Pick<DesignFile, 'name'> & { rev?: number }, b: DesignBill): DesignBillView {
+  const schema = c.schema();
+  const stock = c.stockAll();
+  const shapes: Record<string, string[]> = {};
+  const rows = b.rows.map((r): BillRowView => {
+    const block = r.blocks[0] ?? r.item;
+    const shape = familyOf(block).shape;
+    const offers: [string, number][] = r.missing > 0 && schema ? storedOffers(block, r.need, stock, schema, b.need, BILL_OFFERS).map((o) => [o.block, o.have]) : [];
+    if (r.missing > 0 && schema && !shapes[shape]) shapes[shape] = shapeKinds(shape, schema);
+    return { item: r.item, name: r.name, need: r.need, carried: r.carried, home: r.home, missing: r.missing, cannot: r.cannot, how: r.how, words: r.words, mins: r.mins === undefined ? null : Math.round(r.mins * 10) / 10, blocks: r.blocks, shape, offers };
+  });
+  const names: Record<string, string> = {};
+  for (const id of [...rows.flatMap((r) => [...r.blocks, ...r.offers.map(([o]) => o)]), ...Object.values(shapes).flat()]) if (GAME_NAMES[id]) names[id] = GAME_NAMES[id];
+  return { name: d.name, rev: d.rev ?? 1, rows, total: b.total.text, shapes, stock: c.stockKey(), names };
 }
 
 /** A kind of the view's palette: its name, colour (0xRRGGBB), boxes (6 numbers each, sixteenths) and see-through. */
@@ -123,6 +186,8 @@ export interface DesignView {
   diff: { from: number; added: number[]; removed: number[]; changed: number[]; text: string } | null;
   /** What it takes now (the bill's summary) and its totals. */
   bill: string;
+  /** Track DG6: the bill as a table (a design's; null for a preset). */
+  bom: DesignBillView | null;
   totals: { blocks: number; site: number; digs: number };
   /** `at 120 64 -40, facing south` (a preset: its size). */
   where: string;
@@ -295,7 +360,7 @@ const FACING: Record<string, string> = { north: 'north', south: 'south', east: '
 const DIM = ['', ' in the Nether', ' in the End'];
 
 /** A design's version for the 3D view. */
-export function designView(dir: string, d: DesignFile, bill: string, art?: (n: string) => number | null | undefined): DesignView {
+export function designView(dir: string, d: DesignFile, bill: string, art?: (n: string) => number | null | undefined, bom: DesignBillView | null = null): DesignView {
   const versions = listVersions(dir, d.name);
   const base = d.from !== undefined ? loadVersion(dir, d.name, d.from) : undefined;
   const blocks = designPlaces(d);
@@ -327,6 +392,7 @@ export function designView(dir: string, d: DesignFile, bill: string, art?: (n: s
     feet: d.asked.y - f.origin[1],
     diff: diff && base ? { from: revOf(base), ...f.diff, text: diffText(diff) || 'no block changed' } : null,
     bill,
+    bom,
     totals: { blocks: d.blocks, site: d.siteBlocks, digs: d.digs.length },
     where: d.bridge ? `from ${d.bridge.from.join(' ')} to ${d.bridge.to.join(' ')}${d.bridge.turn ? `, turning at ${d.bridge.turn[0]} ${d.bridge.turn[2]}` : ''}${dim}` : `at ${d.at.join(' ')}${FACING[d.asked.facing] ? `, its front to the ${FACING[d.asked.facing]}` : ''}${dim}`,
     usd: d.usd,
@@ -364,6 +430,7 @@ export function presetView(p: Preset, bill: string, art?: (n: string) => number 
     feet: null,
     diff: null,
     bill,
+    bom: null,
     totals: { blocks: blocks.length, site: 0, digs: digs.length },
     where: p.ground === 'buried' ? 'dug into the ground' : p.ground === 'span' ? 'across a gap' : 'on level ground',
     usd: 0,
@@ -425,7 +492,7 @@ export class DesignsLive {
   summary(): DesignsSummary {
     const c = this.watch();
     const presets = c ? [...c.presets().values()].map(presetRow) : [];
-    if (!c?.dir) return { on: false, month: null, busy: null, last: null, designs: [], presets };
+    if (!c?.dir) return { on: false, month: null, busy: null, last: null, designs: [], presets, stock: 0 };
     const now = this.now();
     const b = c.busyNow();
     const l = c.lastNow();
@@ -437,6 +504,7 @@ export class DesignsLive {
       last: l ? { secs: Math.max(0, Math.round((now - l.at) / 1000)), ok: l.ok, kind: l.kind, name: l.name ?? null, rev: l.rev ?? null, line: l.line, usd: l.usd } : null,
       designs: this.rows(c, c.dir),
       presets,
+      stock: c.stockKey(),
     };
   }
 
@@ -481,7 +549,20 @@ export class DesignsLive {
     const rev = q.rev ?? cur.find((v) => v.current)?.rev ?? cur[cur.length - 1]!.rev;
     const d = loadVersion(c.dir, q.name, rev);
     if (!d) return `${q.name} has no version ${rev}`;
-    return designView(c.dir, d, c.billOf(needOf(d)).line, art);
+    const bom = billView(c, d, c.designBill(d));
+    return designView(c.dir, d, bom.total, art, bom);
+  }
+
+  /** Track DG6: a design's version's bill now (GET /api/designs/bill); a string: why there is none. */
+  bill(q: { name: string; rev?: number }): DesignBillView | string {
+    const c = this.watch();
+    if (!c?.dir) return 'no designs in this task';
+    const cur = listVersions(c.dir, q.name);
+    if (!cur.length) return `no design ${q.name}`;
+    const rev = q.rev ?? cur.find((v) => v.current)?.rev ?? cur[cur.length - 1]!.rev;
+    const d = loadVersion(c.dir, q.name, rev);
+    if (!d) return `${q.name} has no version ${rev}`;
+    return billView(c, d, c.designBill(d));
   }
 
   /** The panel map's colours of the names a view will show (computed once per name, kept by BlockColours). */
@@ -514,7 +595,7 @@ export class DesignsLive {
   route(): HealthRoute {
     return (path: string, req: IncomingMessage, res: ServerResponse): boolean => {
       const atlas = path.startsWith(DESIGN_ATLAS_PREFIX);
-      if (path !== DESIGNS_PATH && path !== DESIGN_VIEW_PATH && !atlas) return false;
+      if (path !== DESIGNS_PATH && path !== DESIGN_VIEW_PATH && path !== DESIGN_BILL_PATH && !atlas) return false;
       const method = req.method ?? 'GET';
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { error: 'method not allowed' });
@@ -534,6 +615,22 @@ export class DesignsLive {
       }
       const sp = new URL(req.url ?? path, 'http://localhost').searchParams;
       const name = (sp.get('name') ?? '').toLowerCase().slice(0, 40);
+      if (path === DESIGN_BILL_PATH) {
+        const r = sp.get('rev');
+        const n = r === null || r === '' ? undefined : Number(r);
+        if (!name || (n !== undefined && (!Number.isInteger(n) || n < 1))) {
+          send(res, 400, { error: 'name (and rev, a whole number)' });
+          return true;
+        }
+        try {
+          const b = this.bill({ name, ...(n !== undefined ? { rev: n } : {}) });
+          if (typeof b === 'string') send(res, 404, { error: b }, method === 'HEAD');
+          else send(res, 200, b, method === 'HEAD');
+        } catch (e) {
+          send(res, 500, { error: e instanceof Error ? e.message : String(e) });
+        }
+        return true;
+      }
       const preset = sp.get('preset');
       const revText = sp.get('rev');
       const rev = revText === null || revText === '' ? undefined : Number(revText);

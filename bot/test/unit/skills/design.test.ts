@@ -434,7 +434,7 @@ describe('the rounds: a failed check goes back to the model, at most twice', () 
     // (a fallback's served-by model is the call's model)
     const fb = await runDesigner('M', 'S', deps(by((r) => ({ ...reply(HUT), model: r.model, fallback: 'claude-opus-4-8' }))).d);
     expect(fb.models).toEqual(['claude-opus-4-8']);
-    expect(JOB_OF).toEqual({ new: 'draw', from: 'fit', bridge: 'bridge', change: 'change' });
+    expect(JOB_OF).toEqual({ new: 'draw', from: 'fit', bridge: 'bridge', change: 'change', swap: 'change' }); // (Track DG6: a swap makes no call)
   });
 
   it(`never kept after ${REPAIR_ROUNDS} repairs: the errors said`, async () => {
@@ -573,8 +573,9 @@ describe('!design (the command, a fake host and fetch)', () => {
     const lines = await run(h, ['a', 'small', 'hut']);
     expect(lines[0]).toBe('designing "a small hut" (about a minute or more; the design comes in a later line)');
     expect(lines[1]).toMatch(/^design cobble_hut: a 5 x 5 cobblestone hut/);
-    expect(lines[2]).toMatch(/^5x4x5 at 98 -60 203, 73 blocks \+ 3 of site work, 3 cells dug; all 6 kinds carried; about 1 min to build$/);
-    expect(lines[3]).toMatch(/^cost \$0\.08 by Fable 5\.2; !build design cobble_hut builds it$/);
+    // Track DG6: two short lines (the owner: the chat says little, the panel the rest)
+    expect(lines[2]).toBe('5 wide, 4 tall, 5 deep: 73 blocks + 3 for the ground work; missing 5 glass panes and 2 more kinds (I can get them); this design cost $0.08 by Fable 5.2; details and materials in the panel (Designs); !build design cobble_hut builds it');
+    expect(lines).toHaveLength(3);
     for (const l of lines) expect(bytes(l)).toBeLessThanOrEqual(250);
     const saved = loadDesign(h.dir!, 'cobble_hut')!;
     expect(saved).toMatchObject({ name: 'cobble_hut', at: [98, -60, 203], rotation: 0, size: [5, 4, 5], blocks: 73, siteBlocks: 3, request: 'a small hut', asked: { facing: 'south' }, site: [{ block: 'gravel', cells: [[100, -61, 200], [100, -61, 201], [100, -61, 202]] }] });
@@ -618,7 +619,7 @@ describe('!design (the command, a fake host and fetch)', () => {
     const lines = await run(h, ['a', 'small', 'hut']);
     expect(sent[0]!.body).toMatchObject({ model: 'claude-sonnet-5-5', thinking: { type: 'adaptive' } });
     // 900 input, 2400 cache write, 1200 output at Sonnet 5.5's prices
-    expect(lines[3]).toBe('cost $0.02 by Sonnet 5.5; !build design cobble_hut builds it');
+    expect(lines[2]).toMatch(/; this design cost \$0\.02 by Sonnet 5\.5; details and materials in the panel \(Designs\); !build design cobble_hut builds it$/);
     expect(loadDesign(h.dir!, 'cobble_hut')!.model).toBe('claude-sonnet-5-5');
     addSpend(spendFile(h.dir!), 0.3, Date.UTC(2026, 11, 9), 'claude-fable-5-2');
     expect(await run(h, ['cost'])).toEqual(['designs this month: $0.32 in 2 calls of the $2.00 budget (design.monthlyUsd); by model: Fable 5.2 $0.30 in 1, Sonnet 5.5 $0.02 in 1']);
