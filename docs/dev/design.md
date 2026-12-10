@@ -17,6 +17,8 @@ writes both; the bot only ever builds what passed the checks.
 | `bot/src/skills/build/design/designer.ts` | the rounds: the call, the checks, at most 2 repair rounds |
 | `bot/src/skills/build/design/presets.ts` | the presets: their schema, their place in the repository, their copies, their line in the prompt |
 | `bot/src/skills/build/design/store.ts` | the designs folder and the month's spend |
+| `bot/src/skills/build/design/versions.ts` | a design's versions (the folder, list, load, make current), the kept site's file, what changed between two versions, the answer a change starts from, the cells a build over another version takes down first |
+| `bot/src/health/panel/designs.ts`, `designshapes.ts`, `vendor.ts`; `client/designs.ts`, `scene.ts`, `viewer.ts` | the panel's Designs screen: its topic and routes, the blocks' shapes and colours, three.js served from the package, the screen, the 3D view's pure half and its three.js half ([../panel.md](../panel.md) "Designs") |
 | `bot/data/presets/<name>.json` | the presets that ship with the bot |
 | `bot/src/chat/commands-build.ts` | `!build design` and `!build preset`: the parts in order (`designArgs`, `presetArgs`, `nextPart`, `partsLeft`, `designThen`) |
 
@@ -137,6 +139,83 @@ model, the cost and the counts. A name never shadows a structure file or a prese
 The month's spend is `design-spend.json` beside the designs folder: `{ "2026-12": { "usd": 2.14, "calls": 5 } }` by UTC
 month, written after every call.
 
+## Versions
+
+Decision 0170's addendum. `versions.ts`; `!design change|from|versions|use` in `commands-design.ts`.
+
+- **The folder.** `build/designs/<name>.json` is the current version, the file every reader reads (`!build design`,
+  `!build file`, `!design list`). `build/designs/versions/<name>/v<n>.json` holds every version, the current one too
+  (`saveVersion` writes both), each with `rev`, `from` (the version it was changed from), `change` (what was asked),
+  `basedOn` (the preset a copy started from), `answer` (the answer it was placed from: a change starts from it),
+  `need` (its bill) and `slice` (its kept site). A design saved before versions has no `rev`: it reads as version 1
+  and is copied into the folder the first time it changes (`keepFirst`). `useVersion` copies a version back as the
+  current file; `forgetDesign` removes the folder with the file. `listDesigns` reads the top folder only, so the
+  versions never show as designs or structure files.
+- **The kept site.** `site.ts` `snapshotSite` turns the slice the checks read into a file: per column of the slice and
+  a ring of one round it, from one under `low` to one over `high`, runs of `kind,count` (kind -1: not loaded) over a
+  table of the kinds with their flags (free, water, lava, solid, built, falls) and the top cell. `siteFromSnapshot`
+  reads it back as a `SiteSlice`, cell for cell what `readSite` read (unit test: every cell of the three scenes), and
+  undefined outside it. The file is `versions/<name>/site-<ref>.json`, `ref` the first 12 hex digits of the text's
+  sha256, so the versions of one design share one file. A `!design` snapshots the slice it read and checks against
+  the snapshot (the same cells the kept file gives back).
+- **The change call.** The request is `prompt.ts` `changeText`: the site's text from the kept site, then `THE CURRENT
+  DESIGN: version N of "<name>" (<about>), in the answer's schema, at this site:` and its JSON (`answerOf`: the kept
+  answer; for a design with none, an answer written back from the file: the preset and copies, or the layers, legend
+  and `clear` boxes from its dug cells inside the frame, the site work's cells as `set` boxes per block and the other
+  dug cells as `dig` boxes), then `CHANGE asked by the owner: <words>` and the rule to answer the whole design and keep
+  everything else as it is. The system block is the same as `!design`'s (cached between them). A design without a
+  kept site reads the site again round its centre with its own blocks read as air (`withoutDesign`), and that site is
+  kept with the new version. `!design from <preset>` is `fromPresetText`: the preset's structure written out
+  (`presetStructure`) as the start, the words as the change, the site read where it is asked (`planForPreset` sizes
+  the slice to the preset: a large one 48 across, a buried one a dig-out's).
+- **What changed.** `designDiff(a, b)` over both parts' cells (`designCells`: the site work, then the structure over
+  it): added, removed and changed blocks (another block or other states) and the dug cells added and removed;
+  `diffText` says it in the reply and the panel. A change reply is the design's line, then what changed with the
+  facts, then the cost and `!design use <name> v<from>`.
+- **A build over another version.** `undoCells(dir, d)`: the cells another version builds that `d` leaves empty or
+  fills with another block, each with the blocks those versions put there, leaving out a cell `d` leaves empty that was
+  not free (or water or lava) in that version's kept site: the ground a version set a block into stays unless `d` puts
+  another block there. `commands-build.ts` hands
+  them to the dig part (`PlacedParts.undo`); `partsLeft` digs one only when the world holds one of those blocks there
+  now (`undoDigs`: a cell holding anything else, a player's block or the ground, is left), highest first with the
+  rest of the digs. They are read before the version's own dug cells, so a cell this version digs that holds another
+  version's block is dug, not left as a block a player built. When nothing is left to dig or to build as site work,
+  `structureThere` reads the structure's cells with the plan's `cellFill`: none to place ends the build with the
+  design's done line (`build design <name>: done, its 197 blocks there already, 1 wooden_door in other states (left)`:
+  a door the bot walked through stays open, the builder never closes one) instead of a file build that would say
+  `nothing to do`.
+- **The state the panel shows.** `DesignCommand.busyNow()` (the call in flight: its kind, name, words, start and
+  round; `designer.ts` `onRound` moves the round), `lastNow()` (how the last call ended: its first lines and cost),
+  `rev` and `onChange(fn)`, fired on a start, a round, an end, a save, a `use` and a `forget`.
+
+## The 3D view
+
+`health/panel/designs.ts` turns a version (or a preset) into `DesignView`, the answer of `GET /api/designs/view`: one
+frame round everything it shows (the origin, the size), a palette of the block kinds it uses (`ViewKind`: the name,
+a colour, its boxes in sixteenths, see-through or not) and flat number lists, four numbers a cell (x y z kind): the
+structure's blocks, the site work's, the kept site's ground that shows (`terrainCells`: a cell not free with a free
+neighbour, or a solid one beside water or lava; the design's own cells left out; the nearest 24 000 kept), the dug
+cells left as air (three a cell), and what changed from the version it came from (added and changed cells three a
+cell, removed ones four with their old kind). The answer is gzipped (the large house on a 48 x 48 slice of hills,
+8 664 ground cells: 25 628 bytes; on ground that is all caves, its 24 000-cell cap: 81 164).
+
+- **Shapes** (`designshapes.ts` `shapeOf`): a cube, or a few boxes for the blocks that are not: slabs (top or bottom),
+  stairs by their direction and upside down, doors (the lower half draws the whole door), trapdoors, panes and bars,
+  fences and walls, carpets, plates, rails, snow layers, torches, lanterns, candles, ladders and vines, beds, chests,
+  signs, buttons, pots and plants. Glass, ice, water and lava are see-through.
+- **Colours** (`colourOf`): the map art's colour table (`mapart.ts` `MAP_COLOURS`) for the block or the block its
+  name comes from (`oak_stairs` the planks', `red_stained_glass` the red concrete's), then the panel's average colour
+  of the block's texture when the icons have it, then a small table and the words of the name (a log darker than its
+  planks, a dye colour); grey for the rest.
+- **Drawing** (`client/scene.ts`, pure, and `client/viewer.ts`, three.js): one instanced mesh per kind and part
+  (structure; site work tinted amber; the ground dimmed and see-through), line boxes for the dug cells and the
+  changes (added green, changed amber, removed red), a hemisphere and a sun light, and a frame drawn only when
+  something changed (a turn, a switch, the layer slider). The layer slider keeps the layers from the bottom up to it
+  (the cells over it left out, so a room under the ground shows from above); the switches show or hide the site work,
+  the ground and the changes. Drag turns, a wheel or a pinch zooms, a right drag or two fingers move.
+- three.js is served by the panel from the installed package (`vendor.ts`) and imported the first time the screen
+  opens (decision 0061's addendum).
+
 ## Building a design
 
 `!build design <name>` runs the parts in order, each a builder job of its own with the builder's fetch rounds,
@@ -201,6 +280,7 @@ through `!design at` (the test's own fetch, no call), built by the real builder 
 | the underground_house preset dug into a stone hill, its stairway from the door up | 438 cells dug in 3 rounds (186, 246, 6), then 266 blocks; 7.3 min | 438 of 438 |
 | the bridge_segment preset in 3 copies across a 9-wide gap, turned 270 | 9 dug, 63 blocks; 30 s | 63 of 63 |
 | each level preset by `!build preset` | starter_house 89 s, storage_room 112 s, large_house 273 s, watch_tower 133 s, farm_shed 49 s, animal_pen 61 s; none skipped | every cell |
+| the recorded change rounds (decision 0170 addendum): the starter house copied with a porch (v1), a chimney added (v2) and built; the porch removed (v3) and built over v2 | v2: 66 dug, 3 of site work, 245 blocks in 133 s; v3: the porch's 33 blocks dug in 39 s, then `done, its 197 blocks there already, 1 wooden_door in other states (left)` (the door the bot walked through, left open) | v2 249 of 249; v3 237 of 237 with the porch's cells air |
 | one real call for "a small house on this slope" (a grass slope; the call through a relay on the machine with the key) | it picked starter_house turned 180 (its door south), with a cobblestone footing on the low side, a stair doorstep and a gravel path: 12 of site work, 23 dug ($0.08 to $0.19 in three calls, 20 to 29 s); placed by commands | 205 of 205 |
 
 The first build of large_house left its ridge out: a beam of logs along x with nothing at either end (each log is

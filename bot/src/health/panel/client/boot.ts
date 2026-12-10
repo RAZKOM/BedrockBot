@@ -1,5 +1,6 @@
 // The page's <script type="module"> (decision 0061): start the panel with the real browser. The only
 // module that reads browser globals; everything else gets them through main.ts start(env).
+import { VENDOR_PREFIX } from '../shared.ts';
 import type { Env, NotifyLike } from './dom.ts';
 import { start } from './main.ts';
 
@@ -66,6 +67,10 @@ const notify: NotifyLike = {
   },
 };
 
+// The page's one dynamic import, decision 0061 addendum (assets.ts checks it): a library the panel serves under
+// VENDOR_PREFIX (three.js for the Designs screen), loaded the first time a screen that needs it opens.
+const vendor = (url: string): Promise<unknown> => (url.startsWith(VENDOR_PREFIX) && !url.includes('..') ? import(url) : Promise.reject(new Error(`not a vendor module: ${url}`)));
+
 start({
   document: w.document,
   window: w.window,
@@ -82,4 +87,5 @@ start({
   ...(typeof w.EventSource === 'function' ? { EventSource: w.EventSource } : {}),
   ...(typeof w.requestAnimationFrame === 'function' ? { requestAnimationFrame: (fn: () => void) => w.requestAnimationFrame!(fn) } : {}),
   notify,
+  vendor,
 });

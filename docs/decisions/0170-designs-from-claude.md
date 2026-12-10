@@ -82,3 +82,58 @@ a `.` or a space is "leave the world as it is", not "dig".
   unloaded chunks are out of reach of one `!design`.
 - A preset is the same for every place; a place it does not suit gets a structure of its own (a longer, dearer answer).
 - The checks cannot judge taste: a design that passes is buildable, not necessarily good.
+
+## Addendum (2026-12-10): versions, the change call, a preset copied (Track DG2)
+
+The owner asked to see the designs in the panel, in 3D, and to change one by saying what to add, remove or change,
+going back to an earlier one when a change is worse. The panel's half is [0061](0061-panel-push-and-modules.md)'s
+addendum and [../panel.md](../panel.md) "Designs"; how it works: [../dev/design.md](../dev/design.md) "Versions".
+
+1. **A design has versions.** `build/designs/<name>.json` stays the current version (what `!build design`,
+   `!build file` and DG1's readers read); `build/designs/versions/<name>/v<n>.json` holds every version with what was
+   asked for it (`change`), the version it came from (`from`), the answer it was placed from (`answer`), its bill
+   (`need`) and the site it was checked against (`slice`). A design made before versions is version 1, copied into the
+   folder the first time it changes. `!design versions <name>` lists them (a member's to read), `!design use <name> v<n>`
+   makes one current (the owner's), `!design forget` forgets them all. The versions folder is no build folder: the file
+   lists never read it.
+2. **The site is kept with the design.** The slice the checks read is kept beside the versions
+   (`versions/<name>/site-<ref>.json`, one per site, its reference a hash of its text), column by column as runs of
+   (kind, count) with the flags the checks read (free, water, lava, solid, built by a player, falls): 18 to 32 KB for
+   the scenes' slices of 18 000 to 45 000 cells, read back cell for cell as it was read. A change is checked against
+   it: the place may be far from the bot (its chunks not loaded), and once the design is built its blocks would read as
+   a player's and fail "no cell is a block a player built". A design made before versions has none: its first change
+   reads the site round it again, its own blocks there read as air.
+3. **A change is one call that answers the whole design.** `!design change <name> <words>` sends the site as it was
+   read, the materials now, the current version in the answer's own schema (its kept answer; a preset's name and
+   copies; one written back from the file for a design made before versions) and the words, with the same system block
+   (cached), checks and at most two repair rounds as `!design`. The answer is the whole changed design, not a list of
+   edits: an edit format would be a second schema with its own checks, while the whole design is an answer the model
+   already writes well, and costs about the same (the change rounds measured: $0.12 to $0.19 against $0.29 for the
+   first design they changed). The reply says what changed (blocks added, removed and changed, cells more or fewer
+   dug) and how to go back. A change that fails its checks keeps the current version; every call counts against
+   `design.monthlyUsd` and says its cost.
+4. **`!design from <preset> [at <place>] [<words>]`** sends a preset's structure written out as layers, legend and
+   `clear` boxes and asks for it changed by the words, as a design of its own (`basedOn` names the preset). The preset
+   that ships never changes.
+5. **The current version is what is built, over any other.** `!build design <name>` builds the current version. A
+   cell another version builds that this one leaves empty or fills with another block is dug first, only when the world
+   holds that version's block there (a block a player put there since stays). A cell that was not free (or liquid) in
+   that version's kept site is dug only where this version puts another block: a floor set into the grass where this
+   one wants nothing stays as it is (a hole is no more the grass than the floor is). The undo cells ride with the design
+   to the builder's dig part, before its own dug cells (a cell both dig holds a version's block, not a player's),
+   highest first. A structure with every block there already after the dig (a version that only took blocks away) is
+   no build: `build design <name>: done, its N blocks there already`.
+
+Rejected: an edit format (above); keeping the latest version only (the owner asked to go back); reading the site again
+for every change (the reasons in 2); a change as a new design of another name (the owner thinks of one house in
+versions, and the build of a version over another needs to know which cells were the design's own).
+
+Measured (2026-12-10, real calls on the recorded scenes, all checked on their first round): the starter house copied
+with a covered porch, $0.29 in 53 s; "add a chimney", $0.13 in 28 s (6 blocks added, 1 changed); "remove the porch",
+$0.12 in 23 s (45 blocks removed, 12 fewer cells dug); "add a flower bed of poppies along the front wall" typed on the
+panel, $0.19 in 25 s (12 blocks added; it said the bot cannot get poppies and left the bed ready for them); "add a small
+oak bench beside the door" typed on the panel, $0.22 in 32 s (2 blocks added; the screen opened the new version by
+itself); the large house copied onto the stone-house scene, asked "on this hillside" (the model read the site as
+level and said so), $0.12 in 22 s. Six calls, $1.07 in all. On a test server (bds-build), the recorded rounds: v2 (the
+porch and the chimney) built and read back 249 of 249 cells, then v3 built over it: the porch's 33 blocks dug in 39 s,
+the structure there already (`build design <name>: done`), 237 of 237 cells read back with the porch's cells air.

@@ -58,6 +58,9 @@ import { PANEL_BUDGETS } from './budgets.ts';
 import { CHAT_TOPIC, EVENTS_TOPIC, OWNER_TOPIC, STATE_SAMPLE_MS, STATE_TOPIC } from './shared.ts';
 import { StorageLive } from './storage.ts'; // decision 0065: storage as a database
 import { JobsLive } from './jobs.ts'; // the job queue and the standing goals
+import { DesignsLive } from './designs.ts'; // decision 0170 addendum: the Designs screen
+import { vendorRoute } from './vendor.ts'; // three.js for the Designs screen's 3D view
+import { designCommandOf } from '../../chat/commands-design.ts';
 import { goalsOf, queueOf } from '../../chat/commands-queue.ts';
 import { brakeOf } from '../../tasks/brake.ts';
 import { dangerOf } from '../../tasks/danger.ts';
@@ -288,6 +291,8 @@ export interface Panel {
   readonly storage: StorageLive | undefined;
   /** the job queue's wire (topic `jobs`, /api/jobs); undefined while the panel is off. */
   readonly jobs: JobsLive | undefined;
+  /** decision 0170 addendum: the Designs screen's wire (topic `designs`, /api/designs*); undefined while the panel is off. */
+  readonly designs: DesignsLive | undefined;
   /** Add a route behind the panel's token (asked after the panel's own, before the health server's); works before or after start(). */
   use(route: HealthRoute): void;
 }
@@ -681,6 +686,9 @@ export function setupPanel(d: PanelDeps): Panel {
   // ---- the job queue and the standing goals (docs/queue.md); the view's actions are chat commands
   const jobs = plan.mode === 'off' ? undefined : new JobsLive({ hub, source: { queue: () => queueOf(runningTask), goals: () => goalsOf(runningTask), runAs: () => chat.owners.names[0] ?? null }, log });
 
+  // ---- decision 0170 addendum: the Designs screen (the saved designs and presets, the 3D view's data); its actions are chat commands
+  const designs = plan.mode === 'off' ? undefined : new DesignsLive({ hub, source: () => designCommandOf(runningTask), colours: colours && typeof colours.peek === 'function' ? colours : undefined, log });
+
   // ---- away mode (docs/away.md): the timeline, the notes (notify), the questions; in the lite state
   if (plan.mode !== 'off' || d.discord || d.noteSinks?.length) { // Discord needs the notes without the panel too (the bot too)
     const bus = d.events ?? eventBus;
@@ -760,7 +768,7 @@ export function setupPanel(d: PanelDeps): Panel {
   // decision 0061: one route list behind the sign-in: the panel's own routes, the stream, whatever other
   // modules add with use() (docs/panel.md "Add a topic"), then the page's modules (/ui/<hash>/...)
   let modulesRoute: HealthRoute | undefined;
-  const routeList: HealthRoute[] = [signIn, routes, hub.route(), ...(map ? [map.route()] : []), ...(positions ? [positions.route()] : []), ...(storage ? [storage.route()] : []), ...(jobs ? [jobs.route()] : []), ...(away ? [away.route()] : [])];
+  const routeList: HealthRoute[] = [signIn, routes, hub.route(), ...(map ? [map.route()] : []), ...(positions ? [positions.route()] : []), ...(storage ? [storage.route()] : []), ...(jobs ? [jobs.route()] : []), ...(designs ? [designs.route(), vendorRoute()] : []), ...(away ? [away.route()] : [])];
   const allRoutes: HealthRoute = (path, req, res) => {
     for (const r of routeList) if (r(path, req, res)) return true;
     return modulesRoute?.(path, req, res) ?? false;
@@ -780,6 +788,7 @@ export function setupPanel(d: PanelDeps): Panel {
     positions,
     storage,
     jobs,
+    designs,
     use: (route) => {
       routeList.push(route);
     },
@@ -820,6 +829,7 @@ export function setupPanel(d: PanelDeps): Panel {
       faces?.dispose(); // decision 0161
       storage?.stop(); // decision 0065
       jobs?.stop();
+      designs?.stop();
       away?.stop();
       if (discord) settingNotes.delete('notifyDiscord');
       if (pushT) clearTimeout(pushT);

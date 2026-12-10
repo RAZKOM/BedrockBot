@@ -15,6 +15,7 @@ import { setupBring } from './bring.ts';
 import { setupMapView } from './mapview.ts';
 import { setupStorage } from './storage.ts';
 import { setupJobs } from './jobs.ts';
+import { setupDesigns } from './designs.ts';
 import { setupAway } from './away.ts';
 import { setupNotify } from './notify.ts';
 import { setupPreview } from './preview.ts';
@@ -126,6 +127,7 @@ export function start(env: Env): Started {
   const away = setupAway(page, views, jobs); // Activity's record, the questions, the notes
   const renderNotify = setupNotify(page, views);
   setupAccess(page, views);
+  setupDesigns(page, views); // decision 0170 addendum: the saved designs, the presets, the 3D view
   setupTables(page, (cmds) => commands.setHelp(cmds));
   jobs.onChange(() => {
     shell.render(page.last);

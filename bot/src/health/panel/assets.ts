@@ -61,6 +61,16 @@ export function importSpecifiers(code: string): string[] {
 /** Stripped code with anything but comments and whitespace in it. */
 const hasCode = (code: string): boolean => code.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').trim() !== '';
 
+/**
+ * decision 0061 addendum (the Designs screen): the entry module may hold one dynamic import, its `vendor` loader of a
+ * library the panel serves under VENDOR_PREFIX (vendor.ts), guarded by that prefix; any other dynamic import is refused.
+ */
+export function vendorImport(m: Pick<ClientModule, 'path' | 'code'>): boolean {
+  if (m.path !== ENTRY_MODULE) return false;
+  const calls = m.code.match(/\bimport\s*\(/g) ?? [];
+  return calls.length === 1 && /url\.startsWith\(VENDOR_PREFIX\)[^\n]*\?\s*import\(url\)/.test(m.code);
+}
+
 /** Read, strip and check the modules (throws with every problem listed); types-only files are left out. */
 export function loadClientModules(dir = PANEL_DIR): ClientModule[] {
   const files = ['shared.ts', ...readdirSync(join(dir, 'client')).filter((f) => f.endsWith('.ts')).sort().map((f) => `client/${f}`)];
@@ -72,7 +82,7 @@ export function loadClientModules(dir = PANEL_DIR): ClientModule[] {
   const known = new Set(files);
   const problems: string[] = [];
   for (const m of mods) {
-    if (/\bimport\s*\(/.test(m.code)) problems.push(`${m.path}: dynamic import()`);
+    if (/\bimport\s*\(/.test(m.code) && !vendorImport(m)) problems.push(`${m.path}: dynamic import()`);
     if (/^\s*import\s*\{\s*\}\s*from/m.test(m.code)) problems.push(`${m.path}: an import that strips to \`import {} from\` (write \`import type\`)`);
     for (const spec of importSpecifiers(m.code)) {
       const target = spec.startsWith('.') ? posix.normalize(posix.join(posix.dirname(m.path), spec)) : spec;

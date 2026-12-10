@@ -264,6 +264,21 @@ export interface DesignFile {
   /** The structure's blocks and the site work's (cells each part fills, the doors' upper halves aside). */
   blocks: number;
   siteBlocks: number;
+  // ---- decision 0170 addendum (versions; a design made before them has none of these: it is version 1) ----
+  /** This version's number (1, 2, ...); `<name>.json` holds the current one, every one is in versions/<name>/v<rev>.json. */
+  rev?: number;
+  /** The version this one was changed from. */
+  from?: number;
+  /** What was asked for this version (`!design change <name> <words>`); a first version's is `request`. */
+  change?: string;
+  /** The preset a design was copied from (`!design from <preset> <words>`): the copy is the design's own. */
+  basedOn?: string;
+  /** The model's answer (the site's frame): a change starts from it. */
+  answer?: DesignAnswer;
+  /** The kept site (site.ts SiteSnapshot) in versions/<name>/site-<slice>.json: a change is checked against it. */
+  slice?: string;
+  /** What the blocks of both parts take, by item (the bill's need when it was made). */
+  need?: Record<string, number>;
 }
 
 export function isDesignFile(v: unknown): v is DesignFile {

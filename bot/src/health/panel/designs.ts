@@ -1,0 +1,529 @@
+// The Designs screen's data (docs/panel.md "Designs", docs/dev/design.md "The 3D view", decision 0170 addendum):
+//
+//   topic `designs` (state)        the saved designs (name, version, size, blocks, what they take, cost, when made),
+//                                  the presets, this month's spend, the design call in flight (its seconds and round)
+//                                  and how the last one ended; refreshed on every change `!design` reports
+//   GET /api/designs               the same, for a page that polls
+//   GET /api/designs/view?name=<design>[&rev=<n>] | ?preset=<name>
+//                                  one design's version (or a preset) for the 3D view: its blocks, site work, dug cells
+//                                  and the kept site's ground by kind (a palette of shapes and colours), what changed
+//                                  from the version it was made from, its versions, its bill now and where it stands
+//
+// Read-only: changing a design, making a version current, copying a preset and building are chat commands through
+// POST /api/cmd (`!design change ...`, `!design use ...`, `!design from ...`, `!build design ...`), checked by role there.
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { gzipSync } from 'node:zlib';
+import type { DesignCommand } from '../../chat/commands-design.ts';
+import type { Logger } from '../../log.ts';
+import { designPlaces, designSite, type DesignFile } from '../../skills/build/design/answer.ts';
+import { presetStructure, type Preset } from '../../skills/build/design/presets.ts';
+import { siteFromSnapshot, type SiteSnapshot } from '../../skills/build/design/site.ts';
+import { listDesigns } from '../../skills/build/design/store.ts';
+import { askOf, designDiff, diffText, listVersions, loadSite, loadVersion, needOf, revOf } from '../../skills/build/design/versions.ts';
+import { readLayers } from '../../skills/build/formats/layers.ts';
+import { placeStructure } from '../../skills/build/formats/index.ts';
+import { blockId, type BuildBlock, type Cell } from '../../skills/build/types.ts';
+import type { HealthRoute } from '../map/routes.ts';
+import { PANEL_BUDGETS } from './budgets.ts';
+import { colourOf, shapeOf } from './designshapes.ts';
+import { DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_TOPIC } from './shared.ts';
+import type { StreamHub, Topic } from './stream.ts';
+
+/** The topic is sampled this often while a stream listens (the seconds of a call in flight). */
+export const SAMPLE_MS = 2000;
+/** After a change: the topic is refreshed this much later. */
+export const REFRESH_MS = 200;
+/** Designs the topic lists (the newest). */
+export const TOPIC_DESIGNS = 40;
+/** The list is read from the folder again after this long even without a change `!design` reported. */
+export const LIST_TTL_MS = 30_000;
+/** Ground cells a view carries at most (the nearest the design first). */
+export const TERRAIN_MAX = 24_000;
+
+/** One saved design in the list. */
+export interface DesignRow {
+  name: string;
+  /** Its current version and how many it has. */
+  rev: number;
+  revs: number;
+  about: string;
+  /** What was asked for the current version. */
+  ask: string;
+  size: [number, number, number];
+  blocks: number;
+  site: number;
+  digs: number;
+  /** What its blocks take: the most-used items (item, count) and how many kinds. */
+  top: [string, number][];
+  kinds: number;
+  /** Every version's calls together. */
+  usd: number;
+  created: string;
+  preset?: string;
+  basedOn?: string;
+}
+
+export interface PresetRow {
+  name: string;
+  about: string;
+  size: [number, number, number];
+  items: number;
+  ground: string;
+  repeats: boolean;
+}
+
+/** The `designs` topic's value (and GET /api/designs). */
+export interface DesignsSummary {
+  /** false: this task has no `!design` (no builder) or no designs folder; the screen lists the presets only. */
+  on: boolean;
+  month: { usd: number; calls: number; budget: number } | null;
+  busy: { kind: 'new' | 'change' | 'from'; name: string | null; words: string; secs: number; round: number } | null;
+  last: { secs: number; ok: boolean; kind: 'new' | 'change' | 'from'; name: string | null; rev: number | null; line: string; usd: number } | null;
+  designs: DesignRow[];
+  presets: PresetRow[];
+}
+
+/** A kind of the view's palette: its name, colour (0xRRGGBB), boxes (6 numbers each, sixteenths) and see-through. */
+export interface ViewKind {
+  n: string;
+  c: number;
+  b: number[];
+  t?: 1;
+}
+
+/** GET /api/designs/view */
+export interface DesignView {
+  kind: 'design' | 'preset';
+  name: string;
+  rev: number | null;
+  about: string;
+  ask: string | null;
+  versions: { rev: number; from: number | null; ask: string; created: string; usd: number; blocks: number; current: boolean }[];
+  /** The world cell of the view's 0 0 0 (a preset: its own frame). */
+  origin: [number, number, number];
+  /** The frame's size: everything the view shows, the ground too. */
+  size: [number, number, number];
+  /** The structure's own size (x y z), as `!design list` says it. */
+  dims: [number, number, number];
+  kinds: ViewKind[];
+  /** x y z kind, four numbers a cell, from origin. */
+  blocks: number[];
+  site: number[];
+  /** The dug cells left air (a room, a stairway, a cut; a cell dug to build into shows as its block), x y z, three a cell. */
+  digs: number[];
+  /** The kept site's ground that shows (cells beside a free one), x y z kind; null without a kept site. */
+  terrain: number[] | null;
+  /** The site's feet height from origin (the ground the owner stood on), null for a preset. */
+  feet: number | null;
+  /** What changed from the version it was made from: added and changed cells x y z, removed x y z kind. */
+  diff: { from: number; added: number[]; removed: number[]; changed: number[]; text: string } | null;
+  /** What it takes now (the bill's summary) and its totals. */
+  bill: string;
+  totals: { blocks: number; site: number; digs: number };
+  /** `at 120 64 -40, facing south` (a preset: its size). */
+  where: string;
+  usd: number;
+  created: string | null;
+}
+
+export interface DesignsLiveOptions {
+  hub: StreamHub;
+  /** The running task's `!design` (none: the task has no builder). */
+  source: () => DesignCommand | undefined;
+  /** The panel map's colour of a block name (icons/colours.ts BlockColours; absent: the tables alone). */
+  colours?: { load(names: Iterable<string>): Promise<void>; peek(name: string): number | null | undefined } | null | undefined;
+  log?: Logger;
+  now?: () => number;
+}
+
+const k3 = (c: Cell): string => `${c.x},${c.y},${c.z}`;
+const kindKey = (b: Pick<BuildBlock, 'name' | 'states'>): string => {
+  const st = b.states ?? {};
+  const keys = Object.keys(st).sort();
+  return keys.length ? `${blockId(b.name)}[${keys.map((k) => `${k}=${String(st[k])}`).join(',')}]` : blockId(b.name);
+};
+
+/** The most of a row's ask (the list shows the start of it; the view has it whole). */
+export const ROW_ASK = 160;
+const clip = (t: string, n: number): string => (t.length <= n ? t : `${t.slice(0, n - 3)}...`);
+
+/** A design's row of the list. */
+export function designRow(d: DesignFile, revs: { rev: number; usd: number }[]): DesignRow {
+  const need = [...needOf(d)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return {
+    name: d.name,
+    rev: revOf(d),
+    revs: Math.max(1, revs.length),
+    about: d.about,
+    ask: clip(askOf(d), ROW_ASK),
+    size: d.size,
+    blocks: d.blocks,
+    site: d.siteBlocks,
+    digs: d.digs.length,
+    top: need.slice(0, 3),
+    kinds: need.length,
+    usd: Math.round((revs.length ? revs.reduce((a, v) => a + v.usd, 0) : d.usd) * 100) / 100,
+    created: d.created,
+    ...(d.preset ? { preset: d.preset } : {}),
+    ...(d.basedOn ? { basedOn: d.basedOn } : {}),
+  };
+}
+
+export function presetRow(p: Preset): PresetRow {
+  return { name: p.name, about: p.about, size: p.size, items: Object.values(p.bill).reduce((a, b) => a + b, 0), ground: p.ground, repeats: !!p.repeat };
+}
+
+/** A palette of kinds shared by the view's parts. */
+class Palette {
+  readonly kinds: ViewKind[] = [];
+  private readonly at = new Map<string, number>();
+  private readonly art: ((name: string) => number | null | undefined) | undefined;
+
+  constructor(art?: (name: string) => number | null | undefined) {
+    this.art = art;
+  }
+
+  of(name: string, states?: Readonly<Record<string, unknown>>): number {
+    const key = kindKey({ name, ...(states ? { states } : {}) });
+    let i = this.at.get(key);
+    if (i === undefined) {
+      const s = shapeOf(name, states ?? {});
+      i = this.kinds.length;
+      this.kinds.push({ n: blockId(name), c: colourOf(name, this.art), b: s.boxes.flat(), ...(s.see ? { t: 1 as const } : {}) });
+      this.at.set(key, i);
+    }
+    return i;
+  }
+}
+
+/** The ground of a kept site that shows: cells not free beside a free one, the design's own cells aside. */
+export function terrainCells(snap: SiteSnapshot, taken: ReadonlySet<string>, centre: Cell, max = TERRAIN_MAX): { pos: Cell; name: string }[] {
+  const s = siteFromSnapshot(snap);
+  const o = s.origin;
+  const out: { pos: Cell; name: string; d: number }[] = [];
+  const N = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+  for (let z = 0; z < s.side; z++) {
+    for (let x = 0; x < s.side; x++) {
+      for (let y = s.low; y <= s.high; y++) {
+        const c = s.read(x, y, z);
+        if (!c || c.free) continue;
+        const pos = { x: o.x + x, y: o.y + y, z: o.z + z };
+        if (taken.has(k3(pos))) continue;
+        let shows = false;
+        for (const [dx, dy, dz] of N) {
+          const n = s.read(x + dx, y + dy, z + dz);
+          if (n?.free || (n?.liquid && !c.liquid)) {
+            shows = true;
+            break;
+          }
+        }
+        if (shows) out.push({ pos, name: c.name, d: Math.abs(pos.x - centre.x) + Math.abs(pos.z - centre.z) + Math.abs(pos.y - centre.y) / 2 });
+      }
+    }
+  }
+  if (out.length > max) out.sort((a, b) => a.d - b.d).length = max;
+  return out.map(({ pos, name }) => ({ pos, name }));
+}
+
+/** Everything a view shows, in world cells, before it is put in its frame. */
+interface ViewParts {
+  blocks: BuildBlock[];
+  site: BuildBlock[];
+  digs: Cell[];
+  terrain: { pos: Cell; name: string }[];
+  removed: BuildBlock[];
+  added: Cell[];
+  changed: Cell[];
+  feet: number | null;
+}
+
+function frame(p: ViewParts, art: ((n: string) => number | null | undefined) | undefined): Pick<DesignView, 'origin' | 'size' | 'kinds' | 'blocks' | 'site' | 'digs' | 'terrain'> & { rel: (c: Cell) => [number, number, number]; diff: { added: number[]; removed: number[]; changed: number[] } } {
+  const all: Cell[] = [...p.blocks.map((b) => b.pos), ...p.site.map((b) => b.pos), ...p.digs, ...p.terrain.map((t) => t.pos), ...p.removed.map((b) => b.pos)];
+  const lo = { x: Infinity, y: Infinity, z: Infinity };
+  const hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const c of all) {
+    lo.x = Math.min(lo.x, c.x);
+    lo.y = Math.min(lo.y, c.y);
+    lo.z = Math.min(lo.z, c.z);
+    hi.x = Math.max(hi.x, c.x);
+    hi.y = Math.max(hi.y, c.y);
+    hi.z = Math.max(hi.z, c.z);
+  }
+  if (!all.length) {
+    lo.x = lo.y = lo.z = 0;
+    hi.x = hi.y = hi.z = 0;
+  }
+  const rel = (c: Cell): [number, number, number] => [c.x - lo.x, c.y - lo.y, c.z - lo.z];
+  const pal = new Palette(art);
+  const cells = (list: BuildBlock[]): number[] => list.flatMap((b) => [...rel(b.pos), pal.of(b.name, b.states)]);
+  const blocks = cells(p.blocks);
+  const site = cells(p.site);
+  const removed = cells(p.removed);
+  const terrain = p.terrain.flatMap((t) => [...rel(t.pos), pal.of(t.name)]);
+  return {
+    origin: [lo.x, lo.y, lo.z],
+    size: [hi.x - lo.x + 1, hi.y - lo.y + 1, hi.z - lo.z + 1],
+    kinds: pal.kinds,
+    blocks,
+    site,
+    digs: p.digs.flatMap(rel),
+    terrain,
+    rel,
+    diff: { added: p.added.flatMap(rel), removed, changed: p.changed.flatMap(rel) },
+  };
+}
+
+const FACING: Record<string, string> = { north: 'north', south: 'south', east: 'east', west: 'west' };
+const DIM = ['', ' in the Nether', ' in the End'];
+
+/** A design's version for the 3D view. */
+export function designView(dir: string, d: DesignFile, bill: string, art?: (n: string) => number | null | undefined): DesignView {
+  const versions = listVersions(dir, d.name);
+  const base = d.from !== undefined ? loadVersion(dir, d.name, d.from) : undefined;
+  const blocks = designPlaces(d);
+  const site = designSite(d);
+  const taken = new Set([...blocks, ...site].map((b) => k3(b.pos)));
+  // the wire boxes are the cells left air (a room, a stairway, a cut); a cell dug to build into shows as its block
+  const digs = d.digs.map(([x, y, z]) => ({ x, y, z })).filter((c) => !taken.has(k3(c)));
+  const snap = loadSite(dir, d.name, d.slice);
+  const centre = { x: d.at[0] + Math.floor(d.size[0] / 2), y: d.at[1], z: d.at[2] + Math.floor(d.size[2] / 2) };
+  const terrain = snap ? terrainCells(snap, taken, centre) : [];
+  const diff = base ? designDiff(base, d) : undefined;
+  const f = frame({ blocks, site, digs, terrain, removed: diff?.removed ?? [], added: diff?.added.map((b) => b.pos) ?? [], changed: diff?.changed.map((b) => b.pos) ?? [], feet: d.asked.y }, art);
+  const dim = typeof d.asked.dimension === 'number' ? (DIM[d.asked.dimension] ?? '') : '';
+  return {
+    kind: 'design',
+    name: d.name,
+    rev: revOf(d),
+    about: d.about,
+    ask: askOf(d),
+    versions: versions.map((v) => ({ rev: v.rev, from: v.from ?? null, ask: v.ask, created: v.created, usd: v.usd, blocks: v.blocks + v.siteBlocks, current: v.current })),
+    origin: f.origin,
+    size: f.size,
+    dims: d.size,
+    kinds: f.kinds,
+    blocks: f.blocks,
+    site: f.site,
+    digs: f.digs,
+    terrain: snap ? f.terrain : null,
+    feet: d.asked.y - f.origin[1],
+    diff: diff && base ? { from: revOf(base), ...f.diff, text: diffText(diff) || 'no block changed' } : null,
+    bill,
+    totals: { blocks: d.blocks, site: d.siteBlocks, digs: d.digs.length },
+    where: `at ${d.at.join(' ')}${FACING[d.asked.facing] ? `, its front to the ${FACING[d.asked.facing]}` : ''}${dim}`,
+    usd: d.usd,
+    created: d.created,
+  };
+}
+
+
+/** A preset for the 3D view (its own frame, turned 0). */
+export function presetView(p: Preset, bill: string, art?: (n: string) => number | null | undefined): DesignView {
+  const t = presetStructure(p);
+  const s = readLayers(JSON.stringify({ name: p.name, layers: t.layers, legend: t.legend }), p.name);
+  const blocks = placeStructure(s, { x: 0, y: 0, z: 0 }, 0);
+  const own = new Set(blocks.map((b) => k3(b.pos)));
+  const digs: Cell[] = [];
+  for (const [x1, y1, z1, x2, y2, z2] of t.clear) {
+    for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) for (let z = Math.min(z1, z2); z <= Math.max(z1, z2); z++) if (!own.has(`${x},${y},${z}`)) digs.push({ x, y, z });
+  }
+  const f = frame({ blocks, site: [], digs, terrain: [], removed: [], added: [], changed: [], feet: null }, art);
+  return {
+    kind: 'preset',
+    name: p.name,
+    rev: null,
+    about: p.about,
+    ask: null,
+    versions: [],
+    origin: f.origin,
+    size: f.size,
+    dims: p.size,
+    kinds: f.kinds,
+    blocks: f.blocks,
+    site: [],
+    digs: f.digs,
+    terrain: null,
+    feet: null,
+    diff: null,
+    bill,
+    totals: { blocks: blocks.length, site: 0, digs: digs.length },
+    where: p.ground === 'buried' ? 'dug into the ground' : p.ground === 'span' ? 'across a gap' : 'on level ground',
+    usd: 0,
+    created: null,
+  };
+}
+
+export class DesignsLive {
+  readonly topic: Topic;
+  private readonly o: DesignsLiveOptions;
+  private readonly now: () => number;
+  private watched: DesignCommand | undefined;
+  private off: (() => void) | undefined;
+  private timer: NodeJS.Timeout | undefined;
+  private list: { rev: number; at: number; rows: DesignRow[] } | undefined;
+  readonly stats = { refreshes: 0, lists: 0, views: 0 };
+
+  constructor(o: DesignsLiveOptions) {
+    this.o = o;
+    this.now = o.now ?? Date.now;
+    this.topic = o.hub.topic(DESIGNS_TOPIC, { kind: 'state', read: () => this.summary(), sampleMs: SAMPLE_MS, budget: PANEL_BUDGETS.designs, deltaBudget: PANEL_BUDGETS.designsDelta });
+    this.watch();
+  }
+
+  /** Follow the task's `!design` (registered with the task's commands; a test may swap it). */
+  private watch(): DesignCommand | undefined {
+    const c = this.o.source();
+    if (c !== this.watched) {
+      this.off?.();
+      this.watched = c;
+      this.list = undefined;
+      this.off = c?.onChange(() => this.changed());
+    }
+    return c;
+  }
+
+  changed(): void {
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.stats.refreshes++;
+      this.topic.refresh();
+    }, REFRESH_MS);
+    this.timer.unref?.();
+  }
+
+  private rows(c: DesignCommand, dir: string): DesignRow[] {
+    const now = this.now();
+    if (this.list?.rev === c.rev && now - this.list.at < LIST_TTL_MS) return this.list.rows;
+    this.stats.lists++;
+    const rows = listDesigns(dir)
+      .slice(0, TOPIC_DESIGNS)
+      .map((d) => designRow(d, listVersions(dir, d.name)));
+    this.list = { rev: c.rev, at: now, rows };
+    return rows;
+  }
+
+  /** The topic's value. */
+  summary(): DesignsSummary {
+    const c = this.watch();
+    const presets = c ? [...c.presets().values()].map(presetRow) : [];
+    if (!c?.dir) return { on: false, month: null, busy: null, last: null, designs: [], presets };
+    const now = this.now();
+    const b = c.busyNow();
+    const l = c.lastNow();
+    const m = c.spend();
+    return {
+      on: true,
+      month: m ? { ...m, usd: Math.round(m.usd * 100) / 100 } : null,
+      busy: b ? { kind: b.kind, name: b.name ?? null, words: b.words.slice(0, 200), secs: Math.max(0, Math.round((now - b.t0) / 1000)), round: b.round } : null,
+      last: l ? { secs: Math.max(0, Math.round((now - l.at) / 1000)), ok: l.ok, kind: l.kind, name: l.name ?? null, rev: l.rev ?? null, line: l.line, usd: l.usd } : null,
+      designs: this.rows(c, c.dir),
+      presets,
+    };
+  }
+
+  /** One design's version (or a preset) for the 3D view; a string: why there is none. */
+  async view(q: { name?: string; rev?: number; preset?: string }): Promise<DesignView | string> {
+    const c = this.watch();
+    if (!c) return 'no designs in this task';
+    this.stats.views++;
+    const art = await this.art(q);
+    if (q.preset !== undefined) {
+      const p = c.presets().get(q.preset);
+      if (!p) return `no preset ${q.preset}`;
+      return presetView(p, c.billOf(new Map(Object.entries(p.bill))).line, art);
+    }
+    if (!c.dir || !q.name) return 'no such design';
+    const cur = listVersions(c.dir, q.name);
+    if (!cur.length) return `no design ${q.name}`;
+    const rev = q.rev ?? cur.find((v) => v.current)?.rev ?? cur[cur.length - 1]!.rev;
+    const d = loadVersion(c.dir, q.name, rev);
+    if (!d) return `${q.name} has no version ${rev}`;
+    return designView(c.dir, d, c.billOf(needOf(d)).line, art);
+  }
+
+  /** The panel map's colours of the names a view will show (computed once per name, kept by BlockColours). */
+  private async art(q: { name?: string; rev?: number; preset?: string }): Promise<((n: string) => number | null | undefined) | undefined> {
+    const colours = this.o.colours;
+    if (!colours) return undefined;
+    const c = this.watched;
+    const names = new Set<string>();
+    try {
+      if (q.preset !== undefined) {
+        const p = c?.presets().get(q.preset);
+        for (const v of Object.values(p?.legend ?? {})) names.add(blockId(typeof v === 'string' ? v : v.name));
+      } else if (c?.dir && q.name) {
+        const vs = listVersions(c.dir, q.name);
+        const d = loadVersion(c.dir, q.name, q.rev ?? vs.find((v) => v.current)?.rev ?? 1);
+        if (d) {
+          for (const v of Object.values(d.legend)) names.add(blockId(typeof v === 'string' ? v : v.name));
+          for (const g of d.site) names.add(blockId(typeof g.block === 'string' ? g.block : g.block.name));
+          const snap = loadSite(c.dir, q.name, d.slice);
+          for (const [n] of snap?.kinds ?? []) names.add(blockId(n));
+        }
+      }
+      await colours.load(names);
+    } catch (e) {
+      this.o.log?.debug(`designs: the block colours did not load: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return (n) => colours.peek(n);
+  }
+
+  route(): HealthRoute {
+    return (path: string, req: IncomingMessage, res: ServerResponse): boolean => {
+      if (path !== DESIGNS_PATH && path !== DESIGN_VIEW_PATH) return false;
+      const method = req.method ?? 'GET';
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { error: 'method not allowed' });
+        return true;
+      }
+      if (path === DESIGNS_PATH) {
+        try {
+          send(res, 200, this.summary(), method === 'HEAD');
+        } catch (e) {
+          send(res, 500, { error: e instanceof Error ? e.message : String(e) });
+        }
+        return true;
+      }
+      const sp = new URL(req.url ?? path, 'http://localhost').searchParams;
+      const name = (sp.get('name') ?? '').toLowerCase().slice(0, 40);
+      const preset = sp.get('preset');
+      const revText = sp.get('rev');
+      const rev = revText === null || revText === '' ? undefined : Number(revText);
+      if ((rev !== undefined && (!Number.isInteger(rev) || rev < 1)) || (!name && preset === null)) {
+        send(res, 400, { error: 'name (and rev, a whole number) or preset' });
+        return true;
+      }
+      this.view({ ...(name ? { name } : {}), ...(rev !== undefined ? { rev } : {}), ...(preset !== null ? { preset: preset.toLowerCase().slice(0, 40) } : {}) }).then(
+        (v) => (typeof v === 'string' ? send(res, 404, { error: v }) : sendZipped(res, v, method === 'HEAD', /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')))),
+        (e: unknown) => send(res, 500, { error: e instanceof Error ? e.message : String(e) }),
+      );
+      return true;
+    };
+  }
+
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.off?.();
+  }
+}
+
+/** A view answer, gzipped when the browser takes it (a large site's ground is most of it and packs well). */
+export function viewBody(v: DesignView, zip: boolean): Buffer {
+  const raw = Buffer.from(`${JSON.stringify(v)}\n`, 'utf8');
+  return zip ? gzipSync(raw, { level: 6 }) : raw;
+}
+
+function sendZipped(res: ServerResponse, v: DesignView, head: boolean, zip: boolean): void {
+  if (res.headersSent) return;
+  const out = viewBody(v, zip);
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': out.length, vary: 'accept-encoding', ...(zip ? { 'content-encoding': 'gzip' } : {}) });
+  res.end(head ? undefined : out);
+}
+
+function send(res: ServerResponse, status: number, body: unknown, head = false): void {
+  if (res.headersSent) return;
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(head ? undefined : `${JSON.stringify(body)}\n`);
+}

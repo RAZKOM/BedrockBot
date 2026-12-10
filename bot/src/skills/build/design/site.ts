@@ -175,6 +175,145 @@ export function readSite(reader: SiteReader, feet: Cell, facing: Cardinal, plan:
   return { plan, origin, side, site, facing, centred, ground, top, low, high, ...(layers ? { layers } : {}), unknown, read };
 }
 
+// ---- the site kept with a design (decision 0170 addendum: versions) --------------------------------------------
+
+/**
+ * The slice as it was read, kept with a design so that a change (`!design change`) is drawn and checked against the
+ * same site, wherever the bot is then (and before the design was built there), and the panel's 3D view shows the
+ * ground round it: every cell of the slice and one cell round it (x and z -1..side, y low-1..high+1), the columns'
+ * ground heights and top blocks. Each cell is a kind (a name with the flags the checks read); a column is runs from its
+ * lowest cell up.
+ */
+export interface SiteSnapshot {
+  format: 'bedrockbot-site';
+  version: 1;
+  plan: SitePlan;
+  origin: [number, number, number];
+  side: number;
+  site: { x: number; z: number };
+  facing: Cardinal;
+  centred: boolean;
+  low: number;
+  high: number;
+  layers?: { from: number; to: number };
+  unknown: number;
+  /** Per column [z * side + x]: the ground height, null when not loaded. */
+  ground: (number | null)[];
+  /** Per column: the top block's kind, null when none. */
+  top: (number | null)[];
+  /** The kinds: [name, flags] (SNAP_FLAGS). */
+  kinds: [string, number][];
+  /** Per stored column [(z + 1) * (side + 2) + x + 1]: runs `kind, count, kind, count, ...` from y low-1 up; kind -1 = not loaded. */
+  cols: number[][];
+}
+
+/** A kind's flags in a snapshot. */
+export const SNAP_FLAGS = { free: 1, water: 2, lava: 4, solid: 8, built: 16, gravity: 32 } as const;
+
+const flagsOf = (c: SiteCell): number =>
+  (c.free ? SNAP_FLAGS.free : 0) | (c.liquid === 'water' ? SNAP_FLAGS.water : 0) | (c.liquid === 'lava' ? SNAP_FLAGS.lava : 0) | (c.solid ? SNAP_FLAGS.solid : 0) | (c.built ? SNAP_FLAGS.built : 0) | (c.gravity ? SNAP_FLAGS.gravity : 0);
+
+const cellOfKind = ([name, f]: [string, number]): SiteCell => ({
+  name,
+  free: (f & SNAP_FLAGS.free) !== 0,
+  liquid: f & SNAP_FLAGS.water ? 'water' : f & SNAP_FLAGS.lava ? 'lava' : undefined,
+  solid: (f & SNAP_FLAGS.solid) !== 0,
+  built: (f & SNAP_FLAGS.built) !== 0,
+  gravity: (f & SNAP_FLAGS.gravity) !== 0,
+});
+
+/** Read every cell of a slice (and one round it) into a snapshot. */
+export function snapshotSite(s: SiteSlice): SiteSnapshot {
+  const kinds: [string, number][] = [];
+  const kindOf = new Map<string, number>();
+  const kind = (c: SiteCell | undefined): number => {
+    if (!c) return -1;
+    const f = flagsOf(c);
+    const k = `${c.name}|${f}`;
+    let i = kindOf.get(k);
+    if (i === undefined) {
+      i = kinds.length;
+      kinds.push([c.name, f]);
+      kindOf.set(k, i);
+    }
+    return i;
+  };
+  const cols: number[][] = [];
+  for (let z = -1; z <= s.side; z++) {
+    for (let x = -1; x <= s.side; x++) {
+      const runs: number[] = [];
+      for (let y = s.low - 1; y <= s.high + 1; y++) {
+        const k = kind(s.read(x, y, z));
+        if (runs.length && runs[runs.length - 2] === k) runs[runs.length - 1] = runs[runs.length - 1]! + 1;
+        else runs.push(k, 1);
+      }
+      cols.push(runs);
+    }
+  }
+  return {
+    format: 'bedrockbot-site',
+    version: 1,
+    plan: { ...s.plan },
+    origin: [s.origin.x, s.origin.y, s.origin.z],
+    side: s.side,
+    site: { ...s.site },
+    facing: s.facing,
+    centred: s.centred,
+    low: s.low,
+    high: s.high,
+    ...(s.layers ? { layers: { ...s.layers } } : {}),
+    unknown: s.unknown,
+    ground: s.ground.map((g) => g ?? null),
+    top: s.top.map((t) => (t ? kind(t) : null)),
+    kinds,
+    cols,
+  };
+}
+
+export function isSiteSnapshot(v: unknown): v is SiteSnapshot {
+  const o = v as Partial<SiteSnapshot> | undefined;
+  return !!o && o.format === 'bedrockbot-site' && o.version === 1 && typeof o.side === 'number' && Array.isArray(o.cols) && Array.isArray(o.kinds) && Array.isArray(o.ground) && o.cols.length === (o.side + 2) * (o.side + 2);
+}
+
+/** The slice a snapshot keeps: it reads its cells as they were (undefined outside what was kept, as for a cell not loaded). */
+export function siteFromSnapshot(n: SiteSnapshot): SiteSlice {
+  const cells = n.kinds.map(cellOfKind);
+  const w = n.side + 2;
+  const tall = n.high - n.low + 3;
+  const decoded = new Map<number, Int16Array>();
+  const column = (i: number): Int16Array => {
+    let c = decoded.get(i);
+    if (!c) {
+      c = new Int16Array(tall).fill(-1);
+      const runs = n.cols[i] ?? [];
+      let y = 0;
+      for (let r = 0; r + 1 < runs.length; r += 2) for (let k = 0; k < runs[r + 1]! && y < tall; k++) c[y++] = runs[r]!;
+      decoded.set(i, c);
+    }
+    return c;
+  };
+  const read = (x: number, y: number, z: number): SiteCell | undefined => {
+    if (x < -1 || z < -1 || x > n.side || z > n.side || y < n.low - 1 || y > n.high + 1) return undefined;
+    const k = column((z + 1) * w + x + 1)[y - n.low + 1]!;
+    return k < 0 ? undefined : cells[k];
+  };
+  return {
+    plan: { ...n.plan },
+    origin: { x: n.origin[0], y: n.origin[1], z: n.origin[2] },
+    side: n.side,
+    site: { ...n.site },
+    facing: n.facing,
+    centred: n.centred,
+    ground: n.ground.map((g) => g ?? undefined),
+    top: n.top.map((t) => (t === null ? undefined : cells[t])),
+    low: n.low,
+    high: n.high,
+    ...(n.layers ? { layers: { ...n.layers } } : {}),
+    unknown: n.unknown,
+    read,
+  };
+}
+
 // ---- the text --------------------------------------------------------------------------------------------------
 
 /** Characters with a fixed meaning in the site's grids. */

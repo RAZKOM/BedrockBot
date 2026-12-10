@@ -64,8 +64,10 @@ export const PANEL_BUDGETS = {
    * Decision 0070's `detourFallHp` row (Track F23) took it to 197 761: raised to 198 000.
    * Decision 0110's `fightOrbs` row (Track K12) took it to 198 409: raised to 199 000.
    * Decision 0110's `mendTrips` row and the longer `autoMend` description (Track XP1) took it to 199 161: raised to 200 000.
+   * Decision 0170 addendum's Designs screen (its section, its dock button, its styles and the phone's one column for it)
+   * took it to 203 449: raised to 204 000.
    */
-  html: 200_000,
+  html: 204_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -98,8 +100,11 @@ export const PANEL_BUDGETS = {
    * 295 714: raised to 296 500. The alert slot's long job that ended short and job that gets nowhere
    * (tasks/job-alerts.ts; client/shell.ts 12 370) took it to 296 690: raised to 297 500. Decision 0170: who may ask
    * for a design (preview.ts, the rule of `!design` and the member's line) took it to 297 637: raised to 298 000.
+   * Decision 0170 addendum's Designs screen: client/designs.ts (13 613), scene.ts (6 508), viewer.ts (9 967; three.js
+   * itself is the `three` row, never a module) and their hooks in boot.ts, dom.ts, main.ts, preview.ts and shared.ts
+   * took it to 329 904 (39 modules, 109 972 gzip): raised to 330 500.
    */
-  modules: 298_000,
+  modules: 330_500,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
@@ -158,4 +163,27 @@ export const PANEL_BUDGETS = {
    * most every 3 s while the mark moves; never streamed. A real night's is a few KB.
    */
   timeline: 160_000,
+  /**
+   * decision 0170 addendum: a `designs` topic snapshot, worst case (40 designs with 40-character names, 160-character
+   * abouts and asks, the 8 presets, a 600-character last line: 25 775 bytes measured). Sent when Designs first opens.
+   */
+  designs: 30_000,
+  /**
+   * decision 0170 addendum: a `designs` delta. A call's second and round: 284 bytes. A design saved puts its row first,
+   * so every row under it moves one place (40 rows at their limits and the 600-character last line: 5 920 bytes
+   * measured); a few times an hour at most.
+   */
+  designsDelta: 8_000,
+  /**
+   * decision 0170 addendum: one GET /api/designs/view answer, gzipped (a design's version with its blocks, site work,
+   * dug cells, the kept site's ground and what changed). The large house on a 48 x 48 slice of hills: 25 628 bytes
+   * (8 664 ground cells); on ground all caves, cut at its 24 000-cell cap: 81 164 bytes. Fetched once per design opened.
+   */
+  designView: 96_000,
+  /**
+   * decision 0061 addendum (the Designs screen): three.js's two module files, gzipped (vendor.ts), fetched once when
+   * Designs opens and then cached as immutable; never part of `modules` (a page that never opens Designs never loads
+   * them). three 0.187.0: three.module.js 129 714 + three.core.js 290 444 = 420 158 bytes gzipped.
+   */
+  three: 430_000,
 } as const;

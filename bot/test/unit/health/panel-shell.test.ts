@@ -134,11 +134,11 @@ describe('the preview rules', () => {
     for (const c of ['!set fleeHealth 8', '!mode careful', '!brake release', '!queue add !set x 1', '!panel revoke x', '!run x', '!test cmd x', '!quit']) expect([c, allowed('member', c)]).toEqual([c, false]);
     for (const c of ['!status', '!pos', '!queue', '!role']) expect([c, allowed('guest', c)]).toEqual([c, true]);
     for (const c of ['!goto 1 2 3', '!queue add !pos', '!stock', '!say hi']) expect([c, allowed('guest', c)]).toEqual([c, false]);
-    expect(refusedLine('member')).toBe('A member may not change the settings, the roles or the brake, nor use !run, !test, !quit, !design (but its list, cost and presets) or the world commands (!fill, !empty, !clone, !structure, !undo): the owner can.');
+    expect(refusedLine('member')).toBe('A member may not change the settings, the roles or the brake, nor use !run, !test, !quit, !design (but its list, cost, presets and versions) or the world commands (!fill, !empty, !clone, !structure, !undo): the owner can.');
   });
 
   it('the preview says what the command dispatch says: every command of chat/roles.ts, for a member and a guest (a guard)', () => {
-    const samples: string[][] = [[], ['status'], ['list'], ['on'], ['off'], ['8'], ['pen'], ['guardRadius'], ['guardRadius', '8'], ['discordUsers'], ['discordChannels'], ['discordNotes'], ['members'], ['all'], ['careful'], ['release'], ['commands'], ['commands', 'sync'], ['commands', 'remove'], ['devices'], ['revoke', 'x'], ['login', '123456'], ['clear'], ['add', '!goto', 'home'], ['add', '!set', 'x', '1'], ['add', '!pos'], ['remove', 'x'], ['people'], ['sync'], ['setup'], ['slot', '3']];
+    const samples: string[][] = [[], ['status'], ['list'], ['on'], ['off'], ['8'], ['pen'], ['guardRadius'], ['guardRadius', '8'], ['discordUsers'], ['discordChannels'], ['discordNotes'], ['members'], ['all'], ['careful'], ['release'], ['commands'], ['commands', 'sync'], ['commands', 'remove'], ['devices'], ['revoke', 'x'], ['login', '123456'], ['clear'], ['add', '!goto', 'home'], ['add', '!set', 'x', '1'], ['add', '!pos'], ['remove', 'x'], ['people'], ['sync'], ['setup'], ['slot', '3'], ['versions', 'hut'], ['versions'], ['change', 'hut', 'more'], ['use', 'hut', 'v1'], ['from', 'starter_house']];
     for (const name of Object.keys(COMMAND_ROLES)) {
       for (const args of samples) {
         for (const role of ['member', 'guest'] as const) {
