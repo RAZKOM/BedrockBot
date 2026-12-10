@@ -546,6 +546,41 @@ surface shell's. Decisions 79 to 81; docs/dev/pve.md "The seal-in".
 81. **The take-down counts what came back** (W6): the drops of the doorway and of every block dug are collected once the
     watch is clear, and the count waits up to `SHELL_PICKUP_WAIT_TICKS` (30 ticks) for as many blocks as were dug.
 
+## Addendum: Track M15 (2026-12-10)
+
+On the Realm (round 12) the take-down left blocks standing and said the wrong thing: the mend watcher held the elytra
+between its digs (4 digs timed out, a dirt dig ran with the elytra in the hand) and the line said `left 3 standing (no
+tool of mine digs them up)` with a pickaxe carried; a doorway dig that timed out was never tried again (`0 left` with
+its cobblestone standing); a dug-in shell's roof was not in the list, and the watcher's walk to orbs had taken the body
+out of the hole through its side. Inside, the shells ate a bite at food 18 and 19: 18 cod in three shells, then health
+5.8 with nothing to eat. Decisions 82 to 84; docs/dev/pve.md "The seal-in".
+
+82. **The body is the flight's and the shell's** (`survivalHolds`): every step of the flight on foot (the run, the dodge)
+    and of the shell (walling in, the stay, the take-down) holds the body and the hand as a trip does (decision 0110
+    addendum of Track FR7): no Mending hold starts, one under way ends, its walk to orbs stops. The walled-in work from
+    archers too.
+83. **The take-down takes down what the episode placed and says what is left** (`takeDown`, `shellLeft`): its list is
+    every cell the episode placed (every try's, the supports, a dug-in shell's roof, a doorway whose dig failed). A dig
+    that failed for a moment (`timeout`, the digger busy) is tried again after a bite under way has ended,
+    `TAKEDOWN_TRIES` (3) in all; `no_tool` and out of reach once. It stops for a hostile in the watch (as before) and for
+    a health drop of more than 0.5 (`I was hurt`). What stands is read from the world after, and the line names why:
+    a mob came, the bot was hurt, no tool digs them, a dig failed 3 times, the ground under the feet.
+84. **A bite in the shell keeps every point** (skills/survival/eat.ts `boundedBite`): the food with the most points once
+    the bar has room for all of them; under the carry-on mark with the food under 18 the smallest that brings it to 18
+    at once; one food kept for the way home (`SHELL_KEEP_FOOD`; the shell then counts it as nothing to heal with); no
+    bite started in the step that opens the shell. The flight's bites at low health use the same rule (above food 6).
+
+Measured (bds-gaunt, gaunt-mobs zombie-4 at health 7 and food 6, sealIn on, MOBS_RESCUE=kill, a Mending elytra at
+132/432 carried, 8 orbs summoned round the bot as the take-down starts: `MOBS_MEND=1 MOBS_ORBS=8 MOBS_ORBS_AT=open`, 2
+runs a kit). Base source, `pick` (cobblestone and a stone pickaxe): the watcher held the elytra between the digs (2 or 3
+holds a run, `ended: the hand was taken`), 2 or 3 digs a run timed out, and 3 and 2 blocks stood after (read from the
+server), said `left 3 standing (no tool of mine digs them up)`. Track M15: no hold in the take-down, 10 of 10 blocks
+picked up, none standing, both runs; `stone` (the dug-in shell): its roof dug and picked up, none standing, as on the base.
+Unit m15.test.ts (18 cases): 17 fail on the base source (the 18th, `no_tool`, is the old rule kept).
+
+Open points: Track M15. No Realm run yet. The kit's own eating out of danger still eats at low health whatever the
+bite loses. A fight's knockback can still carry the bot onto its own throw.
+
 ## Measured: early-game kits
 
 Decisions 32 to 38; how the rules work: docs/dev/pve.md "Early-game kits". bds-pve and bds-gaunt (BDS 1.26.60, normal

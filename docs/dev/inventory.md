@@ -279,6 +279,12 @@ thrown away. So:
   and the log line says where it threw from (`... (junk) from 175 57 -84 (off the home's walks)`). On the Realm, two
   rows of chests 8 apart with the aisle between: the unload threw from beside the second row and the pile landed in the
   aisle 2.8 blocks from every stand cell; the next chest reading crossed from row to row there and carried it all again.
+- **Not onto the orbs and items lying near** (Track M15, `ThrowAwayDeps.keepOff`): every junk throw, at home or not,
+  keeps away from the experience orbs and the items (not its own throws) lying within 16 blocks, as from a home's
+  containers: the watcher's walk to the orbs and a collect go there next. Away from home on the Realm a throw landed by a
+  kill's orbs: the walk to them was refused for it (they lay by what the bot threw away), and a fight there picked the
+  throw back up. A walk's junk whose throw left nothing (it came back after the last throw there) is said once and stays
+  carried (`pve: the junk on the walk to the orbs stays carried (...)`), not three times in a second.
 - **Remembered while they lie** (Track RF12, `THROWN_REMEMBER_MS`, 30 minutes): an item despawns after 5 minutes only
   while its chunk ticks. The bot's own throws are skipped by the collects and kept off by the walks as long as their
   actors are there (`throwSpots` asks the entities), not 5 minutes: the Realm's pile still lay in the aisle 6 minutes

@@ -235,3 +235,11 @@ blocks apart, and the cells within 2.5 of them (`walkCells`); when no free direc
 to the nearest cell within 12 from which one does (`clearThrowSpots`, never digging or placing), else throws where it
 stands as before. Own throws are remembered 30 minutes (`THROWN_REMEMBER_MS`), each while its actor lies. Measured: unit
 rf12.test.ts F3 (fails on the base source). Details in [../dev/inventory.md](../dev/inventory.md) "A drop stays dropped".
+
+## Addendum (2026-12-10): a throw lands away from the orbs and items lying near (Track M15)
+
+Away from home on the Realm a junk throw landed by a kill's orbs: the walk to them was refused for it, and a fight there
+picked the throw back up; the walk's junk whose throw was refused was said three times in a second. Decided: every junk
+throw keeps away from the experience orbs and the items (not its own throws) lying within 16 (`keepOff`), as a home
+throw from the containers; a round whose throw left nothing ends the rounds, said once. Details in
+[../dev/inventory.md](../dev/inventory.md) "Not onto the orbs and items lying near".

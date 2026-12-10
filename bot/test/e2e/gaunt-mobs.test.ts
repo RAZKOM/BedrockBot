@@ -138,8 +138,18 @@ const COVER_R = 44;
 const COVER_CLEAR = 10;
 /** MOBS_TERRAIN=doors: the room's half side (blocks from the spot to its walls). */
 const ROOM_HALF = 12;
+/**
+ * Track M15: MOBS_MEND=1 gives each cell run a Mending elytra worn to 132 of 432 uses in main-inventory slot 20 (the
+ * mend watcher's piece); MOBS_ORBS=<n> summons n experience orbs 2 blocks round the shell when the rescue comes (the
+ * kills' orbs by the shell, as on the Realm). The row's seal part then has the shell's blocks the server still holds
+ * after the take-down (`left`), the food in and out, and the watcher's lines (`mend`).
+ */
+const MEND = process.env.MOBS_MEND === '1';
+const ORBS = Number(process.env.MOBS_ORBS ?? 0) || 0;
+/** MOBS_ORBS_AT=open: the orbs come 1.5 blocks round the bot as the shell's take-down starts (phase `unseal`), not at the rescue. */
+const ORBS_AT_OPEN = process.env.MOBS_ORBS_AT === 'open';
 /** the bot's lines kept in a run's row (`lines`). */
-const LINE_RE = /^(flee|guard|floor|pve|home|shelter|craft|blade|seal)\b|^dig .*: timeout/; // (seal, a dig's timeout: Track M13)
+const LINE_RE = /^(flee|guard|floor|pve|home|shelter|craft|blade|seal|mend)\b|^dig .*: timeout/; // (seal, a dig's timeout: Track M13; mend: Track M15)
 let lineSink: ((msg: string) => void) | undefined;
 
 interface MobSpec {
@@ -264,7 +274,7 @@ interface CellResult {
   /** MOBS_TERRAIN=doors: every 5 s, the room's gates open and the mobs still inside it (`s:open N,inside M`). */
   doors?: string[];
   /** The seal-in, when it went up: seconds from the start to sealed and to out, the damage and health inside, the bites. */
-  seal?: { wallsOpen?: string[]; sealedS: number; outS: number | null; damageInside: number; healthIn: number; healthMax: number; bites: number; dugIn: boolean; build: { placed: number; open: number; reason?: string; tries: number } | null; rescue?: string; rescueS?: number | null; goneS?: number | null; outAfterGoneS?: number | null; healthOut?: number | null };
+  seal?: { elytraUses?: string; left?: string[]; foodIn?: number; foodOut?: number | null; wallsOpen?: string[]; sealedS: number; outS: number | null; damageInside: number; healthIn: number; healthMax: number; bites: number; dugIn: boolean; build: { placed: number; open: number; reason?: string; tries: number } | null; rescue?: string; rescueS?: number | null; goneS?: number | null; outAfterGoneS?: number | null; healthOut?: number | null };
   /** the bot's chat lines in the run (the shell's lines: in, out). */
   said?: string[];
 }
@@ -519,6 +529,32 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     return out;
   }
 
+  /**
+   * Track M15: the shell's blocks the server still holds round where the bot was walled in: in the 3 x 3 from the feet's
+   * floor up 2 over the head, anything but air (the flat world's air there); a dug-in shell's roof is the ground's cell
+   * over the hole (anything but air there: the roof stands). As `dx dy dz block`, dy from the ground's top.
+   */
+  async function serverShellLeft(b: GauntBot, at: Vec3, dugIn: boolean): Promise<string[]> {
+    const x = Math.floor(at.x);
+    const z = Math.floor(at.z);
+    const out: string[] = [];
+    if (dugIn) {
+      const r = await b.truth.ok<{ typeId?: string }>('block', [x, FEET_Y - 1, z]);
+      const id = (r.typeId ?? '?').replace('minecraft:', '');
+      if (id !== 'air') out.push(`0 -1 0 ${id}`);
+      return out;
+    }
+    const y = Math.floor(at.y + 1e-3);
+    const r = await b.truth.ok<{ palette: string[]; runs: [number, number][] }>('blocks', [x - 1, y, z - 1, x + 1, y + 2, z + 1]);
+    const ids: string[] = [];
+    for (const [p, n] of r.runs) for (let i = 0; i < n; i++) ids.push(r.palette[p] ?? '?');
+    ids.forEach((id, i) => {
+      if (/(^|:)air$/.test(id)) return;
+      out.push(`${(i % 3) - 1} ${Math.floor(i / 9) + y - FEET_Y} ${Math.floor((i % 9) / 3) - 1} ${id.replace('minecraft:', '')}`);
+    });
+    return out;
+  }
+
   async function freshSpot(b: GauntBot): Promise<Vec3> {
     const at = nextSpot();
     const c = centre(at);
@@ -548,6 +584,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
 
   async function runCell(b: GauntBot, kit: string, cell: Cell, rescue?: string): Promise<CellResult> {
     const c = await freshSpot(b);
+    if (MEND) await mendingElytra(b);
     const said0 = b.said.length;
     b.pve.setGuard({ on: true, radius: 16 });
     const deaths0 = b.built.respawn!.deaths;
@@ -655,8 +692,10 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     let clearS: number | null = null;
     let died = false;
     // the seal-in: when the flee process's episode is sealed, and when it is over
-    let sealed: { tick: number; s: number; hp: number; max: number; dugIn: boolean; bites: number; build?: { placed: number; open: number; reason?: string; tries: number }; wallsOpen?: string[] } | undefined;
-    let outAt: { tick: number; s: number; hp: number } | undefined;
+    let sealed: { tick: number; s: number; hp: number; max: number; dugIn: boolean; bites: number; build?: { placed: number; open: number; reason?: string; tries: number }; wallsOpen?: string[]; at: Vec3; foodIn: number } | undefined;
+    let outAt: { tick: number; s: number; hp: number; food: number } | undefined;
+    let orbsOpen = false;
+    const elytraIn = MEND ? await elytraDamage(b).catch(() => undefined) : undefined;
     // MOBS_RESCUE: when the rescue came and when the last of the cell's mobs was gone after it
     let rescueS: number | null = null;
     let goneS: number | null = null;
@@ -689,8 +728,16 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         await b.truth.cleanup();
       }
       const ep = fleeEp();
+      if (ORBS_AT_OPEN && ORBS && sealed && !orbsOpen && ep?.phase === 'unseal') {
+        orbsOpen = true;
+        const me = b.pve.position();
+        for (let i = 0; i < ORBS; i++) {
+          const a = (2 * Math.PI * i) / ORBS;
+          await gauntCmd('summon', 'xp_orb', (me.x + 1.5 * Math.cos(a)).toFixed(2), String(FEET_Y), (me.z + 1.5 * Math.sin(a)).toFixed(2)).catch(() => undefined);
+        }
+      }
       if (!sealed && ep?.phase === 'sealed') {
-        sealed = { tick: await b.truth.now(), s: r1((Date.now() - t0) / 1000), hp: r1(b.pve.health()), max: b.pve.health(), dugIn: ep.dugIn === true, bites: ep.bites ?? 0, build: ep.seal };
+        sealed = { tick: await b.truth.now(), s: r1((Date.now() - t0) / 1000), hp: r1(b.pve.health()), max: b.pve.health(), dugIn: ep.dugIn === true, bites: ep.bites ?? 0, build: ep.seal, at: b.pve.position(), foodIn: b.pve.food() };
         // Track M14: the shell's wall cells the server holds open when the bot says it is walled in
         if (!sealed.dugIn) sealed.wallsOpen = await serverWallsOpen(b, b.pve.position()).catch(() => undefined);
       }
@@ -698,7 +745,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         if (ep?.phase === 'sealed') {
           sealed.max = Math.max(sealed.max, b.pve.health());
           sealed.bites = ep.bites ?? sealed.bites;
-        } else outAt = { tick: await b.truth.now(), s: r1((Date.now() - t0) / 1000), hp: r1(b.pve.health()) };
+        } else outAt = { tick: await b.truth.now(), s: r1((Date.now() - t0) / 1000), hp: r1(b.pve.health()), food: b.pve.food() };
       }
       if (rescue && sealed && !outAt && rescueS === null && Date.now() - t0 >= (sealed.s + RESCUE_AFTER) * 1000) {
         rescueS = r1((Date.now() - t0) / 1000);
@@ -712,6 +759,11 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
             await sleep(500);
           }
           await b.truth.cleanup();
+        }
+        // Track M15: the kills' orbs by the shell (MOBS_ORBS)
+        for (let i = 0; i < (ORBS_AT_OPEN ? 0 : ORBS); i++) {
+          const a = (2 * Math.PI * i) / ORBS;
+          await gauntCmd('summon', 'xp_orb', (me.x + 2 * Math.cos(a)).toFixed(2), String(FEET_Y), (me.z + 2 * Math.sin(a)).toFixed(2)).catch(() => undefined);
         }
       }
       if (b.built.respawn!.deaths > deaths0) {
@@ -762,6 +814,9 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     offTrace();
     offPotions();
     lineSink = undefined;
+    // Track M15: what of the shell the server still holds after its take-down
+    const elytraOut = MEND ? await elytraDamage(b).catch(() => undefined) : undefined;
+    const shellLeftCells = sealed && outAt && fleeEp()?.phase !== 'unseal' ? await serverShellLeft(b, sealed.at, sealed.dugIn).catch(() => undefined) : undefined;
     const seconds = r1((Date.now() - t0) / 1000);
     const meEnd = b.pve.position();
     const endFromSpot = r1(Math.hypot(meEnd.x - c.x, meEnd.z - c.z));
@@ -855,6 +910,10 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
               dugIn: sealed.dugIn,
               build: sealed.build ?? null,
               ...(sealed.wallsOpen ? { wallsOpen: sealed.wallsOpen } : {}),
+              ...(shellLeftCells ? { left: shellLeftCells } : {}),
+              foodIn: sealed.foodIn,
+              ...(MEND && elytraIn !== undefined && elytraOut !== undefined ? { elytraUses: `${432 - elytraIn} -> ${432 - elytraOut}` } : {}),
+              foodOut: outAt?.food ?? null,
               ...(rescue ? { rescue, rescueS, goneS, outAfterGoneS: outAt && goneS !== null ? r1(outAt.s - goneS) : null, healthOut: outAt?.hp ?? null } : {}),
             },
           }
@@ -885,7 +944,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
   }
 
   const fmtRow = (r: CellResult): string =>
-    `${r.label}${r.ab ? ` [${r.ab}]` : ''}${r.rep !== undefined && REPEAT > 1 ? ` #${r.rep + 1}` : ''} ${r.kit} ${r.cell}${r.hard ? ' (hard)' : ''}${r.time === 'noon' ? ' (day)' : ''}: ${r.harness ? `HARNESS FAILURE (${r.harness}), not counted; ` : ''}${r.died ? `DIED${r.deathCauses?.length ? ` (${r.deathCauses.join(', ')})` : ''}` : 'alive'} after ${r.seconds} s, damage ${r.damage} (${r.perMinute}/min, lowest ${r.minHealth}), hits ${Object.entries(r.hitsByType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, ${r.cleared ? `cleared in ${r.clearS} s` : `${r.left} left`}${r.poisonLeftS ? `, poisoned ${r.poisonLeftS} s more at the end (health ${r.endHealth})` : ''}${r.rushes ? `, rushes ${r.rushes}` : ''}${r.cures ? `, milk ${r.cures}` : ''}, reflex ${r.reflexHits}${r.potions ? `, potions ${r.potionsNear}/${r.potions} near (steps ${r.potionSteps})` : ''}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.endFromSpot !== undefined ? `, end ${r.endFromSpot} from the spot (at most ${r.maxFromSpot})${r.homeS != null ? `, home again at ${r.homeS} s` : ''}${r.lastHitS != null ? `, last hit at ${r.lastHitS} s` : ''}` : ''}${r.activity !== 'idle' ? `, ${r.activity}: ${r.activityDone}` : ''}${r.friendly ? `, FRIENDLY ${r.friendly}` : ''}${r.seal ? `, sealed at ${r.seal.sealedS} s${r.seal.dugIn ? ' (dug in)' : ''} health ${r.seal.healthIn} -> ${r.seal.healthMax}, ${r.seal.bites} bites, ${r.seal.damageInside} damage inside, ${r.seal.outS !== null ? `out at ${r.seal.outS} s` : 'still in'}${r.seal.rescue ? `, rescue ${r.seal.rescue} at ${r.seal.rescueS ?? '-'} s, the last mob gone at ${r.seal.goneS ?? '-'} s, out ${r.seal.outAfterGoneS ?? '-'} s after it at health ${r.seal.healthOut ?? '-'}` : ''}` : ''}${r.fleeFly ? `, elytra flee asked ${r.fleeFly.asked} (${r.fleeFly.landed} landed, ${r.fleeFly.ended} ended otherwise, ${r.fleeFly.refused} refused), ${r.fleeFly.fromSpot} from the spot at the end${r.fleeFly.last ? `: ${r.fleeFly.last.slice(0, 160)}` : ''}` : ''}`;
+    `${r.label}${r.ab ? ` [${r.ab}]` : ''}${r.rep !== undefined && REPEAT > 1 ? ` #${r.rep + 1}` : ''} ${r.kit} ${r.cell}${r.hard ? ' (hard)' : ''}${r.time === 'noon' ? ' (day)' : ''}: ${r.harness ? `HARNESS FAILURE (${r.harness}), not counted; ` : ''}${r.died ? `DIED${r.deathCauses?.length ? ` (${r.deathCauses.join(', ')})` : ''}` : 'alive'} after ${r.seconds} s, damage ${r.damage} (${r.perMinute}/min, lowest ${r.minHealth}), hits ${Object.entries(r.hitsByType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, ${r.cleared ? `cleared in ${r.clearS} s` : `${r.left} left`}${r.poisonLeftS ? `, poisoned ${r.poisonLeftS} s more at the end (health ${r.endHealth})` : ''}${r.rushes ? `, rushes ${r.rushes}` : ''}${r.cures ? `, milk ${r.cures}` : ''}, reflex ${r.reflexHits}${r.potions ? `, potions ${r.potionsNear}/${r.potions} near (steps ${r.potionSteps})` : ''}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.endFromSpot !== undefined ? `, end ${r.endFromSpot} from the spot (at most ${r.maxFromSpot})${r.homeS != null ? `, home again at ${r.homeS} s` : ''}${r.lastHitS != null ? `, last hit at ${r.lastHitS} s` : ''}` : ''}${r.activity !== 'idle' ? `, ${r.activity}: ${r.activityDone}` : ''}${r.friendly ? `, FRIENDLY ${r.friendly}` : ''}${r.seal ? `, sealed at ${r.seal.sealedS} s${r.seal.dugIn ? ' (dug in)' : ''} health ${r.seal.healthIn} -> ${r.seal.healthMax}, ${r.seal.bites} bites${r.seal.foodIn !== undefined ? ` (food ${r.seal.foodIn} -> ${r.seal.foodOut ?? '-'})` : ''}, ${r.seal.damageInside} damage inside, ${r.seal.outS !== null ? `out at ${r.seal.outS} s` : 'still in'}${r.seal.left ? `, shell left ${r.seal.left.length}${r.seal.left.length ? ` (${r.seal.left.join(', ')})` : ''}` : ''}${r.seal.rescue ? `, rescue ${r.seal.rescue} at ${r.seal.rescueS ?? '-'} s, the last mob gone at ${r.seal.goneS ?? '-'} s, out ${r.seal.outAfterGoneS ?? '-'} s after it at health ${r.seal.healthOut ?? '-'}` : ''}` : ''}${r.fleeFly ? `, elytra flee asked ${r.fleeFly.asked} (${r.fleeFly.landed} landed, ${r.fleeFly.ended} ended otherwise, ${r.fleeFly.refused} refused), ${r.fleeFly.fromSpot} from the spot at the end${r.fleeFly.last ? `: ${r.fleeFly.last.slice(0, 160)}` : ''}` : ''}`;
 
   beforeAll(async () => {
     await prepareServer({ time: TIME });
@@ -962,16 +1021,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       // the Mending elytra (enchanted while held in hotbar slot 8, then moved to slot 20)
       let elytra0: number | undefined;
       if (NIGHT_MEND) {
-        b.pve.hotbar.select(8);
-        await b.built.mobility!.loop.waitTicks(4);
-        await b.truth.ok('setslot', [b.name, 8, 'elytra', 1, 300]);
-        await until(() => (b.built.mobility!.world.inventory.slots[8]?.name === 'elytra' ? true : undefined), 5000, 'the elytra in slot 8');
-        await gauntCmd('enchant', b.name, 'mending', '1');
-        await until(() => ((b.built.mobility!.world.inventory.slots[8]?.enchants ?? []).some((e) => e.id === 26) ? true : undefined), 5000, 'Mending on the elytra');
-        b.pve.hotbar.select(0);
-        await b.built.mobility!.loop.waitTicks(10);
-        await survivalKitOf(b.task)!.moveSlot(8, 20);
-        await until(() => (b.built.mobility!.world.inventory.slots[20]?.name === 'elytra' ? true : undefined), 5000, 'the elytra in slot 20');
+        await mendingElytra(b);
         if (NIGHT_KIT === 'mending') await mendingKit(b);
         elytra0 = await elytraDamage(b);
         b.pve.settings.set('mendPost' as never, NIGHT_MEND === 'post' ? 'true' : 'false');
@@ -1131,6 +1181,20 @@ async function mendingKit(b: GauntBot): Promise<void> {
 }
 
 /** the damage of the elytra carried (the server's truth), or undefined. */
+/** a Mending elytra damaged 300 (132 of 432 uses), enchanted while held in hotbar slot 8, then moved to slot 20. */
+async function mendingElytra(b: GauntBot): Promise<void> {
+  b.pve.hotbar.select(8);
+  await b.built.mobility!.loop.waitTicks(4);
+  await b.truth.ok('setslot', [b.name, 8, 'elytra', 1, 300]);
+  await until(() => (b.built.mobility!.world.inventory.slots[8]?.name === 'elytra' ? true : undefined), 5000, 'the elytra in slot 8');
+  await gauntCmd('enchant', b.name, 'mending', '1');
+  await until(() => ((b.built.mobility!.world.inventory.slots[8]?.enchants ?? []).some((e) => e.id === 26) ? true : undefined), 5000, 'Mending on the elytra');
+  b.pve.hotbar.select(0);
+  await b.built.mobility!.loop.waitTicks(10);
+  await survivalKitOf(b.task)!.moveSlot(8, 20);
+  await until(() => (b.built.mobility!.world.inventory.slots[20]?.name === 'elytra' ? true : undefined), 5000, 'the elytra in slot 20');
+}
+
 async function elytraDamage(b: GauntBot): Promise<number | undefined> {
   const d = await b.truth.ok<{ slots: { slot: number; typeId: string; damage: number }[] }>('durability', [b.name]);
   return d.slots.find((s) => s.typeId.endsWith('elytra'))?.damage;

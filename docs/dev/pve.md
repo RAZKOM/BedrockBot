@@ -626,27 +626,42 @@ with `sealIn` on and the shell possible where the body stands:
   The dodge asks too (a dodge is a run across the line of fire): before, it never sealed while dodging.
 - **Inside: the watch.** `shellWatch`: a live hostile within `SHELL_WATCH` (16, level) and 8 up or down, or within
   `SHELL_WATCH_SHOOTER` (24) when it hurts from afar (an archer, a witch, a blaze: `RANGED_TYPES`) or targets the bot.
-  It eats as before. A hit in the last 1.5 s through a cell that came open (a blast, a block a mob stood in) with a
-  hostile in the watch builds the shell again (`SHELL_REPAIRS`, 2 at most; not a dig-in).
+  A hit in the last 1.5 s through a cell that came open (a blast, a block a mob stood in) with a
+  hostile in the watch builds the shell again (`SHELL_REPAIRS`, 2 at most; not a dig-in). Track M15: it eats only a
+  bite that keeps every point (`waitBite`, docs/dev/survival.md "A bite while waiting"), keeps one food for the way home
+  (`SHELL_KEEP_FOOD`), and starts no bite in the step that opens the shell (a bite fetched into the hand as the first
+  dig began made the dig time out). With only the kept food left and the food under 18 nothing heals in there
+  (`canHeal`).
+- **The body is the shell's.** Track M15: every step of the flight (the run, the dodge) and of the shell (walling in,
+  the stay, the take-down) holds the body and the hand as a trip does (`survivalHolds`, read by the mend watcher's
+  `taken` and `handFree`): no hold of a Mending piece starts, one under way ends, its walk to orbs stops. On the Realm
+  the watcher held the elytra between the take-down's digs (4 timed out, one ran with the elytra in the hand) and its
+  walk to orbs took the body out of a dug-in shell through its side.
 - **Out** (`shellExit`): with the watch clear for `SHELL_CLEAR_MS` (2 s): at once when a player is within 16 (someone
   came and the mobs are dead: the rescue), else once the health is at the carry-on mark (`fleeHealth` + `FLEE_RECOVER`,
   14 by default), else at once when nothing would heal it in there (no food to eat and the food under 18: no
   regeneration). With a hostile in the watch: never below the mark; at the mark after `SHELL_HOLD_MAX_MS` (10 min) the
   side away from it opens and the rest stays up. Never by the clock: the night shell of Track M12 stayed shut until day
   (`NIGHT_SEAL_MAX_MS`), and a player who killed the mobs round it found it waiting there.
-- **The take-down.** Out with the watch clear, the cells the shell placed (every try's, not the column under the feet)
-  that still hold a shell block are dug nearest first, each with `requireHarvest` (no stone broken by hand for nothing:
-  cobblestone with no pickaxe stays), and stopped as soon as a hostile is in the watch; the drops are picked up within 3
-  (`collectShell`, the shell's kinds only). The doorway (the side or a dig-in's roof) is dug whatever the tool. Phase
-  `unseal` between the doorway and the end (the harness counts the bot out from there). Track M14: the drops of every
-  block dug out, the doorway's too, are collected, and the count waits up to `SHELL_PICKUP_WAIT_TICKS` (30) for them (a
-  pickup comes a moment after its dig: on the Realm `0 block(s) picked up` was said and the doorway's block came 1 s
-  later).
+- **The take-down.** Out with the watch clear, the cells the shell placed (every try's, a dig-in's roof, the supports,
+  a doorway whose dig failed; not the column under the feet) that still hold a shell block are dug nearest first, each
+  with `requireHarvest` (no stone broken by hand for nothing: cobblestone with no pickaxe stays), and stopped as soon as
+  a hostile is in the watch or the health drops (`TAKEDOWN_HURT`, 0.5); the drops are picked up within 3 (`collectShell`,
+  the shell's kinds only). The doorway (the side or a dig-in's roof) is dug whatever the tool. Phase `unseal` between the
+  doorway and the end (the harness counts the bot out from there). Track M14: the drops of every block dug out, the
+  doorway's too, are collected, and the count waits up to `SHELL_PICKUP_WAIT_TICKS` (30) for them (a pickup comes a
+  moment after its dig: on the Realm `0 block(s) picked up` was said and the doorway's block came 1 s later). Track M15:
+  a dig that failed for a moment (`timeout`, the digger busy) is tried again after a bite under way has ended,
+  `TAKEDOWN_TRIES` (3) in all, before its block counts as left (`no_tool`, out of reach: once); what stands is read from
+  the world after, and the line names why: `(a zombie 9 blocks off came)`, `(I was hurt)`, `(no tool of mine digs them
+  up)`, `(a dig failed 3 times)`, `(the ground under my feet)`. On the Realm a timed-out doorway dig was never tried
+  again and the line said `0 left` with it standing; a dug-in shell's roof stayed; `no tool of mine digs them up` was
+  said with a pickaxe carried.
 - **Lines.** One line to the game (quiet, the `danger` topic) when the shell is up: `walled myself in at health 7 of 20
   (too hungry to outrun them; a zombie 2 blocks off and 3 more): I come out once they are gone`; one when it is out: why,
   how long, the health before and after, the blocks: `out of my shell after 41 s: the mobs are gone and a player is here;
   health 7 -> 9 of 20; picked up 10 blocks` (`picked up 8 blocks, left 2 standing (a zombie 9 blocks off came)`, `left its 8
-  blocks standing (no tool of mine digs them up)`, `a zombie 2 blocks off still about after 10 min 0 s, with the health to carry
+  blocks standing (no tool of mine digs them up)`, `picked up 9 blocks, left 1 standing (a dig failed 3 times)`, `a zombie 2 blocks off still about after 10 min 0 s, with the health to carry
   on; ...; the rest of the shell stays up`). Status: `walled in, waiting for the mobs to go (a witch 9 blocks off)`,
   `walled in, healing to health 14 before I come out`, `taking my shell down`.
 - **A shell that did not go up is none.** A dig-in whose digging stopped (a dig timed out, the body left the hole) is

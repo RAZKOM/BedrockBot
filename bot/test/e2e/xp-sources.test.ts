@@ -9,6 +9,9 @@
 //   XP_PROBE=chore   the mend chore by itself: home by a pool, a worn Mending elytra and a rod with Lure III carried,
 //                    no raw metal and no furnace; it fishes (XP_CHORE_MIN minutes at most, default 6)
 //   XP_PROBE=drowned Track RF12: the chore case with drowned penned in water 12 blocks off (difficulty easy): it starts anyway
+//   XP_PROBE=area    Track M15: the chore case with the bot idle by a barrel of the home 21 blocks from home (the spot the
+//                    home chores leave it at; a pool beside it): it starts there; 25 blocks off with no container it says
+//                    why once
 //   XP_PROBE=trip    Track XP2: `!goto` 3 000 blocks with a Mending elytra of XP_TRIP_USES uses (120) by a pool: with Lure III
 //                    it mends first and flies the whole way; with a plain rod it flies the part and walks (XP_TRIP_LURE=3,0)
 // Each case XP_N times (default 3; fishing XP_FISH_N catches, default 6). Lines to XP_OUT.
@@ -22,6 +25,8 @@ import { lookAngles, EYE_HEIGHT } from '../../src/skills/dig/look.ts';
 import { useItemTransaction } from '../../src/skills/survival/eat.ts';
 import { xpTotal } from '../../src/tasks/mend-ledger.ts';
 import { mendControlOf } from '../../src/chat/commands-mend.ts';
+import { homeControlOf } from '../../src/chat/commands-home.ts';
+import { unreadRecord } from '../../src/skills/home/memory.ts';
 import type { GlideState } from './fly-truth.ts';
 import { readKit } from '../../src/skills/fly/kit.ts';
 import { clearArea, craftCmd, E2E, FEET_Y, hdist, prepareServer, privateArea, sleep, startCraftBot, teleport, truthLoaded, until, type CraftBot } from './craft-truth.ts';
@@ -393,6 +398,75 @@ describe.skipIf(!E2E || PROBE.size === 0)('@bds xp sources: what each pays and h
       await truthLoaded(b.truth, 'fill', [pen.x0 - 1, F - 3, pen.z0 - 1, pen.x1 + 1, F + 2, pen.z1 + 1, 'air']).catch(() => undefined);
       await truthLoaded(b.truth, 'fill', [pen.x0 - 1, F - 3, pen.z0 - 1, pen.x1 + 1, F - 2, pen.z1 + 1, 'dirt']).catch(() => undefined);
       await truthLoaded(b.truth, 'fill', [pen.x0 - 1, F - 1, pen.z0 - 1, pen.x1 + 1, F - 1, pen.z1 + 1, 'grass_block']).catch(() => undefined);
+    }
+  }, 600_000);
+
+  // ---- Track M15 (F5): the chore from the idle spot by the home's containers --------------------------------------------
+  // Home at the area, a barrel of the home 16 blocks east (remembered as the home chore's), the bot 21 blocks east of
+  // home (5 from the barrel) with a pool beside it, a worn Mending elytra and a rod with Lure III. Before Track M15 the
+  // chore ran only within 16 of home and never started there, saying nothing (the Realm's idle spot by the barrels, 21.5
+  // from home). First the bot stands 25 blocks west of home, by no container: the chore says why once and does not start.
+  it.skipIf(!PROBE.has('area'))('the chore: by a home container 21 blocks from home it starts; 25 off by none it says why once', async () => {
+    const b = bot!;
+    const barrel = { x: area.x + 16, y: F, z: area.z };
+    const spot = { x: area.x + 21.5, y: F, z: area.z + 0.5 };
+    const away = { x: area.x - 24.5, y: F, z: area.z + 0.5 };
+    const pool = { x0: area.x + 24, x1: area.x + 30, z0: area.z - 3, z1: area.z + 3 };
+    const limit = Number(process.env.XP_CHORE_MIN ?? 4) * 60_000;
+    const hc = homeControlOf(b.task);
+    try {
+      b.settings.set('autoMend', false);
+      await clean(b);
+      await resetXp(b);
+      await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 1, pool.z1, 'water']);
+      await truthLoaded(b.truth, 'setblock', [barrel.x, barrel.y, barrel.z, 'barrel']);
+      await craftCmd('time', 'set', '1000');
+      b.task.home!.set({ x: area.x, y: F, z: area.z });
+      hc?.memory().set(unreadRecord(barrel, 'barrel'));
+      const known = hc?.logistics.records().length ?? 0;
+      note(`area: the home's containers known: ${known}`);
+      await item(b, 2, 'fishing_rod', 0, [['lure', 3]]);
+      await item(b, 1, 'elytra', 300, [['mending', 1]]);
+      b.task.pve!.hotbar.select(8);
+      // 25 blocks off, by no container: not started, why said once
+      await teleport(b, away);
+      await sleep(1000);
+      let logFrom = b.logs.length;
+      b.settings.set('autoMend', true);
+      await sleep(12_000);
+      const awayLines = b.logs.slice(logFrom).filter((l) => l.includes('mend chore: '));
+      note(`area: 25 off: ${awayLines.length} chore line(s): ${awayLines.map((l) => l.replace(/^.*mend chore: /, '')).join(' | ') || 'none'}`);
+      b.settings.set('autoMend', false);
+      // by the barrel, 21 from home
+      await teleport(b, spot);
+      await sleep(1000);
+      logFrom = b.logs.length;
+      const t0 = Date.now();
+      const w0 = await wear(b);
+      const d0 = Object.values(w0.slots).find((x) => x.typeId === 'elytra')?.damage ?? 0;
+      b.settings.set('autoMend', true);
+      const start = await until(() => b.logs.slice(logFrom).find((l) => l.includes('mend chore: ') && !l.includes('not now') && !l.includes('not here')), 120_000, 'the chore starting').catch(() => undefined);
+      note(`area: by the barrel 21 from home: the chore ${start ? `started after ${((Date.now() - t0) / 1000).toFixed(1)} s: ${start.replace(/^.*mend chore: /, '')}` : 'never started (120 s)'}`);
+      let d1 = d0;
+      while (start && Date.now() - t0 < limit) {
+        await sleep(20_000);
+        const w = await wear(b);
+        d1 = Object.values(w.slots).find((x) => x.typeId === 'elytra')?.damage ?? (w.chest ?? d1);
+        if (d1 < d0) break;
+      }
+      note(`area: the elytra ${432 - d0} -> ${432 - d1}/432 in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+      for (const l of b.logs.slice(logFrom).filter((x) => /mend chore|not here|fish: /.test(x)).slice(0, 12)) note(`  log ${l.slice(0, 220)}`);
+      expect(known).toBeGreaterThan(0);
+      expect(awayLines.filter((l) => l.includes('not here')).length).toBe(1);
+      expect(awayLines.filter((l) => !l.includes('not here') && !l.includes('not now'))).toEqual([]);
+      expect(start).toBeDefined();
+      // (what the pass then mends is the sources' matter, noted above: the chore case measures it)
+    } finally {
+      b.settings.set('autoMend', false);
+      b.task.home!.set(undefined);
+      hc?.memory().delete(barrel);
+      await truthLoaded(b.truth, 'setblock', [barrel.x, barrel.y, barrel.z, 'air']).catch(() => undefined);
+      await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 1, pool.z1, 'air']).catch(() => undefined);
     }
   }, 600_000);
 

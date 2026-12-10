@@ -52,7 +52,7 @@ import { readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
 import { compactRunner, sortLine, unloadStartLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
-import { HOME_STATION, HOME_WALK_DY, leftInventory, lessReturned, returnedSince, THROW_NEAR_R, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
+import { HOME_STATION, HOME_WALK_DY, leftInventory, lessReturned, returnedSince, THROW_NEAR_R, throwAway, throwSpots, withReturned, type ThrownItems } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { bowJoins, junkLine } from '../skills/inventory/junk.ts'; // Track RF9 (F5): the throw's log line counts what left
 import { craftControlOf } from './commands-craft.ts'; // Track RF11: plain bows joined in the grid before a throw
@@ -180,6 +180,18 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         }
     return out;
   };
+  // Track M15 (W4): the orbs and the items lying within THROW_NEAR_R that are not the bot's own throws (where the watcher's
+  // walk to the orbs and a collect go next): a throw lands away from them, at home or not
+  const lyingNear = (t: ThrownItems | undefined): Vec3[] => {
+    const me = mob.position();
+    if (!me) return [];
+    const out: Vec3[] = [];
+    for (const e of world.entities.values()) {
+      if (!e.type.endsWith('xp_orb') && !(e.type === 'minecraft:item' && !t?.has(e.runtimeId))) continue;
+      if (Math.hypot(e.pos.x - me.x, e.pos.z - me.z) <= THROW_NEAR_R && Math.abs(e.pos.y - me.y) <= HOME_WALK_DY) out.push(e.pos);
+    }
+    return out;
+  };
   // throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
   // direction, then walk out of its reach (skills/inventory/thrown.ts); one throw for all orders
   const throwJunk = async (all0: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
@@ -227,6 +239,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       // the walk a fight or the orbs paused (a `!goto`'s goal, a job's next work), else home
       goesTo: () => processes.nextWalk?.() ?? home(),
       walksTo: homeWalks, // Track RF12 (F3): and off the ways the home chores walk
+      keepOff: () => lyingNear(k.thrown), // Track M15 (W4): and off the orbs and the other items lying near (the next walks go there)
     });
     // Track RF6: the line counts what left the inventory, not the drop requests (the live unload said it threw a spider
     // eye and 3 arrows the bot still carried); Track RF9 (F5): the log line too

@@ -72,7 +72,7 @@ function setup(opts: { home?: Vec3; shelter?: Vec3; night?: PveNight; guard?: bo
   pve.kit = () => kit;
   src.emit('start_game', { entity_id: -42n });
   src.emit('set_health', { health: 20 });
-  return { src, loop, mover, ents, pve, kit, self };
+  return { src, loop, mover, ents, pve, kit, self, inventory };
 }
 
 describe('flee v2', () => {
@@ -113,6 +113,8 @@ describe('flee v2', () => {
 
   it('eats while fleeing only when 8 clear of every hostile; holds the kit auto-eat during the flight', async () => {
     const s = setup({ food: 14 });
+    // (Track M15: the bite is chosen from the food carried: 8 bread, 5 points, at health 6 the smallest that reaches 18)
+    s.inventory.setItem(0, 0, { name: 'bread', count: 8, networkId: 1, metadata: 0, blockRuntimeId: 0 });
     s.ents.set(7n, mob(7n, 'minecraft:zombie', { x: 0.5, y: -60, z: 5 }));
     s.src.emit('set_health', { health: 6 });
     s.loop.step(5);

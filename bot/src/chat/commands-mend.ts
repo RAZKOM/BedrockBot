@@ -27,7 +27,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
 import type { SmeltJobResult } from '../tasks/process/smelt.ts';
 import { registerGoal } from '../tasks/goals.ts';
-import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, TripMendProcess, type MendJobDeps, type MendReport, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
+import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, outOfHomeArea, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, TripMendProcess, type MendJobDeps, type MendReport, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
 import { dimensionName } from '../world/dimension.ts';
 import type { ItemStack, Vec3 } from '../world/types.ts';
 import { isChoreTime } from './commands-food.ts';
@@ -150,6 +150,9 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   const bodyTaken = (): string | undefined => {
     const trip = processes.ownedBy;
     if (trip) return `a trip took the body (${trip})`;
+    // Track M15 (F1): every survival step (the flight on foot, the shell: walled in, stayed in, taken down) as a trip
+    const step = pve.survivalHolds();
+    if (step) return `${step} took the body`;
     const job = processes.userProcesses()[0];
     return job ? `a job took the body (${job.name})` : undefined;
   };
@@ -389,13 +392,15 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     }
     return { n, why: n >= step.n ? plural(n, 'catch', 'catches') : cancelled() ? 'mended or stopped' : 'stopped' };
   };
+  /** Track M15 (F5): the home's containers (the home chore walks to them): the chore's area is round them too. */
+  const homeContainers = (): Vec3[] => (homeControlOf(task)?.logistics.records() ?? []).map((r) => ({ x: r.x, y: r.y, z: r.z }));
   /** Seconds until the night at home (0: night now), by the server's clock; undefined: not known or not at home. */
   const nightIn = (): number | undefined => {
     const t = pve.timeOfDay();
     const home = task.home?.get();
     if (t === undefined || !home || dimensionName(world.self.dimension) !== 'overworld') return undefined;
     const me = mobility.loop.state.pos;
-    if (Math.hypot(me.x - (home.x + 0.5), me.z - (home.z + 0.5)) > MEND_CHORE_HOME) return undefined;
+    if (outOfHomeArea(me, { x: home.x + 0.5, y: home.y, z: home.z + 0.5 }, homeContainers()) !== undefined) return undefined;
     const tod = timeOfDay(t);
     if (tod >= DUSK && tod < DAWN) return 0;
     return ((DUSK - tod + DAY_TICKS) % DAY_TICKS) / 20;
@@ -691,6 +696,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       settings: { get: (k) => d.settings.get(k) },
       isDay: () => isChoreTime(pve.timeOfDay()),
       home: () => task.home?.get(),
+      homeContainers: homeContainers, // Track M15 (F5): the home's area is round its containers too
       position: () => mobility.loop.state.pos,
       // Track RF12 (F2): a hostile that can reach the bot or shoot it (the drowned in the water by home that cannot: none)
       threat: () => choreThreat(threatDeps, mobility.loop.state.pos, MEND_CHORE_HOME),
