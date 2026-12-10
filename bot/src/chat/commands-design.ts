@@ -42,14 +42,14 @@ import { viewCardinal, type Cardinal } from '../skills/build/states.ts';
 import type { Bill } from '../skills/build/bill.ts';
 import { blockId, type Cell } from '../skills/build/types.ts';
 import { LINE_BYTES, REPLY_LINES, cutBytes, wrapAll } from '../skills/build/reply.ts';
-import { callDesign, usdText, type DesignCall, type DesignRequest } from '../skills/build/design/api.ts';
-import { DESIGN_FETCH_KEY, DESIGN_VALUE_KEY, resolveDesignConfig, type DesignConfig } from '../skills/build/design/config.ts';
+import { callDesign, modelShort, usdText, type DesignCall, type DesignRequest } from '../skills/build/design/api.ts';
+import { DESIGN_FETCH_KEY, DESIGN_VALUE_KEY, resolveDesignConfig, type DesignConfig, type DesignJob } from '../skills/build/design/config.ts';
 import { billShort, carriedShort, checkDesign, type CheckResult } from '../skills/build/design/check.ts';
 import { runDesigner, type DesignOutcome } from '../skills/build/design/designer.ts';
 import { DESIGN_KINDS, bridgeText, changeText, designSystem, fromPresetText, materialsText, requestText } from '../skills/build/design/prompt.ts';
 import { presetStructure, shippedPresets, type Preset } from '../skills/build/design/presets.ts';
 import { readSite, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, type SitePlan, type SiteReader, type SiteSlice, type SiteSnapshot } from '../skills/build/design/site.ts';
-import { addSpend, forgetDesign, freeName, listDesigns, loadDesign, monthSpend, spendFile } from '../skills/build/design/store.ts';
+import { addSpend, forgetDesign, freeName, listDesigns, loadDesign, monthByModel, monthSpend, spendFile } from '../skills/build/design/store.ts';
 import { placeAnswer, siteGroups, type BridgeMeta, type DesignAnswer, type DesignFile, type DesignLimits, type PlacedDesign } from '../skills/build/design/answer.ts';
 import { BRIDGE_LIMITS, bridgeAnswer, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type Segment } from '../skills/build/design/bridge.ts';
 import { answerOf, askOf, designDiff, diffText, keepFirst, listVersions, loadSite, nextRev, revOf, saveSite, saveVersion, useVersion, withoutDesign } from '../skills/build/design/versions.ts';
@@ -251,7 +251,10 @@ export class DesignCommand {
     const f = this.file();
     if (!f) return 'design: needs the config folder (not with --no-config)';
     const m = monthSpend(f, this.h.now());
-    return `designs this month: ${usdText(m.usd)} in ${m.calls} call${m.calls === 1 ? '' : 's'} of the ${usdText(this.h.config.monthlyUsd)} budget (design.monthlyUsd)`;
+    const parts = monthByModel(f, this.h.now());
+    // (a month whose calls were all counted before models were: no split to show)
+    const by = parts.some((x) => x.model !== 'unknown') ? parts.map((x) => `${x.model === 'unknown' ? 'unnamed' : modelShort(x.model)} ${usdText(x.usd)} in ${x.calls}`) : [];
+    return `designs this month: ${usdText(m.usd)} in ${m.calls} call${m.calls === 1 ? '' : 's'} of the ${usdText(this.h.config.monthlyUsd)} budget (design.monthlyUsd)${by.length ? `; by model: ${by.join(', ')}` : ''}`;
   }
 
   private list(reply: (m: string) => void): void {
@@ -527,7 +530,7 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       if (!placed.ok) return c.reply(`design: no bridge: ${placed.errors.slice(0, 3).join('; ')}`);
       const result = this.checkJob(job, placed.placed);
       if (result.errors.length) return c.reply(`design: no bridge: ${result.errors.slice(0, 3).join('; ')}`);
-      return this.finish({ ...job, plain: { kind: 'ok', answer, placed: placed.placed, result, usd: 0, estimated: false, calls: 0, model: 'none', repairs: 0 } }, c.reply);
+      return this.finish({ ...job, plain: { kind: 'ok', answer, placed: placed.placed, result, usd: 0, estimated: false, calls: 0, model: 'none', models: [], repairs: 0 } }, c.reply);
     }
     // more than the plain plan: one call with the strip, the segment and the plan
     const no = this.refuse();
@@ -575,9 +578,9 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
           system: designSystem(presets),
         presets,
         origin: job.slice.origin,
-        spent: (usd) => {
+        spent: (usd, model) => {
           try {
-            addSpend(spent, usd, this.h.now());
+            addSpend(spent, usd, this.h.now(), model);
           } catch (e) {
             this.h.log.warn(`design: the spend was not written: ${e instanceof Error ? e.message : String(e)}`);
           }
@@ -589,7 +592,8 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
             this.changed();
           }
         },
-        model: cfg.model,
+        model: cfg.models[JOB_OF[job.kind]],
+        repairModel: cfg.models.repair,
         effort: cfg.effort,
         maxTokens: cfg.maxTokens,
         timeoutMs: cfg.timeoutMs,
@@ -600,7 +604,7 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
         return say([`design: ${e instanceof Error ? e.message : String(e)}`]);
       }
     }
-    const cost = `${usdText(out.usd)}${out.estimated ? ' (estimated)' : ''}`;
+    const cost = `${usdText(out.usd)}${out.estimated ? ' (estimated)' : ''}${out.calls ? ` by ${modelsText(out.models)}` : ''}`;
     const by = 'fallback' in out && out.fallback ? `; answered by ${out.fallback} (the server's fallback)` : '';
     this.h.log.info(`design: ${job.kind} "${short(job.words, 80)}": ${out.kind} after ${out.calls} call${out.calls === 1 ? '' : 's'}, ${cost}${by}`);
     const what = job.kind === 'change' ? `the change to ${job.name}` : job.kind === 'bridge' ? 'bridge' : 'design';
@@ -722,6 +726,16 @@ const USAGE: Record<string, string> = {
 
 const nextRevOf = (dir: string, name: string): number => nextRev(dir, name);
 
+/** decision 0170 addendum 3: the job a call does (its model: `design.models.<job>`; a repair round's: `repair`). */
+export const JOB_OF: Readonly<Record<DesignBusy['kind'], DesignJob>> = { new: 'draw', from: 'fit', bridge: 'bridge', change: 'change' };
+
+/** `Sonnet 5.5`, `Fable 5.2, then Sonnet 5.5` (each model once, in the order the rounds asked them). */
+export function modelsText(models: readonly string[]): string {
+  const seen: string[] = [];
+  for (const m of models) if (!seen.includes(m)) seen.push(m);
+  return seen.map(modelShort).join(', then ');
+}
+
 /** A bridge's plan in characters at most for a call (the model writes the whole bridge again). */
 export const BRIDGE_CALL_CHARS = 24_000;
 
@@ -837,7 +851,7 @@ export function registerDesignCommands(d: CommandDeps, values: Readonly<Record<s
   const host = hostOf(d, values);
   const c = new DesignCommand(host);
   tasks.set(d.task, c);
-  d.log.info(`design: !design ready (${host.dir ? `designs in ${host.dir}, model ${host.config.model}` : 'off: no config folder'})`);
+  d.log.info(`design: !design ready (${host.dir ? `designs in ${host.dir}, models ${Object.entries(host.config.models).map(([j, m]) => `${j} ${m}`).join(', ')}` : 'off: no config folder'})`);
   d.chat.register({
     name: 'design',
     group: 'work',

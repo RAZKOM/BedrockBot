@@ -6,19 +6,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '../../../src/log.ts';
-import { FALLBACK_BETA, PRICES, StreamState, callDesign, costOf, designBody, sseEvents, usdText, type DesignCall, type DesignRequest } from '../../../src/skills/build/design/api.ts';
+import { DESIGN_MODELS, FALLBACK_BETA, MODEL_SPECS, PRICES, StreamState, callDesign, costOf, designBody, designHeaders, sseEvents, usdText, type DesignCall, type DesignRequest } from '../../../src/skills/build/design/api.ts';
 import { designPlaces, parseAnswer, placeAnswer, type DesignFile } from '../../../src/skills/build/design/answer.ts';
 import { checkDesign, paletteErrors } from '../../../src/skills/build/design/check.ts';
-import { resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
+import { DESIGN_JOB_MODELS, DesignConfigSchema, resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
 import { REPAIR_ROUNDS, runDesigner, type DesignerDeps } from '../../../src/skills/build/design/designer.ts';
 import { designSystem, materialsText } from '../../../src/skills/build/design/prompt.ts';
 import { loadPresets, type Preset } from '../../../src/skills/build/design/presets.ts';
 import { readSite, sitePlanFor, siteText } from '../../../src/skills/build/design/site.ts';
-import { addSpend, designPath, forgetDesign, freeName, listDesigns, loadDesign, monthSpend, saveDesign, spendFile } from '../../../src/skills/build/design/store.ts';
+import { addSpend, designPath, forgetDesign, freeName, listDesigns, loadDesign, monthByModel, monthSpend, saveDesign, spendFile } from '../../../src/skills/build/design/store.ts';
 import { blockSchema } from '../../../src/skills/build/formats/java.ts';
 import { parseSpec, presetPlace } from '../../../src/skills/build/spec.ts';
 import { bytes } from '../../../src/skills/build/reply.ts';
-import { CARRIED_ONLY_RE, DesignCommand, billSummary, type DesignHost } from '../../../src/chat/commands-design.ts';
+import { CARRIED_ONLY_RE, DesignCommand, JOB_OF, billSummary, modelsText, type DesignHost } from '../../../src/chat/commands-design.ts';
 import type { Sender } from '../../../src/chat/chat.ts';
 import { flatHouse, gapBridge, scenePrompt, stoneHouse, canGetOf } from './design-scenes.ts';
 
@@ -108,6 +108,33 @@ describe('the call (decision 0170: Node fetch, streamed, no SDK)', () => {
     expect(b).toMatchObject({ model: 'claude-fable-5-2', max_tokens: 64_000, stream: true, output_config: { effort: 'high' }, fallbacks: 'default' });
     expect(b.system).toEqual([{ type: 'text', text: DESIGN_SYSTEM, cache_control: { type: 'ephemeral' } }]);
     for (const k of ['thinking', 'temperature', 'top_p', 'top_k']) expect(b, k).not.toHaveProperty(k);
+  });
+
+  it('decision 0170 addendum 3: each model asked its own way; every allowed model priced', () => {
+    // Opus 5.5 and Sonnet 5.5: adaptive thinking (a budget is refused), the fallback with its beta
+    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+      const b = designBody(req({ model }));
+      expect(b, model).toMatchObject({ model, thinking: { type: 'adaptive' }, output_config: { effort: 'high' }, fallbacks: 'default' });
+      expect(JSON.stringify(b), model).not.toMatch(/budget_tokens|temperature|top_p|top_k/);
+      expect(designHeaders(model)['anthropic-beta'], model).toBe(FALLBACK_BETA);
+    }
+    // Haiku 5.5: adaptive, no server-side fallback (neither the field nor its beta)
+    const h = designBody(req({ model: 'claude-haiku-5-5' }));
+    expect(h).toMatchObject({ thinking: { type: 'adaptive' } });
+    expect(h).not.toHaveProperty('fallbacks');
+    expect(designHeaders('claude-haiku-5-5')).not.toHaveProperty('anthropic-beta');
+    // Fable 5.2: no thinking field
+    expect(designBody(req({ model: 'claude-fable-5-2' }))).not.toHaveProperty('thinking');
+    for (const m of DESIGN_MODELS) {
+      expect(PRICES[m], m).toBeDefined();
+      expect(MODEL_SPECS[m].short, m).toMatch(/^(Fable|Opus|Sonnet|Haiku) \d\.\d$/);
+      // a 5-minute cache write is 1.25 x input
+      expect(PRICES[m]!.cacheWrite, m).toBeCloseTo(PRICES[m]!.input * 1.25, 9);
+    }
+    expect(costOf({ input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0 }, 'claude-sonnet-5-5').usd).toBeCloseTo(2 + 10 + 0.1, 9);
+    // Haiku 5.5 over 100 000 prompt tokens (cache reads count): the long prices, 5 x
+    expect(costOf({ input: 50_000, output: 0, cacheRead: 50_000, cacheWrite: 0 }, 'claude-haiku-5-5').usd).toBeCloseTo((50_000 * 0.1 + 50_000 * 0.01) / 1e6, 12);
+    expect(costOf({ input: 50_000, output: 0, cacheRead: 50_001, cacheWrite: 0 }, 'claude-haiku-5-5').usd).toBeCloseTo((50_000 * 0.5 + 50_001 * 0.05) / 1e6, 12);
   });
 
   it('streams the answer across chunk cuts, sends the key, version and fallback beta, and prices the usage', async () => {
@@ -387,6 +414,29 @@ describe('the rounds: a failed check goes back to the model, at most twice', () 
     expect(seen[0]!.messages[0]!.content).toEqual([{ type: 'text', text: 'MATERIALS', cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'SITE' }]);
   });
 
+  it('decision 0170 addendum 3: the first round asks the job\'s model, a repair round the repair model; each call\'s cost goes to its model', async () => {
+    const asked: string[] = [];
+    const answers = [design({ origin: [10, 4, 10], layers: [['ccc']] }), HUT];
+    const spentBy: [number, string][] = [];
+    const { d } = deps(
+      by((r) => {
+        asked.push(r.model);
+        return { ...reply(answers.shift()!), model: r.model };
+      }),
+      { model: 'claude-fable-5-2', repairModel: 'claude-sonnet-5-5', spent: (u, m) => spentBy.push([u, m]) },
+    );
+    const out = await runDesigner('M', 'S', d);
+    expect(asked).toEqual(['claude-fable-5-2', 'claude-sonnet-5-5']);
+    expect(out).toMatchObject({ kind: 'ok', calls: 2, model: 'claude-sonnet-5-5', models: ['claude-fable-5-2', 'claude-sonnet-5-5'] });
+    expect(spentBy).toEqual([[0.5, 'claude-fable-5-2'], [0.5, 'claude-sonnet-5-5']]);
+    expect(modelsText(out.models)).toBe('Fable 5.2, then Sonnet 5.5');
+    expect(modelsText(['claude-opus-5-5', 'claude-opus-5-5', 'claude-opus-5-5'])).toBe('Opus 5.5');
+    // (a fallback's served-by model is the call's model)
+    const fb = await runDesigner('M', 'S', deps(by((r) => ({ ...reply(HUT), model: r.model, fallback: 'claude-opus-4-8' }))).d);
+    expect(fb.models).toEqual(['claude-opus-4-8']);
+    expect(JOB_OF).toEqual({ new: 'draw', from: 'fit', bridge: 'bridge', change: 'change' });
+  });
+
   it(`never kept after ${REPAIR_ROUNDS} repairs: the errors said`, async () => {
     let n = 0;
     const { d } = deps(
@@ -456,10 +506,27 @@ describe('the files: designs and the month\'s spend', () => {
     expect(monthSpend(f, dec)).toEqual({ usd: 0.75, calls: 2 });
     expect(monthSpend(f, Date.UTC(2027, 0, 5))).toEqual({ usd: 1, calls: 1 });
     expect(JSON.parse(readFileSync(f, 'utf8'))).toHaveProperty('months');
+    // decision 0170 addendum 3: by model too; the calls counted before models were are the rest
+    expect(monthByModel(f, dec)).toEqual([{ model: 'unknown', usd: 0.75, calls: 2 }]);
+    addSpend(f, 0.1, dec, 'claude-sonnet-5-5');
+    addSpend(f, 0.3, dec, 'claude-fable-5-2');
+    addSpend(f, 0.05, dec, 'claude-sonnet-5-5');
+    expect(monthSpend(f, dec)).toEqual({ usd: 1.2, calls: 5 });
+    const by = monthByModel(f, dec);
+    expect(by.map((x) => [x.model, x.calls])).toEqual([['unknown', 2], ['claude-fable-5-2', 1], ['claude-sonnet-5-5', 2]]);
+    expect(by.reduce((s, x) => s + x.usd, 0)).toBeCloseTo(1.2, 9);
+    expect(monthByModel(f, Date.UTC(2027, 5, 1))).toEqual([]);
   });
 
   it('the config block: defaults and bounds', () => {
-    expect(resolveDesignConfig(undefined)).toEqual({ model: 'claude-fable-5-2', effort: 'high', timeoutMs: 600_000, maxTokens: 64_000, monthlyUsd: 40 });
+    // decision 0170 addendum 3: draw on Fable 5.2 (the owner's word: the look), the rest as measured
+    expect(DESIGN_JOB_MODELS).toEqual({ draw: 'claude-fable-5-2', fit: 'claude-sonnet-5-5', bridge: 'claude-opus-5-5', change: 'claude-opus-5-5', repair: 'claude-sonnet-5-5' });
+    expect(resolveDesignConfig(undefined)).toEqual({ models: DESIGN_JOB_MODELS, effort: 'high', timeoutMs: 600_000, maxTokens: 64_000, monthlyUsd: 40 });
+    // (a job named wins over `model`, `model` over the measured default)
+    expect(resolveDesignConfig({ model: 'claude-opus-5-5', models: { draw: 'claude-sonnet-5-5' } }).models).toEqual({ draw: 'claude-sonnet-5-5', fit: 'claude-opus-5-5', bridge: 'claude-opus-5-5', change: 'claude-opus-5-5', repair: 'claude-opus-5-5' });
+    expect(DesignConfigSchema.safeParse({ model: 'claude-fable-5-2' }).success).toBe(true);
+    expect(DesignConfigSchema.safeParse({ models: { draw: 'claude-nope' } }).success).toBe(false);
+    expect(DesignConfigSchema.safeParse({ models: { paint: 'claude-opus-5-5' } }).success).toBe(false);
     expect(resolveDesignConfig({ monthlyUsd: 5, effort: 'xhigh' })).toMatchObject({ monthlyUsd: 5, effort: 'xhigh' });
   });
 });
@@ -507,7 +574,7 @@ describe('!design (the command, a fake host and fetch)', () => {
     expect(lines[0]).toBe('designing "a small hut" (about a minute or more; the design comes in a later line)');
     expect(lines[1]).toMatch(/^design cobble_hut: a 5 x 5 cobblestone hut/);
     expect(lines[2]).toMatch(/^5x4x5 at 98 -60 203, 73 blocks \+ 3 of site work, 3 cells dug; all 6 kinds carried; about 1 min to build$/);
-    expect(lines[3]).toMatch(/^cost \$0\.08; !build design cobble_hut builds it$/);
+    expect(lines[3]).toMatch(/^cost \$0\.08 by Fable 5\.2; !build design cobble_hut builds it$/);
     for (const l of lines) expect(bytes(l)).toBeLessThanOrEqual(250);
     const saved = loadDesign(h.dir!, 'cobble_hut')!;
     expect(saved).toMatchObject({ name: 'cobble_hut', at: [98, -60, 203], rotation: 0, size: [5, 4, 5], blocks: 73, siteBlocks: 3, request: 'a small hut', asked: { facing: 'south' }, site: [{ block: 'gravel', cells: [[100, -61, 200], [100, -61, 201], [100, -61, 202]] }] });
@@ -544,11 +611,28 @@ describe('!design (the command, a fake host and fetch)', () => {
     expect(lines[1]).toMatch(/^design: one at a time \(designing "a hut" for \d+ s\)$/);
   });
 
+  it('decision 0170 addendum 3: the job\'s model is asked and named in the reply; `!design cost` splits the month by model', async () => {
+    const sent: Sent[] = [];
+    const sonnet = answerStream(HUT, { model: 'claude-sonnet-5-5' });
+    const h = host({ sent, answers: [sonnet], config: resolveDesignConfig({ monthlyUsd: 2, models: { draw: 'claude-sonnet-5-5' } }) });
+    const lines = await run(h, ['a', 'small', 'hut']);
+    expect(sent[0]!.body).toMatchObject({ model: 'claude-sonnet-5-5', thinking: { type: 'adaptive' } });
+    // 900 input, 2400 cache write, 1200 output at Sonnet 5.5's prices
+    expect(lines[3]).toBe('cost $0.02 by Sonnet 5.5; !build design cobble_hut builds it');
+    expect(loadDesign(h.dir!, 'cobble_hut')!.model).toBe('claude-sonnet-5-5');
+    addSpend(spendFile(h.dir!), 0.3, Date.UTC(2026, 11, 9), 'claude-fable-5-2');
+    expect(await run(h, ['cost'])).toEqual(['designs this month: $0.32 in 2 calls of the $2.00 budget (design.monthlyUsd); by model: Fable 5.2 $0.30 in 1, Sonnet 5.5 $0.02 in 1']);
+    // the default jobs: a new design asks the draw model
+    const d: Sent[] = [];
+    await run(host({ sent: d }), ['a', 'hut']);
+    expect(d[0]!.body.model).toBe(DESIGN_JOB_MODELS.draw);
+  });
+
   it('a refusal, a cut answer and a failed check say so, and cost what they cost', async () => {
-    expect((await run(host({ answers: [answerStream('', { stop: 'refusal', category: 'other' })] }), ['a', 'hut']))[1]).toMatch(/^design: the model declined this request \(other\); nothing saved \(\$0\.08\)$/);
+    expect((await run(host({ answers: [answerStream('', { stop: 'refusal', category: 'other' })] }), ['a', 'hut']))[1]).toMatch(/^design: the model declined this request \(other\); nothing saved \(\$0\.08 by Fable 5\.2\)$/);
     expect((await run(host({ answers: [answerStream('{"name":"a', { stop: 'max_tokens' })] }), ['a', 'hut']))[1]).toMatch(/cut off at 64000 tokens/);
     const failed = await run(host({ answers: [answerStream(design({ origin: [10, 5, 10], layers: [['ccc']] }))] }), ['a', 'hut']);
-    expect(failed[1]).toMatch(/^design: no buildable design after 3 rounds \(\$0\.24\); what was wrong: 3 blocks float/);
+    expect(failed[1]).toMatch(/^design: no buildable design after 3 rounds \(\$0\.24 by Fable 5\.2\); what was wrong: 3 blocks float/);
   });
 
   it('list and forget', async () => {

@@ -25,10 +25,19 @@ writes both; the bot only ever builds what passed the checks.
 ## The call
 
 One POST to the Messages endpoint, streamed, with the key, the version header and the error lines `!do` uses
-([natural-language.md](natural-language.md)). The body: the model (`design.model`, default `claude-fable-5-2`),
-`max_tokens` (`design.maxTokens`, 64 000: the model's thinking counts in it), `output_config.effort` (`design.effort`,
-`high`), `stream: true`, `fallbacks: "default"` with the beta header `anthropic-beta: server-side-fallback-2026-07-01`.
-No `thinking` field, no temperature, `top_p`, `top_k` or assistant prefill: the model refuses them.
+([natural-language.md](natural-language.md)). The body: the model of the call's job (below), `max_tokens`
+(`design.maxTokens`, 64 000: the model's thinking counts in it), `output_config.effort` (`design.effort`, `high`),
+`stream: true`, `fallbacks: "default"` with the beta header `anthropic-beta: server-side-fallback-2026-07-01`. No
+temperature, `top_p`, `top_k`, thinking budget or assistant prefill: every model allowed refuses them.
+
+- **A model per job** (decision 0170 addendum 3; `design/config.ts` `DESIGN_JOBS`, `DESIGN_JOB_MODELS`): `draw` (a new
+  design from words), `fit` (`!design from <preset>`), `bridge` (the words on a drawn bridge), `change`
+  (`!design change`) and `repair` (a round after the checks refused an answer, whatever the job). A call's model is
+  `design.models.<job>`, else `design.model`, else the job's measured default ("Measured"). The allowed models are
+  `api.ts` `DESIGN_MODELS`: Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5; the config refuses another id.
+- **The request by model** (`api.ts` `MODEL_SPECS`, `designBody`, `designHeaders`): Fable 5.2 thinks always and is sent
+  no `thinking` field; Opus 5.5, Sonnet 5.5 and Haiku 5.5 are sent `thinking: { type: "adaptive" }`. Haiku 5.5 has no
+  server-side fallback: its requests carry neither `fallbacks` nor the beta header (a refusal is said as it is).
 
 - **The answer** is every text block of the stream joined; thinking blocks are not kept and never sent back.
 - **A refusal** (`stop_reason: refusal`) is an answer: the reply says the model declined, with `stop_details.category`
@@ -38,8 +47,11 @@ No `thinking` field, no temperature, `top_p`, `top_k` or assistant prefill: the 
 - **Errors**: the HTTP status lines of `!do` (401 the key refused, 404 the model unknown: `design.model`, 429, 529, 5xx),
   a network failure, the timeout (`design.timeoutMs`, 600 000 ms). A key is never in a log line or a reply.
 - **The cost**: the usage priced from `PRICES` (each iteration at its model's prices; cache reads at their price, 5-minute
-  cache writes at 1.25 x input). A model not in the table is priced as the design model and the cost said as an
-  estimate. Every call adds to the month's spend, whatever its end.
+  cache writes at 1.25 x input): every allowed model and the fallback's targets (Opus 5, Opus 4.8, Sonnet 5), Haiku
+  5.5 at its long-prompt prices over 100 000 prompt tokens. A model not in the table is priced as the dearest and the
+  cost said as an estimate. Every call adds to the month's spend, whatever its end, and to its model's share
+  (`design-spend.json` `months.<month>.models`; `!design cost` says the month by model). The reply's cost names the
+  model that answered (`cost $0.12 by Sonnet 5.5`; `by Fable 5.2, then Sonnet 5.5` when a repair round asked another).
 
 The call runs beside the bot's work: no process holds the body, so the bot keeps playing while the model thinks (a
 design takes about a minute; a repair round as long again).
@@ -123,8 +135,9 @@ Each failure is a line for the repair round, with positions in the site's frame 
 
 ## Rounds
 
-`runDesigner`: a call; the answer parsed, placed and checked; a design with errors goes back with them, at most
-`REPAIR_ROUNDS` (2) times. Before a repair round the month's budget is read again: past it the design ends failed.
+`runDesigner`: a call to the job's model; the answer parsed, placed and checked; a design with errors goes back with
+them to the repair model (`design.models.repair`: the conversation is the answer as text and the errors, so any model
+reads it), at most `REPAIR_ROUNDS` (2) times. Before a repair round the month's budget is read again: past it the design ends failed.
 The outcomes: `ok`, `failed` (the last errors), `refused`, `cut`, `error`; each with the calls made and their cost.
 
 ## Files
@@ -340,6 +353,48 @@ Real calls (Fable 5.2, effort high, on the recorded sites of design-scenes.ts; 2
 | the eight presets, each drawn on its own site with no presets offered | 21 to 576 blocks | 1 (the underground house 2) | $0.14 to $0.57, $2.25 in all | 37 to 146 s |
 
 A design that starts from a preset costs a fraction of one drawn whole: its answer is the place and the site work.
+
+### A model per job
+
+Real calls through the real `!design` on the recorded sites (design-scenes.ts: flat ground, a stone hill, a water gap)
+and the recorded DG2 and DG3 fixtures, effort high, one run per case and model (2026-12-10; decision 0170 addendum 3).
+`draw`: a house, an underground house, a bridge with the carried blocks. `fit`: `from starter_house with a covered
+porch`, `from large_house` on the hill, `from farm_shed`, `from underground_house`. `change`: a chimney and the porch
+removed (on the recorded v1 and v2), side windows and a lantern by the door (on the recorded cottage). `bridge`: the
+lanterns words on the recorded gap. `repair`: a recorded answer broken three ways (raised 4 so it floats, block ids
+misspelt, the stairway taken out) handed in as round 1, the repair round real. Kept: the design was saved; a door
+reached: a walk from where the owner stands to the door over the design, its site work and the ground.
+
+| Job | Model | Kept | First round | Repair rounds | Cost (mean) | Seconds (mean) | Doors reached |
+|---|---|---|---|---|---|---|---|
+| draw | **Fable 5.2** | 3 of 3 | 2 | 1 | $0.120 | 20 | 2 of 2 |
+| draw | Opus 5.5 | 3 of 3 | 3 | 0 | $0.040 | 12 | 2 of 2 |
+| draw | Sonnet 5.5 | 3 of 3 | 3 | 0 | $0.019 | 9 | 2 of 2 |
+| draw | Haiku 5.5 | 3 of 3 | 3 | 0 | $0.003 | 24 | 2 of 2 (one said 9 x 9 of a 7 x 7 room) |
+| fit | Fable 5.2 | 4 of 4 | 4 | 0 | $0.117 | 25 | 3 of 3 |
+| fit | Opus 5.5 | 4 of 4 | 3 | 1 | $0.056 | 20 | 3 of 3 |
+| fit | **Sonnet 5.5** | 4 of 4 | 3 | 1 | $0.034 | 19 | 3 of 3 |
+| fit | Haiku 5.5 | 4 of 4 | 3 | 1 | $0.003 | 27 | 3 of 3 (the porch said, not built) |
+| bridge | Fable 5.2 | 1 of 1 | 1 | 0 | $0.181 | 37 | - |
+| bridge | **Opus 5.5** | 1 of 1 | 1 | 0 | $0.095 | 38 | - |
+| bridge | Sonnet 5.5 | 1 of 1 | 0 | 1 | $0.160 | 107 | - (the plank posts and oak stairs dropped, torches added) |
+| change | Fable 5.2 | 3 of 3 | 3 | 0 | $0.139 | 30 | 3 of 3 |
+| change | **Opus 5.5** | 3 of 3 | 3 | 0 | $0.058 | 22 | 3 of 3 |
+| change | Sonnet 5.5 | 3 of 3 | 1 | 2 | $0.048 | 27 | 3 of 3 |
+| change | Haiku 5.5 | 3 of 3 | 1 | 2 | $0.005 | 44 | 3 of 3 (a torch for the lantern asked) |
+| repair | Fable 5.2 | 3 of 3 | 3 | 0 | $0.085 | 16 | 3 of 3 |
+| repair | Opus 5.5 | 3 of 3 | 3 | 0 | $0.039 | 13 | 3 of 3 |
+| repair | **Sonnet 5.5** | 3 of 3 | 3 | 0 | $0.028 | 17 | 3 of 3 |
+
+The defaults are in bold. `draw` stays on Fable 5.2 for the look, by the owner's word: these checks measure whether a
+design builds and is reached on small scenes, not how good it looks, and Opus and Fable draw much better buildings
+than the cheaper models. Every other job has the cheapest model that kept every case, as good as Fable's: on `fit` Sonnet's site work was
+within 9 cells of Fable's each time (dug 70 for 66, 102 for 104, 38 for 38, 417 for 426; site blocks 0 to 3 for 3 to
+5), every door reached. Haiku 5.5 kept every case at a fortieth of the cost but did not do what was asked in three of
+ten (a porch described and not built, a torch for the lantern asked, a 7 x 7 room called 9 x 9): not a default, there
+to choose. Sonnet on `change` needed repair rounds in two of three at about Opus's cost, and on `bridge` a repair round,
+more than Opus's cost, and it dropped the segment's plank posts and oak stairs and added torches nobody asked for. Not measured: Haiku on `bridge` and `repair`; more than one run
+of each; designs bigger than the presets. 53 runs (62 real calls), $3.03 in all.
 
 On a test server (`bot/test/e2e/build-design.test.ts`, a flat peaceful world with the truth pack): the recorded answers
 through `!design at` (the test's own fetch, no call), built by the real builder with `!build design <name>` or

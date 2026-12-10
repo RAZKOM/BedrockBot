@@ -12,7 +12,7 @@ import type { Sender } from '../../../src/chat/chat.ts';
 import { placeAnswer } from '../../../src/skills/build/design/answer.ts';
 import { BRIDGE_LIMITS, bridgeAnswer, deckFamily, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type BridgePlan, type Supports } from '../../../src/skills/build/design/bridge.ts';
 import { checkDesign } from '../../../src/skills/build/design/check.ts';
-import { resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
+import { DESIGN_JOB_MODELS, resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
 import { loadPresets } from '../../../src/skills/build/design/presets.ts';
 import { columnIn, rowsOf, siteFromSnapshot, siteText, snapshotSite } from '../../../src/skills/build/design/site.ts';
 import { loadDesign } from '../../../src/skills/build/design/store.ts';
@@ -271,7 +271,8 @@ describe('!design bridge (the command, a fake host)', () => {
       key: () => ({ state: 'set', key: KEY, source: 'file' }),
       fetch: (async (_u: string | URL, init?: RequestInit) => {
         await Promise.resolve();
-        const body = JSON.parse(init?.body as string) as { messages: { content: { text: string }[] }[] };
+        const body = JSON.parse(init?.body as string) as { model: string; messages: { content: { text: string }[] }[] };
+        expect(body.model).toBe(DESIGN_JOB_MODELS.bridge);
         sent.push(body.messages[0]!.content.map((c) => c.text).join('\n'));
         const plain = planBridge(gapWorld(), { from: feetAt(gapWorld(), A), to: feetAt(gapWorld(), B), segment: SEG, supports: { kind: 'pillars' }, schema });
         if (!plain.ok) throw new Error(plain.why);
@@ -296,11 +297,12 @@ describe('!design bridge (the command, a fake host)', () => {
         key: () => ({ state: 'set', key: KEY, source: 'file' }),
         fetch: (async () => { await Promise.resolve(); return new Response(step.rounds[Math.min(n++, step.rounds.length - 1)], { status: 200, headers: { 'content-type': 'text/event-stream' } }); }),
         stock: () => ({ carried: new Map([['oak_planks', 640], ['oak_fence', 128], ['oak_stairs', 32], ['stone_bricks', 256], ['torch', 32], ['lantern', 16]]), home: new Map() }),
-        config: resolveDesignConfig({ monthlyUsd: 25 }),
+        config: resolveDesignConfig({ monthlyUsd: 25, model: 'claude-fable-5-2' }), // (recorded on Fable 5.2: its usage priced as Fable's)
       });
       const lines = await run(h, step.args.join(' '));
       expect(lines[0]).toMatch(/^designing a bridge of bridge_segment, \d+ blocks along: "with /); // the words as asked (recorded before they were)
-      expect(lines.slice(1)).toEqual(step.lines.slice(1));
+      // (recorded before the reply named the model: decision 0170 addendum 3)
+      expect(lines.slice(1).map((x) => x.replace(/\bcost (\$[0-9.]+) by Fable 5\.2;/, 'cost $1;'))).toEqual(step.lines.slice(1));
       const d = loadDesign(h.dir!, /^design (\S+) /.exec(step.lines[1]!)![1]!)!;
       expect(d.bridge?.length).toBeGreaterThan(20);
       expect(d.need?.lantern).toBeGreaterThan(0);

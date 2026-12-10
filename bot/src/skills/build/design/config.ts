@@ -1,11 +1,33 @@
-// The `design` block of config.json (docs/build.md "Design", decision 0170): the model `!design` asks, its effort,
-// how long a call may take, the answer's token limit and the month's budget. Everything optional; the defaults below.
-// config/resolve.ts puts the resolved block into the task's values under DESIGN_VALUE_KEY.
+// The `design` block of config.json (docs/build.md "Design", decision 0170): the model each design job asks, its
+// effort, how long a call may take, the answer's token limit and the month's budget. Everything optional; the defaults
+// below. config/resolve.ts puts the resolved block into the task's values under DESIGN_VALUE_KEY.
 import { z } from 'zod';
+import { DESIGN_MODELS, type DesignModel } from './api.ts';
 
-/** The model a design is asked of. */
-export const DESIGN_MODEL = 'claude-fable-5-2';
-/** Its thinking effort (output_config.effort): high is the model's own default; xhigh only once measured better. */
+/**
+ * The jobs a design call does (decision 0170 addendum 3), each with its own model:
+ *   draw    a new design from the owner's words (`!design <words>`)
+ *   fit     a preset placed into the real ground and changed as asked (`!design from <preset>`)
+ *   bridge  the words on a bridge the bot drew (`!design bridge ... <words>`)
+ *   change  the next version of a design (`!design change`)
+ *   repair  a round after the checks refused an answer (any job's second and third rounds)
+ */
+export const DESIGN_JOBS = ['draw', 'fit', 'bridge', 'change', 'repair'] as const;
+export type DesignJob = (typeof DESIGN_JOBS)[number];
+
+/**
+ * The model of each job when the config names none (docs/dev/design.md "Measured", decision 0170 addendum 3): `draw`
+ * stays on Fable 5.2 for the look, by the owner's word; the others are the cheapest model measured to pass the checks
+ * with answers as good as Fable's.
+ */
+export const DESIGN_JOB_MODELS: Readonly<Record<DesignJob, DesignModel>> = {
+  draw: 'claude-fable-5-2',
+  fit: 'claude-sonnet-5-5',
+  bridge: 'claude-opus-5-5',
+  change: 'claude-opus-5-5',
+  repair: 'claude-sonnet-5-5',
+};
+/** Its thinking effort (output_config.effort): high is Fable's own default; xhigh only once measured better. */
 export const DESIGN_EFFORT = 'high';
 /** One design call (the stream from the first byte to the last) may take this long. */
 export const DESIGN_TIMEOUT_MS = 600_000;
@@ -14,10 +36,17 @@ export const DESIGN_MAX_TOKENS = 64_000;
 /** The month's design budget in US dollars (every call counted, refused or not; `!do` is not). */
 export const DESIGN_MONTHLY_USD = 40;
 
+const ModelSchema = z.enum(DESIGN_MODELS);
+
 export const DesignConfigSchema = z
   .object({
-    /** A Claude model id (default claude-fable-5-2). */
-    model: z.string().min(1).max(200).optional(),
+    /** The model of every job `models` does not name (default: each job's measured model, DESIGN_JOB_MODELS). */
+    model: ModelSchema.optional(),
+    /** A model per job: { "draw": "claude-fable-5-2", "fit": "claude-sonnet-5-5", ... }. */
+    models: z
+      .object({ draw: ModelSchema.optional(), fit: ModelSchema.optional(), bridge: ModelSchema.optional(), change: ModelSchema.optional(), repair: ModelSchema.optional() })
+      .strict()
+      .optional(),
     /** output_config.effort (default high). */
     effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
     /** One call may take this long, ms (default 600000). */
@@ -32,7 +61,8 @@ export const DesignConfigSchema = z
 export type DesignConfigInput = z.infer<typeof DesignConfigSchema>;
 
 export interface DesignConfig {
-  model: string;
+  /** The model of each job: `models.<job>`, else `model`, else the job's measured default. */
+  models: Record<DesignJob, DesignModel>;
   effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   timeoutMs: number;
   maxTokens: number;
@@ -40,8 +70,9 @@ export interface DesignConfig {
 }
 
 export function resolveDesignConfig(input: DesignConfigInput | undefined): DesignConfig {
+  const pick = (j: DesignJob): DesignModel => input?.models?.[j] ?? input?.model ?? DESIGN_JOB_MODELS[j];
   return {
-    model: input?.model ?? DESIGN_MODEL,
+    models: { draw: pick('draw'), fit: pick('fit'), bridge: pick('bridge'), change: pick('change'), repair: pick('repair') },
     effort: input?.effort ?? DESIGN_EFFORT,
     timeoutMs: input?.timeoutMs ?? DESIGN_TIMEOUT_MS,
     maxTokens: input?.maxTokens ?? DESIGN_MAX_TOKENS,

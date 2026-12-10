@@ -2,8 +2,9 @@
 // endpoint with Node's own fetch (no SDK, decision 0020), the key, the version header and the error lines of
 // nl/anthropic.ts.
 //
-//   headers  x-api-key, anthropic-version, content-type, anthropic-beta: server-side-fallback-2026-07-01
-//   request  { model, max_tokens, stream: true, output_config: { effort }, fallbacks: 'default',
+//   headers  x-api-key, anthropic-version, content-type, anthropic-beta: server-side-fallback-2026-07-01 (not Haiku)
+//   request  { model, max_tokens, stream: true, output_config: { effort }, thinking: { type: 'adaptive' } (not Fable),
+//              fallbacks: 'default' (not Haiku),
 //              system: [ { type: 'text', text: <rules, schema, examples>, cache_control: ephemeral } ],
 //              messages: [ { role: 'user', content: [ { text: <materials>, cache_control: ephemeral }, { text: <site, request> } ] },
 //                          (a repair round: the answer back as the assistant's text, the checks' errors as the user's) ] }
@@ -11,15 +12,43 @@
 //            (text_delta: the answer), message_delta (stop_reason, stop_details, usage with iterations), message_stop,
 //            error (a failure mid-stream), ping
 //
-// No `thinking` field, no temperature / top_p / top_k and no assistant prefill: the model refuses them. A refusal
-// (`stop_reason: refusal`) is an answer, not an error: its category is said; the server-side fallback runs the
-// request on another model first and `usage.iterations` says when one did. The cost is the usage priced from PRICES
-// (each iteration at its own model's prices when the usage itemises them).
+// The request differs by model (MODEL_SPECS, decision 0170 addendum 3): Fable 5.2 thinks always and takes no
+// `thinking` field; Opus 5.5, Sonnet 5.5 and Haiku 5.5 are sent adaptive thinking (a thinking budget is refused by all
+// of them); Haiku 5.5 has no server-side fallback (the field and its beta are left out). No model takes temperature,
+// top_p, top_k or an assistant prefill. A refusal (`stop_reason: refusal`) is an answer, not an error: its category is
+// said; the server-side fallback runs the request on another model first and `usage.iterations` says when one did.
+// The cost is the usage priced from PRICES (each iteration at its own model's prices when the usage itemises them).
 import { silentLogger, type Logger } from '../../../log.ts';
 import { ANTHROPIC_MESSAGES_URL, ANTHROPIC_VERSION, errorLine, scrubKey, type ResponseContext } from '../../../nl/anthropic.ts';
 
 /** The beta that lets a refused request run on a fallback model, server-side (`fallbacks: 'default'`). */
 export const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+
+/** The models a design job may be given (config `design.model`, `design.models.<job>`). */
+export const DESIGN_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const;
+export type DesignModel = (typeof DESIGN_MODELS)[number];
+
+/** How a model is asked: its `thinking` field and whether the server-side fallback is offered for it. */
+export interface ModelSpec {
+  /** `omit`: no `thinking` field (Fable: always on, any explicit setting but adaptive refused); `adaptive`: sent. */
+  thinking: 'omit' | 'adaptive';
+  /** `fallbacks: 'default'` with its beta (Haiku 5.5 has none: the field would leave a refusal as it is). */
+  fallback: boolean;
+  /** A short name for the reply lines and `!design cost`. */
+  short: string;
+}
+
+export const MODEL_SPECS: Readonly<Record<DesignModel, ModelSpec>> = {
+  'claude-fable-5-2': { thinking: 'omit', fallback: true, short: 'Fable 5.2' },
+  'claude-opus-5-5': { thinking: 'adaptive', fallback: true, short: 'Opus 5.5' },
+  'claude-sonnet-5-5': { thinking: 'adaptive', fallback: true, short: 'Sonnet 5.5' },
+  'claude-haiku-5-5': { thinking: 'adaptive', fallback: false, short: 'Haiku 5.5' },
+};
+
+/** A model's short name (`Sonnet 5.5`), the id itself for one not in the table (a fallback's). */
+export function modelShort(model: string): string {
+  return MODEL_SPECS[model as DesignModel]?.short ?? (PRICES[model] ? model.replace(/^claude-/, '') : model);
+}
 
 /** US dollars per million tokens. */
 export interface Price {
@@ -31,15 +60,25 @@ export interface Price {
 }
 
 /**
- * The prices of the design model and of the models a fallback may run (the Claude API's price list, 2026-12). A model
- * not listed is priced as the design model (the dearest) and the cost said as an estimate.
+ * The prices of every design model and of the models a fallback may run (the Claude API's price list,
+ * platform.claude.com/docs/en/about-claude/pricing, 2026-12-10): cache reads 0.025 x input on Fable 5.2, 0.05 x on
+ * Opus 5.5 and Sonnet 5.5, 0.1 x on the rest; 5-minute cache writes 1.25 x input. A model not listed is priced as the
+ * dearest and the cost said as an estimate.
  */
 export const PRICES: Readonly<Record<string, Price>> = {
   'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  // (prompts up to 100 000 tokens; HAIKU_LONG over that)
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  // the server-side fallback's targets
   'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
 };
+/** Haiku 5.5 on a prompt over 100 000 tokens (cache reads and writes counted in the prompt): every price 5 x. */
+const HAIKU_LONG: Price = { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 };
+const HAIKU_LONG_FROM = 100_000;
 const DEAREST = PRICES['claude-fable-5-2']!;
 
 export interface Tokens {
@@ -58,7 +97,8 @@ export function addTokens(a: Tokens, b: Tokens): Tokens {
 /** The price of `t` on `model` (an unknown model: the design model's prices, `estimated`). */
 export function costOf(t: Tokens, model: string): { usd: number; estimated: boolean } {
   const p = PRICES[model];
-  const q = p ?? DEAREST;
+  const long = model === 'claude-haiku-5-5' && t.input + t.cacheRead + t.cacheWrite > HAIKU_LONG_FROM;
+  const q = long ? HAIKU_LONG : (p ?? DEAREST);
   return { usd: (t.input * q.input + t.output * q.output + t.cacheRead * q.cacheRead + t.cacheWrite * q.cacheWrite) / 1e6, estimated: !p };
 }
 
@@ -109,17 +149,29 @@ export interface DesignCall {
   ms: number;
 }
 
-/** The request body (no thinking, no sampling, no prefill: the model's rules). */
+/** A model's spec (a model not in the table, a config from before: asked as Opus is, adaptive with the fallback). */
+export function specOf(model: string): ModelSpec {
+  return MODEL_SPECS[model as DesignModel] ?? { thinking: 'adaptive', fallback: true, short: model };
+}
+
+/** The request body (no sampling, no prefill; `thinking` and `fallbacks` as the model takes them). */
 export function designBody(r: DesignRequest): Record<string, unknown> {
+  const spec = specOf(r.model);
   return {
     model: r.model,
     max_tokens: r.maxTokens,
     stream: true,
+    ...(spec.thinking === 'adaptive' ? { thinking: { type: 'adaptive' } } : {}),
     output_config: { effort: r.effort },
-    fallbacks: 'default',
+    ...(spec.fallback ? { fallbacks: 'default' } : {}),
     system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }],
     messages: r.messages,
   };
+}
+
+/** The request headers (the key added by the caller); the fallback's beta only where the model has it. */
+export function designHeaders(model: string): Record<string, string> {
+  return { 'content-type': 'application/json', 'anthropic-version': ANTHROPIC_VERSION, ...(specOf(model).fallback ? { 'anthropic-beta': FALLBACK_BETA } : {}) };
 }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -255,7 +307,7 @@ export async function callDesign(r: DesignRequest, o: CallOptions): Promise<Desi
   try {
     res = await f(ANTHROPIC_MESSAGES_URL, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': o.key, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-beta': FALLBACK_BETA },
+      headers: { ...designHeaders(r.model), 'x-api-key': o.key },
       body: JSON.stringify(designBody(r)),
       signal,
     });

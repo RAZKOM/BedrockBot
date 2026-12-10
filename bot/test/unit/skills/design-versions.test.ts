@@ -11,7 +11,7 @@ import { silentLogger } from '../../../src/log.ts';
 import type { Sender } from '../../../src/chat/chat.ts';
 import { DesignCommand, planForPreset, type DesignHost } from '../../../src/chat/commands-design.ts';
 import { designPlaces, designSite, placeAnswer, type DesignFile } from '../../../src/skills/build/design/answer.ts';
-import { resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
+import { DESIGN_JOB_MODELS, resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
 import { loadPresets } from '../../../src/skills/build/design/presets.ts';
 import { changeText, designSystem, fromPresetText } from '../../../src/skills/build/design/prompt.ts';
 import { isSiteSnapshot, readSite, siteCellOf, siteFromSnapshot, sitePlanFor, snapshotSite, type SiteCell } from '../../../src/skills/build/design/site.ts';
@@ -62,7 +62,7 @@ function answerSse(text: string, usd = { input: 900, output: 1200 }): string {
 }
 
 interface Sent {
-  body: { messages: { content: { text: string }[] | string }[]; system: { text: string }[] };
+  body: { model: string; messages: { content: { text: string }[] | string }[]; system: { text: string }[] };
 }
 /** An answer: a recorded stream, or one made from the request (a model that keeps what it is shown). */
 type Answer = string | ((body: Sent['body']) => string);
@@ -349,7 +349,7 @@ describe('!design change, from, versions and use (the command, recorded answers)
     expect(lines[0]).toBe('designing v2 of cobble_hut: "add a chimney" (about a minute or more; it comes in a later line)');
     expect(lines[1]).toMatch(/^design cobble_hut v2 \(from v1\): a 5 x 5 cobblestone hut/);
     expect(lines[2]).toMatch(/^2 blocks added; 5x6x5 at 98 -60 203, 75 blocks \+ 3 of site work, 3 cells dug; all 6 kinds carried; about 1 min to build$/);
-    expect(lines[3]).toMatch(/^cost \$0\.08; !build design cobble_hut builds it, !design use cobble_hut v1 goes back$/);
+    expect(lines[3]).toMatch(/^cost \$0\.08 by Fable 5\.2; !build design cobble_hut builds it, !design use cobble_hut v1 goes back$/);
     // the call: the site as it was read, the current version in the answer's schema, the words; the same system block
     const change = sent[1]!.body;
     const turn = change.messages[0]!.content as { text: string }[];
@@ -358,6 +358,8 @@ describe('!design change, from, versions and use (the command, recorded answers)
     expect(turn[1]!.text).toContain('"structure":{"layers":[["ccDcc"');
     expect(turn[1]!.text).toContain('The owner stands at x 8');
     expect(change.system[0]!.text).toBe(sent[0]!.body.system[0]!.text);
+    // decision 0170 addendum 3: a new design asks the draw model, a change the change model
+    expect([sent[0]!.body.model, change.model]).toEqual([DESIGN_JOB_MODELS.draw, DESIGN_JOB_MODELS.change]);
     const v2 = loadDesign(h.dir!, 'cobble_hut')!;
     expect([v2.rev, v2.from, v2.change, v2.request, v2.slice, v2.blocks]).toEqual([2, 1, 'add a chimney', 'a small hut', v1.slice, 75]);
     expect(loadVersion(h.dir!, 'cobble_hut', 1)!.blocks).toBe(73);
@@ -425,6 +427,7 @@ describe('!design change, from, versions and use (the command, recorded answers)
     expect(lines[1]).toMatch(/^design my_starter \(from the preset starter_house\): the starter house, a copy$/);
     const turn = sent[0]!.body.messages[0]!.content as { text: string }[];
     expect(turn[1]!.text).toContain('START FROM THE PRESET "starter_house"');
+    expect(sent[0]!.body.model).toBe(DESIGN_JOB_MODELS.fit);
     expect(turn[1]!.text).toContain('CHANGE asked by the owner: with a stone floor');
     const d = loadDesign(h.dir!, 'my_starter')!;
     expect([d.basedOn, d.preset, d.rev, d.request]).toEqual(['starter_house', undefined, 1, 'with a stone floor']);
@@ -462,7 +465,7 @@ describe('!design change, from, versions and use (the command, recorded answers)
     const said: string[][] = [];
     for (const s of rec.steps) said.push(await run(c, s.args));
     // the same lines as on the day but the cost (a recorded stream's usage is the day's)
-    const plain = (l: string[]) => l.map((x) => x.replace(/^cost \$[0-9.]+/, 'cost'));
+    const plain = (l: string[]) => l.map((x) => x.replace(/^cost \$[0-9.]+( by [A-Za-z0-9., ]+?(?=[;(]))?/, 'cost'));
     expect(said.map(plain)).toEqual(rec.steps.map((s) => plain(s.lines)));
     expect(said[1]![2]).toMatch(/^6 blocks added, 1 changed; /);
     expect(said[2]![2]).toMatch(/^45 blocks removed, 12 fewer cells dug; /);

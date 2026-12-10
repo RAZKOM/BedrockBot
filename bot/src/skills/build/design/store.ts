@@ -84,8 +84,15 @@ export function monthKey(t: number): string {
   return new Date(t).toISOString().slice(0, 7);
 }
 
+interface MonthData {
+  usd: number;
+  calls: number;
+  /** decision 0170 addendum 3: the same by model (a month written before has none). */
+  models?: Record<string, { usd: number; calls: number }>;
+}
+
 interface SpendData {
-  months: Record<string, { usd: number; calls: number }>;
+  months: Record<string, MonthData>;
 }
 
 function readSpendData(file: string): SpendData {
@@ -97,19 +104,42 @@ function readSpendData(file: string): SpendData {
   }
 }
 
+const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
 /** What designs cost this month (UTC) and how many calls. */
 export function monthSpend(file: string, now: number): { usd: number; calls: number } {
   const m = readSpendData(file).months[monthKey(now)];
-  return { usd: typeof m?.usd === 'number' ? m.usd : 0, calls: typeof m?.calls === 'number' ? m.calls : 0 };
+  return { usd: n(m?.usd), calls: n(m?.calls) };
 }
 
-/** Count a call's cost in this month's spend. */
-export function addSpend(file: string, usd: number, now: number): { usd: number; calls: number } {
+/**
+ * This month's spend by model, the dearest first (calls counted before models were: `unknown`, so the parts add up to
+ * the month's whole).
+ */
+export function monthByModel(file: string, now: number): { model: string; usd: number; calls: number }[] {
+  const m = readSpendData(file).months[monthKey(now)];
+  if (!m) return [];
+  const out = Object.entries(m.models && typeof m.models === 'object' ? m.models : {}).map(([model, v]) => ({ model, usd: n(v?.usd), calls: n(v?.calls) }));
+  const usd = n(m.usd) - out.reduce((s, o) => s + o.usd, 0);
+  const calls = n(m.calls) - out.reduce((s, o) => s + o.calls, 0);
+  if (calls > 0) out.push({ model: 'unknown', usd: Math.max(0, usd), calls });
+  return out.sort((a, b) => b.usd - a.usd || a.model.localeCompare(b.model));
+}
+
+/** Count a call's cost in this month's spend (and in its model's, when it is said). */
+export function addSpend(file: string, usd: number, now: number, model?: string): { usd: number; calls: number } {
   const d = readSpendData(file);
   const k = monthKey(now);
   const m = d.months[k] ?? { usd: 0, calls: 0 };
-  const next = { usd: m.usd + Math.max(0, usd), calls: m.calls + 1 };
+  const add = Math.max(0, usd);
+  const next: MonthData = { ...m, usd: n(m.usd) + add, calls: n(m.calls) + 1 };
+  if (model) {
+    const models = { ...(m.models ?? {}) };
+    const was = models[model];
+    models[model] = { usd: n(was?.usd) + add, calls: n(was?.calls) + 1 };
+    next.models = models;
+  }
   d.months[k] = next;
   writeJson(file, d);
-  return next;
+  return { usd: next.usd, calls: next.calls };
 }
