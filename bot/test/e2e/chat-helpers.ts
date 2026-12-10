@@ -83,6 +83,8 @@ interface RawClient {
 
 export interface Observer {
   username: string;
+  /** start_game's entity_id: this player's unique id (0n before start_game). */
+  uniqueId: bigint;
   texts: TextPacket[];
   /** The server's disconnect packet, if it kicked this client. */
   kick: { reason: string; message?: string } | undefined;
@@ -107,12 +109,14 @@ export function connectObserver(username: string, timeoutMs = 20_000): Promise<O
     const state: { kick: Observer['kick']; closed: boolean } = { kick: undefined, closed: false };
     const waiters = new Set<(p: TextPacket) => void>();
     let rid = 0n;
+    let uid = 0n;
     const timer = setTimeout(() => {
       client.close();
       reject(new Error(`observer ${username}: no spawn within ${timeoutMs} ms`));
     }, timeoutMs);
-    client.on('start_game', (p: { runtime_entity_id: bigint }) => {
+    client.on('start_game', (p: { runtime_entity_id: bigint; entity_id: bigint }) => {
       rid = p.runtime_entity_id;
+      uid = BigInt(p.entity_id);
     });
     client.on('respawn', (p: { state: number; position: object }) => {
       if (p.state === 1) client.queue('respawn', { position: p.position, state: 2, runtime_entity_id: rid });
@@ -142,6 +146,9 @@ export function connectObserver(username: string, timeoutMs = 20_000): Promise<O
       resolve({
         username,
         texts,
+        get uniqueId() {
+          return uid;
+        },
         get kick() {
           return state.kick;
         },

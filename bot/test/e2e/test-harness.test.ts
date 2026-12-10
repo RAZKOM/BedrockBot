@@ -3,8 +3,11 @@
 // takes it away while the bot is online). The real afk task (fly-truth.ts startFlyBot) in a random private area 60 000 blocks
 // out, records under a temporary BEDROCKBOT_TESTS_DIR:
 //   1. op detection: start_game / update_abilities say operator, the probe answers, ops.ensure() is `op`
+//   1b. Track OP2: a second player (a raw client) joins, is de-op'd, teleported and killed: the server sends that player's
+//      update_abilities to the bot too (entity_unique_id names whose), and the bot stays `op`
 //   2. testMode off: a death sends no command and records no recovery; `!test` runs refuse
-//   3. no op (console deop): `!test goto ...` and the death path refuse cleanly with the harness's line, no command sent
+//   3. no op (console deop): `!test goto ...` and the death path refuse cleanly with the harness's line, one probe sent
+//      (the demotion is probed once before a refusal, Track OP2) and no other command
 //   4. `!test goto ... 3`: three runs, each restored (tp, kit, a worn-out elytra replaced, rockets taken away given back, a
 //      heal after damage), each arriving; the JSONL file has three runs and the summary
 //   5. a forced death in a run (console kill, keepInventory off): respawn, the kit back, /tp to the start, the next run arrives
@@ -18,12 +21,14 @@ import type { FlyBot } from './fly-truth.ts'; // types only: the module itself i
 
 process.env.FLY_BDS_PORT ??= process.env.T1_BDS_PORT ?? '19212';
 process.env.FLY_BDS_CONTAINER ??= process.env.T1_BDS_CONTAINER ?? 'bds-fly3';
+process.env.BDS_PORT ??= process.env.FLY_BDS_PORT; // the second player's raw client (chat-helpers connectObserver)
 const TESTS_DIR = mkdtempSync(join(tmpdir(), 'bedrockbot-t1-'));
 process.env.BEDROCKBOT_TESTS_DIR = TESTS_DIR;
 
 const ft = await import('./fly-truth.ts');
 const { testControlOf } = await import('../../src/chat/commands-test.ts');
 const { NEEDS_OP } = await import('../../src/skills/test/ops.ts');
+const { connectObserver } = await import('./chat-helpers.ts');
 const { E2E, FEET_Y, flyCmd, giveFlightKit, prepareServer, privateArea, sleep, startFlyBot, teleport, until } = ft;
 
 const records = (): (RunRecord | SeriesSummary)[][] =>
@@ -64,6 +69,43 @@ describe.skipIf(!E2E)('test harness: op detection, recovery, repeated runs (Trac
     console.log(`op: ${s.line}`);
   }, 30_000);
 
+  it("Track OP2: another player's abilities (joined, de-op'd, teleported, killed) leave the bot op", async () => {
+    const b = bot!;
+    const c = ctl();
+    interface Abilities { entity_unique_id: bigint; permission_level: string; command_permission: string }
+    const on = b.conn.on.bind(b.conn) as unknown as (n: string, fn: (p: unknown) => void) => () => void;
+    const seen: { id: bigint; level: string; cmd: string }[] = [];
+    const offs = [
+      on('update_abilities', (raw) => {
+        const p = raw as Abilities;
+        seen.push({ id: BigInt(p.entity_unique_id), level: p.permission_level, cmd: p.command_permission });
+      }),
+    ];
+    const other = await connectObserver('T1Member');
+    try {
+      expect((await c.ops.ensure()).state).toBe('op');
+      const sent0 = c.runner.counts.sent;
+      await sleep(1500);
+      await flyCmd('deop', other.username);
+      await sleep(1500);
+      await flyCmd('tp', other.username, '0', '0', '100');
+      await sleep(1500);
+      await flyCmd('kill', other.username);
+      await sleep(4000); // the raw client respawns by itself
+      console.log(`update_abilities seen by the bot (the other player is ${other.uniqueId}): ${JSON.stringify(seen, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v))}`);
+      console.log(`after the other player's changes: ${c.ops.status().line}; others ignored ${(c.ops as { othersIgnored?: number }).othersIgnored ?? '(n/a)'}`);
+      // the cause: the bot receives the other player's demotion
+      expect(seen.some((s) => s.id === other.uniqueId && s.level === 'member' && s.cmd === 'normal')).toBe(true);
+      expect(c.ops.status().state).toBe('op');
+      expect(c.ops.status().signals).toMatchObject({ permissionLevel: 'operator', commandPermission: 'operator' });
+      expect((await c.ops.ensure()).state).toBe('op');
+      expect(c.runner.counts.sent).toBe(sent0); // nothing to probe: the bot's own rights never changed
+    } finally {
+      for (const off of offs) off();
+      other.close();
+    }
+  }, 60_000);
+
   it('testMode off: a death sends no command, nothing is recovered, !test runs refuse', async () => {
     const b = bot!;
     const c = ctl();
@@ -89,19 +131,19 @@ describe.skipIf(!E2E)('test harness: op detection, recovery, repeated runs (Trac
     await until(() => (c.ops.status().state === 'not_op' ? true : undefined), 10_000, 'update_abilities member');
     console.log(`after deop: ${c.ops.status().line}`);
     const sent0 = c.runner.counts.sent;
-    let from = b.said.length;
+    const from = b.said.length;
     await b.command(`!test goto ${GOAL.x} ${GOAL.y} ${GOAL.z} from ${START.x} ${START.y} ${START.z} 3`);
     const line = await b.reply((m) => m.startsWith('test: '), from);
     expect(line).toContain(NEEDS_OP);
     console.log(`refusal: ${line}`);
-    from = b.said.length;
     const deaths = b.built.respawn!.deaths;
     await flyCmd('kill', b.name);
-    const told = await b.reply((m) => m.startsWith('test: no recovery after the death'), from, 20_000);
-    console.log(`death without op: ${told}`);
+    // the line is said at the verbose level, which the game chat hides by default: read the recovery's own record
+    await until(() => (c.recovery.phase === 'refused' ? true : undefined), 20_000, 'the recovery refused');
+    console.log(`death without op: ${JSON.stringify(c.recovery.history.at(-1))}`);
     expect(b.built.respawn!.deaths).toBe(deaths + 1);
     expect(c.recovery.phase).toBe('refused');
-    expect(c.runner.counts.sent).toBe(sent0); // the server's word was enough: not even a probe
+    expect(c.runner.counts.sent).toBe(sent0 + 1); // Track OP2: the demotion probed once (refused), nothing else sent
     expect(c.current()).toBeUndefined();
     await flyCmd('op', b.name);
     await until(() => (c.ops.status().signals.commandPermission === 'operator' ? true : undefined), 10_000, 'update_abilities operator');

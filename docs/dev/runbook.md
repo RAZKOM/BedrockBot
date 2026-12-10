@@ -217,7 +217,10 @@ The `!test` harness ([../runbook.md](../runbook.md) "The Realm as a test server"
 
 - The rights: `skills/test/ops.ts` (start_game and `update_abilities` values plus the `/testfor @s` probe; only an
   `update_abilities` that changes what the server says voids a probe that worked: the Realm resends the same
-  member/normal after every teleport while the commands work). The
+  member/normal after every teleport while the commands work). Only the bot's own `update_abilities` counts: the
+  server sends every player's abilities to everyone (at a join, and when a player is op'd or de-op'd), and
+  `entity_unique_id` (start_game's `entity_id` for the bot) says whose they are; the others are counted in
+  `othersIgnored`. A `not_op` from the server's word alone is probed once before a command is refused. The
   server's permission values are logged at every spawn (`[test] ops: start_game permission operator, commands
   operator, cheats on, achievements off`).
 - The commands: `skills/test/command.ts`. Every command the bot sends and its answer is in the log
