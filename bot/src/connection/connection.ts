@@ -231,6 +231,7 @@ export class Connection {
   /** start_game's game_version of the last session. */
   serverVersion: string | undefined;
   private _runtimeId = 0n;
+  private _uniqueId: bigint | undefined;
   private _tick = 0n;
   private _spawnPosition: Vec3 | undefined;
   private _serverInfo: ServerInfo | undefined;
@@ -303,6 +304,10 @@ export class Connection {
   }
   get runtimeId(): bigint {
     return this._runtimeId;
+  }
+  /** start_game's entity_id: the bot's unique id this session, which packets about it by unique id carry (Track OP2). */
+  get uniqueId(): bigint | undefined {
+    return this._uniqueId;
   }
   /** Current tick of the 20 Hz driver (resets to 0 on every spawn). */
   get tick(): bigint {
@@ -639,6 +644,7 @@ export class Connection {
     // Spawn handshake (docs/dev/versions.md "Protocol facts"): without it the server ignores all player input.
     client.on('start_game', (p: InboundPackets['start_game']) => {
       this._runtimeId = BigInt(p.runtime_entity_id);
+      this._uniqueId = p.entity_id === undefined ? undefined : BigInt(p.entity_id);
       // the server's own version (a Realm may run a newer patch than the protocol data's), kept in a capture
       if (current() && p.game_version) {
         if (p.game_version !== this.serverVersion) this.log.info(`server game version ${p.game_version}`);

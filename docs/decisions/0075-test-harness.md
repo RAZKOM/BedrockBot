@@ -117,3 +117,19 @@ Decided: the no-match list (skills/test/command.ts `NO_MATCH`) holds every Bedro
 nothing to act on: no target, `/testfor*` failed, `/clear` no items, an effect not active, `/execute if` false, a
 score test failed, a tag not removed, a compare failed, a `/locate` or a list with none, a ticking area not found;
 a permission, syntax or unknown-item refusal stays one. Measured: unit rf8.test.ts (fails on the base source).
+
+## Addendum (2026-12-09): only the bot's own abilities count (Track OP2)
+
+On the Realm the bot twice logged `update_abilities permission member, commands normal` with nothing of its own before
+it, and refused every `!test cmd` (`the server gives me member rights`) until a restart; at a login three arrived in the
+same millisecond (operator, member, operator). The server sends every player's `update_abilities` to every player (one
+per player at a join, and again when a player is op'd or de-op'd), `entity_unique_id` saying whose; the detector read
+each as the bot's. The Realm's member / normal "after every teleport" of the RF4 addendum was most likely the same.
+Decided: only an `update_abilities` whose `entity_unique_id` is start_game's `entity_id` changes the signals (the others
+are counted, `othersIgnored`); and a `not_op` that rests on the server's word alone (a demotion no probe has answered
+since) is probed once before a command is refused, so a wrong signal cannot block the commands for hours. Cheats off is
+still refused without a probe. Measured on bds-fly3: a second, raw client joined as an operator and was de-op'd: the bot
+received that player's `update_abilities` (operator at the join, member / normal at the deop, its own id; its teleport
+and death sent none), and the base detector fell to `not_op`; with the change it stays `op` and sends no probe. On BDS
+1.26.60.6 `entity_unique_id` (li64) decodes as a 64-bit object, not a bigint: it is read by its value. A console deop of
+the bot now costs one refused probe. Unit test-ops.test.ts (fails on the base source), e2e test-harness.test.ts.

@@ -16,6 +16,11 @@
 //
 // The verdict: `op` only after a successful probe that no later update_abilities contradicts; `not_op` when the probe was
 // refused, commands are off, or the server demoted the bot (command_permission normal) since; `unknown` before any probe.
+//
+// Track OP2: the server sends update_abilities for every player in the world, not the bot's alone (a member who joins,
+// is de-op'd, teleports or respawns: each sends that player's abilities to everyone, entity_unique_id naming whose they
+// are). Only the bot's own (entity_unique_id equal to start_game's entity_id) changes the signals; and a demotion that
+// no probe has answered since is probed once before ensure() refuses, so a wrong signal never blocks commands for long.
 import { silentLogger, type Logger } from '../../log.ts';
 import { isPermissionRefusal, resultText, type CommandResult } from './command.ts';
 
@@ -90,6 +95,21 @@ export function judgeOp(s: PermissionSignals, probe: ProbeRecord | undefined, no
   return { state: 'unknown', line: `op: not probed yet (${signalsText(s)})`, ...base };
 }
 
+/**
+ * A packet's entity id as a bigint (undefined when it has none). start_game's zigzag64 `entity_id` decodes as a bigint,
+ * update_abilities' li64 `entity_unique_id` as a 64-bit wrapper object whose string is the number (BDS 1.26.60.6).
+ */
+export function idOf(v: unknown): bigint | undefined {
+  if (typeof v === 'bigint') return v;
+  if (typeof v === 'number') return Number.isInteger(v) ? BigInt(v) : undefined;
+  if (typeof v === 'string' ? v.trim() === '' : typeof v !== 'object' || v === null) return undefined;
+  try {
+    return BigInt(v as string); // an object by its primitive (its string): `[object Object]` throws
+  } catch {
+    return undefined;
+  }
+}
+
 /** The parts of Connection the detector reads. */
 export interface OpSource {
   on(name: string, fn: (p: unknown) => void): () => void;
@@ -100,6 +120,11 @@ export interface OpDetectorOptions {
   run: (command: string) => Promise<CommandResult>;
   log?: Logger;
   now?: () => number;
+  /**
+   * The bot's unique id when this detector started after the session's start_game (Connection.uniqueId); the
+   * start_game the detector sees itself wins.
+   */
+  selfId?: () => bigint | undefined;
 }
 
 export class OpDetector {
@@ -108,6 +133,10 @@ export class OpDetector {
   private readonly log: Logger;
   private readonly now: () => number;
   private signals: PermissionSignals = {};
+  /** start_game's entity_id: the bot's own unique id, which its update_abilities carry. */
+  private selfId: bigint | undefined;
+  /** update_abilities about other players, ignored (Track OP2). */
+  othersIgnored = 0;
   private probeRec: ProbeRecord | undefined;
   private probing: Promise<OpStatus> | undefined;
   private readonly unsubs: (() => void)[] = [];
@@ -124,7 +153,8 @@ export class OpDetector {
     if (this.unsubs.length) return;
     this.unsubs.push(
       this.src.on('start_game', (raw) => {
-        const p = raw as { permission_level?: unknown; enable_commands?: unknown; achievements_disabled?: unknown };
+        const p = raw as { entity_id?: unknown; permission_level?: unknown; enable_commands?: unknown; achievements_disabled?: unknown };
+        this.selfId = idOf(p.entity_id);
         // a new session: what the last one learnt no longer holds
         this.signals = {
           ...(typeof p.permission_level === 'string' ? { permissionLevel: p.permission_level } : {}),
@@ -143,7 +173,14 @@ export class OpDetector {
         this.emit();
       }),
       this.src.on('update_abilities', (raw) => {
-        const p = raw as { permission_level?: unknown; command_permission?: unknown };
+        const p = raw as { entity_unique_id?: unknown; permission_level?: unknown; command_permission?: unknown };
+        // Track OP2: another player's abilities (a member joining, teleporting, respawning) are not the bot's
+        const whose = idOf(p.entity_unique_id);
+        const self = this.selfId ?? this.o.selfId?.();
+        if (whose !== undefined && self !== undefined && whose !== self) {
+          this.othersIgnored++;
+          return;
+        }
         const level = typeof p.permission_level === 'string' ? p.permission_level : this.signals.permissionLevel;
         const cmd = typeof p.command_permission === 'string' ? p.command_permission : this.signals.commandPermission;
         const changed = level !== this.signals.permissionLevel || cmd !== this.signals.commandPermission;
@@ -172,11 +209,16 @@ export class OpDetector {
     return judgeOp(this.signals, this.probeRec, this.now());
   }
 
-  /** Is the bot op now? Probes when the verdict is unknown or old; a fresh verdict is returned as it is. */
+  /**
+   * Is the bot op now? Probes when the verdict is unknown or old; a fresh verdict is returned as it is, except a `not_op`
+   * that rests on the server's word alone (a demotion no probe has answered since): that one is probed once first
+   * (Track OP2), so a wrong signal cannot refuse every command until a restart.
+   */
   async ensure(): Promise<OpStatus> {
     const s = this.status();
-    if (s.state !== 'unknown') return s;
-    return this.probe();
+    if (s.state === 'unknown') return this.probe();
+    if (s.state === 'not_op' && this.signals.commandsEnabled !== false && (!this.probeRec || this.probeRec.at < (this.signals.at ?? 0))) return this.probe();
+    return s;
   }
 
   /** Send the probe now (`!test op`). */
