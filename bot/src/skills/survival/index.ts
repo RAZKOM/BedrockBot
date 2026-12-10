@@ -386,9 +386,12 @@ export class SurvivalKit {
     return effectiveFood(this.eatState());
   }
 
-  /** `!eat`: eat now (best food), even above the automatic threshold (the server refuses at food 20). */
-  eat(): Promise<EatResult> {
-    return this.exclusive<EatResult>(() => this.eater.eat({ force: true }), { ok: false, reason: 'busy' });
+  /**
+   * `!eat`: eat now (best food), even above the automatic threshold (the server refuses at food 20). `item` (Track M15,
+   * W5): that food (eat.ts boundedBite's choice).
+   */
+  eat(o: { item?: string } = {}): Promise<EatResult> {
+    return this.exclusive<EatResult>(() => this.eater.eat({ force: true, ...(o.item !== undefined ? { item: o.item } : {}) }), { ok: false, reason: 'busy' });
   }
 
   /** drink a carried milk bucket (or another drink the eater knows how to use), whatever the hunger. `metadata` picks a kind (a fire resistance potion). */

@@ -498,3 +498,16 @@ Measured: unit fr7.test.ts W2 (fails on the base source).
 
 Measured: unit rf12.test.ts F2, W3, W4 (fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
 "The mend chore" and "Fishing for experience".
+
+## Addendum (2026-12-10): the survival steps hold the body, the chore's area (Track M15)
+
+1. **The survival steps.** On the Realm the watcher held the elytra between a shell's take-down digs and walked the body
+   out of a dug-in shell to its orbs. Decided: a step of the flight or the shell (decision 0079 point 82) takes the body
+   from the watcher as a trip does (`taken`, `handFree`).
+2. **The chore's area.** The chore ran only within 16 of home; the bot idles by the home's containers where the chest
+   scan ends (21.5 off on the Realm) and the chore never started there, silently. Decided: the chore's reach is the
+   home's area: within 16 of home or within 6 of one of the home's containers (`outOfHomeArea`); out of it it says why
+   once a state (log, `!mend status`).
+
+Measured: unit m15.test.ts F1, F5 (fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
+"A trip takes the body from the hold" and "The mend chore".

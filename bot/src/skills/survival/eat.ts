@@ -193,6 +193,49 @@ export function chooseFood(slots: readonly (ItemStack | null | undefined)[], s: 
   return pick && { slot: pick.slot, name: pick.name, info: pick.info };
 }
 
+/** natural regeneration needs the food bar at this or over. */
+export const REGEN_FOOD = 18;
+
+/**
+ * Track M15 (W5), docs/dev/survival.md "A bite while waiting": the bite for a body that waits (in a shell, or fleeing at low
+ * health), every point of it kept. Of the foods carried (chooseFood's rules: no precious one at health 6 or over, a bad
+ * one only with no other and the food under BAD_FOOD_BELOW), the one with the most points (nutrition), eaten once the
+ * bar has room for all of it (food <= 20 - its points); with `low` (the health still to heal) and the bar under
+ * REGEN_FOOD (no regeneration), the smallest that brings the bar to REGEN_FOOD (none does: the biggest) at once.
+ * `keep`: this many of the foods stay uneaten (the way home), unless the bar is empty. Ties: more saturation, the
+ * hotbar, the lower slot. undefined: no bite now. On the Realm a shell ate a bite at food 18 and 19 (1 or 2 of 2 points
+ * kept): 18 cod in three shells, then health 5.8 with nothing to eat.
+ */
+export function boundedBite(slots: readonly (ItemStack | null | undefined)[], s: EatState, o: { low: boolean; keep?: number }): { slot: number; name: string; info: FoodInfo } | undefined {
+  const food = effectiveFood(s);
+  const room = 20 - s.food;
+  if (room <= 0) return undefined;
+  const good: { slot: number; name: string; info: FoodInfo; count: number }[] = [];
+  const bad: { slot: number; name: string; info: FoodInfo; count: number }[] = [];
+  for (let slot = 0; slot < Math.min(slots.length, 36); slot++) {
+    const it = slots[slot];
+    if (!it || it.count <= 0) continue;
+    const info = foodInfo(it.name);
+    if (!info || (info.precious && s.health >= 6)) continue;
+    (info.bad ? bad : good).push({ slot, name: it.name, info, count: it.count });
+  }
+  const pool = good.length > 0 ? good : food < BAD_FOOD_BELOW ? bad : [];
+  const total = pool.reduce((n, f) => n + f.count, 0);
+  if (total === 0 || (total <= (o.keep ?? 0) && food > 0)) return undefined;
+  const better = (a: (typeof pool)[number], b: (typeof pool)[number]): boolean => a.info.saturation > b.info.saturation || (a.info.saturation === b.info.saturation && a.slot < b.slot);
+  let pick: (typeof pool)[number] | undefined;
+  if (o.low && s.food < REGEN_FOOD) {
+    // the regeneration back at once: the smallest that reaches REGEN_FOOD, else the biggest
+    const need = REGEN_FOOD - s.food;
+    for (const f of pool) if (f.info.nutrition >= need && (!pick || f.info.nutrition < pick.info.nutrition || (f.info.nutrition === pick.info.nutrition && better(f, pick)))) pick = f;
+    if (!pick) for (const f of pool) if (!pick || f.info.nutrition > pick.info.nutrition || (f.info.nutrition === pick.info.nutrition && better(f, pick))) pick = f;
+  } else {
+    for (const f of pool) if (!pick || f.info.nutrition > pick.info.nutrition || (f.info.nutrition === pick.info.nutrition && better(f, pick))) pick = f;
+    if (pick && pick.info.nutrition > room) return undefined; // not yet: the bar has no room for all of it
+  }
+  return pick && { slot: pick.slot, name: pick.name, info: pick.info };
+}
+
 /** The click that starts using the held item (click_air), BDS 1.26.60 shape. */
 export function useItemTransaction(a: { hotbarSlot: number; held: ItemV4; eye: Vec3 }): Record<string, unknown> {
   return {
@@ -289,6 +332,8 @@ export interface EatOptions {
   hardHit?: number;
   /** Re-select the slot held before eating afterwards. Default true. */
   restoreSlot?: boolean;
+  /** Track M15 (W5): this food and no other (boundedBite's choice); none carried: `no_food`. */
+  item?: string;
 }
 
 const EYE = 1.62;
@@ -330,6 +375,22 @@ export class EatController {
     if (!this.d.loop.state.ready) return { ok: false, reason: 'not_ready' };
     const s: EatState = { food: this.d.self.food, health: this.d.self.health, hunger: this.d.hunger?.() ?? 0 };
     if (s.food >= 20 || (!opts.force && !wantsToEat(s))) return { ok: false, reason: 'not_hungry', foodBefore: s.food };
+    if (opts.item !== undefined) {
+      // Track M15 (W5): the bite chosen by the caller (boundedBite), the hotbar's stack first
+      const want = opts.item.replace(/^minecraft:/, '');
+      const slots = this.d.inventory.slots;
+      let slot = -1;
+      for (let i = 0; i < Math.min(slots.length, 36) && slot < 0; i++) if (slots[i] && slots[i]!.count > 0 && slots[i]!.name.replace(/^minecraft:/, '') === want) slot = i;
+      const info = foodInfo(want);
+      if (slot < 0 || !info) return { ok: false, reason: 'no_food', foodBefore: s.food };
+      this.running = true;
+      this.cancelled = undefined;
+      try {
+        return await this.run({ slot, name: slots[slot]!.name, info }, s, opts);
+      } finally {
+        this.running = false;
+      }
+    }
     let pick = chooseFood(this.d.inventory.slots, s);
     // only bad food loose (or none) while the boxes hold real food: take some out first (the owner: the bot knew what
     // its boxes held but went hungry)

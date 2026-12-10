@@ -548,6 +548,10 @@ export class MobSeries {
     const spec = this.spec;
     const rest = await p.restore(this.start, { ...(spec.keepHealth ? { keepHealth: true } : {}), ...(spec.keepFood ? { keepFood: true } : {}) });
     if (!rest.ok) return blank('setup', `restore: ${rest.why ?? '?'}`);
+    // Track M15 (W3): the floors are counted from before the vitals are set: a flee or a shell the lower health starts is
+    // the run's (on the Realm runs that walled in during the health cut said `floors eat 3`); the hits from after (the
+    // cut's own /damage is no mob's)
+    const floors0 = { ...p.counters().floors };
     // Track M14: the health and the food the run is asked to start at (after the /tp: the restore's own heal first)
     if (spec.health !== undefined || spec.food !== undefined) {
       if (!p.vitals) {
@@ -573,7 +577,7 @@ export class MobSeries {
     // copies: the PvE controller hands out its live counters (`pve.taken`, `pve.floors`), which the run's end would read
     // again as the same objects (bds-pve 2026-11-15: an elytra flee in a run said `floors none` until this was a copy)
     const cn = p.counters();
-    const c0 = { reflex: cn.reflex, taken: { ...cn.taken }, floors: { ...cn.floors } };
+    const c0 = { reflex: cn.reflex, taken: { ...cn.taken }, floors: floors0 };
     const deaths0 = p.deaths();
     const before = new Set(p.entities().keys());
     const types = new Set(this.spec.mobs.map((m) => m.type));

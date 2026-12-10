@@ -132,6 +132,19 @@ The pins are in memory: a restart forgets them (the elytra stays on anyway: the 
 marks a pinned piece `(by hand)`; the kit's status has `armour.pinned`. `!equip <item>` takes the first inventory slot
 holding it, hotbar first (`parseEquipArgs`).
 
+### A bite while waiting
+
+Track M15, skills/survival/eat.ts `boundedBite`, tasks/pve.ts `waitBite`. A body that waits (walled in; fleeing at low
+health: the flight's bites, the dodge's) eats for the most points a bite: of the foods carried (the usual rules: no
+golden apple at health 6 or over, rotten flesh only with nothing else and the food under 6), the one with the most
+points, once the bar has room for all of them (food at most 20 less its points). With the health under the carry-on
+mark (`fleeHealth` + `FLEE_RECOVER`) and the food under 18 (no regeneration) it eats at once the smallest food that
+brings the bar to 18 (none does: the biggest). In the shell one food stays uneaten for the way home
+(`SHELL_KEEP_FOOD`), unless the bar is empty; with only that one left and the food under 18 nothing heals in there,
+and the shell opens once the mobs are gone (`noheal`). At food 6 or under the flight eats the best food as before (the
+sprint first). On the Realm a shell ate a bite at food 18 and 19 (1 or 2 points of a cod's 2 kept): 18 cod went in
+three shells, then the bot sat at health 5.8 with nothing to eat. The automatic eating out of danger is unchanged.
+
 ### Rotten flesh and the Hunger effect
 
 `skills/survival/eat.ts`. Rotten flesh gives 4 points and the Hunger effect (effect 17, 30 s at level I on Bedrock).
@@ -471,10 +484,19 @@ those orbs for 200 ticks.
   during a hold ends the hold at its next tick (`MendHand` `taken`: `ended: the hand was taken: a trip took the body
   (...)`) and stops its walk to the orbs at the walk's next step (`mend: the walk to the orbs stopped: ...`): the
   watcher's walk and holds ran on into a `!fly` takeoff on the Realm. The hand is not free while a trip owns the body.
+  Track M15: nor while a survival step holds it (`PveController.survivalHolds`: the flight on foot, the dodge, the shell
+  walled in, stayed in and taken down, the walled-in work from archers): `ended: the hand was taken: taking the shell
+  down took the body`. On the Realm the watcher held the elytra between the shell's take-down digs (4 digs timed out,
+  one ran with the elytra in the hand) and its walk to orbs took the body out of a dug-in shell through its side.
 - **The junk that walk picks up** (Track RF10). The walk to the orbs goes over the kill's drops; what it picked up that
   is junk (the junk rule, as after the guard's own collect) is thrown away right after the hold, before the walk home
   starts again (`PveController.throwPickedJunk`: `pve: picked up junk on the walk to the orbs (2 rotten_flesh):
-  throwing it away`).
+  throwing it away`). Track M15: a throw that left nothing (the throw refused it: the kind came back after the last
+  throw there) ends the rounds with one line, `pve: the junk on the walk to the orbs stays carried (kept 2 rotten_flesh:
+  it came back after the last throw here)`, where the Realm logged `throwing it away` three times in 1 s and threw
+  nothing. Any junk throw, at home or not, lands away from the orbs and the other items lying within 16 (`keepOff`:
+  where the walk to the orbs and a collect go next), as a home throw lands away from the containers: away from home a
+  throw landed by a kill's orbs, the walk to them was refused for it, and a fight there picked the throw back up.
 - **A hold cut at once** (Track RF10). A hold a hostile ended within 6 ticks (`HOLD_CUT_TICKS`) that mended nothing
   is no hold: not counted in the stats or the ledger, no quiet after it (`mend: no hold of the elytra for orbs (ended: a
   hostile (a phantom 24 blocks off flying, with a line on me) after 3 ticks)`, `stats.skipped.cut`). A phantom far off with a
@@ -718,8 +740,13 @@ death in 12 nights; the HP lost per kill 0.18 before, 0.16 after.
 
 `autoMend`, default on; tasks/process/mend.ts `MendChore`. The shape of the milk, rockets and elytra chores: an auto
 process at chore priority that asks once a second and runs only by day, with no user process, no `!mend` running, no
-fight, the survival kit idle, no respawn or save hold, the bot within 16 blocks of home (`MEND_CHORE_HOME`) and no
-hostile within 16 that can reach it or hurt it from where it is (below). It starts for a Mending piece at or
+fight, the survival kit idle, no respawn or save hold, the bot in the home's area and no hostile within 16 that can
+reach it or hurt it from where it is (below). The home's area (Track M15, `outOfHomeArea`): within 16 blocks of home
+(`MEND_CHORE_HOME`, level) or within 6 of one of the home's containers (`MEND_CHORE_CONTAINER`; the ones the home
+chore reads, within `homeChestRadius` of home), where the home chores leave the bot standing. Out of it the chore says
+why once a state: `mend chore: not here: 22 blocks from home, out of its area (over 16 from home and 6 from its
+containers)` in the log and `(not here: 22 blocks from home, out of its area)` in `!mend status`. On the Realm the bot
+idled by the barrels where the chest scan ends, 21.5 from home: the chore never started there, and said nothing. It starts for a Mending piece at or
 under 75 % of its uses (`MEND_CHORE_SHARE`; a piece nearly full would send the bot to the chests for a point or two)
 and runs a `!mend` job with the cheap sources only:
 
@@ -773,8 +800,8 @@ raw iron pay about 22 points (45 uses) in 320 s of one furnace and burn 4 coal: 
 of idling at home, while a day of such hours still stops at 12 stacks, so a stock of ore the owner keeps for something
 else is not turned into ingots, nor the carried fuel burnt, by a chore nobody asked for. A pass that mended nothing
 waits 10 minutes. `!mend status` adds the chore: `autoMend on; 8 of 32 items this hour`, or why it waits (`no Mending
-piece at or under 75 % of its uses`, `the bound of 32 items smelted in the last hour`, `no home set`). The chore's
-replies start `mend chore: `.
+piece at or under 75 % of its uses`, `the bound of 32 items smelted in the last hour`, `no home set`, `not here: ...`).
+The chore's replies start `mend chore: `.
 
 ### Choosing a source of experience
 

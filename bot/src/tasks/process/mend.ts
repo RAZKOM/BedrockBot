@@ -192,6 +192,23 @@ export const MEND_CHORE_ITEMS_HOUR = 32;
 export const MEND_CHORE_MIN_XP = 0.7;
 /** The chore runs with the bot this near home (blocks, horizontal) and no hostile this near. */
 export const MEND_CHORE_HOME = 16;
+/**
+ * Track M15 (F5): ... or this near one of the home's containers (the ones the home chore walks to: within
+ * homeChestRadius of home). On the Realm the bot idled by the barrels where the chest scan ends, 21.5 from home: the
+ * chore never started there, and said nothing.
+ */
+export const MEND_CHORE_CONTAINER = 6;
+
+/**
+ * Track M15 (F5): the home's area as the chores walk it: within MEND_CHORE_HOME of home (horizontal), or within
+ * MEND_CHORE_CONTAINER of one of its containers. Undefined: inside; else how far from home the body stands.
+ */
+export function outOfHomeArea(me: Vec3, home: Vec3, containers: readonly Vec3[] = []): number | undefined {
+  const d = Math.hypot(me.x - home.x, me.z - home.z);
+  if (d <= MEND_CHORE_HOME) return undefined;
+  if (containers.some((c) => Math.hypot(me.x - (c.x + 0.5), me.z - (c.z + 0.5)) <= MEND_CHORE_CONTAINER && Math.abs(me.y - c.y) <= MEND_CHORE_CONTAINER)) return undefined;
+  return d;
+}
 /** One chore pass's time bound (minutes): a smelt of 32 is 320 s, with the walks and the withdrawal. */
 export const MEND_CHORE_MINUTES = 10;
 /** After a pass that mended nothing (ms). */
@@ -864,6 +881,8 @@ export interface MendChoreDeps {
   /** By day (the chores' clock). */
   isDay(): boolean;
   home(): Vec3 | undefined;
+  /** Track M15 (F5): the home's containers (the home chore's: skills/home/logistics.ts records): the area round them is home's too. */
+  homeContainers?(): readonly Vec3[];
   position(): Vec3;
   /**
    * What keeps the chore from the body: its line, or undefined. Track RF12 (F2): a hostile within MEND_CHORE_HOME that can
@@ -893,6 +912,8 @@ export interface MendChoreDeps {
 
 /** Track RF12: `!mend status`'s reason while a hostile keeps the chore off (`not now: a zombie 9 blocks off ...`). */
 const THREAT_WHY = 'not now: ';
+/** Track M15 (F5): `!mend status`'s reason while the body stands out of the home's area (`not here: 22 blocks from home ...`). */
+const AWAY_WHY = 'not here: ';
 
 /**
  * autoMend (auto, PRIORITY.chore, default off): by day, no user process, the bot within MEND_CHORE_HOME of home, no hostile
@@ -952,7 +973,14 @@ export class MendChore extends BaseProcess {
       return false;
     }
     const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > MEND_CHORE_HOME) return false;
+    // Track M15 (F5): the home's area (home and its containers); out of it the chore says why once (the log, `!mend status`)
+    const away = outOfHomeArea(me, home, d.homeContainers?.() ?? []);
+    if (away !== undefined) {
+      if (!this.lastWhy.startsWith(AWAY_WHY)) d.log?.info(`mend chore: not here: ${plural(Math.round(away), 'block')} from home, out of its area (over ${MEND_CHORE_HOME} from home and ${MEND_CHORE_CONTAINER} from its containers)`);
+      this.lastWhy = `${AWAY_WHY}${plural(Math.round(away), 'block')} from home, out of its area`;
+      return false;
+    }
+    if (this.lastWhy.startsWith(AWAY_WHY)) this.lastWhy = '';
     const low = choreLow(d.pieces());
     // Track K9: with none carried, a piece the upkeep parked at home is taken back first
     const back = low ? undefined : d.parked?.();

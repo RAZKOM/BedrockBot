@@ -104,12 +104,15 @@ aside from a witch's thrown potion.
   no sprint), or with no sword or axe when an archer or a witch hits it (at night at any health, by day under 14).
   A flower or leaf litter in the way is dug out first. It counts as walled in only once every wall is up: where the
   shell cannot close (a mob keeps standing in its place) it runs, flies or fights instead, and says nothing about a
-  shell; an open roof it accepts, and says so. Inside it eats and heals, and it comes out as soon as the mobs are gone:
+  shell; an open roof it accepts, and says so. Inside it eats and heals (a bite only when the food bar has room for all of
+  it, or to get healing going again at low health, and one food kept for the way home), and it comes out as soon as the mobs are gone:
   no hostile within 16 blocks of it (an archer, a witch or one hunting it within 24) and its health back to 14
   (`fleeHealth` + 6), or at once when a player is near (you came to help and the mobs are dead). Not by the clock: a shell put up at night opens at night when nothing is
   left. With hostiles still near it stays while its health is low; after 10 minutes at 14 or more it opens the side
   away from them. Out with nothing near, it takes the shell down and picks its blocks up (only blocks a tool it carries
-  digs: cobblestone needs a pickaxe; the rest stays up). It says one line going in and one coming out:
+  digs: cobblestone needs a pickaxe; the rest stays up; a dig that fails is tried again; it stops when a mob comes or
+  it is hurt, and says which). While it flees, walls itself in, waits and takes the shell down, nothing else uses its
+  hands (no Mending hold, no walk to orbs). It says one line going in and one coming out:
   `walled myself in at health 7 of 20 (too hungry to outrun them; a zombie 2 blocks off and 3 more): I come out once
   they are gone`, then `out of my shell after 41 s: the mobs are gone and a player is here; health 7 -> 9 of 20;
   picked up 10 blocks`. `!status` says what it waits for (`walled in, waiting for the mobs to go (a witch 9 blocks off)`,
@@ -273,7 +276,8 @@ the end (and on `!test stop`), and needs keepInventory on.
   causes that armour does not soften; the health lands within 1 above the number). With food 18 or more the bot heals
   back on its own, so a low health holds best with a low food too. A food under 18 needs a bot with nothing to eat (it
   eats under 18): with food carried the run is not run and says so. The run's line then starts `run 1/2 from health 6.4
-  food 4: ...`; a run that could not be set up says so and why (`run 1/2: not run (health / food: ...)`).
+  food 4: ...`; a run that could not be set up says so and why (`run 1/2: not run (health / food: ...)`). What the low
+  health sets off at once (a flight, walling in) is the run's: its `floors` count from before the health is brought down.
 
 Each run prints a line like `test mobs zombie4 run 1/2: alive, damage 0 (lowest 20), hits none, cleared in 28.7 s, reflex
 88, floors none`, and the series a summary. `cleared` means the server was asked and has none of the mobs left

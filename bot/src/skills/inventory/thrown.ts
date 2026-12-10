@@ -523,6 +523,12 @@ export interface ThrowAwayDeps {
    * between them and the containers' stand cells are kept clear of the throw (walkCells).
    */
   walksTo?(): readonly Vec3[];
+  /**
+   * Track M15 (W4): where the bot walks next near here (the orbs and the items lying near: the watcher's walk to the orbs,
+   * a collect): the throw lands away from them, as from a home's containers (on the Realm, away from home, a throw landed
+   * by a kill's orbs: the walk to them was refused, and a fight there picked the throw back up).
+   */
+  keepOff?(): readonly Vec3[];
 }
 
 export interface ThrowAwayResult {
@@ -587,7 +593,8 @@ export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
       }
     }
   }
-  const dir = feet ? throwDirection(solid, feet, clear, next, stands, walk) : undefined;
+  const off = (d.keepOff?.() ?? []).map((p) => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }));
+  const dir = feet ? throwDirection(solid, feet, off.length ? [...clear, ...off] : clear, next, stands, walk) : undefined;
   if (feet && dir) {
     // a little above the eye, 4 blocks out: the throw carries further than looking straight ahead
     await d.lookAt({ x: feet.x + dir.x * 4, y: feet.y + 1.62 + 1.2, z: feet.z + dir.z * 4 });

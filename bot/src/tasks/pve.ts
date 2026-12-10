@@ -47,7 +47,7 @@ import { FollowController, type FollowLoop, type FollowTarget } from '../skills/
 import type { Goal, NavGoal } from '../skills/nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../skills/types.ts';
 import { headInWater } from '../skills/survival/surface.ts';
-import { chooseFood } from '../skills/survival/eat.ts'; // the eat floor
+import { boundedBite, chooseFood, foodInfo } from '../skills/survival/eat.ts'; // the eat floor
 import { EAT_BEFORE_SPRINT_LOST } from '../skills/survival/index.ts';
 import { BladeProcess, type BladeSmith } from './process/blade.ts';
 import { RiseProcess, type RiseView } from './creeper-rise.ts'; // `creeperRise`
@@ -285,13 +285,24 @@ const SHELL_PICKUP_R = 3;
 const SHELL_PICKUP_TICKS = 100;
 /** Track M14: after the take-down, the count of blocks picked up waits this many ticks at most for the drops still coming. */
 const SHELL_PICKUP_WAIT_TICKS = 30;
+/**
+ * Track M15 (F1): a take-down dig that failed for a moment (a timeout, a busy digger, the hand taken) is tried this many
+ * times in all before its block counts as left (on the Realm a dig that timed out once was left, and the line said `0 left`).
+ */
+export const TAKEDOWN_TRIES = 3;
+/** ... each try after waiting at most this many ticks for a bite under way to end (a bite holds the hand: the dig times out). */
+const TAKEDOWN_BITE_WAIT_TICKS = 40;
+/** ... and stopped by a health drop of more than this since it began (something hurts the bot: the rest of the shell stays). */
+const TAKEDOWN_HURT = 0.5;
+/** Track M15 (W5): foods the shell keeps uneaten for the way home. */
+export const SHELL_KEEP_FOOD = 1;
 /** a health for a player's line: `7`, `7.5`. */
 function hpText(h: number): string {
   return String(Math.round(h * 2) / 2);
 }
 /** the shell's blocks in the line out: what came back, what stands and why. */
 function shellBlocksText(got: number, left: number, stopped: string | undefined): string {
-  const why = stopped ?? 'no tool of mine digs them up';
+  const why = stopped ?? 'still standing';
   if (!left) return got ? `; picked up ${plural(got, 'block')}` : '';
   return got ? `; picked up ${plural(got, 'block')}, left ${left} standing (${why})` : `; left its ${plural(left, 'block')} standing (${why})`;
 }
@@ -1640,7 +1651,12 @@ export class PveController {
     await this.throwPickedJunk(start);
   }
 
-  /** Track RF10 (W5): the junk of every kind the inventory gained since `start` thrown away (collectAfterFight, the walk to a kill's orbs). */
+  /**
+   * Track RF10 (W5): the junk of every kind the inventory gained since `start` thrown away (collectAfterFight, the walk to
+   * a kill's orbs). Track M15 (W4): a round whose throw left nothing of it ends the rounds, said once with why (on the
+   * Realm `picked up junk on the walk to the orbs (2 rotten_flesh): throwing it away` came three times in 1 s and nothing
+   * was thrown: the throw had refused it, the same kind came back after the last throw there).
+   */
   async throwPickedJunk(start: ReadonlyMap<string, number>, where = 'with the drops'): Promise<void> {
     if (!this.junkThrow) return;
     for (let round = 0; round < JUNK_ROUNDS; round++) {
@@ -1651,8 +1667,15 @@ export class PveController {
       const { items, ...opts } = this.junkView();
       const picks = junkOf(items, opts).filter((p) => gained.has(bare(p.name)));
       if (picks.length === 0) return;
+      const had = picks.reduce((n, p) => n + (now.get(bare(p.name)) ?? 0), 0);
       this.log.info(`pve: picked up junk ${where} (${picks.map((p) => `${p.count} ${p.name}`).join(', ')}): throwing it away`);
-      await this.junkThrow(dropOrders(picks));
+      const r = await this.junkThrow(dropOrders(picks));
+      const after = this.junkSnapshot();
+      if (picks.reduce((n, p) => n + (after.get(bare(p.name)) ?? 0), 0) >= had) {
+        const why = typeof r === 'object' && r !== null && typeof (r as { reason?: unknown }).reason === 'string' ? (r as { reason: string }).reason : undefined;
+        this.log.info(`pve: the junk ${where} stays carried${why ? ` (${why})` : ''}`);
+        return;
+      }
     }
   }
 
@@ -2684,9 +2707,16 @@ export class PveController {
     return Math.min(20, this.fleeHealth + FLEE_RECOVER);
   }
 
-  /** Track M13: the health comes back by waiting: the food at 18 or more (regeneration), or something to eat. */
+  /**
+   * Track M13: the health comes back by waiting: the food at 18 or more (regeneration), or something to eat. Track M15
+   * (W5): in the shell the food kept for the way home (SHELL_KEEP_FOOD) is not eaten there: it does not count.
+   */
   canHeal(): boolean {
-    return this.food() >= 18 || this.hasFood();
+    if (this.food() >= 18) return true;
+    if (!this.hasFood()) return false;
+    let n = 0;
+    for (const s of this.d.world.inventory.slots.slice(0, 36)) if (s && s.count > 0 && foodInfo(s.name) && !foodInfo(s.name)!.bad) n += s.count;
+    return n > SHELL_KEEP_FOOD || n === 0; // (only bad food: hasFood said it is eaten now)
   }
 
   /**
@@ -2906,6 +2936,27 @@ export class PveController {
     return false;
   }
 
+  /**
+   * Track M15 (W5): the bite a body that waits takes now (in the shell, `keep` SHELL_KEEP_FOOD for the way home; fleeing
+   * at low health): skills/survival/eat.ts boundedBite, the health under the carry-on mark counting as low. undefined:
+   * none now.
+   */
+  waitBite(keep = 0): string | undefined {
+    const slots = this.d.world.inventory.slots;
+    return boundedBite(slots, { food: this.food(), health: this.health() }, { low: this.health() < this.carryOnHealth(), keep })?.name;
+  }
+
+  /**
+   * Track M15 (F1): what of the survival steps holds the body now (the flight on foot, the dodge, the shell walled in,
+   * stayed in and taken down, the walled-in work from archers), or undefined. The mend watcher's holds end and start
+   * not while one does (chat/commands-mend.ts bodyTaken), as for a trip.
+   */
+  survivalHolds(): string | undefined {
+    const f = this.fleeProcess.holds;
+    if (f) return f;
+    return this.archersProcess.phase !== undefined ? 'walled in from archers' : undefined;
+  }
+
   /** something the eat skill would eat now (skills/survival/eat.ts chooseFood). */
   hasFood(): boolean {
     return chooseFood(this.d.world.inventory.slots.slice(0, 36), { food: Math.min(this.food(), 19), health: this.health() }) !== undefined;
@@ -3058,6 +3109,28 @@ class FleeProcess extends BaseProcess {
 
   get priority(): number {
     return PRIORITY.flee;
+  }
+
+  /**
+   * Track M15 (F1): what of the flight holds the body now, or undefined (no episode). Every step of it owns the body and
+   * the hand as a trip does: on the Realm the mend watcher held the elytra between the take-down's digs (4 digs timed
+   * out, one ran with the elytra in the hand) and its walk to orbs took the body out of a dug-in shell through its side.
+   */
+  get holds(): string | undefined {
+    const ep = this.ep;
+    if (!ep) return undefined;
+    switch (ep.phase) {
+      case 'seal':
+        return 'walling in';
+      case 'sealed':
+        return this.sealing ? 'taking the shell down' : 'walled in';
+      case 'unseal':
+        return 'taking the shell down';
+      case 'dodge':
+        return 'dodging';
+      default:
+        return 'fleeing';
+    }
   }
 
   /** the floor now (pveFloor with what the controller knows). */
@@ -3285,8 +3358,10 @@ class FleeProcess extends BaseProcess {
     c.d.loop.setCommand({ yaw: step.yaw, pitch: 0, forward: 1, strafe: 0, sprint: true, jump: false, sneak: false });
     // eat right after a shot (the next one is 40 ticks or more away), with no shot in the air, the nearest shooter 8 or more off
     const kit = c.kit?.();
-    if (kit && !(kit as { busy?: boolean }).busy && !shot.any && dz.t - dz.lastShot <= 20 && step.d >= 8 && (c.food() < 18 || c.health() < 14) && c.food() < 20 && c.hasFood()) {
-      void kit.eat().then((r) => {
+    // (Track M15, W5: the bite that keeps every point, eat.ts boundedBite)
+    const bite = kit && !(kit as { busy?: boolean }).busy && !shot.any && dz.t - dz.lastShot <= 20 && step.d >= 8 && (c.food() < 18 || c.health() < 14) ? c.waitBite() : undefined;
+    if (kit && bite) {
+      void kit.eat({ item: bite }).then((r) => {
         if (r.ok && this.ep === ep) {
           ep.bites++;
           c.floorUsed('eat');
@@ -3648,16 +3723,20 @@ class FleeProcess extends BaseProcess {
     }
     if (this.sealing || ep.phase !== 'sealed') return;
     const shell = this.shellFor(ep, me);
-    // sealed: eat (whatever is near: the shell is between), stay still
-    const kit = c.kit?.();
-    if (kit && c.food() < 20 && !(kit as { busy?: boolean }).busy) {
-      void kit.eat().then((r) => {
+    // sealed: eat (whatever is near: the shell is between), stay still. Track M15 (W5): a bite only when it keeps every
+    // point (or brings the regeneration back at low health), one food kept for the way home; and not in the step that
+    // opens the shell (on the Realm a bite fetched into the hotbar as the first dig began: the dig timed out)
+    const bite = (): void => {
+      const kit = c.kit?.();
+      const item = kit && !(kit as { busy?: boolean }).busy ? c.waitBite(SHELL_KEEP_FOOD) : undefined;
+      if (!kit || !item) return;
+      void kit.eat({ item }).then((r) => {
         if (r.ok && this.ep === ep) {
           ep.bites++;
           c.floorUsed('eat');
         }
       });
-    }
+    };
     const at = ep.sealedAt ?? now;
     const watch = c.shellWatch(me);
     if (watch.length > 0) shell.clearSince = undefined;
@@ -3679,7 +3758,10 @@ class FleeProcess extends BaseProcess {
       player: watch.length === 0 && c.playerNear(me, SHELL_PLAYER_NEAR),
       canHeal: c.canHeal(),
     });
-    if (!exit) return;
+    if (!exit) {
+      bite();
+      return;
+    }
     // a dug-in shell opens through its roof (the cell over the head); the walk out is the next goto's
     const side = ep.dugIn ? [{ x: Math.floor(me.x), y: Math.floor(me.y + 1e-3) + 2, z: Math.floor(me.z) }] : openSide(me, watch.map((w) => entityFeet(w.e)));
     const healthIn = shell.healthIn;
@@ -3701,24 +3783,24 @@ class FleeProcess extends BaseProcess {
       }
       if (this.ep !== ep) return;
       const healthOut = c.health();
-      // out: the take-down (the rest of the shell, while nothing is in the watch), then the line
+      // out: the take-down (the rest of the shell, while nothing is in the watch), then the line. Track M15 (F1): a dug-in
+      // shell's roof and every block the episode placed are in its list (the doorway whose dig failed too: tried again)
       ep.phase = 'unseal';
-      const down = exit === 'held' || !deps || ep.dugIn ? { left: 0, stopped: undefined, dug: 0 } : await this.takeDown(ep, shell, deps, side);
+      const down = exit === 'held' || !deps ? { stopped: undefined, dug: 0 } : await this.takeDown(ep, shell, deps);
       // Track M14: the drops of every block dug out (the doorway's too) picked up, and the count waits for them: a pickup
       // comes a moment after its dig (on the Realm `0 block(s) picked up` was said and the doorway's cobblestone came 1 s later)
       const dug = opened + down.dug;
-      if (dug > 0 && exit !== 'held' && !ep.dugIn) {
+      if (dug > 0 && exit !== 'held') {
         if (this.ep === ep && c.shellWatch(c.position()).length === 0) await c.collectShell().catch(() => undefined);
         const loop = c.d.loop;
         for (let i = 0; i < SHELL_PICKUP_WAIT_TICKS && sealItems(c.d.world.inventory.slots).total - before < dug; i += 5) await (loop.waitTicks ? loop.waitTicks(5) : new Promise((res) => setTimeout(res, 250)));
       }
       const got = Math.max(0, sealItems(c.d.world.inventory.slots).total - before);
-      const blocks = ep.dugIn
-        ? ''
-        : exit === 'held'
-          ? '; the rest of the shell stays up'
-          : shellBlocksText(got, down.left, down.stopped);
-      c.log.info(`floor: out of the shell (${exit}): ${got} block(s) picked up, ${down.left} left${down.stopped ? ` (${down.stopped})` : ''}`);
+      // Track M15 (F1): what stands is read from the world after (the Realm said `0 left` with a cobblestone standing)
+      const left = exit === 'held' || !deps ? 0 : this.shellLeft(shell, deps).length;
+      const stopped = left > 0 ? (down.stopped ?? 'still standing') : undefined;
+      const blocks = exit === 'held' ? '; the rest of the shell stays up' : shellBlocksText(got, left, stopped);
+      c.log.info(`floor: out of the shell (${exit}): ${got} block(s) picked up, ${left} left${stopped ? ` (${stopped})` : ''}`);
       c.tell?.(`out of my shell after ${durationText(inS)}: ${why}; health ${hpText(healthIn)} -> ${hpText(healthOut)} of 20${blocks}`);
     })().finally(() => {
       this.sealing = undefined;
@@ -3726,42 +3808,77 @@ class FleeProcess extends BaseProcess {
     });
   }
 
+  /** Track M15 (F1): the cells the shell placed that hold a shell block now (the world's word), the column under the feet too. */
+  private shellLeft(shell: Shell, deps: SealDeps): Vec3[] {
+    const key = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
+    const seen = new Set<string>();
+    return shell.placed.filter((p) => {
+      if (seen.has(key(p))) return false;
+      seen.add(key(p));
+      return deps.solid(p.x, p.y, p.z) === true && SEAL_BLOCKS.includes((deps.block?.(p.x, p.y, p.z) ?? '').replace(/^minecraft:/, ''));
+    });
+  }
+
   /**
-   * Track M13: the shell's other blocks dug (the cells it placed that still hold a shell block, the column under the feet
-   * left alone), nearest first, each only with a carried tool that harvests it (`requireHarvest`: no stone broken by hand
-   * for nothing), stopped by a hostile in the watch (the shell stays round the body then); the drops picked up within
-   * SHELL_PICKUP_R.
+   * Track M13: the shell's blocks dug (the cells it placed that still hold a shell block, the column under the feet left
+   * alone), nearest first, each only with a carried tool that harvests it (`requireHarvest`: no stone broken by hand for
+   * nothing), stopped by a hostile in the watch or a hit (the shell stays round the body then); the drops picked up within
+   * SHELL_PICKUP_R. Track M15 (F1): every cell the episode placed (a dug-in shell's roof, a doorway whose dig failed); a dig
+   * that failed for a moment (a timeout, the digger busy) is tried again, TAKEDOWN_TRIES in all, each after a bite under
+   * way has ended; `stopped` names why blocks stay: a mob came, the bot was hurt, no tool digs them, a dig failed N times.
    */
-  private async takeDown(ep: NonNullable<FleeProcess['ep']>, shell: Shell, deps: SealDeps, opened: readonly Vec3[]): Promise<{ left: number; stopped: string | undefined; dug: number }> {
+  private async takeDown(ep: NonNullable<FleeProcess['ep']>, shell: Shell, deps: SealDeps): Promise<{ stopped: string | undefined; dug: number }> {
     const c = this.c;
     const me = c.position();
     const fx = Math.floor(me.x);
     const fy = Math.floor(me.y + 1e-3);
     const fz = Math.floor(me.z);
-    const key = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
-    const skip = new Set(opened.map(key));
-    const cells: Vec3[] = [];
-    for (const p of shell.placed) {
-      if (skip.has(key(p)) || (p.x === fx && p.z === fz && p.y < fy)) continue;
-      skip.add(key(p));
-      cells.push(p);
-    }
+    const under = (p: Vec3): boolean => p.x === fx && p.z === fz && p.y < fy;
+    const cells = this.shellLeft(shell, deps);
     const far = (p: Vec3): number => Math.hypot(p.x + 0.5 - me.x, p.y - fy, p.z + 0.5 - me.z);
     cells.sort((a, b) => far(a) - far(b));
     const ours = (p: Vec3): boolean => deps.solid(p.x, p.y, p.z) === true && SEAL_BLOCKS.includes((deps.block?.(p.x, p.y, p.z) ?? '').replace(/^minecraft:/, ''));
-    let left = 0;
+    const health0 = c.health();
+    const loop = c.d.loop;
+    const wait = (n: number): Promise<void> => (loop.waitTicks ? loop.waitTicks(n) : new Promise((res) => setTimeout(res, n * 50)));
     let dug = 0;
-    for (let i = 0; i < cells.length; i++) {
-      const p = cells[i]!;
-      if (this.ep !== ep) return { left: left + cells.slice(i).filter(ours).length, stopped: 'stopped', dug };
-      if (!ours(p)) continue;
-      const w = c.shellWatch(c.position());
-      if (w.length > 0) return { left: left + cells.slice(i).filter(ours).length, stopped: `${nearText(w)} came`, dug };
-      const r = c.mover.dig ? await c.mover.dig(p, { requireHarvest: true }).catch(() => ({ ok: false })) : { ok: false };
-      if (r.ok) dug++;
-      else left++;
+    let noTool = 0;
+    let failed = 0;
+    let unreachable = 0;
+    let underFeet = 0;
+    for (const p of cells) {
+      if (under(p)) {
+        underFeet++; // the ground the body stands on
+        continue;
+      }
+      for (let k = 0; k < TAKEDOWN_TRIES && ours(p); k++) {
+        if (this.ep !== ep) return { stopped: 'stopped', dug };
+        const w = c.shellWatch(c.position());
+        if (w.length > 0) return { stopped: `${nearText(w)} came`, dug };
+        if (c.health() < health0 - TAKEDOWN_HURT) return { stopped: 'I was hurt', dug };
+        // a bite under way holds the hand (the dig would run with the food in it and time out)
+        for (let i = 0; i < TAKEDOWN_BITE_WAIT_TICKS && ((c.kit?.() as { busy?: boolean } | undefined)?.busy ?? false); i += 2) await wait(2);
+        const r: { ok: boolean; reason?: string } = c.mover.dig ? await c.mover.dig(p, { requireHarvest: true }).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) })) : { ok: false, reason: 'no digger' };
+        if (r.ok) {
+          dug++;
+          break;
+        }
+        if (r.reason === 'no_tool') {
+          noTool++;
+          break;
+        }
+        if (r.reason === 'unreachable' || r.reason === 'unbreakable' || r.reason === 'unloaded') {
+          unreachable++;
+          break;
+        }
+        if (r.reason === 'no_block') break;
+        c.log.info(`floor: take-down dig ${p.x} ${p.y} ${p.z} failed (${r.reason ?? '?'}), try ${k + 1} of ${TAKEDOWN_TRIES}`);
+        if (k + 1 >= TAKEDOWN_TRIES) failed++;
+        else await wait(4);
+      }
     }
-    return { left, stopped: undefined, dug };
+    const stopped = noTool ? 'no tool of mine digs them up' : failed ? `a dig failed ${TAKEDOWN_TRIES} times` : unreachable ? 'out of my reach' : underFeet ? 'the ground under my feet' : undefined;
+    return { stopped, dug };
   }
 
   /** Eat below health 10 when every hostile is at least 8 blocks away (the kit's eat; one at a time). */
@@ -3781,7 +3898,11 @@ class FleeProcess extends BaseProcess {
       ep.biteHeldSaid = true;
       return;
     }
-    void kit.eat().then((r) => {
+    // Track M15 (W5): the bite that keeps every point (eat.ts boundedBite); at food FOOD_SPRINT_EAT or under, the best
+    // one (the sprint first)
+    const item = c.food() <= FOOD_SPRINT_EAT ? undefined : c.waitBite();
+    if (c.food() > FOOD_SPRINT_EAT && !item) return;
+    void kit.eat(item ? { item } : {}).then((r) => {
       if (r.ok && this.ep === ep) {
         ep.bites++;
         c.floorUsed('eat');
