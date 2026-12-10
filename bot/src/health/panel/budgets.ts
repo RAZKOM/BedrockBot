@@ -69,9 +69,10 @@ export const PANEL_BUDGETS = {
    * textures switch on the Designs screen took it to 204 443: raised to 205 000. Decision 0157 addendum's
    * `buildInstantRate` row (Track B33) took it to 205 170: raised to 205 500.
    * Track DG6's materials table on the Designs screen (its box, the "Use stored kinds" button, the table's and the
-   * swap's styles and the phone's folded columns), with that row, took it to 206 319: raised to 206 500.
+   * swap's styles and the phone's folded columns), with that row, took it to 206 319: raised to 206 500. Decision 0171's
+   * `buildRise` row (Track B35), with both, took it to 206 995: raised to 207 500.
    */
-  html: 206_500,
+  html: 207_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**

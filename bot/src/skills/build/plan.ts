@@ -229,6 +229,12 @@ export interface PlanOptions {
    * walkway beside a drop a fall off costs health needs it). Plain data (it crosses to the plan worker). Unset: none.
    */
   walkways?: { water: boolean } | undefined;
+  /**
+   * Track B35 (decision 0171, the `buildRise` setting): the column the bot stands on rises with the build up to this
+   * height (over maxColumn): it grows a few blocks at a time as each layer needs, and the last resort's column for a cell
+   * nothing else reaches may be this high too. Unset: maxColumn (and COLUMN_LAST for the last resort).
+   */
+  rise?: number | undefined;
 }
 
 export class PlanError extends Error {
@@ -333,7 +339,7 @@ export interface Column {
 
 class Planner {
   readonly sim: SimWorld;
-  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways'>;
+  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise'>;
   readonly steps: Step[] = [];
   readonly skipped: Skip[] = [];
   /** Where the simulated bot stands. */
@@ -736,7 +742,9 @@ class Planner {
    * (undefined when `buildColumnMax` allows that height already: the usual search has looked).
    */
   lastColumn(t: Cell, can?: (top: Cell) => boolean): Column | undefined {
-    return this.o.scaffold && this.o.maxColumn < COLUMN_LAST ? this.column(t, can, undefined, COLUMN_LAST) : undefined;
+    // (Track B35: with `rise`, as high as the rising column may grow)
+    const last = Math.max(COLUMN_LAST, this.o.rise ?? 0);
+    return this.o.scaffold && this.o.maxColumn < last ? this.column(t, can, undefined, last) : undefined;
   }
 
   private columnWithin(t: Cell, can: (top: Cell) => boolean, cover: ((top: Cell) => number) | undefined, over: number, within: number, maxH: number): Column | undefined {
@@ -800,10 +808,12 @@ class Planner {
 
   /**
    * Track B3: the column `c` grown (at most COLUMN_GROW blocks, never over maxColumn) so that `can` holds from its new
-   * top, or undefined. The cells it grows into are free and no cell the build fills later.
+   * top, or undefined. The cells it grows into are free and no cell the build fills later. Track B35 (decision 0171):
+   * with `rise`, up to that height (the column rises with the build: one block of scaffold a layer).
    */
   grow(c: Column, can: (top: Cell) => boolean): Column | undefined {
-    for (let h = c.height + 1; h <= Math.min(this.o.maxColumn, c.height + COLUMN_GROW); h++) {
+    const cap = Math.max(this.o.maxColumn, this.o.rise ?? 0);
+    for (let h = c.height + 1; h <= Math.min(cap, c.height + COLUMN_GROW); h++) {
       let free = true;
       for (let k = c.height; k < h + 3 && free; k++) {
         const cell = add(c.base, 0, k, 0);

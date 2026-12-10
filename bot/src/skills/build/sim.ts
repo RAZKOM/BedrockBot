@@ -108,6 +108,56 @@ export function feetFree(b: BlockLike | undefined): boolean {
   return !!b && b.name !== 'unknown' && b.boxes.length > 0 && !HAZARD.test(b.name) && !isLiquid(b) && b.boxes.every((bx) => (bx[4] ?? 1) <= LOW_TOP);
 }
 
+/**
+ * Track B35 (decision 0171): the blocks a body climbs, the navigator's climbers (terrain/query.ts CLIMBERS): a ladder (a
+ * thin box at one side of its cell), a vine. To the stand rules a ladder is a block in the way (it has a box, and no top
+ * to stand on); to a walk it is a way up and down.
+ */
+const CLIMBERS = /^(ladder|vine|twisting_vines|weeping_vines|cave_vines|cave_vines_body_with_berries|cave_vines_head_with_berries)$/;
+
+export function climber(b: BlockLike | undefined): boolean {
+  return !!b && CLIMBERS.test(b.name.startsWith('minecraft:') ? b.name.slice(10) : b.name);
+}
+
+/**
+ * Track B35 (decision 0171): a body holds a climber with its feet in cell `f`: a climber there, the head cell free or a
+ * climber too, neither a cell the build fills later. The navigator climbs such a column up and down, gets onto it from a
+ * stand beside it (at its level, or over its top one up) and off it onto a floor beside (at its level or one up: off the
+ * top rung onto the floor round a ladder's hole). The pagoda's storeys were joined by their own ladder only, and the plan
+ * knew no walk up it: every cell of the upper floors was placed from scaffold columns outside or skipped `no stand in
+ * reach (no walk from where I stood gets to one)`.
+ */
+export function climbBody(w: BlockReader, f: Cell, r: StandRules = {}): boolean {
+  const head = add(f, 0, 1, 0);
+  if (r.isBlocked?.(f) || r.isBlocked?.(head)) return false;
+  if (!climber(w.blockAt(f))) return false;
+  const h = w.blockAt(head);
+  return passable(h) || climber(h);
+}
+
+/** Track B35: a block the navigator opens by hand and walks through (a door that is not iron, a fence gate). */
+export function handOpens(b: BlockLike | undefined): boolean {
+  if (!b) return false;
+  const n = b.name.startsWith('minecraft:') ? b.name.slice(10) : b.name;
+  return (/(^|_)door$/.test(n) && n !== 'iron_door') || n.endsWith('fence_gate');
+}
+
+/**
+ * Track B35 (decision 0171): a doorway of the build a walk passes at its level: a door the navigator opens (or a fence
+ * gate) in feet cell `f`, the head cell free or the door's upper half, a floor under it, neither cell one the build
+ * fills later. The castle's keep was shut by its own door at its first floor: no walk of the plan got into it again, and
+ * its upper floors' middles were skipped `no stand in reach (no walk from where I stood gets to one)`.
+ */
+export function doorWay(w: BlockReader, f: Cell, r: StandRules = {}): boolean {
+  const head = add(f, 0, 1, 0);
+  if (r.isBlocked?.(f) || r.isBlocked?.(head)) return false;
+  if (!handOpens(w.blockAt(f))) return false;
+  const h = w.blockAt(head);
+  if (!passable(h) && !handOpens(h)) return false;
+  const under = w.blockAt(add(f, 0, -1, 0));
+  return standTop(under) || halfTop(under);
+}
+
 /** Track B9: the height the feet are at in feet cell `f` (on a full top f.y, on a half top half a block lower). */
 function feetHeight(w: BlockReader, f: Cell): number | undefined {
   if (!feetFree(w.blockAt(f)) || !passable(w.blockAt(add(f, 0, 1, 0)))) return undefined;
@@ -157,12 +207,25 @@ export function wayOut(w: BlockReader, f: Cell, t?: Cell, foot?: Footprint): boo
   // the queue grows while it is walked (an array's iterator sees what is pushed)
   for (const { c, y } of queue) {
     if (queue.length > cap) return true;
+    // Track B35 (decision 0171): up and down a climber (the upper floors a ladder joins have their way out down it)
+    if (climbBody(view, c)) {
+      for (const dy of [1, -1]) {
+        const n = add(c, 0, dy, 0);
+        if (seen.has(key(n)) || !climbBody(view, n)) continue;
+        if (out(n)) return true;
+        seen.add(key(n));
+        queue.push({ c: n, y: n.y });
+      }
+    }
     for (const s of SIDES) {
       for (const dy of [0, 1, -1, -2, -3]) {
         const n = add(c, s.x, dy, s.z);
         const k = key(n);
         if (seen.has(k)) continue;
-        const ny = feetHeight(view, n);
+        // (Track B35: onto a climber beside, at its level or from over its top; through a doorway at its level)
+        const onto = climbBody(view, n);
+        if (onto && (dy > 0 || dy < -1)) continue;
+        const ny = onto || (dy === 0 && doorWay(view, n)) ? n.y : feetHeight(view, n);
         if (ny === undefined || ny - y > STEP_RISE) continue;
         if (dy > 0 && !passable(view.blockAt(add(c, 0, 2, 0)))) continue;
         let clear = true;
@@ -289,10 +352,24 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
     if (out(cur.c)) return done(cur);
     if (cur.dug === 0 && ++open > openCap) return { digs: [], path: [f], steps: [], cost: 0 };
     if (++expanded > cap) return undefined;
+    // Track B35 (decision 0171): up and down a climber, nothing dug
+    if (climbBody(w, cur.c)) {
+      for (const dy of [1, -1]) {
+        const n = add(cur.c, 0, dy, 0);
+        if (!climbBody(w, n) || hazard(n)) continue;
+        const k = key(n);
+        if ((best.get(k) ?? Infinity) <= cur.g + 1) continue;
+        best.set(k, cur.g + 1);
+        push({ c: n, y: n.y, g: cur.g + 1, dug: cur.dug, prev: cur, digs: [] });
+      }
+    }
     for (const s of SIDES) {
       for (const dy of [0, 1, -1, -2, -3]) {
         const n = add(cur.c, s.x, dy, s.z);
-        const ny = floorOf(n);
+        // (Track B35: onto a climber beside, at its level or from over its top; a doorway's door is opened, never dug)
+        const onto = climbBody(w, n);
+        if (onto && dy !== 0 && dy !== -1) continue;
+        const ny = onto || (dy === 0 && doorWay(w, n)) ? n.y : floorOf(n);
         if (ny === undefined || ny - cur.y > rise || hazard(n)) continue;
         // what must be free: the body at n, the head room over the start of a jump, the column the body drops through
         const clear: Cell[] = [add(n, 0, 1, 0), n];
@@ -305,7 +382,8 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
         for (const p of clear) {
           const b = w.blockAt(p);
           // (Track B11: a carpet in the feet cell is no block in the way: 3 carpets of a house were dug `to get out`)
-          if (passable(b) || (p === n && feetFree(b))) continue;
+          // (Track B35: nor a ladder: the body passes and holds it; nor a door a hand opens)
+          if (passable(b) || climber(b) || handOpens(b) || (p === n && feetFree(b))) continue;
           if (!b || isLiquid(b)) {
             ok = false;
             break;
@@ -791,10 +869,29 @@ export function reachableStands(w: BlockReader, area: Area, start: Cell | undefi
     }
   }
   for (const c of queue) {
+    // Track B35 (decision 0171): up and down a climber (a ladder), its cells in the set (never a stand)
+    const onClimb = climbBody(w, c, r);
+    if (onClimb) {
+      for (const dy of [1, -1]) {
+        const n = add(c, 0, dy, 0);
+        if (inArea(area, n) && !seen.has(key(n)) && climbBody(w, n, r)) push(n);
+      }
+    }
     for (const s of SIDES) {
       for (const dy of [0, 1, -1]) {
         const n = { x: c.x + s.x, y: c.y + dy, z: c.z + s.z };
         if (!inArea(area, n) || seen.has(key(n))) continue;
+        // Track B35: onto a climber beside, at its level or from over its top (the body passes the cell over the head)
+        if (climbBody(w, n, r)) {
+          if (dy === 1 || (dy === -1 && !passable(w.blockAt(add(n, 0, 2, 0))))) continue;
+          push(n);
+          continue;
+        }
+        // Track B35: through a doorway of the build at its level (in the set, never a stand)
+        if (doorWay(w, n, r)) {
+          if (dy === 0) push(n);
+          continue;
+        }
         // Track B9: across a half top too (in the set, never a stand: canStand is checked where a stand is chosen)
         if (!canCross(w, n, r)) continue;
         // from a half top a step up onto a full top is a rise of 1.5: no step
