@@ -179,3 +179,36 @@ along, 7 copies, a rise of 3 by 3 steps), built by `!build design` and walked by
 over a dry gap 3 deep with a ramp out of it, 4 pillars (14 blocks of site work) and the deck, 140 blocks in 65 s, 140
 of 140 read back, walked in 5 s the same way. Before the pit rule the same dry gap with no way out left the bot
 stuck at its floor with the top layer's 14 blocks unbuilt.
+
+## Addendum 3 (2026-12-10): a model per job (Track DG4)
+
+Every design call went to one model (Fable 5.2), whatever it did. Placing a preset or adding a chimney is a smaller
+task than drawing a house from words, and Fable is the dearest model.
+
+1. **Five jobs, a model each.** `draw` (a new design), `fit` (`!design from <preset>`), `bridge` (the words on a drawn
+   bridge), `change` (`!design change`) and `repair` (a round after the checks refused an answer, whatever the first
+   round's job). Config: `design.models.<job>`, else `design.model`, else the job's measured default. Allowed:
+   Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5; the config refuses any other id.
+2. **The request by model.** Fable 5.2 is sent no `thinking` field (it thinks always); the others
+   `thinking: { type: "adaptive" }`. Haiku 5.5 has no server-side fallback, so its requests carry neither `fallbacks`
+   nor the beta header. A repair round on another model reads the same conversation (the answer as text and the
+   errors); only the cache is lost.
+3. **Prices for every model.** `PRICES` holds every allowed model and the fallback's targets (Opus 5, Opus 4.8,
+   Sonnet 5), with Haiku 5.5's long-prompt prices over 100 000 prompt tokens. A call is charged to the model that
+   answered (a fallback's model when one did), and the spend file keeps each month by model.
+4. **Said.** The reply's cost names the model (`cost $0.02 by Sonnet 5.5`), and `!design cost` gives the month by
+   model.
+5. **The defaults, by measurement** (dev/design.md "Measured", "A model per job": 62 real calls in 53 runs on the recorded
+   sites and fixtures, $3.03), but for `draw`. `draw` stays on Fable 5.2, by the owner's word: the checks measure
+   whether a design builds on small scenes, not how good it looks, and Fable and Opus draw much better buildings. Every
+   other job gets the cheapest model whose answers passed the checks and were as good as Fable's (the site work too,
+   and the door reached): `fit` Sonnet 5.5, `bridge` Opus 5.5, `change` Opus 5.5, `repair` Sonnet 5.5. On those
+   cases a job's cost fell from $0.05 to $0.18 on Fable to $0.01 to $0.10.
+
+Rejected: Haiku 5.5 as a default. It kept every case at a fortieth of Fable's cost but did not do what was asked in
+three of ten: a porch described and not built, a torch where a lantern was asked, a 7 x 7 room called 9 x 9. Sonnet
+for `change` and `bridge`: it needed repair rounds where Opus needed none, at about Opus's cost or more, and it changed
+the bridge segment's blocks. One model chosen by the size of the words: the job is known before the call, the words'
+size is not a measure of the task. Sonnet for `draw`: its three drawings passed the checks in one round each at a
+sixth of Fable's cost, but the checks do not judge how a building looks, and the owner wants the better drawing. A design bigger than the presets (the next track) may change this: measure
+again then.

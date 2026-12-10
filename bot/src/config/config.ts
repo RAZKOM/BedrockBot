@@ -95,7 +95,7 @@ export const ConfigSchema = z
     settings: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).optional(),
     nl: NlConfigSchema.optional(), // { provider: 'ollama' | 'anthropic' | 'none', url, model, timeoutMs, maxTokens } (docs/natural-language.md)
     panel: PanelConfigSchema.optional(), // LAN control panel { host, port, token } (docs/panel.md)
-    design: DesignConfigSchema.optional(), // `!design` { model, effort, timeoutMs, maxTokens, monthlyUsd } (docs/build.md "Design", decision 0170)
+    design: DesignConfigSchema.optional(), // `!design` { model, models, effort, timeoutMs, maxTokens, monthlyUsd } (docs/build.md "Design", decision 0170 and addendum 3)
   })
   .strict();
 
