@@ -47,6 +47,8 @@ export const XP_RATE = Object.freeze({
   nightPpm: 2.25,
   /** Fishing with a rod: see XP_FISH (measured by test/e2e/xp-sources.test.ts XP_PROBE=fish). */
   fishSetupS: 12,
+  /** Track FR8 (W10): the take of a furnace's output once it is smelted (the open and the take; the walk is smeltSetupS). */
+  collectS: 5,
 });
 
 /**
@@ -54,9 +56,13 @@ export const XP_RATE = Object.freeze({
  * on average, as orbs at the body; with the piece brought into the hand the tick after the reel 15 of 18 reached it
  * (worn: 18 of 18), so 2.8 a catch. The seconds from one cast to the next by the rod's Lure level (0 to 3): the bite
  * came after 24 s on average with a plain rod (n3), 8 to 11 s with Lure III (n15), and the cast, the reel and the hold
- * add about 2 s (Lure I and II between, as the game takes 5 s off the wait a level).
+ * add about 2 s. Track FR8 (Realm round 12, W11): Lure III was priced at a catch every 12 s (14 points a minute, 28
+ * uses) and paid faster everywhere it was measured: the chore by itself on bds-farm a catch every 10 s (n48, 16 points a
+ * minute to the elytra), the Realm's chore 27 catches in 4 min 25 s with its walk and setup (18 a minute, round 11), a
+ * trip's mend 50 uses in 70 s (21 a minute, round 12): a catch every 9 s now (19 points a minute, 37 uses). Lure I
+ * and II between the plain rod's measured 27 and that, a level apiece.
  */
-export const XP_FISH = Object.freeze({ points: 2.8, castS: Object.freeze<number[]>([27, 22, 17, 12]) });
+export const XP_FISH = Object.freeze({ points: 2.8, castS: Object.freeze<number[]>([27, 21, 15, 9]) });
 /** Points a minute fishing with a rod of Lure `lure`. */
 export function fishPpm(lure: number): number {
   const s = XP_FISH.castS[Math.max(0, Math.min(3, Math.floor(lure)))]!;
@@ -251,7 +257,7 @@ export function tripPlan<S>(i: { distance: number; cover: number; need: XpNeed; 
 
 /** What an offer does, in one word for the trip's line (`fishing`, `smelting`). */
 function doing(o: Pick<XpOffer, 'kind' | 'what'>): string {
-  return o.kind === 'fish' ? 'fishing' : o.kind === 'smelt' ? 'smelting' : o.kind === 'cook' ? 'cooking' : o.kind === 'mine' ? 'mining' : o.what;
+  return o.kind === 'fish' ? 'fishing' : o.kind === 'smelt' ? 'smelting' : o.kind === 'cook' ? 'cooking' : o.kind === 'mine' ? 'mining' : o.kind === 'furnace' ? "my furnace's output" : o.what;
 }
 
 /**

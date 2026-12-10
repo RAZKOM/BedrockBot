@@ -68,9 +68,10 @@ describe("a trip's flight that ends where the trip walks on is one step of it", 
     }
     // not a leg (`!fly` from the corridor, the flee): as before
     expect(flyResult({ ok: false, reason: 'landed_off' }, false)).toEqual({ state: 'failed', why: 'landed off' });
-    // the worn elytra is said to the owner by the trip: still a failure of its own
+    // the worn elytra is said to the owner by the trip (`landed (the elytra is worn) ...; walking the rest`), and the trip
+    // walks on: a step of it too since Track FR8 (F3: it left `away: note job fly failed` and `goto: failed: elytra worn`)
     expect(walksOnAfter('elytra_worn')).toBe(false);
-    expect(flyResult({ ok: false, reason: 'elytra_worn' }, true).onward).toBeUndefined();
+    expect(flyResult({ ok: false, reason: 'elytra_worn' }, true).onward).toBe(true);
     expect(flyResult({ ok: true }, true)).toEqual({ state: 'done' });
     expect(flyResult({ ok: false, reason: 'interrupted' }, true)).toEqual({ state: 'cancelled', why: 'interrupted' });
   });

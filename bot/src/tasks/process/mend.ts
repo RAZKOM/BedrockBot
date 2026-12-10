@@ -308,6 +308,11 @@ export interface MendSourceState {
   nightInS?: number | undefined;
   /** Track XP2: blocks from the bot to home (the home's chests and furnace; undefined: no home): the near rule of a trip's mend. */
   homeWalk?: number | undefined;
+  /**
+   * Track FR8 (Realm round 12, W10): a trip's mend: the bot's own furnace outputs it knows the experience of (`points`),
+   * ready or due within the trip's mend (`readyS`: seconds until all is smelted): offers of their own, priced with the wait.
+   */
+  output?: readonly { at: Vec3; points: number; readyS: number }[] | undefined;
 }
 
 /** The step for the next points (see the file comment); `none` says what is missing. */
@@ -396,6 +401,11 @@ export function mendOffers(s: MendSourceState, o: { oreRisky?: boolean } = {}): 
   if (f && f.uses > 0 && !s.tried.has('fish')) {
     const n = Math.max(1, Math.min(MEND_FISH_MAX, f.uses, Math.ceil(s.points / XP_FISH.points)));
     out.push({ kind: 'fish', ppm: fishPpm(f.lure), setupS: walkSeconds(f.walk) + XP_RATE.fishSetupS + (f.rod === 'home' ? XP_RATE.fetchHomeS : 0), cap: f.uses * XP_FISH.points, ...(f.far ? { risky: true } : {}), what: `fishing at the water ${plural(Math.round(f.walk), 'block')} off`, step: { kind: 'fish', stand: f.stand, water: f.water, n, xp: XP_FISH.points, ...(f.rod === 'home' ? { rodHome: true as const } : {}) }, walk: f.rod === 'home' && s.homeWalk !== undefined ? Math.max(f.walk, s.homeWalk) : f.walk });
+  }
+  // Track FR8 (W10): the bot's own furnace output (a trip's mend): its points at once on the take, after its wait
+  for (const f of s.output ?? []) {
+    if (!(f.points > 0) || s.tried.has(`collect:${f.at.x},${f.at.y},${f.at.z}`)) continue;
+    out.push({ kind: 'furnace', ppm: (f.points * 60) / XP_RATE.collectS, setupS: XP_RATE.smeltSetupS + Math.max(0, f.readyS), cap: f.points, what: `the output of my furnace at ${f.at.x} ${f.at.y} ${f.at.z}${f.readyS > 1 ? ` (ready in ${Math.ceil(f.readyS)} s)` : ''}`, step: { kind: 'collect', at: f.at } });
   }
   if (s.nightInS !== undefined) out.push({ kind: 'night', ppm: XP_RATE.nightPpm, setupS: Math.max(0, s.nightInS), cap: Infinity, passive: true, what: s.nightInS > 0 ? `the night's fights at home (night in ${Math.round(s.nightInS / 60)} min)` : "the night's fights at home", ...atHome });
   return out;
@@ -512,6 +522,8 @@ export interface MendJobDeps {
   collect(at: Vec3): Promise<number | { n: number; what: string }>;
   /** Track RF12 (W3): ms until the furnace at `at` (one the chore filled and went from) has smelted it all; undefined: not known. */
   furnaceReadyIn?(at: Vec3): number | undefined;
+  /** Track FR8 (W10): the experience the output of the bot's own furnace at `at` pays once smelted; undefined: not known. */
+  furnaceXp?(at: Vec3): number | undefined;
   carried(): ReadonlyMap<string, number>;
   rawFood(): number;
   fuelItems(): number;
@@ -643,7 +655,20 @@ export class MendJob {
     // Track XP1: the planner's sources (a typed job takes them after the ore near, the chore and the trip by time)
     // (the night's fights only for the idle chore: a trip does not wait for the night)
     const more = this.chore && !plan ? {} : { fish: d.fishing?.(), oreWalk: d.oreWalk?.(), homeWalk: d.homeWalk?.(), ...(plan && this.chore?.until === undefined ? { nightInS: d.nightIn?.() } : {}) };
-    return { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more };
+    // Track FR8 (W10): a trip's mend prices the bot's own furnace output, ready or due (the idle chore comes back for it: RF12)
+    const output = plan && this.chore?.until !== undefined && d.furnaceXp ? this.outputs(opened) : undefined;
+    return { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}) };
+  }
+
+  /** Track FR8 (W10): the bot's own furnace outputs not opened yet whose experience is known, with their wait (s). */
+  private outputs(opened: ReadonlySet<string>): { at: Vec3; points: number; readyS: number }[] {
+    const out: { at: Vec3; points: number; readyS: number }[] = [];
+    for (const at of this.d.furnaces()) {
+      if (opened.has(`${at.x},${at.y},${at.z}`)) continue;
+      const points = this.d.furnaceXp?.(at);
+      if (points !== undefined && points > 0) out.push({ at, points, readyS: (this.d.furnaceReadyIn?.(at) ?? 0) / 1000 });
+    }
+    return out;
   }
 
   /** The points the job still wants: every damaged Mending piece (or the one named) to full, or to `until` uses (a trip's). */

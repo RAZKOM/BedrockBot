@@ -544,6 +544,12 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       return h && (nearR === undefined || Math.hypot(h.x + 0.5 - me.x, h.z + 0.5 - me.z) <= nearR) ? [h] : [];
     },
     furnaceReadyIn: (at) => smeltControlOf(task)?.readyIn?.(at), // Track RF12 (W3)
+    // Track FR8 (W10): the experience its output pays (a trip's mend offer)
+    furnaceXp: (at) => {
+      const o = smeltControlOf(task)?.leftOutput?.(at);
+      const xp = o ? SMELT_XP[o.item.replace(/^minecraft:/, '')] : undefined;
+      return o && xp !== undefined ? xp * o.n : undefined;
+    },
     homeWalk: () => {
       const h = task.home?.get();
       const me = mobility.loop.state.pos;
@@ -760,7 +766,9 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     if (!k.elytraWorn && k.elytraSlot < 0) return undefined;
     const limit = elytraWornLimit(d.settings.get('toolWearLimit'), k);
     const cover = tripCover(k.elytraLeft, limit, distance, {}, k.elytraUnbreaking ?? 0);
-    if (cover.ok) return undefined;
+    // (Track FR8: covered by the first ask but not by the flight's own (`asked`, the held ask): still short; bds-farm, 225
+    // uses for 3 000 blocks: the first ask 176 covered, the held one 210 did not, and no mend was weighed: the part flew)
+    if (cover.ok && (asked === undefined || asked <= cover.left - limit)) return undefined;
     const need = tripNeed({ left: cover.left, max: elytraMax(), limit, mending: k.elytraMending === true, need: Math.max(cover.need, asked ?? 0), never: cover.never });
     if (!need) return undefined;
     const until = cover.left + need.points * USES_PER_XP;

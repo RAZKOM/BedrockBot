@@ -24,6 +24,33 @@ export interface TerrainColumn {
 }
 export type TerrainQuery = (x: number, z: number) => TerrainColumn;
 
+/**
+ * docs/dev/flight.md "Terrain-safe cruise": a loaded column's highest solid block by the live model (`solidAt(y)`: true
+ * solid, false not, undefined a cell whose subchunk the model has not received), from the build limit down. A subchunk
+ * not received over the first solid found makes that solid a floor of the column's top, not its top: the cache's top,
+ * when it has one and it is higher, is taken; with none the column is unknown (Track FR8, Realm round 12 F2: such a
+ * column read its top in the deepslate, and the worn landing counted the way down from 203 over that ground, by the
+ * circle: 68 uses, the landing 227 blocks short of its stop). A column with nothing solid is void (-65) only when every
+ * cell of it is known; else the cache's top or unknown, as for a column not loaded.
+ */
+export function liveColumn(solidAt: (y: number) => boolean | undefined, cacheTop: () => number | undefined, top = BUILD_TOP - 1, bottom = -64): TerrainColumn {
+  let unknownAbove = false;
+  for (let y = top; y >= bottom; y--) {
+    const s = solidAt(y);
+    if (s === undefined) {
+      unknownAbove = true;
+      continue;
+    }
+    if (!s) continue;
+    if (!unknownAbove) return { top: y, src: 'live' };
+    const c = cacheTop();
+    return c === undefined ? { top: undefined, src: 'unknown' } : { top: Math.max(y, c), src: 'live' };
+  }
+  if (!unknownAbove) return { top: bottom - 1, src: 'live' };
+  const c = cacheTop();
+  return c === undefined ? { top: undefined, src: 'unknown' } : { top: c, src: 'cache' };
+}
+
 /** The highest block is y 319: a body whose feet are at 320 or more cannot hit anything. */
 export const BUILD_TOP = 320;
 /** the high cruise flies this far over the build limit (feet y HIGH_CRUISE_Y). */

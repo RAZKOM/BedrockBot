@@ -14,6 +14,8 @@
 //                    why once
 //   XP_PROBE=trip    Track XP2: `!goto` 3 000 blocks with a Mending elytra of XP_TRIP_USES uses (120) by a pool: with Lure III
 //                    it mends first and flies the whole way; with a plain rod it flies the part and walks (XP_TRIP_LURE=3,0)
+//   XP_PROBE=furnace Track FR8: the same trip with no rod and no water, the bot's own furnace output smelted beside it (32
+//                    raw iron the smelt left, XP_FURNACE_USES elytra uses, default 225): the trip's mend takes that output
 // Each case XP_N times (default 3; fishing XP_FISH_N catches, default 6). Lines to XP_OUT.
 // Env: CRAFT_BDS_HOST / CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER (craft-truth.ts), CRAFT_VERBOSE=1, XP_OUT=<file>.
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -27,6 +29,7 @@ import { xpTotal } from '../../src/tasks/mend-ledger.ts';
 import { mendControlOf } from '../../src/chat/commands-mend.ts';
 import { homeControlOf } from '../../src/chat/commands-home.ts';
 import { unreadRecord } from '../../src/skills/home/memory.ts';
+import { smeltControlOf } from '../../src/chat/commands-smelt.ts';
 import type { GlideState } from './fly-truth.ts';
 import { readKit } from '../../src/skills/fly/kit.ts';
 import { clearArea, craftCmd, E2E, FEET_Y, hdist, prepareServer, privateArea, sleep, startCraftBot, teleport, truthLoaded, until, type CraftBot } from './craft-truth.ts';
@@ -563,6 +566,75 @@ describe.skipIf(!E2E || PROBE.size === 0)('@bds xp sources: what each pays and h
       }
     }
   }, 1_800_000);
+
+  // Track FR8 (decision 0110 addendum, W10): the bot's own furnace output is an offer of a trip's mend
+  it.skipIf(!PROBE.has('furnace'))('furnace: !goto 3000 blocks mends first from its own furnace output and flies the whole way', async () => {
+    const b = bot!;
+    const uses = Number(process.env.XP_FURNACE_USES ?? 225);
+    const at = { x: area.x + 3, y: F, z: area.z };
+    let mendLine: string | undefined;
+    let partLine: string | undefined;
+    let glided = false;
+    let collected: boolean | undefined;
+    try {
+      b.settings.set('autoMend', false);
+      await clean(b);
+      await resetXp(b);
+      await teleport(b, feet);
+      b.task.home!.set({ x: area.x, y: F, z: area.z });
+      await truthLoaded(b.truth, 'fill', [at.x, at.y, at.z, at.x, at.y, at.z, 'furnace']);
+      await b.truth.ok('setslot', [b.name, 3, 'raw_iron', 32]);
+      await b.truth.ok('setslot', [b.name, 4, 'coal', 8]);
+      await until(() => (inv(b).slots[3]?.name === 'raw_iron' && inv(b).slots[4]?.name === 'coal' ? true : undefined), 5000, 'the raw iron and the coal');
+      const smelt = smeltControlOf(b.task)!;
+      // (as the mend chore's smelt: the nearest furnace, filled and left; `at` would only collect)
+      const put = await smelt.inline({ names: ['raw_iron'], n: 32, leave: true }, () => false);
+      note(`furnace: the smelt ${put.reason ?? (put.ok ? 'ok' : 'failed')}: put ${put.cook?.put ?? 0}, ready in ${Math.round((put.cook?.readyTicks ?? 0) / 20)} s`);
+      expect(put.reason).toBe('left');
+      const fat = put.cook!.furnace!;
+      expect(fat).toMatchObject(at);
+      await until(() => (smelt.readyIn?.(fat) === 0 ? true : undefined), 400_000, 'the furnace smelted');
+      await sleep(3000);
+      await item(b, 1, 'elytra', 432 - uses, [['mending', 1]]);
+      await b.truth.ok('setslot', [b.name, 0, 'firework_rocket', 64]);
+      await until(() => (inv(b).slots[0]?.name === 'firework_rocket' && inv(b).slots[0]!.count === 64 ? true : undefined), 5000, 'the rockets');
+      b.task.pve!.hotbar.select(8);
+      b.settings.set('autoFly', true);
+      const chore = mendControlOf(b.task)!.chore;
+      chore.nextTry = Infinity;
+      b.settings.set('autoMend', true);
+      await sleep(500);
+      const goal = { x: area.x + 40, y: F, z: area.z + 3000 };
+      const from = b.said.length;
+      const logFrom = b.logs.length;
+      const t0 = Date.now();
+      await b.command(`!goto ${goal.x} ${goal.y} ${goal.z}`);
+      while (Date.now() - t0 < 240_000 && !glided) {
+        const g = await b.truth.ok<GlideState>('glide', [b.name]).catch(() => undefined);
+        if (g?.isGliding) glided = true;
+        await sleep(500);
+      }
+      const said = b.said.slice(from);
+      mendLine = said.find((x) => x.startsWith('mending the elytra first'));
+      partLine = said.find((x) => /^flying \d+ of the 3000 blocks/.test(x));
+      const logs = b.logs.slice(logFrom);
+      collected = logs.some((l) => /mend: .*(took|smelted|out of the furnace)/.test(l) || l.includes(`furnace at ${at.x} ${at.y} ${at.z}`));
+      note(`furnace: ${glided ? 'flew' : 'never flew'} after ${((Date.now() - t0) / 1000).toFixed(0)} s with ${readKit(inv(b)).elytraLeft} uses; said ${said.join(' | ')}`);
+      for (const l of logs.filter((x) => /fly: the elytra does not cover|trip: the mend|mend: /.test(x)).slice(0, 12)) note(`  log ${l.slice(0, 300)}`);
+      if (OUT) appendFileSync(OUT.replace(/(\.txt)?$/, '-furnace-log.txt'), `${logs.join('\n')}\n`);
+      await b.command('!stop');
+      await sleep(2000);
+    } finally {
+      b.settings.set('autoMend', false);
+      b.task.home!.set(undefined);
+      await teleport(b, feet).catch(() => undefined);
+      await truthLoaded(b.truth, 'fill', [at.x, at.y, at.z, at.x, at.y, at.z, 'air']).catch(() => undefined);
+    }
+    expect(mendLine).toMatch(/^mending the elytra first \(about \d+ (s|min) of my furnace's output for \d+ uses\), then flying the 3000 blocks/);
+    expect(partLine).toBeUndefined();
+    expect(collected).toBe(true);
+    expect(glided).toBe(true);
+  }, 900_000);
 
   // ---- trading --------------------------------------------------------------------------------------------------------
   it.skipIf(!PROBE.has('trade'))('probe trade: what a trade pays and where its orbs come', async () => {

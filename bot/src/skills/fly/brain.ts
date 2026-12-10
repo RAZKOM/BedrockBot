@@ -80,7 +80,7 @@ import {
   type SpiralTops,
 } from './plan.ts';
 import { BRAKE_BIAS, BrakePlanner } from './brake.ts';
-import { assumedTop, BUILD_TOP, CLIMB_SLOPE, HIGH_CRUISE_Y, strictObstacle, terrainFloor, UNKNOWN_SLACK, type TerrainFloor, type TerrainQuery } from './terrain.ts'; // HIGH_CRUISE_Y, UNKNOWN_SLACK
+import { assumedTop, BUILD_TOP, CLIMB_SLOPE, HIGH_CRUISE_Y, strictObstacle, terrainFloor, type TerrainFloor, type TerrainQuery } from './terrain.ts'; // HIGH_CRUISE_Y
 import { DIVE_END_MAX, DIVE_MIN_ABOVE, DIVE_MIN_ABOVE_FORCED, divePhase, divePitch, planDive, simulateDive, type DivePhase, type DiveProfile } from './dive.ts';
 import type { RouteGrid } from './route/grid.ts';
 import { ROUTE_ENTRY_OUT, ROUTE_ENTRY_UP, ROUTE_HANDOVER, ROUTE_PLAN_NODES, ROUTE_TRACK_MS } from './route/landing.ts';
@@ -93,7 +93,7 @@ import { entrySaid, guideLength, guideSaid, type Guide } from './learn/guide.ts'
 import { ENTRY_JOIN, EntryFlier, entryJoin } from './learn/entry.ts';
 import { clearGround, clearOfCreepers, LAND_MOBS, touchdownThreat, type CreeperTrack, type LandMob } from './landmobs.ts';
 import { plural } from '../../chat/style.ts';
-import { descentUses, ROCKET_RISE, ROCKET_USES, useShare, UsesCount, WEAR, wornLimitAt } from './wear.ts'; // useShare
+import { descentUses, groundRound, ROCKET_RISE, ROCKET_USES, useShare, UsesCount, WEAR, wornLimitAt } from './wear.ts'; // useShare
 
 /** `route`: the RouteTracker flies the last blocks onto a route landing (docs/dev/flight-routes.md "Route landings and takeoffs"). */
 /** `entry`: the entry's flier flies a recorded way in under a roof to its touchdown (docs/dev/flight-cave-learning.md "Flying in along a learned line"). */
@@ -1073,35 +1073,19 @@ export class FlightBrain {
    * blocks (every 4th column; the terrain query, live or cache, else the world model's tops), looked up every WORN_LOOK
    * ticks. `low` is what the way down is measured to (the uses it needs), `high` what the dive is pulled out over; a
    * column nobody knows stands UNKNOWN_SLACK over the highest known one for the pull, and where none is known at all the
-   * height the flight began at is the ground.
+   * height the flight began at is the ground. (Track FR8: wear.ts groundRound, the rule the trip's ask counts a stop's
+   * way down with.)
    */
   private groundRound(b: FlightBody): { low: number; high: number } {
     if (this.round && this.stats.ticks - this.round.at < WORN_LOOK) return this.round;
     const q = this.o.terrain;
     const sky = this.o.skyTop;
-    let low = Infinity;
-    let high = -Infinity;
-    let unknown = false;
-    const bx = Math.floor(b.pos.x);
-    const bz = Math.floor(b.pos.z);
-    for (let dx = -WEAR.reach; dx <= WEAR.reach; dx += 4) {
-      for (let dz = -WEAR.reach; dz <= WEAR.reach; dz += 4) {
-        const c = q ? q(bx + dx, bz + dz) : undefined;
-        const top = c ? (c.src === 'unknown' ? undefined : c.top) : sky?.(bx + dx, bz + dz);
-        if (top === undefined) unknown = true;
-        else {
-          low = Math.min(low, top + 1);
-          high = Math.max(high, top + 1);
-        }
-      }
-    }
-    if (!Number.isFinite(low)) {
-      const start = this.startY ?? b.pos.y;
-      low = Math.min(start, b.pos.y);
-      high = Math.min(start, b.pos.y);
-    }
-    if (unknown) high = Math.min(BUILD_TOP + 1, high + UNKNOWN_SLACK);
-    this.round = { at: this.stats.ticks, low, high };
+    const top = (x: number, z: number): number | undefined => {
+      const c = q ? q(x, z) : undefined;
+      return c ? (c.src === 'unknown' ? undefined : c.top) : sky?.(x, z);
+    };
+    const g = groundRound(top, b.pos.x, b.pos.z, Math.min(this.startY ?? b.pos.y, b.pos.y));
+    this.round = { at: this.stats.ticks, low: g.low, high: g.high };
     return this.round;
   }
 

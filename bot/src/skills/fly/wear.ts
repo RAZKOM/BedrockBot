@@ -22,7 +22,7 @@
 import { glideVelocity } from '../input/physics.ts';
 import { elytraMax } from './kit.ts';
 import { APPROACH_DISTANCE, APPROACH_HEIGHT, CLIMB_RUN, DEFAULT_CLEARANCE, DEFAULT_MARGIN, flightSeconds, GLIDE_RATIO, glideMargin } from './plan.ts';
-import { FLOOR_AHEAD } from './terrain.ts';
+import { BUILD_TOP, FLOOR_AHEAD, UNKNOWN_SLACK } from './terrain.ts';
 import { plural } from '../../chat/style.ts';
 
 export const WEAR = Object.freeze({
@@ -159,6 +159,54 @@ export function wornLimitAt(base: number, over: number, vel?: { x: number; y: nu
   return base + Math.max(0, descentUses(over, vel, relief, share) + WEAR.margin - WEAR.reserve);
 }
 
+/** The ground round a point as the worn limit reads it (groundRound): the feet height over the lowest and the highest column. */
+export interface GroundRound {
+  low: number;
+  high: number;
+}
+
+/**
+ * Track FR8 (the brain's rule, shared with the plan): the ground within WEAR.reach of column (`x`, `z`), every 4 blocks:
+ * the lowest and the highest feet height over a column's top (`top`: the column's highest solid, undefined when not
+ * known). An unknown column raises the highest by UNKNOWN_SLACK (unknown is not air; the way down from over it is
+ * counted with that relief); nothing known: both at `fallback`. The brain reads it in the air for the worn limit
+ * (brain.ts wornAt), the trip's ask for the ground round a stop or a goal (stopShape), so the two count the same way down.
+ */
+export function groundRound(top: (x: number, z: number) => number | undefined, x: number, z: number, fallback: number): GroundRound {
+  let low = Infinity;
+  let high = -Infinity;
+  let unknown = false;
+  const bx = Math.floor(x);
+  const bz = Math.floor(z);
+  for (let dx = -WEAR.reach; dx <= WEAR.reach; dx += 4) {
+    for (let dz = -WEAR.reach; dz <= WEAR.reach; dz += 4) {
+      const t = top(bx + dx, bz + dz);
+      if (t === undefined) unknown = true;
+      else {
+        low = Math.min(low, t + 1);
+        high = Math.max(high, t + 1);
+      }
+    }
+  }
+  if (!Number.isFinite(low)) {
+    low = fallback;
+    high = fallback;
+  }
+  if (unknown) high = Math.min(BUILD_TOP + 1, high + UNKNOWN_SLACK);
+  return { low, high };
+}
+
+/**
+ * Track FR8 (Realm round 12, F2): TripShape.over and TripShape.relief of a flight at the cruise `cruiseY` from feet
+ * `fromY` to a stop or a goal whose feet are at `goalTop` over the ground `g` round it (groundRound): the height over the
+ * lowest of the start, the goal and the ground round it, and that ground's relief: what the brain's worn limit reads as
+ * the flight comes in (brain.ts wornAt). Before, the ask counted the cruise over the lower of the start and the goal with
+ * no relief, so a way down the brain flies by the circle (the relief too great for the dive) was counted as a dive.
+ */
+export function stopShape(cruiseY: number, fromY: number, goalTop: number, g: GroundRound): { over: number; relief: number } {
+  return { over: Math.max(0, cruiseY - Math.min(fromY, goalTop, g.low)), relief: Math.max(0, g.high - g.low) };
+}
+
 export interface TripCover {
   ok: boolean;
   /** The uses the trip needs (about), the uses the elytra has and the limit it must keep. */
@@ -191,6 +239,12 @@ export interface TripShape {
    * there. Absent with `over` given: the cruise's height (about the most it can be).
    */
   arrive?: number;
+  /**
+   * Track FR8: how far the highest ground round the goal stands over the lowest (stopShape: groundRound's relief), where
+   * known: the flight's worn limit there is counted as the brain counts it (a relief too great for the dive is a way down
+   * by the circle, all of it). Absent: none (a dive), as before.
+   */
+  relief?: number;
 }
 
 /** the calibration: the hold begins this far from the goal (brain.ts cruise: APPROACH_DISTANCE + 60). */
@@ -232,11 +286,12 @@ export function cruiseOver(cruiseY: number, fromY: number, goalTop: number): num
 /**
  * the uses the flight keeps over its fixed worn limit at the cruise's height `over` the ground (wear.ts
  * wornLimitAt beyond `base`, with a rocket's rise and its burn: the brain's rule for a cruise rocket), at the elytra's
- * `share`. A trip the takeoff allows must not reach that limit before its landing.
+ * `share`. A trip the takeoff allows must not reach that limit before its landing. `relief` (Track FR8): the ground's
+ * relief round the goal (TripShape.relief): the brain's way down from there is the circle when it is too great for the dive.
  */
-export function cruiseKeep(over: number | undefined, share = 1): number {
+export function cruiseKeep(over: number | undefined, share = 1, relief = 0): number {
   if (!(over !== undefined && over > 0)) return 0;
-  return wornLimitAt(0, over + ROCKET_RISE, undefined, 0, share) + Math.ceil(ROCKET_USES * share);
+  return wornLimitAt(0, over + ROCKET_RISE, undefined, relief, share) + Math.ceil(ROCKET_USES * share);
 }
 
 /**
@@ -262,7 +317,7 @@ export function tripUses(distance: number, shape: TripShape = {}, unbreaking = 0
   if (shape.hold && arrive > 0) seconds = Math.max(seconds, fs + Math.max(0, spiral(arrive) - WEAR.spiralCredit) + WEAR.goAroundS + WEAR.holdKnown + climbExtra);
   else if (!shape.hold && over > 0 && d < WEAR.spiralRatio * over) seconds = Math.max(seconds, over / WEAR.climbRate / 20 + spiral(Math.max(arrive, over)) + WEAR.goAroundS);
   const share = useShare(unbreaking);
-  return Math.ceil(seconds * WEAR.perSecond * share) + WEAR.tripMargin + cruiseKeep(over, share);
+  return Math.ceil(seconds * WEAR.perSecond * share) + WEAR.tripMargin + cruiseKeep(over, share, shape.relief ?? 0);
 }
 
 /**
@@ -309,16 +364,38 @@ export function tripCover(left: number | undefined, limit: number, distance: num
  * part is under `least` (flyMin: not worth a flight). The flight to the stop is asked again with its landing and its
  * cruise known, as every flight is (the caller shortens it when that ask refuses), and the brain keeps the way down
  * covered in the air: a part is a whole flight of its own, never one cut short in the air.
+ *
+ * `keep` (Track FR8, Realm round 12 F2): the uses the flight's worn limit asks over `limit` as it comes in to the stop
+ * (cruiseKeep of the cruise over the ground round the stop, its relief: stopShape), kept out of what the part may spend.
+ * Without it a part planned on 102 uses with 30 kept flew in under a worn limit of 83 (the way down from 203 over the
+ * ground, by the circle) and landed 227 blocks short of its stop.
  */
-export function tripPart(left: number | undefined, limit: number, distance: number, unbreaking = 0, least = 0): number | undefined {
+export function tripPart(left: number | undefined, limit: number, distance: number, unbreaking = 0, least = 0, keep = 0): number | undefined {
   if (left === undefined || !(distance > 0)) return undefined;
-  const spend = left - limit;
+  const spend = left - limit - Math.max(0, keep);
   if (tripUses(distance, { hold: true }, unbreaking) <= spend) return undefined;
   let d = Math.min(Math.floor(distance) - 1, tripReach(spend, unbreaking));
   // (tripReach reads the formula backwards without its roundings: stepped to the last block the ask fits)
   while (d > 0 && tripUses(d, { hold: true }, unbreaking) > spend) d--;
   while (d + 1 < distance && tripUses(d + 1, { hold: true }, unbreaking) <= spend) d++;
   return d >= Math.max(1, least) ? d : undefined;
+}
+
+/**
+ * Track FR8 (Realm round 12, F4): a part of a trip is flown only when it is PART_LEAST blocks or more and saves
+ * PART_SAVE_S or more on walking it, its takeoff and its landing counted (`flyS`: the seconds of a flight of so many
+ * blocks with them, `walkS`: of the walk; skills/items/upkeep.ts flySeconds and walkSeconds). The walk's re-check flew
+ * hops of 183, 60, 60 and 94 blocks in 50 s, 8 to 11 of the elytra's uses each, one of them down where it began.
+ */
+export const PART_LEAST = 200;
+/** ... and saves this much on walking it (seconds: the upkeep's and the mend's margin, tasks/xp-plan.ts XP_TRIP_SAVE_S). */
+export const PART_SAVE_S = 30;
+
+/** Track FR8: the least part worth a flight (blocks): PART_LEAST, or more until the flight saves PART_SAVE_S on the walk. */
+export function partLeast(walkS: (blocks: number) => number, flyS: (blocks: number) => number, floor = PART_LEAST): number {
+  let d = Math.max(1, Math.ceil(floor));
+  for (let i = 0; i < 4000 && walkS(d) - flyS(d) < PART_SAVE_S; i++) d++;
+  return d;
 }
 
 /**

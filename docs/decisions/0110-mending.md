@@ -511,3 +511,16 @@ Measured: unit rf12.test.ts F2, W3, W4 (fail on the base source). Details in [..
 
 Measured: unit m15.test.ts F1, F5 (fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
 "A trip takes the body from the hold" and "The mend chore".
+
+## Addendum (2026-12-10): danger, the furnace's output, Lure's rate (Track FR8)
+
+1. **A typed `!fly home` may mend first**; the trips home the bot makes by itself never do (point of Track XP2), and no
+   trip mends first in danger: a fight on, a hostile within 16 blocks, or health under 10.
+2. **The bot's own furnace output is a trip's offer**: the input the smelting chore left, its `SMELT_XP`, ready or due,
+   priced with its wait. Before, a trip's mend weighed only the chore's sources (`mendOffers`): the chore's own smelt,
+   which pays 32 raw iron's 22 points at once on the take (+44 uses on the Realm), was no offer of a trip.
+3. **Fishing is priced at the measured rate**: Lure III a catch every 9 s (about 19 points a minute; measured 16 to 21
+   on bds-farm and the Realm), Lure I and II between it and the plain rod's 27 s.
+
+Measured: unit fr8.test.ts W10, W11 and skills/fly-fr8.test.ts W9 (fail on the base source). Details in
+[../dev/flight-kit.md](../dev/flight-kit.md) "Mending first" and [../dev/survival.md](../dev/survival.md).

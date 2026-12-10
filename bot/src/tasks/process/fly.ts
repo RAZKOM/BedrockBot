@@ -29,7 +29,7 @@ import type { TakeoffRoute } from '../../skills/fly/route/takeoff.ts';
 import { entrySaid, guideSaid } from '../../skills/fly/learn/guide.ts';
 import { cellPrice, LAND_MOBS, type LandMob } from '../../skills/fly/landmobs.ts';
 import { FLOOR_STOP, HIGH_CRUISE_Y, highCruiseWanted, UNKNOWN_SLACK } from '../../skills/fly/terrain.ts'; // FLOOR_STOP, UNKNOWN_SLACK
-import { ARRIVE_NEAR, arrivalOver, cruiseOver, tripCover, tripCoverLine, WEAR } from '../../skills/fly/wear.ts'; // cruiseOver, arrivalOver
+import { ARRIVE_NEAR, arrivalOver, groundRound, isTripCoverLine, stopShape, tripCover, tripCoverLine, WEAR } from '../../skills/fly/wear.ts'; // arrivalOver
 import type { SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type Process, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
@@ -276,11 +276,19 @@ export function walksOnAfter(reason: string | undefined): boolean {
  */
 // (Track FR2: and one that came down out of rockets: every trip goes on from there, crafting what it carries or walking
 // (commands-fly.ts afterFlight's outOfRockets, `!fly`'s own end); it left `job fly failed` while the trip went on)
+// (Track FR8, Realm round 12 F3: and one that came down on the worn landing, or whose elytra's ask with the elytra on the
+// back refused it (commands-fly.ts afterFlight: `landed (the elytra is worn) ...; walking the rest`): a part landed for
+// wear left `away: note job fly failed` while the trip walked on, and `goto: failed: elytra worn` after a `!stop` in that walk)
 export function flyResult(r: { ok: boolean; reason?: string }, leg: boolean, onward = false): JobResult {
   const j = skillResult(r);
   // (Track FR7: a part of a trip landed where it was going: a step its trip goes on after, no job's end)
   if (onward && r.ok) return { ...j, step: true, onward: true };
-  return leg && !r.ok && (walksOnAfter(r.reason) || r.reason === 'no_rockets') ? failed(`${j.why ?? 'failed'}; the trip ${r.reason === 'no_rockets' ? 'went' : 'walked'} on`, { step: true, onward: true }) : j;
+  return leg && !r.ok && (walksOnAfter(r.reason) || r.reason === 'no_rockets' || worn(r.reason)) ? failed(`${j.why ?? 'failed'}; the trip ${r.reason === 'no_rockets' ? 'went' : 'walked'} on`, { step: true, onward: true }) : j;
+}
+
+/** Track FR8 (F3): a flight's end for the elytra's wear the trip walks on after (afterFlight). */
+function worn(reason: string | undefined): boolean {
+  return reason === 'elytra_worn' || isTripCoverLine(reason);
 }
 
 export interface FlyOutcome {
@@ -614,7 +622,7 @@ export class FlyProcess extends BaseProcess {
     // the climb known: a trip the elytra does not cover is not started; the chestplate goes back on
     // (and the cruise's height over the ground: the flight's own worn limit there and the spiral from it)
     // (the calibration: and the height the flight reaches the goal at, which a hold spirals down from)
-    const shape = { climb: cruiseY - from.y, hold: this.target.hold === true, over: cruiseOver(cruiseY, from.y, this.target.top), arrive: plannedArrival(from, this.target, cruiseY, (x, z) => this.d.skyTop(x, z), s, this.distance) };
+    const shape = { climb: cruiseY - from.y, hold: this.target.hold === true, ...stopShape(cruiseY, from.y, this.target.top, groundRound((x, z) => this.d.skyTop(x, z), this.target.x, this.target.z, this.target.top)), arrive: plannedArrival(from, this.target, cruiseY, (x, z) => this.d.skyTop(x, z), s, this.distance) };
     const coverNow = () => {
       const worn = this.kit();
       return tripCover(worn.elytraLeft, elytraWornLimit(wear, worn), hdist(from, this.target), shape, worn.elytraUnbreaking ?? 0);

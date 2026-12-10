@@ -200,11 +200,14 @@ or held, so the bot takes care of it:
   the bot prices three ways: flying the part the elytra covers and walking the rest (docs/flight.md "How far an elytra
   flies"), mending the elytra just enough first and flying the whole way, and walking it all. It takes the fastest,
   and mends first only when that saves at least half a minute. It mends only at a source within 64 blocks of where it
-  stands (a furnace, raw metal in the home chests when home is that near, water to fish in with a rod it carries), and
+  stands (a furnace, what its own furnace has smelted or will have smelted by then, raw metal in the home chests when
+  home is that near, water to fish in with a rod it carries), and
   says the time before it starts: `mending the elytra first (about 4 min of fishing for 96 uses), then flying the 3000
-  blocks: about 6 min against 9 min flying 1147 and walking the rest`. `!stop` during the mend ends the whole trip. The
-  trip home after a respawn never mends first, nor does `!come`. A carried spare elytra that covers the trip goes on
-  instead.
+  blocks: about 6 min against 9 min flying 1147 and walking the rest`. `!stop` during the mend ends the whole trip. A
+  typed `!fly home` may mend first; the trips home the bot makes by itself (after a respawn, at dawn, after a fight)
+  never do, nor does `!come`, and no trip mends first in danger (a fight, a hostile within 16 blocks, health under 10).
+  A carried spare elytra that covers the trip goes on instead. A part is flown only when it is about 200 blocks or
+  more and saves half a minute on walking it.
 
 What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour; fishing with a plain rod about
 700, with Lure III about 1 900 (measured: by itself at home the bot took an elytra from 132 to 392 of its 432 uses in 8
