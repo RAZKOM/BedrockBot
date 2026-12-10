@@ -49,7 +49,7 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/reply.ts` | Track B5: the reply budget (`REPLY_LINES`, `LINE_BYTES`, `FULL_BYTES`), the summaries (`materialsSummary`, `stepsLine`, `cannotLine`, `fitEntries`: `+N more`), the full materials text (`materialsFullDense`), the pages (`pageLines`) |
 | `bot/src/tasks/process/build.ts` | `BuildProcess` (a user process) |
 | `bot/src/chat/commands-build.ts` | `!build`, `BuildController` (plan, materials, fetch, status, stop), registration |
-| `bot/src/config/settings.ts` | `buildScaffold` (on); Track B3: `buildColumnMax` (6), `buildBurst` (4), `buildResume` (on); Track B22: `buildScaffoldKeep` (map); Track B28: `buildWalkways` (off) |
+| `bot/src/config/settings.ts` | `buildScaffold` (on); Track B3: `buildColumnMax` (6), `buildBurst` (4), `buildResume` (on); Track B22: `buildScaffoldKeep` (map); Track B28: `buildWalkways` (off); Track B35: `buildRise` (0, off) |
 | `bot/src/skills/build/descent.ts`, `bot/test/unit/skills/build-b22.test.ts` | Track B22: the scaffold the build hides (`Keeper`, `keepRuleOf`), the way off a column (`landings`, `chooseLanding`, `waterDrop`), up on the build with no walk down (`stranded`, `comeDown`); Track B28: the drop's air keys (`airKey`) and its end |
 | `bot/src/skills/build/walkway.ts`, `bot/test/unit/skills/build-b28.test.ts`, `bot/test/e2e/build-walkway.test.ts` | Track B28: walkways, the build's own blocks at height as stands (`walkwayKind`, `walkwayFlood`, `walkPath`, `stepDown`, `stepUp`, the time model `WALKWAY_S`); the probe of the sneak's edge rule and the water drop on BDS |
 | `packs/truth/src/build.ts` | `truth:blocksdiff` (with states), `truth:blockstates` |
@@ -627,7 +627,9 @@ volume). One over 4096 cells (`SECTION_CELLS`), or one whose blocks do not fit i
   e2e castle this halved the scaffold blocks of the tall section (2 247 to 1 134 on the planner) and the walks (858 to
   573).
 - **The build's own blocks** are stands like the ground as soon as they are placed (a floor, a wall top within the
-  reach rules); a roof is built from columns beside it, never from its slopes (a stair's top is not a full block).
+  reach rules); a roof is built from columns beside it, never from its slopes (a stair's top is not a full block). Its
+  ladders are climbed and its doors passed by the plan's walks, and with `buildRise` the column the bot stands on rises
+  with the build ("Tall builds").
 - **Clear and replace use columns too:** a cell out of reach from the ground is dug (or replaced) from a column top,
   which comes down after.
 
@@ -3852,6 +3854,75 @@ house's speed was not measured again.
 - A plan made from outside a large closed part costs as much as one from inside, made twice (a section of 104 water
   cells: 3.5 s from outside, 0.4 s from inside, offline).
 
+## Tall builds (Track B35, decision [0171](decisions/0171-the-build-is-the-ground.md))
+
+A player builds a tower or a house of many storeys from inside it, going up with it. The planner's walks ("Order
+rules", "Reachability") stepped one block up or down over full and half tops only: a ladder (a box and no top) and a
+closed door were walls to them, though the navigator climbs the one and opens the other. A design whose storeys are
+joined by their own ladders had every stand of its upper floors cut off: its cells were placed from columns outside,
+and the floors' middles, out of every column's reach, were skipped `no stand in reach (no walk from where I stood gets
+to one)` with the cells resting on them. A keep whose door went in at its first layer was shut to the plan from then on.
+
+- **Ladders and vines are a way up and down** (sim.ts `climbBody`). A cell holding one of the navigator's climbers,
+  the head cell free or a climber too, neither cell one the build fills later, is a cell the body holds: the planner's
+  walks go up and down a column of them, onto one from a stand beside it (at its level, or from over its top) and off
+  one onto a stand beside (at its level, or one up: off the top rung onto the floor round a ladder's hole). A climber's
+  cell is never a stand, and a ladder is a way only once it is placed.
+- **Doors a hand opens are a way through** (sim.ts `doorWay`): a door that is not iron, or a fence gate, over a floor,
+  its upper half or air over it, is passed at its level. An iron door is a wall.
+- **Every walk of the builder's** knows both: the plan's stands (`reachableStands`), a stand's way out (`wayOut`: the
+  way out of a storey is down its ladder), the dug way out of a pocket (`digWayOut`: a ladder or a door is never dug)
+  and the runner's reach proof (`walkReach`, which climbed and passed doors already).
+- **A rising column** (`buildRise`, blocks, 0 = off, the default): the column the bot stands on may grow with the build
+  up to that height, at most 3 blocks a time as the next cells need, so a tall room is built from one column in it,
+  a block of scaffold a layer, instead of a column of its own for each stand. A new column is still at most
+  `buildColumnMax`, and the last resort's column ("Cells nothing reaches: the last tries") may be as high as the rise.
+  The rise is planned only with a water bucket carried (a job looks again at each section; a fetch round brings one
+  while the setting is on), and the bucket goes back into the hotbar each time the column grows past 3, for the fall
+  guard's clutch. Every column rule of "Height" stays: up and down its own column, never walked to or from, dug down at
+  the end. It ships off: a knock off a column 40 up kills without the clutch, and it has not been tried on real terrain.
+
+### Measured (Track B35, offline)
+
+The job's plans on a flat world whose blocks have the game's own shapes (a stair's two boxes, a slab's half, a
+ladder's panel), each section planned from where the last left the bot and walked into as the job does, its steps
+applied and every walk checked against the world as it then is (bot/test/unit/skills/build-b35-measure.ts); the time
+from the rates the Realm measured. `buildColumnMax` 6.
+
+| build | before | after |
+| --- | --- | --- |
+| pagoda keep, 13 x 25 x 13, 1 448 cells, storeys joined by ladders | 1 289 placed, 159 skipped; 228 columns of 2 124 blocks; 323 walks; about 68 min | 1 448 placed; 1 column of 1 block; 163 walks; about 10 min |
+| room 6 x 6 x 50, 998 cells | 458 placed, 540 skipped; 117 columns of 1 334 blocks; about 38 min | the same with `buildRise` 0; with `buildRise` 64: 998 placed, 1 column of 47 blocks, 9 walks, about 4 min |
+| large_house preset, 576 cells | 576 placed; 2 columns of 6 blocks; 77 walks; about 5 min | the same |
+| B33's castle, 44 x 19 x 44, 3 617 cells (no stair or ladder to its upper floors) | 3 545 placed, 72 skipped; 524 columns of 4 196 blocks; 799 walks; about 144 min | 3 581 placed, 36 skipped; 516 columns of 4 156 blocks; 812 walks; about 144 min |
+
+The castle's keep was shut by its door at its first layer: its first upper floor's middle is now placed from columns
+inside it. Its second upper floor sits over a storey with no way up, and its middle is still out of reach.
+
+### Measured (Track B35, bds-build)
+
+The same builds by the bot on the flat peaceful test world (bot/test/e2e/build-tall.test.ts), the code before the
+track and after it; "missing" is what the world lacks at the end, read cell by cell. The room from the inventory (with
+`buildRise` 64 after, a water bucket carried), the pagoda fetched from home chests, the house after its dig out.
+
+| build | before | after |
+| --- | --- | --- |
+| room 6 x 6 x 50, 998 cells | 457 placed, 541 missing; 1 318 scaffold blocks, 116 climbs; 2 227 s (pillar 2 028 s) | 998 placed, 0 missing; 47 scaffold blocks, 1 column; 127 s (pillar 73 s) |
+| pagoda keep, 1 448 cells | stuck in a corner its walks could not leave: 1 155 placed, 194 skipped, 297 missing; 1 178 scaffold blocks, 150 climbs, 319 walks; 2 875 s (pillar 1 810 s) | 1 448 placed, 0 missing; 1 scaffold block, 1 climb, 273 walks; 639 s (place 280 s, walk 233 s) |
+| large_house preset, 576 cells | 576 placed; 6 scaffold blocks, 2 climbs, 122 walks; 363 s | 576 placed; 6 scaffold blocks, 2 climbs, 117 walks; 348 s |
+
+Every scaffold block was dug at the end, and no run died. The pagoda's walks went down its ladder holes 6 times after
+(5 blocks at most, no health lost); before, one fall of 4 cost 1 health.
+
+### Still missing (Track B35)
+
+- None of this has run on the Realm; `buildRise` waits for a check there.
+- A build with no way up of its own (no stair, no ladder) and no rise still skips what the last resort's column does
+  not reach; the planner builds no stair tower or walkway ring of its own.
+- A wall top 1 wide beside a deep drop is a stand only as a walkway (decision 0169, `buildWalkways`), which a plan uses
+  only once the bot is up on the build.
+- Scaffolding blocks (the bamboo block) are not climbed by the plan's walks.
+
 ## Instant builds
 
 Track B33, decision [0157](decisions/0157-operator-mode.md) addendum "instant builds". On a world where the bot is op'd, `!build design <name> instant`, `!build preset <name> [x y z] [rotation] instant`
@@ -4589,6 +4660,13 @@ structure folder; the area is cleared and drops removed at the end.
   windows and a doorway, 48 oak stairs on top) from the inventory, timed; it imports only the structure reader and
   writer from the builder, so it runs on the code before Track B3 too (`BUILD_HALL_LABEL`, the line to
   `.work/b3/hall-<stamp>.txt`). `build-rate` (`BUILD_RATE=1`): the server's place rate (see "Speed").
+- `build-tall` (Track B35, `BUILD_TALL=1`; `BUILD_TALL_ONLY=room|pagoda|house`, `BUILD_TALL_LABEL`, `BUILD_TALL_OUT=<file>`,
+  `BUILD_TALL_RISE` (64), `BUILD_TALL_ROOM_H` (50)): a room of cobblestone 6 x 6 x 50, the pagoda keep fixture with its
+  site work and `fetch` from home chests, the large_house preset; each case's line has the end line, the seconds, the
+  cells placed and skipped, the scaffold blocks placed, dug and left, the climbs, the walks, the falls and the health
+  lost, the deaths and the cells that differ. It imports nothing Track B35 adds, so it runs on the code before it too
+  ("Tall builds"). The unit side is `build-b35` (the planner's walks, the pagoda, a keep shut by its door, the rising
+  column; `B35_PRINT=<file>` appends each measure's line).
 - `build-boxes` (Track B4, `BUILD_BOXES=1`, about half an hour; not in the gate): a fort of 2 348 blocks in 41 x 14 x 33
   from the large-build generator (`castle.ts`: a curtain wall 2 thick and 5 high, a house of planks 18 x 12 with log
   corners, glass windows and a stair roof with a slab ridge, a staircase of stone stairs), written as a Sponge `.schem`,

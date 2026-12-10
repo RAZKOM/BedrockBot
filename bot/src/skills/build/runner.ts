@@ -294,6 +294,8 @@ export interface RunnerStats {
    */
   waited?: number;
   climbs?: number;
+  /** Track B35: scaffold columns climbed from the ground (a column grown on from its top is the same climb). */
+  columns?: number;
   /** Track B27: columns not climbed because every cell on them waited (columnIdle). */
   idleColumns?: number;
   /** Track B27: walks to a place stand that only a long way reached, climbed to with scaffold blocks instead (standWalk). */
@@ -3649,6 +3651,11 @@ export class BuildRunner implements BuildWork {
       const kind = this.columnKind(height);
       const rt = kind === undefined ? undefined : this.toolRestock(kind);
       if (rt) return rt;
+      this.stats.columns = (this.stats.columns ?? 0) + 1; // Track B35: a climb from the ground
+    } else if (height > STEP_DROP) {
+      // Track B35 (decision 0171): a column that grows on (the rising column) keeps the water bucket in the hotbar too
+      await this.d.bucketUp?.();
+      if (epoch !== this.epoch) return 'interrupted';
     }
     for (let guard = 0; guard < height + 4; guard++) {
       const g = this.feet();

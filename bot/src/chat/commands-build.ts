@@ -250,6 +250,8 @@ export interface BuildHost {
   comeDown?: JobDeps['comeDown'];
   /** Track B28 (decision 0169): JobDeps.walkways (the buildWalkways setting). */
   walkways?(): boolean;
+  /** Track B35 (decision 0171): the buildRise setting (0: off). */
+  rise?(): number;
   /** Track B1: a block's collision boxes by name and states (the world registry), for the planner's stands. */
   shapeOf?: (name: string, states: Readonly<Record<string, unknown>> | undefined) => readonly (readonly number[])[] | undefined;
   processes: Pick<ProcessManager, 'add' | 'stop' | 'find' | 'userProcesses'>;
@@ -1022,7 +1024,7 @@ export class BuildController {
     const spec = billed ?? (this.jobRun?.job.plan ?? (this.proc && !this.proc.done ? this.proc.runner.plan : this.last))?.spec;
     if (!spec || spec.kind === 'clear' || spec.kind === 'replace' || !this.h.scaffold()) return false;
     const mode = this.h.keepMode?.() ?? 'off';
-    return mode === 'on' || (mode === 'map' && spec.map === true) || (this.h.walkways?.() ?? false);
+    return mode === 'on' || (mode === 'map' && spec.map === true) || (this.h.walkways?.() ?? false) || (this.h.rise?.() ?? 0) > 0; // (Track B35: the rising column)
   }
 
   /** Track B9: the shulker box kinds the build places, running or stopped (the room chore never fills one). */
@@ -1271,10 +1273,12 @@ export class BuildController {
   }
 
   /** Track B3: the options every plan is made with. */
-  private planOptions(): Omit<PlanOptions, 'start'> {
+  private planOptions(job = false): Omit<PlanOptions, 'start'> {
     // (Track B28, decision 0169: a build not run as a job walks walkways too, with the setting on)
     const walkways = this.h.walkways?.() ? { walkways: { water: this.h.waterReady?.() ?? false } } : {};
-    return { scaffold: this.h.scaffold(), shapeOf: this.h.shapeOf, maxColumn: this.h.columnMax?.() ?? 6, safeEdge: SAFE_EDGE, ...walkways };
+    // (Track B35, decision 0171: the rising column with the setting on and a water bucket carried; a job checks the bucket at each section)
+    const rise = this.h.rise?.() ?? 0;
+    return { scaffold: this.h.scaffold(), shapeOf: this.h.shapeOf, maxColumn: this.h.columnMax?.() ?? 6, safeEdge: SAFE_EDGE, ...walkways, ...(rise > 0 && (job || (this.h.waterReady?.() ?? false)) ? { rise } : {}) };
   }
 
   private stackOf(item: string): number {
@@ -3528,7 +3532,7 @@ export class BuildController {
       position: () => this.h.position(),
       plan: (spec, o) => (this.h.planSection ? this.h.planSection(spec, o) : planBuildAsync(this.h.world, spec, o)),
       runner: (plan, hooks) => this.h.runner(plan, hooks),
-      options: this.planOptions(),
+      options: this.planOptions(true),
       ...(ctx.fetch ? { canFetch: (items: readonly string[]) => (this.jobRun?.job.rounds ?? 0) < MAX_ROUNDS && (!items.includes(SCAFFOLD_PICK) || this.toolGettable()) } : {}),
       have: (item) => usable(this.h.inventory, item, r()) + (this.h.boxed?.(item) ?? 0),
       ...(ctx.fetch && this.h.takeHome && this.h.homeLoose ? { homeLoose: () => this.homeLooseNow() } : {}), // Track B21: rounds take ahead
@@ -4607,6 +4611,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     keepMode: () => d.settings.get('buildScaffoldKeep') as 'map' | 'on' | 'off',
     waterReady,
     walkways: () => d.settings.get('buildWalkways') === true, // Track B28 (decision 0169)
+    rise: () => Number(d.settings.get('buildRise')), // Track B35 (decision 0171)
     comeDown: (o) =>
       comeDown(
         {

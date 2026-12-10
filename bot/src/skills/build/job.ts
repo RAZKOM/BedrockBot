@@ -348,7 +348,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'columns', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -2553,7 +2553,9 @@ export class BuildJob implements BuildWork {
       const noBases = this.noBases.size ? { noBases: new Set(this.noBases) } : {};
       // Track B28 (decision 0169): walkways (the setting), with the bucket carried or not
       const walkways = this.d.walkways?.() ? { walkways: { water: this.d.waterReady?.() ?? false } } : {};
-      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases, ...walkways });
+      // Track B35 (decision 0171): the rising column (buildRise) only with a water bucket carried now
+      const rise = this.d.options.rise !== undefined && !(this.d.waterReady?.() ?? false) ? { rise: undefined } : {};
+      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases, ...walkways, ...rise });
       // Track B20 (decision 0149): cells no walk of the plan reaches from here: walked to by the navigator, planned again
       const epoch = this.epoch;
       const plan = s.cleanup ? await planAt(start) : await this.walkIn(await planAt(start), planAt);
