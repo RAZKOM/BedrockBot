@@ -223,3 +223,15 @@ blocks, the one the bot stands at too; no landing within `THROW_STAND_R`, 2.5 bl
 lands clear of them all): on the Realm an unload threw into the chest aisle and the home chore, reading the next
 chest 42 s later, carried the throw again. Measured: unit rf11.test.ts W2 (fails on the base source: the throw went
 along the aisle). Not measured: a throw during a job on a real world.
+
+## Addendum (2026-12-09): off the ways the home chores walk, remembered while they lie (Track RF12)
+
+The stand cells beside the containers were not enough: with two rows of chests 8 blocks apart, the unload's throw
+from beside the second row landed in the aisle 2.8 blocks from every stand cell, and the chest reading that crossed
+from row to row 6 minutes later carried the pile again (the walks no longer knew it: own throws were remembered 5
+minutes, and the pile had not aged while the bot was 100 blocks off). Decided: a home throw keeps off the straight ways
+between the stand cells, home and the places the chores use there (a bed, a furnace, a table, an anvil) no more than 12
+blocks apart, and the cells within 2.5 of them (`walkCells`); when no free direction lands off them, the bot first walks
+to the nearest cell within 12 from which one does (`clearThrowSpots`, never digging or placing), else throws where it
+stands as before. Own throws are remembered 30 minutes (`THROWN_REMEMBER_MS`), each while its actor lies. Measured: unit
+rf12.test.ts F3 (fails on the base source). Details in [../dev/inventory.md](../dev/inventory.md) "A drop stays dropped".

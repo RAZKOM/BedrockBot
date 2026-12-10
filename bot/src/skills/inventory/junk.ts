@@ -213,16 +213,20 @@ export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 
  * keeps (carried, not one of `spares`, no enchantment; the most uses left) and the spare plain bows (`spares`: the slots
  * of the bow picks), the most uses left first, while the kept one is worn. A join loses every enchantment, so an
  * enchanted bow is never one (it is kept: an anvil may join it later). Each pair leaves the joined bow in `keep`; the
- * spares not listed are thrown as before. Pure.
+ * spares not listed are thrown as before. Track RF12 (Realm round 11, F4): with no plain bow kept (a bow in the home chests
+ * makes every carried one a spare) the spares join with each other all the same, into the least worn of them: two worn
+ * plain bows were thrown whole. Pure.
  */
 export function bowJoins(items: readonly JunkItem[], spares: readonly number[]): { keep: number; spare: number }[] {
   const plain = (i: JunkItem): boolean => bare(i.name) === 'bow' && i.count === 1 && !neverSpare(i) && i.slot >= 0 && i.slot < 36;
   const spare = new Set(spares);
-  const kept = items.filter((i) => plain(i) && !spare.has(i.slot)).sort((a, b) => (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot)[0];
+  const byWear = (a: JunkItem, b: JunkItem): number => (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot;
+  const spareBows = items.filter((i) => plain(i) && spare.has(i.slot)).sort(byWear);
+  const kept = items.filter((i) => plain(i) && !spare.has(i.slot)).sort(byWear)[0] ?? spareBows.shift();
   if (!kept) return [];
   let damage = kept.damage ?? 0;
   const out: { keep: number; spare: number }[] = [];
-  for (const s of items.filter((i) => plain(i) && spare.has(i.slot)).sort((a, b) => (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot)) {
+  for (const s of spareBows) {
     if (damage <= 0) break;
     out.push({ keep: kept.slot, spare: s.slot });
     damage = combinedDamage('bow', damage, s.damage ?? 0);

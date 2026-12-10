@@ -379,6 +379,11 @@ export class FoodProcess extends BaseProcess {
   }
 }
 
+/** Track RF12 (W7): a reason without its numbers (`no hunt # blocks from home (within # only)`): its state. */
+export function whyKind(why: string): string {
+  return why.replace(/\d+(\.\d+)?/g, '#');
+}
+
 /** The automatic food chore (auto, PRIORITY.chore). Registered once; never done. */
 export class FoodChore extends BaseProcess {
   readonly kind = 'auto' as const;
@@ -446,7 +451,8 @@ export class FoodChore extends BaseProcess {
     // by day with time to come back, and near home (skills/food/stock.ts)
     const refused = huntRefusal({ time: this.d.timeOfDay?.(), home: this.d.home?.(), at: center });
     if (refused) {
-      if (refused !== this.lastWhy) this.d.log?.info(`food chore: ${c.points} food points carried (< ${c.min}), ${refused}`);
+      // Track RF12 (W7): once a state, not once a number (the distance from home changed every second away from home)
+      if (whyKind(refused) !== whyKind(this.lastWhy)) this.d.log?.info(`food chore: ${c.points} food points carried (< ${c.min}), ${refused}`);
       this.lastWhy = refused;
       return false;
     }

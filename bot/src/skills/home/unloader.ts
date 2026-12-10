@@ -321,6 +321,9 @@ export function cropReserve(slots: readonly { name: string; count: number }[], f
 // which judges mob gear by them
 export { UNUSED_GEAR } from '../inventory/junk.ts';
 
+/** Track RF12 (W12): the Lure enchantment's id (the rod the unload keeps). */
+const ENCH_LURE = 24;
+
 /** Items with durability or armour: kept by `!unload` only when `gearKept` keeps their slot. */
 export function isGear(name: string): boolean {
   const n = name.startsWith('minecraft:') ? name.slice(10) : name;
@@ -334,7 +337,7 @@ export function isGear(name: string): boolean {
  * sword stayed with a bot in full netherite). Decision 0166: a piece that is never spare stays too: one with Mending (it
  * is mended while carried) and the `keep` slots (a tool kept for mending, what a running build carries for itself).
  */
-export function gearKept(slots: readonly { slot: number; name: string; count: number; enchants?: readonly { id: number }[] | undefined }[], worn: readonly string[] = [], keep?: ReadonlySet<number>): Set<number> {
+export function gearKept(slots: readonly { slot: number; name: string; count: number; damage?: number | undefined; enchants?: readonly { id: number; lvl?: number }[] | undefined }[], worn: readonly string[] = [], keep?: ReadonlySet<number>): Set<number> {
   const best = new Map<string, number>();
   const strip = (x: string) => (x.startsWith('minecraft:') ? x.slice(10) : x);
   for (const name of [...worn, ...slots.filter((s) => s.count > 0).map((s) => s.name)].map(strip)) {
@@ -348,6 +351,12 @@ export function gearKept(slots: readonly { slot: number; name: string; count: nu
     if (s.count > 0 && c !== undefined && gearRank(n) >= best.get(c)!) out.add(s.slot);
     else if (s.count > 0 && (keep?.has(s.slot) || s.enchants?.some((e) => e.id === ENCH_MENDING))) out.add(s.slot);
   }
+  // Track RF12 (W12): the best fishing rod carried stays (the mend chore fishes with it): the most Lure, then Mending, then
+  // the most uses left. On the live world the unload stored the Lure III rod and kept a fished plain one with Mending
+  const rods = slots.filter((s) => s.count > 0 && strip(s.name) === 'fishing_rod');
+  const lvl = (s: (typeof slots)[number], id: number): number => s.enchants?.find((e) => e.id === id)?.lvl ?? (s.enchants?.some((e) => e.id === id) ? 1 : 0);
+  const rod = [...rods].sort((a, b) => lvl(b, ENCH_LURE) - lvl(a, ENCH_LURE) || lvl(b, ENCH_MENDING) - lvl(a, ENCH_MENDING) || (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot)[0];
+  if (rod) out.add(rod.slot);
   return out;
 }
 

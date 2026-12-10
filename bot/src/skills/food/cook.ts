@@ -251,9 +251,14 @@ export interface CookOptions {
   at?: Vec3;
   /** a furnace tried first when it is one (the one the job set down), with no other effect. */
   prefer?: Vec3;
+  /**
+   * Track RF12 (Realm round 11, W3): put the fuel and the input in and go (reason `left`, `readyTicks`): the furnace
+   * smelts by itself and the output is taken later (`at`). The mend chore stood 53 s by a 320 s smelt and was pre-empted.
+   */
+  leave?: boolean;
 }
 
-export type CookReason = 'done' | 'nothing_to_cook' | 'no_furnace' | 'no_furnace_near' | 'no_fuel' | 'unreachable' | 'open_failed' | 'furnace_busy' | 'request_failed' | 'timeout' | 'interrupted' | 'not_ready';
+export type CookReason = 'done' | 'left' | 'nothing_to_cook' | 'no_furnace' | 'no_furnace_near' | 'no_fuel' | 'unreachable' | 'open_failed' | 'furnace_busy' | 'request_failed' | 'timeout' | 'interrupted' | 'not_ready';
 
 export interface CookResult {
   ok: boolean;
@@ -266,6 +271,8 @@ export interface CookResult {
   fuel: Record<string, number>;
   /** items put into the input slot by this run (a limit across a pause counts them). */
   put?: number;
+  /** Track RF12 (W3): `left`: ticks until what is in the input slot is smelted. */
+  readyTicks?: number;
   ticks: number;
 }
 
@@ -333,7 +340,7 @@ export class Cooker {
     const done = (reason: CookReason): CookResult => {
       this.phase = 'idle';
       res.reason = reason;
-      res.ok = reason === 'done';
+      res.ok = reason === 'done' || reason === 'left';
       res.ticks = this.tick() - t0;
       res.put = this.put;
       return res;
@@ -446,6 +453,11 @@ export class Cooker {
     if (!input) return 'done';
     // wait until the input is used up (or the fuel ran out), taking the output as it grows
     const per = cookTicksOf(w.block);
+    // Track RF12 (W3): or go now and come back for the output
+    if (o.leave) {
+      res.readyTicks = input.count * per;
+      return 'left';
+    }
     let deadline = this.tick() + input.count * per + (o.slackTicks ?? 200);
     let lastCount = input.count;
     let lastChange = this.tick();

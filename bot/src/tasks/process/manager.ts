@@ -25,6 +25,7 @@ import { currentScope, inScope, type CommandScope } from '../../chat/scope.ts'; 
 import { errorResult, noteStop, stopWhyOf, stopped as stoppedResult, type JobResult } from './result.ts'; // decision 0150: how a job ended
 import { Watchdog, WorkWatch, type BodySignal, type Progress, type WatchRecord, type WorkAlert, type WorkView } from './watchdog.ts'; // decision 0152: the watchdog; the work clock
 import type { Vec3 } from '../../world/types.ts';
+import { plural } from '../../chat/style.ts';
 
 export const PRIORITY = {
   flee: 100,
@@ -44,6 +45,14 @@ export const PRIORITY = {
  * 162 blocks back home after a teleport.
  */
 export const STOP_QUIET_MS = 5 * 60_000;
+
+/**
+ * Track RF12 (Realm round 11, F6): a chore that lost the body mid-way (a command, a trip, a fight) and would take it back
+ * this far (blocks) from where it lost it is dropped instead (its episode forgotten: it judges again from where the body
+ * is). On the live world `!fly 880 80 -85` paused the food chore at home; at the goal the chore went on, found nothing
+ * and flew the bot 697 blocks home: the owner's goal wins until the next command or the usual idle return.
+ */
+export const CHORE_DROP_R = 32;
 
 export type ProcessKind = 'user' | 'auto';
 /** `stalled`: the watchdog (watchdog.ts); `brake`: the brake (tasks/brake.ts). Both fail the job. */
@@ -111,6 +120,8 @@ interface Entry {
   seq: number;
   /** the command that added a user process (its lines are that command's); auto processes belong to none. */
   scope: CommandScope | undefined;
+  /** Track RF12: a chore that lost the body mid-way: where the body stood then (CHORE_DROP_R). */
+  pausedAt?: Vec3 | undefined;
 }
 
 export interface StackEntry {
@@ -169,6 +180,8 @@ export class ProcessManager {
   /** Track RF11: the trips that own the body now (own), each with what it is for. */
   private readonly trips = new Map<object, string>();
   private readonly now: () => number;
+  /** The watchdog's body signal (Track RF12: where the body stands, for CHORE_DROP_R). */
+  private readonly body: (() => BodySignal | undefined) | undefined;
 
   constructor(opts: ProcessManagerOptions = {}) {
     this.now = opts.now ?? (() => Date.now());
@@ -178,6 +191,7 @@ export class ProcessManager {
     this.metrics = opts.metrics;
     this.watchdog = opts.stallMs ? new Watchdog({ stallMs: opts.stallMs, ...(opts.body ? { body: opts.body } : {}), ...(opts.now ? { now: opts.now } : {}), log: this.log }) : undefined;
     this.onStall = opts.onStall;
+    this.body = opts.body;
     this.unsub = opts.onTick?.(() => {
       this.tick();
     });
@@ -568,7 +582,22 @@ export class ProcessManager {
     if (!c) return;
     this.current = undefined;
     c.state = 'paused';
+    this.markPaused(c);
     this.call(c, 'pause');
+  }
+
+  /** Track RF12: a chore that loses the body mid-way remembers where the body stood (CHORE_DROP_R). */
+  private markPaused(e: Entry): void {
+    if (isChore(e.p)) e.pausedAt = this.position();
+  }
+
+  private position(): Vec3 | undefined {
+    try {
+      const p = this.body?.()?.pos;
+      return p ? { x: p.x, y: p.y, z: p.z } : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private call(e: Entry, fn: 'start' | 'resume' | 'pause' | 'release'): void {
@@ -615,7 +644,10 @@ export class ProcessManager {
       } catch (err) {
         this.log.warn(`process ${e.p.name}: wants() failed: ${err instanceof Error ? err.message : String(err)}`);
       }
-      if (!w) continue;
+      if (!w) {
+        e.pausedAt = undefined; // (Track RF12: its episode is over: nothing to go back to)
+        continue;
+      }
       wanting.add(e);
       const r = this.rank(e);
       if (r > bestRank) {
@@ -629,15 +661,36 @@ export class ProcessManager {
     }
     const cur = this.current;
     if (best === cur) return;
+    // Track RF12 (F6): a chore that lost the body mid-way and would take it back far from there is dropped, not resumed
+    if (best && best !== cur && best.pausedAt && isChore(best.p)) {
+      const at = best.pausedAt;
+      const me = this.position();
+      const far = me ? Math.hypot(me.x - at.x, me.z - at.z) : 0;
+      if (far > CHORE_DROP_R) {
+        best.pausedAt = undefined;
+        best.state = 'idle';
+        this.log.info(`process: ${best.p.name} dropped: the body is ${plural(Math.round(far), 'block')} from where it stopped (over ${CHORE_DROP_R}); it judges again from here`);
+        try {
+          inScope(best.scope, () => best.p.stop('dropped'));
+        } catch (err) {
+          this.log.warn(`process ${best.p.name}: stop failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        this.again = true;
+        return;
+      }
+    }
+    if (best) best.pausedAt = undefined;
     const from = cur?.p.name;
     if (cur) {
       this.current = undefined;
       if (this.entries.includes(cur)) {
         if (wanting.has(cur) || (cur.p.kind === 'user' && this.held)) {
           cur.state = 'paused';
+          this.markPaused(cur);
           this.call(cur, 'pause');
         } else {
           cur.state = 'idle';
+          if (this.choreHeld(cur.p)) this.markPaused(cur); // (Track RF12: held by a trip or the brake mid-way)
           this.call(cur, 'release');
         }
       }
@@ -655,6 +708,11 @@ export class ProcessManager {
     }
     for (const fn of [...this.listeners]) fn({ kind: 'control', from, to: this.current?.p.name });
   }
+}
+
+/** Track RF12: a chore (auto, ranked from the chores up to under the commands, never the walk home). */
+function isChore(p: Process): boolean {
+  return p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
 }
 
 /**

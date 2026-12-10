@@ -80,6 +80,8 @@ export function smeltLine(r: SmeltJobResult): string {
   // Track RF9 (W8): an empty furnace opened for its output held nothing (it read `smelted nothing ... (0 s)`)
   if (r.take && c.ok && !out.length) return `the ${(c.block ?? 'furnace').replace(/^lit_/, '')}${c.furnace ? ` at ${fmt(c.furnace)}` : ''} held nothing to take`;
   if (r.take && c.ok && out.length) return `took ${out.join(', ')} out of the ${(c.block ?? 'furnace').replace(/^lit_/, '')}${c.furnace ? ` at ${fmt(c.furnace)}` : ''} (already smelted; nothing put in)${placed}`;
+  // Track RF12 (W3): filled and gone from (the mend chore's smelt): the output is taken later
+  if (c.reason === 'left') return `put ${c.put ?? 0}${where}${fuel.length ? ` with ${fuel.join(', ')}` : ''}: it smelts by itself, ready in ${Math.round((c.readyTicks ?? 0) / 20)} s${out.length ? ` (took ${out.join(', ')} out first)` : ''}${placed}`;
   if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${placed}`;
   const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? 'nothing to smelt' : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason.replace(/_/g, ' ');
   return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${placed}`;
@@ -112,7 +114,12 @@ export interface SmeltControl {
    * a smelt (or with `at` and limit 0 a collect) run inside the caller's own process, with no process of its own:
    * the mend chore (an auto process) would be pre-empted by a user process it started and stop it.
    */
-  inline(o: { names?: readonly string[]; n?: number; at?: Vec3 }, cancelled: () => boolean): Promise<SmeltJobResult>;
+  inline(o: { names?: readonly string[]; n?: number; at?: Vec3; leave?: boolean }, cancelled: () => boolean): Promise<SmeltJobResult>;
+  /**
+   * Track RF12 (W3): ms until the furnace at `at` that an inline smelt with `leave` filled has smelted it all (0: ready;
+   * undefined: no such furnace known).
+   */
+  readyIn?(at: Vec3): number | undefined;
 }
 
 const controls = new WeakMap<object, SmeltControl>();
@@ -201,6 +208,9 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     });
   /** the last smelt process (an interrupted one left its input in a furnace). */
   let lastSmelt: SmeltProcess | undefined;
+  /** Track RF12 (W3): the furnace an inline smelt with `leave` filled and went from, and when its output is all smelted (ms). */
+  let leftIn: { at: Vec3; readyAt: number } | undefined;
+  const same = (a: Vec3, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
   const control: SmeltControl = {
     furnaces,
     start: (kind, names, n) => {
@@ -209,17 +219,23 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       if (kind === 'smelt') lastSmelt = p;
       return p;
     },
-    held: () => (lastSmelt && !lastSmelt.job.over ? lastSmelt.job.heldAt : undefined),
+    held: () => (lastSmelt && !lastSmelt.job.over ? lastSmelt.job.heldAt : undefined) ?? leftIn?.at,
+    readyIn: (at) => (leftIn && same(leftIn.at, at) ? Math.max(0, leftIn.readyAt - Date.now()) : undefined),
     collect: (at) => {
+      if (leftIn && same(leftIn.at, at)) leftIn = undefined; // (Track RF12: its output is taken now)
       // limit 0: nothing more goes in (the job plans the next smelt itself); what is in it is waited out and taken
       const p = processes.add(new SmeltProcess(deps(0), new SmeltJob({ kind: 'smelt', inputs: inputsFor(undefined), at, limit: 0 })));
       lastSmelt = p;
       return p;
     },
     inline: async (o, cancelled) => {
-      const job = new SmeltJob({ kind: 'smelt', inputs: inputsFor(o.at ? undefined : o.names), ...(o.at ? { at: o.at, limit: 0 } : o.n !== undefined ? { limit: o.n } : {}) });
+      const job = new SmeltJob({ kind: 'smelt', inputs: inputsFor(o.at ? undefined : o.names), ...(o.at ? { at: o.at, limit: 0 } : o.n !== undefined ? { limit: o.n } : {}), ...(o.leave && !o.at ? { leave: true } : {}) });
       await job.run(deps(0), cancelled);
-      return job.result();
+      const r = job.result();
+      // Track RF12 (W3): a furnace filled and gone from is the bot's own output (held); a collect there takes it
+      if (r.reason === 'left' && r.cook?.furnace) leftIn = { at: { ...r.cook.furnace }, readyAt: Date.now() + (r.cook.readyTicks ?? 0) * 50 };
+      else if (o.at && leftIn && same(leftIn.at, o.at) && !cancelled()) leftIn = undefined;
+      return r;
     },
   };
   controls.set(d.task, control);

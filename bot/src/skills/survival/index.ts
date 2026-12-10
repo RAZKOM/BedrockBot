@@ -301,7 +301,7 @@ export class SurvivalKit {
           if (pickupLevel(own, deps.skills.status?.().running === 'collect', this.jobNow?.()) === 'debug') this.log.debug(line);
           else this.log.info(line);
         }
-        t.taken(e.runtimeId, mine); // a throw picked back up
+        t.taken(e.runtimeId, mine, e.item); // a throw picked back up (Track RF12, W10: or another item, counted apart)
       });
       if (offTake) this.unsubs.push(offTake);
     }

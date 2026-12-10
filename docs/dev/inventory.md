@@ -270,6 +270,22 @@ thrown away. So:
   rules above choose. The home throws and the room chore's drop name the home's containers. On the Realm an unload
   threw 9 rotten flesh into the chest aisle (the chests near the feet were not judged) and the home chore, reading
   the chest beside it 42 s later, stood there and carried them again.
+- **Not onto the ways the home chores walk** (Track RF12, `walkCells`): the straight ways between every two of the
+  stand cells, home and the places the home chores use (a bed, a furnace, a smoker, a table, an anvil; `HOME_STATION`,
+  within 16 of home: `ThrowAwayDeps.walksTo`) no more than 12 blocks apart (`HOME_WALK_SPAN`), on the feet's floor
+  (within 3), and every cell within 2.5 blocks of one, are kept clear too. When no free direction from where the bot
+  stands lands off them (`clearThrow`), it first walks to the nearest cell within 12 blocks from which one does
+  (`clearThrowSpots`, at most 3 tried, never digging or placing; none reached: it throws where it stands, as before),
+  and the log line says where it threw from (`... (junk) from 175 57 -84 (off the home's walks)`). On the Realm, two
+  rows of chests 8 apart with the aisle between: the unload threw from beside the second row and the pile landed in the
+  aisle 2.8 blocks from every stand cell; the next chest reading crossed from row to row there and carried it all again.
+- **Remembered while they lie** (Track RF12, `THROWN_REMEMBER_MS`, 30 minutes): an item despawns after 5 minutes only
+  while its chunk ticks. The bot's own throws are skipped by the collects and kept off by the walks as long as their
+  actors are there (`throwSpots` asks the entities), not 5 minutes: the Realm's pile still lay in the aisle 6 minutes
+  after the throw (the bot had been 100 blocks off meanwhile) and the walks no longer knew it.
+- **Another item of the kind picked up on the walk is no throw that came back** (Track RF12, `ThrownItems.others`): the
+  throw's count takes off what the bot picked up meanwhile that it had not thrown (the guard's throw after a fight said
+  `1 rotten_flesh came back to me after the throw` for the next kill's rotten flesh picked up on the walk out of reach).
 - **What came back anyway is said.** `ThrownItems.returned` counts the bot's own throws it took back, by name; the
   replies of `!unload` and `!unload junk` count as thrown only what is not carried again (`lessReturned`) and add what
   came back (`unload junk: threw away 0 phantom_membrane, 128 rotten_flesh (from 2 chests), 128 in all; 12
@@ -352,7 +368,10 @@ the same requests as a craft: the two bows placed into grid cells 28 and 29, the
 `consume` of both cells and `place` of the output into the first bow's slot.
 
 - **Which bows** (`bowJoins`, junk.ts, pure): the kept bow is the least worn plain bow in the inventory that is no
-  spare; the spares (the junk rule's bow picks) join it most uses left first, as long as the kept one is worn. A
+  spare; the spares (the junk rule's bow picks) join it most uses left first, as long as the kept one is worn. Since
+  Track RF12, with no plain bow kept (a bow in the home chests makes every carried one a spare) the spares join with
+  each other all the same, into the least worn of them; the joined bow is then thrown or kept by the junk rule as any
+  (on the Realm two worn plain bows were thrown whole). A
   join loses every enchantment, so an enchanted bow is never joined, as the kept one or as a spare (an anvil may join
   it later); with an enchanted bow kept, the plain ones are thrown as before.
 - **Where**: before every junk throw that holds bows (the home throws and the guard's throw after a fight, both

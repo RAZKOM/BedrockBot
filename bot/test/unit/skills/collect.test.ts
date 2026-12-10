@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { collectItems, type CollectDeps } from '../../../src/skills/collect/collect.ts';
 import { isWoodDrop, sweepItems } from '../../../src/skills/collect/sweep.ts';
-import { THROWN_KEEP_MS, ThrownItems } from '../../../src/skills/inventory/thrown.ts';
+import { THROWN_REMEMBER_MS, ThrownItems } from '../../../src/skills/inventory/thrown.ts';
 import type { Goal, NavGoal } from '../../../src/skills/nav/goals.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { ItemV4 } from '../../../src/world/packets.ts';
@@ -142,8 +142,8 @@ describe('collectItems: the bot\'s own throws (Track V1 follow-up 3)', () => {
     expect(r).toMatchObject({ ok: true, gained: { dirt: 1, oak_log: 1 } });
     expect(f.entities.has(5n)).toBe(true);
     expect(f.gotos.some((g) => g.type === 'near' && g.p.x < 0)).toBe(false);
-    // after THROWN_KEEP_MS it is an item like any other
-    t = 3000 + THROWN_KEEP_MS;
+    // after THROWN_REMEMBER_MS it is an item like any other (Track RF12: an item ages only while its chunk ticks)
+    t = 3000 + THROWN_REMEMBER_MS;
     expect(thrown.has(5n)).toBe(false);
   });
 });

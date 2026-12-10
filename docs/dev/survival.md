@@ -59,7 +59,7 @@ then the defaults (`DEFAULT_SURVIVAL_SETTINGS` in skills/survival/index.ts):
 | `bot/src/tasks/process/portal.ts` | `FireProcess` (the fire escape as a process) beside the portal trip |
 | `bot/src/skills/survival/mend.ts` | `gearPieces`, `turnPiece`, `mendQueue`, `mendStatusLine`, `USES_PER_XP` (the pure Mending rules) |
 | `bot/src/tasks/mend-hand.ts` | `MendHand`: the hold of a carried Mending piece while orbs come (the furnace takes, the watcher, the ore hook, `preselect`) |
-| `bot/src/tasks/mend-threat.ts` | `holdThreat`, `walkThreat`, `nearHostile`: the hold rule and the walk rule |
+| `bot/src/tasks/mend-threat.ts` | `holdThreat`, `walkThreat`, `choreThreat`, `nearHostile`: the hold rule, the walk rule and the mend chore's rule |
 | `bot/src/tasks/process/mend.ts` | `chooseMendSource`, `MendJob` (`!mend`), `postCheck` (the post), `MendChore` (`autoMend`), `parseMendArgs`, `SMELT_XP`, `ORE_XP`; `mendOffers`, `planMendSource`, `planState` (the chore's and the trip's choice by time) |
 | `bot/src/tasks/xp-plan.ts` | `XP_RATE`, `XP_FISH`, `upkeepNeed`, `tripNeed`, `priceOffer`, `chooseOffer`, `tripPlan`: which source of experience, by time |
 | `bot/src/skills/fish/fisher.ts` | `findFishSpot`, `rodSlot`, `Fisher` (one cast to the reel on the wire) |
@@ -719,7 +719,7 @@ death in 12 nights; the HP lost per kill 0.18 before, 0.16 after.
 `autoMend`, default on; tasks/process/mend.ts `MendChore`. The shape of the milk, rockets and elytra chores: an auto
 process at chore priority that asks once a second and runs only by day, with no user process, no `!mend` running, no
 fight, the survival kit idle, no respawn or save hold, the bot within 16 blocks of home (`MEND_CHORE_HOME`) and no
-hostile within 16 (the strict rule: the chore walks to the chests and the furnace). It starts for a Mending piece at or
+hostile within 16 that can reach it or hurt it from where it is (below). It starts for a Mending piece at or
 under 75 % of its uses (`MEND_CHORE_SHARE`; a piece nearly full would send the bot to the chests for a point or two)
 and runs a `!mend` job with the cheap sources only:
 
@@ -744,6 +744,29 @@ walk home not yet ended does too (on the Realm the chore took the guard's walk h
 walk ranked under the chores): the chore asks again when it is over, no timer. The
 smelt runs inside the chore's own process (`SmeltControl.inline`): a user process of its own would pre-empt the chore
 that started it. A typed command pre-empts the chore and ends its pass; `!mend` ends it too.
+
+**Which hostiles keep it off** (Track RF12, tasks/mend-threat.ts `choreThreat`). The hold rule's tests over the chore's
+minutes: a hostile within 16 counts when it hit the bot in the last 10 s, is in strike reach, is a lit creeper within 8,
+is a shooter (an archer, a witch, a drowned with a trident, ...) within 16 with a line of sight to the bot's eye or a
+flying mob with one, or is a walker whose path to the bot (the guard's probe, no digging or placing) is at most 32
+blocks (`CHORE_PATH`). A walker with no path (water it cannot leave, a wall, a pit) does not count. A walker whose probe
+has not answered yet keeps the chore from starting until it does, saying nothing, and stops a pass under way only
+within 6 blocks. The chore says why it does not start once a state: `mend chore: not now: a zombie 10 blocks off with
+a way to me (12 path blocks)` in the log, and `!mend status` shows the line it has now. On the Realm 4 drowned in the
+water within 16 of home kept the chore from starting by day for minutes, silently (the old rule: any hostile within
+16); killed, it started 1.3 s later. The steps that stand at their source (the fishing between casts and in a cast, the
+ore step) stop by the same rule, for the chore and for `!mend`: on bds-farm the chore started past 3 drowned penned in
+water 13 blocks off, and its fishing ended at once for them (`fishing ended: a hostile (a drowned 13 blocks off (within
+16))`) before the steps took the rule.
+
+**The smelt fills the furnace and goes** (Track RF12). The chore's smelt puts the fuel and the input in and leaves
+(`CookOptions.leave`, the smelt job ends `left` with the ticks until the input is smelted); the furnace is the bot's own
+output from then on (`SmeltControl.held`, `readyIn`). Until it is ready within 20 s (`MEND_FURNACE_WAIT_MS`) it is no
+source to stand by: the pass takes another source meanwhile (fishing) and fills no second furnace, or ends with `the
+furnace at x y z smelts what I put in (ready in 250 s): I come back for its output`, and the chore asks again when the
+output is ready (`MendJob.backIn`, the report's `backIn`). Then the furnace's output is its first source. A trip's mend
+still waits at the furnace (the trip is priced on it); a typed `!mend` runs `!smelt` as before. On the Realm the
+chore's smelt of 32 raw iron stood 53 s by the furnace, took nothing out and was pre-empted: the time paid nothing.
 
 The bound: at most 32 items smelted by the chore in any hour (`MEND_CHORE_ITEMS_HOUR`, a ledger of the last hour). 32
 raw iron pay about 22 points (45 uses) in 320 s of one furnace and burn 4 coal: a short flight's wear back each hour
@@ -823,8 +846,12 @@ skills/fish/fisher.ts. The place (`findFishSpot`): a standing cell on solid grou
 most 3 under the feet and going on 2.5 blocks past the cell aimed at (`FISH_OVERSHOOT`: the hook lands past the look's
 point), the line clear; nearest home first. A pond of 3 x 3 is no place: the hook flies over it. A place whose casts
 threw no hook, lost it, landed it on dry ground or had no bite in 60 s 3 times running is not offered again for an
-hour. The rod (`rodSlot`): the carried rod with the most uses over the worn-tool limit, else
-one out of the chests at home (the home withdrawal; a rod is unloaded there as gear the bot does not use).
+hour. The rod (`rodSlot`): the carried rod with the most Lure, then the most uses over the worn-tool limit, else
+one out of the chests at home (the home withdrawal, the most Lure first). Since Track RF12 a rod at home is priced by its
+Lure as the chest memory read it (`ChestRecord.lure`, the best Lure of the loose rods in a chest; a Lure III rod taken
+out of a chest was priced at the plain rate, 6.1 points a minute against about 18 measured), and the unload keeps the
+best rod carried (the most Lure, then Mending, then the most uses left; a Mending rod stays as any Mending piece): the
+Realm's unload stored the Lure III rod and kept a fished plain one with Mending.
 
 The cast on the wire (measured on BDS 1.26.60.6, test/e2e/xp-sources.test.ts `XP_PROBE=fish`): the rod held, an
 `inventory_transaction` `item_use` `click_air` (as a bite of food starts) throws a `minecraft:fishing_hook` entity

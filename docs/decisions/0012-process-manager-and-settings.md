@@ -155,6 +155,16 @@ chore is at work (not idle); a home chore job another chore cut runs again first
 no user process. The rank and the tie rule are unchanged. Unit `test/unit/rf10.test.ts` (fails on the base source).
 Details in [../processes.md](../processes.md) "Chores and the queue" and "ETA".
 
+## Addendum (2026-12-09): a chore paused far away is dropped (Track RF12)
+
+A chore paused by a trip went on where the trip ended: on the Realm `!fly 880 80 -85` paused the food chore at home,
+at the goal the chore ran there, found nothing and flew the bot 697 blocks home. Decided: a chore (auto, the chore rank
+up to under the commands, never the walk home) that loses the body mid-way remembers where the body stood; when it
+would take the body back more than `CHORE_DROP_R` (32 blocks) from there it is dropped instead (`stop('dropped')`, a
+reset: its episode is forgotten and it judges again from where the body is). The owner's goal wins until the next
+command or the usual idle return. Unit `test/unit/rf12.test.ts` F6 (fails on the base source). Details in
+[../processes.md](../processes.md) "Chores and the queue".
+
 ## Addendum (2026-12-09): a stop stops the whole trip (Track FR6)
 
 A trip (`!fly`, `!goto` or `!come` that flies, the trips home) is a chain of steps: a decision (seconds of takeoff

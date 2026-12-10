@@ -71,6 +71,8 @@ import { CAPPED, chestJunk, dropOrders, isMobGear, junkCandidate, junkLine, type
 
 /** A container read within this many ms is not read again by a scan. */
 export const READ_FRESH_MS = 10 * 60_000;
+/** Track RF12 (W4): the Lure enchantment's id (a rod's in the chest memory, ChestRecord.lure). */
+const ENCH_LURE = 24;
 /** The bot is "at home" within this many blocks (horizontal) of the home point. */
 export const AT_HOME = 8;
 /** Shulker boxes filled per unload run at most. */
@@ -752,6 +754,10 @@ export class HomeLogistics {
     // the loose items with Mending by name (`!mending`: the gear at home, the Mending books)
     r3.mending = {};
     for (const st of view.slots) if (st?.enchants?.some((e) => e.id === 26)) r3.mending[st.name] = (r3.mending[st.name] ?? 0) + st.count;
+    // Track RF12 (W4): the best Lure on a loose fishing rod (the mend chore prices a rod at home by it)
+    delete r3.lure;
+    const lure = Math.max(0, ...view.slots.flatMap((st) => (st?.name === 'fishing_rod' ? (st.enchants ?? []).filter((e) => e.id === ENCH_LURE).map((e) => e.lvl) : [])));
+    if (lure > 0) r3.lure = lure;
     const rec: ChestRecord = Object.keys(inBoxes).length ? { ...r3, inBoxes } : r3;
     mem.set(rec);
     return rec;

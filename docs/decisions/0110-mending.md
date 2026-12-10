@@ -482,3 +482,19 @@ from its first step (`ProcessManager.own`, decision of Track RF11) or a user pro
 watcher hold at its next tick and stops the walk to the orbs at the walk's next step, and the hand is not free for a
 new hold while a trip owns it. Rules: [../dev/survival.md](../dev/survival.md) "A trip takes the body from the hold".
 Measured: unit fr7.test.ts W2 (fails on the base source).
+
+## Addendum (2026-12-09): the chore's hostiles, its smelt, the rod's Lure (Track RF12)
+
+1. **Hostiles.** Point 16's strict rule for the chore (any hostile within 16) kept it off by day while 4 drowned swam in
+   the water by home, saying nothing. Decided: the chore is kept off by a hostile within 16 that can reach the bot or
+   hurt it from where it is, by the hold rule's tests (a hit, strike reach, a lit creeper, a shooter or a flyer with a
+   line of sight, a walker with a path of at most 32 blocks; a drowned with a trident counts by its line), and says why
+   once a state (log, `!mend status`). A walker whose probe has not answered keeps it from starting until it does.
+   The steps that stand at their source (fishing, the ore) stop by the same rule, for the chore and `!mend` alike.
+2. **The smelt goes.** The chore's smelt fills the furnace and leaves; the output is its first source once ready (within
+   20 s), another source runs meanwhile, and the chore asks again when it is ready. A trip's mend still waits there.
+3. **The rod's Lure.** A rod at home is priced by its Lure as the chest memory read it; the rod fished with and the one
+   the unload keeps are the most Lure first.
+
+Measured: unit rf12.test.ts F2, W3, W4 (fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
+"The mend chore" and "Fishing for experience".

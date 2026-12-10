@@ -52,6 +52,8 @@ export interface SmeltRequest {
    * waits out what is in it and takes the output (then smelts what is carried, as any smelt).
    */
   at?: Vec3;
+  /** Track RF12 (W3): put the input in and go (CookOptions.leave): the job ends `left`, the output is taken later. */
+  leave?: boolean;
 }
 
 export interface SmeltJobResult {
@@ -134,7 +136,7 @@ export class SmeltJob {
       this.phase = this.req.kind === 'smelt' ? 'smelt' : 'done';
     }
     if (this.phase === 'smelt') {
-      const o: CookOptions = { inputs: this.req.inputs! };
+      const o: CookOptions = { inputs: this.req.inputs!, ...(this.req.leave ? { leave: true } : {}) };
       if (this.req.limit !== undefined) o.limit = Math.max(0, this.req.limit - this.put);
       // after a pause the furnace still holds what went in: back there first, even with nothing left to put in
       if (this.inFurnace) o.at = this.inFurnace;
@@ -142,7 +144,7 @@ export class SmeltJob {
       else if (this.furnace?.ok) o.prefer = this.furnace.pos;
       // a smelt that outlasts the day, or one by night, waits in a shell next to the furnace
       const at = this.inFurnace ?? (this.furnace?.ok ? this.furnace.pos : undefined);
-      if (d.makeShell && at) {
+      if (d.makeShell && at && !this.req.leave) {
         this.shell ??= d.makeShell();
         const total = [...this.req.inputs!(d.slots()).values()].reduce((a, b) => a + b, 0);
         await this.shell.close(at, Math.min(total, o.limit ?? Infinity), cancelled);
@@ -173,7 +175,7 @@ export class SmeltJob {
   }
 
   result(): SmeltJobResult {
-    return { ok: this.reason === 'done', reason: this.reason, ...(this.furnace ? { furnace: this.furnace } : {}), crafted: this.crafted, ...(this.cook ? { cook: this.cook } : {}), ...(this.req.at && this.req.limit === 0 ? { take: true as const } : {}) };
+    return { ok: this.reason === 'done' || this.reason === 'left', reason: this.reason, ...(this.furnace ? { furnace: this.furnace } : {}), crafted: this.crafted, ...(this.cook ? { cook: this.cook } : {}), ...(this.req.at && this.req.limit === 0 ? { take: true as const } : {}) };
   }
 
   line(d: SmeltDeps): string {

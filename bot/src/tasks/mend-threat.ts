@@ -192,6 +192,66 @@ export function dropsThreat(d: HoldThreatDeps, me: Vec3, killed: EntityInfo, tic
   return walkThreat(deps, me, entityFeet(killed), ticks, r);
 }
 
+/** Track RF12: a walking hostile whose path to the bot is no longer than this keeps the mend chore from its work (path blocks). */
+export const CHORE_PATH = 32;
+
+/**
+ * Track RF12 (Realm round 11, F2): what keeps the mend chore (autoMend) from taking the body, within `r` of where the bot
+ * stands (MEND_CHORE_HOME): a hostile that can reach the bot or hurt it from where it is, by the hold rule's tests over the
+ * chore's minutes. Before, any hostile within 16 did (nearHostile), and by day 4 drowned in the water by home kept the
+ * chore from starting for minutes, saying nothing. A hostile counts when it hit the bot lately, is in strike reach, is a lit
+ * creeper, a shooter (an archer, a witch, a drowned with a trident ...) within ARCHER_RANGE or a flying mob with a line of
+ * sight to the bot's eye, or a walker whose path to the bot (the guard's probe: water it cannot leave, a wall or a pit is no
+ * path) is at most CHORE_PATH blocks. A walker whose way is not known yet counts as `pending` (the chore waits for the probe
+ * before it starts; a pass under way goes on unless it is within PENDING_NEAR); a walker with no path does not count.
+ */
+export function choreThreat(d: HoldThreatDeps, me: Vec3, r: number): HoldThreat | undefined {
+  const eye = { x: me.x, y: me.y + EYE, z: me.z };
+  const grid = d.grid();
+  const host = d.world ? { mobs: d.mobs, d: { world: d.world } } : { mobs: d.mobs };
+  const near: { e: EntityInfo; r: number }[] = [];
+  for (const e of d.entities().values()) {
+    if (!isThreat(host, e) || d.mobs.get(e.runtimeId)?.dead) continue;
+    const dd = dist(entityFeet(e), me);
+    if (dd <= Math.max(r, ARCHER_RANGE)) near.push({ e, r: dd });
+  }
+  near.sort((a, b) => a.r - b.r);
+  const seen = (e: EntityInfo): boolean => !grid || lineOfSight(grid, eye, e);
+  let pending: HoldThreat | undefined;
+  for (const { e, r: dd } of near) {
+    const at = `a ${name(e)} ${dd.toFixed(0)} blocks off`;
+    const st = d.mobs.get(e.runtimeId);
+    if (d.mobs.hitUsWithin(e.runtimeId, HIT_MEMORY_MS)) return { why: `${at} hit me in the last ${HIT_MEMORY_MS / 1000} s`, pending: false, e };
+    if (reachDistance(eye, e) <= REFLEX_REACH + 1 && seen(e)) return { why: `${at} in strike reach`, pending: false, e };
+    if (isCreeper(e.type) && st?.ignited && dd <= LIT_CREEPER) return { why: `${at} with its fuse lit`, pending: false, e };
+    if (isArcher(e, d.mobs) || SHOOTERS.has(name(e))) {
+      if (dd <= ARCHER_RANGE && seen(e)) return { why: `${at} with a line on me`, pending: false, e };
+      if (name(e) !== 'drowned') continue; // (a drowned with a trident walks too: its way is judged below)
+    }
+    if (dd > r) continue;
+    if (isFlying(e.type)) {
+      if (seen(e)) return { why: `${at} flying, with a line on me`, pending: false, e };
+      continue;
+    }
+    const pr = d.path();
+    if (!pr) return { why: `${at} (no way to tell its way to me)`, pending: false, e };
+    let v = pr.lookup(e, me);
+    if (v === 'none') return { why: `${at} (no way to tell its way to me)`, pending: false, e };
+    if (v === 'pending') {
+      // (as the hold rule: a mob that had a path counts by its straight distance, one that had none keeps none)
+      const old = pr.peek(e.runtimeId);
+      if (old?.ok) v = { ok: true, blocks: dd };
+      else if (old) v = old;
+      else {
+        pending ??= { why: `${at}, its way to me not known yet`, pending: dd > PENDING_NEAR, e };
+        continue;
+      }
+    }
+    if (v.ok && Math.max(dd, v.blocks - MOVED) <= CHORE_PATH) return { why: `${at} with a way to me (${v.blocks.toFixed(0)} path blocks)`, pending: false, e };
+  }
+  return pending;
+}
+
 /** The old rule, kept where the body walks away: a hostile within `r` (feet to feet), whatever its way; its line. */
 export function nearHostile(d: Pick<HoldThreatDeps, 'entities' | 'mobs' | 'world'>, me: Vec3, r: number): string | undefined {
   const host = d.world ? { mobs: d.mobs, d: { world: d.world } } : { mobs: d.mobs };

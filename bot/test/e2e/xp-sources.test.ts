@@ -8,6 +8,7 @@
 //   XP_PROBE=breed   two cows: `!breed cow 1`; the points, the orbs
 //   XP_PROBE=chore   the mend chore by itself: home by a pool, a worn Mending elytra and a rod with Lure III carried,
 //                    no raw metal and no furnace; it fishes (XP_CHORE_MIN minutes at most, default 6)
+//   XP_PROBE=drowned Track RF12: the chore case with drowned penned in water 12 blocks off (difficulty easy): it starts anyway
 //   XP_PROBE=trip    Track XP2: `!goto` 3 000 blocks with a Mending elytra of XP_TRIP_USES uses (120) by a pool: with Lure III
 //                    it mends first and flies the whole way; with a plain rod it flies the part and walks (XP_TRIP_LURE=3,0)
 // Each case XP_N times (default 3; fishing XP_FISH_N catches, default 6). Lines to XP_OUT.
@@ -332,6 +333,68 @@ describe.skipIf(!E2E || PROBE.size === 0)('@bds xp sources: what each pays and h
       await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 1, pool.z1, 'air']).catch(() => undefined);
     }
   }, 900_000);
+
+  // ---- Track RF12 (F2): drowned in a pen of water they cannot leave do not keep the chore off --------------------------
+  // The chore case's home by a pool, with a second pool 12 blocks off walled 3 high (glass) holding XP_DROWNED (3) drowned
+  // with no weapon, difficulty easy by day. Before Track RF12 any hostile within 16 of the bot kept the chore from
+  // starting, silently (on the Realm 4 drowned did for minutes); now a walker with no path to the bot does not count, and
+  // the chore starts and fishes while they swim. The drowned are counted alive at the end (the chore never fought them).
+  it.skipIf(!PROBE.has('drowned'))('the chore: drowned penned in water near home do not keep it from starting', async () => {
+    const b = bot!;
+    const pool = { x0: area.x + 3, x1: area.x + 9, z0: area.z - 3, z1: area.z + 3 };
+    const pen = { x0: area.x - 14, x1: area.x - 10, z0: area.z - 2, z1: area.z + 2 };
+    const nDrowned = Number(process.env.XP_DROWNED ?? 3);
+    try {
+      b.settings.set('autoMend', false);
+      await clean(b);
+      await resetXp(b);
+      await teleport(b, feet);
+      await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 1, pool.z1, 'water']);
+      await truthLoaded(b.truth, 'fill', [pen.x0 - 1, F - 3, pen.z0 - 1, pen.x1 + 1, F + 2, pen.z1 + 1, 'glass']);
+      await truthLoaded(b.truth, 'fill', [pen.x0, F - 2, pen.z0, pen.x1, F - 1, pen.z1, 'water']);
+      await truthLoaded(b.truth, 'fill', [pen.x0, F, pen.z0, pen.x1, F + 2, pen.z1, 'air']);
+      await craftCmd('time', 'set', '1000');
+      await craftCmd('difficulty', 'easy');
+      for (let i = 0; i < nDrowned; i++) await craftCmd('summon', 'drowned', String(pen.x0 + 1 + i), String(F - 2), String(area.z));
+      await craftCmd('replaceitem', 'entity', '@e[type=drowned]', 'slot.weapon.mainhand', '0', 'air');
+      b.task.home!.set({ x: area.x, y: F, z: area.z });
+      await item(b, 2, 'fishing_rod', 0, [['lure', 3]]);
+      await item(b, 1, 'elytra', 300, [['mending', 1]]);
+      b.task.pve!.hotbar.select(8);
+      await sleep(3000);
+      const seen = [...world(b).entities.values()].filter((e) => e.type === 'minecraft:drowned').map((e) => Math.hypot(e.pos.x - feet.x, e.pos.z - feet.z).toFixed(1));
+      note(`drowned: ${seen.length} seen at ${seen.join('/')} blocks from the bot`);
+      const logFrom = b.logs.length;
+      const t0 = Date.now();
+      b.settings.set('autoMend', true);
+      const start = await until(() => b.logs.slice(logFrom).find((l) => l.includes('mend chore: ') && !l.includes('not now')), 90_000, 'the chore starting').catch(() => undefined);
+      note(`drowned: the chore started ${start ? `after ${((Date.now() - t0) / 1000).toFixed(1)} s: ${start.replace(/^.*mend chore: /, '')}` : 'never (90 s)'}`);
+      const w0 = await wear(b);
+      const d0 = Object.values(w0.slots).find((x) => x.typeId === 'elytra')?.damage ?? (w0.chest ?? 0);
+      // the fishing step goes on while they swim (before: `fishing ended: a hostile (a drowned 13 blocks off (within 16))`)
+      await sleep(Number(process.env.XP_DROWNED_S ?? 150) * 1000);
+      const w1 = await wear(b);
+      const d1 = Object.values(w1.slots).find((x) => x.typeId === 'elytra')?.damage ?? (w1.chest ?? 0);
+      const stops = b.logs.slice(logFrom).filter((l) => l.includes('a hostile (a drowned'));
+      note(`drowned: the elytra ${432 - d0} -> ${432 - d1}/432 in ${((Date.now() - t0) / 1000).toFixed(0)} s; ${stops.length} stops for a drowned`);
+      for (const l of b.logs.slice(logFrom).filter((x) => /mend chore|not now|hostile|fight|defen/.test(x)).slice(0, 20)) note(`  log ${l.slice(0, 220)}`);
+      const alive = [...world(b).entities.values()].filter((e) => e.type === 'minecraft:drowned').length;
+      note(`drowned: ${alive} of ${seen.length} still in the pen`);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(start).toBeDefined();
+      expect(stops).toEqual([]);
+      expect(d0 - d1).toBeGreaterThan(0);
+    } finally {
+      b.settings.set('autoMend', false);
+      b.task.home!.set(undefined);
+      await craftCmd('difficulty', 'peaceful').catch(() => undefined);
+      await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 1, pool.z1, 'air']).catch(() => undefined);
+      await craftCmd('kill', '@e[type=drowned]').catch(() => undefined);
+      await truthLoaded(b.truth, 'fill', [pen.x0 - 1, F - 3, pen.z0 - 1, pen.x1 + 1, F + 2, pen.z1 + 1, 'air']).catch(() => undefined);
+      await truthLoaded(b.truth, 'fill', [pen.x0 - 1, F - 3, pen.z0 - 1, pen.x1 + 1, F - 2, pen.z1 + 1, 'dirt']).catch(() => undefined);
+      await truthLoaded(b.truth, 'fill', [pen.x0 - 1, F - 1, pen.z0 - 1, pen.x1 + 1, F - 1, pen.z1 + 1, 'grass_block']).catch(() => undefined);
+    }
+  }, 600_000);
 
   // ---- Track XP2: a trip the elytra does not cover mends first when that beats flying part of the way -------------------
   // Home by a pool, a Mending elytra with XP_TRIP_USES (default 120) uses carried in slot 1, 64 rockets, a fishing rod;
