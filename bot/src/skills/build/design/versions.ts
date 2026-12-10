@@ -14,10 +14,10 @@ import { dirname, join } from 'node:path';
 import { billNeeds } from '../bill.ts';
 import { itemsUsed, resolveBlocks, sameBlock } from '../states.ts';
 import { blockId, type BuildBlock, type Cell } from '../types.ts';
-import { DESIGN_NAME_RE, designPlaces, designSite, isDesignFile, type DesignAnswer, type DesignFile } from './answer.ts';
+import { DESIGN_NAME_RE, designPlaces, designSite, type DesignAnswer, type DesignFile } from './answer.ts';
 import type { LegendValue } from './presets.ts';
 import { isSiteSnapshot, siteFromSnapshot, type SiteCell, type SiteReader, type SiteSnapshot } from './site.ts';
-import { designPath, loadDesign } from './store.ts';
+import { cellBoxes, designPath, loadDesign, unpackDesign, writeDesignJson } from './store.ts';
 import type { BlockInfo } from '../../../world/types.ts';
 
 /** The folder of a design's versions. */
@@ -27,13 +27,6 @@ export function versionsDir(dir: string, name: string): string {
 }
 
 const versionFile = (dir: string, name: string, rev: number): string => join(versionsDir(dir, name), `v${rev}.json`);
-
-function writeJson(file: string, data: unknown): void {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data, null, 1)}\n`);
-  renameSync(tmp, file);
-}
 
 function readJson(file: string): unknown {
   try {
@@ -94,8 +87,8 @@ export function listVersions(dir: string, name: string): VersionHead[] {
     /* (none kept yet: the current file is version 1) */
   }
   for (const f of files) {
-    const d = readJson(join(versionsDir(dir, name), f));
-    if (isDesignFile(d)) out.set(revOf(d), headOf(d, current));
+    const d = unpackDesign(readJson(join(versionsDir(dir, name), f)));
+    if (d) out.set(revOf(d), headOf(d, current));
   }
   if (!out.has(current)) out.set(current, headOf(cur, current));
   return [...out.values()].sort((a, b) => a.rev - b.rev);
@@ -112,8 +105,8 @@ export function loadVersion(dir: string, name: string, rev: number): DesignFile 
   } catch {
     return undefined;
   }
-  const d = readJson(file);
-  return isDesignFile(d) && d.name === name ? d : undefined;
+  const d = unpackDesign(readJson(file));
+  return d?.name === name ? d : undefined;
 }
 
 /** The number the next version gets (one past the highest kept). */
@@ -126,14 +119,14 @@ export function keepFirst(dir: string, name: string): void {
   const cur = loadDesign(dir, name);
   if (!cur) return;
   const file = versionFile(dir, name, revOf(cur));
-  if (!existsSync(file)) writeJson(file, { ...cur, rev: revOf(cur) });
+  if (!existsSync(file)) writeDesignJson(file, { ...cur, rev: revOf(cur) });
 }
 
 /** Save a version: in the folder and as the design's current file. */
 export function saveVersion(dir: string, d: DesignFile): void {
   const rev = revOf(d);
-  writeJson(versionFile(dir, d.name, rev), { ...d, rev });
-  writeJson(designPath(dir, d.name), { ...d, rev });
+  writeDesignJson(versionFile(dir, d.name, rev), { ...d, rev });
+  writeDesignJson(designPath(dir, d.name), { ...d, rev });
 }
 
 /** Make a kept version the current one (`!design use`); undefined: no such version. */
@@ -141,7 +134,7 @@ export function useVersion(dir: string, name: string, rev: number): DesignFile |
   keepFirst(dir, name);
   const d = loadVersion(dir, name, rev);
   if (!d) return undefined;
-  writeJson(designPath(dir, name), { ...d, rev });
+  writeDesignJson(designPath(dir, name), { ...d, rev });
   return d;
 }
 
@@ -323,33 +316,8 @@ export function needOf(d: DesignFile): Map<string, number> {
   return new Map(billNeeds(materials));
 }
 
-/** Boxes covering a set of cells (runs along x, then grown along z and y): a few boxes for the blocky shapes of site work. */
-export function cellBoxes(cells: readonly Cell[]): [number, number, number, number, number, number][] {
-  const todo = new Set(cells.map(k3));
-  const sorted = [...cells].sort((a, b) => a.y - b.y || a.z - b.z || a.x - b.x);
-  const out: [number, number, number, number, number, number][] = [];
-  const has = (x: number, y: number, z: number): boolean => todo.has(`${x},${y},${z}`);
-  for (const c of sorted) {
-    if (!has(c.x, c.y, c.z)) continue;
-    let x2 = c.x;
-    while (has(x2 + 1, c.y, c.z)) x2++;
-    let z2 = c.z;
-    const rowOk = (z: number, y: number): boolean => {
-      for (let x = c.x; x <= x2; x++) if (!has(x, y, z)) return false;
-      return true;
-    };
-    while (rowOk(z2 + 1, c.y)) z2++;
-    let y2 = c.y;
-    const layerOk = (y: number): boolean => {
-      for (let z = c.z; z <= z2; z++) if (!rowOk(z, y)) return false;
-      return true;
-    };
-    while (layerOk(y2 + 1)) y2++;
-    for (let y = c.y; y <= y2; y++) for (let z = c.z; z <= z2; z++) for (let x = c.x; x <= x2; x++) todo.delete(`${x},${y},${z}`);
-    out.push([c.x, c.y, c.z, x2, y2, z2]);
-  }
-  return out;
-}
+/** A greedy cover of cells by boxes (store.ts: a design's file keeps long cell lists so). */
+export { cellBoxes };
 
 /**
  * The answer a change starts from: the one kept with the version, else (a design made before versions) one written back

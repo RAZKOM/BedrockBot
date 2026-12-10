@@ -112,9 +112,11 @@ export const PANEL_BUDGETS = {
    * viewer.ts, 11 826) and decision 0170 addendum 2's bridge form took it to 336 915 (39 modules, 111 997 gzip):
    * raised to 337 500. Track DG6's materials table (client/bom.ts, 7 487, a module of its own: the rows, the marks and
    * the swaps), its hooks in client/designs.ts (16 878), the mark in scene.ts (8 969) and viewer.ts (11 892) and the
-   * bill types in shared.ts (12 354) took it to 345 557 (40 modules, 115 338 gzip): raised to 346 000.
+   * bill types in shared.ts (12 354) took it to 345 557 (40 modules, 115 338 gzip): raised to 346 000. Decision 0170
+   * addendum 5's packed views (unpackView and the six-sides test in scene.ts, the alphabet in shared.ts) took it to
+   * 349 648 (40 modules, 116 717 gzip; scene.ts 12 611): raised to 350 000.
    */
-  modules: 346_000,
+  modules: 350_000,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it

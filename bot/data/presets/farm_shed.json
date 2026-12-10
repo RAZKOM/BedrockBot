@@ -2,70 +2,283 @@
  "format": "bedrockbot-preset",
  "version": 1,
  "name": "farm_shed",
- "about": "a 7 x 5 farm shed open at the front: oak log posts, plank walls with windows, a spruce roof, two chests, a crafting table and torches",
+ "about": "a 7 x 5 open-front farm shed: an oak log frame, a cobblestone plinth, a spruce gable roof, windows, 2 chests, a crafting table and torches",
  "ground": "level",
- "size": [7, 5, 5],
+ "size": [7, 7, 5],
  "door": {
   "at": [3, 1, 0],
   "out": "north"
  },
  "bill": {
-  "cobblestone": 35,
-  "oak_planks": 29,
-  "spruce_planks": 28,
-  "oak_log": 19,
-  "glass": 4,
+  "oak_log": 30,
+  "spruce_planks": 29,
+  "cobblestone": 28,
+  "spruce_stairs": 28,
+  "spruce_slab": 7,
+  "oak_fence": 6,
+  "glass": 6,
+  "oak_planks": 4,
   "torch": 3,
   "chest": 2,
   "crafting_table": 1
  },
+ "program": {
+  "materials": {
+   "post": {
+    "name": "oak_log",
+    "states": {
+     "pillar_axis": "y"
+    }
+   },
+   "beamx": {
+    "name": "oak_log",
+    "states": {
+     "pillar_axis": "x"
+    }
+   },
+   "beamz": {
+    "name": "oak_log",
+    "states": {
+     "pillar_axis": "z"
+    }
+   },
+   "plinth": "cobblestone",
+   "wall": "oak_planks"
+  },
+  "shapes": [
+   {
+    "box": [0, 0, 0, 6, 0, 4],
+    "block": "cobblestone"
+   },
+   {
+    "box": [1, 0, 1, 5, 0, 3],
+    "block": "spruce_planks"
+   },
+   {
+    "box": [0, 1, 4, 6, 1, 4],
+    "block": "$plinth"
+   },
+   {
+    "box": [0, 1, 2, 0, 1, 3],
+    "block": "$plinth",
+    "mirror": {
+     "x": [
+      0,
+      6
+     ]
+    }
+   },
+   {
+    "box": [1, 2, 4, 5, 2, 4],
+    "block": "$wall"
+   },
+   {
+    "cells": [
+     [2, 2, 4],
+     [4, 2, 4]
+    ],
+    "block": "glass"
+   },
+   {
+    "box": [0, 2, 2, 0, 2, 3],
+    "block": "glass",
+    "mirror": {
+     "x": [
+      0,
+      6
+     ]
+    }
+   },
+   {
+    "roof": [
+     0,
+     4,
+     0,
+     6,
+     4
+    ],
+    "style": "gable",
+    "ridge": "x",
+    "block": "spruce_stairs",
+    "overhang": 0,
+    "gable": "oak_planks"
+   },
+   {
+    "box": [1, 3, 4, 5, 3, 4],
+    "block": "$beamx"
+   },
+   {
+    "box": [0, 3, 2, 0, 3, 3],
+    "block": "$beamz",
+    "mirror": {
+     "x": [
+      0,
+      6
+     ]
+    }
+   },
+   {
+    "box": [0, 1, 1, 0, 4, 1],
+    "block": "$post",
+    "mirror": {
+     "x": [
+      0,
+      6
+     ]
+    }
+   },
+   {
+    "box": [0, 1, 4, 0, 3, 4],
+    "block": "$post",
+    "mirror": {
+     "x": [
+      0,
+      6
+     ]
+    }
+   },
+   {
+    "box": [3, 1, 4, 3, 2, 4],
+    "block": "$post"
+   },
+   {
+    "box": [1, 4, 1, 5, 4, 1],
+    "block": "$beamx"
+   },
+   {
+    "box": [0, 1, 0, 0, 3, 0],
+    "block": "oak_fence",
+    "mirror": {
+     "x": [
+      0,
+      6
+     ]
+    }
+   },
+   {
+    "cells": [
+     [1, 1, 3],
+     [2, 1, 3]
+    ],
+    "block": {
+     "name": "chest",
+     "states": {
+      "minecraft:cardinal_direction": "north"
+     }
+    }
+   },
+   {
+    "cells": [
+     [5, 1, 3]
+    ],
+    "block": "crafting_table"
+   },
+   {
+    "cells": [
+     [3, 3, 3]
+    ],
+    "block": {
+     "name": "torch",
+     "states": {
+      "torch_facing_direction": "south"
+     }
+    }
+   },
+   {
+    "cells": [
+     [1, 3, 1]
+    ],
+    "block": {
+     "name": "torch",
+     "states": {
+      "torch_facing_direction": "west"
+     }
+    },
+    "mirror": {
+     "x": [
+      0,
+      6
+     ]
+    }
+   }
+  ]
+ },
  "layers": [
-  ["ccccccc", "ccccccc", "ccccccc", "ccccccc", "ccccccc"],
-  ["L.....L", "p.....p", "p.....p", "pC.K.Cp", "LpppppL"],
-  ["L.....L", "pw...ep", "g.....g", "p..s..p", "LpgpgpL"],
-  ["L.....L", "p.....p", "p.....p", "p.....p", "LpppppL"],
-  ["LBBBBBL", "rrrrrrr", "rrrrrrr", "rrrrrrr", "rrrrrrr"]
+  ["#######", "#aaaaa#", "#aaaaa#", "#aaaaa#", "#######"],
+  ["b.....b", "c.....c", "#.....#", "#dd..e#", "c##c##c"],
+  ["b.....b", "c.....c", "f.....f", "f.....f", "cgfcfgc"],
+  ["b.....b", "ch...ic", "j.....j", "j..k..j", "clllllc"],
+  ["mmmmmmm", "clllllc", "g.....g", "aaaaaaa", "nnnnnnn"],
+  [".......", "mmmmmmm", "aaaaaaa", "nnnnnnn", "......."],
+  [".......", ".......", "ooooooo", ".......", "......."]
  ],
  "legend": {
-  "c": "cobblestone",
-  "L": {
+  "#": "cobblestone",
+  "a": "spruce_planks",
+  "b": "oak_fence",
+  "c": {
    "name": "oak_log",
    "states": {
     "pillar_axis": "y"
    }
   },
-  "B": {
-   "name": "oak_log",
-   "states": {
-    "pillar_axis": "x"
-   }
-  },
-  "p": "oak_planks",
-  "r": "spruce_planks",
-  "g": "glass",
-  "K": "crafting_table",
-  "C": {
+  "d": {
    "name": "chest",
    "states": {
     "minecraft:cardinal_direction": "north"
    }
   },
-  "w": {
+  "e": "crafting_table",
+  "f": "glass",
+  "g": "oak_planks",
+  "h": {
    "name": "torch",
    "states": {
     "torch_facing_direction": "west"
    }
   },
-  "e": {
+  "i": {
    "name": "torch",
    "states": {
     "torch_facing_direction": "east"
    }
   },
-  "s": {
+  "j": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "z"
+   }
+  },
+  "k": {
    "name": "torch",
    "states": {
     "torch_facing_direction": "south"
+   }
+  },
+  "l": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "x"
+   }
+  },
+  "m": {
+   "name": "spruce_stairs",
+   "states": {
+    "weirdo_direction": 2,
+    "upside_down_bit": 0
+   }
+  },
+  "n": {
+   "name": "spruce_stairs",
+   "states": {
+    "weirdo_direction": 3,
+    "upside_down_bit": 0
+   }
+  },
+  "o": {
+   "name": "spruce_slab",
+   "states": {
+    "minecraft:vertical_half": "bottom"
    }
   }
  }

@@ -15,6 +15,9 @@
 //   order     a block clicked onto a face its states name (a log on its side, a stair, a slab, a torch) has a block at
 //             one of those faces before it, the world's or one placed before (the site work goes in first)
 //   way in    the dug-out space reaches the open air (the bot walks in to dig and to build)
+//   lit       no dark floor inside: a cell a mob could spawn in under a roof (in the box of the structure's blocks and
+//             clear cells) gets light from a light of the design (inside.ts; decision 0170 addendum 5)
+//   doors     a door of the structure (or a fence gate), when it has one, is reached on foot from where the owner stood
 //   bill      the blocks are what the bot can get (bill.ts billOf), or with `only what you carry` what it carries
 //
 // Natural blocks in a structure's cells (the stone of an underground wall the design lines with bricks) and in a site
@@ -26,12 +29,17 @@ import { DIR_VEC, itemsUsed, resolveBlocks, sameBlock, type Placement } from '..
 import { plainPlacement } from '../plan.ts';
 import type { BlockFace } from '../../place/face.ts';
 import { billNeeds, type Bill } from '../bill.ts';
-import { blockId, type BuildBlock, type Cell } from '../types.ts';
+import { blockId, MAX_BUILD_CELLS, type BuildBlock, type Cell } from '../types.ts';
 import type { PlacedDesign } from './answer.ts';
+import { afterWorld, darkInside, doorReach, spread } from './inside.ts';
 import { columnIn, rowsOf, type SiteCell, type SiteSlice } from './site.ts';
 
-/** Blocks a design places at most, both parts (the plan of a few sections; a house is a few hundred to a few thousand). */
-export const MAX_DESIGN_BLOCKS = 20_000;
+/**
+ * Blocks a design's structure places at most, and its site work, and the cells it digs: each is one build of the
+ * builder (`!build design` builds the digs, the site work, then the structure), whose most is MAX_BUILD_CELLS (decision
+ * 0170 addendum 5: 20 000 before; a house is a few hundred to a few thousand, a castle a hundred thousand).
+ */
+export const MAX_DESIGN_BLOCKS = MAX_BUILD_CELLS;
 /** Examples a check names at most. */
 const EXAMPLES = 3;
 
@@ -60,6 +68,8 @@ export interface CheckResult {
   blocks: number;
   /** The site work's blocks to build (its `set` cells and the free cells of its `fill` boxes), after the digs. */
   site: BuildBlock[];
+  /** decision 0170 addendum 5: the dark floor cells inside (world cells; the "lit" error's), for the bot's own torches. */
+  dark?: Cell[];
 }
 
 const k3 = (c: Cell): string => `${c.x},${c.y},${c.z}`;
@@ -144,7 +154,8 @@ export function checkDesign(p: PlacedDesign, d: CheckDeps): CheckResult {
   const all: BuildBlock[] = [...p.places, ...sitePlaces];
 
   // ---- the size
-  if (all.length > MAX_DESIGN_BLOCKS) errors.push(`the design places ${plural(all.length, 'block')}: at most ${MAX_DESIGN_BLOCKS}`);
+  if (p.places.length > MAX_DESIGN_BLOCKS) errors.push(`the structure places ${plural(p.places.length, 'block')}: at most ${MAX_DESIGN_BLOCKS} (the builder's most for one build); make it smaller or hollow`);
+  if (sitePlaces.length > MAX_DESIGN_BLOCKS) errors.push(`the site work places ${plural(sitePlaces.length, 'block')}: at most ${MAX_DESIGN_BLOCKS}`);
   if (all.length === 0 && p.clears.length === 0 && p.site.digs.length === 0) errors.push('the design places no block and digs nothing');
 
   // ---- ids and states (each kind once)
@@ -383,6 +394,15 @@ export function checkDesign(p: PlacedDesign, d: CheckDeps): CheckResult {
     if (start.length && !out) errors.push('the dug-out space has no way in from the open air: dig an entrance to the surface (a stair of 1-block steps, 2 cells high), the bot walks in to dig and to build');
   }
 
+  // ---- decision 0170 addendum 5: the insides once built: no dark floor under a roof, a door reached on foot
+  const dugAir = [...p.clears, ...p.site.digs].filter((c) => inSlice(c) && !placeAt.has(k3(c)));
+  const after = afterWorld({ places: [...placeAt.values()], dug: dugAir, read });
+  const dark = darkInside(after, p.places, [...p.places.map((b) => b.pos), ...p.clears.filter(inSlice)], s.origin.y + s.high);
+  if (dark.length) errors.push(`${plural(dark.length, 'floor cell')} inside ${dark.length === 1 ? 'is' : 'are'} dark, where a mob spawns (${spread(dark, EXAMPLES).map(at).join('; ')}${dark.length > EXAMPLES ? `; +${dark.length - EXAMPLES} more` : ''}): put a torch or a lantern within 12 cells of each (the light falls by 1 a cell and passes open cells, glass, slabs and stairs, not walls)`);
+  const from = { x: s.origin.x + s.site.x, y: s.origin.y, z: s.origin.z + s.site.z };
+  const reach = s.bridge ? undefined : doorReach(after, p.places, from, inSlice);
+  if (reach?.start && !reach.reached) errors.push(`no door of the structure is reached on foot from where the owner stood (${at(from)}): ${some(reach.doors.map(at))}; give the way to one a path, steps of 1 block with 2 cells of head room, and the door at its floor`);
+
   // ---- the bill (both parts; a cell that holds its block already takes none)
   const need = new Map<string, number>();
   const kept = new Set([...placeAt.keys()]);
@@ -400,6 +420,7 @@ export function checkDesign(p: PlacedDesign, d: CheckDeps): CheckResult {
     if (short.length > 10) errors.push(`+${short.length - 10} more kinds the bot cannot get`);
   }
   const digList = [...digs.values()].sort((a, b) => b.y - a.y || a.x - b.x || a.z - b.z);
+  if (digList.length > MAX_DESIGN_BLOCKS) errors.push(`the design digs ${plural(digList.length, 'cell')}: at most ${MAX_DESIGN_BLOCKS} (the builder's most for one build); level less ground or dig less`);
   const structureCells = resolved.cells.filter((c) => structAt.has(k3(c.block.pos))).length;
-  return { errors, notes, digs: digList, need, blocks: structureCells, site };
+  return { errors, notes, digs: digList, need, blocks: structureCells, site, ...(dark.length ? { dark } : {}) };
 }

@@ -125,13 +125,13 @@ Claude API"); without a key `!design` says how to set one.
 | `!design swap <name> stored` | every missing kind swapped for the closest stored kind of its shape that holds the count: `design pagoda v3 (from v2): swapped 12 lantern for soul lantern (oak door: no stored kind of its shape holds 2)` |
 | `!design versions <name>` | `starter_house_porch: v1 "with a covered porch on the front" (242 blocks, $0.29), v2 "add a chimney" (248 blocks, $0.13), v3 current "remove the porch" (203 blocks, $0.12); !design use starter_house_porch v<n> makes one current, ...` |
 | `!design use <name> v<n>` | `design starter_house_porch: v2 is the current version now ("add a chimney", 248 blocks); !build design starter_house_porch builds it` |
-| `!design list` | `designs (2, newest first; !build design <name> builds one): hill_house (underground_house, 9x5x9, 266 blocks, 426 dug), starter_house_porch v3 (7x9x9, 203 blocks, 54 dug)` |
+| `!design list` | `designs (2, newest first; !build design <name> builds one): hill_house (underground_house, 9x5x9, 206 blocks, 362 dug), starter_house_porch v3 (7x9x9, 203 blocks, 54 dug)` |
 | `!design forget <name>` | `design hill_house forgotten` (every version) |
 | `!design cost` | `designs this month: $2.14 in 5 calls of the $40.00 budget (design.monthlyUsd); by model: Fable 5.2 $1.80 in 3, Sonnet 5.5 $0.34 in 2` |
-| `!design presets` | `presets (8; !build preset <name> [x y z] [rotation] builds one, !design may start from one): animal_pen (9x5x9, 120 items), bridge_segment (3x3x4, 21 items, repeats), ...` |
-| `!build design <name> [skip missing]` | builds it where it was designed, getting what it needs from home and making or gathering the rest by itself (as if `fetch` was given): its dug cells first (`build design hill_house [dig out]: done, 426 / 426 dug ...`), then its site work (`build design hill_house [site work]: done ...`), then its structure (`build file hill_house at ...`), each with the bill, fetch rounds, scaffold and resume of every build; `!build materials design <name>` counts its structure's blocks at its place |
+| `!design presets` | `presets (8; !build preset <name> [x y z] [rotation] builds one, !design may start from one): animal_pen (9x7x9, 174 items), bridge_segment (3x3x4, 21 items, repeats), ...` |
+| `!build design <name> [skip missing]` | builds it where it was designed, getting what it needs from home and making or gathering the rest by itself (as if `fetch` was given): its dug cells first (`build design hill_house [dig out]: done, 362 / 362 dug ...`), then its site work (`build design hill_house [site work]: done ...`), then its structure (`build file hill_house at ...`), each with the bill, fetch rounds, scaffold and resume of every build; `!build materials design <name>` counts its structure's blocks at its place |
 | `!build preset <name> [x y z] [rotation] [skip missing]` | builds a preset (fetching like a design) with its floor in the ground under the bot's feet, its corner there (or its corner at x y z), turned by 0, 90, 180 or 270: the cells it stands in dug first, then its blocks |
-| `!build design\|preset\|file <name> ... instant` | on an op'd world, the owner's: the same cells at once with the game's commands; a preview (`build: preset large_house at ... instantly: 576 blocks to set in 70 commands ...`), `!build yes` runs it, `!undo` puts it back ("Instant builds" below) |
+| `!build design\|preset\|file <name> ... instant` | on an op'd world, the owner's: the same cells at once with the game's commands; a preview (`build: preset large_house at ... instantly: 782 blocks to set in 125 commands ...`), `!build yes` runs it, `!undo` puts it back ("Instant builds" below) |
 
 Say what you want in plain words: "a nice house", "a small stone tower", "an underground house" (the site's layers under
 the ground are read and the house is dug out, with a stairway in), "a bridge across this gap". With "only what you
@@ -163,14 +163,22 @@ What a design never does: it never builds by itself; it never digs, replaces or 
 site work never lies in the structure's own cells; it never uses water or lava, redstone whose working depends on the
 order blocks are placed, blocks the bot cannot get, or blocks it has nothing to place against (a beam of logs on its
 side with nothing at either end); it never builds or digs in water or lava, beside them or under
-sand and gravel. A design that fails these checks goes back to the model with what was wrong, twice at most; then the
-reply says what was wrong and nothing is saved (`design: no buildable design after 3 rounds ($1.10): what was wrong:
+sand and gravel; and once it stands, no floor under its roofs is dark enough for a mob to spawn (an attic and a
+spire's hollow too; when that is all that is wrong with a design drawn in shapes, the bot puts torches there itself),
+and you walk from where you stood to one of its doors. A design that fails these checks goes back to the model with
+what was wrong, twice at most; then the reply says what was wrong and nothing is saved (`design: no buildable design after 3 rounds ($1.10): what was wrong:
 ...`). A refusal and an answer cut off at its length are said the same way. The design is checked against the world as
 it is when it is made; build it soon.
 
-The site the model reads is at most 48 x 48 blocks and 32 high or deep, sized by the words (a small build 16 across, a
-dig-out 24 to 32, a bridge or a large build 48). A design that needs more, or a site whose chunks are not loaded, is out
-of reach of one `!design`.
+The site the model reads is sized by the words: a small build 16 across, a house 32, a large building (a tower, a
+hall, a mansion) 48, a dig-out 24 to 32, a bridge 48; a castle, a cathedral, a palace or a fortress 128 across (192
+when big, 256 when huge), a walled town, a village or a harbour 256; a size you name (`a 150 x 120 castle`, `60
+high`) that size with room round it. The most is 256 x 256 blocks and 128 high (decision
+[0170](decisions/0170-designs-from-claude.md) addendum 5), and a structure up to 262 144 blocks. A large site is read
+as a summary (the lie of the land in blocks of columns), and the design levels the ground it needs and puts a footing
+under every wall where the ground falls away. Stand near the middle of where it should go: a large site that is more
+than a fifth not loaded is refused with the part to go to first. A design that needs more is out of reach of one
+`!design`.
 
 Designs are files in `build/designs` next to the config file (`<name>.json`, a JSON layer file the builder reads like
 any other, with the design's place in the world, its digs and its site work); `!build file <name>` builds the
@@ -277,14 +285,17 @@ cost; `!design` may start from one and write only the site work for the place.
 
 | Preset | Size (x y z) | Ground | What |
 |---|---|---|---|
-| `starter_house` | 7x7x7 | level | a cobblestone house with oak log corners, a pitched oak roof, glass windows, a door, a crafting table, a furnace, a chest and torches |
-| `large_house` | 11x13x9 | level | a two-storey house: a stone brick base, oak plank walls, log corners and beams, stairs inside, windows all round, a stone gable roof |
-| `underground_house` | 9x5x9 | buried | a 7 x 7 room dug into stone, 3 high, lined, with a plank floor, torches, a crafting table, a furnace, a chest and a door on its west side |
+| `starter_house` | 9x10x9 | level | a 7 x 7 oak-framed house on a cobblestone plinth: framed windows, a spruce stair gable roof, a north door, a crafting table, a furnace, a chest and torches |
+| `large_house` | 13x18x11 | level | a two-storey 11 x 9 oak-framed house: a stone brick plinth, log posts and beams, a spruce gable roof with an overhang, a chimney at the gable end and a north door |
+| `underground_house` | 9x5x9 | buried | a 9 x 9 room dug into stone: a stone brick lining on a deepslate plinth, oak posts and beams, a plank floor, a crafting table, a furnace, a chest, torches and a door on its west side |
 | `storage_room` | 9x5x7 | level | a stone brick room with 24 chests along three walls, a crafting table, a furnace, high windows and a slab roof |
-| `watch_tower` | 5x13x5 | level | a stone tower with a ladder inside up to a walled lookout under a slab roof |
+| `watch_tower` | 7x16x7 | level | a 5 x 5 stone brick tower with log corners: two lit rooms, a ladder up to a fenced lookout under a spruce gable roof |
 | `bridge_segment` | 3x3x4 | span | one 4-long piece of a bridge: a stone brick deck, fence rails, log posts with a torch; copies join end to end |
-| `farm_shed` | 7x5x5 | level | a shed open at the front: log posts, plank walls with windows, a spruce roof, two chests, a crafting table |
-| `animal_pen` | 9x5x9 | level | an oak-fenced pen with a gate and a roofed stable in one corner |
+| `farm_shed` | 7x7x5 | level | a shed open at the front: an oak log frame on a cobblestone plinth, windows, a spruce gable roof, two chests, a crafting table |
+| `animal_pen` | 9x7x9 | level | an oak-fenced pen with a north gate and torch posts round an oak-framed stable: a spruce gable roof, a chest and a manger |
+
+Each preset but `storage_room` and `bridge_segment` is kept as a program of shapes (walls, roofs, rows of windows), and `!design from
+<preset>` changes that program as `!design change` changes a design's.
 
 The ground a preset needs: `level` stands on flat ground with its floor in the ground's top layer (`!build preset`
 digs the cells it stands in, the site work of a `!design` levels or fills the ground first); `buried` is dug into the
@@ -301,6 +312,7 @@ name in your `builds/` folder wins for `!build file`; `!build files` lists only 
 | `model` | each job's own (below) | the model of every job `models` does not name |
 | `models` | `draw`: `claude-fable-5-2`; `fit` and `repair`: `claude-sonnet-5-5`; `bridge` and `change`: `claude-opus-5-5` | a model per job: `draw` (a new design), `fit` (`!design from`), `bridge` (the words on a drawn bridge), `change` (`!design change`), `repair` (a round after the checks refused an answer); each one of `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
 | `effort` | `high` | the model's effort (`low`, `medium`, `high`, `xhigh`, `max`) |
+| `largeEffort` | `medium` | the effort of a call on a large site (over 64 across: a castle, a cathedral, a town); at `high` a castle's thinking ran past `maxTokens` with no answer |
 | `timeoutMs` | 600000 | how long one call may take |
 | `maxTokens` | 64000 | the answer's length at most (its thinking included) |
 | `monthlyUsd` | 40 | the month's spend at most (UTC months); past it `!design` is refused until the month turns |
@@ -3893,7 +3905,7 @@ from the rates the Realm measured. `buildColumnMax` 6.
 | --- | --- | --- |
 | pagoda keep, 13 x 25 x 13, 1 448 cells, storeys joined by ladders | 1 289 placed, 159 skipped; 228 columns of 2 124 blocks; 323 walks; about 68 min | 1 448 placed; 1 column of 1 block; 163 walks; about 10 min |
 | room 6 x 6 x 50, 998 cells | 458 placed, 540 skipped; 117 columns of 1 334 blocks; about 38 min | the same with `buildRise` 0; with `buildRise` 64: 998 placed, 1 column of 47 blocks, 9 walks, about 4 min |
-| large_house preset, 576 cells | 576 placed; 2 columns of 6 blocks; 77 walks; about 5 min | the same |
+| large_house preset as it was before decision 0170 addendum 5 redrew it, 576 cells | 576 placed; 2 columns of 6 blocks; 77 walks; about 5 min | the same |
 | B33's castle, 44 x 19 x 44, 3 617 cells (no stair or ladder to its upper floors) | 3 545 placed, 72 skipped; 524 columns of 4 196 blocks; 799 walks; about 144 min | 3 581 placed, 36 skipped; 516 columns of 4 156 blocks; 812 walks; about 144 min |
 
 The castle's keep was shut by its door at its first layer: its first upper floor's middle is now placed from columns
@@ -3909,7 +3921,7 @@ track and after it; "missing" is what the world lacks at the end, read cell by c
 | --- | --- | --- |
 | room 6 x 6 x 50, 998 cells | 457 placed, 541 missing; 1 318 scaffold blocks, 116 climbs; 2 227 s (pillar 2 028 s) | 998 placed, 0 missing; 47 scaffold blocks, 1 column; 127 s (pillar 73 s) |
 | pagoda keep, 1 448 cells | stuck in a corner its walks could not leave: 1 155 placed, 194 skipped, 297 missing; 1 178 scaffold blocks, 150 climbs, 319 walks; 2 875 s (pillar 1 810 s) | 1 448 placed, 0 missing; 1 scaffold block, 1 climb, 273 walks; 639 s (place 280 s, walk 233 s) |
-| large_house preset, 576 cells | 576 placed; 6 scaffold blocks, 2 climbs, 122 walks; 363 s | 576 placed; 6 scaffold blocks, 2 climbs, 117 walks; 348 s |
+| large_house preset as it was before decision 0170 addendum 5 redrew it, 576 cells | 576 placed; 6 scaffold blocks, 2 climbs, 122 walks; 363 s | 576 placed; 6 scaffold blocks, 2 climbs, 117 walks; 348 s |
 
 Every scaffold block was dug at the end, and no run died. The pagoda's walks went down its ladder holes 6 times after
 (5 blocks at most, no health lost); before, one fall of 4 cost 1 health.

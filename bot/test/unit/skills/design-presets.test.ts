@@ -1,9 +1,10 @@
 // decision 0170, docs/dev/design.md "Presets": every preset that ships with the bot (bot/data/presets) reads, its header
 // says what its layers hold (size, bill, door), and it passes the checks every design passes on a site of its ground
 // kind: on flat ground (level, turned too), dug into stone with a stairway down to its door (buried), across a ravine
-// in copies (span).
+// in copies (span); one drawn as a program (decision 0170 addendum 5) is that program expanded.
 import { describe, expect, it } from 'vitest';
-import { parseAnswer, placeAnswer } from '../../../src/skills/build/design/answer.ts';
+import { parseAnswer, placeAnswer, programLayers } from '../../../src/skills/build/design/answer.ts';
+import { expandProgram, readProgram } from '../../../src/skills/build/design/program.ts';
 import { doorFront, loadPresets, presetsText, presetStructure, PRESETS_DIR, turnCell, type Preset } from '../../../src/skills/build/design/presets.ts';
 import { designSystem } from '../../../src/skills/build/design/prompt.ts';
 import { buildDirs, loadStructure } from '../../../src/skills/build/formats/index.ts';
@@ -91,6 +92,22 @@ describe('the presets that ship with the bot', () => {
     const { result, placed } = check(gapBridge, 'a bridge across this gap', { structure: { preset: p.name, repeat: n }, origin: [104 - o.x, 63 - o.y, 199 - o.z], rotation: 270 });
     expect(result.errors).toEqual([]);
     expect(placed.size.x).toBe(n * step);
+  });
+
+  // decision 0170 addendum 5: a preset drawn as a program keeps it, and its layers are that program expanded
+  it.each(all.filter((p) => p.program).map((p) => [p.name, p] as const))('%s: its program expanded gives its layers cell for cell', (_n, p: Preset) => {
+    const r = readProgram(p.program!);
+    if (!r.ok) throw new Error(r.errors.join('; '));
+    const e = expandProgram(r.program, { side: 256, tall: 128 });
+    expect(e.min).toEqual([0, 0, 0]);
+    const pl = programLayers(e, p.name);
+    const cells = (layers: string[][], legend: Record<string, unknown>): string[] =>
+      readLayers(JSON.stringify({ name: p.name, layers, legend }), p.name)
+        .blocks.map((b) => `${b.pos.x},${b.pos.y},${b.pos.z} ${b.name} ${JSON.stringify(b.states ?? {})}`)
+        .sort();
+    const t = presetStructure(p);
+    expect(cells(pl.layers, pl.legend)).toEqual(cells(t.layers, t.legend));
+    expect(pl.clears.length).toBe((p.clear ?? []).reduce((n, b) => n + (Math.abs(b[3] - b[0]) + 1) * (Math.abs(b[4] - b[1]) + 1) * (Math.abs(b[5] - b[2]) + 1), 0));
   });
 
   it('the system block lists each preset with its footprint and door front by rotation', () => {

@@ -29,6 +29,12 @@ export const DESIGN_JOB_MODELS: Readonly<Record<DesignJob, DesignModel>> = {
 };
 /** Its thinking effort (output_config.effort): high is Fable's own default; xhigh only once measured better. */
 export const DESIGN_EFFORT = 'high';
+/**
+ * decision 0170 addendum 5: the effort of a call on a large site (over 64 across: a castle, a cathedral, a town). At
+ * high, Fable 5.2 thought a castle's whole 64 000 tokens away (693 s, $2.78) and wrote no answer; at medium it drew
+ * one in 268 s.
+ */
+export const DESIGN_LARGE_EFFORT = 'medium';
 /** One design call (the stream from the first byte to the last) may take this long. */
 export const DESIGN_TIMEOUT_MS = 600_000;
 /** The answer's token limit (thinking and text together). */
@@ -49,6 +55,8 @@ export const DesignConfigSchema = z
       .optional(),
     /** output_config.effort (default high). */
     effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+    /** output_config.effort of a call on a large site, over 64 across (default medium). */
+    largeEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
     /** One call may take this long, ms (default 600000). */
     timeoutMs: z.number().int().min(10_000).max(1_800_000).optional(),
     /** The answer's token limit (default 64000). */
@@ -64,6 +72,8 @@ export interface DesignConfig {
   /** The model of each job: `models.<job>`, else `model`, else the job's measured default. */
   models: Record<DesignJob, DesignModel>;
   effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /** decision 0170 addendum 5: the effort on a large site (site.ts FULL_TEXT_SIDE). */
+  largeEffort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   timeoutMs: number;
   maxTokens: number;
   monthlyUsd: number;
@@ -74,6 +84,7 @@ export function resolveDesignConfig(input: DesignConfigInput | undefined): Desig
   return {
     models: { draw: pick('draw'), fit: pick('fit'), bridge: pick('bridge'), change: pick('change'), repair: pick('repair') },
     effort: input?.effort ?? DESIGN_EFFORT,
+    largeEffort: input?.largeEffort ?? DESIGN_LARGE_EFFORT,
     timeoutMs: input?.timeoutMs ?? DESIGN_TIMEOUT_MS,
     maxTokens: input?.maxTokens ?? DESIGN_MAX_TOKENS,
     monthlyUsd: input?.monthlyUsd ?? DESIGN_MONTHLY_USD,

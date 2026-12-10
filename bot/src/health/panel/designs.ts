@@ -16,6 +16,9 @@
 //   GET /api/designs/atlas/<key>.png
 //                                  that atlas (decision 0061 addendum 2; icons/blocktex.ts), built on first use
 //
+// A view of more than PACK_FROM cells is sent with its lists of cells packed (decision 0170 addendum 5): runs of cells
+// over the view's frame and their kinds as characters (packView; the client's unpackView reads it back).
+//
 // Read-only: changing a design, making a version current, copying a preset and building are chat commands through
 // POST /api/cmd (`!design change ...`, `!design use ...`, `!design from ...`, `!build design ...`), checked by role there.
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -36,7 +39,7 @@ import type { HealthRoute } from '../map/routes.ts';
 import { PANEL_BUDGETS } from './budgets.ts';
 import { colourOf, shapeOf } from './designshapes.ts';
 import type { BlockTextures } from './icons/blocktex.ts';
-import { DESIGN_ATLAS_PREFIX, DESIGN_BILL_PATH, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_TOPIC } from './shared.ts';
+import { DESIGN_ATLAS_PREFIX, DESIGN_BILL_PATH, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_TOPIC, VIEW_KIND_CHARS } from './shared.ts';
 import type { StreamHub, Topic } from './stream.ts';
 
 /** The topic is sampled this often while a stream listens (the seconds of a call in flight). */
@@ -49,6 +52,8 @@ export const TOPIC_DESIGNS = 40;
 export const LIST_TTL_MS = 30_000;
 /** Ground cells a view carries at most (the nearest the design first). */
 export const TERRAIN_MAX = 24_000;
+/** decision 0170 addendum 5: a view with more cells than this (its lists together) is sent packed (packView). */
+export const PACK_FROM = 20_000;
 
 /** One saved design in the list. */
 export interface DesignRow {
@@ -156,6 +161,27 @@ export interface ViewKind {
   c: number;
   b: number[];
   t?: 1;
+}
+
+/**
+ * decision 0170 addendum 5: a list of cells packed: `r` the runs over the view's frame (cells in the order x, then z,
+ * then y: the empty cells skipped, then the cells in a row, two numbers a run), `k` the cells' kinds, one character a
+ * cell from VIEW_KIND_CHARS (`w` 2: two, the first the larger part).
+ */
+export interface PackedCells {
+  r: number[];
+  k?: string;
+  w?: 2;
+}
+export type ViewCells = number[] | PackedCells;
+
+/** GET /api/designs/view as sent: a DesignView whose lists of cells may be packed. */
+export interface WireView extends Omit<DesignView, 'blocks' | 'site' | 'digs' | 'terrain' | 'diff'> {
+  blocks: ViewCells;
+  site: ViewCells;
+  digs: ViewCells;
+  terrain: ViewCells | null;
+  diff: (Omit<NonNullable<DesignView['diff']>, 'added' | 'removed' | 'changed'> & { added: ViewCells; removed: ViewCells; changed: ViewCells }) | null;
 }
 
 /** GET /api/designs/view */
@@ -278,6 +304,57 @@ class Palette {
   }
 }
 
+/** The most kinds a packed list can name (two characters a cell). */
+const PACK_KINDS = VIEW_KIND_CHARS.length * VIEW_KIND_CHARS.length;
+
+/** A list of cells (`stride` numbers a cell, the kind last) packed over a frame of `size` (PackedCells). */
+export function packCells(list: readonly number[], stride: 3 | 4, size: readonly [number, number, number], kinds: number): ViewCells {
+  if (kinds > PACK_KINDS) return [...list];
+  const X = size[0];
+  const Z = size[2];
+  const n = Math.floor(list.length / stride);
+  // each cell's place in the frame and its kind in one number, sorted
+  const keyed = new Float64Array(n);
+  for (let i = 0; i < n; i++) keyed[i] = ((list[i * stride + 1]! * Z + list[i * stride + 2]!) * X + list[i * stride]!) * PACK_KINDS + (stride === 4 ? list[i * stride + 3]! : 0);
+  keyed.sort();
+  const C = VIEW_KIND_CHARS;
+  const wide = kinds > C.length;
+  const r: number[] = [];
+  const k: string[] = [];
+  let end = 0;
+  for (let i = 0; i < n; ) {
+    const p0 = Math.floor(keyed[i]! / PACK_KINDS);
+    let len = 1;
+    while (i + len < n && Math.floor(keyed[i + len]! / PACK_KINDS) === p0 + len) len++;
+    r.push(p0 - end, len);
+    if (stride === 4) {
+      for (let j = 0; j < len; j++) {
+        const kind = keyed[i + j]! % PACK_KINDS;
+        k.push(wide ? C[Math.floor(kind / C.length)]! + C[kind % C.length]! : C[kind]!);
+      }
+    }
+    end = p0 + len;
+    i += len;
+  }
+  return stride === 4 ? { r, k: k.join(''), ...(wide ? { w: 2 as const } : {}) } : { r };
+}
+
+/** A view as the route sends it: its lists of cells packed when it has more than PACK_FROM cells together. */
+export function packView(v: DesignView): WireView {
+  const cells = v.blocks.length / 4 + v.site.length / 4 + v.digs.length / 3 + (v.terrain?.length ?? 0) / 4 + (v.diff ? v.diff.added.length / 3 + v.diff.removed.length / 4 + v.diff.changed.length / 3 : 0);
+  if (cells <= PACK_FROM) return v;
+  const s = v.size;
+  const n = v.kinds.length;
+  return {
+    ...v,
+    blocks: packCells(v.blocks, 4, s, n),
+    site: packCells(v.site, 4, s, n),
+    digs: packCells(v.digs, 3, s, n),
+    terrain: v.terrain === null ? null : packCells(v.terrain, 4, s, n),
+    diff: v.diff ? { ...v.diff, added: packCells(v.diff.added, 3, s, n), removed: packCells(v.diff.removed, 4, s, n), changed: packCells(v.diff.changed, 3, s, n) } : null,
+  };
+}
+
 /** The ground of a kept site that shows: cells not free beside a free one, the design's own cells aside. */
 export function terrainCells(snap: SiteSnapshot, taken: ReadonlySet<string>, centre: Cell, max = TERRAIN_MAX): { pos: Cell; name: string }[] {
   const s = siteFromSnapshot(snap);
@@ -295,7 +372,8 @@ export function terrainCells(snap: SiteSnapshot, taken: ReadonlySet<string>, cen
         let shows = false;
         for (const [dx, dy, dz] of N) {
           const n = s.read(x + dx, y + dy, z + dz);
-          if (n?.free || (n?.liquid && !c.liquid)) {
+          // (a free cell the design builds in hides it: the ground under a large build is not sent)
+          if ((n?.free || (n?.liquid && !c.liquid)) && !taken.has(`${pos.x + dx},${pos.y + dy},${pos.z + dz}`)) {
             shows = true;
             break;
           }
@@ -639,7 +717,7 @@ export class DesignsLive {
         return true;
       }
       this.view({ ...(name ? { name } : {}), ...(rev !== undefined ? { rev } : {}), ...(preset !== null ? { preset: preset.toLowerCase().slice(0, 40) } : {}), ...(sp.get('tex') === '1' ? { tex: true } : {}) }).then(
-        (v) => (typeof v === 'string' ? send(res, 404, { error: v }) : sendZipped(res, v, method === 'HEAD', /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')))),
+        (v) => (typeof v === 'string' ? send(res, 404, { error: v }) : sendZipped(res, packView(v), method === 'HEAD', /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')))),
         (e: unknown) => send(res, 500, { error: e instanceof Error ? e.message : String(e) }),
       );
       return true;
@@ -670,12 +748,12 @@ export class DesignsLive {
 }
 
 /** A view answer, gzipped when the browser takes it (a large site's ground is most of it and packs well). */
-export function viewBody(v: DesignView, zip: boolean): Buffer {
+export function viewBody(v: WireView, zip: boolean): Buffer {
   const raw = Buffer.from(`${JSON.stringify(v)}\n`, 'utf8');
   return zip ? gzipSync(raw, { level: 6 }) : raw;
 }
 
-function sendZipped(res: ServerResponse, v: DesignView, head: boolean, zip: boolean): void {
+function sendZipped(res: ServerResponse, v: WireView, head: boolean, zip: boolean): void {
   if (res.headersSent) return;
   const out = viewBody(v, zip);
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': out.length, vary: 'accept-encoding', ...(zip ? { 'content-encoding': 'gzip' } : {}) });

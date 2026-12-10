@@ -275,10 +275,12 @@ describe('the presets and a bridge: far fewer commands than blocks', () => {
     return gridFor([...a.placed.places], a.placed.clears);
   }
 
+  // (the presets redrawn as programs, decision 0170 addendum 5: more detail a block, so fewer blocks a command; the
+  // large house 6.0 and the watch tower 4.2 measured)
   it.each([
-    ['large_house', 7],
+    ['large_house', 6],
     ['starter_house', 5],
-    ['watch_tower', 7],
+    ['watch_tower', 4],
     ['storage_room', 6],
   ] as const)('%s: exact, at least %i blocks a command (one plan of each strategy)', (name, per) => {
     const g = preset(name);

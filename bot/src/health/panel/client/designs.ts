@@ -11,12 +11,12 @@
 // every kind of it (`!design swap <name> <block> with <block>`), and "Use stored kinds" swaps every missing kind for a
 // stored one that holds the count (`!design swap <name> stored`). The table is asked again when the topic's `stock`
 // changes (the chests changed).
-import { DESIGN_TEX_KEY, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow } from '../shared.ts';
+import { DESIGN_TEX_KEY, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow, type WireView } from '../shared.ts';
 import { createBom } from './bom.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
 import { dur, nice, why, type El } from './dom.ts';
 import type { Page } from './page.ts';
-import { factsLine, layersOf, markKinds } from './scene.ts';
+import { factsLine, layersOf, markKinds, unpackView } from './scene.ts';
 import { createView3D, type ThreeLike, type View3D } from './viewer.ts';
 import type { Views } from './views.ts';
 
@@ -130,7 +130,7 @@ export function setupDesigns(page: Page, views: Views): void {
     const q = `${o.kind === 'preset' ? `preset=${encodeURIComponent(o.name)}` : `name=${encodeURIComponent(o.name)}${o.rev ? `&rev=${o.rev}` : ''}`}${texOn() ? '&tex=1' : ''}`;
     let v: DesignView;
     try {
-      v = await get<DesignView>(`${DESIGN_VIEW_PATH}?${q}`);
+      v = unpackView(await get<WireView>(`${DESIGN_VIEW_PATH}?${q}`));
     } catch (e) {
       if (n === asked) say(`Not shown: ${why(e)}`);
       return;

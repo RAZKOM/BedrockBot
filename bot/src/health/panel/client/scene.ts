@@ -1,8 +1,9 @@
 // The Designs screen's 3D view, its pure half (docs/dev/design.md "The 3D view"): what the view draws from a design's
 // view data (GET /api/designs/view), with no three.js and no DOM, so it runs in the unit tests. viewer.ts hands these
 // arrays to three.js: one instanced mesh per kind of block (its boxes as one geometry), the ground the same way but
-// dim, and line boxes for the dug cells and for what changed.
-import type { DesignView } from '../shared.ts';
+// dim, and line boxes for the dug cells and for what changed. A large view comes packed (unpackView), and a cell
+// closed in on all six sides by full blocks that show is not drawn (decision 0170 addendum 5).
+import { VIEW_KIND_CHARS, type DesignView, type ViewCells, type WireView } from '../shared.ts';
 
 /** What shows: the site work (and the dug cells as boxes), the kept ground, what changed, the layers up to `cut`. */
 export interface SceneOpts {
@@ -103,13 +104,89 @@ export function boxUv(boxes: readonly number[], faces: readonly number[], cols: 
 
 const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
-/** The cells of each kind and part that show with `o` (the ground leaves out the dug cells while the site work shows). */
-export function sceneCells(v: Pick<DesignView, 'blocks' | 'site' | 'digs' | 'terrain'>, o: SceneOpts): KindCells[] {
+/** A kind character's number (VIEW_KIND_CHARS), -1 for none. */
+let CODES: Int16Array | undefined;
+
+/** A list of cells as the view sends it: the cells themselves (`stride` numbers a cell) or packed (designs.ts packCells). */
+export function unpackCells(c: ViewCells, stride: 3 | 4, size: readonly [number, number, number]): number[] {
+  if (Array.isArray(c)) return c;
+  if (!CODES) {
+    CODES = new Int16Array(128).fill(-1);
+    for (let i = 0; i < VIEW_KIND_CHARS.length; i++) CODES[VIEW_KIND_CHARS.charCodeAt(i)] = i;
+  }
+  const X = size[0];
+  const Z = size[2];
+  const w = c.w ?? 1;
+  const n = VIEW_KIND_CHARS.length;
+  const k = c.k ?? '';
+  const out: number[] = [];
+  let pos = 0;
+  let at = 0;
+  for (let i = 0; i + 1 < c.r.length; i += 2) {
+    pos += c.r[i]!;
+    const len = c.r[i + 1]!;
+    for (let j = 0; j < len; j++, pos++) {
+      const x = pos % X;
+      const t = (pos - x) / X;
+      const z = t % Z;
+      out.push(x, (t - z) / Z, z);
+      if (stride === 4) {
+        let kind = 0;
+        for (let q = 0; q < w; q++) kind = kind * n + CODES[k.charCodeAt(at++)]!;
+        out.push(kind);
+      }
+    }
+  }
+  return out;
+}
+
+/** A view as GET /api/designs/view sends it, with its lists of cells as plain numbers again. */
+export function unpackView(w: WireView): DesignView {
+  const s = w.size;
+  return {
+    ...w,
+    blocks: unpackCells(w.blocks, 4, s),
+    site: unpackCells(w.site, 4, s),
+    digs: unpackCells(w.digs, 3, s),
+    terrain: w.terrain === null ? null : unpackCells(w.terrain, 4, s),
+    diff: w.diff ? { ...w.diff, added: unpackCells(w.diff.added, 3, s), removed: unpackCells(w.diff.removed, 4, s), changed: unpackCells(w.diff.changed, 3, s) } : null,
+  };
+}
+
+/** The most cells a frame may hold for the six-sides test (a larger one draws every cell). */
+const CLOSED_MAX = 32_000_000;
+
+/**
+ * Whether a cell is closed in: a full, opaque block that shows on each of its six sides (the structure's and, with the
+ * site work on, the site work's; the layers under the cut). undefined: no test (no kinds, or too large a frame).
+ */
+function closedTest(v: Pick<DesignView, 'blocks' | 'site' | 'size'> & { kinds?: DesignView['kinds'] }, o: SceneOpts): ((x: number, y: number, z: number) => boolean) | undefined {
+  if (!v.kinds) return undefined;
+  const [X, Y, Z] = v.size;
+  if (X * Y * Z > CLOSED_MAX) return undefined;
+  const full = v.kinds.map((k) => k.t !== 1 && k.b.length === 6 && k.b[0] === 0 && k.b[1] === 0 && k.b[2] === 0 && k.b[3] === 16 && k.b[4] === 16 && k.b[5] === 16);
+  const grid = new Uint8Array(X * Y * Z);
+  const mark = (list: readonly number[]): void => {
+    for (let i = 0; i + 3 < list.length; i += 4) if (list[i + 1]! < o.cut && full[list[i + 3]!]) grid[(list[i + 1]! * Z + list[i + 2]!) * X + list[i]!] = 1;
+  };
+  mark(v.blocks);
+  if (o.site) mark(v.site);
+  const at = (x: number, y: number, z: number): boolean => x >= 0 && y >= 0 && z >= 0 && x < X && y < Y && z < Z && grid[(y * Z + z) * X + x] === 1;
+  return (x, y, z) => at(x + 1, y, z) && at(x - 1, y, z) && at(x, y + 1, z) && at(x, y - 1, z) && at(x, y, z + 1) && at(x, y, z - 1);
+}
+
+/**
+ * The cells of each kind and part that show with `o` (the ground leaves out the dug cells while the site work shows).
+ * With the view's kinds and size, a structure or site cell closed in on all six sides is left out (it is never seen).
+ */
+export function sceneCells(v: Pick<DesignView, 'blocks' | 'site' | 'digs' | 'terrain'> & { size?: DesignView['size']; kinds?: DesignView['kinds'] }, o: SceneOpts): KindCells[] {
   const by = new Map<string, KindCells>();
+  const closed = v.size ? closedTest({ ...v, size: v.size }, o) : undefined;
   const add = (part: 0 | 1 | 2, list: readonly number[]): void => {
     for (let i = 0; i + 3 < list.length; i += 4) {
       const y = list[i + 1]!;
       if (y >= o.cut) continue;
+      if (part < 2 && closed?.(list[i]!, y, list[i + 2]!)) continue;
       const kind = list[i + 3]!;
       const k = `${part}:${kind}`;
       let e = by.get(k);

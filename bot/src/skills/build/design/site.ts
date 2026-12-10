@@ -28,23 +28,49 @@ export interface SitePlan {
   up: number;
 }
 
-/** The slice's most (the brief's bound: about 48 x 48, 32 tall or deep). */
-export const SITE_MAX_SIDE = 48;
-export const SITE_MAX_TALL = 32;
+/**
+ * The slice's most (decision 0170 addendum 5: 256 across, 128 up or down; a house's site is still 16 to 48, the
+ * large sites are for castles, towns and the like, or a size the request names).
+ */
+export const SITE_MAX_SIDE = 256;
+export const SITE_MAX_TALL = 128;
+/** A large building's slice (a mansion, a tower, a hall: the slice before decision 0170 addendum 5). */
+const LARGE_SIDE = 48;
+const LARGE_UP = 32;
 
 const DIG_RE = /\b(underground|under ?ground|below (the )?ground|cellar|basement|bunker|vault|dug[- ]?out|dig(s|ging)?|dug|cave|mine|tunnel|crypt|beneath|burrow|hobbit)\b/i;
 const SPAN_RE = /\b(bridge|across|span(ning)?|over (the|this|that) (gap|river|ravine|canyon|water|lake|valley|stream|chasm))\b/i;
 const LARGE_RE = /\b(large|big|huge|great|castle|mansion|tower|palace|temple|church|cathedral|keep|fort(ress)?|manor|hall|warehouse|barn)\b/i;
 const SMALL_RE = /\b(small|tiny|little|shed|hut|well|fountain|statue|bench|lamp|lamppost|kiosk|stall|shrine|pond|gazebo|outhouse|doghouse|mailbox|porch)\b/i;
 const DEEP_RE = /\b(deep|large|big|huge|two[- ]stor(e)?y|levels?|floors)\b/i;
+/** decision 0170 addendum 5: a building of many parts (a castle, a cathedral, a palace): a slice of 128, or 192 when big. */
+const GRAND_RE = /\b(castles?|fortress(es)?|forts?|palaces?|cathedrals?|abbey|monastery|citadel|stronghold|ch[aâ]teau|colosseum|amphitheatre|arena|stadium|basilica|ziggurat)\b/i;
+/** A settlement (a walled town, a harbour): the largest slice. */
+const TOWN_RE = /\b(towns?|villages?|city|cities|harbou?rs?|ports?|docks?|settlements?|walled|market ?square|hamlet)\b/i;
+const BIG_RE = /\b(big|large|great|grand)\b/i;
+const HUGE_RE = /\b(huge|enormous|giant|gigantic|massive|colossal|vast|immense|much (much )?bigger|very (big|large))\b/i;
+/** A size the request names: `200 x 150`, `120 wide`, `a 90 block castle`. */
+const SIZE_RE = /\b(\d{2,3})\s*(?:x|by|×)\s*(\d{2,3})\b|\b(\d{2,3})\s*(?:blocks?\s*)?(?:wide|across|long|square|side)\b|\b(\d{2,3})[- ]blocks?\b/i;
+const TALL_RE = /\b(\d{2,3})\s*(?:blocks?\s*)?(?:high|tall)\b/i;
 
-/** The slice a request implies (a dig-out, a span over a gap, a surface build small, plain or large). */
+/** The slice a request implies (a dig-out, a span over a gap, a surface build small, plain, large or grand). */
 export function sitePlanFor(words: string): SitePlan {
-  if (DIG_RE.test(words)) return { kind: 'dig', side: LARGE_RE.test(words) ? 32 : 24, depth: DEEP_RE.test(words) ? 24 : 16, up: 8 };
-  if (SPAN_RE.test(words)) return { kind: 'span', side: SITE_MAX_SIDE, depth: SITE_MAX_TALL, up: 16 };
-  if (LARGE_RE.test(words)) return { kind: 'surface', side: SITE_MAX_SIDE, depth: 12, up: SITE_MAX_TALL };
-  if (SMALL_RE.test(words)) return { kind: 'surface', side: 16, depth: 8, up: 16 };
-  return { kind: 'surface', side: 32, depth: 12, up: 24 };
+  // decision 0170 addendum 5: a size named, a settlement, a grand building (`70 blocks across` names a size, not a span)
+  const named = SIZE_RE.exec(words);
+  const plain = named ? words.replace(named[0], ' ') : words;
+  if (DIG_RE.test(plain)) return { kind: 'dig', side: LARGE_RE.test(words) ? 32 : 24, depth: DEEP_RE.test(words) ? 24 : 16, up: 8 };
+  if (SPAN_RE.test(plain)) return { kind: 'span', side: LARGE_SIDE, depth: LARGE_UP, up: 16 };
+  const tall = TALL_RE.exec(words);
+  const up = tall ? Math.min(SITE_MAX_TALL, Number(tall[1]) + 8) : undefined;
+  if (named) {
+    const n = Math.max(...[named[1], named[2], named[3], named[4]].filter((v): v is string => v !== undefined).map(Number));
+    if (n >= 16) return { kind: 'surface', side: Math.min(SITE_MAX_SIDE, n + 16), depth: 16, up: up ?? Math.min(SITE_MAX_TALL, Math.max(LARGE_UP, Math.round(n / 2))) };
+  }
+  if (TOWN_RE.test(words)) return { kind: 'surface', side: SITE_MAX_SIDE, depth: 16, up: up ?? 96 };
+  if (GRAND_RE.test(words)) return { kind: 'surface', side: HUGE_RE.test(words) ? SITE_MAX_SIDE : BIG_RE.test(words) ? 192 : 128, depth: 16, up: up ?? 96 };
+  if (LARGE_RE.test(words)) return { kind: 'surface', side: LARGE_SIDE, depth: 12, up: up ?? LARGE_UP };
+  if (SMALL_RE.test(words)) return { kind: 'surface', side: 16, depth: 8, up: up ?? 16 };
+  return { kind: 'surface', side: 32, depth: 12, up: up ?? 24 };
 }
 
 /** Reads one cell of the world (undefined: not loaded). */
@@ -64,6 +90,8 @@ export interface SiteCell {
   built: boolean;
   /** Falls when the block under it goes (sand, gravel, ...). */
   gravity: boolean;
+  /** decision 0170 addendum 5: a tree's block (a log, leaves, a mushroom block): over the terrain, not ground of it. */
+  tree?: boolean;
 }
 
 const AIR = new Set(['air', 'cave_air', 'void_air', 'structure_void', 'light_block']);
@@ -73,11 +101,15 @@ export function asBlockInfo(b: { name: string; boxes: readonly (readonly number[
   return { name: b.name, stateId: typeof b.stateId === 'number' ? b.stateId : -1, states: b.states ?? {}, hardness: b.hardness ?? 0, solid: b.boxes.length > 0, boxes: b.boxes as BlockInfo['boxes'] };
 }
 
+/** A tree's blocks (decision 0170 addendum 5: the terrain's height is read under them). */
+const TREE_RE = /(_log|_wood|_leaves|^leaves2?|^log2?|_stem|_hyphae|mushroom_block|^mushroom_stem|^mangrove_roots|^bee_nest|^vine|^cocoa|^azalea|^flowering_azalea)$/;
+
 export function siteCellOf(info: BlockInfo | undefined): SiteCell | undefined {
   if (!info || info.name === 'unknown') return undefined;
   const c = classify(info);
   const free = !c.liquid && (AIR.has(info.name) || REPLACEABLE.has(info.name) || info.name.startsWith('light_block'));
-  return { name: info.name, free, liquid: c.liquid, solid: c.boxes.length > 0 && !c.liquid, built: c.protect, gravity: c.gravity };
+  const tree = !free && !c.protect && (c.leaves || TREE_RE.test(info.name));
+  return { name: info.name, free, liquid: c.liquid, solid: c.boxes.length > 0 && !c.liquid, built: c.protect, gravity: c.gravity, ...(tree ? { tree } : {}) };
 }
 
 export interface SiteSlice {
@@ -132,20 +164,57 @@ export function siteSpot(side: number, facing: Cardinal, centred: boolean): { x:
   }
 }
 
+/**
+ * A slice's reader with each cell read once (decision 0170 addendum 5: a site of 256 x 256 columns reads millions of
+ * cells): per column of the frame and the ring round it a kind index per y (-2 not read yet, -1 not loaded), the kinds
+ * read once per block state (a test world's blocks, with no state id, by name and states).
+ */
+function cellCache(reader: SiteReader, origin: Cell, side: number, rows: number): (x: number, y: number, z: number) => SiteCell | undefined {
+  const kinds: (SiteCell | undefined)[] = [];
+  const kindOf = new Map<number | string, number>();
+  const w = side + 2;
+  const Y0 = -(SITE_MAX_TALL + 2);
+  const YR = 2 * SITE_MAX_TALL + 5;
+  const cols: (Int16Array | undefined)[] = new Array<Int16Array | undefined>(w * (rows + 2));
+  const fetch = (x: number, y: number, z: number): number => {
+    const info = reader.blockAt({ x: origin.x + x, y: origin.y + y, z: origin.z + z });
+    if (!info || info.name === 'unknown') return -1;
+    const k = info.stateId >= 0 ? info.stateId : `${info.name}|${info.boxes.length}|${JSON.stringify(info.states)}`;
+    let i = kindOf.get(k);
+    if (i === undefined) {
+      i = kinds.length;
+      kinds.push(siteCellOf(info));
+      kindOf.set(k, i);
+    }
+    return i;
+  };
+  return (x, y, z) => {
+    if (x < -1 || z < -1 || x > side || z > rows || y < Y0 || y >= Y0 + YR) {
+      const i = fetch(x, y, z);
+      return i < 0 ? undefined : kinds[i];
+    }
+    const ci = (z + 1) * w + x + 1;
+    let col = cols[ci];
+    if (!col) {
+      col = new Int16Array(YR).fill(-2);
+      cols[ci] = col;
+    }
+    let i = col[y - Y0]!;
+    if (i === -2) {
+      i = fetch(x, y, z);
+      col[y - Y0] = i;
+    }
+    return i < 0 ? undefined : kinds[i];
+  };
+}
+
 /** Read the slice round `feet` (a cell) for `plan`. Cells are read again later through `read` (the checks). */
 export function readSite(reader: SiteReader, feet: Cell, facing: Cardinal, plan: SitePlan, o: { centred?: boolean } = {}): SiteSlice {
   const side = Math.min(SITE_MAX_SIDE, plan.side);
   const centred = o.centred ?? false;
   const site = siteSpot(side, facing, centred);
   const origin = { x: feet.x - site.x, y: feet.y, z: feet.z - site.z };
-  const cache = new Map<string, SiteCell | undefined>();
-  const read = (x: number, y: number, z: number): SiteCell | undefined => {
-    const k = `${x},${y},${z}`;
-    if (cache.has(k)) return cache.get(k);
-    const c = siteCellOf(reader.blockAt({ x: origin.x + x, y: origin.y + y, z: origin.z + z }));
-    cache.set(k, c);
-    return c;
-  };
+  const read = cellCache(reader, origin, side, side);
   const scanHigh = plan.up;
   const scanLow = -Math.max(plan.depth, 8);
   const ground: (number | undefined)[] = [];
@@ -294,10 +363,10 @@ export interface SiteSnapshot {
 }
 
 /** A kind's flags in a snapshot. */
-export const SNAP_FLAGS = { free: 1, water: 2, lava: 4, solid: 8, built: 16, gravity: 32 } as const;
+export const SNAP_FLAGS = { free: 1, water: 2, lava: 4, solid: 8, built: 16, gravity: 32, tree: 64 } as const;
 
 const flagsOf = (c: SiteCell): number =>
-  (c.free ? SNAP_FLAGS.free : 0) | (c.liquid === 'water' ? SNAP_FLAGS.water : 0) | (c.liquid === 'lava' ? SNAP_FLAGS.lava : 0) | (c.solid ? SNAP_FLAGS.solid : 0) | (c.built ? SNAP_FLAGS.built : 0) | (c.gravity ? SNAP_FLAGS.gravity : 0);
+  (c.free ? SNAP_FLAGS.free : 0) | (c.liquid === 'water' ? SNAP_FLAGS.water : 0) | (c.liquid === 'lava' ? SNAP_FLAGS.lava : 0) | (c.solid ? SNAP_FLAGS.solid : 0) | (c.built ? SNAP_FLAGS.built : 0) | (c.gravity ? SNAP_FLAGS.gravity : 0) | (c.tree ? SNAP_FLAGS.tree : 0);
 
 const cellOfKind = ([name, f]: [string, number]): SiteCell => ({
   name,
@@ -306,6 +375,7 @@ const cellOfKind = ([name, f]: [string, number]): SiteCell => ({
   solid: (f & SNAP_FLAGS.solid) !== 0,
   built: (f & SNAP_FLAGS.built) !== 0,
   gravity: (f & SNAP_FLAGS.gravity) !== 0,
+  ...(f & SNAP_FLAGS.tree ? { tree: true } : {}),
 });
 
 /** A strip's columns as runs over the frame (out, in, out, ...). */
@@ -448,12 +518,14 @@ export function siteFromSnapshot(n: SiteSnapshot): SiteSlice {
 
 /** Characters with a fixed meaning in the site's grids. */
 export const SITE_CHARS = { free: '.', water: '~', lava: '%', built: '#', unknown: '?' } as const;
+/** decision 0170 addendum 5: trees in a large site's summary. */
+const TREE_CHAR = 'T';
 const POOL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@&*+=<>^';
 
 /** One character a block name, by how often it occurs (its first letter when free). */
-function legendOf(counts: Map<string, number>): Map<string, string> {
+function legendOf(counts: Map<string, number>, reserved: readonly string[] = []): Map<string, string> {
   const out = new Map<string, string>();
-  const used = new Set<string>(Object.values(SITE_CHARS));
+  const used = new Set<string>([...Object.values(SITE_CHARS), ...reserved]);
   for (const [name] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
     const first = name.replace(/^(deepslate_|cobbled_)/, '')[0] ?? 'x';
     const pick = [first, first.toUpperCase(), ...POOL].find((c) => !used.has(c));
@@ -491,7 +563,7 @@ const EXCEPTIONS_MAX = 40;
  * A grid of rows (z) of characters (x), after `<all> `: `s` when every cell is one character, `s except c at 0,0
  * 13,2; i at 4,6 (x,z)` when few differ, else (on lines of their own) the grid with its column header.
  */
-function gridLines(rows: readonly string[], all: string): string[] {
+function gridLines(rows: readonly string[], all: string, step = 1): string[] {
   const counts = new Map<string, number>();
   for (const r of rows) for (const c of r) counts.set(c, (counts.get(c) ?? 0) + 1);
   const common = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '?';
@@ -505,21 +577,28 @@ function gridLines(rows: readonly string[], all: string): string[] {
     });
   });
   if (n === 0) return [`${all} ${common}`];
-  if (n <= EXCEPTIONS_MAX) return [`${all} ${common} except ${[...odd].map(([c, at]) => `${c} at ${at.join(' ')}`).join('; ')} (x,z)`];
-  const out = header(rows[0]?.length ?? 0, '      ');
+  if (n <= EXCEPTIONS_MAX) return [`${all} ${common} except ${[...odd].map(([c, at]) => `${c} at ${at.join(' ')}`).join('; ')} (${step > 1 ? 'grid column,row' : 'x,z'})`];
+  const out = step > 1 ? [`grid columns 0..${(rows[0]?.length ?? 1) - 1} left to right (x ${step} times the column), rows z ${step} times the row:`] : header(rows[0]?.length ?? 0, '      ');
   // (the rows after a row that repeat it are said once)
   for (let z = 0; z < rows.length; ) {
-    out.push(`z ${String(z).padStart(2)}: ${rows[z]}`);
+    out.push(`z ${String(z * step).padStart(step > 1 ? 3 : 2)}: ${rows[z]}`);
     let k = z + 1;
     while (k < rows.length && rows[k] === rows[z]) k++;
-    if (k > z + 1) out.push(`z ${z + 1}${k - 1 > z + 1 ? `..${k - 1}` : ''}: same as z ${z}`);
+    if (k > z + 1) out.push(`z ${(z + 1) * step}${k - 1 > z + 1 ? `..${(k - 1) * step}` : ''}: same as z ${z * step}`);
     z = k;
   }
   return out;
 }
 
+/** Sites up to this many columns a side are said cell by cell; a larger one as a summary of blocks of columns. */
+export const FULL_TEXT_SIDE = 64;
+/** A summary's grids have at most this many cells a side. */
+export const SUMMARY_CELLS = 64;
+
 /** The slice as the model reads it: the frame, the owner, the ground heights, the top blocks, a dig-out's layers. */
 export function siteText(s: SiteSlice): string {
+  // (a bridge's strip is said cell by cell at any length: only the columns near its line)
+  if (Math.max(s.side, rowsOf(s)) > FULL_TEXT_SIDE && !s.layers && !s.inside) return siteSummaryText(s);
   const n = s.side;
   const nz = rowsOf(s);
   const lines: string[] = [];
@@ -588,5 +667,155 @@ export function siteText(s: SiteSlice): string {
       prevY = l.y;
     }
   }
+  return lines.join('\n');
+}
+
+// ---- a large site's summary (decision 0170 addendum 5) -------------------------------------------------------------
+
+/** A column's terrain: the ground height under its trees (the first free cell over the top block that is no tree's). */
+export function terrainOf(s: SiteSlice, x: number, z: number): { y: number; top: SiteCell | undefined; trees: boolean } | undefined {
+  const g = s.ground[z * s.side + x];
+  if (g === undefined) return undefined;
+  const top = s.top[z * s.side + x];
+  if (!top?.tree) return { y: g, top, trees: false };
+  for (let y = g - 1; y >= s.low; y--) {
+    const c = s.read(x, y, z);
+    if (!c) break;
+    if (c.free || c.tree) continue;
+    return { y: y + 1, top: c, trees: true };
+  }
+  return { y: s.low, top: undefined, trees: true };
+}
+
+/** Where the slice is not loaded: its share of the columns and the box (frame) round those columns, the middle of it. */
+export function unloadedPart(s: SiteSlice): { share: number; box: [number, number, number, number]; middle: { x: number; z: number } } | undefined {
+  const nz = rowsOf(s);
+  let n = 0;
+  let all = 0;
+  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let z = 0; z < nz; z++) {
+    for (let x = 0; x < s.side; x++) {
+      if (!columnIn(s, x, z)) continue;
+      all++;
+      if (s.ground[z * s.side + x] !== undefined) continue;
+      n++;
+      box[0] = Math.min(box[0], x);
+      box[1] = Math.min(box[1], z);
+      box[2] = Math.max(box[2], x);
+      box[3] = Math.max(box[3], z);
+    }
+  }
+  if (!n) return undefined;
+  return { share: n / Math.max(1, all), box, middle: { x: Math.round((box[0] + box[2]) / 2), z: Math.round((box[1] + box[3]) / 2) } };
+}
+
+/**
+ * A large site as the model reads it: the frame and the owner as for a small one, then grids of blocks of `step` x
+ * `step` columns: the terrain's height (the mean, under the trees), how uneven each block is, and what covers it (the
+ * commonest top block; a player's block, a column not loaded, lava, water or trees when they are there). The ground is
+ * met cell by cell when the answer is placed (its `level` and `footing`), and the checks name any cell that is wrong.
+ */
+export function siteSummaryText(s: SiteSlice): string {
+  const n = s.side;
+  const nz = rowsOf(s);
+  const step = Math.ceil(Math.max(n, nz) / SUMMARY_CELLS);
+  const gx = Math.ceil(n / step);
+  const gz = Math.ceil(nz / step);
+  const lines: string[] = [];
+  lines.push(`SITE: a ${n} x ${nz} slice of the world. Frame: x = column 0..${n - 1} (west to east), z = row 0..${nz - 1} (north to south), y = height relative to the site's feet level (y 0). Every coordinate below and in your answer is in this frame.`);
+  const where = s.centred
+    ? `The site (the place the owner named) is at x ${s.site.x}, z ${s.site.z}, y 0, in the middle of the slice. Put the build round it, its front (gate, door, entrance) facing ${s.facing} (${CARDINAL_AXIS[s.facing]}), unless the request says otherwise.`
+    : `The owner stands at x ${s.site.x}, z ${s.site.z}, y 0, facing ${s.facing} (${CARDINAL_AXIS[s.facing]}): in front of them is ${s.facing}, their left ${LEFT_OF[s.facing]}, their right ${RIGHT_OF[s.facing]}. The slice reaches mostly in front of them; put the build in front of the owner, its front (gate, door, entrance) facing the owner, unless the request says otherwise.`;
+  lines.push(where);
+  lines.push(`The design's cells must lie in the slice: x 0..${n - 1}, z 0..${nz - 1}, y ${s.low}..${s.high}.`);
+  lines.push(`This site is large, so the grids below are a summary: each character or number stands for a block of ${step} x ${step} columns (grid column i, row j covers x ${step}i..${step}i+${step - 1}, z ${step}j..${step}j+${step - 1}). The ground is met cell by cell when your answer is placed: make the ground under the build with the site work's "level" and "footing" (they read the real ground), not with boxes cut to heights read off these grids.`);
+  // the blocks
+  const heights: (number | undefined)[] = [];
+  const spread: number[] = [];
+  const cover: string[] = [];
+  const counts = new Map<string, number>();
+  const blockTops: Map<string, number>[] = [];
+  const flags: { built: boolean; unknown: number; lava: boolean; water: number; trees: number; cols: number }[] = [];
+  for (let j = 0; j < gz; j++) {
+    for (let i = 0; i < gx; i++) {
+      const hs: number[] = [];
+      const tops = new Map<string, number>();
+      const f = { built: false, unknown: 0, lava: false, water: 0, trees: 0, cols: 0 };
+      for (let z = j * step; z < Math.min(nz, (j + 1) * step); z++) {
+        for (let x = i * step; x < Math.min(n, (i + 1) * step); x++) {
+          if (!columnIn(s, x, z)) continue;
+          f.cols++;
+          const t = terrainOf(s, x, z);
+          if (!t) {
+            f.unknown++;
+            continue;
+          }
+          hs.push(t.y);
+          const top = s.top[z * n + x];
+          if (top?.built || t.top?.built) f.built = true;
+          if (t.top?.liquid === 'lava') f.lava = true;
+          if (t.top?.liquid === 'water') f.water++;
+          if (t.trees) f.trees++;
+          if (t.top && !t.top.liquid && !t.top.built && !t.top.free) tops.set(t.top.name, (tops.get(t.top.name) ?? 0) + 1);
+        }
+      }
+      heights.push(hs.length ? Math.round(hs.reduce((a, b) => a + b, 0) / hs.length) : undefined);
+      spread.push(hs.length ? Math.max(...hs) - Math.min(...hs) : 0);
+      blockTops.push(tops);
+      flags.push(f);
+      const common = [...tops].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+      if (common) counts.set(common, (counts.get(common) ?? 0) + 1);
+    }
+  }
+  const legend = legendOf(counts, [TREE_CHAR]);
+  for (let k = 0; k < flags.length; k++) {
+    const f = flags[k]!;
+    const common = [...blockTops[k]!].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+    cover.push(f.built ? SITE_CHARS.built : f.unknown ? SITE_CHARS.unknown : f.lava ? SITE_CHARS.lava : f.water * 2 >= f.cols ? SITE_CHARS.water : f.trees * 2 >= f.cols ? TREE_CHAR : common ? (legend.get(common) ?? '!') : SITE_CHARS.unknown);
+  }
+  const unloaded = unloadedPart(s);
+  if (unloaded) lines.push(`${Math.round(unloaded.share * 100)}% of the columns are not loaded (? below, x ${unloaded.box[0]}..${unloaded.box[2]}, z ${unloaded.box[1]}..${unloaded.box[3]} at most): keep the build off them.`);
+  const colHead = (w: number): string => `x:   ${Array.from({ length: gx }, (_, i) => String(i * step).padStart(w)).join('')}`;
+  lines.push('');
+  const known = heights.filter((h): h is number => h !== undefined);
+  lines.push(`GROUND HEIGHT, the mean of each block (the terrain under any trees: the y of the first free cell over it; 0 is the owner's level). ? = not loaded.`);
+  if (known.length === heights.length && known.every((h) => h === known[0]) && spread.every((d) => d === 0)) lines.push(`every column: ${known[0]}`);
+  else {
+    const w = Math.max(3, ...heights.map((h) => (h === undefined ? 1 : String(h).length))) + 1;
+    lines.push(colHead(w));
+    const rowText = (j: number): string => Array.from({ length: gx }, (_, i) => {
+      const h = heights[j * gx + i];
+      return (h === undefined ? '?' : String(h)).padStart(w);
+    }).join('');
+    for (let j = 0; j < gz; ) {
+      const row = rowText(j);
+      lines.push(`z ${String(j * step).padStart(3)}:${row}`);
+      let k = j + 1;
+      while (k < gz && rowText(k) === row) k++;
+      if (k > j + 1) lines.push(`z ${(j + 1) * step}${k - 1 > j + 1 ? `..${(k - 1) * step}` : ''}: same as z ${j * step}`);
+      j = k;
+    }
+    lines.push('');
+    lines.push(`UNEVEN: how far each block's highest column is over its lowest: . flat (0 or 1), 2..9 that many, + 10 or more.`);
+    const unevenRows = Array.from({ length: gz }, (_, j) => Array.from({ length: gx }, (_, i) => {
+      const d = spread[j * gx + i]!;
+      return flags[j * gx + i]!.unknown === flags[j * gx + i]!.cols ? SITE_CHARS.unknown : d <= 1 ? '.' : d >= 10 ? '+' : String(d);
+    }).join(''));
+    lines.push(...gridLines(unevenRows, 'every block:', step));
+  }
+  lines.push('');
+  lines.push(`Legend for the grid below: ${SITE_CHARS.water} water, ${SITE_CHARS.lava} lava, ${SITE_CHARS.built} a block a player built (never dig, replace or build into it: keep the whole block of columns clear), ${SITE_CHARS.unknown} not loaded, ${TREE_CHAR} trees (logs and leaves over the ground: "level" digs them), ${[...legend].map(([name, ch]) => `${ch} ${name}`).join(', ')}.`);
+  lines.push('');
+  lines.push('WHAT COVERS each block (a player\'s block, a column not loaded, lava, water or trees over half of it, else its commonest top block):');
+  const coverRows = Array.from({ length: gz }, (_, j) => cover.slice(j * gx, (j + 1) * gx).join(''));
+  lines.push(...gridLines(coverRows, 'every block:', step));
+  const built: string[] = [];
+  for (let z = 0; z < nz && built.length < 12; z++) {
+    for (let x = 0; x < n && built.length < 12; x++) {
+      const t = s.top[z * n + x];
+      if (t?.built) built.push(`${x},${z}`);
+    }
+  }
+  if (built.length) lines.push(`A player's blocks are on top at (x,z) ${built.join(' ')}${built.length >= 12 ? ' and more' : ''}.`);
   return lines.join('\n');
 }
