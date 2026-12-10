@@ -37,35 +37,52 @@ export const MAX_DESIGN_TALL = 32;
 /** Site work cells at most (all its boxes). */
 export const MAX_SITE_CELLS = 40_000;
 
+/**
+ * How large an answer may be: a design's site (48 x 32 x 48), or a bridge's strip (decision 0170 addendum 2: up to
+ * 256 long and its site work's boxes one per pillar and landing).
+ */
+export interface DesignLimits {
+  side: number;
+  tall: number;
+  boxes: number;
+  siteCells: number;
+}
+export const DESIGN_LIMITS: DesignLimits = { side: MAX_DESIGN_SIDE, tall: MAX_DESIGN_TALL, boxes: MAX_CLEAR_BOXES, siteCells: MAX_SITE_CELLS };
+
 const Int = z.number().int();
 const Box = z.tuple([Int, Int, Int, Int, Int, Int]);
 const BlockBox = z.object({ box: Box, block: LegendValueSchema }).strict();
 
-export const DesignAnswerSchema = z
-  .object({
-    name: z.string().regex(DESIGN_NAME_RE, 'name: lower case letters, digits and _ (at most 40)'),
-    about: z.string().min(1).max(160),
-    structure: z
-      .object({
-        preset: z.string().optional(),
-        repeat: Int.min(1).max(MAX_REPEAT).optional(),
-        layers: z.array(z.array(z.string().max(MAX_DESIGN_SIDE))).min(1).max(MAX_DESIGN_TALL).optional(),
-        legend: z.record(z.string(), LegendValueSchema).optional(),
-        clear: z.array(Box).max(MAX_CLEAR_BOXES).optional(),
-      })
-      .strict(),
-    origin: z.tuple([Int, Int, Int]),
-    rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
-    site: z
-      .object({
-        dig: z.array(Box).max(MAX_CLEAR_BOXES).optional(),
-        fill: z.array(BlockBox).max(MAX_CLEAR_BOXES).optional(),
-        set: z.array(BlockBox).max(MAX_CLEAR_BOXES).optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
+/** The answer's schema for these limits. */
+export function answerSchema(l: DesignLimits = DESIGN_LIMITS) {
+  return z
+    .object({
+      name: z.string().regex(DESIGN_NAME_RE, 'name: lower case letters, digits and _ (at most 40)'),
+      about: z.string().min(1).max(160),
+      structure: z
+        .object({
+          preset: z.string().optional(),
+          repeat: Int.min(1).max(MAX_REPEAT).optional(),
+          layers: z.array(z.array(z.string().max(l.side))).min(1).max(l.tall).optional(),
+          legend: z.record(z.string(), LegendValueSchema).optional(),
+          clear: z.array(Box).max(l.boxes).optional(),
+        })
+        .strict(),
+      origin: z.tuple([Int, Int, Int]),
+      rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+      site: z
+        .object({
+          dig: z.array(Box).max(l.boxes).optional(),
+          fill: z.array(BlockBox).max(l.boxes).optional(),
+          set: z.array(BlockBox).max(l.boxes).optional(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict();
+}
+
+export const DesignAnswerSchema = answerSchema();
 
 export type DesignAnswer = z.infer<typeof DesignAnswerSchema>;
 type Box6 = [number, number, number, number, number, number];
@@ -88,14 +105,14 @@ export function answerJson(text: string): unknown {
 }
 
 /** The answer's design, or what is wrong with its shape (each a line the repair round sends back). */
-export function parseAnswer(text: string): { ok: true; answer: DesignAnswer } | { ok: false; errors: string[] } {
+export function parseAnswer(text: string, limits: DesignLimits = DESIGN_LIMITS): { ok: true; answer: DesignAnswer } | { ok: false; errors: string[] } {
   let raw: unknown;
   try {
     raw = answerJson(text);
   } catch (e) {
     return { ok: false, errors: [e instanceof Error ? e.message : String(e)] };
   }
-  const r = DesignAnswerSchema.safeParse(raw);
+  const r = (limits === DESIGN_LIMITS ? DesignAnswerSchema : answerSchema(limits)).safeParse(raw);
   if (!r.success) return { ok: false, errors: r.error.issues.slice(0, 20).map((i) => `${i.path.join('.') || 'answer'}: ${i.message}`) };
   const st = r.data.structure;
   if (st.preset !== undefined && (st.layers || st.legend || st.clear)) return { ok: false, errors: ['structure: either "preset" (with "repeat") or "layers" and "legend" (with "clear"), not both'] };
@@ -141,7 +158,7 @@ const legendBlock = (v: LegendValue): { name: string; states?: Record<string, st
  * Turn and place an answer at the site (origin = the site frame's world cell of x 0, y 0, z 0); `presets` are the ones
  * a structure may name.
  */
-export function placeAnswer(a: DesignAnswer, origin: Cell, presets: ReadonlyMap<string, Preset> = new Map()): { ok: true; placed: PlacedDesign } | { ok: false; errors: string[] } {
+export function placeAnswer(a: DesignAnswer, origin: Cell, presets: ReadonlyMap<string, Preset> = new Map(), limits: DesignLimits = DESIGN_LIMITS): { ok: true; placed: PlacedDesign } | { ok: false; errors: string[] } {
   const st = a.structure;
   let src: { layers: string[][]; legend: Record<string, LegendValue>; clear: Box6[] };
   let preset: Preset | undefined;
@@ -167,10 +184,10 @@ export function placeAnswer(a: DesignAnswer, origin: Cell, presets: ReadonlyMap<
     frame.y = Math.max(frame.y, y1 + 1, y2 + 1);
     frame.z = Math.max(frame.z, z1 + 1, z2 + 1);
   });
-  if (frame.x > MAX_DESIGN_SIDE || frame.z > MAX_DESIGN_SIDE || frame.y > MAX_DESIGN_TALL) errors.push(`the structure is ${frame.x} x ${frame.y} x ${frame.z} (x, y, z) with its clear boxes: at most ${MAX_DESIGN_SIDE} x ${MAX_DESIGN_TALL} x ${MAX_DESIGN_SIDE}`);
+  if (frame.x > limits.side || frame.z > limits.side || frame.y > limits.tall) errors.push(`the structure is ${frame.x} x ${frame.y} x ${frame.z} (x, y, z) with its clear boxes: at most ${limits.side} x ${limits.tall} x ${limits.side}`);
   const siteBoxes = [...(a.site?.dig ?? []), ...(a.site?.fill ?? []).map((f) => f.box), ...(a.site?.set ?? []).map((f) => f.box)] as Box6[];
   const siteCells = siteBoxes.reduce((n, b) => n + boxSize(b), 0);
-  if (siteCells > MAX_SITE_CELLS) errors.push(`the site work's boxes hold ${siteCells} cells: at most ${MAX_SITE_CELLS}`);
+  if (siteCells > limits.siteCells) errors.push(`the site work's boxes hold ${siteCells} cells: at most ${limits.siteCells}`);
   if (errors.length) return { ok: false, errors };
   // the layers padded to the frame: a layer for each y, layer 0 with a row for each z, its row 0 a column for each x
   const layers = src.layers.map((l) => [...l]);
@@ -279,6 +296,23 @@ export interface DesignFile {
   slice?: string;
   /** What the blocks of both parts take, by item (the bill's need when it was made). */
   need?: Record<string, number>;
+  /** decision 0170 addendum 2: a bridge between two points (`!design bridge`): its ends, its segment and its supports. */
+  bridge?: BridgeMeta;
+}
+
+/** What a bridge design keeps of how it was asked (a change keeps it walkable between the same ends). */
+export interface BridgeMeta {
+  /** Where one stands at each end. */
+  from: [number, number, number];
+  to: [number, number, number];
+  /** The segment it copies (a span preset, or a design made from one). */
+  using: string;
+  supports: 'pillars' | 'arches' | 'none';
+  supportBlock?: string;
+  /** Blocks along the line, copies of the segment, the turn's corner. */
+  length: number;
+  copies: number;
+  turn?: [number, number, number];
 }
 
 export function isDesignFile(v: unknown): v is DesignFile {

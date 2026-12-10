@@ -5,6 +5,10 @@
 //   !design at <waypoint|x y z> <words>   ... round a waypoint or a cell (from Discord or the panel: no one stands there)
 //   !design change <name> <words>         the next version of a design: the current one changed as the words say
 //   !design from <preset> [at <place>] [<words>]   a design of its own started from a preset (the preset stays as it is)
+//   !design bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>]
+//                                         a bridge between two points from copies of a span segment (decision 0170
+//                                         addendum 2): drawn by the bot with no call; words beyond its supports (`no
+//                                         supports`, `arches`, `cobblestone pillars`) go to one call
 //   !design versions <name>               a design's versions and what was asked for each
 //   !design use <name> v<n>               makes a version the current one (`!build design <name>` builds it)
 //   !design list                          the saved designs
@@ -40,16 +44,17 @@ import { blockId, type Cell } from '../skills/build/types.ts';
 import { LINE_BYTES, REPLY_LINES, cutBytes, wrapAll } from '../skills/build/reply.ts';
 import { callDesign, usdText, type DesignCall, type DesignRequest } from '../skills/build/design/api.ts';
 import { DESIGN_FETCH_KEY, DESIGN_VALUE_KEY, resolveDesignConfig, type DesignConfig } from '../skills/build/design/config.ts';
-import { billShort, carriedShort, checkDesign } from '../skills/build/design/check.ts';
+import { billShort, carriedShort, checkDesign, type CheckResult } from '../skills/build/design/check.ts';
 import { runDesigner, type DesignOutcome } from '../skills/build/design/designer.ts';
-import { DESIGN_KINDS, changeText, designSystem, fromPresetText, materialsText, requestText } from '../skills/build/design/prompt.ts';
+import { DESIGN_KINDS, bridgeText, changeText, designSystem, fromPresetText, materialsText, requestText } from '../skills/build/design/prompt.ts';
 import { presetStructure, shippedPresets, type Preset } from '../skills/build/design/presets.ts';
 import { readSite, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, type SitePlan, type SiteReader, type SiteSlice, type SiteSnapshot } from '../skills/build/design/site.ts';
 import { addSpend, forgetDesign, freeName, listDesigns, loadDesign, monthSpend, spendFile } from '../skills/build/design/store.ts';
-import { siteGroups, type DesignAnswer, type DesignFile } from '../skills/build/design/answer.ts';
+import { placeAnswer, siteGroups, type BridgeMeta, type DesignAnswer, type DesignFile, type DesignLimits, type PlacedDesign } from '../skills/build/design/answer.ts';
+import { BRIDGE_LIMITS, bridgeAnswer, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type Segment } from '../skills/build/design/bridge.ts';
 import { answerOf, askOf, designDiff, diffText, keepFirst, listVersions, loadSite, nextRev, revOf, saveSite, saveVersion, useVersion, withoutDesign } from '../skills/build/design/versions.ts';
 
-export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | from <preset> [at <place>] [<words>] | versions <name> | use <name> v<n> | list | forget <name> | presets | cost (Claude designs a build for where you stand; !build design <name> builds it)';
+export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | from <preset> [at <place>] [<words>] | bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] | versions <name> | use <name> v<n> | list | forget <name> | presets | cost (Claude designs a build for where you stand; !build design <name> builds it)';
 
 /** "only what you carry", "using only the block types in your inventory": the carried counts are the limit. */
 export const CARRIED_ONLY_RE = /\b(only|just)\b[^.]*\b(inventory|carry|carrying|carried|on you|you have|you've got)\b/i;
@@ -81,13 +86,15 @@ export interface DesignHost {
   taken(name: string): boolean;
   /** The presets a design may start from (presets.ts shippedPresets). */
   presets(): ReadonlyMap<string, Preset>;
+  /** decision 0170 addendum 2: where the bot stands (`here` in `!design bridge`). */
+  self?(): { x: number; y: number; z: number } | undefined;
   now(): number;
   schema?: BlockSchema | undefined;
 }
 
 /** What a design call in flight is (the panel's progress line). */
 export interface DesignBusy {
-  kind: 'new' | 'change' | 'from';
+  kind: 'new' | 'change' | 'from' | 'bridge';
   /** The design changed (`change`) or the preset started from (`from`). */
   name?: string;
   words: string;
@@ -128,6 +135,12 @@ interface Job {
   base?: DesignFile;
   /** `from`: the preset the copy starts from. */
   basedOn?: string;
+  /** decision 0170 addendum 2: a bridge's answer may be longer than a site's, and its deck must walk end to end. */
+  limits?: DesignLimits;
+  walk?: { from: Cell; to: Cell; turn?: Cell };
+  bridge?: BridgeMeta & { steps: number; pillars: number; rise: number; notes: string[] };
+  /** A bridge drawn with no call: its outcome is ready. */
+  plain?: DesignOutcome;
 }
 
 const tasks = new WeakMap<object, DesignCommand>();
@@ -225,7 +238,8 @@ export class DesignCommand {
     if (a === 'use' && c.args.length === 3) return this.use((c.args[1] ?? '').toLowerCase(), c.args[2] ?? '', c.reply);
     if (a === 'change' && c.args.length >= 3) return this.change(c, (c.args[1] ?? '').toLowerCase(), c.args.slice(2).join(' ').trim());
     if (a === 'from' && c.args.length >= 2) return this.fromPreset(c, (c.args[1] ?? '').toLowerCase(), c.args.slice(2));
-    if (['change', 'versions', 'use', 'from'].includes(a)) return c.reply(`usage: !design ${a} ${USAGE[a]}`);
+    if (a === 'bridge' && c.args.length >= 4) return this.bridge(c, c.args.slice(1));
+    if (['change', 'versions', 'use', 'from', 'bridge'].includes(a)) return c.reply(`usage: !design ${a} ${USAGE[a]}`);
     return this.design(c);
   }
 
@@ -381,9 +395,14 @@ export class DesignCommand {
     }
     const presets = this.h.presets();
     const current = expandPreset(answerOf(cur, slice.origin), presets);
-    const request = changeText(siteText(slice), JSON.stringify(current), { name, rev: revOf(cur), about: cur.about, words });
+    const br = cur.bridge;
+    const bridgeNote = br ? `
+
+This is a bridge (${plural(br.length, 'block')} along): its structure may be that long, and the bot must still walk its deck from one end (x ${br.from[0] - slice.origin.x}, z ${br.from[2] - slice.origin.z}, y ${br.from[1] - slice.origin.y}) to the other (x ${br.to[0] - slice.origin.x}, z ${br.to[2] - slice.origin.z}, y ${br.to[1] - slice.origin.y}): each step at most one up or down, two free cells over every floor block on the way.` : '';
+    const request = changeText(siteText(slice), JSON.stringify(current), { name, rev: revOf(cur), about: cur.about, words }) + bridgeNote;
     c.reply(`designing v${nextRevOf(dir, name)} of ${name}: "${short(words)}" (about a minute or more; it comes in a later line)`);
-    return this.start({ kind: 'change', name, words, slice, snap, ...(sliceRef ? { sliceRef } : {}), feet: { x: cur.asked.x, y: cur.asked.y, z: cur.asked.z }, materials: mats.text, request, carried: mats.carried, carriedOnly: mats.carriedOnly, base: cur }, c.reply);
+    const walk = br ? { limits: BRIDGE_LIMITS, walk: { from: { x: br.from[0], y: br.from[1], z: br.from[2] }, to: { x: br.to[0], y: br.to[1], z: br.to[2] }, ...(br.turn ? { turn: { x: br.turn[0], y: br.turn[1], z: br.turn[2] } } : {}) } } : {};
+    return this.start({ kind: 'change', name, words, slice, snap, ...(sliceRef ? { sliceRef } : {}), feet: { x: cur.asked.x, y: cur.asked.y, z: cur.asked.z }, materials: mats.text, request, carried: mats.carried, carriedOnly: mats.carriedOnly, base: cur, ...walk }, c.reply);
   }
 
   /** `!design from <preset> [at <place>] [<words>]`: a design of its own, the preset's structure copied and changed. */
@@ -406,6 +425,122 @@ export class DesignCommand {
     return this.start({ kind: 'from', name: p.name, words: words || `the preset ${p.name} as it is`, slice: site.slice, snap: site.snap, feet: where.feet, materials: mats.text, request, carried: mats.carried, carriedOnly: mats.carriedOnly, basedOn: p.name }, c.reply);
   }
 
+  /** The checks of a job's answer: the design checks, and a bridge's walk from one end to the other. */
+  private checkJob(job: Job, p: PlacedDesign): CheckResult {
+    const res = checkDesign(p, {
+      slice: job.slice,
+      schema: this.h.schema ?? blockSchema(),
+      bill: (need) => (job.carriedOnly ? carriedShort(need, job.carried) : billShort(this.h.bill(Object.fromEntries(need)))),
+    });
+    if (!job.walk) return res;
+    const walk = walkErrors(p, res, job.slice, job.walk.from, job.walk.to, job.walk.turn);
+    return walk.length ? { ...res, errors: [...res.errors, ...walk] } : res;
+  }
+
+  /** A point of `!design bridge`: x y z, a waypoint, or `here` (where the bot stands); the args after it. */
+  private point(args: readonly string[]): { at: Cell; rest: string[] } | string {
+    const first = (args[0] ?? '').toLowerCase();
+    if (first === 'here') {
+      const p = this.h.self?.();
+      if (!p) return 'where the bot stands is not known';
+      return { at: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, rest: args.slice(1) };
+    }
+    if (args.length >= 3 && args.slice(0, 3).every((t) => /^-?\d+(\.\d+)?$/.test(t))) {
+      const [x, y, z] = args.slice(0, 3).map(Number) as [number, number, number];
+      return { at: { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }, rest: args.slice(3) };
+    }
+    const w = first ? this.h.waypoint(first) : undefined;
+    if (w) return { at: { x: Math.floor(w.x), y: Math.floor(w.y), z: Math.floor(w.z) }, rest: args.slice(1) };
+    return first ? `no waypoint ${first} (a point is x y z, a waypoint or here)` : 'a point is x y z, a waypoint or here';
+  }
+
+  /** The segment a bridge copies: a span preset, or a saved design made from one. */
+  private segment(name: string): { segment: Segment; using: string } | string {
+    const p = this.h.presets().get(name);
+    if (p) {
+      const seg = presetSegment(p);
+      return typeof seg === 'string' ? seg : { segment: seg, using: p.name };
+    }
+    const d = this.h.dir ? loadDesign(this.h.dir, name) : undefined;
+    if (!d) return `no span preset or design ${name} (!design presets)`;
+    const base = this.h.presets().get(d.preset ?? d.basedOn ?? '');
+    if (d.bridge || base?.ground !== 'span') return `${name} is no bridge segment (a bridge copies a span preset or a design made from one)`;
+    // a copy of a span preset repeats along the preset's axis, by its own length along it
+    const alongX = !!base.repeat && base.repeat[0] !== 0;
+    const len = alongX ? Math.max(...d.layers.flatMap((l) => l.map((r) => [...r].length))) : Math.max(...d.layers.map((l) => l.length));
+    const seg = segmentOf(d.name, d.layers, d.legend, alongX ? [len, 0, 0] : [0, 0, len]);
+    return typeof seg === 'string' ? seg : { segment: seg, using: d.name };
+  }
+
+  /** `!design bridge <a> to <b> [using <segment>] [<words>]` (decision 0170 addendum 2). */
+  private bridge(c: { sender: Sender; reply: (m: string, tag?: TagLike) => void }, args: readonly string[]): Promise<void> | void {
+    if (!this.h.dir) return c.reply('design: needs the config folder (not with --no-config)');
+    const world = this.h.world();
+    if (!world || !this.h.stock()) return c.reply('design: needs a task with a world and the builder');
+    const a = this.point(args);
+    if (typeof a === 'string') return c.reply(`design: bridge: ${a}`);
+    if ((a.rest[0] ?? '').toLowerCase() !== 'to') return c.reply(`usage: !design bridge ${USAGE.bridge}`);
+    const b = this.point(a.rest.slice(1));
+    if (typeof b === 'string') return c.reply(`design: bridge: ${b}`);
+    let rest = b.rest;
+    let using = 'bridge_segment';
+    if ((rest[0] ?? '').toLowerCase() === 'using') {
+      using = (rest[1] ?? '').toLowerCase();
+      rest = rest.slice(2);
+    }
+    const seg = this.segment(using);
+    if (typeof seg === 'string') return c.reply(`design: bridge: ${seg}`);
+    const schema = this.h.schema ?? blockSchema();
+    const words = rest.join(' ').trim();
+    const { supports, rest: more } = supportsOf(words, schema);
+    const from = feetAt(world, a.at);
+    const to = feetAt(world, b.at);
+    const r = planBridge(world, { from, to, segment: seg.segment, supports, schema });
+    if (!r.ok) return c.reply(`design: no bridge: ${r.why}`);
+    const plan = r.plan;
+    // the strip is kept with the design; the checks read the kept copy (what is saved is what was checked)
+    const snap = snapshotSite(plan.slice);
+    const slice = siteFromSnapshot(snap);
+    const dir = this.h.dir;
+    const base = seg.using === 'bridge_segment' ? 'bridge' : `${seg.using.slice(0, 33)}_bridge`;
+    const name = freeName(base, (n) => this.h.taken(n) || existsSync(join(dir, `${n}.json`)));
+    const about = `a ${plan.length}-block bridge of ${seg.using} from ${from.x} ${from.y} ${from.z} to ${to.x} ${to.y} ${to.z}${plan.rise ? `, rising ${plan.rise}` : ''}`;
+    const answer = bridgeAnswer(plan, name, about);
+    const meta: NonNullable<Job['bridge']> = {
+      from: [from.x, from.y, from.z],
+      to: [to.x, to.y, to.z],
+      using: seg.using,
+      supports: supports.kind,
+      ...(supports.block ? { supportBlock: supports.block } : {}),
+      length: plan.length,
+      copies: plan.copies,
+      ...(plan.corner ? { turn: [plan.corner.x, plan.corner.y, plan.corner.z] as [number, number, number] } : {}),
+      steps: plan.steps,
+      pillars: plan.pillars,
+      rise: plan.rise,
+      notes: plan.notes,
+    };
+    const job: Job = { kind: 'bridge', name: seg.using, words: words || `a bridge of ${seg.using}`, slice, snap, feet: from, materials: '', request: '', carried: new Map(), carriedOnly: false, limits: BRIDGE_LIMITS, walk: { from, to, ...(plan.corner ? { turn: plan.corner } : {}) }, bridge: meta };
+    if (!more) {
+      // the plain bridge: placed and checked like any answer, no call
+      const placed = placeAnswer(answer, slice.origin, this.h.presets(), BRIDGE_LIMITS);
+      if (!placed.ok) return c.reply(`design: no bridge: ${placed.errors.slice(0, 3).join('; ')}`);
+      const result = this.checkJob(job, placed.placed);
+      if (result.errors.length) return c.reply(`design: no bridge: ${result.errors.slice(0, 3).join('; ')}`);
+      return this.finish({ ...job, plain: { kind: 'ok', answer, placed: placed.placed, result, usd: 0, estimated: false, calls: 0, model: 'none', repairs: 0 } }, c.reply);
+    }
+    // more than the plain plan: one call with the strip, the segment and the plan
+    const no = this.refuse();
+    if (no) return c.reply(no);
+    const planText = JSON.stringify(answer);
+    if (planText.length > BRIDGE_CALL_CHARS) return c.reply(`design: bridge: "${short(words)}" needs a call, and this bridge is too large to draw in one (its plan is ${plural(planText.length, 'character')}, ${BRIDGE_CALL_CHARS} at most): ask without it, or for a shorter bridge or one with no turn`);
+    const mats = this.materials(words);
+    if (typeof mats === 'string') return c.reply(mats);
+    const request = bridgeText(siteText(slice), { segment: seg.using, segmentJson: JSON.stringify(segmentJson(seg.segment)), plan: planText, words, long: plan.length });
+    c.reply(`designing a bridge of ${seg.using}, ${plural(plan.length, 'block')} along: "${short(words)}" (about a minute or more; it comes in a later line)`);
+    return this.start({ ...job, words, materials: mats.text, request, carried: mats.carried, carriedOnly: mats.carriedOnly }, c.reply);
+  }
+
   private start(job: Job, reply: (m: string, tag?: TagLike) => void): Promise<void> {
     this.busy = { kind: job.kind, ...(job.name ? { name: job.name } : {}), words: job.words, t0: this.h.now(), round: 0 };
     this.changed();
@@ -419,7 +554,6 @@ export class DesignCommand {
     const cfg = this.h.config;
     const dir = this.h.dir!;
     const spent = this.file()!;
-    const schema = this.h.schema ?? blockSchema();
     const presets = this.h.presets();
     const key = this.h.key();
     const said: string[] = [];
@@ -430,18 +564,15 @@ export class DesignCommand {
       }
       this.ended = { at: this.h.now(), ok, kind: job.kind, ...(saved ? { name: saved.name, rev: saved.rev } : job.kind === 'change' && job.name ? { name: job.name } : {}), line: said.join(' ').slice(0, 600), usd };
     };
-    if (key.state !== 'set') return say(['design: no Claude API key']);
     let out: DesignOutcome;
-    try {
-      out = await runDesigner(job.materials, job.request, {
-        call: (r: DesignRequest): Promise<DesignCall> => callDesign(r, { key: key.key, keySource: key.source, ...(this.h.fetch ? { fetch: this.h.fetch } : {}), log: this.h.log, now: () => this.h.now() }),
-        check: (p) =>
-          checkDesign(p, {
-            slice: job.slice,
-            schema,
-            bill: (need) => (job.carriedOnly ? carriedShort(need, job.carried) : billShort(this.h.bill(Object.fromEntries(need)))),
-          }),
-        system: designSystem(presets),
+    if (job.plain) out = job.plain;
+    else {
+      if (key.state !== 'set') return say(['design: no Claude API key']);
+      try {
+        out = await runDesigner(job.materials, job.request, {
+          call: (r: DesignRequest): Promise<DesignCall> => callDesign(r, { key: key.key, keySource: key.source, ...(this.h.fetch ? { fetch: this.h.fetch } : {}), log: this.h.log, now: () => this.h.now() }),
+          check: (p) => this.checkJob(job, p),
+          system: designSystem(presets),
         presets,
         origin: job.slice.origin,
         spent: (usd) => {
@@ -463,14 +594,16 @@ export class DesignCommand {
         maxTokens: cfg.maxTokens,
         timeoutMs: cfg.timeoutMs,
         log: this.h.log,
+        ...(job.limits ? { limits: job.limits } : {}),
       });
-    } catch (e) {
-      return say([`design: ${e instanceof Error ? e.message : String(e)}`]);
+      } catch (e) {
+        return say([`design: ${e instanceof Error ? e.message : String(e)}`]);
+      }
     }
     const cost = `${usdText(out.usd)}${out.estimated ? ' (estimated)' : ''}`;
     const by = 'fallback' in out && out.fallback ? `; answered by ${out.fallback} (the server's fallback)` : '';
     this.h.log.info(`design: ${job.kind} "${short(job.words, 80)}": ${out.kind} after ${out.calls} call${out.calls === 1 ? '' : 's'}, ${cost}${by}`);
-    const what = job.kind === 'change' ? `the change to ${job.name}` : 'design';
+    const what = job.kind === 'change' ? `the change to ${job.name}` : job.kind === 'bridge' ? 'bridge' : 'design';
     switch (out.kind) {
       case 'error':
         return say([`design: ${out.message}${out.usd > 0 ? ` (${cost})` : ''}`], false, out.usd);
@@ -479,7 +612,7 @@ export class DesignCommand {
       case 'cut':
         return say([`design: the answer was cut off at ${out.maxTokens} tokens; nothing saved (${cost}): ask for something smaller`], false, out.usd);
       case 'failed':
-        return say([`design: no buildable ${what === 'design' ? 'design' : `version (${what})`} after ${out.calls} round${out.calls === 1 ? '' : 's'} (${cost}${by})${out.why ? `: ${out.why}` : ''}; what was wrong: ${out.errors.slice(0, 3).join('; ')}`], false, out.usd);
+        return say([`design: no buildable ${what === 'design' || what === 'bridge' ? what : `version (${what})`} after ${out.calls} round${out.calls === 1 ? '' : 's'} (${cost}${by})${out.why ? `: ${out.why}` : ''}; what was wrong: ${out.errors.slice(0, 3).join('; ')}`], false, out.usd);
       case 'ok':
         break;
     }
@@ -520,6 +653,7 @@ export class DesignCommand {
       answer,
       ...(sliceRef ? { slice: sliceRef } : {}),
       need: Object.fromEntries(out.result.need),
+      ...(job.bridge ? { bridge: bridgeMetaOf(job.bridge) } : base?.bridge ? { bridge: base.bridge } : {}),
     };
     try {
       if (base) keepFirst(dir, name);
@@ -533,6 +667,24 @@ export class DesignCommand {
     const rounds = out.repairs ? ` (${out.repairs + 1} rounds)` : '';
     const from = file.preset ? ` (preset ${file.preset}${file.repeat ? ` x${file.repeat}` : ''})` : file.basedOn && !base ? ` (from the preset ${file.basedOn})` : '';
     const bill = billSummary(out.result.need, job.carriedOnly ? undefined : this.h.bill(Object.fromEntries(out.result.need)));
+    if (job.bridge) {
+      const b = job.bridge;
+      const called = out.calls ? `one call for "${short(job.words, 60)}"` : 'no call';
+      const rise = b.rise ? `, a rise of ${Math.abs(b.rise)}${b.steps ? ` by ${plural(b.steps, 'step')}` : ''}` : '';
+      const sup = b.supports === 'none' ? ', no supports' : `, ${plural(b.pillars, 'pillar')}${b.supports === 'arches' ? ' with arches' : ''}`;
+      const notes = [...b.notes, ...out.result.notes];
+      say(
+        [
+          `design ${name} (a bridge of ${b.using}, ${called}): ${out.answer.about}`,
+          `${plural(b.length, 'block')} along, ${b.copies} ${b.copies === 1 ? 'copy' : 'copies'}${rise}${sup}${b.turn ? `, turning at ${b.turn[0]} ${b.turn[2]}` : ''}; ${file.blocks} blocks${work ? ` + ${work}` : ''}; ${bill}; about ${mins} min to build`,
+          `cost ${out.calls ? cost : '$0 (no call)'}${rounds}${by}; !build design ${name} builds it${notes.length ? ` (${notes.join('; ')})` : ''}`,
+        ],
+        true,
+        out.usd,
+        { name, rev },
+      );
+      return;
+    }
     if (base) {
       const changed = diffText(designDiff(base, file)) || 'no block changed';
       say(
@@ -561,6 +713,7 @@ export class DesignCommand {
 }
 
 const USAGE: Record<string, string> = {
+  bridge: '<x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] (!design bridge here to 140 70 -20 using bridge_segment)',
   change: '<name> <words> (the next version of a design: !design change oak_cottage add a chimney)',
   versions: '<name>',
   use: '<name> v<n> (!design versions <name> lists them)',
@@ -568,6 +721,35 @@ const USAGE: Record<string, string> = {
 };
 
 const nextRevOf = (dir: string, name: string): number => nextRev(dir, name);
+
+/** A bridge's plan in characters at most for a call (the model writes the whole bridge again). */
+export const BRIDGE_CALL_CHARS = 24_000;
+
+/** The bridge's metadata the design file keeps. */
+function bridgeMetaOf(b: NonNullable<Job['bridge']>): BridgeMeta {
+  return { from: b.from, to: b.to, using: b.using, supports: b.supports, ...(b.supportBlock ? { supportBlock: b.supportBlock } : {}), length: b.length, copies: b.copies, ...(b.turn ? { turn: b.turn } : {}) };
+}
+
+/** A segment as the bridge call shows it: its layers along +z and its legend. */
+function segmentJson(seg: Segment): { layers: string[][]; legend: Record<string, unknown> } {
+  const chars = new Map<string, string>();
+  const legend: Record<string, unknown> = {};
+  const POOL = 'abcdefghijklmnopqrstuvwxyz';
+  const grid = Array.from({ length: seg.height }, () => Array.from({ length: seg.step }, () => Array.from({ length: seg.width }, () => '.')));
+  seg.slices.forEach((sl, z) => {
+    for (const { y, c, b } of sl) {
+      const key = `${b.name}|${JSON.stringify(b.states ?? {})}`;
+      let ch = chars.get(key);
+      if (!ch) {
+        ch = POOL[chars.size] ?? '?';
+        chars.set(key, ch);
+        legend[ch] = b.states && Object.keys(b.states).length ? { name: b.name, states: b.states } : b.name;
+      }
+      grid[y]![z]![c] = ch;
+    }
+  });
+  return { layers: grid.map((l) => l.map((r) => r.join(''))), legend };
+}
 
 /** A design's structure that names a preset, drawn out as the preset's layers (a change may then change it). */
 function expandPreset(a: DesignAnswer, presets: ReadonlyMap<string, Preset>): DesignAnswer {
@@ -645,6 +827,7 @@ function hostOf(d: CommandDeps, values: Readonly<Record<string, unknown>>): Desi
     bill: (m) => buildControllerOf(d.task)?.designBill(m),
     taken: (n) => shippedPresets().has(n) || dirs.filter((x) => x !== dir).some((x) => STRUCTURE_EXTENSIONS.some(([e]) => existsSync(join(x, `${n}${e}`)))),
     presets: () => shippedPresets(),
+    self: () => d.world?.self.pos,
     now: () => Date.now(),
   };
 }

@@ -3,10 +3,12 @@
 // boxes of its shape as one geometry, its colour), the site work tinted, the kept ground dim and see-through, the dug
 // cells and what changed as line boxes. Drawn only when something changed (a drag, a toggle, the layer slider), never
 // in a loop. Orbit with one finger or the left button, zoom with a pinch or the wheel, pan with two fingers or the right
-// button (or shift). The pure half (what shows) is scene.ts.
+// button (or shift). The pure half (what shows) is scene.ts. With the device's "game textures" switch on and an atlas in
+// the view (decision 0061 addendum 2), a kind with faces in it is drawn white under its tiles (nearest texels, no
+// mipmaps, the see-through texels cut by an alpha test), the rest in their colours.
 import type { DesignView } from '../shared.ts';
 import type { El, Ev } from './dom.ts';
-import { boxGeometry, cellEdges, focusBox, mix, sceneCells, type SceneOpts } from './scene.ts';
+import { boxGeometry, boxUv, cellEdges, focusBox, mix, sceneCells, type SceneOpts } from './scene.ts';
 
 // ---- the slice of three.js this file uses (three ships no types; these are its documented shapes) ----
 interface V3 {
@@ -50,6 +52,14 @@ interface Renderer extends Disposable {
   render(s: unknown, c: unknown): void;
   setClearColor(c: number, a: number): void;
 }
+interface Tex extends Disposable {
+  magFilter: unknown;
+  minFilter: unknown;
+  generateMipmaps: boolean;
+  flipY: boolean;
+  colorSpace: unknown;
+  needsUpdate: boolean;
+}
 interface M4 {
   makeTranslation(x: number, y: number, z: number): M4;
 }
@@ -67,6 +77,9 @@ export interface ThreeLike {
   HemisphereLight: new (sky: number, ground: number, i: number) => Obj3;
   DirectionalLight: new (c: number, i: number) => Obj3;
   Matrix4: new () => M4;
+  Texture: new (image: unknown) => Tex;
+  NearestFilter: unknown;
+  SRGBColorSpace: unknown;
 }
 
 export interface View3D {
@@ -74,6 +87,8 @@ export interface View3D {
   show(v: DesignView, o: SceneOpts, keep?: boolean): void;
   /** Show the same view with other switches or another layer cut. */
   set(o: SceneOpts): void;
+  /** The next view's atlas image (loaded), or null: the colours alone; show() or set() draws with it. */
+  texture(img: unknown): void;
   /** The canvas changed size (the screen resized, the view opened). */
   resize(): void;
   dispose(): void;
@@ -97,6 +112,7 @@ export function createView3D(T: ThreeLike, canvas: El, raf: (fn: () => void) => 
   let parts: Obj3[] = [];
   const own: Disposable[] = [];
   let view: DesignView | undefined;
+  let atlas: Tex | null = null;
   // the orbit: the point looked at, the distance, the turn round y and the height angle
   const at = { x: 0, y: 0, z: 0 };
   let dist = 30;
@@ -143,16 +159,23 @@ export function createView3D(T: ThreeLike, canvas: El, raf: (fn: () => void) => 
     for (const kc of sceneCells(v, o)) {
       const k = v.kinds[kc.kind];
       if (!k?.b.length || !kc.cells.length) continue;
+      const faces = atlas && v.tex ? v.tex.faces[kc.kind] : null;
       let g = shapes.get(kc.kind);
       if (!g) {
         const b = boxGeometry(k.b);
         g = geometry(b.pos, b.nrm);
+        if (faces && v.tex) g.setAttribute('uv', new T.BufferAttribute(boxUv(k.b, faces, v.tex.cols, v.tex.rows), 2));
         shapes.set(kc.kind, g);
       }
       const ground = kc.part === 2;
-      const colour = kc.part === 1 ? mix(k.c, SITE_TINT, 0.4) : ground ? mix(k.c, GROUND_DIM, 0.35) : k.c;
+      const base = faces ? 0xffffff : k.c;
+      const colour = kc.part === 1 ? mix(base, SITE_TINT, 0.4) : ground ? mix(base, GROUND_DIM, 0.35) : base;
       const see = ground || k.t === 1;
-      const mat = new T.MeshLambertMaterial({ color: colour, transparent: see, opacity: ground ? 0.3 : see ? 0.55 : 1, depthWrite: !see });
+      const mat = new T.MeshLambertMaterial(
+        faces
+          ? { map: atlas, color: colour, alphaTest: see ? 0.05 : 0.5, transparent: see, opacity: ground ? 0.3 : 1, depthWrite: !see } // glass's texels say how clear it is
+          : { color: colour, transparent: see, opacity: ground ? 0.3 : see ? 0.55 : 1, depthWrite: !see },
+      );
       own.push(mat);
       const n = kc.cells.length / 3;
       const mesh = new T.InstancedMesh(g, mat, n);
@@ -265,9 +288,25 @@ export function createView3D(T: ThreeLike, canvas: El, raf: (fn: () => void) => 
       build(o);
     },
     set: build,
+    texture(img) {
+      atlas?.dispose();
+      atlas = null;
+      if (img) {
+        const t = new T.Texture(img);
+        t.magFilter = T.NearestFilter;
+        t.minFilter = T.NearestFilter;
+        t.generateMipmaps = false;
+        t.flipY = false;
+        t.colorSpace = T.SRGBColorSpace;
+        t.needsUpdate = true;
+        atlas = t;
+      }
+    },
     resize,
     dispose() {
       clear();
+      atlas?.dispose();
+      atlas = null;
       renderer.dispose();
     },
   };

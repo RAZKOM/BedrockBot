@@ -145,6 +145,25 @@ ${asked}
 Place it at the site as for any design (its "origin", "rotation" and the site work that fits it into the ground) and change it as the owner asks. Give the structure as "layers", "legend" and "clear" (the preset's, changed), not by the preset's name; keep what the change does not touch as it is. Answer with the design's JSON object only.`;
 }
 
+/**
+ * decision 0170 addendum 2: a bridge with more than the plain plan (`!design bridge ... with lamps every 8`): the strip
+ * along the line, the segment it copies, the plan the bot drew (deck, steps, supports, ends) in the answer's schema, and
+ * the owner's words. The answer is the whole bridge again, changed as the words say and walkable from end to end.
+ */
+export function bridgeText(site: string, o: { segment: string; segmentJson: string; plan: string; words: string; long: number }): string {
+  return `${site}
+
+A BRIDGE between the two ends above, from copies of the segment "${o.segment}" (its structure in its own frame, its run along +z, rotation 0):
+${o.segmentJson}
+
+THE PLAN the bot drew for it (the deck along the line, a stair where it rises, pillars to the ground under its posts, the landings at both ends as site work), in the answer's schema, at this site:
+${o.plan}
+
+ASKED by the owner: ${o.words}
+
+Answer with the whole bridge's JSON object only (the same schema, rotation 0, the layers in the site's axes). Add or change what the owner asked for; keep the rest of the plan as it is. The bridge is ${o.long} blocks long: its structure may be that long (the 48 x 32 x 48 bound of a design does not hold for it). The bot must still walk the deck from one end to the other: every floor cell on the way has two free cells over it, each step at most one up or down, the two ends where they are.`;
+}
+
 /** A repair round's user turn: the checks' errors. */
 export function repairText(errors: readonly string[]): string {
   return `The bot checked your design and it cannot be built as it is:\n${errors.map((e) => `- ${e}`).join('\n')}\nFix every one, keep what was right, and answer with the whole corrected JSON object (the same schema) only.`;

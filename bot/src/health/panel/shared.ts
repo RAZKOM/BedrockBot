@@ -89,6 +89,10 @@ export const DESIGNS_TOPIC = 'designs';
 export const DESIGNS_PATH = '/api/designs';
 /** ?name=<design>[&rev=<n>] or ?preset=<name>: one version (or a preset) for the 3D view. */
 export const DESIGN_VIEW_PATH = '/api/designs/view';
+/** decision 0061 addendum 2: GET <prefix><key>.png, a view's texture atlas (its key from the view's `tex`), kept as immutable. */
+export const DESIGN_ATLAS_PREFIX = '/api/designs/atlas/';
+/** The Designs screen's "game textures" switch, per device (localStorage; off unless set to 1). */
+export const DESIGN_TEX_KEY = 'bbpanel-dgtex';
 /** The page polls /api/designs this often while the Designs screen shows and the stream does not deliver. */
 export const DESIGNS_POLL_MS = 5000;
 /**

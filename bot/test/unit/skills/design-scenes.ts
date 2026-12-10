@@ -120,6 +120,23 @@ export function gapBridge(): Scene {
   };
 }
 
+/** decision 0170 addendum 2: `!design bridge`'s scene. A gap 20 wide (x 105..124) down to stone at 50, the far bank 3 higher (x 125 on at 66); loaded within z 150..260. */
+/**
+ * A gap 20 wide (x 105 to 124) and 13 deep across a line along x at z 200, the far bank 3 higher; a ramp of stone
+ * climbs out of it south of the line (z 203 to 215) unless `closed` (a pit the bot could not leave).
+ */
+export function gapWorld(o: { water?: boolean; unloadedFrom?: number; closed?: boolean } = {}): SceneWorld {
+  return new SceneWorld((x, y, z) => {
+    if (o.unloadedFrom !== undefined && x >= o.unloadedFrom) return undefined;
+    const top = x >= 125 ? 66 : 63;
+    if (z <= 150 || z >= 260) return y > top ? 'air' : 'stone';
+    const floor = !o.closed && z >= 203 ? Math.min(63, 50 + (z - 202)) : 50;
+    if (x >= 105 && x <= 124) return y <= floor ? 'stone' : o.water && y <= 52 ? 'water' : 'air';
+    if (y > top) return 'air';
+    return y === top ? 'grass_block' : y > 55 ? 'dirt' : 'stone';
+  });
+}
+
 export const SCENES = { 'flat-house': flatHouse, 'stone-house': stoneHouse, 'gap-bridge': gapBridge } as const;
 
 const fx = JSON.parse(readFileSync(new URL('../fixtures/crafting-data-build-1.26.60.json', import.meta.url), 'utf8')) as CraftingDataPacket & { items: Record<string, string> };

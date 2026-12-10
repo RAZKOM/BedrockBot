@@ -200,6 +200,51 @@ Versions are files too: `build/designs/<name>.json` is the current version, `bui
 every version (`v1.json`, `v2.json` ...) and the sites they were checked against; the builder's file list never shows
 that folder.
 
+### Bridges
+
+`!design bridge <a> to <b> [using <segment>] [<words>]` draws a bridge between two points (decision
+[0170](decisions/0170-designs-from-claude.md) addendum 2). A point is `x y z`, a waypoint or `here` (where the bot
+stands); each is where one stands at that end (a solid block named is taken as the block under the feet). The
+segment is `bridge_segment` unless `using` names another `span` preset or a design made from one (`!design from
+bridge_segment ...`). The Designs screen has the same form (from, to, segment, words).
+
+The bot draws it itself, with no call and no cost:
+
+- **The line.** Copies of the segment along the line, turned to its heading. Two points that share an x or a z make
+  one straight run. Two that do not make two runs with a square landing at the turn (the longer run first); a segment
+  whose walk is not in its middle cannot turn, and the reply says the two points must share an x or a z.
+- **The rise.** An even slope over the line, a step of 1 at most between neighbours: each step is a stair of the deck's
+  family (`stone_bricks`: `stone_brick_stairs`, `oak_planks`: `oak_stairs`) with the deck block under it, or a slab
+  when there is no stair, a full block when neither. A rise steeper than one up a block is refused.
+- **The supports.** Pillars of the deck block down to solid ground at the segment's posts, every 8 blocks or so; none
+  over water or lava (the builder does not build in liquids: the reply says so), deeper than 24, or in a pit the bot
+  could not walk out of again (it builds a pillar from its foot, before the deck is there: steps of 1 up, a way out
+  within 16 of the line). The words may ask
+  for `no supports`, `arches` (a curve between the pillars, under the deck's width) or a material (`cobblestone
+  pillars`, `arches of stone_bricks`).
+- **The ends.** A landing at each end, out to 6 blocks, that meets the ground: filled below, the 2 cells over it dug.
+  Where the deck meets solid ground (a bank) the ground is the deck: nothing is dug or built there.
+- **The ground.** Read from the world cache as a strip 16 to each side of the line (a bridge may be up to 256 long:
+  far more than a design's 48-block site). It is kept with the design like any site.
+
+Words beyond the supports ("with lanterns on the posts every 8 blocks", "a roofed bridge") go to one call with the
+strip, the segment and the plan, with `!design`'s checks, repair rounds and month's budget. The reply says which: `a
+bridge of bridge_segment, no call` and `cost $0 (no call)`, or `one call for "..."` and its cost, with the length, the
+copies, the rise and its steps, the pillars, the turn, the bill and the build time.
+
+Every bridge, drawn or answered, must walk: from one end to the other each step on the deck is at most 1 up or down
+onto a floor block with 2 free cells over it. A plan or an answer that does not walk is refused (an answer gets its
+repair rounds with where the walk stops).
+
+It is refused, with what to do, when the points are more than 256 apart along the ground, when the deck or its head
+room meets a block a player built (choose ends round it), when the deck would lie in water or lava, or when part of
+the line is not loaded (`the line is not loaded from x 118 z 200 (15 blocks from the first end) ...: take me near that
+part first (!goto 118 64 200)`).
+
+A bridge is a design: `!design change` changes it (the walk is checked again), `!design versions` and `use` work as
+for any design, and `!build design <name>` builds it in the usual order (the site work: pillars and landings, bottom
+layer first; then the deck).
+
 ### Presets
 
 Presets are builds that ship with the bot: each was designed on a test site, checked like any design and built once

@@ -52,6 +52,43 @@ export function boxGeometry(boxes: readonly number[]): { pos: Float32Array; nrm:
   return { pos, nrm };
 }
 
+/** The axes a face code names (icons/blocktex.ts): 0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z. */
+const AXES: readonly (readonly [number, number, number])[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+/** An atlas tile's side in pixels with its 1-pixel edge (icons/blocktex.ts TILE_CELL), and its texels. */
+const CELL = 18;
+const TEX = 16;
+
+/**
+ * The atlas coordinates of boxes' faces (decision 0061 addendum 2), two numbers a vertex in boxGeometry's order: the
+ * face's tile, its texture laid as the game lays it on a block (each texel a sixteenth of the cell, measured from the
+ * cell's middle along the texture's right and down axes), so a slab shows half the texture and a log's end its rings.
+ * `faces`: 6 codes a box (tile * 36 + right * 6 + down); `cols` and `rows`: the atlas's tiles a row and its rows. The
+ * atlas is drawn unflipped (v 0 at the image's top).
+ */
+export function boxUv(boxes: readonly number[], faces: readonly number[], cols: number, rows: number): Float32Array {
+  const g = boxGeometry(boxes);
+  const n = g.pos.length / 3;
+  const uv = new Float32Array(n * 2);
+  const w = cols * CELL;
+  const h = rows * CELL;
+  for (let i = 0; i < n; i++) {
+    const code = faces[Math.floor(i / 6)] ?? 0;
+    const tile = Math.floor(code / 36);
+    const r = AXES[Math.floor(code / 6) % 6]!;
+    const d = AXES[code % 6]!;
+    const px = g.pos[i * 3]! - 0.5;
+    const py = g.pos[i * 3 + 1]! - 0.5;
+    const pz = g.pos[i * 3 + 2]! - 0.5;
+    // a box above its cell (a door's upper half) is laid from the middle of the cell above
+    const cy = (boxes[Math.floor(i / 36) * 6 + 1] ?? 0) >= 16 ? 1 : 0;
+    const u = Math.min(1, Math.max(0, px * r[0] + (py - cy) * r[1] + pz * r[2] + 0.5));
+    const v = Math.min(1, Math.max(0, px * d[0] + (py - cy) * d[1] + pz * d[2] + 0.5));
+    uv[i * 2] = ((tile % cols) * CELL + 1 + u * TEX) / w;
+    uv[i * 2 + 1] = (Math.floor(tile / cols) * CELL + 1 + v * TEX) / h;
+  }
+  return uv;
+}
+
 const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
 /** The cells of each kind and part that show with `o` (the ground leaves out the dug cells while the site work shows). */

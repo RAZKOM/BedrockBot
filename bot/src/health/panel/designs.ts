@@ -4,10 +4,13 @@
 //                                  the presets, this month's spend, the design call in flight (its seconds and round)
 //                                  and how the last one ended; refreshed on every change `!design` reports
 //   GET /api/designs               the same, for a page that polls
-//   GET /api/designs/view?name=<design>[&rev=<n>] | ?preset=<name>
+//   GET /api/designs/view?name=<design>[&rev=<n>] | ?preset=<name> [&tex=1]
 //                                  one design's version (or a preset) for the 3D view: its blocks, site work, dug cells
 //                                  and the kept site's ground by kind (a palette of shapes and colours), what changed
-//                                  from the version it was made from, its versions, its bill now and where it stands
+//                                  from the version it was made from, its versions, its bill now and where it stands;
+//                                  with tex=1 and the game's art installed, its kinds' faces in a texture atlas
+//   GET /api/designs/atlas/<key>.png
+//                                  that atlas (decision 0061 addendum 2; icons/blocktex.ts), built on first use
 //
 // Read-only: changing a design, making a version current, copying a preset and building are chat commands through
 // POST /api/cmd (`!design change ...`, `!design use ...`, `!design from ...`, `!build design ...`), checked by role there.
@@ -17,7 +20,7 @@ import type { DesignCommand } from '../../chat/commands-design.ts';
 import type { Logger } from '../../log.ts';
 import { designPlaces, designSite, type DesignFile } from '../../skills/build/design/answer.ts';
 import { presetStructure, type Preset } from '../../skills/build/design/presets.ts';
-import { siteFromSnapshot, type SiteSnapshot } from '../../skills/build/design/site.ts';
+import { columnIn, rowsOf, siteFromSnapshot, type SiteSnapshot } from '../../skills/build/design/site.ts';
 import { listDesigns } from '../../skills/build/design/store.ts';
 import { askOf, designDiff, diffText, listVersions, loadSite, loadVersion, needOf, revOf } from '../../skills/build/design/versions.ts';
 import { readLayers } from '../../skills/build/formats/layers.ts';
@@ -26,7 +29,8 @@ import { blockId, type BuildBlock, type Cell } from '../../skills/build/types.ts
 import type { HealthRoute } from '../map/routes.ts';
 import { PANEL_BUDGETS } from './budgets.ts';
 import { colourOf, shapeOf } from './designshapes.ts';
-import { DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_TOPIC } from './shared.ts';
+import type { BlockTextures } from './icons/blocktex.ts';
+import { DESIGN_ATLAS_PREFIX, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_TOPIC } from './shared.ts';
 import type { StreamHub, Topic } from './stream.ts';
 
 /** The topic is sampled this often while a stream listens (the seconds of a call in flight). */
@@ -77,8 +81,8 @@ export interface DesignsSummary {
   /** false: this task has no `!design` (no builder) or no designs folder; the screen lists the presets only. */
   on: boolean;
   month: { usd: number; calls: number; budget: number } | null;
-  busy: { kind: 'new' | 'change' | 'from'; name: string | null; words: string; secs: number; round: number } | null;
-  last: { secs: number; ok: boolean; kind: 'new' | 'change' | 'from'; name: string | null; rev: number | null; line: string; usd: number } | null;
+  busy: { kind: 'new' | 'change' | 'from' | 'bridge'; name: string | null; words: string; secs: number; round: number } | null;
+  last: { secs: number; ok: boolean; kind: 'new' | 'change' | 'from' | 'bridge'; name: string | null; rev: number | null; line: string; usd: number } | null;
   designs: DesignRow[];
   presets: PresetRow[];
 }
@@ -124,6 +128,12 @@ export interface DesignView {
   where: string;
   usd: number;
   created: string | null;
+  /**
+   * decision 0061 addendum 2 (asked with tex=1, the art installed): the kinds' faces in the atlas at `atlas`
+   * (`cols` tiles a row in `rows` rows, 18 pixels a tile with its edge): per kind 6 codes a box (+x -x +y -y +z -z; tile * 36 +
+   * the texture's right axis * 6 + its down axis), null for a kind drawn in its colour.
+   */
+  tex?: { atlas: string; cols: number; rows: number; faces: (number[] | null)[] };
 }
 
 export interface DesignsLiveOptions {
@@ -132,6 +142,8 @@ export interface DesignsLiveOptions {
   source: () => DesignCommand | undefined;
   /** The panel map's colour of a block name (icons/colours.ts BlockColours; absent: the tables alone). */
   colours?: { load(names: Iterable<string>): Promise<void>; peek(name: string): number | null | undefined } | null | undefined;
+  /** decision 0061 addendum 2: the game's block textures (null or absent: the views stay in colours). */
+  textures?: BlockTextures | null | undefined;
   log?: Logger;
   now?: () => number;
 }
@@ -173,6 +185,9 @@ export function presetRow(p: Preset): PresetRow {
   return { name: p.name, about: p.about, size: p.size, items: Object.values(p.bill).reduce((a, b) => a + b, 0), ground: p.ground, repeats: !!p.repeat };
 }
 
+/** A kind's block states (the textures read them; the view itself does not carry them). */
+const KIND_STATES = new WeakMap<ViewKind, Readonly<Record<string, unknown>>>();
+
 /** A palette of kinds shared by the view's parts. */
 class Palette {
   readonly kinds: ViewKind[] = [];
@@ -189,7 +204,9 @@ class Palette {
     if (i === undefined) {
       const s = shapeOf(name, states ?? {});
       i = this.kinds.length;
-      this.kinds.push({ n: blockId(name), c: colourOf(name, this.art), b: s.boxes.flat(), ...(s.see ? { t: 1 as const } : {}) });
+      const k: ViewKind = { n: blockId(name), c: colourOf(name, this.art), b: s.boxes.flat(), ...(s.see ? { t: 1 as const } : {}) };
+      if (states && Object.keys(states).length) KIND_STATES.set(k, states);
+      this.kinds.push(k);
       this.at.set(key, i);
     }
     return i;
@@ -202,8 +219,9 @@ export function terrainCells(snap: SiteSnapshot, taken: ReadonlySet<string>, cen
   const o = s.origin;
   const out: { pos: Cell; name: string; d: number }[] = [];
   const N = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
-  for (let z = 0; z < s.side; z++) {
+  for (let z = 0; z < rowsOf(s); z++) {
     for (let x = 0; x < s.side; x++) {
+      if (!columnIn(s, x, z)) continue;
       for (let y = s.low; y <= s.high; y++) {
         const c = s.read(x, y, z);
         if (!c || c.free) continue;
@@ -310,7 +328,7 @@ export function designView(dir: string, d: DesignFile, bill: string, art?: (n: s
     diff: diff && base ? { from: revOf(base), ...f.diff, text: diffText(diff) || 'no block changed' } : null,
     bill,
     totals: { blocks: d.blocks, site: d.siteBlocks, digs: d.digs.length },
-    where: `at ${d.at.join(' ')}${FACING[d.asked.facing] ? `, its front to the ${FACING[d.asked.facing]}` : ''}${dim}`,
+    where: d.bridge ? `from ${d.bridge.from.join(' ')} to ${d.bridge.to.join(' ')}${d.bridge.turn ? `, turning at ${d.bridge.turn[0]} ${d.bridge.turn[2]}` : ''}${dim}` : `at ${d.at.join(' ')}${FACING[d.asked.facing] ? `, its front to the ${FACING[d.asked.facing]}` : ''}${dim}`,
     usd: d.usd,
     created: d.created,
   };
@@ -423,7 +441,31 @@ export class DesignsLive {
   }
 
   /** One design's version (or a preset) for the 3D view; a string: why there is none. */
-  async view(q: { name?: string; rev?: number; preset?: string }): Promise<DesignView | string> {
+  async view(q: { name?: string; rev?: number; preset?: string; tex?: boolean }): Promise<DesignView | string> {
+    const v = await this.plainView(q);
+    if (typeof v === 'string' || !q.tex) return v;
+    return this.textured(v);
+  }
+
+  /** Whether the views can carry the game's textures (the art installed). */
+  textures(): boolean {
+    return !!this.o.textures;
+  }
+
+  /** A view with its kinds' faces in an atlas; the view as it is when the art does not read (logged). */
+  private async textured(v: DesignView): Promise<DesignView> {
+    const t = this.o.textures;
+    if (!t) return v;
+    try {
+      const r = await t.view(v.kinds.map((k) => ({ n: k.n, s: KIND_STATES.get(k), b: k.b })));
+      return r.key ? { ...v, tex: { atlas: `${DESIGN_ATLAS_PREFIX}${r.key}.png`, cols: r.cols, rows: Math.ceil(r.tiles / r.cols), faces: r.faces } } : v;
+    } catch (e) {
+      this.o.log?.debug(`designs: the block textures did not read: ${e instanceof Error ? e.message : String(e)}`);
+      return v;
+    }
+  }
+
+  private async plainView(q: { name?: string; rev?: number; preset?: string }): Promise<DesignView | string> {
     const c = this.watch();
     if (!c) return 'no designs in this task';
     this.stats.views++;
@@ -471,10 +513,15 @@ export class DesignsLive {
 
   route(): HealthRoute {
     return (path: string, req: IncomingMessage, res: ServerResponse): boolean => {
-      if (path !== DESIGNS_PATH && path !== DESIGN_VIEW_PATH) return false;
+      const atlas = path.startsWith(DESIGN_ATLAS_PREFIX);
+      if (path !== DESIGNS_PATH && path !== DESIGN_VIEW_PATH && !atlas) return false;
       const method = req.method ?? 'GET';
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { error: 'method not allowed' });
+        return true;
+      }
+      if (atlas) {
+        this.sendAtlas(path.slice(DESIGN_ATLAS_PREFIX.length), res, method === 'HEAD');
         return true;
       }
       if (path === DESIGNS_PATH) {
@@ -494,12 +541,28 @@ export class DesignsLive {
         send(res, 400, { error: 'name (and rev, a whole number) or preset' });
         return true;
       }
-      this.view({ ...(name ? { name } : {}), ...(rev !== undefined ? { rev } : {}), ...(preset !== null ? { preset: preset.toLowerCase().slice(0, 40) } : {}) }).then(
+      this.view({ ...(name ? { name } : {}), ...(rev !== undefined ? { rev } : {}), ...(preset !== null ? { preset: preset.toLowerCase().slice(0, 40) } : {}), ...(sp.get('tex') === '1' ? { tex: true } : {}) }).then(
         (v) => (typeof v === 'string' ? send(res, 404, { error: v }) : sendZipped(res, v, method === 'HEAD', /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')))),
         (e: unknown) => send(res, 500, { error: e instanceof Error ? e.message : String(e) }),
       );
       return true;
     };
+  }
+
+  /** GET /api/designs/atlas/<key>.png: the atlas a view named (its key is its tiles, so it is kept as immutable). */
+  private sendAtlas(file: string, res: ServerResponse, head: boolean): void {
+    const key = /^([0-9a-f]{16})\.png$/.exec(file)?.[1];
+    const t = this.o.textures;
+    if (!key || !t) return send(res, 404, { error: 'no such atlas' });
+    t.atlas(key).then(
+      (png) => {
+        if (res.headersSent) return;
+        if (!png) return send(res, 404, { error: 'no such atlas (open the view again)' });
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=31536000, immutable', 'content-length': png.length });
+        res.end(head ? undefined : png);
+      },
+      (e: unknown) => send(res, 500, { error: e instanceof Error ? e.message : String(e) }),
+    );
   }
 
   stop(): void {
