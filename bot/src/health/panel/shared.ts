@@ -93,6 +93,11 @@ export const DESIGN_VIEW_PATH = '/api/designs/view';
 export const DESIGN_BILL_PATH = '/api/designs/bill';
 /** decision 0061 addendum 2: GET <prefix><key>.png, a view's texture atlas (its key from the view's `tex`), kept as immutable. */
 export const DESIGN_ATLAS_PREFIX = '/api/designs/atlas/';
+/**
+ * decision 0170 addendum 5: a large view's cells go as runs over its frame (designs.ts packView, client/scene.ts
+ * unpackView), each run's kinds one character a cell from these (two when the view has more kinds than characters).
+ */
+export const VIEW_KIND_CHARS = '#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~';
 /** The Designs screen's "game textures" switch, per device (localStorage; off unless set to 1). */
 export const DESIGN_TEX_KEY = 'bbpanel-dgtex';
 /** The page polls /api/designs this often while the Designs screen shows and the stream does not deliver. */
@@ -197,4 +202,4 @@ export type { PanelAway } from './away.ts';
 export type { Note } from './notes.ts';
 export type { AskView } from '../../tasks/ask.ts';
 export type { Timeline, TimelineGroup, TimelineLine } from '../../events/timeline.ts';
-export type { DesignsSummary, DesignRow, PresetRow, DesignView, ViewKind, DesignBillView, BillRowView } from './designs.ts';
+export type { DesignsSummary, DesignRow, PresetRow, DesignView, ViewKind, DesignBillView, BillRowView, PackedCells, ViewCells, WireView } from './designs.ts';

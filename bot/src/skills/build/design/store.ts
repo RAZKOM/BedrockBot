@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DESIGN_NAME_RE, isDesignFile, type DesignFile } from './answer.ts';
+import type { Cell } from '../types.ts';
 
 /** A design file's path (the name checked: no path can come from an answer). */
 export function designPath(dir: string, name: string): string {
@@ -16,6 +17,80 @@ function writeJson(file: string, data: unknown): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(data, null, 1)}\n`);
+  renameSync(tmp, file);
+}
+
+// ---- a large design in its file (decision 0170 addendum 5) -------------------------------------------------------
+
+/** Cell lists longer than this are kept as boxes in the file (`digBoxes`, a site group's `boxes`). */
+export const BOXED_FROM = 256;
+/** A design with more blocks and dug cells than this is written without indentation. */
+export const COMPACT_FROM = 20_000;
+type Box6 = [number, number, number, number, number, number];
+
+/**
+ * A greedy cover of cells by boxes (each grown along x, then z, then y from its lowest corner); every cell in exactly
+ * one box.
+ */
+export function cellBoxes(cells: readonly Cell[]): Box6[] {
+  const k3 = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+  const todo = new Set(cells.map((c) => k3(c.x, c.y, c.z)));
+  const sorted = [...cells].sort((a, b) => a.y - b.y || a.z - b.z || a.x - b.x);
+  const out: Box6[] = [];
+  const has = (x: number, y: number, z: number): boolean => todo.has(k3(x, y, z));
+  for (const c of sorted) {
+    if (!has(c.x, c.y, c.z)) continue;
+    let x2 = c.x;
+    while (has(x2 + 1, c.y, c.z)) x2++;
+    let z2 = c.z;
+    const rowOk = (z: number, y: number): boolean => {
+      for (let x = c.x; x <= x2; x++) if (!has(x, y, z)) return false;
+      return true;
+    };
+    while (rowOk(z2 + 1, c.y)) z2++;
+    let y2 = c.y;
+    const layerOk = (y: number): boolean => {
+      for (let z = c.z; z <= z2; z++) if (!rowOk(z, y)) return false;
+      return true;
+    };
+    while (layerOk(y2 + 1)) y2++;
+    for (let y = c.y; y <= y2; y++) for (let z = c.z; z <= z2; z++) for (let x = c.x; x <= x2; x++) todo.delete(k3(x, y, z));
+    out.push([c.x, c.y, c.z, x2, y2, z2]);
+  }
+  return out;
+}
+
+const boxList = (boxes: readonly (readonly number[])[]): [number, number, number][] => {
+  const out: [number, number, number][] = [];
+  for (const b of boxes) for (let y = b[1]!; y <= b[4]!; y++) for (let z = b[2]!; z <= b[5]!; z++) for (let x = b[0]!; x <= b[3]!; x++) out.push([x, y, z]);
+  return out;
+};
+
+/** The file form of a design: its long cell lists as boxes. */
+export function packDesign(d: DesignFile): unknown {
+  const digs = d.digs.length > BOXED_FROM ? { digs: [], digBoxes: cellBoxes(d.digs.map(([x, y, z]) => ({ x, y, z }))) } : {};
+  const site = d.site.map((g) => (g.cells.length > BOXED_FROM ? { block: g.block, cells: [], boxes: cellBoxes(g.cells.map(([x, y, z]) => ({ x, y, z }))) } : g));
+  return { ...d, ...digs, site };
+}
+
+/** A design as read from its file (its boxes back into cells, the digs highest first), or undefined. */
+export function unpackDesign(v: unknown): DesignFile | undefined {
+  if (!isDesignFile(v)) return undefined;
+  type Group = DesignFile['site'][number] & { boxes?: number[][] };
+  const o = v as Omit<DesignFile, 'site'> & { digBoxes?: number[][]; site: Group[] };
+  if (!o.digBoxes && !o.site.some((g) => g.boxes)) return v;
+  const { digBoxes, ...rest } = o;
+  const digs = digBoxes ? boxList(digBoxes).sort((a, b) => b[1] - a[1] || a[0] - b[0] || a[2] - b[2]) : o.digs;
+  const site = o.site.map(({ boxes, ...g }: Group) => (boxes ? { ...g, cells: [...g.cells, ...boxList(boxes)] } : g));
+  return { ...rest, digs, site };
+}
+
+/** Write a design's file (packed; a large one without indentation). */
+export function writeDesignJson(file: string, d: DesignFile): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  const big = d.blocks + d.siteBlocks + d.digs.length > COMPACT_FROM;
+  writeFileSync(tmp, `${big ? JSON.stringify(packDesign(d)) : JSON.stringify(packDesign(d), null, 1)}\n`);
   renameSync(tmp, file);
 }
 
@@ -32,7 +107,7 @@ export function freeName(want: string, taken: (name: string) => boolean): string
 
 export function saveDesign(dir: string, d: DesignFile): string {
   const file = designPath(dir, d.name);
-  writeJson(file, d);
+  writeDesignJson(file, d);
   return file;
 }
 
@@ -45,8 +120,7 @@ export function loadDesign(dir: string, name: string): DesignFile | undefined {
   }
   if (!existsSync(file)) return undefined;
   try {
-    const v = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-    return isDesignFile(v) ? v : undefined;
+    return unpackDesign(JSON.parse(readFileSync(file, 'utf8')) as unknown);
   } catch {
     return undefined;
   }

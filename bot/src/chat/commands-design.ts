@@ -56,7 +56,7 @@ import { billShort, carriedShort, checkDesign, type CheckResult } from '../skill
 import { runDesigner, type DesignOutcome } from '../skills/build/design/designer.ts';
 import { DESIGN_KINDS, bridgeText, changeText, designSystem, fromPresetText, materialsText, requestText } from '../skills/build/design/prompt.ts';
 import { presetStructure, shippedPresets, type Preset } from '../skills/build/design/presets.ts';
-import { readSite, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, type SitePlan, type SiteReader, type SiteSlice, type SiteSnapshot } from '../skills/build/design/site.ts';
+import { FULL_TEXT_SIDE, readSite, rowsOf, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, unloadedPart, type SitePlan, type SiteReader, type SiteSlice, type SiteSnapshot } from '../skills/build/design/site.ts';
 import { addSpend, forgetDesign, freeName, listDesigns, loadDesign, monthByModel, monthSpend, spendFile } from '../skills/build/design/store.ts';
 import { placeAnswer, siteGroups, type BridgeMeta, type DesignAnswer, type DesignFile, type DesignLimits, type PlacedDesign } from '../skills/build/design/answer.ts';
 import { BRIDGE_LIMITS, bridgeAnswer, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type Segment } from '../skills/build/design/bridge.ts';
@@ -67,6 +67,9 @@ import { designPlaces, designSite } from '../skills/build/design/answer.ts';
 import { DESIGN_LIMITS } from '../skills/build/design/answer.ts';
 
 export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | from <preset> [at <place>] [<words>] | bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] | bill <name> | swap <name> <block> with <block> [only structure|site] | swap <name> stored | versions <name> | use <name> v<n> | list | forget <name> | presets | cost (Claude designs a build for where you stand; !build design <name> builds it)';
+
+/** decision 0170 addendum 5: a large site with more of it not loaded than this is refused, with where to go. */
+const UNLOADED_MAX = 0.2;
 
 /** "only what you carry", "using only the block types in your inventory": the carried counts are the limit. */
 export const CARRIED_ONLY_RE = /\b(only|just)\b[^.]*\b(inventory|carry|carrying|carried|on you|you have|you've got)\b/i;
@@ -402,6 +405,9 @@ export class DesignCommand {
     if (!world || !this.h.stock()) return 'design: needs a task with a world and the builder';
     const read = readSite(world, feet, facing, plan, { centred });
     if (read.unknown === read.side * read.side) return 'design: the site is not loaded (I must be near it)';
+    // decision 0170 addendum 5: a large site mostly loaded or not at all (the part to go to first)
+    const far = read.side > FULL_TEXT_SIDE ? unloadedPart(read) : undefined;
+    if (far && far.share > UNLOADED_MAX) return `design: ${Math.round(far.share * 100)}% of the ${read.side} x ${read.side} site is not loaded, round ${read.origin.x + far.middle.x} ${read.origin.z + far.middle.z}: bring me nearer (!goto) or ask for something smaller`;
     const snap = snapshotSite(read);
     return { slice: siteFromSnapshot(snap), snap };
   }
@@ -565,7 +571,8 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     const site = this.site(where.feet, where.facing, planForPreset(p, words), where.centred);
     if (typeof site === 'string') return c.reply(site);
     const t = presetStructure(p, 1);
-    const structure = JSON.stringify({ layers: t.layers, legend: t.legend, ...(t.clear.length ? { clear: t.clear } : {}) });
+    // (decision 0170 addendum 5: a preset drawn as a program is changed as its program)
+    const structure = JSON.stringify(p.program ? { program: p.program } : { layers: t.layers, legend: t.legend, ...(t.clear.length ? { clear: t.clear } : {}) });
     const request = fromPresetText(siteText(site.slice), p.name, structure, { about: p.about, words });
     c.reply(`designing from ${p.name}${words ? `: "${short(words)}"` : ''} (about a minute or more; the design comes in a later line)`);
     return this.start({ kind: 'from', name: p.name, words: words || `the preset ${p.name} as it is`, slice: site.slice, snap: site.snap, feet: where.feet, materials: mats.text, request, carried: mats.carried, carriedOnly: mats.carriedOnly, basedOn: p.name }, c.reply);
@@ -721,6 +728,7 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
           system: designSystem(presets),
         presets,
         origin: job.slice.origin,
+        slice: job.slice,
         spent: (usd, model) => {
           try {
             addSpend(spent, usd, this.h.now(), model);
@@ -737,7 +745,8 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
         },
         model: cfg.models[JOB_OF[job.kind]],
         repairModel: cfg.models.repair,
-        effort: cfg.effort,
+        // (decision 0170 addendum 5: a large site's call thinks at its own effort)
+        effort: Math.max(job.slice.side, rowsOf(job.slice)) > FULL_TEXT_SIDE && !job.slice.inside ? cfg.largeEffort : cfg.effort,
         maxTokens: cfg.maxTokens,
         timeoutMs: cfg.timeoutMs,
         log: this.h.log,

@@ -92,10 +92,10 @@ A design, a preset or a structure file can be built at once too: add `instant` t
 
 ```
 !build preset large_house 120 64 -40 instant
-build: preset large_house at 120 64 -40 instantly: 576 blocks to set in 70 commands, in 11 x 13 x 9 (1287 blocks) at 120 64 -40 to 130 76 -32; it replaces 576 air
-build: !build yes runs it (70 commands after 1 save for !undo, about 62 s); !build no drops it
+build: preset large_house at 120 64 -40 instantly: 782 blocks to set in 125 commands, in 13 x 18 x 11 (2574 blocks) at 120 64 -40 to 132 81 -30; it replaces 782 air
+build: !build yes runs it (125 commands after 1 save for !undo, about 2 min); !build no drops it
 !build yes
-build: preset large_house at 120 64 -40: done: 576 blocks in 70 commands, 61.8 s; saving for !undo took 0.2 s; read back: every cell as planned; !undo puts it back
+build: preset large_house at 120 64 -40: done: 782 blocks in 125 commands, 121.0 s; saving for !undo took 0.2 s; read back: every cell as planned; !undo puts it back
 ```
 
 The bot works out the fewest commands it can: a box of planks over the whole house, the inside emptied after it, the

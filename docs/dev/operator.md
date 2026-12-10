@@ -199,19 +199,20 @@ each full window).
 
 ### Measured
 
-The planner on the shipped presets, the design tests' scenes (bot/test/unit/skills/design-scenes.ts), two DG3 bridges,
-two castles and two structure files, from flat ground (`instantTargets`, `gridOf`, `planInstant` on the PC):
+The planner on the shipped presets (as redrawn by decision 0170 addendum 5), the design tests' scenes
+(bot/test/unit/skills/design-scenes.ts; the stone recording with the presets before the redraw), two DG3 bridges, two
+castles and two structure files, from flat ground (`instantTargets`, `gridOf`, `planInstant` on the PC):
 
 | Build | Blocks to set (= naive commands) | One box per kind | Planner | Of them copies | Blocks a command | Seconds at 60 a minute | Plan, s |
 |---|---|---|---|---|---|---|---|
-| preset animal_pen | 120 | 40 | 28 | 0 | 4.3 | 6 | 1.5 |
+| preset animal_pen | 174 | 60 | 47 | 2 | 3.7 | 9 | 1.5 |
 | preset bridge_segment, 8 copies | 168 | 41 | 16 | 4 | 10.5 | 3 | 1.5 |
-| preset farm_shed | 121 | 30 | 19 | 0 | 6.4 | 4 | 1.5 |
-| preset large_house | 576 | 105 | 70 | 0 | 8.2 | 62 | 1.5 |
-| preset starter_house | 192 | 57 | 33 | 3 | 5.8 | 7 | 1.5 |
+| preset farm_shed | 144 | 40 | 29 | 0 | 5.0 | 6 | 1.5 |
+| preset large_house | 782 | 170 | 130 | 14 | 6.0 | 122 | 1.6 |
+| preset starter_house | 313 | 69 | 50 | 0 | 6.3 | 10 | 1.5 |
 | preset storage_room | 243 | 42 | 28 | 0 | 8.7 | 6 | 1.5 |
-| preset underground_house | 405 | 50 | 22 | 0 | 18.4 | 4 | 1.5 |
-| preset watch_tower | 226 | 48 | 26 | 2 | 8.7 | 5 | 1.5 |
+| preset underground_house | 206 | 46 | 34 | 0 | 6.1 | 7 | 1.5 |
+| preset watch_tower | 286 | 90 | 65 | 7 | 4.4 | 61 | 1.5 |
 | design: the flat-ground recording (own cottage, site work, digs) | 260 | 71 | 47 | 0 | 5.5 | 9 | 1.5 |
 | design: the stone recording (underground house, 426 dug) | 426 | 59 | 29 | 0 | 14.7 | 6 | 1.5 |
 | design: the gap recording (own bridge) | 91 | 21 | 13 | 0 | 7.0 | 3 | 1.5 |
@@ -222,8 +223,9 @@ two castles and two structure files, from flat ground (`instantTargets`, `gridOf
 | file mountain_house | 9 573 | 1 418 | 1 133 | 245 | 8.4 | 1 091 (18 min) | 9.9 |
 | file mapart laid flat (2 x 2 maps, 27 kinds; staircased its box is too large) | 65 792 | 12 665 | 8 005 (7 531 with all four passes) | 561 | 8.2 | 7 985 (2 h 13 min; 33 min at 240) | 52 (199 with all four passes) |
 
-The planner beats one box per kind by a third on the houses and by two thirds on a long bridge (its copies), and the
-naive plan 4 to 18 times; houses come to 4 to 9 blocks a command, a castle 9 to 19. The time is the rate's: under
+The planner beats one box per kind by a quarter on the houses and by two thirds on a long bridge (its copies), and the
+naive plan 4 to 18 times; houses come to 4 to 7 blocks a command (the redrawn presets' trim and windows break up their
+boxes), a castle 9 to 19. The time is the rate's: under
 60 commands a build goes at once (about 0.15 s a command), so a house takes seconds and the mountain house 18
 minutes at the default rate. The plan time is the strategies' first passes and 1.5 s of tries after; on a grid of
 many small parts of many kinds (a map art) one pass takes most of a minute, so no further pass starts after
@@ -233,7 +235,7 @@ On bds-build (BDS 1.26.65, flat, peaceful, the bot op'd), `bot/test/e2e/build-in
 
 | Case | Blocks | Commands (plan alternatives) | Time | Read back | `!undo` |
 |---|---|---|---|---|---|
-| preset large_house | 576 (and the door's upper half, which its lower half's command sets) | 70 (largest 79, air-first 70, rarest 70, per-kind 105; naive 576), planned in 1.5 s | 61.8 s at 60 a minute: 60 at once, the rest after the minute; the preview said about 62 s | 577 of 577 cells as planned (the door's upper half too) | 1 287 blocks back in 0.1 s, the area's checksum as before |
+| preset large_house (as redrawn, decision 0170 addendum 5) | 782 (and the door's upper half, which its lower half's command sets) | 125 (largest 125, air-first 143, rarest 130, per-kind 170; naive 782), planned in 1.6 s | 121.0 s at 60 a minute: 60 a minute; the preview said about 2 min (before the redraw: 576 blocks, 70 commands, 61.8 s) | 783 of 783 cells as planned (the door's upper half too) | 2 574 blocks back in 0.1 s, the area as before |
 | recorded design (site work, 68 dug) | 260 | 47 (largest 50, air-first 47, rarest 56, per-kind 71) | 38.4 s (the probe's commands shared the minute) | 261 of 261 | 936 blocks back in 0.1 s, as before |
 | DG3 bridge, 24 long, 7 copies | 126 | 19 with 3 `/clone` (per-kind 40) | 7.8 s | 126 of 126 | 450 blocks back in 0.1 s, as before |
 | a real `!design` castle ("a big beautiful castle", replayed: 25 x 11 x 25, 134 dug), at `buildInstantRate` 240 | 1 695 | 183 with 13 `/clone` (per-kind 303) | 28.3 s (the survival builder's estimate: about 30 min) | 1 696 of 1 696 | 8 250 blocks back in 40.7 s, as before |

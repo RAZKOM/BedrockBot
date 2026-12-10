@@ -2,7 +2,9 @@
 // `designs` topic, GET /api/designs, GET /api/designs/view: a design's version with its kept ground and what changed,
 // a preset), their byte budgets on the worst cases (40 designs; the large house on a 48 x 48 slice), three.js served
 // from the installed package (and the page's one dynamic import), the blocks' shapes and colours, the 3D view's pure
-// half (scene.ts), and the screen on the fake DOM: the lists, a view, an owner's change, copy and build.
+// half (scene.ts), and the screen on the fake DOM: the lists, a view, an owner's change, copy and build. Decision 0170
+// addendum 5: a castle's view (about 100 000 blocks on a 192 x 192 slice) packed within the same budget, read back
+// cell for cell, and the cells closed in on six sides left out of the drawing.
 import { gunzipSync } from 'node:zlib';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,16 +14,17 @@ import { silentLogger } from '../../../src/log.ts';
 import { DesignCommand, type DesignHost } from '../../../src/chat/commands-design.ts';
 import { ENTRY_MODULE, loadClientModules, vendorImport } from '../../../src/health/panel/assets.ts';
 import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
-import { boxGeometry, cellEdges, factsLine, focusBox, markKinds, mix, sceneCells } from '../../../src/health/panel/client/scene.ts';
+import { boxGeometry, cellEdges, factsLine, focusBox, markKinds, mix, sceneCells, unpackCells, unpackView } from '../../../src/health/panel/client/scene.ts';
 import { swapChoices } from '../../../src/health/panel/client/bom.ts';
 import { diffJson, type Json } from '../../../src/health/panel/client/delta.ts';
-import { DesignsLive, designRow, TERRAIN_MAX, terrainCells, TOPIC_DESIGNS, viewBody } from '../../../src/health/panel/designs.ts';
+import { DesignsLive, designRow, packCells, packView, PACK_FROM, TERRAIN_MAX, terrainCells, TOPIC_DESIGNS, viewBody } from '../../../src/health/panel/designs.ts';
 import { colourOf, shapeOf } from '../../../src/health/panel/designshapes.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
-import { DESIGN_BILL_PATH, DESIGN_VIEW_PATH, DESIGNS_PATH, THREE_DIR, THREE_FILES, THREE_VERSION, THREE_URL, type DesignBillView, type DesignsSummary, type DesignView } from '../../../src/health/panel/shared.ts';
+import { DESIGN_BILL_PATH, DESIGN_VIEW_PATH, DESIGNS_PATH, THREE_DIR, THREE_FILES, THREE_VERSION, THREE_URL, VIEW_KIND_CHARS, type DesignBillView, type DesignsSummary, type DesignView, type ViewKind, type WireView } from '../../../src/health/panel/shared.ts';
 import { StreamHub } from '../../../src/health/panel/stream.ts';
 import { installedThreeVersion, vendorRoute } from '../../../src/health/panel/vendor.ts';
-import type { DesignFile } from '../../../src/skills/build/design/answer.ts';
+import { parseAnswer, placeAnswer, siteGroups, type DesignFile } from '../../../src/skills/build/design/answer.ts';
+import { checkDesign } from '../../../src/skills/build/design/check.ts';
 import { resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
 import { loadPresets, presetStructure } from '../../../src/skills/build/design/presets.ts';
 import { readSite, snapshotSite, type SitePlan } from '../../../src/skills/build/design/site.ts';
@@ -59,7 +62,7 @@ function sponge(): SceneWorld {
   return new SceneWorld((x, y, z) => (y > 74 ? 'air' : (x + y + z) % 2 === 0 ? 'air' : kinds[Math.abs(x * 7 + y * 3 + z * 5) % kinds.length]));
 }
 
-/** A design of a preset at `at` (the large house: 576 blocks), its site kept from a 48 x 48 slice of the hills. */
+/** A design of a preset at `at` (the large house: 782 blocks), its site kept from a 48 x 48 slice of the hills. */
 function presetDesign(dir: string, name: string, preset: string, rev: number, o: Partial<DesignFile> = {}, world: SceneWorld = hills(), plan: SitePlan = { kind: 'surface', side: 48, depth: 12, up: 20 }): DesignFile {
   const p = PRESETS.get(preset)!;
   const t = presetStructure(p);
@@ -68,7 +71,7 @@ function presetDesign(dir: string, name: string, preset: string, rev: number, o:
   const ref = saveSite(dir, name, snapshotSite(slice));
   const d: DesignFile = {
     format: 'bedrockbot-design', version: 2, name, about: long(`the ${preset}`, 160), layers: t.layers, legend: t.legend, at: [94, 71, 96], rotation: 0, size: p.size, digs: [], site: [{ block: 'cobblestone', cells: [[94, 70, 96], [95, 70, 96], [96, 70, 96]] }], asked: { x: feet.x, y: feet.y, z: feet.z, facing: 'south', dimension: 0 },
-    request: long('a large house', 200), model: 'claude-fable-5-2', usd: 0.5741, created: new Date(Date.now() - 3_600_000).toISOString(), blocks: 576, siteBlocks: 3, rev, slice: ref, ...o,
+    request: long('a large house', 200), model: 'claude-fable-5-2', usd: 0.5741, created: new Date(Date.now() - 3_600_000).toISOString(), blocks: 782, siteBlocks: 3, rev, slice: ref, ...o,
   };
   saveVersion(dir, d);
   return d;
@@ -129,9 +132,9 @@ describe('the designs topic and GET /api/designs', () => {
     const live = new DesignsLive({ hub, source: () => c });
     const s = live.summary();
     expect([s.on, s.designs.length, s.presets.length, s.month]).toEqual([true, TOPIC_DESIGNS, PRESETS.size, { usd: 3.25, calls: 1, budget: 40 }]);
-    expect(s.designs[0]).toMatchObject({ rev: 1, revs: 1, size: [11, 13, 9], blocks: 576, site: 3, kinds: expect.any(Number) as number });
+    expect(s.designs[0]).toMatchObject({ rev: 1, revs: 1, size: [13, 18, 11], blocks: 782, site: 3, kinds: expect.any(Number) as number });
     expect(s.designs[0]!.top.length).toBe(3);
-    expect(s.presets.find((p) => p.name === 'underground_house')).toMatchObject({ ground: 'buried', items: 266 });
+    expect(s.presets.find((p) => p.name === 'underground_house')).toMatchObject({ ground: 'buried', items: 206 });
     const n = Buffer.byteLength(JSON.stringify({ snap: s }));
     show(`designs snapshot (${TOPIC_DESIGNS} designs, ${PRESETS.size} presets)`, n, PANEL_BUDGETS.designs);
     expect(n).toBeLessThan(PANEL_BUDGETS.designs);
@@ -187,7 +190,7 @@ describe('GET /api/designs/view', () => {
   it('a version: its blocks by kind, its site work, the kept ground, what changed from the version before, its versions; within the budget', async () => {
     const dir = join(tmp, 'a', 'build', 'designs');
     presetDesign(dir, 'big', 'large_house', 1);
-    const v2 = presetDesign(dir, 'big', 'large_house', 2, { from: 1, change: 'a chimney', layers: [...presetStructure(PRESETS.get('large_house')!).layers, ['k..........']], legend: { ...presetStructure(PRESETS.get('large_house')!).legend, k: 'cobblestone' }, size: [11, 14, 9], blocks: 577 });
+    const v2 = presetDesign(dir, 'big', 'large_house', 2, { from: 1, change: 'a chimney', layers: [...presetStructure(PRESETS.get('large_house')!).layers, ['Z............']], legend: { ...presetStructure(PRESETS.get('large_house')!).legend, Z: 'cobblestone' }, size: [13, 19, 11], blocks: 783 });
     const c = new DesignCommand(host(dir));
     const hub = new StreamHub({ boot: 'x' });
     const live = new DesignsLive({ hub, source: () => c, colours: { load: () => Promise.resolve(), peek: (n) => (n === 'stone_bricks' ? 0x123456 : undefined) } });
@@ -196,7 +199,7 @@ describe('GET /api/designs/view', () => {
     expect(r.head['content-encoding']).toBe('gzip');
     const v = JSON.parse(r.body) as DesignView;
     expect([v.kind, v.name, v.rev, v.ask, v.versions.map((x) => [x.rev, x.current])]).toEqual(['design', 'big', 2, 'a chimney', [[1, false], [2, true]]]);
-    expect(v.blocks.length / 4).toBe(577);
+    expect(v.blocks.length / 4).toBe(783);
     expect(v.site.length / 4).toBe(3);
     expect(v.diff).toMatchObject({ from: 1, text: '1 block added' });
     expect(v.diff!.added.length).toBe(3);
@@ -215,7 +218,7 @@ describe('GET /api/designs/view', () => {
     expect(gz).toBeLessThan(PANEL_BUDGETS.designView);
     // an earlier version: what it changed from none
     const one = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=big&rev=1`)).body) as DesignView;
-    expect([one.rev, one.diff, one.blocks.length / 4]).toEqual([1, null, 576]);
+    expect([one.rev, one.diff, one.blocks.length / 4]).toEqual([1, null, 782]);
     // a preset in its own frame, its clear cells as dug ones
     const p = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?preset=underground_house`)).body) as DesignView;
     expect([p.kind, p.rev, p.terrain, p.site.length, p.digs.length > 0, p.where]).toEqual(['preset', null, null, 0, true, 'dug into the ground']);
@@ -235,13 +238,83 @@ describe('GET /api/designs/view', () => {
     presetDesign(dir, 'big', 'large_house', 1, {}, sponge(), { kind: 'span', side: 48, depth: 32, up: 16 });
     const hub = new StreamHub({ boot: 'x' });
     const live = new DesignsLive({ hub, source: () => new DesignCommand(host(dir)) });
-    const v = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=big`, true)).body) as DesignView;
+    const w = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=big`, true)).body) as WireView;
+    const v = unpackView(w);
     expect(v.terrain!.length / 4).toBe(TERRAIN_MAX);
-    const raw = viewBody(v, false).length;
-    const gz = viewBody(v, true).length;
+    // (over PACK_FROM cells: sent packed; the plain form would be 1.5 times as large)
+    expect(Array.isArray(w.terrain)).toBe(false);
+    expect(viewBody(v, true).length).toBeGreaterThan(viewBody(w, true).length);
+    const raw = viewBody(w, false).length;
+    const gz = viewBody(w, true).length;
     show(`design view raw (the large house, ${TERRAIN_MAX} ground cells, ${v.kinds.length} kinds)`, raw, PANEL_BUDGETS.designView);
     show('design view gzipped (worst case)', gz, PANEL_BUDGETS.designView);
     expect(gz).toBeLessThan(PANEL_BUDGETS.designView);
+    live.stop();
+    hub.close();
+  });
+
+  it('decision 0170 addendum 5: a castle 151 across on a 192 x 192 slice (its ground levelled and footed) is sent packed within the budget and read back cell for cell', async () => {
+    const dir = join(tmp, 'castle', 'build', 'designs');
+    // the hills without water (the level is never over a lake)
+    const h = (x: number, z: number): number => 72 + Math.round(5 * Math.sin(x / 19) + 4 * Math.cos(z / 13));
+    const world = new SceneWorld((x, y, z) => (y > h(x, z) ? 'air' : y === h(x, z) ? 'grass_block' : y >= h(x, z) - 3 ? 'dirt' : (x * 7 + y * 13 + z * 3) % 29 === 0 ? 'air' : 'stone'));
+    const feet = { x: 100, y: 73, z: 100 };
+    const slice = readSite(world, feet, 'south', { kind: 'surface', side: 192, depth: 16, up: 64 });
+    const wall = { mix: [['stone_bricks', 7], ['cobblestone', 2], ['andesite', 1]] };
+    const program = {
+      materials: { wall },
+      parts: {
+        tower: [
+          { cylinder: [0, 0, 0, 14, 23, 14], block: '$wall', fill: 'walls', thick: 2 },
+          { cylinder: [2, 0, 2, 12, 0, 12], block: 'spruce_planks', repeat: [3, 0, 8, 0] },
+          { cone: [-1, 24, -1, 15, 38, 15], block: 'spruce_planks', fill: 'hollow' },
+          { box: [7, 3, 0, 7, 5, 1], block: 'air', repeat: [3, 0, 8, 0] },
+        ],
+      },
+      shapes: [
+        { box: [20, 0, 20, 170, 0, 170], block: 'cobblestone' },
+        { box: [20, 1, 20, 170, 14, 170], block: '$wall', fill: 'walls', thick: 3 },
+        { cells: [[20, 15, 20]], block: 'stone_bricks', repeat: [76, 2, 0, 0], mirror: { z: [20, 170] } },
+        { cells: [[20, 15, 22]], block: 'stone_bricks', repeat: [75, 0, 0, 2], mirror: { x: [20, 170] } },
+        { part: 'tower', at: [13, 0, 13], ring: { around: [13, 13, 177, 177], count: 4 } },
+        { box: [70, 1, 70, 120, 30, 120], block: '$wall', fill: 'hollow', thick: 2 },
+        { box: [72, 8, 72, 118, 8, 118], block: 'spruce_planks', repeat: [3, 0, 8, 0] },
+        { roof: [68, 31, 68, 122, 122], style: 'hip', block: 'stone_brick_stairs' },
+        { arch: [91, 1, 20, 99, 10, 22], block: 'air' },
+      ],
+    };
+    const text = JSON.stringify({ name: 'castle', about: 'a castle', structure: { program }, origin: [0, 0, 0], rotation: 0, site: { level: [{ area: [23, 23, 167, 167], y: 1 }], footing: [{ block: 'cobblestone', upTo: 1 }] } });
+    const a = parseAnswer(text);
+    if (!a.ok) throw new Error(a.errors.join('; '));
+    const placed = placeAnswer(a.answer, slice.origin, new Map(), undefined, { slice });
+    if (!placed.ok) throw new Error(placed.errors.join('; '));
+    const r = checkDesign(placed.placed, { slice, bill: () => [] });
+    const p = placed.placed;
+    const ref = saveSite(dir, 'castle', snapshotSite(slice));
+    saveVersion(dir, {
+      format: 'bedrockbot-design', version: 2, name: 'castle', about: 'a castle', layers: p.layers, legend: p.legend, at: [p.at.x, p.at.y, p.at.z], rotation: 0, size: [p.size.x, p.size.y, p.size.z], digs: r.digs.map((c) => [c.x, c.y, c.z]), site: siteGroups(r.site),
+      asked: { ...feet, facing: 'south', dimension: 0 }, request: 'a castle', model: 'claude-fable-5-2', usd: 1, created: new Date().toISOString(), blocks: r.blocks, siteBlocks: r.site.length, rev: 1, slice: ref,
+    });
+    expect(r.blocks).toBeGreaterThan(80_000);
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => new DesignCommand(host(dir)) });
+    const w = JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=castle`, true)).body) as WireView;
+    const v = unpackView(w);
+    expect([v.blocks.length / 4, v.site.length / 4]).toEqual([r.blocks, r.site.length]);
+    // cell for cell as the plain view (sorted the same way)
+    const plain = (await live.view({ name: 'castle' })) as DesignView;
+    const sorted = (list: number[], n: number): string[] => Array.from({ length: list.length / n }, (_, i) => list.slice(i * n, i * n + n).join(',')).sort();
+    expect(sorted(v.blocks, 4)).toEqual(sorted(plain.blocks, 4));
+    expect(sorted(v.digs, 3)).toEqual(sorted(plain.digs, 3));
+    expect(sorted(v.terrain!, 4)).toEqual(sorted(plain.terrain!, 4));
+    const gz = viewBody(w, true).length;
+    show(`design view gzipped (a castle: ${r.blocks} blocks, ${r.site.length} of site work, ${r.digs.length} dug, ${v.terrain!.length / 4} ground cells; plain ${viewBody(plain, true).length})`, gz, PANEL_BUDGETS.designView);
+    expect(gz).toBeLessThan(PANEL_BUDGETS.designView);
+    // the drawing leaves out the cells closed in on six sides (most of the thick walls' and the fill's insides)
+    const o = { site: true, ground: true, changes: true, cut: v.size[1] };
+    const drawn = sceneCells(v, o).reduce((n, k) => n + k.cells.length / 3, 0);
+    const every = sceneCells({ ...v, kinds: undefined }, o).reduce((n, k) => n + k.cells.length / 3, 0);
+    expect(drawn).toBeLessThan(every * 0.8);
     live.stop();
     hub.close();
   });
@@ -260,6 +333,37 @@ describe('GET /api/designs/view', () => {
   it('a design row: its most-used items, every version\'s cost', () => {
     const d = { format: 'bedrockbot-design', version: 2, name: 'x', about: 'a', layers: [['cco']], legend: { c: 'stone', o: 'oak_planks' }, at: [0, 0, 0], rotation: 0, digs: [], site: [], size: [3, 1, 1], asked: { x: 0, y: 0, z: 0, facing: 'south' }, request: 'r', model: 'm', usd: 0.2, created: 'c', blocks: 3, siteBlocks: 0 } as DesignFile;
     expect(designRow(d, [{ rev: 1, usd: 0.25 }, { rev: 2, usd: 0.5 }])).toMatchObject({ rev: 1, revs: 2, ask: 'r', top: [['stone', 2], ['oak_planks', 1]], kinds: 2, usd: 0.75 });
+  });
+});
+
+describe('decision 0170 addendum 5: packed views', () => {
+  it('runs over the frame and kinds as characters, one or two a cell, read back as the cells were (in frame order)', () => {
+    const size = [5, 4, 3] as [number, number, number];
+    const cells = [4, 3, 2, 7, 0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 2, 4, 0, 1, 0];
+    const p = packCells(cells, 4, size, 8);
+    expect(p).toEqual({ r: [0, 3, 6, 1, 49, 1], k: `${VIEW_KIND_CHARS[1]}${VIEW_KIND_CHARS[1]}${VIEW_KIND_CHARS[2]}${VIEW_KIND_CHARS[0]}${VIEW_KIND_CHARS[7]}` });
+    const back = unpackCells(JSON.parse(JSON.stringify(p)) as typeof p, 4, size);
+    expect(back).toEqual([0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 2, 4, 0, 1, 0, 4, 3, 2, 7]);
+    // more kinds than characters: two a cell
+    const many = VIEW_KIND_CHARS.length * 3 + 5;
+    const wide = packCells([1, 1, 1, many - 1, 2, 1, 1, 3], 4, size, many);
+    expect(wide).toMatchObject({ w: 2 });
+    expect(unpackCells(wide, 4, size)).toEqual([1, 1, 1, many - 1, 2, 1, 1, 3]);
+    // cells with no kind (the dug cells, what changed)
+    expect(unpackCells(packCells([2, 0, 0, 3, 0, 0, 0, 3, 2], 3, size, 1), 3, size)).toEqual([2, 0, 0, 3, 0, 0, 0, 3, 2]);
+    // the JSON keeps to characters that need no escape
+    expect(JSON.stringify(VIEW_KIND_CHARS)).toBe(`"${VIEW_KIND_CHARS}"`);
+    expect(VIEW_KIND_CHARS.length).toBe(91);
+  });
+
+  it('a view is packed only over PACK_FROM cells; a plain one reads back as it is', () => {
+    const v = { kind: 'preset', name: 'x', rev: null, about: '', ask: null, versions: [], origin: [0, 0, 0], size: [200, 2, 200], dims: [1, 1, 1], kinds: [{ n: 'stone', c: 0, b: [0, 0, 0, 16, 16, 16] }], blocks: [0, 0, 0, 0], site: [], digs: [], terrain: null, feet: null, diff: null, bill: '', bom: null, totals: { blocks: 1, site: 0, digs: 0 }, where: '', usd: 0, created: null } as DesignView;
+    expect(packView(v)).toBe(v);
+    expect(unpackView(v)).toEqual(v);
+    const big = { ...v, blocks: Array.from({ length: (PACK_FROM + 1) * 4 }, (_, i) => (i % 4 === 0 ? Math.floor(i / 4) % 200 : i % 4 === 2 ? Math.floor(i / 800) : 0)) };
+    const w = packView(big);
+    expect(Array.isArray(w.blocks)).toBe(false);
+    expect(unpackView(w).blocks.length).toBe(big.blocks.length);
   });
 });
 
@@ -340,6 +444,25 @@ describe('the blocks\' shapes and colours; the 3D view\'s pure half', () => {
     expect(sceneCells(v, { site: false, ground: true, changes: true, cut: 3 }).map((k) => [k.part, k.cells.length / 3])).toEqual([[0, 2], [0, 1], [2, 2]]);
     expect(sceneCells(v, { site: true, ground: false, changes: true, cut: 2 }).map((k) => [k.part, k.cells.length / 3])).toEqual([[0, 1], [0, 1], [1, 1]]); // the layer cut
     expect(cellEdges([0, 0, 0, 5, 5, 5], 3, 3).length).toBe(12 * 2 * 3);
+    // decision 0170 addendum 5: with the kinds, a cell closed in on six sides by full, opaque blocks that show is left out
+    const cube = { n: 'stone', c: 0, b: [0, 0, 0, 16, 16, 16] };
+    const kinds = [cube, { ...cube, n: 'glass', t: 1 as const }, { n: 'oak_slab', c: 0, b: [0, 0, 0, 16, 8, 16] }];
+    const solid: number[] = [];
+    for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) for (let z = 0; z < 3; z++) solid.push(x, y, z, 0);
+    interface Box { blocks: number[]; site: number[]; digs: number[]; terrain: null; size: [number, number, number]; kinds?: ViewKind[] }
+    const box: Box = { blocks: solid, site: [], digs: [], terrain: null, size: [3, 3, 3], kinds };
+    const count = (b: Box, cut = 3, site = true, part?: number): number => sceneCells(b, { site, ground: false, changes: false, cut }).filter((k) => part === undefined || k.part === part).reduce((n, k) => n + k.cells.length / 3, 0);
+    expect(count(box)).toBe(26);
+    expect(count({ ...box, kinds: undefined })).toBe(27);
+    expect(count(box, 2)).toBe(18); // the layer cut opens the middle from above
+    const glassTop = solid.map((n, i) => (i % 4 === 3 && solid[i - 3] === 1 && solid[i - 2] === 2 && solid[i - 1] === 1 ? 1 : n));
+    expect(count({ ...box, blocks: glassTop })).toBe(27); // glass shows what is under it
+    const slabTop = solid.map((n, i) => (i % 4 === 3 && solid[i - 3] === 1 && solid[i - 2] === 2 && solid[i - 1] === 1 ? 2 : n));
+    expect(count({ ...box, blocks: slabTop })).toBe(27);
+    // the top block as site work: closed in with the site work showing, open without it
+    const withSite = { ...box, blocks: solid.filter((_, i) => !(solid[i - (i % 4)] === 1 && solid[i - (i % 4) + 1] === 2 && solid[i - (i % 4) + 2] === 1)), site: [1, 2, 1, 0] };
+    expect(count(withSite, 3, true, 0)).toBe(25);
+    expect(count(withSite, 3, false, 0)).toBe(26);
     expect(focusBox(v)).toEqual([0, 0, 0, 1, 3, 1]);
     expect(mix(0x000000, 0xffffff, 0.5)).toBe(0x808080);
     expect(factsLine({ totals: { blocks: 576, site: 3, digs: 0 }, size: [1, 1, 1] })).toBe('576 blocks, 3 of site work');

@@ -259,3 +259,59 @@ cobblestone (I would mine them: under a minute)`; `!design swap <name> stored` m
 for the oak ones in 1 s, no call (no stored kind holds the cobblestone, said); `!build design` with no `fetch` got the
 cobblestone and built it (68 dug, 255 blocks and the site work, 181 s with a resume for 2 skipped cells), 261 of 261
 cells read back as designed.
+
+## Addendum 5 (2026-12-10): large designs: a program of shapes, a site's summary, the ground levelled, rooms lit (Track DG5)
+
+The owner asked for `!design a big beautiful stone castle with four towers, a keep, curtain walls and a gatehouse`
+"much bigger than 48 x 48": castles, walled towns, cathedrals, harbours, up to a 256 x 256 footprint and 128 high,
+checked and buildable by the survival builder and by an instant build, seen in the panel's 3D view and changed by
+`!design change`. Drawn cell by cell, such a design cannot be written: a castle 46 x 45 and 29 high was cut at the
+answer's limit with 11 of its 29 layers written ("How large a design gets"). Rules for the owner:
+[../build.md](../build.md) "Two parts: the structure and the site work"; how it works:
+[../dev/design.md](../dev/design.md) "The site", "The answer", "Shapes", "The checks", "Files", "The 3D view".
+
+1. **A structure may be a program of shapes** (`program.ts`): boxes (solid, hollow, walls, frame), cylinders, cones,
+   pyramids, domes, roofs of stairs, arches, lines, staircases and single cells, parts drawn once and placed with a
+   turn or a flip, repeats, rings of copies and mirror images, a mix of kinds per cell. The bot expands it into the
+   cells every check, the file, the builder and the view read; the answer keeps the program, so a change changes the
+   program. Bounded before it runs: 1 500 shapes, 64 parts 4 deep, 40 million cell writes.
+2. **A large site is a summary** (over 64 across): the mean ground, how uneven it is and what covers it in blocks of
+   columns, at most 64 a side, the player's blocks listed. A 256 site on hills is 28 209 characters (268 296 cell by
+   cell). The answer meets the ground cell by cell itself: `level` (an area's ground made level at a height: dug over
+   it, filled under it with dirt) and `footing` (the free cells under the structure filled down to the ground), read
+   off the site when the answer is placed, so a summary's roughness never reaches the world. A large site more than a
+   fifth not loaded is refused before the call, with the part to go to.
+3. **The site's size follows the words.** A castle, a cathedral, a palace: 128 across, 192 when big, 256 when huge; a
+   town, a village, a harbour: 256; a size named: that size and 16 more; at most 256 across and 128 up. A structure,
+   its site work and its dug cells are each at most 262 144 (the builder's most for one build).
+4. **Inside, once it stands** (`inside.ts`): two checks on the world as the design leaves it. No floor under a roof
+   (a room, an attic, a spire's hollow) is dark enough for a mob to spawn, the design's lights falling by one a cell
+   as the game's block light; and when the structure has a door, the owner walks to one from where they stood. When
+   dark floors are all that is wrong with an answer drawn as a program, the bot stands torches on them itself (10
+   apart along a floor, pass after pass, one more shape in the program, no call) before a repair round: the measured
+   cathedral failed after two repair rounds whose torches stood on nothing, and is kept after its first round so.
+5. **One call, at medium effort on a large site.** At effort `high` Fable 5.2 spent the whole 64 000 tokens of a
+   castle on thinking (695 s, $2.78) and wrote no answer; at `medium` it drew the castle as a program in 266 to 293 s
+   and 20 000 to 26 000 tokens, $1.21 to $1.30 with Sonnet's repair rounds after it, and a walled town, a cathedral and
+   a harbour the same way (166 to 357 s, $0.88 to $1.42). `design.largeEffort`
+   (default `medium`) is the effort of every call whose site is over 64 across; `design.effort` stays `high` for the
+   rest.
+6. **Large files and views are packed.** A design's long cell lists are kept as boxes and a large one is written
+   without indentation (a castle of 95 000 blocks: 817 KB, 5.6 MB before); a view of more than 20 000 cells goes as
+   runs over its frame with a character a cell for its kind (that castle: 43 KB gzipped, 548 KB before), and the view
+   draws no block closed in on six sides by full blocks (105 634 drawn of 191 349).
+7. **The presets are programs too.** Each was drawn again by real calls as a program, twice with its size, door and
+   ground fixed (16 calls, $9.90), and the better of each pair by its textured view ships where the survival builder
+   built it whole on a test server: six of the eight. The storage room stays as it was (neither new one was built
+   whole: the ridge of its gable roof, 7 and 8 up over a room of chests, had no stand in reach, also after `!build
+   resume`), and so does the bridge segment (neither new one had its log posts). The six are richer (oak frames,
+   plinths, gable roofs with eaves, lit rooms; 144 to 782 blocks where they were 120 to 576), so an instant build of
+   one takes more commands (3.7 to 6.3 blocks a command where they were 4.3 to 18.4).
+
+Rejected: two levels of calls (a layout, then a call per component): one call wrote a castle's whole program at
+medium effort within the answer's limit, and a layout call would add a call's time and cost and seams between
+components the checks would have to find. A higher `maxTokens` for large sites at effort `high` (128 000: some
+$5 and 20 minutes a call, untried) where medium answered in four minutes. The site cell by cell to 256 (268 296
+characters, about 90 000 tokens a call). A grass top for levelled ground (the bot cannot get grass blocks; grass
+grows onto dirt by itself). Raising the instant build's box limit (262 144 cells, decision 0157's): a castle 150
+across is over it; that is the instant builder's to change.

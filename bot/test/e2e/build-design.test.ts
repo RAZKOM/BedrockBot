@@ -3,7 +3,8 @@
 // leaves the test) and built by the real builder with `!build design <name>`: its dug cells, its site work, then its
 // structure; and the presets that stand on level ground built with `!build preset <name>`. Each is read back cell by
 // cell against the design (truth:blocksdiff). On a flat, peaceful server with the truth pack (bds-build).
-//   house    `!design at ... <the recording's words>`: the recorded flat-house answer (bot/test/unit/fixtures/design)
+//   house    `!design at ... <the recording's words>`: the recorded flat-house answer (bot/test/unit/fixtures/design), or
+//            BUILD_DESIGN_HOUSE's recording (decision 0170 addendum 5: a medium design drawn as a program)
 //   cellar   a stone hill made with /fill; the underground_house preset dug into it, a stairway from its door up
 //   bridge   a gap cut in the flat world; the bridge_segment preset in copies from bank to bank
 //   bridgecmd  decision 0170 addendum 2: `!design bridge` across a gap 20 wide with water 2 deep in it, to a bank 3
@@ -27,6 +28,7 @@
 //                          prints the answer: stdin {"url","headers","body"} (its x-api-key a dummy the relay replaces),
 //                          stdout {"status","contentType","body"}; the key never comes to this machine
 //   BUILD_DESIGN_OUT       a file the summary lines are appended to
+//   BUILD_DESIGN_HOUSE     the house case's recording instead of flat-house.json: a JSON file { words, rounds, need }
 //   BUILD_DESIGN_BRIDGE_DRY=1  bridgecmd over a dry gap (pillars built down in it) instead of water
 //   BUILD_DESIGN_END_MS    how long a build waits for its end line (default 2 400 000)
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
@@ -251,7 +253,8 @@ describe.skipIf(!RUN)('@bds build: designs and presets built by the builder and 
 
   it.skipIf(!want('house'))('house: a real answer for a flat site, replayed: `!design` saves it, `!build design` digs, builds the site work, then the house', async () => {
     const b = bot!;
-    const rec = JSON.parse(readFileSync(new URL('../unit/fixtures/design/flat-house.json', import.meta.url), 'utf8')) as { words: string; rounds: string[]; need: Record<string, number> };
+    const file = process.env.BUILD_DESIGN_HOUSE ?? new URL('../unit/fixtures/design/flat-house.json', import.meta.url);
+    const rec = JSON.parse(readFileSync(file, 'utf8')) as { words: string; rounds: string[]; need: Record<string, number> };
     await teleport(b, centre(home));
     await clearArea(b.truth, home, 30, 20);
     await b.truth.ok('clear', [b.name]);

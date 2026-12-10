@@ -2,45 +2,289 @@
  "format": "bedrockbot-preset",
  "version": 1,
  "name": "starter_house",
- "about": "a 7 x 7 cobblestone starter house: oak log corners, a pitched oak roof, glass windows, a door, a crafting table, a furnace, a chest and four torches",
+ "about": "a 7 x 7 oak-framed starter house on a cobblestone plinth: framed windows, a spruce stair gable roof, a north door, furnished and lit by torches",
  "ground": "level",
- "size": [7, 7, 7],
+ "size": [9, 10, 9],
  "door": {
-  "at": [3, 1, 0],
+  "at": [4, 1, 1],
   "out": "north"
  },
  "bill": {
-  "cobblestone": 74,
-  "oak_planks": 48,
-  "oak_stairs": 42,
-  "oak_log": 12,
-  "glass": 8,
+  "spruce_planks": 88,
+  "spruce_stairs": 72,
+  "oak_log": 52,
+  "cobblestone": 43,
+  "oak_planks": 35,
+  "spruce_slab": 9,
+  "glass": 6,
   "torch": 4,
   "wooden_door": 1,
-  "crafting_table": 1,
   "furnace": 1,
+  "crafting_table": 1,
   "chest": 1
  },
+ "program": {
+  "materials": {
+   "plinth": "cobblestone",
+   "wall": "oak_planks",
+   "floor": "spruce_planks",
+   "post": {
+    "name": "oak_log",
+    "states": {
+     "pillar_axis": "y"
+    }
+   },
+   "beamx": {
+    "name": "oak_log",
+    "states": {
+     "pillar_axis": "x"
+    }
+   },
+   "beamz": {
+    "name": "oak_log",
+    "states": {
+     "pillar_axis": "z"
+    }
+   },
+   "glass": "glass"
+  },
+  "parts": {
+   "whole": [
+    {
+     "box": [0, 0, 0, 6, 0, 6],
+     "block": "$plinth"
+    },
+    {
+     "box": [1, 0, 1, 5, 0, 5],
+     "block": "$floor"
+    },
+    {
+     "box": [0, 1, 0, 6, 1, 6],
+     "block": "$plinth",
+     "fill": "walls"
+    },
+    {
+     "box": [0, 2, 0, 6, 3, 6],
+     "block": "$wall",
+     "fill": "walls"
+    },
+    {
+     "box": [0, 4, 0, 6, 4, 6],
+     "block": "$wall",
+     "fill": "walls"
+    },
+    {
+     "box": [1, 1, 1, 5, 4, 5],
+     "block": "air"
+    },
+    {
+     "box": [0, 1, 0, 0, 4, 0],
+     "block": "$post",
+     "mirror": {
+      "x": [
+       0,
+       6
+      ],
+      "z": [
+       0,
+       6
+      ]
+     }
+    },
+    {
+     "box": [1, 4, 0, 5, 4, 0],
+     "block": "$beamx",
+     "mirror": {
+      "z": [
+       0,
+       6
+      ]
+     }
+    },
+    {
+     "box": [0, 4, 1, 0, 4, 5],
+     "block": "$beamz",
+     "mirror": {
+      "x": [
+       0,
+       6
+      ]
+     }
+    },
+    {
+     "box": [2, 2, 0, 2, 3, 0],
+     "block": "$post",
+     "mirror": {
+      "x": [
+       0,
+       6
+      ],
+      "z": [
+       0,
+       6
+      ]
+     }
+    },
+    {
+     "box": [0, 2, 2, 0, 3, 2],
+     "block": "$post",
+     "mirror": {
+      "x": [
+       0,
+       6
+      ],
+      "z": [
+       0,
+       6
+      ]
+     }
+    },
+    {
+     "cells": [
+      [0, 2, 3],
+      [0, 3, 3],
+      [6, 2, 3],
+      [6, 3, 3],
+      [3, 2, 6],
+      [3, 3, 6]
+     ],
+     "block": "$glass"
+    },
+    {
+     "box": [3, 1, 0, 3, 2, 0],
+     "block": "air"
+    },
+    {
+     "cells": [
+      [3, 1, 0]
+     ],
+     "block": {
+      "name": "wooden_door",
+      "states": {
+       "minecraft:cardinal_direction": "west",
+       "door_hinge_bit": 0,
+       "open_bit": 0,
+       "upper_block_bit": 0
+      }
+     }
+    },
+    {
+     "roof": [
+      0,
+      5,
+      0,
+      6,
+      6
+     ],
+     "style": "gable",
+     "ridge": "z",
+     "block": "spruce_stairs",
+     "overhang": 1,
+     "gable": "oak_planks"
+    },
+    {
+     "cells": [
+      [1, 1, 5]
+     ],
+     "block": "crafting_table"
+    },
+    {
+     "cells": [
+      [1, 1, 4]
+     ],
+     "block": {
+      "name": "furnace",
+      "states": {
+       "minecraft:cardinal_direction": "east"
+      }
+     }
+    },
+    {
+     "cells": [
+      [5, 1, 5]
+     ],
+     "block": {
+      "name": "chest",
+      "states": {
+       "minecraft:cardinal_direction": "north"
+      }
+     }
+    },
+    {
+     "cells": [
+      [4, 3, 1]
+     ],
+     "block": {
+      "name": "torch",
+      "states": {
+       "torch_facing_direction": "north"
+      }
+     }
+    },
+    {
+     "cells": [
+      [2, 3, 5]
+     ],
+     "block": {
+      "name": "torch",
+      "states": {
+       "torch_facing_direction": "south"
+      }
+     }
+    },
+    {
+     "cells": [
+      [1, 3, 2]
+     ],
+     "block": {
+      "name": "torch",
+      "states": {
+       "torch_facing_direction": "west"
+      }
+     }
+    },
+    {
+     "cells": [
+      [5, 3, 4]
+     ],
+     "block": {
+      "name": "torch",
+      "states": {
+       "torch_facing_direction": "east"
+      }
+     }
+    }
+   ]
+  },
+  "shapes": [
+   {
+    "part": "whole",
+    "at": [1, 0, 1]
+   }
+  ]
+ },
  "layers": [
-  ["ccccccc", "cpppppc", "cpppppc", "cpppppc", "cpppppc", "cpppppc", "ccccccc"],
-  ["LccDccL", "c.....c", "c.....c", "c.....c", "c.....c", "cKF..Cc", "LcccccL"],
-  ["Lgc.cgL", "c.....c", "g.....g", "c.....c", "g.....g", "c.....c", "LcgcgcL"],
-  ["LcccccL", "c..n..c", "c.....c", "cw...ec", "c.....c", "c..s..c", "LcccccL"],
-  ["apppppb", "a.....b", "a.....b", "a.....b", "a.....b", "a.....b", "apppppb"],
-  [".apppb.", ".a...b.", ".a...b.", ".a...b.", ".a...b.", ".a...b.", ".apppb."],
-  ["..apb..", "..apb..", "..apb..", "..apb..", "..apb..", "..apb..", "..apb.."]
+  [".........", ".#######.", ".#aaaaa#.", ".#aaaaa#.", ".#aaaaa#.", ".#aaaaa#.", ".#aaaaa#.", ".#######.", "........."],
+  [".........", ".b##c##b.", ".#.....#.", ".#.....#.", ".#.....#.", ".#d....#.", ".#e...f#.", ".b#####b.", "........."],
+  [".........", ".bgb.bgb.", ".g.....g.", ".b.....b.", ".h.....h.", ".b.....b.", ".g.....g.", ".bgbhbgb.", "........."],
+  [".........", ".bgbgbgb.", ".g...i.g.", ".bj....b.", ".h.....h.", ".b....kb.", ".g.l...g.", ".bgbhbgb.", "........."],
+  [".........", ".bmmmmmb.", ".n.....n.", ".n.....n.", ".n.....n.", ".n.....n.", ".n.....n.", ".bmmmmmb.", "........."],
+  ["oa.....ap", "oagggggap", "oa.....ap", "oa.....ap", "oa.....ap", "oa.....ap", "oa.....ap", "oagggggap", "oa.....ap"],
+  [".oa...ap.", ".oagggap.", ".oa...ap.", ".oa...ap.", ".oa...ap.", ".oa...ap.", ".oa...ap.", ".oagggap.", ".oa...ap."],
+  ["..oa.ap..", "..oagap..", "..oa.ap..", "..oa.ap..", "..oa.ap..", "..oa.ap..", "..oa.ap..", "..oagap..", "..oa.ap.."],
+  ["...oap...", "...oap...", "...oap...", "...oap...", "...oap...", "...oap...", "...oap...", "...oap...", "...oap..."],
+  ["....q....", "....q....", "....q....", "....q....", "....q....", "....q....", "....q....", "....q....", "....q...."]
  ],
  "legend": {
-  "c": "cobblestone",
-  "p": "oak_planks",
-  "g": "glass",
-  "L": {
+  "#": "cobblestone",
+  "a": "spruce_planks",
+  "b": {
    "name": "oak_log",
    "states": {
     "pillar_axis": "y"
    }
   },
-  "D": {
+  "c": {
    "name": "wooden_door",
    "states": {
     "minecraft:cardinal_direction": "west",
@@ -49,56 +293,93 @@
     "upper_block_bit": 0
    }
   },
-  "K": "crafting_table",
-  "F": {
+  "d": {
    "name": "furnace",
    "states": {
-    "minecraft:cardinal_direction": "north"
+    "minecraft:cardinal_direction": "east"
    }
   },
-  "C": {
+  "e": "crafting_table",
+  "f": {
    "name": "chest",
    "states": {
     "minecraft:cardinal_direction": "north"
    }
   },
-  "n": {
+  "g": "oak_planks",
+  "h": "glass",
+  "i": {
    "name": "torch",
    "states": {
     "torch_facing_direction": "north"
    }
   },
-  "s": {
-   "name": "torch",
-   "states": {
-    "torch_facing_direction": "south"
-   }
-  },
-  "w": {
+  "j": {
    "name": "torch",
    "states": {
     "torch_facing_direction": "west"
    }
   },
-  "e": {
+  "k": {
    "name": "torch",
    "states": {
     "torch_facing_direction": "east"
    }
   },
-  "a": {
-   "name": "oak_stairs",
+  "l": {
+   "name": "torch",
+   "states": {
+    "torch_facing_direction": "south"
+   }
+  },
+  "m": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "x"
+   }
+  },
+  "n": {
+   "name": "oak_log",
+   "states": {
+    "pillar_axis": "z"
+   }
+  },
+  "o": {
+   "name": "spruce_stairs",
    "states": {
     "weirdo_direction": 0,
     "upside_down_bit": 0
    }
   },
-  "b": {
-   "name": "oak_stairs",
+  "p": {
+   "name": "spruce_stairs",
    "states": {
     "weirdo_direction": 1,
     "upside_down_bit": 0
    }
+  },
+  "q": {
+   "name": "spruce_slab",
+   "states": {
+    "minecraft:vertical_half": "bottom"
+   }
   }
- }
+ },
+ "clear": [
+  [2, 1, 2, 6, 2, 4],
+  [3, 1, 5, 6, 2, 5],
+  [3, 1, 6, 5, 2, 6],
+  [4, 2, 1, 4, 2, 1],
+  [2, 2, 5, 2, 4, 6],
+  [6, 2, 6, 6, 4, 6],
+  [2, 3, 2, 4, 4, 2],
+  [6, 3, 2, 6, 4, 4],
+  [3, 3, 3, 5, 4, 5],
+  [2, 3, 4, 2, 4, 4],
+  [4, 3, 6, 5, 4, 6],
+  [5, 4, 2, 5, 4, 2],
+  [2, 4, 3, 2, 4, 3],
+  [6, 4, 5, 6, 4, 5],
+  [3, 4, 6, 3, 4, 6]
+ ]
 }

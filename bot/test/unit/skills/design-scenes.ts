@@ -137,7 +137,43 @@ export function gapWorld(o: { water?: boolean; unloadedFrom?: number; closed?: b
   });
 }
 
-export const SCENES = { 'flat-house': flatHouse, 'stone-house': stoneHouse, 'gap-bridge': gapBridge } as const;
+/** decision 0170 addendum 5: a cell's hash in 0..1 (the hills' trees). */
+const cellHash = (x: number, z: number): number => {
+  let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+/** The hills' grass top at a column (a lake's sand under y 60). */
+export const hillTop = (x: number, z: number): number => 64 + Math.round(7 * Math.sin(x / 23) + 5 * Math.cos(z / 17) + 3 * Math.sin((x + z) / 9));
+const HILL_WATER = 60;
+const trunkAt = (x: number, z: number): boolean => cellHash(x, z) < 0.012 && hillTop(x, z) > HILL_WATER && !(x > 1040 && x < 1060 && z > 1040 && z < 1060);
+
+/**
+ * decision 0170 addendum 5: a large site's world (the real castle calls were made on it): rolling hills of grass, dirt
+ * and stone, a lake to y 60, trees 5 tall with crowns, a player's hut of planks at x and z 1045 to 1050. The owner
+ * stands at x 1000 z 1000.
+ */
+export function hillsWorld(): SceneWorld {
+  return new SceneWorld((x, y, z) => {
+    const top = hillTop(x, z);
+    if (y <= top) return y === top ? (top <= HILL_WATER ? 'sand' : 'grass_block') : y > top - 4 ? 'dirt' : 'stone';
+    if (y <= HILL_WATER) return 'water';
+    if (x >= 1045 && x <= 1050 && z >= 1045 && z <= 1050 && y <= top + 4 && (x === 1045 || x === 1050 || z === 1045 || z === 1050 || y === top + 4)) return 'oak_planks';
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const tx = x - dx;
+        const tz = z - dz;
+        if (!trunkAt(tx, tz)) continue;
+        const base = hillTop(tx, tz) + 1;
+        if (dx === 0 && dz === 0 && y >= base && y < base + 5) return 'oak_log';
+        if (y >= base + 3 && y <= base + 6 && Math.abs(dx) + Math.abs(dz) <= (y === base + 6 ? 1 : 3)) return 'oak_leaves';
+      }
+    }
+    return 'air';
+  });
+}
+
+export const SCENES ={ 'flat-house': flatHouse, 'stone-house': stoneHouse, 'gap-bridge': gapBridge } as const;
 
 const fx = JSON.parse(readFileSync(new URL('../fixtures/crafting-data-build-1.26.60.json', import.meta.url), 'utf8')) as CraftingDataPacket & { items: Record<string, string> };
 export const recipes = new RecipeIndex((id) => fx.items[String(id)]);

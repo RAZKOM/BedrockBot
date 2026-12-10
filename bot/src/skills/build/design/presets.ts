@@ -10,11 +10,14 @@
 //     "door": { "at": [3, 1, 0], "out": "north" },  // the door's lower cell and the way out of it (rotation 0)
 //     "repeat": [0, 0, 5],                      // span: the step from one copy to the next (its frame, rotation 0)
 //     "bill": { "cobblestone": 41, ... },       // what it places, by item (bill.ts billNeeds of its cells)
+//     "program": { "shapes": [...] },           // decision 0170 addendum 5: the program of shapes it was drawn as, in
+//                                               // its own frame (program.ts); its layers are that program expanded
 //     "layers": [...], "legend": {...},
 //     "clear": [[x1, y1, z1, x2, y2, z2]] }     // its own cells dug to air (a buried room's inside)
 //
 // A design (answer.ts) may name a preset as its structure and write only the site work; `!build preset <name>` builds
-// one where the owner says. The header is checked against the layers by the unit tests (size, bill, the door's cell).
+// one where the owner says. The header is checked against the layers by the unit tests (size, bill, the door's cell),
+// and a program against its layers (expanded, it gives them cell for cell). `!design from` changes the program.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -53,6 +56,8 @@ export const PresetSchema = z
     layers: z.array(z.array(z.string())).min(1),
     legend: z.record(z.string(), LegendValueSchema),
     clear: z.array(Box).optional(),
+    /** decision 0170 addendum 5: the program it was drawn as (answer.ts ProgramSchema reads it whole). */
+    program: z.object({ materials: z.record(z.string(), z.unknown()).optional(), parts: z.record(z.string(), z.array(z.unknown())).optional(), shapes: z.array(z.unknown()).min(1) }).strict().optional(),
   })
   .strict();
 

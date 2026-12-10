@@ -236,11 +236,11 @@ describe('the answer: parsed, turned and placed at the site', () => {
     expect(designPlaces(file).map((b) => `${b.name}@${b.pos.x},${b.pos.y},${b.pos.z}`).sort()).toEqual(p.placed.places.map((b) => `${b.name}@${b.pos.x},${b.pos.y},${b.pos.z}`).sort());
   });
 
-  it('clear coordinates below 0 and a frame over 48 x 32 x 48 are refused', () => {
-    const a = parseAnswer(shape({ name: 'x', about: 'x', origin: [0, 0, 0], rotation: 0, layers: [['a']], legend: { a: 'stone' }, clear: [[-1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 40, 0]] }));
+  it('clear coordinates below 0 and a frame over 256 x 128 x 256 are refused', () => {
+    const a = parseAnswer(shape({ name: 'x', about: 'x', origin: [0, 0, 0], rotation: 0, layers: [['a']], legend: { a: 'stone' }, clear: [[-1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 140, 0]] }));
     if (!a.ok) throw new Error('parse');
     const p = placeAnswer(a.answer, { x: 0, y: 0, z: 0 });
-    expect(p.ok ? [] : p.errors).toEqual(expect.arrayContaining([expect.stringMatching(/start at 0/), expect.stringMatching(/at most 48 x 32 x 48/)]));
+    expect(p.ok ? [] : p.errors).toEqual(expect.arrayContaining([expect.stringMatching(/start at 0/), expect.stringMatching(/at most 256 x 128 x 256/)]));
   });
 });
 
@@ -281,8 +281,20 @@ describe('the site the model reads', () => {
   it('the plan follows the words: dig, span, large, small', () => {
     expect(sitePlanFor('an underground house').kind).toBe('dig');
     expect(sitePlanFor('a bridge across this gap').kind).toBe('span');
-    expect(sitePlanFor('a large castle').side).toBe(48);
+    expect(sitePlanFor('a large mansion').side).toBe(48);
     expect(sitePlanFor('a small shed').side).toBe(16);
+    // decision 0170 addendum 5: grand buildings, settlements and sizes named
+    expect(sitePlanFor('a stone castle')).toEqual({ kind: 'surface', side: 128, depth: 16, up: 96 });
+    expect(sitePlanFor('a big beautiful stone castle with four towers').side).toBe(192);
+    expect(sitePlanFor('a huge cathedral').side).toBe(256);
+    expect(sitePlanFor('a walled town with a market square').side).toBe(256);
+    expect(sitePlanFor('a harbour with a lighthouse').side).toBe(256);
+    expect(sitePlanFor('a 100 x 60 palace')).toEqual({ kind: 'surface', side: 116, depth: 16, up: 50 });
+    expect(sitePlanFor('a tower 80 blocks tall').up).toBe(88);
+    expect(sitePlanFor('a 300 wide wall').side).toBe(256);
+    // (`across` in a size named is no span: a castle 70 across is not a bridge)
+    expect(sitePlanFor('a big stone castle about 70 blocks across and at most 40 high')).toEqual({ kind: 'surface', side: 86, depth: 16, up: 48 });
+    expect(sitePlanFor('a bridge 60 blocks long across this gap').kind).toBe('span');
     expect(CARRIED_ONLY_RE.test('using only the block types in your inventory')).toBe(true);
     expect(CARRIED_ONLY_RE.test('a nice house')).toBe(false);
   });
@@ -521,13 +533,14 @@ describe('the files: designs and the month\'s spend', () => {
   it('the config block: defaults and bounds', () => {
     // decision 0170 addendum 3: draw on Fable 5.2 (the owner's word: the look), the rest as measured
     expect(DESIGN_JOB_MODELS).toEqual({ draw: 'claude-fable-5-2', fit: 'claude-sonnet-5-5', bridge: 'claude-opus-5-5', change: 'claude-opus-5-5', repair: 'claude-sonnet-5-5' });
-    expect(resolveDesignConfig(undefined)).toEqual({ models: DESIGN_JOB_MODELS, effort: 'high', timeoutMs: 600_000, maxTokens: 64_000, monthlyUsd: 40 });
+    expect(resolveDesignConfig(undefined)).toEqual({ models: DESIGN_JOB_MODELS, effort: 'high', largeEffort: 'medium', timeoutMs: 600_000, maxTokens: 64_000, monthlyUsd: 40 });
     // (a job named wins over `model`, `model` over the measured default)
     expect(resolveDesignConfig({ model: 'claude-opus-5-5', models: { draw: 'claude-sonnet-5-5' } }).models).toEqual({ draw: 'claude-sonnet-5-5', fit: 'claude-opus-5-5', bridge: 'claude-opus-5-5', change: 'claude-opus-5-5', repair: 'claude-opus-5-5' });
     expect(DesignConfigSchema.safeParse({ model: 'claude-fable-5-2' }).success).toBe(true);
     expect(DesignConfigSchema.safeParse({ models: { draw: 'claude-nope' } }).success).toBe(false);
     expect(DesignConfigSchema.safeParse({ models: { paint: 'claude-opus-5-5' } }).success).toBe(false);
-    expect(resolveDesignConfig({ monthlyUsd: 5, effort: 'xhigh' })).toMatchObject({ monthlyUsd: 5, effort: 'xhigh' });
+    expect(resolveDesignConfig({ monthlyUsd: 5, effort: 'xhigh' })).toMatchObject({ monthlyUsd: 5, effort: 'xhigh', largeEffort: 'medium' });
+    expect(resolveDesignConfig({ largeEffort: 'high' }).largeEffort).toBe('high');
   });
 });
 
@@ -718,7 +731,7 @@ describe('two parts: the structure (a preset or a new one) and the site work', (
   it('the structure is a preset or a new one, not both; a repeat only with a preset', () => {
     const base = { name: 'x', about: 'x', origin: [0, 0, 0], rotation: 0 };
     expect(parseAnswer(JSON.stringify({ ...base, structure: { preset: 'post', layers: [['c']], legend: { c: 'stone' } } }))).toEqual({ ok: false, errors: ['structure: either "preset" (with "repeat") or "layers" and "legend" (with "clear"), not both'] });
-    expect(parseAnswer(JSON.stringify({ ...base, structure: {} }))).toEqual({ ok: false, errors: ['structure: give "preset" (a preset\'s name) or a new structure\'s "layers" and "legend"'] });
+    expect(parseAnswer(JSON.stringify({ ...base, structure: {} }))).toEqual({ ok: false, errors: ['structure: give "preset" (a preset\'s name), a new structure\'s "layers" and "legend", or a "program" of shapes'] });
     expect(parseAnswer(JSON.stringify({ ...base, structure: { layers: [['c']], legend: { c: 'stone' }, repeat: 2 } }))).toEqual({ ok: false, errors: ['structure.repeat: only with a preset that repeats'] });
     const unknown = parseAnswer(JSON.stringify({ ...base, structure: { preset: 'castle' } }));
     expect(unknown.ok && placeAnswer(unknown.answer, flatOrigin, tiny)).toEqual({ ok: false, errors: ['structure.preset: no preset "castle" (the presets: post, seg)'] });

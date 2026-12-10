@@ -10,10 +10,12 @@ writes both; the bot only ever builds what passed the checks.
 |---|---|
 | `bot/src/chat/commands-design.ts` | the command: the site read, the materials, the call beside whatever the bot does, the lines, the files, the spend guard |
 | `bot/src/skills/build/design/api.ts` | one streamed call (Node's fetch, no SDK), the prices, the refusal and the server's fallback |
-| `bot/src/skills/build/design/prompt.ts` | the system block (the rules, the presets, two examples), the materials block, the request, a repair round's text |
-| `bot/src/skills/build/design/site.ts` | the slice of the world the model reads, as text |
-| `bot/src/skills/build/design/answer.ts` | the answer's schema, the structure and site work placed in the world, the saved file |
+| `bot/src/skills/build/design/prompt.ts` | the system block (the rules, the shapes, the presets, three examples), the materials block, the request, a repair round's text |
+| `bot/src/skills/build/design/site.ts` | the slice of the world the model reads, as text (cell by cell, or a summary for a large site) |
+| `bot/src/skills/build/design/answer.ts` | the answer's schema, the structure and site work placed in the world (a program expanded, the ground levelled and footed), the saved file |
+| `bot/src/skills/build/design/program.ts` | a structure drawn as a program of shapes: read, checked and expanded into cells ("Shapes") |
 | `bot/src/skills/build/design/check.ts` | the checks a design passes before it is kept |
+| `bot/src/skills/build/design/inside.ts` | the world once the design stands: its dark floors under a roof, the walk to its door (two checks of `check.ts`) |
 | `bot/src/skills/build/design/designer.ts` | the rounds: the call, the checks, at most 2 repair rounds |
 | `bot/src/skills/build/design/presets.ts` | the presets: their schema, their place in the repository, their copies, their line in the prompt |
 | `bot/src/skills/build/design/store.ts` | the designs folder and the month's spend |
@@ -63,8 +65,10 @@ Three blocks, in this order:
 1. **The system block** (cached): the rules, the answer's schema, the Bedrock block ids and the few states the builder
    reads (stairs, slabs, logs, doors, beds, torches, lanterns, ladders, furnaces and chests, gates, trapdoors, leaves),
    what the bot can build (support, gravity, no liquids or order-dependent redstone, walking, no digging beside water or
-   lava or under sand), the presets, two worked examples. It is the same for every call while the presets are, so a
-   repair round and the next `!design` read it from the cache.
+   lava or under sand), the shapes of a program ("Shapes"), what a large build needs (the ground under it, light in
+   every room, a way to its door), the presets, three worked examples (a house in layers, a dug room, a small fort as a
+   program). It is the same for every call while the presets are, so a repair round and the next `!design` read it from
+   the cache.
 2. **The materials** (cached: the same for a repair round): what the bot carries (inventory and carried boxes), what the
    home chests hold (the chest memory), and the building kinds it gets itself (`DESIGN_KINDS` the builder's bill can
    gather, mine, chop, craft or smelt: `BuildController.canGet`). With "only what you carry" (`CARRIED_ONLY_RE`) only the
@@ -77,16 +81,32 @@ for the whole corrected answer.
 ## The site
 
 A square slice of the loaded world round the owner's feet, a waypoint or a cell (`!design at ...`), sized by the words
-(`sitePlanFor`): a small build 16 across and 16 up, a plain one 32 and 24, a large one (a tower, a castle, a hall) 48
-and 32; a dig-out (underground, cellar, tunnel) 24 or 32 across and 16 or 24 deep; a span (a bridge, across a gap) 48
-across and 32 deep. The owner stands at the front: the slice puts the owner near its edge with the slice ahead of
-them (or centred for `!design at`).
+(`sitePlanFor`): a small build 16 across and 16 up, a plain one 32 and 24, a large one (a tower, a hall, a mansion) 48
+and 32; a grand building (a castle, a cathedral, a palace, a fortress) 128 across and 96 up, 192 when it is big, 256
+when huge; a settlement (a walled town, a village, a harbour) 256 and 96; a size the words name (`a 150 x 120 castle`,
+`60 high`) the size and 16 more round it, at most 256 across and 128 up (decision 0170 addendum 5). A dig-out
+(underground, cellar, tunnel) is 24 or 32 across and 16 or 24 deep; a span (a bridge, across a gap) 48 across and 32
+deep; the words of a size named are left out of those two tests (`a castle 70 blocks across` is no span). The
+owner stands at the front: the slice puts the owner near its edge with the slice ahead of them (or centred
+for `!design at`).
 
 The frame is the world's axes moved: x east, z south, y up, column 0 / row 0 the north-west corner, y 0 the site's feet
 level. Per column the ground height (the first free cell over the top solid or liquid block) and the top block, as a
 grid with the common value said once and the exceptions listed; for a dig-out every layer cell by cell from the depth
 up to the highest ground (stone, dirt, ores, caves, water `~`, lava `%`), repeated layers said once. Blocks a player
 built (terrain/classify.ts `protect`: crafted blocks, containers, beds) are `#`.
+
+**A large site** (more than `FULL_TEXT_SIDE`, 64, columns a side; a bridge's strip and a dig-out stay cell by cell) is
+said as a summary (`siteSummaryText`): the frame and the owner as for a small one, then grids of blocks of `step` x
+`step` columns (at most `SUMMARY_CELLS`, 64, a side: 2 x 2 for 128, 4 x 4 for 256): each block's mean terrain height
+(under the trees: a tree's logs and leaves are not ground), how uneven it is, and what covers it (the commonest top
+block, or a player's block `#`, water `~`, lava `%`, trees `T`, not loaded `?` when there), and the cells of a
+player's blocks listed. The answer meets the ground cell by cell itself (its `level` and `footing`, below) and the
+checks name any cell that is wrong, so the model needs the lie of the land, not each column. On hills a 128 site is
+23 684 characters this way (69 127 cell by cell), a 256 site 28 209 (268 296); reading a 256 site takes 1.6 s. A
+large site that is more than a fifth not loaded is refused before the call, with the middle of the part to go to
+(`unloadedPart`: `bring me nearer (!goto) or ask for something smaller`): the bot holds only the chunks the server
+sends round it.
 
 ## The answer
 
@@ -104,14 +124,61 @@ built (terrain/classify.ts `protect`: crafted blocks, containers, beds) are `#`.
   air (a buried room's inside). Its frame is its own (x the column, y the layer, z the row, from 0); `origin` is where
   its min corner goes in the site's frame after `rotation` (clockwise from above, the turned frame's min corner the
   anchor, as `!build file` turns a file).
+- **Or a program** (`"structure": { "program": { "materials", "parts", "shapes" } }`, decision 0170 addendum 5):
+  shapes the bot expands into cells ("Shapes"). The expansion is the structure's layers and legend from there on (the
+  file, the checks, the builder, the 3D view); the answer keeps the program, so a change changes the program.
 - **The site work** is in the site's frame and never turned: `dig` boxes dug to air (levelling, a cut into a slope,
   trees and boulders in the way, a stairway down to a buried door), `fill` boxes whose free cells (air, plants, snow)
   get a block while the ground's own blocks stay (a footing down to solid ground, a filled hollow), `set` boxes whose
   every cell becomes the block (a path in the grass, steps cut into a slope, a retaining wall). Later boxes win, `set`
   over `fill`. The site work never goes in the structure's own cells.
+- **The ground under a large build** (decision 0170 addendum 5; the answer reads it from the site cell by cell, so
+  the model writes it without knowing each column): `"level": [{ "area": [x1, z1, x2, z2], "y": 0, "block":
+  "dirt" }]` makes an area's ground level at `y`: the world's blocks at `y` and over it dug (a hill's top, trees),
+  its free cells under it filled down to the ground with `block` and the top one with `top` (both dirt when not
+  given: the bot cannot get grass blocks, and grass grows onto dirt by itself); and `"footing": [{ "block": "cobblestone", "upTo": 0, "area": [...],
+  "depth": 48 }]` fills the free cells under the structure's lowest block of each column (at `upTo` or lower) down to
+  the ground, at most `depth` (`FOOTING_DEPTH`, 48, when not given; 128 at most), so no tower stands on air over a
+  dip. Water and lava are left as they are (nothing is built in them, and a
+  footing stops there), and so are a player's blocks: such a cell is named by the checks.
 
 Natural blocks in the structure's cells and in `set` boxes are dug first: the place planner leaves a cell holding
 another block as it is, so they join the cells to dig.
+
+## Shapes
+
+`program.ts` (decision 0170 addendum 5). A structure of a hundred thousand blocks drawn cell by cell is millions of
+characters (a 256 x 128 x 256 frame in layers is 8.4 million): more than any answer holds. Drawn as shapes it is a few
+hundred lines: a wall is a box, a tower a part placed four times round a centre, merlons a repeat, a roof one shape.
+
+```json
+{ "materials": { "wall": { "mix": [["stone_bricks", 7], ["cobblestone", 2], ["andesite", 1]] } },
+  "parts": { "tower": [ { "cylinder": [0, 0, 0, 10, 18, 10], "block": "$wall", "fill": "walls", "thick": 2 },
+                        { "cone": [-1, 19, -1, 11, 29, 11], "block": "spruce_planks", "fill": "hollow" } ] },
+  "shapes": [ { "box": [40, 0, 26, 88, 12, 74], "block": "$wall", "fill": "walls", "thick": 3 },
+              { "part": "tower", "at": [35, 0, 21], "ring": { "around": [35, 21, 93, 79], "count": 4 } },
+              { "arch": [60, 0, 26, 68, 7, 28], "block": "air", "style": "round" } ] }
+```
+
+- **Shapes**: `box` (fill `solid`, `hollow`, `outline`, `walls`, `frame`; `thick` 1 to 16), `cylinder` (any axis),
+  `cone`, `pyramid`, `dome`, `sphere`, `roof` (stairs over a footprint: `gable` along a ridge, `hip`, `shed`, `flat`;
+  overhang, gable ends, a cap of slabs, what fills under it), `arch` (round or pointed: with `air` a gateway or a
+  window cut through a wall), `line`, `stairs` (a staircase walking up a way, a full block under each step), `cells`
+  (doors, beds, torches, furniture), `part` (a part placed at a cell, turned or flipped inside its own box) and `group`
+  (shapes under one modifier).
+- **Modifiers**, on any shape: `repeat` [n, dx, dy, dz], `ring` (2 or 4 copies turned round the middle of a
+  footprint), `mirror` (across x, z or both), `keep` (only cells no shape wrote yet), `only` (only over cells holding
+  the named blocks).
+- **Blocks**: an id, `{ name, states }`, `$material`, `air`, or a `mix` chosen per cell by a hash of the cell (the
+  same answer always gives the same cells). States turn with a part's turn and flip and with a mirror (a stair's way
+  up, a door's facing and hinge, a torch's wall: `states.ts` `rotateStates`), so a part is drawn once.
+- **Rules**: later shapes write over earlier ones; `air` makes a cell empty (dug when the world holds a block there);
+  a cell no shape writes is the world's. The program is drawn in the site's frame (origin 0 0 0, rotation 0; another
+  origin moves the program's 0 0 0 there and turns it about it).
+- **Bounds** (`readProgram`, refused with the shape's path before anything runs): 1 500 shapes (`MAX_SHAPES`), 64
+  parts, parts 4 deep, 4 096 cells in one `cells`, 256 copies of a repeat, a part's frame 256 a side, 2 000 kinds,
+  40 million cell writes (`MAX_WRITES`, copies counted). The expansion is a grid of the program's box (`expandProgram`)
+  and then layers and a legend (`answer.ts` `programLayers`): the structure as any other from there on.
 
 ## The checks
 
@@ -119,7 +186,7 @@ Each failure is a line for the repair round, with positions in the site's frame 
 
 | Check | Rule |
 |---|---|
-| shape | the JSON parses and has the schema: a preset or a new structure, not both; a repeat only with a preset that repeats; at most 48 x 32 x 48 cells, 64 boxes of each kind, 40 000 site work cells, 20 000 blocks in all |
+| shape | the JSON parses and has the schema: a preset or a new structure (layers or a program), not both; a repeat only with a preset that repeats; a program within its bounds ("Shapes"); at most 256 x 128 x 256 cells (decision 0170 addendum 5; the site read is the real bound), 256 boxes of each kind, 1 000 000 site work cells (boxes, `level` and `footing` together); the structure's blocks, the site work's and the cells dug each at most 262 144 (`MAX_BUILD_CELLS`, the builder's most for one build) |
 | ids | every block id is in the game's palette (`bot/data/block-palette`), every state is one it has with a value it takes; a Java id names its Bedrock id |
 | placeable | the builder places every block (states.ts `resolveBlocks`: no liquids, no refused family, a door's or bed's two cells) |
 | fits | every cell in the slice |
@@ -131,6 +198,8 @@ Each failure is a line for the repair round, with positions in the site's frame 
 | support | no group of touching blocks floats: each touches a world block that stays (a cell not loaded is not called floating) |
 | order | a block the builder clicks onto a face its states name (a log on its side, a stair, a slab, a torch, a door) has a block at one of those faces before it: the world's, or one placed before it (the site work goes in first; a plain block goes on any face or a scaffold). A beam of logs laid along x with nothing at either end is a row no block of it can start: the builder leaves it out, and the blocks on it with it |
 | way in | the dug space reaches the open air through free, dug or passable cells (doors, torches, ...): the bot walks in |
+| lit | (decision 0170 addendum 5, `inside.ts` `darkInside`) no floor inside is dark where a mob spawns once the design stands: the world after it (`afterWorld`: the design's blocks, its digs, the site's cells) is lit from the design's lights (a torch 14, a lantern 15, a soul torch 10, glowstone and sea lanterns 15, ...) falling by 1 a cell through cells that are not opaque (air, glass, slabs, stairs, fences, doors pass it); a cell is spawnable at light 0 with 2 free cells over a full opaque block (not bedrock, magma, soul sand or honey); it is inside when a block over it stops the sky and no free cell open to the sky is within 2 air steps (a room, an attic, a spire's hollow over a floor; a courtyard or an open shed is not). Only the structure's own cells and its clear cells are asked (the ground round it is the world's). When it is an answer's only fault the bot lights a program itself ("Rounds"). The error names a few cells spread over the build and asks for a light within 12 |
+| doors | (decision 0170 addendum 5, `inside.ts` `doorReach`) when the structure has a door or a fence gate and the owner's feet stand on a floor, a walk from the feet in the world after the design (steps up of 1 with head room, drops of 3 at most, ladders) reaches one of them; a bridge's strip has its own walk check |
 | bill | the blocks of both parts are what the bot can get (the bill: carried, the home chests, gathered, crafted, smelted), or with "only what you carry" at most the carried counts |
 
 ## Rounds
@@ -140,6 +209,16 @@ them to the repair model (`design.models.repair`: the conversation is the answer
 reads it), at most `REPAIR_ROUNDS` (2) times. Before a repair round the month's budget is read again: past it the design ends failed.
 The outcomes: `ok`, `failed` (the last errors), `refused`, `cut`, `error`; each with the calls made and their cost.
 
+**The bot's own torches** (decision 0170 addendum 5, `lightUp`): when an answer's only fault is dark floors inside (the
+lit check) and its structure is a program turned 0, the bot stands torches on the dark floor cells itself before any
+repair round, no call: `torchSpots` picks dark cells at least `TORCH_APART` (10) apart along a floor (each floor its
+own), the torches go into the program as one more `cells` shape (so the kept answer holds them and a change keeps
+them), and the answer is placed and checked again; the cells still dark get the next pass (at most 8 passes and 2 000
+torches). Any other fault after a pass, or no fewer dark cells, ends it and the repair round goes on as before. The
+real cathedral (Measured) came back with 66 dark floor cells as its only fault: Sonnet's two repair rounds lit some
+and then stood 12 torches on nothing, and the design failed ($1.64); replayed with the bot's torches it is kept after
+its first round with 14 torches ($1.39).
+
 ## Files
 
 `<config dir>/build/designs/<name>.json` (`designDir`; tests: `values.designs`; none with `--no-config`): a JSON layer
@@ -148,6 +227,13 @@ with `format: "bedrockbot-design"`, `version: 2`, the preset and repeat it came 
 `!build design` builds the structure), `size`, `digs` (every cell either part digs, highest first), `site` (the site
 work's blocks by kind with their world cells), `asked` (where and facing which way it was asked for), the request, the
 model, the cost and the counts. A name never shadows a structure file or a preset (`freeName`: `hut`, `hut_2`).
+
+A large design's file is packed (`store.ts` `writeDesignJson`, decision 0170 addendum 5): a cell list longer than
+`BOXED_FROM` (256: the digs, a site work kind's cells) is kept as boxes (`digBoxes`, a group's `boxes`: `cellBoxes`, a
+greedy cover, each cell in one box) and read back into cells (`unpackDesign`), and a design of more than
+`COMPACT_FROM` (20 000) blocks and dug cells is written without indentation. A castle of 95 000 blocks with 82 000
+of site work and 45 000 dug cells is 817 KB this way (5.6 MB before). A program's answer keeps the program
+(`answer`), so its version files carry it too.
 
 The month's spend is `design-spend.json` beside the designs folder: `{ "2026-12": { "usd": 2.14, "calls": 5 } }` by UTC
 month, written after every call.
@@ -212,6 +298,16 @@ neighbour, or a solid one beside water or lava; the design's own cells left out;
 cells left as air (three a cell), and what changed from the version it came from (added and changed cells three a
 cell, removed ones four with their old kind). The answer is gzipped (the large house on a 48 x 48 slice of hills,
 8 664 ground cells: 25 628 bytes; on ground that is all caves, its 24 000-cell cap: 81 164).
+
+**A large view** (decision 0170 addendum 5): a view of more than `PACK_FROM` (20 000) cells goes with each list packed
+(`packView`, `packCells`): `r` the runs of cells over the view's frame (in the order x, then z, then y: a gap, a
+length, ...), `k` one character a cell for its kind from `VIEW_KIND_CHARS` (91 characters that need no escape in JSON;
+two a cell, `w: 2`, past 91 kinds). The screen reads it back (`client/scene.ts` `unpackView`) into the same lists. A
+castle of 95 000 blocks with 82 000 of site work on a 192 slice: 2.79 MB of JSON and 548 KB gzipped plain, 350 KB
+and 43 KB gzipped packed (19 ms to pack, 17 ms to read back); the whole view takes 0.5 s to build. And the drawing
+leaves out a cell of the structure or the site work closed in on all six sides by full, opaque blocks it draws
+(`sceneCells` with the view's kinds and size: a wall's core, a filled footing; under the layer cut a cell's upper
+neighbour counts as open): that castle draws 105 634 instances of 191 349 cells.
 
 - **Shapes** (`designshapes.ts` `shapeOf`): a cube, or a few boxes for the blocks that are not: slabs (top or bottom),
   stairs by their direction and upside down, doors (the lower half draws the whole door, a box a half, so each half
@@ -393,7 +489,10 @@ ground kind (design-presets.test.ts).
   is refused there: its way down depends on the place (`!design` writes it). `!build file <name>` builds a preset's
   blocks alone (the presets folder is the last build folder); `!build files` lists the owner's folders only.
 - **Making one**: a recorded design's structure becomes a preset file with its header computed; it is checked like any
-  design and built once on a test server before it ships.
+  design and built once on a test server before it ships. A preset drawn as a program (decision 0170 addendum 5)
+  keeps it as `program`, moved to its own frame (its cells from 0 0 0), and its `layers`, `legend` and `clear` are
+  that program expanded: a unit test expands it again and compares cell for cell. `!design from` sends such a preset's
+  program, so the copy is changed as shapes.
 
 ## Measured
 
@@ -402,10 +501,11 @@ Real calls (Fable 5.2, effort high, on the recorded sites of design-scenes.ts; 2
 | Request | Answer | Rounds | Cost | Time |
 |---|---|---|---|---|
 | a nice house, flat ground, presets offered | its own oak cottage, 255 blocks + 5 of site work, 68 dug | 1 | $0.35 | 69 s |
-| an underground house, stone, presets offered | the underground_house preset and its stairway, 266 blocks, 426 dug | 1 | $0.10 | 20 s |
+| an underground house, stone, presets offered | the underground_house preset and its stairway, 266 blocks, 426 dug (with the redrawn preset the same answer places 206 blocks, 362 dug) | 1 | $0.10 | 20 s |
 | a bridge with only the carried blocks, presets offered | its own plank bridge within the carried counts (the preset needs logs), 73 blocks + 18 of site work | 1 | $0.09 | 21 s |
 | `!design bridge` with words (decision 0170 addendum 2): "with lanterns on the posts every 8 blocks" on the recorded gap; a turned bridge with "arches under it and a lantern on each corner post" | the plan with lanterns, 142 blocks + 54 of site work; the turned one 67 long, 370 blocks + 104 of site work, 285 dug; both walked | 1 each | $0.26, $0.59 | 41 s, 136 s |
 | the eight presets, each drawn on its own site with no presets offered | 21 to 576 blocks | 1 (the underground house 2) | $0.14 to $0.57, $2.25 in all | 37 to 146 s |
+| the presets redrawn as programs (decision 0170 addendum 5): each asked twice with its size, door and ground fixed, no presets offered; the better of each pair by its textured view ships when the survival builder built it whole (storage_room kept: neither new one's ridge was reached; bridge_segment kept: neither new one had its log posts) | 144 to 782 blocks | 1 (one starter house 2) | $0.15 to $1.31, $9.90 for the 16 | 35 to 322 s |
 
 A design that starts from a preset costs a fraction of one drawn whole: its answer is the place and the site work.
 
@@ -469,6 +569,30 @@ the answer came. Such a call would need about 80 000 tokens and 750 s: `design.m
 fits it (a row at most 48 characters, at most 32 layers, at most 20 000 blocks); a repair round would send the whole
 answer back and cost as much again.
 
+Since decision 0170 addendum 5 a large design is a program of shapes on a site read as a summary (the hills of
+design-scenes.ts `hillsWorld`: hills, a lake, trees, a hut; the owner's words; real calls through `!design`, 2026-12-10):
+
+| Request | Effort | Answer | Rounds | Output tokens | Cost | Time |
+|---|---|---|---|---|---|---|
+| "a big beautiful stone castle with four towers, a keep, curtain walls and a gatehouse" (192 site) | high | cut (`max_tokens`): all 64 000 tokens thinking, no design | 1 | 64 000 | $2.78 | 695 s |
+| the same | medium | a castle 37 x 27 x 37 on the plateau by the lake: 7 693 blocks + 246 of site work, 3 640 dug | 2 (Sonnet's repair 21 s) | 24 474 + 3 721 | $1.30 | 291 s |
+| the same | medium | 45 x 34 x 45: 13 574 blocks + 603, 4 393 dug, 110 lights (a level's grass top refused: since then dirt) | 3 | 20 087 + 3 843 + 3 730 | $1.21 | 266 s |
+| the same, with the prompt's "at least 80 across" | medium | 83 x 31 x 47, 69 shapes: 18 456 blocks + 5 666 (a levelled courtyard, the walls footed down the slope), 4 232 dug, 78 lights | 1 | 26 105 | $1.27 | 293 s |
+| `!design change` of the 45 castle: "make the four towers 6 blocks taller and add a small chapel with a door and windows in the courtyard" | high (Opus 5.5) | 2 657 blocks added, 968 removed, 746 changed | 1 | 5 731 | $0.24 | 47 s |
+| "a walled town with houses along its streets, a market square, a church and two gates" (256 site) | medium | a T-shaped town 122 x 27 x 46, 116 shapes: 15 houses, a square with a well and stalls, a church with a spire, six towers, two gates; 21 255 blocks + 3 572, 11 166 dug, 15 doors | 1 | 32 460 | $1.42 | 357 s |
+| "a huge gothic cathedral with two west towers, a spire over the crossing, flying buttresses and a rose window" (256 site) | medium | 92 x 55 x 45: 36 547 blocks + 2 648, 17 785 dug. Its first round's only fault: 66 dark floor cells; Sonnet's two repair rounds then stood 12 torches on nothing and it failed ($1.64, 429 s). Replayed with the bot's own torches ("Rounds"): kept after round 1 with 14 | 1 | 31 568 | $1.39 | 351 s |
+| "a harbour on the lake with stone quays, two wooden piers, a warehouse, a harbour master's house and a lighthouse" (256 site) | medium | 40 x 29 x 25 on the lake's east shore: a levelled quay, two piers, a warehouse, a house, a lighthouse; 2 271 blocks, 4 135 dug (round 1 had a bed: none to be had) | 2 | 14 073 + 2 682 | $0.88 | 166 s |
+| "a stone chapel about 11 x 15 of cobblestone, stone bricks and spruce only, with a small bell tower, a door facing me, windows and light inside" (flat, 32 site) | high | 13 x 24 x 17, 920 blocks + 18, 170 dug | 1 | 19 779 | $0.80 | 207 s |
+
+The time is the model's: the bot's own work on the 83 castle takes under a second (parse 6 ms, expand 21, place with
+the level and footing 45, the checks 246 with lit 45 and the door walk 31, the view 335 and its packing 10), on the
+hand castle of the tests (`castle_hills`, 155 x 64 x 155, 94 951 blocks + 81 953, 45 009 dug) 2.3 s (place 310 ms,
+checks 1 434, view 483). The answer is 5 000 to 8 000 characters however large the castle: a castle 83 across costs
+what a house of 600 blocks does. What holds: the 256 x 128 x 256 bounds, 262 144 cells each for the structure, the
+site work and the digs, `maxTokens` 64 000 at medium effort (20 000 to 33 000 used), `timeoutMs` 600 000 (at most
+360 s used). The model keeps to the size the prompt asks for: asked only for "a big castle" it drew 37 and 45 across
+on a 192 site; the prompt's line "a big castle ... at least 80 across" gave 83.
+
 On a test server (`bot/test/e2e/build-design.test.ts`, a flat peaceful world with the truth pack): the recorded answers
 through `!design at` (the test's own fetch, no call), built by the real builder with `!build design <name>` or
 `!build preset <name> x y z`, then every cell read back against the design (block names; a door's upper half too):
@@ -476,12 +600,14 @@ through `!design at` (the test's own fetch, no call), built by the real builder 
 | Case | Built | Read back |
 |---|---|---|
 | the flat-ground recording (its own cottage) | 68 dug, 5 of site work, 255 blocks in 3.6 min; two ridge slabs with no stand in reach went in with one `!build resume` | 261 of 261 |
-| the underground_house preset dug into a stone hill, its stairway from the door up | 438 cells dug in 3 rounds (186, 246, 6), then 266 blocks; 7.3 min | 438 of 438 |
+| the underground_house preset dug into a stone hill, its stairway from the door up | 374 cells dug in 3 rounds (156, 216, 2), then 206 blocks in 48 s; 6.4 min (before its redraw: 438 dug, 266 blocks, 7.3 min) | 374 of 374 |
 | the bridge_segment preset in 3 copies across a 9-wide gap, turned 270 | 9 dug, 63 blocks; 30 s | 63 of 63 |
-| each level preset by `!build preset` | starter_house 89 s, storage_room 112 s, large_house 273 s, watch_tower 133 s, farm_shed 49 s, animal_pen 61 s; none skipped | every cell |
+| each level preset by `!build preset` (as redrawn, decision 0170 addendum 5) | animal_pen 106 s, farm_shed 63 s, starter_house 192 s (32 scaffolds), large_house 496 s (40 scaffolds; 6 cells of its roof went in with one `!build resume`, 24 s), watch_tower 392 s (233 scaffolds: its roof overhangs a 5 x 5 shaft), storage_room as before 112 s (before the redraw: starter_house 89 s, large_house 273 s, watch_tower 133 s, farm_shed 49 s, animal_pen 61 s) | every cell |
 | the recorded change rounds (decision 0170 addendum): the starter house copied with a porch (v1), a chimney added (v2) and built; the porch removed (v3) and built over v2 | v2: 66 dug, 3 of site work, 245 blocks in 133 s; v3: the porch's 33 blocks dug in 39 s, then `done, its 197 blocks there already, 1 wooden_door in other states (left)` (the door the bot walked through, left open) | v2 249 of 249; v3 237 of 237 with the porch's cells air |
 | decision 0170 addendum 2: `!design bridge` (no call) across a gap 20 wide to a bank 3 higher, 24 along, rising 3 by 3 steps | over water 2 deep: no pillar, 126 blocks in 26 s; over a dry gap 3 deep with a ramp out: 4 pillars first (14 blocks), then 126 blocks, 65 s; each walked end to end by `!goto` in 5 to 6 s, never down in the gap | 126 of 126; 140 of 140 |
 | one real call for "a small house on this slope" (a grass slope; the call through a relay on the machine with the key) | it picked starter_house turned 180 (its door south), with a cobblestone footing on the low side, a stair doorstep and a gravel path: 12 of site work, 23 dug ($0.08 to $0.19 in three calls, 20 to 29 s); placed by commands | 205 of 205 |
+| decision 0170 addendum 5: a real call's castle on the flat site (48 x 18 x 48, 9 221 blocks, 483 dug) by `!build design <name> instant` (decision 0157 addendum "instant builds") | 2 347 commands (105 of them clones) planned in 21 s, set in 569 s at 240 commands a minute, undone in 34 s | 9 221 of 9 221 |
+| a real call's chapel (13 x 24 x 17, 920 blocks + 18 of site work, 170 dug) by the survival builder | 170 dug in 118 s, the site work in 4 s, the chapel in about 20 min (22 min in all, no food carried); the bell tower's tip, a lone stone brick wall 23 up, had no stand in reach, also after `!build resume` | 938 of 939 |
 
 The first build of large_house left its ridge out: a beam of logs along x with nothing at either end (each log is
 clicked onto the east or west face of the next one) and the slabs on it. The order check now refuses such a row; the
