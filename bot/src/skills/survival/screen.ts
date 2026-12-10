@@ -42,6 +42,8 @@ export interface ScreenDeps {
   runtimeId: () => bigint;
   /** the inventory model's sureness after a lost packet (world/inventory.ts, world/resync.ts). */
   inventory?: SureInventory;
+  /** Track B33: the first request id (another range than the survival kit's, -100001 down, for a second requester). */
+  firstId?: number;
 }
 
 /** what StackRequests reads of the inventory model (world/inventory.ts Inventory). */
@@ -76,6 +78,7 @@ export class StackRequests {
 
   constructor(deps: ScreenDeps) {
     this.d = deps;
+    if (deps.firstId !== undefined) this.next = deps.firstId;
     this.off = deps.source.on('item_stack_response', (p) => {
       for (const r of (p as unknown as { responses: StackResponseLike[] }).responses ?? []) {
         const fn = this.pending.get(r.request_id);
@@ -90,6 +93,11 @@ export class StackRequests {
   dispose(): void {
     this.off();
     this.pending.clear();
+  }
+
+  /** Track B33: the id the next `send` uses (an action taking a crafted or created output names it as the stack id). */
+  peekId(): number {
+    return this.next;
   }
 
   /** Send one request (its actions) and wait for the response (status 'timeout' after `timeoutTicks`). */

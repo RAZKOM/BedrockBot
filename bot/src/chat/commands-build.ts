@@ -63,6 +63,11 @@ import { asBlockInfo, siteCellOf } from '../skills/build/design/site.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
 import { blockId, MAX_BUILD_CELLS, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from '../skills/build/types.ts';
 import { resolveBlocks, sameBlock } from '../skills/build/states.ts';
+import type { BuildCells } from '../skills/operator/instant.ts';
+import { instantAsk, operatorOf } from './commands-operator.ts';
+import { CREATIVE_FIRST_ID, CreativeTaker, type CreativeTake } from '../skills/build/creative.ts'; // Track B33
+import { isCreativeMode } from '../world/creative.ts';
+import { StackRequests, sureInventory, type ScreenContainers } from '../skills/survival/screen.ts';
 import { isShulkerBox, maxStackOf, shulkerSlotsUsed } from '../skills/container/chest.ts';
 import { BOX_FOODS, FOODS } from '../skills/survival/eat.ts'; // Track B9: the kit is never parked
 import type { ChainOptions } from '../skills/craft/chain.ts';
@@ -151,7 +156,7 @@ interface PlacedParts {
 /** The build's start line: a reply, also for a build the queue started (decision 0164). */
 export const BUILD_START: LineTag = { level: 'normal', priority: 'reply' };
 
-export const BUILD_HELP = 'fill|clear|replace|wall|floor|pillar|file|design|preset ... [fetch [skip missing]]; materials, files, status, stop, resume, more [page] (builds walls, floors, boxes, saved structures)';
+export const BUILD_HELP = "fill|clear|replace|wall|floor|pillar|file|design|preset ... [fetch [skip missing]]; design|preset|file ... instant (op'd: the game's commands); materials, files, status, stop, resume, more [page] (builds walls, floors, boxes, saved structures)";
 /** Track B3: after the bot is back, this long before a build that was running goes on (the chunks come in). */
 const RESUME_DELAY_MS = 5000;
 /** Track B3: a build that was running goes on by itself only while the bot is within this many blocks of its box (sideways). */
@@ -344,6 +349,13 @@ export interface BuildHost {
    * build time. What it did; undefined: nothing to ask (no repair controller).
    */
   upkeep?(use: UpkeepUse, cancelled: () => boolean): Promise<UpkeepDone | undefined>;
+  /**
+   * Track B33 (docs/build.md "Creative mode"): the bot is in creative now (the server's game mode for it), and the takes
+   * from the creative inventory (skills/build/creative.ts). In creative a build takes its blocks from there: no materials
+   * check, no fetch, gather or upkeep.
+   */
+  creative?(): boolean;
+  creativeTake?(items: Readonly<Record<string, number>>, cancelled: () => boolean): Promise<CreativeTake>;
 }
 
 /** Track B4 (decision 0129): what a build does with the carried shulker boxes (skills/supply/supply.ts). */
@@ -1186,11 +1198,14 @@ export class BuildController {
     });
     if (!parsed.ok) return reply(`build: ${parsed.error}${parsed.error.startsWith('unknown build') ? ` (usage: !build ${BUILD_HELP})` : ''}`);
     this.lastUnknown = parsed.unknown ?? [];
-    const ctx: StartCtx = { line, args: [...(parsed.args ?? args)], feet: feet ? { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) } : { x: 0, y: 0, z: 0 }, fetch: parsed.fetch, ...(loaded ? { file: { name: loaded.name, sha256: structureHash(loaded) } } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}), ...(session !== undefined ? { session } : {}) };
+    // Track B33: in creative the blocks come from the creative inventory: a build with or without `fetch` takes what it
+    // lacks there, and as a job its rounds are takes (no materials refusal, no fetch, no gather, no upkeep)
+    const creative = this.creativeOn();
+    const ctx: StartCtx = { line, args: [...(parsed.args ?? args)], feet: feet ? { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) } : { x: 0, y: 0, z: 0 }, fetch: parsed.fetch || creative, ...(loaded ? { file: { name: loaded.name, sha256: structureHash(loaded) } } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}), ...(session !== undefined ? { session } : {}) };
     // Track B4: the shulker boxes handed over (dropped near the bot) first, so the bill counts what they hold
     this.startStep('picking up the shulker boxes handed over', parsed.spec.label); // Track B26
-    if (parsed.fetch && !(await this.pickUpHanded(reply))) return;
-    await this.upkeep.start(parsed.spec, BuildController.boxOfSpec(parsed.spec), parsed.fetch, () => this.disposed, () => this.startStep('the tools first: an anvil renewal that saves the build time', parsed.spec.label)); // Track K9
+    if (parsed.fetch && !creative && !(await this.pickUpHanded(reply))) return;
+    if (!creative) await this.upkeep.start(parsed.spec, BuildController.boxOfSpec(parsed.spec), parsed.fetch, () => this.disposed, () => this.startStep('the tools first: an anvil renewal that saves the build time', parsed.spec.label)); // Track K9
     this.startStep('planning');
     // Track B3: over one section: a job, planned a section at a time
     if (buildCells(parsed.spec) > SECTION_CELLS) return this.startJob(ctx, parsed.spec, reply);
@@ -1215,7 +1230,15 @@ export class BuildController {
       this.h.log.info(`build: ${plural(plan.unreached.length, 'cell')} no walk from here gets to: run as a job (it walks there and plans again)`);
       return this.startJob(ctx, parsed.spec, reply);
     }
-    const m = this.materialsFor(plan);
+    let m = this.materialsFor(plan);
+    if (!m.ok && creative) {
+      // Track B33: what the plan lacks from the creative inventory; what does not fit is taken in rounds by a job
+      this.startStep('taking the blocks from the creative inventory', parsed.spec.label);
+      const t = await this.creativeStock(m, parsed.spec.label);
+      if (t?.failed && !Object.keys(t.took).length) return reply(`build: ${t.failed}`);
+      m = this.materialsFor(plan);
+      if (!m.ok) return this.startJob(ctx, parsed.spec, reply);
+    }
     if (!m.ok) {
       if (!parsed.fetch) return say(this.refusedFor(plan, m, plan.scaffolds, 'first'));
       // Track B3: more than the inventory holds: fetched in rounds as the build goes
@@ -1634,6 +1657,53 @@ export class BuildController {
       p = this.presetPlaced(pr, pl.at, pl.rot, []);
     }
     return ['file', p.name, String(p.at.x), String(p.at.y), String(p.at.z), String(p.rotation)];
+  }
+
+  /**
+   * Track B33 (decision 0157 addendum "instant builds"): the cells `design <name>`, `preset <name> [x y z] [rot]` or
+   * `file <name> ...` stands in when it is done (its blocks, its site work, what it digs), for an op'd bot's commands
+   * (commands-operator.ts: `!build ... instant`); or why not. The rules are the builder's: the site work goes into the
+   * cells it finds free (or digs), a block a player built is left (a block another version of the design put there is
+   * not a player's), a buried preset needs a design.
+   */
+  instantCells(args: readonly string[]): { what: string; again: string; instant: string; cells: BuildCells } | string {
+    const head = (args[0] ?? '').toLowerCase();
+    const k3 = (c: Cell): string => `${c.x},${c.y},${c.z}`;
+    if (head === 'design') {
+      const name = (args[1] ?? '').toLowerCase();
+      if (!name || args.length > 2) return 'usage: !build design <name> instant';
+      if (!this.h.design) return 'designs need the config folder (not with --no-config)';
+      const d = this.h.design(name);
+      if (!d) return `no design ${name} (!design list)`;
+      const p = this.designPlaced(d, []);
+      const dug = new Set(p.digs.map(k3));
+      const site = p.site.filter((b) => {
+        const w = this.h.world.blockAt(b.pos);
+        const c = w ? siteCellOf(asBlockInfo(w)) : undefined;
+        return !c || c.free || dug.has(k3(b.pos)) || sameBlock(blockId(b.name), c.name);
+      });
+      const undo = new Map((p.undo ?? []).map((u) => [k3(u.pos), u.names] as const));
+      const mayReplace = (pos: Cell, now: { block: { name: string } }): boolean => (undo.get(k3(pos)) ?? []).some((n) => sameBlock(n, now.block.name));
+      return { what: `design ${name}`, again: `!build design ${name}`, instant: `!build design ${name} instant`, cells: { blocks: [...p.places, ...site], digs: p.digs, ...(undo.size ? { mayReplace } : {}) } };
+    }
+    if (head === 'preset') {
+      const pl = presetPlace(args, this.h.position());
+      if (typeof pl === 'string') return pl;
+      if (pl.flags.length) return 'usage: !build preset <name> [x y z] [rotation] instant';
+      const pr = this.h.preset?.(pl.name);
+      if (!pr) return `no preset ${pl.name} (!design presets)`;
+      if (pr.ground === 'buried') return `preset ${pr.name} is dug into the ground and needs a way down to its door: ask for it with !design (it writes the way down for the place)`;
+      const p = this.presetPlaced(pr, pl.at, pl.rot, []);
+      const words = `preset ${pr.name} ${pl.at.x} ${pl.at.y} ${pl.at.z} ${pl.rot}`;
+      return { what: `preset ${pr.name} at ${pl.at.x} ${pl.at.y} ${pl.at.z}${pl.rot ? ` (${pl.rot})` : ''}`, again: `!build ${words}`, instant: `!build ${words} instant`, cells: { blocks: p.places, digs: p.digs } };
+    }
+    if (head === 'file') {
+      const parsed = parseSpec(args, { feet: this.h.position(), load: (n) => this.h.load(n), ...(this.h.groundTop ? { ground: (x: number, z: number) => this.h.groundTop!(x, z) } : {}), ...this.mapContext() });
+      if (!parsed.ok) return parsed.error;
+      const words = args.join(' ');
+      return { what: parsed.spec.label, again: `!build ${words}`, instant: `!build ${words} instant`, cells: { blocks: parsed.spec.places, digs: [] } };
+    }
+    return 'usage: !build design <name> instant, !build preset <name> [x y z] [rotation] instant or !build file <name> [x y z] [rotation] instant';
   }
 
   /** `!build preset <name> [x y z] [rot] [flags]`. */
@@ -3097,7 +3167,8 @@ export class BuildController {
     const key = f ? `${f.points} ${f.bar ?? '?'} ${f.health ?? '?'}` : '';
     if (run.foodLast?.key === key && now - run.foodLast.at < 1000) return run.foodLast.step;
     let step: BuildFoodStep | undefined;
-    if (f) {
+    // Track B33: a creative player neither starves nor tires: no food step, no alert
+    if (f && !this.creativeOn()) {
       const min = f.min ?? 0;
       const starving = f.bar !== undefined && f.bar <= 0;
       // (the home chests are read only when the step may need them)
@@ -3476,7 +3547,9 @@ export class BuildController {
     // than the ground's reach; each section's plan asks for more at its start)
     let whole = { materials: job.plan.materials, scaffoldPeak: job.box.max.y - job.box.min.y + 1 > JOB_LOW ? JOB_SCAFFOLDS : 0 };
     let m = this.materialsFor(whole);
-    if (!m.ok) {
+    // Track B33: in creative nothing is refused for its materials: the rounds take them from the creative inventory
+    if (!m.ok && this.creativeOn()) this.h.log.info(`build: ${label}: in creative: what it lacks comes from the creative inventory as it goes`);
+    else if (!m.ok) {
       // Track B5: in the lines that fit (refusedFor, cannotFor), the full text for `!build more`
       if (!ctx.fetch) {
         for (const l of this.refusedFor({ ...job.plan, ...whole }, m, 0, 'as it goes')) reply(l);
@@ -3527,6 +3600,47 @@ export class BuildController {
     if (!resumed) for (const l of this.fit('plan', `build ${label}`, [`building ${label}: ${job.plan.work} ${verb} in ${job.sections.length} section${job.sections.length === 1 ? '' : 's'}${refused}${note}${!m.ok ? '; fetching in rounds as it goes' : ''}`])) reply(l);
     this.h.log.info(`build: job ${label}: ${plural(job.sections.length, 'section')} (${job.sections.map((s) => s.cells).join(', ')} cells)${resumed ? `, resumed at ${resumed.survey.done} done` : ''}`);
     void this.runJob(ctx, job, progress).catch((e: unknown) => this.h.log.warn(`build: job ${label}: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  /** Track B33: the bot is in creative and can take from the creative inventory. */
+  private creativeOn(): boolean {
+    return this.h.creative?.() === true && this.h.creativeTake !== undefined;
+  }
+
+  /** Track B33: what `m` lacks (the scaffold's and the reserve's as the first throwaway kind) taken from the creative inventory. */
+  private async creativeStock(m: Materials, label: string, cancelled: () => boolean = () => this.disposed): Promise<CreativeTake | undefined> {
+    const items: Record<string, number> = {};
+    for (const l of m.lines) if (l.missing > 0) items[l.item] = l.missing;
+    const scaff = m.scaffoldShort + m.reserveShort;
+    if (scaff > 0) items[THROWAWAY_BLOCKS[0]!] = (items[THROWAWAY_BLOCKS[0]!] ?? 0) + scaff;
+    return this.creativeTakeLogged(items, label, cancelled);
+  }
+
+  private async creativeTakeLogged(items: Record<string, number>, label: string, cancelled: () => boolean): Promise<CreativeTake | undefined> {
+    if (!Object.keys(items).length || !this.h.creativeTake) return undefined;
+    const t = await this.h.creativeTake(items, cancelled);
+    this.h.log.info(`build: ${label}: from the creative inventory: ${Object.entries(t.took).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'}${t.absent.length ? `; not in it: ${t.absent.join(', ')}` : ''}${t.full ? '; the inventory is full' : ''}${t.failed ? `; ${t.failed}` : ''}`);
+    return t;
+  }
+
+  /**
+   * Track B33: a job's round in creative: the next stretch's asks (roundAsks, what fits) taken from the creative
+   * inventory. Undefined when it took some of what the runner is out of; else why the build stops.
+   */
+  private async creativeRound(job: BuildJob, out: readonly string[], cancelled: () => boolean): Promise<string | undefined> {
+    const need = this.roundAsks(job);
+    const items: Record<string, number> = { ...need.materials };
+    for (const it of out) items[it] ??= this.stackOf(it); // (what the runner is out of, even when the asks left it out)
+    if (need.scaffoldPeak > 0) items[THROWAWAY_BLOCKS[0]!] = (items[THROWAWAY_BLOCKS[0]!] ?? 0) + need.scaffoldPeak;
+    const t = await this.creativeTakeLogged(items, `${job.plan.spec.label} round ${job.rounds + 1}`, cancelled);
+    if (cancelled()) return undefined;
+    if (!t) return `out of ${[...new Set(out)].join(', ')} and nothing to take from the creative inventory`;
+    if (out.some((it) => (t.took[it] ?? 0) > 0)) return undefined;
+    const absent = out.filter((it) => t.absent.includes(it));
+    if (absent.length) return `out of ${absent.join(', ')}, which the creative inventory does not hold`;
+    if (t.failed) return t.failed;
+    if (t.full) return `out of ${[...new Set(out)].join(', ')} with no free inventory slot for it`;
+    return `out of ${[...new Set(out)].join(', ')}`;
   }
 
   /** The job's processes, one after another, and a fetch round between them when it asks for one. */
@@ -3580,6 +3694,25 @@ export class BuildController {
         }
         // Track B25: rounds in a row with nothing placed between them are a loop: the build stops with why, as an alert
         const loop = this.roundLoop(run, progress.data.count, end.items);
+        if (!loop && this.creativeOn()) {
+          // Track B33: in creative a round is a take from the creative inventory, where the bot stands
+          const why = await this.creativeRound(job, end.items, () => run.cancelled);
+          if (run.cancelled) {
+            end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
+            break;
+          }
+          if (why) {
+            for (const l of this.fit('fetch', `build ${job.plan.spec.label}: creative`, [`build ${job.plan.spec.label}: ${why}`])) this.h.say(l, BUILD_ALERT);
+            end = { state: 'stopped', reason: why };
+            const clean = new BuildProcess(job.cleaner(why));
+            this.proc = clean;
+            this.h.processes.add(clean);
+            await clean.result;
+            break;
+          }
+          job.roundDone();
+          continue;
+        }
         if (loop) {
           for (const l of this.fit('fetch', `build ${job.plan.spec.label}: fetch rounds`, [`build ${job.plan.spec.label}: ${loop}`])) this.h.say(l, BUILD_ALERT);
           end = { state: 'stopped', reason: loop };
@@ -4076,6 +4209,8 @@ export interface BuildExtra {
   /** CLI / test values (`builds` folder, `designs` folder, `no-config`, `config`). */
   values?: Readonly<Record<string, unknown>>;
   logger?: Logger;
+  /** Track B33: the shared containers (the inventory screen of the creative takes); without them no creative take. */
+  containers?: ScreenContainers;
 }
 
 /**
@@ -4144,6 +4279,17 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   const log = extra.logger ?? d.log;
   const world = mob.world;
   const mover = settingsMover(skills, d.settings);
+  // Track B33: the takes from the creative inventory (a request range of their own, the shared inventory screen)
+  const creativeTaker = extra.containers
+    ? new CreativeTaker({
+        catalogue: world.creative,
+        itemName: (id) => world.registry.itemName(id),
+        inventory: world.inventory,
+        requests: new StackRequests({ source: d.conn, containers: extra.containers, loop: mob.loop, runtimeId: () => world.self.runtimeId, ...sureInventory(world.inventory), firstId: CREATIVE_FIRST_ID }),
+        stackOf: (it) => maxStackOf(it),
+        log: (l) => log.info(`build: ${l}`),
+      })
+    : undefined;
   const dirs = buildDirs(extra.values ?? {});
   const designsAt = designDir(extra.values ?? {}); // decision 0170: the designs `!design` saved
   // Track F23 (decision 0143): the kit is never a material: the kept slots (skills/build/kept.ts), read again when the
@@ -4609,6 +4755,8 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     kit: kitItem,
     worn: (s) => isWorn(s as ItemStack, survivalKitOf(d.task)?.toolOk ?? (() => true)), // Track B25
     upkeep: (use, cancelled) => upkeepFor(d.task, use, cancelled), // Track K9
+    creative: () => isCreativeMode(world.self.gameMode), // Track B33
+    ...(creativeTaker ? { creativeTake: (items: Readonly<Record<string, number>>, cancelled: () => boolean) => creativeTaker.take(items, cancelled) } : {}),
   });
   controllers.set(d.task, c);
   setBuildKeeps(d.task, () => c.keeps()); // Track B6: never unloaded for a take's room while the build runs
@@ -4653,7 +4801,14 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     name: 'build',
     tier: 'front', group: 'work', example: '!build wall 100 64 -54 109 -54 4 cobblestone', // Track AM tiers (merge)
     help: BUILD_HELP,
-    run: ({ line, args, reply }) => {
+    run: ({ line, sender, args, reply }) => {
+      // Track B33: `!build design|preset|file ... instant [yes]` and `!build yes|no`: the op'd world's commands
+      const inst = instantAsk(args);
+      if (inst) {
+        const oc = operatorOf(d.task);
+        if (!oc) return reply('build: instant builds need the operator commands (a walking bot)');
+        return oc.build(inst, sender, reply);
+      }
       void c.run(line, args, reply).catch((e: unknown) => {
         reply(`build: ${e instanceof Error ? e.message : String(e)}`);
       });

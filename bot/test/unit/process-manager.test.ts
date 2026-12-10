@@ -185,6 +185,39 @@ describe('ProcessManager', () => {
     expect(pm.busy()).toBe(true);
   });
 
+  it('Track B33: in creative every automatic process rests but the walk home and a flight; the commands run; back in survival all go on', () => {
+    const log: string[] = [];
+    let creative = false;
+    const pm = new ProcessManager({ creative: () => creative });
+    const flee = new Rec('flee', 'auto', PRIORITY.flee, log, true);
+    flee.want = false;
+    pm.add(flee);
+    const mend = pm.add(new Rec('mend', 'auto', PRIORITY.chore, log, true));
+    expect(pm.active).toBe(mend);
+    creative = true;
+    pm.tick();
+    expect(pm.active).toBeUndefined();
+    expect(log.at(-1)).toBe('mend:pause');
+    flee.want = true;
+    pm.tick();
+    expect(pm.active).toBeUndefined();
+    const build = pm.add(new Rec('build', 'user', PRIORITY.user, log));
+    expect(pm.active).toBe(build);
+    build.complete();
+    const home = pm.add(new Rec('home', 'auto', PRIORITY.home, log));
+    expect(pm.active).toBe(home);
+    const flight = pm.add(new Rec('flight', 'auto', PRIORITY.flee + 1, log, true));
+    expect(pm.active).toBe(flight);
+    flight.want = false;
+    home.complete();
+    creative = false;
+    pm.tick();
+    expect(pm.active).toBe(flee);
+    flee.want = false;
+    pm.tick();
+    expect(pm.active).toBe(mend);
+  });
+
   it('formats ETAs', () => {
     expect(formatEta(undefined)).toBeUndefined();
     expect(formatEta(4.4)).toBe('4 s');

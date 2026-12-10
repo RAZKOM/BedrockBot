@@ -128,6 +128,7 @@ Claude API"); without a key `!design` says how to set one.
 | `!design presets` | `presets (8; !build preset <name> [x y z] [rotation] builds one, !design may start from one): animal_pen (9x5x9, 120 items), bridge_segment (3x3x4, 21 items, repeats), ...` |
 | `!build design <name> [fetch [skip missing]]` | builds it where it was designed: its dug cells first (`build design hill_house [dig out]: done, 426 / 426 dug ...`), then its site work (`build design hill_house [site work]: done ...`), then its structure (`build file hill_house at ...`), each with the bill, fetch rounds, scaffold and resume of every build; `!build materials design <name>` counts its structure's blocks at its place |
 | `!build preset <name> [x y z] [rotation] [fetch [skip missing]]` | builds a preset with its floor in the ground under the bot's feet, its corner there (or its corner at x y z), turned by 0, 90, 180 or 270: the cells it stands in dug first, then its blocks |
+| `!build design\|preset\|file <name> ... instant` | on an op'd world, the owner's: the same cells at once with the game's commands; a preview (`build: preset large_house at ... instantly: 576 blocks to set in 70 commands ...`), `!build yes` runs it, `!undo` puts it back ("Instant builds" below) |
 
 Say what you want in plain words: "a nice house", "a small stone tower", "an underground house" (the site's layers under
 the ground are read and the house is dug out, with a stairway in), "a bridge across this gap". With "only what you
@@ -3827,6 +3828,52 @@ house's speed was not measured again.
 - The dimension list covers the blocks the mine digs; a gathered or hunted item is taken as found anywhere.
 - A plan made from outside a large closed part costs as much as one from inside, made twice (a section of 104 water
   cells: 3.5 s from outside, 0.4 s from inside, offline).
+
+## Instant builds
+
+Track B33, decision [0157](decisions/0157-operator-mode.md) addendum "instant builds". On a world where the bot is op'd, `!build design <name> instant`, `!build preset <name> [x y z] [rotation] instant`
+and `!build file <name> [x y z] [rotation] instant` build the same cells at once with the game's `/fill`, `/setblock`
+and `/clone`: a preview first (what it sets, in how many commands, what it replaces), `!build yes` runs it, the box is
+saved first and `!undo` puts it back, every cell is read back after. They are the owner's (a member's `!build ...
+instant` is refused like `!fill`), and the queue takes them only with `yes` at the end. The guide is
+[operator.md](operator.md) "Instant builds"; how the commands are planned, and what the game does with them, is
+[dev/operator.md](dev/operator.md) "Instant builds".
+
+The cells are the builder's: a design's dug cells are air, its site work and structure as `!build design` builds them
+(a cell of the site work holding a block someone built is left, as the builder leaves it), a preset's cells as
+`!build preset` places them, a file's blocks as `!build file` reads them (`skip unknown` and the map words are the
+survival build's only). What the survival build refuses (a block nothing holds, a block no item places) is refused
+here too and named in the preview's `careful:` line. A version built over another (decision 0170 addendum) replaces the
+other's blocks, as `!build design` does.
+
+How long: the commands are few (a house 20 to 70, a castle of 1 700 to 3 600 blocks under 200, by box, copy and
+overpaint), and the rate sets the time: under `buildInstantRate` commands a build goes at once, more wait for the
+minute. A castle `!design` drew (1 695 blocks) went in 28 s at 240 a minute and takes about 3 minutes at the default
+60; the survival builder estimated 30 minutes for it. A box over 262 144 blocks (a staircased map art) is refused: the
+survival build places it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `buildInstantRate` | 60 | Commands a minute an instant build sends at most (10 to 240). A build of fewer commands goes at once, about 0.15 s a command; one of more waits for room each minute. BDS took 240 a minute (every answer under 0.11 s); a Realm is not measured, so the default is the one every operator command uses. |
+
+## Creative mode
+
+Track B33. The bot knows its game mode from the server (`start_game`, then `set_player_game_type`; World `self.gameMode`) and
+never changes it. In creative:
+
+- **A build takes its blocks from the creative inventory.** `!build ...` (any kind, with or without `fetch`) takes what
+  the plan lacks from the creative menu the server sent at the join (`creative_content`), a stack a request (an item
+  stack request: `craft_creative` with the menu entry, then the stack out of `creative_output` into a free slot,
+  `skills/build/creative.ts`); no materials refusal, no fetch, gather, home chest, shulker box or upkeep. A build that
+  does not fit the inventory runs as a job whose rounds are takes where the bot stands (`build: ... round N: from the
+  creative inventory: 64 oak_planks, ...` in the log). A block the menu does not hold (a block only commands place)
+  stops the build with what it is out of, as a survival build stops.
+- **Nothing automatic takes the body** but the walk home: no flee, defence, night shelter, guard fight, eating,
+  mending or chore ([processes.md](processes.md) "Chores and the queue"); nothing hurts, tires or wears a creative
+  player. The commands work as before.
+
+Back in survival everything is as before: the materials are counted, fetched and gathered again, and the chores run
+by their own rules. An instant build does not need creative (only op), and creative does not need op.
 
 ## Formats
 

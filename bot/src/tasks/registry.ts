@@ -58,6 +58,7 @@ import type { RuntimeSettings } from '../config/settings.ts';
 import { settingsFromValues } from '../config/settings.ts';
 import type { Vec3 } from '../connection/types.ts';
 import type { SkillResult } from '../skills/types.ts';
+import { isCreativeMode } from '../world/creative.ts'; // Track B33
 import { Containers } from '../world/containers.ts';
 import { AfkTask } from './afk.ts';
 import type { RunningTask, TaskContext, TaskDefinition } from './base.ts';
@@ -180,6 +181,7 @@ export const afkTask: TaskDefinition = {
           log: ctx.logger('process'),
           metrics: ctx.metrics,
           stallMs: () => settings.get('stallMinutes') * 60_000, // decision 0152
+          creative: () => isCreativeMode(mob.world.self.gameMode), // Track B33: in creative the automatic processes rest
           body: () => ({ pos: mob.loop.state.pos, inv: invChanges }),
           onStall: (p, why) => void ctx.chat.say(`${p.name.split('-')[0]}: stopped, ${why}`, { level: 'quiet', priority: 'alert' }), // an end line (decision 0151), an alert
         })
@@ -420,7 +422,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerGetCommands(d, { containers, logger: ctx.logger('stash') }), // !get, the stash step (after gather / farm / survival / food)
       registerUxCommands, // !mode, !help settings, next-step hints, the welcome whisper (docs/ux.md)
       registerRoleCommands, // decision 0155: the members list read live, !role, !say
-      (d) => void registerBuildCommands(d, { values: ctx.values, logger: ctx.logger('build') }), // !build (fill, clear, replace, wall, floor, pillar, file)
+      (d) => void registerBuildCommands(d, { values: ctx.values, logger: ctx.logger('build'), ...(containers ? { containers } : {}) }), // !build (fill, clear, replace, wall, floor, pillar, file)
       (d) => void registerDesignCommands(d, ctx.values), // !design: Claude designs a build for a site (after !build: it reads the builder; decision 0170)
       (d) => void registerHomeCommands(d, { containers, logger: ctx.logger('home') }), // !unload, !stock, !chests, the home chore (after !get)
       (d) => void registerExploreCommands(d), // !explore, branch mining for !mine

@@ -14,15 +14,20 @@ result), [0155](../decisions/0155-roles-and-panel-sign-in.md) (roles) and the te
 | `bot/src/chat/roles.ts` | the five rows of `COMMAND_ROLES` (owner) and `WORLD_COMMANDS` for the refusal |
 | `bot/src/tasks/queue.ts` | `operatorRefusal`: the queue takes them only with a trailing `yes` |
 | `bot/src/health/panel/routes.ts`, `client/preview.ts` | `GET /api/preview?cmd=` and the page's use of it (`asksBot`) |
+| `bot/src/skills/operator/instant.ts` | Track B33, instant builds: the build's cells as targets, the grid, the command plan, the simulation, the read-back (all pure) |
+| `bot/src/chat/commands-build.ts` | `BuildController.instantCells`: a design's, a preset's or a file's cells by the builder's rules; `!build ... instant` and `!build yes|no` go to `operatorOf(task).build` |
 
 ## The commands sent
 
-Only these leave the bot, through `send()`, which refuses anything `sendable()` does not match (`^/(fill|clone|structure) `,
-one line). The game's `/clear` is never sent, whatever the words; a unit test holds this.
+Only these leave the bot, through `send()`, which refuses anything `sendable()` does not match
+(`^/(fill|setblock|clone|structure|testforblock) `, one line; `/setblock` for an instant build's single cells,
+`/testforblock` only asks). The game's `/clear` is never sent, whatever the words; a unit test holds this.
 
 | Use | Command |
 |---|---|
 | fill a part | `/fill x1 y1 z1 x2 y2 z2 <block>[ hollow\| outline\| keep\| replace <from>]` |
+| an instant build's box, cell | `/fill x1 y1 z1 x2 y2 z2 <block> [<states>][ hollow]`, `/setblock x y z <block> [<states>]` (states as `["key"=value,...]`: strings quoted, numbers bare, bits `true`/`false`) |
+| an instant build's copy | `/clone x1 y1 z1 x2 y2 z2 x y z replace normal` |
 | copy a part | `/clone x1 y1 z1 x2 y2 z2 x y z <masked\|replace> <normal\|move>` |
 | save for undo, `!structure save` | `/structure save <name> x1 y1 z1 x2 y2 z2 false disk true` (no entities, to the world's file, with blocks) |
 | put back, `!structure load` | `/structure load <name> x y z <0\|90\|180\|270>_degrees <none\|x\|z\|xz> false true` (no entities, with blocks) |
@@ -124,6 +129,124 @@ label, time and parts (name and box); `structures` the names `!structure save` m
 prefix is reserved: `!structure save` refuses it. A lost book (memory only, or the file deleted) starts again at 1:
 the saves it knew stay in the world, and new saves reuse their names.
 
+## Instant builds
+
+Track B33, decision [0157](../decisions/0157-operator-mode.md) addendum "instant builds". `!build design|preset|file
+... instant` is an operator plan of kind `build`: the same preview, checks, `yes`, saves, undo book and job as `!fill`;
+its steps are a command plan of the build's final grid.
+
+**The cells** (`instantTargets`). The builder's own cells (`BuildController.instantCells`: the design's structure, site
+work and digs; a preset's places and digs; a file's places) resolved by the builder's placement rules
+(`skills/build/states.ts`): each cell's block with the states its command gives (`commandStates`: the states the
+game's palette has for the block, bits as booleans), air for a dug cell. A cell holding a block someone built that is
+not the build's block is left and named (`left`; a version change's `mayReplace` lets the design replace its own old
+blocks); a container or sign that is the build's block already keeps its contents (`kept`); flowing water and liquids
+in dug cells are left; a refused block (the builder's refusals) is named in the `careful:` line. A cell the world model
+lacks refuses the build (`notLoadedWords`).
+
+**What the game does** (measured on BDS 1.26.65, `bot/test/e2e/build-instant.test.ts` probe):
+
+| Command | What happened |
+|---|---|
+| `/setblock` a door's lower half | both halves set; a `/setblock` of the upper half after it: `commands.setblock.failed` |
+| `/setblock` a bed (`direction` only) | the cell named is the head, the foot is set behind it; a `/setblock` of the other half after it: `commands.setblock.failed` |
+| `/setblock` a block already so | `commands.setblock.noChange`, count 0 |
+| `/fill` of blocks already so | `commands.fill.success [0]`, count 0 (the runner's `none`) |
+| `/clone` onto what it holds already | `commands.clone.success` with its count |
+| `/fill` with states (stairs, logs) | every cell with the states given |
+| `/setblock` a torch on a wall not there | set, then dropped within 2 s |
+| `/fill` of sand over air | set, then fell to the ground |
+| `/fill` of fences in a row | each joined to its neighbours (`connection_*` set by the game) |
+
+So a door is one `/setblock` of its lower half and a bed one of its head (`setWithHolder`, `setAsHead`: the other half
+is air until then and is read back after, `also`), a command that changes nothing is no refusal
+(`commands.setblock.noChange` and `none`), and the order below keeps torches and sand from dropping.
+
+**The grid** (`gridOf`): every cell of the targets' box: a target (its kind and class) or fixed (a cell the build
+leaves, or one the box holds that no target names and that is not air: the ground under the build stays). Classes:
+plain (0), blocks that fall (1: sand, gravel, concrete powder, anvils), blocks that hang on another (2: whatever the
+builder's placement needs a real support, soil or one face for, plus doors, beds, carpets, plants and the like) and
+liquids (3). A grid over `INSTANT_BOX_MAX` (the limit of one operator change, 262 144 cells: the box is saved whole for `!undo`) is
+refused before it is planned (the survival build places it): a staircased 2 x 2 map art's 65 792 blocks stand in a box
+256 x 145 x 257.
+
+**The plan** (`planInstant`, `planInstantAsync` in slices of 8 ms so the bot keeps its ticks). For each class in turn
+(each from the state the classes before left): a backward peel. The last command is chosen first: a box of one kind
+whose cells are all either that kind's targets not yet settled, or targets that a later command (already chosen) sets
+(overpainting), with no fixed cell and at most 32 768 cells; the box grows from a seed cell along an axis order as far
+as it stays valid, then its faces that gain nothing are trimmed. Its cells are settled, and so on until every target is
+settled. In class 0, targets of a later class count as overpaintable too (a wall of planks may cover the door's cell:
+the door is set after). A `/clone` is a box whose every cell equals the target one offset away (`cloneOffsets`: offsets
+of the build's rarer kinds' repeats, at least 8 cells alike), whose source is settled before it, and whose source and
+destination do not meet. The plan is then pruned (a command whose cells all end overwritten goes), single cells become
+`/setblock`, a box whose inside is all a later air box becomes one `hollow` fill. Strategies: the largest box each step,
+air first then the rarest kinds, the rarest kinds first, and one box set per kind with no overpainting; then random
+restarts of the first three (a near-best pick at random, clones on and off) while `PLAN_BUDGET_MS` (1.5 s) lasts. No
+further first pass starts once `PLAN_MAX_MS` (20 s) has gone (the best plan so far is taken). Each plan is
+simulated on the grid (`wrongCells`: every target as planned, no fixed cell touched; `opsFit`: every box within
+the game's limit) and only a plan that passes is used; the naive plan (one `/setblock` a cell) always passes.
+The commands go in class order (all class 0, then 1, 2, 3), each class in its planned order.
+
+**The read-back** (`wrongAfter`): `READ_BACK_MS` (1.5 s) after the last command, every target cell and every `also`
+cell is read from the world model (the name, and the states given). The end line is `done ... read back: every cell as
+planned`, or `built, but N of M cells are not as planned: <the build> [instant] sets them again, !undo puts it all back
+(<the first one>)`; the log names the first 12.
+
+**The rate.** The commands go through the runner's window (`run(cmd, { pace: true, perMinute })`), whose `perMinute` is
+the setting `buildInstantRate` (60) for these only: a minute's worth goes one after the other (150 ms apart, each
+waiting for its answer), the rest waits for room. The preview's time is `commandSeconds` (0.2 s a command, a minute for
+each full window).
+
+### Measured
+
+The planner on the shipped presets, the design tests' scenes (bot/test/unit/skills/design-scenes.ts), two DG3 bridges,
+two castles and two structure files, from flat ground (`instantTargets`, `gridOf`, `planInstant` on the PC):
+
+| Build | Blocks to set (= naive commands) | One box per kind | Planner | Of them copies | Blocks a command | Seconds at 60 a minute | Plan, s |
+|---|---|---|---|---|---|---|---|
+| preset animal_pen | 120 | 40 | 28 | 0 | 4.3 | 6 | 1.5 |
+| preset bridge_segment, 8 copies | 168 | 41 | 16 | 4 | 10.5 | 3 | 1.5 |
+| preset farm_shed | 121 | 30 | 19 | 0 | 6.4 | 4 | 1.5 |
+| preset large_house | 576 | 105 | 70 | 0 | 8.2 | 62 | 1.5 |
+| preset starter_house | 192 | 57 | 33 | 3 | 5.8 | 7 | 1.5 |
+| preset storage_room | 243 | 42 | 28 | 0 | 8.7 | 6 | 1.5 |
+| preset underground_house | 405 | 50 | 22 | 0 | 18.4 | 4 | 1.5 |
+| preset watch_tower | 226 | 48 | 26 | 2 | 8.7 | 5 | 1.5 |
+| design: the flat-ground recording (own cottage, site work, digs) | 260 | 71 | 47 | 0 | 5.5 | 9 | 1.5 |
+| design: the stone recording (underground house, 426 dug) | 426 | 59 | 29 | 0 | 14.7 | 6 | 1.5 |
+| design: the gap recording (own bridge) | 91 | 21 | 13 | 0 | 7.0 | 3 | 1.5 |
+| `!design bridge` across a gap, 24 long | 180 | 44 | 23 | 6 | 7.8 | 5 | 1.5 |
+| `!design bridge` over flat ground, 96 long | 219 | 123 | 39 | 7 | 5.6 | 8 | 1.5 |
+| a real `!design` castle (25 x 11 x 25, its digs) | 1 695 | 303 | 183 | 13 | 9.3 | 181 | 1.7 |
+| the drawn castle (44 x 19 x 44) | 3 617 | 301 | 192 | 26 | 18.8 | 182 | 1.9 |
+| file mountain_house | 9 573 | 1 418 | 1 133 | 245 | 8.4 | 1 091 (18 min) | 9.9 |
+| file mapart laid flat (2 x 2 maps, 27 kinds; staircased its box is too large) | 65 792 | 12 665 | 8 005 (7 531 with all four passes) | 561 | 8.2 | 7 985 (2 h 13 min; 33 min at 240) | 52 (199 with all four passes) |
+
+The planner beats one box per kind by a third on the houses and by two thirds on a long bridge (its copies), and the
+naive plan 4 to 18 times; houses come to 4 to 9 blocks a command, a castle 9 to 19. The time is the rate's: under
+60 commands a build goes at once (about 0.15 s a command), so a house takes seconds and the mountain house 18
+minutes at the default rate. The plan time is the strategies' first passes and 1.5 s of tries after; on a grid of
+many small parts of many kinds (a map art) one pass takes most of a minute, so no further pass starts after
+`PLAN_MAX_MS` (20 s).
+
+On bds-build (BDS 1.26.65, flat, peaceful, the bot op'd), `bot/test/e2e/build-instant.test.ts`:
+
+| Case | Blocks | Commands (plan alternatives) | Time | Read back | `!undo` |
+|---|---|---|---|---|---|
+| preset large_house | 576 (and the door's upper half, which its lower half's command sets) | 70 (largest 79, air-first 70, rarest 70, per-kind 105; naive 576), planned in 1.5 s | 61.8 s at 60 a minute: 60 at once, the rest after the minute; the preview said about 62 s | 577 of 577 cells as planned (the door's upper half too) | 1 287 blocks back in 0.1 s, the area's checksum as before |
+| recorded design (site work, 68 dug) | 260 | 47 (largest 50, air-first 47, rarest 56, per-kind 71) | 38.4 s (the probe's commands shared the minute) | 261 of 261 | 936 blocks back in 0.1 s, as before |
+| DG3 bridge, 24 long, 7 copies | 126 | 19 with 3 `/clone` (per-kind 40) | 7.8 s | 126 of 126 | 450 blocks back in 0.1 s, as before |
+| a real `!design` castle ("a big beautiful castle", replayed: 25 x 11 x 25, 134 dug), at `buildInstantRate` 240 | 1 695 | 183 with 13 `/clone` (per-kind 303) | 28.3 s (the survival builder's estimate: about 30 min) | 1 696 of 1 696 | 8 250 blocks back in 40.7 s, as before |
+| the drawn castle (44 x 19 x 44), at 240 | 3 617 | 192 with 26 `/clone` (per-kind 301) | 29.7 s (the survival estimate: about 60 min) | 3 618 of 3 618 | 36 784 blocks back in 29.3 s, as before |
+
+An `!undo` right after a build at 240 a minute waits for room at the operator commands' 60: the runner waits until
+enough of the build's commands have left the minute (before Track B33 it waited for the oldest one only, 100 times,
+and then refused: `too many commands this minute`). At 60 a minute each castle would take about 3 minutes.
+
+The rate case: 120 `/setblock` of new blocks through the runner at `perMinute` 60, 120 and 240 after an empty minute
+each: at 60, 69.2 s (60 at once, then a wait); at 120 and 240, about 18 s (390 a minute: the 150 ms gap and the
+answer), every answer within 113 ms, all set, the connection spawned throughout.
+
 ## Tests
 
 - `bot/test/unit/skills/operator.test.ts`: the words, the parts (a partition of the box, each fits a command and a
@@ -133,6 +256,16 @@ the saves it knew stay in the world, and new saves reuse their names.
   parts; the refusals (a player, the bot, not loaded, not op'd, the server's own, past the reach: asked first, refused
   before any save, done from the middle); partly done; clone and structure;
   the end line before the deletes; the queue's rule; the panel's preview; one job at a time.
+- `bot/test/unit/skills/operator-instant.test.ts` (Track B33): the command texts and states, the classes, the plan
+  (exact by simulation on random builds for every strategy, a hollow box, a wall with a window, boxes within the
+  limit), the order rules (a torch after its wall, sand after its support, water last, a door's lower half alone, a
+  bed by its head, a lantern under a roof), the build's cells (left, kept, held, the design's own old blocks, not
+  loaded, the read-back) and the presets' commands against the naive and one-box-per-kind plans.
+- `bot/test/unit/chat/operator-commands.test.ts` "Track B33": the words, the roles and the queue's rule; the preview
+  with nothing sent, `yes`, the save, the end line read back as planned, `!undo`; a cell the server did not set named
+  in the end line; refusals before anything is sent.
+- `bot/test/e2e/build-instant.test.ts` (`BUILD_INSTANT=1`, bds-build): the probe above, the rate, the large house, the
+  recorded design with site work, a DG3 bridge with copies, each read back and undone; the builder in creative.
 - `roles.test.ts`, `panel-shell.test.ts`, `panel-server.test.ts`, `ux.test.ts`: the owner's rows, the page's preview,
   the route's roles, the help tiers.
 - `bot/test/e2e/operator.test.ts` on a core-style server (`BDS_E2E=1`, the core harness's `CORE_BDS_*`): fill (into

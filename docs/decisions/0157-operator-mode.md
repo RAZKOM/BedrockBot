@@ -109,6 +109,62 @@ was 6 chunks out: one question, refused 213 ms after the post with the middle to
 same fill 4 chunks out: asked nothing, done in 0.2 s, undone. The truth pack cannot read the far box either (its
 chunks are not running). The whole operator e2e 8 of 8 after it.
 
+## Addendum: instant builds
+
+Track B33, 2026-12-09.
+
+On an op'd world a design, a preset or a structure file can be built with the game's commands instead of by hand:
+`!build design|preset|file <name> ... instant`. It is an operator plan of a new kind (`build`), so everything above
+holds for it: the owner's only, the preview first with nothing sent before `!build yes` (or a trailing `yes`; the
+queue only with it), the same refusals (a player or the bot in the box, a running build's site, a box not loaded or
+past the command reach), the box saved for `!undo` before any change, one job with its end line.
+
+1. **The plan is the fewest commands the shape allows, found by a greedy and proved by simulation.** The build's final
+   grid (each cell its block with the states its command gives, or air for a dug cell, or fixed: a cell the build
+   leaves) becomes a list of `/fill` (with `hollow` where it fits), `/setblock` and `/clone`, planned backwards: the
+   last command first, a box of one block over cells that are that block or that a later command sets
+   (overpainting: a box of planks over a whole house, the inside air after it), at most 32 768 cells a box, never over
+   a fixed cell. A box equal to the cells one offset away is a `/clone` of cells built before it. A few strategies and
+   random restarts run for 1.5 s at most, and the plan with the fewest commands wins; every plan is simulated on the
+   grid first (every target as planned, no fixed cell touched, every box within the limit) and only one that passes
+   is used. An optimal cover is NP-hard; the greedy is measured instead (below). The naive plan (one `/setblock` a
+   cell) was the alternative: 5 to 26 times the commands on the shipped presets.
+2. **Order by what the game does, measured.** The plain blocks first, then what falls, then what hangs, then liquids,
+   each class from the state the ones before left: a torch set before its wall drops at once, sand over air falls (both
+   seen on BDS). A door is one `/setblock` of its lower half and a bed one of its head: the game sets the other half
+   with it and refuses a command for it after (`commands.setblock.failed`). A command that changes nothing
+   (`commands.setblock.noChange`, a `/fill` of count 0) is no failure.
+3. **`/setblock` joins the sendable commands** (`^/(fill|setblock|clone|structure|testforblock) `): an instant build's
+   single cells. Still never `/clear`, never anything of `!run`'s refusals.
+4. **Read back, not trusted.** `READ_BACK_MS` after the last command every planned cell is read from the world model
+   (name and the states given). The end line says `read back: every cell as planned`, or how many are not, the first
+   one, and what fixes them (the same command again, `instant` or by hand) beside `!undo`.
+5. **The rate is a setting, the default unchanged.** `buildInstantRate` (60 a minute, 10 to 240) is the runner's
+   window for these commands only; the other operator commands keep 60. On BDS 120 `/setblock` through the runner at
+   120 and 240 a minute went at about 390 a minute (the runner's 150 ms gap and the answer), every answer within
+   110 ms, the connection never dropped. A Realm was not measured, so the default stays the one every operator command
+   has used there without trouble.
+6. **One box limit.** An instant build's box is at most the limit of one operator change (262 144 blocks), saved whole
+   for `!undo`; a larger one is refused before it is planned, with the survival build named. A staircased map art
+   (65 792 blocks in a box 256 x 145 x 257) is over it. The planner stops starting first passes after 20 s: a flat
+   2 x 2 map art took 199 s for all four (52 s for one, 6 % more commands).
+7. **The minute is shared.** A command at the operator commands' 60 a minute after a burst at a higher rate waits until
+   enough of the burst has left the minute (the runner waited for the oldest send only, and refused after 100 waits).
+
+Measured (BDS 1.26.65 on the PC, `bot/test/e2e/build-instant.test.ts`, the bot op'd): the large house preset 576
+blocks in 70 commands (the per-kind plan 105, naive 576), 61.8 s at 60 a minute (60 at once, then a wait for the
+minute), read back 577 of 577 cells as planned, `!undo` gave the area back block for block; a design with site work and
+68 dug cells 260 blocks in 47 commands, 38.4 s, read back exact, undone; a DG3 bridge of 7 copies 126 blocks in 19
+commands with 3 `/clone`, 7.8 s, read back exact, undone; at 240 a minute a real `!design` castle 1 695 blocks in 183
+commands, 28.3 s, and a drawn castle 44 x 19 x 44 of 3 617 blocks in 192 commands, 29.7 s, each read back exact and
+undone (the survival builder's estimates: 30 and 60 minutes). The planner on every preset and test design:
+[../dev/operator.md](../dev/operator.md) "Instant builds".
+
+Open: a Realm run (the rate and the answers there); a build larger than the command reach is refused, not moved
+through; entities (item frames, armour stands, paintings) are not part of a build's grid; a castle that fills a
+design's site is not drawn by `!design` at its defaults (cut at 64 000 tokens and 600 s: [../dev/design.md](../dev/design.md)
+"How large a design gets").
+
 ## Open points
 
 - No Realm run and no real-player run; the timings are a local server's.

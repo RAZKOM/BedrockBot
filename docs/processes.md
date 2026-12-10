@@ -179,6 +179,12 @@ like this:
   work before it takes the body (the mend chore: a source of experience; with none it waits, the reason in `!mend
   status`), the mend chore waits while another chore is at work (not idle), and a home chore job another chore cut
   runs again first once the body is free, at home, with no user process.
+- In creative (the server's game mode for the bot: `start_game`, then `set_player_game_type` or its own
+  `update_player_game_type`), every automatic process but the walk home and a flight under way rests
+  (`ProcessManagerOptions.creative`, `CREATIVE_RUNS`, Track B33): no flee, defence, night shelter,
+  guard fight, mend or other chore takes the body, since nothing hurts, tires or wears a creative player; the commands
+  run as before, and back in survival the automatic processes go on by their own rules. The bot never changes its game
+  mode itself. The builder in creative: [build.md](build.md) "Creative mode".
 - The standing goals (`tasks/goals.ts`, `!goals`, the panel's Settings) list the chores with their settings and
   their last runs, taken from `onControl`. A chore that gives the body back to idle emits no control event, so the
   list also closes a run when the chore is no longer `active`.

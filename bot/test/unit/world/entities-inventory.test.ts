@@ -81,6 +81,12 @@ describe('EntityTracker via World', () => {
     expect(world.self.health).toBe(14);
     src.emit('set_player_game_type', { gamemode: 'creative' });
     expect(world.self.gameMode).toBe('creative');
+    // Track B33: another player's update_player_game_type is not ours; ours (start_game's entity_id) is
+    const own = BigInt(recordedLogin().startGame.entity_id as string | bigint);
+    src.emit('update_player_game_type', { gamemode: 'adventure', player_unique_id: own + 1n, tick: 0n });
+    expect(world.self.gameMode).toBe('creative');
+    src.emit('update_player_game_type', { gamemode: 'survival', player_unique_id: own, tick: 0n });
+    expect(world.self.gameMode).toBe('survival');
   });
 });
 

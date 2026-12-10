@@ -18,6 +18,8 @@ export interface NbtTag {
 }
 
 export interface StartGame {
+  /** The player's unique id (zigzag64). */
+  entity_id?: Long;
   runtime_entity_id: Long;
   player_gamemode?: string | number;
   world_gamemode?: string | number;
@@ -233,6 +235,12 @@ export interface UpdateAttributes {
 
 export interface SetPlayerGameType {
   gamemode: string | number;
+}
+
+/** A player's game mode changed (sent to every player; ours when `player_unique_id` is start_game's `entity_id`). */
+export interface UpdatePlayerGameType {
+  gamemode: string | number;
+  player_unique_id: Long;
 }
 
 export type WindowIdField = string | number;
