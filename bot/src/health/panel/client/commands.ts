@@ -50,29 +50,40 @@ export function setupCommands(page: Page, places: () => string[], items: () => [
   const env = ui.env;
   const replies = ui.need('replies');
 
+  /** POST one command; `sent`: it went to the panel (the state is asked again after it). */
+  const post = async (cmd: string): Promise<{ ok: boolean; text: string; sent?: boolean }> => {
+    if (!cmd) return { ok: false, text: '' };
+    if (!page.link.commands && !offlineOk(cmd)) {
+      const text = `not sent: ${page.link.title || 'the bot is not in the game'}. ${page.link.kind === 'down' ? 'The panel does not answer.' : '!status, !set, !help, !stop and !queue still work.'}`;
+      replies.textContent = `> ${cmd}\n${text}`;
+      return { ok: false, text };
+    }
+    replies.textContent = `> ${cmd}\n...`;
+    let out: { ok: boolean; text: string };
+    try {
+      const res = await env.fetch('/api/cmd', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ text: cmd }) });
+      const r = (await res.json().catch(() => ({ error: `the panel answered ${res.status}` }))) as CmdReply;
+      const ok = res.ok && r.ok !== false;
+      out = { ok, text: r.replies?.length ? r.replies.join('\n') : (r.error ?? (ok ? '(no reply yet; see the bot chat in Activity)' : 'failed')) };
+      replies.textContent = `> ${(r.command ?? '') || cmd}\n${out.text}`;
+    } catch (e) {
+      out = { ok: false, text: `error: ${why(e)}` };
+      replies.textContent = `> ${cmd}\n${out.text}`;
+    }
+    return { ...out, sent: true };
+  };
+  page.run = async (raw) => {
+    const { ok, text, sent } = await post(raw.trim());
+    if (sent) page.refreshSoon();
+    return { ok, text };
+  };
   page.send = async (raw, pop) => {
     const cmd = raw.trim();
     if (!cmd) return '';
-    if (!page.link.commands && !offlineOk(cmd)) {
-      const msg = `> ${cmd}\nnot sent: ${page.link.title || 'the bot is not in the game'}. ${page.link.kind === 'down' ? 'The panel does not answer.' : '!status, !set, !help, !stop and !queue still work.'}`;
-      replies.textContent = msg;
-      if (pop) page.toast(msg);
-      return msg;
-    }
-    replies.textContent = `> ${cmd}\n...`;
-    let out: string;
-    try {
-      const res = await env.fetch('/api/cmd', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ text: cmd }) });
-      const r = (await res.json()) as CmdReply;
-      out = r.replies?.length ? r.replies.join('\n') : (r.error ?? (r.ok ? '(no reply yet; see the bot chat in Activity)' : 'failed'));
-      replies.textContent = `> ${(r.command ?? '') || cmd}\n${out}`;
-    } catch (e) {
-      out = `error: ${why(e)}`;
-      replies.textContent = `> ${cmd}\n${out}`;
-    }
-    if (pop) page.toast(`${cmd}\n${out}`);
-    page.refreshSoon();
-    return out;
+    const { text, sent } = await post(cmd);
+    if (pop) page.toast(`${cmd}\n${text}`);
+    if (sent) page.refreshSoon();
+    return text;
   };
 
   // ---- the chips: fixed commands, each through the preview

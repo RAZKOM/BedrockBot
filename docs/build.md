@@ -119,6 +119,9 @@ Claude API"); without a key `!design` says how to set one.
 | `!design <words>` | for where you stand, its front facing you: `designing "a nice house" (about a minute or more; the design comes in a later line)`, then two short lines: `design oak_beam_cottage: an oak-framed cottage with a cobblestone base` and `9 wide, 8 tall, 9 deep: 255 blocks + 5 for the ground work; missing 24 glass (I can get them); this design cost $0.35 by Fable 5.2; details and materials in the panel (Designs); !build design oak_beam_cottage builds it` (the materials fact is `all materials at home`, `all materials carried`, or the biggest missing kind and how many more; the panel has the rest) |
 | `!design at <waypoint\|x y z> <words>` | the same round a waypoint or a cell (from Discord or the panel, where nobody stands at the place), its front facing your way when you stand near the bot, else south |
 | `!design change <name> <words>` | the next version of a design: `designing v2 of starter_house_porch: "add a chimney" (about a minute or more; it comes in a later line)`, then `design starter_house_porch v2 (from v1): 6 blocks added, 1 changed` and the size, materials and cost line (with `!design use starter_house_porch v1 goes back` when it fits) |
+| `!design turn <name> 90\|180\|270` | the next version turned clockwise (seen from above) about the middle of its footprint, on its own site, with no call: `design gothic_castle v3 (from v2): turned 180 clockwise about its middle` and the size, materials and `no call, no cost` line; a change whose words ask only for a turn (`rotate it 180`, `facing the opposite way`, `entrance to the north`) is done the same way and says `(the words asked only for a turn: done with no call)` ("Turning a design" below) |
+| `!design status` | the call running in one line: `design: designing v2 of gothic_castle ("Can we change the orientation of t...") for 3 min 12 s: round 1 by Opus 5.5, thinking (nothing comes until it writes); !design cancel stops it` (`writing its answer, about 4 300 tokens so far` once it writes), or `design: no call running; the last (5 min 2 s ago): ...` |
+| `!design cancel` | the call running is cut: `design: cancelling designing v2 of gothic_castle (...) (what it spent is still paid; the end line says how much)`, then `design: cancelled after 3 min 20 s; nothing saved; spent at least $0.31 by Opus 5.5 (the thinking of a cut call is paid too and not told)`; counted in the month's spend |
 | `!design from <preset> [at <waypoint\|x y z>] [<words>]` | a design of its own that starts from a preset, changed as the words say: `design starter_house_porch (from the preset starter_house): the 7 x 7 cobblestone starter house with a 2-deep covered porch on the front ...`; the preset itself never changes |
 | `!design bill <name>` | brief, for the chat: `bill for pagoda: missing 248 cobbled deepslate stairs (craft from 372 cobbled deepslate, which I would mine: about 6 min); and 19 kinds at home or carried; about 6 min to get it all (the table and swaps: the panel, Designs)`; the same numbers as `!build materials design <name>` |
 | `!design swap <name> <block> with <block> [only structure\|site]` | the next version with one kind (or a material and its shapes) swapped, no call and no cost: `design pagoda v2 (from v1): swapped 248 cobbled deepslate stairs for stone brick stairs` |
@@ -137,7 +140,7 @@ Say what you want in plain words: "a nice house", "a small stone tower", "an und
 the ground are read and the house is dug out, with a stairway in), "a bridge across this gap". With "only what you
 carry" (or "using only the block types in your inventory") the design uses only the blocks the bot carries, each at
 most the count it has; otherwise it may use what the home chests hold and what the bot can mine, chop, craft and smelt
-itself. `!design list`, `cost`, `presets`, `versions` and `bill` a member may read; `!build design` and `!build preset` a member
+itself. `!design list`, `cost`, `presets`, `status`, `versions` and `bill` a member may read; `!build design` and `!build preset` a member
 may build. A design build the owner started that is refused or stops says so in one line the player sees (the detail
 is in the panel's build card and `!build more`). The panel's Designs screen shows the same designs and presets in 3D and does the same commands
 ([panel.md](panel.md) "Designs").
@@ -212,6 +215,29 @@ design.
 Versions are files too: `build/designs/<name>.json` is the current version, `build/designs/versions/<name>/` holds
 every version (`v1.json`, `v2.json` ...) and the sites they were checked against; the builder's file list never shows
 that folder.
+
+A call takes from seconds to ten minutes (a castle's first round thought for 586 s). While it runs, `!design status`
+and the panel's Designs screen say what it is, the model and the round, how long so far and what the call does: it
+thinks first (nothing comes back while it thinks), then writes its answer, counted in tokens as it comes. A second
+`!design` while one runs says which one runs and for how long. `!design cancel` cuts it; what it spent is still paid,
+counted in the month's spend and said in its end line (at least: the API does not tell how much a cut call thought).
+
+### Turning a design
+
+`!design turn <name> 90|180|270` makes the next version turned clockwise (seen from above) about the middle of its
+footprint, on the site it was drawn on, with no call and no cost. The structure turns with its block states (a stair's
+facing, the side a door or a chest faces, a log's axis); its site work turns with it: one level of the ground and the footings
+under the walls are made again where they now lie (the ground is read again from the kept site), and a box of site work
+(a cut, a fill, a path, steps) is turned where the ground under it lies at the same height once turned. Site work
+fitted to the slope where it stands (a box on a step, a terrace of levels at different heights) cannot be turned without
+the model: the reply says so and names the change call (`!design change <name> turn it 180 and fit the ground work
+again`, a paid call). The turned version is checked like any version; a turn that fails a check saves nothing.
+
+A `!design change` whose words ask only for a turn is done as one, with no call: `rotate it 180`, `turn it around`,
+`facing the opposite way`, `a quarter turn left`, `the entrance should be 180 degrees rotated`, and a side for the
+entrance or the front (`entrance to the north`: the side of the footprint nearest one of its doors, or the side that
+faced you when it was asked, turned to that side). Words that ask anything more (`rotate it and add a tower`, `rotate
+the tower`) go to the call. A bridge does not turn (its ends are fixed: draw another).
 
 ### The bill and swapping block kinds
 

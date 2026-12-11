@@ -536,8 +536,8 @@ describe('the Designs screen (fake DOM)', () => {
     await flush();
     expect(h.posted.at(-1)).toBe('!design from starter_house at home with a stone floor');
     // a call in flight: its line
-    h.streams.at(-1)!.emit('designs', { d: [['s', ['busy'], { kind: 'change', name: 'big', words: 'add a chimney', secs: 40, round: 0 }]] }, 'd.2');
-    expect(h.els.get('dg-busy')!.textContent).toBe('Designing a new version of big: "add a chimney" ... 40 s');
+    h.streams.at(-1)!.emit('designs', { d: [['s', ['busy'], { kind: 'change', name: 'big', words: 'add a chimney', secs: 40, round: 0, model: 'Opus 5.5', phase: 'thinking', tokens: 0 }]] }, 'd.2');
+    expect([h.els.get('dg-rtitle')!.textContent, h.els.get('dg-rwords')!.textContent, h.els.get('dg-rfacts')!.textContent]).toEqual(['Designing a new version of big', '"add a chimney"', 'Opus 5.5, round 1, 40 s; thinking (nothing comes until it writes)']);
     expect(h.els.get('dg-busy')!.hidden).toBe(false);
     // it ends while the design is on screen: the new version opens, with what changed marked
     const big = h.els.get('dg-list')!.children.find((b) => deep(b).includes('big'))!;
@@ -563,6 +563,132 @@ describe('the Designs screen (fake DOM)', () => {
     expect(h.els.get('dg-rev')!.textContent).toBe('v3');
     expect(h.els.get('dg-build')!.disabled).toBe(true);
     expect(h.els.get('dg-buildnote')!.textContent).toBe('The build is of the current version (v2): make this one current first.');
+    live.stop();
+    hub.close();
+  });
+});
+
+// Track DG7 (decision 0170 addendum 6): the change box sends once and says how it went on the screen; the words wait while
+// a view loads and stay until the bot took them (the owner's first change from the panel was lost: the box cleared
+// itself before the send, and a refusal, such as the server's 400 for a command over its 256 characters, said only a
+// 5-second toast); the call's card with Cancel; the Turn row.
+describe('Track DG7: the change box, the call\'s card, Turn (fake DOM)', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'panel-designs-dg7-'));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  /** A refusal of the panel's server (POST /api/cmd answers 400 for a command over 256 characters). */
+  const refused = (status: number, s: unknown) => () => Promise.resolve({ status, ok: false, text: () => Promise.resolve(JSON.stringify(s)), json: () => Promise.resolve(s) });
+
+  async function opened() {
+    const dir = join(tmp, `p${Math.random().toString(36).slice(2)}`, 'build', 'designs');
+    presetDesign(dir, 'big', 'large_house', 1);
+    presetDesign(dir, 'hut', 'starter_house', 1);
+    const c = new DesignCommand(host(dir));
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => c });
+    const views = new Map<string, DesignView>();
+    for (const n of ['big', 'hut']) views.set(n, JSON.parse((await call(live, `${DESIGN_VIEW_PATH}?name=${n}`)).body) as DesignView);
+    const h = runPage(renderPanelPage(fullState()), { stream: true, desktop: true });
+    h.tap('dt-designs');
+    h.streams.at(-1)!.emit('designs', { snap: live.summary() }, 'd.1');
+    h.route = (url) => (url.startsWith(`${DESIGN_VIEW_PATH}?name=big`) ? answer(views.get('big')) : undefined);
+    h.els.get('dg-list')!.children.find((b) => deep(b).includes('big'))!.fire('click');
+    await flush();
+    await flush();
+    expect(h.els.get('dg-name')!.textContent).toBe('big');
+    return { h, live, hub, views };
+  }
+
+  it('words too long for the panel\'s command are not sent and stay; a refusal shows on the screen and the words stay', async () => {
+    const { h, live, hub } = await opened();
+    const words = h.els.get('dg-words')!;
+    const msg = h.els.get('dg-chmsg')!;
+    // the box takes what fits: 256 less `!design change big `
+    expect(words.maxLength).toBe(256 - '!design change big '.length);
+    const long = `Can we change the orientation of the castle so its facing the opposite way? ${'And please keep the towers as they are. '.repeat(5)}`.trim();
+    words.value = long;
+    const posts = h.posted.length;
+    h.els.get('dg-change')!.fire('submit');
+    await flush();
+    expect(h.posted.length).toBe(posts);
+    expect(words.value).toBe(long);
+    expect(msg.hidden).toBe(false);
+    expect(msg.textContent).toBe(`Too long by ${`!design change big ${long}`.length - 256} characters: say it in fewer words.`);
+    // the server refuses (here: its 400): said on the screen, the words kept
+    words.value = 'add a chimney';
+    h.fetchQueue.push(refused(400, { ok: false, error: 'command longer than 256 characters' }));
+    h.els.get('dg-change')!.fire('submit');
+    await flush();
+    expect(h.posted.at(-1)).toBe('!design change big add a chimney');
+    expect([msg.textContent, words.value]).toEqual(['Not done: command longer than 256 characters', 'add a chimney']);
+    // the bot refuses (the month's budget): said on the screen, the words kept
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ["design: this month's designs cost $40.10 of the $40.00 budget (design.monthlyUsd): no more this month"] }));
+    h.els.get('dg-change')!.fire('submit');
+    await flush();
+    expect(msg.textContent).toBe("Not done: this month's designs cost $40.10 of the $40.00 budget (design.monthlyUsd): no more this month");
+    expect(words.value).toBe('add a chimney');
+    expect(msg.classList.contains('bad')).toBe(true);
+    live.stop();
+    hub.close();
+  });
+
+  it('sent once, with a visible state: the box waits, then says it was sent and clears; nothing goes while another view loads', async () => {
+    const { h, live, hub, views } = await opened();
+    const words = h.els.get('dg-words')!;
+    const msg = h.els.get('dg-chmsg')!;
+    words.value = 'add a chimney';
+    let answerNow: () => void = () => undefined;
+    h.fetchQueue.push(() => new Promise((r) => (answerNow = () => r({ status: 200, ok: true, json: () => Promise.resolve({ ok: true, command: '', replies: ['designing v2 of big: "add a chimney" (about a minute or more; it comes in a later line)'] }) }))));
+    h.els.get('dg-change')!.fire('submit');
+    h.els.get('dg-change')!.fire('submit'); // (a second Enter while it goes: not sent again)
+    await flush();
+    expect(h.posted.filter((p) => p.startsWith('!design change')).length).toBe(1);
+    expect([msg.textContent, words.disabled, h.els.get('dg-chgo')!.disabled]).toEqual(['Sending ...', true, true]);
+    answerNow();
+    await flush();
+    await flush();
+    expect([msg.textContent, words.value, words.disabled]).toEqual(['Sent: designing v2 of big: "add a chimney". The card at the top follows it.', '', false]);
+    // another design picked: until its view comes, the box does not send (to the one still on screen or to any)
+    let viewNow: () => void = () => undefined;
+    h.route = (url) => (url.startsWith(`${DESIGN_VIEW_PATH}?name=hut`) ? () => new Promise((r) => (viewNow = () => r({ status: 200, ok: true, json: () => Promise.resolve(views.get('hut')) }))) : undefined);
+    h.els.get('dg-list')!.children.find((b) => deep(b).includes('hut'))!.fire('click');
+    await flush();
+    words.value = 'add a porch';
+    const posts = h.posted.length;
+    h.els.get('dg-change')!.fire('submit');
+    await flush();
+    expect(h.posted.length).toBe(posts);
+    expect([msg.textContent, words.value]).toEqual(['Wait: the design is still loading.', 'add a porch']);
+    viewNow();
+    await flush();
+    await flush();
+    expect(h.els.get('dg-name')!.textContent).toBe('hut');
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ['designing v2 of hut: "add a porch" (about a minute or more; it comes in a later line)'] }));
+    h.els.get('dg-change')!.fire('submit');
+    await flush();
+    expect(h.posted.at(-1)).toBe('!design change hut add a porch');
+    live.stop();
+    hub.close();
+  });
+
+  it("the call's card: the model, the round, the time, the tokens; Cancel sends `!design cancel` once; Turn sends `!design turn`", async () => {
+    const { h, live, hub } = await opened();
+    h.streams.at(-1)!.emit('designs', { d: [['s', ['busy'], { kind: 'change', name: 'big', words: 'add a chimney', secs: 250, round: 1, model: 'Sonnet 5.5', phase: 'writing', tokens: 1234 }]] }, 'd.2');
+    expect(h.els.get('dg-busy')!.hidden).toBe(false);
+    expect(h.els.get('dg-rfacts')!.textContent).toBe('Sonnet 5.5, repair round 1, 4 min; writing: about 1 234 tokens so far');
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ['design: cancelling designing v2 of big ("add a chimney") (what it spent is still paid; the end line says how much)'] }));
+    h.tap('dg-rcancel');
+    h.tap('dg-rcancel');
+    await flush();
+    expect(h.posted.filter((p) => p === '!design cancel').length).toBe(1);
+    expect([h.els.get('dg-rcancel')!.textContent, h.els.get('dg-rcancel')!.disabled]).toEqual(['Cancelling ...', true]);
+    h.streams.at(-1)!.emit('designs', { d: [['s', ['busy'], null]] }, 'd.3');
+    expect(h.els.get('dg-busy')!.hidden).toBe(true);
+    // Turn: no call; the new version's line under the box
+    h.fetchQueue.push(answer({ ok: true, command: '', replies: ['design big v2 (from v1): turned 180 clockwise about its middle', '13 wide ...; no call, no cost'] }));
+    h.tap('dg-turn180');
+    await flush();
+    expect(h.posted.at(-1)).toBe('!design turn big 180');
+    expect(h.els.get('dg-chmsg')!.textContent).toBe('design big v2 (from v1): turned 180 clockwise about its middle\n13 wide ...; no call, no cost');
     live.stop();
     hub.close();
   });

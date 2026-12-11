@@ -18,6 +18,7 @@ import type { HealthRoute } from '../map/routes.ts';
 import { principalOf, RateLimiter, type PanelPrincipal } from './auth.ts';
 import { renderPanelPage } from './page.ts';
 import { liteState, type PanelState } from './state.ts';
+import { COMMAND_MAX } from './shared.ts';
 
 export interface CommandResult {
   ok: boolean;
@@ -49,7 +50,7 @@ export interface PanelRouteDeps {
 }
 
 /** Longest command line accepted (game chat is 512). */
-export const MAX_COMMAND_LENGTH = 256;
+export const MAX_COMMAND_LENGTH = COMMAND_MAX;
 const MAX_BODY = 4096;
 /** `/icons/iron_sword.png`: an item name is lower-case words and digits (the namespace is left off). */
 const ICON_PATH = /^\/icons\/([a-z0-9_]{1,64})\.png$/;

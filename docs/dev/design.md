@@ -58,6 +58,17 @@ temperature, `top_p`, `top_k`, thinking budget or assistant prefill: every model
 The call runs beside the bot's work: no process holds the body, so the bot keeps playing while the model thinks (a
 design takes about a minute; a repair round as long again).
 
+- **Progress** (Track DG7): `StreamState` keeps the call's phase (`waiting` for the first event, `thinking` from
+  `message_start` and in a thinking block, `writing` in a text block) and the answer's characters; `callDesign` hands
+  them to `onProgress` after each chunk. Thinking streams nothing (its blocks come empty), so the count is of the
+  answer: about `chars / ANSWER_CHARS_PER_TOKEN` (1.4, measured on the recorded repair rounds, which think little:
+  1.31 to 1.73 characters a billed output token). `DesignCommand` keeps them on `busy` with the round's model
+  (`onRound(round, model)`); the panel's topic samples them every 2 s, `!design status` says them.
+- **Cancel** (Track DG7): `!design cancel` aborts the job's `AbortController`; `callDesign` joins its signal to the
+  timeout's (`AbortSignal.any`) and throws a `DesignApiError` marked `cancelled` with the least the call cost: the input
+  `message_start` reported and the answer's tokens as streamed (a cut call's thinking is billed and never reported).
+  The designer stops before another round; the cost goes to the month's spend and the end line says it.
+
 ## The prompt
 
 Three blocks, in this order:
@@ -284,8 +295,18 @@ Decision 0170's addendum. `versions.ts`; `!design change|from|versions|use` in `
   design's done line (`build design <name>: done, its 197 blocks there already, 1 wooden_door in other states (left)`:
   a door the bot walked through stays open, the builder never closes one) instead of a file build that would say
   `nothing to do`.
+- **A turn** (Track DG7, `turn.ts`): `turnAnswer` sets the answer's `rotation` on by the turn and moves its `origin`
+  so the placed footprint keeps its middle (the min corner `at0 + floor((size0 - size1) / 2)`); every box and area of
+  the site work goes through the same turn about the old footprint's frame (`placeStructure`'s mapping, any integer
+  cell), so a cell beside the structure stays beside the same wall. `level` and `footing` read the ground when placed;
+  a `dig`, `fill` or `set` box, and the levels when they lie at more than one height, are kept only when every column
+  they cover has the same ground height (`SiteSlice.ground`) at the turned column. `turnAsked(words)` reads a change's
+  words clause by clause: a clause with a turn word and an amount (90, 180, 270, `opposite`, `around`, `left`, a side)
+  is a turn, a clause with neither nor any word of a part, a block, a size or a material is passed over, anything else
+  sends the words to the call; `frontOf` finds the entrance (the footprint side nearest a door, else the side that
+  faced the owner) for a side named.
 - **The state the panel shows.** `DesignCommand.busyNow()` (the call in flight: its kind, name, words, start and
-  round; `designer.ts` `onRound` moves the round), `lastNow()` (how the last call ended: its first lines and cost),
+  round; `designer.ts` `onRound` moves the round; Track DG7: the round's model, the phase and the answer's tokens), `lastNow()` (how the last call ended: its first lines and cost),
   `rev` and `onChange(fn)`, fired on a start, a round, an end, a save, a `use` and a `forget`.
 
 ## The 3D view

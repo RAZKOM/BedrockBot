@@ -196,7 +196,7 @@ function designsHtml(): string {
   const sw = (id: string, label: string, wrap = ''): string => `<label${wrap ? ` id="${wrap}"` : ''}><input type="checkbox" id="${id}" checked> ${label}</label>`;
   return `<section class="panel" id="p-designs" aria-label="designs">
   <div class="p-head"><h2>Designs</h2><span id="dg-month" class="muted small"></span></div>
-  <div id="dg-busy" class="note dg-busy" role="status" hidden></div>
+  <div id="dg-busy" class="dg-card" role="status" hidden><div class="row"><b id="dg-rtitle" class="grow"></b>${btn('dg-rcancel', 'Cancel', 'cut the call (!design cancel): what it spent is still paid', 'btn small')}</div><div id="dg-rwords" class="small"></div><div id="dg-rfacts" class="muted small"></div></div>
   <div id="dg-last" class="note small" hidden></div>
   <div id="dg-view" class="dg-view" hidden>
     <div class="row"><b id="dg-name"></b><span id="dg-rev" class="muted small"></span><span class="sp"></span>${btn('dg-close', 'Close', 'close the 3D view', 'btn small quiet')}</div>
@@ -207,7 +207,9 @@ function designsHtml(): string {
     <p id="dg-facts" class="small muted"></p>
     <div class="dg-bom"><div class="row small"><b>Materials</b><span id="dg-bill" class="muted grow"></span><button type="button" id="dg-swapall" class="btn small" data-need="owner" hidden>Use stored kinds</button></div><div id="dg-bomt" class="dg-bomt" role="table" aria-label="the materials: need, carried, at home, missing, how it is got"></div></div>
     <div id="dg-versions" class="dg-versions" hidden></div>
-    <form id="dg-change" class="row" data-need="owner" autocomplete="off"><input id="dg-words" class="grow" maxlength="400" placeholder="change it: add a chimney, remove the porch" aria-label="what to change"><button type="submit" class="btn primary">Change</button></form>
+    <form id="dg-change" class="row" data-need="owner" autocomplete="off"><input id="dg-words" class="grow" maxlength="200" placeholder="change it: add a chimney, remove the porch" aria-label="what to change"><button type="submit" id="dg-chgo" class="btn primary">Change</button></form>
+    <div id="dg-turnrow" class="row small" data-need="owner"><span class="muted">Turn it (no call, no cost):</span><button type="button" id="dg-turn90" class="btn small">90° right</button><button type="button" id="dg-turn180" class="btn small">180°</button><button type="button" id="dg-turn270" class="btn small">90° left</button></div>
+    <p id="dg-chmsg" class="small dg-chmsg" role="status" hidden></p>
     <div id="dg-buildrow" class="row" data-need="owner">${btn('dg-build', 'Build...', 'build the current version (!build design)', 'btn')}<span id="dg-buildnote" class="muted small"></span></div>
     <form id="dg-copy" class="row" data-need="owner" autocomplete="off" hidden><input id="dg-cwords" class="grow" maxlength="400" placeholder="copy it to change: two floors, a stone base" aria-label="what to change in the copy"><input id="dg-at" maxlength="40" placeholder="where: a waypoint or x y z" aria-label="where it goes (empty: where you stand in the game)"><button type="submit" class="btn primary">Copy</button></form>
   </div>
@@ -402,7 +404,7 @@ body.is-stale .dock,body.is-stale .now-job{opacity:.6}
 .dg-stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .dg-msg{position:absolute;inset:auto 8px 8px 8px;color:var(--ink2);font-size:13px}
 .dg-tools label{display:inline-flex;gap:4px;align-items:center}.dg-cut input{width:120px}
-.dg-diff{color:var(--ink2)}.dg-busy{color:var(--accent)}
+.dg-diff{color:var(--ink2)}.dg-card{border:1px solid var(--accent);border-radius:8px;padding:8px 10px;margin:0 0 8px}.dg-card #dg-rtitle{color:var(--accent)}.dg-chmsg.bad{color:var(--bad)}
 .dg-list{display:flex;flex-direction:column;gap:4px}
 .dg-item{display:grid;gap:2px;text-align:left;width:100%;background:none;border:1px solid var(--line);border-radius:4px;padding:6px 9px}
 .dg-item.on{border-color:var(--accent);background:var(--accent-soft)}

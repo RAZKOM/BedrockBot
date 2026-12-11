@@ -39,8 +39,10 @@ export interface DesignerDeps {
   spent: (usd: number, model: string) => void;
   /** Before each repair round: false stops it (the month's budget ran out). */
   mayCall?: () => boolean;
-  /** Before each call: its round (0 the first; decision 0170 addendum: the panel's progress line). */
-  onRound?: (round: number) => void;
+  /** Before each call: its round (0 the first; decision 0170 addendum: the panel's progress line) and the model asked. */
+  onRound?: (round: number, model: string) => void;
+  /** Track DG7: true once the owner cancelled (`!design cancel`): no further round is asked. */
+  cancelled?: () => boolean;
   /** How large the answer may be (decision 0170 addendum 2: a bridge's strip is longer than a site). */
   limits?: DesignLimits;
   /** The first round's model (the job's). */
@@ -69,7 +71,7 @@ export type DesignOutcome =
   | ({ kind: 'failed'; errors: string[]; fallback?: string; why?: string } & Spent)
   | ({ kind: 'refused'; category: string | null; fallback?: string } & Spent)
   | ({ kind: 'cut'; maxTokens: number } & Spent)
-  | ({ kind: 'error'; message: string } & Spent);
+  | ({ kind: 'error'; message: string; cancelled?: boolean } & Spent);
 
 /** Ask for a design: `materials` is the cached user block, `request` the site and the words. */
 export async function runDesigner(materials: string, request: string, d: DesignerDeps): Promise<DesignOutcome> {
@@ -83,10 +85,11 @@ export async function runDesigner(materials: string, request: string, d: Designe
   let errors: string[] = [];
   const spent = (): Spent => ({ usd, estimated, calls: models.length, model, models: [...models] });
   for (let round = 0; round <= REPAIR_ROUNDS; round++) {
+    if (d.cancelled?.()) return { kind: 'error', message: 'cancelled', cancelled: true, ...spent() };
     if (round > 0 && d.mayCall && !d.mayCall()) return { kind: 'failed', errors, ...spent(), ...(fallback ? { fallback } : {}), why: "the month's design budget ran out before a repair round" };
     const asked = round > 0 ? (d.repairModel ?? d.model) : d.model;
     let c: DesignCall;
-    d.onRound?.(round);
+    d.onRound?.(round, asked);
     try {
       models.push(asked);
       c = await d.call({ model: asked, effort: d.effort, maxTokens: d.maxTokens, timeoutMs: d.timeoutMs, system: d.system, messages });
@@ -94,7 +97,7 @@ export async function runDesigner(materials: string, request: string, d: Designe
       const cost = e instanceof DesignApiError ? e.usd : 0;
       usd += cost;
       if (cost > 0) d.spent(cost, asked);
-      return { kind: 'error', message: e instanceof Error ? e.message : String(e), ...spent(), model: asked };
+      return { kind: 'error', message: e instanceof Error ? e.message : String(e), ...(e instanceof DesignApiError && e.cancelled ? { cancelled: true } : {}), ...spent(), model: asked };
     }
     usd += c.usd;
     estimated ||= c.estimated;

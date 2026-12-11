@@ -371,9 +371,11 @@ ship with the bot, and the one picked in 3D. Members may look; the actions are a
 
 - **The lists.** Saved designs, newest first (40 at most), each with its name and version, what it is, its size, its
   blocks and dug cells, its most-used items, what its versions cost and when it was made; then the presets with their
-  size and items. Over them: this month's spend against `design.monthlyUsd`, the call in flight (`Designing a new
-  version of starter house porch: "add a chimney" ... 40 s`, counted every second, with its repair round) and how the
-  last call ended. The `designs` topic keeps them current while the screen shows; without the stream the screen asks
+  size and items. Over them: this month's spend against `design.monthlyUsd`, the call in flight as a card (Track
+  DG7: `Designing a new version of gothic castle`, the words asked, `Opus 5.5, round 1, 3 min; thinking (nothing comes
+  until it writes)` or `writing: about 4 300 tokens so far`, the time counted every second, and an owner's **Cancel**,
+  which sends `!design cancel`: what the call spent is still paid, and its end line says it) and how the last call
+  ended. The `designs` topic keeps them current while the screen shows; without the stream the screen asks
   `GET /api/designs` every 5 s while it shows.
 - **The view.** A tap opens the design (its current version) or the preset in the 3D view: drag to turn, a wheel or a
   pinch to zoom, a right drag or two fingers to move. Under it: the layer slider (the layers from the bottom up to it:
@@ -402,7 +404,14 @@ ship with the bot, and the one picked in 3D. Members may look; the actions are a
   (an owner's) sends `!design use <name> v<n>`.
 - **Change it** (an owner's): `change it: add a chimney, remove the porch` sends `!design change <name> <words>`. The
   call runs in the bot; the screen shows its progress and opens the new version with what changed marked when it
-  ends. A preset has **Copy** instead: the words and an optional place (a waypoint or x y z) send `!design from <preset>
+  ends. Track DG7: the box takes as many characters as the panel's command does (256 with `!design change <name> `);
+  it sends once (the box and its button wait while it goes) and the line under it says how it went: `Sent: designing
+  v2 of ... The card at the top follows it.`, the new version's line for a change done as a turn, or `Not done:` and
+  why (too long, not an owner, the month's budget, no such design); the words stay until the bot took them, and while
+  another design's view loads the box waits (`Wait: the design is still loading.`).
+- **Turn it** (an owner's, Track DG7): 90° right, 180° and 90° left send `!design turn <name> <90|180|270>`: the next
+  version turned about the middle of its footprint, with no call and no cost ([build.md](build.md) "Turning a design");
+  the line under the change box says it, or why it was not turned. A preset has **Copy** instead: the words and an optional place (a waypoint or x y z) send `!design from <preset>
   [at <place>] [<words>]`.
 - **Build...** (an owner's) opens the preview with what the build does, where and the bill; Run now or Add to queue
   sends `!build design <name>`, which builds the current version (a version that is not current says to make it

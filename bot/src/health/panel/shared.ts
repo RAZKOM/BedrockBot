@@ -103,6 +103,11 @@ export const DESIGN_TEX_KEY = 'bbpanel-dgtex';
 /** The page polls /api/designs this often while the Designs screen shows and the stream does not deliver. */
 export const DESIGNS_POLL_MS = 5000;
 /**
+ * Track DG7: the longest command POST /api/cmd takes (characters, the `!` and the arguments; routes.ts refuses a longer
+ * one with a 400). The Designs screen's word boxes are cut to it, less their command's own words.
+ */
+export const COMMAND_MAX = 256;
+/**
  * The panel's one outside library (health/panel/vendor.ts): three.js from the installed package, under VENDOR_PREFIX;
  * the page imports THREE_URL only when Designs opens (client/boot.ts). THREE_VERSION is the package's (a guard test).
  */

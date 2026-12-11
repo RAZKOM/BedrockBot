@@ -76,8 +76,8 @@ function ownersOnly(w: string, a: readonly string[]): boolean {
       return f === 'devices' || f === 'revoke';
     case 'mending':
       return f === 'slot';
-    case 'design': // decision 0170
-      return !((a.length === 1 && ['list', 'cost', 'presets'].includes(f.toLowerCase())) || (a.length === 2 && f.toLowerCase() === 'versions'));
+    case 'design': // decision 0170 (Track DG7: `status`, read only)
+      return !((a.length === 1 && ['list', 'cost', 'presets', 'status'].includes(f.toLowerCase())) || (a.length === 2 && ['versions', 'bill'].includes(f.toLowerCase())));
     default:
       return false;
   }

@@ -446,7 +446,7 @@ describe('the rounds: a failed check goes back to the model, at most twice', () 
     // (a fallback's served-by model is the call's model)
     const fb = await runDesigner('M', 'S', deps(by((r) => ({ ...reply(HUT), model: r.model, fallback: 'claude-opus-4-8' }))).d);
     expect(fb.models).toEqual(['claude-opus-4-8']);
-    expect(JOB_OF).toEqual({ new: 'draw', from: 'fit', bridge: 'bridge', change: 'change', swap: 'change' }); // (Track DG6: a swap makes no call)
+    expect(JOB_OF).toEqual({ new: 'draw', from: 'fit', bridge: 'bridge', change: 'change', swap: 'change', turn: 'change' }); // (Track DG6: a swap makes no call; Track DG7: nor a turn)
   });
 
   it(`never kept after ${REPAIR_ROUNDS} repairs: the errors said`, async () => {
@@ -622,7 +622,7 @@ describe('!design (the command, a fake host and fetch)', () => {
     const first = c.run({ sender: owner, args: ['a', 'hut'], reply: (m) => lines.push(m) });
     await c.run({ sender: owner, args: ['a', 'shed'], reply: (m) => lines.push(m) });
     await first;
-    expect(lines[1]).toMatch(/^design: one at a time \(designing "a hut" for \d+ s\)$/);
+    expect(lines[1]).toMatch(/^design: one at a time: designing \("a hut"\) for \d+ s \(!design status; !design cancel stops it\)$/);
   });
 
   it('decision 0170 addendum 3: the job\'s model is asked and named in the reply; `!design cost` splits the month by model', async () => {

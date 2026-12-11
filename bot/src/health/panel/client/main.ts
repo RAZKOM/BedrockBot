@@ -62,6 +62,7 @@ export function start(env: Env): Started {
     last,
     link: linkView(last.link, Date.now(), null),
     send: unset,
+    run: unset,
     toast: unset,
     preview: unset,
     openMenu: unset,

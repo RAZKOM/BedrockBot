@@ -70,9 +70,11 @@ export const PANEL_BUDGETS = {
    * `buildInstantRate` row (Track B33) took it to 205 170: raised to 205 500.
    * Track DG6's materials table on the Designs screen (its box, the "Use stored kinds" button, the table's and the
    * swap's styles and the phone's folded columns), with that row, took it to 206 319: raised to 206 500. Decision 0171's
-   * `buildRise` row (Track B35), with both, took it to 206 995: raised to 207 500.
+   * `buildRise` row (Track B35), with both, took it to 206 995: raised to 207 500. Track DG7's call card (its title,
+   * words, facts and Cancel), the Turn row and the change box's state line on the Designs screen took it to 207 970:
+   * raised to 208 500.
    */
-  html: 207_500,
+  html: 208_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -114,9 +116,11 @@ export const PANEL_BUDGETS = {
    * the swaps), its hooks in client/designs.ts (16 878), the mark in scene.ts (8 969) and viewer.ts (11 892) and the
    * bill types in shared.ts (12 354) took it to 345 557 (40 modules, 115 338 gzip): raised to 346 000. Decision 0170
    * addendum 5's packed views (unpackView and the six-sides test in scene.ts, the alphabet in shared.ts) took it to
-   * 349 648 (40 modules, 116 717 gzip; scene.ts 12 611): raised to 350 000.
+   * 349 648 (40 modules, 116 717 gzip; scene.ts 12 611): raised to 350 000. Track DG7's call card and the change
+   * box's sent state (client/designrun.ts, 4 510, a module of its own), the Turn row in client/designs.ts (17 574) and
+   * page.run in client/commands.ts (7 168) took it to 355 722 (41 modules, 118 997 gzip): raised to 356 500.
    */
-  modules: 350_000,
+  modules: 356_500,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
