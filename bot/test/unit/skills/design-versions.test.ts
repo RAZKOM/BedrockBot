@@ -19,6 +19,7 @@ import { designPath, forgetDesign, loadDesign, monthSpend, saveDesign, spendFile
 import { answerOf, cellBoxes, designCells, designDiff, diffText, keepFirst, listVersions, loadSite, loadVersion, needOf, nextRev, revOf, saveSite, saveVersion, undoCells, undoDigs, useVersion, versionsDir, withoutDesign } from '../../../src/skills/build/design/versions.ts';
 import { blockSchema } from '../../../src/skills/build/formats/java.ts';
 import { viewCardinal } from '../../../src/skills/build/states.ts';
+import type { Bill } from '../../../src/skills/build/bill.ts';
 import { canGetOf, flatHouse, gapBridge, stoneHouse, type Scene } from './design-scenes.ts';
 import { BuildController, type BuildHost } from '../../../src/chat/commands-build.ts';
 import { FlatWorld, FLOOR_Y } from './build-fakes.ts';
@@ -520,6 +521,21 @@ describe('!design change, from, versions and use (the command, recorded answers)
     expect((await run(c, ['use', 'cobble_hut', 'v1']))[0]).toMatch(/^design cobble_hut: v1 is the current version now/);
     // the brief bill: the missing kinds first, then how many at home or carried
     expect(await run(c, ['bill', 'cobble_hut'])).toEqual([expect.stringMatching(/^bill for cobble_hut: missing 5 glass panes \(.*\), .*; and \d+ kinds at home or carried/) as string]);
+  });
+
+  it('Track RF13 (W5): `!design swap` to a kind the bot cannot get is a design all the same, said once; the bill still names it', async () => {
+    const sent: Sent[] = [];
+    // the builder's bill: oak leaves no recipe makes and !get does not get (before: the swap was refused until carried)
+    const bill = (m: Record<string, number>): Bill | undefined =>
+      m.oak_leaves ? { items: [], bring: [], unbox: [], crafts: [], smelts: [], furnace: false, fuel: [], get: [], cannot: [{ item: 'oak_leaves', n: m.oak_leaves, why: 'the home chests are out of it; no recipe and !get does not know it' }], ok: false } : undefined;
+    const h = host([answerSse(HUT)], sent, { bill });
+    const c = new DesignCommand(h);
+    await run(c, ['a', 'small', 'hut']);
+    const lines = await run(c, ['swap', 'cobble_hut', 'cobblestone', 'with', 'oak_leaves']);
+    expect(lines[0]).toBe('design cobble_hut v2 (from v1): swapped 41 cobblestone for oak leaves (a survival build needs 41 oak leaves given: I cannot get them)');
+    expect(lines.filter((l) => l.includes('given'))).toHaveLength(1);
+    expect(loadDesign(h.dir!, 'cobble_hut')!.need).toMatchObject({ oak_leaves: 41 });
+    expect(sent).toHaveLength(1); // no call
   });
 
   it('the change and from prompts', () => {

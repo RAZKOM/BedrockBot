@@ -254,7 +254,10 @@ and fence gates, each for the same shape of the new material where it has one; t
 reply says so); naming a shape (`cobblestone stairs`) swaps that kind alone, for the same shape of the material named.
 A stair keeps its facing and whether it is upside down, a slab its half, a log its axis (every state the new kind has).
 `only structure` or `only site` swaps in that part alone. The swapped design is checked like any version (a swap that
-would break a check saves nothing), and `!design use <name> v<n>` goes back. `!design swap <name> stored` swaps each
+would break a check saves nothing), and `!design use <name> v<n>` goes back. A kind the bot cannot get (leaves, say) is
+no refusal of the swap: an instant build sets it, so the reply says once that a survival build needs it given
+(`swapped 98 oak fences for oak leaves (a survival build needs 98 oak leaves given: I cannot get them)`), and only the
+survival build refuses for lack of it. `!design swap <name> stored` swaps each
 missing kind for the stored kind of its shape (carried and at home, less what the design already uses of it) closest in
 name that holds the whole count; a full block is only swapped for one that shares a word of its name.
 

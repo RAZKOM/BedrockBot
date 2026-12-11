@@ -576,11 +576,18 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       carried: new Map(),
       carriedOnly: false,
       base: cur,
-      swapped: `swapped ${said.join(', ')}${notes.length ? ` (${notes.join('; ')})` : ''}`,
+      swapped: '',
       ...(br ? { limits: BRIDGE_LIMITS, walk: { from: { x: br.from[0], y: br.from[1], z: br.from[2] }, to: { x: br.to[0], y: br.to[1], z: br.to[2] }, ...(br.turn ? { turn: { x: br.turn[0], y: br.turn[1], z: br.turn[2] } } : {}) } } : {}),
     };
-    const result = this.checkJob(job, placed.placed);
+    // (Track RF13, W5: a kind the bot cannot get is no refusal of a design: an instant build sets it; only a survival
+    // build of it is refused for lack of it, so the swap says once that one would need it given)
+    const given: string[] = [];
+    const result = this.checkJob(job, placed.placed, (need) => {
+      for (const x of this.h.bill(Object.fromEntries(need))?.cannot ?? []) given.push(countName(x.n, x.item));
+    });
     if (result.errors.length) return c.reply(`design ${name}: the swap does not pass the checks, nothing saved: ${result.errors.slice(0, 3).join('; ')}`);
+    if (given.length) notes.push(`a survival build needs ${given.join(', ')} given: I cannot get ${given.length === 1 && given[0]!.startsWith('1 ') ? 'it' : 'them'}`);
+    job.swapped = `swapped ${said.join(', ')}${notes.length ? ` (${notes.join('; ')})` : ''}`;
     return this.finish({ ...job, plain: { kind: 'ok', answer, placed: placed.placed, result, usd: 0, estimated: false, calls: 0, model: cur.model, models: [], repairs: 0 } }, c.reply);
   }
 
@@ -606,11 +613,20 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
   }
 
   /** The checks of a job's answer: the design checks, and a bridge's walk from one end to the other. */
-  private checkJob(job: Job, p: PlacedDesign): CheckResult {
+  /**
+   * `given` (Track RF13, W5): what the bill cannot get is told to it, not an error (a swap: the design may hold a kind
+   * only an instant build or a gift brings).
+   */
+  private checkJob(job: Job, p: PlacedDesign, given?: (need: ReadonlyMap<string, number>) => void): CheckResult {
     const res = checkDesign(p, {
       slice: job.slice,
       schema: this.h.schema ?? blockSchema(),
-      bill: (need) => (job.carriedOnly ? carriedShort(need, job.carried) : billShort(this.h.bill(Object.fromEntries(need)))),
+      bill: (need) => {
+        if (job.carriedOnly) return carriedShort(need, job.carried);
+        if (!given) return billShort(this.h.bill(Object.fromEntries(need)));
+        given(need);
+        return [];
+      },
     });
     if (!job.walk) return res;
     const walk = walkErrors(p, res, job.slice, job.walk.from, job.walk.to, job.walk.turn);
