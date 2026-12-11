@@ -22,6 +22,8 @@ export interface TransportHooks {
   state(s: Lite, bytes: number, via: 'poll' | 'snapshot' | 'delta'): void;
   ok(): void;
   fail(why: string): void;
+  /** Track PH1: each stream's hello (its `ui`: the version of the page the bot serves now). */
+  hello?(h: StreamHello): void;
 }
 
 export interface Transport {
@@ -34,7 +36,8 @@ export interface Transport {
   /**
    * Also listen to another stream topic (docs/panel.md "Add a topic"): `fn` gets each message's data
    * (JSON text) and id. Only while the page streams: a topic needs its own fallback for polling.
-   * Registering while a stream is open reopens it with the new topic list (resuming from the last id).
+   * Registering while a stream is open reopens it with the new topic list (resuming from the last id; the new topic,
+   * named in `new=`, comes as a snapshot).
    */
   on(topic: string, fn: (data: string, id: string) => void): void;
   /** Decision 0161: stop listening to a topic (an open stream reopens without it, resuming from the last id). */
@@ -57,6 +60,7 @@ export function setupTransport(page: Page, hooks: TransportHooks): Transport {
   let timer: unknown = 0;
   let watchdog: unknown = 0;
   const extra = new Map<string, (data: string, id: string) => void>(); // topics beyond the state (on())
+  let carried = new Set<string>(); // the topics of the last stream opened
 
   const schedule = (ms: number): void => {
     env.clearTimeout(timer);
@@ -119,8 +123,12 @@ export function setupTransport(page: Page, hooks: TransportHooks): Transport {
       schedule(0);
       return;
     }
-    const topics = [STATE_TOPIC, ...extra.keys()].join(',');
-    const url = `${STREAM_PATH}?topics=${topics}${lastId ? `&last=${encodeURIComponent(lastId)}` : ''}`;
+    const list = [STATE_TOPIC, ...extra.keys()];
+    // Track PH1: a stream that resumes names the topics the last one did not carry, so they come as snapshots (a
+    // resumed stream replays only what it missed, and a screen that joins a topic now never had its value)
+    const added = lastId ? list.filter((t) => !carried.has(t)) : [];
+    carried = new Set(list);
+    const url = `${STREAM_PATH}?topics=${list.join(',')}${lastId ? `&last=${encodeURIComponent(lastId)}` : ''}${added.length ? `&new=${added.join(',')}` : ''}`;
     let s: EventSourceLike;
     try {
       s = new Source(url);
@@ -135,6 +143,7 @@ export function setupTransport(page: Page, hooks: TransportHooks): Transport {
         const h = JSON.parse(m.data) as StreamHello;
         if (!h.resumed) lastId = ''; // a snapshot follows; no delta applies to the old state
         boot = h.boot;
+        hooks.hello?.(h);
       } catch {
         /* the state messages decide */
       }

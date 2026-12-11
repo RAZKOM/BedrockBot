@@ -31,7 +31,7 @@ import type { Logger } from '../../log.ts';
 import { designPlaces, designSite, type DesignFile } from '../../skills/build/design/answer.ts';
 import { presetStructure, type Preset } from '../../skills/build/design/presets.ts';
 import { columnIn, rowsOf, siteFromSnapshot, type SiteSnapshot } from '../../skills/build/design/site.ts';
-import { listDesigns } from '../../skills/build/design/store.ts';
+import { scanDesigns } from '../../skills/build/design/store.ts';
 import { askOf, designDiff, diffText, listVersions, loadSite, loadVersion, needOf, revOf } from '../../skills/build/design/versions.ts';
 import { readLayers } from '../../skills/build/formats/layers.ts';
 import { placeStructure } from '../../skills/build/formats/index.ts';
@@ -77,6 +77,8 @@ export interface DesignRow {
   created: string;
   preset?: string;
   basedOn?: string;
+  /** Track PH1: a file in the folder that cannot be opened: why, in plain words (the other fields are empty). */
+  broken?: string;
 }
 
 export interface PresetRow {
@@ -278,6 +280,11 @@ export function designRow(d: DesignFile, revs: { rev: number; usd: number }[]): 
     ...(d.preset ? { preset: d.preset } : {}),
     ...(d.basedOn ? { basedOn: d.basedOn } : {}),
   };
+}
+
+/** Track PH1: the row of a design file that cannot be opened. */
+export function brokenRow(name: string, why: string): DesignRow {
+  return { name, rev: 0, revs: 0, about: '', ask: '', size: [0, 0, 0], blocks: 0, site: 0, digs: 0, top: [], kinds: 0, usd: 0, created: '', broken: why };
 }
 
 export function presetRow(p: Preset): PresetRow {
@@ -567,9 +574,18 @@ export class DesignsLive {
     const now = this.now();
     if (this.list?.rev === c.rev && now - this.list.at < LIST_TTL_MS) return this.list.rows;
     this.stats.lists++;
-    const rows = listDesigns(dir)
-      .slice(0, TOPIC_DESIGNS)
-      .map((d) => designRow(d, listVersions(dir, d.name)));
+    // Track PH1: a file that cannot be opened (or whose row does not read) is listed as such; it never hides the others
+    const { designs, broken } = scanDesigns(dir);
+    const rows: DesignRow[] = [];
+    for (const d of designs.slice(0, TOPIC_DESIGNS)) {
+      try {
+        rows.push(designRow(d, listVersions(dir, d.name)));
+      } catch (e) {
+        this.o.log?.debug(`designs: ${d.name}: ${e instanceof Error ? e.message : String(e)}`);
+        rows.push(brokenRow(d.name, 'its blocks do not read'));
+      }
+    }
+    for (const b of broken.slice(0, Math.max(0, TOPIC_DESIGNS - rows.length))) rows.push(brokenRow(b.name, b.why));
     this.list = { rev: c.rev, at: now, rows };
     return rows;
   }

@@ -100,6 +100,8 @@ export const DESIGN_ATLAS_PREFIX = '/api/designs/atlas/';
 export const VIEW_KIND_CHARS = '#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~';
 /** The Designs screen's "game textures" switch, per device (localStorage; off unless set to 1). */
 export const DESIGN_TEX_KEY = 'bbpanel-dgtex';
+/** Track PH1: the page version this browser last reloaded for (a page reloads once per version, never in a loop). */
+export const RELOADED_KEY = 'bbpanel-reloaded';
 /** The page polls /api/designs this often while the Designs screen shows and the stream does not deliver. */
 export const DESIGNS_POLL_MS = 5000;
 /**
@@ -134,7 +136,7 @@ export const DOCKS = ['activity', 'items', 'designs', 'settings', 'advanced'] as
 export type DockName = (typeof DOCKS)[number];
 /** What a module asks views.ts about: the map, or one of the dock's tabs. */
 export type ViewName = 'map' | DockName;
-export const PHONE_TABS = ['now', 'map', 'items', 'more'] as const;
+export const PHONE_TABS = ['now', 'map', 'items', 'designs', 'more'] as const;
 export type PhoneTab = (typeof PHONE_TABS)[number];
 /** Advanced's sections. */
 export const ADVANCED = ['all', 'log', 'proc', 'diag', 'access', 'ref'] as const;
@@ -188,6 +190,11 @@ export interface StreamHello {
   topics: string[];
   /** HEARTBEAT_MS of the server. */
   hb: number;
+  /**
+   * Track PH1: the version of the page the bot serves now (the browser modules' hash, assets.ts; the page's own is its
+   * body's `data-ui`): a page of another version (left open across a restart with new code) reloads itself.
+   */
+  ui?: string;
 }
 
 // ---- wire types (type-only: erased before the page gets this file) ---------------------------------

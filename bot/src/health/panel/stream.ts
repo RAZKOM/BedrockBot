@@ -19,6 +19,10 @@
 // A message published to one person (`publishTo`: the replies to their own commands) reaches only the streams whose
 // audience names them, and every owner's (decision 0155 "Addendum: whose replies"); the replay ring keeps whom it was
 // for. An event topic may give a fresh stream its recent past first (`snapshot`, per audience: the bot chat a page shows).
+// Track PH1: a stream that resumes with topics it did not carry before names them in `?new=` (the page added a screen's
+// topic): those get what a fresh stream gets (a state topic's snapshot, an event topic's own snapshot) and none of the
+// ring's messages from before (deltas on a value the page never had); without it a page that joined the designs topic
+// after another page had read it got no snapshot and waited for ever.
 // A quiet stream gets a heartbeat every HEARTBEAT_MS; a client whose
 // socket buffer grows past maxBuffered is dropped (it reconnects and resumes), and at most maxClients
 // streams are open (503 beyond: the page polls instead).
@@ -83,6 +87,8 @@ export interface StreamHubOptions {
   log?: Logger;
   /** Fixed boot id (tests); default random. */
   boot?: string;
+  /** Track PH1: the page's version, said in every hello (StreamHello.ui); absent: not said. */
+  ui?: string;
 }
 
 export interface StreamStats {
@@ -141,7 +147,9 @@ export function parseEventId(id: string | undefined): { boot: string; seq: numbe
 
 export class StreamHub {
   readonly boot: string;
-  private readonly o: Required<Omit<StreamHubOptions, 'log' | 'boot' | 'audience'>>;
+  /** Track PH1: the page's version said in each hello. */
+  private readonly ui: string | undefined;
+  private readonly o: Required<Omit<StreamHubOptions, 'log' | 'boot' | 'audience' | 'ui'>>;
   private readonly audience: StreamHubOptions['audience'];
   private readonly log: Logger;
   private readonly topics = new Map<string, TopicState>();
@@ -157,6 +165,7 @@ export class StreamHub {
 
   constructor(opts: StreamHubOptions = {}) {
     this.boot = opts.boot ?? randomBytes(6).toString('base64url');
+    this.ui = opts.ui;
     this.log = opts.log ?? silentLogger;
     this.audience = opts.audience;
     this.o = {
@@ -272,6 +281,8 @@ export class StreamHub {
     }
     const header = req.headers['last-event-id'];
     const last = parseEventId((Array.isArray(header) ? header[0] : header) ?? url.searchParams.get('last') ?? undefined);
+    // the topics this page did not carry before (Track PH1): a snapshot, never the ring's messages from before it joined
+    const fresh = new Set((url.searchParams.get('new') ?? '').split(',').filter((n) => topics.has(n)));
     let aud: StreamAudience | undefined;
     try {
       aud = this.audience?.(req);
@@ -281,7 +292,7 @@ export class StreamHub {
 
     // the latest of every state topic first, so a replay ends where a snapshot would
     for (const n of topics) if (this.topics.get(n)!.opts.kind === 'state') this.refresh(n);
-    const replay = this.replayAfter(last, topics, aud);
+    const replay = this.replayAfter(last, new Set([...topics].filter((n) => !fresh.has(n))), aud);
 
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no', connection: 'keep-alive' });
     req.socket.setNoDelay(true);
@@ -291,7 +302,7 @@ export class StreamHub {
     const done = (): void => this.remove(c);
     res.on('close', done);
     res.on('error', done);
-    const hello: StreamHello = { boot: this.boot, resumed: replay !== undefined, topics: [...topics], hb: this.o.heartbeatMs };
+    const hello: StreamHello = { boot: this.boot, resumed: replay !== undefined, topics: [...topics], hb: this.o.heartbeatMs, ...(this.ui ? { ui: this.ui } : {}) };
     let head = `retry: ${this.o.retryMs}\n\nevent: ${HELLO_EVENT}\ndata: ${JSON.stringify(hello)}\n\n`;
     let sent = 1;
     if (replay) {
@@ -304,8 +315,9 @@ export class StreamHub {
     for (const n of topics) {
       const t = this.topics.get(n)!;
       let msg: string;
+      const resumed = replay !== undefined && !fresh.has(n);
       if (t.opts.kind === 'event') {
-        if (replay || !t.opts.snapshot) continue;
+        if (resumed || !t.opts.snapshot) continue;
         try {
           const snap = t.opts.snapshot(aud);
           if (snap === undefined) continue; // nothing for this audience
@@ -315,7 +327,7 @@ export class StreamHub {
           continue;
         }
       } else {
-        if (t.lastText === undefined || (replay && t.opts.replay !== false)) continue;
+        if (t.lastText === undefined || (resumed && t.opts.replay !== false)) continue;
         msg = `{"snap":${t.lastText}}`;
       }
       t.stats.snapshots++;

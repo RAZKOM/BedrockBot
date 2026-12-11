@@ -112,6 +112,16 @@ export function panelUrls(host: string, port: number, ifaces: NodeJS.Dict<Networ
   return [...new Set([...lan, `http://127.0.0.1:${port}/`])];
 }
 
+/** Track PH1: the page's version (the browser modules' hash) for the stream's hello; none while off or unloadable (start() says why). */
+function pageVersion(mode: PanelPlan['mode']): string | undefined {
+  if (mode === 'off') return undefined;
+  try {
+    return clientModules().hash;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The config token (a script's Bearer): an owner; also who the panel's own callers run as. */
 const TOKEN_WHO: PanelPrincipal = { role: 'owner', name: 'token' };
 /** A stream key no person has: a message for it reaches owners' streams alone (they read every key). */
@@ -509,7 +519,8 @@ export function setupPanel(d: PanelDeps): Panel {
 
   // ---- decision 0061: the push channel (GET /api/stream) and its state topic
   // decision 0155 "Addendum: whose replies": a stream is for the person its device signed in as
-  const hub = new StreamHub({ log, audience: (req) => audienceOf(principalOf(req) ?? null) });
+  // Track PH1: each hello says the page's version, so a page left open across a restart with new code reloads itself
+  const hub = new StreamHub({ log, audience: (req) => audienceOf(principalOf(req) ?? null), ui: pageVersion(plan.mode) });
   // the state everyone signed in shares carries no chat: the chat topic carries each line to whom it is for
   const stateTopic = hub.topic(STATE_TOPIC, { kind: 'state', read: () => ({ ...liteState(forRole(stateWith(() => []), undefined)), chat: undefined }), sampleMs: STATE_SAMPLE_MS, budget: PANEL_BUDGETS.snapshot, deltaBudget: PANEL_BUDGETS.delta });
   // the bot chat (docs/panel.md "The bot chat"): a fresh stream gets the newest CHAT_KEEP lines its person reads, then each line

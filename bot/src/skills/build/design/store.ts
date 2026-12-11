@@ -128,14 +128,61 @@ export function loadDesign(dir: string, name: string): DesignFile | undefined {
 
 /** Every design in the folder, the newest first. */
 export function listDesigns(dir: string): DesignFile[] {
-  if (!existsSync(dir)) return [];
-  const out: DesignFile[] = [];
-  for (const f of readdirSync(dir)) {
-    if (!f.endsWith('.json')) continue;
-    const d = loadDesign(dir, f.slice(0, -5));
-    if (d) out.push(d);
+  return scanDesigns(dir).designs;
+}
+
+/** A file in the designs folder that is no design one can open: its name and why, in plain words. */
+export interface BrokenDesign {
+  name: string;
+  why: string;
+}
+
+/**
+ * Track PH1: every design in the folder, the newest first, and the `.json` files that cannot be opened (not readable,
+ * not JSON, not a design, or no design name), by name: one such file never hides the others.
+ */
+export function scanDesigns(dir: string): { designs: DesignFile[]; broken: BrokenDesign[] } {
+  const designs: DesignFile[] = [];
+  const broken: BrokenDesign[] = [];
+  let files: string[];
+  try {
+    files = existsSync(dir) ? readdirSync(dir) : [];
+  } catch {
+    files = [];
   }
-  return out.sort((a, b) => b.created.localeCompare(a.created) || a.name.localeCompare(b.name));
+  for (const f of files) {
+    if (!f.endsWith('.json')) continue;
+    const name = f.slice(0, -5);
+    if (!DESIGN_NAME_RE.test(name)) {
+      broken.push({ name, why: 'its file name is no design name' });
+      continue;
+    }
+    let text: string;
+    try {
+      text = readFileSync(join(dir, f), 'utf8');
+    } catch {
+      broken.push({ name, why: 'the file cannot be read' });
+      continue;
+    }
+    let v: unknown;
+    try {
+      v = JSON.parse(text);
+    } catch {
+      broken.push({ name, why: 'the file is not JSON (cut short or damaged)' });
+      continue;
+    }
+    let d: DesignFile | undefined;
+    try {
+      d = unpackDesign(v);
+    } catch {
+      d = undefined;
+    }
+    if (d) designs.push(d);
+    else broken.push({ name, why: 'the file is not a design this bot reads' });
+  }
+  designs.sort((a, b) => b.created.localeCompare(a.created) || a.name.localeCompare(b.name));
+  broken.sort((a, b) => a.name.localeCompare(b.name));
+  return { designs, broken };
 }
 
 /** Remove a design and its versions (versions.ts); false when there is none of that name. */

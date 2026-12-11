@@ -5,6 +5,7 @@
 // 10 s, a broken delta reopens the stream for a snapshot, and a command does not schedule a poll.
 import { describe, expect, it } from 'vitest';
 import { diffJson, type Json } from '../../../src/health/panel/client/delta.ts';
+import { clientModules } from '../../../src/health/panel/assets.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
 import { HIDDEN_POLL_MS, POLL_MS, STREAM_OPEN_MS, STREAM_RETRY_MS, STREAM_STALL_MS } from '../../../src/health/panel/shared.ts';
 import { liteState } from '../../../src/health/panel/state.ts';
@@ -128,16 +129,57 @@ describe('page transport: the stream', () => {
     h.started.page.listen('events', (data, id) => got.push([data, id]));
     expect(h.streams[0]!.closed).toBe(true); // reopened with the new topic list, resuming
     const es = h.streams[1]!;
-    expect(es.url).toBe('/api/stream?topics=state,jobs,chat,owner,events&last=b.1');
+    // Track PH1: the topic the last stream did not carry is named, so the hub sends its snapshot
+    expect(es.url).toBe('/api/stream?topics=state,jobs,chat,owner,events&last=b.1&new=events');
     es.emit('events', { text: 'chest emptied' }, 'b.2');
     expect(got).toEqual([['{"text":"chest emptied"}', 'b.2']]);
     expect(h.started.transport.info().lastId).toBe('b.2');
     h.started.page.listen('jobs', () => {
       throw new Error('a broken card');
     });
+    expect(h.streams[2]!.url).toBe('/api/stream?topics=state,jobs,chat,owner,events&last=b.2'); // nothing new: no `new=`
     h.streams[2]!.emit('jobs', { n: 1 }, 'b.3'); // a throwing listener is logged, the stream goes on
     expect(h.debug.at(-1)).toBe('panel: stream jobs: a broken card');
     expect(h.streams[2]!.closed).toBe(false);
+  });
+
+  it('Track PH1: a hello of another page version reloads the page once, never while a command is typed or previewed', () => {
+    expect(renderPanelPage(fullState())).toContain(`<body data-panel="v1" data-ui="${clientModules().hash}">`); // the page's own version
+    const h = runPage(renderPanelPage(fullState()), { stream: true });
+    h.doc.body.dataset.ui = 'v1'; // the fake DOM's body (renderPanelPage writes it from the modules' URL)
+    const loc = (h.started.page.ui.env as unknown as { location: { href: string } }).location;
+    loc.href = '/here';
+    const es = h.streams[0]!;
+    es.emit('hello', { boot: 'b', resumed: false, topics: ['state'], hb: 5000, ui: 'v1' });
+    es.emit('state', { snap: snapOf() }, 'b.1');
+    expect(loc.href).toBe('/here'); // the same version
+    // the bot restarted with new code while a preview is open: the page waits and says why
+    h.started.page.preview({ title: 'Go home', cmd: '!goto home' });
+    expect(h.els.get('pv')!.hidden).toBe(false);
+    es.emit('hello', { boot: 'c', resumed: false, topics: ['state'], hb: 5000, ui: 'v2' });
+    es.emit('state', { snap: snapOf() }, 'c.1');
+    expect(loc.href).toBe('/here');
+    expect(h.els.get('err')!.textContent).toBe('A new version of the panel is out: reload the page.');
+    // the preview closed: the next state reloads it, once for this version
+    h.tap('pv-cancel');
+    es.emit('state', { d: [] }, 'c.2');
+    expect(loc.href).toBe('/');
+    expect(h.storage.get('bbpanel-reloaded')).toBe('v2');
+    // a page still of the old version after that reload: no loop, the line says it
+    loc.href = '/again';
+    es.emit('hello', { boot: 'c', resumed: true, topics: ['state'], hb: 5000, ui: 'v2' });
+    es.emit('state', { d: [] }, 'c.3');
+    expect(loc.href).toBe('/again');
+    expect(h.els.get('err')!.textContent).toBe('A new version of the panel is out: reload the page.');
+    // an old bot says no version: nothing happens
+    const o = runPage(renderPanelPage(fullState()), { stream: true });
+    o.doc.body.dataset.ui = 'v1';
+    const oloc = (o.started.page.ui.env as unknown as { location: { href: string } }).location;
+    oloc.href = '/here';
+    o.streams[0]!.emit('hello', { boot: 'd', resumed: false, topics: ['state'], hb: 5000 });
+    o.streams[0]!.emit('state', { snap: snapOf() }, 'd.1');
+    expect(oloc.href).toBe('/here');
+    expect(o.els.get('err')!.textContent).toBe('');
   });
 
   it('no EventSource (an old browser): the page polls as before', () => {

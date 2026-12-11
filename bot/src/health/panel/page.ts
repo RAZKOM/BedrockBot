@@ -57,6 +57,7 @@ const UI_ICONS: Record<string, string> = {
   map: '<path fill="none" stroke="currentColor" stroke-width="1.4" d="M2 4l4-1.5 4 1.5 4-1.5v9.5l-4 1.5-4-1.5-4 1.5zM6 2.5V12M10 4v9.5"/>',
   cmd: '<path fill="none" stroke="currentColor" stroke-width="1.8" d="M3 4l4 4-4 4M8.5 12H13"/>',
   items: '<path fill="none" stroke="currentColor" stroke-width="1.4" d="M2 4h12v9H2zM2 7.5h12M7 7.5v2h2v-2"/>',
+  designs: '<path fill="none" stroke="currentColor" stroke-width="1.4" d="M2 7.5l6-5 6 5M3.5 6.5V14h9V6.5M6.5 14v-4h3v4"/>',
   more: '<path fill="none" stroke="currentColor" stroke-width="1.5" d="M2 4h12M2 8h12M2 12h12"/>',
 };
 const uiIcons = (): string => `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(UI_ICONS).map(([k, v]) => `<symbol id="u-${k}" viewBox="0 0 16 16">${v}</symbol>`).join('')}</defs></svg>`;
@@ -265,7 +266,9 @@ function advancedHtml(s: PanelState): string {
 
 const THEME_BOOT = `(function(){var t=null;try{t=localStorage.getItem('${THEME_KEY}')}catch(e){}if(t!=='light'&&t!=='dark'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark'}document.documentElement.dataset.theme=t})();`;
 /** Decision 0156: the dock's tab before the first paint (a phone always opens on Now). */
-const VIEW_BOOT = `(function(){var v=null;try{v=localStorage.getItem('${VIEW_KEY}')}catch(e){}var r=document.documentElement.dataset;r.dock=${JSON.stringify(DOCKS)}.indexOf(v)>=0?v:'activity';r.tab='now';r.sub='all';r.role='owner'})();`;
+// Track PH1: the role is never set here: the server writes the device's on <html> (renderPanelPage's role) and GET /api/me
+// says it again; a script that set 'owner' showed a member's page the owner's controls until /api/me answered.
+const VIEW_BOOT = `(function(){var v=null;try{v=localStorage.getItem('${VIEW_KEY}')}catch(e){}var r=document.documentElement.dataset;r.dock=${JSON.stringify(DOCKS)}.indexOf(v)>=0?v:'activity';r.tab='now';r.sub='all'})();`;
 
 const PHONE = `@media (max-width: ${PHONE_MAX_PX}px)`;
 
@@ -488,7 +491,7 @@ ol.stack li{padding:6px 0;border-bottom:1px solid var(--soft);overflow-wrap:anyw
 .menu .mi{text-align:left;min-height:38px;border-color:transparent;background:none}.menu .mi:hover{background:var(--raised)}
 .menu .danger{color:var(--bad)}.menu .note{color:var(--warn);padding:4px 8px}
 .toast{position:fixed;z-index:30;left:50%;bottom:76px;transform:translateX(-50%);max-width:min(520px,calc(100vw - 32px));background:var(--ink);color:var(--bg);border-radius:4px;padding:7px 13px;font-size:13px;white-space:pre-wrap;box-shadow:var(--shadow)}
-.tabbar{grid-area:tabs;display:none;grid-template-columns:repeat(5,1fr);background:var(--panel);border-top:1px solid var(--line)}
+.tabbar{grid-area:tabs;display:none;grid-template-columns:repeat(6,1fr);background:var(--panel);border-top:1px solid var(--line)}
 .tabbar button{border:0;border-radius:0;background:none;display:grid;justify-items:center;gap:2px;padding:8px 2px 9px;font-size:11px;color:var(--ink3);position:relative}
 .tabbar button.on{color:var(--accent);font-weight:600}
 .tabbar svg{width:18px;height:18px;color:inherit}
@@ -540,6 +543,8 @@ export function pageModules(): PageModules {
 /** `role`: the signed-in device's (decision 0155), so the page hides what it may not use before GET /api/me answers. */
 export function renderPanelPage(s: PanelState, mods: PageModules = pageModules(), role?: 'owner' | 'member' | 'guest'): string {
   const name = esc(s.bot.name || 'BedrockBot');
+  // Track PH1: the page's version (its modules' hash): the stream's hello says the bot's, another one reloads the page
+  const ver = /\/ui\/([\w-]+)\//.exec(mods.entry)?.[1];
   return `<!doctype html>
 <html lang="en" data-theme="dark"${role ? ` data-role="${role}"` : ''}>
 <head>
@@ -551,7 +556,7 @@ export function renderPanelPage(s: PanelState, mods: PageModules = pageModules()
 <style>${CSS}</style>
 ${mods.preload.map((u) => `<link rel="modulepreload" href="${esc(u)}">`).join('\n')}
 </head>
-<body data-panel="v${s.v}">
+<body data-panel="v${s.v}"${ver ? ` data-ui="${esc(ver)}"` : ''}>
 ${glyphDefs()}${uiIcons()}
 <div class="app" id="app">
 <header class="now" id="now">
@@ -582,7 +587,7 @@ ${bringSheetHtml()}
   ${settingsTabHtml(s)}
   ${advancedHtml(s)}
 </aside>
-<nav class="tabbar" id="tabbar" role="tablist"><button type="button" id="tb-now" data-tab="now">${icon('now')}Now<span id="tb-n" class="n" hidden></span></button><button type="button" id="tb-map" data-tab="map">${icon('map')}Map</button><button type="button" id="tb-cmd" class="go" data-tab="cmd" data-need="member">${icon('cmd')}Command</button><button type="button" id="tb-items" data-tab="items">${icon('items')}Items</button><button type="button" id="tb-more" data-tab="more">${icon('more')}More</button></nav>
+<nav class="tabbar" id="tabbar" role="tablist"><button type="button" id="tb-now" data-tab="now">${icon('now')}Now<span id="tb-n" class="n" hidden></span></button><button type="button" id="tb-map" data-tab="map">${icon('map')}Map</button><button type="button" id="tb-cmd" class="go" data-tab="cmd" data-need="member">${icon('cmd')}Command</button><button type="button" id="tb-items" data-tab="items">${icon('items')}Items</button><button type="button" id="tb-designs" data-tab="designs">${icon('designs')}Designs</button><button type="button" id="tb-more" data-tab="more">${icon('more')}More</button></nav>
 </div>
 <div id="menu" class="menu" role="menu" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>

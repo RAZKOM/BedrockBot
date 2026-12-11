@@ -47,3 +47,14 @@ does it ask me something, why did it stop, what happened.
 - The phone and the desktop share one page and one set of modules; the layout is CSS and one `views` switch.
 - The page leans on the sign-in endpoints (`GET /api/me`, `/api/devices`) for the role and the devices; without them
   it behaves as the owner and says the bot has no device sign-in.
+
+## Addendum (2026-12-11): Designs is a phone tab (Track PH1)
+
+On a phone the Designs screen was behind More, two taps from anywhere, and the owner looked for it on the tab bar. The
+question it answers (what will the bot build, and how does it look) is one the owner asks from the phone. Decided: the
+phone's tab bar is Now, Map, Command, Items, Designs and More (six columns); Designs opens in one tap from any tab, and
+More keeps Settings and Advanced. On a desktop nothing changes (Designs is a dock tab).
+
+The page's own `<html data-tab>` (the tab that shows, set by the script in `<head>`) is never one of the tab buttons: a
+tab click handler bound to it ran on every tap that bubbled up and took the Command sheet down the moment it opened, so
+no phone browser could send a command from the sheet since this layout came in.
