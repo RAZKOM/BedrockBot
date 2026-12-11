@@ -7,6 +7,10 @@ when it cannot get there and why. `!come`, `!follow`, `!top` and every job that 
 
 - Around walls, up stairs and slabs without jumping, through doors and gates (it opens them; `closeDoors` closes them
   behind).
+- Through iron doors that have their own button, lever or pressure plate on the bot's side (`ironDoors`): it presses the
+  button and walks straight through, steps on the plate, or flips the lever and flips it back once through. An iron
+  trapdoor over a ladder opens with its own lever. A door whose button is only on the other side stays a wall; nothing
+  that does not touch the door is ever pressed.
 - Up and down ladders and vines, and through trapdoors over ladder shafts (`closeTrapdoors` closes them behind).
 - Over gaps of 1 and 2 blocks, and down drops of up to 3 blocks. A longer drop only when it leaves enough health
   (`longFalls`, `fallMargin`), or with a water bucket in the hotbar to land in (`clutch`).
@@ -99,6 +103,7 @@ Change them with `!set <name> <value>`.
 | `detourFallHp` | 2 | health one fall may cost to save a walk round it (0 = a fall that hurts only where no other way is found; 6 at most). Within `fallMargin` and `hostileFallHp`. At 2 a 5-block drop is taken instead of a long walk round (on the Realm in full netherite: 0.4 HP, 1.7 s against 11 s round) |
 | `closeDoors` | off | close doors and gates behind after walking through |
 | `closeTrapdoors` | on | close a trapdoor in a floor or ceiling behind after climbing or dropping through it (when it was closed before) |
+| `ironDoors` | on | walk through a closed iron door with its own button, lever or pressure plate on the bot's side (a lever is flipped back behind), and through an iron trapdoor with its own lever |
 | `sprint` | on | sprint on long straight runs (walks, `!follow`) |
 | `coarseMin` | 96 | a goal farther than this first gets a long-range route from every chunk ever seen ([coarse.md](coarse.md); 0 = off) |
 | `plannerThreads` | 1 | work out the way in a separate thread, so longer searches fit and the bot never pauses; 0 = in the main thread |

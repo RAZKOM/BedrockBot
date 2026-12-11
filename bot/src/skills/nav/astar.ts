@@ -55,6 +55,7 @@ import { longDrops, type LongDrop } from '../fall/plan.ts'; // long falls
 import type { FallPolicy } from '../fall/policy.ts';
 import { CROSS_BLOCKED, CROSS_CLEAR, CROSS_TOGGLE, VARIETY_CLIMBER, VARIETY_LADDER, VARIETY_TRAPDOOR, VARIETY_WATER, cellKey, type NavGrid } from './grid.ts';
 import { airBudget, diveGoalBudget, underSurface } from './water.ts';
+import { DOOR_OPENERS, HATCH_OPENERS, findOpener, openerOf, pulsed, type Opener, type RedstoneUse } from './redstone.ts'; // Track DR1: iron doors
 import { DIG_OUT_MAX_STEPS, DIG_OUT_PENALTY, DigOutRefusals, digOutStep, type DigOutReport } from './digout.ts';
 import { DIG_WAY_PENALTY, digWayBreakTicks, type DigWay } from './digway.ts';
 
@@ -67,7 +68,10 @@ export type MoveKind = 'start' | 'walk' | 'diag' | 'jump' | 'drop' | 'pillar' | 
 export interface NodeActions {
   /** Cells to break before the move, in order (the higher one first). */
   dig?: Vec3[];
-  /** Doors / gates (lower half) to toggle before the move, if still in the way when it starts. */
+  /**
+   * Doors / gates (lower half) to toggle before the move, if still in the way when it starts. An iron door or
+   * trapdoor's entry carries its opener (`by`, nav/redstone.ts RedstoneUse): pressed, flipped or stepped on instead.
+   */
   use?: Vec3[];
   /** Pillar-up: the block placed in cell `p` while jumping (clicking the neighbour across `face`). */
   place?: { p: Vec3; face: NavBlockFace };
@@ -166,6 +170,12 @@ export interface PathOptions {
   allowPlace?: boolean;
   /** Plan through closed doors and gates (needs a use action). Default false. */
   allowOpen?: boolean;
+  /**
+   * Track DR1 (setting `ironDoors`): with `allowOpen`, plan through a closed iron door with its own button, lever or
+   * pressure plate on the walk's side, and up / down through an iron trapdoor with its own lever (nav/redstone.ts).
+   * Default false.
+   */
+  ironDoors?: boolean;
   /** Ticks to break a block with the best tool at hand (Infinity = cannot). Default: the break-time table with an empty hand. */
   breakTicks?: (c: TerrainClass) => number;
   /** Extra blocks never to break (containers, beds and the like never are). */
@@ -526,6 +536,8 @@ export class PathSearch {
   private readonly nodes = new Nodes();
   private readonly index = new Map<number, number>();
   private readonly open = new Heap();
+  /** Track DR1: the opener found per (door, node, axis, way); null: none. */
+  private readonly openers = new Map<string, Opener | null>();
   /** the partial-path ends (Baritone's 7 coefficient bests, baritone/bestSoFar.ts). */
   private readonly bests = new BestSoFar();
   /** the start node's index (the path of a `no_progress` result). */
@@ -1544,7 +1556,7 @@ export class PathSearch {
     if ((grid.variety & VARIETY_TRAPDOOR) === 0 || !this.moveOn('trapdoor')) return;
     const c = grid.cls(x, y, z);
     if (!c || !grid.climbable(x, y, z) || c.liquid || c.danger || grid.cls(x, y + 1, z)?.openable !== 'trapdoor') return;
-    const use = this.hatchUse(x, y + 1, z);
+    const use = this.hatchUse(x, y + 1, z, cur, 1);
     if (!use || !this.climbRoom(x, y, z)) return;
     this.relax(cur, x, y, z, y, costs.climbUp, M_CLIMB, use.length * costs.door, 0, use.length ? { use } : undefined, F_CLIMB);
   }
@@ -1553,13 +1565,21 @@ export class PathSearch {
    * what passing vertically through trapdoor cell (x, y, z) needs: [] (open, room beside its
    * panel), [cell] (closed: toggle it first; `allowOpen`, not blacklisted), undefined (cannot).
    */
-  private hatchUse(x: number, y: number, z: number): Vec3[] | undefined {
+  private hatchUse(x: number, y: number, z: number, from: number, sign: 1 | -1): Vec3[] | undefined {
     const h = this.grid.hatch(x, y, z);
     if (h === undefined) {
       this.sawUnknown = true;
       return undefined;
     }
     if (h === CROSS_CLEAR) return [];
+    if (h === CROSS_BLOCKED && this.ironOn() && !this.opts.noAction?.has(cellKey(x, y, z)) && this.grid.redstoneHatch(x, y, z)) {
+      // Track DR1: a closed iron trapdoor with its own lever in reach of the body at node `from` (up: below it)
+      const n = this.nodes;
+      const by = this.opener([{ x, y, z }], n.x[from]!, n.y[from]!, n.z[from]!, n.feet[from]!, 1, sign, true);
+      if (!by) return undefined;
+      const u: RedstoneUse = { x, y, z, by };
+      return [u];
+    }
     if (h !== CROSS_TOGGLE || !this.opts.allowOpen || this.opts.noAction?.has(cellKey(x, y, z))) return undefined;
     return [{ x, y, z }];
   }
@@ -1577,7 +1597,7 @@ export class PathSearch {
     const costs = this.costs;
     for (let hy = cy; hy >= cy - 1; hy--) {
       if (grid.cls(nx, hy, nz)?.openable !== 'trapdoor') continue;
-      const use = this.hatchUse(nx, hy, nz);
+      const use = this.hatchUse(nx, hy, nz, cur, -1);
       if (!use) continue;
       // into the column above the hatch (the hatch in the walking layer: its panel lets the walk in)
       let ok = true;
@@ -1855,10 +1875,40 @@ export class PathSearch {
     const top = Math.floor(f0 + PHYSICS.height - 1e-6);
     for (let y = cy; y <= top; y++) {
       const c = this.grid.crossing(cx, y, cz, axis);
-      if (c === undefined || c === CROSS_BLOCKED) return false;
+      if (c === undefined) return false;
+      // an iron door the body stands in was opened on the way in (its entry's `use`)
+      if (c === CROSS_BLOCKED && !(this.ironOn() && this.grid.redstoneCrossing(cx, y, cz, axis))) return false;
       if (c === CROSS_TOGGLE && !this.opts.allowOpen) return false;
     }
     return true;
+  }
+
+  /** Track DR1: iron doors and trapdoors are planned with their openers. */
+  private ironOn(): boolean {
+    return this.opts.ironDoors === true && this.opts.allowOpen === true;
+  }
+
+  /**
+   * Track DR1: the opener (nav/redstone.ts) of the iron door / trapdoor whose cells are `cells`, for a body standing
+   * at feet `f0` in node (x, y, z) that crosses the door's plane along `axis` the way `sign`; cached per node and door.
+   */
+  private opener(cells: readonly Vec3[], x: number, y: number, z: number, f0: number, axis: 0 | 1 | 2, sign: number, hatch: boolean): Opener | undefined {
+    const d = cells[0]!;
+    const k = `${cellKey(d.x, d.y, d.z)}|${cellKey(x, y, z)}|${axis}|${sign}`;
+    const hit = this.openers.get(k);
+    if (hit !== undefined) return hit ?? undefined;
+    const flat = Math.abs(f0 - y) < FLAT;
+    const o = findOpener({
+      cls: (a, b, c) => this.grid.cls(a, b, c),
+      cells,
+      eye: { x: x + 0.5, y: f0 + NEAR_EYE, z: z + 0.5 },
+      ...(flat ? { feet: { x, y, z } } : {}),
+      axis,
+      sign,
+      kinds: hatch ? HATCH_OPENERS : DOOR_OPENERS,
+    });
+    this.openers.set(k, o ?? null);
+    return o;
   }
 
   /**
@@ -1878,13 +1928,25 @@ export class PathSearch {
     for (let y = f0 > cy + FLAT ? cy + 1 : cy; y <= topA; y++) cells.push([cx, y, cz, 0]);
     const topB = Math.floor(f1 + PHYSICS.height - 1e-6);
     for (let y = f1 > ny + FLAT ? ny + 1 : ny; y <= topB; y++) cells.push([nx, y, nz, 1]);
-    for (const [x, y, z] of cells) {
+    for (const [x, y, z, side] of cells) {
       const c = grid.crossing(x, y, z, axis);
       if (c === undefined) {
         this.sawUnknown = true;
         return true;
       }
-      if (c === CROSS_BLOCKED) return true;
+      if (c === CROSS_BLOCKED) {
+        // Track DR1: a closed iron door, opened by its own button, lever or plate on this side (nav/redstone.ts)
+        if (!this.ironOn() || !grid.redstoneCrossing(x, y, z, axis)) return true;
+        if (side === 0) continue; // the door the body stands in: opened on the way in
+        const base = grid.passageBase(x, y, z);
+        if (use.some((u) => u.x === base.x && u.y === base.y && u.z === base.z)) continue;
+        if (this.opts.noAction?.has(cellKey(base.x, base.y, base.z))) return true; // it stayed shut once: a wall
+        const by = this.opener([base, { x: base.x, y: base.y + 1, z: base.z }], cx, cy, cz, f0, axis, axis === 0 ? nx - cx : nz - cz, false);
+        if (!by) return true; // no opener on this side
+        const u: RedstoneUse = { ...base, by };
+        use.push(u);
+        continue;
+      }
       if (c === CROSS_TOGGLE) {
         if (!this.opts.allowOpen) return true;
         const base = grid.passageBase(x, y, z);
@@ -1892,6 +1954,9 @@ export class PathSearch {
         if (!use.some((u) => u.x === base.x && u.y === base.y && u.z === base.z)) use.push(base);
       }
     }
+    // a button's or a plate's door closes by itself: the walk goes on through it with no stop in the doorway, so
+    // no move out of that doorway may stop for an action first (another door right behind it)
+    if (use.length && this.nodes.act[cur]?.use?.some((u) => pulsed(openerOf(u)))) return true;
     this.relax(cur, nx, ny, nz, f1, this.costs.walk, M_WALK, use.length * this.costs.door, 0, use.length ? { use } : undefined, F_PASSAGE);
     return true;
   }

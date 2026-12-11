@@ -50,6 +50,8 @@ export interface WorkerPlanOptions {
   allowBreak: boolean;
   allowPlace: boolean;
   allowOpen: boolean;
+  /** iron doors and trapdoors with their own openers (PathOptions.ironDoors, Track DR1). */
+  ironDoors?: boolean;
   /** movement-variety moves (PathOptions.moves). */
   moves?: PathOptions['moves'];
   /** Baritone's way with a gravity block over a dug cell (PathOptions.allowGravityAbove). */
@@ -764,6 +766,7 @@ function workerOptions(o: WorkerPlanOptions): PathOptions {
     allowBreak: o.allowBreak,
     allowPlace: o.allowPlace,
     allowOpen: o.allowOpen,
+    ...(o.ironDoors ? { ironDoors: true } : {}),
     ...(o.moves ? { moves: o.moves } : {}),
     ...(o.allowGravityAbove !== undefined ? { allowGravityAbove: o.allowGravityAbove } : {}),
     ...(o.throwaway !== undefined ? { throwaway: o.throwaway } : {}),

@@ -27,6 +27,8 @@ import { DEFAULT_COSTS, TICKS, type PathCosts } from './costs.ts'; // DEFAULT_CO
 import { PathFollower, PressGuard, yawTowards } from './follower.ts';
 import { goalTest, type NavGoal } from './goals.ts'; // NavGoal (every goal type)
 import { CROSS_CLEAR, NavGrid, cellKey } from './grid.ts';
+import { IRON_DOORS_DEFAULT, OPENER_REACH, OPENER_SERVER_REACH, openerIdle, openerOf, openerText, pulsed, type Opener } from './redstone.ts'; // Track DR1: iron doors
+import { closestDistance, cornerDistance } from '../place/place.ts';
 import { NavBlacklist, actionKey, goalKey } from './blacklist.ts';
 import type { AvoidanceCostFn } from './avoidance.ts';
 import { DEFAULT_PLANNER_BUDGETS, PlannerClient, WorkerSearch, plainGoal, type PlannerBudgets, type PlannerWorker, type PlannerWorld, type WorkerPlanOptions } from './worker.ts';
@@ -474,8 +476,23 @@ interface ActionRun {
   digs: number;
   /** a failed close was clicked again once. */
   retried?: boolean;
+  /** Track DR1: the lever is being flipped back: its door stayed shut (the action then fails). */
+  undo?: boolean;
   /** a dig from water waits for the head to come out of the water since this tick. */
   headSince?: number;
+}
+
+/** Track DR1: a lever this goto flipped on to open an iron door / trapdoor: flipped back once the body is through. */
+interface LeverFlip {
+  lever: Opener;
+  /** the door's lower half / the hatch cell (the move's `use` entry, its opener `by` with it). */
+  door: Vec3;
+  axis: 0 | 2;
+  hatch: boolean;
+  /** flipped back (or the door shut again). */
+  back: boolean;
+  /** a line said it stays on. */
+  told: boolean;
 }
 
 interface DoorToClose {
@@ -561,6 +578,8 @@ interface Active {
   doors: DoorToClose[];
   /** hatches (trapdoors in floors / ceilings) this goto opened, to close behind (closeTrapdoors). */
   hatches: Vec3[];
+  /** Track DR1: levers this goto flipped on (flipped back behind the body, also after a re-plan). */
+  levers: LeverFlip[];
   /** Path index up to which the nodes' actions have run (their moves are plain walks now). */
   actedUpTo: number;
   unloadedTicks: number;
@@ -887,6 +906,8 @@ export class Navigator {
   digOut: boolean;
   /** the dig way when no plain way exists (NavigatorOptions.digWay), read at every plan; settable (the session: setting `digWay`). */
   digWay: () => boolean;
+  /** Track DR1: iron doors and trapdoors are passed with their own openers (PathOptions.ironDoors), read at every plan; settable (the session: setting `ironDoors`). */
+  ironDoors: () => boolean = () => IRON_DOORS_DEFAULT;
   /** a loaded column's section was re-sent since the last tick: the grid caches are dropped at the top of the next tick. */
   private gridDirty = false;
   /** block changes the planner reads (movement signature changed), numbered; worker answers older than a change near their path are dropped. */
@@ -1086,6 +1107,7 @@ export class Navigator {
       allowBreak: (options.allowBreak ?? false) && this.actions.dig !== undefined,
       allowPlace: (options.allowPlace ?? false) && this.actions.place !== undefined && haveThrowaway(),
       allowOpen: this.actions.useBlock !== undefined,
+      ironDoors: this.actions.useBlock !== undefined && this.ironDoors(), // Track DR1
       allowGravityAbove: this.allowGravityAbove || (this.pathOpts.allowGravityAbove ?? false),
       throwaway: throwawayCount(),
       breakTicks:
@@ -1302,6 +1324,7 @@ export class Navigator {
         ownCells: new Set(),
         doors: [],
         hatches: [],
+        levers: [],
         actedUpTo: -1,
         unloadedTicks: 0,
         bestProgress: -Infinity,
@@ -1347,6 +1370,7 @@ export class Navigator {
           if (this.active !== a) return;
           this.active = undefined;
           dropSearch(a);
+          for (const f of a.levers) if (!f.back && !this.leverIdle(f.lever)) this.tellLever(a, f.lever, 'the walk ended before it was flipped back'); // Track DR1
           report.result = r;
           if (!r.ok && a.why) report.why = a.why;
           a.explain = undefined;
@@ -3296,6 +3320,7 @@ export class Navigator {
       allowBreak: o.allowBreak ?? false,
       allowPlace: o.allowPlace ?? false,
       allowOpen: o.allowOpen ?? false,
+      ...(o.ironDoors ? { ironDoors: true } : {}), // Track DR1
       ...(o.moves ? { moves: { ...o.moves } } : {}),
       allowGravityAbove: o.allowGravityAbove ?? false,
       throwaway: o.throwaway ?? 0,
@@ -3858,6 +3883,21 @@ export class Navigator {
       }
       this.scheduleHatchClose(a, h, last);
     }
+    // a lever this goto flipped on goes back after the last node whose body is in its door's cells (Track DR1)
+    for (const f of a.levers) {
+      if (f.back || f.told) continue;
+      if (this.leverIdle(f.lever)) {
+        f.back = true; // off again (a flip that never went out, someone else's hand)
+        continue;
+      }
+      const d = f.door;
+      let last = 0;
+      for (let i = 0; i < path.length; i++) {
+        const n = path[i]!;
+        if (n.x === d.x && n.z === d.z && (!f.hatch || (n.feet < d.y + 1 && n.feet + BODY_HEIGHT > d.y))) last = i;
+      }
+      this.scheduleLeverBack(a, f, last);
+    }
     a.actedUpTo = -1;
     a.report.segments++;
     this.startLeg(a, 0);
@@ -3989,6 +4029,8 @@ export class Navigator {
       a.ownCells.add(cellKey(p.x, p.y, p.z));
       if (run.kind === 'dig') this.grid.invalidate(p.x, p.y, p.z); // the "already free" check reads the live block, never a cached class
       if (run.kind === 'use' || run.kind === 'close') a.ownCells.add(cellKey(p.x, p.y + 1, p.z));
+      const by = openerOf(p); // Track DR1: the button / lever / plate the action presses changes too
+      if (by) a.ownCells.add(cellKey(by.x, by.y, by.z));
       // with Baritone's gravity rule the stack over a dug cell falls into it: our own doing, no re-plan
       if (run.kind === 'dig' && a.pathOpts.allowGravityAbove) for (let dy = 1; dy <= 3; dy++) a.ownCells.add(cellKey(p.x, p.y + dy, p.z));
     }
@@ -4022,6 +4064,8 @@ export class Navigator {
       // retreat, no re-plan (on the Realm a rejected close from the ladder made the bot climb back out of the shaft)
       a.report.closeFailed = (a.report.closeFailed ?? 0) + 1;
       this.log.info(`goto: close failed (${why}), left open`);
+      const by = run.queue[0] && openerOf(run.queue[0]);
+      if (by) this.tellLever(a, by, `the flip back failed: ${why}`);
       a.action = undefined;
       this.loop.setCommand({ jump: false, pitch: 0 });
       a.lastProgressTick = a.t;
@@ -4096,6 +4140,9 @@ export class Navigator {
       run.result = undefined;
       res = undefined;
     }
+    // Track DR1: a button already pressed (by someone else, a moment ago) opens the door as a press would
+    const q0 = run.queue[0];
+    if (res && !res.ok && run.kind === 'use' && res.reason === 'already_pressed' && q0 && openerOf(q0)?.kind === 'button') res = { ok: true };
     if (res && !res.ok) {
       if (run.kind === 'dig') {
         const p = run.current ?? run.queue[0];
@@ -4174,13 +4221,33 @@ export class Navigator {
         // use: wait until the door / gate lets the body pass; close: until it is in the way again
         const want = run.kind === 'use';
         const clear = this.passageOpen(p, run.axis); // a trapdoor by its state
+        const by = openerOf(p); // Track DR1: an iron door / trapdoor opened by its button, lever or plate
         if (run.waitClear) {
           if (clear === want) {
             run.waitClear = undefined;
             run.queue.shift();
+            if (by && !want) this.leverBack(a, p);
+            // a button's or a plate's opening ends by itself: the walk goes on at once
+            if (want && pulsed(by) && run.queue.length === 0) this.actionDone(a, run);
           } else if (a.t - run.waitClear.since > DOOR_WAIT) {
+            if (by && want) {
+              this.log.info(`goto: ${this.grid.cls(p.x, p.y, p.z)?.name ?? 'door'} (${p.x}, ${p.y}, ${p.z}) stayed shut after the ${openerText(by)}: a wall for the rest of this walk`);
+              // the lever drives something else: it goes back as it was before the walk goes round
+              if (by.kind === 'lever' && !run.undo && !this.leverIdle(by)) {
+                run.undo = true;
+                run.waitClear = undefined;
+                this.call(run, this.actions.useBlock && (() => this.actions.useBlock!(by, { look: false })));
+                return;
+              }
+            }
             this.actionFailed(a, s, run, 'door state did not change');
           }
+          return;
+        }
+        if (run.undo) {
+          // the lever flipped back after its door stayed shut (a failed flip back: actionFailed above, the lever told)
+          this.leverBack(a, p);
+          this.actionFailed(a, s, run, 'door state did not change');
           return;
         }
         if (res) {
@@ -4190,6 +4257,19 @@ export class Navigator {
         }
         if (clear === want) {
           run.queue.shift();
+          if (by && !want) this.leverBack(a, p);
+          return;
+        }
+        if (by) {
+          if (want) a.report.actions.use++;
+          else a.report.actions.close++;
+          if (by.kind === 'plate') {
+            // the body stands on the plate: stepping on it is the opening
+            run.waitClear = { p, want, since: a.t };
+            return;
+          }
+          if (want && by.kind === 'lever') this.leverFlipped(a, p, by, run.axis, run.node);
+          this.call(run, this.actions.useBlock && (() => this.actions.useBlock!(by, { look: false })));
           return;
         }
         if (want && this.grid.cls(p.x, p.y, p.z)?.openable === 'trapdoor') {
@@ -4254,6 +4334,56 @@ export class Navigator {
     if (!n || n.move === 'swim' || n.move === 'swimOut') return;
     if (Math.hypot(n.x + 0.5 - (p.x + 0.5), n.feet + EYE - (p.y + 0.5), n.z + 0.5 - (p.z + 0.5)) > HATCH_CLOSE_REACH) return;
     a.doors.push({ p, axis: 0, closeAt: j });
+  }
+
+  // ---- Track DR1: levers flipped on to open an iron door / trapdoor go back once the body is through ------------
+
+  /** the lever is off (per the world model); true when its cell is not loaded or holds no lever any more. */
+  private leverIdle(o: Opener): boolean {
+    const c = this.grid.cls(o.x, o.y, o.z);
+    return c?.name !== 'lever' || openerIdle(c);
+  }
+
+  /** the walk flipped lever `by` on for the door / hatch `p` (the move into node `node`): flipped back behind the body. */
+  private leverFlipped(a: Active, p: Vec3, by: Opener, axis: 0 | 2, node: number): void {
+    a.levers = a.levers.filter((f) => !(f.lever.x === by.x && f.lever.y === by.y && f.lever.z === by.z));
+    const f: LeverFlip = { lever: by, door: p, axis, hatch: this.grid.cls(p.x, p.y, p.z)?.openable === 'trapdoor', back: false, told: false };
+    a.levers.push(f);
+    this.scheduleLeverBack(a, f, node);
+  }
+
+  /**
+   * the flip back of `f`'s lever as a close of its door: on the first node out of the door's cells after `node` (a hatch:
+   * as `scheduleHatchClose`), when the lever is in reach from there; else a line says it stays on.
+   */
+  private scheduleLeverBack(a: Active, f: LeverFlip, node: number): void {
+    const d = f.door;
+    let j = node;
+    if (f.hatch) {
+      for (; j < a.path.length; j++) {
+        const n = a.path[j]!;
+        if (n.x !== d.x || n.z !== d.z || n.feet + BODY_HEIGHT <= d.y + 1e-6) break;
+      }
+    } else while (j < a.path.length && a.path[j]!.x === d.x && a.path[j]!.z === d.z) j++;
+    const n = a.path[j];
+    if (!n) return; // the walk ends in the doorway: said when it ends
+    if (n.move === 'swim' || n.move === 'swimOut') return this.tellLever(a, f.lever, 'the body swims where it would be flipped back');
+    const eye = { x: n.x + 0.5, y: n.feet + EYE, z: n.z + 0.5 };
+    if (closestDistance(eye, f.lever) > OPENER_REACH || cornerDistance(eye, f.lever) > OPENER_SERVER_REACH) return this.tellLever(a, f.lever, 'out of reach from the far side');
+    a.doors.push({ p: d, axis: f.axis, closeAt: j });
+  }
+
+  /** the door / hatch `p` is shut again (its lever flipped back). */
+  private leverBack(a: Active, p: Vec3): void {
+    for (const f of a.levers) if (f.door.x === p.x && f.door.y === p.y && f.door.z === p.z) f.back = true;
+  }
+
+  /** one line for a lever this walk flipped on and leaves on. */
+  private tellLever(a: Active, o: Opener, why: string): void {
+    const f = a.levers.find((l) => l.lever.x === o.x && l.lever.y === o.y && l.lever.z === o.z);
+    if (!f || f.told || f.back) return;
+    f.told = true;
+    this.log.info(`goto: ${openerText(o)} left on (${why})`);
   }
 
   /** Close the door at `p` once the body has left its cells (the first node after `node` outside them). */

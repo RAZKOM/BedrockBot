@@ -532,16 +532,44 @@ export class NavGrid {
     if (!isPassage(c)) return CROSS_BLOCKED;
     const now = boxesAtCell(this.source, x, y, z, c) ?? c.boxes;
     if (!blocksCorridor(now, axis)) return CROSS_CLEAR;
-    if (!handUsable(c.name)) return CROSS_BLOCKED; // an iron door in the way cannot be opened by hand
+    if (!handUsable(c.name)) return CROSS_BLOCKED; // an iron door in the way cannot be opened by hand (`redstoneCrossing`)
+    return this.toggledClear(c, x, y, z, axis) ? CROSS_TOGGLE : CROSS_BLOCKED;
+  }
+
+  /**
+   * Track DR1: a closed iron door in the way of a body walking along `axis` through cell (x, y, z) that is out of
+   * the way once open. `crossing` says CROSS_BLOCKED for it (no hand opens it); the planner passes it with an
+   * opener of its own (nav/redstone.ts). False for every other cell, loaded or not.
+   */
+  redstoneCrossing(x: number, y: number, z: number, axis: 0 | 2): boolean {
+    const c = this.cls(x, y, z);
+    if (c?.openable !== 'door' || handUsable(c.name) || c.liquid || c.danger) return false;
+    const now = boxesAtCell(this.source, x, y, z, c) ?? c.boxes;
+    return blocksCorridor(now, axis) && this.toggledClear(c, x, y, z, axis);
+  }
+
+  /**
+   * Track DR1: a closed iron trapdoor (hatch) that `hatch` would pass once open (CROSS_BLOCKED there: no hand
+   * opens it); the planner passes it with a lever of its own (nav/redstone.ts).
+   */
+  redstoneHatch(x: number, y: number, z: number): boolean {
+    const c = this.cls(x, y, z);
+    if (c?.openable !== 'trapdoor' || c.open || handUsable(c.name) || c.liquid || c.danger) return false;
+    const open = toggledTrapdoorBoxes(c);
+    return open.length === 1 && thinPanel(open[0]!) && this.hatchRoom(x, y, z, open[0]!);
+  }
+
+  /** a door / gate cell's toggled state leaves the corridor along `axis` free. */
+  private toggledClear(c: TerrainClass, x: number, y: number, z: number, axis: 0 | 2): boolean {
     let toggled: readonly Box[];
     if (c.openable === 'gate') {
       toggled = toggledGateBoxes(c);
     } else {
       const lower = c.doorUpper ? this.cls(x, y - 1, z) : c;
-      if (lower?.openable !== 'door') return CROSS_BLOCKED;
+      if (lower?.openable !== 'door') return false;
       toggled = doorBoxes(c.states, { ...lower.states, open_bit: lower.open ? 0 : 1 });
     }
-    return blocksCorridor(toggled, axis) ? CROSS_BLOCKED : CROSS_TOGGLE;
+    return !blocksCorridor(toggled, axis);
   }
 
   /** The cell a door / gate at (x, y, z) is used through (a door's lower half). */

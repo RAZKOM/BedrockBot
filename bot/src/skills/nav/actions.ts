@@ -26,8 +26,12 @@ export interface NavActions {
   dig?: (p: Vec3, opts?: { conditions?: BreakConditions }) => Promise<SkillResult>;
   /** Make a throwaway block occupy cell p (click the neighbour across `face`). */
   place?: (p: Vec3, face: NavBlockFace) => Promise<SkillResult>;
-  /** Open (toggle) the door / gate / trapdoor at p. */
-  useBlock?: (p: Vec3) => Promise<SkillResult>;
+  /**
+   * Open (toggle) the door / gate / trapdoor at p; press the button or flip the lever at p (an iron door's opener,
+   * Track DR1). `look: false`: the click goes out with the view as it is (the server does not check it): the walk
+   * keeps facing the door it is about to go through.
+   */
+  useBlock?: (p: Vec3, opts?: { look?: boolean }) => Promise<SkillResult>;
   /** Item names the planner may place, preferred first. */
   throwawayItems?: string[];
 }

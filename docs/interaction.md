@@ -168,7 +168,7 @@ state, 2 to 3 ticks after the click.
 | trapdoor | `open_bit` | |
 | button | `button_pressed_bit` | the server releases it about 1.3 s later (wooden); a second press while pressed: `already_pressed` |
 | lever | `open_bit` (on) | |
-| iron door / iron trapdoor | | `not_usable` (redstone only), no click |
+| iron door / iron trapdoor | | `not_usable` (redstone only), no click. A walk opens one with its own button, lever or pressure plate (setting `ironDoors`, [dev/pathfinding.md](dev/pathfinding.md) "Iron doors") |
 
 `want`: `'toggle'` (default), `'open'`, `'closed'`; when the state already matches, no click
 (`{ ok: true, changed: false }`). Buttons and levers take `toggle` only (`toggle_only`).
@@ -204,18 +204,19 @@ corrections. Door panels of door types newer than the block data take minecraft-
 
 ## Navigator wiring
 
-The Navigator takes `actions: { place?: (p, face) => Promise<SkillResult>; useBlock?: (p) => Promise<SkillResult>; throwawayItems?: string[] }`.
+The Navigator takes `actions: { place?: (p, face) => Promise<SkillResult>; useBlock?: (p, opts?) => Promise<SkillResult>; throwawayItems?: string[] }`.
 Use the skill objects, not the `BotSkills` methods (those cancel the running skill, i.e. the goto):
 
 ```ts
 actions: {
   place: (p, face) => skills.placer!.place(p, { face, item: throwaway, look: false }),
-  useBlock: (p) => skills.user!.useBlock(p, { want: 'open' }),
+  useBlock: (p, o) => skills.user!.useBlock(p, { want: 'toggle', ...o }), // o.look false: an iron door's button / lever
   throwawayItems: throwaway,               // e.g. ['cobblestone', 'dirt', 'netherrack']
 }
 ```
 
-`look: false` keeps the navigator's yaw (the server does not check the view); for pillar-up call
+`look: false` keeps the navigator's yaw (the server does not check the view; the walk presses an iron door's button or
+flips its lever that way, so the body keeps facing the door it goes through at once); for pillar-up call
 `place(feetCell)` while standing (the skill jumps) or while already rising over the cell.
 
 ## Tests

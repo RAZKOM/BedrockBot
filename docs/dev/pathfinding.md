@@ -98,7 +98,7 @@ node with no floor of its own ("A walk starts from wherever the body stands", un
 | jump | 4 cardinal | rise in (0.5625, 1.25]; the start column free up to the target's head. From a partial floor high in its cell (feet above `y + 0.75`: a chest 0.95, a dirt path 0.9375) the target can be two cells up (a full block beside the node's own cell) | `jump` 9 |
 | drop | 4 cardinal | target column free from the feet to the head, fall through free cells, at most 3 blocks | `walk` + fall(n) (5 / 7 / 9) + `landing` 2; + `irreversibleDrop` 30 when higher than 1.25 |
 | long drop (`drop`) | 4 cardinal | `falls` policy: nothing to land on within 3, the first floor below within `maxScan` (48); harmless, a water-bucket clutch, or damage within the health budget (see "Long falls") | `walk` + fall(n) + `landing` + `irreversibleDrop` + (0 / `clutchCost` 40 / HP x `hpCost` 40) |
-| walk through a doorway | 4 cardinal | door / gate cells let the 0.6-wide corridor pass now, or after a toggle (needs `useBlock`); the doorway within a step of the feet, also one cell up from a partial floor (a dirt path or carpet in front of the door, whose own cell is not part of the corridor), and out of it onto a floor a step lower in the cell below | `walk` + `door` 10 per toggle |
+| walk through a doorway | 4 cardinal | door / gate cells let the 0.6-wide corridor pass now, or after a toggle (needs `useBlock`; an iron door with its own button, lever or plate on this side: "Iron doors"); the doorway within a step of the feet, also one cell up from a partial floor (a dirt path or carpet in front of the door, whose own cell is not part of the corridor), and out of it onto a floor a step lower in the cell below | `walk` + `door` 10 per toggle |
 | dig-through (`walk` + `act.dig`; Baritone `MovementTraverse`) | 4 cardinal, same level | `allowBreak` + `dig`; full-block floors; the 1 or 2 body cells ahead are breakable (rules below), the upper one with the falling stack over it (`includeFalling`) | `walk` + per cell (break ticks + `dig` 12) |
 | ascend with breaks (`jump` + `act.dig`; Baritone `MovementAscend`) | 4 cardinal, one up | `allowBreak`; the start stands on a full block, the target's floor is a full block, the same-level cell is blocked; breaks the head room over the start (x, y + 2), the target's feet cell and the cell over it (the top one with the falling stack); refused whenever a gravity block sits 3 above the start, head room broken or not (Baritone's rule, kept even with `allowGravityAbove`) | `jump` 9 + per cell (break ticks + `dig`) |
 | descend with breaks (`drop` + `act.dig`; Baritone `MovementDescend`) | 4 cardinal, one down | `allowBreak`; a known full floor two below, the three body cells of the lower column breakable (the top one with the falling stack); never into liquid (liquid cells and cells beside one are refused); into open ground (the two cells over the floor ahead free: a staircase down) only towards a goal below the node, into rock or under a lintel whenever the plain drop is blocked | `walk` + fall(1) 5 + `landing` 2 + per cell (break ticks + `dig`) |
@@ -183,6 +183,64 @@ again (the navigator leaves sneak to a running use / close). A close that fails 
 whose body is in the hatch cell (a re-plan while climbing through it, or from a node already out of it, once dropped
 the close). The climb controller backs up to a column centre behind the body instead of turning round first. Pillars
 need the cell 3 above the feet free (PlaceSkill's head room for the jump), so a 3-high room gets no pillar plan.
+
+### Iron doors
+
+Track DR1; `nav/redstone.ts`, `grid.ts` `redstoneCrossing` / `redstoneHatch`, `astar.ts` `doorway` / `hatchUse`, the
+navigator's use and close actions. A hand does not open an iron door or an iron trapdoor (`interact/use.ts`
+`handUsable`; `crossing` and `hatch` keep answering `CROSS_BLOCKED`). With the setting `ironDoors` (on by default;
+`PathOptions.ironDoors`, needs `allowOpen`) a walk passes one the way a player does: with the opener the door has on
+the walk's side.
+
+What counts as the door's opener (the redstone the game uses only as far as needed; no wires are traced):
+
+| Opener | Counts when | What the walk does |
+|---|---|---|
+| button (any `*_button`) | not pressed; its cell touches a door half (6 neighbours), or the block it is on (from `facing_direction`) touches one and carries power (a full cube that is no glass, ice, glowstone, sea lantern, leaves, slime, piston, observer ...); not past the door's plane along the walk; the eye of the body in front within 4.5 of it (to the closest point; 6.7 to its corner) | presses it from the node in front, waits for the door's own update, walks through at once |
+| lever | the same, off (one already on with the door shut drives something else) | flips it on, walks through, flips it back from the first node out of the door's cells when it is in reach there |
+| pressure plate (any `*_pressure_plate`) | in the feet cell of the node in front of the door (a body on a full floor there) and touching a door half, no signal | steps on it (no click), waits on it for the door, walks through |
+
+The usual builds are covered: a button or a lever on the wall beside the door at either half's height, on the block
+above it, on the floor next to it, a plate in front of it on each side. A door with an opener only on the far side is a
+wall from here (the plate inside is the way back out). Nothing that does not touch the door in the way is ever pressed
+or flipped, and no tripwire, target block, daylight sensor or observer. The click goes out with the view as it is
+(`useBlock(p, { look: false })`: the server checks no view, docs/interaction.md "What BDS 1.26.60 checks"), so the body
+keeps facing the door: with the 2-tick look at a button beside the door's upper half the follower started forward while
+still turned 60 degrees away and the body caught the wall's corner for 6 ticks (BDS, below). A click needs no line of
+sight either: a lever beside a hatch is flipped from the ladder under it.
+
+The planner: a door cell that `crossing` blocks and `redstoneCrossing` passes (an iron door, out of the way once open)
+is a doorway when `findOpener` finds an opener for the node the walk enters it from; the move's `use` entry is the
+door's lower half with the opener on it (`RedstoneUse.by`), priced like a door (`door`, 10). Plates come first (no
+click), then buttons, then levers (a button and a plate put the door back by themselves), the nearest of a kind. A
+button's or a plate's door shuts by itself, so no move out of the doorway it opened may stop for an action first: a
+second door right behind it that needs a use is no way (an airlock of two buttoned iron doors is a wall; with a lever
+on the first one the walk stands in that doorway, which stays open, and opens the second). An iron trapdoor (a hatch)
+takes a lever only: a button's pulse (1 s stone, 1.5 s wooden) or a plate's is shorter than a climb or a slide through
+the hatch cell (a ladder: 0.2 blocks a tick up, 0.15 down, about 3 blocks to pass); the lever must be on the walk's side
+of the hatch's plane (up: at its level or below, down: at its level or above).
+
+The navigator: the use action presses or flips the opener (a plate: none, the body stands on it), then waits up to 40
+ticks for the door's own block update (as for a wooden door). A button already pressed by someone a moment ago is a
+press. The door, its upper half and the opener are the action's own cells: their updates re-plan nothing. A door that
+stays shut (the opener drives something else) is a wall for the rest of the walk: `goto: iron_door (x, y, z) stayed
+shut after the lever (x, y, z): a wall for the rest of this walk`, the action fails and the walk re-plans without it
+(`noAction`, the blacklist as for a door); a lever it flipped for that door is flipped back first. A button's or a
+plate's door: the leg runs on through the doorway at once (the action ends on the tick the door is open). A lever: the
+flip back is a close of the door (`want` closed, the lever clicked) scheduled on the first node out of the door's cells
+(a hatch: as `scheduleHatchClose`), whatever `closeDoors` / `closeTrapdoors` say; it survives a re-plan (the levers the
+goto flipped that are still on are scheduled again on the new path); only a lever this walk flipped on is ever flipped
+back. A lever out of reach from there, a flip back that fails twice, a swim node there or a walk that ends first leave
+it on with one line: `goto: lever (x, y, z) left on (out of reach from the far side)`.
+
+Measured on bds-act (BDS 1.26.60, e2e `act-irondoor`, the bot 4 blocks in front of the door, ticks as the bot sees
+them): a stone button, door open 20 ticks, the body clear of the door's cells 10 ticks after it opened, 10 before it
+shut; a wooden button, open 28, clear after 10, 18 before it shut; a lever flipped on and back (door open 20 ticks); the
+plates in and out, no click; a button inside only: `unreachable`, no click; an iron trapdoor over a ladder with its
+lever, down 134 ticks and up 123, the lever back off both times; 0 corrections in every case. On a server further away
+the margin shrinks by the round trip (the press reaches it half a trip after the bot sends it, the body's moves another
+half): a 10-tick margin covers 500 ms. A pulse that ends with the body in the doorway shuts the door on it (no damage;
+the walk is corrected or held, then re-plans).
 
 ### The moves that dig
 
@@ -269,7 +327,7 @@ Where Baritone and our measured BDS rules disagree, the safer rule is kept (the 
 
 | Rule | Baritone (`MovementHelper`) | Ours before the port | Kept, and why |
 |---|---|---|---|
-| `canWalkThrough` (may the body occupy a cell) | YES: air, plants, open and closed wooden doors and gates (iron doors NO), a carpet or a snow layer under 3 layers over a floor, a still water source with nothing flowing and no liquid above; NO: fire, cobweb, end portal, berry bushes, powder snow, dripstone, cocoa, skulls, amethyst, azalea, slabs, trapdoors, honey, end rods, lava, flowing water, cauldrons | no collision box (a ladder's thin box aside), no liquid, no hazard, no scaffolding | ours, as a ternary: a still water source is MAYBE and only the swim moves enter it (`NavGrid.swim`: no flow-push model); doors and gates are not "walked through" but planned per axis (`crossing`, `standThrough`; a closed iron door or trapdoor in the way is CROSS_BLOCKED since the port, it cannot be opened by hand: `interact/use.ts handUsable`); carpets and snow layers from 2 layers are floors in their own cell (measured, decision 0022) rather than passable; every hazard without a box (fire, berry bush, powder snow, wither rose) is NO |
+| `canWalkThrough` (may the body occupy a cell) | YES: air, plants, open and closed wooden doors and gates (iron doors NO), a carpet or a snow layer under 3 layers over a floor, a still water source with nothing flowing and no liquid above; NO: fire, cobweb, end portal, berry bushes, powder snow, dripstone, cocoa, skulls, amethyst, azalea, slabs, trapdoors, honey, end rods, lava, flowing water, cauldrons | no collision box (a ladder's thin box aside), no liquid, no hazard, no scaffolding | ours, as a ternary: a still water source is MAYBE and only the swim moves enter it (`NavGrid.swim`: no flow-push model); doors and gates are not "walked through" but planned per axis (`crossing`, `standThrough`; a closed iron door or trapdoor in the way is CROSS_BLOCKED since the port, it cannot be opened by hand: `interact/use.ts handUsable`; with `ironDoors` the planner passes one with its own opener, "Iron doors"); carpets and snow layers from 2 layers are floors in their own cell (measured, decision 0022) rather than passable; every hazard without a box (fire, berry bush, powder snow, wither rose) is NO |
 | `canWalkOn` (a floor) | normal cubes except magma (setting), bubble columns and honey; azalea; ladders and vines; farmland, dirt paths, soul sand; chests; glass; stairs; slabs (bottom per setting, default on); water MAYBE (`assumeWalkOnWater`), lava MAYBE (`assumeWalkOnLava`) | the shape: a box top covering the cell's centre, at most 1 high, not a hazard | ours. Honey stays a floor with the slow penalty (x5) although Baritone refuses it: a bot standing on a honey floor must find its start node (see "Known gaps"; the physics does not model the stickiness). Magma stays no floor (= Baritone's default; `canWalkOn(c, { allowMagma })` is there for a sneaking follower). Known Bedrock differences: glass panes and iron bars are floors by shape (the body stands on the 1-high post; Baritone says NO), mud is a floor (Bedrock's 14/16 box; Baritone's normal-cube test says NO), ladders are never floors (climb nodes, "Movement variety"), water never (swim moves), lava never |
 | `fullFloor` (the floor of the node above) | (the movements test `canWalkOn` of the block below) | `below.floor && below.top === 1` | ours: a node's floor in the cell below needs a top of exactly 1; partial tops (soul sand 0.875, farmland 0.9375, slabs 0.5) are nodes in their own cell |
 | `avoidWalkingInto` | any fluid, magma (setting), cactus, berry bushes, fire, end portal, cobweb, bubble column | `TerrainClass.danger`: fire, soul fire, magma, cactus, lit campfires, berry bushes, wither rose, cobweb, powder snow, pointed dripstone, end portal, nether portal, end gateway, lava cauldron; plus liquids | ours (a superset: wither roses, powder snow, dripstone, portals, lit campfires) |
@@ -1500,8 +1558,8 @@ Per tick, from `InputLoop.onBeforeStep` (the command applies to the same tick):
 | dig | `actions.dig(p)` per cell in the plan's break order (the higher cell first); cells already free are skipped; the whole list is re-read after every dig (a cell a falling stack refilled under `allowGravityAbove` is dug again after `DIG_SETTLE_TICKS` 12, at most `DIG_REPEATS` 8 extra digs), and a dig node that also places (pillar under a lid) places next | every cell is free; a failure marks the cell not breakable and re-plans |
 | dig-down | the dig action on the block under the feet; the follower then presses nothing until the body stands in the node (`downward` target: idle) | the body is on the ground in the cell below |
 | sneak | no action: the follower holds sneak while the target is a `sneak` node (into, through and out of the low cells), so the body enters the gap already 1.49 high, and until the footprint is clear of the last low cell; sprint stays off for 10 ticks after | the next node is a plain walk |
-| use (door / gate) | `actions.useBlock(p)` when the cell still blocks the move's axis | `crossing` along the axis is clear (40 ticks at most); with `closeDoors` a close is scheduled on the first node out of the door cell |
-| close | `actions.useBlock(p)` on that node | the door / gate blocks the axis again |
+| use (door / gate) | `actions.useBlock(p)` when the cell still blocks the move's axis; an iron door's opener instead (`useBlock(opener, { look: false })`, a plate: nothing, "Iron doors") | `crossing` along the axis is clear (40 ticks at most); with `closeDoors` a close is scheduled on the first node out of the door cell (a lever it flipped: always) |
+| close | `actions.useBlock(p)` on that node (an iron door: its lever) | the door / gate blocks the axis again |
 | place (pillar-up) | `actions.place(p, 'down')` from standing; the action jumps and clicks the top of the block below once the feet are above the cell (the PlaceSkill: jump tick 4, feet +1.17, 6 ticks per step) | the result is ok and the body stands on the new block; landing back at the old height is a failure |
 
 Block updates at cells the running goto's actions change never trigger re-plans.
@@ -2138,6 +2196,8 @@ the start (`no_progress`); n expanded[, search limit hit][, touched unloaded wor
 | `test/e2e/nav-parkour.test.ts` | 1-block, 2-block and 2-block-1-lower gaps over a 4-deep pit with water, 20 crossings each (`PARKOUR_RUNS`); a 1-wide bridge with a turn, edge sneaking off / on (`BRIDGE_RUNS`) |
 | `test/unit/skills/fall.test.ts` | long falls: the measured fall damage model (heights, soft landings, enchantments), the waterloggable table and the clutch target, the live policy, long drops in the planner (a 12-block plateau: none without a policy, the drop with its cost, refused over the budget / with maxDrop 1 / health unknown, Feather Falling, the staircase preferred, hay without a budget, the clutch drop, refused onto a top slab / in the no-water area / over clutchMax), the note on a refused fall, closed loops (the drop walked, the note at health 12, the clutch with a fake server), the scan's planner cost on 300 random paths; no plannable drop beyond the budget with a bucket, the clutch pricing and its tie, a ladder column, `acceptsDrop`, the drop re-checked before the step off (health 20 -> 12 on the way: no drop, the note), `shouldClutch` (margin, kill, creative, base, fight), no clutch through ladders / cobwebs / with Slow Falling, the guard bounded when the bucket never empties, finish on an exception and on dispose |
 | `test/e2e/fall-long.test.ts` | bds-gaunt: a 12-block tower with no way down but the fall: walked and arrived (8 HP, the model's), and at health 12 unreachable with the note, twice each |
+| `test/unit/skills/nav-irondoor.test.ts` | Track DR1: which openers count (support from the state, powered support, idle, the walk side, a plate under the body); the planner through a room's iron door with a button outside (a wall without `ironDoors`, and from inside), an opener only inside, plates on both sides, the airlock rule (no stop in a buttoned doorway), an iron trapdoor with its lever (a button is none); closed loops on a small redstone model (stone and wooden button pulses, a lever flipped back, plates in and out, a lever already on left alone, a button inside only, a lever that drives another door: flipped back, the way round through a wooden door, a hatch down and up, a hatch dropped through into water: the lever left on with a line) |
+| `test/e2e/act-irondoor.test.ts` (bds-act) | Track DR1: a stone and a wooden button beside a room's iron door (the door's opening against the body clear of its cells), a lever flipped back, plates in and out, a button inside only (unreachable, no click), an iron trapdoor over a ladder with its lever; `DR1_TRACE=1` prints the keys and the body per tick |
 | `test/unit/skills/nav-trapdoor.test.ts` | panels and `hatch` states; the planner down / up through a hatch for every facing and half (never out through the panel side), without `allowOpen`, open (no use), iron / `noAction` / `moves.trapdoor` false, the roof-layer hatch (down only), drops to a floor and into water, a panel in a doorway; closed loops with fake actions (open, closed behind, `closeTrapdoors` false) |
 | `test/e2e/nav-hatch.test.ts` | bds-move: a farm-style hatch (walking-layer trapdoor, ladder to the floor layer, a 3-high room under it); clicks from the ladder while sneaking with an empty hand, a pickaxe, a sword, a block, a shulker box (raw: rejected with an item; UseSkill: opened); with a pickaxe, a block, a shulker box held: down and up twice each, both panel sides, opened and closed behind every time, no pillar or dig (allowPlace / allowBreak on) |
 | `test/e2e/nav-trapdoor.test.ts` | bds-move: truth-built shafts under a platform: closed hatch down and up (panel opposite the ladder and on its side), open top-half hatch down and up with no action, the roof-layer hatch (down, no plan up), a ladderless hatch over a pool (fall of 8); 0 corrections |
@@ -2178,4 +2238,7 @@ Each in full, with its numbers, in the decision named.
 - A run of four 1-block terraces gave a correction after the last landing (decision 0009 "Open points").
 - A hatch in the roof layer is down only; a closed trapdoor in a corridor is not toggled to walk through (decision 0048
   "Open points").
+- Iron doors ("Iron doors"): only an opener touching the door (or through the block it is on) counts, no wire is
+  traced; an iron trapdoor opens with a lever only; two buttoned iron doors in a row are a wall; a button's margin on a
+  far server is its pulse less 10 ticks less the round trip.
 - Swimming, ladders, parkour, water and digging out: the limits under "Movement variety", "Water" and its parts.

@@ -248,7 +248,7 @@ export class BotSkills implements Skills {
                 return r;
               });
             },
-          useBlock: (p) => this.user?.useBlock(p, { want: 'toggle' }) ?? Promise.resolve({ ok: false as const, reason: 'no_user' }),
+          useBlock: (p, o) => this.user?.useBlock(p, { want: 'toggle', ...(o?.look === false ? { look: false } : {}) }) ?? Promise.resolve({ ok: false as const, reason: 'no_user' }), // look: Track DR1
           ...opts.actions,
         },
         inventory: opts.inventory ?? (inventory ? () => inventory : undefined),

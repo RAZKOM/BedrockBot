@@ -216,6 +216,7 @@ export const afkTask: TaskDefinition = {
       });
       mob.skills.nav.setDigPenalty(() => settings.get('digPenalty'));
       mob.skills.nav.digWay = () => settings.get('digWay'); // a walk with no plain way digs one (natural blocks, never in the base)
+      mob.skills.nav.ironDoors = () => settings.get('ironDoors'); // Track DR1: iron doors with their own button, lever or plate
       mob.skills.throwawayReserve = () => settings.get('throwawayMin'); // decision 0051: the scaffold lends it only until a block is left behind
       // long falls and the water bucket clutch; no clutch water is ever planned inside the base
       mob.skills.falls.settings = () => ({ longFalls: settings.get('longFalls'), fallMargin: settings.get('fallMargin'), clutch: settings.get('clutch'), clutchMaxDrop: settings.get('clutchMaxDrop'), hostileFallHp: settings.get('hostileFallHp'), detourFallHp: settings.get('detourFallHp') }); // hostileFallHp, detourFallHp (F23)
