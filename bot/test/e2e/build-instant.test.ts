@@ -23,6 +23,7 @@
 //   BUILD_INSTANT=1        run it (with BDS_E2E=1)
 //   BUILD_INSTANT_ONLY     a regular expression of the cases (probe|rate|house|design|bridge|castle|drawn|gothic|creative)
 //   BUILD_INSTANT_OUT      a file the summary lines are appended to
+//   BUILD_INSTANT_IN_FLIGHT  Track CB1: buildInstantInFlight for the whole run (1: one at a time, as before)
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1.
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -192,7 +193,8 @@ describe.skipIf(!RUN)('@bds build: instant builds with the game commands (Track 
     // (no random ticks: grass spreading onto or dying off a cell of a box between its checksum and its save is the
     // game's change, not the undo's: the design case's area differed once by it)
     await buildCmd('gamerule', 'randomtickspeed', '0');
-    bot = await startBuildBot('Instant', builds, { home }, { values: { designs, [DESIGN_FETCH_KEY]: fetchFake }, settings: { autoUnload: false, autoMend: false, autoFly: false, buildResume: false } });
+    bot = await startBuildBot('Instant', builds, { home }, { values: { designs, [DESIGN_FETCH_KEY]: fetchFake }, settings: { autoUnload: false, autoMend: false, autoFly: false, buildResume: false, buildInstantInFlight: Number(process.env.BUILD_INSTANT_IN_FLIGHT ?? 1) } });
+    say(`buildInstantInFlight ${bot.settings.get('buildInstantInFlight')}`);
     await buildCmd('op', bot.name);
     await teleport(bot, centre(home));
     await clearArea(bot.truth, home, 40, 24);

@@ -118,6 +118,9 @@ commands goes in one burst, about 0.15 s a command. A castle `!design` drew (1 6
 minute at 240 a minute, about 3 minutes at 60. A test server took 240 a minute with every answer under a tenth of
 a second; a Realm has not been measured, so the default stays 60. The preview says what 240 would make it:
 `about 1 h 37 min at 60 a minute (!set buildInstantRate 240: about 24 min)`.
+Much faster: `!set buildInstantInFlight 8` (1 by default) sends up to 8 commands before the first answer comes, and
+then that count sets the pace instead of the minute: on a test server the castle above took under a minute with 8 and
+14 s with 32, block for block the same as one at a time. A Realm has not been tried yet, so it stays at 1.
 
 A large build goes in parts: a build more than 64 across (or of more than 65 536 cells in its box) is cut into tiles of
 whole columns, up to 512 x 384 x 512 in all. The preview says how many (`in 20 parts of whole columns`). The bot

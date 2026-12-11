@@ -3989,6 +3989,7 @@ build did; [operator.md](operator.md) "Instant builds").
 | Setting | Default | What it does |
 |---|---|---|
 | `buildInstantRate` | 60 | Commands a minute an instant build sends at most (10 to 240). A build of fewer commands goes at once, about 0.15 s a command; one of more waits for room each minute. BDS took 240 a minute (every answer under 0.11 s); a Realm is not measured, so the default is the one every operator command uses. |
+| `buildInstantInFlight` | 1 | Commands an instant build sends before the first is answered (1 to 32). 1 is one at a time at `buildInstantRate`; more sets the pace itself (the minute's limit no longer applies): BDS built the 5 821 commands of a large castle in 7.7 min one at a time without the gap, 58 s with 8 and 14 s with 32 in flight, every block as one at a time builds it. Off until a Realm run measures it. |
 
 ## Creative mode
 

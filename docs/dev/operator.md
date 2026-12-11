@@ -204,6 +204,27 @@ waiting for its answer), the rest waits for room. The preview's time is `command
 each full window). Past `buildInstantRate` 60 the preview says what the most it takes (240) would make it:
 `about 1 h 37 min at 60 a minute (!set buildInstantRate 240: about 24 min)` (`rateWords`, when it saves over 30 s).
 
+**Commands in flight** (Track CB1, decision [0157](../decisions/0157-operator-mode.md) addendum "commands in
+flight"). One at a time, a command waits for the bot's next tick to go out and the server's next tick to answer (91 ms
+on BDS, 45 to 60 ms on a Realm), and the runner adds its 150 ms gap: the bot waits, the server is idle. With the
+setting `buildInstantInFlight` over 1 (1 by default: everything above as it was) a pass's commands go through
+`run(cmd, { overlap: true })`: the runner sends the next as soon as this one is out (no gap; its order of sending
+kept), and `sendAround` keeps at most that many unanswered, sending the next as each is
+answered. The server runs one connection's commands in the order they come (its ordered channel), so the result is
+the result of one at a time. The count, not the minute, sets the pace: the job's window is `IN_FLIGHT_PER_MINUTE`
+(100 000, never reached), and its saves for `!undo` and the reach questions of its walks go one at a time at that rate
+too, so none waits behind the burst for room. The first refusal stops the sending; the commands already out (at most
+the count less one) are waited for, they ran; the end line names the refused command as before and `!build resume`
+plans the rest from the world. The preview says `about 30 s with 16 in flight` (`inFlightSeconds`: the 91 ms answer
+shared by the count, at least 0.6 ms a command, and the saves one at a time). Commands sent in flight are not counted in
+the runner's minute window (their count paces them), so an `!undo` or `!run` right after such a build does not wait
+for room (the large house's `!undo` right after its 2.4 s build: 51 s before that change, 0.1 s after). The window lives in B37's `sendAround`, as
+its `inFlight`. A command a player stands in is put aside by `nextStep` with every command that may not pass it, and
+it is sent after all of them, so the server still runs them in the plan's order. The window is emptied before the job
+waits for a player, before a walk, and at the end of a pass. Functions: `CommandRunner.run` (`overlap`), and in
+`chat/commands-operator.ts` `send`, `sendAround` (its `inFlight`), `pass` (in `buildJob`), `walkNear` (its
+`perMinute`) and the plan's `inFlight`.
+
 ### Parts of a build
 
 Track B36, decision [0157](../decisions/0157-operator-mode.md) addendum "instant builds in parts". One grid does not
@@ -325,6 +346,32 @@ The rate case: 120 `/setblock` of new blocks through the runner at `perMinute` 6
 each: at 60, 69.2 s (60 at once, then a wait); at 120 and 240, about 18 s (390 a minute: the 150 ms gap and the
 answer), every answer within 113 ms, all set, the connection spawned throughout.
 
+Commands in flight (Track CB1, bds-build). The castle's 5 821 commands (planned offline as the fixture test plans them,
+in the job's stage order) were replayed into flat areas by one bot:
+
+| Sending | Castle | Commands a minute | Answer (p50 / max) |
+|---|---|---|---|
+| the runner at `buildInstantRate` 240 (first 400, extrapolated) | about 20.5 min | 284 | 77 / 109 ms |
+| one at a time without the gap | 461 s | 758 | 91 / 121 ms |
+| 2 / 4 / 8 in flight | 231 / 115 / 58 s | 1 510 / 3 052 / 6 056 | 91 / 109 ms |
+| 16 / 32 in flight | 29.0 / 14.4 s | 12 025 / 24 321 | 91 / 109 ms |
+| 64 / 128 in flight | 7.4 / 3.6 s | 47 471 / 97 059 | 92 / 138 ms |
+
+At every count there were no refusals, no timeouts, no answer out of order, and no chat line; the connection stayed
+spawned. The castle at 32 and at one at a time, read back from the bot's world model, matched in all 351 944 cells but
+96 that the game changes by itself: 74 grass and dirt under blocks, and 22 spruce leaves (set without `persistent_bit` then,
+so they decayed; Track B37 sets them persistent since). A random sequence of 1 500 overwriting `/fill`, `/setblock` and `/clone` in
+inert blocks gave the same answers, ids and counts, command by command, at 1, 4, 32 and 128 in flight, and the same
+2 048 cells (`/testforblocks`).
+
+Through the job (`build-instant.test.ts` with `BUILD_INSTANT_IN_FLIGHT=16`):
+
+- **The large house:** 782 blocks in 125 commands in 2.4 s (the preview: about 1 s), read back exact, undone.
+- **The gothic hill castle:** 27 161 blocks in 5 843 commands over 20 parts in 66.3 s, against 31 min at 240 a
+  minute. The preview said about 35 s; the rest is the one walk, the 16 saves (2.4 s) and the read-back waits.
+- **The castle's checks:** the server read back 27 286 of 27 286 cells, the bot 27 288 with none wrong. `!undo` put
+  back 114 346 blocks in 30.2 s, the area as before.
+
 ## Tests
 
 - `bot/test/unit/skills/operator.test.ts`: the words, the parts (a partition of the box, each fits a command and a
@@ -356,6 +403,11 @@ answer), every answer within 113 ms, all set, the connection spawned throughout.
 - `operator-commands.test.ts` "Track B38": a tower of planks with glass windows on a slope stopped by the server's
   first air or glass command (its inside and a window still planks): `!build resume`, and the same words asked again,
   end cell for cell as the build never stopped, and `!undo` gives back the slope as it was.
+- `operator-commands.test.ts` "Track CB1": the wall at `buildInstantInFlight` 4 on a server that answers late: the
+  preview's time with 4 in flight, at most 4 unanswered, every build command overlapped, the saves alone, the same
+  wall and undo; a refusal with 4 in flight stops the sending (at most 3 more out), then `!build resume` finishes.
+  `test-command.test.ts` "Track CB1": overlapped commands go in order before any answer, with no gap, each with its
+  own answer, a failed one never holds the next, a plain one after them keeps the gap.
 - `bot/test/e2e/build-instant.test.ts` (`BUILD_INSTANT=1`, bds-build): the probe above, the rate, the large house, the
   recorded design with site work, a DG3 bridge with copies, each read back and undone; the builder in creative; the
   gothic hill castle in parts from beside it (`gothic`).

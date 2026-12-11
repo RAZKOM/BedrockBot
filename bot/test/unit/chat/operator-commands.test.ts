@@ -15,7 +15,7 @@ import type { ChatLine } from '../../../src/chat/text.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';
 import { silentLogger } from '../../../src/log.ts';
-import { OperatorBook } from '../../../src/skills/operator/operator.ts';
+import { OperatorBook, type Answer } from '../../../src/skills/operator/operator.ts';
 import { fmtBlockPos, NEEDS_WALKING, parseBlockArgs, type CommandDeps } from '../../../src/tasks/process/deps.ts';
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import type { JobResult } from '../../../src/tasks/process/result.ts';
@@ -55,6 +55,10 @@ function rig(
     near?: number;
     /** Track B37: options of the operator commands' own (the wait for a player in the way). */
     operator?: Partial<OperatorOptions>;
+    /** Track CB1: the setting buildInstantInFlight. */
+    inFlight?: number;
+    /** Track CB1: the fake server answers this many turns of the event loop late (commands in flight show). */
+    slow?: number;
   } = {},
 ) {
   const { conn } = connSetup();
@@ -87,138 +91,18 @@ function rig(
     y: Number(w[i + 1]),
     z: Number(w[i + 2]),
   });
+  const live = { now: 0, most: 0, overlapped: 0 };
   const ports: OperatorPorts = {
     runner: {
-      run: async (cmd) => {
-        sent.push(cmd);
-        if (o.hang?.(cmd)) return new Promise(() => undefined);
-        const no = o.refuse?.(cmd);
-        if (no)
-          return {
-            ok: false,
-            successCount: 0,
-            messageId: no,
-            params: [],
-            ms: 2,
-          };
-        const w = cmd.split(' ');
-        let n = 0;
-        if (w[0] === '/testforblock') {
-          const q = v(w, 1);
-          const nearBot = o.near === undefined || (Math.abs(q.x - pos.x) <= o.near && Math.abs(q.z - pos.z) <= o.near);
-          if (!nearBot || !(o.reach ?? ((x: number, z: number) => Math.abs(x) <= 100 && Math.abs(z) <= 100))(q.x, q.z)) return { ok: false, successCount: 0, messageId: 'commands.generic.outOfWorld', params: [], ms: 2 };
-          return nameAt(q.x, q.y, q.z) === w[4] ? { ok: true, successCount: 1, messageId: 'commands.testforblock.success', params: [], ms: 2 } : { ok: false, successCount: 0, messageId: 'commands.testforblock.failed.tile', params: [], ms: 2 };
+      run: async (cmd, ro) => {
+        live.most = Math.max(live.most, ++live.now);
+        if (ro?.overlap) live.overlapped++;
+        try {
+          if (o.slow) await settle(o.slow);
+          return await answer(cmd);
+        } finally {
+          live.now--;
         }
-        if (w[0] === '/setblock') {
-          // (Track B33: the game's answer for a block already so)
-          const q = v(w, 1);
-          if (nameAt(q.x, q.y, q.z) === w[4]) return { ok: false, successCount: 0, messageId: 'commands.setblock.noChange', params: [], ms: 2 };
-          if (!o.skip?.(cmd)) cells.set(k(q.x, q.y, q.z), w[4]!);
-          return { ok: true, successCount: 1, messageId: 'commands.setblock.success', params: [], ms: 2 };
-        }
-        if (w[0] === '/fill') {
-          const a = v(w, 1);
-          const b = v(w, 4);
-          const hollow = w.slice(8).includes('hollow');
-          if (!o.skip?.(cmd))
-            each(a, b, (x, y, z) => {
-              const inside = hollow && x > a.x && x < b.x && y > a.y && y < b.y && z > a.z && z < b.z;
-              const to = inside ? 'air' : w[7]!;
-              if (nameAt(x, y, z) !== to) n++;
-              cells.set(k(x, y, z), to);
-            });
-          return {
-            ok: true,
-            successCount: 1,
-            messageId: 'commands.fill.success',
-            params: [String(n)],
-            ms: 3,
-          };
-        }
-        if (w[0] === '/clone') {
-          const a = v(w, 1);
-          const d = v(w, 7);
-          const copy: [string, string][] = [];
-          each(a, v(w, 4), (x, y, z) => copy.push([k(d.x + x - a.x, d.y + y - a.y, d.z + z - a.z), nameAt(x, y, z)]));
-          for (const [key, name] of copy) cells.set(key, name);
-          return {
-            ok: true,
-            successCount: 1,
-            messageId: 'commands.clone.success',
-            params: [String(copy.length)],
-            ms: 3,
-          };
-        }
-        if (w[1] === 'save') {
-          const a = v(w, 3);
-          const b = v(w, 6);
-          const got: string[] = [];
-          each(a, b, (x, y, z) => got.push(nameAt(x, y, z)));
-          structures.set(w[2]!, {
-            size: { x: b.x - a.x + 1, y: b.y - a.y + 1, z: b.z - a.z + 1 },
-            cells: got,
-          });
-          return {
-            ok: true,
-            successCount: 1,
-            messageId: 'commands.structure.save.success',
-            params: [w[2]!],
-            ms: 4,
-          };
-        }
-        if (w[1] === 'load') {
-          const s = structures.get(w[2]!);
-          if (!s)
-            return {
-              ok: false,
-              successCount: 0,
-              messageId: 'commands.structure.load.notFound',
-              params: [w[2]!],
-              ms: 2,
-            };
-          const a = v(w, 3);
-          each(
-            a,
-            {
-              x: a.x + s.size.x - 1,
-              y: a.y + s.size.y - 1,
-              z: a.z + s.size.z - 1,
-            },
-            (x, y, z, i) => cells.set(k(x, y, z), s.cells[i]!),
-          );
-          return {
-            ok: true,
-            successCount: 1,
-            messageId: 'commands.structure.load.success',
-            params: [w[2]!],
-            ms: 4,
-          };
-        }
-        if (w[1] === 'delete') {
-          const had = structures.delete(w[2]!);
-          return had
-            ? {
-                ok: true,
-                successCount: 1,
-                messageId: 'commands.structure.delete.success',
-                params: [w[2]!],
-                ms: 2,
-              }
-            : {
-                ok: false,
-                successCount: 0,
-                messageId: 'commands.structure.delete.notFound',
-                params: [w[2]!],
-                ms: 2,
-              };
-        }
-        return {
-          ok: false,
-          successCount: 0,
-          messageId: 'commands.generic.unknown',
-          params: [],
-          ms: 1,
-        };
       },
     },
     ops: {
@@ -233,6 +117,138 @@ function rig(
         ),
     },
   };
+  // (the fake server: what each command does to the world, in the order they are answered)
+  function answer(cmd: string): Promise<Answer & { ms: number }> | (Answer & { ms: number }) {
+    sent.push(cmd);
+    if (o.hang?.(cmd)) return new Promise(() => undefined);
+    const no = o.refuse?.(cmd);
+    if (no)
+      return {
+        ok: false,
+        successCount: 0,
+        messageId: no,
+        params: [],
+        ms: 2,
+      };
+    const w = cmd.split(' ');
+    let n = 0;
+    if (w[0] === '/testforblock') {
+      const q = v(w, 1);
+      const nearBot = o.near === undefined || (Math.abs(q.x - pos.x) <= o.near && Math.abs(q.z - pos.z) <= o.near);
+      if (!nearBot || !(o.reach ?? ((x: number, z: number) => Math.abs(x) <= 100 && Math.abs(z) <= 100))(q.x, q.z)) return { ok: false, successCount: 0, messageId: 'commands.generic.outOfWorld', params: [], ms: 2 };
+      return nameAt(q.x, q.y, q.z) === w[4] ? { ok: true, successCount: 1, messageId: 'commands.testforblock.success', params: [], ms: 2 } : { ok: false, successCount: 0, messageId: 'commands.testforblock.failed.tile', params: [], ms: 2 };
+    }
+    if (w[0] === '/setblock') {
+      // (Track B33: the game's answer for a block already so)
+      const q = v(w, 1);
+      if (nameAt(q.x, q.y, q.z) === w[4]) return { ok: false, successCount: 0, messageId: 'commands.setblock.noChange', params: [], ms: 2 };
+      if (!o.skip?.(cmd)) cells.set(k(q.x, q.y, q.z), w[4]!);
+      return { ok: true, successCount: 1, messageId: 'commands.setblock.success', params: [], ms: 2 };
+    }
+    if (w[0] === '/fill') {
+      const a = v(w, 1);
+      const b = v(w, 4);
+      const hollow = w.slice(8).includes('hollow');
+      if (!o.skip?.(cmd))
+        each(a, b, (x, y, z) => {
+          const inside = hollow && x > a.x && x < b.x && y > a.y && y < b.y && z > a.z && z < b.z;
+          const to = inside ? 'air' : w[7]!;
+          if (nameAt(x, y, z) !== to) n++;
+          cells.set(k(x, y, z), to);
+        });
+      return {
+        ok: true,
+        successCount: 1,
+        messageId: 'commands.fill.success',
+        params: [String(n)],
+        ms: 3,
+      };
+    }
+    if (w[0] === '/clone') {
+      const a = v(w, 1);
+      const d = v(w, 7);
+      const copy: [string, string][] = [];
+      each(a, v(w, 4), (x, y, z) => copy.push([k(d.x + x - a.x, d.y + y - a.y, d.z + z - a.z), nameAt(x, y, z)]));
+      for (const [key, name] of copy) cells.set(key, name);
+      return {
+        ok: true,
+        successCount: 1,
+        messageId: 'commands.clone.success',
+        params: [String(copy.length)],
+        ms: 3,
+      };
+    }
+    if (w[1] === 'save') {
+      const a = v(w, 3);
+      const b = v(w, 6);
+      const got: string[] = [];
+      each(a, b, (x, y, z) => got.push(nameAt(x, y, z)));
+      structures.set(w[2]!, {
+        size: { x: b.x - a.x + 1, y: b.y - a.y + 1, z: b.z - a.z + 1 },
+        cells: got,
+      });
+      return {
+        ok: true,
+        successCount: 1,
+        messageId: 'commands.structure.save.success',
+        params: [w[2]!],
+        ms: 4,
+      };
+    }
+    if (w[1] === 'load') {
+      const s = structures.get(w[2]!);
+      if (!s)
+        return {
+          ok: false,
+          successCount: 0,
+          messageId: 'commands.structure.load.notFound',
+          params: [w[2]!],
+          ms: 2,
+        };
+      const a = v(w, 3);
+      each(
+        a,
+        {
+          x: a.x + s.size.x - 1,
+          y: a.y + s.size.y - 1,
+          z: a.z + s.size.z - 1,
+        },
+        (x, y, z, i) => cells.set(k(x, y, z), s.cells[i]!),
+      );
+      return {
+        ok: true,
+        successCount: 1,
+        messageId: 'commands.structure.load.success',
+        params: [w[2]!],
+        ms: 4,
+      };
+    }
+    if (w[1] === 'delete') {
+      const had = structures.delete(w[2]!);
+      return had
+        ? {
+            ok: true,
+            successCount: 1,
+            messageId: 'commands.structure.delete.success',
+            params: [w[2]!],
+            ms: 2,
+          }
+        : {
+            ok: false,
+            successCount: 0,
+            messageId: 'commands.structure.delete.notFound',
+            params: [w[2]!],
+            ms: 2,
+          };
+    }
+    return {
+      ok: false,
+      successCount: 0,
+      messageId: 'commands.generic.unknown',
+      params: [],
+      ms: 1,
+    };
+  }
   const processes = new ProcessManager();
   const walks: Vec3[] = [];
   // off every box of the cases, and within 4 chunks of them (beyond that the server is asked first: the reach case)
@@ -246,7 +262,11 @@ function rig(
     skills: undefined,
     world,
     processes,
-    settings: new RuntimeSettings(),
+    settings: (() => {
+      const st = new RuntimeSettings();
+      if (o.inFlight) st.set('buildInstantInFlight', o.inFlight);
+      return st;
+    })(),
     pve: undefined,
     log: silentLogger,
     isOwner: () => true,
@@ -289,6 +309,7 @@ function rig(
     send,
     walks,
     moveTo: (p: Vec3) => (pos = p),
+    live,
   };
 }
 
@@ -698,6 +719,65 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
     expect(undone.join(' ')).not.toMatch(/cannot/);
     expect(r.walks.length).toBeGreaterThan(walked);
     expect(asBefore(r)).toBe(true);
+  });
+
+  it('Track CB1: buildInstantInFlight 4: the preview says the time with 4 in flight; up to 4 unanswered, sent in order, the saves alone; the same wall, the same undo', async () => {
+    const r = rig({ instant: cellsOf, inFlight: 4, slow: 3 });
+    const preview = await ask(r, 'preset wall -90 61 0 instant');
+    expect(preview.join(' ')).toMatch(/after 6 saves for !undo, about \d+ s with 4 in flight/);
+    expect(preview.join(' ')).not.toMatch(/a minute/);
+    const end = await ask(r, 'yes');
+    expect(end.at(-1)).toMatch(/: done: 2 ?174 blocks in \d+ commands over 6 parts, .*read back: every cell as planned; !undo puts it back$/);
+    expect(built(r)).toBe(true);
+    expect(r.live.most).toBe(4);
+    expect(r.live.overlapped).toBe(r.sent.filter((c) => /^\/(fill|setblock|clone) /.test(c)).length);
+    // each part's save goes alone, just before its first command
+    const saves = r.sent.filter((c) => c.startsWith('/structure save '));
+    expect(saves).toHaveLength(6);
+    expect(r.sent.findIndex((c) => /^\/(fill|setblock|clone) /.test(c))).toBe(r.sent.indexOf(saves[0]!) + 1);
+    await r.send('!undo yes');
+    for (let i = 0; i < 200 && r.processes.userProcesses().length > 0; i++) await settle(20);
+    expect(asBefore(r)).toBe(true);
+  });
+
+  it('Track CB1: a refusal with 4 in flight: nothing more is sent after the ones already out, the line names it; !build resume finishes the wall', async () => {
+    let refuse = true;
+    const r = rig({ instant: cellsOf, inFlight: 4, slow: 3, refuse: (c) => (refuse && /^\/(fill|setblock) (3\d|[4-9]\d) /.test(c) ? 'commands.generic.unknown' : undefined) });
+    const end = await ask(r, 'preset wall -90 61 0 instant yes');
+    // (Track B37's stop line; the commands sent after the refused one before its answer ran, and are counted done)
+    expect(end.at(-1)).toMatch(/^build stopped: the server refused command \d+ \((\/fill|\/setblock)\) of part \d: .* \d+ of \d+ commands done \(\d+%\)\. !build resume carries on, !undo puts back what changed$/);
+    const first = r.sent.findIndex((c) => /^\/(fill|setblock) (3\d|[4-9]\d) /.test(c));
+    expect(r.sent.slice(first + 1).filter((c) => /^\/(fill|setblock|clone) /.test(c)).length).toBeLessThanOrEqual(3);
+    refuse = false;
+    const again = await collect(r, (reply) => r.control.resume(console0, reply));
+    expect(again.at(-1)).toMatch(/: done: .*read back: every cell as planned; !undo puts it back$/);
+    expect(built(r)).toBe(true);
+  });
+
+  it('Track CB1 with Track B37: 4 in flight and a player in the wall: the commands where they stand wait, the rest go in flight; when they step out the wall is as planned', async () => {
+    const r = rig({ instant: cellsOf, inFlight: 4, slow: 3, operator: { playerPollMs: 5, playerWaitMs: 60_000 } });
+    r.entities.set(7n, { type: 'minecraft:player', username: 'Alex', pos: { x: 5.5, y: 61 + 1.62, z: 1.5 } });
+    const got: string[] = [];
+    r.control.build(instantAsk('preset wall -90 61 0 instant yes'.split(' '))!, console0, (m) => got.push(m));
+    const job = () => r.processes.userProcesses()[0] as unknown as { waitingFor(): string | undefined } | undefined;
+    for (let t = 0; t < 4000 && !job()?.waitingFor(); t += 5) await settle(5);
+    expect(job()?.waitingFor()).toMatch(/Alex/);
+    const over = (c: string) => {
+      const m = /^\/(?:fill|setblock|clone) (-?\d+) (-?\d+) (-?\d+)(?: (-?\d+) (-?\d+) (-?\d+))?/.exec(c);
+      if (!m) return false;
+      const [x0, y0, z0] = [+m[1]!, +m[2]!, +m[3]!];
+      const [x1, y1, z1] = m[4] === undefined || c.startsWith('/setblock') ? [x0, y0, z0] : [+m[4], +m[5]!, +m[6]!];
+      return Math.min(x0, x1) <= 5 && 5 <= Math.max(x0, x1) && Math.min(y0, y1) <= 61 && 61 <= Math.max(y0, y1) && Math.min(z0, z1) <= 1 && 1 <= Math.max(z0, z1);
+    };
+    const before = r.sent.filter((c) => /^\/(fill|setblock) /.test(c));
+    expect(before.length).toBeGreaterThan(4);
+    expect(before.filter(over)).toEqual([]);
+    expect(r.live.now).toBe(0); // (the window emptied before the wait)
+    r.entities.clear();
+    for (let i = 0; i < 400 && r.processes.userProcesses().length > 0; i++) await settle(20);
+    expect(got.at(-1)).toMatch(/: done: 2 ?174 blocks in \d+ commands over 6 parts, .*read back: every cell as planned; !undo puts it back$/);
+    expect(built(r)).toBe(true);
+    expect(r.live.most).toBe(4);
   });
 
   it('larger than an instant build takes: refused with the survival build', async () => {

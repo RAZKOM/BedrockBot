@@ -1582,6 +1582,8 @@ export interface InstantInfo {
   check: CheckCell[];
   /** Commands a minute it is sent at. */
   perMinute: number;
+  /** Track CB1: commands sent before the first is answered (absent: one at a time). */
+  inFlight?: number;
   /** Track B36: the box round the whole build. */
   box: Box;
   /** Track B36: its parts (one for a small build), in the order they are sent. */
@@ -1601,6 +1603,8 @@ export interface InstantMeta {
   again: string;
   instant: string;
   perMinute: number;
+  /** Track CB1: commands sent before the first is answered (absent or 1: one at a time). */
+  inFlight?: number;
   /** Track B36: the build's own words (`design cabin`). */
   args?: readonly string[];
 }

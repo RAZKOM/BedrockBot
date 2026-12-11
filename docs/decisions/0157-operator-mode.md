@@ -233,6 +233,71 @@ why. A build is long, and the person watching it is the one most likely to stand
 
 Measured: unit cases only (the PC and the Mac); no Realm or BDS run yet.
 
+## Addendum: commands in flight
+
+Track CB1, 2026-12-11. The castle above took 31 min, and the server was idle for nearly all of it. One at a time, a
+command waits for the bot's next tick to go out and for the server's next tick to answer: 91 ms on BDS, 45 to 60 ms on
+a Realm. The runner then adds its 150 ms gap, and the minute window caps it at 240.
+
+**Ways measured** (on bds-build, the castle's 5 821 commands replayed in flat areas; the numbers are in
+[../dev/operator.md](../dev/operator.md) "Measured"):
+
+- **Today's sending** (the runner at 240 a minute): about 24 min for the castle.
+- **One at a time without the gap:** 7.7 min.
+- **Commands in flight:** each answer still came in 91 ms, and the castle's time fell with the count. At 2 in flight
+  it took 231 s, at 8 it took 58 s, at 32 it took 14 s, and at 128 it took 3.6 s. There were no refusals, no
+  timeouts, no answer out of order, and the connection stayed up.
+  - With 32 in flight the castle came out cell for cell as with one at a time (351 944 cells read from the bot's
+    world model). The only exceptions were 96 cells the game changes by itself: grass under a block turning to dirt,
+    and leaves placed without `persistent_bit` decaying (measured before B37 set them persistent).
+  - A random sequence of 1 500 overwriting fills, setblocks and clones gave the same answers, command by command, at
+    1, 4, 32 and 128 in flight, and the same blocks.
+- **Command blocks:**
+  - The bot writes a chain's commands with the `command_block_update` packet, one packet a block and no answer.
+  - The server takes the packet only from a creative op within about 14 blocks of the block. In survival, or at 16
+    blocks and more, nothing was taken.
+  - A chain of chain blocks behind an impulse head runs when a redstone block is set beside the head. Chains of 32,
+    128 and 512 ran in 5 to 6 ticks, plus 90 ms of writes.
+  - The castle through one chain of 512 ran 10 of its 12 batches, about 3.6 s of chain time (as fast as 128 in
+    flight). Then a batch never finished, and with no answer per command nothing said which command stopped it.
+  - With `commandblockoutput` on (the default), every chain block sends the ops a chat line.
+  - This needs the bot in creative, `commandblocksenabled` on, a chain kept within 14 blocks of the bot, and a
+    clean-up.
+  - A written chain saved by `/structure save` and loaded elsewhere keeps its commands and runs. A command block
+    cannot write another block's command, so each distinct command is still one packet.
+  - Java's one-command `/summon` of command block minecarts with NBT has no Bedrock form: `/summon` and `/setblock`
+    take no NBT.
+- **`/structure load`:** one load set 229 376 cells in 229 ms, where seven `/clone` took 1 288 ms. This only helps a
+  part that is already built somewhere (repeats).
+
+**Decision:** an instant build may send its commands in flight, with the setting `buildInstantInFlight`:
+
+1. **The setting.** It counts the commands sent before the first is answered, 1 to 32. The default is 1, today's
+   sending: a Realm is not measured, and risky features ship off.
+2. **Above 1, the count sets the pace.** The minute window no longer applies, and the commands sent in flight are not
+   counted in it, so an `!undo` right after the build does not wait for room. The job's saves for `!undo` and its
+   walks' reach questions go one at a time at the same rate, so none of them waits behind the burst.
+3. **What the server needs:** nothing new. It is the same op and cheats as one at a time, and the same answers. The
+   job keeps its undo saves before each part, the stage order and the walks to the parts. It also keeps B37's wait for
+   a player in the way: a command a player stands in is held back with every command that may not pass it, and the
+   others go on, in flight up to the count. The window is emptied before the job waits.
+4. **The first refusal stops the sending.** The commands already sent (at most the count less one) have run. The end
+   line names the refused one, and `!build resume` plans the rest from the world.
+5. **Command blocks are not used.** They are about as fast as 128 in flight, but they need the bot in creative near
+   its chain, send the ops a chat line a command, and give no answer per command. A failed command shows only in
+   the read-back, as the castle's stopped batch did.
+
+**Measured through the job** (the castle as above, at 16 in flight): 5 843 commands over 20 parts in 66.3 s instead
+of 31 min. It made one walk, read back exact (27 286 of 27 286 cells by the server), and `!undo` put it back in
+30.2 s.
+
+**For the Realm check (RC):**
+
+- Run with `buildInstantInFlight` 8, then 32.
+- Watch for `timeout` answers, a `rate_limited`, a disconnect or kick (a packet limit), and answers out of order.
+- Read the build back.
+- For command blocks, `/gamerule commandblocksenabled` says whether the Realm runs them at all.
+
 ## Open points
 
 - No Realm run and no real-player run; the timings are a local server's.

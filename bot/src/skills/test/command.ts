@@ -194,13 +194,17 @@ export class CommandRunner {
    * failing with `rate_limited`. `perMinute` (Track B33, an instant build's buildInstantRate): this command's limit of
    * the commands sent in the last minute, in place of the runner's.
    */
-  run(command: string, opts: { timeoutMs?: number; pace?: boolean; perMinute?: number } = {}): Promise<CommandResult> {
-    const next = this.chain.then(() => this.runNow(command, opts.timeoutMs ?? this.timeoutMs, opts.pace ?? false, opts.perMinute ?? this.maxPerMinute));
-    this.chain = next.catch(() => undefined);
+  run(command: string, opts: { timeoutMs?: number; pace?: boolean; perMinute?: number; overlap?: boolean } = {}): Promise<CommandResult> {
+    // (Track CB1, `overlap`: the next command goes as soon as this one is sent, not answered, and without the gap; the
+    // server answers in the order sent. The caller keeps the count of unanswered ones)
+    let sent: () => void = () => undefined;
+    const out = opts.overlap ? new Promise<void>((r) => (sent = r)) : undefined;
+    const next = this.chain.then(() => this.runNow(command, opts.timeoutMs ?? this.timeoutMs, opts.pace ?? false, opts.perMinute ?? this.maxPerMinute, out ? sent : undefined));
+    this.chain = (out ? Promise.race([out, next]) : next).catch(() => undefined);
     return next;
   }
 
-  private async runNow(command0: string, timeoutMs: number, pace = false, maxPerMinute = this.maxPerMinute): Promise<CommandResult> {
+  private async runNow(command0: string, timeoutMs: number, pace = false, maxPerMinute = this.maxPerMinute, sent?: () => void): Promise<CommandResult> {
     const command = command0.startsWith('/') ? command0 : `/${command0}`;
     const fail = (error: CommandError, ms = 0): CommandResult => {
       this.counts.errors++;
@@ -211,7 +215,7 @@ export class CommandRunner {
     if (this.disposed) return fail('stopped');
     if (wireSize(command) > SLASH_MAX) return fail('too_long');
     if (this.conn.state !== 'spawned') return fail('not_spawned');
-    const wait = this.lastSent + this.gapMs - this.now();
+    const wait = sent ? 0 : this.lastSent + this.gapMs - this.now();
     if (wait > 0) await this.sleep(wait);
     let t = this.now();
     while (this.sentAt.length > 0 && t - this.sentAt[0]! > 60_000) this.sentAt.shift();
@@ -240,10 +244,13 @@ export class CommandRunner {
         },
       });
     });
-    this.sentAt.push(t);
+    // (Track CB1: commands in flight are paced by their count, not counted in the minute: an !undo right after a build
+    // sent so does not wait for room behind it)
+    if (!sent) this.sentAt.push(t);
     this.lastSent = t;
     this.counts.sent++;
     this.conn.queue('command_request', packet);
+    sent?.();
     const out = await answer;
     const ms = this.now() - t;
     if (!out) return fail('timeout', ms);

@@ -60,6 +60,7 @@ import {
   secondsWords,
   type OpStep,
   commandWords,
+  IN_FLIGHT_PER_MINUTE,
   inCommandReach,
   COMMAND_BLOCKS,
   deleteCommand,
@@ -280,7 +281,7 @@ export function operatorOf(task: object): OperatorControl | undefined {
 export interface OperatorPorts {
   runner: {
     /** `perMinute`: a rate of the command's own (Track B33: an instant build's, buildInstantRate) over the runner's. */
-    run(cmd: string, o?: { pace?: boolean; perMinute?: number }): Promise<Answer & { ms: number }>;
+    run(cmd: string, o?: { pace?: boolean; perMinute?: number; overlap?: boolean }): Promise<Answer & { ms: number }>;
   };
   ops: {
     ensure(): Promise<{ state: 'op' | 'not_op' | 'unknown'; line: string }>;
@@ -522,7 +523,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
 
   /** The command runner and the op check (the `!run` ones, registered before these). */
   const runner = (): OperatorPorts | undefined => o.control?.() ?? testControlOf(d.task);
-  const send = async (cmd: string, perMinute?: number): Promise<Answer> => {
+  const send = async (cmd: string, perMinute?: number, overlap = false): Promise<Answer> => {
     // a guard: only /fill, /clone and /structure ever leave here (never /clear, never !run's refusals)
     if (!sendable(cmd))
       return {
@@ -539,7 +540,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         params: [],
         error: 'the command runner is not ready',
       };
-    const r = await c.runner.run(cmd, { pace: true, ...(perMinute ? { perMinute } : {}) });
+    const r = await c.runner.run(cmd, { pace: true, ...(perMinute ? { perMinute } : {}), ...(overlap ? { overlap } : {}) });
     log.debug(`operator: ${cmd}: ${r.ok ? 'ok' : 'refused'} ${r.messageId ?? r.error ?? ''} [${r.params.join(', ')}] ${r.ms} ms`);
     return r;
   };
@@ -595,10 +596,31 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
    * waits (the watchdog's clock stands still), says so once where the asker sees it, goes on by itself when they step
    * out (`going on` when the waiting was said), and ends after PLAYER_WAIT_MS of waiting with who stood where. `before`
    * runs before a step goes (a walk to within reach of it; the players are looked at again after it); `one` sends the
-   * step. Either says why the job ends, else undefined; 'stopped' when the job was stopped.
+   * step. Either says why the job ends, else undefined; 'stopped' when the job was stopped. Track CB1: `inFlight` over
+   * 1 lets that many steps' `one` run at once (each sent before the one before it is answered; the server runs them in
+   * the order sent, so a step put aside is still sent after every step it may not overtake); the window is emptied
+   * before a wait, a `before` and the end, and every answer of the steps already sent is waited for, also after the
+   * first refusal, which is the one said.
    */
-  const sendAround = async <S extends OpStep>(steps: readonly S[], gate: Gate, w: Waiter, one: (s: S) => Promise<string | undefined>, before?: (s: S) => Promise<string | undefined>): Promise<string | undefined> => {
+  const sendAround = async <S extends OpStep>(
+    steps: readonly S[],
+    gate: Gate,
+    w: Waiter,
+    one: (s: S) => Promise<string | undefined>,
+    before?: (s: S) => Promise<string | undefined>,
+    inFlight = 1,
+  ): Promise<string | undefined> => {
     const sent = steps.map(() => false);
+    const open: Promise<string | undefined>[] = [];
+    /** The answers of the steps in flight down to `keep` unanswered; the first refusal among them. */
+    const drain = async (keep: number): Promise<string | undefined> => {
+      let why: string | undefined;
+      while (open.length > keep) {
+        const r = await open.shift()!;
+        why ??= r;
+      }
+      return why;
+    };
     const limit = o.playerWaitMs ?? PLAYER_WAIT_MS;
     let seen = players();
     const over = (s: S): { name: string; feet: Vec3 } | undefined => seen.find((q) => playerOver(s.box, [q.feet]));
@@ -607,6 +629,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     let who = '';
     try {
       for (;;) {
+        const late = await drain(Math.max(0, inFlight - 1));
+        if (late) return late;
         if (!(await gate.go())) return 'stopped';
         seen = players();
         const blocked = new Map<S, { name: string; feet: Vec3 } | undefined>();
@@ -615,8 +639,10 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           blocked.set(s, pl);
           return !!pl;
         });
-        if (!nx) return undefined;
+        if (!nx) return await drain(0);
         if ('wait' in nx) {
+          const late0 = await drain(0);
+          if (late0) return late0;
           const pl = blocked.get(steps[nx.wait]!)!;
           const where = cellWords(pl.feet);
           const you = !!w.asker && pl.name.toLowerCase() === w.asker.toLowerCase();
@@ -636,6 +662,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         }
         const s = steps[nx.go]!;
         if (before) {
+          const late1 = await drain(0);
+          if (late1) return late1;
           const why = await before(s);
           if (why) return why;
           seen = players();
@@ -648,11 +676,18 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           waited = 0;
           told = false;
         }
+        if (inFlight > 1) {
+          open.push(one(s));
+          sent[nx.go] = true;
+          continue;
+        }
         const why = await one(s);
         sent[nx.go] = true;
         if (why) return why;
       }
     } finally {
+      // (Track CB1: the steps already sent ran: their answers are counted before the job's end line)
+      await Promise.all(open);
       gate.wait(undefined);
     }
   };
@@ -901,14 +936,14 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
    * first); when not, a walk to beside it: beside the whole of `whole` first (no wall it puts up shuts the bot in), else
    * beside the box; `before` runs just before the walk. Why not, with what to do (`again` goes on after a !goto).
    */
-  const walkNear = async (box: Box, label: string, whole: Box, job: string, again: string, before?: () => Promise<void>): Promise<string | undefined> => {
+  const walkNear = async (box: Box, label: string, whole: Box, job: string, again: string, before?: () => Promise<void>, perMinute?: number): Promise<string | undefined> => {
     const corners = (from: { x: number; z: number }): boolean => [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => inCommandReach({ x, z }, from)));
     const ok = (s: Vec3 | undefined): boolean => !!s && corners(s) && !playerOver(box, [s]);
     const self = d.position();
     if (ok(self)) return undefined;
     if (self && !playerOver(box, [self])) {
       let all = true;
-      for (const p of farCorners([box], self)) if (reachOf(await send(reachCommand(p))) !== true) all = false;
+      for (const p of farCorners([box], self)) if (reachOf(await send(reachCommand(p), perMinute)) !== true) all = false;
       if (all) return undefined;
     }
     const walk = o.walk ?? (d.skills ? (goal: NavGoal, opts: GotoOptions) => d.skills!.goto(goal, opts) : undefined);
@@ -967,7 +1002,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     if (unloaded && parts.every((p) => !p.plan)) return no(notLoadedWords(unloaded, facts().self));
     if (empty && !unloaded) return no(`${c.what} sets no block`);
     const perMinute = d.settings.get('buildInstantRate');
-    const info = partsInfo(parts, { what: c.what, again: c.again, instant: c.instant, perMinute, args }, box, r.refused);
+    const inFlight = d.settings.get('buildInstantInFlight');
+    const info = partsInfo(parts, { what: c.what, again: c.again, instant: c.instant, perMinute, ...(inFlight > 1 ? { inFlight } : {}), args }, box, r.refused);
     if (touched?.size) info.touched = touched;
     const steps = parts.flatMap((p) => (p.plan ? [...p.plan.passes[0], ...p.plan.passes[1], ...p.plan.passes[2]] : []));
     const saves = parts.flatMap((p) => (p.plan && (p.plan.commands || p.holds) ? partSaves(p.plan.box) : []));
@@ -1106,7 +1142,10 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         const far = await reachCheck('build', plan.changes);
         if (far) return failed(far);
       }
-      const perMinute = b.perMinute;
+      // (Track CB1: with commands in flight their count sets the pace, and the saves and reach questions between them
+      // go at the same rate, never waiting behind the minute's burst)
+      const inFlight = Math.max(1, b.inFlight ?? 1);
+      const perMinute = inFlight > 1 ? IN_FLIGHT_PER_MINUTE : b.perMinute;
       // a resumed build's saves go into its own undo entry while it is the newest (then !undo takes the whole build back)
       undoN = resumeOf !== undefined && book.lastUndo()?.n === resumeOf ? resumeOf : undefined;
       const madeHere: string[] = [];
@@ -1131,7 +1170,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         }
       };
       /** The bot within the server's reach of `box` and off it; a walk to beside it when not (after reading back what is done here). */
-      const near = (box: Box, label: string): Promise<string | undefined> => walkNear(box, label, b.box, plan.label, '!build resume', readBack);
+      const near = (box: Box, label: string): Promise<string | undefined> => walkNear(box, label, b.box, plan.label, '!build resume', readBack, perMinute);
       /** A part's plan (one not loaded when the build was shown: the bot goes near it, then reads it). */
       const planned = async (i: number): Promise<PartPlan | string> => {
         const p = parts[i]!;
@@ -1184,21 +1223,34 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       };
       /**
        * One pass of a part's commands (Track B37: one with a player standing over its box waits for them while the
-       * others go on; the pass ends when all are sent, so a part's hanging blocks still wait for its plain ones).
+       * others go on; the pass ends when all are sent, so a part's hanging blocks still wait for its plain ones). Track
+       * CB1: with `buildInstantInFlight` over 1, up to that many are sent before the first is answered (sendAround's
+       * window; the server runs them in the order sent).
        */
       const pass = async (i: number, q: PartPlan, k: 0 | 1 | 2): Promise<string | undefined> => {
         st.part = i;
-        return sendAround(q.passes[k], gate, w, async (s) => {
-          const res = await send(s.cmd, perMinute);
-          gate.step(++sent, total() + st.saves);
-          // (a command that found its cells as planned already changed nothing: no refusal)
-          if (!res.ok && !unchanged(res)) return `the server refused command ${st.cmds + 1} (${s.cmd.split(' ')[0]})${many ? ` of part ${i + 1}` : ''}: ${serverWords(res)}`;
-          st.cmds++;
-          // (Track B38: what it changed is the build's own on a resume; kept in the book every so often, and at a stop)
-          touched.add(s.box);
-          if (st.cmds % TOUCHED_KEEP_EVERY === 0) keepResume();
-          return undefined;
-        });
+        // (in flight, the commands before this one may still be unanswered: its number is counted as it goes)
+        let issued = st.cmds;
+        return sendAround(
+          q.passes[k],
+          gate,
+          w,
+          async (s) => {
+            const n = ++issued;
+            const res = await send(s.cmd, perMinute, inFlight > 1);
+            gate.step(++sent, total() + st.saves);
+            // (a command that found its cells as planned already changed nothing: no refusal)
+            if (!res.ok && !unchanged(res)) return `the server refused command ${n} (${s.cmd.split(' ')[0]})${many ? ` of part ${i + 1}` : ''}: ${serverWords(res)}`;
+            st.cmds++;
+            // (Track B38: what it changed is the build's own on a resume; kept in the book every so often, and at a stop.
+            // Track CB1: in flight, every command sent is answered before the job ends, so each one that ran is in)
+            touched.add(s.box);
+            if (st.cmds % TOUCHED_KEEP_EVERY === 0) keepResume();
+            return undefined;
+          },
+          undefined,
+          inFlight,
+        );
       };
       for (const [i, k] of stageOrder(parts.map((p) => p.cut))) {
         const p = parts[i]!;

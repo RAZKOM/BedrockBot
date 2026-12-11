@@ -74,9 +74,9 @@ export const PANEL_BUDGETS = {
    * words, facts and Cancel), the Turn row and the change box's state line on the Designs screen took it to 207 970:
    * raised to 208 500. Track PH1's Designs tab on the phone's tab bar (its button and icon, a sixth column), the page's
    * version on the body (`data-ui`) and the role the head script leaves to the server took it, with DG7's, to
-   * 208 272: raised to 209 000.
+   * 208 272: raised to 209 000. Track CB1's `buildInstantInFlight` row took it to 209 049: raised to 209 500.
    */
-  html: 209_000,
+  html: 209_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -133,9 +133,10 @@ export const PANEL_BUDGETS = {
    * to 24 253: raised from 24 200. The vitals' words and the danger
    * alert add 52 bytes, within it. Decision 0169's `buildWalkways` row took it to 24 425: raised from 24 400.
    * Decision 0110's `fightOrbs` row (Track K12) took it to 24 531: raised from 24 500. Decision 0157 addendum's
-   * `buildInstantRate` row (Track B33) took it to 24 642: raised from 24 600.
+   * `buildInstantRate` row (Track B33) took it to 24 642: raised from 24 600. Track CB1's `buildInstantInFlight` row
+   * took it to 24 755: raised from 24 700.
    */
-  snapshot: 24_700,
+  snapshot: 24_800,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
   delta: 4_000,
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */

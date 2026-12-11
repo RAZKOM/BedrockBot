@@ -162,6 +162,53 @@ describe('CommandRunner', () => {
     expect(e.error).toBe('timeout'); // with pace: waited for room, sent
     expect(c.sent).toHaveLength(3);
   });
+  it('Track CB1: overlapped commands go out in order before the first is answered, with no gap; each gets its own answer; the next plain one keeps the gap', async () => {
+    const c = new FakeConn();
+    let n = 0;
+    const r = new CommandRunner(c, { uuid: () => `o${++n}`, gapMs: 150 });
+    const ps = [1, 2, 3].map((i) => r.run(`/setblock ${i} 0 0 stone`, { overlap: true, pace: true, perMinute: 1000 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent.map((p) => p.command)).toEqual(['/setblock 1 0 0 stone', '/setblock 2 0 0 stone', '/setblock 3 0 0 stone']);
+    // answered out of order: each promise gets its own
+    c.answer({ ...OUT_DENIED, origin: { uuid: 'o3' } });
+    c.answer({ ...OUT_TP, origin: { uuid: 'o1' } });
+    c.answer({ ...OUT_TP, origin: { uuid: 'o2' } });
+    const res = await Promise.all(ps);
+    expect(res.map((x) => x.ok)).toEqual([true, true, false]);
+    // a refused overlapped one never holds the next: a too long command fails at once, the one after goes
+    const long = r.run(`/setblock 0 0 0 ${'x'.repeat(600)}`, { overlap: true });
+    const after = r.run('/setblock 9 0 0 stone', { overlap: true, pace: true, perMinute: 1000 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await long).error).toBe('too_long');
+    expect(c.last().command).toBe('/setblock 9 0 0 stone');
+    // a plain command after them waits for its turn and the gap
+    const plain = r.run('/testfor @s');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(c.last().command).toBe('/setblock 9 0 0 stone');
+    c.answer({ ...OUT_TP, origin: { uuid: 'o4' } });
+    await after;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(c.last().command).toBe('/testfor @s');
+    c.answer({ ...OUT_TP, origin: { uuid: 'o5' } });
+    expect((await plain).ok).toBe(true);
+  });
+
+  it('Track CB1: overlapped commands are not counted in the minute: a plain command right after many goes without waiting', async () => {
+    const c = new FakeConn();
+    let n = 0;
+    const r = new CommandRunner(c, { uuid: () => `m${++n}`, gapMs: 0, maxPerMinute: 2 });
+    const ps = Array.from({ length: 5 }, (_, i) => r.run(`/setblock ${i} 0 0 stone`, { overlap: true, pace: true, perMinute: 1000 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toHaveLength(5);
+    for (let i = 1; i <= 5; i++) c.answer({ ...OUT_TP, origin: { uuid: `m${i}` } });
+    await Promise.all(ps);
+    const plain = r.run('/testfor @s');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.last().command).toBe('/testfor @s');
+    c.answer({ ...OUT_TP, origin: { uuid: 'm6' } });
+    expect((await plain).ok).toBe(true);
+  });
+
   it('Track B33: after a burst at a higher rate a paced command at the lower one waits until enough has left the minute', async () => {
     vi.useRealTimers();
     const c = new FakeConn();

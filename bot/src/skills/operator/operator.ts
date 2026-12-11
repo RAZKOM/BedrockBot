@@ -910,13 +910,31 @@ export function rateWords(n: number, perMinute: number, most = INSTANT_RATE_MAX)
 /** The most commands a minute `buildInstantRate` takes (config/settings.ts). */
 export const INSTANT_RATE_MAX = 240;
 
+/**
+ * Track CB1 (decision 0157 addendum "commands in flight"): an instant build's window with `buildInstantInFlight` over 1:
+ * none in practice, the count in flight sets the pace (32 in flight at an answer a tick pair is about 21 000 a minute).
+ */
+export const IN_FLIGHT_PER_MINUTE = 100_000;
+/** Track CB1: a command's answer one at a time with no gap: 91 ms on BDS (the bot's tick out, the server's tick back). */
+export const ANSWER_S = 0.091;
+/** Track CB1: the least time a command takes however many are in flight (BDS, 128 in flight: the castle's 5 821 in 3.6 s). */
+export const IN_FLIGHT_FLOOR_S = 0.0006;
+
+/** Track CB1: about how long `n` commands take with `k` in flight: an answer's time shared by `k`, never under the floor. */
+export function inFlightSeconds(n: number, k: number): number {
+  return n * Math.max(IN_FLIGHT_FLOOR_S, ANSWER_S / Math.max(1, k));
+}
+
 /** How many commands a plan sends, in words: `1 command` / `4 parts, 8 commands with the undo saves`. */
 export function commandWords(p: OpPlan): string {
   const n = p.steps.length + p.saves.length;
   if (p.kind === 'undo') return `${p.steps.length} command${p.steps.length === 1 ? '' : 's'}`;
   if (p.build) {
     const cmds = p.steps.length + p.build.estimate;
-    return `${plural(cmds, 'command')}${p.build.estimate ? ' or so' : ''} after ${plural(p.saves.length, 'save')} for !undo, ${rateWords(cmds + p.saves.length, p.build.perMinute)}`;
+    // (Track CB1: the saves go one at a time between the parts, the commands `inFlight` at a time)
+    const k = p.build.inFlight ?? 1;
+    const time = k > 1 ? `about ${secondsWords(inFlightSeconds(cmds, k) + p.saves.length * ANSWER_S)} with ${k} in flight` : rateWords(cmds + p.saves.length, p.build.perMinute);
+    return `${plural(cmds, 'command')}${p.build.estimate ? ' or so' : ''} after ${plural(p.saves.length, 'save')} for !undo, ${time}`;
   }
   if (p.steps.length === 1 && p.saves.length <= 1) return 'one command, after saving what is there for !undo';
   return `${p.steps.length} part${p.steps.length === 1 ? '' : 's'} of at most ${COMMAND_BLOCKS} blocks, ${n} commands with the saves for !undo`;
