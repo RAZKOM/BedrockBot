@@ -97,6 +97,21 @@ export function statesMatch(want: Readonly<Record<string, unknown>>, have: Reado
   return true;
 }
 
+/**
+ * Track B39: the build's own block in a cell, as a resume and a plan read it: its name, and its final states but the
+ * one a hand changes on a door, a trapdoor or a fence gate that opens by hand (`open_bit`: the bot's own walks open it,
+ * and so may a player's) and a door's hinge (its neighbours choose it at the click: a plan that cannot arrange it says
+ * so, `unmade`). Its door left open was read as another block (`1 changed since, 1 another block (left as it is): ...
+ * wooden_door`). The end check's verification stays strict (statesMatch).
+ */
+export function ownBlock(pl: Pick<Placement, 'family' | 'name' | 'final'>, have: { name: string; states?: Readonly<Record<string, unknown>> | undefined }): boolean {
+  if (!sameBlock(pl.name, have.name)) return false;
+  if (!HAND_OPENS.has(pl.family) || blockId(pl.name).startsWith('iron_')) return statesMatch(pl.final, have.states);
+  const { open_bit: _o, door_hinge_bit: _h, ...rest } = pl.final;
+  return statesMatch(pl.family === 'door' ? rest : { ...rest, ...(_h !== undefined ? { door_hinge_bit: _h } : {}) }, have.states);
+}
+const HAND_OPENS = new Set(['door', 'trapdoor', 'fence gate']);
+
 /** The states of `want` that differ in `have`: `delay=2 not 0`. */
 export function stateDiff(want: Readonly<Record<string, unknown>>, have: Readonly<Record<string, unknown>> | undefined): string[] {
   const out: string[] = [];

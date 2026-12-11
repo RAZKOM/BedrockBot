@@ -13,6 +13,7 @@ import { withoutUnheld } from '../../../src/skills/build/hang.ts';
 import { placeSections, sectionsOf, tiles } from '../../../src/skills/build/job.ts';
 import { planBuild, type Plan, type PlanOptions } from '../../../src/skills/build/plan.ts';
 import { feetFree, halfTop, passable, standTop, type BlockLike, type BlockReader } from '../../../src/skills/build/sim.ts';
+import { sameBlock } from '../../../src/skills/build/states.ts';
 import { add, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from '../../../src/skills/build/types.ts';
 import { readyRegistry } from '../world/helpers.ts';
 import { PILLAR_S, PLACE_S, WALK_S } from './build-measure.ts';
@@ -168,19 +169,25 @@ export interface B35Measure {
   fromStand: number;
   /** Scaffold blocks left standing at the end (columns and supports not dug). */
   scaffoldLeft: number;
+  /** Track B39: the ways up made into storeys no walk reaches (hatches dug), their ladders, and the build's cells not holding their block at the end. */
+  ways: number;
+  wayLadders: number;
+  wrongAtEnd: number;
 }
 
 export interface MeasureOptions extends Omit<PlanOptions, 'start' | 'area'> {
   /** The job's walk-in (decision 0149): walk to an unreached cell's stand and plan again, up to 3 times. */
   walkIn?: boolean;
+  /** Track B39: each plan as it is applied (the measure's own looks). */
+  onPlan?: (plan: Plan) => void;
 }
 
 /** The job of `spec` measured offline from `start` on `w` (a ShapeWorld with the site set), as BuildJob plans it. */
 export function measureB35(w: ShapeWorld, spec: BuildSpec, start: Cell, o: MeasureOptions = {}): B35Measure {
   const sec = placeSections(spec, start);
-  const m: B35Measure = { cells: sec.cells, placed: 0, skipped: 0, reasons: {}, firstSkipped: [], columns: 0, columnBlocks: 0, highest: 0, supports: 0, moves: 0, walked: 0, unreachable: 0, firstUnreachable: [], walkIns: 0, sections: 0, planMs: 0, seconds: 0, fromTop: 0, fromStand: 0, scaffoldLeft: 0 };
+  const m: B35Measure = { cells: sec.cells, placed: 0, skipped: 0, reasons: {}, firstSkipped: [], columns: 0, columnBlocks: 0, highest: 0, supports: 0, moves: 0, walked: 0, unreachable: 0, firstUnreachable: [], walkIns: 0, sections: 0, planMs: 0, seconds: 0, fromTop: 0, fromStand: 0, scaffoldLeft: 0, ways: 0, wayLadders: 0, wrongAtEnd: 0 };
   let at = { ...start };
-  const { walkIn = true, ...rest } = o;
+  const { walkIn = true, onPlan, ...rest } = o;
   const opts: Omit<PlanOptions, 'start' | 'area'> = { scaffold: true, safeEdge: 3, maxColumn: 6, shapeOf, ...rest };
   const skipped = new Map<string, string>();
   const scaffold = new Set<string>();
@@ -202,7 +209,15 @@ export function measureB35(w: ShapeWorld, spec: BuildSpec, start: Cell, o: Measu
   };
   const apply = (plan: Plan): void => {
     for (const s of plan.steps) {
-      if (s.op === 'place') {
+      if (s.op === 'place' && (s.temp || s.again)) {
+        // Track B39: a way up's ladder (scaffold), its hatch placed again (counted when it was first placed)
+        if (s.stand) go(s.stand);
+        if (s.temp) {
+          w.set(s.pos, s.name, s.pl?.final);
+          scaffold.add(key(s.pos));
+          m.wayLadders++;
+        } else setCell(s.pos, s.name);
+      } else if (s.op === 'place') {
         if (s.stand) {
           go(s.stand);
           m.fromStand++;
@@ -246,6 +261,8 @@ export function measureB35(w: ShapeWorld, spec: BuildSpec, start: Cell, o: Measu
         if (s.stay) at = add(s.base, 0, keep, 0);
       } else if (s.op === 'dig') {
         if (s.stand) go(s.stand);
+        if (s.way && !scaffold.has(key(s.pos))) m.ways++;
+        scaffold.delete(key(s.pos));
         w.set(s.pos, 'air');
       }
     }
@@ -278,6 +295,7 @@ export function measureB35(w: ShapeWorld, spec: BuildSpec, start: Cell, o: Measu
     }
     for (const k of plan.skipped) skipped.set(key(k.pos), k.reason);
     for (const st of plan.steps) if (st.op === 'place') skipped.delete(key(st.pos));
+    onPlan?.(plan);
     apply(plan);
   };
   for (const se of sec.sections) run(se.spec, se.area);
@@ -293,6 +311,7 @@ export function measureB35(w: ShapeWorld, spec: BuildSpec, start: Cell, o: Measu
   m.firstSkipped = [...skipped].slice(0, 12).map(([k, r]) => `${k.replaceAll(',', ' ')} ${r}`);
   for (const r of skipped.values()) m.reasons[r] = (m.reasons[r] ?? 0) + 1;
   m.scaffoldLeft = scaffold.size;
+  for (const b of spec.places) if (!sameBlock(b.name, w.blockAt(b.pos)?.name ?? 'air')) m.wrongAtEnd++;
   m.seconds = m.columnBlocks * PILLAR_S + m.placed * PLACE_S + m.moves * WALK_S;
   return m;
 }
@@ -301,7 +320,7 @@ export function b35Line(name: string, m: B35Measure): string {
   const r = Object.entries(m.reasons)
     .map(([k, v]) => `${v} ${k}`)
     .join(', ');
-  return `${name}: ${m.placed} placed of ${m.cells}, ${m.skipped} skipped${r ? ` (${r})` : ''}${m.firstSkipped.length ? ` [${m.firstSkipped.join('; ')}]` : ''}; ${m.sections} plans, ${m.walkIns} walk-ins; ${m.columns} columns of ${m.columnBlocks} blocks (highest ${m.highest}), ${m.supports} support scaffolds, ${m.scaffoldLeft} scaffold left; ${m.fromStand} placed from stands, ${m.fromTop} from column tops; ${m.moves} walks of ${m.walked} blocks, ${m.unreachable} unreachable${m.firstUnreachable.length ? ` [${m.firstUnreachable.join('; ')}]` : ''}; about ${Math.round(m.seconds / 60)} min at the Realm's rates; planned in ${Math.round(m.planMs / 1000)} s`;
+  return `${name}: ${m.placed} placed of ${m.cells}, ${m.skipped} skipped${r ? ` (${r})` : ''}${m.firstSkipped.length ? ` [${m.firstSkipped.join('; ')}]` : ''}; ${m.sections} plans, ${m.walkIns} walk-ins; ${m.columns} columns of ${m.columnBlocks} blocks (highest ${m.highest}), ${m.supports} support scaffolds, ${m.scaffoldLeft} scaffold left; ${m.ways} ways up (${m.wayLadders} ladders); ${m.wrongAtEnd} cells not as planned at the end; ${m.fromStand} placed from stands, ${m.fromTop} from column tops; ${m.moves} walks of ${m.walked} blocks, ${m.unreachable} unreachable${m.firstUnreachable.length ? ` [${m.firstUnreachable.join('; ')}]` : ''}; about ${Math.round(m.seconds / 60)} min at the Realm's rates; planned in ${Math.round(m.planMs / 1000)} s`;
 }
 
 export type { BuildBlock };

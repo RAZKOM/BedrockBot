@@ -618,6 +618,11 @@ const NEVER_DIG = /^(bedrock|barrier|command_block|chain_command_block|repeating
 const FALLS = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|[a-z_]+_concrete_powder|anvil|chipped_anvil|damaged_anvil|dragon_egg|pointed_dripstone)$/;
 
 const WORK = new Set<Step['op']>(['place', 'dig', 'replace']);
+/**
+ * Track B39: a step of the build's work (counted, its cell marked done): not one of the way the plan makes into a storey
+ * no walk reaches (its ladders, the digs of its hatch and of its ladders) nor the hatch placed again.
+ */
+const isWork = (s: Step): boolean => WORK.has(s.op) && !(s.op === 'dig' && s.way) && !(s.op === 'place' && (s.temp === true || s.again === true));
 
 /**
  * Track B14 (decision 0140): the items a place or replace step uses up (states.ts itemsUsed: a cake and the candle that
@@ -733,17 +738,18 @@ export class BuildRunner implements BuildWork {
     this.d = this.timed(deps);
     this.log = deps.log ?? silentLogger;
     this.noWay = deps.noWay ?? { walks: 0, cut: false };
-    this.total = plan.steps.filter((s) => WORK.has(s.op)).length;
-    for (const s of plan.steps) if (s.op === 'place') for (const c of cellsOf(s)) this.pending.add(key(c));
+    this.total = plan.steps.filter(isWork).length;
+    // (Track B39: not a way up's hatch placed again: its ladder is climbed through that cell until the storey is done)
+    for (const s of plan.steps) if (s.op === 'place' && !s.again) for (const c of cellsOf(s)) this.pending.add(key(c));
     // Track B10: the build's cells already holding their block are the build's too (a dig-out digs them last)
     for (const b of plan.spec.places) this.targets.add(key(b.pos));
     for (const [j, s] of plan.steps.entries()) {
       if (s.op === 'place') {
         for (const c of cellsOf(s)) {
           this.footprint.add(key(c));
-          this.targets.add(key(c));
+          if (!s.temp) this.targets.add(key(c)); // (Track B39: a ladder of a way up is no cell of the build)
         }
-        this.stepAt.set(key(s.pos), j);
+        if (!s.temp && !s.again) this.stepAt.set(key(s.pos), j);
       } else if ('pos' in s) {
         this.footprint.add(key(s.pos));
         if (s.op === 'scaffold') this.loose.add(key(s.pos));
@@ -1649,7 +1655,13 @@ export class BuildRunner implements BuildWork {
       return;
     }
     this.finished.add(at);
-    if (WORK.has(step.op)) this.stats.processed++;
+    if (isWork(step)) this.stats.processed++;
+    if (ok && WORK.has(step.op) && !isWork(step)) {
+      // Track B39: a step of a way up (a ladder, a hatch dug or placed again): no count, no cell marked (the hatch's is)
+      if ('pos' in step) this.missing.delete(key(step.pos));
+      if (step.op === 'place' && step.again) for (const c of cellsOf(step)) this.d.cellDone?.(c);
+      return;
+    }
     if (ok) {
       if ('pos' in step) this.missing.delete(key(step.pos));
       if (step.op === 'place') {
@@ -1671,6 +1683,11 @@ export class BuildRunner implements BuildWork {
       }
       if (step.op === 'place') for (const c of cellsOf(step)) this.d.cellDone?.(c);
       else if (step.op === 'dig' || step.op === 'replace') this.d.cellDone?.(step.pos);
+      return;
+    }
+    if (WORK.has(step.op) && !isWork(step) && !(step.op === 'place' && step.again) && 'pos' in step) {
+      // Track B39: a way up's ladder or dig failed: no cell of the build (the cells it served are skipped as theirs fail)
+      this.log.warn(`build: the way up's ${step.op === 'dig' ? `dig of ${step.name}` : 'ladder'} at ${fmtCell(step.pos)} failed: ${why}`);
       return;
     }
     const pos = 'pos' in step ? step.pos : step.base;
@@ -2831,7 +2848,7 @@ export class BuildRunner implements BuildWork {
       case 'unscaffold':
         return this.digStep(step.pos, step.stand, epoch, step.top); // Track B7: from a column top too
       case 'dig':
-        return this.digStep(step.pos, step.stand, epoch, step.top);
+        return this.digStep(step.pos, step.stand, epoch, step.top, step.way === true);
       case 'replace': {
         const b = this.d.blockAt(step.pos);
         if (b && blockId(b.name) === step.from) {
@@ -3472,7 +3489,7 @@ export class BuildRunner implements BuildWork {
     }
   }
 
-  private async digStep(t: Cell, prefer: Cell | undefined, epoch: number, top?: Cell): Promise<true | string> {
+  private async digStep(t: Cell, prefer: Cell | undefined, epoch: number, top?: Cell, exact = false): Promise<true | string> {
     const b = this.d.blockAt(t);
     if (!b) return 'unloaded';
     if (isAirName(b.name)) return true;
@@ -3480,7 +3497,9 @@ export class BuildRunner implements BuildWork {
       // Track B3: from the scaffold column top (no walking)
       if (!this.atTop(top)) return 'not on the scaffold column';
     } else {
-      const s = await this.standFor(t, (f) => canDigFrom(f, t), prefer, epoch);
+      // (Track B39: a way up's hatch or ladder from its planned stand only: from over it the bot would be shut in the storey)
+      const only = exact && prefer ? (f: Cell): boolean => f.x === prefer.x && f.y === prefer.y && f.z === prefer.z : undefined;
+      const s = await this.standFor(t, (f) => canDigFrom(f, t), prefer, epoch, only);
       if (s !== true) return s;
     }
     const r = await this.d.dig(t);

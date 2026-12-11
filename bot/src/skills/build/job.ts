@@ -17,7 +17,7 @@ import { cellFill, planDrain, PlanError, type Plan, type PlanOptions, type Skip 
 import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type NoWayWalks, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
 import { isLiquid, type Area, type BlockLike, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
-import { itemsLeft, itemsUsed, layerFill, layerText, placementOf, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
+import { itemsLeft, itemsUsed, layerFill, layerText, ownBlock, placementOf, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
 import { melts, meltsAt, MELT_LIGHT, MELT_ROUNDS } from './melt.ts';
 import { bucketsFor } from './water.ts';
 import { drainCells, DRAIN_MAX } from './drain.ts';
@@ -2901,7 +2901,7 @@ export class BuildJob implements BuildWork {
         left.push(c);
         progress.unmark(c); // (Track B33)
         note(c, `${blockId(b.name)} ${layerText(lf)} (more than the file)`);
-      } else if (lf?.fill === 'done' || (sameBlock(pl.name, b.name) && statesMatch(pl.final, b.states))) out.done++;
+      } else if (lf?.fill === 'done' || ownBlock(pl, b)) out.done++; // (Track B39: its door left open is the build's own)
       else if (was.has(key(c)) && sameBlock(was.get(key(c))!, b.name)) {
         // Track B31 (decision 0160 addendum 2): the file's block (or grass, which the game made of dirt) on a pixel built
         // as another block now: done, made the other block by the end check's pixel rounds (an art built before)
@@ -2940,7 +2940,7 @@ export class BuildJob implements BuildWork {
       if (!pl || !b || b.name === 'unknown' || isAirName(b.name) || b.boxes.length === 0) continue;
       if (was.has(k) && sameBlock(was.get(k)!, b.name)) continue; // (Track B31: the pixel round makes it the stable block)
       const lf = layerFill(pl, b);
-      if (lf ? lf.fill !== 'high' : sameBlock(pl.name, b.name) && statesMatch(pl.final, b.states)) continue;
+      if (lf ? lf.fill !== 'high' : ownBlock(pl, b)) continue;
       out.held = (out.held ?? 0) + 1;
       note(p.pos, blockId(b.name), 'held');
     }
@@ -3154,7 +3154,7 @@ export class BuildJob implements BuildWork {
     const out: BuildBlock[] = [];
     for (const r of resolveBlocks(blocks).cells) {
       const b = world.blockAt(r.block.pos);
-      if (!b || !sameBlock(r.placement.name, b.name) || !statesMatch(r.placement.final, b.states)) continue;
+      if (!b || !ownBlock(r.placement, b)) continue;
       if (r.placement.extra.some((e) => {
         const eb = world.blockAt({ x: r.block.pos.x + e.offset.x, y: r.block.pos.y + e.offset.y, z: r.block.pos.z + e.offset.z });
         return !eb || !sameBlock(e.name, eb.name) || !statesMatch(e.check, eb.states);

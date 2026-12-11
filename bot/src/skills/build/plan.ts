@@ -19,7 +19,8 @@
 // loop between chunks so a big plan does not stall the bot's ticks.
 import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockLike, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
-import { doorHinge, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, resolveBlocks, sameBlock, statesMatch, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
+import { doorHinge, FACING, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, ownBlock, placementOf, resolveBlocks, sameBlock, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
+import { minedItem } from '../items/catalog.ts';
 import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 import { bucketsFor, fillsBySelf, isSource, isWaterBlock } from './water.ts';
 import { chooseLanding, heightOver, Keeper, landings, landingOpen, STEP_DROP, WATER_DROP_MAX, type KeepRule } from './descent.ts';
@@ -51,6 +52,14 @@ export const COLUMN_LAST = 16;
 /** Track B3: a column's block costs this many cells of cover (a pillar jump and a dig for nothing reached). */
 export const COLUMN_BLOCK_COST = 0.75;
 /**
+ * Track B39: with `rise` (buildRise), a block of a column over `buildColumnMax` costs this many cells of cover more
+ * (Planner.column): a taller column is taken only when its top reaches far more. B33's castle at the limit of 6 put up
+ * 516 columns of 4 156 blocks for 3 617 cells, 350 of the keep's placing 3 cells or fewer each (a 6-high top reaches one
+ * cell of the keep's 12th layer, the one beside it), 311 of them over 6 high anyway as last tries; a ring 6 x 6 x 18
+ * with buildRise 64 a column a side and more (12 of 115 blocks; the Realm's 13 of 126).
+ */
+export const COLUMN_OVER_COST = 1.5;
+/**
  * Track B3: from a ground stand the cells of the layers above the current one (up to this many) that it reaches and
  * that stand on a block (placed or there) are placed too, before the bot moves on (a wall goes up several layers a
  * stand); never the cells beside or over its body.
@@ -73,7 +82,7 @@ export type Step =
    * (the click its states need, the states to verify, merges, taps, the cells it fills besides its own). Track B11:
    * `over`: its stand is in cells the build fills in a later layer (the runner stands there too for this step).
    */
-  | { op: 'place'; pos: Cell; name: string; item: string; stand?: Cell; top?: Cell; pl?: Placement; over?: boolean; /** Track B14: a water cell that fills by itself once the steps before it are done: the runner waits for it. */ self?: boolean; /** Track B14: a last try from farther off (sim.ts LAST_REACH): the runner looks for its stand with that reach. */ far?: boolean; /** Track B28 (decision 0169): the stand is a walkway cell (a block of the build at height): the runner walks there along the build, sneaking (walkway.ts). */ walkway?: boolean }
+  | { op: 'place'; pos: Cell; name: string; item: string; stand?: Cell; top?: Cell; pl?: Placement; over?: boolean; /** Track B14: a water cell that fills by itself once the steps before it are done: the runner waits for it. */ self?: boolean; /** Track B14: a last try from farther off (sim.ts LAST_REACH): the runner looks for its stand with that reach. */ far?: boolean; /** Track B28 (decision 0169): the stand is a walkway cell (a block of the build at height): the runner walks there along the build, sneaking (walkway.ts). */ walkway?: boolean; /** Track B39: a block of the way the plan makes into a storey no walk reaches (a ladder), no cell of the build: dug again by a `way` dig before the plan ends. */ temp?: boolean; /** Track B39: a cell of the build the way was dug through (its hatch), placed again: counted once, as before. */ again?: boolean }
   /** Place a support scaffold (a throwaway block). */
   | { op: 'scaffold'; pos: Cell; stand?: Cell; top?: Cell }
   /**
@@ -89,8 +98,12 @@ export type Step =
   | { op: 'descend'; base: Cell; height: number; keep?: number; land?: Cell; way?: 'step' | 'water'; /** Track B28 (decision 0169): the bot stays on the kept top, up on the build (a walkway goes on from it). */ stay?: boolean }
   /** Dig a support scaffold; Track B7: `top` = from the scaffold column top the bot stands on. */
   | { op: 'unscaffold'; pos: Cell; stand?: Cell; top?: Cell }
-  /** Dig a target (clear); Track B3: `top` = from the scaffold column top the bot stands on. */
-  | { op: 'dig'; pos: Cell; name: string; stand?: Cell; top?: Cell }
+  /**
+   * Dig a target (clear); Track B3: `top` = from the scaffold column top the bot stands on. Track B39: `way`: a dig of the
+   * way into a storey no walk reaches (a cell of the build for its hatch, a ladder of it when it is taken down): from that
+   * stand only, no cell of the build's count.
+   */
+  | { op: 'dig'; pos: Cell; name: string; stand?: Cell; top?: Cell; way?: boolean }
   /** Dig `from`, place `to` (replace); Track B3: `top` as for dig. */
   | { op: 'replace'; pos: Cell; from: string; to: string; item: string; stand?: Cell; top?: Cell };
 
@@ -447,6 +460,43 @@ class Planner {
     return best;
   }
 
+  /** Track B39: the cell lies in the area whose stands count. */
+  inArea(c: Cell): boolean {
+    const a = this.area;
+    return c.x >= a.min.x && c.x <= a.max.x && c.y >= a.min.y && c.y <= a.max.y && c.z >= a.min.z && c.z <= a.max.z;
+  }
+
+  /** Track B39: the stands the plan's walks reach now (fresh). */
+  reachedNow(): Set<string> {
+    return this.reachable(true);
+  }
+
+  /** Track B39: the walks are searched again from where the bot is (the way into a storey made or taken down). */
+  forget(): void {
+    this.cache = undefined;
+  }
+
+  /** Track B39: of the stands in `set`, the one nearest the bot from which `ok(f)` holds (the reach box round `t`). */
+  standIn(set: ReadonlySet<string>, t: Cell, ok: (f: Cell) => boolean): Cell | undefined {
+    const rules = { isBlocked: (p: Cell) => this.sim.isBlocked(p) };
+    const r = Math.ceil(this.o.reach);
+    let best: Cell | undefined;
+    let bestD = Infinity;
+    for (let dy = -r - 1; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          const f = { x: t.x + dx, y: t.y + dy, z: t.z + dz };
+          if (!set.has(key(f))) continue;
+          const d = dist(f, this.cur) + 0.001 * centreDistance(f, t);
+          if (d >= bestD || !canStand(this.sim, f, rules) || !this.safe(f) || !ok(f)) continue;
+          bestD = d;
+          best = f;
+        }
+      }
+    }
+    return best;
+  }
+
   placeStand(t: Cell, cover?: (f: Cell) => number): Cell | undefined {
     return this.standFor(t, (f) => canPlaceFrom(this.sim, f, t, this.o.reach), false, undefined, cover);
   }
@@ -734,7 +784,20 @@ class Planner {
   column(t: Cell, can: (top: Cell) => boolean = (top) => canPlaceFrom(this.sim, top, t, this.o.reach), cover?: (top: Cell) => number, maxH = this.o.maxColumn): Column | undefined {
     // Track B11 (decision 0136): with no base within COLUMN_NEAR of the cell (furniture on every free cell under a high
     // wall of a room two floors high), the bases farther off, as far as a top still reaches it
-    return this.columnWithin(t, can, cover, 0, COLUMN_NEAR, maxH) ?? this.columnWithin(t, can, cover, COLUMN_NEAR, COLUMN_FAR, maxH);
+    const near = this.columnWithin(t, can, cover, 0, COLUMN_NEAR, maxH) ?? this.columnWithin(t, can, cover, COLUMN_NEAR, COLUMN_FAR, maxH);
+    // Track B39: with `rise` (buildRise: the owner lets a column go that high), a column over the limit, as high as the
+    // rise, when its top reaches so many more cells that it pays for its blocks and COLUMN_OVER_COST a block over the
+    // limit (scored as the cover search scores a column); without it, buildColumnMax holds as before
+    const rise = this.o.rise ?? 0;
+    if (!cover || !this.o.scaffold || maxH !== this.o.maxColumn || rise <= maxH) return near && { base: near.base, height: near.height, top: near.top };
+    const tall = this.columnWithin(t, can, cover, 0, COLUMN_NEAR, rise);
+    const pick = tall && tall.height > maxH && (!near || tall.score - COLUMN_OVER_COST * (tall.height - maxH) > near.score) ? tall : near;
+    return pick && { base: pick.base, height: pick.height, top: pick.top };
+  }
+
+  /** Track B14 / B35: the last resort's height (COLUMN_LAST, or the rise's). */
+  lastHeight(): number {
+    return Math.max(COLUMN_LAST, this.o.rise ?? 0);
   }
 
   /**
@@ -743,11 +806,11 @@ class Planner {
    */
   lastColumn(t: Cell, can?: (top: Cell) => boolean): Column | undefined {
     // (Track B35: with `rise`, as high as the rising column may grow)
-    const last = Math.max(COLUMN_LAST, this.o.rise ?? 0);
+    const last = this.lastHeight();
     return this.o.scaffold && this.o.maxColumn < last ? this.column(t, can, undefined, last) : undefined;
   }
 
-  private columnWithin(t: Cell, can: (top: Cell) => boolean, cover: ((top: Cell) => number) | undefined, over: number, within: number, maxH: number): Column | undefined {
+  private columnWithin(t: Cell, can: (top: Cell) => boolean, cover: ((top: Cell) => number) | undefined, over: number, within: number, maxH: number): (Column & { score: number }) | undefined {
     const rules = { isBlocked: (p: Cell) => this.sim.isBlocked(p) };
     const set = this.reachable(true);
     const offsets: [number, number][] = [];
@@ -803,7 +866,7 @@ class Planner {
         }
       }
     }
-    return best && { base: best.base, height: best.height, top: best.top };
+    return best && { base: best.base, height: best.height, top: best.top, score: best.score };
   }
 
   /**
@@ -921,6 +984,30 @@ const STEP_SIDES: readonly (readonly [number, number])[] = [
 const STEP_TRIES = 4;
 /** Track B9: a step search walks back over this many unreached stands at most. */
 const STEP_NODES = 20_000;
+/** Track B39: the ways up into storeys no walk reaches one plan makes at most (climbWay). */
+const WAY_MAX = 4;
+/** Track B39: the stands of such a storey looked through for a hatch. */
+const WAY_REGION = 2000;
+/** Track B39: the most ladders under a hatch (each placed from the floor under it: a storey up to 6 high). */
+const WAY_LADDER = 6;
+/** Track B39: the hatches tried (each its stands searched), the fewest ladders first. */
+const WAY_TRIES = 6;
+/** Track B39: a ladder's box (the registry's, when the caller knows none). */
+const LADDER_BOXES: readonly (readonly number[])[] = [[0, 0, 0, 1, 1, 0.1875]];
+/** Track B39: blocks that drop nothing (or another item) when dug without silk touch: no hatch. */
+const NO_HATCH = /glass|ice$|leaves|glowstone|sea_lantern|bookshelf|ore$|^stone$|infested|budding|sculk|spawner|bedrock|barrier|beacon|shulker|chest|barrel|furnace|tnt/;
+/** Track B39: the full cube a ladder hangs on and a hatch is. */
+const fullCube = (b: BlockLike | undefined): boolean => !!b && b.boxes.length === 1 && b.boxes[0]!.every((v, i) => v === (i < 3 ? 0 : 1));
+/** Track B39: a wall face a ladder hangs on (a full block, not a hazard). */
+const wallFace = (b: BlockLike | undefined): boolean => clickable(b) && fullCube(b);
+/** Track B39: a cell of the build fit to be dug as a hatch and placed again: a plain full block holding its block, that drops itself. */
+function hatchBlock(pl: Placement, b: BlockLike | undefined): boolean {
+  if (!b || !plainPlacement(pl) || !fullCube(b) || !sameBlock(pl.name, b.name)) return false;
+  const name = blockId(pl.name);
+  return !NO_HATCH.test(name) && minedItem(name) === pl.item;
+}
+/** Track B39: a ladder's facing_direction on a wall at `side` of its cell (it faces away from the wall). */
+const FACING_OF_SIDE = (side: readonly [number, number]): number => (side[0] === 1 ? FACING.west : side[0] === -1 ? FACING.east : side[1] === 1 ? FACING.north : FACING.south);
 
 /**
  * Track B34: what a cell of the build holds for its placement, the plan's rule: `already` (its block, its states; a
@@ -930,7 +1017,7 @@ const STEP_NODES = 20_000;
  */
 export function cellFill(pl: Placement, w: BlockLike): 'already' | 'high' | 'other' | 'open' {
   const lf = layerFill(pl, w);
-  if (lf?.fill === 'done' || (!lf && sameBlock(pl.name, w.name) && statesMatch(pl.final, w.states))) return 'already';
+  if (lf?.fill === 'done' || (!lf && ownBlock(pl, w))) return 'already'; // (Track B39: a door the bot's walk opened is its own)
   if (lf?.fill === 'high') return 'high';
   // (Track B14: a source goes into a cell of flowing water too; a bubble column that is still plain water waits for the game)
   // (Track B19, decision 0148: any other block goes into water or lava, a source or flowing: sim.ts placeInto)
@@ -1099,40 +1186,39 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
       p.cur = col.top;
       return col.top;
     };
-    let n = 0;
-    for (const t of cells) {
-      if (++n % chunk === 0) yield;
+    /** One cell: false when no stand or column reaches it now (it waits: Track B39). */
+    const digOne = (t: Cell, last: boolean): boolean => {
       const b = p.sim.blockAt(t);
       if (!b) {
         plan.skipped.push({ pos: t, reason: 'unloaded' });
-        continue;
+        return true;
       }
       if (p.sim.isScaffold(t)) {
         // a column of this plan stands in it (an air cell): nothing to dig
         if (!rep) plan.already++;
-        continue;
+        return true;
       }
       const name = blockId(b.name);
       if (rep ? name !== rep.from : isAirName(name)) {
         if (!rep) plan.already++;
-        continue;
+        return true;
       }
-      if (rep?.to === name) continue;
+      if (rep?.to === name) return true;
       if (o.skip?.(t)) {
         plan.left = (plan.left ?? 0) + 1;
-        continue;
+        return true;
       }
       if (isLiquid(b)) {
         if (!rep) plan.skipped.push({ pos: t, reason: 'liquid' });
-        continue;
+        return true;
       }
       if ((b.hardness ?? 0) < 0) {
         plan.skipped.push({ pos: t, reason: 'unbreakable' });
-        continue;
+        return true;
       }
       if (NEIGHBOURS6.some((d) => isLiquid(p.sim.blockAt(add(t, d.x, d.y, d.z))))) {
         plan.skipped.push({ pos: t, reason: 'next to water or lava' });
-        continue;
+        return true;
       }
       if (rep) {
         const canRep = (f: Cell): boolean => {
@@ -1146,8 +1232,9 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
         const stand = top ? undefined : p.standFor(t, canRep);
         const top2 = top ?? (stand ? undefined : newColumn(t, canRep));
         if (!stand && !top2) {
+          if (!last) return false;
           plan.skipped.push({ pos: t, reason: 'out of reach' });
-          continue;
+          return true;
         }
         p.steps.push({ op: 'replace', pos: t, from: rep.from, to: rep.to, item: itemFor(rep.to), ...(top2 ? { top: top2 } : { stand: stand! }) });
         p.sim.setSolid(t, rep.to);
@@ -1159,15 +1246,38 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
         const stand = top ? undefined : p.digStand(t, true);
         const top2 = top ?? (stand ? undefined : newColumn(t, canDig));
         if (!stand && !top2) {
+          if (!last) return false;
           plan.skipped.push({ pos: t, reason: 'out of reach' });
-          continue;
+          return true;
         }
         p.steps.push({ op: 'dig', pos: t, name, ...(top2 ? { top: top2 } : { stand: stand! }) });
         p.sim.setAir(t);
         p.cur = top2 ?? stand!;
       }
       plan.work++;
+      return true;
+    };
+    // Track B39: a cell out of reach when its turn came waits for the rest: the cells under it dug make the stands that
+    // reach it (a cellar dug into a hill: its top layer, one block high under the rock, has no stand of its own, and
+    // the stairway alone reached a few of its cells; 192 of 371 were skipped and dug by a second plan). Tried again in
+    // the dig's order while a round digs one, at most LATER_ROUNDS rounds; then skipped `out of reach`.
+    let later: Cell[] = [];
+    let n = 0;
+    for (const t of cells) {
+      if (++n % chunk === 0) yield;
+      if (!digOne(t, false)) later.push(t);
     }
+    for (let round = 0; later.length && round < LATER_ROUNDS; round++) {
+      const before = plan.work;
+      const again: Cell[] = [];
+      for (const t of later) {
+        if (++n % chunk === 0) yield;
+        if (!digOne(t, false)) again.push(t);
+      }
+      later = again;
+      if (plan.work === before) break;
+    }
+    for (const t of later) digOne(t, true);
     descend();
     plan.steps = p.steps;
     plan.scaffolds = p.scaffolds;
@@ -1255,6 +1365,9 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     p.sim.block(b.pos);
     for (const c of cellsOf(b.pos, pl)) p.sim.block(c);
   }
+  // Track B39: the ways up into storeys no walk reaches (climbWay), and the build's cells by key (a hatch is one)
+  const ways: { hatch: Cell; pl: Placement; block: BuildBlock; side: readonly [number, number]; ladders: Cell[]; foot: Cell; was: BlockLike }[] = [];
+  const cellAt = new Map(resolved.cells.map((c) => [key(c.block.pos), c] as const));
   // Track B1: the supports a placement's states allow; ready = one of them is there (a bed: and a floor under its head)
   const allowedSupports = (it: Item): Cell[] => it.pl.need.faces.map((f) => add(it.b.pos, -DIR_VEC[f].x, -DIR_VEC[f].y, -DIR_VEC[f].z));
   const headFloor = (it: Item): Cell | undefined => (it.pl.family === 'bed' && it.pl.extra[0] ? add(cellsOf(it.b.pos, it.pl)[0]!, 0, -1, 0) : undefined);
@@ -1590,6 +1703,7 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
   endLayer(true);
   planWater(todo.filter((it) => it.pl.water));
   endLayer(true);
+  closeWays();
 
   /**
    * Track B14 (decision 0140): the build's water, last. A source is poured from a stand outside the water (its own
@@ -1754,6 +1868,8 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
           if (t.y === layerY) layerCols.set(`${t.x},${t.z}`, it);
           return;
         }
+        // (Track B39: its stands, and the chain's, in a storey no walk reaches: a way up into it first)
+        if (climbWay(t, (f) => centreDistance(f, t) <= p.o.reach)) return placeOne(it);
         plan.skipped.push({ pos: t, reason: 'no support' });
         return;
       }
@@ -1866,6 +1982,8 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
         done();
         return;
       }
+      // Track B39: a stand of a storey no walk reaches would place it: a way up into that storey, then placed from there
+      if (climbWay(t, reachT)) return placeOne(it);
       // Track B20 (decision 0149): no walk of the plan went near it, and a stand there would place it: the job walks there
       if (cutOff(t, (f) => canPlaceFrom(p.sim, f, t, p.o.reach)) || cutOff(t, far)) {
         plan.skipped.push({ pos: t, reason: NO_STAND_REACHED });
@@ -1931,6 +2049,152 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
    * where it must be, a natural view first (a turned one costs TURN_PENALTY); a door's hinge arranged with scaffold
    * blocks beside it for the click; its second cells filled with it.
    */
+  /**
+   * Track B39: a way up into a storey no walk of the plan reaches (no stair, ladder or door of the build joins it): a
+   * cell of its floor dug as a hatch, from below, and a ladder put up the wall under it, from the floor below to the
+   * hatch, so the plan's walks climb it (sim.ts climbBody) and step off its top onto the floor round the hatch. Made for
+   * cell `t` that no stand reached, when a stand of that storey places it (`can`). The hatch is a plain full block of the
+   * build that drops itself, beside a wall that runs down to a reached stand at most WAY_LADDER blocks under it; the
+   * ladders are placed bottom up from reached stands. All of it is taken down when the plan ends (closeWays): the ladders
+   * dug top down and the hatch placed again, from stands under the storey. B33's castle's keep has three floors and no
+   * way between its first and its second: the middle of its top floor (36 cells) was out of every column's reach.
+   */
+  function climbWay(t: Cell, can: (f: Cell) => boolean): boolean {
+    if (!p.o.scaffold || ways.length >= WAY_MAX) return false;
+    const rules = { isBlocked: (c: Cell) => p.sim.isBlocked(c) };
+    const set = p.reachedNow();
+    const r = Math.ceil(p.o.reach);
+    // the unreached stands t is placed from, and the storey they stand in (level walks, a step up or down)
+    const region: Cell[] = [];
+    const seen = new Set<string>();
+    for (let dy = -r - 1; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++)
+        for (let dz = -r; dz <= r; dz++) {
+          const u = { x: t.x + dx, y: t.y + dy, z: t.z + dz };
+          if (set.has(key(u)) || !p.inArea(u) || !canStand(p.sim, u, rules) || !p.safe(u) || !can(u)) continue;
+          seen.add(key(u));
+          region.push(u);
+        }
+    if (!region.length) return false;
+    for (let i = 0; i < region.length && region.length < WAY_REGION; i++) {
+      const u = region[i]!;
+      for (const [dx, dz] of STEP_SIDES)
+        for (const dy of [0, 1, -1]) {
+          const n = { x: u.x + dx, y: u.y + dy, z: u.z + dz };
+          if (seen.has(key(n)) || set.has(key(n)) || !p.inArea(n) || !canCross(p.sim, n, rules)) continue;
+          if (dy === 1 && !passable(p.sim.blockAt(add(u, 0, 2, 0)))) continue;
+          if (dy === -1 && !passable(p.sim.blockAt(add(n, 0, 2, 0)))) continue;
+          seen.add(key(n));
+          region.push(n);
+        }
+    }
+    // the hatches: a floor cell under a stand of the storey, a wall beside it down to a reached stand
+    interface Way { hatch: Cell; pl: Placement; block: BuildBlock; side: readonly [number, number]; ladders: Cell[] }
+    const found: Way[] = [];
+    for (const u of region) {
+      if (!canStand(p.sim, u, rules)) continue;
+      const h = add(u, 0, -1, 0);
+      const own = cellAt.get(key(h));
+      if (!own || p.sim.isBlocked(h) || !hatchBlock(own.placement, p.sim.blockAt(h))) continue;
+      for (const side of STEP_SIDES) {
+        const ladders: Cell[] = [];
+        let ok = false;
+        for (let y = h.y; h.y - y <= WAY_LADDER; y--) {
+          const c = { x: h.x, y, z: h.z };
+          if (!wallFace(p.sim.blockAt({ x: c.x + side[0], y, z: c.z + side[1] }))) break;
+          if (y < h.y && (p.sim.isBlocked(c) || !passable(p.sim.blockAt(c)))) break;
+          ladders.unshift(c);
+          if (y < h.y && set.has(key(c)) && canStand(p.sim, c, rules)) {
+            ok = true;
+            break;
+          }
+        }
+        if (ok) found.push({ hatch: h, pl: own.placement, block: own.block, side, ladders });
+      }
+    }
+    found.sort((a, b) => a.ladders.length - b.ladders.length || dist(a.hatch, t) - dist(b.hatch, t));
+    for (const w of found.slice(0, WAY_TRIES)) if (makeWay(w, t, can)) return true;
+    return false;
+  }
+
+  /** Track B39: the way `w` made (its steps pushed) when every part of it has a stand and `t` then has one; else nothing changes. */
+  function makeWay(w: { hatch: Cell; pl: Placement; block: BuildBlock; side: readonly [number, number]; ladders: Cell[] }, t: Cell, can: (f: Cell) => boolean): boolean {
+    const mark = p.steps.length;
+    const cur = p.cur;
+    const was = p.sim.blockAt(w.hatch)!;
+    const facing = FACING_OF_SIDE(w.side);
+    const states = { facing_direction: facing };
+    const lpl = placementOf({ name: 'ladder', states });
+    if ('refuse' in lpl || 'companion' in lpl) return false;
+    const undo = (): void => {
+      p.steps.length = mark;
+      p.cur = cur;
+      for (const c of w.ladders) {
+        p.sim.unblock(c);
+        p.sim.setAir(c);
+      }
+      p.sim.setSolid(w.hatch, was.name, was.boxes, was.states);
+      p.forget();
+    };
+    const ds = p.digStand(w.hatch);
+    if (!ds) return false;
+    p.steps.push({ op: 'dig', pos: w.hatch, name: blockId(was.name), stand: ds, way: true });
+    p.sim.setAir(w.hatch);
+    p.cur = ds;
+    for (const c of w.ladders) p.sim.block(c);
+    for (const c of w.ladders) {
+      const st = p.standFor(c, (f) => !!canPlaceWith(p.sim, f, c, lpl, p.o.reach, isScaffoldCell));
+      if (!st) {
+        undo();
+        return false;
+      }
+      p.steps.push({ op: 'place', pos: c, name: 'ladder', item: 'ladder', stand: st, pl: lpl, temp: true });
+      p.sim.unblock(c);
+      p.sim.setSolid(c, 'ladder', p.o.shapeOf?.('ladder', states) ?? LADDER_BOXES, states);
+      p.cur = st;
+    }
+    p.forget();
+    if (!p.standFor(t, can)) {
+      undo();
+      return false;
+    }
+    ways.push({ ...w, foot: w.ladders[0]!, was });
+    plan.materials.ladder = (plan.materials.ladder ?? 0) + w.ladders.length;
+    return true;
+  }
+
+  /** Track B39: the ways made, taken down when the plan ends (the last made first): their ladders dug, their hatches placed again. */
+  function closeWays(): void {
+    for (const w of [...ways].reverse()) {
+      const lk = new Set(w.ladders.map(key));
+      // (the stands under the storey, its floor over their feet: the walks with this way's ladders as no way; the bot is
+      // never left over the hatch with no way down)
+      const below = reachableStands(p.sim, areaAround([w.foot, w.hatch], 6, 4), w.foot, { isBlocked: (c) => p.sim.isBlocked(c) || lk.has(key(c)) });
+      let left = false;
+      for (const c of [...w.ladders].reverse()) {
+        const st = left ? undefined : p.standIn(below, c, (f) => f.y < w.hatch.y && canDigFrom(f, c, p.o.reach));
+        if (!st) {
+          left = true;
+          plan.skipped.push({ pos: c, reason: 'scaffold left (out of reach)' });
+          continue;
+        }
+        p.steps.push({ op: 'dig', pos: c, name: 'ladder', stand: st, way: true });
+        p.sim.setAir(c);
+        p.cur = st;
+      }
+      const st = left ? undefined : p.standIn(below, w.hatch, (f) => f.y < w.hatch.y && canPlaceFrom(p.sim, f, w.hatch, p.o.reach));
+      if (!st) {
+        plan.skipped.push({ pos: w.hatch, reason: 'its way up left open (out of reach)' });
+        continue;
+      }
+      p.steps.push({ op: 'place', pos: w.hatch, name: w.pl.name, item: w.pl.item, stand: st, again: true, ...(Object.keys(w.pl.derived).length > 0 ? { pl: w.pl } : {}) });
+      p.sim.setSolid(w.hatch, w.was.name, w.was.boxes, w.was.states);
+      p.cur = st;
+    }
+    ways.length = 0;
+    p.forget();
+  }
+
   /**
    * Track B20 (decision 0149): a cell no walk of the plan comes near (no reached stand within LAST_REACH of it) that a
    * stand there would serve (`ok`): noted in Plan.unreached with that stand (the job walks there and plans again); true.
@@ -2086,6 +2350,8 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
           // Track B20 (decision 0149): no walk of the plan went near it, and a stand there gives the states: the job walks
           // there and plans again (on the Realm a house's pond, 98 cells, and the logs of one wall's floor were skipped
           // `no stand that gives its states` from a plan made while the bot stood outside the house)
+          // (Track B39: a stand of a storey no walk reaches gives them: a way up into it first)
+          if (!any && !temps && !chained && climbWay(t, (f) => !!can(f, use))) return placeStateful(it);
           if (!any && !cutOff(t, (f) => !!can(f, use))) cutOff(t, canFar);
           skip(any ? 'no stand that gives its states' : NO_STAND_REACHED);
         }

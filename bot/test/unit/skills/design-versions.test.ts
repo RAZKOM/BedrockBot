@@ -294,9 +294,12 @@ describe('the dig part of a version built over another (BuildController.partsLef
     expect(c.structureThere(p)).toBe('build design hut: done, its 2 blocks there already, 1 cell holding another block (left)');
     world.set(places[2]!.pos, 'cobblestone');
     expect(c.structureThere({ ...p, kind: 'preset' })).toBe('build preset hut at 0 -60 0: done, its 3 blocks there already');
-    // a door the bot walked through and left open: its block in other states, said as that
+    // a door the bot walked through and left open: the build's own (Track B39: it was said `in other states (left)`)
     const door = { pos: { x: 4, y, z: 1 }, name: 'wooden_door', states: { 'minecraft:cardinal_direction': 'west', open_bit: 0, door_hinge_bit: 0, upper_block_bit: 0 } };
     world.set(door.pos, 'wooden_door', { 'minecraft:cardinal_direction': 'west', open_bit: 1, door_hinge_bit: 0, upper_block_bit: 0 });
+    expect(c.structureThere({ ...p, places: [...places, door] })).toBe('build design hut: done, its 4 blocks there already');
+    // (a door turned another way is still in other states)
+    world.set(door.pos, 'wooden_door', { 'minecraft:cardinal_direction': 'north', open_bit: 0, door_hinge_bit: 0, upper_block_bit: 0 });
     expect(c.structureThere({ ...p, places: [...places, door] })).toBe('build design hut: done, its 3 blocks there already, 1 wooden_door in other states (left)');
   });
 });

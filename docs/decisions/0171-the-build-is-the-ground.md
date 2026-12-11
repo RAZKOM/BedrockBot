@@ -53,3 +53,22 @@ the walls do (47 blocks), but that setting lets every column of every build be t
   coordinator turns it on after a check on the Realm. Off, every plan is the plan before it.
 - A tall build with no rise and no stairs of its own (the 6 x 6 x 50 room) still skips what the last resort's column
   does not reach; a planned stair tower or walkway ring is not built (docs/build.md "Tall builds", Still missing).
+
+## Addendum (Track B39): ways the plan makes, columns that pay
+
+1. **A storey no walk reaches gets a way up of its own.** When a cell's only stands lie in a storey that no stair,
+   ladder or door of the build joins, the plan digs a cell of that storey's floor from below as a hatch (a plain full
+   block of the build that drops itself, beside a full block running down to a reached stand) and puts a ladder up the
+   wall under it into the hatch cell, bottom up; its walks then climb it by rule 1. When the plan ends the ladders are
+   dug top down and the hatch placed again, all from stands under the storey, so the bot is never left over the hatch
+   with no way down. The ladders are scaffold: no cell of the build, never counted placed. At most 6 ladders a way and
+   4 ways a plan. It is on: a fall through a hatch lands in its ladder or on the floor at most 6 below, the ladders are
+   the navigator's own climbers, and without it the cells it serves were skipped.
+2. **A dig-out's cells out of reach are tried again after the rest** (a clear or replace plan), so a cellar's top is
+   dug from its own floor once the layers under it are out.
+3. **The build's own door, trapdoor or fence gate is its own open or shut** at a resume, in the plan's "already there"
+   and the job's held cells (the bot's walks open them). The end check stays strict.
+4. **With `buildRise`, a column over `buildColumnMax` is taken when it pays**: its top reaches enough more cells to pay
+   1.5 for each block over the limit, besides the 0.75 every block costs (decision 0128), up to the rise. Without the
+   rise, `buildColumnMax` holds as before. B33's castle with a rise of 16: 82 columns of 607 blocks (before: 516 of 4 156
+   without the rise, 332 of 2 782 with a rise of 24), 36 of them over 6 high.

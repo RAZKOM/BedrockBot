@@ -9,11 +9,13 @@
 //            side) set by commands, built with `fetch` from two home chests holding its blocks (the bot carries the
 //            pickaxe, the water bucket and 64 dirt)
 //   house    the large_house preset with `!build preset large_house x y z` from the inventory
+//   storeys  Track B39: two storeys of stone bricks 11 x 11 x 11 with nothing joining them (a doorway into the ground
+//            storey), from the inventory with 16 ladders for its way up
 // Each case writes one line: the end line, the seconds from the command, the cells placed and skipped, the scaffold
 // blocks placed and dug, the climbs (times the bot came to stand on a block of its scaffold kind from off it), the
 // walks, the falls of more than 3 blocks and the health lost, deaths, the cells that differ, the scaffold left.
 //   BUILD_TALL=1          run it (with BDS_E2E=1)
-//   BUILD_TALL_ONLY       a regular expression of the cases (room|pagoda|house; all by default)
+//   BUILD_TALL_ONLY       a regular expression of the cases (room|pagoda|house|storeys; all by default)
 // (B33's castle, 44 x 19 x 44, hours in survival, is measured by the planner only: docs/build.md "Tall builds".)
 //   BUILD_TALL_LABEL      a word for the lines (before / after)
 //   BUILD_TALL_OUT        a file the lines are appended to
@@ -72,6 +74,29 @@ function roomText(side: number, h: number): string {
     layers.push(rows);
   }
   return JSON.stringify({ name: 'tallroom', layers, legend: { c: 'cobblestone' } });
+}
+
+/**
+ * Track B39: two storeys of stone bricks `side` x `side`: a floor, walls 4 high, a floor, walls 4 high, a roof; a doorway
+ * 1 x 2 into the ground storey (north), nothing joining the storeys.
+ */
+function storeysText(side: number): string {
+  const layers: string[][] = [];
+  for (let y = 0; y <= 10; y++) {
+    const rows: string[] = [];
+    for (let z = 0; z < side; z++) {
+      let row = '';
+      for (let x = 0; x < side; x++) {
+        const floor = y === 0 || y === 5 || y === 10;
+        const edge = x === 0 || x === side - 1 || z === 0 || z === side - 1;
+        const door = z === 0 && x === Math.floor(side / 2) && (y === 1 || y === 2);
+        row += (floor || edge) && !door ? 's' : '.';
+      }
+      rows.push(row);
+    }
+    layers.push(rows);
+  }
+  return JSON.stringify({ name: 'storeys', layers, legend: { s: 'stone_bricks' } });
 }
 
 /** The items a structure's blocks take (a door one, its upper half none). */
@@ -268,6 +293,18 @@ describe.skipIf(!RUN)('@bds build: tall and many-storey builds in survival (deci
     const end = await run(b, 'pagoda', `!build file pagoda ${at.x} ${at.y} ${at.z} fetch`, blocks, 7_200_000);
     expect(end).toMatch(/^build /);
   }, 7_500_000);
+
+  it.skipIf(!want('storeys'))('storeys: two storeys of stone bricks with no stair or ladder from the inventory', async () => {
+    const b = bot!;
+    await clearArea(b.truth, area, 24, 20);
+    const text = storeysText(11);
+    writeFileSync(join(builds, 'storeys.json'), text);
+    const blocks = placeStructure(readLayers(text, 'storeys'), at);
+    await give(b, new Map([['stone_bricks', blocks.length], [SCAFFOLD, 128], ['ladder', 16], ['iron_pickaxe', 1]]));
+    await teleport(b, centre({ x: at.x + 5, y: F, z: at.z - 4 }));
+    const end = await run(b, 'storeys 11x11', `!build file storeys ${at.x} ${at.y} ${at.z}`, blocks, 3_600_000);
+    expect(end).toMatch(/^build /);
+  }, 3_700_000);
 
   it.skipIf(!want('house'))('house: the large_house preset from the inventory', async () => {
     const b = bot!;

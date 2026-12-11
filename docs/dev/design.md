@@ -292,9 +292,9 @@ Decision 0170's addendum. `versions.ts`; `!design change|from|versions|use` in `
   rest of the digs. They are read before the version's own dug cells, so a cell this version digs that holds another
   version's block is dug, not left as a block a player built. When nothing is left to dig or to build as site work,
   `structureThere` reads the structure's cells with the plan's `cellFill`: none to place ends the build with the
-  design's done line (`build design <name>: done, its 197 blocks there already, 1 wooden_door in other states (left)`:
-  a door the bot walked through stays open, the builder never closes one) instead of a file build that would say
-  `nothing to do`.
+  design's done line (`build design <name>: done, its 198 blocks there already`; a door the bot walked through stays
+  open, the builder never closes one, and since Track B39 it counts as the build's own: before, `..., 1 wooden_door in
+  other states (left)`) instead of a file build that would say `nothing to do`.
 - **A turn** (Track DG7, `turn.ts`): `turnAnswer` sets the answer's `rotation` on by the turn and moves its `origin`
   so the placed footprint keeps its middle (the min corner `at0 + floor((size0 - size1) / 2)`); every box and area of
   the site work goes through the same turn about the old footprint's frame (`placeStructure`'s mapping, any integer
