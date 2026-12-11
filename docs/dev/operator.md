@@ -141,7 +141,10 @@ its steps are a command plan of the build's final grid.
 **The cells** (`instantTargets`). The builder's own cells (`BuildController.instantCells`: the design's structure, site
 work and digs; a preset's places and digs; a file's places) resolved by the builder's placement rules
 (`skills/build/states.ts`): each cell's block with the states its command gives (`commandStates`: the states the
-game's palette has for the block, bits as booleans), air for a dug cell. A cell holding a block someone built that is
+game's palette has for the block, bits as booleans; Track B37 `targetStates`: leaves always `persistent_bit=true`, which
+the builder's rules leave out as a state it never chooses: a bare command's leaves decay away from a log, 25 of a
+castle's on the Realm, and leaves there already that would decay are set again and never copied), air for a dug cell. A
+cell holding a block someone built that is
 not the build's block is left and named (`left`; a version change's `mayReplace` lets the design replace its own old
 blocks); a container or sign that is the build's block already keeps its contents (`kept`); flowing water and liquids
 in dug cells are left; a refused block (the builder's refusals) is named in the `careful:` line. A cell the world model

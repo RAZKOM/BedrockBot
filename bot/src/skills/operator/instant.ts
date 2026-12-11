@@ -1146,6 +1146,22 @@ export function commandStates(name: string, states: Readonly<Record<string, unkn
   return out;
 }
 
+/** Track B37: leaves of every wood, azalea's flowered ones, and the old `leaves` / `leaves2`. */
+const LEAVES_RE = /(^|_)leaves(2|_flowered)?$/;
+
+/**
+ * Track B37: the states a build's command gives a block: commandStates, and leaves always `persistent_bit` (the builder
+ * leaves that state out as one it never chooses; a command's default is false, and leaves set by a bare command far
+ * from a log decay: on the Realm 25 of a castle's spruce leaves were air the next minute). A hand placed leaves block is
+ * persistent in the game already.
+ */
+export function targetStates(name: string, states: Readonly<Record<string, unknown>> | undefined, schema?: BlockSchema): Record<string, StateValue> {
+  const out = commandStates(name, states, schema);
+  const id = blockId(name);
+  if (LEAVES_RE.test(id) && (!schema || schema.get(id)?.has('persistent_bit'))) out.persistent_bit = true;
+  return out;
+}
+
 const cellKey = (p: Cell): string => `${p.x},${p.y},${p.z}`;
 
 /**
@@ -1219,8 +1235,9 @@ export function targetsOf(r: ResolvedBuild, now: (p: Cell) => NowCell | undefine
       return;
     }
     held.delete(k);
-    const kind = kindOf(name, commandStates(name, states, schema));
-    const done = sameBlock(name, w.block.name) && statesMatch(states, w.block.states);
+    const kind = kindOf(name, targetStates(name, states, schema));
+    // (Track B37: leaves that would decay are no leaves as planned)
+    const done = sameBlock(name, w.block.name) && statesMatch(states, w.block.states) && (kind.states.persistent_bit !== true || statesMatch({ persistent_bit: true }, w.block.states));
     if (!done && w.built && !(r.mayReplace?.(pos, w) ?? false)) {
       out.left.push({ pos, name: blockId(w.block.name), want: kind.name });
       targets.delete(k);
@@ -1243,7 +1260,7 @@ export function targetsOf(r: ResolvedBuild, now: (p: Cell) => NowCell | undefine
       return;
     }
     const k = cellKey(pos);
-    const kind = kindOf(name, commandStates(name, states, schema));
+    const kind = kindOf(name, targetStates(name, states, schema));
     out.also.push({ pos, name: kind.name, states: kind.states });
     held.delete(k);
     if (sameBlock(name, w.block.name) && statesMatch(states, w.block.states)) {

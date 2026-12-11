@@ -28,6 +28,7 @@ import {
   stageOrder,
   standsFor,
   targetsOf,
+  targetStates,
   commandStates,
   FILL_MAX,
   gridOf,
@@ -110,6 +111,25 @@ describe('the commands', () => {
     expect(phaseOf('white_carpet')).toBe(PHASE.hangs);
     expect(phaseOf('water')).toBe(PHASE.liquid);
     expect(keepsContents('chest') && keepsContents('oak_standing_sign') && !keepsContents('oak_planks')).toBe(true);
+  });
+
+  it('Track B37: leaves are set persistent (a bare command\'s leaves decay away from a log); leaves that would decay are not as planned', () => {
+    for (const n of ['oak_leaves', 'spruce_leaves', 'mangrove_leaves', 'cherry_leaves', 'azalea_leaves', 'azalea_leaves_flowered', 'pale_oak_leaves'])
+      if (schema.get(n)) expect([n, targetStates(n, {}, schema)]).toEqual([n, { persistent_bit: true }]);
+    expect(schema.get('spruce_leaves')?.has('persistent_bit')).toBe(true);
+    expect(targetStates('stone', {}, schema)).toEqual({});
+    // the castle's spruce leaves (the design says persistent_bit 1): every command that sets them says so
+    const g = gridFor(over(box(0, 0, 0, 3, 2, 3, 'spruce_leaves', { persistent_bit: 1 }), box(1, 0, 1, 1, 2, 1, 'spruce_log', { pillar_axis: 'y' })));
+    const leaves = texts(g, planInstant(g, { budgetMs: 0 }).ops).filter((c) => c.includes('leaves'));
+    expect(leaves.length).toBeGreaterThan(0);
+    for (const c of leaves) expect(c).toMatch(/ spruce_leaves \["persistent_bit"=true\]$/);
+    // leaves there already that would decay: set again, and never the same kind (no copy is made from them)
+    const natural = (p: Cell): NowCell | undefined =>
+      p.y === 0 && p.x === 0 && p.z === 0 ? { block: { name: 'spruce_leaves', states: { persistent_bit: false, update_bit: false }, boxes: [[0, 0, 0, 1, 1, 1]] }, free: false, liquid: false, built: false } : flatNow()(p);
+    const t = instantTargets({ blocks: box(0, 0, 0, 1, 0, 0, 'spruce_leaves', { persistent_bit: 1 }), digs: [] }, natural, schema);
+    const at0 = t.input.targets.find((x) => x.pos.x === 0)!;
+    expect(at0.done).toBe(false);
+    expect(t.input.now({ x: 0, y: 0, z: 0 })?.key).not.toBe(at0.kind.key);
   });
 });
 
