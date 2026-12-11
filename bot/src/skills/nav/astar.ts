@@ -194,6 +194,14 @@ export interface PathOptions {
    */
   farmlandDropCost?: number;
   /**
+   * Track FM1, docs/dev/farming.md "Terraced fields": `farmlandDropCost` stays a price on the way's choice but is not
+   * counted against `maxCost` (the walk's bound measures the walk). Without it one step down a terrace onto farmland
+   * (200 ticks) used up a whole near walk's bound (the farm's chest walk, 77 blocks: about 274 ticks), so a bounded
+   * search found no way down a terraced field at all. The farmer asks for it only when no plan without it is found
+   * and checks the fall first. Default false.
+   */
+  farmlandLastResort?: boolean;
+  /**
    * the body's air (0..300 ticks; the server's `air`, else the navigator's clock) when the plan
    * starts. Read only for a start with the head under water: its stretch to air may take (air - 20) / 1.5
    * ticks (at least 60); a breathing start allows (300 - 110) / 1.5 per stretch (water.ts airBudget). The
@@ -424,6 +432,8 @@ class Nodes {
   mc = new Float64Array(4096);
   /** Accumulated irreversible-drop penalty (partial path choice). */
   trap = new Float64Array(4096);
+  /** Accumulated farmland drop price (PathOptions.farmlandDropCost; outside maxCost with farmlandLastResort). */
+  fp = new Float64Array(4096);
   /** planned ticks with the head under water since the last breath (0 at a breathing node). */
   wet = new Float64Array(4096);
   /** the steps of a dig-out staircase up to the node (0 off the cut). */
@@ -452,6 +462,7 @@ class Nodes {
       this.g = grown(this.g, (k) => new Float64Array(k));
       this.mc = grown(this.mc, (k) => new Float64Array(k));
       this.trap = grown(this.trap, (k) => new Float64Array(k));
+      this.fp = grown(this.fp, (k) => new Float64Array(k));
       this.wet = grown(this.wet, (k) => new Float64Array(k));
       this.cut = grown(this.cut, (k) => new Uint8Array(k));
       this.dug = grown(this.dug, (k) => new Uint8Array(k));
@@ -470,6 +481,7 @@ class Nodes {
     this.g[i] = Infinity;
     this.mc[i] = 0;
     this.trap[i] = 0;
+    this.fp[i] = 0;
     this.wet[i] = 0;
     this.cut[i] = 0;
     this.dug[i] = 0;
@@ -768,8 +780,9 @@ export class PathSearch {
           this.nearNode = cur;
         }
       }
-      // past the cost bound (PathOptions.maxCost) a node is not expanded (the search stays exhaustive within it)
-      if (this.opts.maxCost !== undefined && nodes.g[cur]! > this.opts.maxCost) continue;
+      // past the cost bound (PathOptions.maxCost) a node is not expanded (the search stays exhaustive within it); the
+      // farmland drop price counts against it unless farmlandLastResort (the bound measures the walk)
+      if (this.opts.maxCost !== undefined && nodes.g[cur]! - (this.opts.farmlandLastResort ? nodes.fp[cur]! : 0) > this.opts.maxCost) continue;
       const range = this.opts.maxRange; // and past the range (PathOptions.maxRange)
       if (range && (cx + 0.5 - range.x) ** 2 + (cz + 0.5 - range.z) ** 2 > range.r * range.r) continue;
       // while no best is 5+ blocks from the start (Baritone `failing`), on up to 4 x maxNodes
@@ -906,7 +919,8 @@ export class PathSearch {
     let cost = ticks + extra + trap;
     if (this.costs.underground > 0 && grid.underground(x, z, feet)) cost += this.costs.underground;
     if (this.opts.cellCost) cost += this.opts.cellCost(x, y, z); // avoidance
-    if (this.opts.farmlandDropCost && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || FARMLAND_JUMPS.has(move)) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland') cost += this.opts.farmlandDropCost;
+    const fp = this.opts.farmlandDropCost && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || FARMLAND_JUMPS.has(move)) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland' ? this.opts.farmlandDropCost : 0;
+    cost += fp;
     // the head under water in the new node: the stretch since the last breath (the moves' own ticks, not
     // the preference prices) stays within the air budget
     let wet = 0;
@@ -925,6 +939,7 @@ export class PathSearch {
     nodes.g[i] = g;
     nodes.mc[i] = cost;
     nodes.trap[i] = nodes.trap[from]! + trap;
+    nodes.fp[i] = nodes.fp[from]! + fp;
     nodes.wet[i] = wet;
     nodes.cut[i] = cut;
     nodes.dug[i] = dug;

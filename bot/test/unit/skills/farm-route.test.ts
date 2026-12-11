@@ -7,7 +7,7 @@ import { farmOptions } from '../../../src/chat/commands-farm.ts';
 import { cropForSeed } from '../../../src/skills/farm/crops.ts';
 import { countText, depositPlan, FarmTask, fieldOf, foundLine, isSunk, wayBound, type FarmDeps, type FarmPlan, type FarmPlanOptions } from '../../../src/skills/farm/farmer.ts';
 import { cellKey, floodField, planRoute, type ColumnKind, type StandOption } from '../../../src/skills/farm/route.ts';
-import type { Goal } from '../../../src/skills/nav/goals.ts';
+import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import { NEAR_WAY } from '../../../src/skills/nav/nearway.ts';
 import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
@@ -92,7 +92,7 @@ interface H {
   /** goto targets the goto itself finds no way to. */
   unreachable: Set<string>;
   /** Plans asked, with their options. */
-  plans: { goal: Goal; o: FarmPlanOptions | undefined }[];
+  plans: { goal: NavGoal; o: FarmPlanOptions | undefined }[];
   gotos: { goal: Parameters<FarmDeps['skills']['goto']>[0]; o: Record<string, unknown> | undefined }[];
   deps: FarmDeps;
   home: Map<string, number>;

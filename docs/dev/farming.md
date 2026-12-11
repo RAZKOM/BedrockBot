@@ -203,7 +203,37 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
   `JUMP_FALL` 1 (refused; the terrace fallback may take it). The farmer's collect passes `avoidFarmlandDrops` too
   (pickups walking across the line trampled 5 cells before);
 - a pass with no standing cell sets aside only the work the refused cells were picked for (setting aside every work
-  item of the whole followed field had ended the job `done` after three such passes, at 94 of 1491 cells).
+  item of the whole followed field had ended the job `done` after three such passes, at 94 of 1491 cells);
+- **never shut in** (Track FM1). The walks are bounded (the chest's near bound, 3 x the distance + 16 blocks; a stand's
+  `wayBound`) and the planner counted the farmland price against the bound, so one terrace step used up most of it. On
+  the Realm (`!farm`, a field of 1 636 farmland, 49 x 35, terraces one block apart, every row farmland, the other way
+  down round the field's far end) the bot worked its way up the terraces and, with the inventory full on an upper one,
+  found no way to the chest 20 blocks off (bound 77 blocks, about 274 ticks; the three steps down cost 600): the search
+  ran dry after 616 nodes, and the job ended `farm: failed (deposit failed 3 times in a row)`. The start node was right
+  (feet 69.9375 in the farmland cell; the line's `on torch` named the block under the farmland, which the WARN line now
+  skips: a body on a partial block's top is `on` that block). Now, as a last resort, the price is left out of the bound
+  (`farmlandLastResort`, docs/dev/pathfinding.md "A near walk has a bound"):
+  - the walk to the chest (a deposit, a take-back) is planned first with the farm's rules; with no way, it is planned
+    with the last resort and taken when its deepest fall onto farmland is at most `TERRACE_FALL` (`HOE_FALL` with a
+    hoe), logged `farm: the way to the chest at x y z steps down onto farmland (deepest fall 1.00): no other way within
+    56 blocks` (`stats.chestSteps`); the trampled cells become `till` work as above;
+  - a route stand's walk gets a third pass after the cheap and the long bound, the long bound with the last resort;
+    a refusal's log line says what each pass found (`(cheap none, long partial, last falls 2.06 onto farmland)`);
+  - a route stand on a cell that changed since the pass was planned (a trampled cell under it tilled and planted again
+    by an earlier stand) is no stand now: its cells go to the next pass, not counted as a refused walk;
+  - when even the last resort finds no way, or only a deeper fall, three failed trips stop the job in the owner's words:
+    `farm: stopped: I can't get back to the chest at x y z from the field without trampling it; ...` (else `I can't find a
+    way of 77 blocks or less to the chest at x y z: clear a way to it, or bring me closer`, `the chest at x y z did not
+    open (...)`, `the chest at x y z took nothing (full?)`).
+
+  The unit `farm-terraces.test.ts` works a field like it with the real planner (40 x 12, four terraces one block apart,
+  a stair at the far end, the bot full on the top terrace, every fall of more than 0.75 onto farmland trampling): before,
+  the job ended `failed` without one deposit; now 6 deposit trips (2 down the terraces), 0 walks refused, 5 cells
+  trampled and tilled and planted again, 480 of 480 planted. With work only on the top terrace, the bot at the chest and
+  no stair (three jumps up onto farmland the only way): before, 21 stand walks refused, 0 harvested, and the job said
+  `done, nothing left to harvest or plant` with 120 ripe left; now 0 refused, 120 harvested and planted, nothing
+  trampled. With terraces two blocks apart and no hoe it stops after its three tries with the line above and tramples
+  nothing.
 
 ### A full hotbar
 
@@ -544,6 +574,7 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/skills/farm-water.test.ts` | surface water and caves, pools, a pool under the plot with water 23 off, a pool not reached, remembered water, the search walk, nothing within 256, none reached, the walk back out of reach, a cancel; seeds from one stand, ferns, the wide ring; the farm chore's seed top-up |
 | `bot/test/e2e/early-farm-water.test.ts` | water: a sealed pool under the plot and a pond 20 off, a pond 117 off, a pond 222 off remembered by the world cache, a pond 236 off found by the search walk, none within 256, a pour answered `rejected`; seeds: ferns, a 9 x 9 in dense grass; the chore's top-up (env `CRAFT_BDS_*`, `E8_CASES`, `E8_BEFORE=1` records without asserting) |
 | `bot/test/unit/skills/farm-route.test.ts` | `depositPlan`, a full inventory by a field larger than a stack, the take-back from the chest and home, the end lines, a partial plan refused, every plan bounded and no walk digging, a goto with no way, `isSunk` and `wayBound`, the hole in the field, the walk to a far field, the lines said and their order, a move to another field, `fieldOf`, `!farm` options; `floodField` (gaps, fences, the frontier, the range) and `planRoute` (coverage, the serpentine, off-farmland, a sunk stand, uncovered); the route runner on a field with a water line and a path, round a water hole, a cell broken after its stand, the field growing as it loads |
+| `bot/test/unit/skills/farm-terraces.test.ts` | Track FM1: the real FarmTask and the real planner (findPath on a GenWorld) on a terraced field, falls onto farmland trampling: deposits from the top terrace get to the chest down the terraces as the last resort, no stand refused, trampled cells tilled and planted again; the top terrace's stands reached from the chest by jumps up the terraces; two-block terraces and no hoe stop with the plain line, nothing trampled |
 | `bot/test/e2e/farm-route.test.ts` | the rim case, the large field against the greedy way, the take-back, no seed (decision 0142 "Measured"; gate `FARM_ROUTE=1`, env `CRAFT_BDS_*`, `FARM_ROUTE_CASES`, `FARM_ROUTE_OUT`) |
 | `bot/test/e2e/farm-process.test.ts` (bds-core) | `!farm` as a process: the guard taking control and the resume, `!status`, `!pause` / `!resume` / `!stop` (env `CORE_BDS_*`, `CORE_VERBOSE=1`); it looks the process up by its name `farm` |
 

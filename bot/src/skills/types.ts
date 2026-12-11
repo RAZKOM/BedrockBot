@@ -71,6 +71,12 @@ export interface GotoOptions {
   /** Plan around falls onto farmland (PathOptions.farmlandDropCost: the farmer, a terraced field). Default false. */
   avoidFarmlandDrops?: boolean;
   /**
+   * Track FM1, with avoidFarmlandDrops: the fall onto farmland stays priced but its price is not counted against
+   * `maxWay` (PathOptions.farmlandLastResort), so a way down a terraced field within the bound is found. The farmer's
+   * last resort, after a plan without it found nothing and the plan's fall was checked. Default false.
+   */
+  farmlandLastResort?: boolean;
+  /**
    * nav/reach.ts: before it ends `unreachable`, ask why (a few searches with the owner's rules lifted) and
    * say it: SkillResult `cause` and `note`. The `!goto` command sets it. Default false.
    */

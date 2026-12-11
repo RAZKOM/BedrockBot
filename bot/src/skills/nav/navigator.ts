@@ -1105,7 +1105,7 @@ export class Navigator {
       ...(noBreak ? { noBreak } : {}),
       cellCost: this.cellCost?.() ?? this.pathOpts.cellCost, // avoidance, read live each plan
       ...(this.fallPolicy ? { falls: options.hurtFalls === false ? noHurtFalls(this.fallPolicy()) : this.fallPolicy() } : {}), // long falls, read live each plan (none that hurts: Track M12)
-      ...(options.avoidFarmlandDrops ? { farmlandDropCost: FARMLAND_DROP_COST } : {}),
+      ...(options.avoidFarmlandDrops ? { farmlandDropCost: FARMLAND_DROP_COST, ...(options.farmlandLastResort ? { farmlandLastResort: true } : {}) } : {}),
       air: this.airNow(), // read live each plan (a start under water plans its way up within it)
       digOut: this.digOut && this.actions.dig !== undefined,
       ...(options.maxWay !== undefined ? { maxCost: options.maxWay * (sprint ? TICKS.sprint : TICKS.walk) } : {}), // a near walk's bound
@@ -1220,6 +1220,7 @@ export class Navigator {
       closeDoors: options.closeDoors ?? false,
       closeTrapdoors: options.closeTrapdoors ?? true,
       avoidFarmlandDrops: options.avoidFarmlandDrops ?? false, // the farmer: plan around falls onto farmland
+      farmlandLastResort: options.farmlandLastResort ?? false, // Track FM1: that price outside the walk's bound
       explain: options.explain ?? false,
       retried: options.retried ?? false, // Track RF4: its no-segment line at info
       beside: options.beside ?? false,
@@ -1485,10 +1486,13 @@ export class Navigator {
         .join(',');
       return st ? `${b.name}[${st}]` : b.name;
     };
+    // feet on the top of a partial block in their own cell (farmland 0.9375, a slab): that block is the floor (Track FM1:
+    // the line said `in farmland, on torch` for a body on farmland, naming the block under the farmland)
+    const floorY = s.onGround && p.y - y > 0.01 ? y : y - 1;
     const start = this.startOf(p, this.preferNode(s)); // the swim / dive node in water; a perch
     const plans = a.report.plans.map((r) => `${r.reason}:${r.status}/${r.nodes}n/${r.expanded}e/${r.ms}ms`).join(' ');
     return (
-      `goto unreachable without a segment: feet ${fmt(p)}${s.onGround ? '' : ' airborne'}, in ${block(y)}, on ${block(y - 1)}, ` +
+      `goto unreachable without a segment: feet ${fmt(p)}${s.onGround ? '' : ' airborne'}, in ${block(floorY + 1)}, on ${block(floorY)}, ` +
       `start node ${start ? `${start.x},${start.y},${start.z} feet ${start.feet}` : 'none'}, goal ${JSON.stringify(a.planGoal)}, ` +
       `why ${a.why ?? '?'}, plans ${plans || 'none'}`
     );
@@ -3303,6 +3307,7 @@ export class Navigator {
       ...(cc?.avoidance ? { avoidance: cc.avoidance } : {}),
       ...(o.falls ? { falls: { ...o.falls } } : {}),
       ...(o.farmlandDropCost ? { farmlandDropCost: o.farmlandDropCost } : {}),
+      ...(o.farmlandLastResort ? { farmlandLastResort: true } : {}),
       ...(o.air !== undefined ? { air: o.air } : {}),
       ...(o.digOut ? { digOut: true } : {}),
       ...(o.startCut ? { startCut: o.startCut } : {}),

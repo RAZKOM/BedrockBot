@@ -231,4 +231,33 @@ describe('farmlandDropCost (the farmer on a terraced field)', () => {
     expect(plain.path.some((n) => n.move === 'swimOut')).toBe(true);
     expect(farmlandDrop(plain.path, at)).toBe(1);
   });
+
+  it('Track FM1: with farmlandLastResort the price stays a price but is not counted against maxCost (a near walk down terraces)', async () => {
+    const { farmlandDrop } = await import('../../../src/skills/farm/farmer.ts');
+    const w = flatGen();
+    // three terraces of farmland one block apart, walled on every side but the lowest's south edge
+    for (let k = 0; k < 3; k++) {
+      if (k > 0) w.fill({ x: 0, y: -61, z: 3 * k }, { x: 9, y: -62 + k, z: 3 * k + 2 }, 'stone');
+      w.fill({ x: 0, y: -61 + k, z: 3 * k }, { x: 9, y: -61 + k, z: 3 * k + 2 }, 'farmland');
+    }
+    w.fill({ x: -1, y: -61, z: 0 }, { x: -1, y: -54, z: 9 }, 'stone');
+    w.fill({ x: 10, y: -61, z: 0 }, { x: 10, y: -54, z: 9 }, 'stone');
+    w.fill({ x: -1, y: -61, z: 9 }, { x: 10, y: -54, z: 9 }, 'stone');
+    const at = (p: { x: number; y: number; z: number }) => w.blockAt(p.x, p.y, p.z);
+    const from = { x: 4, y: -59, z: 7 }; // on the top terrace (feet -58.0625)
+    const goal = { type: 'block' as const, p: { x: 4, y: -60, z: -3 } }; // the grass south of the field
+    const bound = { farmlandDropCost: 200, maxCost: 40 * W }; // 40 blocks: the way is about 11, but two steps cost 400 ticks
+    expect(findPath(new NavGrid(w), from, goal, bound).status).toBe('none');
+    const last = findPath(new NavGrid(w), from, goal, { ...bound, farmlandLastResort: true });
+    expect(last.status).toBe('found');
+    expect(farmlandDrop(last.path, at)).toBeCloseTo(1, 6); // a step down each terrace
+    expect(last.path.length).toBeLessThan(16);
+    // a way round within the bound is still taken first: the price stays in the choice
+    w.fill({ x: 10, y: -60, z: 0 }, { x: 10, y: -54, z: 8 }, 'air'); // the east wall gone: a stone stair beside the field
+    w.fill({ x: 10, y: -60, z: 6 }, { x: 10, y: -60, z: 8 }, 'stone');
+    w.fill({ x: 11, y: -61, z: 0 }, { x: 11, y: -54, z: 9 }, 'stone');
+    const round = findPath(new NavGrid(w), from, goal, { ...bound, farmlandLastResort: true });
+    expect(round.status).toBe('found');
+    expect(farmlandDrop(round.path, at)).toBe(0);
+  });
 });

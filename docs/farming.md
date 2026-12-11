@@ -46,7 +46,10 @@ is, how long the route takes and how many seeds it needs. When more of the field
 new part is added. A field that goes on past what one run takes says `the field goes on past what one run takes`.
 
 It never digs a way to the crops and never jumps or drops onto farmland, so it does not trample the field; a farmland
-block trampled anyway is tilled again when the bot carries a hoe. `!set farmRoute off` works the field the older way:
+block trampled anyway is tilled again when the bot carries a hoe. On a field of terraces where the only way back to the
+chest (or to a part of the field) is a step down onto the crops, it takes that step, one terrace at a time (more with a
+hoe), and tills the cell again when it carries a hoe. When even that way is too deep, the job stops and says so:
+`farm: stopped: I can't get back to the chest at x y z from the field without trampling it; 752 harvested, ...`. `!set farmRoute off` works the field the older way:
 the best place to work from each time, without a plan for the whole field.
 
 ## Seeds and the chest

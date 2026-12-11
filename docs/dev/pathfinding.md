@@ -1790,6 +1790,15 @@ the bound walked about 100 blocks round a wall). The callers already handle `unr
 short way reaches is found as before (the same path: the bound is above its cost). A walk to anything far (a `!goto`, a
 tree 40 blocks off, the miner's walk to an ore) has no bound.
 
+**A price is not a walk** (Track FM1). The bound counts a node's whole cost from the start, preference prices included.
+The farm's `farmlandDropCost` (200 ticks a fall or jump onto farmland, about 56 blocks of sprint) is such a price: one
+terrace step used up most of a near walk's bound, so on a field of terraces a bounded search found no way down at all
+(the chest 20 blocks off, its bound 77 blocks, about 274 ticks: three terrace steps cost 600). `PathOptions.farmlandLastResort`
+(`GotoOptions.farmlandLastResort`) keeps the price in the way's choice but leaves it out of the bound (`Nodes.fp`, the
+price summed along the way, is taken off `g` in the bound's test). Off by default: the farm's own short walks rely on
+the price closing a step onto farmland within their bound; the farmer asks for it only as a last resort
+(docs/dev/farming.md "Terraced fields").
+
 **After a closed level.** Decision record: [../decisions/0163-enchanting-and-brewing.md](../decisions/0163-enchanting-and-brewing.md)
 "Addendum: water a level down". When the plain walk (level 0) or the dig way (level 1) ended an exhaustive `none` that
 touched no unloaded world and hit no budget, the way to the goal is closed where the bot can walk; the falls that hurt

@@ -68,6 +68,8 @@ export interface WorkerPlanOptions {
   falls?: PathOptions['falls'];
   /** PathOptions.farmlandDropCost (the farmer's trampling rule). */
   farmlandDropCost?: number;
+  /** PathOptions.farmlandLastResort (the farm's last-resort walk down a terraced field). */
+  farmlandLastResort?: boolean;
   /** the air supply at the plan's start (PathOptions.air). */
   air?: number;
   /** dig out of water (PathOptions.digOut) and the start's dig-out stair step (PathOptions.startCut). */
@@ -773,6 +775,7 @@ function workerOptions(o: WorkerPlanOptions): PathOptions {
     ...(o.avoidance ? { cellCost: costFunction(o.avoidance.sources, o.avoidance.costs) } : {}),
     ...(o.falls ? { falls: o.falls } : {}),
     ...(o.farmlandDropCost ? { farmlandDropCost: o.farmlandDropCost } : {}),
+    ...(o.farmlandLastResort ? { farmlandLastResort: true } : {}),
     ...(o.air !== undefined ? { air: o.air } : {}),
     ...(o.digOut ? { digOut: true } : {}),
     ...(o.startCut ? { startCut: o.startCut } : {}),
