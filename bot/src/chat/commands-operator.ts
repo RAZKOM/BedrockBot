@@ -36,6 +36,7 @@ import {
   stageOrder,
   standsFor,
   targetsOf,
+  Touched,
   wrongAfter,
   type BuildCells,
   type InstantPart,
@@ -297,7 +298,7 @@ export interface OperatorOptions {
   /** Track B33: how long an instant build waits before it reads its cells back (the world model takes the server's updates). */
   readBackMs?: number;
   /** Tests (Track B33): an instant build's cells by its words (else the builder's, BuildController.instantCells). */
-  instantCells?: (args: readonly string[]) => InstantCells | string;
+  instantCells?: (args: readonly string[], touched?: (p: Vec3) => boolean) => InstantCells | string;
   /** Tests (Track B36): the walk to beside a part (else the bot's own, skills.goto). */
   walk?: (goal: NavGoal, opts: GotoOptions) => Promise<SkillResult>;
   /** Track B36: how long a part's cells may take to come in after a walk (15 s). */
@@ -323,6 +324,9 @@ export interface InstantCells {
   instant: string;
   cells: BuildCells;
 }
+
+/** Track B38: a running instant build's changed cells are written to the book every this many commands (and at a stop). */
+const TOUCHED_KEEP_EVERY = 100;
 
 /** Track B33: the wait before an instant build's cells are read back. */
 export const READ_BACK_MS = 1500;
@@ -924,14 +928,20 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
   const resolvedOf = new WeakMap<OpPlan, ResolvedBuild>();
   /** Track B36: the boxes a build changes: each part's that sets something (planned: its grid's box; not yet: its columns). */
   const partBoxes = (parts: readonly InstantPart[]): Box[] => parts.flatMap((p) => (p.plan ? (p.plan.commands || p.holds ? [p.plan.box] : []) : p.actions.length ? [p.cut.box] : []));
-  /** Track B36: a part's targets planned (its own grid, in slices; a build in parts without the random runs after the first passes). */
-  const planOne = async (r: ResolvedBuild, p: InstantPart, many: boolean): Promise<PartPlan | Vec3> => {
-    const t = targetsOf(r, nowCell, blockSchema(), p.actions);
+  /**
+   * Track B36: a part's targets planned (its own grid, in slices; a build in parts without the random runs after the first
+   * passes); Track B38: `touched`, the cells the build's own runs changed (never the ground).
+   */
+  const planOne = async (r: ResolvedBuild, p: InstantPart, many: boolean, touched?: Touched): Promise<PartPlan | Vec3> => {
+    const t = targetsOf(r, nowCell, blockSchema(), p.actions, touched?.size ? (c) => touched.has(c) : undefined);
     if (t.unloaded) return t.unloaded;
     return (await planPart(t, many ? { budgetMs: 0 } : {})) ?? { box: p.cut.box, passes: [[], [], []], cells: 0, same: 0, replaced: new Map(), copies: 0, commands: 0, naive: 0, strategy: 'none', planMs: 0, left: t.left, kept: t.kept, check: [] };
   };
-  /** The build's parts and their plans as an OpPlan (each part planned a slice at a time: the bot keeps its ticks), or why not. */
-  const planBuild = async (c: InstantCells, args: readonly string[], reply?: Reply): Promise<OpPlan | string> => {
+  /**
+   * The build's parts and their plans as an OpPlan (each part planned a slice at a time: the bot keeps its ticks), or why
+   * not; Track B38: `touched`, the cells a stopped run of it changed (its job goes on adding to them).
+   */
+  const planBuild = async (c: InstantCells, args: readonly string[], reply?: Reply, touched?: Touched): Promise<OpPlan | string> => {
     const no = (why: string): string => `build: cannot run it: ${why}`;
     const r = instantActions(c.cells);
     const box = actionsBox(r.actions);
@@ -948,7 +958,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     let empty = true;
     for (const p of parts) {
       if (!p.actions.length) continue;
-      const q = await planOne(r, p, many);
+      const q = await planOne(r, p, many, touched);
       if ('passes' in q) {
         p.plan = q;
         empty &&= q.commands === 0 && q.check.length === 0 && q.left.length === 0 && q.kept === 0;
@@ -958,6 +968,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     if (empty && !unloaded) return no(`${c.what} sets no block`);
     const perMinute = d.settings.get('buildInstantRate');
     const info = partsInfo(parts, { what: c.what, again: c.again, instant: c.instant, perMinute, args }, box, r.refused);
+    if (touched?.size) info.touched = touched;
     const steps = parts.flatMap((p) => (p.plan ? [...p.plan.passes[0], ...p.plan.passes[1], ...p.plan.passes[2]] : []));
     const saves = parts.flatMap((p) => (p.plan && (p.plan.commands || p.holds) ? partSaves(p.plan.box) : []));
     log.info(
@@ -967,10 +978,20 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     resolvedOf.set(plan, r);
     return plan;
   };
-  const buildCells = (args: readonly string[]): InstantCells | string => {
+  const buildCells = (args: readonly string[], touched?: Touched): InstantCells | string => {
     const bc = o.instantCells ? undefined : buildControllerOf(d.task);
     if (!bc && !o.instantCells) return 'cannot run it: the builder is not ready yet: try again in a moment';
-    return o.instantCells ? o.instantCells(args) : bc!.instantCells(args);
+    const t = touched?.size ? (p: Vec3): boolean => touched.has(p) : undefined;
+    return o.instantCells ? o.instantCells(args, t) : bc!.instantCells(args, t);
+  };
+  /**
+   * Track B38: the cells a stopped run of the build with these words changed (kept with its resume), so a plan of it
+   * again (`!build resume`, or the same `!build ... instant`) takes what that run left as the build's own.
+   */
+  const touchedOf = (args: readonly string[]): Touched | undefined => {
+    const rec = book.instantResume();
+    if (!rec?.touched?.length || rec.args.join(' ').toLowerCase() !== args.join(' ').toLowerCase()) return undefined;
+    return new Touched(rec.touched);
   };
   const buildAsk = (ask: InstantAsk, sender: Sender, reply: Reply): void => {
     if ('confirm' in ask) return confirm('build', ask.confirm, sender, reply);
@@ -978,12 +999,13 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const busy = busyLine('build');
     if (busy) return reply(busy);
     if (planning) return reply(`build: cannot run it now: I am planning ${planning}: ask again in a moment`);
-    const c = buildCells(ask.args);
+    const touched = touchedOf(ask.args);
+    const c = buildCells(ask.args, touched);
     if (typeof c === 'string') return reply(`build: ${c}`);
     planning = c.what;
     // (Track B37: a line said after the planning is no longer the handler's: untagged it would be `verbose`)
     const later: Reply = (m, t) => reply(m, t ?? 'normal');
-    void planBuild(c, ask.args, reply).then(
+    void planBuild(c, ask.args, reply, touched).then(
       (p) => {
         planning = undefined;
         if (typeof p === 'string') return reply(p, OPERATOR_REFUSED);
@@ -1009,13 +1031,14 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       reply(`build: cannot run it now: I am planning ${planning}: ask again in a moment`);
       return true;
     }
-    const c = buildCells(rec.args);
+    const touched = touchedOf(rec.args);
+    const c = buildCells(rec.args, touched);
     if (typeof c === 'string') {
       reply(`build: cannot resume ${rec.what}: ${c.replace(/^cannot run it: /, '')}`);
       return true;
     }
     planning = c.what;
-    void planBuild(c, rec.args, reply).then(
+    void planBuild(c, rec.args, reply, touched).then(
       (p) => {
         planning = undefined;
         if (typeof p === 'string') return reply(p.replace(/^build: cannot run it: /, `build: cannot resume ${rec.what}: `), OPERATOR_REFUSED);
@@ -1071,8 +1094,12 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     /** Track B37: the end's full words kept for the panel's build card and `!build more`. */
     const keepFull = (title: string, lines: string[]): void => buildControllerOf(d.task)?.keepFull('instant', title, lines);
     let undoN: number | undefined;
+    /** Track B38: the cells this build's commands changed (its runs before, then this one's). */
+    const touched = b.touched ?? new Touched();
     const run = async (gate: Gate): Promise<JobResult> => {
       const t0 = now();
+      /** The build kept for `!build resume` with the cells its commands changed so far. */
+      const keepResume = (): void => book.setInstantResume({ args: [...b.args], what: b.what, ...(undoN !== undefined ? { n: undoN } : {}), at: t0, ...(touched.size ? { touched: touched.boxes() } : {}) });
       const notOp = await opCheck('build');
       if (notOp) return failed(notOp);
       if (!many) {
@@ -1114,7 +1141,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         const far = await near(p.cut.box, label);
         if (far) return far;
         for (let waited = 0; ; waited += 500) {
-          const q = await planOne(r, p, many);
+          const q = await planOne(r, p, many, touched);
           if ('passes' in q) {
             p.plan = q;
             log.info(`operator: ${plan.label}: ${label} planned: ${plural(q.commands, 'command')} in ${q.planMs} ms`);
@@ -1152,7 +1179,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         g++;
         if (first) deleteLater(book.addUndo({ n: undoN, label: plan.label, at: now(), parts: undoParts }).flatMap((e) => e.parts.map((p) => p.name)));
         else book.extendUndo(undoN, undoParts);
-        book.setInstantResume({ args: [...b.args], what: b.what, n: undoN, at: t0 });
+        keepResume();
         return undefined;
       };
       /**
@@ -1167,6 +1194,9 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           // (a command that found its cells as planned already changed nothing: no refusal)
           if (!res.ok && !unchanged(res)) return `the server refused command ${st.cmds + 1} (${s.cmd.split(' ')[0]})${many ? ` of part ${i + 1}` : ''}: ${serverWords(res)}`;
           st.cmds++;
+          // (Track B38: what it changed is the build's own on a resume; kept in the book every so often, and at a stop)
+          touched.add(s.box);
+          if (st.cmds % TOUCHED_KEEP_EVERY === 0) keepResume();
           return undefined;
         });
       };
@@ -1218,6 +1248,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       }
       const wrongWords = wrong.length ? `${wrong[0]!.pos.x} ${wrong[0]!.pos.y} ${wrong[0]!.pos.z} ${wrong[0]!.want} holds ${wrong[0]!.have}${wrong.length > 1 ? `, +${wrong.length - 1} more` : ''}` : '';
       if (why) {
+        keepResume();
         // (Track B37: the chat's line plain and short, the cause first; the parts, the saves and the whole cause kept)
         const notAsPlanned = wrong.length ? `; ${plural(wrong.length, 'cell')} not as planned (${wrongWords})` : '';
         keepFull(`${b.what}: stopped`, [`${head}: stopped: ${why}`, `${progress()}, ${plural(st.saves, 'save')} for !undo, ${secs} s${notAsPlanned}`, resumeWords]);

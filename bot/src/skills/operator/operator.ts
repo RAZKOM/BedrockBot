@@ -1018,6 +1018,11 @@ export interface InstantResume {
   /** Its undo entry (its saves so far); undefined: nothing saved yet. */
   n?: number;
   at: number;
+  /**
+   * Track B38: the boxes its commands changed so far (`[x1, y1, z1, x2, y2, z2]`, instant.ts Touched): a plan of it again
+   * takes them as the build's own, not the ground.
+   */
+  touched?: number[][];
 }
 
 /** The book's file: BEDROCKBOT_OPERATOR_DIR/<server>.json, else <config dir>/operator/<server>.json, else none (memory). */
@@ -1055,7 +1060,10 @@ export class OperatorBook {
       const structures = (Array.isArray(d.structures) ? d.structures : []).filter((s) => typeof s?.name === 'string' && isVec(s.size) && isVec(s.from?.min) && isVec(s.from?.max));
       const next = Math.max(Number.isInteger(d.next) ? d.next! : 1, ...undo.map((e) => e.n + 1));
       const i = d.instant;
-      const instant = i && Array.isArray(i.args) && i.args.every((a) => typeof a === 'string') && typeof i.what === 'string' && typeof i.at === 'number' && (i.n === undefined || Number.isInteger(i.n)) ? i : undefined;
+      const instantOk = i && Array.isArray(i.args) && i.args.every((a) => typeof a === 'string') && typeof i.what === 'string' && typeof i.at === 'number' && (i.n === undefined || Number.isInteger(i.n));
+      // (Track B38: a touched list not of boxes is dropped, the build kept)
+      const touchedOk = (t: unknown): boolean => Array.isArray(t) && t.every((b) => Array.isArray(b) && b.length === 6 && b.every((v) => Number.isInteger(v)));
+      const instant = instantOk ? (i.touched === undefined || touchedOk(i.touched) ? i : { args: i.args, what: i.what, at: i.at, ...(i.n !== undefined ? { n: i.n } : {}) }) : undefined;
       this.data = { v: 1, next, undo, structures, ...(instant ? { instant } : {}) };
     } catch (e) {
       this.warn(`operator: ${this.file} could not be read (${e instanceof Error ? e.message : String(e)}): starting an empty book`);

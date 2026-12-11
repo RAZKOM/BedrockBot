@@ -1708,9 +1708,10 @@ export class BuildController {
    * `file <name> ...` stands in when it is done (its blocks, its site work, what it digs), for an op'd bot's commands
    * (commands-operator.ts: `!build ... instant`); or why not. The rules are the builder's: the site work goes into the
    * cells it finds free (or digs), a block a player built is left (a block another version of the design put there is
-   * not a player's), a buried preset needs a design.
+   * not a player's), a buried preset needs a design. Track B38: `touched`, the cells a stopped run of the same build
+   * changed: a site block there is still the build's (a box of the run over it is no ground).
    */
-  instantCells(args: readonly string[]): { what: string; again: string; instant: string; cells: BuildCells } | string {
+  instantCells(args: readonly string[], touched?: (p: Cell) => boolean): { what: string; again: string; instant: string; cells: BuildCells } | string {
     const head = (args[0] ?? '').toLowerCase();
     const k3 = (c: Cell): string => `${c.x},${c.y},${c.z}`;
     if (head === 'design') {
@@ -1724,7 +1725,7 @@ export class BuildController {
       const site = p.site.filter((b) => {
         const w = this.h.world.blockAt(b.pos);
         const c = w ? siteCellOf(asBlockInfo(w)) : undefined;
-        return !c || c.free || dug.has(k3(b.pos)) || sameBlock(blockId(b.name), c.name);
+        return !c || c.free || dug.has(k3(b.pos)) || sameBlock(blockId(b.name), c.name) || (touched?.(b.pos) ?? false);
       });
       const undo = new Map((p.undo ?? []).map((u) => [k3(u.pos), u.names] as const));
       const mayReplace = (pos: Cell, now: { block: { name: string } }): boolean => (undo.get(k3(pos)) ?? []).some((n) => sameBlock(n, now.block.name));

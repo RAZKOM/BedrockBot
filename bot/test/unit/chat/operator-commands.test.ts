@@ -804,3 +804,92 @@ describe('Track B37: a player where an instant build sets blocks: the job waits 
     for (const x of [-90, -89, 0, 90]) expect(r.nameAt(x, 61, 0)).toBe('air');
   });
 });
+
+describe('Track B38: a stopped instant build resumed: what its own commands left is never the ground', () => {
+  // On the Realm a castle stopped after 968 of 5 926 commands with a box of cobblestone over a tower's foot whose air
+  // came later; the resume read the cobblestone as ground and 1 437 cells of leftover blocks stayed.
+  /** The ground rising to the east: dirt up to y 60 + x / 3 (x 0 to 9). */
+  const slope = (r: ReturnType<typeof rig>) => {
+    for (let x = 0; x <= 9; x++) for (let z = 0; z <= 9; z++) for (let y = 61; y <= 60 + Math.floor(x / 3); y++) r.cells.set(k(x, y, z), 'dirt');
+  };
+  /** A tower of planks on the slope (x and z 1 to 7, y 61 to 69): its walls, a band of glass windows, a roof; nothing inside. */
+  const tower = (): InstantCells => {
+    const blocks: BuildBlock[] = [];
+    for (let y = 61; y <= 69; y++)
+      for (let z = 1; z <= 7; z++)
+        for (let x = 1; x <= 7; x++) {
+          const wall = x === 1 || x === 7 || z === 1 || z === 7;
+          if (y === 69) blocks.push({ pos: { x, y, z }, name: 'oak_planks' });
+          else if (wall) blocks.push({ pos: { x, y, z }, name: y === 66 && (x === 4 || z === 4) ? 'glass' : 'oak_planks' });
+        }
+    return { what: 'preset tower at 1 61 1', again: '!build preset tower 1 61 1', instant: '!build preset tower 1 61 1 instant', cells: { blocks, digs: [] } };
+  };
+  const console0 = { kind: 'console' as const };
+  const until = async (ok: () => boolean, ms = 10_000) => {
+    for (let t = 0; t < ms && !ok(); t += 5) await new Promise((res) => setTimeout(res, 5));
+    expect(ok()).toBe(true);
+  };
+  const idle = (r: ReturnType<typeof rig>) => r.processes.userProcesses().length === 0;
+  const area = (r: ReturnType<typeof rig>): string[] => {
+    const out: string[] = [];
+    for (let y = 59; y <= 71; y++) for (let z = -1; z <= 9; z++) for (let x = -1; x <= 9; x++) out.push(`${x} ${y} ${z} ${r.nameAt(x, y, z)}`);
+    return out;
+  };
+  const run = async (r: ReturnType<typeof rig>, start: (reply: (m: string) => void) => unknown): Promise<string[]> => {
+    const got: string[] = [];
+    start((m) => got.push(m));
+    await until(() => got.some((m) => /^build( stopped|: .*: (done|built|failed))/.test(m)) && idle(r));
+    return got;
+  };
+
+  it('stopped just after the planks went over the tower (its inside and windows still to come), !build resume ends cell for cell as a build never stopped', async () => {
+    // the build never stopped
+    const whole = rig({ instant: tower });
+    slope(whole);
+    const before = area(whole);
+    const done = await run(whole, (reply) => whole.control.build(instantAsk(['preset', 'tower', '1', '61', '1', 'instant', 'yes'])!, console0, reply));
+    expect(done.at(-1)).toMatch(/: done: .*read back: every cell as planned/);
+    const want = area(whole);
+    // the inside is as it was (air over the slope's dirt), the windows glass
+    expect(whole.nameAt(4, 64, 4)).toBe('air');
+    expect(whole.nameAt(6, 61, 4)).toBe('dirt');
+    expect(whole.nameAt(4, 66, 1)).toBe('glass');
+    // the same build stopped by the server's first refusal of an air or glass command (after the planks' boxes)
+    let refuse = true;
+    const r = rig({ instant: tower, refuse: (c) => (refuse && /^\/(fill|setblock) .* (air|glass)$/.test(c) ? 'commands.generic.unknown' : undefined) });
+    slope(r);
+    expect(area(r)).toEqual(before);
+    const stop = await run(r, (reply) => r.control.build(instantAsk(['preset', 'tower', '1', '61', '1', 'instant', 'yes'])!, console0, reply));
+    expect(stop.at(-1)).toMatch(/^build stopped: the server refused command \d+ /);
+    // (the stop left planks where the build wants air and in a window: the overpainting not taken back yet)
+    expect(r.nameAt(4, 64, 4)).toBe('oak_planks');
+    expect(r.nameAt(4, 66, 1)).toBe('oak_planks');
+    // (the book keeps the boxes the stopped run's commands changed)
+    const kept = r.book.instantResume()?.touched?.length ?? 0;
+    refuse = false;
+    const again = await run(r, (reply) => r.control.resume(console0, reply));
+    expect(again.join(' ')).toMatch(/build: resuming preset tower at 1 61 1 instantly/);
+    expect(again.at(-1)).toMatch(/: done: .*read back: every cell as planned/);
+    expect(area(r)).toEqual(want);
+    expect(kept).toBeGreaterThan(0);
+    expect(r.book.instantResume()).toBeUndefined();
+    // !undo takes the whole build back to the slope as it was
+    await r.send('!undo yes');
+    await until(() => idle(r));
+    expect(area(r)).toEqual(before);
+  });
+
+  it('the same words asked again (not !build resume) after a stop take what the stopped run left as the build\'s too', async () => {
+    let refuse = true;
+    const r = rig({ instant: tower, refuse: (c) => (refuse && /^\/(fill|setblock) .* (air|glass)$/.test(c) ? 'commands.generic.unknown' : undefined) });
+    slope(r);
+    await run(r, (reply) => r.control.build(instantAsk(['preset', 'tower', '1', '61', '1', 'instant', 'yes'])!, console0, reply));
+    expect(r.nameAt(4, 64, 4)).toBe('oak_planks');
+    refuse = false;
+    const again = await run(r, (reply) => r.control.build(instantAsk(['preset', 'tower', '1', '61', '1', 'instant', 'yes'])!, console0, reply));
+    expect(again.at(-1)).toMatch(/: done: .*read back: every cell as planned/);
+    expect(r.nameAt(4, 64, 4)).toBe('air');
+    expect(r.nameAt(4, 66, 1)).toBe('glass');
+    expect(r.nameAt(6, 61, 4)).toBe('dirt');
+  });
+});

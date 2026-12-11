@@ -20,6 +20,12 @@
 //                Each is checked by simulating it on the grid: the result equals the targets, fixed cells untouched;
 //                a plan that fails it is never used (the naive plan, one command per cell, always passes)
 //
+//   resume       (Track B38) a build stopped halfway leaves overpainting not yet taken back (a cell to stay air under
+//                the box of cobblestone over it, a crafted block in a cell meant for another): the cells its own
+//                commands changed (`Touched`) are never the ground when it is planned again: a site block there is
+//                still the build's, a block there is not a player's, and one no target holds is emptied (no command
+//                covers a fixed cell, so it was air)
+//
 // Optimal box covers are NP-hard; this is a greedy with overpainting, measured in docs/dev/operator.md.
 import type { Vec3 } from '../../world/types.ts';
 import type { BlockSchema } from '../build/formats/java.ts';
@@ -81,6 +87,8 @@ export interface GridInput {
   held?: readonly Vec3[];
   /** The block there now (undefined: the world model does not have it). */
   now: (p: Vec3) => Kind | undefined;
+  /** Track B38: a cell the build's own commands changed before (a stopped run's): air before them, so no target there is air. */
+  touched?: (p: Vec3) => boolean;
 }
 
 export interface Grid {
@@ -110,7 +118,10 @@ export interface GridError {
   at?: Vec3;
 }
 
-/** The grid of `input`: its box round every target and held cell; an empty cell of the box (air now) is a target of air, any other is fixed. */
+/**
+ * The grid of `input`: its box round every target and held cell; an empty cell of the box (air now, or one the build's
+ * own commands changed: Track B38) is a target of air, any other is fixed.
+ */
 export function gridOf(input: GridInput, maxCells = Infinity): Grid | GridError {
   const all = [...input.targets.map((t) => t.pos), ...(input.held ?? [])];
   if (all.length === 0) return { error: 'empty' };
@@ -169,7 +180,8 @@ export function gridOf(input: GridInput, maxCells = Infinity): Grid | GridError 
         if (!k) return { error: 'unloaded', at: p };
         start[i] = id(k);
         if (target[i] === -2) {
-          if (k.name === 'air') {
+          // (Track B38: a cell a stopped run of the build covered was empty: a block left there is its own, taken back)
+          if (k.name === 'air' || input.touched?.(p)) {
             target[i] = air; // an empty cell of the box: stays air (a box may cover it if a later command empties it again)
           } else {
             target[i] = -1;
@@ -1221,9 +1233,13 @@ export function instantTargets(b: BuildCells, now: (p: Cell) => NowCell | undefi
 
 /**
  * Track B36: the targets of a resolved build's steps (all of them, or a part's: `only`), read against the world now.
- * A step's cell not loaded is skipped and the first one named (`unloaded`).
+ * A step's cell not loaded is skipped and the first one named (`unloaded`). Track B38: `touched`, the cells the build's
+ * own commands changed before (a stopped run's): a block there is the build's, never a player's left as it is, and a
+ * cell of the box no step names is emptied (gridOf).
  */
-export function targetsOf(r: ResolvedBuild, now: (p: Cell) => NowCell | undefined, schema?: BlockSchema, only?: readonly BuildAction[]): InstantTargets {
+export function targetsOf(r: ResolvedBuild, now: (p: Cell) => NowCell | undefined, schema?: BlockSchema, only?: readonly BuildAction[], touched?: (p: Cell) => boolean): InstantTargets {
+  /** A player's block the build leaves (not one the build's own commands put there, nor one an older version of it did). */
+  const players = (pos: Cell, w: NowCell): boolean => w.built && !(touched?.(pos) ?? false) && !(r.mayReplace?.(pos, w) ?? false);
   const out: InstantTargets = { input: { targets: [], held: [], now: () => undefined }, toSet: 0, refused: only ? [] : [...r.refused], left: [], kept: 0, also: [] };
   const targets = new Map<string, Target>();
   const held = new Map<string, Cell>();
@@ -1238,7 +1254,7 @@ export function targetsOf(r: ResolvedBuild, now: (p: Cell) => NowCell | undefine
     const kind = kindOf(name, targetStates(name, states, schema));
     // (Track B37: leaves that would decay are no leaves as planned)
     const done = sameBlock(name, w.block.name) && statesMatch(states, w.block.states) && (kind.states.persistent_bit !== true || statesMatch({ persistent_bit: true }, w.block.states));
-    if (!done && w.built && !(r.mayReplace?.(pos, w) ?? false)) {
+    if (!done && players(pos, w)) {
       out.left.push({ pos, name: blockId(w.block.name), want: kind.name });
       targets.delete(k);
       held.set(k, pos);
@@ -1277,7 +1293,7 @@ export function targetsOf(r: ResolvedBuild, now: (p: Cell) => NowCell | undefine
         out.unloaded ??= a.pos;
         continue;
       }
-      if (w.liquid || (w.built && !(r.mayReplace?.(a.pos, w) ?? false))) {
+      if (w.liquid || players(a.pos, w)) {
         held.set(k, a.pos);
         continue;
       }
@@ -1293,9 +1309,67 @@ export function targetsOf(r: ResolvedBuild, now: (p: Cell) => NowCell | undefine
       if (!w) return undefined;
       return isAirName(w.block.name) ? AIR : kindOf(w.block.name, commandStates(w.block.name, w.block.states, schema));
     },
+    ...(touched ? { touched } : {}),
   };
   out.toSet = out.input.targets.filter((t) => !t.done).length;
   return out;
+}
+
+// ---- the cells a build changed (Track B38) --------------------------------------------------------------------------
+//
+// On the Realm a castle stopped after 968 of 5 926 commands (its owner walked into it), its first commands a box of
+// 2 835 cobblestone over a tower's foot whose inside air and stone came later. `!build resume` planned it again from
+// the world: the cobblestone left in cells no target names was ground there (fixed), so 1 437 cells of leftover blocks
+// stayed, the tops seen as cobblestone and cobbled deepslate where air belonged. The boxes the build's commands changed
+// are kept with its resume (the book), and a plan of it again reads them as the build's own.
+
+/** A box the build's command changed, world cells: `[x1, y1, z1, x2, y2, z2]` (min, max). */
+export type TouchedBox = [number, number, number, number, number, number];
+
+const TOUCH_COL = 16;
+
+/** Track B38: the cells a build's commands changed: their boxes (one inside another kept once) and the test of a cell. */
+export class Touched {
+  private readonly list: TouchedBox[] = [];
+  /** The boxes by the 16 x 16 columns they meet. */
+  private readonly cols = new Map<string, TouchedBox[]>();
+
+  constructor(boxes: readonly (readonly number[])[] = []) {
+    for (const b of boxes) if (b.length === 6 && b.every((v) => Number.isInteger(v))) this.add({ min: { x: b[0]!, y: b[1]!, z: b[2]! }, max: { x: b[3]!, y: b[4]!, z: b[5]! } });
+  }
+
+  get size(): number {
+    return this.list.length;
+  }
+
+  /** The boxes as the book keeps them. */
+  boxes(): TouchedBox[] {
+    return this.list.map((b) => [...b]);
+  }
+
+  /** Add the box a command changed (none when a box kept holds it all). */
+  add(box: Box): void {
+    const b: TouchedBox = [Math.min(box.min.x, box.max.x), Math.min(box.min.y, box.max.y), Math.min(box.min.z, box.max.z), Math.max(box.min.x, box.max.x), Math.max(box.min.y, box.max.y), Math.max(box.min.z, box.max.z)];
+    for (const o of this.cols.get(this.col(b[0], b[2])) ?? []) if (o[0] <= b[0] && o[1] <= b[1] && o[2] <= b[2] && o[3] >= b[3] && o[4] >= b[4] && o[5] >= b[5]) return;
+    this.list.push(b);
+    for (let cx = Math.floor(b[0] / TOUCH_COL); cx <= Math.floor(b[3] / TOUCH_COL); cx++)
+      for (let cz = Math.floor(b[2] / TOUCH_COL); cz <= Math.floor(b[5] / TOUCH_COL); cz++) {
+        const k = `${cx},${cz}`;
+        const l = this.cols.get(k);
+        if (l) l.push(b);
+        else this.cols.set(k, [b]);
+      }
+  }
+
+  /** Did a command of the build change this cell? */
+  has(p: Cell): boolean {
+    for (const b of this.cols.get(this.col(p.x, p.z)) ?? []) if (p.x >= b[0] && p.x <= b[3] && p.y >= b[1] && p.y <= b[4] && p.z >= b[2] && p.z <= b[5]) return true;
+    return false;
+  }
+
+  private col(x: number, z: number): string {
+    return `${Math.floor(x / TOUCH_COL)},${Math.floor(z / TOUCH_COL)}`;
+  }
 }
 
 // ---- parts (Track B36) ----------------------------------------------------------------------------------------------
@@ -1518,6 +1592,8 @@ export interface InstantInfo {
   estimate: number;
   /** Track B36: the build's own words (`design cabin`): `!build resume` plans it again from them. */
   args: readonly string[];
+  /** Track B38: the cells the build's runs before changed (a resumed build's): its job adds its own to them. */
+  touched?: Touched;
 }
 
 export interface InstantMeta {

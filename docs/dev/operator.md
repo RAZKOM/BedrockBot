@@ -130,7 +130,8 @@ label, time and parts (name and box); `structures` the names `!structure save` m
 prefix is reserved: `!structure save` refuses it. A lost book (memory only, or the file deleted) starts again at 1:
 the saves it knew stay in the world, and new saves reuse their names. An instant build in parts (Track B36) adds its
 parts' saves to its one entry as it goes, each with its stage `g`, and keeps `instant` (what `!build resume` goes on
-with) until it is done.
+with) until it is done; `instant.touched` (Track B38) holds the boxes its commands changed so far (`[x1, y1, z1, x2,
+y2, z2]`, a box inside one kept left out), written at each part's save, every 100 commands and at a stop.
 
 ## Instant builds
 
@@ -255,10 +256,21 @@ survival builder's level for a stop); the parts, saves and the whole cause go to
 (`keepFull`). The job's counts and status line are in commands (`0 of 20 parts done` read as nothing built while the
 first parts' plain blocks were still going in); `!build status` and `!build stop` reach it while the builder is idle
 (`instantBuildWord`). The book keeps the build's words and its undo entry
-(`instant`: `args`, `what`, `n`, `at`) until the build is done or its entry is dropped. `!build resume` (the owner's)
-plans the build again from its words when that record is newer than the survival builder's own progress: the parts
-done plan to nothing, and while the build's undo entry is the newest the new saves go into it (`extendUndo`), so one
-`!undo` takes the whole build back; a run that changed nothing takes its own saves out again (`dropUndoParts`).
+(`instant`: `args`, `what`, `n`, `at`, `touched`) until the build is done or its entry is dropped. `!build resume` (the
+owner's) plans the build again from its words when that record is newer than the survival builder's own progress: the
+parts done plan to nothing, and while the build's undo entry is the newest the new saves go into it (`extendUndo`), so
+one `!undo` takes the whole build back; a run that changed nothing takes its own saves out again (`dropUndoParts`).
+
+**What a stopped run left is the build's, not the ground** (Track B38). The plan overpaints: a box of one block over a
+whole tower, its inside emptied by a later command. A stop between the two leaves the box's block in cells no target
+names, and a plan of the world as it is then took those as ground: fixed, never covered, left. On the Realm a castle
+stopped after 968 of 5 926 commands kept 1 437 such cells after its resume (cobblestone filling round towers' insides
+and the corners of the square boxes outside them), read back as done because the read-back checks only targets. Every
+command's box goes into the book's `touched` (`Touched`, instant.ts), and a plan of the same words again (`!build
+resume`, or the same `!build ... instant` while the record is kept) reads a touched cell as the build's own: with no
+target it is a target of air (`gridOf`: no command covers a fixed cell, so it was air before), a block there is never a
+player's left as it is (`targetsOf`), and a site block there stays the build's (`BuildController.instantCells`' free
+cell filter). The targets of a resume are then those of the plan that was never stopped.
 
 ### Measured
 
@@ -341,6 +353,9 @@ answer), every answer within 113 ms, all set, the connection spawned throughout.
 - `operator.test.ts` and `operator-commands.test.ts` "Track B37": `nextStep`'s order with a player in some steps; a
   player on one row of a build: the other row first, one waiting line (an alert, `you` to the asker), `going on`, done;
   a long wait's stop line and `!build resume`; the undo of a build in parts putting the other parts back first.
+- `operator-commands.test.ts` "Track B38": a tower of planks with glass windows on a slope stopped by the server's
+  first air or glass command (its inside and a window still planks): `!build resume`, and the same words asked again,
+  end cell for cell as the build never stopped, and `!undo` gives back the slope as it was.
 - `bot/test/e2e/build-instant.test.ts` (`BUILD_INSTANT=1`, bds-build): the probe above, the rate, the large house, the
   recorded design with site work, a DG3 bridge with copies, each read back and undone; the builder in creative; the
   gothic hill castle in parts from beside it (`gothic`).
