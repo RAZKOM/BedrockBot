@@ -76,6 +76,7 @@ import {
   parseUndoArgs,
   PREVIEW_TTL_MS,
   previewLines,
+  READ_BACK_S,
   reachCommand,
   reachOf,
   outOfReachWords,
@@ -102,11 +103,21 @@ import {
 } from '../skills/operator/operator.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
-import { done, failed, partial, reasonWords, type JobResult } from '../tasks/process/result.ts';
+import { done, failed, partial, reasonWords, stopped as stoppedResult, stopWhyOf, type JobResult } from '../tasks/process/result.ts';
 import { cutWords, plural } from './style.ts';
 
 /** Track B37: how long a job waits for a player who stands where its next blocks go before it ends. */
 export const PLAYER_WAIT_MS = 5 * 60_000;
+/**
+ * Track RF13: how long an owner's stop of an instant build waits for the command sent before it to be answered (the
+ * runner's answer timeout is 5 s), so its line counts every command that ran; past it the line is said as counted then.
+ */
+export const STOP_END_WAIT_MS = 8000;
+/**
+ * Track RF13 (W1): a job whose command waits at least this long for room in the minute's window says so once (`undo:
+ * waiting 36 s for the command rate`): an `!undo` after a build sent at its own rate was silent for 36.6 s on the Realm.
+ */
+export const RATE_WAIT_SAY_MS = 2000;
 /** Track B37: how often a waiting job looks whether they stepped out. */
 const PLAYER_POLL_MS = 1000;
 /** Track B37: the waiting line at most once a minute (a player walking through a build is not a line a step). */
@@ -151,22 +162,37 @@ export class OperatorProcess extends BaseProcess {
   private readonly work: (gate: Gate) => Promise<JobResult>;
   private readonly stoppedLine: (() => JobResult) | undefined;
   private readonly progressLine: (() => string) | undefined;
+  /** Track RF13: the work still ends after an owner's stop (its command sent before it is answered): the stop line then. */
+  private stopping = false;
+  private readonly stopWaitMs: number;
 
   /**
    * `stopped`: Track B36: the job's own result when it is stopped (an instant build says its parts). `progress`: Track
    * B37: its own progress words for the status line (an instant build's commands done of all, with the percentage).
+   * `stopWaitMs` (Track RF13): how long an owner's stop waits for the work's end before its line is said.
    */
-  constructor(name: OperatorCommand | 'build', label: string, work: (gate: Gate) => Promise<JobResult>, stopped?: () => JobResult, progress?: () => string) {
+  constructor(name: OperatorCommand | 'build', label: string, work: (gate: Gate) => Promise<JobResult>, stopped?: () => JobResult, progress?: () => string, stopWaitMs = STOP_END_WAIT_MS) {
     super();
     this.name = name;
     this.label = label;
     this.work = work;
     this.stoppedLine = stopped;
     this.progressLine = progress;
+    this.stopWaitMs = stopWaitMs;
     this.result = new Promise((r) => {
       this.resolve = r;
     });
-    this.outcome = this.outcomeFrom(this.result, (r) => r);
+    // (Track RF13: an owner's stop of a job with its own stop line ends with that line, cancelled by the owner; the
+    // manager's generic `stopped by the owner (56 of 131 by then)` dropped the parts, the resume and the undo)
+    this.outcome = this.result.then(
+      (r) => {
+        const reason = this.stopReason;
+        if (!reason) return r;
+        const generic = stoppedResult(reason, r, stopWhyOf(this));
+        return reason === 'stopped' && this.stoppedLine && r.why ? { ...generic, why: r.why } : generic;
+      },
+      (e: unknown) => failed(`${this.name}: ${e instanceof Error ? e.message : String(e)}`),
+    );
   }
 
   get priority(): number {
@@ -192,12 +218,12 @@ export class OperatorProcess extends BaseProcess {
     };
     void this.work(gate).then(
       (r) => {
-        if (this.done) return;
+        if (this.done) return this.stopEnd();
         this.finish();
         this.resolve(r);
       },
       (e: unknown) => {
-        if (this.done) return;
+        if (this.done) return this.stopEnd();
         this.finish();
         this.resolve(failed(`${this.name}: ${e instanceof Error ? e.message : String(e)}`));
       },
@@ -208,16 +234,36 @@ export class OperatorProcess extends BaseProcess {
     // a command already sent ends by itself; the next one waits at the gate
   }
 
-  protected override onStopped(_reason: StopReason): void {
+  /** The job's stop line (its own, else the commands sent of all). */
+  private stopLine(): JobResult {
+    return (
+      this.stoppedLine?.() ??
+      failed(`${this.name}: stopped after ${this.at} of ${this.of} commands`, {
+        got: this.at,
+        wanted: this.of,
+      })
+    );
+  }
+
+  /** Track RF13: the work ended after an owner's stop: its line now counts every command that ran. */
+  private stopEnd(): void {
+    if (!this.stopping) return;
+    this.stopping = false;
+    this.resolve(this.stopLine());
+  }
+
+  protected override onStopped(reason: StopReason): void {
     this.wake?.(false);
     this.wake = undefined;
-    this.resolve(
-      this.stoppedLine?.() ??
-        failed(`${this.name}: stopped after ${this.at} of ${this.of} commands`, {
-          got: this.at,
-          wanted: this.of,
-        }),
-    );
+    // (Track RF13: an owner's stop of a job that runs and has its own line waits for the command it sent before the stop
+    // to be answered, at most stopWaitMs: the line said `56 of 131` when the 57th had gone and was answered)
+    if (reason === 'stopped' && this.stoppedLine && this.started) {
+      this.stopping = true;
+      const t = setTimeout(() => this.stopEnd(), this.stopWaitMs);
+      (t as { unref?: () => void }).unref?.();
+      return;
+    }
+    this.resolve(this.stopLine());
   }
 
   stallSignal(): { value: number } {
@@ -281,7 +327,7 @@ export function operatorOf(task: object): OperatorControl | undefined {
 export interface OperatorPorts {
   runner: {
     /** `perMinute`: a rate of the command's own (Track B33: an instant build's, buildInstantRate) over the runner's. */
-    run(cmd: string, o?: { pace?: boolean; perMinute?: number; overlap?: boolean }): Promise<Answer & { ms: number }>;
+    run(cmd: string, o?: { pace?: boolean; perMinute?: number; overlap?: boolean; onWait?: (ms: number) => void }): Promise<Answer & { ms: number }>;
   };
   ops: {
     ensure(): Promise<{ state: 'op' | 'not_op' | 'unknown'; line: string }>;
@@ -330,7 +376,7 @@ export interface InstantCells {
 const TOUCHED_KEEP_EVERY = 100;
 
 /** Track B33: the wait before an instant build's cells are read back. */
-export const READ_BACK_MS = 1500;
+export const READ_BACK_MS = READ_BACK_S * 1000;
 
 /**
  * Track B33: a build command whose cells were as planned already changes nothing, and the game says so (measured on BDS
@@ -523,7 +569,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
 
   /** The command runner and the op check (the `!run` ones, registered before these). */
   const runner = (): OperatorPorts | undefined => o.control?.() ?? testControlOf(d.task);
-  const send = async (cmd: string, perMinute?: number, overlap = false): Promise<Answer> => {
+  const send = async (cmd: string, perMinute?: number, overlap = false, onWait?: (ms: number) => void): Promise<Answer> => {
     // a guard: only /fill, /clone and /structure ever leave here (never /clear, never !run's refusals)
     if (!sendable(cmd))
       return {
@@ -540,7 +586,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         params: [],
         error: 'the command runner is not ready',
       };
-    const r = await c.runner.run(cmd, { pace: true, ...(perMinute ? { perMinute } : {}), ...(overlap ? { overlap } : {}) });
+    const r = await c.runner.run(cmd, { pace: true, ...(perMinute ? { perMinute } : {}), ...(overlap ? { overlap } : {}), ...(onWait ? { onWait } : {}) });
     log.debug(`operator: ${cmd}: ${r.ok ? 'ok' : 'refused'} ${r.messageId ?? r.error ?? ''} [${r.params.join(', ')}] ${r.ms} ms`);
     return r;
   };
@@ -705,6 +751,13 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     if (far) return failed(far);
     const total = plan.saves.length + plan.steps.length;
     let sent = 0;
+    // (Track RF13: a wait for the command rate said once)
+    let rateSaid = false;
+    const onWait = (ms: number): void => {
+      if (rateSaid || ms < RATE_WAIT_SAY_MS) return;
+      rateSaid = true;
+      w.reply(`${cmd}: waiting ${secondsWords(ms / 1000)} for the command rate`, 'normal');
+    };
     // 1. what is there, saved for !undo (a part at a time: one structure holds at most 64 x 384 x 64)
     let undoN: number | undefined;
     let names: string[] = [];
@@ -715,7 +768,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       const ts = now();
       for (const [i, b] of plan.saves.entries()) {
         if (!(await gate.go())) return failed(`${cmd}: stopped before anything changed`);
-        const r = await send(saveCommand(names[i]!, b));
+        const r = await send(saveCommand(names[i]!, b), undefined, false, onWait);
         gate.step(++sent, total);
         if (!r.ok) {
           await deleteStructures(names.slice(0, i));
@@ -749,7 +802,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           gate.step(++sent, total);
           return undefined;
         }
-        const r = await send(s.cmd, plan.build?.perMinute);
+        const r = await send(s.cmd, plan.build?.perMinute, false, onWait);
         gate.step(++sent, total);
         // (Track B33: a build's command that found its cells as planned already changed nothing: no refusal)
         if (!r.ok && !(plan.build && unchanged(r))) return `the server refused ${plan.build ? `command ${doneParts + 1} (${s.cmd.split(' ')[0]})` : `part ${doneParts + 1}`}: ${serverWords(r)}`;
@@ -1121,9 +1174,11 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const doneWords = (): string => `${st.cmds} of ${plural(total(), 'command')} done (${total() ? Math.floor((100 * st.cmds) / total()) : 0}%)`;
     /** Track B37: the status line: the commands done and the part the bot is at. */
     const now_ = (): string => `${doneWords()}${many ? `, part ${st.part + 1} of ${parts.length}` : ''}`;
+    /** Track RF13: how far a stopped build got: `57 of 131 commands done (43%), 1 of 3 parts done`. */
+    const howFar = (): string => `${doneWords()}${many ? `, ${finished.size} of ${plural(parts.length, 'part')} done` : ''}`;
     /** Track B37: a stop in plain words, the cause first (cut to fit the chat's 200), then how far it got and what goes on. */
     const stopLine = (cause: string | undefined, tail: string): string => {
-      const rest = `${doneWords()}. ${tail}`;
+      const rest = `${howFar()}. ${tail}`;
       return cause ? `build stopped: ${cutWords(cause, Math.max(40, 200 - 'build stopped: . '.length - rest.length))}. ${rest}` : `build stopped: ${rest}`;
     };
     const resumeWords = '!build resume carries on, !undo puts back what changed';
@@ -1132,10 +1187,14 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     let undoN: number | undefined;
     /** Track B38: the cells this build's commands changed (its runs before, then this one's). */
     const touched = b.touched ?? new Touched();
+    let t0 = 0;
+    /** Track RF13: how far it got when it stopped (`!build status` says it while the build waits for a resume). */
+    let stopWords: string | undefined;
+    /** The build kept for `!build resume` with the cells its commands changed so far. */
+    const keepResume = (): void =>
+      book.setInstantResume({ args: [...b.args], what: b.what, ...(undoN !== undefined ? { n: undoN } : {}), at: t0, ...(touched.size ? { touched: touched.boxes() } : {}), ...(stopWords ? { stop: stopWords } : {}) });
     const run = async (gate: Gate): Promise<JobResult> => {
-      const t0 = now();
-      /** The build kept for `!build resume` with the cells its commands changed so far. */
-      const keepResume = (): void => book.setInstantResume({ args: [...b.args], what: b.what, ...(undoN !== undefined ? { n: undoN } : {}), at: t0, ...(touched.size ? { touched: touched.boxes() } : {}) });
+      t0 = now();
       const notOp = await opCheck('build');
       if (notOp) return failed(notOp);
       if (!many) {
@@ -1282,7 +1341,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           if (k === 2) finished.add(i);
         }
       }
-      await readBack();
+      // (Track RF13: an owner's stop is said as soon as the commands sent are answered: the resume reads the parts again)
+      if (why !== 'stopped') await readBack();
       const secs = ((now() - t0) / 1000).toFixed(1);
       log.info(`operator: ${plan.label}: ${progress()}, ${plural(st.saves, 'save')} in ${Math.round(st.saveMs)} ms, ${secs} s in all; read back ${plural(checked, 'cell')}, ${wrong.length} not as planned${unseen ? `, ${unseen} not seen` : ''}${wrong.length ? `: ${wrong.slice(0, 12).map((w) => `${w.pos.x} ${w.pos.y} ${w.pos.z} ${w.want} holds ${w.have}`).join(', ')}` : ''}${why ? `; ${why}` : ''}`);
       if (why && st.cmds === 0) {
@@ -1300,6 +1360,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       }
       const wrongWords = wrong.length ? `${wrong[0]!.pos.x} ${wrong[0]!.pos.y} ${wrong[0]!.pos.z} ${wrong[0]!.want} holds ${wrong[0]!.have}${wrong.length > 1 ? `, +${wrong.length - 1} more` : ''}` : '';
       if (why) {
+        stopWords = howFar();
         keepResume();
         // (Track B37: the chat's line plain and short, the cause first; the parts, the saves and the whole cause kept)
         const notAsPlanned = wrong.length ? `; ${plural(wrong.length, 'cell')} not as planned (${wrongWords})` : '';
@@ -1314,7 +1375,13 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       // (a job's why is cut at 200 characters: what fixes it first, the cells last)
       return partial(`${head}: built, but ${wrong.length} of ${plural(checked, 'cell')} ${checked === 1 ? 'is' : 'are'} not as planned: ${b.again} [instant] sets them again, !undo puts it all back (${wrongWords})`, counts());
     };
-    const stopped = (): JobResult => failed(st.cmds || st.saves ? stopLine(undefined, resumeWords) : `build stopped: nothing was changed`, counts());
+    const stopped = (): JobResult => {
+      if (!st.cmds && !st.saves) return failed('build stopped: nothing was changed', counts());
+      // (Track RF13: kept with the build to resume, for `!build status`)
+      stopWords = howFar();
+      if (book.instantResume()?.at === t0) keepResume();
+      return failed(stopLine(undefined, resumeWords), counts());
+    };
     return { run, stopped, progress: now_ };
   };
 

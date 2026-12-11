@@ -167,6 +167,16 @@ export function instantBuildWord(args: readonly string[], job: { name: string; s
   return owner ? 'stop' : undefined;
 }
 
+/**
+ * Track RF13: `!build status` while nothing runs and an instant build stopped short waits for `!build resume` (the
+ * builder's own build not newer, as the resume decides): its name, how far it got and what goes on; else undefined
+ * (the builder's `build: idle (last: ...)` named the survival build before it).
+ */
+export function instantStoppedWord(rec: { what: string; at: number; stop?: string } | undefined, own: { state: string; at: string } | undefined): string | undefined {
+  if (!rec || (own && own.state !== 'done' && Date.parse(own.at) > rec.at)) return undefined;
+  return `build: idle; ${rec.what} instantly stopped${rec.stop ? ` at ${rec.stop}` : ''}: !build resume carries on, !undo puts back what changed`;
+}
+
 /** The build's start line: a reply, also for a build the queue started (decision 0164). */
 export const BUILD_START: LineTag = { level: 'normal', priority: 'reply' };
 /**
@@ -4884,6 +4894,11 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
         return;
       }
       if (w) return reply(w.say);
+      // Track RF13: `!build status` after an instant build stopped names it (it said the last survival build)
+      if (!job && args.length === 1 && args[0]!.toLowerCase() === 'status' && c.status().startsWith('build: idle')) {
+        const said = instantStoppedWord(operatorOf(d.task)?.book.instantResume(), loadProgress(progressFile));
+        if (said) return reply(said);
+      }
       // Track B36: `!build resume` goes on with an instant build that did not finish (the owner's, as instant builds
       // are), unless the builder's own build stopped after it started
       if (args.length === 1 && args[0]!.toLowerCase() === 'resume' && roleAllows(role ?? 'owner', 'owner')) {

@@ -192,19 +192,20 @@ export class CommandRunner {
    * Send `command` (with or without the slash) after the ones before it; resolves with the answer, never rejects.
    * `pace` (the inventory presets' 30 to 70 commands): at the minute's limit wait for room instead of
    * failing with `rate_limited`. `perMinute` (Track B33, an instant build's buildInstantRate): this command's limit of
-   * the commands sent in the last minute, in place of the runner's.
+   * the commands sent in the last minute, in place of the runner's. `onWait` (Track RF13): told once how long a paced
+   * command waits for room before it goes (ms), when it must wait.
    */
-  run(command: string, opts: { timeoutMs?: number; pace?: boolean; perMinute?: number; overlap?: boolean } = {}): Promise<CommandResult> {
+  run(command: string, opts: { timeoutMs?: number; pace?: boolean; perMinute?: number; overlap?: boolean; onWait?: (ms: number) => void } = {}): Promise<CommandResult> {
     // (Track CB1, `overlap`: the next command goes as soon as this one is sent, not answered, and without the gap; the
     // server answers in the order sent. The caller keeps the count of unanswered ones)
     let sent: () => void = () => undefined;
     const out = opts.overlap ? new Promise<void>((r) => (sent = r)) : undefined;
-    const next = this.chain.then(() => this.runNow(command, opts.timeoutMs ?? this.timeoutMs, opts.pace ?? false, opts.perMinute ?? this.maxPerMinute, out ? sent : undefined));
+    const next = this.chain.then(() => this.runNow(command, opts.timeoutMs ?? this.timeoutMs, opts.pace ?? false, opts.perMinute ?? this.maxPerMinute, out ? sent : undefined, opts.onWait));
     this.chain = (out ? Promise.race([out, next]) : next).catch(() => undefined);
     return next;
   }
 
-  private async runNow(command0: string, timeoutMs: number, pace = false, maxPerMinute = this.maxPerMinute, sent?: () => void): Promise<CommandResult> {
+  private async runNow(command0: string, timeoutMs: number, pace = false, maxPerMinute = this.maxPerMinute, sent?: () => void, onWait?: (ms: number) => void): Promise<CommandResult> {
     const command = command0.startsWith('/') ? command0 : `/${command0}`;
     const fail = (error: CommandError, ms = 0): CommandResult => {
       this.counts.errors++;
@@ -223,7 +224,9 @@ export class CommandRunner {
     for (let i = 0; pace && this.sentAt.length >= maxPerMinute && i < 100; i++) {
       // (room for this one once every send but the newest maxPerMinute - 1 has left the minute: a burst at a higher
       // rate just before, an instant build's (Track B33), leaves more than this command's limit in the window)
-      await this.sleep(Math.max(5, this.sentAt[this.sentAt.length - maxPerMinute]! + 60_005 - t));
+      const ms = Math.max(5, this.sentAt[this.sentAt.length - maxPerMinute]! + 60_005 - t);
+      if (i === 0) onWait?.(ms);
+      await this.sleep(ms);
       if (this.disposed) return fail('stopped');
       t = this.now();
       while (this.sentAt.length > 0 && t - this.sentAt[0]! > 60_000) this.sentAt.shift();

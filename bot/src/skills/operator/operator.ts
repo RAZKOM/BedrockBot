@@ -418,8 +418,6 @@ export interface OpPlan {
   build?: InstantInfo;
 }
 
-const total = (bs: readonly Box[]): number => bs.reduce((n, b) => n + boxCells(b), 0);
-
 function modeWords(m: FillMode): string {
   return m.kind === 'all' ? '' : m.kind === 'replace' ? ` in place of ${m.from}` : ` (${m.kind})`;
 }
@@ -517,6 +515,37 @@ export function boundsOf(boxes: readonly Box[]): Box {
   return { min, max };
 }
 
+const inBox = (b: Box, c: Vec3): boolean => c.x >= b.min.x && c.x <= b.max.x && c.y >= b.min.y && c.y <= b.max.y && c.z >= b.min.z && c.z <= b.max.z;
+
+/**
+ * Track RF13 (W2): for each of `bs`, its cells in none of the boxes before it (`fn` each), so a cell in several is met
+ * once: a stopped instant build resumed saved a part's box again into the same undo entry, and the undo preview said
+ * `5 148 blocks`, `8 chest` for 4. The undo itself still loads every save, the newest first (the oldest state last).
+ */
+export function eachCellOnce(bs: readonly Box[], fn: (c: Vec3, box: Box) => void, whole?: (b: Box) => void): void {
+  bs.forEach((b, i) => {
+    const before = bs.slice(0, i).filter((o) => boxesOverlap(o, b));
+    if (!before.length && whole) return whole(b);
+    for (let y = b.min.y; y <= b.max.y; y++)
+      for (let z = b.min.z; z <= b.max.z; z++)
+        for (let x = b.min.x; x <= b.max.x; x++) {
+          const c = { x, y, z };
+          if (!before.some((o) => inBox(o, c))) fn(c, b);
+        }
+  });
+}
+
+/** Track RF13 (W2): the cells of `bs`, each counted once. */
+export function cellsOnce(bs: readonly Box[]): number {
+  let n = 0;
+  eachCellOnce(
+    bs,
+    () => n++,
+    (b) => (n += boxCells(b)),
+  );
+  return n;
+}
+
 export function undoPlan(e: UndoEntry): OpPlan {
   // (Track B36: an instant build's parts go back last first, each part's saves in the order they were made)
   const parts = e.parts.some((p) => p.g !== undefined) ? e.parts.map((p, i) => ({ p, i })).sort((a, b) => (b.p.g ?? 0) - (a.p.g ?? 0) || a.i - b.i).map((x) => x.p) : e.parts;
@@ -529,7 +558,8 @@ export function undoPlan(e: UndoEntry): OpPlan {
     reads: [],
     steps: parts.map((p) => ({ cmd: loadCommand(p.name, p.min), box: { min: p.min, max: p.max } })),
     saves: [],
-    blocks: total(boxes),
+    // (Track RF13: a box saved again by a resume counted once)
+    blocks: cellsOnce(boxes),
     undo: e,
   };
 }
@@ -647,7 +677,15 @@ export function tallyPlan(p: OpPlan, blockAt: BlockAt): Tally {
     // a move leaves air where the box was (the copy never overlaps it: refused)
     if (a.move) for (const n of src.values()) count('air', n);
   } else {
-    for (const b of p.changes) if (!go(b, (_c, n) => bump(t.into, '?', n))) return t;
+    // (Track RF13: a cell in several of the boxes, an undo's part saved again by a resume, counted once)
+    let missing: Vec3 | undefined;
+    eachCellOnce(p.changes, (c) => {
+      if (missing) return;
+      const blk = blockAt(c);
+      if (!blk) missing = c;
+      else bump(t.into, '?', bare(blk.name));
+    });
+    if (missing) t.unloaded = missing;
   }
   return t;
 }
@@ -901,9 +939,9 @@ export function buildSummary(b: InstantInfo, box: Box, t: Tally | undefined): st
  * Track B36: how long `n` commands take at `perMinute`, and at the most `buildInstantRate` takes when that is faster:
  * `about 41 min at 60 a minute (!set buildInstantRate 240: about 10 min)`.
  */
-export function rateWords(n: number, perMinute: number, most = INSTANT_RATE_MAX): string {
-  const t = commandSeconds(n, perMinute);
-  const faster = perMinute < most ? commandSeconds(n, most) : t;
+export function rateWords(n: number, perMinute: number, most = INSTANT_RATE_MAX, extraS = 0): string {
+  const t = commandSeconds(n, perMinute) + extraS;
+  const faster = perMinute < most ? commandSeconds(n, most) + extraS : t;
   return `about ${secondsWords(t)} at ${perMinute} a minute${faster < t - 30 ? ` (!set buildInstantRate ${most}: about ${secondsWords(faster)})` : ''}`;
 }
 
@@ -920,6 +958,12 @@ export const ANSWER_S = 0.091;
 /** Track CB1: the least time a command takes however many are in flight (BDS, 128 in flight: the castle's 5 821 in 3.6 s). */
 export const IN_FLIGHT_FLOOR_S = 0.0006;
 
+/**
+ * Track RF13 (W4): an instant build reads back what it set after this wait (the server's last changes reach the bot's
+ * world model; commands-operator.ts READ_BACK_MS): the preview's time counts it (once: the end's, a walk's more).
+ */
+export const READ_BACK_S = 1.5;
+
 /** Track CB1: about how long `n` commands take with `k` in flight: an answer's time shared by `k`, never under the floor. */
 export function inFlightSeconds(n: number, k: number): number {
   return n * Math.max(IN_FLIGHT_FLOOR_S, ANSWER_S / Math.max(1, k));
@@ -933,7 +977,8 @@ export function commandWords(p: OpPlan): string {
     const cmds = p.steps.length + p.build.estimate;
     // (Track CB1: the saves go one at a time between the parts, the commands `inFlight` at a time)
     const k = p.build.inFlight ?? 1;
-    const time = k > 1 ? `about ${secondsWords(inFlightSeconds(cmds, k) + p.saves.length * ANSWER_S)} with ${k} in flight` : rateWords(cmds + p.saves.length, p.build.perMinute);
+    // (Track RF13: and the read-back's wait)
+    const time = k > 1 ? `about ${secondsWords(inFlightSeconds(cmds, k) + p.saves.length * ANSWER_S + READ_BACK_S)} with ${k} in flight` : rateWords(cmds + p.saves.length, p.build.perMinute, INSTANT_RATE_MAX, READ_BACK_S);
     return `${plural(cmds, 'command')}${p.build.estimate ? ' or so' : ''} after ${plural(p.saves.length, 'save')} for !undo, ${time}`;
   }
   if (p.steps.length === 1 && p.saves.length <= 1) return 'one command, after saving what is there for !undo';
@@ -1041,6 +1086,8 @@ export interface InstantResume {
    * takes them as the build's own, not the ground.
    */
   touched?: number[][];
+  /** Track RF13: how far it got when it stopped (`57 of 131 commands done (43%), 1 of 3 parts done`), for `!build status`. */
+  stop?: string;
 }
 
 /** The book's file: BEDROCKBOT_OPERATOR_DIR/<server>.json, else <config dir>/operator/<server>.json, else none (memory). */
@@ -1081,7 +1128,16 @@ export class OperatorBook {
       const instantOk = i && Array.isArray(i.args) && i.args.every((a) => typeof a === 'string') && typeof i.what === 'string' && typeof i.at === 'number' && (i.n === undefined || Number.isInteger(i.n));
       // (Track B38: a touched list not of boxes is dropped, the build kept)
       const touchedOk = (t: unknown): boolean => Array.isArray(t) && t.every((b) => Array.isArray(b) && b.length === 6 && b.every((v) => Number.isInteger(v)));
-      const instant = instantOk ? (i.touched === undefined || touchedOk(i.touched) ? i : { args: i.args, what: i.what, at: i.at, ...(i.n !== undefined ? { n: i.n } : {}) }) : undefined;
+      const instant = instantOk
+        ? {
+            args: i.args,
+            what: i.what,
+            at: i.at,
+            ...(i.n !== undefined ? { n: i.n } : {}),
+            ...(i.touched !== undefined && touchedOk(i.touched) ? { touched: i.touched } : {}),
+            ...(typeof i.stop === 'string' ? { stop: i.stop } : {}),
+          }
+        : undefined;
       this.data = { v: 1, next, undo, structures, ...(instant ? { instant } : {}) };
     } catch (e) {
       this.warn(`operator: ${this.file} could not be read (${e instanceof Error ? e.message : String(e)}): starting an empty book`);

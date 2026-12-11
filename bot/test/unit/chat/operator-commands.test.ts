@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { Chat } from '../../../src/chat/chat.ts';
 import { instantAsk, OPERATOR_ALERT, registerOperatorCommands, type InstantCells, type OperatorOptions, type OperatorPorts } from '../../../src/chat/commands-operator.ts';
 import type { TagLike } from '../../../src/chat/levels.ts';
-import { instantBuildWord } from '../../../src/chat/commands-build.ts';
+import { instantBuildWord, instantStoppedWord } from '../../../src/chat/commands-build.ts';
 import { isInstantBuild, requiredRole } from '../../../src/chat/roles.ts';
 import type { BuildBlock } from '../../../src/skills/build/types.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
@@ -59,6 +59,10 @@ function rig(
     inFlight?: number;
     /** Track CB1: the fake server answers this many turns of the event loop late (commands in flight show). */
     slow?: number;
+    /** Track RF13: the fake server answers a command only once this promise resolves (a command in flight at a stop). */
+    delay?: (cmd: string) => Promise<void> | undefined;
+    /** Track RF13: the runner waits this long (ms) for room in the minute before the command (told by onWait). */
+    rateWait?: (cmd: string) => number | undefined;
   } = {},
 ) {
   const { conn } = connSetup();
@@ -99,6 +103,10 @@ function rig(
         if (ro?.overlap) live.overlapped++;
         try {
           if (o.slow) await settle(o.slow);
+          const held = o.delay?.(cmd);
+          if (held) await held;
+          const wait = o.rateWait?.(cmd);
+          if (wait !== undefined) ro?.onWait?.(wait);
           return await answer(cmd);
         } finally {
           live.now--;
@@ -312,6 +320,22 @@ function rig(
     live,
   };
 }
+
+describe('Track RF13 (W1): a job that waits for the command rate says so once', () => {
+  it('!undo whose loads wait 36 s for room in the minute: `undo: waiting 36 s for the command rate`, once; a short wait is not said', async () => {
+    let slow = false;
+    const r = rig({ rateWait: (c) => (slow && c.startsWith('/structure load ') ? 36_600 : c.startsWith('/fill') ? 900 : undefined) });
+    await r.send('!fill 2 59 2 4 61 4 oak_planks');
+    const ran = await r.send('!fill yes');
+    expect(ran.join(' ')).not.toMatch(/waiting/); // (under RATE_WAIT_SAY_MS)
+    slow = true;
+    await r.send('!undo');
+    await r.send('!undo yes');
+    for (let i = 0; i < 100 && r.processes.userProcesses().length > 0; i++) await settle(20);
+    expect(r.said.filter((m) => m.includes('for the command rate'))).toEqual(['undo: waiting 37 s for the command rate']);
+    expect(r.said.at(-1)).toMatch(/^undo: put back /);
+  });
+});
 
 describe('!fill, !empty and !undo: the preview first, yes runs it, undo puts it back', () => {
   it('!fill: the preview, nothing sent; !fill yes: what is there saved, then the fill; the end line; !undo puts it back', async () => {
@@ -593,6 +617,8 @@ describe('Track B33: !build ... instant: a build sent as the game\'s commands', 
     expect(r.sent).toEqual([]);
     expect(preview[0]).toMatch(/^build: preset hut at 10 61 10 instantly: 83 blocks to set in [2-6] commands, in 5 x 5 x 5 \(125 blocks\) at 10 60 10 to 14 64 14; it replaces 82 air, 1 dirt/);
     expect(preview.join(' ')).toMatch(/!build yes runs it/);
+    // Track RF13 (W4): the time counts the read-back's 1.5 s wait (before: `about 1 s`, the build took 2 s and more)
+    expect(preview.join(' ')).toMatch(/!build yes runs it \([2-6] commands after 1 save for !undo, about [23] s at 60 a minute\)/);
     const end = await ask(r, 'yes');
     expect(r.sent[0]).toMatch(/^\/structure save bbundo_1 10 60 10 14 64 14 /);
     const cmds = r.sent.filter((c) => /^\/(fill|setblock|clone) /.test(c));
@@ -685,7 +711,8 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
     let refuse = true;
     const r = rig({ instant: cellsOf, refuse: (c) => (refuse && /^\/(fill|setblock) (3\d|[4-9]\d) /.test(c) ? 'commands.generic.unknown' : undefined) });
     const end = await ask(r, 'preset wall -90 61 0 instant yes');
-    expect(end.at(-1)).toMatch(/^build stopped: the server refused command \d+ \((\/fill|\/setblock)\) of part \d: .*\. \d+ of \d+ commands done \(\d+%\)\. !build resume carries on, !undo puts back what changed$/);
+    // (Track RF13: and the parts done)
+    expect(end.at(-1)).toMatch(/^build stopped: the server refused command \d+ \((\/fill|\/setblock)\) of part \d: .*\. \d+ of \d+ commands done \(\d+%\), \d of 6 parts done\. !build resume carries on, !undo puts back what changed$/);
     expect(built(r)).toBe(false);
     expect(r.nameAt(-90, 61, 0)).not.toBe('air'); // the first part's cells are in
     const rec = r.book.instantResume();
@@ -745,7 +772,7 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
     const r = rig({ instant: cellsOf, inFlight: 4, slow: 3, refuse: (c) => (refuse && /^\/(fill|setblock) (3\d|[4-9]\d) /.test(c) ? 'commands.generic.unknown' : undefined) });
     const end = await ask(r, 'preset wall -90 61 0 instant yes');
     // (Track B37's stop line; the commands sent after the refused one before its answer ran, and are counted done)
-    expect(end.at(-1)).toMatch(/^build stopped: the server refused command \d+ \((\/fill|\/setblock)\) of part \d: .* \d+ of \d+ commands done \(\d+%\)\. !build resume carries on, !undo puts back what changed$/);
+    expect(end.at(-1)).toMatch(/^build stopped: the server refused command \d+ \((\/fill|\/setblock)\) of part \d: .* \d+ of \d+ commands done \(\d+%\), \d of 6 parts done\. !build resume carries on, !undo puts back what changed$/);
     const first = r.sent.findIndex((c) => /^\/(fill|setblock) (3\d|[4-9]\d) /.test(c));
     expect(r.sent.slice(first + 1).filter((c) => /^\/(fill|setblock|clone) /.test(c)).length).toBeLessThanOrEqual(3);
     refuse = false;
@@ -778,6 +805,40 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
     expect(got.at(-1)).toMatch(/: done: 2 ?174 blocks in \d+ commands over 6 parts, .*read back: every cell as planned; !undo puts it back$/);
     expect(built(r)).toBe(true);
     expect(r.live.most).toBe(4);
+  });
+
+  it("Track RF13 (F1): an owner's stop says the build's own line, cancelled by the owner, counting the command sent before it; !build status names it; !build resume finishes", async () => {
+    let n = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((res) => (release = res));
+    const r = rig({ instant: cellsOf, delay: (c) => (/^\/(fill|setblock|clone) /.test(c) && ++n === 40 ? held : undefined) });
+    const got: [string, TagLike | undefined][] = [];
+    r.control.build(instantAsk('preset wall -90 61 0 instant yes'.split(' '))!, console0, (m, t) => got.push([m, t]));
+    for (let t = 0; t < 4000 && n < 40; t += 5) await new Promise((res) => setTimeout(res, 5));
+    const job = r.control.running()!;
+    const outcome = job.outcome;
+    // the 40th command is out and unanswered when the owner stops the build (`!build stop`, `!stop`)
+    r.processes.stop(job, 'stopped');
+    await settle(20);
+    release();
+    for (let i = 0; i < 200 && r.processes.userProcesses().length > 0; i++) await settle(20);
+    const end = await outcome;
+    const cmds = r.sent.filter((c) => /^\/(fill|setblock|clone) /.test(c)).length;
+    expect(cmds).toBe(40);
+    // before: `stopped by the owner (39 of 154 by then)`
+    expect(end).toMatchObject({ state: 'cancelled', by: 'owner', got: 40 });
+    expect(end.why).toMatch(/^build stopped: 40 of (\d+) commands done \(\d+%\), [0-6] of 6 parts done\. !build resume carries on, !undo puts back what changed$/);
+    expect(got.at(-1)![0]).toBe(end.why);
+    const rec = r.book.instantResume();
+    expect(rec?.stop).toMatch(/^40 of \d+ commands done \(\d+%\), [0-6] of 6 parts done$/);
+    // `!build status`: the stopped instant build and its resume (before: `build: idle (last: <the last survival build>)`)
+    expect(instantStoppedWord(rec, undefined)).toBe(`build: idle; preset wall at -90 61 0 instantly stopped at ${rec!.stop}: !build resume carries on, !undo puts back what changed`);
+    expect(instantStoppedWord(rec, { state: 'done', at: new Date(rec!.at + 60_000).toISOString() })).toMatch(/instantly stopped at/);
+    expect(instantStoppedWord(rec, { state: 'stopped', at: new Date(rec!.at + 60_000).toISOString() })).toBeUndefined();
+    expect(instantStoppedWord(undefined, undefined)).toBeUndefined();
+    const again = await collect(r, (reply) => r.control.resume(console0, reply));
+    expect(again.at(-1)).toMatch(/: done: .*read back: every cell as planned; !undo puts it back$/);
+    expect(built(r)).toBe(true);
   });
 
   it('larger than an instant build takes: refused with the survival build', async () => {

@@ -271,13 +271,21 @@ of the bot's sight after it). Every undo part carries its stage `g`: `!undo` loa
 of a build in parts walks to each part as the build did (no box limit, no reach asked first, `undoInParts`).
 
 **Stop and resume.** A stop, a refusal or a walk that fails ends the job with the cause first, cut to fit, then the
-commands done and what goes on (`build stopped: <cause>. 2031 of 5816 commands done (34%). !build resume carries on,
-!undo puts back what changed`; a job's why is cut at 200 characters), said as an alert (`OPERATOR_ALERT`, the
+commands done, the parts done (a build in parts) and what goes on (`build stopped: <cause>. 2031 of 5816 commands
+done (34%), 7 of 20 parts done. !build resume carries on, !undo puts back what changed`; a job's why is cut at 200
+characters), said as an alert (`OPERATOR_ALERT`, the
 survival builder's level for a stop); the parts, saves and the whole cause go to the log and the panel's build card
 (`keepFull`). The job's counts and status line are in commands (`0 of 20 parts done` read as nothing built while the
 first parts' plain blocks were still going in); `!build status` and `!build stop` reach it while the builder is idle
-(`instantBuildWord`). The book keeps the build's words and its undo entry
-(`instant`: `args`, `what`, `n`, `at`, `touched`) until the build is done or its entry is dropped. `!build resume` (the
+(`instantBuildWord`). An owner's stop (`!build stop`, `!stop`) ends with the same line (no cause), not the process
+manager's `stopped by the owner (56 of 131 by then)`: `OperatorProcess` keeps the job's own words with the stop's state
+(`cancelled`, by the owner) and waits for the work to end, at most `STOP_END_WAIT_MS` (8 s), so the command sent before
+the stop is counted once answered (Track RF13: the line was one short). The book keeps the build's words and its undo
+entry (`instant`: `args`, `what`, `n`, `at`, `touched`, and `stop`, how far it got) until the build is done or its entry
+is dropped; while nothing runs `!build status` names it (`instantStoppedWord`, the same newer-than rule as the resume).
+A job whose command waits for room in the runner's minute says it once (`onWait`, `RATE_WAIT_SAY_MS` 2 s). The undo
+preview counts a cell in several saves once (`eachCellOnce`, `cellsOnce`), and the build preview's time adds the
+read-back's wait (`READ_BACK_S`). `!build resume` (the
 owner's) plans the build again from its words when that record is newer than the survival builder's own progress: the
 parts done plan to nothing, and while the build's undo entry is the newest the new saves go into it (`extendUndo`), so
 one `!undo` takes the whole build back; a run that changed nothing takes its own saves out again (`dropUndoParts`).

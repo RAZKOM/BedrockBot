@@ -237,4 +237,32 @@ describe('CommandRunner', () => {
     expect(sleeps.filter((ms) => ms > 1)).toEqual([54_005]);
     expect(c.sent).toHaveLength(7);
   });
+
+  it('Track RF13 (W1): a paced command that must wait for room tells how long, once; one with room tells nothing', async () => {
+    vi.useRealTimers();
+    const c = new FakeConn();
+    let clock = 0;
+    let n = 0;
+    const r = new CommandRunner(c, {
+      uuid: () => `w${++n}`,
+      maxPerMinute: 2,
+      gapMs: 0,
+      timeoutMs: 1,
+      now: () => clock,
+      sleep: (ms) => {
+        clock += ms;
+        return Promise.resolve();
+      },
+    });
+    const waits: number[] = [];
+    const onWait = (ms: number) => waits.push(ms);
+    for (let i = 0; i < 6; i++) {
+      clock = i * 1000;
+      await r.run(`/b${i}`, { pace: true, perMinute: 6, onWait });
+    }
+    expect(waits).toEqual([]);
+    clock = 10_000;
+    await r.run('/after', { pace: true, onWait });
+    expect(waits).toEqual([54_005]);
+  });
 });

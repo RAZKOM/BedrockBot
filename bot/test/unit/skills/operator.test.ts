@@ -41,6 +41,7 @@ import {
   STRUCTURE_MAX,
   undoNames,
   undoPlan,
+  cellsOnce,
   UNDO_KEEP,
   type BlockAt,
   type Facts,
@@ -345,6 +346,37 @@ describe('the preview: counts from the world model, warnings and refusals', () =
     expect(p.steps.map((s) => s.cmd)).toEqual(['/structure load bbundo_3 4 59 4 0_degrees none false true']);
     expect(previewLines(p, checkPlan(p, facts()), '3 min ago').summary).toBe('undo: puts back what fill 12 x 4 x 9 at 4 59 4 to 15 62 12 with oak_planks changed 3 min ago: 4 59 4 to 15 62 12 (432 blocks, now 216 air, 108 dirt, 108 stone)');
     expect(previewLines(p, checkPlan(p, facts())).hint).toBe('undo: !undo yes runs it (1 command); !undo no drops it');
+  });
+
+  it('Track RF13 (W2): an instant build stopped and resumed saved a part again: the preview counts each cell once, the undo still loads every save, the oldest last', () => {
+    // part 1 (x 0 to 9) saved by the first run, part 2 (x 10 to 19) too; the resume saved part 2 again, and part 3
+    const b1 = boxOf({ x: 0, y: 61, z: 0 }, { x: 9, y: 62, z: 1 });
+    const b2 = boxOf({ x: 10, y: 61, z: 0 }, { x: 19, y: 62, z: 1 });
+    const b2r = boxOf({ x: 12, y: 61, z: 0 }, { x: 19, y: 63, z: 1 }); // (a resume's part box may be another shape)
+    const b3 = boxOf({ x: 20, y: 61, z: 0 }, { x: 29, y: 62, z: 1 });
+    const e = {
+      n: 4,
+      label: 'build preset wall at 0 61 0 instantly',
+      at: 0,
+      parts: [
+        { name: 'bbundo_4_1', ...b1, g: 0 },
+        { name: 'bbundo_4_2', ...b2, g: 1 },
+        { name: 'bbundo_4_3', ...b2r, g: 2 },
+        { name: 'bbundo_4_4', ...b3, g: 3 },
+      ],
+    };
+    // 4 chests: 2 in part 1, 2 in part 2 (both inside the resume's box too)
+    const set = { '1,61,0': 'chest', '2,61,0': 'chest', '13,61,0': 'chest', '14,61,1': 'chest' };
+    const p = undoPlan(e);
+    // before: 40 + 40 + 48 + 40 = 168 blocks, `6 chest` for the 4 there; now the resume's box adds its 16 cells above
+    expect(p.blocks).toBe(40 + 40 + 16 + 40);
+    const c = checkPlan(p, facts({ blockAt: world(set) }));
+    expect(c.tally!.into.get('?')!.get('chest')).toBe(4);
+    expect([...c.tally!.into.get('?')!.values()].reduce((n, v) => n + v, 0)).toBe(136);
+    expect(previewLines(p, c).summary).toMatch(/\(136 blocks, now 132 air, 4 chest\)$/);
+    // every save loaded, the resume's before the first run's of the same part (the oldest state last)
+    expect(p.steps.map((s) => s.cmd.split(' ')[2])).toEqual(['bbundo_4_4', 'bbundo_4_3', 'bbundo_4_2', 'bbundo_4_1']);
+    expect(cellsOnce([b1, b1, b2])).toBe(80);
   });
 });
 

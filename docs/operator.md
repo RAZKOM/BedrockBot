@@ -59,7 +59,9 @@ The game takes at most 32 768 blocks in one command, so a larger box goes in par
 use several boxes. Air goes in from the top down, so nothing falls into a part that is already done.
 
 The bot sends at most 60 game commands a minute. Many changes in a row wait for room, and the times in the end line
-include the wait (`fill: done: 75 blocks in 18.2 s (1 command; saving for !undo took 17.2 s)`).
+include the wait (`fill: done: 75 blocks in 18.2 s (1 command; saving for !undo took 17.2 s)`). A change that has to
+wait more than 2 s for room says so once (`undo: waiting 37 s for the command rate`): an `!undo` right after an instant
+build sent at its own, faster rate waits for that build's commands to leave the minute.
 
 ## Undo
 
@@ -129,13 +131,18 @@ or breaks its way there), and a part it could not see when you asked is planned 
 just before it is changed, all into one `!undo`, which takes the whole build back, the last part first (walking to each
 part again). A player standing where the next blocks go is never built over: those blocks wait while the rest go on,
 and when only they are left the bot says it once and waits, going on by itself when the player steps out; after 5
-minutes of waiting it stops. `!build status` says how far it is. If the build stops half way (`!stop`, a long wait, a
-refusal), what is built stays and the stop line says how far it got; `!build resume` goes on from there.
+minutes of waiting it stops. `!build status` says how far it is. If the build stops half way (`!build stop`, `!stop`, a
+long wait, a refusal), what is built stays and the stop line says how far it got, in commands and in parts; a command
+sent before the stop is counted once its answer is in. Until the build is resumed or undone `!build status` names it
+(`build: idle; design castle instantly stopped at 57 of 131 commands done (43%), 1 of 3 parts done: !build resume
+carries on, !undo puts back what changed`), and `!build resume` goes on from there. The preview's time counts the
+read-back's wait after the last command. After a resume the `!undo` preview counts each cell once, though a part saved
+again by the resume is loaded twice (the newer save first, so the oldest state is what stays).
 
 ```
 build: waiting for you to step out of where blocks go (near 405 118 -70)
 build: going on
-build stopped: you stood where blocks go for 5 min (near 405 118 -70). 2031 of 5816 commands done (34%). !build resume carries on, !undo puts back what changed
+build stopped: you stood where blocks go for 5 min (near 405 118 -70). 2031 of 5816 commands done (34%), 7 of 20 parts done. !build resume carries on, !undo puts back what changed
 !build resume
 build: resuming design gothic_hill_castle instantly: 18200 blocks left to set, 3790 commands after 13 saves for !undo, about 1 h 4 min at 60 a minute (!set buildInstantRate 240: about 16 min)
 ```
