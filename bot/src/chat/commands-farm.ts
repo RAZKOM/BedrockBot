@@ -249,6 +249,8 @@ export function farmOptions(at: { x: number; y: number; z: number }, radius: num
     radius,
     follow: !o.wait,
     refill: true,
+    // (Track RF13: a run done stores the seeds the field needs no more in its chest)
+    stash: true,
     ...(!o.wait && (deps.farmRoute?.() ?? true) ? { route: true } : {}),
     ...(o.onNote ? { say: o.onNote } : {}),
   };

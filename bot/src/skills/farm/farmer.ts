@@ -90,6 +90,12 @@ export interface FarmOptions {
    * stand each round. `!farm` sets it (setting farmRoute). Default false (the farm chore, `!farm new`, `wait`).
    */
   route?: boolean;
+  /**
+   * Track RF13: at the end of a run done (nothing left to harvest or plant), the seeds the field does not need any more
+   * (seedStacks' surplus; the largest stack of each stays) go into the field's chest, not home with the next chore.
+   * `!farm` sets it; a `!get` of a crop clears it (the crop asked for stays carried). Default false.
+   */
+  stash?: boolean;
 }
 
 /** Following the field: scan centres at most this far from the start, and at most this many of them. */
@@ -575,8 +581,6 @@ export const SUNK_DEPTH = 0.5;
 export const FARMLAND_TOP = 0.9375;
 /** Farmland cells with at most this many columns of other ground between them (x and z, 1 in y) are one field (route.ts FIELD_GAP). */
 export const FIELD_GAP = 2;
-/** A deposit of what the field does not want frees this many slots more than minFreeSlots (room for the drops). */
-export const DEPOSIT_SPARE = 2;
 /** Chat notes of a refused walk, at most this many a run (the log has every one). */
 export const WALK_NOTES = 3;
 /** The route's progress in chat at most this often. */
@@ -598,23 +602,13 @@ export function countText(n: number): string {
 }
 
 /**
- * What a deposit stores: produce that is no seed (wheat, beetroot, poisonous potatoes) all of it; of each
- * seed item the stacks beyond what the known empty farmland wants (`wants` by seed item; the largest stack always stays,
- * for the replanting of harvests), smallest first, until minFree + DEPOSIT_SPARE slots are free; then, only while fewer
- * than `minFree` are free, the smallest of the wanted stacks (never a seed's last one). Nothing else (tools, blocks).
- * The old rule kept one stack of each seed and stored every other: on the Realm 1 152 carrots went into the chest and
- * about 1 100 cells stayed empty.
+ * Of each seed item (wheat seeds, beetroot seeds, carrots, potatoes) the stacks carried: `surplus`, those beyond what the
+ * empty farmland still to plant wants (`wants` by seed item), and `wanted`, the kept ones but the largest. The largest
+ * stack always stays (the margin: the replanting of the harvests to come), then stacks, largest first, until the
+ * cells' need is covered.
  */
-export function depositPlan(slots: readonly (ItemStack | null)[], wants: ReadonlyMap<string, number>, minFree: number): ItemStack[] {
+export function seedStacks(slots: readonly (ItemStack | null)[], wants: ReadonlyMap<string, number>): { surplus: ItemStack[]; wanted: ItemStack[] } {
   const inv = slots.slice(0, 36);
-  let free = inv.filter((s) => !s).length;
-  const out: ItemStack[] = [];
-  for (const s of inv) {
-    if (s && FARM_ITEMS.has(s.name) && !SEEDS.has(s.name)) {
-      out.push(s);
-      free++;
-    }
-  }
   const surplus: ItemStack[] = [];
   const wanted: ItemStack[] = [];
   for (const seed of SEEDS) {
@@ -628,12 +622,33 @@ export function depositPlan(slots: readonly (ItemStack | null)[], wants: Readonl
       } else surplus.push(s);
     });
   }
-  for (const s of surplus.sort((a, b) => a.count - b.count)) {
-    if (free >= minFree + DEPOSIT_SPARE) break;
+  return { surplus: surplus.sort((a, b) => a.count - b.count), wanted: wanted.sort((a, b) => a.count - b.count) };
+}
+
+/**
+ * What a deposit stores: produce that is no seed (wheat, beetroot, poisonous potatoes) all of it; of each seed item
+ * every stack beyond what the empty farmland still to plant wants (seedStacks: the largest stack always stays); then,
+ * only while fewer than `minFree` are free, the smallest of the wanted stacks (never a seed's last one). Nothing else
+ * (tools, blocks). The old rule kept one stack of each seed and stored every other: on the Realm 1 152 carrots went into
+ * the chest and about 1 100 cells stayed empty. Track RF13: the surplus was stored only until 4 slots were free, so a
+ * field with few empty cells kept 19 stacks (`keeping 1 216 carrot to plant` at each of 7 deposits on the Realm).
+ */
+export function depositPlan(slots: readonly (ItemStack | null)[], wants: ReadonlyMap<string, number>, minFree: number): ItemStack[] {
+  const inv = slots.slice(0, 36);
+  let free = inv.filter((s) => !s).length;
+  const out: ItemStack[] = [];
+  for (const s of inv) {
+    if (s && FARM_ITEMS.has(s.name) && !SEEDS.has(s.name)) {
+      out.push(s);
+      free++;
+    }
+  }
+  const { surplus, wanted } = seedStacks(inv, wants);
+  for (const s of surplus) {
     out.push(s);
     free++;
   }
-  for (const s of wanted.sort((a, b) => a.count - b.count)) {
+  for (const s of wanted) {
     if (free >= minFree) break;
     out.push(s);
     free++;
@@ -945,6 +960,8 @@ export class FarmTask {
           const lost = this.trampled().length;
           if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
           this.log.info(`farm: ${this.outcome} (${scan.cells.length} farmland in ${areas.length} area${areas.length === 1 ? '' : 's'}, ${scan.growing.length} growing)`);
+          await this.stashSurplus(gen);
+          if (!this.alive(gen)) break;
           return this.end(gen, 'done');
         }
         this.state = 'waiting';
@@ -1233,6 +1250,8 @@ export class FarmTask {
         const lost = this.trampled().length;
         if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
         this.log.info(`farm: ${this.outcome} (field of ${field.cells.size} farmland, ${scan.growing.length} growing, ${this.stats.routePasses} route passes)`);
+        await this.stashSurplus(gen);
+        if (!this.alive(gen)) break;
         return this.end(gen, 'done');
       }
       // the seed need up front: out of a seed the empty cells want, take it back before the walk
@@ -1586,6 +1605,14 @@ export class FarmTask {
     const what = Object.entries(moved).filter(([, v]) => v > 0).map(([k, v]) => `${countText(v)} ${k}`).join(', ');
     const kept = [...SEEDS].filter((s) => inv.count(s) > 0 && ((moved[s] ?? 0) > 0 || (this.wants.get(s) ?? 0) > 0)).map((s) => `${countText(inv.count(s))} ${s}`);
     return `farm: inventory full, stored ${what} in the chest at ${fmt(chest)}${first ? ' first' : ''}${kept.length ? ` (keeping ${kept.join(', ')} to plant)` : ''}`;
+  }
+
+  /** Track RF13: `farm: stored 1 225 carrot the field needs no more in the chest at x y z (keeping 64 carrot)`. */
+  private stashLine(chest: Vec3, moved: Readonly<Record<string, number>>): string {
+    const inv = this.d.world.inventory;
+    const what = Object.entries(moved).filter(([, v]) => v > 0).map(([k, v]) => `${countText(v)} ${k}`).join(', ');
+    const kept = [...SEEDS].filter((s) => inv.count(s) > 0 && (moved[s] ?? 0) > 0).map((s) => `${countText(inv.count(s))} ${s}`);
+    return `farm: stored ${what} the field needs no more in the chest at ${fmt(chest)}${kept.length ? ` (keeping ${kept.join(', ')})` : ''}`;
   }
 
   /**
@@ -2334,15 +2361,28 @@ export class FarmTask {
   }
 
   /**
-   * Stacks to deposit (depositPlan): produce that is no seed, then of each seed item the stacks the known
-   * empty farmland does not want, only as many as free minFreeSlots + DEPOSIT_SPARE; wanted seeds only while fewer than
-   * minFreeSlots are free. The largest stack of each seed always stays.
+   * Stacks to deposit (depositPlan): produce that is no seed, then of each seed item the stacks the known empty
+   * farmland does not want; wanted seeds only while fewer than minFreeSlots are free. The largest stack of each seed
+   * always stays.
    */
   depositables(): ItemStack[] {
     return depositPlan(this.d.world.inventory.slots, this.wants, this.opts?.minFreeSlots ?? 2);
   }
 
-  private async depositTrip(gen: number, chest: Vec3): Promise<boolean> {
+  /**
+   * Track RF13 (F2): a run done puts the seeds the field does not need any more into its chest (`stash`): on the Realm a
+   * field of 1 678 farmland ended carrying 1 289 carrots, which the next home chore put into the home chests. The chest
+   * the run used, else one near the field (no trip home for it); the produce stays carried.
+   */
+  private async stashSurplus(gen: number): Promise<void> {
+    if (!this.opts?.stash || seedStacks(this.d.world.inventory.slots, this.wants).surplus.length === 0) return;
+    const chest = this.findChest();
+    if (!chest) return;
+    if (!(await this.depositTrip(gen, chest, true))) this.log.info(`farm: the seeds left were not stored${this.depositWhy ? ` (${this.depositWhy})` : ''}`);
+  }
+
+  /** `end` (Track RF13): the run's last trip, with the surplus seeds only (stashSurplus). */
+  private async depositTrip(gen: number, chest: Vec3, end = false): Promise<boolean> {
     const first = this.stats.planted + this.stats.harvested === 0;
     this.state = 'to_chest';
     this.stats.trips++;
@@ -2367,12 +2407,12 @@ export class FarmTask {
     // new object in its slot, and its rest is stored too
     const slots = this.d.world.inventory.slots;
     const chosen = new Map<number, string>();
-    for (const st of this.depositables()) chosen.set(slots.indexOf(st), st.name);
+    for (const st of end ? seedStacks(slots, this.wants).surplus : this.depositables()) chosen.set(slots.indexOf(st), st.name);
     const r = await this.d.skills.deposit(o.view, (i) => chosen.get(slots.indexOf(i)) === i.name);
     for (const [k, v] of Object.entries(r.moved)) this.stats.deposited[k] = (this.stats.deposited[k] ?? 0) + v;
     await this.d.skills.closeContainer(o.view);
     this.log.info(`farm: deposited ${JSON.stringify(r.moved)}${r.ok ? '' : ` (${r.reason})`}`);
-    if (r.total > 0) this.say(this.depositLine(chest, r.moved, first));
+    if (r.total > 0) this.say(end ? this.stashLine(chest, r.moved) : this.depositLine(chest, r.moved, first));
     if (!r.ok) this.lastError = `deposit: ${r.reason}`;
     if (r.total === 0) this.depositWhy = `the chest at ${fmt(chest)} took nothing${r.reason ? ` (${r.reason})` : ' (full?)'}`;
     return r.total > 0;

@@ -240,7 +240,8 @@ describe('Track FM1: a farm job on a terraced field never shuts itself out of it
     console.log([...s.log.filter((l) => /no walk|no stand now|steps down/.test(l)), ''].join('\n') + `FM1 terraces: ${line}; trips ${st.trips}, chest steps ${st.chestSteps}, stands ${st.stands}, walks refused ${st.walksRefused}, terrace steps ${st.terraceSteps}, tilled ${st.tilled}, trampled ${s.trampled.length}; field ${JSON.stringify(now)}`);
     expect(end).toBe('done');
     expect(line).toMatch(/^farm: done/);
-    expect(st.trips).toBeGreaterThanOrEqual(2); // the first from the top terrace, more as the harvest fills the inventory
+    // the first from the top terrace (Track RF13: it stores every seed the field does not want, so it may be the only one)
+    expect(st.trips).toBeGreaterThanOrEqual(1);
     expect(s.chest.get('carrot') ?? 0).toBeGreaterThan(0);
     expect(st.chestSteps).toBeGreaterThan(0); // the way down the terraces taken as the last resort
     expect(st.walksRefused).toBe(0); // no stand skipped: every one has a way

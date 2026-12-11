@@ -339,9 +339,14 @@ the chest it had just filled. So:
 - **wants**: every scan (or the route's reading of the whole field) counts the empty farmland by the seed it wants (its
   crop, the field's commonest, else the seed planted most this run, else the one carried most);
 - **the deposit** (`depositPlan`, pure): first the produce that is no seed (wheat, beetroot, poisonous potatoes), all of
-  it; then of each seed the stacks beyond what the wants need (the largest stack always stays, for the harvests'
-  replanting), smallest first, only until `minFreeSlots` + 2 (`DEPOSIT_SPARE`) slots are free; then, only while fewer
-  than `minFreeSlots` are free, the smallest wanted stacks (never a seed's last). Tools, blocks and the rest stay;
+  it; then of each seed every stack beyond what the wants need (`seedStacks`: the largest stack always stays, the
+  margin for the harvests' replanting); then, only while fewer than `minFreeSlots` are free, the smallest wanted stacks
+  (never a seed's last). Tools, blocks and the rest stay. (Storing the surplus only until `minFreeSlots` + 2 slots were
+  free kept 19 stacks: `keeping 1 216 carrot to plant` at each of 7 deposits on a field with few empty cells);
+- **the stash** at the end of a `!farm` run done (`stash`, set by `!farm`; a `!get` of a crop clears it, the farm chore never sets it):
+  the seeds beyond what the cells left empty want, the largest stack kept, go into the field's chest (the one the run
+  used, else one near the field; never a trip home): `farm: stored 81 carrot the field needs no more in the chest at x y z
+  (keeping 64 carrot)`. The produce stays carried (a loaf needs its wheat);
 - **the take-back** (`refill`, `!farm` only): with empty cells left whose seed none is carried of, the farm walks to its
   chest and takes that seed (`ChestSkill.take`, nothing dug on the way), else from the home chests by the home
   logistics' `takeLoose` (one visit a chest, `minFreeSlots` left free), as much as the cells want and the room allows

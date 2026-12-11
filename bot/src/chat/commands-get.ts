@@ -26,6 +26,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import { MineProcess } from '../tasks/process/mine.ts';
+import { FarmProcess } from '../tasks/process/farm.ts';
 import type { ChatLine } from './text.ts';
 import type { TagLike } from './levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
@@ -130,6 +131,8 @@ export class GetController {
     // Track RF4: a mine for another item (`!get cobblestone` mines stone) ends naming the item asked for
     const label = asked(f, !!multi);
     if (label && started instanceof MineProcess) started.askedFor(label);
+    // (Track RF13: the crop asked for stays carried: the farm's end puts no seed surplus in its chest)
+    if (started instanceof FarmProcess) started.opts.stash = false;
     const job: GetJob = { item: f, command: f.command, process: started, startedAt: Date.now() };
     this.job = job;
     if (f.strategy === 'farm' && started) job.timer = setInterval(() => this.checkFarm(job, reply), FARM_CHECK_MS);

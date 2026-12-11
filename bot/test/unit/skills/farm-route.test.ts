@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { farmOptions } from '../../../src/chat/commands-farm.ts';
 import { cropForSeed } from '../../../src/skills/farm/crops.ts';
-import { countText, depositPlan, FarmTask, fieldOf, foundLine, isSunk, wayBound, type FarmDeps, type FarmPlan, type FarmPlanOptions } from '../../../src/skills/farm/farmer.ts';
+import { countText, depositPlan, FarmTask, seedStacks, fieldOf, foundLine, isSunk, wayBound, type FarmDeps, type FarmPlan, type FarmPlanOptions } from '../../../src/skills/farm/farmer.ts';
 import { cellKey, floodField, planRoute, type ColumnKind, type StandOption } from '../../../src/skills/farm/route.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import { NEAR_WAY } from '../../../src/skills/nav/nearway.ts';
@@ -201,7 +201,7 @@ const start = (h: H, o: Partial<Parameters<FarmTask['start']>[0]> = {}) => {
 };
 
 describe('the deposit keeps the seeds the field wants (depositPlan)', () => {
-  it('stores produce that is no seed first, then surplus seed stacks only as needed, wanted ones only below minFree', () => {
+  it('stores produce that is no seed, every surplus seed stack (Track RF13), wanted ones only below minFree', () => {
     const slots: (ItemStack | null)[] = new Array<ItemStack | null>(36).fill(null);
     for (let i = 0; i < 30; i++) slots[i] = st('carrot', 64);
     for (let i = 30; i < 34; i++) slots[i] = st('cobblestone', 64);
@@ -210,10 +210,12 @@ describe('the deposit keeps the seeds the field wants (depositPlan)', () => {
     // 5 000 empty cells want carrot: every carrot stack is wanted; no slot free: the wheat goes, then the smallest carrot stack
     const a = depositPlan(slots, new Map([['carrot', 5000]]), 2);
     expect(a.map((s) => `${s.name} ${s.count}`)).toEqual(['wheat 20', 'carrot 10']);
-    // 100 cells: 2 stacks kept, the rest surplus: only enough to free minFree + 2 slots after the wheat
+    // 100 cells: 2 stacks kept, the rest surplus and all of it stored (Track RF13: before, only enough to free minFree + 2
+    // slots after the wheat, 3 stacks, and 1 216 carrots stayed carried on the Realm)
     const b = depositPlan(slots, new Map([['carrot', 100]]), 2);
-    expect(b.map((s) => s.name)).toEqual(['wheat', 'carrot', 'carrot', 'carrot']);
+    expect(b.map((s) => s.name)).toEqual(['wheat', ...new Array<string>(29).fill('carrot')]);
     expect(b[1]!.count).toBe(10); // the smallest surplus stack first
+    expect(b.filter((s) => s.name === 'carrot').reduce((n, s) => n + s.count, 0)).toBe(28 * 64 + 10);
     // nothing wanted: the largest stack of each seed still stays (harvests are replanted)
     const c = depositPlan([st('carrot', 64), st('carrot', 30), null], new Map(), 2);
     expect(c.map((s) => s.count)).toEqual([30]);
@@ -221,7 +223,25 @@ describe('the deposit keeps the seeds the field wants (depositPlan)', () => {
     expect(depositPlan(slots, new Map([['carrot', 5000]]), 2).some((s) => s.name === 'cobblestone')).toBe(false);
   });
 
-  it('a full inventory of carrots by a field larger than a stack: stores a few stacks, keeps the rest, plants every cell', async () => {
+  it('Track RF13: every seed the same way: wheat seeds, beetroot seeds, potatoes and carrots keep what their empty cells want, the largest stack at least', () => {
+    const slots: (ItemStack | null)[] = new Array<ItemStack | null>(36).fill(null);
+    for (let i = 0; i < 5; i++) slots[i] = st('wheat_seeds', 64);
+    for (let i = 5; i < 8; i++) slots[i] = st('potato', 64);
+    for (let i = 8; i < 12; i++) slots[i] = st('beetroot_seeds', 40);
+    for (let i = 12; i < 14; i++) slots[i] = st('carrot', 64);
+    const wants = new Map([
+      ['wheat_seeds', 70],
+      ['beetroot_seeds', 81],
+    ]);
+    const kept = (plan: ItemStack[], name: string) => slots.filter((x) => x?.name === name && !plan.includes(x)).reduce((n, x) => n + x!.count, 0);
+    const plan = depositPlan(slots, wants, 2);
+    expect([kept(plan, 'wheat_seeds'), kept(plan, 'potato'), kept(plan, 'beetroot_seeds'), kept(plan, 'carrot')]).toEqual([128, 64, 120, 64]);
+    const { surplus, wanted } = seedStacks(slots, wants);
+    expect(surplus.reduce((n, x) => n + x.count, 0)).toBe(3 * 64 + 2 * 64 + 40 + 64);
+    expect(wanted.map((x) => x.name).sort()).toEqual(['beetroot_seeds', 'beetroot_seeds', 'wheat_seeds']);
+  });
+
+  it('a full inventory of carrots by a field larger than a stack: stores what its cells do not want, plants every cell', async () => {
     const h = harness();
     field(h.w, 0, 0, 9, 9, null);
     h.w.set({ x: -4, y: FEET, z: 4 }, 'chest');
@@ -230,7 +250,7 @@ describe('the deposit keeps the seeds the field wants (depositPlan)', () => {
     expect(await run).toBe('done');
     expect(f.stats.planted).toBe(81);
     expect(f.stats.trips).toBe(1);
-    expect(h.chest.get('carrot')).toBe(4 * 64); // minFree 2 + DEPOSIT_SPARE 2 slots, not 35 stacks
+    expect(h.chest.get('carrot')).toBe(34 * 64); // Track RF13: 81 cells want 2 stacks; before, 4 stacks (4 slots free)
     // the chest near the field is walked to by a near way only (nav/nearway.ts nearBlockBound), nothing dug
     const chestWalks = h.gotos.filter((g) => g.goal.type === 'getToBlock');
     expect(chestWalks).toHaveLength(1);
@@ -238,8 +258,42 @@ describe('the deposit keeps the seeds the field wants (depositPlan)', () => {
     expect(chestWalks[0]!.o!.maxWay as number).toBeGreaterThanOrEqual(NEAR_WAY.min);
     // it said what it found first, then what the chest took, before the planting
     expect(h.said[0]).toMatch(/^farm: 81 farmland: 81 empty, 0 ripe, 0 growing; planting 81 with carrot$/);
-    expect(h.said[1]).toMatch(/^farm: inventory full, stored 256 carrot in the chest at -4 -60 4 first \(keeping 2 048 carrot to plant\)$/);
+    expect(h.said[1]).toMatch(/^farm: inventory full, stored 2 176 carrot in the chest at -4 -60 4 first \(keeping 128 carrot to plant\)$/);
     expect(f.endLine()).toMatch(/^farm: done, nothing left to harvest or plant: 81 farmland, none empty; 0 harvested, 81 planted/);
+  });
+
+  /** Track RF13: a ripe field of 81 carrots with few empty cells, the inventory full of carrots and 6 slots of stone. */
+  const ripeFull = (stash: boolean | undefined) => {
+    const h = harness();
+    field(h.w, 0, 0, 9, 9, 'carrots');
+    h.w.set({ x: -4, y: FEET, z: 4 }, 'chest');
+    for (let i = 0; i < 30; i++) h.inv.add('carrot', 64);
+    h.inv.add('cobblestone', 6 * 64);
+    return { h, ...start(h, { route: false, ...(stash === undefined ? {} : { stash }) }) };
+  };
+
+  it('Track RF13 (F2): a field with nothing to plant keeps one stack, not 1 216; the run done puts the carrots it needs no more in the field\'s chest', async () => {
+    const { h, f, run } = ripeFull(true);
+    expect(await run).toBe('done');
+    expect(f.stats.harvested).toBe(81);
+    expect(f.stats.planted).toBe(81);
+    // before: `stored 256 carrot ... (keeping 1 664 carrot to plant)` and the run ended carrying 1 745
+    const deposit = h.said.find((x) => x.startsWith('farm: inventory full'));
+    expect(deposit).toBe('farm: inventory full, stored 1 856 carrot in the chest at -4 -60 4 first (keeping 64 carrot to plant)');
+    // the run's last trip: the 81 the harvests gave beyond their replanting, one stack kept
+    expect(h.said).toContain('farm: stored 81 carrot the field needs no more in the chest at -4 -60 4 (keeping 64 carrot)');
+    expect(h.inv.count('carrot')).toBe(64);
+    expect(h.chest.get('carrot')).toBe(1856 + 81);
+    expect(h.inv.count('cobblestone')).toBe(6 * 64); // nothing else is stored
+    expect(f.endLine()).toMatch(/^farm: done, nothing left to harvest or plant: 81 farmland, none empty; 81 harvested, 81 planted, 0 bone meal, 2 deposit trips/);
+  });
+
+  it('Track RF13: without `stash` (a !get of the crop, the farm chore) the end keeps what it carries', async () => {
+    const { h, run } = ripeFull(undefined);
+    expect(await run).toBe('done');
+    expect(h.said.some((x) => x.includes('the field needs no more'))).toBe(false);
+    expect(h.inv.count('carrot')).toBe(64 + 81);
+    expect(farmOptions({ x: 1, y: 2, z: 3 }, 8, {}, {})).toMatchObject({ stash: true });
   });
 });
 
@@ -271,9 +325,9 @@ describe('the deposit stores what it planned and says what the chest took', () =
     };
     const { f, run } = start(h, { route: false });
     expect(await run).toBe('done');
-    expect(h.chest.get('carrot')).toBe(4 * 64); // before: 4 x 64 - 17, the rest of the first stack kept
-    expect(f.stats.deposited.carrot).toBe(256);
-    expect(h.said[1]).toMatch(/^farm: inventory full, stored 256 carrot in the chest at -4 -60 4 first \(keeping 2 048 carrot to plant\)$/);
+    expect(h.chest.get('carrot')).toBe(34 * 64); // before: the plan less 17, the rest of the first stack kept
+    expect(f.stats.deposited.carrot).toBe(34 * 64);
+    expect(h.said[1]).toMatch(/^farm: inventory full, stored 2 176 carrot in the chest at -4 -60 4 first \(keeping 128 carrot to plant\)$/);
   });
 
   it('the stacks change on the way (more picked up): the line says what the chest took, not the plan before the walk', async () => {
@@ -293,7 +347,7 @@ describe('the deposit stores what it planned and says what the chest took', () =
     expect(await run).toBe('done');
     expect(h.chest.get('wheat')).toBe(165);
     const line = h.said.find((x) => x.startsWith('farm: inventory full'));
-    expect(line).toMatch(/^farm: inventory full, stored (64 carrot, )?165 wheat(, 64 carrot)? in the chest at -4 -60 4 first/); // before: 160 wheat, the plan before the walk
+    expect(line).toMatch(/^farm: inventory full, stored ([\d ]+ carrot, )?165 wheat(, [\d ]+ carrot)? in the chest at -4 -60 4 first/); // before: 160 wheat, the plan before the walk
   });
 });
 
