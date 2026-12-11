@@ -90,8 +90,9 @@ command reach it through its gate between commands. `execute()`:
 2. the saves: `book.takeNumber()`, one `/structure save` per part (`bbundo_<n>`, or `bbundo_<n>_<k>` in parts); a
    refused save deletes the ones made and ends failed with nothing changed;
 3. the entry goes in the book (the ones pushed out beyond `UNDO_KEEP` lose their structures);
-4. the parts, each after a check that no player stepped into it; a fill part the world model says is already as asked
-   is skipped (the game refuses a fill with nothing to change);
+4. the parts, each after a check that no player stands over it (Track B37, `sendAround`: one a player stands in waits
+   for them while the rest go on, as for an instant build below); a fill part the world model says is already as
+   asked is skipped (the game refuses a fill with nothing to change);
 5. the end line and the result (decision 0150): `done` (`got`/`wanted` in parts), `partial` (some parts went through:
    `!undo` puts back what changed), `failed` with the server's words (`serverWords`: its message in plain words with
    the message id), or stopped. When nothing changed, the entry and its saves are dropped.
@@ -234,14 +235,23 @@ castle fixture the parts took 14.6 to 29.6 s together on the Mac (as loaded) and
 walk to beside it: to a place beside the whole build first so no wall it puts up shuts the bot in, else beside the
 part; `goto` with no digging, no breaking, no placing and no hurting fall); a part not planned yet is planned there
 (its chunks waited for up to 15 s); the part saved for `!undo` (`partSaves`: y slabs of at most 32 768 cells) into the
-build's one undo entry, just before its first command; then its commands, each checked for a player in its box. The
+build's one undo entry, just before its first command; then its commands, each checked for a player in its box. A
+command a player stands over is put aside with every later one that may not go before it (`nextStep`/`mayOvertake`:
+the same cells, a `/clone` of them, a later phase) and the rest of the pass go on; when every command left waits, the
+job waits (`waitingFor`: the watchdog's clock stands still), says so once a minute at most as an alert, goes on by
+itself, and ends after `PLAYER_WAIT_MS` (5 min) with the resume line (Track B37). A player in the box at the start is
+a `careful:` line, not a refusal, for a build and the undo of one in parts. The
 parts are read back once they and every part round them are finished, and before each walk (the cells there drop out
 of the bot's sight after it). Every undo part carries its stage `g`: `!undo` loads them last part first, and the undo
 of a build in parts walks to each part as the build did (no box limit, no reach asked first, `undoInParts`).
 
-**Stop and resume.** A stop, a refusal or a walk that fails ends the job with the parts done and the next step first
-(`build: design castle: 7 of 20 parts done (2031 of 5816 commands): !build resume goes on, !undo puts back what
-changed; ...`; a job's why is cut at 200 characters). The book keeps the build's words and its undo entry
+**Stop and resume.** A stop, a refusal or a walk that fails ends the job with the cause first, cut to fit, then the
+commands done and what goes on (`build stopped: <cause>. 2031 of 5816 commands done (34%). !build resume carries on,
+!undo puts back what changed`; a job's why is cut at 200 characters), said as an alert (`OPERATOR_ALERT`, the
+survival builder's level for a stop); the parts, saves and the whole cause go to the log and the panel's build card
+(`keepFull`). The job's counts and status line are in commands (`0 of 20 parts done` read as nothing built while the
+first parts' plain blocks were still going in); `!build status` and `!build stop` reach it while the builder is idle
+(`instantBuildWord`). The book keeps the build's words and its undo entry
 (`instant`: `args`, `what`, `n`, `at`) until the build is done or its entry is dropped. `!build resume` (the owner's)
 plans the build again from its words when that record is newer than the survival builder's own progress: the parts
 done plan to nothing, and while the build's undo entry is the newest the new saves go into it (`extendUndo`), so one
@@ -325,6 +335,9 @@ answer), every answer within 113 ms, all set, the connection spawned throughout.
   before its commands, one undo entry undone last part first; a refusal half way, the line with the parts done,
   `!build resume` into the same entry, `!undo` of all of it; the bot walking to parts out of the server's reach (and
   back for the undo); a box over `INSTANT_MAX` refused.
+- `operator.test.ts` and `operator-commands.test.ts` "Track B37": `nextStep`'s order with a player in some steps; a
+  player on one row of a build: the other row first, one waiting line (an alert, `you` to the asker), `going on`, done;
+  a long wait's stop line and `!build resume`; the undo of a build in parts putting the other parts back first.
 - `bot/test/e2e/build-instant.test.ts` (`BUILD_INSTANT=1`, bds-build): the probe above, the rate, the large house, the
   recorded design with site work, a DG3 bridge with copies, each read back and undone; the builder in creative; the
   gothic hill castle in parts from beside it (`gothic`).

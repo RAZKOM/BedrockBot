@@ -351,6 +351,46 @@ export interface OpStep {
   box: Box;
   /** A fill's block and mode, and the box its mode reads (a hollow's shell is the whole box's). */
   fill?: { block: string; mode: FillMode; whole: Box };
+  /** Track B37: the cells a `/clone` copies from (a step that changes them goes first). */
+  reads?: Box;
+  /** Track B37: an instant build's phase (instant.ts PHASE): a later phase never goes before an earlier one. */
+  phase?: number;
+}
+
+/**
+ * Track B37: whether step `b` may be sent before the earlier step `a`, which waits (a player stands where it sets
+ * cells): the same phase (a falling block never before the plain block that holds it up), and neither changes a cell
+ * the other changes or copies from (a later fill over the same cells, or a `/clone` of what `a` builds, would come out
+ * otherwise).
+ */
+export function mayOvertake(a: Pick<OpStep, 'box' | 'reads' | 'phase'>, b: Pick<OpStep, 'box' | 'reads' | 'phase'>): boolean {
+  if ((a.phase ?? 0) !== (b.phase ?? 0)) return false;
+  if (boxesOverlap(a.box, b.box)) return false;
+  if (b.reads && boxesOverlap(a.box, b.reads)) return false;
+  return !(a.reads && boxesOverlap(a.reads, b.box));
+}
+
+/**
+ * Track B37: the next of `steps` to send (`sent[i]`: sent already), with a player standing over some (`blocked`): the
+ * first in order not blocked and free to go before every earlier step still waiting (mayOvertake); `wait`: the first
+ * blocked one, when every step left waits for a player; undefined when all are sent. The steps put aside go in their
+ * own order as soon as nobody stands in them, so the world ends as the plan's order would have left it.
+ */
+export function nextStep<S extends Pick<OpStep, 'box' | 'reads' | 'phase'>>(steps: readonly S[], sent: readonly boolean[], blocked: (s: S) => boolean): { go: number } | { wait: number } | undefined {
+  const aside: S[] = [];
+  let first: number | undefined;
+  for (let i = 0; i < steps.length; i++) {
+    if (sent[i]) continue;
+    const s = steps[i]!;
+    if (blocked(s)) {
+      first ??= i;
+      aside.push(s);
+      continue;
+    }
+    if (aside.every((a) => mayOvertake(a, s))) return { go: i };
+    aside.push(s);
+  }
+  return first === undefined ? undefined : { wait: first };
 }
 
 export type PlanKind = 'fill' | 'clone' | 'load' | 'undo' | 'build';
@@ -422,7 +462,7 @@ export function clonePlan(a: CloneAsk): OpPlan {
   const parts = splitBox(a.box, false);
   const steps = parts.map((p) => {
     const d = add(a.to, sub(p.min, a.box.min));
-    return { cmd: cloneCommand(p, d, a.masked, a.move), box: { min: d, max: add(d, sub(p.max, p.min)) } };
+    return { cmd: cloneCommand(p, d, a.masked, a.move), box: { min: d, max: add(d, sub(p.max, p.min)) }, reads: p };
   });
   const flags = [a.masked ? 'masked' : '', a.move ? 'move' : ''].filter(Boolean).join(', ');
   return {
@@ -784,13 +824,17 @@ export function checkPlan(p: OpPlan, f: Facts, tally = true): Checked {
       const u = unloadedIn(b, f.blockAt);
       if (u) return no(notLoadedWords(u, f.self));
     }
+  // (Track B37: an instant build and the undo of one in parts wait, command by command, for a player in their way)
+  const waits = !!p.build || walks;
+  let stands: string | undefined;
   for (const b of p.changes) {
     const pl = f.players.find((q) => playerOver(b, [q.feet]));
-    if (pl) return no(`${pl.name} is in or on the box (at ${at(floorV(pl.feet))}): ask them to step off, then ask again`);
+    if (pl && !waits) return no(`${pl.name} is in or on the box (at ${at(floorV(pl.feet))}): ask them to step off, then ask again`);
+    if (pl) stands ??= `${pl.name} stands in it (at ${at(floorV(pl.feet))}): the blocks where they stand wait until they step out`;
     if (f.self && parts <= 1 && playerOver(b, [f.self])) return no(`I am in or on the box (at ${at(floorV(f.self))}): move me off it first (!goto), then ask again`);
   }
   if (p.clone && boxesOverlap(p.clone.box, cloneDest(p.clone))) return no('the copy would overlap its own box: put the corner farther away');
-  const warnings: string[] = [];
+  const warnings: string[] = stands ? [stands] : [];
   for (const s of f.sites) {
     if (!p.changes.some((b) => boxesOverlap(b, s.box))) continue;
     if (s.running) return no(`the box overlaps the build running at ${at(s.box.min)} to ${at(s.box.max)} (${s.label}): !build stop first, or pick another box`);

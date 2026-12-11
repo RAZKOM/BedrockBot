@@ -4,7 +4,9 @@
 // rule (only with `yes`), the panel's preview, and that nothing but /fill, /clone and /structure is ever sent.
 import { describe, expect, it } from 'vitest';
 import { Chat } from '../../../src/chat/chat.ts';
-import { instantAsk, registerOperatorCommands, type InstantCells, type OperatorPorts } from '../../../src/chat/commands-operator.ts';
+import { instantAsk, OPERATOR_ALERT, registerOperatorCommands, type InstantCells, type OperatorOptions, type OperatorPorts } from '../../../src/chat/commands-operator.ts';
+import type { TagLike } from '../../../src/chat/levels.ts';
+import { instantBuildWord } from '../../../src/chat/commands-build.ts';
 import { isInstantBuild, requiredRole } from '../../../src/chat/roles.ts';
 import type { BuildBlock } from '../../../src/skills/build/types.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
@@ -51,6 +53,8 @@ function rig(
     skip?: (cmd: string) => boolean;
     /** Track B36: the server takes commands only this near the bot (x and z), and the bot walks where it is sent. */
     near?: number;
+    /** Track B37: options of the operator commands' own (the wait for a player in the way). */
+    operator?: Partial<OperatorOptions>;
   } = {},
 ) {
   const { conn } = connSetup();
@@ -259,7 +263,7 @@ function rig(
     walks.push(pos);
     return Promise.resolve({ ok: true });
   };
-  const control = registerOperatorCommands(d, { book, control: () => ports, readBackMs: 0, walk, ...(o.instant ? { instantCells: o.instant } : {}) })!;
+  const control = registerOperatorCommands(d, { book, control: () => ports, readBackMs: 0, walk, ...(o.instant ? { instantCells: o.instant } : {}), ...o.operator })!;
   const outcomes: JobResult[] = [];
   const send = async (text: string): Promise<string[]> => {
     const n = said.length;
@@ -590,13 +594,15 @@ describe('Track B33: !build ... instant: a build sent as the game\'s commands', 
     expect(end.at(-1)).toBe('build: preset hut at 10 61 10: built, but 1 of 82 cells are not as planned: !build preset hut 10 61 10 [instant] sets them again, !undo puts it all back (12 62 10 glass holds cobblestone)');
   });
 
-  it('refused before anything is sent: a cell not loaded, a player in the box, not op\'d', async () => {
+  it('refused before anything is sent: a cell not loaded, not op\'d; a player in the box is no refusal (Track B37: the blocks where they stand wait)', async () => {
     const far = rig({ instant: () => cellsOf([{ pos: { x: 150, y: 61, z: 0 }, name: 'stone' }]) });
     expect((await ask(far, 'preset hut 10 61 10 instant')).join(' ')).toMatch(/^build: cannot run it: .*not loaded/);
     expect(far.sent).toEqual([]);
     const busy = rig({ instant: () => cellsOf(hut()) });
     busy.entities.set(5n, { type: 'minecraft:player', username: 'Alex', pos: { x: 12.5, y: 62 + 1.62, z: 12.5 } });
-    expect((await ask(busy, 'preset hut 10 61 10 instant yes')).join(' ')).toMatch(/Alex/);
+    const preview = (await ask(busy, 'preset hut 10 61 10 instant')).join(' ');
+    expect(preview).not.toMatch(/cannot run it/);
+    expect(preview).toMatch(/build: careful: Alex stands in it \(at 12 62 12\): the blocks where they stand wait until they step out/);
     expect(busy.sent).toEqual([]);
     const notOp = rig({ op: 'not_op', instant: () => cellsOf(hut()) });
     expect((await ask(notOp, 'preset hut 10 61 10 instant yes')).join(' ')).toMatch(/op'd/);
@@ -658,7 +664,7 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
     let refuse = true;
     const r = rig({ instant: cellsOf, refuse: (c) => (refuse && /^\/(fill|setblock) (3\d|[4-9]\d) /.test(c) ? 'commands.generic.unknown' : undefined) });
     const end = await ask(r, 'preset wall -90 61 0 instant yes');
-    expect(end.at(-1)).toMatch(/^build: preset wall at -90 61 0: \d of 6 parts done \(\d+ of \d+ commands\): !build resume goes on, !undo puts back what changed; the server refused command \d+ \((\/fill|\/setblock)\) of part \d/);
+    expect(end.at(-1)).toMatch(/^build stopped: the server refused command \d+ \((\/fill|\/setblock)\) of part \d: .*\. \d+ of \d+ commands done \(\d+%\)\. !build resume carries on, !undo puts back what changed$/);
     expect(built(r)).toBe(false);
     expect(r.nameAt(-90, 61, 0)).not.toBe('air'); // the first part's cells are in
     const rec = r.book.instantResume();
@@ -698,5 +704,103 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
     const r = rig({ instant: () => ({ ...cellsOf(), cells: { blocks: [{ pos: { x: -90, y: 61, z: 0 }, name: 'stone' }, { pos: { x: 500, y: 61, z: 0 }, name: 'stone' }], digs: [] } }) });
     expect((await ask(r, 'preset wall -90 61 0 instant')).join(' ')).toBe('build: cannot run it: its box is 591 x 1 x 1, more than an instant build takes (512 x 384 x 512): !build preset wall -90 61 0 places it by hand');
     expect(r.sent).toEqual([]);
+  });
+});
+
+describe('Track B37: a player where an instant build sets blocks: the job waits for them, the rest first; its stop reaches the player', () => {
+  /** A row of stone at z 10 and a row of glass at z 20 (x 10 to 14, y 61): two commands, one per row. */
+  const rows = (): InstantCells => ({
+    what: 'preset rows at 10 61 10',
+    again: '!build preset rows 10 61 10',
+    instant: '!build preset rows 10 61 10 instant',
+    cells: {
+      blocks: [10, 11, 12, 13, 14].flatMap((x) => [
+        { pos: { x, y: 61, z: 10 }, name: 'stone' },
+        { pos: { x, y: 61, z: 20 }, name: 'glass' },
+      ]),
+      digs: [],
+    },
+  });
+  const alex = { kind: 'player' as const, name: 'Alex', xuid: '' };
+  const console0 = { kind: 'console' as const };
+  const stand = (r: ReturnType<typeof rig>, x: number, y: number, z: number) => r.entities.set(7n, { type: 'minecraft:player', username: 'Alex', pos: { x, y: y + 1.62, z } });
+  const until = async (ok: () => boolean, ms = 3000) => {
+    for (let t = 0; t < ms && !ok(); t += 5) await new Promise((res) => setTimeout(res, 5));
+    expect(ok()).toBe(true);
+  };
+  const job = (r: ReturnType<typeof rig>) => r.processes.userProcesses()[0] as unknown as { waitingFor(): string | undefined; status(): { line: string } } | undefined;
+  const idle = (r: ReturnType<typeof rig>) => r.processes.userProcesses().length === 0;
+  const wrote = (r: ReturnType<typeof rig>, kind: string) => r.sent.filter((c) => /^\/(fill|setblock|clone) /.test(c) && c.includes(` ${kind}`));
+
+  it('the commands where nobody stands go first; the job waits (said once, as an alert, to `you`), goes on by itself when they step out and ends done', async () => {
+    const r = rig({ instant: rows, operator: { playerPollMs: 5, playerWaitMs: 60_000 } });
+    stand(r, 12.5, 61, 10.5); // (on the stone row's cells)
+    const got: [string, TagLike | undefined][] = [];
+    r.control.build(instantAsk(['preset', 'rows', '10', '61', '10', 'instant', 'yes'])!, alex, (m, t) => got.push([m, t]));
+    await until(() => !!job(r)?.waitingFor());
+    expect(wrote(r, 'glass')).toHaveLength(1);
+    expect(wrote(r, 'stone')).toEqual([]);
+    expect(job(r)!.status().line).toMatch(/^build preset rows at 10 61 10 instantly: 1 of 2 commands done \(50%\); waiting( \d+ s)? for Alex to step out of where blocks go \(near 12 61 10\)$/);
+    // `!build status` says it (the builder's own said `build: idle`); `!build stop` stops it (the owner's)
+    const running = r.control.running();
+    const st = instantBuildWord(['status'], running, true, false);
+    expect(typeof st === 'object' ? st.say : st).toMatch(/^build: preset rows at 10 61 10 instantly: 1 of 2 commands done \(50%\); waiting/);
+    expect([instantBuildWord(['stop'], running, true, true), instantBuildWord(['stop'], running, true, false), instantBuildWord(['status'], running, false, true), instantBuildWord(['status'], undefined, true, true)]).toEqual(['stop', undefined, undefined, undefined]);
+    await new Promise((res) => setTimeout(res, 60)); // (still there: one line, not one a look)
+    const waiting = got.filter(([m]) => m.includes('waiting'));
+    expect(waiting).toEqual([['build: waiting for you to step out of where blocks go (near 12 61 10)', OPERATOR_ALERT]]);
+    expect(idle(r)).toBe(false);
+    r.entities.clear();
+    await until(() => idle(r));
+    expect(wrote(r, 'stone')).toHaveLength(1);
+    expect(got.find(([m]) => m === 'build: going on')).toEqual(['build: going on', 'normal']);
+    expect(got.at(-1)![0]).toMatch(/^build: preset rows at 10 61 10: done: 10 blocks in 2 commands, [0-9.]+ s; saving for !undo took [0-9.]+ s; read back: every cell as planned; !undo puts it back$/);
+    expect(got.at(-1)![1]).toBe('quiet');
+    for (const x of [10, 11, 12, 13, 14]) expect([r.nameAt(x, 61, 10), r.nameAt(x, 61, 20)]).toEqual(['stone', 'glass']);
+  });
+
+  it('a long wait ends the job with how far it got and the resume line, said as an alert; !build resume carries on once they stepped out', async () => {
+    const r = rig({ instant: rows, operator: { playerPollMs: 5, playerWaitMs: 40 } });
+    stand(r, 12.5, 61, 10.5);
+    const got: [string, TagLike | undefined][] = [];
+    r.control.build(instantAsk(['preset', 'rows', '10', '61', '10', 'instant', 'yes'])!, console0, (m, t) => got.push([m, t]));
+    await until(() => got.some(([m]) => m.startsWith('build stopped')) && idle(r));
+    expect(got.at(-1)).toEqual(['build stopped: Alex stood where blocks go for 1 s (near 12 61 10). 1 of 2 commands done (50%). !build resume carries on, !undo puts back what changed', OPERATOR_ALERT]);
+    expect(OPERATOR_ALERT).toEqual({ level: 'quiet', priority: 'alert' });
+    expect(wrote(r, 'stone')).toEqual([]);
+    expect(r.book.instantResume()).toMatchObject({ what: 'preset rows at 10 61 10' });
+    r.entities.clear();
+    const again: [string, TagLike | undefined][] = [];
+    expect(r.control.resume(console0, (m, t) => again.push([m, t]))).toBe(true);
+    await until(() => again.some(([m]) => m.includes(': done: ')));
+    for (const x of [10, 11, 12, 13, 14]) expect(r.nameAt(x, 61, 10)).toBe('stone');
+    expect(r.book.undos()).toHaveLength(1);
+  });
+
+  it('!undo of a build in parts waits for a player on one part, puts the others back first, then theirs', async () => {
+    const wallCells = (): InstantCells => {
+      const blocks: BuildBlock[] = [];
+      for (let y = 61; y <= 62; y++) for (let x = -90; x <= 90; x++) blocks.push({ pos: { x, y, z: 0 }, name: 'cobblestone' });
+      return { what: 'preset wall at -90 61 0', again: '!build preset wall -90 61 0', instant: '!build preset wall -90 61 0 instant', cells: { blocks, digs: [] } };
+    };
+    const r = rig({ instant: wallCells, operator: { playerPollMs: 5, playerWaitMs: 60_000 } });
+    r.control.build(instantAsk(['preset', 'wall', '-90', '61', '0', 'instant', 'yes'])!, console0, () => undefined);
+    await until(() => idle(r) && r.nameAt(90, 62, 0) === 'cobblestone', 10_000);
+    stand(r, -88.5, 63, 0.5); // (on the wall's top at its west end: the first part)
+    const n = r.sent.length;
+    const said = await r.send('!undo yes');
+    expect(said.join(' ')).not.toMatch(/cannot/);
+    await until(() => !!job(r)?.waitingFor());
+    const loads = () => r.sent.slice(n).filter((c) => c.startsWith('/structure load ')).map((c) => c.split(' ')[2]);
+    expect(loads()).not.toContain('bbundo_1_1');
+    expect(loads().length).toBeGreaterThan(0);
+    expect(r.nameAt(90, 61, 0)).toBe('air');
+    expect(r.nameAt(-89, 61, 0)).toBe('cobblestone');
+    expect(r.said.some((m) => m === 'undo: waiting for Alex to step out of where blocks go (near -89 63 0)')).toBe(true);
+    r.entities.clear();
+    await until(() => idle(r));
+    expect(loads().at(-1)).toBe('bbundo_1_1');
+    expect(r.said.at(-1)).toMatch(/^undo: put back \d+ blocks of build preset wall at -90 61 0 instantly in/);
+    for (const x of [-90, -89, 0, 90]) expect(r.nameAt(x, 61, 0)).toBe('air');
   });
 });

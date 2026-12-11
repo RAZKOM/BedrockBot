@@ -210,6 +210,29 @@ in 31 min (188 commands a minute: the answers set the pace; the preview said abo
 walk, read back by the server 27 286 of 27 286 cells, `!undo` put the 114 346 blocks of its 16 saves back in 30.2 s,
 the area as before ([../dev/operator.md](../dev/operator.md) "Parts of a build" and "Measured").
 
+## Addendum: a player in the way waits
+
+Track B37, 2026-12-11.
+
+On the Realm the owner walked round their castle while it went up at 240 a minute; after 968 of 5 926 commands the
+job ended (`0 of 20 parts done ...; <owner> stepped into the box`), the bot went idle, and the owner did not know
+why. A build is long, and the person watching it is the one most likely to stand in it.
+
+1. **Wait, never build over.** A command whose box a player stands over (`playerOver`, as before) is put aside, with
+   every later command that may not go before it: one over the same cells, a `/clone` of its cells or of cells it
+   changes, one of a later phase (a falling block before its support). The rest of the part's pass go on; the put-aside
+   ones go, in their own order, as soon as nobody stands in them, so the world ends as the plan's order leaves it.
+   Only when every command left waits does the job wait. It goes on by itself and ends after 5 minutes of waiting with
+   the resume line. The same holds for the plain operator jobs once running and for the undo of a build in parts; a
+   player in the box at the start of a build or of that undo is a `careful:` line, not a refusal (a `!fill`, `!clone`
+   or `!structure load` still refuses it: one box the owner chose, said in one line).
+2. **Said where the player sees it.** The waiting is said once (at most once a minute), and a job's stop or failure is
+   an alert (the quiet level, ahead of other replies), as the survival builder's stops are. The stop line is plain:
+   the cause, the commands done with the percentage, `!build resume carries on`; the parts and saves go to the log and
+   the panel's build card. Counts are in commands: parts done count only parts whose last stage is in.
+
+Measured: unit cases only (the PC and the Mac); no Realm or BDS run yet.
+
 ## Open points
 
 - No Realm run and no real-player run; the timings are a local server's.

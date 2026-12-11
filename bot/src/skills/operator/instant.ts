@@ -1518,7 +1518,7 @@ export function gridBox(g: Pick<Grid, 'min' | 'sx' | 'sy' | 'sz'>): Box {
 }
 
 /** The instant build's facts for its OpPlan: the commands' texts and boxes, what the cells hold now, what is read back. */
-export function instantInfo(g: Grid, r: PlanResult, t: InstantTargets, m: InstantMeta): { info: InstantInfo; steps: { cmd: string; box: Box }[] } {
+export function instantInfo(g: Grid, r: PlanResult, t: InstantTargets, m: InstantMeta): { info: InstantInfo; steps: PartStep[] } {
   const replaced = new Map<string, number>();
   let same = 0;
   // (a cell set with its holder, a door's upper half, is air until then: neither as planned already nor replaced)
@@ -1535,7 +1535,8 @@ export function instantInfo(g: Grid, r: PlanResult, t: InstantTargets, m: Instan
   const alsoAt = new Set(t.also.map((c) => cellKey(c.pos)));
   const check: CheckCell[] = [...t.input.targets.filter((c) => !alsoAt.has(cellKey(c.pos))).map((c) => ({ pos: c.pos, name: c.kind.name, states: c.kind.states })), ...t.also];
   const box = gridBox(g);
-  const steps = r.ops.map((o) => ({ cmd: commandOf(g, o), box: worldBox(g, opBox(o)) }));
+  // (Track B37: a step's phase and a copy's source: what a step put aside for a player holds back, operator.ts nextStep)
+  const steps: PartStep[] = r.ops.map((o) => ({ cmd: commandOf(g, o), box: worldBox(g, opBox(o)), phase: o.phase, ...(o.op === 'clone' ? { reads: worldBox(g, o.src) } : {}) }));
   const passes: [PartStep[], PartStep[], PartStep[]] = [[], [], []];
   r.ops.forEach((o, i) => passes[passOf(o.phase)].push(steps[i]!));
   const part: PartPlan = { box, passes, cells: r.cells, same, replaced, copies: r.clones, commands: r.ops.length, naive: r.naive, strategy: r.strategy, planMs: r.ms, left: t.left, kept: t.kept, check };
@@ -1547,6 +1548,10 @@ export function instantInfo(g: Grid, r: PlanResult, t: InstantTargets, m: Instan
 export interface PartStep {
   cmd: string;
   box: Box;
+  /** Track B37: its phase (a falling block's after every plain one of its pass). */
+  phase?: Phase;
+  /** Track B37: the cells a `/clone` copies from. */
+  reads?: Box;
 }
 
 /** Track B36: a part's plan: its grid's box (saved for `!undo`), its commands by pass, and its facts. */

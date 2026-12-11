@@ -124,11 +124,15 @@ whole columns, up to 512 x 384 x 512 in all. The preview says how many (`in 20 p
 builds them one after the other: when a part is out of the server's reach it walks to beside the build (it never digs
 or breaks its way there), and a part it could not see when you asked is planned when it gets there. Each part is saved
 just before it is changed, all into one `!undo`, which takes the whole build back, the last part first (walking to each
-part again). If the build stops half way (`!stop`, a player in a part, a refusal), the parts done stay and the end line
-says how many; `!build resume` goes on from there.
+part again). A player standing where the next blocks go is never built over: those blocks wait while the rest go on,
+and when only they are left the bot says it once and waits, going on by itself when the player steps out; after 5
+minutes of waiting it stops. `!build status` says how far it is. If the build stops half way (`!stop`, a long wait, a
+refusal), what is built stays and the stop line says how far it got; `!build resume` goes on from there.
 
 ```
-build: design gothic_hill_castle: 7 of 20 parts done (2031 of 5816 commands): !build resume goes on, !undo puts back what changed; Alex stepped into the box
+build: waiting for you to step out of where blocks go (near 405 118 -70)
+build: going on
+build stopped: you stood where blocks go for 5 min (near 405 118 -70). 2031 of 5816 commands done (34%). !build resume carries on, !undo puts back what changed
 !build resume
 build: resuming design gothic_hill_castle instantly: 18200 blocks left to set, 3790 commands after 13 saves for !undo, about 1 h 4 min at 60 a minute (!set buildInstantRate 240: about 16 min)
 ```
@@ -138,7 +142,7 @@ build: resuming design gothic_hill_castle instantly: 18200 blocks left to set, 3
 | You see | What to do |
 |---|---|
 | `fill: failed: the server gives me member rights: operator commands need cheats on and me op'd (/op <my name> in the server console); nothing was changed` | Op the bot (`/op <bot>` in the server console) and turn cheats on for the world. |
-| `fill: cannot run it: Alex is in or on the box (at 2 60 2): ask them to step off, then ask again` | Nobody may stand in or on a box that changes. |
+| `fill: cannot run it: Alex is in or on the box (at 2 60 2): ask them to step off, then ask again` | Nobody may stand in or on a box that changes. An instant build and its `!undo` wait for them instead (`build: waiting for Alex to step out of where blocks go`). |
 | `fill: cannot run it: I am in or on the box (...): move me off it first (!goto), then ask again` | Move the bot off the box. |
 | `fill: cannot run it: the box is not loaded (...): !goto near it first, then ask again` | The bot only changes what it can see: bring it near. |
 | `fill: cannot run it: I do not have that part of the world from the server yet (...): wait a moment, then ask again` | The bot is near, but that part of the world has not reached it yet. |

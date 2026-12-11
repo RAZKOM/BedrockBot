@@ -155,6 +155,18 @@ interface PlacedParts {
   again: () => PlacedParts | undefined;
 }
 
+/**
+ * Track B37: `!build status` and `!build stop` while an instant build runs and the builder's own build is idle (they
+ * answered `build: idle` and `build: nothing to stop`): its progress line to say, `stop` (the owner's), or undefined
+ * (the builder answers).
+ */
+export function instantBuildWord(args: readonly string[], job: { name: string; status(): { line: string } } | undefined, builderIdle: boolean, owner: boolean): { say: string } | 'stop' | undefined {
+  const word = args.length === 1 ? args[0]!.toLowerCase() : '';
+  if ((word !== 'status' && word !== 'stop') || job?.name !== 'build' || !builderIdle) return undefined;
+  if (word === 'status') return { say: `build: ${job.status().line.replace(/^build /, '')}` };
+  return owner ? 'stop' : undefined;
+}
+
 /** The build's start line: a reply, also for a build the queue started (decision 0164). */
 export const BUILD_START: LineTag = { level: 'normal', priority: 'reply' };
 /**
@@ -1826,6 +1838,11 @@ export class BuildController {
   /** The full texts kept, the newest first (the panel's GET /api/build). */
   texts(): BuildFullText[] {
     return [...this.full.values()].sort((a, b) => b.at - a.at);
+  }
+
+  /** Track B37: an instant build's end in full (the chat has its short line): the panel's build card, `!build more`. */
+  keepFull(topic: string, title: string, lines: readonly string[]): void {
+    this.keep(topic, title, lines);
   }
 
   /** Keep a reply's full text (wrapped to the page width) and log it once, an INFO line a line. */
@@ -4858,6 +4875,14 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
         if (!oc) return reply('build: instant builds need the operator commands (a walking bot)');
         return oc.build(inst, sender, reply);
       }
+      // Track B37: `!build status` and `!build stop` of a running instant build
+      const job = operatorOf(d.task)?.running();
+      const w = instantBuildWord(args, job, c.status().startsWith('build: idle'), roleAllows(role ?? 'owner', 'owner'));
+      if (w === 'stop') {
+        if (job) d.processes?.stop(job, 'stopped');
+        return;
+      }
+      if (w) return reply(w.say);
       // Track B36: `!build resume` goes on with an instant build that did not finish (the owner's, as instant builds
       // are), unless the builder's own build stopped after it started
       if (args.length === 1 && args[0]!.toLowerCase() === 'resume' && roleAllows(role ?? 'owner', 'owner')) {

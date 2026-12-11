@@ -21,6 +21,8 @@ import {
   innerBox,
   loadCommand,
   loadPlan,
+  mayOvertake,
+  nextStep,
   OperatorBook,
   OPERATOR_MAX_BLOCKS,
   operatorFile,
@@ -381,5 +383,38 @@ describe('the undo book', () => {
     expect(operatorFile(undefined)).toBeUndefined();
     expect(operatorFile({ 'no-config': true })).toBeUndefined();
     expect(operatorFile({ 'no-config': false }, { BEDROCKBOT_OPERATOR_DIR: dir })).toMatch(/[\\/]bb-operator-[^\\/]+[\\/][\w.-]+\.json$/);
+  });
+});
+
+describe('Track B37: the next step with a player standing in some (nextStep)', () => {
+  const b = (x0: number, x1: number, y = 61): Box => ({ min: { x: x0, y, z: 0 }, max: { x: x1, y, z: 0 } });
+  const step = (box: Box, more: { reads?: Box; phase?: number } = {}) => ({ box, ...more });
+
+  it('a step a player stands in is put aside; the next ones that touch nothing of it go first; it goes when they step out', () => {
+    const steps = [step(b(0, 4)), step(b(10, 14)), step(b(20, 24))];
+    const sent = [false, false, false];
+    const inFirst = (s: { box: Box }) => s.box.min.x === 0;
+    expect(nextStep(steps, sent, inFirst)).toEqual({ go: 1 });
+    sent[1] = true;
+    expect(nextStep(steps, sent, inFirst)).toEqual({ go: 2 });
+    sent[2] = true;
+    expect(nextStep(steps, sent, inFirst)).toEqual({ wait: 0 });
+    expect(nextStep(steps, sent, () => false)).toEqual({ go: 0 });
+    sent[0] = true;
+    expect(nextStep(steps, sent, () => false)).toBeUndefined();
+  });
+
+  it('held back with it: a later step over the same cells, a copy of its cells, a step changing what it copies, a later phase', () => {
+    const held = step(b(0, 4));
+    expect(mayOvertake(held, step(b(4, 8)))).toBe(false); // (the later fill would be overwritten)
+    expect(mayOvertake(held, step(b(10, 14), { reads: b(0, 4) }))).toBe(false); // (a /clone of what it builds)
+    expect(mayOvertake(step(b(10, 14), { reads: b(20, 24) }), step(b(20, 24)))).toBe(false); // (it copies what this changes)
+    expect(mayOvertake(held, step(b(10, 14), { phase: 1 }))).toBe(false); // (a falling block before the plain ones)
+    expect(mayOvertake(held, step(b(10, 14)))).toBe(true);
+    expect(mayOvertake(held, step(b(0, 4, 62)))).toBe(true); // (the layer over it: no cell in common)
+    // a chain: the first held holds the second, which holds the third (over the second's cells), not the fourth
+    const steps = [held, step(b(4, 8)), step(b(8, 9)), step(b(30, 31))];
+    expect(nextStep(steps, [false, false, false, false], (s) => s === held)).toEqual({ go: 3 });
+    expect(nextStep(steps, [false, false, false, true], (s) => s === held)).toEqual({ wait: 0 });
   });
 });
