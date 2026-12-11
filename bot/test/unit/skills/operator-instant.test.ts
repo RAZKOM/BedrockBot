@@ -2,14 +2,32 @@
 // of /fill, /setblock and /clone. Every plan is checked by simulating it on the grid: the result is the build exactly,
 // the cells the build leaves untouched; and the order rules (what hangs after its holder, what falls after its support,
 // liquids last), the game's limit of 32 768 cells a command, the copies, the counts against one command a cell.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { loadPresets } from '../../../src/skills/build/design/presets.ts';
-import { placeAnswer } from '../../../src/skills/build/design/answer.ts';
+import { designPlaces, designSite, placeAnswer } from '../../../src/skills/build/design/answer.ts';
+import { unpackDesign } from '../../../src/skills/build/design/store.ts';
 import { blockSchema } from '../../../src/skills/build/formats/java.ts';
 import type { BuildBlock, Cell } from '../../../src/skills/build/types.ts';
 import {
+  actionsBox,
   AIR,
   commandOf,
+  cutParts,
+  INSTANT_MAX,
+  instantActions,
+  ONE_PART_CELLS,
+  PART_CELLS,
+  PART_SIDE_MAX,
+  partNeighbours,
+  partSaves,
+  partSide,
+  passOf,
+  planPart,
+  splitActions,
+  stageOrder,
+  standsFor,
+  targetsOf,
   commandStates,
   FILL_MAX,
   gridOf,
@@ -30,6 +48,7 @@ import {
   wrongCells,
   type CheckCell,
   type Grid,
+  type PartPlan,
   type GridInput,
   type NowCell,
   type Op,
@@ -316,4 +335,175 @@ describe('the presets and a bridge: far fewer commands than blocks', () => {
     expect(texts(g, b.ops)).toEqual(texts(g, a.ops));
     expect(simulate(g, b.ops)).toEqual(simulate(g, a.ops));
   });
+});
+
+describe('Track B36: a build in parts of whole columns', () => {
+  const B = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => ({ min: { x: x1, y: y1, z: z1 }, max: { x: x2, y: y2, z: z2 } });
+
+  it('a small build is one part; a large one tiles of whole columns, every column once, each next to the one before', () => {
+    expect(cutParts(B(0, 0, 0, 40, 30, 40))).toHaveLength(1); // 52 111 cells, 41 across: as Track B33 planned it
+    const box = B(-5, 60, 3, 94, 112, 80); // 100 x 53 x 78
+    const side = partSide(53);
+    expect(side).toBe(19);
+    expect(side * side * 53).toBeLessThanOrEqual(PART_CELLS);
+    expect([partSide(1), partSide(384)]).toEqual([PART_SIDE_MAX, 8]);
+    const cut = cutParts(box);
+    expect(cut.length).toBe(6 * 5);
+    const nb = partNeighbours(cut);
+    const seen = new Map<string, number>();
+    for (const [i, c] of cut.entries()) {
+      expect([c.box.min.y, c.box.max.y]).toEqual([60, 112]); // whole columns
+      expect(c.box.max.x - c.box.min.x + 1).toBeLessThanOrEqual(side);
+      expect(c.box.max.z - c.box.min.z + 1).toBeLessThanOrEqual(side);
+      for (let x = c.box.min.x; x <= c.box.max.x; x++) for (let z = c.box.min.z; z <= c.box.max.z; z++) seen.set(`${x},${z}`, (seen.get(`${x},${z}`) ?? 0) + 1);
+      // (row by row, every other row turned back: each part touches the one before)
+      if (i > 0) expect(nb[i]).toContain(i - 1);
+    }
+    expect(seen.size).toBe(100 * 78);
+    expect([...seen.values()].every((n) => n === 1)).toBe(true);
+    // a part's saves for !undo: each within one command's and one structure's limit, the part's box exactly
+    const vol = (b: { min: Cell; max: Cell }) => (b.max.x - b.min.x + 1) * (b.max.y - b.min.y + 1) * (b.max.z - b.min.z + 1);
+    for (const c of cut) {
+      const saves = partSaves(c.box);
+      expect(saves.reduce((n, b) => n + vol(b), 0)).toBe(vol(c.box));
+      for (const b of saves) expect(vol(b)).toBeLessThanOrEqual(FILL_MAX);
+    }
+    expect(ONE_PART_CELLS).toBe(65_536);
+    expect(INSTANT_MAX).toEqual({ x: 512, y: 384, z: 512 });
+  });
+
+  it("the stages: a part's plain blocks first; its hanging blocks and liquids once every part touching it has its plain blocks", () => {
+    const cut = cutParts(B(0, 0, 0, 99, 9, 99), 20); // 5 x 5 parts
+    const order = stageOrder(cut);
+    const nb = partNeighbours(cut);
+    expect(order).toHaveLength(cut.length * 3);
+    const at = new Map<string, number>(order.map(([i, k], n) => [`${i}:${k}`, n]));
+    for (let i = 0; i < cut.length; i++) {
+      for (const k of [1, 2]) {
+        expect(at.get(`${i}:${k}`)).toBeGreaterThan(at.get(`${i}:0`)!);
+        for (const j of nb[i]!) expect(at.get(`${i}:${k}`)).toBeGreaterThan(at.get(`${j}:0`)!);
+      }
+      expect(at.get(`${i}:2`)).toBe(at.get(`${i}:1`)! + 1);
+    }
+    expect([passOf(PHASE.plain), passOf(PHASE.falls), passOf(PHASE.hangs), passOf(PHASE.liquid)]).toEqual([0, 0, 1, 2]);
+  });
+
+  it("a part's steps give its cells the targets the whole build gives them; a bed's foot across the cut holds its part", () => {
+    // beds in two rows, a cell apart in x: whatever the cut, some bed's head and foot are in two parts
+    const beds = Array.from({ length: 16 }, (_, i) => ({ pos: { x: 16 + i, y: 1, z: i % 2 ? 7 : 5 }, name: 'bed', states: { direction: 1 } }));
+    const blocks = over(
+      box(0, 0, 0, 79, 3, 0, 'cobblestone'),
+      box(0, 0, 4, 79, 0, 9, 'oak_planks'),
+      [
+        { pos: { x: 3, y: 1, z: 1 }, name: 'torch', states: { torch_facing_direction: 'south' } },
+        { pos: { x: 40, y: 1, z: 5 }, name: 'sand' },
+      ],
+      beds,
+    );
+    const r = instantActions({ blocks, digs: [{ x: 50, y: -1, z: 6 }] });
+    const all = actionsBox(r.actions)!;
+    const cut = cutParts(all, 8);
+    expect(cut.length).toBeGreaterThan(5);
+    const split = splitActions(r.actions, cut);
+    expect(split.parts.flat()).toHaveLength(r.actions.length);
+    const whole = targetsOf(r, flatNow(), schema);
+    const sum = new Map<string, string>();
+    for (const part of split.parts) for (const t of targetsOf(r, flatNow(), schema, part).input.targets) sum.set(k3(t.pos), `${t.kind.key} ${t.phase} ${t.done}`);
+    expect(sum).toEqual(new Map(whole.input.targets.map((t) => [k3(t.pos), `${t.kind.key} ${t.phase} ${t.done}`])));
+    // each bed's command (its head) and its foot set with it: the part holding a foot whose head is in another is saved too
+    const partOf = (p: Cell) => cut.findIndex((c) => c.box.min.x <= p.x && c.box.max.x >= p.x && c.box.min.z <= p.z && c.box.max.z >= p.z);
+    const heads = r.actions.filter((a) => a.t === 'want' && a.name === 'bed');
+    const feet = r.actions.filter((a) => a.t === 'also' && a.name === 'bed');
+    expect(heads).toHaveLength(16);
+    expect(feet).toHaveLength(16);
+    const across = new Set<number>();
+    heads.forEach((h, i) => {
+      if (partOf(h.pos) !== partOf(feet[i]!.pos)) across.add(partOf(feet[i]!.pos));
+    });
+    expect(across.size).toBeGreaterThan(0);
+    expect(split.holds.flatMap((h, i) => (h ? [i] : []))).toEqual([...across].sort((a, b) => a - b));
+  });
+
+  it('a container is never set by a /clone (BDS left a row of chests a clone set as they were): a repeated storage wall copies its stone, not its chests', () => {
+    // a wall of cobblestone 3 high with chests in its middle row, repeated every 4 along x: clone material
+    const blocks: BuildBlock[] = [];
+    for (let x = 0; x < 32; x++)
+      for (let y = 0; y < 3; y++) blocks.push({ pos: { x, y, z: 0 }, name: y === 1 && x % 4 !== 0 ? 'chest' : x % 4 === 0 ? 'oak_log' : 'cobblestone', ...(y === 1 && x % 4 !== 0 ? { states: { 'minecraft:cardinal_direction': 'south' } } : {}) });
+    const g = gridFor(blocks);
+    const chestAt = new Set(blocks.filter((b) => b.name === 'chest').map((b) => k3(b.pos)));
+    for (const seed of [1, 2, 3]) {
+      const r = planInstant(g, { budgetMs: 50, seed });
+      expect(wrongCells(g, r.ops)).toEqual([]);
+      for (const o of r.ops) {
+        if (o.op !== 'clone') continue;
+        const to = { min: o.to, max: { x: o.to.x + o.src.max.x - o.src.min.x, y: o.to.y + o.src.max.y - o.src.min.y, z: o.to.z + o.src.max.z - o.src.min.z } };
+        for (let x = to.min.x; x <= to.max.x; x++) for (let y = to.min.y; y <= to.max.y; y++) for (let z = to.min.z; z <= to.max.z; z++) expect(chestAt.has(k3({ x: x + g.min.x, y: y + g.min.y, z: z + g.min.z }))).toBe(false);
+      }
+    }
+  });
+
+  it('where the bot may stand for a part: beside it, its corners all within the command reach', () => {
+    const part = B(100, 60, 100, 131, 90, 131);
+    const reach = (c: { x: number; z: number }, f: { x: number; z: number }) => (Math.floor(c.x / 16) - Math.floor(f.x / 16)) ** 2 + (Math.floor(c.z / 16) - Math.floor(f.z / 16)) ** 2 <= 16;
+    const s = standsFor(part, reach);
+    expect(s.length).toBeGreaterThan(0);
+    for (const p of s) {
+      expect(p.x < 100 || p.x > 131 || p.z < 100 || p.z > 131).toBe(true);
+      for (const x of [100, 131]) for (const z of [100, 131]) expect(reach({ x, z }, { x: p.x + 0.5, z: p.z + 0.5 })).toBe(true);
+    }
+  });
+
+  it("the gothic hill castle (DG5's, 70 x 53 x 78 with its site work and digs) planned offline in parts: every part exact, the bot's ticks kept", async () => {
+    const d = unpackDesign(JSON.parse(readFileSync(new URL('../fixtures/design/gothic-hill-castle.json', import.meta.url), 'utf8')))!;
+    const places = designPlaces(d);
+    const site = designSite(d);
+    const digs = d.digs.map(([x, y, z]) => ({ x, y, z }));
+    // the hill as the castle finds it: stone where it digs, ground under its lowest cell, air over it
+    const dug = new Set(digs.map(k3));
+    const low = Math.min(...[...places, ...site].map((b) => b.pos.y), ...digs.map((c) => c.y));
+    const now = (p: Cell): NowCell => {
+      const name = dug.has(k3(p)) ? 'stone' : p.y < low ? 'dirt' : 'air';
+      return { block: { name, boxes: name === 'air' ? [] : [[0, 0, 0, 1, 1, 1]] }, free: name === 'air', liquid: false, built: false };
+    };
+    const r = instantActions({ blocks: [...places, ...site], digs });
+    const all = actionsBox(r.actions)!;
+    expect([all.max.x - all.min.x + 1, all.max.y - all.min.y + 1, all.max.z - all.min.z + 1]).toEqual([70, 53, 78]);
+    const cut = cutParts(all);
+    const split = splitActions(r.actions, cut);
+    // the bot's ticks: a 10 ms timer's longest wait while the parts are planned as the bot plans them
+    let last = performance.now();
+    let worstGap = 0;
+    const timer = setInterval(() => {
+      const t = performance.now();
+      worstGap = Math.max(worstGap, t - last);
+      last = t;
+    }, 10);
+    const t0 = performance.now();
+    const plans: PartPlan[] = [];
+    try {
+      for (const part of split.parts) {
+        const t = targetsOf(r, now, schema, part);
+        expect(t.unloaded).toBeUndefined();
+        const q = await planPart(t, { budgetMs: 0 });
+        if (q) plans.push(q);
+      }
+    } finally {
+      clearInterval(timer);
+    }
+    const ms = performance.now() - t0;
+    const commands = plans.reduce((n, q) => n + q.commands, 0);
+    const cells = plans.reduce((n, q) => n + q.cells, 0);
+    const copies = plans.reduce((n, q) => n + q.copies, 0);
+    const saves = plans.filter((q) => q.commands).reduce((n, q) => n + partSaves(q.box).length, 0);
+    console.log(
+      `[b36] gothic castle: ${cut.length} parts (${cut[0]!.box.max.x - cut[0]!.box.min.x + 1} x ${cut[0]!.box.max.z - cut[0]!.box.min.z + 1} columns), ${cells} blocks to set, ${commands} commands (${copies} copies), ${saves} saves; planned in ${Math.round(ms)} ms; the longest wait of a 10 ms timer ${Math.round(worstGap)} ms`,
+    );
+    expect(cells).toBe(instantTargets({ blocks: [...places, ...site], digs }, now, schema).toSet);
+    expect(cells).toBe(27_165);
+    // every part's plan checked by its simulation (no part fell back to one command a cell)
+    for (const q of plans) if (q.cells) expect(q.strategy).not.toBe('naive');
+    expect(commands).toBeLessThan(cells / 4);
+    // (one grid of 289 380 cells held the bot 122 ms a step; a part's slices are short)
+    expect(worstGap).toBeLessThan(100);
+  }, 600_000);
 });

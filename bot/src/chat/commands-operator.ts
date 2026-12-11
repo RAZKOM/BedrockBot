@@ -23,15 +23,40 @@ import { entityFeet, isPlayerEntity } from '../skills/combat/hostiles.ts';
 import { buildProgressFile, loadProgress } from '../skills/build/progress.ts';
 import { asBlockInfo, siteCellOf } from '../skills/build/design/site.ts';
 import { blockSchema } from '../skills/build/formats/java.ts';
-import { gridBox, gridOf, instantInfo, instantTargets, planInstantAsync, wrongAfter, type BuildCells, type NowCell } from '../skills/operator/instant.ts';
+import {
+  actionsBox,
+  cutParts,
+  INSTANT_MAX,
+  instantActions,
+  partNeighbours,
+  partSaves,
+  partsInfo,
+  planPart,
+  splitActions,
+  stageOrder,
+  standsFor,
+  targetsOf,
+  wrongAfter,
+  type BuildCells,
+  type InstantPart,
+  type NowCell,
+  type PartPlan,
+  type ResolvedBuild,
+} from '../skills/operator/instant.ts';
+import type { NavGoal } from '../skills/nav/goals.ts';
+import type { GotoOptions, SkillResult } from '../skills/types.ts';
+import type { Vec3 } from '../world/types.ts';
 import type { BuildSpec } from '../skills/build/types.ts';
 import { playerOver, type Box } from '../skills/mine/quarry.ts';
 import {
   agoWords,
   boxWords,
   changedOf,
+  boundsOf,
   checkPlan,
   clonePlan,
+  commandWords,
+  inCommandReach,
   COMMAND_BLOCKS,
   deleteCommand,
   farCorners,
@@ -40,7 +65,6 @@ import {
   OperatorBook,
   operatorFile,
   OPERATOR_COMMANDS,
-  OPERATOR_MAX_BLOCKS,
   parseCloneArgs,
   parseFillArgs,
   parseStructureArgs,
@@ -50,7 +74,6 @@ import {
   reachCommand,
   reachOf,
   outOfReachWords,
-  splitBox,
   notLoadedWords,
   saveCommand,
   sendable,
@@ -62,6 +85,8 @@ import {
   undoPlan,
   unloadedIn,
   UNDO_KEEP,
+  UNDO_PREFIX,
+  undoInParts,
   type Answer,
   type Facts,
   type OperatorCommand,
@@ -72,7 +97,7 @@ import {
 } from '../skills/operator/operator.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
-import { done, failed, partial, type JobResult } from '../tasks/process/result.ts';
+import { done, failed, partial, reasonWords, type JobResult } from '../tasks/process/result.ts';
 import { plural } from './style.ts';
 
 /** What operator mode needs from the game: cheats on and the bot op'd. */
@@ -101,12 +126,15 @@ export class OperatorProcess extends BaseProcess {
   private at = 0;
   private of = 0;
   private readonly work: (gate: Gate) => Promise<JobResult>;
+  private readonly stoppedLine: (() => JobResult) | undefined;
 
-  constructor(name: OperatorCommand | 'build', label: string, work: (gate: Gate) => Promise<JobResult>) {
+  /** `stopped`: Track B36: the job's own result when it is stopped (an instant build says its parts). */
+  constructor(name: OperatorCommand | 'build', label: string, work: (gate: Gate) => Promise<JobResult>, stopped?: () => JobResult) {
     super();
     this.name = name;
     this.label = label;
     this.work = work;
+    this.stoppedLine = stopped;
     this.result = new Promise((r) => {
       this.resolve = r;
     });
@@ -153,10 +181,11 @@ export class OperatorProcess extends BaseProcess {
     this.wake?.(false);
     this.wake = undefined;
     this.resolve(
-      failed(`${this.name}: stopped after ${this.at} of ${this.of} commands`, {
-        got: this.at,
-        wanted: this.of,
-      }),
+      this.stoppedLine?.() ??
+        failed(`${this.name}: stopped after ${this.at} of ${this.of} commands`, {
+          got: this.at,
+          wanted: this.of,
+        }),
     );
   }
 
@@ -188,6 +217,8 @@ export interface OperatorControl {
    * at once with `yes`; `!build yes|no` answers the preview that waits.
    */
   build(ask: InstantAsk, sender: Sender, reply: Reply): void;
+  /** Track B36: `!build resume` of an instant build that did not finish; false when there is none (the builder's own resume). */
+  resume(sender: Sender, reply: Reply): boolean;
 }
 
 /** Track B33: the words of an instant build: the build's own (`design cabin`) and whether it runs at once; or an answer. */
@@ -201,12 +232,6 @@ export function instantAsk(args: readonly string[]): InstantAsk | undefined {
   if (w.length >= 2 && w.at(-1) === 'instant') return { args: args.slice(0, -1), yes: false };
   return undefined;
 }
-
-/**
- * Track B33: the most cells an instant build's box holds (the planner's grid, saved whole for !undo): the limit of one
- * operator change. The owner's 2 x 2 map art (65 792 blocks in a box 256 x 145 x 257 for its steps) is over it.
- */
-export const INSTANT_BOX_MAX = OPERATOR_MAX_BLOCKS;
 
 const controls = new WeakMap<object, OperatorControl>();
 
@@ -238,6 +263,10 @@ export interface OperatorOptions {
   readBackMs?: number;
   /** Tests (Track B33): an instant build's cells by its words (else the builder's, BuildController.instantCells). */
   instantCells?: (args: readonly string[]) => InstantCells | string;
+  /** Tests (Track B36): the walk to beside a part (else the bot's own, skills.goto). */
+  walk?: (goal: NavGoal, opts: GotoOptions) => Promise<SkillResult>;
+  /** Track B36: how long a part's cells may take to come in after a walk (15 s). */
+  loadWaitMs?: number;
 }
 
 /** Track B33: what an instant build sets (BuildController.instantCells): its words for the lines and its cells. */
@@ -510,7 +539,10 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const t0 = now();
     const notOp = await opCheck(cmd);
     if (notOp) return failed(notOp);
-    const far = await reachCheck(cmd, [...plan.changes, ...plan.reads]);
+    // (Track B36: the undo of an instant build in parts goes to each part, as the build did)
+    const walks = undoInParts(plan);
+    const whole = walks ? boundsOf(plan.changes) : undefined;
+    const far = walks ? undefined : await reachCheck(cmd, [...plan.changes, ...plan.reads]);
     if (far) return failed(far);
     const total = plan.saves.length + plan.steps.length;
     let sent = 0;
@@ -554,6 +586,10 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         why = 'stopped';
         break;
       }
+      if (whole) {
+        why = await walkNear(s.box, `part ${doneParts + 1}`, whole, plan.label, '!undo yes');
+        if (why) break;
+      }
       const pl = others().find((q) => playerOver(s.box, [q.feet]));
       if (pl) {
         why = `${pl.name} stepped into the box`;
@@ -579,7 +615,6 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const saved = plan.saves.length ? `; saving for !undo took ${(saveMs / 1000).toFixed(1)} s` : '';
     log.info(`operator: ${plan.label}: ${doneParts} of ${plural(plan.steps.length, 'part')}, ${plural(plan.saves.length, 'save')} in ${saveMs} ms, ${secs} s in all${why ? `; ${why}` : ''}`);
     const counts = { got: doneParts, wanted: plan.steps.length };
-    if (plan.build) return await buildEnd(plan, { doneParts, why, secs, saveMs, undoN, names }, counts);
     if (plan.kind === 'undo') {
       const e = plan.undo!;
       if (!why) {
@@ -601,8 +636,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
   };
 
   /** Start a job as the user process; its end line is said when it ends. */
-  const startJob = (name: OperatorCommand | 'build', label: string, work: (g: Gate) => Promise<JobResult>, reply: Reply): void => {
-    const p = new OperatorProcess(name, label, work);
+  const startJob = (name: OperatorCommand | 'build', label: string, work: (g: Gate) => Promise<JobResult>, reply: Reply, stopped?: () => JobResult): void => {
+    const p = new OperatorProcess(name, label, work, stopped);
     proc = processes.add(p);
     void p.outcome.then((r) => reply(r.why ?? `${name}: ${r.state}`, 'quiet'));
   };
@@ -624,7 +659,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     if (yes) {
       reply(l.summary);
       if (l.careful) reply(l.careful);
-      return startJob(cmd, plan.label, (g) => execute(plan, g), reply); // the run asks the reach itself
+      return runJob(plan, reply); // the run asks the reach itself
     }
     // the reach before a `yes` is offered (the run's own check: one /testforblock per far corner, about 44 ms each, none
     // for a box near the bot): the Realm 2026-12-01 offered `!fill yes` for a box the server then refused
@@ -636,7 +671,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     };
     const boxes = [...plan.changes, ...plan.reads];
     const self = facts().self;
-    if (!self || farCorners(boxes, self).length === 0) return show(); // within the reach every server has: at once, nothing asked
+    // (Track B36: a build in parts takes the bot within reach of each part as it goes)
+    if (!self || farCorners(boxes, self).length === 0 || (plan.build?.parts.length ?? 0) > 1 || undoInParts(plan)) return show(); // within the reach every server has: at once, nothing asked
     void reachCheck(cmd, boxes).then((far) => (far ? reply(far) : show()), show); // no answer: the run asks again
   };
 
@@ -654,7 +690,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const c = checkPlan(fresh.plan, facts(), false);
     if (c.refusal) return reply(c.refusal);
     reply(`${cmd}: running ${fresh.plan.label}`);
-    startJob(cmd, fresh.plan.label, (g) => execute(fresh.plan, g), reply);
+    runJob(fresh.plan, reply);
   };
 
   const structureSave = (a: SaveAsk, reply: Reply): void => {
@@ -732,7 +768,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     });
   }
 
-  // ---- Track B33: instant builds ------------------------------------------------------------------------------------
+  // ---- Track B33: instant builds; Track B36: in parts ----------------------------------------------------------------
 
   let planning: string | undefined;
   const nowCell = (p: { x: number; y: number; z: number }): NowCell | undefined => {
@@ -741,24 +777,85 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const c = siteCellOf(asBlockInfo(b));
     return c ? { block: b, free: c.free, liquid: !!c.liquid, built: c.built } : undefined;
   };
-  /** The build's grid and plan as an OpPlan (planned a slice at a time: the bot keeps its ticks), or why not. */
-  const planBuild = async (c: InstantCells): Promise<OpPlan | string> => {
-    const no = (why: string): string => `build: cannot run it: ${why}`;
-    const t = instantTargets(c.cells, nowCell, blockSchema());
-    if (t.unloaded) return no(notLoadedWords(t.unloaded, facts().self));
-    if (t.input.targets.length === 0) return no(`${c.what} sets no block`);
-    const g = gridOf(t.input, INSTANT_BOX_MAX);
-    if ('error' in g) {
-      if (g.error === 'unloaded' && g.at) return no(notLoadedWords(g.at, facts().self));
-      if (g.error === 'too_big') return no(`its box is more than one go takes (${INSTANT_BOX_MAX} blocks): ${c.again} places it by hand`);
-      return no(`${c.what} sets no block`);
+  /**
+   * Track B36: the bot within the server's reach of `box` and off it (a server that ticks farther than 4 chunks is asked
+   * first); when not, a walk to beside it: beside the whole of `whole` first (no wall it puts up shuts the bot in), else
+   * beside the box; `before` runs just before the walk. Why not, with what to do (`again` goes on after a !goto).
+   */
+  const walkNear = async (box: Box, label: string, whole: Box, job: string, again: string, before?: () => Promise<void>): Promise<string | undefined> => {
+    const corners = (from: { x: number; z: number }): boolean => [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => inCommandReach({ x, z }, from)));
+    const ok = (s: Vec3 | undefined): boolean => !!s && corners(s) && !playerOver(box, [s]);
+    const self = d.position();
+    if (ok(self)) return undefined;
+    if (self && !playerOver(box, [self])) {
+      let all = true;
+      for (const p of farCorners([box], self)) if (reachOf(await send(reachCommand(p))) !== true) all = false;
+      if (all) return undefined;
     }
-    const r = await planInstantAsync(g);
+    const walk = o.walk ?? (d.skills ? (goal: NavGoal, opts: GotoOptions) => d.skills!.goto(goal, opts) : undefined);
+    if (!walk || !self) return `${label} is out of my reach and I cannot walk there: !goto ${Math.floor((box.min.x + box.max.x) / 2)} ${Math.floor(self?.y ?? box.max.y)} ${Math.floor((box.min.z + box.max.z) / 2)}, then ${again}`;
+    await before?.();
+    const dist = (s: { x: number; z: number }): number => (s.x + 0.5 - self.x) ** 2 + (s.z + 0.5 - self.z) ** 2;
+    const outside = standsFor(whole, () => true).filter((s) => corners({ x: s.x + 0.5, z: s.z + 0.5 }));
+    const stands = [...outside.sort((a, c) => dist(a) - dist(c)), ...standsFor(box, inCommandReach).sort((a, c) => dist(a) - dist(c))].slice(0, 12);
+    if (!stands.length) return `${label} is too far from anywhere I may stand`;
+    log.info(`operator: ${job}: walking to within the server's reach of ${label} (${plural(stands.length, 'place')} beside it)`);
+    const res = await walk({ type: 'any', goals: stands.map((s) => ({ type: 'xz' as const, x: s.x, z: s.z })) }, { digWay: false, allowBreak: false, allowPlace: false, hurtFalls: false, timeoutTicks: 3600 });
+    if (ok(d.position())) return undefined;
+    const s = stands[0]!;
+    return `I could not get near ${label} (${res.ok ? 'the walk ended out of reach' : reasonWords(res.reason)}): !goto ${s.x} ${Math.floor(self.y)} ${s.z}, then ${again}`;
+  };
+  /** Track B36: a build's steps (no world in them), kept with its plan for the parts planned when the bot gets there. */
+  const resolvedOf = new WeakMap<OpPlan, ResolvedBuild>();
+  /** Track B36: the boxes a build changes: each part's that sets something (planned: its grid's box; not yet: its columns). */
+  const partBoxes = (parts: readonly InstantPart[]): Box[] => parts.flatMap((p) => (p.plan ? (p.plan.commands || p.holds ? [p.plan.box] : []) : p.actions.length ? [p.cut.box] : []));
+  /** Track B36: a part's targets planned (its own grid, in slices; a build in parts without the random runs after the first passes). */
+  const planOne = async (r: ResolvedBuild, p: InstantPart, many: boolean): Promise<PartPlan | Vec3> => {
+    const t = targetsOf(r, nowCell, blockSchema(), p.actions);
+    if (t.unloaded) return t.unloaded;
+    return (await planPart(t, many ? { budgetMs: 0 } : {})) ?? { box: p.cut.box, passes: [[], [], []], cells: 0, same: 0, replaced: new Map(), copies: 0, commands: 0, naive: 0, strategy: 'none', planMs: 0, left: t.left, kept: t.kept, check: [] };
+  };
+  /** The build's parts and their plans as an OpPlan (each part planned a slice at a time: the bot keeps its ticks), or why not. */
+  const planBuild = async (c: InstantCells, args: readonly string[], reply?: Reply): Promise<OpPlan | string> => {
+    const no = (why: string): string => `build: cannot run it: ${why}`;
+    const r = instantActions(c.cells);
+    const box = actionsBox(r.actions);
+    if (!box) return no(`${c.what} sets no block`);
+    const size = { x: box.max.x - box.min.x + 1, y: box.max.y - box.min.y + 1, z: box.max.z - box.min.z + 1 };
+    if (size.x > INSTANT_MAX.x || size.y > INSTANT_MAX.y || size.z > INSTANT_MAX.z)
+      return no(`its box is ${size.x} x ${size.y} x ${size.z}, more than an instant build takes (${INSTANT_MAX.x} x ${INSTANT_MAX.y} x ${INSTANT_MAX.z}): ${c.again} places it by hand`);
+    const cut = cutParts(box);
+    const split = splitActions(r.actions, cut);
+    const parts: InstantPart[] = cut.map((cc, i) => ({ cut: cc, actions: split.parts[i]!, holds: split.holds[i]! }));
+    const many = cut.length > 1;
+    if (many && reply) reply(`build: planning ${c.what} in ${plural(cut.length, 'part')}`, 'quiet');
+    let unloaded: Vec3 | undefined;
+    let empty = true;
+    for (const p of parts) {
+      if (!p.actions.length) continue;
+      const q = await planOne(r, p, many);
+      if ('passes' in q) {
+        p.plan = q;
+        empty &&= q.commands === 0 && q.check.length === 0 && q.left.length === 0 && q.kept === 0;
+      } else unloaded ??= q;
+    }
+    if (unloaded && parts.every((p) => !p.plan)) return no(notLoadedWords(unloaded, facts().self));
+    if (empty && !unloaded) return no(`${c.what} sets no block`);
     const perMinute = d.settings.get('buildInstantRate');
-    const { info, steps } = instantInfo(g, r, t, { what: c.what, again: c.again, instant: c.instant, perMinute });
-    const box = gridBox(g);
-    log.info(`operator: build ${c.what}: ${plural(r.cells, 'cell')} to set in ${box.max.x - box.min.x + 1} x ${box.max.y - box.min.y + 1} x ${box.max.z - box.min.z + 1}: ${plural(r.ops.length, 'command')} (${plural(r.clones, 'clone')}; naive ${r.naive}; ${r.strategy}: ${Object.entries(r.tried).map(([k, v]) => `${k} ${v}`).join(', ')}) planned in ${r.ms} ms`);
-    return { kind: 'build', command: 'build', label: `build ${c.what} instantly`, changes: [box], reads: [], steps, saves: splitBox(box, false), blocks: r.cells, build: info };
+    const info = partsInfo(parts, { what: c.what, again: c.again, instant: c.instant, perMinute, args }, box, r.refused);
+    const steps = parts.flatMap((p) => (p.plan ? [...p.plan.passes[0], ...p.plan.passes[1], ...p.plan.passes[2]] : []));
+    const saves = parts.flatMap((p) => (p.plan && (p.plan.commands || p.holds) ? partSaves(p.plan.box) : []));
+    log.info(
+      `operator: build ${c.what}: ${plural(info.cells, 'cell')} to set in ${size.x} x ${size.y} x ${size.z}, ${plural(parts.length, 'part')}${info.unplanned ? ` (${info.unplanned} not loaded: about ${info.estimate} commands)` : ''}: ${plural(info.commands, 'command')} (${plural(info.copies, 'clone')}; naive ${info.naive}; ${info.strategy}) planned in ${info.planMs} ms`,
+    );
+    const plan: OpPlan = { kind: 'build', command: 'build', label: `build ${c.what} instantly`, changes: partBoxes(parts), reads: [], steps, saves, blocks: info.cells, build: info };
+    resolvedOf.set(plan, r);
+    return plan;
+  };
+  const buildCells = (args: readonly string[]): InstantCells | string => {
+    const bc = o.instantCells ? undefined : buildControllerOf(d.task);
+    if (!bc && !o.instantCells) return 'cannot run it: the builder is not ready yet: try again in a moment';
+    return o.instantCells ? o.instantCells(args) : bc!.instantCells(args);
   };
   const buildAsk = (ask: InstantAsk, sender: Sender, reply: Reply): void => {
     if ('confirm' in ask) return confirm('build', ask.confirm, sender, reply);
@@ -766,12 +863,10 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const busy = busyLine('build');
     if (busy) return reply(busy);
     if (planning) return reply(`build: cannot run it now: I am planning ${planning}: ask again in a moment`);
-    const bc = o.instantCells ? undefined : buildControllerOf(d.task);
-    if (!bc && !o.instantCells) return reply('build: cannot run it: the builder is not ready yet: try again in a moment');
-    const c = o.instantCells ? o.instantCells(ask.args) : bc!.instantCells(ask.args);
+    const c = buildCells(ask.args);
     if (typeof c === 'string') return reply(`build: ${c}`);
     planning = c.what;
-    void planBuild(c).then(
+    void planBuild(c, ask.args, reply).then(
       (p) => {
         planning = undefined;
         if (typeof p === 'string') return reply(p);
@@ -784,34 +879,237 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     );
   };
 
-  /** An instant build's end line: what was sent, the time, the cells read back (the wrong ones named, with what fixes them). */
-  const buildEnd = async (plan: OpPlan, x: { doneParts: number; why: string | undefined; secs: string; saveMs: number; undoN: number | undefined; names: string[] }, counts: { got: number; wanted: number }): Promise<JobResult> => {
+  /** Track B36: `!build resume` of an instant build that did not finish: planned again from its words, its done parts set nothing. */
+  const resumeBuild = (sender: Sender, reply: Reply): boolean => {
+    const rec = book.instantResume();
+    if (!rec) return false;
+    const busy = busyLine('build');
+    if (busy) {
+      reply(busy);
+      return true;
+    }
+    if (planning) {
+      reply(`build: cannot run it now: I am planning ${planning}: ask again in a moment`);
+      return true;
+    }
+    const c = buildCells(rec.args);
+    if (typeof c === 'string') {
+      reply(`build: cannot resume ${rec.what}: ${c.replace(/^cannot run it: /, '')}`);
+      return true;
+    }
+    planning = c.what;
+    void planBuild(c, rec.args, reply).then(
+      (p) => {
+        planning = undefined;
+        if (typeof p === 'string') return reply(p.replace(/^build: cannot run it: /, `build: cannot resume ${rec.what}: `));
+        const ch = checkPlan(p, facts());
+        if (ch.refusal && !ch.refusal.includes('nothing to change')) return reply(ch.refusal);
+        if (ch.refusal) {
+          book.setInstantResume(undefined);
+          return reply(`build: ${rec.what} is done already: every cell as planned; !undo puts it back`);
+        }
+        reply(`build: resuming ${p.build!.what} instantly: ${plural(p.build!.cells, 'block')} left to set, ${commandWords(p)}`);
+        pending.delete(keyOf(sender, 'build'));
+        runJob(p, reply, rec.n);
+      },
+      (e: unknown) => {
+        planning = undefined;
+        reply(`build: cannot resume ${rec.what}: ${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
+    return true;
+  };
+
+  /**
+   * Track B36: an instant build's job: each part in the cut's order, the bot within the server's reach of it first (a
+   * walk to beside it when it is not), the part saved for `!undo` just before its commands (one undo entry for the whole
+   * build, its parts undone last first), its plain blocks; a part's hanging blocks and liquids once every part round it
+   * has its plain blocks; each part read back once it and the parts round it are done. A part not loaded when the build
+   * was shown is planned when the bot gets there.
+   */
+  const buildJob = (plan: OpPlan, resumeOf?: number): { run: (gate: Gate) => Promise<JobResult>; stopped: () => JobResult } => {
     const b = plan.build!;
     const head = `build: ${b.what}`;
-    if (x.why && x.doneParts === 0) {
-      if (x.undoN !== undefined) {
-        book.dropUndo(x.undoN);
-        deleteLater(x.names);
+    const parts = b.parts;
+    const many = parts.length > 1;
+    const r = resolvedOf.get(plan);
+    const nb = partNeighbours(parts.map((p) => p.cut));
+    const finished = new Set<number>();
+    const st = { cmds: 0, saves: 0, saveMs: 0 };
+    const total = (): number => parts.reduce((n, p) => n + (p.plan ? p.plan.commands : 0), 0) + b.estimate;
+    const counts = (): { got: number; wanted: number } => (many ? { got: finished.size, wanted: parts.length } : { got: st.cmds, wanted: total() });
+    const progress = (): string => (many ? `${finished.size} of ${plural(parts.length, 'part')} done (${st.cmds} of ${plural(total(), 'command')})` : `${st.cmds} of ${plural(total(), 'command')} sent`);
+    let undoN: number | undefined;
+    const run = async (gate: Gate): Promise<JobResult> => {
+      const t0 = now();
+      const notOp = await opCheck('build');
+      if (notOp) return failed(notOp);
+      if (!many) {
+        const far = await reachCheck('build', plan.changes);
+        if (far) return failed(far);
       }
-      return failed(`${head}: failed: ${x.why}; nothing was changed`, counts);
-    }
-    await new Promise((r) => setTimeout(r, o.readBackMs ?? READ_BACK_MS));
-    const wrong = wrongAfter(b.check, (p) => world.blockAt(p));
-    // (the first one named, the rest counted: the line stays within a chat line; the log names 12)
-    const where = wrong.length ? `${wrong[0]!.pos.x} ${wrong[0]!.pos.y} ${wrong[0]!.pos.z} ${wrong[0]!.want} holds ${wrong[0]!.have}${wrong.length > 1 ? `, +${wrong.length - 1} more` : ''}` : '';
-    log.info(`operator: ${plan.label}: read back ${plural(b.check.length, 'cell')}, ${wrong.length} not as planned${wrong.length ? `: ${wrong.slice(0, 12).map((w) => `${w.pos.x} ${w.pos.y} ${w.pos.z} ${w.want} holds ${w.have}`).join(', ')}` : ''}`);
-    if (x.why) return partial(`${head}: ${x.doneParts} of ${plural(plan.steps.length, 'command')} sent, then ${x.why}; !undo puts back what changed${wrong.length ? ` (${plural(wrong.length, 'cell')} not as planned)` : ''}`, counts);
-    const saved = plan.saves.length ? `; saving for !undo took ${(x.saveMs / 1000).toFixed(1)} s` : '';
-    const sent = `${plural(b.cells, 'block')} in ${plural(plan.steps.length, 'command')}, ${x.secs} s${saved}`;
-    if (!wrong.length) return done(`${head}: done: ${sent}; read back: every cell as planned; !undo puts it back`, counts);
-    // (a job's why is cut at 200 characters: what fixes it first, the cells last)
-    return partial(`${head}: built, but ${wrong.length} of ${plural(b.check.length, 'cell')} ${b.check.length === 1 ? 'is' : 'are'} not as planned: ${b.again} [instant] sets them again, !undo puts it all back (${where})`, counts);
+      const perMinute = b.perMinute;
+      // a resumed build's saves go into its own undo entry while it is the newest (then !undo takes the whole build back)
+      undoN = resumeOf !== undefined && book.lastUndo()?.n === resumeOf ? resumeOf : undefined;
+      const madeHere: string[] = [];
+      let g = Math.max(-1, ...(undoN !== undefined ? book.undoEntry(undoN)!.parts.map((p) => p.g ?? 0) : [])) + 1;
+      let sent = 0;
+      let why: string | undefined;
+      const wrong: { pos: Vec3; want: string; have: string }[] = [];
+      let checked = 0;
+      let unseen = 0;
+      const read = new Set<number>();
+      /** The parts done whose neighbours are done too (a bed's foot set from the next part): read back after one wait. */
+      const readBack = async (): Promise<void> => {
+        const ready = [...finished].filter((i) => !read.has(i) && nb[i]!.every((j) => finished.has(j)));
+        if (!ready.length) return;
+        await new Promise((res) => setTimeout(res, o.readBackMs ?? READ_BACK_MS));
+        for (const i of ready) {
+          read.add(i);
+          const check = parts[i]!.plan?.check ?? [];
+          checked += check.length;
+          for (const c of check) if (!world.blockAt(c.pos)) unseen++;
+          wrong.push(...wrongAfter(check, (p) => world.blockAt(p)));
+        }
+      };
+      /** The bot within the server's reach of `box` and off it; a walk to beside it when not (after reading back what is done here). */
+      const near = (box: Box, label: string): Promise<string | undefined> => walkNear(box, label, b.box, plan.label, '!build resume', readBack);
+      /** A part's plan (one not loaded when the build was shown: the bot goes near it, then reads it). */
+      const planned = async (i: number): Promise<PartPlan | string> => {
+        const p = parts[i]!;
+        if (p.plan) return p.plan;
+        if (!r) return `part ${i + 1} was not planned`;
+        const label = `part ${i + 1} (${p.cut.box.min.x} ${p.cut.box.min.z} to ${p.cut.box.max.x} ${p.cut.box.max.z})`;
+        const far = await near(p.cut.box, label);
+        if (far) return far;
+        for (let waited = 0; ; waited += 500) {
+          const q = await planOne(r, p, many);
+          if ('passes' in q) {
+            p.plan = q;
+            log.info(`operator: ${plan.label}: ${label} planned: ${plural(q.commands, 'command')} in ${q.planMs} ms`);
+            return q;
+          }
+          if (waited >= (o.loadWaitMs ?? 15_000)) return `${label} is not loaded (${q.x} ${q.y} ${q.z})`;
+          await new Promise((res) => setTimeout(res, 500));
+        }
+      };
+      /** The part saved for !undo (into the build's entry). */
+      const save = async (q: PartPlan): Promise<string | undefined> => {
+        const boxes = partSaves(q.box);
+        const first = undoN === undefined;
+        undoN ??= book.takeNumber();
+        const at0 = book.undoEntry(undoN)?.parts.length ?? 0;
+        const one = first && !many && boxes.length === 1;
+        const names = boxes.map((_, k) => (one ? `${UNDO_PREFIX}${undoN}` : `${UNDO_PREFIX}${undoN}_${at0 + k + 1}`));
+        const ts = now();
+        for (const [k, box] of boxes.entries()) {
+          if (!(await gate.go())) {
+            await deleteStructures(names.slice(0, k));
+            return 'stopped';
+          }
+          const res = await send(saveCommand(names[k]!, box), perMinute);
+          gate.step(++sent, total() + st.saves + boxes.length);
+          if (!res.ok) {
+            await deleteStructures(names.slice(0, k));
+            return `what is there could not be saved for !undo (${serverWords(res)})`;
+          }
+        }
+        st.saveMs += now() - ts;
+        st.saves += boxes.length;
+        madeHere.push(...names);
+        const undoParts = boxes.map((box, k) => ({ name: names[k]!, min: box.min, max: box.max, ...(many || resumeOf !== undefined ? { g } : {}) }));
+        g++;
+        if (first) deleteLater(book.addUndo({ n: undoN, label: plan.label, at: now(), parts: undoParts }).flatMap((e) => e.parts.map((p) => p.name)));
+        else book.extendUndo(undoN, undoParts);
+        book.setInstantResume({ args: [...b.args], what: b.what, n: undoN, at: t0 });
+        return undefined;
+      };
+      /** One pass of a part's commands. */
+      const pass = async (i: number, q: PartPlan, k: 0 | 1 | 2): Promise<string | undefined> => {
+        for (const s of q.passes[k]) {
+          if (!(await gate.go())) return 'stopped';
+          const pl = facts().players.find((x) => playerOver(s.box, [x.feet]));
+          if (pl) return `${pl.name} stepped into the box`;
+          const res = await send(s.cmd, perMinute);
+          gate.step(++sent, total() + st.saves);
+          // (a command that found its cells as planned already changed nothing: no refusal)
+          if (!res.ok && !unchanged(res)) return `the server refused command ${st.cmds + 1} (${s.cmd.split(' ')[0]})${many ? ` of part ${i + 1}` : ''}: ${serverWords(res)}`;
+          st.cmds++;
+        }
+        return undefined;
+      };
+      for (const [i, k] of stageOrder(parts.map((p) => p.cut))) {
+        const p = parts[i]!;
+        if (k === 0 && p.actions.length) {
+          const q = await planned(i);
+          if (typeof q === 'string') {
+            why = q;
+            break;
+          }
+          if (q.commands === 0 && !p.holds) continue;
+          why = many ? await near(q.box, `part ${i + 1}`) : undefined;
+          if (why) break;
+          if (!(await gate.go())) {
+            why = 'stopped';
+            break;
+          }
+          why = await save(q);
+          if (why) break;
+          why = await pass(i, q, 0);
+          if (why) break;
+        } else if (k > 0) {
+          const q = p.plan;
+          if (q?.passes[k].length) {
+            why = many ? await near(q.box, `part ${i + 1}`) : undefined;
+            if (why) break;
+            why = await pass(i, q, k);
+            if (why) break;
+          }
+          if (k === 2) finished.add(i);
+        }
+      }
+      await readBack();
+      const secs = ((now() - t0) / 1000).toFixed(1);
+      log.info(`operator: ${plan.label}: ${progress()}, ${plural(st.saves, 'save')} in ${Math.round(st.saveMs)} ms, ${secs} s in all; read back ${plural(checked, 'cell')}, ${wrong.length} not as planned${unseen ? `, ${unseen} not seen` : ''}${wrong.length ? `: ${wrong.slice(0, 12).map((w) => `${w.pos.x} ${w.pos.y} ${w.pos.z} ${w.want} holds ${w.have}`).join(', ')}` : ''}${why ? `; ${why}` : ''}`);
+      if (why && st.cmds === 0) {
+        // nothing changed: this run's saves are no undo
+        if (undoN !== undefined && madeHere.length) {
+          // (a resumed build's entry keeps the saves of the runs before; a new one's goes, and nothing is left to resume)
+          if (!book.dropUndoParts(undoN, madeHere)) {
+            book.dropUndo(undoN);
+            book.setInstantResume(undefined);
+          }
+          deleteLater(madeHere);
+        }
+        return failed(`${head}: failed: ${why}; nothing was changed`, counts());
+      }
+      const wrongWords = wrong.length ? `${wrong[0]!.pos.x} ${wrong[0]!.pos.y} ${wrong[0]!.pos.z} ${wrong[0]!.want} holds ${wrong[0]!.have}${wrong.length > 1 ? `, +${wrong.length - 1} more` : ''}` : '';
+      // (a job's why is cut at 200 characters: what to do before the cause)
+      if (why) return partial(`${head}: ${progress()}: !build resume goes on, !undo puts back what changed; ${why}${wrong.length ? ` (${plural(wrong.length, 'cell')} not as planned)` : ''}`, counts());
+      book.setInstantResume(undefined);
+      const savedWords = st.saves ? `; saving for !undo took ${(st.saveMs / 1000).toFixed(1)} s` : '';
+      const sentWords = `${plural(b.cells, 'block')} in ${plural(st.cmds, 'command')}${many ? ` over ${plural(parts.length, 'part')}` : ''}, ${secs} s${savedWords}`;
+      const notSeen = unseen ? ` (${plural(unseen, 'cell')} out of my sight not read)` : '';
+      if (!wrong.length) return done(`${head}: done: ${sentWords}; read back: every cell as planned${notSeen}; !undo puts it back`, counts());
+      // (a job's why is cut at 200 characters: what fixes it first, the cells last)
+      return partial(`${head}: built, but ${wrong.length} of ${plural(checked, 'cell')} ${checked === 1 ? 'is' : 'are'} not as planned: ${b.again} [instant] sets them again, !undo puts it all back (${wrongWords})`, counts());
+    };
+    const stopped = (): JobResult => failed(`${head}: stopped: ${progress()}; ${st.cmds || st.saves ? '!build resume goes on, !undo puts back what changed' : 'nothing was changed'}`, counts());
+    return { run, stopped };
+  };
+
+  /** Run a plan as the user process (an instant build as its job of parts). */
+  const runJob = (plan: OpPlan, reply: Reply, resumeOf?: number): void => {
+    if (!plan.build) return startJob(plan.command, plan.label, (g) => execute(plan, g), reply);
+    const job = buildJob(plan, resumeOf);
+    startJob('build', plan.label, (g) => job.run(g), reply, job.stopped);
   };
 
   const control: OperatorControl = {
     book,
     running: live,
     build: buildAsk,
+    resume: resumeBuild,
     preview: (text) => {
       const [w = '', ...args] = text.trim().replace(/^!/, '').split(/\s+/).filter(Boolean);
       const name = w.toLowerCase() as OperatorCommand;

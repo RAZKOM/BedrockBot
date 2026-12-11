@@ -127,7 +127,9 @@ else only in memory (a bot started without a config folder). JSON `{v: 1, next, 
 written atomically (a temporary file, then a rename). `undo` holds the newest `UNDO_KEEP` (10) entries, each with its
 label, time and parts (name and box); `structures` the names `!structure save` made, with their sizes. The `bbundo_`
 prefix is reserved: `!structure save` refuses it. A lost book (memory only, or the file deleted) starts again at 1:
-the saves it knew stay in the world, and new saves reuse their names.
+the saves it knew stay in the world, and new saves reuse their names. An instant build in parts (Track B36) adds its
+parts' saves to its one entry as it goes, each with its stage `g`, and keeps `instant` (what `!build resume` goes on
+with) until it is done.
 
 ## Instant builds
 
@@ -166,9 +168,7 @@ is air until then and is read back after, `also`), a command that changes nothin
 leaves, or one the box holds that no target names and that is not air: the ground under the build stays). Classes:
 plain (0), blocks that fall (1: sand, gravel, concrete powder, anvils), blocks that hang on another (2: whatever the
 builder's placement needs a real support, soil or one face for, plus doors, beds, carpets, plants and the like) and
-liquids (3). A grid over `INSTANT_BOX_MAX` (the limit of one operator change, 262 144 cells: the box is saved whole for `!undo`) is
-refused before it is planned (the survival build places it): a staircased 2 x 2 map art's 65 792 blocks stand in a box
-256 x 145 x 257.
+liquids (3). A build larger than one part has a grid per part ("Parts of a build" below).
 
 **The plan** (`planInstant`, `planInstantAsync` in slices of 8 ms so the bot keeps its ticks). For each class in turn
 (each from the state the classes before left): a backward peel. The last command is chosen first: a box of one kind
@@ -178,7 +178,8 @@ as it stays valid, then its faces that gain nothing are trimmed. Its cells are s
 settled. In class 0, targets of a later class count as overpaintable too (a wall of planks may cover the door's cell:
 the door is set after). A `/clone` is a box whose every cell equals the target one offset away (`cloneOffsets`: offsets
 of the build's rarer kinds' repeats, at least 8 cells alike), whose source is settled before it, and whose source and
-destination do not meet. The plan is then pruned (a command whose cells all end overwritten goes), single cells become
+destination do not meet, and that sets no container (`keepsContents`: on BDS a `/clone` over a row of chests left
+those cells as they were, three of the gothic castle's in Track B36; a `/fill` or `/setblock` sets them). The plan is then pruned (a command whose cells all end overwritten goes), single cells become
 `/setblock`, a box whose inside is all a later air box becomes one `hollow` fill. Strategies: the largest box each step,
 air first then the rarest kinds, the rarest kinds first, and one box set per kind with no overpainting; then random
 restarts of the first three (a near-best pick at random, clones on and off) while `PLAN_BUDGET_MS` (1.5 s) lasts. No
@@ -195,7 +196,56 @@ planned`, or `built, but N of M cells are not as planned: <the build> [instant] 
 **The rate.** The commands go through the runner's window (`run(cmd, { pace: true, perMinute })`), whose `perMinute` is
 the setting `buildInstantRate` (60) for these only: a minute's worth goes one after the other (150 ms apart, each
 waiting for its answer), the rest waits for room. The preview's time is `commandSeconds` (0.2 s a command, a minute for
-each full window).
+each full window). Past `buildInstantRate` 60 the preview says what the most it takes (240) would make it:
+`about 1 h 37 min at 60 a minute (!set buildInstantRate 240: about 24 min)` (`rateWords`, when it saves over 30 s).
+
+### Parts of a build
+
+Track B36, decision [0157](../decisions/0157-operator-mode.md) addendum "instant builds in parts". One grid does not
+scale: the gothic hill castle (70 x 53 x 78, 289 380 cells) as one grid held the bot 122 ms a planning step and over
+380 MB, and its box was over one change's limit (262 144). So a build whose box holds more than `ONE_PART_CELLS`
+(65 536) cells or is more than `ONE_PART_SIDE` (64) across goes in parts; anything smaller is one part, planned and
+sent exactly as before.
+
+**The cut** (`cutParts`): tiles of whole columns (every height of the build), `partSide(height)` a side: the most whose
+columns hold at most `PART_CELLS` (20 000, the size at which the planner looks for every kind's box again after each
+step), at least 8 and at most 32 (from beside a tile of 32 the bot reaches its far side), in even runs, row by row with
+every other row turned back so each part is next to the one before. Whole columns keep what falls and what hangs under
+a ceiling in its own part. The build's steps (`instantActions`: digs, blocks, a bed by its head, a door's upper half
+with its lower; no world in them) are split by column (`splitActions`); a part holding a cell set by another part's
+command (a bed's foot across the cut) is marked `holds` and saved for `!undo` too. Each part's targets are read from
+the world only for its own steps (`targetsOf(..., only)`), so a part not loaded is planned when the bot gets there.
+The largest build is `INSTANT_MAX`, 512 x 384 x 512 (the world's whole height): a part's grid, plan and save stay the
+same size whatever the box; what grows is the job's time, its walks and the saves the world keeps for `!undo`. A larger
+box is refused before anything is read, with the survival build named.
+
+**The order** (`stageOrder`): the parts in the cut's order, each part's plain and falling blocks (pass 0) as it comes;
+its hanging blocks (pass 1) and liquids (pass 2) once every part touching it (a side or a corner) has had its pass 0,
+so a torch on a wall of the next part or a bed whose head is next door is set after what holds it.
+
+**The plan.** At the preview every loaded part is planned (`planPart`, in slices: each part's strategies' first passes,
+no random runs in a build in parts), and the preview says the parts (`in 20 parts of whole columns`), the commands
+(with `about N more for K parts I plan when I get there` for the parts not loaded) and the time at the rate. On the
+castle fixture the parts took 14.6 to 29.6 s together on the Mac (as loaded) and a 10 ms timer's longest wait was 28 to
+47 ms (`operator-instant.test.ts`); on the PC, at the preview, 12.3 s.
+
+**The job** (`buildJob`, one user process): for each stage, the bot within the server's reach of the part and off it
+(`walkNear`: its four corners within the command reach of the bot, else the server asked for the far corners, else a
+walk to beside it: to a place beside the whole build first so no wall it puts up shuts the bot in, else beside the
+part; `goto` with no digging, no breaking, no placing and no hurting fall); a part not planned yet is planned there
+(its chunks waited for up to 15 s); the part saved for `!undo` (`partSaves`: y slabs of at most 32 768 cells) into the
+build's one undo entry, just before its first command; then its commands, each checked for a player in its box. The
+parts are read back once they and every part round them are finished, and before each walk (the cells there drop out
+of the bot's sight after it). Every undo part carries its stage `g`: `!undo` loads them last part first, and the undo
+of a build in parts walks to each part as the build did (no box limit, no reach asked first, `undoInParts`).
+
+**Stop and resume.** A stop, a refusal or a walk that fails ends the job with the parts done and the next step first
+(`build: design castle: 7 of 20 parts done (2031 of 5816 commands): !build resume goes on, !undo puts back what
+changed; ...`; a job's why is cut at 200 characters). The book keeps the build's words and its undo entry
+(`instant`: `args`, `what`, `n`, `at`) until the build is done or its entry is dropped. `!build resume` (the owner's)
+plans the build again from its words when that record is newer than the survival builder's own progress: the parts
+done plan to nothing, and while the build's undo entry is the newest the new saves go into it (`extendUndo`), so one
+`!undo` takes the whole build back; a run that changed nothing takes its own saves out again (`dropUndoParts`).
 
 ### Measured
 
@@ -240,6 +290,7 @@ On bds-build (BDS 1.26.65, flat, peaceful, the bot op'd), `bot/test/e2e/build-in
 | DG3 bridge, 24 long, 7 copies | 126 | 19 with 3 `/clone` (per-kind 40) | 7.8 s | 126 of 126 | 450 blocks back in 0.1 s, as before |
 | a real `!design` castle ("a big beautiful castle", replayed: 25 x 11 x 25, 134 dug), at `buildInstantRate` 240 | 1 695 | 183 with 13 `/clone` (per-kind 303) | 28.3 s (the survival builder's estimate: about 30 min) | 1 696 of 1 696 | 8 250 blocks back in 40.7 s, as before |
 | the drawn castle (44 x 19 x 44), at 240 | 3 617 | 192 with 26 `/clone` (per-kind 301) | 29.7 s (the survival estimate: about 60 min) | 3 618 of 3 618 | 36 784 blocks back in 29.3 s, as before |
+| Track B36: the gothic hill castle (DG5, 70 x 53 x 78 with its site work), on a hill of stone made for it (2 409 cells dug), from 90 blocks west, at 240 | 27 161 | 5 843 in 20 parts with 648 `/clone`, 16 saves; planned at the preview in 12.3 s | 1 863.7 s (31 min; 188 commands a minute: the answers, not the window, set the pace at 240; the preview said about 24 min, at 60 about 1 h 37 min); one walk to beside the build, every part loaded at the preview | 27 286 of 27 286 (the server); the bot read back 27 288 | 114 346 blocks back in 30.2 s, as before |
 
 An `!undo` right after a build at 240 a minute waits for room at the operator commands' 60: the runner waits until
 enough of the build's commands have left the minute (before Track B33 it waited for the oldest one only, 100 times,
@@ -266,8 +317,17 @@ answer), every answer within 113 ms, all set, the connection spawned throughout.
 - `bot/test/unit/chat/operator-commands.test.ts` "Track B33": the words, the roles and the queue's rule; the preview
   with nothing sent, `yes`, the save, the end line read back as planned, `!undo`; a cell the server did not set named
   in the end line; refusals before anything is sent.
+- `operator-instant.test.ts` "Track B36": the cut (whole columns, every column once, each part next to the one
+  before, the saves within the limits), the stages (a part's hanging blocks and liquids after every part round it), a
+  part's targets the whole build's and a bed's foot across the cut holding its part, the stands beside a part, and the
+  gothic hill castle fixture planned offline in parts (its parts, commands, time and the longest wait of a timer).
+- `operator-commands.test.ts` "Track B36": a wall 181 long in 6 parts: the preview's parts and time, one save per part
+  before its commands, one undo entry undone last part first; a refusal half way, the line with the parts done,
+  `!build resume` into the same entry, `!undo` of all of it; the bot walking to parts out of the server's reach (and
+  back for the undo); a box over `INSTANT_MAX` refused.
 - `bot/test/e2e/build-instant.test.ts` (`BUILD_INSTANT=1`, bds-build): the probe above, the rate, the large house, the
-  recorded design with site work, a DG3 bridge with copies, each read back and undone; the builder in creative.
+  recorded design with site work, a DG3 bridge with copies, each read back and undone; the builder in creative; the
+  gothic hill castle in parts from beside it (`gothic`).
 - `roles.test.ts`, `panel-shell.test.ts`, `panel-server.test.ts`, `ux.test.ts`: the owner's rows, the page's preview,
   the route's roles, the help tiers.
 - `bot/test/e2e/operator.test.ts` on a core-style server (`BDS_E2E=1`, the core harness's `CORE_BDS_*`): fill (into

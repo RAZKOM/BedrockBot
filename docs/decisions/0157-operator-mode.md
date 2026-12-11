@@ -165,6 +165,51 @@ through; entities (item frames, armour stands, paintings) are not part of a buil
 design's site is not drawn by `!design` at its defaults (cut at 64 000 tokens and 600 s: [../dev/design.md](../dev/design.md)
 "How large a design gets").
 
+## Addendum: instant builds in parts
+
+Track B36, 2026-12-10.
+
+The owner's `!build design gothic_hill_castle instant` (DG5's castle on a hill: 70 x 53 x 78 with its site work,
+27 165 blocks) was refused: its box was over one change's 262 144 cells. As one grid it was also too heavy for the
+bot: 122 ms a planning step and over 380 MB. A build larger than one part now goes in parts, in one job.
+
+1. **Parts of whole columns.** A box of more than 65 536 cells or more than 64 across is cut into tiles of whole
+   columns, as large as hold 20 000 cells (8 to 32 a side), row by row with every other row turned back. Whole columns
+   keep what falls and what hangs under a ceiling in its part. Each part is its own grid, plan and save, so the
+   memory, a planning slice and a save do not grow with the box. The limit is now 512 x 384 x 512 (the world's height);
+   past it the survival build is named. Cutting by height too was the alternative: sand and a ceiling's lanterns would
+   then lean on a part not built yet.
+2. **Stages across parts.** Each part's plain and falling blocks go as the bot comes to it. Its hanging blocks and
+   liquids wait until every part touching it has its plain blocks, so a torch on the next part's wall or a bed across
+   the cut has its holder. A part holding a cell that another part's command sets (a bed's foot) is saved too.
+3. **One undo, saved as it goes.** Each part is saved just before its first command, into the build's one undo entry,
+   with its stage. `!undo` puts the parts back last first, walking to each as the build did. The undo of a build in
+   parts has no box limit and asks no reach first. Saving the whole box before the first command was the alternative:
+   it took a walk round the whole build before anything changed, and saved parts that are never built.
+4. **The bot goes to the parts.** A part out of the server's reach (its corners past the command reach and the server
+   not taking the far ones) is reached by a walk to beside the whole build, else beside the part. The walk never digs,
+   breaks, places or takes a hurting fall. A part the bot did not have when the build was shown is planned when it
+   gets there; the preview guesses its commands from the others.
+5. **Stop and resume.** A stop, a refusal or a walk that fails ends the job with the parts done and `!build resume`
+   first. The book keeps the build's words until it is done. `!build resume` plans the build again (the parts done
+   plan to nothing) and adds to the same undo entry while it is the newest. The owner's `!build resume` goes to the
+   instant build when it stopped after the survival builder's own build did.
+6. **The preview says the faster rate.** At the default 60 a minute the castle is about 1 h 37 min, so the preview adds
+   what 240 would make it (`!set buildInstantRate 240: about 24 min`). The default is unchanged: a Realm's rate is not
+   measured.
+
+7. **No container by a clone.** On BDS a `/clone` over a row of chests left those cells as they were (3 of the
+   castle's 27 288 cells, the bot's read-back and the server's agreeing); a container is now set by `/fill` or
+   `/setblock` only (5 more commands on the castle).
+
+Measured: the castle fixture planned offline (the Mac, `operator-instant.test.ts`): 20 parts of 18 x 16 columns,
+27 165 blocks in 5 821 commands (320 copies), 16 saves, 14.6 to 29.6 s of planning, a 10 ms timer's longest wait 28 to
+47 ms. On bds-build (`build-instant.test.ts` gothic: the castle on a hill of stone made for it, the bot 90 blocks west,
+at 240 a minute): 27 161 blocks in 5 843 commands over 20 parts (648 copies), planned at the preview in 12.3 s, built
+in 31 min (188 commands a minute: the answers set the pace; the preview said about 24 min, and 1 h 37 min at 60), one
+walk, read back by the server 27 286 of 27 286 cells, `!undo` put the 114 346 blocks of its 16 saves back in 30.2 s,
+the area as before ([../dev/operator.md](../dev/operator.md) "Parts of a build" and "Measured").
+
 ## Open points
 
 - No Realm run and no real-player run; the timings are a local server's.

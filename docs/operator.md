@@ -116,7 +116,22 @@ by hand).
 How fast: the bot sends `buildInstantRate` commands a minute at most (60 by default, up to 240): a build of fewer
 commands goes in one burst, about 0.15 s a command. A castle `!design` drew (1 695 blocks) took 183 commands: half a
 minute at 240 a minute, about 3 minutes at 60. A test server took 240 a minute with every answer under a tenth of
-a second; a Realm has not been measured, so the default stays 60.
+a second; a Realm has not been measured, so the default stays 60. The preview says what 240 would make it:
+`about 1 h 37 min at 60 a minute (!set buildInstantRate 240: about 24 min)`.
+
+A large build goes in parts: a build more than 64 across (or of more than 65 536 cells in its box) is cut into tiles of
+whole columns, up to 512 x 384 x 512 in all. The preview says how many (`in 20 parts of whole columns`). The bot
+builds them one after the other: when a part is out of the server's reach it walks to beside the build (it never digs
+or breaks its way there), and a part it could not see when you asked is planned when it gets there. Each part is saved
+just before it is changed, all into one `!undo`, which takes the whole build back, the last part first (walking to each
+part again). If the build stops half way (`!stop`, a player in a part, a refusal), the parts done stay and the end line
+says how many; `!build resume` goes on from there.
+
+```
+build: design gothic_hill_castle: 7 of 20 parts done (2031 of 5816 commands): !build resume goes on, !undo puts back what changed; Alex stepped into the box
+!build resume
+build: resuming design gothic_hill_castle instantly: 18200 blocks left to set, 3790 commands after 13 saves for !undo, about 1 h 4 min at 60 a minute (!set buildInstantRate 240: about 16 min)
+```
 
 ## When it fails
 
@@ -136,7 +151,8 @@ a second; a Realm has not been measured, so the default stays 60.
 | `fill: failed: <the server's words>` | The server refused it; its own words say why. |
 | `!fill: only the bot's owner may change the world with the game's commands (...)` | Ask the owner. |
 | `build: design castle: built, but 3 of 1696 cells are not as planned: !build design castle [instant] sets them again, !undo puts it all back (12 64 30 torch holds air)` | Something changed those cells (a torch that had nothing to hang on, sand that fell, a mob): the same command with `instant` sets them again, without it the bot places them by hand. |
-| `build: cannot run it: its box is more than one go takes (262144 blocks): !build file art 0 -60 0 places it by hand` | The build's box is too large to save for `!undo` in one go (a staircased map art): build it by hand. |
+| `build: cannot run it: its box is 600 x 40 x 300, more than an instant build takes (512 x 384 x 512): !build file art 0 -60 0 places it by hand` | Build it by hand, or in pieces. |
+| `build: design castle: I could not get near part 9 (...): !goto 410 64 -80, then !build resume` | The bot could not walk to beside that part: bring it there, then resume. |
 
 ## How it works
 
