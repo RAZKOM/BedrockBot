@@ -72,9 +72,11 @@ export const PANEL_BUDGETS = {
    * swap's styles and the phone's folded columns), with that row, took it to 206 319: raised to 206 500. Decision 0171's
    * `buildRise` row (Track B35), with both, took it to 206 995: raised to 207 500. Track DG7's call card (its title,
    * words, facts and Cancel), the Turn row and the change box's state line on the Designs screen took it to 207 970:
-   * raised to 208 500.
+   * raised to 208 500. Track PH1's Designs tab on the phone's tab bar (its button and icon, a sixth column), the page's
+   * version on the body (`data-ui`) and the role the head script leaves to the server took it, with DG7's, to
+   * 208 272: raised to 209 000.
    */
-  html: 208_500,
+  html: 209_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -118,9 +120,13 @@ export const PANEL_BUDGETS = {
    * addendum 5's packed views (unpackView and the six-sides test in scene.ts, the alphabet in shared.ts) took it to
    * 349 648 (40 modules, 116 717 gzip; scene.ts 12 611): raised to 350 000. Track DG7's call card and the change
    * box's sent state (client/designrun.ts, 4 510, a module of its own), the Turn row in client/designs.ts (17 574) and
-   * page.run in client/commands.ts (7 168) took it to 355 722 (41 modules, 118 997 gzip): raised to 356 500.
+   * page.run in client/commands.ts (7 168) took it to 355 722 (41 modules, 118 997 gzip): raised to 356 500. Track PH1
+   * (the phone's Designs tab and the root that is no tab button in views.ts, the `new=` topics in transport.ts, the
+   * reload of a page of another version in main.ts, the GET while a stream brings no list and the files that cannot be
+   * opened in designs.ts; 352 822 on its own, 40 modules, 117 805 gzip) took it, with DG7's, to 359 011 (41 modules, 120 094 gzip): raised to
+   * 359 500.
    */
-  modules: 356_500,
+  modules: 359_500,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it

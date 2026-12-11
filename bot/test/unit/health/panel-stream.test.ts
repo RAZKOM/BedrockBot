@@ -132,6 +132,38 @@ describe('stream hub', () => {
     expect(hub.stats().resumed).toBe(2);
   });
 
+  it('Track PH1: a resumed stream that adds a topic another page already read gets its snapshot (new=), not the ring before it', async () => {
+    const hub = new StreamHub({ boot: 'b5', ui: 'v7' });
+    let rows = ['castle'];
+    const t = hub.topic('designs', { kind: 'state', read: () => ({ rows }) });
+    hub.topic('state', { kind: 'state', read: () => ({ up: 1 }) });
+    const base = await serve(hub);
+    // a desktop reads the designs topic: the hub keeps its value
+    const desk = await sse(`${base}/api/stream?topics=state,designs`);
+    expect(data<{ snap: Json }>(await desk.next('designs')).snap).toEqual({ rows: ['castle'] });
+    // a phone streams the state alone, then opens Designs: the page reopens its stream with the topic, resuming
+    const phone = await sse(`${base}/api/stream?topics=state`);
+    const at = await phone.next('state');
+    phone.close();
+    rows = ['castle', 'pagoda'];
+    t.refresh(); // a delta in the ring after the phone's id: on a value the phone never had
+    // without `new=` (the old page): resumed, the state's snapshot skipped and the designs' only a delta
+    const old = await sse(`${base}/api/stream?topics=state,designs&last=${at.id}`);
+    expect(data<StreamHello>(await old.next(HELLO_EVENT)).resumed).toBe(true);
+    expect(Object.keys(data<Record<string, unknown>>(await old.next('designs')))).toEqual(['d']);
+    // with `new=designs`: still resumed for the state, the designs as a snapshot of the value now, no delta before it
+    const s = await sse(`${base}/api/stream?topics=state,designs&last=${at.id}&new=designs`);
+    const hi = data<StreamHello>(await s.next(HELLO_EVENT));
+    expect(hi.resumed).toBe(true);
+    const first = await s.next('designs');
+    expect(data<{ snap: Json }>(first).snap).toEqual({ rows: ['castle', 'pagoda'] });
+    expect(hi.ui).toBe('v7'); // the hello also says the page's version (a page of another reloads itself)
+    expect(s.messages.filter((m) => m.event === 'state')).toEqual([]); // the state resumed: nothing missed
+    // a topic in `new=` that the stream does not carry is ignored
+    const x = await sse(`${base}/api/stream?topics=state&last=${at.id}&new=designs,nope`);
+    expect(data<StreamHello>(await x.next(HELLO_EVENT)).topics).toEqual(['state']);
+  });
+
   it('a message to one person reaches that person\'s streams and the owners\' only, live and in a replay; a fresh stream gets its own snapshot', async () => {
     // who a stream is for: the test names it in a header (the panel reads the signed-in device)
     const hub = new StreamHub({ boot: 'b4', audience: (req: IncomingMessage) => {

@@ -4,7 +4,7 @@
 // (390 wide: the map shows only on its tab) unless `desktop` (decision 0156: the map always shows).
 import { start, type Started } from '../../../src/health/panel/client/main.ts';
 import type { Env, NotifyLike } from '../../../src/health/panel/client/dom.ts';
-import { DEVICES_PATH, ME_PATH } from '../../../src/health/panel/shared.ts';
+import { DEVICES_PATH, DOCKS, ME_PATH, VIEW_KEY } from '../../../src/health/panel/shared.ts';
 
 export class FakeClassList {
   readonly set = new Set<string>();
@@ -332,6 +332,8 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     marked.push(e);
   }
   const having = (k: string): FakeEl[] => marked.filter((e) => e.dataset[k] !== undefined);
+  /** Track PH1: a browser's querySelectorAll('[data-x]') hands out the root too when it carries data-x (VIEW_BOOT's). */
+  const rootHas = (k: string): boolean => h.doc.documentElement.dataset[k.replace(/-(\w)/g, (_x, c: string) => c.toUpperCase())] !== undefined;
   const h = {
     layers,
     overlays,
@@ -377,7 +379,7 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
                         : sel === '#subtabs [data-sub]'
                           ? having('sub').filter((e) => e.dataset.go === undefined)
                           : /^\[data-[\w-]+\]$/.test(sel)
-                            ? having(sel.slice(6, -1))
+                            ? [...(rootHas(sel.slice(6, -1)) ? [h.doc.documentElement] : []), ...having(sel.slice(6, -1))]
                             : [],
     querySelector: (sel: string) => {
       const k = /^\[data-key="([^"]+)"\]:not\(button\)$/.exec(sel)?.[1];
@@ -401,6 +403,9 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
   };
   h.doc.documentElement.dataset.theme = opts.prefersLight ? 'light' : 'dark';
   if (opts.role) h.doc.documentElement.dataset.role = opts.role; // the server writes it on <html> (renderPanelPage's role)
+  // page.ts VIEW_BOOT, which runs in <head> before the modules: the root's dock, tab and section
+  const stored = opts.storageThrows ? undefined : opts.storage?.[VIEW_KEY];
+  Object.assign(h.doc.documentElement.dataset, { dock: stored && (DOCKS as readonly string[]).includes(stored) ? stored : 'activity', tab: 'now', sub: 'all' });
   const localStorage = {
     getItem: (k: string) => {
       if (opts.storageThrows) throw new Error('SecurityError');
@@ -450,7 +455,8 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     ...(opts.notify ? { notify: opts.notify } : {}),
   };
   h.root = h.doc.documentElement.dataset;
-  h.tap = (id) => el(id).fire('click');
+  // a tap's click bubbles up to the root (a listener there hears every click, as in a browser)
+  h.tap = (id) => [...el(id).fire('click'), ...h.doc.documentElement.fire('click')];
   h.resize = (w) => {
     env.window.innerWidth = w;
     for (const f of resizers) f();

@@ -6,7 +6,7 @@
 // addendum 5: a castle's view (about 100 000 blocks on a 192 x 192 slice) packed within the same budget, read back
 // cell for cell, and the cells closed in on six sides left out of the drawing.
 import { gunzipSync } from 'node:zlib';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -17,10 +17,11 @@ import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
 import { boxGeometry, cellEdges, factsLine, focusBox, markKinds, mix, sceneCells, unpackCells, unpackView } from '../../../src/health/panel/client/scene.ts';
 import { swapChoices } from '../../../src/health/panel/client/bom.ts';
 import { diffJson, type Json } from '../../../src/health/panel/client/delta.ts';
-import { DesignsLive, designRow, packCells, packView, PACK_FROM, TERRAIN_MAX, terrainCells, TOPIC_DESIGNS, viewBody } from '../../../src/health/panel/designs.ts';
+import { brokenRow, DesignsLive, designRow, packCells, packView, PACK_FROM, TERRAIN_MAX, terrainCells, TOPIC_DESIGNS, viewBody } from '../../../src/health/panel/designs.ts';
 import { colourOf, shapeOf } from '../../../src/health/panel/designshapes.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
-import { DESIGN_BILL_PATH, DESIGN_VIEW_PATH, DESIGNS_PATH, THREE_DIR, THREE_FILES, THREE_VERSION, THREE_URL, VIEW_KIND_CHARS, type DesignBillView, type DesignsSummary, type DesignView, type ViewKind, type WireView } from '../../../src/health/panel/shared.ts';
+import { liteState } from '../../../src/health/panel/state.ts';
+import { DESIGN_BILL_PATH, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, THREE_DIR, THREE_FILES, THREE_VERSION, THREE_URL, VIEW_KIND_CHARS, type DesignBillView, type DesignsSummary, type DesignView, type ViewKind, type WireView } from '../../../src/health/panel/shared.ts';
 import { StreamHub } from '../../../src/health/panel/stream.ts';
 import { installedThreeVersion, vendorRoute } from '../../../src/health/panel/vendor.ts';
 import { parseAnswer, placeAnswer, siteGroups, type DesignFile } from '../../../src/skills/build/design/answer.ts';
@@ -28,7 +29,7 @@ import { checkDesign } from '../../../src/skills/build/design/check.ts';
 import { resolveDesignConfig } from '../../../src/skills/build/design/config.ts';
 import { loadPresets, presetStructure } from '../../../src/skills/build/design/presets.ts';
 import { readSite, snapshotSite, type SitePlan } from '../../../src/skills/build/design/site.ts';
-import { addSpend, spendFile } from '../../../src/skills/build/design/store.ts';
+import { addSpend, scanDesigns, spendFile } from '../../../src/skills/build/design/store.ts';
 import { saveSite, saveVersion } from '../../../src/skills/build/design/versions.ts';
 import { MAP_COLOURS } from '../../../src/skills/build/mapart.ts';
 import { SceneWorld } from '../skills/design-scenes.ts';
@@ -163,6 +164,31 @@ describe('the designs topic and GET /api/designs', () => {
     const off = new DesignsLive({ hub: hub2, source: () => new DesignCommand(host(undefined)) }).summary();
     expect([off.on, off.presets.length]).toEqual([false, PRESETS.size]);
     hub2.close();
+  });
+
+  it('Track PH1: a file that cannot be opened is listed with why, and never hides the others', () => {
+    const dir = join(tmp, 'broken', 'build', 'designs');
+    presetDesign(dir, 'castle', 'large_house', 1);
+    writeFileSync(join(dir, 'half.json'), '{"format":"bedrockbot-design","layers":[[');
+    writeFileSync(join(dir, 'notes.json'), '{"a":1}\n');
+    writeFileSync(join(dir, 'Bad Name.json'), '{}\n');
+    writeFileSync(join(dir, 'readme.txt'), 'not a json file: not listed\n');
+    const c = new DesignCommand(host(dir));
+    const hub = new StreamHub({ boot: 'x' });
+    const live = new DesignsLive({ hub, source: () => c });
+    const s = live.summary();
+    expect(s.designs.map((d) => [d.name, d.broken ?? null])).toEqual([
+      ['castle', null],
+      ['Bad Name', 'its file name is no design name'],
+      ['half', 'the file is not JSON (cut short or damaged)'],
+      ['notes', 'the file is not a design this bot reads'],
+    ]);
+    expect(s.designs[0]).toMatchObject({ blocks: 782, revs: 1 });
+    expect(s.designs[1]).toEqual(brokenRow('Bad Name', 'its file name is no design name'));
+    // the store's own list is the designs alone (`!design list`)
+    expect(scanDesigns(dir).designs.map((d) => d.name)).toEqual(['castle']);
+    live.stop();
+    hub.close();
   });
 
   it('a design the command saves or makes current refreshes the topic (one refresh for a burst)', async () => {
@@ -563,6 +589,37 @@ describe('the Designs screen (fake DOM)', () => {
     expect(h.els.get('dg-rev')!.textContent).toBe('v3');
     expect(h.els.get('dg-build')!.disabled).toBe(true);
     expect(h.els.get('dg-buildnote')!.textContent).toBe('The build is of the current version (v2): make this one current first.');
+    live.stop();
+    hub.close();
+  });
+
+  it('Track PH1: a phone opens Designs from its tab bar; a stream that brings no list leaves no empty screen: the next poll asks GET /api/designs', async () => {
+    const dir = join(tmp, 'ph1', 'build', 'designs');
+    presetDesign(dir, 'castle', 'large_house', 1);
+    writeFileSync(join(dir, 'half.json'), '{"format":"bedrockbot-design","layers":[[');
+    const c = new DesignCommand(host(dir));
+    const hub = new StreamHub({ boot: 'y' });
+    const live = new DesignsLive({ hub, source: () => c });
+    const sum = live.summary();
+    const h = runPage(renderPanelPage(fullState()), { stream: true }); // a phone
+    h.streams[0]!.emit('state', { snap: liteState(fullState()) }, 'y.1');
+    h.tap('tb-designs');
+    expect([h.root.tab, h.root.dock]).toEqual(['designs', 'designs']);
+    expect(h.streams.at(-1)!.url).toContain('new=designs'); // the hub sends the snapshot...
+    expect(h.fetched).not.toContain(DESIGNS_PATH); // ...so the screen waits one poll for it first
+    // ...but no message comes (an old bot that resumed the stream without it): the poll asks by GET
+    h.route = (url) => (url === DESIGNS_PATH ? answer(sum) : undefined);
+    h.timers.filter((t) => t.ms === DESIGNS_POLL_MS).at(-1)!.fn();
+    await flush();
+    expect(h.fetched).toContain(DESIGNS_PATH);
+    expect(deep(h.els.get('dg-list')!)).toContain('castle');
+    expect(deep(h.els.get('dg-list')!.children[1]!)).toBe(' half Cannot open: the file is not JSON (cut short or damaged).');
+    expect(deep(h.els.get('dg-presets')!)).toContain('starter house');
+    // once the list came, the stream keeps it: no more GETs
+    const asked = h.fetched.filter((u) => u === DESIGNS_PATH).length;
+    h.timers.filter((t) => t.ms === DESIGNS_POLL_MS).at(-1)!.fn();
+    await flush();
+    expect(h.fetched.filter((u) => u === DESIGNS_PATH)).toHaveLength(asked);
     live.stop();
     hub.close();
   });

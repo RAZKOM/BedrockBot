@@ -62,6 +62,7 @@ const FEATURES: [string, string, string[]][] = [
   ['the confirm of every action (now the preview)', 'pv', ['pv', 'pv-title', 'pv-cmd', 'pv-checks', 'pv-name', 'pv-run', 'pv-cancel']],
   ['new: the detail level and the filters of Earlier', 'p-activity', ['lvl-0', 'lvl-1', 'lvl-2', 'lvl-3', 'af-all', 'af-bad', 'af-job', 'af-auto']],
   ['new: devices and approve', 'a-access', ['ac-me', 'ac-devs', 'ac-code', 'ac-role', 'ac-approve', 'ac-confirm']],
+  ['new: the Designs screen (decision 0170 addendum; a phone tab, Track PH1)', 'p-designs', ['dg-list', 'dg-presets', 'dg-view', 'dg-bridge']],
 ];
 
 /** The regions in page order, and the way to each. */
@@ -74,6 +75,7 @@ const WAYS: Record<string, string[]> = {
   cmdbar: ['desktop', 'id="tb-cmd"'],
   'p-activity': ['data-go="activity"', 'data-tab="now"'],
   'p-items': ['data-go="items"', 'data-tab="items"'],
+  'p-designs': ['data-go="designs"', 'data-tab="designs"'], // Track PH1: a phone's own tab
   'p-settings': ['data-go="settings"', 'data-tab="more"'],
   'p-advanced': ['data-go="advanced"'],
   'a-all': ['data-sub="all"'],

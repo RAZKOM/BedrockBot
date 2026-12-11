@@ -1,7 +1,9 @@
-// Decision 0156: what shows. A desktop shows the map beside the dock, whose tab (Activity, Items, Settings, Advanced)
-// is kept in this browser (VIEW_KEY, try/catch storage; page.ts VIEW_BOOT applies it before the first paint). A phone
-// (PHONE_MAX_PX wide or less) shows one tab of its tab bar: Now (the strip grown, then Activity), Map, Items or More
-// (Settings, with the dock's tabs), and always opens on Now; Command opens the command bar as a sheet over any tab.
+// Decision 0156: what shows. A desktop shows the map beside the dock, whose tab (Activity, Items, Designs, Settings,
+// Advanced) is kept in this browser (VIEW_KEY, try/catch storage; page.ts VIEW_BOOT applies it before the first paint). A
+// phone (PHONE_MAX_PX wide or less) shows one tab of its tab bar: Now (the strip grown, then Activity), Map, Items,
+// Designs (Track PH1: one tap from any tab) or More (Settings, with the dock's tabs), and always opens on Now; Command
+// opens the command bar as a sheet over any tab. The root element carries the page's own `data-tab` (VIEW_BOOT writes
+// it before the modules run): it is no tab button, so a click that bubbles up to it switches nothing.
 // Every element with `data-go="<dock tab>"` (and `data-sub="<Advanced section>"`) goes there. A module asks shows()
 // and hears every change through on() (the map joins its topics the first time it shows; storage too).
 import { ADVANCED, DOCKS, PHONE_MAX_PX, PHONE_TABS, VIEW_KEY, type DockName, type PhoneTab, type ViewName } from '../shared.ts';
@@ -38,9 +40,11 @@ export function setupViews(page: Page): Views {
       b.setAttribute('aria-selected', String(on));
     }
   };
+  /** The phone's tab buttons: every `[data-tab]` but the root, whose `data-tab` is the tab that shows. */
+  const tabButtons = (): El[] => [...ui.doc.querySelectorAll('[data-tab]')].filter((b) => b !== root);
   const fire = (): void => {
     mark(ui.doc.querySelectorAll('[data-go]:not([data-sub])'), 'go', dock());
-    mark(ui.doc.querySelectorAll('[data-tab]'), 'tab', tab());
+    mark(tabButtons(), 'tab', tab());
     mark(ui.doc.querySelectorAll('#subtabs [data-sub]'), 'sub', root.dataset.sub ?? 'all');
     for (const fn of fns) fn();
   };
@@ -57,7 +61,7 @@ export function setupViews(page: Page): Views {
     if (v === 'map') setTab('map');
     else {
       setDock(v);
-      setTab(v === 'activity' ? 'now' : v === 'items' ? 'items' : 'more');
+      setTab(v === 'activity' ? 'now' : v === 'items' ? 'items' : v === 'designs' ? 'designs' : 'more');
     }
     fire();
   };
@@ -67,7 +71,7 @@ export function setupViews(page: Page): Views {
       root.dataset.sub = b.dataset.sub ?? 'all';
       fire();
     });
-  for (const b of ui.doc.querySelectorAll('[data-tab]'))
+  for (const b of tabButtons())
     b.addEventListener('click', () => {
       const t = b.dataset.tab ?? 'now';
       if (t === 'cmd') {
@@ -81,7 +85,8 @@ export function setupViews(page: Page): Views {
       }
       if (t === 'now') setDock('activity');
       else if (t === 'items') setDock('items');
-      else if (t === 'more' && (dock() === 'activity' || dock() === 'items')) setDock('settings');
+      else if (t === 'designs') setDock('designs');
+      else if (t === 'more' && (dock() === 'activity' || dock() === 'items' || dock() === 'designs')) setDock('settings');
       setTab(t as PhoneTab);
       fire();
     });

@@ -301,8 +301,17 @@ export function setupDesigns(page: Page, views: Views): void {
     b.addEventListener('click', go);
     return b;
   };
+  /** Track PH1: a file that cannot be opened: its name and why, no view to open. */
+  const brokenItem = (d: DesignRow): El => {
+    const b = ui.el('div', 'dg-item off');
+    b.appendChild(ui.el('b', undefined, nice(d.name)));
+    b.appendChild(ui.el('span', 'muted small', `Cannot open: ${d.broken ?? 'the file does not read'}.`));
+    return b;
+  };
   const designItem = (d: DesignRow): El =>
-    item(
+    d.broken !== undefined
+      ? brokenItem(d)
+      : item(
       `${nice(d.name)}${d.revs > 1 ? ` v${d.rev}` : ''}`,
       `${d.about}. ${d.size.join('x')}, ${d.blocks + d.site} blocks${d.digs ? `, ${d.digs} dug` : ''}; ${topText(d.top, d.kinds)}; ${usd(d.usd)}${d.revs > 1 ? ` in ${d.revs} versions` : ''}, ${ago(d.created)}`,
       open?.kind === 'design' && open.name === d.name ? 'on' : '',
@@ -325,12 +334,16 @@ export function setupDesigns(page: Page, views: Views): void {
     if (views.shows('designs')) bom.stock(s.stock); // Track DG6: the chests changed: the table asked again
     if (views.shows('designs')) render(s);
   };
+  // Track PH1: the lists are asked by GET while the stream does not stream, and also while it streams but has not
+  // brought them one poll after the screen showed (a stream that never sends the topic leaves no empty screen)
+  let waited = false;
   const poll = (): void => {
     env.clearTimeout(pollT);
     pollT = 0;
     if (!views.shows('designs')) return;
-    if (!page.streaming())
+    if (!page.streaming() || (!sum && waited))
       void get<DesignsSummary>(DESIGNS_PATH).then(take, (e: unknown) => env.console.debug(`panel: designs: ${why(e)}`));
+    waited = true;
     pollT = env.setTimeout(poll, DESIGNS_POLL_MS);
   };
   views.on(() => {

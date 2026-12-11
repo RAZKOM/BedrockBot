@@ -625,6 +625,25 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(chat()[0]).toMatch(/ line 51$/);
   });
 
+  it("Track PH1: the script in <head> keeps the role the server wrote (a member's page never starts as the owner's) and sets none itself", () => {
+    const headScript = (html: string): string => /<head>[\s\S]*?<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+    const run = (html: string): Record<string, string> => {
+      const attrs = /<html ([^>]*)>/.exec(html)![1]!;
+      const dataset: Record<string, string> = {};
+      for (const m of attrs.matchAll(/data-(\w+)="([^"]*)"/g)) dataset[m[1]!] = m[2]!;
+      const document = { documentElement: { dataset } };
+      const store = { getItem: () => 'designs' };
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the page's own head script, run against a fake root
+      const boot = new Function('document', 'localStorage', 'window', 'matchMedia', headScript(html)) as (...a: unknown[]) => void;
+      boot(document, store, {}, undefined);
+      return dataset;
+    };
+    expect(run(renderPanelPage(fullState(), undefined, 'member'))).toMatchObject({ role: 'member', dock: 'designs', tab: 'now', sub: 'all' });
+    expect(run(renderPanelPage(fullState(), undefined, 'guest')).role).toBe('guest');
+    expect(run(renderPanelPage(fullState(), undefined, 'owner')).role).toBe('owner');
+    expect(run(renderPanelPage(fullState())).role).toBeUndefined(); // no sign-in on this bot: nothing written, the shell's default
+  });
+
   it('a phone opens on Now: no map topic, no tile until the Map tab; Command opens the bar as a sheet; More is Settings', async () => {
     const h = runPage(renderPanelPage(fullState()), { stream: true, storage: { 'bbpanel-view': 'items' } });
     expect(h.root.tab).toBe('now');
@@ -639,12 +658,23 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(h.root.tab).toBe('map');
     expect(mapFetched(h)[0]).toMatch(/^\/api\/map\/tiles\?/);
     expect(h.els.get('tb-map')!.classList.contains('on')).toBe(true);
+    // Track PH1: the tap bubbles to the root, whose own data-tab (VIEW_BOOT's) is no tab button: the sheet stays open
     h.tap('tb-cmd');
     expect(h.root.cmd).toBe('open');
+    expect(h.root.tab).toBe('map');
     h.tap('tb-cmd');
     expect(h.root.cmd).toBeUndefined();
     h.tap('tb-more');
     expect([h.root.tab, h.root.dock]).toEqual(['more', 'settings']);
+    expect(h.doc.documentElement.classList.contains('on')).toBe(false); // the root is marked as no tab
+    // Track PH1: Designs is one tap from any tab; More from there is Settings again
+    h.tap('tb-designs');
+    expect([h.root.tab, h.root.dock]).toEqual(['designs', 'designs']);
+    expect(h.els.get('tb-designs')!.classList.contains('on')).toBe(true);
+    h.tap('tb-more');
+    expect([h.root.tab, h.root.dock]).toEqual(['more', 'settings']);
+    h.tap('dt-designs'); // the dock's own Designs tab under More shows the Designs tab
+    expect([h.root.tab, h.root.dock]).toEqual(['designs', 'designs']);
   });
 
   it('tiles over the stream: a message adds its tiles, a gap (from newer than our rev) fetches what changed since our rev, a dimension change starts over', async () => {

@@ -3,7 +3,7 @@
 // the browser; the unit tests call it with a fake DOM. Decision 0156: the Now strip and the alert slot (shell.ts), the
 // preview (preview.ts), the command bar, the map, the dock's Activity, Items, Settings and Advanced, the phone's tabs
 // (views.ts). Each part is a module with a setup returning its render.
-import { THEME_KEY } from '../shared.ts';
+import { RELOADED_KEY, THEME_KEY } from '../shared.ts';
 import { dur, makeUi, type Env } from './dom.ts';
 import { setupAccess } from './access.ts';
 import { setupCards } from './cards.ts';
@@ -170,12 +170,32 @@ export function start(env: Env): Started {
     if (body.classList.contains('is-stale') !== on) body.classList.toggle('is-stale', on);
     ui.text('err', on ? why : '');
   };
+  // ---- Track PH1: a page left open across a restart with new code (a phone's tab kept for days) reloads itself, once
+  // per version, when nothing is being typed or previewed; until then the strip says so
+  let newer: string | null = null;
+  const reloadIfNewer = (): void => {
+    if (!newer) return;
+    const a = ui.doc.activeElement as { tagName?: string; value?: string } | null;
+    const typing = !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && !!a.value;
+    if (typing || preview.isOpen() || ui.store.get(RELOADED_KEY) === newer) {
+      ui.text('err', 'A new version of the panel is out: reload the page.');
+      return;
+    }
+    ui.store.set(RELOADED_KEY, newer);
+    env.location.href = '/';
+  };
   const transport = setupTransport(page, {
     state: (s, bytes, via) => timed(s, bytes, via === 'poll' ? '' : `stream ${via}`),
+    hello: (h) => {
+      const mine = ui.doc.body.dataset.ui;
+      if (h.ui && mine && h.ui !== mine) newer = h.ui;
+      reloadIfNewer();
+    },
     ok: () => {
       lastOk = Date.now();
       downSince = null;
       stale(false, '');
+      reloadIfNewer();
     },
     fail: (why) => {
       downSince ??= lastOk;
