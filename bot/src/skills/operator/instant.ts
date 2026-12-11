@@ -431,9 +431,13 @@ function* planPhase(pi: PhaseIn): Generator<void, Op[], void> {
   // a clone's source value: an unsettled cell of the phase holds its target then, a frozen one its value now
   const valueAt = (j: number): number => (uns[j] ? tk[j]! : frozen[j] ? cur[j]! : -1);
   const idx = (x: number, y: number, z: number): number => (y * sz + z) * sx + x;
+  // (Track B36: a container is never a clone's to set: on BDS a /clone over a row of chests left the cells as they
+  // were, three of 27 288 in the gothic castle; a /fill or /setblock sets them)
+  const noClone = g.kinds.map((k) => keepsContents(k.name));
   const bad = offsets.map((d) => {
     const m = (i: number): number => {
       if (!uns[i]) return 0;
+      if (noClone[tk[i]!]) return 1;
       const x = i % sx;
       const z = Math.floor(i / sx) % sz;
       const y = Math.floor(i / (sx * sz));
@@ -459,8 +463,13 @@ function* planPhase(pi: PhaseIn): Generator<void, Op[], void> {
     return bad[o]!.box(b) === 0;
   };
 
-  /** Grow a box from a cell along the axis order, as far as it stays valid; then trim the faces that gain nothing. */
-  const grow = (i: number, ok: (b: Box) => boolean, gain: (b: Box) => number, order: readonly (0 | 1 | 2)[]): Box => {
+  /**
+   * Grow a box from a cell along the axis order, as far as it stays valid; then trim the faces that gain nothing.
+   * (Track B36: validity only falls as a box grows, and a slab gains nothing only when each of its layers gains
+   * nothing, so each side's reach is found by doubling and halving instead of a cell at a time: the same box in
+   * O(log) checks; the castle's planning 2.6 times as fast.)
+   */
+  const grow = (i: number, ok: (b: Box) => boolean, gain: (b: Box) => number, order: readonly (0 | 1 | 2)[], pre?: { box?: Box }): Box => {
     const x = i % sx;
     const z = Math.floor(i / sx) % sz;
     const y = Math.floor(i / (sx * sz));
@@ -468,38 +477,67 @@ function* planPhase(pi: PhaseIn): Generator<void, Op[], void> {
     const hi = [x, y, z];
     const lim = [sx, sy, sz];
     const mk = (): Box => ({ min: { x: lo[0]!, y: lo[1]!, z: lo[2]! }, max: { x: hi[0]!, y: hi[1]!, z: hi[2]! } });
+    /** The largest k in [0, max] for which `holds(k)` (true at 0, and once false for k, false for every larger k). */
+    const reach = (max: number, holds: (k: number) => boolean): number => {
+      if (max <= 0 || !holds(1)) return 0;
+      let good = 1;
+      let bad = max + 1;
+      for (let k = 2; k <= max; k *= 2) {
+        if (!holds(k)) {
+          bad = k;
+          break;
+        }
+        good = k;
+      }
+      if (bad === max + 1 && good < max) {
+        if (holds(max)) return max;
+        bad = max;
+      }
+      while (bad - good > 1) {
+        const m = (good + bad) >> 1;
+        if (holds(m)) good = m;
+        else bad = m;
+      }
+      return good;
+    };
     for (const a of order) {
-      while (lo[a]! > 0) {
-        lo[a]!--;
-        if (!ok(mk())) {
-          lo[a]!++;
-          break;
-        }
-      }
-      while (hi[a]! < lim[a]! - 1) {
-        hi[a]!++;
-        if (!ok(mk())) {
-          hi[a]!--;
-          break;
-        }
-      }
+      const l0 = lo[a]!;
+      lo[a] = l0 - reach(l0, (k) => {
+        lo[a] = l0 - k;
+        return ok(mk());
+      });
+      const h0 = hi[a]!;
+      hi[a] = h0 + reach(lim[a]! - 1 - h0, (k) => {
+        hi[a] = h0 + k;
+        return ok(mk());
+      });
     }
+    if (pre) pre.box = mk();
     // trim faces with no gain (cells that are only wildcards)
     for (let changed = true; changed; ) {
       changed = false;
       for (const a of [0, 1, 2] as const) {
-        while (hi[a]! > lo[a]!) {
+        const key = (['x', 'y', 'z'] as const)[a];
+        const h0 = hi[a]!;
+        const top = reach(h0 - lo[a]!, (k) => {
           const f = mk();
-          (f.min as unknown as Record<string, number>)[['x', 'y', 'z'][a]!] = hi[a]!;
-          if (gain(f) > 0) break;
-          hi[a]!--;
+          f.max[key] = h0;
+          f.min[key] = h0 - k + 1;
+          return gain(f) === 0;
+        });
+        if (top > 0) {
+          hi[a] = h0 - top;
           changed = true;
         }
-        while (hi[a]! > lo[a]!) {
+        const l0 = lo[a]!;
+        const bottom = reach(hi[a]! - l0, (k) => {
           const f = mk();
-          (f.max as unknown as Record<string, number>)[['x', 'y', 'z'][a]!] = lo[a]!;
-          if (gain(f) > 0) break;
-          lo[a]!++;
+          f.min[key] = l0;
+          f.max[key] = l0 + k - 1;
+          return gain(f) === 0;
+        });
+        if (bottom > 0) {
+          lo[a] = l0 + bottom;
           changed = true;
         }
       }
@@ -534,16 +572,36 @@ function* planPhase(pi: PhaseIn): Generator<void, Op[], void> {
   /** Is `a` the better candidate (more cells gained, then the smaller box, then at random)? */
   const better = (a: Cand, b: Cand | undefined): boolean => !b || a.gain > b.gain || (a.gain === b.gain && (vol(a.box) < vol(b.box) || (vol(a.box) === vol(b.box) && !!rand && rand() < 0.5)));
 
+  /**
+   * Track B36: each kind's grows of the step before, kept while its seeds are the same (no random runs): a grow is done
+   * again only when the box a step settled meets the cells it read (its box before the trim, one cell round), the only
+   * cells whose change could change it, so the best box is the one a fresh search finds, found in a fraction of the time.
+   */
+  const grows = new Map<number, { seeds: number[]; boxes: (Cand & { reads: Box })[]; stale: Uint8Array }>();
   const bestFill = (k: number): Cand | undefined => {
     let best: Cand | undefined;
     const ok = (b: Box): boolean => fillOk(b, k);
     const gain = (b: Box): number => pkOf(k).box(b);
-    for (const s of seedsOf(lists[k]!, k))
-      for (const order of overpaint ? ORDERS : ORDERS.slice(0, 3)) {
-        const b = grow(s, ok, gain, order);
-        const c = { box: b, gain: gain(b), kind: k };
-        if (better(c, best)) best = c;
+    const seeds = seedsOf(lists[k]!, k);
+    const orders = overpaint ? ORDERS : ORDERS.slice(0, 3);
+    const was = rand ? undefined : grows.get(k);
+    const same = !!was && was.seeds.length === seeds.length && was.seeds.every((s, j) => s === seeds[j]);
+    const memo = same && was ? was : { seeds, boxes: [] as (Cand & { reads: Box })[], stale: new Uint8Array(seeds.length * orders.length).fill(1) };
+    let j = 0;
+    for (const s of seeds)
+      for (const order of orders) {
+        if (memo.stale[j]) {
+          const pre: { box?: Box } = {};
+          const b = grow(s, ok, gain, order, pre);
+          const p = pre.box!;
+          memo.boxes[j] = { box: b, gain: gain(b), kind: k, reads: { min: { x: p.min.x - 1, y: p.min.y - 1, z: p.min.z - 1 }, max: { x: p.max.x + 1, y: p.max.y + 1, z: p.max.z + 1 } } };
+          memo.stale[j] = 0;
+        }
+        const c = memo.boxes[j]!;
+        if (better(c, best)) best = { box: c.box, gain: c.gain, kind: k };
+        j++;
       }
+    if (!rand) grows.set(k, memo);
     return best;
   };
   /** The unsettled cells a clone offset may copy (kept per offset, refreshed lazily). */
@@ -569,17 +627,30 @@ function* planPhase(pi: PhaseIn): Generator<void, Op[], void> {
     }
     cloneLists[o] = list;
   };
+  /**
+   * Track B36: a clone's grows kept by seed cell and order (no random runs), done again only when a settled box meets the
+   * cells it read: its box before the trim, one cell round, and the same cells one offset back (its source).
+   */
+  const cgrows = new Map<number, { c: Cand | undefined; reads: Box; from: Box }>();
   const bestClone = (o: number): Cand | undefined => {
     refreshCloneList(o);
     let best: Cand | undefined;
     const ok = (b: Box): boolean => cloneOk(b, o);
     const gain = (b: Box): number => pu.box(b);
+    const d = offsets[o]!;
     for (const s of seedsOf(cloneLists[o]!, undefined))
-      for (const order of ORDERS) {
-        const b = grow(s, ok, gain, order);
-        if (!ok(b)) continue;
-        const c = { box: b, gain: gain(b), off: o };
-        if (better(c, best)) best = c;
+      for (let r = 0; r < ORDERS.length; r++) {
+        const key = (o * n + s) * ORDERS.length + r;
+        let m = rand ? undefined : cgrows.get(key);
+        if (!m) {
+          const pre: { box?: Box } = {};
+          const b = grow(s, ok, gain, ORDERS[r]!, pre);
+          const p = pre.box!;
+          const reads = { min: { x: p.min.x - 1, y: p.min.y - 1, z: p.min.z - 1 }, max: { x: p.max.x + 1, y: p.max.y + 1, z: p.max.z + 1 } };
+          m = { c: ok(b) ? { box: b, gain: gain(b), off: o } : undefined, reads, from: shift(reads, { x: -d.x, y: -d.y, z: -d.z }) };
+          if (!rand) cgrows.set(key, m);
+        }
+        if (m.c && better(m.c, best)) best = m.c;
       }
     return best;
   };
@@ -606,6 +677,10 @@ function* planPhase(pi: PhaseIn): Generator<void, Op[], void> {
           if (need[i]) needLeft--;
           if (!overpaint) allow[i] = 0;
         }
+    for (const m of grows.values()) m.boxes.forEach((c, j) => {
+      if (meets(c.reads, b)) m.stale[j] = 1;
+    });
+    for (const [key, m] of cgrows) if (!uns[Math.floor(key / ORDERS.length) % n] || meets(m.reads, b) || meets(m.from, b)) cgrows.delete(key);
     pu.rebuild(b.min.x, b.min.y, b.min.z);
     if (!overpaint) blocked.rebuild(b.min.x, b.min.y, b.min.z);
     for (const k of touched) pk.get(k)?.rebuild(b.min.x, b.min.y, b.min.z);
@@ -937,8 +1012,8 @@ function* planOne(g: Grid, o: PlanOptions, budget: number): Generator<void, { op
 
 /**
  * The plan with the fewest commands: each strategy once, then the overpainting ones again with seeds and ties drawn at
- * random (`seed`) while `budgetMs` lasts; the naive plan when none checks out. The grid is at most the operator's box
- * limit (OPERATOR_MAX_BLOCKS); one larger is refused before it is planned (commands-operator.ts INSTANT_BOX_MAX).
+ * random (`seed`) while `budgetMs` lasts; the naive plan when none checks out. A build larger than one part is planned a
+ * part at a time (Track B36, `cutParts`): a grid holds at most ONE_PART_CELLS cells.
  */
 export function* planSteps(g: Grid, o: PlanOptions = {}): Generator<void, PlanResult, void> {
   const now = o.now ?? (() => performance.now());
@@ -1073,19 +1148,70 @@ export function commandStates(name: string, states: Readonly<Record<string, unkn
 
 const cellKey = (p: Cell): string => `${p.x},${p.y},${p.z}`;
 
-/** The grid input of a build: its blocks as the commands set them, its digs as air, what it leaves. */
-export function instantTargets(b: BuildCells, now: (p: Cell) => NowCell | undefined, schema?: BlockSchema): InstantTargets {
-  const out: InstantTargets = { input: { targets: [], held: [], now: () => undefined }, toSet: 0, refused: [], left: [], kept: 0, also: [] };
-  const targets = new Map<string, Target>();
-  const held = new Map<string, Cell>();
+/**
+ * Track B36: one step of turning a build into targets, with no world in it yet: a cell of flowing water left (`flow`),
+ * a cell dug (`dig`), a block set (`want`) or a cell its holder's command sets (`also`). Applied in order, each to its
+ * own cell (instantTargets), so a part of the build takes the steps of its own cells and gets the same targets there.
+ */
+export type BuildAction =
+  | { t: 'flow'; pos: Cell }
+  | { t: 'dig'; pos: Cell }
+  | { t: 'want'; pos: Cell; name: string; states: Readonly<Record<string, unknown>>; phase: Phase }
+  | { t: 'also'; pos: Cell; name: string; states: Readonly<Record<string, unknown>> };
+
+/** A build resolved by the builder's placement rules (no world read): its steps in order, and the blocks no command sets. */
+export interface ResolvedBuild {
+  actions: BuildAction[];
+  refused: InstantTargets['refused'];
+  mayReplace?: BuildCells['mayReplace'];
+}
+
+/** The steps of a build: flowing water held, the digs, then each block (a bed by its head, a door's upper half with its lower). */
+export function instantActions(b: BuildCells): ResolvedBuild {
+  const actions: BuildAction[] = [];
   const res = resolveBlocks(b.blocks);
-  for (const r of res.refused) out.refused.push({ pos: r.block.pos, name: blockId(r.block.name), reason: r.reason });
+  const refused = res.refused.map((r) => ({ pos: r.block.pos, name: blockId(r.block.name), reason: r.reason }));
   // (flowing water: the sources make it; no command sets it, no box covers it)
   for (const bl of b.blocks) {
     const p = placementOf(bl);
-    if ('flow' in p && p.flow) held.set(cellKey(bl.pos), bl.pos);
+    if ('flow' in p && p.flow) actions.push({ t: 'flow', pos: bl.pos });
   }
-  const want = (pos: Cell, name: string, states: Readonly<Record<string, unknown>>, pl: Placement): void => {
+  for (const d of b.digs) actions.push({ t: 'dig', pos: d });
+  for (const c of res.cells) {
+    const pl = c.placement;
+    const at = (e: { offset: Cell }): Cell => ({ x: c.block.pos.x + e.offset.x, y: c.block.pos.y + e.offset.y, z: c.block.pos.z + e.offset.z });
+    // a bed: `/setblock` sets the cell it names as the head and the foot behind it (measured on BDS 1.26.65), so its
+    // command names the head cell and the foot is set with it
+    const head = pl.extra.find((e) => setAsHead(e.check));
+    if (head) {
+      actions.push({ t: 'want', pos: at(head), name: head.name, states: pl.final, phase: phaseOf(head.name, pl) });
+      actions.push({ t: 'also', pos: c.block.pos, name: pl.name, states: { ...pl.final, ...pl.check } });
+      continue;
+    }
+    actions.push({ t: 'want', pos: c.block.pos, name: pl.name, states: pl.final, phase: phaseOf(pl.name, pl) });
+    for (const e of pl.extra) {
+      const states = { ...pl.final, ...e.check };
+      if (setWithHolder(e.check)) actions.push({ t: 'also', pos: at(e), name: e.name, states });
+      else actions.push({ t: 'want', pos: at(e), name: e.name, states, phase: phaseOf(e.name, pl) });
+    }
+  }
+  return { actions, refused, ...(b.mayReplace ? { mayReplace: b.mayReplace } : {}) };
+}
+
+/** The grid input of a build: its blocks as the commands set them, its digs as air, what it leaves. */
+export function instantTargets(b: BuildCells, now: (p: Cell) => NowCell | undefined, schema?: BlockSchema): InstantTargets {
+  return targetsOf(instantActions(b), now, schema);
+}
+
+/**
+ * Track B36: the targets of a resolved build's steps (all of them, or a part's: `only`), read against the world now.
+ * A step's cell not loaded is skipped and the first one named (`unloaded`).
+ */
+export function targetsOf(r: ResolvedBuild, now: (p: Cell) => NowCell | undefined, schema?: BlockSchema, only?: readonly BuildAction[]): InstantTargets {
+  const out: InstantTargets = { input: { targets: [], held: [], now: () => undefined }, toSet: 0, refused: only ? [] : [...r.refused], left: [], kept: 0, also: [] };
+  const targets = new Map<string, Target>();
+  const held = new Map<string, Cell>();
+  const want = (pos: Cell, name: string, states: Readonly<Record<string, unknown>>, phase: Phase): void => {
     const k = cellKey(pos);
     const w = now(pos);
     if (!w) {
@@ -1095,7 +1221,7 @@ export function instantTargets(b: BuildCells, now: (p: Cell) => NowCell | undefi
     held.delete(k);
     const kind = kindOf(name, commandStates(name, states, schema));
     const done = sameBlock(name, w.block.name) && statesMatch(states, w.block.states);
-    if (!done && w.built && !(b.mayReplace?.(pos, w) ?? false)) {
+    if (!done && w.built && !(r.mayReplace?.(pos, w) ?? false)) {
       out.left.push({ pos, name: blockId(w.block.name), want: kind.name });
       targets.delete(k);
       held.set(k, pos);
@@ -1107,21 +1233,8 @@ export function instantTargets(b: BuildCells, now: (p: Cell) => NowCell | undefi
       held.set(k, pos);
       return;
     }
-    targets.set(k, { pos, kind, phase: phaseOf(name, pl), done });
+    targets.set(k, { pos, kind, phase, done });
   };
-  for (const d of b.digs) {
-    const k = cellKey(d);
-    const w = now(d);
-    if (!w) {
-      out.unloaded ??= d;
-      continue;
-    }
-    if (w.liquid || (w.built && !(b.mayReplace?.(d, w) ?? false))) {
-      held.set(k, d);
-      continue;
-    }
-    targets.set(k, { pos: d, kind: AIR, phase: PHASE.plain, done: isAirName(w.block.name) });
-  }
   /** A cell a holder's command sets with it: air until then (left when it is so already), read back after. */
   const companion = (pos: Cell, name: string, states: Readonly<Record<string, unknown>>): void => {
     const w = now(pos);
@@ -1138,23 +1251,22 @@ export function instantTargets(b: BuildCells, now: (p: Cell) => NowCell | undefi
       held.set(k, pos);
     } else targets.set(k, { pos, kind: AIR, phase: PHASE.plain, done: isAirName(w.block.name) });
   };
-  for (const c of res.cells) {
-    const pl = c.placement;
-    const at = (e: { offset: Cell }): Cell => ({ x: c.block.pos.x + e.offset.x, y: c.block.pos.y + e.offset.y, z: c.block.pos.z + e.offset.z });
-    // a bed: `/setblock` sets the cell it names as the head and the foot behind it (measured on BDS 1.26.65), so its
-    // command names the head cell and the foot is set with it
-    const head = pl.extra.find((e) => setAsHead(e.check));
-    if (head) {
-      want(at(head), head.name, pl.final, pl);
-      companion(c.block.pos, pl.name, { ...pl.final, ...pl.check });
-      continue;
-    }
-    want(c.block.pos, pl.name, pl.final, pl);
-    for (const e of pl.extra) {
-      const states = { ...pl.final, ...e.check };
-      if (setWithHolder(e.check)) companion(at(e), e.name, states);
-      else want(at(e), e.name, states, pl);
-    }
+  for (const a of only ?? r.actions) {
+    if (a.t === 'flow') held.set(cellKey(a.pos), a.pos);
+    else if (a.t === 'dig') {
+      const k = cellKey(a.pos);
+      const w = now(a.pos);
+      if (!w) {
+        out.unloaded ??= a.pos;
+        continue;
+      }
+      if (w.liquid || (w.built && !(r.mayReplace?.(a.pos, w) ?? false))) {
+        held.set(k, a.pos);
+        continue;
+      }
+      targets.set(k, { pos: a.pos, kind: AIR, phase: PHASE.plain, done: isAirName(w.block.name) });
+    } else if (a.t === 'want') want(a.pos, a.name, a.states, a.phase);
+    else companion(a.pos, a.name, a.states);
   }
   out.input = {
     targets: [...targets.values()],
@@ -1166,6 +1278,178 @@ export function instantTargets(b: BuildCells, now: (p: Cell) => NowCell | undefi
     },
   };
   out.toSet = out.input.targets.filter((t) => !t.done).length;
+  return out;
+}
+
+// ---- parts (Track B36) ----------------------------------------------------------------------------------------------
+//
+// A build larger than one part goes in parts of whole columns (tiles of x and z, every height of the build), so what
+// falls lands in its own part and what hangs under a ceiling hangs in its own part too. Each part is a grid of its own
+// (its memory, its plan's slices and its save for !undo stay small) and its own change saved for `!undo` just before it
+// is sent. What hangs on a side (a torch on a wall, a bed's foot) may lean on the next part: a part's hanging blocks and
+// liquids go once every part round it has its plain blocks (`stageOrder`).
+
+/**
+ * A part's cells at most (FRESH_MAX: a grid this small looks for every kind's box again after each step, the planner's
+ * best). The gothic castle (70 x 53 x 78, 27 165 blocks with its site work) in tiles of 18 x 16: 20 parts, 5 821
+ * commands, each part's plan a second or two, the bot's longest wait under 50 ms (one grid of 289 380 cells: 122 ms a
+ * step, over 380 MB).
+ */
+export const PART_CELLS = FRESH_MAX;
+/** A part's tile side at least and at most: from beside a tile of 32 the bot reaches its far side (COMMAND_REACH_CHUNKS). */
+export const PART_SIDE_MIN = 8;
+export const PART_SIDE_MAX = 32;
+/** A build of at most this many cells in a box at most ONE_PART_SIDE across is one part (as Track B33 planned it). */
+export const ONE_PART_CELLS = 65_536;
+export const ONE_PART_SIDE = 64;
+/**
+ * The largest instant build: the world's whole height, 512 across. Its cells are read part by part as the bot gets to
+ * them, each part planned and saved by itself; what grows with the box is the job's time, its walks and the saves the
+ * world keeps for `!undo` (docs/dev/operator.md "Parts of a build").
+ */
+export const INSTANT_MAX: Readonly<Vec3> = { x: 512, y: 384, z: 512 };
+
+/** One part of a build: its columns (the build's whole height) and where it sits among the tiles. */
+export interface PartCut {
+  box: Box;
+  ix: number;
+  iz: number;
+}
+
+/** The box round the cells of `actions` (undefined: none). */
+export function actionsBox(actions: readonly BuildAction[]): Box | undefined {
+  if (actions.length === 0) return undefined;
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const { pos: p } of actions) {
+    if (p.x < min.x) min.x = p.x;
+    if (p.y < min.y) min.y = p.y;
+    if (p.z < min.z) min.z = p.z;
+    if (p.x > max.x) max.x = p.x;
+    if (p.y > max.y) max.y = p.y;
+    if (p.z > max.z) max.z = p.z;
+  }
+  return { min, max };
+}
+
+/** The side of a part's tile for a build `height` high: the most whose columns hold at most PART_CELLS cells. */
+export function partSide(height: number): number {
+  return Math.max(PART_SIDE_MIN, Math.min(PART_SIDE_MAX, Math.floor(Math.sqrt(PART_CELLS / Math.max(1, height)))));
+}
+
+/** `n` cells from `lo` in the fewest even runs of at most `side`: [first, last] each. */
+function evenRuns(lo: number, n: number, side: number): [number, number][] {
+  const k = Math.max(1, Math.ceil(n / side));
+  const out: [number, number][] = [];
+  for (let i = 0, at = lo; i < k; i++) {
+    const w = Math.floor(n / k) + (i < n % k ? 1 : 0);
+    out.push([at, at + w - 1]);
+    at += w;
+  }
+  return out;
+}
+
+/**
+ * The parts of a build's box: one part when it is small (ONE_PART_CELLS, ONE_PART_SIDE); else tiles of whole columns
+ * of at most `side` a side, in even runs, row by row with every other row turned back (each part next to the one
+ * before it: short walks between them).
+ */
+export function cutParts(box: Box, side = partSide(box.max.y - box.min.y + 1)): PartCut[] {
+  const sx = box.max.x - box.min.x + 1;
+  const sy = box.max.y - box.min.y + 1;
+  const sz = box.max.z - box.min.z + 1;
+  if (sx * sy * sz <= ONE_PART_CELLS && sx <= ONE_PART_SIDE && sz <= ONE_PART_SIDE) return [{ box, ix: 0, iz: 0 }];
+  const xs = evenRuns(box.min.x, sx, side);
+  const zs = evenRuns(box.min.z, sz, side);
+  const out: PartCut[] = [];
+  xs.forEach(([x0, x1], ix) => {
+    const row = zs.map(([z0, z1], iz) => ({ box: { min: { x: x0, y: box.min.y, z: z0 }, max: { x: x1, y: box.max.y, z: z1 } }, ix, iz }));
+    out.push(...(ix % 2 ? row.reverse() : row));
+  });
+  return out;
+}
+
+/** For each part, the parts that touch it (a side or a corner). */
+export function partNeighbours(cut: readonly PartCut[]): number[][] {
+  return cut.map((a, i) => cut.flatMap((b, j) => (j !== i && Math.abs(a.ix - b.ix) <= 1 && Math.abs(a.iz - b.iz) <= 1 ? [j] : [])));
+}
+
+/** The part a column is in (its index in `cut`), or -1. */
+export function partAt(cut: readonly PartCut[], x: number, z: number): number {
+  return cut.findIndex((c) => x >= c.box.min.x && x <= c.box.max.x && z >= c.box.min.z && z <= c.box.max.z);
+}
+
+/**
+ * A resolved build's steps by part, in order; and the parts that hold a cell another part's command sets with its
+ * holder (a bed's foot across the cut): saved for `!undo` before that command, whether they have commands of their own
+ * or not (`holds`).
+ */
+export function splitActions(actions: readonly BuildAction[], cut: readonly PartCut[]): { parts: BuildAction[][]; holds: boolean[] } {
+  const parts: BuildAction[][] = cut.map(() => []);
+  const holds = cut.map(() => false);
+  // (the lookup by column: the cut's runs)
+  const xi = new Map<number, number>();
+  const zi = new Map<number, number>();
+  for (const c of cut) {
+    for (let x = c.box.min.x; x <= c.box.max.x; x++) xi.set(x, c.ix);
+    for (let z = c.box.min.z; z <= c.box.max.z; z++) zi.set(z, c.iz);
+  }
+  const index = new Map<string, number>(cut.map((c, i) => [`${c.ix},${c.iz}`, i]));
+  const at = (p: Cell): number => index.get(`${xi.get(p.x)},${zi.get(p.z)}`) ?? -1;
+  let holder = -1;
+  for (const a of actions) {
+    const i = at(a.pos);
+    if (i < 0) continue;
+    parts[i]!.push(a);
+    // (an `also` follows its holder's `want`: a door's upper half, a bed's foot)
+    if (a.t === 'also' && holder >= 0 && holder !== i) holds[i] = true;
+    if (a.t === 'want') holder = i;
+  }
+  return { parts, holds };
+}
+
+/** The pass a command goes in: the plain blocks and what falls (0), what hangs (1), the liquids (2). */
+export function passOf(phase: Phase): 0 | 1 | 2 {
+  return phase <= PHASE.falls ? 0 : phase === PHASE.hangs ? 1 : 2;
+}
+
+/**
+ * The order of a job's stages (`[part, pass]`): each part's plain blocks in the cut's order, and a part's hanging
+ * blocks and liquids (passes 1 and 2) as soon as it and every part touching it have their plain blocks.
+ */
+export function stageOrder(cut: readonly PartCut[]): [number, 0 | 1 | 2][] {
+  const nb = partNeighbours(cut);
+  const plain = new Set<number>();
+  const finished = new Set<number>();
+  const out: [number, 0 | 1 | 2][] = [];
+  for (let i = 0; i < cut.length; i++) {
+    out.push([i, 0]);
+    plain.add(i);
+    for (let j = 0; j <= i; j++) {
+      if (finished.has(j) || !plain.has(j) || !nb[j]!.every((k) => plain.has(k))) continue;
+      out.push([j, 1], [j, 2]);
+      finished.add(j);
+    }
+  }
+  return out;
+}
+
+/** The box the bot may stand next to a part from: a column at least 2 out from its tile, with the tile's corners all within `reach`. */
+export function standsFor(box: Box, reach: (corner: { x: number; z: number }, from: { x: number; z: number }) => boolean): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  const { min, max } = box;
+  const mx = Math.floor((min.x + max.x) / 2);
+  const mz = Math.floor((min.z + max.z) / 2);
+  for (const d of [2, 4]) {
+    const xs = [min.x - d, mx, max.x + d];
+    const zs = [min.z - d, mz, max.z + d];
+    for (const x of xs)
+      for (const z of zs) {
+        if (x === mx && z === mz) continue;
+        const corners = [min.x, max.x].flatMap((cx) => [min.z, max.z].map((cz) => ({ x: cx, z: cz })));
+        if (corners.every((c) => reach(c, { x: x + 0.5, z: z + 0.5 }))) out.push({ x, z });
+      }
+  }
   return out;
 }
 
@@ -1207,6 +1491,16 @@ export interface InstantInfo {
   check: CheckCell[];
   /** Commands a minute it is sent at. */
   perMinute: number;
+  /** Track B36: the box round the whole build. */
+  box: Box;
+  /** Track B36: its parts (one for a small build), in the order they are sent. */
+  parts: InstantPart[];
+  /** Track B36: parts with blocks not planned yet (not loaded when it was shown: planned when the bot gets there). */
+  unplanned: number;
+  /** Track B36: the commands those parts are guessed to take (their blocks at the planned parts' blocks a command). */
+  estimate: number;
+  /** Track B36: the build's own words (`design cabin`): `!build resume` plans it again from them. */
+  args: readonly string[];
 }
 
 export interface InstantMeta {
@@ -1214,6 +1508,8 @@ export interface InstantMeta {
   again: string;
   instant: string;
   perMinute: number;
+  /** Track B36: the build's own words (`design cabin`). */
+  args?: readonly string[];
 }
 
 /** The world box of a grid. */
@@ -1238,8 +1534,107 @@ export function instantInfo(g: Grid, r: PlanResult, t: InstantTargets, m: Instan
   }
   const alsoAt = new Set(t.also.map((c) => cellKey(c.pos)));
   const check: CheckCell[] = [...t.input.targets.filter((c) => !alsoAt.has(cellKey(c.pos))).map((c) => ({ pos: c.pos, name: c.kind.name, states: c.kind.states })), ...t.also];
-  const info: InstantInfo = { ...m, cells: r.cells, same, replaced, copies: r.clones, commands: r.ops.length, naive: r.naive, strategy: r.strategy, planMs: r.ms, left: t.left, refused: t.refused, kept: t.kept, check };
-  return { info, steps: r.ops.map((o) => ({ cmd: commandOf(g, o), box: worldBox(g, opBox(o)) })) };
+  const box = gridBox(g);
+  const steps = r.ops.map((o) => ({ cmd: commandOf(g, o), box: worldBox(g, opBox(o)) }));
+  const passes: [PartStep[], PartStep[], PartStep[]] = [[], [], []];
+  r.ops.forEach((o, i) => passes[passOf(o.phase)].push(steps[i]!));
+  const part: PartPlan = { box, passes, cells: r.cells, same, replaced, copies: r.clones, commands: r.ops.length, naive: r.naive, strategy: r.strategy, planMs: r.ms, left: t.left, kept: t.kept, check };
+  const info: InstantInfo = { ...m, cells: r.cells, same, replaced, copies: r.clones, commands: r.ops.length, naive: r.naive, strategy: r.strategy, planMs: r.ms, left: t.left, refused: t.refused, kept: t.kept, check, box, parts: [{ cut: { box, ix: 0, iz: 0 }, actions: [], holds: false, plan: part }], unplanned: 0, estimate: 0, args: m.args ?? [] };
+  return { info, steps };
+}
+
+/** Track B36: a command of a part (its text and the box it changes). */
+export interface PartStep {
+  cmd: string;
+  box: Box;
+}
+
+/** Track B36: a part's plan: its grid's box (saved for `!undo`), its commands by pass, and its facts. */
+export interface PartPlan {
+  box: Box;
+  passes: [PartStep[], PartStep[], PartStep[]];
+  cells: number;
+  same: number;
+  replaced: Map<string, number>;
+  copies: number;
+  commands: number;
+  naive: number;
+  strategy: string;
+  planMs: number;
+  left: InstantTargets['left'];
+  kept: number;
+  check: CheckCell[];
+}
+
+/** Track B36: one part of an instant build: its columns, its steps, whether it holds a cell another part's command sets, its plan once made. */
+export interface InstantPart {
+  cut: PartCut;
+  actions: BuildAction[];
+  holds: boolean;
+  plan?: PartPlan;
+}
+
+/** Track B36: a part's targets planned (in slices: the bot keeps its ticks); undefined when they set nothing. */
+export async function planPart(t: InstantTargets, o: PlanOptions = {}): Promise<PartPlan | undefined> {
+  if (t.input.targets.length === 0) return undefined;
+  const g = gridOf(t.input);
+  if ('error' in g) return undefined;
+  const r = await planInstantAsync(g, o);
+  return instantInfo(g, r, t, { what: '', again: '', instant: '', perMinute: 0 }).info.parts[0]!.plan;
+}
+
+/** Track B36: the commands a part's plan sends, and the saves it makes for `!undo` (each within one structure's and one command's limit). */
+export function partSaves(box: Box): Box[] {
+  const sx = box.max.x - box.min.x + 1;
+  const sy = box.max.y - box.min.y + 1;
+  const sz = box.max.z - box.min.z + 1;
+  const h = Math.max(1, Math.min(sy, Math.floor(FILL_MAX / (sx * sz))));
+  const out: Box[] = [];
+  for (let y = box.min.y; y <= box.max.y; y += h) out.push({ min: { ...box.min, y }, max: { ...box.max, y: Math.min(box.max.y, y + h - 1) } });
+  return out;
+}
+
+/**
+ * Track B36: the whole build's facts from its parts (the planned ones summed; the rest counted by `estimate`: their
+ * blocks at the planned parts' blocks a command).
+ */
+export function partsInfo(parts: readonly InstantPart[], m: InstantMeta, box: Box, refused: InstantTargets['refused']): InstantInfo {
+  const replaced = new Map<string, number>();
+  let cells = 0;
+  let same = 0;
+  let copies = 0;
+  let commands = 0;
+  let planMs = 0;
+  let kept = 0;
+  let plannedSteps = 0;
+  let unplannedSteps = 0;
+  let unplanned = 0;
+  const left: InstantTargets['left'] = [];
+  const check: CheckCell[] = [];
+  const strategies = new Map<string, number>();
+  for (const p of parts) {
+    const q = p.plan;
+    const n = p.actions.filter((a) => a.t !== 'flow').length;
+    if (!q) {
+      if (n) unplanned++;
+      unplannedSteps += n;
+      continue;
+    }
+    plannedSteps += n;
+    cells += q.cells;
+    same += q.same;
+    copies += q.copies;
+    commands += q.commands;
+    planMs += q.planMs;
+    kept += q.kept;
+    left.push(...q.left);
+    check.push(...q.check);
+    for (const [k, v] of q.replaced) replaced.set(k, (replaced.get(k) ?? 0) + v);
+    if (q.commands) strategies.set(q.strategy, (strategies.get(q.strategy) ?? 0) + 1);
+  }
+  const estimate = unplannedSteps ? Math.ceil((unplannedSteps * Math.max(1, commands)) / Math.max(1, plannedSteps)) : 0;
+  const strategy = [...strategies].sort((a, b) => b[1] - a[1]).map(([k, v]) => (parts.length > 1 ? `${k} ${v}` : k)).join(', ') || 'none';
+  return { ...m, cells, same, replaced, copies, commands, naive: cells, strategy, planMs, left, refused, kept, check, box, parts: [...parts], unplanned, estimate, args: m.args ?? [] };
 }
 
 /** The cells read back that are not as planned (`blockAt`: the world model; a cell not loaded is not counted). */

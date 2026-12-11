@@ -460,15 +460,34 @@ export function loadPlan(a: LoadAsk, size: Vec3): OpPlan {
   };
 }
 
+/** Track B36: the undo of an instant build in parts (it goes to each part as the build did: no limit, no reach asked first). */
+export function undoInParts(p: OpPlan): boolean {
+  return p.kind === 'undo' && !!p.undo?.parts.some((x) => x.g !== undefined);
+}
+
+/** The box round all of `boxes`. */
+export function boundsOf(boxes: readonly Box[]): Box {
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const b of boxes)
+    for (const k of ['x', 'y', 'z'] as const) {
+      min[k] = Math.min(min[k], b.min[k]);
+      max[k] = Math.max(max[k], b.max[k]);
+    }
+  return { min, max };
+}
+
 export function undoPlan(e: UndoEntry): OpPlan {
-  const boxes = e.parts.map((p) => ({ min: p.min, max: p.max }));
+  // (Track B36: an instant build's parts go back last first, each part's saves in the order they were made)
+  const parts = e.parts.some((p) => p.g !== undefined) ? e.parts.map((p, i) => ({ p, i })).sort((a, b) => (b.p.g ?? 0) - (a.p.g ?? 0) || a.i - b.i).map((x) => x.p) : e.parts;
+  const boxes = parts.map((p) => ({ min: p.min, max: p.max }));
   return {
     kind: 'undo',
     command: 'undo',
     label: `undo ${e.label}`,
     changes: boxes,
     reads: [],
-    steps: e.parts.map((p) => ({ cmd: loadCommand(p.name, p.min), box: { min: p.min, max: p.max } })),
+    steps: parts.map((p) => ({ cmd: loadCommand(p.name, p.min), box: { min: p.min, max: p.max } })),
     saves: [],
     blocks: total(boxes),
     undo: e,
@@ -755,15 +774,20 @@ export function checkPlan(p: OpPlan, f: Facts, tally = true): Checked {
     if (b.min.y < WORLD_MIN_Y) return no(`the box reaches below the world (y ${WORLD_MIN_Y} is the lowest)`);
     if (b.max.y > WORLD_MAX_Y) return no(`the box reaches above the world (y ${WORLD_MAX_Y} is the highest)`);
   }
-  if (p.blocks > OPERATOR_MAX_BLOCKS) return no(`${p.blocks} blocks is more than one go takes (${OPERATOR_MAX_BLOCKS}): do it in smaller boxes`);
-  for (const b of all) {
-    const u = unloadedIn(b, f.blockAt);
-    if (u) return no(notLoadedWords(u, f.self));
-  }
+  // (Track B36: an instant build has its own limit, INSTANT_MAX, and reads its cells part by part; one in parts takes the
+  // bot off each part before it is sent)
+  const walks = undoInParts(p);
+  const parts = p.build ? p.build.parts.length : walks ? 2 : 0;
+  if (!p.build && !walks && p.blocks > OPERATOR_MAX_BLOCKS) return no(`${p.blocks} blocks is more than one go takes (${OPERATOR_MAX_BLOCKS}): do it in smaller boxes`);
+  if (!p.build && !walks)
+    for (const b of all) {
+      const u = unloadedIn(b, f.blockAt);
+      if (u) return no(notLoadedWords(u, f.self));
+    }
   for (const b of p.changes) {
     const pl = f.players.find((q) => playerOver(b, [q.feet]));
     if (pl) return no(`${pl.name} is in or on the box (at ${at(floorV(pl.feet))}): ask them to step off, then ask again`);
-    if (f.self && playerOver(b, [f.self])) return no(`I am in or on the box (at ${at(floorV(f.self))}): move me off it first (!goto), then ask again`);
+    if (f.self && parts <= 1 && playerOver(b, [f.self])) return no(`I am in or on the box (at ${at(floorV(f.self))}): move me off it first (!goto), then ask again`);
   }
   if (p.clone && boxesOverlap(p.clone.box, cloneDest(p.clone))) return no('the copy would overlap its own box: put the corner farther away');
   const warnings: string[] = [];
@@ -774,8 +798,9 @@ export function checkPlan(p: OpPlan, f: Facts, tally = true): Checked {
   }
   if (!tally) return { warnings };
   const t = tallyPlan(p, f.blockAt);
+  if (t.unloaded && walks) return { warnings };
   if (t.unloaded) return no(notLoadedWords(t.unloaded, f.self));
-  if (p.kind !== 'load' && p.kind !== 'undo' && changedCells(t) === 0) return { refusal: `${p.command}: nothing to change (${t.same ? `${t.same} already as asked` : 'no block there matches'}${t.kept ? `, ${t.kept} left as they are` : ''})`, warnings: [], tally: t };
+  if (p.kind !== 'load' && p.kind !== 'undo' && !p.build?.unplanned && changedCells(t) === 0) return { refusal: `${p.command}: nothing to change (${t.same ? `${t.same} already as asked` : 'no block there matches'}${t.kept ? `, ${t.kept} left as they are` : ''})`, warnings: [], tally: t };
   const replaced = new Map<string, number>();
   for (const g of t.into.values()) for (const [k, v] of g) replaced.set(k, (replaced.get(k) ?? 0) + v);
   const items = new Map([...replaced].filter(([k]) => holdsItems(k)));
@@ -818,18 +843,37 @@ export function commandSeconds(n: number, perMinute: number, each = 0.2): number
 export function buildSummary(b: InstantInfo, box: Box, t: Tally | undefined): string {
   const copies = b.copies ? ` (${b.copies} of them ${b.copies === 1 ? 'a copy' : 'copies'} of what it built before)` : '';
   const replaced = t?.into.get(BUILD);
-  const parts = [`${plural(b.cells, 'block')} to set in ${plural(b.commands, 'command')}${copies}, in ${boxWords(box)}`];
+  // (Track B36: a build in parts says how many; the parts not loaded yet are guessed from the others)
+  const guess = b.unplanned ? `; about ${b.estimate} more for ${plural(b.unplanned, 'part')} I plan when I get there` : '';
+  const inParts = b.parts.length > 1 ? `, in ${plural(b.parts.length, 'part')} of whole columns` : '';
+  const parts = [`${plural(b.cells, 'block')} to set in ${plural(b.commands, 'command')}${copies}${guess}${inParts}, in ${boxWords(box)}`];
   if (replaced?.size) parts.push(`it replaces ${kindsWords(replaced)}`);
   if (b.same) parts.push(`${b.same} already as planned`);
   if (b.left.length) parts.push(`${plural(b.left.length, 'cell')} holding a block someone built left as ${b.left.length === 1 ? 'it is' : 'they are'}`);
   return `build: ${b.what} instantly: ${parts.join('; ')}`;
 }
 
+/**
+ * Track B36: how long `n` commands take at `perMinute`, and at the most `buildInstantRate` takes when that is faster:
+ * `about 41 min at 60 a minute (!set buildInstantRate 240: about 10 min)`.
+ */
+export function rateWords(n: number, perMinute: number, most = INSTANT_RATE_MAX): string {
+  const t = commandSeconds(n, perMinute);
+  const faster = perMinute < most ? commandSeconds(n, most) : t;
+  return `about ${secondsWords(t)} at ${perMinute} a minute${faster < t - 30 ? ` (!set buildInstantRate ${most}: about ${secondsWords(faster)})` : ''}`;
+}
+
+/** The most commands a minute `buildInstantRate` takes (config/settings.ts). */
+export const INSTANT_RATE_MAX = 240;
+
 /** How many commands a plan sends, in words: `1 command` / `4 parts, 8 commands with the undo saves`. */
 export function commandWords(p: OpPlan): string {
   const n = p.steps.length + p.saves.length;
   if (p.kind === 'undo') return `${p.steps.length} command${p.steps.length === 1 ? '' : 's'}`;
-  if (p.build) return `${plural(p.steps.length, 'command')} after ${plural(p.saves.length, 'save')} for !undo, about ${secondsWords(commandSeconds(n, p.build.perMinute))}`;
+  if (p.build) {
+    const cmds = p.steps.length + p.build.estimate;
+    return `${plural(cmds, 'command')}${p.build.estimate ? ' or so' : ''} after ${plural(p.saves.length, 'save')} for !undo, ${rateWords(cmds + p.saves.length, p.build.perMinute)}`;
+  }
   if (p.steps.length === 1 && p.saves.length <= 1) return 'one command, after saving what is there for !undo';
   return `${p.steps.length} part${p.steps.length === 1 ? '' : 's'} of at most ${COMMAND_BLOCKS} blocks, ${n} commands with the saves for !undo`;
 }
@@ -841,7 +885,7 @@ export function previewLines(p: OpPlan, c: Checked, ago?: string): { summary: st
   let summary: string;
   if (p.fill) summary = `${cmd}: ${boxWords(p.fill.box)}: ${t ? changeWords(t) : '?'}${t?.same ? `; ${t.same} already ${p.fill.block}` : ''}${t?.kept ? `; ${t.kept} left as they are` : ''}`;
   else if (p.clone) summary = `clone: ${boxWords(p.clone.box)} onto ${at(cloneDest(p.clone).min)} to ${at(cloneDest(p.clone).max)}${p.clone.move ? ' (moved: the box becomes air)' : ''}: ${t ? changeWords(t) : '?'}${t?.same ? `; ${t.same} the same already` : ''}${t?.kept ? `; ${t.kept} left as they are (masked)` : ''}`;
-  else if (p.build) summary = buildSummary(p.build, p.changes[0]!, t);
+  else if (p.build) summary = buildSummary(p.build, p.build.box, t);
   else if (p.load) summary = `structure: load ${p.load.name} at ${boxWords(p.changes[0]!)}${p.load.rotate ? `, rotated ${p.load.rotate}` : ''}${p.load.mirror !== 'none' ? `, mirrored ${p.load.mirror}` : ''}: ${t ? changeWords(t, p.load.name) : '?'}`;
   else summary = `undo: puts back what ${p.undo?.label ?? 'the last command'} changed${ago ? ` ${ago}` : ''}: ${p.changes.map((b) => `${at(b.min)} to ${at(b.max)}`).slice(0, 2).join(', ')}${p.changes.length > 2 ? ` and ${p.changes.length - 2} more parts` : ''} (${p.blocks} blocks${t ? `, now ${kindsWords(t.into.get('?') ?? new Map(), 3)}` : ''})`;
   const careful = c.warnings.length ? `${cmd}: careful: ${c.warnings.join('; ')}` : undefined;
@@ -893,6 +937,8 @@ export interface UndoPart {
   name: string;
   min: Vec3;
   max: Vec3;
+  /** Track B36: an instant build's part (its order in the job, a resumed job's after it): undone last first. */
+  g?: number;
 }
 
 export interface UndoEntry {
@@ -917,6 +963,17 @@ export interface BookData {
   next: number;
   undo: UndoEntry[];
   structures: StructureEntry[];
+  /** Track B36: the instant build that did not finish (`!build resume` goes on with it). */
+  instant?: InstantResume;
+}
+
+/** Track B36: an instant build not finished: its words, what it is, its undo entry, when it started. */
+export interface InstantResume {
+  args: string[];
+  what: string;
+  /** Its undo entry (its saves so far); undefined: nothing saved yet. */
+  n?: number;
+  at: number;
 }
 
 /** The book's file: BEDROCKBOT_OPERATOR_DIR/<server>.json, else <config dir>/operator/<server>.json, else none (memory). */
@@ -953,7 +1010,9 @@ export class OperatorBook {
       const undo = (Array.isArray(d.undo) ? d.undo : []).filter((e) => Number.isInteger(e?.n) && Array.isArray(e.parts) && e.parts.every((p) => typeof p?.name === 'string' && isVec(p.min) && isVec(p.max)));
       const structures = (Array.isArray(d.structures) ? d.structures : []).filter((s) => typeof s?.name === 'string' && isVec(s.size) && isVec(s.from?.min) && isVec(s.from?.max));
       const next = Math.max(Number.isInteger(d.next) ? d.next! : 1, ...undo.map((e) => e.n + 1));
-      this.data = { v: 1, next, undo, structures };
+      const i = d.instant;
+      const instant = i && Array.isArray(i.args) && i.args.every((a) => typeof a === 'string') && typeof i.what === 'string' && typeof i.at === 'number' && (i.n === undefined || Number.isInteger(i.n)) ? i : undefined;
+      this.data = { v: 1, next, undo, structures, ...(instant ? { instant } : {}) };
     } catch (e) {
       this.warn(`operator: ${this.file} could not be read (${e instanceof Error ? e.message : String(e)}): starting an empty book`);
     }
@@ -993,7 +1052,42 @@ export class OperatorBook {
   dropUndo(n: number): void {
     const before = this.data.undo.length;
     this.data.undo = this.data.undo.filter((e) => e.n !== n);
+    // (Track B36: an undone build is not resumed)
+    if (this.data.instant?.n === n) delete this.data.instant;
     if (this.data.undo.length !== before) this.save();
+  }
+
+  /** Track B36: more saves of entry `n` (an instant build's next part); false when the entry is gone. */
+  extendUndo(n: number, parts: readonly UndoPart[]): boolean {
+    const e = this.data.undo.find((x) => x.n === n);
+    if (!e) return false;
+    e.parts.push(...parts);
+    this.save();
+    return true;
+  }
+
+  /** Track B36: drop the saves `names` from entry `n`; false when no other save is left in it (the entry stays). */
+  dropUndoParts(n: number, names: readonly string[]): boolean {
+    const e = this.data.undo.find((x) => x.n === n);
+    if (!e) return false;
+    const keep = e.parts.filter((p) => !names.includes(p.name));
+    if (!keep.length) return false;
+    e.parts = keep;
+    this.save();
+    return true;
+  }
+
+  /** Track B36: the instant build `!build resume` goes on with, if any. */
+  instantResume(): InstantResume | undefined {
+    return this.data.instant;
+  }
+
+  /** Track B36: keep (or with undefined, forget) the instant build not finished. */
+  setInstantResume(r: InstantResume | undefined): void {
+    if (r) this.data.instant = r;
+    else if (!this.data.instant) return;
+    else delete this.data.instant;
+    this.save();
   }
 
   lastUndo(): UndoEntry | undefined {

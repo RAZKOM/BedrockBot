@@ -14,13 +14,17 @@
 //   castle   a recorded real `!design` of a castle (BUILD_INSTANT_CASTLE: .work's castle-call output, its rounds
 //            replayed), built at BUILD_INSTANT_CASTLE_RATE (240) a minute from over the castle, read back, undone
 //   drawn    the castle of instant-castle.ts (44 x 19 x 44, 3 617 blocks) answered to `!design` the same way
+//   gothic   Track B36: a real design over one part's size (the gothic hill castle, 70 x 53 x 78 with its site work:
+//            bot/test/unit/fixtures/design/gothic-hill-castle.json) moved onto the flat area, `!build design <name>
+//            instant` from 90 blocks west of it at BUILD_INSTANT_CASTLE_RATE: built in parts (the bot walking to the
+//            parts out of the server's reach), read back, `!undo yes` puts the area back (walking back)
 //   creative the bot set to creative by the console: `!build preset starter_house ...` (the builder's own build) takes
 //            its blocks from the creative inventory: the home chest's items and the carried ones stay as they were
 //   BUILD_INSTANT=1        run it (with BDS_E2E=1)
-//   BUILD_INSTANT_ONLY     a regular expression of the cases (probe|rate|house|design|bridge|castle|drawn|creative)
+//   BUILD_INSTANT_ONLY     a regular expression of the cases (probe|rate|house|design|bridge|castle|drawn|gothic|creative)
 //   BUILD_INSTANT_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1.
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -29,7 +33,7 @@ import type { Vec3 } from '../../src/connection/types.ts';
 import { designPlaces, designSite, type DesignFile } from '../../src/skills/build/design/answer.ts';
 import { DESIGN_FETCH_KEY } from '../../src/skills/build/design/config.ts';
 import { presetStructure, shippedPresets } from '../../src/skills/build/design/presets.ts';
-import { loadDesign } from '../../src/skills/build/design/store.ts';
+import { loadDesign, unpackDesign } from '../../src/skills/build/design/store.ts';
 import { placeStructure } from '../../src/skills/build/formats/index.ts';
 import { readLayers } from '../../src/skills/build/formats/layers.ts';
 import type { BuildBlock, Cell } from '../../src/skills/build/types.ts';
@@ -82,10 +86,10 @@ describe.skipIf(!RUN)('@bds build: instant builds with the game commands (Track 
   const idle = (b: BuildBot, what: string): Promise<true> => until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 600_000, what, 500);
 
   /** The area's checksum (truth:checksum) over a box. */
-  const checksum = async (b: BuildBot, min: Vec3, max: Vec3): Promise<string> => (await b.truth.ok<{ hash: string }>('checksum', [min.x, min.y, min.z, max.x, max.y, max.z])).hash;
+  const checksum = async (b: BuildBot, min: Vec3, max: Vec3): Promise<string> => (await truthLoaded<{ hash: string }>(b.truth, 'checksum', [min.x, min.y, min.z, max.x, max.y, max.z], 60_000)).hash;
 
   /** Every cell of `want` against the world (names), a layer at a time; the first differences named. */
-  async function readBack(b: BuildBot, want: ReadonlyMap<string, string>, what: string): Promise<number> {
+  async function readBack(b: BuildBot, want: ReadonlyMap<string, string>, what: string, hop?: (x: number, z: number) => Promise<void>): Promise<number> {
     const cells = [...want.keys()].map((k) => k.split(',').map(Number) as [number, number, number]);
     const min = { x: Math.min(...cells.map((c) => c[0])), y: Math.min(...cells.map((c) => c[1])), z: Math.min(...cells.map((c) => c[2])) };
     const max = { x: Math.max(...cells.map((c) => c[0])), y: Math.max(...cells.map((c) => c[1])), z: Math.max(...cells.map((c) => c[2])) };
@@ -94,7 +98,20 @@ describe.skipIf(!RUN)('@bds build: instant builds with the game commands (Track 
     const first: unknown[] = [];
     for (let y = min.y; y <= max.y; y++) {
       for (let z = min.z; z <= max.z; z += 8) {
-        const d = await b.truth.blocksDiff({ x: min.x, y, z }, { x: max.x, y, z: Math.min(max.z, z + 7) }, exp);
+        // (a chunk the server has not loaded again after a teleport: asked again for up to a minute)
+        const ask = () => b.truth.blocksDiff({ x: min.x, y, z }, { x: max.x, y, z: Math.min(max.z, z + 7) }, exp);
+        let d: Awaited<ReturnType<typeof ask>> | undefined;
+        for (let t0 = Date.now(); !d; ) {
+          try {
+            d = await ask();
+          } catch (e) {
+            if (!String(e).includes('unloaded_chunk') || Date.now() - t0 > 60_000) throw e;
+            // (`hop`: the bot taken over the chunk the server does not keep loaded)
+            const at = /"at":\{"x":(-?\d+),"y":-?\d+,"z":(-?\d+)\}/.exec(String(e));
+            if (hop && at) await hop(Number(at[1]), Number(at[2]));
+            await sleep(500);
+          }
+        }
         diffs += d.diffs;
         if (first.length < 10) first.push(...d.first.slice(0, 10 - first.length));
       }
@@ -126,7 +143,7 @@ describe.skipIf(!RUN)('@bds build: instant builds with the game commands (Track 
   }
 
   /** `cmd` (an instant build, with or without yes), then `!build yes` when it showed a preview, to the end line. */
-  async function instant(b: BuildBot, what: string, cmd: string): Promise<{ preview: string[]; end: string; secs: number; logs: string[] }> {
+  async function instant(b: BuildBot, what: string, cmd: string, endMs = 1_800_000): Promise<{ preview: string[]; end: string; secs: number; logs: string[] }> {
     const from = b.said.length;
     const logFrom = b.logs.length;
     const t0 = Date.now();
@@ -141,20 +158,27 @@ describe.skipIf(!RUN)('@bds build: instant builds with the game commands (Track 
     const yesFrom = b.said.length;
     const t1 = Date.now();
     if (!cmd.endsWith(" yes")) await b.command('!build yes');
-    const end = await b.reply((s) => /^build: (preset|design|file) .*: (done|built|failed|\d+ of)/.test(s) || s.startsWith("build: cannot"), yesFrom, 1_800_000);
+    const end = await b.reply((s) => /^build: (preset|design|file) .*: (done|built|failed|stopped|\d+ of)/.test(s) || s.startsWith("build: cannot"), yesFrom, endMs);
     await idle(b, `${what}: the job over`).catch(() => undefined);
     const secs = Math.round((Date.now() - t1) / 1000);
     const logs = b.logs.slice(logFrom).filter((l) => /operator: |command \/(fill|setblock|clone|structure)/.test(l));
     say(`${what}: ${secs} s; ${b.said.slice(yesFrom).join(' || ')}`);
-    say(`${what}: plan ${logs.filter((l) => l.includes('operator: build ')).join(' || ')}`);
+    say(`${what}: plan ${logs.filter((l) => /operator: build |planned: |walking to /.test(l)).join(' || ')}`);
     return { preview, end, secs, logs };
   }
 
-  /** `!undo yes` to its end line; the box's checksum then equals `before`. */
-  async function undo(b: BuildBot, what: string, min: Vec3, max: Vec3, before: string): Promise<void> {
+  /** `!undo yes` to its end line; the box's checksum then equals `before` (read from `look`, when given). */
+  async function undo(b: BuildBot, what: string, min: Vec3, max: Vec3, before: string, look?: Vec3): Promise<void> {
     const from = b.said.length;
+    const t0 = Date.now();
     await b.command('!undo yes');
-    const end = await b.reply((s) => /^undo: (put back|failed|\d+ of)/.test(s), from, 600_000);
+    const end = await b.reply((s) => /^undo: (put back|failed|\d+ of)/.test(s), from, 1_800_000);
+    say(`${what}: undo ${Math.round((Date.now() - t0) / 1000)} s`);
+    if (look) {
+      await teleport(b, centre(look));
+      await sleep(3000);
+      for (const x of [min.x, max.x]) for (const z of [min.z, max.z]) await truthLoaded(b.truth, 'block', [x, min.y, z], 60_000);
+    }
     await sleep(1500);
     const after = await checksum(b, min, max);
     say(`${what}: ${end}; the area ${after === before ? 'as it was' : `NOT as it was (${before} -> ${after})`}`);
@@ -388,6 +412,143 @@ describe.skipIf(!RUN)('@bds build: instant builds with the game commands (Track 
   it.skipIf(!want('drawn'))('drawn: the drawn castle near the size of a design site (44 x 19 x 44, 3 617 blocks), `!build design <name> instant yes`: read back, undone', async () => {
     await castleCase('drawn', undefined);
   }, 3_600_000);
+
+  it.skipIf(!want('gothic'))('gothic: the gothic hill castle (70 x 53 x 78, over one part) `!build design <name> instant` from beside it: in parts, read back, undone', async () => {
+    const b = bot!;
+    // the design moved onto the flat area: its lowest cell at the ground's level, its middle at home
+    const raw = JSON.parse(readFileSync(new URL('../unit/fixtures/design/gothic-hill-castle.json', import.meta.url), 'utf8')) as { at: number[]; digs: number[][]; digBoxes?: number[][]; site: { cells: number[][]; boxes?: number[][] }[]; asked?: object };
+    const all = unpackDesign(raw)!;
+    const cellsAt = designWant(all);
+    const box0 = boxOf(cellsAt);
+    const dx = home.x - Math.floor((box0.min.x + box0.max.x) / 2);
+    const dy = F - 1 - box0.min.y;
+    const dz = home.z - Math.floor((box0.min.z + box0.max.z) / 2);
+    const mv = (c: number[]): number[] => c.map((v, i) => v + [dx, dy, dz][i % 3]!);
+    const name = 'gothic_b36';
+    const moved = {
+      ...raw,
+      name,
+      at: mv(raw.at),
+      digs: raw.digs.map(mv),
+      ...(raw.digBoxes ? { digBoxes: raw.digBoxes.map(mv) } : {}),
+      site: raw.site.map((g) => ({ ...g, cells: g.cells.map(mv), ...(g.boxes ? { boxes: g.boxes.map(mv) } : {}) })),
+      asked: { ...raw.asked, x: home.x, y: F, z: home.z },
+    };
+    writeFileSync(join(designs, `${name}.json`), JSON.stringify(moved));
+    const d = loadDesign(designs, name)!;
+    const wantCells = designWant(d);
+    const { min, max } = boxOf(wantCells);
+    // (site work fills free cells only, as the builder does: a cell of it in the flat world's ground, not dug, stays)
+    const placed = new Set(designPlaces(d).map((p) => k3(p.pos)));
+    const dugCells = new Set(d.digs.map(([x, y, z]) => `${x},${y},${z}`));
+    let ground = 0;
+    for (const s of designSite(d))
+      if (s.pos.y < F && !placed.has(k3(s.pos)) && !dugCells.has(k3(s.pos))) {
+        wantCells.delete(k3(s.pos));
+        ground++;
+      }
+    say(`gothic: ${ground} cells of site work in the ground left as they are`);
+    say(`gothic: ${d.blocks} blocks, ${d.siteBlocks} of site work, ${d.digs.length} dug, ${wantCells.size} cells in ${max.x - min.x + 1} x ${max.y - min.y + 1} x ${max.z - min.z + 1} at ${min.x} ${min.y} ${min.z}`);
+    const mid = { x: Math.floor((min.x + max.x) / 2), y: F, z: Math.floor((min.z + max.z) / 2) };
+    await teleport(b, centre(mid));
+    await clearArea(b.truth, mid, 48, Math.max(24, max.y - F + 2));
+    // the hill it was drawn on: stone in each column up to under its lowest cell, and in every cell it digs (a torch
+    // standing on the hill has its ground; the digs dig)
+    const lowest = new Map<string, number>();
+    for (const k of wantCells.keys()) {
+      const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+      lowest.set(`${x},${z}`, Math.min(lowest.get(`${x},${z}`) ?? Infinity, y));
+    }
+    const fills: [number, number, number, number, number, number][] = [];
+    for (let z = min.z; z <= max.z; z++) {
+      let run: [number, number, number] | undefined; // x0, x1, top
+      const flush = () => {
+        if (run && run[2] >= F) fills.push([run[0], F, z, run[1], run[2], z]);
+        run = undefined;
+      };
+      for (let x = min.x; x <= max.x + 1; x++) {
+        const top = x > max.x ? undefined : (lowest.get(`${x},${z}`) ?? F) - 1;
+        if (run && top === run[2]) run[1] = x;
+        else {
+          flush();
+          if (top !== undefined) run = [x, x, top];
+        }
+      }
+    }
+    const dugRows = new Map<string, number[]>();
+    for (const [x, y, z] of d.digs) dugRows.set(`${y},${z}`, [...(dugRows.get(`${y},${z}`) ?? []), x]);
+    for (const [yz, xs] of dugRows) {
+      const [y, z] = yz.split(',').map(Number) as [number, number];
+      xs.sort((a, c) => a - c);
+      let x0 = xs[0]!;
+      for (let i = 1; i <= xs.length; i++)
+        if (i === xs.length || xs[i] !== xs[i - 1]! + 1) {
+          fills.push([x0, y, z, xs[i - 1]!, y, z]);
+          if (i < xs.length) x0 = xs[i]!;
+        }
+    }
+    const tt = Date.now();
+    for (const f of fills) await truthLoaded(b.truth, 'fill', [...f, 'stone']);
+    say(`gothic: the hill: ${fills.length} fills of stone in ${Math.round((Date.now() - tt) / 1000)} s`);
+    await sleep(3000);
+    const before = await checksum(b, min, max);
+    // the bot 90 west of the castle: its far parts out of the server's reach (it walks), some not loaded when shown
+    const start = { x: min.x - 90, y: F, z: mid.z };
+    await teleport(b, centre(start));
+    await clearArea(b.truth, { x: start.x + 20, z: start.z }, 24, 4);
+    await sleep(4000);
+    const rate = b.settings.get('buildInstantRate');
+    b.settings.set('buildInstantRate', CASTLE_RATE);
+    try {
+      const r = await instant(b, 'gothic', `!build design ${name} instant`, 3_000_000);
+      say(`gothic: walks ${r.logs.filter((l) => l.includes('walking to ')).length}; parts planned on the way ${r.logs.filter((l) => l.includes(' planned: ')).length}`);
+      say(`gothic: the job's log ${r.logs.filter((l) => /instantly: |walking to /.test(l)).join(' || ')}`);
+      // over the castle's middle, falling slowly (a courtyard may be far below): the server keeps its chunks loaded
+      await buildCmd('effect', b.name, 'slow_falling', '1800', '0', 'true');
+      const over = (x: number, z: number) => teleport(b, centre({ x, y: max.y + 3, z }));
+      await over(mid.x, mid.z);
+      await sleep(3000);
+      // the server's cells first (the truth pack), then the bot's own end line: a cell the bot read wrong is named
+      const diffs = await readBack(b, wantCells, 'gothic', over);
+      if (OUT) writeFileSync(`${OUT}.commands`, `${r.logs.join('\n')}\n`);
+      if (diffs) {
+        // each cell the server holds wrong: the bot's own view of it and the commands whose box holds it
+        const first = (await b.truth.blocksDiff(min, { x: max.x, y: min.y + 3, z: max.z }, (c) => wantCells.get(k3(c)) ?? '*')).first;
+        for (const c of first.slice(0, 6) as { x: number; y: number; z: number; expected: string; actual: string }[]) {
+          const seen = b.built.mobility!.world.blockAt(c)?.name;
+          const cmds = r.logs.filter((l) => {
+            const m = /command \/(fill|setblock|clone) (-?\d+) (-?\d+) (-?\d+)(?: (-?\d+) (-?\d+) (-?\d+))?(?: (-?\d+) (-?\d+) (-?\d+))?/.exec(l);
+            if (!m) return false;
+            const a = [m[2], m[3], m[4]].map(Number) as [number, number, number];
+            const z2 = m[5] !== undefined && m[1] !== 'setblock' ? ([m[5], m[6], m[7]].map(Number) as [number, number, number]) : a;
+            const inBox = (p: [number, number, number], q: [number, number, number]) => c.x >= Math.min(p[0], q[0]) && c.x <= Math.max(p[0], q[0]) && c.y >= Math.min(p[1], q[1]) && c.y <= Math.max(p[1], q[1]) && c.z >= Math.min(p[2], q[2]) && c.z <= Math.max(p[2], q[2]);
+            if (m[1] === 'clone' && m[8] !== undefined) {
+              const to = [m[8], m[9], m[10]].map(Number) as [number, number, number];
+              return inBox(to, [to[0] + z2[0] - a[0], to[1] + z2[1] - a[1], to[2] + z2[2] - a[2]]);
+            }
+            return inBox(a, z2);
+          });
+          say(`gothic: ${c.x} ${c.y} ${c.z}: want ${c.expected}, the server ${c.actual}, the bot sees ${seen}; ${cmds.join(' || ')}`);
+        }
+      }
+      for (const m of r.logs.join(' ').matchAll(/(-?\d+) (-?\d+) (-?\d+) ([a-z_]+) holds ([a-z_]+)/g)) {
+        const c = await b.truth.ok<{ typeId: string; states: Record<string, unknown> }>('block', [Number(m[1]), Number(m[2]), Number(m[3])]);
+        say(`gothic: the bot read ${m[0]}; the server has ${c.typeId} ${JSON.stringify(c.states)}`);
+      }
+      expect(r.preview.join(' ')).toMatch(/in \d+ parts of whole columns/);
+      expect(diffs).toBe(0);
+      expect(r.end).toMatch(/: done: .* over \d+ parts.*read back: every cell as planned/);
+      // back to the west start: the undo walks to its parts as the build did
+      await teleport(b, centre(start));
+      await sleep(3000);
+      await undo(b, 'gothic', min, max, before, { x: mid.x, y: max.y + 3, z: mid.z });
+    } finally {
+      b.settings.set('buildInstantRate', rate);
+      await teleport(b, centre(home)).catch(() => undefined);
+      await clearArea(b.truth, mid, 48, Math.max(24, max.y - F + 2)).catch(() => undefined);
+      await buildCmd('effect', b.name, 'clear').catch(() => undefined);
+    }
+  }, 7_200_000);
 
   it.skipIf(!want('creative'))('creative: in creative the builder takes its blocks from the creative inventory: the chest and the carried items stay', async () => {
     const b = bot!;

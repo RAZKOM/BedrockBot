@@ -66,6 +66,7 @@ import { blockId, MAX_BUILD_CELLS, SECTION_CELLS, type BuildBlock, type BuildSpe
 import { resolveBlocks, sameBlock } from '../skills/build/states.ts';
 import type { BuildCells } from '../skills/operator/instant.ts';
 import { instantAsk, operatorOf } from './commands-operator.ts';
+import { roleAllows } from './roles.ts';
 import { CREATIVE_FIRST_ID, CreativeTaker, type CreativeTake } from '../skills/build/creative.ts'; // Track B33
 import { isCreativeMode } from '../world/creative.ts';
 import { StackRequests, sureInventory, type ScreenContainers } from '../skills/survival/screen.ts';
@@ -4849,13 +4850,22 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     name: 'build',
     tier: 'front', group: 'work', example: '!build wall 100 64 -54 109 -54 4 cobblestone', // Track AM tiers (merge)
     help: BUILD_HELP,
-    run: ({ line, sender, args, reply }) => {
+    run: ({ line, sender, args, role, reply }) => {
       // Track B33: `!build design|preset|file ... instant [yes]` and `!build yes|no`: the op'd world's commands
       const inst = instantAsk(args);
       if (inst) {
         const oc = operatorOf(d.task);
         if (!oc) return reply('build: instant builds need the operator commands (a walking bot)');
         return oc.build(inst, sender, reply);
+      }
+      // Track B36: `!build resume` goes on with an instant build that did not finish (the owner's, as instant builds
+      // are), unless the builder's own build stopped after it started
+      if (args.length === 1 && args[0]!.toLowerCase() === 'resume' && roleAllows(role ?? 'owner', 'owner')) {
+        const oc = operatorOf(d.task);
+        const rec = oc?.book.instantResume();
+        const own = loadProgress(progressFile);
+        const newer = !!own && own.state !== 'done' && Date.parse(own.at) > (rec?.at ?? Infinity);
+        if (oc && rec && !newer && oc.resume(sender, reply)) return;
       }
       void c.run(line, args, reply).catch((e: unknown) => {
         reply(`build: ${e instanceof Error ? e.message : String(e)}`);

@@ -3981,8 +3981,10 @@ other's blocks, as `!build design` does.
 How long: the commands are few (a house 20 to 70, a castle of 1 700 to 3 600 blocks under 200, by box, copy and
 overpaint), and the rate sets the time: under `buildInstantRate` commands a build goes at once, more wait for the
 minute. A castle `!design` drew (1 695 blocks) went in 28 s at 240 a minute and takes about 3 minutes at the default
-60; the survival builder estimated 30 minutes for it. A box over 262 144 blocks (a staircased map art) is refused: the
-survival build places it.
+60; the survival builder estimated 30 minutes for it. A build more than 64 across goes in parts of whole columns
+(Track B36), up to 512 x 384 x 512: the bot walks to each part the server does not reach, saves each into one `!undo`,
+and `!build resume` goes on with one that stopped half way (the instant build's when it stopped after the survival
+build did; [operator.md](operator.md) "Instant builds").
 
 | Setting | Default | What it does |
 |---|---|---|
