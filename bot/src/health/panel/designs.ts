@@ -24,6 +24,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import type { DesignCommand } from '../../chat/commands-design.ts';
+import { modelShort } from '../../skills/build/design/api.ts';
 import { GAME_NAMES, type BillRow, type DesignBill } from '../../skills/build/design/bom.ts';
 import { familyOf, shapeKinds, storedOffers } from '../../skills/build/design/swap.ts';
 import type { Logger } from '../../log.ts';
@@ -87,13 +88,20 @@ export interface PresetRow {
   repeats: boolean;
 }
 
+/** What a design call did (Track DG7: `turn`, like `swap`, makes no call: only a last line has it). */
+export type DesignKind = 'new' | 'change' | 'from' | 'bridge' | 'swap' | 'turn';
+
 /** The `designs` topic's value (and GET /api/designs). */
 export interface DesignsSummary {
   /** false: this task has no `!design` (no builder) or no designs folder; the screen lists the presets only. */
   on: boolean;
   month: { usd: number; calls: number; budget: number } | null;
-  busy: { kind: 'new' | 'change' | 'from' | 'bridge' | 'swap'; name: string | null; words: string; secs: number; round: number } | null;
-  last: { secs: number; ok: boolean; kind: 'new' | 'change' | 'from' | 'bridge' | 'swap'; name: string | null; rev: number | null; line: string; usd: number } | null;
+  /**
+   * The call in flight. Track DG7: the model the round asked (its short name), what the call does (`waiting` for the
+   * first event, `thinking`: nothing streams, `writing` its answer) and about how many tokens of the answer came.
+   */
+  busy: { kind: DesignKind; name: string | null; words: string; secs: number; round: number; model: string | null; phase: 'waiting' | 'thinking' | 'writing'; tokens: number } | null;
+  last: { secs: number; ok: boolean; kind: DesignKind; name: string | null; rev: number | null; line: string; usd: number } | null;
   /** Track DG6: changes when what the bot carries or the home chests hold changes (an open bill is asked again). */
   stock: number;
   designs: DesignRow[];
@@ -578,7 +586,7 @@ export class DesignsLive {
     return {
       on: true,
       month: m ? { ...m, usd: Math.round(m.usd * 100) / 100 } : null,
-      busy: b ? { kind: b.kind, name: b.name ?? null, words: b.words.slice(0, 200), secs: Math.max(0, Math.round((now - b.t0) / 1000)), round: b.round } : null,
+      busy: b ? { kind: b.kind, name: b.name ?? null, words: b.words.slice(0, 200), secs: Math.max(0, Math.round((now - b.t0) / 1000)), round: b.round, model: b.model ? modelShort(b.model) : null, phase: b.phase, tokens: b.tokens } : null,
       last: l ? { secs: Math.max(0, Math.round((now - l.at) / 1000)), ok: l.ok, kind: l.kind, name: l.name ?? null, rev: l.rev ?? null, line: l.line, usd: l.usd } : null,
       designs: this.rows(c, c.dir),
       presets,

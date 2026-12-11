@@ -11,8 +11,11 @@
 // every kind of it (`!design swap <name> <block> with <block>`), and "Use stored kinds" swaps every missing kind for a
 // stored one that holds the count (`!design swap <name> stored`). The table is asked again when the topic's `stock`
 // changes (the chests changed).
-import { DESIGN_TEX_KEY, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow, type WireView } from '../shared.ts';
+// Track DG7 (designrun.ts): a call in flight is a card at the top with Cancel; the change box and the Turn row (`!design
+// turn <name> <deg>`, no call) send once and say on the screen how it went; the words wait while the view loads.
+import { COMMAND_MAX, DESIGN_TEX_KEY, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow, type WireView } from '../shared.ts';
 import { createBom } from './bom.ts';
+import { createRun } from './designrun.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
 import { dur, nice, why, type El } from './dom.ts';
 import type { Page } from './page.ts';
@@ -83,6 +86,10 @@ export function setupDesigns(page: Page, views: Views): void {
   let asked = 0;
   /** The last call as the first summary had it (null: no summary yet), so only a call that ends while the page shows opens. */
   let seenLast: string | null = null;
+  /** Track DG7: the design on screen is the one opened last (false while its view loads: the change box waits). */
+  let ready = false;
+  const run = createRun(page);
+  const note = (t: string, bad?: boolean): void => run.note(t, bad);
 
   const get = async <T>(url: string): Promise<T> => {
     const r = await env.fetch(url, { cache: 'no-store', credentials: 'same-origin' });
@@ -124,6 +131,8 @@ export function setupDesigns(page: Page, views: Views): void {
   async function openView(o: Open, keep = false): Promise<void> {
     const n = ++asked;
     if (!keep || o.name !== open?.name) bom.unmark();
+    if (o.name !== open?.name) note('');
+    ready = false;
     open = o;
     box.hidden = false;
     say('loading ...');
@@ -139,6 +148,7 @@ export function setupDesigns(page: Page, views: Views): void {
     const same = keep && shown?.name === v.name && shown.kind === v.kind;
     shown = v;
     open = { kind: v.kind, name: v.name, rev: v.rev };
+    ready = true;
     renderView(v);
     const view = await viewer();
     if (!view || n !== asked) return;
@@ -167,6 +177,9 @@ export function setupDesigns(page: Page, views: Views): void {
     el('dg-texsw').hidden = !page.last.icons;
     texSw.checked = texOn();
     el('dg-change').hidden = v.kind !== 'design';
+    el('dg-turnrow').hidden = v.kind !== 'design';
+    // Track DG7: the words fit the panel's command (COMMAND_MAX with `!design change <name> `)
+    words.maxLength = Math.max(1, COMMAND_MAX - `!design change ${v.name} `.length);
     el('dg-buildrow').hidden = v.kind !== 'design';
     el('dg-copy').hidden = v.kind !== 'preset';
     if (v.kind === 'preset' && sum?.presets.find((p) => p.name === v.name)?.ground === 'span') el('dg-busing').value = v.name; // a span preset opened: the bridge form copies it
@@ -215,9 +228,15 @@ export function setupDesigns(page: Page, views: Views): void {
     e?.preventDefault?.();
     const w = words.value.trim();
     if (!w || shown?.kind !== 'design') return;
-    words.value = '';
-    void page.send(`!design change ${shown.name} ${w}`, true);
+    if (!ready || open?.name !== shown.name) return note('Wait: the design is still loading.', true);
+    void run.act(`!design change ${shown.name} ${w}`, words);
   });
+  for (const deg of [90, 180, 270]) {
+    el(`dg-turn${deg}`).addEventListener('click', () => {
+      if (shown?.kind !== 'design' || !ready) return;
+      void run.act(`!design turn ${shown.name} ${deg}`, null);
+    });
+  }
   el('dg-copy').addEventListener('submit', (e) => {
     e?.preventDefault?.();
     if (shown?.kind !== 'preset') return;
@@ -292,18 +311,12 @@ export function setupDesigns(page: Page, views: Views): void {
   const presetItem = (p: PresetRow): El =>
     item(nice(p.name), `${p.about}. ${p.size.join('x')}, ${p.items} items${p.ground === 'buried' ? ', dug in' : ''}${p.repeats ? ', repeats' : ''}`, open?.kind === 'preset' && open.name === p.name ? 'on' : '', () => void openView({ kind: 'preset', name: p.name, rev: null }));
 
-  /** The call in flight: `designing v3 of hut: "add a chimney" 40 s`, counted here between messages. */
+  /** The call in flight: Track DG7's card (designrun.ts), counted here every second while the screen shows. */
   function tick(): void {
     env.clearTimeout(tickT);
     tickT = 0;
-    const b = sum?.busy;
-    const e = el('dg-busy');
-    e.hidden = !b;
-    if (!b) return;
-    const secs = b.secs + Math.max(0, Math.round((Date.now() - got) / 1000));
-    const what = b.kind === 'change' ? `a new version of ${nice(b.name ?? '')}` : b.kind === 'from' ? `a copy of ${nice(b.name ?? '')}` : b.kind === 'bridge' ? `a bridge of ${nice(b.name ?? '')}` : 'a design';
-    e.textContent = `Designing ${what}: "${b.words}" ... ${dur(secs)}${b.round ? ` (repair round ${b.round})` : ''}`;
-    if (views.shows('designs')) tickT = env.setTimeout(tick, 1000);
+    run.card(sum?.busy ?? null, got);
+    if (sum?.busy && views.shows('designs')) tickT = env.setTimeout(tick, 1000);
   }
 
   const take = (s: DesignsSummary): void => {

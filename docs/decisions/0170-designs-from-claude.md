@@ -315,3 +315,34 @@ $5 and 20 minutes a call, untried) where medium answered in four minutes. The si
 characters, about 90 000 tokens a call). A grass top for levelled ground (the bot cannot get grass blocks; grass
 grows onto dirt by itself). Raising the instant build's box limit (262 144 cells, decision 0157's): a castle 150
 across is over it; that is the instant builder's to change.
+
+## Addendum 6 (2026-12-11): a design call you can follow, and a turn with no call (Track DG7)
+
+Context: the owner asked for a change from the panel and could not tell whether it ran: a design call shows only its
+first `designing ...` line, and a castle's first round took 586 s. The first change from the panel never reached the
+bot; the second did. Then a change that only turned the castle 180 degrees cost $0.90 and five minutes of calls (Opus
+5.5 and a Sonnet repair round) for what the bot can do itself.
+
+1. **The call can be followed.** The call in flight keeps its round's model, its phase (waiting, thinking, writing) and
+   the answer's tokens as they stream (`ANSWER_CHARS_PER_TOKEN` 1.4: thinking streams nothing, so the answer is what
+   is counted). `!design status` says them in one line (a member may read it); the panel's Designs screen shows them
+   as a card with the words asked and the time; a second `!design` says which call runs and for how long.
+2. **The owner can cut it.** `!design cancel` (and the card's Cancel) aborts the call: no further round, nothing saved,
+   and the least it cost (its input and the answer streamed; a cut call's thinking is billed and not reported) is
+   added to the month's spend and said. Rejected: refunding or hiding a cancelled call's spend (it was paid).
+3. **An action from the panel says how it went.** What lost the first change (nothing of the first try is in the bot's
+   log, so it never reached the command runner): the change box cleared its words before the send and said every
+   outcome only in a 5-second toast; the box took 400 characters where the panel's command takes 256 (`POST /api/cmd`
+   answers 400 for a longer one and logs nothing; the owner's words are a long sentence); a refusal of the page itself
+   (the banner off for a moment) was a toast too; and a send while another design's view loaded went nowhere (or to
+   the design still on screen). Now the box takes what fits, sends once with a visible state, keeps its words until the bot took them, and says the
+   refusal (the server's, the roles', the bot's) under it in plain words; `page.run` gives a command's answer with
+   whether it was taken.
+4. **A turn is the bot's own.** `!design turn <name> 90|180|270` makes the next version turned about its footprint's
+   middle on its kept site with no call: the structure's rotation and its states, the site work turned with it, its
+   level and footings made again on the ground where they now lie. Site work fitted to a slope (a box on ground of
+   another height once turned, a terrace) is refused with the change call named. The turned version is checked like
+   any. A change whose words ask only for a turn is done so (the owner's words for the castle are one): the castle of
+   the recorded hills turns 180 with no call, its one level and its footings made again (unit test). Rejected: asking
+   the model for the site work alone after a turn (a call for what is often plain), and turning a bridge (its ends are
+   fixed).

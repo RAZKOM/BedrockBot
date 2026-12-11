@@ -18,6 +18,8 @@
 // top_p, top_k or an assistant prefill. A refusal (`stop_reason: refusal`) is an answer, not an error: its category is
 // said; the server-side fallback runs the request on another model first and `usage.iterations` says when one did.
 // The cost is the usage priced from PRICES (each iteration at its own model's prices when the usage itemises them).
+// Track DG7 (decision 0170 addendum 6): the progress as it streams (`onProgress`: the phase and the answer's tokens),
+// and the owner's cancel (`signal`): a cut call throws a `cancelled` DesignApiError with the least it cost.
 import { silentLogger, type Logger } from '../../../log.ts';
 import { ANTHROPIC_MESSAGES_URL, ANTHROPIC_VERSION, errorLine, scrubKey, type ResponseContext } from '../../../nl/anthropic.ts';
 
@@ -110,11 +112,34 @@ export function usdText(usd: number): string {
 export class DesignApiError extends Error {
   /** What the call cost before it failed (input billed on a stream cut mid-way), when known. */
   readonly usd: number;
-  constructor(message: string, usd = 0) {
+  /** Track DG7: the owner cancelled it (`!design cancel`); `usd` is then the least it cost. */
+  readonly cancelled: boolean;
+  constructor(message: string, usd = 0, cancelled = false) {
     super(message);
     this.name = 'DesignApiError';
     this.usd = usd;
+    this.cancelled = cancelled;
   }
+}
+
+/**
+ * Track DG7: characters of an answer's text a token, for the progress card's "about N tokens written". Measured over
+ * the 38 recorded answers of Tracks DG2 and DG5 (.work/dg7/ratio.mjs): the repair rounds, which think little, wrote 1.31
+ * to 1.73 characters a billed output token (median 1.4); a first round's thinking is billed as output but never streams
+ * (the thinking blocks come empty), so the count is of the answer as it is written.
+ */
+export const ANSWER_CHARS_PER_TOKEN = 1.4;
+
+/** Track DG7: what a call in flight is doing: waiting for the first event, thinking (nothing streams), writing its answer. */
+export type CallPhase = 'waiting' | 'thinking' | 'writing';
+
+/** Track DG7: a call's progress as it streams. */
+export interface CallProgress {
+  phase: CallPhase;
+  /** The answer's characters so far (text deltas; thinking streams none). */
+  chars: number;
+  /** About how many output tokens they are (ANSWER_CHARS_PER_TOKEN). */
+  tokens: number;
 }
 
 export interface ApiMessage {
@@ -212,7 +237,15 @@ export class StreamState {
   tokens: Tokens = { ...NO_TOKENS };
   iterations: { type: string; model?: string; tokens: Tokens }[] | undefined;
   error: string | undefined;
+  /** Track DG7: the phase and the answer's characters so far (the progress card). */
+  phase: CallPhase = 'waiting';
+  chars = 0;
   private blocks = new Map<number, string>();
+
+  /** Track DG7: the progress so far. */
+  progress(): CallProgress {
+    return { phase: this.phase, chars: this.chars, tokens: Math.round(this.chars / ANSWER_CHARS_PER_TOKEN) };
+  }
 
   feed(event: string, data: string): void {
     let d: Record<string, unknown>;
@@ -227,6 +260,7 @@ export class StreamState {
         const m = d.message as { model?: unknown; usage?: Record<string, unknown> } | undefined;
         if (typeof m?.model === 'string') this.model = m.model;
         this.tokens = { ...this.tokens, ...tokensOf(m?.usage) };
+        this.phase = 'thinking';
         return;
       }
       case 'content_block_start': {
@@ -234,11 +268,17 @@ export class StreamState {
         const kind = typeof b?.type === 'string' ? b.type : '';
         this.blocks.set(num(d.index), kind);
         if (kind === 'fallback' && typeof b?.to?.model === 'string') this.fallbackTo = b.to.model;
+        if (kind === 'thinking' || kind === 'redacted_thinking') this.phase = 'thinking';
+        else if (kind === 'text') this.phase = 'writing';
         return;
       }
       case 'content_block_delta': {
         const delta = d.delta as { type?: unknown; text?: unknown } | undefined;
-        if (delta?.type === 'text_delta' && typeof delta.text === 'string') this.text += delta.text;
+        if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
+          this.text += delta.text;
+          this.chars += delta.text.length;
+          this.phase = 'writing';
+        }
         return;
       }
       case 'message_delta': {
@@ -291,9 +331,22 @@ export interface CallOptions {
   fetch?: typeof fetch;
   log?: Logger;
   now?: () => number;
+  /** Track DG7: the owner's cancel (`!design cancel`): the call is cut and what it cost so far is said. */
+  signal?: AbortSignal;
+  /** Track DG7: the progress after each chunk of the stream (the phase, the answer's characters). */
+  onProgress?: (p: CallProgress) => void;
 }
 
 const TIMEOUT_NAMES = new Set(['TimeoutError', 'AbortError']);
+
+/** Track DG7: the least a cut call cost: its input as message_start said, the answer's tokens as streamed (thinking is not told). */
+function cutCost(st: StreamState, model: string): number {
+  const out = Math.max(st.tokens.output, st.progress().tokens);
+  const s = new StreamState();
+  s.model = st.model;
+  s.tokens = { ...st.tokens, output: out };
+  return s.cost(model).usd;
+}
 
 /** One streamed design call: the answer, its stop and its cost; a DesignApiError (a plain chat line) for anything else. */
 export async function callDesign(r: DesignRequest, o: CallOptions): Promise<DesignCall> {
@@ -302,9 +355,11 @@ export async function callDesign(r: DesignRequest, o: CallOptions): Promise<Desi
   const now = o.now ?? Date.now;
   const t0 = now();
   const secs = Math.round(r.timeoutMs / 1000);
-  const signal = AbortSignal.timeout(r.timeoutMs);
+  const signal = o.signal ? AbortSignal.any([AbortSignal.timeout(r.timeoutMs), o.signal]) : AbortSignal.timeout(r.timeoutMs);
+  const cancelled = (): boolean => o.signal?.aborted === true;
   let res: Response;
   try {
+    if (cancelled()) throw new DesignApiError('cancelled', 0, true);
     res = await f(ANTHROPIC_MESSAGES_URL, {
       method: 'POST',
       headers: { ...designHeaders(r.model), 'x-api-key': o.key },
@@ -312,6 +367,7 @@ export async function callDesign(r: DesignRequest, o: CallOptions): Promise<Desi
       signal,
     });
   } catch (e) {
+    if (cancelled()) throw new DesignApiError('cancelled', 0, true);
     if (e instanceof Error && TIMEOUT_NAMES.has(e.name)) throw new DesignApiError(`the Claude API did not answer within ${secs} s: try again, or raise design.timeoutMs`);
     const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : e instanceof Error ? e.message : String(e);
     throw new DesignApiError(`cannot reach the Claude API (${scrubKey(cause, o.key).slice(0, 80)}): check this machine's internet connection`);
@@ -339,10 +395,17 @@ export async function callDesign(r: DesignRequest, o: CallOptions): Promise<Desi
       if (cut < 0) continue;
       for (const ev of sseEvents(buf.slice(0, cut))) st.feed(ev.event, ev.data);
       buf = buf.slice(cut + 2);
+      o.onProgress?.(st.progress());
+      if (cancelled()) throw new DesignApiError('cancelled', 0, true);
     }
     buf += decoder.decode();
     for (const ev of sseEvents(buf)) st.feed(ev.event, ev.data);
   } catch (e) {
+    if (cancelled()) {
+      const least = cutCost(st, r.model);
+      log.info(`design: ${st.model || r.model} cancelled by the owner after ${now() - t0} ms: input ${st.tokens.input}, cache write ${st.tokens.cacheWrite}, answer ${st.chars} characters, at least $${least.toFixed(4)}`);
+      throw new DesignApiError('cancelled', least, true);
+    }
     const spent = st.cost(r.model).usd;
     if (e instanceof DesignApiError) throw new DesignApiError(e.message, spent);
     if (e instanceof Error && TIMEOUT_NAMES.has(e.name)) throw new DesignApiError(`the Claude API did not finish the design within ${secs} s: try again, or raise design.timeoutMs`, spent);

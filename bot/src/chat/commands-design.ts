@@ -23,6 +23,11 @@
 //   !design forget <name>                 removes one (every version)
 //   !design presets                       the preset builds that ship with the bot (!build preset <name> builds one)
 //   !design cost                          this month's spend against design.monthlyUsd
+//   !design status                        Track DG7: the call running (what was asked, the model, the round, the time,
+//                                         the answer's tokens so far), or how the last one ended
+//   !design cancel                        Track DG7: the call running cut (what it spent is still paid, and said)
+//   !design turn <name> 90|180|270        Track DG7: the next version turned clockwise about its footprint's middle,
+//                                         no call (a change whose words ask only for a turn is done so too)
 //
 // The owner's alone (chat/roles.ts: each design is a paid call); `list`, `cost`, `presets` and `versions` a member's to
 // read. One design at a time; the call runs beside whatever the bot does (no process: the body is not held), so
@@ -50,7 +55,9 @@ import { viewCardinal, type Cardinal } from '../skills/build/states.ts';
 import type { Bill } from '../skills/build/bill.ts';
 import { blockId, type BuildBlock, type Cell } from '../skills/build/types.ts';
 import { LINE_BYTES, REPLY_LINES, cutBytes, wrapAll } from '../skills/build/reply.ts';
-import { callDesign, modelShort, usdText, type DesignCall, type DesignRequest } from '../skills/build/design/api.ts';
+import { callDesign, modelShort, usdText, type CallPhase, type DesignCall, type DesignRequest } from '../skills/build/design/api.ts';
+import { frontOf, parseTurn, turnAnswer, turnAsked, turnBetween, turnCardinal, type TurnDeg } from '../skills/build/design/turn.ts'; // Track DG7
+import { durationText } from '../events/registry.ts';
 import { DESIGN_FETCH_KEY, DESIGN_VALUE_KEY, resolveDesignConfig, type DesignConfig, type DesignJob } from '../skills/build/design/config.ts';
 import { billShort, carriedShort, checkDesign, type CheckResult } from '../skills/build/design/check.ts';
 import { runDesigner, type DesignOutcome } from '../skills/build/design/designer.ts';
@@ -66,7 +73,7 @@ import { blockNamed, storedOffers, swapAnswer, swapPlan, type SwapPart } from '.
 import { designPlaces, designSite } from '../skills/build/design/answer.ts';
 import { DESIGN_LIMITS } from '../skills/build/design/answer.ts';
 
-export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | from <preset> [at <place>] [<words>] | bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] | bill <name> | swap <name> <block> with <block> [only structure|site] | swap <name> stored | versions <name> | use <name> v<n> | list | forget <name> | presets | cost (Claude designs a build for where you stand; !build design <name> builds it)';
+export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | turn <name> 90|180|270 | from <preset> [at <place>] [<words>] | bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] | bill <name> | swap <name> <block> with <block> [only structure|site] | swap <name> stored | versions <name> | use <name> v<n> | list | forget <name> | presets | cost | status | cancel (Claude designs a build for where you stand; !build design <name> builds it)';
 
 /** decision 0170 addendum 5: a large site with more of it not loaded than this is refused, with where to go. */
 const UNLOADED_MAX = 0.2;
@@ -111,13 +118,19 @@ export interface DesignHost {
 
 /** What a design call in flight is (the panel's progress line). */
 export interface DesignBusy {
-  kind: 'new' | 'change' | 'from' | 'bridge' | 'swap';
+  /** (`swap` and `turn` make no call: only a last line has them) */
+  kind: 'new' | 'change' | 'from' | 'bridge' | 'swap' | 'turn';
   /** The design changed (`change`) or the preset started from (`from`). */
   name?: string;
   words: string;
   t0: number;
   /** The call's round (0 the first; 1 and 2 the repair rounds). */
   round: number;
+  /** Track DG7: the model the round asked (none before the first call goes out). */
+  model?: string;
+  /** Track DG7: what the round's call is doing, and about how many tokens of its answer have come (thinking streams none). */
+  phase: CallPhase;
+  tokens: number;
 }
 
 /** How the last design call ended (the panel's line under the list). */
@@ -150,6 +163,8 @@ interface Job {
   carriedOnly: boolean;
   /** A change: the version it starts from. */
   base?: DesignFile;
+  /** A turn (Track DG7): the degrees clockwise; the owner's facing kept with it turns too (the panel's front). */
+  turned?: TurnDeg;
   /** `from`: the preset the copy starts from. */
   basedOn?: string;
   /** decision 0170 addendum 2: a bridge's answer may be longer than a site's, and its deck must walk end to end. */
@@ -158,7 +173,7 @@ interface Job {
   bridge?: BridgeMeta & { steps: number; pillars: number; rise: number; notes: string[] };
   /** A bridge drawn with no call: its outcome is ready. */
   plain?: DesignOutcome;
-  /** Track DG6: a swap: what it swapped (the reply's first line). */
+  /** Track DG6: a swap: what it swapped (the reply's first line); Track DG7: a turn's, how it turned. */
   swapped?: string;
 }
 
@@ -172,6 +187,8 @@ export function designCommandOf(task: object): DesignCommand | undefined {
 /** `!design`'s state: the design in flight, the last one's end, the changes the panel hears about. */
 export class DesignCommand {
   private busy: DesignBusy | undefined;
+  /** Track DG7: the owner's cancel of the call running. */
+  private abort: AbortController | undefined;
   private ended: DesignLast | undefined;
   private revision = 0;
   private readonly listeners: (() => void)[] = [];
@@ -284,6 +301,13 @@ export class DesignCommand {
     if (a === 'list' && c.args.length === 1) return this.list(c.reply);
     if (a === 'forget' && c.args.length === 2) return this.forget((c.args[1] ?? '').toLowerCase(), c.reply);
     if (a === 'cost' && c.args.length === 1) return c.reply(this.costLine());
+    if (a === 'status' && c.args.length === 1) return c.reply(this.statusLine()); // Track DG7
+    if (a === 'cancel' && c.args.length === 1) return c.reply(this.cancel());
+    if (a === 'turn' && c.args.length === 3) {
+      const deg = parseTurn(c.args[2] ?? '');
+      if (!deg) return c.reply(`usage: !design turn ${USAGE.turn}`);
+      return this.turn(c, (c.args[1] ?? '').toLowerCase(), { deg });
+    }
     if (a === 'presets' && c.args.length === 1) {
       for (const l of fit([presetsLine(this.h.presets())])) c.reply(l);
       return;
@@ -295,7 +319,7 @@ export class DesignCommand {
     if (a === 'change' && c.args.length >= 3) return this.change(c, (c.args[1] ?? '').toLowerCase(), c.args.slice(2).join(' ').trim());
     if (a === 'from' && c.args.length >= 2) return this.fromPreset(c, (c.args[1] ?? '').toLowerCase(), c.args.slice(2));
     if (a === 'bridge' && c.args.length >= 4) return this.bridge(c, c.args.slice(1));
-    if (['change', 'versions', 'use', 'from', 'bridge', 'bill', 'swap'].includes(a)) return c.reply(`usage: !design ${a} ${USAGE[a]}`);
+    if (['change', 'versions', 'use', 'from', 'bridge', 'bill', 'swap', 'turn'].includes(a)) return c.reply(`usage: !design ${a} ${USAGE[a]}`);
     return this.design(c);
   }
 
@@ -355,7 +379,7 @@ export class DesignCommand {
 
   /** Why a call cannot be made now (the folder, the key, the month's budget, one at a time). */
   private refuse(): string | undefined {
-    if (this.busy) return `design: one at a time (designing "${short(this.busy.words)}" for ${Math.round((this.h.now() - this.busy.t0) / 1000)} s)`;
+    if (this.busy) return `design: one at a time: ${this.busyWhat(this.busy)} for ${durationText((this.h.now() - this.busy.t0) / 1000)} (!design status; !design cancel stops it)`;
     if (!this.h.dir || !this.file()) return 'design: needs the config folder (not with --no-config)';
     const key = this.h.key();
     if (key.state !== 'set') return key.state === 'unset' ? 'design: no Claude API key: put it in ANTHROPIC_API_KEY or anthropic-api.key in the config folder (docs/natural-language.md "Setup with the Claude API")' : `design: the Claude API key is refused (${keyPlace(key.source)}: ${key.why})`;
@@ -430,6 +454,9 @@ export class DesignCommand {
 
   /** `!design change <name> <words>`: the next version, drawn from the current one at its kept site. */
   private change(c: { sender: Sender; reply: (m: string, tag?: TagLike) => void }, name: string, words: string): Promise<void> | void {
+    // Track DG7: words that ask only for a turn are a turn: no call
+    const turn = this.h.dir && loadDesign(this.h.dir, name) ? turnAsked(words) : undefined;
+    if (turn) return this.turn(c, name, turn, words);
     const no = this.refuse();
     if (no) return c.reply(no);
     const dir = this.h.dir!;
@@ -695,12 +722,93 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
   }
 
   private start(job: Job, reply: (m: string, tag?: TagLike) => void): Promise<void> {
-    this.busy = { kind: job.kind, ...(job.name ? { name: job.name } : {}), words: job.words, t0: this.h.now(), round: 0 };
+    this.busy = { kind: job.kind, ...(job.name ? { name: job.name } : {}), words: job.words, t0: this.h.now(), round: 0, phase: 'waiting', tokens: 0 };
+    this.abort = new AbortController();
     this.changed();
     return this.finish(job, reply).finally(() => {
       this.busy = undefined;
+      this.abort = undefined;
       this.changed();
     });
+  }
+
+  /** Track DG7: `designing v2 of hut ("add a chimney")`, `designing ("a small house")` (the status line and a refusal). */
+  private busyWhat(b: DesignBusy): string {
+    const what = b.kind === 'change' ? `v${this.h.dir && b.name ? nextRevOf(this.h.dir, b.name) : '?'} of ${b.name ?? '?'} ` : b.kind === 'from' ? `from ${b.name ?? '?'} ` : b.kind === 'bridge' ? 'a bridge ' : '';
+    return `designing ${what}("${short(b.words)}")`;
+  }
+
+  /** Track DG7: `!design status`: the call running in one line, or how the last one ended. */
+  statusLine(): string {
+    const b = this.busy;
+    if (!b) {
+      const l = this.ended;
+      return l ? `design: no call running; the last (${durationText((this.h.now() - l.at) / 1000)} ago): ${short(l.line, 160)}` : 'design: no call running';
+    }
+    const doing = b.phase === 'writing' ? `writing its answer, about ${num(b.tokens)} tokens so far` : b.phase === 'thinking' ? 'thinking (nothing comes until it writes)' : 'asking';
+    return `design: ${this.busyWhat(b)} for ${durationText((this.h.now() - b.t0) / 1000)}: ${b.round ? `repair round ${b.round}` : 'round 1'}${b.model ? ` by ${modelShort(b.model)}` : ''}, ${doing}; !design cancel stops it`;
+  }
+
+  /** Track DG7: `!design cancel`: the call running is cut; its end line says what it spent. */
+  cancel(): string {
+    if (!this.busy || !this.abort) return 'design: no call running';
+    if (this.abort.signal.aborted) return 'design: cancelling already';
+    this.abort.abort();
+    return `design: cancelling ${this.busyWhat(this.busy)} (what it spent is still paid; the end line says how much)`;
+  }
+
+  /**
+   * Track DG7: `!design turn <name> 90|180|270`, and a change whose words ask only for a turn: the next version turned
+   * clockwise about its footprint's middle on its kept site, its site work with it where the ground allows
+   * (skills/build/design/turn.ts), placed and checked like any version, saved and said like a swap: no call, no cost.
+   */
+  private turn(c: { reply: (m: string, tag?: TagLike) => void }, name: string, ask: { deg: TurnDeg } | { to: Cardinal }, words?: string): Promise<void> | void {
+    if (!this.h.dir) return c.reply('design: needs the config folder (not with --no-config)');
+    const cur = loadDesign(this.h.dir, name);
+    if (!cur) return c.reply(`design: no design ${name} (!design list)`);
+    if (this.busy?.kind === 'change' && this.busy.name === name) return c.reply(`design ${name}: a change is being designed (wait for it, then turn)`);
+    if (cur.bridge) return c.reply(`design ${name}: a bridge lies between its ends: draw another with !design bridge`);
+    const ks = this.keptSite(name, cur);
+    if (typeof ks === 'string') return c.reply(ks);
+    const presets = this.h.presets();
+    const base = answerOf(cur, ks.slice.origin);
+    let deg: TurnDeg;
+    let how: string;
+    if ('to' in ask) {
+      const front = frontOf(designPlaces(cur), { x: cur.at[0], y: cur.at[1], z: cur.at[2] }, { x: cur.size[0], y: cur.size[1], z: cur.size[2] }, (['north', 'south', 'east', 'west'] as const).find((f) => f === cur.asked.facing));
+      const d = turnBetween(front.side, ask.to);
+      const its = front.door ? 'its entrance' : 'its front';
+      if (!d) return c.reply(`design ${name}: ${its} faces ${ask.to} already; nothing turned`);
+      deg = d;
+      how = `turned ${deg}, ${its} from ${front.side} to ${ask.to}`;
+    } else {
+      deg = ask.deg;
+      how = `turned ${deg} clockwise about its middle`;
+    }
+    const callOffer = `!design change ${name} turn it ${deg} and fit the ground work again asks the model (a paid call)`;
+    const t = turnAnswer(base, deg, ks.slice.origin, ks.slice, presets, DESIGN_LIMITS);
+    if (!t.ok) return c.reply(`design ${name}: not turned: ${t.why}; ${callOffer}`);
+    const placed = placeAnswer(t.answer, ks.slice.origin, presets, DESIGN_LIMITS, { slice: ks.slice });
+    if (!placed.ok) return c.reply(`design ${name}: not turned: ${placed.errors.slice(0, 2).join('; ')}; ${callOffer}`);
+    const job: Job = {
+      kind: 'turn',
+      name,
+      words: words ?? `turn ${deg}`,
+      slice: ks.slice,
+      snap: ks.snap,
+      ...(ks.sliceRef ? { sliceRef: ks.sliceRef } : {}),
+      feet: { x: cur.asked.x, y: cur.asked.y, z: cur.asked.z },
+      materials: '',
+      request: '',
+      carried: new Map(),
+      carriedOnly: false,
+      base: cur,
+      turned: deg,
+      swapped: `${how}${words ? ' (the words asked only for a turn: done with no call)' : ''}`,
+    };
+    const result = this.checkJob(job, placed.placed);
+    if (result.errors.length) return c.reply(`design ${name}: turned, it does not pass the checks, nothing saved: ${result.errors.slice(0, 2).join('; ')}; ${callOffer}`);
+    return this.finish({ ...job, plain: { kind: 'ok', answer: t.answer, placed: placed.placed, result, usd: 0, estimated: false, calls: 0, model: cur.model, models: [], repairs: 0 } }, c.reply);
   }
 
   private async finish(job: Job, reply: (m: string, tag?: TagLike) => void): Promise<void> {
@@ -709,6 +817,8 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     const spent = this.file()!;
     const presets = this.h.presets();
     const key = this.h.key();
+    const abort = this.abort;
+    const t0 = this.busy?.t0 ?? this.h.now();
     const said: string[] = [];
     const say = (lines: readonly string[], ok = false, usd = 0, saved?: { name: string; rev: number }) => {
       for (const l of fit(lines)) {
@@ -723,7 +833,23 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       if (key.state !== 'set') return say(['design: no Claude API key']);
       try {
         out = await runDesigner(job.materials, job.request, {
-          call: (r: DesignRequest): Promise<DesignCall> => callDesign(r, { key: key.key, keySource: key.source, ...(this.h.fetch ? { fetch: this.h.fetch } : {}), log: this.h.log, now: () => this.h.now() }),
+          call: (r: DesignRequest): Promise<DesignCall> =>
+            callDesign(r, {
+              key: key.key,
+              keySource: key.source,
+              ...(this.h.fetch ? { fetch: this.h.fetch } : {}),
+              log: this.h.log,
+              now: () => this.h.now(),
+              ...(abort ? { signal: abort.signal } : {}),
+              // Track DG7: the card's phase and tokens (the topic samples them every 2 s)
+              onProgress: (p) => {
+                if (this.busy) {
+                  this.busy.phase = p.phase;
+                  this.busy.tokens = p.tokens;
+                }
+              },
+            }),
+          cancelled: () => abort?.signal.aborted === true,
           check: (p) => this.checkJob(job, p),
           system: designSystem(presets),
         presets,
@@ -737,9 +863,12 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
           }
         },
         mayCall: () => monthSpend(spent, this.h.now()).usd < cfg.monthlyUsd,
-        onRound: (round) => {
+        onRound: (round, model) => {
           if (this.busy) {
             this.busy.round = round;
+            this.busy.model = model;
+            this.busy.phase = 'waiting';
+            this.busy.tokens = 0;
             this.changed();
           }
         },
@@ -762,6 +891,8 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     const what = job.kind === 'change' ? `the change to ${job.name}` : job.kind === 'bridge' ? 'bridge' : 'design';
     switch (out.kind) {
       case 'error':
+        // Track DG7: a cancel says what it spent (at least: a cut call's thinking is paid and not told)
+        if (out.cancelled) return say([`design: cancelled after ${durationText((this.h.now() - t0) / 1000)}; nothing saved; spent ${out.usd > 0 ? `at least ${usdText(out.usd)}${out.calls ? ` by ${modelsText(out.models)}` : ''} (the thinking of a cut call is paid too and not told)` : 'nothing'}`], false, out.usd);
         return say([`design: ${out.message}${out.usd > 0 ? ` (${cost})` : ''}`], false, out.usd);
       case 'refused':
         return say([`design: the model declined this request${out.category ? ` (${out.category})` : ''}; nothing saved (${cost}${by})`], false, out.usd);
@@ -796,7 +927,7 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       size: [p.size.x, p.size.y, p.size.z],
       digs: out.result.digs.map((c) => [c.x, c.y, c.z]),
       site: siteGroups(out.result.site),
-      asked: base ? base.asked : { x: job.feet.x, y: job.feet.y, z: job.feet.z, facing: job.slice.facing, ...(this.h.dimension() !== undefined ? { dimension: this.h.dimension() } : {}) },
+      asked: base ? (job.turned ? { ...base.asked, facing: turnFacing(base.asked.facing, job.turned) } : base.asked) : { x: job.feet.x, y: job.feet.y, z: job.feet.z, facing: job.slice.facing, ...(this.h.dimension() !== undefined ? { dimension: this.h.dimension() } : {}) },
       request: base ? base.request : job.words,
       model: out.model,
       usd: Math.round(out.usd * 10_000) / 10_000,
@@ -884,13 +1015,14 @@ const USAGE: Record<string, string> = {
   change: '<name> <words> (the next version of a design: !design change oak_cottage add a chimney)',
   versions: '<name>',
   use: '<name> v<n> (!design versions <name> lists them)',
+  turn: '<name> 90|180|270 (clockwise from above, about its middle; no call, no cost)',
   from: '<preset> [at <waypoint|x y z>] [<words>] (!design presets lists them)',
 };
 
 const nextRevOf = (dir: string, name: string): number => nextRev(dir, name);
 
 /** decision 0170 addendum 3: the job a call does (its model: `design.models.<job>`; a repair round's: `repair`). */
-export const JOB_OF: Readonly<Record<DesignBusy['kind'], DesignJob>> = { new: 'draw', from: 'fit', bridge: 'bridge', change: 'change', swap: 'change' }; // (a swap makes no call)
+export const JOB_OF: Readonly<Record<DesignBusy['kind'], DesignJob>> = { new: 'draw', from: 'fit', bridge: 'bridge', change: 'change', swap: 'change', turn: 'change' }; // (a swap and a turn make no call)
 
 /** `Sonnet 5.5`, `Fable 5.2, then Sonnet 5.5` (each model once, in the order the rounds asked them). */
 export function modelsText(models: readonly string[]): string {
@@ -1026,4 +1158,10 @@ export function registerDesignCommands(d: CommandDeps, values: Readonly<Record<s
     },
   });
   return c;
+}
+
+/** The owner's facing kept with a design, turned with it (one not a side stays as it is). */
+function turnFacing(f: string, deg: TurnDeg): string {
+  const side = (['north', 'south', 'east', 'west'] as const).find((c) => c === f);
+  return side ? turnCardinal(side, deg) : f;
 }

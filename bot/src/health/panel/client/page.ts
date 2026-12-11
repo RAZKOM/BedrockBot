@@ -15,6 +15,11 @@ export interface Page {
   link: LinkView;
   /** Send one chat command (POST /api/cmd); pop = toast the reply. */
   send(cmd: string, pop?: boolean): Promise<string>;
+  /**
+   * Track DG7: send one chat command and say whether it reached the bot (`ok`: the bot ran it and these are its lines;
+   * false: refused here, by the server or by the bot's roles, with why). The command bar's replies show it as send's do.
+   */
+  run(cmd: string): Promise<{ ok: boolean; text: string }>;
   toast(t: string): void;
   /** Decision 0156: show the preview of an action (Run now, Add to queue or Cancel); a command that only answers runs at once. */
   preview(r: PreviewReq): void;
