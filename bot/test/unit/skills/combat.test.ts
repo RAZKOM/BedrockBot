@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDeserializer, createSerializer } from '../../../src/connection/protocol.ts';
 import { attackTransaction, bestWeaponSlot, CombatController, swingPacket, weaponScore } from '../../../src/skills/combat/combat.ts';
-import { classify, entityFeet, facing, MobTracker, normalizeTypeName, reachDistance, typeMatches } from '../../../src/skills/combat/hostiles.ts';
+import { classify, damageCauseWords, entityFeet, facing, MobTracker, normalizeTypeName, reachDistance, typeMatches } from '../../../src/skills/combat/hostiles.ts';
+import { healthCauseWords } from '../../../src/skills/index.ts';
 import { yawTowards } from '../../../src/skills/nav/follower.ts';
 import { EntityTracker } from '../../../src/world/entities.ts';
 import type { ItemV4 } from '../../../src/world/packets.ts';
@@ -109,6 +110,23 @@ describe('MobTracker', () => {
     expect(tr.targetsUs(7n)).toBe(true);
     src.emit('entity_event', { runtime_entity_id: 7n, event_id: 'death_animation', data: 0 });
     expect(tr.get(7n)!.dead).toBe(true);
+  });
+
+  it("Track RF14 (W5): the bot's own hurt event gives the cause for the movement log's health line, once and only when fresh", () => {
+    const src = new FakeSource();
+    let t = 1000;
+    const tr = new MobTracker(src, { entities: () => new Map(), selfRuntimeId: () => 1n, selfPos: () => ({ x: 0, y: -60, z: 0 }), now: () => t });
+    expect(tr.takeSelfHurt()).toBeUndefined();
+    src.emit('entity_event', { runtime_entity_id: 1n, event_id: 'hurt_animation', data: 2 });
+    expect(tr.get(1n)).toBeUndefined(); // (the bot is no mob)
+    expect(tr.takeSelfHurt()).toBe('attack');
+    expect(tr.takeSelfHurt()).toBeUndefined(); // taken once
+    src.emit('entity_event', { runtime_entity_id: 1n, event_id: 'hurt_animation', data: 5 });
+    t += 1500;
+    expect(tr.takeSelfHurt()).toBeUndefined(); // too old for this drop
+    expect([damageCauseWords(5), damageCauseWords(7), damageCauseWords(9), damageCauseWords(99)]).toEqual(['fall', 'burning', 'drowning', 'cause 99']);
+    // the line's label: the server's cause over the landing's guess (a drowned's hit just after a landing was `(fall)`)
+    expect([healthCauseWords({ falling: true }), healthCauseWords({ falling: false, cause: 'attack' }), healthCauseWords({ falling: true, cause: 'fall' }), healthCauseWords({ falling: false })]).toEqual([' (fall)', ' (attack)', ' (fall)', '']);
   });
 
   it('guesses the attacker on an own health drop: the mob targeting us beats a nearer one', () => {

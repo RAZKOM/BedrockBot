@@ -421,6 +421,52 @@ export function bodyHitNote(o: { fall?: number | undefined; gliding?: boolean; i
   return 'no mob in reach, the cause not seen';
 }
 
+/** Track RF14 (W5): a hurt event of the bot's own names the cause of a health drop this soon after it (ms). */
+export const SELF_HURT_MS = 1000;
+
+/** Track RF14 (W5): Bedrock's damage causes (ActorDamageCause) in a word or two. */
+const DAMAGE_CAUSES: Readonly<Record<number, string>> = {
+  1: 'contact',
+  2: 'attack',
+  3: 'projectile',
+  4: 'suffocation',
+  5: 'fall',
+  6: 'fire',
+  7: 'burning',
+  8: 'lava',
+  9: 'drowning',
+  10: 'explosion',
+  11: 'explosion',
+  12: 'void',
+  14: 'magic',
+  15: 'wither',
+  16: 'starving',
+  17: 'anvil',
+  18: 'thorns',
+  19: 'falling block',
+  20: 'piston',
+  21: 'flying into a wall',
+  22: 'magma',
+  23: 'fireworks',
+  24: 'lightning',
+  27: 'freezing',
+  28: 'stalactite',
+  29: 'stalagmite',
+  30: 'ram',
+  31: 'sonic boom',
+  32: 'campfire',
+  33: 'soul campfire',
+  34: 'mace',
+};
+
+/**
+ * Track RF14 (W5): a damage cause (the data of `entity_event hurt_animation`: 2 a mob's melee hit and 7 burning are seen
+ * on mobs, docs/dev/pve.md) in words for the logs; an unknown one by its number.
+ */
+export function damageCauseWords(cause: number): string {
+  return DAMAGE_CAUSES[cause] ?? `cause ${cause}`;
+}
+
 /** Bedrock's effect id of Poison (mob_effect effect_id). */
 export const POISON_EFFECT = 19;
 /** ticks between two poison damages at level I (amplifier 0); II every 12 (Minecraft's 25 >> amplifier). */
@@ -477,6 +523,8 @@ export class MobTracker {
   readonly hitAt = new Map<bigint, number>();
   /** now() of the last own health drop. */
   lastDamageAt: number | undefined;
+  /** Track RF14 (W5): the bot's own last `hurt_animation` (its data: the damage cause), not taken yet. */
+  private selfHurt: { at: number; cause: number } | undefined;
   private readonly o: MobTrackerOptions;
   private readonly now: () => number;
   private readonly unsubs: (() => void)[] = [];
@@ -518,7 +566,11 @@ export class MobTracker {
       }),
       source.on('entity_event', (p) => {
         const rid = toBig(p.runtime_entity_id);
-        if (rid === this.o.selfRuntimeId()) return;
+        if (rid === this.o.selfRuntimeId()) {
+          // (Track RF14, W5: the server's own cause of the bot's hurt, for the movement log's health line)
+          if (p.event_id === 'hurt_animation' && typeof p.data === 'number') this.selfHurt = { at: this.now(), cause: p.data };
+          return;
+        }
         const st = this.state(rid);
         if (p.event_id === 'hurt_animation') {
           st.lastHurtAt = this.now();
@@ -557,6 +609,16 @@ export class MobTracker {
 
   dispose(): void {
     for (const u of this.unsubs.splice(0)) u();
+  }
+
+  /**
+   * Track RF14 (W5): the cause the server gave with the bot's last hurt (`entity_event hurt_animation` for its own
+   * runtime id, data: the damage cause) when it came within `ms`, in words (damageCauseWords); taken once.
+   */
+  takeSelfHurt(ms = SELF_HURT_MS): string | undefined {
+    const h = this.selfHurt;
+    this.selfHurt = undefined;
+    return h && this.now() - h.at <= ms ? damageCauseWords(h.cause) : undefined;
   }
 
   /** Called with the guess (or undefined) on every own health drop. */

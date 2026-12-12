@@ -451,9 +451,13 @@ within `LINE_BYTES` (250). Notes (a cut answer, kinds a swap kept) go to the log
   kind of the design of that material in `FAMILY_SHAPES` to the same shape of the new one (or keeps it, said); one
   shape maps that kind (and a slab's double slab). `keptStates` keeps each state the new kind has with that value
   (`weirdo_direction`, `upside_down_bit`, `minecraft:vertical_half`, `pillar_axis` ...). `swapAnswer` swaps the legend
-  and the site work's blocks (`only structure|site` one part).
+  and the site work's blocks, the level's and the footing's kinds too (`only structure|site` one part).
 - **A swap is a version.** `!design swap` expands the current version's answer at its kept site (`keptSite`, like a
-  change), swaps it, places it (`placeAnswer`), runs the checks (`checkJob`; a bridge's walk too) and saves it through
+  change), swaps it, places its structure (`placeAnswer` of the answer without its site work) with the saved site work
+  swapped cell for cell (`swapSite(designSite(cur))`, each cell `set`, the saved digs; Track RF14: placed again from the
+  answer, a `level` or `footing` needs the site read, and every swap of a `!design from <preset>` design on hills was
+  refused `site: "level" and "footing" need the site read`, `only structure` too), runs the checks (`checkJob`; a
+  bridge's walk too) and saves it through
   `finish` as the next version, `kind: 'swap'`, `usd: 0`. `stored` takes each missing row's kinds and the first
   `storedOffers` entry that holds the row's need: the stored kinds (carried and at home, less what the design itself
   uses, `used`) of the same shape, those holding the count first, then by `closeness` (the words of the stems they

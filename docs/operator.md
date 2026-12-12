@@ -127,16 +127,21 @@ then that count sets the pace instead of the minute: on a test server the castle
 A large build goes in parts: a build more than 64 across (or of more than 65 536 cells in its box) is cut into tiles of
 whole columns, up to 512 x 384 x 512 in all. The preview says how many (`in 20 parts of whole columns`). The bot
 builds them one after the other: when a part is out of the server's reach it walks to beside the build (it never digs
-or breaks its way there), and a part it could not see when you asked is planned when it gets there. Each part is saved
+or breaks its way there), and a part it could not see when you asked is planned when it gets there. A fight, the night
+or a flight that takes the bot away on such a walk only holds the build up: the bot walks on when it is done, as it
+sends the commands on after one. Each part is saved
 just before it is changed, all into one `!undo`, which takes the whole build back, the last part first (walking to each
 part again). A player standing where the next blocks go is never built over: those blocks wait while the rest go on,
 and when only they are left the bot says it once and waits, going on by itself when the player steps out; after 5
-minutes of waiting it stops. `!build status` says how far it is. If the build stops half way (`!build stop`, `!stop`, a
+minutes of waiting it stops. `!build status` says how far it is, in the stop line's words, and the part it walks to or
+sends (`3082 of 4390 commands done (70%), 10 of 20 parts done, sending part 15`: a part is done once the parts round it
+have their blocks too). If the build stops half way (`!build stop`, `!stop`, a
 long wait, a refusal), what is built stays and the stop line says how far it got, in commands and in parts; a command
 sent before the stop is counted once its answer is in. Until the build is resumed or undone `!build status` names it
 (`build: idle; design castle instantly stopped at 57 of 131 commands done (43%), 1 of 3 parts done: !build resume
 carries on, !undo puts back what changed`), and `!build resume` goes on from there. The preview's time counts the
-read-back's wait after the last command. After a resume the `!undo` preview counts each cell once, though a part saved
+read-back's wait after the last command and the walks to the parts from where the bot stands, at its walking pace
+(`about 47 s with 16 in flight, 14 s of it walking`). After a resume the `!undo` preview counts each cell once, though a part saved
 again by the resume is loaded twice (the newer save first, so the oldest state is what stays).
 
 ```
@@ -166,7 +171,7 @@ build: resuming design gothic_hill_castle instantly: 18200 blocks left to set, 3
 | `!fill: only the bot's owner may change the world with the game's commands (...)` | Ask the owner. |
 | `build: design castle: built, but 3 of 1696 cells are not as planned: !build design castle [instant] sets them again, !undo puts it all back (12 64 30 torch holds air)` | Something changed those cells (a torch that had nothing to hang on, sand that fell, a mob): the same command with `instant` sets them again, without it the bot places them by hand. |
 | `build: cannot run it: its box is 600 x 40 x 300, more than an instant build takes (512 x 384 x 512): !build file art 0 -60 0 places it by hand` | Build it by hand, or in pieces. |
-| `build: design castle: I could not get near part 9 (...): !goto 410 64 -80, then !build resume` | The bot could not walk to beside that part: bring it there, then resume. |
+| `build: design castle: I could not get near part 9 (...): !goto 410 64 -80, then !build resume` | The bot could not walk to beside that part (a fight on the way is no such failure: it walks on after it): bring it there, then resume. |
 
 ## How it works
 

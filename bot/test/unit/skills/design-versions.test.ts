@@ -541,6 +541,47 @@ describe('!design change, from, versions and use (the command, recorded answers)
     expect(sent).toHaveLength(1); // no call
   });
 
+  it('Track RF14 (F2): `!design swap` of a design whose site work levels and footings the ground: no site read, the site work as it was made with its kinds swapped; `only structure` leaves it', async () => {
+    // the hut on ground that falls away by one south of its door row: a footing under its last row, the yard levelled
+    const LEVELLED = hutWith((a) => {
+      a.site = { level: [{ area: [6, 10, 10, 11], y: 0 }], footing: [{ block: 'cobblestone', upTo: 0 }], set: (a.site as { set: unknown }).set };
+    });
+    const sent: Sent[] = [];
+    const h = host([answerSse(LEVELLED)], sent);
+    const origin = readSite(h.scene.world, h.scene.feet, 'south', sitePlanFor('a small hut')).origin;
+    for (let x = 6; x <= 10; x++) for (let z = 9; z <= 11; z++) h.scene.world.set({ x: origin.x + x, y: origin.y - 1, z: origin.z + z }, 'air');
+    const c = new DesignCommand(h);
+    expect((await run(c, ['a', 'small', 'hut']))[1]).toMatch(/^design cobble_hut: /);
+    const v1 = loadDesign(h.dir!, 'cobble_hut')!;
+    const siteOf = (d: DesignFile) => new Map(designSite(d).map((b) => [`${b.pos.x},${b.pos.y},${b.pos.z}`, b.name]));
+    const s1 = siteOf(v1);
+    const kinds = (m: Map<string, string>) => [...m.values()].reduce<Record<string, number>>((o, n) => ({ ...o, [n]: (o[n] ?? 0) + 1 }), {});
+    expect(kinds(s1)).toEqual({ cobblestone: 5, dirt: 10, gravel: 3 });
+    // from far away (nothing loaded): before, `the swap does not place: site: "level" and "footing" need the site read`
+    const far = new DesignCommand({ ...h, world: () => ({ blockAt: () => undefined }) });
+    const lines = await run(far, ['swap', 'cobble_hut', 'cobblestone', 'with', 'stone', 'bricks']);
+    expect(lines[0]).toBe('design cobble_hut v2 (from v1): swapped 46 cobblestone for stone bricks');
+    const v2 = loadDesign(h.dir!, 'cobble_hut')!;
+    const s2 = siteOf(v2);
+    expect(kinds(s2)).toEqual({ stone_bricks: 5, dirt: 10, gravel: 3 });
+    expect([...s2.keys()].sort()).toEqual([...s1.keys()].sort());
+    for (const [k, n] of s1) expect([k, s2.get(k)]).toEqual([k, n === 'cobblestone' ? 'stone_bricks' : n]);
+    expect(v2.answer!.site!.footing).toEqual([{ block: 'stone_bricks', upTo: 0 }]);
+    expect(v2.answer!.site!.level).toEqual([{ area: [6, 10, 10, 11], y: 0 }]);
+    expect(v2.digs.length).toBe(v1.digs.length);
+    // `only structure`, the bot near: the site work keeps its kinds
+    expect((await run(c, ['swap', 'cobble_hut', 'stone_bricks', 'with', 'cobblestone', 'only', 'structure']))[0]).toBe('design cobble_hut v3 (from v2): swapped 41 stone bricks for cobblestone');
+    const v3 = loadDesign(h.dir!, 'cobble_hut')!;
+    expect(kinds(siteOf(v3))).toEqual({ stone_bricks: 5, dirt: 10, gravel: 3 });
+    expect(designPlaces(v3).filter((b) => b.name === 'cobblestone')).toHaveLength(41);
+    // the site only: the level's dirt for gravel, in the answer too
+    expect((await run(c, ['swap', 'cobble_hut', 'dirt', 'with', 'gravel', 'only', 'site']))[0]).toMatch(/^design cobble_hut v4 \(from v3\): swapped 10 dirt for gravel/);
+    const v4 = loadDesign(h.dir!, 'cobble_hut')!;
+    expect(kinds(siteOf(v4))).toEqual({ stone_bricks: 5, gravel: 13 });
+    expect(v4.answer!.site!.level).toEqual([{ area: [6, 10, 10, 11], y: 0, block: 'gravel' }]);
+    expect(sent).toHaveLength(1); // no call
+  });
+
   it('the change and from prompts', () => {
     expect(changeText('SITE', '{"a":1}', { name: 'hut', rev: 2, about: 'a hut', words: 'add a chimney' })).toMatch(/^SITE\n\nTHE CURRENT DESIGN: version 2 of "hut" \(a hut\), in the answer's schema, at this site:\n\{"a":1\}\n\nCHANGE asked by the owner: add a chimney\n/);
     expect(fromPresetText('SITE', 'tower', '{}', { about: 'a tower', words: '' })).toContain('CHANGE asked by the owner: none: the preset as it is');

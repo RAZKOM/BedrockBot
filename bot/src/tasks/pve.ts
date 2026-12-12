@@ -116,6 +116,8 @@ export interface PveSkills extends CombatMover {
   place?(p: Vec3, opts?: { item?: string | string[]; look?: boolean; jump?: boolean; timeoutTicks?: number }): Promise<{ ok: boolean; reason?: string }>;
   /** (`requireHarvest`: Track M13's take-down: no block broken that drops nothing with the tools carried) */
   dig?(p: Vec3, opts?: { requireHarvest?: boolean }): Promise<{ ok: boolean; reason?: string }>;
+  /** Track RF14 (W5): the server's cause of the bot's hurts for the movement log's health line (BotSkills has it). */
+  setHurtCause?(fn: (() => string | undefined) | undefined): void;
 }
 
 export interface PveDeps {
@@ -1040,6 +1042,9 @@ export class PveController {
         log: this.log,
       }),
     );
+    // (Track RF14, W5: the movement log's health line says the server's cause of a hurt when it gave one)
+    deps.skills.setHurtCause?.(() => this.mobs.takeSelfHurt());
+    this.unsubs.push(() => deps.skills.setHurtCause?.(undefined));
     this.unsubs.push(loop.onBeforeStep(() => this.idleBlock())); // the shield while idle
     this.unsubs.push(loop.onBeforeStep(() => this.noteWitchThrows())); // the witch's throw window
     this.unsubs.push(loop.onBeforeStep(() => this.potionStep())); // out from under her potion

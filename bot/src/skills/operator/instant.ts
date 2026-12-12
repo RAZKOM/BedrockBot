@@ -1596,6 +1596,8 @@ export interface InstantInfo {
   args: readonly string[];
   /** Track B38: the cells the build's runs before changed (a resumed build's): its job adds its own to them. */
   touched?: Touched;
+  /** Track RF14 (W2): about how long the walks to its parts take from where the bot stood when it was planned, s. */
+  walkS?: number;
 }
 
 export interface InstantMeta {

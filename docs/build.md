@@ -253,7 +253,9 @@ A swap makes the next version with no call: `!design swap <name> <from> with <to
 and fence gates, each for the same shape of the new material where it has one; the ones it has none of stay and the
 reply says so); naming a shape (`cobblestone stairs`) swaps that kind alone, for the same shape of the material named.
 A stair keeps its facing and whether it is upside down, a slab its half, a log its axis (every state the new kind has).
-`only structure` or `only site` swaps in that part alone. The swapped design is checked like any version (a swap that
+`only structure` or `only site` swaps in that part alone. The site work stays cell for cell as it was made (a swap
+changes kinds, never where the ground work goes), so a design whose ground was levelled or given a footing (a design
+from a preset on a slope) swaps from anywhere like any other. The swapped design is checked like any version (a swap that
 would break a check saves nothing), and `!design use <name> v<n>` goes back. A kind the bot cannot get (leaves, say) is
 no refusal of the swap: an instant build sets it, so the reply says once that a survival build needs it given
 (`swapped 98 oak fences for oak leaves (a survival build needs 98 oak leaves given: I cannot get them)`), and only the

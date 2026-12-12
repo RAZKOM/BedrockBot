@@ -17,7 +17,7 @@ import { Metrics } from '../../../src/connection/metrics.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { OperatorBook, type Answer } from '../../../src/skills/operator/operator.ts';
 import { fmtBlockPos, NEEDS_WALKING, parseBlockArgs, type CommandDeps } from '../../../src/tasks/process/deps.ts';
-import { ProcessManager } from '../../../src/tasks/process/manager.ts';
+import { BaseProcess, PRIORITY, ProcessManager } from '../../../src/tasks/process/manager.ts';
 import type { JobResult } from '../../../src/tasks/process/result.ts';
 import { queueRefusal } from '../../../src/tasks/queue.ts';
 import type { World } from '../../../src/world/index.ts';
@@ -746,6 +746,120 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
     expect(undone.join(' ')).not.toMatch(/cannot/);
     expect(r.walks.length).toBeGreaterThan(walked);
     expect(asBefore(r)).toBe(true);
+  });
+
+  it('Track RF14 (F1, W4): a guard fight during the walk to a part: the walk goes on after it; the build and its !undo end done; the status line counts the parts as the stop line does', async () => {
+    /** A guard fight: an auto process over the user's that takes the body while `on`. */
+    class Fight extends BaseProcess {
+      readonly name = 'guard';
+      readonly kind = 'auto' as const;
+      on = true;
+      get priority() {
+        return PRIORITY.guard;
+      }
+      override wants() {
+        return this.on;
+      }
+      protected run() {}
+      protected halt() {}
+      status() {
+        return { line: 'fight' };
+      }
+    }
+    let cut = true;
+    let fight: Fight | undefined;
+    const lines: string[] = [];
+    const statusNow = () => r.control.running()?.status().line;
+    // the bot walks where it is sent, but a walk while `cut` is set is cut short by a fight (the Realm 2026-12-11: a
+    // zombie's guard fight during the undo's walk to part 4 ended the job `I could not get near part 4 (interrupted)`)
+    const walk = (goal: NavGoal): Promise<SkillResult> => {
+      const st = statusNow();
+      if (st) lines.push(st);
+      if (cut) {
+        cut = false;
+        fight = r.processes.add(new Fight());
+        return Promise.resolve({ ok: false, reason: 'interrupted' });
+      }
+      const g = goal.type === 'any' ? goal.goals[0] : goal;
+      if (g?.type === 'xz') r.moveTo({ x: g.x + 0.5, y: 61, z: g.z + 0.5 });
+      r.walks.push({ x: 0, y: 0, z: 0 });
+      return Promise.resolve({ ok: true });
+    };
+    const r = rig({ instant: cellsOf, near: 70, operator: { walk }, delay: () => (lines.push(statusNow() ?? ''), undefined) });
+    const got: string[] = [];
+    r.control.build(instantAsk('preset wall -90 61 0 instant yes'.split(' '))!, console0, (m) => got.push(m));
+    for (let t = 0; t < 4000 && !fight; t += 5) await settle(5);
+    expect(fight).toBeDefined();
+    await settle(50);
+    // the build waits for the fight (before: it ended at once with `I could not get near part 1 (interrupted)`)
+    expect(r.processes.userProcesses()).toHaveLength(1);
+    expect(got.join(' ')).not.toMatch(/could not get near/);
+    fight!.on = false;
+    r.processes.tick();
+    for (let i = 0; i < 400 && r.processes.userProcesses().length > 0; i++) await settle(20);
+    expect(got.at(-1)).toMatch(/: done: 2 ?174 blocks in \d+ commands over 6 parts, .*read back: every cell as planned; !undo puts it back$/);
+    expect(built(r)).toBe(true);
+    // (W4: the parts done as the stop line counts them, and the part walked to or sent; before: `part 3 of 6`)
+    expect(lines.some((l) => /^build preset wall at -90 61 0 instantly: \d+ of \d+ commands done \(\d+%\), [0-5] of 6 parts done, walking to part [1-6]$/.test(l))).toBe(true);
+    expect(lines.some((l) => /^build preset wall at -90 61 0 instantly: \d+ of \d+ commands done \(\d+%\), [0-5] of 6 parts done, sending part [1-6]$/.test(l))).toBe(true);
+    expect(lines.filter((l) => / part \d of 6$/.test(l))).toEqual([]);
+    // the undo's walk cut the same way: it goes on after the fight
+    cut = true;
+    fight = undefined;
+    const said = await r.send('!undo yes');
+    for (let t = 0; t < 4000 && !fight; t += 5) await settle(5);
+    expect(fight).toBeDefined();
+    await settle(50);
+    expect(r.processes.userProcesses()).toHaveLength(1);
+    fight!.on = false;
+    r.processes.tick();
+    for (let i = 0; i < 400 && r.processes.userProcesses().length > 0; i++) await settle(20);
+    expect(said.join(' ')).not.toMatch(/could not get near/);
+    expect(r.said.at(-1)).toMatch(/^undo: put back 2 ?(\d{3}) blocks of build preset wall at -90 61 0 instantly in/);
+    expect(asBefore(r)).toBe(true);
+  });
+
+  it('Track RF14 (F1): an owner\'s stop while the walk waits for a fight ends the build with its stop line', async () => {
+    class Fight extends BaseProcess {
+      readonly name = 'guard';
+      readonly kind = 'auto' as const;
+      get priority() {
+        return PRIORITY.guard;
+      }
+      protected run() {}
+      protected halt() {}
+      status() {
+        return { line: 'fight' };
+      }
+    }
+    let fought = false;
+    const walk = (): Promise<SkillResult> => {
+      if (!fought) {
+        fought = true;
+        r.processes.add(new Fight());
+      }
+      return Promise.resolve({ ok: false, reason: 'interrupted' });
+    };
+    const r = rig({ instant: cellsOf, near: 70, operator: { walk } });
+    r.control.build(instantAsk('preset wall -90 61 0 instant yes'.split(' '))!, console0, () => undefined);
+    for (let t = 0; t < 4000 && !fought; t += 5) await settle(5);
+    await settle(50);
+    const running = r.control.running()!;
+    r.processes.stop(running, 'stopped');
+    const end = await running.outcome;
+    expect(end).toMatchObject({ state: 'cancelled', by: 'owner' });
+    expect(end.why).toMatch(/^build stopped: /);
+    expect(end.why).not.toMatch(/could not get near/);
+  });
+
+  it('Track RF14 (W2): the preview\'s time has the walks to the parts (at the walk pace) and says them', async () => {
+    const r = rig({ instant: cellsOf, inFlight: 16 });
+    const preview = await ask(r, 'preset wall -90 61 0 instant');
+    // the bot at -20.5 -20.5: the parts at the wall's ends are out of the reach every server has
+    const m = /after 6 saves for !undo, about (\d+) s with 16 in flight, (\d+) s of it walking\)/.exec(preview.join(' '));
+    expect(m).not.toBeNull();
+    expect(Number(m![2])).toBeGreaterThan(10);
+    expect(Number(m![1])).toBeGreaterThan(Number(m![2]));
   });
 
   it('Track CB1: buildInstantInFlight 4: the preview says the time with 4 in flight; up to 4 unanswered, sent in order, the saves alone; the same wall, the same undo', async () => {

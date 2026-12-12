@@ -285,7 +285,21 @@ entry (`instant`: `args`, `what`, `n`, `at`, `touched`, and `stop`, how far it g
 is dropped; while nothing runs `!build status` names it (`instantStoppedWord`, the same newer-than rule as the resume).
 A job whose command waits for room in the runner's minute says it once (`onWait`, `RATE_WAIT_SAY_MS` 2 s). The undo
 preview counts a cell in several saves once (`eachCellOnce`, `cellsOnce`), and the build preview's time adds the
-read-back's wait (`READ_BACK_S`). `!build resume` (the
+read-back's wait (`READ_BACK_S`) and the walks to the parts (Track RF14: `InstantInfo.walkS`, `walkBlocks` over the
+parts' boxes in the job's stage order from where the bot stands, the straight line to the nearest of `nearStands` for
+each box out of `boxInReach`, at `WALK_BLOCKS_PER_S` 4.3; said as `, 14 s of it walking`; on the Realm the walk to the
+first part was 13.3 s of a build previewed at 28 s). The status line counts the parts done as the stop line does and
+names the part walked to or sent (`10 of 20 parts done, sending part 15`; it said `part 15 of 20`).
+
+**A walk cut short by another process** (Track RF14). `walkNear`'s walk is the job's own goto: a guard fight, the
+night or a flight that takes the body pauses the process (`OperatorProcess.halt('pause')` counts it, `Gate.lost`) and
+cuts the walk (`interrupted`). A walk that ends out of reach after such a loss waits at `gate.go()` for the job's turn
+and walks again from where the bot then stands (the reach asked again first); only a walk the job kept the body through
+ends the job with `I could not get near part N`, and a stop while waiting ends it as a stop. On the Realm a zombie's
+fight during an undo's walk to part 4 ended it `3 of 22 parts put back, then I could not get near part 4
+(interrupted)`, while the same pre-emption in the command phase was a pause (`undo resumed (was guard)`).
+
+`!build resume` (the
 owner's) plans the build again from its words when that record is newer than the survival builder's own progress: the
 parts done plan to nothing, and while the build's undo entry is the newest the new saves go into it (`extendUndo`), so
 one `!undo` takes the whole build back; a run that changed nothing takes its own saves out again (`dropUndoParts`).

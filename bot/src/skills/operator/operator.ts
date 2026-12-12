@@ -24,7 +24,7 @@ import type { Vec3 } from '../../world/types.ts';
 import { waypointsLocation } from '../../waypoints/store.ts';
 import { boxCells, boxSize, layerParts, parseBoxWords, playerOver, runs, type Box } from '../mine/quarry.ts';
 import { isBuiltBlock } from '../terrain/classify.ts';
-import type { InstantInfo } from './instant.ts';
+import { standsFor, type InstantInfo } from './instant.ts';
 
 /** The most blocks one /fill or /clone takes (the game's limit). */
 export const COMMAND_BLOCKS = 32_768;
@@ -802,6 +802,55 @@ export function farCorners(boxes: readonly Box[], self: Vec3): Vec3[] {
   return [...out.values()].sort((a, b) => far(b) - far(a));
 }
 
+/** Track B36: every corner of `box` (x and z) within the reach every server has from `from`. */
+export function boxInReach(box: Box, from: { x: number; z: number }): boolean {
+  return [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => inCommandReach({ x, z }, from)));
+}
+
+/**
+ * Track B36: where a walk to within the server's reach of `box` goes (the walk takes the cheapest of them): beside the
+ * whole build `whole` first (no wall it puts up shuts the bot in), the nearest to `from` first, then beside the box; at
+ * most 12. Columns (x, z).
+ */
+export function nearStands(box: Box, whole: Box, from: { x: number; z: number }): { x: number; z: number }[] {
+  const dist = (s: { x: number; z: number }): number => (s.x + 0.5 - from.x) ** 2 + (s.z + 0.5 - from.z) ** 2;
+  const outside = standsFor(whole, () => true).filter((s) => boxInReach(box, { x: s.x + 0.5, z: s.z + 0.5 }));
+  return [...outside.sort((a, c) => dist(a) - dist(c)), ...standsFor(box, inCommandReach).sort((a, c) => dist(a) - dist(c))].slice(0, 12);
+}
+
+/**
+ * Track RF14 (W2): the bot's pace on a walk to a part, blocks a second along the straight line: the Realm's walk to the
+ * first part of a 4 390-command build went 60.7 blocks in 264 ticks (4.6 a second along its way); the straight line is
+ * shorter than the way, so a little under it.
+ */
+export const WALK_BLOCKS_PER_S = 4.3;
+
+/**
+ * Track RF14 (W2): about how far the bot walks to send a build's parts from `from`: the boxes in the order the job comes
+ * to them (a part's later passes too); a box out of the reach every server has from where the bot then stands is walked
+ * to, the straight line to the nearest place beside it (nearStands). Blocks.
+ */
+export function walkBlocks(boxes: readonly Box[], whole: Box, from: { x: number; z: number }): number {
+  let at = { x: from.x, z: from.z };
+  let total = 0;
+  for (const box of boxes) {
+    if (boxInReach(box, at)) continue;
+    let best: { x: number; z: number } | undefined;
+    let bestD = Infinity;
+    for (const s of nearStands(box, whole, at)) {
+      const dd = Math.hypot(s.x + 0.5 - at.x, s.z + 0.5 - at.z);
+      if (dd < bestD) {
+        bestD = dd;
+        best = { x: s.x + 0.5, z: s.z + 0.5 };
+      }
+    }
+    if (!best) continue;
+    total += bestD;
+    at = best;
+  }
+  return total;
+}
+
 /** Why a box the world model lacks a cell of (`u`) is refused: far, walk near it; near, the chunk is still to come. */
 export function notLoadedWords(u: Vec3, self: Vec3 | undefined): string {
   if (self && inCommandReach(u, self)) return `I do not have that part of the world from the server yet (${at(u)}): wait a moment, then ask again`;
@@ -977,8 +1026,10 @@ export function commandWords(p: OpPlan): string {
     const cmds = p.steps.length + p.build.estimate;
     // (Track CB1: the saves go one at a time between the parts, the commands `inFlight` at a time)
     const k = p.build.inFlight ?? 1;
-    // (Track RF13: and the read-back's wait)
-    const time = k > 1 ? `about ${secondsWords(inFlightSeconds(cmds, k) + p.saves.length * ANSWER_S + READ_BACK_S)} with ${k} in flight` : rateWords(cmds + p.saves.length, p.build.perMinute, INSTANT_RATE_MAX, READ_BACK_S);
+    // (Track RF13: and the read-back's wait; Track RF14, W2: and the walks to the parts)
+    const extra = READ_BACK_S + (p.build.walkS ?? 0);
+    const walk = (p.build.walkS ?? 0) >= 1 ? `, ${secondsWords(p.build.walkS!)} of it walking` : '';
+    const time = `${k > 1 ? `about ${secondsWords(inFlightSeconds(cmds, k) + p.saves.length * ANSWER_S + extra)} with ${k} in flight` : rateWords(cmds + p.saves.length, p.build.perMinute, INSTANT_RATE_MAX, extra)}${walk}`;
     return `${plural(cmds, 'command')}${p.build.estimate ? ' or so' : ''} after ${plural(p.saves.length, 'save')} for !undo, ${time}`;
   }
   if (p.steps.length === 1 && p.saves.length <= 1) return 'one command, after saving what is there for !undo';

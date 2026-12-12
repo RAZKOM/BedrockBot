@@ -69,7 +69,7 @@ import { placeAnswer, siteGroups, type BridgeMeta, type DesignAnswer, type Desig
 import { BRIDGE_LIMITS, bridgeAnswer, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type Segment } from '../skills/build/design/bridge.ts';
 import { answerOf, askOf, designDiff, diffText, keepFirst, listVersions, loadSite, needOf, nextRev, revOf, saveSite, saveVersion, useVersion, withoutDesign } from '../skills/build/design/versions.ts';
 import { billWords, countedName, countName, designBillOf, designNeed, materialsFact, num, plainName, type DesignBill } from '../skills/build/design/bom.ts'; // Track DG6
-import { blockNamed, storedOffers, swapAnswer, swapPlan, type SwapPart } from '../skills/build/design/swap.ts';
+import { blockNamed, storedOffers, swapAnswer, swapPlan, swapSite, type SwapPart } from '../skills/build/design/swap.ts';
 import { designPlaces, designSite } from '../skills/build/design/answer.ts';
 import { DESIGN_LIMITS } from '../skills/build/design/answer.ts';
 
@@ -559,8 +559,15 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     }
     const answer = swapAnswer(base, map, part, schema);
     const limits = cur.bridge ? BRIDGE_LIMITS : DESIGN_LIMITS;
-    const placed = placeAnswer(answer, ks.slice.origin, presets, limits);
+    // (Track RF14, F2: the structure placed from the swapped answer, the site work the saved one with its kinds swapped:
+    // placed again from the answer, a `level` or a `footing` (a design from a preset on hills) needs the ground read,
+    // and every swap of such a design was refused, `only structure` too)
+    const placed = placeAnswer({ ...answer, site: undefined }, ks.slice.origin, presets, limits);
     if (!placed.ok) return c.reply(`design ${name}: the swap does not place: ${placed.errors.slice(0, 3).join('; ')}`);
+    placed.placed.site = {
+      places: swapSite(designSite(cur), map, part, schema).map((b) => ({ ...b, mode: 'set' as const })),
+      digs: cur.digs.map(([x, y, z]) => ({ x, y, z })),
+    };
     const br = cur.bridge;
     const said = [...map].map(([f, t]) => `${countName(count.get(f) ?? 0, f)} for ${countedName(count.get(f) ?? 0, t)}`);
     const job: Job = {

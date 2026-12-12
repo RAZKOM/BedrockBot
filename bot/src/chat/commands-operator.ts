@@ -34,7 +34,6 @@ import {
   planPart,
   splitActions,
   stageOrder,
-  standsFor,
   targetsOf,
   Touched,
   wrongAfter,
@@ -61,7 +60,10 @@ import {
   type OpStep,
   commandWords,
   IN_FLIGHT_PER_MINUTE,
-  inCommandReach,
+  boxInReach,
+  nearStands,
+  walkBlocks,
+  WALK_BLOCKS_PER_S,
   COMMAND_BLOCKS,
   deleteCommand,
   farCorners,
@@ -140,6 +142,11 @@ interface Gate {
   step(i: number, of: number): void;
   /** Track B37: what the job waits for now (a player to step out), or undefined: the watchdog's clock stands still meanwhile. */
   wait(what: string | undefined): void;
+  /**
+   * Track RF14 (F1): how many times the job has lost the body to another process so far (a guard fight, the night, a
+   * flight): a walk of its own cut short meanwhile is walked again after `go()`.
+   */
+  lost(): number;
 }
 
 /**
@@ -165,6 +172,8 @@ export class OperatorProcess extends BaseProcess {
   /** Track RF13: the work still ends after an owner's stop (its command sent before it is answered): the stop line then. */
   private stopping = false;
   private readonly stopWaitMs: number;
+  /** Track RF14 (F1): how many times another process took the body from the job (Gate.lost). */
+  private losses = 0;
 
   /**
    * `stopped`: Track B36: the job's own result when it is stopped (an instant build says its parts). `progress`: Track
@@ -215,6 +224,7 @@ export class OperatorProcess extends BaseProcess {
       wait: (what) => {
         this.waits = what;
       },
+      lost: () => this.losses,
     };
     void this.work(gate).then(
       (r) => {
@@ -230,8 +240,10 @@ export class OperatorProcess extends BaseProcess {
     );
   }
 
-  protected halt(): void {
-    // a command already sent ends by itself; the next one waits at the gate
+  protected halt(why: 'pause' | 'stop'): void {
+    // a command already sent ends by itself; the next one waits at the gate (Track RF14: a walk of the job's own cut
+    // short by the pause is walked again: Gate.lost)
+    if (why === 'pause') this.losses++;
   }
 
   /** The job's stop line (its own, else the commands sent of all). */
@@ -810,7 +822,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         doneParts++;
         return undefined;
       },
-      whole ? (s) => walkNear(s.box, `part ${doneParts + 1}`, whole, plan.label, '!undo yes') : undefined,
+      whole ? (s) => walkNear(s.box, `part ${doneParts + 1}`, whole, plan.label, '!undo yes', gate) : undefined,
     );
     const secs = ((now() - t0) / 1000).toFixed(1);
     const saved = plan.saves.length ? `; saving for !undo took ${(saveMs / 1000).toFixed(1)} s` : '';
@@ -987,30 +999,44 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
   /**
    * Track B36: the bot within the server's reach of `box` and off it (a server that ticks farther than 4 chunks is asked
    * first); when not, a walk to beside it: beside the whole of `whole` first (no wall it puts up shuts the bot in), else
-   * beside the box; `before` runs just before the walk. Why not, with what to do (`again` goes on after a !goto).
+   * beside the box; `before` runs just before the walk. Why not, with what to do (`again` goes on after a !goto);
+   * 'stopped' when the job was stopped. Track RF14 (F1): a walk cut short because the job lost the body (a guard fight,
+   * the night, a flight) waits at the gate for the job's turn again and walks again from where the bot is then, as a
+   * command does; only a walk the job kept the body through ends it.
    */
-  const walkNear = async (box: Box, label: string, whole: Box, job: string, again: string, before?: () => Promise<void>, perMinute?: number): Promise<string | undefined> => {
-    const corners = (from: { x: number; z: number }): boolean => [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => inCommandReach({ x, z }, from)));
-    const ok = (s: Vec3 | undefined): boolean => !!s && corners(s) && !playerOver(box, [s]);
-    const self = d.position();
-    if (ok(self)) return undefined;
-    if (self && !playerOver(box, [self])) {
-      let all = true;
-      for (const p of farCorners([box], self)) if (reachOf(await send(reachCommand(p), perMinute)) !== true) all = false;
-      if (all) return undefined;
+  const walkNear = async (box: Box, label: string, whole: Box, job: string, again: string, gate: Gate, before?: () => Promise<void>, perMinute?: number): Promise<string | undefined> => {
+    const ok = (s: Vec3 | undefined): boolean => !!s && boxInReach(box, s) && !playerOver(box, [s]);
+    let beforeRan = false;
+    for (;;) {
+      const self = d.position();
+      if (ok(self)) return undefined;
+      if (self && !playerOver(box, [self])) {
+        let all = true;
+        for (const p of farCorners([box], self)) if (reachOf(await send(reachCommand(p), perMinute)) !== true) all = false;
+        if (all) return undefined;
+      }
+      const walk = o.walk ?? (d.skills ? (goal: NavGoal, opts: GotoOptions) => d.skills!.goto(goal, opts) : undefined);
+      if (!walk || !self) return `${label} is out of my reach and I cannot walk there: !goto ${Math.floor((box.min.x + box.max.x) / 2)} ${Math.floor(self?.y ?? box.max.y)} ${Math.floor((box.min.z + box.max.z) / 2)}, then ${again}`;
+      if (!beforeRan) {
+        beforeRan = true;
+        await before?.();
+      }
+      const stands = nearStands(box, whole, self);
+      if (!stands.length) return `${label} is too far from anywhere I may stand`;
+      log.info(`operator: ${job}: walking to within the server's reach of ${label} (${plural(stands.length, 'place')} beside it)`);
+      const lost = gate.lost();
+      const res = await walk({ type: 'any', goals: stands.map((s) => ({ type: 'xz' as const, x: s.x, z: s.z })) }, { digWay: false, allowBreak: false, allowPlace: false, hurtFalls: false, timeoutTicks: 3600 });
+      if (ok(d.position())) return undefined;
+      if (gate.lost() !== lost) {
+        // (the Realm 2026-12-11: a zombie's guard fight cut the undo's walk to part 4, and the job ended `I could not
+        // get near part 4 (interrupted)` while its commands, cut the same way, went on after the fight)
+        log.info(`operator: ${job}: the walk to ${label} was cut short (${res.ok ? 'ended' : res.reason}) while another job had the body: walking again when it is my turn`);
+        if (!(await gate.go())) return 'stopped';
+        continue;
+      }
+      const s = stands[0]!;
+      return `I could not get near ${label} (${res.ok ? 'the walk ended out of reach' : reasonWords(res.reason)}): !goto ${s.x} ${Math.floor(self.y)} ${s.z}, then ${again}`;
     }
-    const walk = o.walk ?? (d.skills ? (goal: NavGoal, opts: GotoOptions) => d.skills!.goto(goal, opts) : undefined);
-    if (!walk || !self) return `${label} is out of my reach and I cannot walk there: !goto ${Math.floor((box.min.x + box.max.x) / 2)} ${Math.floor(self?.y ?? box.max.y)} ${Math.floor((box.min.z + box.max.z) / 2)}, then ${again}`;
-    await before?.();
-    const dist = (s: { x: number; z: number }): number => (s.x + 0.5 - self.x) ** 2 + (s.z + 0.5 - self.z) ** 2;
-    const outside = standsFor(whole, () => true).filter((s) => corners({ x: s.x + 0.5, z: s.z + 0.5 }));
-    const stands = [...outside.sort((a, c) => dist(a) - dist(c)), ...standsFor(box, inCommandReach).sort((a, c) => dist(a) - dist(c))].slice(0, 12);
-    if (!stands.length) return `${label} is too far from anywhere I may stand`;
-    log.info(`operator: ${job}: walking to within the server's reach of ${label} (${plural(stands.length, 'place')} beside it)`);
-    const res = await walk({ type: 'any', goals: stands.map((s) => ({ type: 'xz' as const, x: s.x, z: s.z })) }, { digWay: false, allowBreak: false, allowPlace: false, hurtFalls: false, timeoutTicks: 3600 });
-    if (ok(d.position())) return undefined;
-    const s = stands[0]!;
-    return `I could not get near ${label} (${res.ok ? 'the walk ended out of reach' : reasonWords(res.reason)}): !goto ${s.x} ${Math.floor(self.y)} ${s.z}, then ${again}`;
   };
   /** Track B36: a build's steps (no world in them), kept with its plan for the parts planned when the bot gets there. */
   const resolvedOf = new WeakMap<OpPlan, ResolvedBuild>();
@@ -1058,7 +1084,20 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const inFlight = d.settings.get('buildInstantInFlight');
     const info = partsInfo(parts, { what: c.what, again: c.again, instant: c.instant, perMinute, ...(inFlight > 1 ? { inFlight } : {}), args }, box, r.refused);
     if (touched?.size) info.touched = touched;
-    const steps = parts.flatMap((p) => (p.plan ? [...p.plan.passes[0], ...p.plan.passes[1], ...p.plan.passes[2]] : []));
+    // (Track RF14, W2: the walks to the parts in the preview's time: on the Realm the walk to the first part was 13.3 s
+    // of a build of 4 390 commands previewed at 28 s)
+    const self = facts().self;
+    if (many && self) {
+      const order = stageOrder(parts.map((p) => p.cut)).flatMap(([i, k]) => {
+        const p = parts[i]!;
+        const q = p.plan;
+        if (k === 0) return p.actions.length && (!q || q.commands || p.holds) ? [q ? q.box : p.cut.box] : [];
+        return q?.passes[k].length ? [q.box] : [];
+      });
+      const blocks = walkBlocks(order, box, self);
+      if (blocks > 0) info.walkS = blocks / WALK_BLOCKS_PER_S;
+    }
+    const steps =parts.flatMap((p) => (p.plan ? [...p.plan.passes[0], ...p.plan.passes[1], ...p.plan.passes[2]] : []));
     const saves = parts.flatMap((p) => (p.plan && (p.plan.commands || p.holds) ? partSaves(p.plan.box) : []));
     log.info(
       `operator: build ${c.what}: ${plural(info.cells, 'cell')} to set in ${size.x} x ${size.y} x ${size.z}, ${plural(parts.length, 'part')}${info.unplanned ? ` (${info.unplanned} not loaded: about ${info.estimate} commands)` : ''}: ${plural(info.commands, 'command')} (${plural(info.copies, 'clone')}; naive ${info.naive}; ${info.strategy}) planned in ${info.planMs} ms`,
@@ -1164,7 +1203,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const r = resolvedOf.get(plan);
     const nb = partNeighbours(parts.map((p) => p.cut));
     const finished = new Set<number>();
-    const st = { cmds: 0, saves: 0, saveMs: 0, part: 0 };
+    const st = { cmds: 0, saves: 0, saveMs: 0, part: 0, walking: false };
     const total = (): number => parts.reduce((n, p) => n + (p.plan ? p.plan.commands : 0), 0) + b.estimate;
     // (Track B37: counted in commands: `0 of 20 parts done` after 968 commands, every part's plain blocks still going
     // in, read as nothing done)
@@ -1172,10 +1211,15 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const progress = (): string => (many ? `${finished.size} of ${plural(parts.length, 'part')} done (${st.cmds} of ${plural(total(), 'command')})` : `${st.cmds} of ${plural(total(), 'command')} sent`);
     /** Track B37: what the player reads: `968 of 5926 commands done (16%)`. */
     const doneWords = (): string => `${st.cmds} of ${plural(total(), 'command')} done (${total() ? Math.floor((100 * st.cmds) / total()) : 0}%)`;
-    /** Track B37: the status line: the commands done and the part the bot is at. */
-    const now_ = (): string => `${doneWords()}${many ? `, part ${st.part + 1} of ${parts.length}` : ''}`;
     /** Track RF13: how far a stopped build got: `57 of 131 commands done (43%), 1 of 3 parts done`. */
     const howFar = (): string => `${doneWords()}${many ? `, ${finished.size} of ${plural(parts.length, 'part')} done` : ''}`;
+    /**
+     * Track B37: the status line: the commands done and the part the bot is at. Track RF14 (W4): the parts done as the
+     * stop line counts them, then the part it walks to or sends (`3082 of 4390 commands done (70%), 10 of 20 parts done,
+     * sending part 15`; it said `part 15 of 20` while the stop line said `10 of 20 parts done`: a part is done once its
+     * hanging blocks are in, after the parts round it have their plain blocks).
+     */
+    const now_ = (): string => `${howFar()}${many ? `, ${st.walking ? 'walking to' : 'sending'} part ${st.part + 1}` : ''}`;
     /** Track B37: a stop in plain words, the cause first (cut to fit the chat's 200), then how far it got and what goes on. */
     const stopLine = (cause: string | undefined, tail: string): string => {
       const rest = `${howFar()}. ${tail}`;
@@ -1229,14 +1273,23 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         }
       };
       /** The bot within the server's reach of `box` and off it; a walk to beside it when not (after reading back what is done here). */
-      const near = (box: Box, label: string): Promise<string | undefined> => walkNear(box, label, b.box, plan.label, '!build resume', readBack, perMinute);
+      const near = async (i: number, box: Box, label: string): Promise<string | undefined> => {
+        // (Track RF14, W4: the status line names the part walked to)
+        st.part = i;
+        st.walking = true;
+        try {
+          return await walkNear(box, label, b.box, plan.label, '!build resume', gate, readBack, perMinute);
+        } finally {
+          st.walking = false;
+        }
+      };
       /** A part's plan (one not loaded when the build was shown: the bot goes near it, then reads it). */
       const planned = async (i: number): Promise<PartPlan | string> => {
         const p = parts[i]!;
         if (p.plan) return p.plan;
         if (!r) return `part ${i + 1} was not planned`;
         const label = `part ${i + 1} (${p.cut.box.min.x} ${p.cut.box.min.z} to ${p.cut.box.max.x} ${p.cut.box.max.z})`;
-        const far = await near(p.cut.box, label);
+        const far = await near(i, p.cut.box, label);
         if (far) return far;
         for (let waited = 0; ; waited += 500) {
           const q = await planOne(r, p, many, touched);
@@ -1320,7 +1373,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
             break;
           }
           if (q.commands === 0 && !p.holds) continue;
-          why = many ? await near(q.box, `part ${i + 1}`) : undefined;
+          why = many ? await near(i, q.box, `part ${i + 1}`) : undefined;
           if (why) break;
           if (!(await gate.go())) {
             why = 'stopped';
@@ -1333,7 +1386,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         } else if (k > 0) {
           const q = p.plan;
           if (q?.passes[k].length) {
-            why = many ? await near(q.box, `part ${i + 1}`) : undefined;
+            why = many ? await near(i, q.box, `part ${i + 1}`) : undefined;
             if (why) break;
             why = await pass(i, q, k);
             if (why) break;

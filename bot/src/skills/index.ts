@@ -94,10 +94,20 @@ export interface DamageEvent {
   tick: bigint;
   from: number;
   to: number;
-  /** The body landed from a fall of more than 3 blocks within the 20 ticks before (fall damage). */
+  /**
+   * Fall damage: the server said so (`cause` fall), or, with no cause from it, the body landed from a fall of more than
+   * 3 blocks within the 20 ticks before.
+   */
   falling: boolean;
   /** Height of that fall, blocks. */
   fallDistance?: number;
+  /** Track RF14 (W5): the cause the server gave with the hurt (hostiles.ts damageCauseWords: `attack`, `fall`, ...). */
+  cause?: string;
+}
+
+/** Track RF14 (W5): the health line's label: the server's cause, else `(fall)` by the landing, else none. */
+export function healthCauseWords(e: Pick<DamageEvent, 'falling' | 'cause'>): string {
+  return e.cause !== undefined ? ` (${e.cause})` : e.falling ? ' (fall)' : '';
 }
 
 export interface SkillsStatus {
@@ -128,6 +138,7 @@ export class BotSkills implements Skills {
   private readonly log: Logger;
   private readonly damage: DamageEvent[] = [];
   private lastHealth: number | undefined;
+  private hurtCause: (() => string | undefined) | undefined;
   private airTop: number | undefined;
   private landing: { tick: bigint; fall: number } | undefined;
   private lastTick: bigint | undefined;
@@ -1029,15 +1040,26 @@ export class BotSkills implements Skills {
     };
   }
 
+  /**
+   * Track RF14 (W5): where the server's own cause of a hurt comes from (pve's MobTracker.takeSelfHurt): the health line
+   * says it instead of the guess by the last landing.
+   */
+  setHurtCause(fn: (() => string | undefined) | undefined): void {
+    this.hurtCause = fn;
+  }
+
   private trackHealth(tick: bigint): void {
     const h = this.world.self.health;
     if (this.lastHealth !== undefined && h < this.lastHealth) {
       const l = this.landing;
-      const falling = l !== undefined && l.fall > 3 && tick - l.tick <= 20n;
-      const e: DamageEvent = { tick, from: this.lastHealth, to: h, falling, ...(falling ? { fallDistance: +l.fall.toFixed(3) } : {}) };
+      // (Track RF14, W5: the server's cause when it gave one: a drowned's hit just after a landing was logged `(fall)`)
+      const cause = this.hurtCause?.();
+      const landed = l !== undefined && l.fall > 3 && tick - l.tick <= 20n;
+      const falling = cause === undefined ? landed : cause === 'fall';
+      const e: DamageEvent = { tick, from: this.lastHealth, to: h, falling, ...(falling && landed ? { fallDistance: +l.fall.toFixed(3) } : {}), ...(cause !== undefined ? { cause } : {}) };
       this.damage.push(e);
       if (this.damage.length > 20) this.damage.shift();
-      this.log.info(`health ${e.from} -> ${e.to}${e.falling ? ' (fall)' : ''}`);
+      this.log.info(`health ${e.from} -> ${e.to}${healthCauseWords(e)}`);
     }
     this.lastHealth = h;
   }

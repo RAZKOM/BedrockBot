@@ -11,7 +11,7 @@
 // has one); naming a shape (`cobblestone_stairs`) swaps that kind alone.
 import { bedrockNameOf, type BlockSchema } from '../formats/java.ts';
 import type { LegendValue } from './presets.ts';
-import { blockId } from '../types.ts';
+import { blockId, type BuildBlock } from '../types.ts';
 import type { DesignAnswer } from './answer.ts';
 
 /** A block's shape (the suffix of its name, `block` for a full block). */
@@ -157,8 +157,30 @@ export function swapAnswer(a: DesignAnswer, map: ReadonlyMap<string, string>, pa
   if (part !== 'structure' && out.site) {
     for (const f of out.site.fill ?? []) f.block = one(f.block);
     for (const s of out.site.set ?? []) s.block = one(s.block);
+    // (Track RF14, F2: the level's and the footing's kinds too, so a change made from this version keeps them)
+    for (const lv of out.site.level ?? []) {
+      const fill = lv.block ?? 'dirt';
+      if (lv.top !== undefined) lv.top = one(lv.top);
+      if (one(fill) !== fill) lv.block = one(fill);
+    }
+    for (const f of out.site.footing ?? []) f.block = one(f.block);
   }
   return out;
+}
+
+/**
+ * Track RF14 (F2): a saved design's site work with its kinds swapped (none with `only structure`), cell for cell as it was
+ * made: a swap changes kinds only, so the site work is never worked out again from the answer (its `level` and
+ * `footing` read the ground, which a swap must not need).
+ */
+export function swapSite(blocks: readonly BuildBlock[], map: ReadonlyMap<string, string>, part: SwapPart, schema: BlockSchema): BuildBlock[] {
+  if (part === 'structure') return blocks.map((b) => ({ ...b }));
+  return blocks.map((b) => {
+    const to = map.get(blockId(b.name));
+    if (!to) return { ...b };
+    const states = keptStates(to, b.states, schema);
+    return { pos: b.pos, name: to, ...(states ? { states } : {}) };
+  });
 }
 
 /** How alike two stems are: the words they share (`cobbled_deepslate` and `deepslate_brick`: 1). */

@@ -1855,7 +1855,10 @@ BDS 1.26.60.6, verified.
 - **Mob health**: `add_entity.attributes` (`minecraft:health` value/max) and `update_attributes` for the mob's runtime id
   after every change (`current`).
 - **Hurt / death**: `entity_event` `hurt_animation` with `data` 2 for a melee hit, 7 for fire; `death_animation` on death;
-  the entity is removed about 1 s later.
+  the entity is removed about 1 s later. `data` is the damage cause (ActorDamageCause: 5 a fall, 9 drowning ...). One
+  for the bot's own runtime id is kept (`MobTracker.takeSelfHurt`, within 1 s, taken once) and names the cause on the
+  movement log's health line (`health 19.2 -> 19.0 (attack)`, `damageCauseWords`); with none the line says `(fall)` only
+  after a landing from over 3 blocks within 20 ticks, as before (Track RF14: a drowned's hit was logged `(fall)`).
 - **Targeting**: `set_entity_data` `target_eid` = the target's **unique** id (start_game `entity_id` for the bot) when a mob
   starts chasing; 0 when it stops.
 - **Creeper fuse**: actor flag `ignited` in `set_entity_data` `flags`.
