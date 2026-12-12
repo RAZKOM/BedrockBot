@@ -31,7 +31,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { Vec3 } from '../../world/types.ts';
 import type { DigResult } from '../dig/digger.ts';
 import type { NavGoal } from '../nav/goals.ts';
-import { nearWay } from '../nav/nearway.ts'; // Track B27: a near stand's walk is bounded
+import { nearWay, nearWayRound } from '../nav/nearway.ts'; // Track B27: a near stand's walk is bounded (RF15: round the build)
 import type { ManyOptions, ManyResult, PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
@@ -2643,8 +2643,10 @@ export class BuildRunner implements BuildWork {
     // answered in a few ticks and the caller tries its next choice. On the Realm such walks to a box stand a block up
     // beside the feet on the art searched 24 plans, about 50 s each and 10 in the run, into unloaded world, before
     // `unreachable`.
+    // Track RF15 (F2): a stand across the build's own footprint (the ladder foot inside a house from outside its wall)
+    // has the way round the build in its bound: its door may be on the far side (nav/nearway.ts nearWayRound)
     const f0 = near ? this.d.position() : undefined;
-    const opts = { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false, ...(near && f0 ? { maxWay: nearWay(f0, { x: near.x + 0.5, y: near.y, z: near.z + 0.5 }) } : {}) };
+    const opts = { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false, ...(near && f0 ? { maxWay: nearWayRound(f0, { x: near.x + 0.5, y: near.y, z: near.z + 0.5 }, this.wayFoot()) } : {}) };
     const from = this.d.position();
     const r = await this.d.goto(goal, opts);
     if (r.ok) {

@@ -2018,7 +2018,11 @@ bounded first too (Track B34), then the walk of any length follows with no climb
 way found none while nothing changed, the walk of any length goes at once (a bot stuck in one spot tries the short way
 once). Getting into a build no walk enters is decisions 0136 and 0138's (a plan from where the bot stands, then the
 climb of a cut off). The navigator places no block inside the base (`protectRadius`), so near home the climb finds no
-way and the walk of any length follows.
+way and the walk of any length follows. A stand across the build's own footprint (the straight line from the feet to it
+meets the footprint: the ladder foot inside a house from outside its wall, or the way out) has the way round the build in
+the bound too: `nearWayRound` adds the footprint's width and depth, so the way in by a door on the far side is found by
+the first plan (Track RF15: from outside a house of 11 x 11 the bound was 24 and the way in 31 to 34 blocks; the
+bounded plan ended `none` and the walk of any length found the way 0.1 s later).
 
 ### Stands no walk gets to are no goal (Track B34)
 

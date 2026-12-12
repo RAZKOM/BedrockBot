@@ -286,9 +286,19 @@ is dropped; while nothing runs `!build status` names it (`instantStoppedWord`, t
 A job whose command waits for room in the runner's minute says it once (`onWait`, `RATE_WAIT_SAY_MS` 2 s). The undo
 preview counts a cell in several saves once (`eachCellOnce`, `cellsOnce`), and the build preview's time adds the
 read-back's wait (`READ_BACK_S`) and the walks to the parts (Track RF14: `InstantInfo.walkS`, `walkBlocks` over the
-parts' boxes in the job's stage order from where the bot stands, the straight line to the nearest of `nearStands` for
-each box out of `boxInReach`, at `WALK_BLOCKS_PER_S` 4.3; said as `, 14 s of it walking`; on the Realm the walk to the
-first part was 13.3 s of a build previewed at 28 s). The status line counts the parts done as the stop line does and
+parts' boxes in the job's stage order from where the bot stands, a walk for each box out of `boxInReach` to the places
+`walkNear` walks to (`nearStands`), at `WALK_BLOCKS_PER_S` 4.3 along the way; said as `, 14 s of it walking`; on the
+Realm the walk to the first part was 13.3 s of a build previewed at 28 s). Track RF15: each walk is planned by the
+navigator over the known world (`probeLeg`: skills/home/reach.ts `probePath` with the walk's own rules, no digging,
+breaking, placing or long fall; the build's ring, its footprint a block out, priced `RING_STEP_TICKS` a step for a walk
+that starts off it, as its walls come up while it goes; at most `WALK_PROBE_NODES` and `WALK_PROBE_MS` a walk,
+`WALK_PROBES_MS` a preview), the walk ending where its plan ends; a walk it cannot plan (no node at the start, unloaded
+ground, the time spent) goes round the ring (`detourBlocks`: the straight line when it passes the ring by or starts on
+it, else round its corners) to the nearest place by it, one inside the ring only from inside it or when none is
+outside, times `UNPLANNED_DETOUR` 1.5 for the ground's own detours. The castle on hills by water (20 parts, 16 with
+commands) said 30 s of walking by the straight lines (126 blocks) and the bot walked 311 blocks in about 79 s (legs of
+82.9, 62.8 and 54.9 blocks went 1.46 to 1.66 times their way round the ring); round the ring alone it is 212 blocks,
+with the detour 318 blocks, 74 s. The status line counts the parts done as the stop line does and
 names the part walked to or sent (`10 of 20 parts done, sending part 15`; it said `part 15 of 20`).
 
 **A walk cut short by another process** (Track RF14). `walkNear`'s walk is the job's own goto: a guard fight, the

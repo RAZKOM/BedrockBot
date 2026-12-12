@@ -409,6 +409,12 @@ export interface MobTrackerOptions {
 export type HitCause = 'drowning' | 'poison';
 
 /**
+ * An own health drop: the mob guessed (none when the server's cause is no mob's), the damage, a cause the tracker found
+ * itself, a note when no mob is guessed (the server's cause, else what the body was doing), the server's cause in words.
+ */
+export type HitListener = (h: HitGuess | undefined, damage: number, cause?: HitCause, note?: string, server?: string) => void;
+
+/**
  * Track FR7 (W11): the cause of a health drop no mob is guessed for, from what the body was doing: `a fall of 4.2
  * blocks` (landed within a second), `gliding: flying into a block` (in the air on the elytra with no mob in reach: the
  * glide's own damage), `in lava`; else `no mob in reach, the cause not seen`. The Realm's takeoff of round 11 said
@@ -423,6 +429,8 @@ export function bodyHitNote(o: { fall?: number | undefined; gliding?: boolean; i
 
 /** Track RF14 (W5): a hurt event of the bot's own names the cause of a health drop this soon after it (ms). */
 export const SELF_HURT_MS = 1000;
+/** Bedrock's damage cause of drowning (ActorDamageCause Drowning). */
+const DROWNING_CAUSE = 9;
 
 /** Track RF14 (W5): Bedrock's damage causes (ActorDamageCause) in a word or two. */
 const DAMAGE_CAUSES: Readonly<Record<number, string>> = {
@@ -466,6 +474,13 @@ const DAMAGE_CAUSES: Readonly<Record<number, string>> = {
 export function damageCauseWords(cause: number): string {
   return DAMAGE_CAUSES[cause] ?? `cause ${cause}`;
 }
+
+/**
+ * Track RF15 (F3): the damage causes a mob's own act makes (a hit, an arrow or a fireball, a witch's harming potion or an
+ * evoker's fangs, a creeper's blast, a warden's boom, a goat's ram, a guardian's thorns): only a hurt with one of these
+ * (or with no cause from the server) is blamed on a mob; a fall, suffocation, fire or lava never is.
+ */
+export const MOB_DAMAGE_CAUSES: ReadonlySet<number> = new Set([2, 3, 11, 14, 18, 30, 31]);
 
 /** Bedrock's effect id of Poison (mob_effect effect_id). */
 export const POISON_EFFECT = 19;
@@ -528,7 +543,7 @@ export class MobTracker {
   private readonly o: MobTrackerOptions;
   private readonly now: () => number;
   private readonly unsubs: (() => void)[] = [];
-  private readonly hitFns = new Set<(h: HitGuess | undefined, damage: number, cause?: HitCause, note?: string) => void>();
+  private readonly hitFns = new Set<HitListener>();
 
   constructor(source: MobPacketSource, opts: MobTrackerOptions) {
     this.o = opts;
@@ -621,8 +636,11 @@ export class MobTracker {
     return h && this.now() - h.at <= ms ? damageCauseWords(h.cause) : undefined;
   }
 
-  /** Called with the guess (or undefined) on every own health drop. */
-  onHit(fn: (h: HitGuess | undefined, damage: number, cause?: HitCause, note?: string) => void): () => void {
+  /**
+   * Called with the guess (or undefined) on every own health drop; `server` is the server's own cause of it in words
+   * (damageCauseWords) when its hurt event came first, as it does in the same batch.
+   */
+  onHit(fn: HitListener): () => void {
     this.hitFns.add(fn);
     return () => {
       this.hitFns.delete(fn);
@@ -713,18 +731,25 @@ export class MobTracker {
     if (prev !== undefined && h < prev && h > 0) {
       const damage = prev - h;
       this.lastDamageAt = this.now();
-      const raw = this.guessAttacker(damage);
+      // (Track RF15, F3: the server's own cause, its hurt event coming just before the health in the same batch, is
+      // looked at, not taken: the movement log's health line takes it. A fall, suffocation or fire is no mob's: a fall
+      // beside a skeleton was `probably skeleton, ranged`, a suffocation in a floor `probably drowned, ranged`.)
+      const server = this.selfHurt && this.now() - this.selfHurt.at <= SELF_HURT_MS ? this.selfHurt.cause : undefined;
+      const raw = server === undefined || MOB_DAMAGE_CAUSES.has(server) ? this.guessAttacker(damage) : undefined;
       // a drop of 1 (at most the level's tick) while poisoned is the poison, not the mob the guess would blame
       const poisoned = this.o.poisonCause?.() === true && this.selfPoison !== undefined && this.now() < this.selfPoison.until + 1000 && damage <= 1 + 1e-6;
-      const cause = this.drowning(raw) ? 'drowning' : poisoned ? 'poison' : undefined;
+      const drowned = server === undefined ? this.drowning(raw) : server === DROWNING_CAUSE;
+      const cause = drowned ? 'drowning' : poisoned ? 'poison' : undefined;
       const guess = cause ? undefined : raw;
       if (guess) {
         this.lastHitBy = guess;
         this.hitAt.set(guess.runtimeId, guess.at);
       }
-      // (Track FR7, W11: no mob guessed: what the body was doing)
-      const note = !guess && !cause ? this.o.bodyCause?.() : undefined;
-      for (const fn of [...this.hitFns]) fn(guess, damage, cause, note);
+      // (Track FR7, W11: no mob guessed: what the body was doing; RF15: or the server's cause, a fall with its height)
+      const body = !guess && !cause ? this.o.bodyCause?.() : undefined;
+      const words = server === undefined ? undefined : damageCauseWords(server);
+      const note = !guess && !cause ? (words === undefined ? body : words === 'fall' && body?.startsWith('a fall') ? body : words) : undefined;
+      for (const fn of [...this.hitFns]) fn(guess, damage, cause, note, words);
     }
   }
 

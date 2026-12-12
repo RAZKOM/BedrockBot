@@ -104,10 +104,21 @@ const yieldLoop = (): Promise<void> => new Promise((r) => setImmediate(r));
  * caller only considers (a landing cell of the flight's site search, home's floor): `locateNode` only, so a fence's
  * top is never taken for a floor to walk from (a floor on a fence, a wall or a post is no landing cell).
  */
-export async function probePath(nav: ProbeNav, goal: NavGoal, from: Vec3, budget: { nodes?: number; ms?: number; noLongFalls?: boolean; body?: boolean } = {}): Promise<PathResult | undefined> {
+export async function probePath(
+  nav: ProbeNav,
+  goal: NavGoal,
+  from: Vec3,
+  budget: { nodes?: number; ms?: number; noLongFalls?: boolean; body?: boolean; cellCost?: PathOptions['cellCost'] } = {},
+): Promise<PathResult | undefined> {
   const start = budget.body ? locateStart(nav.grid, from) : locateNode(nav.grid, from);
   if (!start) return undefined;
   const opts: PathOptions = { ...nav.planOptions({ allowBreak: false, allowPlace: false, sprint: false }), maxNodes: budget.nodes ?? PROBE_NODES, maxMs: budget.ms ?? PROBE_MS };
+  if (budget.cellCost) {
+    // (Track RF15, F1: a build's ring priced away, over the navigator's own prices)
+    const own = opts.cellCost;
+    const add = budget.cellCost;
+    opts.cellCost = own ? (x, y, z) => own(x, y, z) + add(x, y, z) : add;
+  }
   if (start.perch) opts.startFeet = start.feet; // from the perch the body is on
   if (budget.noLongFalls) delete opts.falls;
   const search = new PathSearch(nav.grid, start, goal, opts);

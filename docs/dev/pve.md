@@ -1858,7 +1858,14 @@ BDS 1.26.60.6, verified.
   the entity is removed about 1 s later. `data` is the damage cause (ActorDamageCause: 5 a fall, 9 drowning ...). One
   for the bot's own runtime id is kept (`MobTracker.takeSelfHurt`, within 1 s, taken once) and names the cause on the
   movement log's health line (`health 19.2 -> 19.0 (attack)`, `damageCauseWords`); with none the line says `(fall)` only
-  after a landing from over 3 blocks within 20 ticks, as before (Track RF14: a drowned's hit was logged `(fall)`).
+  after a landing from over 3 blocks within 20 ticks, as before (Track RF14: a drowned's hit was logged `(fall)`). The
+  bot's own event comes before its health in the same batch (`update_attributes`, sometimes on the next tick), so the
+  attacker guess looks at it (not taking it): a mob is guessed only when the cause is a mob's (`MOB_DAMAGE_CAUSES`: an
+  attack, a projectile, magic, an entity's blast, thorns, a ram, a sonic boom) or when no cause came; a fall, suffocation,
+  fire or lava names no mob and pve's line says the cause (`pve: took 0.7 damage (suffocation)`, a fall with its height),
+  and a mob guessed for a mob's cause says it too (`(projectile: probably skeleton #12, ranged)`); a drowning is the
+  server's word when it sent one (Track RF15: a fall beside a skeleton was `probably skeleton #75902, ranged` and made
+  guard say the skeleton hit it, a suffocation in a floor `probably drowned #30342, ranged`).
 - **Targeting**: `set_entity_data` `target_eid` = the target's **unique** id (start_game `entity_id` for the bot) when a mob
   starts chasing; 0 when it stops.
 - **Creeper fuse**: actor flag `ignited` in `set_entity_data` `flags`.

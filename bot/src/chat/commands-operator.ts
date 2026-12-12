@@ -44,6 +44,7 @@ import {
   type ResolvedBuild,
 } from '../skills/operator/instant.ts';
 import type { NavGoal } from '../skills/nav/goals.ts';
+import type { ProbeNav } from '../skills/home/reach.ts';
 import type { GotoOptions, SkillResult } from '../skills/types.ts';
 import type { Vec3 } from '../world/types.ts';
 import type { BuildSpec } from '../skills/build/types.ts';
@@ -62,6 +63,7 @@ import {
   IN_FLIGHT_PER_MINUTE,
   boxInReach,
   nearStands,
+  probeLeg,
   walkBlocks,
   WALK_BLOCKS_PER_S,
   COMMAND_BLOCKS,
@@ -360,6 +362,8 @@ export interface OperatorOptions {
   instantCells?: (args: readonly string[], touched?: (p: Vec3) => boolean) => InstantCells | string;
   /** Tests (Track B36): the walk to beside a part (else the bot's own, skills.goto). */
   walk?: (goal: NavGoal, opts: GotoOptions) => Promise<SkillResult>;
+  /** Tests (Track RF15): the navigator the preview plans its walks to the parts on (else the bot's own, skills.nav). */
+  walkNav?: ProbeNav;
   /** Track B36: how long a part's cells may take to come in after a walk (15 s). */
   loadWaitMs?: number;
   /** Tests (Track B37): how long a job waits for a player in its way (PLAYER_WAIT_MS), and how often it looks (1 s). */
@@ -1094,7 +1098,10 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         if (k === 0) return p.actions.length && (!q || q.commands || p.holds) ? [q ? q.box : p.cut.box] : [];
         return q?.passes[k].length ? [q.box] : [];
       });
-      const blocks = walkBlocks(order, box, self);
+      // (Track RF15, F1: each walk planned by the navigator over the known world as walkNear walks it, else round the
+      // build: the castle's preview said 30 s of walking by the straight lines and the bot walked 79 s round it)
+      const nav = o.walkNav ?? d.skills?.nav;
+      const blocks = await walkBlocks(order, box, self, nav ? probeLeg(nav, box) : undefined);
       if (blocks > 0) info.walkS = blocks / WALK_BLOCKS_PER_S;
     }
     const steps =parts.flatMap((p) => (p.plan ? [...p.plan.passes[0], ...p.plan.passes[1], ...p.plan.passes[2]] : []));

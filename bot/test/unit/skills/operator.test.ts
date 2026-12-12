@@ -53,6 +53,7 @@ import {
   outOfReachWords,
   reachCommand,
   reachOf,
+  UNPLANNED_DETOUR,
   walkBlocks,
   WALK_BLOCKS_PER_S,
 } from '../../../src/skills/operator/operator.ts';
@@ -243,19 +244,19 @@ describe('the command reach (decision 0157, "Addendum: the command reach")', () 
     expect(notLoadedWords({ x: 20, y: 60, z: 0 }, self)).toBe('I do not have that part of the world from the server yet (20 60 0): wait a moment, then ask again');
   });
 
-  it('Track RF14 (W2): the walks to a build\'s parts: none to a part within the reach, the straight line to the nearest place beside one out of it, then on from there', () => {
+  it('Track RF14 (W2): the walks to a build\'s parts: none to a part within the reach, to the nearest place beside one out of it, then on from there (RF15: with no plan of the ground, its way round the build times UNPLANNED_DETOUR)', async () => {
     const a = boxOf({ x: 200, y: 60, z: 0 }, { x: 231, y: 70, z: 31 });
     const b = boxOf({ x: 232, y: 60, z: 0 }, { x: 263, y: 70, z: 31 });
     const whole = boxOf({ x: 200, y: 60, z: 0 }, { x: 263, y: 70, z: 31 });
-    expect(walkBlocks([boxOf({ x: 0, y: 60, z: 0 }, { x: 31, y: 70, z: 31 })], whole, self)).toBe(0);
-    const one = walkBlocks([a], whole, self);
+    expect(await walkBlocks([boxOf({ x: 0, y: 60, z: 0 }, { x: 31, y: 70, z: 31 })], whole, self)).toBe(0);
+    const one = await walkBlocks([a], whole, self);
     // to a place beside the whole build from which part a's corners are within 4 chunks: about 190 blocks east
-    expect(one).toBeGreaterThan(180);
-    expect(one).toBeLessThan(195);
+    expect(one).toBeGreaterThan(180 * UNPLANNED_DETOUR);
+    expect(one).toBeLessThan(195 * UNPLANNED_DETOUR);
     // part b from the place beside part a: a little more, never the whole way again
-    const two = walkBlocks([a, b], whole, self);
+    const two = await walkBlocks([a, b], whole, self);
     expect(two).toBeGreaterThanOrEqual(one);
-    expect(two - one).toBeLessThan(64);
+    expect(two - one).toBeLessThan(64 * UNPLANNED_DETOUR);
     expect(WALK_BLOCKS_PER_S).toBeGreaterThan(4);
   });
 });

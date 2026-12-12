@@ -1052,7 +1052,7 @@ export class PveController {
     this.unsubs.push(loop.onBeforeStep(() => this.backHomeStep())); // home again after a flight
     this.unsubs.push(loop.onBeforeStep(() => this.jobHomeStep())); // Track RF5: home again after a job from home
     this.unsubs.push(
-      this.mobs.onHit((g, damage, cause, note) => {
+      this.mobs.onHit((g, damage, cause, note, server) => {
         if (cause === 'drowning') {
           // not a fight (no duel rule, no flee from a mob); the air came from the server's `air` value when it sent one
           const air = this.mobs.selfAir;
@@ -1088,7 +1088,7 @@ export class PveController {
             if (this.meleeHitTimes.length > 10) this.meleeHitTimes.shift();
           }
         }
-        this.log.info(`pve: took ${damage.toFixed(1)} damage${g ? ` (probably ${bareType(g.type)} #${g.runtimeId}, ${g.why})` : note ? ` (${note})` : ''}, health ${this.health().toFixed(1)}`);
+        this.log.info(`pve: took ${damage.toFixed(1)} damage${g ? ` (${server ? `${server}: ` : ''}probably ${bareType(g.type)} #${g.runtimeId}, ${g.why})` : note ? ` (${note})` : ''}, health ${this.health().toFixed(1)}`);
       }),
     );
   }
