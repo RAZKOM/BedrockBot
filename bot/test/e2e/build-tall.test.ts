@@ -321,6 +321,12 @@ describe.skipIf(!RUN)('@bds build: tall and many-storey builds in survival (deci
     await teleport(b, centre({ x: at.x + 5, y: F, z: at.z - 4 }));
     const end = await run(b, 'storeys 11x11', `!build file storeys ${at.x} ${at.y} ${at.z}`, blocks, 3_600_000);
     expect(end).toMatch(/^build /);
+    // Track DR2: nothing skipped, the way's ladders all back in the inventory (none left lying on the upper floor)
+    const ladders = b.built.mobility?.world.inventory.count('ladder');
+    const rung = b.logs.filter((l) => l.includes('dug from the rung under it')).length;
+    say(`storeys 11x11: ladders carried at the end ${ladders ?? '?'} of 16, top ladders dug from their rung ${rung}`);
+    expect(end).toMatch(/ 0 skipped/);
+    expect(ladders).toBe(16);
   }, 3_700_000);
 
   it.skipIf(!want('ring'))('ring: 6 x 6 x 18 of stone bricks with no way in, from the inventory', async () => {

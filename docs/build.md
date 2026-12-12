@@ -4037,6 +4037,40 @@ placed from the upper storey, the ladders dug top down from the floor below and 
 blocks with no health lost, 0 deaths. The one cell missing is a ground floor cell skipped `in_body` at the start (a
 burst from a stand beside it, three tries with the body in the cell), not the way's.
 
+### The way up walked in at once (Track DR2)
+
+On the Realm the same two storeys took 444 s, skipped 2 cells and left a ladder lying on the upper floor. Four causes,
+each closed:
+
+- **The way was made from outside the house.** Its hatch dig and its ladders took the stand nearest the bot, which
+  stood outside: the ladders went up through the wall (a face the body cannot see, which the server takes), and the bot
+  was left outside with its walk in to the ladder too long for the near walk. The plan now takes, for each part of the
+  way, a stand on the ladder's side of its wall (the room it climbs from; for the hatch one under it) when one does it,
+  else any as before.
+- **The near walk's bound counted prices, not the walk** (decision 0127 addendum, docs/dev/pathfinding.md "A price is
+  not a walk"): under the house's roof every node costs the sky price, so the bounded walk to the ladder found no way.
+- **A column block that landed after its step was cut** (a guard's pre-emption between the click and its answer) was
+  in no book: the column dug again left it hanging over the gap, and the next climb's jump under it was refused
+  `no_headroom` (the cell skipped). A block of a throwaway kind stacked on the column's booked blocks is now booked and
+  dug with them.
+- **The top ladder's drop popped onto the upper floor**, out of every walk's reach once the hatch was closed
+  (`left where it lies`). The ladder in the hatch is now dug from the rung under it: the bot walks to the ladder's foot
+  (a goto ends on no ladder cell), climbs it with jump held and holds the rung sneaking until the drop is picked up; the
+  rest from the floor below as before. The dig on the ladder takes the off-ground time (a fifth of the speed, as the
+  server breaks for a body not on the ground; at the ground's time the server timed out every try and put the ladder
+  back). A rung not reached, or a dig there that fails, leaves the ladder to its stand below.
+
+And a descend dig that times out (a slow server tick, or a bite of food under way: the hand holds the food) is dug again
+at once, after the bite; only a second timeout waits 11 s for the hotbar (B21's case: a tool the keeper had not pulled).
+On the Realm two such waits stood the bot 11 s each on a column with the right pickaxe in its hand.
+
+Measured on bds-build (BDS 1.26.60, the same case as "Measured (Track B39, bds-build)"): 681 of 681 placed, 0 skipped,
+in 466 s, 162 scaffold blocks placed and dug, 0 left, 0 cells differ, the top ladder dug from its rung and all 16
+ladders carried at the end, 1 fall of 5 blocks with no health lost, 0 retries, no hotbar wait (before: 680 of 681 in
+461 s). On the way there two runs showed what the rung needs: a goto to the rung itself ends unreachable (a climb node is
+no goal; the dig fell back to the stand below, whose drop that time fell down the shaft and was picked up), and a dig
+from the rung at the ground's time timed out three times and left the ladder in the hatch (1 skipped).
+
 ### Still missing (Track B39)
 
 - None of this has run on the Realm; the ladders come from the build's fetch (crafted from planks like any derived

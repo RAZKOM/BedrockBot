@@ -118,7 +118,7 @@ describe('Track B21: scaffold digging with the tool kept for mending', () => {
     expect(freshTool(null, 'stone_pickaxe')).toBe(false);
   });
 
-  it('a descend dig that times out (the tool held is not the one counted on) waits past the pull pause and digs again', async () => {
+  it('a descend dig that times out twice (the tool held is not the one counted on) waits past the pull pause and digs again', async () => {
     const p = planBuild(new FlatWorld(), pillarSpec(), { start: { x: 0, y: F, z: 0 }, maxColumn: 8 });
     const bot = new FakeBot(new FlatWorld(), new FakeInventory({ stone: 9, cobblestone: 16 }), { x: 0.5, y: F, z: 0.5 });
     const base = bot.deps();
@@ -128,8 +128,9 @@ describe('Track B21: scaffold digging with the tool kept for mending', () => {
       ...base,
       waitTicks: (n) => (waits.push(n), base.waitTicks(n)),
       dig: (c, o) => {
-        // the first scaffold block dug from on top of the column: the server keeps it (the held tool is not the one counted on)
-        if (bot.world.name(c) === 'cobblestone' && timedOut === 0 && Math.floor(bot.feet.y) === c.y + 1) {
+        // the first scaffold block dug from on top of the column: the server keeps it (the held tool is not the one
+        // counted on), the dig again at once too (Track DR2)
+        if (bot.world.name(c) === 'cobblestone' && timedOut < 2 && Math.floor(bot.feet.y) === c.y + 1) {
           timedOut++;
           return Promise.resolve({ ok: false, reason: 'timeout' });
         }
@@ -137,10 +138,47 @@ describe('Track B21: scaffold digging with the tool kept for mending', () => {
       },
     });
     expect(await r.run()).toEqual({ state: 'done' });
-    expect(timedOut).toBe(1);
+    expect(timedOut).toBe(2);
     expect(waits).toContain(DESCEND_AGAIN_TICKS);
     expect(r.stats.skipped).toEqual([]);
   });
+
+  // Track DR2: on the Realm a descend dig timed out with the right pickaxe held (a slow server tick, and once a bite of
+  // a carrot under way): the bot stood 11 s on the column each time for a hotbar that was right
+  for (const bite of [0, 30]) {
+    it(`a descend dig that times out once${bite ? ' during a bite' : ''} is dug again at once${bite ? ' when the bite is done' : ''}: no hotbar wait`, async () => {
+      const p = planBuild(new FlatWorld(), pillarSpec(), { start: { x: 0, y: F, z: 0 }, maxColumn: 8 });
+      const bot = new FakeBot(new FlatWorld(), new FakeInventory({ stone: 9, cobblestone: 16 }), { x: 0.5, y: F, z: 0.5 });
+      const base = bot.deps();
+      let timedOut = 0;
+      let eatLeft = 0;
+      const waits: number[] = [];
+      const digs: number[] = [];
+      const r = new BuildRunner(p, {
+        ...base,
+        waitTicks: (n) => {
+          waits.push(n);
+          eatLeft = Math.max(0, eatLeft - n);
+          return base.waitTicks(n);
+        },
+        eating: () => eatLeft > 0,
+        dig: (c, o) => {
+          if (bot.world.name(c) === 'cobblestone' && Math.floor(bot.feet.y) === c.y + 1) digs.push(eatLeft);
+          if (bot.world.name(c) === 'cobblestone' && timedOut === 0 && Math.floor(bot.feet.y) === c.y + 1) {
+            timedOut++;
+            eatLeft = bite;
+            return Promise.resolve({ ok: false, reason: 'timeout' });
+          }
+          return base.dig(c, o);
+        },
+      });
+      expect(await r.run()).toEqual({ state: 'done' });
+      expect(timedOut).toBe(1);
+      expect(waits).not.toContain(DESCEND_AGAIN_TICKS);
+      expect(digs.every((left) => left === 0)).toBe(true); // never dug with the food in the hand
+      expect(r.stats.skipped).toEqual([]);
+    });
+  }
 
   it('a column is climbed again only for cells that waited for their item', () => {
     expect(ITEM_WAIT.test('out of white_concrete on the column')).toBe(true);

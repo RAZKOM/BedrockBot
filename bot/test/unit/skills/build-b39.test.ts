@@ -15,6 +15,7 @@ import { castleAnswer } from '../../e2e/instant-castle.ts';
 import { b35Line, fileSpec, GROUND, loadFixture, measureB35, setSite, shapeOf, ShapeWorld } from './build-b35-measure.ts';
 import { cellar, columnStats, digLine, levelPreset, measureDig, presetSpec } from './build-b39-measure.ts';
 import { BuildRunner } from '../../../src/skills/build/runner.ts';
+import { parseSpec } from '../../../src/skills/build/spec.ts';
 import { FakeBot, FakeInventory, FLOOR_Y, FlatWorld } from './build-fakes.ts';
 
 const RUN = process.env.B39_MEASURE === '1';
@@ -234,4 +235,120 @@ describe.skipIf(!RUN)('Track B39: the measure (B39_MEASURE=1)', () => {
     print(b35Line('castle', measureB35(w, fileSpec(text, at, 'stone_castle'), { x: 21, y: F, z: 48 }, { ...extra(), onPlan: cs.onPlan })));
     print(`castle columns: ${cs.line()}`);
   }, 3_600_000);
+});
+
+// Track DR2: the way up walked in at once, nothing left lying (the RC14 Realm box: these two storeys 11 x 11, 681 blocks)
+describe('Track DR2: the way up made from the room it climbs from, its ladders all picked up', () => {
+  const inside = (c: Cell, side: number): boolean => c.x > 0 && c.x < side - 1 && c.z > 0 && c.z < side - 1;
+
+  it('the hatch dug and the ladders put up from stands inside the house (from outside they went up through the wall)', () => {
+    for (const start of [
+      { x: 5, y: F, z: 14 },
+      { x: 6, y: F, z: 11 },
+      { x: 11, y: F, z: 9 },
+    ]) {
+      const w = new ShapeWorld();
+      const plan = planBuild(w, twoStoreys(11), { start, scaffold: true, safeEdge: 3, maxColumn: 6, shapeOf });
+      expect(plan.skipped).toEqual([]);
+      const made = plan.steps.filter((s) => (s.op === 'dig' && s.way === true && s.name !== 'ladder') || (s.op === 'place' && s.temp === true));
+      expect(made.length).toBeGreaterThan(1);
+      const outside = made.filter((s) => 'stand' in s && (!s.stand || !inside(s.stand, 11) || s.stand.y !== F + 1));
+      expect(outside.map((s) => `${s.op} ${'pos' in s ? JSON.stringify(s.pos) : ''} from ${'stand' in s ? JSON.stringify(s.stand) : '-'}`), JSON.stringify(start)).toEqual([]);
+    }
+  }, 120_000);
+
+  it('the top ladder (in the hatch) dug from the rung under it: its drop popped onto the storey floor is picked up there', async () => {
+    const w = new FlatWorld();
+    const spec: BuildSpec = { ...twoStoreys(11), places: twoStoreys(11).places.map((b) => ({ ...b, pos: { ...b.pos, y: b.pos.y - F + FLOOR_Y + 1 } })) };
+    const start = { x: 5, y: FLOOR_Y + 1, z: 14 };
+    const plan = planBuild(w, spec, { start, scaffold: true, safeEdge: 3, maxColumn: 6, shapeOf });
+    const bot = new FakeBot(w, new FakeInventory({ stone_bricks: 1000, ladder: 16, dirt: 512 }), { x: start.x + 0.5, y: start.y, z: start.z + 0.5 });
+    const base = bot.deps();
+    // the fake server's drop: a ladder dug in a hole of a floor pops up onto the floor round it; only a body on the
+    // rung under it is near enough to pick it up. (The fake places a ladder without its states: the runner digs it and
+    // places it again while it puts the way up; the hole's last dig is the way's.)
+    const holeDigs = new Map<string, boolean>();
+    const solid = (c: Cell): boolean => (w.blockAt(c)?.boxes.length ?? 0) > 0;
+    const sides = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const;
+    // the fake body on a ladder: jump climbs 0.2 a tick, sneak holds, no key drops it to the floor under it (a goto ends
+    // on no ladder cell: the runner walks to the ladder's foot and climbs)
+    let keys: { jump?: boolean; sneak?: boolean } = {};
+    const onLadder = (): boolean => w.name({ x: Math.floor(bot.feet.x), y: Math.floor(bot.feet.y + 1e-3), z: Math.floor(bot.feet.z) }) === 'ladder';
+    const grounded = (): boolean => Math.abs(bot.feet.y - Math.round(bot.feet.y)) < 1e-6 && solid({ x: Math.floor(bot.feet.x), y: Math.round(bot.feet.y) - 1, z: Math.floor(bot.feet.z) });
+    const walkMove = {
+      position: () => bot.feet,
+      onGround: grounded,
+      move: (c: { jump?: boolean; sneak?: boolean }) => {
+        keys = c;
+      },
+      waitTicks: async (n: number) => {
+        if (keys.jump) {
+          for (let i = 0; i < n && onLadder(); i++) bot.feet = { ...bot.feet, y: bot.feet.y + 0.2 };
+        } else if (!keys.sneak) {
+          let y = Math.floor(bot.feet.y + 1e-3);
+          while (!solid({ x: Math.floor(bot.feet.x), y: y - 1, z: Math.floor(bot.feet.z) })) y--;
+          bot.feet = { ...bot.feet, y };
+        }
+        await base.waitTicks(n);
+      },
+    };
+    const r = new BuildRunner(plan, {
+      ...base,
+      walkMove,
+      dig: async (c, o) => {
+        const hole = w.name(c) === 'ladder' && w.name({ ...c, y: c.y + 1 }) === 'air' && sides.filter(([dx, dz]) => solid({ x: c.x + dx, y: c.y, z: c.z + dz })).length >= 3;
+        const f = bot.feet;
+        const onRung = Math.floor(f.x) === c.x && Math.floor(f.z) === c.z && Math.floor(f.y + 1e-3) === c.y - 1;
+        const res = await base.dig(c, o);
+        if (res.ok && hole) holeDigs.set(key(c), onRung && o?.offGround === true); // (held on the ladder: at the off-ground speed)
+        return res;
+      },
+    });
+    expect(await r.run()).toEqual({ state: 'done' });
+    expect(r.stats.skipped).toEqual([]);
+    expect(holeDigs.size).toBe(1);
+    const left = [...holeDigs].filter(([, onRung]) => !onRung).map(([k]) => k);
+    expect(left, 'ladders left lying on the storey floor').toEqual([]);
+    expect(bot.inv.count('ladder')).toBe(16);
+    expect([...w.cells.values()].filter((b) => b.name === 'ladder')).toEqual([]);
+    for (const b of spec.places) expect(w.name(b.pos)).toBe('stone_bricks');
+  }, 120_000);
+
+  it('a column block that landed after its step was cut is dug with the column: the climb again is not refused', async () => {
+    const FF = FLOOR_Y + 1;
+    const s = parseSpec(['pillar', '0', String(FF), '6', '9', 'stone'], { feet: { x: 0, y: FF, z: 0 } });
+    if (!s.ok) throw new Error(s.error);
+    const w = new FlatWorld();
+    const plan = planBuild(w, s.spec, { start: { x: 0, y: FF, z: 0 }, maxColumn: 8 });
+    const bot = new FakeBot(w, new FakeInventory({ stone: 9, cobblestone: 32 }), { x: 0.5, y: FF, z: 0.5 });
+    const base = bot.deps();
+    let jumps = 0;
+    let column: Cell | undefined;
+    const r = new BuildRunner(plan, {
+      ...base,
+      place: async (p, o) => {
+        const f = bot.feet;
+        const pillar = Math.floor(f.x) === p.x && Math.floor(f.z) === p.z && Math.floor(f.y + 1e-3) === p.y && p.y > FLOOR_Y;
+        const res = await base.place(p, o);
+        if (res.ok && pillar && ++jumps === 2) {
+          // the guard's pre-emption: the 2nd block landed, the step was cut, the body walked off to fight
+          column = { x: p.x, y: p.y - 1, z: p.z };
+          bot.feet = { x: p.x + 3.5, y: FF, z: p.z + 0.5 };
+          return { ok: false, reason: 'interrupted' };
+        }
+        return res;
+      },
+    });
+    expect(await r.run()).toEqual({ state: 'done' });
+    expect(column).toBeDefined();
+    expect(r.stats.skipped).toEqual([]);
+    // no throwaway block left on the column's cells
+    for (let k = 0; k < 9; k++) expect(['air', 'stone']).toContain(w.name({ ...column!, y: column!.y + k }));
+    expect(r.stats.scaffoldsPlaced).toBe(r.stats.scaffoldsRemoved);
+  }, 120_000);
 });

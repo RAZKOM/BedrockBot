@@ -2191,14 +2191,19 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
       p.sim.setSolid(w.hatch, was.name, was.boxes, was.states);
       p.forget();
     };
-    const ds = p.digStand(w.hatch);
+    // Track DR2: the way's parts from the ladder's side of its wall (the room it climbs from) when a stand there does them:
+    // from behind the wall the ladders went up through it (a face the body cannot see) and the bot was left outside, its
+    // walk in to the ladder too long for the near walk (on the Realm, two storeys and no stair: 1078 nodes, no way)
+    const inside = (f: Cell, c: Cell): boolean => (f.x - c.x) * w.side[0] + (f.z - c.z) * w.side[1] <= 0;
+    const ds = p.standFor(w.hatch, (f) => f.y < w.hatch.y && inside(f, w.hatch) && canDigFrom(f, w.hatch, p.o.reach)) ?? p.digStand(w.hatch);
     if (!ds) return false;
     p.steps.push({ op: 'dig', pos: w.hatch, name: blockId(was.name), stand: ds, way: true });
     p.sim.setAir(w.hatch);
     p.cur = ds;
     for (const c of w.ladders) p.sim.block(c);
     for (const c of w.ladders) {
-      const st = p.standFor(c, (f) => !!canPlaceWith(p.sim, f, c, lpl, p.o.reach, isScaffoldCell));
+      const can = (f: Cell): boolean => !!canPlaceWith(p.sim, f, c, lpl, p.o.reach, isScaffoldCell);
+      const st = p.standFor(c, (f) => inside(f, c) && can(f)) ?? p.standFor(c, can);
       if (!st) {
         undo();
         return false;

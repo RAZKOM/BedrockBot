@@ -91,3 +91,18 @@ the walls do (47 blocks), but that setting lets every column of every build be t
    out of it (at most 16 cells, a side up to 6 high) that the goto's strict walk climbs. On the first failed walk it
    digs no block of the build's; after a second, as any dig-out does (the build's blocks placed again later). The
    bridge planner builds pillars in pits whose sides are 6 high or less.
+
+## Addendum 3 (Track DR2): the way up made from inside, nothing of it left lying
+
+1. **A way up is made from the room it climbs from.** Its hatch is dug from a stand under it and its ladders placed
+   from stands on the ladder's side of the wall, when such a stand does it; any reached stand only when none does. From
+   the nearest stand, outside the house, the ladders went up through the wall and the walk in to them was the long one.
+2. **The top ladder, in the hatch, is dug from the rung under it** and the body held there until its drop is picked
+   up: dug from the floor below, the drop popped up onto the storey's floor and stayed there under the closed hatch.
+   A goto ends on no ladder cell (a climb node is never a goal), so the bot walks to the ladder's foot and climbs as the
+   follower does (jump held, sneak to hold), and digs at the off-ground speed (a fifth); a rung not reached, or a dig
+   there that fails, leaves the ladder to its planned stand.
+3. **A block on the column that no step booked is dug with the column**: a place can land after its step was cut, and
+   left in the air over the dug column it refused the next climb's jump.
+4. **A descend dig that times out is dug again at once** (after a bite under way); the hotbar's wait of decision 0154
+   comes only after a second timeout.

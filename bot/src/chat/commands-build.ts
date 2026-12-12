@@ -4456,7 +4456,9 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     onGround: () => mob.loop.state.onGround,
     goto: (g, o) => mover.goto(g, o),
     place: (p, o) => skills.place(p, { ...o, skipSlot: skipKept }), // Track F23: never from a kept slot
-    dig: (p, o) => skills.dig(p, o?.tool !== undefined ? { tool: o.tool } : undefined), // Track B21: the kept tool's slot
+    // Track B21: the kept tool's slot; Track DR2: a dig held on a ladder at the off-ground speed
+    dig: (p, o) => skills.dig(p, o?.tool !== undefined || o?.offGround ? { ...(o.tool !== undefined ? { tool: o.tool } : {}), ...(o.offGround ? { conditions: { offGround: true } } : {}) } : undefined),
+    eating: () => survivalKitOf(d.task)?.eater.busy === true, // Track DR2: a descend dig timed out by a bite
     // Track B12 follow-up: junk lying with the drops stays on the ground (the build's own items are kept)
     // (Track RF5: judged against the home chests and the carried boxes too, as the unload judges it)
     collect: (r, t) => skills.collect(r, t, { filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task), ...homeControlOf(d.task)?.logistics.junkHave() }) }),

@@ -43,7 +43,7 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import { maxStackOf } from '../container/chest.ts';
 import { usable, type InventoryCounts, type ReserveOptions } from './materials.ts';
 import { plainPlacement, type Plan, type Step } from './plan.ts';
-import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, inBody, LAST_REACH, clickable, clickFor, digWayOut, edgeDrop, parseKey, pitWayOut, placeInto, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
+import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, climber, inBody, LAST_REACH, clickable, clickFor, digWayOut, passable, edgeDrop, parseKey, pitWayOut, placeInto, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
 import { cellInBody, isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
@@ -67,8 +67,13 @@ export interface RunnerDeps {
   onGround(): boolean;
   goto(goal: NavGoal, opts?: GotoOptions): Promise<SkillResult>;
   place(p: Cell, opts: PlaceOptions): Promise<PlaceResult>;
-  /** Track B21: `tool` a hotbar slot to dig with (a tool kept back only for mending: keptTool). */
-  dig(p: Cell, o?: { tool?: number }): Promise<DigResult>;
+  /**
+   * Track B21: `tool` a hotbar slot to dig with (a tool kept back only for mending: keptTool). Track DR2: `offGround`
+   * the body digs off the ground (held on a ladder): the server breaks at a fifth of the speed.
+   */
+  dig(p: Cell, o?: { tool?: number; offGround?: boolean }): Promise<DigResult>;
+  /** Track DR2: a bite is under way (the eater holds the food in the hand). */
+  eating?: (() => boolean) | undefined;
   collect(radius: number, timeoutTicks: number): Promise<SkillResult>;
   /**
    * Track B26: the drops lying within `radius` of `origin` walked to and picked up (the collect round another point), and
@@ -453,6 +458,12 @@ export const STEP_ATTEMPTS = 3;
  * refused pull, PULL_RETRY_MS, so the tool is pulled again).
  */
 export const DESCEND_AGAIN_TICKS = 220;
+/** Track DR2: ticks the body holds the way's top rung after digging the ladder over it (the drop's pop and pickup delay). */
+export const TOP_RUNG_TICKS = 20;
+/** Track DR2: ticks the climb from the way's foot to its top rung may take (0.2 a tick: 6 ladders in 30). */
+export const TOP_RUNG_CLIMB_TICKS = 60;
+/** Track DR2: a descend dig that timed out while a bite is under way waits at most this long for it (a bite: 32 ticks). */
+export const DESCEND_BITE_TICKS = 60;
 /** Stands offered to one goto. */
 const MAX_STANDS = 12;
 /** Track B3: the tools a scaffold kind is harvested with (scaffoldItems: the kinds these take down first). */
@@ -887,7 +898,7 @@ export class BuildRunner implements BuildWork {
         return count(() => 'walk', () => d.goto(g, o));
       },
       place: (p, o) => count(() => this.clickKind, () => d.place(p, o)).then(hold),
-      dig: (p) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'dig'), () => d.dig(p, this.keptOpts(p))).then(hold),
+      dig: (p, o) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'dig'), () => d.dig(p, o?.offGround ? { ...this.keptOpts(p), offGround: true } : this.keptOpts(p))).then(hold),
       // (Track B28: the pickup walks to the drops: never up on a walkway)
       collect: (r, n) => (this.plan.walkways && this.onWalkway() ? Promise.resolve({ ok: false, reason: 'up on a walkway' }) : count(() => 'collect', () => d.collect(r, n))),
       waitTicks: (n) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'wait'), () => d.waitTicks(n)),
@@ -1944,6 +1955,25 @@ export class BuildRunner implements BuildWork {
     else this.outstanding.delete(k);
     if (had !== up) this.d.scaffoldAt?.(c, up);
     return had;
+  }
+
+  /**
+   * Track DR2: the column's height to dig from `h` blocks the book has: a block of a throwaway kind on top that no
+   * step booked (a place that landed after its step was cut: on the Realm a guard's pre-emption, the block over the
+   * dug column's gap then refused the next climb's jump `no_headroom`), up to the column's `height`, booked now.
+   */
+  private strayOnColumn(base: Cell, h: number, height: number): number {
+    const kinds = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
+    for (let k = h; k < height; k++) {
+      const c = add(base, 0, k, 0);
+      const b = this.d.blockAt(c);
+      if (!b || b.boxes.length === 0 || this.isBuildCell(c) || this.outstanding.has(key(c)) || !kinds.includes(b.name)) return k;
+      this.log.info(`build: a ${b.name} on the column at ${fmtCell(c)} that no step booked: dug with it`);
+      this.out(c, true);
+      this.stats.scaffoldsPlaced++;
+      this.lent++;
+    }
+    return Math.max(h, height);
   }
 
   /** Track B3: scaffold blocks this runner put up and has not dug yet. */
@@ -3558,6 +3588,10 @@ export class BuildRunner implements BuildWork {
     const b = this.d.blockAt(t);
     if (!b) return 'unloaded';
     if (isAirName(b.name)) return true;
+    if (exact && !top && climber(b) && climber(this.d.blockAt(add(t, 0, -1, 0))) && passable(this.d.blockAt(add(t, 0, 1, 0))) && this.inFloor(t)) {
+      const r = await this.topRung(t, epoch);
+      if (r !== false) return r;
+    }
     if (top) {
       // Track B3: from the scaffold column top (no walking)
       if (!this.atTop(top)) return 'not on the scaffold column';
@@ -3575,6 +3609,67 @@ export class BuildRunner implements BuildWork {
     if (now && now.boxes.length > 0) return `still ${now.name}`;
     this.noteFall(t); // Track B26
     if (++this.digsSinceCollect >= COLLECT_EVERY) await this.collectNow(6, 160);
+    return true;
+  }
+
+  /** Track DR2: cell `t` is a hole in a floor (three of its sides or more are blocks): a way's hatch. */
+  private inFloor(t: Cell): boolean {
+    let n = 0;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) if ((this.d.blockAt(add(t, dx, 0, dz))?.boxes.length ?? 0) > 0) n++;
+    return n >= 3;
+  }
+
+  /**
+   * Track DR2: the top ladder of a way up (in its hatch, the storey's floor round it) dug from the rung under it, the
+   * body held there sneaking until its drop is picked up: dug from the floor below, the drop popped up onto the storey's
+   * floor and was left lying there once the hatch was closed (`collect: ladder ... unreachable: left where it lies`).
+   * A goto ends on no ladder cell (a climb node is never a goal), so the walk goes to the ladder's foot and the body
+   * climbs as the follower does: jump held (0.2 a tick), sneak to hold. True when dug; false when the rung was not
+   * reached (the planned stand below digs it).
+   */
+  private async topRung(t: Cell, epoch: number): Promise<true | string | false> {
+    const mv = this.d.walkMove;
+    if (!mv) return false;
+    const rung = add(t, 0, -1, 0);
+    let foot = rung;
+    for (let i = 0; i < 8 && climber(this.d.blockAt(add(foot, 0, -1, 0))); i++) foot = add(foot, 0, -1, 0);
+    const w = await this.walk({ type: 'block', p: foot }, epoch, foot); // (bounded: no dig-out from a failed one)
+    if (epoch !== this.epoch) return 'interrupted';
+    // the feet's height in the ladder's column, undefined out of it
+    const up = (): number | undefined => {
+      const f = this.feet();
+      return f?.x === rung.x && f.z === rung.z ? f.y : undefined;
+    };
+    if (!w.ok || up() === undefined) return false;
+    const held = (): boolean => (up() ?? -Infinity) >= rung.y;
+    try {
+      for (let i = 0; i < TOP_RUNG_CLIMB_TICKS && !held(); i++) {
+        mv.move({ forward: 0, strafe: 0, sneak: false, sprint: false, jump: true });
+        await mv.waitTicks(1);
+        if (epoch !== this.epoch) return 'interrupted';
+      }
+      holdEdge(mv);
+      await mv.waitTicks(2);
+      if (epoch !== this.epoch) return 'interrupted';
+      if (up() !== rung.y) return false;
+      const r = await this.d.dig(t, { offGround: true }); // (on the ladder: 5 times the time, else the dig times out)
+      if (epoch !== this.epoch) return 'interrupted';
+      if (!r.ok && r.reason !== 'no_block') {
+        this.log.info(`build: the way's top ladder at ${fmtCell(t)} not dug from the rung (${r.reason}): from its stand below`);
+        return false;
+      }
+      // (the drop's pop and the pickup's delay)
+      await this.d.waitTicks(TOP_RUNG_TICKS);
+      if (epoch !== this.epoch) return 'interrupted';
+    } finally {
+      mv.move({ forward: 0, strafe: 0, sneak: false, sprint: false, jump: false });
+    }
+    // (down the ladder to its foot again: the stands below dig the rest)
+    for (let i = 0; i < TOP_RUNG_CLIMB_TICKS && !mv.onGround(); i++) await mv.waitTicks(1);
+    if (epoch !== this.epoch) return 'interrupted';
+    const now = this.d.blockAt(t);
+    if (now && now.boxes.length > 0) return `still ${now.name}`;
+    this.log.info(`build: the way's top ladder at ${fmtCell(t)} dug from the rung under it (its drop picked up there)`);
     return true;
   }
 
@@ -3698,6 +3793,7 @@ export class BuildRunner implements BuildWork {
     if (!onColumn && this.outstanding.has(key(base))) {
       let h = 0;
       while (this.outstanding.has(key(add(base, 0, h, 0)))) h++;
+      h = this.strayOnColumn(base, h, height);
       this.log.info(`build: not on the column at ${fmtCell(base)} (${h} of it up): digging it away and pillaring again`);
       const r = await this.digColumn({ base, height: h }, epoch);
       if (epoch !== this.epoch) return 'interrupted';
@@ -3898,10 +3994,19 @@ export class BuildRunner implements BuildWork {
       let r = await this.d.dig(c);
       if (epoch !== this.epoch) return 'interrupted';
       if (!r.ok && r.reason === 'timeout') {
+        // Track DR2: a server slow for a tick or a bite under way (the hand holds the food) times a dig out as well: dug
+        // again at once (once the bite is done) before the hotbar's wait (11 s stood still twice on the Realm for that)
+        for (let i = 0; i < DESCEND_BITE_TICKS && this.d.eating?.() === true; i++) await this.d.waitTicks(1);
+        if (epoch !== this.epoch) return 'interrupted';
+        this.log.info(`build: descend at ${fmtCell(c)} timed out: digging again at once`);
+        r = await this.d.dig(c);
+        if (epoch !== this.epoch) return 'interrupted';
+      }
+      if (!r.ok && r.reason === 'timeout') {
         // Track B21 (decision 0154): the server did not break it in the time the held tool gives: the tool is not the one
         // the dig counted on (a worn pickaxe's replacement pulled while the keeper stacked: the move refused, and no pull
         // for PULL_RETRY_MS). The step's 3 tries fell within 1.5 s, the column was left and the bot fell 12 blocks off it.
-        this.log.info(`build: descend at ${fmtCell(c)} timed out: waiting ${DESCEND_AGAIN_TICKS / 20} s for the hotbar, then digging again`);
+        this.log.info(`build: descend at ${fmtCell(c)} timed out again: waiting ${DESCEND_AGAIN_TICKS / 20} s for the hotbar, then digging again`);
         await this.d.waitTicks(DESCEND_AGAIN_TICKS);
         if (epoch !== this.epoch) return 'interrupted';
         r = await this.d.dig(c);
