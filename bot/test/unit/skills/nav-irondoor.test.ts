@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { BotSkills } from '../../../src/skills/index.ts';
 import { NavGrid, findPath, type NavActions, type PathNode, type PathOptions } from '../../../src/skills/nav/index.ts';
 import { findOpener, openerOf, supportOf, DOOR_OPENERS } from '../../../src/skills/nav/redstone.ts';
+import { ironDoorPocket } from '../../../src/skills/nav/reach.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import type { InputLoop } from '../../../src/skills/input/inputLoop.ts';
 import type { GotoOptions, SkillResult } from '../../../src/skills/types.ts';
@@ -121,6 +122,18 @@ describe('planner: through an iron door with its opener', () => {
     expect(uses(out.path).map((u) => openerOf(u))).toEqual([expect.objectContaining({ ...PLATE_IN, kind: 'plate' })]);
   });
 
+  // Track DR2: on the Realm the plate's update came before the door's; the plan made between the two (a block changed by
+  // the path) refused the pressed plate as "it drives something else" and found no way, standing on it.
+  it("standing on the plate in front, pressed, the door not open yet: the plate is the walk's own, the way goes through", () => {
+    const gen = room();
+    gen.put(PLATE_OUT.x, PLATE_OUT.y, PLATE_OUT.z, 'stone_pressure_plate', { redstone_signal: 15 });
+    const r = findPath(new NavGrid(gen), PLATE_OUT, { type: 'block', p: INSIDE }, IRON);
+    expect(r.status).toBe('found');
+    expect(uses(r.path).map((u) => openerOf(u))).toEqual([expect.objectContaining({ ...PLATE_OUT, kind: 'plate' })]);
+    // a pressed plate the body does not stand on is still someone else's: from outside the door is a wall
+    expect(findPath(new NavGrid(gen), OUTSIDE, { type: 'block', p: INSIDE }, IRON).status).not.toBe('found');
+  });
+
   it('no stop in a doorway a button opened: a door right behind it that needs an action is no way; behind a lever it is', () => {
     // an airlock: the iron door at z 6 (a button outside it), the wooden door at z 5 right behind it
     const make = (opener: 'button' | 'lever') => {
@@ -198,12 +211,16 @@ class Redstone {
   readonly wires: readonly Wire[];
   readonly loop: InputLoop;
   readonly pulse: number;
+  /** Track DR2: ticks from the power's change to the door's (a server sends the plate's update before the door's). */
+  readonly lag: number;
+  private readonly due = new Map<string, { want: boolean; at: number }>();
 
-  constructor(gen: GenWorld, wires: readonly Wire[], loop: InputLoop, pulse = 20) {
+  constructor(gen: GenWorld, wires: readonly Wire[], loop: InputLoop, pulse = 20, lag = 0) {
     this.gen = gen;
     this.wires = wires;
     this.loop = loop;
     this.pulse = pulse;
+    this.lag = lag;
   }
 
   private powered(door: Vec3): boolean {
@@ -239,7 +256,11 @@ class Redstone {
       const [x, y, z] = door.split(',').map(Number) as [number, number, number];
       const b = this.gen.blockAt(x, y, z)!;
       const want = this.powered({ x, y, z });
-      if (want !== bitOf(b.states.open_bit)) {
+      if (want === bitOf(b.states.open_bit)) this.due.delete(door);
+      let d = this.due.get(door);
+      if (want !== bitOf(b.states.open_bit) && d?.want !== want) this.due.set(door, (d = { want, at: this.t + this.lag }));
+      if (want !== bitOf(b.states.open_bit) && d && this.t >= d.at) {
+        this.due.delete(door);
         this.gen.set(x, y, z, b.name, { ...b.states, open_bit: want ? 1 : 0 });
         this.log.push(`${b.name} ${door} ${want ? 'opens' : 'shuts'} at ${this.t}`);
         if (want) this.opened.add(door);
@@ -276,9 +297,9 @@ class Redstone {
   });
 }
 
-async function drive(gen: GenWorld, start: Vec3, goal: NavGoal, wires: readonly Wire[], o: { goto?: GotoOptions; iron?: boolean; pulse?: number; maxTicks?: number } = {}) {
+async function drive(gen: GenWorld, start: Vec3, goal: NavGoal, wires: readonly Wire[], o: { goto?: GotoOptions; iron?: boolean; pulse?: number; lag?: number; maxTicks?: number } = {}) {
   const { conn, loop } = harness(start);
-  const red = new Redstone(gen, wires, loop, o.pulse);
+  const red = new Redstone(gen, wires, loop, o.pulse, o.lag);
   const lines: string[] = [];
   const line = (m: string) => void lines.push(m);
   const skills = new BotSkills({ loop, world: fakeWorld(gen), actions: red.actions(), logger: { debug: () => {}, info: line, warn: line, error: line } });
@@ -295,7 +316,7 @@ async function drive(gen: GenWorld, start: Vec3, goal: NavGoal, wires: readonly 
   }
   skills.cancel();
   await p;
-  return { result, pos: loop.state.pos, red, lines, rep: skills.status().lastGoto! };
+  return { result, pos: loop.state.pos, red, lines, rep: skills.status().lastGoto!, ticks: t };
 }
 
 describe('closed loop: iron doors (Track DR1)', () => {
@@ -351,6 +372,26 @@ describe('closed loop: iron doors (Track DR1)', () => {
     expect(out.red.log.some((l) => l.includes('opens'))).toBe(true);
     expect(out.red.shutOnBody).toBe(0);
     expect(Math.hypot(out.pos.x - 0.5, out.pos.z - 9.5)).toBeLessThan(0.5);
+  });
+
+  it('plates whose door opens 2 ticks after the plate (as on a server): in and out with no plan that finds no way', async () => {
+    const gen = room();
+    gen.put(PLATE_OUT.x, PLATE_OUT.y, PLATE_OUT.z, 'stone_pressure_plate', { redstone_signal: 0 });
+    gen.put(PLATE_IN.x, PLATE_IN.y, PLATE_IN.z, 'stone_pressure_plate', { redstone_signal: 0 });
+    const wires = [
+      { opener: PLATE_OUT, door: DOOR },
+      { opener: PLATE_IN, door: DOOR },
+    ];
+    for (const [start, goal] of [
+      [{ x: 0.5, y: -60, z: 9.5 }, INSIDE],
+      [{ x: 0.5, y: -60, z: 0.5 }, OUTSIDE],
+    ] as const) {
+      const run = await drive(gen, start, { type: 'block', p: goal }, wires, { lag: 2 });
+      const all = [...run.red.log, ...run.lines].join('\n');
+      expect(run.result, all).toEqual({ ok: true });
+      expect(run.lines.filter((l) => l.includes(' none, ')), all).toEqual([]);
+      expect(run.red.shutOnBody).toBe(0);
+    }
   });
 
   it('a button only inside: a wall from outside, unreachable, nothing pressed', async () => {
@@ -409,5 +450,89 @@ describe('closed loop: iron doors (Track DR1)', () => {
     expect(run.result, [...run.red.log, ...run.lines].join('\n')).toEqual({ ok: true });
     expect(run.red.log.filter((l) => l.startsWith('lever'))).toEqual(['lever 1,-53,-3 -> on']);
     expect(run.lines.filter((l) => l.includes('left on'))).toEqual(['goto: lever (1, -53, -3) left on (the body swims where it would be flipped back)']);
+  });
+});
+
+// ---- Track DR2: a door that opens only from the far side, said at once ------------------------------
+
+/**
+ * the room roofed and floored in stone bricks (a built block: the dig way digs natural terrain only), so the iron door
+ * is its only way: x -4..4, y -61..-57, z -4..5, the inside x -3..3, y -60..-58, z -3..4.
+ */
+function shutRoom(): GenWorld {
+  const gen = flatGen({ x: -16, y: -64, z: -16 }, { x: 32, y: 24, z: 32 });
+  gen.fill({ x: -4, y: -61, z: -4 }, { x: 4, y: -57, z: 5 }, 'stone_bricks');
+  gen.fill({ x: -3, y: -60, z: -3 }, { x: 3, y: -58, z: 4 }, 'air');
+  gen.put(0, -60, 5, 'iron_door', { 'minecraft:cardinal_direction': 'west', upper_block_bit: 0, open_bit: 0 });
+  gen.put(0, -59, 5, 'iron_door', { 'minecraft:cardinal_direction': 'west', upper_block_bit: 1, open_bit: 0 });
+  return gen;
+}
+
+/** the `!goto` command's options (chat/commands-nav.ts). */
+const BANG_GOTO: GotoOptions = { explain: true, beside: true, besideDig: false };
+
+describe('closed loop: an iron door that opens only from the far side (Track DR2)', () => {
+  it('a button only inside: `the iron door at 0 -60 5 opens only from the other side` within a second, no "why" search', async () => {
+    const gen = shutRoom();
+    gen.put(BUTTON_IN.x, BUTTON_IN.y, BUTTON_IN.z, 'stone_button', { facing_direction: 2, button_pressed_bit: 0 });
+    const run = await drive(gen, { x: 0.5, y: -60, z: 9.5 }, { type: 'block', p: INSIDE }, [{ opener: BUTTON_IN, door: DOOR }], { goto: BANG_GOTO });
+    const all = [...run.red.log, ...run.lines].join('\n');
+    expect(run.result, all).toEqual({ ok: false, reason: 'unreachable', cause: 'door', note: 'the iron door at 0 -60 5 opens only from the other side' });
+    expect(run.ticks, all).toBeLessThan(20);
+    expect(run.red.log).toEqual([]);
+  });
+
+  it('shut in: the body inside, the button only outside: the same words from the inside', async () => {
+    const gen = shutRoom();
+    gen.put(BUTTON_OUT.x, BUTTON_OUT.y, BUTTON_OUT.z, 'stone_button', { facing_direction: 3, button_pressed_bit: 0 });
+    const run = await drive(gen, { x: 0.5, y: -60, z: 0.5 }, { type: 'block', p: OUTSIDE }, [{ opener: BUTTON_OUT, door: DOOR }], { goto: BANG_GOTO });
+    expect(run.result).toEqual({ ok: false, reason: 'unreachable', cause: 'door', note: 'the iron door at 0 -60 5 opens only from the other side' });
+    expect(run.ticks).toBeLessThan(20);
+  });
+
+  it('no opener on either side: the door has none on this side', async () => {
+    const run = await drive(shutRoom(), { x: 0.5, y: -60, z: 9.5 }, { type: 'block', p: INSIDE }, [], { goto: BANG_GOTO });
+    expect(run.result).toEqual({ ok: false, reason: 'unreachable', cause: 'door', note: 'the iron door at 0 -60 5 has no button, lever or plate on this side' });
+  });
+
+  it('other cases keep their words: an opener outside is walked through; a room with no door is no door cause; nor iron doors off', async () => {
+    const open = shutRoom();
+    open.put(BUTTON_OUT.x, BUTTON_OUT.y, BUTTON_OUT.z, 'stone_button', { facing_direction: 3, button_pressed_bit: 0 });
+    const walked = await drive(open, { x: 0.5, y: -60, z: 9.5 }, { type: 'block', p: INSIDE }, [{ opener: BUTTON_OUT, door: DOOR }], { goto: BANG_GOTO });
+    expect(walked.result).toEqual({ ok: true });
+    const walled = shutRoom();
+    walled.fill({ x: 0, y: -60, z: 5 }, { x: 0, y: -59, z: 5 }, 'stone_bricks');
+    const world = await drive(walled, { x: 0.5, y: -60, z: 9.5 }, { type: 'block', p: INSIDE }, [], { goto: BANG_GOTO, maxTicks: 4000 });
+    expect(world.result?.ok).toBe(false);
+    expect((world.result as { cause?: string } | undefined)?.cause).not.toBe('door');
+    const off = await drive(shutRoom(), { x: 0.5, y: -60, z: 9.5 }, { type: 'block', p: INSIDE }, [], { goto: BANG_GOTO, iron: false, maxTicks: 4000 });
+    expect(off.result?.ok).toBe(false);
+    expect((off.result as { cause?: string } | undefined)?.cause).not.toBe('door');
+  });
+});
+
+describe('reach.ts ironDoorPocket (Track DR2)', () => {
+  const rules = { allowGravityAbove: false };
+  it('the room shut by its door: the door and the side its opener is on; a digging goto, the door open, natural walls or an opener outside: no claim', () => {
+    const gen = shutRoom();
+    gen.put(BUTTON_IN.x, BUTTON_IN.y, BUTTON_IN.z, 'stone_button', { facing_direction: 2, button_pressed_bit: 0 });
+    const goal: NavGoal = { type: 'block', p: INSIDE };
+    expect(ironDoorPocket(new NavGrid(gen), goal, OUTSIDE, rules, false)).toEqual({ ...DOOR, otherSide: true });
+    // a goto that digs breaks no built block either
+    expect(ironDoorPocket(new NavGrid(gen), goal, OUTSIDE, rules, true)).toEqual({ ...DOOR, otherSide: true });
+    // from inside out the button is on the walk's side: no claim
+    expect(ironDoorPocket(new NavGrid(gen), { type: 'block', p: OUTSIDE }, INSIDE, rules, false)).toBeUndefined();
+    // the door open: no pocket
+    const opened = shutRoom();
+    opened.put(0, -60, 5, 'iron_door', { 'minecraft:cardinal_direction': 'west', upper_block_bit: 0, open_bit: 1 });
+    expect(ironDoorPocket(new NavGrid(opened), goal, OUTSIDE, rules, false)).toBeUndefined();
+    // walls of stone (natural terrain: the dig way digs it): no claim
+    const natural = room();
+    natural.fill({ x: -4, y: -57, z: -4 }, { x: 4, y: -57, z: 5 }, 'stone');
+    expect(ironDoorPocket(new NavGrid(natural), goal, OUTSIDE, rules, false)).toBeUndefined();
+    expect(ironDoorPocket(new NavGrid(natural), goal, OUTSIDE, rules, true)).toBeUndefined();
+    // an opener outside: the planner's matter
+    gen.put(LEVER_OUT.x, LEVER_OUT.y, LEVER_OUT.z, 'lever', { lever_direction: 'south', open_bit: 0 });
+    expect(ironDoorPocket(new NavGrid(gen), goal, OUTSIDE, rules, false)).toBeUndefined();
   });
 });

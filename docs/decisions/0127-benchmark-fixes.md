@@ -293,3 +293,19 @@ arm): before (the base's end line) and after, both 10 of 10 with no calf at the 
 the median 5.1 and 6.4 s (4.3 to 6.9 and 5.0 to 8.5 s), the feeding the same (until the bot left the pen, median 2.0
 and 2.1 s) and the rest the wait for the calves (docs/benchmarks.md "The fixes, before and after" point 8). The 80
 feeds all made their pair's calf; 43 logged `in love false`.
+
+## Addendum: the bound measures the walk, not its prices (2026-12-12)
+
+Track DR2. The near walk's bound (`maxCost`) counted a node's whole cost from the start, and two preference prices are
+part of it on any walk: the sky price (`underground`, 6 ticks a node under a roof) and the avoidance price of the
+hostiles near the way (up to 80 a source; a mob under a floor within its height window counts). On the Realm a walk of
+6 blocks into a roofed room, with mobs in a cave under its platform, spent its bound of 34 blocks on them and planned
+`none` after 1 179 nodes; the short dig search, which has no cost bound, then found the same way with no dig. The
+builder's bounded walk from outside a two-storey house to its way up planned `none` after 1 078 nodes and fell back to
+an unbounded walk that a guard's pre-emption cut. The bound is about how far the body walks, as Track FM1 found for the
+farmland price: both prices are now summed along the way apart (`Nodes.pp`) and taken off the cost in the bound's test.
+They still choose the way inside the bound. On the B39 storeys house, the walk from the north to its ladder: its cost
+with the sky price 192 ticks against a bound of 192 (found at the bound's very edge), the walk alone 96, half the bound,
+which is what the bound now measures; the unit test
+(`nav-nearway.test.ts`) puts a roofed corridor of 21 blocks round a wall whose goal is 4 off: over the bound with its
+sky price before, found now, and found past a hostile under its floor.

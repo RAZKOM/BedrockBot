@@ -210,6 +210,7 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
         // a note: it ended next to, under or within reach of a cell nobody stands in (gotoReply)
         if (r.ok) reply(gotoReply(what, r), 'quiet');
         else if (cutShort(r)) reply(`goto: ${CUT_LINE}`, 'quiet'); // Track RF7: not by the player: said
+        else if (r.cause === 'door' && r.note) reply(`goto: ${r.note}`, 'quiet'); // Track DR2: the iron door's own words
         else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // note
       });
     },

@@ -10,7 +10,8 @@ when it cannot get there and why. `!come`, `!follow`, `!top` and every job that 
 - Through iron doors that have their own button, lever or pressure plate on the bot's side (`ironDoors`): it presses the
   button and walks straight through, steps on the plate, or flips the lever and flips it back once through. An iron
   trapdoor over a ladder opens with its own lever. A door whose button is only on the other side stays a wall; nothing
-  that does not touch the door is ever pressed.
+  that does not touch the door is ever pressed. When such a door is the only way, `!goto` says so at once:
+  `goto: the iron door at x y z opens only from the other side`.
 - Up and down ladders and vines, and through trapdoors over ladder shafts (`closeTrapdoors` closes them behind).
 - Over gaps of 1 and 2 blocks, and down drops of up to 3 blocks. A longer drop only when it leaves enough health
   (`longFalls`, `fallMargin`), or with a water bucket in the hotbar to land in (`clutch`).

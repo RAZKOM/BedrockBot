@@ -124,6 +124,12 @@ export interface OpenerAsk {
   eye: Vec3;
   /** that node's feet cell, when the body stands on a floor there (a plate in it is stepped on). */
   feet?: Vec3;
+  /**
+   * Track DR2: the body stands in `feet` now (the plan's start): a plate there carries the body's own signal, so it opens
+   * the door though it is not idle (the plate's update comes a tick or more before the door's; a plan made between the
+   * two found the door a wall: `none`, the walk standing on its plate).
+   */
+  onPlate?: boolean;
   /** the axis the walk crosses the door's plane along (0 x, 1 y, 2 z) and its way (+1 / -1). */
   axis: 0 | 1 | 2;
   sign: number;
@@ -162,7 +168,8 @@ export function findOpener(ask: OpenerAsk): Opener | undefined {
         const c = cls(x, y, z);
         if (!c) continue;
         const kind = openerKind(c.name);
-        if (!kind || !kinds.has(kind) || !openerIdle(c)) continue;
+        if (!kind || !kinds.has(kind)) continue;
+        if (!openerIdle(c) && !(kind === 'plate' && ask.onPlate)) continue;
         const key = `${x},${y},${z}`;
         if (seen.has(key)) continue;
         seen.add(key);

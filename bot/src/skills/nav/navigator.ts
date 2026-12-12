@@ -45,7 +45,7 @@ import { noHurtFalls } from '../fall/policy.ts'; // Track M12: a goto that takes
 import { nearWay } from './nearway.ts';
 import { plural } from '../../chat/style.ts';
 import { HeldRun, HeldSpots, spotWords } from './held.ts'; // a walk the server holds in place
-import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
+import { REACH_RULES, causeTag, causeWords, doorWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, ironDoorPocket, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 
 /** goto options of the navigator. `blacklist`: consult and feed the failure blacklist (default: `any` and `getToBlock` goals). */
 export type NavGotoOptions = GotoOptions & { blacklist?: boolean };
@@ -79,6 +79,8 @@ export const NEAR_END = 8;
 export const NEAR_REACH = 3.9;
 /** a near end's single-rule "why" searches run with this share of the main budget (they only name the rule). */
 const NEAR_SINGLE = 0.25;
+/** Track DR2: a plan with no whole way to a goal within this of its start asks about an iron door at once (doorEnd). */
+const DOOR_NEAR = 32;
 /** an open goal cell whose own column's node has its feet less than this under the cell's floor is that node's cell (a path block's top 0.94). */
 const BESIDE_LOW_TOP = 0.5;
 
@@ -122,6 +124,8 @@ export function shortWhy(c: ReachCause | undefined, fallback?: string): string {
       return 'the world past here is not loaded';
     case 'budget':
       return 'no way nearer found within the searches\' budget';
+    case 'door':
+      return doorWords(c.door);
   }
 }
 
@@ -630,6 +634,8 @@ interface Active {
   shortDig?: { key: number; r: number };
   /** reach.ts goalSealed: the start nodes (cellKey) whose no-way answer had the goal's pocket flooded (sealedEnd). */
   sealedTried: Set<number>;
+  /** Track DR2: reach.ts ironDoorPocket: the start nodes (cellKey) it was asked from (doorEnd). */
+  doorTried: Set<number>;
   /** reach.ts goalNeedsPlace: the start nodes (cellKey) it was asked from; `placeOnly` its nodes once it said yes (placeEnd). */
   placeTried: Set<number>;
   placeOnly?: number;
@@ -1341,6 +1347,7 @@ export class Navigator {
         longTried: new Set(),
         shortTried: new Set(),
       sealedTried: new Set(),
+        doorTried: new Set(),
         placeTried: new Set(),
         placeNear: new Set(),
         noInterim: false,
@@ -1570,7 +1577,7 @@ export class Navigator {
     // a `falls` cause names the fall (its height, its damage, the budget or why no fall that hurts is taken)
     if (c?.cls === 'rule' && c.rules.includes('falls') && !c.fall && a.explain?.fall) c.fall = a.explain.fall;
     if (c && this.startHold(a, c)) return; // the only fall is closed for a moment: hold, then ask again
-    if (this.finishShort(a, c)) return; // a `beside` goto near its goal: where it stopped and why
+    if (c?.cls !== 'door' && this.finishShort(a, c)) return; // a `beside` goto near its goal: where it stopped and why
     a.finish(c ? { ok: false, reason: 'unreachable', cause: causeTag(c), note: causeWords(c) + this.heldWords(a) } : { ok: false, reason: 'unreachable' });
   }
 
@@ -2651,6 +2658,32 @@ export class Navigator {
   }
 
   /**
+   * Track DR2, decisions/0072-reachability.md "Addendum: an iron door that opens from the other side": a main plan
+   * found no way from `s0` and the goal (or the body) is shut in a pocket whose only ways are closed iron doors none of
+   * which opens from the outside (reach.ts ironDoorPocket, under the goto's break rules: the dig way's natural terrain
+   * only for a goto that does not dig): no bigger search, level or "why" search gets through (on the Realm 29 to 54 s of
+   * them, plans up to 8 s), so the goto ends now with the door's words. Once a start node; only with iron doors
+   * planned; not towards a corridor waypoint or a goal that moves. True when the goto ended.
+   */
+  private doorEnd(a: Active, search: Search | undefined, s0: { x: number; y: number; z: number } | undefined, why: string): boolean {
+    const o = a.pathOpts;
+    if (!o.ironDoors || !o.allowOpen || search?.wp !== undefined || !s0 || movingGoal(a.planGoal)) return false;
+    const key = cellKey(s0.x, s0.y, s0.z);
+    if (a.doorTried.has(key)) return false;
+    a.doorTried.add(key);
+    const rules = { protectedBlocks: o.protectedBlocks, protectedArea: o.protectedArea, allowGravityAbove: o.allowGravityAbove ?? false, ...this.breakRules() };
+    const door = ironDoorPocket(this.grid, a.planGoal, s0, rules, this.longDigOn(a));
+    if (!door) return false;
+    this.loop.release();
+    a.why = why;
+    a.explained = true;
+    a.cause = { cls: 'door', rules: [], door };
+    this.log.info(`goto: no way (${why}): ${doorWords(door)}; no bigger search`);
+    this.finishUnreachable(a);
+    return true;
+  }
+
+  /**
    * decisions/0072-reachability.md "Addendum: a goal with no way at all": a main plan of a goto that digs anyway found no
    * way to its goal from `s0` (`why`, the words the ladder would give for it): when the goal's cells lie in a pocket no
    * goto digs into (reach.ts goalSealed: walled by lava and by full blocks the break rules never dig, all loaded), no
@@ -3627,6 +3660,12 @@ export class Navigator {
     // a short walk that digs (digway.ts SHORT_DIG_GOAL): no walk within the near bound, the short dig search from the
     // same node next; no way from that either (or only a partial one: it digs cheaply), the plain search and its ladder
     // as before, which give the answer when there is no way at all
+    // Track DR2: no whole way to a goal near the start: an iron door no walk from here opens is said now (a partial way
+    // walked first took seconds to end the same)
+    if (res.status !== 'found' && !flags.interim && res.path.length > 0 && (goalDistance(a.planGoal, res.path[0]!) ?? Infinity) <= DOOR_NEAR) {
+      const why = res.status === 'none' ? this.noPathWhy(res) : this.stuckWhy(res);
+      if (this.doorEnd(a, search, res.path[0], why)) return false;
+    }
     if (search.short && !flags.interim && res.path.length > 0) {
       const s0 = res.path[0]!;
       const key = cellKey(s0.x, s0.y, s0.z);
@@ -3636,7 +3675,7 @@ export class Navigator {
         // a goal sealed off: no dig search, no ladder (the walk step's own words: it was exhaustive within its bound)
         if (search.short === 'walk') {
           const why = res.status === 'none' ? this.noPathWhy(res) : this.stuckWhy(res);
-          if (this.sealedEnd(a, search, s0, why) || this.placeEnd(a, search, s0, why)) return false; // (or only a placed block reaches it)
+          if (this.doorEnd(a, search, s0, why) || this.sealedEnd(a, search, s0, why) || this.placeEnd(a, search, s0, why)) return false; // (or only a placed block reaches it, or an iron door bars it)
         }
         if (search.short === 'walk') {
           a.shortDig = { key, r: nearWay(s0, { x: s0.x + d, y: s0.y, z: s0.z }) };
@@ -3703,7 +3742,7 @@ export class Navigator {
         a.waitUntil = a.t + 1;
         return false;
       }
-      if (this.sealedEnd(a, search, res.path[0], a.why) || this.placeEnd(a, search, res.path[0], a.why)) return false; // no level opens a goal sealed off, or one only a placed block reaches
+      if (this.doorEnd(a, search, res.path[0], a.why) || this.sealedEnd(a, search, res.path[0], a.why) || this.placeEnd(a, search, res.path[0], a.why)) return false; // no level opens a goal sealed off, or one only a placed block reaches
       if (this.escalate(a, a.why)) {
         // the next level before giving up
         this.loop.release();
@@ -3734,6 +3773,7 @@ export class Navigator {
       // A search the budget cut is no proof: at the last level its bigger search and the long dig search still run, once
       // for the node (the bench's 2 x 2 towers: the stair up is found by one of them), then the answer
       const retry = (): boolean => res.limited && search.via === 'worker' && bigKey !== undefined && (!a.bigTried.has(bigKey) || (!search.long && this.longDigOn(a) && !a.longTried.has(bigKey) && !goalUnloaded(search.goal, this.grid)));
+      if (full && this.doorEnd(a, search, s0, why)) return false; // Track DR2: an iron door no walk from here opens
       if (search.wp === undefined && full && !(res.unknown && !res.limited && a.unloadedTicks < this.unloadedWaitTicks && !this.loadedRound(a)) && this.nearNoWay(a, why, res.limited, retry, s0)) return false;
       // a goal sealed off, or one only a placed block reaches: no bigger search, long dig search or level finds a way in
       if (full && (this.sealedEnd(a, search, s0, why) || this.placeEnd(a, search, s0, why))) return false;

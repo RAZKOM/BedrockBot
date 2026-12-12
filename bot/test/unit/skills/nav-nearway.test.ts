@@ -9,6 +9,7 @@ import { BotSkills, type SkillResult } from '../../../src/skills/index.ts';
 import type { Goal, NavGoal } from '../../../src/skills/nav/goals.ts';
 import { DEFAULT_COSTS, findPath, NavGrid } from '../../../src/skills/nav/index.ts';
 import { NEAR_BLOCK_MAX, NEAR_WAY, nearBlockBound, nearWalk, nearWay } from '../../../src/skills/nav/nearway.ts';
+import { costFunction } from '../../../src/skills/nav/avoidance.ts';
 import type { GotoOptions } from '../../../src/skills/types.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { EntityInfo, Vec3 } from '../../../src/world/types.ts';
@@ -66,6 +67,36 @@ describe('findPath with a cost bound (PathOptions.maxCost)', () => {
     const bound = findPath(new NavGrid(wallWorld()), at(0, -60, 0), goal, { maxNodes: 200_000, maxCost: nearWay(at(0, -60, 0), at(0, -60, 5)) * W });
     expect(bound.status).toBe('none');
     expect(bound.unknown).toBe(false);
+  });
+
+  // Track DR2: the bound measures the walk. Under a roof every node costs the sky price (6 ticks, `underground`) and near
+  // a hostile its avoidance price: counted against the bound, a short way through a roofed house or past a mob under the
+  // floor used it up (the builder's walk from outside a two-storey house to its ladder, a plate room on the Realm).
+  it('a way under a roof and past a hostile: the sky and avoidance prices are not counted against the bound', () => {
+    // a roofed corridor bent round a wall: the goal 4 off, the way 21 blocks long under the roof
+    const w = flatGen();
+    w.fill(at(-2, -60, -1), at(8, -57, 5), 'stone_bricks');
+    w.fill(at(-1, -60, 0), at(-1, -58, 4), 'air');
+    w.fill(at(-1, -60, 4), at(7, -58, 4), 'air');
+    w.fill(at(7, -60, 0), at(7, -58, 4), 'air');
+    w.fill(at(-1, -60, -1), at(-1, -59, -1), 'air'); // the way in
+    const start = at(-1, -60, -3);
+    const goal: NavGoal = { type: 'block', p: at(7, -60, 0) };
+    const free = findPath(new NavGrid(w), start, goal);
+    expect(free.status).toBe('found');
+    const roofed = free.path.filter((n) => n.z >= 0).length;
+    expect(roofed).toBeGreaterThan(15);
+    const maxCost = nearWay(start, goal.p) * W;
+    expect(free.cost).toBeGreaterThan(maxCost); // the walk and its sky price are over the bound, the walk alone is not
+    expect(free.cost - roofed * DEFAULT_COSTS.underground).toBeLessThan(maxCost);
+    const bound = findPath(new NavGrid(w), start, goal, { maxCost });
+    expect(bound.status).toBe('found');
+    expect(bound.cost).toBeCloseTo(free.cost, 6);
+    // a hostile under the floor by the corridor (3 below, the mob's height window): its price chooses, never bounds
+    const mob = costFunction([{ x: 3.5, y: -63, z: 4.5, r: 4, zone: 5, flat: true }]);
+    const priced = findPath(new NavGrid(w), start, goal, { maxCost, cellCost: mob });
+    expect(priced.status).toBe('found');
+    expect(priced.cost).toBeGreaterThan(free.cost + 100);
   });
 
   it('a goal within the bound: the same way as unbounded', () => {

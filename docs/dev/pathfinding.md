@@ -198,11 +198,14 @@ What counts as the door's opener (the redstone the game uses only as far as need
 |---|---|---|
 | button (any `*_button`) | not pressed; its cell touches a door half (6 neighbours), or the block it is on (from `facing_direction`) touches one and carries power (a full cube that is no glass, ice, glowstone, sea lantern, leaves, slime, piston, observer ...); not past the door's plane along the walk; the eye of the body in front within 4.5 of it (to the closest point; 6.7 to its corner) | presses it from the node in front, waits for the door's own update, walks through at once |
 | lever | the same, off (one already on with the door shut drives something else) | flips it on, walks through, flips it back from the first node out of the door's cells when it is in reach there |
-| pressure plate (any `*_pressure_plate`) | in the feet cell of the node in front of the door (a body on a full floor there) and touching a door half, no signal | steps on it (no click), waits on it for the door, walks through |
+| pressure plate (any `*_pressure_plate`) | in the feet cell of the node in front of the door (a body on a full floor there) and touching a door half, no signal; with a signal when that node is where the body stands now (the plan's start: the signal is the body's own) | steps on it (no click), waits on it for the door, walks through |
 
 The usual builds are covered: a button or a lever on the wall beside the door at either half's height, on the block
-above it, on the floor next to it, a plate in front of it on each side. A door with an opener only on the far side is a
-wall from here (the plate inside is the way back out). Nothing that does not touch the door in the way is ever pressed
+above it, on the floor next to it, a plate in front of it on each side. A plate under the body is pressed by the body
+itself: a server sends the plate's update a tick or more before the door's, and a plan made between the two (any block
+change near the path plans again) found the door a wall and no way, the body standing on the plate (Track DR2). A door
+with an opener only on the far side is a wall from here (the plate inside is the way back out), and a goto says so at
+once (Track DR2, "A door that opens from the far side" below). Nothing that does not touch the door in the way is ever pressed
 or flipped, and no tripwire, target block, daylight sensor or observer. The click goes out with the view as it is
 (`useBlock(p, { look: false })`: the server checks no view, docs/interaction.md "What BDS 1.26.60 checks"), so the body
 keeps facing the door: with the 2-tick look at a button beside the door's upper half the follower started forward while
@@ -241,6 +244,26 @@ lever, down 134 ticks and up 123, the lever back off both times; 0 corrections i
 the margin shrinks by the round trip (the press reaches it half a trip after the bot sends it, the body's moves another
 half): a 10-tick margin covers 500 ms. A pulse that ends with the body in the doorway shuts the door on it (no damage;
 the walk is corrected or held, then re-plans).
+
+#### A door that opens from the far side
+
+Track DR2; `nav/reach.ts` `ironDoorPocket`, the navigator's `doorEnd`. A goto whose goal lies in a room shut by iron
+doors, none of which it can open from where it is, used to pay the whole ladder of searches before it answered: on the
+Realm 29 to 54 s, plans of up to 8 s and 700 000 nodes, and then `stopped short ... the rest needs a built block broken`.
+Now, when a plan finds no whole way (`none`, or a partial way while the goal is within 32 blocks), a flood from the
+goal's cells (`goalSealed`'s flood, under the goto's break rules; a goto that does not dig breaks natural terrain only,
+by the dig way) treats each closed iron door as a wall. When it holds the start nowhere, touches nothing unloaded, stays
+within 20 000 cells and meets iron doors, and no door it met has a button, lever or plate a body in front of it on the
+outside could use (`findOpener`, as the planner asks it), no plan of any level gets in: the goto ends with the cause
+`door` and its words, at once, no "why" search. The same flood from the start answers for a body shut in a room whose
+openers are all outside. A digging goto that may break the door, a door open, a wall of natural terrain or an opener on
+the walk's side: no claim, the ladder runs as before.
+
+`!goto` says `goto: the iron door at x y z opens only from the other side` (an opener on the far side), or `goto: the
+iron door at x y z has no button, lever or plate on this side` (none near it at all). Measured on bds-act (BDS 1.26.60,
+e2e `act-irondoor-far`, a roofed stone brick room 7 x 3 x 5): a button only inside, the `!goto` from 5 blocks outside
+answered in 0.30 s after one plan; shut in with the button outside, 0.07 s (the code before: 4.3 s and 2.6 s, each
+`stopped short` with `the rest needs a built block broken`).
 
 ### The moves that dig
 
@@ -881,6 +904,10 @@ An unreachable answer carries one of four cause classes (SkillResult `cause`, th
 | (b) | `rule:<rule>[+<rule>]` | an owner's rule closes it: lifted alone the way opens (several only together: all named) | `rule <rule>: <what it forbids>` |
 | (c) | `unloaded` | the goal is in unloaded world (the body heads there first: the frontier end below) | `unloaded: the goal is in unloaded world, walk closer` |
 | (d) | `budget` | the searches ran out before they could tell, or a way under the rules exists and the goto did not make it (a walk that stuck): a bug, the bench hunts it | `budget: the searches or the walk ran out before the goal` |
+
+Track DR2 adds one more, `door`: the only ways are closed iron doors that open from the far side only (or have no
+opener near them). Its words are the whole reply, `goto: the iron door at x y z opens only from the other side`
+("Iron doors" above, "A door that opens from the far side").
 
 ### The owner's rules
 
@@ -1856,6 +1883,14 @@ terrace step used up most of a near walk's bound, so on a field of terraces a bo
 price summed along the way, is taken off `g` in the bound's test). Off by default: the farm's own short walks rely on
 the price closing a step onto farmland within their bound; the farmer asks for it only as a last resort
 (docs/dev/farming.md "Terraced fields").
+
+The sky price and the avoidance prices are never counted against the bound (Track DR2). Every node under a roof costs
+`underground` (6 ticks) more and every node near a hostile its avoidance price (`PathOptions.cellCost`, up to 80 a
+source; a mob below a floor within its height window counts too): a short walk through a roofed room with mobs in a
+cave under it spent its whole bound on prices and planned `none`, then the next step of the ladder found the same way
+(a room shut by an iron door 6 blocks off: `none` after 1 179 nodes, then found; a two-storey house's ladder 20 blocks
+off: `none` after 1 078 nodes, then an unbounded walk). `Nodes.pp` sums both prices along the way and the bound's test
+takes it off `g`, as `fp` with `farmlandLastResort`; the prices still choose between ways inside the bound.
 
 **After a closed level.** Decision record: [../decisions/0163-enchanting-and-brewing.md](../decisions/0163-enchanting-and-brewing.md)
 "Addendum: water a level down". When the plain walk (level 0) or the dig way (level 1) ended an exhaustive `none` that

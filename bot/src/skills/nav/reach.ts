@@ -28,15 +28,18 @@ import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_MAX_TICKS } from './dig
 import { avoidBreaking, isUnbreakable, type BreakRuleOptions } from './baritone/helper.ts';
 import type { NavGoal } from './goals.ts';
 import { cellKey, type NavGrid } from './grid.ts';
+import { DOOR_OPENERS, findOpener } from './redstone.ts';
 
 export type ReachRule = 'protected_area' | 'built' | 'liquid' | 'gravity' | 'falls' | 'dig_budget' | 'place';
 export const REACH_RULES: readonly ReachRule[] = ['protected_area', 'built', 'liquid', 'gravity', 'falls', 'dig_budget', 'place'];
-export type ReachClass = 'world' | 'rule' | 'unloaded' | 'budget';
+export type ReachClass = 'world' | 'rule' | 'unloaded' | 'budget' | 'door';
 
 export interface ReachCause {
   cls: ReachClass;
   /** (b): the rules named (one, or several that only open the way together). */
   rules: ReachRule[];
+  /** Track DR2 ('door'): the closed iron door the way needs and that opens from the far side only (ironDoorPocket). */
+  door?: IronDoorBar;
   /** with `falls` named: the worst fall of the open way and why the owner's policy refuses it (`fallOnPath`). */
   fall?: RefusedFall;
 }
@@ -341,6 +344,114 @@ export function goalSealed(grid: NavGrid, goal: NavGoal, start: { x: number; y: 
   return seen.size;
 }
 
+/** Track DR2: a closed iron door no walk from this side opens (ironDoorPocket). */
+export interface IronDoorBar {
+  /** the door's lower half. */
+  x: number;
+  y: number;
+  z: number;
+  /** a button, lever or plate opens it from the other side (else nothing near it does from either side). */
+  otherSide: boolean;
+}
+
+/**
+ * Track DR2, decisions/0072-reachability.md "Addendum: an iron door that opens from the other side": the goal's cells
+ * (or the start) lie in a pocket whose only ways out are closed iron doors, and no door of it has a button, lever or
+ * plate the walk could use from the outside. The flood is goalSealed's (the same break `rules`; `digs` false: a goto that
+ * digs natural terrain only, the dig way's, so every other full block is a wall) with each closed iron door cell a wall;
+ * a door met side-on (the flood came to it along the axis its panel closes) is kept with the cell in front of it on
+ * the far side. When the flood holds neither end, touches nothing unloaded, stays within `maxCells` and met at least one
+ * such door, none of which opens from its far side for a body standing in front of it (redstone.ts findOpener, as
+ * the planner asks it), no plan of any level gets through: the door (one with an opener on the pocket's side first),
+ * else undefined. The pocket is looked for round the goal first, then round the start (a body shut in).
+ */
+export function ironDoorPocket(grid: NavGrid, goal: NavGoal, start: { x: number; y: number; z: number }, rules: BreakRuleOptions, digs: boolean, maxCells = SEALED_MAX_CELLS): IronDoorBar | undefined {
+  const seeds = goalCells(goal);
+  if (!seeds) return undefined;
+  const inner = doorPocket(grid, seeds, [start], rules, digs, maxCells, false);
+  if (inner !== undefined) return inner === false ? undefined : inner;
+  const out = doorPocket(grid, [start], seeds, rules, digs, maxCells, true);
+  return out === false ? undefined : out;
+}
+
+/** a cell of the door pocket's flood: a wall, open, a closed iron door, or not known. */
+function doorCell(grid: NavGrid, x: number, y: number, z: number, rules: BreakRuleOptions, digs: boolean): 'wall' | 'open' | 'iron' | 'unknown' {
+  const c = grid.cls(x, y, z);
+  if (!c) return 'unknown';
+  if (c.openable === 'door' && (grid.redstoneCrossing(x, y, z, 0) || grid.redstoneCrossing(x, y, z, 2))) {
+    // (a goto that digs and may break the door: no proof)
+    return digs && avoidBreaking(grid, x, y, z, rules) === undefined ? 'open' : 'iron';
+  }
+  const s = sealCell(grid, x, y, z, rules);
+  if (s !== 'open' || digs || c.boxes.length === 0 || c.liquid || !c.fullCube || c.openable) return s;
+  return isNaturalTerrain(c.name) ? 'open' : 'wall'; // (the dig way digs natural terrain only)
+}
+
+/**
+ * The flood of ironDoorPocket from `seeds`: undefined when it is no pocket (it reaches an `ends` cell, an unloaded cell
+ * or `maxCells`), false when it is one no iron door bars (or a door of it opens from the walk's side: outside the
+ * goal's pocket, inside the body's, `outward`), else the door.
+ */
+function doorPocket(grid: NavGrid, seeds: readonly { x: number; y: number; z: number }[], ends: readonly { x: number; y: number; z: number }[], rules: BreakRuleOptions, digs: boolean, maxCells: number, outward: boolean): IronDoorBar | false | undefined {
+  const minY = grid.source.minY ?? -64;
+  const maxY = grid.source.maxY ?? 320;
+  const endKeys = new Set(ends.map((p) => cellKey(p.x, p.y, p.z)));
+  const seen = new Set<number>();
+  const queue: number[] = [];
+  /** the doors met side-on: their lower half, the axis and the way from the pocket into them. */
+  const doors = new Map<number, { x: number; y: number; z: number; axis: 0 | 2; way: number; from: { x: number; y: number; z: number } }>();
+  const visit = (x: number, y: number, z: number, from?: { x: number; y: number; z: number }): boolean => {
+    if (y < minY || y >= maxY) return true;
+    const k = cellKey(x, y, z);
+    if (seen.has(k)) return true;
+    if (endKeys.has(k)) return false;
+    const s = doorCell(grid, x, y, z, rules, digs);
+    if (s === 'unknown') return false;
+    if (s === 'wall') return true;
+    if (s === 'iron') {
+      if (from?.y === y) {
+        const axis: 0 | 2 = from.x !== x ? 0 : 2;
+        if (grid.redstoneCrossing(x, y, z, axis)) {
+          const b = grid.passageBase(x, y, z);
+          const bk = cellKey(b.x, b.y, b.z);
+          if (!doors.has(bk)) doors.set(bk, { ...b, axis, way: axis === 0 ? x - from.x : z - from.z, from: { x: from.x, y: b.y, z: from.z } });
+        }
+      }
+      return true;
+    }
+    if (seen.size >= maxCells) return false;
+    seen.add(k);
+    queue.push(x, y, z);
+    return true;
+  };
+  for (const p of seeds) if (!visit(p.x, p.y, p.z)) return undefined;
+  for (let q = 0; q < queue.length; q += 3) {
+    const at = { x: queue[q]!, y: queue[q + 1]!, z: queue[q + 2]! };
+    for (const [dx, dy, dz] of NEIGHBOURS) if (!visit(at.x + dx, at.y + dy, at.z + dz, at)) return undefined;
+  }
+  if (doors.size === 0) return false;
+  let bar: IronDoorBar | undefined;
+  for (const d of doors.values()) {
+    const cells = [{ x: d.x, y: d.y, z: d.z }, { x: d.x, y: d.y + 1, z: d.z }];
+    // the cell in front of the door on the far side, and the one on the pocket's side
+    const far = d.axis === 0 ? { x: d.x + d.way, y: d.y, z: d.z } : { x: d.x, y: d.y, z: d.z + d.way };
+    const outside = openerFrom(grid, cells, far, d.axis, -d.way);
+    const inside = openerFrom(grid, cells, d.from, d.axis, d.way);
+    // the walk's side (outside the goal's pocket, inside the body's) has an opener: the planner's matter
+    if (outward ? inside : outside) return false;
+    const otherSide = !!(outward ? outside : inside);
+    if (!bar || (otherSide && !bar.otherSide)) bar = { x: d.x, y: d.y, z: d.z, otherSide };
+  }
+  return bar ?? false;
+}
+
+/** the opener a body standing in cell `f` (on its floor) finds for the door's `cells` crossing along `axis` the way `sign`. */
+function openerFrom(grid: NavGrid, cells: readonly { x: number; y: number; z: number }[], f: { x: number; y: number; z: number }, axis: 0 | 2, sign: number) {
+  const feet = grid.stand(f.x, f.y, f.z);
+  const y = feet !== undefined && !Number.isNaN(feet) ? feet : f.y;
+  return findOpener({ cls: (a, b, c) => grid.cls(a, b, c), cells, eye: { x: f.x + 0.5, y: y + 1.62, z: f.z + 0.5 }, ...(Math.abs(y - f.y) < 0.01 ? { feet: f } : {}), axis, sign, kinds: DOOR_OPENERS });
+}
+
 /** Nodes `goalNeedsPlace` floods at most before it says it cannot tell. */
 export const PLACE_MAX_NODES = 4096;
 /** Cells `goalNeedsPlace` reads at most before it says it cannot tell. */
@@ -487,6 +598,12 @@ export function walkFailWords(r: { reason: string; note?: string }): string {
   return r.note ? `${r.reason}: ${r.note}` : r.reason;
 }
 
+/** Track DR2: a door cause in words (`the iron door at x y z opens only from the other side`). */
+export function doorWords(d: IronDoorBar | undefined): string {
+  if (!d) return 'an iron door is shut on the way';
+  return `the iron door at ${d.x} ${d.y} ${d.z} ${d.otherSide ? 'opens only from the other side' : 'has no button, lever or plate on this side'}`;
+}
+
 /** The cause as a tag (SkillResult `cause`): `world`, `rule:<rule>[+<rule>...]`, `unloaded`, `budget`. */
 export function causeTag(c: ReachCause): string {
   return c.cls === 'rule' ? `rule:${c.rules.join('+')}` : c.cls;
@@ -501,6 +618,8 @@ export function causeWords(c: ReachCause): string {
       return 'unloaded: the goal is in unloaded world, walk closer';
     case 'budget':
       return 'budget: the searches or the walk ran out before the goal';
+    case 'door':
+      return doorWords(c.door);
     case 'rule':
       // a `falls` cause says it falls, and what the fall is
       return `rule ${c.rules.join(' + ')}: ${c.rules.map((r) => (r === 'falls' && c.fall ? fallWords(c.fall) : RULE_WORDS[r])).join('; ')}`;

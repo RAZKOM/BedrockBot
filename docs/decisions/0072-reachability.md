@@ -686,6 +686,35 @@ sixth at their first tick with 0 corrections. With the repair on, the same walk 
 corrections. The unit closed loop (`nav-held.test.ts`): a goto held at one spot before ran until the harness stopped
 it, 3 000 ticks and 500 corrections.
 
+## Addendum: an iron door that opens from the other side (2026-12-12)
+
+79. **A goal behind iron doors that open from the far side only is answered at once, in the door's words.** With
+    `ironDoors` (Track DR1, docs/dev/pathfinding.md "Iron doors") a closed iron door is a
+    doorway only with an opener on the walk's side; with none it is a wall, and a goal in a room shut by such doors paid
+    the whole ladder before its answer: on the Realm 29 to 54 s, plans of up to 8 s and 700 000 nodes, then `stopped
+    short, ... the rest needs a built block broken`, which names the wall and not the door. Now, when a plan finds no
+    whole way (an exhaustive `none`, the near walk's step, no progress with the budget spent, or a partial way to a goal
+    within 32 blocks), `ironDoorPocket` (nav/reach.ts) floods from the goal's cells as point 73 does, under the goto's
+    break rules (a goto that does not dig: natural terrain only, the dig way's), each closed iron door cell a wall. When
+    the flood meets such doors, holds the start nowhere, touches nothing unloaded and stays within `SEALED_MAX_CELLS`,
+    and no door it met opens for a body standing in front of it outside (`findOpener`, the planner's own rule), the goto
+    ends with the cause class `door` (a fifth class beside the four of point 1) and `goto: the iron door at x y z opens
+    only from the other side` (or `... has no button, lever or plate on this side`), no "why" search, no near end. The
+    flood from the start answers for a body shut in a room whose openers are all outside. Once per start node; only
+    with iron doors planned; not towards a corridor waypoint or a goal that moves. A goto that may break the door, a
+    door that is open, a wall the dig way digs, or a door with an opener on the walk's side: no claim, the ladder as
+    before.
+
+## Measured: an iron door that opens from the other side
+
+On bds-act (BDS 1.26.60, e2e `act-irondoor-far`): a roofed stone brick room 7 x 3 x 5 with an iron door in its north
+wall and a stone button only inside it; the `!goto` options from 5 blocks outside: `the iron door at x y z opens only
+from the other side` in 0.30 s after one plan, no click; shut in with the button outside, 0.07 s. The code before, on
+the same room: `stopped short` in 4.3 s (`4.1 blocks from the goal's cell ...: the rest needs a built block broken`)
+and 2.6 s shut in. The unit closed loop
+(`nav-irondoor.test.ts`): the same room on the base code ended `unreachable` with a rule cause after the ladder; now
+within 20 ticks with the door's words.
+
 ## Measured: a goal only a placed block reaches
 
 The unit fixture (`nav-short-dig.test.ts`: rolling ground loaded 10 chunks round the body, a clearing flattened round

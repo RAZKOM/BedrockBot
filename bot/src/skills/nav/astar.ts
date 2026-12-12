@@ -156,7 +156,9 @@ export interface PathOptions {
   /**
    * decision 0127, docs/dev/pathfinding.md "A near walk has a bound": nodes whose cost from the start is above
    * this (ticks) are not expanded. Within the bound the search is exhaustive: a way costlier than it is no way (`none`
-   * with nothing unloaded inside it), at once instead of a search of the whole loaded world. Default none.
+   * with nothing unloaded inside it), at once instead of a search of the whole loaded world. The cost it measures is
+   * the walk's: the sky price (`underground`) and the avoidance prices (`cellCost`) still choose the way but never count
+   * against the bound (Track DR2). Default none.
    */
   maxCost?: number;
   /**
@@ -444,6 +446,8 @@ class Nodes {
   trap = new Float64Array(4096);
   /** Accumulated farmland drop price (PathOptions.farmlandDropCost; outside maxCost with farmlandLastResort). */
   fp = new Float64Array(4096);
+  /** Track DR2: accumulated sky and avoidance prices (`underground`, PathOptions.cellCost): never counted against maxCost. */
+  pp = new Float64Array(4096);
   /** planned ticks with the head under water since the last breath (0 at a breathing node). */
   wet = new Float64Array(4096);
   /** the steps of a dig-out staircase up to the node (0 off the cut). */
@@ -473,6 +477,7 @@ class Nodes {
       this.mc = grown(this.mc, (k) => new Float64Array(k));
       this.trap = grown(this.trap, (k) => new Float64Array(k));
       this.fp = grown(this.fp, (k) => new Float64Array(k));
+      this.pp = grown(this.pp, (k) => new Float64Array(k));
       this.wet = grown(this.wet, (k) => new Float64Array(k));
       this.cut = grown(this.cut, (k) => new Uint8Array(k));
       this.dug = grown(this.dug, (k) => new Uint8Array(k));
@@ -492,6 +497,7 @@ class Nodes {
     this.mc[i] = 0;
     this.trap[i] = 0;
     this.fp[i] = 0;
+    this.pp[i] = 0;
     this.wet[i] = 0;
     this.cut[i] = 0;
     this.dug[i] = 0;
@@ -793,8 +799,9 @@ export class PathSearch {
         }
       }
       // past the cost bound (PathOptions.maxCost) a node is not expanded (the search stays exhaustive within it); the
-      // farmland drop price counts against it unless farmlandLastResort (the bound measures the walk)
-      if (this.opts.maxCost !== undefined && nodes.g[cur]! - (this.opts.farmlandLastResort ? nodes.fp[cur]! : 0) > this.opts.maxCost) continue;
+      // bound measures the walk: the sky and avoidance prices never count against it (Track DR2), the farmland drop
+      // price only without farmlandLastResort
+      if (this.opts.maxCost !== undefined && nodes.g[cur]! - nodes.pp[cur]! - (this.opts.farmlandLastResort ? nodes.fp[cur]! : 0) > this.opts.maxCost) continue;
       const range = this.opts.maxRange; // and past the range (PathOptions.maxRange)
       if (range && (cx + 0.5 - range.x) ** 2 + (cz + 0.5 - range.z) ** 2 > range.r * range.r) continue;
       // while no best is 5+ blocks from the start (Baritone `failing`), on up to 4 x maxNodes
@@ -929,8 +936,11 @@ export class PathSearch {
     if (act?.place && this.opts.throwaway !== undefined && placed > this.opts.throwaway) return;
     const ticks = base * grid.factor(x, y, z, feet);
     let cost = ticks + extra + trap;
-    if (this.costs.underground > 0 && grid.underground(x, z, feet)) cost += this.costs.underground;
-    if (this.opts.cellCost) cost += this.opts.cellCost(x, y, z); // avoidance
+    // (Track DR2: the sky and avoidance prices, a preference of the way's choice, kept apart for the bound: `pp`)
+    let pp = 0;
+    if (this.costs.underground > 0 && grid.underground(x, z, feet)) pp += this.costs.underground;
+    if (this.opts.cellCost) pp += this.opts.cellCost(x, y, z); // avoidance
+    cost += pp;
     const fp = this.opts.farmlandDropCost && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || FARMLAND_JUMPS.has(move)) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland' ? this.opts.farmlandDropCost : 0;
     cost += fp;
     // the head under water in the new node: the stretch since the last breath (the moves' own ticks, not
@@ -952,6 +962,7 @@ export class PathSearch {
     nodes.mc[i] = cost;
     nodes.trap[i] = nodes.trap[from]! + trap;
     nodes.fp[i] = nodes.fp[from]! + fp;
+    nodes.pp[i] = nodes.pp[from]! + pp;
     nodes.wet[i] = wet;
     nodes.cut[i] = cut;
     nodes.dug[i] = dug;
@@ -1898,11 +1909,15 @@ export class PathSearch {
     const hit = this.openers.get(k);
     if (hit !== undefined) return hit ?? undefined;
     const flat = Math.abs(f0 - y) < FLAT;
+    // (Track DR2: the start node is where the body stands now: a plate in its feet cell is pressed by the body itself)
+    const s = this.startNode;
+    const standing = s >= 0 && this.nodes.x[s] === x && this.nodes.y[s] === y && this.nodes.z[s] === z;
     const o = findOpener({
       cls: (a, b, c) => this.grid.cls(a, b, c),
       cells,
       eye: { x: x + 0.5, y: f0 + NEAR_EYE, z: z + 0.5 },
       ...(flat ? { feet: { x, y, z } } : {}),
+      ...(flat && standing ? { onPlate: true } : {}),
       axis,
       sign,
       kinds: hatch ? HATCH_OPENERS : DOOR_OPENERS,
