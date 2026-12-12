@@ -261,13 +261,15 @@ export interface DigWay {
  * at most `max` cells are dug. `strict` walks on full tops only and climbs 1 (a pocket the goto finds shut while the
  * plan's walk does not). `{ digs: [] }` when the walk gets out without digging, undefined when nothing gets out.
  */
-export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, cost: (p: Cell, b: BlockLike) => number | undefined, o: { max?: number; nodes?: number; strict?: boolean } = {}): DigWay | undefined {
+export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, cost: (p: Cell, b: BlockLike) => number | undefined, o: { max?: number; nodes?: number; strict?: boolean; out?: (n: Cell, natural: boolean) => boolean; open?: number } = {}): DigWay | undefined {
   const max = o.max ?? DIG_MAX;
   const cap = o.nodes ?? DIG_NODES;
   const m = WAY_OUT;
   const out = (n: Cell): boolean => (foot ? n.x < foot.minX - m || n.x > foot.maxX + m || n.z < foot.minZ - m || n.z > foot.maxZ + m : Math.max(Math.abs(n.x - f.x), Math.abs(n.z - f.z)) >= WAY_OUT);
   if (foot && out(f)) return { digs: [], path: [f], steps: [], cost: 0 };
-  const floorOf = (n: Cell): number | undefined => {
+  const floorOf = (n: Cell, from?: Node): number | undefined => {
+    // (Track B40: a block this way dug is no floor: a stair that turned back stood on its own dug head room)
+    if (from && dugOn(from, add(n, 0, -1, 0))) return undefined;
     const under = w.blockAt(add(n, 0, -1, 0));
     if (standTop(under)) return n.y;
     return !o.strict && halfTop(under) ? n.y - 0.5 : undefined;
@@ -289,6 +291,11 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
     prev: Node | undefined;
     digs: Cell[];
   }
+  /** Track B40: whether the way to `n` dug `p` already (the search reads the world as it was). */
+  const dugOn = (n: Node, p: Cell): boolean => {
+    for (let k: Node | undefined = n; k; k = k.prev) for (const d of k.digs) if (d.x === p.x && d.y === p.y && d.z === p.z) return true;
+    return false;
+  };
   const rise = o.strict ? 1 : STEP_RISE;
   const best = new Map<string, number>();
   const start: Node = { c: f, y: (o.strict ? floorOf(f) : feetHeight(w, f)) ?? f.y, g: 0, dug: 0, prev: undefined, digs: [] };
@@ -325,7 +332,7 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
   let expanded = 0;
   // the cells a walk reaches without digging: past wayOut's cap the pocket is open enough
   let open = 0;
-  const openCap = foot ? WAY_NODES_FOOT : WAY_NODES;
+  const openCap = o.open ?? (foot ? WAY_NODES_FOOT : WAY_NODES);
   const done = (n: Node): DigWay => {
     const path: Cell[] = [];
     const digs: Cell[] = [];
@@ -349,7 +356,8 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
   };
   for (let cur = pop(); cur; cur = pop()) {
     if ((best.get(key(cur.c)) ?? Infinity) < cur.g) continue;
-    if (out(cur.c)) return done(cur);
+    // (Track B40 `o.out`: the caller's end, told whether the step into the cell dug nothing)
+    if (o.out ? cur.prev !== undefined && o.out(cur.c, cur.digs.length === 0) : out(cur.c)) return done(cur);
     if (cur.dug === 0 && ++open > openCap) return { digs: [], path: [f], steps: [], cost: 0 };
     if (++expanded > cap) return undefined;
     // Track B35 (decision 0171): up and down a climber, nothing dug
@@ -369,7 +377,7 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
         // (Track B35: onto a climber beside, at its level or from over its top; a doorway's door is opened, never dug)
         const onto = climbBody(w, n);
         if (onto && dy !== 0 && dy !== -1) continue;
-        const ny = onto || (dy === 0 && doorWay(w, n)) ? n.y : floorOf(n);
+        const ny = onto || (dy === 0 && doorWay(w, n)) ? n.y : floorOf(n, cur);
         if (ny === undefined || ny - cur.y > rise || hazard(n)) continue;
         // what must be free: the body at n, the head room over the start of a jump, the column the body drops through
         const clear: Cell[] = [add(n, 0, 1, 0), n];
@@ -383,7 +391,7 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
           const b = w.blockAt(p);
           // (Track B11: a carpet in the feet cell is no block in the way: 3 carpets of a house were dug `to get out`)
           // (Track B35: nor a ladder: the body passes and holds it; nor a door a hand opens)
-          if (passable(b) || climber(b) || handOpens(b) || (p === n && feetFree(b))) continue;
+          if (passable(b) || climber(b) || handOpens(b) || (p === n && feetFree(b)) || dugOn(cur, p)) continue;
           if (!b || isLiquid(b)) {
             ok = false;
             break;
@@ -406,6 +414,72 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
     }
   }
   return undefined;
+}
+
+/** Track B40: the cells a pit's walk (pitCells) looks through at most: a pocket any larger is no pit. */
+export const PIT_NODES = 4096;
+/**
+ * Track B40: the deepest pit (blocks from its floor to the ground beside it) the steps cut out of it climb (pitWayOut):
+ * a straight side 6 high takes 12 digs (2 for the first step, 3 for each step on, 1 at the top). The bridge planner
+ * builds pillars in pits up to this deep (design/bridge.ts).
+ */
+export const PIT_RISE = 6;
+/** Track B40: the most cells the steps cut out of a pit dig. */
+export const PIT_DIGS = 16;
+
+/**
+ * Track B40: the pocket a walk from `f` gets around (steps of 1 up on full tops, drops of up to 3, climbers and
+ * doorways: digWayOut's strict walk), or undefined when it holds more than `nodes` cells (no pit).
+ */
+export function pitCells(w: BlockReader, f: Cell, nodes = PIT_NODES): Set<string> | undefined {
+  const floorOf = (n: Cell): boolean => feetFree(w.blockAt(n)) && passable(w.blockAt(add(n, 0, 1, 0))) && standTop(w.blockAt(add(n, 0, -1, 0)));
+  const seen = new Set([key(f)]);
+  const queue: Cell[] = [f];
+  for (const c of queue) {
+    if (seen.size > nodes) return undefined;
+    if (climbBody(w, c)) {
+      for (const dy of [1, -1]) {
+        const n = add(c, 0, dy, 0);
+        if (!seen.has(key(n)) && climbBody(w, n)) {
+          seen.add(key(n));
+          queue.push(n);
+        }
+      }
+    }
+    for (const s of SIDES) {
+      for (const dy of [0, 1, -1, -2, -3]) {
+        const n = add(c, s.x, dy, s.z);
+        if (seen.has(key(n))) continue;
+        const onto = climbBody(w, n);
+        if (onto ? dy !== 0 && dy !== -1 : !(dy === 0 && doorWay(w, n)) && !floorOf(n)) continue;
+        if (dy > 0 && !passable(w.blockAt(add(c, 0, 2, 0)))) continue;
+        let clear = true;
+        for (let yy = n.y + 2; yy <= c.y + 1; yy++) if (!passable(w.blockAt({ x: n.x, y: yy, z: n.z }))) clear = false;
+        if (!clear) continue;
+        seen.add(key(n));
+        queue.push(n);
+      }
+    }
+  }
+  return seen;
+}
+
+/**
+ * Track B40 (decision 0171 addendum 2): the way out of a pit no walk leaves, by steps cut into its side: digWayOut's
+ * strict walk from `f` (steps of 1 up, the goto's own limit) that may dig what `cost` allows, at most PIT_DIGS cells,
+ * to a cell higher than every cell of the pit that it walks into without digging (the ground beside the pit). On the
+ * test server a bridge's pillars were built from the floor of a dry gap 3 deep, and the bot stood there for good: no
+ * walk climbs 3 (`I seem to be stuck`). Undefined when `f` is in no pit (pitCells), when `goals` (the feet cells the
+ * walk went for) are given and none lies higher than the pit, or when no such way is found.
+ */
+export function pitWayOut(w: BlockReader, f: Cell, cost: (p: Cell, b: BlockLike) => number | undefined, goals?: readonly Cell[]): DigWay | undefined {
+  const pit = pitCells(w, f);
+  if (!pit) return undefined;
+  let top = -Infinity;
+  for (const k of pit) top = Math.max(top, parseKey(k).y);
+  if (goals && !goals.some((g) => g.y > top && !pit.has(key(g)))) return undefined;
+  const way = digWayOut(w, f, undefined, cost, { strict: true, max: PIT_DIGS, open: Infinity, out: (n, natural) => natural && !pit.has(key(n)) && n.y > top });
+  return way && way.digs.length > 0 ? way : undefined;
 }
 
 /** Track B11: the cells the reach proof (walkReach) looks at most; past that a goal counts as reachable. */

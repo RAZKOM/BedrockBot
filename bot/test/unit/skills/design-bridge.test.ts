@@ -136,6 +136,14 @@ describe('the bridge plan (no call)', () => {
     expect(checked(p)).toMatchObject({ errors: [], walk: [] });
   });
 
+  it('Track B40: a dry pit no walk leaves but whose sides the builder cuts steps up (3 and 6 high) gets its pillars', () => {
+    // (B39 kept them out: the builder stood on the floor of a gap 3 deep for good; it climbs out by steps now)
+    const p = plan(gapWorld({ closed: true, floor: 60 }), A, B);
+    expect(p.pillars).toBeGreaterThan(0);
+    expect(p.notes.join(' ')).not.toMatch(/could not climb out/);
+    expect(checked(p)).toMatchObject({ errors: [], walk: [] });
+  });
+
   it('the ends meet the ground: a landing down to an end lower than the deck', () => {
     // the near end stands on a bank that falls away: the deck starts at the feet and the landing fills under it
     const w = new SceneWorld((x, y) => {

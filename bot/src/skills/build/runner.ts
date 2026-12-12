@@ -43,8 +43,8 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import { maxStackOf } from '../container/chest.ts';
 import { usable, type InventoryCounts, type ReserveOptions } from './materials.ts';
 import { plainPlacement, type Plan, type Step } from './plan.ts';
-import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, LAST_REACH, clickable, clickFor, digWayOut, edgeDrop, parseKey, placeInto, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
-import { isInteractive as isInteractiveBlock } from '../place/place.ts';
+import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, inBody, LAST_REACH, clickable, clickFor, digWayOut, edgeDrop, parseKey, pitWayOut, placeInto, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
+import { cellInBody, isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
 export const FOOT_MAX = 64;
@@ -336,6 +336,10 @@ export interface RunnerStats {
   centred?: number;
   /** Track B26: walks to drops that fell out of the pickup's reach (collectFallen). */
   fallenWalks?: number;
+  /** Track B40: places whose cell the body reached into from its stand (off its middle): a step aside first (bodyAside). */
+  asides?: number;
+  /** Track B40: pits no walk left, climbed out of by steps cut into their side (getOut, sim.ts pitWayOut). */
+  pitOuts?: number;
   /** Track B28 (decision 0169): walks along the build to a walkway stand, their steps (of them down), the ways off a walkway (of them by water), the walks along it that failed, and its time (ms, also in `walk`). */
   walkways?: number;
   walkwaySteps?: number;
@@ -589,6 +593,8 @@ export const CUT_PROBES = 2;
 export const PROBE_FAR = 8;
 // (Track B27: `corrected`, a goto the server kept moving back to where it began: no way from here either)
 const NO_WAY = /unreachable|no progress possible|no path|\bcorrected\b/;
+/** Track B40: the walk failures a pit's way out (pitWayOut) answers at once: the navigator's words for no way. */
+const NO_WAY_PIT = /unreachable|no progress possible|no path|stuck|trapped/;
 /**
  * Track B27: walks that found no way from one spot (the body within STUCK_NEAR of where the first of them started),
  * with no walk that got anywhere and no step done between them. Once the runner has found itself cut off there (no
@@ -2211,7 +2217,7 @@ export class BuildRunner implements BuildWork {
       this.stats.proved = (this.stats.proved ?? 0) + 1;
       // a body shut in where it stands gets itself out first, as after a walk that failed (Track B10's unstick): the
       // proof must not keep it there (every cell after it would wait)
-      const out = await this.unstick('unreachable', epoch);
+      const out = await this.unstick('unreachable', epoch, list);
       if (epoch !== this.epoch) return 'interrupted';
       const g = this.feet();
       if (!out || !g || this.unreachable(g, list)) {
@@ -2621,7 +2627,9 @@ export class BuildRunner implements BuildWork {
       this.stats.boundedFails = (this.stats.boundedFails ?? 0) + 1;
       return r;
     }
-    if (epoch !== this.epoch || !(await this.unstick(r.reason, epoch)) || epoch !== this.epoch) {
+    // (Track B40: the walk's goal cells, for a pit's way out: steps up to them)
+    const goals = goal.type === 'block' ? [goal.p] : goal.type === 'any' ? goal.goals.flatMap((g) => (g.type === 'block' ? [g.p] : [])) : undefined;
+    if (epoch !== this.epoch || !(await this.unstick(r.reason, epoch, goals)) || epoch !== this.epoch) {
       this.noteWalk(from, r); // Track B27
       return r;
     }
@@ -2636,14 +2644,16 @@ export class BuildRunner implements BuildWork {
    * from the same cell failed the way a shut-in one does (`strict`: a walk on full tops climbing 1, the goto's own
    * limits); then it digs out. True when it dug something.
    */
-  private async unstick(why: string | undefined, epoch: number): Promise<boolean> {
+  private async unstick(why: string | undefined, epoch: number, goals?: readonly Cell[]): Promise<boolean> {
     const f = this.feet();
     if (!f || !this.d.onGround()) return false;
     const shut = !wayOut(this.d, f, undefined, this.wayFoot());
     const again = this.failedAt === key(f);
     this.failedAt = key(f);
     const strict = !shut && again && /no progress possible|unreachable|trapped|no path|stuck/.test(why ?? '');
-    if (!shut && !strict) return false;
+    // Track B40: the reach proof says no walk gets to `goals` (stands higher than the pocket the bot is in): a pit, climbed
+    // out of at once by steps cut up its side (the walks that wait for it before a second try came from it too)
+    if (!shut && !strict) return goals?.length && NO_WAY_PIT.test(why ?? '') ? this.getOut(f, true, why ?? 'unreachable', epoch, goals) : false;
     return this.getOut(f, strict, why ?? 'walk failed', epoch);
   }
 
@@ -2701,21 +2711,35 @@ export class BuildRunner implements BuildWork {
    * it as the digs need. A cell of the build dug is placed again: this plan's before the run ends (`undone`), another
    * section's by the job (`cellUndone`). True when it dug its way.
    */
-  private async getOut(f: Cell, strict: boolean, why: string, epoch: number): Promise<boolean> {
+  private async getOut(f: Cell, strict: boolean, why: string, epoch: number, goals?: readonly Cell[]): Promise<boolean> {
     if (this.outTries >= OUT_TRIES) {
       this.log.warn(`build: shut in at ${fmtCell(f)} (${why}): dug out ${OUT_TRIES} times already, not again`);
       return false;
     }
-    const way = digWayOut(this.d, f, this.wayFoot(), (p, b) => this.digCost(p, b, strict), { strict });
+    // (Track B40 `goals`: the pit's way only, up to where those stands are)
+    let way = goals ? undefined : digWayOut(this.d, f, this.wayFoot(), (p, b) => this.digCost(p, b, strict), { strict });
+    // Track B40 (decision 0171 addendum 2): a walk gets out of the build's footprint but no walk got where it went: in a
+    // pit (a bridge's pillar built from the floor of a dry gap 3 deep; the floor of a pit it dug) the bot cuts steps
+    // up its side (sim.ts pitWayOut) and walks once more
+    let pit = false;
+    if (strict && (!way || way.digs.length === 0)) {
+      // (on a first walk that failed, `goals`: no block of the build's is dug for it, only the world's and scaffold)
+      const up = pitWayOut(this.d, f, (p, b) => (goals && this.isBuildCell(p) ? undefined : this.digCost(p, b, strict)), goals);
+      if (up) {
+        way = up;
+        pit = true;
+        this.stats.pitOuts = (this.stats.pitOuts ?? 0) + 1;
+      }
+    }
     if (!way) {
-      this.log.warn(`build: shut in at ${fmtCell(f)} (${why}): no way out digging at most ${DIG_MAX} blocks`);
+      if (!goals) this.log.warn(`build: shut in at ${fmtCell(f)} (${why}): no way out digging at most ${DIG_MAX} blocks`);
       return false;
     }
     if (way.digs.length === 0) return false; // a walk gets out: not the blocks round it
     this.outTries++;
     this.reached = undefined; // (Track B11: the reach proof's set is of the world before these digs)
     const mine = way.digs.filter((p) => this.isBuildCell(p)).length;
-    this.log.info(`build: shut in at ${fmtCell(f)} (${why}): digging ${way.digs.length} block${way.digs.length === 1 ? '' : 's'} to get out (${way.digs.map((p) => `${fmtCell(p)} ${this.d.blockAt(p)?.name ?? '?'}`).join(', ')})${mine ? `, ${mine} of the build's (placed again later)` : ''}`);
+    this.log.info(`build: ${pit ? 'in a pit' : 'shut in'} at ${fmtCell(f)} (${why}): digging ${way.digs.length} block${way.digs.length === 1 ? '' : 's'} ${pit ? 'to cut steps up its side' : 'to get out'} (${way.digs.map((p) => `${fmtCell(p)} ${this.d.blockAt(p)?.name ?? '?'}`).join(', ')})${mine ? `, ${mine} of the build's (placed again later)` : ''}`);
     let dug = 0;
     let from = f;
     for (const st of way.steps) {
@@ -3014,8 +3038,13 @@ export class BuildRunner implements BuildWork {
         // Track B9: never from a stand the block shuts in (sim.ts wayOut)
         // Track B11 (decision 0136): a step planned from a stand in cells the build fills in a later layer (plan.ts `over`:
         // they are air until then) stands there too
-        const s = await this.standFor(t, (f) => (far ? canPlaceFar(this.d, f, t) : canPlaceFrom(this.d, f, t)), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
+        const ok = (f: Cell): boolean => (far ? canPlaceFar(this.d, f, t) : canPlaceFrom(this.d, f, t));
+        const out = (f: Cell): boolean => wayOut(this.d, f, t, this.wayFoot());
+        const s = await this.standFor(t, ok, prefer, epoch, out, this.rulesFor(t, over));
         if (s !== true) return s;
+        // Track B40: the body off its cell's middle reaches into t: a step aside first (never three clicks into the body)
+        const a = await this.bodyAside(t, ok, prefer, epoch, out, this.rulesFor(t, over));
+        if (a !== true) return a;
       }
     }
     if (!scaffold && name && this.attempt === 0 && !far) {
@@ -3035,6 +3064,34 @@ export class BuildRunner implements BuildWork {
   }
 
   /**
+   * Track B40: the body stands off its cell's middle (a walk ends up to 0.3 off it) and reaches into `t` (or one of
+   * `also`, a block's second cells), which the server refuses (`in_body`): on bds-build a ground-floor cell beside the
+   * stand was clicked three times from there and skipped. The bot first centres on its own cell when that stand still
+   * serves (`ok`), else walks to another stand that does (never the one it is on). True when the body is clear of the cell.
+   */
+  private async bodyAside(t: Cell, ok: (f: Cell) => boolean, prefer: Cell | undefined, epoch: number, out: (f: Cell) => boolean, rules: StandRules, also: readonly Cell[] = []): Promise<true | string> {
+    const cells = [t, ...also];
+    const hit = (): boolean => {
+      const p = this.d.position();
+      return !!p && cells.some((c) => cellInBody(c, p));
+    };
+    if (!hit()) return true;
+    this.stats.asides = (this.stats.asides ?? 0) + 1;
+    const f = this.feet();
+    if (f && this.d.centre && this.d.onGround() && !cells.some((c) => inBody(f, c)) && ok(f)) {
+      this.log.info(`build: the body reaches into ${fmtCell(t)} from ${fmtCell(f)}: centring first`);
+      await this.d.centre(f);
+      if (epoch !== this.epoch) return 'interrupted';
+      if (!hit()) return true;
+    }
+    const g = this.feet();
+    this.log.info(`build: the body reaches into ${fmtCell(t)}${g ? ` from ${fmtCell(g)}` : ''}: to another stand`);
+    const s = await this.standFor(t, (c) => ok(c) && (!g || key(c) !== key(g)), prefer && g && key(prefer) === key(g) ? undefined : prefer, epoch, out, rules);
+    if (s !== true) return s;
+    return hit() ? 'place: in_body (the body still reaches into the cell)' : true;
+  }
+
+  /**
    * Track B3 (decision 0128): the place step at `t` and the plain place steps right after it that the bot reaches from
    * where it stands (the same item, the same column top), clicked several a tick by placeMany: the server takes them
    * (measured: 48 blocks from one stand in 7 ticks at 16 a tick, every one accepted; a block clicked on one placed a
@@ -3047,6 +3104,7 @@ export class BuildRunner implements BuildWork {
     if (!this.d.placeMany || n <= 0) return false;
     const feet = this.feet();
     if (!feet) return false;
+    const pos = this.d.position();
     // the blocks placed earlier in the burst count as supports
     const coming = new Map<string, BlockLike>();
     const view: BlockReader = { blockAt: (p) => coming.get(key(p)) ?? this.d.blockAt(p) };
@@ -3059,6 +3117,8 @@ export class BuildRunner implements BuildWork {
       if ((s.top ? key(s.top) : '') !== (top ? key(top) : '')) break;
       const here = this.d.blockAt(s.pos);
       if (!here || !placeInto(here) || !canPlaceFrom(view, feet, s.pos) || (top ? !this.baseOut(s.pos, top, view) : !wayOut(view, feet, s.pos, this.wayFoot()))) break;
+      // (Track B40: nor a cell the body reaches into, off its cell's middle: its own step steps aside first)
+      if (!top && pos && cellInBody(s.pos, pos)) break;
       cells.push(s.pos);
       coming.set(key(s.pos), solid(s.name));
       left--;
@@ -3395,8 +3455,13 @@ export class BuildRunner implements BuildWork {
         if (!this.atTop(top)) return 'not on the scaffold column';
         if (!this.baseOut(t, top)) return 'it would shut in the foot of the column'; // Track B10
       } else {
-        const s = await this.standFor(t, (f) => !!canPlaceWith(this.d, f, t, pl, far ? LAST_REACH : BUILD_REACH, this.isScaffold), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
+        const ok = (f: Cell): boolean => !!canPlaceWith(this.d, f, t, pl, far ? LAST_REACH : BUILD_REACH, this.isScaffold);
+        const out = (f: Cell): boolean => wayOut(this.d, f, t, this.wayFoot());
+        const s = await this.standFor(t, ok, prefer, epoch, out, this.rulesFor(t, over));
         if (s !== true) return s;
+        // Track B40: a step aside when the body reaches into the cell (or its second cell)
+        const a = await this.bodyAside(t, ok, prefer, epoch, out, this.rulesFor(t, over), pl.extra.map((e) => add(t, e.offset.x, e.offset.y, e.offset.z)));
+        if (a !== true) return a;
       }
       const eye = this.eye();
       if (!eye) return 'no position';

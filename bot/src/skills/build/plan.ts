@@ -17,7 +17,7 @@
 // Cells already holding the wanted block count as done; cells holding another solid block are left
 // (`occupied`) by fill-type builds. The planner is synchronous; `planBuildAsync` yields to the event
 // loop between chunks so a big plan does not stall the bot's ticks.
-import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockLike, type BlockReader } from './sim.ts';
+import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, parseKey, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockLike, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
 import { doorHinge, FACING, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, ownBlock, placementOf, resolveBlocks, sameBlock, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
 import { minedItem } from '../items/catalog.ts';
@@ -774,7 +774,15 @@ class Planner {
   }
 
   freeForScaffold(c: Cell): boolean {
-    return !this.sim.isBlocked(c) && replaceable(this.sim.blockAt(c)) && !isLiquid(this.sim.blockAt(c));
+    return !this.sim.isBlocked(c) && replaceable(this.sim.blockAt(c)) && !isLiquid(this.sim.blockAt(c)) && !this.keepFree.has(key(c));
+  }
+
+  /** Track B40: cells no scaffold block or column goes into (a doorway the plan leaves open until its end). */
+  readonly keepFree = new Set<string>();
+
+  /** Track B40: the area whose stands count now. */
+  areaNow(): Area {
+    return this.area;
   }
 
   /**
@@ -828,6 +836,7 @@ class Planner {
         const base = { x: t.x + dx, y: by, z: t.z + dz };
         if (!set.has(key(base)) || !canStand(this.sim, base, rules) || !this.safe(base)) continue;
         if (this.o.noBases?.has(key(base))) continue; // Track B26: given up by a run for its head room
+        if (this.keepFree.has(key(base)) || this.keepFree.has(key(add(base, 0, 1, 0)))) continue; // Track B40: no column in a doorway
         const lo = Math.max(1, t.y - 6 - by);
         const hi = Math.min(maxH, t.y + 1 - by);
         if (lo > hi || (!cover && best && lo > best.height)) continue;
@@ -1365,6 +1374,17 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     p.sim.block(b.pos);
     for (const c of cellsOf(b.pos, pl)) p.sim.block(c);
   }
+  // Track B40: a ring no walk gets into, built with buildRise, has a doorway of its own: two cells of its wall at the
+  // inside's floor wait until the plan's end (closeDoorways), so the bot walks in and rises on a column inside
+  const doors = (p.o.rise ?? 0) > p.o.maxColumn && p.o.scaffold && !p.o.free ? doorways(p, todo, (c) => world.blockAt(c), start) : [];
+  if (doors.length) {
+    const later = new Set<Item>(doors.flatMap((d) => d.cells));
+    for (const it of later) {
+      p.sim.unblock(it.b.pos);
+      p.keepFree.add(key(it.b.pos));
+    }
+    todo.splice(0, todo.length, ...todo.filter((it) => !later.has(it)));
+  }
   // Track B39: the ways up into storeys no walk reaches (climbWay), and the build's cells by key (a hatch is one)
   const ways: { hatch: Cell; pl: Placement; block: BuildBlock; side: readonly [number, number]; ladders: Cell[]; foot: Cell; was: BlockLike }[] = [];
   const cellAt = new Map(resolved.cells.map((c) => [key(c.block.pos), c] as const));
@@ -1551,6 +1571,9 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
         }
       }
     }
+    // Track B40: on a rising column with nothing left in reach, the column rises first while a top a few blocks higher
+    // reaches a cell (a ring's inside column served each layer's far side from a column of its own before)
+    best ??= column ? riseFirst(column) : undefined;
     if (!best) return undefined;
     for (const list of [...layers.slice(li), carry, later ?? []]) {
       const idx = list.indexOf(best);
@@ -1558,6 +1581,37 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     }
     remaining.delete(key(best.b.pos)); // not in any list any more (never: guard)
     return undefined;
+  };
+  /**
+   * Track B40 (with `rise`, buildRise): the plain ready cell a top of column `col` grown by up to COLUMN_GROW (Planner.grow)
+   * reaches, the farthest from the start first, with a support of its own (not the grown blocks): placeOne grows the
+   * column to it. Undefined without the rise, or when no grown top reaches one.
+   */
+  const riseFirst = (col: Column): Item | undefined => {
+    if ((p.o.rise ?? 0) <= p.o.maxColumn) return undefined;
+    const below = (s: Cell): boolean => s.x === col.base.x && s.z === col.base.z && s.y >= col.base.y + col.height;
+    let pick: Item | undefined;
+    p.grow(col, (top) => {
+      let bestD = -Infinity;
+      pick = undefined;
+      for (let y = top.y - reachR - 1; y <= top.y + reachR; y++) {
+        for (let dx = -reachR; dx <= reachR; dx++) {
+          for (let dz = -reachR; dz <= reachR; dz++) {
+            const q = { x: top.x + dx, y, z: top.z + dz };
+            const it = remaining.get(key(q));
+            if (!it || waiting.has(it) || !plainPlacement(it.pl) || heldBack(it) || hg.temp.has(key(q)) || inBody(top, q)) continue;
+            if (!supportsOf(p.sim, q).some((s) => !below(s)) || !canPlaceFrom(p.sim, top, q, p.o.reach)) continue;
+            const d = hdist(q, start);
+            if (d > bestD) {
+              bestD = d;
+              pick = it;
+            }
+          }
+        }
+      }
+      return pick !== undefined;
+    });
+    return pick;
   };
   /**
    * Track B8 (free): when the stand has nothing left, the ready cell nearest the bot of any layer (the layer's own
@@ -1704,6 +1758,7 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
   planWater(todo.filter((it) => it.pl.water));
   endLayer(true);
   closeWays();
+  closeDoorways();
 
   /**
    * Track B14 (decision 0140): the build's water, last. A source is poured from a stand outside the water (its own
@@ -2163,6 +2218,31 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     return true;
   }
 
+  /**
+   * Track B40: the doorways left open (doorways), placed at the plan's end, the lower cell first, from stands outside the
+   * ring (none of the inside's): the bot walks out through the doorway first. A cell no such stand reaches is skipped and
+   * said (`its doorway left open`), as a way up left open is.
+   */
+  function closeDoorways(): void {
+    for (const d of doors) {
+      for (const it of [...d.cells].sort((a, b) => a.b.pos.y - b.b.pos.y)) {
+        const t = it.b.pos;
+        p.keepFree.delete(key(t));
+        const stand = supportsOf(p.sim, t).length > 0 ? p.standFor(t, (f) => !d.inside.has(key(f)) && canPlaceFrom(p.sim, f, t, p.o.reach)) : undefined;
+        if (!stand) {
+          plan.skipped.push({ pos: t, reason: DOORWAY_LEFT });
+          continue;
+        }
+        p.steps.push({ op: 'place', pos: t, name: it.pl.name, item: it.pl.item, stand, ...(Object.keys(it.pl.derived).length > 0 ? { pl: it.pl } : {}) });
+        p.sim.setSolid(t, it.pl.name, p.o.shapeOf?.(it.pl.name, it.b.states), it.b.states);
+        p.cur = stand;
+        count(it.pl.item);
+        plan.work++;
+      }
+    }
+    p.forget();
+  }
+
   /** Track B39: the ways made, taken down when the plan ends (the last made first): their ladders dug, their hatches placed again. */
   function closeWays(): void {
     for (const w of [...ways].reverse()) {
@@ -2456,6 +2536,118 @@ export function refusedLine(refused: readonly { name: string; reason: string }[]
  * reaches its cell at all (not one that fails its states): the plan was made from a place cut off from that part.
  */
 export const NO_STAND_REACHED = 'no stand in reach (no walk from where I stood gets to one)';
+
+/** Track B40: the skip reason of a doorway cell no stand outside its ring reaches at the plan's end. */
+export const DOORWAY_LEFT = 'its doorway left open (no stand outside reaches it)';
+
+/** Track B40: a doorway the plan leaves open in a ring's wall (its cells, the lower first) and the ring's inside (stands). */
+interface Doorway {
+  cells: Item[];
+  inside: Set<string>;
+}
+
+/** Track B40: doorways one plan opens at most (one a ring). */
+export const DOOR_MAX = 4;
+/** Track B40: a ring gets a doorway only when the build rises this much over its inside's floor (lower, ground stands reach it). */
+export const DOOR_HIGH = 4;
+/** Track B40: the cells of the build's box the search for an inside looks through at most. */
+const DOOR_CELLS = 400_000;
+const FULL_BOX: readonly (readonly number[])[] = [[0, 0, 0, 1, 1, 1]];
+
+/**
+ * Track B40 (decision 0171 addendum 2): the doorways of the rings no walk gets into. A ring (walls and no door: the
+ * Realm's 6 x 6 x 18 test ring) was built from columns outside, a column for a side at least (13 columns, 126 blocks,
+ * 139 of 226 s pillaring), as a column outside reaches the walls of one side. With the build as it will be (every cell
+ * still to place a full block), the stands no walk from the area's edge gets to are its insides; for each inside
+ * (largest first) over which the build rises DOOR_HIGH or more, a doorway: a cell of the wall at the inside's floor, a
+ * plain block still to place with a stand inside and one outside beside it in a line, and the cell over it (still to
+ * place, or open). One whose wall is built over it already first (a plan made again keeps the opening it left), then
+ * the one nearest the start. The plan leaves the doorway open (no block of the plan's, nor scaffold, goes into it),
+ * walks in and rises on a column inside as in a room with a door (Track B35), and places the doorway last from outside.
+ */
+function doorways(p: Planner, todo: readonly Item[], world: (c: Cell) => BlockLike | undefined, start: Cell): Doorway[] {
+  if (!todo.length) return [];
+  const byKey = new Map<string, Item>();
+  const solid = new Set<string>();
+  let min = { ...todo[0]!.b.pos };
+  let max = { ...todo[0]!.b.pos };
+  for (const it of todo) {
+    byKey.set(key(it.b.pos), it);
+    solid.add(key(it.b.pos));
+    for (const e of it.pl.extra) solid.add(key(add(it.b.pos, e.offset.x, e.offset.y, e.offset.z)));
+    const c = it.b.pos;
+    min = { x: Math.min(min.x, c.x), y: Math.min(min.y, c.y), z: Math.min(min.z, c.z) };
+    max = { x: Math.max(max.x, c.x), y: Math.max(max.y, c.y), z: Math.max(max.z, c.z) };
+  }
+  if ((max.x - min.x + 1) * (max.y - min.y + 2) * (max.z - min.z + 1) > DOOR_CELLS) return [];
+  // the build as it will be: what is still to place a full block, the rest as the world is now
+  const view: BlockReader = { blockAt: (c) => (solid.has(key(c)) ? { name: 'stone', boxes: FULL_BOX } : p.sim.blockAt(c)) };
+  const outside = reachableStands(view, p.areaNow(), undefined, {});
+  const inside = new Set<string>();
+  for (let y = min.y; y <= max.y + 1; y++)
+    for (let x = min.x; x <= max.x; x++)
+      for (let z = min.z; z <= max.z; z++) {
+        const c = { x, y, z };
+        if (!outside.has(key(c)) && canStand(view, c)) inside.add(key(c));
+      }
+  if (!inside.size) return [];
+  // the insides: joined by walks (level, a step up or down)
+  const parts: Cell[][] = [];
+  const seen = new Set<string>();
+  for (const k of inside) {
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const part: Cell[] = [parseKey(k)];
+    // (the loop goes on over the cells pushed while it runs)
+    for (const u of part) {
+      for (const [dx, dz] of STEP_SIDES)
+        for (const dy of [0, 1, -1]) {
+          const n = { x: u.x + dx, y: u.y + dy, z: u.z + dz };
+          if (!inside.has(key(n)) || seen.has(key(n))) continue;
+          seen.add(key(n));
+          part.push(n);
+        }
+    }
+    parts.push(part);
+  }
+  parts.sort((a, b) => b.length - a.length);
+  const plainCell = (it: Item | undefined): it is Item => !!it && plainPlacement(it.pl) && !GRAVITY_RE.test(it.pl.name);
+  const out: Doorway[] = [];
+  for (const part of parts) {
+    if (out.length >= DOOR_MAX) break;
+    const floor = Math.min(...part.map((c) => c.y));
+    const lo = { x: Math.min(...part.map((c) => c.x)) - 1, z: Math.min(...part.map((c) => c.z)) - 1 };
+    const hi = { x: Math.max(...part.map((c) => c.x)) + 1, z: Math.max(...part.map((c) => c.z)) + 1 };
+    let top = -Infinity;
+    for (const it of todo) {
+      const c = it.b.pos;
+      if (c.x >= lo.x && c.x <= hi.x && c.z >= lo.z && c.z <= hi.z) top = Math.max(top, c.y);
+    }
+    if (top - floor < DOOR_HIGH) continue;
+    const keys = new Set(part.map(key));
+    let best: { cells: Item[]; built: boolean; d: number } | undefined;
+    for (const u of part) {
+      for (const [dx, dz] of STEP_SIDES) {
+        const c = { x: u.x + dx, y: u.y, z: u.z + dz };
+        const foot = byKey.get(key(c));
+        if (!plainCell(foot)) continue;
+        const o = { x: c.x + dx, y: c.y, z: c.z + dz };
+        if (!outside.has(key(o)) || !canStand(view, o) || !standTop(view.blockAt(add(c, 0, -1, 0)))) continue;
+        const h = add(c, 0, 1, 0);
+        const head = byKey.get(key(h));
+        if (head ? !plainCell(head) : solid.has(key(h)) || !passable(p.sim.blockAt(h))) continue;
+        // (a doorway whose wall is built over it already: a plan made again keeps the opening it left)
+        const over = add(c, 0, head ? 2 : 1, 0);
+        const was = world(over);
+        const built = !solid.has(key(over)) && !!was && was.boxes.length > 0;
+        const d = hdist(c, start) + 0.01 * c.y;
+        if (!best || (built && !best.built) || (built === best.built && d < best.d)) best = { cells: head ? [foot, head] : [foot], built, d };
+      }
+    }
+    if (best) out.push({ cells: best.cells, inside: keys });
+  }
+  return out;
+}
 
 /** Track B11: the skip reason of a target cell a scaffold block of an earlier plan stands in (PlanOptions.ours). */
 export const OURS_IN_IT = 'a scaffold block left out stands in it';

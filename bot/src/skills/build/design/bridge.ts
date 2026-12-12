@@ -23,6 +23,7 @@ import { plural } from '../../../chat/style.ts';
 import type { BlockSchema } from '../formats/java.ts';
 import { placeStructure, type Rotation } from '../formats/index.ts';
 import { readLayers } from '../formats/layers.ts';
+import { PIT_RISE } from '../sim.ts';
 import { rotateStates, sameBlock, WEIRDO, type Cardinal } from '../states.ts';
 import { blockId, type BuildBlock, type Cell } from '../types.ts';
 import type { DesignAnswer, DesignLimits, PlacedDesign } from './answer.ts';
@@ -497,8 +498,9 @@ function planRoute(world: SiteReader, ask: BridgeAsk, route: Route, length: numb
     }
     return 'deep';
   };
-  // A pillar is built from its foot up, before the deck: the bot goes down to it and must walk out again (steps of 1
-  // up, falls of 3 at most) over the strip's ground to a column level with an end. A pit it could not leave keeps its
+  // A pillar is built from its foot up, before the deck: the bot goes down to it and must get out again over the strip's
+  // ground to a column level with an end (falls of 3 at most), by walks (steps of 1 up) or by steps it cuts into a
+  // pit's side (Track B40: the builder's pitWayOut, a side up to PIT_RISE high). A pit deeper than that keeps its
   // pillars out (the builder would be stuck down there).
   const ends = [from, to];
   const outOk = new Map<string, boolean>();
@@ -518,7 +520,7 @@ function planRoute(world: SiteReader, ask: BridgeAsk, route: Route, length: numb
         const nz = z + dz;
         const nk = `${nx},${nz}`;
         const h = groundAt(nx, nz);
-        if (seen.has(nk) || h === undefined || h - g > 1 || g - h > 3) continue;
+        if (seen.has(nk) || h === undefined || h - g > PIT_RISE || g - h > 3) continue;
         seen.add(nk);
         queue.push([nx, nz]);
       }

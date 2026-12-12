@@ -72,3 +72,22 @@ the walls do (47 blocks), but that setting lets every column of every build be t
    1.5 for each block over the limit, besides the 0.75 every block costs (decision 0128), up to the rise. Without the
    rise, `buildColumnMax` holds as before. B33's castle with a rise of 16: 82 columns of 607 blocks (before: 516 of 4 156
    without the rise, 332 of 2 782 with a rise of 24), 36 of them over 6 high.
+
+## Addendum 2 (Track B40): a doorway of its own, a step aside, steps out of a pit
+
+1. **A ring no walk gets into has a doorway of its own while it is built with `buildRise`.** With the build as it will
+   be, the stands no walk from the area's edge reaches are an inside; when the build rises 4 or more over an inside's
+   floor, one or two cells of its wall at that floor (a plain block still to place, a stand inside and one outside
+   beside it in a line, the cell over it still to place or open) wait until the plan's end. The bot walks in, rises on
+   a column inside (with nothing left in its top's reach, the column grows to the next cells first), and the doorway
+   is placed last from stands outside, the lower cell first. No scaffold block or column goes into a doorway. Without
+   the rise every plan is the plan before it; the rise itself stays off by default. A column inside was chosen over a
+   walk on the ring's top: the top of a wall is 1 wide beside a drop of its height on both sides (decision 0169).
+2. **A cell the body reaches into is placed after a step aside.** A walk ends up to 0.3 off its cell's middle, so the
+   body can be in a cell beside its stand: the runner centres on its stand first, else walks to another stand; a burst
+   leaves such a cell to the single click. It is never tried three times from where the body is in it.
+3. **A pit no walk leaves is climbed out of by steps cut up its side.** When no walk gets from the bot's feet to the
+   stands it needs and the feet lie in a pocket (at most 4 096 cells) lower than those stands, the runner digs a stair
+   out of it (at most 16 cells, a side up to 6 high) that the goto's strict walk climbs. On the first failed walk it
+   digs no block of the build's; after a second, as any dig-out does (the build's blocks placed again later). The
+   bridge planner builds pillars in pits whose sides are 6 high or less.

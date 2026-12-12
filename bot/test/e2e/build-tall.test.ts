@@ -11,11 +11,13 @@
 //   house    the large_house preset with `!build preset large_house x y z` from the inventory
 //   storeys  Track B39: two storeys of stone bricks 11 x 11 x 11 with nothing joining them (a doorway into the ground
 //            storey), from the inventory with 16 ladders for its way up
+//   ring     Track B40: a ring of stone bricks 6 x 6 x 18 with no way into its inside (the Realm's test ring), from the
+//            inventory
 // Each case writes one line: the end line, the seconds from the command, the cells placed and skipped, the scaffold
 // blocks placed and dug, the climbs (times the bot came to stand on a block of its scaffold kind from off it), the
 // walks, the falls of more than 3 blocks and the health lost, deaths, the cells that differ, the scaffold left.
 //   BUILD_TALL=1          run it (with BDS_E2E=1)
-//   BUILD_TALL_ONLY       a regular expression of the cases (room|pagoda|house|storeys; all by default)
+//   BUILD_TALL_ONLY       a regular expression of the cases (room|pagoda|house|storeys|ring; all by default)
 // (B33's castle, 44 x 19 x 44, hours in survival, is measured by the planner only: docs/build.md "Tall builds".)
 //   BUILD_TALL_LABEL      a word for the lines (before / after)
 //   BUILD_TALL_OUT        a file the lines are appended to
@@ -97,6 +99,21 @@ function storeysText(side: number): string {
     layers.push(rows);
   }
   return JSON.stringify({ name: 'storeys', layers, legend: { s: 'stone_bricks' } });
+}
+
+/** Track B40: a ring of stone bricks `side` x `side`, `h` high: walls and no way in. */
+function ringText(side: number, h: number): string {
+  const layers: string[][] = [];
+  for (let y = 0; y < h; y++) {
+    const rows: string[] = [];
+    for (let z = 0; z < side; z++) {
+      let row = '';
+      for (let x = 0; x < side; x++) row += x === 0 || x === side - 1 || z === 0 || z === side - 1 ? 's' : '.';
+      rows.push(row);
+    }
+    layers.push(rows);
+  }
+  return JSON.stringify({ name: 'ring', layers, legend: { s: 'stone_bricks' } });
 }
 
 /** The items a structure's blocks take (a door one, its upper half none). */
@@ -303,6 +320,18 @@ describe.skipIf(!RUN)('@bds build: tall and many-storey builds in survival (deci
     await give(b, new Map([['stone_bricks', blocks.length], [SCAFFOLD, 128], ['ladder', 16], ['iron_pickaxe', 1]]));
     await teleport(b, centre({ x: at.x + 5, y: F, z: at.z - 4 }));
     const end = await run(b, 'storeys 11x11', `!build file storeys ${at.x} ${at.y} ${at.z}`, blocks, 3_600_000);
+    expect(end).toMatch(/^build /);
+  }, 3_700_000);
+
+  it.skipIf(!want('ring'))('ring: 6 x 6 x 18 of stone bricks with no way in, from the inventory', async () => {
+    const b = bot!;
+    await clearArea(b.truth, area, 24, 24);
+    const text = ringText(6, 18);
+    writeFileSync(join(builds, 'ring.json'), text);
+    const blocks = placeStructure(readLayers(text, 'ring'), at);
+    await give(b, new Map([['stone_bricks', blocks.length], [SCAFFOLD, 128], ['iron_pickaxe', 1], ['water_bucket', 1]]));
+    await teleport(b, centre({ x: at.x - 3, y: F, z: at.z - 3 }));
+    const end = await run(b, 'ring 6x6x18', `!build file ring ${at.x} ${at.y} ${at.z}`, blocks, 3_600_000);
     expect(end).toMatch(/^build /);
   }, 3_700_000);
 

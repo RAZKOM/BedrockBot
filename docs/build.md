@@ -4039,12 +4039,82 @@ burst from a stand beside it, three tries with the body in the cell), not the wa
 
 - None of this has run on the Realm; the ladders come from the build's fetch (crafted from planks like any derived
   block) and a way is not made when none can be had.
-- A burst's cell the body stands in is tried three times from the same stand and skipped `in_body` (seen once on
-  bds-build); another stand is not looked for.
 - A storey whose floor has no plain full block beside a wall that runs down to a reached stand (a glass floor, a room
   hung under a roof) gets no way; its cells are skipped as before.
-- A ring with no way in still takes a column a side at least: one rising column outside reaches one side; a column
-  inside or a walk on the ring's top is not planned.
+- (Closed by Track B40, below: a burst's cell the body stands in skipped `in_body`; a ring with no way in taking a
+  column a side.)
+
+## A doorway of its own, a step aside, steps out of a pit (Track B40, decision [0171](decisions/0171-the-build-is-the-ground.md) addendum 2)
+
+- **A ring no walk gets into rises on a column inside** (plan.ts `doorways`). A ring (walls and no way in: the Realm's
+  test ring 6 x 6 x 18) was built from columns outside, at least one a side: a column outside reaches the walls of one
+  side. With `buildRise` on, the planner looks at the build as it will be (every cell still to place a full block): the
+  stands no walk from the area's edge gets to are an inside. Over an inside the build rises 4 or more above, it leaves a
+  doorway: a cell of the wall at the inside's floor (a plain block, no sand or gravel, with a stand inside and one
+  outside beside it in a line) and the cell over it, if that is the build's too. The doorway waits until the plan's
+  end, and no scaffold block or column goes into it. The bot walks in and rises on one column inside, the column
+  growing to the next layer's cells first when its top reaches nothing more (`riseFirst`); the column is dug, the bot
+  walks out, and the doorway is placed last from stands outside, the lower cell first (a cell no stand outside reaches
+  is skipped: `its doorway left open`). A doorway whose wall is built over it already is taken first (a plan made
+  again keeps its opening), else the one nearest the start; at most 4 a plan. A column inside was chosen over a walk on
+  the ring's top: the top of a wall is 1 wide with a drop of its height on both sides (decision 0169 keeps such walks
+  off unless `buildWalkways` says so). Without the rise nothing changes.
+- **A cell the body reaches into is placed after a step aside** (runner.ts `bodyAside`). A walk ends up to 0.3 off its
+  cell's middle, and the body then reaches into the cell beside its stand: B39's e2e skipped a ground-floor cell
+  `in_body` after three clicks from the same stand. Before a click the runner checks the body's box against the cell
+  (place.ts `cellInBody`); when it is in, the bot centres on its stand (the navigator's `centre`), else walks to another
+  stand for the cell; a burst leaves such a cell to the single click.
+- **A pit no walk leaves is climbed out of by steps cut up its side** (sim.ts `pitWayOut`). DG3's bridge on the test
+  server built its pillars from the floor of a dry gap 3 deep, and the bot stood there for good (`I seem to be stuck`):
+  a walk climbs 1, and the dig-out (Track B10) digs only out of a pocket smaller than the build's footprint. Now, when no
+  walk gets from the feet to the stands the runner needs and the feet lie in a pocket of at most 4 096 cells lower than
+  those stands, it digs a stair up the pit's side, at most 16 cells (a side 6 high takes 12), that the goto's own strict
+  walk climbs, and walks again. On the first failed walk the stair digs no block of the build's; after a second, as any
+  dig-out does (the build's blocks dug are placed again later). The way-out search now counts the cells its own way dug
+  (a stair that turned back stood on its own dug head room). The bridge planner builds pillars again in a pit whose
+  sides are 6 high or less (`PIT_RISE`); deeper pits keep them out as before.
+
+### Measured (Track B40, offline)
+
+As in "Measured (Track B39, offline)" (bot/test/unit/skills/build-b40.test.ts, `B40_MEASURE=1`), `buildColumnMax` 6.
+
+| build | before (B39) | after |
+| --- | --- | --- |
+| ring 6 x 6 x 18, no way in, `buildRise` 64 | 9 columns of 85 blocks, highest 14; 29 walks of 163 blocks; about 4 min | 1 column of 15 blocks inside; 10 walks of 36 blocks; about 2 min; the doorway placed last |
+| the same with a roof | 9 columns of 85 blocks | 2 columns of 26 blocks |
+| ring 10 x 10 x 18, `buildRise` 64 | 17 columns of 164 blocks; about 8 min | 4 columns of 58 blocks; about 4 min |
+| ring 6 x 6 x 18, no rise | 77 columns of 660 blocks | the same |
+| B35's room 6 x 6 x 50 (a doorway of its own), `buildRise` 64 | 1 column of 47 blocks | the same |
+| B33's castle, `buildRise` 0 | 421 columns of 2 963 blocks; about 113 min | the same |
+| the same, `buildRise` 16 | 82 columns of 607 blocks; 417 walks of 3 843 blocks; 18 unreachable walks; about 41 min | 34 columns of 324 blocks; 365 walks of 2 857 blocks; 13 unreachable walks; about 32 min |
+| the same, `buildRise` 64 | 82 columns of 607 blocks | 33 columns of 313 blocks, highest 17; about 32 min |
+
+Every cell placed, none skipped, no scaffold left, every cell as planned at the end in each. The castle's keep and
+towers are rings in this sense: their insides get doorways and columns of their own (keep 28 columns of 286 blocks to
+7 of 109 at a rise of 64).
+
+### Measured (Track B40, bds-build)
+
+The ring 6 x 6 x 18 of stone bricks (`build-tall`, `BUILD_TALL_ONLY=ring`, `buildRise` 64) from the inventory with 128
+dirt and an iron pickaxe, the same file on the code before and after:
+
+| | before (B39) | after |
+| --- | --- | --- |
+| time from the command | 200 s (pillar 131 s, walk 47 s) | 52 s (pillar 23 s, walk 13 s) |
+| columns, scaffold blocks | 9 columns, 85 blocks placed and dug | 1 column inside, 15 blocks placed and dug |
+| walks | 33 | 18 |
+| placed, cells that differ, scaffold left | 360 of 360, 0, 0 | 360 of 360, 0, 0 |
+
+0 falls, 0 health lost in both.
+
+### Still missing (Track B40)
+
+- None of this has run on the Realm, and the rise it needs is off by default.
+- A ring whose wall has no plain block with a stand on both sides at the inside's floor (a ring of glass, a ring on a
+  slope) gets no doorway; it is built from columns outside as before.
+- A walk on a ring's own top is still not planned (decision 0169: a 1-wide top beside a deep drop).
+- A pit deeper than 6, or one whose sides the bot may not dig (a player's blocks, sand over it), is not climbed out of;
+  the bridge planner keeps pillars out of such pits.
 
 ## Instant builds
 

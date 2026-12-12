@@ -5,7 +5,7 @@ import type { RunnerDeps } from '../../../src/skills/build/runner.ts';
 import type { BlockLike } from '../../../src/skills/build/sim.ts';
 import { key, type Cell } from '../../../src/skills/build/types.ts';
 import { supportsOf } from '../../../src/skills/build/sim.ts';
-import { sneakClickable } from '../../../src/skills/place/place.ts';
+import { cellInBody, sneakClickable } from '../../../src/skills/place/place.ts';
 import { comesBack, fillsBySelf, isSource, SIDES4 } from '../../../src/skills/build/water.ts';
 
 export const FLOOR_Y = -61; // grass top at -61, feet at -60
@@ -80,6 +80,13 @@ export interface FakeBotOptions {
   pool?: readonly Cell[];
   /** the world's water: a trip fills every empty bucket (counted in `waterTrips`); without it there is none. */
   lake?: boolean;
+  /**
+   * Track B40: a walk ends this far off the goal cell's middle (x, z), and a click into a cell the body's box reaches
+   * into is refused `in_body` (the server's rule, place.ts cellInBody); `centre` moves the body to its cell's middle.
+   */
+  offCentre?: { x: number; z: number };
+  /** Track B40: a walk from the feet to the goal only where `walks` says (the navigator's limits); else `unreachable`. */
+  walks?: (from: Cell, to: Cell) => boolean;
 }
 
 /** A bot over a FlatWorld for BuildRunner (RunnerDeps). */
@@ -104,6 +111,8 @@ export class FakeBot {
   burst = 0;
   /** each placeMany call's cell count. */
   readonly bursts: number[] = [];
+  /** Track B40: centre calls (offCentre). */
+  centred = 0;
 
   constructor(world: FlatWorld, inv: FakeInventory, feet: Vec3, o: FakeBotOptions = {}) {
     this.world = world;
@@ -160,9 +169,11 @@ export class FakeBot {
         this.gotos++;
         this.onStep?.();
         const goals = g.type === 'any' ? g.goals : [g];
-        const first = goals.find((x) => x.type === 'block' && !this.o.unreachable?.has(key(x.p)));
+        const from = this.cell();
+        const first = goals.find((x) => x.type === 'block' && !this.o.unreachable?.has(key(x.p)) && (!this.o.walks || this.o.walks(from, x.p)));
         if (first?.type !== 'block') return Promise.resolve({ ok: false, reason: 'unreachable' });
-        this.feet = { x: first.p.x + 0.5, y: first.p.y, z: first.p.z + 0.5 };
+        const off = this.o.offCentre ?? { x: 0, z: 0 };
+        this.feet = { x: first.p.x + 0.5 + off.x, y: first.p.y, z: first.p.z + 0.5 + off.z };
         this.log.push(`goto ${key(first.p)}`);
         return Promise.resolve({ ok: true });
       },
@@ -212,6 +223,7 @@ export class FakeBot {
         if (this.world.blockAt(p)!.boxes.length > 0) return Promise.resolve({ ok: false, reason: 'occupied' });
         if (!pillar && supportsOf(this.world, p).length === 0) return Promise.resolve({ ok: false, reason: 'no_face' });
         if (!pillar && p.x === c.x && p.z === c.z && p.y === c.y + 1) return Promise.resolve({ ok: false, reason: 'in_body' });
+        if (!pillar && this.o.offCentre && cellInBody(p, this.feet)) return Promise.resolve({ ok: false, reason: 'in_body' });
         this.world.set(p, item);
         this.inv.add(item, -1);
         if (pillar) {
@@ -256,7 +268,7 @@ export class FakeBot {
           this.places++;
           if (this.inv.count(o.item) <= 0) failed.push({ pos: p, reason: 'no_item' });
           else if (this.world.blockAt(p)!.boxes.length > 0) failed.push({ pos: p, reason: 'occupied' });
-          else if (p.x === c.x && p.z === c.z && (p.y === c.y || p.y === c.y + 1)) failed.push({ pos: p, reason: 'in_body' });
+          else if ((p.x === c.x && p.z === c.z && (p.y === c.y || p.y === c.y + 1)) || (this.o.offCentre && cellInBody(p, this.feet))) failed.push({ pos: p, reason: 'in_body' });
           else if (supportsOf(this.world, p).length === 0) failed.push({ pos: p, reason: 'no_face' });
           else {
             this.world.set(p, o.item);
@@ -291,6 +303,15 @@ export class FakeBot {
               this.inv.add('water_bucket', n);
               this.log.push(`water trip (${n})`);
               return Promise.resolve(n > 0 ? (true as const) : 'no empty bucket');
+            },
+          }
+        : {}),
+      ...(this.o.offCentre
+        ? {
+            centre: (cell: Cell) => {
+              this.centred++;
+              this.feet = { x: cell.x + 0.5, y: this.feet.y, z: cell.z + 0.5 };
+              return Promise.resolve(true);
             },
           }
         : {}),
