@@ -52,8 +52,8 @@ back. It is off by default.
 | Command | What it does |
 |---|---|
 | `!mend nether [<piece>] [minutes]` | go now: from the overworld through the `portal` waypoint, mine the quartz round the portal in the Nether for up to `minutes` (3 by default, at most 10), come back through the same portal and walk home. `<piece>` picks the Mending piece (`elytra`); without it the most worn one |
-| `!mend` | with `mendNether` on, the trip is one of its sources: it is taken only when it is the fastest (the walk to the portal and back counted). The mending by itself (`autoMend`) takes it the same way |
-| `!mend stop` | the stay ends and the bot comes back through the portal |
+| `!mend` | with `mendNether` on, the trip is one of its sources: it is taken only when it is the fastest (the walk to the portal and back counted). The mending by itself (`autoMend`) takes it the same way. A `!mend` typed while a trip runs waits for that trip and counts what it mended |
+| `!mend stop` | the stay ends and the bot comes back through the portal; with `autoMend` on, the mending by itself then waits 10 minutes (a typed `!mend` starts it again) |
 | `!stop` | the trip ends where the bot is; in the Nether say `!overworld` to bring it back |
 
 The rules of a trip:
@@ -64,7 +64,8 @@ The rules of a trip:
 - **The elytra stays at home** unless it is the piece being mended: a death in the Nether loses what the bot carries.
   It is put into a chest at home first and the very same elytra (its wear and enchantments) is taken back after, every
   one it left; with no chest at home in reach the trip is refused. The bot walks to the portal and never flies on a
-  trip.
+  trip. However the trip ends it takes the elytra back: when it cannot at once (the trip was stopped, it ended in the
+  Nether, the bot restarted) it takes it out of the chests the next time it is home with nothing else to do.
 - **One golden piece is never thrown away**: while the bot wears no golden armour piece and carries no other,
   `!unload` and the junk rule keep the one it carries for the next trip, whatever the chests at home hold.
 - **It goes back at once** when it arrives burning, among fires, or at a portal with no place to stand in front of it.
@@ -142,6 +143,7 @@ overworld spawn; this shows as a death with an unknown cause. For a short time i
 | `mend nether: no pickaxe with Mending carried or worn` | the piece named has no Mending, or is not carried: `!mend status` lists the Mending pieces |
 | `mend nether: ...; ended: no quartz found within 24 blocks of the portal (3 of 12 chunks round it never loaded)` | the server did not send the ground round the portal in 20 s: try again later |
 | `mend nether: ...; ended: a dig opened onto lava at x y z and it could not be closed` | the bot had no block to close it with: give it cobblestone or netherrack before the next trip |
+| `mend nether: ...; the elytra stays in the chests at home (taken back when I am home)` | the trip ended before it could take the elytra back: the bot takes it the next time it is home with nothing else to do; `!elytra` takes it at once |
 | `mend nether: ...; I am in the Nether at ... (!overworld takes me back)` | the trip ended in the Nether (`!stop`, or no way back): `!overworld` |
 | `mend nether: ...; I am in the portal at ... in the Nether with nothing to stand on in front of it: put a block in front of it, then say !overworld` | the bot has to step out of a portal and in again to travel, and nothing in front of this one holds it (it had no block of its own to put there, or none would hold): put a block on the floor in front of the portal, then `!overworld` |
 

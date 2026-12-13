@@ -643,6 +643,22 @@ A furnace window gone under a smelt (a lost connection takes the world's windows
 before, the cooker read that as an empty input and ended `done`: on a Realm 29 ingots waited and 59 raw copper went
 in, 83 ingots came out and nothing said the other 5.
 
+A typed job takes no source its own offers mark `not worth the time` (Track RF19, `slowOffers`: under `XP_WORTH_PPM`, 1
+point a minute, as `chooseOffer` prices an idle need; a smelt of cobblestone at 0.6) unless nothing else is left and the
+player named the piece (`!mend pickaxe`); then the choice line says `not worth the time (0.6 points a minute), the last
+source left for the piece named`. Unnamed, the job ends with what it passed over: `stopped: no source of experience:
+...; passed over as not worth the time: smelting 64 cobblestone from the chests at home (0.6 points a minute) (!mend
+<piece> takes it when nothing else is left)`. On a Realm a typed `!mend` smelted 58 cobblestone for 0.6 points a minute
+while its own offers said so. The chore and the trips choose by the planner, unchanged.
+
+A typed job started while a trip to the Nether runs (the chore's, or `!mend nether`'s) adopts it (Track RF19,
+`MendJobDeps.netherRunning`, the step's `adopt`): its first step is that trip, waited for and counted with the trip's own
+count, and it takes the body and the Mending hand for nothing else until the trip is over (`mend: the trip to the Nether
+under way is part of this job`). Before, the job said `a trip to the Nether runs already`, counted it +0, and its next
+step's walk to the chests cut the trip's walk to the portal: on a Realm the trip ended `could not reach the portal:
+interrupted` with the elytra parked, and the job smelted copper at 3.9 points a minute. `!mend stop` and the job's bound
+ask the adopted trip back as they do one the job started.
+
 The piece comes into the hotbar once for the whole job (a move or swap per ore takes longer than the orbs). A step that
 gave nothing is not chosen again. The steps are the bot's own commands; `!mend stop`, `!stop` and every command that
 moves the bot end the job. The mine source walks and digs away from where the bot stands, so it keeps the strict rule:
@@ -809,7 +825,11 @@ the next look would start. Since Track XP1 any process at work keeps the body fr
 walk home not yet ended does too (on the Realm the chore took the guard's walk home after a fight 0.24 s into it, the
 walk ranked under the chores): the chore asks again when it is over, no timer. The
 smelt runs inside the chore's own process (`SmeltControl.inline`): a user process of its own would pre-empt the chore
-that started it. A typed command pre-empts the chore and ends its pass; `!mend` ends it too.
+that started it. A typed command pre-empts the chore and ends its pass; `!mend` ends it too. `!mend stop` ends the
+pass under way and holds the chore off for 10 minutes (Track RF19, `MEND_STOP_HOLD_MS`, `MendChore.holdOff`), or until
+the next typed `!mend` or `!mend nether` (`unhold`); the reply says so in its one line (`mend: stopping; autoMend waits
+10 min (!mend starts it again)`) and `!mend status` shows `(held by !mend stop for 7 more minutes)`. On a Realm the chore
+started a trip to the Nether again 8 s after a `!mend stop`.
 
 **Which hostiles keep it off** (Track RF12, tasks/mend-threat.ts `choreThreat`). The hold rule's tests over the chore's
 minutes: a hostile within 16 counts when it hit the bot in the last 10 s, is in strike reach, is a lit creeper within 8,

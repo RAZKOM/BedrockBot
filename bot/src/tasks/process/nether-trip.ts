@@ -14,6 +14,9 @@
 //            aim or its fireball (point 1) or the bounds (point 6); fire resistance is drunk at the first burn (point 1)
 //   back     the portal trip back; when its walk finds no way, back along the trail of where the bot stood (point 5)
 //   gear     the piece the gold replaced goes back on; home on foot; the elytra left at home taken again
+// Track RF19: what the stow parks is on a note (tasks/process/nether-owed.ts) from the moment it leaves the inventory; every
+// end in the overworld with the body still the job's (a refusal after the stow, a trip that never left) takes it back
+// first, and what a stop, a death, an end in the Nether or a restart leaves at home the return chore takes back.
 // Survival pre-empts the job as it pre-empts a walk (the fire escape, a flight, a fight) and the job goes on where it was;
 // a death or `!stop` ends it. The trip is one process from the first step to the last, so the dimension change does not
 // stop it (chat/commands-portal.ts) and no chore takes the body between its steps.
@@ -41,6 +44,7 @@ import { arrivalCheck, ARRIVAL_FIRE_R, dropAllowance, entryCells, frontFloors, g
 import type { ProcessMover } from './goto.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { feetIn, PortalProcess, type PortalDeps, type PortalOutcome } from './portal.ts';
+import { carriedOwed, owedWords, type OwedLedger } from './nether-owed.ts';
 
 /** Point 4's refusal: no golden piece carried, worn or (Track RF17) in the chests at home in reach. */
 const NO_GOLD = 'no golden armour piece to wear (piglins turn on a player who wears none): bring a golden helmet';
@@ -174,6 +178,12 @@ export interface NetherTripDeps {
   /** RC16 fault 2: take these very items (their name, wear, enchantments) back out of the chests at home; how many came. */
   fetch?(items: readonly StackId[]): Promise<number | boolean>;
   /**
+   * Track RF19: the note of the items owed back (tasks/process/nether-owed.ts): what the stow parked is added at once, what
+   * the trip takes back is settled; what it could not take back stays on it for the return chore (RC19: a stopped trip
+   * left the real elytra in a home chest for 46 minutes).
+   */
+  owed?: Pick<OwedLedger, 'add' | 'settle'> | undefined;
+  /**
    * Track RF17 (F1): what the chests at home in reach hold of the golden armour pieces (name -> count; undefined or empty:
    * none, or no home in reach), and take one of `name` out of them (true: it is carried now).
    */
@@ -235,6 +245,8 @@ export interface NetherTripReport {
   refused?: boolean;
   /** It ended in the Nether. */
   inNether?: boolean;
+  /** Track RF19: the items parked at home not taken back at the trip's end (the return chore takes them back). */
+  owed?: number;
 }
 
 const fmt = (p: Vec3): string => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
@@ -267,6 +279,14 @@ export function usesWords(gained: ReadonlyMap<string, number>, piece?: string): 
   if (got.length === 1) return `${got[0]![0]} +${plural(got[0]![1], 'use')}`;
   return `+${plural(all, 'use')} (${got.map(([k, n]) => `${k} +${n}`).join(', ')})`;
 }
+/** Track RF19: the items of `ids` not carried or worn in `have` (each carried slot answers one of them). */
+export function notCarried(ids: readonly StackId[], have: readonly (ItemStack | null)[]): StackId[] {
+  const still = carriedOwed(ids, have);
+  const out = [...ids];
+  for (const c of still) out.splice(out.indexOf(c), 1);
+  return out;
+}
+
 const LAVA = new Set(['lava', 'flowing_lava']);
 /** A fortress's and a bastion's own blocks: no ore within STRUCTURE_KEEP of one is mined (not in scope: their mobs). */
 export const STRUCTURE_BLOCKS: ReadonlySet<string> = new Set(['nether_brick', 'nether_brick_fence', 'nether_brick_stairs', 'polished_blackstone_bricks', 'cracked_polished_blackstone_bricks', 'gilded_blackstone', 'chiseled_polished_blackstone', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_slab', 'polished_blackstone_brick_wall']);
@@ -295,7 +315,7 @@ export class NetherTripProcess extends BaseProcess {
   private xp0: number | undefined;
   private gold: Extract<GoldPlan, { from: number }> | undefined;
   private parked = false;
-  /** RC16 fault 2: the very items parked at home (fetched back after). */
+  /** RC16 fault 2: the very items parked at home (fetched back after); Track RF19: those not taken back yet. */
   private parkedIds: StackId[] = [];
   /** RC16 fault 1: the search over loaded ground found no quartz left. */
   private minedOut = false;
@@ -386,7 +406,18 @@ export class NetherTripProcess extends BaseProcess {
     const nether = this.d.world.self.dimension !== OVERWORLD;
     const where = nether ? `; I am in the Nether at ${this.here()} (!overworld takes me back)` : '';
     if (!nether && this.gold) void this.gearBack();
-    this.resolve(this.report(false, reason === 'death' ? 'a death' : `stopped (${reason})`, where));
+    // (Track RF19: the elytra parked stays on the note: the return chore takes it back when the bot is at home)
+    this.resolve(this.report(false, reason === 'death' ? 'a death' : `stopped (${reason})`, `${where}${this.owedLine()}`));
+  }
+
+  /** Track RF19: `; the elytra stays in the chests at home (taken back when I am home)`, or nothing. */
+  private owedLine(): string {
+    return this.parkedIds.length ? `; ${owedWords(this.parkedIds)} stays in the chests at home (taken back when I am home)` : '';
+  }
+
+  /** Track RF19: the inventory and the armour worn. */
+  private have(): (ItemStack | null)[] {
+    return [...this.d.slots(), ...this.d.worn()];
   }
 
   private here(): string {
@@ -413,15 +444,22 @@ export class NetherTripProcess extends BaseProcess {
           if (stray.length > 0 && this.d.park) {
             this.line = 'leaving the elytra in a chest at home';
             // (RC16 fault 2: the very items, to fetch these back and no other of their kind)
-            this.parkedIds = stray.flatMap((i) => {
+            const ids = stray.flatMap((i) => {
               const s = this.d.slots()[i];
               return s ? [stackId(s)] : [];
             });
             const moved = await this.d.park(stray);
+            // Track RF19: what left the inventory is owed back at once, whatever happens next (a pause or a stop here
+            // too: the stow is not done again for an elytra no longer carried)
+            const gone = notCarried(ids, this.have());
+            if (gone.length > 0) {
+              this.parkedIds.push(...gone);
+              this.parked = true;
+              this.d.owed?.add(gone);
+              this.countAway(gone, -1); // (RC16 fault 5: no loss of the trip's)
+            }
             if (t !== this.token) return;
-            if (moved < stray.length) return void (await this.end(false, 'the elytra would come along (a death in the Nether loses it): it could not be left in a chest at home', { refused: true }));
-            this.parked = true;
-            this.countAway(this.parkedIds, -1); // (RC16 fault 5: no loss of the trip's)
+            if (moved < stray.length) return void (await this.endBack(t, false, 'the elytra would come along (a death in the Nether loses it): it could not be left in a chest at home', { refused: true }));
             this.log.info(`nether trip: the elytra left at home (it is not the piece mended: ${this.piece ?? '?'})`);
           }
           this.phase = 'gold';
@@ -438,12 +476,12 @@ export class NetherTripProcess extends BaseProcess {
             this.log.info(`nether trip: ${got ? `the ${fetch} taken out of the chests at home` : `the chests at home gave no ${fetch}`}`);
             plan = goldPlan(this.d.slots(), this.d.worn());
           }
-          if (!plan) return void (await this.end(false, NO_GOLD, { refused: true }));
+          if (!plan) return void (await this.endBack(t, false, NO_GOLD, { refused: true }));
           if ('from' in plan) {
             this.line = `putting on the ${plan.item}`;
             const ok = await this.d.wear(plan.from, true);
             if (t !== this.token) return;
-            if (!ok) return void (await this.end(false, `the ${plan.item} could not be put on`, { refused: true }));
+            if (!ok) return void (await this.endBack(t, false, `the ${plan.item} could not be put on`, { refused: true }));
             this.gold = plan;
             this.log.info(`nether trip: wearing the ${plan.item} for the stay${plan.replaces ? ` (the ${plan.replaces} carried)` : ''}`);
           }
@@ -548,7 +586,9 @@ export class NetherTripProcess extends BaseProcess {
             await this.gearBack();
             if (t !== this.token) return;
           }
-          if (this.backHow === 'never left') return void (await this.end(false, this.stayWhy ?? 'the portal failed', { refused: true }));
+          // (Track RF19: a trip that never left takes the elytra back before it ends: RC19's `could not reach the portal:
+          // interrupted` ended here with the elytra in the chest)
+          if (this.backHow === 'never left') return void (await this.endBack(t, false, this.stayWhy ?? 'the portal failed', { refused: true }));
           this.phase = 'home';
           break;
         }
@@ -564,15 +604,7 @@ export class NetherTripProcess extends BaseProcess {
           break;
         }
         case 'fetch': {
-          if (this.parked && this.d.fetch && this.parkedIds.length > 0) {
-            this.line = 'taking the elytra back';
-            const got = await this.d.fetch(this.parkedIds);
-            if (t !== this.token) return;
-            const n = typeof got === 'number' ? got : got ? this.parkedIds.length : 0;
-            const all = this.parkedIds.length;
-            this.countAway(this.parkedIds.slice(0, n), 1); // (the items back: their uses count as before the trip)
-            this.log.info(`nether trip: ${n >= all ? `the ${all === 1 ? 'elytra' : `${all} elytra`} taken back out of the chests at home` : `${n} of ${plural(all, 'elytra', 'elytra')} taken back (the rest is in the chests at home)`}`);
-          }
+          if (!(await this.takeBack(t))) return;
           this.phase = 'done';
           break;
         }
@@ -1102,6 +1134,31 @@ export class NetherTripProcess extends BaseProcess {
   }
 
   /**
+   * Track RF19: the items parked taken back out of the chests at home (in the overworld, with a fetch), the note settled
+   * by the very items carried again; what did not come stays on it (the return chore takes it back). False when the
+   * job lost the body meanwhile (a pause: the step runs again on the resume, for what is still owed).
+   */
+  private async takeBack(t: number): Promise<boolean> {
+    if (!this.parked || !this.d.fetch || this.parkedIds.length === 0 || this.d.world.self.dimension !== OVERWORLD) return true;
+    this.line = 'taking the elytra back';
+    const ids = [...this.parkedIds];
+    const got = await this.d.fetch(ids);
+    const n = Math.min(ids.length, typeof got === 'number' ? got : got ? ids.length : 0);
+    this.countAway(ids.slice(0, n), 1); // (the items back: their uses count as before the trip)
+    this.parkedIds = ids.slice(n);
+    this.d.owed?.settle(carriedOwed(ids, this.have()));
+    const all = ids.length;
+    this.log.info(`nether trip: ${n >= all ? `the ${all === 1 ? 'elytra' : `${all} elytra`} taken back out of the chests at home` : `${n} of ${plural(all, 'elytra', 'elytra')} taken back (the rest is in the chests at home: taken back when I am home)`}`);
+    return t === this.token;
+  }
+
+  /** Track RF19: an end with the body in the overworld and still the job's: the items parked taken back first. */
+  private async endBack(t: number, ok: boolean, why: string, o: { refused?: boolean } = {}): Promise<void> {
+    if (!(await this.takeBack(t))) return;
+    await this.end(ok, why, o);
+  }
+
+  /**
    * End the trip as soon as it can (the mend job's bound, `!mend stop`): before the crossing it ends there; in the Nether
    * the stay ends and the bot comes back through the portal.
    */
@@ -1304,6 +1361,7 @@ export class NetherTripProcess extends BaseProcess {
       stayMs: this.stayMs,
       ...(this.backHow ? { back: this.backHow } : {}),
       ...(this.arrivalWhy ? { arrival: this.arrivalWhy } : {}),
+      ...(this.parkedIds.length ? { owed: this.parkedIds.length } : {}),
     };
   }
 
@@ -1318,10 +1376,10 @@ export class NetherTripProcess extends BaseProcess {
     }
     // (a portal with nothing to stand on in front: the server sends the body on only after it stepped off and in again)
     const where = o.stuck ? `; I am in the portal at ${this.here()} in the Nether with nothing to stand on in front of it: put a block in front of it, then say !overworld` : `; I am in the Nether at ${this.here()} (!overworld takes me back)`;
-    const r = this.report(ok, why, o.inNether ? where : '');
+    const r = this.report(ok, why, `${o.inNether ? where : ''}${this.owedLine()}`);
     if (o.refused) {
       r.refused = true;
-      r.line = `mend nether: ${why}`;
+      r.line = `mend nether: ${why}${this.owedLine()}`;
     }
     if (o.inNether) r.inNether = true;
     this.d.portal.loop.release();

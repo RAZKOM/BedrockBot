@@ -749,6 +749,8 @@ export interface NetherStep {
   /** The stay's bound (minutes). */
   minutes: number;
   xp: number;
+  /** Track RF19: the trip under way (the chore's) adopted by a typed `!mend`: waited for and counted, none started. */
+  adopt?: true;
 }
 
 /** Points a minute of a stay that reach the piece (`price`: a portal's, portalPrice; default XP_NETHER's). */

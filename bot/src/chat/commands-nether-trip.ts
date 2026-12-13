@@ -3,7 +3,8 @@
 // chat/commands-mend.ts (the Mending hand and the pieces are its); `!mend nether` and the mend job's `nether` step start it.
 // With `mendNether` off (the default) the trip is no source and `!mend nether` says how to turn it on. While a trip runs
 // in the Nether the fire escape drinks a carried fire resistance potion first, the planner prices the air over a lava
-// sea beside an edge as lava and takes no drop it cannot climb back (point 7).
+// sea beside an edge as lava and takes no drop it cannot climb back (point 7). Track RF19: what a trip leaves in the chests
+// at home is on a note kept beside the queue's file, and the return chore (tasks/process/nether-owed.ts) takes it back.
 import type { Vec3 } from '../connection/types.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { waypointStoreOf } from './commands-nav.ts';
@@ -20,6 +21,8 @@ import { addTrip, GOLDEN_ARMOUR, goldFetch, goldPlan, lavaEdges, sameStack, sour
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { NetherTripProcess, type NetherTripDeps, type NetherTripOptions, type NetherTripReport } from '../tasks/process/nether-trip.ts';
+import { loadOwedFile, OwedLedger, ParkedReturn, saveOwedFile } from '../tasks/process/nether-owed.ts'; // Track RF19
+import type { StackId } from '../tasks/nether-trip.ts';
 import type { PortalDeps } from '../tasks/process/portal.ts';
 import { dimWaypointName, NETHER, OVERWORLD } from '../world/dimension.ts';
 
@@ -32,6 +35,19 @@ export interface NetherTripControl {
   source(): NetherSource | undefined;
   /** The trip running, if any. */
   current(): NetherTripProcess | undefined;
+  /** Track RF19: the items trips left in the chests at home, owed back, and the chore that takes them back. */
+  owed: OwedLedger;
+  returner: ParkedReturn;
+}
+
+/** Track RF19: what the wiring of the trip takes besides the commands' deps. */
+export interface NetherTripWiring {
+  /** The note's file (`<server>.parked.json` beside the queue's); undefined: memory only. */
+  file?: string | undefined;
+  /** Nothing else holds the body (a fight, a respawn, a test save, a `!mend` job). */
+  idle?: () => boolean;
+  /** A hostile near that keeps a chore off, or undefined. */
+  threat?: () => string | undefined;
 }
 
 /** The lava edges are worked out again at most this often (ms) while the lava cells stay the same. */
@@ -39,7 +55,7 @@ const EDGES_MS = 2000;
 /** ... over this band of heights round the body. */
 const EDGES_BAND = 12;
 
-export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pieces: () => MendPiece[]): NetherTripControl | undefined {
+export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pieces: () => MendPiece[], wiring: NetherTripWiring = {}): NetherTripControl | undefined {
   const { world, mobility, processes, pve, skills } = d;
   if (!world || !mobility || !processes || !pve || !skills) return undefined;
   const task = d.task;
@@ -98,6 +114,52 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
     return out;
   };
 
+  /**
+   * RC16 fault 2: the very items parked (their wear and enchantments), every one of them, out of the chests at home in
+   * reach; how many came.
+   */
+  const fetchIds = async (items: readonly StackId[], cancelled: () => boolean): Promise<number> => {
+    const s = supplyOf(task);
+    if (!s || items.length === 0 || !homeIn()) return 0;
+    const names = [...new Set(items.map((i) => i.name))];
+    let got = 0;
+    for (const name of names) {
+      const ids = items.filter((i) => i.name === name);
+      const before = s.loose(name);
+      const r = await s.ensure(name, before + ids.length, { home: true, boxes: false, cancelled, pick: { accept: (st) => ids.some((id) => sameStack(st, id)) } });
+      got += Math.max(0, Math.min(ids.length, r.loose - before));
+    }
+    return got;
+  };
+  // Track RF19: the note of what trips left at home (kept across a restart) and the chore that takes it back
+  const file = wiring.file;
+  const save = (items: Parameters<typeof saveOwedFile>[1]): void => {
+    try {
+      if (file) saveOwedFile(file, items);
+    } catch (e) {
+      d.log.warn(`nether trip: the note of what trips left at home could not be written (${e instanceof Error ? e.message : String(e)}): kept in memory`);
+    }
+  };
+  const owed = new OwedLedger({ items: loadOwedFile(file, (m) => d.log.warn(m)), ...(file ? { save } : {}) });
+  if (owed.items.length) d.log.info(`nether trip: ${owed.items.length} item${owed.items.length === 1 ? '' : 's'} a trip left at home owed back (the return chore takes them when I am home)`);
+  const returner = processes.add(
+    new ParkedReturn({
+      ledger: owed,
+      processes,
+      overworld: () => world.self.dimension === OVERWORLD,
+      homeIn,
+      idle: () => !(current && !current.done) && (wiring.idle?.() ?? true),
+      ...(wiring.threat ? { threat: wiring.threat } : {}),
+      have: () => [...inv.slots, ...(survivalKitOf(task)?.armour.worn() ?? [])],
+      fetch: fetchIds,
+      cancel: () => {
+        if (pve.mover.nav.busy) pve.mover.cancel();
+        skills.cancel();
+      },
+      log: d.log,
+    }),
+  );
+
   const make = (o: NetherTripOptions): NetherTripProcess => {
     const kit = survivalKitOf(task);
     const p: NetherTripProcess = new NetherTripProcess(
@@ -145,19 +207,8 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
           };
         })(),
         // RC16 fault 2: the very items parked (their wear and enchantments), every one of them
-        fetch: async (items) => {
-          const s = supplyOf(task);
-          if (!s || items.length === 0 || !(homeControlOf(task)?.logistics.inReach().inReach ?? false)) return 0;
-          const names = [...new Set(items.map((i) => i.name))];
-          let got = 0;
-          for (const name of names) {
-            const ids = items.filter((i) => i.name === name);
-            const before = s.loose(name);
-            const r = await s.ensure(name, before + ids.length, { home: true, boxes: false, cancelled: () => p.done, pick: { accept: (st) => ids.some((id) => sameStack(st, id)) } });
-            got += Math.max(0, Math.min(ids.length, r.loose - before));
-          }
-          return got;
-        },
+        fetch: (items) => fetchIds(items, () => p.done),
+        owed, // Track RF19
         // Track RF17 (F1): none carried: a golden piece out of the chests at home in reach
         goldHome,
         fetchGold: async (name) => {
@@ -233,5 +284,5 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
     return { portal: at, walk: Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z), ...(refused ? { refused } : {}), ...(past ? { history: past } : {}) };
   };
 
-  return { start, refusal, source, current: () => (current && !current.done ? current : undefined) };
+  return { start, refusal, source, current: () => (current && !current.done ? current : undefined), owed, returner };
 }

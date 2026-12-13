@@ -16,6 +16,7 @@ Decisions: [0041](../decisions/0041-dimensions-portals-nether-safety.md) (dimens
 | `bot/src/tasks/process/portal.ts` | `PortalProcess` (one trip), `FireProcess` (the fire / lava escape), `findPortal`, `portalBase`, `portalSides` |
 | `bot/src/tasks/nether-trip.ts` | the quartz trip's rules, pure: `ghastCheck`, `arrivalCheck`, `entryCells`, `goldPlan`, `Trail`, `stayCheck`, `strayElytra`, `lavaEdges`, `stayCosts`, `netherOffer`; Track NQ2: `netherDigRule` (`fallUnder`), `stepRule`, `lavaOpened`, `dropAllowance`, `groundMissing`, `sameStack`, `portalPrice`, `frontFloors` |
 | `bot/src/tasks/process/nether-trip.ts` | `NetherTripProcess`: the quartz trip as one job (Track NQ2: the dig to a buried ore, the safe dig, the climb back) |
+| `bot/src/tasks/process/nether-owed.ts` | Track RF19: `OwedLedger` (the items a trip parked at home and has not taken back, kept in `<server>.parked.json` beside the queue's file) and `ParkedReturn`, the chore that takes them back at home |
 | `bot/src/chat/commands-nether-trip.ts` | the trip wired to the bot (`wireNetherTrip`, called from chat/commands-mend.ts): its deps (the miner's tunnel view, a throwaway block placed, the very items parked fetched back), the source the mend planner prices (each portal's past trips), the fire escape's potion first, the lava edges and the planner's `maxDrop` while it runs in the Nether, a refusal asked before a trip starts |
 | `bot/src/chat/commands-portal.ts` | `!nether`, `!overworld`, `!portal` and every per-dimension rule of the afk task (one registration line in tasks/registry.ts) |
 | `bot/src/skills/survival/fire.ts` | `fireEscape`, `fireOuts`, `BurnWatch` (the `onfire` flag, hurts while burning) |
@@ -242,6 +243,21 @@ first step to the last:
    of two parked one came back. The uses of the Mending items parked leave the trip's count (`countAway`): the end
    line's uses are the named piece's own, never below 0 (before, every Mending piece was summed and an elytra parked
    made `netherite_pickaxe +-432 uses`).
+   Track RF19: what the park moved is on a note (tasks/process/nether-owed.ts `OwedLedger`) from the moment it left the
+   inventory, kept in a file beside the queue's (`<server>.parked.json`, written at each change). Every end in the
+   overworld with the body still the job's takes it back first (`takeBack`, `endBack`): a trip that never left (its
+   walk to the portal cut short), a refusal after the stow (no golden piece came out of the chests), a park that moved
+   only some. What a stop, a death, an end in the Nether or a restart leaves at home stays on the note, and the end
+   line says so (`; the elytra stays in the chests at home (taken back when I am home)`). The return chore
+   (`ParkedReturn`, auto at chore rank, no setting: the items are the bot's own kit) takes the very items back when the
+   bot is in the overworld with the chests at home in reach, no command, no other process at work, no `!mend` job and
+   no hostile that keeps a chore off; an owed item carried again (given by hand, `!elytra`) settles the note with no
+   walk; five takes in a row that bring nothing back (2 minutes apart) give the note up with a warning. On a Realm the
+   chore's trip parked the real elytra, a typed `!mend` cut its walk to the portal, the trip ended `failed` before its
+   fetch step, and the bot had no elytra for 46 minutes (`no elytra; spares: 2 at home`). The pause of a park is
+   covered too: the stow is not done again for an elytra no longer carried, so before, a pause there lost the items
+   from the fetch. No other job parks an elytra (the build's upkeep parks set-aside Mending pieces but never the
+   elytra, tasks/process/repair.ts).
    One golden armour piece is never junk while the bot has no other (skills/inventory/junk.ts `goldKept`: the one the
    trip would wear), and `!unload` keeps it carried while none is worn (skills/home/unloader.ts `gearKept`): `!unload`
    threw the trip's golden helmet away as spare against the netherite helmet worn, and the next trip was refused for
@@ -498,7 +514,9 @@ nether | the_end (or 0 | 1 | 2). The core commands keep working in the overworld
   `test/unit/nq2.test.ts` (Track NQ2: each dig rule, the step in, the lava opened and closed or not, the drop allowance
   and the climb by a pillar, the portal's price from its trips, a buried ore dug to on a fake Nether of netherrack with
   the portal's frame and floor kept, and the five faults of Realm check 16: a world round the portal that loads late,
-  the very elytra parked fetched back, the golden piece kept, `!mend nether pickaxe`, the uses of the piece alone);
+  the very elytra parked fetched back, the golden piece kept, `!mend nether pickaxe`, the uses of the piece alone),
+  `test/unit/rf19.test.ts` (Track RF19: the elytra taken back whichever way a trip ends, the note across a restart and
+  the return chore, a typed `!mend` that adopts the chore's trip, `!mend stop`'s hold, no source not worth the time);
   the fake worlds of both are in `test/unit/nether-fakes.ts`.
 - e2e on bds-nether (`BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e nether- --silent=false`, about 1.5 min):
   `nether-portal` (`!nether`, world model, cache, waypoints, `!top`, night, `!overworld`), `nether-lava` (lava lake,

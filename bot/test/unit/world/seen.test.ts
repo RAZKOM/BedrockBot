@@ -128,6 +128,7 @@ const NO_AREA: Record<string, string> = {
   'tasks/process/rockets.ts RocketsChore': 'the rockets and their makings carried, boxed and in the chest memory',
   'tasks/process/repair.ts RepairChore': 'the elytra worn, the membranes carried or remembered',
   'tasks/process/mend.ts MendChore': 'the Mending pieces carried; its sources are remembered (the furnace its smelt left, the chest memory)',
+  'tasks/process/nether-owed.ts ParkedReturn': 'the items a trip left at home on its note and what is carried (Track RF19); the take asks the chest memory',
   'tasks/process/farm-new.ts FarmChore': 'the field once it is loaded (an unloaded field gives no verdict and no back-off); its back-off follows a run there',
   'tasks/process/room.ts RoomChore': 'the inventory',
   'tasks/shell-refill.ts BlocksChore': 'its back-off follows a refill that dug where the bot stood',

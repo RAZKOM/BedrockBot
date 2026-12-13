@@ -569,3 +569,19 @@ of 88 ingots and said nothing of the rest.
 
 Measured: unit rf18.test.ts (F3, F4, F5 fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
 "`!mend`: the job and its sources".
+
+## Addendum (2026-12-13): a typed `!mend` and the chore's trip, `!mend stop`, sources not worth the time (Track RF19)
+
+Realm check 19: the chore started a trip to the Nether; a typed `!mend` 11 s later said `a trip to the Nether runs
+already`, counted it +0, and its smelt's walk cut the trip short with the elytra parked at home; 8 s after `!mend stop`
+the chore started a trip again; a typed `!mend` smelted cobblestone at 0.6 points a minute, which its own offers called
+not worth the time.
+
+1. **A typed job adopts the trip under way.** It waits for it as its first step, counts it, and takes the body for
+   nothing else meanwhile.
+2. **`!mend stop` holds the chore off** for 10 minutes or until the next typed `!mend`, and says so in its one line.
+3. **A typed job takes no source under the worth rate** (`XP_WORTH_PPM`) unless nothing else is left and the player
+   named the piece; it says which source it passed over, or why it took it.
+
+Measured: unit rf19.test.ts (F2, F3 fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
+"`!mend`: the job and its sources" and "The mend chore".

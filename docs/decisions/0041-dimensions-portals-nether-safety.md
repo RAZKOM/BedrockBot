@@ -308,3 +308,14 @@ then offers it at its trips' price; the refusal says what the last trip mined an
 
 Measured: unit rf18.test.ts (F1, fails on the base source). Details in [../dev/nether.md](../dev/nether.md) "Mined
 out only from the portal's area".
+
+## Addendum (2026-12-13): what a trip parks comes back (Track RF19)
+
+Realm check 19: a trip parked the real elytra, was cut short before its fetch step, and the bot had no elytra for 46
+minutes. Decided: what a trip parks is owed back from the moment it leaves the inventory, on a note kept in a file
+beside the queue's; every end in the overworld with the body still the trip's takes it back first, and what a stop, a
+death, an end in the Nether or a restart leaves at home a return chore (always on: the bot's own kit) takes back the next
+time the bot is home and idle. An owed item carried again settles the note; five takes that find nothing give it up.
+
+Measured: unit rf19.test.ts (F1, fails on the base source). Details in [../dev/nether.md](../dev/nether.md) "The quartz
+trip".

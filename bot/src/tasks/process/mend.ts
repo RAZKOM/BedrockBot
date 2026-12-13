@@ -321,10 +321,48 @@ export interface MendSourceState {
   output?: readonly { at: Vec3; points: number; readyS: number }[] | undefined;
   /** Track NQ1: the trip to the Nether for quartz (`mendNether` on, the overworld's portal known; never a trip's mend). */
   nether?: NetherSource | undefined;
+  /**
+   * Track RF19: a typed `!mend` (`named`: the player named the piece). Its order takes no source its own offers mark
+   * `not worth the time` (under XP_WORTH_PPM), unless nothing else is left and the piece was named (RC19: a typed `!mend`
+   * smelted 64 cobblestone at 0.6 points a minute).
+   */
+  typed?: { named: boolean } | undefined;
 }
 
-/** The step for the next points (see the file comment); `none` says what is missing. */
+/**
+ * Track RF19: the offers of a typed job that its own pricing marks `not worth the time` (tasks/xp-plan.ts chooseOffer, an
+ * idle need's XP_WORTH_PPM), by step key, with the offer's words (`smelting 64 cobblestone from the chests at home (0.6
+ * points a minute)`).
+ */
+export function slowOffers(s: MendSourceState): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const x of chooseOffer({ points: s.points, critical: false }, mendOffers(s), { trips: true }).ranked) {
+    if (x.step && x.no?.endsWith('not worth the time')) out.set(stepKey(x.step), `${x.what} (${ppmWords(x.rate)})`);
+  }
+  return out;
+}
+
+/**
+ * The step for the next points (see the file comment); `none` says what is missing. Track RF19: a typed job's step is one
+ * worth its time; a source that is not (slowOffers) only when nothing else is left and the player named the piece, and
+ * the `none` names those it passed over.
+ */
 export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none'; why: string } {
+  if (!s.typed) return orderedSource(s);
+  const slow = slowOffers(s);
+  if (slow.size === 0) return orderedSource(s);
+  const c = orderedSource(s, slow);
+  if (c.kind !== 'none') return c;
+  if (s.typed.named) {
+    const last = orderedSource(s);
+    if (last.kind !== 'none') return last;
+  }
+  return { kind: 'none', why: `${c.why}; passed over as not worth the time: ${[...slow.values()].join(', ')}${s.typed.named ? '' : ' (!mend <piece> takes it when nothing else is left)'}` };
+}
+
+/** chooseMendSource's order over what is at hand, the steps in `skip` (by key) left out. */
+function orderedSource(s: MendSourceState, skip: ReadonlyMap<string, string> = new Map()): MendStep | { kind: 'none'; why: string } {
+  if (skip.size > 0) s = { ...s, tried: new Set([...s.tried, ...skip.keys()]) };
   if (s.furnaces.length > 0) return { kind: 'collect', at: s.furnaces[0]! };
   // Track NQ1: the Nether trip only when the planner prices it the fastest of every source at hand
   if (s.nether && chooseOffer({ points: s.points, critical: false }, mendOffers(s), { trips: true }).best?.kind === 'nether') return netherOffer(s.nether, s.points).step!;
@@ -471,7 +509,9 @@ export function choiceLine(s: MendSourceState, step: MendStep, plan?: { trips: b
         ? mine && c.best === mine
           ? `the fastest offer, ${ppmWords(mine.rate)}`
           : "the planner's choice"
-        : `the first source at hand in the order of a typed !mend${mine ? `, ${ppmWords(mine.rate)}` : ''}`;
+        : mine?.no?.endsWith('not worth the time')
+          ? `not worth the time (${ppmWords(mine.rate)}), the last source left for the ${s.typed?.named ? 'piece named' : 'job'}`
+          : `the first source at hand in the order of a typed !mend${mine ? `, ${ppmWords(mine.rate)}` : ''}`;
   const rest = c.ranked.filter((x) => x !== mine).slice(0, CHOICE_OFFERS).map((x) => `${x.what} (${x.no ?? ppmWords(x.rate)})`);
   return `chose ${what} for ${s.points} points: ${why}; ${rest.length ? `offers: ${rest.join(', ')}` : 'no other offer'}`;
 }
@@ -647,6 +687,11 @@ export interface MendJobDeps {
    * trip's own words, one count with its line).
    */
   nether?(step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean; uses?: number; usesLine?: string }>;
+  /**
+   * Track RF19: a trip to the Nether runs now (the chore's, or `!mend nether`'s): a typed job adopts it as its first step
+   * (`nether` with the step's `adopt`: it waits for the trip and counts it) and takes the body for nothing else meanwhile.
+   */
+  netherRunning?(): boolean;
   log?: { info(m: string): void };
 }
 
@@ -756,7 +801,7 @@ export class MendJob {
     const output = plan && this.chore?.until !== undefined && d.furnaceXp ? this.outputs(opened) : undefined;
     // Track NQ1: the Nether trip for a typed job and the chore's planner, never a trip's mend
     const nether = (!this.chore || plan) && this.chore?.until === undefined ? d.netherSource?.() : undefined;
-    return { points, furnaces, theirs, carried: d.carried(), ...(d.throwawayMin ? { throwawayMin: d.throwawayMin() } : {}), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}), ...(nether ? { nether } : {}) };
+    return { points, furnaces, theirs, carried: d.carried(), ...(d.throwawayMin ? { throwawayMin: d.throwawayMin() } : {}), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}), ...(nether ? { nether } : {}), ...(this.chore ? {} : { typed: { named: this.want !== undefined } }) };
   }
 
   /** Track FR8 (W10): the bot's own furnace outputs not opened yet whose experience is known, with their wait (s). */
@@ -846,10 +891,17 @@ export class MendJob {
     let cause: string | undefined;
     /** why the post ended (dawn, a bound, a flight): the job's end. */
     let postEnd: string | undefined;
-    d.hand.want = this.want;
-    d.hand.job = true;
-    try {
+    // Track RF19: a typed job that adopts a trip under way leaves the hand to the trip until it is over (the trip's stay
+    // holds its own piece), then takes it
+    let handTaken = false;
+    const takeHand = async (): Promise<void> => {
+      handTaken = true;
+      d.hand.want = this.want;
+      d.hand.job = true;
       await d.hand.stage?.();
+    };
+    try {
+      if (!(!this.chore && d.netherRunning?.())) await takeHand();
       for (;;) {
         if (this.aborted) {
           why = `stopped (${this.aborted})`;
@@ -864,7 +916,11 @@ export class MendJob {
           why = this.chore?.until !== undefined ? `the ${this.want ?? 'piece'} has the uses it needs` : this.want ? `the ${this.want} is mended` : 'every Mending piece is mended';
           break;
         }
-        const chosen = this.choose(need.points, tried, opened);
+        // Track RF19: a trip to the Nether under way (RC19: the chore's, started 11 s before a typed `!mend`, which took the
+        // body for a smelt, cut the trip's walk and counted it +0) is the typed job's step: waited for and counted
+        const adopt = !this.chore && !tried.has('nether') && d.nether !== undefined && d.netherRunning?.() === true;
+        if (adopt) this.chosenFrom = undefined;
+        const chosen: MendStep | { kind: 'none'; why: string } = adopt ? { kind: 'nether', portal: { x: 0, y: 0, z: 0 }, minutes: 0, xp: 0, adopt: true } : this.choose(need.points, tried, opened);
         if (chosen.kind === 'none') {
           why = chosen.why;
           break;
@@ -933,6 +989,7 @@ export class MendJob {
           tried.add(key);
           d.log?.info(`mend: the Nether trip: ${r.why}`);
           if (r.own) postEnd = r.why;
+          if (!handTaken && !r.own) await takeHand(); // (Track RF19: the trip adopted is over: the job's hand now)
         } else {
           if (step.kind === 'smelt' && step.from === 'home') {
             this.phase = `${step.n} ${step.item} out of the chests at home`;
@@ -1049,6 +1106,14 @@ export interface MendChoreDeps {
   log?: { info(m: string): void; warn(m: string): void };
 }
 
+/**
+ * Track RF19: `!mend stop` holds the chore off this long (ms), or until the next typed `!mend` (RC19: 8 s after a
+ * `!mend stop` the chore started a trip to the Nether again).
+ */
+export const MEND_STOP_HOLD_MS = 10 * 60_000;
+/** Track RF19: `!mend status`'s reason while a `!mend stop` holds the chore off. */
+const HOLD_WHY = 'held by !mend stop';
+
 /** Track RF12: `!mend status`'s reason while a hostile keeps the chore off (`not now: a zombie 9 blocks off ...`). */
 const THREAT_WHY = 'not now: ';
 /** Track M15 (F5): `!mend status`'s reason while the body stands out of the home's area (`not here: 22 blocks from home ...`). */
@@ -1105,6 +1170,12 @@ export class MendChore extends BaseProcess {
     if (now - this.lastCheck < 1000 || now < this.nextTry) return false;
     this.lastCheck = now;
     if (!d.settings.get('autoMend')) return false;
+    // Track RF19: held off by `!mend stop`
+    if (now < this.heldUntil) {
+      this.lastWhy = `${HOLD_WHY} for ${plural(Math.ceil((this.heldUntil - now) / 60_000), 'more minute')}`;
+      return false;
+    }
+    if (this.lastWhy.startsWith(HOLD_WHY)) this.lastWhy = '';
     if (!d.isDay() || d.busy() || d.processes.userProcesses().length > 0 || !(d.idle?.() ?? true)) return false;
     const home = d.home();
     if (!home) {
@@ -1227,6 +1298,21 @@ export class MendChore extends BaseProcess {
   /** Stop the running pass (a typed `!mend`). */
   drop(): void {
     if (this.run0) this.run0.aborted = 'a typed !mend';
+  }
+
+  /** Track RF19: no pass before this time (ms, the chore's clock): `!mend stop`'s hold. */
+  heldUntil = -Infinity;
+
+  /** Track RF19: `!mend stop`: the pass under way ends and none starts for `ms`. */
+  holdOff(ms: number): void {
+    if (this.run0) this.run0.aborted = '!mend stop';
+    this.heldUntil = this.now() + ms;
+  }
+
+  /** Track RF19: a typed `!mend` ends the hold. */
+  unhold(): void {
+    this.heldUntil = -Infinity;
+    if (this.lastWhy.startsWith(HOLD_WHY)) this.lastWhy = '';
   }
 
   status(): ProcessStatus {

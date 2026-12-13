@@ -8,6 +8,8 @@
 // `!mend` mine step (the miner's hook). Registered by the afk task after the smelt commands (the cooker, the furnaces).
 import { gridOf } from '../skills/combat/targeting.ts';
 import { wireNetherTrip } from './commands-nether-trip.ts'; // Track NQ1
+import { owedFileOf } from '../tasks/process/nether-owed.ts'; // Track RF19
+import { queueFileOf } from './commands-queue.ts';
 import { NETHER_STAY_MAX, NETHER_STAY_MIN, type NetherStep } from '../tasks/nether-trip.ts';
 import type { TagLike } from './levels.ts';
 import { canHarvestCarried } from '../skills/craft/table-spot.ts';
@@ -30,7 +32,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
 import type { SmeltJobResult } from '../tasks/process/smelt.ts';
 import { registerGoal } from '../tasks/goals.ts';
-import { MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, outOfHomeArea, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, TripMendProcess, type MendJobDeps, type MendReport, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
+import { MEND_STOP_HOLD_MS, MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, outOfHomeArea, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, TripMendProcess, type MendJobDeps, type MendReport, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
 import { dimensionName } from '../world/dimension.ts';
 import type { ItemStack, Vec3 } from '../world/types.ts';
 import { isChoreTime } from './commands-food.ts';
@@ -96,7 +98,14 @@ export function mendControlOf(task: object): MendControl | undefined {
   return controls.get(task);
 }
 
-export function registerMendCommands(d: CommandDeps): MendControl | undefined {
+/** Track RF19: the CLI values (the config file locates the note of what trips left at home, beside the queue's). */
+export interface MendExtra {
+  values?: Readonly<Record<string, unknown>>;
+  /** A file of its own for the note (tests). */
+  owedFile?: string;
+}
+
+export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): MendControl | undefined {
   const { pve, world, mobility, processes } = d;
   if (!pve || !world || !mobility || !processes) {
     d.chat.register({ name: 'mend', help: '(needs walking)', run: ({ reply }) => reply(d.needsWalking('mend')) });
@@ -454,13 +463,28 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   };
 
   // ---- Track NQ1: the trip to the Nether for quartz (chat/commands-nether-trip.ts; `mendNether`, `!mend nether`) ---------
-  const nether = wireNetherTrip(d, hand, pieces);
+  // (Track RF19: the trip's return chore: idle as the mend chore is, and never while a `!mend` job holds the body)
+  const nether = wireNetherTrip(d, hand, pieces, {
+    file: extra.owedFile ?? owedFileOf(queueFileOf(extra.values)),
+    idle: () => job === undefined && tripJob === undefined && !chore.running && !respawnClaimed(task) && !heldBySave(task, 'the return of what a trip left at home') && !pve.combat.busy && !(survivalKitOf(task)?.busy ?? false),
+    threat: () => {
+      const t = choreThreat(threatDeps, mobility.loop.state.pos, MEND_CHORE_HOME);
+      return t === undefined || t.pending ? undefined : t.why;
+    },
+  });
   /** the mend job's `nether` step: a typed job waits for the trip (its end asks it back); the chore hands the body to it. */
   const netherStep = async (line: ChatLine | undefined, step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean; uses?: number; usesLine?: string }> => {
-    if (!nether || nether.current()) return { n: 0, why: nether ? 'a trip to the Nether runs already' : 'no trip' };
-    const no = nether.refusal({ want: hand.want, minutes: step.minutes }); // (RC16 fault 4: no failed job for a refusal)
-    if (no) return { n: 0, why: `the trip to the Nether: ${no}` };
-    const p = nether.start({ want: hand.want, minutes: step.minutes });
+    const running = nether?.current();
+    // Track RF19: a typed job adopts the trip under way (the chore's): it waits for it and counts it (RC19: it said `a
+    // trip to the Nether runs already`, counted +0, and its next step's walk cut the trip short)
+    if (running && line) log.info(`mend: the trip to the Nether under way is this job's step: waiting for it (for the ${running.mending ?? 'piece'})`);
+    else if (!nether || running) return { n: 0, why: nether ? 'a trip to the Nether runs already' : 'no trip' };
+    let p = running;
+    if (!p) {
+      const no = nether!.refusal({ want: hand.want, minutes: step.minutes }); // (RC16 fault 4: no failed job for a refusal)
+      if (no) return { n: 0, why: `the trip to the Nether: ${no}` };
+      p = nether!.start({ want: hand.want, minutes: step.minutes });
+    }
     if (!line) return { n: 0, why: 'the trip to the Nether for quartz runs as its own job', own: true };
     while (!p.done) {
       if (stop()) p.wrapUp('the mend job ended');
@@ -664,6 +688,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     },
     netherSource: () => nether?.source(), // Track NQ1
     nether: (step, stop) => netherStep(line, step, stop),
+    netherRunning: () => nether?.current() !== undefined, // Track RF19
     // Track XP1: the planner's sources and their prices
     oreWalk: () => oreNear,
     fishing,
@@ -903,6 +928,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     const no = nether.refusal({ want: words[0], minutes });
     if (no) return reply(`mend nether: ${no}`);
     chore.drop();
+    chore.unhold(); // (Track RF19: a typed `!mend` ends a `!mend stop`'s hold)
     const p = nether.start({ want: words[0], minutes });
     reply(`mend: to the Nether for quartz, a stay of up to ${minutes} min`);
     void p.result.then((r) => reply(r.line, r.refused ? undefined : 'quiet'));
@@ -931,14 +957,19 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       }
       if (a.kind === 'stop') {
         const trip = nether?.current(); // Track NQ1: a trip to the Nether ends its stay and comes back
+        const pass = chore.running;
+        // Track RF19: the chore is held off for MEND_STOP_HOLD_MS or until the next typed `!mend` (RC19: 8 s after a
+        // `!mend stop` the chore started a trip again); its pass under way ends too
+        chore.holdOff(MEND_STOP_HOLD_MS);
+        const held = d.settings.get('autoMend') ? `; autoMend waits ${Math.round(MEND_STOP_HOLD_MS / 60_000)} min (!mend starts it again)` : '';
         if (trip && !job) {
           trip.wrapUp('!mend stop');
-          reply('mend: the trip to the Nether ends: coming back');
-        } else if (!job) reply('mend: nothing running');
+          reply(`mend: the trip to the Nether ends: coming back${held}`);
+        } else if (!job) reply(`mend: ${pass ? "stopping the chore's pass" : 'nothing running'}${held}`);
         else {
           job.aborted = '!mend stop';
           if (stepProcess && !stepProcess.done) processes.stop(stepProcess, 'stopped');
-          reply('mend: stopping');
+          reply(`mend: stopping${held}`);
         }
         return;
       }
@@ -946,11 +977,14 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
         reply(`mend: busy already (${job.phase}; !mend stop ends it)`);
         return;
       }
-      // a typed `!mend` ends the chore's pass (the user process pre-empts it too)
+      // a typed `!mend` ends the chore's pass (the user process pre-empts it too); Track RF19: and a `!mend stop`'s hold
       chore.drop();
+      chore.unhold();
       const j = new MendJob(jobDeps(line), a.want, a.minutes);
       job = j;
       reply(`mend: ${a.want ? `the ${a.want}` : 'every damaged Mending piece'} for up to ${a.minutes} min (${mendStatusLine(pieces()).replace(/^mend: /, '')})`);
+      // (Track RF19: its own line: the one above can be cut at the chat's limit)
+      if (nether?.current()) reply('mend: the trip to the Nether under way is part of this job');
       void j
         .run()
         .then((r) => {
