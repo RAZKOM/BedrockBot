@@ -408,7 +408,7 @@ health went straight back into the fight.
 | Leg 2, `home` | the shelter, else home, when every threat within 24 is more than 60 degrees off the home bearing or farther than home (`homeClear`); also when there is no farther place (the last `far` leg was unreachable: an enclosed area; the planner's mob avoidance takes the way around), when 40 blocks were run, or when the danger is over and no command waits |
 | Leg 2, `far` | home blocked or none: `runAway` to nearest + 6 (at least 16, at most 40); with `healHome` kept near home ("Healing at home after a flee") |
 | Re-planning | checked every 2 s; a running leg is kept unless the nearest threat gained on the bot (every new goto stops the body briefly) |
-| No plan | a leg that cannot start or finds no way (typically: knocked into the air, `no standable node`) with a threat within 8: 15 ticks of sprinting straight away by hand (yaw away from the threats, weighted by 1/d²), then plan again; without a threat near: 1 s standing. With `fleeNoFall` the run by hand keeps to safe cells (`dodge.ts safeHeading`: that way, else up to 90 degrees off it; none: the body stands) |
+| No plan | a leg that cannot start or finds no way (typically: knocked into the air, `no standable node`) with a threat within 8: 15 ticks of sprinting straight away by hand (yaw away from the threats, weighted by 1/d²), then plan again; without a threat near: 1 s standing. With `fleeNoFall` the run by hand keeps to safe cells (`dodge.ts safeHeading`: that way, else up to 90 degrees off it; none: the body stands; a step down that does not hurt counts as safe since Track M16) |
 | No fall that hurts | `PveRules.fleeNoFall` (on): every leg is a goto with `hurtFalls: false` (docs/dev/pathfinding.md "A walk that takes no fall that hurts"). The fall rules close the falls that hurt only while a hostile is within 16, and the flight runs past 16 by design: on built ground (`gaunt-dodge`, bare, two skeletons) the run took drops of 4 to 8 (1 to 5 health) in 7 of 21 runs, the ledge cell in 3 of 3 off its end |
 | Eating | (health below 10, or recovering with food below 18: natural regeneration needs 18, and a run showed the bot stuck at 12 health for minutes because every kit bite after a flight was cut off by the next guard fight) and every hostile 8 or more away: the kit's `eat()` (one bite at a time); the kit's own automatic eating is held for the flight and restored after. The flee eats from food 10 (`EAT_BEFORE_SPRINT_LOST`, `FOOD_SPRINT_EAT`: below 7 the body cannot sprint) |
 | Ends | arrived (10 s before another flight); 2 s out of danger when there is no home to go to or a command waits; cornered (the 4th no-plan in a row with a threat within 4: guard defends in place; 3 s); caught (a threat within 2.5 that keeps hitting the bot for 3 s of the flight: guard defends in place; 3 s); 60 s |
@@ -753,13 +753,47 @@ bogged, parched, pillager) or a witch within 16 in the line of sight, the flight
 across the line of fire (the sum of the ways away from each shooter, the near ones weighing most, turned 90 degrees),
 drifting out to 10 to 18 from an archer and 13 to 20 from a witch (mostly out inside 6 or with a witch inside 13), and turns
 round at most every 60 ticks and only with nothing in the air towards it (a turn is when the arrows hit). Each tick the next
-2.4 blocks of the heading must be a floor with room for the body (no drop, no liquid, nothing that hurts): else the other
-way, else straight out, else the ordinary flight. The edge margin (`EDGE_MARGIN` 2.5, `pushSafe`): on each shooter's push
-line (from the shooter through the bot: the way its arrow knocks the body) and on the line out, every cell up to 2.5 blocks
-out (a sample every half block) must be safe or a wall must come first (a wall stops the push); when one is not, the dodge
-drifts back in, away from those edges, and takes no heading with any part along such a line (the other way, straight out
-or along the edge, each only when it closes in on none of them; with none of them, the ordinary flight: straight in, away
-from the edge, was tried and stood the body in the line of fire, one run of 20 dying to arrows). An arrow moves a bare body 1.5 to 2.1 blocks along its
+2.4 blocks of the heading (samples at 0.8, 1.6 and 2.4) must be ground the body walks onto (`groundAt`, Track M16): the same
+level, a step down whose drops, summed along the way, are a fall that does not hurt (fall/damage.ts `fallDamage`, 3 blocks),
+or a block up with room over it and over the cell it is jumped from (the dodge holds jump while such a block is within 1.6);
+no liquid, nothing that hurts, no cell not known: else the other way, else straight out, else along the edge, else the
+refuge (below), else the ordinary flight. A hillside is crossed that way: before Track M16 only cells on the body's own level
+counted, so across a slope of 1 in 2 there were none and the dodge ran straight out along it to the slope's side edge. The
+edge margin (`EDGE_MARGIN` 2.5, `pushSafe`): on each shooter's push line (from the shooter through the bot: the way its
+arrow knocks the body) and on the line out, the ground is followed out to 2.5 blocks (a sample every half block): a wall 2
+high stops the push (safe), a block 1 high carries the body on (a knock is a hop), and the drops crossed, summed, with
+`PUSH_LIFT` (1 block, the hop) on top, must be a fall that does not hurt: 2 blocks of steps at most (a slope of 1 in 2 or
+1 in 1 is no edge; steps of 2, or a drop of 3, are: on bds-gaunt a push off a 3-block drop cost 1 health). When one line
+is not safe, the dodge drifts back in, away from those edges, and takes no heading with any part along such a line (the
+other way, straight out or along the edge, each only when it closes in on none of them). A heading that runs with a
+shooter's push line (within 60 degrees of it) keeps the margin from `RUN_CARRY` (1 block) on along it, not only from where
+the body is: hit while it sprints that way, the run's own speed adds to the push (on bds-gaunt a body running out along a
+ledge to the margin was put 5.6 blocks on, over the end).
+
+The refuge (`refuge`, Track M16): when none of them is safe (a ledge 1 wide with the shooter at its end and the end behind),
+or when a shooter's own push line goes over an edge and the way in is no ground (a ledge 1 wide with the shooter to its
+side: every heading along the ledge keeps the edge on the push line), the dodge searches, over the same ground
+(`REFUGE_STEPS` 12 at most, 600 cells), and takes the first of:
+
+1. the nearest cell where every shooter's push line keeps the margin and the dodge can go on (a way across the nearest
+   shooter's line, either side, is ground it walks) or no shooter sees it (a full block on the line from its eye to the
+   body's head and chest); one out of sight at most `COVER_EXTRA` 4 steps farther than the nearest is taken instead;
+2. "leave the ledge when it is the only place left": the nearest drop off the ledge onto such a cell whose damage
+   (fall/damage.ts, the worn armour's factor) the fall policy's own budget pays: `afterBlock`, what it gives once no
+   hostile is near (health and absorption above `fallMargin`), less its reserve for a hostile near
+   (`HOSTILE_FALL_RESERVE` 7: one more hit after the landing still leaves the margin; tasks/pve.ts `dodgeLeave`). At
+   full health with the default margin of 8 that is 5, an 8-block drop bare. The cap `hostileFallHp` is not applied
+   here: the drop takes the body out of the shooter's line, which staying cannot. Long falls off: none;
+3. the nearest cell that keeps the margin alone: the body is held there, in the line of fire.
+
+Already at the chosen cell with no heading, or nothing found: the ordinary flight. Log `flee: dodge: no way across here
+that an arrow cannot push me off; to safer ground` and, for a drop, `flee: dodge: no place on this ledge out of the line of
+fire; dropping off it (health 20.0)`, each once a dodge. On a ledge 1 wide that is a dead end with the archer at its end,
+holding the body at the margin (the third, which is also Track M12's dropped straight-in form) took 22 to 28 from arrows in
+40 s and died in 1 run of 4; pushed off the end at once (the code before) it took 6 and lived: so the drop comes first
+there. A shooter the bot's map shows no line to but that hit
+the bot within `DODGE_HIT_MS` (3 s, tasks/pve.ts `dodgeShooters`) is dodged too: on the hillside the ground between hid a
+skeleton from the bot's eye while its arrows pushed the body off the slope's side. An arrow moves a bare body 1.5 to 2.1 blocks along its
 line in the next 20 ticks, standing or sprinting, from 6 to 14 out (`gaunt-probe` `knock`, 13 hits, median 1.7; the live
 armour 0.7 to 1.1); 2.5 is the most plus the body's half width. It was 1.3 blocks, looked at on the line out only and at
 its end only: an arrow put a body standing 1 from an 8-block edge over it. It bites food right after a shot when hungry.
@@ -1045,12 +1079,16 @@ Never a step onto a cell not known safe while dodging (`unsafeWhileDodging` at m
 had two causes: the push of an arrow on a body near an edge (the dodge kept 1.3 blocks behind it, on the line out only),
 and the flight's own run away, nav's walk, which took a hurting fall once no hostile was within 16. With the margin of 2.5
 on every push line and the walk that takes no hurting fall (Track M12) the runs with such a fall went from 11 of 21 to 5
-of 20 (46 health to 20), the cliff and the cave to none. What is left: on a slope of 1 in 2 the dodge's level cells give
-out and the run away ends at the side edge, where an arrow puts it over; on a ledge 1 wide with the archer at its end
-every run ends at the other end, in the line of fire. With the live kit
+of 20 (46 health to 20), the cliff and the cave to none. On a slope of 1 in 2 the dodge's level cells gave out and the
+run away ended at the side edge, where an arrow put it over (10 of 10 runs); on a ledge 1 wide with the archer at its end
+every run ended at the other end, pushed off (9 of 9). With the hillside's steps, the push line's drops, the refuge, the
+drop off a dead-end ledge and the shooter that hit kept in sight (Track M16): the slope 0 of 10, the ledge 10 of 10 with
+the drop it chose (5 each, the arrows' damage gone), the other cells 0 hurting falls not chosen in 25 runs, 0 deaths.
+With the live kit
 (`DODGE_KIT=live`, a witch, a spider or a skeleton below or above the bot on sloped and stepped ground and a ledge) every cell
 cleared; before decision 20 the witch on a ledge 5 below was written off as unreachable (`closest 6.0, now 8.5`) and the
-spider once. The numbers: decision 0079 "Measured: the dodge on real ground" and "Measured: Track M12".
+spider once. The numbers: decision 0079 "Measured: the dodge on real ground", "Measured: Track M12" and "Measured: Track
+M16".
 
 The idle nights with no blade (Track M12, 15 nights a side on the flat gauntlet): with `sealIn` off 5 deaths (a witch's
 potions twice, arrows, melee mobs), each at the end of a run at low health; with it on none, the shell up in 3 of the 15

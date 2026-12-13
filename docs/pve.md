@@ -118,8 +118,11 @@ aside from a witch's thrown potion.
   picked up 10 blocks`. `!status` says what it waits for (`walled in, waiting for the mobs to go (a witch 9 blocks off)`,
   `walled in, healing to health 14 before I come out`).
 - **Dodging** (`mobDodge`, off): with no sword or axe, the bot sprints across an archer's or witch's line of fire
-  instead of away from it, keeping 2.5 blocks from any edge an arrow could push it over. It ships off: on a hillside or
-  a narrow ledge an arrow can still push it off.
+  instead of away from it, keeping 2.5 blocks from any edge an arrow could push it over. On a hillside it runs up and
+  down the steps (it jumps a block up, and takes a step down only when the drop does not hurt). On a narrow ledge where
+  an arrow could push it off, it walks to the nearest ground where it can dodge again, or out of the archer's sight; on a
+  ledge that is a dead end with the archer at its end, it drops off when its health pays for the fall and still
+  leaves `fallMargin` and 7 more, since standing there in the arrows is worse. It ships off until a check on a real world.
 - **Last**: guard defends where the bot is.
 
 ## Archers, witches and poison
@@ -316,8 +319,9 @@ killed the bot, not a mob.
 
 - It has no bow and makes no jump attacks.
 - The elytra flee does not work under a roof, in a cave, outside the overworld, or with fewer than 3 rockets.
-- The dodge was tried on built test ground (cliffs, slopes, caves, ledges, water, lava): on a hillside or a narrow
-  ledge it can still be pushed off; the shell has been tried on flat test ground only.
+- The dodge was tried on built test ground only (cliffs, slopes, caves, ledges, water, lava), not on a real world. On
+  a narrow ledge that is a dead end it drops off and takes the fall; on a ledge higher than its health pays for it
+  stays in the arrows. It builds no cover. The shell has been tried on flat test ground only.
 - A bot with no weapon at night can still die running at low health; keep it under a roof, give it a sword, or turn on
   `sealIn` (on flat test ground: no death in 21 nights with it, 7 deaths in 21 without). Walled in at night with mobs
   standing round the shell, it stays in until they go (at dawn most burn), at most 10 minutes once its health is 14.

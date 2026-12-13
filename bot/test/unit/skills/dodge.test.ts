@@ -12,11 +12,11 @@ const me: Vec3 = { x: 0.5, y: F, z: 0.5 };
 /** The heading of a yaw as a unit vector (yawTowards' inverse: yaw 0 looks along +z). */
 const dirOf = (yaw: number) => ({ x: -Math.sin((yaw * Math.PI) / 180), z: Math.cos((yaw * Math.PI) / 180) });
 
-/** A flat grid with holes (no floor) where `holes` says. */
+/** A flat grid with holes (no floor all the way down: an edge; Track M16: a hole 1 deep is a step the body walks) where `holes` says. */
 class HoleGrid extends FlatGrid {
   readonly holes = new Set<string>();
   override cls(x: number, y: number, z: number): TerrainClass | undefined {
-    if (y === F - 1 && this.holes.has(`${x},${z}`)) return { boxes: [], top: 0, floor: false } as unknown as TerrainClass;
+    if (y <= F - 1 && this.holes.has(`${x},${z}`)) return { boxes: [], top: 0, floor: false } as unknown as TerrainClass;
     return super.cls(x, y, z);
   }
 }
@@ -61,7 +61,7 @@ describe('dodgeStep', () => {
     expect(t.dir).toBe(-1);
   });
 
-  it('a wall or a hole on the heading: the other way; both ways shut: straight out; all shut: no dodge', () => {
+  it('a wall or a hole on the heading: the other way; both ways shut: straight out; all shut: to where it can cross (Track M16), else no dodge', () => {
     const sh = [{ pos: { x: 12.5, y: F, z: 0.5 }, kind: 'archer' as const }];
     const first = dodgeStep({ me, shooters: sh, dir: 1, inFlight: true, sinceFlip: 0, grid: new FlatGrid() })!;
     const side = Math.sign(dirOf(first.yaw).z);
@@ -75,9 +75,16 @@ describe('dodgeStep', () => {
     for (let x = -3; x <= 3; x++) g.holes.add(`${x},${-side * 2}`);
     const out = dodgeStep({ me, shooters: sh, dir: 1, inFlight: true, sinceFlip: 0, grid: g })!;
     expect(dirOf(out.yaw).x).toBeLessThan(-0.99);
-    // and a wall behind: nothing safe
-    for (let z = -3; z <= 3; z++) g.add(-2, F, z);
-    expect(dodgeStep({ me, shooters: sh, dir: 1, inFlight: true, sinceFlip: 0, grid: g })).toBeUndefined();
+    // and a wall behind: nothing safe from here; Track M16: to the nearest cell from which the dodge can cross (a cell
+    // aside, with 2.4 blocks of ground the other way), never into the wall
+    for (let z = -3; z <= 3; z++) g.add(-2, F, z).add(-2, F + 1, z); // (2 high: Track M16 jumps onto a block 1 high)
+    const shut = dodgeStep({ me, shooters: sh, dir: 1, inFlight: true, sinceFlip: 0, grid: g })!;
+    expect(shut.refuge).toBe(true);
+    expect(dirOf(shut.yaw).x).toBeGreaterThan(-0.1);
+    // a pocket 1 wide: no dodge (the ordinary flight)
+    const pocket = new HoleGrid();
+    for (let x = -12; x <= 20; x++) for (let z = -8; z <= 8; z++) if (z !== 0 || x < 0 || x > 1) pocket.holes.add(`${x},${z}`);
+    expect(dodgeStep({ me, shooters: sh, dir: 1, inFlight: true, sinceFlip: 0, grid: pocket })).toBeUndefined();
   });
 
   it('Track M2: an edge on the way out (a cliff behind): across, never towards it (Track M12: within EDGE_MARGIN, back in)', () => {

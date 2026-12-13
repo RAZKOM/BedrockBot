@@ -27,11 +27,11 @@ const F = -60;
 const me: Vec3 = { x: 0.5, y: F, z: 0.5 };
 const dirOf = (yaw: number) => ({ x: -Math.sin((yaw * Math.PI) / 180), z: Math.cos((yaw * Math.PI) / 180) });
 
-/** A flat grid with holes (no floor) where `holes` says. */
+/** A flat grid with holes (no floor all the way down: an edge; Track M16: a hole 1 deep is a step the body walks) where `holes` says. */
 class HoleGrid extends FlatGrid {
   readonly holes = new Set<string>();
   override cls(x: number, y: number, z: number): TerrainClass | undefined {
-    if (y === F - 1 && this.holes.has(`${x},${z}`)) return { boxes: [], top: 0, floor: false } as unknown as TerrainClass;
+    if (y <= F - 1 && this.holes.has(`${x},${z}`)) return { boxes: [], top: 0, floor: false } as unknown as TerrainClass;
     return super.cls(x, y, z);
   }
 }
@@ -89,11 +89,13 @@ describe('the dodge keeps 2.5 blocks of safe ground on every push line (dodge.ts
     expect(dirOf(t.yaw).x).toBeGreaterThanOrEqual(-1e-6);
   });
 
-  it('a ledge 1 wide along the line of fire, its end 1.5 behind: no way across, the ordinary flight (not straight in, into the arrows)', () => {
+  it('a ledge 1 wide along the line of fire, its end 1.5 behind: no way across; Track M16: back in to where the end is out of the push (the refuge), not the ordinary flight that stood there', () => {
     const sh = [{ pos: { x: 12.5, y: F, z: 0.5 }, kind: 'archer' as const }];
     const g = new HoleGrid();
     for (let x = -20; x <= 20; x++) for (let z = -8; z <= 8; z++) if (z !== 0 || x <= -2) g.holes.add(`${x},${z}`);
-    expect(dodgeStep({ me, shooters: sh, dir: 1, inFlight: true, sinceFlip: 0, grid: g })).toBeUndefined();
+    const s = dodgeStep({ me, shooters: sh, dir: 1, inFlight: true, sinceFlip: 0, grid: g })!;
+    expect(s.refuge).toBe(true);
+    expect(dirOf(s.yaw).x).toBeGreaterThan(0.9);
   });
 
   it('open ground 3 out: the dodge drifts out as before (no edge within the margin)', () => {

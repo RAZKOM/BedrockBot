@@ -40,7 +40,8 @@ import { ARCHER_TYPES, bareType, bodyHitNote, classify, entityFeet, isPlayerEnti
 import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
 import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
-import { dodgeStep, POTION_STEP_TICKS, potionSideStep, safeHeading, type DodgeShooter } from '../skills/combat/dodge.ts'; // across the line of fire
+import { dodgeStep, POTION_STEP_TICKS, potionSideStep, safeHeading, type DodgeShooter, type LeaveBudget } from '../skills/combat/dodge.ts'; // across the line of fire
+import { HOSTILE_FALL_RESERVE, type FallPolicy } from '../skills/fall/policy.ts';
 import { canSealHere, openCellsText, seal, sealCells, sealItems, openSide, shellGaps, SEAL_BLOCKS, wildPlant, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
 import { clickableName } from '../skills/place/place.ts'; // the seal's faces
 import { FollowController, type FollowLoop, type FollowTarget } from '../skills/follow/follow.ts';
@@ -373,6 +374,8 @@ export const WORK_WITCH_UNREACHABLE_MAX = 2;
 /** The dodge (mobDodge, no blade): shooters within this (and in sight) are dodged; a melee mob within DODGE_MELEE ends it. */
 export const DODGE_RANGE = 16;
 export const DODGE_MELEE = 6;
+/** Track M16: a shooter that hit the bot this recently (ms) is dodged though the bot's map shows no line to it. */
+export const DODGE_HIT_MS = 3000;
 
 // ---- hold the ground against what a fist keeps out (docs/dev/pve.md "Judging the reflex on real ground") ----
 /** At most this many melee mobs within HOLD_RANGE are held off by the reflex (it strikes 3 a tick, each every 10 ticks). */
@@ -2321,10 +2324,27 @@ export class PveController {
       if (!kind) continue;
       const f = entityFeet(e);
       if (dist(f, me) > DODGE_RANGE) continue;
-      if (grid && !targeting.lineOfSight(grid, eye, e)) continue;
+      // (Track M16: one that hit the bot within DODGE_HIT_MS has a line, whatever the map says: on a hillside the ground
+      // between hid a skeleton from the bot's eye while its arrows pushed the body off the slope's side, 4 runs of 5)
+      if (grid && !targeting.lineOfSight(grid, eye, e) && !this.mobs.hitUsWithin(e.runtimeId, DODGE_HIT_MS)) continue;
       out.push({ pos: f, kind });
     }
     return out;
+  }
+
+  /**
+   * Track M16: what a drop off a ledge may cost the dodge when no place on it is out of the line of fire (dodge.ts refuge):
+   * the fall policy's own budget once no hostile is near (`afterBlock`: health and absorption above `fallMargin`) less its
+   * reserve for a hostile near (`HOSTILE_FALL_RESERVE`: one more hit after the landing still leaves the margin), its
+   * armour factor. None with long falls off. The cap `hostileFallHp` is not applied: the drop takes the body out of the
+   * shooter's line, which staying cannot (on bds-gaunt, a cave mouth's plateau: a drop at 11 health with only the margin
+   * kept landed at 5).
+   */
+  dodgeLeave(): LeaveBudget | undefined {
+    const p = (this.mover.nav as { fallPolicy?: () => FallPolicy | undefined }).fallPolicy?.();
+    if (!p) return undefined;
+    const hp = (p.afterBlock ?? p.hpBudget) - HOSTILE_FALL_RESERVE;
+    return hp > 0 ? { hp, factor: p.factor } : undefined;
   }
 
   /** when each witch last threw (performance.now ms), from the splash potions seen next to her. */
@@ -3085,7 +3105,7 @@ class FleeProcess extends BaseProcess {
   readonly name = 'flee';
   readonly kind = 'auto' as const;
   protected override persistent = true;
-  private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'unseal' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; shell?: Shell; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined } } | undefined;
+  private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'unseal' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; shell?: Shell; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined; refugeSaid?: boolean; leaveSaid?: boolean } } | undefined;
   private plan: { why: 'low' | 'creeper'; threat: EntityInfo; foot?: true } | undefined;
   private cooldownUntil = 0;
   /** The last flight ended cornered (no way away): the cooldown then holds even for a hard trigger. */
@@ -3349,7 +3369,8 @@ class FleeProcess extends BaseProcess {
       }
     }
     if (dz.seen.size > 64) dz.seen = new Set(shot.ids);
-    const step = dodgeStep({ me, shooters: c.dodgeShooters(me), dir: dz.dir, inFlight: shot.any, sinceFlip: dz.sinceFlip, grid: targeting.gridOf(c.mover) });
+    const leave = c.dodgeLeave();
+    const step = dodgeStep({ me, shooters: c.dodgeShooters(me), dir: dz.dir, inFlight: shot.any, sinceFlip: dz.sinceFlip, grid: targeting.gridOf(c.mover), ...(leave ? { leave } : {}) });
     if (!step) {
       // no safe way across or out (or nobody in sight any more): the ordinary flight plans from here
       c.d.loop.release();
@@ -3360,7 +3381,16 @@ class FleeProcess extends BaseProcess {
     }
     if (step.flipped) dz.sinceFlip = 0;
     dz.dir = step.dir;
-    c.d.loop.setCommand({ yaw: step.yaw, pitch: 0, forward: 1, strafe: 0, sprint: true, jump: false, sneak: false });
+    if (step.refuge && !dz.refugeSaid) {
+      dz.refugeSaid = true; // Track M16: said once a dodge (the drop off a ledge once more)
+      c.log.info(`flee: dodge: no way across here that an arrow cannot push me off; to safer ground`);
+    }
+    if (step.leave && !dz.leaveSaid) {
+      dz.leaveSaid = true;
+      c.log.warn(`flee: dodge: no place on this ledge out of the line of fire; dropping off it (health ${c.health().toFixed(1)})`);
+    }
+    // (Track M16: a hillside's block up is jumped onto)
+    c.d.loop.setCommand({ yaw: step.yaw, pitch: 0, forward: 1, strafe: 0, sprint: true, jump: step.jump, sneak: false });
     // eat right after a shot (the next one is 40 ticks or more away), with no shot in the air, the nearest shooter 8 or more off
     const kit = c.kit?.();
     // (Track M15, W5: the bite that keeps every point, eat.ts boundedBite)

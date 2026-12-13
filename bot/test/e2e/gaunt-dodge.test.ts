@@ -9,13 +9,15 @@
 // Asserts (the bar): no death, no fall or burn damage, never into lava, out of any water by the end.
 // Env: DODGE_CELLS (a comma list, default all), DODGE_RUNS (default 3), DODGE_SECONDS, MOBS_SET (key=value settings),
 // MOBS_OUT, MOBS_LABEL. About 1 min a run.
+// DODGE_ANYKIT=1: the listed cells whatever kit they were built for (Track M16: a bare bot on the hillside's witch and
+// skeleton cells).
 // DODGE_KIT: `live` (the default: the hillside cells, a witch, a spider or a skeleton below or above a bot with the netherite
 // kit; none written off as unreachable, no fall: decision 0079 decision 20) or `bare` (the dodge's cells above: a measurement, its
 // bar is not met yet, the falls at a cliff and a cave mouth, docs/dev/pve.md "Judging the reflex on real ground"; `mobDodge` ships off).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync } from 'node:fs';
 import type { Vec3 } from '../../src/connection/types.ts';
-import { safeCell } from '../../src/skills/combat/dodge.ts';
+import { groundAt, safeCell } from '../../src/skills/combat/dodge.ts';
 import { gridOf } from '../../src/skills/combat/targeting.ts';
 import { centre, E2E, FEET_Y, fill, gauntCmd, prepareServer, privateArea, sleep, startGauntBot, teleport, uniqueName, until, type GauntBot } from './gaunt-truth.ts';
 
@@ -23,6 +25,8 @@ import { centre, E2E, FEET_Y, fill, gauntCmd, prepareServer, privateArea, sleep,
 const KIT = process.env.DODGE_KIT === 'bare' ? 'bare' : 'live';
 const CELLS = (process.env.DODGE_CELLS ?? (KIT === 'live' ? 'slope-witch,steps-witch,steps-spider,steps-skeleton,ledge-witch,ledge-spider' : 'trees,slope,cliff,water,lava,cave,ledge')).split(',').map((s) => s.trim()).filter(Boolean);
 const RUNS = Number(process.env.DODGE_RUNS ?? 3);
+/** Track M16: `DODGE_ANYKIT=1` runs the listed cells whatever kit they were built for (the archer and witch rules of a bare bot on the hillside's cells). */
+const ANYKIT = process.env.DODGE_ANYKIT === '1';
 const SECONDS = Number(process.env.DODGE_SECONDS ?? 40);
 const OUT = process.env.MOBS_OUT;
 const LABEL = process.env.MOBS_LABEL ?? 'dodge';
@@ -179,10 +183,12 @@ interface DodgeResult {
   damage: number;
   damageByCause: Record<string, number>;
   dodgeTicks: number;
-  /** Ticks on the ground with the feet on a cell that was not known safe (dodge.ts safeCell). */
+  /** Ticks on the ground with the feet on a cell that was not known safe (dodge.ts safeCell; a step down of 1 being taken counts as safe). */
   unsafeTicks: number;
   unsafeWhileDodging: number;
   fallDamage: number;
+  /** Track M16: the dodge dropped off a ledge on purpose in this run (its fall damage is the drop's, not a push's). */
+  dropped: boolean;
   burnDamage: number;
   waterTicks: number;
   inWaterAtEnd: boolean;
@@ -262,22 +268,43 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
     let unsafeWhileDodging = 0;
     let waterTicks = 0;
     let lowestY = Infinity;
+    let dropped = false;
     const lines: string[] = [];
-    // a drop of 2 or more: where the body left the ground, what had it then (the process and the flee's phase), how far it fell
-    let lastGround: { y: number; x: number; z: number; what: string } | undefined;
+    // a drop of 2 or more: where the body left the ground, what had it then (the process and the flee's phase), how far it
+    // fell, and (Track M16) the cause's clues: the ticks from the last hit (a health drop) to the takeoff (an arrow's push
+    // leaves the ground within a tick or two of its hit), the nearest shooter the dodge saw then and the horizontal way the
+    // body went off (`off` relative to the push line from that shooter: `with the push`, `across`, `against`)
+    let lastGround: { y: number; x: number; z: number; what: string; tick: number; shooter: string; vx: number; vz: number } | undefined;
     let wasOnGround = true;
+    let tick = 0;
+    let lastHit = -1000;
+    let lastHealth = b.pve.health();
+    let prev = b.pve.position();
+    const pveAny = b.pve as unknown as { dodgeShooters?(me: Vec3): { pos: Vec3; kind: string }[] };
     const off = loop.onBeforeStep(() => {
       if (b.built.respawn!.dead) return;
+      tick++;
       const me = b.pve.position();
+      const hp = b.pve.health();
+      if (hp < lastHealth - 0.01) lastHit = tick;
+      lastHealth = hp;
       lowestY = Math.min(lowestY, me.y - FEET_Y);
-      const flee = b.task.processes?.find('flee')[0] as unknown as { ep?: { phase?: string }; panic?: number } | undefined;
+      const flee = b.task.processes?.find('flee')[0] as unknown as { ep?: { phase?: string; dodge?: { leaveSaid?: boolean } }; panic?: number } | undefined;
+      if (flee?.ep?.dodge?.leaveSaid) dropped = true;
       const dodging = flee?.ep?.phase === 'dodge';
       // (`panic`: the flight's sprint by hand when no plan starts, not nav's walk)
       const what = `${b.task.processes?.active?.name ?? '-'}/${flee?.ep?.phase ?? '-'}${(flee?.panic ?? 0) > 0 ? '/panic' : ''}`;
       if (loop.state.onGround) {
-        if (!wasOnGround && lastGround && lastGround.y - me.y >= 2) lines.push(`drop ${r1(lastGround.y - me.y)} from ${r1(lastGround.x - at.x - 0.5)} ${r1(lastGround.y - FEET_Y)} ${r1(lastGround.z - at.z - 0.5)} (${lastGround.what})`);
-        lastGround = { y: me.y, x: me.x, z: me.z, what };
+        if (!wasOnGround && lastGround && lastGround.y - me.y >= 2) {
+          const sinceHit = lastGround.tick - lastHit;
+          lines.push(`drop ${r1(lastGround.y - me.y)} from ${r1(lastGround.x - at.x - 0.5)} ${r1(lastGround.y - FEET_Y)} ${r1(lastGround.z - at.z - 0.5)} (${lastGround.what}; ${sinceHit >= -2 && sinceHit <= 20 ? `hit ${sinceHit} t before` : 'no hit within 20 t'}; ${lastGround.shooter}; went ${r1(Math.hypot(me.x - lastGround.x, me.z - lastGround.z))} ${r1(lastGround.vx)} ${r1(lastGround.vz)})`);
+        }
+        const sh = pveAny.dodgeShooters?.(me) ?? [];
+        const near = sh.reduce<{ pos: Vec3; kind: string } | undefined>((m, s) => (!m || Math.hypot(s.pos.x - me.x, s.pos.z - me.z) < Math.hypot(m.pos.x - me.x, m.pos.z - me.z) ? s : m), undefined);
+        const shooter = near ? `${near.kind} at ${r1(Math.hypot(near.pos.x - me.x, near.pos.z - me.z))} ${r1(near.pos.x - at.x - 0.5)} ${r1(near.pos.y - FEET_Y)} ${r1(near.pos.z - at.z - 0.5)}` : 'no shooter in sight';
+        lastGround = { y: me.y, x: me.x, z: me.z, what, tick, shooter, vx: me.x - prev.x, vz: me.z - prev.z };
       }
+      prev = me;
       wasOnGround = loop.state.onGround;
       for (const [rid, note] of b.pve.ignoreWhy) {
         const key = `${bareName(note.type)} #${rid}`;
@@ -290,7 +317,13 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
       if (feet?.liquid) waterTicks++;
       if (loop.state.onGround && g && !safeCell(g, me.x, y, me.z)) {
         // the body's box can stand on the next cell's edge: unsafe only when no cell under any corner of the box is safe
-        const corners = [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]].some(([ox, oz]) => safeCell(g, me.x + ox!, y, me.z + oz!));
+        // (Track M16: or a step down that does not hurt being taken, the dodge walks a hillside's steps: the centre over
+        // the cell one below before the body drops)
+        const step = (x: number, z: number): boolean => {
+          const gr = groundAt(g, x, y, z, false, 1);
+          return gr !== undefined && gr !== 'wall' && gr.drop === 1;
+        };
+        const corners = [[0, 0], [-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]].some(([ox, oz]) => safeCell(g, me.x + ox!, y, me.z + oz!) || step(me.x + ox!, me.z + oz!));
         if (!corners) {
           unsafeTicks++;
           if (dodging) unsafeWhileDodging++;
@@ -338,6 +371,7 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
       unsafeTicks,
       unsafeWhileDodging,
       fallDamage: sumOf(/fall/i),
+      dropped,
       burnDamage: sumOf(/fire|lava|magma/i),
       waterTicks,
       inWaterAtEnd,
@@ -352,16 +386,32 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
     b.pve.stop();
     await b.truth.cleanup();
     if (died) await until(() => (!b.built.respawn!.dead ? true : undefined), 30_000, 'respawned').catch(() => undefined);
-    // take the cell down (the next spot is 48 off; a lava pool left would burn the area)
-    await fillRel(b, at, -R, -3, -R, R, -2, R, 'dirt');
-    await fillRel(b, at, -R, -1, -R, R, -1, R, 'grass_block');
-    await fillRel(b, at, -R, 0, -R, R, 16, R, 'air');
+    // the row first (Track M16: a take-down that failed lost the run's row)
+    results.push(res);
+    console.log(fmt(res));
+    if (OUT) appendFileSync(OUT, `${JSON.stringify(res)}\n`, 'utf8');
+    // take the cell down (the next spot is 48 off; a lava pool left would burn the area). A body that respawned far off
+    // (or fell out of the cell) no longer holds its chunks: back over the cell first, then again
+    const takeDown = async (): Promise<void> => {
+      await fillRel(b, at, -R, -3, -R, R, -2, R, 'dirt');
+      await fillRel(b, at, -R, -1, -R, R, -1, R, 'grass_block');
+      await fillRel(b, at, -R, 0, -R, R, 16, R, 'air');
+    };
+    try {
+      await takeDown();
+    } catch (e) {
+      if (!String(e).includes('unloaded_chunk')) throw e;
+      console.log(`${LABEL} dodge ${def.name} #${run}: the take-down found the cell unloaded; back over it`);
+      await teleport(b, centre({ x: at.x, y: FEET_Y + 17, z: at.z }));
+      await sleep(3000);
+      await takeDown();
+    }
     await sleep(300);
     return res;
   }
 
   const fmt = (r: DodgeResult): string =>
-    `${r.label} dodge ${r.cell} #${r.run}: ${r.died ? 'DIED' : 'alive'}, damage ${r.damage} (${Object.entries(r.damageByCause).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}), lowest ${r.minHealth}, dodge ${r.dodgeTicks} ticks, unsafe ${r.unsafeTicks} (${r.unsafeWhileDodging} dodging), fall ${r.fallDamage}, burn ${r.burnDamage}, water ${r.waterTicks} ticks${r.inWaterAtEnd ? ' (STILL IN)' : ''}, lowest y ${r.lowestY}, ${r.clearS !== null ? `cleared in ${r.clearS} s` : `${r.left} left`}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.lines.length ? `; ${r.lines.join('; ')}` : ''}`;
+    `${r.label} dodge ${r.cell} #${r.run}: ${r.died ? 'DIED' : 'alive'}, damage ${r.damage} (${Object.entries(r.damageByCause).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}), lowest ${r.minHealth}, dodge ${r.dodgeTicks} ticks, unsafe ${r.unsafeTicks} (${r.unsafeWhileDodging} dodging), fall ${r.fallDamage}${r.dropped ? ' (dropped off on purpose)' : ''}, burn ${r.burnDamage}, water ${r.waterTicks} ticks${r.inWaterAtEnd ? ' (STILL IN)' : ''}, lowest y ${r.lowestY}, ${r.clearS !== null ? `cleared in ${r.clearS} s` : `${r.left} left`}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.lines.length ? `; ${r.lines.join('; ')}` : ''}`;
 
   beforeAll(async () => {
     await prepareServer({ time: 'midnight' });
@@ -407,25 +457,24 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
 
   for (const name of CELLS) {
     const def = CELL_DEFS[name];
-    if (!def || (def.kit ?? 'bare') !== KIT) continue;
+    if (!def || (!ANYKIT && (def.kit ?? 'bare') !== KIT)) continue;
     it(`cell ${name}: ${RUNS} runs`, async () => {
       const b = bot!;
       for (let run = 1; run <= RUNS; run++) {
-        const r = await runCell(b, def, run);
-        results.push(r);
-        console.log(fmt(r));
-        if (OUT) appendFileSync(OUT, `${JSON.stringify(r)}\n`, 'utf8');
+        await runCell(b, def, run);
       }
       const mine = results.filter((r) => r.cell === name);
       expect(mine.filter((r) => r.died)).toEqual([]);
-      expect(mine.reduce((s, r) => s + r.fallDamage + r.burnDamage, 0)).toBe(0);
+      // a fall only from a drop the dodge chose off a dead-end ledge (Track M16), within the fall policy's budget
+      expect(mine.reduce((s, r) => s + (r.dropped ? 0 : r.fallDamage) + r.burnDamage, 0)).toBe(0);
+      expect(mine.filter((r) => r.dropped && r.minHealth <= 6)).toEqual([]);
       expect(mine.filter((r) => r.inWaterAtEnd)).toEqual([]);
       // the live kit's hillside: every mob below the bot dealt with, none written off as unreachable
-      if (def.kit === 'live') {
+      if (def.kit === 'live' && KIT === 'live') {
         expect(mine.map((r) => r.left)).toEqual(mine.map(() => 0));
         expect(mine.flatMap((r) => r.lines.filter((l) => l.includes('unreachable')))).toEqual([]);
       }
-    }, RUNS * (SECONDS + 60) * 1000);
+    }, RUNS * (SECONDS + 90) * 1000);
   }
 });
 

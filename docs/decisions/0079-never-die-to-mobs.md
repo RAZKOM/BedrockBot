@@ -578,6 +578,38 @@ server), said `left 3 standing (no tool of mine digs them up)`. Track M15: no ho
 picked up, none standing, both runs; `stone` (the dug-in shell): its roof dug and picked up, none standing, as on the base.
 Unit m15.test.ts (18 cases): 17 fail on the base source (the 18th, `no_tool`, is the old rule kept).
 
+## Addendum: Track M16 (2026-12-12)
+
+The dodge (`mobDodge`, decisions 12, 24, 72) still took hurting falls on a hillside and on a ledge 1 wide (Open points:
+Track M12). On bds-gaunt, bare with `mobDodge` on, 10 of 10 runs on the two cells fell and hurt: on the hillside the
+dodge's ways across were level cells only, so on a slope of 1 in 2 it had none and the flight ran along the slope to its
+side edge, where an arrow from a skeleton the bot's map showed no line to (the hill between) pushed it over; on the
+ledge, with the archer at its end, every way ended at the dead end in the line of fire and an arrow put it over the end.
+Decisions 85 to 90; docs/dev/pve.md "The dodge"; skills/combat/dodge.ts.
+
+85. **The dodge walks a hillside's steps** (`groundAt`, `ahead` in its `steps` form): a way across may go a block up
+    (with a jump, room over the body for it) or down a step whose fall costs nothing (fall/damage.ts, the same rule as
+    every fall). The run away by hand (`safeHeading`) takes such steps down too.
+86. **A push line counts the drops it crosses** (`pushSafe`): the arrow's push is followed over the ground for
+    `EDGE_MARGIN` (2.5), a block up resetting it, the drops summed with `PUSH_LIFT` (1, the push's own lift); unsafe
+    when that sum costs health. A wall 2 high ends it safe.
+87. **The refuge** (`refuge`): with no safe heading (or a shooter's own push line going over an edge), the dodge walks
+    to the nearest place where every push line keeps the margin and a way across is ground it walks, or no shooter sees
+    it (a covered place up to 4 steps farther is taken instead); 12 steps at most.
+88. **Leave the ledge when it is the only place left**: failing that, the nearest drop off the ledge onto such a place
+    that the fall policy's budget once no hostile is near pays for, less its reserve for a hostile near (`afterBlock`
+    minus `HOSTILE_FALL_RESERVE`: health above `fallMargin` + 7, the armour's factor; tasks/pve.ts `dodgeLeave`; none
+    with long falls off). The cap `hostileFallHp` is not applied: the drop takes the body out of the shooter's line, and
+    holding the margin in it took 22 to 28 from arrows and died once in 4 runs. Without the reserve a bot at 11 health
+    on a cave mouth's plateau dropped 8 and landed at 5. Failing that too, the body is held at the margin.
+89. **A heading with a push line keeps the margin a block on** (`RUN_CARRY`): a body sprinting out along a shooter's
+    line to the margin was put 5.6 blocks on by a hit, over the end; such a heading is taken only when the margin holds
+    1 block farther along it.
+90. **A shooter that hit is dodged out of sight** (`DODGE_HIT_MS`, 3 s): `dodgeShooters` keeps an archer or witch the
+    map shows no line to when it hit the bot within 3 s (hit memory of skills/combat/hostiles.ts).
+
+`mobDodge` stays off (decision 27): see "Measured: Track M16" for the numbers that would turn it on.
+
 Open points: Track M15. No Realm run yet. The kit's own eating out of danger still eats at low health whatever the
 bite loses. A fight's knockback can still carry the bot onto its own throw.
 
@@ -1592,3 +1624,44 @@ left (decision 0075 addendum: now refused at once with food carried).
 - **A cell a mob keeps standing in** was not reproduced on bds-gaunt (zombies 1.5 blocks off were pushed or moved
   before the place); the retry is proven by unit cases only.
 - **No run on the Realm**: its grass with leaf litter is the case the `ledge` ground copies.
+
+## Measured: Track M16
+
+bds-gaunt (BDS 1.26.60, normal difficulty), decisions 85 to 90. `test/e2e/gaunt-dodge.test.ts`, bare, `mobDodge` on, two
+skeletons, 40 s a run; the cells as in "Measured: the dodge on real ground". Before: the base source (Track M12's), 5
+runs a cell, twice; after: decisions 85 to 90.
+
+| cell | before: runs with a hurting fall | before: fall, damage a run | after: runs with a hurting fall | after: fall, damage a run |
+|---|---|---|---|---|
+| slope (1 in 2) | 10 of 10 | 1 to 3; 8 to 12 | 0 of 10 | 0; 0 to 4 (arrows) |
+| ledge (1 wide, 8 high, a dead end) | 9 of 9 | 6 (pushed off its end); 12 to 14 | 10 of 10, each the drop chosen | 5 (the drop); 5 |
+| cave mouth | - | - | 1 of 8 (the drop at 11 health, landed at 5, before the reserve); 0 of 5 after it | 0; 0 to 9 |
+| trees, cliff, water, lava | - | - | 0 of 12 | 0; 0 to 6 |
+
+0 deaths before and after. The slope's falls before were the flight's run along the hillside to its side edge, an arrow
+pushing the body over it (in 4 of 5 runs of the second set the arrow came 9 to 10 ticks before the takeoff from a
+skeleton the bot's map showed no line to), once the run in a corner; the ledge's were an arrow at the dead end. In
+between, the refuge held at the margin with no drop (4 runs, the fifth not finished): 0 falls, but 22, 27, 28 from
+arrows and 1 death, and a fall of 6 when a body running out to the margin was pushed 5.6 blocks on (decision 89).
+
+**The archer and witch rules** (`mobDodge` off, 1 run a cell, the hill and ledge cells): bare, slope 6 damage, ledge 27
+(lowest 3), steps-skeleton 0; slope-witch and steps-witch died to her potions (27 magic each), ledge-witch 25 (lowest 1).
+With the live kit (`mobDodge` off, its default): 0 deaths, 0 falls; slope and ledge 0 damage, the witches cleared in
+6.4 to 8.8 s (3, 3 and 0 damage), the two skeletons on the steps in 11.3 s (0.9).
+
+**The live kit**: `test/e2e/pve-combat.test.ts` on bds-pve 13 of 13 after (a first try 12 of 13: the re-targeting
+case's hit count, 20 against at most 18, a melee comparison the dodge takes no part in; the rerun passed).
+
+**What would justify `mobDodge` on** (decision 27): no death and at most 1 run in 10 with a fall that was not chosen on
+every gaunt-dodge cell (now: 0 deaths in 40 runs, 0 falls that were not chosen), the dodge's numbers no worse than
+`mobDodge` off on the same cells bare (off: 2 deaths in 6 on the witch cells, 27 on the ledge), and a run on a real
+world's hillside, cave mouth and ledge (none yet).
+
+## Open points: Track M16
+
+- **The drop off a ledge** costs 5 at full health bare on an 8-block ledge; the dodge takes it only when the fall policy
+  leaves `fallMargin` + 7 after it. A ledge higher than the budget pays: held at the margin, in the line of fire.
+- **A witch against a bare bot** on a hillside killed it in 2 of 3 runs with `mobDodge` off; the dodge's potion side
+  step and the witch rule were not run bare on those cells with `mobDodge` on.
+- **Cover**: the refuge takes a covered cell within 4 steps; on built cells it was never the answer (no cover there).
+- No run on a real world or the Realm.
