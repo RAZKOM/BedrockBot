@@ -21,8 +21,12 @@
 //                                             loose and a spare is known (docs/home.md "Full boxes out of
 //                                             the chests"; at most every TIDY_BACKOFF_MS when it boxed nothing);
 //                                             none of the jobs that move items while a `!test inv`
-//                                             save waits for its restore (`held`; scans still run)
+//                                             save waits for its restore (`held`; scans still run);
+//                                             Track BK1: with `mobBow` on, the bow's kit out of the home
+//                                             chests (`bow`: a bow when none or only a worn one is carried,
+//                                             the arrows up to 64; skills/supply/bow.ts), after an unload due
 import type { ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
+import type { BowKitReport } from '../../skills/supply/bow.ts';
 import type { SortReport } from '../../skills/home/unloader.ts';
 import { ROOM_FLOOR } from '../../skills/inventory/room.ts';
 import type { AreaLook } from '../../world/seen.ts';
@@ -32,6 +36,7 @@ import { done, failed, partial, reasonWords, type JobResult } from './result.ts'
 /** Decision 0150: how `!unload` or `!chests scan` ended: what stayed carried, the containers it could not read. */
 export function homeJobResult(r: HomeJobResult | undefined): JobResult {
   if (!r) return failed('the walk home or a chest failed: run it again from near home');
+  if (r.kind === 'bow') return r.report && !r.report.took ? failed(r.report.line) : done(r.report?.line); // Track BK1 (the chore's own)
   if (r.kind === 'sort') {
     // decision 0166: `!chests sort`: what stays where it is for want of room is a partial end
     const s = r.report;
@@ -95,13 +100,15 @@ export function sparesKeptLine(spares: number, chest: 'room' | 'full' | 'none' |
     ? `home chore: I keep ${boxes}: the chest of spares at home is full`
     : `home chore: I keep ${boxes}: I know no chest of spares at home (a chest holding an empty shulker box, or one labelled boxes or shulkers; then !chests scan)`;
 }
+/** Track BK1: after a bow-kit pass that took nothing, the next one waits this long (ms; the kit's own memory waits for the chests to change too). */
+export const BOW_BACKOFF_MS = 10 * 60_000;
 /** After a scan that failed for some containers, the chore does not retry them for this long (ms). */
 export const SCAN_BACKOFF_MS = 2 * 60_000;
 /** The chore looks at its triggers at most this often (ms). */
 const CHECK_MS = 1000;
 
-export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' }; // retry; spares; sort (decision 0166)
-export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport } | { kind: 'sort'; report: SortReport };
+export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' } | { kind: 'bow' }; // retry; spares; sort (decision 0166); bow (Track BK1)
+export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport } | { kind: 'sort'; report: SortReport } | { kind: 'bow'; report: BowKitReport | undefined };
 
 /** What the processes drive (HomeLogistics satisfies it; unit tests fake it). */
 export interface HomeRunner {
@@ -113,6 +120,8 @@ export interface HomeRunner {
   returnSpares?(cancelled: () => boolean): Promise<UnloadReport>;
   /** decision 0166, `!chests sort`: stored stacks moved so each chest holds one family. */
   sort?(cancelled: () => boolean): Promise<SortReport>;
+  /** Track BK1: the bow's kit out of the home chests (skills/supply/bow.ts BowKit.pass; undefined: nothing lacked). */
+  bowKit?(cancelled: () => boolean): Promise<BowKitReport | undefined>;
   /** Cancel the running skill (goto, dig, ...). */
   cancel(): void;
 }
@@ -121,6 +130,7 @@ function runJob(r: HomeRunner, job: HomeJob, cancelled: () => boolean): Promise<
   if (job.kind === 'unload') return r.unload(cancelled, { all: job.all ?? false, ...(job.junk ? { junk: true } : {}) }).then((report) => ({ kind: 'unload', report }));
   if (job.kind === 'tidy') return (r.tidy ? r.tidy(cancelled) : Promise.reject(new Error('no tidy'))).then((report) => ({ kind: 'tidy', report }));
   if (job.kind === 'sort') return (r.sort ? r.sort(cancelled) : Promise.reject(new Error('no sort job'))).then((report) => ({ kind: 'sort', report }));
+  if (job.kind === 'bow') return (r.bowKit ? r.bowKit(cancelled) : Promise.reject(new Error('no bow kit'))).then((report) => ({ kind: 'bow', report }));
   if (job.kind === 'spares') return (r.returnSpares ? r.returnSpares(cancelled) : Promise.reject(new Error('no spares job'))).then((report) => ({ kind: 'spares', report }));
   return r.scan(cancelled, { ...(job.force ? { force: true } : {}), ...(job.retry ? { retry: true } : {}), ...(job.only ? { only: job.only } : {}) }).then((report) => ({ kind: 'scan', report }));
 }
@@ -208,6 +218,8 @@ export interface HomeChoreDeps {
   spareChest?(): 'room' | 'full' | 'none';
   /** a line for the owner (the spare boxes kept for want of a chest of spares, once). */
   say?(line: string): void;
+  /** Track BK1: `mobBow` is on and the bow's kit lacks what the home chests hold (skills/supply/bow.ts BowKit.need). */
+  bowKitDue?(): boolean;
   /** A `!get` job ended (since the last call): true once per job. */
   getEnded?(): boolean;
   /**
@@ -240,10 +252,11 @@ export class HomeChore extends BaseProcess {
   private tidyAfter = 0;
   private scanAfter = 0;
   private sparesAfter = 0;
+  private bowAfter = 0;
   /** The kept-spares line said last (said again only after a chest of spares with room was known meanwhile). */
   private sparesSaid: string | undefined;
   last: HomeJobResult | undefined;
-  readonly stats = { scans: 0, unloads: 0, getUnloads: 0, tidies: 0, spares: 0 };
+  readonly stats = { scans: 0, unloads: 0, getUnloads: 0, tidies: 0, spares: 0, bows: 0 };
 
   constructor(d: HomeChoreDeps) {
     super();
@@ -298,7 +311,7 @@ export class HomeChore extends BaseProcess {
     }
     if (!d.autoUnload() || d.known() === 0) {
       this.getWaiting = false;
-      return undefined;
+      return this.bowJob(t); // (Track BK1: the bow's kit is no unload)
     }
     if (d.held?.() !== undefined) {
       this.getWaiting = false; // a !get job's unload too: the preset's items are no loot
@@ -310,8 +323,10 @@ export class HomeChore extends BaseProcess {
       return { kind: 'unload' };
     }
     this.getWaiting = false;
+    if (t >= this.unloadAfter && unloadWanted(load)) return { kind: 'unload' };
+    const bow = this.bowJob(t); // Track BK1: after an unload due (not held back by its back-off), before the spares and the tidy
+    if (bow) return bow;
     if (t < this.unloadAfter) return undefined;
-    if (unloadWanted(load)) return { kind: 'unload' };
     // the spare boxes go back whatever the free slots; with no chest of spares they stay, said once
     if (this.d.runner.returnSpares && (load.spares ?? 0) > 0) {
       const chest = this.d.spareChest?.();
@@ -329,6 +344,13 @@ export class HomeChore extends BaseProcess {
     }
     if (t >= this.tidyAfter && this.d.runner.tidy && this.d.tidyDue?.()) return { kind: 'tidy' };
     return undefined;
+  }
+
+  /** Track BK1: the bow's kit job when due (the chests known, no save held, not within BOW_BACKOFF_MS of an empty pass). */
+  private bowJob(t: number): HomeJob | undefined {
+    const d = this.d;
+    if (!d.runner.bowKit || t < this.bowAfter || d.known() === 0 || d.held?.() !== undefined || !d.bowKitDue?.()) return undefined;
+    return { kind: 'bow' };
   }
 
   /**
@@ -376,11 +398,15 @@ export class HomeChore extends BaseProcess {
         // reachable ones beyond the scan's read cap are read at the next idle moment
         for (const p of r.report.pending ?? []) this.appeared(p);
       }
-      if (failed > 0 || !r?.report.ok) this.scanAfter = t + SCAN_BACKOFF_MS;
+      if (failed > 0 || r?.kind !== 'scan' || !r.report.ok) this.scanAfter = t + SCAN_BACKOFF_MS;
     } else if (job.kind === 'tidy') {
       this.stats.tidies++;
       const rep = r?.kind === 'tidy' ? r.report : undefined;
       if (!rep || !rep.ok || !rep.boxed?.length) this.tidyAfter = t + TIDY_BACKOFF_MS;
+    } else if (job.kind === 'bow') {
+      this.stats.bows++;
+      const rep = r?.kind === 'bow' ? r.report : undefined;
+      if (!rep?.took) this.bowAfter = t + BOW_BACKOFF_MS;
     } else if (job.kind === 'spares') {
       this.stats.spares++;
       const rep = r?.kind === 'spares' ? r.report : undefined;
@@ -420,12 +446,12 @@ export class HomeChore extends BaseProcess {
 
   behaviour(): string {
     const k = this.job?.kind;
-    return k === 'unload' ? 'unloading at home' : k === 'tidy' ? 'boxing full stacks in the chests at home' : k === 'spares' ? 'putting the spare shulker boxes away at home' : 'reading the chests at home';
+    return k === 'unload' ? 'unloading at home' : k === 'bow' ? "taking the bow's kit from the chests at home" : k === 'tidy' ? 'boxing full stacks in the chests at home' : k === 'spares' ? 'putting the spare shulker boxes away at home' : 'reading the chests at home';
   }
 
   status(): ProcessStatus {
     const j = this.job;
-    const what = !j ? 'idle' : j.kind === 'unload' ? 'unloading' : j.kind === 'tidy' ? 'boxing full stacks in the chests' : j.kind === 'spares' ? 'putting the spare shulker boxes away' : j.kind === 'sort' ? 'sorting the chests by family' : `reading ${j.only ? j.only.length : 'all'} containers`;
+    const what = !j ? 'idle' : j.kind === 'unload' ? 'unloading' : j.kind === 'bow' ? "taking the bow's kit from the chests" : j.kind === 'tidy' ? 'boxing full stacks in the chests' : j.kind === 'spares' ? 'putting the spare shulker boxes away' : j.kind === 'sort' ? 'sorting the chests by family' : `reading ${j.only ? j.only.length : 'all'} containers`;
     return { line: `home chore: ${what}` };
   }
 }

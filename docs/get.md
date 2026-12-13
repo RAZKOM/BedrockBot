@@ -24,7 +24,8 @@ cut to it (2304 logs, 9216 blocks, 64 food) and the reply says so:
 
 `!get` runs the matching command for you as if you had typed it (`!gather`, `!mine`, `!food`, `!kill`, `!farm`), so
 `!stop`, `!pause`, `!status` and that command's own replies work as usual. Those commands still work on their own.
-`!get` never takes anything out of a chest: for items you already have stored, use `!bring` ("`!get` or `!bring`").
+`!get` takes nothing out of a chest but a bow and arrows ("A bow and arrows from the stock" below): for items you
+already have stored, use `!bring` ("`!get` or `!bring`").
 
 ## What you see
 
@@ -129,6 +130,23 @@ one step after the other from what the bot has, planning again after each step:
 
 The full story is in docs/early-game.md.
 
+## A bow and arrows from the stock
+
+`!get bow [n]` and `!get arrow [n]` take from a shulker box the bot carries and then from the chests at home before
+they try a recipe: the bow's kit ([pve.md](pve.md) "The bow") is stored more often than made, and a bow needs string the
+bot does not get by itself.
+
+| You type | The bot says |
+|---|---|
+| `!get bow 1` with 6 bows at home | `getting 1 bow: from the chests at home (6 there)`, then `get bow: took 1 bow (Infinity, Power II, 384/384 uses)`: the best bow there, Infinity first, then Power, then the uses left |
+| `!get arrow 20` | `getting 20 arrow: from the chests at home (128 there)`, then `get arrow: took 20 arrow` |
+| `!get arrows` (no count) | up to 64 carried in all |
+| `!get bow` with a bow carried | the recipe's reply as before (`already carried`) |
+| more asked than is stored | `getting 54 arrow: from a carried box, then the chests at home (10 there); 24 more crafted after`; the rest goes to the recipe |
+| nothing stored | the recipe's reply as before (`no way to get bow yet: it needs string, ...`) |
+
+`!get stop` stops the take; `!get status` names it.
+
 ## When the inventory fills
 
 While mining, gathering or hunting, the bot makes room when fewer than 2 slots are free, in this order, then goes on
@@ -159,7 +177,7 @@ picked up again, box full`. A `!get` job that ends within 8 blocks of home is fo
 | | `!get <item> [n]` | `!bring <item> [n] [to <player>\|home]` |
 |---|---|---|
 | makes or moves | makes new items (gathers, mines, hunts, farms) | moves items already stored in the chests at home |
-| takes from chests | never | only from chests (half a box or more: whole boxes first; less: loose stacks, then a few out of a box) |
+| takes from chests | never, but a bow and arrows (from a carried box, then the home chests, before a recipe) | only from chests (half a box or more: whole boxes first; less: loose stacks, then a few out of a box) |
 | ends | where the job ends; at home `!unload` / the `autoUnload` chore put it away | within 2 blocks of the player; `home`, the console or a player not online: at home |
 | stock known | the reply names `!bring` when the chests already hold n | the reply says what is short |
 
@@ -191,7 +209,7 @@ coal from home" are `!bring`. More on `!bring`: [home.md](home.md) "Bring stored
 
 ## What it does not do
 
-- It never takes from a chest; `!bring` does.
+- It never takes from a chest but a bow and arrows; `!bring` does.
 - `!get oak_log` counts any log kind, and `!get beef` hunts any food animal.
 - A food job checks for room only before a hunt: a long hunt that fills the inventory picks nothing more up until the
   next job. `!farm` keeps its own chest trips.

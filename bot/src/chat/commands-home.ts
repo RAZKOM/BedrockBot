@@ -45,7 +45,9 @@ import { heldBySave } from '../skills/test/guard.ts'; // no unload while a !test
 import { getControllerOf } from './commands-get.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { BoxOps } from '../skills/supply/boxes.ts';
-import { setSupply, Supply } from '../skills/supply/supply.ts';
+import { setSupply, Supply, supplyOf } from '../skills/supply/supply.ts';
+import { arrowPick, bestCarriedBow, BowKit, bowPick, bowWords, type BowKitDeps, type BowStock } from '../skills/supply/bow.ts'; // Track BK1: the bow's kit from home
+import { WorkProcess } from '../tasks/process/recover.ts'; // Track BK1: `!get bow` from the stock
 import { classify } from '../skills/combat/hostiles.ts'; // the room chore
 import { bowGearSlots } from '../skills/combat/bow.ts'; // decision 0172: `mobBow` keeps its bow and arrows
 import { TABLE_REACH } from '../skills/craft/crafter.ts';
@@ -307,11 +309,27 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   setHomeTrip(processes, trip);
   if (d.task.gather?.task) d.task.gather.task.trip = (job) => trip.run(job);
   processes.onHandover(() => trip.cancel()); // Track RF7: before the new holder starts (its walk is not this trip's)
+  // Track BK1 (decision 0172 addendum): with `mobBow` on, the bow's kit out of the home chests (skills/supply/bow.ts):
+  // the home chore's `bow` job; the task's Supply (set below) is asked when the job runs
+  const bowKit = new BowKit();
+  const bowHome = (): BowStock => {
+    const s = supplyOf(d.task);
+    return { bows: s?.available('bow').home ?? 0, arrows: s?.available('arrow').home ?? 0 };
+  };
+  const bowDeps: BowKitDeps = {
+    slots: () => world.inventory.slots,
+    home: bowHome,
+    ensure: (name, n, o) => supplyOf(d.task)?.ensure(name, n, { cancelled: o.cancelled, home: true, boxes: false, pick: o.pick }) ?? Promise.resolve({ loose: 0, reason: 'no supply layer' }),
+    join: (spares) => joinBows(spares), // RF11's grid join (bowJoins, Crafter.combine): a worn plain bow mended from home
+    park: (c, slots) => logistics.park(c, slots),
+    log,
+  };
   const runner: HomeRunner = {
     unload: (c, o) => logistics.unload(c, o),
     scan: (c, o) => logistics.scan(c, o),
     tidy: (c) => logistics.tidy(c),
     returnSpares: (c) => logistics.returnSpares(c), // the spares job
+    bowKit: (c) => bowKit.pass(bowDeps, c), // Track BK1
     sort: (c) => logistics.sort(c), // decision 0166: `!chests sort`
     cancel: () => mob.skills.cancel(),
   };
@@ -329,6 +347,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       known: () => logistics.records().filter((r) => r.readAt > 0).length,
       tidyDue: () => logistics.tidyDue(),
       spareChest: () => logistics.spareChest(),
+      bowKitDue: () => d.settings.get('mobBow') && bowKit.need(world.inventory.slots, bowHome()) !== undefined, // Track BK1
       held: () => heldBySave(d.task, "the home chore's unload, spares and tidy jobs"),
       say: (line) => d.chat.say(line),
       getEnded: () => {
@@ -405,6 +424,37 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   });
   const supply = new Supply({ ops, inventory: world.inventory, keepName: () => logistics.keepName(), records: () => logistics.records(), withdraw: (c, req) => logistics.withdraw(c, req), owed: () => logistics.owedSlots(), serial: (fn) => logistics.exclusive(fn), log });
   setSupply(d.task, supply);
+  // Track BK1: `!get bow` / `!get arrow` take from the carried boxes and the home chests before a craft (commands-get.ts)
+  const getC = getControllerOf(d.task);
+  if (getC) {
+    getC.stock = {
+      have: (item) => {
+        const a = supply.available(item);
+        return { loose: a.loose, boxes: a.carried, home: a.home };
+      },
+      take: (item, n) => {
+        const proc = processes.add(
+          new WorkProcess(
+            'get',
+            `get ${n} ${item}: from the stock`,
+            async (cancelled) => {
+              const before = world.inventory.slots.slice(0, 36).map((x) => (x && x.count > 0 ? { name: x.name, count: x.count, damage: x.damage } : undefined));
+              const loose = supply.loose(item);
+              const r = await supply.ensure(item, loose + n, { cancelled, home: true, pick: item === 'bow' ? bowPick(0) : arrowPick });
+              const got = Math.max(0, supply.loose(item) - loose);
+              // the bow taken: one in a slot that held no bow (or another) before; else the best carried
+              const slots = world.inventory.slots;
+              const fresh = slots.slice(0, 36).flatMap((x, i) => (x?.name === 'bow' && (before[i]?.name !== 'bow' || before[i]?.damage !== x.damage) ? [x] : []));
+              const bow = item === 'bow' && got > 0 ? (fresh[0] ?? bestCarriedBow(slots)?.item) : undefined;
+              return { got, ...(bow ? { what: bowWords(bow) } : {}), ...(got < n && r.reason ? { why: r.reason } : {}) };
+            },
+            () => mob.skills.cancel(),
+          ),
+        );
+        return { process: proc, done: proc.result };
+      },
+    };
+  }
 
   // decision 0090, docs/inventory.md: the room chore keeps 4 inventory slots free when idle (tasks/process/room.ts)
   const kit = () => survivalKitOf(d.task);

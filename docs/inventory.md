@@ -66,7 +66,8 @@ Diamond and netherite gear, tools, the shield, the trident and the elytra are ne
 - A plain bow or crossbow the bot carries is not its gear: `!inv` does not list it among the tools, and `!mend status`
   does not name it among the pieces without Mending. With `mobBow` on ([pve.md](pve.md) "The bow") the best bow carried
   and the arrows carried are never junk, however many the home chests hold, and the unload keeps them; arrows on the
-  ground are picked up until 64 are carried; other bows are judged as before.
+  ground are picked up until 64 are carried, and at home a bow and arrows it lacks come out of the chests (a worn plain
+  bow gets plain bows from the chests joined into it, as the spares are); other bows are judged as before.
 - Away from home it drops junk when its inventory is nearly full.
 - At home `!unload` throws junk away instead of storing it: `...; threw away 40 rotten_flesh, 1 iron_sword (junk)`.
 - `!unload junk` takes the junk out of the chests at home ([home.md](home.md) "Junk out of the chests").

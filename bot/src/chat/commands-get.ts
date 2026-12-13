@@ -9,6 +9,9 @@
 //   !get bread                      get: I do not know how to get bread; I can get: wood (...), ores (...), ...
 //   !get iron 8 coal 16             several ores in one trip (`!mine iron_ore 8 coal_ore 16`)
 //   !get ores 32                    every ore kind, 32 blocks in all (`!mine ores 32`)
+//   !get bow | arrow [n]            Track BK1: the bow's kit out of the carried boxes and the home chests first
+//                                   (`getting 1 bow: from the chests at home (51 there)`, the best bow by the bow
+//                                   choice's ranking); what they lack is crafted as before (the obtain job)
 //
 // Farming runs one round of the field around the bot (until nothing is left to do), or until n of
 // that crop were harvested, then the farm process is stopped. The stash step (skills/container/
@@ -36,6 +39,21 @@ import { cutWords } from './style.ts';
 
 /** The processes `!get` may start (by the command it runs). */
 export const GET_PROCESSES: Record<string, string> = { gather: 'gather', mine: 'mine', food: 'food', kill: 'kill', farm: 'farm' };
+/** Track BK1: the items `!get` takes from the carried boxes and the home chests before it makes them (the bow's kit). */
+export const GET_STOCK_ITEMS: Readonly<Record<string, string>> = { bow: 'bow', bows: 'bow', arrow: 'arrow', arrows: 'arrow' };
+/** Track BK1: `!get arrow` with no count takes up to this many in all (a stack: the bow's ARROW_KEEP). */
+export const GET_ARROWS_DEFAULT = 64;
+
+/**
+ * Track BK1: the source of the stock step (chat/commands-home.ts wires it on the task's Supply): what is carried loose
+ * and what the carried boxes and the home chests hold, and the take as a user process.
+ */
+export interface GetStock {
+  have(item: string): { loose: number; boxes: number; home: number };
+  /** `n` more of `item` loose (the carried boxes first, then the home chests; a bow: the best first). */
+  take(item: string, n: number): { process: Process; done: Promise<{ got: number; what?: string; why?: string } | undefined> };
+}
+
 /** Farm: how often the round / crop count is checked (ms). */
 const FARM_CHECK_MS = 1000;
 
@@ -92,8 +110,57 @@ export class GetController {
    */
   obtain: { run(line: ChatLine, name: string, n: number | undefined, reply: (m: string, tag?: TagLike) => void): boolean; stop(): string | undefined; status(): string | undefined; last?(): { line: string; at: number } | undefined } | undefined;
 
+  /** Track BK1: the bow's kit from the stock first (undefined: `!get` never takes from a chest). */
+  stock: GetStock | undefined;
+  /** Track BK1: the stock step running (`!get stop`, `!get status`). */
+  stockJob: { item: string; n: number; from: string; process: Process; startedAt: number } | undefined;
+
   constructor(h: GetHost) {
     this.h = h;
+  }
+
+  /**
+   * Track BK1: `!get bow` / `!get arrow` out of the carried boxes and the home chests when they hold some; what they lack
+   * goes to the obtain job (a craft) after. False: not taken here (another item, nothing stored, enough carried).
+   */
+  private runStock(line: ChatLine, name: string, count: number | undefined, reply: (m: string, tag?: TagLike) => void): boolean {
+    const item = GET_STOCK_ITEMS[name];
+    const src = this.stock;
+    if (!item || !src) return false;
+    const h = src.have(item);
+    const n = count ?? Math.max(0, (item === 'arrow' ? GET_ARROWS_DEFAULT : 1) - h.loose);
+    if (n <= 0 || h.boxes + h.home <= 0) return false;
+    const take = Math.min(n, h.boxes + h.home);
+    const from = [h.boxes > 0 ? 'a carried box' : '', h.home > 0 ? `the chests at home (${h.home} there)` : ''].filter(Boolean).join(', then ');
+    this.obtain?.stop();
+    this.stopStock();
+    this.clearJob();
+    reply(`getting ${n} ${item}: from ${from}${take < n ? `; ${n - take} more crafted after` : ''}`);
+    const t = src.take(item, take);
+    const job = { item, n, from, process: t.process, startedAt: Date.now() };
+    this.stockJob = job;
+    void t.done.then((r) => {
+      if (this.stockJob === job) this.stockJob = undefined;
+      if (!r) return; // stopped: `!get stop` said so
+      const got = Math.max(0, r.got);
+      const words = got > 0 ? `took ${got} ${item}${r.what ? ` (${r.what})` : ''}` : `took no ${item}${r.why ? ` (${r.why})` : ''}`;
+      const rest = n - got;
+      if (rest > 0 && this.obtain) {
+        reply(`get ${item}: ${words}; ${rest} more to make`, 'quiet');
+        if (this.obtain.run(line, item, rest, reply)) return;
+      }
+      reply(`get ${item}: ${words}${rest > 0 ? `; ${rest} short` : ''}`, rest > 0 ? { level: 'normal', priority: 'alert' } : 'quiet');
+    });
+    return true;
+  }
+
+  /** Track BK1: stop the stock step; its line, or undefined when none runs. */
+  private stopStock(): string | undefined {
+    const j = this.stockJob;
+    this.stockJob = undefined;
+    if (!j || j.process.done) return undefined;
+    this.h.processes.stop(j.process, 'stopped');
+    return `stopped get ${j.item}: from ${j.from}`;
   }
 
   /** `!get <args>`: the reply (the command it runs then answers for itself); a line's tag goes through (cannot get it: an alert, decision 0164). */
@@ -101,10 +168,16 @@ export class GetController {
     const a = (args[0] ?? '').toLowerCase();
     if (args.length === 0) return reply('usage: !get <item> [n] | stop | status');
     if (args.length === 1 && a === 'stop') {
+      const st = this.stopStock(); // Track BK1
+      if (st) return reply(st);
       const o = this.obtain?.stop();
       return reply(o ?? this.stop());
     }
-    if (args.length === 1 && a === 'status') return reply(this.obtain?.status() ?? this.status());
+    if (args.length === 1 && a === 'status') {
+      const j = this.stockJob; // Track BK1
+      if (j && !j.process.done) return reply(`get: ${j.n} ${j.item} from ${j.from} (running ${Math.round((Date.now() - j.startedAt) / 1000)} s)`);
+      return reply(this.obtain?.status() ?? this.status());
+    }
     const kit = a === 'kit' || (a === 'iron' && args.length === 2 && args[1]!.toLowerCase() === 'kit'); // `!get kit iron`, `!get iron kit`
     if (kit && this.obtain?.run(line, args.map((x) => x.toLowerCase()).join('_'), undefined, reply)) return;
     // several ores with a count each: one `!mine` job, one trip
@@ -112,6 +185,8 @@ export class GetController {
     if (multi && 'error' in multi) return reply(`usage: !get <item> n <item> n ... (${multi.error})`);
     const p = multi ? undefined : parseGetArgs(args);
     if (p && 'error' in p) return reply(`usage: !get <item> [n] (${p.error})`);
+    // Track BK1: the bow's kit from the carried boxes and the home chests before a craft
+    if (p && this.runStock(line, p.name.toLowerCase(), p.count, reply)) return;
     // a smelted item (`iron_ingot`, `glass`) is mined or gathered, then smelted: the obtain job's (plain `!get iron` still mines raw iron)
     if (p && smeltInputsOf(p.name) && this.obtain?.run(line, p.name, p.count, reply)) return;
     const f: Lookup = multi ? { ...multi.items[0]!, item: multi.items.map((x) => `${x.count} ${x.item}`).join(', '), count: multi.items.reduce((a, x) => a + x.count, 0), command: multi.command, doing: `mining ${multi.items.map((x) => x.target).join(', ')} in one trip` } : lookup(p!.name, p!.count);
@@ -120,6 +195,7 @@ export class GetController {
       return reply(unknownReply(f.name));
     }
     this.obtain?.stop();
+    this.stopStock();
     this.clearJob();
     const hint = p ? this.stockHint?.(f, p.name) : undefined; // a single kind; a multi-kind job has no hint
     const cut = p?.count !== undefined && p.count > f.count ? ` (asked ${p.count}, at most ${f.count})` : ''; // the catalog clamps to the command's maximum
@@ -256,7 +332,7 @@ export function registerGetCommands(d: CommandDeps, extra: GetExtra = {}): GetCo
   };
   d.chat.register({
     name: 'get',
-    help: '<item> [n] [<item> n ...] | ores n | kit | stop | status (makes wood, ore, stone, food, crops, and what a recipe makes from them; never from chests)',
+    help: '<item> [n] [<item> n ...] | ores n | kit | stop | status (makes wood, ore, stone, food, crops, what a recipe makes; from chests only bows and arrows)',
     tier: 'front', group: 'work', example: '!get wood 16', auto: 'the stash step: a full inventory during a job goes into stashChest, the job chest or a carried shulker box, then junk is dropped',
     run: ({ line, args, reply }) => {
       c.run(line, args, reply);

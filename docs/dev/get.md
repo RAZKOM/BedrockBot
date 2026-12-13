@@ -14,7 +14,7 @@ inventory fills. The user side is [../get.md](../get.md). Decisions:
 | Path | What |
 |---|---|
 | `bot/src/skills/items/catalog.ts` | the catalog: item words -> strategy, item, target block / crop / mob, default count, the command it runs |
-| `bot/src/chat/commands-get.ts` | `!get`, `GetController` (dispatch, `!get stop`, `!get status`, the farm round check), builds and registers the `Stash` |
+| `bot/src/chat/commands-get.ts` | `!get`, `GetController` (dispatch, `!get stop`, `!get status`, the farm round check; Track BK1: the stock step for a bow and arrows, `GetStock`), builds and registers the `Stash` |
 | `bot/src/skills/container/stash.ts` | `Stash` (the step), `boxSpots`, `withSlotType`, `setStash` / `stashFor`, `STASH_JUNK`, `lidOpen` |
 | `bot/src/tasks/process/mine.ts` | `MineProcess.tick()`: the stash step while mining |
 | `bot/src/tasks/process/food.ts` | `FoodJob.run`: the stash step before a hunt |
@@ -62,6 +62,17 @@ are the kinds still below their quota, nearest first across kinds from wherever 
 kind drops out when its quota is met; the job ends when every quota is met or nothing is left. `ores n` is every ore
 kind with one quota of n. A wood, food or crop item among several is refused; one item keeps the single form. The NL
 plan step `get` takes `more: [{item, count}]`. Measured in docs/dev/mining.md "Mining v3".
+
+### A bow and arrows from the stock
+
+Track BK1 (decision 0172 addendum): `!get bow` and `!get arrow` (`GET_STOCK_ITEMS`) ask the task's Supply first
+(`GetStock`, wired by chat/commands-home.ts): with any in a carried box or the home chests (the chest memory) and fewer
+carried than asked (a count is that many more; none: one bow, or up to `GET_ARROWS_DEFAULT` 64 arrows in all), a user
+process (`WorkProcess` `get`) runs `Supply.ensure` (the carried boxes, then the home route; a bow by the bow choice's
+ranking, `bowPick`), and what the stock lacks goes to the obtain job after (`... ; 24 more to make`). With nothing
+stored, or enough carried, the obtain job answers as before. It is the narrowest chest source `!get` could have: the
+bow's kit is stored far more often than made (a bow needs string, which the bot does not get by itself), and every
+other item stays `!bring`'s.
 
 ### The obtain job
 

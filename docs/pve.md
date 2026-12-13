@@ -214,8 +214,13 @@ the line`).
 It uses the best bow it carries (Infinity first, then Power) and pulls it into the hotbar itself; an Infinity bow uses
 no arrows. With the setting on, the best bow and the arrows it carries are its own, however many the home chests hold:
 never thrown away, kept by the unload (and named in its `kept` list), and arrows on the ground are picked up until it
-carries 64. It does not craft a
-bow or arrows by itself when it runs out.
+carries 64. At home it takes what this kit lacks out of the home chests by itself: the best bow there when it
+carries none, and arrows up to 64 when it carries fewer than 32. `!get bow` and
+`!get arrow` take from a carried shulker box or the home chests first ([get.md](get.md)). A bow with fewer than a
+tenth of its uses left is mended when it is plain: plain bows from the home chests are joined into it in the crafting
+grid, as the spares are ([inventory.md](inventory.md)). An enchanted one is never joined (that would strip its
+enchantments): it is swapped for a better bow from home and put in a chest, or kept when home has none better. It does
+not craft a bow or arrows.
 
 ## Fighting while at work
 

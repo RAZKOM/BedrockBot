@@ -42,6 +42,7 @@ for a take), [0137](../decisions/0137-junk-never-stored.md) (junk), [0144](../de
 | `bot/src/skills/container/stash.ts` | the named box first, packing priority (`DROP_FIRST`, `packClass`, `packOrder`, `boxChoice`), the re-pack |
 | `bot/src/skills/supply/boxes.ts` | `BoxOps`, the shared box primitives (place a carried box off the cells to avoid, `takeOut`, `putIn`, break and pick up, fetch a box left on the ground) |
 | `bot/src/skills/supply/supply.ts` | `Supply` (`available`, `ensure`, `room`, `stow`, `topUpThrowaway`, `putInto`), `setSupply` / `supplyOf` (one per task, registered by commands-home) |
+| `bot/src/skills/supply/bow.ts` | Track BK1: the bow's kit from home (`bowKitNeed`, `bowPick`, `BowKit`: the home chore's `bow` job; [pve.md](pve.md) "The bow") |
 | `packs/truth/src/home.ts` | `truth:chestput` (fill a container block), `namebox`, `nameinv`, `boxmix`; reading one is `truth:container` |
 | `docker/compose.home.yml` | `bds-home`, udp/19196, flat, peaceful |
 
@@ -50,7 +51,7 @@ for a take), [0137](../decisions/0137-junk-never-stored.md) (junk), [0144](../de
 | Process | Kind, priority | Wants control |
 |---|---|---|
 | `unload`, `chests` (`HomeJobProcess`) | user, 40 | until the job ends |
-| `home-chore` (`HomeChore`) | auto, 30 (chore) | within 8 blocks of home (4 vertical) and no user process: the session scan, appeared containers; with `autoUnload` on and at least one read container: more than 8 stacks of unloadable items or any full shulker box, or fewer than 4 free slots with anything to unload, a spare empty box included (an unload that left items or failed waits 5 minutes); with nothing to unload, the `spares` job: the empty boxes beyond the stash step's one into the chest of spares, whatever the free slots (none known or full: kept, said once; one that moved none waits 10 minutes; [inventory.md](inventory.md)), or a `!get` job that just ended at home (anything unloadable; the line `unloaded: ...` goes to chat after the job's reply); nothing to unload and a tidy step due: the `tidy` job (one that boxed nothing waits 10 minutes) |
+| `home-chore` (`HomeChore`) | auto, 30 (chore) | within 8 blocks of home (4 vertical) and no user process: the session scan, appeared containers; with `autoUnload` on and at least one read container: more than 8 stacks of unloadable items or any full shulker box, or fewer than 4 free slots with anything to unload, a spare empty box included (an unload that left items or failed waits 5 minutes); with nothing to unload, the `spares` job: the empty boxes beyond the stash step's one into the chest of spares, whatever the free slots (none known or full: kept, said once; one that moved none waits 10 minutes; [inventory.md](inventory.md)), or a `!get` job that just ended at home (anything unloadable; the line `unloaded: ...` goes to chat after the job's reply); nothing to unload and a tidy step due: the `tidy` job (one that boxed nothing waits 10 minutes); Track BK1: with `mobBow` on and a read container known (`autoUnload` on or off), after an unload that is due, the `bow` job when the bow's kit lacks what the home chests hold (one that took nothing waits 10 minutes; [pve.md](pve.md) "The bow") |
 | `room` (`RoomChore`) | auto, 30 (chore) | idle with fewer than 4 free slots and nothing else in control for 3 s: merges split stacks and moves rockets beyond two stacks into the fireworks box; away from the home chests also the junk, loot into a carried box, compaction and stone beyond `dropStone`; at home it waits while an unload is due ([inventory.md](inventory.md)) |
 
 `!unload` and `!chests scan` are user processes (priority 40): `!stop` ends them, flee / guard / night pre-empt them
@@ -796,6 +797,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/unit/skills/home-families.test.ts` | the families (every item), where a stack goes, `!chests` lines, `!chests sort`, the spare judgement, park by family |
 | `bot/test/e2e/home-chests.test.ts`, `home-shulker.test.ts`, `home-reach.test.ts`, `home-bring.test.ts`, `home-truth.ts` | e2e on bds-home (`home-truth.ts` holds the truth helpers) |
 | `bot/test/e2e/home-boxing.test.ts`, `bot/test/e2e/home-supply.test.ts` | e2e on bds-home |
+| `bot/test/unit/bk1.test.ts`, `bk1-get-chore.test.ts`, `bot/test/e2e/home-bowkit.test.ts` | Track BK1: the bow's kit from home on fakes and on bds-home |
 
 The e2e cases:
 

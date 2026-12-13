@@ -538,9 +538,35 @@ logistics' `gearKeep`; Track BW3: a kept slot that is no gear stays and is said 
 where RC18's line left the arrows out) and are kept slots for the junk rule (spare bows are junk as before). The arrows carried are the
 bow's whatever the home chests hold (`JunkOptions.bowGear`, Track BW2): their cap is `ARROW_KEEP` 64 with nothing taken
 off for the home's, so a pickup tops them up to 64 (RC17: with 1064 arrows at home the cap was 0, and a fight's pickup
-threw the bow's 57 away: `pve: picked up junk with the drops (57 arrow)`). The bot does not make a bow or
-arrows by itself when it runs out; `!get bow` and `!get arrow` are items a recipe makes ([../get.md](../get.md) "Items a
-recipe makes"), not tried here with string, flint or feathers to find.
+threw the bow's 57 away: `pve: picked up junk with the drops (57 arrow)`).
+
+**The kit from home** (Track BK1, `skills/supply/bow.ts`; RC17 and after: an unload with `mobBow` off had stored the
+bow, the bot carried none, and `!get bow 1` answered `no way to get bow yet: it needs string, ...` while the home chests
+held 51). With `mobBow` on, the home chore's `bow` job (tasks/process/unload.ts: at home, idle, a read chest known, no
+`!test inv` save held; after an unload that is due and not held back by the unload's back-off, also with `autoUnload`
+off) takes what `bowKitNeed` says the kit lacks and the chest memory says the home chests hold: a bow when none that
+shoots is carried (`bowScore` over 0), a mend or a better one when the best carried is worn (fewer than `BOW_WORN_SHARE`
+10 % of a new bow's uses left: 38 of 384), and the arrows up to `ARROW_KEEP` 64 when fewer than `ARROW_LOW` 32 are carried or a
+bow is fetched anyway (a fight's few shots send it nowhere; with no bow carried or to take, none). The take is
+Supply.ensure's home route with a choice read at the chest (`bowPick`: the bow choice's own ranking, Infinity, then
+Power, then the uses left); the carried boxes are not asked (a box gives any bow, worn too). A worn plain bow (the one
+carried, or the one just taken when only worn ones were at home) is mended, not swapped: plain bows from home
+(`joinPick`, the most uses left first) are taken one at a time and joined into it in the crafting grid by RF11's join
+(commands-home.ts `joinBows`: junk.ts `bowJoins` and `Crafter.combine`, [inventory.md](inventory.md) "Bows of one kind
+combine") while it is worn, at most `JOIN_TAKES` 3 takes a pass; a take that gave none or a join the server refused
+ends it (the bow taken is then a spare, the junk rule's). Only when no plain bow from home was joined into it is a worn
+plain bow swapped
+(for one that ranks above it and is not worn itself; the worn one is then the junk rule's). A worn enchanted bow is never
+joined (the join strips the enchantments): it is swapped for a bow that ranks above it and is not worn itself and goes
+into a home chest (`HomeLogistics.park`, never junk), or, with none better at home, kept (an anvil may join it later).
+One log line a pass: `bow kit: took a bow (Infinity, 384/384 uses); took 64 arrows, 64 carried`, `bow kit: joined 1
+plain bow from home into the worn one (24 -> 384/384 uses)`, `bow kit: took a bow (24/384 uses); joined 1 plain bow
+from home into it (...)`, `bow kit: took a bow (Infinity, 384/384 uses); the worn one (Infinity, 14/384 uses) into
+chest x y z`, `bow kit: no bow taken (...)`. The memory keeps no wear, so a part the chests gave none of is not
+asked of them again until their count of it changes (`BowKit.need`, as `HomeElytraMiss`), and a pass that took nothing
+waits `BOW_BACKOFF_MS` 10 min. `!get bow` and `!get arrow` take from the carried boxes and the home chests before the
+obtain job ([../get.md](../get.md) "A bow and arrows from the stock"); a recipe is still not tried for want of string,
+flint or feathers to find.
 
 **In the gauntlet** (decision 0172 "Measured"; `MOBS_BOW=1` gives every kit a bow and 64 arrows, `MOBS_AB=mobBow` turns
 it off and on by turns, each row has the bow's shots, hits by range, arrows and kills): with a sword the live kit fights

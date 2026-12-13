@@ -177,7 +177,7 @@ opened. Of the bows in the chests one stays when the bot has none, and 8 membran
 
 ## Bring stored items
 
-`!bring` takes items already stored at home; `!get` makes new ones and never takes from a chest:
+`!bring` takes items already stored at home; `!get` makes new ones and never takes from a chest (but a bow and arrows: [get.md](get.md)):
 
 | | `!get <item> [n]` | `!bring <item> [n] [to <player>\|home]` |
 |---|---|---|
@@ -237,7 +237,7 @@ its drop stays in reach when it is dug: every cell round it a wall or a floor at
 a pillar top or a narrow ledge high up; decision [0167](decisions/0167-a-build-never-loses-what-it-carries.md)). It
 counts as picked up only when the inventory gained it. A box it could not pick up is looked for where its item lies
 (within 8 blocks sideways, below it) and fetched later: `left a shulker box on the ground at x y z; I pick it up when I
-am near it again`; after 3 tries or 30 minutes `gave up on the shulker box left at x y z (not found)`. `!get` never takes from the chests at home.
+am near it again`; after 3 tries or 30 minutes `gave up on the shulker box left at x y z (not found)`. `!get` never takes from the chests at home (but a bow and arrows).
 
 ## A full inventory is a trip home
 

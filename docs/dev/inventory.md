@@ -381,7 +381,9 @@ the same requests as a craft: the two bows placed into grid cells 28 and 29, the
   join loses every enchantment, so an enchanted bow is never joined, as the kept one or as a spare (an anvil may join
   it later); with an enchanted bow kept, the plain ones are thrown as before.
 - **Where**: before every junk throw that holds bows (the home throws and the guard's throw after a fight, both
-  through `throwJunk` in chat/commands-home.ts; the room chore's drop). What was joined is not thrown; a join the
+  through `throwJunk` in chat/commands-home.ts; the room chore's drop). Since Track BK1, with `mobBow` on, also when the
+  bow's kit is taken from home: a worn plain bow carried (or the one just taken) gets plain bows from the home chests
+  joined into it, one take at a time (docs/dev/pve.md "The bow"). What was joined is not thrown; a join the
   server refuses is logged and the bow is thrown as before. The room chore's line says it (`joined 1 spare bow into
   the one I keep, dropped 0 bow (junk)`).
 - **The pickup**: a plain bow on the ground is picked up while the kept plain bow is worn (`junkPickup`); before, a

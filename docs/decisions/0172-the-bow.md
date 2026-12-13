@@ -247,3 +247,45 @@ at all (21 with it): no walk, `no clear line from here, nor from a place a short
 7 and 1 hit); a zombie up a pillar 18 off and a skeleton 11 off shooting the bot: the zombie is not shot (out of the
 sword's reach beyond guard's radius), the sword killed the skeleton 4.2 s after it came with 0 damage (8.7 s, 6.4); a
 drowned deep in a basin: 0 shots (0).
+
+## Addendum: Track BK1 (2026-12-13)
+
+With `mobBow` on live, the bot got no bow by itself: after an unload with the setting off had stored the bow, it carried
+none, and `!get bow 1` answered `no way to get bow yet: it needs string, which is not gathered, mined, hunted or crafted
+from those` while the home chests held 51 bows (it never looked there). Details are in [../dev/pve.md](../dev/pve.md)
+"The bow" ("The kit from home") and [../get.md](../get.md) "A bow and arrows from the stock".
+
+25. **The kit comes from home by itself.** With the setting on, the home chore (at home, idle, a read chest known, no
+    `!test inv` save held; after an unload that is due, with `autoUnload` on or off) takes what the kit lacks and the chest
+    memory says the chests hold: a bow when none that shoots is carried, the arrows up to `ARROW_KEEP` 64 when fewer than
+    `ARROW_LOW` 32 are carried or a bow is fetched anyway. The bow is chosen at the chest by the bow choice's own ranking
+    (Infinity, then Power, then the uses left). The carried boxes are not asked: a box gives any bow, worn too.
+26. **A worn bow is mended or swapped at the same step.** Worn is fewer than `BOW_WORN_SHARE` 10 % of a new bow's uses
+    left (38 of 384). A worn plain bow (the one carried, or the one just taken when only worn ones were at home) is
+    mended, not swapped: plain bows from home are joined into it in the crafting grid by RF11's join (junk.ts
+    `bowJoins` and `Crafter.combine`, [../dev/inventory.md](../dev/inventory.md) "Bows of one kind combine"), the most
+    uses left first, while it is worn, at most `JOIN_TAKES` 3 takes a pass (one still worn after a join is not
+    swapped: the join is its mend); only when no plain bow from home was joined into it is it swapped for a better one (the worn one is then a spare, the junk rule's). A worn enchanted bow is never joined (the
+    join strips the enchantments): it is swapped for a bow from home that ranks above it and is not worn itself, and
+    goes into a home chest (never junk), or, with none better at home, kept (an anvil may join it later).
+27. **What the chests gave none of is not asked again until they change.** The memory keeps no wear (the elytra's
+    rule, `HomeElytraMiss`, Track K10): a part that came back empty waits for the count there to change, and a pass that
+    took nothing waits 10 minutes. One log line a pass (`bow kit: took a bow (Infinity, 384/384 uses); took 64 arrows, 64
+    carried`).
+28. **`!get bow` and `!get arrow` take from the stock before a recipe.** `!get` had no chest source at all ([0040](0040-bring.md):
+    it makes, `!bring` moves). The narrowest one is these two items only: from the carried boxes, then the home chests
+    (Supply.ensure, the best bow first), the rest to the obtain job as before. Every other item stays `!bring`'s.
+
+### Measured
+
+`test/e2e/home-bowkit.test.ts` on bds-home (BDS 1.26.65): a home with 3 plain and 3 Infinity bows (one also Power II) in
+one chest and 128 arrows in another; the base is 59bbd818 with the same test file (`BK1_BASE=1`, no assertions, 40 s a
+wait).
+
+| case | base | after (2 runs) |
+|---|---|---|
+| `!get bow 1`, `mobBow` off | `get bow: no way to get bow yet: it needs string, ...` (0.2 s), nothing taken | `getting 1 bow: from the chests at home (6 there)`, `get bow: took 1 bow (Infinity, Power II, 384/384 uses)` in 1.6 and 1.6 s |
+| `!get arrow 20` | `get arrow: no way to get arrow yet: it needs flint, ...`, nothing taken | `get arrow: took 20 arrow` in 2.4 and 2.5 s |
+| `mobBow` on, nothing carried, at home | no bow, 0 arrows after 40 s | the best Infinity bow left and 64 arrows in 3.7 and 3.9 s, one `bow kit:` line |
+| an Infinity bow with 14 uses left | kept after 40 s | a new Infinity bow in 2.3 and 2.1 s, the worn one into a chest |
+| a plain bow with 24 uses left (the worn Infinity one also at home) | kept after 40 s | a fresh plain bow from home joined into it in the grid in 2.1 and 2.9 s: `joined 1 plain bow from home into the worn one (24 -> 384/384 uses)`, one bow carried (the truth pack's count) |

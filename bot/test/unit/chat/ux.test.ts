@@ -1,6 +1,6 @@
 // docs/ux.md: command tiers and the help formats on the real afk registry, !mode,
 // the welcome whisper, the three hint rules, natural-language answers, the panel's Help data, and
-// "!get never takes from chests".
+// "!get never takes from chests" (but the bow's kit: Track BK1).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { Chat } from '../../../src/chat/chat.ts';
@@ -20,7 +20,7 @@ import { checkPlan } from '../../../src/nl/executor.ts';
 import { parsePlan } from '../../../src/nl/plan.ts';
 import { buildSystemPrompt, EXAMPLES } from '../../../src/nl/prompt.ts';
 import { lookup, unknownReply } from '../../../src/skills/items/catalog.ts';
-import { GET_PROCESSES } from '../../../src/chat/commands-get.ts';
+import { GET_PROCESSES, GET_STOCK_ITEMS } from '../../../src/chat/commands-get.ts';
 import { afkChat } from './afk-chat.ts'; // shared with the map screen's guard test (decision 0062)
 import { context as nlContext, makeFrontEnd, standardCommands } from '../nl/helpers.ts';
 import { FakeProvider } from '../../../src/nl/fake.ts';
@@ -410,6 +410,8 @@ describe('!get never takes from chests', () => {
     expect(src('skills/container/stash.ts')).not.toMatch(/import \{[^}]*\btake\b[^}]*\} from '\.\/chest\.ts'/);
     expect(src('skills/items/catalog.ts')).not.toMatch(/container|chest\.|\.open\(/i);
     expect(src('chat/commands-get.ts')).not.toMatch(/\.open\(|withdraw/);
+    // Track BK1: the one chest source of `!get` is the bow's kit (a bow, arrows), through the task's Supply
+    expect([...new Set(Object.values(GET_STOCK_ITEMS))].sort()).toEqual(['arrow', 'bow']);
   });
 });
 
