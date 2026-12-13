@@ -32,6 +32,14 @@ const OUT = process.env.MOBS_OUT;
 const LABEL = process.env.MOBS_LABEL ?? 'dodge';
 const SETTINGS = (process.env.MOBS_SET ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const r1 = (v: number): number => Math.round(v * 10) / 10;
+/**
+ * Track RF16: `DODGE_HOME_FAR=<blocks>`: home that far off along +x (a Realm's home was 3 800 blocks from where the bot
+ * dodged: the flee after each dodge ran towards it, gave up after 60 s, once into a lake). Each row then has the flee's
+ * legs to home and its ends.
+ */
+const HOME_FAR = Number(process.env.DODGE_HOME_FAR ?? 0);
+/** Track RF16: the flee's lines of the run under way (onLine). */
+const fleeLines: string[] = [];
 
 /** A cell: how it is built round the spot (integer feet cell `at` at FEET_Y) and where the bot and the shooters stand. */
 interface DodgeCell {
@@ -198,6 +206,9 @@ interface DodgeResult {
   /** The cell's mobs still alive at the end, and when they were all dead (the live kit's cells). */
   left: number;
   clearS: number | null;
+  /** Track RF16: the flee's legs to home or a shelter, and its flights that gave up after 60 s. */
+  fleeHome: number;
+  fleeGaveUp: number;
   lines: string[];
 }
 
@@ -239,7 +250,8 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
     await teleport(b, c);
     await fillRel(b, at, 0, 16, 0, 0, 16, 0, 'air');
     await b.truth.clearAround(c, 40);
-    b.task.home!.set({ x: at.x, y: FEET_Y + def.up, z: at.z });
+    b.task.home!.set(HOME_FAR ? { x: at.x + HOME_FAR, y: FEET_Y, z: at.z } : { x: at.x, y: FEET_Y + def.up, z: at.z });
+    fleeLines.length = 0;
     await b.truth.ok('cleareffects', [b.name]).catch(() => undefined);
     await b.truth.setFood(b.name, 20, 5);
     for (let i = 0; ; i++) {
@@ -380,7 +392,9 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
       floors: diffCounts(floorCounts(b), floors0),
       left,
       clearS,
-      lines,
+      fleeHome: fleeLines.filter((l) => l.includes(' -> home')).length,
+      fleeGaveUp: fleeLines.filter((l) => l.includes('gave up')).length,
+      lines: [...lines, ...(HOME_FAR ? fleeLines.filter((l) => / -> |gave up|after \d/.test(l)).map((l) => l.replace(/^flee: /, 'flee ')) : [])],
     };
     b.pve.setGuard({ on: false });
     b.pve.stop();
@@ -411,11 +425,11 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
   }
 
   const fmt = (r: DodgeResult): string =>
-    `${r.label} dodge ${r.cell} #${r.run}: ${r.died ? 'DIED' : 'alive'}, damage ${r.damage} (${Object.entries(r.damageByCause).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}), lowest ${r.minHealth}, dodge ${r.dodgeTicks} ticks, unsafe ${r.unsafeTicks} (${r.unsafeWhileDodging} dodging), fall ${r.fallDamage}${r.dropped ? ' (dropped off on purpose)' : ''}, burn ${r.burnDamage}, water ${r.waterTicks} ticks${r.inWaterAtEnd ? ' (STILL IN)' : ''}, lowest y ${r.lowestY}, ${r.clearS !== null ? `cleared in ${r.clearS} s` : `${r.left} left`}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.lines.length ? `; ${r.lines.join('; ')}` : ''}`;
+    `${r.label} dodge ${r.cell} #${r.run}: ${r.died ? 'DIED' : 'alive'}, damage ${r.damage} (${Object.entries(r.damageByCause).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}), lowest ${r.minHealth}, dodge ${r.dodgeTicks} ticks, unsafe ${r.unsafeTicks} (${r.unsafeWhileDodging} dodging), fall ${r.fallDamage}${r.dropped ? ' (dropped off on purpose)' : ''}, burn ${r.burnDamage}, water ${r.waterTicks} ticks${r.inWaterAtEnd ? ' (STILL IN)' : ''}, lowest y ${r.lowestY}, ${r.clearS !== null ? `cleared in ${r.clearS} s` : `${r.left} left`}${HOME_FAR ? `, flee home legs ${r.fleeHome}, gave up ${r.fleeGaveUp}` : ''}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.lines.length ? `; ${r.lines.join('; ')}` : ''}`;
 
   beforeAll(async () => {
     await prepareServer({ time: 'midnight' });
-    bot = await startGauntBot('GtDodge', {}, { owners: [ownerName], values: { guard: '16' } });
+    bot = await startGauntBot('GtDodge', {}, { owners: [ownerName], values: { guard: '16' }, onLine: (_scope, msg) => void (msg.startsWith('flee: ') && fleeLines.push(msg)) });
     bot.pve.settings.set('mobDodge', true);
     for (const kv of SETTINGS) {
       const [k, v] = kv.split('=');

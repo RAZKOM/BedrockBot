@@ -524,3 +524,14 @@ Measured: unit m15.test.ts F1, F5 (fail on the base source). Details in [../dev/
 
 Measured: unit fr8.test.ts W10, W11 and skills/fly-fr8.test.ts W9 (fail on the base source). Details in
 [../dev/flight-kit.md](../dev/flight-kit.md) "Mending first" and [../dev/survival.md](../dev/survival.md).
+
+## Addendum (2026-12-13): the throwaway blocks are no source (Track RF16)
+
+A typed `!mend` on a Realm took `!smelt cobblestone 11`: the bot's own cobblestone, carried beside 16 dirt with
+`throwawayMin` 16, for 1.1 points. Decided: a smelt for experience takes of each throwaway kind (cobblestone, dirt,
+cobbled deepslate, netherrack) only what is over `throwawayMin`, kind by kind (the kinds do not stand in for each other
+everywhere: cobblestone takes a creeper's blast, dirt does not). The chests at home are not the bot's stock and stay a
+source as before.
+
+Measured: unit rf16.test.ts (fails on the base source). Details in [../dev/survival.md](../dev/survival.md)
+"`!mend`: the job and its sources".

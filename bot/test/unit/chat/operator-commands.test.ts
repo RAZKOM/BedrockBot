@@ -685,7 +685,8 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
   it('the preview says the parts, the commands and the time at the rate (and at the fastest); yes builds every part, one undo entry; !undo takes it all back, last part first', async () => {
     const r = rig({ instant: cellsOf });
     const preview = await ask(r, 'preset wall -90 61 0 instant');
-    expect(r.sent).toEqual([]);
+    // the preview changes nothing: only the reach questions (Track RF16), which change nothing either
+    expect(r.sent.filter((c) => !c.startsWith('/testforblock '))).toEqual([]);
     expect(preview.join(' ')).toMatch(/build: preset wall at -90 61 0 instantly: 2 ?174 blocks to set/);
     expect(preview.join(' ')).toMatch(/in 6 parts of whole columns/);
     expect(preview.join(' ')).toMatch(/about \d+ (s|min) at 60 a minute/);
@@ -853,13 +854,23 @@ describe('Track B36: !build ... instant of a box over one part: in parts of whol
   });
 
   it('Track RF14 (W2): the preview\'s time has the walks to the parts (at the walk pace) and says them', async () => {
-    const r = rig({ instant: cellsOf, inFlight: 16 });
+    // (Track RF16: the preview asks the server's reach; this fake server takes commands within 64 blocks of the bot)
+    const r = rig({ instant: cellsOf, inFlight: 16, near: 64 });
     const preview = await ask(r, 'preset wall -90 61 0 instant');
     // the bot at -20.5 -20.5: the parts at the wall's ends are out of the reach every server has
     const m = /after 6 saves for !undo, about (\d+) s with 16 in flight, (\d+) s of it walking\)/.exec(preview.join(' '));
     expect(m).not.toBeNull();
     expect(Number(m![2])).toBeGreaterThan(10);
     expect(Number(m![1])).toBeGreaterThan(Number(m![2]));
+  });
+
+  it('Track RF16 (F8): the preview asks the server\'s reach: one that takes the whole wall from the bot previews no walk', async () => {
+    const r = rig({ instant: cellsOf, inFlight: 16 });
+    const preview = await ask(r, 'preset wall -90 61 0 instant');
+    expect(preview.join(' ')).toMatch(/after 6 saves for !undo, about [^,)]+ with 16 in flight\)/);
+    const asked = r.sent.filter((c) => c.startsWith('/testforblock'));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.length).toBeLessThanOrEqual(3);
   });
 
   it('Track CB1: buildInstantInFlight 4: the preview says the time with 4 in flight; up to 4 unanswered, sent in order, the saves alone; the same wall, the same undo', async () => {

@@ -69,6 +69,8 @@ export interface RunAwayGoal {
   r: number;
   /** `healHome`: the goal's cells also lie within `r` (level) of this point (home: the flight keeps near it). */
   tether?: { x: number; z: number; r: number };
+  /** Track RF16: the goal's feet cells hold no liquid (a flight on foot ends on land, not in a lake). */
+  dry?: boolean;
 }
 
 /** Sky above the head, and the feet no more than a step (0.5625) below the local ground (the 25th percentile of the 7 x 7 column tops around): out of caves and pits. */
@@ -240,16 +242,18 @@ export function goalTest(goal: NavGoal, grid?: GoalGrid, levels: Readonly<LevelW
         return d;
       };
       const tt = goal.tether;
+      // (Track RF16: `dry`, no feet cell in water or lava)
+      const wet = (x: number, y: number, z: number): boolean => goal.dry === true && grid?.cls(x, y, z)?.liquid !== undefined;
       if (tt) {
         // away from the threats and within the tether of home
         const over = (x: number, z: number): number => Math.max(0, Math.hypot(x + 0.5 - tt.x, z + 0.5 - tt.z) - tt.r);
         return {
-          done: (x, _y, z) => minDist(x, z) >= r && over(x, z) === 0,
+          done: (x, y, z) => minDist(x, z) >= r && over(x, z) === 0 && !wet(x, y, z),
           h: (x, _y, z) => Math.max(0, r - minDist(x, z)) + over(x, z),
         };
       }
       return {
-        done: (x, _y, z) => minDist(x, z) >= r,
+        done: (x, y, z) => minDist(x, z) >= r && !wet(x, y, z),
         h: (x, _y, z) => Math.max(0, r - minDist(x, z)),
       };
     }

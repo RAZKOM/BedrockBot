@@ -173,6 +173,12 @@ export const FLEE_AWAY = 12;
 export const FLEE_FAR = 40;
 /** Re-plan the run-away every 2 s. */
 export const FLEE_REPLAN_MS = 2000;
+/**
+ * Track RF16: a shelter or home farther than this (blocks, level) is no flight's goal: the flight runs away and ends when
+ * safe. A minute's flight sprints about 330 blocks on open ground and a way round hills and water is half again its line;
+ * on a Realm each flee after a dodge ran for a home 3 800 blocks off, gave up after 60 s, and once went into a lake.
+ */
+export const FLEE_DEST_MAX = 200;
 /** Home is clear when every threat's bearing is more than this off the home bearing (or it is farther than home). */
 export const FLEE_HOME_ANGLE = 60;
 /** Eat while fleeing below this health ... */
@@ -1549,8 +1555,10 @@ export class PveController {
    * 2 blocks). `kind` is 'shelter' or 'home'. undefined = nowhere to go (run away only).
    */
   fleeTarget(me: Vec3): { to: Vec3; kind: string } | undefined {
-    const shelter = this.d.shelter();
-    const home = this.d.home();
+    // (Track RF16: within FLEE_DEST_MAX only)
+    const near = (p: Vec3 | undefined): Vec3 | undefined => (p && Math.hypot(p.x + 0.5 - me.x, p.z + 0.5 - me.z) <= FLEE_DEST_MAX ? p : undefined);
+    const shelter = near(this.d.shelter());
+    const home = near(this.d.home());
     const dest = shelter ?? home;
     if (!dest) return undefined;
     const c = { x: dest.x + 0.5, y: dest.y, z: dest.z + 0.5 };
@@ -3108,6 +3116,8 @@ class FleeProcess extends BaseProcess {
   private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'unseal' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; shell?: Shell; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined; refugeSaid?: boolean; leaveSaid?: boolean } } | undefined;
   private plan: { why: 'low' | 'creeper'; threat: EntityInfo; foot?: true } | undefined;
   private cooldownUntil = 0;
+  /** Track RF16: the episode whose far legs may end in water (a dry one was found nowhere). */
+  private wetEp: object | undefined;
   /** The last flight ended cornered (no way away): the cooldown then holds even for a hard trigger. */
   private cornered = false;
   private n = 0;
@@ -3598,7 +3608,8 @@ class FleeProcess extends BaseProcess {
     const goal: NavGoal =
       phase === 'home' && dest
         ? { type: 'block', p: dest.to }
-        : { type: 'runAway', from: () => c.threatsNear(c.position(), FLEE_SCAN + 8), r: longLeg ? followRunRadius(nearest) : fleeRadius(phase === 'far' ? 'far' : 'away', nearest, c.rules.fleeLong), ...(tether ? { tether } : {}) };
+        : { type: 'runAway', from: () => c.threatsNear(c.position(), FLEE_SCAN + 8), r: longLeg ? followRunRadius(nearest) : fleeRadius(phase === 'far' ? 'far' : 'away', nearest, c.rules.fleeLong), ...(tether ? { tether } : {}), ...(this.wetEp !== ep ? { dry: true } : {}) };
+    const dry = goal.type === 'runAway' && goal.dry === true; // Track RF16: on land while there is land
 
     if (longLeg && !ep.longSaid) {
       ep.longSaid = true; // said once an episode
@@ -3621,6 +3632,12 @@ class FleeProcess extends BaseProcess {
       }
       if (!r.ok && r.reason !== 'interrupted') {
         c.log.info(`flee: ${e.phase} leg ${r.reason}`);
+        if (dry && r.reason === 'unreachable') {
+          // (Track RF16: no dry place that far: the legs of this flight may end in water)
+          this.wetEp = e;
+          e.goalKey = '';
+          return;
+        }
         e.stallUntil = performance.now() + 1000;
         // a long leg not found: the usual legs for the rest of the flight
 

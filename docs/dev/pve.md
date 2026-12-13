@@ -405,13 +405,14 @@ health went straight back into the fight.
 | Duel instead | one melee mob alone within 16 (no archer, no creeper) and health for 3 more of its hits (the last hit taken within a minute, else 3): no low-health or recovery flight; guard fights it (in place below `fleeHealth`). Not when guard is off, when guard ignores that mob (a failed fight), or when the bot lost 4 or more health in the last 6 s (losing: a zombie hit it 10 times in 10 s while the duel rule waited). A zombie chases as fast as the bot runs: one gauntlet run fled 60 s over 260 blocks with a zombie on its heels and was hit 8 times on the way. Up to 2 archers alone are dueled too ("The floors") |
 | Start | a threat within 4: 10 ticks of sprinting straight away by hand before the first plan (a zombie hits once a second; a zombie with a sword, 5.2 through iron armour, killed the bot in 2 hits while the first plan started) |
 | Leg 1, `away` | `runAway` from every threat within 24 (`from` is a function: the navigator re-checks it at the path's end), goal radius 16, until the nearest threat is 12 away |
-| Leg 2, `home` | the shelter, else home, when every threat within 24 is more than 60 degrees off the home bearing or farther than home (`homeClear`); also when there is no farther place (the last `far` leg was unreachable: an enclosed area; the planner's mob avoidance takes the way around), when 40 blocks were run, or when the danger is over and no command waits |
+| Leg 2, `home` | the shelter, else home, within `FLEE_DEST_MAX` (200 blocks, level; farther is no goal: Track RF16), when every threat within 24 is more than 60 degrees off the home bearing or farther than home (`homeClear`); also when there is no farther place (the last `far` leg was unreachable: an enclosed area; the planner's mob avoidance takes the way around), when 40 blocks were run, or when the danger is over and no command waits |
 | Leg 2, `far` | home blocked or none: `runAway` to nearest + 6 (at least 16, at most 40); with `healHome` kept near home ("Healing at home after a flee") |
+| On land | every `away` and `far` leg ends on a cell with no water or lava in the feet (`runAway`'s `dry`); when no such cell is found (`unreachable`), the rest of that flight's legs may end in water (Track RF16: a flee ran into a lake) |
 | Re-planning | checked every 2 s; a running leg is kept unless the nearest threat gained on the bot (every new goto stops the body briefly) |
 | No plan | a leg that cannot start or finds no way (typically: knocked into the air, `no standable node`) with a threat within 8: 15 ticks of sprinting straight away by hand (yaw away from the threats, weighted by 1/d²), then plan again; without a threat near: 1 s standing. With `fleeNoFall` the run by hand keeps to safe cells (`dodge.ts safeHeading`: that way, else up to 90 degrees off it; none: the body stands; a step down that does not hurt counts as safe since Track M16) |
 | No fall that hurts | `PveRules.fleeNoFall` (on): every leg is a goto with `hurtFalls: false` (docs/dev/pathfinding.md "A walk that takes no fall that hurts"). The fall rules close the falls that hurt only while a hostile is within 16, and the flight runs past 16 by design: on built ground (`gaunt-dodge`, bare, two skeletons) the run took drops of 4 to 8 (1 to 5 health) in 7 of 21 runs, the ledge cell in 3 of 3 off its end |
 | Eating | (health below 10, or recovering with food below 18: natural regeneration needs 18, and a run showed the bot stuck at 12 health for minutes because every kit bite after a flight was cut off by the next guard fight) and every hostile 8 or more away: the kit's `eat()` (one bite at a time); the kit's own automatic eating is held for the flight and restored after. The flee eats from food 10 (`EAT_BEFORE_SPRINT_LOST`, `FOOD_SPRINT_EAT`: below 7 the body cannot sprint) |
-| Ends | arrived (10 s before another flight); 2 s out of danger when there is no home to go to or a command waits; cornered (the 4th no-plan in a row with a threat within 4: guard defends in place; 3 s); caught (a threat within 2.5 that keeps hitting the bot for 3 s of the flight: guard defends in place; 3 s); 60 s |
+| Ends | arrived (10 s before another flight); 2 s out of danger when there is no home to go to (none, or farther than `FLEE_DEST_MAX`) or a command waits; cornered (the 4th no-plan in a row with a threat within 4: guard defends in place; 3 s); caught (a threat within 2.5 that keeps hitting the bot for 3 s of the flight: guard defends in place; 3 s); 60 s |
 | Hysteresis | after a flight, for up to 1 min, a melee hostile within 12 starts a flight again (not a fight) until the health is back to `fleeHealth` + 6 (14); no cooldown after a safe end while recovering. Ranged mobs (`RANGED_TYPES`: the archers, the witch, blaze, ghast, breeze, shulker, evocation_illager and drowned; "One archer list") never start a recovery flight: running from an archer in a line only gives it targets (the first gauntlet runs lost 20 health to two skeletons that way) |
 
 Status: `fleeing away (12)`, `fleeing away (up to 40)`, `fleeing to home 10 -60 3, 12 blocks left`; log lines
@@ -419,6 +420,11 @@ Status: `fleeing away (12)`, `fleeing away (up to 40)`, `fleeing to home 10 -60 
 `flee: away -> far, nearest threat 12.2`, `flee: far -> home (home clear)`,
 `flee: recovering (health 11.8 < 14) with zombie at 6.5`, `flee: arrived after 13.9 s (12 blocks)`. Each flee start emits
 the event `combat.flee`.
+
+A home far off (Track RF16, bot/test/e2e/gaunt-dodge.test.ts with `DODGE_HOME_FAR`, the slope and water cells, bare,
+`mobDodge` on, 2 runs a cell): with home 3 000 blocks off the flight's `home` leg ran 336 blocks in 60 s and the next run
+left the gauntlet; with `FLEE_DEST_MAX` no `home` leg in 4 runs, flights out of danger after 3.2 to 3.5 s, 0 deaths,
+0 ticks in water (the cells' archers stay in reach, so each run's last flight still ends at 60 s).
 
 Rule sets tried before these (decision 0018 "Measured"): no hysteresis died fleeing at 7.9 and fighting again at 8.1;
 hysteresis from every hostile within 16 gave 29 flights, stuck running from archers; without the duel rule 2 of 4 runs were
@@ -1903,7 +1909,10 @@ BDS 1.26.60.6, verified.
   fire or lava names no mob and pve's line says the cause (`pve: took 0.7 damage (suffocation)`, a fall with its height),
   and a mob guessed for a mob's cause says it too (`(projectile: probably skeleton #12, ranged)`); a drowning is the
   server's word when it sent one (Track RF15: a fall beside a skeleton was `probably skeleton #75902, ranged` and made
-  guard say the skeleton hit it, a suffocation in a floor `probably drowned #30342, ranged`).
+  guard say the skeleton hit it, a suffocation in a floor `probably drowned #30342, ranged`). The bot's own poison (`poison`
+  rule) is told by the server's cause first too: a drop of 1 or less while poisoned is the poison only when the cause is
+  `magic` (a poison tick's) or none came; a fall under poison is the fall (Track RF16: `took 0.2 damage (poison, 31 s
+  left)` while the movement line had `(fall)`).
 - **Targeting**: `set_entity_data` `target_eid` = the target's **unique** id (start_game `entity_id` for the bot) when a mob
   starts chasing; 0 when it stops.
 - **Creeper fuse**: actor flag `ignited` in `set_entity_data` `flags`.

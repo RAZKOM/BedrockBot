@@ -298,6 +298,21 @@ of 31 min. It made one walk, read back exact (27 286 of 27 286 cells by the serv
 - Read the build back.
 - For command blocks, `/gamerule commandblocksenabled` says whether the Realm runs them at all.
 
+## Addendum: the preview counts the reach the server shows (Track RF16)
+
+A Realm's answers to the reach question in one castle run: a corner at a chunk distance of 4.1 (offset 4, 1; 17
+squared) was taken, 4.2 (18), 4.5 (20) and 5 were refused. The job walks only when the server refuses a far corner, but
+the instant build's preview counted a walk for every box past the minimum of 4 chunks, and said `77 s of it walking` for
+a castle whose bot walked 13 s.
+
+1. **The answers are kept.** Each answer of the session (the job's walks, the chat previews' reach check) is kept with
+   its chunk distance; the reach is the farthest distance taken nearer than every one refused, never under 4 chunks. A
+   corner taken past a refused one (another player's chunks) does not count.
+2. **The preview asks too.** Before it counts the walks, the preview asks at most 3 far corners of the parts, one a
+   chunk distance, the nearest first, past what the kept answers settle, and stops at the first refusal. Each question
+   is one `/testforblock` that changes nothing.
+3. **Only the walks.** The job still asks before each box it sends; the kept reach only prices the preview.
+
 ## Open points
 
 - No Realm run and no real-player run; the timings are a local server's.

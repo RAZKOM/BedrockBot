@@ -804,9 +804,50 @@ export function farCorners(boxes: readonly Box[], self: Vec3): Vec3[] {
   return [...out.values()].sort((a, b) => far(b) - far(a));
 }
 
-/** Track B36: every corner of `box` (x and z) within the reach every server has from `from`. */
-export function boxInReach(box: Box, from: { x: number; z: number }): boolean {
-  return [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => inCommandReach({ x, z }, from)));
+/** Track B36: every corner of `box` (x and z) within the reach every server has from `from` (Track RF16: or `r` chunks). */
+export function boxInReach(box: Box, from: { x: number; z: number }, r = COMMAND_REACH_CHUNKS): boolean {
+  return [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => inCommandReach({ x, z }, from, r)));
+}
+
+/** Track RF16 (F8): a server's answer to reachCommand: the corner's chunk distance from the bot's chunk, squared, and whether it takes commands there. */
+export interface ReachAnswer {
+  d2: number;
+  ok: boolean;
+}
+
+/** Track RF16 (F8): the chunk distance of `p` from `self`, squared (inCommandReach's measure). */
+export function chunkD2(p: { x: number; z: number }, self: { x: number; z: number }): number {
+  return (chunkOf(p.x) - chunkOf(self.x)) ** 2 + (chunkOf(p.z) - chunkOf(self.z)) ** 2;
+}
+
+/**
+ * Track RF16 (F8): the server's reach (chunks) its answers show: the farthest a corner was taken at nearer than every
+ * corner refused, never under COMMAND_REACH_CHUNKS. A Realm took commands at a chunk distance of 4.1 (17 squared) and
+ * refused them at 4.2 (18) and beyond.
+ */
+export function serverReach(answers: readonly ReachAnswer[]): number {
+  const no = Math.min(Infinity, ...answers.filter((a) => !a.ok).map((a) => a.d2));
+  const yes = Math.max(COMMAND_REACH_CHUNKS ** 2, ...answers.filter((a) => a.ok && a.d2 < no).map((a) => a.d2));
+  return Math.sqrt(yes);
+}
+
+/** Track RF16 (F8): the most questions (reachCommand) a preview asks to learn the server's reach. */
+export const REACH_PROBES = 3;
+
+/**
+ * Track RF16 (F8): the corners a preview asks the server about to learn its reach from `self` (one a chunk distance, the
+ * nearest first, past what `known` answers settle): the far corners (farCorners) of `boxes`. Ask them in order and stop
+ * at the first refusal.
+ */
+export function reachProbes(boxes: readonly Box[], self: Vec3, known: readonly ReachAnswer[], most = REACH_PROBES): Vec3[] {
+  const no = Math.min(Infinity, ...known.filter((a) => !a.ok).map((a) => a.d2));
+  const yes = Math.max(COMMAND_REACH_CHUNKS ** 2, ...known.filter((a) => a.ok && a.d2 < no).map((a) => a.d2));
+  const by = new Map<number, Vec3>();
+  for (const p of farCorners(boxes, self)) {
+    const d2 = chunkD2(p, self);
+    if (d2 > yes && d2 < no && !by.has(d2)) by.set(d2, p);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).slice(0, most).map(([, p]) => p);
 }
 
 /**
@@ -955,12 +996,13 @@ export function probeLeg(nav: ProbeNav, whole: Box, now: () => number = () => pe
  * what the build has put up), times UNPLANNED_DETOUR. RC15: the castle's preview said 30 s of walking by the straight
  * lines, the bot walked 79 s. Blocks.
  */
-export async function walkBlocks(boxes: readonly Box[], whole: Box, from: WalkAt, leg?: WalkLeg): Promise<number> {
+export async function walkBlocks(boxes: readonly Box[], whole: Box, from: WalkAt, leg?: WalkLeg, reach = COMMAND_REACH_CHUNKS): Promise<number> {
   const ring = buildRing(whole);
   let at: WalkAt = { ...from };
   let total = 0;
   for (const box of boxes) {
-    if (boxInReach(box, at)) continue;
+    // (Track RF16, F8: within the server's own reach, `reach` (serverReach): walkNear asks it and walks none)
+    if (boxInReach(box, at, reach)) continue;
     const stands = nearStands(box, whole, at).map((s) => ({ x: s.x + 0.5, z: s.z + 0.5 }));
     if (!stands.length) continue;
     const inside = insideRing(ring, at);

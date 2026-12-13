@@ -431,6 +431,8 @@ export function bodyHitNote(o: { fall?: number | undefined; gliding?: boolean; i
 export const SELF_HURT_MS = 1000;
 /** Bedrock's damage cause of drowning (ActorDamageCause Drowning). */
 const DROWNING_CAUSE = 9;
+/** Track RF16 (F6): Bedrock's damage cause of a poison tick (ActorDamageCause Magic, as a harming potion). */
+const MAGIC_CAUSE = 14;
 
 /** Track RF14 (W5): Bedrock's damage causes (ActorDamageCause) in a word or two. */
 const DAMAGE_CAUSES: Readonly<Record<number, string>> = {
@@ -737,7 +739,9 @@ export class MobTracker {
       const server = this.selfHurt && this.now() - this.selfHurt.at <= SELF_HURT_MS ? this.selfHurt.cause : undefined;
       const raw = server === undefined || MOB_DAMAGE_CAUSES.has(server) ? this.guessAttacker(damage) : undefined;
       // a drop of 1 (at most the level's tick) while poisoned is the poison, not the mob the guess would blame
-      const poisoned = this.o.poisonCause?.() === true && this.selfPoison !== undefined && this.now() < this.selfPoison.until + 1000 && damage <= 1 + 1e-6;
+      const poisoned = this.o.poisonCause?.() === true && this.selfPoison !== undefined && this.now() < this.selfPoison.until + 1000 && damage <= 1 + 1e-6
+        // (Track RF16, F6: the server's cause first: poison's own ticks come as `magic`; a fall under poison was `(poison)`)
+        && (server === undefined || server === MAGIC_CAUSE);
       const drowned = server === undefined ? this.drowning(raw) : server === DROWNING_CAUSE;
       const cause = drowned ? 'drowning' : poisoned ? 'poison' : undefined;
       const guess = cause ? undefined : raw;

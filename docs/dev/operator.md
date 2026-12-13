@@ -298,7 +298,17 @@ it, else round its corners) to the nearest place by it, one inside the ring only
 outside, times `UNPLANNED_DETOUR` 1.5 for the ground's own detours. The castle on hills by water (20 parts, 16 with
 commands) said 30 s of walking by the straight lines (126 blocks) and the bot walked 311 blocks in about 79 s (legs of
 82.9, 62.8 and 54.9 blocks went 1.46 to 1.66 times their way round the ring); round the ring alone it is 212 blocks,
-with the detour 318 blocks, 74 s. The status line counts the parts done as the stop line does and
+with the detour 318 blocks, 74 s. Track RF16: a box the server takes commands in from where the walk stands needs no
+walk, and the preview now counts that reach, not only the minimum every server has: `walkNear` asks the server at a
+box's far corners before it walks, and the preview asks the same way (`reachProbes`: one far corner a chunk distance,
+the nearest first, past what earlier answers settle, at most `REACH_PROBES` 3, stopping at the first refusal). Every
+answer the session gets is kept (`reachSeen`, from `walkNear` and `reachCheck` too), and `serverReach` takes the farthest
+chunk distance taken nearer than every one refused (never under `COMMAND_REACH_CHUNKS`); `walkBlocks` skips a box within
+it. A Realm took commands at a chunk distance of 4.1 (17 squared) and refused them at 4.2 (18), 4.5 and 5: the bot sent
+castle parts 4.1 chunks off with no walk, which the preview had counted as walks (RC16: `77 s of it walking` and `68 s`,
+13 s and 78 s walked; the rest of the gap is which place beside the build a walk ends at). The
+preview logs its walking and the reach it took (`operator: build ...: about 55 blocks of walking to the parts, the
+server's reach 4.12 chunks`). The status line counts the parts done as the stop line does and
 names the part walked to or sent (`10 of 20 parts done, sending part 15`; it said `part 15 of 20`).
 
 **A walk cut short by another process** (Track RF14). `walkNear`'s walk is the job's own goto: a guard fight, the

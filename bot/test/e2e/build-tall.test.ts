@@ -20,7 +20,7 @@
 // blocks placed and dug, the climbs (times the bot came to stand on a block of its scaffold kind from off it), the
 // walks, the falls of more than 3 blocks and the health lost, deaths, the cells that differ, the scaffold left.
 //   BUILD_TALL=1          run it (with BDS_E2E=1)
-//   BUILD_TALL_ONLY       a regular expression of the cases (room|pagoda|house|storeys|ring|glassring|sandring|pit|sandpit; all by default)
+//   BUILD_TALL_ONLY       a regular expression of the cases (room|pagoda|house|storeys|ring|glassring|sandring|pit|sandpit|pitnear; all by default)
 // (B33's castle, 44 x 19 x 44, hours in survival, is measured by the planner only: docs/build.md "Tall builds".)
 //   BUILD_TALL_LABEL      a word for the lines (before / after)
 //   BUILD_TALL_OUT        a file the lines are appended to
@@ -346,27 +346,31 @@ describe.skipIf(!RUN)('@bds build: tall and many-storey builds in survival (deci
     }, 3_700_000);
   }
 
-  // Track B41: a pit the bot stands in, in a mound of stone (the flat world is 3 deep), the wall on the mound's top
-  for (const [c, deep, sides] of [['pit', 10, undefined], ['sandpit', 8, 'sand']] as const) {
-    it.skipIf(!want(c))(`${c}: the bot on the floor of a pit 6 x 6 ${deep} deep${sides ? ` with sides of ${sides}` : ''}, a wall on the ground beside it`, async () => {
+  // Track B41: a pit the bot stands in, in a mound of stone (the flat world is 3 deep), the wall on the mound's top;
+  // Track RF16 (F7) `pitnear`: a pit 6 x 3 with the wall along its edge, the whole pit within the wall's footprint grown
+  // by 3 (shut in there, as on a Realm)
+  for (const [c, deep, sides, z0, z1, off] of [['pit', 10, undefined, -2, 3, 11], ['sandpit', 8, 'sand', -2, 3, 11], ['pitnear', 10, undefined, 0, 2, 3]] as const) {
+    it.skipIf(!want(c))(`${c}: the bot on the floor of a pit 6 x ${z1 - z0 + 1} ${deep} deep${sides ? ` with sides of ${sides}` : ''}, a wall on the ground ${off - z1 - 1} off its edge`, async () => {
       const b = bot!;
       await clearArea(b.truth, area, 24, 24);
       const top = F + deep + 1; // (the mound's feet cell)
       const fill = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, block: string): Promise<unknown> => truthLoaded(b.truth, 'fill', [at.x + x0, y0, at.z + z0, at.x + x1, y1, at.z + z1, block]);
       await fill(-14, F, -14, 14, top - 1, 14, 'stone');
       if (sides) await fill(-6, top - deep, -6, 7, top - 1, 7, sides);
-      await fill(-2, top - deep, -2, 3, top - 1, 3, 'air');
+      await fill(-2, top - deep, z0, 3, top - 1, z1, 'air');
       const text = JSON.stringify({ name: 'pitwall', layers: [['ssss']], legend: { s: 'stone_bricks' } });
       writeFileSync(join(builds, 'pitwall.json'), text);
-      const corner = { x: at.x, y: top, z: at.z + 11 };
+      const corner = { x: at.x, y: top, z: at.z + off };
       const blocks = placeStructure(readLayers(text, 'pitwall'), corner);
       await give(b, new Map([['stone_bricks', 4], [SCAFFOLD, 64], ['iron_pickaxe', 1], ['water_bucket', 1]]));
-      await teleport(b, centre({ x: at.x, y: top - deep, z: at.z }));
+      await teleport(b, centre({ x: at.x, y: top - deep, z: at.z + Math.max(z0, 0) }));
       await sleep(1500);
       const logFrom = b.logs.length;
       const end = await run(b, `${c} ${deep} deep${sides ? ` in ${sides}` : ''}`, `!build file pitwall ${corner.x} ${corner.y} ${corner.z}`, blocks, 300_000);
       const pitLines = b.logs.slice(logFrom).filter((l) => /build: .*(in a pit at|climbing out of the pit|stuck|shut in)/.test(l)).slice(0, 4).map((l) => l.replace(/^.*build: /, ''));
       say(`${c}: ${pitLines.join(' | ') || 'no pit line'}`);
+      // (a dig out from the floor cut a niche into the pit's wall before the column: Track RF16)
+      say(`${c}: shut-in digs ${b.logs.slice(logFrom).filter((l) => /shut in .*digging/.test(l)).length}`);
       expect(end).toMatch(/^build /);
     }, 400_000);
   }

@@ -130,3 +130,12 @@ the walls do (47 blocks), but that setting lets every column of every build be t
    dug from there. Never more than two blocks stand, none is left; their drops fall into the pit, so the column uses a
    block a level, and it is not started with fewer carried (the log says so). Up to 16 deep, the last resort's column
    height. The bridge planner builds pillars in pits up to 16 deep.
+
+## Addendum 5 (Track RF16): the pit's way first, the doorway note for rings only
+
+1. **Shut in at the floor of a pit, the pit's way is asked first.** A pit under the build's footprint grown by 3 is
+   also "shut in" to the rule of decision 0135 (no walk leaves that footprint), and its dig out cut a niche of 2 into
+   the pit's wall on a Realm before the pit's column took over. When the walk's stands lie higher than the pocket, the
+   stair or the column of addendum 4 goes first; the dig out follows only when neither is found or the climb fails.
+2. **The note `no doorway into the ring` is for a ring with no way in.** A storey whose floor is a block of the build
+   over a room under it is entered by its way up (B39), so the plan notes nothing for it.

@@ -104,3 +104,21 @@ bds-gaunt"):
 
 The same gauntlet with the path-reachable targets of [0036](0036-guard-path-reachable-targets.md): 5 of 5 arrived alive,
 mean 80.5 s against 117 s here (0036 "Measured").
+
+## Addendum (2026-12-13): a flight's goal near and on land (Track RF16)
+
+On a Realm a flee from archers with home thousands of blocks off ran its `home` leg toward it, and an `away` leg ended
+in a lake while land was open round it.
+
+1. **Home and the shelter are a flight's goal only within 200 blocks** (`FLEE_DEST_MAX`, level distance). Farther, a
+   flight runs its `far` legs and ends 2 s out of danger, as with no home: a walk of thousands of blocks under fire
+   is no refuge, and the 60 s bound cut it off in the open.
+2. **The `away` and `far` legs end on land**: the navigator's `runAway` goal takes no cell with water or lava in the
+   feet (`dry`). When none is found (`unreachable`: an island, a flooded cave) the rest of that flight's legs may end in
+   water, as before.
+
+Measured on bds-gaunt, `mobDodge` on, bare, the dodge's slope and water cells, 2 runs a cell, home 3 000 blocks off:
+before, one run ran its `home` leg (336 blocks in 60 s) and the next never ended within the test's bound (the bot left
+the gauntlet); after, 0 `home` legs in 4 runs, the flights out of danger ended after 3.2 to 3.5 s (16 to 18 blocks), 0
+deaths, 0 ticks in water. The cells' archers stay in reach, so each run still ends its last flight at the 60 s bound.
+Unit: rf16.test.ts (fails on the base source). Details in [../dev/pve.md](../dev/pve.md) "The flee".

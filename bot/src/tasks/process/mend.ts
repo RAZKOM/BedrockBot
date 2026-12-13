@@ -26,6 +26,7 @@ import { chooseOffer, fishPpm, nearOffers, ppmWords, secondsWords, XP_FISH, XP_R
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, errorResult, failed, partial, type JobResult } from './result.ts';
 import { netherOffer, type NetherSource, type NetherStep } from '../nether-trip.ts'; // Track NQ1: the quartz trip
+import { DEFAULT_THROWAWAY_MIN, throwawaySpare } from '../../skills/survival/keeper.ts'; // Track RF16
 
 /**
  * Decision 0150: how a mend job ended: mended = done; stopped = cancelled by who stopped it; some uses gained but not
@@ -278,6 +279,8 @@ export interface MendSourceState {
   theirs?: readonly Vec3[] | undefined;
   /** What is carried, name -> count (slots 0..35). */
   carried: ReadonlyMap<string, number>;
+  /** Track RF16: the throwaway blocks kept (throwawayMin; DEFAULT_THROWAWAY_MIN when not said): never smelted below it. */
+  throwawayMin?: number;
   /** Raw food carried (the cooker's rawFoodCounts). */
   rawFood: number;
   /** Items the carried fuel smelts (smelt.ts fuelItems). */
@@ -328,7 +331,8 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
   const cap = s.maxItems ?? MEND_SMELT_MAX;
   const want = (xp: number, have: number): number => Math.max(1, Math.min(have, MEND_SMELT_MAX, cap, Math.ceil(s.points / xp)));
   // carried stock, the most experience an item first (none past the chore's hour bound)
-  const carried = [...s.carried].filter(([n, c]) => c > 0 && SMELT_XP[n] !== undefined && !s.tried.has(`smelt:${n}`)).sort((a, b) => SMELT_XP[b[0]]! - SMELT_XP[a[0]]! || b[1] - a[1]);
+  // (Track RF16: the throwaway blocks only over throwawayMin: the typed `!mend` took `!smelt cobblestone 11`, the bot's own stock)
+  const carried = [...throwawaySpare(s.carried, s.throwawayMin ?? DEFAULT_THROWAWAY_MIN)].filter(([n, c]) => c > 0 && SMELT_XP[n] !== undefined && !s.tried.has(`smelt:${n}`)).sort((a, b) => SMELT_XP[b[0]]! - SMELT_XP[a[0]]! || b[1] - a[1]);
   const food = s.rawFood > 0 && !s.tried.has('cook') && cap > 0;
   const best = cap > 0 ? carried[0] : undefined;
   // the fuel carried, then (Track RF9) the fuel at home: a step that burns more than is carried takes the rest first
@@ -384,7 +388,9 @@ export function mendOffers(s: MendSourceState, o: { oreRisky?: boolean } = {}): 
   const fuelHome = (n: number): boolean => n > s.fuelItems;
   // (Track XP2: where each pays, for a trip's near rule: the home's chests and its furnace, the ore, the bank)
   const atHome = s.homeWalk !== undefined ? { walk: s.homeWalk } : {};
-  for (const [from, stock] of [['carried', s.carried], ['home', s.home]] as const) {
+  // (Track RF16: the carried throwaway blocks only over throwawayMin: a typed `!mend` smelted the bot's own 11 cobblestone)
+  const carried = throwawaySpare(s.carried, s.throwawayMin ?? DEFAULT_THROWAWAY_MIN);
+  for (const [from, stock] of [['carried', carried], ['home', s.home]] as const) {
     for (const [item, c] of stock) {
       const xp = SMELT_XP[item];
       if (xp === undefined || c <= 0 || s.tried.has(`${from === 'home' ? 'home' : 'smelt'}:${item}`)) continue;
@@ -535,6 +541,8 @@ export interface MendJobDeps {
   /** Track FR8 (W10): the experience the output of the bot's own furnace at `at` pays once smelted; undefined: not known. */
   furnaceXp?(at: Vec3): number | undefined;
   carried(): ReadonlyMap<string, number>;
+  /** Track RF16: the throwawayMin setting. */
+  throwawayMin?(): number;
   rawFood(): number;
   fuelItems(): number;
   /** The smeltables in the chests at home while they are in reach (the chest memory). */
@@ -673,7 +681,7 @@ export class MendJob {
     const output = plan && this.chore?.until !== undefined && d.furnaceXp ? this.outputs(opened) : undefined;
     // Track NQ1: the Nether trip for a typed job and the chore's planner, never a trip's mend
     const nether = (!this.chore || plan) && this.chore?.until === undefined ? d.netherSource?.() : undefined;
-    return { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}), ...(nether ? { nether } : {}) };
+    return { points, furnaces, theirs, carried: d.carried(), ...(d.throwawayMin ? { throwawayMin: d.throwawayMin() } : {}), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}), ...(nether ? { nether } : {}) };
   }
 
   /** Track FR8 (W10): the bot's own furnace outputs not opened yet whose experience is known, with their wait (s). */

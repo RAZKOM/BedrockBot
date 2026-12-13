@@ -4166,7 +4166,9 @@ dirt and an iron pickaxe, the same file on the code before and after:
   fall into the opening, waits with it and is placed after it, bottom up, from outside. Among doorways: built over
   already first, then the fewest blocks (a step counts 2), then the nearest. A ring that has none is built from columns
   outside as before, and the plan's log line says why (`no doorway into the ring round x y z (no cell of its wall that
-  can wait open has a floor under it): built from columns outside`).
+  can wait open has a floor under it): built from columns outside`). A storey (an inside whose floor is a block of the
+  build over a room under it) gets no such line: its way in is the way up (`climbWay`), not a doorway (Track RF16: a
+  house's upper storey was logged so, then entered by its hatch).
 - **A way up hangs on scaffold of its own, and its hatch may be glass** (plan.ts `climbWay`). B39's way needed a hatch
   of a block that drops itself and a wall running down beside its ladders to a reached stand. A storey with a glass
   floor had no hatch, and a room on pillars (nothing under its floor) had no wall: their upper cells were skipped. Now a
@@ -4183,6 +4185,13 @@ dirt and an iron pickaxe, the same file on the code before and after:
   the drops fall into the pit, so it uses a block a level. The column is taken when no stair is found or the stair
   digs more than twice the column's blocks (each placed and dug), and the bot carries enough (else it says so); it
   goes up to 16 deep (the last resort's column height). The bridge planner builds pillars in pits up to 16 deep.
+  A pit under the build's own footprint (its floor within the footprint grown by 3, where the shut-in rule looks) is
+  asked as a pit first: when the walk's stands lie higher than the pit, the stair or the column is tried before the
+  shut-in rule's dig out, which only cut a niche into the pit's wall (Track RF16: in a pit 10 deep beside a wall the
+  rule dug 2 blocks, `shut in ... digging 2 blocks to get out`, before the column took over). The column's own drops
+  still fall to the pit's floor: a block a level is used up, as the column is priced. Measured on bds-build (e2e
+  build-tall `pitnear`: a pit 6 x 3, 10 deep, the wall of 4 along its edge): before, `shut in ... digging 2 blocks to
+  get out` and then the column of 9; after, the column of 9 alone, 4 of 4 placed in 22 s, no scaffold left.
 
 ### Measured (Track B41, offline)
 

@@ -2687,7 +2687,13 @@ export class BuildRunner implements BuildWork {
     const strict = !shut && again && /no progress possible|unreachable|trapped|no path|stuck/.test(why ?? '');
     // Track B40: the reach proof says no walk gets to `goals` (stands higher than the pocket the bot is in): a pit, climbed
     // out of at once by steps cut up its side (the walks that wait for it before a second try came from it too)
-    if (!shut && !strict) return goals?.length && NO_WAY_PIT.test(why ?? '') ? this.getOut(f, true, why ?? 'unreachable', epoch, goals) : false;
+    const pitWay = goals?.length && NO_WAY_PIT.test(why ?? '');
+    if (!shut && !strict) return pitWay ? this.getOut(f, true, why ?? 'unreachable', epoch, goals) : false;
+    // Track RF16 (F7): shut in where a pit's way applies (the walk's stands higher than the pocket: pitWayOut, pitColumn),
+    // the pit's way first: in a pit 10 deep under the build's footprint the shut-in rule dug a niche of 2 into its wall
+    // (out of the footprint, still in the pit) before the pit's column took over
+    if (shut && pitWay && (await this.getOut(f, true, why ?? 'unreachable', epoch, goals))) return true;
+    if (epoch !== this.epoch) return false;
     return this.getOut(f, strict, why ?? 'walk failed', epoch);
   }
 

@@ -65,6 +65,10 @@ import {
   nearStands,
   probeLeg,
   walkBlocks,
+  chunkD2,
+  reachProbes,
+  serverReach,
+  type ReachAnswer,
   WALK_BLOCKS_PER_S,
   COMMAND_BLOCKS,
   deleteCommand,
@@ -470,6 +474,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
   const now = o.now ?? Date.now;
   const book = o.book ?? new OperatorBook(operatorFile(o.values), (m) => log.warn(m));
   const progressFile = buildProgressFile(o.values);
+  /** Track RF16 (F8): the server's answers to reachCommand this session (serverReach: the reach the preview's walks take). */
+  const reachSeen: ReachAnswer[] = [];
   let proc: OperatorProcess | undefined;
   const live = (): OperatorProcess | undefined => (proc && !proc.done ? proc : undefined);
   /** The previews waiting for their `yes`, by sender and command. */
@@ -606,6 +612,13 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     log.debug(`operator: ${cmd}: ${r.ok ? 'ok' : 'refused'} ${r.messageId ?? r.error ?? ''} [${r.params.join(', ')}] ${r.ms} ms`);
     return r;
   };
+  /** Track RF16 (F8): reachOf of the answer `r` for corner `p` asked from `self`, kept (reachSeen) when it says. */
+  const reachAsk = (p: Vec3, self: { x: number; z: number }, r: Answer): boolean | undefined => {
+    const ok = reachOf(r);
+    if (ok !== undefined) reachSeen.push({ d2: chunkD2(p, self), ok });
+    if (reachSeen.length > 64) reachSeen.splice(0, reachSeen.length - 64);
+    return ok;
+  };
   /** Cheats on and op'd, else the words that say so. */
   const opCheck = async (cmd: string): Promise<string | undefined> => {
     const c = runner();
@@ -627,7 +640,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     if (!self) return undefined;
     for (const p of farCorners(boxes, self)) {
       const r = await send(reachCommand(p));
-      const ok = reachOf(r);
+      const ok = reachAsk(p, self, r);
       log.info(`operator: ${cmd}: ${p.x} ${p.z} (${Math.round(Math.hypot(p.x + 0.5 - self.x, p.z + 0.5 - self.z))} blocks out): ${ok === undefined ? `no answer (${serverWords(r)})` : ok ? 'the server takes commands there' : `out of the server's reach (${r.messageId ?? ''})`}`);
       if (ok === false) return outOfReachWords(cmd, boxes, p, self);
     }
@@ -1016,7 +1029,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       if (ok(self)) return undefined;
       if (self && !playerOver(box, [self])) {
         let all = true;
-        for (const p of farCorners([box], self)) if (reachOf(await send(reachCommand(p), perMinute)) !== true) all = false;
+        for (const p of farCorners([box], self)) if (reachAsk(p, self, await send(reachCommand(p), perMinute)) !== true) all = false;
         if (all) return undefined;
       }
       const walk = o.walk ?? (d.skills ? (goal: NavGoal, opts: GotoOptions) => d.skills!.goto(goal, opts) : undefined);
@@ -1101,7 +1114,12 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       // (Track RF15, F1: each walk planned by the navigator over the known world as walkNear walks it, else round the
       // build: the castle's preview said 30 s of walking by the straight lines and the bot walked 79 s round it)
       const nav = o.walkNav ?? d.skills?.nav;
-      const blocks = await walkBlocks(order, box, self, nav ? probeLeg(nav, box) : undefined);
+      // (Track RF16, F8: within the reach the server shows, as walkNear asks it: a few corners asked here first, the
+      // nearest first, to the first refusal. RC16: a castle previewed 77 s of walking, walked 13 s)
+      for (const p of runner() ? reachProbes(order, self, reachSeen) : []) if (reachAsk(p, self, await send(reachCommand(p))) !== true) break;
+      const reach = serverReach(reachSeen);
+      const blocks = await walkBlocks(order, box, self, nav ? probeLeg(nav, box) : undefined, reach);
+      log.info(`operator: build ${c.what}: about ${Math.round(blocks)} blocks of walking to the parts, the server's reach ${reach.toFixed(2)} chunks`);
       if (blocks > 0) info.walkS = blocks / WALK_BLOCKS_PER_S;
     }
     const steps =parts.flatMap((p) => (p.plan ? [...p.plan.passes[0], ...p.plan.passes[1], ...p.plan.passes[2]] : []));

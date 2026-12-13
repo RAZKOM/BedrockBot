@@ -2812,8 +2812,11 @@ function doorways(p: Planner, todo: readonly Item[], world: (c: Cell) => BlockLi
         }
       }
     }
+    // (Track RF16: a storey, its floor a block of the build over a room under it, has its way up (climbWay): no note. The
+    // house's upper storey was logged `no doorway into the ring round ...: built from columns outside`, and went in by its hatch)
+    const storey = part.some((u) => byKey.has(key(add(u, 0, -1, 0))) && passable(view.blockAt(add(u, 0, -2, 0))));
     if (best) out.push({ cells: best.cells, inside: keys, above: best.above, ...(best.step ? { step: best.step } : {}) });
-    else notes.push(`no doorway into the ring round ${cellText(part[0]!)} (${NO_DOOR_WHY[stage]}): built from columns outside`);
+    else if (!storey) notes.push(`no doorway into the ring round ${cellText(part[0]!)} (${NO_DOOR_WHY[stage]}): built from columns outside`);
   }
   return { doors: out, notes };
 }

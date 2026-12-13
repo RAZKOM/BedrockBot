@@ -596,6 +596,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     post,
     stand,
     carried,
+    throwawayMin: () => d.settings.get('throwawayMin'), // Track RF16
     rawFood: () => [...rawFoodCounts(inv.slots).values()].reduce((a, b) => a + b, 0),
     fuelItems: () => fuelItems(inv.slots),
     home: () => {

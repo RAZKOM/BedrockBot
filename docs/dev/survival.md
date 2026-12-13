@@ -596,7 +596,8 @@ the one named is, the bound (`MEND_DEFAULT_MIN` 15, 1 to 120 minutes) or no sour
 1. the bot's own furnace (`SmeltControl.held()`: the one a smelt of its left its input in; the output taken, once a
    job);
 2. a smelt of what is carried (`SMELT_XP`: raw gold 1 an item, raw iron and copper 0.7, raw food 0.35 by `!cook`,
-   cobblestone 0.1; logs and sand are kept), sized to the points wanted and to the fuel carried, and for a typed job
+   cobblestone 0.1; logs and sand are kept; of each throwaway kind only what is over `throwawayMin`, keeper.ts
+   `throwawaySpare`: Track RF16, a typed `!mend` smelted the bot's 11 cobblestone beside 16 dirt), sized to the points wanted and to the fuel carried, and for a typed job
    with the home in reach also to the fuel in the chests at home (`homeFuel`: coal and charcoal, then logs, then
    planks, `MEND_HOME_FUEL`): the step carries `fuelHome`, the items to bring, and the job takes them out
    (`withdrawFuel`, the home withdrawal) before it smelts (`mend: fuel out of the chests at home: 8 oak_log`). Before

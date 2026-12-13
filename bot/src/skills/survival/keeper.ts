@@ -23,7 +23,22 @@ import { recoveredSlots } from '../items/recovered.ts'; // a player's things fet
 
 export const DEFAULT_THROWAWAY_MIN = 16;
 export const THROWAWAY_BLOCKS: readonly string[] = ['cobblestone', 'dirt', 'cobbled_deepslate', 'netherrack'];
-export const DEFAULT_JUNK: readonly string[] = ['rotten_flesh', 'poisonous_potato', 'string', 'spider_eye'];
+/**
+ * Track RF16: the carried counts `carried` with each throwaway kind cut to what of it is over `min` (throwawayMin), for a
+ * use that only spends them (a smelt for experience). Kind by kind: the kinds do not stand in for each other everywhere
+ * (cobblestone takes a creeper's blast, dirt does not). A typed `!mend` smelted the bot's 11 cobblestone (with 16 dirt)
+ * for 1.1 points.
+ */
+export function throwawaySpare(carried: ReadonlyMap<string, number>, min: number): Map<string, number> {
+  const out = new Map(carried);
+  for (const k of THROWAWAY_BLOCKS) {
+    const n = (carried.get(k) ?? 0) - Math.max(0, min);
+    if (n > 0) out.set(k, n);
+    else out.delete(k);
+  }
+  return out;
+}
+export const DEFAULT_JUNK: readonly string[] =['rotten_flesh', 'poisonous_potato', 'string', 'spider_eye'];
 const INVENTORY_SIZE = 36;
 
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
