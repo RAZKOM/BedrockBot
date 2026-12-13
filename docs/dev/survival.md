@@ -625,6 +625,15 @@ in it (the next !mend takes it)`, and with nothing mended the cause is `nothing 
 experience comes with the output)`. A furnace that held nothing gives no step and no line (the collect's log says
 `the furnace at 10 64 -20 held nothing to take`, not `took 0 ...`).
 
+The smelt pays as it goes (Track RF17): while input is left the cooker takes what lies in the output every
+`COOK_TAKE_TICKS` (1 200 ticks, a minute), each take inside the piece's hold, and a take moves all of the output, into a
+matching stack and then other slots (`TAKE_SPLITS` 4), where it took only the room of one stack. A job's step ends as
+soon as the pieces have what the job wanted (`need().points` 0), not at the smelt's end. There is no one-minute bound on
+a smelt: `smeltFit` fits a step to the time the job's bound leaves (15 minutes by default), and a step is at most
+`MEND_STEP_MS` (12 minutes). On a Realm a typed `!mend` smelted 58 raw copper in 581 s beside a carried stack of 18
+ingots: the output was taken once, at the end, 46 of 58 (the room of that stack), and 12 ingots and their experience
+stayed in the furnace; now the 58 come out over 10 takes and the step ends when the pieces are mended.
+
 The piece comes into the hotbar once for the whole job (a move or swap per ore takes longer than the orbs). A step that
 gave nothing is not chosen again. The steps are the bot's own commands; `!mend stop`, `!stop` and every command that
 moves the bot end the job. The mine source walks and digs away from where the bot stands, so it keeps the strict rule:
@@ -639,6 +648,13 @@ with nothing mended it names the cause, the hand's last refusal in a step that p
 (uses gained 0: not held: a zombie 5 blocks off with a clear way to me (6 path blocks)) in 1 min: smelted 8 raw_iron;
 stopped: ...`. The no-source reason lists what is missing: fuel, something to smelt, an ore with a pickaxe, the post's
 reason. The whole end line is logged as `mend: the job's end: ...` (a chat reply may be cut at its limit).
+
+Each step's choice is logged in one line with the offers it was chosen over (Track RF17, `choiceLine`): `mend: chose a
+trip to the Nether for quartz (the portal 60 blocks off) for 57 points: the fastest offer, 22 points a minute; offers:
+smelting 64 raw_copper from the chests at home (4.0 points a minute)`. The reason is the job's own: its own furnace's
+output first, the planner's fastest offer (the Nether trip), the first source at hand in a typed `!mend`'s order, or
+the planner's choice (the chore); at most `CHOICE_OFFERS` 6 other offers, an offer that cannot run with why. The chat
+says only the step, as before. Before, a plain `!mend` that went to the Nether said nothing of why.
 
 `!mend status` (`mendStatusLine`): `mend: Mending on elytra 131/432, diamond_pickaxe 1200/1561, diamond_chestplate
 500/528 (worn), diamond_sword full; no Mending: trident (1/250, worn out: cannot be mended), diamond_axe`, then the
@@ -667,6 +683,12 @@ reach it (the hold rule says no) or idle with none. It keeps the last hour.
   removed away from the body counted, whatever its distance).
 - A `!mend` job's end is followed by `mend: where the points went: ...` for the job's own time; the log's `mend: the
   job's end: ...` line carries both.
+- Each use counts once (Track RF17): the ledger also keeps every fall of a piece's uses while its number of pieces
+  stays (`worn`), and a piece both mended and worn in the window is said as its real change with both parts:
+  `pickaxe +226 uses (358 mended, 132 worn)`; one not worn as before, `elytra +40 uses`. On a Realm's Nether trips the
+  line said `pickaxe +358` and `+547` for real changes of 226 and 340: the mending was right (53 quartz at 3.5 points
+  an ore, half a point a use: 358 uses), and the 140 digs had worn 132 off meanwhile; read as the change it counted
+  the wear twice.
 
 The same counting, kept per orb and per kill with the bot's state, is the e2e probe test/e2e/mend-night.ts (below).
 

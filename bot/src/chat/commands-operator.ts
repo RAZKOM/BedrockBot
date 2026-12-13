@@ -1118,8 +1118,10 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       // nearest first, to the first refusal. RC16: a castle previewed 77 s of walking, walked 13 s)
       for (const p of runner() ? reachProbes(order, self, reachSeen) : []) if (reachAsk(p, self, await send(reachCommand(p))) !== true) break;
       const reach = serverReach(reachSeen);
-      const blocks = await walkBlocks(order, box, self, nav ? probeLeg(nav, box) : undefined, reach);
-      log.info(`operator: build ${c.what}: about ${Math.round(blocks)} blocks of walking to the parts, the server's reach ${reach.toFixed(2)} chunks`);
+      // (Track RF17, F2: each walk with the walls of the parts sent before it up, as the job walks it; the walks logged)
+      const legs: string[] = [];
+      const blocks = await walkBlocks(order, box, self, nav ? probeLeg(nav, box) : undefined, reach, legs);
+      log.info(`operator: build ${c.what}: about ${Math.round(blocks)} blocks of walking to the parts${legs.length ? ` (${legs.join(', ')})` : ''}, the server's reach ${reach.toFixed(2)} chunks`);
       if (blocks > 0) info.walkS = blocks / WALK_BLOCKS_PER_S;
     }
     const steps =parts.flatMap((p) => (p.plan ? [...p.plan.passes[0], ...p.plan.passes[1], ...p.plan.passes[2]] : []));

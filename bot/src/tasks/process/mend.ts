@@ -446,6 +446,47 @@ export function planMendSource(s: MendSourceState, o: { trips: boolean; critical
   return { kind: 'none', why: `no source of experience: ${c.why ?? 'none near'}` };
 }
 
+/** Track RF17 (F3): the offers a choice line names at most (the chosen one apart). */
+export const CHOICE_OFFERS = 6;
+
+/**
+ * Track RF17 (F3): a job's choice of its next step in one line for the log, with every offer the planner priced (its
+ * rate, or why it cannot run) and why this one: `chose a trip to the Nether for quartz (the portal 60 blocks off) for 57
+ * points: the fastest offer, 22 points a minute; offers: smelting 64 raw_copper from the chests at home (4.0 points a
+ * minute)`. A typed `!mend` chose the
+ * trip with no reason anywhere (RC17). `plan`: the chore's planner (by time), else a typed job's order (its own furnace
+ * output first, the trip when it is the fastest offer, then what is carried, the chests at home, the ore near, fishing,
+ * the post).
+ */
+export function choiceLine(s: MendSourceState, step: MendStep, plan?: { trips: boolean; critical: boolean; near?: number | undefined }): string {
+  const offers = mendOffers(s, plan ? { oreRisky: true } : {});
+  const c = chooseOffer({ points: s.points, critical: plan?.critical ?? false }, plan?.near !== undefined ? nearOffers(offers, plan.near) : offers, { trips: plan?.trips ?? true });
+  const key = stepKey(step);
+  const mine = c.ranked.find((x) => x.step !== undefined && stepKey(x.step) === key);
+  const what = mine?.what ?? stepWhat(step);
+  const why =
+    step.kind === 'collect'
+      ? 'my own furnace output comes first'
+      : plan || step.kind === 'nether'
+        ? mine && c.best === mine
+          ? `the fastest offer, ${ppmWords(mine.rate)}`
+          : "the planner's choice"
+        : `the first source at hand in the order of a typed !mend${mine ? `, ${ppmWords(mine.rate)}` : ''}`;
+  const rest = c.ranked.filter((x) => x !== mine).slice(0, CHOICE_OFFERS).map((x) => `${x.what} (${x.no ?? ppmWords(x.rate)})`);
+  return `chose ${what} for ${s.points} points: ${why}; ${rest.length ? `offers: ${rest.join(', ')}` : 'no other offer'}`;
+}
+
+/** Track RF17 (F3): a step in words when no offer priced it (the furnace output, the post). */
+function stepWhat(s: MendStep): string {
+  if (s.kind === 'collect') return `the output of the furnace at ${s.at.x} ${s.at.y} ${s.at.z}`;
+  if (s.kind === 'post') return `the post (${s.at})`;
+  if (s.kind === 'nether') return 'the trip to the Nether for quartz';
+  if (s.kind === 'fish') return `fishing at the water by ${s.stand.x} ${s.stand.y} ${s.stand.z}`;
+  if (s.kind === 'smelt') return `smelting ${s.n} ${s.item}${s.from === 'home' ? ' from the chests at home' : ''}`;
+  if (s.kind === 'cook') return `cooking ${s.n} raw food`;
+  return `mining the ${s.block} near`;
+}
+
 /** The tried key of a step (a step that gave nothing is not chosen again in the job). */
 export function stepKey(s: MendStep): string {
   if (s.kind === 'nether') return 'nether'; // Track NQ1
@@ -637,6 +678,9 @@ export class MendJob {
     });
   }
 
+  /** Track RF17 (F3): the state and the planner of the last choice (choose), for its log line. */
+  private chosenFrom: { s: MendSourceState; plan?: { trips: boolean; critical: boolean; near?: number | undefined } } | undefined;
+
   /** The step for the next points now (chooseMendSource over what is at hand; the chore's sources only for a chore). */
   private choose(points: number, tried: ReadonlySet<string>, opened: ReadonlySet<string>): MendStep | { kind: 'none'; why: string } {
     const state = this.state(points, tried, opened);
@@ -644,7 +688,10 @@ export class MendJob {
     // Track RF12 (W3): while a furnace it filled works, the chore fills no other (it comes back for that one)
     const working = this.working();
     const cap = this.chore ? (working ? 0 : this.chore.cap()) : 0;
-    const c = this.chore && plan ? planMendSource(planState(state, cap), { trips: plan.trips(), critical: plan.critical(), near: plan.near }) : chooseMendSource(this.chore ? choreState(state, cap) : state);
+    const planned = this.chore && plan ? { trips: plan.trips(), critical: plan.critical(), near: plan.near } : undefined;
+    const from = planned ? planState(state, cap) : this.chore ? choreState(state, cap) : state;
+    this.chosenFrom = { s: from, ...(planned ? { plan: planned } : {}) };
+    const c = planned ? planMendSource(from, planned) : chooseMendSource(from);
     if (c.kind === 'none' && working) return { kind: 'none', why: `the furnace at ${working.at.x} ${working.at.y} ${working.at.z} smelts what I put in (ready in ${Math.ceil(working.ms / 1000)} s): I come back for its output` };
     return c;
   }
@@ -795,6 +842,8 @@ export class MendJob {
           break;
         }
         let step: MendStep = chosen;
+        // Track RF17 (F3): what was chosen and over which offers, in one line (the chat stays terse)
+        if (this.chosenFrom) d.log?.info(`mend: ${choiceLine(this.chosenFrom.s, step, this.chosenFrom.plan)}`);
         if (step.kind === 'smelt' || step.kind === 'cook') {
           // Track RF9 (W9): no more in than the time left smelts
           const fit = smeltFit(step.n, this.minutes * 60_000 - (d.now() - this.startedAt));
@@ -879,7 +928,8 @@ export class MendJob {
           const product = step.kind === 'smelt' ? smeltedOf(step.item) : undefined;
           const p0 = product ? (d.carried().get(product) ?? 0) : 0;
           this.phase = `!${cmd}`;
-          const last = await d.run(cmd, name, MEND_STEP_MS, () => this.aborted !== undefined || d.now() - this.startedAt > this.minutes * 60_000);
+          // (Track RF17, F5: the step also ends once the pieces have what the job wanted: a smelt pays as it goes)
+          const last = await d.run(cmd, name, MEND_STEP_MS, () => this.aborted !== undefined || d.now() - this.startedAt > this.minutes * 60_000 || this.need().points <= 0);
           n = step.kind === 'smelt' ? c0 - (d.carried().get(step.item) ?? 0) : step.kind === 'cook' ? c0 - d.rawFood() : Number(/(\d+)\/\d+/.exec(last ?? '')?.[1] ?? 0);
           if (product) taken = Math.max(0, (d.carried().get(product) ?? 0) - p0);
           if (step.kind === 'smelt' && n > 0) this.chore?.spent(n);

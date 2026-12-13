@@ -112,7 +112,9 @@ describe('F1: the preview counts the walks to the parts along the way, round the
       // a wall across the way: the walk goes round its end, and the estimate with it
       const walled = await opx.probeLeg!(navOf(new NavGrid(world(true))), whole)(from, stands, false);
       expect(walled!.blocks).toBeGreaterThan(a!.blocks + 30);
-      expect(await opx.walkBlocks([part], whole, from, opx.probeLeg!(navOf(new NavGrid(world(true))), whole))).toBeCloseTo(walled!.blocks, 6);
+      // (Track RF17, F2: walkBlocks prices only what is built before the walk: nothing before the first part)
+      const first = await (opx.probeLeg!(navOf(new NavGrid(world(true))), whole) as unknown as (...a: unknown[]) => Promise<{ blocks: number }>)(from, stands, false, []);
+      expect(await opx.walkBlocks([part], whole, from, opx.probeLeg!(navOf(new NavGrid(world(true))), whole))).toBeCloseTo(first.blocks, 6);
     });
   });
 });

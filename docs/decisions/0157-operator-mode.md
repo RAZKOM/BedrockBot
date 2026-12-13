@@ -313,6 +313,15 @@ a castle whose bot walked 13 s.
    is one `/testforblock` that changes nothing.
 3. **Only the walks.** The job still asks before each box it sends; the kept reach only prices the preview.
 
+## Addendum: the preview walks as the job does (Track RF17)
+
+On a Realm the castle's preview said `77 s of it walking` (about 333 blocks, reach 4.12 chunks) and the job walked
+once, 60.8 blocks in 13.2 s: the preview priced each walk round the whole build's ring, while the job walks with only
+the parts sent before it standing, across the rest of the site. Decided: a walk in the preview is priced round the
+parts sent before it, by the navigator and in the fallback alike, and the preview's log names each walk. Measured: unit
+rf17.test.ts, the castle's boxes and order over flat ground at that reach: one walk, 10 to 16 s (the whole build's
+ring: more than 10 blocks longer). Details in [../dev/operator.md](../dev/operator.md).
+
 ## Open points
 
 - No Realm run and no real-player run; the timings are a local server's.

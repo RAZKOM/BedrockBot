@@ -34,6 +34,14 @@ export const FURNACE_FUEL = 1;
 export const FURNACE_OUTPUT = 2;
 /** fuellings a batch may add after its first once the slot runs empty (a kind each time it runs out). */
 export const COOK_REFUELS = 3;
+/**
+ * Track RF17 (F5): while a batch smelts, what lies in the output is taken this often (ticks): a furnace pays its
+ * experience at the take, and a `!mend` smelt of 58 raw copper stood 581 s by the furnace with nothing mended until the
+ * last take (and the job could not end when the pieces were mended).
+ */
+export const COOK_TAKE_TICKS = 1200;
+/** Track RF17 (F5): takes of one output at most (a matching stack with room, then another slot, ...). */
+const TAKE_SPLITS = 4;
 
 /** Ticks per item: furnace 200, smoker 100. */
 export function cookTicksOf(block: string): number {
@@ -465,6 +473,7 @@ export class Cooker {
     let lastCount = input.count;
     let lastChange = this.tick();
     let lastFuel = this.tick();
+    let lastTake = this.tick();
     let refuels = 0;
     for (;;) {
       if (cancelled()) return 'interrupted';
@@ -478,6 +487,12 @@ export class Cooker {
         lastChange = this.tick();
       }
       if (n === 0) break;
+      // Track RF17 (F5): the output taken as it grows (its experience with it), every COOK_TAKE_TICKS while input is left
+      if (this.tick() - lastTake >= COOK_TAKE_TICKS) {
+        lastTake = this.tick();
+        if (view()[FURNACE_OUTPUT]) await this.takeOutput(w, res);
+        if (cancelled()) return 'interrupted';
+      }
       if (view()[FURNACE_FUEL]) lastFuel = this.tick();
       else {
         // docs/dev/food.md "Fuel for the whole batch": the fuel slot empty with input left. The slot takes one
@@ -617,14 +632,30 @@ export class Cooker {
     return true;
   }
 
-  /** Take the output stack into the inventory (a matching stack with room, else an empty slot). */
+  /**
+   * Take the output stack into the inventory (a matching stack with room, else an empty slot). Track RF17 (F5): all of
+   * it, in more takes when one slot has not the room (RC17: 58 copper ingots and a carried stack of 18: 46 were taken and
+   * 12 left in the furnace with their experience).
+   */
   private async takeOutput(w: { id: number }, res: CookResult): Promise<void> {
-    const out = this.d.world.inventory.window(w.id)?.slots[FURNACE_OUTPUT] ?? null;
-    if (!out) return;
+    const first = this.d.world.inventory.window(w.id)?.slots[FURNACE_OUTPUT] ?? null;
+    if (!first) return;
+    const all = async (): Promise<number> => {
+      let got = 0;
+      for (let i = 0; i < TAKE_SPLITS; i++) {
+        const out = this.d.world.inventory.window(w.id)?.slots[FURNACE_OUTPUT] ?? null;
+        if (!out) break;
+        const n = await this.take(w, FURNACE_OUTPUT, 'furnace_output', out);
+        if (n <= 0) break;
+        got += n;
+        res.cooked[out.name] = (res.cooked[out.name] ?? 0) + n;
+      }
+      return got;
+    };
     // a carried Mending piece held for the take (the orbs come at the body)
     const h = this.mendHandle;
-    const n = this.d.mend && h !== undefined ? await this.d.mend.take(h, () => this.take(w, FURNACE_OUTPUT, 'furnace_output', out)) : await this.take(w, FURNACE_OUTPUT, 'furnace_output', out);
-    if (n > 0) res.cooked[out.name] = (res.cooked[out.name] ?? 0) + n;
+    if (this.d.mend && h !== undefined) await this.d.mend.take(h, all);
+    else await all();
   }
 
   private async takeBack(w: { id: number }, slot: number, containerId: string): Promise<void> {

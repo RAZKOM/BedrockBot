@@ -16,7 +16,7 @@ import { minerTunnelWorld } from '../skills/mine/wire.ts';
 import { DEFAULT_THROWAWAY } from '../skills/nav/actions.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { xpTotal } from '../tasks/mend-ledger.ts';
-import { addTrip, goldPlan, lavaEdges, sameStack, sourceRefusal, stayCosts, type NetherSource, type PortalHistory } from '../tasks/nether-trip.ts';
+import { addTrip, GOLDEN_ARMOUR, goldFetch, goldPlan, lavaEdges, sameStack, sourceRefusal, stayCosts, type NetherSource, type PortalHistory } from '../tasks/nether-trip.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { NetherTripProcess, type NetherTripDeps, type NetherTripOptions, type NetherTripReport } from '../tasks/process/nether-trip.ts';
@@ -85,6 +85,19 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
     return cells;
   };
 
+  const homeIn = (): boolean => homeControlOf(task)?.logistics.inReach().inReach ?? false;
+  /** Track RF17 (F1): the golden armour pieces the chests at home in reach hold (the chest memory), by name. */
+  const goldHome = (): Record<string, number> | undefined => {
+    const s = supplyOf(task);
+    if (!s || !homeIn()) return undefined;
+    const out: Record<string, number> = {};
+    for (const name of GOLDEN_ARMOUR) {
+      const n = s.available(name).home;
+      if (n > 0) out[name] = n;
+    }
+    return out;
+  };
+
   const make = (o: NetherTripOptions): NetherTripProcess => {
     const kit = survivalKitOf(task);
     const p: NetherTripProcess = new NetherTripProcess(
@@ -145,6 +158,15 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
           }
           return got;
         },
+        // Track RF17 (F1): none carried: a golden piece out of the chests at home in reach
+        goldHome,
+        fetchGold: async (name) => {
+          const s = supplyOf(task);
+          if (!s || !homeIn()) return false;
+          const before = s.loose(name);
+          const r = await s.ensure(name, before + 1, { home: true, boxes: false, cancelled: () => p.done });
+          return r.loose > before;
+        },
         // Track NQ2: the stay digs to buried quartz (the miner's tunnel view), closes an opening onto lava with a
         // throwaway block, and climbs back up by a pillar of them
         tunnel: minerTunnelWorld({ skills, world }),
@@ -200,7 +222,8 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
     // a trip that would be refused is offered with why (the planner names it)
     const last = lastEnd?.portal === portalKey() ? lastEnd : undefined;
     const refused = sourceRefusal({
-      gold: !!goldPlan(inv.slots, kit?.armour.worn() ?? []),
+      // (Track RF17, F1: or one in the chests at home in reach, which the trip takes first)
+      gold: !!goldPlan(inv.slots, kit?.armour.worn() ?? []) || !!goldFetch(goldHome() ?? {}, kit?.armour.worn() ?? []),
       pickaxe: inv.slots.slice(0, 36).some((s) => s?.name.endsWith('_pickaxe')),
       health: world.self.health,
       food: pve.food(),

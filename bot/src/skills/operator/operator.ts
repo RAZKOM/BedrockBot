@@ -951,10 +951,11 @@ export type WalkAt = XZ & { y?: number };
 
 /**
  * Track RF15 (F1): one walk of walkBlocks: from `at` to the places `stands` (nearStands, as walkNear walks to them;
- * `inside`, whether the walk starts on the build's ring, buildRing), the place it ends at and its blocks; undefined
- * when it cannot say (then the way round the build is taken).
+ * `inside`, whether the walk starts on the ring, buildRing, of what is built), the place it ends at and its blocks;
+ * undefined when it cannot say (then the way round what is built is taken). Track RF17 (F2): `built`, the boxes the job
+ * has sent before this walk (their walls are up when it walks); undefined: the whole build (RF15's rule).
  */
-export type WalkLeg = (at: WalkAt, stands: readonly XZ[], inside: boolean) => Promise<{ to: WalkAt; blocks: number } | undefined> | { to: WalkAt; blocks: number } | undefined;
+export type WalkLeg = (at: WalkAt, stands: readonly XZ[], inside: boolean, built?: readonly Box[]) => Promise<{ to: WalkAt; blocks: number } | undefined> | { to: WalkAt; blocks: number } | undefined;
 
 /** Track RF15 (F1): the navigator's plan of one walk of the preview's walkBlocks: at most this many nodes ... */
 export const WALK_PROBE_NODES = 40_000;
@@ -967,19 +968,23 @@ export const RING_STEP_TICKS = 40;
 
 /**
  * Track RF15 (F1): a walk of walkBlocks planned by the navigator over the known world (skills/home/reach.ts probePath, the
- * walk's own rules: no digging, breaking, placing or long fall) to any of the places, the ring of `whole` (buildRing)
- * priced away from a walk that starts off it; undefined when it cannot plan it (no feet known, no node there, no way
- * found within the budget or in the loaded world, the preview's time for plans spent).
+ * walk's own rules: no digging, breaking, placing or long fall) to any of the places, the ring (buildRing) of each box
+ * built before it (`built`; undefined: `whole`) priced away from a walk that does not start on it; undefined when it
+ * cannot plan it (no feet known, no node there, no way found within the budget or in the loaded world, the preview's
+ * time for plans spent). Track RF17 (F2): only what the job has built when it walks is priced: the whole build's ring sent
+ * RC17's preview round a castle on hills by water (77 s of walking) while the job, with one part built, walked across
+ * the site once (60.8 blocks, 13.2 s).
  */
 export function probeLeg(nav: ProbeNav, whole: Box, now: () => number = () => performance.now()): WalkLeg {
-  const ring = buildRing(whole);
-  const onRing = (x: number, z: number): boolean => x + 0.5 > ring.x0 && x + 0.5 < ring.x1 && z + 0.5 > ring.z0 && z + 0.5 < ring.z1;
   let spent = 0;
-  return async (at, stands, inside) => {
+  return async (at, stands, _inside, built) => {
     if (at.y === undefined || spent >= WALK_PROBES_MS) return undefined;
     const t0 = now();
+    // (the rings the walk does not start on: a walk from the site goes off it as it lies)
+    const rings = (built ?? [whole]).map(buildRing).filter((r) => !insideRing(r, at));
+    const onRing = (x: number, z: number): boolean => rings.some((r) => x + 0.5 > r.x0 && x + 0.5 < r.x1 && z + 0.5 > r.z0 && z + 0.5 < r.z1);
     const goal: NavGoal = { type: 'any', goals: stands.map((s) => ({ type: 'xz' as const, x: Math.floor(s.x), z: Math.floor(s.z) })) };
-    const r = await probePath(nav, goal, { x: at.x, y: at.y, z: at.z }, { nodes: WALK_PROBE_NODES, ms: Math.min(WALK_PROBE_MS, WALK_PROBES_MS - spent), noLongFalls: true, ...(inside ? {} : { cellCost: (x: number, _y: number, z: number) => (onRing(x, z) ? RING_STEP_TICKS : 0) }) });
+    const r = await probePath(nav, goal, { x: at.x, y: at.y, z: at.z }, { nodes: WALK_PROBE_NODES, ms: Math.min(WALK_PROBE_MS, WALK_PROBES_MS - spent), noLongFalls: true, ...(rings.length ? { cellCost: (x: number, _y: number, z: number) => (onRing(x, z) ? RING_STEP_TICKS : 0) } : {}) });
     spent += now() - t0;
     if (r?.status !== 'found' || r.path.length === 0) return undefined;
     const end = r.path[r.path.length - 1]!;
@@ -991,33 +996,46 @@ export function probeLeg(nav: ProbeNav, whole: Box, now: () => number = () => pe
  * Track RF14 (W2), Track RF15 (F1): about how far the bot walks to send a build's parts from `from`: the boxes in the
  * order the job comes to them (a part's later passes too); a box out of the reach every server has from where the bot
  * then stands is walked to, to the places walkNear walks to (nearStands), along `leg` when it says the way (the
- * navigator's plan over the known world), else round the build: the shortest way round its ring (detourBlocks) to the
- * nearest of them by it, a place inside the ring only from inside it or when none is outside (walkNear's walks go round
- * what the build has put up), times UNPLANNED_DETOUR. RC15: the castle's preview said 30 s of walking by the straight
- * lines, the bot walked 79 s. Blocks.
+ * navigator's plan over the known world), else round what is built: the shortest way round its ring (detourBlocks) to
+ * the nearest of them by it, a place inside the ring only from inside it or when none is outside (walkNear's walks go
+ * round what the build has put up), times UNPLANNED_DETOUR. RC15: the castle's preview said 30 s of walking by the
+ * straight lines, the bot walked 79 s. Track RF17 (F2): each walk as the job walks it, with the walls of the boxes sent
+ * before it up and no other (`built`): RC17's preview went round the whole castle's ring, 77 s, and the job, with one
+ * part built, walked across the site once in 13.2 s, every other part then in the server's reach. `legs`, when given,
+ * gets a word for each walk (`to x z: N blocks`). Blocks.
  */
-export async function walkBlocks(boxes: readonly Box[], whole: Box, from: WalkAt, leg?: WalkLeg, reach = COMMAND_REACH_CHUNKS): Promise<number> {
-  const ring = buildRing(whole);
+export async function walkBlocks(boxes: readonly Box[], whole: Box, from: WalkAt, leg?: WalkLeg, reach = COMMAND_REACH_CHUNKS, legs?: string[]): Promise<number> {
   let at: WalkAt = { ...from };
   let total = 0;
+  const built: Box[] = [];
   for (const box of boxes) {
     // (Track RF16, F8: within the server's own reach, `reach` (serverReach): walkNear asks it and walks none)
-    if (boxInReach(box, at, reach)) continue;
+    if (boxInReach(box, at, reach)) {
+      built.push(box);
+      continue;
+    }
     const stands = nearStands(box, whole, at).map((s) => ({ x: s.x + 0.5, z: s.z + 0.5 }));
-    if (!stands.length) continue;
-    const inside = insideRing(ring, at);
-    const walked = await leg?.(at, stands, inside);
+    if (!stands.length) {
+      built.push(box);
+      continue;
+    }
+    const up = built.length ? boundsOf(built) : undefined;
+    const ring = up ? buildRing(up) : undefined;
+    const inside = !!ring && insideRing(ring, at);
+    const walked = await leg?.(at, stands, inside, [...built]);
+    built.push(box);
     if (walked) {
       total += walked.blocks;
+      legs?.push(`to ${Math.floor(walked.to.x)} ${Math.floor(walked.to.z)}: ${walked.blocks.toFixed(1)} blocks`);
       at = walked.to;
       continue;
     }
-    const outside = stands.filter((s) => !insideRing(ring, s));
+    const outside = ring ? stands.filter((s) => !insideRing(ring, s)) : stands;
     const usable = inside || outside.length === 0 ? stands : outside;
     let best: XZ | undefined;
     let bestD = Infinity;
     for (const s of usable) {
-      const dd = detourBlocks(whole, at, s);
+      const dd = up ? detourBlocks(up, at, s) : Math.hypot(s.x - at.x, s.z - at.z);
       if (dd < bestD) {
         bestD = dd;
         best = s;
@@ -1025,6 +1043,7 @@ export async function walkBlocks(boxes: readonly Box[], whole: Box, from: WalkAt
     }
     if (!best) continue;
     total += bestD * UNPLANNED_DETOUR;
+    legs?.push(`to ${Math.floor(best.x)} ${Math.floor(best.z)}: ${(bestD * UNPLANNED_DETOUR).toFixed(1)} blocks (not planned)`);
     at = best;
   }
   return total;

@@ -6,7 +6,8 @@
 //   start    refused before anything moves: not in the overworld, no portal waypoint, nothing to mend, health or food under
 //            14, no pickaxe, no golden piece (point 4)
 //   stow     an elytra carried that is not the piece being mended goes into the chests at home (point 7)
-//   gold     the golden piece on (pinned: the armour pass leaves it) (point 4)
+//   gold     the golden piece on (pinned: the armour pass leaves it) (point 4); none carried: one out of the chests at
+//            home first (Track RF17)
 //   there    the portal trip (PortalProcess, run as this job's own step): the walk to the portal is on foot (point 7)
 //   arrive   back at once when the bot arrives burning, among fires or where it could not step into the portal again (point 3)
 //   stay     the quartz within NETHER_RADIUS of the portal, nearest first, dug with the piece in the hand; ended by a ghast's
@@ -36,10 +37,13 @@ import { EYE_HEIGHT } from '../../skills/dig/look.ts';
 import type { SkillResult } from '../../skills/types.ts';
 import { dimensionName, dimWaypointName, NETHER, OVERWORLD } from '../../world/dimension.ts';
 import type { ItemStack } from '../../world/types.ts';
-import { arrivalCheck, ARRIVAL_FIRE_R, dropAllowance, entryCells, frontFloors, ghastCheck, goldPlan, groundMissing, isLiquid, lavaOpened, NETHER_BELOW, NETHER_RADIUS, netherDigRule, stackId, stayCheck, stepRule, strayElytra, Trail, type GoldPlan, type StackId, type TripEntity } from '../nether-trip.ts';
+import { arrivalCheck, ARRIVAL_FIRE_R, dropAllowance, entryCells, frontFloors, ghastCheck, goldFetch, goldPlan, groundMissing, isLiquid, lavaOpened, NETHER_BELOW, NETHER_RADIUS, netherDigRule, stackId, stayCheck, stepRule, strayElytra, Trail, type GoldPlan, type StackId, type TripEntity } from '../nether-trip.ts';
 import type { ProcessMover } from './goto.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { feetIn, PortalProcess, type PortalDeps, type PortalOutcome } from './portal.ts';
+
+/** Point 4's refusal: no golden piece carried, worn or (Track RF17) in the chests at home in reach. */
+const NO_GOLD = 'no golden armour piece to wear (piglins turn on a player who wears none): bring a golden helmet';
 
 /** The process's name (chat/commands-portal.ts keeps it through a dimension change). */
 export const NETHER_TRIP = 'nethertrip';
@@ -156,6 +160,12 @@ export interface NetherTripDeps {
   park?: ((slots: readonly number[]) => Promise<number>) | undefined;
   /** RC16 fault 2: take these very items (their name, wear, enchantments) back out of the chests at home; how many came. */
   fetch?(items: readonly StackId[]): Promise<number | boolean>;
+  /**
+   * Track RF17 (F1): what the chests at home in reach hold of the golden armour pieces (name -> count; undefined or empty:
+   * none, or no home in reach), and take one of `name` out of them (true: it is carried now).
+   */
+  goldHome?(): Readonly<Record<string, number>> | undefined;
+  fetchGold?(name: string): Promise<boolean>;
   home?(): Vec3 | undefined;
   /** Experience points in the bar (a total), for the report. */
   xp?(): number | undefined;
@@ -370,8 +380,17 @@ export class NetherTripProcess extends BaseProcess {
           break;
         }
         case 'gold': {
-          const plan = goldPlan(this.d.slots(), this.d.worn());
-          if (!plan) return void (await this.end(false, 'no golden armour piece to wear (piglins turn on a player who wears none): bring a golden helmet', { refused: true }));
+          let plan = goldPlan(this.d.slots(), this.d.worn());
+          // Track RF17 (F1): none carried or worn: one out of the chests at home first
+          const fetch = plan ? undefined : this.goldAtHome();
+          if (fetch && this.d.fetchGold) {
+            this.line = `taking a ${fetch.replace(/_/g, ' ')} out of the chests at home`;
+            const got = await this.d.fetchGold(fetch);
+            if (t !== this.token) return;
+            this.log.info(`nether trip: ${got ? `the ${fetch} taken out of the chests at home` : `the chests at home gave no ${fetch}`}`);
+            plan = goldPlan(this.d.slots(), this.d.worn());
+          }
+          if (!plan) return void (await this.end(false, NO_GOLD, { refused: true }));
           if ('from' in plan) {
             this.line = `putting on the ${plan.item}`;
             const ok = await this.d.wear(plan.from, true);
@@ -549,13 +568,20 @@ export class NetherTripProcess extends BaseProcess {
     if (h < NETHER_BELOW) return `health ${Math.floor(h)} under ${NETHER_BELOW}: let me heal first`;
     if (f < NETHER_BELOW) return `food ${Math.floor(f)} under ${NETHER_BELOW}: let me eat first`;
     if (!this.d.slots().some((s) => s?.name.endsWith('_pickaxe'))) return 'no pickaxe to mine quartz with';
-    if (!goldPlan(this.d.slots(), this.d.worn())) return 'no golden armour piece to wear (piglins turn on a player who wears none): bring a golden helmet';
+    if (!goldPlan(this.d.slots(), this.d.worn()) && !this.goldAtHome()) return NO_GOLD;
     this.uses0 = usesBy(this.d.pieces());
     this.xp0 = this.d.xp?.();
     this.homeAt = this.d.home?.();
     const me = this.d.portal.position() ?? this.d.world.self.pos;
     if (this.homeAt && Math.hypot(me.x - this.homeAt.x - 0.5, me.z - this.homeAt.z - 0.5) > HOME_NEAR) this.homeAt = undefined;
     return undefined;
+  }
+
+  /** Track RF17 (F1): the golden piece to take out of the chests at home (goldFetch), when the trip can take one. */
+  private goldAtHome(): string | undefined {
+    if (!this.d.fetchGold) return undefined;
+    const home = this.d.goldHome?.();
+    return home ? goldFetch(home, this.d.worn()) : undefined;
   }
 
   /** The overworld's `portal` waypoint (the trip's way there). */

@@ -170,7 +170,8 @@ or held, so the bot takes care of it:
   stop it).
 - **Where the points went**: `!mend status` adds a line for the last hour (`mend: the last hour: elytra +40 uses,
   helmet +6 uses; 4 points to the experience bar (3 in fights, 1 while walking); orbs 3 left lying (about 5 points)`),
-  and a `!mend` job's end line is followed by `mend: where the points went: ...` for the job. Each orb mends one
+  and a `!mend` job's end line is followed by `mend: where the points went: ...` for the job. A piece that was also
+  worn meanwhile is said with both: `pickaxe +226 uses (358 mended, 132 worn)`. Each orb mends one
   damaged Mending piece the bot wears or holds, chosen by the game: with a damaged Mending helmet and leggings worn,
   the elytra in the hand gets a quarter to two fifths of what comes while it is held (the rest mends the armour;
   nothing is lost). Points go to the experience bar only when no damaged Mending

@@ -245,7 +245,13 @@ first step to the last:
    One golden armour piece is never junk while the bot has no other (skills/inventory/junk.ts `goldKept`: the one the
    trip would wear), and `!unload` keeps it carried while none is worn (skills/home/unloader.ts `gearKept`): `!unload`
    threw the trip's golden helmet away as spare against the netherite helmet worn, and the next trip was refused for
-   no gold.
+   no gold. Track RF17: golden armour in the chests at home or in a carried box no longer makes the carried piece spare
+   (`CoverPiece.away`; on a Realm `!unload` threw the carried golden helmet away twice with six in the chests at home,
+   where the trip does not look); a piece worn or a second carried one still does, and a chest's own golden pieces
+   are judged as before. A trip with no golden piece carried or worn takes one out of the chests at home
+   (`goldFetch`: the piece there that costs the least armour where it goes; the `gold` phase, the home withdrawal),
+   logs `nether trip: the golden_helmet taken out of the chests at home` and wears it; it is refused only when the
+   home has none either.
 3. **Gold on** (`goldPlan`, point 4): a golden piece already worn is enough; else the carried golden piece that costs
    the least armour where it goes (`armourScore`: a golden helmet for a netherite one costs the least) is put on with a
    pin (armour.ts `wearSlot`: the armour pass leaves it), and the piece it replaced goes back on after the trip. A wear

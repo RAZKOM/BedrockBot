@@ -14,8 +14,9 @@
 //              (armourScore, the tool tier), then the uses left. Never a piece with any enchantment (neverSpare), nor
 //              the slots the caller keeps (`keep`: a tool kept for mending, what a running build carries). A bow and a
 //              crossbow rank by their uses only: the one best is kept when no other is carried, boxed or at home (the
-//              unload stores bows: UNUSED_GEAR). One golden armour piece is kept while the bot has no other (goldKept,
-//              RC16: piglins, the Nether trip's gold). `keepMobGear` (setting, default off) turns this part off
+//              unload stores bows: UNUSED_GEAR). One golden armour piece is kept while the bot has no other on it
+//              (goldKept, RC16: piglins, the Nether trip's gold; Track RF17: a carried one though the home chests hold
+//              more). `keepMobGear` (setting, default off) turns this part off
 //   surplus    arrows beyond ARROW_KEEP when a bow or crossbow is kept (none kept: every arrow), phantom membranes beyond
 //              MEMBRANE_KEEP (the elytra renewal's material, `!repair`), what the home chests hold counted first; none
 //              while an elytra is owned (worn, carried, boxed or at home: ownsElytra, Track RF4)
@@ -133,6 +134,8 @@ export interface CoverPiece {
   name: string;
   /** Unknown (a piece known by its name only: in a chest, in a box): counted as unworn. */
   damage?: number | undefined;
+  /** Track RF17 (F1): in the home chests or a carried shulker box, not on the body or loose in the inventory. */
+  away?: boolean;
 }
 
 /** One piece in the spare judgement's ranking (slot -1: a cover piece known by name). */
@@ -197,7 +200,7 @@ export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 
   const cover: CoverPiece[] = [];
   for (const w of opts.worn ?? []) cover.push(typeof w === 'string' ? { name: w } : { name: w.name, damage: w.damage });
   // the home chests and the carried boxes: known by name only (a bow there is one the bot has: the unload stores them)
-  for (const src of [opts.stored ?? {}, opts.boxed ?? {}]) for (const [k, v] of Object.entries(src)) if (v > 0) cover.push({ name: k });
+  for (const src of [opts.stored ?? {}, opts.boxed ?? {}]) for (const [k, v] of Object.entries(src)) if (v > 0) cover.push({ name: k, away: true });
   const candidates: JunkItem[] = [];
   const mine = new Set(items.map((i) => i.slot));
   for (const it of [...(opts.own ?? []), ...items]) {
@@ -215,26 +218,29 @@ export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 
 const isGoldenArmour = (n: string): boolean => n.startsWith('golden_') && armourSlotOf(n) !== undefined;
 
 /**
- * RC16 fault 3: one golden armour piece is gear, never junk, while the bot has no other (worn, in its boxes, in the home
- * chests, or kept): piglins leave a player who wears one alone, and the Nether trip is refused without one (the Realm:
- * `!unload` threw the trip's golden helmet away as spare against the netherite one worn, and the next trip was refused
- * for no gold). The one kept is the trip's own choice (tasks/nether-trip.ts goldPlan): the least armour lost where it
- * goes on, then the most uses left, then a carried one. The slot kept, or undefined.
+ * RC16 fault 3: one golden armour piece is gear, never junk, while the bot has no other on it (worn, or carried and kept):
+ * piglins leave a player who wears one alone, and the Nether trip is refused without one (the Realm: `!unload` threw the
+ * trip's golden helmet away as spare against the netherite one worn, and the next trip was refused for no gold). The one
+ * kept is the trip's own choice (tasks/nether-trip.ts goldPlan): the least armour lost where it goes on, then the most
+ * uses left, then a carried one. Track RF17 (F1): golden pieces in the home chests or a carried box (`away` cover) are
+ * no reason to throw the carried one away (the trip wears a carried piece: RC17's `!unload` threw the golden helmet away
+ * twice, 6 golden helmets at home); they keep a piece in a chest from being kept, as before. The slot kept, or undefined.
  */
 export function goldKept(candidates: readonly JunkItem[], cover: readonly CoverPiece[]): number | undefined {
-  if (cover.some((c) => isGoldenArmour(bare(c.name)))) return undefined;
+  if (cover.some((c) => !c.away && isGoldenArmour(bare(c.name)))) return undefined;
+  const goldAway = cover.some((c) => c.away && isGoldenArmour(bare(c.name)));
   const wornAt = new Map<number, number>();
   for (const c of cover) {
     const s = armourSlotOf(bare(c.name));
-    if (s !== undefined) wornAt.set(s, Math.max(wornAt.get(s) ?? 0, armourScore(bare(c.name))));
+    if (s !== undefined && !c.away) wornAt.set(s, Math.max(wornAt.get(s) ?? 0, armourScore(bare(c.name))));
   }
   let best: { slot: number; loss: number; left: number; away: number } | undefined;
   for (const it of candidates) {
     const n = bare(it.name);
-    if (it.count <= 0 || !isGoldenArmour(n)) continue;
+    const away = Number(it.slot < 0 || it.slot >= 36);
+    if (it.count <= 0 || !isGoldenArmour(n) || (away && goldAway)) continue;
     const loss = (wornAt.get(armourSlotOf(n)!) ?? 0) - armourScore(n);
     const left = durabilityLeft({ name: n, damage: it.damage ?? 0 }) ?? 0;
-    const away = Number(it.slot < 0 || it.slot >= 36);
     if (!best || loss < best.loss || (loss === best.loss && (left > best.left || (left === best.left && away < best.away)))) best = { slot: it.slot, loss, left, away };
   }
   return best?.slot;

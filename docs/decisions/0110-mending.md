@@ -535,3 +535,21 @@ source as before.
 
 Measured: unit rf16.test.ts (fails on the base source). Details in [../dev/survival.md](../dev/survival.md)
 "`!mend`: the job and its sources".
+
+## Addendum (2026-12-13): the choice said, each use counted once, a smelt that pays as it goes (Track RF17)
+
+Realm check 17: a plain `!mend` went to the Nether with no word of why; the ledger said `pickaxe +358` and `+547` for
+real changes of 226 and 340; a typed `!mend` stood 581 s by a furnace for 58 raw copper and took 46 ingots out.
+
+1. **The choice in one log line.** Each step logs what it chose, for how many points, why (its own furnace first, the
+   fastest offer, the first at hand in the typed order, the planner's choice) and the other offers with their rates.
+   The chat stays as terse as before; the panel has no mend offers to show it in.
+2. **The ledger's mending is gross; the wear is said beside it.** The counted mending was right (the quartz's points
+   matched it); the pieces' own wear meanwhile was the gap. A piece both mended and worn is said as its change with
+   both parts, `+226 uses (358 mended, 132 worn)`.
+3. **A smelt pays as it goes.** The output is taken every minute while input is left, all of it (more than one stack
+   if needed), and a step ends once the pieces have what the job wanted. No one-minute bound was ever decided: a step
+   fits the job's bound (15 minutes by default) and is at most 12 minutes.
+
+Measured: unit rf17.test.ts (F3, F4, F5 fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
+"`!mend`: the job and its sources" and "Where the points went: the ledger".

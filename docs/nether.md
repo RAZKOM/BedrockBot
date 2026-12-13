@@ -59,14 +59,14 @@ back. It is off by default.
 The rules of a trip:
 
 - **A golden armour piece is worn there.** The bot puts on the golden piece it carries that costs it the least armour
-  (a golden helmet is best) and takes it off again after. Without one the trip is refused: piglins attack a player who
-  wears no gold.
+  (a golden helmet is best) and takes it off again after. With none carried it takes one out of the chests at home.
+  With none there either the trip is refused: piglins attack a player who wears no gold.
 - **The elytra stays at home** unless it is the piece being mended: a death in the Nether loses what the bot carries.
   It is put into a chest at home first and the very same elytra (its wear and enchantments) is taken back after, every
   one it left; with no chest at home in reach the trip is refused. The bot walks to the portal and never flies on a
   trip.
-- **One golden piece is never thrown away**: while the bot has no other golden armour piece (worn, in its boxes or at
-  home), `!unload` and the junk rule keep the one it carries for the next trip.
+- **One golden piece is never thrown away**: while the bot wears no golden armour piece and carries no other,
+  `!unload` and the junk rule keep the one it carries for the next trip, whatever the chests at home hold.
 - **It goes back at once** when it arrives burning, among fires, or at a portal with no place to stand in front of it.
   Where the ground in front of the portal is too low to step in from, it first puts one of its cobblestone or
   netherrack blocks there and stays.

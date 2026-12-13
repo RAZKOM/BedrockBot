@@ -285,3 +285,13 @@ target is no reason to end it; the trail's points can be dug away by ores mined 
 it found.
 
 `mendNether` stays off by default.
+
+## Addendum (2026-12-13): the trip's golden piece (Track RF17)
+
+Realm check 17: `!unload` threw the carried golden helmet away twice as mob gear, since the chests at home held six
+golden helmets; the trip does not look in them, so the next trip had none. Decided: golden armour at home or in a box no
+longer makes the one carried spare (only a golden piece worn or a second carried one does), and a trip with no golden
+piece carried takes the one at home that costs the least armour where it goes before it is refused.
+
+Measured: unit rf17.test.ts (fails on the base source). Details in [../dev/nether.md](../dev/nether.md) "The quartz
+trip" and [../dev/inventory.md](../dev/inventory.md).

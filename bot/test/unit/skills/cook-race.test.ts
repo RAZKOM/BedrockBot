@@ -184,7 +184,8 @@ describe('Cooker against a furnace ahead of the model (Track C2)', () => {
     const r = await f.cooker.cook({}, () => false);
     expect(r).toMatchObject({ ok: true, reason: 'done', cooked: { cooked_beef: 6 }, fuel: { oak_planks: 3 } });
     expect(f.statuses.every((s) => s === 'ok')).toBe(true);
-    expect(f.moves()).toEqual(['place 3 -> furnace_fuel (71)', 'place 6 -> furnace_ingredient (0)', 'take 6 -> hotbar (0)']);
+    // (Track RF17, F5: the output taken each minute while input is left: 5 after 1 200 ticks, then the last)
+    expect(f.moves()).toEqual(['place 3 -> furnace_fuel (71)', 'place 6 -> furnace_ingredient (0)', 'take 5 -> hotbar (0)', 'take 1 -> hotbar (501)']);
   });
 
   it('a fuel item taken while the request is on its way (refused, 50): planned again from what the slot holds after, not from the rolled-back guess', async () => {

@@ -306,7 +306,14 @@ answer the session gets is kept (`reachSeen`, from `walkNear` and `reachCheck` t
 chunk distance taken nearer than every one refused (never under `COMMAND_REACH_CHUNKS`); `walkBlocks` skips a box within
 it. A Realm took commands at a chunk distance of 4.1 (17 squared) and refused them at 4.2 (18), 4.5 and 5: the bot sent
 castle parts 4.1 chunks off with no walk, which the preview had counted as walks (RC16: `77 s of it walking` and `68 s`,
-13 s and 78 s walked; the rest of the gap is which place beside the build a walk ends at). The
+13 s and 78 s walked; the rest of the gap is which place beside the build a walk ends at). Track RF17: a walk is priced
+round the parts sent before it (the ring of their bounds, `WalkLeg`'s `built`), not the whole build's: the job walks
+while only those stand, and the ring of the whole build sent the preview's walks round a site the bot walked across.
+A walk the navigator cannot plan goes round the same ring (straight when nothing is built yet). The preview's log
+names each walk (`(to X Z: N blocks)`, `(not planned)` for one priced round the ring). On a Realm's castle the
+preview said `77 s of it walking` (about 333 blocks) where the job sent part 4 from where it stood, walked once to
+send part 6 (60.8 blocks in 13.2 s) and had every other part in reach from there; the same build over flat ground
+in the unit case now previews that one walk, 10 to 16 s. The
 preview logs its walking and the reach it took (`operator: build ...: about 55 blocks of walking to the parts, the
 server's reach 4.12 chunks`). The status line counts the parts done as the stop line does and
 names the part walked to or sent (`10 of 20 parts done, sending part 15`; it said `part 15 of 20`).

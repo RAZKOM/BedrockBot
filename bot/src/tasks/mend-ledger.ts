@@ -5,7 +5,10 @@
 // `/xp` is no orb's), with what the bot was doing then: the piece in the hand (`held`), a fight (the blade in the hand), a
 // walk, a job, or idle with the hand refused for a hostile near (`refused`) or not (`idle`). Orbs that went away from the
 // bot (despawned, or out of its view) and orbs still lying are counted too, so `!mend status` and `!mend`'s end line say
-// in plain words how many points went where.
+// in plain words how many points went where. Track RF17 (F4): what the pieces' own use wore off in the same time is kept
+// too (a fall of a piece's uses, any tick), so each use is counted once: a piece mended 358 uses while its digs wore 132
+// off says `pickaxe +226 uses (358 mended, 132 worn)`, its real change, where RC17 said `pickaxe +358 uses` for a pickaxe
+// that went 1691 -> 1917.
 import type { Vec3 } from '../world/types.ts';
 import { USES_PER_XP } from '../skills/survival/mend.ts';
 
@@ -52,6 +55,8 @@ export interface LedgerEntry {
 export interface LedgerSummary {
   /** Uses mended by piece (short names). */
   uses: Map<string, number>;
+  /** Track RF17 (F4): uses the pieces' own use wore off by piece (short names), in the same time. */
+  worn: Map<string, number>;
   /** Points to the bar, by what the bot was doing. */
   bar: number;
   barBy: Partial<Record<LedgerState, number>>;
@@ -92,6 +97,8 @@ const dist3 = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z
 
 export class MendLedger {
   private readonly entries: LedgerEntry[] = [];
+  /** Track RF17 (F4): falls of a piece's uses (its own use wore them off), by short name. */
+  private readonly wear: { at: number; to: string; uses: number }[] = [];
   private readonly orbs = new Map<bigint, OrbSeen>();
   /** Orbs gone: when, whether at the body, and the nearest each came to the bot. */
   private readonly goneLog: { at: number; first: number; picked: boolean; near: number }[] = [];
@@ -152,6 +159,8 @@ export class MendLedger {
       const was = this.uses.get(k);
       // (a piece more or fewer of that kind: a new baseline, no gain)
       if (was?.n === v.n && v.left > was.left) this.rise({ at: t.now, to: k, points: (v.left - was.left) / USES_PER_XP, state: st() }, orb);
+      // (Track RF17, F4: a fall is the piece's own use: a dig, a hit taken, a flight)
+      else if (was?.n === v.n && v.left < was.left) this.wear.push({ at: t.now, to: k, uses: was.left - v.left });
     }
     this.uses = now;
     if (t.xp !== undefined) {
@@ -162,6 +171,7 @@ export class MendLedger {
     const old = t.now - LEDGER_KEEP_MS;
     while (this.entries.length && this.entries[0]!.at < old) this.entries.shift();
     while (this.goneLog.length && this.goneLog[0]!.at < old) this.goneLog.shift();
+    while (this.wear.length && this.wear[0]!.at < old) this.wear.shift();
     this.me = t.me;
   }
 
@@ -192,7 +202,9 @@ export class MendLedger {
     const gone = this.goneLog.filter((g) => g.at >= from);
     const me = this.me;
     const lying = me ? [...this.orbs.values()].filter((o) => o.first >= from && dist3(o.last, me) <= LEDGER_LYING_R).length : 0;
-    return { uses, bar, barBy, picked: gone.filter((g) => g.picked).length, points, lying, gone: gone.filter((g) => !g.picked && g.first >= from && g.near <= LEDGER_LYING_R).length };
+    const worn = new Map<string, number>();
+    for (const w of this.wear) if (w.at >= from) worn.set(w.to, (worn.get(w.to) ?? 0) + w.uses);
+    return { uses, worn, bar, barBy, picked: gone.filter((g) => g.picked).length, points, lying, gone: gone.filter((g) => !g.picked && g.first >= from && g.near <= LEDGER_LYING_R).length };
   }
 }
 
@@ -208,14 +220,24 @@ const STATE_WORDS: Record<LedgerState, string> = {
 const round = (n: number): number => Math.round(n);
 const pts = (n: number): string => `${round(n)} point${round(n) === 1 ? '' : 's'}`;
 
+/** `+226 uses (358 mended, 132 worn)`: a piece's mended uses less what its own use wore off (Track RF17, F4). */
+function usesWords(mended: number, worn: number): string {
+  const m = round(mended);
+  const w = round(worn);
+  if (w <= 0) return `+${m} use${m === 1 ? '' : 's'}`;
+  const net = m - w;
+  return `${net >= 0 ? '+' : ''}${net} use${Math.abs(net) === 1 ? '' : 's'} (${m} mended, ${w} worn)`;
+}
+
 /**
  * In plain words: `elytra +40 uses, helmet +6 uses; 12 points to the experience bar (8 in fights, 4 while walking);
- * 9 orbs left lying, 3 gone (about 20 points)`; undefined when nothing came.
+ * 9 orbs left lying, 3 gone (about 20 points)`; undefined when nothing came. Track RF17 (F4): a piece its own use wore
+ * meanwhile says both, its change first: `pickaxe +226 uses (358 mended, 132 worn)`.
  */
 export function ledgerLine(s: LedgerSummary): string | undefined {
   const parts: string[] = [];
   const uses = [...s.uses].filter(([, v]) => round(v) > 0).sort((a, b) => b[1] - a[1]);
-  if (uses.length) parts.push(uses.map(([k, v]) => `${k} +${round(v)} use${round(v) === 1 ? '' : 's'}`).join(', '));
+  if (uses.length) parts.push(uses.map(([k, v]) => `${k} ${usesWords(v, s.worn.get(k) ?? 0)}`).join(', '));
   if (round(s.bar) > 0) {
     const by = (Object.entries(s.barBy) as [LedgerState, number][]).filter(([, v]) => round(v) > 0).sort((a, b) => b[1] - a[1]);
     parts.push(`${pts(s.bar)} to the experience bar${by.length ? ` (${by.map(([k, v]) => `${round(v)} ${STATE_WORDS[k]}`).join(', ')})` : ''}`);

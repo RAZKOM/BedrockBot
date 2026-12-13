@@ -8,6 +8,7 @@
 //                  cell to come back to (entryCells: the portal's walk steps in from the frame's side too, and from a
 //                  floor with a low top; stepOffCells: the whole box off the portal's cells before stepping in again)
 //   goldPlan       point 4: the golden piece worn for the stay (the one that costs the least armour); none: refused
+//   goldFetch      Track RF17: none carried: the golden piece taken out of the chests at home first (the same choice)
 //   Trail          point 5: where the bot stood, for the way back when the portal's walk finds none
 //   stayCheck      point 6: the bounds: the time, health and food under 14, the first flight on foot, a fire escape,
 //                  the radius round the portal, mended
@@ -286,6 +287,25 @@ export function goldPlan(slots: readonly (ItemStack | null | undefined)[], worn:
   if (!best) return undefined;
   const { loss: _loss, ...plan } = best;
   return plan;
+}
+
+/** Track RF17 (F1): the golden armour pieces, by name. */
+export const GOLDEN_ARMOUR: readonly string[] = ['golden_helmet', 'golden_chestplate', 'golden_leggings', 'golden_boots'];
+
+/**
+ * Track RF17 (F1): point 4 with none carried or worn: the golden piece to take out of the chests at home (`home`: what
+ * they hold by name), the one that costs the least armour where it goes on, as goldPlan chooses; undefined: none there.
+ * RC17: `!unload` had thrown the carried golden helmet away with 6 at home, and the trip reads only what is carried.
+ */
+export function goldFetch(home: Readonly<Record<string, number>>, worn: readonly (ItemStack | null | undefined)[]): string | undefined {
+  let best: { name: string; loss: number } | undefined;
+  for (const name of GOLDEN_ARMOUR) {
+    if (!((home[name] ?? 0) > 0)) continue;
+    const slot = armourSlotOf(name)!;
+    const loss = armourScore(worn[slot]?.name) - armourScore(name);
+    if (!best || loss < best.loss) best = { name, loss };
+  }
+  return best?.name;
 }
 
 /** A golden armour piece (helmet, chestplate, leggings, boots). */

@@ -581,10 +581,11 @@ describe('RC16 fault 3: one golden armour piece is never junk', () => {
     expect(mobGearJunk([{ slot: 5, name: 'golden_helmet', count: 1 }], { worn })).toEqual(new Set());
   });
 
-  it('of two the one the trip would wear is kept; one worn, at home or in a box: the carried ones are spare as before', () => {
+  it('of two the one the trip would wear is kept; one worn: the carried ones are spare as before (Track RF17: not for one at home)', () => {
     expect(mobGearJunk([{ slot: 5, name: 'golden_boots', count: 1 }, { slot: 6, name: 'golden_helmet', count: 1 }], { worn })).toEqual(new Set([5]));
     expect(mobGearJunk([{ slot: 5, name: 'golden_helmet', count: 1 }], { worn: [...worn.slice(1), 'golden_helmet'] })).toEqual(new Set([5]));
-    expect(mobGearJunk([{ slot: 5, name: 'golden_helmet', count: 1 }], { worn, stored: { golden_boots: 1 } })).toEqual(new Set([5]));
+    // (Track RF17, F1: golden armour at home or in a box no longer makes the carried one spare: the trip wears a carried one)
+    expect(mobGearJunk([{ slot: 5, name: 'golden_helmet', count: 1 }], { worn, stored: { golden_boots: 1 } })).toEqual(new Set());
     expect(goldKept([{ slot: 7, name: 'golden_helmet', count: 1, damage: 50 }, { slot: 8, name: 'golden_helmet', count: 1 }], worn.map((name) => ({ name })))).toBe(8);
     // iron mob armour still junk
     expect(mobGearJunk([{ slot: 5, name: 'iron_helmet', count: 1 }], { worn })).toEqual(new Set([5]));
