@@ -251,7 +251,7 @@ export interface PlanOptions {
   keepMobGear?: boolean;
   /** never junk (a running build's bill, a `!get`'s item). */
   protect?: readonly string[];
-  /** decision 0166: gear slots that are never spare (a tool kept for mending, what a running build carries for itself): never junk, never unloaded. */
+  /** decision 0166: gear slots that are never spare (a tool kept for mending, what a running build carries for itself; `mobBow`'s arrows, Track BW3): never junk, never unloaded, said with the kept. */
   keepGear?: ReadonlySet<number>;
 }
 
@@ -666,6 +666,11 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
       movable.set(s.slot, s.count - rk);
     } else if (keptItem(s.name) && !s.store && (!isGear(s.name) || gear.has(s.slot))) {
       keep(s.name, s.count, 'kept');
+      continue;
+    } else if (opts.keepGear?.has(s.slot) && !s.store) {
+      // Track BW3: a kept slot that is no gear stays and is said with the kept (`mobBow`: the bow's arrows; RC18's line
+      // listed the bow and left out its 53 arrows)
+      keep(s.name, movable.get(s.slot) ?? s.count, 'kept');
       continue;
     }
     let left = movable.get(s.slot) ?? s.count;

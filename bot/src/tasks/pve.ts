@@ -57,8 +57,8 @@ import { HEAL_FAR, HealHomeProcess } from './heal-home.ts'; // `healHome`
 export const FLEE_TETHER = 64;
 import { throwawayCount } from '../skills/mine/wire.ts'; // the rise's blocks
 import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type ArchersView } from './work-archers.ts'; // `workArchers`
-import { arrowsCarried, bestBowSlot, BOW_HIT_MS, bowChoice, bowGearSlots, BowShooter, bowTarget, hitterFirst, lineStand, meleeClose, rangedScore, type BowPick, type BowView } from '../skills/combat/bow.ts'; // `mobBow`, decision 0172
-import { BowProcess, type BowStand } from './bow-guard.ts'; // `mobBow`
+import { arrowsCarried, bestBowSlot, BOW_HIT_MS, bowChoice, bowGearSlots, BowShooter, bowTarget, hitterFirst, lineStand, meleeClose, rangedScore, type BowInLine, type BowPick, type BowView } from '../skills/combat/bow.ts'; // `mobBow`, decision 0172
+import { BOW_FIRST_LOOK_MS, BOW_HANDOVER_MS, BOW_LOOK_GAP_MS, BowProcess, type BowStand } from './bow-guard.ts'; // `mobBow`
 import { Hotbar } from '../world/hotbar.ts';
 import { notInView } from '../world/seen.ts';
 import type { Inventory } from '../world/inventory.ts';
@@ -1087,12 +1087,18 @@ export class PveController {
         stopWhy: (target) => {
           const v = this.bowView();
           const m = v ? meleeClose(v) : undefined;
-          if (m) return `${bareType(m.type)} close by`;
+          if (m) {
+            // Track BW3: the mob shot came close: it is the sword's for BOW_HANDOVER_MS, not the bow's again the next
+            // time the map has no way to it (RC18: a spider 4.4 off on a wall went from one to the other 4 times in 1.5 s)
+            if (target?.runtimeId === m.runtimeId) this.bowIgnore.set(m.runtimeId, performance.now() + BOW_HANDOVER_MS);
+            return `${bareType(m.type)} close by`;
+          }
           // Track BW2: a mob nearer than the target hit the bot: it comes first (bowChoice, or the sword's turn)
           const h = v && target ? hitterFirst(v, target) : undefined;
           return h ? `${bareType(h.type)} #${h.runtimeId} hit me` : undefined;
         },
         stand: () => this.bowStand(),
+        inLine: () => this.bowInLine(),
         walk: (to, timeoutTicks) => this.mover.goto({ type: 'block', p: { x: Math.floor(to.x), y: Math.floor(to.y + 1e-3), z: Math.floor(to.z) } }, { allowBreak: false, allowPlace: false, timeoutTicks, sprint: true }),
         shooter: this.bow,
         weapon: () => void this.combat.selectWeapon(),
@@ -1208,7 +1214,22 @@ export class PveController {
       blade: this.carriesBlade(),
       range: guardOn ? this.guardRadius + targeting.CHASE_EXTRA : Infinity,
       hitUs: (e) => this.mobs.hitUsWithin(e.runtimeId, BOW_HIT_MS), // Track BW2
+      // Track BW3: the sword's turn (guard's fight or its pick this round), a job's walk, a far melee mob (bowMay)
+      sword: this.guardProcess.sword,
+      job: this.bowJob(),
+      targetsUs: (e) => this.mobs.targetsUs(e.runtimeId),
+      meleeRange: this.guardRadius,
     };
+  }
+
+  /**
+   * Track BW3: a job has the body or waits for it (bowMay's `job`): a command, a chore or the walk home holds it, or the bow
+   * holds it with a command waiting. RC18: the bow cut the instant build's walk for a creeper 22 off (3 misses).
+   */
+  private bowJob(): boolean {
+    const a = this.processes.active;
+    if (a && a !== this.bowProcess) return a.priority < PRIORITY.guard;
+    return !this.processes.paused && this.processes.userProcesses().some((p) => !p.done);
   }
 
   /** `mobBow`: the rule's last choice (the pick the bow process asked for; its blocked mob for bowStand). */
@@ -1218,7 +1239,18 @@ export class PveController {
   private bowPick(): BowPick | undefined {
     const v = this.bowView();
     this.bowLast = v ? bowChoice(v) : undefined;
+    this.bowHeld = this.bowLast?.inLine;
     return this.bowLast?.pick;
+  }
+
+  /** Track BW3: the rule's mob held back by a bystander in the line, this round (said by the bow process). */
+  private bowHeld: BowInLine | undefined;
+
+  /** Track BW3: the mob a bystander keeps the bow off, this round (once: wants() asks every tick). */
+  private bowInLine(): BowInLine | undefined {
+    const l = this.bowHeld;
+    this.bowHeld = undefined;
+    return l;
   }
 
   /**
@@ -1241,7 +1273,7 @@ export class PveController {
       const hc = home ? { x: home.x + 0.5, y: home.y, z: home.z + 0.5 } : undefined;
       const center = hc && dist(v.me, hc) <= this.guardRadius ? hc : v.me;
       const reach = this.guardRadius + targeting.CHASE_EXTRA;
-      at = lineStand(v, b.e, this.guard.on ? (p) => dist(p, center) <= reach : undefined);
+      at = lineStand(v, b.e, this.guard.on ? (p) => dist(p, center) <= reach : undefined, b.why);
       this.bowStandSeen = { key, t: now, at };
     }
     return { e: b.e, why: b.why, dist: b.dist, at, from: v.me };
@@ -2475,10 +2507,12 @@ export class PveController {
 
   /**
    * the archers and witches within DODGE_RANGE with a line on the bot (skills/combat/dodge.ts), when the
-   * dodge is for this bot now: `mobDodge` on, no blade, no melee mob within DODGE_MELEE. Empty otherwise.
+   * dodge is for this bot now: `mobDodge` on, no blade carried (hotbar or main slots), no melee mob within DODGE_MELEE. Empty otherwise.
    */
   dodgeShooters(me: Vec3): DodgeShooter[] {
-    if (!this.settings.get('mobDodge') || this.hasBlade() || this.meleeWithin(me, DODGE_MELEE)) return [];
+    // (Track BW3: a blade anywhere carried is a blade: it is pulled to the hand, as bareArcher counts it; RC18 dodged with
+    // a sword in a main slot)
+    if (!this.settings.get('mobDodge') || this.carriesBlade() || this.meleeWithin(me, DODGE_MELEE)) return [];
     const grid = targeting.gridOf(this.mover);
     const eye = { x: me.x, y: me.y + 1.62, z: me.z };
     const out: DodgeShooter[] = [];
@@ -3080,8 +3114,27 @@ export class PveController {
   bowTakesArcher(me: Vec3, within = FLEE_SCAN): boolean {
     if (!this.bowReady() || this.hostilesWithin(me, within) > 1) return false;
     if (this.bow.busy) return true;
-    const v = this.health() >= FLY_SHOOTER_HEALTH ? this.bowView() : undefined;
-    return v !== undefined && bowTarget(v) !== undefined;
+    if (this.health() < FLY_SHOOTER_HEALTH) return false;
+    const v = this.bowView();
+    if (v !== undefined && bowTarget(v) !== undefined) return true;
+    // Track BW3: the bow's first look: a lone shooter met BOW_FIRST_LOOK_MS ago or less is the bow's while it has no shot
+    // yet (RC18: a skeleton summoned 15 off, the dodge 85 ms later, before the bow had looked; alone at the same spot the
+    // bow started 25 to 86 ms after the summon)
+    const a = this.nearestOfKind(me, within, (t) => DUEL_ARCHERS.has(t) || t === 'witch');
+    return a !== undefined && this.firstLook(a.runtimeId);
+  }
+
+  /** Track BW3: when each lone shooter was first asked about (bowTakesArcher), and when last; an entry older than a minute is dropped. */
+  private readonly bowLooks = new Map<bigint, { first: number; last: number }>();
+
+  /** Track BW3: the mob's first look is not over: first asked about BOW_FIRST_LOOK_MS ago or less (a gap of BOW_LOOK_GAP_MS starts it again). */
+  private firstLook(id: bigint): boolean {
+    const now = performance.now();
+    const was = this.bowLooks.get(id);
+    const l = was && now - was.last <= BOW_LOOK_GAP_MS ? { first: was.first, last: now } : { first: now, last: now };
+    this.bowLooks.set(id, l);
+    if (this.bowLooks.size > 32) for (const [k, x] of this.bowLooks) if (now - x.last > 60_000) this.bowLooks.delete(k);
+    return now - l.first <= BOW_FIRST_LOOK_MS;
   }
 
   /**
@@ -4283,6 +4336,16 @@ class GuardProcess extends BaseProcess {
   /** the mob type the guard fight went for (no namespace), undefined when not fighting. */
   get fighting(): string | undefined {
     return this.ep?.phase === 'fight' ? bareType(this.ep.type) : undefined;
+  }
+
+  /**
+   * Track BW3: the sword's mob for the bow's rule (bowMay): the fight under way (`fighting`), else the mob picked this round
+   * (not a work hold); where the world has it now.
+   */
+  get sword(): { e: EntityInfo; fighting: boolean } | undefined {
+    const now = (e: EntityInfo): EntityInfo => this.c.d.world.entities.get(e.runtimeId) ?? e;
+    if (this.ep) return this.ep.phase === 'fight' ? { e: now(this.ep.e), fighting: true } : undefined;
+    return this.pick && !this.pick.hold ? { e: now(this.pick.e), fighting: false } : undefined;
   }
 
   override wants(): boolean {

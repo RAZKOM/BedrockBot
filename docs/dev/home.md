@@ -248,7 +248,9 @@ elytra ...; spares of that rank stay). Worse pieces and the gear the bot has no 
 crossbow, trident, fishing rod, mace ...) are unloaded like loot, unless they are junk ("Junk is never stored" below).
 A bot in full netherite no longer carries leather and gold armour, bows and an iron sword around. Decision 0166: a
 piece with Mending is never unloaded (it mends while carried), nor the slots `HomeDeps.gearKeep` names (`PlanOptions.keepGear`:
-while a build runs, the digging tools it carries; it fetches and crafts several and wears them down).
+while a build runs, the digging tools it carries; it fetches and crafts several and wears them down; with `mobBow` on,
+the best bow and the arrows, [pve.md](pve.md) "The bow"). A kept slot that is no gear (the arrows) stays too and is said
+with the kept (Track BW3: RC18's `kept` line named the bow and left its 53 arrows out).
 
 Also kept: the throwaway reserve (`throwawayMin`, 16 blocks of cobblestone, dirt, cobbled deepslate and netherrack in
 all, cobblestone first, held back from the last slots of a kind) and one empty shulker box (the stash step's; none when

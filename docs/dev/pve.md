@@ -433,14 +433,33 @@ where it gets there (`arrive`); an arc that only just gets that far, over the bo
 
 **The line of fire.** `arrowPath` follows the arc in steps of at most 0.25 to the point and `OVERSHOOT` 16 blocks on (a
 miss flies on), ending where a block's collision box stops it (`arrowStops`: any box, slabs, fences, glass and leaves
-too); a box before the point (more than 0.6 before it: a mob with its back to a wall is no stop) is no line. `bystander`:
+too); a box before the point (more than 0.6 before it: a mob with its back to a wall is no stop) is no line. Before the
+point the path also keeps `ARROW_CLEAR` 0.15 from every collision box in the cells round it (`arrowNear`; Track BW3: the
+point's own cell alone let a path 0.04 over a pillar's top edge through, and the bot missed a zombie on that pillar 3
+times in a row); not within the first block of the bow (`CLEAR_FROM`: a bot at a wall or under a low roof shoots as
+before). Measured with the probe's `edge` case (a held zombie on a 3 x 3 pillar's top 5 high, 11 to 12 off, one full draw
+aimed by the module at each distance behind the near face, 3 a distance):
+
+| least distance of the path to the top's near edge | hits |
+|---|---|
+| 0.31, 0.22, 0.16, 0.11, 0.07 | 15 of 15 |
+| 0.05 | 0 of 3 (each arrow in the pillar's face just under its edge) |
+| 0.02 | 2 of 3 |
+| 0 | 0 of 3 |
+
+The arrows' own spread was about 0.1 blocks at 12 (where they struck the body); `ARROW_CLEAR` is twice the least that
+held, for that spread and the release's slack (`AIM_SLACK`). A mob in the line's blocks this way is `blocked` (the walk
+for a line, below). `bystander`:
 any player within `PLAYER_MARGIN` 2 of the path (the body's axis), and any other entity that is no threat
 (`targeting.isThreat`: a pet, a villager, an iron golem, a passive mob, a neutral one that leaves the bot alone) within
 `BYSTANDER_MARGIN` 1 of its box, and any other entity an arrow would hit (Track BW2: `thingBox`, an armour stand, a
 painting, a leash knot, an end crystal, a boat or a cart; they were "items" before, and RC17's armour stand by a
 skeleton's pillar was broken by the second arrow); items, orbs, arrows and other projectiles are none (`ARROW_PASSES`).
 An item frame's cell stops the arrow (`ARROW_HITS_NAMES`: frames have no collision box in the map). A hostile near the
-line may be hit.
+line may be hit. A mob the rule would shoot but for a bystander is `bowChoice`'s `inLine`; with no pick and no blocked mob
+the process says it once in 30 s a mob (`bow: skeleton #12 12.0 off (an archer out of reach): not shot, an armour stand in
+the line`; Track BW3: RC18 said nothing for a stand), and the shooter's end names the thing in plain words (`thingName`:
+`no clear line (a villager in the line)`, where it said `villager_v2 near the line`).
 
 **When it shoots** (`bowTarget`, read by `BowProcess.wants`): nothing while a melee threat (not an archer, a witch or a
 flyer) the sword can get at is within `MELEE_NEAR` 6; then the threats within `BOW_RANGE` 24 and guard's area (guard off:
@@ -462,7 +481,12 @@ killed it in 4 runs of 6, where it lived through all 4 by running (0 to 3 damage
 exemption (`bowTakesArcher`, Track BW2): fleeReason's dodge branch starts no flight from a lone archer the bow takes on,
 and a dodge under way ends when the bow has a shot and no other hostile is within `BOW_LONE_END` 24 (`flee: dodge over:
 the bow has a shot (health 20.0)`; at the start's 16, 4 skeletons at 14 to 17 ended a dodge and started it again the next
-tick, and that run died); on the Realm
+tick, and that run died). The bow's first look (Track BW3): a lone archer or witch first asked about `BOW_FIRST_LOOK_MS`
+500 ms ago or less is the bow's while it has no shot yet (a mob's position and target come in its first ticks: RC18's
+dodge started 85 ms after a skeleton was summoned, where alone at the same spot the bow started 25 to 86 ms after the
+summon); then the dodge or the run as before; a mob not asked about for `BOW_LOOK_GAP_MS` 5 s gets a new first look. The
+dodge counts a blade anywhere carried as `bareArcher` does (`carriesBlade`, the hotbar or the main slots: guard pulls it
+to the hand; RC18 dodged with a sword in a main slot). On the Realm
 the bare bot dodged one skeleton 15 off for 36 to 41 s at full health and then shot it dead in about 3 s. A creeper
 first, then a mob that hit the bot within `BOW_HIT_MS` 10 s (`hitUs`, Track BW2), then the nearest; while such a mob has
 no shot (it is the sword's: guard goes for it) no target farther off than it is taken (RC17: the bow held a drowned 28 off
@@ -476,6 +500,23 @@ hits the bot (`hitterFirst`, the process's `stopWhy(target)`: `cancelled (skelet
 the arrows or the bow run out, or 30 s; the
 weapon is held again at the end (a draw cut by the slot change looses nothing). The lines: `bow: skeleton #12 14.3 off (an
 archer out of reach), shooting (64 arrows)` and `bow: skeleton #12 dead: 3 shots, 2 hits`.
+
+**The sword's turn and a job's** (Track BW3, `bowMay` on every candidate of `bowChoice`; RC18 at night: guard's fights cut
+5 times, `process: bow started (was guard)` and `combat: zombie interrupted after 6 ticks`, the bow on a zombie 22 to 25
+off and then `left to the sword (zombie close by)` with no arrow loosed; a spider on a wall 4.4 off went from the bow to the
+sword and back 4 times in 1.5 s; the instant build's walk cut for a creeper 22 off, 3 misses):
+
+| Case | The bow takes |
+|---|---|
+| a melee mob the sword cannot get at (`out_of_reach`) | only within `meleeRange`, guard's radius (16): farther off it is no threat to the bot, and if it finds a way the sword meets it; nor is it walked for, and the walk for a line keeps it within that radius of the place (`lineStand`'s `why`: a zombie at a pillar's back edge 8 high had its nearest line 10 blocks back, 21 off) |
+| guard fights (`sword.fighting`, `GuardProcess.sword`: its episode's mob) | never that mob; another only when it is a threat to the body (`bodyThreat`: it hit the bot within `BOW_HIT_MS`, or a creeper in the band that targets the bot) and guard's mob is farther than `SWORD_HOLD` 8 (a zombie walks the 2 blocks to `MELEE_NEAR` in about a draw) |
+| guard picked a mob this round and has not started | that mob only when it is one the bow is for (`BOW_KINDS`: an archer or a witch, a flyer, a creeper in the band); a mob the map has no way to but guard means to fight stays the sword's; any other mob as before |
+| no guard mob, a job holds the body or waits (`job`: the active process ranks under guard, a command, a chore or the walk home; or the bow holds it with a command waiting) | only a threat to the body (`bodyThreat`) |
+| a blade carried: none | the bare bot's rules as before (the bow beats the fist) |
+
+A hand-over has hysteresis: when the mob shot is the one that came close (`stopWhy`'s melee mob is the target), it is the
+sword's for `BOW_HANDOVER_MS` 30 s (the bow's leave), so the map losing the way to it again (a spider on a wall) does not
+give it back. Measured with the probe's `night` and `job` cases (decision 0172, Track BW3).
 
 **A place with a line** (Track BW2; RC17: a zombie on a 3 x 3 pillar's top, knocked back from the edge by the first hit,
 was out of the line for the 41 s left). `bowChoice` gives the rule's pick and the first mob it would shoot but for a
@@ -493,7 +534,8 @@ walks`); a melee mob that comes close or a nearer mob's hit ends the walk. With 
 ended for a block in the line gives no 10 s leave the first time in a minute: the next pick or a walk decides.
 
 **Gear.** With `mobBow` on, the best bow carried and every arrow stack are kept by the unload (`bowGearSlots` in the home
-logistics' `gearKeep`) and are kept slots for the junk rule (spare bows are junk as before). The arrows carried are the
+logistics' `gearKeep`; Track BW3: a kept slot that is no gear stays and is said with the kept, `kept ... 1 bow, 53 arrow`,
+where RC18's line left the arrows out) and are kept slots for the junk rule (spare bows are junk as before). The arrows carried are the
 bow's whatever the home chests hold (`JunkOptions.bowGear`, Track BW2): their cap is `ARROW_KEEP` 64 with nothing taken
 off for the home's, so a pickup tops them up to 64 (RC17: with 1064 arrows at home the cap was 0, and a fight's pickup
 threw the bow's 57 away: `pve: picked up junk with the drops (57 arrow)`). The bot does not make a bow or
@@ -2158,8 +2200,11 @@ The numbers: decision 0018 "Measured". Manual check left for the Realm: `!come` 
   out of the line). The water model is the drag only: a drowned that swims deeper than the shot allows is left, and
   currents are not counted. The walk to a place with a line looks 12 blocks round and takes the walk's way (no digging,
   no placing); it does not climb or tower for a line, and the mob that falls off its pillar away from the bot is the
-  sword's again, beyond guard's radius if the walk took the bot back. No critical hits (no jump attacks). Sprint knockback
-  is used against creepers only.
+  sword's again, beyond guard's radius if the walk took the bot back. During a job or guard's fight it shoots only a
+  threat to the body (Track BW3): an archer shooting at a walk is shot after its first hit, and a melee mob out of the
+  sword's reach beyond guard's radius is left, as is one whose only line is from beyond it (a zombie at the far edge of a
+  pillar's top). The edge clearance (`ARROW_CLEAR`) was measured on a pillar's top edge
+  only, not on leaves, fences or slabs. No critical hits (no jump attacks). Sprint knockback is used against creepers only.
 - The fight's shield is raised only inside fights (not while walking or fleeing; idle only with the reflex's idle shield),
   the archer's shot is predicted (61 ticks, measured for skeletons on normal; other archers and other difficulties may
   differ), and it covers the front only. Sneaking slows the approach to an archer while the shield is up. Re-targeting does

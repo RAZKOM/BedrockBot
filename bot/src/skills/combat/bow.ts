@@ -350,11 +350,45 @@ export function arrowStops(grid: GridLike, p: Vec3): boolean {
 }
 
 /**
+ * Track BW3: a point of the path this near a block's collision box, in any cell round it, is a stop before the target
+ * (arrowStops looks only in the point's own cell, so a path 0.04 over a pillar's top edge passed: RC18, 3 misses in a row
+ * at a zombie on a pillar's top 13.2 off). Measured on bds-pve (bow-probe `edge`: a held zombie on a pillar's top 11 to
+ * 12 off, the path's least distance to the top's near edge): 0.07 and more hit 15 of 15, 0.05 missed 3 of 3 (the arrow
+ * in the edge), 0.02 hit 2 of 3, 0 missed 3 of 3; the arrows' own spread was about 0.1 at 12 blocks. Twice the least that
+ * held, for the spread and the release's slack (AIM_SLACK).
+ */
+export const ARROW_CLEAR = 0.15;
+
+/** Track BW3: a point within `clear` of a collision box in any cell round it (an item frame's cell counts whole). */
+export function arrowNear(grid: GridLike, p: Vec3, clear: number): boolean {
+  for (let x = Math.floor(p.x - clear); x <= Math.floor(p.x + clear); x++) {
+    for (let y = Math.floor(p.y - clear); y <= Math.floor(p.y + clear); y++) {
+      for (let z = Math.floor(p.z - clear); z <= Math.floor(p.z + clear); z++) {
+        const c = grid.cls(x, y, z);
+        if (!c) continue;
+        const lx = p.x - x;
+        const ly = p.y - y;
+        const lz = p.z - z;
+        if (ARROW_HITS_NAMES.has(c.name) && lx >= 0 && lx <= 1 && ly >= 0 && ly <= 1 && lz >= 0 && lz <= 1) return true;
+        for (const b of c.boxes) {
+          const ox = Math.max(b[0] - lx, 0, lx - b[3]);
+          const oy = Math.max(b[1] - ly, 0, ly - b[4]);
+          const oz = Math.max(b[2] - lz, 0, lz - b[5]);
+          if (ox * ox + oy * oy + oz * oz <= clear * clear) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * The arrow's path for an aim, points at most 0.25 apart: to the point aimed at (`to`), then on for `over` level blocks
- * (a miss flies on), both ending where it meets a block. `stop` is set when a block stops it before the point. The
+ * (a miss flies on), both ending where it meets a block. `stop` is set when a block stops it before the point, or (Track
+ * BW3) when it passes within `clear` of one there (the body's own BODY_SLACK and the bow's first CLEAR_FROM aside). The
  * water on its way slows it (the grid's, Track BW2).
  */
-export function arrowPath(model: ArrowModel, eye: Vec3, aim: Pick<Aim, 'yaw' | 'pitch' | 'dist'>, speed: number, grid: GridLike | undefined, over = OVERSHOOT): { to: Vec3[]; over: Vec3[]; stop?: Vec3 } {
+export function arrowPath(model: ArrowModel, eye: Vec3, aim: Pick<Aim, 'yaw' | 'pitch' | 'dist'>, speed: number, grid: GridLike | undefined, over = OVERSHOOT, clear = ARROW_CLEAR): { to: Vec3[]; over: Vec3[]; stop?: Vec3 } {
   const ticks = Math.min(200, Math.ceil((aim.dist + over) / Math.max(0.3, speed * 0.6)) + 4);
   const pts = flight(model, eye, aim.yaw, aim.pitch, speed, ticks, grid);
   const spawn = pts[0]!;
@@ -369,6 +403,7 @@ export function arrowPath(model: ArrowModel, eye: Vec3, aim: Pick<Aim, 'yaw' | '
       const h = Math.hypot(p.x - spawn.x, p.z - spawn.z);
       if (h > aim.dist + over) return { to, over: beyond };
       if (grid && arrowStops(grid, p)) return h < aim.dist - BODY_SLACK ? { to, over: beyond, stop: p } : { to, over: beyond };
+      if (grid && clear > 0 && h > CLEAR_FROM && h < aim.dist - BODY_SLACK && arrowNear(grid, p, clear)) return { to, over: beyond, stop: p };
       (h <= aim.dist ? to : beyond).push(p);
     }
   }
@@ -379,6 +414,11 @@ export function arrowPath(model: ArrowModel, eye: Vec3, aim: Pick<Aim, 'yaw' | '
 export const OVERSHOOT = 16;
 /** a block this close before the aim point is the target's own cell edge (a mob against a wall), not a stop. */
 const BODY_SLACK = 0.6;
+/**
+ * Track BW3: the clearance is not asked this near the bow (level blocks): the arrow is there before the aim's slack has
+ * grown, and a bot at a wall or under a low roof shoots past it as before.
+ */
+const CLEAR_FROM = 1;
 /** the room kept round a player along the line (blocks, to the body's axis). */
 export const PLAYER_MARGIN = 2;
 /** the room kept round any other bystander (to its box's side). */
@@ -558,6 +598,18 @@ export interface BowView {
   model?: ArrowModel;
   /** Track BW2: the mob hit the bot within BOW_HIT_MS (it comes before every target farther off) */
   hitUs?(e: EntityInfo): boolean;
+  /**
+   * Track BW3: the mob the sword has: guard's fight (`fighting`: it holds the body) or the mob guard picked to fight now
+   * (it is about to); bowMay's rules. RC18: at night guard's fights were cut 5 times by the bow, and a spider 4.4 off went
+   * from one to the other 4 times in 1.5 s.
+   */
+  sword?: { e: EntityInfo; fighting: boolean } | undefined;
+  /** Track BW3: a job (a command, a chore, the walk home) has the body or waits for it: only a threat to the body is shot (bowMay). */
+  job?: boolean;
+  /** Track BW3: the mob targets the bot (its `target_eid`). */
+  targetsUs?(e: EntityInfo): boolean;
+  /** Track BW3: a melee mob the sword cannot get at is shot only this near (level blocks; guard's radius). */
+  meleeRange?: number;
 }
 
 const EYE = 1.62;
@@ -577,6 +629,41 @@ export const BOW_HIT_MS = 10_000;
  */
 export const WATER_MIN_SPEED = 1.2;
 export const WATER_REACH = 5;
+
+/**
+ * Track BW3: guard's mob this near is the sword's even when another mob hit the bot: a zombie walks the 2 blocks to
+ * MELEE_NEAR in about the 21 ticks of a draw (it walks 0.1 to 0.16 a tick), so a draw started then ends with no arrow
+ * loosed (RC18: `combat: zombie interrupted after 6 ticks`, then `left to the sword (zombie close by): 0 shots`).
+ */
+export const SWORD_HOLD = MELEE_NEAR + 2;
+/** Track BW3: the mobs the bow is for (decision 0172's rule 5): guard's pick of one of these may go to the bow. */
+const BOW_KINDS: ReadonlySet<BowWhy> = new Set(['archer', 'witch', 'flyer', 'creeper']);
+
+/**
+ * Track BW3: the turn rules on top of the rule's pick (bowChoice), RC18's faults. A melee mob the sword cannot get at is
+ * taken only within `meleeRange` (guard's radius: farther off it is no threat to the bot, and if it finds a way the sword
+ * meets it; RC18 shot zombies 22 to 25 off, cutting guard's fights). With a blade carried: while guard fights
+ * (`sword.fighting`) its own mob is not taken, and another only when it is a threat to the body (bodyThreat: it hit the
+ * bot, or a creeper in the band that comes on) with guard's mob farther than SWORD_HOLD; guard's pick this round (no fight
+ * yet) goes to the bow only when it is a mob the bow is for (BOW_KINDS); another mob is taken as before. With no guard mob
+ * and a job holding the body (`job`) only a threat to the body.
+ */
+export function bowMay(v: Pick<BowView, 'me' | 'blade' | 'sword' | 'job' | 'targetsUs' | 'meleeRange'>, e: EntityInfo, why: BowWhy, level: number, hit: boolean): boolean {
+  if (why === 'out_of_reach' && level > (v.meleeRange ?? Infinity)) return false;
+  const s = v.blade === false ? undefined : v.sword;
+  if (s) {
+    if (s.e.runtimeId === e.runtimeId) return !s.fighting && BOW_KINDS.has(why);
+    if (!s.fighting) return true;
+    const f = entityFeet(s.e);
+    return Math.hypot(f.x - v.me.x, f.y - v.me.y, f.z - v.me.z) > SWORD_HOLD && bodyThreat(v, e, why, hit);
+  }
+  return !v.job || bodyThreat(v, e, why, hit);
+}
+
+/** Track BW3: a threat to the body: it hit the bot (BOW_HIT_MS), or a creeper in the bow's band that targets the bot (it comes on). */
+function bodyThreat(v: Pick<BowView, 'targetsUs'>, e: EntityInfo, why: BowWhy, hit: boolean): boolean {
+  return hit || (why === 'creeper' && v.targetsUs?.(e) === true);
+}
 
 /** Track BW2: an aim whose arrow is too slow when it gets there through the water, or flies too far in it. */
 export function wetShot(a: Pick<Aim, 'wet' | 'arrive'>): boolean {
@@ -637,9 +724,10 @@ export function hitterFirst(v: Pick<BowView, 'me' | 'entities' | 'self' | 'threa
  * bowTarget's pick, and (Track BW2) the first mob it would shoot but for a block in the line (`blocked`: lineStand looks
  * for a place with a line on it). A mob that hit the bot within BOW_HIT_MS comes first, and no target farther off than it
  * is taken while it has no shot (the sword's or the flight's turn); an arrow through water only within WATER_REACH and
- * WATER_MIN_SPEED (wetShot).
+ * WATER_MIN_SPEED (wetShot). Track BW3: only mobs bowMay allows (the sword's turn, a job's, a far melee mob), and the first
+ * mob held back by a bystander in the line (`inLine`: said, not walked for).
  */
-export function bowChoice(v: BowView): { pick?: BowPick; blocked?: BowBlocked } {
+export function bowChoice(v: BowView): { pick?: BowPick; blocked?: BowBlocked; inLine?: BowInLine } {
   const model = v.model ?? ARROW_MODEL;
   const eye = { x: v.me.x, y: v.me.y + EYE, z: v.me.z };
   const cands: { e: EntityInfo; why: BowWhy; d: number; rank: number; hit: boolean }[] = [];
@@ -674,25 +762,70 @@ export function bowChoice(v: BowView): { pick?: BowPick; blocked?: BowBlocked } 
     else if (!ranged && !flyer && !isCreeper(e.type) && v.blade === false) why = 'no_blade';
     if (!why) continue;
     const hit = v.hitUs?.(e) === true;
+    // (Track BW3: the sword's turn, a job's, a far melee mob: bowMay)
+    if (!bowMay(v, e, why, d, hit)) continue;
     cands.push({ e, why, d: d3, rank: (why === 'creeper' ? -1000 : 0) + (hit ? -500 : 0) + d3, hit });
   }
   cands.sort((a, b) => a.rank - b.rank);
   let blocked: BowBlocked | undefined;
+  let inLine: BowInLine | undefined;
+  const more = (): { blocked?: BowBlocked; inLine?: BowInLine } => ({ ...(blocked ? { blocked } : {}), ...(inLine ? { inLine } : {}) });
   for (const c of cands) {
     // (Track BW2: a mob that hit the bot first; while it has no shot, nothing farther off)
     if (!c.hit && c.why !== 'creeper' && c.d > hitD) continue;
     const aim = aimAt(model, eye, { type: c.e.type, pos: c.e.pos, vel: v.vel(c.e), ...(c.e.username ? { username: c.e.username } : {}) }, 1, RELEASE_LAG, v.grid);
     if (!aim || wetShot(aim)) continue;
-    const path = arrowPath(model, eye, aim, model.speed, v.grid);
+    const path = arrowPath(model, eye, aim, model.speed, v.grid, OVERSHOOT, ARROW_CLEAR);
     if (path.stop) {
       blocked ??= { e: c.e, why: c.why, dist: c.d, stop: path.stop };
       continue;
     }
-    if (bystander([...path.to, ...path.over], ents, { self: v.self, target: c.e.runtimeId, threat: v.threat })) continue;
-    return { pick: { e: c.e, why: c.why, aim, dist: c.d }, ...(blocked ? { blocked } : {}) };
+    const who = bystander([...path.to, ...path.over], ents, { self: v.self, target: c.e.runtimeId, threat: v.threat });
+    if (who) {
+      inLine ??= { e: c.e, why: c.why, dist: c.d, who };
+      continue;
+    }
+    return { pick: { e: c.e, why: c.why, aim, dist: c.d }, ...more() };
   }
-  return blocked ? { blocked } : {};
+  return more();
 }
+
+/** Track BW3: a mob the rule would shoot but for a bystander in the line (an armour stand, a villager, a player). */
+export interface BowInLine {
+  e: EntityInfo;
+  why: BowWhy;
+  dist: number;
+  who: EntityInfo;
+}
+
+/**
+ * Track BW3: a thing in the line in plain words (RC18 said `villager_v2 near the line`): `a villager`, `an armour stand`,
+ * `a minecart`, a player by name; any other kind by its name with an article.
+ */
+export function thingName(e: Pick<EntityInfo, 'type' | 'username'>): string {
+  if (isPlayerEntity(e)) return e.username ?? 'a player';
+  const t = bareType(e.type).replace(/_v2$/, '');
+  const named = THING_NAMES[t];
+  if (named) return named;
+  const words = t.replace(/_/g, ' ');
+  return `${/^[aeiou]/.test(words) ? 'an' : 'a'} ${words}`;
+}
+
+const THING_NAMES: Readonly<Record<string, string>> = {
+  armor_stand: 'an armour stand',
+  ender_crystal: 'an end crystal',
+  boat: 'a boat',
+  chest_boat: 'a boat with a chest',
+  minecart: 'a minecart',
+  chest_minecart: 'a minecart with a chest',
+  hopper_minecart: 'a minecart with a hopper',
+  tnt_minecart: 'a minecart with TNT',
+  command_block_minecart: 'a minecart with a command block',
+  leash_knot: 'a leash knot',
+  npc: 'an NPC',
+  wolf: 'a wolf',
+  cat: 'a cat',
+};
 
 /** Track BW2: the farthest walk (blocks, level) to a place that regains a line, and the most places looked at. */
 export const STAND_WALK = 12;
@@ -705,9 +838,12 @@ const STAND_SLACK = 0.6;
  * s left and nothing was done): the nearest place within STAND_WALK of the feet the body can stand on (the first place to
  * stand in each column from the feet's level, dry, `inArea`: the guard's area) with a full-draw line on `e` from there: an
  * aim within BOW_RANGE, no block before the body, not too much water, no bystander; never nearer the mob than a block
- * less than now, nor nearer than RANGED_NEAR (a creeper: CREEPER_MIN). The feet there, or undefined.
+ * less than now, nor nearer than RANGED_NEAR (a creeper: CREEPER_MIN). A melee mob out of the sword's reach (`why`
+ * `out_of_reach`) stays within `meleeRange` (level) of the place, as bowMay takes it (Track BW3: with ARROW_CLEAR the
+ * nearest line on a zombie at a pillar's back edge was 10 blocks back, 21 off, where the rule no longer shot it). The feet
+ * there, or undefined.
  */
-export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => boolean): Vec3 | undefined {
+export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => boolean, why?: BowWhy): Vec3 | undefined {
   const grid = v.grid;
   if (!grid) return undefined;
   const model = v.model ?? ARROW_MODEL;
@@ -717,6 +853,7 @@ export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => bo
   const fz = Math.floor(v.me.z);
   const tf = entityFeet(e);
   const near = Math.max(isCreeper(e.type) ? CREEPER_MIN : RANGED_NEAR, Math.hypot(tf.x - v.me.x, tf.y - v.me.y, tf.z - v.me.z) - 1);
+  const far = Math.min(BOW_RANGE, why === 'out_of_reach' ? (v.meleeRange ?? Infinity) : Infinity);
   const cols: { dx: number; dz: number; d: number }[] = [];
   for (let dx = -STAND_WALK; dx <= STAND_WALK; dx++) {
     for (let dz = -STAND_WALK; dz <= STAND_WALK; dz++) {
@@ -736,7 +873,7 @@ export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => bo
       const feet = { x: x + 0.5, y: s, z: z + 0.5 };
       if (inArea && !inArea(feet)) break;
       const level = Math.hypot(tf.x - feet.x, tf.z - feet.z);
-      if (level > BOW_RANGE || Math.hypot(level, tf.y - feet.y) < near) break;
+      if (level > far || Math.hypot(level, tf.y - feet.y) < near) break;
       if (++tries > STAND_TRIES) return undefined;
       // the line from the cell's middle and from STAND_SLACK nearer the mob (a walk ends near its goal, not on it: on
       // bds-pve a place picked at the line's very edge had a block in the way from where the bot stopped)
@@ -745,7 +882,7 @@ export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => bo
         const eye = { x: at.x, y: at.y + EYE, z: at.z };
         const aim = aimAt(model, eye, { type: e.type, pos: e.pos, vel: { x: 0, y: 0, z: 0 }, ...(e.username ? { username: e.username } : {}) }, 1, RELEASE_LAG, grid);
         if (!aim || wetShot(aim)) return false;
-        const path = arrowPath(model, eye, aim, model.speed, grid);
+        const path = arrowPath(model, eye, aim, model.speed, grid, OVERSHOOT, ARROW_CLEAR);
         return !path.stop && !bystander([...path.to, ...path.over], ents, { self: v.self, target: e.runtimeId, threat: v.threat });
       };
       if (!clear(feet) || !clear({ x: feet.x + (tf.x - feet.x) * toward, y: feet.y, z: feet.z + (tf.z - feet.z) * toward })) break;
@@ -994,10 +1131,10 @@ export class BowShooter {
       if (++ep.noShot > NO_SHOT_TICKS) return this.end(ep, 'no_line', ep.why);
       return;
     }
-    const path = arrowPath(shotModel, eye, { yaw: sent.yaw, pitch: sent.pitch, dist: now.dist }, shotModel.speed, grid);
+    const path = arrowPath(shotModel, eye, { yaw: sent.yaw, pitch: sent.pitch, dist: now.dist }, shotModel.speed, grid, OVERSHOOT, ARROW_CLEAR);
     const who = path.stop ? undefined : bystander([...path.to, ...path.over], this.d.entities().values(), { self: this.d.self(), target: e.runtimeId, threat: this.d.threat });
     if (path.stop || who) {
-      ep.why = path.stop ? `a block at ${Math.floor(path.stop.x)} ${Math.floor(path.stop.y)} ${Math.floor(path.stop.z)}` : `${isPlayerEntity(who!) ? (who!.username ?? 'a player') : bareType(who!.type)} near the line`;
+      ep.why = path.stop ? `a block at ${Math.floor(path.stop.x)} ${Math.floor(path.stop.y)} ${Math.floor(path.stop.z)}` : `${thingName(who!)} in the line`;
       ep.blocked = path.stop !== undefined;
       if (++ep.noShot > NO_SHOT_TICKS) return this.end(ep, 'no_line', ep.why);
       return;

@@ -150,3 +150,100 @@ default settings): 12 and 11 of 13 in two full runs (the base 13 of 13 once): th
 hit count (20 against 10 and 12 against 6 over 5 runs a side) and a flee to the shelter that timed out once; alone, the
 flee passed, and the re-targeting case over 10 runs a side passed on both (31 against 27; the base 19 against 13). The
 bow is off there.
+
+## Addendum: Track BW3 (2026-12-13)
+
+Realm check 18, the check before the setting goes on live, found the bow and guard's sword taking the body from each
+other at night: five guard fights cut (`process: bow started (was guard)`, `combat: zombie interrupted after 6 ticks`),
+the bow on a zombie 22 to 25 off the map had no way to, then `left to the sword (zombie close by)` with no arrow loosed,
+and again; a spider on a wall 4.4 off went from one to the other 4 times in 1.5 s. The bow cut the instant build's walk
+for a creeper 22 off (3 misses). The dodge took a sword in a main slot for no blade, and started 85 ms after a lone
+skeleton came, before the bow had looked. A slowed zombie on a pillar's top 13.2 off was missed 3 times in a row: the
+model's path passed 0.04 over the top's near edge. The unload's `kept` list left out the bow's arrows; a stand in the
+line gave no bow line and a villager's said `villager_v2`. Details are in [../dev/pve.md](../dev/pve.md) "The bow".
+
+16. **The sword's fight is the sword's.** While guard fights a mob the bow takes neither it nor another mob, but for a
+    threat to the body (a mob that hit the bot within 10 s, or a creeper in the bow's band that targets the bot) while
+    guard's mob is more than 8 blocks off (`SWORD_HOLD`: a zombie walks the 2 blocks to the sword's 6 in about a draw).
+    Guard's pick before its fight goes to the bow only when it is a mob the bow is for (an archer or a witch, a flyer, a
+    creeper in the band).
+17. **A melee mob out of the sword's reach is shot only within guard's radius.** Farther off it is no threat to the bot,
+    and if it finds a way the sword meets it; it is not walked for either, and the walk for a line (decision 14) ends
+    within that radius of it.
+18. **One hand-over a mob.** The mob shot that comes within the sword's 6 is the sword's for 30 s (`BOW_HANDOVER_MS`), not
+    the bow's again the next time the map loses the way to it.
+19. **A job's walk is cut only for a threat to the body.** With a command, a chore or the walk home holding the body (or
+    waiting while the bow holds it), and no guard mob, the bow takes only a mob that hit the bot or a creeper in the band
+    that targets it. The brief's "a creeper within 9 that comes on" is read as the band (9 to 16): the bow never draws on
+    a creeper nearer than 9.
+20. **The dodge counts a blade anywhere carried**, as the run from a lone archer does: it is pulled to the hand.
+21. **The bow's first look.** A lone archer or witch first met 500 ms ago or less (`BOW_FIRST_LOOK_MS`) is the bow's while
+    it has no shot yet; then the dodge or the run as before. The Realm's log did not show why the bow had no shot in
+    those 85 ms (no debug lines; the same spot alone gave the bow its start 25 to 86 ms after the summon).
+22. **An arrow needs room past a block's edge.** Before the target the path keeps `ARROW_CLEAR` 0.15 from every block's
+    box in the cells round it (not within the bow's first block): measured, a path 0.07 or more past a pillar's edge hit
+    15 of 15, 0.05 missed 3 of 3 (each arrow in the edge), 0.02 hit 2 of 3; twice the least that held, for the arrows'
+    spread and the release's slack. Such a mob is a blocked one: the walk for a line (decision 14) finds a place.
+23. **Plain words.** The unload's `kept` list names the bow's arrows (a kept slot that is no gear stays and is said with
+    the kept); a bystander in the line is said once in 30 s a mob (`not shot, an armour stand in the line`), and a thing
+    is named in plain words (`a villager`, `an armour stand`, a player by name).
+24. **On live after this track.** The default stays off; the coordinator turns `mobBow` on live after the merge.
+
+### Measured
+
+The probe's new `night`, `job`, `dodge` and `edge` cases (`test/e2e/bow-probe.test.ts`, bds-pve; the base is 962b6f5b
+with the same probe file). `night`: guard on (radius 16), a netherite sword, a bow and 64 arrows, netherite armour;
+zombies 5 and 12 off, one on a plateau 7 high 24.5 off with a stair a block wide down from it, a spider behind a wall
+5 high 3 off (it climbs it 3 to 4 off) or 5 off; 90 s.
+
+| night, `mobBow` on | base | after |
+|---|---|---|
+| guard's fights cut by the bow (`bow started (was guard)`, `combat: zombie interrupted`) | 5 in 6 runs (2, 0, 2, 0, 1, 0) | 0 in 7 |
+| the bow's episodes | 10 in 6 runs (19 shots, 13 hits, 5 walks for a line), all on the plateau's zombie 20 to 25 off | 0 in 7 |
+| the three near mobs dead (wall 3 off, 4 runs a side) | 12.9, 18.2, 28.0, 14.9 s | 12.3, 6.3, 12.5, 8.4 s |
+| the plateau's zombie | shot from 20 to 25 off, dead by the bow in 4 of 6 | left; it came down to the sword in 2 of 7 |
+| damage | at most 0.4 a run (the spider) | at most 0.7 a run (the spider) |
+
+With `mobBow` off (5 runs) the night was as the after column (0 bow, at most 0.7 damage). RC18's spider going from bow
+to sword 4 times was not met on BDS in the 13 runs with the bow on (the hand-over is held by a unit case).
+
+`job`: guard on, an iron sword, the bow and 64 arrows, a walk of 40 blocks along x (2 runs a case a side):
+
+| case | base | after |
+|---|---|---|
+| a creeper slowed on a pillar 7 high 22 off (RC18's) | the walk cut 2 of 2, 1 shot each, the walk 13.8 and 14.4 s | not cut, 7.9 and 7.9 s |
+| a zombie slowed on a pillar 7 high 11 to 12 off | the bow took the body 2 of 2 (a step for a line; one ended `missed (3 misses in a row)`), 17.3 and 14.7 s | not taken during the walk, 10.6 and 10.6 s |
+| a creeper 13 to 16 off on the ground that comes on | cut 2 of 2, dead (3 of 3 hits), 13.4 and 11.9 s | cut 2 of 2, dead (3 of 3), 11.7 and 11.7 s |
+
+`dodge`: a lone skeleton summoned 15 off, `mobDodge` on, guard on (3 runs a case a side):
+
+| case | base | after |
+|---|---|---|
+| an iron sword in a main slot, no bow | dodged 3 of 3 (the flight started 205 to 221 ms after the summon), 60.4, 60.3 and 36.1 s (the sword after a dodge of 30 s), 0, 7 and 8 damage | 0 dodges, guard pulled the sword and killed it in 4.8 to 5.5 s, 4 damage each |
+| a bow and 64 arrows, `mobBow` on | 0 dodges (the bow's start 172 to 280 ms after the summon), dead in 4.0 to 4.2 s, 9 of 9 hits | the same: 171 to 211 ms, 4.0 to 4.2 s, 9 of 9 |
+
+RC18's start of the dodge 85 ms after the summon, before the bow had looked, was not met on BDS (the first look is held
+by a unit case).
+
+The gauntlet on bds-gaunt (`MOBS_BOW=1`; 2 runs a cell; times and damage the means): the bare kit with `mobDodge` and
+`mobBow` on (after only; BW2's after in brackets), the live kit with `MOBS_AB=mobBow`:
+
+| cell | bare, after (BW2) | live, base: bow on / off | live, after: bow on / off |
+|---|---|---|---|
+| 1 skeleton | 2 of 2 in 4.6 s (4.1), 2 damage, 6 of 6 hits | 2.4 s, 0 shots / 2.6 s | 2.6 s, 0 shots / 2.5 s |
+| 1 pillager | 2 of 2 in 4.6 s (6.2), 3.5, 6 of 6 | | |
+| 1 witch | 2 of 2 in 4.4 s (4.9), 0, 6 of 6 | 5.2 s, 7 of 7 hits / 1.9 s | 4.5 s, 6 of 6 / 2.1 s |
+| 2 zombies | 2 of 2 in 6.8 s (6.8), 0, 11 of 11 | | |
+| 4 skeletons; mixed 4 | dodged as before, 0 shots (4.5; 2 damage) | mixed 4: 12.8 s, 1.8 damage, 4 of 4 / 12.0 s, 0 | mixed 4: 9.9 s, 0.6, 3 of 3 / 8.0 s, 0 |
+
+0 deaths in the 36 gauntlet runs; every cell cleared but the bare crowds (as before).
+
+BW2's `faults` case on the final source (BW2's after in brackets): an armour stand and a minecart in the line, 0 shots
+while in line, the thing whole, and now `not shot, an armour stand in the line` (`a minecart`) said; a zombie slowed on
+a 3 x 3 pillar 8 high, at its top's middle: a step of 4 blocks back for a line (2 to 3 before the clearance), 1 hit that
+knocked it off the back, where it lay 16.4 off, beyond guard's 16, for the rest of the 40 s in 2 of 2 (dead in 7.7 and
+8.5 s: from the nearer place it lay within 16); at its back edge, the nearest line is 18 or more off with no clearance
+at all (21 with it): no walk, `no clear line from here, nor from a place a short walk off` once in 30 s (a walk of 6 to
+7 and 1 hit); a zombie up a pillar 18 off and a skeleton 11 off shooting the bot: the zombie is not shot (out of the
+sword's reach beyond guard's radius), the sword killed the skeleton 4.2 s after it came with 0 damage (8.7 s, 6.4); a
+drowned deep in a basin: 0 shots (0).

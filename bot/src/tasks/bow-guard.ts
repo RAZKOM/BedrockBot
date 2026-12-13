@@ -6,7 +6,7 @@
 import { silentLogger, type Logger } from '../log.ts';
 import { bareType } from '../skills/combat/hostiles.ts';
 import type { EntityInfo, Vec3 } from '../world/types.ts';
-import type { BowPick, BowShooter, BowWhy, ShootResult } from '../skills/combat/bow.ts';
+import { thingName, type BowInLine, type BowPick, type BowShooter, type BowWhy, type ShootResult } from '../skills/combat/bow.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
 
 /** guard's priority and a little: a bow pick wins over a chase, the in-place defence (85) and the flee over it. */
@@ -22,6 +22,18 @@ export const STAND_WALK_TICKS = 300;
 /** Track BW2: the walks a mob got are forgotten after this long (ms); a mob with no place with a line is said once in STAND_SAY_MS. */
 export const STAND_MOVES_MS = 60_000;
 export const STAND_SAY_MS = 30_000;
+/**
+ * Track BW3: a mob the bow was shooting that came close is the sword's this long (ms): one hand-over a mob, not a flip
+ * each time the map loses the way to it (RC18: a spider on a wall 4.4 off, bow and sword 4 times in 1.5 s).
+ */
+export const BOW_HANDOVER_MS = 30_000;
+/**
+ * Track BW3: a lone archer or witch is the bow's this long (ms) after the dodge and the run first asked about it while the
+ * bow has no shot yet (its first look: the mob's position and target come in its first ticks).
+ */
+export const BOW_FIRST_LOOK_MS = 500;
+/** Track BW3: a mob not asked about for this long (ms) gets a new first look when it is met again. */
+export const BOW_LOOK_GAP_MS = 5_000;
 
 /** Track BW2: a mob the rule wants with a block in the line, and the place a short walk off with a line on it (or none). */
 export interface BowStand {
@@ -45,6 +57,8 @@ export interface BowHost {
   stand?(): BowStand | undefined;
   /** Track BW2: walk to that place (no digging, no placing). */
   walk?(to: Vec3, timeoutTicks: number): Promise<{ ok: boolean; reason?: string }>;
+  /** Track BW3: with no pick and no blocked mob, a mob the rule wants but a bystander is in the line to (said once in STAND_SAY_MS). */
+  inLine?(): BowInLine | undefined;
   /** the clock (ms; tests) */
   now?(): number;
   shooter: BowShooter;
@@ -74,6 +88,8 @@ export class BowProcess extends BaseProcess {
   private readonly moves = new Map<bigint, { n: number; at: number }>();
   /** Track BW2: when the bot last said it has no place with a line on a mob (once a STAND_SAY_MS a mob). */
   private readonly noStandSaid = new Map<bigint, number>();
+  /** Track BW3: when the bot last said a bystander keeps it from shooting a mob (once a STAND_SAY_MS a mob). */
+  private readonly inLineSaid = new Map<bigint, number>();
   private readonly h: BowHost;
   private readonly log: Logger;
 
@@ -96,7 +112,15 @@ export class BowProcess extends BaseProcess {
     if (this.picked) return true;
     // Track BW2: no line from here: a short walk to a place with one (STAND_MOVES a mob), else it is said why
     const s = this.h.stand?.();
-    if (!s) return false;
+    if (!s) {
+      // Track BW3: a bystander in the line (an armour stand, a villager, a player): no shot, said (RC18 said nothing)
+      const l = this.h.inLine?.();
+      if (l && this.now() - (this.inLineSaid.get(l.e.runtimeId) ?? -Infinity) >= STAND_SAY_MS) {
+        this.inLineSaid.set(l.e.runtimeId, this.now());
+        this.log.info(`bow: ${bareType(l.e.type)} #${l.e.runtimeId} ${l.dist.toFixed(1)} off (${WHY[l.why]}): not shot, ${thingName(l.who)} in the line`);
+      }
+      return false;
+    }
     const id = s.e.runtimeId;
     const what = `${bareType(s.e.type)} #${id} ${s.dist.toFixed(1)} off (${WHY[s.why]})`;
     const now = this.now();
@@ -209,6 +233,7 @@ export class BowProcess extends BaseProcess {
       this.moves.delete(pick.e.runtimeId);
       this.blockedAt.delete(pick.e.runtimeId);
       this.noStandSaid.delete(pick.e.runtimeId);
+      this.inLineSaid.delete(pick.e.runtimeId);
     } else if (r.end === 'cancelled') this.counts.stopped++;
     else if (r.end === 'no_line' && r.blocked && this.h.stand && !this.blockedAgain(pick.e.runtimeId)) {
       // Track BW2: a block came into the line (the mob knocked back from a pillar's edge): the next pick or a walk to a

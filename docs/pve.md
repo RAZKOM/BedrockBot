@@ -181,19 +181,27 @@ weapon:
 - a witch 4 blocks off or more (in a crowd her potions cost the most);
 - a flying mob (a phantom, a ghast, a blaze);
 - a creeper from 16 blocks in to 9, before it reaches the bot (nearer, a draw is not done before it is close);
-- any hostile it cannot walk to: across water or a gap, up a cliff.
+- any hostile it cannot walk to (across water or a gap, up a cliff) within guard's radius; one farther off is no
+  threat, and if it finds a way the sword meets it.
 
 It stands still, draws fully (a second), aims where the mob will be when the arrow arrives (the arrow's drop and the mob's
-walk counted) and lets go. A zombie or spider within 6 blocks ends the shooting: the sword takes over. With no sword or
+walk counted) and lets go. A zombie or spider within 6 blocks ends the shooting: the sword takes over, and that mob stays
+the sword's for 30 seconds. While guard is fighting, the bow leaves that fight alone; it takes over only for a mob that
+hit the bot or a creeper coming on, and only when guard's mob is more than 8 blocks off. While a job has the bot (a
+command, a chore, the walk home), the bow shoots only such a threat, not a mob far off. With no sword or
 axe it shoots every mob at any range (a creeper within 6 aside), and a lone archer it has a shot at is shot instead of run
 from or dodged (`mobDodge`) while the bot's health is 14 or more, or once the shooting has begun, until the health is
-under `fleeHealth` (with any other mob near, or no shot, it runs or dodges as without the bow). Guard decides the area as
+under `fleeHealth` (with any other mob near, or no shot, it runs or dodges as without the bow; a lone archer that has just
+come gets half a second for the bow's first look). A sword or an axe anywhere in the inventory counts as one: it is
+pulled to the hand, and the bot does not dodge. Guard decides the area as
 for the sword; with guard off it shoots only at a mob that goes for it.
 
 It never shoots with a player within 2 blocks of the arrow's way, or a pet, villager, iron golem, animal or calm neutral
 mob within a block of it, or an armour stand, a painting, an item frame, a minecart or a boat in the way, also past the
-target where a miss flies on, and never through a block. A mob it found no clear shot at for 2 seconds is left to the
-sword for 10 seconds.
+target where a miss flies on, and never through a block or close past a block's edge (an arrow that grazes the edge of a
+mob's pillar sticks in it). A mob it found no clear shot at for 2 seconds is left to the sword for 10 seconds. When
+something is in the way it says so in the log, in plain words (`not shot, an armour stand in the line`, `a villager in
+the line`).
 
 - A mob that hit the bot in the last 10 seconds comes first, and while the sword has it no mob farther off is shot.
 - A mob it missed 3 times in a row is left alone for 30 seconds.
@@ -205,7 +213,8 @@ sword for 10 seconds.
 
 It uses the best bow it carries (Infinity first, then Power) and pulls it into the hotbar itself; an Infinity bow uses
 no arrows. With the setting on, the best bow and the arrows it carries are its own, however many the home chests hold:
-never thrown away, kept by the unload, and arrows on the ground are picked up until it carries 64. It does not craft a
+never thrown away, kept by the unload (and named in its `kept` list), and arrows on the ground are picked up until it
+carries 64. It does not craft a
 bow or arrows by itself when it runs out.
 
 ## Fighting while at work
@@ -357,7 +366,8 @@ killed the bot, not a mob.
 ## What it does not do
 
 - It makes no jump attacks. The bow (`mobBow`, off) was tried on test ground only; it does not shoot while
-  walking, does not go for the arrows it shot, and often misses a skeleton strafing within 10 blocks and phantoms.
+  walking, does not go for the arrows it shot, and often misses a skeleton strafing within 10 blocks and phantoms. During
+  a job it waits for an archer's first hit before it shoots back.
 - The elytra flee does not work under a roof, in a cave, outside the overworld, or with fewer than 3 rockets.
 - The dodge was tried on built test ground only (cliffs, slopes, caves, ledges, water, lava), not on a real world. On
   a narrow ledge that is a dead end it drops off and takes the fall; on a ledge higher than its health pays for it

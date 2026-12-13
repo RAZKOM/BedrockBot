@@ -182,7 +182,7 @@ describe('fault 3: water, misses, a mob that hits the bot', () => {
     expect(b[6]!.z).toBeGreaterThan(17);
     expect(a[6]!.z).toBeLessThan(8);
   });
-  it('a drowned deep in water 15 off: no shot (RC17: 9 hits in 119 shots); one 4 off near the surface: shot', () => {
+  it('a drowned deep in water 15 off: no shot (RC17: 9 hits in 119 shots); one 5 off near the surface: shot', () => {
     const g = world({ water: pool });
     const deep = ent(10, 'drowned', { x: 0.5, y: -3, z: 15.5 });
     const air: ArrowModel = { speed: ARROW_MODEL.speed, gravity: ARROW_MODEL.gravity, drag: ARROW_MODEL.drag, spawnDy: ARROW_MODEL.spawnDy };
@@ -190,7 +190,8 @@ describe('fault 3: water, misses, a mob that hits the bot', () => {
     expect(bowTarget(view([deep], { blade: false, grid: g }))).toBeUndefined();
     const aim = aimAt(ARROW_MODEL, EYE, { type: deep.type, pos: deep.pos, vel: { x: 0, y: 0, z: 0 } }, 1, 2, g);
     expect(aim === undefined || (aim.wet ?? 0) > 5 || (aim.arrive ?? 0) < 1.2).toBe(true);
-    const near = ent(11, 'drowned', { x: 0.5, y: -2, z: 4.5 });
+    // (Track BW3: 5 off, not 4: from 4 off the path passes 0.05 from the pool's edge, a stop under ARROW_CLEAR)
+    const near = ent(11, 'drowned', { x: 0.5, y: -2, z: 5.5 });
     expect(bowTarget(view([near], { blade: false, grid: g }))?.e.runtimeId).toBe(11n);
   });
   it('the shooter draws on a drowned deep in water and never lets go: it ends with the water named', async () => {
