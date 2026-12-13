@@ -57,8 +57,8 @@ import { HEAL_FAR, HealHomeProcess } from './heal-home.ts'; // `healHome`
 export const FLEE_TETHER = 64;
 import { throwawayCount } from '../skills/mine/wire.ts'; // the rise's blocks
 import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type ArchersView } from './work-archers.ts'; // `workArchers`
-import { arrowsCarried, bestBowSlot, BowShooter, bowTarget, meleeClose, rangedScore, type BowView } from '../skills/combat/bow.ts'; // `mobBow`, decision 0172
-import { BowProcess } from './bow-guard.ts'; // `mobBow`
+import { arrowsCarried, bestBowSlot, BOW_HIT_MS, bowChoice, bowGearSlots, BowShooter, bowTarget, hitterFirst, lineStand, meleeClose, rangedScore, type BowPick, type BowView } from '../skills/combat/bow.ts'; // `mobBow`, decision 0172
+import { BowProcess, type BowStand } from './bow-guard.ts'; // `mobBow`
 import { Hotbar } from '../world/hotbar.ts';
 import { notInView } from '../world/seen.ts';
 import type { Inventory } from '../world/inventory.ts';
@@ -707,6 +707,29 @@ export const FLEE_LEG_HOLD_MS = 2000;
 export const FLEE_LEG_BAND = 3;
 
 export type FleeLeg = 'away' | 'home' | 'far';
+/**
+ * Why a flight starts (fleeReason). `cause` (Track BW2) names the rule for the start line where the health does not say it:
+ * the crowd rule, a witch with no blade, shooters with no blade under FLY_SHOOTER_HEALTH, the dodge (RC17: a dodge at full
+ * health was logged `recovering (health 20.0 < 14)`).
+ */
+export interface FleeReason {
+  why: 'low' | 'creeper';
+  threat: EntityInfo;
+  foot?: true;
+  cause?: 'crowd' | 'witch' | 'shooters' | 'dodge';
+}
+
+/** Track BW2: a dodge under way ends for the bow only with no other hostile this near (blocks: BOW_RANGE). */
+export const BOW_LONE_END = 24;
+
+/** Track BW2: the flight's start line for a FleeReason `cause`. */
+function causeLine(cause: NonNullable<FleeReason['cause']>, health: number): string {
+  const hp = health.toFixed(1);
+  if (cause === 'crowd') return `a crowd in reach (health ${hp})`;
+  if (cause === 'witch') return `no blade with a witch near (health ${hp} < ${WITCH_FLEE_HEALTH})`;
+  if (cause === 'shooters') return `no blade with a shooter in sight (health ${hp} < ${FLY_SHOOTER_HEALTH})`;
+  return `no blade with a shooter in sight (health ${hp}): dodging`;
+}
 export interface FleeLegInput {
   phase: FleeLeg | 'seal' | 'sealed' | 'unseal' | 'dodge';
   /** A shelter or home to go to. */
@@ -1060,15 +1083,17 @@ export class PveController {
     this.bowProcess = this.processes.add(
       new BowProcess({
         enabled: () => this.bowReady(),
-        pick: () => {
-          const v = this.bowView();
-          return v ? bowTarget(v) : undefined;
-        },
-        stopWhy: () => {
+        pick: () => this.bowPick(),
+        stopWhy: (target) => {
           const v = this.bowView();
           const m = v ? meleeClose(v) : undefined;
-          return m ? `${bareType(m.type)} close by` : undefined;
+          if (m) return `${bareType(m.type)} close by`;
+          // Track BW2: a mob nearer than the target hit the bot: it comes first (bowChoice, or the sword's turn)
+          const h = v && target ? hitterFirst(v, target) : undefined;
+          return h ? `${bareType(h.type)} #${h.runtimeId} hit me` : undefined;
         },
+        stand: () => this.bowStand(),
+        walk: (to, timeoutTicks) => this.mover.goto({ type: 'block', p: { x: Math.floor(to.x), y: Math.floor(to.y + 1e-3), z: Math.floor(to.z) } }, { allowBreak: false, allowPlace: false, timeoutTicks, sprint: true }),
         shooter: this.bow,
         weapon: () => void this.combat.selectWeapon(),
         cancel: () => {
@@ -1182,8 +1207,46 @@ export class PveController {
       grid,
       blade: this.carriesBlade(),
       range: guardOn ? this.guardRadius + targeting.CHASE_EXTRA : Infinity,
+      hitUs: (e) => this.mobs.hitUsWithin(e.runtimeId, BOW_HIT_MS), // Track BW2
     };
   }
+
+  /** `mobBow`: the rule's last choice (the pick the bow process asked for; its blocked mob for bowStand). */
+  private bowLast: ReturnType<typeof bowChoice> | undefined;
+
+  /** `mobBow`: the rule's pick (bowChoice), kept for bowStand. */
+  private bowPick(): BowPick | undefined {
+    const v = this.bowView();
+    this.bowLast = v ? bowChoice(v) : undefined;
+    return this.bowLast?.pick;
+  }
+
+  /**
+   * Track BW2: with no pick, the mob a block keeps out of the line and the nearest place a short walk off with a line on
+   * it (lineStand), within the guard's area while guard is on (its chase reach round its centre: home while the bot is
+   * there, else the bot).
+   */
+  private bowStand(): BowStand | undefined {
+    const b = this.bowLast?.blocked;
+    this.bowLast = undefined;
+    const v = b ? this.bowView() : undefined;
+    if (!b || !v) return undefined;
+    // the search is kept a second while neither the bot nor the mob changes cell (wants() asks every tick)
+    const key = `${b.e.runtimeId}:${Math.floor(v.me.x)},${Math.floor(v.me.y)},${Math.floor(v.me.z)}:${Math.floor(b.e.pos.x)},${Math.floor(b.e.pos.y)},${Math.floor(b.e.pos.z)}`;
+    const now = performance.now();
+    let at: Vec3 | undefined;
+    if (this.bowStandSeen?.key === key && now - this.bowStandSeen.t < 1000) at = this.bowStandSeen.at;
+    else {
+      const home = this.d.home();
+      const hc = home ? { x: home.x + 0.5, y: home.y, z: home.z + 0.5 } : undefined;
+      const center = hc && dist(v.me, hc) <= this.guardRadius ? hc : v.me;
+      const reach = this.guardRadius + targeting.CHASE_EXTRA;
+      at = lineStand(v, b.e, this.guard.on ? (p) => dist(p, center) <= reach : undefined);
+      this.bowStandSeen = { key, t: now, at };
+    }
+    return { e: b.e, why: b.why, dist: b.dist, at, from: v.me };
+  }
+  private bowStandSeen: { key: string; t: number; at: Vec3 | undefined } | undefined;
 
   /** `mobBow`: the best bow into the hand (pulled from the main inventory when it beats the hotbar's). */
   private async equipBow(): Promise<boolean> {
@@ -1717,14 +1780,15 @@ export class PveController {
    * the inventory (shulker boxes left out), the worn armour, keepMobGear, a player's things kept (decision 0165
    * addendum: never junk) and what the home chests and carried boxes hold, as the junk rule reads them.
    */
-  private junkView(): { items: JunkItem[] } & Pick<JunkOptions, 'worn' | 'keepMobGear' | 'keep' | 'stored' | 'boxed'> {
+  private junkView(): { items: JunkItem[] } & Pick<JunkOptions, 'worn' | 'keepMobGear' | 'keep' | 'stored' | 'boxed' | 'bowGear'> {
     const inv = this.d.world.inventory;
     const items = inv.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && !s.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
     const worn = (inv.window(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
-    // `mobBow`: the best bow carried is the bot's own gear (decision 0172); arrows keep their cap (ARROW_KEEP)
-    const bowSlot = this.settings.get('mobBow') ? bestBowSlot(inv.slots) : undefined;
-    const theirs = bowSlot === undefined ? recoveredSlots(inv) : new Set([...recoveredSlots(inv), bowSlot]);
-    return { items, worn, keepMobGear: this.settings.get('keepMobGear'), ...(theirs.size ? { keep: theirs } : {}), ...(this.junkHave?.() ?? {}) };
+    // `mobBow`: the best bow carried and every arrow stack are the bot's own gear (decision 0172), whatever home holds
+    // (Track BW2: RC17's 1064 arrows at home made the bow's 57 junk at a fight's pickup); a pickup tops them up to ARROW_KEEP
+    const bow = this.settings.get('mobBow') ? bowGearSlots(inv.slots) : new Set<number>();
+    const theirs = new Set([...recoveredSlots(inv), ...bow]);
+    return { items, worn, keepMobGear: this.settings.get('keepMobGear'), ...(theirs.size ? { keep: theirs } : {}), ...(this.junkHave?.() ?? {}), ...(bow.size ? { bowGear: true } : {}) };
   }
 
   /**
@@ -2606,10 +2670,10 @@ export class PveController {
    * `creeper` (a creeper within 6 and health below 10, whatever fleeHealth says). At the shelter /
    * home a flight starts only when the threat is within 6 (inside, guard defends in place).
    */
-  fleeReason(me: Vec3): { why: 'low' | 'creeper'; threat: EntityInfo; foot?: true } | undefined {
+  fleeReason(me: Vec3): FleeReason | undefined {
     const h = this.health();
     if (h <= 0) return undefined;
-    let out: { why: 'low' | 'creeper'; threat: EntityInfo; foot?: true } | undefined;
+    let out: FleeReason | undefined;
     if (h < FLEE_CREEPER_HEALTH) {
       const cr = this.creeperNear(me);
       if (cr) out = { why: 'creeper', threat: cr };
@@ -2619,7 +2683,7 @@ export class PveController {
       const cr = this.creeperBackOff(me);
       if (cr) out = { why: 'creeper', threat: cr };
     }
-    out ??= ((t) => (t ? { why: 'low' as const, threat: t } : undefined))(targeting.crowdThreat(this, me)); // crowd rule (3+ melee within 4, health < 12), like a creeper
+    out ??= ((t) => (t ? { why: 'low' as const, threat: t, cause: 'crowd' as const } : undefined))(targeting.crowdThreat(this, me)); // crowd rule (3+ melee within 4, health < 12), like a creeper
     // up to HOLD_MAX melee mobs the reflex keeps out: stand and strike, do not run with the back turned
     if (out?.why === 'low' && this.holds(me)) out = undefined;
     // a witch the bot fights first (firstTarget) is not run from at low health (she follows and throws)
@@ -2643,7 +2707,7 @@ export class PveController {
     // a sword the fight is better: the live kit's mixed 8 died once running from it through the crowd, decision 0079)
     if (!out && h < WITCH_FLEE_HEALTH && !this.hasBlade()) {
       const w = this.nearestOfKind(me, FLEE_SCAN, (t) => t === 'witch');
-      if (w) out = { why: 'low', threat: w };
+      if (w) out = { why: 'low', threat: w, cause: 'witch' };
     }
     // (`shooterHome`: not from an archer with a line on the bot: it shoots at home too. Not for a witch: she walks
     // after a bot that runs, and guard at home kills her)
@@ -2653,14 +2717,15 @@ export class PveController {
     // up to a second, which at fleeHealth is one arrow too late with two of them shooting (also at home: they shoot there too)
     if (!out && h < FLY_SHOOTER_HEALTH && !this.hasBlade() && this.settings.get('fleeFly') && this.fleeFlight?.ready() === true && this.shootersWithin(me, FLEE_SCAN) >= 1) {
       const n = this.nearestOfKind(me, FLEE_SCAN, (t) => DUEL_ARCHERS.has(t) || t === 'witch');
-      if (n) out = { why: 'low', threat: n };
+      if (n) out = { why: 'low', threat: n, cause: 'shooters' };
     }
-    // no blade and an archer or a witch with a line on the bot: the dodge (also at home: they shoot there too)
-    if (!out) {
+    // no blade and an archer or a witch with a line on the bot: the dodge (also at home: they shoot there too). Track
+    // BW2: not from a lone archer the bow takes on (bowTakesArcher, as bareArcher)
+    if (!out && !this.bowTakesArcher(me)) {
       const s = this.dodgeShooters(me);
       if (s.length) {
         const n = this.nearestOfKind(me, DODGE_RANGE, (t) => DUEL_ARCHERS.has(t) || t === 'witch');
-        if (n) out = { why: 'low', threat: n };
+        if (n) out = { why: 'low', threat: n, cause: 'dodge' };
       }
     }
     return out;
@@ -3000,6 +3065,26 @@ export class PveController {
   }
 
   /**
+   * `mobBow` (decision 0172): with a bow and arrows a lone archer (the only hostile within FLEE_SCAN) is shot, not run
+   * from (bareArcher) nor dodged (Track BW2: the dodge's branch of fleeReason): while the bow is shooting (down to
+   * fleeHealth: the low rule), or at FLY_SHOOTER_HEALTH or over when the bow's rule has a shot now. The gauntlet's bare kit
+   * ran from one skeleton at 20 health with the bow carried and never drew it; a bow fight cut at 13 health ran from a
+   * pillager 2 hits down and died to its bolts in the back; on the Realm with `mobDodge` on the dodge ran from one skeleton
+   * 15 off for 36 to 41 s at full health before the bow killed it in about 3 s (RC17). Any other hostile near, or no shot:
+   * run or dodge as before (4 skeletons killed the bare kit that stood to shoot in 2 runs of 2, and the mixed sets of 4
+   * and 8 killed it in 4 runs of 6 where it lived through all 4 by running). `within`: the lone archer's radius; a dodge
+   * under way ends only with no other hostile within BOW_RANGE (BOW_LONE_END): with 4 skeletons at 14 to 17 the count
+   * within 16 went to 1 for a moment, the dodge ended, the next tick's count started it again, and the bot died in that
+   * run (bds-gaunt, `skeleton-4`, bare with `mobDodge` and `mobBow` on).
+   */
+  bowTakesArcher(me: Vec3, within = FLEE_SCAN): boolean {
+    if (!this.bowReady() || this.hostilesWithin(me, within) > 1) return false;
+    if (this.bow.busy) return true;
+    const v = this.health() >= FLY_SHOOTER_HEALTH ? this.bowView() : undefined;
+    return v !== undefined && bowTarget(v) !== undefined;
+  }
+
+  /**
    * `bareArcher`: with no blade carried (carriesBlade: the hotbar or the main slots), the nearest archer (skeleton, stray, bogged, pillager) within
    * FLEE_SCAN with a line on the bot, to run from at any health. The case: the no-kit `pillager-1` cell (6 runs, whole-run
    * traces, 2026-11-16): guard chased the pillager with a fist from 20 health, and it hit every 47 ticks from 2 to 5 blocks
@@ -3008,17 +3093,7 @@ export class PveController {
    */
   bareArcher(me: Vec3): EntityInfo | undefined {
     if (!this.rules.bareArcher || this.carriesBlade()) return undefined;
-    // `mobBow` (decision 0172): with a bow and arrows a lone archer (the only hostile within FLEE_SCAN) is shot, not
-    // run from: while the bow is shooting (down to fleeHealth: the low rule), or at FLY_SHOOTER_HEALTH or over when the
-    // bow's rule has a shot now. The gauntlet's bare kit ran from one skeleton at 20 health with the bow carried and never
-    // drew it; a bow fight cut at 13 health ran from a pillager 2 hits down and died to its bolts in the back. Any other
-    // hostile near, or no shot: run as before (4 skeletons killed the bare kit that stood to shoot in 2 runs of 2, and the
-    // mixed sets of 4 and 8 killed it in 4 runs of 6 where it lived through all 4 by running)
-    if (this.bowReady() && this.hostilesWithin(me, FLEE_SCAN) <= 1) {
-      if (this.bow.busy) return undefined;
-      const v = this.health() >= FLY_SHOOTER_HEALTH ? this.bowView() : undefined;
-      if (v && bowTarget(v)) return undefined;
-    }
+    if (this.bowTakesArcher(me)) return undefined;
     const grid = targeting.gridOf(this.mover);
     const eye = { x: me.x, y: me.y + 1.62, z: me.z };
     let best: EntityInfo | undefined;
@@ -3225,7 +3300,7 @@ class FleeProcess extends BaseProcess {
   readonly kind = 'auto' as const;
   protected override persistent = true;
   private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'unseal' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; shell?: Shell; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined; refugeSaid?: boolean; leaveSaid?: boolean } } | undefined;
-  private plan: { why: 'low' | 'creeper'; threat: EntityInfo; foot?: true } | undefined;
+  private plan: FleeReason | undefined;
   private cooldownUntil = 0;
   /** Track RF16: the episode whose far legs may end in water (a dry one was found nowhere). */
   private wetEp: object | undefined;
@@ -3417,7 +3492,7 @@ class FleeProcess extends BaseProcess {
       this.recoverTo = Math.min(20, c.fleeHealth + FLEE_RECOVER);
       this.recoverUntil = performance.now() + FLEE_RECOVER_MS;
       c.log.warn(
-        `flee: ${plan.why === 'creeper' ? (c.health() >= FLEE_CREEPER_HEALTH ? `${c.mobs.ticksLit(plan.threat.runtimeId) >= CREEPER_LIT_BACKOFF ? `a creeper's fuse lit ${Math.round(c.mobs.ticksLit(plan.threat.runtimeId))} ticks` : `creeper within ${CREEPER_BACKOFF_RANGE} and the strike in hand does not keep it off`} (health ${c.health().toFixed(1)}): backing off` : `creeper within ${FLEE_CREEPER_RANGE}`) : c.low() ? `health ${c.health().toFixed(1)} < ${c.fleeHealth}` : c.volleyLow(me) ? ((v) => `health ${c.health().toFixed(1)} at most one round of ${v.shooters} shooters in sight (${v.damage.toFixed(1)})`)(c.volleyNow(me)) : c.bareArcher(me) ? `no blade with an archer in sight (health ${c.health().toFixed(1)})` : `recovering (health ${c.health().toFixed(1)} < ${this.recoverTo})`} with ${bareType(plan.threat.type)} at ${dist(entityFeet(plan.threat), me).toFixed(1)}; running away${this.ep.dest ? `, then to ${this.ep.dest.kind} ${this.ep.dest.to.x} ${this.ep.dest.to.y} ${this.ep.dest.to.z} when clear` : ''}`,
+        `flee: ${plan.why === 'creeper' ? (c.health() >= FLEE_CREEPER_HEALTH ? `${c.mobs.ticksLit(plan.threat.runtimeId) >= CREEPER_LIT_BACKOFF ? `a creeper's fuse lit ${Math.round(c.mobs.ticksLit(plan.threat.runtimeId))} ticks` : `creeper within ${CREEPER_BACKOFF_RANGE} and the strike in hand does not keep it off`} (health ${c.health().toFixed(1)}): backing off` : `creeper within ${FLEE_CREEPER_RANGE}`) : plan.cause ? causeLine(plan.cause, c.health()) : c.low() ? `health ${c.health().toFixed(1)} < ${c.fleeHealth}` : c.volleyLow(me) ? ((v) => `health ${c.health().toFixed(1)} at most one round of ${v.shooters} shooters in sight (${v.damage.toFixed(1)})`)(c.volleyNow(me)) : c.bareArcher(me) ? `no blade with an archer in sight (health ${c.health().toFixed(1)})` : `recovering (health ${c.health().toFixed(1)} < ${this.recoverTo})`} with ${bareType(plan.threat.type)} at ${dist(entityFeet(plan.threat), me).toFixed(1)}; running away${this.ep.dest ? `, then to ${this.ep.dest.kind} ${this.ep.dest.to.x} ${this.ep.dest.to.y} ${this.ep.dest.to.z} when clear` : ''}`,
       );
       // a kill job does not survive a flight; a guard fight ends
       for (const k of c.processes.find('kill')) c.processes.stop(k, 'stopped');
@@ -3559,6 +3634,12 @@ class FleeProcess extends BaseProcess {
     if (ep.phase === 'dodge') {
       if (now - ep.startAt > FLEE_MAX_MS) {
         this.end('gave up (60 s)', 2000);
+        return;
+      }
+      // Track BW2: a lone archer the bow has a shot on is shot, not dodged (RC17: dodged 36 to 41 s at full health, then
+      // shot dead in about 3 s)
+      if (c.bowTakesArcher(me, BOW_LONE_END)) {
+        this.end(`dodge over: the bow has a shot (health ${c.health().toFixed(1)})`, 0);
         return;
       }
       if (shooters.length > 0) {

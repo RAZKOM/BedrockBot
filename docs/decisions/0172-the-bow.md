@@ -83,3 +83,70 @@ Shooting while walking or flying; picking up the arrows shot; crafting a bow or 
 arrows chosen by effect; the crossbow's damage (its load and shot were measured, not a hit); phantoms (1 hit in 3 shots
 over 4 runs: they circle out of the line and the shot is given up); a skeleton strafing within 10 (0 of 3 in the probe);
 a bare bot against two archers or more (it runs, as before); a real world's hills, forests and caves.
+
+## Addendum: Track BW2 (2026-12-13)
+
+Realm check 17 found five faults with `mobBow` on: a fight's pickup threw the bow's 57 arrows away (1064 at home took the
+junk rule's arrow cap to 0); a bare bot with `mobDodge` on dodged one skeleton 36 to 41 s before the bow killed it in
+about 3 s, its flight line `recovering (health 20.0 < 14)`; drowned 15 to 27 off in water took 119 arrows for 9 hits,
+and the bow kept on one while a skeleton nearer shot the bot; an armour stand in the line was shot through and broken;
+a zombie on a pillar's top, knocked back from the edge by the first hit, was out of the line for good. Details are in
+[../dev/pve.md](../dev/pve.md) "The bow".
+
+8. **The carried arrows and the best bow are the bow's gear whatever home holds.** With the setting on, the junk rule's
+   arrow cap is `ARROW_KEEP` with nothing taken off for the home chests (`JunkOptions.bowGear`), and the slots the unload
+   keeps (`bowGearSlots`) are never thrown as surplus; a pickup tops the arrows up to 64.
+9. **The bow before the dodge.** The dodge, like the run from a lone archer (decision 5), starts no flight from a lone
+   shooter the bow has a shot at (`bowTakesArcher`), and a dodge under way ends when the bow has one and no other hostile
+   is within 24 (`BOW_LONE_END`: an end at the start's 16 flipped back and forth in a crowd at that range). The flight's
+   start line names its cause (a crowd, a witch, the shooters, the dodge) where it said `recovering`.
+10. **Water is modelled, and a mob deep in it is left.** A tick that ends in water keeps 0.6 of the arrow's speed
+    (measured, gravity as in air). When the air aim meets water the aim is solved again through it, and a shot is taken
+    only with at most 5 blocks of water on the way and 1.2 blocks a tick at the body (below it the damage is half or
+    less): a drowned near the surface is still shot, one deep in the water is not.
+11. **Misses end a target**: 3 in a row leave the mob alone 30 s.
+12. **A mob that hit the bot comes first.** One that hit it within 10 s is the first target; while it is the sword's, no
+    mob farther off is shot, and a shot under way at a farther mob ends at such a hit.
+13. **Everything an arrow would hit is a bystander**: armour stands, paintings, leash knots, end crystals, boats and carts
+    by their boxes, item frames as a stop; only items, orbs and projectiles are not.
+14. **A short walk for a line.** With no shot for a block in the way, the nearest place within 12 blocks with a full-draw
+    line (dry, within range, no nearer the mob, inside guard's area, the line holding from 0.6 nearer too) is walked to
+    on the walk's own way, at most twice a mob in a minute; with no such place the log says so and the bot waits.
+15. **Still off by default.** The faults are fixed on built ground; the next Realm check decides.
+
+### Measured
+
+The probe's new `faults` and `water` cases (`test/e2e/bow-probe.test.ts`, bds-pve; the base is 23039afd with the same
+probe file):
+
+| case | base | after |
+|---|---|---|
+| armour stand 7 off in the line to a skeleton on a pillar | 2 shots while in line, the stand broken | 0 shots while in line, the stand whole |
+| minecart in the line | 1 shot while in line | 0 shots while in line |
+| zombie on a 3 x 3 pillar 8 high, at its centre | 0 shots in 40 s | a step to a line, 1 hit knocked it off, the sword killed it: dead in 7.7 and 8.5 s (2 runs) |
+| the same at its back edge | 0 shots in 40 s, 0 walked | a walk of 6 to 7 blocks, 1 hit; the hit knocked it off the back (onto the ground, the sword's) |
+| a zombie on a pillar shot at, a skeleton 11 off shoots the bot | 6 shots at the zombie after the skeleton's first hit, the skeleton dead 14.6 and 15.2 s after it came, 6.4 and 9.6 damage | 0 shots after the hit (`left to the sword (skeleton #… hit me)`), dead 8.7 s after it came, 6.4 damage |
+| a drowned free in a basin 8 deep, 15 off | 13 shots, 4 hits, dead in 15.1 s | 0 shots (its feet 5.7 to 7.9 under the surface the whole 30 s) |
+| a drowned held with its head 1 under, 6 to 18 off | | 16 hits of 16 (water aim 5.8 to 8.9 damage within 10, 2.4 to 7.9 at 14, 3.0 to 4.8 at 18) |
+| the same, its head 5 under | | 16 misses of 16 (no arc gets there): now not shot |
+
+The gauntlet on bds-gaunt, bare kit with the bow (`MOBS_BOW=1`), `mobDodge` on, `MOBS_AB=mobBow` (2 runs a cell a side;
+the crowd cells 3 more each side after decision 9's end radius, the single cells 2 more with the bow on; times and
+damage are the means of each set of 2 or 3):
+
+| cell | base, bow on | after, bow on | bow off (either) |
+|---|---|---|---|
+| 1 skeleton | dodged 60 s, 0 shots, not cleared; `recovering (health 20.0 < 14)` | 4 of 4 cleared in 4.1 to 4.6 s, 3 to 4.5 damage, 11 of 11 hits | dodged 60 s, 1.5 to 2.5 |
+| 1 pillager | 0 shots, not cleared, 7 damage | 4 of 4 in 6.2 to 6.5 s, 5.5, 14 of 19 | not cleared, 5.5 to 7.5 |
+| 1 witch | 1 of 2 cleared, in 53.8 s (4 shots after 48 s of dodge) | 4 of 4 in 4.9 s, 0, 14 of 14 | not cleared, 0 |
+| 2 zombies | | 4 of 4 in 6.8 to 6.9 s, 0, 22 of 22 | 2 of 2 in 28.6 s, 3 |
+| 4 skeletons; mixed 4; mixed 8 | | 0 deaths in 9 (5.3; 0; 1.3) | 0 deaths in 15 (1.3 to 5.5; 0; 1.3 to 4) |
+
+Two deaths in the first set with the bow on, none with it off: a dodge from 4 skeletons ended when one of them was the
+only hostile within 16 for a moment and started again at once, and the bot died to their arrows 13 s later (decision 9's
+end radius 24 came from it); in `mixed-4` the dodge held the body for all 41 s with a skeleton following at 6 to 7 (5
+arrows) and no bow episode, the dodge's own case; neither was met in the 9 runs after. pve-combat on bds-pve (the
+default settings): 12 and 11 of 13 in two full runs (the base 13 of 13 once): the misses were the re-targeting case's
+hit count (20 against 10 and 12 against 6 over 5 runs a side) and a flee to the shelter that timed out once; alone, the
+flee passed, and the re-targeting case over 10 runs a side passed on both (31 against 27; the base 19 against 13). The
+bow is off there.

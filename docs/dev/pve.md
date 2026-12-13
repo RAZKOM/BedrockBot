@@ -410,6 +410,8 @@ is the worse weapon. Code: `skills/combat/bow.ts` (the physics, the aim, the lin
 | draw | the server counts the use from the `click_air` to the `release` (`uselog`: 72000 less the ticks left); 2 ticks loose nothing, 3 give 0.32 blocks a tick, 4 0.44, 7 0.82, 8 0.95, 10 1.24, 14 1.86, 20 and more 3.0 | `bowSpeed`: 3 x (f^2 + 2f) / 3, f = ticks / 20, none under 0.1 of full power; `FULL_DRAW` 20, the shooter lets go after 21 |
 | spawn | 0.1 under the eye, the view's direction, the draw's speed | `ARROW_MODEL.spawnDy` -0.1 |
 | flight | each tick it moves by its speed, then keeps 0.99 of it and loses 0.05 of the vertical (fitted on every tick: drag 0.989 to 0.992, gravity 0.0494 to 0.0506) | `flight`, `heightAt` |
+| water | a tick that ends in water keeps 0.6 of the speed instead of 0.99 (Track BW2, the probe's `water` case: 3 full draws into a basin 8 deep, 26 ticks in water, 0.571 to 0.625, median 0.600), gravity 0.05 as in air: under water it sinks 0.125 a tick at most and goes about 2.5 blocks on after the surface | `WATER_DRAG` 0.6 (`ARROW_MODEL.waterDrag`), `inWater` (a water cell under its surface; full under more water), `flight` and `throughAt` with the map |
+| damage in water | a drowned held with its head 1 under the surface of the basin (resistance I), 6 to 18 off, 2 shots each with the air aim and the aim through water: 16 hits in 16, 5.8 to 8.9 where the arrow came at 1.8 a tick, 2.4 to 7.9 at 1.1, 1.7 to 4.8 at 0.4 to 0.66; its head 5 under: 16 misses (no arc gets there) | `wetShot`: no shot with more than `WATER_REACH` 5 blocks of water on the way or under `WATER_MIN_SPEED` 1.2 at the body (half the damage or less) |
 | range | level from the eye, a full draw lands 24.5 to 25.9 out on flat ground; at -30 it flies past 45 | the low arc up to -45 (`solvePitch`) |
 | damage | 6.1 to 10.7 a full-draw hit on a zombie (24 hits at 6 to 30 blocks, and from 6 below at 10 and 20), the cause `projectile` | 2 or 3 arrows a zombie or skeleton |
 | ammo | a shot takes an arrow; with Infinity none (3 shots, 3 arrows kept; 1 arrow kept through 3 shots); with no arrow the use does not start | `hasInfinity`, `arrowsCarried` |
@@ -421,13 +423,24 @@ mob's server positions over 5 ticks; `EntityInfo.vel` is only the knockback) car
 `RELEASE_LAG` 2, the vertical motion for a flyer only; the low arc for the drop. Measured on BDS: 24 of 24 hits on a
 standing zombie from 6 to 30 blocks and from 6 below; walking zombies and creepers 9 of 9 (coming in at 0.09 to 0.16
 blocks a tick); a strafing skeleton 3 of 3 at 17 to 20, 0 of 3 at 7 to 10 (its turns are quicker than the flight).
+Through water (Track BW2; RC17: drowned 15 to 27 off in water, 9 hits in 119 shots aimed as in air): when the air aim's
+arrow meets water before the point (`wetWay`), the aim is solved again with the water drag (`aimThrough`: `throughAt`,
+the arrow's path over the map, and a bisection of the pitch) and carries the blocks flown in water (`wet`) and the speed
+where it gets there (`arrive`); an arc that only just gets that far, over the body's top, is none (the air aim marked
+`wet` Infinity). The damage goes with the speed at the hit (about 2 a block a tick, with the full draw's critical part:
+6.1 to 10.7 at 3 in air), so a shot with water on its way is taken only within `WATER_REACH` and `WATER_MIN_SPEED`
+(`wetShot`); the shooter waits on such an aim and ends `no_line` (`the water slows the arrow`) after 2 s.
 
 **The line of fire.** `arrowPath` follows the arc in steps of at most 0.25 to the point and `OVERSHOOT` 16 blocks on (a
 miss flies on), ending where a block's collision box stops it (`arrowStops`: any box, slabs, fences, glass and leaves
 too); a box before the point (more than 0.6 before it: a mob with its back to a wall is no stop) is no line. `bystander`:
 any player within `PLAYER_MARGIN` 2 of the path (the body's axis), and any other entity that is no threat
 (`targeting.isThreat`: a pet, a villager, an iron golem, a passive mob, a neutral one that leaves the bot alone) within
-`BYSTANDER_MARGIN` 1 of its box; items, orbs, arrows, boats and carts are none. A hostile near the line may be hit.
+`BYSTANDER_MARGIN` 1 of its box, and any other entity an arrow would hit (Track BW2: `thingBox`, an armour stand, a
+painting, a leash knot, an end crystal, a boat or a cart; they were "items" before, and RC17's armour stand by a
+skeleton's pillar was broken by the second arrow); items, orbs, arrows and other projectiles are none (`ARROW_PASSES`).
+An item frame's cell stops the arrow (`ARROW_HITS_NAMES`: frames have no collision box in the map). A hostile near the
+line may be hit.
 
 **When it shoots** (`bowTarget`, read by `BowProcess.wants`): nothing while a melee threat (not an archer, a witch or a
 flyer) the sword can get at is within `MELEE_NEAR` 6; then the threats within `BOW_RANGE` 24 and guard's area (guard off:
@@ -445,19 +458,45 @@ within 6 ends the shooting. The `bareArcher` flight on foot from a lone archer (
 or more when the rule above has a shot now: the bare kit ran from one skeleton at 20 health with the bow carried, and a
 bow fight cut at 13 ran from a pillager 2 hits down and died to its bolts in the back. With any other hostile near, or no
 shot, it runs as before: 4 skeletons killed the bare kit that stood to shoot in 2 runs of 2, and the mixed sets of 4 and 8
-killed it in 4 runs of 6, where it lived through all 4 by running (0 to 3 damage). A creeper first, then
-the nearest. The process (`BOW_PRIORITY`, guard's 60 + 5: under the in-place defence 85,
+killed it in 4 runs of 6, where it lived through all 4 by running (0 to 3 damage). The dodge (`mobDodge`) takes the same
+exemption (`bowTakesArcher`, Track BW2): fleeReason's dodge branch starts no flight from a lone archer the bow takes on,
+and a dodge under way ends when the bow has a shot and no other hostile is within `BOW_LONE_END` 24 (`flee: dodge over:
+the bow has a shot (health 20.0)`; at the start's 16, 4 skeletons at 14 to 17 ended a dodge and started it again the next
+tick, and that run died); on the Realm
+the bare bot dodged one skeleton 15 off for 36 to 41 s at full health and then shot it dead in about 3 s. A creeper
+first, then a mob that hit the bot within `BOW_HIT_MS` 10 s (`hitUs`, Track BW2), then the nearest; while such a mob has
+no shot (it is the sword's: guard goes for it) no target farther off than it is taken (RC17: the bow held a drowned 28 off
+for 6 s while a skeleton 15 off shot the bot). The process (`BOW_PRIORITY`, guard's 60 + 5: under the in-place defence 85,
 the night shelter, the flee and the rise) stops a walk, pulls the best bow (`bowScore`: Infinity, Power, uses left; a
 crossbow only with no bow) into the hand with combat's `HotbarPuller`, and the shooter draws, aims every tick and lets go.
-It ends when the mob dies or leaves, a melee mob closes in (`meleeClose`: left to the sword), no shot came for 2 s (no
-line, an aim that does not hold, out of range: the bow leaves that mob alone 10 s, `BOW_GIVE_UP_MS`), the arrows or the
-bow run out, or 30 s; the
+It ends when the mob dies or leaves, a melee mob closes in (`meleeClose`: left to the sword), a mob nearer than the target
+hits the bot (`hitterFirst`, the process's `stopWhy(target)`: `cancelled (skeleton #14 hit me)`), no shot came for 2 s
+(no line, an aim that does not hold, out of range, too much water: the bow leaves that mob alone 10 s, `BOW_GIVE_UP_MS`),
+`MISS_LIMIT` 3 misses in a row (`missed`: left 30 s, `BOW_MISS_GIVE_UP_MS`; RC17: 24 shots and 2 hits at one drowned),
+the arrows or the bow run out, or 30 s; the
 weapon is held again at the end (a draw cut by the slot change looses nothing). The lines: `bow: skeleton #12 14.3 off (an
 archer out of reach), shooting (64 arrows)` and `bow: skeleton #12 dead: 3 shots, 2 hits`.
 
+**A place with a line** (Track BW2; RC17: a zombie on a 3 x 3 pillar's top, knocked back from the edge by the first hit,
+was out of the line for the 41 s left). `bowChoice` gives the rule's pick and the first mob it would shoot but for a
+block in the line (`blocked`). With no pick, `lineStand` looks for the nearest place within `STAND_WALK` 12 of the feet
+(the first place to stand in each column from the feet's level, dry, at most `STAND_TRIES` 400 aims) with a full-draw
+line on it: within `BOW_RANGE`, no nearer the mob than a block less than now (nor than `RANGED_NEAR`, a creeper
+`CREEPER_MIN`), no block, not too much water, no bystander, the line holding from `STAND_SLACK` 0.6 nearer the mob too
+(a walk ends near its goal: a place at the line's very edge had a block in the way where the bot stopped), inside
+guard's area (its chase reach round its centre: home while the bot is there, else the bot); kept a second while neither
+moves a cell. The process walks there (no digging, no
+placing, 15 s: `bow: zombie #9 11.2 off (no way to it on foot): no clear line from here; stepping to 2 -60 -5 (6
+blocks) for one`), at most `STAND_MOVES` 2 a mob in a minute, then leaves it 10 s (`still no clear line after 2
+walks`); a melee mob that comes close or a nearer mob's hit ends the walk. With no such place it says so once in 30 s
+(`no clear line from here, nor from a place a short walk off`) and waits: the mob may come into the line. A shot that
+ended for a block in the line gives no 10 s leave the first time in a minute: the next pick or a walk decides.
+
 **Gear.** With `mobBow` on, the best bow carried and every arrow stack are kept by the unload (`bowGearSlots` in the home
-logistics' `gearKeep`) and the best bow is a kept slot for the junk rule (spare bows are junk as before; arrows keep
-their `ARROW_KEEP` 64 cap: the skeletons' arrows refill it). The bot does not make a bow or
+logistics' `gearKeep`) and are kept slots for the junk rule (spare bows are junk as before). The arrows carried are the
+bow's whatever the home chests hold (`JunkOptions.bowGear`, Track BW2): their cap is `ARROW_KEEP` 64 with nothing taken
+off for the home's, so a pickup tops them up to 64 (RC17: with 1064 arrows at home the cap was 0, and a fight's pickup
+threw the bow's 57 away: `pve: picked up junk with the drops (57 arrow)`). The bot does not make a bow or
 arrows by itself when it runs out; `!get bow` and `!get arrow` are items a recipe makes ([../get.md](../get.md) "Items a
 recipe makes"), not tried here with string, flint or feathers to find.
 
@@ -466,7 +505,10 @@ it off and on by turns, each row has the bow's shots, hits by range, arrows and 
 as before but for a witch (shot, 4.9 s against 1.8, no damage either way) and the mixed 4 (11.4 s against 14.6); with no
 blade the bare kit clears a lone skeleton, pillager, witch or two zombies in 4.4 to 7.6 s with 0 to 4 damage, where it
 ran from them for the whole minute or took 19 to 20; it still runs from 4 skeletons and the mixed sets. 206 hits of 215
-arrows over every run with it on; 0 deaths with the last rules.
+arrows over every run with it on; 0 deaths with the last rules. With `mobDodge` on as well (Track BW2, `MOBS_SET=
+mobDodge=true`): before, the bare kit dodged a lone skeleton or pillager the whole minute with 0 shots and a witch for 48
+s; after, it clears them in 4.1 to 6.5 s (16 of 16 runs with two zombies), as with the dodge off; 4 skeletons and the mixed sets are dodged as before (0
+deaths in 9 runs on, 15 off, after the dodge's end radius `BOW_LONE_END`).
 
 ## The flight on foot
 
@@ -492,8 +534,11 @@ health went straight back into the fight.
 Status: `fleeing away (12)`, `fleeing away (up to 40)`, `fleeing to home 10 -60 3, 12 blocks left`; log lines
 `flee: health 7.5 < 8 with zombie at 1.9; running away, then to home ... when clear`,
 `flee: away -> far, nearest threat 12.2`, `flee: far -> home (home clear)`,
-`flee: recovering (health 11.8 < 14) with zombie at 6.5`, `flee: arrived after 13.9 s (12 blocks)`. Each flee start emits
-the event `combat.flee`.
+`flee: recovering (health 11.8 < 14) with zombie at 6.5`, `flee: arrived after 13.9 s (12 blocks)`. A start the health
+does not explain names its rule (fleeReason's `cause`, Track BW2): `flee: a crowd in reach (health 13.0)`, `flee: no
+blade with a witch near (health 12.0 < 14)`, `flee: no blade with a shooter in sight (health 12.0 < 14)`, `flee: no blade
+with a shooter in sight (health 20.0): dodging` (before, a dodge at full health was logged `recovering (health 20.0 <
+14)`). Each flee start emits the event `combat.flee`.
 
 A home far off (Track RF16, bot/test/e2e/gaunt-dodge.test.ts with `DODGE_HOME_FAR`, the slope and water cells, bare,
 `mobDodge` on, 2 runs a cell): with home 3 000 blocks off the flight's `home` leg ran 336 blocks in 60 s and the next run
@@ -2108,9 +2153,13 @@ The numbers: decision 0018 "Measured". Manual check left for the Realm: `!come` 
 
 ## Known limits
 
-- **The bow** (`mobBow`, off; "The bow") shoots standing only, never on a walk or a flight, picks up none of its arrows,
-  and was measured on flat test ground only; phantoms are mostly missed (they circle out of the line). No critical hits
-  (no jump attacks). Sprint knockback is used against creepers only.
+- **The bow** (`mobBow`, off; "The bow") shoots standing only, never on a walk or a flight, picks up none of its arrows
+  (only those it walks over, up to 64), and was measured on built test ground only; phantoms are mostly missed (they circle
+  out of the line). The water model is the drag only: a drowned that swims deeper than the shot allows is left, and
+  currents are not counted. The walk to a place with a line looks 12 blocks round and takes the walk's way (no digging,
+  no placing); it does not climb or tower for a line, and the mob that falls off its pillar away from the bot is the
+  sword's again, beyond guard's radius if the walk took the bot back. No critical hits (no jump attacks). Sprint knockback
+  is used against creepers only.
 - The fight's shield is raised only inside fights (not while walking or fleeing; idle only with the reflex's idle shield),
   the archer's shot is predicted (61 ticks, measured for skeletons on normal; other archers and other difficulties may
   differ), and it covers the front only. Sneaking slows the approach to an archer while the shield is up. Re-targeting does

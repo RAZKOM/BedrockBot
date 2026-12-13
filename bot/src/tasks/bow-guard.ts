@@ -1,23 +1,52 @@
 // `mobBow` (decision 0172, docs/dev/pve.md "The bow"): the bow's turn in a fight. Just over guard's priority, under the
 // in-place defence, the night shelter and the flee: while the rule (skills/combat/bow.ts bowTarget) picks a mob, the
 // bot stands and shoots it; a melee mob that comes close ends the episode and the sword (guard, the reflex) has it.
+// Track BW2: a mob the rule wants but a block keeps out of the line (a pillar's top) is shot from a place a short walk off
+// that has a line on it (lineStand), or left with the reason said.
 import { silentLogger, type Logger } from '../log.ts';
 import { bareType } from '../skills/combat/hostiles.ts';
-import type { BowPick, BowShooter, ShootResult } from '../skills/combat/bow.ts';
+import type { EntityInfo, Vec3 } from '../world/types.ts';
+import type { BowPick, BowShooter, BowWhy, ShootResult } from '../skills/combat/bow.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
 
 /** guard's priority and a little: a bow pick wins over a chase, the in-place defence (85) and the flee over it. */
 export const BOW_PRIORITY = PRIORITY.guard + 5;
 /** a mob the bow gave up on (no line, out of range, no shot in time) is left to the sword this long (ms). */
 export const BOW_GIVE_UP_MS = 10_000;
+/** Track BW2: a mob missed MISS_LIMIT times in a row is left alone this long (ms). */
+export const BOW_MISS_GIVE_UP_MS = 30_000;
+/** Track BW2: the walks to a place with a line one mob gets before it is given up (BOW_GIVE_UP_MS). */
+export const STAND_MOVES = 2;
+/** Track BW2: the walk to such a place is given this long (ticks). */
+export const STAND_WALK_TICKS = 300;
+/** Track BW2: the walks a mob got are forgotten after this long (ms); a mob with no place with a line is said once in STAND_SAY_MS. */
+export const STAND_MOVES_MS = 60_000;
+export const STAND_SAY_MS = 30_000;
+
+/** Track BW2: a mob the rule wants with a block in the line, and the place a short walk off with a line on it (or none). */
+export interface BowStand {
+  e: EntityInfo;
+  why: BowWhy;
+  dist: number;
+  /** the place (a block the feet stand in) with a line on it; none within lineStand's walk */
+  at?: Vec3 | undefined;
+  /** where the bot stands now */
+  from?: Vec3 | undefined;
+}
 
 export interface BowHost {
   /** `mobBow` on, a bow and an arrow carried, nothing else holds the fight (a kill job, a flight). */
   enabled(): boolean;
   /** the rule's pick (bowTarget), or undefined */
   pick(): BowPick | undefined;
-  /** a reason to put the bow away now (a melee mob close by), checked every tick of a shot */
-  stopWhy(): string | undefined;
+  /** a reason to put the bow away now (a melee mob close by; Track BW2: a mob nearer than `target` hit the bot), checked every tick of a shot */
+  stopWhy(target?: EntityInfo): string | undefined;
+  /** Track BW2: with no pick, a mob a block keeps out of the line and the place with a line on it (lineStand), if any. */
+  stand?(): BowStand | undefined;
+  /** Track BW2: walk to that place (no digging, no placing). */
+  walk?(to: Vec3, timeoutTicks: number): Promise<{ ok: boolean; reason?: string }>;
+  /** the clock (ms; tests) */
+  now?(): number;
   shooter: BowShooter;
   /** the best weapon in the hand again (the sword for the reflex and guard). */
   weapon(): void;
@@ -35,9 +64,16 @@ export class BowProcess extends BaseProcess {
   readonly kind = 'auto' as const;
   protected override persistent = true;
   /** the rule's counts (status, the tests' rows). */
-  readonly counts = { episodes: 0, kills: 0, gaveUp: 0, stopped: 0 };
+  readonly counts = { episodes: 0, kills: 0, gaveUp: 0, stopped: 0, moves: 0 };
   private ep: { pick: BowPick } | undefined;
   private picked: BowPick | undefined;
+  /** Track BW2: the walk to a place with a line under way, or the one wants() chose. */
+  private move: { to: Vec3; s: BowStand; from?: Vec3 } | undefined;
+  private moving = false;
+  /** Track BW2: the walks each mob got lately (STAND_MOVES_MS; cleared when it dies or is given up). */
+  private readonly moves = new Map<bigint, { n: number; at: number }>();
+  /** Track BW2: when the bot last said it has no place with a line on a mob (once a STAND_SAY_MS a mob). */
+  private readonly noStandSaid = new Map<bigint, number>();
   private readonly h: BowHost;
   private readonly log: Logger;
 
@@ -52,14 +88,54 @@ export class BowProcess extends BaseProcess {
   }
 
   override wants(): boolean {
-    if (this.ep) return true;
+    if (this.ep || this.moving) return true;
     this.picked = undefined;
+    this.move = undefined;
     if (!this.h.enabled()) return false;
     this.picked = this.h.pick();
-    return this.picked !== undefined;
+    if (this.picked) return true;
+    // Track BW2: no line from here: a short walk to a place with one (STAND_MOVES a mob), else it is said why
+    const s = this.h.stand?.();
+    if (!s) return false;
+    const id = s.e.runtimeId;
+    const what = `${bareType(s.e.type)} #${id} ${s.dist.toFixed(1)} off (${WHY[s.why]})`;
+    const now = this.now();
+    const m = this.moves.get(id);
+    const n = m && now - m.at < STAND_MOVES_MS ? m.n : 0;
+    if (!s.at) {
+      // nowhere a short walk off: left as before (it may come into the line), said once a while
+      if (now - (this.noStandSaid.get(id) ?? -Infinity) >= STAND_SAY_MS) {
+        this.noStandSaid.set(id, now);
+        this.log.info(`bow: ${what}: no clear line from here, nor from a place a short walk off`);
+      }
+      return false;
+    }
+    if (n < STAND_MOVES) {
+      this.move = { to: s.at, s, ...(s.from ? { from: s.from } : {}) };
+      return true;
+    }
+    this.moves.delete(id);
+    this.h.giveUp(id, BOW_GIVE_UP_MS);
+    this.counts.gaveUp++;
+    this.log.info(`bow: ${what}: still no clear line after ${n} ${n === 1 ? 'walk' : 'walks'}; left alone ${BOW_GIVE_UP_MS / 1000} s`);
+    return false;
+  }
+
+  /** Track BW2: the mob's shot ended for a block in the line before, within STAND_MOVES_MS (noted now). */
+  private blockedAgain(id: bigint): boolean {
+    const now = this.now();
+    const was = this.blockedAt.get(id);
+    this.blockedAt.set(id, now);
+    return was !== undefined && now - was < STAND_MOVES_MS;
+  }
+  private readonly blockedAt = new Map<bigint, number>();
+
+  private now(): number {
+    return this.h.now?.() ?? performance.now();
   }
 
   protected run(t: number): void {
+    if (this.moving || (!this.ep && !this.picked && this.move)) return this.walkTo(t);
     const pick = this.ep?.pick ?? this.picked;
     this.picked = undefined;
     if (!pick) {
@@ -74,19 +150,73 @@ export class BowProcess extends BaseProcess {
       this.h.metrics?.inc('pve.bow');
       this.log.info(`bow: ${bareType(pick.e.type)} #${pick.e.runtimeId} ${pick.dist.toFixed(1)} off (${WHY[pick.why]}), shooting (${this.h.arrows()} arrows)`);
     }
-    void this.h.shooter.shoot(pick.e.runtimeId, { stop: () => this.h.stopWhy() }).then((r) => {
+    void this.h.shooter.shoot(pick.e.runtimeId, { stop: () => this.h.stopWhy(pick.e) }).then((r) => {
       if (t !== this.token) return;
       this.ended(pick, r);
     });
   }
 
+  /** Track BW2: the walk to a place with a line on the mob; there the rule picks it again (or it is left, said). */
+  private walkTo(t: number): void {
+    const m = this.move;
+    if (!m || !this.h.walk) {
+      this.move = undefined;
+      this.yieldControl();
+      return;
+    }
+    if (this.moving) return; // resumed: the walk goes on
+    const id = m.s.e.runtimeId;
+    const now = this.now();
+    const was = this.moves.get(id);
+    this.moves.set(id, { n: (was && now - was.at < STAND_MOVES_MS ? was.n : 0) + 1, at: now });
+    this.moving = true;
+    this.counts.moves++;
+    this.h.cancel();
+    this.h.weapon();
+    const walk = Math.max(1, Math.round(Math.hypot(m.to.x - (m.from?.x ?? m.to.x), m.to.z - (m.from?.z ?? m.to.z))));
+    this.log.info(`bow: ${bareType(m.s.e.type)} #${id} ${m.s.dist.toFixed(1)} off (${WHY[m.s.why]}): no clear line from here; stepping to ${Math.floor(m.to.x)} ${Math.floor(m.to.y)} ${Math.floor(m.to.z)}${m.from ? ` (${walk} ${walk === 1 ? 'block' : 'blocks'})` : ''} for one`);
+    void this.h.walk(m.to, STAND_WALK_TICKS).then((r) => {
+      if (t !== this.token) return;
+      this.moving = false;
+      this.move = undefined;
+      if (!r.ok) {
+        this.moves.delete(id);
+        this.h.giveUp(id, BOW_GIVE_UP_MS);
+        this.counts.gaveUp++;
+        this.log.info(`bow: ${bareType(m.s.e.type)} #${id}: the walk to a place with a line failed (${r.reason ?? 'no way'}); left alone ${BOW_GIVE_UP_MS / 1000} s`);
+      }
+      this.yieldControl();
+    });
+  }
+
+  /** Track BW2: a walk to a place with a line ends when the sword's turn comes (a melee mob close, a nearer mob hit the bot). */
+  tick(): void {
+    if (!this.moving || !this.move) return;
+    const why = this.h.stopWhy(this.move.s.e);
+    if (!why) return;
+    this.log.info(`bow: the walk for a line stopped (${why})`);
+    this.h.cancel();
+    this.moving = false;
+    this.move = undefined;
+    this.token++;
+    this.yieldControl();
+  }
+
   private ended(pick: BowPick, r: ShootResult): void {
     const what = `${bareType(pick.e.type)} #${pick.e.runtimeId}`;
-    if (r.end === 'dead') this.counts.kills++;
-    else if (r.end === 'cancelled') this.counts.stopped++;
-    else if (r.end !== 'gone') {
+    if (r.end === 'dead') {
+      this.counts.kills++;
+      this.moves.delete(pick.e.runtimeId);
+      this.blockedAt.delete(pick.e.runtimeId);
+      this.noStandSaid.delete(pick.e.runtimeId);
+    } else if (r.end === 'cancelled') this.counts.stopped++;
+    else if (r.end === 'no_line' && r.blocked && this.h.stand && !this.blockedAgain(pick.e.runtimeId)) {
+      // Track BW2: a block came into the line (the mob knocked back from a pillar's edge): the next pick or a walk to a
+      // place with a line decides (stand), no give-up yet (the second such end within STAND_MOVES_MS: given up)
+    } else if (r.end !== 'gone') {
       this.counts.gaveUp++;
-      this.h.giveUp(pick.e.runtimeId, BOW_GIVE_UP_MS);
+      this.moves.delete(pick.e.runtimeId);
+      this.h.giveUp(pick.e.runtimeId, r.end === 'misses' ? BOW_MISS_GIVE_UP_MS : BOW_GIVE_UP_MS);
     }
     this.log.info(`bow: ${what} ${END[r.end]}${r.why ? ` (${r.why})` : ''}: ${r.shots} ${r.shots === 1 ? 'shot' : 'shots'}, ${r.hits} ${r.hits === 1 ? 'hit' : 'hits'}`);
     this.ep = undefined;
@@ -97,20 +227,27 @@ export class BowProcess extends BaseProcess {
   protected halt(): void {
     // pre-empted (the flee, the in-place defence) or stopped: the draw ends with the weapon back in the hand
     if (this.h.shooter.busy) this.h.shooter.cancel();
+    if (this.moving) {
+      this.h.cancel();
+      this.moving = false;
+      this.move = undefined;
+    }
     this.h.weapon();
   }
 
   protected override reset(): void {
     this.ep = undefined;
+    this.moving = false;
+    this.move = undefined;
   }
 
   behaviour(): string {
     const ep = this.ep;
-    return ep ? `shooting ${bareType(ep.pick.e.type)}` : 'bow ready';
+    return ep ? `shooting ${bareType(ep.pick.e.type)}` : this.moving && this.move ? `walking for a line on ${bareType(this.move.s.e.type)}` : 'bow ready';
   }
 
   status(): ProcessStatus {
-    return { line: this.ep ? `bow: ${this.behaviour()}` : `bow ${this.h.enabled() ? 'ready' : 'off'}` };
+    return { line: this.ep || this.moving ? `bow: ${this.behaviour()}` : `bow ${this.h.enabled() ? 'ready' : 'off'}` };
   }
 }
 
@@ -130,6 +267,7 @@ const END: Record<ShootResult['end'], string> = {
   no_arrows: 'not shot: no arrows left',
   out_of_range: 'out of range',
   no_line: 'no clear line',
+  misses: 'missed',
   timeout: 'not dead in time',
   cancelled: 'left to the sword',
 };

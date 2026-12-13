@@ -10,15 +10,25 @@
 //   moving    free mobs: a zombie and a creeper walking in, a skeleton strafing: the lead
 //   ammo      the arrows used by a plain bow, by an Infinity bow (the last arrow too), a draw with no arrow
 //   crossbow  a crossbow charged (held 10 to 40 ticks), its state, a click that fires it, the bolt's speed and damage
+//   water     (Track BW2) full draws into a stone basin of water 8 deep: the drag and the fall in water fitted on the
+//             watched path; a drowned held in the basin 6 to 18 off, 1 and 5 under the surface, shot with the air aim and
+//             with the aim through the water: hits, the damage, the arrow's speed where it got to the body
+//   faults    (Track BW2) the whole bot (guard on, `mobBow` on): an armour stand and a minecart in the line to a skeleton;
+//             a zombie on a pillar's top 8 high, at its centre and at its back; a skeleton that shoots the bot while the
+//             bow holds a zombie 20 off; a drowned free in a basin. It reads only what the base source has too (the bow's
+//             stats, the truth pack), so it measures the code before and after the same way
 import { afterAll, beforeAll, describe, expect, it as vit } from 'vitest';
 import { appendFileSync } from 'node:fs';
 import type { Vec3 } from '../../src/world/types.ts';
 import { releaseItemTransaction, useItemTransaction } from '../../src/skills/survival/eat.ts';
 import { wireItemOf } from '../../src/skills/place/place.ts';
 import { aimAt, ARROW_MODEL, arrowsCarried, type ArrowModel } from '../../src/skills/combat/bow.ts';
+import * as targeting from '../../src/skills/combat/targeting.ts';
 import { centre, cleanSpot, E2E, FEET_Y, prepareServer, privateArea, pveCmd, sleep, startPveBot, teleport, tracked, until, type PveBot } from './pve-truth.ts';
 
 const OUT = process.env.BOW_PROBE_OUT;
+/** Track BW2: the bot's bow, flee and guard lines of each `faults` case appended here. */
+const LOG = process.env.BOW_PROBE_LOG;
 const only = (process.env.BOW_PROBE_ONLY ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const it = (title: string, fn: () => Promise<void>, ms?: number): void => {
   const key = title.split(/[: ]/)[0]!;
@@ -68,6 +78,14 @@ describe.skipIf(!E2E)('@bds bow probe: the bot own bow and crossbow on BDS (Trac
     console.log(`bowprobe ${s}`);
     if (OUT) appendFileSync(OUT, `${s}\n`, 'utf8');
   };
+  const botLines: string[] = [];
+  const push0 = botLines.push.bind(botLines);
+  botLines.push = (...xs: string[]): number => push0(...xs.map((x) => `${new Date().toISOString().slice(11, 22)} ${x}`));
+  /** the bot's lines since the last call that name the bow, the flight or guard, to BOW_PROBE_LOG under `what`. */
+  const keepLines = (what: string): void => {
+    const ls = botLines.splice(0).filter((l) => process.env.BOW_PROBE_ALL === '1' || /bow:|flee:|guard:|took [0-9.]+ damage|process: [+-]? ?(bow|flee|guard)/.test(l));
+    if (LOG) appendFileSync(LOG, `== ${what}\n${ls.join('\n')}\n`, 'utf8');
+  };
   let spot = 0;
   const nextSpot = (): Vec3 => {
     const i = spot++;
@@ -78,7 +96,7 @@ describe.skipIf(!E2E)('@bds bow probe: the bot own bow and crossbow on BDS (Trac
 
   beforeAll(async () => {
     await prepareServer();
-    bot = await startPveBot('Bow');
+    bot = await startPveBot('Bow', {}, { lines: botLines });
   }, 120_000);
 
   afterAll(async () => {
@@ -372,6 +390,277 @@ describe.skipIf(!E2E)('@bds bow probe: the bot own bow and crossbow on BDS (Trac
     b.pve.settings.set('mobBow' as never, 'false');
     b.pve.setGuard({ on: false });
   }, 300_000);
+
+  /** Track BW2: a stone basin 7 wide, from 2 to 22 ahead and 8 deep, full of water; the bot on the stone at its end. */
+  async function basin(b: PveBot, c: Vec3): Promise<Vec3> {
+    const x = Math.floor(c.x);
+    const z = Math.floor(c.z);
+    await b.truth.fill({ x: x - 4, y: FEET_Y, z: z - 2 }, { x: x + 4, y: FEET_Y + 7, z: z + 23 }, 'stone');
+    await b.truth.fill({ x: x - 3, y: FEET_Y, z: z + 2 }, { x: x + 3, y: FEET_Y + 7, z: z + 22 }, 'water');
+    const feet = { x: x + 0.5, y: FEET_Y + 8, z: z + 0.5 };
+    await teleport(b, feet);
+    await sleep(800);
+    return feet;
+  }
+
+  it('water: arrows through water (drag, fall), a drowned in a basin', async () => {
+    const b = bot!;
+    await fresh(b);
+    await giveKit(b, [['bow', 1], ['arrow', 64]]);
+    const slot = slotOf(b, 'bow');
+    // free arrows: the path in the water
+    for (const pitch of [10, 25, 40, 60]) {
+      const c = await fresh(b);
+      const feet = await basin(b, c);
+      const x = Math.floor(c.x);
+      const z = Math.floor(c.z);
+      const wet = (p: Vec3): boolean => p.x >= x - 3 && p.x < x + 4 && p.z >= z + 2 && p.z < z + 23 && p.y >= FEET_Y && p.y < FEET_Y + 8;
+      await b.truth.ok('give', [b.name, 'arrow', 4]);
+      const t0 = await now(b);
+      const id = await shoot(b, slot, 22, () => ({ yaw: 0, pitch }));
+      await sleep(3500);
+      const recs = await clog(b, t0);
+      const thr = recs.find((r) => r.kind === 'throw' && (id === undefined || r.entityId === id));
+      const land = thr ? recs.find((r) => r.kind === 'land' && r.entityId === thr.entityId) : undefined;
+      const w = id ? (await b.truth.ok<{ samples: WSample[] }>('watchlog', [id, 0])).samples : [];
+      const e = { x: feet.x, y: feet.y + EYE, z: feet.z };
+      const pairs: { k: number; g: number; aWet: boolean; cWet: boolean; y: number }[] = [];
+      for (let i = 0; i + 1 < w.length; i++) {
+        const a = w[i]!;
+        const n = w[i + 1]!;
+        if (n.tick !== a.tick + 1) continue;
+        const ha = Math.hypot(a.velocity.x, a.velocity.z);
+        const hn = Math.hypot(n.velocity.x, n.velocity.z);
+        if (ha < 0.01) continue;
+        const k = hn / ha;
+        pairs.push({ k: r3(k), g: r3(a.velocity.y * k - n.velocity.y), aWet: wet(a.location), cWet: wet(n.location), y: r3(a.location.y - FEET_Y) });
+      }
+      note(
+        JSON.stringify({
+          case: 'water',
+          what: 'free',
+          pitch,
+          fired: !!thr,
+          speed: thr?.velocity ? r3(Math.hypot(thr.velocity.x, thr.velocity.y, thr.velocity.z)) : null,
+          land: land?.location ? { dz: r3(land.location.z - e.z), y: r3(land.location.y - FEET_Y), ticks: land.tick - (thr?.tick ?? 0) } : null,
+          pairs,
+          path: w.slice(0, 16).map((p) => [p.tick - (thr?.tick ?? 0), r3(p.location.z - e.z), r3(p.location.y - FEET_Y), r3(Math.hypot(p.velocity.x, p.velocity.z)), r3(p.velocity.y), wet(p.location) ? 1 : 0]),
+        }),
+      );
+    }
+    // a drowned held in the basin: the air aim against the aim through the water
+    for (const depth of [1, 5]) {
+      for (const d of [6, 10, 14, 18]) {
+        const c = await fresh(b);
+        const feet = await basin(b, c);
+        const x = Math.floor(c.x);
+        const z = Math.floor(c.z);
+        // a stone column under the drowned's feet holds it at its depth (the body's top `depth` under the surface)
+        const fy = FEET_Y + 8 - depth - 2;
+        if (fy > FEET_Y) await b.truth.fill({ x, y: FEET_Y, z: z + d }, { x, y: fy - 1, z: z + d }, 'stone');
+        for (const mode of ['air', 'water', 'air', 'water'] as const) {
+          await b.truth.ok('give', [b.name, 'arrow', 4]);
+          const dr = await b.truth.summon('drowned', { x: x + 0.5, y: fy, z: z + d + 0.5 });
+          await b.truth.effect(dr.entityId, 'slowness', 60, 255);
+          await b.truth.effect(dr.entityId, 'resistance', 60, 0);
+          const rid = await tracked(b, dr);
+          await sleep(1500);
+          await b.truth.setHealth(b.name, 20);
+          const ents = b.built.mobility!.world.entities;
+          const grid = targeting.gridOf(b.pve.mover);
+          const t0 = await now(b);
+          let last: { wet?: number; arrive?: number; pitch: number; at?: Vec3 } | undefined;
+          const arrow = await shoot(b, slot, 22, () => {
+            const en = ents.get(rid);
+            if (!en) return { yaw: 0, pitch: 0 };
+            const a = aimAt(ARROW_MODEL, eye(b), { type: en.type, pos: en.pos, vel: { x: 0, y: 0, z: 0 } }, 1, 2, mode === 'water' ? grid : undefined);
+            if (!a) return { yaw: 0, pitch: 0 };
+            last = { pitch: r3(a.pitch), at: { ...en.pos }, ...(a.wet !== undefined ? { wet: r3(a.wet) } : {}), ...(a.arrive !== undefined ? { arrive: r3(a.arrive) } : {}) };
+            return { yaw: a.yaw, pitch: a.pitch };
+          });
+          await sleep(3000);
+          const recs = await clog(b, t0);
+          const land = recs.find((r) => r.kind === 'land' && (arrow === undefined || r.entityId === arrow));
+          const hurt = (await mlog(b, t0)).filter((m) => m.victimId === dr.entityId && m.cause === 'projectile');
+          const w = arrow ? (await b.truth.ok<{ samples: WSample[] }>('watchlog', [arrow, 0])).samples : [];
+          // the arrow's speed where it came nearest the drowned's body middle
+          const body = last?.at ? { x: last.at.x, y: last.at.y + 0.95, z: last.at.z } : undefined;
+          let near: WSample | undefined;
+          let nd = Infinity;
+          for (const sm of w) {
+            const dd = body ? Math.hypot(sm.location.x - body.x, sm.location.y - body.y, sm.location.z - body.z) : Infinity;
+            if (dd < nd) {
+              nd = dd;
+              near = sm;
+            }
+          }
+          note(
+            JSON.stringify({
+              case: 'water',
+              what: 'drowned',
+              mode,
+              d,
+              depth,
+              aim: last ?? null,
+              fired: !!arrow,
+              hit: hurt.length > 0,
+              damage: hurt.map((h) => h.damage),
+              nearest: near ? { d: r3(nd), speed: r3(Math.hypot(near.velocity.x, near.velocity.y, near.velocity.z)), y: r3(near.location.y - FEET_Y) } : null,
+              land: land?.location ? { dz: r3(land.location.z - (z + d + 0.5)), y: r3(land.location.y - FEET_Y), on: land.item ?? null } : null,
+              mob: last?.at ? { dz: r3(last.at.z - feet.z), y: r3(last.at.y - FEET_Y) } : null,
+            }),
+          );
+          await b.truth.cleanup().catch(() => undefined);
+          await sleep(300);
+        }
+      }
+    }
+  }, 900_000);
+
+  it('faults: things in the line, a pillar top, a mob hitting the bot, a drowned in water (Track BW2)', async () => {
+    const b = bot!;
+    const counts = () => ({ ...b.pve.bow.stats, byRange: undefined, ...b.pve.bowProcess.counts });
+    const alive = async (id: string): Promise<boolean> => (await b.truth.mobs()).some((m) => m.entityId === id);
+    const hurtMe = async (since: number) => (await b.truth.hurtlog(since)).events.filter((h) => h.victimType === 'minecraft:player' && h.victimName === b.name);
+    const kit = async (): Promise<Vec3> => {
+      const c = await fresh(b);
+      await giveKit(b, [['iron_sword', 1], ['bow', 1], ['arrow', 64]]);
+      return c;
+    };
+    const waitDead = async (id: string, ms: number): Promise<{ dead: boolean; s: number }> => {
+      const t0 = Date.now();
+      let dead = false;
+      while (Date.now() - t0 < ms && !dead) {
+        await sleep(500);
+        dead = !(await alive(id));
+      }
+      return { dead, s: r3((Date.now() - t0) / 1000) };
+    };
+    const kinds = (process.env.BOW_FAULTS ?? 'stand,minecart,back,centre,hitter,drowned').split(',');
+    botLines.splice(0);
+    b.pve.settings.set('mobBow' as never, 'true');
+    b.pve.setGuard({ on: true, radius: 16 });
+    // things in the line: the skeleton on a pillar 7 high 14 off, the thing on a column 7 off where the arrow's way passes
+    for (const thing of ['armor_stand', 'minecart']) {
+      if (!kinds.includes(thing === 'armor_stand' ? 'stand' : 'minecart')) continue;
+      const c = await kit();
+      await b.truth.effect(b.name, 'resistance', 60, 4).catch(() => undefined);
+      const sx = Math.floor(c.x);
+      const sz = Math.floor(c.z);
+      const high = thing === 'minecart' ? 4 : 3;
+      await b.truth.fill({ x: sx - 1, y: FEET_Y, z: sz + 13 }, { x: sx + 1, y: FEET_Y + 6, z: sz + 15 }, 'stone');
+      await b.truth.fill({ x: sx, y: FEET_Y, z: sz + 7 }, { x: sx, y: FEET_Y + high - 1, z: sz + 7 }, 'stone');
+      const c0 = counts();
+      const t0n = await now(b);
+      const th = await b.truth.summon(thing, { x: sx + 0.5, y: FEET_Y + high, z: sz + 7.5 });
+      const s = await b.truth.summon('skeleton', { x: sx + 0.5, y: FEET_Y + 7, z: sz + 14.5 });
+      await b.truth.effect(s.entityId, 'slowness', 60, 255);
+      await sleep(10_000);
+      const cMid = counts();
+      const thingThere = await alive(th.entityId);
+      const thingHit = (await mlog(b, t0n)).filter((m) => m.victimId === th.entityId).length;
+      await pveCmd('kill', `@e[type=${thing}]`);
+      const r = await waitDead(s.entityId, 20_000);
+      const c1 = counts();
+      keepLines(thing);
+      note(JSON.stringify({ case: 'faults', what: thing, shotsWhileInLine: cMid.shots - c0.shots, thingThere, thingHit, dead: r.dead, s: r.s, shots: c1.shots - c0.shots, hits: c1.hits - c0.hits }));
+      await b.truth.cleanup().catch(() => undefined);
+    }
+    // a zombie on a 3 x 3 pillar 8 high, its near edge 8.5 off: at the centre (in the line, a hit knocks it back) and at
+    // the back (no line from the bot's spot; from 8 or more farther back there is)
+    for (const where of ['centre', 'back'] as const) {
+      if (!kinds.includes(where)) continue;
+      const c = await kit();
+      await b.truth.effect(b.name, 'resistance', 60, 4).catch(() => undefined);
+      const sx = Math.floor(c.x);
+      const sz = Math.floor(c.z);
+      await b.truth.fill({ x: sx - 1, y: FEET_Y, z: sz + 9 }, { x: sx + 1, y: FEET_Y + 7, z: sz + 11 }, 'stone');
+      const c0 = counts();
+      const z = await b.truth.summon('zombie', { x: sx + 0.5, y: FEET_Y + 8, z: sz + (where === 'back' ? 11.6 : 10.5) });
+      await b.truth.effect(z.entityId, 'slowness', 60, 255);
+      const start = { ...loop(b).state.pos };
+      let far = 0;
+      const t0 = Date.now();
+      let dead = false;
+      while (Date.now() - t0 < 40_000 && !dead) {
+        await sleep(500);
+        const p = loop(b).state.pos;
+        far = Math.max(far, Math.hypot(p.x - start.x, p.z - start.z));
+        dead = !(await alive(z.entityId));
+      }
+      const c1 = counts() as Record<string, unknown> & { shots: number; hits: number };
+      keepLines(`pillar-${where}`);
+      // where each ended, from the pillar's near corner (sx, FEET_Y, sz)
+      const zm = (await b.truth.mobs()).find((x) => x.entityId === z.entityId);
+      const me = loop(b).state.pos;
+      const rel = (p: { x: number; y: number; z: number }): number[] => [r3(p.x - sx), r3(p.y - FEET_Y), r3(p.z - sz)];
+      note(JSON.stringify({ case: 'faults', what: `pillar-${where}`, dead, s: r3((Date.now() - t0) / 1000), shots: c1.shots - c0.shots, hits: c1.hits - c0.hits, walked: r3(far), moves: typeof c1.moves === 'number' ? c1.moves - ((c0 as Record<string, unknown>).moves as number) : null, mobAt: zm ? rel(zm.location) : null, botAt: rel(me) }));
+      await b.truth.cleanup().catch(() => undefined);
+    }
+    // a skeleton 12 off shoots the bot while the bow has a zombie 18 off up a pillar 8 high (out of the sword's reach; a
+    // glass wall behind it keeps it in the line after a knock back; resistance 3 on it: about 12 hits to kill). The
+    // skeleton stands on open ground, the sword's to get at.
+    if (kinds.includes('hitter')) {
+      const c = await kit();
+      const sx = Math.floor(c.x);
+      const sz = Math.floor(c.z);
+      await b.truth.fill({ x: sx - 1, y: FEET_Y, z: sz + 18 }, { x: sx + 1, y: FEET_Y + 7, z: sz + 19 }, 'stone');
+      await b.truth.fill({ x: sx - 1, y: FEET_Y + 8, z: sz + 19 }, { x: sx + 1, y: FEET_Y + 10, z: sz + 19 }, 'glass');
+      // (resistance I only: a hit must take health for the bot to know who hit it)
+      await b.truth.effect(b.name, 'resistance', 60, 0).catch(() => undefined);
+      const c0 = counts();
+      const z = await b.truth.summon('zombie', { x: sx + 0.5, y: FEET_Y + 8, z: sz + 18.5 });
+      await b.truth.effect(z.entityId, 'slowness', 60, 255);
+      await b.truth.effect(z.entityId, 'resistance', 60, 3);
+      // (it heals quicker than the arrows hurt it: the bow is on it whenever the skeleton's first arrow comes)
+      await b.truth.effect(z.entityId, 'regeneration', 60, 4);
+      await sleep(4000);
+      const cMid = counts();
+      const t0n = await now(b);
+      const s = await b.truth.summon('skeleton', { x: sx - 11.5, y: FEET_Y, z: sz + 0.5 });
+      const t0 = Date.now();
+      // the shots from the skeleton's first hit on the bot to its death (the zombie's: the bow kept its far target)
+      let atHit: { shots: number; s: number } | undefined;
+      let dead = false;
+      while (Date.now() - t0 < 40_000 && !dead) {
+        await sleep(500);
+        dead = !(await alive(s.entityId));
+        if (!atHit && (await hurtMe(t0n)).length) atHit = { shots: counts().shots, s: r3((Date.now() - t0) / 1000) };
+      }
+      const hits = await hurtMe(t0n);
+      const c1 = counts();
+      keepLines('hitter');
+      note(JSON.stringify({ case: 'faults', what: 'hitter', shotsBefore: cMid.shots - c0.shots, skeletonDead: dead, s: r3((Date.now() - t0) / 1000), firstHitS: atHit?.s ?? null, shotsAfterHit: atHit ? c1.shots - atHit.shots : null, hitsTaken: hits.length, damage: r3(hits.reduce((a, h) => a + h.damage, 0)), shotsAfter: c1.shots - cMid.shots, hits: c1.hits - c0.hits }));
+      await b.truth.cleanup().catch(() => undefined);
+    }
+    // a drowned free in a basin, 15 off
+    if (kinds.includes('drowned')) {
+      const c = await fresh(b);
+      await giveKit(b, [['iron_sword', 1], ['bow', 1], ['arrow', 64]]);
+      await basin(b, c);
+      await b.truth.effect(b.name, 'resistance', 60, 4).catch(() => undefined);
+      const c0 = counts();
+      const dr = await b.truth.summon('drowned', { x: Math.floor(c.x) + 0.5, y: FEET_Y + 3, z: Math.floor(c.z) + 15.5 });
+      // where it swam: its feet under the surface (FEET_Y + 7.9) and its level distance, every 0.5 s
+      const where: [number, number][] = [];
+      const t0 = Date.now();
+      let dead = false;
+      while (Date.now() - t0 < 30_000 && !dead) {
+        await sleep(500);
+        const m = (await b.truth.mobs()).find((x) => x.entityId === dr.entityId);
+        dead = !m;
+        const p = loop(b).state.pos;
+        if (m) where.push([r3(FEET_Y + 7.9 - m.location.y), r3(Math.hypot(m.location.x - p.x, m.location.z - p.z))]);
+      }
+      const c1 = counts();
+      const depths = where.map((w) => w[0]);
+      keepLines('drowned');
+      note(JSON.stringify({ case: 'faults', what: 'drowned', dead, s: r3((Date.now() - t0) / 1000), shots: c1.shots - c0.shots, hits: c1.hits - c0.hits, episodes: c1.episodes - c0.episodes, gaveUp: c1.gaveUp - c0.gaveUp, feetUnder: depths.length ? { min: Math.min(...depths), max: Math.max(...depths) } : null, track: where.filter((_, i) => i % 4 === 0) }));
+      await b.truth.cleanup().catch(() => undefined);
+    }
+    b.pve.settings.set('mobBow' as never, 'false');
+    b.pve.setGuard({ on: false });
+  }, 600_000);
 
   it('crossbow: charged, fired, the bolt', async () => {
     const b = bot!;

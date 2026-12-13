@@ -19,7 +19,8 @@
 //              more). `keepMobGear` (setting, default off) turns this part off
 //   surplus    arrows beyond ARROW_KEEP when a bow or crossbow is kept (none kept: every arrow), phantom membranes beyond
 //              MEMBRANE_KEEP (the elytra renewal's material, `!repair`), what the home chests hold counted first; none
-//              while an elytra is owned (worn, carried, boxed or at home: ownsElytra, Track RF4)
+//              while an elytra is owned (worn, carried, boxed or at home: ownsElytra, Track RF4). With `mobBow` the
+//              carried arrows are the bow's: kept up to ARROW_KEEP whatever home holds, a kept slot never (Track BW2)
 //
 // Pure: slots in, picks out. Nothing here drops anything.
 import { armourScore, armourSlotOf } from '../survival/armour.ts';
@@ -112,6 +113,12 @@ export interface JunkOptions {
   keep?: ReadonlySet<number>;
   /** decision 0166: what the bot's carried shulker boxes hold, by name (gear there is gear the bot has). */
   boxed?: Readonly<Record<string, number>>;
+  /**
+   * `mobBow` (decision 0172, Track BW2): the bot shoots with the bow it carries, so the arrows it carries are its own up to
+   * `arrowKeep`, whatever the home chests hold (RC17: 1064 arrows at home took the cap to 0 and a fight's pickup threw the
+   * bow's 57 away); a pickup tops them up to it.
+   */
+  bowGear?: boolean;
 }
 
 export type JunkWhy = 'junk' | 'mob_gear' | 'surplus';
@@ -293,6 +300,7 @@ export function ownsElytra(items: readonly JunkItem[], opts: Pick<JunkOptions, '
 /** The cap of a capped item (CAPPED), with what the home chests hold taken off. */
 function capOf(name: string, keepsBow: boolean, opts: JunkOptions, items: readonly JunkItem[] = []): number {
   if (name === 'phantom_membrane' && ownsElytra(items, opts)) return Infinity;
+  if (name === 'arrow' && opts.bowGear) return opts.arrowKeep ?? ARROW_KEEP; // the carried ones are the bow's (Track BW2)
   const stored = opts.stored?.[name] ?? 0;
   const cap = name === 'arrow' ? (keepsBow ? (opts.arrowKeep ?? ARROW_KEEP) : 0) : (opts.membraneKeep ?? MEMBRANE_KEEP);
   return Math.max(0, cap - stored);
@@ -318,8 +326,9 @@ export function junkOf(items: readonly JunkItem[], opts: JunkOptions = {}): Junk
     if (protect.has(name) || names.has(name)) continue;
     const mine = items.filter((i) => bare(i.name) === name && i.count > 0);
     let over = mine.reduce((a, i) => a + i.count, 0) - capOf(name, keepsBow, opts, items);
-    // the main inventory's smallest stacks first (the hotbar keeps the arrows the bow shoots)
-    for (const it of [...mine].sort((a, b) => Number(a.slot >= 0 && a.slot < 9) - Number(b.slot >= 0 && b.slot < 9) || a.count - b.count || b.slot - a.slot)) {
+    // the main inventory's smallest stacks first (the hotbar keeps the arrows the bow shoots); a kept slot (`keep`: the
+    // bow's arrows under `mobBow`, a player's things) counts but is never thrown (Track BW2)
+    for (const it of mine.filter((i) => !opts.keep?.has(i.slot)).sort((a, b) => Number(a.slot >= 0 && a.slot < 9) - Number(b.slot >= 0 && b.slot < 9) || a.count - b.count || b.slot - a.slot)) {
       if (over <= 0) break;
       const n = Math.min(over, it.count);
       out.push({ slot: it.slot, name, count: n, why: 'surplus' });

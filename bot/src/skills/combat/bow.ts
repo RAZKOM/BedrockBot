@@ -5,7 +5,7 @@ import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { Logger } from '../../log.ts';
 import { yawTowards, angleDiff } from '../nav/follower.ts';
-import { ARCHER_TYPES, bareType, classify, entityFeet, entitySize, isCreeper, isFlying, isPlayerEntity, type MobTracker } from './hostiles.ts';
+import { ARCHER_TYPES, bareType, entityFeet, entitySize, isCreeper, isFlying, isPlayerEntity, type MobTracker } from './hostiles.ts';
 import type { GridLike } from './targeting.ts';
 import { releaseItemTransaction, useItemTransaction } from '../survival/eat.ts';
 import { wireItemOf } from '../place/place.ts';
@@ -20,14 +20,39 @@ export interface ArrowModel {
   drag: number;
   /** the arrow spawns this far over the eye (negative: under) */
   spawnDy: number;
+  /** the speed kept every tick in water (Track BW2); undefined: water is not modelled (air everywhere) */
+  waterDrag?: number;
 }
 
 /**
  * Bedrock's arrow, measured on BDS 1.26.60 (bow-probe `draw`, 30 shots at pitch 0 and -30): it spawns 0.1 under the eye
  * with the view's direction at the draw's speed; each tick it moves by its speed, then keeps 0.99 of it and loses 0.05
- * of the vertical (fitted on every tick of every path: drag 0.989 to 0.992, gravity 0.0494 to 0.0506).
+ * of the vertical (fitted on every tick of every path: drag 0.989 to 0.992, gravity 0.0494 to 0.0506). In water it keeps
+ * WATER_DRAG of its speed a tick (bow-probe `water`, Track BW2).
  */
-export const ARROW_MODEL: ArrowModel = { speed: 3.0, gravity: 0.05, drag: 0.99, spawnDy: -0.1 };
+export const WATER_DRAG = 0.6;
+export const ARROW_MODEL: ArrowModel = { speed: 3.0, gravity: 0.05, drag: 0.99, spawnDy: -0.1, waterDrag: WATER_DRAG };
+
+/** The arrow at `p` is in water: the grid's water cell, under its surface (full under more water) (Track BW2). */
+export function inWater(grid: GridLike | undefined, p: Vec3): boolean {
+  if (!grid) return false;
+  const x = Math.floor(p.x);
+  const y = Math.floor(p.y);
+  const z = Math.floor(p.z);
+  const c = grid.cls(x, y, z);
+  if (c?.liquid !== 'water') return false;
+  return p.y - y <= c.liquidHeight + 1e-6 || grid.cls(x, y + 1, z)?.liquid === 'water';
+}
+
+/** the part of the step from `a` to `b` in water (Track BW2: 4 points along it). */
+function wetPart(grid: GridLike | undefined, a: Vec3, b: Vec3): number {
+  let n = 0;
+  for (let i = 1; i <= 4; i++) {
+    const f = i / 4;
+    if (inWater(grid, { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f })) n++;
+  }
+  return n / 4;
+}
 
 /** a draw of this many ticks or more is a full one (the server's use count; measured: 20, 22, 25, 30 and 40 all 3.0). */
 export const FULL_DRAW = 20;
@@ -54,20 +79,53 @@ export function viewDir(yaw: number, pitch: number): Vec3 {
 }
 
 /**
- * The arrow's place each tick after the spawn: it moves by its speed, then the speed keeps `drag` and loses `gravity`
- * (the order measured). `ticks` + 1 points, the spawn first.
+ * The arrow's place each tick after the spawn: it moves by its speed, then the speed keeps `drag` (`waterDrag` where it
+ * is in water, with a `grid`: Track BW2) and loses `gravity` (the order measured). `ticks` + 1 points, the spawn first.
  */
-export function flight(model: ArrowModel, eye: Vec3, yaw: number, pitch: number, speed: number, ticks: number): Vec3[] {
+export function flight(model: ArrowModel, eye: Vec3, yaw: number, pitch: number, speed: number, ticks: number, grid?: GridLike): Vec3[] {
   const d = viewDir(yaw, pitch);
   let p = { x: eye.x, y: eye.y + model.spawnDy, z: eye.z };
   let v = { x: d.x * speed, y: d.y * speed, z: d.z * speed };
   const out = [p];
   for (let i = 0; i < ticks; i++) {
     p = { x: p.x + v.x, y: p.y + v.y, z: p.z + v.z };
-    v = { x: v.x * model.drag, y: v.y * model.drag - model.gravity, z: v.z * model.drag };
+    const k = model.waterDrag !== undefined && inWater(grid, p) ? model.waterDrag : model.drag;
+    v = { x: v.x * k, y: v.y * k - model.gravity, z: v.z * k };
     out.push(p);
   }
   return out;
+}
+
+/**
+ * Track BW2: where an arrow shot at `pitch` along `yaw` is when it has flown `dist` level blocks, with the water on its
+ * way (`grid`): the height over the spawn, the ticks, its speed there and the blocks it flew in water. undefined when it
+ * never gets there (it stops in the water, falls below `floor`, 200 ticks).
+ */
+export function throughAt(model: ArrowModel, eye: Vec3, yaw: number, pitch: number, speed: number, dist: number, grid: GridLike | undefined, floor = -64): { dy: number; ticks: number; speed: number; wet: number } | undefined {
+  const d = viewDir(yaw, pitch);
+  const s = { x: eye.x, y: eye.y + model.spawnDy, z: eye.z };
+  let p = s;
+  let v = { x: d.x * speed, y: d.y * speed, z: d.z * speed };
+  let h = 0;
+  let wet = 0;
+  for (let t = 0; t < 200; t++) {
+    const q = { x: p.x + v.x, y: p.y + v.y, z: p.z + v.z };
+    const h2 = Math.hypot(q.x - s.x, q.z - s.z);
+    const w = model.waterDrag !== undefined && inWater(grid, q);
+    const step = Math.hypot(v.x, v.y, v.z);
+    if (h2 >= dist) {
+      const f = h2 - h > 1e-9 ? (dist - h) / (h2 - h) : 0;
+      const end = { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f, z: p.z + (q.z - p.z) * f };
+      return { dy: end.y - s.y, ticks: t + f, speed: step, wet: wet + (model.waterDrag !== undefined ? step * f * wetPart(grid, p, end) : 0) };
+    }
+    if (model.waterDrag !== undefined) wet += step * wetPart(grid, p, q);
+    if (Math.hypot(v.x, v.z) < 0.02 || q.y - s.y < floor) return undefined;
+    h = h2;
+    p = q;
+    const k = w ? model.waterDrag! : model.drag;
+    v = { x: v.x * k, y: v.y * k - model.gravity, z: v.z * k };
+  }
+  return undefined;
 }
 
 /**
@@ -148,6 +206,9 @@ export interface Aim {
   point: Vec3;
   /** level blocks to the point */
   dist: number;
+  /** Track BW2: the blocks it flies in water to the point (undefined or 0: none) and its speed there (blocks a tick) */
+  wet?: number;
+  arrive?: number;
 }
 
 /**
@@ -161,7 +222,7 @@ export const RELEASE_LAG = 2;
  * flight's ticks and RELEASE_LAG; the vertical motion only for a flyer: a mob on the ground stays on it), the low arc for
  * the drop. `charge` 0..1 scales the speed. undefined: out of range.
  */
-export function aimAt(model: ArrowModel, eye: Vec3, t: AimTarget, charge = 1, lag = RELEASE_LAG): Aim | undefined {
+export function aimAt(model: ArrowModel, eye: Vec3, t: AimTarget, charge = 1, lag = RELEASE_LAG, grid?: GridLike): Aim | undefined {
   const speed = model.speed * Math.max(0, Math.min(1, charge));
   if (speed <= 0) return undefined;
   const base = bodyPoint(t);
@@ -180,6 +241,59 @@ export function aimAt(model: ArrowModel, eye: Vec3, t: AimTarget, charge = 1, la
     best = { yaw: dist > 1e-6 ? yawTowards(dx, dz) : 0, pitch: s.pitch, ticks: s.ticks, point: p, dist };
     if (Math.abs(s.ticks - ticks) < 0.25) break;
     ticks = s.ticks;
+  }
+  // Track BW2: water on the way slows the arrow (RC17: drowned 15 to 27 off in water, 9 hits in 119 shots aimed as in
+  // air): the aim again through it, with where it gets to and how fast
+  if (!best || !grid || model.waterDrag === undefined || !wetWay(model, eye, best, speed, grid)) return best;
+  // (no arc gets there through the water: the air aim, marked as one the water stops: wetShot)
+  return aimThrough(model, eye, t, speed, lag, grid) ?? { ...best, wet: Infinity, arrive: 0 };
+}
+
+/** an air aim's arrow meets water before its point (the tick points, and the point itself). */
+function wetWay(model: ArrowModel, eye: Vec3, a: Aim, speed: number, grid: GridLike): boolean {
+  if (inWater(grid, a.point)) return true;
+  const pts = flight(model, eye, a.yaw, a.pitch, speed, Math.ceil(a.ticks)); // (no grid: the air path)
+  return pts.some((p) => Math.hypot(p.x - eye.x, p.z - eye.z) <= a.dist && inWater(grid, p));
+}
+
+/** an aim through water may pass over the body's middle by up to half its height less this (blocks). */
+const WET_AIM_TOL = 0.15;
+
+/** aimAt's lead and low arc with the water on the way (throughAt): undefined when no arc gets there. */
+function aimThrough(model: ArrowModel, eye: Vec3, t: AimTarget, speed: number, lag: number, grid: GridLike): Aim | undefined {
+  const base = bodyPoint(t);
+  const spawn = { x: eye.x, y: eye.y + model.spawnDy, z: eye.z };
+  const fly = isFlying(t.type);
+  let ticks = 0;
+  let best: Aim | undefined;
+  for (let i = 0; i < 4; i++) {
+    const lead = ticks + lag;
+    const p = { x: base.x + t.vel.x * lead, y: base.y + (fly ? t.vel.y * lead : 0), z: base.z + t.vel.z * lead };
+    const dx = p.x - spawn.x;
+    const dz = p.z - spawn.z;
+    const dist = Math.hypot(dx, dz);
+    const yaw = dist > 1e-6 ? yawTowards(dx, dz) : 0;
+    const dy = p.y - spawn.y;
+    const at = (pitch: number) => throughAt(model, eye, yaw, pitch, speed, dist, grid, Math.min(dy, 0) - 64);
+    const top = at(PITCH_UP);
+    if (!top || top.dy < dy) return best;
+    let lo = PITCH_UP;
+    let hi = PITCH_DOWN;
+    const bottom = at(hi);
+    if (bottom && bottom.dy > dy) return best;
+    for (let k = 0; k < 30; k++) {
+      const mid = (lo + hi) / 2;
+      const r = at(mid);
+      if (r && r.dy >= dy) lo = mid;
+      else hi = mid;
+    }
+    const r = at(lo);
+    // (an arc that only just gets that far, over the body's top, is none: the water stops the arrow first; one that
+    // gets there over the middle still meets the body: the probe's drowned 1 under the surface, 10 off, hit 2 of 2)
+    if (!r || r.dy - dy > entitySize(t.type).h / 2 - WET_AIM_TOL) return best;
+    best = { yaw, pitch: lo, ticks: r.ticks, point: p, dist, wet: r.wet, arrive: r.speed };
+    if (Math.abs(r.ticks - ticks) < 0.25) break;
+    ticks = r.ticks;
   }
   return best;
 }
@@ -217,12 +331,16 @@ export const TRACK_TICKS = 5;
 
 // ---- the line of fire ----------------------------------------------------------------------------
 
-/** An arrow stops in any block with a collision box where it passes (a slab, a fence, glass, leaves). */
+/** Blocks with no collision box that an arrow still hits (Track BW2): an item frame (a chest's label) is never shot. */
+const ARROW_HITS_NAMES = new Set(['frame', 'glow_frame']);
+
+/** An arrow stops in any block with a collision box where it passes (a slab, a fence, glass, leaves), and in an item frame. */
 export function arrowStops(grid: GridLike, p: Vec3): boolean {
   const x = Math.floor(p.x);
   const y = Math.floor(p.y);
   const z = Math.floor(p.z);
   const c = grid.cls(x, y, z);
+  if (c && ARROW_HITS_NAMES.has(c.name)) return true;
   if (!c || c.boxes.length === 0) return false;
   const lx = p.x - x;
   const ly = p.y - y;
@@ -233,11 +351,12 @@ export function arrowStops(grid: GridLike, p: Vec3): boolean {
 
 /**
  * The arrow's path for an aim, points at most 0.25 apart: to the point aimed at (`to`), then on for `over` level blocks
- * (a miss flies on), both ending where it meets a block. `stop` is set when a block stops it before the point.
+ * (a miss flies on), both ending where it meets a block. `stop` is set when a block stops it before the point. The
+ * water on its way slows it (the grid's, Track BW2).
  */
 export function arrowPath(model: ArrowModel, eye: Vec3, aim: Pick<Aim, 'yaw' | 'pitch' | 'dist'>, speed: number, grid: GridLike | undefined, over = OVERSHOOT): { to: Vec3[]; over: Vec3[]; stop?: Vec3 } {
   const ticks = Math.min(200, Math.ceil((aim.dist + over) / Math.max(0.3, speed * 0.6)) + 4);
-  const pts = flight(model, eye, aim.yaw, aim.pitch, speed, ticks);
+  const pts = flight(model, eye, aim.yaw, aim.pitch, speed, ticks, grid);
   const spawn = pts[0]!;
   const to: Vec3[] = [];
   const beyond: Vec3[] = [];
@@ -272,9 +391,29 @@ function bodyDist(p: Vec3, feet: Vec3, h: number): number {
 }
 
 /**
- * Who an arrow on this path could hit that must never be hit: any player (the owner too), and any mob that is no threat
+ * Track BW2: what an arrow flies through or never harms: dropped items, orbs, projectiles, clouds, lightning, fangs, falling
+ * blocks, lit TNT. Every other entity that is no threat is a bystander (an armour stand, a painting, a cart, a boat and
+ * whoever rides it, an end crystal: RC17 shot through an armour stand and broke it).
+ */
+const ARROW_PASSES: ReadonlySet<string> = new Set(['item', 'xp_orb', 'arrow', 'thrown_trident', 'snowball', 'egg', 'ender_pearl', 'fireball', 'small_fireball', 'wind_charge_projectile', 'breeze_wind_charge_projectile', 'splash_potion', 'lingering_potion', 'xp_bottle', 'fishing_hook', 'lightning_bolt', 'area_effect_cloud', 'evocation_fang', 'shulker_bullet', 'wither_skull', 'wither_skull_dangerous', 'llama_spit', 'dragon_fireball', 'eye_of_ender_signal', 'fireworks_rocket', 'falling_block', 'tnt']);
+
+/** the box of a thing that is no mob (Bedrock's sizes; a painting's place is its middle, up to 4 wide: 2 kept round it). */
+function thingBox(e: EntityInfo): { feet: Vec3; w: number; h: number } | undefined {
+  const t = bareType(e.type);
+  if (t === 'painting') return { feet: { x: e.pos.x, y: e.pos.y - 1, z: e.pos.z }, w: 2, h: 2 };
+  if (t === 'armor_stand') return { feet: e.pos, w: 0.5, h: 1.975 };
+  if (t === 'leash_knot') return { feet: e.pos, w: 0.375, h: 0.5 };
+  if (t === 'ender_crystal') return { feet: e.pos, w: 2, h: 2 };
+  if (t === 'boat' || t === 'chest_boat' || t.endsWith('_boat')) return { feet: e.pos, w: 1.4, h: 0.455 };
+  if (t === 'minecart' || t.endsWith('_minecart')) return { feet: e.pos, w: 0.98, h: 0.7 };
+  return undefined;
+}
+
+/**
+ * Who an arrow on this path could hit that must never be hit: any player (the owner too), any mob that is no threat
  * (`threat`: a hostile, or a neutral one that targets or hit the bot): a pet, a villager, an iron golem, a passive mob, a
- * neutral mob that leaves the bot alone. Items, orbs, arrows, boats and carts are none. The first found, or undefined.
+ * neutral mob that leaves the bot alone; and any other entity an arrow would hit (Track BW2: an armour stand, a painting,
+ * a cart, a boat). Items, orbs and projectiles are none (ARROW_PASSES). The first found, or undefined.
  */
 export function bystander(points: readonly Vec3[], entities: Iterable<EntityInfo>, o: { self: bigint; target: bigint; threat: (e: EntityInfo) => boolean }): EntityInfo | undefined {
   if (points.length === 0) return undefined;
@@ -287,9 +426,10 @@ export function bystander(points: readonly Vec3[], entities: Iterable<EntityInfo
   for (const e of entities) {
     if (e.runtimeId === o.self || e.runtimeId === o.target) continue;
     const player = isPlayerEntity(e);
-    if (!player && (classify(e.type) === 'item' || o.threat(e))) continue;
-    const f = entityFeet(e);
-    const size = entitySize(e.type);
+    if (!player && (ARROW_PASSES.has(bareType(e.type)) || o.threat(e))) continue;
+    const thing = player ? undefined : thingBox(e);
+    const f = thing?.feet ?? entityFeet(e);
+    const size = thing ?? entitySize(e.type);
     const margin = player ? PLAYER_MARGIN : BYSTANDER_MARGIN + size.w / 2;
     if (f.x < lo.x - margin || f.x > hi.x + margin || f.z < lo.z - margin || f.z > hi.z + margin || f.y > hi.y + margin || f.y + size.h < lo.y - margin) continue;
     for (const p of points) if (bodyDist(p, f, size.h) <= margin) return e;
@@ -416,9 +556,32 @@ export interface BowView {
   /** the farthest target (feet to feet, level): guard's area */
   range: number;
   model?: ArrowModel;
+  /** Track BW2: the mob hit the bot within BOW_HIT_MS (it comes before every target farther off) */
+  hitUs?(e: EntityInfo): boolean;
 }
 
 const EYE = 1.62;
+
+/**
+ * Track BW2: a mob that hit the bot this recently comes before every target farther off (ms): an archer shoots every 3 s
+ * or so, and a shorter memory let the bow take its far target back while the sword was still on the way to it.
+ */
+export const BOW_HIT_MS = 10_000;
+/**
+ * Track BW2: an arrow through water is shot only when it gets to the body at this speed or more (blocks a tick) after at
+ * most WATER_REACH blocks of water (RC17: drowned 15 to 27 off in water, 9 hits in 119 shots). The probe (a drowned held
+ * with its head 1 under the surface of a basin, 6 to 18 off): every shot hit, 5.8 to 8.9 damage where the arrow came at
+ * 1.8 a tick, 2.4 to 7.9 at 1.1, 1.7 to 4.8 at 0.4 to 0.66 (a full draw in air: 6.1 to 10.7); its head 5 under, no arc got
+ * there and every shot missed. The damage goes with the speed at the hit (about 2 a block a tick, and the full draw's critical part), so under
+ * 1.2 it is half or less.
+ */
+export const WATER_MIN_SPEED = 1.2;
+export const WATER_REACH = 5;
+
+/** Track BW2: an aim whose arrow is too slow when it gets there through the water, or flies too far in it. */
+export function wetShot(a: Pick<Aim, 'wet' | 'arrive'>): boolean {
+  return (a.wet ?? 0) > 0 && ((a.arrive ?? 0) < WATER_MIN_SPEED || (a.wet ?? 0) > WATER_REACH);
+}
 
 /**
  * The mob the bow goes for, and why, or undefined (the sword's turn, or nothing to shoot). Docs/dev/pve.md "The bow":
@@ -442,12 +605,53 @@ export function meleeClose(v: Pick<BowView, 'me' | 'entities' | 'self' | 'threat
 }
 
 export function bowTarget(v: BowView): BowPick | undefined {
+  return bowChoice(v).pick;
+}
+
+/** Track BW2: a mob the rule would shoot but for a block in the line from here (a mob on a pillar top, back from its edge). */
+export interface BowBlocked {
+  e: EntityInfo;
+  why: BowWhy;
+  dist: number;
+  /** where the block stops the arrow */
+  stop: Vec3;
+}
+
+/**
+ * Track BW2: a threat other than `target` that hit the bot within BOW_HIT_MS and stands nearer than the target (feet to
+ * feet): it comes first (RC17: the bow held a drowned 28 off for 6 s while a skeleton 15 off shot the bot).
+ */
+export function hitterFirst(v: Pick<BowView, 'me' | 'entities' | 'self' | 'threat' | 'hitUs'>, target: EntityInfo): EntityInfo | undefined {
+  if (!v.hitUs) return undefined;
+  const tf = entityFeet(target);
+  const td = Math.hypot(tf.x - v.me.x, tf.y - v.me.y, tf.z - v.me.z);
+  for (const e of v.entities) {
+    if (e.runtimeId === v.self || e.runtimeId === target.runtimeId || !v.threat(e) || !v.hitUs(e)) continue;
+    const f = entityFeet(e);
+    if (Math.hypot(f.x - v.me.x, f.y - v.me.y, f.z - v.me.z) < td) return e;
+  }
+  return undefined;
+}
+
+/**
+ * bowTarget's pick, and (Track BW2) the first mob it would shoot but for a block in the line (`blocked`: lineStand looks
+ * for a place with a line on it). A mob that hit the bot within BOW_HIT_MS comes first, and no target farther off than it
+ * is taken while it has no shot (the sword's or the flight's turn); an arrow through water only within WATER_REACH and
+ * WATER_MIN_SPEED (wetShot).
+ */
+export function bowChoice(v: BowView): { pick?: BowPick; blocked?: BowBlocked } {
   const model = v.model ?? ARROW_MODEL;
   const eye = { x: v.me.x, y: v.me.y + EYE, z: v.me.z };
-  const cands: { e: EntityInfo; why: BowWhy; d: number; rank: number }[] = [];
+  const cands: { e: EntityInfo; why: BowWhy; d: number; rank: number; hit: boolean }[] = [];
   const ents = [...v.entities];
   // a melee mob close by: the sword's (a creeper too: the fight's own back-off rule)
-  if (meleeClose({ ...v, entities: ents })) return undefined;
+  if (meleeClose({ ...v, entities: ents })) return {};
+  let hitD = Infinity;
+  for (const e of ents) {
+    if (e.runtimeId === v.self || !v.threat(e) || !v.hitUs?.(e)) continue;
+    const f = entityFeet(e);
+    hitD = Math.min(hitD, Math.hypot(f.x - v.me.x, f.y - v.me.y, f.z - v.me.z));
+  }
   for (const e of ents) {
     if (e.runtimeId === v.self || !v.threat(e)) continue;
     const t = bareType(e.type);
@@ -469,16 +673,84 @@ export function bowTarget(v: BowView): BowPick | undefined {
     else if (!ranged && !flyer && v.unreachable(e)) why = 'out_of_reach';
     else if (!ranged && !flyer && !isCreeper(e.type) && v.blade === false) why = 'no_blade';
     if (!why) continue;
-    cands.push({ e, why, d: d3, rank: (why === 'creeper' ? -1000 : 0) + d3 });
+    const hit = v.hitUs?.(e) === true;
+    cands.push({ e, why, d: d3, rank: (why === 'creeper' ? -1000 : 0) + (hit ? -500 : 0) + d3, hit });
   }
   cands.sort((a, b) => a.rank - b.rank);
+  let blocked: BowBlocked | undefined;
   for (const c of cands) {
-    const aim = aimAt(model, eye, { type: c.e.type, pos: c.e.pos, vel: v.vel(c.e), ...(c.e.username ? { username: c.e.username } : {}) });
-    if (!aim) continue;
+    // (Track BW2: a mob that hit the bot first; while it has no shot, nothing farther off)
+    if (!c.hit && c.why !== 'creeper' && c.d > hitD) continue;
+    const aim = aimAt(model, eye, { type: c.e.type, pos: c.e.pos, vel: v.vel(c.e), ...(c.e.username ? { username: c.e.username } : {}) }, 1, RELEASE_LAG, v.grid);
+    if (!aim || wetShot(aim)) continue;
     const path = arrowPath(model, eye, aim, model.speed, v.grid);
-    if (path.stop) continue;
+    if (path.stop) {
+      blocked ??= { e: c.e, why: c.why, dist: c.d, stop: path.stop };
+      continue;
+    }
     if (bystander([...path.to, ...path.over], ents, { self: v.self, target: c.e.runtimeId, threat: v.threat })) continue;
-    return { e: c.e, why: c.why, aim, dist: c.d };
+    return { pick: { e: c.e, why: c.why, aim, dist: c.d }, ...(blocked ? { blocked } : {}) };
+  }
+  return blocked ? { blocked } : {};
+}
+
+/** Track BW2: the farthest walk (blocks, level) to a place that regains a line, and the most places looked at. */
+export const STAND_WALK = 12;
+const STAND_TRIES = 400;
+/** Track BW2: the line must hold from this far nearer the mob too (blocks). */
+const STAND_SLACK = 0.6;
+
+/**
+ * Track BW2 (RC17: a zombie on a pillar's top, knocked back from its edge by the first hit, was out of the line for the 40
+ * s left and nothing was done): the nearest place within STAND_WALK of the feet the body can stand on (the first place to
+ * stand in each column from the feet's level, dry, `inArea`: the guard's area) with a full-draw line on `e` from there: an
+ * aim within BOW_RANGE, no block before the body, not too much water, no bystander; never nearer the mob than a block
+ * less than now, nor nearer than RANGED_NEAR (a creeper: CREEPER_MIN). The feet there, or undefined.
+ */
+export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => boolean): Vec3 | undefined {
+  const grid = v.grid;
+  if (!grid) return undefined;
+  const model = v.model ?? ARROW_MODEL;
+  const ents = [...v.entities];
+  const fx = Math.floor(v.me.x);
+  const fy = Math.floor(v.me.y);
+  const fz = Math.floor(v.me.z);
+  const tf = entityFeet(e);
+  const near = Math.max(isCreeper(e.type) ? CREEPER_MIN : RANGED_NEAR, Math.hypot(tf.x - v.me.x, tf.y - v.me.y, tf.z - v.me.z) - 1);
+  const cols: { dx: number; dz: number; d: number }[] = [];
+  for (let dx = -STAND_WALK; dx <= STAND_WALK; dx++) {
+    for (let dz = -STAND_WALK; dz <= STAND_WALK; dz++) {
+      const d = Math.hypot(dx, dz);
+      if (d >= 1 && d <= STAND_WALK) cols.push({ dx, dz, d });
+    }
+  }
+  cols.sort((a, b) => a.d - b.d);
+  let tries = 0;
+  for (const c of cols) {
+    for (const dy of [0, 1, -1, 2, -2, 3, -3]) {
+      const x = fx + c.dx;
+      const y = fy + dy;
+      const z = fz + c.dz;
+      const s = grid.stand(x, y, z);
+      if (s === undefined || Number.isNaN(s) || grid.cls(x, y, z)?.liquid) continue;
+      const feet = { x: x + 0.5, y: s, z: z + 0.5 };
+      if (inArea && !inArea(feet)) break;
+      const level = Math.hypot(tf.x - feet.x, tf.z - feet.z);
+      if (level > BOW_RANGE || Math.hypot(level, tf.y - feet.y) < near) break;
+      if (++tries > STAND_TRIES) return undefined;
+      // the line from the cell's middle and from STAND_SLACK nearer the mob (a walk ends near its goal, not on it: on
+      // bds-pve a place picked at the line's very edge had a block in the way from where the bot stopped)
+      const toward = level > 1e-6 ? STAND_SLACK / level : 0;
+      const clear = (at: Vec3): boolean => {
+        const eye = { x: at.x, y: at.y + EYE, z: at.z };
+        const aim = aimAt(model, eye, { type: e.type, pos: e.pos, vel: { x: 0, y: 0, z: 0 }, ...(e.username ? { username: e.username } : {}) }, 1, RELEASE_LAG, grid);
+        if (!aim || wetShot(aim)) return false;
+        const path = arrowPath(model, eye, aim, model.speed, grid);
+        return !path.stop && !bystander([...path.to, ...path.over], ents, { self: v.self, target: e.runtimeId, threat: v.threat });
+      };
+      if (!clear(feet) || !clear({ x: feet.x + (tf.x - feet.x) * toward, y: feet.y, z: feet.z + (tf.z - feet.z) * toward })) break;
+      return feet;
+    }
   }
   return undefined;
 }
@@ -509,7 +781,7 @@ export interface BowDeps {
   model?: ArrowModel;
 }
 
-export type ShootEnd = 'dead' | 'gone' | 'no_bow' | 'no_arrows' | 'out_of_range' | 'no_line' | 'timeout' | 'cancelled';
+export type ShootEnd = 'dead' | 'gone' | 'no_bow' | 'no_arrows' | 'out_of_range' | 'no_line' | 'misses' | 'timeout' | 'cancelled';
 
 export interface ShootResult {
   end: ShootEnd;
@@ -517,7 +789,12 @@ export interface ShootResult {
   hits: number;
   /** what was in the line (a block, a bystander) when it ended no_line */
   why?: string;
+  /** Track BW2: it ended no_line for a block in the line (a place with a line may be walked to: lineStand) */
+  blocked?: boolean;
 }
+
+/** Track BW2: this many misses in a row end the episode (`misses`): the target is left alone a while. */
+export const MISS_LIMIT = 3;
 
 /** the range bands of the hit counts (level blocks at the release). */
 export const RANGE_BANDS = [8, 16, 24] as const;
@@ -554,7 +831,7 @@ const HIT_WINDOW = 10;
  */
 export class BowShooter {
   readonly stats: BowStats = { shots: 0, hits: 0, misses: 0, arrows: 0, kills: 0, byRange: {} };
-  private ep: { target: bigint; resolve: (r: ShootResult) => void; shots: number; hits: number; o: ShootOptions; ticks: number; noShot: number; drawAt: number | undefined; sent: { yaw: number; pitch: number } | undefined; equipping: boolean; why?: string } | undefined;
+  private ep: { target: bigint; resolve: (r: ShootResult) => void; shots: number; hits: number; misses: number; o: ShootOptions; ticks: number; noShot: number; drawAt: number | undefined; sent: { yaw: number; pitch: number } | undefined; equipping: boolean; why?: string; blocked?: boolean } | undefined;
   private readonly pending: { target: bigint; hurts: number; until: number; band: string }[] = [];
   private readonly track = new TargetTrack();
   private tickNo = 0;
@@ -576,7 +853,7 @@ export class BowShooter {
   shoot(target: bigint, o: ShootOptions = {}): Promise<ShootResult> {
     this.cancel();
     return new Promise((resolve) => {
-      const ep: NonNullable<BowShooter['ep']> = { target, resolve, shots: 0, hits: 0, o, ticks: 0, noShot: 0, drawAt: undefined, sent: undefined, equipping: false };
+      const ep: NonNullable<BowShooter['ep']> = { target, resolve, shots: 0, hits: 0, misses: 0, o, ticks: 0, noShot: 0, drawAt: undefined, sent: undefined, equipping: false };
       this.ep = ep;
       this.off ??= this.d.loop.onBeforeStep(() => this.onTick());
     });
@@ -590,7 +867,7 @@ export class BowShooter {
     if (this.ep !== ep) return;
     this.ep = undefined;
     if (ep.drawAt !== undefined) this.d.unequip(); // the draw ends with the slot change: no arrow loosed
-    ep.resolve({ end, shots: ep.shots, hits: ep.hits, ...(why ? { why } : {}) });
+    ep.resolve({ end, shots: ep.shots, hits: ep.hits, ...(why ? { why } : {}), ...(end === 'no_line' && ep.blocked ? { blocked: true } : {}) });
   }
 
   private eye(): Vec3 {
@@ -611,11 +888,18 @@ export class BowShooter {
       if (!hit && this.tickNo <= s.until) continue;
       this.pending.splice(i, 1);
       const b = (this.stats.byRange[s.band] ??= { shots: 0, hits: 0 });
+      const mine = this.ep?.target === s.target ? this.ep : undefined;
       if (hit) {
         this.stats.hits++;
         b.hits++;
-        if (this.ep?.target === s.target) this.ep.hits++;
-      } else this.stats.misses++;
+        if (mine) {
+          mine.hits++;
+          mine.misses = 0;
+        }
+      } else {
+        this.stats.misses++;
+        if (mine) mine.misses++;
+      }
     }
   }
 
@@ -641,6 +925,8 @@ export class BowShooter {
     if (ep.ticks > (ep.o.timeoutTicks ?? 600)) return this.end(ep, 'timeout');
     const stop = ep.o.stop?.();
     if (stop) return this.end(ep, 'cancelled', stop);
+    // Track BW2: MISS_LIMIT misses in a row (RC17: 24 shots and 2 hits on a drowned swimming 26 off): left alone a while
+    if (ep.misses >= MISS_LIMIT) return this.end(ep, 'misses', `${ep.misses} misses in a row`);
     this.track.note([e]);
     if (ep.equipping) return;
     const inv = this.d.inventory;
@@ -663,10 +949,14 @@ export class BowShooter {
     const eye = this.eye();
     const target = { type: e.type, pos: e.pos, vel: this.track.vel(e.runtimeId), ...(e.username ? { username: e.username } : {}) };
     // the look sent now is for a release next tick (the server takes the look of the tick before a release)
-    const aim = aimAt(shotModel, eye, target);
+    const grid = this.d.grid();
+    const aim = aimAt(shotModel, eye, target, 1, RELEASE_LAG, grid);
     const range = ep.o.maxRange ?? BOW_RANGE;
-    if (!aim || aim.dist > range + 2) {
-      if (++ep.noShot > NO_SHOT_TICKS) return this.end(ep, 'out_of_range');
+    if (!aim || aim.dist > range + 2 || wetShot(aim)) {
+      // (Track BW2: an arrow the water on the way slows too much is no shot)
+      const wet = aim !== undefined && aim.dist <= range + 2;
+      if (wet) ep.why = 'the water slows the arrow';
+      if (++ep.noShot > NO_SHOT_TICKS) return wet ? this.end(ep, 'no_line', ep.why) : this.end(ep, 'out_of_range');
       this.d.loop.setCommand({ forward: 0, strafe: 0, sprint: false, jump: false, sneak: false });
       return;
     }
@@ -694,7 +984,7 @@ export class BowShooter {
     if ((!crossbow && this.tickNo - ep.drawAt! < FULL_DRAW + 1) || !sent) return;
     // a release now flies on last tick's look: it holds when it is the aim for a release now (a tick less of lag), within
     // AIM_SLACK at the target (a mob that turned or stopped since: no shot this tick)
-    const now = aimAt(shotModel, eye, target, 1, RELEASE_LAG - 1) ?? aim;
+    const now = aimAt(shotModel, eye, target, 1, RELEASE_LAG - 1, grid) ?? aim;
     const reach = Math.hypot(now.dist, now.point.y - eye.y);
     const off = Math.max(Math.abs(angleDiff(sent.yaw, now.yaw)), Math.abs(sent.pitch - now.pitch)) * D2R * reach;
     if (off > AIM_SLACK) {
@@ -704,10 +994,11 @@ export class BowShooter {
       if (++ep.noShot > NO_SHOT_TICKS) return this.end(ep, 'no_line', ep.why);
       return;
     }
-    const path = arrowPath(shotModel, eye, { yaw: sent.yaw, pitch: sent.pitch, dist: now.dist }, shotModel.speed, this.d.grid());
+    const path = arrowPath(shotModel, eye, { yaw: sent.yaw, pitch: sent.pitch, dist: now.dist }, shotModel.speed, grid);
     const who = path.stop ? undefined : bystander([...path.to, ...path.over], this.d.entities().values(), { self: this.d.self(), target: e.runtimeId, threat: this.d.threat });
     if (path.stop || who) {
       ep.why = path.stop ? `a block at ${Math.floor(path.stop.x)} ${Math.floor(path.stop.y)} ${Math.floor(path.stop.z)}` : `${isPlayerEntity(who!) ? (who!.username ?? 'a player') : bareType(who!.type)} near the line`;
+      ep.blocked = path.stop !== undefined;
       if (++ep.noShot > NO_SHOT_TICKS) return this.end(ep, 'no_line', ep.why);
       return;
     }

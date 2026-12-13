@@ -154,6 +154,7 @@ These are fixed choices of guard and of running away: none has a setting, nothin
 What you see in the log:
 
 - `flee: no blade with an archer in sight (health 20) with skeleton at 11.2; running away`
+- `flee: no blade with a shooter in sight (health 20.0): dodging with skeleton at 15.5; running away` (`mobDodge` on)
 - `flee: health 9 at most one round of 2 shooters in sight (...) with skeleton at 9.0; running away`
 - `flee: an archer or a witch within 16 of home: not running there while it stays`, `flee: an archer or a witch within
   16 of the way to home: staying out at health 6.0`
@@ -185,17 +186,27 @@ weapon:
 It stands still, draws fully (a second), aims where the mob will be when the arrow arrives (the arrow's drop and the mob's
 walk counted) and lets go. A zombie or spider within 6 blocks ends the shooting: the sword takes over. With no sword or
 axe it shoots every mob at any range (a creeper within 6 aside), and a lone archer it has a shot at is shot instead of run
-from while the bot's health is 14 or more, or once the shooting has begun, until the health is under `fleeHealth` (with
-any other mob near, or no shot, it runs as without the bow). Guard decides the area as for the sword; with guard off it
-shoots only at a mob that goes for it.
+from or dodged (`mobDodge`) while the bot's health is 14 or more, or once the shooting has begun, until the health is
+under `fleeHealth` (with any other mob near, or no shot, it runs or dodges as without the bow). Guard decides the area as
+for the sword; with guard off it shoots only at a mob that goes for it.
 
 It never shoots with a player within 2 blocks of the arrow's way, or a pet, villager, iron golem, animal or calm neutral
-mob within a block of it, also past the target where a miss flies on, and never through a block. A mob it found no clear
-shot at for 2 seconds is left to the sword for 10 seconds.
+mob within a block of it, or an armour stand, a painting, an item frame, a minecart or a boat in the way, also past the
+target where a miss flies on, and never through a block. A mob it found no clear shot at for 2 seconds is left to the
+sword for 10 seconds.
+
+- A mob that hit the bot in the last 10 seconds comes first, and while the sword has it no mob farther off is shot.
+- A mob it missed 3 times in a row is left alone for 30 seconds.
+- An arrow slows at once in water: a mob in water is shot only when the arrow goes through 5 blocks of water or less and
+  still flies fast enough to do half its damage; a mob deeper is left (the sword's, or out of reach).
+- A mob on a pillar or a ledge that a block keeps out of the line (a hit knocks it back from the edge) is shot from a
+  place up to 12 blocks off that has a line on it, inside guard's area and no nearer the mob: the bot walks there, at
+  most twice for one mob; with no such place it says so in the log and waits.
 
 It uses the best bow it carries (Infinity first, then Power) and pulls it into the hotbar itself; an Infinity bow uses
-no arrows. With the setting on, the unload keeps the best bow and all arrows, and the junk rule keeps up to 64 arrows (more
-from skeletons are thrown away). It does not craft a bow or arrows by itself when it runs out.
+no arrows. With the setting on, the best bow and the arrows it carries are its own, however many the home chests hold:
+never thrown away, kept by the unload, and arrows on the ground are picked up until it carries 64. It does not craft a
+bow or arrows by itself when it runs out.
 
 ## Fighting while at work
 
@@ -345,7 +356,7 @@ killed the bot, not a mob.
 
 ## What it does not do
 
-- It makes no jump attacks. The bow (`mobBow`, off) was tried on flat test ground only; it does not shoot while
+- It makes no jump attacks. The bow (`mobBow`, off) was tried on test ground only; it does not shoot while
   walking, does not go for the arrows it shot, and often misses a skeleton strafing within 10 blocks and phantoms.
 - The elytra flee does not work under a roof, in a cave, outside the overworld, or with fewer than 3 rockets.
 - The dodge was tried on built test ground only (cliffs, slopes, caves, ledges, water, lava), not on a real world. On
