@@ -84,7 +84,7 @@ export const XP_TRIP_SAVE_S = 30;
  */
 export const XP_TRIP_NEAR = 64;
 
-export type XpKind = 'furnace' | 'smelt' | 'cook' | 'mine' | 'fish' | 'night' | 'post';
+export type XpKind = 'furnace' | 'smelt' | 'cook' | 'mine' | 'fish' | 'night' | 'post' | 'nether'; // nether: Track NQ1 (tasks/nether-trip.ts)
 
 /** A source the bot knows of, as the planner prices it. `S`: the step the mend job runs for it. */
 export interface XpOffer<S = unknown> {

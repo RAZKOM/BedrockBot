@@ -11,7 +11,9 @@
 //   enter   one step in by hand (the planner never walks into a portal: `portal` is a hazard in
 //           terrain/classify.ts, so no walk ever travels by accident), then stand still
 //   wait    for the change (BDS moves the player after 4 s in the portal: measured 4.0 to 4.4 s),
-//           at most 15 s, then once more after stepping out and in
+//           at most 15 s, then once more after stepping out and in (Track NQ1: the server sends a body on only after
+//           a fresh entry, so a body already in the portal steps off it first, its whole box off the portal's cells,
+//           onto a magma floor sneaking where nothing in front stands; nowhere to step off: one wait, then `stuck`)
 //   arrive  the server's dimension_change_ack (world/dimension.ts answers it), chunks around, the
 //           portal block at the arrival recorded as this dimension's `portal` waypoint and the
 //           departure portal as the other's; then one step out of the portal
@@ -28,6 +30,7 @@ import type { NavGoal } from '../../skills/nav/goals.ts';
 import { climbWalk, clearOfFire, fireEscape, fireOuts, fireToPutOut, isFireCell, straightWalk, type BurnWatch, type FireGrid } from '../../skills/survival/fire.ts';
 import type { SkillResult } from '../../skills/types.ts';
 import { dimensionName, dimWaypointName, type DimensionChange } from '../../world/dimension.ts';
+import { entryCells, stepOffCells, type PortalStepOff } from '../nether-trip.ts'; // Track NQ1: the cells a body steps into a portal from, and off it
 import type { BlockInfo } from '../../world/types.ts';
 import type { ProcessMover } from './goto.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
@@ -36,6 +39,12 @@ import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './ma
 export const DEFAULT_PORTAL_RADIUS = 64;
 /** How long to stand in the portal before giving up on one attempt, ms. */
 export const PORTAL_WAIT_MS = 15_000;
+/**
+ * Track NQ1: ticks a body stays off a portal it was in before stepping in again. BDS takes an entry only after the body
+ * was off the portal a moment (the stays: a step in at once after stepping out of the arrival portal waited 15 s in
+ * vain, 6 of 20 stays; a step off for 20 ticks and in again went through, every time).
+ */
+export const PORTAL_OFF_TICKS = 20;
 
 export interface PortalWorld {
   readonly self: { readonly dimension: number; readonly pos: Vec3 };
@@ -62,8 +71,8 @@ export interface PortalDeps {
   world: PortalWorld;
   loop: PortalLoop;
   mover: ProcessMover;
-  /** The navigator's grid (stand checks for the cells beside the portal). */
-  grid: { stand(x: number, y: number, z: number): number | undefined };
+  /** The navigator's grid (stand checks for the cells beside the portal; `perch`: a magma floor to step off onto). */
+  grid: { stand(x: number, y: number, z: number): number | undefined; perch?(x: number, y: number, z: number): number | undefined };
   waypoints?: PortalWaypoints | undefined;
   position(): Vec3 | undefined;
   radius?: () => number;
@@ -71,7 +80,8 @@ export interface PortalDeps {
   now?: () => number;
 }
 
-export type PortalOutcome = SkillResult & { from?: number; to?: number; departure?: Vec3; arrival?: Vec3; ms?: number };
+/** `stuck` (Track NQ1): the body is in a portal it cannot step off and in again (nothing to stand on in front of it). */
+export type PortalOutcome = SkillResult & { from?: number; to?: number; departure?: Vec3; arrival?: Vec3; ms?: number; stuck?: boolean };
 
 export type PortalPhase = 'find' | 'walk' | 'enter' | 'wait' | 'arrive' | 'out';
 
@@ -97,6 +107,30 @@ export function portalSides(world: Pick<PortalWorld, 'blockAt'>, base: Vec3): Ve
         { x: base.x - 1, y: base.y, z: base.z },
         { x: base.x + 1, y: base.y, z: base.z },
       ];
+}
+
+/** Track NQ1: the feet height of a body in feet cell `p` (the navigator's grid: NaN for none; undefined: not known). */
+export function feetIn(grid: { stand(x: number, y: number, z: number): number | undefined }, p: Vec3): number | undefined {
+  return grid.stand(p.x, p.y, p.z);
+}
+
+/** The body's half width: its box is 0.6 wide. */
+const HALF_WIDTH = 0.3;
+
+/**
+ * Track NQ1: does a body with its feet at `pos` touch a portal block (its box, 0.6 wide and 1.8 high, in any portal
+ * cell). The server sends a body on only after it entered afresh: one still touching the portal never left it.
+ */
+export function touchesPortal(world: Pick<PortalWorld, 'blockAt'>, pos: Vec3): boolean {
+  const e = 1e-3;
+  for (const dx of [-HALF_WIDTH + e, HALF_WIDTH - e]) {
+    for (const dz of [-HALF_WIDTH + e, HALF_WIDTH - e]) {
+      for (const dy of [0.01, 0.9, 1.79]) {
+        if (world.blockAt({ x: Math.floor(pos.x + dx), y: Math.floor(pos.y + dy), z: Math.floor(pos.z + dz) })?.name === 'portal') return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** Nearest portal block within `radius` of `from` (lowest block of its column), or undefined. */
@@ -199,23 +233,58 @@ export class PortalProcess extends BaseProcess {
     if (!('base' in portal)) return portal;
     const base = portal.base;
     this.departure = base;
-    // walk to a side cell
+    // walk to a cell the body steps in from (Track NQ1: every column's front and back, a step down in, the frame's sides)
     this.phase = 'walk';
-    const sides = portalSides(world, base).filter((s) => {
-      const f = this.d.grid.stand(s.x, s.y, s.z);
-      return f === undefined || !Number.isNaN(f);
-    });
-    if (sides.length === 0) return { ok: false, reason: `no free cell in front of the portal at ${key(base)}` };
-    this.line = `walking to the portal at ${base.x} ${base.y} ${base.z}`;
-    const goal: NavGoal = sides.length === 1 ? { type: 'block', p: sides[0]! } : { type: 'any', goals: sides.map((p) => ({ type: 'block' as const, p })) };
-    const w = await this.d.mover.goto(goal, { timeoutTicks: 6000 });
-    if (t !== this.token) return undefined;
-    if (!w.ok) return { ok: false, reason: `could not reach the portal at ${key(base)}: ${w.reason ?? 'failed'}` };
+    const sides = entryCells((p) => world.blockAt(p), base, (p) => feetIn(this.d.grid, p));
+    // (Track NQ1: a body in this portal, back at once after an arrival, steps off it first: the server sends a body on
+    // only after a fresh entry; with nowhere to step off it waits there once. A body on a magma cell beside the portal,
+    // stepped off onto it, steps in from there.)
+    const offs = this.stepOffs(base);
+    const me = this.d.position() ?? world.self.pos;
+    const inside = world.blockAt(floorCell(me))?.name === 'portal' && Math.hypot(me.x - base.x - 0.5, me.z - base.z - 0.5) < 4;
+    const onOff = inside ? undefined : offs.find((o) => o.sneak && Math.hypot(o.stand.x + 0.5 - me.x, o.stand.z + 0.5 - me.z) < 0.6);
+    let into: Vec3;
+    const byMe = (a: PortalStepOff, b: PortalStepOff): number => Math.hypot(a.stand.x + 0.5 - me.x, a.stand.z + 0.5 - me.z) - Math.hypot(b.stand.x + 0.5 - me.x, b.stand.z + 0.5 - me.z);
+    let off: PortalStepOff | undefined = [...offs].sort(byMe)[0];
+    if (inside) {
+      into = floorCell(me);
+      if (off) {
+        this.line = `stepping out of the portal at ${base.x} ${base.y} ${base.z} to step in again`;
+        if (!(await this.stepOff(t, off))) {
+          if (t !== this.token) return undefined;
+          return { ok: false, reason: `could not step out of the portal at ${key(base)} to step in again`, stuck: true };
+        }
+        await this.d.loop.waitTicks(PORTAL_OFF_TICKS);
+        if (t !== this.token) return undefined;
+        into = off.into;
+      }
+    } else if (onOff) {
+      into = onOff.into;
+      off = onOff;
+    } else {
+      if (sides.length === 0) return { ok: false, reason: `no free cell in front of the portal at ${key(base)}` };
+      this.line = `walking to the portal at ${base.x} ${base.y} ${base.z}`;
+      const goal: NavGoal = sides.length === 1 ? { type: 'block', p: sides[0]!.stand } : { type: 'any', goals: sides.map((e) => ({ type: 'block' as const, p: e.stand })) };
+      // (Track NQ1: a body that starts by the portal may have just stepped out of it: off it a moment before stepping in)
+      const byPortal = Math.hypot(me.x - base.x - 0.5, me.z - base.z - 0.5) < 3;
+      const w = await this.d.mover.goto(goal, { timeoutTicks: 6000 });
+      if (t !== this.token) return undefined;
+      if (!w.ok) return { ok: false, reason: `could not reach the portal at ${key(base)}: ${w.reason ?? 'failed'}` };
+      if (byPortal) {
+        await this.d.loop.waitTicks(PORTAL_OFF_TICKS);
+        if (t !== this.token) return undefined;
+      }
+      // the cell walked to, and the portal block stepped into from it
+      const at = this.d.position() ?? world.self.pos;
+      const e = [...sides].sort((a, b) => Math.hypot(a.stand.x + 0.5 - at.x, a.stand.z + 0.5 - at.z) - Math.hypot(b.stand.x + 0.5 - at.x, b.stand.z + 0.5 - at.z))[0]!;
+      into = e.into;
+      off = { stand: e.stand, into: e.into, sneak: false };
+    }
     // step in and wait
     for (; this.attempts < 2; this.attempts++) {
       this.phase = 'enter';
       this.line = `stepping into the portal at ${base.x} ${base.y} ${base.z}`;
-      await this.stepTo(t, { x: base.x + 0.5, y: base.y, z: base.z + 0.5 }, 0.3);
+      await this.stepTo(t, { x: into.x + 0.5, y: into.y, z: into.z + 0.5 }, 0.3, off?.sneak === true);
       if (t !== this.token) return undefined;
       this.phase = 'wait';
       this.line = `waiting in the portal at ${base.x} ${base.y} ${base.z}`;
@@ -228,12 +297,18 @@ export class PortalProcess extends BaseProcess {
           return this.onArrival(t);
         }
       }
-      // the server did not move us (cooldown, a step too short): out and in again
+      // the server did not move us (it sends a body on only after a fresh entry): the whole box off the portal and in
+      // again (Track NQ1: onto a magma floor sneaking where no cell in front stands; nowhere: no second wait)
       this.log.warn(`portal: no dimension change after ${PORTAL_WAIT_MS / 1000} s in the portal at ${key(base)} (attempt ${this.attempts + 1})`);
-      const side = sides[0]!;
-      await this.stepTo(t, { x: side.x + 0.5, y: side.y, z: side.z + 0.5 }, 0.3);
+      if (this.attempts > 0) break;
+      if (!off) return { ok: false, reason: `the portal at ${key(base)} has no place in front of it to step out onto and in again`, stuck: true };
+      if (!(await this.stepOff(t, off))) {
+        if (t !== this.token) return undefined;
+        return { ok: false, reason: `could not step out of the portal at ${key(base)} to step in again`, stuck: true };
+      }
+      await this.d.loop.waitTicks(PORTAL_OFF_TICKS);
       if (t !== this.token) return undefined;
-      await this.d.loop.waitTicks(20);
+      into = off.into;
     }
     return { ok: false, reason: `stood in the portal at ${key(base)} twice for ${PORTAL_WAIT_MS / 1000} s without travelling` };
   }
@@ -267,20 +342,44 @@ export class PortalProcess extends BaseProcess {
     };
   }
 
-  /** Walk straight at `to` until the body is within `r` of it horizontally (at most 2 s). */
-  private async stepTo(t: number, to: Vec3, r: number): Promise<void> {
+  /** Walk straight at `to` until the body is within `r` of it horizontally (at most 2 s); `sneak` held on the way and after. */
+  private async stepTo(t: number, to: Vec3, r: number, sneak = false): Promise<void> {
     const loop = this.d.loop;
     for (let i = 0; i < 40; i++) {
       const p = loop.state.pos;
       const dx = to.x - p.x;
       const dz = to.z - p.z;
-      if (Math.hypot(dx, dz) <= r) break;
-      loop.setCommand({ forward: Math.hypot(dx, dz) > 0.8 ? 1 : 0.6, strafe: 0, sprint: false, jump: false, sneak: false, yaw: yawTowards(dx, dz) });
+      const d = Math.hypot(dx, dz);
+      if (d <= r) break;
+      loop.setCommand({ forward: d > 0.8 ? 1 : d > 0.3 ? 0.6 : 0.3, strafe: 0, sprint: false, jump: false, sneak, yaw: yawTowards(dx, dz) });
       await loop.waitTicks(1);
       if (t !== this.token) break;
     }
-    loop.release();
+    if (sneak) loop.setCommand({ forward: 0, strafe: 0, jump: false, sneak: true });
+    else loop.release();
     await loop.waitTicks(4);
+  }
+
+  /** Track NQ1: where a body in or by the portal at `base` steps off it (stepOffCells: the entry cells, else magma sneaking). */
+  private stepOffs(base: Vec3): PortalStepOff[] {
+    const { world, grid } = this.d;
+    return stepOffCells((p) => world.blockAt(p), base, (p) => feetIn(grid, p), (p) => grid.perch?.(p.x, p.y, p.z));
+  }
+
+  /**
+   * Track NQ1: the whole box off the portal onto `off` (its centre within 0.1 of the cell's; the stays: a step to within
+   * 0.3 left the box in the portal's cell at times, and the server sent the body on only after a second step off, 15 s
+   * later), sneaking on a magma floor; true when the box touches no portal cell.
+   */
+  private async stepOff(t: number, off: PortalStepOff): Promise<boolean> {
+    const { world } = this.d;
+    const to = { x: off.stand.x + 0.5, y: off.stand.y, z: off.stand.z + 0.5 };
+    for (let i = 0; i < 2; i++) {
+      await this.stepTo(t, to, 0.1, off.sneak);
+      if (t !== this.token) return false;
+      if (!touchesPortal(world, this.d.position() ?? world.self.pos)) return true;
+    }
+    return false;
   }
 
   /** In the target dimension: wait for the ground, record both portals, step out. */
@@ -308,17 +407,16 @@ export class PortalProcess extends BaseProcess {
     // out of the portal (else the next trip needs a step out first, and the planner treats it as a hazard)
     this.phase = 'out';
     if (near) {
-      const out = portalSides(world, near).filter((s) => {
-        const f = this.d.grid.stand(s.x, s.y, s.z);
-        return f !== undefined && !Number.isNaN(f);
-      });
+      // (Track NQ1: in front of any column of the portal, a step up, beside the frame: entryCells; the whole box off the
+      // portal, else the next trip through it waits in vain. A magma floor is no place to stand: the body stays in.)
+      const out = entryCells((p) => world.blockAt(p), near, (p) => feetIn(this.d.grid, p), true);
       if (out.length) {
-        const goal: NavGoal = out.length === 1 ? { type: 'block', p: out[0]! } : { type: 'any', goals: out.map((p) => ({ type: 'block' as const, p })) };
-        const inPortal = world.blockAt({ x: Math.floor(here.x), y: Math.floor(here.y + 1e-6), z: Math.floor(here.z) })?.name === 'portal';
-        if (inPortal) {
-          // the start cell is a hazard to the planner: one step by hand towards the nearer side first
-          const s = out[0]!;
-          await this.stepTo(t, { x: s.x + 0.5, y: s.y, z: s.z + 0.5 }, 0.3);
+        const goal: NavGoal = out.length === 1 ? { type: 'block', p: out[0]!.stand } : { type: 'any', goals: out.map((e) => ({ type: 'block' as const, p: e.stand })) };
+        const me = this.d.position() ?? here;
+        if (touchesPortal(world, me)) {
+          // the start cell is a hazard to the planner: off by hand onto the nearest
+          const o = [...out].sort((a, b) => Math.hypot(a.stand.x + 0.5 - me.x, a.stand.z + 0.5 - me.z) - Math.hypot(b.stand.x + 0.5 - me.x, b.stand.z + 0.5 - me.z))[0]!;
+          await this.stepOff(t, { stand: o.stand, into: o.into, sneak: false });
         } else {
           await this.d.mover.goto(goal, { timeoutTicks: 200 });
         }
@@ -386,6 +484,8 @@ export class FireProcess extends BaseProcess {
   readonly stats = { escapes: 0, noEscape: 0, eats: 0, putOut: 0, walks: 0, failedWalks: 0, handWalks: 0, climbs: 0, drinks: 0, pillars: 0 };
   /** how the last escape ended. */
   lastEnd: FireEnd | undefined;
+  /** Track NQ1: true while a carried fire resistance potion goes first (the quartz trip in the Nether); settable. */
+  drinkFirst: (() => boolean) | undefined;
 
   constructor(deps: FireDeps) {
     super();
@@ -463,6 +563,12 @@ export class FireProcess extends BaseProcess {
     let drank = false;
     let pillared = false;
     const deadline = this.now() + FIRE_EPISODE_MS;
+    // Track NQ1: the potion first while the quartz trip runs (the Nether's fire and lava kill faster than a walk out)
+    if (this.drinkFirst?.() && !this.d.watch.fireResistant() && this.d.drinkFireResistance) {
+      drank = true;
+      if (await this.drink(t)) return 'resisted';
+      if (t !== this.token) return 'gone';
+    }
     for (let step = 0; step < FIRE_STEPS && this.now() < deadline; step++) {
       if (t !== this.token) return 'gone';
       const me = this.d.position();

@@ -7,6 +7,9 @@
 // cooker's hook) and while orbs near come with the hand free (setting mendOnTheWay, default on), and after each ore of a
 // `!mend` mine step (the miner's hook). Registered by the afk task after the smelt commands (the cooker, the furnaces).
 import { gridOf } from '../skills/combat/targeting.ts';
+import { wireNetherTrip } from './commands-nether-trip.ts'; // Track NQ1
+import { NETHER_STAY_MAX, NETHER_STAY_MIN, type NetherStep } from '../tasks/nether-trip.ts';
+import type { TagLike } from './levels.ts';
 import { canHarvestCarried } from '../skills/craft/table-spot.ts';
 import { fuelValue, rawFoodCounts } from '../skills/food/finder.ts';
 import { fuelItems } from '../skills/food/smelt.ts';
@@ -450,6 +453,21 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     return got > 0 ? `mined ${got} ${block}` : `mine: ${why || 'none mined'}`;
   };
 
+  // ---- Track NQ1: the trip to the Nether for quartz (chat/commands-nether-trip.ts; `mendNether`, `!mend nether`) ---------
+  const nether = wireNetherTrip(d, hand, pieces);
+  /** the mend job's `nether` step: a typed job waits for the trip (its end asks it back); the chore hands the body to it. */
+  const netherStep = async (line: ChatLine | undefined, step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean }> => {
+    if (!nether || nether.current()) return { n: 0, why: nether ? 'a trip to the Nether runs already' : 'no trip' };
+    const p = nether.start({ want: hand.want, minutes: step.minutes });
+    if (!line) return { n: 0, why: 'the trip to the Nether for quartz runs as its own job', own: true };
+    while (!p.done) {
+      if (stop()) p.wrapUp('the mend job ended');
+      await mobility.loop.waitTicks(10);
+    }
+    const r = await p.result;
+    return { n: r.quartz, why: r.line };
+  };
+
   // ---- the job ----------------------------------------------------------------------------------------------------------
   let job: MendJob | undefined;
   let stepProcess: Process | undefined;
@@ -640,6 +658,8 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       oreNear = best ? nearest.get(best[0]) : undefined;
       return best ? { block: best[0], count: best[1] } : undefined;
     },
+    netherSource: () => nether?.source(), // Track NQ1
+    nether: (step, stop) => netherStep(line, step, stop),
     // Track XP1: the planner's sources and their prices
     oreWalk: () => oreNear,
     fishing,
@@ -866,14 +886,30 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     stop();
   };
 
+  /** Track NQ1: `!mend nether [<piece>] [minutes]`: the trip now (the stay at most NETHER_STAY_MAX minutes). */
+  const netherCommand = (args: readonly string[], reply: (m: string, tag?: TagLike) => void): void => {
+    if (!d.settings.get('mendNether')) return reply('mend: the trip to the Nether is off (!set mendNether on turns it on)');
+    if (!nether) return reply('mend: the trip to the Nether needs a task that can walk');
+    const words = args.map((w) => w.toLowerCase()).filter((w) => w !== '');
+    const last = words[words.length - 1];
+    const minutes = last !== undefined && /^\d+$/.test(last) ? Number(words.pop()) : NETHER_STAY_MIN;
+    if (minutes < 1 || minutes > NETHER_STAY_MAX || words.length > 1) return reply(`mend: !mend nether [<piece>] [minutes 1..${NETHER_STAY_MAX}]`);
+    if (job || nether.current()) return reply(`mend: busy already (${job?.phase ?? 'the trip to the Nether'}; !mend stop ends it)`);
+    chore.drop();
+    const p = nether.start({ want: words[0], minutes });
+    reply(`mend: to the Nether for quartz, a stay of up to ${minutes} min`);
+    void p.result.then((r) => reply(r.line, r.refused ? undefined : 'quiet'));
+  };
+
   d.chat.register({
     name: 'mend',
-    help: '[<piece>] [minutes] | status | stop (gather experience until the damaged Mending pieces are mended, worst first: furnace outputs, smelting what is carried or in the chests at home in reach, ores near, fishing with a rod by water near home; status: which pieces have Mending and their wear)',
+    help: '[<piece>] [minutes] | status | stop (gather experience until the damaged Mending pieces are mended, worst first: furnace outputs, smelting what is carried or in the chests at home in reach, ores near, fishing with a rod by water near home; status: which pieces have Mending and their wear; nether [<piece>] [minutes]: quartz in the Nether through the known portal, with mendNether on)',
     tier: 'more',
     group: 'home',
     example: '!mend elytra',
     auto: 'a Mending piece only carried (an elytra, a spare tool) is held in the hand at each furnace take and while orbs near come with no hostile able to reach the bot (mendOnTheWay); a Mending piece is set aside at mendAt % instead of being worn down to breaking',
     run: ({ reply, args, line }) => {
+      if (args[0]?.toLowerCase() === 'nether') return void netherCommand(args.slice(1), reply); // Track NQ1
       const a = parseMendArgs(args);
       if (a.kind === 'error') {
         reply(`mend: ${a.why} (usage: !mend [<piece>] [minutes] | status | stop)`);
@@ -887,7 +923,11 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
         return;
       }
       if (a.kind === 'stop') {
-        if (!job) reply('mend: nothing running');
+        const trip = nether?.current(); // Track NQ1: a trip to the Nether ends its stay and comes back
+        if (trip && !job) {
+          trip.wrapUp('!mend stop');
+          reply('mend: the trip to the Nether ends: coming back');
+        } else if (!job) reply('mend: nothing running');
         else {
           job.aborted = '!mend stop';
           if (stepProcess && !stepProcess.done) processes.stop(stepProcess, 'stopped');

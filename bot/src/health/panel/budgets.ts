@@ -75,9 +75,10 @@ export const PANEL_BUDGETS = {
    * raised to 208 500. Track PH1's Designs tab on the phone's tab bar (its button and icon, a sixth column), the page's
    * version on the body (`data-ui`) and the role the head script leaves to the server took it, with DG7's, to
    * 208 272: raised to 209 000. Track CB1's `buildInstantInFlight` row took it to 209 049: raised to 209 500.
-   * Track DR1's `ironDoors` row took it to 209 728: raised to 210 000.
+   * Track DR1's `ironDoors` row took it to 209 728: raised to 210 000. Track NQ1's `mendNether` row took it to 210 402:
+   * raised to 210 500.
    */
-  html: 210_000,
+  html: 210_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**

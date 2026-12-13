@@ -14,6 +14,11 @@
 // STAY_AREA "x,z" (pin it for a before / after on the same sites), STAY_SITES (2), STAY_FIRST (0), STAY_SECONDS (300),
 // STAY_SET key=value,... (runtime settings), STAY_LABEL, STAY_OUT, STAY_BUDGET_S (no site starts after this many seconds of
 // the run: 420), STAY_TRACE=1 (a line every 5 s), STAY_SUMMON / STAY_SUMMON_AT (the summoned cells, below).
+// Track NQ1, STAY_TRIP=1 (docs/dev/nether.md "The quartz trip"): the stay is the bot's own trip instead of typed `!mine`:
+// the kit carries a golden helmet (not worn) and a Mending elytra at STAY_ELYTRA_DAMAGE (300) in a free hotbar slot, the
+// overworld portal is the `portal` waypoint, `mendNether` on, `!mend nether elytra <STAY_MINUTES>` (3) from the platform;
+// the summons come STAY_SUMMON_AT seconds into its stay and stay until the trip ends. Per site, beside the stay's counts:
+// the trip's end (why, the way back, back at once on arrival), the uses mended, the points to the bar, the whole time.
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { waypointStoreOf } from '../../src/chat/commands-nav.ts';
@@ -21,6 +26,8 @@ import { fireProcessOf } from '../../src/chat/commands-portal.ts';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { bareType, classify } from '../../src/skills/combat/hostiles.ts';
 import type { MineProcess } from '../../src/tasks/process/mine.ts';
+import { NETHER_TRIP, type NetherTripProcess } from '../../src/tasks/process/nether-trip.ts';
+import { findPortal } from '../../src/tasks/process/portal.ts';
 import type { HurtRecord } from './pve-truth.ts';
 import { dimTeleport, E2E, netherCmd, privateArea, sleep, startNetherBot, truthRetry, until, type NetherBot } from './nether-truth.ts';
 
@@ -56,6 +63,10 @@ const CELLS: SummonSpec[] = (process.env.STAY_SUMMON ?? '').split(';').map((cell
 const SUMMON_AT_MS = Number(process.env.STAY_SUMMON_AT ?? 20) * 1000;
 /** STAY_GOLD=1: a golden helmet instead of the kit's (piglins leave a player who wears a golden piece alone). */
 const GOLD = process.env.STAY_GOLD === '1';
+/** Track NQ1: the bot's own trip (`!mend nether`), its stay bound (minutes), the elytra's damage. */
+const TRIP = process.env.STAY_TRIP === '1';
+const TRIP_MIN = Number(process.env.STAY_MINUTES ?? 3);
+const ELYTRA_DAMAGE = Number(process.env.STAY_ELYTRA_DAMAGE ?? 300);
 
 /** Experience points to go from level `l` to `l + 1`. */
 const xpToNext = (l: number): number => (l <= 15 ? 2 * l + 7 : l <= 30 ? 5 * l - 38 : 9 * l - 158);
@@ -117,6 +128,8 @@ interface SiteRow {
   summoned?: string[];
   trace?: string[];
   lines?: string[];
+  /** Track NQ1 (STAY_TRIP): the trip's end line, why the stay ended, back at once on arrival, uses mended, the whole time. */
+  trip?: { line: string; why: string; back: string | null; arrival: string | null; uses: number; bar: number; totalS: number; ok: boolean; inNether: boolean; refused: boolean };
 }
 
 describe.skipIf(!E2E || !PROBE)('@bds nether: the hazards of a quartz stay near a portal (Track N2, a measurement)', () => {
@@ -169,6 +182,7 @@ describe.skipIf(!E2E || !PROBE)('@bds nether: the hazards of a quartz stay near 
     await t.ok('give', [b.name, `${metal}_sword`, 1]);
     await t.ok('give', [b.name, `${metal}_pickaxe`, 1]);
     for (const piece of ['helmet', 'chestplate', 'leggings', 'boots']) await t.ok('give', [b.name, piece === 'helmet' && GOLD ? 'golden_helmet' : `${metal}_${piece}`, 1]);
+    if (TRIP) await t.ok('give', [b.name, 'golden_helmet', 1]); // carried: the trip wears it for the stay
     await t.ok('give', [b.name, KIT === 'iron' ? 'bread' : 'cooked_beef', 16]);
     await t.ok('give', [b.name, 'cobblestone', 32]);
     await t.ok('give', [b.name, 'shield', 1]);
@@ -184,6 +198,20 @@ describe.skipIf(!E2E || !PROBE)('@bds nether: the hazards of a quartz stay near 
     );
     await t.setHealth(b.name, 20);
     await t.ok('setfood', [b.name, 20, 5]);
+    if (TRIP) {
+      // the piece the trip mends: a Mending elytra in the first free hotbar slot (held for /enchant, then slot 0 again)
+      const inv = b.built.mobility!.world.inventory;
+      await b.built.mobility!.loop.waitTicks(10);
+      const slot = [8, 7, 6, 5, 4, 3, 2].find((i) => !inv.slots[i]) ?? 8;
+      b.task.pve!.hotbar.select(slot);
+      await b.built.mobility!.loop.waitTicks(4);
+      await t.ok('setslot', [b.name, slot, 'elytra', 1, ELYTRA_DAMAGE]);
+      await until(() => (inv.slots[slot]?.name === 'elytra' ? true : undefined), 5000, 'the elytra in the hotbar');
+      await netherCmd('enchant', b.name, 'mending', '1');
+      await until(() => ((inv.slots[slot]?.enchants ?? []).some((e) => e.id === 26) ? true : undefined), 5000, 'Mending on the elytra');
+      b.task.pve!.hotbar.select(0);
+      await b.built.mobility!.loop.waitTicks(10);
+    }
   }
 
   /** The arrival's surroundings in the bot's world model. */
@@ -487,6 +515,192 @@ describe.skipIf(!E2E || !PROBE)('@bds nether: the hazards of a quartz stay near 
     return row;
   }
 
+  /** Track NQ1 (STAY_TRIP): one site as the bot's own trip, the same counts as a typed stay. */
+  async function tripSite(b: NetherBot, k: number, SUMMON: SummonSpec): Promise<SiteRow> {
+    const w = b.built.mobility!.world;
+    const pve = b.task.pve!;
+    const ow = { x: base.x + k * SPACING, z: base.z };
+    const row: SiteRow = {
+      label: LABEL, kit: KIT, site: k, cell: SUMMON.map((s) => `${s.type}:${s.n}`).join(',') || 'natural', overworld: ow, there: '', thereS: 0, stayS: 0, deaths: 0, deathCauses: [], damage: 0, byCause: {}, byDamager: {},
+      minHealth: 20, points: 0, quartz: 0, mineCmds: 0, mineEnds: [], maxFromPortal: 0, endFromPortal: null, mobs: {}, targeted: {}, fights: 0, kills: 0, flees: 0, fireEscapes: 0, back: '', backS: 0, backDamage: 0, pullFails: 0, ownHits: 0, ownByGuess: {}, burns: 0, fireHurts: 0,
+    };
+    await dimTeleport(b, 'overworld', { x: ow.x + 0.5, y: 152, z: ow.z + 0.5 }, -90).catch(() => undefined);
+    await truthRetry(b, 'fill', [ow.x - 6, 150, ow.z - 6, ow.x + 6, 150, ow.z + 6, 'stone']);
+    await truthRetry(b, 'fill', [ow.x - 6, 151, ow.z - 6, ow.x + 6, 156, ow.z + 6, 'air']);
+    await truthRetry(b, 'portal', ['overworld', ow.x + 3, 150, ow.z - 1, 'z']);
+    await dimTeleport(b, 'overworld', { x: ow.x + 0.5, y: 151, z: ow.z + 0.5 }, -90);
+    const store = waypointStoreOf(b.task)!;
+    store.delete('portal');
+    store.delete('nether_portal');
+    await setKit(b);
+    await netherCmd('xp', '-30000L', b.name);
+    await sleep(1500);
+    const found = await until(() => findPortal(w, b.task.position() ?? w.self.pos, 16), 10_000, 'the portal in the world model').catch(() => undefined);
+    if (!found) {
+      row.there = 'no portal seen';
+      return row;
+    }
+    store.set('portal', found, { auto: true });
+    // the trip
+    const deaths0 = b.built.respawn!.deaths;
+    const stats0 = { ...pve.stats };
+    const fire0 = fireProcessOf(b.task)?.stats.escapes ?? 0;
+    const watch = (fireProcessOf(b.task) as unknown as { d?: { watch?: { stats: { burns: number; fireHurts: number } } } } | undefined)?.d?.watch;
+    const burn0 = { ...(watch?.stats ?? { burns: 0, fireHurts: 0 }) };
+    const logs0 = b.logs.length;
+    const offHit = pve.mobs.onHit((guess, damage, cause) => {
+      row.ownHits++;
+      const k2 = guess ? bareType(guess.type) : (cause ?? 'unknown');
+      row.ownByGuess[k2] = r1((row.ownByGuess[k2] ?? 0) + damage);
+    });
+    const quartz0 = w.inventory.slots.slice(0, 36).reduce((s, x) => s + (x?.name === 'quartz' ? x.count : 0), 0);
+    const tick0 = await b.truth.now();
+    const hurt = new Map<string, HurtRecord>();
+    const pull = async (): Promise<void> => {
+      const r = await b.truth.hurtlog(tick0, b.name).catch(() => undefined);
+      if (!r) row.pullFails++;
+      for (const h of r?.events ?? []) if (h.victimName === b.name) hurt.set(`${h.tick}:${h.cause}:${h.damage}:${h.damagerId ?? '-'}`, h);
+    };
+    const seen = new Map<string, Map<bigint, number>>();
+    const targeted = new Map<string, Set<bigint>>();
+    const trace: string[] = [];
+    const tag = `nq${Math.random().toString(36).slice(2, 7)}`;
+    b.settings.set('mendNether', true);
+    const t0 = Date.now();
+    await b.command(`!mend nether elytra ${TRIP_MIN}`);
+    const trip = await until(() => b.processes.find(NETHER_TRIP)[0] as NetherTripProcess | undefined, 10_000, 'the trip').catch(() => undefined);
+    if (!trip) {
+      row.there = `no trip: ${b.said.at(-1) ?? '?'}`;
+      offHit();
+      return row;
+    }
+    let stayAt: number | undefined;
+    let stayEnd: number | undefined;
+    let summonedAt = SUMMON.length ? undefined : 0;
+    let lastPull = 0;
+    let lastTrace = 0;
+    let before: Set<string> | undefined;
+    while (!trip.done && Date.now() - t0 < (TRIP_MIN * 60 + 240) * 1000) {
+      if (b.built.respawn!.deaths > deaths0) break;
+      const me = b.task.position();
+      if (trip.phase === 'stay' && stayAt === undefined) {
+        stayAt = Date.now();
+        row.thereS = r1((stayAt - t0) / 1000);
+        row.there = 'in the nether';
+        const np = store.get('nether_portal');
+        if (me) row.arrival = { x: r1(me.x), y: r1(me.y), z: r1(me.z) };
+        if (me) row.census = census(b, np ? { x: np.x, y: np.y ?? me.y, z: np.z } : me);
+      }
+      if (stayAt !== undefined && stayEnd === undefined && trip.phase !== 'stay') {
+        stayEnd = Date.now();
+        await pull();
+        before = new Set(hurt.keys());
+      }
+      if (summonedAt === undefined && stayAt !== undefined && stayEnd === undefined && Date.now() - stayAt >= SUMMON_AT_MS && me) {
+        summonedAt = Date.now();
+        row.summoned = await summonCell(b, me, tag, SUMMON);
+      }
+      const hp = w.self.health;
+      if (hp > 0) row.minHealth = Math.min(row.minHealth, hp);
+      if (me && w.self.dimension === 1) {
+        const np = store.get('nether_portal');
+        if (np) row.maxFromPortal = Math.max(row.maxFromPortal, r1(Math.hypot(me.x - np.x - 0.5, me.y - (np.y ?? me.y), me.z - np.z - 0.5)));
+        for (const e of w.entities.values()) {
+          if (NOT_MOB.test(e.type)) continue;
+          const c = classify(e.type);
+          if (c === 'item' || c === 'player') continue;
+          const de = Math.hypot(e.pos.x - me.x, e.pos.y - me.y, e.pos.z - me.z);
+          if (de > 32) continue;
+          const ty = bareType(e.type);
+          const m = seen.get(ty) ?? new Map<bigint, number>();
+          m.set(e.runtimeId, Math.min(m.get(e.runtimeId) ?? Infinity, de));
+          seen.set(ty, m);
+          if (pve.mobs.targetsUs(e.runtimeId)) {
+            const s = targeted.get(ty) ?? new Set<bigint>();
+            s.add(e.runtimeId);
+            targeted.set(ty, s);
+          }
+        }
+      }
+      if (Date.now() - lastPull > 10_000) {
+        lastPull = Date.now();
+        await pull();
+      }
+      if (TRACE && Date.now() - lastTrace > 5000 && me) {
+        lastTrace = Date.now();
+        trace.push(`${Math.round((Date.now() - t0) / 1000)}s ${trip.phase} hp ${r1(hp)} food ${pve.food()} ${b.processes.active?.name ?? '-'} ${r1(me.x)},${r1(me.y)},${r1(me.z)} dim ${w.self.dimension}`);
+        console.log(`[trip] site ${k}: ${trace.at(-1)!}`);
+      }
+      await sleep(500);
+    }
+    if (!trip.done) b.processes.stop(trip, 'stopped');
+    const r = await Promise.race([trip.result, sleep(5000).then(() => undefined)]);
+    const totalS = r1((Date.now() - t0) / 1000);
+    if (SUMMON.length) await netherCmd('kill', `@e[name=${tag}]`).catch(() => undefined);
+    if (stayAt !== undefined) row.stayS = r1(((stayEnd ?? Date.now()) - stayAt) / 1000);
+    await sleep(1500);
+    await pull();
+    const alive = b.built.respawn!.deaths === deaths0;
+    // a trip that ended in the Nether: the blocks round its portal and the body, then `!overworld` (counted as the way back)
+    if (alive && w.self.dimension === 1) {
+      const np = store.get('nether_portal');
+      const me = b.task.position() ?? w.self.pos;
+      const others = new Set<string>();
+      const glyph = (n: string): string => (n === 'air' ? '.' : n === 'portal' ? 'P' : n === 'obsidian' ? 'O' : n.includes('lava') ? 'L' : n === 'quartz_ore' ? 'q' : n.includes('basalt') ? 'b' : n.includes('blackstone') ? 'k' : n === 'netherrack' ? '#' : n === 'magma' ? 'M' : n.includes('fire') ? 'f' : n === '?' ? '?' : (others.add(n), 'x'));
+      const map = (c: Vec3, r: number, h: number): string => {
+        const rows: string[] = [];
+        for (let dy = h; dy >= -h; dy--) for (let dz = -r; dz <= r; dz++) {
+          let line = '';
+          for (let dx = -r; dx <= r; dx++) line += glyph(w.blockAt({ x: c.x + dx, y: c.y + dy, z: c.z + dz })?.name ?? '?');
+          rows.push(`y${c.y + dy} z${c.z + dz} ${line}`);
+        }
+        return rows.join('\n');
+      };
+      if (np) console.log(`[nether-stay] site ${k}: round the portal ${np.x} ${np.y} ${np.z} (x ${np.x - 4}..${np.x + 4}), the body at ${r1(me.x)} ${r1(me.y)} ${r1(me.z)}:\n${map({ x: np.x, y: np.y ?? Math.floor(me.y), z: np.z }, 4, 3)}\nx: ${[...others].join(' ')}`);
+      const from = b.said.length;
+      const t = Date.now();
+      await b.command('!overworld');
+      row.back = `after the trip: ${await b.reply((s) => s.startsWith('in the overworld') || s.startsWith('overworld:'), from, 180_000).catch(() => 'no end line in 180 s')}`;
+      row.backS = r1((Date.now() - t) / 1000);
+      await pull();
+    } else row.back = r?.back ?? '?';
+    if (before) {
+      const b0 = before;
+      row.backDamage = r1([...hurt].filter(([key]) => !b0.has(key)).reduce((s, [, h]) => s + h.damage, 0));
+    }
+    row.trip = { line: r?.line ?? 'no end', why: r?.why ?? '?', back: r?.back ?? null, arrival: r?.arrival ?? null, uses: r?.uses ?? 0, bar: r?.bar ?? 0, totalS, ok: r?.ok ?? false, inNether: r?.inNether ?? false, refused: r?.refused ?? false };
+    row.points = r1((r?.uses ?? 0) / 2 + (r?.bar ?? 0));
+    row.quartz = w.inventory.slots.slice(0, 36).reduce((s, x) => s + (x?.name === 'quartz' ? x.count : 0), 0) - quartz0;
+    const fresh = b.built.respawn!.history.filter((d) => d.n > deaths0);
+    row.deaths = b.built.respawn!.deaths - deaths0;
+    row.deathCauses = fresh.map((d) => `${d.cause}${d.messages.length ? ` (${d.messages.join(' ')})` : ''}`);
+    for (const h of hurt.values()) {
+      row.damage += h.damage;
+      row.byCause[h.cause] = r1((row.byCause[h.cause] ?? 0) + h.damage);
+      const k2 = (h.damagerType ?? '-').replace('minecraft:', '');
+      row.byDamager[k2] = r1((row.byDamager[k2] ?? 0) + h.damage);
+    }
+    row.damage = r1(row.damage);
+    for (const [ty, m] of seen) row.mobs[ty] = { n: m.size, nearest: r1(Math.min(...m.values())) };
+    for (const [ty, s] of targeted) row.targeted[ty] = s.size;
+    row.fights = pve.stats.guardTriggers - stats0.guardTriggers;
+    row.kills = pve.stats.kills - stats0.kills;
+    row.flees = pve.stats.flees - stats0.flees;
+    row.fireEscapes = (fireProcessOf(b.task)?.stats.escapes ?? 0) - fire0;
+    offHit();
+    row.burns = (watch?.stats.burns ?? 0) - burn0.burns;
+    row.fireHurts = (watch?.stats.fireHurts ?? 0) - burn0.fireHurts;
+    if (TRACE) {
+      row.trace = trace;
+      row.lines = b.logs
+        .slice(logs0)
+        .filter((l) => /\b(fire|flee|guard|pve|mend|blade|portal|nether trip|dimension change|goto|nav|dig):? /.test(l) && !/reflex: .* down \(|process: guard started|combat: fighting /.test(l))
+        .slice(-300)
+        .map((l) => l.replace(`${b.name}:`, '').slice(0, 220));
+    }
+    return row;
+  }
+
   it('a stay of mining quartz at each site, the hazards counted', async () => {
     const b = bot!;
     // STAY_BACK="x,y,z[;x,y,z...]": the way back only, from a Nether cell where a stay ended (a failed `!overworld`
@@ -548,10 +762,10 @@ describe.skipIf(!E2E || !PROBE)('@bds nether: the hazards of a quartz stay near 
         console.log(`[nether-stay] site ${FIRST + i}: not started (the run's budget of ${BUDGET_MS / 1000} s)`);
         continue;
       }
-      const row = await oneSite(b, FIRST + i, CELLS[i % CELLS.length] ?? []);
+      const row = TRIP ? await tripSite(b, FIRST + i, CELLS[i % CELLS.length] ?? []) : await oneSite(b, FIRST + i, CELLS[i % CELLS.length] ?? []);
       rows.push(row);
       const line = `${row.label} ${row.kit} site ${row.site} ${row.cell}${row.summoned ? ` [${row.summoned.join('; ')}]` : ''} (${row.overworld.x} ${row.overworld.z}): ${row.there} in ${row.thereS} s; ${row.census?.biome ?? '?'}; stay ${row.stayS} s: deaths ${row.deaths}${row.deathCauses.length ? ` (${row.deathCauses.join('; ')})` : ''}, damage ${row.damage} ${JSON.stringify(row.byDamager)} ${JSON.stringify(row.byCause)}, lowest ${row.minHealth}, +${row.points} points, ${row.quartz} quartz, ${row.mineCmds} !mine, out to ${row.maxFromPortal}; back: ${row.back} in ${row.backS} s (${row.backDamage} damage)`;
-      console.log(`[nether-stay] ${line}`);
+      console.log(`[nether-stay] ${line}${row.trip ? `; trip: ${row.trip.line} (${row.trip.totalS} s, uses +${row.trip.uses}, bar +${row.trip.bar})` : ''}`);
       if (OUT) appendFileSync(OUT, `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`);
     }
     expect(rows.length).toBeGreaterThan(0);

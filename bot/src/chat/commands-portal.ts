@@ -20,6 +20,7 @@ import { BurnWatch, FIRE_BLOCKS, FIRE_RESISTANCE_POTIONS } from '../skills/survi
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { FireProcess, PortalProcess, type PortalOutcome } from '../tasks/process/portal.ts';
+import { NETHER_TRIP } from '../tasks/process/nether-trip.ts';
 import { SurfaceProcess } from '../tasks/process/surface.ts';
 import { bedsWork, dimensionName, dimWaypointName, hasDayCycle, NETHER, OVERWORLD, THE_END, voidBelow } from '../world/dimension.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
@@ -38,6 +39,11 @@ export function portalEndLine(r: PortalOutcome, target: number): string {
 const fires = new WeakMap<object, FireProcess>();
 export function fireProcessOf(task: object): FireProcess | undefined {
   return fires.get(task);
+}
+/** Track NQ1: the burn watch by task (the quartz trip reads the burning). */
+const burns = new WeakMap<object, BurnWatch>();
+export function burnWatchOf(task: object): BurnWatch | undefined {
+  return burns.get(task);
 }
 
 export function registerPortalCommands(d: CommandDeps): void {
@@ -64,7 +70,7 @@ export function registerPortalCommands(d: CommandDeps): void {
   const offChange = world.dimensions.onChange((e) => {
     if (e.phase === 'start') {
       skills.nav.grid.clear(); // cells are cached by coordinates: the old dimension's would stay
-      const trip = processes.find('portal')[0];
+      const trip = processes.find('portal')[0] ?? processes.find(NETHER_TRIP)[0]; // Track NQ1: the quartz trip crosses as its own step
       const stopped: string[] = [];
       for (const p of [...processes.userProcesses(), ...processes.find('home')]) {
         if (p === trip) continue;
@@ -104,6 +110,7 @@ export function registerPortalCommands(d: CommandDeps): void {
 
   // ---- fire / lava escape ------------------------------------------------------------------------
   const watch = new BurnWatch(d.conn, { selfRuntimeId: () => world.self.runtimeId, health: () => world.self.health, inLava: () => loop.state.inLava });
+  burns.set(task, watch);
   const fire = processes.add(
     new FireProcess({
       watch,

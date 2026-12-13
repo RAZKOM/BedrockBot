@@ -25,6 +25,7 @@ import { plural } from '../../chat/style.ts';
 import { chooseOffer, fishPpm, nearOffers, ppmWords, secondsWords, XP_FISH, XP_RATE, type XpOffer, type XpPriced } from '../xp-plan.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, errorResult, failed, partial, type JobResult } from './result.ts';
+import { netherOffer, type NetherSource, type NetherStep } from '../nether-trip.ts'; // Track NQ1: the quartz trip
 
 /**
  * Decision 0150: how a mend job ended: mended = done; stopped = cancelled by who stopped it; some uses gained but not
@@ -112,7 +113,9 @@ export type MendStep =
   | { kind: 'mine'; block: string; n: number; xp: number }
   | { kind: 'post'; at: string }
   /** Track XP1: `n` catches at the open water `water`, cast from `stand` (the rod carried, or `rodHome`: out of the chests at home first) */
-  | { kind: 'fish'; stand: Vec3; water: Vec3; n: number; xp: number; rodHome?: true };
+  | { kind: 'fish'; stand: Vec3; water: Vec3; n: number; xp: number; rodHome?: true }
+  /** Track NQ1: a trip to the Nether for quartz (`mendNether`; tasks/nether-trip.ts) */
+  | NetherStep;
 
 // ---- the post (`mendPost`, default off) --------------------------------------------------------------------------
 // Kills pay best (a zombie or a skeleton 5 points, 10 uses) and come to the bot at night where it idles. The post is that
@@ -313,11 +316,15 @@ export interface MendSourceState {
    * ready or due within the trip's mend (`readyS`: seconds until all is smelted): offers of their own, priced with the wait.
    */
   output?: readonly { at: Vec3; points: number; readyS: number }[] | undefined;
+  /** Track NQ1: the trip to the Nether for quartz (`mendNether` on, the overworld's portal known; never a trip's mend). */
+  nether?: NetherSource | undefined;
 }
 
 /** The step for the next points (see the file comment); `none` says what is missing. */
 export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none'; why: string } {
   if (s.furnaces.length > 0) return { kind: 'collect', at: s.furnaces[0]! };
+  // Track NQ1: the Nether trip only when the planner prices it the fastest of every source at hand
+  if (s.nether && chooseOffer({ points: s.points, critical: false }, mendOffers(s), { trips: true }).best?.kind === 'nether') return netherOffer(s.nether, s.points).step!;
   const cap = s.maxItems ?? MEND_SMELT_MAX;
   const want = (xp: number, have: number): number => Math.max(1, Math.min(have, MEND_SMELT_MAX, cap, Math.ceil(s.points / xp)));
   // carried stock, the most experience an item first (none past the chore's hour bound)
@@ -407,6 +414,7 @@ export function mendOffers(s: MendSourceState, o: { oreRisky?: boolean } = {}): 
     if (!(f.points > 0) || s.tried.has(`collect:${f.at.x},${f.at.y},${f.at.z}`)) continue;
     out.push({ kind: 'furnace', ppm: (f.points * 60) / XP_RATE.collectS, setupS: XP_RATE.smeltSetupS + Math.max(0, f.readyS), cap: f.points, what: `the output of my furnace at ${f.at.x} ${f.at.y} ${f.at.z}${f.readyS > 1 ? ` (ready in ${Math.ceil(f.readyS)} s)` : ''}`, step: { kind: 'collect', at: f.at } });
   }
+  if (s.nether && !s.tried.has('nether')) out.push(netherOffer(s.nether, s.points)); // Track NQ1
   if (s.nightInS !== undefined) out.push({ kind: 'night', ppm: XP_RATE.nightPpm, setupS: Math.max(0, s.nightInS), cap: Infinity, passive: true, what: s.nightInS > 0 ? `the night's fights at home (night in ${Math.round(s.nightInS / 60)} min)` : "the night's fights at home", ...atHome });
   return out;
 }
@@ -434,6 +442,7 @@ export function planMendSource(s: MendSourceState, o: { trips: boolean; critical
 
 /** The tried key of a step (a step that gave nothing is not chosen again in the job). */
 export function stepKey(s: MendStep): string {
+  if (s.kind === 'nether') return 'nether'; // Track NQ1
   if (s.kind === 'post') return 'post';
   if (s.kind === 'fish') return 'fish';
   return s.kind === 'collect' ? `collect:${s.at.x},${s.at.y},${s.at.z}` : s.kind === 'smelt' ? `${s.from === 'home' ? 'home' : 'smelt'}:${s.item}` : s.kind === 'cook' ? 'cook' : `mine:${s.block}`;
@@ -461,6 +470,7 @@ export function stepDone(s: MendStep, n: number, what?: string, taken?: number):
   if (s.kind === 'cook') return `cooked ${n} raw food`;
   if (s.kind === 'post') return `stood at the post (${s.at}) for ${n} kill${n === 1 ? '' : 's'}`;
   if (s.kind === 'fish') return `fished ${plural(n, 'catch', 'catches')} at the water by ${s.stand.x} ${s.stand.y} ${s.stand.z}`;
+  if (s.kind === 'nether') return `went to the Nether for quartz (${n} mined)`; // Track NQ1
   return `mined ${n} ${s.block}`;
 }
 
@@ -556,6 +566,10 @@ export interface MendJobDeps {
   nightIn?(): number | undefined;
   /** Track XP2: blocks from the bot to home (undefined: no home). */
   homeWalk?(): number | undefined;
+  /** Track NQ1: the trip to the Nether for quartz as a source (undefined: `mendNether` off or no portal known). */
+  netherSource?(): NetherSource | undefined;
+  /** Track NQ1: run the trip (`stop`: the job's end asks it back); quartz mined, why it ended; `own`: it runs as its own job. */
+  nether?(step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean }>;
   log?: { info(m: string): void };
 }
 
@@ -657,7 +671,9 @@ export class MendJob {
     const more = this.chore && !plan ? {} : { fish: d.fishing?.(), oreWalk: d.oreWalk?.(), homeWalk: d.homeWalk?.(), ...(plan && this.chore?.until === undefined ? { nightInS: d.nightIn?.() } : {}) };
     // Track FR8 (W10): a trip's mend prices the bot's own furnace output, ready or due (the idle chore comes back for it: RF12)
     const output = plan && this.chore?.until !== undefined && d.furnaceXp ? this.outputs(opened) : undefined;
-    return { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}) };
+    // Track NQ1: the Nether trip for a typed job and the chore's planner, never a trip's mend
+    const nether = (!this.chore || plan) && this.chore?.until === undefined ? d.netherSource?.() : undefined;
+    return { points, furnaces, theirs, carried: d.carried(), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}), ...(nether ? { nether } : {}) };
   }
 
   /** Track FR8 (W10): the bot's own furnace outputs not opened yet whose experience is known, with their wait (s). */
@@ -821,6 +837,14 @@ export class MendJob {
           n = r.n;
           d.log?.info(`mend: fishing ended: ${r.why}`);
           if (n <= 0) cause = r.why;
+        } else if (step.kind === 'nether') {
+          // Track NQ1: the trip runs as a job of its own (tasks/process/nether-trip.ts); the chore hands the body to it
+          this.phase = 'a trip to the Nether for quartz';
+          const r = d.nether ? await d.nether(step, () => this.aborted !== undefined || d.now() - this.startedAt > this.minutes * 60_000) : { n: 0, why: 'no trip' };
+          n = r.n;
+          tried.add(key);
+          d.log?.info(`mend: the Nether trip: ${r.why}`);
+          if (r.own) postEnd = r.why;
         } else {
           if (step.kind === 'smelt' && step.from === 'home') {
             this.phase = `${step.n} ${step.item} out of the chests at home`;

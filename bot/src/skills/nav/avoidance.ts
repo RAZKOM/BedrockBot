@@ -146,6 +146,8 @@ export class Avoidance {
   last: { mobs: number; spawners: number; lava?: number; throws?: number } = { mobs: 0, spawners: 0 };
   /** the bot's own thrown stacks (AvoidanceDeps.throws); settable after construction by whoever owns them. */
   throws: (() => readonly Vec3[]) | undefined;
+  /** Track NQ1: cells priced as lava (the air over a lava sea beside an edge: tasks/nether-trip.ts lavaEdges); settable. */
+  edges: (() => readonly Vec3[]) | undefined;
 
   constructor(deps: AvoidanceDeps) {
     this.d = deps;
@@ -185,6 +187,7 @@ export class Avoidance {
       out.push({ x: p.x, y: p.y, z: p.z, r: 0, zone: 0, flat: false, lava: true });
       lava++;
     }
+    for (const p of this.edges?.() ?? []) out.push({ x: p.x, y: p.y, z: p.z, r: 0, zone: 0, flat: false, lava: true }); // Track NQ1
     let throws = 0;
     for (const p of this.throws?.() ?? []) {
       out.push({ x: p.x, y: Math.floor(p.y + 1e-3), z: p.z, r: THROWN_AVOID_R, zone: THROWN_AVOID_R + this.c.margin, flat: true, weight: THROWN_WEIGHT });

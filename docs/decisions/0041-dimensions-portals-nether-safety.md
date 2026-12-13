@@ -154,3 +154,62 @@ A `!mend` quartz source (dispatching `!nether`, a bounded `!mine quartz_ore`, `!
    death in the Nether loses it); a fall into a lava sea from an edge (`maxDrop` is the Overworld's) has no rule.
 
 None of the Nether's hazards near a fortress or a bastion has been measured with mobs.
+
+## Addendum (2026-12-13): the quartz trip (Track NQ1)
+
+The trip of "Open points: a Nether trip for experience" is built, off by default (`mendNether`). Points 1 and 3 to 7
+are closed as rules (tasks/nether-trip.ts; the job tasks/process/nether-trip.ts; docs/dev/nether.md "The quartz
+trip"); point 2 was closed by decision 0126. Decided:
+
+1. **Ghasts (point 1).** A ghast that aims at the bot (its `target_eid`) within 64, or a ghast's fireball within 12,
+   ends the stay and the bot goes back through the portal; no dodge and no deflection (`ghastCheck`). A carried fire
+   resistance potion is drunk at the first burn: the stay drinks it before its next ore, and the fire escape drinks it
+   before its first way out while the trip is in the Nether (`FireProcess.drinkFirst`).
+2. **The arrival (point 3).** Back at once when the bot arrives burning, with fire within 3 of its feet, or at a portal
+   with no cell to step in from (`arrivalCheck`). The portal's walk steps in from any cell that leads into the portal
+   (`entryCells`): in front of or behind any of its columns, one block up in front (a step down in), one down on a floor
+   with a low top (soul sand), or beside the frame's side on a slant; the arrival's step out takes the same cells. BDS
+   sends a body on only after a fresh entry, so a body in the portal (back at once) first takes its whole box off it for
+   20 ticks (`stepOff`, `PORTAL_OFF_TICKS`), onto magma sneaking where nothing else in front stands (`stepOffCells`);
+   with nowhere to step off it is `stuck` and the player is told to put a block in front of the portal.
+3. **Gold (point 4).** A golden piece is worn for the stay: one already worn, else the carried golden piece that costs
+   the least armour, pinned, and the replaced piece back on after (`goldPlan`). Without one the trip is refused, with
+   what to bring. The bot puts the piece on by itself only on this trip (the owner's choice below).
+4. **The way back (point 5).** When the portal's walk finds no way, the bot walks back along the trail of where it stood
+   (a point every 3 blocks, newest first) and the portal's walk runs again (`Trail`).
+5. **The bounds (point 6).** The stay ends at the time bound (3 minutes by default, 10 at most), health or food under
+   14, the first flight on foot, the first fire escape, 32 blocks from the portal, or the piece mended; only quartz
+   within 24 of the portal and with an open face is mined, none with lava beside it and none within 12 of a fortress's
+   or a bastion's blocks (`stayCheck`, `NETHER_RADIUS`, `STRUCTURE_BLOCKS`). The piece is held at each break (the Mending hand staged for the
+   stay, decision 0110).
+6. **One job (point 7).** From the first step to the walk home the trip is one user process (`NetherTripProcess`): the
+   crossings are its own steps, the dimension change keeps it, survival pre-empts it and it goes on. The walk to the
+   portal is a walk (no flight). An elytra carried that is not the piece being mended goes into the chests at home
+   first and comes back after (no chest in reach: refused); an elytra worn that is not the piece: refused. The air over
+   a lava sea beside an edge is priced as lava while the trip is in the Nether (`lavaEdges`, `Avoidance.edges`): the
+   walk keeps a block off such an edge as it does off a lava lake. And no drop it cannot climb back there (`stayCosts`:
+   `maxDrop` 1, the End's rule): every place the stay walks to has a walk back up to the portal.
+7. **A source of experience.** With `mendNether` on and the overworld's `portal` waypoint known, `!mend` and the mending
+   by itself price the trip with the other sources (decision 0110 addendum, Track XP1): 34.4 points a minute reaching
+   the piece after the walk to the portal and back and two 12 s crossings, at most 103 points (what one trip brings); it wins only when it is the fastest. A trip
+   ended without mending is not chosen again by the planner for 10 minutes, and a portal whose quartz a walk reaches
+   the last trip mined out not again. `!mend nether [<piece>] [minutes]` goes now.
+   A trip's own mend before a flight never takes it.
+
+Not in scope and still open: fortresses and bastions (the trip keeps away from their blocks only), building or
+lighting portals, a fall into lava from a knockback (the edge rule keeps the walk off the edge; a blast or a hit can
+still push the body over).
+
+Measured (test/e2e/nether-stay.test.ts `STAY_TRIP=1`, the set-up of "Measured: stays with mobs", each stay one `!mend
+nether` trip with a 3-minute bound and the same summoned mobs; the table in docs/dev/nether.md "The trip's stays
+measured"): 50 trips, 20 with the iron kit and 30 with the live one, **no death** (before: 3 deaths in 8 iron stays,
+none in 11 live ones). Damage: at most 9.2 in a trip (two hoglins; health 12.8), then 8 (burning, a step off onto magma
+into a fireball's fire, fixed since), 1.8 (a fireball), 0.8 (a magma cube); 46 trips took none (before: up to 30.2 with iron, 5.1 live).
+Back through the portal 48 of 50; the two others were held in their arrival portal (soul sand and magma in front), the
+fault behind 13 waits of 15 s in vain in the first 20: BDS takes an entry only after the body was off the portal a
+moment. With the fresh-entry rule 30 of 30 came back with no wait in vain. Points: 22 a trip on average at new portals,
+the best 117; 21 of 40 brought nothing (15 had no ore a walk reaches without a drop over 1 or a dig); before, `!mine`
+dug 104 to 303 in a stay. The trip is safe and slow: a source that wins only where the others are far.
+
+The owner's choices: turning `mendNether` on, and whether the bot may put on a golden piece by itself (it does so only
+on this trip, and takes it off after).

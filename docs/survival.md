@@ -49,6 +49,7 @@ All of this needs walking on (`--walk`, `--home`, `--shelter` or a Realm). Witho
 | `!mend [<piece>] [minutes]` | gather experience until the damaged Mending pieces are mended (or the one named), for up to 15 minutes by default (1 to 120) | `mend: elytra 132 -> 143/432 in 2 min: smelted 8 raw_iron; stopped: ...` (under a minute in seconds: `in 4 s`) |
 | `!mend status` | which pieces have Mending and how worn they are | `mend: Mending on elytra 131/432, diamond_pickaxe 1200/1561, diamond_chestplate 500/528 (worn), diamond_sword full; no Mending: trident (1/250, worn out: cannot be mended), diamond_axe`; a piece renewed at an anvil adds its renewals left: `elytra 235/432 (worn) (1 renewal left)` |
 | `!mend stop` | stop the mending job | `mend: stopping` |
+| `!mend nether [<piece>] [minutes]` | with `mendNether` on: to the Nether through the known portal for quartz, a stay of up to `minutes` (3, at most 10), and back (docs/nether.md "Quartz for mending") | `mend: to the Nether for quartz, a stay of up to 3 min` |
 
 `!drop all` and `!drop items` keep the flight kit (elytra, rockets, the fireworks box) and the bot's named loot boxes;
 `!drop flightkit` and `!drop slot <n>` are how to drop those.
@@ -195,7 +196,8 @@ or held, so the bot takes care of it:
   upkeep at home. A piece nearly full (431 of 432) never sends it anywhere. Your command, a hostile or the night stops
   it at once. A set-aside Mending piece a build put into the home chests (docs/flight.md "Upkeep by time") is taken
   back out first, then mended. With `mendTrips` on (off by default) it may also dig the ores it has seen near, and fish
-  at water up to 64 blocks from home.
+  at water up to 64 blocks from home. With `mendNether` on (off by default) it may go through the portal it knows to
+  mine quartz in the Nether when that is the fastest (docs/nether.md "Quartz for mending").
 - **Before a trip**: when a long `!goto` or `!fly` could fly but the Mending elytra has too few uses for all of it,
   the bot prices three ways: flying the part the elytra covers and walking the rest (docs/flight.md "How far an elytra
   flies"), mending the elytra just enough first and flying the whole way, and walking it all. It takes the fastest,
@@ -229,6 +231,7 @@ Change with `!set <name> <value>`.
 | `mendOnTheWay` | on | hold a carried damaged Mending piece while experience comes |
 | `autoMend` | on | mend by itself at home by day, from the fastest source near home (furnaces, raw metal in the home chests, fishing), and before a trip the elytra does not cover when mending first and flying is faster than flying part of the way and walking |
 | `mendTrips` | off | the mending by itself may also dig the ores near and fish at water farther from home |
+| `mendNether` | off | `!mend` and the mending by itself may go to the Nether through the known portal for quartz when that is the fastest source; `!mend nether` goes now (docs/nether.md) |
 | `fightOrbs` | on | after a fight, hold a damaged Mending piece while picking up the drops, and take the orbs before the walk home |
 | `mendPost` | off | `!mend` at night may wait at home and use the experience of its fights |
 | `throwawayMin` | 16 | throwaway blocks kept in the hotbar |

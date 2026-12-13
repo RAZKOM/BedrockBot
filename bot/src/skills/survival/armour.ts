@@ -193,6 +193,11 @@ export class ArmourController {
     this.pins.clear();
   }
 
+  /** Track NQ1: forget the choice of one slot (a golden piece the Nether trip could not swap back). */
+  unpin(slot: ArmourSlot): void {
+    this.pins.delete(slot);
+  }
+
   /** The pieces a pass would put on (pinned slots left alone; `elytraOff`: a worn elytra counts as no chestplate). */
   plan(elytraOff = false): ArmourMove[] {
     return planArmour(this.d.inventory.slots, this.worn(), this.d.toolOk, new Set(this.pinned().keys()), elytraOff);
