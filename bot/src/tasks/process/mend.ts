@@ -18,7 +18,7 @@
 // chore (`autoMend`, default off: by day at home, the furnace outputs and the home stock of raw metal only, a bound of
 // MEND_CHORE_ITEMS_HOUR items an hour; MendChore).
 import type { Vec3 } from '../../connection/types.ts';
-import { mendQueue, pointsToMend, USES_PER_XP, type MendPiece } from '../../skills/survival/mend.ts';
+import { mendQueue, pieceIs, pointsToMend, USES_PER_XP, type MendPiece } from '../../skills/survival/mend.ts';
 import { smeltedOf } from '../../skills/food/smelt.ts';
 import { walkSeconds } from '../../skills/items/upkeep.ts';
 import { plural } from '../../chat/style.ts';
@@ -759,7 +759,7 @@ export class MendJob {
     const before = d.pieces();
     const first = mendNeed(before, this.want);
     if (first.queue.length === 0) {
-      const has = before.filter((p) => p.mending && (!this.want || p.name === this.want));
+      const has = before.filter((p) => p.mending && (!this.want || pieceIs(p.name, this.want)));
       const why = this.want ? (has.length ? `the ${this.want} is mended (${has.map((p) => `${p.left}/${p.max}`).join(', ')})` : `no ${this.want} with Mending carried, worn or held`) : has.length ? 'every Mending piece is mended' : 'nothing with Mending carried, worn or held';
       return { line: `mend: ${why}`, uses: 0, steps: [], why };
     }

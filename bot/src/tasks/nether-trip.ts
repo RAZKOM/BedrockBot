@@ -13,9 +13,21 @@
 //                  the radius round the portal, mended
 //   strayElytra    point 7: an elytra carried that is not the piece being mended stays at home (a death there loses it)
 //   lavaEdges      point 7: the cells over a lava sea beside an edge: the planner keeps a block off them as off lava
-//   stayCosts      point 7: in the Nether no drop the walk cannot climb back (`maxDrop` 1, as in the End): every place
-//                  the stay walks to has a way back up to the portal without digging or placing
-//   netherOffer    the trip as a source of experience for the planner (tasks/xp-plan.ts), priced by time
+//   stayCosts      point 7: in the Nether no drop the walk cannot climb back (`maxDrop` 1, as in the End); Track NQ2:
+//                  a deeper one (3 at most: no fall damage) while the throwaway blocks carried pillar the body back up
+//                  from there to the portal's level (`dropAllowance`)
+//   netherOffer    the trip as a source of experience for the planner (tasks/xp-plan.ts), priced by time; Track NQ2:
+//                  by each portal's own past trips (`portalPrice`)
+//
+// Track NQ2 (docs/dev/nether.md "Digging to quartz"): the stay digs to buried quartz, as the miner does in the overworld
+//   netherDigRule  every face of a block looked at on the live world before each dig: no liquid in it or beside it, no
+//                  block above it that could fall (gravel, sand; soul sand by the owner's rule), nothing not loaded
+//   stepRule       before the body steps into a dug cell: the cell and its head open and dry, its floor a solid block
+//                  (no open fall below a dug cell)
+//   lavaOpened     after each dig: a liquid in the opening or beside it; the trip closes it at once with a block and
+//                  steps back
+//   groundMissing  RC16: the columns round the portal not loaded yet (no ore search, no `mined out`, over them)
+//   sameStack      RC16: the very item parked at home (its damage and enchantments), the one fetched back
 import { plural } from '../chat/style.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { bareType } from '../skills/combat/hostiles.ts';
@@ -39,10 +51,12 @@ export const NETHER_STAY_MAX = 10;
 export const NETHER_RADIUS = 24;
 /** The body this much farther from the portal than NETHER_RADIUS ends the stay (a chase, a fall). */
 export const NETHER_STRAY = 8;
-/** A ghast's fireball this near the body ends the stay (blocks). */
+/** A ghast's fireball (Track NQ2: or a blaze's) this near the body ends the stay (blocks). */
 export const FIREBALL_NEAR = 12;
 /** A ghast aiming at the bot ends the stay when it is this near (a ghast shoots from up to about 64 blocks). */
 export const GHAST_NEAR = 64;
+/** Track NQ2: a blaze aiming at the bot ends the stay when it is this near (it follows and shoots from about 48). */
+export const BLAZE_NEAR = 48;
 /** Fire this near the arrival's feet (blocks): the bot arrived among fires. */
 export const ARRIVAL_FIRE_R = 3;
 /** The trail keeps a point each time the body is this far from the last one (blocks). */
@@ -53,14 +67,15 @@ export const TRAIL_MAX = 200;
 export const EDGE_UP = 48;
 
 /**
- * What a stay pays: the points picked up a minute (the stays with the live kit: 195 to 303 points in 5 minutes, 104 to
- * 189 in 160 s; a median of about 49 a minute with the miner going out to 50, so the radius is priced lower) and the share
- * of an ore's points that reaches the piece held at the break (decision 0110 point 7: 318 of 371). A crossing with its
- * waits (`!nether` 6.8 to 7.0 s, `!overworld` 6.3 to 8.8 s, then the chunks round the arrival): about 12 s.
- * `tripPoints`: the most one trip picks up, the quartz a walk reaches within NETHER_RADIUS of a portal (the built trip's
- * stays: 117 at the best of 40 portals, nothing at 21 of them, 22 a trip on average; the miner's stays went out to 50).
+ * What a trip through a new portal pays (Track NQ2, the trips that dig to buried quartz: 20 trips to new portals, 108 points
+ * picked up a trip on average, 60 a minute of the stays with the empty ones, 0.67 of them reaching the piece; NQ1's trips
+ * that only walked: 22 a trip, 0.65): `pickedPpm` the points picked up a minute of a stay, a little under the measured
+ * rate (fresh test portals); `share` the share of them that reaches the piece (the trips' own, under the overworld mine's
+ * 0.86 of decision 0110 point 7: orbs also land while the bot walks and digs with the sword or pickaxe held); `tripPoints`
+ * what one trip picks up, the measured average (a portal's own trips replace it: portalPrice). A crossing with its waits
+ * (`!nether` 6.8 to 7.0 s, `!overworld` 6.3 to 8.8 s, then the chunks round the arrival): about 12 s.
  */
-export const XP_NETHER = Object.freeze({ pickedPpm: 40, share: 0.86, crossS: 12, tripPoints: 120 });
+export const XP_NETHER = Object.freeze({ pickedPpm: 50, share: 0.67, crossS: 12, tripPoints: 100 });
 
 // ---- point 1: ghasts ---------------------------------------------------------------------------------------------
 
@@ -74,15 +89,20 @@ export interface TripEntity {
 /**
  * Point 1: a ghast that aims at the bot (its `target_eid`, the mob tracker's targetsUs) within GHAST_NEAR, or a ghast's
  * fireball within FIREBALL_NEAR of the body: why the stay ends, else undefined. No dodge and no deflection: the way out is
- * the portal (the fire of a fireball on netherrack does not go out, and it passes armour).
+ * the portal (the fire of a fireball on netherrack does not go out, and it passes armour). Track NQ2: a blaze the same
+ * (aiming within BLAZE_NEAR, its small fireball within FIREBALL_NEAR): the stays with blazes aiming went on mining under
+ * their volleys until health fell under 14 (21 damage, lowest health 3; the way back under fire with the flee running
+ * from the portal and back four times).
  */
 export function ghastCheck(me: Vec3, entities: Iterable<TripEntity>, targetsUs: (rid: bigint) => boolean): string | undefined {
   for (const e of entities) {
     const t = bareType(e.type);
-    if (t !== 'ghast' && t !== 'fireball') continue;
+    if (t !== 'ghast' && t !== 'fireball' && t !== 'blaze' && t !== 'small_fireball') continue;
     const d = Math.hypot(e.pos.x - me.x, e.pos.y - me.y, e.pos.z - me.z);
     if (t === 'fireball' && d <= FIREBALL_NEAR) return `a ghast's fireball ${plural(Math.round(d), 'block')} off`;
+    if (t === 'small_fireball' && d <= FIREBALL_NEAR) return `a blaze's fireball ${plural(Math.round(d), 'block')} off`;
     if (t === 'ghast' && d <= GHAST_NEAR && targetsUs(e.runtimeId)) return `a ghast ${plural(Math.round(d), 'block')} off aims at me`;
+    if (t === 'blaze' && d <= BLAZE_NEAR && targetsUs(e.runtimeId)) return `a blaze ${plural(Math.round(d), 'block')} off aims at me`;
   }
   return undefined;
 }
@@ -128,13 +148,7 @@ export const STEP_UP = 0.5;
  * stood in one down, its feet within STEP_UP of the portal's floor (the stays: a portal on soul sand had none before).
  */
 export function entryCells(blockAt: (p: Vec3) => { name: string; states?: Record<string, unknown> } | undefined, base: Vec3, stands: (p: Vec3) => boolean | number | undefined, known = false): PortalEntry[] {
-  const alongX = blockAt(base)?.states?.portal_axis !== 'z'; // 'x' (or unknown): the portal spans x, faces z
-  const step = (p: Vec3, a: number, f: number, dy = 0): Vec3 => (alongX ? { x: p.x + a, y: p.y + dy, z: p.z + f } : { x: p.x + f, y: p.y + dy, z: p.z + a });
-  const isPortal = (p: Vec3): boolean => blockAt(p)?.name === 'portal';
-  // the portal's columns at the base level, along its axis
-  const cols: Vec3[] = [base];
-  for (let a = 1; a < 24 && isPortal(step(base, -a, 0)); a++) cols.unshift(step(base, -a, 0));
-  for (let a = 1; a < 24 && isPortal(step(base, a, 0)); a++) cols.push(step(base, a, 0));
+  const { step, cols } = portalColumns(blockAt, base);
   const out: PortalEntry[] = [];
   const ok = (p: Vec3): boolean => {
     const s = stands(p);
@@ -166,6 +180,39 @@ export function entryCells(blockAt: (p: Vec3) => { name: string; states?: Record
   }
   const rank = { front: 0, step: 1, frame: 2 } as const;
   return out.sort((x, y) => rank[x.kind] - rank[y.kind] || Math.hypot(x.stand.x - base.x, x.stand.z - base.z) - Math.hypot(y.stand.x - base.x, y.stand.z - base.z));
+}
+
+/**
+ * The columns of the portal whose lowest block is `base` at its level, along its axis, and `step` (`a` along the axis,
+ * `f` across it, `dy` up).
+ */
+function portalColumns(blockAt: (p: Vec3) => { name: string; states?: Record<string, unknown> } | undefined, base: Vec3): { step: (p: Vec3, a: number, f: number, dy?: number) => Vec3; cols: Vec3[] } {
+  const alongX = blockAt(base)?.states?.portal_axis !== 'z'; // 'x' (or unknown): the portal spans x, faces z
+  const step = (p: Vec3, a: number, f: number, dy = 0): Vec3 => (alongX ? { x: p.x + a, y: p.y + dy, z: p.z + f } : { x: p.x + f, y: p.y + dy, z: p.z + a });
+  const isPortal = (p: Vec3): boolean => blockAt(p)?.name === 'portal';
+  const cols: Vec3[] = [base];
+  for (let a = 1; a < 24 && isPortal(step(base, -a, 0)); a++) cols.unshift(step(base, -a, 0));
+  for (let a = 1; a < 24 && isPortal(step(base, a, 0)); a++) cols.push(step(base, a, 0));
+  return { step, cols };
+}
+
+/**
+ * Track NQ2: where a block makes a cell to step into the portal whose lowest block is `base` when entryCells finds none:
+ * in front of and behind each of its columns, the cell under an open front cell (it and the cell over it air), itself
+ * air; the frame's bottom beside it holds the block. Nearest `base` first. The stays: an arrival portal whose front fell
+ * 2 to a basalt floor held the bot in it (`stuck`, the player asked to put the block there).
+ */
+export function frontFloors(blockAt: (p: Vec3) => { name: string; states?: Record<string, unknown> } | undefined, base: Vec3): Vec3[] {
+  const { step, cols } = portalColumns(blockAt, base);
+  const out: Vec3[] = [];
+  for (const f of [-1, 1]) {
+    for (const c of cols) {
+      const front = step(c, 0, f);
+      const floor = step(c, 0, f, -1);
+      if ([front, step(c, 0, f, 1), floor].every((p) => blockAt(p)?.name === 'air')) out.push(floor);
+    }
+  }
+  return out.sort((a, b) => Math.hypot(a.x - base.x, a.z - base.z) - Math.hypot(b.x - base.x, b.z - base.z));
 }
 
 /** A cell to leave a portal for a moment: `stand` the feet cell, `into` the portal block beside it, `sneak` held there. */
@@ -264,14 +311,20 @@ export class Trail {
 
   /**
    * The way back from `from`: the points newest first, starting at the newest one at least TRAIL_STEP / 2 from the body
-   * (the points the body stands by are skipped), down to the first (the arrival).
+   * (the points the body stands by are skipped), down to the first (the arrival). A loop is cut (Track NQ2): from a
+   * point the way goes on before the oldest point on its level within TRAIL_STEP (the body walked out and back between
+   * ore cells, and a trail walked back hop by hop went out and back again: 3 times over one stretch in a 420 s stay).
    */
   back(from: Vec3): Vec3[] {
     const out: Vec3[] = [];
-    for (let i = this.points.length - 1; i >= 0; i--) {
+    const by = (a: Vec3, b: Vec3): boolean => a.y === b.y && Math.hypot(a.x - b.x, a.z - b.z) < TRAIL_STEP;
+    let i = this.points.length - 1;
+    while (i >= 0 && Math.hypot(this.points[i]!.x + 0.5 - from.x, this.points[i]!.y - from.y, this.points[i]!.z + 0.5 - from.z) < TRAIL_STEP / 2) i--;
+    while (i >= 0) {
       const p = this.points[i]!;
-      if (out.length === 0 && Math.hypot(p.x + 0.5 - from.x, p.y - from.y, p.z + 0.5 - from.z) < TRAIL_STEP / 2) continue;
       out.push(p);
+      const j = this.points.findIndex((q, k) => k < i && by(q, p));
+      i = j >= 0 ? j - 1 : i - 1;
     }
     return out;
   }
@@ -378,14 +431,200 @@ export function lavaEdges(world: EdgeWorld, lava: readonly Vec3[], band?: { lo: 
 }
 
 /**
- * Point 7: the planner's costs while a trip is in the Nether (`on`): no drop deeper than a block, so every walk of the
- * stay can be walked back up (a drop of 2 or 3 needs a pillar or a dug stair, which a walk does not make without
- * `allowPlace` and `allowBreak`; the stays' way back failed from a pit the walk had dropped into) and no drop off an
- * edge (over a lava sea, the Overworld's `maxDrop` 3 and the long falls); off: `prev` as it was.
+ * Point 7: the planner's costs while a trip is in the Nether (`on`): no drop deeper than `maxDrop` (1 by default), so
+ * every walk of the stay can be walked back up (a drop of 2 or 3 needs a pillar or a dug stair, which a walk does not
+ * make without `allowPlace` and `allowBreak`; the stays' way back failed from a pit the walk had dropped into) and no
+ * drop off an edge (over a lava sea, the Overworld's `maxDrop` 3 and the long falls); off: `prev` as it was. Track NQ2:
+ * `maxDrop` is the trip's `dropAllowance`: deeper while its throwaway blocks pillar the body back up (its way back).
  */
-export function stayCosts<T extends { maxDrop?: number }>(prev: T | undefined, on: boolean): T | { maxDrop: number } | undefined {
+export function stayCosts<T extends { maxDrop?: number }>(prev: T | undefined, on: boolean, maxDrop = 1): T | { maxDrop: number } | undefined {
   if (!on) return prev;
-  return { ...prev, maxDrop: Math.min(prev?.maxDrop ?? 1, 1) };
+  const drop = Math.max(1, Math.min(DROP_MAX, Math.floor(maxDrop)));
+  return { ...prev, maxDrop: Math.min(prev?.maxDrop ?? drop, drop) };
+}
+
+// ---- Track NQ2: digging to quartz, the way back up --------------------------------------------------------------------
+
+/** The deepest drop a walk of the stay takes (blocks): 3 hurts no one (fall damage starts over 3). */
+export const DROP_MAX = 3;
+/** Throwaway blocks kept over the pillar's height (the miner's PILLAR_SPARE: a block lost to a bad click, a re-place). */
+export const DROP_SPARE = 4;
+
+/**
+ * Track NQ2 rule 2: the deepest drop a walk of the stay may take now. Each block the body goes down is a block of pillar
+ * on the way back if no walk and no dug stair gets it up (the pillar is the sure way: it digs nothing): with the feet
+ * `depth` blocks under the portal's level and `throwaways` blocks carried, a drop of d takes `depth + d + DROP_SPARE`
+ * blocks. 1 (a step the walk climbs back) when the blocks do not cover a deeper one; at most DROP_MAX.
+ */
+export function dropAllowance(o: { throwaways: number; depth: number }): number {
+  const room = Math.floor(o.throwaways - DROP_SPARE - Math.max(0, o.depth));
+  return Math.max(1, Math.min(DROP_MAX, room));
+}
+
+/** What the dig rules read of a block: its name and collision boxes (undefined: not loaded). */
+export interface DigWorld {
+  blockAt(p: Vec3): { name: string; boxes: readonly unknown[] } | undefined;
+}
+
+/** A liquid (the trip digs next to none: it would flow into the opening). */
+export function isLiquid(name: string): boolean {
+  return /^(flowing_)?(lava|water)$/.test(name) || name === 'bubble_column';
+}
+
+/**
+ * A block that could fall into a gap dug under it: gravel, sand, red sand, concrete powder, an anvil; and soul sand (the
+ * owner's rule: "never under gravel or soul sand that could fall"; soul sand does not fall in the game, it is kept to
+ * all the same).
+ */
+export function fallsInto(name: string): boolean {
+  return /^(suspicious_)?(gravel|sand|red_sand)$|concrete_powder$|anvil$|^dragon_egg$|^soul_sand$/.test(name);
+}
+
+const FACES: readonly (readonly [number, number, number])[] = [
+  [0, 1, 0],
+  [0, -1, 0],
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+const at = (p: Vec3, d: readonly [number, number, number]): Vec3 => ({ x: p.x + d[0], y: p.y + d[1], z: p.z + d[2] });
+const fmtCell = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
+
+/**
+ * Track NQ2 rule 1: why the trip may not dig `c` now (undefined: it may), read on the live world right before the dig:
+ * not loaded; a liquid in it or on any of its six faces (above, below, the four sides: it would flow into the opening);
+ * a block above it that could fall into the gap (`fallsInto`); a face not loaded (what is behind it is not known); an
+ * open fall under it where a body could be (`fallUnder`). The navigator's own break rules (protected, built, a door, the
+ * base) are the caller's (TunnelWorld.breakRule).
+ */
+export function netherDigRule(w: DigWorld, c: Vec3): string | undefined {
+  const b = w.blockAt(c);
+  if (!b) return `not loaded at ${fmtCell(c)}`;
+  if (isLiquid(b.name)) return `${b.name} at ${fmtCell(c)}`;
+  for (const d of FACES) {
+    const n = at(c, d);
+    const nb = w.blockAt(n);
+    if (!nb) return `not loaded beside it at ${fmtCell(n)}`;
+    if (isLiquid(nb.name)) return `${nb.name.replace('flowing_', '')} beside it at ${fmtCell(n)}`;
+    if (d[1] === 1 && fallsInto(nb.name)) return `${nb.name} above it at ${fmtCell(n)}`;
+  }
+  return fallUnder(w, c);
+}
+
+/** Track NQ2 rule 1: the open cells a dug block may leave under it where a body could be over it or step into it. */
+export const FALL_OPEN = 2;
+
+/**
+ * Track NQ2 rule 1, no open fall below a dug cell: why digging `c` would leave a hole a body could fall down (undefined:
+ * it would not). Only where a body could be: the cell over `c` open (c is the floor of a cell one stands in, the bot's
+ * own or the one beside it) or a cell beside `c` open on a solid floor (a walk at c's level steps into it); then the
+ * cells under `c` down to a floor: more than FALL_OPEN open (a fall that hurts and no way back up without blocks), one
+ * not loaded, or a liquid or fire at the bottom refuse it. A block in a ceiling or a cliff face with nothing to stand
+ * by it is dug as before. (The final stays: a quartz in the floor beside the stand, an open fall of 44 under it onto
+ * lava; dug, and the bot went down the hole and died in the lava.)
+ */
+export function fallUnder(w: DigWorld, c: Vec3): string | undefined {
+  const open = (p: Vec3): boolean => {
+    const x = w.blockAt(p);
+    return !!x && x.boxes.length === 0 && !isLiquid(x.name);
+  };
+  const solid = (p: Vec3): boolean => (w.blockAt(p)?.boxes.length ?? 0) > 0;
+  const by = open(at(c, [0, 1, 0])) || FACES.some((d) => d[1] === 0 && open(at(c, d)) && solid(at(at(c, d), [0, -1, 0])));
+  if (!by) return undefined;
+  for (let k = 1; k <= FALL_OPEN + 1; k++) {
+    const p = { x: c.x, y: c.y - k, z: c.z };
+    const x = w.blockAt(p);
+    if (!x) return `the ground under it not loaded at ${fmtCell(p)}`;
+    if (isLiquid(x.name) || FIRE_BLOCKS.has(x.name)) return `${x.name.replace('flowing_', '')} under it at ${fmtCell(p)}`;
+    if (x.boxes.length > 0) return undefined;
+  }
+  return `an open fall under it at ${fmtCell(c)}`;
+}
+
+const HAZARD_FLOOR = /magma|fire|campfire|cactus|sweet_berry/;
+
+/**
+ * Track NQ2 rule 1: why the body may not step into feet cell `feet` of a dug way (undefined: it may), looked at again
+ * after the digs: the feet and the head cell open (no box) and dry, nothing burning in them, the floor under the feet a
+ * loaded solid block that is no hazard (no open fall below a dug cell).
+ */
+export function stepRule(w: DigWorld, feet: Vec3): string | undefined {
+  for (const dy of [0, 1]) {
+    const p = { x: feet.x, y: feet.y + dy, z: feet.z };
+    const b = w.blockAt(p);
+    if (!b) return `not loaded at ${fmtCell(p)}`;
+    if (b.boxes.length > 0) return `${b.name} still at ${fmtCell(p)}`;
+    if (isLiquid(b.name) || FIRE_BLOCKS.has(b.name)) return `${b.name} at ${fmtCell(p)}`;
+  }
+  const f = { x: feet.x, y: feet.y - 1, z: feet.z };
+  const fb = w.blockAt(f);
+  if (!fb) return `the floor not loaded at ${fmtCell(f)}`;
+  if (fb.boxes.length === 0 || isLiquid(fb.name)) return `an open fall below ${fmtCell(feet)}`;
+  if (HAZARD_FLOOR.test(fb.name)) return `${fb.name} under ${fmtCell(feet)}`;
+  return undefined;
+}
+
+/**
+ * Track NQ2 rule 3: after a dig of `c`, the liquid in the opening or on one of its faces (the cell it is in), else
+ * undefined: the trip puts a block into `c` at once (the opening closed, as the break rules keep the walks' digs off
+ * liquids) and steps back.
+ */
+export function lavaOpened(w: DigWorld, c: Vec3): Vec3 | undefined {
+  if (isLiquid(w.blockAt(c)?.name ?? '')) return { ...c };
+  for (const d of FACES) {
+    const n = at(c, d);
+    if (isLiquid(w.blockAt(n)?.name ?? '')) return n;
+  }
+  return undefined;
+}
+
+/**
+ * RC16 fault 1: the chunk columns within `radius` blocks (horizontal) of `centre` that are not loaded yet (`isLoaded`:
+ * the world's columns). The trip searches for ore only over loaded ground, and calls the quartz round a portal mined out
+ * only when none is missing (the Realm: the search ran 1.2 s after the arrival with the columns still coming, found
+ * nothing and called the portal mined out, twice).
+ */
+export function groundMissing(isLoaded: (cx: number, cz: number) => boolean, centre: Vec3, radius: number): { missing: number; of: number } {
+  const x0 = Math.floor(centre.x - radius) >> 4;
+  const x1 = Math.floor(centre.x + radius) >> 4;
+  const z0 = Math.floor(centre.z - radius) >> 4;
+  const z1 = Math.floor(centre.z + radius) >> 4;
+  let missing = 0;
+  let of = 0;
+  for (let cx = x0; cx <= x1; cx++) {
+    for (let cz = z0; cz <= z1; cz++) {
+      // the column's nearest point to the centre within the radius
+      const nx = Math.max(cx * 16, Math.min(centre.x, cx * 16 + 15));
+      const nz = Math.max(cz * 16, Math.min(centre.z, cz * 16 + 15));
+      if (Math.hypot(nx - centre.x, nz - centre.z) > radius) continue;
+      of++;
+      if (!isLoaded(cx, cz)) missing++;
+    }
+  }
+  return { missing, of };
+}
+
+/** What identifies one item beyond its name (an elytra: its wear, its enchantments, a renewal's cost, a given name). */
+export type StackId = Pick<ItemStack, 'name' | 'damage' | 'enchants' | 'repairCost' | 'customName'>;
+
+/** The identity of a stack (what sameStack compares). */
+export function stackId(s: StackId): StackId {
+  return { name: s.name, damage: s.damage ?? 0, enchants: [...(s.enchants ?? [])].sort((a, b) => a.id - b.id || a.lvl - b.lvl), ...(s.repairCost ? { repairCost: s.repairCost } : {}), ...(s.customName ? { customName: s.customName } : {}) };
+}
+
+/**
+ * RC16 fault 2: `s` is the very item `id` was (its name, wear, enchantments, prior work and given name): the trip fetches
+ * back what it parked, never another of the kind (the Realm: the spare elytra at 58 of 432 came back, the Mending one at
+ * 432 stayed in the chest).
+ */
+export function sameStack(s: StackId, id: StackId): boolean {
+  const a = stackId(s);
+  const b = stackId(id);
+  if (a.name !== b.name || a.damage !== b.damage || (a.repairCost ?? 0) !== (b.repairCost ?? 0) || (a.customName ?? '') !== (b.customName ?? '')) return false;
+  const ea = a.enchants ?? [];
+  const eb = b.enchants ?? [];
+  return ea.length === eb.length && ea.every((e, i) => e.id === eb[i]!.id && e.lvl === eb[i]!.lvl);
 }
 
 // ---- the source -----------------------------------------------------------------------------------------------------
@@ -396,6 +635,50 @@ export interface NetherSource {
   walk: number;
   /** Why a trip would be refused now (no golden piece, no pickaxe, the bounds, a trip ended a short while ago). */
   refused?: string | undefined;
+  /** Track NQ2: this portal's past trips (undefined: none yet: the default price). */
+  history?: PortalHistory | undefined;
+}
+
+/** Track NQ2 rule 4: a portal's past trips, summed: trips that reached the Nether, their stays, the points picked up and those that reached the piece. */
+export interface PortalHistory {
+  trips: number;
+  stayMs: number;
+  picked: number;
+  piece: number;
+}
+
+/** One trip more into a portal's history (a trip that never reached the Nether is no trip of it). */
+export function addTrip(h: PortalHistory | undefined, r: { stayMs: number; picked: number; piece: number }): PortalHistory {
+  const b = h ?? { trips: 0, stayMs: 0, picked: 0, piece: 0 };
+  return { trips: b.trips + 1, stayMs: b.stayMs + Math.max(0, r.stayMs), picked: b.picked + Math.max(0, r.picked), piece: b.piece + Math.max(0, Math.min(r.piece, r.picked)) };
+}
+
+/** What a trip through a portal pays, as netherOffer prices it. */
+export interface NetherPrice {
+  /** Points a minute of a stay picked up. */
+  pickedPpm: number;
+  /** The share of them that reaches the piece. */
+  share: number;
+  /** The points a trip picks up. */
+  tripPoints: number;
+}
+
+/**
+ * Track NQ2 rule 4: the price of a trip through a portal from its own past trips: the default (XP_NETHER, one trip's
+ * worth: `tripPoints` picked up in the minutes `pickedPpm` takes for them, `share` of them to the piece) with every trip
+ * through it added: points a minute picked up over the stays, the share that reached the piece, the points a trip picked
+ * up. A new portal is priced by the default; a portal whose trips brought nothing falls fast (two empty trips: a third of
+ * the default a trip).
+ */
+export function portalPrice(h: PortalHistory | undefined): NetherPrice {
+  const d = XP_NETHER;
+  if (!h || h.trips <= 0) return { pickedPpm: d.pickedPpm, share: d.share, tripPoints: d.tripPoints };
+  const priorMin = d.tripPoints / d.pickedPpm;
+  return {
+    pickedPpm: (d.tripPoints + h.picked) / (priorMin + h.stayMs / 60_000),
+    share: (d.tripPoints * d.share + h.piece) / (d.tripPoints + h.picked),
+    tripPoints: (d.tripPoints + h.picked) / (1 + h.trips),
+  };
 }
 
 /** A trip the planner chose is not chosen again this soon after the last one ended (ms): a typed `!mend nether` is. */
@@ -422,7 +705,7 @@ export function sourceRefusal(s: SourceState): string | undefined {
   if (!s.pickaxe) return 'no pickaxe';
   if (s.health < NETHER_BELOW || s.food < NETHER_BELOW) return `health or food under ${NETHER_BELOW}`;
   const l = s.last;
-  if (l?.minedOut) return `the quartz near the portal that a walk reaches is mined out (the last trip: ${plural(l.quartz, 'ore')})`;
+  if (l?.minedOut) return `the quartz near the portal is mined out (the last trip: ${plural(l.quartz, 'ore')})`;
   if (l && !l.mended && l.agoMs < NETHER_AGAIN_MS) return `the last trip ended ${plural(Math.max(1, Math.round(l.agoMs / 60_000)), 'minute')} ago`;
   return undefined;
 }
@@ -436,26 +719,29 @@ export interface NetherStep {
   xp: number;
 }
 
-/** Points a minute of a stay that reach the piece. */
-export const netherPpm = (): number => XP_NETHER.pickedPpm * XP_NETHER.share;
+/** Points a minute of a stay that reach the piece (`price`: a portal's, portalPrice; default XP_NETHER's). */
+export const netherPpm = (price: NetherPrice = portalPrice(undefined)): number => price.pickedPpm * price.share;
 
 /**
  * The trip as the planner prices it (tasks/xp-plan.ts): the points a minute of a stay that reach the piece, the walk to
  * the portal and back with the two crossings before it pays, at most what one trip picks up (XP_NETHER.tripPoints) that
- * reaches the piece. Its step stays as long as those points ask (NETHER_STAY_MIN at least).
+ * reaches the piece. Its step stays as long as those points ask (NETHER_STAY_MIN at least). Track NQ2: the portal's own
+ * past trips set the rate, the share and what a trip picks up (`portalPrice`); a new portal the default.
  */
 export function netherOffer(n: NetherSource, points: number): XpOffer<NetherStep> {
-  const ppm = netherPpm();
+  const price = portalPrice(n.history);
+  const ppm = netherPpm(price);
   // at most what one trip picks up, the share of it that reaches the piece (before: a 10-minute stay's 344)
-  const cap = Math.min(ppm * NETHER_STAY_MAX, XP_NETHER.tripPoints * XP_NETHER.share);
-  const minutes = Math.max(NETHER_STAY_MIN, Math.min(NETHER_STAY_MAX, Math.ceil(Math.min(points, cap) / ppm)));
+  const cap = Math.min(ppm * NETHER_STAY_MAX, price.tripPoints * price.share);
+  const minutes = Math.max(NETHER_STAY_MIN, Math.min(NETHER_STAY_MAX, Math.ceil(Math.min(points, cap) / Math.max(ppm, 1e-6))));
+  const trips = n.history?.trips ?? 0;
   return {
     kind: 'nether',
     ppm,
     setupS: 2 * walkSeconds(n.walk) + 2 * XP_NETHER.crossS,
     cap,
-    what: `a trip to the Nether for quartz (the portal ${plural(Math.round(n.walk), 'block')} off)`,
-    step: { kind: 'nether', portal: n.portal, minutes, xp: XP_NETHER.pickedPpm },
+    what: `a trip to the Nether for quartz (the portal ${plural(Math.round(n.walk), 'block')} off${trips ? `, ${plural(Math.round(price.tripPoints), 'point')} a trip there` : ''})`,
+    step: { kind: 'nether', portal: n.portal, minutes, xp: price.pickedPpm },
     walk: n.walk,
     ...(n.refused ? { refused: n.refused } : {}),
   };

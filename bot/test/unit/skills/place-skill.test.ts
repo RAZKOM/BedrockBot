@@ -325,6 +325,14 @@ describe('PlaceSkill', () => {
     expect(clicks(only).length).toBe(0);
   });
 
+  it('Track NQ2: a block goes into the Nether roots and sprouts, as the navigator plans', async () => {
+    for (const name of ['warped_roots', 'crimson_roots', 'nether_sprouts']) {
+      const e = setup();
+      e.blocks.set('2,0,0', blockInfoOf(name));
+      expect(await e.skill.place({ x: 2, y: 0, z: 0 })).toMatchObject({ ok: true, block: 'cobblestone' });
+    }
+  });
+
   it('refuses without a click: occupied, in the body, out of reach, no face, no item', async () => {
     const e = setup([v4(280, 1, 5)]);
     expect(await e.skill.place({ x: 2, y: -1, z: 0 })).toMatchObject({ ok: false, reason: 'occupied' });

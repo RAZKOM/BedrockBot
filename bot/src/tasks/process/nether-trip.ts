@@ -16,17 +16,27 @@
 // Survival pre-empts the job as it pre-empts a walk (the fire escape, a flight, a fight) and the job goes on where it was;
 // a death or `!stop` ends it. The trip is one process from the first step to the last, so the dimension change does not
 // stop it (chat/commands-portal.ts) and no chore takes the body between its steps.
+//
+// Track NQ2 (docs/dev/nether.md "Digging to quartz"): with the tunnel planner's view in the deps (`tunnel`), the stay digs
+// to the quartz no walk reaches: a 1-wide staircase straight at it (skills/mine/tunnel.ts planTunnel, as the miner's
+// direct tunnel), each block under netherDigRule on the live world right before its dig and looked at again after it
+// (lavaOpened: closed with a block at once, the body steps back), each step in under stepRule; the way back climbs to the
+// portal's level first (tunnel.ts climbTo: the walk, a pillar of the blocks carried, a dug stair), then the portal's walk,
+// then the trail. The walks of the stay take drops as deep as the blocks carried pillar back up (dropAllowance).
 import type { Vec3 } from '../../connection/types.ts';
 import { plural } from '../../chat/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { FIRE_BLOCKS } from '../../skills/survival/fire.ts';
 import type { ArmourSlot } from '../../skills/survival/armour.ts';
-import { mendQueue, pointsToMend, type MendPiece } from '../../skills/survival/mend.ts';
-import { isExposed } from '../../skills/mine/seen.ts';
+import { mendQueue, pieceIs, pointsToMend, USES_PER_XP, type MendPiece } from '../../skills/survival/mend.ts';
+import { hasMending, maxDurability } from '../../skills/survival/tools.ts';
+import { isExposed, lineOfSight } from '../../skills/mine/seen.ts';
+import { climbTo, planTunnel, type ClimbIO, type TunnelPlan, type TunnelWorld } from '../../skills/mine/tunnel.ts';
+import { EYE_HEIGHT } from '../../skills/dig/look.ts';
 import type { SkillResult } from '../../skills/types.ts';
 import { dimensionName, dimWaypointName, NETHER, OVERWORLD } from '../../world/dimension.ts';
 import type { ItemStack } from '../../world/types.ts';
-import { arrivalCheck, ARRIVAL_FIRE_R, entryCells, ghastCheck, goldPlan, NETHER_BELOW, NETHER_RADIUS, stayCheck, strayElytra, Trail, type GoldPlan, type TripEntity } from '../nether-trip.ts';
+import { arrivalCheck, ARRIVAL_FIRE_R, dropAllowance, entryCells, frontFloors, ghastCheck, goldPlan, groundMissing, isLiquid, lavaOpened, NETHER_BELOW, NETHER_RADIUS, netherDigRule, stackId, stayCheck, stepRule, strayElytra, Trail, type GoldPlan, type StackId, type TripEntity } from '../nether-trip.ts';
 import type { ProcessMover } from './goto.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { feetIn, PortalProcess, type PortalDeps, type PortalOutcome } from './portal.ts';
@@ -50,13 +60,67 @@ const HOP_TICKS = 300;
 /** A walk home after the trip: at most this many ticks; started only within this many blocks of home. */
 const HOME_TICKS = 6000;
 const HOME_NEAR = 160;
+/**
+ * RC16 fault 1: before the first ore search the columns within NETHER_RADIUS of the portal are waited for this many
+ * ticks at most (looked at every GROUND_POLL); the portal's own wait covers the columns round the body only.
+ */
+export const GROUND_WAIT_TICKS = 400;
+const GROUND_POLL = 10;
+/** Track NQ2: a tunnel to one ore digs at most this many blocks (the miner's `mineTunnelLen` by default). */
+export const TUNNEL_MAX = 32;
+/**
+ * ... and starts with a walk (no digging) this near the ore when the tunnel from where the body stands is longer or
+ * blocked: the nearer first, then the farther (the stays: an ore in a cavern's wall over the floor has no stand within
+ * 3, and the walk near it failed for 77 ores in 6 of 10 live trips, each leaving the ores by it).
+ */
+export const NEAR_ORE: readonly number[] = [3, 6];
+/**
+ * Track NQ2: an ore picked this many times and neither mined nor left is left (a guard: in the final stays one ore was
+ * picked 501 times in 48 s, its tunnel ending each time at another quartz the dig rules refused, which was left each
+ * time instead of it, until the stay's 512 rounds ran out).
+ */
+export const ORE_TRIES = 3;
+/** A step into a dug cell: this many ticks at most. */
+const STEP_TICKS = 200;
+/** Ticks after a dig before the opening is looked at again (the server's block updates round it). */
+export const LOOK_TICKS = 2;
+/** Lava opened: the ores within this many blocks of the opening are left, and the body steps back at least this far. */
+export const LAVA_KEEP = 4;
+const LAVA_BACK = 2;
+/** Blocks in the eye's line to an ore dug first (the miner's sight digs). */
+const SIGHT_DIGS = 3;
+/** An ore with a face open is priced this many blocks nearer than a buried one (no dig). */
+const BURIED_EXTRA = 4;
+const QUARTZ: ReadonlySet<string> = new Set(['quartz_ore']);
+
+/** An ore the stay goes for: a face of it open (walked to) or buried (dug to). */
+interface OreCand {
+  p: Vec3;
+  exposed: boolean;
+}
+
+/** One safe dig's (or a dug way's) outcome: `lava` the opening met a liquid (closed with a block if it could be). */
+interface DigOutcome {
+  kind: 'ok' | 'refused' | 'failed' | 'lava' | 'interrupted';
+  why: string;
+}
 
 export type TripPhase = 'start' | 'stow' | 'gold' | 'there' | 'arrive' | 'stay' | 'back' | 'trail' | 'gear' | 'home' | 'fetch' | 'done';
 
 export interface NetherTripDeps {
   /** The portal trip's deps (world, loop, mover, grid, waypoints, position, radius). */
   portal: PortalDeps;
-  world: PortalDeps['world'] & { readonly entities: ReadonlyMap<bigint, TripEntity> };
+  /** `isLoaded` (RC16): the world's chunk columns (undefined: every column counts as loaded). */
+  world: PortalDeps['world'] & { readonly entities: ReadonlyMap<bigint, TripEntity>; isLoaded?(cx: number, cz: number): boolean };
+  /**
+   * Track NQ2: the tunnel planner's view (the navigator's grid and break rules, skills/mine/wire.ts minerTunnelWorld);
+   * undefined: the stay digs nothing but the ores a walk reaches (NQ1's trip).
+   */
+  tunnel?: TunnelWorld | undefined;
+  /** Track NQ2: put a throwaway block into cell `p` (an opening onto lava closed). */
+  place?(p: Vec3): Promise<SkillResult>;
+  /** Track NQ2: throwaway blocks carried (a pillar back up). */
+  throwaways?(): number;
   mover: ProcessMover;
   /** Every tick (the input loop's onBeforeStep); returns the removal. */
   onTick(fn: () => void): () => void;
@@ -90,8 +154,8 @@ export interface NetherTripDeps {
   drinkFireResistance?(): Promise<boolean>;
   /** Put these inventory slots into the chests at home (the elytra not mended); slots moved. Undefined: no home to leave them in. */
   park?: ((slots: readonly number[]) => Promise<number>) | undefined;
-  /** Take `name` back out of the chests at home. */
-  fetch?(name: string): Promise<boolean>;
+  /** RC16 fault 2: take these very items (their name, wear, enchantments) back out of the chests at home; how many came. */
+  fetch?(items: readonly StackId[]): Promise<number | boolean>;
   home?(): Vec3 | undefined;
   /** Experience points in the bar (a total), for the report. */
   xp?(): number | undefined;
@@ -112,10 +176,22 @@ export interface NetherTripReport {
   line: string;
   /** Why the stay (or the trip) ended. */
   why: string;
-  /** Uses mended over the Mending pieces, quartz mined, points to the bar. */
+  /** Uses mended on the piece the trip went for (RC16 fault 5: never another piece's, never below 0), quartz mined, points to the bar. */
   uses: number;
   quartz: number;
   bar: number;
+  /** Track NQ2: the points picked up (every Mending piece's uses gained and the bar), and those that reached the piece. */
+  picked: number;
+  piece: number;
+  /** RC16 fault 1: the stay found no quartz left over loaded ground round the portal (the planner's `mined out`). */
+  minedOut: boolean;
+  /** Track NQ2: blocks dug to buried ores, ores reached by a tunnel, openings onto a liquid and those closed, the climb back up. */
+  dug: number;
+  buried: number;
+  lava: { opened: number; closed: number };
+  climb?: string;
+  /** Track NQ2: a block put in front of the arrival portal, which had no cell to step in from (frontFloors). */
+  front?: boolean;
   ms: number;
   stayMs: number;
   /** How the bot came back: `through the portal`, `along the trail, then through the portal`, or why it did not. */
@@ -129,7 +205,21 @@ export interface NetherTripReport {
 }
 
 const fmt = (p: Vec3): string => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
-const usesOf = (ps: readonly MendPiece[]): number => ps.filter((p) => p.mending).reduce((a, p) => a + p.left, 0);
+/** The uses left of the Mending pieces by name (summed over pieces of one name). */
+function usesBy(ps: readonly MendPiece[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const p of ps) if (p.mending) m.set(p.name, (m.get(p.name) ?? 0) + p.left);
+  return m;
+}
+/**
+ * RC16 fault 5: the uses gained by name between two counts, each name at 0 at least: a piece that left the inventory (an
+ * elytra parked at home, another fetched back) is no loss of the trip's (the Realm: `netherite_pickaxe +-432 uses`).
+ */
+export function usesGained(before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [name, n] of after) out.set(name, Math.max(0, n - (before.get(name) ?? n)));
+  return out;
+}
 const LAVA = new Set(['lava', 'flowing_lava']);
 /** A fortress's and a bastion's own blocks: no ore within STRUCTURE_KEEP of one is mined (not in scope: their mobs). */
 export const STRUCTURE_BLOCKS: ReadonlySet<string> = new Set(['nether_brick', 'nether_brick_fence', 'nether_brick_stairs', 'polished_blackstone_bricks', 'cracked_polished_blackstone_bricks', 'gilded_blackstone', 'chiseled_polished_blackstone', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_slab', 'polished_blackstone_brick_wall']);
@@ -142,7 +232,8 @@ export class NetherTripProcess extends BaseProcess {
   phase: TripPhase = 'start';
   readonly result: Promise<NetherTripReport>;
   readonly trail = new Trail();
-  readonly stats = { quartz: 0, hops: 0, drinks: 0, failedOres: 0 };
+  /** Track NQ2: `dug` blocks dug to ores, `buried` ores reached by a tunnel, `steps` steps into dug cells, `opened` / `closed` openings onto a liquid. */
+  readonly stats = { quartz: 0, hops: 0, drinks: 0, failedOres: 0, dug: 0, buried: 0, steps: 0, opened: 0, closed: 0 };
   private resolve!: (r: NetherTripReport) => void;
   private readonly d: NetherTripDeps;
   private readonly o: NetherTripOptions;
@@ -153,10 +244,20 @@ export class NetherTripProcess extends BaseProcess {
   private offTick: (() => void) | undefined;
   /** the piece mended (its name), fixed at the start. */
   private piece: string | undefined;
-  private uses0 = 0;
+  private uses0 = new Map<string, number>();
   private xp0: number | undefined;
   private gold: Extract<GoldPlan, { from: number }> | undefined;
   private parked = false;
+  /** RC16 fault 2: the very items parked at home (fetched back after). */
+  private parkedIds: StackId[] = [];
+  /** RC16 fault 1: the search over loaded ground found no quartz left. */
+  private minedOut = false;
+  /** Track NQ2: the floors of the cells in front of the arrival portal (never dug). */
+  private readonly keepCells = new Set<string>();
+  /** Track NQ2: the climb to the portal's level ran; how it got up. */
+  private climbed = false;
+  private climbHow: string | undefined;
+  private frontPlaced = false;
   private stayAt: number | undefined;
   private stayMs = 0;
   /** why the stay ends (a bound, a ghast, the arrival); set by the tick or the stay. */
@@ -172,6 +273,8 @@ export class NetherTripProcess extends BaseProcess {
   private staged = false;
   private handWas: { want: string | undefined; job: boolean } | undefined;
   private failed = new Set<string>();
+  /** Track NQ2: how many times each ore was picked (ORE_TRIES). */
+  private readonly tries = new Map<string, number>();
   private homeAt: Vec3 | undefined;
   private line = 'starting';
 
@@ -240,23 +343,27 @@ export class NetherTripProcess extends BaseProcess {
       if (t !== this.token || this.done) return;
       switch (this.phase) {
         case 'start': {
-          const why = this.refusal();
+          const why = this.check();
           if (why) return void (await this.end(false, why, { refused: true }));
           this.phase = 'stow';
           break;
         }
         case 'stow': {
-          const queue = mendQueue(this.d.pieces(), this.piece);
-          const worn = this.d.worn()[1];
-          if (worn?.name === 'elytra' && !(queue[0]?.name === 'elytra' && queue[0].where === 'worn')) return void (await this.end(false, 'the elytra I wear would come along (a death in the Nether loses it): put a chestplate on me first', { refused: true }));
-          const stray = strayElytra(this.d.slots(), queue[0]);
-          if (stray.length > 0) {
-            if (!this.d.park) return void (await this.end(false, 'the elytra would come along (a death in the Nether loses it) and no chest at home is in reach to leave it in', { refused: true }));
+          const why = this.stowRefusal();
+          if (why) return void (await this.end(false, why, { refused: true }));
+          const stray = strayElytra(this.d.slots(), mendQueue(this.d.pieces(), this.piece)[0]);
+          if (stray.length > 0 && this.d.park) {
             this.line = 'leaving the elytra in a chest at home';
+            // (RC16 fault 2: the very items, to fetch these back and no other of their kind)
+            this.parkedIds = stray.flatMap((i) => {
+              const s = this.d.slots()[i];
+              return s ? [stackId(s)] : [];
+            });
             const moved = await this.d.park(stray);
             if (t !== this.token) return;
             if (moved < stray.length) return void (await this.end(false, 'the elytra would come along (a death in the Nether loses it): it could not be left in a chest at home', { refused: true }));
             this.parked = true;
+            this.countAway(this.parkedIds, -1); // (RC16 fault 5: no loss of the trip's)
             this.log.info(`nether trip: the elytra left at home (it is not the piece mended: ${this.piece ?? '?'})`);
           }
           this.phase = 'gold';
@@ -302,7 +409,14 @@ export class NetherTripProcess extends BaseProcess {
           this.trail.add(me);
           const feet = { x: Math.floor(me.x), y: Math.floor(me.y + 1e-6), z: Math.floor(me.z) };
           const fires = this.d.world.find((b) => FIRE_BLOCKS.has(b.name), { origin: feet, radius: ARRIVAL_FIRE_R, max: 64 }).length;
-          const exits = this.portalAt ? entryCells((p) => this.d.world.blockAt(p), this.portalAt, (p) => feetIn(this.d.portal.grid, p), true).length : 0;
+          const entriesNow = (): ReturnType<typeof entryCells> => (this.portalAt ? entryCells((p) => this.d.world.blockAt(p), this.portalAt, (p) => feetIn(this.d.portal.grid, p), true) : []);
+          let entries = entriesNow();
+          // Track NQ2: no cell to step in from: a throwaway block put in front of the portal makes one (else held in it)
+          if (entries.length === 0 && !this.stayWhy && (await this.frontFloor(t))) entries = entriesNow();
+          if (t !== this.token) return;
+          const exits = entries.length;
+          // Track NQ2: the floor in front of the portal is never dug (the way back steps in from it)
+          for (const e of entries) this.keepCells.add(`${e.stand.x},${e.stand.y - 1},${e.stand.z}`);
           const why = arrivalCheck({ burning: this.d.burning(), fires, exits });
           if (this.stayWhy) this.phase = 'back';
           else if (why) {
@@ -326,10 +440,17 @@ export class NetherTripProcess extends BaseProcess {
           }
           this.line = `back through the portal (${this.stayWhy ?? 'the stay is over'})`;
           this.log.info(`nether trip: ${this.line}; ${plural(this.stats.quartz, 'quartz', 'quartz')} mined`);
+          // Track NQ2: up to the portal's level first (a walk, a pillar of the blocks carried, a dug stair), once
+          if (!this.climbed && this.d.tunnel && !this.arrivalWhy && this.d.world.self.dimension === NETHER) {
+            this.climbed = true;
+            await this.climb(t);
+            if (t !== this.token) return;
+          }
           const r = await this.cross(t, OVERWORLD);
           if (!r) return;
           if (r.ok) {
-            this.backHow = this.trailTried ? `along the trail (${plural(this.stats.hops, 'hop')}), then through the portal` : 'through the portal';
+            const up = this.climbHow ? `${this.climbHow}, then ` : '';
+            this.backHow = this.trailTried ? `${up}along the trail (${plural(this.stats.hops, 'hop')}), then through the portal` : `${up}through the portal`;
             this.phase = 'gear';
             break;
           }
@@ -376,11 +497,14 @@ export class NetherTripProcess extends BaseProcess {
           break;
         }
         case 'fetch': {
-          if (this.parked && this.d.fetch) {
+          if (this.parked && this.d.fetch && this.parkedIds.length > 0) {
             this.line = 'taking the elytra back';
-            const ok = await this.d.fetch('elytra');
+            const got = await this.d.fetch(this.parkedIds);
             if (t !== this.token) return;
-            this.log.info(`nether trip: the elytra ${ok ? 'taken back out of the chests at home' : 'not taken back (it is in the chests at home)'}`);
+            const n = typeof got === 'number' ? got : got ? this.parkedIds.length : 0;
+            const all = this.parkedIds.length;
+            this.countAway(this.parkedIds.slice(0, n), 1); // (the items back: their uses count as before the trip)
+            this.log.info(`nether trip: ${n >= all ? `the ${all === 1 ? 'elytra' : `${all} elytra`} taken back out of the chests at home` : `${n} of ${plural(all, 'elytra', 'elytra')} taken back (the rest is in the chests at home)`}`);
           }
           this.phase = 'done';
           break;
@@ -391,13 +515,31 @@ export class NetherTripProcess extends BaseProcess {
     }
   }
 
+  /**
+   * RC16 fault 4: why the trip would be refused if started now (its start's checks and the elytra's), asked before it is
+   * started (chat/commands-nether-trip.ts `refusal`): a refused `!mend nether` says only why, never that it goes first,
+   * and leaves no failed job behind.
+   */
+  refusal(): string | undefined {
+    return this.check() ?? this.stowRefusal();
+  }
+
+  /** Point 7's refusals before the stow: an elytra worn that is not the piece, one carried with no chest at home in reach. */
+  private stowRefusal(): string | undefined {
+    const queue = mendQueue(this.d.pieces(), this.piece);
+    const worn = this.d.worn()[1];
+    if (worn?.name === 'elytra' && !(queue[0]?.name === 'elytra' && queue[0].where === 'worn')) return 'the elytra I wear would come along (a death in the Nether loses it): put a chestplate on me first';
+    if (strayElytra(this.d.slots(), queue[0]).length > 0 && !this.d.park) return 'the elytra would come along (a death in the Nether loses it) and no chest at home is in reach to leave it in';
+    return undefined;
+  }
+
   /** Why the trip cannot start (point 4, the bounds, the portal), or undefined. Fixes the piece. */
-  private refusal(): string | undefined {
+  private check(): string | undefined {
     const dim = this.d.world.self.dimension;
     if (dim !== OVERWORLD) return `the trip starts in the overworld (I am in the ${dimensionName(dim)})`;
     const q = mendQueue(this.d.pieces(), this.o.want);
     if (q.length === 0) {
-      const has = this.d.pieces().filter((p) => p.mending && (!this.o.want || p.name === this.o.want));
+      const has = this.d.pieces().filter((p) => p.mending && (!this.o.want || pieceIs(p.name, this.o.want)));
       return this.o.want ? (has.length ? `the ${this.o.want} is mended` : `no ${this.o.want} with Mending carried or worn`) : has.length ? 'every Mending piece is mended' : 'nothing with Mending carried or worn';
     }
     this.piece = q[0]!.name;
@@ -408,7 +550,7 @@ export class NetherTripProcess extends BaseProcess {
     if (f < NETHER_BELOW) return `food ${Math.floor(f)} under ${NETHER_BELOW}: let me eat first`;
     if (!this.d.slots().some((s) => s?.name.endsWith('_pickaxe'))) return 'no pickaxe to mine quartz with';
     if (!goldPlan(this.d.slots(), this.d.worn())) return 'no golden armour piece to wear (piglins turn on a player who wears none): bring a golden helmet';
-    this.uses0 = usesOf(this.d.pieces());
+    this.uses0 = usesBy(this.d.pieces());
     this.xp0 = this.d.xp?.();
     this.homeAt = this.d.home?.();
     const me = this.d.portal.position() ?? this.d.world.self.pos;
@@ -454,6 +596,10 @@ export class NetherTripProcess extends BaseProcess {
       if (t !== this.token) return;
     }
     try {
+      // RC16 fault 1: the ground round the portal loaded before the first search (the Realm: the search ran 1.2 s after
+      // the arrival with the columns still coming, found nothing and the portal was called mined out)
+      await this.groundWait(t);
+      if (t !== this.token) return;
       for (let n = 0; n < 512; n++) {
         if (this.drinkDue) {
           await this.drink();
@@ -466,27 +612,17 @@ export class NetherTripProcess extends BaseProcess {
         }
         const ore = this.nextOre();
         if (!ore) {
-          this.stayWhy = `no more quartz within ${NETHER_RADIUS} blocks of the portal`;
+          this.log.info(`nether trip: no ore left: ${this.oreSkips()}`);
+          const g = this.ground();
+          // (never `mined out` from a search over ground not loaded: the next trip would never be offered)
+          if (g.missing > 0) this.stayWhy = `no quartz found within ${NETHER_RADIUS} blocks of the portal (${g.missing} of ${plural(g.of, 'chunk')} round it never loaded)`;
+          else {
+            this.minedOut = true;
+            this.stayWhy = `no more quartz within ${NETHER_RADIUS} blocks of the portal`;
+          }
           return;
         }
-        this.line = `mining quartz at ${fmt(ore)} (${this.stats.quartz} so far)`;
-        const w = await this.d.mover.goto({ type: 'getToBlock', p: ore }, { timeoutTicks: ORE_WALK_TICKS, maxWay: ORE_WAY });
-        if (t !== this.token) return;
-        if (this.stayWhy) continue;
-        if (!w.ok) {
-          this.fail(ore, `the walk: ${w.reason ?? 'failed'}`, VEIN_R);
-          continue;
-        }
-        const r = await this.d.dig(ore);
-        if (t !== this.token) return;
-        if (!r.ok) {
-          this.fail(ore, `the dig: ${r.reason ?? 'failed'}`);
-          continue;
-        }
-        this.stats.quartz++;
-        await this.d.hand.afterOre?.();
-        if (t !== this.token) return;
-        await this.d.collect();
+        await this.mineOre(t, ore);
         if (t !== this.token) return;
       }
     } finally {
@@ -498,6 +634,329 @@ export class NetherTripProcess extends BaseProcess {
           this.handBack();
         }
       }
+    }
+  }
+
+  /** RC16 fault 1: the columns within NETHER_RADIUS of the portal not loaded yet (no `isLoaded` known: none missing). */
+  private ground(): { missing: number; of: number } {
+    const at = this.portalAt;
+    const w = this.d.world;
+    if (!at || !w.isLoaded) return { missing: 0, of: 0 };
+    return groundMissing((cx, cz) => w.isLoaded!(cx, cz), { x: at.x + 0.5, y: at.y, z: at.z + 0.5 }, NETHER_RADIUS);
+  }
+
+  /** RC16 fault 1: wait (GROUND_WAIT_TICKS at most) for the columns round the portal. */
+  private async groundWait(t: number): Promise<void> {
+    let g = this.ground();
+    if (g.missing === 0) return;
+    this.line = 'waiting for the ground round the portal to load';
+    const t0 = this.now();
+    for (let i = 0; i * GROUND_POLL < GROUND_WAIT_TICKS && g.missing > 0; i++) {
+      await this.d.portal.loop.waitTicks(GROUND_POLL);
+      if (t !== this.token || this.stayWhy) return;
+      g = this.ground();
+    }
+    this.log.info(`nether trip: the ground round the portal ${g.missing ? `still lacks ${g.missing} of ${plural(g.of, 'chunk')}` : `loaded (${plural(g.of, 'chunk')})`} after ${Math.round((this.now() - t0) / 100) / 10} s`);
+  }
+
+  /**
+   * One ore: walked to when a face of it is open (NQ1); a buried one, or one no walk reaches, dug to (Track NQ2: a
+   * staircase straight at it from where the body stands, or from a walk near it first); then the blocks in the eye's line
+   * to it and the ore itself, each a safe dig, with the piece in the hand at the ore's break.
+   */
+  private async mineOre(t: number, ore: OreCand): Promise<void> {
+    let p = ore.p;
+    const key = `${p.x},${p.y},${p.z}`;
+    const tries = (this.tries.get(key) ?? 0) + 1;
+    this.tries.set(key, tries);
+    if (tries > ORE_TRIES) return this.fail(p, `picked ${ORE_TRIES} times, never mined`);
+    this.line = `mining quartz at ${fmt(p)} (${this.stats.quartz} so far)`;
+    let reached = false;
+    if (ore.exposed) {
+      const w = await this.d.mover.goto({ type: 'getToBlock', p }, { timeoutTicks: ORE_WALK_TICKS, maxWay: ORE_WAY });
+      if (t !== this.token || this.stayWhy) return;
+      if (!w.ok && !this.d.tunnel) return this.fail(p, `the walk: ${w.reason ?? 'failed'}`, VEIN_R);
+      reached = w.ok;
+    }
+    if (!reached) {
+      const r = await this.digTo(t, p);
+      if (t !== this.token || this.stayWhy) return;
+      if (!r.ok) return this.fail(p, r.why, r.vein);
+      p = r.ore;
+      this.stats.buried++;
+    }
+    // the eye's line to the ore: a block in it dug first (the miner's sight digs)
+    for (let i = 0; this.d.tunnel && i < SIGHT_DIGS; i++) {
+      const me = this.d.portal.position();
+      if (!me) break;
+      const sight = lineOfSight((q) => this.d.world.blockAt(q), { x: me.x, y: me.y + EYE_HEIGHT, z: me.z }, p);
+      if (sight.clear || !sight.blocker || (this.d.world.blockAt(sight.blocker)?.boxes.length ?? 0) === 0) break;
+      const quartz = this.d.world.blockAt(sight.blocker)?.name === 'quartz_ore';
+      const r = await this.safeDig(t, sight.blocker, quartz);
+      if (t !== this.token) return;
+      if (r.kind !== 'ok') return this.fail(p, `the block in the way at ${fmt(sight.blocker)}: ${r.why}`, r.kind === 'lava' ? LAVA_KEEP : 0);
+      if (quartz) {
+        this.stats.quartz++;
+        await this.d.hand.afterOre?.();
+      }
+      if (this.halted(t)) return;
+    }
+    if (this.halted(t)) return;
+    const r = await this.safeDig(t, p, true);
+    if (t !== this.token) return;
+    if (r.kind !== 'ok') return this.fail(p, r.kind === 'failed' ? `the dig: ${r.why}` : r.why, r.kind === 'lava' ? LAVA_KEEP : 0);
+    this.stats.quartz++;
+    await this.d.hand.afterOre?.();
+    if (this.halted(t)) return;
+    await this.d.collect();
+  }
+
+  /**
+   * Track NQ2 rule 1: to a buried ore (or one no walk reached): the miner's direct tunnel (planTunnel, a 1-wide staircase
+   * straight at it, every cell under the trip's dig rules) from where the body stands when it digs TUNNEL_MAX blocks at
+   * most, else from a walk near the ore first. Ends in reach of the ore, or with another quartz as the next block (`ore`:
+   * mined first).
+   */
+  private async digTo(t: number, ore: Vec3): Promise<{ ok: true; ore: Vec3 } | { ok: false; why: string; vein: number }> {
+    const tw = this.tunnelWorld();
+    if (!tw) return { ok: false, why: 'buried (no digging)', vein: 0 };
+    let plan = this.planTo(tw, ore);
+    // a plan that ends at another quartz the dig rules refuse is no way in (it was left instead, and the ore picked again)
+    const endWhy = (x: TunnelPlan): string | undefined => (x.end === 'ore' && x.ore ? this.digWhy(x.ore) : undefined);
+    const fits = (x: TunnelPlan | undefined): boolean => !!x?.ok && x.dug <= TUNNEL_MAX && !endWhy(x);
+    const said = (x: TunnelPlan): string => {
+      const end = endWhy(x);
+      return end && x.ore ? `another quartz in the way at ${fmt(x.ore)}: ${end}` : `a tunnel of ${plural(x.dug, 'block')}`;
+    };
+    if (!fits(plan)) {
+      const tried = [`from where I stood: ${!plan ? 'none' : plan.ok ? said(plan) : (plan.why ?? 'blocked')}`];
+      let walked = false;
+      for (const r of NEAR_ORE) {
+        const w = await this.d.mover.goto({ type: 'near', p: ore, r }, { timeoutTicks: ORE_WALK_TICKS, maxWay: ORE_WAY });
+        if (this.halted(t)) return { ok: false, why: 'interrupted', vein: 0 };
+        if (!w.ok) {
+          tried.push(`the walk within ${r}: ${w.reason ?? 'failed'}`);
+          continue;
+        }
+        walked = true;
+        plan = this.planTo(tw, ore);
+        if (fits(plan)) break;
+        tried.push(`within ${r}: ${!plan ? 'no place to dig from' : plan.ok ? said(plan) : `no way to dig to it: ${plan.why ?? 'blocked'}`}`);
+      }
+      // (no walk near it at all: the ores by it are left too, as an open ore's failed walk leaves them)
+      if (!fits(plan)) return { ok: false, why: tried.join('; '), vein: walked ? 0 : VEIN_R };
+    }
+    if (!plan) return { ok: false, why: 'no place to dig from', vein: 0 };
+    if (plan.dug > 0) this.line = `digging to quartz at ${fmt(ore)} (${plural(plan.dug, 'block')})`;
+    const r = await this.runSteps(t, plan);
+    if (r.kind !== 'ok') return { ok: false, why: r.why, vein: r.kind === 'lava' ? LAVA_KEEP : 0 };
+    return { ok: true, ore: plan.end === 'ore' && plan.ore ? plan.ore : ore };
+  }
+
+  /**
+   * The tunnel plan from the body's feet to `ore` (undefined: no body). The feet cell is the one over the block stood on:
+   * on soul sand (its top 0.875) or a slab the cell over it, not the block's own (a soul sand valley's stays).
+   */
+  private planTo(tw: TunnelWorld, ore: Vec3): TunnelPlan | undefined {
+    const me = this.d.portal.position();
+    if (!me) return undefined;
+    const feet = { x: Math.floor(me.x), y: Math.floor(me.y + 0.5), z: Math.floor(me.z) };
+    return planTunnel(tw, feet, { kind: 'ore', p: ore }, { mode: 'stairs', names: QUARTZ });
+  }
+
+  /**
+   * The tunnel planner's view with the trip's dig rules on top of the navigator's (netherDigRule: no liquid on any face,
+   * nothing above that could fall, nothing not loaded); undefined: no digging (the deps have no tunnel view).
+   */
+  private tunnelWorld(): TunnelWorld | undefined {
+    const tw = this.d.tunnel;
+    if (!tw) return undefined;
+    const w = this.d.world;
+    return {
+      ...tw,
+      breakRule: (q) => {
+        const nav = tw.breakRule(q);
+        if (nav === 'air') return nav;
+        // (the planner says the cell itself: `soul_sand above it at <the cell>`, not the rule's own place as well)
+        return (netherDigRule(w, q) ?? this.portalKeep(q))?.replace(/ at -?\d+ -?\d+ -?\d+$/, '') ?? nav;
+      },
+      cell: (q) => tw.cell(q),
+      blockAt: (q) => tw.blockAt(q),
+    };
+  }
+
+  /**
+   * Track NQ2: the stay's own steps stop: an interrupt (the token), or the stay's end (`stayWhy`: a ghast or a blaze, the
+   * bounds). The stay's end cancels the walk or dig under way only, and a dig to an ore went on after it: the near walk's
+   * next radius, then the tunnel down and its steps (the final stays: a ghast aimed at 8 blocks, the bot dug on down two
+   * steps into its fire and died there). A dig's own look at the opening still runs (safeDig: the token only), and so do
+   * the climb's digs on the way back.
+   */
+  private halted(t: number): boolean {
+    return t !== this.token || this.stayWhy !== undefined;
+  }
+
+  /**
+   * Dig a planned tunnel step by step: each block a safe dig (its rules on the live world first, the opening looked at
+   * after), and before each step in, the step's cells looked at again (stepRule: open and dry, a solid floor).
+   */
+  private async runSteps(t: number, plan: TunnelPlan): Promise<DigOutcome> {
+    for (const st of plan.steps) {
+      for (const c of st.dig) {
+        if (this.halted(t)) return { kind: 'interrupted', why: 'interrupted' };
+        const b = this.d.world.blockAt(c);
+        if (b?.boxes.length === 0 && !isLiquid(b.name)) continue; // open already
+        const r = await this.safeDig(t, c, false);
+        if (r.kind !== 'ok') return r;
+      }
+      if (this.halted(t)) return { kind: 'interrupted', why: 'interrupted' };
+      const why = stepRule(this.d.world, st.feet);
+      if (why) return { kind: 'refused', why: `the step into ${fmt(st.feet)}: ${why}` };
+      const g = await this.d.mover.goto({ type: 'block', p: st.feet }, { timeoutTicks: STEP_TICKS, allowBreak: false });
+      if (this.halted(t)) return { kind: 'interrupted', why: 'interrupted' };
+      if (!g.ok) return { kind: 'failed', why: `could not step into ${fmt(st.feet)}: ${g.reason ?? 'failed'}` };
+      this.stats.steps++;
+    }
+    return { kind: 'ok', why: '' };
+  }
+
+  /** Track NQ2 rule 1: why the trip may not dig `c` now (netherDigRule, then the navigator's and the portal's rules). */
+  private digWhy(c: Vec3): string | undefined {
+    return netherDigRule(this.d.world, c) ?? this.navRule(c);
+  }
+
+  /**
+   * Track NQ2 rules 1 and 3: one dig of the trip (a tunnel's block, a block in the eye's line, the ore): its rules on the
+   * live world right before it (netherDigRule, the navigator's break rules), then the dig, then a look at the opening a
+   * moment later: a liquid in it or beside it is closed at once with a block and the body steps back (`lava`).
+   */
+  private async safeDig(t: number, c: Vec3, ore: boolean): Promise<DigOutcome> {
+    const why = this.digWhy(c);
+    if (why) return { kind: 'refused', why };
+    const r = await this.d.dig(c);
+    if (t !== this.token) return { kind: 'interrupted', why: 'interrupted' };
+    if (!r.ok) return { kind: 'failed', why: r.reason ?? 'failed' };
+    if (!ore) this.stats.dug++;
+    await this.d.portal.loop.waitTicks(LOOK_TICKS);
+    if (t !== this.token) return { kind: 'interrupted', why: 'interrupted' };
+    const wet = lavaOpened(this.d.world, c);
+    if (!wet) return { kind: 'ok', why: '' };
+    const what = (this.d.world.blockAt(wet)?.name ?? 'lava').replace('flowing_', '');
+    await this.closeOpening(t, c, what);
+    return { kind: 'lava', why: `the dig at ${fmt(c)} opened onto ${what} at ${fmt(wet)}` };
+  }
+
+  /**
+   * The navigator's own break rules for `c` (protected, built, the base), when the deps have them; and the portal kept
+   * (Track NQ2: its frame, its blocks, the floor in front of it: the way back).
+   */
+  private navRule(c: Vec3): string | undefined {
+    const keep = this.portalKeep(c);
+    if (keep) return keep;
+    const r = this.d.tunnel?.breakRule(c);
+    return r === undefined || r === 'air' ? undefined : r;
+  }
+
+  /** Track NQ2: why `c` is the portal's to keep (an obsidian or portal block, the floor in front of it), or undefined. */
+  private portalKeep(c: Vec3): string | undefined {
+    const n = this.d.world.blockAt(c)?.name ?? '';
+    if (n === 'obsidian' || n === 'crying_obsidian' || n === 'portal') return `the portal's ${n} at ${fmt(c)}`;
+    if (this.keepCells.has(`${c.x},${c.y},${c.z}`)) return `the floor in front of the portal at ${fmt(c)}`;
+    return undefined;
+  }
+
+  /**
+   * Track NQ2 rule 3: a dig opened onto lava (or any liquid): a block into the opening at once, then a step back along
+   * the way the body came (the trail's newest point LAVA_BACK or more from the opening). Not closed: the stay ends.
+   */
+  private async closeOpening(t: number, c: Vec3, what: string): Promise<void> {
+    this.stats.opened++;
+    this.log.warn(`nether trip: the dig at ${fmt(c)} opened onto ${what}: closing it`);
+    const placed: SkillResult = this.d.place ? await this.d.place(c).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) })) : { ok: false, reason: 'no block to place' };
+    if (t !== this.token) return;
+    if (placed.ok) this.stats.closed++;
+    else this.stayWhy ??= `a dig opened onto ${what} at ${fmt(c)} and it could not be closed`;
+    const me = this.d.portal.position() ?? this.d.world.self.pos;
+    const back = this.trail.back(me).find((q) => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) >= LAVA_BACK);
+    if (back) await this.d.mover.goto({ type: 'near', p: back, r: 1 }, { timeoutTicks: HOP_TICKS, allowBreak: false });
+    this.log.info(`nether trip: the opening at ${fmt(c)} ${placed.ok ? 'closed' : `not closed (${placed.reason ?? 'failed'})`}; stepped back${back ? ` to ${fmt(back)}` : ''}`);
+  }
+
+  /**
+   * Track NQ2 rule 2: the way back up to the portal's level before the portal's walk (skills/mine/tunnel.ts climbTo: the
+   * walk, a pillar of the throwaway blocks carried, a stair dug up, every dig a safe dig). What it took is said in the
+   * trip's end line (`climbed by a pillar of 3 blocks`).
+   */
+  private async climb(t: number): Promise<void> {
+    const at = this.portalAt;
+    const me = this.d.portal.position();
+    const tw = this.tunnelWorld();
+    if (!at || !me || !tw) return;
+    // (on the portal's level or above: the portal's own walk)
+    if (Math.floor(me.y + 1e-6) >= at.y) return;
+    const top = entryCells((p) => this.d.world.blockAt(p), at, (p) => feetIn(this.d.portal.grid, p), true)
+      .map((e) => e.stand)
+      .sort((a, b) => Math.hypot(a.x + 0.5 - me.x, a.y - me.y, a.z + 0.5 - me.z) - Math.hypot(b.x + 0.5 - me.x, b.y - me.y, b.z + 0.5 - me.z))[0];
+    if (!top) return;
+    this.line = 'climbing back to the portal';
+    const io: ClimbIO = {
+      dig: async (p) => {
+        const r = await this.safeDig(t, p, false);
+        return r.kind === 'ok' ? { ok: true } : { ok: false, reason: r.why };
+      },
+      breakRule: (p) => tw.breakRule(p),
+      alive: () => t === this.token && !this.done,
+      // (no walk of the climb digs: its stair's digs are the safe digs above; a pillar places)
+      goto: (goal, o) => this.d.mover.goto(goal, { ...o, allowBreak: false }),
+      position: () => this.d.portal.position(),
+      waitTicks: (n) => this.d.portal.loop.waitTicks(n),
+      throwaways: () => this.d.throwaways?.() ?? 0,
+      pillarFirst: true,
+    };
+    const r = await climbTo(io, tw, top, { log: (m: string) => this.log.info(`nether trip: the climb: ${m}`) });
+    if (t !== this.token) return;
+    if (r.placed > 0) this.climbHow = `climbed by a pillar of ${plural(r.placed, 'block')}`;
+    else if (r.dug > 0) this.climbHow = `climbed by a stair of ${plural(r.dug, 'block')} dug`;
+    this.log.info(`nether trip: the climb to the portal at ${fmt(top)}: ${r.ok ? 'up' : `not up (${r.reason ?? 'failed'})`}${r.placed ? `, ${plural(r.placed, 'block')} placed` : ''}${r.dug ? `, ${plural(r.dug, 'block')} dug` : ''}`);
+  }
+
+  /**
+   * Track NQ2: the arrival portal has no cell to step in from (the way back, and the step off it before): a throwaway
+   * block into the first floor cell in front of it that takes one (frontFloors, at most 4 tried); true when one did.
+   */
+  private async frontFloor(t: number): Promise<boolean> {
+    const at = this.portalAt;
+    if (!at || !this.d.place || this.d.world.self.dimension !== NETHER) return false;
+    for (const p of frontFloors((q) => this.d.world.blockAt(q), at).slice(0, 4)) {
+      const r: SkillResult = await this.d.place(p).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) }));
+      if (t !== this.token) return false;
+      this.log.info(`nether trip: a block in front of the portal at ${fmt(p)}: ${r.ok ? 'placed' : (r.reason ?? 'failed')}`);
+      if (r.ok) return (this.frontPlaced = true);
+    }
+    return false;
+  }
+
+  /**
+   * Track NQ2 rule 2: the deepest drop a walk of the stay may take now (the planner's costs while the trip is in the
+   * Nether, chat/commands-nether-trip.ts): dropAllowance of the throwaway blocks carried and the feet's depth under the
+   * portal; 1 before the arrival or without the blocks' count.
+   */
+  dropAllowance(): number {
+    const at = this.portalAt;
+    const me = this.d.portal.position();
+    if (!at || !me || !this.d.throwaways || this.d.world.self.dimension !== NETHER) return 1;
+    return dropAllowance({ throwaways: this.d.throwaways(), depth: at.y - Math.floor(me.y + 1e-6) });
+  }
+
+  /**
+   * RC16 fault 5: Mending items parked at home (`sign` -1) or fetched back (+1) leave the uses counted before the trip
+   * (`uses0`) as if they had never been carried: the uses gained are the piece's, never another of its kind's.
+   */
+  private countAway(ids: readonly StackId[], sign: 1 | -1): void {
+    for (const id of ids) {
+      if (!hasMending(id)) continue;
+      const left = Math.max(0, (maxDurability(id.name) ?? 0) - (id.damage ?? 0));
+      this.uses0.set(id.name, (this.uses0.get(id.name) ?? 0) + sign * left);
     }
   }
 
@@ -542,24 +1001,64 @@ export class NetherTripProcess extends BaseProcess {
     this.log.info(`nether trip: quartz at ${fmt(p)} left${more ? ` with ${plural(more, 'ore')} by it` : ''} (${why})`);
   }
 
-  /** The nearest quartz ore within NETHER_RADIUS of the portal that is safe to dig (no lava beside it, nothing falls). */
-  private nextOre(): Vec3 | undefined {
+  /**
+   * The next quartz ore within NETHER_RADIUS of the portal that is safe to dig (no lava beside it or two above it,
+   * nothing above it that falls; Track NQ2: netherDigRule, no liquid at all on its faces) and away from a fortress or a
+   * bastion: an ore with an open face (a walk reaches it without digging) and, with the tunnel view (Track NQ2), a
+   * buried one too, priced BURIED_EXTRA blocks farther; the nearest the body first.
+   */
+  private nextOre(): OreCand | undefined {
     const at = this.portalAt;
     const me = this.d.portal.position();
     if (!at || !me) return undefined;
     const w = this.d.world;
-    const name = (p: Vec3): string => w.blockAt(p)?.name ?? '';
-    const safe = (p: Vec3): boolean => {
-      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0, 2, 0]] as const) if (LAVA.has(name({ x: p.x + dx, y: p.y + dy, z: p.z + dz }))) return false;
-      return !FALLING.has(name({ x: p.x, y: p.y + 1, z: p.z }));
-    };
-    // (an ore with an open face: a walk reaches it without digging, as the mend's ore step)
-    const found = w.find((b, p) => b.name === 'quartz_ore' && !this.failed.has(`${p.x},${p.y},${p.z}`) && isExposed((q) => w.blockAt(q), p), { origin: at, radius: NETHER_RADIUS, max: 256 });
-    // not by a fortress or a bastion (their blocks: blazes, wither skeletons, brutes)
-    const built = w.find((b) => STRUCTURE_BLOCKS.has(b.name), { origin: at, radius: NETHER_RADIUS + STRUCTURE_KEEP, max: 64 });
-    const away = (p: Vec3): boolean => !built.some((q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < STRUCTURE_KEEP);
-    const ok = found.filter((p) => safe(p) && away(p)).sort((a, b) => Math.hypot(a.x + 0.5 - me.x, a.y - me.y, a.z + 0.5 - me.z) - Math.hypot(b.x + 0.5 - me.x, b.y - me.y, b.z + 0.5 - me.z));
-    return ok[0];
+    const dig = !!this.d.tunnel;
+    const open = (p: Vec3): boolean => isExposed((q) => w.blockAt(q), p);
+    // (an ore with an open face: a walk reaches it without digging, as the mend's ore step; NQ2: a buried one is dug to)
+    const found = w.find((b, p) => b.name === 'quartz_ore' && !this.failed.has(`${p.x},${p.y},${p.z}`) && (dig || open(p)), { origin: at, radius: NETHER_RADIUS, max: 512 });
+    const built = this.structureBlocks(at);
+    let best: (OreCand & { score: number }) | undefined;
+    for (const p of found) {
+      if (this.oreKept(p, built)) continue;
+      const exposed = open(p);
+      const score = Math.hypot(p.x + 0.5 - me.x, p.y - me.y, p.z + 0.5 - me.z) + (exposed ? 0 : BURIED_EXTRA);
+      if (!best || score < best.score) best = { p, exposed, score };
+    }
+    return best ? { p: best.p, exposed: best.exposed } : undefined;
+  }
+
+  /** The blocks of a fortress or a bastion within reach of the ores round the portal (their mobs: blazes, wither skeletons, brutes). */
+  private structureBlocks(at: Vec3): Vec3[] {
+    return this.d.world.find((b) => STRUCTURE_BLOCKS.has(b.name), { origin: at, radius: NETHER_RADIUS + STRUCTURE_KEEP, max: 64 });
+  }
+
+  /**
+   * Why ore `p` is left (undefined: it is mined): lava on a face or two above, a block above that falls, by a structure,
+   * and with digging on the dig rule (netherDigRule) on the ore itself, without its cell.
+   */
+  private oreKept(p: Vec3, built: readonly Vec3[]): string | undefined {
+    const w = this.d.world;
+    const name = (q: Vec3): string => w.blockAt(q)?.name ?? '';
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0, 2, 0]] as const) if (LAVA.has(name({ x: p.x + dx, y: p.y + dy, z: p.z + dz }))) return 'lava by it';
+    if (FALLING.has(name({ x: p.x, y: p.y + 1, z: p.z }))) return 'a falling block above it';
+    if (built.some((q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < STRUCTURE_KEEP)) return 'by a fortress or a bastion';
+    return this.d.tunnel ? netherDigRule(w, p)?.replace(/ at -?\d+ -?\d+ -?\d+$/, '') : undefined;
+  }
+
+  /** A log line when no ore is left: the quartz within the radius by what left each (the Realm's and the tests' why). */
+  private oreSkips(): string {
+    const at = this.portalAt;
+    if (!at) return 'no portal';
+    const w = this.d.world;
+    const all = w.find((b) => b.name === 'quartz_ore', { origin: at, radius: NETHER_RADIUS, max: 4096 });
+    const built = this.structureBlocks(at);
+    const n = new Map<string, number>();
+    for (const p of all) {
+      const buried = !this.d.tunnel && !isExposed((q) => w.blockAt(q), p);
+      const why = this.failed.has(`${p.x},${p.y},${p.z}`) ? 'failed or left' : buried ? 'buried (no digging)' : (this.oreKept(p, built) ?? 'none');
+      n.set(why, (n.get(why) ?? 0) + 1);
+    }
+    return `${plural(all.length, 'quartz ore')} within ${NETHER_RADIUS}${n.size ? `: ${[...n].map(([k, v]) => `${v} ${k}`).join(', ')}` : ''}`;
   }
 
   /** Point 1 now (ghastCheck), or undefined. */
@@ -629,13 +1128,16 @@ export class NetherTripProcess extends BaseProcess {
   }
 
   private report(ok: boolean, why: string, extra = ''): NetherTripReport {
-    const uses = usesOf(this.d.pieces()) - this.uses0;
+    // RC16 fault 5: the piece's own uses (an elytra parked or fetched is no gain or loss of the trip's)
+    const gained = usesGained(this.uses0, usesBy(this.d.pieces()));
+    const uses = this.piece ? (gained.get(this.piece) ?? 0) : 0;
     const xp = this.d.xp?.();
     const bar = xp !== undefined && this.xp0 !== undefined ? Math.max(0, Math.round(xp - this.xp0)) : 0;
+    const all = [...gained.values()].reduce((a, n) => a + n, 0);
     const ms = this.now() - this.startedAt;
     const parts = [
       this.piece ? `${this.piece} +${plural(uses, 'use')}` : undefined,
-      this.stats.quartz ? `${this.stats.quartz} quartz` : undefined,
+      this.stats.quartz ? `${this.stats.quartz} quartz${this.stats.buried ? ` (${this.stats.buried} dug to)` : ''}` : undefined,
       bar ? `${plural(bar, 'point')} to the bar` : undefined,
       this.backHow && this.backHow !== 'never left' ? `back ${this.backHow}` : undefined,
     ].filter(Boolean);
@@ -648,6 +1150,14 @@ export class NetherTripProcess extends BaseProcess {
       uses,
       quartz: this.stats.quartz,
       bar,
+      picked: all / USES_PER_XP + bar,
+      piece: uses / USES_PER_XP,
+      minedOut: this.minedOut,
+      dug: this.stats.dug,
+      buried: this.stats.buried,
+      lava: { opened: this.stats.opened, closed: this.stats.closed },
+      ...(this.climbHow ? { climb: this.climbHow } : {}),
+      ...(this.frontPlaced ? { front: true } : {}),
       ms,
       stayMs: this.stayMs,
       ...(this.backHow ? { back: this.backHow } : {}),

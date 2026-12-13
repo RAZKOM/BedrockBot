@@ -129,7 +129,24 @@ interface SiteRow {
   trace?: string[];
   lines?: string[];
   /** Track NQ1 (STAY_TRIP): the trip's end line, why the stay ended, back at once on arrival, uses mended, the whole time. */
-  trip?: { line: string; why: string; back: string | null; arrival: string | null; uses: number; bar: number; totalS: number; ok: boolean; inNether: boolean; refused: boolean };
+  trip?: { line: string; why: string; back: string | null; arrival: string | null; uses: number; bar: number; totalS: number; ok: boolean; inNether: boolean; refused: boolean; nq2?: TripNq2 };
+}
+
+/** Track NQ2: the trip's points picked up and to the piece, mined out, blocks dug, ores dug to, openings onto lava and closed, the climb, the ground's wait. */
+interface TripNq2 {
+  picked: number;
+  piece: number;
+  minedOut: boolean;
+  dug: number;
+  buried: number;
+  lavaOpened: number;
+  lavaClosed: number;
+  climb: string | null;
+  ground: string | null;
+  /** the log line when no ore was left: the quartz round the portal by what left each */
+  noOre: string | null;
+  /** a block put in front of the arrival portal (it had no cell to step in from) */
+  front: boolean;
 }
 
 describe.skipIf(!E2E || !PROBE)('@bds nether: the hazards of a quartz stay near a portal (Track N2, a measurement)', () => {
@@ -668,7 +685,10 @@ describe.skipIf(!E2E || !PROBE)('@bds nether: the hazards of a quartz stay near 
       const b0 = before;
       row.backDamage = r1([...hurt].filter(([key]) => !b0.has(key)).reduce((s, [, h]) => s + h.damage, 0));
     }
-    row.trip = { line: r?.line ?? 'no end', why: r?.why ?? '?', back: r?.back ?? null, arrival: r?.arrival ?? null, uses: r?.uses ?? 0, bar: r?.bar ?? 0, totalS, ok: r?.ok ?? false, inNether: r?.inNether ?? false, refused: r?.refused ?? false };
+    const ground = b.logs.slice(logs0).find((l) => l.includes('nether trip: the ground round the portal')) ?? null;
+    const noOre = b.logs.slice(logs0).find((l) => l.includes('nether trip: no ore left')) ?? null;
+    const nq2: TripNq2 = { picked: r1(r?.picked ?? 0), piece: r1(r?.piece ?? 0), minedOut: r?.minedOut ?? false, dug: r?.dug ?? 0, buried: r?.buried ?? 0, lavaOpened: r?.lava.opened ?? 0, lavaClosed: r?.lava.closed ?? 0, climb: r?.climb ?? null, ground, noOre, front: r?.front === true };
+    row.trip = { line: r?.line ?? 'no end', why: r?.why ?? '?', back: r?.back ?? null, arrival: r?.arrival ?? null, uses: r?.uses ?? 0, bar: r?.bar ?? 0, totalS, ok: r?.ok ?? false, inNether: r?.inNether ?? false, refused: r?.refused ?? false, nq2 };
     row.points = r1((r?.uses ?? 0) / 2 + (r?.bar ?? 0));
     row.quartz = w.inventory.slots.slice(0, 36).reduce((s, x) => s + (x?.name === 'quartz' ? x.count : 0), 0) - quartz0;
     const fresh = b.built.respawn!.history.filter((d) => d.n > deaths0);
@@ -769,5 +789,5 @@ describe.skipIf(!E2E || !PROBE)('@bds nether: the hazards of a quartz stay near 
       if (OUT) appendFileSync(OUT, `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`);
     }
     expect(rows.length).toBeGreaterThan(0);
-  }, 30 * 60_000);
+  }, Math.max(30 * 60_000, BUDGET_MS + 10 * 60_000)); // (Track NQ2: a series of 10 trips of 3-minute stays runs past 30 min)
 });

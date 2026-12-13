@@ -64,6 +64,11 @@ export const REPLACEABLE = new Set([
   'soul_fire',
   'seagrass',
   'structure_void',
+  // the Nether's plants, as the navigator plans a block into them (nav/baritone/helper.ts; Track NQ2: in a warped
+  // forest the way back's pillar was refused `occupied` on each try and the walk to the portal found no way)
+  'crimson_roots',
+  'warped_roots',
+  'nether_sprouts',
 ]);
 
 /**

@@ -458,6 +458,8 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   /** the mend job's `nether` step: a typed job waits for the trip (its end asks it back); the chore hands the body to it. */
   const netherStep = async (line: ChatLine | undefined, step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean }> => {
     if (!nether || nether.current()) return { n: 0, why: nether ? 'a trip to the Nether runs already' : 'no trip' };
+    const no = nether.refusal({ want: hand.want, minutes: step.minutes }); // (RC16 fault 4: no failed job for a refusal)
+    if (no) return { n: 0, why: `the trip to the Nether: ${no}` };
     const p = nether.start({ want: hand.want, minutes: step.minutes });
     if (!line) return { n: 0, why: 'the trip to the Nether for quartz runs as its own job', own: true };
     while (!p.done) {
@@ -896,6 +898,9 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     const minutes = last !== undefined && /^\d+$/.test(last) ? Number(words.pop()) : NETHER_STAY_MIN;
     if (minutes < 1 || minutes > NETHER_STAY_MAX || words.length > 1) return reply(`mend: !mend nether [<piece>] [minutes 1..${NETHER_STAY_MAX}]`);
     if (job || nether.current()) return reply(`mend: busy already (${job?.phase ?? 'the trip to the Nether'}; !mend stop ends it)`);
+    // RC16 fault 4: a refusal said alone, before any job starts (no `going` line, no failed job left as an away note)
+    const no = nether.refusal({ want: words[0], minutes });
+    if (no) return reply(`mend nether: ${no}`);
     chore.drop();
     const p = nether.start({ want: words[0], minutes });
     reply(`mend: to the Nether for quartz, a stay of up to ${minutes} min`);

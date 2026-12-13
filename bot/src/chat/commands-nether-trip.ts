@@ -12,9 +12,11 @@ import { homeControlOf } from './commands-home.ts';
 import { wearMove } from '../skills/survival/armour.ts';
 import { FIRE_RESISTANCE_POTIONS } from '../skills/survival/fire.ts';
 import type { MendPiece } from '../skills/survival/mend.ts';
+import { minerTunnelWorld } from '../skills/mine/wire.ts';
+import { DEFAULT_THROWAWAY } from '../skills/nav/actions.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { xpTotal } from '../tasks/mend-ledger.ts';
-import { goldPlan, lavaEdges, sourceRefusal, stayCosts, type NetherSource } from '../tasks/nether-trip.ts';
+import { addTrip, goldPlan, lavaEdges, sameStack, sourceRefusal, stayCosts, type NetherSource, type PortalHistory } from '../tasks/nether-trip.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { NetherTripProcess, type NetherTripDeps, type NetherTripOptions, type NetherTripReport } from '../tasks/process/nether-trip.ts';
@@ -24,6 +26,8 @@ import { dimWaypointName, NETHER, OVERWORLD } from '../world/dimension.ts';
 export interface NetherTripControl {
   /** Start a trip now (a user process); its refusals come as its report. */
   start(o: NetherTripOptions): NetherTripProcess;
+  /** RC16 fault 4: why a trip started now would be refused (undefined: it would go); nothing starts. */
+  refusal(o: NetherTripOptions): string | undefined;
   /** The trip as a source (the overworld portal and the walk to it, or why it would be refused), or undefined: `mendNether` off, not in the overworld, no portal known. */
   source(): NetherSource | undefined;
   /** The trip running, if any. */
@@ -57,6 +61,8 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
   let current: NetherTripProcess | undefined;
   /** the last trip: when it ended (performance.now ms), through which portal, whether it mended all it went for, its quartz, whether no ore was left. */
   let lastEnd: { at: number; portal: string; mended: boolean; quartz: number; minedOut: boolean } | undefined;
+  /** Track NQ2 rule 4: each overworld portal's past trips (the price of the next), by the portal's waypoint. */
+  const history = new Map<string, PortalHistory>();
   const portalKey = (): string => {
     const w = waypointStoreOf(task)?.get(dimWaypointName(OVERWORLD, 'portal'));
     return w ? `${w.x},${w.y},${w.z}` : '';
@@ -79,18 +85,8 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
     return cells;
   };
 
-  const start = (o: NetherTripOptions): NetherTripProcess => {
+  const make = (o: NetherTripOptions): NetherTripProcess => {
     const kit = survivalKitOf(task);
-    // (set at the start: the survival kit and the fire escape are wired after the mend commands)
-    if (kit && !kit.avoidance.edges) kit.avoidance.edges = edgeCells;
-    const fire = fireProcessOf(task);
-    if (fire && !fire.drinkFirst) fire.drinkFirst = () => running() && carriesFr(); // point 1
-    // point 7: in the Nether no drop the walk cannot climb back (the End's rule stays under it)
-    if (!navWrapped) {
-      navWrapped = true;
-      const prev = skills.nav.costsOverride;
-      skills.nav.costsOverride = () => stayCosts(prev?.(), running());
-    }
     const p: NetherTripProcess = new NetherTripProcess(
       {
         portal,
@@ -135,28 +131,63 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
             return slots.length - r.left;
           };
         })(),
-        fetch: async (name) => {
+        // RC16 fault 2: the very items parked (their wear and enchantments), every one of them
+        fetch: async (items) => {
           const s = supplyOf(task);
-          if (!s || !(homeControlOf(task)?.logistics.inReach().inReach ?? false)) return false;
-          const before = s.loose(name);
-          const r = await s.ensure(name, before + 1, { home: true, boxes: false, cancelled: () => p.done });
-          return r.loose > before;
+          if (!s || items.length === 0 || !(homeControlOf(task)?.logistics.inReach().inReach ?? false)) return 0;
+          const names = [...new Set(items.map((i) => i.name))];
+          let got = 0;
+          for (const name of names) {
+            const ids = items.filter((i) => i.name === name);
+            const before = s.loose(name);
+            const r = await s.ensure(name, before + ids.length, { home: true, boxes: false, cancelled: () => p.done, pick: { accept: (st) => ids.some((id) => sameStack(st, id)) } });
+            got += Math.max(0, Math.min(ids.length, r.loose - before));
+          }
+          return got;
         },
+        // Track NQ2: the stay digs to buried quartz (the miner's tunnel view), closes an opening onto lava with a
+        // throwaway block, and climbs back up by a pillar of them
+        tunnel: minerTunnelWorld({ skills, world }),
+        place: (q) => skills.place(q, { item: [...DEFAULT_THROWAWAY] }),
+        throwaways: () => skills.throwawayCount(),
         home: () => task.home?.get(),
         xp: () => (world.self.level === undefined ? undefined : xpTotal(world.self.level, world.self.xpProgress ?? 0)),
         log: d.log,
       },
       o,
     );
+    return p;
+  };
+
+  const start = (o: NetherTripOptions): NetherTripProcess => {
+    const kit = survivalKitOf(task);
+    // (set at the start: the survival kit and the fire escape are wired after the mend commands)
+    if (kit && !kit.avoidance.edges) kit.avoidance.edges = edgeCells;
+    const fire = fireProcessOf(task);
+    if (fire && !fire.drinkFirst) fire.drinkFirst = () => running() && carriesFr(); // point 1
+    // point 7: in the Nether no drop the walk cannot climb back (the End's rule stays under it); Track NQ2: deeper while
+    // the blocks carried pillar back up (the trip's dropAllowance)
+    if (!navWrapped) {
+      navWrapped = true;
+      const prev = skills.nav.costsOverride;
+      skills.nav.costsOverride = () => stayCosts(prev?.(), running(), current?.dropAllowance() ?? 1);
+    }
+    const p = make(o);
+    const key = portalKey();
     current = p;
     processes.add(p);
     void p.result.then((r: NetherTripReport) => {
       d.log.info(r.line);
-      if (!r.refused) lastEnd = { at: performance.now(), portal: portalKey(), mended: r.why === 'mended', quartz: r.quartz, minedOut: r.why.startsWith('no more quartz') };
+      // (RC16 fault 1: mined out only from a search over loaded ground: the trip's own word)
+      if (!r.refused) lastEnd = { at: performance.now(), portal: key, mended: r.why === 'mended', quartz: r.quartz, minedOut: r.minedOut };
+      // Track NQ2 rule 4: a trip that stayed in the Nether prices the next through this portal
+      if (!r.refused && r.stayMs > 0 && key) history.set(key, addTrip(history.get(key), r));
       if (current === p) current = undefined;
     });
     return p;
   };
+
+  const refusal = (o: NetherTripOptions): string | undefined => make(o).refusal();
 
   const source = (): NetherSource | undefined => {
     if (!d.settings.get('mendNether') || world.self.dimension !== OVERWORLD) return undefined;
@@ -175,8 +206,9 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
       food: pve.food(),
       last: last ? { agoMs: performance.now() - last.at, mended: last.mended, quartz: last.quartz, minedOut: last.minedOut } : undefined,
     });
-    return { portal: at, walk: Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z), ...(refused ? { refused } : {}) };
+    const past = history.get(portalKey());
+    return { portal: at, walk: Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z), ...(refused ? { refused } : {}), ...(past ? { history: past } : {}) };
   };
 
-  return { start, source, current: () => (current && !current.done ? current : undefined) };
+  return { start, refusal, source, current: () => (current && !current.done ? current : undefined) };
 }

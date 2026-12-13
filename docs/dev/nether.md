@@ -14,9 +14,9 @@ Decisions: [0041](../decisions/0041-dimensions-portals-nether-safety.md) (dimens
 | `bot/src/world/index.ts` | `World.dimensions` (the watcher, created before the World's own handlers), `change_dimension` takes the position as feet |
 | `bot/src/world/credits.ts` | `CreditsWatcher` (the End's credits, below) |
 | `bot/src/tasks/process/portal.ts` | `PortalProcess` (one trip), `FireProcess` (the fire / lava escape), `findPortal`, `portalBase`, `portalSides` |
-| `bot/src/tasks/nether-trip.ts` | the quartz trip's rules, pure: `ghastCheck`, `arrivalCheck`, `entryCells`, `goldPlan`, `Trail`, `stayCheck`, `strayElytra`, `lavaEdges`, `stayCosts`, `netherOffer` |
-| `bot/src/tasks/process/nether-trip.ts` | `NetherTripProcess`: the quartz trip as one job |
-| `bot/src/chat/commands-nether-trip.ts` | the trip wired to the bot (`wireNetherTrip`, called from chat/commands-mend.ts): its deps, the source the mend planner prices, the fire escape's potion first, the lava edges and the planner's `maxDrop` 1 while it runs in the Nether |
+| `bot/src/tasks/nether-trip.ts` | the quartz trip's rules, pure: `ghastCheck`, `arrivalCheck`, `entryCells`, `goldPlan`, `Trail`, `stayCheck`, `strayElytra`, `lavaEdges`, `stayCosts`, `netherOffer`; Track NQ2: `netherDigRule` (`fallUnder`), `stepRule`, `lavaOpened`, `dropAllowance`, `groundMissing`, `sameStack`, `portalPrice`, `frontFloors` |
+| `bot/src/tasks/process/nether-trip.ts` | `NetherTripProcess`: the quartz trip as one job (Track NQ2: the dig to a buried ore, the safe dig, the climb back) |
+| `bot/src/chat/commands-nether-trip.ts` | the trip wired to the bot (`wireNetherTrip`, called from chat/commands-mend.ts): its deps (the miner's tunnel view, a throwaway block placed, the very items parked fetched back), the source the mend planner prices (each portal's past trips), the fire escape's potion first, the lava edges and the planner's `maxDrop` while it runs in the Nether, a refusal asked before a trip starts |
 | `bot/src/chat/commands-portal.ts` | `!nether`, `!overworld`, `!portal` and every per-dimension rule of the afk task (one registration line in tasks/registry.ts) |
 | `bot/src/skills/survival/fire.ts` | `fireEscape`, `fireOuts`, `BurnWatch` (the `onfire` flag, hurts while burning) |
 | `bot/src/skills/nav/avoidance.ts` | lava sources and `LavaIndex`; spawners and lava forgotten on a dimension change |
@@ -229,11 +229,23 @@ open point of decision 0041; the job is `NetherTripProcess` (tasks/process/nethe
 first step to the last:
 
 1. **Refused before anything moves**: not in the overworld, no `portal` waypoint in the overworld, nothing to mend
-   (`!mend nether elytra`: that piece), health or food under 14 (`NETHER_BELOW`), no pickaxe, no golden armour piece
-   (`goldPlan`), an elytra worn that is not the piece.
+   (`!mend nether elytra`: that piece; a kind names a piece too, `pickaxe` the netherite pickaxe: skills/survival/
+   mend.ts `pieceIs`), health or food under 14 (`NETHER_BELOW`), no pickaxe, no golden armour piece (`goldPlan`), an
+   elytra worn that is not the piece, one carried with no chest at home in reach. `!mend nether` and the mend job's
+   step ask the trip first (`NetherTripControl.refusal`) and say a refusal alone, with no job started: a refused trip
+   started as a job said it went first and left a failed job behind as an away note (Realm check 16).
 2. **The elytra stays home** (`strayElytra`, point 7): every elytra carried but the piece being mended goes into the
-   chests at home (logistics.ts `park`); with no chest at home in reach the trip is refused. After the trip it is taken
-   back (`supply.ensure` from home).
+   chests at home (logistics.ts `park`); with no chest at home in reach the trip is refused. After the trip the very
+   items parked are taken back (`supply.ensure` from home with a `pick` that accepts only a stack `sameStack` as one
+   parked: its name, damage, enchantments, prior work and given name), as many as were parked. Before, any elytra came
+   back and only one: on the Realm the spare at 58 of 432 came back and the Mending one at 432 stayed in the chest, and
+   of two parked one came back. The uses of the Mending items parked leave the trip's count (`countAway`): the end
+   line's uses are the named piece's own, never below 0 (before, every Mending piece was summed and an elytra parked
+   made `netherite_pickaxe +-432 uses`).
+   One golden armour piece is never junk while the bot has no other (skills/inventory/junk.ts `goldKept`: the one the
+   trip would wear), and `!unload` keeps it carried while none is worn (skills/home/unloader.ts `gearKept`): `!unload`
+   threw the trip's golden helmet away as spare against the netherite helmet worn, and the next trip was refused for
+   no gold.
 3. **Gold on** (`goldPlan`, point 4): a golden piece already worn is enough; else the carried golden piece that costs
    the least armour where it goes (`armourScore`: a golden helmet for a netherite one costs the least) is put on with a
    pin (armour.ts `wearSlot`: the armour pass leaves it), and the piece it replaced goes back on after the trip. A wear
@@ -247,19 +259,29 @@ first step to the last:
    The way back steps off the portal for 20 ticks and in again ("A fresh entry" above); a portal with nowhere to step
    off ends the trip `stuck`, in the portal: `I am in the portal at x y z in the Nether with nothing to stand on in
    front of it: put a block in front of it, then say !overworld`.
-6. **The stay**: the hand stages the piece (tasks/mend-hand.ts `stage`: in the hotbar for the whole stay, held at each
-   break: `digPredict` preselects it, `afterOre` holds it for the orbs). The quartz within `NETHER_RADIUS` (24) of the
-   portal with an open face (skills/mine/seen.ts `isExposed`: a walk reaches it without digging), nearest the body
-   first; an ore with lava beside it or above it, gravel or sand on it, or a fortress or bastion block
+6. **The stay**: first the columns within 24 of the portal are waited for (`groundMissing` over `World.isLoaded`,
+   looked at every 10 ticks for at most 400: `GROUND_WAIT_TICKS`): the portal's own wait covers the columns round the
+   body only, and on the Realm the search ran 1.2 s after the arrival with the columns still coming, found nothing and
+   called the portal mined out on both trips. A search that finds no ore while a column is still missing ends the stay
+   `no quartz found ... (n of m chunks round it never loaded)` and is not `minedOut` (the report's own field; before,
+   the wiring read `minedOut` off the end's words). The hand stages the piece (tasks/mend-hand.ts `stage`: in the hotbar
+   for the whole stay, held at each break: `digPredict` preselects it, `afterOre` holds it for the orbs). The quartz
+   within `NETHER_RADIUS` (24) of the portal, with an open face (skills/mine/seen.ts `isExposed`: a walk reaches it
+   without digging) or buried (Track NQ2, "Digging to quartz" below: priced 4 blocks farther), nearest the body first;
+   an ore with lava beside it or above it, gravel or sand on it, or a fortress or bastion block
    (`STRUCTURE_BLOCKS`) within 12 is skipped. Each ore: a walk to it (`getToBlock`, 400 ticks and at most 48 blocks of
    flat walking: decision 0127 `maxWay`), the dig with the right tool, the hold, the pickup. A dig that fails drops
    that ore; a walk that fails drops it and the ores within 2 of it, its vein on the same cliff (`nether trip: quartz at
    x y z left with 4 ores by it (the walk: unreachable)` in the log): unbounded, each unreachable ore of the first stays
    cost a search of the loaded world, 12 to 26 s, 9 of 16 ores at one site.
 7. **The stay ends** (checked before each ore and every tick, also while survival has the body): a ghast that aims at
-   the bot within 64 or a ghast's fireball within 12 (`ghastCheck`, point 1); the bounds (`stayCheck`, point 6): the
+   the bot within 64 or a ghast's fireball within 12 (`ghastCheck`, point 1; Track NQ2: a blaze that aims at it within
+   48, `BLAZE_NEAR`, or a blaze's small fireball within 12, the same); the bounds (`stayCheck`, point 6): the
    piece mended, health or food under 14, a flight on foot, a fire escape, more than 32 blocks from the portal (24 and
-   8 of slack: a chase, a fall), the time (3 minutes by default, 10 at most). A walk or a dig under way is cancelled.
+   8 of slack: a chase, a fall), the time (3 minutes by default, 10 at most). A walk or a dig under way is cancelled,
+   and a dig to an ore goes no further (Track NQ2, `halted`: no nearer walk, no tunnel dig or step after the end; a
+   ghast aimed at 8 blocks while a walk near an ore was under way, and the bot dug on down two steps into its fire and
+   died there). The look at a dig's opening still runs, and so do the climb's digs on the way back.
 8. **Fire resistance** (point 1): at the first burn with a fire resistance potion carried, the walk or dig under way
    stops and the stay drinks it first; the fire escape drinks first too while the trip is in the Nether
    (`FireProcess.drinkFirst`).
@@ -271,8 +293,13 @@ first step to the last:
    in the End, so no long falls either): with `allowBreak` and `allowPlace` off (the defaults) a walk neither digs a
    stair nor pillars, so a drop of 2 or 3 into a pit had no way back; the first stays of the built trip measured it (a
    crimson forest's canopy, the walk down 10 blocks to the ores, then `unreachable` back to the portal and the trail's
-   hops failing for 3 minutes).
-10. **Back** (point 5): the portal trip to the overworld; when its walk finds no way (`could not reach the portal`), the
+   hops failing for 3 minutes). Track NQ2: `maxDrop` is the trip's `dropAllowance`: up to 3 (no fall damage) while the
+   throwaway blocks carried cover a pillar from the feet back to the portal's level and the drop, 4 to spare
+   (`DROP_SPARE`, the miner's `PILLAR_SPARE`); 1 without them.
+10. **Back** (point 5): with the tunnel view (Track NQ2) the climb to the portal's level first, from feet under it
+    (skills/mine/tunnel.ts `climbTo` with `pillarFirst`: the bounded walk, a pillar of the blocks carried, a staircase
+    dug up, its walks digging nothing and its digs the trip's safe digs: `climbed by a pillar of 4 blocks` in the end
+    line); then the portal trip to the overworld; when its walk finds no way (`could not reach the portal`), the
     body walks back along the trail (`Trail`: a point every 3 blocks where it stood, the newest first) and the portal
     trip runs again once. Then the gold off, the walk home (when the trip started within 160 of home), the elytra back.
 
@@ -282,16 +309,81 @@ it ends, in the Nether the stay ends and it comes back.
 
 **As a source** (tasks/process/mend.ts, tasks/xp-plan.ts): with `mendNether` on, in the overworld and with the
 `portal` waypoint known, the mend job's state carries the trip (`MendSourceState.nether`), and `netherOffer` prices it
-as the other sources are priced: 34.4 points a minute reaching the piece (40 picked up a minute, the stays' median
-less the radius; 0.86 of an ore's points reach the piece held at the break, decision 0110 point 7) after a setup of
-the walk to the portal and back (`walkSeconds`) and two crossings of 12 s, at most 103 points (`XP_NETHER.tripPoints` 120 picked up, the most one trip brought: 117 at the best of 40 portals, nothing at 21). The
+as the other sources are priced: 33.5 points a minute reaching the piece (`XP_NETHER`: 50 picked up a minute, a little
+under the 60 the digging trips measured, empty ones included; 0.67 of them reach the piece, the trips' own share, NQ1
+and NQ2 alike) after a setup of the walk to the portal and back (`walkSeconds`) and two crossings of 12 s, at most 67
+points (`tripPoints` 100 picked up, the measured average of 20 digging trips to new portals: 108). Before Track NQ2:
+34.4 a minute (40 x 0.86, the overworld mine's share), at most 103 (120, the most one walking trip brought). The
 planner (the chore's and a `!mend` typed) takes it only when it is the fastest; a typed `!mend` keeps its own order for
 the rest (the trip is weighed first and taken only when the planner prices it fastest of every source at hand). A trip
 that would be refused is offered with why (`sourceRefusal`: no golden piece, no pickaxe, the bounds, the last trip
-through this portal ended with no quartz left that a walk reaches, one ended less than 10 minutes ago without mending:
-`NETHER_AGAIN_MS`), so it is never chosen (a typed `!mend nether` still goes); a trip's own mend before a flight (decision 0110,
-Track XP2) never offers it. The chore hands the body to the trip (it runs as its own job); a typed `!mend` waits for it
+through this portal ended with no quartz left within 24 over loaded ground (Track NQ2: dug to as well), one ended less
+than 10 minutes ago without mending: `NETHER_AGAIN_MS`), so it is never chosen (a typed `!mend nether` still goes); a
+trip's own mend before a flight (decision 0110, Track XP2) never offers it. The chore hands the body to the trip (it
+runs as its own job); a typed `!mend` waits for it
 and goes on with its other sources.
+
+**Priced by its portal's trips** (Track NQ2, `portalPrice`): each trip that reached the Nether adds its stay, the points
+it picked up (every Mending piece's uses gained, halved, and the bar's) and those that reached the piece to its
+overworld portal's history (`addTrip`, kept by the wiring for the bot's run, by the `portal` waypoint). The next offer
+through that portal blends the default as one trip with them: points a minute picked up `(tripPoints + picked) /
+(tripPoints / pickedPpm + stay minutes)`, the share to the piece `(tripPoints x share + piece) / (tripPoints + picked)`,
+the points a trip `(tripPoints + picked) / (1 + trips)`; the cap and the rate follow. Two trips that brought nothing put
+a third of the default on the next; a new portal keeps the default.
+
+### Digging to quartz (Track NQ2)
+
+NQ1's trip mined only the ores a walk reaches with no dig and no drop over 1: 21 of its 40 trips to new portals brought
+nothing, 15 of them because no ore with an open face was in reach. With the tunnel planner's view in its deps (the
+miner's, skills/mine/wire.ts `minerTunnelWorld`: the navigator's grid and break rules) the stay digs to buried quartz:
+
+- **The ore**: buried ores are candidates as well as those with an open face (an ore no bounded walk reaches is dug to
+  as well), under the same rules (no lava two above, no structure near) and `netherDigRule` on the ore itself.
+- **The way**: the miner's direct tunnel (skills/mine/tunnel.ts `planTunnel`, `stairs`: a 1-wide staircase, a block of
+  height a step at most, ending in reach of the ore and in sight of it, or at another quartz as the next block, mined
+  first) from where the body stands, at most `TUNNEL_MAX` 32 blocks dug (the miner's `mineTunnelLen`); a longer one,
+  or none, is planned again from a walk to within 3 of the ore, else within 6 (`NEAR_ORE`: an ore in a cavern's wall
+  over the floor has no stand within 3; the first build's live trips left 77 ores so in 6 of 10 trips, each with the
+  ores within 2 of it); no walk near it at all leaves the ores within 2 of it too. Every cell is planned under the
+  trip's dig rules on top of the navigator's. The plan starts in the cell over the block stood on (on soul sand, top
+  0.875, or a slab, the cell over it: a soul sand valley's portal had the body's feet in the soul sand's own cell). A
+  plan that ends at another quartz the dig rules refuse is no way in (the final stays: that quartz was left instead of
+  the ore each time and the ore picked again, 501 times in 48 s until the stay's 512 rounds ran out); and an ore picked
+  `ORE_TRIES` 3 times without being mined or left is left, whatever kept it.
+- **Each dig** (`safeDig`: a tunnel's block, a block in the eye's line to the ore, the ore): `netherDigRule` on the live
+  world right before it: the block and all six of its faces loaded, no liquid in it or on any face (above, below, the
+  four sides), nothing above it that could fall into the gap (gravel, sand, red sand, concrete powder, an anvil; soul
+  sand too, by the owner's rule, though it does not fall in the game); no open fall under it where a body could be
+  (`fallUnder`: the cell over it open, so it is the floor of a cell one stands in, the bot's own or the one beside it,
+  or a cell beside it open on a solid floor; then more than `FALL_OPEN` 2 open cells under it, one not loaded, or a
+  liquid or fire at the bottom refuse it; a block in a ceiling or a cliff face with nothing to stand by it is dug as
+  before: the final build's iron series dug a quartz in the floor beside the stand over an open fall of 44 onto lava,
+  and the bot went down the hole and died); then the navigator's break rules (protected, built). After the dig, 2
+  ticks later, the opening is looked at again (`lavaOpened`).
+- **Each step in** (`stepRule`, before the walk into a dug cell, a walk that digs nothing): the feet and head cells open
+  (no box) and dry, nothing burning, the floor a loaded solid block that is no hazard (magma): no open fall below a dug
+  cell.
+- **Lava opened**: a liquid in the opening or beside it after a dig: a throwaway block goes into the opening at once
+  (`place`: the bot's throwaway kinds, cobblestone and netherrack), the body walks back to the trail's newest point 2 or
+  more from it, and the ore and those within 4 of it are left. Not closed (no block): the stay ends `a dig opened onto
+  lava at x y z and it could not be closed`. Counted in the report (`lava.opened`, `lava.closed`).
+- **The way back**: the climb before the portal's walk (item 10 above) and the deeper drops while the blocks cover a
+  pillar (item 9). The trail stays the fallback; walked back it cuts its loops (`Trail.back`: from a point the way goes
+  on before the oldest point on the same level within `TRAIL_STEP` 3; a stay that walked out and back between ores had
+  its trail walk one stretch 3 times). The place skill puts a block into crimson and warped roots and nether sprouts
+  as into grass (place.ts `REPLACEABLE`; the navigator's own list had them, so it planned blocks the place skill
+  refused): under a portal's platform over a warped forest floor the pillar's place was refused `occupied` on each
+  try (the refused cell is not logged; the floor where the climb began had 17 warped roots and nether sprouts, probed
+  on the server afterwards), then no staircase (the platform's obsidian is kept) and the trail ran out of time.
+- **A block in front of the portal**: an arrival portal with no cell to step in from (entryCells: none) gets a
+  throwaway block in the floor cell under an open front cell (`frontFloors`: the cell in front of or behind a column
+  and the one over it air, the floor cell air, held by the frame's bottom beside it; nearest first, at most 4 tried),
+  and the arrival is checked again; the block is a kept cell, never dug. Before, such a portal sent the bot back at once
+  and held it there (`stuck`): the measured series met one whose front fell 2 to a basalt floor. The report's `front`.
+
+The report says the blocks dug, the ores dug to, the openings and the climb; the end line `28 quartz (9 dug to)`. When
+no ore is left the log counts the quartz within 24 by what left each (`nether trip: no ore left: 41 quartz ores within
+24: 30 failed or left, 6 lava by it, 5 lava beside it`), the one-line answer to why a portal was called mined out.
 
 ### The trip's stays measured
 
@@ -312,6 +404,14 @@ first ten (their reachable quartz already mined).
 | a fresh entry, a low front, magma sneaking; the same portals | live | 10 | 0 | 8 (burning 7.8: the step off onto magma into a fireball's fire) | 13 | 171 (17.1) | 45 | 14.5, 35.6 | 10 of 10 | 0 |
 | no step off into fire, the gear back; new portals | iron | 10 | 0 | 9.2 (two hoglins) | 12.8 | 399 (39.9) | 106 | 38.3, 59.1 | 10 of 10 | 0 |
 | the same; new portals | live | 10 | 0 | 1.8 (a fireball) | 18.2 | 135 (13.5) | 28 | 8.1, 28.2 | 10 of 10 | 0 |
+| NQ2: digging to buried ores, new portals | iron | 10 | 0 | 9 (blazes: burning 4, fireballs 5) | 12 | 912 (91.2) | 272 | 105.1, 133.3 | 9 of 10 (1 portal with no cell in front) | 0 |
+| NQ2: the same | live | 10 | 0 | 21.3 (blazes: burning 16.8, fireballs 4.2) | 7.1 | 1258 (125.8) | 338 | 111.9, 142.9 | 10 of 10 | 0 |
+| NQ2: tunnels of 32, a walk within 6, a block in front | iron | 10 | **1** (lava: a floor ore dug over an open fall of 44) | 21.1 | 1.8 | 1368 (136.8) | 376 | 144.5, 182.5 | 9 of 10 | 1 |
+| NQ2: + the open fall rule | iron | 10 | 0 | 21 (blazes: burning 16) | 3 | 1276 (127.6) | 351 | 133.5, 166.1 | 10 of 10 | 0 |
+| NQ2: + blazes end the stay | live | 10 | **1** (fire: a tunnel dug on after a ghast ended the stay) | 26.9 | 0.1 | 1019 (101.9) | 298 | 101.1, 131.5 | 9 of 10 | 0 |
+| NQ2: + the stay's end stops the digs, a refused end | iron | 10 | 0 | 13 (a blaze: burning 8, fireball 5) | 10 | 1424 (142.4) | 387 | 144.5, 207.0 | 9 of 10 (the pillar refused `occupied` under its platform) | 0 |
+| NQ2: + roots placed into, the trail's loops cut | live | 10 | 0 | 1.8 (a ghast's fireball) | 18.2 | 1650 (165.0) | 462 | 153.0, 188.6 | 10 of 10 | 0 |
+| NQ2: the same; the site not back, again | iron | 1 | 0 | 3.1 (a ghast's fireball) | 16.9 | 0 | 0 | 23, 37.2 | 1 of 1 (a ghast ended the stay on the platform) | 0 |
 
 50 trips, no death; the bot came back through the portal 48 times and was held in its arrival portal twice before the
 fresh-entry rule. The yield is the trip's price: of 40 trips to new portals 21 brought nothing: 15 found no ore that a
@@ -320,6 +420,19 @@ walks to them `unreachable` within the 48-block bound), 2 went back at once amon
 (before the fresh-entry rule), 2 ended at once for a natural ghast aiming from 24 and 27 blocks. The best brought 117
 points (22 quartz in 52 s), 22 a trip on average; while ores lasted it picked up 59 to 106 points a minute, and a
 median of 0.8 of them reached the piece (0.17 at a site of fights: the sword is held). Unit: test/unit/nq1.test.ts.
+
+Track NQ2's rows (digging to buried ores; the same mobs and bound, each a new portal): 70 trips, 2 deaths, each before
+the rule it made (the open fall under a floor ore; the stay's end stopping the digs). The two rows before the last, the
+final source: 20 trips, no death, 154 points a trip (iron 142, live 165; NQ1: 22), 1 with nothing, picked up 59 and 65 a
+minute of the stay, 0.59 and 0.67 of them to the piece; damage by cause in all 20: fireballs and arrows 12, mobs' hits
+11.8, burning 8. The way back: 19 of 20 through the portal, 9 after a climb (pillars of 1 to 4 blocks, stairs of 3 and
+55 blocks dug); the one not back is the pillar refused under its platform above (its site again on the final source:
+back through the portal, but the stay never left the platform, its reachable ores mined the first time, and a ghast
+ended it at 23 s, so the climb was not met again). The trip with nothing stood on a platform in the air over a soul sand
+valley (340 ores within 24, no way down it could climb back), and a second soul sand valley left most of its ores under
+soul sand (19 quartz). No dig opened onto lava in the 70 trips: the face check refused each block with lava beside it
+first (the close is proved by the unit cases). Two blaze sites before the blaze rule (21.3 and 21 damage, lowest health
+7.1 and 3) made it; with it the blaze sites took 0 to 13. Unit: test/unit/nq2.test.ts.
 
 ## The End dimension
 
@@ -356,7 +469,12 @@ nether | the_end (or 0 | 1 | 2). The core commands keep working in the overworld
   `test/unit/nq1.test.ts` (the quartz trip: each rule, the portal walk's cells, a fresh entry on a fake portal that
   takes one only after 10 ticks off it, magma stepped off onto sneaking, `stuck`, the fire escape's potion first, the
   lava edges in the planner, the trip as one job on a fake world with a portal in both dimensions, the gear back, the
-  source in the mend planner with its cap, the registry's dimension rule and `!mend nether`).
+  source in the mend planner with its cap, the registry's dimension rule and `!mend nether`),
+  `test/unit/nq2.test.ts` (Track NQ2: each dig rule, the step in, the lava opened and closed or not, the drop allowance
+  and the climb by a pillar, the portal's price from its trips, a buried ore dug to on a fake Nether of netherrack with
+  the portal's frame and floor kept, and the five faults of Realm check 16: a world round the portal that loads late,
+  the very elytra parked fetched back, the golden piece kept, `!mend nether pickaxe`, the uses of the piece alone);
+  the fake worlds of both are in `test/unit/nether-fakes.ts`.
 - e2e on bds-nether (`BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e nether- --silent=false`, about 1.5 min):
   `nether-portal` (`!nether`, world model, cache, waypoints, `!top`, night, `!overworld`), `nether-lava` (lava lake,
   magma, fire), `nether-end` (the void edge, a 2-block ledge); `nether-quartz` (`NETHER_PROBE=quartz`) and

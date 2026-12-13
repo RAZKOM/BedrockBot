@@ -37,7 +37,9 @@ describe('junk rule: mob gear', () => {
 
   it('a plain piece no better than what the bot wears or carries is junk; damaged or not', () => {
     const items = [j(0, 'netherite_sword'), j(1, 'iron_sword', 1, { damage: 120 }), j(2, 'iron_chestplate', 1, { damage: 5 }), j(3, 'leather_boots'), j(4, 'golden_helmet'), j(5, 'chainmail_leggings')];
-    expect([...mobGearJunk(items, { worn: netherite })].sort()).toEqual([1, 2, 3, 4, 5]);
+    // (RC16 fault 3: the one golden piece stays, the Nether trip's gold; a second is junk)
+    expect([...mobGearJunk(items, { worn: netherite })].sort()).toEqual([1, 2, 3, 5]);
+    expect([...mobGearJunk([...items, j(6, 'golden_boots')], { worn: netherite })].sort()).toEqual([1, 2, 3, 5, 6]);
     // the sword: no better sword carried, the best plain one stays (the least worn), the others go
     const swords = [j(0, 'iron_sword', 1, { damage: 200 }), j(1, 'iron_sword', 1, { damage: 10 }), j(2, 'stone_sword'), j(3, 'golden_sword')];
     expect([...mobGearJunk(swords)].sort()).toEqual([0, 2, 3]);

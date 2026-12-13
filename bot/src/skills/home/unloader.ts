@@ -77,7 +77,7 @@ import { ENCH_MENDING, maxDurability } from '../survival/tools.ts';
 import { foodInfo } from '../survival/eat.ts';
 import { SEEDS } from '../farm/crops.ts';
 import { armourSlotOf } from '../survival/armour.ts';
-import { gearClass, gearRank, junkOf, type JunkPick } from '../inventory/junk.ts';
+import { gearClass, gearRank, goldKept, junkOf, type JunkPick } from '../inventory/junk.ts';
 
 import { plural } from '../../chat/style.ts';
 /** One inventory slot as the planner sees it. */
@@ -336,6 +336,7 @@ export function isGear(name: string): boolean {
  * worse pieces and `UNUSED_GEAR` are unloaded (2026-10-31 Realm: leather and gold armour, bows and an iron
  * sword stayed with a bot in full netherite). Decision 0166: a piece that is never spare stays too: one with Mending (it
  * is mended while carried) and the `keep` slots (a tool kept for mending, what a running build carries for itself).
+ * RC16: one golden armour piece while none is worn (junk.ts `goldKept`: the Nether trip's gold, carried).
  */
 export function gearKept(slots: readonly { slot: number; name: string; count: number; damage?: number | undefined; enchants?: readonly { id: number; lvl?: number }[] | undefined }[], worn: readonly string[] = [], keep?: ReadonlySet<number>): Set<number> {
   const best = new Map<string, number>();
@@ -357,6 +358,9 @@ export function gearKept(slots: readonly { slot: number; name: string; count: nu
   const lvl = (s: (typeof slots)[number], id: number): number => s.enchants?.find((e) => e.id === id)?.lvl ?? (s.enchants?.some((e) => e.id === id) ? 1 : 0);
   const rod = [...rods].sort((a, b) => lvl(b, ENCH_LURE) - lvl(a, ENCH_LURE) || lvl(b, ENCH_MENDING) - lvl(a, ENCH_MENDING) || (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot)[0];
   if (rod) out.add(rod.slot);
+  // RC16 fault 3: one golden armour piece carried stays while none is worn (the Nether trip wears it: junk.ts goldKept)
+  const gold = goldKept(slots.filter((s) => s.slot >= 0 && s.slot < 36), worn.map((name) => ({ name })));
+  if (gold !== undefined) out.add(gold);
   return out;
 }
 

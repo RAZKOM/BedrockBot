@@ -85,13 +85,22 @@ export const usesToMend = (p: Pick<MendPiece, 'left' | 'max'>): number => Math.m
  * The pieces worn or held are not moved: the server shares each orb among every damaged Mending piece worn or held.
  */
 export function turnPiece(pieces: readonly MendPiece[], want?: string): MendPiece | undefined {
-  const can = pieces.filter((p) => mendable(p) && (want ? p.name === want && p.where !== 'worn' && p.where !== 'offhand' : p.where === 'carried'));
+  const can = pieces.filter((p) => mendable(p) && (want ? pieceIs(p.name, want) && p.where !== 'worn' && p.where !== 'offhand' : p.where === 'carried'));
   const best = can.sort(needier)[0];
   // Track RF9 (W12): a damaged Mending piece already in the hand that needs the points as much keeps them; the hold
   // would take the hand off it (a night's orbs went to an axe 2 uses short while the pickaxe at half its uses was in hand)
   const held = want ? undefined : pieces.find((p) => p.where === 'held' && mendable(p));
   if (best && held && needier(held, best) <= 0) return undefined;
   return best;
+}
+
+/**
+ * RC16 fault 4: a piece named by `!mend <piece>`: its full name (`netherite_pickaxe`) or its kind as the status line
+ * says it (`pickaxe`, `boots`, `sword`: the name's last word). Before, only the full name matched and `!mend nether
+ * pickaxe` said no pickaxe with Mending was carried while one was.
+ */
+export function pieceIs(name: string, want: string): boolean {
+  return name === want || name.endsWith(`_${want}`);
 }
 
 /** The turn's order: a piece set aside first, then the smallest share of its uses left, an elytra before others. */
@@ -101,7 +110,7 @@ function needier(a: MendPiece, b: MendPiece): number {
 
 /** The damaged Mending pieces, the worst share first (`!mend` works through them in this order). */
 export function mendQueue(pieces: readonly MendPiece[], want?: string): MendPiece[] {
-  return pieces.filter((p) => mendable(p) && (!want || p.name === want)).sort((a, b) => Number(b.aside) - Number(a.aside) || a.left / a.max - b.left / b.max || a.slot - b.slot);
+  return pieces.filter((p) => mendable(p) && (!want || pieceIs(p.name, want))).sort((a, b) => Number(b.aside) - Number(a.aside) || a.left / a.max - b.left / b.max || a.slot - b.slot);
 }
 
 const wearOf = (p: MendPiece): string => (p.left >= p.max ? 'full' : `${p.left}/${p.max}`);

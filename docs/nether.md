@@ -62,22 +62,43 @@ The rules of a trip:
   (a golden helmet is best) and takes it off again after. Without one the trip is refused: piglins attack a player who
   wears no gold.
 - **The elytra stays at home** unless it is the piece being mended: a death in the Nether loses what the bot carries.
-  It is put into a chest at home first and taken back after; with no chest at home in reach the trip is refused. The
-  bot walks to the portal and never flies on a trip.
+  It is put into a chest at home first and the very same elytra (its wear and enchantments) is taken back after, every
+  one it left; with no chest at home in reach the trip is refused. The bot walks to the portal and never flies on a
+  trip.
+- **One golden piece is never thrown away**: while the bot has no other golden armour piece (worn, in its boxes or at
+  home), `!unload` and the junk rule keep the one it carries for the next trip.
 - **It goes back at once** when it arrives burning, among fires, or at a portal with no place to stand in front of it.
-- **The stay ends** when a ghast aims at the bot or a ghast's fireball comes near, at health or food under 14, at the
-  first flight on foot or fire escape, when the bot is more than 32 blocks from the portal, when the piece is mended,
-  or at the time bound. Then it goes back through the portal.
-- **Only the quartz within 24 blocks of the portal** that it can walk to is mined, nearest first, and none with lava
-  beside it or near the blocks of a fortress or a bastion.
-- **No drop it cannot climb back**: in the Nether on a trip it steps down at most one block at a time, so it can always
-  walk back up to the portal.
+  Where the ground in front of the portal is too low to step in from, it first puts one of its cobblestone or
+  netherrack blocks there and stays.
+- **The stay ends** when a ghast or a blaze aims at the bot or one of their fireballs comes near, at health or food
+  under 14, at the first flight on foot or fire escape, when the bot is more than 32 blocks from the portal, when the
+  piece is mended, or at the time bound. Then it goes back through the portal.
+- **It waits for the ground round the portal** to arrive from the server before it looks for quartz (up to 20 s); a
+  portal whose ground never arrived is not taken for one with no quartz left.
+- **Only the quartz within 24 blocks of the portal** is mined, nearest first, and none with lava beside it or near the
+  blocks of a fortress or a bastion. Quartz it can walk to is walked to; buried quartz is dug to, as the miner does in
+  the overworld: a staircase a block wide straight at it, at most 32 blocks dug for one ore (from where it stands, else
+  after a walk near it).
+- **The digging is careful**: before each block it looks at every side of it on the live world, and never digs a block
+  with lava or any liquid beside it or above it, or with gravel, sand or soul sand on top of it. It never digs a block
+  in the ground it walks on (or beside its way) when the hole would drop more than 2 blocks or onto lava or fire, and
+  never steps into a dug cell with no floor under it. A dig that opens onto lava anyway is closed at once with a block
+  and the bot steps back; the ores by it are left. Carry cobblestone or netherrack for that (it picks up the
+  netherrack it digs).
+- **No drop it cannot climb back**: in the Nether on a trip it steps down one block at a time, or up to 3 while it
+  carries the blocks to pillar back up to the portal's level. On the way back it first climbs to the portal's level
+  (a walk, a pillar of its blocks, or a staircase dug up), then walks to the portal.
 - **Fire resistance**: a fire resistance potion it carries is drunk at the first burn.
 - **No edge over lava**: on the way it keeps a block away from an edge that drops into a lava sea.
 - **The way back**: when the walk to the portal finds no way, it goes back along the cells it stood on and tries again.
 
 What you see: `mend: to the Nether for quartz, a stay of up to 3 min`, then at the end `mend nether: elytra +184 uses,
-28 quartz, back through the portal in 4 min; ended: the 3-minute bound`.
+28 quartz (9 dug to), back climbed by a pillar of 4 blocks, then through the portal in 4 min; ended: the 3-minute
+bound`. The uses are the named piece's own. A trip that would be refused says only why, and nothing starts.
+`<piece>` may be the full name (`netherite_pickaxe`) or its kind (`pickaxe`, `boots`).
+
+`!mend` and the mending by itself weigh the trip by what the past trips through the same portal brought: a portal
+whose trips found little is chosen less, one that paid well more.
 
 ## The End
 
@@ -113,8 +134,11 @@ overworld spawn; this shows as a death with an unknown cause. For a short time i
 | `mend nether: the elytra would come along (...)` | the bot leaves a spare elytra in a chest at home first: start the trip from home (`!home go`), with a home chest that has room |
 | `mend nether: the elytra I wear would come along (...)` | put a chestplate on the bot, or name the elytra: `!mend nether elytra` |
 | `mend nether: health 12 under 14: let me heal first` | wait until the bot has healed and eaten |
+| `mend nether: no pickaxe with Mending carried or worn` | the piece named has no Mending, or is not carried: `!mend status` lists the Mending pieces |
+| `mend nether: ...; ended: no quartz found within 24 blocks of the portal (3 of 12 chunks round it never loaded)` | the server did not send the ground round the portal in 20 s: try again later |
+| `mend nether: ...; ended: a dig opened onto lava at x y z and it could not be closed` | the bot had no block to close it with: give it cobblestone or netherrack before the next trip |
 | `mend nether: ...; I am in the Nether at ... (!overworld takes me back)` | the trip ended in the Nether (`!stop`, or no way back): `!overworld` |
-| `mend nether: ...; I am in the portal at ... in the Nether with nothing to stand on in front of it: put a block in front of it, then say !overworld` | the bot has to step out of a portal and in again to travel, and nothing in front of this one holds it: put a block on the floor in front of the portal, then `!overworld` |
+| `mend nether: ...; I am in the portal at ... in the Nether with nothing to stand on in front of it: put a block in front of it, then say !overworld` | the bot has to step out of a portal and in again to travel, and nothing in front of this one holds it (it had no block of its own to put there, or none would hold): put a block on the floor in front of the portal, then `!overworld` |
 
 ## What it does not do
 
@@ -122,8 +146,11 @@ overworld spawn; this shows as a death with an unknown cause. For a short time i
 - A trip made another way (you push the bot through a portal) records no waypoints.
 - It never walks on magma, even where sneaking would be safe.
 - It does not explore fortresses and bastions (the quartz trip only keeps away from their blocks), does not barter
-  with piglins, and does not dodge or hit back ghast fireballs: a ghast ends the quartz trip's stay instead.
+  with piglins, and does not dodge or hit back ghast or blaze fireballs: a ghast or a blaze aiming at it ends the quartz
+  trip's stay instead.
 - It does not light or build the portal the quartz trip uses.
+- At a portal that opened on a platform in the air, the quartz trip finds no way down it could climb back and brings
+  nothing; in a soul sand valley most quartz lies under soul sand and is left.
 
 How it works: [dev/nether.md](dev/nether.md). Decision 0041 (dimensions, portals, Nether safety); the fire escape is
 decision 0126.

@@ -213,3 +213,75 @@ dug 104 to 303 in a stay. The trip is safe and slow: a source that wins only whe
 
 The owner's choices: turning `mendNether` on, and whether the bot may put on a golden piece by itself (it does so only
 on this trip, and takes it off after).
+
+## Addendum (2026-12-13): digging to quartz, and Realm check 16 (Track NQ2)
+
+NQ1's trip was safe and paid little: 22 points a trip at new portals, 21 of 40 trips with nothing, 15 of them because
+no ore was in reach without a dig or a drop over 1. The owner (2026-12-13): in the Nether the bot may dig as deep as it
+wants, careful of drops, mobs and lava. The Realm's first trips (Realm check 16) showed five faults. Decided
+(tasks/nether-trip.ts, tasks/process/nether-trip.ts; docs/dev/nether.md "Digging to quartz"):
+
+1. **Dig to quartz.** A buried ore within 24 of the portal is dug to as the miner digs to one in the overworld: its
+   direct tunnel, a staircase a block wide, 32 blocks at most for one ore (the miner's own bound), else from a walk
+   within 3 of it, then within 6, first. Every block is looked at on the live world right before its dig: not loaded, a
+   liquid in it or on any of its six faces, or a block above it that could fall (gravel, sand, red sand, concrete
+   powder, an anvil, and soul sand, which does not fall but is the owner's word) refuses it (`netherDigRule`), and so
+   does an open fall the dig would leave where a body could be: a block that is the floor of an open cell, or beside an
+   open cell on a floor, with more than 2 open cells under it or lava or fire at their bottom (`fallUnder`; a ceiling or
+   a cliff face with nothing to stand by is dug). Before each step into a dug cell the cell and its head must be open
+   and dry and its floor solid (`stepRule`). The portal's obsidian and the floor in front of it are never dug. A tunnel
+   that ends at another quartz the rules refuse is no way in, and an ore picked 3 times and never mined is left.
+2. **The way back.** The stay's walks take a drop of up to 3 (no fall damage) while the throwaway blocks carried cover a
+   pillar back to the portal's level and 4 to spare (`dropAllowance`), else 1 as before. The way back first climbs to
+   the portal's level (the miner's `climbTo`: a walk, a pillar of the blocks, a staircase dug under the same rules),
+   then the portal's walk, then the trail. An arrival portal with no cell to step in from gets a throwaway block in
+   the floor in front of it (`frontFloors`) before the arrival is judged; before, the bot went back at once and was held
+   in the portal until a player put the block there. A block goes into Nether roots and sprouts as into grass: the
+   navigator plans blocks into them and the place skill refused them (under a portal's platform over a warped forest
+   floor with roots and sprouts the pillar's place was refused `occupied` on each try, and the bot stood there until
+   the trip's time ran out; the refused cell was not logged). The trail walked back cuts its loops: from a
+   point it goes on before the oldest point on the same level within 3 (the trail walked one stretch out and back 3
+   times).
+3. **Lava opened.** A dig after which a liquid is in the opening or beside it gets a block in the opening at once, the
+   body steps back along its trail, and the ore and those within 4 of it are left; with no block to close it the stay
+   ends (`lavaOpened`). NQ1's edge rule over lava seas stays.
+4. **A price from real trips.** Each overworld portal keeps its trips (the stays, the points picked up, the points to
+   the piece) for the bot's run, and the offer through it blends the default as one trip with them (`portalPrice`): two
+   empty trips put a third of the default on the next. A new portal keeps the default, set from the measured trips:
+   100 points picked up a trip (the digging trips: 108; the walking ones of NQ1: 22), 50 a minute (measured 60), 0.67 of
+   them to the piece (NQ1 0.65, NQ2 0.67; before 0.86, the overworld mine's); 33.5 a minute to the piece, at most 67 a
+   trip (before 34.4 and 103).
+5. **Realm check 16.** (a) The ground within 24 of the portal is waited for (at most 20 s) before the first search; a
+   search over columns not loaded never calls a portal mined out (both Realm trips ended 1.2 s after the arrival with
+   `no more quartz` and the portal was dropped as mined out). (b) The very items parked at home (name, wear,
+   enchantments, prior work, given name) are fetched back, every one (the Realm: the spare at 58 of 432 came back, the
+   Mending one at 432 stayed; of two parked one came back). (c) One golden armour piece is never junk while the bot has
+   no other (`!unload` threw the trip's helmet away, and the next trip was refused). (d) `!mend nether pickaxe` names
+   the netherite pickaxe (a piece's kind matches its name), and a refusal is said alone before any job starts (it said
+   it went, then refused, and left a failed job as an away note). (e) The end line counts the piece's own uses, never
+   below 0 (`netherite_pickaxe +-432 uses` after an elytra was parked).
+6. **Blazes end the stay as ghasts do.** A blaze that aims at the bot within 48, or a blaze's small fireball within 12
+   (`ghastCheck`): the stays with blazes aiming mined on under their volleys until health fell under 14, and the way
+   back went under fire (21 damage at two sites, lowest health 3 and 7.1). NQ1 had left blazes out on Track N2's
+   measurement (two summoned, no damage).
+7. **The stay's end stops the digging.** A dig to an ore under way goes no further once the stay ends: no nearer walk,
+   no tunnel dig or step (a ghast aimed while a walk near an ore was under way; the walk was cancelled, the next radius
+   walked, and the tunnel dug down into the ghast's fire, where the bot died).
+
+Measured on the Nether test server (test/e2e/nether-stay.test.ts, the trip at new portals with the Nether's mobs
+summoned; docs/dev/nether.md "The trip's stays measured"): before, NQ1's 40 trips brought 22 points a trip and 21 of
+them nothing; the final source, 20 trips with the iron and the live kits, brought 154 a trip (iron 142, live 165), 1
+with nothing, no death, damage at most 13 in a stay, 19 of 20 back through the portal (9 after a climb: pillars of 1 to
+4 blocks, stairs of 3 and 55 blocks dug). The one not back stood under its portal's platform with its pillar refused
+`occupied` (point 2); its site again on the final source came back, but did not leave the platform. The two deaths on
+the way, of 70 trips, each made a rule (points 1 and 7). No dig opened onto lava in the 70 trips (the face check refuses
+the block first); the close is proved by the unit cases (test/unit/nq2.test.ts).
+
+Still missing: a portal on a platform in the air (the game's own, opened over a void) has no way down that the bot
+could climb back, so its ores are left (340 within 24 at one site); in a soul sand valley most ores are under soul sand
+and left; a natural blaze within 48 that aims ends a stay near a fortress at once; a ghast that sees the bot but has no
+target is no reason to end it; the trail's points can be dug away by ores mined under them (the hop is then skipped);
+`!overworld` outside a trip puts no block in front of a portal; the place skill's refusal is not logged with the block
+it found.
+
+`mendNether` stays off by default.
