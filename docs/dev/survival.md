@@ -281,9 +281,12 @@ it).
   night.
 - **What it says.** The night process counts the nights that ended without sleep (`nightsAwake`, reset by a sleep)
   and, from the second on, logs once at the start of each night's sleep window why there was no sleep (`night: 2
-  nights without sleep (phantoms come after 3): no bed within 8 of the shelter or home; the bed at the bed waypoint x y z
-  is gone (put a bed back there, or give me one: !bed sets it down)`). Track RF7: the line reads the `bed` waypoint
-  (`noBedWhy`): none set, not loaded from here, or set and loaded with no bed there.
+  nights without sleep that I saw (phantoms come once the server counts 3, and it counts nights before my start too): no
+  bed within 8 of the shelter or home; the bed at the bed waypoint x y z is gone (put a bed back there, or give me one:
+  !bed sets it down)`). Track RF7: the line reads the `bed` waypoint (`noBedWhy`): none set, not loaded from here, or set
+  and loaded with no bed there. Track RF20: the count is the bot's own; the server keeps its own (the nights before the
+  bot's start count too, a death resets it) and tells the client neither, so the line never says when phantoms come by
+  the bot's count (a Realm night with phantoms was logged `2 nights without sleep (phantoms come after 3)`).
   `!sleep status` ends with the count. A world whose `doInsomnia` game rule is false spawns no phantoms: the night
   process asks the rule as the server said it (world/game-rules.ts, `NightBed.insomnia`) and logs no warning there,
   and `!sleep status` ends `(this world has no phantoms)`; with the rule true or not said yet, the warning as above.
@@ -648,8 +651,9 @@ point a minute, as `chooseOffer` prices an idle need; a smelt of cobblestone at 
 player named the piece (`!mend pickaxe`); then the choice line says `not worth the time (0.6 points a minute), the last
 source left for the piece named`. Unnamed, the job ends with what it passed over: `stopped: no source of experience:
 ...; passed over as not worth the time: smelting 64 cobblestone from the chests at home (0.6 points a minute) (!mend
-<piece> takes it when nothing else is left)`. On a Realm a typed `!mend` smelted 58 cobblestone for 0.6 points a minute
-while its own offers said so. The chore and the trips choose by the planner, unchanged.
+<piece> takes it when nothing else is left)`; the needs then name only what pays (Track RF20: `needs something worth
+smelting (raw iron, gold or copper or raw food: ...)`, not `cobblestone` beside the cobblestone passed over). On a Realm
+a typed `!mend` smelted 58 cobblestone for 0.6 points a minute while its own offers said so. The chore and the trips choose by the planner, unchanged.
 
 A typed job started while a trip to the Nether runs (the chore's, or `!mend nether`'s) adopts it (Track RF19,
 `MendJobDeps.netherRunning`, the step's `adopt`): its first step is that trip, waited for and counted with the trip's own
@@ -828,8 +832,10 @@ smelt runs inside the chore's own process (`SmeltControl.inline`): a user proces
 that started it. A typed command pre-empts the chore and ends its pass; `!mend` ends it too. `!mend stop` ends the
 pass under way and holds the chore off for 10 minutes (Track RF19, `MEND_STOP_HOLD_MS`, `MendChore.holdOff`), or until
 the next typed `!mend` or `!mend nether` (`unhold`); the reply says so in its one line (`mend: stopping; autoMend waits
-10 min (!mend starts it again)`) and `!mend status` shows `(held by !mend stop for 7 more minutes)`. On a Realm the chore
-started a trip to the Nether again 8 s after a `!mend stop`.
+10 min (!mend starts it again)`) and `!mend status` shows `(held by !mend stop for 7 more minutes)` for the hold's whole
+time, read from the hold itself (Track RF20, `MendChore.holdWhy`: the status said the last check's reason, `the night's
+fights at home ... pay the most now`, three times in 2 minutes while the chore backed off after its pass); a typed
+`!mend` lifts it from the status too. On a Realm the chore started a trip to the Nether again 8 s after a `!mend stop`.
 
 **Which hostiles keep it off** (Track RF12, tasks/mend-threat.ts `choreThreat`). The hold rule's tests over the chore's
 minutes: a hostile within 16 counts when it hit the bot in the last 10 s, is in strike reach, is a lit creeper within 8,

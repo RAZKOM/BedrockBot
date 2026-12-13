@@ -963,8 +963,9 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
         chore.holdOff(MEND_STOP_HOLD_MS);
         const held = d.settings.get('autoMend') ? `; autoMend waits ${Math.round(MEND_STOP_HOLD_MS / 60_000)} min (!mend starts it again)` : '';
         if (trip && !job) {
-          trip.wrapUp('!mend stop');
-          reply(`mend: the trip to the Nether ends: coming back${held}`);
+          // (Track RF20, F6: before the crossing the walk to the portal ends at once, and the reply says which)
+          const how = trip.wrapUp('!mend stop');
+          reply(`mend: the trip to the Nether ends${how === 'before' ? ' before the crossing' : ': coming back'}${held}`);
         } else if (!job) reply(`mend: ${pass ? "stopping the chore's pass" : 'nothing running'}${held}`);
         else {
           job.aborted = '!mend stop';

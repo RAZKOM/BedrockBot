@@ -327,7 +327,15 @@ first step to the last:
 
 A death or `!stop` ends the job where it is (the end line says `I am in the Nether at x y z (!overworld takes me
 back)` when it is there); `!mend stop` and the end of a `!mend` job's time ask it back (`wrapUp`): before the crossing
-it ends, in the Nether the stay ends and it comes back.
+it ends, in the Nether the stay ends and it comes back. Track RF20: before the crossing means any step up to the walk
+to the portal: the walk (the portal trip's `find` and `walk`) is stopped at once, nothing more is parked or put on, the
+gold comes off and the elytra parked comes back out of the chests before the trip ends (`mend nether: ended before the
+crossing: !mend stop`, and the reply `mend: the trip to the Nether ends before the crossing`); a body already stepping
+into the portal or waiting in it crosses and comes back at once. On a Realm a `!mend stop` 1 s after the park was
+answered `coming back`, and the trip walked 188.7 blocks and crossed first. The job's result (`outcome`, decision 0150)
+is the trip's own: done with its end line's words; a stop as every stopped job, except one that leaves an item in the
+chests at home, which is said with it (`nethertrip: failed: stopped by the owner; the elytra stays in the chests at home
+(taken back when I am home)`; before, `nethertrip: failed: failed (dug 0)` and the elytra said nowhere in the game).
 
 **As a source** (tasks/process/mend.ts, tasks/xp-plan.ts): with `mendNether` on, in the overworld and with the
 `portal` waypoint known, the mend job's state carries the trip (`MendSourceState.nether`), and `netherOffer` prices it
@@ -516,7 +524,9 @@ nether | the_end (or 0 | 1 | 2). The core commands keep working in the overworld
   the portal's frame and floor kept, and the five faults of Realm check 16: a world round the portal that loads late,
   the very elytra parked fetched back, the golden piece kept, `!mend nether pickaxe`, the uses of the piece alone),
   `test/unit/rf19.test.ts` (Track RF19: the elytra taken back whichever way a trip ends, the note across a restart and
-  the return chore, a typed `!mend` that adopts the chore's trip, `!mend stop`'s hold, no source not worth the time);
+  the return chore, a typed `!mend` that adopts the chore's trip, `!mend stop`'s hold, no source not worth the time),
+  `test/unit/rf20.test.ts` (Track RF20: `!mend stop` during the walk to the portal, the trip's result after a stop,
+  `!mend status` while held, the end line's needs, the phantom warning's words);
   the fake worlds of both are in `test/unit/nether-fakes.ts`.
 - e2e on bds-nether (`BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e nether- --silent=false`, about 1.5 min):
   `nether-portal` (`!nether`, world model, cache, waypoints, `!top`, night, `!overworld`), `nether-lava` (lava lake,

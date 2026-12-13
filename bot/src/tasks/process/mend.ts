@@ -396,6 +396,8 @@ function orderedSource(s: MendSourceState, skip: ReadonlyMap<string, string> = n
   const missing: string[] = [];
   if (cap <= 0) missing.push(`no more smelting this hour (the chore's bound: ${MEND_CHORE_ITEMS_HOUR} items an hour)`);
   else if (!fuel && (best || food || h)) missing.push('fuel (coal, charcoal, planks or logs, carried or in the chests at home in reach) for the smelt');
+  // (Track RF20, W1: a smelt passed over as not worth the time is said once, as passed over: the needs name only what pays)
+  else if ([...skip.keys()].some((k) => k.startsWith('smelt:') || k.startsWith('home:'))) missing.push('something worth smelting (raw iron, gold or copper or raw food: carried or in the chests at home in reach)');
   else missing.push('something to smelt (raw iron, gold or copper, raw food, cobblestone: carried or in the chests at home in reach)');
   if (s.ore && s.oreBlocked && !s.tried.has(`mine:${s.ore.block}`)) missing.push(`or the ${s.ore.block} near mined (not now: ${s.oreBlocked})`);
   else missing.push('or a coal, lapis, redstone, diamond or quartz ore the bot has seen near with a pickaxe');
@@ -1170,12 +1172,8 @@ export class MendChore extends BaseProcess {
     if (now - this.lastCheck < 1000 || now < this.nextTry) return false;
     this.lastCheck = now;
     if (!d.settings.get('autoMend')) return false;
-    // Track RF19: held off by `!mend stop`
-    if (now < this.heldUntil) {
-      this.lastWhy = `${HOLD_WHY} for ${plural(Math.ceil((this.heldUntil - now) / 60_000), 'more minute')}`;
-      return false;
-    }
-    if (this.lastWhy.startsWith(HOLD_WHY)) this.lastWhy = '';
+    // Track RF19: held off by `!mend stop` (Track RF20, F7: `!mend status` reads the hold itself, holdWhy)
+    if (now < this.heldUntil) return false;
     if (!d.isDay() || d.busy() || d.processes.userProcesses().length > 0 || !(d.idle?.() ?? true)) return false;
     const home = d.home();
     if (!home) {
@@ -1312,7 +1310,17 @@ export class MendChore extends BaseProcess {
   /** Track RF19: a typed `!mend` ends the hold. */
   unhold(): void {
     this.heldUntil = -Infinity;
-    if (this.lastWhy.startsWith(HOLD_WHY)) this.lastWhy = '';
+  }
+
+  /**
+   * Track RF20 (F7): `!mend status`'s reason while `!mend stop` holds the chore off, for the hold's whole time, from the
+   * hold itself (RC20: after a `!mend stop` the status said the reason of the last check, `the night's fights at home ...
+   * pay the most now`, three times in 2 minutes: the chore backing off after its pass never looked at the hold); undefined:
+   * no hold.
+   */
+  holdWhy(): string | undefined {
+    const left = this.heldUntil - this.now();
+    return left > 0 ? `${HOLD_WHY} for ${plural(Math.ceil(left / 60_000), 'more minute')}` : undefined;
   }
 
   status(): ProcessStatus {
@@ -1323,7 +1331,8 @@ export class MendChore extends BaseProcess {
   line(): string {
     const on = this.d.settings.get('autoMend');
     const used = this.ledger.used(this.now());
-    return `autoMend ${on ? 'on' : 'off'}${this.run0 ? `, running: ${this.run0.phase}` : ''}${used ? `; ${used} of ${MEND_CHORE_ITEMS_HOUR} items this hour` : ''}${on && this.lastWhy ? ` (${this.lastWhy})` : ''}`;
+    const why = this.holdWhy() ?? this.lastWhy;
+    return `autoMend ${on ? 'on' : 'off'}${this.run0 ? `, running: ${this.run0.phase}` : ''}${used ? `; ${used} of ${MEND_CHORE_ITEMS_HOUR} items this hour` : ''}${on && why ? ` (${why})` : ''}`;
   }
 }
 

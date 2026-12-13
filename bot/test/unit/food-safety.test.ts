@@ -583,7 +583,7 @@ describe('Track K8: phantoms, the nights without sleep', () => {
     expect(np.nightsAwake).toBe(PHANTOM_WARN_NIGHTS);
     expect(lines.filter((l) => l.includes('nights without sleep')).length).toBe(0);
     nightAndDay();
-    expect(lines.filter((l) => l.includes('nights without sleep'))).toEqual([`night: ${PHANTOM_WARN_NIGHTS} nights without sleep (phantoms come after 3): no bed within 8 of the shelter or home and no bed waypoint (put a bed by home, or give me one: !bed sets it down)`]); // Track RF7 (W14): the waypoint read
+    expect(lines.filter((l) => l.includes('nights without sleep'))).toEqual([`night: ${PHANTOM_WARN_NIGHTS} nights without sleep that I saw (phantoms come once the server counts 3, and it counts nights before my start too): no bed within 8 of the shelter or home and no bed waypoint (put a bed by home, or give me one: !bed sets it down)`]); // Track RF7 (W14): the waypoint read
     expect(np.sleepStatus().nightsAwake).toBe(PHANTOM_WARN_NIGHTS + 1);
   });
 

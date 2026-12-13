@@ -43,6 +43,7 @@ import type { ItemStack } from '../../world/types.ts';
 import { arrivalCheck, ARRIVAL_FIRE_R, dropAllowance, entryCells, frontFloors, ghastCheck, goldFetch, goldPlan, groundMissing, isLiquid, lavaOpened, NETHER_BELOW, NETHER_RADIUS, netherDigRule, stackId, stayCheck, stepRule, strayElytra, Trail, type GoldPlan, type StackId, type TripEntity } from '../nether-trip.ts';
 import type { ProcessMover } from './goto.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
+import { done, failed, stopped, stopWhyOf, type JobResult } from './result.ts';
 import { feetIn, PortalProcess, type PortalDeps, type PortalOutcome } from './portal.ts';
 import { carriedOwed, owedWords, type OwedLedger } from './nether-owed.ts';
 
@@ -298,6 +299,12 @@ export class NetherTripProcess extends BaseProcess {
   readonly kind = 'user' as const;
   phase: TripPhase = 'start';
   readonly result: Promise<NetherTripReport>;
+  /**
+   * Track RF20 (W2): how the job ended in the job's own words (decision 0150): the job events and the quiet end line read
+   * this, not the report's `ok` (RC20: after `!stop` the line said `nethertrip: failed: failed (dug 0)`, with the elytra
+   * left in the chests at home said nowhere in the game).
+   */
+  readonly outcome: Promise<JobResult>;
   readonly trail = new Trail();
   /** Track NQ2: `dug` blocks dug to ores, `buried` ores reached by a tunnel, `steps` steps into dug cells, `opened` / `closed` openings onto a liquid. */
   readonly stats = { quartz: 0, hops: 0, drinks: 0, failedOres: 0, dug: 0, buried: 0, steps: 0, opened: 0, closed: 0 };
@@ -355,6 +362,8 @@ export class NetherTripProcess extends BaseProcess {
   private readonly tries = new Map<string, number>();
   private homeAt: Vec3 | undefined;
   private line = 'starting';
+  /** Track RF20 (F6): why the trip was asked to end early (wrapUp: `!mend stop`, the mend job's end), once asked. */
+  private wrapped: string | undefined;
 
   constructor(deps: NetherTripDeps, opts: NetherTripOptions) {
     super();
@@ -366,6 +375,7 @@ export class NetherTripProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.result.then((r) => this.outcomeOf(r));
   }
 
   get priority(): number {
@@ -438,6 +448,11 @@ export class NetherTripProcess extends BaseProcess {
           break;
         }
         case 'stow': {
+          // (Track RF20, F6: asked to end before the stow: nothing is parked or put on, the trip ends here)
+          if (this.wrapped) {
+            this.phase = 'there';
+            break;
+          }
           const why = this.stowRefusal();
           if (why) return void (await this.end(false, why, { refused: true }));
           const stray = strayElytra(this.d.slots(), mendQueue(this.d.pieces(), this.piece)[0]);
@@ -466,6 +481,11 @@ export class NetherTripProcess extends BaseProcess {
           break;
         }
         case 'gold': {
+          // (Track RF20, F6: asked to end after the stow: no gold put on, the elytra parked taken back at once)
+          if (this.wrapped) {
+            this.phase = 'there';
+            break;
+          }
           let plan = goldPlan(this.d.slots(), this.d.worn());
           // Track RF17 (F1): none carried or worn: one out of the chests at home first
           const fetch = plan ? undefined : this.goldAtHome();
@@ -499,7 +519,8 @@ export class NetherTripProcess extends BaseProcess {
           if (!r) return;
           if (!r.ok) {
             this.phase = 'gear';
-            this.stayWhy = `the way there: ${r.reason ?? 'failed'}`;
+            // (Track RF20, F6: a walk ended by wrapUp ends for its why, not as `interrupted`)
+            this.stayWhy ??= `the way there: ${r.reason ?? 'failed'}`;
             this.backHow = 'never left';
             break;
           }
@@ -1160,12 +1181,31 @@ export class NetherTripProcess extends BaseProcess {
 
   /**
    * End the trip as soon as it can (the mend job's bound, `!mend stop`): before the crossing it ends there; in the Nether
-   * the stay ends and the bot comes back through the portal.
+   * the stay ends and the bot comes back through the portal. Track RF20 (F6): before the crossing the walk to the portal
+   * (the crossing's `find` and `walk`) is stopped at once, and the trip ends there, the elytra it parked taken back first
+   * (RC20: `!mend stop` came 1 s after the park, the reply said `coming back`, and the trip walked 188.7 blocks, crossed
+   * and only then came back). A body already stepping into the portal or waiting in it crosses and comes back at once.
+   * Returns `before` when the trip ends before the crossing, `back` when it comes back from the Nether, undefined when it
+   * is over already.
    */
-  wrapUp(why: string): void {
-    if (this.done) return;
+  wrapUp(why: string): 'before' | 'back' | undefined {
+    if (this.done) return undefined;
     this.stayWhy ??= why;
+    this.wrapped ??= why;
     if (this.phase === 'stay' && this.controlled) this.d.cancel();
+    if (!this.beforeCrossing()) return 'back';
+    const c = this.crossing;
+    if (c && !c.done && c.target === NETHER) c.stop('stopped');
+    return 'before';
+  }
+
+  /** Track RF20 (F6): the trip has not crossed yet and will not now (no step into the portal under way). */
+  private beforeCrossing(): boolean {
+    if (this.d.world.self.dimension !== OVERWORLD) return false;
+    if (this.phase === 'start' || this.phase === 'stow' || this.phase === 'gold') return true;
+    if (this.phase !== 'there') return false;
+    const c = this.crossing;
+    return !c || c.done || c.target !== NETHER || c.phase === 'find' || c.phase === 'walk';
   }
 
   /**
@@ -1322,6 +1362,28 @@ export class NetherTripProcess extends BaseProcess {
     this.log.info(`nether trip: ${ok ? `the ${g.replaces} back on` : `the ${g.replaces} could not be put back on (the ${g.item} unpinned: the armour pass puts the best piece on)`}`);
   }
 
+  /**
+   * Track RF20 (W2): the job's result from its report (the trip's quiet end line is `nethertrip: <state>: <why>`): done
+   * with the report's words; a stop by the manager as every stopped job (cancelled: the stop's reply says it), except that
+   * one which leaves items parked at home says so (RC20: `nethertrip: failed: failed (dug 0)` after `!stop`, the elytra
+   * left in the chests said nowhere in the game); an end asked for by wrapUp before the crossing as a stop; a refusal or
+   * a failure with the report's words.
+   */
+  private outcomeOf(r: NetherTripReport): JobResult {
+    const words = r.line.replace(/^mend nether: /, '');
+    const owed = this.owedLine();
+    const reason = this.stopReason;
+    if (reason) {
+      const s = stopped(reason, {}, stopWhyOf(this));
+      if (!owed) return s;
+      // (a cancelled job is said by nobody: one that leaves the elytra at home is said, with what stays there)
+      return s.state === 'cancelled' ? failed(`${s.why ?? 'stopped'}${owed}`, s.by ? { by: s.by } : {}) : { ...s, why: `${s.why ?? 'stopped'}${owed}` };
+    }
+    if (r.ok) return done(words);
+    if (r.refused && this.wrapped && r.back === 'never left' && !owed) return { state: 'cancelled', why: words };
+    return failed(words);
+  }
+
   private report(ok: boolean, why: string, extra = ''): NetherTripReport {
     // RC16 fault 5: the piece's own uses (an elytra parked or fetched is no gain or loss of the trip's)
     const gained = usesGained(this.uses0, usesBy(this.d.pieces()));
@@ -1379,7 +1441,8 @@ export class NetherTripProcess extends BaseProcess {
     const r = this.report(ok, why, `${o.inNether ? where : ''}${this.owedLine()}`);
     if (o.refused) {
       r.refused = true;
-      r.line = `mend nether: ${why}${this.owedLine()}`;
+      // (Track RF20, F6: a trip asked to end before it crossed says so, not its why alone)
+      r.line = `mend nether: ${this.wrapped && this.backHow === 'never left' ? `ended before the crossing: ${why}` : why}${this.owedLine()}`;
     }
     if (o.inNether) r.inNether = true;
     this.d.portal.loop.release();

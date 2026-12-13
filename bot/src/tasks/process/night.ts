@@ -56,6 +56,16 @@ export function noBedWhy(wp: Vec3 | undefined, world: BedWorld | undefined): str
   return `${base}; the bed at the bed waypoint ${at} is gone (put a bed back there, or give me one: !bed sets it down)`;
 }
 
+/**
+ * Track RF20 (W3): the phantom warning's words. The count is the bot's own (the nights it saw end without sleep since it
+ * last slept or started); the server keeps its own (it counts the nights before the bot's start, and a death resets it),
+ * and the client is told neither, so the line never says when phantoms come by the bot's count (RC20: `2 nights without
+ * sleep (phantoms come after 3)` was logged on a night phantoms came).
+ */
+export function nightWarning(nights: number, why: string): string {
+  return `night: ${plural(nights, 'night')} without sleep that I saw (phantoms come once the server counts 3, and it counts nights before my start too): ${why}`;
+}
+
 /** What the night process needs for sleeping (wired by chat/commands-pve.ts). */
 export interface NightBed {
   sleeper: SleepController;
@@ -244,7 +254,7 @@ export class NightProcess extends BaseProcess {
     const beds = this.beds().length;
     const b = this.bedDeps;
     const why = beds === 0 ? noBedWhy(b?.waypoint(), b?.world) : !this.autoSleep ? 'autoSleep is off' : 'the beds were refused';
-    (this.bedDeps?.log ?? silentLogger).warn(`night: ${this.nightsAwake} nights without sleep (phantoms come after 3): ${why}`);
+    (this.bedDeps?.log ?? silentLogger).warn(nightWarning(this.nightsAwake, why));
   }
 
   /** Reset the per-night bed state (the window ended). */

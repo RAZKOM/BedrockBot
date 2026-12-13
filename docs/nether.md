@@ -53,7 +53,7 @@ back. It is off by default.
 |---|---|
 | `!mend nether [<piece>] [minutes]` | go now: from the overworld through the `portal` waypoint, mine the quartz round the portal in the Nether for up to `minutes` (3 by default, at most 10), come back through the same portal and walk home. `<piece>` picks the Mending piece (`elytra`); without it the most worn one |
 | `!mend` | with `mendNether` on, the trip is one of its sources: it is taken only when it is the fastest (the walk to the portal and back counted). The mending by itself (`autoMend`) takes it the same way. A `!mend` typed while a trip runs waits for that trip and counts what it mended |
-| `!mend stop` | the stay ends and the bot comes back through the portal; with `autoMend` on, the mending by itself then waits 10 minutes (a typed `!mend` starts it again) |
+| `!mend stop` | before the crossing the walk to the portal ends at once and the elytra left at home is taken back; in the Nether the stay ends and the bot comes back through the portal; with `autoMend` on, the mending by itself then waits 10 minutes (a typed `!mend` starts it again) |
 | `!stop` | the trip ends where the bot is; in the Nether say `!overworld` to bring it back |
 
 The rules of a trip:
