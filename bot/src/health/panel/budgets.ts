@@ -77,8 +77,9 @@ export const PANEL_BUDGETS = {
    * 208 272: raised to 209 000. Track CB1's `buildInstantInFlight` row took it to 209 049: raised to 209 500.
    * Track DR1's `ironDoors` row took it to 209 728: raised to 210 000. Track NQ1's `mendNether` row took it to 210 402:
    * raised to 210 500.
+   * Track BW1's `mobBow` row took it to 211 085: raised to 211 500.
    */
-  html: 210_500,
+  html: 211_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**

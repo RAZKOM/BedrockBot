@@ -102,6 +102,8 @@ const RULES = (process.env.MOBS_RULES ?? '').split(',').map((s) => s.trim()).fil
 const ROW = Number(process.env.MOBS_ROW ?? 0);
 /** every kit also carries the flight kit (an elytra in the inventory, 64 rockets), for the elytra flee (`MOBS_SET=fleeFly=true` or `MOBS_AB=fleeFly`). */
 const ELYTRA = process.env.MOBS_ELYTRA === '1';
+/** Track BW1: every kit also carries a bow and 64 arrows in the main inventory (`MOBS_AB=mobBow`: decision 0172); each row has the bow's counts. */
+const BOW = process.env.MOBS_BOW === '1';
 /** the clock frozen at `noon` (day: the undead burn in the sun) or `midnight` (the default). */
 const TIME = process.env.MOBS_TIME === 'day' || process.env.MOBS_TIME === 'noon' ? 'noon' : 'midnight';
 /** a run the harness spoiled is run again this many times before it stands (marked) in the table. */
@@ -149,7 +151,7 @@ const ORBS = Number(process.env.MOBS_ORBS ?? 0) || 0;
 /** MOBS_ORBS_AT=open: the orbs come 1.5 blocks round the bot as the shell's take-down starts (phase `unseal`), not at the rescue. */
 const ORBS_AT_OPEN = process.env.MOBS_ORBS_AT === 'open';
 /** the bot's lines kept in a run's row (`lines`). */
-const LINE_RE = /^(flee|guard|floor|pve|home|shelter|craft|blade|seal|mend)\b|^dig .*: timeout/; // (seal, a dig's timeout: Track M13; mend: Track M15)
+const LINE_RE = /^(flee|guard|floor|pve|home|shelter|craft|blade|seal|mend|bow)\b|^dig .*: timeout/; // (seal, a dig's timeout: Track M13; mend: Track M15; bow: Track BW1)
 let lineSink: ((msg: string) => void) | undefined;
 
 interface MobSpec {
@@ -209,6 +211,8 @@ interface CellResult {
   server?: string;
   /** The A/B setting's value in this run (MOBS_AB), and the repeat's index. */
   ab?: string;
+  /** Track BW1 (MOBS_BOW): the bow's shots, hits, arrows used and kills in the run, the hits by range, the episodes and how they ended. */
+  bow?: { shots: number; hits: number; arrows: number; kills: number; byRange: Record<string, { shots: number; hits: number }>; episodes: number; gaveUp: number; stopped: number };
   rep?: number;
   kit: string;
   cell: string;
@@ -328,6 +332,11 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       // (the rockets first: the hotbar's first slot; the elytra into the main inventory, worn by the flee itself)
       await t.give(b.name, 'firework_rocket', 64);
       await t.ok('setslot', [b.name, 30, 'elytra', 1]);
+    }
+    if (BOW) {
+      // (in the main inventory: the shooter pulls the bow into the hotbar itself)
+      await t.ok('setslot', [b.name, 27, 'bow', 1]);
+      await t.ok('setslot', [b.name, 28, 'arrow', 64]);
     }
     // `empty` nothing at all, not even food (a first day; the long case's hunger: the sprint stops under 6 food)
     if (kit === 'empty') return;
@@ -592,6 +601,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     const potion0 = potionSteps(b);
     const floors0 = floorCounts(b);
     const fly0 = fleeFlyCounts(b);
+    const bow0 = bowCounts(b);
     const rush0 = b.metrics.snapshot().counters['pve.witchRush'] ?? 0;
     const cure0 = b.metrics.snapshot().counters['pve.cure'] ?? 0;
     const backHome0 = b.pve.backHomes;
@@ -881,6 +891,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       rushes: (b.metrics.snapshot().counters['pve.witchRush'] ?? 0) - rush0,
       cures: (b.metrics.snapshot().counters['pve.cure'] ?? 0) - cure0,
       reflexHits: reflexHits(b) - reflex0,
+      ...(BOW ? { bow: bowDiff(bowCounts(b), bow0) } : {}),
       potionSteps: potionSteps(b) - potion0,
       potions: potionEnds.length,
       potionsNear: potionEnds.filter((d) => d <= 4).length,
@@ -944,7 +955,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
   }
 
   const fmtRow = (r: CellResult): string =>
-    `${r.label}${r.ab ? ` [${r.ab}]` : ''}${r.rep !== undefined && REPEAT > 1 ? ` #${r.rep + 1}` : ''} ${r.kit} ${r.cell}${r.hard ? ' (hard)' : ''}${r.time === 'noon' ? ' (day)' : ''}: ${r.harness ? `HARNESS FAILURE (${r.harness}), not counted; ` : ''}${r.died ? `DIED${r.deathCauses?.length ? ` (${r.deathCauses.join(', ')})` : ''}` : 'alive'} after ${r.seconds} s, damage ${r.damage} (${r.perMinute}/min, lowest ${r.minHealth}), hits ${Object.entries(r.hitsByType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, ${r.cleared ? `cleared in ${r.clearS} s` : `${r.left} left`}${r.poisonLeftS ? `, poisoned ${r.poisonLeftS} s more at the end (health ${r.endHealth})` : ''}${r.rushes ? `, rushes ${r.rushes}` : ''}${r.cures ? `, milk ${r.cures}` : ''}, reflex ${r.reflexHits}${r.potions ? `, potions ${r.potionsNear}/${r.potions} near (steps ${r.potionSteps})` : ''}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.endFromSpot !== undefined ? `, end ${r.endFromSpot} from the spot (at most ${r.maxFromSpot})${r.homeS != null ? `, home again at ${r.homeS} s` : ''}${r.lastHitS != null ? `, last hit at ${r.lastHitS} s` : ''}` : ''}${r.activity !== 'idle' ? `, ${r.activity}: ${r.activityDone}` : ''}${r.friendly ? `, FRIENDLY ${r.friendly}` : ''}${r.seal ? `, sealed at ${r.seal.sealedS} s${r.seal.dugIn ? ' (dug in)' : ''} health ${r.seal.healthIn} -> ${r.seal.healthMax}, ${r.seal.bites} bites${r.seal.foodIn !== undefined ? ` (food ${r.seal.foodIn} -> ${r.seal.foodOut ?? '-'})` : ''}, ${r.seal.damageInside} damage inside, ${r.seal.outS !== null ? `out at ${r.seal.outS} s` : 'still in'}${r.seal.left ? `, shell left ${r.seal.left.length}${r.seal.left.length ? ` (${r.seal.left.join(', ')})` : ''}` : ''}${r.seal.rescue ? `, rescue ${r.seal.rescue} at ${r.seal.rescueS ?? '-'} s, the last mob gone at ${r.seal.goneS ?? '-'} s, out ${r.seal.outAfterGoneS ?? '-'} s after it at health ${r.seal.healthOut ?? '-'}` : ''}` : ''}${r.fleeFly ? `, elytra flee asked ${r.fleeFly.asked} (${r.fleeFly.landed} landed, ${r.fleeFly.ended} ended otherwise, ${r.fleeFly.refused} refused), ${r.fleeFly.fromSpot} from the spot at the end${r.fleeFly.last ? `: ${r.fleeFly.last.slice(0, 160)}` : ''}` : ''}`;
+    `${r.label}${r.ab ? ` [${r.ab}]` : ''}${r.rep !== undefined && REPEAT > 1 ? ` #${r.rep + 1}` : ''} ${r.kit} ${r.cell}${r.hard ? ' (hard)' : ''}${r.time === 'noon' ? ' (day)' : ''}: ${r.harness ? `HARNESS FAILURE (${r.harness}), not counted; ` : ''}${r.died ? `DIED${r.deathCauses?.length ? ` (${r.deathCauses.join(', ')})` : ''}` : 'alive'} after ${r.seconds} s, damage ${r.damage} (${r.perMinute}/min, lowest ${r.minHealth}), hits ${Object.entries(r.hitsByType).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}, ${r.cleared ? `cleared in ${r.clearS} s` : `${r.left} left`}${r.poisonLeftS ? `, poisoned ${r.poisonLeftS} s more at the end (health ${r.endHealth})` : ''}${r.rushes ? `, rushes ${r.rushes}` : ''}${r.cures ? `, milk ${r.cures}` : ''}, reflex ${r.reflexHits}${r.potions ? `, potions ${r.potionsNear}/${r.potions} near (steps ${r.potionSteps})` : ''}, floors ${Object.entries(r.floors).map(([k, v]) => `${k} ${v}`).join(' ') || 'none'}${r.endFromSpot !== undefined ? `, end ${r.endFromSpot} from the spot (at most ${r.maxFromSpot})${r.homeS != null ? `, home again at ${r.homeS} s` : ''}${r.lastHitS != null ? `, last hit at ${r.lastHitS} s` : ''}` : ''}${r.activity !== 'idle' ? `, ${r.activity}: ${r.activityDone}` : ''}${r.friendly ? `, FRIENDLY ${r.friendly}` : ''}${r.seal ? `, sealed at ${r.seal.sealedS} s${r.seal.dugIn ? ' (dug in)' : ''} health ${r.seal.healthIn} -> ${r.seal.healthMax}, ${r.seal.bites} bites${r.seal.foodIn !== undefined ? ` (food ${r.seal.foodIn} -> ${r.seal.foodOut ?? '-'})` : ''}, ${r.seal.damageInside} damage inside, ${r.seal.outS !== null ? `out at ${r.seal.outS} s` : 'still in'}${r.seal.left ? `, shell left ${r.seal.left.length}${r.seal.left.length ? ` (${r.seal.left.join(', ')})` : ''}` : ''}${r.seal.rescue ? `, rescue ${r.seal.rescue} at ${r.seal.rescueS ?? '-'} s, the last mob gone at ${r.seal.goneS ?? '-'} s, out ${r.seal.outAfterGoneS ?? '-'} s after it at health ${r.seal.healthOut ?? '-'}` : ''}` : ''}${r.bow ? `, bow ${r.bow.shots} shots ${r.bow.hits} hits ${r.bow.kills} kills (${Object.entries(r.bow.byRange).map(([k, v]) => `${k}: ${v.hits}/${v.shots}`).join(' ') || 'none'}), ${r.bow.episodes} episodes (${r.bow.gaveUp} given up, ${r.bow.stopped} to the sword)` : ''}${r.fleeFly ? `, elytra flee asked ${r.fleeFly.asked} (${r.fleeFly.landed} landed, ${r.fleeFly.ended} ended otherwise, ${r.fleeFly.refused} refused), ${r.fleeFly.fromSpot} from the spot at the end${r.fleeFly.last ? `: ${r.fleeFly.last.slice(0, 160)}` : ''}` : ''}`;
 
   beforeAll(async () => {
     await prepareServer({ time: TIME });
@@ -1213,6 +1224,22 @@ function poisonLeftS(b: GauntBot): number {
 }
 
 /** The reflex's hit count, when the controller has one (0 on the code before the reflex). */
+/** Track BW1: the bow's counts (the shooter's and the process's). */
+function bowCounts(b: GauntBot): NonNullable<CellResult['bow']> {
+  const st = b.pve.bow.stats;
+  const c = b.pve.bowProcess.counts;
+  return { shots: st.shots, hits: st.hits, arrows: st.arrows, kills: st.kills, byRange: JSON.parse(JSON.stringify(st.byRange)) as Record<string, { shots: number; hits: number }>, episodes: c.episodes, gaveUp: c.gaveUp, stopped: c.stopped };
+}
+
+function bowDiff(a: NonNullable<CellResult['bow']>, b0: NonNullable<CellResult['bow']>): NonNullable<CellResult['bow']> {
+  const byRange: Record<string, { shots: number; hits: number }> = {};
+  for (const [k, v] of Object.entries(a.byRange)) {
+    const o = b0.byRange[k] ?? { shots: 0, hits: 0 };
+    if (v.shots - o.shots > 0) byRange[k] = { shots: v.shots - o.shots, hits: v.hits - o.hits };
+  }
+  return { shots: a.shots - b0.shots, hits: a.hits - b0.hits, arrows: a.arrows - b0.arrows, kills: a.kills - b0.kills, byRange, episodes: a.episodes - b0.episodes, gaveUp: a.gaveUp - b0.gaveUp, stopped: a.stopped - b0.stopped };
+}
+
 function reflexHits(b: GauntBot): number {
   const r = (b.pve as unknown as { reflex?: { totals?: { hits?: number } } }).reflex;
   return r?.totals?.hits ?? 0;

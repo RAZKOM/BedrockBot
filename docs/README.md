@@ -321,4 +321,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0169](decisions/0169-walkways.md): Walkways: the build's own blocks at height as stands
 - [0170](decisions/0170-designs-from-claude.md): Designs from Claude: `!design`, the two-part design and the presets
 - [0171](decisions/0171-the-build-is-the-ground.md): The build is the ground: its ladders, its doors and a rising column
+- [0172](decisions/0172-the-bow.md): The bow
 <!-- decisions:end -->

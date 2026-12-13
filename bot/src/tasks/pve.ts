@@ -57,6 +57,8 @@ import { HEAL_FAR, HealHomeProcess } from './heal-home.ts'; // `healHome`
 export const FLEE_TETHER = 64;
 import { throwawayCount } from '../skills/mine/wire.ts'; // the rise's blocks
 import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type ArchersView } from './work-archers.ts'; // `workArchers`
+import { arrowsCarried, bestBowSlot, BowShooter, bowTarget, meleeClose, rangedScore, type BowView } from '../skills/combat/bow.ts'; // `mobBow`, decision 0172
+import { BowProcess } from './bow-guard.ts'; // `mobBow`
 import { Hotbar } from '../world/hotbar.ts';
 import { notInView } from '../world/seen.ts';
 import type { Inventory } from '../world/inventory.ts';
@@ -898,6 +900,10 @@ export class PveController {
   readonly riseProcess: RiseProcess;
   /** `workArchers`: two archers or more shooting at a job at work (tasks/work-archers.ts). */
   readonly archersProcess: ArchersProcess;
+  /** `mobBow`: the bow (skills/combat/bow.ts) and its turn in a fight (tasks/bow-guard.ts), decision 0172. */
+  readonly bow: BowShooter;
+  readonly bowProcess: BowProcess;
+  private readonly bowIgnore = new Map<bigint, number>();
   /** `healHome`: home or the shelter to heal after a flee (tasks/heal-home.ts). */
   readonly healProcess: HealHomeProcess;
   /** an elytra flee was asked for and has not answered yet. */
@@ -1036,6 +1042,45 @@ export class PveController {
         log: this.log,
       }),
     );
+    // `mobBow`, off by default (decision 0172): the bow's turn, just over guard
+    this.bow = new BowShooter({
+      loop,
+      queue: (n, p) => source.queue(n, p),
+      inventory: world.inventory,
+      hotbar: this.hotbar,
+      equip: () => this.equipBow(),
+      unequip: () => void this.combat.selectWeapon(),
+      entities: () => world.entities,
+      mobs: this.mobs,
+      grid: () => targeting.gridOf(this.mover),
+      threat: (e) => targeting.isThreat(this, e),
+      self: () => world.self.runtimeId,
+      log: this.log,
+    });
+    this.bowProcess = this.processes.add(
+      new BowProcess({
+        enabled: () => this.bowReady(),
+        pick: () => {
+          const v = this.bowView();
+          return v ? bowTarget(v) : undefined;
+        },
+        stopWhy: () => {
+          const v = this.bowView();
+          const m = v ? meleeClose(v) : undefined;
+          return m ? `${bareType(m.type)} close by` : undefined;
+        },
+        shooter: this.bow,
+        weapon: () => void this.combat.selectWeapon(),
+        cancel: () => {
+          if (this.mover.nav.busy) this.mover.cancel();
+          if (this.combat.busy) this.combat.cancel();
+        },
+        giveUp: (id, ms) => this.bowIgnore.set(id, performance.now() + ms),
+        arrows: () => arrowsCarried(world.inventory.slots),
+        log: this.log,
+        metrics: deps.metrics,
+      }),
+    );
     // `healHome`: home or the shelter to heal after a flee, just over the user commands
     this.healProcess = this.processes.add(
       new HealHomeProcess({
@@ -1106,6 +1151,52 @@ export class PveController {
    * `creeperRise`: what the rise reads: the live creepers within 8 with their fuse, the throwaway blocks, the
    * two cells over the head (free: not solid in the planner's grid, or not known). undefined while inactive or dead.
    */
+  /** `mobBow` (decision 0172): on, alive, a bow and an arrow carried, no flight or kill job holding the fight. */
+  bowReady(): boolean {
+    if (!this.settings.get('mobBow') || this.d.inactive() || !this.d.loop.state.ready || this.health() <= 0 || this.flyHandover()) return false;
+    if (!this.processes.paused && this.processes.find('kill').length > 0) return false;
+    const slots = this.d.world.inventory.slots;
+    return bestBowSlot(slots) !== undefined && arrowsCarried(slots) > 0;
+  }
+
+  /**
+   * `mobBow`: what the bow's rule reads (skills/combat/bow.ts bowTarget). Guard on: its threats within its chase area;
+   * guard off: only a mob that targets the bot or hit it in the last 10 s. Out of the sword's reach: no cell to stand
+   * by it, or guard left it as unreachable or its path too long.
+   */
+  bowView(): BowView | undefined {
+    if (!this.d.loop.state.ready) return undefined;
+    const me = this.position();
+    const now = performance.now();
+    const grid = targeting.gridOf(this.mover);
+    const hit = this.mobs.lastHitBy;
+    const guardOn = this.guard.on;
+    return {
+      me,
+      entities: [...this.d.world.entities.values()],
+      self: this.d.world.self.runtimeId,
+      threat: (e) => targeting.isThreat(this, e) && (guardOn || this.mobs.targetsUs(e.runtimeId) || (hit?.runtimeId === e.runtimeId && now - hit.at < 10_000)),
+      unreachable: (e) => targeting.reachability(grid, me, e) === false || /unreachable|no path|path \d+ blocks/.test(this.ignoreWhy.get(e.runtimeId)?.reason ?? ''),
+      ignored: (e) => (this.bowIgnore.get(e.runtimeId) ?? 0) > now,
+      vel: () => ({ x: 0, y: 0, z: 0 }),
+      grid,
+      blade: this.carriesBlade(),
+      range: guardOn ? this.guardRadius + targeting.CHASE_EXTRA : Infinity,
+    };
+  }
+
+  /** `mobBow`: the best bow into the hand (pulled from the main inventory when it beats the hotbar's). */
+  private async equipBow(): Promise<boolean> {
+    const inv = this.d.world.inventory;
+    const p = this.combat.puller.pull('bow', rangedScore, { select: true });
+    if (p) await p;
+    const best = bestBowSlot(inv.slots.slice(0, 9));
+    if (best === undefined) return false;
+    if (inv.selected !== best) this.hotbar.select(best);
+    await (this.d.loop.waitTicks ? this.d.loop.waitTicks(2) : new Promise<void>((r) => setTimeout(r, 100)));
+    return rangedScore(inv.slots[inv.selected]) > 0;
+  }
+
   riseView(): RiseView | undefined {
     if (this.d.inactive() || !this.d.loop.state.ready || this.health() <= 0) return undefined;
     const me = this.position();
@@ -1630,7 +1721,9 @@ export class PveController {
     const inv = this.d.world.inventory;
     const items = inv.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && !s.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
     const worn = (inv.window(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
-    const theirs = recoveredSlots(inv);
+    // `mobBow`: the best bow carried is the bot's own gear (decision 0172); arrows keep their cap (ARROW_KEEP)
+    const bowSlot = this.settings.get('mobBow') ? bestBowSlot(inv.slots) : undefined;
+    const theirs = bowSlot === undefined ? recoveredSlots(inv) : new Set([...recoveredSlots(inv), bowSlot]);
     return { items, worn, keepMobGear: this.settings.get('keepMobGear'), ...(theirs.size ? { keep: theirs } : {}), ...(this.junkHave?.() ?? {}) };
   }
 
@@ -2836,6 +2929,13 @@ export class PveController {
   }
 
   /** archers and witches within r (feet) with a line on the bot (`witches` false, archers only). */
+  /** `mobBow`: the live hostiles within `r` (level distance from the feet), with a line or not. */
+  hostilesWithin(me: Vec3, r: number): number {
+    let n = 0;
+    for (const e of this.d.world.entities.values()) if (this.isThreat(e) && !this.mobs.get(e.runtimeId)?.dead && dist(entityFeet(e), me) <= r) n++;
+    return n;
+  }
+
   shootersWithin(me: Vec3, r: number, witches = true): number {
     const grid = targeting.gridOf(this.mover);
     const eye = { x: me.x, y: me.y + 1.62, z: me.z };
@@ -2908,6 +3008,17 @@ export class PveController {
    */
   bareArcher(me: Vec3): EntityInfo | undefined {
     if (!this.rules.bareArcher || this.carriesBlade()) return undefined;
+    // `mobBow` (decision 0172): with a bow and arrows a lone archer (the only hostile within FLEE_SCAN) is shot, not
+    // run from: while the bow is shooting (down to fleeHealth: the low rule), or at FLY_SHOOTER_HEALTH or over when the
+    // bow's rule has a shot now. The gauntlet's bare kit ran from one skeleton at 20 health with the bow carried and never
+    // drew it; a bow fight cut at 13 health ran from a pillager 2 hits down and died to its bolts in the back. Any other
+    // hostile near, or no shot: run as before (4 skeletons killed the bare kit that stood to shoot in 2 runs of 2, and the
+    // mixed sets of 4 and 8 killed it in 4 runs of 6 where it lived through all 4 by running)
+    if (this.bowReady() && this.hostilesWithin(me, FLEE_SCAN) <= 1) {
+      if (this.bow.busy) return undefined;
+      const v = this.health() >= FLY_SHOOTER_HEALTH ? this.bowView() : undefined;
+      if (v && bowTarget(v)) return undefined;
+    }
     const grid = targeting.gridOf(this.mover);
     const eye = { x: me.x, y: me.y + 1.62, z: me.z };
     let best: EntityInfo | undefined;

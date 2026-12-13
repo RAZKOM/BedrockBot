@@ -47,6 +47,7 @@ import { survivalKitOf } from './commands-survival.ts';
 import { BoxOps } from '../skills/supply/boxes.ts';
 import { setSupply, Supply } from '../skills/supply/supply.ts';
 import { classify } from '../skills/combat/hostiles.ts'; // the room chore
+import { bowGearSlots } from '../skills/combat/bow.ts'; // decision 0172: `mobBow` keeps its bow and arrows
 import { TABLE_REACH } from '../skills/craft/crafter.ts';
 import { readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
@@ -295,7 +296,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     building, // decision 0166
     blockEntityAt: (p) => world.blockEntityAt(p), // a chest's own name, a sign on it
     // decision 0166: while a build runs, the digging tools it carries are its own (it fetches and crafts several): never spare
-    gearKeep: () => (building() ? new Set(world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : []))) : new Set<number>()),
+    gearKeep: () => new Set([...(building() ? world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : [])) : []), ...(d.settings.get('mobBow') ? bowGearSlots(world.inventory.slots) : [])]), // decision 0172: `mobBow`, the best bow and the arrows stay
     log,
   });
   // the junk a collect after a fight picked up with the drops is thrown away again at once (pve.ts collectAfterFight)

@@ -170,6 +170,33 @@ What you see in the log:
 The rules and their numbers: [dev/pve.md](dev/pve.md) "Early-game kits", "Witches and arrows under poison", "Archer
 groups, crossbows", "The live kit's margin", "A run starts at rest", "Losing a following archer", "After the flight".
 
+## The bow
+
+With `!set mobBow on` and a bow (or a crossbow) and arrows in its inventory, the bot shoots where the sword is the worse
+weapon:
+
+- a skeleton, stray or pillager 4 blocks off or more that it cannot walk to, or any with no sword or axe carried (one
+  it can reach is the sword's: the rush is quicker and takes fewer arrows);
+- a witch 4 blocks off or more (in a crowd her potions cost the most);
+- a flying mob (a phantom, a ghast, a blaze);
+- a creeper from 16 blocks in to 9, before it reaches the bot (nearer, a draw is not done before it is close);
+- any hostile it cannot walk to: across water or a gap, up a cliff.
+
+It stands still, draws fully (a second), aims where the mob will be when the arrow arrives (the arrow's drop and the mob's
+walk counted) and lets go. A zombie or spider within 6 blocks ends the shooting: the sword takes over. With no sword or
+axe it shoots every mob at any range (a creeper within 6 aside), and a lone archer it has a shot at is shot instead of run
+from while the bot's health is 14 or more, or once the shooting has begun, until the health is under `fleeHealth` (with
+any other mob near, or no shot, it runs as without the bow). Guard decides the area as for the sword; with guard off it
+shoots only at a mob that goes for it.
+
+It never shoots with a player within 2 blocks of the arrow's way, or a pet, villager, iron golem, animal or calm neutral
+mob within a block of it, also past the target where a miss flies on, and never through a block. A mob it found no clear
+shot at for 2 seconds is left to the sword for 10 seconds.
+
+It uses the best bow it carries (Infinity first, then Power) and pulls it into the hotbar itself; an Infinity bow uses
+no arrows. With the setting on, the unload keeps the best bow and all arrows, and the junk rule keeps up to 64 arrows (more
+from skeletons are thrown away). It does not craft a bow or arrows by itself when it runs out.
+
 ## Fighting while at work
 
 With guard off (the default), a job at work (`!mine`, `!gather`, a build, ...) is defended by the reflex and these
@@ -244,6 +271,7 @@ Change them with `!set <name> <value>`.
 | `fleeFly` | off | the elytra flee |
 | `sealIn` | off | wall itself in to heal when that is the best way to stay alive; out once the mobs are gone |
 | `mobDodge` | off | with no sword or axe, run across an archer's line of fire |
+| `mobBow` | off | shoot with a carried bow or crossbow ("The bow") |
 | `workGuard` | on | with guard off, fight a lone archer or a witch that attacks a job |
 | `workArchers` | off | with guard off, wall in from two archers or more shooting at a job |
 | `creeperRise` | off | build 2 up over a lit creeper under the feet |
@@ -317,7 +345,8 @@ killed the bot, not a mob.
 
 ## What it does not do
 
-- It has no bow and makes no jump attacks.
+- It makes no jump attacks. The bow (`mobBow`, off) was tried on flat test ground only; it does not shoot while
+  walking, does not go for the arrows it shot, and often misses a skeleton strafing within 10 blocks and phantoms.
 - The elytra flee does not work under a roof, in a cave, outside the overworld, or with fewer than 3 rockets.
 - The dodge was tried on built test ground only (cliffs, slopes, caves, ledges, water, lava), not on a real world. On
   a narrow ledge that is a dead end it drops off and takes the fall; on a ledge higher than its health pays for it
@@ -336,4 +365,5 @@ killed the bot, not a mob.
   3 tries is left alone for 30 s.
 
 How it works: [dev/pve.md](dev/pve.md). Decisions: 0011 (players never), 0018 (running away), 0079 (the reflex and the
-last resorts), 0086 (the elytra flee), 0119 and 0120 (fighting for a job), 0139 (home to heal), 0096 (milk).
+last resorts), 0086 (the elytra flee), 0119 and 0120 (fighting for a job), 0139 (home to heal), 0096 (milk), 0172 (the
+bow).
