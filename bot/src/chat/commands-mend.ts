@@ -456,7 +456,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   // ---- Track NQ1: the trip to the Nether for quartz (chat/commands-nether-trip.ts; `mendNether`, `!mend nether`) ---------
   const nether = wireNetherTrip(d, hand, pieces);
   /** the mend job's `nether` step: a typed job waits for the trip (its end asks it back); the chore hands the body to it. */
-  const netherStep = async (line: ChatLine | undefined, step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean }> => {
+  const netherStep = async (line: ChatLine | undefined, step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean; uses?: number; usesLine?: string }> => {
     if (!nether || nether.current()) return { n: 0, why: nether ? 'a trip to the Nether runs already' : 'no trip' };
     const no = nether.refusal({ want: hand.want, minutes: step.minutes }); // (RC16 fault 4: no failed job for a refusal)
     if (no) return { n: 0, why: `the trip to the Nether: ${no}` };
@@ -467,7 +467,8 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       await mobility.loop.waitTicks(10);
     }
     const r = await p.result;
-    return { n: r.quartz, why: r.line };
+    // (Track RF18, F4: the trip's own count of the uses gained, every piece's: one count with its line)
+    return { n: r.quartz, why: r.line, ...(r.refused ? {} : { uses: r.usesAll, usesLine: r.usesLine }) };
   };
 
   // ---- the job ----------------------------------------------------------------------------------------------------------

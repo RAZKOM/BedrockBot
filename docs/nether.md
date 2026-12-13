@@ -78,7 +78,8 @@ The rules of a trip:
 - **Only the quartz within 24 blocks of the portal** is mined, nearest first, and none with lava beside it or near the
   blocks of a fortress or a bastion. Quartz it can walk to is walked to; buried quartz is dug to, as the miner does in
   the overworld: a staircase a block wide straight at it, at most 32 blocks dug for one ore (from where it stands, else
-  after a walk near it).
+  after a walk near it). Quartz it could not reach from where it had wandered to is tried again from beside the portal
+  before the trip calls the portal's quartz used up.
 - **The digging is careful**: before each block it looks at every side of it on the live world, and never digs a block
   with lava or any liquid beside it or above it, or with gravel, sand or soul sand on top of it. It never digs a block
   in the ground it walks on (or beside its way) when the hole would drop more than 2 blocks or onto lava or fire, and
@@ -94,11 +95,15 @@ The rules of a trip:
 
 What you see: `mend: to the Nether for quartz, a stay of up to 3 min`, then at the end `mend nether: elytra +184 uses,
 28 quartz (9 dug to), back climbed by a pillar of 4 blocks, then through the portal in 4 min; ended: the 3-minute
-bound`. The uses are the named piece's own. A trip that would be refused says only why, and nothing starts.
+bound`. When armour it wears was mended too, the line counts every piece, the named one first: `+204 uses
+(netherite_pickaxe +179, netherite_chestplate +23, netherite_boots +2)`. A trip that would be refused says only why,
+and nothing starts.
 `<piece>` may be the full name (`netherite_pickaxe`) or its kind (`pickaxe`, `boots`).
 
 `!mend` and the mending by itself weigh the trip by what the past trips through the same portal brought: a portal
-whose trips found little is chosen less, one that paid well more.
+whose trips found little is chosen less, one that paid well more. After a trip that found no quartz left near the
+portal, they leave that portal for 30 minutes (`the last trip, 3 minutes ago, found no more quartz near the portal (it
+mined 41 quartz); offered again in 27 minutes`); `!mend nether` goes at any time.
 
 ## The End
 

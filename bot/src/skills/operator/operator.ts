@@ -862,6 +862,41 @@ export function nearStands(box: Box, whole: Box, from: { x: number; z: number })
 }
 
 /**
+ * Track RF18 (F2): a walk to a part goes to the places beside it (nearStands) from which the most of the parts sent after
+ * it are within the server's reach, among those nearly as near as the nearest (AHEAD_SLACK times its straight line and
+ * AHEAD_BLOCKS more). RC18's castle: the places east and west of the site were 54 and 55 blocks from the bot; from the
+ * east every later part was in reach, from the west three more walks were needed. The job's walk took the east (its
+ * navigator's choice), the preview's plan of the same walk the west, and so it priced four walks (290 blocks) against
+ * the job's one (33 blocks). Both now take this goal: the job's walk and the preview's plan of it.
+ */
+export const AHEAD_SLACK = 1.25;
+export const AHEAD_BLOCKS = 8;
+
+/**
+ * Track RF18 (F2): the goal of a walk to `box` from `from` (columns, as nearStands): of the places nearStands gives, those
+ * within AHEAD_SLACK of the nearest that have the most of `later` (the boxes the job sends after this one) within
+ * `reach` chunks; every place when `later` says nothing.
+ */
+export function walkGoals(box: Box, whole: Box, from: { x: number; z: number }, later: readonly Box[] = [], reach = COMMAND_REACH_CHUNKS): { x: number; z: number }[] {
+  const stands = nearStands(box, whole, from);
+  if (stands.length < 2 || later.length === 0) return stands;
+  const seen = new Set<string>();
+  const boxes = later.filter((b) => {
+    const k = `${b.min.x},${b.min.z},${b.max.x},${b.max.z}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const dist = (q: { x: number; z: number }): number => Math.hypot(q.x + 0.5 - from.x, q.z + 0.5 - from.z);
+  const nearest = Math.min(...stands.map(dist));
+  const near = stands.filter((q) => dist(q) <= nearest * AHEAD_SLACK + AHEAD_BLOCKS);
+  const score = (q: { x: number; z: number }): number => boxes.filter((b) => boxInReach(b, { x: q.x + 0.5, z: q.z + 0.5 }, reach)).length;
+  const scores = near.map(score);
+  const best = Math.max(...scores);
+  return near.filter((_, i) => scores[i] === best);
+}
+
+/**
  * Track RF14 (W2): the bot's pace on a walk to a part, blocks a second along its way: the Realm's walks to the parts of
  * a 4 390-command castle went 82.9 blocks in 380 ticks, 62.8 in 287 and 54.9 in 257 (4.27 to 4.38 a second; RC15).
  */
@@ -1002,19 +1037,25 @@ export function probeLeg(nav: ProbeNav, whole: Box, now: () => number = () => pe
  * straight lines, the bot walked 79 s. Track RF17 (F2): each walk as the job walks it, with the walls of the boxes sent
  * before it up and no other (`built`): RC17's preview went round the whole castle's ring, 77 s, and the job, with one
  * part built, walked across the site once in 13.2 s, every other part then in the server's reach. `legs`, when given,
- * gets a word for each walk (`to x z: N blocks`). Blocks.
+ * gets a word for each walk (`to x z: N blocks`). Track RF18 (F2): each walk to the job's own goal (walkGoals: the
+ * places from which the most of the boxes after it are in `reach`; `ahead` false: the nearest of nearStands, as walkNear
+ * with no later parts known). Blocks.
  */
-export async function walkBlocks(boxes: readonly Box[], whole: Box, from: WalkAt, leg?: WalkLeg, reach = COMMAND_REACH_CHUNKS, legs?: string[]): Promise<number> {
+export async function walkBlocks(boxes: readonly Box[], whole: Box, from: WalkAt, leg?: WalkLeg, reach = COMMAND_REACH_CHUNKS, legs?: string[], ahead = true): Promise<number> {
   let at: WalkAt = { ...from };
   let total = 0;
   const built: Box[] = [];
-  for (const box of boxes) {
+  for (const [i, box] of boxes.entries()) {
     // (Track RF16, F8: within the server's own reach, `reach` (serverReach): walkNear asks it and walks none)
     if (boxInReach(box, at, reach)) {
       built.push(box);
       continue;
     }
-    const stands = nearStands(box, whole, at).map((s) => ({ x: s.x + 0.5, z: s.z + 0.5 }));
+    const mid = (c: { x: number; z: number }): XZ => ({ x: c.x + 0.5, z: c.z + 0.5 });
+    const all = nearStands(box, whole, at).map(mid);
+    // (Track RF18, F2: the job's own goal: the places from which the most of the parts after it are in reach)
+    // (`ahead` false: a walk to the nearest of them, as walkNear walks with no parts after it known)
+    const stands = (ahead ? walkGoals(box, whole, at, boxes.slice(i + 1), reach) : nearStands(box, whole, at)).map(mid);
     if (!stands.length) {
       built.push(box);
       continue;
@@ -1022,7 +1063,8 @@ export async function walkBlocks(boxes: readonly Box[], whole: Box, from: WalkAt
     const up = built.length ? boundsOf(built) : undefined;
     const ring = up ? buildRing(up) : undefined;
     const inside = !!ring && insideRing(ring, at);
-    const walked = await leg?.(at, stands, inside, [...built]);
+    // (as the job: the whole of nearStands when no way to those is found)
+    const walked = (await leg?.(at, stands, inside, [...built])) ?? (stands.length < all.length ? await leg?.(at, all, inside, [...built]) : undefined);
     built.push(box);
     if (walked) {
       total += walked.blocks;

@@ -634,6 +634,15 @@ a smelt: `smeltFit` fits a step to the time the job's bound leaves (15 minutes b
 ingots: the output was taken once, at the end, 46 of 58 (the room of that stack), and 12 ingots and their experience
 stayed in the furnace; now the 58 come out over 10 takes and the step ends when the pieces are mended.
 
+A smelt that ends with items still in the furnace says so and leaves them as the bot's own furnace output (Track RF18):
+the cooker keeps its last look at the furnace's input and output (`CookResult.leftIn`), logs `cook: left in the furnace
+at x y z (interrupted): 5 raw_copper not smelted, 2 copper_ingot not taken`, the smelt's line adds `; left in the
+furnace: ... (the next !mend takes it)`, and commands-smelt.ts keeps the furnace as the one its last smelt left items in
+(`SmeltControl.held`, with what it holds for the offer's price), so the next `!mend` and the mend chore take it first.
+A furnace window gone under a smelt (a lost connection takes the world's windows with it) ends the smelt `interrupted`;
+before, the cooker read that as an empty input and ended `done`: on a Realm 29 ingots waited and 59 raw copper went
+in, 83 ingots came out and nothing said the other 5.
+
 The piece comes into the hotbar once for the whole job (a move or swap per ore takes longer than the orbs). A step that
 gave nothing is not chosen again. The steps are the bot's own commands; `!mend stop`, `!stop` and every command that
 moves the bot end the job. The mine source walks and digs away from where the bot stands, so it keeps the strict rule:
@@ -648,6 +657,13 @@ with nothing mended it names the cause, the hand's last refusal in a step that p
 (uses gained 0: not held: a zombie 5 blocks off with a clear way to me (6 path blocks)) in 1 min: smelted 8 raw_iron;
 stopped: ...`. The no-source reason lists what is missing: fuel, something to smelt, an ore with a pickaxe, the post's
 reason. The whole end line is logged as `mend: the job's end: ...` (a chat reply may be cut at its limit).
+Each piece is paired with itself (Track RF18, `pairPieces`): of its name, never one whose enchantments, prior work or
+given name differ (`MendPiece.ident`, `pieceIdent`), the nearest in uses first, then the one in the same place; with
+two netherite pickaxes, one at 1531 of 2031 and one full, the line read the full one (`netherite_pickaxe 1531 ->
+2031/2031`) where the damaged one had gone to about 1820. A Nether trip's step line says the trip's own count, every
+Mending piece's uses, the piece first (`mend: went to the Nether for quartz (41 mined): +204 uses (netherite_pickaxe
++179, netherite_chestplate +23, netherite_boots +2)`), the same words as the trip's own line (Track RF18: the trip said
+`netherite_pickaxe +179 uses`, its piece's, and the job `+204 uses`, every piece's).
 
 Each step's choice is logged in one line with the offers it was chosen over (Track RF17, `choiceLine`): `mend: chose a
 trip to the Nether for quartz (the portal 60 blocks off) for 57 points: the fastest offer, 22 points a minute; offers:

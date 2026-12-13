@@ -43,6 +43,18 @@ export interface MendPiece {
   wornOut: boolean;
   /** Track K11: the anvil's prior-work tag (NBT `RepairCost`) when over 0: `!mend status` says the renewals left. */
   repairCost?: number;
+  /**
+   * Track RF18 (F3): what tells this item from another of its name besides its wear (its enchantments, prior work and
+   * given name; `pieceIdent`), when it has any: the job's end line pairs a piece before with the same piece after.
+   */
+  ident?: string;
+}
+
+/** Track RF18 (F3): an item's identity beyond its name and wear (undefined: nothing tells it from another of its name). */
+export function pieceIdent(it: Pick<ItemStack, 'enchants' | 'repairCost' | 'customName'>): string | undefined {
+  const e = [...(it.enchants ?? [])].sort((a, b) => a.id - b.id || a.lvl - b.lvl).map((x) => `${x.id}:${x.lvl}`);
+  if (!e.length && !(it.repairCost && it.repairCost > 0) && !it.customName) return undefined;
+  return `${e.join(',')}|${it.repairCost ?? 0}|${it.customName ?? ''}`;
 }
 
 export interface GearInventory {
@@ -63,7 +75,8 @@ export function gearPieces(inv: GearInventory, toolWearLimit: number, mendAt: nu
     if (max === undefined || left === undefined) return;
     const mending = hasMending(it);
     const aside = mending && (!!setAsideForMending(it, toolWearLimit, mendAt) || (left <= Math.max(toolWearLimit, mendReserve(it.name, mendAt)) && left < max));
-    out.push({ name: it.name, where, slot, left, max, mending, aside, wornOut: left <= toolWearLimit, ...(it.repairCost && it.repairCost > 0 ? { repairCost: it.repairCost } : {}) });
+    const ident = pieceIdent(it);
+    out.push({ name: it.name, where, slot, left, max, mending, aside, wornOut: left <= toolWearLimit, ...(it.repairCost && it.repairCost > 0 ? { repairCost: it.repairCost } : {}), ...(ident ? { ident } : {}) });
   };
   (inv.window(WINDOW_ARMOR)?.slots ?? []).forEach((it, i) => add(it, 'worn', i));
   add(inv.window(WINDOW_OFFHAND)?.slots[0], 'offhand', 0);

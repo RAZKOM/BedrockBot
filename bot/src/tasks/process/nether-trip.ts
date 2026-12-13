@@ -96,6 +96,19 @@ const SIGHT_DIGS = 3;
 /** An ore with a face open is priced this many blocks nearer than a buried one (no dig). */
 const BURIED_EXTRA = 4;
 const QUARTZ: ReadonlySet<string> = new Set(['quartz_ore']);
+/**
+ * Track RF18 (F1): the portal's own area: the body within this many blocks (along the ground) of where it stood when the
+ * stay began (the step off the portal), and within PORTAL_AREA_DY of it in height. An ore left from farther off was left
+ * for where the body happened to stand (the tunnel from there too long, the walk from there unreachable), not for
+ * itself: RC18's first trip ended `277 quartz ores within 24: 277 failed or left`, all judged from a pocket 16 blocks from
+ * the portal, and the next trip dug 37 of them from the portal in 2 minutes.
+ */
+export const PORTAL_AREA = 4;
+const PORTAL_AREA_DY = 2;
+/** Track RF18 (F1): times a stay walks back to the portal's area to judge again the ores left from away from it. */
+export const REGROUPS = 2;
+/** Track RF18 (F1): the walk back to the portal's area: this many ticks at most. */
+const REGROUP_TICKS = 600;
 
 /** An ore the stay goes for: a face of it open (walked to) or buried (dug to). */
 interface OreCand {
@@ -188,12 +201,22 @@ export interface NetherTripReport {
   why: string;
   /** Uses mended on the piece the trip went for (RC16 fault 5: never another piece's, never below 0), quartz mined, points to the bar. */
   uses: number;
+  /**
+   * Track RF18 (F4): the uses every Mending piece gained on the trip (the piece's and the others', each name at 0 at
+   * least), and in words (`usesWords`): the trip's line and the mend job's step line say this one count (RC18: the trip
+   * said `+179 uses`, the piece's, and the mend job `+204 uses`, every piece's).
+   */
+  usesAll: number;
+  usesLine: string;
   quartz: number;
   bar: number;
   /** Track NQ2: the points picked up (every Mending piece's uses gained and the bar), and those that reached the piece. */
   picked: number;
   piece: number;
-  /** RC16 fault 1: the stay found no quartz left over loaded ground round the portal (the planner's `mined out`). */
+  /**
+   * RC16 fault 1: the stay found no quartz left over loaded ground round the portal (the planner's `mined out`); Track
+   * RF18 (F1): every ore left was left for itself or from the portal's area, none for where the body happened to stand.
+   */
   minedOut: boolean;
   /** Track NQ2: blocks dug to buried ores, ores reached by a tunnel, openings onto a liquid and those closed, the climb back up. */
   dug: number;
@@ -229,6 +252,20 @@ export function usesGained(before: ReadonlyMap<string, number>, after: ReadonlyM
   const out = new Map<string, number>();
   for (const [name, n] of after) out.set(name, Math.max(0, n - (before.get(name) ?? n)));
   return out;
+}
+
+/**
+ * Track RF18 (F4): the uses gained in words, the piece first: `netherite_pickaxe +179 uses`, or with other pieces
+ * `+204 uses (netherite_pickaxe +179, netherite_chestplate +23, netherite_boots +2)`; undefined: none gained.
+ */
+export function usesWords(gained: ReadonlyMap<string, number>, piece?: string): string | undefined {
+  const got = [...gained].filter(([k, n]) => n > 0 || k === piece);
+  if (piece && !got.some(([k]) => k === piece)) got.push([piece, 0]);
+  got.sort((a, b) => Number(b[0] === piece) - Number(a[0] === piece) || b[1] - a[1]);
+  const all = got.reduce((a, [, n]) => a + n, 0);
+  if (!got.length) return undefined;
+  if (got.length === 1) return `${got[0]![0]} +${plural(got[0]![1], 'use')}`;
+  return `+${plural(all, 'use')} (${got.map(([k, n]) => `${k} +${n}`).join(', ')})`;
 }
 const LAVA = new Set(['lava', 'flowing_lava']);
 /** A fortress's and a bastion's own blocks: no ore within STRUCTURE_KEEP of one is mined (not in scope: their mobs). */
@@ -283,6 +320,17 @@ export class NetherTripProcess extends BaseProcess {
   private staged = false;
   private handWas: { want: string | undefined; job: boolean } | undefined;
   private failed = new Set<string>();
+  /**
+   * Track RF18 (F1): the ores in `failed` left from away from the portal's area (PORTAL_AREA) for where the body stood (a
+   * tunnel too long, a walk unreachable from there), not for themselves: judged again from the portal's area before the
+   * portal is called mined out.
+   */
+  private readonly failedAway = new Set<string>();
+  /** Track RF18 (F1): where the body stood when the stay began (the portal's area), and the walks back to it. */
+  private stayFrom: Vec3 | undefined;
+  private regroups = 0;
+  /** Track RF18 (F1): the ore under way was picked with the body away from the portal's area. */
+  private pickedAway = false;
   /** Track NQ2: how many times each ore was picked (ORE_TRIES). */
   private readonly tries = new Map<string, number>();
   private homeAt: Vec3 | undefined;
@@ -613,6 +661,7 @@ export class NetherTripProcess extends BaseProcess {
   /** The stay: quartz round the portal, nearest the body first, until a bound, a ghast or no more ore. */
   private async stay(t: number): Promise<void> {
     this.stayAt ??= this.now();
+    this.stayFrom ??= { ...(this.d.portal.position() ?? this.d.world.self.pos) };
     if (!this.staged) {
       this.handWas = { want: this.d.hand.want, job: this.d.hand.job };
       this.d.hand.want = this.piece;
@@ -638,10 +687,19 @@ export class NetherTripProcess extends BaseProcess {
         }
         const ore = this.nextOre();
         if (!ore) {
+          // Track RF18 (F1): the ores left from away from the portal's area are judged again from it (twice at most)
+          if (this.failedAway.size > 0 && this.regroups < REGROUPS) {
+            this.regroups++;
+            const back = await this.regroup(t);
+            if (t !== this.token) return;
+            if (back) continue;
+          }
           this.log.info(`nether trip: no ore left: ${this.oreSkips()}`);
           const g = this.ground();
           // (never `mined out` from a search over ground not loaded: the next trip would never be offered)
           if (g.missing > 0) this.stayWhy = `no quartz found within ${NETHER_RADIUS} blocks of the portal (${g.missing} of ${plural(g.of, 'chunk')} round it never loaded)`;
+          // (Track RF18, F1: nor from ores left for where the body stood, away from the portal: the next trip goes on)
+          else if (this.failedAway.size > 0) this.stayWhy = `no more quartz I could reach from where I stood (${plural(this.failedAway.size, 'ore')} left away from the portal)`;
           else {
             this.minedOut = true;
             this.stayWhy = `no more quartz within ${NETHER_RADIUS} blocks of the portal`;
@@ -661,6 +719,44 @@ export class NetherTripProcess extends BaseProcess {
         }
       }
     }
+  }
+
+  /** Track RF18 (F1): the body is in the portal's area (PORTAL_AREA of where the stay began). */
+  private atPortal(): boolean {
+    const me = this.d.portal.position();
+    const at = this.stayFrom;
+    if (!me || !at) return true;
+    return Math.hypot(me.x - at.x, me.z - at.z) <= PORTAL_AREA && Math.abs(me.y - at.y) <= PORTAL_AREA_DY;
+  }
+
+  /**
+   * Track RF18 (F1): no ore left but some left from away from the portal's area: back to it (the climb to the portal's
+   * level, then a walk to where the stay began) and those ores forgotten, so each is judged again from there; false when
+   * the body did not get back (the ores stay left, and the portal is not called mined out).
+   */
+  private async regroup(t: number): Promise<boolean> {
+    const at = this.stayFrom;
+    const me = this.d.portal.position();
+    const n = this.failedAway.size;
+    if (!at || !me) return false;
+    this.line = 'back to the portal to look for quartz from there';
+    this.log.info(`nether trip: ${plural(n, 'ore')} left from where I stood (${fmt(me)}, ${plural(Math.round(Math.hypot(me.x - at.x, me.z - at.z)), 'block')} from the portal): back to the portal to judge them from there`);
+    if (this.d.tunnel && Math.floor(me.y + 1e-6) < Math.floor(at.y + 1e-6)) {
+      await this.climb(t);
+      if (this.halted(t)) return false;
+    }
+    if (!this.atPortal()) {
+      const w = await this.d.mover.goto({ type: 'near', p: { x: Math.floor(at.x), y: Math.floor(at.y + 1e-6), z: Math.floor(at.z) }, r: 1 }, { timeoutTicks: REGROUP_TICKS, maxWay: ORE_WAY });
+      if (this.halted(t)) return false;
+      if (!w.ok && !this.atPortal()) {
+        this.log.info(`nether trip: the walk back to the portal: ${w.reason ?? 'failed'}`);
+        return false;
+      }
+    }
+    if (!this.atPortal()) return false;
+    for (const key of this.failedAway) this.failed.delete(key);
+    this.failedAway.clear();
+    return true;
   }
 
   /** RC16 fault 1: the columns within NETHER_RADIUS of the portal not loaded yet (no `isLoaded` known: none missing). */
@@ -695,7 +791,9 @@ export class NetherTripProcess extends BaseProcess {
     const key = `${p.x},${p.y},${p.z}`;
     const tries = (this.tries.get(key) ?? 0) + 1;
     this.tries.set(key, tries);
-    if (tries > ORE_TRIES) return this.fail(p, `picked ${ORE_TRIES} times, never mined`);
+    // (Track RF18, F1: judged from where the body stood when it picked the ore: the walks near it are the judging's own)
+    this.pickedAway = !this.atPortal();
+    if (tries > ORE_TRIES) return this.fail(p, `picked ${ORE_TRIES} times, never mined`, 0, true);
     this.line = `mining quartz at ${fmt(p)} (${this.stats.quartz} so far)`;
     let reached = false;
     if (ore.exposed) {
@@ -707,7 +805,7 @@ export class NetherTripProcess extends BaseProcess {
     if (!reached) {
       const r = await this.digTo(t, p);
       if (t !== this.token || this.stayWhy) return;
-      if (!r.ok) return this.fail(p, r.why, r.vein);
+      if (!r.ok) return this.fail(p, r.why, r.vein, r.lava === true);
       p = r.ore;
       this.stats.buried++;
     }
@@ -720,7 +818,7 @@ export class NetherTripProcess extends BaseProcess {
       const quartz = this.d.world.blockAt(sight.blocker)?.name === 'quartz_ore';
       const r = await this.safeDig(t, sight.blocker, quartz);
       if (t !== this.token) return;
-      if (r.kind !== 'ok') return this.fail(p, `the block in the way at ${fmt(sight.blocker)}: ${r.why}`, r.kind === 'lava' ? LAVA_KEEP : 0);
+      if (r.kind !== 'ok') return this.fail(p, `the block in the way at ${fmt(sight.blocker)}: ${r.why}`, r.kind === 'lava' ? LAVA_KEEP : 0, r.kind === 'lava');
       if (quartz) {
         this.stats.quartz++;
         await this.d.hand.afterOre?.();
@@ -730,7 +828,7 @@ export class NetherTripProcess extends BaseProcess {
     if (this.halted(t)) return;
     const r = await this.safeDig(t, p, true);
     if (t !== this.token) return;
-    if (r.kind !== 'ok') return this.fail(p, r.kind === 'failed' ? `the dig: ${r.why}` : r.why, r.kind === 'lava' ? LAVA_KEEP : 0);
+    if (r.kind !== 'ok') return this.fail(p, r.kind === 'failed' ? `the dig: ${r.why}` : r.why, r.kind === 'lava' ? LAVA_KEEP : 0, r.kind === 'lava');
     this.stats.quartz++;
     await this.d.hand.afterOre?.();
     if (this.halted(t)) return;
@@ -743,7 +841,7 @@ export class NetherTripProcess extends BaseProcess {
    * most, else from a walk near the ore first. Ends in reach of the ore, or with another quartz as the next block (`ore`:
    * mined first).
    */
-  private async digTo(t: number, ore: Vec3): Promise<{ ok: true; ore: Vec3 } | { ok: false; why: string; vein: number }> {
+  private async digTo(t: number, ore: Vec3): Promise<{ ok: true; ore: Vec3 } | { ok: false; why: string; vein: number; lava?: boolean }> {
     const tw = this.tunnelWorld();
     if (!tw) return { ok: false, why: 'buried (no digging)', vein: 0 };
     let plan = this.planTo(tw, ore);
@@ -775,7 +873,7 @@ export class NetherTripProcess extends BaseProcess {
     if (!plan) return { ok: false, why: 'no place to dig from', vein: 0 };
     if (plan.dug > 0) this.line = `digging to quartz at ${fmt(ore)} (${plural(plan.dug, 'block')})`;
     const r = await this.runSteps(t, plan);
-    if (r.kind !== 'ok') return { ok: false, why: r.why, vein: r.kind === 'lava' ? LAVA_KEEP : 0 };
+    if (r.kind !== 'ok') return { ok: false, why: r.why, vein: r.kind === 'lava' ? LAVA_KEEP : 0, ...(r.kind === 'lava' ? { lava: true } : {}) };
     return { ok: true, ore: plan.end === 'ore' && plan.ore ? plan.ore : ore };
   }
 
@@ -1013,14 +1111,26 @@ export class NetherTripProcess extends BaseProcess {
     if (this.phase === 'stay' && this.controlled) this.d.cancel();
   }
 
-  private fail(p: Vec3, why: string, vein = 0): void {
-    this.failed.add(`${p.x},${p.y},${p.z}`);
+  /**
+   * Leave ore `p` (and the ores within `vein` of it). Track RF18 (F1): unless `own` (the ore's own cause: picked
+   * ORE_TRIES times, a dig by it opened onto lava), an ore picked while the body stood away from the portal's area is
+   * left for where the body stood (`failedAway`): judged again from the portal's area before the portal is called mined
+   * out. (Picked from the portal's area, the walks near it and the tunnels from them were that judging.)
+   */
+  private fail(p: Vec3, why: string, vein = 0, own = false): void {
+    const away = !own && this.pickedAway;
+    const leave = (key: string): void => {
+      this.failed.add(key);
+      if (away) this.failedAway.add(key);
+      else this.failedAway.delete(key);
+    };
+    leave(`${p.x},${p.y},${p.z}`);
     this.stats.failedOres++;
     let more = 0;
     if (vein > 0) {
       for (const q of this.d.world.find((b, q) => b.name === 'quartz_ore' && !this.failed.has(`${q.x},${q.y},${q.z}`), { origin: p, radius: vein + 1, max: 64 })) {
         if (Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y), Math.abs(q.z - p.z)) > vein) continue;
-        this.failed.add(`${q.x},${q.y},${q.z}`);
+        leave(`${q.x},${q.y},${q.z}`);
         more++;
       }
     }
@@ -1081,7 +1191,9 @@ export class NetherTripProcess extends BaseProcess {
     const n = new Map<string, number>();
     for (const p of all) {
       const buried = !this.d.tunnel && !isExposed((q) => w.blockAt(q), p);
-      const why = this.failed.has(`${p.x},${p.y},${p.z}`) ? 'failed or left' : buried ? 'buried (no digging)' : (this.oreKept(p, built) ?? 'none');
+      const key = `${p.x},${p.y},${p.z}`;
+      // (Track RF18, F1: those left for where the body stood, away from the portal, apart)
+      const why = this.failedAway.has(key) ? 'left from away from the portal' : this.failed.has(key) ? 'failed or left' : buried ? 'buried (no digging)' : (this.oreKept(p, built) ?? 'none');
       n.set(why, (n.get(why) ?? 0) + 1);
     }
     return `${plural(all.length, 'quartz ore')} within ${NETHER_RADIUS}${n.size ? `: ${[...n].map(([k, v]) => `${v} ${k}`).join(', ')}` : ''}`;
@@ -1161,8 +1273,10 @@ export class NetherTripProcess extends BaseProcess {
     const bar = xp !== undefined && this.xp0 !== undefined ? Math.max(0, Math.round(xp - this.xp0)) : 0;
     const all = [...gained.values()].reduce((a, n) => a + n, 0);
     const ms = this.now() - this.startedAt;
+    // (Track RF18, F4: every piece's uses, the piece first: one count with the mend job's step line)
+    const words = usesWords(gained, this.piece);
     const parts = [
-      this.piece ? `${this.piece} +${plural(uses, 'use')}` : undefined,
+      words,
       this.stats.quartz ? `${this.stats.quartz} quartz${this.stats.buried ? ` (${this.stats.buried} dug to)` : ''}` : undefined,
       bar ? `${plural(bar, 'point')} to the bar` : undefined,
       this.backHow && this.backHow !== 'never left' ? `back ${this.backHow}` : undefined,
@@ -1174,6 +1288,8 @@ export class NetherTripProcess extends BaseProcess {
       line,
       why,
       uses,
+      usesAll: all,
+      usesLine: words ?? '+0 uses',
       quartz: this.stats.quartz,
       bar,
       picked: all / USES_PER_XP + bar,

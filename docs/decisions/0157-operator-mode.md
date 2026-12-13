@@ -322,6 +322,17 @@ parts sent before it, by the navigator and in the fallback alike, and the previe
 rf17.test.ts, the castle's boxes and order over flat ground at that reach: one walk, 10 to 16 s (the whole build's
 ring: more than 10 blocks longer). Details in [../dev/operator.md](../dev/operator.md).
 
+## Addendum: the walk's goal, the job's and the preview's (Track RF18)
+
+On a Realm the same castle previewed `about 290 blocks ... 68 s of it walking` (four walks, the first to the west side)
+while the job's walk went east and had every part but one in reach after 27.7 blocks: two places 54 and 55 blocks off,
+and the job's navigator and the preview's plan took different ones. Decided: a walk to a part goes to the places beside
+it from which the most of the parts sent after it are in the server's reach, among those within 1.25 times the
+nearest's straight line and 8 blocks more, in the job and the preview alike; the job walks to the other places only
+when no way to those is found. Measured: unit rf18.test.ts, the castle's boxes over ground where the west is the
+cheaper plan: one walk of 60.8 blocks (four walks of 202 before), within 2x of both Realm walks (33.1 cut short, 60.8).
+Details in [../dev/operator.md](../dev/operator.md).
+
 ## Open points
 
 - No Realm run and no real-player run; the timings are a local server's.

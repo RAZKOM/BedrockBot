@@ -313,7 +313,17 @@ A walk the navigator cannot plan goes round the same ring (straight when nothing
 names each walk (`(to X Z: N blocks)`, `(not planned)` for one priced round the ring). On a Realm's castle the
 preview said `77 s of it walking` (about 333 blocks) where the job sent part 4 from where it stood, walked once to
 send part 6 (60.8 blocks in 13.2 s) and had every other part in reach from there; the same build over flat ground
-in the unit case now previews that one walk, 10 to 16 s. The
+in the unit case now previews that one walk, 10 to 16 s. Track RF18: a walk goes to the job's own goal, the same in
+the job and in the preview (`walkGoals`): of the places `nearStands` gives, those within `AHEAD_SLACK` (1.25) times
+the nearest's straight line plus `AHEAD_BLOCKS` (8) from which the most of the parts sent after it are within the
+server's reach (`walkNear`'s `later`, the job's stages after this one; `walkBlocks` the boxes after it); the job walks
+to the rest of the places only when no way to those is found. On a Realm the same castle previewed `about 290 blocks
+... 68 s of it walking` in four walks (the first to the west side, 67.9 blocks) while the job's walk went east and,
+cut short by a fight after 27.7 blocks, had every part in reach from there but the one it stood on (5.4 blocks more):
+the places west and east of the site were 55 and 54 blocks off, and the job's navigator and the preview's plan took
+different ones; from the east every later part is in reach, from the west three more walks were needed. With the job's
+goal the preview makes the one walk east (the unit case: 60.8 blocks over ground where the west is the cheaper plan,
+202 blocks in four walks before). The
 preview logs its walking and the reach it took (`operator: build ...: about 55 blocks of walking to the parts, the
 server's reach 4.12 chunks`). The status line counts the parts done as the stop line does and
 names the part walked to or sent (`10 of 20 parts done, sending part 15`; it said `part 15 of 20`).

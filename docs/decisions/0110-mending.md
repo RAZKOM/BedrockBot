@@ -553,3 +553,19 @@ real changes of 226 and 340; a typed `!mend` stood 581 s by a furnace for 58 raw
 
 Measured: unit rf17.test.ts (F3, F4, F5 fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
 "`!mend`: the job and its sources" and "Where the points went: the ledger".
+
+## Addendum (2026-12-13): the end line's pieces, one count for a trip, the furnace's leftovers (Track RF18)
+
+Realm check 18: with two netherite pickaxes the end line read the full one (`1531 -> 2031/2031`); a Nether trip said
+`+179 uses` (its piece's) where the job said `+204 uses` (every piece's); a smelt cut short by a lost connection took 83
+of 88 ingots and said nothing of the rest.
+
+1. **Each piece paired with itself.** By name, never across differing enchantments, prior work or given name, the
+   nearest in uses first, then the same place.
+2. **One count for a trip.** The trip's line and the job's step line both say every Mending piece's uses, the piece
+   first, from the trip's own count.
+3. **What a smelt leaves is said and kept.** The furnace's last seen input and output are logged and kept as the bot's
+   own furnace output, which the next `!mend` takes first; a furnace window gone mid-smelt ends it `interrupted`.
+
+Measured: unit rf18.test.ts (F3, F4, F5 fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
+"`!mend`: the job and its sources".

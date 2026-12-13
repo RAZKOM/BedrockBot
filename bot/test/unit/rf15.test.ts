@@ -77,7 +77,10 @@ describe('F1: the preview counts the walks to the parts along the way, round the
       return Promise.resolve({ to: s, blocks: Math.hypot(s.x - at.x, s.z - at.z) });
     };
     expect((await opx.walkBlocks(order, whole, from, straight)) / op.WALK_BLOCKS_PER_S).toBeLessThan(31);
-    const s = (await opx.walkBlocks(order, whole, from)) / op.WALK_BLOCKS_PER_S;
+    // (Track RF18, F2: the job then walked to the nearest place beside each part; it now walks to where the most parts
+    // after it are in reach (walkGoals), so RC15's run is the walk with no parts after it known: `ahead` false)
+    const wb = opx.walkBlocks as unknown as (b: readonly Box[], w: Box, f: { x: number; z: number }, leg: undefined, reach: undefined, legs: undefined, ahead: boolean) => Promise<number>;
+    const s = (await wb(order, whole, from, undefined, undefined, undefined, false)) / op.WALK_BLOCKS_PER_S;
     expect(s).toBeGreaterThan(79 * 0.75);
     expect(s).toBeLessThan(79 * 1.25);
   });

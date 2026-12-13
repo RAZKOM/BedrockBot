@@ -63,6 +63,7 @@ import {
   IN_FLIGHT_PER_MINUTE,
   boxInReach,
   nearStands,
+  walkGoals,
   probeLeg,
   walkBlocks,
   chunkD2,
@@ -1021,7 +1022,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
    * the night, a flight) waits at the gate for the job's turn again and walks again from where the bot is then, as a
    * command does; only a walk the job kept the body through ends it.
    */
-  const walkNear = async (box: Box, label: string, whole: Box, job: string, again: string, gate: Gate, before?: () => Promise<void>, perMinute?: number): Promise<string | undefined> => {
+  const walkNear = async (box: Box, label: string, whole: Box, job: string, again: string, gate: Gate, before?: () => Promise<void>, perMinute?: number, later?: readonly Box[]): Promise<string | undefined> => {
     const ok = (s: Vec3 | undefined): boolean => !!s && boxInReach(box, s) && !playerOver(box, [s]);
     let beforeRan = false;
     for (;;) {
@@ -1040,9 +1041,15 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       }
       const stands = nearStands(box, whole, self);
       if (!stands.length) return `${label} is too far from anywhere I may stand`;
-      log.info(`operator: ${job}: walking to within the server's reach of ${label} (${plural(stands.length, 'place')} beside it)`);
+      // (Track RF18, F2: the places from which the most of the parts after this one are in the server's reach, as the
+      // preview plans the walk; the rest of them only when no way to those is found)
+      const ahead = later?.length ? walkGoals(box, whole, self, later, serverReach(reachSeen)) : stands;
+      log.info(`operator: ${job}: walking to within the server's reach of ${label} (${plural(ahead.length, 'place')} beside it${ahead.length < stands.length ? `, the ${ahead.length === 1 ? 'one' : 'ones'} with the most parts after it in reach of ${stands.length}` : ''})`);
       const lost = gate.lost();
-      const res = await walk({ type: 'any', goals: stands.map((s) => ({ type: 'xz' as const, x: s.x, z: s.z })) }, { digWay: false, allowBreak: false, allowPlace: false, hurtFalls: false, timeoutTicks: 3600 });
+      const opts = { digWay: false, allowBreak: false, allowPlace: false, hurtFalls: false, timeoutTicks: 3600 };
+      const goal = (q: readonly { x: number; z: number }[]): NavGoal => ({ type: 'any', goals: q.map((s) => ({ type: 'xz' as const, x: s.x, z: s.z })) });
+      let res = await walk(goal(ahead), opts);
+      if (!res.ok && ahead.length < stands.length && gate.lost() === lost && !ok(d.position())) res = await walk(goal(stands), opts);
       if (ok(d.position())) return undefined;
       if (gate.lost() !== lost) {
         // (the Realm 2026-12-11: a zombie's guard fight cut the undo's walk to part 4, and the job ended `I could not
@@ -1057,6 +1064,15 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
   };
   /** Track B36: a build's steps (no world in them), kept with its plan for the parts planned when the bot gets there. */
   const resolvedOf = new WeakMap<OpPlan, ResolvedBuild>();
+  /**
+   * Track RF18 (F2): the box a part's stage `k` sends commands to, as the preview's walks and the job's take it (none: the
+   * stage sends nothing): its planned box, or its columns while not planned.
+   */
+  const sentBox = (p: InstantPart, k: number): Box[] => {
+    const q = p.plan;
+    if (k === 0) return p.actions.length && (!q || q.commands || p.holds) ? [q ? q.box : p.cut.box] : [];
+    return q?.passes[k as 0 | 1 | 2].length ? [q.box] : [];
+  };
   /** Track B36: the boxes a build changes: each part's that sets something (planned: its grid's box; not yet: its columns). */
   const partBoxes = (parts: readonly InstantPart[]): Box[] => parts.flatMap((p) => (p.plan ? (p.plan.commands || p.holds ? [p.plan.box] : []) : p.actions.length ? [p.cut.box] : []));
   /**
@@ -1105,12 +1121,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     // of a build of 4 390 commands previewed at 28 s)
     const self = facts().self;
     if (many && self) {
-      const order = stageOrder(parts.map((p) => p.cut)).flatMap(([i, k]) => {
-        const p = parts[i]!;
-        const q = p.plan;
-        if (k === 0) return p.actions.length && (!q || q.commands || p.holds) ? [q ? q.box : p.cut.box] : [];
-        return q?.passes[k].length ? [q.box] : [];
-      });
+      const order = stageOrder(parts.map((p) => p.cut)).flatMap(([i, k]) => sentBox(parts[i]!, k));
       // (Track RF15, F1: each walk planned by the navigator over the known world as walkNear walks it, else round the
       // build: the castle's preview said 30 s of walking by the straight lines and the bot walked 79 s round it)
       const nav = o.walkNav ?? d.skills?.nav;
@@ -1300,23 +1311,23 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         }
       };
       /** The bot within the server's reach of `box` and off it; a walk to beside it when not (after reading back what is done here). */
-      const near = async (i: number, box: Box, label: string): Promise<string | undefined> => {
+      const near = async (i: number, box: Box, label: string, later?: readonly Box[]): Promise<string | undefined> => {
         // (Track RF14, W4: the status line names the part walked to)
         st.part = i;
         st.walking = true;
         try {
-          return await walkNear(box, label, b.box, plan.label, '!build resume', gate, readBack, perMinute);
+          return await walkNear(box, label, b.box, plan.label, '!build resume', gate, readBack, perMinute, later);
         } finally {
           st.walking = false;
         }
       };
       /** A part's plan (one not loaded when the build was shown: the bot goes near it, then reads it). */
-      const planned = async (i: number): Promise<PartPlan | string> => {
+      const planned = async (i: number, later?: readonly Box[]): Promise<PartPlan | string> => {
         const p = parts[i]!;
         if (p.plan) return p.plan;
         if (!r) return `part ${i + 1} was not planned`;
         const label = `part ${i + 1} (${p.cut.box.min.x} ${p.cut.box.min.z} to ${p.cut.box.max.x} ${p.cut.box.max.z})`;
-        const far = await near(i, p.cut.box, label);
+        const far = await near(i, p.cut.box, label, later);
         if (far) return far;
         for (let waited = 0; ; waited += 500) {
           const q = await planOne(r, p, many, touched);
@@ -1391,16 +1402,20 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           inFlight,
         );
       };
-      for (const [i, k] of stageOrder(parts.map((p) => p.cut))) {
+      const stages = stageOrder(parts.map((p) => p.cut));
+      // (Track RF18, F2: the boxes sent after stage `j`, as the preview's walks count them: a walk goes where the most
+      // of them are in reach)
+      const laterOf = (j: number): Box[] => stages.slice(j + 1).flatMap(([i, k]) => sentBox(parts[i]!, k));
+      for (const [j, [i, k]] of stages.entries()) {
         const p = parts[i]!;
         if (k === 0 && p.actions.length) {
-          const q = await planned(i);
+          const q = await planned(i, laterOf(j));
           if (typeof q === 'string') {
             why = q;
             break;
           }
           if (q.commands === 0 && !p.holds) continue;
-          why = many ? await near(i, q.box, `part ${i + 1}`) : undefined;
+          why = many ? await near(i, q.box, `part ${i + 1}`, laterOf(j)) : undefined;
           if (why) break;
           if (!(await gate.go())) {
             why = 'stopped';
@@ -1413,7 +1428,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         } else if (k > 0) {
           const q = p.plan;
           if (q?.passes[k].length) {
-            why = many ? await near(i, q.box, `part ${i + 1}`) : undefined;
+            why = many ? await near(i, q.box, `part ${i + 1}`, laterOf(j)) : undefined;
             if (why) break;
             why = await pass(i, q, k);
             if (why) break;

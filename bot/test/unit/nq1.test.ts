@@ -517,8 +517,10 @@ describe('the quartz trip as a source of experience (tasks/process/mend.ts, xp-p
     expect(sourceRefusal({ ...ok, gold: false })).toBe('no golden armour piece to wear there');
     expect(sourceRefusal({ ...ok, pickaxe: false })).toBe('no pickaxe');
     expect(sourceRefusal({ ...ok, food: 13 })).toBe('health or food under 14');
-    // the last trip found the ores a walk reaches mined out: never again by the planner (an hour later too)
-    expect(sourceRefusal({ ...ok, last: { agoMs: 3_600_000, mended: false, quartz: 19, minedOut: true } })).toBe('the quartz near the portal is mined out (the last trip: 19 ores)');
+    // the last trip found the ores a walk reaches mined out: not by the planner for a while (Track RF18, F1: 30 minutes,
+    // then offered again at its trips' price; before: until a restart)
+    expect(sourceRefusal({ ...ok, last: { agoMs: 600_000, mended: false, quartz: 19, minedOut: true } })).toBe('the last trip, 10 minutes ago, found no more quartz near the portal (it mined 19 quartz); offered again in 20 minutes');
+    expect(sourceRefusal({ ...ok, last: { agoMs: 3_600_000, mended: false, quartz: 19, minedOut: true } })).toBeUndefined();
     // ended for another reason without mending: 10 minutes, then again
     expect(sourceRefusal({ ...ok, last: { agoMs: 120_000, mended: false, quartz: 4, minedOut: false } })).toBe('the last trip ended 2 minutes ago');
     expect(sourceRefusal({ ...ok, last: { agoMs: 11 * 60_000, mended: false, quartz: 4, minedOut: false } })).toBeUndefined();

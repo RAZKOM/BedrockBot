@@ -704,6 +704,14 @@ export function portalPrice(h: PortalHistory | undefined): NetherPrice {
 /** A trip the planner chose is not chosen again this soon after the last one ended (ms): a typed `!mend nether` is. */
 export const NETHER_AGAIN_MS = 10 * 60_000;
 
+/**
+ * Track RF18 (F1): a portal whose last trip found no quartz left is not offered to the planner for this long (ms); then
+ * it is offered again at the price its trips set (portalPrice: an empty trip lowers it). Before, the refusal lasted until
+ * a restart, and RC18's first trip called a portal mined out from where it stood: the next trip, 25 minutes later, dug 37
+ * quartz there in 2 minutes. A typed `!mend nether` goes at any time.
+ */
+export const NETHER_MINED_OUT_MS = 30 * 60_000;
+
 /** What sourceRefusal reads: the kit, the vitals and how the last trip through this portal ended. */
 export interface SourceState {
   gold: boolean;
@@ -716,16 +724,20 @@ export interface SourceState {
 
 /**
  * Why the planner should not take a trip now (it is offered with the reason, so never chosen): no golden piece or
- * pickaxe, health or food under NETHER_BELOW, the last trip through this portal ended with no quartz left that a walk
- * reaches (the next would walk to the same ores: the stays' second visits to a portal mined nothing; a typed `!mend
- * nether` still goes), or one ended NETHER_AGAIN_MS ago or less without mending.
+ * pickaxe, health or food under NETHER_BELOW, the last trip through this portal ended NETHER_MINED_OUT_MS ago or less
+ * with no quartz left round the portal (the next would go to the same ores: the stays' second visits to a portal mined
+ * nothing; a typed `!mend nether` still goes), or one ended NETHER_AGAIN_MS ago or less without mending.
  */
 export function sourceRefusal(s: SourceState): string | undefined {
   if (!s.gold) return 'no golden armour piece to wear there';
   if (!s.pickaxe) return 'no pickaxe';
   if (s.health < NETHER_BELOW || s.food < NETHER_BELOW) return `health or food under ${NETHER_BELOW}`;
   const l = s.last;
-  if (l?.minedOut) return `the quartz near the portal is mined out (the last trip: ${plural(l.quartz, 'ore')})`;
+  // (Track RF18, F1: for NETHER_MINED_OUT_MS, not until a restart; `quartz` is what that trip mined, not what is left)
+  if (l?.minedOut && l.agoMs < NETHER_MINED_OUT_MS) {
+    const min = Math.max(1, Math.round(l.agoMs / 60_000));
+    return `the last trip, ${plural(min, 'minute')} ago, found no more quartz near the portal (it mined ${plural(l.quartz, 'quartz', 'quartz')}); offered again in ${plural(Math.max(1, Math.ceil((NETHER_MINED_OUT_MS - l.agoMs) / 60_000)), 'minute')}`;
+  }
   if (l && !l.mended && l.agoMs < NETHER_AGAIN_MS) return `the last trip ended ${plural(Math.max(1, Math.round(l.agoMs / 60_000)), 'minute')} ago`;
   return undefined;
 }

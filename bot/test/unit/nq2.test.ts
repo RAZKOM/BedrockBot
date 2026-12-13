@@ -624,7 +624,9 @@ describe('RC16 fault 4: `!mend nether pickaxe` names the netherite pickaxe; a re
     w.deps.dig = (p) => dig(p).then((r) => ((left += 7), r));
     const r = await runProcess(new NetherTripProcess(w.deps, { want: 'pickaxe', minutes: 3 }), w.tickFns);
     expect(r.refused).toBeUndefined();
-    expect(r.line).toMatch(/^mend nether: netherite_pickaxe \+21 uses/);
+    // (Track RF18, F4: every piece's uses, the piece first; `uses` stays the piece's own)
+    expect(r.line).toMatch(/^mend nether: \+42 uses \(netherite_pickaxe \+21, elytra \+21\)/);
+    expect(r.uses).toBe(21);
   });
 });
 

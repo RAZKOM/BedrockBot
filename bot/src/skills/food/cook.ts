@@ -283,6 +283,12 @@ export interface CookResult {
   readyTicks?: number;
   /** Track FR8 (W10): `left`: what is in the input slot (the experience its output will pay: a trip's mend offer). */
   input?: { name: string; count: number };
+  /**
+   * Track RF18 (F5): a run that ended (not `left`) with items still in the furnace, as last seen (the window gone with a
+   * lost connection: the last look before it): the input not smelted, the output not taken. Logged at the end; the smelt
+   * keeps it as the bot's own furnace output (the next `!mend` takes it first).
+   */
+  leftIn?: { input?: { name: string; count: number }; output?: { name: string; count: number } };
   ticks: number;
 }
 
@@ -347,8 +353,17 @@ export class Cooker {
   async cook(o: CookOptions, cancelled: () => boolean): Promise<CookResult> {
     const t0 = this.tick();
     const res: CookResult = { ok: false, reason: 'done', cooked: {}, fuel: {}, ticks: 0 };
+    this.seen = undefined;
     const done = (reason: CookReason): CookResult => {
       this.phase = 'idle';
+      // Track RF18 (F5): what the furnace still holds, as last seen, said and kept (RC18: a smelt cut by a lost
+      // connection took 83 of 88 copper ingots and said nothing of the other 5)
+      const seen = this.seen;
+      if (reason !== 'left' && res.furnace && seen && (seen.input || seen.output)) {
+        res.leftIn = { ...(seen.input ? { input: seen.input } : {}), ...(seen.output ? { output: seen.output } : {}) };
+        const f = res.furnace;
+        this.log.info(`cook: left in the ${(res.block ?? 'furnace').replace(/^lit_/, '')} at ${f.x} ${f.y} ${f.z} (${reason.replace(/_/g, ' ')}): ${[seen.input ? `${seen.input.count} ${seen.input.name} not smelted` : undefined, seen.output ? `${seen.output.count} ${seen.output.name} not taken` : undefined].filter(Boolean).join(', ')}`);
+      }
       res.reason = reason;
       res.ok = reason === 'done' || reason === 'left';
       res.ticks = this.tick() - t0;
@@ -384,6 +399,18 @@ export class Cooker {
 
   /** the handle of the Mending hold for this run (CookerDeps.mend). */
   private mendHandle: unknown;
+  /** Track RF18 (F5): the furnace's input and output as last seen this run (its window's slots). */
+  private seen: { input?: { name: string; count: number }; output?: { name: string; count: number } } | undefined;
+
+  /** Track RF18 (F5): note what the open furnace holds (nothing when its window is gone: the last look stands). */
+  private look(w: { id: number }): void {
+    const v = this.d.world.inventory.window(w.id)?.slots;
+    if (!v) return;
+    const of = (it: ItemStack | null | undefined): { name: string; count: number } | undefined => (it && it.count > 0 ? { name: it.name, count: it.count } : undefined);
+    const input = of(v[FURNACE_INPUT]);
+    const output = of(v[FURNACE_OUTPUT]);
+    this.seen = { ...(input ? { input } : {}), ...(output ? { output } : {}) };
+  }
 
   /** cook()'s walk to a furnace, the open and the batches (split off for the Mending hold around them). */
   private async cookAt(list: Vec3[], res: CookResult, o: CookOptions, cancelled: () => boolean, done: (r: CookReason) => CookResult): Promise<CookResult> {
@@ -412,6 +439,8 @@ export class Cooker {
       for (;;) {
         if (cancelled()) return done('interrupted');
         const r = await this.batch(opened, res, o, cancelled);
+        // (Track RF18, F5: the furnace as it is at the end, while its window is open)
+        this.look(opened);
         if (r !== 'more') return done(r);
       }
     } finally {
@@ -479,6 +508,11 @@ export class Cooker {
       if (cancelled()) return 'interrupted';
       if (this.d.containers.open?.id !== w.id) return 'interrupted';
       await this.wait(10);
+      // Track RF18 (F5): the window gone (a lost connection: the world's windows went with it) is no empty input: the run
+      // ends `interrupted` with what it last saw left (RC18: it read an empty input, ended `done` and said nothing of the
+      // 5 copper ingots still in the furnace)
+      if (!inv.window(w.id)) return 'interrupted';
+      this.look(w);
       const now = view()[FURNACE_INPUT] ?? null;
       const n = now?.count ?? 0;
       this.phase = `${o.inputs ? 'smelting' : 'cooking'} ${now ? `${n} ${now.name}` : 'done'} (${res.block ?? 'furnace'})`;

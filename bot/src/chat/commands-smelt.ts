@@ -14,7 +14,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { carried, planChain } from '../skills/craft/chain.ts';
 import { foodControllerOf } from './commands-food.ts';
 import { craftControlOf } from './commands-craft.ts';
-import type { CookResult } from '../skills/food/cook.ts';
+import { cookTicksOf, type CookResult } from '../skills/food/cook.ts';
 import { FURNACE, furnaceReasonText, furnacesCarried, placeFurnace, type FurnaceResult } from '../skills/food/furnace.ts';
 import { PLANNED_SMELTS, SMELTS, smeltableCounts, smeltInputsOf } from '../skills/food/smelt.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
@@ -82,9 +82,12 @@ export function smeltLine(r: SmeltJobResult): string {
   if (r.take && c.ok && out.length) return `took ${out.join(', ')} out of the ${(c.block ?? 'furnace').replace(/^lit_/, '')}${c.furnace ? ` at ${fmt(c.furnace)}` : ''} (already smelted; nothing put in)${placed}`;
   // Track RF12 (W3): filled and gone from (the mend chore's smelt): the output is taken later
   if (c.reason === 'left') return `put ${c.put ?? 0}${where}${fuel.length ? ` with ${fuel.join(', ')}` : ''}: it smelts by itself, ready in ${Math.round((c.readyTicks ?? 0) / 20)} s${out.length ? ` (took ${out.join(', ')} out first)` : ''}${placed}`;
-  if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${placed}`;
+  // (Track RF18, F5: what the furnace still holds is said: the next !mend takes it)
+  const l = c.leftIn;
+  const rest = l ? `; left in the furnace: ${[l.input ? `${l.input.count} ${l.input.name}` : undefined, l.output ? `${l.output.count} ${l.output.name}` : undefined].filter(Boolean).join(', ')} (the next !mend takes it)` : '';
+  if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${rest}${placed}`;
   const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? 'nothing to smelt' : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason.replace(/_/g, ' ');
-  return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${placed}`;
+  return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${rest}${placed}`;
 }
 
 /** Inputs carried among `names` (all planned smeltables without names). */
@@ -213,12 +216,28 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
   /** Track RF12 (W3): the furnace an inline smelt with `leave` filled and went from, and when its output is all smelted (ms). */
   let leftIn: { at: Vec3; readyAt: number; item?: string; n?: number } | undefined;
   const same = (a: Vec3, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
+  /**
+   * Track RF18 (F5): a smelt that ended with items still in its furnace (cut short by a lost connection, the output not
+   * all taken) leaves them as the bot's own furnace output: `held` names that furnace, so the next `!mend` (and the mend
+   * chore) takes them first. RC18: 5 copper ingots stayed in the furnace and nothing remembered them.
+   */
+  const keepLeft = (r: SmeltJobResult): void => {
+    const c = r.cook;
+    const l = c?.leftIn;
+    if (!c?.furnace || !l) return;
+    const item = l.input?.name ?? Object.keys(SMELTS).find((k) => SMELTS[k] === l.output?.name) ?? l.output?.name;
+    const n = (l.input?.count ?? 0) + (l.output?.count ?? 0);
+    leftIn = { at: { ...c.furnace }, readyAt: Date.now() + (l.input?.count ?? 0) * cookTicksOf(c.block ?? FURNACE) * 50, ...(item ? { item, n } : {}) };
+  };
   const control: SmeltControl = {
     furnaces,
     start: (kind, names, n) => {
       // `!furnace` sets one down where the cooker looks; a smelt walks back to one the bot set down
       const p = processes.add(new SmeltProcess(deps(0, kind === 'smelt'), new SmeltJob({ kind, ...(kind === 'smelt' ? { inputs: inputsFor(names) } : {}), ...(n !== undefined ? { limit: n } : {}) })));
-      if (kind === 'smelt') lastSmelt = p;
+      if (kind === 'smelt') {
+        lastSmelt = p;
+        void p.result.then(keepLeft);
+      }
       return p;
     },
     held: () => (lastSmelt && !lastSmelt.job.over ? lastSmelt.job.heldAt : undefined) ?? leftIn?.at,
@@ -229,6 +248,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       // limit 0: nothing more goes in (the job plans the next smelt itself); what is in it is waited out and taken
       const p = processes.add(new SmeltProcess(deps(0), new SmeltJob({ kind: 'smelt', inputs: inputsFor(undefined), at, limit: 0 })));
       lastSmelt = p;
+      void p.result.then(keepLeft);
       return p;
     },
     inline: async (o, cancelled) => {
@@ -238,6 +258,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       // Track RF12 (W3): a furnace filled and gone from is the bot's own output (held); a collect there takes it
       if (r.reason === 'left' && r.cook?.furnace) leftIn = { at: { ...r.cook.furnace }, readyAt: Date.now() + (r.cook.readyTicks ?? 0) * 50, ...(r.cook.input ? { item: r.cook.input.name, n: r.cook.input.count } : {}) };
       else if (o.at && leftIn && same(leftIn.at, o.at) && !cancelled()) leftIn = undefined;
+      if (!cancelled()) keepLeft(r);
       return r;
     },
   };

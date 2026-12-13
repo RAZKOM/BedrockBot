@@ -295,3 +295,16 @@ piece carried takes the one at home that costs the least armour where it goes be
 
 Measured: unit rf17.test.ts (fails on the base source). Details in [../dev/nether.md](../dev/nether.md) "The quartz
 trip" and [../dev/inventory.md](../dev/inventory.md).
+
+## Addendum (2026-12-13): mined out only from the portal's area (Track RF18)
+
+Realm check 18: a trip mined a vein down into a pocket 16 blocks from the portal, judged the 277 other ores within 24
+from there (tunnels too long, walks unreachable), called the portal mined out, and plain `!mend` refused the portal
+until a restart, saying `(the last trip: 41 ores)` for the quartz mined; the next trip, 25 minutes later, dug 37 there
+in 2 minutes. Decided: an ore left while picked away from the portal's area (4 blocks along the ground, 2 in height
+from where the stay began) is judged again from the portal's area (at most twice a stay) before the portal is called
+mined out; with such ores still left the stay ends without it. The planner leaves a mined-out portal for 30 minutes,
+then offers it at its trips' price; the refusal says what the last trip mined and when it is offered again.
+
+Measured: unit rf18.test.ts (F1, fails on the base source). Details in [../dev/nether.md](../dev/nether.md) "Mined
+out only from the portal's area".

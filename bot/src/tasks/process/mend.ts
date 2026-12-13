@@ -533,15 +533,39 @@ export function mendNeed(pieces: readonly MendPiece[], want?: string): { queue: 
   return { queue, points: queue.reduce((a, p) => a + pointsToMend(p), 0) };
 }
 
-/** `elytra 131 -> 302/432, diamond_pickaxe 1200 -> 1250/1561` (pieces matched by name and the order they had). */
-export function gainLine(before: readonly MendPiece[], after: readonly MendPiece[]): string {
+/**
+ * Track RF18 (F3): each Mending piece of `before` paired with the same piece in `after`: of its name, never one whose
+ * identity (MendPiece.ident: enchantments, prior work, given name) differs, the nearest in uses first, then the one in
+ * the same place. RC18: two netherite pickaxes, one at 1531 of 2031 and one full; the end line paired the damaged one
+ * with the first of its name in the inventory, the full one (`netherite_pickaxe 1531 -> 2031/2031`).
+ */
+export function pairPieces(before: readonly MendPiece[], after: readonly MendPiece[]): Map<MendPiece, MendPiece> {
+  const pairs: { b: MendPiece; a: MendPiece; d: number; moved: number }[] = [];
+  for (const b of before) {
+    if (!b.mending) continue;
+    for (const a of after) if (a.mending && a.name === b.name && (a.ident ?? '') === (b.ident ?? '')) pairs.push({ b, a, d: Math.abs(a.left - b.left), moved: a.where === b.where && a.slot === b.slot ? 0 : 1 });
+  }
+  pairs.sort((x, y) => x.d - y.d || x.moved - y.moved);
+  const out = new Map<MendPiece, MendPiece>();
   const used = new Set<MendPiece>();
+  for (const p of pairs) {
+    if (out.has(p.b) || used.has(p.a)) continue;
+    out.set(p.b, p.a);
+    used.add(p.a);
+  }
+  return out;
+}
+
+/**
+ * `elytra 131 -> 302/432, diamond_pickaxe 1200 -> 1250/1561`: the pieces of `before` that changed, each paired with
+ * itself in `after` (pairPieces over `all`, every piece before: the job's queue is the damaged ones only).
+ */
+export function gainLine(before: readonly MendPiece[], after: readonly MendPiece[], all: readonly MendPiece[] = before): string {
+  const pair = pairPieces([...all, ...before.filter((b) => !all.includes(b))], after);
   const parts: string[] = [];
   for (const b of before) {
-    const a = after.find((x) => !used.has(x) && x.name === b.name && x.mending);
-    if (!a) continue;
-    used.add(a);
-    if (a.left === b.left) continue;
+    const a = pair.get(b);
+    if (!a || a.left === b.left) continue;
     parts.push(`${b.name} ${b.left} -> ${a.left}/${a.max}`);
   }
   return parts.join(', ');
@@ -618,7 +642,11 @@ export interface MendJobDeps {
   /** Track NQ1: the trip to the Nether for quartz as a source (undefined: `mendNether` off or no portal known). */
   netherSource?(): NetherSource | undefined;
   /** Track NQ1: run the trip (`stop`: the job's end asks it back); quartz mined, why it ended; `own`: it runs as its own job. */
-  nether?(step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean }>;
+  /**
+   * `uses` / `usesLine` (Track RF18, F4): the uses the trip says every Mending piece gained, the step line's count (the
+   * trip's own words, one count with its line).
+   */
+  nether?(step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean; uses?: number; usesLine?: string }>;
   log?: { info(m: string): void };
 }
 
@@ -866,6 +894,8 @@ export class MendJob {
         let what: string | undefined;
         /** Track RF9 (W9): what a smelt step took out of the furnace (its experience comes with that). */
         let taken: number | undefined;
+        /** Track RF18 (F4): the step's uses as the step itself counted them (the Nether trip's), else the pieces' change. */
+        let stepUses: { n: number; line: string } | undefined;
         if (step.kind === 'collect') {
           opened.add(`${step.at.x},${step.at.y},${step.at.z}`);
           this.phase = `the output of the furnace at ${step.at.x} ${step.at.y} ${step.at.z}`;
@@ -897,8 +927,9 @@ export class MendJob {
         } else if (step.kind === 'nether') {
           // Track NQ1: the trip runs as a job of its own (tasks/process/nether-trip.ts); the chore hands the body to it
           this.phase = 'a trip to the Nether for quartz';
-          const r = d.nether ? await d.nether(step, () => this.aborted !== undefined || d.now() - this.startedAt > this.minutes * 60_000) : { n: 0, why: 'no trip' };
+          const r: Awaited<ReturnType<NonNullable<MendJobDeps['nether']>>> = d.nether ? await d.nether(step, () => this.aborted !== undefined || d.now() - this.startedAt > this.minutes * 60_000) : { n: 0, why: 'no trip' };
           n = r.n;
+          if (r.uses !== undefined && r.usesLine !== undefined) stepUses = { n: r.uses, line: r.usesLine };
           tried.add(key);
           d.log?.info(`mend: the Nether trip: ${r.why}`);
           if (r.own) postEnd = r.why;
@@ -935,7 +966,7 @@ export class MendJob {
           if (step.kind === 'smelt' && n > 0) this.chore?.spent(n);
           d.log?.info(`mend: !${cmd}: ${last ?? 'no reply'}`);
         }
-        const gained = usesOf(d.pieces()) - u0;
+        const gained = stepUses?.n ?? usesOf(d.pieces()) - u0;
         if (n > 0 || step.kind === 'post') steps.push(stepDone(step, n, what, taken));
         if (n <= 0 || gained <= 0) tried.add(key);
         // a step that paid nothing: the hand's last refusal says why (`not held: a zombie 5 blocks off with a clear way to me`)
@@ -945,7 +976,8 @@ export class MendJob {
         // Track RF9 (W9): a smelt that took nothing out paid no experience yet
         else if (gained <= 0 && n > 0 && taken === 0) cause = 'nothing came out of the furnace yet (its experience comes with the output)';
         // Track RF9 (W8): an empty furnace is no source: no line of its own (the collect said it held nothing)
-        if (step.kind !== 'collect' || n > 0) d.log?.info(`mend: ${stepDone(step, n, what, taken)}: +${gained} uses${refused ? ` (${refused})` : ''}`);
+        // (Track RF18, F4: a Nether trip's step says the trip's own count and words: `+204 uses (netherite_pickaxe +179, ...)`)
+        if (step.kind !== 'collect' || n > 0) d.log?.info(`mend: ${stepDone(step, n, what, taken)}: ${stepUses ? stepUses.line : `+${gained} uses`}${refused ? ` (${refused})` : ''}`);
         if (postEnd) {
           why = postEnd;
           break;
@@ -959,7 +991,7 @@ export class MendJob {
     }
     const after = d.pieces();
     const uses = usesOf(after) - usesOf(before);
-    const gain = gainLine(first.queue, after);
+    const gain = gainLine(first.queue, after, before);
     // nothing mended: the line names the cause (the hand's refusal, or that the steps paid experience the piece never got)
     // (no step at all: the stop reason says why)
     const zero = cause ?? (steps.length ? 'no orb reached a Mending piece in the hand or worn' : undefined);
