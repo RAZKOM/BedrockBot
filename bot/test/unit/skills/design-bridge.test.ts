@@ -130,7 +130,8 @@ describe('the bridge plan (no call)', () => {
   });
 
   it('a dry pit with no way out keeps its pillars out (the bot builds a pillar from its foot and could not climb out)', () => {
-    const p = plan(gapWorld({ closed: true }), A, B);
+    // (Track B41: 19 deep, past the column out of a pit; B40's 13 deep is climbed out of now)
+    const p = plan(gapWorld({ closed: true, floor: 44 }), A, B);
     expect(p.pillars).toBe(0);
     expect(p.notes.join(' ')).toMatch(/over a pit I could not climb out of have no pillar/);
     expect(checked(p)).toMatchObject({ errors: [], walk: [] });
@@ -139,6 +140,14 @@ describe('the bridge plan (no call)', () => {
   it('Track B40: a dry pit no walk leaves but whose sides the builder cuts steps up (3 and 6 high) gets its pillars', () => {
     // (B39 kept them out: the builder stood on the floor of a gap 3 deep for good; it climbs out by steps now)
     const p = plan(gapWorld({ closed: true, floor: 60 }), A, B);
+    expect(p.pillars).toBeGreaterThan(0);
+    expect(p.notes.join(' ')).not.toMatch(/could not climb out/);
+    expect(checked(p)).toMatchObject({ errors: [], walk: [] });
+  });
+
+  it('Track B41: a dry pit 13 deep (past the steps cut up its side) gets its pillars: the builder climbs out on a column', () => {
+    // (B40 kept them out: a side over 6 high was not climbed)
+    const p = plan(gapWorld({ closed: true }), A, B);
     expect(p.pillars).toBeGreaterThan(0);
     expect(p.notes.join(' ')).not.toMatch(/could not climb out/);
     expect(checked(p)).toMatchObject({ errors: [], walk: [] });

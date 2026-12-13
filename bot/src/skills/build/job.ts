@@ -348,7 +348,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'asides', 'pitOuts', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'columns', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'asides', 'pitOuts', 'pitColumns', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'columns', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -2600,7 +2600,7 @@ export class BuildJob implements BuildWork {
       this.plan.stateful = (this.plan.stateful ?? 0) + (plan.stateful ?? 0);
       this.plan.turned = (this.plan.turned ?? 0) + (plan.turned ?? 0);
       this.plan.ms += plan.ms;
-      this.log.info(`build: section ${this.index + 1} of ${this.sections.length} (${s.cells} cells${s.sweep ? ', the sweep' : s.late ? ', the last blocks' : ''}): ${plan.work} to do, ${plan.already} already, ${plan.skipped.length} skipped, ${plan.scaffolds} scaffolds (peak ${plan.scaffoldPeak}), ${plural(plan.steps.length, 'step')} in ${(performance.now() - t0).toFixed(0)} ms`);
+      this.log.info(`build: section ${this.index + 1} of ${this.sections.length} (${s.cells} cells${s.sweep ? ', the sweep' : s.late ? ', the last blocks' : ''}): ${plan.work} to do, ${plan.already} already, ${plan.skipped.length} skipped, ${plan.scaffolds} scaffolds (peak ${plan.scaffoldPeak}), ${plural(plan.steps.length, 'step')} in ${(performance.now() - t0).toFixed(0)} ms${plan.notes?.length ? `; ${plan.notes.join('; ')}` : ''}`);
       return plan;
     } catch (e) {
       // a section that cannot be planned is skipped whole (the rest goes on)

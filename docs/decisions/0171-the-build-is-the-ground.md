@@ -106,3 +106,27 @@ the walls do (47 blocks), but that setting lets every column of every build be t
    left in the air over the dug column it refused the next climb's jump.
 4. **A descend dig that times out is dug again at once** (after a bite under way); the hotbar's wait of decision 0154
    comes only after a second timeout.
+
+## Addendum 4 (Track B41): the last ring and pit gaps
+
+1. **A ring's doorway is any opening a walk of the plan takes in and out.** Addendum 2 took only a wall cell at the
+   inside's floor, a plain block that does not fall, with level ground on both sides; a ring of sand, a tower with a
+   floor, a ring on a plinth or on a slope had none and was built from columns outside. Now the doorway's lowest cell
+   may be level with an inside stand or a step up or down from it, with a floor under it; the cell over it is open too,
+   and the one over that when a step into or out of it needs the head room. Outside, a stand beside it level or a step
+   up or down, or a step of scaffold on the ground (placed first, dug last from outside). Its cells may be sand or
+   gravel; sand or gravel over it, which would fall into the opening, waits with it and is placed after it from
+   outside. Among doorways the one built over already comes first, then the fewest blocks (a step counts 2), then the
+   nearest. A ring with none is built from columns outside as before, and the plan's log line says why.
+2. **A way up may hang on scaffold of its own, and its hatch may be a block that drops nothing.** Where no wall runs
+   down beside the ladder's cells (a room hung under a roof), a scaffold block goes beside each such cell first (placed
+   from under the storey, dug top down after the hatch is placed again). A hatch of glass, stone or another block whose
+   dig drops nothing of it (or another item) is dug when no hatch that drops itself has a way; one more of its item is
+   in the plan's bill. B39's ways come first: a hatch that drops itself, a wall all the way down.
+3. **A pit is climbed out of past 6 deep and when its sides may not be dug.** The stair cut up a pit's side digs up to
+   32 cells (a side up to 10 high); when no stair can be cut (sand over it: a dig under sand is refused; a side deeper
+   than that), the runner climbs out on a column of scaffold in two cells of the pit's floor side by side against its
+   wall, a block a level by turns: the block beside the feet at their level, a step up onto it, the block it came from
+   dug from there. Never more than two blocks stand, none is left; their drops fall into the pit, so the column uses a
+   block a level, and it is not started with fewer carried (the log says so). Up to 16 deep, the last resort's column
+   height. The bridge planner builds pillars in pits up to 16 deep.

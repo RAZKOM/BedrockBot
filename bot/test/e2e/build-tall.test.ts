@@ -13,11 +13,14 @@
 //            storey), from the inventory with 16 ladders for its way up
 //   ring     Track B40: a ring of stone bricks 6 x 6 x 18 with no way into its inside (the Realm's test ring), from the
 //            inventory
+//   glassring, sandring  Track B41: the same ring of glass, of sand
+//   pit, sandpit  Track B41: the bot on the floor of a pit 6 x 6 in a mound of stone (10 deep; 8 deep with sides of sand
+//            a band 4 wide round it), a wall of 4 stone bricks on the mound 7 off the pit to build
 // Each case writes one line: the end line, the seconds from the command, the cells placed and skipped, the scaffold
 // blocks placed and dug, the climbs (times the bot came to stand on a block of its scaffold kind from off it), the
 // walks, the falls of more than 3 blocks and the health lost, deaths, the cells that differ, the scaffold left.
 //   BUILD_TALL=1          run it (with BDS_E2E=1)
-//   BUILD_TALL_ONLY       a regular expression of the cases (room|pagoda|house|storeys|ring; all by default)
+//   BUILD_TALL_ONLY       a regular expression of the cases (room|pagoda|house|storeys|ring|glassring|sandring|pit|sandpit; all by default)
 // (B33's castle, 44 x 19 x 44, hours in survival, is measured by the planner only: docs/build.md "Tall builds".)
 //   BUILD_TALL_LABEL      a word for the lines (before / after)
 //   BUILD_TALL_OUT        a file the lines are appended to
@@ -102,7 +105,7 @@ function storeysText(side: number): string {
 }
 
 /** Track B40: a ring of stone bricks `side` x `side`, `h` high: walls and no way in. */
-function ringText(side: number, h: number): string {
+function ringText(side: number, h: number, name = 'stone_bricks'): string {
   const layers: string[][] = [];
   for (let y = 0; y < h; y++) {
     const rows: string[] = [];
@@ -113,7 +116,7 @@ function ringText(side: number, h: number): string {
     }
     layers.push(rows);
   }
-  return JSON.stringify({ name: 'ring', layers, legend: { s: 'stone_bricks' } });
+  return JSON.stringify({ name: 'ring', layers, legend: { s: name } });
 }
 
 /** The items a structure's blocks take (a door one, its upper half none). */
@@ -329,17 +332,44 @@ describe.skipIf(!RUN)('@bds build: tall and many-storey builds in survival (deci
     expect(ladders).toBe(16);
   }, 3_700_000);
 
-  it.skipIf(!want('ring'))('ring: 6 x 6 x 18 of stone bricks with no way in, from the inventory', async () => {
-    const b = bot!;
-    await clearArea(b.truth, area, 24, 24);
-    const text = ringText(6, 18);
-    writeFileSync(join(builds, 'ring.json'), text);
-    const blocks = placeStructure(readLayers(text, 'ring'), at);
-    await give(b, new Map([['stone_bricks', blocks.length], [SCAFFOLD, 128], ['iron_pickaxe', 1], ['water_bucket', 1]]));
-    await teleport(b, centre({ x: at.x - 3, y: F, z: at.z - 3 }));
-    const end = await run(b, 'ring 6x6x18', `!build file ring ${at.x} ${at.y} ${at.z}`, blocks, 3_600_000);
-    expect(end).toMatch(/^build /);
-  }, 3_700_000);
+  for (const [c, name] of [['ring', 'stone_bricks'], ['glassring', 'glass'], ['sandring', 'sand']] as const) {
+    it.skipIf(!want(c))(`${c}: 6 x 6 x 18 of ${name} with no way in, from the inventory`, async () => {
+      const b = bot!;
+      await clearArea(b.truth, area, 24, 24);
+      const text = ringText(6, 18, name);
+      writeFileSync(join(builds, 'ring.json'), text);
+      const blocks = placeStructure(readLayers(text, 'ring'), at);
+      await give(b, new Map([[name, blocks.length], [SCAFFOLD, 128], ['iron_pickaxe', 1], ['water_bucket', 1]]));
+      await teleport(b, centre({ x: at.x - 3, y: F, z: at.z - 3 }));
+      const end = await run(b, c === 'ring' ? 'ring 6x6x18' : `${name} ring 6x6x18`, `!build file ring ${at.x} ${at.y} ${at.z}`, blocks, 3_600_000);
+      expect(end).toMatch(/^build /);
+    }, 3_700_000);
+  }
+
+  // Track B41: a pit the bot stands in, in a mound of stone (the flat world is 3 deep), the wall on the mound's top
+  for (const [c, deep, sides] of [['pit', 10, undefined], ['sandpit', 8, 'sand']] as const) {
+    it.skipIf(!want(c))(`${c}: the bot on the floor of a pit 6 x 6 ${deep} deep${sides ? ` with sides of ${sides}` : ''}, a wall on the ground beside it`, async () => {
+      const b = bot!;
+      await clearArea(b.truth, area, 24, 24);
+      const top = F + deep + 1; // (the mound's feet cell)
+      const fill = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, block: string): Promise<unknown> => truthLoaded(b.truth, 'fill', [at.x + x0, y0, at.z + z0, at.x + x1, y1, at.z + z1, block]);
+      await fill(-14, F, -14, 14, top - 1, 14, 'stone');
+      if (sides) await fill(-6, top - deep, -6, 7, top - 1, 7, sides);
+      await fill(-2, top - deep, -2, 3, top - 1, 3, 'air');
+      const text = JSON.stringify({ name: 'pitwall', layers: [['ssss']], legend: { s: 'stone_bricks' } });
+      writeFileSync(join(builds, 'pitwall.json'), text);
+      const corner = { x: at.x, y: top, z: at.z + 11 };
+      const blocks = placeStructure(readLayers(text, 'pitwall'), corner);
+      await give(b, new Map([['stone_bricks', 4], [SCAFFOLD, 64], ['iron_pickaxe', 1], ['water_bucket', 1]]));
+      await teleport(b, centre({ x: at.x, y: top - deep, z: at.z }));
+      await sleep(1500);
+      const logFrom = b.logs.length;
+      const end = await run(b, `${c} ${deep} deep${sides ? ` in ${sides}` : ''}`, `!build file pitwall ${corner.x} ${corner.y} ${corner.z}`, blocks, 300_000);
+      const pitLines = b.logs.slice(logFrom).filter((l) => /build: .*(in a pit at|climbing out of the pit|stuck|shut in)/.test(l)).slice(0, 4).map((l) => l.replace(/^.*build: /, ''));
+      say(`${c}: ${pitLines.join(' | ') || 'no pit line'}`);
+      expect(end).toMatch(/^build /);
+    }, 400_000);
+  }
 
   it.skipIf(!want('house'))('house: the large_house preset from the inventory', async () => {
     const b = bot!;

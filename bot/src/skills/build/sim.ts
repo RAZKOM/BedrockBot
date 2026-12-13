@@ -420,12 +420,18 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
 export const PIT_NODES = 4096;
 /**
  * Track B40: the deepest pit (blocks from its floor to the ground beside it) the steps cut out of it climb (pitWayOut):
- * a straight side 6 high takes 12 digs (2 for the first step, 3 for each step on, 1 at the top). The bridge planner
- * builds pillars in pits up to this deep (design/bridge.ts).
+ * a straight side 6 high takes 12 digs (2 for the first step, 3 for each step on, 1 at the top). Track B41: 10 (a side
+ * 10 high takes 22 digs in an open pit, a shaft 2 x 2 a stair that turns of about 30).
  */
-export const PIT_RISE = 6;
-/** Track B40: the most cells the steps cut out of a pit dig. */
-export const PIT_DIGS = 16;
+export const PIT_RISE = 10;
+/** Track B40: the most cells the steps cut out of a pit dig (Track B41: 32, B40's 16 climbed a side of 6 at most). */
+export const PIT_DIGS = 32;
+/**
+ * Track B41: the deepest pit the column out of it climbs (pitColumn), as high as the last resort's column of the planner
+ * (plan.ts COLUMN_LAST): a block a level, each dug from the next one up. The bridge planner builds pillars in pits up to
+ * this deep (design/bridge.ts): one the bot can cut no steps out of it leaves by the column.
+ */
+export const PIT_CLIMB = 16;
 
 /**
  * Track B40: the pocket a walk from `f` gets around (steps of 1 up on full tops, drops of up to 3, climbers and
@@ -480,6 +486,67 @@ export function pitWayOut(w: BlockReader, f: Cell, cost: (p: Cell, b: BlockLike)
   if (goals && !goals.some((g) => g.y > top && !pit.has(key(g)))) return undefined;
   const way = digWayOut(w, f, undefined, cost, { strict: true, max: PIT_DIGS, open: Infinity, out: (n, natural) => natural && !pit.has(key(n)) && n.y > top });
   return way && way.digs.length > 0 ? way : undefined;
+}
+
+/** Track B41: a column out of a pit (pitColumn): two cells of its floor beside its wall, the blocks, the stand on the rim. */
+export interface PitColumn {
+  /** The floor cell the bot starts from and the one beside it (both against the wall). */
+  a: Cell;
+  b: Cell;
+  /** Block i, in b, a, b, ... by turns, each a level higher than the one before (from the floor's level up). */
+  blocks: Cell[];
+  /** The stand on the rim the bot steps up onto from the last block. */
+  rim: Cell;
+}
+
+/**
+ * Track B41 (decision 0171 addendum 4): the way out of a pit whose sides the bot may not dig (sand over them, a player's
+ * blocks) or that is deeper than the steps cut out of it climb (pitWayOut): a column of scaffold in two cells of its
+ * floor side by side against its wall, built a block at a time by turns (the block beside the feet at their level, the
+ * bot steps up onto it, the block it came from dug from there: never more than two out, nothing left), until the rim
+ * of the wall is a step up beside it. Each block goes on the wall's face; the cells over the two are open to a block
+ * over the rim. Undefined when `f` is in no pit, when `goals` are given and none lies higher than the pit, or when no
+ * two such cells are found (the pit up to PIT_CLIMB deep): the nearest pair to `f` first, the shallowest rim first.
+ */
+export function pitColumn(w: BlockReader, f: Cell, goals?: readonly Cell[], max = PIT_CLIMB): PitColumn | undefined {
+  const pit = pitCells(w, f);
+  if (!pit) return undefined;
+  let top = -Infinity;
+  for (const k of pit) top = Math.max(top, parseKey(k).y);
+  if (goals && !goals.some((g) => g.y > top && !pit.has(key(g)))) return undefined;
+  const open = (c: Cell): boolean => passable(w.blockAt(c));
+  let best: { col: PitColumn; score: number } | undefined;
+  for (const k of pit) {
+    const a = parseKey(k);
+    if (!canStand(w, a)) continue;
+    for (const s of SIDES) {
+      const b = add(a, s.x, 0, s.z);
+      if (!pit.has(key(b)) || !canStand(w, b)) continue;
+      // the wall: the side across the pair (either way), a face beside both cells at every level up to the rim
+      for (const side of [{ x: s.z, z: s.x }, { x: -s.z, z: -s.x }]) {
+        let rim: number | undefined;
+        for (let y = a.y; y - a.y <= max; y++) {
+          const wa = { x: a.x + side.x, y, z: a.z + side.z };
+          const wb = { x: b.x + side.x, y, z: b.z + side.z };
+          if (y > a.y + 1 && canStand(w, wa) && canStand(w, wb) && !pit.has(key(wa)) && !pit.has(key(wb))) {
+            rim = y;
+            break;
+          }
+          if (!clickable(w.blockAt(wa)) || !clickable(w.blockAt(wb))) break;
+          if (y > a.y && (!open({ x: a.x, y, z: a.z }) || !open({ x: b.x, y, z: b.z }))) break;
+        }
+        if (rim === undefined || rim <= top) continue;
+        // the head room over the last block's stand and over the step up onto the rim
+        if (![rim, rim + 1].every((y) => open({ x: a.x, y, z: a.z }) && open({ x: b.x, y, z: b.z }))) continue;
+        const blocks: Cell[] = [];
+        for (let i = 0; i <= rim - a.y - 2; i++) blocks.push({ x: i % 2 === 0 ? b.x : a.x, y: a.y + i, z: i % 2 === 0 ? b.z : a.z });
+        const last = blocks.at(-1)!;
+        const score = (rim - a.y) * 4 + Math.abs(a.x - f.x) + Math.abs(a.z - f.z);
+        if (!best || score < best.score) best = { col: { a, b, blocks, rim: { x: last.x + side.x, y: rim, z: last.z + side.z } }, score };
+      }
+    }
+  }
+  return best?.col;
 }
 
 /** Track B11: the cells the reach proof (walkReach) looks at most; past that a goal counts as reachable. */

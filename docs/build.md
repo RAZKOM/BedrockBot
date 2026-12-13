@@ -4079,10 +4079,9 @@ from the rung at the ground's time timed out three times and left the ladder in 
 
 - None of this has run on the Realm; the ladders come from the build's fetch (crafted from planks like any derived
   block) and a way is not made when none can be had.
-- A storey whose floor has no plain full block beside a wall that runs down to a reached stand (a glass floor, a room
-  hung under a roof) gets no way; its cells are skipped as before.
 - (Closed by Track B40, below: a burst's cell the body stands in skipped `in_body`; a ring with no way in taking a
-  column a side.)
+  column a side. Closed by Track B41: a storey whose floor has no plain full block beside a wall that runs down to a
+  reached stand, a glass floor or a room hung under a roof, got no way.)
 
 ## A doorway of its own, a step aside, steps out of a pit (Track B40, decision [0171](decisions/0171-the-build-is-the-ground.md) addendum 2)
 
@@ -4150,11 +4149,93 @@ dirt and an iron pickaxe, the same file on the code before and after:
 ### Still missing (Track B40)
 
 - None of this has run on the Realm, and the rise it needs is off by default.
-- A ring whose wall has no plain block with a stand on both sides at the inside's floor (a ring of glass, a ring on a
-  slope) gets no doorway; it is built from columns outside as before.
 - A walk on a ring's own top is still not planned (decision 0169: a 1-wide top beside a deep drop).
-- A pit deeper than 6, or one whose sides the bot may not dig (a player's blocks, sand over it), is not climbed out of;
-  the bridge planner keeps pillars out of such pits.
+- (Closed by Track B41, below: a ring whose wall has no plain block with a stand on both sides at the inside's floor,
+  and a pit deeper than 6 or with sides the bot may not dig. A ring of glass had a doorway already: glass is a plain
+  block.)
+
+## The last ring and pit gaps (Track B41, decision [0171](decisions/0171-the-build-is-the-ground.md) addendum 4)
+
+- **Any opening a walk takes is a ring's doorway** (plan.ts `doorways`). B40's doorway was a wall cell at the inside's
+  floor, a plain block that does not fall, with level ground on both sides. A ring of sand, a tower with a floor of its
+  own, a ring on a plinth and a ring on a slope had none and were built from 2 or 3 columns outside. Now the doorway's
+  lowest cell is a cell of the wall beside a stand of the inside, level with it or a step up or down, with a floor under
+  it; over it the cell above, and the one over that when the step into it or out of it needs the head room (3 cells).
+  Outside, a stand beside it level or a step up or down; else a step of scaffold on the ground outside under the stand
+  (placed first, dug last from outside). Its cells may be sand or gravel, and the sand or gravel over it, which would
+  fall into the opening, waits with it and is placed after it, bottom up, from outside. Among doorways: built over
+  already first, then the fewest blocks (a step counts 2), then the nearest. A ring that has none is built from columns
+  outside as before, and the plan's log line says why (`no doorway into the ring round x y z (no cell of its wall that
+  can wait open has a floor under it): built from columns outside`).
+- **A way up hangs on scaffold of its own, and its hatch may be glass** (plan.ts `climbWay`). B39's way needed a hatch
+  of a block that drops itself and a wall running down beside its ladders to a reached stand. A storey with a glass
+  floor had no hatch, and a room on pillars (nothing under its floor) had no wall: their upper cells were skipped. Now a
+  hatch may be a block whose dig drops nothing of it (glass) or another item (stone, deepslate, glowstone, sea lantern,
+  bookshelf, packed and blue ice); one more of its item is on the plan's bill. Where no wall runs down beside a ladder's
+  cell, a scaffold block goes there first, bottom up from stands under the storey; the ladders hang on them and the
+  blocks are dug top down after the hatch is placed again. B39's ways come first.
+- **Out of a deeper pit, or one whose sides may not be dug** (runner.ts `climbPit`, sim.ts `pitColumn`). B40's stair
+  cut up a pit's side dug at most 16 cells (a side 6 high); a pit 10 deep, a shaft 2 x 2, or a pit in sand (a dig under
+  sand is refused) left the bot on its floor, every cell of the build skipped `walk: unreachable`. Now the stair digs up
+  to 32 cells (a side 10 high), and the runner also looks for a column: two cells of the pit's floor side by side
+  against its wall, a scaffold block a level by turns (the block beside the feet at their level, a step up onto it, the
+  block it came from dug from there) until the rim is a step up. Never more than two blocks stand and none is left;
+  the drops fall into the pit, so it uses a block a level. The column is taken when no stair is found or the stair
+  digs more than twice the column's blocks (each placed and dug), and the bot carries enough (else it says so); it
+  goes up to 16 deep (the last resort's column height). The bridge planner builds pillars in pits up to 16 deep.
+
+### Measured (Track B41, offline)
+
+As in "Measured (Track B39, offline)" (bot/test/unit/skills/build-b41.test.ts, `B41_MEASURE=1`), `buildColumnMax` 6,
+rings 6 x 6 x 18 of stone bricks unless said, `buildRise` 64 for the rings.
+
+| build | before (B40) | after |
+| --- | --- | --- |
+| ring of stone bricks | 1 column of 15 blocks; 10 walks of 36 blocks | the same |
+| ring of glass | 1 column of 15 blocks (glass is a plain block) | the same |
+| ring of sand | 3 columns of 43 blocks; 23 walks of 100 blocks; about 3 min | 2 columns of 27 blocks (the doorway's sand placed from outside) |
+| ring with a floor 1 high inside | 3 columns of 43 blocks; about 3 min | 1 column of 14 blocks; about 2 min |
+| ring on a plinth 2 high | 3 columns of 43 blocks; about 3 min | 1 column of 13 blocks; about 2 min |
+| ring on a slope (a block up for each across, up to 10) | 2 columns of 22 blocks; 16 walks of 70 blocks | 1 column of 11 blocks; 12 walks of 24 blocks |
+| two storeys 11 x 11, a glass floor between | 672 of 681 placed, 9 skipped (the roof's middle), no way up | 681 placed, 1 way up (a glass hatch, 5 ladders), 1 glass more |
+| a room 11 x 11 on four corner pillars, its floor 5 up | 413 of 422 placed, 9 skipped (the roof's middle) | 422 placed, 1 way up (6 ladders on 5 scaffold blocks, dug) |
+| B33's castle, `buildRise` 16 / 64 | 34 columns of 324 blocks / 33 of 313 | the same |
+
+Every cell placed, none skipped, no scaffold left, every cell as planned at the end in each "after". The builder on the
+floor of a pit (bot/test/unit/skills/build-b41.test.ts, FakeBot, walks by the reach proof), a wall of 4 on the ground
+beside it to build, 64 dirt carried:
+
+| pit | before (B40) | after |
+| --- | --- | --- |
+| 6 x 6, 3 deep | out by steps, 3 digs | the same |
+| 6 x 6, 6 deep | out by steps, 12 digs | out on a column of 5 blocks (5 placed, 5 dug) |
+| 6 x 6, 10 deep | 0 of 4 placed, stuck (`walk: unreachable`) | out on a column of 9 blocks; with 4 dirt carried, by steps of 24 digs |
+| shaft 2 x 2, 10 deep | 0 of 4 placed, stuck | out on a column of 9 blocks |
+| 6 x 6, 4 deep, sides of sand | 0 of 4 placed, stuck | out on a column of 3 blocks, no sand dug |
+| 6 x 6, 8 deep, sides of sand | 0 of 4 placed, stuck | out on a column of 7 blocks, no sand dug |
+
+### Measured (Track B41, bds-build)
+
+`build-tall` (`BUILD_TALL_ONLY=glassring|sandring|pit|sandpit`, `buildRise` 64) on BDS 1.26.60, the same file on the
+code before and after. The rings from the inventory with 128 dirt; the pits in a mound of stone, 6 x 6, the bot on the
+floor, a wall of 4 stone bricks on the mound 7 off the pit, 64 dirt carried:
+
+| | before (B40) | after |
+| --- | --- | --- |
+| ring of glass 6 x 6 x 18 | 52 s, 1 column of 15 blocks, 18 walks | the same |
+| ring of sand 6 x 6 x 18 | 117 s (pillar 66 s), 3 columns of 43 blocks, 27 walks | 77 s (pillar 41 s), 2 columns of 27 blocks, 23 walks |
+| pit 10 deep | 0 of 4 placed in 2 s (`walk: unreachable`) | 4 of 4 in 22 s: out on a column of 9 blocks, 9 dug |
+| pit 8 deep, sides of sand | 0 of 4 placed in 2 s | 4 of 4 in 20 s: out on a column of 7 blocks, 7 dug, no sand dug |
+
+Every ring cell placed, 0 cells that differ, 0 scaffold left, 0 falls, 0 health lost in each.
+
+### Still missing (Track B41)
+
+- None of this has run on the Realm, and the rise the rings need is off by default.
+- A pit deeper than 16, or with no two floor cells side by side against a wall it may click (a pit 1 wide), is not
+  climbed out of; the bridge planner keeps pillars out of pits deeper than 16.
+- A way up still needs a hatch cell that may be dug and placed again: a floor all of blocks with states (slabs,
+  stairs) or of what may not be broken gets none.
 
 ## Instant builds
 

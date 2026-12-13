@@ -43,7 +43,7 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import { maxStackOf } from '../container/chest.ts';
 import { usable, type InventoryCounts, type ReserveOptions } from './materials.ts';
 import { plainPlacement, type Plan, type Step } from './plan.ts';
-import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, climber, inBody, LAST_REACH, clickable, clickFor, digWayOut, passable, edgeDrop, parseKey, pitWayOut, placeInto, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
+import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, climber, inBody, LAST_REACH, clickable, clickFor, digWayOut, passable, edgeDrop, parseKey, pitColumn, pitWayOut, placeInto, type PitColumn, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
 import { cellInBody, isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
@@ -345,6 +345,8 @@ export interface RunnerStats {
   asides?: number;
   /** Track B40: pits no walk left, climbed out of by steps cut into their side (getOut, sim.ts pitWayOut). */
   pitOuts?: number;
+  /** Track B41: pits climbed out of on a column of scaffold against their wall (getOut, sim.ts pitColumn): no steps to cut. */
+  pitColumns?: number;
   /** Track B28 (decision 0169): walks along the build to a walkway stand, their steps (of them down), the ways off a walkway (of them by water), the walks along it that failed, and its time (ms, also in `walk`). */
   walkways?: number;
   walkwaySteps?: number;
@@ -2757,6 +2759,13 @@ export class BuildRunner implements BuildWork {
     if (strict && (!way || way.digs.length === 0)) {
       // (on a first walk that failed, `goals`: no block of the build's is dug for it, only the world's and scaffold)
       const up = pitWayOut(this.d, f, (p, b) => (goals && this.isBuildCell(p) ? undefined : this.digCost(p, b, strict)), goals);
+      // Track B41: a column of scaffold up its wall when no steps can be cut (its sides may not be dug, or it is too
+      // deep), or when the steps dig more than twice the column's blocks (each placed and dug: a stair that tunnels
+      // round under a side it may not dig, 29 digs out of a pit 4 deep in sand)
+      const col = pitColumn(this.d, f, goals);
+      if (col && (!up || up.digs.length > 2 * col.blocks.length)) {
+        if (this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0) >= col.blocks.length || !up) return this.climbPit(col, f, why, epoch, up?.digs.length);
+      }
       if (up) {
         way = up;
         pit = true;
@@ -2810,6 +2819,79 @@ export class BuildRunner implements BuildWork {
     // build block dug that is not picked up is gone: the house's smooth_quartz short at the end)
     await this.collectNow(outRadius(this.feet(), way.digs), 160);
     return dug > 0;
+  }
+
+  /**
+   * Track B41 (decision 0171 addendum 4): out of a pit no steps can be cut out of (its sides may not be dug: sand over
+   * them, a player's blocks; or deeper than PIT_RISE), or whose steps dig more than twice the column's blocks (`stair`:
+   * their digs), by a column of scaffold in two cells against its wall (sim.ts
+   * pitColumn): a block beside the feet at their level, a step up onto it, the block the bot came from dug from there,
+   * and on until the rim is a step up beside it; the last block is dug from the rim. Never more than two blocks out and
+   * none left (their drops fall into the pit: a block a level is used up). True when the bot stands on the rim.
+   */
+  private async climbPit(col: PitColumn, f: Cell, why: string, epoch: number, stair?: number): Promise<boolean> {
+    const n = col.blocks.length;
+    const carried = this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0);
+    if (carried < n) {
+      this.log.warn(`build: in a pit at ${fmtCell(f)} (${why}): no steps can be cut up its side, and the ${n} scaffold block${n === 1 ? '' : 's'} up its wall are more than the ${carried} carried`);
+      return false;
+    }
+    this.outTries++;
+    this.reached = undefined; // (Track B11: the reach proof's set is of the world before)
+    this.stats.pitColumns = (this.stats.pitColumns ?? 0) + 1;
+    this.log.info(`build: in a pit at ${fmtCell(f)} (${why}): ${stair ? `steps up its side would dig ${stair} blocks` : 'no steps can be cut up its side'}: climbing out on ${n} scaffold block${n === 1 ? '' : 's'} against its wall from ${fmtCell(col.a)}, each dug from the next one up`);
+    const opts = { timeoutTicks: GOTO_TICKS / 4, allowBreak: false, allowPlace: false, digWay: false };
+    const failed = (what: string): false => {
+      this.log.warn(`build: climbing out of the pit at ${fmtCell(f)}: ${what}`);
+      return false;
+    };
+    const g = this.feet();
+    if (!g || key(g) !== key(col.a)) {
+      const r = await this.d.goto({ type: 'block', p: col.a }, opts);
+      if (epoch !== this.epoch) return false;
+      if (!r.ok) return failed(`the walk to ${fmtCell(col.a)} failed (${r.reason ?? '?'})`);
+    }
+    if (n >= STEP_DROP) await this.d.bucketUp?.(); // (Track B22: the fall guard's clutch for a fall off the column)
+    let prev: Cell | undefined;
+    for (const b of col.blocks) {
+      if (epoch !== this.epoch) return false;
+      const items = this.scaffoldItems().filter((k) => this.d.inventory.count(k) > 0);
+      if (!items.length) return failed('out of scaffold blocks');
+      const r = await this.d.place(b, { item: items.slice(0, 1), sneak: true });
+      if (epoch !== this.epoch) return false;
+      if (!r.ok) return failed(`the block at ${fmtCell(b)}: ${r.reason ?? '?'}`);
+      this.stats.scaffoldsPlaced++;
+      this.lent++;
+      this.out(b, true);
+      const up = await this.d.goto({ type: 'block', p: add(b, 0, 1, 0) }, opts);
+      if (epoch !== this.epoch) return false;
+      if (!up.ok) return failed(`the step onto ${fmtCell(b)}: ${up.reason ?? '?'}`);
+      if (prev) await this.digOwn(prev, epoch);
+      prev = b;
+    }
+    const r = await this.d.goto({ type: 'block', p: col.rim }, opts);
+    if (epoch !== this.epoch) return false;
+    if (!r.ok) return failed(`the step onto the rim at ${fmtCell(col.rim)}: ${r.reason ?? '?'}`);
+    if (prev) await this.digOwn(prev, epoch);
+    this.stats.escapes = (this.stats.escapes ?? 0) + 1;
+    return true;
+  }
+
+  /** Track B41: a scaffold block of this runner's dug from where the body stands (booked dug); a dig that fails leaves it booked out. */
+  private async digOwn(p: Cell, epoch: number): Promise<boolean> {
+    const r = await this.d.dig(p);
+    if (epoch !== this.epoch) return false;
+    await this.d.waitTicks(1);
+    const now = this.d.blockAt(p);
+    if ((!r.ok && r.reason !== 'no_block') || (now && now.boxes.length > 0)) {
+      this.log.warn(`build: the scaffold block at ${fmtCell(p)} not dug (${r.ok ? `still ${now?.name ?? '?'}` : r.reason}): left for the end`);
+      return false;
+    }
+    this.stats.scaffoldsRemoved++;
+    this.lent = Math.max(0, this.lent - 1);
+    this.out(p, false);
+    this.digsSinceCollect++;
+    return true;
   }
 
   /** Track B10: a cell of the build dug to get out: placed again (this plan's before the run ends; the job's later). */

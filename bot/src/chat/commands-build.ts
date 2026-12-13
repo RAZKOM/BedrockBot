@@ -1366,7 +1366,7 @@ export class BuildController {
     try {
       const plan = await planBuildAsync(this.h.world, spec, { ...this.planOptions(), start });
       this.last = plan;
-      this.h.log.info(`build: planned ${planLine(plan)} in ${plan.ms.toFixed(0)} ms (${plural(plan.steps.length, 'step')}${plan.stateful ? `, ${plan.stateful} with states, ${plan.turned ?? 0} with a turned view` : ''})`);
+      this.h.log.info(`build: planned ${planLine(plan)} in ${plan.ms.toFixed(0)} ms (${plural(plan.steps.length, 'step')}${plan.stateful ? `, ${plan.stateful} with states, ${plan.turned ?? 0} with a turned view` : ''})${plan.notes?.length ? `; ${plan.notes.join('; ')}` : ''}`);
       if (plan.refused?.length) this.h.log.info(`build: refused ${plan.refused.map((r) => `${r.name} at ${r.pos.x} ${r.pos.y} ${r.pos.z} (${r.reason})`).join('; ')}`);
       return plan;
     } catch (e) {
