@@ -242,6 +242,14 @@ export class ProcessManager {
     return this.entries.filter((e) => e.p.kind === 'user').map((e) => e.p);
   }
 
+  /**
+   * Track BW4: the processes that lost the body and still want it back (paused, not `!pause`'s held commands): a walk guard's
+   * fight stopped waits here (the bow's rule counts it as a job: tasks/pve.ts bowJob).
+   */
+  waiting(): Process[] {
+    return this.entries.filter((e) => e !== this.current && e.state === 'paused' && !e.p.done && !(this.held && e.p.kind === 'user')).map((e) => e.p);
+  }
+
   /** The command a user process was added for (its scope), undefined for an auto process (decision 0153: typed work). */
   scopeOf(p: Process): CommandScope | undefined {
     return this.entries.find((e) => e.p === p)?.scope;

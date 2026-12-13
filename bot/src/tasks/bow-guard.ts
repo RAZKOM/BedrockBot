@@ -6,7 +6,7 @@
 import { silentLogger, type Logger } from '../log.ts';
 import { bareType } from '../skills/combat/hostiles.ts';
 import type { EntityInfo, Vec3 } from '../world/types.ts';
-import { thingName, type BowInLine, type BowPick, type BowShooter, type BowWhy, type ShootResult } from '../skills/combat/bow.ts';
+import { thingName, type BowInLine, type BowPick, type BowShooter, type BowWhy, type ShootOptions, type ShootResult } from '../skills/combat/bow.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
 
 /** guard's priority and a little: a bow pick wins over a chase, the in-place defence (85) and the flee over it. */
@@ -19,9 +19,14 @@ export const BOW_MISS_GIVE_UP_MS = 30_000;
 export const STAND_MOVES = 2;
 /** Track BW2: the walk to such a place is given this long (ticks). */
 export const STAND_WALK_TICKS = 300;
-/** Track BW2: the walks a mob got are forgotten after this long (ms); a mob with no place with a line is said once in STAND_SAY_MS. */
+/** Track BW2: the walks a mob got are forgotten after this long (ms); a bystander in the line is said once in STAND_SAY_MS a mob. */
 export const STAND_MOVES_MS = 60_000;
 export const STAND_SAY_MS = 30_000;
+/**
+ * Track BW4: the mobs with no place with a line already said (once a mob: RC19 said it every 30 s at home for a zombie 21
+ * off it never needed to shoot); the oldest is forgotten past this many.
+ */
+export const NO_STAND_SAID_MAX = 64;
 /**
  * Track BW3: a mob the bow was shooting that came close is the sword's this long (ms): one hand-over a mob, not a flip
  * each time the map loses the way to it (RC18: a spider on a wall 4.4 off, bow and sword 4 times in 1.5 s).
@@ -59,6 +64,8 @@ export interface BowHost {
   walk?(to: Vec3, timeoutTicks: number): Promise<{ ok: boolean; reason?: string }>;
   /** Track BW3: with no pick and no blocked mob, a mob the rule wants but a bystander is in the line to (said once in STAND_SAY_MS). */
   inLine?(): BowInLine | undefined;
+  /** Track BW4: the shot's options for this pick (a phantom: one miss, out of range once it is no longer one to shoot). */
+  options?(pick: BowPick): ShootOptions;
   /** the clock (ms; tests) */
   now?(): number;
   shooter: BowShooter;
@@ -86,8 +93,8 @@ export class BowProcess extends BaseProcess {
   private moving = false;
   /** Track BW2: the walks each mob got lately (STAND_MOVES_MS; cleared when it dies or is given up). */
   private readonly moves = new Map<bigint, { n: number; at: number }>();
-  /** Track BW2: when the bot last said it has no place with a line on a mob (once a STAND_SAY_MS a mob). */
-  private readonly noStandSaid = new Map<bigint, number>();
+  /** Track BW2: the mobs the bot said it has no place with a line on (Track BW4: once a mob, NO_STAND_SAID_MAX kept). */
+  private readonly noStandSaid = new Set<bigint>();
   /** Track BW3: when the bot last said a bystander keeps it from shooting a mob (once a STAND_SAY_MS a mob). */
   private readonly inLineSaid = new Map<bigint, number>();
   private readonly h: BowHost;
@@ -127,9 +134,10 @@ export class BowProcess extends BaseProcess {
     const m = this.moves.get(id);
     const n = m && now - m.at < STAND_MOVES_MS ? m.n : 0;
     if (!s.at) {
-      // nowhere a short walk off: left as before (it may come into the line), said once a while
-      if (now - (this.noStandSaid.get(id) ?? -Infinity) >= STAND_SAY_MS) {
-        this.noStandSaid.set(id, now);
+      // nowhere a short walk off: left as before (it may come into the line), said once a mob
+      if (!this.noStandSaid.has(id)) {
+        this.noStandSaid.add(id);
+        if (this.noStandSaid.size > NO_STAND_SAID_MAX) this.noStandSaid.delete(this.noStandSaid.values().next().value!);
         this.log.info(`bow: ${what}: no clear line from here, nor from a place a short walk off`);
       }
       return false;
@@ -172,9 +180,9 @@ export class BowProcess extends BaseProcess {
     if (!resumed) {
       this.counts.episodes++;
       this.h.metrics?.inc('pve.bow');
-      this.log.info(`bow: ${bareType(pick.e.type)} #${pick.e.runtimeId} ${pick.dist.toFixed(1)} off (${WHY[pick.why]}), shooting (${this.h.arrows()} arrows)`);
+      this.log.info(`bow: ${bareType(pick.e.type)} #${pick.e.runtimeId} ${pick.dist.toFixed(1)} off (${pick.phantom ? PHANTOM_WHY[pick.phantom] : WHY[pick.why]}), shooting (${this.h.arrows()} arrows)`);
     }
-    void this.h.shooter.shoot(pick.e.runtimeId, { stop: () => this.h.stopWhy(pick.e) }).then((r) => {
+    void this.h.shooter.shoot(pick.e.runtimeId, { ...this.h.options?.(pick), stop: () => this.h.stopWhy(pick.e) }).then((r) => {
       if (t !== this.token) return;
       this.ended(pick, r);
     });
@@ -243,7 +251,8 @@ export class BowProcess extends BaseProcess {
       this.moves.delete(pick.e.runtimeId);
       this.h.giveUp(pick.e.runtimeId, r.end === 'misses' ? BOW_MISS_GIVE_UP_MS : BOW_GIVE_UP_MS);
     }
-    this.log.info(`bow: ${what} ${END[r.end]}${r.why ? ` (${r.why})` : ''}: ${r.shots} ${r.shots === 1 ? 'shot' : 'shots'}, ${r.hits} ${r.hits === 1 ? 'hit' : 'hits'}`);
+    // (Track BW4: a shot still in flight is said: a phantom's dive into reach ends the episode as the arrow flies)
+    this.log.info(`bow: ${what} ${END[r.end]}${r.why ? ` (${r.why})` : ''}: ${r.shots} ${r.shots === 1 ? 'shot' : 'shots'}, ${r.hits} ${r.hits === 1 ? 'hit' : 'hits'}${r.flying ? `, ${r.flying} in flight` : ''}`);
     this.ep = undefined;
     this.h.weapon();
     this.yieldControl();
@@ -283,6 +292,12 @@ const WHY: Record<BowPick['why'], string> = {
   creeper: 'a creeper before it closes in',
   out_of_reach: 'no way to it on foot',
   no_blade: 'no sword or axe carried',
+};
+
+/** Track BW4: a phantom's reason in the start line (phantomShot). */
+const PHANTOM_WHY: Record<NonNullable<BowPick['phantom']>, string> = {
+  dive: 'a phantom diving at me',
+  kill: 'a phantom near and hurt',
 };
 
 const END: Record<ShootResult['end'], string> = {

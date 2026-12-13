@@ -89,6 +89,7 @@ export function createSurvivalKit(deps: SurvivalCommandDeps): SurvivalKit | unde
     containers,
     source,
     combat: pve.combat,
+    shooting: () => pve.bow.busy, // Track BW4: the bow's episode is a fight for the bite, the armour and the keeper
     ...(deps.inactive ? { inactive: deps.inactive } : {}),
     ...(deps.settings ? { settings: deps.settings } : {}),
     ...(deps.task ? { supply: () => supplyOf(deps.task) } : {}),

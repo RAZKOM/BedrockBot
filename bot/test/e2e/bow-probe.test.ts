@@ -844,6 +844,290 @@ describe.skipIf(!E2E)('@bds bow probe: the bot own bow and crossbow on BDS (Trac
   }, 900_000);
 
   /**
+   * Track BW4: a night with phantoms (RC19: 18 phantom episodes, 33 shots, 31 hits, 5 kills, the arrows 64 -> 9 in about
+   * 10 min, most episodes `out of range` after 2 hits; an arrow shot up is never picked up). Netherite armour and sword, a
+   * bow and 64 arrows, guard on (radius 16), `mobBow` by BOW_PHANTOM_AB (default on); BOW_PHANTOMS (3) phantoms summoned
+   * in a ring over the bot by BOW_PHANTOM_SETUP (`<up>x<ring>`, a comma list, each in turn; default 18x6: they glide to
+   * 14 over the bot and stay there, out of the aim; 6x16, 10x7 or 8x12: they dive at it once, take the sword's strike and
+   * climb to about 65 over it), BOW_PHANTOM_S (120) s a run, BOW_PHANTOM_REPS (2) runs an arm and setup. Per run: the
+   * phantoms dead and how (the bow's kills, the rest by the sword), the arrows used, the bow's shots, hits and episodes on
+   * phantoms with their ends, the damage taken, the arrows a phantom dead. BOW_PHANTOM_TRACK: a JSON line a tick with each
+   * phantom's place from the bot as the bot sees it, its health (the truth pack's, every 10 ticks) and whether it targets
+   * the bot, the bow's target and shots.
+   */
+  it('phantom: a night with summoned phantoms, arrows a kill (Track BW4)', async () => {
+    const b = bot!;
+    const reps = Number(process.env.BOW_PHANTOM_REPS ?? 2);
+    const arms = (process.env.BOW_PHANTOM_AB ?? 'on').split(',');
+    const n = Number(process.env.BOW_PHANTOMS ?? 3);
+    const secs = Number(process.env.BOW_PHANTOM_S ?? 120);
+    const trackOut = process.env.BOW_PHANTOM_TRACK;
+    // BOW_PHANTOM_SETUP: `<up>x<ring>` a setup, comma-separated (default 18x6): the summon's height over the feet and its ring
+    const setups = (process.env.BOW_PHANTOM_SETUP ?? '18x6').split(',').map((x) => x.split('x').map(Number) as [number, number]);
+    const counts = () => ({ ...b.pve.bow.stats, byRange: undefined, ...b.pve.bowProcess.counts });
+    b.pve.setGuard({ on: true, radius: 16 });
+    for (const [up, ring] of setups) {
+    for (let rep = 0; rep < reps; rep++) {
+      for (const arm of arms) {
+        const c = await fresh(b);
+        await giveKit(b, [['netherite_sword', 1], ['bow', 1], ['arrow', 64]]);
+        for (const [slot, item] of [['slot.armor.head', 'netherite_helmet'], ['slot.armor.chest', 'netherite_chestplate'], ['slot.armor.legs', 'netherite_leggings'], ['slot.armor.feet', 'netherite_boots']] as const) await pveCmd('replaceitem', 'entity', b.name, slot, '0', item);
+        b.pve.settings.set('mobBow' as never, arm === 'on' ? 'true' : 'false');
+        await sleep(1500);
+        await b.truth.setHealth(b.name, 20);
+        botLines.splice(0);
+        const arrows0 = arrowsCarried(inv(b).slots);
+        const c0 = counts();
+        const t0n = await now(b);
+        const sx = Math.floor(c.x);
+        const sz = Math.floor(c.z);
+        const ids: string[] = [];
+        for (let i = 0; i < n; i++) {
+          const a = (2 * Math.PI * i) / n;
+          ids.push((await b.truth.summon('phantom', { x: sx + 0.5 + ring * Math.cos(a), y: FEET_Y + up, z: sz + 0.5 + ring * Math.sin(a) })).entityId);
+        }
+        // the track: every tick each phantom as the bot sees it
+        const track: string[] = [];
+        const ents = b.built.mobility!.world.entities;
+        const shooter = b.pve.bow as unknown as { ep?: { target: bigint } };
+        let tick = 0;
+        const off = trackOut
+          ? loop(b).onBeforeStep(() => {
+              tick++;
+              const me = loop(b).state.pos;
+              const ps: unknown[] = [];
+              for (const e of ents.values()) {
+                if (!e.type.endsWith('phantom')) continue;
+                const st = b.pve.mobs.get(e.runtimeId);
+                ps.push({ id: String(e.runtimeId), d: [r3(e.pos.x - me.x), r3(e.pos.y - me.y), r3(e.pos.z - me.z)], hp: st?.health ?? null, tgt: b.pve.mobs.targetsUs(e.runtimeId), hurts: st?.hurts ?? 0, dead: st?.dead ?? false });
+              }
+              track.push(JSON.stringify({ run: `${up}x${ring}-${arm}-${rep}`, t: tick, me: [r3(me.x - sx), r3(me.y - FEET_Y), r3(me.z - sz)], bow: shooter.ep ? String(shooter.ep.target) : null, shots: b.pve.bow.stats.shots, ph: ps }));
+            })
+          : undefined;
+        const t0 = Date.now();
+        let left = ids;
+        const goneS: (number | null)[] = ids.map(() => null);
+        while (Date.now() - t0 < secs * 1000 && left.length) {
+          await sleep(500);
+          const m = new Set((await b.truth.mobs()).map((x) => x.entityId));
+          left = ids.filter((id) => m.has(id));
+          ids.forEach((id, i) => {
+            if (goneS[i] === null && !left.includes(id)) goneS[i] = r3((Date.now() - t0) / 1000);
+          });
+        }
+        off?.();
+        const s = r3((Date.now() - t0) / 1000);
+        const c1 = counts();
+        const ls = [...botLines];
+        const hurt = await b.truth.hurtlog(t0n);
+        const me = hurt.events.filter((h) => h.victimType === 'minecraft:player' && h.victimName === b.name);
+        const ph = hurt.events.filter((h) => h.victimType === 'minecraft:phantom' && ids.includes(h.victimId));
+        // how each dead phantom died: the cause of its killing hurt (health 0 after it); a phantom gone with none despawned
+        // (one circling 60 over the bot is more than 32 off)
+        const deadBy: Record<string, number> = {};
+        let hurtAlive = 0;
+        for (const id of ids) {
+          const hs = ph.filter((h) => h.victimId === id);
+          const kill = hs.find((h) => (h.healthAfter ?? 1) <= 0);
+          if (kill) deadBy[kill.cause] = (deadBy[kill.cause] ?? 0) + 1;
+          else if (hs.length) hurtAlive++;
+        }
+        const ends: Record<string, number> = {};
+        for (const l of ls) {
+          const mm = /bow: phantom #\d+ ([a-z ]+?)(?: \(.*\))?: \d+ shots?, \d+ hits?/.exec(l);
+          if (mm) ends[mm[1]!] = (ends[mm[1]!] ?? 0) + 1;
+        }
+        const arrows1 = arrowsCarried(inv(b).slots);
+        const dead = Object.values(deadBy).reduce((a, x) => a + x, 0);
+        keepLines(`phantom-${up}x${ring}-${arm}-${rep}`);
+        if (trackOut && track.length) appendFileSync(trackOut, `${track.join('\n')}\n`, 'utf8');
+        note(JSON.stringify({ case: 'phantom', setup: `${up}x${ring}`, arm, rep, n, s, dead, despawned: ids.length - left.length - dead, hurtAlive, goneS, deadBy, arrowsUsed: arrows0 - arrows1, arrowsPerDead: dead ? r3((arrows0 - arrows1) / dead) : null, episodes: c1.episodes - c0.episodes, shots: c1.shots - c0.shots, hits: c1.hits - c0.hits, bowKills: c1.kills - c0.kills, ends, arrowHurts: ph.filter((h) => h.cause === 'projectile').length, swordHurts: ph.filter((h) => h.cause !== 'projectile').length, damage: r3(me.reduce((a, h) => a + h.damage, 0)), hitsTaken: me.length }));
+        await pveCmd('kill', '@e[type=!player]').catch(() => undefined);
+        await b.truth.cleanup().catch(() => undefined);
+      }
+    }
+    }
+    b.pve.settings.set('mobBow' as never, 'false');
+    b.pve.setGuard({ on: false });
+  }, 1_800_000);
+
+  /**
+   * Track BW4: guard's next mob between its kills (RC19: `process: bow started (was guard)` 3 times right after a guard
+   * kill, the next zombie close: a phantom 14.9 off shot once and then `left to the sword (zombie close by)`, a skeleton 20.8
+   * off with `not shot: no bow to hold`). Netherite armour and sword, a bow and 64 arrows, guard on (radius 16), `mobBow` by
+   * BOW_BETWEEN_AB (default off,on), BOW_BETWEEN_REPS (2) rounds: a zombie 4 off, one 12 off on the other side, and a zombie
+   * slowed on a 3 x 3 pillar 7 high 12 off (out of the sword's reach, no threat to the body). Per run: the bow's starts
+   * while guard had the body (`bow started (was guard)`) before both ground zombies are dead, the hand-backs, the guard
+   * fights cut, when each zombie died, the shots.
+   */
+  it('between: guard\'s next mob between its kills (Track BW4)', async () => {
+    const b = bot!;
+    const reps = Number(process.env.BOW_BETWEEN_REPS ?? 2);
+    const arms = (process.env.BOW_BETWEEN_AB ?? 'off,on').split(',');
+    const counts = () => ({ ...b.pve.bow.stats, byRange: undefined, ...b.pve.bowProcess.counts });
+    b.pve.setGuard({ on: true, radius: 16 });
+    for (let rep = 0; rep < reps; rep++) {
+      for (const arm of arms) {
+        const c = await fresh(b);
+        await giveKit(b, [['netherite_sword', 1], ['bow', 1], ['arrow', 64]]);
+        for (const [slot, item] of [['slot.armor.head', 'netherite_helmet'], ['slot.armor.chest', 'netherite_chestplate'], ['slot.armor.legs', 'netherite_leggings'], ['slot.armor.feet', 'netherite_boots']] as const) await pveCmd('replaceitem', 'entity', b.name, slot, '0', item);
+        b.pve.settings.set('mobBow' as never, arm === 'on' ? 'true' : 'false');
+        const sx = Math.floor(c.x);
+        const sz = Math.floor(c.z);
+        await b.truth.fill({ x: sx - 1, y: FEET_Y, z: sz + 11 }, { x: sx + 1, y: FEET_Y + 6, z: sz + 13 }, 'stone');
+        await sleep(1500);
+        await b.truth.setHealth(b.name, 20);
+        botLines.splice(0);
+        const c0 = counts();
+        const t0n = await now(b);
+        const t0 = Date.now();
+        const near = [(await b.truth.summon('zombie', { x: sx + 4.5, y: FEET_Y, z: sz + 0.5 })).entityId, (await b.truth.summon('zombie', { x: sx - 11.5, y: FEET_Y, z: sz + 0.5 })).entityId];
+        const pillar = await b.truth.summon('zombie', { x: sx + 0.5, y: FEET_Y + 7, z: sz + 12.5 });
+        await b.truth.effect(pillar.entityId, 'slowness', 90, 255);
+        const ids = [...near, pillar.entityId];
+        const goneS: (number | null)[] = ids.map(() => null);
+        let left = ids;
+        let nearGoneAt: number | undefined;
+        let linesAtNear = 0;
+        while (Date.now() - t0 < 60_000 && left.length) {
+          await sleep(500);
+          const m = new Set((await b.truth.mobs()).map((x) => x.entityId));
+          left = ids.filter((id) => m.has(id));
+          ids.forEach((id, i) => {
+            if (goneS[i] === null && !left.includes(id)) goneS[i] = r3((Date.now() - t0) / 1000);
+          });
+          if (nearGoneAt === undefined && near.every((id) => !left.includes(id))) {
+            nearGoneAt = Date.now();
+            linesAtNear = botLines.length;
+          }
+        }
+        const s = r3((Date.now() - t0) / 1000);
+        const c1 = counts();
+        const ls = [...botLines];
+        const before = ls.slice(0, nearGoneAt === undefined ? ls.length : linesAtNear);
+        const hurt = (await b.truth.hurtlog(t0n)).events.filter((h) => h.victimType === 'minecraft:player' && h.victimName === b.name);
+        const k = (xs: string[], re: RegExp): number => xs.filter((l) => re.test(l)).length;
+        // the bow's starts before guard's last fight on a ground zombie began, as the bot saw it (the truth's poll lags)
+        const pillarIds = new Set(ls.map((l) => /bow: zombie #(\d+) [\d.]+ off \(no way to it on foot\)/.exec(l)?.[1]).filter((x): x is string => x !== undefined));
+        const lastNear = ls.reduce((a, l, i) => {
+          const g = /guard: zombie #(\d+) within/.exec(l);
+          return g && !pillarIds.has(g[1]!) ? i : a;
+        }, -1);
+        const swapsBetween = k(ls.slice(0, lastNear + 1), /process: bow started \(was guard\)/);
+        keepLines(`between-${arm}-${rep}`);
+        note(JSON.stringify({ case: 'between', arm, rep, s, left: left.length, goneS, swapsBetween, swapsBeforeNearDead: k(before, /process: bow started \(was guard\)/), pillarShotBeforeNearDead: k(before, /bow: zombie #\d+ [\d.]+ off \(no way to it on foot\), shooting/), handBacks: k(before, /left to the sword/), cut: k(before, /combat: \S+ interrupted after/), noBow: k(ls, /no bow to hold/), episodes: c1.episodes - c0.episodes, shots: c1.shots - c0.shots, hits: c1.hits - c0.hits, damage: r3(hurt.reduce((a, h) => a + h.damage, 0)) }));
+        await pveCmd('kill', '@e[type=!player]').catch(() => undefined);
+        await b.truth.cleanup().catch(() => undefined);
+      }
+    }
+    b.pve.settings.set('mobBow' as never, 'false');
+    b.pve.setGuard({ on: false });
+  }, 1_200_000);
+
+  /**
+   * Track BW4: a walk paused by guard's fight (RC19: a `!goto` paused by guard, then `bow started (was guard)` on a phantom
+   * 22.8 off, 0 shots, the walk 3 to 4 s later). Guard on (radius 16), an iron sword, the bow and 64 arrows, `mobBow` on; a
+   * walk of 40 blocks along x with a zombie coming down the way from 26 off (guard fights it: the walk waits) and a zombie
+   * slowed on a 3 x 3 pillar 7 high 17 along and 10 to the side (out of the sword's reach, no threat to the body; 19 off
+   * at the start, about 10 from the fight's place).
+   * BOW_PAUSED_REPS (2) runs. Per run: the walk's time and end, the bow's starts during it and on which mob, the shots.
+   */
+  it('paused: a walk guard paused is still a job (Track BW4)', async () => {
+    const b = bot!;
+    const reps = Number(process.env.BOW_PAUSED_REPS ?? 2);
+    const counts = () => ({ ...b.pve.bow.stats, byRange: undefined, ...b.pve.bowProcess.counts });
+    b.pve.setGuard({ on: true, radius: 16 });
+    for (let rep = 0; rep < reps; rep++) {
+      const c = await fresh(b);
+      await giveKit(b, [['iron_sword', 1], ['bow', 1], ['arrow', 64]]);
+      await b.truth.effect(b.name, 'resistance', 60, 4).catch(() => undefined);
+      b.pve.settings.set('mobBow' as never, 'true');
+      const sx = Math.floor(c.x);
+      const sz = Math.floor(c.z);
+      // (the pillar 19 off at the start: out of guard's radius, not shot before the walk)
+      await b.truth.fill({ x: sx + 16, y: FEET_Y, z: sz + 9 }, { x: sx + 18, y: FEET_Y + 6, z: sz + 11 }, 'stone');
+      await sleep(1500);
+      const pillar = await b.truth.summon('zombie', { x: sx + 17.5, y: FEET_Y + 7, z: sz + 10.5 });
+      await b.truth.effect(pillar.entityId, 'slowness', 90, 255);
+      // (out of guard's radius from the start: the walk starts, then guard meets the zombie on the way)
+      const onWay = await b.truth.summon('zombie', { x: sx + 26.5, y: FEET_Y, z: sz + 0.5 });
+      await b.truth.effect(onWay.entityId, 'slowness', 90, 1);
+      await sleep(500);
+      botLines.splice(0);
+      const c0 = counts();
+      const t0 = Date.now();
+      const r = await b.pve.walk({ type: 'block', p: { x: sx + 40, y: FEET_Y, z: sz } }, { timeoutTicks: 1600 });
+      const s = r3((Date.now() - t0) / 1000);
+      const c1 = counts();
+      const ls = [...botLines];
+      const m = new Set((await b.truth.mobs()).map((x) => x.entityId));
+      keepLines(`paused-${rep}`);
+      note(JSON.stringify({ case: 'paused', rep, ok: r.ok, reason: r.ok ? null : (r.reason ?? null), s, guardFights: ls.filter((l) => /guard: zombie #\d+ within/.test(l)).length, bowStarts: ls.filter((l) => l.includes('process: bow started')).length, bowWasGuard: ls.filter((l) => l.includes('process: bow started (was guard)')).length, bowWasGoto: ls.filter((l) => l.includes('process: bow started (was goto)')).length, episodes: c1.episodes - c0.episodes, shots: c1.shots - c0.shots, wayZombieDead: !m.has(onWay.entityId), pillarZombieDead: !m.has(pillar.entityId), bowLines: ls.filter((l) => l.includes('bow: zombie')).map((l) => l.slice(0, 160)) }));
+      await pveCmd('kill', '@e[type=!player]').catch(() => undefined);
+      await b.truth.cleanup().catch(() => undefined);
+    }
+    b.pve.settings.set('mobBow' as never, 'false');
+    b.pve.setGuard({ on: false });
+  }, 900_000);
+
+  /**
+   * Track BW4: the walk for a line on a creeper (RC19: a creeper 15.4 off and 7 up with no line from the bot's place;
+   * `stepping to ... (8 blocks)` walked 11.3 and left it about 17 off, out of the bow's 9 to 16, never shot). Guard on,
+   * an iron sword, the bow and 64 arrows, `mobBow` on; a creeper slowed at the back of a 3 x 3 pillar's top BOW_CREEPER_H
+   * (6; a comma list: each in turn) high whose near face is BOW_CREEPER_P (12) off; BOW_CREEPER_REPS (2) runs a height.
+   * At 6 high (RC19's 15.4 off) no place within 12 has a line with the creeper in the band; at 5 high one to the side
+   * does. Per run: the walks for a line and where each ended (the creeper's distance from there, level and 3D), the
+   * shots, whether it died, in 30 s.
+   */
+  it('creeper: the walk for a line keeps a creeper in the bow\'s band (Track BW4)', async () => {
+    const b = bot!;
+    const reps = Number(process.env.BOW_CREEPER_REPS ?? 2);
+    const Hs = (process.env.BOW_CREEPER_H ?? '6').split(',').map(Number);
+    const P = Number(process.env.BOW_CREEPER_P ?? 12);
+    const counts = () => ({ ...b.pve.bow.stats, byRange: undefined, ...b.pve.bowProcess.counts });
+    b.pve.setGuard({ on: true, radius: 16 });
+    for (const H of Hs) {
+    for (let rep = 0; rep < reps; rep++) {
+      const c = await fresh(b);
+      await giveKit(b, [['iron_sword', 1], ['bow', 1], ['arrow', 64]]);
+      await b.truth.effect(b.name, 'resistance', 60, 4).catch(() => undefined);
+      b.pve.settings.set('mobBow' as never, 'true');
+      const sx = Math.floor(c.x);
+      const sz = Math.floor(c.z);
+      await b.truth.fill({ x: sx - 1, y: FEET_Y, z: sz + P }, { x: sx + 1, y: FEET_Y + H - 1, z: sz + P + 2 }, 'stone');
+      await sleep(1500);
+      botLines.splice(0);
+      const c0 = counts();
+      const t0 = Date.now();
+      const cr = await b.truth.summon('creeper', { x: sx + 0.5, y: FEET_Y + H, z: sz + P + 2.7 });
+      await b.truth.effect(cr.entityId, 'slowness', 60, 255);
+      const ends: { level: number; d3: number; at: number[] }[] = [];
+      let wasMoving = false;
+      let dead = false;
+      while (Date.now() - t0 < 30_000 && !dead) {
+        await sleep(250);
+        const moving = b.pve.bowProcess.behaviour().startsWith('walking for a line');
+        if (wasMoving && !moving) {
+          const p = loop(b).state.pos;
+          const m = (await b.truth.mobs()).find((x) => x.entityId === cr.entityId);
+          if (m) ends.push({ level: r3(Math.hypot(m.location.x - p.x, m.location.z - p.z)), d3: r3(Math.hypot(m.location.x - p.x, m.location.y - p.y, m.location.z - p.z)), at: [r3(p.x - sx), r3(p.y - FEET_Y), r3(p.z - sz)] });
+        }
+        wasMoving = moving;
+        dead = !(await b.truth.mobs()).some((x) => x.entityId === cr.entityId);
+      }
+      const c1 = counts();
+      const ls = [...botLines];
+      keepLines(`creeper-${H}-${rep}`);
+      note(JSON.stringify({ case: 'creeper', rep, H, P, dead, s: r3((Date.now() - t0) / 1000), walks: c1.moves - c0.moves, ends, shots: c1.shots - c0.shots, hits: c1.hits - c0.hits, steps: ls.filter((l) => l.includes('stepping to')).map((l) => l.slice(0, 200)), said: ls.filter((l) => l.includes('no clear line from here, nor')).length }));
+      await pveCmd('kill', '@e[type=!player]').catch(() => undefined);
+      await b.truth.cleanup().catch(() => undefined);
+    }
+    }
+    b.pve.settings.set('mobBow' as never, 'false');
+    b.pve.setGuard({ on: false });
+  }, 900_000);
+
+  /**
    * Track BW3: how near a block's edge an arrow passes and still gets by (RC18: 3 misses in a row at a zombie held on a
    * pillar's top 13.2 off, the model's path 0.04 over the top's near edge). A 3 x 3 stone pillar 5 high, its near face 9
    * off; a held zombie on its top BOW_EDGE_K behind the near face; one full draw a zombie, aimed by the bow module: the

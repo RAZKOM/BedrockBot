@@ -166,7 +166,10 @@ describe('when the bow is used (bowTarget)', () => {
     expect(bowTarget(view([skel, c]))?.why).toBe('creeper');
     expect(bowTarget(view([ent(12, 'creeper', { x: 0.5, y: 0, z: 20.5 })]))).toBeUndefined();
     expect(bowTarget(view([ent(12, 'creeper', { x: 0.5, y: 0, z: 7.5 })]))).toBeUndefined(); // too close to finish a draw
-    expect(bowTarget(view([ent(13, 'phantom', { x: 0.5, y: 8, z: 8.5 })]))?.why).toBe('flyer');
+    // (Track BW4: a phantom only while it dives at the bot from far enough for a draw, or near and hurt; a blaze as any flyer)
+    expect(bowTarget(view([ent(13, 'phantom', { x: 0.5, y: 8, z: 14.5 })], { motion: () => ({ x: 0, y: -0.15, z: -0.26 }) }))?.why).toBe('flyer');
+    expect(bowTarget(view([ent(13, 'phantom', { x: 0.5, y: 8, z: 8.5 })]))).toBeUndefined();
+    expect(bowTarget(view([ent(16, 'blaze', { x: 0.5, y: 8, z: 8.5 })], { threat: () => true }))?.why).toBe('flyer');
     expect(bowTarget(view([ent(14, 'witch', { x: 0.5, y: 0, z: 9.5 })]))?.why).toBe('witch');
   });
   it('never with a player or a villager in the line, never through a wall, never a calm neutral mob', () => {

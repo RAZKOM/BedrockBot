@@ -125,6 +125,12 @@ export interface SurvivalDeps {
   source: Pick<PacketSource, 'on' | 'queue'>;
   /** The PvE combat controller (fight state, weapon choice hook). */
   combat?: { readonly busy: boolean; readonly target: { runtimeId: bigint } | undefined; toolOk: (item: ItemStack) => boolean; readonly puller?: { swap: ((a: number, b: number) => Promise<{ ok: boolean; reason?: string }>) | undefined } };
+  /**
+   * Track BW4: the bow shoots now (`mobBow`'s episode): a fight as the sword's is (no bite, armour or keeper pass starts
+   * while health is 6 or more). RC19: a bite fetched in the ticks the bow was pulled took the hand (`not shot: no bow to
+   * hold`, then `eat: carrot from slot 3`).
+   */
+  shooting?: () => boolean;
   /** Dead or not spawned: do nothing. */
   inactive?: () => boolean;
   /** Settings getter (a settings registry); unknown keys fall back to the defaults. */
@@ -267,7 +273,7 @@ export class SurvivalKit {
       },
       canStop: () => {
         const st = loop.state as { onGround?: boolean; inWater?: boolean };
-        return st.onGround !== false && st.inWater !== true && !deps.combat?.busy;
+        return st.onGround !== false && st.inWater !== true && !deps.combat?.busy && !(deps.shooting?.() ?? false);
       },
       hunger: () => this.hunger.loss(),
       logger: this.log,
@@ -586,7 +592,7 @@ export class SurvivalKit {
   }
 
   private fighting(): boolean {
-    return this.d.combat?.busy ?? false;
+    return (this.d.combat?.busy ?? false) || (this.d.shooting?.() ?? false);
   }
 
   /**

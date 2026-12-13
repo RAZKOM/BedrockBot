@@ -289,3 +289,96 @@ wait).
 | `mobBow` on, nothing carried, at home | no bow, 0 arrows after 40 s | the best Infinity bow left and 64 arrows in 3.7 and 3.9 s, one `bow kit:` line |
 | an Infinity bow with 14 uses left | kept after 40 s | a new Infinity bow in 2.3 and 2.1 s, the worn one into a chest |
 | a plain bow with 24 uses left (the worn Infinity one also at home) | kept after 40 s | a fresh plain bow from home joined into it in the grid in 2.1 and 2.9 s: `joined 1 plain bow from home into the worn one (24 -> 384/384 uses)`, one bow carried (the truth pack's count) |
+
+## Addendum: Track BW4 (2026-12-13)
+
+Realm check 19, the first with `mobBow` on live, found the bow's arrows spent on phantoms: 18 episodes in about 10
+minutes of night, 33 shots for 31 hits and 5 kills, the arrows from 64 to 9; most episodes ended `out of range` after 2
+hits, the phantom climbing away, and arrows shot up are never picked up. The bow still took the body between guard's
+fights and during a walk guard had paused (`process: bow started (was guard)` 3 times, once for a phantom 22.8 off with
+no shot), and one episode ended `not shot: no bow to hold` as the eater fetched a carrot in the same ticks. The walk for
+a line on a creeper 15.4 off and 7 up (`stepping to ... (8 blocks)`) walked 11.3 and left it about 17 off, out of the
+band, never shot. At home the log said `no clear line` every 30 s for a far zombie. Details are in
+[../dev/pve.md](../dev/pve.md) "The bow".
+
+29. **A phantom only diving at the bot, or near and hurt.** A phantom circling or climbing is too high for the aim, gone
+    by the time the arrow comes, and the arrows shot up are lost. It is shot while it comes at the bot's body
+    (`phantomDiving`: its motion over 5 ticks comes at the body at `DIVE_CLOSE` 0.15 a tick or more, within about 45
+    degrees) from far enough off for the release to come before it is `PHANTOM_STRIKE` 5 from the body (nearer, the
+    sword's strike meets it, and the bow in the hand would take the sword's place; 1.5 times the margin to take it up,
+    as a dive speeds up), or when it is within `PHANTOM_NEAR` 12 and farther than 5 with at most `PHANTOM_KILL_HP` 12
+    health, not climbing away nor struck in the last 2 s, and still within 12 at the release; one miss leaves it 30 s,
+    and the episode ends as soon as it is no longer such a phantom (`out of range (it flew off)`; a dive into reach
+    before the release: `left to the sword`). A diving phantom is a threat to the body (decision 19).
+30. **Arrows kept for the ground.** No phantom is shot with `ARROW_RESERVE` 16 arrows or fewer carried (a bow of
+    Infinity has no reserve): the archers, witches and creepers the bow is for come on foot.
+31. **No walk for a line on a flyer**: it is elsewhere by the time the walk ends.
+32. **Guard's next mob is the sword's.** Guard's pick that has not started holds the turn as its fight does unless it is
+    a mob the bow is for (decision 16), and between two fights (while guard collects the drops, and `GUARD_NEXT_MS` 3 s
+    after a fight while guard probes the next path) its next mob within its radius counts as such a pick.
+33. **A paused job is a job.** A command not held by `!pause`, and a process under guard's rank that guard or the bow
+    paused (a walk stopped for a fight), keep the job's rule (decision 19): only a threat to the body is shot.
+34. **The hand is pulled again.** A pull or a draw that lost the hand (a bite, a strike) is tried again, 3 pulls an
+    episode; the episode ends `no bow` only with no bow carried. The survival kit counts the bow's episode as a fight
+    (no bite while health is 6 or more).
+35. **The walk for a line keeps the mob in the band**: within the view's range from the place, and a creeper within 15
+    (`CREEPER_SHOOT` less a block: the walk ends near its goal, not on it). With no such place it says so once a mob.
+36. **A creeper's shot is not given up for a nearer hitter.** A creeper in the band comes before a mob that hit the bot
+    in the choice (`bowChoice` ranks it first; decision 12 left it so); the shot's stop for a nearer mob that hit the
+    bot now agrees, where the two took turns each tick (the gauntlet's mixed 4: 13 episodes in 0.4 s on one creeper).
+37. **On live as before.** The default stays off; live keeps `mobBow` on.
+
+### Measured
+
+The probe's new `phantom`, `between`, `paused` and `creeper` cases (`test/e2e/bow-probe.test.ts`, bds-pve; the base is
+59bbd818 with the same probe file). `phantom`: netherite armour and sword, a bow and 64 arrows, guard on (radius 16),
+`mobBow` on; 3 phantoms summoned in a ring over the bot (`<up>x<ring>`), 60 s, 2 runs a setup. Summoned 18 over it (6 to
+its side) they glide to 14 over it and stay there, out of the aim: 0 shots in 3 runs of 120 s on the base. From 6 to 10
+over it they dive once, take the sword's strike and climb to about 65 over it, where they circle (some despawn).
+
+| phantom, 2 runs a setup | base: episodes, shots / hits, arrows used, phantoms dead | after |
+|---|---|---|
+| 6 over, 16 off | 3, 4 / 4, 4, 0 | 4, 4 / 4, 3, 0 |
+| 10 over, 7 off | 3, 2 / 1, 2, 0 | 0, 0, 0, 0 |
+| 8 over, 12 off | 5, 7 / 6, 7, 1 (the bow's) | 5, 1 / 1, 1, 0 |
+| all 18 phantoms | 11 episodes, 13 shots, 11 hits, 13 arrows, 1 dead: 13 arrows a kill | 9 episodes, 5 shots, 5 hits, 4 arrows, 0 dead |
+| the phantoms' health drops of 1 (the sword's strike with the bow in the hand; with the sword 9) | 13 of 24 | 2 of 19 |
+
+No damage to the bot in any run. Kills are rare on BDS either way: a struck phantom climbs out of the aim and stays up.
+The first version shot every dive (no `PHANTOM_STRIKE`): 16 episodes, 4 shots, 3 hits, but 14 of 18 health drops were
+the bow-hand strike of 1 (dives from 5 to 10 off taken up with no time for a draw), which set the strike margin, the
+start margin and the 2 s after a strike.
+
+`between`: guard on, the kit above; zombies 4 and 12 off on the ground and one slowed on a 3 x 3 pillar 7 high 12 off
+(out of the sword's reach, no threat to the body). `paused`: an iron sword, the bow, a walk of 40 blocks with a zombie
+coming down the way from 26 off (guard stops the walk for it) and a zombie slowed on a pillar 7 high 10 to 19 off.
+`creeper`: a creeper slowed at the back of a 3 x 3 pillar's top whose near face is 12 off, 6 high (RC19's 15.4 off) or 5.
+
+| case | base | after |
+|---|---|---|
+| between, `mobBow` on: the bow's start between guard's two fights | 2 of 2 (`bow started (was guard)` on the pillar's zombie 14.4 and 14.6 off, then `left to the sword (zombie close by)`) | 0 of 4: the pillar's zombie shot once both are dead |
+| between: cleared | 15.2 and 15.6 s, 0 and 0.7 damage | 13.6, 13.9 and 14.2 s, and once not (the hit knocked it back from the edge, out of the line) in 60 s; 0 damage |
+| paused: the bow during the walk | 2 of 2 (`bow started (was guard)`, a step of 2 and 4 blocks for a line, 0 shots); the walk 10.1 and 11.5 s | 0 of 2; 9.3 and 9.2 s |
+| creeper 6 high | a walk of 4 blocks to a place 19.2 off (level 18.3), 0 shots, 2 of 2 | no walk, `no clear line from here, nor from a place a short walk off` once, 0 shots |
+| creeper 5 high | (a place in the band, as before) | a walk of 9 and 10 blocks to the side, the creeper 14.5 off from there, 1 shot and 1 hit each (knocked back out of the line), not dead in 30 s |
+
+With `mobBow` off the `between` runs were as before (0 bow; the pillar's zombie left). BW3's `night` case after the
+guard and job rules (2 runs, the bow on): 0 episodes, 0 guard fights cut, cleared in 51.1 and 19.6 s, 0 damage. RC19's
+`not shot: no bow to hold` was not met on BDS (the retries are held by unit cases).
+
+The gauntlet on bds-gaunt (`MOBS_BOW=1`, 2 runs a cell a side; times and damage the means): the live kit with
+`MOBS_AB=mobBow`, the bare kit with `mobDodge` and `mobBow` on (BW3's after, the base here, in brackets).
+
+| cell | live, bow on | live, bow off | bare |
+|---|---|---|---|
+| 2 and 4 phantoms (10 over, 7 off) | 1 episode, 0 shots in 4 runs (base: 7 episodes, 2 shots, 0 hits); cleared 1 of 4, 0 damage | cleared 1 of 4, 0 damage | 2 phantoms: 0 shots, 0 damage |
+| 1 skeleton | 2.9 and 2.7 s, 0 shots (2.6) | 2.9 s | 4.5 s, 4 damage, 6 of 6 hits (4.6) |
+| 1 pillager | | | 4.6 s, 3.5, 6 of 6 (4.6) |
+| 1 witch | 5.5 s, 8 of 8 hits, 0 damage (4.5) | 2.1 s | 5.0 s, 0, 7 of 7 (4.4) |
+| 2 zombies | | | 7.1 s, 0, 11 of 11 (6.8) |
+| mixed 4 | 11.1 and 13.8 s, 0.9 and 3.3 damage, 0 shots (9.9 s, 0.6) | 11.0 s, 1.0 | |
+| mixed 8 | 0.2 damage, cleared 1 of 2 | 28 damage (lowest 1.3), cleared 1 of 2 | |
+
+Before decision 36 the mixed 4 with the bow on took 15.4 s and 1.2 damage, one run's creeper taken up and given up 13
+times. 0 deaths to mobs in the 45 gauntlet runs; 4 more were the harness's (3 at a spot inside a block, suffocating
+from the start, and one not at rest), and the cells were run again.

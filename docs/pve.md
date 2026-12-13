@@ -179,16 +179,21 @@ weapon:
 - a skeleton, stray or pillager 4 blocks off or more that it cannot walk to, or any with no sword or axe carried (one
   it can reach is the sword's: the rush is quicker and takes fewer arrows);
 - a witch 4 blocks off or more (in a crowd her potions cost the most);
-- a flying mob (a phantom, a ghast, a blaze);
+- a flying mob (a ghast, a blaze); a phantom only while it dives at the bot from far enough off for the arrow to go
+  before it is within 5 blocks (nearer, the sword meets it), or when it is within 12 blocks, already hurt (one or two
+  arrows kill it) and not climbing away after a strike, and never with 16 arrows or fewer left (those are kept for the
+  mobs on the ground; a bow with Infinity shoots on). A phantom shot that misses once, or that flies off, is left alone
+  for a while;
 - a creeper from 16 blocks in to 9, before it reaches the bot (nearer, a draw is not done before it is close);
 - any hostile it cannot walk to (across water or a gap, up a cliff) within guard's radius; one farther off is no
   threat, and if it finds a way the sword meets it.
 
 It stands still, draws fully (a second), aims where the mob will be when the arrow arrives (the arrow's drop and the mob's
 walk counted) and lets go. A zombie or spider within 6 blocks ends the shooting: the sword takes over, and that mob stays
-the sword's for 30 seconds. While guard is fighting, the bow leaves that fight alone; it takes over only for a mob that
-hit the bot or a creeper coming on, and only when guard's mob is more than 8 blocks off. While a job has the bot (a
-command, a chore, the walk home), the bow shoots only such a threat, not a mob far off. With no sword or
+the sword's for 30 seconds. While guard is fighting, or about to fight its next mob after a kill, the bow leaves that
+fight alone; it takes over only for a mob that hit the bot, a creeper coming on or a phantom diving at it, and only when
+guard's mob is more than 8 blocks off. While a job has the bot or waits for it (a command, a chore, the walk home, also
+while guard has stopped it for a fight), the bow shoots only such a threat, not a mob far off. With no sword or
 axe it shoots every mob at any range (a creeper within 6 aside), and a lone archer it has a shot at is shot instead of run
 from or dodged (`mobDodge`) while the bot's health is 14 or more, or once the shooting has begun, until the health is
 under `fleeHealth` (with any other mob near, or no shot, it runs or dodges as without the bow; a lone archer that has just
@@ -203,13 +208,17 @@ mob's pillar sticks in it). A mob it found no clear shot at for 2 seconds is lef
 something is in the way it says so in the log, in plain words (`not shot, an armour stand in the line`, `a villager in
 the line`).
 
-- A mob that hit the bot in the last 10 seconds comes first, and while the sword has it no mob farther off is shot.
+- A creeper coming on comes first; then a mob that hit the bot in the last 10 seconds, and while the sword has it no
+  mob farther off is shot.
 - A mob it missed 3 times in a row is left alone for 30 seconds.
 - An arrow slows at once in water: a mob in water is shot only when the arrow goes through 5 blocks of water or less and
   still flies fast enough to do half its damage; a mob deeper is left (the sword's, or out of reach).
 - A mob on a pillar or a ledge that a block keeps out of the line (a hit knocks it back from the edge) is shot from a
-  place up to 12 blocks off that has a line on it, inside guard's area and no nearer the mob: the bot walks there, at
-  most twice for one mob; with no such place it says so in the log and waits.
+  place up to 12 blocks off that has a line on it, inside guard's area and no nearer the mob, and from where the mob is
+  still one it shoots (a creeper 15 blocks off or nearer): the bot walks there, at most twice for one mob; with no such
+  place it says so in the log once for that mob and waits. It never walks for a line on a flying mob.
+- If something takes the hand as the bow is pulled or drawn (a bite, a strike), it pulls the bow again, up to 3 times;
+  it does not start eating while it shoots unless its health is under 6.
 
 It uses the best bow it carries (Infinity first, then Power) and pulls it into the hotbar itself; an Infinity bow uses
 no arrows. With the setting on, the best bow and the arrows it carries are its own, however many the home chests hold:
@@ -371,8 +380,9 @@ killed the bot, not a mob.
 ## What it does not do
 
 - It makes no jump attacks. The bow (`mobBow`, off) was tried on test ground only; it does not shoot while
-  walking, does not go for the arrows it shot, and often misses a skeleton strafing within 10 blocks and phantoms. During
-  a job it waits for an archer's first hit before it shoots back.
+  walking, does not go for the arrows it shot, and often misses a skeleton strafing within 10 blocks. It leaves a phantom
+  circling high above (the sword or the reflex meets it when it dives). During a job it waits for an archer's first hit
+  before it shoots back.
 - The elytra flee does not work under a roof, in a cave, outside the overworld, or with fewer than 3 rockets.
 - The dodge was tried on built test ground only (cliffs, slopes, caves, ledges, water, lava), not on a real world. On
   a narrow ledge that is a dead end it drops off and takes the fall; on a ledge higher than its health pays for it

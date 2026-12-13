@@ -468,7 +468,7 @@ archer from `RANGED_NEAR` 4 that the sword cannot get at, or any with no sword o
 reach is the sword's: the live kit's rush cleared one at 7 in 2.4 to 3 s, the bow in 4.2 to 5.5 s; 4 of them with 1.4 to 2
 damage by the rush, 4.1 to 4.2 by the bow, standing still to draw while the others shoot), a witch from 4 (a lone one
 took 4.9 to 5.1 s against 1.8 to 1.9, 0 damage both; in the crowd of 8 her potions cost 21 to 27 a run with the rush, none
-with the bow), a flyer, a creeper from `CREEPER_MIN` 9 to `CREEPER_SHOOT` 16 (it walks 2.7 blocks in a draw: the gauntlet's creepers 7 off got no shot in 4
+with the bow), a flyer (a phantom only as "Phantoms" below), a creeper from `CREEPER_MIN` 9 to `CREEPER_SHOOT` 16 (it walks 2.7 blocks in a draw: the gauntlet's creepers 7 off got no shot in 4
 runs), any other threat the sword cannot get at (`targeting.reachability` false: across water, a gap, up more than 6; or
 guard left it unreachable or its path too long). With no sword or axe carried (`blade` false, `carriesBlade`) a
 full-draw arrow (6 to 11) beats the fist (1) at any range: every other threat is shot too (`no_blade`) and only a creeper
@@ -494,7 +494,9 @@ for 6 s while a skeleton 15 off shot the bot). The process (`BOW_PRIORITY`, guar
 the night shelter, the flee and the rise) stops a walk, pulls the best bow (`bowScore`: Infinity, Power, uses left; a
 crossbow only with no bow) into the hand with combat's `HotbarPuller`, and the shooter draws, aims every tick and lets go.
 It ends when the mob dies or leaves, a melee mob closes in (`meleeClose`: left to the sword), a mob nearer than the target
-hits the bot (`hitterFirst`, the process's `stopWhy(target)`: `cancelled (skeleton #14 hit me)`), no shot came for 2 s
+hits the bot (`hitterFirst`, the process's `stopWhy(target)`: `cancelled (skeleton #14 hit me)`; Track BW4: not when the
+target is a creeper, which `bowChoice` puts first too: in the gauntlet's mixed 4 a creeper 9.5 off was taken up and
+given up for a skeleton's hit 13 times in 0.4 s), no shot came for 2 s
 (no line, an aim that does not hold, out of range, too much water: the bow leaves that mob alone 10 s, `BOW_GIVE_UP_MS`),
 `MISS_LIMIT` 3 misses in a row (`missed`: left 30 s, `BOW_MISS_GIVE_UP_MS`; RC17: 24 shots and 2 hits at one drowned),
 the arrows or the bow run out, or 30 s; the
@@ -511,12 +513,47 @@ sword and back 4 times in 1.5 s; the instant build's walk cut for a creeper 22 o
 | a melee mob the sword cannot get at (`out_of_reach`) | only within `meleeRange`, guard's radius (16): farther off it is no threat to the bot, and if it finds a way the sword meets it; nor is it walked for, and the walk for a line keeps it within that radius of the place (`lineStand`'s `why`: a zombie at a pillar's back edge 8 high had its nearest line 10 blocks back, 21 off) |
 | guard fights (`sword.fighting`, `GuardProcess.sword`: its episode's mob) | never that mob; another only when it is a threat to the body (`bodyThreat`: it hit the bot within `BOW_HIT_MS`, or a creeper in the band that targets the bot) and guard's mob is farther than `SWORD_HOLD` 8 (a zombie walks the 2 blocks to `MELEE_NEAR` in about a draw) |
 | guard picked a mob this round and has not started | that mob only when it is one the bow is for (`BOW_KINDS`: an archer or a witch, a flyer, a creeper in the band); a mob the map has no way to but guard means to fight stays the sword's; any other mob as before |
-| no guard mob, a job holds the body or waits (`job`: the active process ranks under guard, a command, a chore or the walk home; or the bow holds it with a command waiting) | only a threat to the body (`bodyThreat`) |
+| guard picked a mob this round that is no mob the bow is for (Track BW4) | it holds the turn as its fight does: another mob only when it is a threat to the body and guard's mob is farther than `SWORD_HOLD` (RC19: a phantom 14.9 off and a skeleton 20.8 off shot between two kills, `bow started (was guard)`) |
+| between guard's fights (Track BW4: guard's last fight ended within `GUARD_NEXT_MS` 3 s, or its episode is collecting the drops) | guard's next mob (`PveController.guardNext`: the nearest threat within guard's radius that is not flying, not left alone and not known to be out of the sword's reach) as a pick that has not started: the same as the row above |
+| no guard mob, a job holds the body or waits (`job`: the active process ranks under guard, a command, a chore or the walk home; or the bow holds it with a command waiting; Track BW4: or a command not held, or a process under guard's rank paused by another, `ProcessManager.waiting`: a goto guard stopped for its fight) | only a threat to the body (`bodyThreat`; Track BW4: also a phantom diving at the bot) |
 | a blade carried: none | the bare bot's rules as before (the bow beats the fist) |
 
 A hand-over has hysteresis: when the mob shot is the one that came close (`stopWhy`'s melee mob is the target), it is the
 sword's for `BOW_HANDOVER_MS` 30 s (the bow's leave), so the map losing the way to it again (a spider on a wall) does not
-give it back. Measured with the probe's `night` and `job` cases (decision 0172, Track BW3).
+give it back. Measured with the probe's `night` and `job` cases (decision 0172, Track BW3), and the `between` and
+`paused` cases (Track BW4: RC19's three `bow started (was guard)`, a zombie on a pillar shot as soon as guard's
+first kill ended, and a walk guard paused for its fight given to the bow for a step to a line).
+
+**The hand** (Track BW4). The shooter pulls the bow into the hand again when something takes it after the pull or during a
+draw (a bite, a strike: RC19 ended an episode `not shot: no bow to hold` as the eater fetched a carrot in the same ticks):
+`EQUIP_TRIES` 3 pulls an episode, `EQUIP_RETRY_TICKS` 5 apart; a draw the hand lost is begun again. The episode ends
+`no_bow` only when no bow is carried or the pulls ran out (`the hand was taken 3 times`). The survival kit counts the
+bow's episode as a fight (`SurvivalDeps.shooting`, the eater's `fighting()`): it does not start eating while the bow
+shoots, and does not stop a shot to eat, but for the low-health bite as in a sword fight.
+
+**Phantoms** (Track BW4; RC19: one night's phantoms took 18 episodes, 33 shots for 31 hits and 5 kills, the arrows from
+64 to 9 in about 10 minutes; most episodes ended `out of range` after 2 hits, the phantom climbing away). A phantom
+circling or climbing is not shot: it is too high for the aim (`solvePitch` aims at most 45 degrees up), it is elsewhere by
+the time the arrow arrives, and the arrows shot up are lost. The rule (`phantomShot`, in `bowChoice` before the line):
+
+| Case | The bow |
+|---|---|
+| it dives at the bot (`phantomDiving`: its motion over 5 ticks, `PveController.noteFlyers` feeding a `TargetTrack` for every flyer within 40, comes at the body at `DIVE_CLOSE` 0.15 a tick or more, and at 0.7 or more of its speed), and at that speed the release (`FULL_DRAW` + `RELEASE_LAG` ticks from the draw's start, less the ticks drawn) comes before it is `PHANTOM_STRIKE` 5 from the body; to take it up, `DIVE_START_SLACK` 1.5 times the ticks to the release (a dive speeds up as it comes: taken up from 11.5 to 12.6 off at the plain margin, it came into reach 0.1 to 0.6 s later with no release) | shoots (`a phantom diving at me`); during a job or guard's fight it is a threat to the body |
+| it dives at the bot and would be within 5 before the release | not shot; under fire the episode ends at once (`left to the sword (it dives into reach before the release): 1 shot, 0 hits, 1 in flight`: an arrow loosed just before is said in flight, its hit counted in the bow's stats only) and the weapon is held again for the strike |
+| it is within `PHANTOM_NEAR` 12 (feet to feet) and farther than 5 (body to body) with at most `PHANTOM_KILL_HP` 12 health (two arrows' least damage), not diving, not leaving the bot at `DIVE_CLOSE` or more a tick, not hurt within `PHANTOM_CLIMB_MS` 2 s when taken up (a struck phantom turns and climbs away: taken up 5.4 to 6.9 off just after the sword's strike, every such episode ended `it flew off` in 0.25 to 0.3 s with no release), and still within 12 at the release at its speed | shoots (`a phantom near and hurt`) |
+| `ARROW_RESERVE` 16 arrows or fewer carried (a bow of Infinity takes none: no reserve) | never: those are kept for the ground's mobs |
+| it misses once (`PHANTOM_MISSES`, the shooter's `missLimit`) | ends `missed (a miss)`, the phantom left alone `BOW_MISS_GIVE_UP_MS` 30 s |
+| it is no longer one to shoot (`phantomLeft`, every tick, `LEFT_TICKS` 5 in a row) | ends `out of range (it flew off)` or `(the last 16 arrows are kept)`, at once rather than after 2 s with no aim |
+| a block in the line | no walk for a line on any flyer (RC19 stepped 4 blocks for a phantom 6.3 off) |
+
+Measured on BDS with the probe's `phantom` case: summoned 18 over the bot (6 to its side) a phantom glides down to 14
+over it and stays there, out of the aim's 45 degrees; summoned 6 to 10 over it, or 30 over it and 12 off, it dives once
+(coming at the body at 0.15 to 0.57 a tick, 0.8 to 1.0 of its speed, as the bot sees it), takes the sword's or the
+reflex's strike 4.1 to 4.6 from the body, and climbs at 0.2 to 0.8 a tick away from the bot to about 60 over it, where
+it circles. Shot at every dive, a dive from 5 to 10 off left no time for a draw: the bow was in the hand at the strike
+and the reflex struck with it (1 damage, against 9 with the sword), hence `PHANTOM_STRIKE`. One circling
+more than 32 off may despawn (a phantom gone from the world is not one killed: the probe counts deaths from the server's
+hurt log). Decision 0172 "Track BW4" has the arrows a phantom killed before and after.
 
 **A place with a line** (Track BW2; RC17: a zombie on a 3 x 3 pillar's top, knocked back from the edge by the first hit,
 was out of the line for the 41 s left). `bowChoice` gives the rule's pick and the first mob it would shoot but for a
@@ -525,12 +562,17 @@ block in the line (`blocked`). With no pick, `lineStand` looks for the nearest p
 line on it: within `BOW_RANGE`, no nearer the mob than a block less than now (nor than `RANGED_NEAR`, a creeper
 `CREEPER_MIN`), no block, not too much water, no bystander, the line holding from `STAND_SLACK` 0.6 nearer the mob too
 (a walk ends near its goal: a place at the line's very edge had a block in the way where the bot stopped), inside
-guard's area (its chase reach round its centre: home while the bot is there, else the bot); kept a second while neither
-moves a cell. The process walks there (no digging, no
+guard's area (its chase reach round its centre: home while the bot is there, else the bot), with the mob in the rule's
+band from there (Track BW4: level within the view's `range`, and a creeper at most `CREEPER_SHOOT` less `STAND_BAND` 1,
+15, in 3D: RC19 `stepping to ... (8 blocks)` walked 11.3 and left a creeper 7 up about 17 off, out of the band, never
+shot; the probe's copy, a creeper on a 3 x 3 pillar 6 high whose near face is 12 off, ended 19.2 off); kept a second
+while neither moves a cell. The process walks there (no digging, no
 placing, 15 s: `bow: zombie #9 11.2 off (no way to it on foot): no clear line from here; stepping to 2 -60 -5 (6
 blocks) for one`), at most `STAND_MOVES` 2 a mob in a minute, then leaves it 10 s (`still no clear line after 2
-walks`); a melee mob that comes close or a nearer mob's hit ends the walk. With no such place it says so once in 30 s
-(`no clear line from here, nor from a place a short walk off`) and waits: the mob may come into the line. A shot that
+walks`); a melee mob that comes close or a nearer mob's hit ends the walk. With no such place it says so once a mob
+(Track BW4; it was once in 30 s, and RC19's log had the line every 30 s for a far zombie the bot stood watching at home;
+the last 64 mobs said are kept, a dead mob's line goes; `no clear line from here, nor from a place a short walk off`)
+and waits: the mob may come into the line. A shot that
 ended for a block in the line gives no 10 s leave the first time in a minute: the next pick or a walk decides.
 
 **Gear.** With `mobBow` on, the best bow carried and every arrow stack are kept by the unload (`bowGearSlots` in the home
@@ -2230,7 +2272,9 @@ The numbers: decision 0018 "Measured". Manual check left for the Realm: `!come` 
   threat to the body (Track BW3): an archer shooting at a walk is shot after its first hit, and a melee mob out of the
   sword's reach beyond guard's radius is left, as is one whose only line is from beyond it (a zombie at the far edge of a
   pillar's top). The edge clearance (`ARROW_CLEAR`) was measured on a pillar's top edge
-  only, not on leaves, fences or slabs. No critical hits (no jump attacks). Sprint knockback is used against creepers only.
+  only, not on leaves, fences or slabs. A phantom is shot only diving at the bot or near and hurt (Track BW4): one that
+  circles high is left to the sword's or the reflex's strike when it dives, and the dive was measured on BDS's summoned
+  phantoms (the Realm's may swoop differently); a creeper whose only line is from farther than 15 is not walked for. No critical hits (no jump attacks). Sprint knockback is used against creepers only.
 - The fight's shield is raised only inside fights (not while walking or fleeing; idle only with the reflex's idle shield),
   the archer's shot is predicted (61 ticks, measured for skeletons on normal; other archers and other difficulties may
   differ), and it covers the front only. Sneaking slows the approach to an archer while the shield is up. Re-targeting does

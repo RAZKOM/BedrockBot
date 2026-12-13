@@ -36,7 +36,7 @@ import { RuntimeSettings } from '../config/settings.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { events } from '../events/bus.ts'; // decision 0059: combat.flee
 import { bladeScore, CombatController, strikeDamage, type CombatLoop, type CombatMover, type FightOptions, type FightResult } from '../skills/combat/combat.ts';
-import { ARCHER_TYPES, bareType, bodyHitNote, classify, entityFeet, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
+import { ARCHER_TYPES, bareType, bodyHitNote, classify, entityFeet, isFlying, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
 import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
 import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
@@ -57,7 +57,7 @@ import { HEAL_FAR, HealHomeProcess } from './heal-home.ts'; // `healHome`
 export const FLEE_TETHER = 64;
 import { throwawayCount } from '../skills/mine/wire.ts'; // the rise's blocks
 import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type ArchersView } from './work-archers.ts'; // `workArchers`
-import { arrowsCarried, bestBowSlot, BOW_HIT_MS, bowChoice, bowGearSlots, BowShooter, bowTarget, hitterFirst, lineStand, meleeClose, rangedScore, type BowInLine, type BowPick, type BowView } from '../skills/combat/bow.ts'; // `mobBow`, decision 0172
+import { arrowsCarried, bestBowSlot, BOW_HIT_MS, bowChoice, bowGearSlots, BowShooter, bowTarget, hasInfinity, hitterFirst, isPhantom, lineStand, meleeClose, PHANTOM_MISSES, phantomLeft, rangedScore, TargetTrack, type BowInLine, type BowPick, type BowView, type ShootOptions } from '../skills/combat/bow.ts'; // `mobBow`, decision 0172
 import { BOW_FIRST_LOOK_MS, BOW_HANDOVER_MS, BOW_LOOK_GAP_MS, BowProcess, type BowStand } from './bow-guard.ts'; // `mobBow`
 import { Hotbar } from '../world/hotbar.ts';
 import { notInView } from '../world/seen.ts';
@@ -844,6 +844,14 @@ export interface FleeFlightResult {
   line: string;
 }
 
+/** Track BW4: flyers this near (blocks) have their motion noted while `mobBow` is on (a phantom's dive: bow.ts phantomDiving). */
+const FLYER_NOTE_R = 40;
+/**
+ * Track BW4: guard's next mob stays the sword's this long after a fight ends (ms) while guard has not picked it yet (its
+ * path probe under way): RC19's bow took the body 38 ms after `guard: no walk to the drops: a zombie 9 blocks off`.
+ */
+export const GUARD_NEXT_MS = 3_000;
+
 export class PveController {
   readonly mobs: MobTracker;
   readonly combat: CombatController;
@@ -927,6 +935,8 @@ export class PveController {
   readonly bow: BowShooter;
   readonly bowProcess: BowProcess;
   private readonly bowIgnore = new Map<bigint, number>();
+  /** Track BW4: the flyers' motion (a phantom's dive), noted each tick while `mobBow` is on. */
+  private readonly flyerTrack = new TargetTrack();
   /** `healHome`: home or the shelter to heal after a flee (tasks/heal-home.ts). */
   readonly healProcess: HealHomeProcess;
   /** an elytra flee was asked for and has not answered yet. */
@@ -1107,6 +1117,7 @@ export class PveController {
           if (this.combat.busy) this.combat.cancel();
         },
         giveUp: (id, ms) => this.bowIgnore.set(id, performance.now() + ms),
+        options: (pick) => this.bowOptions(pick), // Track BW4: a phantom's shot
         arrows: () => arrowsCarried(world.inventory.slots),
         log: this.log,
         metrics: deps.metrics,
@@ -1130,6 +1141,7 @@ export class PveController {
     // (Track RF14, W5: the movement log's health line says the server's cause of a hurt when it gave one)
     deps.skills.setHurtCause?.(() => this.mobs.takeSelfHurt());
     this.unsubs.push(() => deps.skills.setHurtCause?.(undefined));
+    this.unsubs.push(loop.onBeforeStep(() => this.noteFlyers())); // Track BW4: a phantom's dive
     this.unsubs.push(loop.onBeforeStep(() => this.idleBlock())); // the shield while idle
     this.unsubs.push(loop.onBeforeStep(() => this.noteWitchThrows())); // the witch's throw window
     this.unsubs.push(loop.onBeforeStep(() => this.potionStep())); // out from under her potion
@@ -1219,6 +1231,50 @@ export class PveController {
       job: this.bowJob(),
       targetsUs: (e) => this.mobs.targetsUs(e.runtimeId),
       meleeRange: this.guardRadius,
+      // Track BW4: a phantom's dive, its health, the arrow reserve
+      motion: (e) => (isFlying(e.type) ? this.flyerTrack.vel(e.runtimeId) : undefined),
+      health: (e) => this.mobs.get(e.runtimeId)?.health,
+      arrows: this.bowArrows(),
+      hurtWithin: (e, ms) => this.mobs.inHurtTime(e.runtimeId, ms),
+    };
+  }
+
+  /** Track BW4: the arrows the bow has (Infinity with a bow of Infinity: it takes none). */
+  private bowArrows(): number {
+    const slots = this.d.world.inventory.slots;
+    const b = bestBowSlot(slots);
+    const bow = b !== undefined ? slots[b] : undefined;
+    return bow && bow.name.endsWith('bow') && !bow.name.endsWith('crossbow') && hasInfinity(bow) ? Infinity : arrowsCarried(slots);
+  }
+
+  /** Track BW4: the flyers within reach of an arrow, noted each tick while `mobBow` is on (their motion: a phantom's dive). */
+  private noteFlyers(): void {
+    if (!this.settings.get('mobBow') || !this.d.loop.state.ready) return;
+    const me = this.d.loop.state.pos;
+    const near: EntityInfo[] = [];
+    for (const e of this.d.world.entities.values()) {
+      if (!isFlying(e.type)) continue;
+      const f = entityFeet(e);
+      if (Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z) <= FLYER_NOTE_R) near.push(e);
+    }
+    if (near.length) this.flyerTrack.note(near);
+  }
+
+  /**
+   * Track BW4: a phantom's shot (RC19: 33 shots and 5 kills in a night, most episodes `out of range` after 2 hits): one
+   * miss ends it (PHANTOM_MISSES), and so does the phantom no longer one to shoot (phantomLeft: it flew off, the arrows
+   * down to the reserve, at once rather than after 2 s of no aim; a dive into reach before the release, the sword's).
+   */
+  private bowOptions(pick: BowPick): ShootOptions {
+    if (!isPhantom(pick.e)) return {};
+    const id = pick.e.runtimeId;
+    return {
+      missLimit: PHANTOM_MISSES,
+      left: (drawn) => {
+        const v = this.bowView();
+        const e = this.d.world.entities.get(id);
+        return v && e ? phantomLeft(v, e, drawn) : undefined;
+      },
     };
   }
 
@@ -1228,8 +1284,11 @@ export class PveController {
    */
   private bowJob(): boolean {
     const a = this.processes.active;
-    if (a && a !== this.bowProcess) return a.priority < PRIORITY.guard;
-    return !this.processes.paused && this.processes.userProcesses().some((p) => !p.done);
+    if (a && a !== this.bowProcess && a.priority < PRIORITY.guard) return true;
+    // Track BW4: a job waits for the body while guard (or the bow) has it: a command, a chore or the walk home guard took
+    // it from (RC19: a `!goto` paused by guard's fight, then `bow started (was guard)` on a phantom 22.8 off, 0 shots)
+    if (!this.processes.paused && this.processes.userProcesses().some((p) => !p.done)) return true;
+    return this.processes.waiting().some((p) => p !== this.bowProcess && p.priority < PRIORITY.guard);
   }
 
   /** `mobBow`: the rule's last choice (the pick the bow process asked for; its blocked mob for bowStand). */
@@ -1891,6 +1950,30 @@ export class PveController {
 
   /** Track RF10 (W5): the walk to a fight's drops blocked by the walk rule of the orbs (chat/commands-mend.ts); unset: any other threat within 16. */
   dropsBlocked: ((killed: EntityInfo) => boolean) | undefined;
+
+  /**
+   * Track BW4: guard's next mob between two kills (the bow's `sword`, bowMay): the nearest threat within guard's radius of
+   * the bot (not `except`, the one just killed) that the sword can get at (reachability not false) and that guard does not
+   * leave alone; bowMay says whether it is a mob the bow is for. RC19: right after guard's kills the bow took a skeleton
+   * 20.8 off and a phantom 14.9 off with the next zombie 9 off (`bow started (was guard)`).
+   */
+  guardNext(except?: bigint): EntityInfo | undefined {
+    if (!this.guard.on) return undefined;
+    const me = this.position();
+    const grid = targeting.gridOf(this.mover);
+    const now = performance.now();
+    let best: EntityInfo | undefined;
+    let bd = Infinity;
+    for (const e of this.d.world.entities.values()) {
+      if (e.runtimeId === except || !this.isThreat(e) || this.mobs.get(e.runtimeId)?.dead) continue;
+      if (isFlying(e.type) || (this.ignore.get(e.runtimeId) ?? 0) > now) continue;
+      const d = dist(entityFeet(e), me);
+      if (d > this.guardRadius || d >= bd || targeting.reachability(grid, me, e) === false) continue;
+      best = e;
+      bd = d;
+    }
+    return best;
+  }
 
   /** a live threat within r other than `except` (the one just killed: it is listed for its death animation). */
   otherThreatWithin(me: Vec3, r: number, except: bigint): boolean {
@@ -4344,9 +4427,19 @@ class GuardProcess extends BaseProcess {
    */
   get sword(): { e: EntityInfo; fighting: boolean } | undefined {
     const now = (e: EntityInfo): EntityInfo => this.c.d.world.entities.get(e.runtimeId) ?? e;
-    if (this.ep) return this.ep.phase === 'fight' ? { e: now(this.ep.e), fighting: true } : undefined;
-    return this.pick && !this.pick.hold ? { e: now(this.pick.e), fighting: false } : undefined;
+    if (this.ep) {
+      if (this.ep.phase === 'fight') return { e: now(this.ep.e), fighting: true };
+      // Track BW4: the walk to a kill's drops: guard's next mob is still the sword's (between two kills)
+      const n = this.ep.phase === 'collect' ? this.c.guardNext(this.ep.e.runtimeId) : undefined;
+      return n ? { e: n, fighting: false } : undefined;
+    }
+    if (this.pick && !this.pick.hold) return { e: now(this.pick.e), fighting: false };
+    // Track BW4: a fight just ended and guard has not picked its next mob yet (a path probe under way): still the sword's
+    const n = performance.now() - this.endedAt < GUARD_NEXT_MS ? this.c.guardNext() : undefined;
+    return n ? { e: n, fighting: false } : undefined;
   }
+  /** Track BW4: when guard's last fight ended (performance.now()). */
+  private endedAt = -Infinity;
 
   override wants(): boolean {
     if (this.ep) return true;
@@ -4421,6 +4514,7 @@ class GuardProcess extends BaseProcess {
     const held = c.junkSnapshot(); // what the fight and its collect pick up is judged against this
     void c.combat.fight(e.runtimeId, opts).then(async (r) => {
       if (t !== this.token) return;
+      this.endedAt = performance.now();
       c.countFight(r);
       targeting.afterFight(c, e, r); // 10 s for out_of_range, none for creeper_avoided / interrupted; 30 s for unreachable, with the reason
       if (r.reason === 'unreachable') c.pathReach.forget(e.runtimeId); // probe it afresh after the ignore

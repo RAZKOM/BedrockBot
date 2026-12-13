@@ -576,6 +576,8 @@ export interface BowPick {
   why: BowWhy;
   aim: Aim;
   dist: number;
+  /** Track BW4: a phantom's reason (phantomShot): it dives at the bot, or it is near with a likely kill */
+  phantom?: 'dive' | 'kill';
 }
 
 export interface BowView {
@@ -610,6 +612,14 @@ export interface BowView {
   targetsUs?(e: EntityInfo): boolean;
   /** Track BW3: a melee mob the sword cannot get at is shot only this near (level blocks; guard's radius). */
   meleeRange?: number;
+  /** Track BW4: a flyer's motion (blocks a tick) from its last positions: a phantom's dive (phantomDiving). */
+  motion?(e: EntityInfo): Vec3 | undefined;
+  /** Track BW4: the mob's health as the server last sent it (a phantom with a likely kill: phantomShot). */
+  health?(e: EntityInfo): number | undefined;
+  /** Track BW4: the arrows carried (Infinity with a bow of Infinity): a phantom is not shot down to ARROW_RESERVE. */
+  arrows?: number;
+  /** Track BW4: the mob showed a hurt within `ms` (a phantom just struck climbs away: phantomShot). */
+  hurtWithin?(e: EntityInfo, ms: number): boolean;
 }
 
 const EYE = 1.62;
@@ -640,29 +650,161 @@ export const SWORD_HOLD = MELEE_NEAR + 2;
 const BOW_KINDS: ReadonlySet<BowWhy> = new Set(['archer', 'witch', 'flyer', 'creeper']);
 
 /**
+ * Track BW4: arrows kept for the ground threats: a phantom is not shot with this many or fewer carried (a bow of Infinity
+ * takes none). RC19: one night's phantoms took the arrows from 64 to 9 in about 10 minutes, 33 shots for 5 kills.
+ */
+export const ARROW_RESERVE = 16;
+/**
+ * Track BW4: a phantom not diving is shot only this near (blocks, feet to feet) and with a likely kill: its health at most
+ * PHANTOM_KILL_HP, two arrows' least damage (a full draw did 6.1 to 10.7; a phantom has 20). RC19's phantoms took 2 hits
+ * of the 2 shots an episode and flew off out of range: 31 hits of 33 shots and 5 kills.
+ */
+export const PHANTOM_NEAR = 12;
+export const PHANTOM_KILL_HP = 12;
+/**
+ * Track BW4: a phantom dives at the bot when it comes at its body at DIVE_CLOSE or more a tick, heading within about 45
+ * degrees of it (DIVE_HEADING of its speed). Measured on BDS (the probe's phantoms summoned 6 to 30 over the bot, their
+ * moves as the bot sees them over 5 ticks): a dive came at the body at 0.15 to 0.57 a tick, 0.8 to 1.0 of its speed;
+ * after its strike it climbed away (-0.2 to -0.8), and one drifting or circling moved across the line (-0.1 to 0.1).
+ */
+export const DIVE_CLOSE = 0.15;
+const DIVE_HEADING = 0.7;
+/** Track BW4: a phantom shot that missed once is left alone (BOW_MISS_GIVE_UP_MS): arrows shot up are not picked up. */
+export const PHANTOM_MISSES = 1;
+/**
+ * Track BW4: a diving phantom this near the bot's body (blocks, body to body) is the sword's: the dive is shot only when
+ * the release comes before it is this near. Measured on BDS: the bow taken up for dives from 5 to 10 off loosed nothing
+ * before the phantom was 4.1 to 4.6 off, where the reflex struck it with the bow in the hand (1 damage; with the sword
+ * in it 9).
+ */
+export const PHANTOM_STRIKE = 5;
+/** the ticks from the draw's start to the release: a full draw, and the look sent the tick before (RELEASE_LAG). */
+const RELEASE_TICKS = FULL_DRAW + RELEASE_LAG;
+/**
+ * Track BW4: a dive is taken up only with this many times the ticks to the release before it is PHANTOM_STRIKE off (under
+ * fire, once: the dive speeds up as it comes). On BDS, dives taken up from 11.5 to 12.6 off at the plain margin came into
+ * reach 0.1 to 0.6 s later with no release, the bow in the hand.
+ */
+const DIVE_START_SLACK = 1.5;
+/**
+ * Track BW4: a phantom hurt this recently (ms) is not taken up as near and hurt: a struck phantom turns and climbs away. On
+ * BDS, taken up 5.4 to 6.9 off just after the sword's strike, every such episode ended `it flew off` in 0.25 to 0.3 s
+ * with no release.
+ */
+export const PHANTOM_CLIMB_MS = 2_000;
+
+export function isPhantom(e: Pick<EntityInfo, 'type'>): boolean {
+  return bareType(e.type) === 'phantom';
+}
+
+/** Track BW4: the speed a diving phantom comes at the bot's body (a tick) and its distance from it, or undefined. */
+function phantomDive(v: Pick<BowView, 'me' | 'motion'>, e: EntityInfo): { closing: number; d: number } | undefined {
+  const m = v.motion?.(e);
+  if (!m) return undefined;
+  const b = bodyPoint(e);
+  const to = { x: v.me.x - b.x, y: v.me.y + 0.9 - b.y, z: v.me.z - b.z };
+  const d = Math.hypot(to.x, to.y, to.z);
+  if (d < 1e-6) return { closing: Math.hypot(m.x, m.y, m.z), d };
+  const closing = (m.x * to.x + m.y * to.y + m.z * to.z) / d;
+  return closing >= DIVE_CLOSE && closing >= DIVE_HEADING * Math.hypot(m.x, m.y, m.z) ? { closing, d } : undefined;
+}
+
+/** Track BW4: the phantom comes at the bot's body (its motion within about 45 degrees of it, DIVE_CLOSE or more a tick). */
+export function phantomDiving(v: Pick<BowView, 'me' | 'motion'>, e: EntityInfo): boolean {
+  return phantomDive(v, e) !== undefined;
+}
+
+/**
+ * Track BW4: why a phantom is one to shoot now, or undefined: more than ARROW_RESERVE arrows carried, and it dives at the
+ * bot with the release before it is PHANTOM_STRIKE from the body (`dive`; to take it up, DIVE_START_SLACK times the ticks
+ * to the release), or, not diving, it is within PHANTOM_NEAR and farther than PHANTOM_STRIKE with at most PHANTOM_KILL_HP
+ * health, not leaving the bot at DIVE_CLOSE or more a tick, not hurt within PHANTOM_CLIMB_MS when taken up, and still
+ * within PHANTOM_NEAR at the release (`kill`). `drawn`: the ticks of the draw done, under fire; undefined to take it up.
+ * In words for the shooter's end when it no longer is (phantomLeft).
+ */
+export function phantomShot(v: Pick<BowView, 'me' | 'motion' | 'health' | 'arrows' | 'hurtWithin'>, e: EntityInfo, drawn?: number): 'dive' | 'kill' | undefined {
+  if ((v.arrows ?? Infinity) <= ARROW_RESERVE) return undefined;
+  const need = drawn === undefined ? RELEASE_TICKS * DIVE_START_SLACK : Math.max(RELEASE_LAG, RELEASE_TICKS - drawn);
+  const dive = phantomDive(v, e);
+  if (dive) return (dive.d - PHANTOM_STRIKE) / dive.closing >= need ? 'dive' : undefined;
+  const hp = v.health?.(e);
+  if (hp === undefined || hp > PHANTOM_KILL_HP || (drawn === undefined && v.hurtWithin?.(e, PHANTOM_CLIMB_MS) === true)) return undefined;
+  const m = v.motion?.(e) ?? { x: 0, y: 0, z: 0 };
+  const b = bodyPoint(e);
+  const to = { x: v.me.x - b.x, y: v.me.y + 0.9 - b.y, z: v.me.z - b.z };
+  const d = Math.hypot(to.x, to.y, to.z);
+  if (d <= PHANTOM_STRIKE || (m.x * to.x + m.y * to.y + m.z * to.z) / d <= -DIVE_CLOSE) return undefined;
+  const f = entityFeet(e);
+  const at = (k: number): number => Math.hypot(f.x + m.x * k - v.me.x, f.y + m.y * k - v.me.y, f.z + m.z * k - v.me.z);
+  return at(0) <= PHANTOM_NEAR && at(Math.max(RELEASE_LAG, RELEASE_TICKS - (drawn ?? 0))) <= PHANTOM_NEAR ? 'kill' : undefined;
+}
+
+/**
+ * Track BW4: why a phantom under fire is no longer one to shoot (the shooter's `left`, `drawn` ticks of the draw done), or
+ * undefined: a dive that comes within PHANTOM_STRIKE before the release is the sword's (`cancelled`: the weapon is held
+ * again for the strike), else it flew off or the arrows are down to the reserve (`out_of_range`).
+ */
+export function phantomLeft(v: Pick<BowView, 'me' | 'motion' | 'health' | 'arrows' | 'hurtWithin'>, e: EntityInfo, drawn: number): ShootLeft | undefined {
+  if (phantomShot(v, e, drawn)) return undefined;
+  if ((v.arrows ?? Infinity) <= ARROW_RESERVE) return { end: 'out_of_range', why: `the last ${ARROW_RESERVE} arrows are kept` };
+  if (phantomDiving(v, e)) return { end: 'cancelled', why: 'it dives into reach before the release' };
+  return { end: 'out_of_range', why: 'it flew off' };
+}
+
+/**
+ * Track BW4: why the rule would shoot `e` from where the bot stands (before the turn rules, the range and the line), or
+ * undefined. With a sword or an axe an archer the sword can get at is the sword's: the gauntlet's live kit (netherite)
+ * cleared one at 7 in 2.4 to 3 s by the rush and in 4.2 to 5.5 s by the bow, and 4 of them with 1.4 to 2 damage by the
+ * rush and 4.1 to 4.2 by the bow (standing still to draw, the others' arrows land). Not a witch: she is shot from
+ * RANGED_NEAR (a lone one took 4.9 to 5.1 s against 1.8 to 1.9, 0 damage both; in the crowd of 8 her potions cost 21 to 27
+ * health a run with the rush, none with the bow).
+ */
+function whyOf(v: Pick<BowView, 'me' | 'blade' | 'unreachable'>, e: EntityInfo): BowWhy | undefined {
+  const t = bareType(e.type);
+  const f = entityFeet(e);
+  const d3 = Math.hypot(f.x - v.me.x, f.y - v.me.y, f.z - v.me.z);
+  const ranged = ARCHER_TYPES.has(t) || t === 'witch';
+  const flyer = isFlying(e.type);
+  if (ranged && d3 >= RANGED_NEAR && (t === 'witch' || v.blade === false || v.unreachable(e))) return t === 'witch' ? 'witch' : 'archer';
+  if (flyer && d3 >= 2) return 'flyer';
+  if (isCreeper(e.type) && d3 >= CREEPER_MIN && d3 <= CREEPER_SHOOT) return 'creeper';
+  if (!ranged && !flyer && v.unreachable(e)) return 'out_of_reach';
+  if (!ranged && !flyer && !isCreeper(e.type) && v.blade === false) return 'no_blade';
+  return undefined;
+}
+
+/**
  * Track BW3: the turn rules on top of the rule's pick (bowChoice), RC18's faults. A melee mob the sword cannot get at is
  * taken only within `meleeRange` (guard's radius: farther off it is no threat to the bot, and if it finds a way the sword
  * meets it; RC18 shot zombies 22 to 25 off, cutting guard's fights). With a blade carried: while guard fights
  * (`sword.fighting`) its own mob is not taken, and another only when it is a threat to the body (bodyThreat: it hit the
  * bot, or a creeper in the band that comes on) with guard's mob farther than SWORD_HOLD; guard's pick this round (no fight
- * yet) goes to the bow only when it is a mob the bow is for (BOW_KINDS); another mob is taken as before. With no guard mob
- * and a job holding the body (`job`) only a threat to the body.
+ * yet) goes to the bow only when it is a mob the bow is for (BOW_KINDS). Track BW4: guard's pick that is no such mob
+ * (between two kills, guard's next zombie: RC19 shot a phantom 14.9 off and a skeleton 20.8 off then, `bow started (was
+ * guard)`) holds the turn as its fight does; with guard's pick a mob the bow is for, another mob is taken as before. With
+ * no guard mob and a job holding the body or waiting for it (`job`) only a threat to the body.
  */
-export function bowMay(v: Pick<BowView, 'me' | 'blade' | 'sword' | 'job' | 'targetsUs' | 'meleeRange'>, e: EntityInfo, why: BowWhy, level: number, hit: boolean): boolean {
+export function bowMay(v: Pick<BowView, 'me' | 'blade' | 'sword' | 'job' | 'targetsUs' | 'meleeRange' | 'unreachable' | 'motion'>, e: EntityInfo, why: BowWhy, level: number, hit: boolean): boolean {
   if (why === 'out_of_reach' && level > (v.meleeRange ?? Infinity)) return false;
   const s = v.blade === false ? undefined : v.sword;
   if (s) {
     if (s.e.runtimeId === e.runtimeId) return !s.fighting && BOW_KINDS.has(why);
-    if (!s.fighting) return true;
+    if (!s.fighting) {
+      const sw = whyOf(v, s.e);
+      if (sw !== undefined && BOW_KINDS.has(sw)) return true;
+    }
     const f = entityFeet(s.e);
     return Math.hypot(f.x - v.me.x, f.y - v.me.y, f.z - v.me.z) > SWORD_HOLD && bodyThreat(v, e, why, hit);
   }
   return !v.job || bodyThreat(v, e, why, hit);
 }
 
-/** Track BW3: a threat to the body: it hit the bot (BOW_HIT_MS), or a creeper in the bow's band that targets the bot (it comes on). */
-function bodyThreat(v: Pick<BowView, 'targetsUs'>, e: EntityInfo, why: BowWhy, hit: boolean): boolean {
-  return hit || (why === 'creeper' && v.targetsUs?.(e) === true);
+/**
+ * Track BW3: a threat to the body: it hit the bot (BOW_HIT_MS), or a creeper in the bow's band that targets the bot (it
+ * comes on). Track BW4: or a phantom diving at it.
+ */
+function bodyThreat(v: Pick<BowView, 'me' | 'targetsUs' | 'motion'>, e: EntityInfo, why: BowWhy, hit: boolean): boolean {
+  return hit || (why === 'creeper' && v.targetsUs?.(e) === true) || (why === 'flyer' && isPhantom(e) && phantomDiving(v, e));
 }
 
 /** Track BW2: an aim whose arrow is too slow when it gets there through the water, or flies too far in it. */
@@ -706,10 +848,12 @@ export interface BowBlocked {
 
 /**
  * Track BW2: a threat other than `target` that hit the bot within BOW_HIT_MS and stands nearer than the target (feet to
- * feet): it comes first (RC17: the bow held a drowned 28 off for 6 s while a skeleton 15 off shot the bot).
+ * feet): it comes first (RC17: the bow held a drowned 28 off for 6 s while a skeleton 15 off shot the bot). Track BW4:
+ * not over a creeper, which comes first in bowChoice too (the gauntlet's mixed 4: a creeper 9.5 off taken up and given
+ * up for a skeleton's hit 13 times in 0.4 s, `left to the sword (skeleton #… hit me)`).
  */
 export function hitterFirst(v: Pick<BowView, 'me' | 'entities' | 'self' | 'threat' | 'hitUs'>, target: EntityInfo): EntityInfo | undefined {
-  if (!v.hitUs) return undefined;
+  if (!v.hitUs || isCreeper(target.type)) return undefined;
   const tf = entityFeet(target);
   const td = Math.hypot(tf.x - v.me.x, tf.y - v.me.y, tf.z - v.me.z);
   for (const e of v.entities) {
@@ -725,12 +869,13 @@ export function hitterFirst(v: Pick<BowView, 'me' | 'entities' | 'self' | 'threa
  * for a place with a line on it). A mob that hit the bot within BOW_HIT_MS comes first, and no target farther off than it
  * is taken while it has no shot (the sword's or the flight's turn); an arrow through water only within WATER_REACH and
  * WATER_MIN_SPEED (wetShot). Track BW3: only mobs bowMay allows (the sword's turn, a job's, a far melee mob), and the first
- * mob held back by a bystander in the line (`inLine`: said, not walked for).
+ * mob held back by a bystander in the line (`inLine`: said, not walked for). Track BW4: a phantom only as phantomShot
+ * allows; a flyer is never `blocked` (no walk for a line on it).
  */
 export function bowChoice(v: BowView): { pick?: BowPick; blocked?: BowBlocked; inLine?: BowInLine } {
   const model = v.model ?? ARROW_MODEL;
   const eye = { x: v.me.x, y: v.me.y + EYE, z: v.me.z };
-  const cands: { e: EntityInfo; why: BowWhy; d: number; rank: number; hit: boolean }[] = [];
+  const cands: { e: EntityInfo; why: BowWhy; d: number; rank: number; hit: boolean; phantom?: 'dive' | 'kill' }[] = [];
   const ents = [...v.entities];
   // a melee mob close by: the sword's (a creeper too: the fight's own back-off rule)
   if (meleeClose({ ...v, entities: ents })) return {};
@@ -742,29 +887,19 @@ export function bowChoice(v: BowView): { pick?: BowPick; blocked?: BowBlocked; i
   }
   for (const e of ents) {
     if (e.runtimeId === v.self || !v.threat(e)) continue;
-    const t = bareType(e.type);
     const f = entityFeet(e);
     const d = Math.hypot(f.x - v.me.x, f.z - v.me.z);
     const d3 = Math.hypot(d, f.y - v.me.y);
-    const ranged = ARCHER_TYPES.has(t) || t === 'witch';
-    const flyer = isFlying(e.type);
     if (v.ignored(e) || d > Math.min(BOW_RANGE, v.range)) continue;
-    let why: BowWhy | undefined;
-    // with a sword or an axe an archer the sword can get at is the sword's: the gauntlet's live kit (netherite) cleared
-    // one at 7 in 2.4 to 3 s by the rush and in 4.2 to 5.5 s by the bow, and 4 of them with 1.4 to 2 damage by the rush
-    // and 4.1 to 4.2 by the bow (standing still to draw, the others' arrows land). Not a witch: she is shot from
-    // RANGED_NEAR (a lone one took 4.9 to 5.1 s against 1.8 to 1.9, 0 damage both; in the crowd of 8 her potions cost 21
-    // to 27 health a run with the rush, none with the bow)
-    if (ranged && d3 >= RANGED_NEAR && (t === 'witch' || v.blade === false || v.unreachable(e))) why = t === 'witch' ? 'witch' : 'archer';
-    else if (flyer && d3 >= 2) why = 'flyer';
-    else if (isCreeper(e.type) && d3 >= CREEPER_MIN && d3 <= CREEPER_SHOOT) why = 'creeper';
-    else if (!ranged && !flyer && v.unreachable(e)) why = 'out_of_reach';
-    else if (!ranged && !flyer && !isCreeper(e.type) && v.blade === false) why = 'no_blade';
+    const why = whyOf(v, e);
     if (!why) continue;
+    // (Track BW4: a phantom only diving at the bot or near with a likely kill, and never down to ARROW_RESERVE arrows)
+    const phantom = why === 'flyer' && isPhantom(e) ? phantomShot(v, e) : undefined;
+    if (why === 'flyer' && isPhantom(e) && !phantom) continue;
     const hit = v.hitUs?.(e) === true;
     // (Track BW3: the sword's turn, a job's, a far melee mob: bowMay)
     if (!bowMay(v, e, why, d, hit)) continue;
-    cands.push({ e, why, d: d3, rank: (why === 'creeper' ? -1000 : 0) + (hit ? -500 : 0) + d3, hit });
+    cands.push({ e, why, d: d3, rank: (why === 'creeper' ? -1000 : 0) + (hit ? -500 : 0) + d3, hit, ...(phantom ? { phantom } : {}) });
   }
   cands.sort((a, b) => a.rank - b.rank);
   let blocked: BowBlocked | undefined;
@@ -777,7 +912,8 @@ export function bowChoice(v: BowView): { pick?: BowPick; blocked?: BowBlocked; i
     if (!aim || wetShot(aim)) continue;
     const path = arrowPath(model, eye, aim, model.speed, v.grid, OVERSHOOT, ARROW_CLEAR);
     if (path.stop) {
-      blocked ??= { e: c.e, why: c.why, dist: c.d, stop: path.stop };
+      // (Track BW4: no walk for a line on a flyer: it is elsewhere by the end of the walk; RC19 stepped 4 blocks for a phantom 6.3 off)
+      if (!isFlying(c.e.type)) blocked ??= { e: c.e, why: c.why, dist: c.d, stop: path.stop };
       continue;
     }
     const who = bystander([...path.to, ...path.over], ents, { self: v.self, target: c.e.runtimeId, threat: v.threat });
@@ -785,7 +921,7 @@ export function bowChoice(v: BowView): { pick?: BowPick; blocked?: BowBlocked; i
       inLine ??= { e: c.e, why: c.why, dist: c.d, who };
       continue;
     }
-    return { pick: { e: c.e, why: c.why, aim, dist: c.d }, ...more() };
+    return { pick: { e: c.e, why: c.why, aim, dist: c.d, ...(c.phantom ? { phantom: c.phantom } : {}) }, ...more() };
   }
   return more();
 }
@@ -832,6 +968,8 @@ export const STAND_WALK = 12;
 const STAND_TRIES = 400;
 /** Track BW2: the line must hold from this far nearer the mob too (blocks). */
 const STAND_SLACK = 0.6;
+/** Track BW4: a creeper is kept this far inside CREEPER_SHOOT from the place (blocks): the walk ends within a block of it. */
+export const STAND_BAND = 1;
 
 /**
  * Track BW2 (RC17: a zombie on a pillar's top, knocked back from its edge by the first hit, was out of the line for the 40
@@ -840,8 +978,10 @@ const STAND_SLACK = 0.6;
  * aim within BOW_RANGE, no block before the body, not too much water, no bystander; never nearer the mob than a block
  * less than now, nor nearer than RANGED_NEAR (a creeper: CREEPER_MIN). A melee mob out of the sword's reach (`why`
  * `out_of_reach`) stays within `meleeRange` (level) of the place, as bowMay takes it (Track BW3: with ARROW_CLEAR the
- * nearest line on a zombie at a pillar's back edge was 10 blocks back, 21 off, where the rule no longer shot it). The feet
- * there, or undefined.
+ * nearest line on a zombie at a pillar's back edge was 10 blocks back, 21 off, where the rule no longer shot it). Track
+ * BW4: the place keeps the mob in the rule's band for it: within `range` (level, guard's area), and a creeper within
+ * CREEPER_SHOOT less STAND_BAND (RC19: a creeper 15.4 off and 7 up, a place 8 blocks back, the creeper about 17 off from
+ * there and never shot; the probe's copy: 19.2 off). The feet there, or undefined.
  */
 export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => boolean, why?: BowWhy): Vec3 | undefined {
   const grid = v.grid;
@@ -852,8 +992,11 @@ export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => bo
   const fy = Math.floor(v.me.y);
   const fz = Math.floor(v.me.z);
   const tf = entityFeet(e);
-  const near = Math.max(isCreeper(e.type) ? CREEPER_MIN : RANGED_NEAR, Math.hypot(tf.x - v.me.x, tf.y - v.me.y, tf.z - v.me.z) - 1);
-  const far = Math.min(BOW_RANGE, why === 'out_of_reach' ? (v.meleeRange ?? Infinity) : Infinity);
+  const creeper = isCreeper(e.type);
+  const near = Math.max(creeper ? CREEPER_MIN : RANGED_NEAR, Math.hypot(tf.x - v.me.x, tf.y - v.me.y, tf.z - v.me.z) - 1);
+  const far = Math.min(BOW_RANGE, v.range, why === 'out_of_reach' ? (v.meleeRange ?? Infinity) : Infinity);
+  // (Track BW4: a creeper stays in the band from where the walk ends: it ends near its goal, not on it)
+  const far3 = creeper ? CREEPER_SHOOT - STAND_BAND : Infinity;
   const cols: { dx: number; dz: number; d: number }[] = [];
   for (let dx = -STAND_WALK; dx <= STAND_WALK; dx++) {
     for (let dz = -STAND_WALK; dz <= STAND_WALK; dz++) {
@@ -873,7 +1016,8 @@ export function lineStand(v: BowView, e: EntityInfo, inArea?: (feet: Vec3) => bo
       const feet = { x: x + 0.5, y: s, z: z + 0.5 };
       if (inArea && !inArea(feet)) break;
       const level = Math.hypot(tf.x - feet.x, tf.z - feet.z);
-      if (level > far || Math.hypot(level, tf.y - feet.y) < near) break;
+      const d3 = Math.hypot(level, tf.y - feet.y);
+      if (level > far || d3 < near || d3 > far3) break;
       if (++tries > STAND_TRIES) return undefined;
       // the line from the cell's middle and from STAND_SLACK nearer the mob (a walk ends near its goal, not on it: on
       // bds-pve a place picked at the line's very edge had a block in the way from where the bot stopped)
@@ -919,6 +1063,11 @@ export interface BowDeps {
 }
 
 export type ShootEnd = 'dead' | 'gone' | 'no_bow' | 'no_arrows' | 'out_of_range' | 'no_line' | 'misses' | 'timeout' | 'cancelled';
+/** Track BW4: a target no longer one to shoot (ShootOptions.left): how the episode ends, and why in words. */
+export interface ShootLeft {
+  end: 'out_of_range' | 'cancelled';
+  why: string;
+}
 
 export interface ShootResult {
   end: ShootEnd;
@@ -928,6 +1077,8 @@ export interface ShootResult {
   why?: string;
   /** Track BW2: it ended no_line for a block in the line (a place with a line may be walked to: lineStand) */
   blocked?: boolean;
+  /** Track BW4: shots at the target still in flight at the end (their hits are counted in `stats`, not in `hits`) */
+  flying?: number;
 }
 
 /** Track BW2: this many misses in a row end the episode (`misses`): the target is left alone a while. */
@@ -957,6 +1108,15 @@ export interface BowStats {
 const AIM_SLACK = 0.25;
 /** no shot for this long (blocked, a bystander in the line, out of range): the episode ends. */
 const NO_SHOT_TICKS = 40;
+/**
+ * Track BW4: the pulls of the bow an episode: a pull the hand lost (the eater's bite fetched in the same ticks: RC19,
+ * `not shot: no bow to hold` and then `eat: carrot from slot 3`) or a draw the hand lost (a strike, a bite) is tried again
+ * after EQUIP_RETRY_TICKS while a bow is carried.
+ */
+export const EQUIP_TRIES = 3;
+const EQUIP_RETRY_TICKS = 5;
+/** Track BW4: the target no longer one to shoot (ShootOptions.left, `out_of_range`) this many ticks in a row ends the episode. */
+const LEFT_TICKS = 5;
 /** a hit counts within the flight's ticks and this many more. */
 const HIT_WINDOW = 10;
 
@@ -968,7 +1128,7 @@ const HIT_WINDOW = 10;
  */
 export class BowShooter {
   readonly stats: BowStats = { shots: 0, hits: 0, misses: 0, arrows: 0, kills: 0, byRange: {} };
-  private ep: { target: bigint; resolve: (r: ShootResult) => void; shots: number; hits: number; misses: number; o: ShootOptions; ticks: number; noShot: number; drawAt: number | undefined; sent: { yaw: number; pitch: number } | undefined; equipping: boolean; why?: string; blocked?: boolean } | undefined;
+  private ep: { target: bigint; resolve: (r: ShootResult) => void; shots: number; hits: number; misses: number; o: ShootOptions; ticks: number; noShot: number; drawAt: number | undefined; sent: { yaw: number; pitch: number } | undefined; equipping: boolean; equips: number; equipWait: number; left: number; why?: string; blocked?: boolean } | undefined;
   private readonly pending: { target: bigint; hurts: number; until: number; band: string }[] = [];
   private readonly track = new TargetTrack();
   private tickNo = 0;
@@ -990,7 +1150,7 @@ export class BowShooter {
   shoot(target: bigint, o: ShootOptions = {}): Promise<ShootResult> {
     this.cancel();
     return new Promise((resolve) => {
-      const ep: NonNullable<BowShooter['ep']> = { target, resolve, shots: 0, hits: 0, misses: 0, o, ticks: 0, noShot: 0, drawAt: undefined, sent: undefined, equipping: false };
+      const ep: NonNullable<BowShooter['ep']> = { target, resolve, shots: 0, hits: 0, misses: 0, o, ticks: 0, noShot: 0, drawAt: undefined, sent: undefined, equipping: false, equips: 0, equipWait: 0, left: 0 };
       this.ep = ep;
       this.off ??= this.d.loop.onBeforeStep(() => this.onTick());
     });
@@ -1004,7 +1164,8 @@ export class BowShooter {
     if (this.ep !== ep) return;
     this.ep = undefined;
     if (ep.drawAt !== undefined) this.d.unequip(); // the draw ends with the slot change: no arrow loosed
-    ep.resolve({ end, shots: ep.shots, hits: ep.hits, ...(why ? { why } : {}), ...(end === 'no_line' && ep.blocked ? { blocked: true } : {}) });
+    const flying = this.pending.filter((p) => p.target === ep.target).length;
+    ep.resolve({ end, shots: ep.shots, hits: ep.hits, ...(why ? { why } : {}), ...(end === 'no_line' && ep.blocked ? { blocked: true } : {}), ...(flying ? { flying } : {}) });
   }
 
   private eye(): Vec3 {
@@ -1063,18 +1224,36 @@ export class BowShooter {
     const stop = ep.o.stop?.();
     if (stop) return this.end(ep, 'cancelled', stop);
     // Track BW2: MISS_LIMIT misses in a row (RC17: 24 shots and 2 hits on a drowned swimming 26 off): left alone a while
-    if (ep.misses >= MISS_LIMIT) return this.end(ep, 'misses', `${ep.misses} misses in a row`);
+    // (Track BW4: a phantom after one, PHANTOM_MISSES)
+    const missLimit = ep.o.missLimit ?? MISS_LIMIT;
+    if (ep.misses >= missLimit) return this.end(ep, 'misses', missLimit === 1 ? 'a miss' : `${ep.misses} misses in a row`);
+    // Track BW4: the target is no longer one to shoot (a phantom that flew off: out of range in LEFT_TICKS, not after 2 s;
+    // one that dives into reach before the release: the sword's at once)
+    const left = ep.o.left?.(ep.drawAt !== undefined ? this.tickNo - ep.drawAt : 0);
+    if (left !== undefined) {
+      if (left.end === 'cancelled' || ++ep.left >= LEFT_TICKS) return this.end(ep, left.end, left.why);
+    } else ep.left = 0;
     this.track.note([e]);
     if (ep.equipping) return;
     const inv = this.d.inventory;
     const slot = inv.selected;
     const weapon = inv.slots[slot];
     if (rangedScore(weapon) <= 0) {
-      if (ep.drawAt !== undefined) return this.end(ep, 'no_bow'); // it broke in the hand
+      // the bow gone (it broke in the hand): no bow; Track BW4: the hand taken while a bow is carried (a bite, a strike, a
+      // pull that lost the hand): pulled again, EQUIP_TRIES an episode
+      if (bestBowSlot(inv.slots) === undefined) return this.end(ep, 'no_bow');
+      ep.drawAt = undefined;
+      ep.sent = undefined;
+      if (ep.equipWait > 0) {
+        ep.equipWait--;
+        return;
+      }
+      if (ep.equips >= EQUIP_TRIES) return this.end(ep, 'no_bow', `the hand was taken ${ep.equips} times`);
+      ep.equips++;
       ep.equipping = true;
       void this.d.equip().then((ok) => {
         ep.equipping = false;
-        if (!ok) this.end(ep, 'no_bow');
+        if (!ok) ep.equipWait = EQUIP_RETRY_TICKS;
       });
       return;
     }
@@ -1165,4 +1344,11 @@ export interface ShootOptions {
   maxRange?: number;
   /** a reason to stop now (a melee mob close by), checked every tick */
   stop?: () => string | undefined;
+  /** Track BW4: this many misses in a row end the episode (default MISS_LIMIT; a phantom: PHANTOM_MISSES) */
+  missLimit?: number;
+  /**
+   * Track BW4: why the target is no longer one to shoot (a phantom: phantomLeft), asked every tick with the ticks of the
+   * draw done: `cancelled` ends the episode at once (the sword's), `out_of_range` after LEFT_TICKS of it in a row.
+   */
+  left?: (drawn: number) => ShootLeft | undefined;
 }
