@@ -326,9 +326,12 @@ export function pickTarget(entities: Iterable<EntityInfo>, q: TargetQuery): Food
 
 /** Blocks that cook food (lit or not). Blast furnaces cook ores only. */
 export const COOKERS: ReadonlySet<string> = new Set(['furnace', 'lit_furnace', 'smoker', 'lit_smoker']);
+/** Track SB1: every block the cooker opens: the food cookers and the blast furnace (ores and raw metal only). */
+export const SMELTERS: ReadonlySet<string> = new Set([...COOKERS, 'blast_furnace', 'lit_blast_furnace']);
 
+/** A block the cooker opens (a furnace, a smoker or a blast furnace, lit or not). */
 export function isCooker(b: Pick<BlockInfo, 'name'>): boolean {
-  return COOKERS.has(b.name);
+  return SMELTERS.has(b.name);
 }
 
 /** The finder the cook step uses (`World` satisfies it; cached marks are included when a world cache is open). */
@@ -336,7 +339,10 @@ export interface CookerFinder {
   find(pred: (b: BlockInfo, p: Vec3) => boolean, opts: { origin: Vec3; radius: number; max: number }): Vec3[];
 }
 
-/** Furnaces and smokers within `radius` of `origin`, nearest first. */
-export function findCookers(world: CookerFinder, origin: Vec3, radius = 16): Vec3[] {
-  return world.find((b) => isCooker(b), { origin, radius, max: 8 });
+/**
+ * Furnaces and smokers within `radius` of `origin`, nearest first (the cookers of food: where a cook can go). `all`
+ * (Track SB1): blast furnaces too (a smelt of ores; the caller filters by what each takes).
+ */
+export function findCookers(world: CookerFinder, origin: Vec3, radius = 16, all = false): Vec3[] {
+  return world.find((b) => (all ? SMELTERS : COOKERS).has(b.name), { origin, radius, max: 8 });
 }

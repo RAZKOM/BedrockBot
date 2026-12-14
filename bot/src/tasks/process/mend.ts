@@ -19,7 +19,7 @@
 // MEND_CHORE_ITEMS_HOUR items an hour; MendChore).
 import type { Vec3 } from '../../connection/types.ts';
 import { mendQueue, pieceIs, pointsToMend, USES_PER_XP, type MendPiece } from '../../skills/survival/mend.ts';
-import { smeltedOf } from '../../skills/food/smelt.ts';
+import { isOreInput, smeltedOf } from '../../skills/food/smelt.ts';
 import { walkSeconds } from '../../skills/items/upkeep.ts';
 import { plural } from '../../chat/style.ts';
 import { chooseOffer, fishPpm, nearOffers, ppmWords, secondsWords, XP_FISH, XP_RATE, type XpOffer, type XpPriced } from '../xp-plan.ts';
@@ -104,8 +104,17 @@ export const MEND_SMELT_SLACK_MS = 15_000;
  * Track RF9 (W9): what a smelt or cook step puts in so that it is done within the time left (ms): a `!mend` with a
  * 1-minute bound put 16 raw iron in, was cut after 6 smelted and took none out. 0: no time for one.
  */
-export function smeltFit(n: number, leftMs: number): number {
-  return Math.max(0, Math.min(n, Math.floor((leftMs - MEND_SMELT_SLACK_MS) / MEND_SMELT_ITEM_MS)));
+export function smeltFit(n: number, leftMs: number, itemMs = MEND_SMELT_ITEM_MS): number {
+  return Math.max(0, Math.min(n, Math.floor((leftMs - MEND_SMELT_SLACK_MS) / itemMs)));
+}
+
+/**
+ * Track SB1: ms an item of a smelt (`item`) or a cook (no item) takes in the cooker the step will use: a blast furnace
+ * standing where the cooker looks smelts raw metal and ore, a smoker cooks food, in half a furnace's time.
+ */
+export function mendItemMs(fast: MendSourceState['fast'], item?: string): number {
+  const quick = item === undefined ? fast?.food === true : fast?.ores === true && isOreInput(item);
+  return quick ? MEND_SMELT_ITEM_MS / 2 : MEND_SMELT_ITEM_MS;
 }
 
 export type MendStep =
@@ -308,6 +317,11 @@ export interface MendSourceState {
   /** Track NQ1: the trip to the Nether for quartz (`mendNether` on, the overworld's portal known; never a trip's mend). */
   nether?: NetherSource | undefined;
   /**
+   * Track SB1: the fast cookers where the cooker looks: a blast furnace (`ores`: raw metal and ore) and a smoker (`food`)
+   * smelt in half a furnace's time, so those offers pay their points twice as fast a minute (mendItemMs).
+   */
+  fast?: { ores: boolean; food: boolean } | undefined;
+  /**
    * Track RF19: a typed `!mend` (`named`: the player named the piece). Its order takes no source its own offers mark
    * `not worth the time` (under XP_WORTH_PPM), unless nothing else is left and the piece was named (RC19: a typed `!mend`
    * smelted 64 cobblestone at 0.6 points a minute).
@@ -396,8 +410,8 @@ function orderedSource(s: MendSourceState, skip: ReadonlyMap<string, string> = n
 /** A fish step takes at most this many catches (the job chooses again after it). */
 export const MEND_FISH_MAX = 24;
 
-/** Points a minute of a smelt of `xp` an item on one furnace. */
-const smeltPpm = (xp: number): number => xp * XP_RATE.smeltItemsPerMin;
+/** Points a minute of a smelt of `xp` an item on one cooker taking `itemMs` an item (a furnace's 10 s by default). */
+const smeltPpm = (xp: number, itemMs = MEND_SMELT_ITEM_MS): number => xp * XP_RATE.smeltItemsPerMin * (MEND_SMELT_ITEM_MS / itemMs);
 
 /**
  * Every source in `s` as the planner prices it (tasks/xp-plan.ts XpOffer), each with the step it runs: the smelts and the
@@ -423,12 +437,12 @@ export function mendOffers(s: MendSourceState, o: { oreRisky?: boolean } = {}): 
       const n = sized(xp, c);
       if (n <= 0) continue;
       const step = withFuel({ kind: 'smelt' as const, item, n, from, xp });
-      out.push({ kind: 'smelt', ppm: smeltPpm(xp), setupS: XP_RATE.smeltSetupS + (from === 'home' ? XP_RATE.fetchHomeS : 0) + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * xp, what: `smelting ${n} ${item}${from === 'home' ? ' from the chests at home' : ''}`, step, ...(from === 'home' || fuelHome(n) ? atHome : {}) });
+      out.push({ kind: 'smelt', ppm: smeltPpm(xp, mendItemMs(s.fast, item)), setupS: XP_RATE.smeltSetupS + (from === 'home' ? XP_RATE.fetchHomeS : 0) + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * xp, what: `smelting ${n} ${item}${from === 'home' ? ' from the chests at home' : ''}`, step, ...(from === 'home' || fuelHome(n) ? atHome : {}) });
     }
   }
   if (s.rawFood > 0 && !s.tried.has('cook') && cap > 0) {
     const n = Math.min(s.rawFood, fuelAll, cap);
-    if (n > 0) out.push({ kind: 'cook', ppm: smeltPpm(FOOD_XP), setupS: XP_RATE.smeltSetupS + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * FOOD_XP, what: `cooking ${n} raw food`, step: withFuel({ kind: 'cook', n, xp: FOOD_XP }), ...(fuelHome(n) ? atHome : {}) });
+    if (n > 0) out.push({ kind: 'cook', ppm: smeltPpm(FOOD_XP, mendItemMs(s.fast)), setupS: XP_RATE.smeltSetupS + (fuelHome(n) ? XP_RATE.fetchHomeS : 0), cap: n * FOOD_XP, what: `cooking ${n} raw food`, step: withFuel({ kind: 'cook', n, xp: FOOD_XP }), ...(fuelHome(n) ? atHome : {}) });
   }
   const ore = s.ore;
   if (ore && ORE_XP[ore.block] !== undefined && !s.tried.has(`mine:${ore.block}`)) {
@@ -674,6 +688,8 @@ export interface MendJobDeps {
   homeWalk?(): number | undefined;
   /** Track NQ1: the trip to the Nether for quartz as a source (undefined: `mendNether` off or no portal known). */
   netherSource?(): NetherSource | undefined;
+  /** Track SB1: the fast cookers where the cooker looks (MendSourceState.fast). */
+  fastCookers?(): { ores: boolean; food: boolean } | undefined;
   /**
    * Track NQ1: run the trip (`stop`: the job's end asks it back); quartz mined, why it ended; `own`: it runs as its own job.
    * `uses` / `usesLine` (Track RF18, F4): the uses the trip says every Mending piece gained, the step line's count (the
@@ -795,7 +811,13 @@ export class MendJob {
     const output = plan && this.chore?.until !== undefined && d.furnaceXp ? this.outputs(opened) : undefined;
     // Track NQ1: the Nether trip for a typed job and the chore's planner, never a trip's mend
     const nether = (!this.chore || plan) && this.chore?.until === undefined ? d.netherSource?.() : undefined;
-    return { points, furnaces, theirs, carried: d.carried(), ...(d.throwawayMin ? { throwawayMin: d.throwawayMin() } : {}), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}), ...(nether ? { nether } : {}), ...(this.chore ? {} : { typed: { named: this.want !== undefined } }) };
+    return { points, furnaces, theirs, carried: d.carried(), ...(d.throwawayMin ? { throwawayMin: d.throwawayMin() } : {}), rawFood: d.rawFood(), fuelItems: d.fuelItems(), ...(this.chore && !plan ? {} : { homeFuel: d.homeFuel?.() ?? 0 }), home: d.home(), ore: this.chore && !plan ? undefined : d.ore(), tried, oreBlocked: this.chore && !plan ? undefined : d.oreBlocked?.(), post: this.chore ? undefined : d.post?.(), ...more, ...(output?.length ? { output } : {}), ...(nether ? { nether } : {}), ...(this.chore ? {} : { typed: { named: this.want !== undefined } }), ...this.fastPart() };
+  }
+
+  /** Track SB1: the fast cookers as a state part (none when neither stands where the cooker looks). */
+  private fastPart(): { fast?: { ores: boolean; food: boolean } } {
+    const f = this.d.fastCookers?.();
+    return f && (f.ores || f.food) ? { fast: f } : {};
   }
 
   /** Track FR8 (W10): the bot's own furnace outputs not opened yet whose experience is known, with their wait (s). */
@@ -926,7 +948,8 @@ export class MendJob {
         if (this.chosenFrom) d.log?.info(`mend: ${choiceLine(this.chosenFrom.s, step, this.chosenFrom.plan)}`);
         if (step.kind === 'smelt' || step.kind === 'cook') {
           // Track RF9 (W9): no more in than the time left smelts
-          const fit = smeltFit(step.n, this.minutes * 60_000 - (d.now() - this.startedAt));
+          // (Track SB1: at the rate of the cooker it will use: a blast furnace or a smoker smelts twice as many)
+          const fit = smeltFit(step.n, this.minutes * 60_000 - (d.now() - this.startedAt), mendItemMs(this.fastPart().fast, step.kind === 'smelt' ? step.item : undefined));
           if (fit < 1) {
             d.log?.info(`mend: too little of the ${this.minutes}-minute bound left to smelt`);
             why = `the ${this.minutes}-minute bound`;

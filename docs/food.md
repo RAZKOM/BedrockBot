@@ -35,7 +35,8 @@ The commands need walking on and are owner only; without walking they answer `<c
 - `!food herds`: `food: 2 herd(s) remembered: 120 -60 4 (118 blocks, 3 min ago): cow 4 | ...` (wild counts, then
   `pen cow 3`).
 - `!cook`: `cooking 4 beef`, then `cooked 4 cooked_beef in the furnace at 7 -60 3 (41 s, fuel 1 coal); food carried 32
-  points`. A furnace cooks an item in 10 s, a smoker in 5 s; the bot waits by it.
+  points`. A furnace cooks an item in 10 s, a smoker in 5 s; the bot waits by it. With a smoker near home it cooks
+  there, though a furnace stands nearer.
 - `!breed cow 1`: `breeding 1 cow pair`, then `breed: fed 1/1 cow pair, 1 baby so far, 2 wheat used`. A calf comes
   about 3 s after the second feed.
 - `!breed cow 2` with three grown cows and a calf in the pen: `breed: fed 1/2 cow pairs, 1 baby so far, 2 wheat used;

@@ -672,7 +672,8 @@ says `took ... out of the furnace at ... (already smelted; nothing put in)` when
 (`CookResult.put` 0), for the bot's own furnace.
 
 A smelt step is cut to what one furnace smelts in the time the bound leaves (`smeltFit`: 10 s an item after 15 s for
-the walk and the take); with less than one item's time left the job stops on the bound instead (`!mend elytra 1` with
+the walk and the take; 5 s an item, `mendItemMs`, for raw metal with a blast furnace or food with a smoker where the
+cooker looks: `!mend elytra 1` puts 9 raw iron in, not 4); with less than one item's time left the job stops on the bound instead (`!mend elytra 1` with
 16 raw iron put all 16 in and ran past its minute before Track RF9). A step's experience comes with its output: one
 that put items in and took fewer out says so, `put 16 raw_iron in the furnace, took 0 iron_ingot out: the rest is still
 in it (the next !mend takes it)`, and with nothing mended the cause is `nothing came out of the furnace yet (its
@@ -953,9 +954,9 @@ from the chests at home 9 s, the furnace's setup 15 s) and what it holds (`cap`)
 
 | Offer | ppm | Setup | Notes |
 | --- | --- | --- | --- |
-| a smelt of raw iron or copper (the chore: from the chests at home) | 4.2 (0.7 an item, 6 items a minute) | 15 s, a withdrawal 9 s, fuel from home 9 s | the hour's bound: 32 items |
-| a smelt of raw gold | 6 | the same | |
-| cooking raw food (a typed `!mend` only) | 2.1 | 15 s | |
+| a smelt of raw iron or copper (the chore: from the chests at home) | 4.2 (0.7 an item, 6 items a minute); 8.4 with a blast furnace where the cooker looks (12 items a minute, `fast.ores`, Track SB1) | 15 s, a withdrawal 9 s, fuel from home 9 s | the hour's bound: 32 items |
+| a smelt of raw gold | 6; 12 with a blast furnace | the same | |
+| cooking raw food (a typed `!mend` only) | 2.1; 4.2 with a smoker (`fast.food`) | 15 s | |
 | a smelt of cobblestone | 0.6 | 15 s | under the idle worth (1 a minute): never idle |
 | the ore near | `ORE_XP` x 0.86 x 6 (coal 5.2, lapis or quartz 18, diamond 26) | the walk to the nearest | risky (`mendTrips`) |
 | fishing | `XP_FISH`: 2.8 points a catch reach the piece, a catch every 27 s plain, 21, 15, 9 s at Lure I, II, III (6.2 to 18.7; Lure III measured 16 to 21 points a minute: the chore n48, the Realm's chore and a trip's mend, Track FR8) | the walk to the bank, 12 s, a rod from home 9 s | water within 24 of home; to 64 risky |

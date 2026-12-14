@@ -157,3 +157,29 @@ in run 3 a creeper and a skeleton took the bot to 6 health at the furnace, in ru
 - Not proven: gold, copper, sand and the blast furnace (unit tests only); a furnace someone else uses during the smelt;
   a home whose furnace spot cannot be reached; the iron kit on other seeds and biomes (decision 0103 ran five); diamonds
   (the planner would plan them: `pickaxeFor('diamond_ore')` is the iron pickaxe). Anything on the Realm.
+
+## Addendum (2026-12-14): the blast furnace and the smoker that stand at home (Track SB1)
+
+A blast furnace smelts raw metal and ore, a smoker cooks food, in 100 ticks an item against a furnace's 200, for the
+same experience an item and the same items a fuel. The cooker never opened a blast furnace (it was no cooker to it),
+took the nearest food cooker (the furnace before a smoker a block farther), and a smelt went to the furnace it found.
+
+1. **The fastest cooker that takes the input first** (`cookerOrder`): a blast furnace before a furnace for ores and
+   raw metal, a smoker before a furnace for food, then the nearest; the furnace a smelt set down or found goes before
+   the cookers no faster than it. A run starts with the input the fastest cooker near takes; once that cooker has done
+   all it takes, the rest goes on to the next that takes it (raw iron in the blast furnace, then the sand in the
+   furnace). One cooker at a time: the cooker never splits a run over several cookers at once, and this track does not
+   add it.
+2. **A cooker holding another's input** is passed over for the next that takes the run's input (before: the run ended
+   `furnace_busy`).
+3. **Not made.** The bot does not craft or place a blast furnace or smoker: withdrawing the materials from the chests
+   at home, crafting at a table and placing next to the home's furnace in a cell nobody built on, with its own trigger,
+   is more than a small step. Charcoal is not made either: when the coal runs out the cooker burns logs and planks at
+   once (`planFuel`); charcoal first costs 10 s a log in a furnace (a blast furnace takes no logs) and a second batch
+   of a different input before the one asked for. It saves logs, not time.
+
+Measured on BDS 1.26.65.1 (bds-home, e2e smelt-fast, a blast furnace and a smoker either side of the home furnace,
+the furnace the nearest): `!smelt` of 32 raw iron 321.7 s in the furnace before, 162.5 s in the blast furnace after
+(4 coal both); `!cook` of 16 beef 161.5 s in the furnace before, 81.4 s in the smoker after (2 coal both). The blast
+furnace's input is `blast_furnace_ingredient`, its fuel and output the furnace's. Unit sb1.test.ts (10 of 13 fail on
+the base source; the other 3 guard what stays: a limit across two cookers, no fast cooker, no food in a blast furnace).
