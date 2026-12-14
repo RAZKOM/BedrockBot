@@ -185,6 +185,12 @@ export interface NetherTripDeps {
    */
   owed?: Pick<OwedLedger, 'add' | 'settle'> | undefined;
   /**
+   * Track RF21: the chests at home are in reach (the home logistics' inReach). An end in the overworld out of their reach
+   * walks home first, then takes the parked items back (RC21: `!mend stop` 39 off on the walk to the portal ended `0 of 1
+   * elytra taken back`). Undefined: the take is tried from where the body stands.
+   */
+  homeIn?(): boolean;
+  /**
    * Track RF17 (F1): what the chests at home in reach hold of the golden armour pieces (name -> count; undefined or empty:
    * none, or no home in reach), and take one of `name` out of them (true: it is carried now).
    */
@@ -248,6 +254,12 @@ export interface NetherTripReport {
   inNether?: boolean;
   /** Track RF19: the items parked at home not taken back at the trip's end (the return chore takes them back). */
   owed?: number;
+  /**
+   * Track RF21: what the trip left at home in words (`the elytra stays in the chests at home (taken back when I am home)`):
+   * the typed `!mend` job's end line says it too (RC21: `mend: nothing mended in 10 s; stopped: stopped (!stop)` said
+   * nothing of the elytra).
+   */
+  left?: string;
 }
 
 const fmt = (p: Vec3): string => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
@@ -417,7 +429,8 @@ export class NetherTripProcess extends BaseProcess {
     const where = nether ? `; I am in the Nether at ${this.here()} (!overworld takes me back)` : '';
     if (!nether && this.gold) void this.gearBack();
     // (Track RF19: the elytra parked stays on the note: the return chore takes it back when the bot is at home)
-    this.resolve(this.report(false, reason === 'death' ? 'a death' : `stopped (${reason})`, `${where}${this.owedLine()}`));
+    // (Track RF21: the stop said once, in the manager's words: RC21's line said `stopped (stopped)`)
+    this.resolve(this.report(false, reason === 'death' ? 'a death' : (stopped(reason, {}, stopWhyOf(this)).why ?? 'stopped'), `${where}${this.owedLine()}`));
   }
 
   /** Track RF19: `; the elytra stays in the chests at home (taken back when I am home)`, or nothing. */
@@ -1161,6 +1174,16 @@ export class NetherTripProcess extends BaseProcess {
    */
   private async takeBack(t: number): Promise<boolean> {
     if (!this.parked || !this.d.fetch || this.parkedIds.length === 0 || this.d.world.self.dimension !== OVERWORLD) return true;
+    // Track RF21: out of the chests' reach (an end on the walk to the portal), back into it first
+    const home = this.homeAt ?? this.d.home?.();
+    if (home && this.d.homeIn && !this.d.homeIn()) {
+      const me = this.d.portal.position() ?? this.d.world.self.pos;
+      this.line = 'walking home for the elytra';
+      this.log.info(`nether trip: walking home for ${owedWords(this.parkedIds)} (${plural(Math.round(Math.hypot(me.x - home.x - 0.5, me.z - home.z - 0.5)), 'block')}: the chests are out of reach)`);
+      const r = await this.d.mover.goto({ type: 'near', p: home, r: 3 }, { timeoutTicks: HOME_TICKS });
+      if (t !== this.token) return false;
+      if (!r.ok && !this.d.homeIn()) this.log.info(`nether trip: the walk home ended short (${r.reason ?? 'failed'})`);
+    }
     this.line = 'taking the elytra back';
     const ids = [...this.parkedIds];
     const got = await this.d.fetch(ids);
@@ -1423,7 +1446,7 @@ export class NetherTripProcess extends BaseProcess {
       stayMs: this.stayMs,
       ...(this.backHow ? { back: this.backHow } : {}),
       ...(this.arrivalWhy ? { arrival: this.arrivalWhy } : {}),
-      ...(this.parkedIds.length ? { owed: this.parkedIds.length } : {}),
+      ...(this.parkedIds.length ? { owed: this.parkedIds.length, left: this.owedLine().slice(2) } : {}),
     };
   }
 

@@ -23,8 +23,9 @@
 //               is swapped for a better bow from home and parked in a chest, or kept (an anvil may join it later)
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemStack } from '../../world/types.ts';
-import { arrowsCarried, bowMax, bowScore, bowWorn, ENCH_POWER, hasInfinity } from '../combat/bow.ts';
+import { arrowsCarried, BOW_WORN_SHARE, bowMax, bowScore, bowWorn, ENCH_POWER, hasInfinity } from '../combat/bow.ts';
 import { ARROW_KEEP } from '../inventory/junk.ts';
+import type { ChestRecord } from '../../world/cache/chests.ts';
 import { durabilityLeft, enchantLevel, ENCH_MENDING } from '../survival/tools.ts';
 
 // (the worn rule is the bow choice's own since Track BK2: combat/bow.ts ranks every bow that is not worn above every worn one)
@@ -102,9 +103,20 @@ export function bowKitNeed(slots: Slots, home: BowStock): BowKitNeed | undefined
   return { ...(bow ? { bow } : {}), arrows, beat: bow === 'worn' ? best!.score : 0, ...(bow === 'worn' ? { worn: best!.slot } : {}) };
 }
 
-/** The take's choice of bows at the chest: one that shoots and ranks above `beat` (`fresh`: and is not worn), the best first. */
-export function bowPick(beat: number, fresh = false): { accept(st: ItemStack): boolean; rank(st: ItemStack): number } {
-  return { accept: (st) => bowScore(st) > beat && (!fresh || !bowWorn(st)), rank: (st) => bowScore(st) };
+/**
+ * Track RF21 (F4): a chest's rank for the take of a bow, by its memory: its best bow's rank (ChestRecord.bow); a chest read
+ * before that was kept ranks as a plain bow that is not worn (above every chest whose best is worn, under every chest
+ * known to hold a better one).
+ */
+export const UNREAD_BOW_RANK = bowScore({ name: 'bow', count: 1, damage: bowMax() - Math.ceil(bowMax() * BOW_WORN_SHARE) }) - 0.5;
+
+/**
+ * The take's choice of bows at the chest: one that shoots and ranks above `beat` (`fresh`: and is not worn), the best first.
+ * Track RF21 (F4): the chest with the best bow first, across every home chest the memory knows of (`chest`), not the
+ * nearest one's best (RC21: the kit and `!get bow` took the best of 332 57 -49 and never looked at 325 57 -57's).
+ */
+export function bowPick(beat: number, fresh = false): { accept(st: ItemStack): boolean; rank(st: ItemStack): number; chest(r: Pick<ChestRecord, 'bow'>): number } {
+  return { accept: (st) => bowScore(st) > beat && (!fresh || !bowWorn(st)), rank: (st) => bowScore(st), chest: (r) => r.bow ?? UNREAD_BOW_RANK };
 }
 
 /**

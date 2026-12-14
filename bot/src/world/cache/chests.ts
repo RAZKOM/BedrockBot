@@ -48,6 +48,12 @@ export interface ChestRecord {
    * a Lure III rod taken out of a chest was priced at the plain rate); absent: no rod with Lure, or read before it was kept.
    */
   lure?: number;
+  /**
+   * Track RF21 (F4): the best rank (combat/bow.ts bowScore) of the loose bows when read: the bow kit and `!get bow` walk to
+   * the chest with the best bow, not the nearest (RC21: the nearest chest's best was taken over a better one in the other);
+   * absent: no bow that shoots, or read before it was kept.
+   */
+  bow?: number;
   /** A double chest (54 slots). */
   double: boolean;
   /** The other half of a double chest (never a target of its own). */
@@ -300,6 +306,7 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     ...(o.fullStacks && typeof o.fullStacks === 'object' && Object.keys(numbers(o.fullStacks)).length ? { fullStacks: numbers(o.fullStacks) } : {}),
     ...(o.mending && typeof o.mending === 'object' ? { mending: numbers(o.mending) } : {}),
     ...(Number(o.lure) > 0 ? { lure: Number(o.lure) } : {}),
+    ...(Number(o.bow) > 0 ? { bow: Number(o.bow) } : {}),
     double: o.double === true,
     ...(partner ? { partner } : {}),
     readAt: n[6]!,

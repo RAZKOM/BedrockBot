@@ -23,6 +23,11 @@
 //              arrow is ever junk (Track BK2, `bowGear`): they are the bow's, carried up to ARROW_KEEP (the unload keeps
 //              those: combat/bow.ts bowGearSlots) and the rest stored like loot, whatever bow is carried (RC20: with the
 //              only bow spent the unload threw 72 away); a pickup tops the carried ones up to ARROW_KEEP
+//   join stock Track RF21 (F7): with `mobBow` on, a spare plain bow carried or picked up with at least BOW_STOCK_SHARE of a
+//              new bow's uses that no join takes now (bowJoins: the kept plain bow is not worn) is no junk: the unload
+//              stores it as the bow kit's join stock, the most uses first, while the home chests hold fewer than
+//              BOW_STOCK_CAP bows (a slot each: the stock never grows past it). RC21's unload threw away spare plain
+//              bows with 301 and 102 uses while the kit joined home bows with about 100
 //
 // Pure: slots in, picks out. Nothing here drops anything.
 import { armourScore, armourSlotOf } from '../survival/armour.ts';
@@ -33,6 +38,10 @@ import { combinedDamage, durabilityLeft, maxDurability } from '../survival/tools
 export const ARROW_KEEP = 64;
 /** Phantom membranes kept, carried and in the home chests together: two renewals of a fully worn elytra (4 each). */
 export const MEMBRANE_KEEP = 8;
+/** Track RF21 (F7): a spare plain bow with at least this share of a new bow's uses is stored as join stock under `mobBow`, not junked ... */
+export const BOW_STOCK_SHARE = 0.5;
+/** ... while the home chests hold fewer than this many bows (bows do not stack: the stock's cap, in slots). */
+export const BOW_STOCK_CAP = 48;
 /** Capped items: kept up to their cap, the rest is junk. */
 export const CAPPED: readonly string[] = ['arrow', 'phantom_membrane'];
 
@@ -203,7 +212,7 @@ export function spareGear(candidates: readonly JunkItem[], cover: readonly Cover
  * inventory, for a chest's pieces: their slot numbers must differ from the items'), `boxed` (what its carried boxes hold)
  * and `stored` (what the home chests hold).
  */
-export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 'worn' | 'keepMobGear' | 'protect' | 'own' | 'stored' | 'keep' | 'boxed'> = {}): Set<number> {
+export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 'worn' | 'keepMobGear' | 'protect' | 'own' | 'stored' | 'keep' | 'boxed' | 'bowGear'> = {}): Set<number> {
   if (opts.keepMobGear) return new Set();
   const protect = new Set([...(opts.protect ?? [])].map(bare));
   const cover: CoverPiece[] = [];
@@ -221,6 +230,28 @@ export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 
   const out = spareGear(candidates, cover);
   const gold = goldKept(candidates, cover);
   if (gold !== undefined) out.delete(gold);
+  if (opts.bowGear) for (const slot of bowStock(items, out, opts.stored?.bow ?? 0)) out.delete(slot);
+  return out;
+}
+
+/**
+ * Track RF21 (F7): of the spare bows in `spare` (slots of `items`), the plain ones carried or on the ground (slot -1) with at
+ * least BOW_STOCK_SHARE of a new bow's uses that no join takes now (bowJoins), the most uses first, while `stored` (the
+ * bows at home) and those kept here stay under BOW_STOCK_CAP: stored as the kit's join stock, not junk. Pure.
+ */
+export function bowStock(items: readonly JunkItem[], spare: ReadonlySet<number>, stored: number): number[] {
+  let room = BOW_STOCK_CAP - Math.max(0, stored);
+  if (room <= 0) return [];
+  const isBow = (i: JunkItem): boolean => bare(i.name) === 'bow' && i.count === 1 && !neverSpare(i) && i.slot < 36 && spare.has(i.slot);
+  const joined = new Set(bowJoins(items, items.filter(isBow).map((i) => i.slot)).map((j) => j.spare));
+  const max = maxDurability('bow') ?? 384;
+  const good = items.filter((i) => isBow(i) && !joined.has(i.slot) && (durabilityLeft({ name: 'bow', damage: i.damage ?? 0 }) ?? 0) >= BOW_STOCK_SHARE * max).sort((a, b) => (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot);
+  const out: number[] = [];
+  for (const i of good) {
+    if (room <= 0) break;
+    out.push(i.slot);
+    room--;
+  }
   return out;
 }
 

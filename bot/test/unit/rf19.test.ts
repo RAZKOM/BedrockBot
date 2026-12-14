@@ -132,7 +132,7 @@ describe('F1: what the trip parks at home comes back', () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
     m.stop(p, 'stopped');
     const r = await p.result;
-    expect(r.why).toBe('stopped (stopped)');
+    expect(r.why).toBe('stopped by the owner'); // (Track RF21: the stop said once)
     expect(r.line).toMatch(/; the elytra stays in the chests at home \(taken back when I am home\)$/);
     expect(w.ledger.items.map((x) => x.id.name)).toEqual(['elytra']);
     expect(w.slots[12]).toBeNull();

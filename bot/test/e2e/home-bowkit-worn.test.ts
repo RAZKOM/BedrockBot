@@ -11,6 +11,8 @@
 //          only within 8 of home)
 //   spent  mobBow on, the only bow carried spent (1 use), 72 arrows, no bow at home: `!unload` stores the arrows (RC20:
 //          `threw away ... 72 arrow (junk)`)
+//   best   Track RF21: N holds plain bows with 200 and 184 uses (none worn), P plain ones with 380 and 300: the kit's
+//          take and `!get bow 1` take the 380 from P (RC21: the nearest chest's best, never compared with the other's)
 // BK2_BASE=1 runs the same steps on the base source and only notes what happened (no assertions); BK2_OUT=<file> appends
 // each note to that file. Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { appendFileSync } from 'node:fs';
@@ -206,6 +208,45 @@ describe.skipIf(!E2E)('@bds home: the bow kit and the unload with worn and spent
       expect(bowLog(b, from)[0]).toBe('bow kit: took a bow (380/384 uses); took 64 arrows, 64 carried');
     });
     b.settings.set('mobBow', 'off');
+  }, 300_000);
+
+  /** Track RF21 (F4): N, the nearest, holds plain bows that are not worn but worse than P's. */
+  const BEST_N: [number, [string, number][]][] = [
+    [384 - 200, []],
+    [384 - 184, []],
+  ];
+
+  it('best (Track RF21): mobBow on, nothing carried, the nearest chest holds plain bows with 200 and 184 uses: the 380 from the other', async () => {
+    const b = bot!;
+    await stock(b, { n: BEST_N, p: [380, 300], r: 128 });
+    const from = b.logs.length;
+    const t0 = Date.now();
+    b.settings.set('mobBow', 'on');
+    const got = await until(() => (bows(b).length > 0 && bowLog(b, from).length > 0 ? true : undefined), WAIT, 'a bow and the kit line').catch(() => false);
+    const ms = Date.now() - t0;
+    await sleep(1500);
+    note(`best: ${got ? `kit in ${(ms / 1000).toFixed(1)} s` : `no kit after ${(ms / 1000).toFixed(0)} s`}; bows ${bows(b).map(words).join(', ') || 'none'}, ${arrows(b)} arrows; ${bowLog(b, from).join(' / ') || 'no bow kit line'}; ${await chestLine(b)}`);
+    check(() => {
+      expect(got).toBe(true);
+      expect(bows(b).map(words)).toEqual(['plain 380/384']);
+    });
+    b.settings.set('mobBow', 'off');
+  }, 300_000);
+
+  it('bestget (Track RF21): `!get bow 1` (mobBow off) with the same chests: the 380 from the other chest', async () => {
+    const b = bot!;
+    await stock(b, { n: BEST_N, p: [380, 300], r: 0 });
+    const from = b.said.length;
+    const t0 = Date.now();
+    await b.command('!get bow 1');
+    const end = await b.reply((s) => s.startsWith('get bow: '), from, 90_000).catch(() => 'no end line in 90 s');
+    const ms = Date.now() - t0;
+    await sleep(500);
+    note(`bestget: ${b.said.slice(from).join(' | ')} (${(ms / 1000).toFixed(1)} s); bows ${bows(b).map(words).join(', ') || 'none'}; ${await chestLine(b)}`);
+    check(() => {
+      expect(end).toBe('get bow: took 1 bow (380/384 uses)');
+      expect(bows(b).map(words)).toEqual(['plain 380/384']);
+    });
   }, 300_000);
 
   it('spent: the only bow carried spent, 72 arrows: `!unload` stores the arrows, throws none', async () => {

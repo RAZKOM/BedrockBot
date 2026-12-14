@@ -467,3 +467,23 @@ The unit cases are in `test/unit/bk2.test.ts` (13, every one fails on the base s
 `test/unit/skills/home-bring.test.ts` (the withdrawal passing a chest its choice refused). Still missing: no Realm run;
 a far dive whose speed the bot reads in jumps can still be taken up and end with no arrow; the kit takes no bow from a
 carried box.
+
+## Addendum: Track RF21 (2026-12-14)
+
+Realm check 21 found two of the kit's choices short. The kit and `!get bow` took the best bow of the nearest home chest
+and never compared the other one, and a closing `!unload` threw away 2 spare plain bows with 301 and 102 uses while the
+kit joined home bows with about 100 into its worn one. Details are in [../dev/pve.md](../dev/pve.md) "The bow" and
+[../dev/inventory.md](../dev/inventory.md) "The junk rule".
+
+45. **The best bow across the home chests.** The chest memory keeps each chest's best bow by the bow choice's ranking
+    (`ChestRecord.bow`, read at every open), and a take of a bow walks to the chest with the best one first, then the
+    nearest; a chest read before that was kept ranks as a plain bow that is just not worn. Rejected: opening every
+    chest with bows before each take (a walk to each).
+46. **Spare plain bows above half their uses are join stock, under a cap.** With `mobBow` on, a spare plain bow carried
+    or on the ground with at least half a new bow's uses that no join takes now (the kept plain bow is not worn) is no
+    junk: the unload stores it, the most uses first, while the home chests hold fewer than 48 bows with the ones kept
+    so. A bow does not stack, so the cap is in slots: the stock never grows past it, and the kit's joins (3 bows a pass
+    at most) take it down again. Rejected: storing every spare bow (the home held about 40 already: the chests would
+    fill with worn bows); junking every spare as before (the kit then joins worse bows from home than the ones thrown).
+
+The unit cases are in `test/unit/rf21.test.ts`.

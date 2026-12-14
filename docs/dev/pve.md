@@ -586,7 +586,9 @@ ended for a block in the line gives no 10 s leave the first time in a minute: th
 **Gear.** With `mobBow` on, the best bow carried that shoots and the arrow stacks, the biggest first, while fewer than
 `ARROW_KEEP` 64 are kept with them, are kept by the unload (`bowGearSlots` in the home logistics' `gearKeep`; Track BW3:
 a kept slot that is no gear stays and is said with the kept, `kept ... 1 bow, 53 arrow`, where RC18's line left the
-arrows out) and are kept slots for the junk rule (spare bows are junk as before); with no bow that shoots (none, or the
+arrows out) and are kept slots for the junk rule (spare bows are junk as before, but for the join stock: Track RF21,
+a spare plain bow with half its uses or more that no join takes now is stored, the most uses first, while the home
+chests hold fewer than `BOW_STOCK_CAP` 48 bows, [inventory.md](inventory.md) "The junk rule"); with no bow that shoots (none, or the
 only one spent) nothing is kept. The best bow is the one `bowScore` ranks first, so a bow that is not worn is kept over
 a worn one whatever their enchantments (Track BK2; RC20: the field junk kept a worn Power II bow, 15 uses, threw away a
 plain one with 356 after joining a skeleton's bow into it). Arrows are never junk while the setting is on
@@ -611,7 +613,11 @@ The pick is read per chest, nearest first, and the memory keeps no wear, so a ta
 of the first chest with bows, worn or not (RC20: a Power II bow with 15 uses over about 49 plain bows with 200 to 380 in
 the other chests): with no bow that shoots carried, the take asks every chest for one that is not worn first
 (`takeFreshFirst`, `bowPick(0, true)`; the withdrawal passes over a chest whose bows the choice refused,
-[home.md](home.md) "The withdrawal") and only then for the best there is. A worn plain bow (the one
+[home.md](home.md) "The withdrawal") and only then for the best there is. Track RF21: the chest memory keeps each
+chest's best bow by this ranking (`ChestRecord.bow`, read at every open), and the take walks to the chest with the best
+bow first (`bowPick`'s `chest`, the withdrawal's plan ranks chests by it, then the nearest; a chest read before that was
+kept ranks as a plain bow just not worn, `UNREAD_BOW_RANK`), for the kit and `!get bow` alike; RC21: both took the best
+bow of the nearest chest and never looked at the other one's. A worn plain bow (the one
 carried, or the one just taken when only worn ones were at home) is mended, not swapped: plain bows from home
 (`joinPick`, the most uses left first) are taken one at a time and joined into it in the crafting grid by RF11's join
 (commands-home.ts `joinBows`: junk.ts `bowJoins` and `Crafter.combine`, [inventory.md](inventory.md) "Bows of one kind

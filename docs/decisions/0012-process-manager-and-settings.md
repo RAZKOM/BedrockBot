@@ -185,3 +185,15 @@ A flight stopped once the elytra was on puts the chestplate back when the body s
 Rejected: a process for the whole trip (the steps are processes of their own, with their own priorities and
 pre-emption). Unit `test/unit/skills/fly-fr6.test.ts` (fails on the base source). Details in
 [../processes.md](../processes.md) "Commands".
+
+## Addendum (2026-12-14): the flight kit a Nether trip left at home outranks `!stop`'s quiet (Track RF21)
+
+On a Realm a `!stop` ended a trip to the Nether on its walk to the portal after it had parked the real elytra in a home
+chest; the return chore (an auto process at chore rank) was held by the 5-minute quiet, and the bot stood elytra-less
+until the quiet and the idle walk home were over. Decided: a process may say it outranks the quiet
+(`Process.outranksQuiet`); the quiet then does not hold it, unless it was the one in control at the `!stop` (the owner
+stopped that very work: `quietHeld`). Only the return chore says so (tasks/process/nether-owed.ts `ParkedReturn`: the
+items are the bot's own flight kit); it stays at chore rank, so a command or a job still outranks it, and it waits for
+no user process as before. Rejected: no exemption (the 5 minutes without the elytra the Realm showed); ranking the
+chore over the user priority (it would cut the owner's commands). Unit `test/unit/rf21.test.ts` (fails on the base
+source). Details in [../processes.md](../processes.md) "Commands".

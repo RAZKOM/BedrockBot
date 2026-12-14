@@ -168,6 +168,20 @@ const FLEE_SCAN = 16;
 const JUNK_ROUNDS = 3;
 const JUNK_SETTLE_TICKS = 10;
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
+
+/**
+ * Track RF21 (F6): what a field junk throw did, from its result (chat/commands-home.ts throwJunk: `joined` spare bows joined
+ * into the kept one, `dropped` what left the inventory): `joined 1 bow into the bow kept`, `threw away 2 rotten_flesh`,
+ * both, or `kept (why)`. RC21 said `throwing it away` for a skeleton's bow it then joined.
+ */
+export function junkDone(r: unknown): string {
+  const o = (typeof r === 'object' && r !== null ? r : {}) as { joined?: unknown; dropped?: unknown; reason?: unknown };
+  const joined = typeof o.joined === 'number' && o.joined > 0 ? o.joined : 0;
+  const dropped = Array.isArray(o.dropped) ? (o.dropped as { name: string; count: number }[]).filter((x) => x.count > 0) : [];
+  const parts = [joined ? `joined ${plural(joined, 'bow')} into the bow kept` : '', dropped.length ? `threw away ${dropped.map((x) => `${x.count} ${x.name}`).join(', ')}` : ''].filter(Boolean);
+  if (parts.length) return parts.join('; ');
+  return `kept${typeof o.reason === 'string' && o.reason ? ` (${o.reason})` : ''}`;
+}
 // ---- flee v2 ----
 /** First leg: at least this far from every threat. */
 export const FLEE_AWAY = 12;
@@ -1935,8 +1949,13 @@ export class PveController {
       const picks = junkOf(items, opts).filter((p) => gained.has(bare(p.name)));
       if (picks.length === 0) return;
       const had = picks.reduce((n, p) => n + (now.get(bare(p.name)) ?? 0), 0);
-      this.log.info(`pve: picked up junk ${where} (${picks.map((p) => `${p.count} ${p.name}`).join(', ')}): throwing it away`);
+      const what = picks.map((p) => `${p.count} ${p.name}`).join(', ');
+      // (Track RF21: a spare bow may be joined into the kept one, not thrown: then the line comes after, with what was done;
+      // RC21 said `throwing it away` for a bow it then joined)
+      const bows = picks.some((p) => bare(p.name) === 'bow');
+      if (!bows) this.log.info(`pve: picked up junk ${where} (${what}): throwing it away`);
       const r = await this.junkThrow(dropOrders(picks));
+      if (bows) this.log.info(`pve: picked up junk ${where} (${what}): ${junkDone(r)}`);
       const after = this.junkSnapshot();
       if (picks.reduce((n, p) => n + (after.get(bare(p.name)) ?? 0), 0) >= had) {
         const why = typeof r === 'object' && r !== null && typeof (r as { reason?: unknown }).reason === 'string' ? (r as { reason: string }).reason : undefined;

@@ -683,12 +683,13 @@ export interface MendJobDeps {
   homeWalk?(): number | undefined;
   /** Track NQ1: the trip to the Nether for quartz as a source (undefined: `mendNether` off or no portal known). */
   netherSource?(): NetherSource | undefined;
-  /** Track NQ1: run the trip (`stop`: the job's end asks it back); quartz mined, why it ended; `own`: it runs as its own job. */
   /**
+   * Track NQ1: run the trip (`stop`: the job's end asks it back); quartz mined, why it ended; `own`: it runs as its own job.
    * `uses` / `usesLine` (Track RF18, F4): the uses the trip says every Mending piece gained, the step line's count (the
-   * trip's own words, one count with its line).
+   * trip's own words, one count with its line). `left` (Track RF21): what the trip left in the chests at home, in words
+   * (the job's end line says it).
    */
-  nether?(step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean; uses?: number; usesLine?: string }>;
+  nether?(step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean; uses?: number; usesLine?: string; left?: string }>;
   /**
    * Track RF19: a trip to the Nether runs now (the chore's, or `!mend nether`'s): a typed job adopts it as its first step
    * (`nether` with the step's `adopt`: it waits for the trip and counts it) and takes the body for nothing else meanwhile.
@@ -893,6 +894,8 @@ export class MendJob {
     let cause: string | undefined;
     /** why the post ended (dawn, a bound, a flight): the job's end. */
     let postEnd: string | undefined;
+    /** Track RF21: what the job's trip to the Nether left in the chests at home (its words), for the end line. */
+    let left: string | undefined;
     // Track RF19: a typed job that adopts a trip under way leaves the hand to the trip until it is over (the trip's stay
     // holds its own piece), then takes it
     let handTaken = false;
@@ -990,6 +993,7 @@ export class MendJob {
           if (r.uses !== undefined && r.usesLine !== undefined) stepUses = { n: r.uses, line: r.usesLine };
           tried.add(key);
           d.log?.info(`mend: the Nether trip: ${r.why}`);
+          left = r.left;
           if (r.own) postEnd = r.why;
           if (!handTaken && !r.own) await takeHand(); // (Track RF19: the trip adopted is over: the job's hand now)
         } else {
@@ -1057,7 +1061,8 @@ export class MendJob {
     const none = uses > 0 || !zero ? '' : ` (uses gained 0: ${zero})`;
     const went = d.went?.(this.startedAt);
     const backIn = this.backIn();
-    return { line: `mend: ${gain || 'nothing mended'}${none} in ${jobTime(d.now() - this.startedAt)}${steps.length ? `: ${steps.join(', ')}` : ''}; stopped: ${why}`, uses, steps, why, ...(went ? { went } : {}), ...(backIn !== undefined ? { backIn } : {}) };
+    // (Track RF21: and what its trip left at home: RC21's line after `!stop` said nothing of the elytra)
+    return { line: `mend: ${gain || 'nothing mended'}${none} in ${jobTime(d.now() - this.startedAt)}${steps.length ? `: ${steps.join(', ')}` : ''}; stopped: ${why}${left ? `; ${left}` : ''}`, uses, steps, why, ...(went ? { went } : {}), ...(backIn !== undefined ? { backIn } : {}) };
   }
 }
 

@@ -63,8 +63,11 @@ export function noBedWhy(wp: Vec3 | undefined, world: BedWorld | undefined): str
  * sleep (phantoms come after 3)` was logged on a night phantoms came).
  */
 export function nightWarning(nights: number, why: string): string {
-  return `night: ${plural(nights, 'night')} without sleep that I saw (phantoms come once the server counts 3, and it counts nights before my start too): ${why}`;
+  return `night: ${plural(nights, 'night')} without sleep that I saw (${PHANTOM_COUNT_WORDS}): ${why}`;
 }
+
+/** Track RF20 (W3), Track RF21: when phantoms come, in words that never count by the bot's own nights (the warning, `!sleep status`). */
+export const PHANTOM_COUNT_WORDS = 'phantoms come once the server counts 3, and it counts nights before my start too';
 
 /** What the night process needs for sleeping (wired by chat/commands-pve.ts). */
 export interface NightBed {

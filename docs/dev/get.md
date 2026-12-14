@@ -71,7 +71,8 @@ carried than asked (a count is that many more; none: one bow, or up to `GET_ARRO
 process (`WorkProcess` `get`) runs `Supply.ensure` (the carried boxes, then the home route; a bow by the bow choice's
 ranking, `bowPick`; Track BK2, `stockBows`: with bows at home, first one that is not worn from the home chests alone,
 every chest asked, then the boxes and the chests by the ranking, and the reply names home first: RC20's take gave a
-Power II bow with 15 uses, the first chest's best, over about 49 plain ones with 200 to 380), and what the stock lacks
+Power II bow with 15 uses, the first chest's best, over about 49 plain ones with 200 to 380; Track RF21: the chest with
+the best bow first, by the chest memory's `ChestRecord.bow`, not the nearest), and what the stock lacks
 goes to the obtain job after (`... ; 24 more to make`). With nothing
 stored, or enough carried, the obtain job answers as before. It is the narrowest chest source `!get` could have: the
 bow's kit is stored far more often than made (a bow needs string, which the bot does not get by itself), and every

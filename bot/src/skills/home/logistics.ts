@@ -62,6 +62,7 @@ import { chestGoal, homeChestReach, standOf, verdict } from './reach.ts';
 import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
 import { compactRunner, startCount, heldBack, MAX_SORT_TRIPS, placeStacks, planSort, planUnload, roomChoice, slotsForTake, sortLine, sortReport, SORT_FREE, spareChestState, unloadableStacks, type SortReport, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
 import { familyOf } from './families.ts'; // decision 0166
+import { bowScore } from '../combat/bow.ts'; // Track RF21 (F4): the best bow of a chest (ChestRecord.bow)
 import { recoveredSlots } from '../items/recovered.ts'; // a player's things fetched by !recover (decision 0165 addendum)
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
@@ -355,7 +356,15 @@ export interface WithdrawRequest {
    * Track K4 (ADR 0108): which loose stacks of the item a take may have and in what order, read at the chest (the memory
    * keeps no uses): `accept` false leaves a stack there, `rank` higher first (the elytra with the most uses left).
    */
-  pick?: { accept?(st: ItemStack): boolean; rank?(st: ItemStack): number };
+  pick?: {
+    accept?(st: ItemStack): boolean;
+    rank?(st: ItemStack): number;
+    /**
+     * Track RF21 (F4): which chest to walk to first, by its memory (higher first, then the nearest): the bow kit's and
+     * `!get bow`'s best bow across every home chest (ChestRecord.bow), not the nearest chest's best.
+     */
+    chest?(r: ChestRecord): number;
+  };
 }
 
 /** `1 stack` / `3 stacks`. */
@@ -758,6 +767,10 @@ export class HomeLogistics {
     delete r3.lure;
     const lure = Math.max(0, ...view.slots.flatMap((st) => (st?.name === 'fishing_rod' ? (st.enchants ?? []).filter((e) => e.id === ENCH_LURE).map((e) => e.lvl) : [])));
     if (lure > 0) r3.lure = lure;
+    // Track RF21 (F4): the best loose bow's rank (the bow kit and `!get bow` walk to the chest with the best one)
+    delete r3.bow;
+    const bow = Math.max(0, ...view.slots.map((st) => bowScore(st)));
+    if (bow > 0) r3.bow = bow;
     const rec: ChestRecord = Object.keys(inBoxes).length ? { ...r3, inBoxes } : r3;
     mem.set(rec);
     return rec;
@@ -1288,9 +1301,12 @@ export class HomeLogistics {
       if (!req.pick?.accept || failed.size === 0) return this.records();
       return this.records().map((r) => (failed.has(`${chestKey(r)}:loose`) ? { ...r, contents: Object.fromEntries(Object.entries(r.contents).filter(([k]) => !bringMatches(req.item, k))) } : r));
     };
+    // (Track RF21, F4: the choice's chest rank, the best bow's chest first)
+    const choice = req.pick;
+    const chestRank = choice?.chest ? (r: ChestRecord): number => choice.chest!(r) : undefined;
     for (let round = 0; round < 24; round++) {
       if (cancelled()) return finish('interrupted');
-      const plan = planBring(records(), req.item, req.want, this.carried(req.item) + boxItems, this.d.position());
+      const plan = planBring(records(), req.item, req.want, this.carried(req.item) + boxItems, this.d.position(), chestRank);
       if (plan.need <= 0) break;
       const mode = (x: { box: boolean; extract?: true }): 'extract' | 'box' | 'loose' => (x.extract ? 'extract' : x.box ? 'box' : 'loose');
       const next = plan.sources.find((x) => !failed.has(`${x.key}:${mode(x)}`));

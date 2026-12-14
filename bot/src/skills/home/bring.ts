@@ -187,9 +187,10 @@ export interface BringPlan {
 const dist = (r: Vec3, o: Vec3 | undefined): number => (o ? Math.hypot(r.x + 0.5 - o.x, r.y + 0.5 - o.y, r.z + 0.5 - o.z) : 0);
 
 /** The plan (see the file comment): nearest chests first; big needs take full boxes first, small ones take items out of a box. */
-export function planBring(records: readonly ChestRecord[], item: BringItem, want: number, carried: number, origin?: Vec3): BringPlan {
+export function planBring(records: readonly ChestRecord[], item: BringItem, want: number, carried: number, origin?: Vec3, rank?: (r: ChestRecord) => number): BringPlan {
   const need = Math.max(0, want - carried);
-  const list = sourceRecords(records).sort((a, b) => dist(a, origin) - dist(b, origin));
+  // (Track RF21, F4: `rank`, a chest ranked higher first, then the nearest: the best bow across the home chests)
+  const list = sourceRecords(records).sort((a, b) => (rank ? rank(b) - rank(a) : 0) || dist(a, origin) - dist(b, origin));
   const stock = stockOf(list, item);
   const plan: BringPlan = { want, carried, need, sources: [], loose: stock.loose, boxed: stock.boxed, short: 0 };
   let left = need;

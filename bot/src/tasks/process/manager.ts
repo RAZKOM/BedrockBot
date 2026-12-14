@@ -109,6 +109,12 @@ export interface Process {
   readonly outcome?: Promise<JobResult>;
   /** Decision 0152: its own progress signal for the watchdog (watchdog.ts); none = the body and the inventory. */
   stallSignal?(): Progress | undefined;
+  /**
+   * Track RF21: an auto process under the commands that `!stop`'s quiet does not hold (the return of the flight kit a Nether
+   * trip left at home: RC21's elytra stayed in a home chest through the 5 minutes). The quiet still holds it when it was the
+   * one in control at the `!stop` (the owner stopped that very work); a command still outranks it.
+   */
+  readonly outranksQuiet?: boolean;
   /** Decision 0152: it waits on purpose now (what for): the watchdog's clock stands still. */
   waitingFor?(): string | undefined;
   /** The job's count of work done (cells placed, blocks mined): the work clock says when it stands still (watchdog.ts WorkWatch). */
@@ -187,6 +193,8 @@ export class ProcessManager {
   /** The work clock (watchWork), and the jobs that have a work count by their key (watchdog.ts WorkView.key). */
   private work: { w: WorkWatch; heldBy?: (() => string | undefined) | undefined; on: (a: WorkAlert) => void } | undefined;
   private readonly workJobs = new Map<object, string>();
+  /** Track RF21: the process in control at the `!stop` (its quiet holds it, outranksQuiet or not). */
+  private quietStopped: Process | undefined;
   /** `!stop`'s quiet: until this time (now()) the auto processes under the commands wait (quiet()). */
   private quietUntil: number | undefined;
   /** Track RF11: the trips that own the body now (own), each with what it is for. */
@@ -399,6 +407,7 @@ export class ProcessManager {
   quiet(ms: number = STOP_QUIET_MS): string | undefined {
     const c = this.current;
     this.quietUntil = this.now() + ms;
+    this.quietStopped = c && !c.p.done ? c.p : undefined;
     const was = c && !c.p.done && this.quietHeld(c.p) ? lineOrName(c.p, true) : undefined;
     this.arbitrate();
     return was;
@@ -576,9 +585,13 @@ export class ProcessManager {
     return (this.choresHeldFor !== undefined || this.trips.size > 0) && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
   }
 
-  /** `!stop`'s quiet holds it: an auto process ranked under the commands (a chore, the walk home). */
-  private quietHeld(p: Process): boolean {
-    return p.kind === 'auto' && p.priority < PRIORITY.user && this.quietLeft() > 0;
+  /**
+   * `!stop`'s quiet holds it: an auto process ranked under the commands (a chore, the walk home); Track RF21: not one that
+   * outranks the quiet (`outranksQuiet`), unless it was the one in control at the `!stop`.
+   */
+  quietHeld(p: Process): boolean {
+    if (p.kind !== 'auto' || p.priority >= PRIORITY.user || this.quietLeft() <= 0) return false;
+    return !p.outranksQuiet || p === this.quietStopped;
   }
 
   /** Sort key: priority first, newer additions win among equals. */

@@ -50,6 +50,8 @@ export interface NetherTripWiring {
   threat?: () => string | undefined;
 }
 
+/** Track RF21: the return chore's walk home takes at most this many ticks (the trip's walk home's). */
+const WALK_HOME_TICKS = 6000;
 /** The lava edges are worked out again at most this often (ms) while the lava cells stay the same. */
 const EDGES_MS = 2000;
 /** ... over this band of heights round the body. */
@@ -102,6 +104,19 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
   };
 
   const homeIn = (): boolean => homeControlOf(task)?.logistics.inReach().inReach ?? false;
+  /** Track RF21: blocks (level) from the body to home (undefined: no home or no position). */
+  const homeDistance = (): number | undefined => {
+    const h = task.home?.get();
+    const me = position();
+    return h && me ? Math.hypot(me.x - (h.x + 0.5), me.z - (h.z + 0.5)) : undefined;
+  };
+  /** Track RF21: a walk home into the chests' reach (the trip's own walk home after a trip: near the home point). */
+  const walkHome = async (): Promise<boolean> => {
+    const h = task.home?.get();
+    if (!h) return false;
+    const r = await mover.goto({ type: 'near', p: h, r: 3 }, { timeoutTicks: WALK_HOME_TICKS });
+    return r.ok || homeIn();
+  };
   /** Track RF17 (F1): the golden armour pieces the chests at home in reach hold (the chest memory), by name. */
   const goldHome = (): Record<string, number> | undefined => {
     const s = supplyOf(task);
@@ -148,6 +163,8 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
       processes,
       overworld: () => world.self.dimension === OVERWORLD,
       homeIn,
+      homeDistance, // Track RF21: from out of the chests' reach it walks home first
+      walkHome,
       idle: () => !(current && !current.done) && (wiring.idle?.() ?? true),
       ...(wiring.threat ? { threat: wiring.threat } : {}),
       have: () => [...inv.slots, ...(survivalKitOf(task)?.armour.worn() ?? [])],
@@ -209,6 +226,7 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
         // RC16 fault 2: the very items parked (their wear and enchantments), every one of them
         fetch: (items) => fetchIds(items, () => p.done),
         owed, // Track RF19
+        homeIn, // Track RF21: an end before the crossing out of the chests' reach walks back first
         // Track RF17 (F1): none carried: a golden piece out of the chests at home in reach
         goldHome,
         fetchGold: async (name) => {

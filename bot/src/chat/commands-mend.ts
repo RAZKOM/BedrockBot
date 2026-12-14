@@ -473,7 +473,7 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     },
   });
   /** the mend job's `nether` step: a typed job waits for the trip (its end asks it back); the chore hands the body to it. */
-  const netherStep = async (line: ChatLine | undefined, step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean; uses?: number; usesLine?: string }> => {
+  const netherStep = async (line: ChatLine | undefined, step: NetherStep, stop: () => boolean): Promise<{ n: number; why: string; own?: boolean; uses?: number; usesLine?: string; left?: string }> => {
     const running = nether?.current();
     // Track RF19: a typed job adopts the trip under way (the chore's): it waits for it and counts it (RC19: it said `a
     // trip to the Nether runs already`, counted +0, and its next step's walk cut the trip short)
@@ -492,7 +492,8 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     }
     const r = await p.result;
     // (Track RF18, F4: the trip's own count of the uses gained, every piece's: one count with its line)
-    return { n: r.quartz, why: r.line, ...(r.refused ? {} : { uses: r.usesAll, usesLine: r.usesLine }) };
+    // (Track RF21: and what it left at home, for the job's end line)
+    return { n: r.quartz, why: r.line, ...(r.refused ? {} : { uses: r.usesAll, usesLine: r.usesLine }), ...(r.left ? { left: r.left } : {}) };
   };
 
   // ---- the job ----------------------------------------------------------------------------------------------------------

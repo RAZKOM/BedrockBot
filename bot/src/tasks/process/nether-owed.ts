@@ -9,8 +9,10 @@
 // `failed` before its fetch step and the bot flew with no elytra for 46 minutes (`no elytra; spares: 2 at home`).
 //
 //   OwedLedger     the note: add (parked), settle (carried again), the file kept in step
-//   ParkedReturn   (auto, PRIORITY.chore) in the overworld, the chests at home in reach, no command, nothing else at work:
-//                  the owed items out of the chests at home, the very items (their wear, enchantments, given name)
+//   ParkedReturn   (auto, PRIORITY.chore) in the overworld, no command, nothing else at work: the owed items out of the
+//                  chests at home, the very items (their wear, enchantments, given name). Track RF21: from out of the
+//                  chests' reach it walks home first (within OWED_WALK_MAX), and `!stop`'s quiet does not hold it (RC21:
+//                  a `!mend stop` 39 off and a `!stop` left the real elytra in a home chest for minutes)
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { silentLogger, type Logger } from '../../log.ts';
@@ -151,14 +153,23 @@ const CHECK_MS = 1000;
 export const OWED_RETRY_MS = 2 * 60_000;
 /** Takes in a row that brought nothing back before the note is given up (the chests do not hold the items any more). */
 export const OWED_TRIES = 5;
+/**
+ * Track RF21: from out of the chests' reach the chore walks home for what is owed from at most this far (blocks, level;
+ * pve.ts JOB_HOME_MAX's bound: a far site is left to the owner, and the chore takes it back the next time the bot is home).
+ */
+export const OWED_WALK_MAX = 256;
 
 export interface ParkedReturnDeps {
   ledger: OwedLedger;
-  processes: Pick<ProcessManager, 'userProcesses'> & Partial<Pick<ProcessManager, 'active'>>;
+  processes: Pick<ProcessManager, 'userProcesses'> & Partial<Pick<ProcessManager, 'active' | 'quietHeld'>>;
   /** The body is in the overworld. */
   overworld(): boolean;
   /** The chests at home are in reach (the home logistics' inReach). */
   homeIn(): boolean;
+  /** Track RF21: blocks (level) from the body to home; undefined: no home or no position. */
+  homeDistance?(): number | undefined;
+  /** Track RF21: walk home into the chests' reach; true when it is in reach after the walk. */
+  walkHome?(cancelled: () => boolean): Promise<boolean>;
   /** Nothing holds the body (a fight, a respawn, a test save, a `!mend` job, a trip under way). */
   idle?(): boolean;
   /** A hostile near that keeps a chore off (its line), or undefined. */
@@ -180,6 +191,8 @@ export interface ParkedReturnDeps {
 export class ParkedReturn extends BaseProcess {
   readonly kind = 'auto' as const;
   readonly name = 'parked-return';
+  /** Track RF21: the flight kit owed outranks `!stop`'s quiet (never a command: it stays under them). */
+  readonly outranksQuiet = true;
   private lastCheck = -Infinity;
   /** No new take before this time (ms). */
   nextTry = -Infinity;
@@ -226,11 +239,30 @@ export class ParkedReturn extends BaseProcess {
     this.lastCheck = now;
     if (!this.settleCarried()) return false;
     const d = this.d;
-    if (!d.overworld() || !d.homeIn() || d.processes.userProcesses().length > 0 || !(d.idle?.() ?? true) || d.threat?.()) return false;
+    if (!d.overworld() || d.processes.userProcesses().length > 0 || !(d.idle?.() ?? true) || d.threat?.()) return false;
+    if (!d.homeIn() && !this.walkable()) return false;
     const other = d.processes.active;
     if (other && other !== this && !(other.idle?.() ?? false)) return false;
     this.busy = true;
     return true;
+  }
+
+  /** Track RF21: out of the chests' reach, a walk home for what is owed would be made (a walk, within OWED_WALK_MAX). */
+  private walkable(): boolean {
+    const far = this.d.homeDistance?.();
+    return this.d.walkHome !== undefined && far !== undefined && far <= OWED_WALK_MAX;
+  }
+
+  /**
+   * Track RF21: what `!stop`'s reply says of the items owed (RC21: the reply and the job's end line said nothing of the
+   * elytra a stopped trip left at home), or undefined when nothing is owed.
+   */
+  note(): string | undefined {
+    const ids = this.d.ledger.ids();
+    if (ids.length === 0) return undefined;
+    const words = owedWords(ids);
+    const now = this.d.overworld() && (this.d.homeIn() || this.walkable()) && !(this.d.processes.quietHeld?.(this) ?? false);
+    return now ? `${words} stays in the chests at home: I take it back first` : `${words} stays in the chests at home (taken back when I am home)`;
   }
 
   protected run(t: number): void {
@@ -241,8 +273,33 @@ export class ParkedReturn extends BaseProcess {
       return;
     }
     this.stats.takes++;
+    void this.take(t, ids);
+  }
+
+  /** Track RF21: the walk home first when the chests are out of reach, then the take. */
+  private async take(t: number, ids: readonly StackId[]): Promise<void> {
+    const cancelled = (): boolean => t !== this.token;
+    if (!this.d.homeIn() && this.d.walkHome) {
+      const far = this.d.homeDistance?.();
+      this.log.info(`nether trip: walking home for ${owedWords(ids)} a trip left in the chests there${far !== undefined ? ` (${plural(Math.round(far), 'block')})` : ''}`);
+      let ok = false;
+      try {
+        ok = await this.d.walkHome(cancelled);
+      } catch (e) {
+        this.log.warn(`nether trip: the walk home for what a trip left there failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (cancelled()) return;
+      if (!ok || !this.d.homeIn()) {
+        // (no miss: the items are still at home; the walk is tried again later)
+        this.busy = false;
+        this.nextTry = this.now() + OWED_RETRY_MS;
+        this.log.info(`nether trip: the walk home for ${owedWords(ids)} did not get there; again in ${Math.round(OWED_RETRY_MS / 60_000)} min`);
+        this.yieldControl();
+        return;
+      }
+    }
     this.log.info(`nether trip: taking ${owedWords(ids)} a trip left at home back out of the chests`);
-    void this.d.fetch(ids, () => t !== this.token).then(
+    void this.d.fetch(ids, cancelled).then(
       (n) => {
         if (t !== this.token) return;
         this.end(ids, n);

@@ -20,7 +20,8 @@ import { classify, entityFeet, isProtected, normalizeTypeName, reachDistance } f
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { EYE_HEIGHT } from '../skills/combat/combat.ts';
 import { SleepController, SLEEP_FROM, SLEEP_UNTIL } from '../skills/survival/sleep.ts';
-import { NightProcess, type NightBedEvent } from '../tasks/process/night.ts';
+import { NightProcess, PHANTOM_COUNT_WORDS, type NightBedEvent } from '../tasks/process/night.ts';
+import { ParkedReturn } from '../tasks/process/nether-owed.ts'; // Track RF21: what `!stop` leaves at home
 import { gameRulesOf } from '../world/game-rules.ts';
 import { splitNow, type TripCheck } from '../tasks/process/readiness.ts';
 import type { Vec3 } from '../connection/types.ts';
@@ -31,6 +32,11 @@ export interface PveCommandDeps {
   follow(name: string, o?: { urgent?: boolean }): string;
   come(name: string, o?: { urgent?: boolean }): Promise<{ ok: boolean; reason?: string; note?: string }>; // note
   stop(): string;
+  /**
+   * Track RF21: after the stop, what a stopped Nether trip left in the chests at home (the return chore's note), or
+   * undefined (RC21: the `!stop` reply said nothing of the elytra left at home).
+   */
+  stopNote?(): string | undefined;
   guard(): { on: boolean; radius: number };
   setGuard(g: { on?: boolean; radius?: number }): { on: boolean; radius: number };
   kill(type: string, n: number, o?: { urgent?: boolean }): Promise<{ ok: boolean; killed: number; want: number; reason: string; type: string }>;
@@ -147,7 +153,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
         status: () => {
           const s = night.sleepStatus();
           const bed = night.beds()[0];
-          return `sleep: auto ${night.autoSleep ? 'on' : 'off'}, ${s.sleeping ? 'sleeping' : `phase ${String(s.phase)}`}, bed ${bed ? fmtP(bed) : 'none known'}; slept ${String(s.slept)}, refused ${String(s.refusals)}; ${String(s.nightsAwake)} night(s) in a row without sleep (${rules.bool('doInsomnia') === false ? 'this world has no phantoms' : 'phantoms after 3'})`;
+          return `sleep: auto ${night.autoSleep ? 'on' : 'off'}, ${s.sleeping ? 'sleeping' : `phase ${String(s.phase)}`}, bed ${bed ? fmtP(bed) : 'none known'}; slept ${String(s.slept)}, refused ${String(s.refusals)}; ${String(s.nightsAwake)} night(s) in a row without sleep that I saw (${rules.bool('doInsomnia') === false ? 'this world has no phantoms' : PHANTOM_COUNT_WORDS})`; // (Track RF21: the client cannot see the server's count)
         },
         onEvent: (fn) => night.onBedEvent(fn),
       };
@@ -160,6 +166,10 @@ export function registerPveCommandsFor(d: CommandDeps): void {
           follow: (name, o) => p.follow({ playerName: name }, o),
           come: (name, o) => p.come(name, o),
           stop: () => p.stopCommands(),
+          stopNote: () => {
+            const r = d.processes?.find('parked-return')[0];
+            return r instanceof ParkedReturn ? r.note() : undefined;
+          },
           guard: () => p.guard,
           setGuard: (g) => p.setGuard(g),
           kill: (type, k, o) => p.kill(type, k, o),
@@ -276,7 +286,8 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
     tier: 'front', group: 'control', example: '!stop',
     run: ({ reply }) => {
       const was = deps.stop();
-      reply(`stopped (was ${was}); ${deps.behaviour()}; ${STOP_QUIET_LINE}`);
+      const left = deps.stopNote?.();
+      reply(`stopped (was ${was}); ${deps.behaviour()}; ${STOP_QUIET_LINE}${left ? `; ${left}` : ''}`);
     },
   });
   chat.register({

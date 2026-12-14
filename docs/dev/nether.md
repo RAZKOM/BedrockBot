@@ -16,7 +16,7 @@ Decisions: [0041](../decisions/0041-dimensions-portals-nether-safety.md) (dimens
 | `bot/src/tasks/process/portal.ts` | `PortalProcess` (one trip), `FireProcess` (the fire / lava escape), `findPortal`, `portalBase`, `portalSides` |
 | `bot/src/tasks/nether-trip.ts` | the quartz trip's rules, pure: `ghastCheck`, `arrivalCheck`, `entryCells`, `goldPlan`, `Trail`, `stayCheck`, `strayElytra`, `lavaEdges`, `stayCosts`, `netherOffer`; Track NQ2: `netherDigRule` (`fallUnder`), `stepRule`, `lavaOpened`, `dropAllowance`, `groundMissing`, `sameStack`, `portalPrice`, `frontFloors` |
 | `bot/src/tasks/process/nether-trip.ts` | `NetherTripProcess`: the quartz trip as one job (Track NQ2: the dig to a buried ore, the safe dig, the climb back) |
-| `bot/src/tasks/process/nether-owed.ts` | Track RF19: `OwedLedger` (the items a trip parked at home and has not taken back, kept in `<server>.parked.json` beside the queue's file) and `ParkedReturn`, the chore that takes them back at home |
+| `bot/src/tasks/process/nether-owed.ts` | Track RF19: `OwedLedger` (the items a trip parked at home and has not taken back, kept in `<server>.parked.json` beside the queue's file) and `ParkedReturn`, the chore that takes them back at home (Track RF21: walking home for them from out of the chests' reach, through `!stop`'s quiet) |
 | `bot/src/chat/commands-nether-trip.ts` | the trip wired to the bot (`wireNetherTrip`, called from chat/commands-mend.ts): its deps (the miner's tunnel view, a throwaway block placed, the very items parked fetched back), the source the mend planner prices (each portal's past trips), the fire escape's potion first, the lava edges and the planner's `maxDrop` while it runs in the Nether, a refusal asked before a trip starts |
 | `bot/src/chat/commands-portal.ts` | `!nether`, `!overworld`, `!portal` and every per-dimension rule of the afk task (one registration line in tasks/registry.ts) |
 | `bot/src/skills/survival/fire.ts` | `fireEscape`, `fireOuts`, `BurnWatch` (the `onfire` flag, hurts while burning) |
@@ -252,7 +252,22 @@ first step to the last:
    (`ParkedReturn`, auto at chore rank, no setting: the items are the bot's own kit) takes the very items back when the
    bot is in the overworld with the chests at home in reach, no command, no other process at work, no `!mend` job and
    no hostile that keeps a chore off; an owed item carried again (given by hand, `!elytra`) settles the note with no
-   walk; five takes in a row that bring nothing back (2 minutes apart) give the note up with a warning. On a Realm the
+   walk; five takes in a row that bring nothing back (2 minutes apart) give the note up with a warning.
+   Track RF21: an end in the overworld out of the chests' reach (`homeChestReach`: `homeChestRadius` + 8 across, 16 up
+   or down) walks home first (`takeBack`: a walk to within 3 of the home point, as the trip's walk home), then takes the
+   items back; before, the take gave 0 from there (`fetchIds` asks the chests only in reach) and a `!mend stop` 39 off
+   on the walk to the portal ended `0 of 1 elytra taken back`, the elytra at home for almost 3 minutes. The return chore
+   walks home too (`walkHome`) when the bot is idle in the overworld out of the chests' reach and within
+   `OWED_WALK_MAX` 256 of home (pve.ts JOB_HOME_MAX's bound: a far site is left to the owner), and `!stop`'s 5-minute
+   quiet does not hold it (`Process.outranksQuiet`, tasks/process/manager.ts `quietHeld`): the flight kit owed outranks
+   that window, but never a command or a job (it stays at chore rank, waits for no user process, no `!mend` job, no
+   other process at work), and the quiet still holds it when it was the one in control at the `!stop` (the owner
+   stopped that very work). A walk that does not get there is tried again 2 minutes later and is no miss (the items are
+   still at home). `!stop`'s reply says what is owed (`ParkedReturn.note`: `; the elytra stays in the chests at home: I
+   take it back first`, or `(taken back when I am home)` from farther than that or the Nether), and so does the typed
+   `!mend` job's end line after its trip (`NetherTripReport.left`: `mend: nothing mended in 10 s; stopped: stopped
+   (!stop); the elytra stays in the chests at home (taken back when I am home)`). The trip's own line says the stop
+   once, in the manager's words (`ended: stopped by the owner`; before, `ended: stopped (stopped)`). On a Realm the
    chore's trip parked the real elytra, a typed `!mend` cut its walk to the portal, the trip ended `failed` before its
    fetch step, and the bot had no elytra for 46 minutes (`no elytra; spares: 2 at home`). The pause of a park is
    covered too: the stow is not done again for an elytra no longer carried, so before, a pause there lost the items
@@ -526,7 +541,9 @@ nether | the_end (or 0 | 1 | 2). The core commands keep working in the overworld
   `test/unit/rf19.test.ts` (Track RF19: the elytra taken back whichever way a trip ends, the note across a restart and
   the return chore, a typed `!mend` that adopts the chore's trip, `!mend stop`'s hold, no source not worth the time),
   `test/unit/rf20.test.ts` (Track RF20: `!mend stop` during the walk to the portal, the trip's result after a stop,
-  `!mend status` while held, the end line's needs, the phantom warning's words);
+  `!mend status` while held, the end line's needs, the phantom warning's words),
+  `test/unit/rf21.test.ts` (Track RF21: the walk home before the take after a stop out of the chests' reach, the return
+  chore's walk home and the quiet, the stop's and the typed job's lines);
   the fake worlds of both are in `test/unit/nether-fakes.ts`.
 - e2e on bds-nether (`BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e nether- --silent=false`, about 1.5 min):
   `nether-portal` (`!nether`, world model, cache, waypoints, `!top`, night, `!overworld`), `nether-lava` (lava lake,

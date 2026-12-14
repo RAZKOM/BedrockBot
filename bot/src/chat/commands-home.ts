@@ -198,17 +198,19 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   };
   // throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
   // direction, then walk out of its reach (skills/inventory/thrown.ts); one throw for all orders
-  const throwJunk = async (all0: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
+  // (Track RF21: `joined`, the spare bows joined into the kept one, not thrown: the field junk line says it)
+  const throwJunk = async (all0: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; joined?: number; reason?: string }> => {
     const k = survivalKitOf(d.task);
     if (!k) return { dropped: [], reason: 'no survival kit' };
     // Track RF11: spare plain bows joined into the kept one first; the ones joined are no longer thrown
     const bows = all0.find((o) => o.name === 'bow' && o.slots);
     const joined = bows ? await joinBows(bows.slots!) : [];
+    const j = joined.length ? { joined: joined.length } : {};
     const all = joined.length === 0 ? all0 : all0.flatMap((o) => (o !== bows ? [o] : o.slots!.length > joined.length ? [{ ...o, count: o.count - joined.length, slots: o.slots!.filter((s) => !joined.includes(s)) }] : []));
-    if (all.length === 0) return { dropped: [] };
+    if (all.length === 0) return { dropped: [], ...j };
     // picked back up after a throw near here that walked away (Track RF6: not after a drop at the feet): not thrown again here
     const orders = all.filter((o) => !k.thrown?.cameBack(o.name, undefined, { away: true }));
-    if (orders.length === 0) return { dropped: [], reason: 'it came back after the last throw here' };
+    if (orders.length === 0) return { dropped: [], ...j, reason: 'it came back after the last throw here' };
     const stayed = all.filter((o) => !orders.includes(o));
     k.avoidance.throws ??= () => throwSpots(k.thrown, world.entities); // every walk keeps off the bot's own throws while they lie
     const dropped: { name: string; count: number }[] = [];
@@ -256,7 +258,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     const back = real.back.length > 0 ? `${real.back.map((b) => `${b.count} ${b.name}`).join(', ')} came back to me` : undefined;
     if (back) log.info(`inventory: ${back} after the throw`);
     const reason = [why, kept, back].filter(Boolean).join('; ');
-    return { dropped: real.dropped, ...(reason ? { reason } : {}) };
+    return { dropped: real.dropped, ...j, ...(reason ? { reason } : {}) };
   };
   // what of the bot's own throws it picked back up from now on and still carries (skills/inventory/thrown.ts returnedSince)
   const backFrom = (): (() => { name: string; count: number }[]) => {

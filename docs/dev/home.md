@@ -624,7 +624,9 @@ chest; a chest that gives nothing is not tried again in this job. With a choice 
 (`WithdrawRequest.pick`: an elytra's or a bow's uses, which the memory does not keep), a chest whose loose stacks the
 choice refused all of is left out of the next round's plan, so the round goes to the next chest holding the item
 (Track BK2: the plan covered a want of 1 from the nearest chest alone, its worn bow was refused, and the take ended
-there with 49 plain bows in the others). An extract needs 3 free inventory slots (the box, and
+there with 49 plain bows in the others). A choice may rank the chests too (`pick.chest`, Track RF21: the plan takes the
+chests ranked higher first, then the nearest): the bow's choice ranks a chest by its best bow (`ChestRecord.bow`, the
+best `bowScore` of its loose bows when read), so a take of one bow walks to the chest with the best one. An extract needs 3 free inventory slots (the box, and
 two kept free while taking out); without them the box comes whole. The memory follows every take at once: counts go
 down, an emptied chest loses the item, a box taken out leaves the box counts and `inBoxes`; `!stock` shows it right
 away and the next scan refreshes it anyway.
