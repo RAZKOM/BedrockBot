@@ -718,8 +718,12 @@ export interface SourceState {
   pickaxe: boolean;
   health: number;
   food: number;
-  /** The last trip through this portal (undefined: none since the start): ms since it ended, what it gave. */
-  last?: { agoMs: number; mended: boolean; quartz: number; minedOut: boolean } | undefined;
+  /**
+   * The last trip through this portal (undefined: none since the start): ms since it ended, what it gave. Track RF22
+   * (F7): `unreached`, its stay ended with ores left from where the body stood (`no more quartz I could reach from where I
+   * stood`): not mined out, and still no trip again within NETHER_AGAIN_MS.
+   */
+  last?: { agoMs: number; mended: boolean; quartz: number; minedOut: boolean; unreached?: boolean | undefined } | undefined;
 }
 
 /**
@@ -738,8 +742,70 @@ export function sourceRefusal(s: SourceState): string | undefined {
     const min = Math.max(1, Math.round(l.agoMs / 60_000));
     return `the last trip, ${plural(min, 'minute')} ago, found no more quartz near the portal (it mined ${plural(l.quartz, 'quartz', 'quartz')}); offered again in ${plural(Math.max(1, Math.ceil((NETHER_MINED_OUT_MS - l.agoMs) / 60_000)), 'minute')}`;
   }
+  // (Track RF22, F7: an end with ores left from where the body stood says so; it waits as any end that did not mend)
+  if (l?.unreached && l.agoMs < NETHER_AGAIN_MS) {
+    return `the last trip, ${plural(Math.max(1, Math.round(l.agoMs / 60_000)), 'minute')} ago, reached no more quartz from where it stood (it mined ${plural(l.quartz, 'quartz', 'quartz')}); offered again in ${plural(Math.max(1, Math.ceil((NETHER_AGAIN_MS - l.agoMs) / 60_000)), 'minute')}`;
+  }
   if (l && !l.mended && l.agoMs < NETHER_AGAIN_MS) return `the last trip ended ${plural(Math.max(1, Math.round(l.agoMs / 60_000)), 'minute')} ago`;
   return undefined;
+}
+
+/**
+ * Track RF22 (F7): two overworld portal waypoints within this many blocks (on each axis) are the same portal. A trip's
+ * arrival back records the portal block found near the body (portal.ts onArrival), one of the frame's, so the waypoint
+ * moves between trips (RC22: x 329 z 63, then z 32), and the last trip's end and the portal's history were kept by the
+ * waypoint's exact cell: the chore chose the portal again 1 s after a trip ended `no more quartz within 24 blocks of the
+ * portal`. A frame is at most 23 wide; another portal this close is the same place's.
+ */
+export const SAME_PORTAL_R = 8;
+
+/** Track RF22 (F7): `a` and `b` are the same portal (SAME_PORTAL_R). */
+export function samePortal(a: Vec3, b: Vec3): boolean {
+  return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z)) <= SAME_PORTAL_R;
+}
+
+/** What a trip's end tells the next pick (NetherTripReport's part). */
+export interface TripEnd {
+  refused?: boolean | undefined;
+  why: string;
+  quartz: number;
+  minedOut: boolean;
+  unreached?: boolean | undefined;
+  stayMs: number;
+  picked: number;
+  piece: number;
+}
+
+/**
+ * Track RF22 (F7): the trips' memory the planner's offers read (chat/commands-nether-trip.ts): the last trip's end and each
+ * portal's history (Track NQ2 rule 4), a portal matched by samePortal, not by its waypoint's exact cell.
+ */
+export class PortalMemory {
+  private lastEnd: { at: number; portal: Vec3; mended: boolean; quartz: number; minedOut: boolean; unreached: boolean } | undefined;
+  private readonly portals: { portal: Vec3; history: PortalHistory }[] = [];
+
+  /** A trip through `portal` ended at `at` (ms): a refused one (it never left) sets nothing. */
+  end(portal: Vec3 | undefined, at: number, r: TripEnd): void {
+    if (r.refused || !portal) return;
+    this.lastEnd = { at, portal: { ...portal }, mended: r.why === 'mended', quartz: r.quartz, minedOut: r.minedOut, unreached: r.unreached ?? false };
+    // a trip that stayed in the Nether prices the next through this portal
+    if (r.stayMs <= 0) return;
+    const e = this.portals.find((p) => samePortal(p.portal, portal));
+    if (e) e.history = addTrip(e.history, r);
+    else this.portals.push({ portal: { ...portal }, history: addTrip(undefined, r) });
+  }
+
+  /** The last trip's end when it was through `portal` (sourceRefusal's `last`), at `now` (ms). */
+  last(portal: Vec3, now: number): SourceState['last'] {
+    const l = this.lastEnd;
+    if (!l || !samePortal(l.portal, portal)) return undefined;
+    return { agoMs: now - l.at, mended: l.mended, quartz: l.quartz, minedOut: l.minedOut, ...(l.unreached ? { unreached: true } : {}) };
+  }
+
+  /** The past trips through `portal`. */
+  history(portal: Vec3): PortalHistory | undefined {
+    return this.portals.find((p) => samePortal(p.portal, portal))?.history;
+  }
 }
 
 /** The step a mend job runs for it (tasks/process/mend.ts MendStep `nether`). */

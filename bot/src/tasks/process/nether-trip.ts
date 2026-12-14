@@ -185,6 +185,12 @@ export interface NetherTripDeps {
    */
   owed?: Pick<OwedLedger, 'add' | 'settle'> | undefined;
   /**
+   * Track RF22 (F5): what the return chore says of the items owed (nether-owed.ts ParkedReturn.note: `the elytra stays in
+   * the chests at home: I take it back first`, or `(taken back when I am home)`): the trip's lines say the same words
+   * as `!stop`'s reply (RC22: `I take it back first` and `taken back when I am home` in the same second).
+   */
+  owedNote?(): string | undefined;
+  /**
    * Track RF21: the chests at home are in reach (the home logistics' inReach). An end in the overworld out of their reach
    * walks home first, then takes the parked items back (RC21: `!mend stop` 39 off on the walk to the portal ended `0 of 1
    * elytra taken back`). Undefined: the take is tried from where the body stands.
@@ -235,6 +241,11 @@ export interface NetherTripReport {
    * RF18 (F1): every ore left was left for itself or from the portal's area, none for where the body happened to stand.
    */
   minedOut: boolean;
+  /**
+   * Track RF22 (F7): the stay ended with ores left from where the body stood (`no more quartz I could reach from where I
+   * stood`, RF18's end that is no `minedOut`): the next pick waits as after any end that did not mend, and says why.
+   */
+  unreached?: boolean;
   /** Track NQ2: blocks dug to buried ores, ores reached by a tunnel, openings onto a liquid and those closed, the climb back up. */
   dug: number;
   buried: number;
@@ -338,6 +349,8 @@ export class NetherTripProcess extends BaseProcess {
   private parkedIds: StackId[] = [];
   /** RC16 fault 1: the search over loaded ground found no quartz left. */
   private minedOut = false;
+  /** Track RF22 (F7): the stay ended with ores left from where the body stood. */
+  private unreached = false;
   /** Track NQ2: the floors of the cells in front of the arrival portal (never dug). */
   private readonly keepCells = new Set<string>();
   /** Track NQ2: the climb to the portal's level ran; how it got up. */
@@ -433,9 +446,25 @@ export class NetherTripProcess extends BaseProcess {
     this.resolve(this.report(false, reason === 'death' ? 'a death' : (stopped(reason, {}, stopWhyOf(this)).why ?? 'stopped'), `${where}${this.owedLine()}`));
   }
 
-  /** Track RF19: `; the elytra stays in the chests at home (taken back when I am home)`, or nothing. */
+  /**
+   * Track RF19: `; the elytra stays in the chests at home (taken back when I am home)`, or nothing. Track RF22 (F5): in the
+   * return chore's words when it is wired (owedNote), as `!stop`'s reply says it.
+   */
   private owedLine(): string {
-    return this.parkedIds.length ? `; ${owedWords(this.parkedIds)} stays in the chests at home (taken back when I am home)` : '';
+    if (!this.parkedIds.length) return '';
+    return `; ${this.d.owedNote?.() ?? `${owedWords(this.parkedIds)} stays in the chests at home (taken back when I am home)`}`;
+  }
+
+  /**
+   * Track RF22 (F5): before the crossing, with items parked at home and the chests out of reach, the walk home an end now
+   * makes first (`walking home for the elytra first (43 blocks)`), for `!mend stop`'s reply; undefined: none.
+   */
+  homeWalkNote(): string | undefined {
+    if (this.done || !this.parked || this.parkedIds.length === 0 || this.d.world.self.dimension !== OVERWORLD || !this.d.fetch) return undefined;
+    const home = this.homeAt ?? this.d.home?.();
+    if (!home || !this.d.homeIn || this.d.homeIn()) return undefined;
+    const me = this.d.portal.position() ?? this.d.world.self.pos;
+    return `walking home for ${owedWords(this.parkedIds)} first (${plural(Math.round(Math.hypot(me.x - home.x - 0.5, me.z - home.z - 0.5)), 'block')})`;
   }
 
   /** Track RF19: the inventory and the armour worn. */
@@ -765,7 +794,10 @@ export class NetherTripProcess extends BaseProcess {
           // (never `mined out` from a search over ground not loaded: the next trip would never be offered)
           if (g.missing > 0) this.stayWhy = `no quartz found within ${NETHER_RADIUS} blocks of the portal (${g.missing} of ${plural(g.of, 'chunk')} round it never loaded)`;
           // (Track RF18, F1: nor from ores left for where the body stood, away from the portal: the next trip goes on)
-          else if (this.failedAway.size > 0) this.stayWhy = `no more quartz I could reach from where I stood (${plural(this.failedAway.size, 'ore')} left away from the portal)`;
+          else if (this.failedAway.size > 0) {
+            this.unreached = true;
+            this.stayWhy = `no more quartz I could reach from where I stood (${plural(this.failedAway.size, 'ore')} left away from the portal)`;
+          }
           else {
             this.minedOut = true;
             this.stayWhy = `no more quartz within ${NETHER_RADIUS} blocks of the portal`;
@@ -1437,6 +1469,7 @@ export class NetherTripProcess extends BaseProcess {
       picked: all / USES_PER_XP + bar,
       piece: uses / USES_PER_XP,
       minedOut: this.minedOut,
+      ...(this.unreached ? { unreached: true } : {}),
       dug: this.stats.dug,
       buried: this.stats.buried,
       lava: { opened: this.stats.opened, closed: this.stats.closed },

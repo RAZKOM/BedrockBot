@@ -283,8 +283,11 @@ describe('W5: plain bows of one kind join in the crafting grid; an enchanted one
       { keep: 2, spare: 5 },
       { keep: 2, spare: 9 },
     ]);
-    // once the kept one is new, the rest is thrown: 300 + a 10-worn spare is new
-    expect(junk.bowJoins([bow(2, 300), bow(5, 10), bow(7, 20)], [5, 7])).toEqual([{ keep: 2, spare: 5 }]);
+    // once the kept one is new, the rest is thrown: 350 + a 10-worn spare is new
+    expect(junk.bowJoins([bow(2, 350), bow(5, 10), bow(7, 20)], [5, 7])).toEqual([{ keep: 2, spare: 5 }]);
+    // (Track RF22: a kept bow that is not worn takes no spare whose join loses more than a tenth of a new bow: 300 + a
+    // 10-worn spare would lose 93 uses)
+    expect(junk.bowJoins([bow(2, 300), bow(5, 10), bow(7, 20)], [5, 7])).toEqual([]);
     // a new kept bow takes none
     expect(junk.bowJoins([bow(2, 0), bow(5, 100)], [5])).toEqual([]);
   });

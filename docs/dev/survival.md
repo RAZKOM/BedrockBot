@@ -57,6 +57,8 @@ then the defaults (`DEFAULT_SURVIVAL_SETTINGS` in skills/survival/index.ts):
 | `bot/src/chat/commands-pve.ts` | `!sleep [on \| off \| status]`; wires the sleep controller into the night process (`registerPveCommandsFor`) |
 | `bot/src/skills/survival/fire.ts` | `fireEscape`, `fireOuts`, `fireToPutOut`, `straightWalk`, `climbWalk`, `BurnWatch` (the `onfire` flag, hurts while burning, fire resistance) |
 | `bot/src/tasks/process/portal.ts` | `FireProcess` (the fire escape as a process) beside the portal trip |
+| `bot/src/skills/survival/inwall.ts` | `insideCells`, `stepOut`, `digOk`: the rules of the way out of a block the body is inside |
+| `bot/src/tasks/process/inwall.ts` | `InWallProcess` (the way out as a process, above every other); wired in chat/commands-portal.ts (`inWallProcessOf`) |
 | `bot/src/skills/survival/mend.ts` | `gearPieces`, `turnPiece`, `mendQueue`, `mendStatusLine`, `USES_PER_XP` (the pure Mending rules) |
 | `bot/src/tasks/mend-hand.ts` | `MendHand`: the hold of a carried Mending piece while orbs come (the furnace takes, the watcher, the ore hook, `preselect`) |
 | `bot/src/tasks/mend-threat.ts` | `holdThreat`, `walkThreat`, `choreThreat`, `nearHostile`: the hold rule, the walk rule and the mend chore's rule (the repair chore's too, Track RP1) |
@@ -343,6 +345,46 @@ one is carried (the 8 s the flames burn on cost 8 health whatever the escape did
 for the flames to go out (about 8 s of `fireTick`). It eats with the survival kit at most once per 10 s, not while in
 fire (the server refuses at full food). Strikes break fire blocks only. A water bucket is not carried (it evaporates in
 the Nether). `!portal status` counts the fire escapes. Test cases and numbers: decision 0126 "Measured".
+
+## Out of a block the body is inside
+
+A body inside a full block suffocates: a `/tp` into a hillside, falling sand or gravel landing on it, a block a piston
+pushes or a player places into its cells. The server deals the in-wall damage (`suffocation`, 1 every 10 ticks before
+armour) while the eyes are in a block. Before Track RF22 only a goto freed the body (nav/navigator.ts `digInside`,
+decision 0126: no start node, the block dug under the dig way's rules), and an idle bot did nothing: on a Realm a `/tp`
+into a dirt hillside cost 0.7 every 0.5 s for 15 s and the bot died with a pickaxe in its hand.
+
+`InWallProcess` (tasks/process/inwall.ts, priority 102: above the fire escape, the flight and the flee) starts when the
+server's hurt cause is `suffocation` (MobTracker.onHit's `server`, hostiles.ts `damageCauseWords`) within
+`INWALL_HURT_MS` 1.5 s and the body is inside a block (`insideCells`: a cell whose collision box overlaps the body's box;
+a floor stood on only touches it). Without the hurt cause wired, a health drop with the eyes inside a block counts. The
+process in control is paused (its walk and skill cancelled) and each step of the way out, at most `INWALL_STEPS` 12 and
+`INWALL_MS` 20 s, is:
+
+1. a free cell beside the body (`stepOut`: the four sides, the body's box fits at the feet's height, no liquid or
+   hazard, ground within `INWALL_DROP` 3 under it, water as a landing, the least drop first): a walk of a block by hand
+   (a box the body is already inside does not stop a move out of it: input/physics.ts `clipAxis`), nothing dug;
+2. else the block the eyes are in, dug with the hotbar's best tool or the hand (`skills.dig`), then the other cells the
+   body is inside, the feet's (no walk starts from inside a block); a block with lava beside it, bedrock, a barrier,
+   a portal and the like are never dug (`digOk`); a built block is (the body's life first); a cell is tried twice at
+   most (falling sand refills it).
+
+One line an episode: `in a wall: out of dirt at x y z in 0.9 s (dug the dirt at x y z with the hand, dug the dirt at x y
+z with the hand; health 18.0)`, `... (stepped out to x y z; ...)`, or `in a wall: still inside stone at x y z after ...`
+(then 1 s before the next try). It needs no setting: nothing else is worth suffocating for.
+
+Not covered: bare hands in stone (7.5 s to dig at about 2 health a second: a death without a step out); a pose lower
+than standing (swimming, gliding) is read as standing; a block the server pushes the body out of is left to the server.
+
+Measured on bds-pve (`survival-inwall.test.ts`; no armour, full health; a hill 7 x 7 x 3 laid round a cell, the bot
+sent into it by `/tp`; the process removed for `before`; one run a cell before, two after). The server's in-wall
+damage there came to 22 in 5.3 to 5.5 s (a death) for a body left inside. Enclosed (no free cell beside the body):
+before 6 deaths of 6 (dirt, sand, stone; a diamond pickaxe or bare hands); after 2 deaths of 12, both bare hands in
+stone: dirt by hand (the pickaxe digs dirt no faster) eyes out 1.17 to
+1.28 s after the `/tp`, 4 damage; sand 1.17 to 1.29 s (the sand over it falls in once: 4 digs), 6 damage; stone with
+the pickaxe 0.72 and 0.8 s, 2 damage. With the hill's face beside the body: dirt and stone 0.43 to 0.55 s, 2 damage,
+before and after alike (the step and the body's own push out of the block); sand fell into the open cells: before 2
+deaths of 2, after 0 of 4 (dug out, 1.17 to 1.29 s). Numbers in decision 0126's addendum.
 
 ## Mending
 
@@ -1004,6 +1046,8 @@ BDS_E2E=1 PVE_BDS_PORT=19182 PVE_BDS_CONTAINER=bds-surv pnpm --filter bot exec v
 | `bot/test/unit/food-safety.test.ts` | rotten flesh, the Hunger effect, the food stock |
 | `bot/test/unit/skills/sleep.test.ts`, `bot/test/unit/night-bed.test.ts` | the sleep controller and the bed routine |
 | `bot/test/unit/fire-escape.test.ts`, `bot/test/unit/nether.test.ts` | the fire escape, BurnWatch, FireProcess |
+| `bot/test/unit/rf22.test.ts` | the way out of a block (the rules, the process on a fake loop), with Track RF22's other cases |
+| `bot/test/e2e/survival-inwall.test.ts` | the way out of a block on bds-pve (`INWALL_MAT`, `INWALL_KIT`, `INWALL_SCENE`, `INWALL_ARM=before` removes the process) |
 | `bot/test/unit/skills/mend.test.ts`, `bot/test/unit/tasks/mend-post-chore.test.ts` | Mending rules, the post, the chore |
 | `bot/test/unit/xp1.test.ts` | the choice by time, the trip's plan, the place to fish, one cast on fakes, the hold after a reel |
 | `bot/test/e2e/xp-sources.test.ts` | what fishing and breeding pay on bds-farm (`XP_PROBE=fish,breed`; `trade` is written, its villager's trades did not list the crops), the chore fishing by itself (`XP_PROBE=chore`, `XP_CHORE_MIN`; every log line of the run to `<XP_OUT>-chore-log.txt`) |

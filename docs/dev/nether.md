@@ -267,7 +267,10 @@ first step to the last:
    take it back first`, or `(taken back when I am home)` from farther than that or the Nether), and so does the typed
    `!mend` job's end line after its trip (`NetherTripReport.left`: `mend: nothing mended in 10 s; stopped: stopped
    (!stop); the elytra stays in the chests at home (taken back when I am home)`). The trip's own line says the stop
-   once, in the manager's words (`ended: stopped by the owner`; before, `ended: stopped (stopped)`). On a Realm the
+   once, in the manager's words (`ended: stopped by the owner`; before, `ended: stopped (stopped)`). Track RF22: the
+   trip's lines say what is owed in the return chore's words (`NetherTripDeps.owedNote`, `ParkedReturn.note`), so the
+   trip's end line and `!stop`'s reply in the same second agree (on a Realm the reply said `I take it back first` and
+   the trip's line `(taken back when I am home)`, and the chore walked home for it at once). On a Realm the
    chore's trip parked the real elytra, a typed `!mend` cut its walk to the portal, the trip ended `failed` before its
    fetch step, and the bot had no elytra for 46 minutes (`no elytra; spares: 2 at home`). The pause of a park is
    covered too: the stow is not done again for an elytra no longer carried, so before, a pause there lost the items
@@ -345,7 +348,10 @@ back)` when it is there); `!mend stop` and the end of a `!mend` job's time ask i
 it ends, in the Nether the stay ends and it comes back. Track RF20: before the crossing means any step up to the walk
 to the portal: the walk (the portal trip's `find` and `walk`) is stopped at once, nothing more is parked or put on, the
 gold comes off and the elytra parked comes back out of the chests before the trip ends (`mend nether: ended before the
-crossing: !mend stop`, and the reply `mend: the trip to the Nether ends before the crossing`); a body already stepping
+crossing: !mend stop`, and the reply `mend: the trip to the Nether ends before the crossing`; Track RF22: with the
+elytra parked and the chests out of reach the reply says the walk home first, `mend: the trip to the Nether ends before
+the crossing; walking home for the elytra first (43 blocks); autoMend waits 10 min (!mend starts it again)`,
+`homeWalkNote`); a body already stepping
 into the portal or waiting in it crosses and comes back at once. On a Realm a `!mend stop` 1 s after the park was
 answered `coming back`, and the trip walked 188.7 blocks and crossed first. The job's result (`outcome`, decision 0150)
 is the trip's own: done with its end line's words; a stop as every stopped job, except one that leaves an item in the
@@ -364,7 +370,17 @@ the rest (the trip is weighed first and taken only when the planner prices it fa
 that would be refused is offered with why (`sourceRefusal`: no golden piece, no pickaxe, the bounds, the last trip
 through this portal ended with no quartz left within 24 over loaded ground (Track NQ2: dug to as well) less than
 `NETHER_MINED_OUT_MS` (30 minutes) ago, one ended less than 10 minutes ago without mending: `NETHER_AGAIN_MS`), so it
-is never chosen (a typed `!mend nether` still goes). Track RF18: the mined-out refusal ends after its 30 minutes (it
+is never chosen (a typed `!mend nether` still goes). Track RF22: the end `no more quartz I could reach from where I
+stood` (Track RF18: ores left from away from the portal, no `minedOut`) is one of those 10 minutes and says so
+(`NetherTripReport.unreached`: `the last trip, 1 minute ago, reached no more quartz from where it stood (it mined 4
+quartz); offered again in 9 minutes`); `no more quartz within 24 blocks of the portal` is `minedOut` (every ore within
+24 dug, left for itself or failed from the portal's area, as on a Realm: `34 quartz ores within 24: 34 failed or left`).
+The last trip's end and each portal's history are kept by place (`PortalMemory`, tasks/nether-trip.ts: a waypoint
+within `SAME_PORTAL_R` 8 on each axis is the same portal): the arrival back records the portal block found near the body
+(portal.ts `onArrival`), one of the frame's, so the waypoint moves between trips, and both were kept by its exact cell.
+On a Realm the waypoint went from z 31 to z 32 and the chore chose the same portal 1 s after a trip ended `no more
+quartz within 24 blocks of the portal`: neither refusal could match.
+Track RF18: the mined-out refusal ends after its 30 minutes (it
 lasted until a restart) and the portal is offered again at its trips' price (`portalPrice`: an empty trip lowers it),
 and it says what the last trip mined, not what is left: `the last trip, 3 minutes ago, found no more quartz near the
 portal (it mined 41 quartz); offered again in 27 minutes` (it read `(the last trip: 41 ores)`); a
@@ -374,7 +390,8 @@ and goes on with its other sources.
 
 **Priced by its portal's trips** (Track NQ2, `portalPrice`): each trip that reached the Nether adds its stay, the points
 it picked up (every Mending piece's uses gained, halved, and the bar's) and those that reached the piece to its
-overworld portal's history (`addTrip`, kept by the wiring for the bot's run, by the `portal` waypoint). The next offer
+overworld portal's history (`addTrip`, kept by the wiring for the bot's run, by the `portal` waypoint's place: Track
+RF22's `PortalMemory`). The next offer
 through that portal blends the default as one trip with them: points a minute picked up `(tripPoints + picked) /
 (tripPoints / pickedPpm + stay minutes)`, the share to the piece `(tripPoints x share + piece) / (tripPoints + picked)`,
 the points a trip `(tripPoints + picked) / (1 + trips)`; the cap and the rate follow. Two trips that brought nothing put

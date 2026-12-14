@@ -966,7 +966,9 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
         if (trip && !job) {
           // (Track RF20, F6: before the crossing the walk to the portal ends at once, and the reply says which)
           const how = trip.wrapUp('!mend stop');
-          reply(`mend: the trip to the Nether ends${how === 'before' ? ' before the crossing' : ': coming back'}${held}`);
+          // (Track RF22, F5: and the walk home for the elytra it parked, when the chests are out of reach)
+          const walk = how === 'before' ? trip.homeWalkNote() : undefined;
+          reply(`mend: the trip to the Nether ends${how === 'before' ? ' before the crossing' : ': coming back'}${walk ? `; ${walk}` : ''}${held}`);
         } else if (!job) reply(`mend: ${pass ? "stopping the chore's pass" : 'nothing running'}${held}`);
         else {
           job.aborted = '!mend stop';

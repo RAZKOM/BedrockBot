@@ -62,7 +62,8 @@ Diamond and netherite gear, tools, the shield, the trident and the elytra are ne
 
 - After a fight the bot does not walk to junk on the ground, and throws away junk it picked up with the loot (`pve:
   picked up junk with the drops (...): throwing it away`; a spare bow joined into the kept one is said so: `joined 1
-  bow into the bow kept`). It judges the loot the way the unload at home does: a bow is junk there when the home
+  bow into the bow kept`). A spare is joined only while the join pays: the kept bow worn, or little of the spare's uses
+  lost past a new bow's. It judges the loot the way the unload at home does: a bow is junk there when the home
   chests or its boxes already hold one, and the arrows with it. With `mobBow` on a spare plain bow with half its uses
   or more is kept and stored as the bow kit's join stock while the home chests hold fewer than 48 bows.
 - A plain bow or crossbow the bot carries is not its gear: `!inv` does not list it among the tools, and `!mend status`

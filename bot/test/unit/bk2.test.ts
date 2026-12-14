@@ -194,7 +194,7 @@ describe('F2: the kit and `!get bow` take a bow that is not worn', () => {
 });
 
 describe('F3: the field junk keeps the best bow that is not worn (RC20: kept the worn Power II, threw the 356-use plain one)', () => {
-  it('the bow kept is the plain one that is not worn; the skeleton\'s bow is joined into it and only that one is junk', () => {
+  it('the bow kept is the plain one that is not worn; only the skeleton\'s bow is junk', () => {
     const inv: (ItemStack | null)[] = Array.from({ length: 36 }, () => null);
     inv[3] = WORN_POWER();
     inv[19] = PLAIN_356();
@@ -205,7 +205,9 @@ describe('F3: the field junk keeps the best bow that is not worn (RC20: kept the
     const items: JunkItem[] = inv.flatMap((s, i) => (s ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
     const picks = junkOf(items, { keep, bowGear: true, stored: { bow: 49, arrow: 900 } });
     expect(picks.map((p) => p.slot)).toEqual([20]); // the worn Power II is enchanted: never junk, stored at home
-    expect(bowJoins(items, [20])).toEqual([{ keep: 19, spare: 20 }]);
+    // (Track RF22: no join: the 356 and the skeleton's 184 would lose 175 uses past a new bow; the 184 is under half a new
+    // bow's uses, so no join stock either: junk)
+    expect(bowJoins(items, [20])).toEqual([]);
   });
 });
 

@@ -621,8 +621,9 @@ bow of the nearest chest and never looked at the other one's. A worn plain bow (
 carried, or the one just taken when only worn ones were at home) is mended, not swapped: plain bows from home
 (`joinPick`, the most uses left first) are taken one at a time and joined into it in the crafting grid by RF11's join
 (commands-home.ts `joinBows`: junk.ts `bowJoins` and `Crafter.combine`, [inventory.md](inventory.md) "Bows of one kind
-combine") while it is worn, at most `JOIN_TAKES` 3 takes a pass; a take that gave none or a join the server refused
-ends it (the bow taken is then a spare, the junk rule's). Only when no plain bow from home was joined into it is a worn
+combine") while it is worn, at most `JOIN_TAKES` 3 takes a pass; a take that gave none, a join the server refused or
+(Track RF22) a join that does not pay (`bowJoinPays`: the kept bow no longer worn and the join losing more than 38 uses
+past 384) ends it (the bow taken is then a spare, the junk rule's: join stock). Only when no plain bow from home was joined into it is a worn
 plain bow swapped
 (for one that ranks above it and is not worn itself; the worn one is then the junk rule's). A worn enchanted bow is never
 joined (the join strips the enchantments): it is swapped for a bow that ranks above it and is not worn itself (any bow

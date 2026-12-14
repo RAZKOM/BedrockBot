@@ -12,6 +12,7 @@
 //     the shelter do not exist for flee, guard and the home return (they are overworld points)
 //   - the End: the planner takes no drop it cannot climb back (`maxDrop` 1): never off an edge
 //   - the fire / lava escape (FireProcess) above flee, eating with the survival kit afterwards
+//   - out of a block the body is inside (InWallProcess, Track RF22) above all, at the server's in-wall damage
 import type { Vec3 } from '../connection/types.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { waypointStoreOf } from './commands-nav.ts';
@@ -20,6 +21,7 @@ import { BurnWatch, FIRE_BLOCKS, FIRE_RESISTANCE_POTIONS } from '../skills/survi
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { FireProcess, PortalProcess, type PortalOutcome } from '../tasks/process/portal.ts';
+import { InWallProcess } from '../tasks/process/inwall.ts';
 import { NETHER_TRIP } from '../tasks/process/nether-trip.ts';
 import { SurfaceProcess } from '../tasks/process/surface.ts';
 import { bedsWork, dimensionName, dimWaypointName, hasDayCycle, NETHER, OVERWORLD, THE_END, voidBelow } from '../world/dimension.ts';
@@ -39,6 +41,11 @@ export function portalEndLine(r: PortalOutcome, target: number): string {
 const fires = new WeakMap<object, FireProcess>();
 export function fireProcessOf(task: object): FireProcess | undefined {
   return fires.get(task);
+}
+/** Track RF22 (F4): the in-wall escape by task (tests, status). */
+const inWalls = new WeakMap<object, InWallProcess>();
+export function inWallProcessOf(task: object): InWallProcess | undefined {
+  return inWalls.get(task);
 }
 /** Track NQ1: the burn watch by task (the quartz trip reads the burning). */
 const burns = new WeakMap<object, BurnWatch>();
@@ -143,6 +150,22 @@ export function registerPortalCommands(d: CommandDeps): void {
     }),
   );
   fires.set(task, fire);
+  // ---- out of a block the body is inside (Track RF22, F4): first of all, at the server's in-wall damage
+  const inWall = processes.add(
+    new InWallProcess({
+      loop,
+      grid: skills.nav.grid,
+      dig: (p) => skills.dig(p),
+      ...(pve ? { onHurt: (fn: (server: string | undefined) => void) => pve.mobs.onHit((_g, _damage, _cause, _note, server) => fn(server)) } : {}),
+      health: () => world.self.health,
+      cancel: () => {
+        mover.cancel();
+        skills.cancel();
+      },
+      log,
+    }),
+  );
+  inWalls.set(task, inWall);
   // ---- underwater escape: head under water too long -> swim up, walk to the nearest dry ground
   processes.add(
     new SurfaceProcess({
@@ -158,6 +181,7 @@ export function registerPortalCommands(d: CommandDeps): void {
   task.stop = () => {
     offChange();
     watch.dispose();
+    inWall.dispose();
     stop();
   };
 

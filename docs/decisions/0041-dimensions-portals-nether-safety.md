@@ -319,3 +319,17 @@ time the bot is home and idle. An owed item carried again settles the note; five
 
 Measured: unit rf19.test.ts (F1, fails on the base source). Details in [../dev/nether.md](../dev/nether.md) "The quartz
 trip".
+
+## Addendum (2026-12-14): a portal's trips kept by place (Track RF22)
+
+Realm check 22: the mend chore chose the same portal 1 s after a trip ended `no more quartz within 24 blocks of the
+portal`. That end is mined out (the addendum of Track RF18 above: refused for 30 minutes), but the last trip's end and each
+portal's history were kept by the `portal` waypoint's exact cell, and the arrival back records the portal block found
+near the body, one of the frame's (the waypoint moved from z 31 to z 32). Decided: a trip's end and its history are kept
+by place (`PortalMemory`: a waypoint within 8 on each axis is the same portal), and the end `no more quartz I could
+reach from where I stood` (ores left from away from the portal's area) is one of the 10 minutes after a trip that did
+not mend, with its own words. Rejected: pinning the waypoint to the first cell (a portal rebuilt nearby, or found by
+another frame block, would still miss).
+
+Measured: unit rf22.test.ts (F7, fails on the base source). Details in [../dev/nether.md](../dev/nether.md) "The quartz
+trip".

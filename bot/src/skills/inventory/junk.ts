@@ -28,11 +28,14 @@
 //              stores it as the bow kit's join stock, the most uses first, while the home chests hold fewer than
 //              BOW_STOCK_CAP bows (a slot each: the stock never grows past it). RC21's unload threw away spare plain
 //              bows with 301 and 102 uses while the kit joined home bows with about 100
+//   the join   Track RF22 (F6): a spare is joined into the kept plain bow only when the join pays (bowJoinPays): the
+//              kept bow is worn (under a tenth of its uses), or the join loses at most BOW_JOIN_WASTE of a new bow's
+//              uses past 384; RC22's unload joined a 222 into a kept 300 (138 uses lost)
 //
 // Pure: slots in, picks out. Nothing here drops anything.
 import { armourScore, armourSlotOf } from '../survival/armour.ts';
 import { DEFAULT_JUNK, neverDrop } from '../survival/keeper.ts';
-import { combinedDamage, durabilityLeft, maxDurability } from '../survival/tools.ts';
+import { COMBINE_BONUS, combinedDamage, durabilityLeft, maxDurability } from '../survival/tools.ts';
 
 /** Arrows kept when a bow or crossbow is kept (a stack: the owner's kit carries one with its bow). */
 export const ARROW_KEEP = 64;
@@ -289,7 +292,8 @@ export function goldKept(candidates: readonly JunkItem[], cover: readonly CoverP
 /**
  * Track RF11: the plain bows to join in the crafting grid before a throw (Crafter.combine): the plain bow the junk rule
  * keeps (carried, not one of `spares`, no enchantment; the most uses left) and the spare plain bows (`spares`: the slots
- * of the bow picks), the most uses left first, while the kept one is worn. A join loses every enchantment, so an
+ * of the bow picks), the most uses left first, while the kept one has lost uses and the join pays (Track RF22, F6:
+ * bowJoinPays; a spare it does not take is skipped, a smaller one may still be). A join loses every enchantment, so an
  * enchanted bow is never one (it is kept: an anvil may join it later). Each pair leaves the joined bow in `keep`; the
  * spares not listed are thrown as before. Track RF12 (Realm round 11, F4): with no plain bow kept (a bow in the home chests
  * makes every carried one a spare) the spares join with each other all the same, into the least worn of them: two worn
@@ -306,11 +310,45 @@ export function bowJoins(items: readonly JunkItem[], spares: readonly number[]):
   const out: { keep: number; spare: number }[] = [];
   for (const s of spareBows) {
     if (damage <= 0) break;
+    // Track RF22 (F6): only a join that pays (bowJoinPays); a spare it does not take stays a spare (join stock or junk)
+    if (!bowJoinPays(damage, s.damage ?? 0)) continue;
     out.push({ keep: kept.slot, spare: s.slot });
     damage = combinedDamage('bow', damage, s.damage ?? 0);
   }
   return out;
 }
+
+/**
+ * Track RF22 (F6): a join wastes this share of a new bow's uses at most when the kept bow is not worn: the uses past a
+ * new bow's (the kept one's left, the spare's left and the grid's bonus over 384) are lost.
+ */
+export const BOW_JOIN_WASTE = 0.1;
+
+/**
+ * Track RF22 (F6): the uses a join of a spare plain bow (`spareDamage`) into the kept one (`keptDamage`) loses: what the
+ * two have left and the grid's bonus (COMBINE_BONUS) past a new bow's uses.
+ */
+export function bowJoinWaste(keptDamage: number, spareDamage: number): number {
+  const max = maxDurability('bow') ?? 384;
+  const left = (d: number): number => Math.max(0, max - Math.max(0, d));
+  return Math.max(0, left(keptDamage) + left(spareDamage) + Math.floor(max * COMBINE_BONUS) - max);
+}
+
+/**
+ * Track RF22 (F6), the rule chosen: a spare plain bow is joined into the kept one when the kept one is worn (combat/bow.ts
+ * BOW_WORN_SHARE: under a tenth of its uses left, whatever the join loses), or when the join loses at most BOW_JOIN_WASTE
+ * of a new bow's uses (38 of 384); else the spare stays a spare: join stock under `mobBow` (bowStock, RF21's rule and cap),
+ * else junk. RC22: the unload joined good spares into a kept bow that had lost a single use (a 222 into a 300 lost 138
+ * uses), and the join stock was only reached with a kept bow never used.
+ */
+export function bowJoinPays(keptDamage: number, spareDamage: number): boolean {
+  const max = maxDurability('bow') ?? 384;
+  if (max - Math.max(0, keptDamage) < max * JOIN_WORN_SHARE) return true;
+  return bowJoinWaste(keptDamage, spareDamage) <= BOW_JOIN_WASTE * max;
+}
+
+/** combat/bow.ts BOW_WORN_SHARE, the same share (combat/bow.ts imports this module: a guard test keeps the two equal). */
+export const JOIN_WORN_SHARE = 0.1;
 
 /** A bow or crossbow the junk rule keeps is among `items` (or the home chests hold one). */
 function bowKept(items: readonly JunkItem[], opts: JunkOptions, gear: ReadonlySet<number>): boolean {
@@ -382,10 +420,11 @@ export function junkPickup(item: Omit<JunkItem, 'slot'>, items: readonly JunkIte
   const names = new Set((opts.junk ?? DEFAULT_JUNK).map(bare));
   if (opts.bowGear) names.delete('arrow');
   if (protect.has(n)) return false;
-  // Track RF11: a plain bow the kept plain bow, worn, takes in a join (bowJoins) is picked up, not left
+  // Track RF11: a plain bow the kept plain bow, worn, takes in a join (bowJoins) is picked up, not left (Track RF22, F6:
+  // a join that pays, bowJoinPays; one that does not is judged as any spare: join stock or junk)
   if (n === 'bow' && item.count === 1 && !neverSpare(item) && !opts.keepMobGear) {
     const gear = mobGearJunk(items, opts);
-    if (items.some((i) => bare(i.name) === 'bow' && i.count === 1 && !neverSpare(i) && i.slot >= 0 && i.slot < 36 && !gear.has(i.slot) && (i.damage ?? 0) > 0)) return false;
+    if (items.some((i) => bare(i.name) === 'bow' && i.count === 1 && !neverSpare(i) && i.slot >= 0 && i.slot < 36 && !gear.has(i.slot) && (i.damage ?? 0) > 0 && bowJoinPays(i.damage ?? 0, item.damage ?? 0))) return false;
   }
   if (CAPPED.includes(n) && !names.has(n)) {
     // capped: skipped once what is carried reaches the cap (a pile that fits under it, even in part, is picked up); the

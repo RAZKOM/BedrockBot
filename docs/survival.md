@@ -146,6 +146,13 @@ safe block (or water, or powder snow), climbs out of shallow lava, and as a last
 if it carries one or puts a block under itself. Out of the fire it waits for the flames to go out (about 8 s, about 8
 health) and eats. It carries no water bucket. `!portal status` counts the fire escapes.
 
+## Stuck inside a block
+
+When the bot is inside a block and suffocating (a teleport into a hillside, sand or gravel falling on it) it gets out
+at once, before anything else: a step into a free block beside it, or else it digs the block its head is in, then the
+one at its feet, with its best tool or by hand. It never digs next to lava. Bare-handed inside stone it cannot dig out
+fast enough.
+
 ## Mending
 
 A piece with Mending (armour, a tool, a weapon, a shield or an elytra) is repaired by experience only while it is worn

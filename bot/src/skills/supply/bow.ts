@@ -17,14 +17,15 @@
 //   BowKit      the pass (Supply.ensure's home route), one terse log line, and what the chests gave none of not asked of
 //               them again until their count changes (the memory keeps no wear: HomeElytraMiss's rule). A worn plain bow
 //               (the one carried, or the one just taken) is mended, not swapped: plain bows from home, the most uses
-//               first, are joined into it in the crafting grid while it is worn (RF11's join: junk.ts bowJoins and
+//               first, are joined into it in the crafting grid while the join pays (Track RF22: worn, or little lost
+//               past 384: junk.ts bowJoinPays; RF11's join: junk.ts bowJoins and
 //               Crafter.combine through `join`, docs/dev/inventory.md "Bows of one kind combine"); only with no plain
 //               bow to join is it swapped. A worn enchanted bow is never joined (the join strips the enchantments): it
 //               is swapped for a better bow from home and parked in a chest, or kept (an anvil may join it later)
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemStack } from '../../world/types.ts';
 import { arrowsCarried, BOW_WORN_SHARE, bowMax, bowScore, bowWorn, ENCH_POWER, hasInfinity } from '../combat/bow.ts';
-import { ARROW_KEEP } from '../inventory/junk.ts';
+import { ARROW_KEEP, bowJoinPays } from '../inventory/junk.ts';
 import type { ChestRecord } from '../../world/cache/chests.ts';
 import { durabilityLeft, enchantLevel, ENCH_MENDING } from '../survival/tools.ts';
 
@@ -292,6 +293,12 @@ export class BowKit {
       const spare = d.slots().findIndex((x, i) => i < 36 && i !== slot && !!x && bare(x.name) === BOW && !before[i] && plainBow(x)); // (bows do not stack: a new one lands in a slot that held none)
       if (spare < 0) {
         why = joined > 0 ? undefined : (r.reason ?? 'no plain bow at home');
+        break;
+      }
+      // Track RF22 (F6): a join that does not pay (the kept bow mended past worn, the join losing more than BOW_JOIN_WASTE)
+      // is not made: the bow taken stays a spare (the unload stores it back as join stock)
+      if (!bowJoinPays(kept.damage ?? 0, d.slots()[spare]?.damage ?? 0)) {
+        if (joined === 0) why = 'no plain bow at home whose join pays';
         break;
       }
       const ok = await d.join([spare]);

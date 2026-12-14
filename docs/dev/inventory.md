@@ -378,7 +378,15 @@ the same requests as a craft: the two bows placed into grid cells 28 and 29, the
 `consume` of both cells and `place` of the output into the first bow's slot.
 
 - **Which bows** (`bowJoins`, junk.ts, pure): the kept bow is the least worn plain bow in the inventory that is no
-  spare; the spares (the junk rule's bow picks) join it most uses left first, as long as the kept one is worn. Since
+  spare; the spares (the junk rule's bow picks) join it most uses left first, as long as the kept one has lost uses
+  and the join pays. Track RF22, the rule chosen (`bowJoinPays`): a spare is joined when the kept bow is worn (under
+  `BOW_WORN_SHARE`, a tenth, of its uses left: whatever the join loses), or when the join loses at most
+  `BOW_JOIN_WASTE` (a tenth of a new bow, 38 uses) past 384 (`bowJoinWaste`: both bows' uses left and the grid's
+  bonus over a new bow's); a spare it does not take is skipped (a smaller one may still be joined) and stays a spare:
+  join stock with `mobBow` on (RF21's rule and cap, below), else junk. On a Realm the unload joined good spares into a
+  kept bow that had lost a single use (a 222 into a 300 lost 138 uses), and the join stock was reached only beside a
+  kept bow never used. The bow kit's joins from home (docs/dev/pve.md "The bow") stop at the first join that does not
+  pay; the bow taken for it stays carried, and the unload stores it back as join stock. Since
   Track RF12, with no plain bow kept (a bow in the home chests makes every carried one a spare) the spares join with
   each other all the same, into the least worn of them; the joined bow is then thrown or kept by the junk rule as any
   (on the Realm two worn plain bows were thrown whole). A
@@ -390,8 +398,9 @@ the same requests as a craft: the two bows placed into grid cells 28 and 29, the
   joined into it, one take at a time (docs/dev/pve.md "The bow"). What was joined is not thrown; a join the
   server refuses is logged and the bow is thrown as before. The room chore's line says it (`joined 1 spare bow into
   the one I keep, dropped 0 bow (junk)`).
-- **The pickup**: a plain bow on the ground is picked up while the kept plain bow is worn (`junkPickup`); before, a
-  bow more worn than the kept one was left as junk.
+- **The pickup**: a plain bow on the ground is picked up while its join into the kept plain bow pays (`junkPickup`,
+  Track RF22; before RF22 while the kept one had lost any use); else it is judged as any spare (join stock or junk).
+  Before Track RF11, a bow more worn than the kept one was left as junk.
 
 Measured on BDS (e2e bow-combine.test.ts on bds-core): the server takes the join and the truth pack reads the
 predicted wear, 3 of 3 pairs (300 + 250 worn: 147; 100 + 380: 77; 383 + 383: 363).

@@ -487,3 +487,20 @@ kit joined home bows with about 100 into its worn one. Details are in [../dev/pv
     fill with worn bows); junking every spare as before (the kit then joins worse bows from home than the ones thrown).
 
 The unit cases are in `test/unit/rf21.test.ts`.
+
+## Addendum: Track RF22 (2026-12-14)
+
+Realm check 22: the unload joined good spares into a kept bow that had lost a single use (a 222 into a 300 lost 138
+uses), because a join was made whenever the kept plain bow had lost any use; RF21's join stock was reached only beside
+a kept bow never used. Details in [../dev/inventory.md](../dev/inventory.md) "Bows of one kind combine".
+
+47. **A join only when it pays.** A spare plain bow is joined into the kept one when the kept one is worn (under a
+    tenth of its uses left: `BOW_WORN_SHARE`), or when the join loses at most a tenth of a new bow's uses (38) past
+    the 384 a bow holds (`bowJoinPays`, `bowJoinWaste`: both bows' uses left and the grid's 5 % bonus, less 384).
+    A spare the kept bow does not take stays a spare: join stock under decision 46 with `mobBow` on, else junk; a
+    pickup is judged alike, and the kit's joins from home stop at the first that does not pay. Rejected: joining only
+    when the sum stays within 384 (two half-worn bows would never be joined, and the kit's own joins of three bows of
+    about 100 each into a worn one lose nothing anyway); keeping the old rule with a larger stock (it throws away the
+    uses the stock was meant to keep).
+
+The unit cases are in `test/unit/rf22.test.ts`.

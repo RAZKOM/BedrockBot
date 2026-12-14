@@ -124,3 +124,29 @@ its feet are inside an ore block, a witch 8 off; a run ends at a death, her deat
 |---|---|---|---|---|---|---|---|
 | before | 10 of 10 | 24 in all 10 (her potions 17, the poison's magic 7) | 0 | 1 a run, ended at once (`unreachable`) | in none | 0 | the body stayed inside the ore; no walk, no fight; the mine stopped at 0 of 24 on `health low` after 11.6 to 11.9 s in 8 runs; dead after 12.7 to 13.2 s |
 | after | 0 of 10 | 0 in all 10 | 20 | 1 a run | in all 10, 2.9 to 3.9 s after she came (3 strikes) | 3 or 4 | the goto dug the body out of the ore at once (1 block a run), the fight went to her and the reflex killed her before her first throw |
+
+## Addendum: out of a block while idle (Track RF22, 2026-12-14)
+
+Realm check 22: a `/tp` put the bot inside a dirt hillside; it took 0.7 every 0.5 s for 15 s and died idle with a
+pickaxe in its hand. Point 3 frees a body only for a goto: nothing walked, so nothing dug. Decided: a process above every
+other (`InWallProcess`, priority 102) starts at the server's in-wall damage with the body inside a full block and gets
+out at once: a step into a free cell beside the body, else the block at the eyes dug with the best tool carried or the
+hand, then the feet's; never a block with lava beside it or an unbreakable one; a built block is dug (the body's life
+first); one log line. It needs no setting. Rejected: starting at a body inside a block with no damage (a stale or
+unloaded cell in the model would dig the owner's blocks with nothing at stake); leaving it to the next goto (an idle bot
+has none).
+
+Measured on bds-pve (`survival-inwall.test.ts`, no armour, full health, a hill 7 x 7 x 3 round the cell the bot is sent
+into by `/tp`; the eyes out of every block, seconds after the `/tp`; one run a cell before, two after):
+
+| scene | material | kit | before | after |
+|---|---|---|---|---|
+| enclosed | dirt | pickaxe / bare | died (22 damage in 5.3 s) both | 1.17 to 1.28 s, 4 damage (dug by hand) |
+| enclosed | sand | pickaxe / bare | died both | 1.17 to 1.29 s, 6 damage (the sand over falls in: 4 digs) |
+| enclosed | stone | diamond pickaxe | died | 0.72 and 0.8 s, 2 damage |
+| enclosed | stone | bare | died | died both (a hand digs stone in 7.5 s) |
+| face beside | dirt, stone | pickaxe / bare | 0.49 s, 2 damage | 0.43 to 0.55 s, 2 damage (stepped out) |
+| face beside | sand | pickaxe / bare | died both (the sand fell into the open cells) | 1.17 to 1.29 s, 6 damage |
+
+From the first in-wall hurt the dig of dirt by hand takes 0.75 s, so a body is out within about 1 s of the first hurt
+for every material and kit but bare hands in stone. Unit cases: `test/unit/rf22.test.ts` (F4).

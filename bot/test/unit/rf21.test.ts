@@ -397,7 +397,11 @@ describe('F7: spare plain bows as join stock, under a cap', () => {
   });
 
   it('a spare the kept bow takes in a join is joined, not stored; `mobBow` off: as before', () => {
-    const worn = [b(0, 156), b(5, 301), b(6, 102)];
+    // (Track RF22, F6: a join only when it pays: beside a kept 156 the 301's join would lose 92 uses, so it is stock; the
+    // 102 is joined whole. A worn kept bow takes both.)
+    const used = [b(0, 156), b(5, 301), b(6, 102)];
+    expect(junkOf(used, { bowGear: true, keep, stored: { bow: 41 } }).map((p) => p.slot)).toEqual([6]);
+    const worn = [b(0, 20), b(5, 301), b(6, 102)];
     expect(junkOf(worn, { bowGear: true, keep, stored: { bow: 41 } }).map((p) => p.slot)).toEqual([5, 6]);
     expect(junkOf(items, { keep, stored: { bow: 41 } }).map((p) => p.slot)).toEqual([5, 6]);
   });
