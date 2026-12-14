@@ -369,9 +369,13 @@ process in control is paused (its walk and skill cancelled) and each step of the
    a portal and the like are never dug (`digOk`); a built block is (the body's life first); a cell is tried twice at
    most (falling sand refills it).
 
-One line an episode: `in a wall: out of dirt at x y z in 0.9 s (dug the dirt at x y z with the hand, dug the dirt at x y
-z with the hand; health 18.0)`, `... (stepped out to x y z; ...)`, or `in a wall: still inside stone at x y z after ...`
-(then 1 s before the next try). It needs no setting: nothing else is worth suffocating for.
+One line an episode: `in a wall: out of dirt at x y z in 0.9 s (dug the dirt at x y z with the hand; health 18.0)`,
+`... (stepped out to x y z; ...)`, or `in a wall: still inside stone at x y z after ...` (then 1 s before the next try).
+Track RF23: the line goes as soon as the eyes are out of every block, naming the block they were in last (on the Realm,
+RC23, the line came about 2 s after the hurt stopped, once the feet were dug too, and said `out of dirt` when sand had
+fallen into the eyes' cell and was dug last); the time is to that moment. With a falling block (sand, gravel) in or just
+over the eyes' cell the line waits 12 ticks (`INWALL_SETTLE_TICKS`) with the eyes free, so a block that falls in is dug
+and named first. What the escape does after the line (the feet's dig) goes to the debug log as `in a wall: then ...`. It needs no setting: nothing else is worth suffocating for.
 
 Not covered: bare hands in stone (7.5 s to dig at about 2 health a second: a death without a step out); a pose lower
 than standing (swimming, gliding) is read as standing; a block the server pushes the body out of is left to the server.
@@ -846,13 +850,14 @@ death in 12 nights; the HP lost per kill 0.18 before, 0.16 after.
 
 `autoMend`, default on; tasks/process/mend.ts `MendChore`. The shape of the milk, rockets and elytra chores: an auto
 process at chore priority that asks once a second and runs only by day, with no user process, no `!mend` running, no
-fight, the survival kit idle, no respawn or save hold, the bot in the home's area and no hostile within 16 that can
-reach it or hurt it from where it is (below). The home's area (Track M15, `outOfHomeArea`): within 16 blocks of home
-(`MEND_CHORE_HOME`, level) or within 6 of one of the home's containers (`MEND_CHORE_CONTAINER`; the ones the home
-chore reads, within `homeChestRadius` of home), where the home chores leave the bot standing. Out of it the chore says
-why once a state: `mend chore: not here: 22 blocks from home, out of its area (over 16 from home and 6 from its
-containers)` in the log and `(not here: 22 blocks from home, out of its area)` in `!mend status`. On the Realm the bot
-idled by the barrels where the chest scan ends, 21.5 from home: the chore never started there, and said nothing. It starts for a Mending piece at or
+fight, the survival kit idle, no respawn or save hold, the bot in the home area and no hostile within 16 that can
+reach it or hurt it from where it is (below). The home area is every home chore's (docs/dev/home.md "The home area",
+Track RF23): the home point's reach (`homeChestRadius` + 8 across, 16 up or down) and 8 across of each known home
+container and of the anvil by home, where the home chores leave the bot standing (Track M15 had its own: 16 of home or
+6 of a container). Out of it with a piece to mend the chore says why once a state: `mend chore: not here: 22 blocks
+from home, out of the home area` in the log and `(not here: 22 blocks from home, out of the home area)` in `!mend
+status`. On the Realm the bot idled by the barrels where the chest scan ends, 21.5 from home: the chore never started
+there, and said nothing. It starts for a Mending piece at or
 under 75 % of its uses (`MEND_CHORE_SHARE`; a piece nearly full would send the bot to the chests for a point or two)
 and runs a `!mend` job with the cheap sources only:
 
@@ -907,7 +912,8 @@ that is more than a probe still running (`cutsPass`); the start waits for any th
 is (`choreStart`, once a state in the log) and waits silently for a probe. The milk job's milker asks the rule at each
 cow and every 5 ticks of a far walk, ending for a threat that is more than a probe. Each chore's status shows the reason
 (`!elytra status`, `!rockets status`, `!milk status`, `!repair status`); the blocks chore has none of its own, so
-`!goals` and the panel's goal row show any chore's `not now: ...`. On bds-home (BDS 1.26.60) three drowned penned
+`!goals` and the panel's goal row show any chore's `not now: ...` (and since Track RF23 its `not here: ...` out of
+the home area, docs/dev/home.md "The home area"). On bds-home (BDS 1.26.60) three drowned penned
 under the floor about 4 blocks below the bot held the elytra swap off for good under the old rule; with the rule the
 swap waited for a husk 9 blocks off with a way and started 0.3 to 1.1 s after it went (5 runs).
 
@@ -969,7 +975,12 @@ from where the bot stands, water out of the home's reach) only with `mendTrips` 
 the trip take coal and charcoal out of the chests at home; logs and planks only when the need is critical (a piece set
 aside, a trip waiting). The chore logs its choice and what it passed over as it starts: `mend chore: fishing at the
 water 6 blocks off (14 points a minute; about 9 min for 116 of 116 points); passed over: smelting 32 raw_iron from the
-chests at home (3.6 points a minute)`.
+chests at home (3.6 points a minute)`. A portal it would have taken but for its refusal is named in a few words in the
+reason it gives for waiting (`!mend status`, `!goals`; Track RF23, the source's `refusedShort`, nether-trip.ts
+`sourceRefusalShort`): `the night's fights at home (night in 3 min) pay the most now (1.9 points a minute); the portal:
+mined out, offered again in 24 min` (or `no quartz in reach last trip, ...`, `a trip ended 4 min ago, ...`, `no golden
+armour piece`, `no pickaxe`, `health or food under 14`). On the Realm (RC23) a mined-out portal was passed over with no
+word, so the chore's wait read as if nothing else were on offer.
 
 **The chore with the planner.** The pass (`MendChore`, 10 minutes) runs the chosen step, then chooses again, until the
 need is met, its bound, or a step that paid nothing (that source is not chosen again in the pass). The hour's bound of

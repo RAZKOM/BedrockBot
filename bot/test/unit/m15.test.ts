@@ -16,7 +16,7 @@ import * as eat from '../../src/skills/survival/eat.ts';
 import * as thrown from '../../src/skills/inventory/thrown.ts';
 import { MobSeries, parseMobsArgs, type MobRecord, type MobSeriesPorts } from '../../src/skills/test/mobs.ts';
 import type { MendPiece } from '../../src/skills/survival/mend.ts';
-import * as mend from '../../src/tasks/process/mend.ts';
+import { homeArea } from '../../src/skills/home/reach.ts'; // Track RF23
 import { MendChore, type MendChoreDeps, type MendJob } from '../../src/tasks/process/mend.ts';
 import { PveController } from '../../src/tasks/pve.ts';
 import { Inventory } from '../../src/world/inventory.ts';
@@ -291,7 +291,8 @@ describe('Track M15 F5: the mend chore reaches the home area where the bot idles
       settings: { get: () => true },
       isDay: () => true,
       home: () => ({ x: 343, y: 57, z: -53 }),
-      homeContainers: () => containers,
+      // (Track RF23: the home area, as the home logistics give it with these containers known)
+      homeArea: () => homeArea({ x: 343, y: 57, z: -53 }, at, 16, containers),
       position: () => at,
       threat: () => undefined,
       pieces: () => [piece('netherite_chestplate', 210, 592)],
@@ -311,7 +312,6 @@ describe('Track M15 F5: the mend chore reaches the home area where the bot idles
   ];
 
   it('by a home container 21.5 from home: the chore starts (base: never, over MEND_CHORE_HOME 16)', () => {
-    expect(typeof mend.outOfHomeArea).toBe('function');
     const r = chore({ x: 321.5, y: 64, z: -55.6 }, barrels);
     expect(r.tick()).toBe(true);
   });
@@ -320,13 +320,14 @@ describe('Track M15 F5: the mend chore reaches the home area where the bot idles
     const r = chore({ x: 300.5, y: 64, z: -55.6 }, barrels);
     expect(r.tick()).toBe(false);
     expect(r.tick()).toBe(false);
-    expect(r.lines.filter((l) => l.startsWith('mend chore: not here'))).toEqual(['mend chore: not here: 43 blocks from home, out of its area (over 16 from home and 6 from its containers)']);
-    expect(r.c.line()).toContain('(not here: 43 blocks from home, out of its area)');
+    // (Track RF23: the home area every home chore starts by, in its words)
+    expect(r.lines.filter((l) => l.startsWith('mend chore: not here'))).toEqual(['mend chore: not here: 43 blocks from home, out of the home area']);
+    expect(r.c.line()).toContain('(not here: 43 blocks from home, out of the home area)');
   });
 
-  it('the chore is wired to the home chore\'s containers', () => {
-    expect(src('chat/commands-mend.ts')).toMatch(/homeContainers: homeContainers/);
-    expect(src('chat/commands-mend.ts')).toMatch(/homeControlOf\(task\)\?\.logistics\.records\(\)/);
+  it('the chore is wired to the home area (Track RF23: the home logistics\' area, round its containers too)', () => {
+    expect(src('chat/commands-mend.ts')).toMatch(/homeArea: area,/);
+    expect(src('chat/commands-mend.ts')).toMatch(/const area = homeAreaOf\(task\);/);
   });
 });
 

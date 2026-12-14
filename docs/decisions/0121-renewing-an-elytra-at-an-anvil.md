@@ -347,3 +347,32 @@ at 58/432 and a 432/432 spare loose, `autoElytra` on; base 777e5d20 with the sam
 swap in 30 s, base and after (after: `autoElytra on (not now: a husk 9 blocks off with a way to me (9 path blocks))`);
 the husk moved off, base nothing in 65 s; after, the swap started 0.3 to 1.1 s later and was done 0.5 to 1.6 s later
 (5 runs). Unit: `bot/test/unit/ct1.test.ts` (6 cases, all fail on the base source). Not done: no Realm run.
+
+## Addendum 9 (2026-12-14): one home area for every home chore (Track RF23)
+
+On a Realm (check 23) the unload ended by a home chest 16.6 blocks from the home point and the bot stood idle there for
+4 minutes with a worn spare due: the repair chore started only within 16 of the home point (`REPAIR_HOME`) and said
+nothing. The home's chests and the anvil by home lie up to about 23 out. Each home chore had its own distance: 16 of the
+home point for the repair, elytra swap, rockets and milk chores, 16 of home or 6 of a container for the mend chore
+(Track M15), 8 of home for the home chore's jobs, and the chests' reach (`homeChestRadius` + 8) for its bow job (Track
+BK2).
+
+40. **One home area for every home chore**: the home point's reach (`homeChestRadius` + 8 across, 16 up or down: the
+    bow job's rule) and 8 across, 16 up or down of each known home container and of the anvil by home
+    (skills/home/reach.ts `homeArea`, `HomeLogistics.area`; tasks/home-area.ts `choreArea`). Anywhere the home
+    logistics can work from counts as home; each chore walks the rest. The food stock, a build's upkeep and the PvE walk
+    home are no idle chores and keep their own distances.
+41. **A chore due out of the area says why**: `not here: 43 blocks from home, out of the home area` in its status, its
+    goal row and once a state in its log (tasks/home-area.ts `choreHere`); a chore with nothing due says nothing.
+42. **A refused `!repair` starts no process**: the refusals that need no walk (nothing to renew, the renewals spent, a
+    Mending elytra a source keeps up) are said before any process starts (`RepairController.refusal`), so a refusal
+    never cuts the home chore's work or leaves `job repair failed` as an away note.
+
+Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts` `far`: the `spare` case's chest 3 east of
+home with a plain spare at 58/432 and 8 membranes, the anvil 3 west, level 30, `repairSpares` on; base 1b1148bf with the
+same test file, one run; after, three runs): 40 off home, base nothing said, after `!repair status` said `(not here: 40
+blocks from home, out of the home area)` and the log once; then 19 off, base no pass in 61 s, after the pass started 0.0
+to 1.1 s after the bot stood there and the spare was renewed and back in the chest 8.3 to 9.7 s later (432/432 with
+penalty 1, level 26). Unit: `bot/test/unit/rf23.test.ts` (13 cases, all fail on the base source). Not done: no Realm run.
+
+Details in [../dev/home.md](../dev/home.md) "The home area".

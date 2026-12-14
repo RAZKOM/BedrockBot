@@ -634,11 +634,12 @@ plain bow from home into the worn one (24 -> 384/384 uses)`, `bow kit: took a bo
 from home into it (...)`, `bow kit: took a bow (Infinity, 384/384 uses); the worn one (Infinity, 14/384 uses) into
 chest x y z`, `bow kit: no bow taken (...)`. The memory keeps no wear, so a part the chests gave none of is not
 asked of them again until their count of it changes (`BowKit.need`, as `HomeElytraMiss`), and a pass that took nothing
-waits `BOW_BACKOFF_MS` 10 min. The `bow` job runs where the home chests are in reach (`HomeChoreDeps.chestsInReach`,
-the logistics' `inReach`: home's chest radius plus 8 across, 16 up or down), not only within the chore's 8 of home
+waits `BOW_BACKOFF_MS` 10 min. The `bow` job runs where the home chests are in reach (the logistics' `inReach`:
+home's chest radius plus 8 across, 16 up or down; since Track RF23 the home area every job of the chore starts in,
+docs/dev/home.md "The home area"), not only within the chore's 8 of home
 (Track BK2; RC20: the bot rested 10 to 13 off home and a scan or an unload ended 20 to 22 off, and each pass took a
 `!home go`); its take walks to the chests. A bow job cut there goes on when the body is free again while the chests are
-in reach; the other jobs keep the 8. `!get bow` takes a bow that is not worn from the home chests first, then from the
+in reach; the other jobs kept the 8 until Track RF23. `!get bow` takes a bow that is not worn from the home chests first, then from the
 carried boxes and the chests by the ranking (`stockBows`; a box gives any bow); `!get bow` and `!get arrow` take from
 the carried boxes and the home chests before the
 obtain job ([../get.md](../get.md) "A bow and arrows from the stock"); a recipe is still not tried for want of string,
@@ -1803,7 +1804,7 @@ Who uses which source:
 |---|---|---|
 | the readiness of a long trip (over 16 blocks: `!goto`, `!come`, `!follow`, `!kill`, `!explore`, `!bring`) | 1 and 2 only: no walk to a cow and no craft before a trip | the `milk` phase after the armour and the eating (`preparing: milk`); log `trip: milk: ...` |
 | `!milk [n]` (a user process, priority 40) | all four, to `n` (default the larger of `milkKeep` and the buckets carried) | at any time; the reply says what it got and what was short |
-| the milk chore (`autoMilk`, **off** by default; chore priority 30) | all four | by day, idle, within 16 blocks of home, no hostile within 16 that can reach the bot or shoot it (Track CT1; `not now: ...` in `!milk status`), under `milkKeep` and a step to take; again 30 s after a job that gained milk, 10 min after one that did not or when no mob is near home; walks home after |
+| the milk chore (`autoMilk`, **off** by default; chore priority 30) | all four | by day, idle, in the home area (docs/dev/home.md "The home area", Track RF23), no hostile within 16 that can reach the bot or shoot it (Track CT1; `not now: ...` in `!milk status`), under `milkKeep` and a step to take; again 30 s after a job that gained milk, 10 min after one that did not or when no mob is near home; walks home after |
 
 "No mob near home" is a verdict only for an area the bot has seen ([../world-model.md](../world-model.md) "Seen
 areas"): `milkRange` round home all within 64 blocks of the bot, its columns loaded, for 2 s without a break. Before

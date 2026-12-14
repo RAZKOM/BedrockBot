@@ -23,7 +23,7 @@ import type { TripStock } from '../tasks/process/readiness.ts';
 import { MilkController, milkReply } from '../tasks/process/milk.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { foodControllerOf, foodExtrasOf, isChoreTime } from './commands-food.ts';
-import { homeControlOf } from './commands-home.ts';
+import { homeAreaOf, homeControlOf } from './commands-home.ts';
 
 export interface MilkCommandExtra {
   /** World clock (tasks/night.ts WorldClock): the chore runs by day. Unknown time counts as day. */
@@ -151,6 +151,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
     },
     position: () => mobility.loop.state.pos,
     home: () => task.home?.get(),
+    homeArea: homeAreaOf(task), // Track RF23: the home area, every home chore's rule
     view: { position: () => (mobility.loop.state.ready ? mobility.loop.state.pos : undefined), isLoaded: (cx, cz) => world.isLoaded(cx, cz) },
     say: (line) => d.chat.say(line, { level: 'normal', topic: 'milk' }),
     inventory: world.inventory,

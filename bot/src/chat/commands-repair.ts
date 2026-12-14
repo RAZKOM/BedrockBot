@@ -33,7 +33,7 @@ import { nearBlockBound, nearWalk } from '../skills/nav/nearway.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { elytraControlOf } from './commands-elytra.ts';
 import { isChoreTime } from './commands-food.ts';
-import { homeControlOf } from './commands-home.ts';
+import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
 
 export interface RepairCommandExtra {
@@ -122,6 +122,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
     level: () => world.self.level,
     position: () => mobility.loop.state.pos,
     home: () => task.home?.get(),
+    homeArea: homeAreaOf(task), // Track RF23: the home area, every home chore's rule
     anvils: (origin: Vec3, radius: number) => world.find((b) => isAnvil(b.name), { origin, radius, max: 8 }).map((p) => ({ x: p.x, y: p.y, z: p.z })),
     available: (names) => {
       const s = supplyOf(task);
@@ -250,6 +251,14 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
       }
       if (processes.userProcesses().some((p) => p.name === 'repair') || controller.traveling) {
         reply('repair: busy already (!stop ends it)');
+        return;
+      }
+      // Track RF23 (RC23 F2): a plain refusal (no such piece, none left, a Mending piece mended rather than renewed:
+      // mendFirstWhy) is said before any process starts; before, a `repair` process started, cut the home chest scan and
+      // left `job repair failed` as an away note
+      const no = controller.refusal(ask);
+      if (no) {
+        for (const line of repairLines(no)) reply(line);
         return;
       }
       // Track K10: from wherever the bot is: the trip home first when the means or the anvil are there (said with its price)

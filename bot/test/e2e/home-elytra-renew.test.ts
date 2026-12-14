@@ -17,6 +17,9 @@
 //   swap    (Track CT1) `penned`'s ground with the elytra swap chore (`autoElytra`): the elytra at hand at 58/432 in the
 //           kit's slot and a 432/432 spare loose: no swap while the husk is there (`not now: ...`); the husk moved far
 //           off, the spare goes where the kit takes it (base: the drowned within 16 hold it off for good)
+//   far     (Track RF23) the `spare` case with the bot 40 blocks from home (out of the home area: `!repair status` says
+//           `not here: ...`), then 19 off (past the old 16 of the home point, in the home area): the pass starts there
+//           (base: nothing, as RC23's bot idle 16.6 off home by the chest the unload ended at)
 // EL1_CASES=<a,b>: run only those cases; EL1_BASE=1 runs them on the base source and only notes what happened (no
 // assertions); EL1_OUT=<file> appends each note to that file. Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER
 // (home-truth.ts), HOME_VERBOSE=1.
@@ -303,6 +306,43 @@ describe.skipIf(!E2E)('@bds home: a worn spare elytra renewed (decision 0121 add
       expect(after.chest).toBe('432/432 rc 1');
       expect(after.level).toBe(26);
       expect(after.membranes.counts?.['minecraft:phantom_membrane']).toBe(4);
+    });
+  }, 300_000);
+
+  it.runIf(want('far'))('far: the spare pass starts 19 off home (the home area); 40 off it says why it does not', async () => {
+    const b = bot!;
+    setting(b, 'repairSpares', 'off');
+    await stockS(b, [[374, []]], 8);
+    await levels(b, 30);
+    // 40 off: out of the home area, the spare due
+    await teleport(b, centre({ x: L.home.x, y: F, z: L.home.z - 40 }));
+    const from0 = b.logs.length;
+    note(`far: ${setting(b, 'repairSpares', 'on')} 40 off home`);
+    await sleep(5000);
+    const status40 = await ask(b, '!repair status', 'repair:', 20_000).catch(() => 'no reply');
+    const lines40 = b.logs.slice(from0).filter((l) => l.includes(' repair chore: ')).map((l) => l.replace(/^\S+ info /, ''));
+    note(`far: 40 off for 5 s: ${status40}; the chore's lines ${lines40.join(' | ') || 'none'}`);
+    // 19 off: in the home point's reach (16 + 8), out of the old 16
+    const from = b.logs.length;
+    const t0 = Date.now(); // (from the /tp: the teleport's own settle, 1 s and more, counts)
+    await teleport(b, centre({ x: L.home.x, y: F, z: L.home.z - 19 }));
+    const started = await until(() => b.logs.slice(from).find((l) => l.includes(' repair chore: a worn spare')), BASE ? 60_000 : 30_000, 'the pass started', 250).catch(() => undefined);
+    const startS = (Date.now() - t0) / 1000;
+    const done = started ? await sparePass(b, from, 150_000) : undefined;
+    const s = (Date.now() - t0) / 1000;
+    const status19 = started ? '' : await ask(b, '!repair status', 'repair:', 20_000).catch(() => 'no reply');
+    await sleep(1500);
+    await teleport(b, centre(L.home));
+    const after = { chest: await chestElytras(b), level: self(b).level };
+    const lines = b.logs.slice(from).filter((l) => l.includes(' repair chore: ')).map((l) => l.replace(/^\S+ info /, ''));
+    note(`far: 19 off: the pass ${started ? `started in ${startS.toFixed(1)} s` : `did not start in ${startS.toFixed(0)} s (${status19})`}, ${done ? `done in ${s.toFixed(1)} s` : 'not done'}; S ${after.chest}; level ${after.level}; the chore's lines ${lines.join(' | ') || 'none'}`);
+    setting(b, 'repairSpares', 'off');
+    check(() => {
+      expect(status40).toContain('(not here: 40 blocks from home, out of the home area)');
+      expect(lines40).toEqual(['repair chore: not here: 40 blocks from home, out of the home area']);
+      expect(started).toBeDefined();
+      expect(done).toMatch(/renewed a spare elytra: 58 -> 432\/432 with 4 phantom membranes for 4 levels \(5 renewals left\); back in the chests at home/);
+      expect(after.chest).toBe('432/432 rc 1');
     });
   }, 300_000);
 

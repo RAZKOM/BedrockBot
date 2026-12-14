@@ -193,7 +193,7 @@ or held, so the bot takes care of it:
   supply the experience. It never takes the output of a furnace it did not fill (someone else's smelt); with nothing
   else to use it says what it needs.
   Any command that moves the bot ends it.
-- **By itself at home** (`autoMend`, on): by day, idle within 16 blocks of home with no hostile near, and a Mending
+- **By itself at home** (`autoMend`, on): by day, idle at home (by the home point or its chests and anvil) with no hostile near, and a Mending
   piece at or under 75 % of its uses, it mends without being asked. Nobody has to type `!mend`: it takes what waits in
   a furnace it filled itself first, then picks the source that mends fastest from what it knows near home, its walk
   there counted: smelting raw metal from the home chests on a furnace already there (at most 32 items an hour, never

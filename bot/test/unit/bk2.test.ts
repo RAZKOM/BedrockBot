@@ -233,10 +233,10 @@ describe('F4: the kit runs where the chests at home are in reach (RC20: 2 or 3 `
     };
     let t = 0;
     const state = { atHome: o.atHome, reach: o.reach };
+    // (Track RF23: BK2's reach of the chests is the home area every job of the chore starts in: `atHome`)
     const c = new HomeChore({
       runner,
-      atHome: () => state.atHome,
-      ...(o.reach !== undefined ? { chestsInReach: () => state.reach === true } : {}),
+      atHome: () => state.atHome || state.reach === true,
       homeSeen: () => ({ seen: true }),
       idle: () => true,
       autoUnload: () => true,
@@ -251,12 +251,17 @@ describe('F4: the kit runs where the chests at home are in reach (RC20: 2 or 3 `
     return { c, pm, calls, state, release: () => release?.(), advance: (ms: number) => (t += ms) };
   }
 
-  it('20 off home with the chests in reach: the bow job (its take walks to the chests); no unload, scan or tidy there', () => {
-    const h = chore({ atHome: false, reach: true, stacks: 20 });
+  it('20 off home with the chests in reach: the bow job (its take walks to the chests); Track RF23: the unload due there first, as at home', () => {
+    const h = chore({ atHome: false, reach: true });
     h.advance(2000);
     h.pm.tick();
     expect(h.calls).toEqual(['bow']);
     expect(h.c.status().line).toBe("home chore: taking the bow's kit from the chests");
+    // (Track RF23: one home area for every job: before, no unload there)
+    const due = chore({ atHome: false, reach: true, stacks: 20 });
+    due.advance(2000);
+    due.pm.tick();
+    expect(due.calls).toEqual(['unload']);
     // out of reach (or not wired): nothing
     const far = chore({ atHome: false, reach: false });
     far.advance(2000);

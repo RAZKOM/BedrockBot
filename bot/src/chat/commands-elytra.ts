@@ -20,7 +20,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { ELYTRA_THREAT, ElytraController, elytraReply } from '../tasks/process/elytra.ts';
 import type { TripStock } from '../tasks/process/readiness.ts';
 import { isChoreTime } from './commands-food.ts';
-import { homeControlOf } from './commands-home.ts';
+import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
 
 export interface ElytraCommandExtra {
@@ -121,6 +121,7 @@ export function registerElytraCommands(d: CommandDeps, extra: ElytraCommandExtra
     },
     position: () => mobility.loop.state.pos,
     home: () => task.home?.get(),
+    homeArea: homeAreaOf(task), // Track RF23: the home area, every home chore's rule
     isDay: () => isChoreTime(extra.clock?.time),
     threat,
     cancel: () => {

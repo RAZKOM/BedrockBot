@@ -7,8 +7,8 @@
 //   (the Milker: the normal walk and its safety rules).
 // - MilkProcess (user, `!milk [n]`): fills every empty bucket carried and stocks up to `milkKeep` (or n); guard, night and
 //   flee pre-empt it like any command and it plans again afterwards.
-// - MilkChore (auto, PRIORITY.chore, `autoMilk`, default off): by day, no user process, the bot within MILK_HOME of home
-//   and no hostile within MILK_THREAT that can reach the bot or shoot it (Track CT1: tasks/mend-threat.ts choreThreat),
+// - MilkChore (auto, PRIORITY.chore, `autoMilk`, default off): by day, no user process, the bot in the home area (Track
+//   RF23: tasks/home-area.ts; out of it with milk short, `not here: ...`) and no hostile within MILK_THREAT that can reach the bot or shoot it (Track CT1: tasks/mend-threat.ts choreThreat),
 //   with fewer than `milkKeep` milk buckets: the same pass around home. An attempt that gained nothing (no cow near, no
 //   bucket and no iron) waits 10 minutes; one that gained milk 30 s. "No cow near home" counts only once the bot has
 //   seen home's area (world/seen.ts): before that it looks again each second. After it the home return walks home.
@@ -25,9 +25,11 @@ import { AreaWatch, type ViewSource } from '../../world/seen.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
+import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
+import type { HomeAreaLook } from '../../skills/home/reach.ts';
 
 import { plural } from '../../chat/style.ts';
-/** The chore runs only with the bot this near home (blocks, horizontal). */
+/** `!milk far` walks home again after a far walk that ended farther than this from home (blocks, horizontal). */
 export const MILK_HOME = 16;
 /** The chore checks once a second. */
 const CHECK_MS = 1000;
@@ -62,6 +64,8 @@ export interface MilkDeps {
   /** Feet. */
   position(): Vec3;
   home(): Vec3 | undefined;
+  /** Track RF23: where the body stands against the home area (HomeLogistics.area); without it the home point's reach. */
+  homeArea?(): HomeAreaLook | undefined;
   /** What the bot sees (world/seen.ts): the chore's "no cow near home" waits until home's area is seen. */
   view: ViewSource;
   /** A line for the owner at the normal level (the chore's back-off on a real absence). */
@@ -391,12 +395,14 @@ export class MilkChore extends BaseProcess {
       this.lastWhy = 'no home set';
       return false;
     }
-    const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > MILK_HOME) return false;
-    if (bucketCounts(d.inventory.slots).milk >= keep) {
-      if (this.lastWhy.startsWith(NOT_NOW)) this.lastWhy = '';
-      return false;
-    }
+    const short = bucketCounts(d.inventory.slots).milk < keep;
+    if (!short && (this.lastWhy.startsWith(NOT_NOW) || this.lastWhy.startsWith(NOT_HERE))) this.lastWhy = '';
+    // Track RF23: the home area (tasks/home-area.ts; before, 16 across of the home point, silent); out of it with milk
+    // short, `not here: ...`
+    const here = choreHere(choreArea(d.homeArea?.(), home, d.position(), d.settings), this.lastWhy, short);
+    this.lastWhy = here.why;
+    if (here.said) d.log?.info(`milk chore: ${here.said}`);
+    if (!here.here || !short) return false;
     // Track CT1: only a hostile that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat), asked once milk is
     // short; `not now: ...` in the status (and once in the log); one whose way is not known yet waits for its probe
     const hold = choreStart(d.threat(), this.lastWhy);

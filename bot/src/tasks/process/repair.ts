@@ -11,7 +11,8 @@
 //   carried, the walk to the anvil, a worn elytra taken off, the operation (skills/items/anvil-use.ts), the result put on
 //   again where it was (on the back, or carried in the slot of the base).
 // - RepairProcess (user, `!repair`).
-// - RepairChore (auto, PRIORITY.chore, `autoRepair`, default off): by day, idle within REPAIR_HOME of home, no hostile
+// - RepairChore (auto, PRIORITY.chore, `autoRepair`, default off): by day, idle in the home area (Track RF23:
+//   tasks/home-area.ts; out of it with work due, `not here: ...` in its status), no hostile
 //   within REPAIR_THREAT that can reach the bot or shoot it (Track RP1), an anvil within ANVIL_NEAR, the elytra at hand
 //   under ELYTRA_LOW_USES uses over its worn limit, without Mending (a Mending elytra is mended with experience:
 //   tasks/process/mend.ts, which never raises the penalty),
@@ -66,6 +67,8 @@ import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, e
 import { elytraMax, elytraWornLimit, isElytra, isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
+import { choreArea, choreHere } from '../home-area.ts';
+import type { HomeAreaLook } from '../../skills/home/reach.ts';
 
 import { plural } from '../../chat/style.ts';
 /** An anvil this near the bot is walked to (blocks); Track K10: or this near home. */
@@ -74,8 +77,6 @@ export const ANVIL_NEAR = 24;
 export const ANVIL_WALK = 48;
 /** Track K10: an anvil seen or remembered (the world cache's marks) within this of the bot is used too. */
 export const ANVIL_SEEN = 48;
-/** The chore runs only with the bot this near home (blocks, horizontal). */
-export const REPAIR_HOME = 16;
 /** A hostile this near that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat): the chore does not start. */
 export const REPAIR_THREAT = 16;
 /** After a chore's pass that changed nothing, or a refusal (ms). */
@@ -360,6 +361,8 @@ export interface RepairDeps {
   level(): number | undefined;
   position(): Vec3;
   home(): Vec3 | undefined;
+  /** Track RF23: where the body stands against the home area (HomeLogistics.area); without it the home point's reach. */
+  homeArea?(): HomeAreaLook | undefined;
   /** Anvils within `radius` of `origin`, nearest first. */
   anvils(origin: Vec3, radius: number): Vec3[];
   /** Units of `names` to hand: loose, in the carried boxes, in the chests at home (and whether those are in reach). */
@@ -582,7 +585,40 @@ export class RepairJob {
     return { target: target.piece, ...(material ? { material } : {}), spares: storage ? spares : spares.filter((s) => s.slot !== undefined), levels: d.level(), ...(this.ask.mode ? { mode: this.ask.mode } : {}), ...(this.ask.last ? { last: true } : {}) };
   }
 
+  /**
+   * Track RF23 (RC23 F2): the refusals a job says before anything moves, read where the bot stands: no such piece, no
+   * renewal left (spentWhy), a Mending piece mended rather than renewed (mendFirstWhy). Undefined: none of them. `!repair`
+   * asks it before any process starts (RC23: a refused `!repair elytra` started a `repair` process, cut the home chest
+   * scan and left `job repair failed` as an away note for a plain refusal); run() begins with it too.
+   */
+  precheck(d: RepairDeps): RepairReport | undefined {
+    const word = itemWord(this.ask.item);
+    const no = (why: string, notes?: string[]): RepairReport => ({ ok: false, item: this.ask.item, reason: 'refused', why, ...(notes ? { notes } : {}) });
+    const target = this.locate(d);
+    if (!target) return no(sameName(this.ask.item, ELYTRA) ? 'no elytra on my back or carried' : maxDurability(this.ask.item) === undefined ? `a ${word} has no uses to renew` : `no ${word} carried`);
+    // Track K11: a piece with no renewal left is said as such before anything moves
+    if (renewalsLeft(target.piece.repairCost) === 0) {
+      const w = spentWhy(target.piece);
+      return no(w.why, w.notes);
+    }
+    // Track K11: a Mending piece above half is mended, not renewed (a renewal's penalty lasts), unless asked; decision 0121
+    // addendum 6: a Mending elytra kept up by a Mending source too, whatever its uses
+    const kept = sameName(this.ask.item, ELYTRA) && hasMend(target.piece) ? mendingSource(d.settings) : undefined;
+    if (this.ask.anyway || this.ask.last || !(mendFirst(target.piece) || kept)) return undefined;
+    const mats = repairMaterials(this.ask.item) ?? [];
+    const home = d.home();
+    const reach = d.homeInReach?.() ?? d.available(mats).homeInReach;
+    const trip = this.ask.trip === true && !!home && !reach;
+    const w = mendFirstWhy(target.piece, planRepair(this.input(d, target, true, reach || trip)), kept);
+    return no(w.why, w.notes);
+  }
+
   async run(d: RepairDeps, cancelled: () => boolean): Promise<RepairReport> {
+    const pre = this.precheck(d);
+    if (pre) {
+      this.phase = 'done';
+      return pre;
+    }
     const word = itemWord(this.ask.item);
     const rep: RepairReport = { ok: false, item: this.ask.item, reason: 'refused' };
     const end = (why: string, reason: RepairReport['reason'] = 'refused'): RepairReport => {
@@ -591,14 +627,9 @@ export class RepairJob {
       this.phase = 'done';
       return rep;
     };
+    // (no such piece, none left, a Mending piece mended rather than renewed: precheck, above)
     let target = this.locate(d);
-    if (!target) return end(sameName(this.ask.item, ELYTRA) ? 'no elytra on my back or carried' : maxDurability(this.ask.item) === undefined ? `a ${word} has no uses to renew` : `no ${word} carried`);
-    // Track K11: a piece with no renewal left is said as such before anything moves
-    const notes = (n: { why: string; notes: string[] }): RepairReport => {
-      rep.notes = n.notes;
-      return end(n.why);
-    };
-    if (renewalsLeft(target.piece.repairCost) === 0) return notes(spentWhy(target.piece));
+    if (!target) return end(`no ${word} carried`);
     const at = { slot: target.slot, worn: target.worn };
     const mats = repairMaterials(this.ask.item) ?? [];
     const matWord = itemWord(mats[0] ?? 'material');
@@ -612,10 +643,6 @@ export class RepairJob {
       return end(`the trip home first: ${why}`, 'travel');
     };
     let plan = planRepair(this.input(d, target, true, reach || trip));
-    // Track K11: a Mending piece above half is mended, not renewed (a renewal's penalty lasts), unless asked; decision 0121
-    // addendum 6: a Mending elytra kept up by a Mending source too, whatever its uses
-    const kept = sameName(this.ask.item, ELYTRA) && hasMend(target.piece) ? mendingSource(d.settings) : undefined;
-    if (!this.ask.anyway && !this.ask.last && (mendFirst(target.piece) || kept)) return notes(mendFirstWhy(target.piece, plan, kept));
     // a second elytra only in the chests at home: fetched, then planned (its uses are read at the chest)
     const es = d.elytra();
     let missing = '';
@@ -1075,7 +1102,7 @@ export class RepairChore extends BaseProcess {
     const t = job.locate(d);
     if (!t) return { why: 'no elytra at hand' };
     const p = planRepair(job.input(d, t, true));
-    // Track K10: the anvil by home counts too (the bot idles within REPAIR_HOME of home, the anvil may be farther from it),
+    // Track K10: the anvil by home counts too (the bot idles in the home area, the anvil may be farther from it),
     // and the walk to it is priced from where the bot stands
     const anvil = findAnvil(d);
     const veto = mendingLastResort(t.piece, d.settings, tw);
@@ -1098,6 +1125,17 @@ export class RepairChore extends BaseProcess {
     if (back.length) return { plan: { kind: 'return', slots: back } };
     this.fromHome.clear();
     return planSpare(d);
+  }
+
+  /**
+   * Track RF23: the spare pass has work, wherever the bot stands (a cheap look for the home area's `not here`): spares
+   * this chore took out to put back, or a worn spare carried or at home (in reach or not).
+   */
+  private sparesDue(): boolean {
+    const d = this.c.d;
+    if ([...this.fromHome].some((i) => isElytra(d.inventory.slots[i]?.name ?? ''))) return true;
+    const s = d.elytra();
+    return !!s && wornSpares({ ...s, homeInReach: true }, d.settings.get('toolWearLimit')).length > 0;
   }
 
   /**
@@ -1148,8 +1186,14 @@ export class RepairChore extends BaseProcess {
       this.lastWhy = 'no home set';
       return false;
     }
-    const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > REPAIR_HOME) return false;
+    // Track RF23 (RC23 F1): the home area (tasks/home-area.ts; before, 16 across of the home point, silent: the unload
+    // ended by a chest 16.6 off and the chore, due, stood idle there 4 minutes); out of it with work due, `not here: ...`
+    const cur = d.elytra()?.current;
+    const handDue = hand && !!cur && !covers(cur, d.settings.get('toolWearLimit'), { uses: ELYTRA_LOW_USES }) && !(cur.mending && mendingSource(d.settings));
+    const here = choreHere(choreArea(d.homeArea?.(), home, d.position(), d.settings), this.lastWhy, handDue || (spares && this.sparesDue()));
+    this.lastWhy = here.why;
+    if (here.said) d.log?.info(`repair chore: ${here.said}`);
+    if (!here.here) return false;
     // Track RP1 (RC22 F1): only a hostile that can reach the bot or shoot it (choreThreat); one whose way is not known yet
     // waits for its probe, saying nothing
     const t = d.threat();
@@ -1159,7 +1203,6 @@ export class RepairChore extends BaseProcess {
     }
     let why: string | undefined;
     let wait = false; // (a reason that waits REPAIR_BACKOFF_MS)
-    const cur = d.elytra()?.current;
     if (hand && cur && !covers(cur, d.settings.get('toolWearLimit'), { uses: ELYTRA_LOW_USES })) {
       this.stats.checks++;
       const look = this.look();
@@ -1342,6 +1385,11 @@ export class RepairController {
   }
 
   /** `!repair ...`. */
+  /** Track RF23 (RC23 F2): `!repair`'s refusal before any process starts (RepairJob.precheck), or undefined. */
+  refusal(ask: RepairAsk): RepairReport | undefined {
+    return new RepairJob({ ...ask, trip: true }).precheck(this.d);
+  }
+
   repair(ask: RepairAsk): RepairProcess {
     this.chore.drop();
     return this.d.processes.add(new RepairProcess(this, ask));
@@ -1357,6 +1405,9 @@ export class RepairController {
    * asks again after it is refused with where the bot ended.
    */
   async fromAnywhere(ask: RepairAsk, say?: (line: string) => void): Promise<RepairReport> {
+    // Track RF23 (RC23 F2): a plain refusal is said before any process starts
+    const pre = this.refusal(ask);
+    if (pre) return pre;
     const trips: string[] = [];
     const withTrips = (r: RepairReport): RepairReport => (trips.length ? { ...r, trips: [...(r.trips ?? []), ...trips] } : r);
     for (let leg = 0; ; leg++) {

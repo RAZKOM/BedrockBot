@@ -18,7 +18,7 @@ import { PHYSICS } from '../input/physics.ts';
 
 /** The cells the escape reads (the navigator's grid satisfies it: nav/grid.ts cls). */
 export interface InWallGrid {
-  cls(x: number, y: number, z: number): { name: string; boxes: readonly Box[]; liquid?: string | undefined; danger?: boolean } | undefined;
+  cls(x: number, y: number, z: number): { name: string; boxes: readonly Box[]; liquid?: string | undefined; danger?: boolean; gravity?: boolean } | undefined;
 }
 
 /** One cell the body is inside. */
@@ -113,6 +113,14 @@ export function stepOut(grid: InWallGrid, p: Vec3, height: number = PHYSICS.heig
     if (!best || drop < best.drop) best = { p: { x, y: fy, z }, drop };
   }
   return best?.p;
+}
+
+/**
+ * Track RF23 (RC23 F3): a block that can fall into the cell at the eyes once it is free: the eye's own block falls (sand
+ * over sand), or the one over it does (sand over a dirt cell). The escape's line then waits for the eyes to stay free.
+ */
+export function fallsOnEye(grid: InWallGrid, eye: Pick<InsideCell, 'x' | 'y' | 'z'>): boolean {
+  return !!grid.cls(eye.x, eye.y, eye.z)?.gravity || !!grid.cls(eye.x, eye.y + 1, eye.z)?.gravity;
 }
 
 /** Unbreakable blocks (a dig that never ends). */

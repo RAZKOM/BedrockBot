@@ -33,7 +33,7 @@ import { HomeLogistics, junkCleanLine, type ScanReport, unloadLine, type UnloadR
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { toolKind } from '../skills/items/wear.ts';
-import { probePath } from '../skills/home/reach.ts';
+import { probePath, type HomeAreaLook } from '../skills/home/reach.ts';
 import { stashFor } from '../skills/container/stash.ts';
 import { boxesLine, carriedBoxes, keepNameOf, setKeepBoxName } from '../skills/home/boxing.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -62,6 +62,8 @@ import { craftControlOf } from './commands-craft.ts'; // Track RF11: plain bows 
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
 import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
+import { isAnvil } from '../skills/items/anvil.ts';
+import { homeAnvil } from '../tasks/process/repair.ts'; // Track RF23: the anvil by home, in the home area
 import { plural } from './style.ts';
 
 /**
@@ -74,6 +76,17 @@ export function buildRuns(processes: { userProcesses(): readonly { name: string 
 }
 
 export const HOME_COMMANDS = ['unload', 'stock', 'chests', 'boxes'] as const; // boxes
+
+/** Track RF23: the anvil by home is looked up at most this often for the home area (ms). */
+export const ANVIL_LOOK_MS = 10_000;
+
+/**
+ * Track RF23, docs/dev/home.md "The home area": where the body stands against the home area (HomeLogistics.area), the
+ * rule every home chore starts by; undefined without the home logistics (the chore then reads the home point's reach).
+ */
+export function homeAreaOf(task: object): () => HomeAreaLook | undefined {
+  return () => controls.get(task)?.logistics.area();
+}
 
 export interface HomeExtra {
   /** The afk task's shared Containers (deposits are counted on it; inventory moves while a window is open). */
@@ -268,6 +281,19 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   };
   let closes = 0; // decision 0145: the connection's closes so far (a scan's session)
   const building = (): boolean => buildRuns(processes, d.task); // decision 0166
+  // Track RF23: the anvil by home (tasks/process/repair.ts homeAnvil) for the home area, looked up at most every
+  // ANVIL_LOOK_MS (a scan of the sections round home; the chores ask the area every second)
+  let anvilLook: { at: number; home: string; p: Vec3 | undefined } | undefined;
+  const homeAnvilNow = (): Vec3 | undefined => {
+    const h = home();
+    if (!h) return undefined;
+    const now = Date.now();
+    const key = `${h.x},${h.y},${h.z}`;
+    if (anvilLook?.home === key && now - anvilLook.at < ANVIL_LOOK_MS) return anvilLook.p;
+    const p = homeAnvil({ anvils: (o, r) => world.find((b) => isAnvil(b.name), { origin: o, radius: r, max: 8 }).map((q) => ({ x: q.x, y: q.y, z: q.z })), settings: d.settings }, h);
+    anvilLook = { at: now, home: key, p };
+    return p;
+  };
   const logistics = new HomeLogistics({
     skills: {
       goto: (g, o) => mover.goto(g, o),
@@ -299,6 +325,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     junkOptions: () => junkSettings(), // decision 0137: the junk rule
     dropJunk: (orders) => throwJunk(orders), // junk is thrown away, never stored
     building, // decision 0166
+    anvil: homeAnvilNow, // Track RF23: the home area reaches round the anvil by home too
     blockEntityAt: (p) => world.blockEntityAt(p), // a chest's own name, a sign on it
     // decision 0166: while a build runs, the digging tools it carries are its own (it fetches and crafts several): never spare
     gearKeep: () => new Set([...(building() ? world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : [])) : []), ...(d.settings.get('mobBow') ? bowGearSlots(world.inventory.slots) : [])]), // decision 0172: `mobBow`, the best bow and the arrows stay
@@ -341,7 +368,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   const chore = processes.add(
     new HomeChore({
       runner,
-      atHome: () => logistics.atHome(),
+      // Track RF23: the home area (HomeLogistics.area), the rule every home chore starts by (before, within 8 of home; Track
+      // BK2's bow kit where the chests were in reach)
+      atHome: () => logistics.area().inside,
+      away: () => logistics.area().away,
       homeSeen: () => blocksSeen({ position: () => mob.position(), isLoaded: (cx, cz) => world.isLoaded(cx, cz) }, home(), d.settings.get('homeChestRadius')),
       // (not while a !test series runs: between its runs the chore took over a trip started at home on the Realm, 2026-11-09)
       idle: () => processes.userProcesses().length === 0 && !respawnClaimed(d.task),
@@ -351,7 +381,6 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       tidyDue: () => logistics.tidyDue(),
       spareChest: () => logistics.spareChest(),
       bowKitDue: () => d.settings.get('mobBow') && bowKit.need(world.inventory.slots, bowHome()) !== undefined, // Track BK1
-      chestsInReach: () => logistics.inReach().inReach, // Track BK2: the bow's kit where the chests are in reach, not only within 8 of home
       held: () => heldBySave(d.task, "the home chore's unload, spares and tidy jobs"),
       say: (line) => d.chat.say(line),
       getEnded: () => {
@@ -489,7 +518,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   };
   let invChanged = Date.now();
   offs.push(world.inventory.onChange(() => (invChanged = Date.now())));
-  const atHomeWithChests = (): boolean => !!home() && logistics.atHome() && d.settings.get('autoUnload') && logistics.records().some((r) => r.readAt > 0);
+  const atHomeWithChests = (): boolean => !!home() && logistics.area().inside && d.settings.get('autoUnload') && logistics.records().some((r) => r.readAt > 0); // (Track RF23: the home area, where the unload starts)
   const room: RoomChore = new RoomChore({
     slots: () => roomSlotsOf(world.inventory, { keepName: logistics.keepName(), owed: logistics.owedSlots(), keepKinds: buildBoxesOf(d.task) }), // never a box the build places
     options: () => {
@@ -571,7 +600,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     compact: async (item, count, cancelled) => (compactRunner ? compactRunner([{ kind: item, count }], cancelled) : undefined),
     cancel: () => mob.skills.cancel(),
     say: (line) => d.chat.say(line),
-    ask: (plan) => roomAskLine(plan, { home: !!home(), chests: logistics.records().some((r) => r.readAt > 0), radius: d.settings.get('homeChestRadius'), atHome: logistics.atHome() }),
+    ask: (plan) => roomAskLine(plan, { home: !!home(), chests: logistics.records().some((r) => r.readAt > 0), radius: d.settings.get('homeChestRadius'), atHome: logistics.area().inside }),
     log,
   });
   control.room = room;

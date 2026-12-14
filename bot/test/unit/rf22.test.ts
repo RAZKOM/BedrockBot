@@ -180,7 +180,8 @@ describe('F4: out of a block the body is inside', () => {
     expect(insideCells(e.grid, e.pos)).toEqual([]);
     expect(e.p.last?.end).toBe('out');
     expect(e.logs).toHaveLength(1);
-    expect(e.logs[0]).toMatch(/^in a wall: out of dirt at 0 -59 0 in [\d.]+ s \(dug the dirt at 0 -59 0 with the netherite_pickaxe, dug the dirt at 0 -60 0 with the netherite_pickaxe; health 20\.0\)$/);
+    // (Track RF23: the line as soon as the eyes are free; the feet's dig after it goes to the debug log)
+    expect(e.logs[0]).toMatch(/^in a wall: out of dirt at 0 -59 0 in [\d.]+ s \(dug the dirt at 0 -59 0 with the netherite_pickaxe; health 20\.0\)$/);
     // control goes back
     await spin(m, () => m.active === fight, [], 20);
     expect(m.active).toBe(fight);

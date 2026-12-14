@@ -60,7 +60,7 @@ import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { chestNeighbours, findContainers, isHomeContainer, visitOrder, visitOrderBanded, type DiscoveryWorld } from './discovery.ts';
 import { chestName, fmtPos, partnerKeys, planChests, recordFrom, signOf, unreadRecord } from './memory.ts';
-import { chestGoal, homeChestReach, standOf, verdict } from './reach.ts';
+import { chestGoal, homeArea, standOf, verdict, type HomeAreaLook } from './reach.ts';
 import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
 import { compactRunner, startCount, heldBack, MAX_SORT_TRIPS, placeStacks, planSort, planUnload, roomChoice, slotsForTake, sortLine, sortReport, SORT_FREE, spareChestState, unloadableStacks, type SortReport, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
 import { familyOf } from './families.ts'; // decision 0166
@@ -168,6 +168,8 @@ export interface HomeDeps {
   dropJunk?(orders: readonly { name: string; count: number; slots?: readonly number[] }[], cancelled: () => boolean): Promise<{ dropped: { name: string; count: number }[]; reason?: string }>;
   /** decision 0166: a build runs (its processes, or its controller holds a job): stored stock is never moved by itself then, and `!chests sort` refuses. */
   building?(): boolean;
+  /** Track RF23: the anvil by home (tasks/process/repair.ts homeAnvil), if any: the home area reaches round it too (area). */
+  anvil?(): Vec3 | undefined;
   /** decision 0166: the block entity at a cell (simplified NBT): a container's own name, a sign on it. */
   blockEntityAt?(p: Vec3): Record<string, unknown> | undefined;
   /** decision 0166: inventory slots of gear that is never spare (the kit's kept items, a tool kept for mending, what a running build carries for itself): the unload keeps them. */
@@ -1228,10 +1230,27 @@ export class HomeLogistics {
     return out;
   }
 
-  /** Track K2/K3: the chests at home are in reach (home/reach.ts homeChestReach, or `atHome`); `why` says why not. */
+  /**
+   * Track K2/K3: the chests at home are in reach; `why` says why not. Track RF23: the home area's rule (area), the one
+   * every home chore starts by.
+   */
   inReach(): { inReach: boolean; why?: string } {
-    if (this.atHome()) return { inReach: true };
-    return homeChestReach(this.d.home(), this.d.position(), this.radius());
+    const a = this.area();
+    return a.inside ? { inReach: true } : { inReach: false, ...(a.why ? { why: a.why } : {}) };
+  }
+
+  /**
+   * Track RF23, docs/dev/home.md "The home area": the body counts as home here (home/reach.ts homeArea: the home point's
+   * reach, and the known home containers' and the anvil by home's), or within AT_HOME of home.
+   */
+  area(): HomeAreaLook {
+    const h = this.d.home();
+    const p = this.d.position();
+    if (this.atHome() && h && p) return { inside: true, across: hdist({ x: h.x + 0.5, y: h.y, z: h.z + 0.5 }, p) };
+    const anvil = this.d.anvil?.();
+    const spots: Vec3[] = this.records().map((r) => ({ x: r.x, y: r.y, z: r.z }));
+    if (anvil) spots.push(anvil);
+    return homeArea(h, p, this.radius(), spots);
   }
 
   /**

@@ -4,8 +4,9 @@
 //                                             pre-emption (flee, guard, night, a newer command, !pause)
 //                                             cancels it, a resume runs it again from a fresh plan
 //                                             (the memory and the inventory say what is left to do)
-//   HomeChore (auto, PRIORITY.chore 30)       with nothing else to do and the bot within 8 blocks of
-//                                             home: the first scan of the session (once the blocks
+//   HomeChore (auto, PRIORITY.chore 30)       with nothing else to do and the bot in the home area (Track
+//                                             RF23: tasks/home-area.ts, the rule every home chore starts
+//                                             by; before, within 8 blocks of home): the first scan of the session (once the blocks
 //                                             round home are loaded: world/seen.ts), containers that
 //                                             appeared within homeChestRadius (read them), and with
 //                                             `autoUnload` on an unload when more than 8 stacks of
@@ -25,10 +26,11 @@
 //                                             Track BK1: with `mobBow` on, the bow's kit out of the home
 //                                             chests (`bow`: a bow when none or only a worn one is carried,
 //                                             the arrows up to 64; skills/supply/bow.ts), after an unload due;
-//                                             Track BK2: this job alone also where the home chests are in
-//                                             reach (`chestsInReach`: home/reach.ts homeChestReach, the take
-//                                             walks to them), not only within 8 of home (the bot rests by
-//                                             the chests 10 to 13 off and a scan or an unload ends 20 off)
+//                                             Track BK2 let this job alone run where the home chests are in
+//                                             reach (the bot rests by the chests 10 to 13 off and a scan or
+//                                             an unload ends 20 off); Track RF23 made that reach the home
+//                                             area every job starts in. Out of it with a job due, the status
+//                                             says why (`not here: ...`)
 import type { ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
 import type { BowKitReport } from '../../skills/supply/bow.ts';
 import type { SortReport } from '../../skills/home/unloader.ts';
@@ -36,6 +38,7 @@ import { ROOM_FLOOR } from '../../skills/inventory/room.ts';
 import type { AreaLook } from '../../world/seen.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
+import { choreHere, NOT_HERE } from '../home-area.ts';
 
 /** Decision 0150: how `!unload` or `!chests scan` ended: what stayed carried, the containers it could not read. */
 export function homeJobResult(r: HomeJobResult | undefined): JobResult {
@@ -202,8 +205,13 @@ export class HomeJobProcess extends BaseProcess {
 /** What the chore looks at (wired in chat/commands-home.ts; faked in the unit tests). */
 export interface HomeChoreDeps {
   runner: HomeRunner;
-  /** Within 8 blocks of home (and a home is set). */
+  /**
+   * In the home area (Track RF23: HomeLogistics.area, the rule every home chore starts by; before, within 8 blocks of
+   * home), and a home is set.
+   */
   atHome(): boolean;
+  /** Track RF23: out of the home area, the words (`22 blocks from home, out of the home area`). */
+  away?(): string | undefined;
   /**
    * The blocks within homeChestRadius of home as the bot sees them (world/seen.ts, for blocks): the session's scan
    * finds the containers in the loaded columns only, so it waits until they are all loaded.
@@ -224,11 +232,6 @@ export interface HomeChoreDeps {
   say?(line: string): void;
   /** Track BK1: `mobBow` is on and the bow's kit lacks what the home chests hold (skills/supply/bow.ts BowKit.need). */
   bowKitDue?(): boolean;
-  /**
-   * Track BK2: the chests at home are in reach (HomeLogistics.inReach: home/reach.ts homeChestReach, or within 8 of home):
-   * the bow's kit job runs there too (the take walks to the chests). Without it the job runs within 8 of home only.
-   */
-  chestsInReach?(): boolean;
   /** A `!get` job ended (since the last call): true once per job. */
   getEnded?(): boolean;
   /**
@@ -265,6 +268,8 @@ export class HomeChore extends BaseProcess {
   /** The kept-spares line said last (said again only after a chest of spares with room was known meanwhile). */
   private sparesSaid: string | undefined;
   last: HomeJobResult | undefined;
+  /** Track RF23: why no job starts now (`not here: ...` out of the home area with one due), or ''. */
+  lastWhy = '';
   readonly stats = { scans: 0, unloads: 0, getUnloads: 0, tidies: 0, spares: 0, bows: 0 };
 
   constructor(d: HomeChoreDeps) {
@@ -294,7 +299,7 @@ export class HomeChore extends BaseProcess {
     // the mend chore took it from the chest reading twice and the reading was not taken up again), while the bot is
     // still at home with no command
     if (this.cut) {
-      if (this.job === this.cut && (this.d.atHome() || (this.cut.kind === 'bow' && this.d.chestsInReach?.() === true)) && this.d.idle()) return true;
+      if (this.job === this.cut && this.d.atHome() && this.d.idle()) return true;
       this.cut = undefined;
     }
     const t = this.now();
@@ -310,9 +315,14 @@ export class HomeChore extends BaseProcess {
     const d = this.d;
     if (!d.atHome()) {
       this.getWaiting = false; // a !get job that ended away from home unloads nothing
-      // Track BK2: the bow's kit wherever the chests at home are in reach (its take walks to them); the other jobs keep to home
-      return d.chestsInReach?.() === true && d.idle() ? this.bowJob(t) : undefined;
+      // Track RF23: out of the home area with a job due (an unload, the bow's kit), the status says why (`not here: ...`)
+      const due = d.idle() && (this.unloadWantedNow(t) || this.bowJob(t) !== undefined);
+      const here = choreHere({ inside: false, ...(d.away ? { away: d.away() ?? 'out of the home area' } : {}) }, this.lastWhy, due);
+      this.lastWhy = here.why;
+      if (here.said) d.log?.info(`home chore: ${here.said}`);
+      return undefined;
     }
+    if (this.lastWhy.startsWith(NOT_HERE)) this.lastWhy = '';
     if (!d.idle()) return undefined;
     if ((this.sessionScan || this.pending.size > 0) && t >= this.scanAfter) {
       // the session's scan ends the search for the session: it says what is at home only once home's blocks are in
@@ -354,6 +364,12 @@ export class HomeChore extends BaseProcess {
     }
     if (t >= this.tidyAfter && this.d.runner.tidy && this.d.tidyDue?.()) return { kind: 'tidy' };
     return undefined;
+  }
+
+  /** Track RF23: an unload is due now by the chore's own rules (autoUnload, chests known, no save held, its back-off). */
+  private unloadWantedNow(t: number): boolean {
+    const d = this.d;
+    return d.autoUnload() && d.known() > 0 && d.held?.() === undefined && t >= this.unloadAfter && unloadWanted(d.load());
   }
 
   /** Track BK1: the bow's kit job when due (the chests known, no save held, not within BOW_BACKOFF_MS of an empty pass). */
@@ -462,6 +478,6 @@ export class HomeChore extends BaseProcess {
   status(): ProcessStatus {
     const j = this.job;
     const what = !j ? 'idle' : j.kind === 'unload' ? 'unloading' : j.kind === 'bow' ? "taking the bow's kit from the chests" : j.kind === 'tidy' ? 'boxing full stacks in the chests' : j.kind === 'spares' ? 'putting the spare shulker boxes away' : j.kind === 'sort' ? 'sorting the chests by family' : `reading ${j.only ? j.only.length : 'all'} containers`;
-    return { line: `home chore: ${what}` };
+    return { line: `home chore: ${what}${!j && this.lastWhy ? ` (${this.lastWhy})` : ''}` };
   }
 }

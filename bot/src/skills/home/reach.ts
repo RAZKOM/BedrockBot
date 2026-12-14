@@ -44,6 +44,44 @@ export function homeChestReach(home: Vec3 | undefined, feet: Vec3 | undefined, c
   return { inReach: true };
 }
 
+/** Track RF23: the home area also reaches this far across from each known home container and from the anvil by home ... */
+export const HOME_SPOT_REACH = HOME_REACH_EXTRA;
+/** ... and this far up or down from it. */
+export const HOME_SPOT_DY = HOME_REACH_DY;
+
+/** Track RF23: where the body stands against the home area (homeArea). */
+export interface HomeAreaLook {
+  inside: boolean;
+  /** Blocks from the home point across (undefined: no home, or no position). */
+  across?: number;
+  /** Out of it: homeChestReach's words (`I am 30 blocks from home (they count within 24)`). */
+  why?: string;
+  /** Out of it: a chore's words (`30 blocks from home, out of the home area`; its status says `not here: ...`). */
+  away?: string;
+}
+
+/**
+ * Track RF23 (Realm check 23), docs/dev/home.md "The home area": the one rule every home chore starts by (the unload, the
+ * scans, the bow's kit, the repair, elytra swap, rockets, milk and mend chores) and the home logistics count their chests
+ * in reach by: the home point's reach (homeChestReach: `chestRadius` + HOME_REACH_EXTRA across, HOME_REACH_DY up or down)
+ * and each of `spots` (the known home containers, the anvil by home) within HOME_SPOT_REACH across and HOME_SPOT_DY up
+ * or down. Anywhere the home logistics work from counts as home. Before, each chore had a gate of its own: 16 across of
+ * the home point (repair, elytra, rockets, milk), 8 (the unload, the scans), the mend chore's 16 or 6 of a container, the
+ * bow's kit BK2's reach: on the Realm the unload ended by a chest 16.6 off and the repair chore, due, stood idle there 4
+ * minutes, saying nothing.
+ */
+export function homeArea(home: Vec3 | undefined, feet: Vec3 | undefined, chestRadius: number, spots: readonly Vec3[] = []): HomeAreaLook {
+  const r = homeChestReach(home, feet, chestRadius);
+  if (!home || !feet) return { inside: false, ...(r.why ? { why: r.why } : {}) };
+  const across = Math.hypot(feet.x - (home.x + 0.5), feet.z - (home.z + 0.5));
+  if (r.inReach) return { inside: true, across };
+  if (spots.some((s) => Math.hypot(feet.x - (s.x + 0.5), feet.z - (s.z + 0.5)) <= HOME_SPOT_REACH && Math.abs(feet.y - s.y) <= HOME_SPOT_DY)) return { inside: true, across };
+  const reach = Math.max(0, chestRadius) + HOME_REACH_EXTRA;
+  const dy = feet.y - home.y;
+  const where = across > reach ? `${plural(Math.round(across), 'block')} from home` : `${plural(Math.round(Math.abs(dy)), 'block')} ${dy > 0 ? 'above' : 'below'} home`;
+  return { inside: false, across, ...(r.why ? { why: r.why } : {}), away: `${where}, out of the home area` };
+}
+
 /** The walk to a container: within reach 4, no face rule, feet at most 3 blocks below it in a side column. */
 export function chestGoal(p: Vec3): NavGoal {
   // face: false (main's rule for every container goal): a chest inside a stack or a wall of chests has no face turned to any stand cell

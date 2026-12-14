@@ -17,6 +17,7 @@ import type { FoodJobResult } from './process/food.ts';
 import type { RefillResult } from '../skills/survival/shell-blocks.ts';
 import { cutWords, plural } from '../chat/style.ts';
 import { NOT_NOW } from './mend-threat.ts';
+import { NOT_HERE } from './home-area.ts';
 
 /** A setting's value as the goals read it. */
 export type GoalSettings = (key: SettingKey) => boolean | number | string;
@@ -54,7 +55,8 @@ export interface GoalView {
   relation: GoalRelation;
   /**
    * Track CT1: what holds the chore off now, when a hostile does (its `lastWhy`, `not now: a husk 9 blocks off with a way
-   * to me (9 path blocks)`); absent otherwise. The blocks chore has no status of its own: this is where it says it.
+   * to me (9 path blocks)`); Track RF23: or the body out of the home area with its work due (`not here: 22 blocks from
+   * home, out of the home area`); absent otherwise. The blocks chore has no status of its own: this is where it says it.
    */
   notNow?: string;
 }
@@ -240,7 +242,8 @@ export class StandingGoals {
       }
       const relation: GoalRelation = running ? (q.waiting > 0 && !q.running ? 'queue waits' : 'running') : !on ? 'off' : q.running ? 'waits for the queue' : 'idle';
       const why = on && !running && g.process ? this.safe(() => (this.chore(g.process!) as { lastWhy?: unknown } | undefined)?.lastWhy, undefined) : undefined;
-      const notNow = typeof why === 'string' && why.startsWith(NOT_NOW) ? cutWords(why, NOT_NOW_MAX) : undefined;
+      // (Track RF23: a chore with work due out of the home area says `not here: ...` the same way)
+      const notNow = typeof why === 'string' && (why.startsWith(NOT_NOW) || why.startsWith(NOT_HERE)) ? cutWords(why, NOT_NOW_MAX) : undefined;
       return {
         id: g.id,
         label: g.label,

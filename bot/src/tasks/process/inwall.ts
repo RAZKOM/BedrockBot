@@ -7,10 +7,14 @@
 // none is left, INWALL_STEPS or INWALL_MS. One log line an episode. On the Realm (RC22) a `/tp` into a dirt hillside cost
 // 0.7 every 0.5 s for 15 s and the bot died idle, a pickaxe in its hand; only a goto dug a body out (nav/navigator.ts
 // digInside, decision 0126), and nothing walked.
+// Track RF23 (RC23 F3): the line goes out as soon as the eyes are free (the hurt has stopped), not once the feet are free
+// too (RC23: about 2 s after), and names the block the eyes were in last (RC23 named the dirt the eyes started in when the
+// sand that fell into it was dug last). With a block that can fall into the eyes' cell (fallsOnEye) the eyes must stay
+// free INWALL_SETTLE_TICKS first; the feet's digs after the line go to the debug log.
 import type { Vec3 } from '../../connection/types.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { yawTowards } from '../../skills/nav/follower.ts';
-import { digOk, insideCells, stepOut, type InsideCell, type InWallGrid } from '../../skills/survival/inwall.ts';
+import { digOk, fallsOnEye, insideCells, stepOut, type InsideCell, type InWallGrid } from '../../skills/survival/inwall.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './manager.ts';
 
 /** The input loop's part the escape uses (a walk of a block by hand). */
@@ -46,6 +50,11 @@ export const INWALL_STEPS = 12;
 export const INWALL_MS = 20_000;
 /** After an episode that did not get out: this long before the next (ms). */
 export const INWALL_RETRY_MS = 1000;
+/**
+ * Track RF23: with a block that can fall into the eyes' cell, the eyes stay free this long before the line (ticks): a
+ * falling block lands within it (its fall of a block and the server's update), the server hurts every 10.
+ */
+export const INWALL_SETTLE_TICKS = 12;
 /** The walk of a block by hand: ticks at most. */
 const STEP_TICKS = 12;
 /** A tool's name in the line (anything else held, a block picked up as it was dug, is the hand). */
@@ -53,6 +62,19 @@ const DIG_TOOL = /_(pickaxe|shovel|axe|hoe|sword)$|^shears$/;
 
 /** How an episode ended. */
 export type InWallEnd = 'out' | 'none' | 'gone';
+
+/** One episode's record: what it did, the cell the eyes were in last, the line once said. */
+interface Episode {
+  acts: string[];
+  /** The cell the eyes were in last (the line's block). */
+  eye: InsideCell | undefined;
+  /** A block can fall into the eyes' cell (fallsOnEye, seen at any step). */
+  fall: boolean;
+  startAt: number;
+  h0: number;
+  /** The line, once the eyes were free; `n` the acts it told. */
+  said?: { line: string; n: number };
+}
 
 const key = (c: { x: number; y: number; z: number }): string => `${c.x},${c.y},${c.z}`;
 const at = (c: { x: number; y: number; z: number }): string => `${c.x} ${c.y} ${c.z}`;
@@ -118,27 +140,35 @@ export class InWallProcess extends BaseProcess {
 
   protected run(t: number): void {
     const cells = this.inside();
-    const first = cells[0];
     const from = { ...this.d.loop.state.pos };
-    const h0 = this.d.health();
-    this.episode = { startAt: this.now(), step: 'start' };
+    const ep: Episode = { acts: [], eye: cells.find((c) => c.eye) ?? cells[0], fall: false, startAt: this.now(), h0: this.d.health() };
+    this.episode = { startAt: ep.startAt, step: 'start' };
     this.stats.episodes++;
     this.d.cancel();
     void (async () => {
-      const acts: string[] = [];
-      const end = await this.escape(t, acts).catch((e: unknown) => {
+      const acts = ep.acts;
+      const end = await this.escape(t, ep).catch((e: unknown) => {
         acts.push(`failed: ${e instanceof Error ? e.message : String(e)}`);
         return 'none' as const;
       });
       if (t !== this.token) return;
-      const ms = this.now() - (this.episode?.startAt ?? this.now());
+      const ms = this.now() - ep.startAt;
       if (end === 'out') this.stats.out++;
       else this.stats.none++;
-      const where = first ? `${first.name} at ${at(first)}` : `a block at ${from.x.toFixed(1)} ${from.y.toFixed(1)} ${from.z.toFixed(1)}`;
-      const did = acts.length ? acts.join(', ') : 'nothing to do';
-      const line = end === 'out' ? `in a wall: out of ${where} in ${(ms / 1000).toFixed(1)} s (${did}; health ${h0.toFixed(1)})` : `in a wall: still inside ${where} after ${(ms / 1000).toFixed(1)} s (${did}; health ${this.d.health().toFixed(1)})`;
+      let line: string;
+      if (!ep.said || end !== 'out') {
+        // (the eyes never free, or the feet still inside after the line: said now, the block the body is still in)
+        const still = end === 'out' ? undefined : (this.inside()[0] ?? ep.eye);
+        const where = (c: InsideCell | undefined): string => (c ? `${c.name} at ${at(c)}` : `a block at ${from.x.toFixed(1)} ${from.y.toFixed(1)} ${from.z.toFixed(1)}`);
+        const did = acts.length ? acts.join(', ') : 'nothing to do';
+        line = end === 'out' ? this.outLine(ep, ms) : `in a wall: still inside ${where(still)} after ${(ms / 1000).toFixed(1)} s (${did}; health ${this.d.health().toFixed(1)})`;
+        this.log.warn(line);
+      } else {
+        line = ep.said.line;
+        const rest = acts.slice(ep.said.n);
+        if (rest.length) this.log.debug(`in a wall: then ${rest.join(', ')} (all out in ${(ms / 1000).toFixed(1)} s)`);
+      }
       this.last = { end, line, ms };
-      this.log.warn(line);
       if (end !== 'out') this.notBefore = this.now() + INWALL_RETRY_MS;
       this.hurtAt = -Infinity;
       this.episode = undefined;
@@ -146,8 +176,34 @@ export class InWallProcess extends BaseProcess {
     })();
   }
 
+  /** `in a wall: out of sand at x y z in 1.8 s (dug ..., dug ...; health 18.0)`: the block the eyes were in last. */
+  private outLine(ep: Episode, ms: number): string {
+    const where = ep.eye ? `${ep.eye.name} at ${at(ep.eye)}` : 'a block';
+    return `in a wall: out of ${where} in ${(ms / 1000).toFixed(1)} s (${ep.acts.length ? ep.acts.join(', ') : 'nothing to do'}; health ${ep.h0.toFixed(1)})`;
+  }
+
+  /**
+   * Track RF23 (RC23 F3): after a step, the line as soon as the eyes are out of every block (the hurt has stopped); with a
+   * block that can fall into their cell, once they stayed free INWALL_SETTLE_TICKS (a fall lands in that time).
+   */
+  private async eyesFree(t: number, ep: Episode): Promise<void> {
+    if (ep.said) return;
+    const eyeIn = (): boolean => insideCells(this.d.grid, this.d.loop.state.pos).some((c) => c.eye);
+    if (eyeIn()) return;
+    if (ep.fall) {
+      for (let k = 0; k < INWALL_SETTLE_TICKS; k++) {
+        await this.d.loop.waitTicks(1);
+        if (t !== this.token || eyeIn()) return;
+      }
+    }
+    const line = this.outLine(ep, this.now() - ep.startAt);
+    ep.said = { line, n: ep.acts.length };
+    this.log.warn(line);
+  }
+
   /** The steps of one episode (see the file comment). */
-  private async escape(t: number, acts: string[]): Promise<InWallEnd> {
+  private async escape(t: number, ep: Episode): Promise<InWallEnd> {
+    const acts = ep.acts;
     const deadline = this.now() + INWALL_MS;
     const stepped = new Set<string>();
     /** digs that failed, by cell (a cell is tried twice at most: a falling block may land in it again meanwhile) */
@@ -157,6 +213,12 @@ export class InWallProcess extends BaseProcess {
       const me = this.d.loop.state.pos;
       const cells = insideCells(this.d.grid, me);
       if (cells.length === 0) return 'out';
+      // (Track RF23: the block the eyes are in now is the line's; one that can fall into them holds the line back)
+      const eye = cells.find((x) => x.eye);
+      if (eye) {
+        ep.eye = eye;
+        if (fallsOnEye(this.d.grid, eye)) ep.fall = true;
+      }
       // 1 a free cell beside the body: a walk of a block out of the walls (nothing dug)
       const to = stepOut(this.d.grid, me);
       if (to && !stepped.has(key(to))) {
@@ -166,6 +228,7 @@ export class InWallProcess extends BaseProcess {
         await this.walkTo(t, to);
         if (t !== this.token) return 'gone';
         acts.push(insideCells(this.d.grid, this.d.loop.state.pos).length === 0 ? `stepped out to ${at(to)}` : `a step to ${at(to)} did not get out`);
+        await this.eyesFree(t, ep);
         continue;
       }
       // 2 the block the eyes are in, then the others (its feet), with the hotbar's best tool or the hand
@@ -182,6 +245,8 @@ export class InWallProcess extends BaseProcess {
         acts.push(`dug the ${c.name} at ${at(c)} with ${r.item && DIG_TOOL.test(r.item) ? `the ${r.item}` : 'the hand'}`);
         // (the cell read again once the model has the air: at most 5 ticks)
         for (let k = 0; k < 5 && (this.d.grid.cls(c.x, c.y, c.z)?.boxes.length ?? 0) > 0; k++) await this.d.loop.waitTicks(1);
+        if (t !== this.token) return 'gone';
+        await this.eyesFree(t, ep);
         if (t !== this.token) return 'gone';
       } else {
         failed.set(key(c), (failed.get(key(c)) ?? 0) + 1);

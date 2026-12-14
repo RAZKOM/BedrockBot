@@ -14,7 +14,8 @@
 // - The trip readiness (tasks/pve.ts trip stock): before a long trip that may fly, with the elytra short of it and a
 //   carried spare (loose or in a carried box) that covers it: the same pass with no home chests.
 // - ElytraProcess (user, `!elytra`): one pass for ELYTRA_LOW_USES uses over the worn limit, home chests in reach too.
-// - ElytraChore (auto, PRIORITY.chore, `autoElytra`, default off): by day, idle within ELYTRA_HOME of home, no hostile
+// - ElytraChore (auto, PRIORITY.chore, `autoElytra`, default off): by day, idle in the home area (Track RF23:
+//   tasks/home-area.ts; out of it with a swap due, `not here: ...`), no hostile
 //   within ELYTRA_THREAT that can reach the bot or shoot it (Track CT1: tasks/mend-threat.ts choreThreat), the elytra at
 //   hand under ELYTRA_LOW_USES over its worn limit and a better one to hand: the same pass. A pass that changed nothing
 //   waits 10 minutes, the home chests until the count of elytra there changes.
@@ -27,9 +28,9 @@ import { durabilityLeft, hasMending, maxDurability, unbreakingLevel } from '../.
 import { USES_PER_XP } from '../../skills/survival/mend.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
+import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
+import type { HomeAreaLook } from '../../skills/home/reach.ts';
 
-/** The chore runs only with the bot this near home (blocks, horizontal). */
-export const ELYTRA_HOME = 16;
 /** A hostile this near that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat, Track CT1): the chore does not start. */
 export const ELYTRA_THREAT = 16;
 /** The chore checks once a second. */
@@ -64,6 +65,8 @@ export interface ElytraDeps {
   /** Feet. */
   position(): Vec3;
   home(): Vec3 | undefined;
+  /** Track RF23: where the body stands against the home area (HomeLogistics.area); without it the home point's reach. */
+  homeArea?(): HomeAreaLook | undefined;
   isDay(): boolean;
   /**
    * What keeps the chore off (Track CT1): tasks/mend-threat.ts choreThreat within ELYTRA_THREAT, a hostile with a way to
@@ -305,17 +308,23 @@ export class ElytraChore extends BaseProcess {
       this.lastWhy = 'no home set';
       return false;
     }
-    const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > ELYTRA_HOME) return false;
     const s = d.source.state();
     if (!s.current && s.spares.length === 0 && s.home === 0) return false; // no elytra at all: nothing to keep
     const need = this.c.lowNeed();
     const allow = this.c.allowNow(true);
-    const c = chooseElytra(this.c.unblocked(s), d.settings.get('toolWearLimit'), need, allow);
+    const tw = d.settings.get('toolWearLimit');
+    const c = chooseElytra(this.c.unblocked(s), tw, need, allow);
     if (c.kind === 'ok') {
-      if (this.lastWhy.startsWith(NOT_NOW)) this.lastWhy = '';
+      if (this.lastWhy.startsWith(NOT_NOW) || this.lastWhy.startsWith(NOT_HERE)) this.lastWhy = '';
       return false;
     }
+    // Track RF23: the home area (tasks/home-area.ts; before, 16 across of the home point, silent); out of it with a better
+    // elytra to hand (the chests at home counted as if in reach), `not here: ...`
+    const due = c.kind !== 'none' || chooseElytra({ ...this.c.unblocked(s), homeInReach: true }, tw, need, allow).kind !== 'none';
+    const here = choreHere(choreArea(d.homeArea?.(), home, d.position(), d.settings), this.lastWhy, due);
+    this.lastWhy = here.why;
+    if (here.said) d.log?.info(`elytra chore: ${here.said}`);
+    if (!here.here) return false;
     // Track CT1: only a hostile that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat), asked once a pass
     // has work; `not now: ...` in the status (and once in the log); one whose way is not known yet waits for its probe
     const hold = choreStart(d.threat(), this.lastWhy);

@@ -31,7 +31,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
 import type { SmeltJobResult } from '../tasks/process/smelt.ts';
 import { registerGoal } from '../tasks/goals.ts';
-import { MEND_STOP_HOLD_MS, MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, outOfHomeArea, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, TripMendProcess, type MendJobDeps, type MendReport, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
+import { MEND_STOP_HOLD_MS, MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, TripMendProcess, type MendJobDeps, type MendReport, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
 import { dimensionName } from '../world/dimension.ts';
 import type { ItemStack, Vec3 } from '../world/types.ts';
 import { isChoreTime } from './commands-food.ts';
@@ -41,7 +41,8 @@ import { heldBySave } from '../skills/test/guard.ts';
 import type { ChatLine } from './text.ts';
 import { OBTAIN_ABORT_ON } from './commands-kit.ts';
 import { foodControllerOf } from './commands-food.ts';
-import { homeControlOf } from './commands-home.ts';
+import { homeAreaOf, homeControlOf } from './commands-home.ts';
+import { choreArea } from '../tasks/home-area.ts'; // Track RF23
 import { smeltControlOf, smeltLine } from './commands-smelt.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { repairControlOf } from './commands-repair.ts'; // Track K9: the pieces the build's upkeep parked at home
@@ -403,15 +404,15 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     }
     return { n, why: n >= step.n ? plural(n, 'catch', 'catches') : cancelled() ? 'mended or stopped' : 'stopped' };
   };
-  /** Track M15 (F5): the home's containers (the home chore walks to them): the chore's area is round them too. */
-  const homeContainers = (): Vec3[] => (homeControlOf(task)?.logistics.records() ?? []).map((r) => ({ x: r.x, y: r.y, z: r.z }));
+  /** Track RF23: the home area (HomeLogistics.area: the home point's reach and its containers' and anvil's), every chore's rule. */
+  const area = homeAreaOf(task);
   /** Seconds until the night at home (0: night now), by the server's clock; undefined: not known or not at home. */
   const nightIn = (): number | undefined => {
     const t = pve.timeOfDay();
     const home = task.home?.get();
     if (t === undefined || !home || dimensionName(world.self.dimension) !== 'overworld') return undefined;
     const me = mobility.loop.state.pos;
-    if (outOfHomeArea(me, { x: home.x + 0.5, y: home.y, z: home.z + 0.5 }, homeContainers()) !== undefined) return undefined;
+    if (!choreArea(area(), home, me, d.settings).inside) return undefined;
     const tod = timeOfDay(t);
     if (tod >= DUSK && tod < DAWN) return 0;
     return ((DUSK - tod + DAY_TICKS) % DAY_TICKS) / 20;
@@ -751,7 +752,7 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
       settings: { get: (k) => d.settings.get(k) },
       isDay: () => isChoreTime(pve.timeOfDay()),
       home: () => task.home?.get(),
-      homeContainers: homeContainers, // Track M15 (F5): the home's area is round its containers too
+      homeArea: area, // Track RF23: the home area, every home chore's rule (Track M15, F5: round its containers too)
       position: () => mobility.loop.state.pos,
       // Track RF12 (F2): a hostile that can reach the bot or shoot it (the drowned in the water by home that cannot: none)
       threat: () => choreThreat(threatDeps, mobility.loop.state.pos, MEND_CHORE_HOME),

@@ -655,6 +655,8 @@ export interface NetherSource {
   walk: number;
   /** Why a trip would be refused now (no golden piece, no pickaxe, the bounds, a trip ended a short while ago). */
   refused?: string | undefined;
+  /** Track RF23: the same in a few words (sourceRefusalShort: `mined out, offered again in 24 min`), for a chore's `not now`. */
+  refusedShort?: string | undefined;
   /** Track NQ2: this portal's past trips (undefined: none yet: the default price). */
   history?: PortalHistory | undefined;
 }
@@ -747,6 +749,23 @@ export function sourceRefusal(s: SourceState): string | undefined {
     return `the last trip, ${plural(Math.max(1, Math.round(l.agoMs / 60_000)), 'minute')} ago, reached no more quartz from where it stood (it mined ${plural(l.quartz, 'quartz', 'quartz')}); offered again in ${plural(Math.max(1, Math.ceil((NETHER_AGAIN_MS - l.agoMs) / 60_000)), 'minute')}`;
   }
   if (l && !l.mended && l.agoMs < NETHER_AGAIN_MS) return `the last trip ended ${plural(Math.max(1, Math.round(l.agoMs / 60_000)), 'minute')} ago`;
+  return undefined;
+}
+
+/**
+ * Track RF23 (RC23 F3): sourceRefusal in a few words, for the mend chore's `not now` and `!mend status` when the portal
+ * was passed over (`the portal: mined out, offered again in 24 min`); undefined: no refusal. Before, they said what paid
+ * the most (the night's fights) and nothing of the portal refused.
+ */
+export function sourceRefusalShort(s: SourceState): string | undefined {
+  if (!s.gold) return 'no golden armour piece';
+  if (!s.pickaxe) return 'no pickaxe';
+  if (s.health < NETHER_BELOW || s.food < NETHER_BELOW) return `health or food under ${NETHER_BELOW}`;
+  const l = s.last;
+  const again = (ms: number): string => `offered again in ${Math.max(1, Math.ceil((ms - (l?.agoMs ?? 0)) / 60_000))} min`;
+  if (l?.minedOut && l.agoMs < NETHER_MINED_OUT_MS) return `mined out, ${again(NETHER_MINED_OUT_MS)}`;
+  if (l?.unreached && l.agoMs < NETHER_AGAIN_MS) return `no quartz in reach last trip, ${again(NETHER_AGAIN_MS)}`;
+  if (l && !l.mended && l.agoMs < NETHER_AGAIN_MS) return `a trip ended ${Math.max(1, Math.round(l.agoMs / 60_000))} min ago, ${again(NETHER_AGAIN_MS)}`;
   return undefined;
 }
 

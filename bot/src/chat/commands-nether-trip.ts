@@ -17,7 +17,7 @@ import { minerTunnelWorld } from '../skills/mine/wire.ts';
 import { DEFAULT_THROWAWAY } from '../skills/nav/actions.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { xpTotal } from '../tasks/mend-ledger.ts';
-import { GOLDEN_ARMOUR, goldFetch, goldPlan, lavaEdges, PortalMemory, sameStack, sourceRefusal, stayCosts, type NetherSource } from '../tasks/nether-trip.ts';
+import { GOLDEN_ARMOUR, goldFetch, goldPlan, lavaEdges, PortalMemory, sameStack, sourceRefusal, sourceRefusalShort, stayCosts, type NetherSource } from '../tasks/nether-trip.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { NetherTripProcess, type NetherTripDeps, type NetherTripOptions, type NetherTripReport } from '../tasks/process/nether-trip.ts';
@@ -292,16 +292,18 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
     const at = { x: w.x, y: w.y, z: w.z };
     // a trip that would be refused is offered with why (the planner names it)
     const last = memory.last(at, performance.now());
-    const refused = sourceRefusal({
+    const state = {
       // (Track RF17, F1: or one in the chests at home in reach, which the trip takes first)
       gold: !!goldPlan(inv.slots, kit?.armour.worn() ?? []) || !!goldFetch(goldHome() ?? {}, kit?.armour.worn() ?? []),
       pickaxe: inv.slots.slice(0, 36).some((s) => s?.name.endsWith('_pickaxe')),
       health: world.self.health,
       food: pve.food(),
       last,
-    });
+    };
+    const refused = sourceRefusal(state);
+    const refusedShort = refused ? sourceRefusalShort(state) : undefined; // Track RF23: for the mend chore's `not now`
     const past = memory.history(at);
-    return { portal: at, walk: Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z), ...(refused ? { refused } : {}), ...(past ? { history: past } : {}) };
+    return { portal: at, walk: Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z), ...(refused ? { refused } : {}), ...(refusedShort ? { refusedShort } : {}), ...(past ? { history: past } : {}) };
   };
 
   return { start, refusal, source, current: () => (current && !current.done ? current : undefined), owed, returner };

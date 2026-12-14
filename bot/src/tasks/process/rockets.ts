@@ -8,8 +8,8 @@
 //   rules as they are: Supply.putInto). The hotbar refill before a flight is the flight's own (`fireworksMin`).
 // - RocketsProcess (user, `!rockets [n]`): up to `fireworksKeep` (or n); guard, night and flee pre-empt it like any
 //   command and it plans again afterwards.
-// - RocketsChore (auto, PRIORITY.chore, `autoRockets`, default off): by day, no user process, the bot within ROCKETS_HOME
-//   of home and no hostile within ROCKETS_THREAT that can reach the bot or shoot it (Track CT1: tasks/mend-threat.ts
+// - RocketsChore (auto, PRIORITY.chore, `autoRockets`, default off): by day, no user process, the bot in the home area
+//   (Track RF23: tasks/home-area.ts; out of it with rockets short, `not here: ...`) and no hostile within ROCKETS_THREAT that can reach the bot or shoot it (Track CT1: tasks/mend-threat.ts
 //   choreThreat), under `fireworksKeep` with a step to take: the same pass. An attempt that gained nothing waits 10
 //   minutes; one that gained rockets 30 s. After it the home return walks home.
 // - The trip readiness (tasks/pve.ts tripStocks, wired by chat/commands-rockets.ts): before a long trip that may fly
@@ -21,10 +21,10 @@ import { silentLogger, type Logger } from '../../log.ts';
 import { CANE, GUNPOWDER, PAPER, planRockets, ROCKET, tripRocketNeed, type RocketCounts, type RocketItem, type RocketPlan, type RocketStockInput, type RocketStep } from '../../skills/fly/rockets.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
+import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
+import type { HomeAreaLook } from '../../skills/home/reach.ts';
 import { plural } from '../../chat/style.ts';
 
-/** The chore runs only with the bot this near home (blocks, horizontal). */
-export const ROCKETS_HOME = 16;
 /** A hostile this near that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat, Track CT1): the chore does not start. */
 export const ROCKETS_THREAT = 16;
 /** The chore checks once a second. */
@@ -57,6 +57,8 @@ export interface RocketDeps {
   /** Feet. */
   position(): Vec3;
   home(): Vec3 | undefined;
+  /** Track RF23: where the body stands against the home area (HomeLogistics.area); without it the home point's reach. */
+  homeArea?(): HomeAreaLook | undefined;
   /** Day (the chore runs by day only). */
   isDay(): boolean;
   /**
@@ -310,12 +312,14 @@ export class RocketsChore extends BaseProcess {
       this.lastWhy = 'no home set';
       return false;
     }
-    const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > ROCKETS_HOME) return false;
-    if (d.source.counts().total >= keep) {
-      if (this.lastWhy.startsWith(NOT_NOW)) this.lastWhy = '';
-      return false;
-    }
+    const short = d.source.counts().total < keep;
+    if (!short && (this.lastWhy.startsWith(NOT_NOW) || this.lastWhy.startsWith(NOT_HERE))) this.lastWhy = '';
+    // Track RF23: the home area (tasks/home-area.ts; before, 16 across of the home point, silent); out of it with rockets
+    // short, `not here: ...`
+    const here = choreHere(choreArea(d.homeArea?.(), home, d.position(), d.settings), this.lastWhy, short);
+    this.lastWhy = here.why;
+    if (here.said) d.log?.info(`rockets chore: ${here.said}`);
+    if (!here.here || !short) return false;
     // Track CT1: only a hostile that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat), asked once rockets
     // are short; `not now: ...` in the status (and once in the log); one whose way is not known yet waits for its probe
     const hold = choreStart(d.threat(), this.lastWhy);

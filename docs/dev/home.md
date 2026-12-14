@@ -26,7 +26,8 @@ for a take), [0137](../decisions/0137-junk-never-stored.md) (junk), [0144](../de
 | `bot/src/skills/home/stock.ts`, `storage.ts`, `search.ts` | decision 0065: the counting `!stock` and the storage index share; the storage index (every container in every dimension plus the carried items, freshness); the ranked search with its groups and aliases ([storage.md](storage.md)) |
 | `bot/src/skills/home/logistics.ts` | `HomeLogistics`: the scan and unload jobs (walk, open, snapshot, deposit, spare boxes), serialised; `withdraw` (walk, open, take, refresh); `takeLoose`; `fillStep` (rounds through the carried boxes: `emptyBox` with `only`), `tidy` / `tidyDue` / `tidySteps`, `settle` / `debts` (a failed or interrupted box step puts back what it took), `leftBoxes` / `pickUpOrFetch`, `MAX_FILL_ROUNDS`; `returnSpares`, `spareChest` |
 | `bot/src/skills/home/trip.ts` | `HomeTrip`: a long job's full inventory walked home, unloaded (`unload`'s `hold`: the job's own items stay) and walked back ("The trip home" below) |
-| `bot/src/skills/home/reach.ts` | `chestGoal` (the walk to a container), `probePath` (a bounded, sliced probe plan), `verdict` (path length against `homeChestWalk`), `pathBlocks`, `homeChestReach` |
+| `bot/src/skills/home/reach.ts` | `chestGoal` (the walk to a container), `probePath` (a bounded, sliced probe plan), `verdict` (path length against `homeChestWalk`), `pathBlocks`, `homeChestReach`, `homeArea` (the home area, below) |
+| `bot/src/tasks/home-area.ts` | Track RF23: `choreArea` (a chore's look at the home area: the home logistics' when wired, else the home point's reach), `choreHere` (in it, or the `not here: ...` reason a chore with work due gives), `NOT_HERE` |
 | `bot/src/world/cache/chests.ts` | `ChestMemory`: the per-server chest memory, a sidecar of the world cache (`chests.json`); `inBoxes` (what the full shulker boxes hold); decision 0065: `onChange` (the panel's `storage` topic) and `byDimension` |
 | `bot/src/skills/home/bring.ts` | `resolveBringItem` (the word -> item names), `planBring` (carried first, nearest chest, boxes last), `stockOf`, `parseBringArgs`, `itemsText`, `wholeOk`, `halfBox` |
 | `bot/src/tasks/process/bring.ts` | `BringProcess` (user: the withdrawal, then the delivery) |
@@ -51,7 +52,7 @@ for a take), [0137](../decisions/0137-junk-never-stored.md) (junk), [0144](../de
 | Process | Kind, priority | Wants control |
 |---|---|---|
 | `unload`, `chests` (`HomeJobProcess`) | user, 40 | until the job ends |
-| `home-chore` (`HomeChore`) | auto, 30 (chore) | within 8 blocks of home (4 vertical) and no user process: the session scan, appeared containers; with `autoUnload` on and at least one read container: more than 8 stacks of unloadable items or any full shulker box, or fewer than 4 free slots with anything to unload, a spare empty box included (an unload that left items or failed waits 5 minutes); with nothing to unload, the `spares` job: the empty boxes beyond the stash step's one into the chest of spares, whatever the free slots (none known or full: kept, said once; one that moved none waits 10 minutes; [inventory.md](inventory.md)), or a `!get` job that just ended at home (anything unloadable; the line `unloaded: ...` goes to chat after the job's reply); nothing to unload and a tidy step due: the `tidy` job (one that boxed nothing waits 10 minutes); Track BK1: with `mobBow` on and a read container known (`autoUnload` on or off), after an unload that is due, the `bow` job when the bow's kit lacks what the home chests hold (one that took nothing waits 10 minutes; [pve.md](pve.md) "The bow"); Track BK2: the `bow` job alone also runs where the home chests are in reach (`chestsInReach`: `homeChestRadius` plus 8 across, 16 up or down; its take walks to the chests), and a cut one goes on there |
+| `home-chore` (`HomeChore`) | auto, 30 (chore) | within 8 blocks of home (4 vertical) and no user process: the session scan, appeared containers; with `autoUnload` on and at least one read container: more than 8 stacks of unloadable items or any full shulker box, or fewer than 4 free slots with anything to unload, a spare empty box included (an unload that left items or failed waits 5 minutes); with nothing to unload, the `spares` job: the empty boxes beyond the stash step's one into the chest of spares, whatever the free slots (none known or full: kept, said once; one that moved none waits 10 minutes; [inventory.md](inventory.md)), or a `!get` job that just ended at home (anything unloadable; the line `unloaded: ...` goes to chat after the job's reply); nothing to unload and a tidy step due: the `tidy` job (one that boxed nothing waits 10 minutes); Track BK1: with `mobBow` on and a read container known (`autoUnload` on or off), after an unload that is due, the `bow` job when the bow's kit lacks what the home chests hold (one that took nothing waits 10 minutes; [pve.md](pve.md) "The bow"); Track BK2: the `bow` job's take walks to the chests, and a cut one goes on where it was cut. Track RF23: every job starts anywhere in the home area ("The home area" below; before, the scan, unload, spares and tidy jobs needed 8 of the home point and only the bow job the chests' reach); out of it with an unload or the bow job due, the status says `home chore: idle (not here: 43 blocks from home, out of the home area)` |
 | `room` (`RoomChore`) | auto, 30 (chore) | idle with fewer than 4 free slots and nothing else in control for 3 s: merges split stacks and moves rockets beyond two stacks into the fireworks box; away from the home chests also the junk, loot into a carried box, compaction and stone beyond `dropStone`; at home it waits while an unload is due ([inventory.md](inventory.md)) |
 
 `!unload` and `!chests scan` are user processes (priority 40): `!stop` ends them, flee / guard / night pre-empt them
@@ -138,8 +139,35 @@ so a container is home storage only when a walk from home reaches it (decision 0
   others finish in a few hundred nodes), so 181 candidates cost about 2 s of probing (at most 181 x 300 ms if every
   one hit the time budget) instead of 181 walks (decision 0035 "Measured").
 
-`homeChestReach` (home/reach.ts) is the looser test the withdrawal and the supply use for "in reach of home": within
-`homeChestRadius` + 8 across and 16 up or down, or `atHome`.
+`homeChestReach` (home/reach.ts) is the home point's part of the looser test the withdrawal and the supply use for "in
+reach of home": within `homeChestRadius` + 8 across and 16 up or down, or `atHome`. `HomeLogistics.inReach` is the home
+area (next section), which holds that and more.
+
+### The home area
+
+Every home chore starts in one place: the home area (Track RF23, reach.ts `homeArea`, `HomeLogistics.area`). A bot
+standing anywhere the home logistics can work from counts as home:
+
+- the home point's reach (`homeChestReach`: `homeChestRadius` + 8 across, 16 up or down), or within 8 of the home
+  point (4 up or down, `atHome`);
+- within 8 across and 16 up or down of a known home container (the chest memory's records within `homeChestRadius` + 1
+  of home, a build's own boxes left out) or of the anvil by home (`homeAnvil`: within `anvilHomeRadius` of home, looked
+  up with `World.find` at most every 10 s, `ANVIL_LOOK_MS`).
+
+The rule is the bow job's of Track BK2 grown by the containers' and the anvil's own reach, so the walk from where the bot
+stands to any of them is short; the chores walk the rest (a take walks to its chest, the repair chore to the anvil). The
+chores that start by it: the home chore (scan, unload, spares, tidy, bow), the repair chore (`autoRepair`,
+`repairSpares`), the elytra swap (`autoElytra`), rockets (`autoRockets`), milk (`autoMilk`) and the mend chore
+(`autoMend`); each takes it through `choreArea` (tasks/home-area.ts) with the logistics' look wired
+(`homeAreaOf(task)`, chat/commands-home.ts) and the home point's reach alone without it. The blocks chore
+(`shellBlocks`) has no home check: its take asks the chests in reach (`homeInReach`). The food stock (64 of home), a
+build's upkeep (48) and the walk home of `!milk` and the PvE jobs are no idle chores and keep their own distances.
+
+A chore with work due out of the area does not start and says why once a state, in its status, its `!goals` row and its
+log: `repair chore: not here: 43 blocks from home, out of the home area` (or `27 blocks below home`, `no home set`); a
+chore with nothing due says nothing. On the Realm (RC23) the unload ended at a chest 16.6 blocks from the home point,
+where the repair chore (16 of the home point) stood idle 4 minutes with a worn spare due and nothing said; the chest and
+the anvil by home lie up to about 23 out.
 
 ## Chest memory
 

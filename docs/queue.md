@@ -328,7 +328,9 @@ any chore does: it reads their settings and records their runs from the process 
 A goal is switched with its setting (`!set autoMilk on`; the panel's switch sends that line). While a hostile that
 can reach the bot holds an idle chore off, its line says why (`shell on (shellBlocks; ...), not now: a husk 9 blocks off
 with a way to me (9 path blocks)`, the chore's own reason; Track CT1; which hostiles count:
-[dev/survival.md](dev/survival.md) "The mend chore"). Its relation to the queue is one of:
+[dev/survival.md](dev/survival.md) "The mend chore"); a chore with work due out of the home area says so the same
+way (`repair on (autoRepair; ...), not here: 43 blocks from home, out of the home area`; Track RF23,
+[dev/home.md](dev/home.md) "The home area"). Its relation to the queue is one of:
 
 - `running`: the chore has the body now;
 - `queue waits`: it has the body and a job waits for it;

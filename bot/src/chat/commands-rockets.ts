@@ -21,7 +21,7 @@ import type { TripStock } from '../tasks/process/readiness.ts';
 import { ROCKETS_THREAT, RocketsController, rocketsReply } from '../tasks/process/rockets.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { isChoreTime } from './commands-food.ts';
-import { homeControlOf } from './commands-home.ts';
+import { homeAreaOf, homeControlOf } from './commands-home.ts';
 
 export interface RocketCommandExtra {
   /** World clock (tasks/night.ts WorldClock): the chore runs by day. Unknown time counts as day. */
@@ -133,6 +133,7 @@ export function registerRocketCommands(d: CommandDeps, extra: RocketCommandExtra
     },
     position: () => mobility.loop.state.pos,
     home: () => task.home?.get(),
+    homeArea: homeAreaOf(task), // Track RF23: the home area, every home chore's rule
     isDay: () => isChoreTime(extra.clock?.time),
     threat,
     canFly: () => {

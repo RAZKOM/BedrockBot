@@ -28,6 +28,8 @@ import { done, errorResult, failed, partial, type JobResult } from './result.ts'
 import { netherOffer, type NetherSource, type NetherStep } from '../nether-trip.ts'; // Track NQ1: the quartz trip
 import { DEFAULT_THROWAWAY_MIN, throwawaySpare } from '../../skills/survival/keeper.ts'; // Track RF16
 import { cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
+import { choreArea, choreHere } from '../home-area.ts';
+import type { HomeAreaLook } from '../../skills/home/reach.ts';
 
 /**
  * Decision 0150: how a mend job ended: mended = done; stopped = cancelled by who stopped it; some uses gained but not
@@ -195,25 +197,8 @@ export const MEND_CHORE_SHARE = 0.75;
 export const MEND_CHORE_ITEMS_HOUR = 32;
 /** The chore smelts only what pays this much an item (raw iron, copper, gold): not cobblestone, not food. */
 export const MEND_CHORE_MIN_XP = 0.7;
-/** The chore runs with the bot this near home (blocks, horizontal) and no hostile this near. */
+/** No hostile this near that can reach the bot or shoot it when the chore starts (tasks/mend-threat.ts choreThreat; blocks). */
 export const MEND_CHORE_HOME = 16;
-/**
- * Track M15 (F5): ... or this near one of the home's containers (the ones the home chore walks to: within
- * homeChestRadius of home). On the Realm the bot idled by the barrels where the chest scan ends, 21.5 from home: the
- * chore never started there, and said nothing.
- */
-export const MEND_CHORE_CONTAINER = 6;
-
-/**
- * Track M15 (F5): the home's area as the chores walk it: within MEND_CHORE_HOME of home (horizontal), or within
- * MEND_CHORE_CONTAINER of one of its containers. Undefined: inside; else how far from home the body stands.
- */
-export function outOfHomeArea(me: Vec3, home: Vec3, containers: readonly Vec3[] = []): number | undefined {
-  const d = Math.hypot(me.x - home.x, me.z - home.z);
-  if (d <= MEND_CHORE_HOME) return undefined;
-  if (containers.some((c) => Math.hypot(me.x - (c.x + 0.5), me.z - (c.z + 0.5)) <= MEND_CHORE_CONTAINER && Math.abs(me.y - c.y) <= MEND_CHORE_CONTAINER)) return undefined;
-  return d;
-}
 /** One chore pass's time bound (minutes): a smelt of 32 is 320 s, with the walks and the withdrawal. */
 export const MEND_CHORE_MINUTES = 10;
 /** After a pass that mended nothing (ms). */
@@ -482,9 +467,14 @@ export function planMendSource(s: MendSourceState, o: { trips: boolean; critical
   const offers = mendOffers(s, { oreRisky: true });
   const c = chooseOffer({ points: s.points, critical: o.critical }, o.near !== undefined ? nearOffers(offers, o.near) : offers, { trips: o.trips });
   const best = c.best;
-  if (best?.passive) return { kind: 'none', why: `${best.what} pay the most now (${ppmWords(best.rate)})`, wait: true };
+  // Track RF23 (RC23 F3): a portal passed over as refused is said in a few words (`the portal: mined out, offered again in
+  // 24 min`): the chore's `not now` and `!mend status` said only what paid the most
+  const n = s.nether && !s.tried.has('nether') ? s.nether : undefined;
+  const portal = n?.refused ? `the portal: ${n.refusedShort ?? n.refused}` : undefined;
+  if (best?.passive) return { kind: 'none', why: `${best.what} pay the most now (${ppmWords(best.rate)})${portal ? `; ${portal}` : ''}`, wait: true };
   if (best?.step) return best.step;
-  return { kind: 'none', why: `no source of experience: ${c.why ?? 'none near'}` };
+  const why = c.why ?? 'none near';
+  return { kind: 'none', why: `no source of experience: ${why}${portal && !why.includes('the Nether') ? `; ${portal}` : ''}` };
 }
 
 /** Track RF17 (F3): the offers a choice line names at most (the chosen one apart). */
@@ -1085,8 +1075,11 @@ export interface MendChoreDeps {
   /** By day (the chores' clock). */
   isDay(): boolean;
   home(): Vec3 | undefined;
-  /** Track M15 (F5): the home's containers (the home chore's: skills/home/logistics.ts records): the area round them is home's too. */
-  homeContainers?(): readonly Vec3[];
+  /**
+   * Track RF23: where the body stands against the home area (HomeLogistics.area: the home point's reach and the known home
+   * containers' and anvil's; Track M15 (F5) made it round the containers first); without it the home point's reach.
+   */
+  homeArea?(): HomeAreaLook | undefined;
   position(): Vec3;
   /**
    * What keeps the chore from the body: its line, or undefined. Track RF12 (F2): a hostile within MEND_CHORE_HOME that can
@@ -1124,12 +1117,10 @@ const HOLD_WHY = 'held by !mend stop';
 
 /** Track RF12: `!mend status`'s reason while a hostile keeps the chore off (`not now: a zombie 9 blocks off ...`). */
 const THREAT_WHY = 'not now: ';
-/** Track M15 (F5): `!mend status`'s reason while the body stands out of the home's area (`not here: 22 blocks from home ...`). */
-const AWAY_WHY = 'not here: ';
 
 /**
- * autoMend (auto, PRIORITY.chore, default off): by day, no user process, the bot within MEND_CHORE_HOME of home, no hostile
- * that near, a Mending piece at or under MEND_CHORE_SHARE of its uses and the hour's bound not reached: a `!mend` job with
+ * autoMend (auto, PRIORITY.chore, default off): by day, no user process, the bot in the home area (Track RF23:
+ * tasks/home-area.ts), no hostile within MEND_CHORE_HOME that can reach it, a Mending piece at or under MEND_CHORE_SHARE of its uses and the hour's bound not reached: a `!mend` job with
  * the cheap sources only (the furnace outputs where the cooker looks, a smelt of raw metal out of the chests at home in
  * reach), never the ore near or the post. A pass that mended nothing waits MEND_CHORE_BACKOFF_MS.
  */
@@ -1186,18 +1177,15 @@ export class MendChore extends BaseProcess {
       this.lastWhy = 'no home set';
       return false;
     }
-    const me = d.position();
-    // Track M15 (F5): the home's area (home and its containers); out of it the chore says why once (the log, `!mend status`)
-    const away = outOfHomeArea(me, home, d.homeContainers?.() ?? []);
-    if (away !== undefined) {
-      if (!this.lastWhy.startsWith(AWAY_WHY)) d.log?.info(`mend chore: not here: ${plural(Math.round(away), 'block')} from home, out of its area (over ${MEND_CHORE_HOME} from home and ${MEND_CHORE_CONTAINER} from its containers)`);
-      this.lastWhy = `${AWAY_WHY}${plural(Math.round(away), 'block')} from home, out of its area`;
-      return false;
-    }
-    if (this.lastWhy.startsWith(AWAY_WHY)) this.lastWhy = '';
     const low = choreLow(d.pieces());
     // Track K9: with none carried, a piece the upkeep parked at home is taken back first
     const back = low ? undefined : d.parked?.();
+    // Track RF23 (Track M15, F5 first): the home area (tasks/home-area.ts), the rule every home chore starts by; out of it
+    // with a piece to mend the chore says why once (the log, `!mend status`)
+    const here = choreHere(choreArea(d.homeArea?.(), home, d.position()), this.lastWhy, !!low || !!back);
+    this.lastWhy = here.why;
+    if (here.said) d.log?.info(`mend chore: ${here.said}`);
+    if (!here.here) return false;
     if (!low && !back) {
       this.lastWhy = `no Mending piece at or under ${Math.round(MEND_CHORE_SHARE * 100)} % of its uses`;
       return false;

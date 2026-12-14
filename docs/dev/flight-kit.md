@@ -139,7 +139,7 @@ readiness pass, `rocketsReply`, the status lines), `chat/commands-rockets.ts` (t
   (any room it has; a box of rockets only, so it stays the fireworks box, `Supply.putInto`); with no fireworks box they
   stay loose. The room chore's rule (loose rockets beyond two stacks into the box) is unchanged.
 - **Where it runs.** `!rockets [n] | status` (a user process, priority 40); the rockets chore (auto, priority 30,
-  `autoRockets`, default off): by day, idle, within 16 blocks of home, no hostile within 16 that can reach the bot or
+  `autoRockets`, default off): by day, idle, in the home area (docs/dev/home.md "The home area"; Track RF23, before: within 16 blocks of home), no hostile within 16 that can reach the bot or
   shoot it (`ROCKETS_THREAT`, Track CT1: docs/dev/survival.md "The mend chore"; `not now: ...` in `!rockets
   status`), under
   the target with a step to take; 30 s after a pass that gained rockets, 10 minutes after one that did not; it walks
@@ -367,7 +367,7 @@ slot hides a new one behind it, and the kit looks in no box or chest; the stock 
   its elytra, and the flight's preparation asks it again before the kit check (a walk's re-checks only look: nothing
   moves while a walk runs); the trip readiness (docs/dev/pve.md "Trip readiness") an `elytra` phase before a long trip that
   may fly, carried sources only; `!elytra [status]` (a user process, priority 40); the elytra chore (auto, priority 30,
-  `autoElytra`, default off): by day, idle, within 16 blocks of home (`ELYTRA_HOME`), no hostile within 16 that can
+  `autoElytra`, default off): by day, idle, in the home area (docs/dev/home.md "The home area"; Track RF23, before: within 16 blocks of home), no hostile within 16 that can
   reach the bot or shoot it (`ELYTRA_THREAT`, Track CT1: docs/dev/survival.md "The mend chore"; `not now:
   ...` in `!elytra status`). It runs before the rockets in the registration order, since the rockets' trip step asks whether
   the kit flies. `elytraSpare` (default on) switches the takeoff's and the readiness's swap and the keep rule; off, the
@@ -520,8 +520,10 @@ food/cook.ts -200001, combat/shield.ts -300001, craft/crafter.ts -400001).
   replies are cut at 256 characters; the parts are packed under `REPLY_MAX`, 240). `!repair status`: the elytra, its
   tag and the renewals left, what a full renewal costs, the membranes carried, boxed and at home, the level, the anvil
   and the chore.
-- **The chore** (`autoRepair`, default off; a goal row, `elytra renewal`): by day, idle within 16 blocks of home
-  (`REPAIR_HOME`), no hostile within 16 that can reach the bot or shoot it (`REPAIR_THREAT`, "Hostiles" below), an
+- **The chore** (`autoRepair`, default off; a goal row, `elytra renewal`): by day, idle in the home area
+  (docs/dev/home.md "The home area"; Track RF23, before: within 16 blocks of home, `REPAIR_HOME`; out of it with the
+  elytra at hand or a worn spare due, `not here: 43 blocks from home, out of the home area` in `!repair status`, its
+  goal row and once in the log), no hostile within 16 that can reach the bot or shoot it (`REPAIR_THREAT`, "Hostiles" below), an
   anvil within 24, the elytra at hand under 100 uses over its
   worn limit (the stock rule's line), a Mending one only as a last resort (`mendingLastResort`, below), membranes to
   hand and the levels. It uses membranes only (a combine spends an elytra: the owner's call) and never the last
@@ -550,7 +552,9 @@ food/cook.ts -200001, combat/shield.ts -300001, craft/crafter.ts -400001).
   renewal, so a renewal it makes always leaves one more: the penalty after it is at most 31, never 63. The upkeep's
   decision gets the refusal as `ElytraUpkeepInput.noRenew`: the renew option is refused and neither the no-anvil ask
   nor the kept-last-renewal line is said for it. `!repair` on one kept up by a source is refused with what mends it
-  (`mendFirstWhy` with the source named) unless `anyway` or `last`; `!repair status` and the takeoff's hint offer
+  (`mendFirstWhy` with the source named) unless `anyway` or `last`, before any process starts (Track RF23:
+`RepairController.refusal`, the job's own `precheck`; on the Realm a refused `!repair elytra` started a `repair`
+process that cut the home chest scan and left `job repair failed` as an away note); `!repair status` and the takeoff's hint offer
   `anyway` alike. From Track K9 to EL1 the chore renewed a Mending elytra whenever the anvil was quicker than the
   chore's mending (decision 0121 point 10), and the upkeep whenever it saved the build time.
 - **Levels, not points**: the anvil takes whole levels, and a level is more experience the higher the bot is (7 points
