@@ -585,11 +585,3 @@ not worth the time.
 
 Measured: unit rf19.test.ts (F2, F3 fail on the base source). Details in [../dev/survival.md](../dev/survival.md)
 "`!mend`: the job and its sources" and "The mend chore".
-
-## Addendum (2026-12-14): a blast furnace or smoker smelts at its own rate (Track SB1)
-
-The offers priced every smelt at a furnace's 6 items a minute. With a blast furnace where the cooker looks, a smelt of
-raw metal or ore runs at 12 (raw iron 8.4 points a minute, not 4.2), and with a smoker a cook at 12 (4.2, not 2.1)
-(`MendSourceState.fast`, `mendItemMs`). A typed `!mend`'s step is fitted to its bound at that rate too (`!mend elytra
-1` puts 9 raw iron in, not 4). Measured: the offer for 32 raw iron with the bot's own cookers read on bds-home, 4.2
-before, 8.4 after; unit sb1.test.ts. Details in [../dev/survival.md](../dev/survival.md) "The offers".

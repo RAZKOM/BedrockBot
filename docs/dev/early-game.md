@@ -277,9 +277,7 @@ setbacks").
 
 ### Smelting: the bot waits by the furnace
 
-A furnace smelts an item in 200 ticks (10 s); a smoker takes food only and a blast furnace raw metal and ore only, each
-in 100 ticks. A blast furnace that stands where the cooker looks smelts the ores and raw metal first, the furnace the
-rest after (Track SB1, docs/dev/food.md "Cooking in a furnace or smoker"); the bot never makes one. `!smelt` keeps the
+A furnace smelts an item in 200 ticks (10 s); a smoker takes food only and a blast furnace ores only. `!smelt` keeps the
 furnace's container open for the whole smelt and takes the output when the input is used up: 33 raw iron is 5.5 minutes
 standing there. The other way (put the input in, walk off to the next step, come back) needs a second trip and a
 furnace nobody else uses in between; it is not built. A flee or a guard fight closes the container; the furnace smelts

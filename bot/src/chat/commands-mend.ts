@@ -690,7 +690,6 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     netherSource: () => nether?.source(), // Track NQ1
     nether: (step, stop) => netherStep(line, step, stop),
     netherRunning: () => nether?.current() !== undefined, // Track RF19
-    fastCookers: () => smeltControlOf(task)?.fastCookers?.(), // Track SB1: a blast furnace or smoker smelts at twice the rate
     // Track XP1: the planner's sources and their prices
     oreWalk: () => oreNear,
     fishing,

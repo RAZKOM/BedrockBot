@@ -69,9 +69,7 @@ the chores and jobs near home walk home (the home-return process, when a home is
   from home keeps its raw food instead of walking home to cook it (`cook: no furnace or smoker within 32 blocks; the
   raw food is kept (!cook cooks it at home)`). `!cook`: a furnace or smoker (lit or not; blast furnaces do not cook
   food) within 16 blocks of home (of the bot without a home), found with `World.find` (cached marks too when a world
-  cache is open). The fastest that takes the input comes first, then the nearest to the bot (`cookerOrder`, Track
-  SB1): a smoker before a furnace for food, a blast furnace before a furnace for raw metal and ore. The furnace a smelt
-  set down or found (`prefer`) goes before the cookers no faster than it, never before a faster one.
+  cache is open), nearest to the bot first.
 - **No furnace** (`cookFurnace`, on): with raw food and no furnace where the cook looks, the bot crafts one from 8
   cobblestone and sets it down (skills/food/furnace.ts): `!cook` always, a hunt only within reach of home and keeping 16
   cobblestone. It goes next to the bot once it stands within 3 of home (it walks there first), or next to the bot
@@ -82,16 +80,12 @@ the chores and jobs near home walk home (the home-return process, when a home is
   empty slot, close. A furnace cooks an item in 200 ticks (10 s), a smoker in 100.
 - **No fuel**: the raw food stays carried (a stack already cooking that runs dry comes back out) and stays raw (the
   eat rules eat it raw when nothing better is there).
-- A furnace whose input holds something else is left alone: the run goes on to the next cooker that takes its input,
-  and ends `furnace_busy` only when none is left. An interrupted cook (a guard fight) leaves
+- A furnace whose input holds something else is left alone (`furnace_busy`). An interrupted cook (a guard fight) leaves
   the food in the furnace; the next `!cook` / hunt takes the output and goes on. The cooker waits at the furnace for the
   whole batch.
 - **Smelting** uses the same cooker (`!smelt`, the obtain job's smelt step: raw ore, sand, cobblestone, logs to
-  charcoal; skills/food/smelt.ts). A smoker takes food only, a blast furnace raw metal and ore only, a furnace
-  everything. A run starts with the input the fastest cooker near takes (the raw iron before the sand when a blast
-  furnace stands there); once that cooker has smelted all it takes, what is left goes on to the next cooker that takes
-  it (`COOK_STAGES`: the sand to the furnace), one cooker at a time. The cooker never runs two cookers at once, and it
-  never crafts or places a blast furnace or smoker.
+  charcoal; skills/food/smelt.ts). A smoker takes food only, a blast furnace ores only (not used yet); a furnace takes
+  both.
 
 ### Fuel before the input
 
@@ -336,7 +330,7 @@ Probe (raw requests with the truth pack reading the block inventory every second
 | Step | Packet | Server answer |
 |---|---|---|
 | open | the chest click (docs/wood.md): `inventory_transaction { transaction_type: 'item_use', transaction_data: { action_type: 'click_block', block_position: furnace, face, hotbar_slot, held_item, player_pos: eye, click_pos: face centre, block_runtime_id: the furnace's } }` | `container_set_data` window 2 properties 2 and 3 = 0, `container_open { window_id: 2, window_type: 'furnace'` (smoker: `'smoker'`)`, coordinates, runtime_entity_id: -1 }`, `inventory_content { window_id: 2, input: 3 items }` (also inventory, armor, ui, offhand, then window 2 again) |
-| input | `item_stack_request { requests: [{ request_id, actions: [{ type_id: 'place', legacy_type_id: 1, count: 4, source: { slot_type: { container_id: 'hotbar' }, slot: 0, stack_id: 5 }, destination: { slot_type: { container_id: 'furnace_ingredient' }, slot: 0, stack_id: 0 } }], custom_names: [], cause: 'chat_public' }] }`; smoker: `container_id: 'smoker_ingredient'`; blast furnace: `'blast_furnace_ingredient'` (window_type `'blast_furnace'`, Track SB1) | `inventory_slot { window_id: 2, slot: 0, beef x4 (same stack id) }`, `item_stack_response ok` with containers `hotbar` slot 0 count 0 and `furnace_ingredient` slot 0 count 4 |
+| input | `item_stack_request { requests: [{ request_id, actions: [{ type_id: 'place', legacy_type_id: 1, count: 4, source: { slot_type: { container_id: 'hotbar' }, slot: 0, stack_id: 5 }, destination: { slot_type: { container_id: 'furnace_ingredient' }, slot: 0, stack_id: 0 } }], custom_names: [], cause: 'chat_public' }] }`; smoker: `container_id: 'smoker_ingredient'` | `inventory_slot { window_id: 2, slot: 0, beef x4 (same stack id) }`, `item_stack_response ok` with containers `hotbar` slot 0 count 0 and `furnace_ingredient` slot 0 count 4 |
 | fuel | the same with `destination: { container_id: 'furnace_fuel', slot: 1 }` (smoker too) | `inventory_slot` slot 1, response ok (hotbar count 1 left, `furnace_fuel` count 1 with a new stack id); the coal is taken at once (`inventory_slot` slot 1 empty), the block turns `lit_furnace` / `lit_smoker`, `container_set_data` property 2 = 1600 (smoker 800), property 1 counting down every tick |
 | cooking | (none) | every 200 ticks (smoker 100): `inventory_slot` slot 2 (output +1) and slot 0 (input -1) |
 | output | `{ type_id: 'take', legacy_type_id: 0, count: 4, source: { container_id: 'furnace_output', slot: 2, stack_id }, destination: { container_id: 'hotbar', slot: 0, stack_id: 0 } }` (smoker too) | `inventory_slot` slot 2 empty, response ok (`furnace_output` count 0, `hotbar` slot 0 count 4 with the output's stack id) |

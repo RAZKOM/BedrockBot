@@ -219,8 +219,7 @@ or held, so the bot takes care of it:
   A carried spare elytra that covers the trip goes on instead. A part is flown only when it is about 200 blocks or
   more and saves half a minute on walking it.
 
-What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour, twice that on a blast furnace
-near home (the bot uses one you placed, and chooses its sources with that rate); fishing with a plain rod about
+What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour; fishing with a plain rod about
 700, with Lure III about 1 900 (measured: by itself at home the bot took an elytra from 132 to 392 of its 432 uses in 8
 minutes; a whole elytra in about 14 minutes); a whole elytra is 432 uses. A flight wears
 about 1.2 uses a second.
