@@ -147,6 +147,20 @@ and the shell opens once the mobs are gone (`noheal`). At food 6 or under the fl
 sprint first). On the Realm a shell ate a bite at food 18 and 19 (1 or 2 points of a cod's 2 kept): 18 cod went in
 three shells, then the bot sat at health 5.8 with nothing to eat. The automatic eating out of danger is unchanged.
 
+### Health that stops short of full
+
+Track RF24, skills/survival/eat.ts `regenMark`. The server's natural regeneration heals whole points, and only while a
+whole point fits under 20. Measured on bds-home (BDS 1.26.65, food 20, saturation 5, the truth pack's health against the
+bot's `minecraft:health` reading, every second): 19 went to 20 and 18.25 to 19.25 within 4 s, then 19.25 stayed 15 s;
+in netherite armour `/damage 2 entity_attack` left 19.568, then 19.136, each unchanged for 12 to 20 s; with no armour
+`/damage 1` left 19 and it healed to 20. The bot's reading was the server's to three places at every look: nothing is
+stale. An armoured hit takes a part of a point, so the health stops up to a point short of 20 until a whole point is
+lost again (on the Realm 19.2 for 13 minutes with food 20). The game's bar shows it full. A mark a wait holds for is met
+at 19 when it is higher (`regenMark`): the archers' shell opens at 19 (`HOLD_HEALTH`, before 20: never met after an
+armoured hit, so the shell stayed shut until the job was stopped), and the flee's recovery mark (`fleeHealth` +
+`FLEE_RECOVER`, the carry-on mark, the walk home to heal) is at most 19 (before 20 with `fleeHealth` 14 or more). Nothing
+eats for the lost part: food does not heal it.
+
 ### Rotten flesh and the Hunger effect
 
 `skills/survival/eat.ts`. Rotten flesh gives 4 points and the Hunger effect (effect 17, 30 s at level I on Bedrock).

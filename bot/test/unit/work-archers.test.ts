@@ -171,7 +171,7 @@ describe('ArchersProcess', () => {
     s.m.tick();
     await s.ticks(15);
     s.setNear([{ x: me.x - 12, y: me.y, z: me.z }]);
-    s.setHealth(HOLD_HEALTH - 1);
+    s.setHealth(HOLD_HEALTH - 0.5); // (Track RF24: HOLD_HEALTH is 19; under it by less than SHELL_HIT from 20)
     s.advance(CLEAR_MS + 1);
     await s.ticks(15);
     expect(s.p.phase).toBe('hold'); // not at full health
@@ -185,6 +185,20 @@ describe('ArchersProcess', () => {
     ]);
     expect(s.m.active?.name).toBe('mine');
     expect(s.p.counts.cleared).toBe(1);
+    expect(s.job.stopped).toBe(false);
+  });
+
+  it('Track RF24: the health stopped short of 20 after armoured hits (19.2, natural regeneration heals whole points only): full, the shell opens (before: shut until the job was stopped)', async () => {
+    const s = setup();
+    s.m.tick();
+    await s.ticks(15);
+    s.setNear([{ x: me.x - 12, y: me.y, z: me.z }]);
+    s.setHealth(19.24);
+    await s.ticks(10);
+    s.advance(CLEAR_MS + 1);
+    await s.ticks(15);
+    expect(s.p.counts.cleared).toBe(1);
+    expect(s.m.active?.name).toBe('mine');
     expect(s.job.stopped).toBe(false);
   });
 

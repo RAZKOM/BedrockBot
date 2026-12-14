@@ -24,6 +24,7 @@
 // run of 5 took 33, the lowest 2, nothing mined), and going out of the shell at the nearest one at a time (the job
 // sooner, 54 to 66 s against 57 to 81, but 4 to 8 a run against 0 to 4).
 import { silentLogger, type Logger } from '../log.ts';
+import { MAX_HEALTH, regenMark } from '../skills/survival/eat.ts';
 import { openSide, seal, type SealDeps } from '../skills/survival/seal.ts';
 import type { Vec3 } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
@@ -35,8 +36,11 @@ export const ARCHERS_MIN = 2;
 export const ARCHERS_RANGE = 16;
 /** One within this (feet, level): the reflex strikes it, the rule waits. */
 export const ARCHERS_REACH = 4;
-/** Wait for this health before going on (a full bar). */
-export const HOLD_HEALTH = 20;
+/**
+ * Wait for this health before going on: a full bar as natural regeneration fills it (Track RF24, eat.ts regenMark: after
+ * an armoured hit the health stops up to a point short of 20; at 20 the shell stayed shut until the job was stopped).
+ */
+export const HOLD_HEALTH = regenMark(MAX_HEALTH);
 /** ... and for the archers to stay away this long (ms; a skeleton forgets a target it cannot see after 3 s). */
 export const CLEAR_MS = 3000;
 /** A job that has waited this long in all (ms) is stopped. */

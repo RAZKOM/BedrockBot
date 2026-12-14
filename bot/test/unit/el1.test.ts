@@ -425,7 +425,8 @@ describe('Track RP1: the repair chore (RC22)', () => {
     let t: ReturnType<RepairDeps['threat']> = { why: 'a husk 9 blocks off with a way to me (9 path blocks)', pending: false };
     const { w, c } = held({ threat: () => t });
     expect(c.chore.running).toBe(false);
-    expect(c.chore.lastWhy).toBe('not now: a husk 9 blocks off with a way to me (9 path blocks)');
+    // (Track RF24: said under repairSpares, the work due being a worn spare's)
+    expect(c.chore.spareWhy).toBe('not now: a husk 9 blocks off with a way to me (9 path blocks)');
     t = { why: 'a drowned 12 blocks off, its way to me not known yet', pending: true };
     w.clock.now += 1000;
     w.d.processes.tick();

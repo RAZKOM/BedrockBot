@@ -527,8 +527,9 @@ with its uses known (read there by the bot); never one a trip left at home, neve
 - **Hostiles**: only one that can come to the bot or shoot it holds the pass off, as for the mend chore: a walker with
   a way to the bot, a shooter with a line on it, a flying mob in sight. Drowned in water under the floor, a zombie
   behind a wall or in a pit do not. A hostile whose way the bot has not worked out yet keeps a pass from starting, not
-  one under way. The same holds for the `autoRepair` chore. `!repair status` says what holds it: `autoRepair on (not
-  now: a husk 9 blocks off with a way to me (9 path blocks))`.
+  one under way. The same holds for the `autoRepair` chore. `!repair status` says what holds it, next to the setting
+  whose work is due, and only when some is: `repairSpares on (not now: a husk 9 blocks off with a way to me (9 path
+  blocks))`; at night `repairSpares on (not now: night)`.
 - **Turned off, or `!stop`**: a pass planned or under way is dropped; the chore looks again afresh later, from where
   the bot is then.
 - **Out of reach**: a worn spare at home with the bot too far from the chests is said so (`spares: the worn spare

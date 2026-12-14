@@ -257,7 +257,12 @@ neighbour. The rules (`targeting.pickThreat`, `skills/combat/pathReach.ts`, `Com
   is beyond the limit + 2.5 is skipped without a probe.
 - **Cache**: one probe at a time; a verdict is kept per mob for 5 s and probed again when the mob, or the bot, moved more
   than 3 blocks; a start that is not standable (in the air) gives no verdict and is tried again after 0.5 s. A crowd of 10
-  costs one probe per tick at most, usually far fewer.
+  costs one probe per tick at most, usually far fewer. The last verdict stays readable (`PathReach.peek`) for 30 s
+  (`KEEP_MS`, the guard's prune drops it after), also while the next probe runs and past an attempt with no verdict: the
+  home chores' rule (docs/dev/survival.md "The mend chore") reads it meanwhile. Before (Track RF24), the prune dropped
+  a verdict as it went stale, so every 5 s a drowned penned 5 blocks under the home floor was `its way to me not known
+  yet` for the few ticks its next probe ran: a repair pass started a tick before was cut and started again 0.11 s later
+  (Realm check 25).
 - **Restraint while a user walk runs** (**`guardWhileWalking`**, `reach` | `near` | `all`, default `near`): while any user
   process other than a kill job runs and is not held by `!pause` (come, follow, goto, get, unload, build, explore, gather,
   farm, mine, food ...), guard engages only a mob within reach (in sight), or (`near`) a melee threat, a creeper or an

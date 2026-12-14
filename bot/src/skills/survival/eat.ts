@@ -196,6 +196,21 @@ export function chooseFood(slots: readonly (ItemStack | null | undefined)[], s: 
 /** natural regeneration needs the food bar at this or over. */
 export const REGEN_FOOD = 18;
 
+/** A player's full health. */
+export const MAX_HEALTH = 20;
+
+/**
+ * Track RF24, docs/dev/survival.md "Health that stops short of full": a health mark natural regeneration reaches. The
+ * server heals whole points, and only while a whole point fits under the max (measured on BDS 1.26.65 with food 20:
+ * 19 -> 20, 18.25 -> 19.25, then 19.25 stays, as do 19.57 and 19.14 after armoured hits; the bot's reading is the
+ * server's to three places): an armoured hit takes a part of a point, so the health stops up to a point short of 20 (on
+ * the Realm 19.2 for 13 minutes). A mark over MAX_HEALTH - 1 is met at MAX_HEALTH - 1; a wait for a full bar would
+ * never end.
+ */
+export function regenMark(mark: number): number {
+  return Math.min(mark, MAX_HEALTH - 1);
+}
+
 /**
  * Track M15 (W5), docs/dev/survival.md "A bite while waiting": the bite for a body that waits (in a shell, or fleeing at low
  * health), every point of it kept. Of the foods carried (chooseFood's rules: no precious one at health 6 or over, a bad

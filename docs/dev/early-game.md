@@ -869,7 +869,9 @@ started the next one.
 
 **The rule (`workArchers`, off).** With guard off, while two archers or more within 16 shoot at a job at work: wall in
 where it stands with throwaway blocks (the night shell's wall, the side facing the nearest first), eat, and open the
-side away from them once fewer than two are within 16 at full health; the job is stopped after 60 s walled in. A hit in
+side away from them once fewer than two are within 16 at full health (19 or more: natural regeneration stops up to a
+point short of 20 after an armoured hit, docs/dev/survival.md "Health that stops short of full"); the job is stopped
+after 60 s walled in. A hit in
 the shell gives the body back to the flee (out of it, no shell for 30 s); 5 s between shells. It leaves up to 8 blocks
 of its shell where the job was. The wall works because of what a skeleton does without a line on its target: it walks
 up to it. At the wall it is in the reflex's reach, and the reflex kills one, then `workGuard` fights the other from

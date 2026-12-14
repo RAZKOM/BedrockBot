@@ -66,7 +66,7 @@ import { MEND_DEFAULT_MIN } from './mend.ts';
 import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, elytraHand, flySeconds, keepLine, parkLine, rocketHold, rocketsKeep, tripsWith, UPKEEP, usableTool, walkSeconds, type Means, type ParkItem, type ToolHand } from '../../skills/items/upkeep.ts';
 import { elytraMax, elytraWornLimit, isElytra, isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
-import { cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
+import { cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
 import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
 import type { HomeAreaLook } from '../../skills/home/reach.ts';
 
@@ -1182,7 +1182,7 @@ export class RepairChore extends BaseProcess {
     const hand = !!d.settings.get('autoRepair');
     const spares = !!d.settings.get('repairSpares');
     if (!hand && !spares) return false;
-    if (!d.isDay() || d.processes.userProcesses().length > 0 || !(d.idle?.() ?? true)) return false;
+    if (d.processes.userProcesses().length > 0 || !(d.idle?.() ?? true)) return false;
     const home = d.home();
     if (!home) {
       this.lastWhy = 'no home set';
@@ -1199,15 +1199,22 @@ export class RepairChore extends BaseProcess {
     const here = choreHere(choreArea(d.homeArea?.(), home, d.position(), d.settings), notHere ?? this.lastWhy, handDue || spareDue);
     const away = here.why.startsWith(NOT_HERE);
     const clear = (w: string): string => (w.startsWith(NOT_HERE) ? '' : w);
+    const lastSpare = this.spareWhy;
     this.lastWhy = away && handDue ? here.why : clear(this.lastWhy);
     this.spareWhy = away && spareDue ? here.why : '';
     if (here.said) d.log?.info(`repair chore: ${handDue ? '' : 'spares: '}${here.said}`);
     if (!here.here) return false;
+    // Track RF24 (RC25 F2): the chore runs by day; by night it says so where work is due (before: it returned before
+    // any reason, so a worn spare due at night said nothing)
+    if (!d.isDay()) {
+      this.held('night', handDue, spareDue, lastSpare);
+      return false;
+    }
     // Track RP1 (RC22 F1): only a hostile that can reach the bot or shoot it (choreThreat); one whose way is not known yet
     // waits for its probe, saying nothing
     const t = d.threat();
     if (t) {
-      if (typeof t === 'string' || !t.pending) this.lastWhy = `not now: ${typeof t === 'string' ? t : t.why}`;
+      this.held(typeof t === 'string' ? t : t.pending ? undefined : t.why, handDue, spareDue, lastSpare);
       return false;
     }
     let why: string | undefined;
@@ -1264,6 +1271,19 @@ export class RepairChore extends BaseProcess {
     this.lastWhy = why ?? '';
     if (wait) this.nextTry = now + REPAIR_BACKOFF_MS;
     return false;
+  }
+
+  /**
+   * Track RF24: why the chore waits now (`night`, a hostile; undefined: a probe still running, the last reason kept), as
+   * `not now: <why>` under the setting whose work is due (the elytra's under autoRepair, a spare's under repairSpares);
+   * with nothing due a `not now` is said nowhere. Before, a hostile's was set under autoRepair with nothing due (RC24 F4,
+   * RC25 F1: `not now: a drowned 6 blocks off, its way to me not known yet` at home, all renewed).
+   */
+  private held(why: string | undefined, handDue: boolean, spareDue: boolean, lastSpare: string): void {
+    const w = why === undefined ? undefined : `${NOT_NOW}${why}`;
+    const clear = (s: string): string => (s.startsWith(NOT_NOW) ? '' : s);
+    this.lastWhy = handDue ? (w ?? this.lastWhy) : clear(this.lastWhy);
+    this.spareWhy = spareDue ? (w ?? (lastSpare.startsWith(NOT_NOW) ? lastSpare : '')) : '';
   }
 
   drop(): void {

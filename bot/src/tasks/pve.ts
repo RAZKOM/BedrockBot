@@ -48,7 +48,7 @@ import { FollowController, type FollowLoop, type FollowTarget } from '../skills/
 import type { Goal, NavGoal } from '../skills/nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../skills/types.ts';
 import { headInWater } from '../skills/survival/surface.ts';
-import { boundedBite, chooseFood, foodInfo } from '../skills/survival/eat.ts'; // the eat floor
+import { boundedBite, chooseFood, foodInfo, regenMark } from '../skills/survival/eat.ts'; // the eat floor; Track RF24: the recovery mark natural regeneration reaches
 import { EAT_BEFORE_SPRINT_LOST } from '../skills/survival/index.ts';
 import { BladeProcess, type BladeSmith } from './process/blade.ts';
 import { RiseProcess, type RiseView } from './creeper-rise.ts'; // `creeperRise`
@@ -232,7 +232,10 @@ export function creeperStrikesEnough(health: number | undefined, damage: number)
 }
 /** A hard trigger with the threat this close ignores the cooldown after a flight (immediate danger). */
 export const FLEE_URGENT = 6;
-/** After a flight, keep away from hostiles until the health is back to fleeHealth + this (for up to FLEE_RECOVER_MS). */
+/**
+ * After a flight, keep away from hostiles until the health is back to fleeHealth + this (for up to FLEE_RECOVER_MS); Track
+ * RF24: at most MAX_HEALTH - 1 (eat.ts regenMark: natural regeneration stops up to a point short of 20).
+ */
 export const FLEE_RECOVER = 6;
 const FLEE_RECOVER_MS = 60_000;
 /** While recovering, a melee hostile this close starts a flight. */
@@ -1141,7 +1144,7 @@ export class PveController {
     this.healProcess = this.processes.add(
       new HealHomeProcess({
         on: () => this.rules.healHome,
-        view: () => (deps.inactive() || !loop.state.ready || this.health() <= 0 ? undefined : { me: this.position(), health: this.health(), mark: Math.min(20, this.fleeHealth + FLEE_RECOVER), shelter: this.d.shelter(), home: this.d.home() }),
+        view: () => (deps.inactive() || !loop.state.ready || this.health() <= 0 ? undefined : { me: this.position(), health: this.health(), mark: regenMark(this.fleeHealth + FLEE_RECOVER), shelter: this.d.shelter(), home: this.d.home() }),
         blocked: (me, to) => this.homeWayBlock(me, to),
         fleeing: () => this.flyHandover() || this.processes.active === this.fleeProcess,
         userIds: () => this.processes.userProcesses(),
@@ -3034,7 +3037,7 @@ export class PveController {
 
   /** Track M13: the health to carry on at once the threat is gone (the flight's recovery mark, fleeHealth + FLEE_RECOVER). */
   carryOnHealth(): number {
-    return Math.min(20, this.fleeHealth + FLEE_RECOVER);
+    return regenMark(this.fleeHealth + FLEE_RECOVER);
   }
 
   /**
@@ -3572,7 +3575,7 @@ class FleeProcess extends BaseProcess {
         if (r.flew) c.healProcess.arm(); // `healHome`: down somewhere else, at low health
         if (r.flew) {
           // down somewhere else: the flight on foot's recovery rule holds from here (no fight below fleeHealth + 6)
-          this.recoverTo = Math.min(20, c.fleeHealth + FLEE_RECOVER);
+          this.recoverTo = regenMark(c.fleeHealth + FLEE_RECOVER);
           this.recoverUntil = performance.now() + FLEE_RECOVER_MS;
         }
       });
@@ -3651,7 +3654,7 @@ class FleeProcess extends BaseProcess {
       c.floorUsed(mode === 'seal' ? 'seal' : 'backoff');
       events.emit('combat.flee', { why: plan.why, from: bareType(plan.threat.type), health: Math.round(c.health() * 10) / 10 }); // decision 0059
       this.cornered = false;
-      this.recoverTo = Math.min(20, c.fleeHealth + FLEE_RECOVER);
+      this.recoverTo = regenMark(c.fleeHealth + FLEE_RECOVER);
       this.recoverUntil = performance.now() + FLEE_RECOVER_MS;
       c.log.warn(
         `flee: ${plan.why === 'creeper' ? (c.health() >= FLEE_CREEPER_HEALTH ? `${c.mobs.ticksLit(plan.threat.runtimeId) >= CREEPER_LIT_BACKOFF ? `a creeper's fuse lit ${Math.round(c.mobs.ticksLit(plan.threat.runtimeId))} ticks` : `creeper within ${CREEPER_BACKOFF_RANGE} and the strike in hand does not keep it off`} (health ${c.health().toFixed(1)}): backing off` : `creeper within ${FLEE_CREEPER_RANGE}`) : plan.cause ? causeLine(plan.cause, c.health()) : c.low() ? `health ${c.health().toFixed(1)} < ${c.fleeHealth}` : c.volleyLow(me) ? ((v) => `health ${c.health().toFixed(1)} at most one round of ${v.shooters} shooters in sight (${v.damage.toFixed(1)})`)(c.volleyNow(me)) : c.bareArcher(me) ? `no blade with an archer in sight (health ${c.health().toFixed(1)})` : `recovering (health ${c.health().toFixed(1)} < ${this.recoverTo})`} with ${bareType(plan.threat.type)} at ${dist(entityFeet(plan.threat), me).toFixed(1)}; running away${this.ep.dest ? `, then to ${this.ep.dest.kind} ${this.ep.dest.to.x} ${this.ep.dest.to.y} ${this.ep.dest.to.z} when clear` : ''}`,
@@ -4294,7 +4297,7 @@ class FleeProcess extends BaseProcess {
     const ep = this.ep;
     // below 10; or while recovering with food under 18 (no natural regeneration without it: the bot stayed at 12 health for minutes)
     // `healHome`: under the recovery mark with food under 18 too (no regeneration at food 17 or less)
-    const healBite = c.rules.healHome && c.health() < Math.min(20, c.fleeHealth + FLEE_RECOVER) && c.food() < 18;
+    const healBite = c.rules.healHome && c.health() < regenMark(c.fleeHealth + FLEE_RECOVER) && c.food() < 18;
     const hungry = c.health() < FLEE_EAT_BELOW || (this.recovering() && c.food() < 18) || healBite || c.food() <= FOOD_SPRINT_EAT; // before the food stops the sprint
     if (!kit || !ep || !hungry || nearest < FLEE_EAT_CLEAR || c.food() >= 20) return;
     if ((kit as { busy?: boolean }).busy) return;

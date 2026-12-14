@@ -13,6 +13,11 @@
 //
 // - One probe at a time; a verdict is cached per mob for CACHE_MS (5 s) and probed again when the mob
 //   moved more than MOVED (3) blocks, or the bot did (the distance is from the bot's feet).
+// - Track RF24: the last verdict stays readable (`peek`) for KEEP_MS (30 s) after it was made, also past an attempt
+//   that gave none: the home chores' rule (tasks/mend-threat.ts choreThreat) reads it while the next probe runs. Before,
+//   the guard's prune dropped it as it went stale, so every 5 s a drowned penned 6 blocks off was `its way to me not
+//   known yet` for the probe's few ticks: a repair pass started a tick before was cut and started again 0.11 s later
+//   (Realm check 25), and `!repair status` said the drowned with nothing due.
 // - A start that is not standable (the bot in the air, in water) gives no verdict: tried again after
 //   RETRY_MS.
 // - `stats` counts the probes and their cost (docs/pve.md has the measured numbers).
@@ -27,6 +32,8 @@ import { entityFeet } from './hostiles.ts';
 export const CACHE_MS = 5000;
 /** ... unless the mob (or the bot) moved more than this many blocks since. */
 export const MOVED = 3;
+/** Track RF24: the last verdict is kept this long (ms) for `peek` (prune drops it after). */
+export const KEEP_MS = 30_000;
 /** No verdict (start not standable, no grid): ask again after this long (ms). */
 export const RETRY_MS = 500;
 /** The probe's goal: a cell centre this close (3D) to the mob's feet. */
@@ -45,6 +52,8 @@ interface Entry {
   mob: Vec3;
   from: Vec3;
   verdict: PathVerdict | undefined;
+  /** Track RF24: the last verdict made for the mob and when, kept past an attempt that gave none (`peek`, KEEP_MS). */
+  last?: { v: PathVerdict; at: number } | undefined;
 }
 
 export interface PathReachDeps {
@@ -107,9 +116,18 @@ export class PathReach {
     return 'pending';
   }
 
-  /** The cached verdict without starting anything (status, tests). */
+  /**
+   * The last verdict without starting anything, stale or not (KEEP_MS; Track RF24: also while a new probe runs, and
+   * past an attempt with no standable start): the home chores' rule reads it, status, tests.
+   */
   peek(rid: bigint): PathVerdict | undefined {
-    return this.cache.get(rid)?.verdict;
+    return this.last(rid)?.v;
+  }
+
+  /** The last verdict made for the mob within KEEP_MS, and when. */
+  private last(rid: bigint): { v: PathVerdict; at: number } | undefined {
+    const l = this.cache.get(rid)?.last;
+    return l && performance.now() - l.at <= KEEP_MS ? l : undefined;
   }
 
   /** Forget a mob (dead, gone) or everything. */
@@ -118,10 +136,13 @@ export class PathReach {
     else this.cache.delete(rid);
   }
 
-  /** Drop entries older than CACHE_MS (called now and then; the map stays small). */
+  /**
+   * Drop entries older than KEEP_MS (called now and then; the map stays small). Track RF24: before, older than CACHE_MS,
+   * so a stale verdict was gone while its next probe ran.
+   */
   prune(): void {
     const now = performance.now();
-    for (const [k, c] of this.cache) if (now - c.at > CACHE_MS) this.cache.delete(k);
+    for (const [k, c] of this.cache) if (now - c.at > KEEP_MS) this.cache.delete(k);
   }
 
   private fresh(c: Entry, feet: Vec3, me: Vec3, now: number): boolean {
@@ -149,11 +170,12 @@ export class PathReach {
           else this.stats.failed++;
           this.d.log?.debug(`guard: probe to #${rid}: ${verdict.ok ? `${verdict.blocks.toFixed(1)} blocks` : verdict.reason} (${r.expanded} nodes, ${r.ms.toFixed(1)} ms)`);
         }
-        this.cache.set(rid, { at: performance.now(), mob, from, verdict });
+        const at = performance.now();
+        this.cache.set(rid, { at, mob, from, verdict, last: verdict ? { v: verdict, at } : this.last(rid) });
       })
       .catch((err: unknown) => {
         this.d.log?.warn(`guard: probe to #${rid} failed: ${err instanceof Error ? err.message : String(err)}`);
-        this.cache.set(rid, { at: performance.now(), mob, from, verdict: undefined });
+        this.cache.set(rid, { at: performance.now(), mob, from, verdict: undefined, last: this.last(rid) });
       })
       .finally(() => {
         this.busy = undefined;
