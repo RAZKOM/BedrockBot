@@ -632,7 +632,8 @@ and the other kinds the shell places):
 - **When.** A job digs them from 1 200 ticks before dusk (`REFILL_LEAD`) when it is short (once a day; it ends its step
   for it: the `blocks` step, `refillDue`), first after a death it goes on from (`deathReturn`), and before its end line
   (`dug the night shell's blocks`, or `the night shell N blocks short`). With no job running, the blocks chore
-  (`blockschore`) digs them by day when nothing else runs and no hostile is within 16 (`BLOCKS_THREAT`): after a
+  (`blockschore`) digs them by day when nothing else runs and no hostile within 16 can reach the bot or shoot it
+  (`BLOCKS_THREAT`, Track CT1: docs/dev/survival.md "The mend chore"; `!goals` shows `not now: ...`): after a
   respawn it comes before the walk home, and a death in the night is made good in the morning (`blocks chore: 0 -> 10
   shell blocks, 10 dug`). A refill that ends short waits 5 minutes.
 

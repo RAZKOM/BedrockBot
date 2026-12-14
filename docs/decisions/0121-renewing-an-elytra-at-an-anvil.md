@@ -327,3 +327,23 @@ Unit: `bot/test/unit/el1.test.ts` (7 new cases, all fail on the base source).
 
 Not done: the elytra, rockets, milk and blocks chores keep the blanket rule (their `threat` is a plain line; each
 needs its own `pending` handling); no Realm run.
+
+## Addendum 8 (2026-12-14): every home chore takes the rule (Track CT1)
+
+Point 32 holds for every home chore: the elytra swap (`ELYTRA_THREAT`), rockets (`ROCKETS_THREAT`), milk
+(`MILK_THREAT`) and the kit's blocks (`BLOCKS_THREAT`) chores now count a hostile by `choreThreat` too, so the drowned
+penned under the Realm's home floor hold none of them off.
+
+37. **One wiring and one handling for all six chores** (tasks/mend-threat.ts): `fightThreatDeps` and `choreThreatOf`
+    wire the rule; `cutsPass` decides a pass under way (a probe still running does not cut it); `choreStart` decides a
+    start (it waits for any threat, says `not now: ...` for a real one, once a state in the log). The mend and repair
+    chores keep their behaviour on the same pieces.
+38. **The milk job's milker ends a milking by the same rule** (at each cow, every 5 ticks of a far walk), for the chore
+    and for `!milk`: a hostile with no way to the bot does not end it.
+39. **A chore's `not now: ...` shows in `!goals` and the panel's goal row**, since the blocks chore has no status line.
+
+Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts` `swap`: `penned`'s ground, the elytra at hand
+at 58/432 and a 432/432 spare loose, `autoElytra` on; base 777e5d20 with the same test file): with the husk there no
+swap in 30 s, base and after (after: `autoElytra on (not now: a husk 9 blocks off with a way to me (9 path blocks))`);
+the husk moved off, base nothing in 65 s; after, the swap started 0.3 to 1.1 s later and was done 0.5 to 1.6 s later
+(5 runs). Unit: `bot/test/unit/ct1.test.ts` (6 cases, all fail on the base source). Not done: no Realm run.

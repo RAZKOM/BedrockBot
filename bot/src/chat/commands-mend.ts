@@ -6,7 +6,6 @@
 // Also wired here: the hand (tasks/mend-hand.ts) that holds a carried damaged Mending piece at each furnace take (the
 // cooker's hook) and while orbs near come with the hand free (setting mendOnTheWay, default on), and after each ore of a
 // `!mend` mine step (the miner's hook). Registered by the afk task after the smelt commands (the cooker, the furnaces).
-import { gridOf } from '../skills/combat/targeting.ts';
 import { wireNetherTrip } from './commands-nether-trip.ts'; // Track NQ1
 import { owedFileOf } from '../tasks/process/nether-owed.ts'; // Track RF19
 import { queueFileOf } from './commands-queue.ts';
@@ -26,7 +25,7 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import { gearPieces, mendStatusLine, USES_PER_XP } from '../skills/survival/mend.ts';
 import { HOLD_MAX_TICKS, MEND_THREAT, MendHand } from '../tasks/mend-hand.ts';
 import { ledgerLine, LEDGER_KEEP_MS, MendLedger, xpTotal, type LedgerState } from '../tasks/mend-ledger.ts';
-import { choreThreat, dropsThreat, holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
+import { choreThreat, dropsThreat, fightThreatDeps, holdThreat, nearHostile, walkThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
 import { DAWN, DAY_TICKS, DUSK, isNight, timeOfDay } from '../tasks/night.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process } from '../tasks/process/manager.ts';
@@ -121,7 +120,7 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
   };
   // the hold rule (tasks/mend-threat.ts): a hostile that can hurt the bot during a hold, by the fight's own tests (its
   // mob tracker, the planner's grid for lines of sight, the guard's path probes); the strict rule where the body walks away
-  const threatDeps: HoldThreatDeps = { entities: () => world.entities, mobs: pve.mobs, world, grid: () => gridOf(pve.mover), path: () => pve.pathReach };
+  const threatDeps: HoldThreatDeps = fightThreatDeps(world, pve);
   const threat = () => holdThreat(threatDeps, mobility.loop.state.pos, HOLD_MAX_TICKS);
   const near = (): string | undefined => nearHostile(threatDeps, mobility.loop.state.pos, MEND_THREAT);
   // Track RF12 (F2): a step that stands at its source (the bank, the ore) stops for a hostile within 16 that can reach

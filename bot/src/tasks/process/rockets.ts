@@ -9,8 +9,9 @@
 // - RocketsProcess (user, `!rockets [n]`): up to `fireworksKeep` (or n); guard, night and flee pre-empt it like any
 //   command and it plans again afterwards.
 // - RocketsChore (auto, PRIORITY.chore, `autoRockets`, default off): by day, no user process, the bot within ROCKETS_HOME
-//   of home and no hostile within ROCKETS_THREAT, under `fireworksKeep` with a step to take: the same pass. An attempt that
-//   gained nothing waits 10 minutes; one that gained rockets 30 s. After it the home return walks home.
+//   of home and no hostile within ROCKETS_THREAT that can reach the bot or shoot it (Track CT1: tasks/mend-threat.ts
+//   choreThreat), under `fireworksKeep` with a step to take: the same pass. An attempt that gained nothing waits 10
+//   minutes; one that gained rockets 30 s. After it the home return walks home.
 // - The trip readiness (tasks/pve.ts tripStocks, wired by chat/commands-rockets.ts): before a long trip that may fly
 //   (`autoFly`, an elytra at hand, farther than `flyMin`), with fewer rockets carried than the flight's need and the
 //   materials carried (loose or in the carried boxes): the same pass with no home chests and no box round after it.
@@ -19,11 +20,12 @@ import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { CANE, GUNPOWDER, PAPER, planRockets, ROCKET, tripRocketNeed, type RocketCounts, type RocketItem, type RocketPlan, type RocketStockInput, type RocketStep } from '../../skills/fly/rockets.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
+import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
 import { plural } from '../../chat/style.ts';
 
 /** The chore runs only with the bot this near home (blocks, horizontal). */
 export const ROCKETS_HOME = 16;
-/** A hostile this near: the chore does not start. */
+/** A hostile this near that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat, Track CT1): the chore does not start. */
 export const ROCKETS_THREAT = 16;
 /** The chore checks once a second. */
 const CHECK_MS = 1000;
@@ -57,8 +59,12 @@ export interface RocketDeps {
   home(): Vec3 | undefined;
   /** Day (the chore runs by day only). */
   isDay(): boolean;
-  /** A hostile within ROCKETS_THREAT (name and distance), or undefined. */
-  threat(): string | undefined;
+  /**
+   * What keeps the chore off (Track CT1): tasks/mend-threat.ts choreThreat within ROCKETS_THREAT, a hostile with a way to
+   * the bot or a shooter with a line; `pending`: one whose way is not known yet (the chore does not start for it, a pass
+   * under way goes on). A plain line is a threat.
+   */
+  threat(): ChoreThreatLine;
   /** An elytra at hand that may fly (worn or carried, above its worn limit): the trip readiness looks only then. */
   canFly(): boolean;
   /** The energy model's rockets for a flight of `distance` blocks (plan.ts estimateRockets with the climb it would make). */
@@ -290,7 +296,8 @@ export class RocketsChore extends BaseProcess {
   }
 
   override wants(): boolean {
-    if (this.job) return this.d.isDay() && !this.d.threat();
+    // Track CT1: a hostile whose way is not known yet does not cut a pass under way (cutsPass)
+    if (this.job) return this.d.isDay() && !cutsPass(this.d.threat());
     const now = this.now();
     if (now - this.lastCheck < CHECK_MS || now < this.nextTry) return false;
     this.lastCheck = now;
@@ -304,8 +311,17 @@ export class RocketsChore extends BaseProcess {
       return false;
     }
     const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > ROCKETS_HOME || d.threat()) return false;
-    if (d.source.counts().total >= keep) return false;
+    if (Math.hypot(me.x - home.x, me.z - home.z) > ROCKETS_HOME) return false;
+    if (d.source.counts().total >= keep) {
+      if (this.lastWhy.startsWith(NOT_NOW)) this.lastWhy = '';
+      return false;
+    }
+    // Track CT1: only a hostile that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat), asked once rockets
+    // are short; `not now: ...` in the status (and once in the log); one whose way is not known yet waits for its probe
+    const hold = choreStart(d.threat(), this.lastWhy);
+    this.lastWhy = hold.why;
+    if (hold.said) d.log?.info(`rockets chore: ${hold.said}`);
+    if (!hold.start) return false;
     this.stats.checks++;
     const plan = planRockets(d.source.input(keep), { home: true });
     if (plan.steps.length === 0) {

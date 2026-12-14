@@ -287,7 +287,7 @@ describe('BlocksChore (shellBlocks): the reserve by day when nothing else runs',
       enabled: () => st.on,
       short: () => st.short,
       isDay: () => st.day,
-      threat: () => st.threat,
+      threat: () => (st.threat ? 'a zombie 5 blocks off' : undefined),
       busy: () => st.busy,
       refill: () => {
         st.refills++;

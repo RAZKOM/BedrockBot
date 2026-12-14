@@ -8,7 +8,7 @@
 // Also wired here: the rockets chore (autoRockets, default off; tasks/process/rockets.ts), the trip readiness's rocket
 // step (tasks/pve.ts trip stock: before a long trip that may fly, rockets crafted from what is carried) and the
 // `!status` part (`rockets 40/64 (no gunpowder ...)`). Registered by the afk task after the crafter (tasks/registry.ts).
-import { classify, entityFeet } from '../skills/combat/hostiles.ts';
+import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { craftLine } from '../skills/craft/crafter.ts';
 import { elytraWornLimit, flightKitMemoryOf, readKit } from '../skills/fly/kit.ts';
 import { estimateRockets } from '../skills/fly/plan.ts';
@@ -58,17 +58,10 @@ export function registerRocketCommands(d: CommandDeps, extra: RocketCommandExtra
   const task = d.task;
   const inv = world.inventory;
   const kit = () => readKit(inv, flightKitMemoryOf(task));
-  const threat = (): string | undefined => {
-    const at = mobility.loop.state.pos;
-    let best: { name: string; d: number } | undefined;
-    for (const e of world.entities.values()) {
-      if (classify(e.type) !== 'hostile' || (pve.mobs.get(e.runtimeId)?.dead ?? false)) continue;
-      const f = entityFeet(e);
-      const dd = Math.hypot(f.x - at.x, f.y - at.y, f.z - at.z);
-      if (dd <= ROCKETS_THREAT && (!best || dd < best.d)) best = { name: e.type.replace(/^minecraft:/, ''), d: dd };
-    }
-    return best ? `a ${best.name} ${best.d.toFixed(0)} blocks away` : undefined;
-  };
+  // Track CT1: the mend chore's rule (tasks/mend-threat.ts choreThreat, by the fight's own tests): a hostile within
+  // ROCKETS_THREAT that can walk to the bot or shoot it. Before, any hostile within 16: drowned penned in water under the
+  // home floor held the chore off for good.
+  const threat = choreThreatOf(fightThreatDeps(world, pve), () => mobility.loop.state.pos, ROCKETS_THREAT);
   const take = async (item: RocketItem, n: number, cancelled: () => boolean, home: boolean): Promise<{ got: number; why?: string | undefined; room?: string | undefined }> => {
     const s = supplyOf(task);
     if (!s) return { got: 0, why: 'no supply layer' };

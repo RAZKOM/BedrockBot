@@ -39,7 +39,7 @@ export const BUCKET_IRON = 3;
 export const MILK_REACH = 3;
 /** A mob that did not give milk (or could not be reached) is left alone this long (ms). */
 export const MILK_IGNORE_MS = 30_000;
-/** A hostile this near ends the milking (guard and flee own the fight). */
+/** A hostile this near that can reach the bot or shoot it ends the milking (chat/commands-milk.ts: tasks/mend-threat.ts choreThreat, Track CT1; guard and flee own the fight). */
 export const MILK_THREAT = 16;
 /** `milkRange` at most (blocks, horizontal; the setting's max). */
 export const MILK_RANGE_MAX = 96;
@@ -332,7 +332,7 @@ export interface MilkerDeps {
   penAt?(feet: Vec3): Pen | undefined;
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
-  /** A hostile near (its name and distance), or undefined. */
+  /** What ends the milking: a hostile near that can reach the bot or shoot it (Track CT1: choreThreat), its line; or undefined. */
   threat?(): string | undefined;
   /** day (a walk beyond MILK_RADIUS runs by day only); without it, always day. */
   isDay?(): boolean;
@@ -438,8 +438,8 @@ export class Milker {
 
   /**
    * the walk to a mob beyond MILK_RADIUS (or to where one was seen): the normal walk and its safety rules
-   * (closeDoors), its time from the distance, watched every 5 ticks for a hostile within MILK_THREAT and for the night,
-   * either of which stops it.
+   * (closeDoors), its time from the distance, watched every 5 ticks for a hostile within MILK_THREAT that can reach the
+   * bot or shoot it and for the night, either of which stops it.
    */
   private async walkFar(c: FarCandidate, cancelled: () => boolean): Promise<{ r: 'arrived' | 'hostile' | 'night' | 'failed' | 'interrupted'; why?: string }> {
     const d = this.d;

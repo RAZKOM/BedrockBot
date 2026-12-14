@@ -14,12 +14,16 @@
 //   penned  (Track RP1) the `spare` case with three drowned penned in water under the floor (no way to the bot) and a
 //           husk 9 off with a way, held by slowness, the guard off, easy for the case: no pass while the husk is there;
 //           the husk moved far off, the pass renews the spare (base: the drowned within 16 hold it off for good)
+//   swap    (Track CT1) `penned`'s ground with the elytra swap chore (`autoElytra`): the elytra at hand at 58/432 in the
+//           kit's slot and a 432/432 spare loose: no swap while the husk is there (`not now: ...`); the husk moved far
+//           off, the spare goes where the kit takes it (base: the drowned within 16 hold it off for good)
 // EL1_CASES=<a,b>: run only those cases; EL1_BASE=1 runs them on the base source and only notes what happened (no
 // assertions); EL1_OUT=<file> appends each note to that file. Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER
 // (home-truth.ts), HOME_VERBOSE=1.
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { craftControlOf } from '../../src/chat/commands-craft.ts';
+import { elytraControlOf } from '../../src/chat/commands-elytra.ts';
 import { repairControlOf } from '../../src/chat/commands-repair.ts';
 import type { OwedLedger } from '../../src/tasks/process/nether-owed.ts';
 import { combinedDamage } from '../../src/skills/survival/tools.ts';
@@ -330,19 +334,14 @@ describe.skipIf(!E2E)('@bds home: a worn spare elytra renewed (decision 0121 add
     });
   }, 300_000);
 
-  // Track RP1 (RC22 F1): the Realm's home had drowned in water under its floor, 3 to 6 blocks below the bot, with no way
-  // out; the chore counted any hostile within 16 and the spare pass never started (or was cut short of the chest). Here:
-  // the `spare` case's chest and anvil, easy for the case, three drowned penned in a 3 x 3 pool 2 deep under the floor
-  // south of home (stone round it, the grass floor over it), and a husk 9 blocks north on open ground, held in place by
-  // slowness, the guard off: a hostile with a way to the bot. With the husk there the pass must not start; the husk moved
-  // far off, the drowned still there: the pass renews the spare (base: never).
-  it.runIf(want('penned'))('penned: drowned penned under the floor do not hold the spare pass off; a husk with a way does', async () => {
-    const b = bot!;
+  /**
+   * Track RP1's `penned` ground (Track CT1: shared with `swap`): easy for the case, the guard off, three drowned penned
+   * in a 3 x 3 pool 2 deep under the floor south of home (stone round it, the grass floor over it), a husk 9 blocks north
+   * on open ground held by slowness (a hostile with a way to the bot); the bot at home. Put back after `body`.
+   */
+  async function penned(b: HomeBot, body: (p: { huskId: string; mobsNear: () => string; away: () => Promise<void> }) => Promise<void>): Promise<void> {
     const pve = b.task.pve!;
     const guardWas = pve.guard.on;
-    setting(b, 'repairSpares', 'off');
-    await stockS(b, [[374, []]], 8);
-    await levels(b, 30);
     const pool = { x0: c.x - 1, z0: c.z + 2, x1: c.x + 1, z1: c.z + 4 };
     const husk = { x: c.x + 0.5, y: F, z: c.z - 8.5 };
     const mobsNear = (): string => {
@@ -364,44 +363,124 @@ describe.skipIf(!E2E)('@bds home: a worn spare elytra renewed (decision 0121 add
       await b.truth.effect(h.entityId, 'slowness', 600, 10);
       await teleport(b, centre(L.home));
       await until(() => ((mobsNear().match(/drowned|husk/g) ?? []).length >= 4 ? true : undefined), 10_000, 'the mobs in the model');
-      note(`penned: the bot at home, mobs ${mobsNear()}; S ${await chestElytras(b)}; level ${self(b).level}`);
-      await teleport(b, centre(L.home));
-      const from = b.logs.length;
-      // (a back-off a case before left, e.g. `no phantom membranes` after the join, is not this case's)
-      const chore = repairControlOf(b.task)?.chore;
-      if (chore) chore.nextTry = -Infinity;
-      note(`penned: ${setting(b, 'repairSpares', 'on')}`);
-      // the husk with a way: no pass
-      await sleep(40_000);
-      const held = b.logs.slice(from).filter((l) => l.includes(' repair chore: ')).map((l) => l.replace(/^\S+ info /, ''));
-      const status = await ask(b, '!repair status', 'repair', 20_000).catch(() => 'no reply');
-      note(`penned: 40 s with the husk 9 off (a way) and the drowned under the floor: the chore's lines ${held.join(' | ') || 'none'}; ${status}; mobs ${mobsNear()}`);
-      // the husk gone: only the drowned with no way
-      await b.truth.moveMob(h.entityId, { x: c.x + 0.5, y: F, z: c.z + 110.5 });
-      const t0 = Date.now();
-      const from2 = b.logs.length;
-      const started = await until(() => b.logs.slice(from2).find((l) => l.includes(' repair chore: a worn spare')), BASE ? 60_000 : 30_000, 'the pass started', 250).catch(() => undefined);
-      const startS = (Date.now() - t0) / 1000;
-      const done = await sparePass(b, from2, BASE ? 5_000 : 150_000);
-      const s = (Date.now() - t0) / 1000;
-      await sleep(1500);
-      const lines = b.logs.slice(from2).filter((l) => l.includes(' repair chore: ')).map((l) => l.replace(/^\S+ info /, ''));
-      await teleport(b, centre(L.home));
-      const after = { chest: await chestElytras(b), level: self(b).level, membranes: await truthLoaded<{ counts?: Record<string, number> }>(b.truth, 'container', [L.s.x, L.s.y, L.s.z]) };
-      note(`penned: the husk moved off; the pass ${started ? `started in ${startS.toFixed(1)} s` : 'did not start'}, ${done ? `done in ${s.toFixed(1)} s` : `not done in ${s.toFixed(0)} s`}; S ${after.chest}, ${after.membranes.counts?.['minecraft:phantom_membrane'] ?? 0} membranes; level ${after.level}; mobs ${mobsNear()}; the chore's lines ${lines.join(' | ') || 'none'}`);
-      setting(b, 'repairSpares', 'off');
-      check(() => {
-        expect(held.some((l) => l.includes('a worn spare'))).toBe(false);
-        expect(done).toMatch(/renewed a spare elytra: 58 -> 432\/432 with 4 phantom membranes for 4 levels \(5 renewals left\); back in the chests at home/);
-        expect(after.chest).toBe('432/432 rc 1');
-        expect(after.level).toBe(26);
-      });
+      // (the husk far off: the drowned with no way stay)
+      const away = async (): Promise<void> => {
+        await b.truth.moveMob(h.entityId, { x: c.x + 0.5, y: F, z: c.z + 110.5 });
+      };
+      await body({ huskId: h.entityId, mobsNear, away });
     } finally {
-      setting(b, 'repairSpares', 'off');
       await b.truth.cleanup().catch(() => undefined);
       await truthLoaded(b.truth, 'fill', [pool.x0, F - 3, pool.z0, pool.x1, F - 2, pool.z1, 'stone']).catch(() => undefined);
       await homeCmd('difficulty', 'peaceful').catch(() => undefined);
       pve.setGuard({ on: guardWas });
     }
+  }
+
+  // Track RP1 (RC22 F1): the Realm's home had drowned in water under its floor, 3 to 6 blocks below the bot, with no way
+  // out; the chore counted any hostile within 16 and the spare pass never started (or was cut short of the chest). Here:
+  // the `spare` case's chest and anvil, easy for the case, three drowned penned in a 3 x 3 pool 2 deep under the floor
+  // south of home (stone round it, the grass floor over it), and a husk 9 blocks north on open ground, held in place by
+  // slowness, the guard off: a hostile with a way to the bot. With the husk there the pass must not start; the husk moved
+  // far off, the drowned still there: the pass renews the spare (base: never).
+  it.runIf(want('penned'))('penned: drowned penned under the floor do not hold the spare pass off; a husk with a way does', async () => {
+    const b = bot!;
+    setting(b, 'repairSpares', 'off');
+    await stockS(b, [[374, []]], 8);
+    await levels(b, 30);
+    try {
+      await penned(b, async ({ mobsNear, away }) => {
+        note(`penned: the bot at home, mobs ${mobsNear()}; S ${await chestElytras(b)}; level ${self(b).level}`);
+        await teleport(b, centre(L.home));
+        const from = b.logs.length;
+        // (a back-off a case before left, e.g. `no phantom membranes` after the join, is not this case's)
+        const chore = repairControlOf(b.task)?.chore;
+        if (chore) chore.nextTry = -Infinity;
+        note(`penned: ${setting(b, 'repairSpares', 'on')}`);
+        // the husk with a way: no pass
+        await sleep(40_000);
+        const held = b.logs.slice(from).filter((l) => l.includes(' repair chore: ')).map((l) => l.replace(/^\S+ info /, ''));
+        const status = await ask(b, '!repair status', 'repair', 20_000).catch(() => 'no reply');
+        note(`penned: 40 s with the husk 9 off (a way) and the drowned under the floor: the chore's lines ${held.join(' | ') || 'none'}; ${status}; mobs ${mobsNear()}`);
+        // the husk gone: only the drowned with no way
+        await away();
+        const t0 = Date.now();
+        const from2 = b.logs.length;
+        const started = await until(() => b.logs.slice(from2).find((l) => l.includes(' repair chore: a worn spare')), BASE ? 60_000 : 30_000, 'the pass started', 250).catch(() => undefined);
+        const startS = (Date.now() - t0) / 1000;
+        const done = await sparePass(b, from2, BASE ? 5_000 : 150_000);
+        const s = (Date.now() - t0) / 1000;
+        await sleep(1500);
+        const lines = b.logs.slice(from2).filter((l) => l.includes(' repair chore: ')).map((l) => l.replace(/^\S+ info /, ''));
+        await teleport(b, centre(L.home));
+        const after = { chest: await chestElytras(b), level: self(b).level, membranes: await truthLoaded<{ counts?: Record<string, number> }>(b.truth, 'container', [L.s.x, L.s.y, L.s.z]) };
+        note(`penned: the husk moved off; the pass ${started ? `started in ${startS.toFixed(1)} s` : 'did not start'}, ${done ? `done in ${s.toFixed(1)} s` : `not done in ${s.toFixed(0)} s`}; S ${after.chest}, ${after.membranes.counts?.['minecraft:phantom_membrane'] ?? 0} membranes; level ${after.level}; mobs ${mobsNear()}; the chore's lines ${lines.join(' | ') || 'none'}`);
+        setting(b, 'repairSpares', 'off');
+        check(() => {
+          expect(held.some((l) => l.includes('a worn spare'))).toBe(false);
+          expect(done).toMatch(/renewed a spare elytra: 58 -> 432\/432 with 4 phantom membranes for 4 levels \(5 renewals left\); back in the chests at home/);
+          expect(after.chest).toBe('432/432 rc 1');
+          expect(after.level).toBe(26);
+        });
+      });
+    } finally {
+      setting(b, 'repairSpares', 'off');
+    }
   }, 420_000);
+
+  // Track CT1: the elytra swap chore (`autoElytra`) counted any hostile within 16 (ELYTRA_THREAT), as the repair chore
+  // did before RP1: on `penned`'s ground, the elytra at hand worn to 58/432 in the kit's slot and a 432/432 spare carried
+  // loose, no swap while the husk with a way is there (`!elytra status` says `not now: ...`); the husk moved far off,
+  // the drowned still under the floor: the chore puts the spare where the kit takes it (base: never).
+  it.runIf(want('swap'))('swap: drowned penned under the floor do not hold the elytra swap off; a husk with a way does', async () => {
+    const b = bot!;
+    setting(b, 'autoElytra', 'off');
+    const kitSlot = 9;
+    const spareSlot = 10;
+    const usesAt = (slot: number): string => {
+      const st = inv(b).slots[slot];
+      return st?.name === 'elytra' ? `${432 - (st.damage ?? 0)}/432` : 'none';
+    };
+    try {
+      await penned(b, async ({ mobsNear, away }) => {
+        await elytraKit(b, [
+          [kitSlot, 374],
+          [spareSlot, 0],
+        ]);
+        note(`swap: the bot at home, mobs ${mobsNear()}; slot ${kitSlot} ${usesAt(kitSlot)}, slot ${spareSlot} ${usesAt(spareSlot)}`);
+        await teleport(b, centre(L.home));
+        const ctl = elytraControlOf(b.task);
+        if (ctl) ctl.chore.nextTry = -Infinity;
+        const from = b.logs.length;
+        note(`swap: ${setting(b, 'autoElytra', 'on')}`);
+        // the husk with a way: no swap
+        await sleep(30_000);
+        const held = b.logs.slice(from).filter((l) => l.includes(' elytra chore: ')).map((l) => l.replace(/^\S+ info /, ''));
+        const status = await ask(b, '!elytra status', 'elytra', 20_000).catch(() => 'no reply');
+        note(`swap: 30 s with the husk 9 off (a way) and the drowned under the floor: the chore's lines ${held.join(' | ') || 'none'}; ${status}; slot ${kitSlot} ${usesAt(kitSlot)}; mobs ${mobsNear()}`);
+        // the husk gone: only the drowned with no way
+        await away();
+        const t0 = Date.now();
+        const from2 = b.logs.length;
+        const started = await until(() => b.logs.slice(from2).find((l) => / elytra chore: (?!done|not now)/.test(l)), BASE ? 60_000 : 30_000, 'the swap started', 250).catch(() => undefined);
+        const startS = (Date.now() - t0) / 1000;
+        const done = await until(() => b.logs.slice(from2).find((l) => l.includes(' elytra chore: done')), BASE ? 5_000 : 30_000, 'the swap done', 250).catch(() => undefined);
+        const s = (Date.now() - t0) / 1000;
+        await sleep(1000);
+        const lines = b.logs.slice(from2).filter((l) => l.includes(' elytra chore: ')).map((l) => l.replace(/^\S+ info /, ''));
+        note(`swap: the husk moved off; the swap ${started ? `started in ${startS.toFixed(1)} s` : 'did not start'}, ${done ? `done in ${s.toFixed(1)} s` : `not done in ${s.toFixed(0)} s`}; slot ${kitSlot} ${usesAt(kitSlot)}, slot ${spareSlot} ${usesAt(spareSlot)}; mobs ${mobsNear()}; the chore's lines ${lines.join(' | ') || 'none'}`);
+        setting(b, 'autoElytra', 'off');
+        check(() => {
+          expect(held.some((l) => /(^| )elytra chore: (?!not now)/.test(l))).toBe(false);
+          // (said once a state: the first reason, maybe a drowned not probed yet within 6; the status has the one now)
+          expect(held.some((l) => /(^| )elytra chore: not now: /.test(l))).toBe(true);
+          expect(status).toMatch(/autoElytra on.*\(not now: a husk 9 blocks off with a way to me \(\d+ path blocks\)\)/);
+          expect(started).toBeDefined();
+          expect(done).toBeDefined();
+          expect(usesAt(kitSlot)).toBe('432/432');
+        });
+      });
+    } finally {
+      setting(b, 'autoElytra', 'off');
+    }
+  }, 300_000);
 });

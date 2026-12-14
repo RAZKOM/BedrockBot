@@ -401,7 +401,7 @@ describe('Track RP1: the repair chore (RC22)', () => {
 
   it('F1: the chore is wired to the mend chore\'s rule (a way to the bot, or a shooter with a line), no longer to any hostile within 16', () => {
     const s = src('chat/commands-repair.ts');
-    expect(s).toMatch(/threat: \(\) => choreThreat\(threatDeps, mobility\.loop\.state\.pos, REPAIR_THREAT\)/);
+    expect(s).toMatch(/threat: choreThreatOf\(threatDeps, \(\) => mobility\.loop\.state\.pos, REPAIR_THREAT\)/);
     expect(s).not.toMatch(/classify\(e\.type\) !== 'hostile'/);
     // the Realm's home: three drowned in water under the floor 3 to 6 blocks below, the floor between (no line), no way out
     const floor = { boxes: [{}], top: 1, leaves: false };

@@ -9,7 +9,8 @@
 // (tasks/pve.ts tripStocks: before a long trip, milk out of the boxes and the chests at home) and the `!status` part
 // (`milk 1/2 (1 empty bucket)`). Registered by the afk task after the home logistics and the crafter (tasks/registry.ts).
 import type { Vec3 } from '../connection/types.ts';
-import { classify, entityFeet } from '../skills/combat/hostiles.ts';
+import { entityFeet } from '../skills/combat/hostiles.ts';
+import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { BabyTracker } from '../skills/food/finder.ts';
 import { BUCKET, bucketCounts, candidateLine, homeChestReach, MILK, MILK_RADIUS, MILK_THREAT, Milker, type MilkStockInput } from '../skills/food/milk.ts';
 import { closePenGates, leavePen, PenDetector, type Pen } from '../skills/food/pen.ts';
@@ -66,16 +67,14 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
   const penOf = (e: { type: string; pos: Vec3; username?: string }): Pen | undefined => pens.penAt(entityFeet(e));
   const penMove = { world, mover: pve.mover, position: () => mobility.loop.state.pos };
   const isDead = (rid: bigint): boolean => pve.mobs.get(rid)?.dead ?? false;
-  const threat = (): string | undefined => {
-    const at = mobility.loop.state.pos;
-    let best: { name: string; d: number } | undefined;
-    for (const e of world.entities.values()) {
-      if (classify(e.type) !== 'hostile' || isDead(e.runtimeId)) continue;
-      const f = entityFeet(e);
-      const dd = Math.hypot(f.x - at.x, f.y - at.y, f.z - at.z);
-      if (dd <= MILK_THREAT && (!best || dd < best.d)) best = { name: e.type.replace(/^minecraft:/, ''), d: dd };
-    }
-    return best ? `a ${best.name} ${best.d.toFixed(0)} blocks away` : undefined;
+  // Track CT1: the mend chore's rule (tasks/mend-threat.ts choreThreat, by the fight's own tests): a hostile within
+  // MILK_THREAT that can walk to the bot or shoot it, for the chore's start and for a milking under way (the milker asks it
+  // at each cow and every 5 ticks of a far walk, from where the bot is then; a walker whose way is not known yet does not
+  // end it). Before, any hostile within 16: drowned penned in water under the home floor held the chore off for good.
+  const threat = choreThreatOf(fightThreatDeps(world, pve), () => mobility.loop.state.pos, MILK_THREAT);
+  const cuts = (): string | undefined => {
+    const t = threat();
+    return t && !t.pending ? t.why : undefined;
   };
   const milker = new Milker({
     entities: () => world.entities,
@@ -92,7 +91,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
     penAt: (p) => pens.penAt(p),
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
-    threat,
+    threat: cuts,
     isDay: () => isChoreTime(extra.clock?.time), // a walk beyond 24 blocks runs by day
     stopWalk: () => {
       if (pve.mover.nav.busy) pve.mover.cancel();

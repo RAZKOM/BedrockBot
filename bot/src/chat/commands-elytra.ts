@@ -6,7 +6,7 @@
 // Also wired here: the takeoff's hook (ElytraController.forTrip: chat/commands-fly.ts, tasks/process/fly.ts ask it before a
 // trip is refused for its elytra), the trip readiness's elytra step (tasks/pve.ts trip stock: carried spares only), the
 // elytra chore (autoElytra, default off) and the `!status` part. Registered by the afk task after the rockets.
-import { classify, entityFeet } from '../skills/combat/hostiles.ts';
+import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { ELYTRA, elytraPieces, elytraUses, HomeElytraMiss, homeNoneWhy, wearOf, type ElytraState } from '../skills/supply/elytra.ts';
 import { isElytra } from '../skills/fly/kit.ts';
 import { sourceRecords, stockOf } from '../skills/home/bring.ts';
@@ -53,17 +53,10 @@ export function registerElytraCommands(d: CommandDeps, extra: ElytraCommandExtra
   const log = d.log;
   const task = d.task;
   const inv = world.inventory;
-  const threat = (): string | undefined => {
-    const at = mobility.loop.state.pos;
-    let best: { name: string; d: number } | undefined;
-    for (const e of world.entities.values()) {
-      if (classify(e.type) !== 'hostile' || (pve.mobs.get(e.runtimeId)?.dead ?? false)) continue;
-      const f = entityFeet(e);
-      const dd = Math.hypot(f.x - at.x, f.y - at.y, f.z - at.z);
-      if (dd <= ELYTRA_THREAT && (!best || dd < best.d)) best = { name: e.type.replace(/^minecraft:/, ''), d: dd };
-    }
-    return best ? `a ${best.name} ${best.d.toFixed(0)} blocks away` : undefined;
-  };
+  // Track CT1: the mend chore's rule (tasks/mend-threat.ts choreThreat, by the fight's own tests): a hostile within
+  // ELYTRA_THREAT that can walk to the bot or shoot it. Before, any hostile within 16: drowned penned in water under the
+  // home floor held the chore off for good.
+  const threat = choreThreatOf(fightThreatDeps(world, pve), () => mobility.loop.state.pos, ELYTRA_THREAT);
   // Track K10: the ones at home a pass took none of are not counted again until the memory's count changes
   const homeMiss = new HomeElytraMiss();
   const state = (): ElytraState => {

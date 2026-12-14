@@ -54,7 +54,8 @@ import { enclosedSpot, underOpenSky } from '../tasks/night-shell.ts';
 import { BURNING_MS, censusText, MORNING_CENSUS, MORNING_MAX, MORNING_NEAR, MORNING_WAY_MS, morningBlock, morningWayRadius, nearestHolding, type MorningMob } from './kit-morning.ts'; // the way out
 import { BlocksChore, refillDeps, startRefill } from '../tasks/shell-refill.ts';
 import { refillBlocks, SHELL_BLOCKS, shellShort } from '../skills/survival/shell-blocks.ts';
-import { classify, entityFeet } from '../skills/combat/hostiles.ts';
+import { entityFeet } from '../skills/combat/hostiles.ts';
+import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { heldBySave } from '../skills/test/guard.ts';
 import { isChoreTime } from './commands-food.ts';
 import { flightLine, preemptPort, StepFlights, type Preempt } from './kit-flights.ts';
@@ -68,7 +69,7 @@ const PHASE_MORNING = 'waiting for the morning to clear';
 const PHASE_HEAL = 'waiting for health';
 const sameCell = (a: Vec3, b: Vec3): boolean => Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y) && Math.floor(a.z) === Math.floor(b.z);
 
-/** the blocks chore waits while a hostile is this near. */
+/** the blocks chore waits while a hostile this near can reach the bot or shoot it (tasks/mend-threat.ts choreThreat, Track CT1). */
 export const BLOCKS_THREAT = 16;
 
 /**
@@ -1363,20 +1364,14 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
   // the night rule keeps the bot in its shelter past dawn (the shell shut, no walk home) while the morning
   // rule holds a job that waited out the night there
   if (nx && night) nx.safety.hold = () => c.morningHeld();
-  // the blocks chore (`shellBlocks`): by day, nothing else running, no hostile within BLOCKS_THREAT: the shell's
-  // blocks back (after a respawn before the walk home, the morning after a death in the night)
+  // the blocks chore (`shellBlocks`): by day, nothing else running, no hostile within BLOCKS_THREAT that can reach the
+  // bot or shoot it: the shell's blocks back (after a respawn before the walk home, the morning after a death in the
+  // night). Track CT1: the mend chore's rule (tasks/mend-threat.ts choreThreat, by the fight's own tests); before, any
+  // hostile within 16: drowned penned in water under the home floor held the chore off for good.
   let chore: BlocksChore | undefined;
-  if (refillPorts && blocks) {
-    const threat = (): boolean => {
-      const at = d.position();
-      if (!at) return false;
-      for (const e of world.entities.values()) {
-        if (classify(e.type) !== 'hostile' || pve?.mobs.get(e.runtimeId)?.dead) continue;
-        const p = entityFeet(e);
-        if (Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) <= BLOCKS_THREAT) return true;
-      }
-      return false;
-    };
+  if (refillPorts && blocks && pve) {
+    const near = choreThreatOf(fightThreatDeps(world, pve), () => d.position() ?? { x: 0, y: 0, z: 0 }, BLOCKS_THREAT);
+    const threat = (): ReturnType<typeof near> => (d.position() ? near() : undefined);
     chore = processes.add(
       new BlocksChore({
         enabled: () => blocks.enabled(),

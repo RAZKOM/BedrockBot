@@ -325,8 +325,10 @@ any chore does: it reads their settings and records their runs from the process 
 | `breed` | `autoBreed` | `breed` | the pen at `chorePen` |
 | `mend` | `autoMend` | `mend` | a Mending piece over 75 % of its uses, at most 32 items an hour (Track K6, registered with `registerGoal` in `chat/commands-mend.ts`) |
 
-A goal is switched with its setting (`!set autoMilk on`; the panel's switch sends that line). Its relation to the
-queue is one of:
+A goal is switched with its setting (`!set autoMilk on`; the panel's switch sends that line). While a hostile that
+can reach the bot holds an idle chore off, its line says why (`shell on (shellBlocks; ...), not now: a husk 9 blocks off
+with a way to me (9 path blocks)`, the chore's own reason; Track CT1; which hostiles count:
+[dev/survival.md](dev/survival.md) "The mend chore"). Its relation to the queue is one of:
 
 - `running`: the chore has the body now;
 - `queue waits`: it has the body and a job waits for it;

@@ -15,8 +15,9 @@
 //   carried spare (loose or in a carried box) that covers it: the same pass with no home chests.
 // - ElytraProcess (user, `!elytra`): one pass for ELYTRA_LOW_USES uses over the worn limit, home chests in reach too.
 // - ElytraChore (auto, PRIORITY.chore, `autoElytra`, default off): by day, idle within ELYTRA_HOME of home, no hostile
-//   within ELYTRA_THREAT, the elytra at hand under ELYTRA_LOW_USES over its worn limit and a better one to hand: the same
-//   pass. A pass that changed nothing waits 10 minutes, the home chests until the count of elytra there changes.
+//   within ELYTRA_THREAT that can reach the bot or shoot it (Track CT1: tasks/mend-threat.ts choreThreat), the elytra at
+//   hand under ELYTRA_LOW_USES over its worn limit and a better one to hand: the same pass. A pass that changed nothing
+//   waits 10 minutes, the home chests until the count of elytra there changes.
 import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
@@ -25,10 +26,11 @@ import { chooseElytra, covers, ELYTRA_LOW_USES, elytraLine, limitOf, panelElytra
 import { durabilityLeft, hasMending, maxDurability, unbreakingLevel } from '../../skills/survival/tools.ts';
 import { USES_PER_XP } from '../../skills/survival/mend.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
+import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
 
 /** The chore runs only with the bot this near home (blocks, horizontal). */
 export const ELYTRA_HOME = 16;
-/** A hostile this near: the chore does not start. */
+/** A hostile this near that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat, Track CT1): the chore does not start. */
 export const ELYTRA_THREAT = 16;
 /** The chore checks once a second. */
 const CHECK_MS = 1000;
@@ -63,7 +65,12 @@ export interface ElytraDeps {
   position(): Vec3;
   home(): Vec3 | undefined;
   isDay(): boolean;
-  threat(): string | undefined;
+  /**
+   * What keeps the chore off (Track CT1): tasks/mend-threat.ts choreThreat within ELYTRA_THREAT, a hostile with a way to
+   * the bot or a shooter with a line; `pending`: one whose way is not known yet (the chore does not start for it, a pass
+   * under way goes on). A plain line is a threat.
+   */
+  threat(): ChoreThreatLine;
   /** Cancel the running skill (a box, a walk to a chest) on a pause / stop. */
   cancel(): void;
   waitTicks(n: number): Promise<void>;
@@ -286,7 +293,8 @@ export class ElytraChore extends BaseProcess {
 
   override wants(): boolean {
     const d = this.c.d;
-    if (this.job) return d.isDay() && !d.threat();
+    // Track CT1: a hostile whose way is not known yet does not cut a pass under way (cutsPass)
+    if (this.job) return d.isDay() && !cutsPass(d.threat());
     const now = this.now();
     if (now - this.lastCheck < CHECK_MS || now < this.nextTry) return false;
     this.lastCheck = now;
@@ -298,13 +306,22 @@ export class ElytraChore extends BaseProcess {
       return false;
     }
     const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > ELYTRA_HOME || d.threat()) return false;
+    if (Math.hypot(me.x - home.x, me.z - home.z) > ELYTRA_HOME) return false;
     const s = d.source.state();
     if (!s.current && s.spares.length === 0 && s.home === 0) return false; // no elytra at all: nothing to keep
     const need = this.c.lowNeed();
     const allow = this.c.allowNow(true);
     const c = chooseElytra(this.c.unblocked(s), d.settings.get('toolWearLimit'), need, allow);
-    if (c.kind === 'ok') return false;
+    if (c.kind === 'ok') {
+      if (this.lastWhy.startsWith(NOT_NOW)) this.lastWhy = '';
+      return false;
+    }
+    // Track CT1: only a hostile that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat), asked once a pass
+    // has work; `not now: ...` in the status (and once in the log); one whose way is not known yet waits for its probe
+    const hold = choreStart(d.threat(), this.lastWhy);
+    this.lastWhy = hold.why;
+    if (hold.said) d.log?.info(`elytra chore: ${hold.said}`);
+    if (!hold.start) return false;
     this.stats.checks++;
     if (c.kind === 'none') {
       this.lastWhy = c.why;

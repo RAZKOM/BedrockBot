@@ -1803,7 +1803,7 @@ Who uses which source:
 |---|---|---|
 | the readiness of a long trip (over 16 blocks: `!goto`, `!come`, `!follow`, `!kill`, `!explore`, `!bring`) | 1 and 2 only: no walk to a cow and no craft before a trip | the `milk` phase after the armour and the eating (`preparing: milk`); log `trip: milk: ...` |
 | `!milk [n]` (a user process, priority 40) | all four, to `n` (default the larger of `milkKeep` and the buckets carried) | at any time; the reply says what it got and what was short |
-| the milk chore (`autoMilk`, **off** by default; chore priority 30) | all four | by day, idle, within 16 blocks of home, no hostile within 16, under `milkKeep` and a step to take; again 30 s after a job that gained milk, 10 min after one that did not or when no mob is near home; walks home after |
+| the milk chore (`autoMilk`, **off** by default; chore priority 30) | all four | by day, idle, within 16 blocks of home, no hostile within 16 that can reach the bot or shoot it (Track CT1; `not now: ...` in `!milk status`), under `milkKeep` and a step to take; again 30 s after a job that gained milk, 10 min after one that did not or when no mob is near home; walks home after |
 
 "No mob near home" is a verdict only for an area the bot has seen ([../world-model.md](../world-model.md) "Seen
 areas"): `milkRange` round home all within 64 blocks of the bot, its columns loaded, for 2 s without a break. Before
@@ -1820,7 +1820,9 @@ on dry ground (no water or lava at or under their feet), nearest first. The walk
 rules (doors and gates closed behind). Inside a pen the gates are closed behind the bot and it leaves the pen at the end,
 also when it milked from the open gateway (the pens of the mobs it went to are kept, read before the walk while the gate
 is shut, so the fence line counts; outside them their open gates within 4.5 blocks are closed). A hostile within 16
-(`MILK_THREAT`) ends the job at once (`milk: ... (a zombie 7 blocks away)`); guard and flee pre-empt it like any job. A
+(`MILK_THREAT`) that can reach the bot or shoot it ends the job at once (`milk: ... (a zombie 7 blocks off with a way to
+me (9 path blocks))`; Track CT1: docs/dev/survival.md "The mend chore": drowned penned in water with no way
+out do not, nor a walker whose way is not known yet); guard and flee pre-empt it like any job. A
 mob that does not fill the bucket in 3 clicks is left alone for 30 s.
 
 **The click** (BDS 1.26.60, verified by truth on bds-home): `interact` `{ action_id: 'mouse_over_entity',

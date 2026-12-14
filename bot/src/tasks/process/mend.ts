@@ -27,6 +27,7 @@ import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type St
 import { done, errorResult, failed, partial, type JobResult } from './result.ts';
 import { netherOffer, type NetherSource, type NetherStep } from '../nether-trip.ts'; // Track NQ1: the quartz trip
 import { DEFAULT_THROWAWAY_MIN, throwawaySpare } from '../../skills/survival/keeper.ts'; // Track RF16
+import { cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
 
 /**
  * Decision 0150: how a mend job ended: mended = done; stopped = cancelled by who stopped it; some uses gained but not
@@ -1092,7 +1093,7 @@ export interface MendChoreDeps {
    * reach the bot or hurt it from where it is (tasks/mend-threat.ts choreThreat); `pending`: one whose way is not known yet
    * and not near: the chore does not start for it, a pass under way goes on. A plain line is a threat.
    */
-  threat(): string | { why: string; pending: boolean } | undefined;
+  threat(): ChoreThreatLine;
   /** Not held by a test save or a respawn. */
   idle?(): boolean;
   pieces(): MendPiece[];
@@ -1171,7 +1172,7 @@ export class MendChore extends BaseProcess {
     const d = this.d;
     if (this.run0) {
       const t = d.threat();
-      return d.isDay() && !(t && (typeof t === 'string' || !t.pending));
+      return d.isDay() && !cutsPass(t);
     }
     const now = this.now();
     if (now - this.lastCheck < 1000 || now < this.nextTry) return false;

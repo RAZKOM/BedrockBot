@@ -139,7 +139,9 @@ readiness pass, `rocketsReply`, the status lines), `chat/commands-rockets.ts` (t
   (any room it has; a box of rockets only, so it stays the fireworks box, `Supply.putInto`); with no fireworks box they
   stay loose. The room chore's rule (loose rockets beyond two stacks into the box) is unchanged.
 - **Where it runs.** `!rockets [n] | status` (a user process, priority 40); the rockets chore (auto, priority 30,
-  `autoRockets`, default off): by day, idle, within 16 blocks of home, no hostile within 16 (`ROCKETS_THREAT`), under
+  `autoRockets`, default off): by day, idle, within 16 blocks of home, no hostile within 16 that can reach the bot or
+  shoot it (`ROCKETS_THREAT`, Track CT1: docs/dev/survival.md "The mend chore"; `not now: ...` in `!rockets
+  status`), under
   the target with a step to take; 30 s after a pass that gained rockets, 10 minutes after one that did not; it walks
   home after. The trip readiness (docs/dev/pve.md "Trip readiness"): before a long trip that may fly (`autoFly` on, an
   elytra above its worn limit, farther than `flyMin`) with fewer rockets than the flight's need (twice the energy
@@ -365,8 +367,9 @@ slot hides a new one behind it, and the kit looks in no box or chest; the stock 
   its elytra, and the flight's preparation asks it again before the kit check (a walk's re-checks only look: nothing
   moves while a walk runs); the trip readiness (docs/dev/pve.md "Trip readiness") an `elytra` phase before a long trip that
   may fly, carried sources only; `!elytra [status]` (a user process, priority 40); the elytra chore (auto, priority 30,
-  `autoElytra`, default off): by day, idle, within 16 blocks of home (`ELYTRA_HOME`), no hostile within 16
-  (`ELYTRA_THREAT`). It runs before the rockets in the registration order, since the rockets' trip step asks whether
+  `autoElytra`, default off): by day, idle, within 16 blocks of home (`ELYTRA_HOME`), no hostile within 16 that can
+  reach the bot or shoot it (`ELYTRA_THREAT`, Track CT1: docs/dev/survival.md "The mend chore"; `not now:
+  ...` in `!elytra status`). It runs before the rockets in the registration order, since the rockets' trip step asks whether
   the kit flies. `elytraSpare` (default on) switches the takeoff's and the readiness's swap and the keep rule; off, the
   bot does none of it.
 - **Shown.** `!elytra status`: `elytra 58/432 (covers about 120 blocks); spares: 432 loose; worn limit 30; autoElytra
@@ -589,8 +592,7 @@ home take with the wear matched at the chest; `gridJoin`: `Crafter.combine`). Te
   reason left next to `worn spares 58/432 at home`). A look with nothing to say clears the last reason.
 - **Hostiles** (Track RP1, RC22 F1): the chore, its renewal and its spare pass alike, count a hostile by the mend
   chore's rule (tasks/mend-threat.ts `choreThreat` within `REPAIR_THREAT`, wired in chat/commands-repair.ts with the
-  fight's mob tracker, the planner's grid and the guard's path probes; docs/dev/survival.md "Which hostiles keep it
-  off"): one with a way to the bot of at most 32 path blocks, a shooter with a line, a flying mob in sight, a lit
+  fight's mob tracker, the planner's grid and the guard's path probes; docs/dev/survival.md "The mend chore"): one with a way to the bot of at most 32 path blocks, a shooter with a line, a flying mob in sight, a lit
   creeper, one that hit the bot. `RepairDeps.threat` gives `pending` for a walker not probed yet: it keeps a pass from
   starting and does not cut one under way. On the Realm three drowned in water 3 to 6 blocks under the home floor (no
   way out) kept both chores off for good under the old rule (any hostile within 16 in 3D), and cut a pass 4 to 5 blocks

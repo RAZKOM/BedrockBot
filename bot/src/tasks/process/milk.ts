@@ -8,10 +8,10 @@
 // - MilkProcess (user, `!milk [n]`): fills every empty bucket carried and stocks up to `milkKeep` (or n); guard, night and
 //   flee pre-empt it like any command and it plans again afterwards.
 // - MilkChore (auto, PRIORITY.chore, `autoMilk`, default off): by day, no user process, the bot within MILK_HOME of home
-//   and no hostile within MILK_THREAT, with fewer than `milkKeep` milk buckets: the same pass around home. An attempt that
-//   gained nothing (no cow near, no bucket and no iron) waits 10 minutes; one that gained milk 30 s. "No cow near home"
-//   counts only once the bot has seen home's area (world/seen.ts): before that it looks again each second. After it
-//   the home return walks home.
+//   and no hostile within MILK_THREAT that can reach the bot or shoot it (Track CT1: tasks/mend-threat.ts choreThreat),
+//   with fewer than `milkKeep` milk buckets: the same pass around home. An attempt that gained nothing (no cow near, no
+//   bucket and no iron) waits 10 minutes; one that gained milk 30 s. "No cow near home" counts only once the bot has
+//   seen home's area (world/seen.ts): before that it looks again each second. After it the home return walks home.
 // - The trip readiness (tasks/pve.ts tripStocks, wired by chat/commands-milk.ts): before a long trip, the same pass with no
 //   cows and no craft (milk out of the boxes, and out of the chests when at home).
 // - `!milk far` (a MilkProcess with `far`): the mobs within `milkRange` of the bot, in view or seen, walked to by
@@ -24,6 +24,7 @@ import { BUCKET, bucketCounts, candidateLine, kindsLine, MILK, MILK_RADIUS, MILK
 import { AreaWatch, type ViewSource } from '../../world/seen.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
+import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
 
 import { plural } from '../../chat/style.ts';
 /** The chore runs only with the bot this near home (blocks, horizontal). */
@@ -68,8 +69,12 @@ export interface MilkDeps {
   inventory: { readonly slots: readonly (ItemStack | null)[] };
   /** Day (the chore runs by day only). */
   isDay(): boolean;
-  /** A hostile near (name and distance), or undefined. */
-  threat(): string | undefined;
+  /**
+   * What keeps the chore off (Track CT1): tasks/mend-threat.ts choreThreat within MILK_THREAT, a hostile with a way to the
+   * bot or a shooter with a line; `pending`: one whose way is not known yet (the chore does not start for it, a pass under
+   * way goes on). A plain line is a threat.
+   */
+  threat(): ChoreThreatLine;
   /** Cancel the running skill (walk, withdrawal, craft) on a pause / stop. */
   cancel(): void;
   /** After a chore's attempt: walk home when nothing is queued. */
@@ -372,7 +377,8 @@ export class MilkChore extends BaseProcess {
   }
 
   override wants(): boolean {
-    if (this.job) return this.d.isDay() && !this.d.threat();
+    // Track CT1: a hostile whose way is not known yet does not cut a pass under way (cutsPass)
+    if (this.job) return this.d.isDay() && !cutsPass(this.d.threat());
     const now = this.now();
     if (now - this.lastCheck < CHECK_MS || now < this.nextTry) return false;
     this.lastCheck = now;
@@ -386,8 +392,17 @@ export class MilkChore extends BaseProcess {
       return false;
     }
     const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > MILK_HOME || d.threat()) return false;
-    if (bucketCounts(d.inventory.slots).milk >= keep) return false;
+    if (Math.hypot(me.x - home.x, me.z - home.z) > MILK_HOME) return false;
+    if (bucketCounts(d.inventory.slots).milk >= keep) {
+      if (this.lastWhy.startsWith(NOT_NOW)) this.lastWhy = '';
+      return false;
+    }
+    // Track CT1: only a hostile that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat), asked once milk is
+    // short; `not now: ...` in the status (and once in the log); one whose way is not known yet waits for its probe
+    const hold = choreStart(d.threat(), this.lastWhy);
+    this.lastWhy = hold.why;
+    if (hold.said) d.log?.info(`milk chore: ${hold.said}`);
+    if (!hold.start) return false;
     this.stats.checks++;
     const skip = (why: string, say?: string): boolean => {
       this.lastWhy = why;

@@ -28,7 +28,7 @@ import { bareType, entityFeet, isArcher, isCreeper, isFlying, reachDistance, SHO
 import { MOVED, type PathVerdict } from '../skills/combat/pathReach.ts';
 import { mobReach, mobSpeed, REFLEX_REACH } from '../skills/combat/reflex.ts';
 import { ARCHER_RANGE } from '../skills/combat/shield.ts';
-import { HIT_MEMORY_MS, isThreat, lineOfSight, type GridLike } from '../skills/combat/targeting.ts';
+import { gridOf, HIT_MEMORY_MS, isThreat, lineOfSight, type GridLike } from '../skills/combat/targeting.ts';
 import type { EntityInfo, Vec3 } from '../world/types.ts';
 
 /** Eye height of the bot's body. */
@@ -250,6 +250,49 @@ export function choreThreat(d: HoldThreatDeps, me: Vec3, r: number): HoldThreat 
     if (v.ok && Math.max(dd, v.blocks - MOVED) <= CHORE_PATH) return { why: `${at} with a way to me (${v.blocks.toFixed(0)} path blocks)`, pending: false, e };
   }
   return pending;
+}
+
+/**
+ * Track CT1: the fight's own sources for the rules here (its mob tracker, the planner's grid for lines of sight, the
+ * guard's path probes), wired the one way every home chore uses them (chat/commands-*.ts).
+ */
+export function fightThreatDeps(world: { readonly entities: ReadonlyMap<bigint, EntityInfo> }, pve: { mobs: MobTracker; mover: { readonly nav: unknown } | undefined; pathReach: ReturnType<HoldThreatDeps['path']> }): HoldThreatDeps {
+  return { entities: () => world.entities, mobs: pve.mobs, world, grid: () => gridOf(pve.mover), path: () => pve.pathReach };
+}
+
+/**
+ * Track CT1: the threat check of a home chore (the mend, repair, elytra swap, rockets, milk and the kit's blocks
+ * chores): choreThreat within `r` of where the bot stands now (`pos`, asked at each call: a pass under way is judged
+ * from where the walk has brought it).
+ */
+export function choreThreatOf(deps: HoldThreatDeps, pos: () => Vec3, r: number): () => HoldThreat | undefined {
+  return () => choreThreat(deps, pos(), r);
+}
+
+/** Track CT1: what a home chore's `threat` gives: a plain line (a threat), choreThreat's verdict, or none. */
+export type ChoreThreatLine = string | { why: string; pending: boolean } | undefined;
+
+/** The start of a home chore's status reason while a hostile holds it off (`not now: a husk 9 blocks off ...`). */
+export const NOT_NOW = 'not now: ';
+
+/**
+ * Track CT1: `t` cuts a pass under way: a plain line, or a verdict that is more than a probe still running (choreThreat
+ * makes an unprobed walker within PENDING_NEAR no `pending`: it cuts).
+ */
+export function cutsPass(t: ChoreThreatLine): boolean {
+  return t !== undefined && (typeof t === 'string' || !t.pending);
+}
+
+/**
+ * Track CT1: the start check of a home chore against `t`, as the mend chore made it (Track RF12): with a threat the chore
+ * does not start and its reason is `not now: <why>` (`said`: a reason new to this state, for the log once); a probe still
+ * running holds the start saying nothing (the last reason kept); with none, a `not now` reason left is cleared.
+ */
+export function choreStart(t: ChoreThreatLine, lastWhy: string): { start: boolean; why: string; said?: string } {
+  if (t === undefined) return { start: true, why: lastWhy.startsWith(NOT_NOW) ? '' : lastWhy };
+  if (typeof t !== 'string' && t.pending) return { start: false, why: lastWhy };
+  const why = `${NOT_NOW}${typeof t === 'string' ? t : t.why}`;
+  return lastWhy.startsWith(NOT_NOW) ? { start: false, why } : { start: false, why, said: why };
 }
 
 /** The old rule, kept where the body walks away: a hostile within `r` (feet to feet), whatever its way; its line. */

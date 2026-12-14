@@ -16,6 +16,7 @@ import type { Process, ProcessManager } from './process/manager.ts';
 import type { FoodJobResult } from './process/food.ts';
 import type { RefillResult } from '../skills/survival/shell-blocks.ts';
 import { cutWords, plural } from '../chat/style.ts';
+import { NOT_NOW } from './mend-threat.ts';
 
 /** A setting's value as the goals read it. */
 export type GoalSettings = (key: SettingKey) => boolean | number | string;
@@ -51,10 +52,17 @@ export interface GoalView {
   lastS: number | null;
   lastLine: string | null;
   relation: GoalRelation;
+  /**
+   * Track CT1: what holds the chore off now, when a hostile does (its `lastWhy`, `not now: a husk 9 blocks off with a way
+   * to me (9 path blocks)`); absent otherwise. The blocks chore has no status of its own: this is where it says it.
+   */
+  notNow?: string;
 }
 
 /** A last run's line is cut to this (the panel's topic budget). */
 export const LINE_MAX = 200;
+/** A goal's `not now` line is cut to this (the panel's topic budget). */
+export const NOT_NOW_MAX = 120;
 
 const lastOf = <T>(p: Process): T | undefined => (p as unknown as { last?: T }).last;
 
@@ -231,6 +239,8 @@ export class StandingGoals {
         }
       }
       const relation: GoalRelation = running ? (q.waiting > 0 && !q.running ? 'queue waits' : 'running') : !on ? 'off' : q.running ? 'waits for the queue' : 'idle';
+      const why = on && !running && g.process ? this.safe(() => (this.chore(g.process!) as { lastWhy?: unknown } | undefined)?.lastWhy, undefined) : undefined;
+      const notNow = typeof why === 'string' && why.startsWith(NOT_NOW) ? cutWords(why, NOT_NOW_MAX) : undefined;
       return {
         id: g.id,
         label: g.label,
@@ -242,6 +252,7 @@ export class StandingGoals {
         lastS: open ? null : (last?.s ?? null),
         lastLine: lastLine ? cutWords(lastLine, LINE_MAX) : lastLine,
         relation,
+        ...(notNow ? { notNow } : {}),
       };
     });
   }
@@ -255,7 +266,7 @@ export class StandingGoals {
     return this.list().map((g) => {
       const rel = g.relation === 'running' ? ', running now' : g.relation === 'queue waits' ? ', running (the queue waits for it)' : g.relation === 'waits for the queue' ? ', waits for the queue' : '';
       const last = g.running ? '' : g.lastAt !== null ? `; last ${ago(g.lastAt)}${g.lastLine ? `: ${g.lastLine.slice(0, 80)}` : ''}` : '';
-      return `${g.id} ${g.on ? 'on' : 'off'} (${g.setting}${g.target ? `; ${g.target}` : ''})${rel}${last}`;
+      return `${g.id} ${g.on ? 'on' : 'off'} (${g.setting}${g.target ? `; ${g.target}` : ''})${rel}${g.notNow ? `, ${g.notNow}` : ''}${last}`;
     });
   }
 

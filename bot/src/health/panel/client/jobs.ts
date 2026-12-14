@@ -37,6 +37,7 @@ export function goalText(g: GoalView): string {
   if (g.relation === 'running') parts.push('running now');
   else if (g.relation === 'queue waits') parts.push('running: the queue waits for it');
   else if (g.relation === 'waits for the queue') parts.push('waits for the queue');
+  if (g.notNow) parts.push(g.notNow); // Track CT1: a hostile holds the chore off
   if (!g.running && g.lastAt) parts.push(`last ${ago(g.lastAt)}${g.lastS !== null ? ` (${dur(g.lastS)})` : ''}${g.lastLine ? `: ${g.lastLine}` : ''}`);
   return parts.join(' · ');
 }

@@ -14,6 +14,7 @@ import { refillBlocks, type RefillDeps, type RefillResult } from '../skills/surv
 import { isBuiltBlock } from '../skills/terrain/classify.ts';
 import type { BlockInfo, ItemStack } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type Process, type ProcessManager, type ProcessStatus } from './process/manager.ts';
+import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from './mend-threat.ts';
 import { WorkProcess } from './process/recover.ts';
 
 import { plural } from '../chat/style.ts';
@@ -110,8 +111,12 @@ export interface BlocksChoreDeps {
   short(): number;
   /** The chores' day (not from just before dusk to dawn). */
   isDay(): boolean;
-  /** A hostile near: the chore waits. */
-  threat(): boolean;
+  /**
+   * What keeps the chore off (Track CT1): tasks/mend-threat.ts choreThreat within BLOCKS_THREAT, a hostile with a way to
+   * the bot or a shooter with a line; `pending`: one whose way is not known yet (the chore does not start for it, a dig
+   * under way goes on). A plain line is a threat.
+   */
+  threat(): ChoreThreatLine;
   /** Something else has the bot (a user process, an obtain job, a respawn another rule claimed). */
   busy(): boolean;
   refill(cancelled: () => boolean): Promise<RefillResult>;
@@ -121,9 +126,10 @@ export interface BlocksChoreDeps {
 }
 
 /**
- * The blocks chore (auto, PRIORITY.chore): by day, with nothing else running and no hostile near, a bot short of the
- * shell's blocks digs them. It is what gets them back after a death (the respawn's walk home is lower and goes on after
- * it; a death in the night is made good in the morning). A refill that ends short waits BLOCKS_BACKOFF_MS.
+ * The blocks chore (auto, PRIORITY.chore): by day, with nothing else running and no hostile near that can reach the bot or
+ * shoot it (Track CT1: tasks/mend-threat.ts choreThreat), a bot short of the shell's blocks digs them. It is what gets
+ * them back after a death (the respawn's walk home is lower and goes on after it; a death in the night is made good in
+ * the morning). A refill that ends short waits BLOCKS_BACKOFF_MS.
  */
 export class BlocksChore extends BaseProcess {
   readonly kind = 'auto' as const;
@@ -135,6 +141,8 @@ export class BlocksChore extends BaseProcess {
   nextTry = -Infinity;
   readonly stats = { started: 0, filled: 0, short: 0 };
   last: RefillResult | undefined;
+  /** Why the last look did not start (Track CT1: `not now: ...` while a hostile holds it off; `!goals`, the panel). */
+  lastWhy = '';
 
   constructor(d: BlocksChoreDeps) {
     super();
@@ -149,11 +157,22 @@ export class BlocksChore extends BaseProcess {
 
   override wants(): boolean {
     const d = this.d;
-    if (this.running) return d.enabled() && d.isDay() && !d.threat();
+    // Track CT1: a hostile whose way is not known yet does not cut a dig under way (cutsPass)
+    if (this.running) return d.enabled() && d.isDay() && !cutsPass(d.threat());
     const now = this.now();
     if (now - this.lastCheck < BLOCKS_CHECK_MS || now < this.nextTry) return false;
     this.lastCheck = now;
-    if (!d.enabled() || !d.isDay() || d.busy() || d.threat() || d.short() <= 0) return false;
+    if (!d.enabled() || !d.isDay() || d.busy()) return false;
+    if (d.short() <= 0) {
+      if (this.lastWhy.startsWith(NOT_NOW)) this.lastWhy = '';
+      return false;
+    }
+    // Track CT1: only a hostile that can reach the bot or shoot it (choreThreat), asked once the shell is short; one whose
+    // way is not known yet waits for its probe, saying nothing
+    const hold = choreStart(d.threat(), this.lastWhy);
+    this.lastWhy = hold.why;
+    if (hold.said) d.log?.info(`blocks chore: ${hold.said}`);
+    if (!hold.start) return false;
     this.running = true;
     this.stats.started++;
     d.log?.info(`blocks chore: the night shell is ${plural(d.short(), 'block')} short: digging`);

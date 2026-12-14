@@ -65,6 +65,7 @@ import { MEND_DEFAULT_MIN } from './mend.ts';
 import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, elytraHand, flySeconds, keepLine, parkLine, rocketHold, rocketsKeep, tripsWith, UPKEEP, usableTool, walkSeconds, type Means, type ParkItem, type ToolHand } from '../../skills/items/upkeep.ts';
 import { elytraMax, elytraWornLimit, isElytra, isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
+import { cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
 
 import { plural } from '../../chat/style.ts';
 /** An anvil this near the bot is walked to (blocks); Track K10: or this near home. */
@@ -381,7 +382,7 @@ export interface RepairDeps {
    * with a way to the bot, or a shooter with a line on it; `pending`: one whose way is not known yet (the chore does not
    * start for it, a pass under way goes on). A plain line is a threat.
    */
-  threat(): string | { why: string; pending: boolean } | undefined;
+  threat(): ChoreThreatLine;
   cancel(): void;
   idle?(): boolean;
   afterJob?(): void;
@@ -1133,7 +1134,7 @@ export class RepairChore extends BaseProcess {
       // Track RP1 (RC22 F1): a hostile whose way is not known yet does not cut a pass under way (the drowned under the
       // home floor are probed again at every few blocks of the walk)
       const t = d.threat();
-      return d.isDay() && !(t && (typeof t === 'string' || !t.pending));
+      return d.isDay() && !cutsPass(t);
     }
     const now = this.c.now();
     if (now - this.lastCheck < CHECK_MS || now < this.nextTry) return false;

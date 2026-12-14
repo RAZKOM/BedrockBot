@@ -61,7 +61,7 @@ then the defaults (`DEFAULT_SURVIVAL_SETTINGS` in skills/survival/index.ts):
 | `bot/src/tasks/process/inwall.ts` | `InWallProcess` (the way out as a process, above every other); wired in chat/commands-portal.ts (`inWallProcessOf`) |
 | `bot/src/skills/survival/mend.ts` | `gearPieces`, `turnPiece`, `mendQueue`, `mendStatusLine`, `USES_PER_XP` (the pure Mending rules) |
 | `bot/src/tasks/mend-hand.ts` | `MendHand`: the hold of a carried Mending piece while orbs come (the furnace takes, the watcher, the ore hook, `preselect`) |
-| `bot/src/tasks/mend-threat.ts` | `holdThreat`, `walkThreat`, `choreThreat`, `nearHostile`: the hold rule, the walk rule and the mend chore's rule (the repair chore's too, Track RP1) |
+| `bot/src/tasks/mend-threat.ts` | `holdThreat`, `walkThreat`, `choreThreat`, `nearHostile`: the hold rule, the walk rule and the mend chore's rule (every home chore's: Track RP1, Track CT1); `fightThreatDeps`, `choreThreatOf`, `cutsPass`, `choreStart`: the one wiring and handling of the chores' rule |
 | `bot/src/tasks/process/mend.ts` | `chooseMendSource`, `MendJob` (`!mend`), `postCheck` (the post), `MendChore` (`autoMend`), `parseMendArgs`, `SMELT_XP`, `ORE_XP`; `mendOffers`, `planMendSource`, `planState` (the chore's and the trip's choice by time) |
 | `bot/src/tasks/xp-plan.ts` | `XP_RATE`, `XP_FISH`, `upkeepNeed`, `tripNeed`, `priceOffer`, `chooseOffer`, `tripPlan`: which source of experience, by time |
 | `bot/src/skills/fish/fisher.ts` | `findFishSpot`, `rodSlot`, `Fisher` (one cast to the reel on the wire) |
@@ -897,6 +897,19 @@ water within 16 of home kept the chore from starting by day for minutes, silentl
 ore step) stop by the same rule, for the chore and for `!mend`: on bds-farm the chore started past 3 drowned penned in
 water 13 blocks off, and its fishing ended at once for them (`fishing ended: a hostile (a drowned 13 blocks off (within
 16))`) before the steps took the rule.
+
+**Every home chore takes this rule** (Track RP1, Track CT1). The repair chore, the elytra swap (`autoElytra`), the
+rockets (`autoRockets`), the milk (`autoMilk`) and the kit's blocks (`shellBlocks`) chores count a hostile as the mend
+chore does, each within its own 16 (`REPAIR_THREAT`, `ELYTRA_THREAT`, `ROCKETS_THREAT`, `MILK_THREAT`, `BLOCKS_THREAT`).
+One wiring serves all six (`fightThreatDeps`: the fight's mob tracker, the planner's grid, the guard's path probes;
+`choreThreatOf`: the rule from where the bot stands at each ask) and one handling: a pass under way is cut by a threat
+that is more than a probe still running (`cutsPass`); the start waits for any threat, says `not now: ...` for one that
+is (`choreStart`, once a state in the log) and waits silently for a probe. The milk job's milker asks the rule at each
+cow and every 5 ticks of a far walk, ending for a threat that is more than a probe. Each chore's status shows the reason
+(`!elytra status`, `!rockets status`, `!milk status`, `!repair status`); the blocks chore has none of its own, so
+`!goals` and the panel's goal row show any chore's `not now: ...`. On bds-home (BDS 1.26.60) three drowned penned
+under the floor about 4 blocks below the bot held the elytra swap off for good under the old rule; with the rule the
+swap waited for a husk 9 blocks off with a way and started 0.3 to 1.1 s after it went (5 runs).
 
 **The smelt fills the furnace and goes** (Track RF12). The chore's smelt puts the fuel and the input in and leaves
 (`CookOptions.leave`, the smelt job ends `left` with the ticks until the input is smelted); the furnace is the bot's own
