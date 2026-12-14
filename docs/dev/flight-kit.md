@@ -378,7 +378,10 @@ slot hides a new one behind it, and the kit looks in no box or chest; the stock 
   the wear was kept); and the elytras on a Nether trip's park note (tasks/process/nether-owed.ts `ParkedReturn.owed`,
   matched out of the known ones by `sameWear`) are the bot's own: `left at home by a trip: 432/432 (taken back when I
   am home)`, never a spare. Only a known wear under the worn limit is a `worn spare`. RC21 read `worn spares: 2 at
-  home (out of reach)` for the real 432/432 elytra, parked by a trip, and a spare at 58. `chooseElytra` still counts
+  home (out of reach)` for the real 432/432 elytra, parked by a trip, and a spare at 58. The home's records come from
+  the overworld's memory in any dimension (skills/home/logistics.ts `homeRecords(dim)`; the chest memory is per
+  dimension, so in the Nether `records()` is the Nether's), out of reach there (Track RP1: RC22's `!elytra status` in
+  the Nether left out the spare at home). `chooseElytra` still counts
   every elytra at home (it reads the uses at the chest).
   `!status` has an `elytra` part; the web panel's vitals an `elytra` row (`410/432 on, spares 432 (box), 1 at home`). The
   `!elytra` reply (`elytraReply`): `elytra: put on the spare from a carried box: 432/432 (...); the worn one (58/432) is
@@ -515,7 +518,8 @@ food/cook.ts -200001, combat/shield.ts -300001, craft/crafter.ts -400001).
   tag and the renewals left, what a full renewal costs, the membranes carried, boxed and at home, the level, the anvil
   and the chore.
 - **The chore** (`autoRepair`, default off; a goal row, `elytra renewal`): by day, idle within 16 blocks of home
-  (`REPAIR_HOME`), no hostile within 16 (`REPAIR_THREAT`), an anvil within 24, the elytra at hand under 100 uses over its
+  (`REPAIR_HOME`), no hostile within 16 that can reach the bot or shoot it (`REPAIR_THREAT`, "Hostiles" below), an
+  anvil within 24, the elytra at hand under 100 uses over its
   worn limit (the stock rule's line), a Mending one only as a last resort (`mendingLastResort`, below), membranes to
   hand and the levels. It uses membranes only (a combine spends an elytra: the owner's call) and never the last
   renewal; a pass that changed nothing, or a refusal, waits 10 minutes (`REPAIR_BACKOFF_MS`). With `repairSpares` on
@@ -579,12 +583,34 @@ home take with the wear matched at the chest; `gridJoin`: `Crafter.combine`). Te
   with 4 phantom membranes for 4 levels; prior-work penalty 0 -> 1 (...)`); the end said quietly with what it cost
   (`renewed a spare elytra: 58 -> 432/432 with 4 phantom membranes for 4 levels (5 renewals left); back in the chests at
   home`, `joined two worn spare elytras (40 and 58/432) in the crafting grid: one at 119/432, no levels; back in the
-  chests at home`); a refusal waits `REPAIR_BACKOFF_MS` and shows in `!repair status` (`spares: ...`).
+  chests at home`); a refusal waits `REPAIR_BACKOFF_MS` and shows in `!repair status` (`spares: ...`), except a worn
+  spare at home out of reach (`planSpare`'s `far`: `the worn spare elytra at home (58/432) is out of reach`), looked at
+  again at the next check (Track RP1: RC22 refused it far from home as `no worn spare elytra` and waited 10 minutes, the
+  reason left next to `worn spares 58/432 at home`). A look with nothing to say clears the last reason.
+- **Hostiles** (Track RP1, RC22 F1): the chore, its renewal and its spare pass alike, count a hostile by the mend
+  chore's rule (tasks/mend-threat.ts `choreThreat` within `REPAIR_THREAT`, wired in chat/commands-repair.ts with the
+  fight's mob tracker, the planner's grid and the guard's path probes; docs/dev/survival.md "Which hostiles keep it
+  off"): one with a way to the bot of at most 32 path blocks, a shooter with a line, a flying mob in sight, a lit
+  creeper, one that hit the bot. `RepairDeps.threat` gives `pending` for a walker not probed yet: it keeps a pass from
+  starting and does not cut one under way. On the Realm three drowned in water 3 to 6 blocks under the home floor (no
+  way out) kept both chores off for good under the old rule (any hostile within 16 in 3D), and cut a pass 4 to 5 blocks
+  short of the chest twice (`withdraw ended (interrupted)`). `!repair status` shows `not now: ...` while one holds it.
+- **Planned work dropped** (Track RP1, RC22 F2): the renewal or the pass the chore planned is dropped (`dropWhy`) when
+  its setting is turned off (`autoRepair`, `repairSpares`) or a `!stop` came since it was planned
+  (`ProcessManager.quiets`, the `!stop` count: the quiet holds a chore without asking it). Before, a planned pass ran
+  as it was made: `wants()` asked only the day and the threat, and `run()` planned again without the setting; on the
+  Realm it ran after a `!stop` with the bot 41 blocks from home. The next look plans afresh with every check.
 - **Measured** on bds-home (BDS 1.26.60, e2e home-elytra-renew `spare` and `join`; base d6258a84 with the same test
   file): a plain spare at 58/432 and 8 membranes in a chest 3 east of home, an anvil 3 west, level 30, the bot idle at
   home: base, nothing in 60 s; after, the pass took it, renewed it and put it back in 6.3 and 6.8 s (2 runs; 432/432, penalty 1, 4
   membranes left, level 26). Two plain spares at 58 and 40 and no membranes: base nothing in 60 s; after, one at 119/432
-  back in the chest in 3.9 and 3.6 s, level 30.
+  back in the chest in 3.9 and 3.6 s, level 30. `penned` (Track RP1, base d976856b with the same test file): the
+  `spare` case on easy with three drowned in a 3 x 3 pool 2 deep under the grass floor south of home (4 blocks off, no
+  way out) and a husk 9 blocks north on open ground held by slowness, the guard off: with the husk there no pass in
+  40 s, base and after (4 runs after; `!repair status` after: `autoRepair off (not now: a husk 9 blocks off with a way
+  to me (9 path blocks))`); the husk moved 110 blocks off, base nothing in 65 s, after the pass started in 1.0, 0.5,
+  0.5 and 1.0 s and was done in 9.1, 8.6, 8.3 and 9.1 s (432/432 penalty 1 back in the chest, 4 membranes left, level
+  26).
 
 ### Phantom membranes
 

@@ -12,8 +12,9 @@
 //   again where it was (on the back, or carried in the slot of the base).
 // - RepairProcess (user, `!repair`).
 // - RepairChore (auto, PRIORITY.chore, `autoRepair`, default off): by day, idle within REPAIR_HOME of home, no hostile
-//   within REPAIR_THREAT, an anvil within ANVIL_NEAR, the elytra at hand under ELYTRA_LOW_USES uses over its worn limit,
-//   without Mending (a Mending elytra is mended with experience: tasks/process/mend.ts, which never raises the penalty),
+//   within REPAIR_THREAT that can reach the bot or shoot it (Track RP1), an anvil within ANVIL_NEAR, the elytra at hand
+//   under ELYTRA_LOW_USES uses over its worn limit, without Mending (a Mending elytra is mended with experience:
+//   tasks/process/mend.ts, which never raises the penalty),
 //   phantom membranes to hand and the levels: the membranes only (a combine spends an elytra: the owner's call), never the
 //   last renewal. A pass that changed nothing waits REPAIR_BACKOFF_MS.
 // - RepairController.tripHint: the takeoff's refusal for the elytra (chat/commands-fly.ts spareFor) offers `!repair` when
@@ -44,6 +45,12 @@
 //   chests at home with its wear known (skills/supply/elytra.ts wornSpares), renewed with membranes at an anvil
 //   (planSpare, SpareJob), else two plain ones joined in the crafting grid (no levels); what it took out goes back into
 //   the chests; no anvil: one line, nothing done (the bot never places one).
+// - Track RP1 (decision 0121 addendum 7, Realm check 22): the chore counts a hostile as the mend chore does
+//   (tasks/mend-threat.ts choreThreat within REPAIR_THREAT: one with a way to the bot, or a shooter with a line; drowned
+//   penned in water under the home floor held it off for good and cut a pass short of the chest); a pass under way goes
+//   on past a hostile whose way is not known yet. Work the chore planned is dropped when its setting is turned off or a
+//   `!stop` came (dropWhy), and planned again afresh. A worn spare at home out of reach is said so and looked at again
+//   soon. `!repair` on a full Mending elytra says it needs nothing.
 import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
@@ -68,7 +75,7 @@ export const ANVIL_WALK = 48;
 export const ANVIL_SEEN = 48;
 /** The chore runs only with the bot this near home (blocks, horizontal). */
 export const REPAIR_HOME = 16;
-/** A hostile this near: the chore does not start. */
+/** A hostile this near that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat): the chore does not start. */
 export const REPAIR_THREAT = 16;
 /** After a chore's pass that changed nothing, or a refusal (ms). */
 export const REPAIR_BACKOFF_MS = 10 * 60_000;
@@ -213,6 +220,9 @@ export function spentWhy(p: AnvilPiece): { why: string; notes: string[] } {
  */
 export function mendFirstWhy(p: AnvilPiece, plan: RepairPlan, kept?: string): { why: string; notes: string[] } {
   const w = itemWord(p.name);
+  // Track RP1 (RC22 F5): at full uses there is nothing to mend or renew (before: `!mend elytra mends it (0 experience
+  // points ...)` and an offer to spend its last renewal)
+  if (p.left >= p.max) return { why: `the ${w} has Mending and ${p.left}/${p.max} uses: it needs nothing${kept ? ` (${kept} keeps it up)` : ''}`, notes: [] };
   const item = p.name.replace(/^minecraft:/, '');
   const left = renewalsLeft(p.repairCost);
   const now = left === 1 ? ' (its 1 renewal left is kept for when it is worn)' : plan.ok ? ` (a renewal now costs ${plan.op.cost} level${plan.op.cost === 1 ? '' : 's'} and leaves ${renewalsLeft(plan.op.result.repairCost)}; each one raises the next one's cost for good)` : ` (${left} renewals left; each one raises the next one's cost for good)`;
@@ -366,7 +376,12 @@ export interface RepairDeps {
   /** The elytra in player slot `from` onto the back. */
   wear(from: number): Promise<{ ok: boolean; reason?: string }>;
   isDay(): boolean;
-  threat(): string | undefined;
+  /**
+   * What keeps the chore off. Track RP1 (RC22 F1): the mend chore's rule (tasks/mend-threat.ts choreThreat): a hostile
+   * with a way to the bot, or a shooter with a line on it; `pending`: one whose way is not known yet (the chore does not
+   * start for it, a pass under way goes on). A plain line is a threat.
+   */
+  threat(): string | { why: string; pending: boolean } | undefined;
   cancel(): void;
   idle?(): boolean;
   afterJob?(): void;
@@ -831,6 +846,8 @@ export type SparePlan =
   | { kind: 'return'; slots: number[] };
 
 const usesWord = (left: number): string => `${left}/${elytraMax()}`;
+/** planSpare's reason with no worn spare at all (nothing to wait for). */
+const NO_WORN_SPARE = 'no worn spare elytra';
 const elytraSlots = (slots: readonly (ItemStack | null)[]): number[] => slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && isElytra(s.name) ? [i] : []));
 
 /** A worn spare as an anvil piece: one carried read from its slot, one at home from the chest memory's wear. */
@@ -851,12 +868,16 @@ function sparePiece(d: RepairDeps, w: WornSpare): AnvilPiece {
  * are joined in the crafting grid: both pieces' uses and 5 % of 432, no levels, the prior-work penalty back to 0 (the
  * grid keeps no enchantment; measured on BDS: 58 + 40 -> 119/432).
  */
-export function planSpare(d: RepairDeps): { plan?: SparePlan; why?: string; ask?: string } {
+export function planSpare(d: RepairDeps): { plan?: SparePlan; why?: string; ask?: string; far?: true } {
   const s = d.elytra();
   if (!s) return { why: 'no elytra known' };
   const tw = d.settings.get('toolWearLimit');
   const spares = wornSpares(s, tw);
-  if (!spares.length) return { why: 'no worn spare elytra' };
+  if (!spares.length) {
+    // Track RP1 (RC22 F3): a worn spare at home out of reach is not "none" (`far`: the chore looks again soon)
+    const away = s.homeInReach ? undefined : wornSpares({ ...s, homeInReach: true }, tw).find((w) => w.where === 'home');
+    return away ? { why: `the worn spare elytra at home (${usesWord(away.left)}) is out of reach`, far: true } : { why: NO_WORN_SPARE };
+  }
   const mats = repairMaterials(ELYTRA) ?? [];
   const a = d.available(mats);
   const have = a.loose + a.boxes + (a.homeInReach ? a.home : 0);
@@ -1007,6 +1028,8 @@ export class RepairChore extends BaseProcess {
   /** The slots a spare pass took out of the chests at home and has not put back. */
   private readonly fromHome = new Set<number>();
   private lastCheck = -Infinity;
+  /** Track RP1 (RC22 F2): the manager's `!stop` count when the job or the pass was planned (dropWhy). */
+  private plannedQuiets: number | undefined;
   nextTry = -Infinity;
   readonly stats = { checks: 0, started: 0, finished: 0, spares: 0 };
   last: RepairReport | undefined;
@@ -1068,7 +1091,7 @@ export class RepairChore extends BaseProcess {
   private askedSpare = false;
 
   /** Decision 0121 addendum 6: what the spare pass would do now (planSpare), or the spares this chore took out to put back. */
-  lookSpare(): { plan?: SparePlan; why?: string; ask?: string } {
+  lookSpare(): { plan?: SparePlan; why?: string; ask?: string; far?: true } {
     const d = this.c.d;
     const back = [...this.fromHome].filter((i) => isElytra(d.inventory.slots[i]?.name ?? ''));
     if (back.length) return { plan: { kind: 'return', slots: back } };
@@ -1076,9 +1099,42 @@ export class RepairChore extends BaseProcess {
     return planSpare(d);
   }
 
+  /**
+   * Track RP1 (RC22 F2): why planned work is dropped: its setting turned off, or a `!stop` since it was planned (the
+   * quiet holds the chore without asking it; afterwards the plan ran as it was made, 41 blocks from home on the Realm).
+   * The next look plans afresh with every check. Undefined: it stands.
+   */
+  private dropWhy(): string | undefined {
+    const d = this.c.d;
+    if (d.processes.quiets !== this.plannedQuiets) return 'stopped by the owner';
+    if (this.spare && !d.settings.get('repairSpares')) return 'repairSpares off';
+    if (this.job && !d.settings.get('autoRepair')) return 'autoRepair off';
+    return undefined;
+  }
+
+  private dropPlanned(why: string): void {
+    this.c.d.log?.info(`repair chore: ${this.spare ? 'the spare pass' : 'the renewal'} dropped (${why})`);
+    this.drop();
+  }
+
+  /** The job or the pass planned now (the `!stop` count it was planned under: dropWhy). */
+  private planned(): void {
+    this.plannedQuiets = this.c.d.processes.quiets;
+  }
+
   override wants(): boolean {
     const d = this.c.d;
-    if (this.job || this.spare) return d.isDay() && !d.threat();
+    if (this.job || this.spare) {
+      const gone = this.dropWhy();
+      if (gone) {
+        this.dropPlanned(gone);
+        return false;
+      }
+      // Track RP1 (RC22 F1): a hostile whose way is not known yet does not cut a pass under way (the drowned under the
+      // home floor are probed again at every few blocks of the walk)
+      const t = d.threat();
+      return d.isDay() && !(t && (typeof t === 'string' || !t.pending));
+    }
     const now = this.c.now();
     if (now - this.lastCheck < CHECK_MS || now < this.nextTry) return false;
     this.lastCheck = now;
@@ -1092,16 +1148,26 @@ export class RepairChore extends BaseProcess {
       return false;
     }
     const me = d.position();
-    if (Math.hypot(me.x - home.x, me.z - home.z) > REPAIR_HOME || d.threat()) return false;
+    if (Math.hypot(me.x - home.x, me.z - home.z) > REPAIR_HOME) return false;
+    // Track RP1 (RC22 F1): only a hostile that can reach the bot or shoot it (choreThreat); one whose way is not known yet
+    // waits for its probe, saying nothing
+    const t = d.threat();
+    if (t) {
+      if (typeof t === 'string' || !t.pending) this.lastWhy = `not now: ${typeof t === 'string' ? t : t.why}`;
+      return false;
+    }
     let why: string | undefined;
+    let wait = false; // (a reason that waits REPAIR_BACKOFF_MS)
     const cur = d.elytra()?.current;
     if (hand && cur && !covers(cur, d.settings.get('toolWearLimit'), { uses: ELYTRA_LOW_USES })) {
       this.stats.checks++;
       const look = this.look();
       why = look.why;
+      wait = why !== undefined;
       if (!why) {
         this.asked = false;
         this.job = new RepairJob({ item: ELYTRA, mode: 'membranes' });
+        this.planned();
         this.stats.started++;
         this.lastWhy = '';
         const t = this.job.locate(d);
@@ -1122,6 +1188,7 @@ export class RepairChore extends BaseProcess {
       if (sp.plan) {
         if (sp.plan.kind !== 'return') this.askedSpare = false;
         this.spare = new SpareJob(sp.plan, this.fromHome);
+        this.planned();
         this.stats.spares++;
         this.lastWhy = '';
         d.log?.info(`repair chore: ${spareStart(sp.plan)}`);
@@ -1132,13 +1199,17 @@ export class RepairChore extends BaseProcess {
         d.log?.info(`repair chore: ${sp.ask}`);
         d.say?.(sp.ask);
       }
-      // (no worn spare: nothing to wait for; a refusal waits like the elytra's)
-      if (sp.why && sp.why !== 'no worn spare elytra') why = why ? `${why}; spares: ${sp.why}` : `spares: ${sp.why}`;
+      // (no worn spare: nothing to wait for; one at home out of reach (RP1): said, looked at again soon; a refusal waits
+      // like the elytra's)
+      if (sp.why && sp.why !== NO_WORN_SPARE) {
+        why = why ? `${why}; spares: ${sp.why}` : `spares: ${sp.why}`;
+        if (!sp.far) wait = true;
+      }
     }
-    if (why) {
-      this.lastWhy = why;
-      this.nextTry = now + REPAIR_BACKOFF_MS;
-    }
+    // (Track RP1, RC22 F3: a look with nothing to say clears the last reason: `spares: no worn spare elytra` stayed shown
+    // next to `worn spares 58/432 at home`)
+    this.lastWhy = why ?? '';
+    if (wait) this.nextTry = now + REPAIR_BACKOFF_MS;
     return false;
   }
 
@@ -1151,12 +1222,18 @@ export class RepairChore extends BaseProcess {
   }
 
   protected run(t: number): void {
+    // Track RP1 (RC22 F2): planned again only while its setting is on and no `!stop` came since
+    const gone = this.dropWhy();
+    if (gone) {
+      this.dropPlanned(gone);
+      return;
+    }
     if (this.spare) {
       // decision 0121 addendum 6: planned again on what is carried now (an interrupted pass's spares are put back first)
       const sp = this.lookSpare();
       if (!sp.plan) {
         this.spare = undefined;
-        this.endSpare({ ok: false, reason: 'refused', why: sp.why ?? 'nothing to do' });
+        this.endSpare({ ok: false, reason: 'refused', why: sp.why ?? 'nothing to do' }, sp.far === true);
         return;
       }
       const fresh = new SpareJob(sp.plan, this.fromHome);
@@ -1204,13 +1281,16 @@ export class RepairChore extends BaseProcess {
     this.c.d.cancel();
   }
 
-  /** Decision 0121 addendum 6: a spare pass's end: its line said (what it cost), the next look after the back-off. */
-  private endSpare(r: SpareReport | undefined): void {
+  /**
+   * Decision 0121 addendum 6: a spare pass's end: its line said (what it cost), the next look after the back-off.
+   * `soon`: the spare is out of reach (Track RP1, RC22 F3): looked at again at the next check, when the bot is home.
+   */
+  private endSpare(r: SpareReport | undefined, soon = false): void {
     this.spare = undefined;
     this.lastSpare = r;
     this.stats.finished++;
     // (a pass that put spares back looks again soon: the plan it was cut from may still stand)
-    this.nextTry = this.c.now() + (r?.ok ? CHECK_MS : REPAIR_BACKOFF_MS);
+    this.nextTry = this.c.now() + (r?.ok || soon ? CHECK_MS : REPAIR_BACKOFF_MS);
     if (r && !r.ok) this.lastWhy = `spares: ${r.why ?? 'failed'}`;
     const d = this.c.d;
     d.log?.info(`repair chore: spares: ${r ? (r.line ?? r.why ?? r.reason) : 'error'}`);
@@ -1559,8 +1639,10 @@ export class RepairController {
     parts.push(`autoRepair ${this.d.settings.get('autoRepair') ? 'on' : 'off'}${ch.running ? ', running' : waitS > 0 ? `, next look in ${waitS} s` : ''}${ch.lastWhy ? ` (${ch.lastWhy})` : ''}`);
     // decision 0121 addendum 6: the worn spares and the last spare pass
     const es = this.d.elytra();
-    const worn = es ? wornSpares(es, this.d.settings.get('toolWearLimit')) : [];
-    if (worn.length || this.d.settings.get('repairSpares') || ch.lastSpare?.line) parts.push(`repairSpares ${this.d.settings.get('repairSpares') ? 'on' : 'off'}${worn.length ? `: worn spares ${worn.map((w) => `${w.left}/${elytraMax()} ${w.where === 'home' ? 'at home' : 'carried'}`).join(', ')}` : ''}${ch.lastSpare?.line ? `; last: ${ch.lastSpare.line}` : ''}`);
+    // (Track RP1: the ones at home out of reach too, said so)
+    const worn = es ? wornSpares({ ...es, homeInReach: true }, this.d.settings.get('toolWearLimit')) : [];
+    const at = es?.homeInReach ? 'at home' : 'at home (out of reach)';
+    if (worn.length || this.d.settings.get('repairSpares') || ch.lastSpare?.line) parts.push(`repairSpares ${this.d.settings.get('repairSpares') ? 'on' : 'off'}${worn.length ? `: worn spares ${worn.map((w) => `${w.left}/${elytraMax()} ${w.where === 'home' ? at : 'carried'}`).join(', ')}` : ''}${ch.lastSpare?.line ? `; last: ${ch.lastSpare.line}` : ''}`);
     return packLines([`repair: ${parts[0]!}`, ...parts.slice(1)]);
   }
 

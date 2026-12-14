@@ -47,6 +47,7 @@ import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/cache/chests.ts';
 import type { ContainerView, ItemStack, Vec3 } from '../../world/types.ts';
+import { OVERWORLD } from '../../world/dimension.ts'; // Track RP1: the home's records from any dimension
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';
 import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, type ContainerSnapshot, type DepositResult, type OpenResult } from '../container/chest.ts';
 import { BoxOps } from '../supply/boxes.ts'; // Track BJ
@@ -512,6 +513,23 @@ export class HomeLogistics {
     const inBuild = this.inBuild();
     const near = this.d.memory().near(centre(at), this.radius() + 1);
     return inBuild ? near.filter((r) => !inBuild(r)) : near;
+  }
+
+  /**
+   * Track RP1 (RC22 F8): the home's containers as the memory has them in the overworld, read from dimension `dim` (the
+   * one the bot is in). The chest memory is per dimension, so in the Nether records() is the Nether's and `!elytra
+   * status` there left out the spare at home. In the overworld: records(). Home is an overworld place.
+   */
+  homeRecords(dim: number): ChestRecord[] {
+    if (dim === OVERWORLD) return this.records();
+    const h = this.d.home();
+    const all = this.d.memory().byDimension?.().find((x) => x.dim === OVERWORLD)?.records;
+    if (!h || !all) return [];
+    const o = centre(h);
+    const r = this.radius() + 1;
+    const inBuild = this.inBuild();
+    const d = (x: ChestRecord): number => Math.hypot(x.x + 0.5 - o.x, x.y + 0.5 - o.y, x.z + 0.5 - o.z);
+    return all.filter((x) => d(x) <= r && !inBuild?.(x)).sort((a, b) => d(a) - d(b));
   }
 
   /** Track B15 (decision 0144): a cell of the box of a build that exists (its placed containers are no home's). */

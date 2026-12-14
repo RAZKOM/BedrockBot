@@ -8,7 +8,7 @@
 // to its limit, never its last renewal) in the chore, the upkeep and a typed `!repair` without `anyway`; the spare pass
 // (`repairSpares`, off by default): membranes at an anvil, else two plain spares joined in the crafting grid, what it took
 // out of the chests put back, its line with what it cost; no anvil: said once, nothing done.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -19,13 +19,16 @@ import { silentLogger } from '../../src/log.ts';
 import { elytraWornLimit } from '../../src/skills/fly/kit.ts';
 import { decideElytra, type ElytraUpkeepInput } from '../../src/skills/items/upkeep.ts';
 import { elytraLine, elytraPieces, elytraWearOf, homeSplit, wearOf, wornSpares, type ElytraState } from '../../src/skills/supply/elytra.ts';
+import { MobTracker } from '../../src/skills/combat/hostiles.ts';
 import { combinedDamage } from '../../src/skills/survival/tools.ts';
+import { choreThreat, nearHostile, type HoldThreatDeps } from '../../src/tasks/mend-threat.ts';
 import { ProcessManager } from '../../src/tasks/process/manager.ts';
 import { OwedLedger, ParkedReturn } from '../../src/tasks/process/nether-owed.ts';
 import { mendingLastResort, planSpare, RepairController, repairLines, renewOffer, SpareJob, type RepairDeps, type UpkeepUse } from '../../src/tasks/process/repair.ts';
 import { ChestMemory, type ChestRecord } from '../../src/world/cache/chests.ts';
-import type { ItemStack } from '../../src/world/types.ts';
+import type { EntityInfo, ItemStack } from '../../src/world/types.ts';
 import { fakeHome } from './skills/home-fakes.ts';
+import { FakeSource, mob } from './skills/pve-fakes.ts';
 
 const M = { id: 26, lvl: 1 };
 const U3 = { id: 17, lvl: 3 };
@@ -42,7 +45,7 @@ const never = (): boolean => false;
 const NO_SPARE = 'no spare (carried, in the boxes or at home in reach)';
 
 /** A bot at home with its chests in reach: elytras and membranes in them, an anvil by home (unless `anvil: false`). */
-function world(o: { slots?: Slots; worn?: ItemStack | null; homeEly?: ItemStack[]; membranes?: number; parked?: ItemStack[]; anvil?: boolean; level?: number; settings?: Record<string, unknown>; busy?: boolean }) {
+function world(o: { slots?: Slots; worn?: ItemStack | null; homeEly?: ItemStack[]; membranes?: number; parked?: ItemStack[]; anvil?: boolean; level?: number; settings?: Record<string, unknown>; busy?: boolean; inReach?: () => boolean; threat?: RepairDeps['threat'] }) {
   const slots = o.slots ?? empty();
   const armour: (ItemStack | null)[] = [null, o.worn ?? null, null, null];
   const homeEly = [...(o.homeEly ?? [])];
@@ -57,7 +60,8 @@ function world(o: { slots?: Slots; worn?: ItemStack | null; homeEly?: ItemStack[
   const window = (id: number) => (id === 120 ? { slots: armour } : undefined);
   const count = (names: readonly string[]): number => slots.reduce((a, s) => a + (s && names.includes(s.name) ? s.count : 0), 0);
   const free = (): number => slots.findIndex((s, i) => i >= 9 && !s);
-  const elytraState = (): ElytraState => elytraPieces({ slots, window }, [], { count: homeEly.length + (o.parked?.length ?? 0), inReach: true, known: [...homeEly, ...(o.parked ?? [])].map(wearOf), parked: (o.parked ?? []).map(wearOf) });
+  const reach = o.inReach ?? (() => true);
+  const elytraState = (): ElytraState => elytraPieces({ slots, window }, [], { count: homeEly.length + (o.parked?.length ?? 0), inReach: reach(), known: [...homeEly, ...(o.parked ?? [])].map(wearOf), parked: (o.parked ?? []).map(wearOf) });
   const d: RepairDeps = {
     processes: new ProcessManager(),
     settings: { get: ((k: string) => settings[k]) as never },
@@ -67,8 +71,8 @@ function world(o: { slots?: Slots; worn?: ItemStack | null; homeEly?: ItemStack[
     position: () => ({ ...pos }),
     home: () => HOME,
     anvils: (origin, radius) => (o.anvil === false ? [] : [ANVIL]).filter((a) => Math.hypot(a.x + 0.5 - origin.x, a.y + 0.5 - origin.y, a.z + 0.5 - origin.z) <= radius),
-    available: (names) => ({ loose: count(names), boxes: 0, home: names.includes('phantom_membrane') ? homeMem : 0, homeInReach: true }),
-    homeInReach: () => true,
+    available: (names) => ({ loose: count(names), boxes: 0, home: names.includes('phantom_membrane') ? homeMem : 0, homeInReach: reach() }),
+    homeInReach: () => reach(),
     loaded: () => true,
     fetch: (names, n) => {
       calls.push(`fetch ${n} ${names[0]}`);
@@ -136,7 +140,7 @@ function world(o: { slots?: Slots; worn?: ItemStack | null; homeEly?: ItemStack[
     },
     travel: () => Promise.resolve({ ok: true }),
     isDay: () => true,
-    threat: () => undefined,
+    threat: o.threat ?? (() => undefined),
     cancel: () => calls.push('cancel'),
     idle: () => !o.busy, // (busy: the chore never starts; the upkeep's own cases)
     say: (l) => said.push(l),
@@ -369,5 +373,161 @@ describe('the spare pass (repairSpares)', () => {
     expect(back).toMatchObject({ ok: true, line: 'put 1 spare elytra back in the chests at home' });
     expect(w.homeEly).toHaveLength(1);
     expect(home.size).toBe(0);
+  });
+});
+
+// Track RP1 (Realm check 22): the repair chore's faults. F1: drowned penned in water under the home floor (3 to 6 blocks
+// below, no way out) held the chore off for good and cut a pass 4 to 5 blocks short of the chest: the chore now counts a
+// hostile as the mend chore does (tasks/mend-threat.ts choreThreat: a way to the bot, or a shooter with a line). F2: a
+// planned pass outlived `repairSpares off` and `!stop`. F3: a pass refused out of reach waited 10 minutes and said `no worn
+// spare elytra`. F5: `!repair elytra` on a full Mending elytra offered to mend 0 points. F8: `!elytra status` in the Nether
+// left out the spares at home (the chest memory is per dimension).
+describe('Track RP1: the repair chore (RC22)', () => {
+  const src = (p: string): string => readFileSync(new URL(`../../src/${p}`, import.meta.url), 'utf8');
+  /** A pass started and held at the take out of the chest (the walk there), until `free` is called. */
+  const held = (o: Parameters<typeof world>[0] = {}) => {
+    const w = world({ worn: real(432), homeEly: [ely(58)], membranes: 8, ...o });
+    let free: (r: { got: number }) => void = () => undefined;
+    const base = { ...w.d };
+    w.d.spareFromHome = (accept, cancelled) => {
+      w.calls.push('take asked');
+      return new Promise((res) => {
+        free = (r) => (r.got > 0 ? void base.spareFromHome!(accept, cancelled).then(res) : res(r));
+      });
+    };
+    const c = new RepairController(w.d);
+    return { w, c, free: (r: { got: number }) => free(r) };
+  };
+
+  it('F1: the chore is wired to the mend chore\'s rule (a way to the bot, or a shooter with a line), no longer to any hostile within 16', () => {
+    const s = src('chat/commands-repair.ts');
+    expect(s).toMatch(/threat: \(\) => choreThreat\(threatDeps, mobility\.loop\.state\.pos, REPAIR_THREAT\)/);
+    expect(s).not.toMatch(/classify\(e\.type\) !== 'hostile'/);
+    // the Realm's home: three drowned in water under the floor 3 to 6 blocks below, the floor between (no line), no way out
+    const floor = { boxes: [{}], top: 1, leaves: false };
+    const grid = { stand: () => undefined, cls: (_x: number, y: number) => (y === 63 ? (floor as never) : undefined) };
+    const me = { x: 0.5, y: 64, z: 0.5 };
+    const ents = [mob(31n, 'minecraft:drowned', { x: 0.5, y: 60, z: 2.5 }), mob(32n, 'minecraft:drowned', { x: 2.5, y: 59, z: 3.5 }), mob(33n, 'minecraft:drowned', { x: -2.5, y: 61, z: 1.5 })];
+    const map = new Map(ents.map((e) => [e.runtimeId, e]));
+    const mobs = new MobTracker(new FakeSource(), { entities: () => map, selfRuntimeId: () => 0n, selfPos: () => me });
+    const none = { lookup: () => ({ ok: false as const, reason: 'no path' }), peek: () => undefined };
+    const d: HoldThreatDeps = { entities: () => map, mobs, grid: () => grid, path: () => none };
+    expect(nearHostile(d, me, 16)).toMatch(/^a drowned/); // (the old rule)
+    expect(choreThreat(d, me, 16)).toBeUndefined();
+    // a husk 9 off on open ground with a way holds it off
+    const husk = mob(34n, 'minecraft:husk', { x: 0.5, y: 64, z: -8.5 });
+    map.set(husk.runtimeId, husk);
+    const way: HoldThreatDeps = { ...d, path: () => ({ lookup: (e: EntityInfo) => (e.runtimeId === 34n ? { ok: true as const, blocks: 9 } : { ok: false as const, reason: 'no path' }), peek: () => undefined }) };
+    expect(choreThreat(way, me, 16)?.why).toMatch(/^a husk 9 blocks off with a way to me/);
+  });
+
+  it('F1: a hostile whose way is not known yet holds the start back, not a pass under way; one with a way stops both (before: any one cut the pass)', async () => {
+    let t: ReturnType<RepairDeps['threat']> = { why: 'a husk 9 blocks off with a way to me (9 path blocks)', pending: false };
+    const { w, c } = held({ threat: () => t });
+    expect(c.chore.running).toBe(false);
+    expect(c.chore.lastWhy).toBe('not now: a husk 9 blocks off with a way to me (9 path blocks)');
+    t = { why: 'a drowned 12 blocks off, its way to me not known yet', pending: true };
+    w.clock.now += 1000;
+    w.d.processes.tick();
+    expect(c.chore.running).toBe(false);
+    t = undefined;
+    w.clock.now += 1000;
+    w.d.processes.tick();
+    await vi.waitFor(() => expect(w.calls).toContain('take asked'));
+    expect(c.chore.running).toBe(true);
+    // under way: a probe still running goes on (the drowned under the floor, probed again as the bot walks) ...
+    t = { why: 'a drowned 12 blocks off, its way to me not known yet', pending: true };
+    expect(c.chore.wants()).toBe(true);
+    // ... a hostile with a way (or a plain line) stops it
+    t = { why: 'a husk 9 blocks off with a way to me (9 path blocks)', pending: false };
+    expect(c.chore.wants()).toBe(false);
+    t = 'a zombie 3 blocks off';
+    expect(c.chore.wants()).toBe(false);
+  });
+
+  it('F2: `repairSpares off` drops the pass under way (before: it went on)', async () => {
+    const { w, c } = held();
+    await vi.waitFor(() => expect(w.calls).toContain('take asked'));
+    expect(c.chore.running).toBe(true);
+    w.settings.repairSpares = false;
+    w.clock.now += 1000;
+    w.d.processes.tick();
+    expect(c.chore.running).toBe(false);
+    expect(w.calls).toContain('cancel');
+    w.clock.now += 60_000;
+    w.d.processes.tick();
+    expect(c.chore.running).toBe(false);
+  });
+
+  it('F2: `!stop` drops the planned pass; the next look plans afresh with every check (before: it ran after the quiet, 41 blocks from home)', async () => {
+    const { w, c, free } = held();
+    await vi.waitFor(() => expect(w.calls).toContain('take asked'));
+    w.d.processes.quiet();
+    free({ got: 0 }); // (the take answers after the stop: cut)
+    await Promise.resolve();
+    w.d.processes.unhold(); // (the quiet over: `!resume`, or 5 minutes)
+    expect(c.chore.wants()).toBe(false);
+    expect(c.chore.running).toBe(false);
+  });
+
+  it('F3: a spare at home out of reach is said so, and looked at again soon (before: `no worn spare elytra` and 10 minutes)', async () => {
+    let reach = true;
+    let t: ReturnType<RepairDeps['threat']> = undefined;
+    const { w, c, free } = held({ inReach: () => reach, threat: () => t });
+    await vi.waitFor(() => expect(w.calls).toContain('take asked'));
+    // cut by a hostile with a way on the walk to the chest, then far from the chests when the pass is planned again
+    t = 'a zombie 3 blocks off';
+    w.clock.now += 1000;
+    w.d.processes.tick();
+    free({ got: 0 });
+    await vi.waitFor(() => expect(w.calls).toContain('cancel'));
+    expect(c.chore.running).toBe(true); // (planned still: taken up again on its next turn)
+    reach = false;
+    t = undefined;
+    expect(planSpare(w.d)).toMatchObject({ why: 'the worn spare elytra at home (58/432) is out of reach' });
+    w.clock.now += 1000;
+    w.d.processes.tick();
+    await vi.waitFor(() => expect(c.chore.lastSpare).toBeDefined());
+    expect(c.chore.lastWhy).toBe('spares: the worn spare elytra at home (58/432) is out of reach');
+    expect(c.chore.nextTry - w.clock.now).toBeLessThanOrEqual(1000);
+    expect(c.statusLine()).toMatch(/autoRepair off(, next look in 1 s)? \(spares: the worn spare elytra at home \(58\/432\) is out of reach\)(; | \| )repairSpares on: worn spares 58\/432 at home \(out of reach\)/);
+    // back in reach: the look plans it at once, the old reason gone
+    w.clock.now += 500;
+    w.d.processes.tick(); // (the chore lets the body go between looks)
+    reach = true;
+    w.clock.now += 500;
+    w.d.processes.tick();
+    await vi.waitFor(() => expect(w.calls.filter((x) => x === 'take asked')).toHaveLength(2));
+    expect(c.chore.lastWhy).toBe('');
+  });
+
+  it('F5: `!repair elytra` on a full Mending elytra says it needs nothing, and what keeps it up (before: mend 0 points, or spend the last renewal)', async () => {
+    const ask = parseRepairArgs(['elytra']);
+    if (ask === 'status' || 'error' in ask) throw new Error('parse');
+    const on = world({ worn: real(432, 31), settings: { autoMend: true } });
+    expect(repairLines(await new RepairController(on.d).fromAnywhere(ask))).toEqual(['repair: the elytra has Mending and 432/432 uses: it needs nothing (autoMend keeps it up)']);
+    const off = world({ worn: real(432) });
+    expect(repairLines(await new RepairController(off.d).fromAnywhere(ask))).toEqual(['repair: the elytra has Mending and 432/432 uses: it needs nothing']);
+    expect(on.calls).toEqual([]);
+    // short of full, as before
+    const worn = world({ worn: real(300, 31), settings: { autoMend: true } });
+    expect(repairLines(await new RepairController(worn.d).fromAnywhere(ask))[0]).toMatch(/^repair: the elytra has Mending and 300\/432 uses: mend it rather than renew it/);
+  });
+
+  it('F8: the overworld home\'s chests are read from the Nether (before: the memory of the dimension the bot is in)', async () => {
+    let dim = 0;
+    const memory = new ChestMemory({ dimension: () => dim });
+    const h = fakeHome({ containers: { '3,0,0': { kind: 'chest', items: [ely(58)] } }, inv: [], memory });
+    await h.logistics.scan(never);
+    dim = 1;
+    expect(h.logistics.records()).toEqual([]);
+    const recs = h.logistics.homeRecords(1);
+    expect(recs.map((r) => r.elytra)).toEqual([[{ left: 58 }]]);
+    expect(h.logistics.homeRecords(0)).toEqual([]); // (in the overworld: the records as before, here the Nether's memory)
+    dim = 0;
+    expect(h.logistics.homeRecords(0)).toEqual(h.logistics.records());
+    // `!elytra status` reads them: `58 at home (out of reach)` from the Nether
+    expect(src('chat/commands-elytra.ts')).toMatch(/logistics\?\.homeRecords\(dim\)/);
+    expect(elytraLine({ spares: [], home: 1, homeInReach: false, homeKnown: [{ left: 58 }] }, TW)).toBe(`no elytra; ${NO_SPARE}; 58 at home (out of reach)`);
   });
 });

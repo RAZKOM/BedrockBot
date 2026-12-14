@@ -28,7 +28,7 @@ export interface Box {
 }
 
 /** A fake home: containers by position, an inventory, skills that act on them. */
-export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep'] }) {
+export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory }) {
   const boxes = new Map<string, Box>();
   for (const [k, c] of Object.entries(o.containers)) {
     const size = c.size ?? 27;
@@ -176,7 +176,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     },
     cancel: () => calls.push('cancel'),
   };
-  const memory = new ChestMemory();
+  const memory = o.memory ?? new ChestMemory(); // (Track RP1: one with a dimension of the test's own)
   const settings = new RuntimeSettings();
   const home = o.home ?? { x: 0, y: 0, z: 0 };
   const logistics = new HomeLogistics({

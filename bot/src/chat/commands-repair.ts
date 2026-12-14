@@ -19,13 +19,14 @@
 // pve.walk (flown when the kit covers it).
 import { isAnvil } from '../skills/items/anvil.ts';
 import { ANVIL_REACH, anvilDistance, AnvilUser } from '../skills/items/anvil-use.ts';
-import { classify, entityFeet } from '../skills/combat/hostiles.ts';
+import { gridOf } from '../skills/combat/targeting.ts';
 import { ELYTRA, type ElytraNeed } from '../skills/supply/elytra.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { maxDurability } from '../skills/survival/tools.ts';
 import { heldBySave } from '../skills/test/guard.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts';
 import { registerGoal } from '../tasks/goals.ts';
+import { choreThreat, type HoldThreatDeps } from '../tasks/mend-threat.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { ANVIL_NEAR, REPAIR_THREAT, RepairController, repairLines, type RepairAsk, type RepairMode, type UpkeepDone, type UpkeepUse } from '../tasks/process/repair.ts';
 import type { Vec3 } from '../world/types.ts';
@@ -108,17 +109,11 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
     },
     log,
   });
-  const threat = (): string | undefined => {
-    const at = mobility.loop.state.pos;
-    let best: { name: string; d: number } | undefined;
-    for (const e of world.entities.values()) {
-      if (classify(e.type) !== 'hostile' || (pve.mobs.get(e.runtimeId)?.dead ?? false)) continue;
-      const f = entityFeet(e);
-      const dd = Math.hypot(f.x - at.x, f.y - at.y, f.z - at.z);
-      if (dd <= REPAIR_THREAT && (!best || dd < best.d)) best = { name: e.type.replace(/^minecraft:/, ''), d: dd };
-    }
-    return best ? `a ${best.name} ${best.d.toFixed(0)} blocks away` : undefined;
-  };
+  // Track RP1 (RC22 F1): the mend chore's rule (tasks/mend-threat.ts choreThreat, by the fight's own tests: its mob
+  // tracker, the planner's grid for lines, the guard's path probes): a hostile within REPAIR_THREAT that can walk to the
+  // bot, or shoot it with a line. Before, any hostile within 16: drowned penned in water under the home floor kept the
+  // chore off for good and cut a pass short of the chest.
+  const threatDeps: HoldThreatDeps = { entities: () => world.entities, mobs: pve.mobs, world, grid: () => gridOf(pve.mover), path: () => pve.pathReach };
   const homeInReach = (): boolean => homeControlOf(task)?.logistics.inReach().inReach ?? false;
   const controller = new RepairController({
     processes,
@@ -206,7 +201,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
       return ok ? { ok } : { ok, reason: kit.armour.busy ? 'the armour is busy' : 'the item stack request was refused' };
     },
     isDay: () => isChoreTime(extra.clock?.time),
-    threat,
+    threat: () => choreThreat(threatDeps, mobility.loop.state.pos, REPAIR_THREAT),
     cancel: () => {
       if (pve.mover.nav.busy) pve.mover.cancel();
       d.skills?.cancel();

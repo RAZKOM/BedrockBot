@@ -291,3 +291,39 @@ plain spares at 58 and 40, no membranes: base nothing in 60 s; after, 3.9 and 3.
 Mending elytra with `autoMend` on now leave it, or run with nothing to mend it.
 
 Not done: nothing hunts phantoms for membranes; an enchanted worn spare is renewed only with membranes; no Realm run.
+
+## Addendum 7 (2026-12-14): the chore's hostiles, its planned work, a spare out of reach (Track RP1)
+
+Realm check 22 (an anvil 23 blocks from home, 260 membranes, the spare 58/432 in a chest): `repairSpares` never finished.
+Three drowned in water 3 to 6 blocks under the home floor, with no way out, held the chore off at its usual rest spots
+(any hostile within 16 in 3D), and twice cut a pass 4 to 5 blocks short of the chest. A pass it had planned ran after a
+`!stop` with the bot 41 blocks from home, was refused there as `no worn spare elytra` and waited 10 minutes, the reason
+shown next to `worn spares 58/432 at home`. Details in [../dev/flight-kit.md](../dev/flight-kit.md) "What `!repair`
+renews and how" and "Worn spares".
+
+32. **A hostile holds the chore off only when it can reach the bot or shoot it**, by the mend chore's rule
+    (tasks/mend-threat.ts `choreThreat`, decision 0110's hold tests over the chore: a way of at most 32 path blocks by the
+    guard's probe, a shooter with a line, a flying mob in sight, a lit creeper, one that hit the bot) within 16. The
+    repair chore reuses that rule rather than having one of its own. A walker whose way is not known yet keeps a pass
+    from starting and does not cut one under way.
+33. **Planned work does not outlive its setting or a `!stop`**: turned off, or stopped by the owner since it was planned,
+    it is dropped, and the next look plans afresh with every check (where the bot is, the back-off, the threat).
+34. **A worn spare at home out of reach is no "none"**: said so, and looked at again at the next check, not after 10
+    minutes. A look with nothing to say clears the last reason.
+35. **`!repair` on a full Mending elytra says it needs nothing** (and which setting keeps it up), not a mend of 0 points
+    or the last renewal.
+36. **`!elytra status` reads the overworld home's chests from any dimension** (the chest memory is per dimension); out of
+    the overworld they are out of reach.
+
+The other home chores with the blanket rule (any hostile within 16): the elytra swap (`ELYTRA_THREAT`), the rockets
+(`ROCKETS_THREAT`), the milk (`MILK_THREAT`) and the kit's blocks (`BLOCKS_THREAT`) chores; the unload and the bow kit
+have no hostile check (the guard takes the body), and the mend chore already had this rule (Track RF12).
+
+Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts` `penned`, base d976856b with the same test
+file): three drowned penned in water under the floor about 4 blocks below the bot and a husk 9 blocks off with a way,
+held by slowness: no pass in 40 s while the husk stood there; the husk moved off, base nothing in 65 s, after the
+spare renewed and back in the chest 8.3 to 9.1 s later (4 runs, the pass starting 0.5 to 1.0 s after the husk left).
+Unit: `bot/test/unit/el1.test.ts` (7 new cases, all fail on the base source).
+
+Not done: the elytra, rockets, milk and blocks chores keep the blanket rule (their `threat` is a plain line; each
+needs its own `pending` handling); no Realm run.

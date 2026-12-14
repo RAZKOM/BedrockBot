@@ -155,7 +155,9 @@ so a container is home storage only when a walk from home reaches it (decision 0
 
 One file per dimension beside the cache's regions (like `herds.json`), written with the cache's flush (every 30 s and
 at exit, temp file + rename), read lazily; at most 512 records per dimension (the oldest reads go first). A record with
-`readAt` 0 was found but not opened yet. Without a world cache (`BEDROCKBOT_CACHE=0`, tests) the memory lives in memory
+`readAt` 0 was found but not opened yet. `HomeLogistics.records()` reads the memory of the dimension the bot is in;
+`homeRecords(dim)` reads the overworld's home records from any dimension (Track RP1: `!elytra status` in the Nether).
+Without a world cache (`BEDROCKBOT_CACHE=0`, tests) the memory lives in memory
 only. Every chest trip of a job writes the container's fresh snapshot.
 
 A record also carries `boxList` (one entry per full box, its contents from the boxes' NBT `Items` at every read;

@@ -367,7 +367,8 @@ one with 300. The worn one is carried.
   as `1 at home (wear unknown)`; only one whose uses are known to be under its worn limit is a `worn spare`. One a
   trip to the Nether left at home is the bot's own, not a spare: `no elytra; no spare (carried, in the boxes or at home
   in reach); 58 at home (out of reach); left at home by a trip: 432/432 (taken back when I am home)`. Before, that case
-  read `worn spares: 2 at home (out of reach)`.
+  read `worn spares: 2 at home (out of reach)`. The elytras at home are said from any dimension: in the Nether they
+  are out of reach (`58 at home (out of reach)`); before, the line there left them out.
 - `!unload` stores a low elytra without Mending, but keeps the one with the most uses and any Mending one.
 - A Mending elytra is mended from experience: `!mend elytra` (docs/survival.md "Mending").
 
@@ -449,6 +450,7 @@ chips it, and it breaks in the end. A worn elytra is taken off, renewed and put 
 | `repair: this would be its last renewal: ...; !repair elytra last spends it` | `!repair elytra last` if you want it anyway, or mend it |
 | `repair: the elytra has Mending and 235/432 uses: mend it rather than renew it (...)` | `!mend elytra 25`, or `!repair elytra anyway` |
 | `repair: the elytra has Mending and 100/432 uses, and autoMend keeps it up: mend it rather than renew it (...)` | `!mend elytra`, or `!repair elytra anyway` |
+| `repair: the elytra has Mending and 432/432 uses: it needs nothing (autoMend keeps it up)` | nothing: it is full |
 | `repair: the elytra cannot be renewed any more: its prior-work penalty is 63, ...` | mend it (Mending), or use another elytra |
 | `repair: no phantom membranes carried, boxed or in the chests at home: get more phantom membranes` / `no second elytra to combine with (...): give me one` | store membranes at home or give it them, or a second elytra |
 | `repair: could not get home for the repair: ...` | clear the way home, or bring the bot home |
@@ -522,11 +524,24 @@ with its uses known (read there by the bot); never one a trip left at home, neve
   joined this way; two worn elytras with enchantments are combined at an anvil only by `!repair combine`.
 - **No anvil**: it says once `an anvil within 24 blocks of home would let me renew the spare elytra (58/432: 4 phantom
   membranes, 4 levels)` and does nothing. **It never places an anvil**, nor crafts one.
-- `!repair status` adds `repairSpares on: worn spares 58/432 at home; last: ...`.
+- **Hostiles**: only one that can come to the bot or shoot it holds the pass off, as for the mend chore: a walker with
+  a way to the bot, a shooter with a line on it, a flying mob in sight. Drowned in water under the floor, a zombie
+  behind a wall or in a pit do not. A hostile whose way the bot has not worked out yet keeps a pass from starting, not
+  one under way. The same holds for the `autoRepair` chore. `!repair status` says what holds it: `autoRepair on (not
+  now: a husk 9 blocks off with a way to me (9 path blocks))`.
+- **Turned off, or `!stop`**: a pass planned or under way is dropped; the chore looks again afresh later, from where
+  the bot is then.
+- **Out of reach**: a worn spare at home with the bot too far from the chests is said so (`spares: the worn spare
+  elytra at home (58/432) is out of reach`) and looked at again once the bot is home, with no 10-minute wait.
+- `!repair status` adds `repairSpares on: worn spares 58/432 at home; last: ...` (`at home (out of reach)` when the
+  chests are out of reach).
 - **Measured** on a flat test server (BDS 1.26.60): a plain spare at 58/432 and 8 membranes in a chest 3 blocks from
   home, an anvil 3 blocks the other side, level 30. Before, nothing in 60 s. After, renewed and back in the chest in
   6.3 and 6.8 s (2 runs): 432/432 with penalty 1, 4 membranes left, level 26. Two plain spares at 58 and 40 and no
-  membranes: one at 119/432 back in the chest in 3.9 and 3.6 s, level unchanged.
+  membranes: one at 119/432 back in the chest in 3.9 and 3.6 s, level unchanged. With three drowned penned in water
+  under the floor about 4 blocks below and a husk 9 blocks off with a way: no pass in 40 s while the husk stood there
+  (4 runs); with the husk gone, before nothing in 65 s; after, the pass started in 0.5 to 1.0 s and the spare was
+  renewed and back in the chest 8.3 to 9.1 s after (4 runs).
 
 ## Upkeep by time
 

@@ -197,6 +197,7 @@ export class ProcessManager {
   private quietStopped: Process | undefined;
   /** `!stop`'s quiet: until this time (now()) the auto processes under the commands wait (quiet()). */
   private quietUntil: number | undefined;
+  private quietCount = 0;
   /** Track RF11: the trips that own the body now (own), each with what it is for. */
   private readonly trips = new Map<object, string>();
   private readonly now: () => number;
@@ -407,6 +408,7 @@ export class ProcessManager {
   quiet(ms: number = STOP_QUIET_MS): string | undefined {
     const c = this.current;
     this.quietUntil = this.now() + ms;
+    this.quietCount++;
     this.quietStopped = c && !c.p.done ? c.p : undefined;
     const was = c && !c.p.done && this.quietHeld(c.p) ? lineOrName(c.p, true) : undefined;
     this.arbitrate();
@@ -451,6 +453,14 @@ export class ProcessManager {
   /** Track RF11: what the trip that owns the body is for (the newest; undefined: no trip owns it). */
   get ownedBy(): string | undefined {
     return [...this.trips.values()].at(-1);
+  }
+
+  /**
+   * Track RP1 (RC22 F2): the `!stop` quiets so far. A chore that planned work before one drops it (the quiet holds a chore
+   * without asking it, so the plan would run after the quiet as it was made, where the bot no longer is).
+   */
+  get quiets(): number {
+    return this.quietCount;
   }
 
   /** ms left of `!stop`'s quiet (0: none). */
