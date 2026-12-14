@@ -14,7 +14,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { carried, planChain } from '../skills/craft/chain.ts';
 import { foodControllerOf } from './commands-food.ts';
 import { craftControlOf } from './commands-craft.ts';
-import { cookTicksOf, type CookResult } from '../skills/food/cook.ts';
+import { cookTicksOf, drainLine, type CookResult } from '../skills/food/cook.ts';
 import { FURNACE, furnaceReasonText, furnacesCarried, placeFurnace, type FurnaceResult } from '../skills/food/furnace.ts';
 import { PLANNED_SMELTS, SMELTS, smeltableCounts, smeltInputsOf } from '../skills/food/smelt.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
@@ -85,9 +85,12 @@ export function smeltLine(r: SmeltJobResult): string {
   // (Track RF18, F5: what the furnace still holds is said: the next !mend takes it)
   const l = c.leftIn;
   const rest = l ? `; left in the furnace: ${[l.input ? `${l.input.count} ${l.input.name}` : undefined, l.output ? `${l.output.count} ${l.output.name}` : undefined].filter(Boolean).join(', ')} (the next !mend takes it)` : '';
-  if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${rest}${placed}`;
-  const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? 'nothing to smelt' : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason.replace(/_/g, ' ');
-  return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${rest}${placed}`;
+  // (Track SB2: a cooker the input left by itself is said, wherever the rest went)
+  const drained = c.drained ? `; ${drainLine(c.drained)}` : '';
+  if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${rest}${drained}${placed}`;
+  if (c.reason === 'drained' && c.drained) return `smelt: ${drainLine(c.drained)}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${rest}${placed}`;
+  const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? 'nothing to smelt' : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason === 'furnace_busy' ? 'the furnaces there hold things that are not mine' : c.reason.replace(/_/g, ' ');
+  return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${rest}${drained}${placed}`;
 }
 
 /** Inputs carried among `names` (all planned smeltables without names). */

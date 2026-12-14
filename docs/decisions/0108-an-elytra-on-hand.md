@@ -108,3 +108,14 @@ Mending (bds-fly, 3 runs, a Mending elytra at 132 uses and 10 experience orbs su
   swap. The chore and `!elytra` are proven by unit tests only. The second cover check (the Unbreaking addendum of
   decision 0107) is proven by unit tests only: on the server the first ask made every swap.
 - Proven on the test server (flat, peaceful) only; not on the Realm.
+
+## Addendum (2026-12-14): the elytra at hand by its worth, not its slot (Track SB2)
+
+The one the kit puts on with none worn, and the stock rule's "elytra at hand", was the first carried in slot order. On
+a Realm (RC24) a worn plain elytra (62/432) given into an earlier slot became the one at hand, and the repair chore took
+it as the elytra in use. Now (`elytraAtHand`, fly/kit.ts): the worn one; else Mending first, then the most uses left,
+then the one flown last (the kit memory keeps its mark as it comes off the back), then the first slot. Since the slot
+no longer chooses, the stock rule's swap with no elytra worn puts the spare on the back in place of the chestplate
+(before: a slot exchange). A Mending elytra that does not cover a trip stays the one at hand between flights, so each
+such trip swaps a covering spare on again: one armour move a trip, kept because the Mending one is the one the bot
+keeps up. Unit: sb2.test.ts.

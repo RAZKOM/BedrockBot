@@ -954,7 +954,7 @@ from the chests at home 9 s, the furnace's setup 15 s) and what it holds (`cap`)
 
 | Offer | ppm | Setup | Notes |
 | --- | --- | --- | --- |
-| a smelt of raw iron or copper (the chore: from the chests at home) | 4.2 (0.7 an item, 6 items a minute); 8.4 with a blast furnace where the cooker looks (12 items a minute, `fast.ores`, Track SB1) | 15 s, a withdrawal 9 s, fuel from home 9 s | the hour's bound: 32 items |
+| a smelt of raw iron or copper (the chore: from the chests at home) | 4.2 (0.7 an item, 6 items a minute); 8.4 with a blast furnace where the cooker looks (12 items a minute, `fast.ores`, Track SB1; never one that is part of a machine, Track SB2) | 15 s, a withdrawal 9 s, fuel from home 9 s | the hour's bound: 32 items |
 | a smelt of raw gold | 6; 12 with a blast furnace | the same | |
 | cooking raw food (a typed `!mend` only) | 2.1; 4.2 with a smoker (`fast.food`) | 15 s | |
 | a smelt of cobblestone | 0.6 | 15 s | under the idle worth (1 a minute): never idle |

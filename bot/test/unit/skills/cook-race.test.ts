@@ -181,7 +181,8 @@ describe('Cooker against a furnace ahead of the model (Track C2)', () => {
       inv: [item('stone_sword', 1, 1), item('beef', 6, 50), ...empty(7), item('oak_planks', 3, 68), ...empty(26)],
       furnace: [null, item('oak_planks', 1, 71), null],
     });
-    const r = await f.cooker.cook({}, () => false);
+    // (Track SB2: the leftover plank is the bot's own, its furnace gone back to: `at`)
+    const r = await f.cooker.cook({ at: { x: 3, y: -60, z: 0 } }, () => false);
     expect(r).toMatchObject({ ok: true, reason: 'done', cooked: { cooked_beef: 6 }, fuel: { oak_planks: 3 } });
     expect(f.statuses.every((s) => s === 'ok')).toBe(true);
     // (Track RF17, F5: the output taken each minute while input is left: 5 after 1 200 ticks, then the last)
@@ -196,7 +197,8 @@ describe('Cooker against a furnace ahead of the model (Track C2)', () => {
       burn: 5,
       takeAtFuelRequest: true,
     });
-    const r = await f.cooker.cook({}, () => false);
+    // (Track SB2: the beef cooking is the bot's own, its furnace gone back to: `at`)
+    const r = await f.cooker.cook({ at: { x: 3, y: -60, z: 0 } }, () => false);
     expect(r).toMatchObject({ ok: true, reason: 'done', cooked: { cooked_beef: 6 } });
     expect(f.statuses.filter((s) => s !== 'ok')).toEqual([50]);
     const fuel = f.moves().filter((m) => m.includes('furnace_fuel'));

@@ -124,7 +124,8 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `cook: no furnace or smoker within 16 blocks of home` | place a furnace or smoker near home, or turn `cookFurnace` on and give it 8 cobblestone |
 | `cook: no furnace or smoker within 32 blocks; the raw food is kept (!cook cooks it at home)` | after a hunt far from home: `!cook` at home |
 | `cook: no fuel (coal, charcoal, planks, logs, dried kelp blocks)` | give it fuel; it says what it cooked first, if anything |
-| `cook: the furnace holds something else` | empty the furnace's input |
+| `cook: the furnaces there hold things that are not mine` | every furnace or smoker near holds an input, fuel or output it did not put there; it never takes or burns what is yours: empty one, or place one for it |
+| `cook: the input left the furnace at X Y Z: something pulls from it (2 beef gone)` | a hopper or minecart it could not see takes from that furnace; it leaves that one alone from now on |
 | `cook: timeout in the furnace` | the furnace stopped cooking with fuel in it; check the furnace |
 | `breed: no wheat for the cows (2 per pair): hand me 4, or !bring wheat 4 from the chests at home` | give it the kind's food; nothing was started |
 | `breed: no two cows ready within 16 blocks of me or in the pen at X Y Z (babies, and parents fed in the last 5 minutes, do not count): call me to them and try again` | wait 5 minutes or bring it nearer; a pair must be on the same side of every fence. It looks round itself first, then in the pen set with `!breed pen here` when that pen is within 48 blocks; nothing was started, so no failed job is noted |

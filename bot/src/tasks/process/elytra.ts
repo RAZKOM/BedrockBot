@@ -3,7 +3,8 @@
 //
 // - ElytraJob: one pass of the stock rule (skills/supply/elytra.ts chooseElytra) through the existing machinery: a spare
 //   carried loose is put on the back in place of the worn one (one armour swap: the worn one comes into the spare's slot)
-//   or, with no elytra on the back, moved to the slot the flight kit puts on (one slot exchange); one out of a carried box
+//   or, with no elytra on the back, in place of the chestplate (Track SB2: the one the kit puts on is chosen by its worth,
+//   fly/kit.ts elytraAtHand, so a slot exchange no longer chooses it); one out of a carried box
 //   (Supply.takeFromBox: that box placed next to the bot, the chosen elytra taken out, the box picked up again), then
 //   put on the same way; one out of the chests at home in reach (Supply.ensure's home route: `!bring`'s withdrawal, the
 //   stacks read at the chest: only an elytra that covers the need, the most uses first). The worn one stays carried; the
@@ -166,17 +167,19 @@ export class ElytraJob {
         rep.from = 'box';
         continue;
       }
-      // a loose spare: onto the back in place of the worn one, else into the slot the kit puts on
+      // a loose spare: onto the back (in place of the worn one, or of the chestplate). Track SB2: the one the kit puts on is
+      // chosen by its worth now (fly/kit.ts elytraAtHand), not its slot, so a slot exchange no longer makes a spare the one
+      // at hand; on the back it is (the flight takes it off after the landing, the armour pass leaves it on till then)
       this.phase = 'putting the spare on';
       const cur = s.current;
-      const r = cur?.source === 'back' ? await d.source.wear(p.slot!) : cur?.source === 'kit' && cur.slot !== undefined ? await d.source.swap(cur.slot, p.slot!) : { ok: false, reason: 'no elytra at hand to swap with' };
+      const r = cur ? await d.source.wear(p.slot!) : { ok: false, reason: 'no elytra at hand to swap with' };
       if (!r.ok) {
         rep.why = `the swap failed (${r.reason ?? 'refused'})`;
         return end();
       }
       rep.from ??= 'loose';
       for (let i = 0; i < CONFIRM_TICKS && d.source.state().current?.left !== p.left; i++) await d.waitTicks(1);
-      d.log?.info(`elytra: ${cur?.source === 'back' ? 'put on' : 'moved to the kit slot'} the spare from slot ${p.slot} (${pieceLine(p, tw)}); the worn one (${cur ? pieceLine(cur, tw) : '?'}) is carried in slot ${p.slot}`);
+      d.log?.info(`elytra: put on the spare from slot ${p.slot} (${pieceLine(p, tw)}); the ${cur?.source === 'back' ? 'worn one' : 'one at hand'} (${cur ? pieceLine(cur, tw) : '?'}) is carried${cur?.source === 'back' ? ` in slot ${p.slot}` : ''}`);
     }
     return end(cancelled() ? 'interrupted' : undefined);
   }

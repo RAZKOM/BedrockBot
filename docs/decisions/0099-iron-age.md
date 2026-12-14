@@ -183,3 +183,34 @@ the furnace the nearest): `!smelt` of 32 raw iron 321.7 s in the furnace before,
 (4 coal both); `!cook` of 16 beef 161.5 s in the furnace before, 81.4 s in the smoker after (2 coal both). The blast
 furnace's input is `blast_furnace_ingredient`, its fuel and output the furnace's. Unit sb1.test.ts (10 of 13 fail on
 the base source; the other 3 guard what stays: a limit across two cookers, no fast cooker, no food in a blast furnace).
+
+## Addendum (2026-12-14): never the owner's machine, never the owner's things (Track SB2)
+
+On a Realm (RC24) the bot's first smelt after SB1 went to the owner's automatic smelter: a blast furnace with hoppers
+under it took the 16 raw iron's ingots away while the run waited 81 s for an output that never came, and the owner's
+lava bucket in its fuel slot was burned to an empty bucket.
+
+1. **No cooker that is part of a machine** (`cookerMachine`, skills/food/finder.ts): a furnace, smoker or blast furnace
+   with a hopper over or under it, a hopper beside it pointing into it, a hopper minecart within 2 blocks or redstone
+   (dust, a repeater, a comparator, a lever, a redstone block) on one of its faces is never found as a cooker: not by
+   `!smelt`, `!cook`, the mend chore or the offers' rates (`fastCookers`). The rule covers plain furnaces too: the cooker
+   used plain furnaces and smokers before SB1, and a hopper under a furnace drains it all the same. A hopper beside it
+   pointing elsewhere (a chest's) is no machine of the cooker.
+2. **Only what the bot put there.** A cooker holding an input, fuel or output the bot did not put there is closed again
+   and the next one tried; with none left the run ends `furnace_busy` (`the furnaces there hold things that are not
+   mine`). What the bot put in is remembered per cooker until it closes that cooker empty; the furnace of an interrupted
+   run is its own. Before, the cooker took any output it found and lit its batch on any fuel there.
+3. **The input that leaves by itself** (what a hopper or cart out of sight does): the batch's items in the cooker, with
+   what was taken, stay as many while it smelts; fewer, and the rest comes back, the run says `the input left the blast
+   furnace at x y z: something pulls from it (1 raw_iron gone)` and leaves that cooker alone until a restart. What is
+   still carried goes on to the next cooker that takes it.
+
+Measured on BDS (bds-home, e2e smelt-machine: the home furnace and a blast furnace 3 blocks off, `!smelt` of 8 raw iron
+with 1 coal; the SB1 source ran the same file with SB2_BEFORE=1): a hopper under the blast furnace (and one over it),
+before `smelted nothing in the blast_furnace` in 41 s, the 8 ingots in the hopper, the mend's fast cookers `ores: true`;
+after the plain furnace, `smelted 8 iron_ingot in the furnace` in 81 s, the hopper empty, the blast furnace untouched,
+fast cookers `ores: false`. The owner's lava bucket in a blast furnace's fuel slot, before the bot smelted on it (41 s,
+its own coal unburned) and left an empty bucket; after the plain furnace in 81 s, the lava bucket still in the fuel
+slot. SB1's smelt-fast on the SB2 source, a plain blast furnace and smoker: 32 raw iron in the blast furnace 161.9 s,
+16 beef in the smoker 81.4 s, still half a furnace's. Unit sb2.test.ts (the cooker cases fail on the SB1 source but
+the bot's own interrupted run, a guard).

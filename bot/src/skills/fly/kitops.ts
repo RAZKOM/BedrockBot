@@ -20,7 +20,7 @@ import { boxSpots } from '../container/stash.ts';
 import type { ArmourController, ArmourMove } from '../survival/armour.ts';
 import { armourSlotOf } from '../survival/armour.ts';
 import type { StackRequests } from '../survival/screen.ts';
-import { isRocket, readKit, ROCKET, type FlightKitMemory, type KitInventory } from './kit.ts';
+import { elytraMark, isElytra, isRocket, readKit, ROCKET, type FlightKitMemory, type KitInventory } from './kit.ts';
 
 export interface KitOpsSkills {
   open(p: Vec3): Promise<{ ok: true; view: ContainerView } | { ok: false; reason: string }>;
@@ -228,8 +228,11 @@ export class FlightKitOps {
       if (from < 0 || (name !== undefined && s.name === name)) from = i;
       if (s.name === name) break;
     }
-    if (from < 0) return { ok: true };
     const worn = this.d.armour.worn()[1] ?? null;
+    // Track SB2: the elytra coming off the back is the one flown last (elytraAtHand's tie-break between equal ones)
+    const mem = this.d.memory?.();
+    if (mem && worn && isElytra(worn.name)) mem.lastElytra = elytraMark(worn);
+    if (from < 0) return { ok: true };
     const item = slots[from]!.name;
     const ok = await this.d.armour.wear({ slot: 1, from, item, replaces: worn?.name ?? null });
     if (ok) this.chestplate = undefined;

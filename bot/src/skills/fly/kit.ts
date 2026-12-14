@@ -55,6 +55,44 @@ export function isFlightKitItem(name: string): boolean {
 export interface FlightKitMemory {
   /** The inventory slot the owner named as the fireworks box (any shulker box there counts). */
   namedBoxSlot?: number | undefined;
+  /** Track SB2: the elytra flown last, as it came off the back (FlightKitOps.wearChestplate): the tie-break of `elytraAtHand`. */
+  lastElytra?: ElytraMark | undefined;
+}
+
+/** Track SB2: an elytra known again by what its stack says (its wear, enchantments, prior work and name). */
+export interface ElytraMark {
+  damage: number;
+  enchants: string;
+  repairCost: number;
+  customName?: string;
+}
+
+export function elytraMark(it: Pick<ItemStack, 'damage' | 'enchants' | 'repairCost' | 'customName'>): ElytraMark {
+  const ench = [...(it.enchants ?? [])].sort((a, b) => a.id - b.id || a.lvl - b.lvl).map((e) => `${e.id}:${e.lvl}`).join(',');
+  return { damage: it.damage ?? 0, enchants: ench, repairCost: it.repairCost ?? 0, ...(it.customName ? { customName: it.customName } : {}) };
+}
+
+const sameMark = (a: ElytraMark, b: ElytraMark): boolean => a.damage === b.damage && a.enchants === b.enchants && a.repairCost === b.repairCost && (a.customName ?? '') === (b.customName ?? '');
+
+/**
+ * Track SB2 (RC24 F2: a worn plain elytra given into an earlier slot became the one in use, and the repair chore renewed
+ * it as such): the carried elytra the kit puts on when none is worn, and the one the stock rule counts as at hand. Not the
+ * first in slot order: Mending first (the bot's own elytra keeps up by experience), then the most uses left, then the one
+ * flown last (`last`), then the first slot. -1: none carried.
+ */
+export function elytraAtHand(slots: readonly (ItemStack | null | undefined)[], last?: ElytraMark): number {
+  let best = -1;
+  let key: [number, number, number] | undefined;
+  for (let i = 0; i < Math.min(36, slots.length); i++) {
+    const s = slots[i];
+    if (!s || s.count <= 0 || !isElytra(s.name)) continue;
+    const k: [number, number, number] = [hasMending(s) ? 1 : 0, durabilityLeft(s) ?? elytraMax(), last && sameMark(elytraMark(s), last) ? 1 : 0];
+    if (!key || k[0] > key[0] || (k[0] === key[0] && (k[1] > key[1] || (k[1] === key[1] && k[2] > key[2])))) {
+      best = i;
+      key = k;
+    }
+  }
+  return best;
 }
 
 /** The kit memory of a task (the fly commands set it; the keeper, the stash and the unloader read it). */
@@ -113,7 +151,8 @@ export function readKit(inv: KitInventory, memory: FlightKitMemory = {}): Flight
   const slots = inv.slots.slice(0, 36);
   const worn = inv.window?.(120)?.slots[1] ?? null;
   const elytraWorn = !!worn && isElytra(worn.name);
-  let elytraSlot = -1;
+  // (Track SB2: the one at hand by its worth, not the first in slot order: elytraAtHand)
+  const elytraSlot = elytraAtHand(slots, memory.lastElytra);
   let rockets = 0;
   let rocketsHotbar = 0;
   let boxSlot = -1;
@@ -121,7 +160,6 @@ export function readKit(inv: KitInventory, memory: FlightKitMemory = {}): Flight
   const named = memory.namedBoxSlot;
   slots.forEach((s, i) => {
     if (!s || s.count <= 0) return;
-    if (isElytra(s.name) && elytraSlot < 0) elytraSlot = i;
     if (isRocket(s.name)) {
       rockets += s.count;
       if (i < 9) rocketsHotbar += s.count;

@@ -29,7 +29,7 @@ import { blockCenter, EYE_HEIGHT, faceToward, lookAngles } from '../dig/look.ts'
 import type { NavGoal } from '../nav/goals.ts';
 import { wireItemOf } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import { cookedOf, findCookers, fuelRank, fuelValue, isCooker, rawFoodCounts, type CookerFinder } from './finder.ts';
+import { cookedOf, cookerMachine, findCookers, fuelRank, fuelValue, isCooker, rawFoodCounts, type CookerFinder } from './finder.ts';
 import { cookerTakes, smeltedOf, smeltTicksOf } from './smelt.ts';
 
 export const FURNACE_INPUT = 0;
@@ -203,6 +203,8 @@ export interface CookLoop {
 
 export interface CookWorld extends CookerFinder {
   blockAt(p: Vec3): BlockInfo | undefined;
+  /** Track SB2: the hopper minecarts near a cooker (`World` has them; none without). */
+  readonly entities?: CookerFinder['entities'];
   readonly chunks: { runtimeIdAt(x: number, y: number, z: number): number | undefined };
   readonly inventory: {
     readonly slots: readonly (ItemStack | null)[];
@@ -286,7 +288,21 @@ export interface CookOptions {
   leave?: boolean;
 }
 
-export type CookReason = 'done' | 'left' | 'nothing_to_cook' | 'no_furnace' | 'no_furnace_near' | 'no_fuel' | 'unreachable' | 'open_failed' | 'furnace_busy' | 'request_failed' | 'timeout' | 'interrupted' | 'not_ready';
+export type CookReason = 'done' | 'left' | 'nothing_to_cook' | 'no_furnace' | 'no_furnace_near' | 'no_fuel' | 'unreachable' | 'open_failed' | 'furnace_busy' | 'drained' | 'request_failed' | 'timeout' | 'interrupted' | 'not_ready';
+
+/** Track SB2: a cooker the run's input left by itself (a hopper or cart under it, out of sight): where, and what went. */
+export interface CookDrain {
+  at: Vec3;
+  block: string;
+  /** the input or its output that left the cooker, by name. */
+  lost: Record<string, number>;
+}
+
+/** Track SB2: `the input left the blast furnace at x y z: something pulls from it (16 raw_iron gone)`. */
+export function drainLine(d: CookDrain): string {
+  const gone = Object.entries(d.lost).map(([k, v]) => `${v} ${k}`);
+  return `the input left the ${d.block.replace(/^lit_/, '').replace(/_/g, ' ')} at ${d.at.x} ${d.at.y} ${d.at.z}: something pulls from it${gone.length ? ` (${gone.join(', ')} gone)` : ''}`;
+}
 
 export interface CookResult {
   ok: boolean;
@@ -309,10 +325,30 @@ export interface CookResult {
    * keeps it as the bot's own furnace output (the next `!mend` takes it first).
    */
   leftIn?: { input?: { name: string; count: number }; output?: { name: string; count: number } };
+  /** Track SB2: a cooker the input left by itself in this run (left alone from then on: Cooker.drainedAt). */
+  drained?: CookDrain;
   ticks: number;
 }
 
 const samePos = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
+const keyOf = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
+const SLOT_WORDS = ['input', 'fuel', 'output'] as const;
+
+/**
+ * Track SB2: what a cooker holds that the bot did not put there: `3 lava_bucket in its fuel`, or undefined. `mine`: the
+ * items the bot put into it (an input's output counts as its own); `own`: the whole cooker is the bot's (the furnace an
+ * interrupted run left its input in).
+ */
+export function foreignIn(slots: readonly (ItemStack | null | undefined)[], mine: ReadonlySet<string> | undefined, own = false): string | undefined {
+  if (own) return undefined;
+  for (let i = 0; i < 3; i++) {
+    const it = slots[i];
+    if (!it || it.count <= 0) continue;
+    const ours = mine !== undefined && (mine.has(it.name) || (i === FURNACE_OUTPUT && [...mine].some((n) => smeltedOf(n) === it.name || cookedOf(n) === it.name)));
+    if (!ours) return `${it.count} ${it.name} in its ${SLOT_WORDS[i]}`;
+  }
+  return undefined;
+}
 
 export class Cooker {
   private readonly d: CookerDeps;
@@ -321,6 +357,14 @@ export class Cooker {
   /** State line for !status. */
   phase = 'idle';
   private ticks = 0;
+  /**
+   * Track SB2: what the bot put into each cooker (its cell -> the item names): what a cooker holds of these, and their
+   * outputs, is the bot's own; anything else there (the owner's input, fuel or output: a lava bucket in the fuel slot)
+   * leaves the cooker alone. Forgotten when the cooker is closed empty; in memory (a restart: the cooker is anyone's).
+   */
+  private readonly mine = new Map<string, Set<string>>();
+  /** Track SB2: the cookers the input left by itself (a hopper or cart out of sight): left alone until a restart. */
+  private readonly drained = new Set<string>();
 
   constructor(deps: CookerDeps) {
     this.d = deps;
@@ -346,9 +390,11 @@ export class Cooker {
     const me = this.d.loop.state.pos;
     const origin = near ? me : (this.d.home() ?? me);
     const dist = (p: Vec3): number => Math.hypot(p.x + 0.5 - me.x, p.z + 0.5 - me.z);
-    if (takes === undefined) return findCookers(this.d.world, origin, radius).sort((a, b) => dist(a) - dist(b));
+    // (Track SB2: never one that is part of a machine, findCookers; nor one the input left by itself, drainedAt)
+    const ok = (p: Vec3): boolean => !this.drained.has(keyOf(p));
+    if (takes === undefined) return findCookers(this.d.world, origin, radius).filter(ok).sort((a, b) => dist(a) - dist(b));
     const found: { p: Vec3; ticks: number; dist: number }[] = [];
-    for (const p of findCookers(this.d.world, origin, radius, true)) {
+    for (const p of findCookers(this.d.world, origin, radius, true).filter(ok)) {
       const b = this.d.world.blockAt(p);
       if (b !== undefined && !cookerTakes(b.name, takes)) continue;
       found.push({ p, ticks: cookTicksOf(b?.name ?? 'furnace'), dist: dist(p) });
@@ -485,9 +531,20 @@ export class Cooker {
     const { world } = this.d;
     let reached = false;
     let busy = false;
+    let machine = false;
+    const kind = (p: Vec3): string => (world.blockAt(p)?.name ?? 'furnace').replace(/^lit_/, '');
     for (let i = 0; i < list.length; i++) {
       const p = list[i]!;
       if (cancelled()) return done('interrupted');
+      // Track SB2: never a cooker that is part of a machine (a hopper, a hopper minecart or redstone at it), nor one the
+      // input left by itself earlier; the interrupted run's own furnace (`at`) is still gone back to
+      const own = o.at !== undefined && samePos(o.at, p);
+      const why = own ? undefined : this.drained.has(keyOf(p)) ? 'the input left it by itself before' : cookerMachine(world, p);
+      if (why) {
+        this.log.info(`cook: the ${kind(p)} at ${p.x} ${p.y} ${p.z} is part of a machine (${why}): left alone`);
+        machine = true;
+        continue;
+      }
       this.phase = `walking to the ${world.blockAt(p)?.name ?? 'furnace'} at ${p.x} ${p.y} ${p.z}`;
       const walk = await this.d.mover.goto({ type: 'getToBlock', p, reach: 4 }, { timeoutTicks: 1200 });
       if (cancelled()) return done('interrupted');
@@ -496,16 +553,32 @@ export class Cooker {
         continue;
       }
       reached = true;
+      // (Track SB2: looked at again by it: a cooker found in the world cache had no loaded neighbours)
+      const near = own ? undefined : cookerMachine(world, p);
+      if (near) {
+        this.log.info(`cook: the ${kind(p)} at ${p.x} ${p.y} ${p.z} is part of a machine (${near}): left alone`);
+        machine = true;
+        continue;
+      }
       if (this.mendHandle === undefined && this.d.mend) this.mendHandle = await this.d.mend.before().catch(() => undefined);
       if (cancelled()) return done('interrupted');
       const opened = await this.open(p);
       if (!opened) continue;
+      // Track SB2: a cooker holding an input, fuel or output the bot did not put there is not the bot's to use (RC24: the
+      // owner's lava bucket in the fuel slot, burned by the bot's smelt): closed again, the next one
+      const foreign = foreignIn(world.inventory.window(opened.id)?.slots ?? [], this.mine.get(keyOf(opened.pos)), own);
+      if (foreign) {
+        await this.close(opened);
+        this.log.info(`cook: the ${opened.block.replace(/^lit_/, '')} at ${p.x} ${p.y} ${p.z} holds ${foreign} that is not mine: left alone`);
+        busy = true;
+        continue;
+      }
       res.furnace = opened.pos;
       res.block = opened.block;
       const put0 = this.put;
       let r: CookReason | 'more';
       try {
-        // whatever lies in the output slot first (ours from an interrupted run, or anything else that fits)
+        // whatever lies in the output slot first (ours from an interrupted run: Track SB2, nobody else's)
         await this.takeOutput(opened, res);
         for (;;) {
           if (cancelled()) return done('interrupted');
@@ -515,7 +588,18 @@ export class Cooker {
           if (r !== 'more') break;
         }
       } finally {
+        this.forgetIfEmpty(opened);
         await this.close(opened);
+      }
+      // Track SB2: the input left the cooker by itself: said, the cooker left alone from now on, what is left carried goes
+      // on to the next cooker that takes it
+      if (r === 'drained') {
+        this.drained.add(keyOf(opened.pos));
+        this.seen = undefined;
+        const left = this.inputsOf(o);
+        const takes = [...left.keys()].some((n) => cookerTakes(opened.block, n));
+        if (takes && (o.limit === undefined || this.put < o.limit) && list.slice(i + 1).length > 0) continue;
+        return done('drained');
       }
       // Track SB1: one holding another's input (the owner's in the smoker) before anything of this run went in: the next
       // cooker that takes it (the fastest is tried first now, and a busy one ended the run with the furnace free)
@@ -527,7 +611,27 @@ export class Cooker {
       }
       return done(r);
     }
-    return done(busy ? 'furnace_busy' : reached ? 'open_failed' : 'unreachable');
+    if (res.drained) return done('drained');
+    return done(busy ? 'furnace_busy' : reached ? 'open_failed' : machine ? 'no_furnace' : 'unreachable');
+  }
+
+  /** Track SB2: the cooker the input left by itself this session (left alone until a restart). */
+  drainedAt(p: Vec3): boolean {
+    return this.drained.has(keyOf(p));
+  }
+
+  /** Track SB2: a cooker closed with nothing in it is nobody's (what the bot put there is forgotten). */
+  private forgetIfEmpty(w: { id: number; pos: Vec3 }): void {
+    const v = this.d.world.inventory.window(w.id)?.slots;
+    if (v && [0, 1, 2].every((i) => !v[i] || v[i].count <= 0)) this.mine.delete(keyOf(w.pos));
+  }
+
+  /** Track SB2: the bot put `name` into the cooker at `p`. */
+  private noteMine(p: Vec3, name: string): void {
+    const k = keyOf(p);
+    const s = this.mine.get(k) ?? new Set<string>();
+    s.add(name);
+    this.mine.set(k, s);
   }
 
   /** One input batch: put the largest raw stack kind in, fuel, wait, take out. */
@@ -586,6 +690,15 @@ export class Cooker {
     let lastFuel = this.tick();
     let lastTake = this.tick();
     let refuels = 0;
+    // Track SB2: the batch's items in the cooker (the input and the output, with what the bot took out since) stay as many
+    // as smelting goes (one item into one); fewer, two looks running (the input's and the output's updates may come a tick
+    // apart), and something else takes from it (RC24: hoppers under the owner's blast furnace took the 16 raw iron's
+    // ingots and the run waited 81 s for nothing)
+    const inName = input.name;
+    const held = (): number => (view()[FURNACE_INPUT]?.count ?? 0) + (view()[FURNACE_OUTPUT]?.count ?? 0);
+    const expect = held();
+    let taken = 0;
+    let short = 0;
     for (;;) {
       if (cancelled()) return 'interrupted';
       if (this.d.containers.open?.id !== w.id) return 'interrupted';
@@ -602,11 +715,14 @@ export class Cooker {
         lastCount = n;
         lastChange = this.tick();
       }
+      if (held() + taken < expect) {
+        if (++short >= 2) return this.drain(w, res, inName, expect - held() - taken);
+      } else short = 0;
       if (n === 0) break;
       // Track RF17 (F5): the output taken as it grows (its experience with it), every COOK_TAKE_TICKS while input is left
       if (this.tick() - lastTake >= COOK_TAKE_TICKS) {
         lastTake = this.tick();
-        if (view()[FURNACE_OUTPUT]) await this.takeOutput(w, res);
+        if (view()[FURNACE_OUTPUT]) taken += await this.takeOutput(w, res);
         if (cancelled()) return 'interrupted';
       }
       if (view()[FURNACE_FUEL]) lastFuel = this.tick();
@@ -651,9 +767,30 @@ export class Cooker {
     }
     // the last item lands in the output slot with the input's last update
     await this.wait(2);
-    await this.takeOutput(w, res);
+    taken += await this.takeOutput(w, res);
+    // (Track SB2: an output a moment late is waited for before the batch is called short)
+    for (let k = 0; k < 2 && held() + taken < expect && inv.window(w.id); k++) {
+      await this.wait(10);
+      taken += await this.takeOutput(w, res);
+    }
+    if (inv.window(w.id) && held() + taken < expect) return this.drain(w, res, inName, expect - held() - taken);
     const left = [...this.inputsOf(o).keys()].some((n) => cookerTakes(w.block, n));
     return left && room() > 0 ? 'more' : 'done';
+  }
+
+  /**
+   * Track SB2: the batch's items left the cooker by themselves (`lost` of them): what is still in it is taken back, the
+   * run says where the input went (`drainLine`) and leaves that cooker alone (cookAt).
+   */
+  private async drain(w: { id: number; block: string; pos: Vec3 }, res: CookResult, name: string, lost: number): Promise<'drained'> {
+    await this.takeOutput(w, res);
+    await this.takeBack(w, FURNACE_INPUT, inputSlotType(w.block));
+    // (the fuel too: the cooker is left alone from now on)
+    await this.takeBack(w, FURNACE_FUEL, 'furnace_fuel');
+    const prev = res.drained && samePos(res.drained.at, w.pos) ? res.drained.lost : {};
+    res.drained = { at: { ...w.pos }, block: w.block, lost: { ...prev, [name]: (prev[name] ?? 0) + lost } };
+    this.log.info(`cook: ${drainLine(res.drained)}`);
+    return 'drained';
   }
 
   /**
@@ -702,7 +839,7 @@ export class Cooker {
   }
 
   /** Move every stack of `name` from the inventory into the input slot (up to a full stack, at most `limit` items). */
-  private async putInput(w: { id: number; block: string }, name: string, limit = Infinity): Promise<boolean> {
+  private async putInput(w: { id: number; block: string; pos: Vec3 }, name: string, limit = Infinity): Promise<boolean> {
     const inv = this.d.world.inventory;
     const max = maxStackOf(name);
     let left = limit;
@@ -722,7 +859,7 @@ export class Cooker {
   }
 
   /** place `count` from player slot `slot` into the furnace slot; the model is predicted and reconciled. */
-  private async place(w: { id: number }, slot: number, containerId: string, dst: number, count: number): Promise<boolean> {
+  private async place(w: { id: number; pos: Vec3 }, slot: number, containerId: string, dst: number, count: number): Promise<boolean> {
     const inv = this.d.world.inventory;
     const it = inv.slots[slot];
     if (!it) return false;
@@ -731,6 +868,8 @@ export class Cooker {
     // predict the destination so the response's counts land on a known slot
     const predicted: ItemStack = cur ? { ...cur, count: cur.count + count } : { ...it, count };
     if (!cur) delete predicted.stackId;
+    // (Track SB2: the bot's own from the request on: a refusal after the server took it still leaves it the bot's)
+    this.noteMine(w.pos, it.name);
     inv.setItem(w.id, dst, predicted);
     const r = await this.req.send({ type_id: 'place', legacy_type_id: 1, count, source: slotInfo(playerSlotType(slot), slot, it.stackId), destination: slotInfo(containerId, dst, cur?.stackId) });
     if (!isOkResponse(r)) {
@@ -753,9 +892,9 @@ export class Cooker {
    * it, in more takes when one slot has not the room (RC17: 58 copper ingots and a carried stack of 18: 46 were taken and
    * 12 left in the furnace with their experience).
    */
-  private async takeOutput(w: { id: number }, res: CookResult): Promise<void> {
+  private async takeOutput(w: { id: number }, res: CookResult): Promise<number> {
     const first = this.d.world.inventory.window(w.id)?.slots[FURNACE_OUTPUT] ?? null;
-    if (!first) return;
+    if (!first) return 0;
     const all = async (): Promise<number> => {
       let got = 0;
       for (let i = 0; i < TAKE_SPLITS; i++) {
@@ -770,8 +909,8 @@ export class Cooker {
     };
     // a carried Mending piece held for the take (the orbs come at the body)
     const h = this.mendHandle;
-    if (this.d.mend && h !== undefined) await this.d.mend.take(h, all);
-    else await all();
+    if (this.d.mend && h !== undefined) return this.d.mend.take(h, all);
+    return all();
   }
 
   private async takeBack(w: { id: number }, slot: number, containerId: string): Promise<void> {

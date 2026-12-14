@@ -593,3 +593,11 @@ raw metal or ore runs at 12 (raw iron 8.4 points a minute, not 4.2), and with a 
 (`MendSourceState.fast`, `mendItemMs`). A typed `!mend`'s step is fitted to its bound at that rate too (`!mend elytra
 1` puts 9 raw iron in, not 4). Measured: the offer for 32 raw iron with the bot's own cookers read on bds-home, 4.2
 before, 8.4 after; unit sb1.test.ts. Details in [../dev/survival.md](../dev/survival.md) "The offers".
+
+## Addendum (2026-12-14): no rate from the owner's machine (Track SB2)
+
+The offers' fast rates (`MendSourceState.fast`, Track SB1) came from any blast furnace or smoker where the cooker looks,
+so a hopper-fed blast furnace (the owner's automatic smelter) priced every raw iron smelt at 8.4 points a minute and
+sent the chore's smelt into it. A cooker that is part of a machine is no cooker now (decision 0099, addendum SB2): the
+rates, the chore and a typed `!mend` never count or use it. Measured on bds-home: with only a hopper-fed blast furnace
+by home the fast cookers read `ores: true` before, `ores: false` after.

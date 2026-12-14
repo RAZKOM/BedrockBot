@@ -23,13 +23,13 @@ const boxRaw = (items: { slot: number; damage: number; mending?: boolean; name?:
 });
 
 describe('what is to hand (elytraPieces, boxElytra)', () => {
-  it('the one on the back first; else the first carried is the kit\'s (as readKit reads it); the rest are spares', () => {
+  it('the one on the back first; else the best carried is the kit\'s (as readKit reads it, Track SB2: not the first slot); the rest are spares', () => {
     const slots: (ItemStack | null)[] = Array.from({ length: 36 }, () => null);
     slots[9] = el(58);
     slots[14] = el(432);
     const s = elytraPieces({ slots }, []);
-    expect(s.current).toEqual({ source: 'kit', slot: 9, left: 58, mending: false });
-    expect(s.spares).toEqual([{ source: 'loose', slot: 14, left: 432, mending: false }]);
+    expect(s.current).toEqual({ source: 'kit', slot: 14, left: 432, mending: false });
+    expect(s.spares).toEqual([{ source: 'loose', slot: 9, left: 58, mending: false }]);
     const worn = elytraPieces({ slots, window: (id) => (id === 120 ? { slots: [null, el(200, true), null, null] } : undefined) }, []);
     expect(worn.current).toEqual({ source: 'back', left: 200, mending: true });
     expect(worn.spares.map((p) => p.slot)).toEqual([9, 14]);
@@ -194,8 +194,10 @@ function fakeSource(o: { back?: number; slots?: Record<number, number>; boxes?: 
     state: () => {
       const keys = Object.keys(s.slots).map(Number).sort((a, b) => a - b);
       const pieces = keys.map((k) => ({ slot: k, left: s.slots[k]! }));
-      const current = s.back !== undefined ? piece('back', s.back) : pieces[0] ? piece('kit', pieces[0].left, pieces[0].slot) : undefined;
-      const loose = (s.back !== undefined ? pieces : pieces.slice(1)).map((p) => piece('loose', p.left, p.slot));
+      // (Track SB2: not worn, the kit's is the one with the most uses, the first slot on a tie: fly/kit.ts elytraAtHand)
+      const best = s.back !== undefined ? undefined : [...pieces].sort((a, b) => b.left - a.left || a.slot - b.slot)[0];
+      const current = s.back !== undefined ? piece('back', s.back) : best ? piece('kit', best.left, best.slot) : undefined;
+      const loose = pieces.filter((p) => p !== best).map((p) => piece('loose', p.left, p.slot));
       const boxed = Object.entries(s.boxes).flatMap(([slot, list]) => list.map((left, i) => piece('box', left, Number(slot), { inBox: i })));
       return state(current, [...loose, ...boxed], s.home.length, o.inReach ?? false);
     },
@@ -266,12 +268,12 @@ describe('the job (ElytraJob) on a fake source', () => {
     expect(elytraReply(r, f.source.state(), TW)).toMatch(/^elytra: put on the spare carried loose: 432\/432 \(covers about \d+ blocks\); the worn one \(58\) is carried$/);
   });
 
-  it('the worn one in the kit\'s slot (not worn), a new one later: one slot exchange (the kit reads the first)', async () => {
+  it('the worn one in an earlier slot (not worn), a new one later: the new one is the kit\'s already, nothing moved (Track SB2: before, one slot exchange)', async () => {
     const f = fakeSource({ slots: { 9: 58, 10: 432 } });
     const r = await new ElytraJob(trip, all).run(deps(f.source), () => false);
-    expect(f.calls).toEqual(['swap 9 10']);
-    expect(f.s.slots).toEqual({ 9: 432, 10: 58 });
-    expect(r.ok).toBe(true);
+    expect(f.calls).toEqual([]);
+    expect(f.s.slots).toEqual({ 9: 58, 10: 432 });
+    expect(r).toMatchObject({ ok: true, already: true });
   });
 
   it('a new one in a carried box: taken out (that box slot only); in a slot before the worn one it is the kit\'s at once', async () => {

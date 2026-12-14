@@ -72,16 +72,36 @@ the chores and jobs near home walk home (the home-return process, when a home is
   cache is open). The fastest that takes the input comes first, then the nearest to the bot (`cookerOrder`, Track
   SB1): a smoker before a furnace for food, a blast furnace before a furnace for raw metal and ore. The furnace a smelt
   set down or found (`prefer`) goes before the cookers no faster than it, never before a faster one.
+- **Never part of a machine** (Track SB2, `cookerMachine` in skills/food/finder.ts): a furnace, smoker or blast furnace
+  with a hopper over or under it, a hopper beside it pointing into it, a hopper minecart within 2 blocks (any axis) or
+  redstone touching one of its six faces (dust, a repeater, a comparator, a lever, a redstone block) is no cooker:
+  `findCookers` skips it, so no cook, smelt or mend chore walks to it and the mend's offers (`fastCookers`) never price
+  a smelt by it. A neighbour in a chunk not loaded says nothing: the cooker looks again once it has walked there
+  (`cook: the blast furnace at x y z is part of a machine (a hopper under it): left alone`). An owner's automatic
+  smelter takes the input and burns its own fuel; the bot gets nothing back.
+- **Only what the bot put there.** A cooker holding an input, fuel or output the bot did not put there (the owner's
+  raw iron, a lava bucket in the fuel slot, cooked food in the output) is closed again and the next is tried
+  (`cook: the blast furnace at x y z holds 1 lava_bucket in its fuel that is not mine: left alone`); with none left the
+  run ends `furnace_busy` (`the furnaces there hold things that are not mine`). The cooker remembers what it put into
+  each cooker (the input, the fuel, and the input's output as its own) until it closes that cooker empty; the furnace of
+  an interrupted run (`at`) is the bot's own. A restart forgets it: a cooker the bot left something in is then anyone's.
 - **No furnace** (`cookFurnace`, on): with raw food and no furnace where the cook looks, the bot crafts one from 8
   cobblestone and sets it down (skills/food/furnace.ts): `!cook` always, a hunt only within reach of home and keeping 16
   cobblestone. It goes next to the bot once it stands within 3 of home (it walks there first), or next to the bot
   without a home (docs/early-game.md "The iron age").
-- **The batch.** Walk to it (`getToBlock`, reach 4), open it, take out whatever lies in the output slot, then per raw
+- **The batch.** Walk to it (`getToBlock`, reach 4), open it, take out the bot's own output left there, then per raw
   kind (largest count first): fuel for the whole batch ("Fuel for the whole batch"), then the stacks into the input
   slot (up to 64), wait 10 ticks at a time until the input slot is empty, take the output into a matching stack or an
   empty slot, close. A furnace cooks an item in 200 ticks (10 s), a smoker in 100.
 - **No fuel**: the raw food stays carried (a stack already cooking that runs dry comes back out) and stays raw (the
   eat rules eat it raw when nothing better is there).
+- **The input that leaves by itself** (Track SB2): smelting turns one item into one, so the batch's items in the
+  cooker (its input and output, with what the bot took out since) stay as many. Fewer at two looks running (10 ticks
+  apart: the input's and the output's updates may come a tick apart), or after the last item and two more looks for a
+  late output, and something else takes from the cooker (a hopper or cart out of sight): what is left in it comes back
+  (input and fuel), the run says where the input went (`the input left the blast furnace at x y z: something pulls from
+  it (1 raw_iron gone)`), and that cooker is left alone until a restart (`Cooker.drainedAt`; not found, not opened).
+  What is still carried goes on to the next cooker that takes it; with none, the run ends `drained` with that line.
 - A furnace whose input holds something else is left alone: the run goes on to the next cooker that takes its input,
   and ends `furnace_busy` only when none is left. An interrupted cook (a guard fight) leaves
   the food in the furnace; the next `!cook` / hunt takes the output and goes on. The cooker waits at the furnace for the

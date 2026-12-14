@@ -8,7 +8,7 @@
 // elytra chore (autoElytra, default off) and the `!status` part. Registered by the afk task after the rockets.
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { ELYTRA, elytraPieces, elytraUses, HomeElytraMiss, homeNoneWhy, wearOf, type ElytraState } from '../skills/supply/elytra.ts';
-import { isElytra } from '../skills/fly/kit.ts';
+import { flightKitMemoryOf, isElytra } from '../skills/fly/kit.ts';
 import { sourceRecords, stockOf } from '../skills/home/bring.ts';
 import type { StackId } from '../tasks/nether-trip.ts';
 import type { ItemStack } from '../world/types.ts';
@@ -77,7 +77,7 @@ export function registerElytraCommands(d: CommandDeps, extra: ElytraCommandExtra
       .flatMap((p) => (p as { owed?: () => readonly StackId[] }).owed?.() ?? [])
       .filter((id) => isElytra(id.name))
       .map((id) => wearOf(id));
-    return elytraPieces(inv, boxes, { count: home, inReach: home > 0 && !away && (logistics?.inReach().inReach ?? false), known, parked });
+    return elytraPieces(inv, boxes, { count: home, inReach: home > 0 && !away && (logistics?.inReach().inReach ?? false), known, parked }, flightKitMemoryOf(task).lastElytra);
   };
   const controller = new ElytraController({
     processes,

@@ -327,7 +327,8 @@ describe('F5: a smelt cut short says what is left in the furnace and keeps it', 
     const inv = pad([stack('raw_copper', 59, 2), stack('coal', 8, 3)]);
     const per = smeltTicksOf('furnace');
     const f = furnace(inv, [null, null, stack('copper_ingot', 29, 9)], 59 * per - 4 * per);
-    const r = await f.cooker.cook({ inputs: (slots) => smeltableCounts(slots, ['copper_ingot']) }, () => false);
+    // (Track SB2: the 29 ingots are the bot's own output, its furnace gone back to: `at`)
+    const r = await f.cooker.cook({ inputs: (slots) => smeltableCounts(slots, ['copper_ingot']), at: { x: 3, y: -60, z: 0 } }, () => false);
     const taken = inv.filter((s) => s?.name === 'copper_ingot').reduce((a, s) => a + s!.count, 0);
     expect(r.reason).toBe('interrupted');
     const left = (r as typeof r & { leftIn?: { input?: { name: string; count: number }; output?: { name: string; count: number } } }).leftIn;

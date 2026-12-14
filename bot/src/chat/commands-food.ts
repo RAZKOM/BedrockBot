@@ -24,7 +24,7 @@ import { Breeder, BREED_FOOD, breedCheck, breedDetails, breedItemCount, kindPlur
 import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts';
 import { closePenGates, leavePen, PenDetector, penNear, type Pen } from '../skills/food/pen.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
-import { Cooker, type CookContainers, type CookResult } from '../skills/food/cook.ts';
+import { Cooker, drainLine, type CookContainers, type CookResult } from '../skills/food/cook.ts';
 import { Hunter } from '../skills/food/hunter.ts';
 import { BOX_FOODS, FOODS } from '../skills/survival/eat.ts';
 import { FoodStockProcess, setFoodStock } from '../tasks/process/food-stock.ts';
@@ -493,8 +493,11 @@ export function cookReply(c: CookResult | undefined, points: number): string {
   const cooked = Object.entries(c.cooked).map(([k, v]) => `${v} ${k}`);
   const fuel = Object.entries(c.fuel).map(([k, v]) => `${v} ${k}`);
   const where = c.furnace ? ` in the ${c.block ?? 'furnace'} at ${c.furnace.x} ${c.furnace.y} ${c.furnace.z}` : '';
-  if (c.ok) return `cooked ${cooked.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''}); food carried ${points} points`;
-  return `cook: ${cookReason(c.reason)}${cooked.length ? ` (cooked ${cooked.join(', ')} first)` : ''}${where}`;
+  // (Track SB2: a cooker the input left by itself is said, wherever the rest went)
+  const drained = c.drained ? `; ${drainLine(c.drained)}` : '';
+  if (c.ok) return `cooked ${cooked.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''}); food carried ${points} points${drained}`;
+  if (c.reason === 'drained' && c.drained) return `cook: ${drainLine(c.drained)}${cooked.length ? ` (cooked ${cooked.join(', ')} first)` : ''}`;
+  return `cook: ${cookReason(c.reason)}${cooked.length ? ` (cooked ${cooked.join(', ')} first)` : ''}${where}${drained}`;
 }
 
 function cookReason(r: string): string {
@@ -508,7 +511,7 @@ function cookReason(r: string): string {
     case 'nothing_to_cook':
       return 'no raw food';
     case 'furnace_busy':
-      return 'the furnace holds something else';
+      return 'the furnaces there hold things that are not mine';
     default:
       return r.replace(/_/g, ' ');
   }

@@ -67,7 +67,7 @@ import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, e
 import { elytraMax, elytraWornLimit, isElytra, isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
-import { choreArea, choreHere } from '../home-area.ts';
+import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
 import type { HomeAreaLook } from '../../skills/home/reach.ts';
 
 import { plural } from '../../chat/style.ts';
@@ -1064,6 +1064,8 @@ export class RepairChore extends BaseProcess {
   /** Decision 0121 addendum 6: the last spare pass. */
   lastSpare: SpareReport | undefined;
   lastWhy = '';
+  /** Track SB2 (RC24 F3): why the spare pass does not start (its `not here`), said under repairSpares. */
+  spareWhy = '';
   private readonly c: RepairController;
 
   constructor(c: RepairController) {
@@ -1190,9 +1192,16 @@ export class RepairChore extends BaseProcess {
     // ended by a chest 16.6 off and the chore, due, stood idle there 4 minutes); out of it with work due, `not here: ...`
     const cur = d.elytra()?.current;
     const handDue = hand && !!cur && !covers(cur, d.settings.get('toolWearLimit'), { uses: ELYTRA_LOW_USES }) && !(cur.mending && mendingSource(d.settings));
-    const here = choreHere(choreArea(d.homeArea?.(), home, d.position(), d.settings), this.lastWhy, handDue || (spares && this.sparesDue()));
-    this.lastWhy = here.why;
-    if (here.said) d.log?.info(`repair chore: ${here.said}`);
+    const spareDue = spares && this.sparesDue();
+    // Track SB2 (RC24 F3): the `not here` of work the spare pass has is said under repairSpares, the elytra's under
+    // autoRepair (both shared lastWhy: a spare's `not here` read as autoRepair's)
+    const notHere = [this.lastWhy, this.spareWhy].find((w) => w.startsWith(NOT_HERE));
+    const here = choreHere(choreArea(d.homeArea?.(), home, d.position(), d.settings), notHere ?? this.lastWhy, handDue || spareDue);
+    const away = here.why.startsWith(NOT_HERE);
+    const clear = (w: string): string => (w.startsWith(NOT_HERE) ? '' : w);
+    this.lastWhy = away && handDue ? here.why : clear(this.lastWhy);
+    this.spareWhy = away && spareDue ? here.why : '';
+    if (here.said) d.log?.info(`repair chore: ${handDue ? '' : 'spares: '}${here.said}`);
     if (!here.here) return false;
     // Track RP1 (RC22 F1): only a hostile that can reach the bot or shoot it (choreThreat); one whose way is not known yet
     // waits for its probe, saying nothing
@@ -1694,7 +1703,8 @@ export class RepairController {
     // (Track RP1: the ones at home out of reach too, said so)
     const worn = es ? wornSpares({ ...es, homeInReach: true }, this.d.settings.get('toolWearLimit')) : [];
     const at = es?.homeInReach ? 'at home' : 'at home (out of reach)';
-    if (worn.length || this.d.settings.get('repairSpares') || ch.lastSpare?.line) parts.push(`repairSpares ${this.d.settings.get('repairSpares') ? 'on' : 'off'}${worn.length ? `: worn spares ${worn.map((w) => `${w.left}/${elytraMax()} ${w.where === 'home' ? at : 'carried'}`).join(', ')}` : ''}${ch.lastSpare?.line ? `; last: ${ch.lastSpare.line}` : ''}`);
+    // (Track SB2, RC24 F3: the spare pass's own `not here`, not autoRepair's)
+    if (worn.length || this.d.settings.get('repairSpares') || ch.lastSpare?.line) parts.push(`repairSpares ${this.d.settings.get('repairSpares') ? 'on' : 'off'}${ch.spareWhy ? ` (${ch.spareWhy})` : ''}${worn.length ? `: worn spares ${worn.map((w) => `${w.left}/${elytraMax()} ${w.where === 'home' ? at : 'carried'}`).join(', ')}` : ''}${ch.lastSpare?.line ? `; last: ${ch.lastSpare.line}` : ''}`);
     return packLines([`repair: ${parts[0]!}`, ...parts.slice(1)]);
   }
 

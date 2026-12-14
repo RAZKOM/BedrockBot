@@ -230,7 +230,10 @@ off:
 - It makes no charcoal, no second furnace for speed, no shears, and no blast furnace or smoker. A blast furnace or
   smoker you place near home is used: raw metal and ore smelt in the blast furnace and food cooks in the smoker, each
   twice as fast as in a furnace (`!smelt` says `smelting 32 raw_iron in the blast furnace at ...`); the rest (sand,
-  cobblestone) goes to the furnace after. It uses one at a time.
+  cobblestone) goes to the furnace after. It uses one at a time. It never uses one that is part of a machine (a hopper
+  over or under it or feeding it from the side, a hopper minecart within 2 blocks, redstone touching it), nor one that
+  holds something it did not put there (your input, your fuel, a lava bucket): your automatic smelter and its fuel are
+  left alone.
 - It makes only the armour the first 33 iron ore covers; it does not go back for more.
 - It does not fight archers at range unless `workGuard` or guard is on, and it does not clear mobs from the shelter's
   door in the morning.

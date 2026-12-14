@@ -5,7 +5,8 @@
 // chore: tasks/process/elytra.ts):
 //
 //   elytraPieces   every elytra the bot has to hand and its uses: the one on the back, the one the kit would put on
-//                  (fly/kit.ts readKit: the first carried), the other loose ones, the ones inside the carried boxes (the
+//                  (fly/kit.ts elytraAtHand: Mending first, the most uses, the one flown last; Track SB2), the other
+//                  loose ones, the ones inside the carried boxes (the
 //                  box item's NBT `Items`, each entry's `tag.Damage`), and a count of those in the chests at home
 //   chooseElytra   the stock rule: when the elytra at hand does not cover the need (a trip: tripCover; else a number of
 //                  uses over its worn limit), the cheapest source first: loose, then a carried box, then the chests at
@@ -19,7 +20,7 @@
 //                  the bot's own and no spare, and one whose wear is not known is said as such, never as worn
 //   worn spares    the spares the spare renewal may take (decision 0121 addendum 6): without Mending, under
 //                  ELYTRA_LOW_USES over their worn limit, carried loose or in the chests at home in reach, never parked
-import { elytraMax, elytraWornLimit, isElytra } from '../fly/kit.ts';
+import { elytraAtHand, elytraMax, elytraWornLimit, isElytra, type ElytraMark } from '../fly/kit.ts';
 import { tripCover, tripReach, unbreakingSaid, useShare, type TripShape } from '../fly/wear.ts';
 import { durabilityLeft, hasMending, unbreakingLevel } from '../survival/tools.ts';
 import { renewalsWord } from '../items/anvil.ts';
@@ -51,7 +52,7 @@ export interface ElytraPiece {
 }
 
 export interface ElytraState {
-  /** The elytra at hand: on the back, else the one the kit puts on (the first carried); undefined: none. */
+  /** The elytra at hand: on the back, else the one the kit puts on (elytraAtHand); undefined: none. */
   current?: ElytraPiece;
   /** Every other elytra carried loose or inside a carried box. */
   spares: ElytraPiece[];
@@ -174,13 +175,16 @@ export function homeNoneWhy(refused: readonly { left: number }[], fallback: stri
  * Every elytra to hand (see the file comment). `boxSlots`: the carried boxes items may come out of (Supply.boxes: not the
  * fireworks box, not one owed to a chest or unknown); `home`: the count in the chests at home and whether they are in reach.
  */
-export function elytraPieces(inv: ElytraInventory, boxSlots: readonly number[], home: { count: number; inReach: boolean; known?: readonly ElytraWear[]; parked?: readonly ElytraWear[] } = { count: 0, inReach: false }): ElytraState {
+export function elytraPieces(inv: ElytraInventory, boxSlots: readonly number[], home: { count: number; inReach: boolean; known?: readonly ElytraWear[]; parked?: readonly ElytraWear[] } = { count: 0, inReach: false }, last?: ElytraMark): ElytraState {
   const worn = inv.window?.(120)?.slots[1] ?? null;
   const spares: ElytraPiece[] = [];
   let current: ElytraPiece | undefined = worn && isElytra(worn.name) ? { source: 'back', ...pieceOf(worn) } : undefined;
+  // Track SB2 (RC24 F2): not worn, the one the kit puts on is the one at hand: Mending first, the most uses, the one flown
+  // last (`last`: the kit memory), never the first in slot order (a worn spare given into an earlier slot became it)
+  const kit = current ? -1 : elytraAtHand(inv.slots, last);
   inv.slots.slice(0, 36).forEach((s, i) => {
     if (!s || s.count <= 0 || !isElytra(s.name)) return;
-    if (!current) current = { source: 'kit', slot: i, ...pieceOf(s) };
+    if (i === kit) current = { source: 'kit', slot: i, ...pieceOf(s) };
     else spares.push({ source: 'loose', slot: i, ...pieceOf(s) });
   });
   for (const b of boxSlots) for (const e of boxElytra(inv.rawItem?.(0, b))) spares.push({ source: 'box', slot: b, inBox: e.inBox, left: e.left, mending: e.mending, ...(e.unbreaking ? { unbreaking: e.unbreaking } : {}) });

@@ -51,7 +51,7 @@ import { WorkProcess } from '../tasks/process/recover.ts'; // Track BK1: `!get b
 import { classify } from '../skills/combat/hostiles.ts'; // the room chore
 import { bowGearSlots } from '../skills/combat/bow.ts'; // decision 0172: `mobBow` keeps its bow and arrows
 import { TABLE_REACH } from '../skills/craft/crafter.ts';
-import { readKit } from '../skills/fly/kit.ts';
+import { flightKitMemoryOf, readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
 import { compactRunner, sortLine, unloadStartLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
@@ -321,7 +321,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     keep: () => buildKeepsOf(d.task), // a running build's items are never unloaded for a take's room
     build: () => buildKindsOf(d.task), // a build's boxes are no spares, its items never boxed
     session: () => closes, // a drop ends a scan, nothing across it counts
-    stored: () => (d.settings.get('elytraSpare') ? elytraToStore(elytraPieces(world.inventory, []), d.settings.get('toolWearLimit')) : new Set<number>()), // the low spare elytra (elytraSpare off: every elytra stays, as before)
+    stored: () => (d.settings.get('elytraSpare') ? elytraToStore(elytraPieces(world.inventory, [], undefined, flightKitMemoryOf(d.task).lastElytra), d.settings.get('toolWearLimit')) : new Set<number>()), // the low spare elytra (elytraSpare off: every elytra stays, as before)
     junkOptions: () => junkSettings(), // decision 0137: the junk rule
     dropJunk: (orders) => throwJunk(orders), // junk is thrown away, never stored
     building, // decision 0166

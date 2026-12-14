@@ -334,15 +334,66 @@ export function isCooker(b: Pick<BlockInfo, 'name'>): boolean {
   return SMELTERS.has(b.name);
 }
 
-/** The finder the cook step uses (`World` satisfies it; cached marks are included when a world cache is open). */
+/**
+ * The finder the cook step uses (`World` satisfies it; cached marks are included when a world cache is open). With
+ * `blockAt` (and `entities`), a cooker that is part of a machine is no cooker (Track SB2: `cookerMachine`).
+ */
 export interface CookerFinder {
   find(pred: (b: BlockInfo, p: Vec3) => boolean, opts: { origin: Vec3; radius: number; max: number }): Vec3[];
+  blockAt?(p: Vec3): BlockInfo | undefined;
+  readonly entities?: ReadonlyMap<bigint, Pick<EntityInfo, 'type' | 'pos'>>;
+}
+
+/** Track SB2: the redstone that makes a cooker it touches part of a machine (dust, repeaters, comparators, a lever, a redstone block). */
+const REDSTONE: ReadonlySet<string> = new Set(['redstone_wire', 'unpowered_repeater', 'powered_repeater', 'unpowered_comparator', 'powered_comparator', 'lever', 'redstone_block']);
+/** Track SB2: a hopper minecart this many blocks off a cooker (any axis) makes it part of a machine. */
+export const MACHINE_CART_NEAR = 2;
+/** a hopper's `facing_direction` (0 down, 1 up, 2 north, 3 south, 4 west, 5 east) as the step it points to. */
+const FACING_STEP: readonly Vec3[] = [
+  { x: 0, y: -1, z: 0 },
+  { x: 0, y: 1, z: 0 },
+  { x: 0, y: 0, z: -1 },
+  { x: 0, y: 0, z: 1 },
+  { x: -1, y: 0, z: 0 },
+  { x: 1, y: 0, z: 0 },
+];
+const SIDES: readonly Vec3[] = FACING_STEP.slice(2);
+const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
+
+/**
+ * Track SB2 (RC24: the owner's automatic smelter, six blast furnaces fed and emptied by hoppers, took the bot's raw iron and
+ * burned the owner's lava fuel): why the cooker at `p` is part of a machine, or undefined. A hopper over it or under it, a
+ * hopper beside it pointing into it, a hopper minecart within MACHINE_CART_NEAR blocks, or redstone touching it (any of
+ * the six faces). Furnaces, smokers and blast furnaces alike. A cell not loaded says nothing (the walk there looks again).
+ */
+export function cookerMachine(view: Pick<CookerFinder, 'blockAt' | 'entities'>, p: Vec3): string | undefined {
+  const at = (d: Vec3): BlockInfo | undefined => view.blockAt?.({ x: p.x + d.x, y: p.y + d.y, z: p.z + d.z });
+  if (at(FACING_STEP[1]!)?.name === 'hopper') return 'a hopper over it';
+  if (at(FACING_STEP[0]!)?.name === 'hopper') return 'a hopper under it';
+  for (const d of SIDES) {
+    const b = at(d);
+    if (b?.name !== 'hopper') continue;
+    const f = FACING_STEP[Number(b.states.facing_direction)];
+    // (pointing back at the cooker: the step it points to is the way from the hopper to the cooker)
+    if (f?.x === -d.x && f.y === -d.y && f.z === -d.z) return 'a hopper beside it pointing into it';
+  }
+  for (const d of FACING_STEP) {
+    const b = at(d);
+    if (b && REDSTONE.has(b.name)) return `redstone touching it (${b.name.replace(/^(un)?powered_/, '').replace(/_wire$/, ' dust').replace(/_/g, ' ')})`;
+  }
+  for (const e of view.entities?.values() ?? []) {
+    if (bare(e.type) !== 'hopper_minecart') continue;
+    const off = Math.max(Math.abs(Math.floor(e.pos.x) - p.x), Math.abs(Math.floor(e.pos.y) - p.y), Math.abs(Math.floor(e.pos.z) - p.z));
+    if (off <= MACHINE_CART_NEAR) return `a hopper minecart ${off === 0 ? 'in it' : `${off} block${off === 1 ? '' : 's'} off`}`;
+  }
+  return undefined;
 }
 
 /**
  * Furnaces and smokers within `radius` of `origin`, nearest first (the cookers of food: where a cook can go). `all`
- * (Track SB1): blast furnaces too (a smelt of ores; the caller filters by what each takes).
+ * (Track SB1): blast furnaces too (a smelt of ores; the caller filters by what each takes). Track SB2: never one that is
+ * part of a machine (`cookerMachine`).
  */
 export function findCookers(world: CookerFinder, origin: Vec3, radius = 16, all = false): Vec3[] {
-  return world.find((b) => (all ? SMELTERS : COOKERS).has(b.name), { origin, radius, max: 8 });
+  return world.find((b, p) => (all ? SMELTERS : COOKERS).has(b.name) && cookerMachine(world, p) === undefined, { origin, radius, max: 8 });
 }

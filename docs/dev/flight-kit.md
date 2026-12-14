@@ -330,8 +330,13 @@ worn) is said at that line's level: `fly: the elytra I wore (263/432) does not c
 (432/432)` (Track FR4, kit.ts `spareOnLine`; `forTrip` returns the uses before and after). `!fly`'s own swap before its
 reply needs no line: the reply names the one put on.
 
-The flight kit reads one elytra: the one on the back, else the first carried in slot order. A worn one in an earlier
-slot hides a new one behind it, and the kit looks in no box or chest; the stock rule below is what finds the others.
+The flight kit reads one elytra: the one on the back, else the best carried (`elytraAtHand`, Track SB2): Mending first
+(the bot's own elytra, kept up by experience), then the most uses left, then the one flown last (its mark kept as it
+came off the back after a landing: the uses, the enchantments, the prior work and the name; the kit memory), then the
+first slot. The stock rule's "elytra at hand" (`elytraPieces`) and the repair chore read the same one. Before, it was
+the first carried in slot order: on a Realm a worn plain elytra (62/432) given into an earlier slot became the one at
+hand, and the repair chore renewed it as the elytra in use (RC24). The kit looks in no box or chest; the stock rule
+below is what finds the others.
 
 ### Choosing a spare
 
@@ -351,9 +356,10 @@ slot hides a new one behind it, and the kit looks in no box or chest; the stock 
   chest the uses are read at the chest (the chest memory keeps counts only; `WithdrawRequest.pick`): only a stack that
   covers the need is taken, the most uses first.
 - **The swap.** With the worn one on the back: one armour swap, the worn one into the spare's slot. With no elytra worn
-  (the chestplate on, as between flights): one slot exchange, so the better one is in the slot the kit reads. From a box
-  or a chest the elytra comes loose first, then the same swap (none is needed when it lands in a slot before the worn
-  one). The worn one stays carried.
+  (the chestplate on, as between flights): the spare goes on the back in place of the chestplate (Track SB2: the kit
+  chooses by worth, not slot, so a slot exchange no longer chooses; the chestplate goes back on after the landing, and
+  the armour pass leaves a worn elytra on till then). From a box or a chest the elytra comes loose first, then the same
+  swap (none is needed when it is the best carried). The worn one stays carried.
 - **The keep rule** (`elytraToStore`, `UnloadSlot.store`). `!unload` stores every carried elytra that is low (under 100
   uses over its worn limit, by what it flies) and has no Mending, beside the one with the most uses, which always
   stays: the only flyable elytra is never stored, a better spare is kept (the cheapest source away from home), a
@@ -523,7 +529,8 @@ food/cook.ts -200001, combat/shield.ts -300001, craft/crafter.ts -400001).
 - **The chore** (`autoRepair`, default off; a goal row, `elytra renewal`): by day, idle in the home area
   (docs/dev/home.md "The home area"; Track RF23, before: within 16 blocks of home, `REPAIR_HOME`; out of it with the
   elytra at hand or a worn spare due, `not here: 43 blocks from home, out of the home area` in `!repair status`, its
-  goal row and once in the log), no hostile within 16 that can reach the bot or shoot it (`REPAIR_THREAT`, "Hostiles" below), an
+  goal row and once in the log; Track SB2: a worn spare's under `repairSpares on (not here: ...)` and logged as
+  `repair chore: spares: not here: ...`, the elytra at hand's under `autoRepair`), no hostile within 16 that can reach the bot or shoot it (`REPAIR_THREAT`, "Hostiles" below), an
   anvil within 24, the elytra at hand under 100 uses over its
   worn limit (the stock rule's line), a Mending one only as a last resort (`mendingLastResort`, below), membranes to
   hand and the levels. It uses membranes only (a combine spends an elytra: the owner's call) and never the last

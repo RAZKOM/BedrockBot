@@ -335,9 +335,11 @@ describe('F1: one home area for every home chore (RC23: the repair chore idle 16
     const far = repairRig(FAR);
     expect(far.rig.look()).toBe(false);
     expect(far.rig.look()).toBe(false);
-    expect(far.rig.why()).toBe(AWAY);
-    expect(far.rig.logs).toEqual([`repair chore: ${AWAY}`]);
-    expect(far.rig.status()).toContain(`(${AWAY})`);
+    // (Track SB2, RC24 F3: the spare's `not here` is said under repairSpares, not autoRepair)
+    expect(far.rig.why()).toBe('');
+    expect(far.c.chore.spareWhy).toBe(AWAY);
+    expect(far.rig.logs).toEqual([`repair chore: spares: ${AWAY}`]);
+    expect(far.rig.status()).toContain(`repairSpares on (${AWAY})`);
     // nothing due (spares off, the worn elytra kept up by autoMend): nothing said
     const idle = repairRig(FAR);
     idle.settings.repairSpares = false;
