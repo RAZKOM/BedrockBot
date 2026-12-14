@@ -407,7 +407,7 @@ export class Stash {
         if (!alive()) return this.done(a, t0, true);
       }
       // junk that is no building block is dropped before a box takes it
-      if (this.needed() && this.d.drop && this.d.settings.get('stashShulker') && this.boxChoice(job).best && this.has((n) => dropFirst(n, job.wanted))) {
+      if (this.needed() && this.d.drop && this.d.settings.get('stashShulker') && this.boxChoice(job).best && this.has((n) => dropFirst(n, job.wanted) && !this.kitArrow(n))) {
         a.steps.push(await this.dropJunk(job, alive, (n) => dropFirst(n, job.wanted)));
         if (!alive()) return this.done(a, t0, true);
       }
@@ -487,6 +487,11 @@ export class Stash {
 
   private free(): number {
     return this.d.inventory.freeSlots().length;
+  }
+
+  /** Track BK2: with `mobBow` on the arrows are the bow's kit: never dropped as junk here (they stay carried). */
+  private kitArrow(name: string): boolean {
+    return (name.startsWith('minecraft:') ? name.slice(10) : name) === 'arrow' && this.d.settings.get('mobBow') === true;
   }
 
   private has(pred: (name: string) => boolean): boolean {
@@ -801,7 +806,7 @@ export class Stash {
     // junk only (STASH_JUNK): the job's produce and anything of value stay; throwaway blocks keep a reserve
     const have = new Map<string, number>();
     for (const s of this.d.inventory.slots.slice(0, 36)) {
-      if (!s || s.count <= 0 || !isStashJunk(s.name) || job.wanted?.(s.name) || (only && !only(s.name))) continue; // `only` (the drop-first junk)
+      if (!s || s.count <= 0 || !isStashJunk(s.name) || job.wanted?.(s.name) || (only && !only(s.name)) || this.kitArrow(s.name)) continue; // `only` (the drop-first junk); the bow's arrows (Track BK2)
       have.set(s.name, (have.get(s.name) ?? 0) + s.count);
     }
     const names = new Map<string, number>();

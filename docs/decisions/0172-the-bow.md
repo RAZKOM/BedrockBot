@@ -382,3 +382,88 @@ The gauntlet on bds-gaunt (`MOBS_BOW=1`, 2 runs a cell a side; times and damage 
 Before decision 36 the mixed 4 with the bow on took 15.4 s and 1.2 damage, one run's creeper taken up and given up 13
 times. 0 deaths to mobs in the 45 gauntlet runs; 4 more were the harness's (3 at a spot inside a block, suffocating
 from the start, and one not at rest), and the cells were run again.
+
+## Addendum: Track BK2 (2026-12-13)
+
+Realm check 20, the first with the kit from home on live, found the kit's choices wrong. The unload threw 72 arrows away
+while the only bow carried was spent (1 use left): with no bow that shoots nothing was kept for the bow, and the arrows
+were over their cap. The kit and `!get bow` took a Power II bow with 15 uses left over about 49 plain bows with 200 to
+380, and the field junk kept that bow and threw a plain one with 356 away after joining a skeleton's bow into it. The
+kit ran only within 8 of home, where the bot rests 10 to 13 off and a scan or an unload ends 20 to 22 off (each pass
+took a `!home go`). The Mending hand selected the pickaxe 3 times in 0.3 s while the bow drew and used up its pulls; a
+refused walk to orbs was logged every 13.5 s for 2.5 minutes. And 8 of 11 phantom episodes ended `left to the sword (it
+dives into reach before the release)` 0.25 to 0.8 s in, 7 with no shot. Details are in [../dev/pve.md](../dev/pve.md)
+"The bow".
+
+38. **Arrows are never junk while the setting is on**, whatever bow is carried, even none that shoots. The unload keeps
+    arrow stacks, the biggest first, until 64 or a little more are kept beside the best bow that shoots, and stores the
+    rest like loot; with no bow that shoots it keeps none and stores them all. A chest's arrows are never taken out as
+    junk, and every pickup (a fight's collect, the builder's) tops the carried ones up to 64. A spent bow (1 use left)
+    is not kit.
+39. **A bow that is not worn comes first.** The bow choice's ranking puts every bow with a tenth of its uses or more
+    before every worn one, then Infinity, Power and the uses left as before (decision 25). It is the one ranking for the
+    hand, the unload's and the junk rule's kept bow, the kit's take and `!get bow`. A worn enchanted bow is swapped for
+    any bow that is not worn, a plain one too (a worn Power II bow shoots 4 more times; a plain one with 356 uses
+    shoots 356 more).
+40. **Every chest is asked for a bow that is not worn first.** The memory keeps no wear, and the take reads its choice
+    at each chest, nearest first: a take by the ranking alone gave the best of the first chest, worn or not. With no
+    bow that shoots carried the kit asks for one that is not worn first, and only then for the best there is; `!get bow`
+    asks the home chests for one that is not worn before a carried box (a box gives any bow) and the rest. The
+    withdrawal leaves a chest whose stacks its choice refused out of its next round, so the round goes to the next chest.
+41. **The kit where the chests are in reach.** The home chore's `bow` job runs where the home logistics count the
+    chests in reach (`homeChestRadius` plus 8 across, 16 up or down); its take walks to them. The chore's other jobs
+    keep the 8 of home: an unload, a scan and a tidy are what the bot does on arriving, and they stay there.
+42. **The Mending hand waits for the bow.** No hold for orbs starts while a bow episode runs, from its start, and one
+    under way ends, as for a flight or the flee. A walk to the same orbs refused for the same reason is logged once.
+43. **A dive taken up only with time for the release.** At take-up the room to 5 from the body is counted at the dive's
+    own speed or `DIVE_SPEED` 0.4 a tick, whichever is faster (a dive speeds up as it comes in), and must last the
+    release and 2 ticks for the pull: no dive is taken up nearer than 14.6. A dive already drawn on keeps BW4's margin.
+    The arrow budget stays as decision 30 left it.
+44. **On live as before.** The default stays off; live keeps `mobBow` on.
+
+### Measured
+
+`test/e2e/home-bowkit-worn.test.ts` on bds-home: three chests, N 3 east of home (the nearest to a bot at home) with the
+case's worn Power II bow (15 of 384 uses), P 6 west with plain bows of 380, 300, 250, 200 and 184 uses, R 6 north with
+128 arrows; each case after a fresh `!chests scan`. The base is 665d230f with the same test file (`BK2_BASE=1`, no
+assertions, 40 s a wait; swap and reach also run on their own, with no case before them).
+
+| case | base | after (2 runs) |
+|---|---|---|
+| `mobBow` on, nothing carried, at home | the Power II bow with 15 uses from N, in 4.2 and 3.9 s | the plain bow with 380 uses from P and 64 arrows, in 7.3 and 7.3 s (`bow kit: took a bow (380/384 uses); took 64 arrows, 64 carried`) |
+| `!get bow 1`, `mobBow` off | `get bow: took 1 bow (Power II, 15/384 uses)` in 1.4 and 1.4 s | `get bow: took 1 bow (380/384 uses)` in 3.8 and 3.8 s |
+| the worn Power II carried, N empty | kept after 40 s: `bow kit: no bow taken (the chests at home gave none (the 5 there do not fit))` | swapped for the plain 380 in 3.1 and 2.3 s, the worn one into a chest |
+| nothing carried, 20 blocks from home | nothing after 40 s, the bot still 20.0 off | the kit in 8.9 and 9.1 s, its take ending by P 5.2 from home |
+| the only bow spent (1 use), 72 arrows, `!unload` | `threw away 2 rotten_flesh, 72 arrow (junk)` (3 of 3) | `unloaded: 72 arrow -> chest ..., 1 bow -> chest ...`, 0 arrows thrown |
+
+The probe's new `mendhand` case on bds-pve: netherite armour and sword, a bow and 64 arrows, a diamond pickaxe with
+Mending and 800 damage in the hotbar, guard on, `mobBow` and `mendOnTheWay` on; a zombie slowed on a 3 x 3 pillar 7 high
+whose near face is 11 off (the bow's: out of the sword's reach, no threat to a hold), and 3 orbs summoned 2 off the bot
+every second for 30 s or until it is dead; 2 runs a side.
+
+| mendhand | base | after |
+|---|---|---|
+| the bow's episodes and their ends | 3 a run, every one `not shot: no bow to hold (the hand was taken 3 times)` 0.45 to 0.6 s after its start, between them the watcher's holds of 70 ticks | 1 a run, a shot that hit and knocked the zombie off |
+| the pickaxe in the hand while an episode ran | 13 and 11 of 33 ticks, 11 and 10 times | 0 of 87 and 0 of 87 |
+| shots; the zombie | 0 shots; alive after 30 s | 1 shot, 1 hit; dead in 7.4 and 9.0 s (the sword's, once on the ground) |
+
+The probe's `phantom` case on bds-pve (BW4's: netherite kit, a bow and 64 arrows, guard on radius 16, 3 phantoms
+summoned over the bot, 60 s a run), 12 runs a side: 5 with them 6 over and 16 off, 5 with 8 over and 12 off, 2 with 10
+over and 7 off (where neither side started an episode).
+
+| phantom | base | after |
+|---|---|---|
+| episodes; with no arrow loosed | 25; 17, 14 of them `left to the sword (it dives into reach before the release)` 0.2 to 1.4 s in | 9; 2, both a dive into reach |
+| take-ups of a dive | 11.8 to 24.2 off, 12 of them nearer than 14.6 | 14.9 to 23.7 off |
+| shots, hits, arrows used | 8, 8, 7 | 7, 7, 6 |
+| 8 over and 12 off | 13 episodes, 0 shots | 0 episodes |
+| phantoms dead; hits taken | 0; 2 (3.0 health) | 0; 1 (1.5 health) |
+
+Of the two after: one taken up 23.7 off, the bot saw the dive at 0.46 a tick, and the next ticks it came in at 0.7 to
+0.84 a tick (a phantom's place reaches the bot every other tick or less, so a far dive's speed is read in jumps); the
+other was drawn on and ended 11.3 off at 0.37 a tick, a jump of 0.6 in one tick in its last look.
+
+The unit cases are in `test/unit/bk2.test.ts` (13, every one fails on the base source) and
+`test/unit/skills/home-bring.test.ts` (the withdrawal passing a chest its choice refused). Still missing: no Realm run;
+a far dive whose speed the bot reads in jumps can still be taken up and end with no arrow; the kit takes no bow from a
+carried box.

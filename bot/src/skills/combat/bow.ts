@@ -9,6 +9,8 @@ import { ARCHER_TYPES, bareType, entityFeet, entitySize, isCreeper, isFlying, is
 import type { GridLike } from './targeting.ts';
 import { releaseItemTransaction, useItemTransaction } from '../survival/eat.ts';
 import { wireItemOf } from '../place/place.ts';
+import { durabilityLeft, maxDurability } from '../survival/tools.ts';
+import { ARROW_KEEP } from '../inventory/junk.ts';
 
 /** The arrow's flight (measured on BDS: docs/dev/pve.md "The bow"). */
 export interface ArrowModel {
@@ -495,12 +497,33 @@ export function hasInfinity(it: Pick<ItemStack, 'enchants'>): boolean {
   return level(it, ENCH_INFINITY) > 0;
 }
 
-/** A bow's worth for the shooter: an intact one, Infinity, then Power, then the most uses left. 0: no bow. */
+/** Track BK1: a bow with fewer uses left than this share of a new one's is worn (the kit takes a better one at home). */
+export const BOW_WORN_SHARE = 0.1;
+/** The uses a new bow has (survival/tools.ts). */
+export const bowMax = (): number => maxDurability('bow') ?? 384;
+
+/** Fewer than BOW_WORN_SHARE of a new bow's uses left. */
+export function bowWorn(it: Pick<ItemStack, 'name' | 'damage'>): boolean {
+  return (durabilityLeft({ name: 'bow', damage: it.damage }) ?? bowMax()) < bowMax() * BOW_WORN_SHARE;
+}
+
+/**
+ * Track BK2: every bow that is not worn (bowWorn) ranks above every worn one, whatever their enchantments. RC20: the kit
+ * took a Power II bow with 15 of 384 uses over about 49 plain ones with 200 to 380 (Power's 50 a level outranked the uses'
+ * at most 38.5), shot it to its end in about 14 shots, and the field junk rule kept it as the bow's gear and threw away a
+ * plain one with 356.
+ */
+const BOW_FRESH = 1000;
+
+/**
+ * A bow's worth for the shooter: an intact one, one that is not worn (Track BK2), Infinity, then Power, then the most uses
+ * left. 0: no bow, or one whose next use breaks it.
+ */
 export function bowScore(it: Pick<ItemStack, 'name' | 'count' | 'damage' | 'enchants'> | null | undefined): number {
   if (!it || it.count <= 0 || bare(it.name) !== 'bow') return 0;
   const left = 385 - (it.damage ?? 0);
   if (left <= 1) return 0; // its last use breaks it
-  return 1000 + (hasInfinity(it) ? 500 : 0) + level(it, ENCH_POWER) * 50 + Math.min(385, left) / 10;
+  return 1000 + (bowWorn(it) ? 0 : BOW_FRESH) + (hasInfinity(it) ? 500 : 0) + level(it, ENCH_POWER) * 50 + Math.min(385, left) / 10;
 }
 
 /**
@@ -541,15 +564,25 @@ export function arrowsCarried(slots: readonly (ItemStack | null | undefined)[]):
 }
 
 /**
- * `mobBow`: the slots that are the bot's own ranged gear: the best bow and every arrow stack. The unload keeps them and
- * the junk rule counts them as gear (never thrown); other bows are judged as before (the spare ones are junk).
+ * `mobBow`: the slots that are the bot's own ranged gear: the best bow (the bow choice's ranking: one that is not worn
+ * first) and its arrow stacks, the biggest first while fewer than `arrowKeep` are kept (Track BK2: the rest go to the
+ * chests at home like loot, never junk while `mobBow` is on; before, every stack was kept). The unload
+ * keeps them and the junk rule counts them as gear (never thrown); other bows are judged as before (the spare ones are
+ * junk). None with no bow that shoots: a spent bow is no gear.
  */
-export function bowGearSlots(slots: readonly (ItemStack | null | undefined)[]): Set<number> {
+export function bowGearSlots(slots: readonly (ItemStack | null | undefined)[], arrowKeep: number = ARROW_KEEP): Set<number> {
   const out = new Set<number>();
   const b = bestBowSlot(slots);
   if (b === undefined) return out;
   out.add(b);
-  for (let i = 0; i < Math.min(36, slots.length); i++) if (slots[i] && slots[i]!.count > 0 && bare(slots[i]!.name) === 'arrow') out.add(i);
+  const arrows: { i: number; n: number }[] = [];
+  for (let i = 0; i < Math.min(36, slots.length); i++) if (slots[i] && slots[i]!.count > 0 && bare(slots[i]!.name) === 'arrow') arrows.push({ i, n: slots[i]!.count });
+  let kept = 0;
+  for (const a of arrows.sort((x, y) => y.n - x.n || Number(y.i < 9) - Number(x.i < 9) || x.i - y.i)) {
+    if (kept >= arrowKeep) break;
+    out.add(a.i);
+    kept += a.n;
+  }
   return out;
 }
 
@@ -687,6 +720,18 @@ const RELEASE_TICKS = FULL_DRAW + RELEASE_LAG;
  */
 const DIVE_START_SLACK = 1.5;
 /**
+ * Track BK2: and with the dive's speed taken as at least this (a tick) when it comes slower, with DIVE_PULL_TICKS for the
+ * hand: a dive speeds up as it comes. RC20 (natural phantoms): 8 of 11 episodes ended `it dives into reach before the
+ * release` 0.25 to 0.8 s after the start, 7 with no shot, taken up 10.7 to 13.8 off; the one taken up 15.3 off loosed
+ * its arrow. On BDS the dives came at 0.15 to 0.2 a tick when taken up and at 0.38 to 0.51 near the bot. Over BW4's BDS
+ * tracks (every phantom's moves as the bot saw them, each take-up run as the shooter would): the slack alone took up 99
+ * dives, 45 released, 23 into reach, 31 flew off; with this floor 48, 31, 1 and 16. A slow dive is taken up from 14.6
+ * off at the nearest.
+ */
+export const DIVE_SPEED = 0.4;
+/** Track BK2: the ticks from a dive's take-up to the draw's start (the bow into the hand, the pull). */
+const DIVE_PULL_TICKS = 2;
+/**
  * Track BW4: a phantom hurt this recently (ms) is not taken up as near and hurt: a struck phantom turns and climbs away. On
  * BDS, taken up 5.4 to 6.9 off just after the sword's strike, every such episode ended `it flew off` in 0.25 to 0.3 s
  * with no release.
@@ -717,16 +762,22 @@ export function phantomDiving(v: Pick<BowView, 'me' | 'motion'>, e: EntityInfo):
 /**
  * Track BW4: why a phantom is one to shoot now, or undefined: more than ARROW_RESERVE arrows carried, and it dives at the
  * bot with the release before it is PHANTOM_STRIKE from the body (`dive`; to take it up, DIVE_START_SLACK times the ticks
- * to the release), or, not diving, it is within PHANTOM_NEAR and farther than PHANTOM_STRIKE with at most PHANTOM_KILL_HP
- * health, not leaving the bot at DIVE_CLOSE or more a tick, not hurt within PHANTOM_CLIMB_MS when taken up, and still
- * within PHANTOM_NEAR at the release (`kill`). `drawn`: the ticks of the draw done, under fire; undefined to take it up.
- * In words for the shooter's end when it no longer is (phantomLeft).
+ * to the release, and the pull and the release before it at DIVE_SPEED: Track BK2), or, not diving, it is within
+ * PHANTOM_NEAR and farther than PHANTOM_STRIKE with at most PHANTOM_KILL_HP health, not leaving the bot at DIVE_CLOSE or
+ * more a tick, not hurt within PHANTOM_CLIMB_MS when taken up, and still within PHANTOM_NEAR at the release (`kill`).
+ * `drawn`: the ticks of the draw done, under fire; undefined to take it up. In words for the shooter's end when it no
+ * longer is (phantomLeft).
  */
 export function phantomShot(v: Pick<BowView, 'me' | 'motion' | 'health' | 'arrows' | 'hurtWithin'>, e: EntityInfo, drawn?: number): 'dive' | 'kill' | undefined {
   if ((v.arrows ?? Infinity) <= ARROW_RESERVE) return undefined;
   const need = drawn === undefined ? RELEASE_TICKS * DIVE_START_SLACK : Math.max(RELEASE_LAG, RELEASE_TICKS - drawn);
   const dive = phantomDive(v, e);
-  if (dive) return (dive.d - PHANTOM_STRIKE) / dive.closing >= need ? 'dive' : undefined;
+  if (dive) {
+    const room = dive.d - PHANTOM_STRIKE;
+    if (room / dive.closing < need) return undefined;
+    // to take it up, also before it would come into reach at DIVE_SPEED (Track BK2)
+    return drawn !== undefined || room / Math.max(dive.closing, DIVE_SPEED) >= RELEASE_TICKS + DIVE_PULL_TICKS ? 'dive' : undefined;
+  }
   const hp = v.health?.(e);
   if (hp === undefined || hp > PHANTOM_KILL_HP || (drawn === undefined && v.hurtWithin?.(e, PHANTOM_CLIMB_MS) === true)) return undefined;
   const m = v.motion?.(e) ?? { x: 0, y: 0, z: 0 };

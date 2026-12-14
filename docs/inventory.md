@@ -55,7 +55,7 @@ Junk is what the bot throws away instead of carrying or storing it:
 |---|---|---|
 | drops | rotten flesh, poisonous potatoes, string, spider eyes | bones and gunpowder; anything a running job wants |
 | mob gear | bows, crossbows, and wooden, stone, copper, golden and iron swords and leather, chainmail, copper, golden and iron armour, worn or not | a piece with any enchantment; a piece better than everything the bot owns for that use (worn, carried, in its boxes, in the home chests); one bow when none is carried, boxed or stored; a player's things fetched by `!recover` |
-| arrows | all of them with no bow; beyond 64 with one | up to 64, counting the home chests |
+| arrows | all of them with no bow; beyond 64 with one; none with `mobBow` on | up to 64, counting the home chests |
 | phantom membranes | beyond 8, and only when the bot owns no elytra | all of them while it owns an elytra (worn, carried, boxed or at home): the unload stores them; else 8, counting the home chests (two elytra repairs) |
 
 Diamond and netherite gear, tools, the shield, the trident and the elytra are never junk.
@@ -65,9 +65,11 @@ Diamond and netherite gear, tools, the shield, the trident and the elytra are ne
   is junk there when the home chests or its boxes already hold one, and the arrows with it.
 - A plain bow or crossbow the bot carries is not its gear: `!inv` does not list it among the tools, and `!mend status`
   does not name it among the pieces without Mending. With `mobBow` on ([pve.md](pve.md) "The bow") the best bow carried
-  and the arrows carried are never junk, however many the home chests hold, and the unload keeps them; arrows on the
-  ground are picked up until 64 are carried, and at home a bow and arrows it lacks come out of the chests (a worn plain
-  bow gets plain bows from the chests joined into it, as the spares are); other bows are judged as before.
+  (one that is not worn before a worn one) is never junk, and no arrow is, carried or in a chest, whatever bow is
+  carried and however many the home chests hold; the unload keeps the bow and about 64 arrows and stores the other
+  arrows; arrows on the ground are picked up until 64 are carried, and near home a bow and arrows it lacks come out of
+  the chests (a worn plain bow gets plain bows from the chests joined into it, as the spares are); other bows are judged
+  as before.
 - Away from home it drops junk when its inventory is nearly full.
 - At home `!unload` throws junk away instead of storing it: `...; threw away 40 rotten_flesh, 1 iron_sword (junk)`.
 - `!unload junk` takes the junk out of the chests at home ([home.md](home.md) "Junk out of the chests").

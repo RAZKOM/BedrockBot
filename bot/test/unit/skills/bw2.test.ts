@@ -95,9 +95,9 @@ describe('fault 1: the arrows carried under mobBow are the bow\'s, whatever home
   it('the junk rule throws none of the kept arrows with 1064 at home (RC17: `picked up junk with the drops (57 arrow)`)', () => {
     expect(junkOf(items, { stored: { arrow: 1064 } }).some((p) => p.name === 'arrow')).toBe(true); // mobBow off: as before
     expect(junkOf(items, { stored: { arrow: 1064 }, keep: new Set([0, 5]), bowGear: true }).filter((p) => p.name === 'arrow')).toEqual([]);
-    // the cap is ARROW_KEEP whatever home holds: of 100 carried in slots not kept, 36 are surplus
+    // Track BK2: none of 100 carried is junk either (the unload stores what the bow's gear does not keep; before: 36 surplus)
     const many = [{ slot: 0, name: 'bow', count: 1 }, { slot: 5, name: 'arrow', count: 64 }, { slot: 6, name: 'arrow', count: 36 }];
-    expect(junkOf(many, { stored: { arrow: 1064 }, bowGear: true }).filter((p) => p.name === 'arrow').reduce((a, p) => a + p.count, 0)).toBe(36);
+    expect(junkOf(many, { stored: { arrow: 1064 }, bowGear: true }).filter((p) => p.name === 'arrow').reduce((a, p) => a + p.count, 0)).toBe(0);
   });
   it('a pickup tops the bow\'s arrows up to 64 (before: 1064 at home made any arrow on the ground junk)', () => {
     expect(junkPickup({ name: 'arrow', count: 10 }, items, { stored: { arrow: 1064 } })).toBe(true); // off: left

@@ -110,6 +110,8 @@ export interface RoomOptions {
   maxStack?: (name: string) => number;
   /** `keepMobGear`: mob gear is never junk. */
   keepMobGear?: boolean;
+  /** Track BK2: `mobBow` is on: no arrow is junk (junk.ts bowGear). */
+  bowGear?: boolean;
   /**
    * never junk: what a running job wants (a build's bill, a `!get`'s item). Track B29: nor dropped as stone; a build
    * stopped with cells left to do wants its items and scaffold kinds too (tasks/process/build.ts buildStockOf).
@@ -199,7 +201,7 @@ export function planRoom(slots: readonly RoomSlot[], opts: RoomOptions = {}): Ro
   // caps), before the inventory is full
   if (need() && !opts.home && !skip.has('junk')) {
     const live = slots.filter((s) => inv.has(s.slot) && !isShulkerBox(s.name) && !s.flightKit).map((s) => ({ ...s, name: bare(s.name), count: inv.get(s.slot)!.count }));
-    const picks = junkOf(live, { junk: [...junk], ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.wanted?.size ? { protect: opts.wanted } : {}) });
+    const picks = junkOf(live, { junk: [...junk], ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.bowGear ? { bowGear: true } : {}), ...(opts.wanted?.size ? { protect: opts.wanted } : {}) });
     const orders = dropOrders(picks).map((o) => {
       const of = picks.filter((p) => p.name === o.name && (o.slots ? p.why === 'mob_gear' : p.why !== 'mob_gear'));
       // the slots the drop empties (a part of a stack frees none)

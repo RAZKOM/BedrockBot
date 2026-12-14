@@ -180,7 +180,8 @@ weapon:
   it can reach is the sword's: the rush is quicker and takes fewer arrows);
 - a witch 4 blocks off or more (in a crowd her potions cost the most);
 - a flying mob (a ghast, a blaze); a phantom only while it dives at the bot from far enough off for the arrow to go
-  before it is within 5 blocks (nearer, the sword meets it), or when it is within 12 blocks, already hurt (one or two
+  before it is within 5 blocks, counting on the dive to speed up as it comes in (so not from nearer than about 15
+  blocks; the sword meets those), or when it is within 12 blocks, already hurt (one or two
   arrows kill it) and not climbing away after a strike, and never with 16 arrows or fewer left (those are kept for the
   mobs on the ground; a bow with Infinity shoots on). A phantom shot that misses once, or that flies off, is left alone
   for a while;
@@ -218,18 +219,23 @@ the line`).
   still one it shoots (a creeper 15 blocks off or nearer): the bot walks there, at most twice for one mob; with no such
   place it says so in the log once for that mob and waits. It never walks for a line on a flying mob.
 - If something takes the hand as the bow is pulled or drawn (a bite, a strike), it pulls the bow again, up to 3 times;
-  it does not start eating while it shoots unless its health is under 6.
+  it does not start eating while it shoots unless its health is under 6, and a Mending piece is not held for orbs while
+  it shoots.
 
-It uses the best bow it carries (Infinity first, then Power) and pulls it into the hotbar itself; an Infinity bow uses
-no arrows. With the setting on, the best bow and the arrows it carries are its own, however many the home chests hold:
-never thrown away, kept by the unload (and named in its `kept` list), and arrows on the ground are picked up until it
-carries 64. At home it takes what this kit lacks out of the home chests by itself: the best bow there when it
-carries none, and arrows up to 64 when it carries fewer than 32. `!get bow` and
-`!get arrow` take from a carried shulker box or the home chests first ([get.md](get.md)). A bow with fewer than a
-tenth of its uses left is mended when it is plain: plain bows from the home chests are joined into it in the crafting
-grid, as the spares are ([inventory.md](inventory.md)). An enchanted one is never joined (that would strip its
-enchantments): it is swapped for a better bow from home and put in a chest, or kept when home has none better. It does
-not craft a bow or arrows.
+It uses the best bow it carries and pulls it into the hotbar itself: a bow with fewer than a tenth of its uses left
+(worn) comes after every bow that is not, then Infinity first, then Power, then the uses left; an Infinity bow uses no
+arrows, and a bow with one use left does not shoot. With the setting on, arrows are never thrown away, whatever bow it
+carries (even none that shoots) and however many the home chests hold: the unload keeps whole stacks of them, 64 or a
+little more, beside the best bow (named in its `kept` list) and stores the rest like loot (all of them when no bow
+carried shoots), and arrows on the ground are picked up until it carries 64. Of the
+bows it carries, the junk rule keeps the best one that is not worn. Where the home chests are in reach (home's chest
+radius and 8 more), it takes what this kit lacks out of them by itself: a bow that is not worn when it carries no bow
+that shoots (a worn one only when home has no other), and arrows up to 64 when it carries fewer than 32. `!get bow`
+takes a bow that is not worn from the home chests first, then from a carried shulker box or the chests; `!get arrow`
+from a carried box or the home chests first ([get.md](get.md)). A worn bow is mended when it is plain: plain bows from
+the home chests are joined into it in the crafting grid, as the spares are ([inventory.md](inventory.md)). An enchanted
+one is never joined (that would strip its enchantments): it is swapped for a bow from home that is not worn, even a
+plain one, and put in a chest, or kept when home has none. It does not craft a bow or arrows.
 
 ## Fighting while at work
 

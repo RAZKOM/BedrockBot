@@ -19,8 +19,10 @@
 //              more). `keepMobGear` (setting, default off) turns this part off
 //   surplus    arrows beyond ARROW_KEEP when a bow or crossbow is kept (none kept: every arrow), phantom membranes beyond
 //              MEMBRANE_KEEP (the elytra renewal's material, `!repair`), what the home chests hold counted first; none
-//              while an elytra is owned (worn, carried, boxed or at home: ownsElytra, Track RF4). With `mobBow` the
-//              carried arrows are the bow's: kept up to ARROW_KEEP whatever home holds, a kept slot never (Track BW2)
+//              while an elytra is owned (worn, carried, boxed or at home: ownsElytra, Track RF4). With `mobBow` on no
+//              arrow is ever junk (Track BK2, `bowGear`): they are the bow's, carried up to ARROW_KEEP (the unload keeps
+//              those: combat/bow.ts bowGearSlots) and the rest stored like loot, whatever bow is carried (RC20: with the
+//              only bow spent the unload threw 72 away); a pickup tops the carried ones up to ARROW_KEEP
 //
 // Pure: slots in, picks out. Nothing here drops anything.
 import { armourScore, armourSlotOf } from '../survival/armour.ts';
@@ -114,9 +116,9 @@ export interface JunkOptions {
   /** decision 0166: what the bot's carried shulker boxes hold, by name (gear there is gear the bot has). */
   boxed?: Readonly<Record<string, number>>;
   /**
-   * `mobBow` (decision 0172, Track BW2): the bot shoots with the bow it carries, so the arrows it carries are its own up to
-   * `arrowKeep`, whatever the home chests hold (RC17: 1064 arrows at home took the cap to 0 and a fight's pickup threw the
-   * bow's 57 away); a pickup tops them up to it.
+   * `mobBow` is on (decision 0172): the arrows are the bow's kit, never junk, carried or in a chest (Track BK2: RC20's
+   * unload threw 72 away while the only bow carried was spent; Track BW2: RC17's pickup threw the bow's 57 away with 1064
+   * at home); a pickup tops the carried ones up to `arrowKeep`.
    */
   bowGear?: boolean;
 }
@@ -300,7 +302,7 @@ export function ownsElytra(items: readonly JunkItem[], opts: Pick<JunkOptions, '
 /** The cap of a capped item (CAPPED), with what the home chests hold taken off. */
 function capOf(name: string, keepsBow: boolean, opts: JunkOptions, items: readonly JunkItem[] = []): number {
   if (name === 'phantom_membrane' && ownsElytra(items, opts)) return Infinity;
-  if (name === 'arrow' && opts.bowGear) return opts.arrowKeep ?? ARROW_KEEP; // the carried ones are the bow's (Track BW2)
+  if (name === 'arrow' && opts.bowGear) return Infinity; // the bow's kit: never junk (Track BK2)
   const stored = opts.stored?.[name] ?? 0;
   const cap = name === 'arrow' ? (keepsBow ? (opts.arrowKeep ?? ARROW_KEEP) : 0) : (opts.membraneKeep ?? MEMBRANE_KEEP);
   return Math.max(0, cap - stored);
@@ -312,6 +314,7 @@ function capOf(name: string, keepsBow: boolean, opts: JunkOptions, items: readon
  */
 export function junkOf(items: readonly JunkItem[], opts: JunkOptions = {}): JunkPick[] {
   const names = new Set((opts.junk ?? DEFAULT_JUNK).map(bare));
+  if (opts.bowGear) names.delete('arrow'); // the bow's kit, also when the junk list names it (Track BK2)
   const protect = new Set([...(opts.protect ?? [])].map(bare));
   const gear = mobGearJunk(items, opts);
   const out: JunkPick[] = [];
@@ -346,6 +349,7 @@ export function junkPickup(item: Omit<JunkItem, 'slot'>, items: readonly JunkIte
   const n = bare(item.name);
   const protect = new Set([...(opts.protect ?? [])].map(bare));
   const names = new Set((opts.junk ?? DEFAULT_JUNK).map(bare));
+  if (opts.bowGear) names.delete('arrow');
   if (protect.has(n)) return false;
   // Track RF11: a plain bow the kept plain bow, worn, takes in a join (bowJoins) is picked up, not left
   if (n === 'bow' && item.count === 1 && !neverSpare(item) && !opts.keepMobGear) {
@@ -353,8 +357,10 @@ export function junkPickup(item: Omit<JunkItem, 'slot'>, items: readonly JunkIte
     if (items.some((i) => bare(i.name) === 'bow' && i.count === 1 && !neverSpare(i) && i.slot >= 0 && i.slot < 36 && !gear.has(i.slot) && (i.damage ?? 0) > 0)) return false;
   }
   if (CAPPED.includes(n) && !names.has(n)) {
-    // capped: skipped once what is carried reaches the cap (a pile that fits under it, even in part, is picked up)
+    // capped: skipped once what is carried reaches the cap (a pile that fits under it, even in part, is picked up); the
+    // bow's arrows up to ARROW_KEEP (no junk: the rest stay where they lie)
     const have = items.filter((i) => bare(i.name) === n).reduce((a, i) => a + i.count, 0);
+    if (n === 'arrow' && opts.bowGear) return have >= (opts.arrowKeep ?? ARROW_KEEP);
     return have >= capOf(n, bowKept(items, opts, mobGearJunk(items, opts)), opts, items);
   }
   return junkOf([...items, { ...item, slot: -1 }], opts).some((p) => p.slot === -1 && p.count >= item.count);
@@ -364,9 +370,10 @@ export function junkPickup(item: Omit<JunkItem, 'slot'>, items: readonly JunkIte
  * A name that may be junk in a chest (the chest memory knows names and counts only): on the junk list, mob gear (unless
  * `keepMobGear`), or a capped item. A chest holding one is opened by `!unload junk`, where `junkOf` judges each stack.
  */
-export function junkCandidate(name: string, opts: Pick<JunkOptions, 'junk' | 'keepMobGear' | 'protect'> = {}): boolean {
+export function junkCandidate(name: string, opts: Pick<JunkOptions, 'junk' | 'keepMobGear' | 'protect' | 'bowGear'> = {}): boolean {
   const n = bare(name);
   if (new Set([...(opts.protect ?? [])].map(bare)).has(n)) return false;
+  if (n === 'arrow' && opts.bowGear) return false; // the bow's kit (Track BK2)
   if ((opts.junk ?? DEFAULT_JUNK).map(bare).includes(n) && !neverDrop(n)) return true;
   if (!opts.keepMobGear && isMobGear(n)) return true;
   return CAPPED.includes(n);

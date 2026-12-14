@@ -134,11 +134,14 @@ The full story is in docs/early-game.md.
 
 `!get bow [n]` and `!get arrow [n]` take from a shulker box the bot carries and then from the chests at home before
 they try a recipe: the bow's kit ([pve.md](pve.md) "The bow") is stored more often than made, and a bow needs string the
-bot does not get by itself.
+bot does not get by itself. A bow comes first from the chests at home, one that is not worn (a tenth of its uses left or
+more) from any of them; only then from a carried box (a box gives the bow it holds, worn or not) or the best of the
+chests.
 
 | You type | The bot says |
 |---|---|
-| `!get bow 1` with 6 bows at home | `getting 1 bow: from the chests at home (6 there)`, then `get bow: took 1 bow (Infinity, Power II, 384/384 uses)`: the best bow there, Infinity first, then Power, then the uses left |
+| `!get bow 1` with 6 bows at home | `getting 1 bow: from the chests at home (6 there)`, then `get bow: took 1 bow (Infinity, Power II, 384/384 uses)`: the best bow there, one that is not worn first, then Infinity, then Power, then the uses left (a Power II bow with 15 uses left comes after a plain one with 380) |
+| `!get bow 1` with bows at home and in a carried box | `getting 1 bow: from the chests at home (51 there), then a carried box` |
 | `!get arrow 20` | `getting 20 arrow: from the chests at home (128 there)`, then `get arrow: took 20 arrow` |
 | `!get arrows` (no count) | up to 64 carried in all |
 | `!get bow` with a bow carried | the recipe's reply as before (`already carried`) |

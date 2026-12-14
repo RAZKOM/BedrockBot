@@ -46,7 +46,7 @@ import { getControllerOf } from './commands-get.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { BoxOps } from '../skills/supply/boxes.ts';
 import { setSupply, Supply, supplyOf } from '../skills/supply/supply.ts';
-import { arrowPick, bestCarriedBow, BowKit, bowPick, bowWords, type BowKitDeps, type BowStock } from '../skills/supply/bow.ts'; // Track BK1: the bow's kit from home
+import { arrowPick, bestCarriedBow, BowKit, bowWords, stockBows, type BowKitDeps, type BowStock } from '../skills/supply/bow.ts'; // Track BK1: the bow's kit from home
 import { WorkProcess } from '../tasks/process/recover.ts'; // Track BK1: `!get bow` from the stock
 import { classify } from '../skills/combat/hostiles.ts'; // the room chore
 import { bowGearSlots } from '../skills/combat/bow.ts'; // decision 0172: `mobBow` keeps its bow and arrows
@@ -139,9 +139,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   };
   // decision 0137: the junk rule's settings (the kit's junk list, keepMobGear) and what a running job wants (a
   // build's bill, a `!get`'s item: never junk)
-  const junkSettings = (): { junk: readonly string[]; keepMobGear: boolean; protect: string[] } => {
+  const junkSettings = (): { junk: readonly string[]; keepMobGear: boolean; protect: string[]; bowGear: boolean } => {
     // (Track B29: and what a build that can still go on keeps, stopped too: buildStockOf; the room chore's stone step too)
-    return { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: [...new Set([...buildKeepsOf(d.task), ...buildStockOf(d.task), ...getProduce()])] };
+    // (Track BK2: with `mobBow` on no arrow is junk, a bow carried or not: junk.ts bowGear)
+    return { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: [...new Set([...buildKeepsOf(d.task), ...buildStockOf(d.task), ...getProduce()])], bowGear: d.settings.get('mobBow') };
   };
   /**
    * Track RF11 (docs/dev/inventory.md "Bows of one kind combine"): the spare plain bows in `slots` (the junk rule's bow
@@ -348,6 +349,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       tidyDue: () => logistics.tidyDue(),
       spareChest: () => logistics.spareChest(),
       bowKitDue: () => d.settings.get('mobBow') && bowKit.need(world.inventory.slots, bowHome()) !== undefined, // Track BK1
+      chestsInReach: () => logistics.inReach().inReach, // Track BK2: the bow's kit where the chests are in reach, not only within 8 of home
       held: () => heldBySave(d.task, "the home chore's unload, spares and tidy jobs"),
       say: (line) => d.chat.say(line),
       getEnded: () => {
@@ -440,7 +442,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
             async (cancelled) => {
               const before = world.inventory.slots.slice(0, 36).map((x) => (x && x.count > 0 ? { name: x.name, count: x.count, damage: x.damage } : undefined));
               const loose = supply.loose(item);
-              const r = await supply.ensure(item, loose + n, { cancelled, home: true, pick: item === 'bow' ? bowPick(0) : arrowPick });
+              // Track BK2: a bow that is not worn from the chests at home first (a carried box gives any bow, worn too)
+              const r = item === 'bow' ? await stockBows((o) => supply.ensure(item, loose + n, { cancelled, home: true, ...o }), supply.available(item).home, cancelled) : await supply.ensure(item, loose + n, { cancelled, home: true, pick: arrowPick });
               const got = Math.max(0, supply.loose(item) - loose);
               // the bow taken: one in a slot that held no bow (or another) before; else the best carried
               const slots = world.inventory.slots;
@@ -509,6 +512,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         ...(rockets !== undefined ? { fireworksKeep: rockets } : {}),
         worn: (kit()?.armour.worn() ?? []).flatMap((x) => (x ? [x.name] : [])),
         keepMobGear: d.settings.get('keepMobGear'), // the junk rule (skills/inventory/junk.ts)
+        bowGear: d.settings.get('mobBow'), // Track BK2: no arrow is junk while the bow is on
         wanted: new Set(junkSettings().protect),
       };
     },

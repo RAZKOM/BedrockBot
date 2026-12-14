@@ -24,7 +24,11 @@
 //                                             save waits for its restore (`held`; scans still run);
 //                                             Track BK1: with `mobBow` on, the bow's kit out of the home
 //                                             chests (`bow`: a bow when none or only a worn one is carried,
-//                                             the arrows up to 64; skills/supply/bow.ts), after an unload due
+//                                             the arrows up to 64; skills/supply/bow.ts), after an unload due;
+//                                             Track BK2: this job alone also where the home chests are in
+//                                             reach (`chestsInReach`: home/reach.ts homeChestReach, the take
+//                                             walks to them), not only within 8 of home (the bot rests by
+//                                             the chests 10 to 13 off and a scan or an unload ends 20 off)
 import type { ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
 import type { BowKitReport } from '../../skills/supply/bow.ts';
 import type { SortReport } from '../../skills/home/unloader.ts';
@@ -220,6 +224,11 @@ export interface HomeChoreDeps {
   say?(line: string): void;
   /** Track BK1: `mobBow` is on and the bow's kit lacks what the home chests hold (skills/supply/bow.ts BowKit.need). */
   bowKitDue?(): boolean;
+  /**
+   * Track BK2: the chests at home are in reach (HomeLogistics.inReach: home/reach.ts homeChestReach, or within 8 of home):
+   * the bow's kit job runs there too (the take walks to the chests). Without it the job runs within 8 of home only.
+   */
+  chestsInReach?(): boolean;
   /** A `!get` job ended (since the last call): true once per job. */
   getEnded?(): boolean;
   /**
@@ -285,7 +294,7 @@ export class HomeChore extends BaseProcess {
     // the mend chore took it from the chest reading twice and the reading was not taken up again), while the bot is
     // still at home with no command
     if (this.cut) {
-      if (this.job === this.cut && this.d.atHome() && this.d.idle()) return true;
+      if (this.job === this.cut && (this.d.atHome() || (this.cut.kind === 'bow' && this.d.chestsInReach?.() === true)) && this.d.idle()) return true;
       this.cut = undefined;
     }
     const t = this.now();
@@ -301,7 +310,8 @@ export class HomeChore extends BaseProcess {
     const d = this.d;
     if (!d.atHome()) {
       this.getWaiting = false; // a !get job that ended away from home unloads nothing
-      return undefined;
+      // Track BK2: the bow's kit wherever the chests at home are in reach (its take walks to them); the other jobs keep to home
+      return d.chestsInReach?.() === true && d.idle() ? this.bowJob(t) : undefined;
     }
     if (!d.idle()) return undefined;
     if ((this.sessionScan || this.pending.size > 0) && t >= this.scanAfter) {

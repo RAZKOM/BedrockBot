@@ -8,8 +8,12 @@
 //               carried, a better one when the best carried is worn (under BOW_WORN_SHARE of its uses left), the arrows
 //               up to ARROW_KEEP when fewer than ARROW_LOW are carried or a bow is fetched anyway
 //   bowPick     the take's choice at the chest (logistics.ts WithdrawRequest.pick): the bow choice's own ranking
-//               (combat/bow.ts bowScore: Infinity, then Power, then the uses left); for a worn one only a bow that
-//               ranks above it and is not worn itself (a worn Infinity bow is no swap for a worn one)
+//               (combat/bow.ts bowScore: one that is not worn, then Infinity, then Power, then the uses left); for a
+//               worn one only a bow that ranks above it and is not worn itself (a worn Infinity bow is no swap for a
+//               worn one). Track BK2: a bow is taken from home only when it is not worn while one that is not worn is
+//               there: the take asks every chest for one first (`fresh`), then any (the pick is read per chest, and
+//               the memory keeps no wear); a worn enchanted bow is swapped for one that is not worn whatever its
+//               enchantments
 //   BowKit      the pass (Supply.ensure's home route), one terse log line, and what the chests gave none of not asked of
 //               them again until their count changes (the memory keeps no wear: HomeElytraMiss's rule). A worn plain bow
 //               (the one carried, or the one just taken) is mended, not swapped: plain bows from home, the most uses
@@ -19,14 +23,15 @@
 //               is swapped for a better bow from home and parked in a chest, or kept (an anvil may join it later)
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemStack } from '../../world/types.ts';
-import { arrowsCarried, bowScore, ENCH_POWER, hasInfinity } from '../combat/bow.ts';
+import { arrowsCarried, bowMax, bowScore, bowWorn, ENCH_POWER, hasInfinity } from '../combat/bow.ts';
 import { ARROW_KEEP } from '../inventory/junk.ts';
-import { durabilityLeft, enchantLevel, ENCH_MENDING, maxDurability } from '../survival/tools.ts';
+import { durabilityLeft, enchantLevel, ENCH_MENDING } from '../survival/tools.ts';
+
+// (the worn rule is the bow choice's own since Track BK2: combat/bow.ts ranks every bow that is not worn above every worn one)
+export { BOW_WORN_SHARE, bowMax, bowWorn } from '../combat/bow.ts';
 
 export const BOW = 'bow';
 export const ARROW = 'arrow';
-/** A bow with fewer uses left than this share of a new one's is worn: a better one at home is taken. */
-export const BOW_WORN_SHARE = 0.1;
 /** Plain bows taken from home for one worn plain bow's joins at most (each a walk to a chest and a craft). */
 export const JOIN_TAKES = 3;
 /** The arrows alone send the bot to the chests when fewer than this are carried (a fight's few shots do not). */
@@ -36,14 +41,6 @@ type Slots = readonly (ItemStack | null | undefined)[];
 type BowItem = Pick<ItemStack, 'name' | 'count' | 'damage' | 'enchants'>;
 
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
-
-/** The uses a new bow has (survival/tools.ts). */
-export const bowMax = (): number => maxDurability(BOW) ?? 384;
-
-/** Fewer than BOW_WORN_SHARE of a new bow's uses left. */
-export function bowWorn(it: Pick<ItemStack, 'name' | 'damage'>): boolean {
-  return (durabilityLeft({ name: BOW, damage: it.damage }) ?? bowMax()) < bowMax() * BOW_WORN_SHARE;
-}
 
 /** The best bow carried in slots 0..35 by the bow choice's ranking (bowScore); undefined: none that shoots. */
 export function bestCarriedBow(slots: Slots): { slot: number; score: number; worn: boolean; item: BowItem } | undefined {
@@ -108,6 +105,32 @@ export function bowKitNeed(slots: Slots, home: BowStock): BowKitNeed | undefined
 /** The take's choice of bows at the chest: one that shoots and ranks above `beat` (`fresh`: and is not worn), the best first. */
 export function bowPick(beat: number, fresh = false): { accept(st: ItemStack): boolean; rank(st: ItemStack): number } {
   return { accept: (st) => bowScore(st) > beat && (!fresh || !bowWorn(st)), rank: (st) => bowScore(st) };
+}
+
+/**
+ * Track BK2: one more bow from home, one that is not worn first: the take asks every chest with bows for one (`fresh`), and
+ * only when none gave one, for the best bow there is. The pick is read at each chest (the memory keeps no wear), so a take
+ * by the ranking alone gives the best of the first chest opened, worn or not.
+ */
+export async function takeFreshFirst(d: Pick<BowKitDeps, 'ensure' | 'slots'>, cancelled: () => boolean): Promise<{ loose: number; reason?: string | undefined }> {
+  const n = bowsCarried(d.slots()) + 1;
+  const r = await d.ensure(BOW, n, { cancelled, pick: bowPick(0, true) });
+  if (cancelled() || bowsCarried(d.slots()) >= n) return r;
+  return d.ensure(BOW, n, { cancelled, pick: bowPick(0) });
+}
+
+/**
+ * Track BK2: `!get bow`'s take (chat/commands-home.ts, the stock step of chat/commands-get.ts): with bows at home
+ * (`home`), one that is not worn out of the home chests first (`ensure` with no carried box: a box gives any bow, worn
+ * too), then the rest by the stock's route (the carried boxes, then the chests, the best first). `ensure` is
+ * Supply.ensure for the bows wanted loose, with its home route on.
+ */
+export async function stockBows(ensure: (o: { boxes: boolean; pick: ReturnType<typeof bowPick> }) => Promise<{ loose: number; reason?: string | undefined }>, home: number, cancelled: () => boolean): Promise<{ loose: number; reason?: string | undefined }> {
+  if (home > 0) {
+    const r = await ensure({ boxes: false, pick: bowPick(0, true) });
+    if (cancelled()) return r;
+  }
+  return ensure({ boxes: true, pick: bowPick(0) });
 }
 
 /** No enchantment: a bow the grid join takes (it strips every enchantment). */
@@ -182,7 +205,9 @@ export class BowKit {
       const bow: NonNullable<BowKitReport['bow']> = {};
       rep.bow = bow;
       if (need.bow === 'none') {
-        const r = await d.ensure(BOW, bowsCarried(d.slots()) + 1, { cancelled, pick: bowPick(0) });
+        // Track BK2: one that is not worn from any chest first, then the best there is (RC20: the first take was a Power II
+        // bow with 15 uses, ranked first in its chest, over about 49 plain bows with 200 to 380 in the others)
+        const r = await takeFreshFirst(d, cancelled);
         if (cancelled()) return done(true);
         const got = bestCarriedBow(d.slots());
         if (got) bow.took = bowWords(got.item);

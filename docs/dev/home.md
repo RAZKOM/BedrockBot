@@ -51,7 +51,7 @@ for a take), [0137](../decisions/0137-junk-never-stored.md) (junk), [0144](../de
 | Process | Kind, priority | Wants control |
 |---|---|---|
 | `unload`, `chests` (`HomeJobProcess`) | user, 40 | until the job ends |
-| `home-chore` (`HomeChore`) | auto, 30 (chore) | within 8 blocks of home (4 vertical) and no user process: the session scan, appeared containers; with `autoUnload` on and at least one read container: more than 8 stacks of unloadable items or any full shulker box, or fewer than 4 free slots with anything to unload, a spare empty box included (an unload that left items or failed waits 5 minutes); with nothing to unload, the `spares` job: the empty boxes beyond the stash step's one into the chest of spares, whatever the free slots (none known or full: kept, said once; one that moved none waits 10 minutes; [inventory.md](inventory.md)), or a `!get` job that just ended at home (anything unloadable; the line `unloaded: ...` goes to chat after the job's reply); nothing to unload and a tidy step due: the `tidy` job (one that boxed nothing waits 10 minutes); Track BK1: with `mobBow` on and a read container known (`autoUnload` on or off), after an unload that is due, the `bow` job when the bow's kit lacks what the home chests hold (one that took nothing waits 10 minutes; [pve.md](pve.md) "The bow") |
+| `home-chore` (`HomeChore`) | auto, 30 (chore) | within 8 blocks of home (4 vertical) and no user process: the session scan, appeared containers; with `autoUnload` on and at least one read container: more than 8 stacks of unloadable items or any full shulker box, or fewer than 4 free slots with anything to unload, a spare empty box included (an unload that left items or failed waits 5 minutes); with nothing to unload, the `spares` job: the empty boxes beyond the stash step's one into the chest of spares, whatever the free slots (none known or full: kept, said once; one that moved none waits 10 minutes; [inventory.md](inventory.md)), or a `!get` job that just ended at home (anything unloadable; the line `unloaded: ...` goes to chat after the job's reply); nothing to unload and a tidy step due: the `tidy` job (one that boxed nothing waits 10 minutes); Track BK1: with `mobBow` on and a read container known (`autoUnload` on or off), after an unload that is due, the `bow` job when the bow's kit lacks what the home chests hold (one that took nothing waits 10 minutes; [pve.md](pve.md) "The bow"); Track BK2: the `bow` job alone also runs where the home chests are in reach (`chestsInReach`: `homeChestRadius` plus 8 across, 16 up or down; its take walks to the chests), and a cut one goes on there |
 | `room` (`RoomChore`) | auto, 30 (chore) | idle with fewer than 4 free slots and nothing else in control for 3 s: merges split stacks and moves rockets beyond two stacks into the fireworks box; away from the home chests also the junk, loot into a carried box, compaction and stone beyond `dropStone`; at home it waits while an unload is due ([inventory.md](inventory.md)) |
 
 `!unload` and `!chests scan` are user processes (priority 40): `!stop` ends them, flee / guard / night pre-empt them
@@ -250,8 +250,9 @@ crossbow, trident, fishing rod, mace ...) are unloaded like loot, unless they ar
 A bot in full netherite no longer carries leather and gold armour, bows and an iron sword around. Decision 0166: a
 piece with Mending is never unloaded (it mends while carried), nor the slots `HomeDeps.gearKeep` names (`PlanOptions.keepGear`:
 while a build runs, the digging tools it carries; it fetches and crafts several and wears them down; with `mobBow` on,
-the best bow and the arrows, [pve.md](pve.md) "The bow"). A kept slot that is no gear (the arrows) stays too and is said
-with the kept (Track BW3: RC18's `kept` line named the bow and left its 53 arrows out).
+the best bow that shoots and arrow stacks up to 64, [pve.md](pve.md) "The bow"). A kept slot that is no gear (the arrows) stays too and is said
+with the kept (Track BW3: RC18's `kept` line named the bow and left its 53 arrows out). With `mobBow` on the arrows not
+kept are stored like loot, never junk (Track BK2: with the only bow carried spent the unload threw 72 away).
 
 Also kept: the throwaway reserve (`throwawayMin`, 16 blocks of cobblestone, dirt, cobbled deepslate and netherrack in
 all, cobblestone first, held back from the last slots of a kind) and one empty shulker box (the stash step's; none when
@@ -269,8 +270,8 @@ While a build exists, its carried boxes and loose-only items stay too ("What a b
 Decision [0137](../decisions/0137-junk-never-stored.md), the rule in [inventory.md](inventory.md) "The junk rule".
 Before the decision table runs, the plan takes out the junk (`UnloadPlan.junk`, `junk.ts junkOf`): the keeper's junk
 list, mob gear no better than what the bot has (the rows above store bows, crossbows and worse gear: a plain iron
-sword, damaged leather armour and a bow from a mob are not stored), arrows and phantom membranes over their caps (what
-the chests hold counts first: with 8 membranes in a chest every carried one is junk). Junk is never moved, never kept,
+sword, damaged leather armour and a bow from a mob are not stored), arrows (never while `mobBow` is on) and phantom
+membranes over their caps (what the chests hold counts first: with 8 membranes in a chest every carried one is junk). Junk is never moved, never kept,
 never overflow, never packed into a box or a fill step, also not into a chest labelled `junk`. The unload throws it
 away last, after its chest trips and the tidy steps (`HomeDeps.dropJunk`: one `throwAway`, the bot walks clear of the
 drop and never picks it up again), and says so: `...; threw away 40 rotten_flesh, 1 iron_sword (junk)`. With no dropper
@@ -283,7 +284,8 @@ backs off like one that moved nothing.
 `!unload junk` throws the carried junk away first, then visits, nearest first, each read home chest whose remembered
 contents name a possible junk item (`junkCandidate`; a chest of stone is not opened). There it judges the chest's
 stacks (`chestJunk`: by the same rule, against what the bot carries and wears and what the other chests hold, so of the
-bows in the chests one stays when the bot carries none, and 8 membranes and 64 arrows (with a bow) stay in all), takes
+bows in the chests one stays when the bot carries none, and 8 membranes and 64 arrows (with a bow; every arrow while
+`mobBow` is on, and a chest of arrows is then not opened for them) stay in all), takes
 the junk stacks out while 2 slots stay free, re-reads the chest into the memory, closes it and throws the junk away; a
 chest it could not empty in one go is opened again. Shulker boxes in the chests are not opened. When name junk is left
 in the memory the reply adds `the chests still hold ...`. It is a user process like `!unload` (`!stop` ends it).
@@ -618,7 +620,11 @@ does (`skills/home/stock.ts`, shared) and sends `!bring <item> <n> [home]` and `
 Plan, walk to the plan's first chest (the scan's goal, `face: false`, the same reach rules as a scan), open it, take
 the item's stacks with `chest.take` (or whole boxes), refresh that chest's record from the window, close, plan again. A
 chest that held less than remembered gives what it has and the refreshed memory sends the next round to the next
-chest; a chest that gives nothing is not tried again in this job. An extract needs 3 free inventory slots (the box, and
+chest; a chest that gives nothing is not tried again in this job. With a choice read at the chest
+(`WithdrawRequest.pick`: an elytra's or a bow's uses, which the memory does not keep), a chest whose loose stacks the
+choice refused all of is left out of the next round's plan, so the round goes to the next chest holding the item
+(Track BK2: the plan covered a want of 1 from the nearest chest alone, its worn bow was refused, and the take ended
+there with 49 plain bows in the others). An extract needs 3 free inventory slots (the box, and
 two kept free while taking out); without them the box comes whole. The memory follows every take at once: counts go
 down, an emptied chest loses the item, a box taken out leaves the box counts and `inBoxes`; `!stock` shows it right
 away and the next scan refreshes it anyway.
@@ -798,6 +804,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/e2e/home-chests.test.ts`, `home-shulker.test.ts`, `home-reach.test.ts`, `home-bring.test.ts`, `home-truth.ts` | e2e on bds-home (`home-truth.ts` holds the truth helpers) |
 | `bot/test/e2e/home-boxing.test.ts`, `bot/test/e2e/home-supply.test.ts` | e2e on bds-home |
 | `bot/test/unit/bk1.test.ts`, `bk1-get-chore.test.ts`, `bot/test/e2e/home-bowkit.test.ts` | Track BK1: the bow's kit from home on fakes and on bds-home |
+| `bot/test/unit/bk2.test.ts`, `bot/test/e2e/home-bowkit-worn.test.ts` | Track BK2: arrows never junk with `mobBow` on, a bow that is not worn first, the kit where the chests are in reach, the Mending hand off the bow, the phantom's take-up; the kit and the unload with worn and spent bows on bds-home |
 
 The e2e cases:
 

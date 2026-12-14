@@ -75,7 +75,7 @@ describe('Track BK1: the bow kit from home', () => {
     expect(k.need(w.slots, w.d.home())).toEqual({ bow: 'none', arrows: 59, beat: 0 });
     const r = await k.pass(w.d, () => false);
     expect(r?.took).toBe(true);
-    // Infinity first, though worn (84 uses left), before Power II and the fresh plain ones
+    // Infinity first, though used (84 uses left, not worn), before Power II and the fresh plain ones
     const got = w.slots.filter((s) => s?.name === 'bow');
     expect(got).toHaveLength(1);
     expect(got[0]!.enchants).toEqual(INF);
@@ -160,8 +160,9 @@ describe('Track BK1: the bow kit from home', () => {
     expect(w2.logs[0]).toBe('bow kit: took a bow (Infinity, 384/384 uses); the worn one (Infinity, 14/384 uses) into chest 1 2 3');
   });
 
-  it('a worn Infinity bow and only plain bows at home: kept (an anvil may join it), not joined, and not asked again until the count at home changes', async () => {
-    const w = world([bow(370, INF), arrows(64)], [bow(0), bow(0)]);
+  it('a worn Infinity bow and only worn plain bows at home: kept (an anvil may join it), not joined, and not asked again until the count at home changes', async () => {
+    // (Track BK2: a plain bow that is not worn at home is taken over it: bk2.test.ts)
+    const w = world([bow(370, INF), arrows(64)], [bow(370), bow(375)]);
     const k = new BowKit();
     const r = await k.pass(w.d, () => false);
     expect(r?.took).toBe(false);
@@ -169,7 +170,7 @@ describe('Track BK1: the bow kit from home', () => {
     expect(w.slots.filter((s) => s?.name === 'bow')).toHaveLength(1);
     expect(w.logs[0]).toMatch(/^bow kit: no bow taken \(/);
     expect(k.need(w.slots, w.d.home())).toBeUndefined();
-    expect(bowPick(1500).accept(bow(0))).toBe(false);
+    expect(bowPick(1501.5, true).accept(bow(370))).toBe(false);
     w.chest.push(bow(0, INF)); // one more there
     expect(k.need(w.slots, w.d.home())).toMatchObject({ bow: 'worn' });
   });

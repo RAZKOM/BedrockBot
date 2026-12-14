@@ -491,6 +491,8 @@ those orbs for 200 ticks.
   walled in, stayed in and taken down, the walled-in work from archers): `ended: the hand was taken: taking the shell
   down took the body`. On the Realm the watcher held the elytra between the shell's take-down digs (4 digs timed out,
   one ran with the elytra in the hand) and its walk to orbs took the body out of a dug-in shell through its side.
+  Track BK2: nor while the bow's episode runs, from its start (`the bow`, `BowShooter.busy`): RC20's watcher selected
+  the Mending pickaxe 3 times in 0.3 s during an episode and the bow's 3 pulls ran out.
 - **The junk that walk picks up** (Track RF10). The walk to the orbs goes over the kill's drops; what it picked up that
   is junk (the junk rule, as after the guard's own collect) is thrown away right after the hold, before the walk home
   starts again (`PveController.throwPickedJunk`: `pve: picked up junk on the walk to the orbs (2 rotten_flesh):
@@ -500,6 +502,9 @@ those orbs for 200 ticks.
   nothing. Any junk throw, at home or not, lands away from the orbs and the other items lying within 16 (`keepOff`:
   where the walk to the orbs and a collect go next), as a home throw lands away from the containers: away from home a
   throw landed by a kill's orbs, the walk to them was refused for it, and a fight there picked the throw back up.
+  Track BK2: a walk to the same orb refused again for the same reason (numbers aside) is logged once, the later ones at
+  debug (`(said already)`), still counted and kept for `!mend`'s end line; RC20 logged `no walk to the orbs ... they lie
+  by what I threw away` every 13.5 s for 2.5 minutes. An orb gone from the world leaves the list.
 - **A hold cut at once** (Track RF10). A hold a hostile ended within 6 ticks (`HOLD_CUT_TICKS`) that mended nothing
   is no hold: not counted in the stats or the ledger, no quiet after it (`mend: no hold of the elytra for orbs (ended: a
   hostile (a phantom 24 blocks off flying, with a line on me) after 3 ticks)`, `stats.skipped.cut`). A phantom far off with a

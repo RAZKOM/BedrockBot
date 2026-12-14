@@ -292,6 +292,20 @@ describe('bring: the withdrawal (logistics.withdraw)', () => {
     expect(h.memory.get({ x: 3, y: 0, z: 0 })!.contents).toEqual({ torch: 18 });
   });
 
+  it('Track BK2: a chest whose stacks the take\'s choice refuses is passed over for the next one (before: the take ended there)', async () => {
+    // the scan ends by the chest at -8: the nearest; it holds a worn Power II bow, the one at 3 plain bows that are not worn
+    const bow = (damage: number, power = false): ItemStack => ({ ...item('bow', 1), damage, ...(power ? { enchants: [{ id: 19, lvl: 2 }] } : {}) });
+    const h = fakeHome({ '3,0,0': { items: [bow(4), bow(84)] }, '-8,0,0': { items: [bow(369, true)] } });
+    await h.logistics.scan(never);
+    const fresh = { accept: (st: ItemStack) => (st.damage ?? 0) < 384 - 38, rank: (st: ItemStack) => -(st.damage ?? 0) };
+    const r = await h.logistics.withdraw(never, { item: resolveBringItem('bow', ['bow']), want: 1, pick: fresh });
+    expect(h.calls.filter((c) => c.startsWith('open')).slice(-2)).toEqual(['open -8,0,0', 'open 3,0,0']);
+    expect(r).toMatchObject({ ok: true, taken: { bow: 1 }, chests: 2 });
+    expect(h.inv.find((s) => s?.name === 'bow')?.damage).toBe(4);
+    // the refused bow stays remembered (the memory keeps no wear); with no pick the nearest gives it
+    expect(h.memory.get({ x: -8, y: 0, z: 0 })!.contents).toEqual({ bow: 1 });
+  });
+
   it('short: takes all there is', async () => {
     const h = fakeHome({ '3,0,0': { items: [item('iron_ingot', 8)] } });
     await h.logistics.scan(never);

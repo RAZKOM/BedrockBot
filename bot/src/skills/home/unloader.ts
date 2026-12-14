@@ -249,6 +249,8 @@ export interface PlanOptions {
   junk?: readonly string[];
   /** `keepMobGear`: mob gear is never junk. */
   keepMobGear?: boolean;
+  /** Track BK2: `mobBow` is on: no arrow is junk (junk.ts bowGear); those the bow's gear does not keep are stored. */
+  bowGear?: boolean;
   /** never junk (a running build's bill, a `!get`'s item). */
   protect?: readonly string[];
   /** decision 0166: gear slots that are never spare (a tool kept for mending, what a running build carries for itself; `mobBow`'s arrows, Track BW3): never junk, never unloaded, said with the kept. */
@@ -592,7 +594,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     for (const sl of slots) for (const [k, v] of Object.entries(sl.boxItems ?? {})) boxed[k] = (boxed[k] ?? 0) + v;
     plan.junk = junkOf(
       slots.filter((s) => s.count > 0 && !isShulkerBox(s.name) && !s.flightKit),
-      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), ...(opts.keepGear ? { keep: opts.keepGear } : {}), stored, boxed },
+      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.bowGear ? { bowGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), ...(opts.keepGear ? { keep: opts.keepGear } : {}), stored, boxed },
     );
     for (const j of plan.junk) {
       const s = slots.find((x) => x.slot === j.slot);
@@ -697,7 +699,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
  * empty unnamed boxes the unload sends back to the chest of spares (all but the stash step's one), and `free`, the free
  * inventory slots (the chore's slot trigger: tasks/process/unload.ts).
  */
-export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'protect' | 'build'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
+export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'bowGear' | 'protect' | 'build'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
   const { dropsJunk, ...rest } = opts;
   const plan = planUnload(slots, [], { ...rest, keepBox: true, boxing: false });
   // the junk the unload drops counts like a stack it puts away (`dropsJunk`: a dropper is wired)

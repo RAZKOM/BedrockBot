@@ -155,9 +155,9 @@ export interface HomeDeps {
   session?(): number;
   /**
    * Track B12 (ADR 0137): the junk rule's settings (skills/inventory/junk.ts: the junk list, `keepMobGear`, what a running
-   * job wants and is never junk).
+   * job wants and is never junk; Track BK2: `bowGear`, `mobBow` on: no arrow is junk).
    */
-  junkOptions?(): { junk?: readonly string[]; keepMobGear?: boolean; protect?: readonly string[] };
+  junkOptions?(): { junk?: readonly string[]; keepMobGear?: boolean; protect?: readonly string[]; bowGear?: boolean };
   /**
    * Track B12: throw these away (each `name` and `count`; `slots`: only from these inventory slots) and walk out of reach
    * of them (skills/inventory/thrown.ts throwAway). Without it the unload keeps its junk and `!unload junk` refuses.
@@ -644,9 +644,9 @@ export class HomeLogistics {
   }
 
   /** Track B12: the junk rule's options (HomeDeps.junkOptions). */
-  private junkOpts(): { junk?: readonly string[]; keepMobGear?: boolean; protect?: readonly string[] } {
+  private junkOpts(): { junk?: readonly string[]; keepMobGear?: boolean; protect?: readonly string[]; bowGear?: boolean } {
     const o = this.d.junkOptions?.() ?? {};
-    return { ...(o.junk ? { junk: o.junk } : {}), ...(o.keepMobGear ? { keepMobGear: true } : {}), ...(o.protect?.length ? { protect: o.protect } : {}) };
+    return { ...(o.junk ? { junk: o.junk } : {}), ...(o.keepMobGear ? { keepMobGear: true } : {}), ...(o.protect?.length ? { protect: o.protect } : {}), ...(o.bowGear ? { bowGear: true } : {}) };
   }
 
   /** Tidy steps that failed, by `chestKey|item`: the chest's readAt then (not planned again until the chest is read anew). */
@@ -1281,9 +1281,16 @@ export class HomeLogistics {
     const failed = new Set<string>();
     let boxItems = 0;
     let roomTries = 0;
+    // Track BK2: with a choice read at the chest (`pick`), a chest whose loose stacks gave none this withdrawal still holds
+    // them in the memory (the pick refused them, the memory keeps no wear): the plan leaves them out, so the next chest is
+    // asked (RC20: the nearest chest's worn bow ended a take of one that is not worn there, 49 plain bows in the others)
+    const records = (): ChestRecord[] => {
+      if (!req.pick?.accept || failed.size === 0) return this.records();
+      return this.records().map((r) => (failed.has(`${chestKey(r)}:loose`) ? { ...r, contents: Object.fromEntries(Object.entries(r.contents).filter(([k]) => !bringMatches(req.item, k))) } : r));
+    };
     for (let round = 0; round < 24; round++) {
       if (cancelled()) return finish('interrupted');
-      const plan = planBring(this.records(), req.item, req.want, this.carried(req.item) + boxItems, this.d.position());
+      const plan = planBring(records(), req.item, req.want, this.carried(req.item) + boxItems, this.d.position());
       if (plan.need <= 0) break;
       const mode = (x: { box: boolean; extract?: true }): 'extract' | 'box' | 'loose' => (x.extract ? 'extract' : x.box ? 'box' : 'loose');
       const next = plan.sources.find((x) => !failed.has(`${x.key}:${mode(x)}`));

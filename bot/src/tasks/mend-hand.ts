@@ -13,7 +13,9 @@
 //   short walk to an orb that still lies farther than ORB_PICKED after ORB_WALK_AFTER ticks (a kill's orbs fall 4 to 6
 //   blocks off), only with no hostile within MEND_THREAT at all (the body leaves where it stands). A reflex kill and the end
 //   of a guard fight leave their orbs this way; while a hostile can reach the bot the blade stays in the hand.
-// Every refusal is logged (`mend: not held: ...`) and kept in `refusal` for `!mend`'s end line.
+// Every refusal is logged (`mend: not held: ...`) and kept in `refusal` for `!mend`'s end line; a walk to the same orbs
+// refused again for the same reason is logged once (Track BK2: RC20 said `no walk to the orbs ... they lie by what I threw
+// away` every 13.5 s for 2.5 minutes).
 // - The `!mend` mine step (skills/mine/miner.ts MinerDeps.afterOre): after each ore the same hold before the next dig.
 // Nothing here takes armour off or touches the offhand: a fight keeps its blade, its shield and its armour.
 import { silentLogger, type Logger } from '../log.ts';
@@ -154,12 +156,12 @@ export function orbsNear(entities: ReadonlyMap<bigint, EntityInfo>, at: Vec3, r 
 }
 
 /** The nearest orb within `r` of `at`. */
-export function nearestOrb(entities: ReadonlyMap<bigint, EntityInfo>, at: Vec3, r = ORB_NEAR): { p: Vec3; d: number } | undefined {
-  let best: { p: Vec3; d: number } | undefined;
+export function nearestOrb(entities: ReadonlyMap<bigint, EntityInfo>, at: Vec3, r = ORB_NEAR): { p: Vec3; d: number; id: bigint } | undefined {
+  let best: { p: Vec3; d: number; id: bigint } | undefined;
   for (const e of entities.values()) {
     if (!e.type.endsWith('xp_orb')) continue;
     const d = Math.hypot(e.pos.x - at.x, e.pos.y - at.y, e.pos.z - at.z);
-    if (d <= r && (!best || d < best.d)) best = { p: { ...e.pos }, d };
+    if (d <= r && (!best || d < best.d)) best = { p: { ...e.pos }, d, id: e.runtimeId };
   }
   return best;
 }
@@ -242,11 +244,25 @@ export class MendHand {
     return n ? { why: n } : undefined;
   }
 
-  /** A refusal: logged, counted and kept for `!mend`'s end line. */
-  private refuse(line: string): void {
+  /** A refusal: logged, counted and kept for `!mend`'s end line (`quiet`: counted and kept, logged at debug only). */
+  private refuse(line: string, quiet = false): void {
     this.refusal = line;
     this.stats.skipped.refused = (this.stats.skipped.refused ?? 0) + 1;
-    this.log.info(`mend: ${line}`);
+    if (quiet) this.log.debug(`mend: ${line} (said already)`);
+    else this.log.info(`mend: ${line}`);
+  }
+
+  /** Track BK2: the orbs a walk to was refused for (their id) and why, its numbers left out: said once for those orbs. */
+  private readonly walkSaid = new Map<bigint, string>();
+
+  /** A walk to the orb `o` refused: logged once for that orb and that reason (a later hold's refusal at debug). */
+  private refuseWalk(o: { d: number; id: bigint }, why: string): void {
+    const ents = this.d.entities();
+    for (const id of [...this.walkSaid.keys()]) if (!ents.has(id)) this.walkSaid.delete(id);
+    const key = why.replace(/\d+(\.\d+)?/g, '#');
+    const said = this.walkSaid.get(o.id) === key;
+    this.walkSaid.set(o.id, key);
+    this.refuse(`no walk to the orbs ${o.d.toFixed(1)} blocks off: ${why}`, said);
   }
 
   /** The hold rule now, after waiting up to SETTLE_TICKS for path probes still running (a pending verdict alone). */
@@ -443,10 +459,10 @@ export class MendHand {
             // wait
           } else if (o && block) {
             walked = true; // asked once a hold
-            this.refuse(`no walk to the orbs ${o.d.toFixed(1)} blocks off: ${block.why}`);
+            this.refuseWalk(o, block.why);
           } else if (o && o.d > ORB_PICKED) {
             walked = true;
-            if (this.mayWalk(why, o.d)) {
+            if (this.mayWalk(why, o)) {
               this.stats.walks++;
               this.walkedNow = true;
               await this.d.walkTo(o.p);
@@ -580,7 +596,7 @@ export class MendHand {
    * with anything else (a command, a fight, the kit) no walk: it would cut that work. Only the watcher's holds (`orbs`):
    * a `!mend` job's ore hold and a furnace's are the job's own.
    */
-  private mayWalk(why: string, d: number): boolean {
+  private mayWalk(why: string, o: { d: number; id: bigint }): boolean {
     if (why !== 'orbs' || this.homeWaits || this.d.handFree()) return true;
     if (this.d.homeWalk?.() === true && this.d.pauseHome) {
       this.d.pauseHome();
@@ -588,7 +604,7 @@ export class MendHand {
       this.log.info('mend: the orbs of the fight first, then home');
       return true;
     }
-    this.refuse(`no walk to the orbs ${d.toFixed(1)} blocks off: the body is busy`);
+    this.refuseWalk(o, 'the body is busy');
     return false;
   }
 

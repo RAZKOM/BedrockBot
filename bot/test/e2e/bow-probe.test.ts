@@ -17,6 +17,8 @@
 //             a zombie on a pillar's top 8 high, at its centre and at its back; a skeleton that shoots the bot while the
 //             bow holds a zombie 20 off; a drowned free in a basin. It reads only what the base source has too (the bow's
 //             stats, the truth pack), so it measures the code before and after the same way
+//   mendhand  (Track BK2) the Mending hand while the bow shoots: orbs summoned by the bot during the bow's episodes on a
+//             zombie on a pillar; the ticks the Mending pickaxe was in the hand while an episode ran
 import { afterAll, beforeAll, describe, expect, it as vit } from 'vitest';
 import { appendFileSync } from 'node:fs';
 import type { Vec3 } from '../../src/world/types.ts';
@@ -950,6 +952,92 @@ describe.skipIf(!E2E)('@bds bow probe: the bot own bow and crossbow on BDS (Trac
     b.pve.settings.set('mobBow' as never, 'false');
     b.pve.setGuard({ on: false });
   }, 1_800_000);
+
+  /**
+   * Track BK2: the Mending hand while the bow shoots (RC20: the watcher selected the Mending pickaxe 3 times in 0.3 s during
+   * an episode and the bow's 3 pulls ran out). Netherite armour and sword, a bow and 64 arrows, a diamond pickaxe with
+   * Mending and 800 damage in hotbar slot 8, guard on (radius 16), `mobBow` and `mendOnTheWay` on; a zombie slowed on a
+   * 3 x 3 pillar 7 high whose near face is 11 off (out of the sword's reach and no threat to a hold: the bow's), and
+   * BOW_MEND_ORBS (3) orbs summoned 2 off the bot every second for BOW_MEND_S (30) s or until it is dead. BOW_MEND_REPS (2)
+   * runs. Per run, each tick as the bot saw it: the ticks a bow episode ran and the pickaxe was the held item, the times
+   * the hand went to the pickaxe during one; the watcher's holds, the episodes' ends with the hand taken, the shots, hits,
+   * when the zombie died.
+   */
+  it('mendhand: the Mending hand keeps off the bow while it shoots (Track BK2)', async () => {
+    const b = bot!;
+    const reps = Number(process.env.BOW_MEND_REPS ?? 2);
+    const secs = Number(process.env.BOW_MEND_S ?? 30);
+    const orbs = Number(process.env.BOW_MEND_ORBS ?? 3);
+    const counts = () => ({ ...b.pve.bow.stats, byRange: undefined, ...b.pve.bowProcess.counts });
+    b.pve.setGuard({ on: true, radius: 16 });
+    b.pve.settings.set('mendOnTheWay' as never, 'true');
+    for (let rep = 0; rep < reps; rep++) {
+      const c = await fresh(b);
+      await giveKit(b, [['netherite_sword', 1], ['bow', 1], ['arrow', 64]]);
+      for (const [slot, item] of [['slot.armor.head', 'netherite_helmet'], ['slot.armor.chest', 'netherite_chestplate'], ['slot.armor.legs', 'netherite_leggings'], ['slot.armor.feet', 'netherite_boots']] as const) await pveCmd('replaceitem', 'entity', b.name, slot, '0', item);
+      b.pve.hotbar.select(8);
+      await loop(b).waitTicks(4);
+      await b.truth.ok('setslot', [b.name, 8, 'diamond_pickaxe', 1, 800]);
+      await until(() => (inv(b).slots[8]?.name === 'diamond_pickaxe' ? true : undefined), 5000, 'the pickaxe in slot 8');
+      await pveCmd('enchant', b.name, 'mending', '1');
+      await until(() => ((inv(b).slots[8]?.enchants ?? []).some((e) => e.id === 26) ? true : undefined), 5000, 'Mending on the pickaxe');
+      b.pve.hotbar.select(0);
+      b.pve.settings.set('mobBow' as never, 'true');
+      const sx = Math.floor(c.x);
+      const sz = Math.floor(c.z);
+      await b.truth.fill({ x: sx - 1, y: FEET_Y, z: sz + 11 }, { x: sx + 1, y: FEET_Y + 6, z: sz + 13 }, 'stone');
+      await sleep(1500);
+      await b.truth.setHealth(b.name, 20);
+      botLines.splice(0);
+      const c0 = counts();
+      const shooter = b.pve.bow as unknown as { busy: boolean };
+      let epTicks = 0;
+      let pickTicks = 0;
+      let toPick = 0;
+      let was = false;
+      const off = loop(b).onBeforeStep(() => {
+        if (!shooter.busy) {
+          was = false;
+          return;
+        }
+        epTicks++;
+        const held = inv(b).slots[inv(b).selected]?.name === 'diamond_pickaxe';
+        if (held) pickTicks++;
+        if (held && !was) toPick++;
+        was = held;
+      });
+      const t0 = Date.now();
+      const z = await b.truth.summon('zombie', { x: sx + 0.5, y: FEET_Y + 7, z: sz + 12.5 });
+      await b.truth.effect(z.entityId, 'slowness', 90, 255);
+      let deadS: number | null = null;
+      let summoned = 0;
+      while (Date.now() - t0 < secs * 1000) {
+        const me = b.pve.position();
+        for (let i = 0; i < orbs; i++) {
+          const a = (2 * Math.PI * (i + summoned)) / (orbs + 1);
+          await pveCmd('summon', 'xp_orb', (me.x + 2 * Math.cos(a)).toFixed(2), String(FEET_Y), (me.z - 2 * Math.abs(Math.sin(a))).toFixed(2)).catch(() => undefined);
+        }
+        summoned += orbs;
+        await sleep(1000);
+        if (!(await b.truth.mobs()).some((x) => x.entityId === z.entityId)) {
+          deadS = r3((Date.now() - t0) / 1000);
+          break;
+        }
+      }
+      off();
+      const c1 = counts();
+      const ls = [...botLines];
+      const k = (re: RegExp): number => ls.filter((l) => re.test(l)).length;
+      const pick = await b.truth.ok<{ slots: { slot: number; typeId: string; damage: number }[] }>('durability', [b.name]).then((d) => d.slots.find((s) => s.typeId.endsWith('diamond_pickaxe'))?.damage ?? null).catch(() => null);
+      keepLines(`mendhand-${rep}`);
+      if (LOG) appendFileSync(LOG, `${ls.filter((l) => /mend: |the hand was taken|no bow to hold/.test(l)).join('\n')}\n`, 'utf8');
+      note(JSON.stringify({ case: 'mendhand', rep, s: r3((Date.now() - t0) / 1000), deadS, orbs: summoned, epTicks, pickTicks, toPick, holds: k(/mend: (held the|no hold of the|the hold of the) diamond_pickaxe/), handTaken: k(/the hand was taken/), noBow: k(/no bow to hold/), episodes: c1.episodes - c0.episodes, shots: c1.shots - c0.shots, hits: c1.hits - c0.hits, pickDamage: pick }));
+      await pveCmd('kill', '@e[type=!player]').catch(() => undefined);
+      await b.truth.cleanup().catch(() => undefined);
+    }
+    b.pve.settings.set('mobBow' as never, 'false');
+    b.pve.setGuard({ on: false });
+  }, 900_000);
 
   /**
    * Track BW4: guard's next mob between its kills (RC19: `process: bow started (was guard)` 3 times right after a guard

@@ -491,8 +491,9 @@ the bare bot dodged one skeleton 15 off for 36 to 41 s at full health and then s
 first, then a mob that hit the bot within `BOW_HIT_MS` 10 s (`hitUs`, Track BW2), then the nearest; while such a mob has
 no shot (it is the sword's: guard goes for it) no target farther off than it is taken (RC17: the bow held a drowned 28 off
 for 6 s while a skeleton 15 off shot the bot). The process (`BOW_PRIORITY`, guard's 60 + 5: under the in-place defence 85,
-the night shelter, the flee and the rise) stops a walk, pulls the best bow (`bowScore`: Infinity, Power, uses left; a
-crossbow only with no bow) into the hand with combat's `HotbarPuller`, and the shooter draws, aims every tick and lets go.
+the night shelter, the flee and the rise) stops a walk, pulls the best bow (`bowScore`: one that is not worn, `bowWorn`,
+before every worn one (Track BK2), then Infinity, Power, uses left; 0 for a spent bow, 1 use left; a crossbow only with
+no bow) into the hand with combat's `HotbarPuller`, and the shooter draws, aims every tick and lets go.
 It ends when the mob dies or leaves, a melee mob closes in (`meleeClose`: left to the sword), a mob nearer than the target
 hits the bot (`hitterFirst`, the process's `stopWhy(target)`: `cancelled (skeleton #14 hit me)`; Track BW4: not when the
 target is a creeper, which `bowChoice` puts first too: in the gauntlet's mixed 4 a creeper 9.5 off was taken up and
@@ -529,7 +530,10 @@ draw (a bite, a strike: RC19 ended an episode `not shot: no bow to hold` as the 
 `EQUIP_TRIES` 3 pulls an episode, `EQUIP_RETRY_TICKS` 5 apart; a draw the hand lost is begun again. The episode ends
 `no_bow` only when no bow is carried or the pulls ran out (`the hand was taken 3 times`). The survival kit counts the
 bow's episode as a fight (`SurvivalDeps.shooting`, the eater's `fighting()`): it does not start eating while the bow
-shoots, and does not stop a shot to eat, but for the low-health bite as in a sword fight.
+shoots, and does not stop a shot to eat, but for the low-health bite as in a sword fight. The Mending hand (Track BK2,
+tasks/mend-hand.ts; RC20: it selected the Mending pickaxe 3 times in 0.3 s during an episode and the bow's pulls ran
+out) does not hold for orbs while an episode runs, from its start (`BowShooter.busy`): `PveController.survivalHolds`
+names `the bow`, so the watcher's `bodyTaken` starts no hold and ends one under way, as for a flight or a fight.
 
 **Phantoms** (Track BW4; RC19: one night's phantoms took 18 episodes, 33 shots for 31 hits and 5 kills, the arrows from
 64 to 9 in about 10 minutes; most episodes ended `out of range` after 2 hits, the phantom climbing away). A phantom
@@ -538,7 +542,7 @@ the time the arrow arrives, and the arrows shot up are lost. The rule (`phantomS
 
 | Case | The bow |
 |---|---|
-| it dives at the bot (`phantomDiving`: its motion over 5 ticks, `PveController.noteFlyers` feeding a `TargetTrack` for every flyer within 40, comes at the body at `DIVE_CLOSE` 0.15 a tick or more, and at 0.7 or more of its speed), and at that speed the release (`FULL_DRAW` + `RELEASE_LAG` ticks from the draw's start, less the ticks drawn) comes before it is `PHANTOM_STRIKE` 5 from the body; to take it up, `DIVE_START_SLACK` 1.5 times the ticks to the release (a dive speeds up as it comes: taken up from 11.5 to 12.6 off at the plain margin, it came into reach 0.1 to 0.6 s later with no release) | shoots (`a phantom diving at me`); during a job or guard's fight it is a threat to the body |
+| it dives at the bot (`phantomDiving`: its motion over 5 ticks, `PveController.noteFlyers` feeding a `TargetTrack` for every flyer within 40, comes at the body at `DIVE_CLOSE` 0.15 a tick or more, and at 0.7 or more of its speed), and at that speed the release (`FULL_DRAW` + `RELEASE_LAG` ticks from the draw's start, less the ticks drawn) comes before it is `PHANTOM_STRIKE` 5 from the body; to take it up, `DIVE_START_SLACK` 1.5 times the ticks to the release (a dive speeds up as it comes: taken up from 11.5 to 12.6 off at the plain margin, it came into reach 0.1 to 0.6 s later with no release), and (Track BK2) the room to 5 at no less than `DIVE_SPEED` 0.4 a tick lasts the release and `DIVE_PULL_TICKS` 2 for the pull: a dive is taken up only from 14.6 or farther off (RC20: 8 of 11 episodes ended `it dives into reach before the release` 0.25 to 0.8 s in, 7 with no shot, taken up 10.7 to 13.8 off at 0.15 to 0.2 a tick; BDS dives come in at 0.38 to 0.51 near the body) | shoots (`a phantom diving at me`); during a job or guard's fight it is a threat to the body |
 | it dives at the bot and would be within 5 before the release | not shot; under fire the episode ends at once (`left to the sword (it dives into reach before the release): 1 shot, 0 hits, 1 in flight`: an arrow loosed just before is said in flight, its hit counted in the bow's stats only) and the weapon is held again for the strike |
 | it is within `PHANTOM_NEAR` 12 (feet to feet) and farther than 5 (body to body) with at most `PHANTOM_KILL_HP` 12 health (two arrows' least damage), not diving, not leaving the bot at `DIVE_CLOSE` or more a tick, not hurt within `PHANTOM_CLIMB_MS` 2 s when taken up (a struck phantom turns and climbs away: taken up 5.4 to 6.9 off just after the sword's strike, every such episode ended `it flew off` in 0.25 to 0.3 s with no release), and still within 12 at the release at its speed | shoots (`a phantom near and hurt`) |
 | `ARROW_RESERVE` 16 arrows or fewer carried (a bow of Infinity takes none: no reserve) | never: those are kept for the ground's mobs |
@@ -553,7 +557,11 @@ reflex's strike 4.1 to 4.6 from the body, and climbs at 0.2 to 0.8 a tick away f
 it circles. Shot at every dive, a dive from 5 to 10 off left no time for a draw: the bow was in the hand at the strike
 and the reflex struck with it (1 damage, against 9 with the sword), hence `PHANTOM_STRIKE`. One circling
 more than 32 off may despawn (a phantom gone from the world is not one killed: the probe counts deaths from the server's
-hurt log). Decision 0172 "Track BW4" has the arrows a phantom killed before and after.
+hurt log). Decision 0172 "Track BW4" has the arrows a phantom killed before and after. Track BK2 set `DIVE_SPEED` by
+replaying the rules over the tracks of BW4's probe runs (every tick of every phantom as the bot saw it; an episode from
+each take-up to the release, to a dive into reach, or to 5 ticks with no dive): BW4's slack alone took up 99, 45 came to
+the release, 23 dives came into reach first and 31 ended; with the speed floor 48: 31, 1 and 16 (the floor alone 49:
+32, 0, 17; a slack of 2.5 alone 51: 34, 1, 16; a floor of 0.35 55: 35, 2, 18). A dive the floor leaves is the sword's.
 
 **A place with a line** (Track BW2; RC17: a zombie on a 3 x 3 pillar's top, knocked back from the edge by the first hit,
 was out of the line for the 41 s left). `bowChoice` gives the rule's pick and the first mob it would shoot but for a
@@ -575,12 +583,19 @@ the last 64 mobs said are kept, a dead mob's line goes; `no clear line from here
 and waits: the mob may come into the line. A shot that
 ended for a block in the line gives no 10 s leave the first time in a minute: the next pick or a walk decides.
 
-**Gear.** With `mobBow` on, the best bow carried and every arrow stack are kept by the unload (`bowGearSlots` in the home
-logistics' `gearKeep`; Track BW3: a kept slot that is no gear stays and is said with the kept, `kept ... 1 bow, 53 arrow`,
-where RC18's line left the arrows out) and are kept slots for the junk rule (spare bows are junk as before). The arrows carried are the
-bow's whatever the home chests hold (`JunkOptions.bowGear`, Track BW2): their cap is `ARROW_KEEP` 64 with nothing taken
-off for the home's, so a pickup tops them up to 64 (RC17: with 1064 arrows at home the cap was 0, and a fight's pickup
-threw the bow's 57 away: `pve: picked up junk with the drops (57 arrow)`).
+**Gear.** With `mobBow` on, the best bow carried that shoots and the arrow stacks, the biggest first, while fewer than
+`ARROW_KEEP` 64 are kept with them, are kept by the unload (`bowGearSlots` in the home logistics' `gearKeep`; Track BW3:
+a kept slot that is no gear stays and is said with the kept, `kept ... 1 bow, 53 arrow`, where RC18's line left the
+arrows out) and are kept slots for the junk rule (spare bows are junk as before); with no bow that shoots (none, or the
+only one spent) nothing is kept. The best bow is the one `bowScore` ranks first, so a bow that is not worn is kept over
+a worn one whatever their enchantments (Track BK2; RC20: the field junk kept a worn Power II bow, 15 uses, threw away a
+plain one with 356 after joining a skeleton's bow into it). Arrows are never junk while the setting is on
+(`JunkOptions.bowGear`, set from `mobBow` by the unload, the field junk, the pickup, `!unload junk`, the stash step and
+the room for a take; Track BK2; RC20: with the only bow carried spent, 1 use, `bowGearSlots` kept nothing and the unload
+threw 72 arrows away as over their cap): the ones the unload does not keep are stored like loot, a chest's are never
+taken out as junk (`junkCandidate`), and a pickup tops the carried ones up to 64 whatever the home chests hold (Track
+BW2; RC17: with 1064 arrows at home the cap was 0, and a fight's pickup threw the bow's 57 away: `pve: picked up junk
+with the drops (57 arrow)`). With the setting off the arrows' cap is as before (64 with a bow kept, less the home's).
 
 **The kit from home** (Track BK1, `skills/supply/bow.ts`; RC17 and after: an unload with `mobBow` off had stored the
 bow, the bot carried none, and `!get bow 1` answered `no way to get bow yet: it needs string, ...` while the home chests
@@ -590,8 +605,13 @@ off) takes what `bowKitNeed` says the kit lacks and the chest memory says the ho
 shoots is carried (`bowScore` over 0), a mend or a better one when the best carried is worn (fewer than `BOW_WORN_SHARE`
 10 % of a new bow's uses left: 38 of 384), and the arrows up to `ARROW_KEEP` 64 when fewer than `ARROW_LOW` 32 are carried or a
 bow is fetched anyway (a fight's few shots send it nowhere; with no bow carried or to take, none). The take is
-Supply.ensure's home route with a choice read at the chest (`bowPick`: the bow choice's own ranking, Infinity, then
-Power, then the uses left); the carried boxes are not asked (a box gives any bow, worn too). A worn plain bow (the one
+Supply.ensure's home route with a choice read at the chest (`bowPick`: the bow choice's own ranking, one that is not
+worn, then Infinity, then Power, then the uses left); the carried boxes are not asked (a box gives any bow, worn too).
+The pick is read per chest, nearest first, and the memory keeps no wear, so a take by the ranking alone gives the best
+of the first chest with bows, worn or not (RC20: a Power II bow with 15 uses over about 49 plain bows with 200 to 380 in
+the other chests): with no bow that shoots carried, the take asks every chest for one that is not worn first
+(`takeFreshFirst`, `bowPick(0, true)`; the withdrawal passes over a chest whose bows the choice refused,
+[home.md](home.md) "The withdrawal") and only then for the best there is. A worn plain bow (the one
 carried, or the one just taken when only worn ones were at home) is mended, not swapped: plain bows from home
 (`joinPick`, the most uses left first) are taken one at a time and joined into it in the crafting grid by RF11's join
 (commands-home.ts `joinBows`: junk.ts `bowJoins` and `Crafter.combine`, [inventory.md](inventory.md) "Bows of one kind
@@ -599,14 +619,21 @@ combine") while it is worn, at most `JOIN_TAKES` 3 takes a pass; a take that gav
 ends it (the bow taken is then a spare, the junk rule's). Only when no plain bow from home was joined into it is a worn
 plain bow swapped
 (for one that ranks above it and is not worn itself; the worn one is then the junk rule's). A worn enchanted bow is never
-joined (the join strips the enchantments): it is swapped for a bow that ranks above it and is not worn itself and goes
-into a home chest (`HomeLogistics.park`, never junk), or, with none better at home, kept (an anvil may join it later).
+joined (the join strips the enchantments): it is swapped for a bow that ranks above it and is not worn itself (any bow
+that is not worn, a plain one too: Track BK2) and goes into a home chest (`HomeLogistics.park`, never junk), or, with
+none at home, kept (an anvil may join it later).
 One log line a pass: `bow kit: took a bow (Infinity, 384/384 uses); took 64 arrows, 64 carried`, `bow kit: joined 1
 plain bow from home into the worn one (24 -> 384/384 uses)`, `bow kit: took a bow (24/384 uses); joined 1 plain bow
 from home into it (...)`, `bow kit: took a bow (Infinity, 384/384 uses); the worn one (Infinity, 14/384 uses) into
 chest x y z`, `bow kit: no bow taken (...)`. The memory keeps no wear, so a part the chests gave none of is not
 asked of them again until their count of it changes (`BowKit.need`, as `HomeElytraMiss`), and a pass that took nothing
-waits `BOW_BACKOFF_MS` 10 min. `!get bow` and `!get arrow` take from the carried boxes and the home chests before the
+waits `BOW_BACKOFF_MS` 10 min. The `bow` job runs where the home chests are in reach (`HomeChoreDeps.chestsInReach`,
+the logistics' `inReach`: home's chest radius plus 8 across, 16 up or down), not only within the chore's 8 of home
+(Track BK2; RC20: the bot rested 10 to 13 off home and a scan or an unload ended 20 to 22 off, and each pass took a
+`!home go`); its take walks to the chests. A bow job cut there goes on when the body is free again while the chests are
+in reach; the other jobs keep the 8. `!get bow` takes a bow that is not worn from the home chests first, then from the
+carried boxes and the chests by the ranking (`stockBows`; a box gives any bow); `!get bow` and `!get arrow` take from
+the carried boxes and the home chests before the
 obtain job ([../get.md](../get.md) "A bow and arrows from the stock"); a recipe is still not tried for want of string,
 flint or feathers to find.
 

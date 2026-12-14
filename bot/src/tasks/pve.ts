@@ -1875,11 +1875,14 @@ export class PveController {
     const inv = this.d.world.inventory;
     const items = inv.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && !s.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
     const worn = (inv.window(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
-    // `mobBow`: the best bow carried and every arrow stack are the bot's own gear (decision 0172), whatever home holds
-    // (Track BW2: RC17's 1064 arrows at home made the bow's 57 junk at a fight's pickup); a pickup tops them up to ARROW_KEEP
-    const bow = this.settings.get('mobBow') ? bowGearSlots(inv.slots) : new Set<number>();
+    // `mobBow`: the best bow carried and its arrows are the bot's own gear (decision 0172), whatever home holds (Track BW2:
+    // RC17's 1064 arrows at home made the bow's 57 junk at a fight's pickup); a pickup tops them up to ARROW_KEEP. Track
+    // BK2: no arrow is junk while the setting is on, a bow carried or not (a spent bow is no gear: RC20's unload threw 72
+    // away), and the best bow is one that is not worn (bowScore)
+    const on = this.settings.get('mobBow');
+    const bow = on ? bowGearSlots(inv.slots) : new Set<number>();
     const theirs = new Set([...recoveredSlots(inv), ...bow]);
-    return { items, worn, keepMobGear: this.settings.get('keepMobGear'), ...(theirs.size ? { keep: theirs } : {}), ...(this.junkHave?.() ?? {}), ...(bow.size ? { bowGear: true } : {}) };
+    return { items, worn, keepMobGear: this.settings.get('keepMobGear'), ...(theirs.size ? { keep: theirs } : {}), ...(this.junkHave?.() ?? {}), ...(on ? { bowGear: true } : {}) };
   }
 
   /**
@@ -3304,11 +3307,15 @@ export class PveController {
   /**
    * Track M15 (F1): what of the survival steps holds the body now (the flight on foot, the dodge, the shell walled in,
    * stayed in and taken down, the walled-in work from archers), or undefined. The mend watcher's holds end and start
-   * not while one does (chat/commands-mend.ts bodyTaken), as for a trip.
+   * not while one does (chat/commands-mend.ts bodyTaken), as for a trip. Track BK2: the bow's episode holds the hand
+   * the same way (RC20: the watcher selected the Mending pickaxe for a guard kill's orbs 3 times in 0.3 s as the bow was
+   * pulled, and the episode ended `no bow to hold (the hand was taken 3 times)`; the survival kit waits for it already:
+   * SurvivalDeps.shooting).
    */
   survivalHolds(): string | undefined {
     const f = this.fleeProcess.holds;
     if (f) return f;
+    if (this.bow.busy) return 'the bow';
     return this.archersProcess.phase !== undefined ? 'walled in from archers' : undefined;
   }
 

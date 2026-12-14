@@ -50,7 +50,10 @@ export const GET_ARROWS_DEFAULT = 64;
  */
 export interface GetStock {
   have(item: string): { loose: number; boxes: number; home: number };
-  /** `n` more of `item` loose (the carried boxes first, then the home chests; a bow: the best first). */
+  /**
+   * `n` more of `item` loose (the carried boxes first, then the home chests; a bow: one that is not worn from the home
+   * chests first, then the best there is by that route: Track BK2).
+   */
   take(item: string, n: number): { process: Process; done: Promise<{ got: number; what?: string; why?: string } | undefined> };
 }
 
@@ -131,7 +134,10 @@ export class GetController {
     const n = count ?? Math.max(0, (item === 'arrow' ? GET_ARROWS_DEFAULT : 1) - h.loose);
     if (n <= 0 || h.boxes + h.home <= 0) return false;
     const take = Math.min(n, h.boxes + h.home);
-    const from = [h.boxes > 0 ? 'a carried box' : '', h.home > 0 ? `the chests at home (${h.home} there)` : ''].filter(Boolean).join(', then ');
+    const boxes = h.boxes > 0 ? 'a carried box' : '';
+    const home = h.home > 0 ? `the chests at home (${h.home} there)` : '';
+    // (Track BK2: a bow from home first, one that is not worn: a box gives any)
+    const from = (item === 'bow' ? [home, boxes] : [boxes, home]).filter(Boolean).join(', then ');
     this.obtain?.stop();
     this.stopStock();
     this.clearJob();
