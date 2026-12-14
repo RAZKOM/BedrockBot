@@ -6,7 +6,8 @@
 //                     inventory, the carried boxes or the chests at home in reach, else a second one combined; the levels
 //                     and the cost checked before it pays, and the item's last renewal (after it every operation would be
 //                     too expensive) only with `last`; a worn elytra goes on again afterwards; Track K11: a Mending piece
-//                     above half is refused with what mends it unless `anyway` (a renewal's penalty lasts)
+//                     above half is refused with what mends it unless `anyway` (a renewal's penalty lasts); decision 0121
+//                     addendum 6: a Mending elytra autoMend or mendOnTheWay keeps up too
 //   !repair status    the elytra's uses, its prior-work penalty and the renewals left, the membranes, the levels, the anvil,
 //                     the chore
 // Also wired here: the renewal chore (autoRepair, default off, its goal row) and the takeoff's hint (repairHintFor:
@@ -29,6 +30,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { ANVIL_NEAR, REPAIR_THREAT, RepairController, repairLines, type RepairAsk, type RepairMode, type UpkeepDone, type UpkeepUse } from '../tasks/process/repair.ts';
 import type { Vec3 } from '../world/types.ts';
 import { nearBlockBound, nearWalk } from '../skills/nav/nearway.ts';
+import { craftControlOf } from './commands-craft.ts';
 import { elytraControlOf } from './commands-elytra.ts';
 import { isChoreTime } from './commands-food.ts';
 import { homeControlOf } from './commands-home.ts';
@@ -146,6 +148,18 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
       const src = elytraControlOf(task)?.d.source;
       return src ? src.fromHome({ accept: () => true, rank }, cancelled) : { got: 0, why: 'no elytra controller' };
     },
+    // decision 0121 addendum 6: the spare pass's spare out of the chests at home (the one whose wear it read), and the
+    // grid join of two plain spares (Crafter.combine, the grid's repair recipe)
+    spareFromHome: async (accept, cancelled) => {
+      const src = elytraControlOf(task)?.d.source;
+      return src ? src.fromHome({ accept, rank: () => 0 }, cancelled) : { got: 0, why: 'no elytra controller' };
+    },
+    gridJoin: async (a, b) => {
+      const crafter = craftControlOf(task)?.crafter;
+      if (!crafter) return { ok: false, why: 'no crafter' };
+      const r = await crafter.combine(a, b);
+      return r.ok ? { ok: true } : { ok: false, why: r.reason };
+    },
     // Track K10: `!repair` from anywhere: where home is against the bot, and the trip home the way `!goto` goes
     homeInReach,
     // every column within `r` loaded and its ground known: far off a server keeps some columns of a place and not others
@@ -215,7 +229,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
     log,
   });
   controllers.set(task, controller);
-  registerGoal(task, { id: 'repair', label: 'elytra renewal', setting: 'autoRepair', process: controller.chore.name, target: () => `a low elytra renewed with phantom membranes at an anvil within ${ANVIL_NEAR} blocks of home (Mending too); in a build, what saves it time` });
+  registerGoal(task, { id: 'repair', label: 'elytra renewal', setting: 'autoRepair', process: controller.chore.name, target: () => `a low elytra renewed with phantom membranes at an anvil within ${ANVIL_NEAR} blocks of home (one with Mending only when nothing mends it); in a build, what saves it time` });
   const stop = task.stop.bind(task);
   task.stop = () => {
     controller.dispose();
@@ -226,7 +240,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
 
   d.chat.register({
     name: 'repair',
-    help: '[elytra|<item>] [membranes|combine] [anyway] [last] | status (renew a worn elytra at an anvil near me or by home, going home first when the membranes or the anvil are there: phantom membranes, else a second elytra combined; checks the levels and the cost first; a Mending one above half is mended instead unless anyway, the last renewal only with last)',
+    help: '[elytra|<item>] [membranes|combine] [anyway] [last] | status (renew a worn elytra at an anvil near me or by home, going home first when the membranes or the anvil are there: phantom membranes, else a second elytra combined; checks the levels and the cost first; a Mending one above half, or one autoMend keeps up, is mended instead unless anyway, the last renewal only with last)',
     group: 'work',
     example: '!repair elytra membranes',
     auto: 'with autoRepair on I renew a low elytra with phantom membranes at an anvil near home by day (a Mending one when that is quicker than experience), and in a build whatever saves it time: the elytra for its trips, set-aside pickaxes for its digs',

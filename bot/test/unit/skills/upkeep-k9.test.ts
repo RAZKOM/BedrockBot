@@ -338,14 +338,21 @@ describe('RepairController.upkeep (a fetch round at home)', () => {
   const anvil = { x: 2, y: 0, z: 0 };
   const trips: UpkeepUse = { job: 'this build', trips: { count: 20, blocks: 216 } };
 
-  it('a worn Mending elytra at 51, membranes in a home chest, an anvil, 20 trips: fetched, renewed, put on again, one line', async () => {
-    const f = fakeDeps({ slots: empty(), worn: elyItem(51), anvil, home: 8 });
+  // (decision 0121 addendum 6: a Mending elytra is renewed only worn, 44 or under, with nothing to mend it)
+  it('a worn Mending elytra at 44 with nothing to mend it, membranes in a home chest, an anvil, 20 trips: fetched, renewed, put on again, one line', async () => {
+    const f = fakeDeps({ slots: empty(), worn: elyItem(44), anvil, home: 8, settings: { autoMend: false } });
     const r = await new RepairController(f.d).upkeep(trips, () => false);
     expect(f.calls).toEqual(['fetch 4 phantom_membrane', 'takeOff 10', 'use input 10 material 9x4', 'wear 10']); // (the anvil in reach: no walk)
     expect(f.armour[1]?.damage).toBe(0);
     expect(r.lines).toEqual(['upkeep: renewed the elytra with 4 phantom membranes (4 levels): the 20 trips left on this build fly in about 10 min less than walking']);
     expect(r.asks).toEqual([]);
-    expect(r.logs[0]).toMatch(/^upkeep: the elytra 51\/432 for 20 trips of 216 blocks: renew 4 phantom membranes/);
+    expect(r.logs[0]).toMatch(/^upkeep: the elytra 44\/432 for 20 trips of 216 blocks: renew 4 phantom membranes/);
+    // autoMend on: not renewed, nothing asked (the trips are walked or it is mended)
+    const kept = fakeDeps({ slots: empty(), worn: elyItem(44), anvil, home: 8 });
+    const k = await new RepairController(kept.d).upkeep(trips, () => false);
+    expect(kept.calls).toEqual([]);
+    expect(k.lines).toEqual([]);
+    expect(k.asks).toEqual([]);
   });
 
   it('1 trip left: nothing done, nothing said; autoFly or autoRepair off: nothing looked at', async () => {
@@ -362,7 +369,7 @@ describe('RepairController.upkeep (a fetch round at home)', () => {
   });
 
   it('no anvil: nothing done, the line for the owner', async () => {
-    const f = fakeDeps({ slots: empty(), worn: elyItem(51), home: 8 });
+    const f = fakeDeps({ slots: empty(), worn: elyItem(44), home: 8, settings: { autoMend: false } });
     const r = await new RepairController(f.d).upkeep(trips, () => false);
     expect(f.calls).toEqual([]);
     expect(r.lines).toEqual([]);
@@ -481,21 +488,25 @@ describe('RepairController.upkeep (a fetch round at home)', () => {
 
 describe('the renewal chore and a Mending elytra', () => {
   const anvil = { x: 2, y: 0, z: 0 };
-  it('a Mending elytra low on uses: renewed (before: left to mending, `the elytra has Mending`)', () => {
+  // decision 0121 addendum 6: from Track K9 to EL1 the chore renewed one whenever the anvil was quicker than experience
+  it('a Mending elytra low on uses: left to mending while a source keeps it up; worn with nothing to mend it, renewed', () => {
     const slots = empty();
     slots[1] = elyItem(60);
     slots[2] = item('phantom_membrane', { count: 4 });
     const f = fakeDeps({ slots, anvil, chore: true });
+    expect(new RepairController(f.d).chore.reason()).toMatch(/^the elytra has Mending and autoMend keeps it up/);
+    slots[1] = elyItem(40);
+    f.settings.autoMend = false;
     const c = new RepairController(f.d);
     expect(c.chore.reason()).toBeUndefined();
-    expect(c.chore.wants()).toBe(true);
+    expect(c.chore.running).toBe(true); // (started as it was added)
   });
 
   it('no anvil near home: the line once, not again at the next check', () => {
     const slots = empty();
-    slots[1] = elyItem(60);
+    slots[1] = elyItem(40);
     slots[2] = item('phantom_membrane', { count: 4 });
-    const f = fakeDeps({ slots, chore: true });
+    const f = fakeDeps({ slots, chore: true, settings: { autoMend: false } });
     const c = new RepairController(f.d);
     expect(c.chore.wants()).toBe(false);
     expect(c.chore.reason()).toBe('no anvil within 24 blocks of me or of home'); // (Track K10: the one by home counts too)

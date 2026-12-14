@@ -36,7 +36,9 @@ function world(o: { slots: Slots; worn?: ItemStack | null; at: Vec3; anvils?: Ve
   const pos = { ...o.at };
   let home = o.home ?? 0;
   let level = o.level ?? 30;
-  const settings: Record<string, unknown> = { toolWearLimit: 10, mendAt: 10, autoRepair: false, autoMend: true, autoFly: true, flyMin: 100, ...o.settings };
+  // (decision 0121 addendum 6: with autoMend or mendOnTheWay on a Mending elytra is mended, never renewed unasked; these
+  // cases are about the renewal itself: nothing mends it here, test/unit/el1.test.ts has the cases with a source on)
+  const settings: Record<string, unknown> = { toolWearLimit: 10, mendAt: 10, autoRepair: false, autoMend: false, autoFly: true, flyMin: 100, ...o.settings };
   const reach = (): boolean => Math.hypot(pos.x - HOME.x, pos.z - HOME.z) <= 24;
   const count = (names: readonly string[]): number => slots.reduce((a, s) => a + (s && names.includes(s.name) ? s.count : 0), 0);
   const elytraState = (): ElytraState => elytraPieces({ slots, window: (id) => (id === 120 ? { slots: armour } : undefined) }, [], { count: 0, inReach: false });
@@ -248,20 +250,22 @@ describe('the upkeep spends a renewal only when a trip needs it (decideElytra)',
     expect(decideElytra(round()).keep).toBeUndefined(); // (renewed: nothing kept)
   });
 
-  it('the build hook says it (asks: once a job); the upkeep\'s own renewal passes the Mending rule (a trip needs it)', async () => {
+  it('the build hook says it (asks: once a job); the upkeep renews a Mending elytra above half no more (decision 0121 addendum 6)', async () => {
     const trips: UpkeepUse = { job: 'this build', trips: { count: 30, blocks: 240 } };
-    const kept = world({ slots: membranes(4), worn: elyItem(51, 31), at: atHome, anvils: [ANVIL], level: 50, settings: { autoRepair: true } });
+    // (decision 0121 addendum 6: a Mending elytra goes to the anvil only worn, 44 or under, with nothing to mend it)
+    const kept = world({ slots: membranes(4), worn: elyItem(44, 31), at: atHome, anvils: [ANVIL], level: 50, settings: { autoRepair: true } });
     const r = await new RepairController(kept.d).upkeep(trips, () => false);
     expect(r.lines).toEqual([]);
     expect(r.asks).toHaveLength(1);
     expect(r.asks[0]).toMatch(/^the elytra has 1 renewal left \(prior-work penalty 31\) and I keep it/);
     expect(kept.armour[1]).toMatchObject({ repairCost: 31 });
-    // trips so long that an elytra above half does not cover the next two: the upkeep renews it (its job passes `anyway`)
+    // trips so long that an elytra above half does not cover the next two: renewed from Track K11 to EL1, no longer
     const far: UpkeepUse = { job: 'this build', trips: { count: 6, blocks: 6000 } };
     const w = world({ slots: membranes(4), worn: elyItem(220, 0), at: atHome, anvils: [ANVIL], settings: { autoRepair: true } });
     expect(mendFirst(ely(220))).toBe(true);
     const f = await new RepairController(w.d).upkeep(far, () => false);
-    expect(f.lines[0]).toMatch(/^upkeep: renewed the elytra with 2 phantom membranes/);
+    expect(f.lines).toEqual([]);
+    expect(f.logs[0]).toMatch(/renewed at an anvil only once it is worn \(44 or under\)/);
   });
 });
 

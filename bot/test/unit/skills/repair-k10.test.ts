@@ -38,7 +38,9 @@ function world(o: { slots: Slots; worn?: ItemStack | null; at: Vec3; anvils?: Ve
   let home = o.home ?? 0;
   let homeElytra = o.homeElytra ?? 0;
   let level = o.level ?? 30;
-  const settings: Record<string, unknown> = { toolWearLimit: 10, mendAt: 10, autoRepair: false, autoMend: true, autoFly: true, flyMin: 100, ...o.settings };
+  // (decision 0121 addendum 6: with autoMend or mendOnTheWay on a Mending elytra is mended, never renewed unasked; these
+  // cases are about the renewal itself: nothing mends it here, test/unit/el1.test.ts has the cases with a source on)
+  const settings: Record<string, unknown> = { toolWearLimit: 10, mendAt: 10, autoRepair: false, autoMend: false, autoFly: true, flyMin: 100, ...o.settings };
   const reach = (): boolean => Math.hypot(pos.x - HOME.x, pos.z - HOME.z) <= 24;
   const count = (names: readonly string[]): number => slots.reduce((a, s) => a + (s && names.includes(s.name) ? s.count : 0), 0);
   const elytraState = (): ElytraState => {
@@ -304,7 +306,8 @@ describe('the upkeep never holds a build longer than it priced (Track K10)', () 
   it('a walk to the anvil that runs past twice its price and UPKEEP.overrunS: given up, said, the build goes on', async () => {
     const slots = empty();
     slots[3] = item('phantom_membrane', { count: 4 });
-    const w = world({ slots, worn: elyItem(51), at: { x: 0.5, y: 64, z: 0.5 }, anvils: [{ x: 6, y: 64, z: 0 }], settings: { autoRepair: true } });
+    // (decision 0121 addendum 6: the upkeep renews a Mending elytra only worn, 44 or under, with nothing to mend it)
+    const w = world({ slots, worn: elyItem(44), at: { x: 0.5, y: 64, z: 0.5 }, anvils: [{ x: 6, y: 64, z: 0 }], settings: { autoRepair: true } });
     w.d.walkTo = (p) => {
       w.calls.push(`walk ${p.x} ${p.y} ${p.z}`);
       w.clock.now += 120_000; // a walk that wandered for two minutes
@@ -314,13 +317,13 @@ describe('the upkeep never holds a build longer than it priced (Track K10)', () 
     expect(w.calls).toEqual(['walk 6 64 0', 'cancel']);
     expect(r.lines).toHaveLength(1);
     expect(r.lines[0]).toMatch(/^upkeep: the elytra renewal was given up after 120 s \(its stop was priced at \d+ s; walking to the anvil at 6 64 0\): this build goes on without it$/);
-    expect(w.armour[1]?.damage).toBe(381); // not renewed, still worn
+    expect(w.armour[1]?.damage).toBe(388); // not renewed, still worn
   });
 
   it('a stop within its price is done as before', async () => {
     const slots = empty();
     slots[3] = item('phantom_membrane', { count: 4 });
-    const w = world({ slots, worn: elyItem(51), at: { x: 0.5, y: 64, z: 0.5 }, anvils: [{ x: 6, y: 64, z: 0 }], settings: { autoRepair: true } });
+    const w = world({ slots, worn: elyItem(44), at: { x: 0.5, y: 64, z: 0.5 }, anvils: [{ x: 6, y: 64, z: 0 }], settings: { autoRepair: true } });
     const r = await new RepairController(w.d).upkeep(trips, () => false);
     expect(r.lines[0]).toMatch(/^upkeep: renewed the elytra with 4 phantom membranes/);
     expect(overLine('the elytra renewal', { s: 75, stopS: 21, phase: 'at the anvil' }, 'this build')).toBe('upkeep: the elytra renewal was given up after 75 s (its stop was priced at 21 s; at the anvil): this build goes on without it');

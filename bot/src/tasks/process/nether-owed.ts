@@ -345,6 +345,11 @@ export class ParkedReturn extends BaseProcess {
     this.busy = false;
   }
 
+  /** What is owed back now, each with its wear (`!elytra status` says a parked elytra as the bot's own, never as a spare). */
+  owed(): StackId[] {
+    return this.d.ledger.ids();
+  }
+
   behaviour(): string {
     return this.busy ? `taking ${owedWords(this.d.ledger.ids())} a Nether trip left at home back` : 'parked-return (auto)';
   }

@@ -51,6 +51,7 @@ import type { CollectOptions, CollectResult } from '../collect/collect.ts';
 import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, type ContainerSnapshot, type DepositResult, type OpenResult } from '../container/chest.ts';
 import { BoxOps } from '../supply/boxes.ts'; // Track BJ
 import { isFireworksBox } from '../fly/kit.ts'; // Track AU: the fireworks box is never unloaded
+import { elytraWearOf } from '../supply/elytra.ts'; // decision 0121 addendum 6: the elytras' wear in the chest memory
 import type { DigOptions, DigResult } from '../dig/digger.ts';
 import type { PathResult } from '../nav/astar.ts';
 import type { NavGoal } from '../nav/goals.ts';
@@ -771,6 +772,10 @@ export class HomeLogistics {
     delete r3.bow;
     const bow = Math.max(0, ...view.slots.map((st) => bowScore(st)));
     if (bow > 0) r3.bow = bow;
+    // the loose elytras' wear (`!elytra status` and the spare renewal: a count alone said a parked elytra as a worn spare)
+    delete r3.elytra;
+    const wear = elytraWearOf(view.slots);
+    if (wear.length) r3.elytra = wear;
     const rec: ChestRecord = Object.keys(inBoxes).length ? { ...r3, inBoxes } : r3;
     mem.set(rec);
     return rec;

@@ -177,7 +177,7 @@ describe('the lines', () => {
     expect(pieceLine({ left: 40, mending: true }, TW)).toBe('40/432 (set aside to be mended)');
     expect(elytraLine(state(piece('back', 58)), TW)).toMatch(/^elytra 58\/432 \(covers about \d+ blocks\) on; no spare \(carried, in the boxes or at home in reach\)$/);
     expect(elytraLine(state(piece('kit', 58, 9), [piece('loose', 20, 10)]), TW)).toMatch(/; no spare \(carried, in the boxes or at home in reach\); worn spares: 20 loose$/);
-    expect(elytraLine(state(piece('kit', 58, 9), [piece('loose', 432, 10), piece('box', 400, 20, { inBox: 1 })], 2, false), TW)).toMatch(/; spares: 432 loose, 400 in a box, 2 at home \(out of reach\)$/);
+    expect(elytraLine(state(piece('kit', 58, 9), [piece('loose', 432, 10), piece('box', 400, 20, { inBox: 1 })], 2, false), TW)).toMatch(/; spares: 432 loose, 400 in a box, 2 at home \(wear unknown, out of reach\)$/); // (Track EL1: a count alone is said as such)
     expect(elytraLine(state(undefined), TW)).toBe('no elytra; no spare (carried, in the boxes or at home in reach)');
     expect(panelElytraLine(state(piece('back', 410), [piece('box', 432, 20, { inBox: 0 })], 1), TW)).toBe('410/432 on, spares 432 (box), 1 at home');
     expect(panelElytraLine(state(piece('kit', 20, 9)), TW)).toBe('20/432 (worn)');

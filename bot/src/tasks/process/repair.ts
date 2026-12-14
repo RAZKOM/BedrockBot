@@ -22,8 +22,7 @@
 //   job's natural point (a build's start and its fetch rounds at home): the elytra for the trips the job still expects
 //   (renewed with membranes when that costs the job less time than walking the trips, a Mending one too), a set-aside
 //   tool for its digs (renewed with its material, or two set-aside ones combined). With autoRepair off it does nothing.
-//   The chore renews a Mending elytra too when an anvil renewal is quicker than mending it by experience (the chore's
-//   own rate), never the last renewal, and says once when an anvil near home would let it.
+//   The chore says once when an anvil near home would let it renew the elytra.
 // - Track K10 (decision 0121 addendum 2): `!repair` from wherever the bot is (RepairController.fromAnywhere). The means
 //   are what the storage index knows at home, boxed included, in reach or not, and the anvil is one within ANVIL_NEAR of
 //   the bot, else of home, else one seen or remembered (the world cache's marks) within ANVIL_SEEN of the bot
@@ -37,19 +36,27 @@
 //   anything moves (spentWhy); `!repair` on a Mending piece above half is refused with what mends it and the time
 //   (mendFirstWhy; `anyway` renews it, `last` too); the last renewal's refusal says how to spend it; the upkeep's own
 //   jobs pass `anyway` (its decision renews only when a trip needs the piece) and say once a job a last renewal it keeps.
+// - Track EL1 (decision 0121 addendum 6): a Mending elytra goes to an anvil only as a last resort (mendingLastResort):
+//   the chore and the upkeep never while autoMend or mendOnTheWay keeps it up, nor while it is over its worn limit, and
+//   never its last renewal; a typed `!repair` on one kept up is refused with what mends it unless `anyway` (K9's "the
+//   anvil is quicker than experience" above is gone: the owner's elytra spent five of its six renewals that way). The
+//   spare pass (`repairSpares`, default off, inside the chore): a worn spare elytra without Mending, carried or in the
+//   chests at home with its wear known (skills/supply/elytra.ts wornSpares), renewed with membranes at an anvil
+//   (planSpare, SpareJob), else two plain ones joined in the crafting grid (no levels); what it took out goes back into
+//   the chests; no anvil: one line, nothing done (the bot never places one).
 import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemStack } from '../../world/types.ts';
 import type { NearWalk } from '../../skills/nav/nearway.ts';
-import { checkOp, chooseBase, combineOp, materialOp, mendFirst, minCost, penaltyLine, pieceOf, pieceText, renewalsLeft, repairMaterials, TOO_EXPENSIVE, unitsNeeded, type AnvilOp, type AnvilPiece, type OpRefusal } from '../../skills/items/anvil.ts';
+import { checkOp, chooseBase, combineOp, materialOp, mendFirst, minCost, penaltyLine, pieceOf, pieceText, renewalsLeft, renewalsWord, repairMaterials, TOO_EXPENSIVE, unitsNeeded, type AnvilOp, type AnvilPiece, type OpRefusal } from '../../skills/items/anvil.ts';
 import type { AnvilOutcome, AnvilUse } from '../../skills/items/anvil-use.ts';
-import { covers, ELYTRA, ELYTRA_LOW_USES, type ElytraNeed, type ElytraState } from '../../skills/supply/elytra.ts';
-import { maxDurability } from '../../skills/survival/tools.ts';
+import { covers, ELYTRA, ELYTRA_LOW_USES, sameWear, wearOf, wornSpares, type ElytraNeed, type ElytraState, type WornSpare } from '../../skills/supply/elytra.ts';
+import { combinedDamage, maxDurability } from '../../skills/survival/tools.ts';
 import { USES_PER_XP } from '../../skills/survival/mend.ts';
 import { MEND_DEFAULT_MIN } from './mend.ts';
-import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, elytraHand, flySeconds, keepLine, mendOrRenew, parkLine, rocketHold, rocketsKeep, tripsWith, UPKEEP, usableTool, walkSeconds, type Means, type ParkItem, type ToolHand } from '../../skills/items/upkeep.ts';
-import { isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
+import { askLine, decideDigs, decideElytra, decidePark, decisionLog, doneLine, elytraHand, flySeconds, keepLine, parkLine, rocketHold, rocketsKeep, tripsWith, UPKEEP, usableTool, walkSeconds, type Means, type ParkItem, type ToolHand } from '../../skills/items/upkeep.ts';
+import { elytraMax, elytraWornLimit, isElytra, isFireworksBox, ROCKET } from '../../skills/fly/kit.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
 import { plural } from '../../chat/style.ts';
@@ -204,12 +211,42 @@ export function spentWhy(p: AnvilPiece): { why: string; notes: string[] } {
  * Track K11: `!repair` on a Mending piece above half (anvil.ts mendFirst): refused with what to do. `plan`: what the
  * renewal now would be (its levels and the renewals it leaves), or why it is refused (`last`: the one renewal left is kept).
  */
-export function mendFirstWhy(p: AnvilPiece, plan: RepairPlan): { why: string; notes: string[] } {
+export function mendFirstWhy(p: AnvilPiece, plan: RepairPlan, kept?: string): { why: string; notes: string[] } {
   const w = itemWord(p.name);
   const item = p.name.replace(/^minecraft:/, '');
   const left = renewalsLeft(p.repairCost);
   const now = left === 1 ? ' (its 1 renewal left is kept for when it is worn)' : plan.ok ? ` (a renewal now costs ${plan.op.cost} level${plan.op.cost === 1 ? '' : 's'} and leaves ${renewalsLeft(plan.op.result.repairCost)}; each one raises the next one's cost for good)` : ` (${left} renewals left; each one raises the next one's cost for good)`;
-  return { why: `the ${w} has Mending and ${p.left}/${p.max} uses: mend it rather than renew it${now}`, notes: [mendHint(p), left === 1 ? `!repair ${item} last spends it now` : `!repair ${item} anyway renews it now`] };
+  const by = kept && !mendFirst(p) ? `, and ${kept} keeps it up` : '';
+  return { why: `the ${w} has Mending and ${p.left}/${p.max} uses${by}: mend it rather than renew it${now}`, notes: [mendHint(p), left === 1 ? `!repair ${item} last spends it now` : `!repair ${item} anyway renews it now`] };
+}
+
+/**
+ * Decision 0121 addendum 6: what keeps a Mending piece up with no anvil, as the setting that does it: `autoMend` (the
+ * mend chore: smelts, fishing, ores, the night's fights at home, the Nether trip) or `mendOnTheWay` (the orbs of the
+ * bot's work picked up with the piece worn or held). Undefined: nothing at all.
+ */
+export function mendingSource(settings: Pick<RuntimeSettings, 'get'>): string | undefined {
+  if (settings.get('autoMend')) return 'autoMend';
+  if (settings.get('mendOnTheWay')) return 'mendOnTheWay';
+  return undefined;
+}
+
+const hasMend = (p: Pick<AnvilPiece, 'enchants'>): boolean => p.enchants.some((e) => e.id === 26);
+
+/**
+ * Decision 0121 addendum 6: the bot's own anvil renewal of a Mending elytra (the chore, the upkeep) is a last resort.
+ * Each renewal raises its prior-work penalty for good, and the owner's real elytra had spent five of its six (RC21:
+ * `1 renewal left`) while Mending kept it near 432. So: never while a Mending source keeps it up (mendingSource), never
+ * while it still flies (over its worn limit), and the renewal it would make is never its last (checkOp), so it can always
+ * be renewed once more. Undefined: it may be renewed; else why not, in the owner's words.
+ */
+export function mendingLastResort(p: Pick<AnvilPiece, 'left' | 'max' | 'enchants'>, settings: Pick<RuntimeSettings, 'get'>, toolWearLimit: number): string | undefined {
+  if (!hasMend(p)) return undefined;
+  const src = mendingSource(settings);
+  if (src) return `the elytra has Mending and ${src} keeps it up: it goes to no anvil (each renewal raises its prior-work penalty for good)`;
+  const limit = elytraWornLimit(toolWearLimit, { elytraMending: true });
+  if (p.left > limit) return `the elytra has Mending and ${p.left}/${p.max} uses: renewed at an anvil only once it is worn (${limit} or under) with nothing to mend it`;
+  return undefined;
 }
 
 /**
@@ -219,14 +256,15 @@ export function mendFirstWhy(p: AnvilPiece, plan: RepairPlan): { why: string; no
  * On the live world the status offered `full with 1 phantom membrane for 32 levels` for a Mending elytra at 427/432 with
  * 1 renewal left, which `!repair` itself refuses.
  */
-export function renewOffer(p: AnvilPiece): string | undefined {
+export function renewOffer(p: AnvilPiece, kept?: string): string | undefined {
   const units = unitsNeeded(p);
   const left = renewalsLeft(p.repairCost);
   if (units <= 0 || left <= 0) return undefined;
   const item = p.name.replace(/^minecraft:/, '');
   const mat = repairMaterials(p.name)?.[0] ?? 'material';
   const cost = `${units} ${itemWord(mat)}${units === 1 ? '' : 's'} for ${materialOp(p, mat, units)?.cost ?? p.repairCost + units} levels`;
-  const mending = mendFirst(p) ? `Mending mends it (!mend ${item}); ` : '';
+  // (decision 0121 addendum 6: a Mending elytra kept up by `kept` is offered as `!repair` treats it: mend, or anyway)
+  const mending = mendFirst(p) || (kept && hasMend(p)) ? `Mending mends it (!mend ${item}); ` : '';
   if (left === 1) return `${mending}its 1 renewal left is kept for when it is worn (!repair ${item} last spends it: ${cost})`;
   if (mending) return `${mending}!repair ${item} anyway renews it (${cost})`;
   return `full with ${cost}`;
@@ -342,6 +380,10 @@ export interface RepairDeps {
   loaded?(p: Vec3, radius: number): boolean;
   /** Track K10: the trip to `to` the way `!goto` goes (flown when the kit covers it, else walked): arrived, or why not. */
   travel?(to: Vec3, why: string): Promise<{ ok: boolean; why?: string | undefined; interrupted?: boolean }>;
+  /** Decision 0121 addendum 6: one elytra out of the chests at home that `accept` takes (read at the chest). */
+  spareFromHome?(accept: (st: ItemStack) => boolean, cancelled: () => boolean): Promise<{ got: number; why?: string | undefined }>;
+  /** Decision 0121 addendum 6: the items in player slots `a` and `b` joined in the crafting grid (the result in `a`). */
+  gridJoin?(a: number, b: number): Promise<{ ok: boolean; why?: string | undefined }>;
   log?: Logger;
   now?: () => number;
 }
@@ -554,8 +596,10 @@ export class RepairJob {
       return end(`the trip home first: ${why}`, 'travel');
     };
     let plan = planRepair(this.input(d, target, true, reach || trip));
-    // Track K11: a Mending piece above half is mended, not renewed (a renewal's penalty lasts), unless asked
-    if (!this.ask.anyway && !this.ask.last && mendFirst(target.piece)) return notes(mendFirstWhy(target.piece, plan));
+    // Track K11: a Mending piece above half is mended, not renewed (a renewal's penalty lasts), unless asked; decision 0121
+    // addendum 6: a Mending elytra kept up by a Mending source too, whatever its uses
+    const kept = sameName(this.ask.item, ELYTRA) && hasMend(target.piece) ? mendingSource(d.settings) : undefined;
+    if (!this.ask.anyway && !this.ask.last && (mendFirst(target.piece) || kept)) return notes(mendFirstWhy(target.piece, plan, kept));
     // a second elytra only in the chests at home: fetched, then planned (its uses are read at the chest)
     const es = d.elytra();
     let missing = '';
@@ -777,14 +821,197 @@ export class RepairProcess extends BaseProcess {
 }
 
 /** The background renewal (auto, PRIORITY.chore; see the file comment). Registered once; never done. */
+// ---- decision 0121 addendum 6: the worn spare elytras -------------------------------------------------------------------
+
+/** What the spare pass does: one spare renewed with membranes, two plain ones joined in the grid, or the ones it took put back. */
+export type SparePlan =
+  | { kind: 'membranes'; spare: WornSpare; op: AnvilOp }
+  | { kind: 'grid'; a: WornSpare; b: WornSpare; left: number }
+  /** elytras an interrupted pass took out of the chests at home and left carried: put back */
+  | { kind: 'return'; slots: number[] };
+
+const usesWord = (left: number): string => `${left}/${elytraMax()}`;
+const elytraSlots = (slots: readonly (ItemStack | null)[]): number[] => slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && isElytra(s.name) ? [i] : []));
+
+/** A worn spare as an anvil piece: one carried read from its slot, one at home from the chest memory's wear. */
+function sparePiece(d: RepairDeps, w: WornSpare): AnvilPiece {
+  if (w.slot !== undefined) {
+    const p = pieceFrom(d.inventory.slots[w.slot], d.inventory.rawItem?.(0, w.slot));
+    if (p) return p;
+  }
+  return { name: ELYTRA, left: w.left, max: elytraMax(), repairCost: w.repairCost ?? 0, enchants: w.unbreaking ? [{ id: 17, lvl: w.unbreaking }] : [] };
+}
+
+/**
+ * Decision 0121 addendum 6: what the spare pass would do now, or why nothing (with the one line for the owner when only
+ * an anvil is missing). The most worn spare (skills/supply/elytra.ts wornSpares: no Mending, under ELYTRA_LOW_USES over its
+ * worn limit, carried loose or in the chests at home in reach with its wear known, never one a trip parked) is renewed
+ * with phantom membranes at an anvil when the membranes to hand (carried, boxed, at home in reach) bring it over that
+ * line, the levels are there and it is not its last renewal (checkOp). Else the two most worn spares with no enchantment
+ * are joined in the crafting grid: both pieces' uses and 5 % of 432, no levels, the prior-work penalty back to 0 (the
+ * grid keeps no enchantment; measured on BDS: 58 + 40 -> 119/432).
+ */
+export function planSpare(d: RepairDeps): { plan?: SparePlan; why?: string; ask?: string } {
+  const s = d.elytra();
+  if (!s) return { why: 'no elytra known' };
+  const tw = d.settings.get('toolWearLimit');
+  const spares = wornSpares(s, tw);
+  if (!spares.length) return { why: 'no worn spare elytra' };
+  const mats = repairMaterials(ELYTRA) ?? [];
+  const a = d.available(mats);
+  const have = a.loose + a.boxes + (a.homeInReach ? a.home : 0);
+  const anvil = findAnvil(d);
+  const near = anvil && anvil.distance <= ANVIL_WALK + 2;
+  const first = spares[0]!;
+  let why = 'no phantom membranes (carried, boxed or at home)';
+  let ask: string | undefined;
+  const op = have > 0 ? materialOp(sparePiece(d, first), mats[0]!, have) : undefined;
+  if (op) {
+    const refusal = checkOp(op, d.level());
+    const enough = covers({ left: op.result.left, mending: false, unbreaking: first.unbreaking ?? 0 }, tw, { uses: ELYTRA_LOW_USES });
+    if (refusal) why = `the spare elytra (${usesWord(first.left)}): ${refusal.why}`;
+    else if (!enough) why = `${plural(have, 'phantom membrane')} would not bring the spare elytra (${usesWord(first.left)}) ${ELYTRA_LOW_USES} uses over its worn limit`;
+    else if (near) return { plan: { kind: 'membranes', spare: first, op } };
+    else {
+      why = noAnvilChore(d);
+      ask = `an anvil within ${anvilHomeRadius(d)} blocks of home would let me renew the spare elytra (${usesWord(first.left)}: ${plural(op.units ?? 0, 'phantom membrane')}, ${plural(op.cost, 'level')})`;
+    }
+  }
+  // (a carried one's enchantments read from its slot, one at home's from the chest memory)
+  const plain = spares.filter((x) => (x.slot !== undefined ? (d.inventory.slots[x.slot]?.enchants?.length ?? 0) : (x.enchants ?? 0)) === 0);
+  if (plain.length >= 2 && d.gridJoin) {
+    const [x, y] = plain as [WornSpare, WornSpare];
+    const left = elytraMax() - combinedDamage(ELYTRA, elytraMax() - x.left, elytraMax() - y.left);
+    if (left > Math.max(x.left, y.left)) return { plan: { kind: 'grid', a: x, b: y, left } };
+  }
+  return { why, ...(ask ? { ask } : {}) };
+}
+
+/** What a spare pass did: the line said (what it cost), or why not. */
+export interface SpareReport {
+  ok: boolean;
+  reason: 'done' | 'refused' | 'failed' | 'interrupted';
+  why?: string;
+  line?: string;
+  repair?: RepairReport;
+}
+
+/**
+ * Decision 0121 addendum 6: one spare pass. A spare at home is taken out of the chests (the one whose wear the memory
+ * read, matched at the chest), renewed by a RepairJob on its slot (`anyway`: it has no Mending) or joined in the grid,
+ * and everything this pass took out goes back into the chests at home (HomeLogistics.park), renewed or not. `home` is the
+ * chore's: the slots taken out and not yet put back (an interrupted pass puts them back on its next turn).
+ */
+export class SpareJob {
+  phase = 'starting';
+  readonly plan: SparePlan;
+  private readonly home: Set<number>;
+
+  constructor(plan: SparePlan, home: Set<number>) {
+    this.plan = plan;
+    this.home = home;
+  }
+
+  line(): string {
+    const p = this.plan;
+    if (p.kind === 'membranes') return `renewing a spare elytra (${usesWord(p.spare.left)}): ${this.phase}`;
+    if (p.kind === 'grid') return `joining two worn spare elytras: ${this.phase}`;
+    return 'putting spare elytras back in the chests at home';
+  }
+
+  /** The spare in a player slot: carried already, or taken out of the chests at home (its wear matched at the chest). */
+  private async bring(d: RepairDeps, w: WornSpare, cancelled: () => boolean): Promise<{ slot: number } | { why: string; interrupted?: true }> {
+    if (w.where === 'loose' && w.slot !== undefined) return { slot: w.slot };
+    if (!d.spareFromHome) return { why: 'no way to the chests at home' };
+    this.phase = 'a spare elytra out of the chests at home';
+    const before = new Set(elytraSlots(d.inventory.slots));
+    const r = await d.spareFromHome((st) => isElytra(st.name) && sameWear(wearOf(st), w), cancelled);
+    const slot = elytraSlots(d.inventory.slots).find((i) => !before.has(i));
+    if (slot !== undefined) this.home.add(slot);
+    if (cancelled()) return { why: '', interrupted: true };
+    if (r.got <= 0 || slot === undefined) return { why: `the spare elytra (${usesWord(w.left)}) was not in the chests at home${r.why ? ` (${r.why})` : ''}` };
+    return { slot };
+  }
+
+  async run(d: RepairDeps, cancelled: () => boolean): Promise<SpareReport> {
+    const p = this.plan;
+    const stop: SpareReport = { ok: false, reason: 'interrupted' };
+    let rep: SpareReport;
+    if (p.kind === 'return') rep = { ok: true, reason: 'done' };
+    else if (p.kind === 'membranes') {
+      const at = await this.bring(d, p.spare, cancelled);
+      if ('interrupted' in at) return stop;
+      if ('why' in at) rep = { ok: false, reason: 'failed', why: at.why };
+      else {
+        this.phase = 'at the anvil';
+        const r = await new RepairJob({ item: ELYTRA, slot: at.slot, mode: 'membranes', anyway: true, ...(p.op.units ? { units: p.op.units } : {}) }).run(d, cancelled);
+        if (r.reason === 'interrupted' || cancelled()) return stop;
+        const op = r.op;
+        if (!r.ok || !op) rep = { ok: false, reason: r.reason === 'refused' ? 'refused' : 'failed', why: r.why ?? 'failed', repair: r };
+        else {
+          const left = r.after?.left ?? op.result.left;
+          const renewals = renewalsWord(r.after?.repairCost ?? op.result.repairCost);
+          rep = { ok: true, reason: 'done', repair: r, line: `renewed a spare elytra: ${op.target.left} -> ${usesWord(left)} with ${plural(op.units ?? 0, 'phantom membrane')} for ${plural(r.paid ?? op.cost, 'level')}${renewals ? ` (${renewals})` : ''}` };
+        }
+      }
+    } else {
+      const x = await this.bring(d, p.a, cancelled);
+      if ('interrupted' in x) return stop;
+      const y = 'why' in x ? x : await this.bring(d, p.b, cancelled);
+      if ('interrupted' in y) return stop;
+      if ('why' in x || 'why' in y) rep = { ok: false, reason: 'failed', why: 'why' in x ? x.why : (y as { why: string }).why };
+      else {
+        this.phase = 'joining them in the crafting grid';
+        const g = await d.gridJoin!(x.slot, y.slot);
+        if (cancelled()) return stop;
+        if (!g.ok) rep = { ok: false, reason: 'failed', why: `the crafting grid did not join them (${g.why ?? 'no reason'})` };
+        else {
+          this.home.delete(y.slot);
+          const st = d.inventory.slots[x.slot];
+          const left = st && isElytra(st.name) ? elytraMax() - (st.damage ?? 0) : p.left;
+          rep = { ok: true, reason: 'done', line: `joined two worn spare elytras (${p.a.left} and ${usesWord(p.b.left)}) in the crafting grid: one at ${usesWord(left)}, no levels` };
+        }
+      }
+    }
+    // what this pass took out of the chests at home goes back, renewed or not
+    const slots = [...this.home].filter((i) => isElytra(d.inventory.slots[i]?.name ?? ''));
+    if (slots.length && d.park) {
+      this.phase = 'back into the chests at home';
+      const r = await d.park(slots, cancelled);
+      if (cancelled()) return stop;
+      const moved = Object.entries(r.parked).reduce((n, [k, c]) => n + (isElytra(k) ? c : 0), 0);
+      for (const i of slots) if (!isElytra(d.inventory.slots[i]?.name ?? '')) this.home.delete(i);
+      if (moved >= slots.length) this.home.clear();
+      const back = moved > 0 ? 'back in the chests at home' : `still carried (${r.reason ?? 'the chests at home took none'})`;
+      if (rep.line) rep.line += `; ${back}`;
+      else if (p.kind === 'return') rep.line = `put ${plural(moved, 'spare elytra', 'spare elytras')} back in the chests at home${moved < slots.length ? `; ${back}` : ''}`;
+    } else this.home.clear();
+    this.phase = 'done';
+    return rep;
+  }
+}
+
+/** The chore's log line as a spare pass starts. */
+function spareStart(p: SparePlan): string {
+  if (p.kind === 'membranes') return `a worn spare elytra (${usesWord(p.spare.left)}${p.spare.where === 'home' ? ', in the chests at home' : ', carried'}): renewing it with ${plural(p.op.units ?? 0, 'phantom membrane')} for ${plural(p.op.cost, 'level')}; ${penaltyLine(p.op)}`;
+  if (p.kind === 'grid') return `two worn spare elytras (${p.a.left} and ${usesWord(p.b.left)}): joining them in the crafting grid (one at ${usesWord(p.left)}, no levels)`;
+  return `${plural(p.slots.length, 'spare elytra', 'spare elytras')} I took out of the chests at home: putting them back`;
+}
+
 export class RepairChore extends BaseProcess {
   readonly kind = 'auto' as const;
   readonly name = 'repair';
   private job: RepairJob | undefined;
+  /** Decision 0121 addendum 6: the spare pass under way (repairSpares). */
+  private spare: SpareJob | undefined;
+  /** The slots a spare pass took out of the chests at home and has not put back. */
+  private readonly fromHome = new Set<number>();
   private lastCheck = -Infinity;
   nextTry = -Infinity;
-  readonly stats = { checks: 0, started: 0, finished: 0 };
+  readonly stats = { checks: 0, started: 0, finished: 0, spares: 0 };
   last: RepairReport | undefined;
+  /** Decision 0121 addendum 6: the last spare pass. */
+  lastSpare: SpareReport | undefined;
   lastWhy = '';
   private readonly c: RepairController;
 
@@ -799,7 +1026,7 @@ export class RepairChore extends BaseProcess {
   }
 
   get running(): boolean {
-    return this.job !== undefined;
+    return this.job !== undefined || this.spare !== undefined;
   }
 
   /** Why the chore would not renew the elytra now (undefined: it would). */
@@ -809,9 +1036,9 @@ export class RepairChore extends BaseProcess {
 
   /**
    * Why the chore would not renew the elytra now (undefined: it would), and (Track K9) the one line for the owner when
-   * only an anvil is missing. A Mending elytra is renewed too when the anvil is quicker than mending it by experience at
-   * the chore's rate (skills/items/upkeep.ts mendOrRenew: the walk, the fetch, the operation and the renewal's price
-   * against the points over UPKEEP.mendChorePpm with autoMend on, never with it off); before, never.
+   * only an anvil is missing. A Mending elytra only as a last resort (decision 0121 addendum 6, mendingLastResort): no
+   * Mending source on and worn to its limit, and never its last renewal; from Track K9 to it the chore renewed one
+   * whenever the anvil was quicker than mending it by experience, and the owner's elytra spent five of its six renewals.
    */
   look(): { why?: string; ask?: string } {
     const d = this.c.d;
@@ -827,11 +1054,8 @@ export class RepairChore extends BaseProcess {
     // Track K10: the anvil by home counts too (the bot idles within REPAIR_HOME of home, the anvil may be farther from it),
     // and the walk to it is priced from where the bot stands
     const anvil = findAnvil(d);
-    if (p.ok && cur.mending) {
-      const a = d.available(repairMaterials(ELYTRA) ?? []);
-      const m = mendOrRenew(p.op, anvil ? anvil.distance : 0, { loose: a.loose, boxes: a.boxes, home: a.homeInReach ? a.home : 0 }, d.settings.get('autoMend') ? UPKEEP.mendChorePpm : 0);
-      if (!m.renew) return { why: `the elytra has Mending and mending it by experience is quicker here (${m.why})` };
-    }
+    const veto = mendingLastResort(t.piece, d.settings, tw);
+    if (veto) return { why: veto };
     if (!anvil || anvil.distance > ANVIL_WALK + 2) {
       const ask = p.ok ? `an anvil within ${anvilHomeRadius(d)} blocks of home would let me renew the elytra (${p.op.units} phantom membrane${p.op.units === 1 ? '' : 's'}, ${p.op.cost} level${p.op.cost === 1 ? '' : 's'}) and fly the trips I walk now` : undefined;
       return { why: noAnvilChore(d), ...(ask ? { ask } : {}) };
@@ -839,16 +1063,28 @@ export class RepairChore extends BaseProcess {
     return p.ok ? {} : { why: p.why };
   }
 
-  /** Track K9: the no-anvil line was said this session (again only after an anvil was found or the elytra renewed). */
+  /** Track K9 / decision 0121 addendum 6: the no-anvil line was said this session (again only after an anvil was found or a renewal ran). */
   private asked = false;
+  private askedSpare = false;
+
+  /** Decision 0121 addendum 6: what the spare pass would do now (planSpare), or the spares this chore took out to put back. */
+  lookSpare(): { plan?: SparePlan; why?: string; ask?: string } {
+    const d = this.c.d;
+    const back = [...this.fromHome].filter((i) => isElytra(d.inventory.slots[i]?.name ?? ''));
+    if (back.length) return { plan: { kind: 'return', slots: back } };
+    this.fromHome.clear();
+    return planSpare(d);
+  }
 
   override wants(): boolean {
     const d = this.c.d;
-    if (this.job) return d.isDay() && !d.threat();
+    if (this.job || this.spare) return d.isDay() && !d.threat();
     const now = this.c.now();
     if (now - this.lastCheck < CHECK_MS || now < this.nextTry) return false;
     this.lastCheck = now;
-    if (!d.settings.get('autoRepair')) return false;
+    const hand = !!d.settings.get('autoRepair');
+    const spares = !!d.settings.get('repairSpares');
+    if (!hand && !spares) return false;
     if (!d.isDay() || d.processes.userProcesses().length > 0 || !(d.idle?.() ?? true)) return false;
     const home = d.home();
     if (!home) {
@@ -857,38 +1093,86 @@ export class RepairChore extends BaseProcess {
     }
     const me = d.position();
     if (Math.hypot(me.x - home.x, me.z - home.z) > REPAIR_HOME || d.threat()) return false;
+    let why: string | undefined;
     const cur = d.elytra()?.current;
-    if (!cur || covers(cur, d.settings.get('toolWearLimit'), { uses: ELYTRA_LOW_USES })) return false;
-    this.stats.checks++;
-    const look = this.look();
-    const why = look.why;
-    if (why) {
-      this.lastWhy = why;
-      this.nextTry = now + REPAIR_BACKOFF_MS;
+    if (hand && cur && !covers(cur, d.settings.get('toolWearLimit'), { uses: ELYTRA_LOW_USES })) {
+      this.stats.checks++;
+      const look = this.look();
+      why = look.why;
+      if (!why) {
+        this.asked = false;
+        this.job = new RepairJob({ item: ELYTRA, mode: 'membranes' });
+        this.stats.started++;
+        this.lastWhy = '';
+        const t = this.job.locate(d);
+        const lr = cur.mending && t ? ` (Mending, worn and nothing mends it: a last resort; prior-work penalty ${t.piece.repairCost}, ${renewalsLeft(t.piece.repairCost)} renewals left before it)` : '';
+        d.log?.info(`repair chore: the elytra at ${cur.left} uses${lr}: renewing it with phantom membranes`);
+        return true;
+      }
       // Track K9: only an anvil is missing: said once (the anvil is the owner's block; the bot never places one)
       if (look.ask && !this.asked) {
         this.asked = true;
         d.log?.info(`repair chore: ${look.ask}`);
         d.say?.(look.ask);
       } else if (!look.ask && why !== noAnvilChore(d)) this.asked = false;
-      return false;
     }
-    this.asked = false;
-    this.job = new RepairJob({ item: ELYTRA, mode: 'membranes' });
-    this.stats.started++;
-    this.lastWhy = '';
-    d.log?.info(`repair chore: the elytra at ${cur.left} uses${cur.mending ? ' (Mending: the anvil is quicker than mending it by experience)' : ''}: renewing it with phantom membranes`);
-    return true;
+    // decision 0121 addendum 6: the worn spares (repairSpares, default off)
+    if (spares) {
+      const sp = this.lookSpare();
+      if (sp.plan) {
+        if (sp.plan.kind !== 'return') this.askedSpare = false;
+        this.spare = new SpareJob(sp.plan, this.fromHome);
+        this.stats.spares++;
+        this.lastWhy = '';
+        d.log?.info(`repair chore: ${spareStart(sp.plan)}`);
+        return true;
+      }
+      if (sp.ask && !this.askedSpare) {
+        this.askedSpare = true;
+        d.log?.info(`repair chore: ${sp.ask}`);
+        d.say?.(sp.ask);
+      }
+      // (no worn spare: nothing to wait for; a refusal waits like the elytra's)
+      if (sp.why && sp.why !== 'no worn spare elytra') why = why ? `${why}; spares: ${sp.why}` : `spares: ${sp.why}`;
+    }
+    if (why) {
+      this.lastWhy = why;
+      this.nextTry = now + REPAIR_BACKOFF_MS;
+    }
+    return false;
   }
 
   drop(): void {
-    if (!this.job) return;
+    if (!this.job && !this.spare) return;
     this.job = undefined;
+    this.spare = undefined;
     this.token++;
     if (this.controlled) this.c.d.cancel();
   }
 
   protected run(t: number): void {
+    if (this.spare) {
+      // decision 0121 addendum 6: planned again on what is carried now (an interrupted pass's spares are put back first)
+      const sp = this.lookSpare();
+      if (!sp.plan) {
+        this.spare = undefined;
+        this.endSpare({ ok: false, reason: 'refused', why: sp.why ?? 'nothing to do' });
+        return;
+      }
+      const fresh = new SpareJob(sp.plan, this.fromHome);
+      this.spare = fresh;
+      void this.c.serial(() => fresh.run(this.c.d, () => t !== this.token || this.spare !== fresh)).then(
+        (r) => {
+          if (this.spare !== fresh || r.reason === 'interrupted') return;
+          this.endSpare(r);
+        },
+        (err: unknown) => {
+          this.c.d.log?.warn(`repair chore: ${err instanceof Error ? err.message : String(err)}`);
+          if (this.spare === fresh) this.endSpare(undefined);
+        },
+      );
+      return;
+    }
     const job = this.job;
     if (!job) return;
     const fresh = new RepairJob(job.ask);
@@ -920,12 +1204,27 @@ export class RepairChore extends BaseProcess {
     this.c.d.cancel();
   }
 
+  /** Decision 0121 addendum 6: a spare pass's end: its line said (what it cost), the next look after the back-off. */
+  private endSpare(r: SpareReport | undefined): void {
+    this.spare = undefined;
+    this.lastSpare = r;
+    this.stats.finished++;
+    // (a pass that put spares back looks again soon: the plan it was cut from may still stand)
+    this.nextTry = this.c.now() + (r?.ok ? CHECK_MS : REPAIR_BACKOFF_MS);
+    if (r && !r.ok) this.lastWhy = `spares: ${r.why ?? 'failed'}`;
+    const d = this.c.d;
+    d.log?.info(`repair chore: spares: ${r ? (r.line ?? r.why ?? r.reason) : 'error'}`);
+    if (r?.line) d.say?.(r.line);
+    d.afterJob?.();
+  }
+
   protected override reset(): void {
     this.job = undefined;
+    this.spare = undefined;
   }
 
   behaviour(): string {
-    return this.job ? `${this.job.line()} (auto)` : 'repair (auto)';
+    return this.job ? `${this.job.line()} (auto)` : this.spare ? `${this.spare.line()} (auto)` : 'repair (auto)';
   }
 
   status(): ProcessStatus {
@@ -1059,7 +1358,9 @@ export class RepairController {
       const t = job.locate(d);
       if (t) {
         const spares = (d.elytra()?.spares ?? []).map((p) => ({ left: p.left, mending: p.mending, unbreaking: p.unbreaking ?? 0 }));
-        const dec = decideElytra({ piece: t.piece, spares, trips: trips.count, blocks: trips.blocks, toolWearLimit: tw, anvil: near(), levels: d.level(), membranes: means(repairMaterials(ELYTRA) ?? []), mendPpm: use.mendPpm ?? 0 });
+        // (decision 0121 addendum 6: a Mending elytra goes to an anvil only as a last resort, whatever the time it saves)
+        const veto = mendingLastResort(t.piece, d.settings, tw);
+        const dec = decideElytra({ piece: t.piece, spares, trips: trips.count, blocks: trips.blocks, toolWearLimit: tw, anvil: near(), levels: d.level(), membranes: means(repairMaterials(ELYTRA) ?? []), mendPpm: use.mendPpm ?? 0, ...(veto ? { noRenew: veto } : {}) });
         out.logs.push(`upkeep: the elytra ${t.piece.left}/${t.piece.max} for ${trips.count} trip${trips.count === 1 ? '' : 's'} of ${Math.round(trips.blocks)} blocks: ${decisionLog(dec)}`);
         if (dec.best.kind === 'renew') {
           const h = await this.serial(() => this.held(dec.best.stopS, cancelled, job, (c) => job.run(d, c)));
@@ -1217,7 +1518,8 @@ export class RepairController {
       // Track K11: the command that would do it: `!repair last` for the last renewal, `!repair anyway` for a Mending piece above half
       const p0 = planRepair(input);
       const p = p0.ok ? p0 : planRepair({ ...input, last: true });
-      const cmd = `!repair${!p0.ok && p0.kind === 'last' ? ' last' : mendFirst(t.piece) ? ' anyway' : ''}`;
+      const kept = hasMend(t.piece) ? mendingSource(this.d.settings) : undefined; // (decision 0121 addendum 6: kept up: `anyway`)
+      const cmd = `!repair${!p0.ok && p0.kind === 'last' ? ' last' : mendFirst(t.piece) || kept ? ' anyway' : ''}`;
       const tw = this.d.settings.get('toolWearLimit');
       const after = (op: AnvilOp): boolean => covers({ left: op.result.left, mending: op.result.enchants.some((e) => e.id === 26), unbreaking: op.result.enchants.find((e) => e.id === 17)?.lvl ?? 0 }, tw, need);
       const how = (op: AnvilOp): string => (op.kind === 'material' ? `${op.units} phantom membrane${op.units === 1 ? '' : 's'}` : 'combined with the second elytra');
@@ -1246,7 +1548,7 @@ export class RepairController {
     if (t) {
       const left = renewalsLeft(t.piece.repairCost);
       parts.push(`${pieceText(t.piece, { penalty: false })}${t.worn ? ' on my back' : ' carried'}, ${left > 0 ? `${left} renewal${left === 1 ? '' : 's'} left before too expensive` : 'too expensive to renew'}`);
-      const offer = renewOffer(t.piece);
+      const offer = renewOffer(t.piece, hasMend(t.piece) ? mendingSource(this.d.settings) : undefined);
       if (offer) parts.push(offer);
     } else parts.push('no elytra at hand');
     parts.push(`phantom membranes ${mats.loose} carried${mats.boxes ? `, ${mats.boxes} boxed` : ''}${mats.home ? `, ${mats.home} at home` : ''}`);
@@ -1255,6 +1557,10 @@ export class RepairController {
     const ch = this.chore;
     const waitS = Math.max(0, Math.ceil((ch.nextTry - this.now()) / 1000));
     parts.push(`autoRepair ${this.d.settings.get('autoRepair') ? 'on' : 'off'}${ch.running ? ', running' : waitS > 0 ? `, next look in ${waitS} s` : ''}${ch.lastWhy ? ` (${ch.lastWhy})` : ''}`);
+    // decision 0121 addendum 6: the worn spares and the last spare pass
+    const es = this.d.elytra();
+    const worn = es ? wornSpares(es, this.d.settings.get('toolWearLimit')) : [];
+    if (worn.length || this.d.settings.get('repairSpares') || ch.lastSpare?.line) parts.push(`repairSpares ${this.d.settings.get('repairSpares') ? 'on' : 'off'}${worn.length ? `: worn spares ${worn.map((w) => `${w.left}/${elytraMax()} ${w.where === 'home' ? 'at home' : 'carried'}`).join(', ')}` : ''}${ch.lastSpare?.line ? `; last: ${ch.lastSpare.line}` : ''}`);
     return packLines([`repair: ${parts[0]!}`, ...parts.slice(1)]);
   }
 

@@ -371,6 +371,15 @@ slot hides a new one behind it, and the kit looks in no box or chest; the stock 
   bot does none of it.
 - **Shown.** `!elytra status`: `elytra 58/432 (covers about 120 blocks); spares: 432 loose; worn limit 30; autoElytra
   off` (`no spare (carried, in the boxes or at home in reach)` when none; `worn spares: ...` for those that fly less).
+  The elytras at home are split by what is known of them (`homeSplit`, decision 0121 addendum 6): the chest memory
+  keeps each loose elytra's wear at every read (`ChestRecord.elytra`: uses, Mending, Unbreaking, the number of
+  enchantments, the prior-work tag; skills/home/logistics.ts `remember`, supply/elytra.ts `elytraWearOf`), so one is
+  said by its uses (`58 at home`); the memory's count beyond those is `N at home (wear unknown)` (a chest read before
+  the wear was kept); and the elytras on a Nether trip's park note (tasks/process/nether-owed.ts `ParkedReturn.owed`,
+  matched out of the known ones by `sameWear`) are the bot's own: `left at home by a trip: 432/432 (taken back when I
+  am home)`, never a spare. Only a known wear under the worn limit is a `worn spare`. RC21 read `worn spares: 2 at
+  home (out of reach)` for the real 432/432 elytra, parked by a trip, and a spare at 58. `chooseElytra` still counts
+  every elytra at home (it reads the uses at the chest).
   `!status` has an `elytra` part; the web panel's vitals an `elytra` row (`410/432 on, spares 432 (box), 1 at home`). The
   `!elytra` reply (`elytraReply`): `elytra: put on the spare from a carried box: 432/432 (...); the worn one (58/432) is
   carried`, `elytra: ... covers it already`, or what is missing.
@@ -419,9 +428,13 @@ refused with the tail.
   grid repair of two worn items being of that kind in the game; the packet gives only a uuid and a network id each, so
   which is which is not known). The recipe index keeps shaped and shapeless recipes only (`RecipeIndex.multi` records
   the uuids). The crafter would have to send a multi recipe's network id and predict an output the server computes (the
-  sum of both uses and a bonus); whether BDS takes that request was not measured. Not built. Since Track RF11 the
-  join is measured on bows (docs/dev/inventory.md "Bows of one kind combine": BDS takes it, the wear is both uses
-  and 5 %) and `Crafter.combine` sends it; two worn elytra through it are not tried (a join loses Mending).
+  sum of both uses and a bonus); whether BDS takes that request was not measured. Since Track RF11 the join is
+  measured on bows (docs/dev/inventory.md "Bows of one kind combine": BDS takes it, the wear is both uses and 5 %) and
+  `Crafter.combine` sends it. Track EL1 measured two elytras through it on BDS 1.26.60 (e2e home-elytra-renew `grid`):
+  58 + 40 uses -> one elytra at 119/432 (both and 5 % of 432, 21) in 0.4 s, no levels; an Unbreaking III elytra with a
+  prior-work penalty of 1 joined with a plain 40 -> 301/432 with no enchantment and no penalty (read back after a
+  resync). So the grid keeps no enchantment (Mending and Unbreaking lost) and resets the penalty. The spare pass joins
+  two plain worn spares this way ("Worn spares" below); a Mending elytra never goes into the grid.
 - **The anvil**: phantom membranes or a second elytra ("Renewing an elytra at an anvil" below).
 
 ## Renewing an elytra at an anvil
@@ -503,9 +516,10 @@ food/cook.ts -200001, combat/shield.ts -300001, craft/crafter.ts -400001).
   and the chore.
 - **The chore** (`autoRepair`, default off; a goal row, `elytra renewal`): by day, idle within 16 blocks of home
   (`REPAIR_HOME`), no hostile within 16 (`REPAIR_THREAT`), an anvil within 24, the elytra at hand under 100 uses over its
-  worn limit (the stock rule's line), **without Mending**, membranes to hand and the levels. It uses membranes only (a
-  combine spends an elytra: the owner's call) and never the last renewal; a pass that changed nothing, or a refusal,
-  waits 10 minutes (`REPAIR_BACKOFF_MS`).
+  worn limit (the stock rule's line), a Mending one only as a last resort (`mendingLastResort`, below), membranes to
+  hand and the levels. It uses membranes only (a combine spends an elytra: the owner's call) and never the last
+  renewal; a pass that changed nothing, or a refusal, waits 10 minutes (`REPAIR_BACKOFF_MS`). With `repairSpares` on
+  it also runs the spare pass ("Worn spares" below) when the elytra at hand needs nothing or was refused.
 - **The takeoff's refusal** for the elytra (the trip needs more uses than the elytra has: "A flight never outlasts its
   elytra") adds `; !repair renews it at an anvil (4 phantom membranes, 4 levels: 432/432)` when the renewal `!repair`
   would pay covers the trip, or `; !repair at an anvil would cover it with 4 levels (I have 2)` when only the levels
@@ -522,12 +536,55 @@ food/cook.ts -200001, combat/shield.ts -300001, craft/crafter.ts -400001).
 - **The guard on the last renewal**: each renewal doubles the penalty; an elytra without Mending can be renewed about
   five times (the tag is then 31, and a membrane renewal costs 32 to 35 levels), and after the sixth nothing renews it.
   The owner hears the penalty and the next cost before the bot spends that one.
-- **A Mending elytra is left to the mending** in the chore: experience mending never raises the penalty and keeps the
-  anvil's renewals for when they are needed. `!repair` renews one when asked.
+- **A Mending elytra is left to the mending** (decision 0121 addendum 6, `mendingLastResort` in tasks/process/repair.ts):
+  experience mending never raises the penalty and keeps the anvil's renewals for when they are needed. The chore and
+  the upkeep take one to the anvil only with no Mending source on (`mendingSource`: `autoMend`, else `mendOnTheWay`)
+  and worn to its limit (`elytraWornLimit` with Mending, 44 at `toolWearLimit` 10), and `checkOp` keeps its last
+  renewal, so a renewal it makes always leaves one more: the penalty after it is at most 31, never 63. The upkeep's
+  decision gets the refusal as `ElytraUpkeepInput.noRenew`: the renew option is refused and neither the no-anvil ask
+  nor the kept-last-renewal line is said for it. `!repair` on one kept up by a source is refused with what mends it
+  (`mendFirstWhy` with the source named) unless `anyway` or `last`; `!repair status` and the takeoff's hint offer
+  `anyway` alike. From Track K9 to EL1 the chore renewed a Mending elytra whenever the anvil was quicker than the
+  chore's mending (decision 0121 point 10), and the upkeep whenever it saved the build time.
 - **Levels, not points**: the anvil takes whole levels, and a level is more experience the higher the bot is (7 points
   for the first level, 107 for the one from 29 to 30, the game's table), while Mending takes 54 points for the 108 uses
   a membrane gives. The chore's renewals are small (1 to 8 levels for the first four with membranes); the levels the
   bot has are gathered anyway (the mending's furnaces and ores, decision 0110).
+
+### Worn spares (`repairSpares`)
+
+Decision 0121 addendum 6. Code: `skills/supply/elytra.ts` (`wornSpares`, `homeSplit`, `wearOf`), `tasks/process/repair.ts`
+(`planSpare`, `SpareJob`, the chore's `lookSpare`), `chat/commands-repair.ts` (`spareFromHome`: the elytra controller's
+home take with the wear matched at the chest; `gridJoin`: `Crafter.combine`). Tests: `bot/test/unit/el1.test.ts`,
+`bot/test/e2e/home-elytra-renew.test.ts`.
+
+- **Which spares**: elytras other than the one at hand, without Mending, under `ELYTRA_LOW_USES` uses over their worn
+  limit by what they fly; carried loose (read from the slot), or in the chests at home in reach with their wear known
+  from the chest memory, never one on a trip's park note; the most worn first.
+- **Membranes first**: the most worn spare is renewed when the membranes to hand (carried, boxed, in the chests at home
+  in reach) bring it over that line, the levels pay it, it is not its last renewal (`checkOp`) and an anvil is within
+  `ANVIL_WALK` (+2) of the bot (the one by home counts). The spare comes out of its chest by the elytra controller's
+  home take, the stack matched by its wear (`sameWear`) at the chest; a `RepairJob` on its slot (`mode: membranes`,
+  `anyway`, `units` the plan's) fetches the membranes and drives the anvil; the spare goes back by the home logistics'
+  park.
+- **Else the grid**: the two most worn spares with no enchantment are joined by `Crafter.combine` (both uses and 5 %,
+  no levels, the penalty reset; measured above), when the result has more uses than either; the result goes back.
+- **What it took out goes back**, renewed or not: the slots taken out of the chests are the chore's (`fromHome`), and a
+  pass cut after a take puts them back on its next turn (a `return` plan) before it plans again.
+- **No anvil**: `planSpare`'s `ask` is said once a session (quiet, topic `repair`) and nothing moves. The anvil is never
+  placed or crafted (point 4): no home chore leaves a block of the bot's own at home (a box step picks its box up
+  again, a shell is opened), and an anvil is 31 iron and a lasting block in the owner's base, so placing one stays the
+  owner's call.
+- **The lines**: the start in the log (`repair chore: a worn spare elytra (58/432, in the chests at home): renewing it
+  with 4 phantom membranes for 4 levels; prior-work penalty 0 -> 1 (...)`); the end said quietly with what it cost
+  (`renewed a spare elytra: 58 -> 432/432 with 4 phantom membranes for 4 levels (5 renewals left); back in the chests at
+  home`, `joined two worn spare elytras (40 and 58/432) in the crafting grid: one at 119/432, no levels; back in the
+  chests at home`); a refusal waits `REPAIR_BACKOFF_MS` and shows in `!repair status` (`spares: ...`).
+- **Measured** on bds-home (BDS 1.26.60, e2e home-elytra-renew `spare` and `join`; base d6258a84 with the same test
+  file): a plain spare at 58/432 and 8 membranes in a chest 3 east of home, an anvil 3 west, level 30, the bot idle at
+  home: base, nothing in 60 s; after, the pass took it, renewed it and put it back in 6.3 and 6.8 s (2 runs; 432/432, penalty 1, 4
+  membranes left, level 26). Two plain spares at 58 and 40 and no membranes: base nothing in 60 s; after, one at 119/432
+  back in the chest in 3.9 and 3.6 s, level 30.
 
 ### Phantom membranes
 

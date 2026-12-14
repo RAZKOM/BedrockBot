@@ -1,0 +1,323 @@
+// e2e (tag @bds), decision 0121 addendum 6 (docs/flight.md "A worn spare renewed"): a worn spare elytra and the game's
+// ways to renew one, on bds-home (flat, peaceful, truth pack). One afk-task bot in its own random area, home at the
+// area's centre, chest S 3 east of home, an anvil 3 west of home:
+//   grid    two worn plain elytras put in the 2 x 2 crafting grid with the grid repair (the multi recipe the bow join
+//           uses): what Bedrock does with them (refused, or one elytra with both uses and a bonus); one with
+//           Unbreaking III and a prior-work penalty of 1 joined with a plain one: what is left of the enchantment and of
+//           the penalty (read back with a resync)
+//   status  RC21's `!elytra status`: the owner's Mending elytra at 432/432 and a plain spare at 58/432 stored in S by the
+//           bot (a chest read keeps their wear), the first on a trip's park note (as RF19's park writes it), the bot far
+//           from home: the line before and after (base: `worn spares: 2 at home (out of reach)`)
+//   spare   a plain spare at 58/432 and 8 phantom membranes in S, level 30, the bot idle at home, `repairSpares` on: the
+//           spare taken out, renewed at the anvil, put back; the line said, the time, the levels, what S holds after
+//   join    two plain spares at 58 and 40/432 in S, no membranes: joined in the crafting grid and put back
+// EL1_CASES=<a,b>: run only those cases; EL1_BASE=1 runs them on the base source and only notes what happened (no
+// assertions); EL1_OUT=<file> appends each note to that file. Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER
+// (home-truth.ts), HOME_VERBOSE=1.
+import { appendFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { craftControlOf } from '../../src/chat/commands-craft.ts';
+import type { OwedLedger } from '../../src/tasks/process/nether-owed.ts';
+import { combinedDamage } from '../../src/skills/survival/tools.ts';
+import type { ItemStack, Vec3 } from '../../src/world/types.ts';
+import { E2E, FEET_Y, homeCmd, prepareServer, privateArea, sleep, startHomeBot, teleport, truthLoaded, until, type HomeBot } from './home-truth.ts';
+
+const F = FEET_Y;
+const BASE = process.env.EL1_BASE === '1';
+const CASES = new Set((process.env.EL1_CASES ?? '').split(',').filter((s) => s !== ''));
+const want = (c: string): boolean => CASES.size === 0 || CASES.has(c);
+const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
+const UNBREAKING = 17;
+
+describe.skipIf(!E2E)('@bds home: a worn spare elytra renewed (decision 0121 addendum 6)', () => {
+  const area = privateArea();
+  const notes: string[] = [];
+  let bot: HomeBot | undefined;
+  const c = area;
+  const L = { home: { x: c.x, y: F, z: c.z }, s: { x: c.x + 3, y: F, z: c.z }, anvil: { x: c.x - 3, y: F, z: c.z } };
+  const note = (m: string): void => {
+    notes.push(m);
+    console.log(m);
+    if (process.env.EL1_OUT) appendFileSync(process.env.EL1_OUT, `${new Date().toISOString()} ${BASE ? 'base' : 'new'} ${m}\n`);
+  };
+  const check = (f: () => void): void => {
+    if (!BASE) f();
+  };
+  const setting = (b: HomeBot, k: string, v: string): string => {
+    try {
+      b.settings.set(k as Parameters<typeof b.settings.set>[0], v);
+      return `${k} ${v}`;
+    } catch (e) {
+      return `${k}: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  };
+
+  const inv = (b: HomeBot) => b.built.mobility!.world.inventory;
+  const self = (b: HomeBot) => b.built.mobility!.world.self;
+  const elytras = (b: HomeBot): { slot: number; s: ItemStack }[] => inv(b).slots.slice(0, 36).flatMap((s, slot) => (s?.name === 'elytra' ? [{ slot, s }] : []));
+  const words = (s: ItemStack): string => `${432 - (s.damage ?? 0)}/432${(s.enchants ?? []).length ? ` (${(s.enchants ?? []).map((e) => `${e.id}:${e.lvl}`).join('+')})` : ''}${s.repairCost ? ` rc ${s.repairCost}` : ''}`;
+  const durability = (b: HomeBot) => b.truth.ok<{ slots: { slot: number; typeId: string; amount: number; damage: number }[]; equipment: Record<string, { typeId: string; damage: number | null } | undefined> }>('durability', [b.name]);
+
+  /** An empty inventory and these elytras (slot, damage), the hand on the empty slot 8. */
+  async function elytraKit(b: HomeBot, list: readonly [number, number][], extra: readonly [number, string, number][] = []): Promise<void> {
+    await b.truth.ok('clear', [b.name]);
+    await until(() => (inv(b).slots.slice(0, 36).every((s) => !s) ? true : undefined), 10_000, 'an empty inventory');
+    for (const [slot, damage] of list) await b.truth.ok('setslot', [b.name, slot, 'elytra', 1, damage]);
+    for (const [slot, name, n] of extra) await b.truth.ok('setslot', [b.name, slot, name, n]);
+    b.task.pve!.hotbar.select(8);
+    await until(() => (list.every(([slot, damage]) => inv(b).slots[slot]?.name === 'elytra' && (inv(b).slots[slot]?.damage ?? 0) === damage) ? true : undefined), 5000, 'the elytras in the model');
+  }
+
+  /** Enchant the item in hotbar slot `s` (selected for the console's /enchant on the held item). */
+  async function enchant(b: HomeBot, s: number, ench: string, lvl: number): Promise<void> {
+    const n = (inv(b).slots[s]?.enchants ?? []).length;
+    b.task.pve!.hotbar.select(s);
+    await b.built.mobility!.loop.waitTicks(4);
+    await homeCmd('enchant', b.name, ench, String(lvl));
+    await until(() => ((inv(b).slots[s]?.enchants ?? []).length > n ? true : undefined), 5000, `${ench} on slot ${s}`);
+    b.task.pve!.hotbar.select(8);
+    await b.built.mobility!.loop.waitTicks(6);
+  }
+
+  /** The whole inventory asked of the server again (the items' NBT: the prior-work tag, the enchantments). */
+  async function resync(b: HomeBot): Promise<void> {
+    const i = inv(b);
+    const gen = i.contentGeneration;
+    i.requestResync('the e2e reads the NBT');
+    await until(() => (i.contentGeneration > gen ? true : undefined), 5000, 'the resync');
+    await b.built.mobility!.loop.waitTicks(4);
+  }
+
+  /** Exactly `levels` levels. */
+  async function levels(b: HomeBot, n: number): Promise<void> {
+    await homeCmd('xp', '-30000L', b.name);
+    await sleep(300);
+    if (n > 0) await homeCmd('xp', `${n}L`, b.name);
+    await until(() => ((self(b).level ?? -1) === n ? true : undefined), 5000, `level ${n}`);
+  }
+
+  /** The elytra made in slot 0 (damage, enchantments) put into chest S by the bot itself (a plain deposit, no read). */
+  async function storeElytra(b: HomeBot, damage: number, ench: readonly [string, number][] = []): Promise<void> {
+    await b.truth.ok('setslot', [b.name, 0, 'elytra', 1, damage]);
+    await until(() => (inv(b).slots[0]?.name === 'elytra' ? true : undefined), 5000, 'the elytra in slot 0');
+    for (const [e, l] of ench) await enchant(b, 0, e, l);
+    await teleport(b, centre({ x: L.s.x, y: F, z: L.s.z + 2 }));
+    const mob = b.built.mobility!;
+    const o = await mob.skills.open(L.s);
+    if (!o.ok) throw new Error(`opening S: ${o.reason}`);
+    const dep = await mob.skills.chest!.depositSlots(o.view, [{ slot: 0, count: 1 }]);
+    await mob.skills.closeContainer(o.view);
+    if (dep.total < 1) throw new Error(`storing the elytra: ${dep.reason}`);
+    await until(() => (inv(b).slots[0] ? undefined : true), 5000, 'the elytra stored');
+  }
+
+  /** The elytras in S as the server sends them in the chest's window (uses, enchantments, prior-work tag). */
+  async function chestElytras(b: HomeBot): Promise<string> {
+    const mob = b.built.mobility!;
+    const o = await mob.skills.open(L.s);
+    if (!o.ok) return `not opened: ${o.reason}`;
+    const list = o.view.slots.flatMap((st) => (st?.name === 'elytra' ? [words(st)] : []));
+    await mob.skills.closeContainer(o.view);
+    return list.length ? list.join(', ') : 'none';
+  }
+
+  /** S emptied, the inventory emptied; then these elytras stored in S and the chests read (`!chests scan`). */
+  async function stockS(b: HomeBot, list: readonly [number, readonly [string, number][]][], membranes = 0): Promise<void> {
+    await truthLoaded(b.truth, 'container', [L.s.x, L.s.y, L.s.z, 'clear']);
+    await b.truth.ok('clear', [b.name]);
+    await until(() => (inv(b).slots.slice(0, 36).every((x) => !x) ? true : undefined), 10_000, 'an empty inventory');
+    for (const [damage, ench] of list) await storeElytra(b, damage, ench);
+    if (membranes > 0) await b.truth.chestPut(L.s, 'phantom_membrane', membranes, 1);
+    await teleport(b, centre(L.home));
+    const from = b.said.length;
+    await b.command('!chests scan');
+    await b.reply((x) => /^chests: \d+ within /.test(x), from, 120_000);
+    await teleport(b, centre(L.home));
+    await sleep(500);
+  }
+
+  const recordOfS = (b: HomeBot): string => {
+    const r = b.home.logistics.records().find((x) => x.x === L.s.x && x.y === L.s.y && x.z === L.s.z);
+    return r ? `${JSON.stringify(r.contents)}, wear ${'elytra' in r ? JSON.stringify((r as { elytra?: unknown }).elytra) : 'not kept'}` : 'no record';
+  };
+  const ledgerOf = (b: HomeBot): OwedLedger | undefined => (b.processes.find('parked-return')[0] as unknown as { d?: { ledger?: OwedLedger } } | undefined)?.d?.ledger;
+
+  /** The chore's spare pass done (its log line), or undefined after `ms`. */
+  async function sparePass(b: HomeBot, from: number, ms: number): Promise<string | undefined> {
+    try {
+      return await until(() => b.logs.slice(from).find((l) => l.includes(' repair chore: spares: ')), ms, 'the spare pass', 250);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** A command and its replies starting with `prefix`, joined. */
+  async function ask(b: HomeBot, text: string, prefix: string, timeoutMs = 45_000): Promise<string> {
+    const from = b.said.length;
+    await b.command(text);
+    await b.reply((s) => s.startsWith(prefix), from, timeoutMs);
+    await sleep(1500);
+    return b.said.slice(from).filter((s) => s.startsWith(prefix)).join(' | ');
+  }
+
+  beforeAll(async () => {
+    await prepareServer();
+    const b = await startHomeBot('Elytra');
+    bot = b;
+    for (const k of ['autoUnload', 'autoFood', 'autoRepair', 'autoElytra', 'autoMend']) {
+      try {
+        b.settings.set(k as Parameters<typeof b.settings.set>[0], 'off');
+      } catch {
+        // (a setting the source does not have)
+      }
+    }
+    await teleport(b, centre(L.home));
+    await truthLoaded(b.truth, 'fill', [c.x - 16, F - 3, c.z - 16, c.x + 16, F - 2, c.z + 16, 'stone']);
+    await truthLoaded(b.truth, 'fill', [c.x - 16, F - 1, c.z - 16, c.x + 16, F - 1, c.z + 16, 'grass_block']);
+    await truthLoaded(b.truth, 'fill', [c.x - 16, F, c.z - 16, c.x + 16, F + 6, c.z + 16, 'air']);
+    await truthLoaded(b.truth, 'set', [L.s.x, L.s.y, L.s.z, 'chest']);
+    await truthLoaded(b.truth, 'set', [L.anvil.x, L.anvil.y, L.anvil.z, 'anvil']);
+    await until(() => (b.built.mobility!.world.blockAt(L.anvil)?.name === 'anvil' ? true : undefined), 5000, 'the anvil in the model');
+    b.task.home!.set(L.home);
+  }, 300_000);
+
+  afterAll(async () => {
+    if (bot) {
+      await truthLoaded(bot.truth, 'container', [L.s.x, L.s.y, L.s.z, 'clear']).catch(() => undefined);
+      await truthLoaded(bot.truth, 'fill', [c.x - 16, F, c.z - 16, c.x + 16, F + 6, c.z + 16, 'air']).catch(() => undefined);
+      await bot.truth.ok('clear', [bot.name]).catch(() => undefined);
+      await bot.truth.clearAround(centre(L.home), 32).catch(() => undefined);
+      await bot.stop();
+    }
+    console.log(`[home-elytra-renew e2e]${BASE ? ' BASE' : ''} area cell ${area.cell} (${area.x}, ${area.z})\n  ${notes.join('\n  ')}`);
+  }, 120_000);
+
+  it.runIf(want('grid'))('grid: two worn elytras in the crafting grid (the bow join): what Bedrock does with them', async () => {
+    const b = bot!;
+    const craft = craftControlOf(b.task);
+    expect(craft).toBeDefined();
+    const id = craft!.recipes.repairId();
+    note(`grid: the grid repair recipe ${id === undefined ? 'not sent' : `sent (network id ${id})`}`);
+    expect(id).toBeTypeOf('number');
+    // two plain worn elytras: 58 and 40 uses left
+    await elytraKit(b, [
+      [0, 374],
+      [1, 392],
+    ]);
+    const t0 = Date.now();
+    const r = await craft!.crafter.combine(0, 1, id);
+    const ms = Date.now() - t0;
+    await sleep(500);
+    const d = (await durability(b)).slots.filter((s) => s.typeId === 'minecraft:elytra');
+    await resync(b);
+    note(`grid plain 58 + 40: ${JSON.stringify(r)} in ${ms} ms; the server holds ${d.length} elytra (${d.map((s) => `${432 - s.damage}/432`).join(', ')}); the model ${elytras(b).map((e) => words(e.s)).join(', ')}; predicted ${432 - combinedDamage('elytra', 374, 392)}/432`);
+    // Unbreaking III with a prior-work penalty of 1 (one membrane at the anvil first) joined with a plain one
+    await elytraKit(b, [[0, 300]], [[2, 'phantom_membrane', 1]]);
+    await enchant(b, 0, 'unbreaking', 3);
+    await levels(b, 10);
+    await teleport(b, centre({ x: L.anvil.x + 2, y: F, z: L.anvil.z }));
+    const rep = await ask(b, '!repair membranes', 'repair');
+    await resync(b);
+    const before = elytras(b).map((e) => words(e.s)).join(', ');
+    note(`grid: the first one renewed at the anvil: ${rep}; the model ${before}`);
+    await b.truth.ok('setslot', [b.name, 1, 'elytra', 1, 392]);
+    await until(() => (elytras(b).length === 2 ? true : undefined), 5000, 'the second elytra');
+    const a = elytras(b).find((e) => (e.s.enchants ?? []).some((x) => x.id === UNBREAKING))?.slot ?? 0;
+    const other = elytras(b).find((e) => e.slot !== a)!.slot;
+    const r2 = await craft!.crafter.combine(a, other, id);
+    await sleep(500);
+    const d2 = (await durability(b)).slots.filter((s) => s.typeId === 'minecraft:elytra');
+    await resync(b);
+    note(`grid Unbreaking III rc 1 (${before}) + plain 40: ${JSON.stringify(r2)}; the server holds ${d2.length} elytra (${d2.map((s) => `${432 - s.damage}/432`).join(', ')}); the model after a resync ${elytras(b).map((e) => words(e.s)).join(', ')}`);
+    await teleport(b, centre(L.home));
+  }, 300_000);
+
+  it.runIf(want('status'))('status: a parked 432/432 and a spare at 58 are no `worn spares` (RC21)', async () => {
+    const b = bot!;
+    for (const k of ['repairSpares', 'autoRepair']) setting(b, k, 'off');
+    await stockS(b, [
+      [0, [
+        ['mending', 1],
+        ['unbreaking', 3],
+      ]],
+      [374, []],
+    ]);
+    note(`status: S as the chest memory has it: ${recordOfS(b)}`);
+    const ledger = ledgerOf(b);
+    note(`status: the park note ${ledger ? 'there' : 'missing (no parked-return)'}`);
+    // far from home (the chests out of reach), the owner's elytra on the park note as a trip leaves it
+    await teleport(b, centre({ x: c.x + 80, y: F, z: c.z }));
+    const id = { name: 'elytra', damage: 0, enchants: [{ id: 26, lvl: 1 }, { id: UNBREAKING, lvl: 3 }] };
+    ledger?.add([id]);
+    const away = await ask(b, '!elytra status', 'no elytra', 20_000).catch((e: unknown) => `no reply (${String(e)})`);
+    note(`status: far from home: ${away}`);
+    ledger?.settle([id]);
+    await teleport(b, centre(L.home));
+    const home = await ask(b, '!elytra status', 'no elytra', 20_000).catch((e: unknown) => `no reply (${String(e)})`);
+    note(`status: at home (nothing on the note): ${home}`);
+    check(() => {
+      expect(away).toMatch(/no spare \(carried, in the boxes or at home in reach\); 58 at home \(out of reach\); left at home by a trip: 432\/432 \(taken back when I am home\)/);
+      expect(away).not.toMatch(/worn spares/);
+      expect(home).toMatch(/spares: (432 at home, 58 at home|58 at home, 432 at home)/);
+    });
+  }, 300_000);
+
+  it.runIf(want('spare'))('spare: a plain spare at 58/432 in a chest at home renewed with membranes at the anvil and put back', async () => {
+    const b = bot!;
+    setting(b, 'repairSpares', 'off');
+    await stockS(b, [[374, []]], 8);
+    await levels(b, 30);
+    const before = { chest: await chestElytras(b), memory: recordOfS(b), level: self(b).level, membranes: await truthLoaded<{ counts?: Record<string, number> }>(b.truth, 'container', [L.s.x, L.s.y, L.s.z]) };
+    await teleport(b, centre(L.home));
+    const status0 = await ask(b, '!elytra status', 'no elytra', 20_000).catch(() => 'no reply');
+    note(`spare before: S ${before.chest}, ${before.membranes.counts?.['minecraft:phantom_membrane'] ?? 0} membranes; memory ${before.memory}; level ${before.level}; ${status0}`);
+    const from = b.logs.length;
+    const saidFrom = b.said.length;
+    const t0 = Date.now();
+    note(`spare: ${setting(b, 'repairSpares', 'on')}`);
+    const done = await sparePass(b, from, BASE ? 60_000 : 150_000);
+    const s = (Date.now() - t0) / 1000;
+    await sleep(1500);
+    await teleport(b, centre(L.home));
+    const after = { chest: await chestElytras(b), memory: recordOfS(b), level: self(b).level, membranes: await truthLoaded<{ counts?: Record<string, number> }>(b.truth, 'container', [L.s.x, L.s.y, L.s.z]) };
+    const status1 = await ask(b, '!elytra status', 'no elytra', 20_000).catch(() => 'no reply');
+    const chore = b.logs.slice(from).filter((l) => l.includes(' repair chore: ')).map((l) => l.replace(/^\S+ info /, ''));
+    note(`spare after ${done ? `${s.toFixed(1)} s` : `nothing in ${s.toFixed(0)} s`}: S ${after.chest}, ${after.membranes.counts?.['minecraft:phantom_membrane'] ?? 0} membranes; memory ${after.memory}; level ${after.level}; ${status1}`);
+    note(`spare: the chore's lines: ${chore.join(' | ') || 'none'}; said: ${b.said.slice(saidFrom).join(' | ') || 'nothing'}`);
+    setting(b, 'repairSpares', 'off');
+    check(() => {
+      expect(done).toMatch(/renewed a spare elytra: 58 -> 432\/432 with 4 phantom membranes for 4 levels \(5 renewals left\); back in the chests at home/);
+      expect(after.chest).toBe('432/432 rc 1');
+      expect(after.level).toBe(26);
+      expect(after.membranes.counts?.['minecraft:phantom_membrane']).toBe(4);
+    });
+  }, 300_000);
+
+  it.runIf(want('join'))('join: two plain spares at 58 and 40/432 and no membranes: joined in the crafting grid, put back', async () => {
+    const b = bot!;
+    setting(b, 'repairSpares', 'off');
+    await stockS(b, [
+      [374, []],
+      [392, []],
+    ]);
+    await levels(b, 30);
+    const before = await chestElytras(b);
+    note(`join before: S ${before}; memory ${recordOfS(b)}; level ${self(b).level}`);
+    const from = b.logs.length;
+    const t0 = Date.now();
+    note(`join: ${setting(b, 'repairSpares', 'on')}`);
+    const done = await sparePass(b, from, BASE ? 60_000 : 150_000);
+    const s = (Date.now() - t0) / 1000;
+    await sleep(1500);
+    await teleport(b, centre(L.home));
+    const after = await chestElytras(b);
+    const chore = b.logs.slice(from).filter((l) => l.includes(' repair chore: ')).map((l) => l.replace(/^\S+ info /, ''));
+    note(`join after ${done ? `${s.toFixed(1)} s` : `nothing in ${s.toFixed(0)} s`}: S ${after}; memory ${recordOfS(b)}; level ${self(b).level}; the chore's lines: ${chore.join(' | ') || 'none'}`);
+    setting(b, 'repairSpares', 'off');
+    check(() => {
+      expect(done).toMatch(/joined two worn spare elytras \(40 and 58\/432\) in the crafting grid: one at 119\/432, no levels; back in the chests at home/);
+      expect(after).toBe('119/432');
+      expect(self(b).level).toBe(30);
+    });
+  }, 300_000);
+});

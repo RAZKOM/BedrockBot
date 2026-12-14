@@ -317,7 +317,7 @@ describe('the job (RepairJob) on fakes', () => {
     expect(f4.calls[0]).toBe('fetch 3 phantom_membrane');
   });
 
-  it('the chore: off by default; on, it renews a Mending elytra too (Track K9: the anvil is quicker than experience) and leaves one with uses enough alone', () => {
+  it('the chore: off by default; on, it renews a worn Mending elytra with nothing to mend it (decision 0121 addendum 6) and leaves one with uses enough alone', () => {
     const slots = empty();
     slots[1] = elyItem(60);
     slots[2] = item('phantom_membrane', { count: 4 });
@@ -328,8 +328,10 @@ describe('the job (RepairJob) on fakes', () => {
     const c2 = new RepairController(f.d);
     expect(c2.chore.reason()).toBeUndefined();
     expect(c2.chore.wants()).toBe(true);
+    slots[1] = elyItem(40, { enchants: [M] });
+    expect(new RepairController(f.d).chore.reason()).toBeUndefined(); // (worn: 44 or under, no Mending source on)
     slots[1] = elyItem(60, { enchants: [M] });
-    expect(new RepairController(f.d).chore.reason()).toBeUndefined(); // (before Track K9: `the elytra has Mending: it is mended with experience (!mend)`)
+    expect(new RepairController(f.d).chore.reason()).toMatch(/^the elytra has Mending and 60\/432 uses: renewed at an anvil only once it is worn/); // (Track K9 to EL1: renewed)
     slots[1] = elyItem(400);
     expect(new RepairController(f.d).chore.wants()).toBe(false);
   });

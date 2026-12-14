@@ -216,6 +216,12 @@ export interface ElytraUpkeepInput {
   membranes: Means;
   /** Experience points a minute the sources at hand pay (0: none). */
   mendPpm: number;
+  /**
+   * Decision 0121 addendum 6: why the elytra goes to no anvil whatever the time it saves (a Mending elytra kept up by
+   * Mending, or not yet worn: tasks/process/repair.ts mendingLastResort): the renewal is refused and nothing asks for an
+   * anvil or for its last renewal.
+   */
+  noRenew?: string | undefined;
 }
 
 const handOf = (p: AnvilPiece): ElytraHand => ({ left: p.left, mending: p.enchants.some((e) => e.id === 26), unbreaking: p.enchants.find((e) => e.id === 17)?.lvl ?? 0 });
@@ -332,14 +338,14 @@ export function decideElytra(i: ElytraUpkeepInput): UpkeepDecision {
     const soon = Math.min(2, i.trips);
     const notYet = soon > 0 && tripsWith([at, ...spares], soon, i.blocks, i.toolWearLimit).flown >= soon ? `the elytra covers the next ${plural(soon, 'trip')}: renewed when a trip needs it` : undefined;
     const rest = f.seconds + renewalPrice(op) + after.seconds;
-    const opt: UpkeepOption = { kind: 'renew', seconds: (i.anvil ? visitS(i.anvil.distance) : 0) + rest, op, fetch: f.from, stopS: visitS(i.anvil?.distance ?? 0) + f.seconds, what, later: after.later, ...(refusal ? { refused: refusal.why } : notYet ? { refused: notYet } : {}) };
+    const opt: UpkeepOption = { kind: 'renew', seconds: (i.anvil ? visitS(i.anvil.distance) : 0) + rest, op, fetch: f.from, stopS: visitS(i.anvil?.distance ?? 0) + f.seconds, what, later: after.later, ...(i.noRenew ? { refused: i.noRenew } : refusal ? { refused: refusal.why } : notYet ? { refused: notYet } : {}) };
     if (!i.anvil) {
-      noAnvil = { ...opt, seconds: visitS(0) + rest };
+      if (!i.noRenew) noAnvil = { ...opt, seconds: visitS(0) + rest };
       opt.refused ??= 'no anvil within reach (I never place one)';
     }
     // Track K11: the last renewal is never spent by the upkeep, and when it would have saved the job UPKEEP.askS or more
     // that is said (once a job): the owner decides (`!repair <piece> last`), not the upkeep
-    if (refusal?.kind === 'last' && !notYet && i.anvil) {
+    if (refusal?.kind === 'last' && !notYet && i.anvil && !i.noRenew) {
       const s = without.seconds - (visitS(i.anvil.distance) + f.seconds + UPKEEP.renewalS + after.seconds);
       if (s >= UPKEEP.askS) keep = { ...opt, save: s };
     }

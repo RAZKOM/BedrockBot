@@ -7,7 +7,10 @@
 // trip is refused for its elytra), the trip readiness's elytra step (tasks/pve.ts trip stock: carried spares only), the
 // elytra chore (autoElytra, default off) and the `!status` part. Registered by the afk task after the rockets.
 import { classify, entityFeet } from '../skills/combat/hostiles.ts';
-import { ELYTRA, elytraPieces, elytraUses, HomeElytraMiss, homeNoneWhy, type ElytraState } from '../skills/supply/elytra.ts';
+import { ELYTRA, elytraPieces, elytraUses, HomeElytraMiss, homeNoneWhy, wearOf, type ElytraState } from '../skills/supply/elytra.ts';
+import { isElytra } from '../skills/fly/kit.ts';
+import { sourceRecords } from '../skills/home/bring.ts';
+import type { StackId } from '../tasks/nether-trip.ts';
 import type { ItemStack } from '../world/types.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { heldBySave } from '../skills/test/guard.ts';
@@ -66,7 +69,15 @@ export function registerElytraCommands(d: CommandDeps, extra: ElytraCommandExtra
     const s = supplyOf(task);
     const boxes = s?.boxes().map((b) => b.slot) ?? [];
     const home = homeMiss.count(s?.available(ELYTRA).home ?? 0);
-    return elytraPieces(inv, boxes, { count: home, inReach: home > 0 && (homeControlOf(task)?.logistics.inReach().inReach ?? false) });
+    // decision 0121 addendum 6: the wear the chest memory read at home, and the elytras a trip parked there (its note)
+    const records = homeControlOf(task)?.logistics.records() ?? [];
+    const known = sourceRecords(records).flatMap((r) => r.elytra ?? []);
+    const parked = processes
+      .find('parked-return')
+      .flatMap((p) => (p as { owed?: () => readonly StackId[] }).owed?.() ?? [])
+      .filter((id) => isElytra(id.name))
+      .map((id) => wearOf(id));
+    return elytraPieces(inv, boxes, { count: home, inReach: home > 0 && (homeControlOf(task)?.logistics.inReach().inReach ?? false), known, parked });
   };
   const controller = new ElytraController({
     processes,

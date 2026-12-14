@@ -363,7 +363,11 @@ one with 300. The worn one is carried.
   or `elytra: ... covers it already`.
 - `!elytra status`: `elytra 58/432 (covers about 120 blocks); spares: 432 loose; worn limit 30; autoElytra off`. An
   elytra renewed at an anvil before adds its renewals left: `elytra 235/432 (Unbreaking III, covers about N blocks, 1
-  renewal left)`.
+  renewal left)`. An elytra in the chests at home is said by its uses when the bot read it there (`58 at home`), else
+  as `1 at home (wear unknown)`; only one whose uses are known to be under its worn limit is a `worn spare`. One a
+  trip to the Nether left at home is the bot's own, not a spare: `no elytra; no spare (carried, in the boxes or at home
+  in reach); 58 at home (out of reach); left at home by a trip: 432/432 (taken back when I am home)`. Before, that case
+  read `worn spares: 2 at home (out of reach)`.
 - `!unload` stores a low elytra without Mending, but keeps the one with the most uses and any Mending one.
 - A Mending elytra is mended from experience: `!mend elytra` (docs/survival.md "Mending").
 
@@ -427,9 +431,10 @@ chips it, and it breaks in the end. A worn elytra is taken off, renewed and put 
 - A renewal with fewer membranes than would fill the elytra says what would: `...; 2 more phantom membranes would fill
   it: get more phantom membranes`.
 - `autoRepair` (off): by day, idle near home with the elytra under 100 uses over its worn limit, it renews it with
-  membranes only (it never combines an elytra away), never the last renewal; a Mending one too, since the anvil is
-  hours quicker than experience (see "Upkeep by time"); a try that changes nothing waits 10 minutes. It shows as the
-  goal `elytra renewal`. In a build it also keeps up the elytra and set-aside pickaxes when that saves the build time.
+  membranes only (it never combines an elytra away), never the last renewal; a Mending one only as a last resort
+  ("A Mending elytra goes to an anvil last" below); a try that changes nothing waits 10 minutes. It shows as the goal
+  `elytra renewal`. In a build it also keeps up the elytra and set-aside pickaxes when that saves the build time.
+  `repairSpares` (off) renews the worn spares too ("A worn spare renewed" below).
 - Phantom membranes come from phantoms, which appear to a player who has not slept for three nights. The bot sleeps
   and does not hunt them: store membranes at home or give them to it. While it owns an elytra (worn, carried, boxed or
   at home) it never throws membranes away as junk: the unload stores them.
@@ -443,6 +448,7 @@ chips it, and it breaks in the end. A worn elytra is taken off, renewed and put 
 | `repair: too expensive: it would cost 40 levels ...` | use membranes or another elytra |
 | `repair: this would be its last renewal: ...; !repair elytra last spends it` | `!repair elytra last` if you want it anyway, or mend it |
 | `repair: the elytra has Mending and 235/432 uses: mend it rather than renew it (...)` | `!mend elytra 25`, or `!repair elytra anyway` |
+| `repair: the elytra has Mending and 100/432 uses, and autoMend keeps it up: mend it rather than renew it (...)` | `!mend elytra`, or `!repair elytra anyway` |
 | `repair: the elytra cannot be renewed any more: its prior-work penalty is 63, ...` | mend it (Mending), or use another elytra |
 | `repair: no phantom membranes carried, boxed or in the chests at home: get more phantom membranes` / `no second elytra to combine with (...): give me one` | store membranes at home or give it them, or a second elytra |
 | `repair: could not get home for the repair: ...` | clear the way home, or bring the bot home |
@@ -480,6 +486,47 @@ job runs, a trip that needs the item now, or no Mending.
   30 levels. Before, `!repair elytra` renewed it at once (2 membranes, 2 levels, penalty 0 -> 1). After, it said what
   mends it in 0.2 s and nothing changed. `!repair elytra anyway` renewed it as before, and every status line said `5
   renewals left`.
+
+### A Mending elytra goes to an anvil last
+
+Mending keeps an elytra up with nothing that lasts; every anvil renewal raises its prior-work penalty for good, and after
+five or six nothing renews it. On the live world the bot's Mending elytra reached penalty 31 (`1 renewal left`)
+while the mend chore kept it near 432. So the bot itself takes a Mending elytra to an anvil only as a last resort:
+
+- **Never while something keeps it up**: with `autoMend` on (the mend chore) or `mendOnTheWay` on (the orbs of its own
+  work), the renewal chore and the upkeep in a build leave it to the mending, whatever time the anvil would save; a
+  trip it does not cover is walked. `!repair status` offers `Mending mends it (!mend elytra); !repair elytra anyway
+  renews it (...)`.
+- **Never while it still flies**: with nothing to mend it, only once it is worn to its limit (44 uses or under, where
+  it is set aside anyway).
+- **Never its last renewal**: the renewal it makes always leaves one more (`!repair elytra last` spends that one).
+  The chore's log line says the penalty and the renewals left before it.
+- **`!repair` asks first**: on a Mending elytra that `autoMend` or `mendOnTheWay` keeps up it says what mends it, at
+  any uses, and renews only with `anyway`: `repair: the elytra has Mending and 100/432 uses, and autoMend keeps it up:
+  mend it rather than renew it (...)`. With neither setting on, as before (above half only).
+
+### A worn spare renewed
+
+`repairSpares` (off): idle at home by day, as the `autoRepair` chore, the bot renews a worn spare elytra: one other
+than the elytra at hand, without Mending, under 100 uses over its worn limit, carried or in the chests at home in reach
+with its uses known (read there by the bot); never one a trip left at home, never a Mending one (it is mended).
+
+- **With phantom membranes** (carried, boxed or in the chests at home) and an anvil within 24 blocks of it or of
+  home: the most worn spare is taken out of its chest, renewed with the membranes it needs at the anvil, and put back
+  into the chests at home. Never its last renewal; the levels and the cost are checked first, as for `!repair`. It
+  says what it cost: `renewed a spare elytra: 58 -> 432/432 with 4 phantom membranes for 4 levels (5 renewals left);
+  back in the chests at home`.
+- **Without membranes, two plain worn spares** (no enchantment) are joined in the crafting grid, which costs no levels
+  and resets the prior-work penalty, but keeps no enchantment and leaves one elytra: `joined two worn spare elytras (40
+  and 58/432) in the crafting grid: one at 119/432, no levels; back in the chests at home`. An enchanted spare is never
+  joined this way; two worn elytras with enchantments are combined at an anvil only by `!repair combine`.
+- **No anvil**: it says once `an anvil within 24 blocks of home would let me renew the spare elytra (58/432: 4 phantom
+  membranes, 4 levels)` and does nothing. **It never places an anvil**, nor crafts one.
+- `!repair status` adds `repairSpares on: worn spares 58/432 at home; last: ...`.
+- **Measured** on a flat test server (BDS 1.26.60): a plain spare at 58/432 and 8 membranes in a chest 3 blocks from
+  home, an anvil 3 blocks the other side, level 30. Before, nothing in 60 s. After, renewed and back in the chest in
+  6.3 and 6.8 s (2 runs): 432/432 with penalty 1, 4 membranes left, level 26. Two plain spares at 58 and 40 and no
+  membranes: one at 119/432 back in the chest in 3.9 and 3.6 s, level unchanged.
 
 ## Upkeep by time
 
@@ -545,8 +592,10 @@ The bot takes the cheapest when it saves at least 30 s on going without; otherwi
   (the flight's own rocket estimate for the way home, twice over for the one at hand), whichever is more, the hotbar's
   stacks first, and the whole stacks beyond that are slots for the blocks. They are not taken back: `!rockets` and
   the flight's own checks fetch rockets when short.
-- **A Mending elytra is renewed too** when the anvil is quicker than experience: the mend chore pays about 45 uses an
-  hour, so an elytra at 51 of 432 waits hours there against a minute at the anvil. Mending still mends it after.
+- **A Mending elytra only as a last resort** ("A Mending elytra goes to an anvil last" above): never while `autoMend`
+  or `mendOnTheWay` keeps it up, and with nothing to mend it only once it is worn to its limit, whatever time the anvil
+  would save the build. Before, the upkeep and the chore renewed one whenever the anvil was quicker
+  than experience, which it nearly always is.
 - **A stop is held to its price.** A renewal or a combine the upkeep takes was priced with its stop (the walk to the
   anvil and back, the material, the operation); one that runs past twice that and 30 s more (a walk that wanders, an
   anvil not reached) is given up, the build goes on, and one line says so: `upkeep: the elytra renewal was given up

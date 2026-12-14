@@ -13,6 +13,19 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Vec3 } from '../types.ts';
 
+/** One elytra lying loose in a container when it was read. */
+export interface ElytraWear {
+  /** Uses left (of 432). */
+  left: number;
+  mending?: true;
+  /** The Unbreaking level (absent: none). */
+  unbreaking?: number;
+  /** How many enchantments it has (absent: none; the crafting grid's join keeps none). */
+  enchants?: number;
+  /** The anvil's prior-work tag (NBT `RepairCost`; absent: 0). */
+  repairCost?: number;
+}
+
 export interface ChestRecord {
   x: number;
   y: number;
@@ -54,6 +67,11 @@ export interface ChestRecord {
    * absent: no bow that shoots, or read before it was kept.
    */
   bow?: number;
+  /**
+   * The loose elytras when read, each with its wear (`!elytra status`, the spare renewal: with counts alone a parked or
+   * fresh elytra was called a worn spare); absent: none, or read before it was kept.
+   */
+  elytra?: ElytraWear[];
   /** A double chest (54 slots). */
   double: boolean;
   /** The other half of a double chest (never a target of its own). */
@@ -280,6 +298,19 @@ function numbers(v: unknown): Record<string, number> {
   return out;
 }
 
+/** A file's elytra wear list made whole (entries without a number of uses are dropped). */
+function wearList(v: readonly unknown[]): ElytraWear[] {
+  const out: ElytraWear[] = [];
+  for (const x of v) {
+    const e = (x ?? {}) as Record<string, unknown>;
+    const left = Number(e.left);
+    if (!Number.isFinite(left)) continue;
+    const n = (k: string): number => (Number.isFinite(Number(e[k])) && Number(e[k]) > 0 ? Number(e[k]) : 0);
+    out.push({ left, ...(e.mending === true ? { mending: true as const } : {}), ...(n('unbreaking') ? { unbreaking: n('unbreaking') } : {}), ...(n('enchants') ? { enchants: n('enchants') } : {}), ...(n('repairCost') ? { repairCost: n('repairCost') } : {}) });
+  }
+  return out;
+}
+
 function parseRecord(v: unknown): ChestRecord | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const o = v as Record<string, unknown>;
@@ -307,6 +338,7 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     ...(o.mending && typeof o.mending === 'object' ? { mending: numbers(o.mending) } : {}),
     ...(Number(o.lure) > 0 ? { lure: Number(o.lure) } : {}),
     ...(Number(o.bow) > 0 ? { bow: Number(o.bow) } : {}),
+    ...(Array.isArray(o.elytra) && o.elytra.length ? { elytra: wearList(o.elytra) } : {}),
     double: o.double === true,
     ...(partner ? { partner } : {}),
     readAt: n[6]!,

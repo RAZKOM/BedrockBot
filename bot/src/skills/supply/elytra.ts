@@ -14,12 +14,20 @@
 //   elytraToStore  what the unloader stores: every carried elytra but the best that is low (under ELYTRA_LOW_USES over
 //                  its worn limit) and has no Mending: what a swap left behind
 //   lines          the status line, the line a refused trip carries, the panel row
+//   home wear      the elytras in the chests at home with their wear where it is known: the chest memory's last read
+//                  (ChestRecord.elytra) and the park note of a trip (tasks/process/nether-owed.ts); a parked elytra is
+//                  the bot's own and no spare, and one whose wear is not known is said as such, never as worn
+//   worn spares    the spares the spare renewal may take (decision 0121 addendum 6): without Mending, under
+//                  ELYTRA_LOW_USES over their worn limit, carried loose or in the chests at home in reach, never parked
 import { elytraMax, elytraWornLimit, isElytra } from '../fly/kit.ts';
 import { tripCover, tripReach, unbreakingSaid, useShare, type TripShape } from '../fly/wear.ts';
 import { durabilityLeft, hasMending, unbreakingLevel } from '../survival/tools.ts';
 import { renewalsWord } from '../items/anvil.ts';
 import { tagEnchants } from '../../world/inventory.ts';
+import type { ElytraWear } from '../../world/cache/chests.ts';
 import type { ItemStack } from '../../world/types.ts';
+
+export type { ElytraWear };
 
 export const ELYTRA = 'elytra';
 /** The chore and `!elytra`: an elytra with fewer uses than this over its worn limit is replaced when a better one is to hand (about a flight of 1 500 blocks: reachBlocks). */
@@ -51,6 +59,42 @@ export interface ElytraState {
   home: number;
   /** The chests at home are in reach (HomeLogistics.inReach). */
   homeInReach: boolean;
+  /** Of those, the ones whose wear the chest memory knows (read loose: ChestRecord.elytra). */
+  homeKnown?: readonly ElytraWear[];
+  /** The ones a trip left at home (the park note): the bot's own elytra, taken back when it is home; no spares. */
+  parked?: readonly ElytraWear[];
+}
+
+/** An elytra stack's wear as the chest memory keeps it. */
+export function wearOf(st: Pick<ItemStack, 'damage' | 'enchants' | 'repairCost'>): ElytraWear {
+  const ench = st.enchants ?? [];
+  const u = ench.find((e) => e.id === 17)?.lvl ?? 0;
+  return { left: Math.max(0, elytraMax() - (st.damage ?? 0)), ...(hasMending(st) ? { mending: true as const } : {}), ...(u > 0 ? { unbreaking: u } : {}), ...(ench.length ? { enchants: ench.length } : {}), ...(st.repairCost && st.repairCost > 0 ? { repairCost: st.repairCost } : {}) };
+}
+
+/** The loose elytras of a container's slots, with their wear (the chest memory's read: skills/home/logistics.ts). */
+export function elytraWearOf(slots: readonly (ItemStack | null)[]): ElytraWear[] {
+  return slots.flatMap((st) => (st && st.count > 0 && isElytra(st.name) ? Array.from({ length: st.count }, () => wearOf(st)) : []));
+}
+
+/** The same wear (one elytra for another: a parked one found in the chest memory's read). */
+export const sameWear = (a: ElytraWear, b: ElytraWear): boolean => a.left === b.left && !!a.mending === !!b.mending && (a.unbreaking ?? 0) === (b.unbreaking ?? 0) && (a.repairCost ?? 0) === (b.repairCost ?? 0);
+
+/**
+ * The elytras in the chests at home split by what is known of them: the ones a trip parked there (the park note), the
+ * others whose wear the chest memory knows, and how many more of unknown wear (the memory's count beyond those).
+ */
+export function homeSplit(s: Pick<ElytraState, 'home' | 'homeKnown' | 'parked'>): { parked: ElytraWear[]; known: ElytraWear[]; unknown: number } {
+  const parked = [...(s.parked ?? [])];
+  const known = [...(s.homeKnown ?? [])];
+  for (const p of parked) {
+    const i = known.findIndex((k) => sameWear(k, p));
+    if (i >= 0) known.splice(i, 1);
+  }
+  // (the parked ones are in the count too; the count is 0 while a pass that took none holds it: HomeElytraMiss)
+  const room = Math.max(0, s.home - parked.length);
+  const k = known.slice(0, room);
+  return { parked, known: k, unknown: Math.max(0, room - k.length) };
 }
 
 interface BoxNbtEntry {
@@ -130,7 +174,7 @@ export function homeNoneWhy(refused: readonly { left: number }[], fallback: stri
  * Every elytra to hand (see the file comment). `boxSlots`: the carried boxes items may come out of (Supply.boxes: not the
  * fireworks box, not one owed to a chest or unknown); `home`: the count in the chests at home and whether they are in reach.
  */
-export function elytraPieces(inv: ElytraInventory, boxSlots: readonly number[], home: { count: number; inReach: boolean } = { count: 0, inReach: false }): ElytraState {
+export function elytraPieces(inv: ElytraInventory, boxSlots: readonly number[], home: { count: number; inReach: boolean; known?: readonly ElytraWear[]; parked?: readonly ElytraWear[] } = { count: 0, inReach: false }): ElytraState {
   const worn = inv.window?.(120)?.slots[1] ?? null;
   const spares: ElytraPiece[] = [];
   let current: ElytraPiece | undefined = worn && isElytra(worn.name) ? { source: 'back', ...pieceOf(worn) } : undefined;
@@ -140,7 +184,7 @@ export function elytraPieces(inv: ElytraInventory, boxSlots: readonly number[], 
     else spares.push({ source: 'loose', slot: i, ...pieceOf(s) });
   });
   for (const b of boxSlots) for (const e of boxElytra(inv.rawItem?.(0, b))) spares.push({ source: 'box', slot: b, inBox: e.inBox, left: e.left, mending: e.mending, ...(e.unbreaking ? { unbreaking: e.unbreaking } : {}) });
-  return { ...(current ? { current } : {}), spares, home: Math.max(0, home.count), homeInReach: home.inReach };
+  return { ...(current ? { current } : {}), spares, home: Math.max(0, home.count), homeInReach: home.inReach, ...(home.known?.length ? { homeKnown: home.known } : {}), ...(home.parked?.length ? { parked: home.parked } : {}) };
 }
 
 /** What the elytra must cover: a trip (its blocks and shape: tripCover), or a number of uses over its worn limit (the chore, `!elytra`). */
@@ -255,20 +299,56 @@ export function reachBlocks(left: number, limit: number, unbreaking = 0): number
 
 /**
  * The status line (`!elytra status`, `!status`): `elytra 58/432 (covers about 600 blocks); no spare (carried, in the boxes
- * or at home in reach)`, or the spares: `spares: 432 loose, 432 in a box, 1 at home`.
+ * or at home in reach)`, or the spares: `spares: 432 loose, 432 in a box, 58 at home, 1 at home (wear unknown)`. Only a
+ * spare whose wear is known to be under its worn limit is called worn; one a trip left at home is the bot's own and is
+ * said apart (`left at home by a trip: 432/432 (taken back when I am home)`). Live (2026-12-14): the real elytra at
+ * 432/432, parked in a chest by a trip, and a spare at 58 were said as `worn spares: 2 at home (out of reach)`.
  */
 export function elytraLine(s: ElytraState, toolWearLimit: number): string {
   const head = s.current ? `elytra ${pieceLine(s.current, toolWearLimit)}${s.current.source === 'back' ? ' on' : ''}` : 'no elytra';
-  const flyable = (p: ElytraPiece) => p.left > limitOf(p, toolWearLimit);
-  const loose = s.spares.filter((p) => p.source === 'loose');
-  const boxed = s.spares.filter((p) => p.source === 'box');
-  const parts: string[] = [];
-  if (loose.length) parts.push(...loose.map((p) => `${p.left} loose`));
-  if (boxed.length) parts.push(...boxed.map((p) => `${p.left} in a box`));
-  if (s.home > 0) parts.push(`${s.home} at home${s.homeInReach ? '' : ' (out of reach)'}`);
-  const any = s.spares.some(flyable) || (s.home > 0 && s.homeInReach);
-  if (!any) return `${head}; no spare (carried, in the boxes or at home in reach)${parts.length ? `; worn spares: ${parts.join(', ')}` : ''}`;
-  return `${head}; spares: ${parts.join(', ')}`;
+  const flyable = (p: Pick<ElytraPiece, 'left' | 'mending'>): boolean => p.left > limitOf(p, toolWearLimit);
+  const h = homeSplit(s);
+  const away = s.homeInReach ? '' : 'out of reach';
+  // each spare in words: does it fly (one of unknown wear may), can a pass take it now
+  const all: { text: string; flies: boolean; usable: boolean }[] = [];
+  for (const p of s.spares.filter((x) => x.source === 'loose')) all.push({ text: `${p.left} loose`, flies: flyable(p), usable: flyable(p) });
+  for (const p of s.spares.filter((x) => x.source === 'box')) all.push({ text: `${p.left} in a box`, flies: flyable(p), usable: flyable(p) });
+  for (const k of h.known) all.push({ text: `${k.left} at home${away ? ` (${away})` : ''}`, flies: flyable({ left: k.left, mending: !!k.mending }), usable: flyable({ left: k.left, mending: !!k.mending }) && s.homeInReach });
+  if (h.unknown > 0) all.push({ text: `${h.unknown} at home (wear unknown${away ? `, ${away}` : ''})`, flies: true, usable: s.homeInReach });
+  const parked = h.parked.length ? `; left at home by a trip: ${h.parked.map((p) => `${p.left}/${elytraMax()}`).join(', ')} (taken back when I am home)` : '';
+  if (!all.some((x) => x.usable)) {
+    const worn = all.filter((x) => !x.flies).map((x) => x.text);
+    const other = all.filter((x) => x.flies).map((x) => x.text);
+    return `${head}; no spare (carried, in the boxes or at home in reach)${worn.length ? `; worn spares: ${worn.join(', ')}` : ''}${other.length ? `; ${other.join(', ')}` : ''}${parked}`;
+  }
+  return `${head}; spares: ${all.map((x) => x.text).join(', ')}${parked}`;
+}
+
+/**
+ * A spare the spare renewal may take (decision 0121 addendum 6): carried loose (its slot; its enchantments are read from
+ * the slot) or in the chests at home (its wear as the chest memory read it).
+ */
+export interface WornSpare extends ElytraWear {
+  where: 'loose' | 'home';
+  slot?: number;
+}
+
+/**
+ * The worn spares (decision 0121 addendum 6): elytras other than the one at hand, without Mending (a Mending piece is
+ * mended, and the bot's own Mending elytra never goes to an anvil while it is kept up: tasks/process/repair.ts
+ * mendingLastResort), under ELYTRA_LOW_USES uses over their worn limit, carried loose, or in the chests at home in reach
+ * with their wear known, never one a trip parked there; the most worn first.
+ */
+export function wornSpares(s: ElytraState, toolWearLimit: number): WornSpare[] {
+  const low = (w: ElytraWear): boolean => !w.mending && !covers({ left: w.left, mending: false, ...(w.unbreaking ? { unbreaking: w.unbreaking } : {}) }, toolWearLimit, { uses: ELYTRA_LOW_USES });
+  const out: WornSpare[] = [];
+  for (const p of s.spares) {
+    if (p.source !== 'loose' || p.slot === undefined) continue;
+    const w: ElytraWear = { left: p.left, ...(p.mending ? { mending: true as const } : {}), ...(p.unbreaking ? { unbreaking: p.unbreaking } : {}), ...(p.repairCost ? { repairCost: p.repairCost } : {}) };
+    if (low(w)) out.push({ ...w, where: 'loose', slot: p.slot });
+  }
+  if (s.homeInReach) for (const k of homeSplit(s).known) if (low(k)) out.push({ ...k, where: 'home' });
+  return out.sort((a, b) => a.left - b.left || (a.where === 'loose' ? -1 : 1));
 }
 
 /**

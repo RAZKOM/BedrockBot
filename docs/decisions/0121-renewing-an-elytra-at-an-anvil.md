@@ -242,3 +242,52 @@ not use. Decided: the status line offers a renewal the way `!repair` would treat
 what mends it and `!repair <item> anyway`; the last renewal is said as kept, with `!repair <item> last` and its price;
 other pieces as before. The prior-work number is left out of the status (`N renewals left before too expensive`
 says what it means); the log lines keep it. Measured: unit (repair-k11.test.ts, 2 cases, fail on the base source).
+
+## Addendum 6 (2026-12-14): a Mending elytra goes to an anvil last; worn spares renewed (Track EL1)
+
+Three faults. On the live world the bot's Mending elytra reached a prior-work penalty of 31 (`1 renewal left`) while
+the mend chore kept it near 432: point 10 (Addendum 1) let the chore renew a Mending elytra whenever the anvil was
+quicker than mending it, which it nearly always is, and the upkeep renewed one whenever a trip needed it. A worn spare
+without Mending (one at 58/432 in a home chest) was never renewed: the chore and `!repair` renew only the elytra at
+hand. And RC21's `!elytra status` called the real elytra, parked at 432/432 by a trip, a worn spare (`worn spares: 2 at
+home (out of reach)`): the chest memory kept counts only. Details in [../flight.md](../flight.md) "A Mending elytra goes
+to an anvil last" and "A worn spare renewed", [../dev/flight-kit.md](../dev/flight-kit.md) "Worn spares".
+
+27. **A Mending elytra goes to an anvil only as a last resort** (point 10 replaced). The chore and the upkeep never
+    take one while a Mending source is on (`autoMend`, or `mendOnTheWay`), and with none only once it is worn to its
+    limit (44 uses at `toolWearLimit` 10); point 3 keeps its last renewal, so the penalty after a renewal the bot makes
+    is at most 31 and one renewal is always left. That is what "the penalty is safe" means here: the bot never spends
+    the renewal after which nothing renews it. `!repair` on one a source keeps up is refused with what mends it at any
+    uses, and renews it with `anyway` (point 21 widened); the status and the takeoff's hint offer `anyway` alike.
+28. **The chest memory keeps each loose elytra's wear** (uses, Mending, Unbreaking, the number of enchantments, the
+    prior-work tag) at every read. `!elytra status` says an elytra at home by its uses, the memory's count beyond those
+    as `wear unknown`, and one on a Nether trip's park note (decision 0041) apart as the bot's own: `left at home by a
+    trip: 432/432 (taken back when I am home)`. Only a known wear under the worn limit is a worn spare.
+29. **`repairSpares`** (new, default off; in the flight group). Inside the `autoRepair` chore's checks (by day, idle
+    within 16 of home, no hostile near): a worn spare elytra without Mending, carried or in the chests at home in reach
+    with its wear known, never a parked one, is renewed with phantom membranes at an anvil when they bring it over
+    100 uses past its worn limit, the levels pay it and it is not its last renewal; with no membranes, the two most
+    worn spares with no enchantment are joined in the crafting grid. What the pass took out of the chests goes back.
+    The line says what it cost. The setting is off until the Realm has run it.
+30. **The crafting grid joins two elytras** on BDS 1.26.60: both uses and 5 % of 432, no levels, no enchantment kept,
+    the prior-work penalty reset to 0 (measured: 58 + 40 -> 119; an Unbreaking III elytra with penalty 1 + a plain 40
+    -> 301 with neither). So two plain worn spares are joined in the grid rather than combined at the anvil (which adds
+    12 % but costs 2 levels and raises both penalties); an enchanted one is never joined (an anvil combine keeps the
+    enchantments, and stays the owner's call: point 5).
+31. **The anvil is still never placed or crafted** (point 4). With none within reach of home and a spare renewal ready,
+    the chore says once `an anvil within 24 blocks of home would let me renew the spare elytra (58/432: 4 phantom
+    membranes, 4 levels)` and does nothing. No home chore leaves a lasting block of the bot's own at home, and an anvil
+    is 31 iron in the owner's base.
+
+Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts`, base d6258a84 with the same test file, one
+run on the base, two after): `!elytra status` far from home with the real elytra (Mending, Unbreaking III, 432/432) on a trip's park note
+and a plain spare at 58 in a chest, base `no elytra; no spare (...); worn spares: 2 at home (out of reach)`, after `no
+elytra; no spare (...); 58 at home (out of reach); left at home by a trip: 432/432 (taken back when I am home)`. A plain
+spare at 58/432 and 8 membranes in a chest 3 east of home, an anvil 3 west, level 30, `repairSpares` on: base nothing in
+60 s; after, 6.3 and 6.8 s to `renewed a spare elytra: 58 -> 432/432 with 4 phantom membranes for 4 levels (5 renewals left);
+back in the chests at home`, the chest holding the elytra at 432/432 with penalty 1 and 4 membranes, level 26. Two
+plain spares at 58 and 40, no membranes: base nothing in 60 s; after, 3.9 and 3.6 s to one at 119/432 back in the chest, level
+30. Unit: `bot/test/unit/el1.test.ts` (20 cases, all fail on the base source); the K9, K10 and K11 cases that renewed a
+Mending elytra with `autoMend` on now leave it, or run with nothing to mend it.
+
+Not done: nothing hunts phantoms for membranes; an enchanted worn spare is renewed only with membranes; no Realm run.

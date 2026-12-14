@@ -78,8 +78,9 @@ export const PANEL_BUDGETS = {
    * Track DR1's `ironDoors` row took it to 209 728: raised to 210 000. Track NQ1's `mendNether` row took it to 210 402:
    * raised to 210 500.
    * Track BW1's `mobBow` row took it to 211 085: raised to 211 500.
+   * Track EL1's `repairSpares` row and the longer `autoRepair` description took it to 211 881: raised to 212 000.
    */
-  html: 211_500,
+  html: 212_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**

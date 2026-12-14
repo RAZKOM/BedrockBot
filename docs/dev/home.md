@@ -163,6 +163,12 @@ A record also carries `boxList` (one entry per full box, its contents from the b
 `unreachable` / `unreachableAt` pair. A named (`bot_loot`) box in a chest counts neither as an empty nor as a full box
 (`boxes.empty` / `full` leave it out; `inBoxes` counts what it holds), so it is never taken as a spare.
 
+`elytra` (decision 0121 addendum 6) lists each loose elytra at the last read with its wear: `left` (uses), `mending`,
+`unbreaking` (the level), `enchants` (how many) and `repairCost` (the prior-work tag), absent when there is none
+(`elytraWearOf`, written by `remember` at every read, so a take or a park keeps it true). `!elytra status` says an
+elytra at home by its uses and the spare pass picks a worn spare from it (docs/dev/flight-kit.md "Worn spares"); a
+record read before the field was kept has the count only (`N at home (wear unknown)`).
+
 ## Decision table (`planUnload`)
 
 For every stack, the first rule with a container that has room wins; a stack is split when the container fills (free
