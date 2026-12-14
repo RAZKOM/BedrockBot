@@ -125,6 +125,11 @@ export interface SmeltControl {
   readyIn?(at: Vec3): number | undefined;
   /** Track FR8 (W10): what that furnace smelts (the input left in it: its output's experience), or undefined. */
   leftOutput?(at: Vec3): { item: string; n: number } | undefined;
+  /**
+   * Track SB1: the fast cookers where the cooker looks (16 of home, else of the bot): a blast furnace (`ores`: raw metal
+   * and ore in half a furnace's time) and a smoker (`food`). The mend's offers price those smelts at that rate.
+   */
+  fastCookers?(): { ores: boolean; food: boolean };
 }
 
 const controls = new WeakMap<object, SmeltControl>();
@@ -243,6 +248,10 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     held: () => (lastSmelt && !lastSmelt.job.over ? lastSmelt.job.heldAt : undefined) ?? leftIn?.at,
     readyIn: (at) => (leftIn && same(leftIn.at, at) ? Math.max(0, leftIn.readyAt - Date.now()) : undefined),
     leftOutput: (at) => (leftIn?.item !== undefined && leftIn.n !== undefined && same(leftIn.at, at) ? { item: leftIn.item, n: leftIn.n } : undefined),
+    fastCookers: () => {
+      const kinds = new Set(cooker.furnaces(16).concat(cooker.furnaces(16, false, 'raw_iron')).map((p) => (world.blockAt(p)?.name ?? '').replace(/^lit_/, '')));
+      return { ores: kinds.has('blast_furnace'), food: kinds.has('smoker') };
+    },
     collect: (at) => {
       if (leftIn && same(leftIn.at, at)) leftIn = undefined; // (Track RF12: its output is taken now)
       // limit 0: nothing more goes in (the job plans the next smelt itself); what is in it is waited out and taken
@@ -319,7 +328,10 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       if (total === 0) return reply(`smelt: nothing to smelt (${p.names ? `no ${p.names.join(' or ')} carried` : 'no raw iron, gold, copper or sand carried'})`);
       const n = Math.min(p.n ?? total, total, MAX_SMELT);
       const there = furnaces()[0];
-      reply(`smelting ${n} ${[...have.keys()].join(', ')}${there ? ` in the furnace at ${fmt(there)}` : '; setting a furnace down first'}${processes.paused ? ' (held: !resume)' : ''}`);
+      // Track SB1: the cooker the smelt starts in (a blast furnace standing there before the furnace)
+      const fast = there ? cooker.furnaces(16, false, [...have.keys()][0]).find((q) => (world.blockAt(q)?.name ?? '').endsWith('blast_furnace')) : undefined;
+      const start = fast ?? there;
+      reply(`smelting ${n} ${[...have.keys()].join(', ')}${start ? ` in the ${fast ? 'blast furnace' : 'furnace'} at ${fmt(start)}` : '; setting a furnace down first'}${processes.paused ? ' (held: !resume)' : ''}`);
       void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then((r) => reply(smeltLine(r), 'quiet'));
     },
   });

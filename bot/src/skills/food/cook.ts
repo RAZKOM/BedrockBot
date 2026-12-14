@@ -1,4 +1,4 @@
-// Cooking in a furnace or smoker (docs/dev/food.md "Furnace packets").
+// Cooking in a furnace, smoker or blast furnace (docs/dev/food.md "Furnace packets").
 // Verified on BDS 1.26.60.6 (bds-food, probe and e2e):
 //
 //   open    look at the block, inventory_transaction item_use / click_block on it (the chest click of
@@ -18,6 +18,9 @@
 // inventory_slot for the window's slots on every change (one cooked item every 200 ticks in a furnace,
 // 100 in a smoker). Main-inventory slots (9..35) work while the furnace window is open (no inventory
 // screen needed, as with a chest).
+// Track SB1, the blast furnace (BDS 1.26.65.1, bds-home e2e smelt-fast): window_type 'blast_furnace', its input
+// `blast_furnace_ingredient`, fuel and output as a furnace's (`furnace_fuel`, `furnace_output`); one raw iron every 100
+// ticks; a fuel burns half as long there as in a furnace, so it smelts as many items (the fuel plan counts items alike).
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { BlockInfo, ContainerView, ItemStack, PacketSource, Vec3 } from '../../world/types.ts';
@@ -42,15 +45,32 @@ export const COOK_REFUELS = 3;
 export const COOK_TAKE_TICKS = 1200;
 /** Track RF17 (F5): takes of one output at most (a matching stack with room, then another slot, ...). */
 const TAKE_SPLITS = 4;
+/** Track SB1: cookers one run goes on to after the first (what it does not take: the plain furnace after a blast furnace). */
+export const COOK_STAGES = 2;
 
-/** Ticks per item: furnace 200, smoker 100. */
+/** Ticks per item: furnace 200, smoker and blast furnace 100. */
 export function cookTicksOf(block: string): number {
   return smeltTicksOf(block);
 }
 
-/** The item stack request container id of a cooker's input slot (blast furnaces are not used: never measured). */
+/** The item stack request container id of a cooker's input slot. */
 export function inputSlotType(block: string): string {
-  return block.includes('smoker') ? 'smoker_ingredient' : 'furnace_ingredient';
+  return block.includes('smoker') ? 'smoker_ingredient' : block.includes('blast_furnace') ? 'blast_furnace_ingredient' : 'furnace_ingredient';
+}
+
+/**
+ * Track SB1: cookers in the order a run tries them: the fastest for the input first (a blast furnace for ores, a smoker
+ * for food: 100 ticks an item against a furnace's 200), nearest first among those as fast. `lead` (the furnace the job set
+ * down or found) goes before every cooker no faster than it, so a blast furnace or smoker standing by is still used.
+ */
+export function cookerOrder(found: readonly { p: Vec3; ticks: number; dist: number }[], lead?: { p: Vec3; ticks: number }): Vec3[] {
+  const sorted = [...found].sort((a, b) => a.ticks - b.ticks || a.dist - b.dist);
+  if (!lead) return sorted.map((c) => c.p);
+  const rest = sorted.filter((c) => c.p.x !== lead.p.x || c.p.y !== lead.p.y || c.p.z !== lead.p.z);
+  const at = rest.findIndex((c) => c.ticks >= lead.ticks);
+  const out = rest.map((c) => c.p);
+  out.splice(at < 0 ? out.length : at, 0, lead.p);
+  return out;
 }
 
 export interface FuelPlan {
@@ -319,17 +339,21 @@ export class Cooker {
 
   /**
    * Furnaces / smokers within the radius of home (else the bot; `near`: of the bot), nearest to the bot first.
-   * `takes`, only the cookers that take that input (a smoker cooks food only).
+   * `takes`, only the cookers that take that input (a smoker cooks food only, a blast furnace ores only), the fastest for
+   * it first (Track SB1: cookerOrder).
    */
   furnaces(radius = 16, near = false, takes?: string): Vec3[] {
     const me = this.d.loop.state.pos;
     const origin = near ? me : (this.d.home() ?? me);
-    const list = findCookers(this.d.world, origin, radius).sort((a, b) => Math.hypot(a.x + 0.5 - me.x, a.z + 0.5 - me.z) - Math.hypot(b.x + 0.5 - me.x, b.z + 0.5 - me.z));
-    if (takes === undefined) return list;
-    return list.filter((p) => {
+    const dist = (p: Vec3): number => Math.hypot(p.x + 0.5 - me.x, p.z + 0.5 - me.z);
+    if (takes === undefined) return findCookers(this.d.world, origin, radius).sort((a, b) => dist(a) - dist(b));
+    const found: { p: Vec3; ticks: number; dist: number }[] = [];
+    for (const p of findCookers(this.d.world, origin, radius, true)) {
       const b = this.d.world.blockAt(p);
-      return b === undefined || cookerTakes(b.name, takes);
-    });
+      if (b !== undefined && !cookerTakes(b.name, takes)) continue;
+      found.push({ p, ticks: cookTicksOf(b?.name ?? 'furnace'), dist: dist(p) });
+    }
+    return cookerOrder(found);
   }
 
   /** True when there is raw food to cook and a fuel item (in the inventory). */
@@ -373,28 +397,72 @@ export class Cooker {
     const { world, loop } = this.d;
     this.put = 0;
     if (!loop.state.ready) return done('not_ready');
-    const first = [...this.inputsOf(o).keys()][0];
+    const first = this.leadInput(o);
     const atBlock = o.at ? world.blockAt(o.at) : undefined;
     const back = o.at && atBlock && isCooker(atBlock) ? o.at : undefined;
     if (!back && (first === undefined || (o.limit !== undefined && o.limit <= 0))) return done('nothing_to_cook');
-    const takes = o.inputs ? first : undefined;
-    const found = o.near !== undefined ? this.furnaces(o.near, true, takes) : this.furnaces(o.radius ?? 16, false, takes);
-    // back to the furnace an interrupted run left its input in
-    const prefBlock = !back && o.prefer ? world.blockAt(o.prefer) : undefined;
-    const lead = back ?? (o.prefer && prefBlock && isCooker(prefBlock) && (takes === undefined || cookerTakes(prefBlock.name, takes)) ? o.prefer : undefined); // prefer
-    const list = lead ? [lead, ...found.filter((p) => p.x !== lead.x || p.y !== lead.y || p.z !== lead.z)] : found;
+    // Track SB1: the cookers that take the first input, the fastest first (food too: a smoker before a furnace)
+    const list = this.cookersFor(o, first, back);
     if (list.length === 0) return done(o.near !== undefined ? 'no_furnace_near' : 'no_furnace');
     // the Mending piece to hold at the takes comes into the hotbar before a furnace screen is open: at the
     // furnace, after the walk (cookAt). Asked where the smelt was started, a hostile with a line on the bot there refused
     // the hold for a furnace 50 blocks away and the take's points went to the bar (seen on a live world)
     this.mendHandle = undefined;
     try {
-      return await this.cookAt(list, res, o, cancelled, done);
+      let r = await this.cookAt(list, res, o, cancelled, done);
+      // Track SB1: what that cooker does not take (sand after the ores in a blast furnace) goes on in one that does
+      for (let k = 0; k < COOK_STAGES && r.reason === 'done' && !cancelled(); k++) {
+        const used = r.block;
+        const at = r.furnace;
+        if (!used || !at || (o.limit !== undefined && this.put >= o.limit)) break;
+        const rest = [...this.inputsOf(o).keys()].find((n) => !cookerTakes(used, n));
+        if (rest === undefined) break;
+        const next = this.cookersFor(o, rest, undefined).filter((p) => !samePos(p, at));
+        if (next.length === 0) break;
+        this.log.info(`cook: ${rest} left that the ${used.replace(/^lit_/, '')} does not take: on to the next`);
+        this.seen = undefined;
+        r = await this.cookAt(next, res, o, cancelled, done);
+      }
+      return r;
     } finally {
       const h = this.mendHandle;
       this.mendHandle = undefined;
       if (this.d.mend && h !== undefined) await this.d.mend.after(h).catch(() => undefined);
     }
+  }
+
+  /**
+   * Track SB1: the input a run starts with: the first (in the order `inputs` gives) of those the fastest cooker near takes
+   * (raw iron before the sand when a blast furnace stands there: the sand then goes to the furnace, not both).
+   */
+  private leadInput(o: CookOptions): string | undefined {
+    const names = [...this.inputsOf(o).keys()];
+    if (names.length <= 1) return names[0];
+    let best: { name: string; ticks: number } | undefined;
+    for (const n of names) {
+      const p = (o.near !== undefined ? this.furnaces(o.near, true, n) : this.furnaces(o.radius ?? 16, false, n))[0];
+      const t = p ? cookTicksOf(this.d.world.blockAt(p)?.name ?? 'furnace') : Infinity;
+      if (!best || t < best.ticks) best = { name: n, ticks: t };
+    }
+    return best?.name ?? names[0];
+  }
+
+  /**
+   * Track SB1: the cookers a run tries for `first` (its first input): `back` (the furnace an interrupted run left its
+   * input in) first, then the fastest that take it, `prefer` (the one the job set down or found) before those no faster.
+   */
+  private cookersFor(o: CookOptions, first: string | undefined, back: Vec3 | undefined): Vec3[] {
+    const { world } = this.d;
+    const found = o.near !== undefined ? this.furnaces(o.near, true, first) : this.furnaces(o.radius ?? 16, false, first);
+    if (back) return [back, ...found.filter((p) => !samePos(p, back))];
+    const prefBlock = o.prefer ? world.blockAt(o.prefer) : undefined;
+    if (!o.prefer || !prefBlock || !isCooker(prefBlock) || (first !== undefined && !cookerTakes(prefBlock.name, first))) return found;
+    const me = this.d.loop.state.pos;
+    const ticks = (p: Vec3): number => cookTicksOf(world.blockAt(p)?.name ?? 'furnace');
+    return cookerOrder(
+      found.map((p) => ({ p, ticks: ticks(p), dist: Math.hypot(p.x + 0.5 - me.x, p.z + 0.5 - me.z) })),
+      { p: o.prefer, ticks: ticks(o.prefer) },
+    );
   }
 
   /** the handle of the Mending hold for this run (CookerDeps.mend). */
@@ -415,8 +483,10 @@ export class Cooker {
   /** cook()'s walk to a furnace, the open and the batches (split off for the Mending hold around them). */
   private async cookAt(list: Vec3[], res: CookResult, o: CookOptions, cancelled: () => boolean, done: (r: CookReason) => CookResult): Promise<CookResult> {
     const { world } = this.d;
-    let opened: { id: number; type: string; block: string; pos: Vec3 } | undefined;
-    for (const p of list) {
+    let reached = false;
+    let busy = false;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i]!;
       if (cancelled()) return done('interrupted');
       this.phase = `walking to the ${world.blockAt(p)?.name ?? 'furnace'} at ${p.x} ${p.y} ${p.z}`;
       const walk = await this.d.mover.goto({ type: 'getToBlock', p, reach: 4 }, { timeoutTicks: 1200 });
@@ -425,27 +495,39 @@ export class Cooker {
         this.log.info(`cook: furnace ${p.x} ${p.y} ${p.z} unreachable (${walk.reason ?? '?'})`);
         continue;
       }
+      reached = true;
       if (this.mendHandle === undefined && this.d.mend) this.mendHandle = await this.d.mend.before().catch(() => undefined);
       if (cancelled()) return done('interrupted');
-      opened = await this.open(p);
-      if (opened) break;
-    }
-    if (!opened) return done(res.furnace ? 'open_failed' : 'unreachable');
-    res.furnace = opened.pos;
-    res.block = opened.block;
-    try {
-      // whatever lies in the output slot first (ours from an interrupted run, or anything else that fits)
-      await this.takeOutput(opened, res);
-      for (;;) {
-        if (cancelled()) return done('interrupted');
-        const r = await this.batch(opened, res, o, cancelled);
-        // (Track RF18, F5: the furnace as it is at the end, while its window is open)
-        this.look(opened);
-        if (r !== 'more') return done(r);
+      const opened = await this.open(p);
+      if (!opened) continue;
+      res.furnace = opened.pos;
+      res.block = opened.block;
+      const put0 = this.put;
+      let r: CookReason | 'more';
+      try {
+        // whatever lies in the output slot first (ours from an interrupted run, or anything else that fits)
+        await this.takeOutput(opened, res);
+        for (;;) {
+          if (cancelled()) return done('interrupted');
+          r = await this.batch(opened, res, o, cancelled);
+          // (Track RF18, F5: the furnace as it is at the end, while its window is open)
+          this.look(opened);
+          if (r !== 'more') break;
+        }
+      } finally {
+        await this.close(opened);
       }
-    } finally {
-      await this.close(opened);
+      // Track SB1: one holding another's input (the owner's in the smoker) before anything of this run went in: the next
+      // cooker that takes it (the fastest is tried first now, and a busy one ended the run with the furnace free)
+      if (r === 'furnace_busy' && this.put === put0 && i < list.length - 1) {
+        this.log.info(`cook: the ${opened.block.replace(/^lit_/, '')} at ${p.x} ${p.y} ${p.z} holds something else: the next one`);
+        this.seen = undefined;
+        busy = true;
+        continue;
+      }
+      return done(r);
     }
+    return done(busy ? 'furnace_busy' : reached ? 'open_failed' : 'unreachable');
   }
 
   /** One input batch: put the largest raw stack kind in, fuel, wait, take out. */
