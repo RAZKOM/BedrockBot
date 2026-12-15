@@ -263,7 +263,7 @@ describe('Track BD2 (4): a !design takes 1000 characters of words from the panel
   it('the game chat: a line as long as the chat holds is refused, with how many characters of words fit', () => {
     const args = ['change', 'castle', ...castle.split(' ')];
     const head = '!design change castle ';
-    expect(wordsTooLong(args, 'chat')).toBe(`design: a game chat line holds ${CHAT_LINE_MAX} characters, and the game cuts a longer one: ${CHAT_LINE_MAX - 1 - head.length} characters of words fit after "!design change castle" (these are ${castle.length}); the panel takes ${DESIGN_WORDS_MAX}`);
+    expect(wordsTooLong(args, 'chat')).toBe(`design: a game chat line holds ${CHAT_LINE_MAX} characters, and the game cuts a longer one: ${CHAT_LINE_MAX - 1 - head.length} characters of words fit after "!design change castle" (these are ${castle.length} characters); the panel takes ${DESIGN_WORDS_MAX}`);
     expect(wordsTooLong(['change', 'castle', 'add', 'a', 'chimney'], 'chat')).toBeUndefined();
     expect(wordsTooLong(['list'], 'chat')).toBeUndefined();
     // through the command, said in the game's chat: refused before any call

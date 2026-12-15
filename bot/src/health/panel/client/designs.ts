@@ -178,8 +178,7 @@ export function setupDesigns(page: Page, views: Views): void {
     texSw.checked = texOn();
     el('dg-change').hidden = v.kind !== 'design';
     el('dg-turnrow').hidden = v.kind !== 'design';
-    // Track DG7: the words fit the panel's command; Track BD2: a `!design` line takes DESIGN_WORDS_MAX of words
-    words.maxLength = DESIGN_WORDS_MAX;
+    words.maxLength = DESIGN_WORDS_MAX; // (Track BD2)
     el('dg-buildrow').hidden = v.kind !== 'design';
     el('dg-copy').hidden = v.kind !== 'preset';
     if (v.kind === 'preset' && sum?.presets.find((p) => p.name === v.name)?.ground === 'span') el('dg-busing').value = v.name; // a span preset opened: the bridge form copies it

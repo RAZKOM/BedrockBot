@@ -760,7 +760,7 @@ export function instantMapArt(
     // the most common height (of two as common, the higher: less to clear)
     const [g, n] = [...heights].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0] ?? [0, 0];
     y = g + 1 - low;
-    how = `level ${g + 1}, one over the most common ground (${g}: ${n} of ${cols.size} columns)`;
+    how = `level ${g + 1}, one over the most common ground (${g}: ${n} of ${plural(cols.size, 'column')})`;
   }
   // the noob line: each column's top block of the first row again, one row north, at its height
   const places = blocks.map((b) => ({ ...b, pos: { x: layout.x + b.pos.x, y: y + b.pos.y, z: layout.z + b.pos.z } }));

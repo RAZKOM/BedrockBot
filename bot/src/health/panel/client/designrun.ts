@@ -81,7 +81,8 @@ export function createRun(page: Page): DesignRun {
 
   async function act(cmd: string, input: El | null): Promise<void> {
     if (sending) return;
-    if (cmd.length > commandMax(cmd)) return note(`Too long by ${cmd.length - commandMax(cmd)} characters: say it in fewer words.`, true);
+    const max = commandMax(cmd);
+    if (cmd.length > max) return note(`Too long by ${cmd.length - max} characters: say it in fewer words.`, true);
     waiting(true);
     note('Sending ...');
     const r = await page.run(cmd);

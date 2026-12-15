@@ -116,9 +116,9 @@ export function wordsTooLong(args: readonly string[], via: string | undefined): 
   const words = args.slice(at).join(' ');
   const line = head + words;
   if (via === 'chat' && line.length >= CHAT_LINE_MAX) {
-    return `design: a game chat line holds ${CHAT_LINE_MAX} characters, and the game cuts a longer one: ${plural(Math.max(0, CHAT_LINE_MAX - 1 - head.length), 'character')} of words fit after "${head.trim()}" (these are ${words.length}); the panel takes ${DESIGN_WORDS_MAX}`;
+    return `design: a game chat line holds ${CHAT_LINE_MAX} characters, and the game cuts a longer one: ${plural(Math.max(0, CHAT_LINE_MAX - 1 - head.length), 'character')} of words fit after "${head.trim()}" (these are ${plural(words.length, 'character')}); the panel takes ${DESIGN_WORDS_MAX}`;
   }
-  if (words.length > DESIGN_WORDS_MAX) return `design: the words are ${words.length} characters: at most ${DESIGN_WORDS_MAX}`;
+  if (words.length > DESIGN_WORDS_MAX) return `design: the words are ${plural(words.length, 'character')}: at most ${DESIGN_WORDS_MAX}`;
   return undefined;
 }
 
