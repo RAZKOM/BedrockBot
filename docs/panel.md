@@ -167,7 +167,7 @@ The map never leaves the screen. Designs and Advanced widen the dock. The dock's
 (`localStorage` `bbpanel-view`, read and written in try/catch); a tiny script in `<head>` applies it
 before the first paint.
 
-![The desktop layout on a real world: the Now strip, the map round the bot's home, and Activity's results: the queued jobs done after a farm run, one failed with Retry, and the question it asked](media/panel-jobs.webp)
+![The desktop layout on a real world: the Now strip, the map over the bot's whole base, and Activity's results: the queued jobs done after a farm run, one failed with Retry, and the question it asked](media/panel-jobs.webp)
 
 **Phone** (under 800 px, `PHONE_MAX_PX` 799): not the desktop squeezed. It opens on **Now**: the strip
 grown into a card, the alert with full-width buttons, then Activity. A tab bar holds Now, Map,
@@ -178,7 +178,7 @@ the CSS). The page's own `<html data-tab>` (the tab that shows) is no tab button
 switches nothing (Track PH1: before, it took the Command sheet down the moment it opened, in every real browser).
 The Activity count (open questions plus notes since the last look) shows on the Activity tab and the
 Now tab, and in the tab title: `(2) BedrockBot panel`. Screenshots: [Now](media/phone-away.webp),
-[Now, the queue](media/phone-jobs.webp), [Map](media/phone-map.webp), [Items](media/phone-cards.webp).
+[Now, the queue](media/phone-jobs.webp), [Map, a chest's actions](media/phone-map.webp), [Items](media/phone-cards.webp).
 
 Dark by default; **theme** in Advanced, Diagnostics switches and remembers the choice in the browser
 (`localStorage` `bbpanel-theme`). Without a stored choice the browser's `prefers-color-scheme: light`

@@ -249,7 +249,7 @@ To open it from a phone on your network, set `"panel": { "host": "0.0.0.0" }` an
 **Never forward the port to the internet**: the panel can make the bot walk, dig and drop items. Details:
 [panel.md](panel.md) "Sign-in".
 
-![The panel on a real world: the bot farming the field by its home, the builds, a river and a cherry grove round it, a block's actions, and the queue in Activity](media/panel-map.webp)
+![The panel on a real world: the whole base on the map (the house, the storage room and the field, a river with a bridge, a castle, a cherry pagoda and map art), the bot farming its field, and the queue in Activity](media/panel-map.webp)
 
 ## When something goes wrong
 

@@ -98,7 +98,7 @@ about 10 times a second and glides each marker from one to the next. When an upd
 moment in the same direction and then stops. A jump faster than anyone walks or flies (a teleport, a respawn) is shown
 as a jump.
 
-![The map while the bot harvests and replants the field by its home from dawn into the night (12 minutes in 30 s): its trail across the rows, trips to the chests and the hostile mobs about](media/map-farm.webp)
+![The map while the bot harvests and replants the 20 x 20 field by its home (about 4 minutes in 28 s): its trail across the rows, a trip to the shed's chest and the walk home](media/map-farm.webp)
 
 - **Faces.** Each player is their skin's face (8 x 8 pixels with the hat layer over it) in a square frame, with a small
   arrow for where they look. The bot's frame is white, the players' light grey. A skin that is not the classic layout
