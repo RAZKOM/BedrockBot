@@ -244,6 +244,17 @@ describe('the end of a job', () => {
     expect(JOB_LONG_MS).toBe(10 * MIN);
   });
 
+  it('Track RF25: a why that is already the job\'s own end line is said once, not under the head again (RC26: `scan: done: scan: done: ...`)', () => {
+    const line = 'scan: done: 3211 of 3211 chunks seen (190 new), no gaps; teleport, 3 stops, 7 s';
+    expect(endLine('scan', done(line, { got: 3211, wanted: 3211 }))).toBe(line);
+    expect(endLine('scan', partial('scan: partly done: 9 of 12 chunks seen (4 new), 3 gaps left (3 unreachable on foot); walk, 2 stops, 1 min'))).toBe('scan: partly done: 9 of 12 chunks seen (4 new), 3 gaps left (3 unreachable on foot); walk, 2 stops, 1 min');
+    expect(endLine('scan', failed('scan failed (the server refused spectator mode): 0 of 9 chunks seen'))).toBe('scan failed (the server refused spectator mode): 0 of 9 chunks seen');
+    expect(longLine('scan', partial('scan: partly done: 9 of 12 chunks seen'), 12 * MIN)).toBe('scan ended partly done after 12 min: 9 of 12 chunks seen');
+    // a why that only names the job, or another state, keeps the head
+    expect(endLine('scan', failed('scan: done is not what happened'))).toBe('scan: failed: scan: done is not what happened');
+    expect(endLine('build', partial('build site blocked'))).toBe('build: partly done: build site blocked');
+  });
+
   it('tellOwners: an owner who had it is not whispered again; the chat only when no owner is in the game and it did not have it', () => {
     const said: { line: string; to?: string | undefined; priority?: string | undefined }[] = []; // priority: decision 0164
     const chat = {

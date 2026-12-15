@@ -12,14 +12,14 @@ import { Metrics } from '../../../src/connection/metrics.ts';
 import { GlobalPalette, MapBuilder, type MapColourSource } from '../../../src/health/map/data.ts';
 import { MapLive } from '../../../src/health/map/live.ts';
 import { MapOverview, T_UNSEEN } from '../../../src/health/map/overview.ts';
-import { OverviewSquareSchema, type OverviewSquareJson } from '../../../src/health/map/schema.ts';
+import { OverviewSquareSchema, type CompactTileJson, type OverviewSquareJson } from '../../../src/health/map/schema.ts';
 import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
 import { mapDecodeSquare, mapSquareAt, mapSquarePixels } from '../../../src/health/panel/client/squares.ts';
 import { MAP_OVERVIEW_PATH, OVERVIEW_BATCH_COARSE, OVERVIEW_BATCH_FINE } from '../../../src/health/panel/shared.ts';
 import { StreamHub } from '../../../src/health/panel/stream.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { WorldCache } from '../../../src/world/cache/index.ts';
-import { decodeMapColumns, decodeSummary, encodeSummary } from '../../../src/world/cache/summary.ts';
+import { decodeMapColumns, decodeSummary, encodeSummary, nextRev } from '../../../src/world/cache/summary.ts';
 import { readRegion, slotOf } from '../../../src/world/cache/region.ts';
 import { onFetchablePort } from '../health/panel-sse.ts';
 import { cleanMapWorlds, rid, world3x3 } from './map-world.ts';
@@ -449,3 +449,98 @@ describe('measured: the overview over thousands of chunks (synthetic caches; PAN
   }, 120_000);
 });
 
+
+describe('Track RF25: the map stream over a scanned disc of radius 1024 (RC26: a 359 700-byte message after a zoom out)', () => {
+  /** A fake hub with one client: what the `map` topic publishes, as sent. */
+  function fakeHub() {
+    const sent: string[] = [];
+    const hub = {
+      topic: (name: string) => ({ name, publish: (v: unknown) => (name === 'map' ? sent.push(JSON.stringify(v)) : undefined), publishTo: () => undefined, refresh: () => undefined }),
+      stats: () => ({ clients: 1 }),
+    } as unknown as StreamHub;
+    return { hub, sent };
+  }
+  const disc = function* (r: number): Generator<[number, number]> {
+    const n = Math.ceil(r / 16) + 1;
+    for (let cx = -n; cx <= n; cx++) for (let cz = -n; cz <= n; cz++) if (Math.hypot(cx * 16 + 8, cz * 16 + 8) <= r) yield [cx, cz];
+  };
+  const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]): [string, string] => [k, String(v)]));
+
+  it('a zoom out from 1:1 to 1:16: the windows fetched are not sent again on the stream; the 1:16 overview answers stay under their budget', async () => {
+    const dir = tmpCacheDir();
+    const chunks = writeCache(dir, disc(1024), 'natural', (cx, cz) => 60_000 + ((cx * 7 + cz * 13) & 63) * 3_600_000);
+    expect(chunks).toBeGreaterThan(12_800);
+    const cache = new WorldCache({ dir, flushIntervalMs: 0, readOnly: true, logger: silentLogger });
+    const source = { cache, colours: COLOURS };
+    const { hub, sent } = fakeHub();
+    const map = new MapLive({ hub, builder: new MapBuilder(source), source, colours: COLOURS, tickMs: 3_600_000 });
+    lives.push(map);
+    // the page zooms out round the bot: each window an incremental fetch (only the tiles new to it), then a tick
+    let rev = -1;
+    let win: string | undefined;
+    let pal = 0;
+    const fetched: number[] = [];
+    for (const r of [2, 4, 8, 16]) {
+      const a = await map.tilesAnswer(q({ cid: 'phone', r, cx: 11, cz: -5, pal, ...(win ? { since: rev, win } : {}) }));
+      fetched.push(JSON.stringify(a).length);
+      pal += a.palette.length;
+      rev = a.rev;
+      win = [a.window.cx0, a.window.cz0, a.window.cx1, a.window.cz1].join(',');
+      await map.tick();
+    }
+    // the coarse level (1:16): the overview's index of the disc, then its squares in batches
+    const idx = await map.overviewAnswer(q({ lvl: 16, rect: '-3,-3,2,2', pal }));
+    const all = idx.index!.map(([rx, rz]) => `${rx},${rz},-1`);
+    const answers: number[] = [];
+    for (let i = 0; i < all.length; i += OVERVIEW_BATCH_COARSE) answers.push(gzipSync(JSON.stringify(await map.overviewAnswer(q({ lvl: 16, sq: all.slice(i, i + OVERVIEW_BATCH_COARSE).join(';'), pal })))).length);
+    await map.tick();
+    const tiles = sent.reduce((n, m) => n + ((JSON.parse(m) as { tiles?: unknown[] }).tiles?.length ?? 0), 0);
+    show(`RF25 disc r=1024: ${chunks} chunks; tile fetches ${fetched.join(', ')} B; stream ${sent.length} messages, ${tiles} tiles, largest ${Math.max(0, ...sent.map((m) => m.length))} B; overview 1:16 ${all.length} squares in ${answers.length} answers, gzip ${answers.join(', ')} B`);
+    // before: the r=16 window (1089 tiles, about 330 B each) went out once more as "changed": 359 700 B
+    expect(tiles).toBe(0);
+    for (const m of sent) expect(m.length).toBeLessThan(PANEL_BUDGETS.mapMessage);
+    for (const g of answers) expect(g).toBeLessThan(PANEL_BUDGETS.mapOverview);
+  }, 120_000);
+
+  it('a whole window changed at once (a teleport scan in view) goes out in parts under the budget, rev held until the last', async () => {
+    const dir = tmpCacheDir();
+    writeCache(dir, disc(300));
+    const cache = new WorldCache({ dir, flushIntervalMs: 0, readOnly: true, logger: silentLogger });
+    const source = { cache, colours: COLOURS };
+    const real = new MapBuilder(source);
+    // the r=16 window's 1089 tiles (fetched once for their compact form), then all of them "changed" at once
+    const { hub, sent } = fakeHub();
+    let changed: CompactTileJson[] = [];
+    const builder = Object.assign(Object.create(real) as MapBuilder, { tiles: () => changed.splice(0) });
+    const map = new MapLive({ hub, builder, source, colours: COLOURS, tickMs: 3_600_000 });
+    lives.push(map);
+    const a = await new MapLive({ hub: fakeHub().hub, builder: real, source, colours: COLOURS, tickMs: 3_600_000 }).tilesAnswer(q({ r: 16, cx: 0, cz: 0, pal: 0 }));
+    const window = a.window;
+    map.touch('phone', window);
+    await map.tick(); // the chain starts
+    const first = JSON.parse(sent.at(-1) ?? '{"rev":-1}') as { rev: number };
+    changed = [...a.tiles];
+    const total = changed.reduce((n, t) => n + JSON.stringify(t).length, 0);
+    expect(total).toBeGreaterThan(PANEL_BUDGETS.mapMessage * 2);
+    nextRev();
+    sent.length = 0;
+    // one message a tick (a second) until the window is whole
+    for (let i = 0; i < 60 && (sent.length === 0 || (JSON.parse(sent.at(-1)!) as { from: number; rev: number }).rev === (JSON.parse(sent.at(-1)!) as { from: number }).from); i++) await map.tick();
+    const msgs = sent.map((m) => JSON.parse(m) as { from: number; rev: number; tiles?: CompactTileJson[] });
+    show(`RF25 parts: ${a.tiles.length} tiles of ${total} B in ${msgs.length} messages of ${sent.map((m) => m.length).join(', ')} B`);
+    expect(msgs.length).toBeGreaterThanOrEqual(Math.ceil(total / PANEL_BUDGETS.mapMessage));
+    for (const m of sent) expect(m.length).toBeLessThanOrEqual(PANEL_BUDGETS.mapMessage);
+    // every tile once; the parts keep rev = from (a page's rev stays where its window is whole), the last moves it on
+    const keys = msgs.flatMap((m) => (m.tiles ?? []).map((t) => `${t.cx},${t.cz}`));
+    expect(keys.length).toBe(a.tiles.length);
+    expect(new Set(keys).size).toBe(a.tiles.length);
+    const last = msgs.length - 1;
+    msgs.forEach((m, i) => {
+      expect(m.from).toBe(msgs[0]!.from);
+      if (i < last) expect(m.rev).toBe(m.from);
+    });
+    expect(msgs[0]!.from).toBeGreaterThanOrEqual(first.rev);
+    expect(msgs[last]!.rev).toBeGreaterThan(msgs[last]!.from);
+    expect(map.stats.parts).toBe(last);
+  }, 120_000);
+});

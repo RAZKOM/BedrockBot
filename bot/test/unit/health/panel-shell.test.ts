@@ -190,6 +190,7 @@ describe('the preview rules', () => {
     // Track SC1: a scan's box is at most 4096 a side, any height
     expect(boxLimit('scan', box(4096, 300, 4096))).toBeNull();
     expect(boxLimit('scan', box(5000, 1, 10))).toBe('5 000 across: a scan is at most 4 096 a side. Split it in 2.');
+    expect(boxLimit('scan-fresh', box(5000, 1, 10))).toBe('5 000 across: a scan is at most 4 096 a side. Split it in 2.');
   });
 });
 

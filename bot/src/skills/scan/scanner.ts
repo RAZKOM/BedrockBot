@@ -11,11 +11,16 @@
 //   fly        each stop a `!fly` trip (the kit's rules: its range, its rockets, its refusals, the rest walked), then a
 //              look round; at the end a flight back to the start
 //   a stop     is skipped when every chunk it is for is in the cache by then (the way to it showed them)
+//   fresh      (`!scan ... fresh`) a chunk counts only once it has been loaded since the scan began (or is loaded at its
+//              start): every chunk of the area is visited again, so the map draws it current, not as age-faded memory
+//   the pace   each stop is timed; `!scan status` says the time left at the measured pace, and a teleport scan's pace
+//              is the next start estimate's (commands-scan.ts)
 import { silentLogger, type Logger } from '../../log.ts';
 import type { Vec3 } from '../../world/types.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import { areaChunks, chunkKey, keyChunk, gamemodeCommand, isSpectator, MAX_ROUNDS, modeWord, planStops, restoreCommands, scanSendable, STOP_Y, timeWords, tpCommand, type ChunkXZ, type ScanArea, type ScanMethod, type ScanSave, type Stop } from './plan.ts';
+import { plural } from '../../chat/style.ts';
+import { areaChunks, chunkKey, keyChunk, gamemodeCommand, isSpectator, MAX_ROUNDS, modeWord, planStops, restoreCommands, scanSendable, STOP_Y, timeWords, TP_FIXED_S, tpCommand, type ChunkXZ, type ScanArea, type ScanMethod, type ScanSave, type Stop } from './plan.ts';
 
 /** How long a stop waits for its chunks (measured on BDS: the whole disc of 10 chunks in 3 s after a /tp). */
 export const STOP_WAIT_MS = 10_000;
@@ -39,6 +44,10 @@ export interface Answer {
 export interface ScanDeps {
   /** Whether the cache holds column (cx, cz) (WorldCache.known), read at call time; undefined: no cache. */
   known: ((cx: number, cz: number) => boolean) | undefined;
+  /** A fresh scan: whether column (cx, cz) is loaded now (World.isLoaded). */
+  loaded?(cx: number, cz: number): boolean;
+  /** A fresh scan: every column loaded from now on (ChunkStore.onColumnLoaded, after the cache took it); the unsubscribe. */
+  onLoaded?(fn: (cx: number, cz: number) => void): () => void;
   position(): Vec3 | undefined;
   /** In the game, the body known, alive. */
   ready(): boolean;
@@ -179,11 +188,16 @@ export type ScanEndState = 'done' | 'partial' | 'failed' | 'stopped';
 export interface ScanEnd {
   state: ScanEndState;
   line: string;
-  /** The area's chunks the cache held at the end, and at the start. */
+  /** The area's chunks the cache held at the end (a fresh scan: refreshed), and at the start (a fresh scan: held). */
   seen: number;
   seenBefore: number;
   chunks: number;
   gaps: number;
+  /** A fresh scan's. */
+  fresh?: true;
+  /** Stops reached (the one under way at a stop counts) and the seconds a stop took on average (undefined: none timed). */
+  stops: number;
+  stopS: number | undefined;
 }
 
 export interface ScanJob {
@@ -192,6 +206,10 @@ export interface ScanJob {
   cover: number;
   /** Where the bot stood when asked (the fly scan lands there at the end). */
   start: Vec3;
+  /** Every chunk again, whatever the cache holds (`!scan ... fresh`). */
+  fresh?: boolean;
+  /** A stop's seconds in the start estimate (the time left before a stop is timed). */
+  stopS?: number;
 }
 
 export interface ScanStats {
@@ -205,6 +223,9 @@ export interface ScanStats {
   at: { x: number; z: number } | undefined;
   /** The stops of the round under way. */
   planned: number;
+  /** The stops timed (reached or failed, not skipped) and their time (ms). */
+  timed: number;
+  stopMs: number;
 }
 
 /** The scan's run: start() once; pause() / resume() / stop() from its process. */
@@ -221,6 +242,12 @@ export class Scanner {
   private stopped = false;
   private readonly why = new Map<number, string>();
   private end: ScanEnd | undefined;
+  /** A fresh scan: the area's chunks (keys) and those loaded since it began. */
+  private readonly areaKeys: Set<number> | undefined;
+  private readonly fresh = new Set<number>();
+  private knownBefore = 0;
+  /** The stop under way has been reached (its teleport made, its walk or flight begun). */
+  private underway = false;
 
   constructor(d: ScanDeps, job: ScanJob, keeper = new ModeKeeper(d)) {
     this.d = d;
@@ -229,15 +256,27 @@ export class Scanner {
     this.log = d.log ?? silentLogger;
     this.now = d.now ?? Date.now;
     this.chunks = areaChunks(job.area);
-    this.stats = { startedAt: this.now(), rounds: 0, stops: 0, visited: 0, skipped: 0, failed: 0, at: undefined, planned: 0 };
+    this.areaKeys = job.fresh ? new Set(this.chunks.map((c) => chunkKey(c.cx, c.cz))) : undefined;
+    this.stats = { startedAt: this.now(), rounds: 0, stops: 0, visited: 0, skipped: 0, failed: 0, at: undefined, planned: 0, timed: 0, stopMs: 0 };
   }
 
   get chunkCount(): number {
     return this.chunks.length;
   }
 
-  /** The area's chunks the cache holds now. */
+  /** Whether chunk (cx, cz) counts as seen: the cache holds it; a fresh scan's: loaded since the scan began. */
+  private readonly has = (cx: number, cz: number): boolean => (this.areaKeys ? this.fresh.has(chunkKey(cx, cz)) : (this.d.known?.(cx, cz) ?? false));
+
+  /** The area's chunks seen now (a fresh scan: refreshed). */
   seen(): number {
+    if (!this.areaKeys && !this.d.known) return 0;
+    let n = 0;
+    for (const c of this.chunks) if (this.has(c.cx, c.cz)) n++;
+    return n;
+  }
+
+  /** The area's chunks the cache holds now. */
+  private held(): number {
     const k = this.d.known;
     if (!k) return 0;
     let n = 0;
@@ -246,8 +285,23 @@ export class Scanner {
   }
 
   private unseen(): ChunkXZ[] {
-    const k = this.d.known;
-    return k ? this.chunks.filter((c) => !k(c.cx, c.cz)) : [...this.chunks];
+    return this.chunks.filter((c) => !this.has(c.cx, c.cz));
+  }
+
+  private hasKey(key: number): boolean {
+    const c = keyChunk(key);
+    return this.has(c.cx, c.cz);
+  }
+
+  /** Stops reached so far (the one under way counts once reached). */
+  private stopsMade(): number {
+    return this.stats.visited + (this.underway ? 1 : 0);
+  }
+
+  /** A stop's seconds as measured (undefined: none timed yet). */
+  stopSeconds(): number | undefined {
+    const s = this.stats;
+    return s.timed > 0 ? s.stopMs / s.timed / 1000 : undefined;
   }
 
   /** Held: a walk cancelled, a spectator put back (a teleport scan goes spectator again when it goes on). */
@@ -270,15 +324,33 @@ export class Scanner {
     if (this.job.method === 'tp') void this.keeper.restore('stopped');
   }
 
-  /** `scan: 412 of 520 chunks seen ...` while it runs. */
+  /**
+   * `412 of 520 chunks seen, stop 4 of 30, about 1 min 5 s left` while it runs: the time left at the pace measured so
+   * far (the start estimate's before a stop is timed), for the stops of the round under way and the way back.
+   */
   progress(): string {
     const s = this.stats;
-    return `${this.seen()} of ${this.chunks.length} chunks seen, stop ${Math.min(s.visited + s.skipped + s.failed + 1, Math.max(1, s.planned))} of ${s.planned}${s.rounds > 1 ? ` (round ${s.rounds})` : ''}`;
+    const at = Math.min(s.visited + s.skipped + s.failed + 1, Math.max(1, s.planned));
+    const pace = this.stopSeconds() ?? this.job.stopS;
+    const left = pace !== undefined && s.planned > 0 ? Math.max(0, s.planned - at + 1) * pace + (this.job.method === 'tp' ? TP_FIXED_S / 2 : 0) : undefined;
+    return `${this.seen()} of ${this.chunks.length} chunks ${this.areaKeys ? 'refreshed' : 'seen'}, stop ${at} of ${s.planned}${s.rounds > 1 ? ` (round ${s.rounds})` : ''}${left !== undefined ? `, about ${timeWords(left)} left` : ''}`;
   }
 
   async start(): Promise<ScanEnd> {
-    this.seenBefore = this.seen();
-    this.log.info(`scan: ${this.job.method} over ${this.chunks.length} chunks, ${this.chunks.length - this.seenBefore} not seen, cover ${this.job.cover} chunks`);
+    let offLoaded: (() => void) | undefined;
+    if (this.areaKeys) {
+      // a fresh scan: the chunks loaded now are current; every other one counts once it loads again
+      const keys = this.areaKeys;
+      for (const c of this.chunks) if (this.d.loaded?.(c.cx, c.cz)) this.fresh.add(chunkKey(c.cx, c.cz));
+      offLoaded = this.d.onLoaded?.((cx, cz) => {
+        const k = chunkKey(cx, cz);
+        if (keys.has(k)) this.fresh.add(k);
+      });
+    }
+    this.knownBefore = this.held();
+    this.seenBefore = this.areaKeys ? this.knownBefore : this.seen();
+    const todo = this.chunks.length - this.seen();
+    this.log.info(`scan: ${this.job.method} over ${this.chunks.length} chunks, ${todo} ${this.areaKeys ? `to refresh (${this.knownBefore} held)` : 'not seen'}, cover ${this.job.cover} chunks`);
     let state: ScanEndState = 'done';
     let lastWhy: string | undefined;
     try {
@@ -288,6 +360,8 @@ export class Scanner {
       lastWhy = e instanceof Error ? e.message : String(e);
       this.log.error(`scan: ${lastWhy}`);
       state = 'failed';
+    } finally {
+      offLoaded?.();
     }
     if (this.stopped) state = 'stopped';
     // the way back
@@ -307,17 +381,18 @@ export class Scanner {
     const seen = this.seen();
     const gaps = this.chunks.length - seen;
     if (state === 'done' && gaps > 0) state = this.stopped ? 'stopped' : 'partial';
-    this.end = { state, line: this.endLine(state, seen, gaps, lastWhy), seen, seenBefore: this.seenBefore, chunks: this.chunks.length, gaps };
+    const stopS = this.stopSeconds();
+    this.end = { state, line: this.endLine(state, seen, gaps, lastWhy), seen, seenBefore: this.seenBefore, chunks: this.chunks.length, gaps, stops: this.stopsMade(), stopS, ...(this.areaKeys ? { fresh: true as const } : {}) };
     this.log.info(this.end.line);
+    if (stopS !== undefined) this.log.info(`scan: ${stopS.toFixed(2)} s a stop measured over ${plural(this.stats.timed, 'stop')}`);
     return this.end;
   }
 
   /** The gaps by reason: `12 unreachable on foot, 2 sent nothing`. */
   private gapWords(): string {
-    const k = this.d.known;
     const by = new Map<string, number>();
     for (const c of this.chunks) {
-      if (k?.(c.cx, c.cz)) continue;
+      if (this.has(c.cx, c.cz)) continue;
       const w = this.why.get(chunkKey(c.cx, c.cz)) ?? (this.stopped ? 'not reached before the stop' : 'no stop showed them');
       by.set(w, (by.get(w) ?? 0) + 1);
     }
@@ -327,10 +402,11 @@ export class Scanner {
   private endLine(state: ScanEndState, seen: number, gaps: number, why: string | undefined): string {
     const way = this.job.method === 'tp' ? 'teleport' : this.job.method;
     const head = state === 'stopped' ? 'scan stopped' : state === 'failed' ? 'scan failed' : state === 'partial' ? 'scan: partly done' : 'scan: done';
-    const fresh = Math.max(0, seen - this.seenBefore);
+    // new: the area's chunks the cache did not hold before
+    const fresh = Math.max(0, (this.areaKeys ? this.held() : seen) - this.seenBefore);
     const g = gaps ? `, ${gaps} gap${gaps === 1 ? '' : 's'} left (${this.gapWords()})` : ', no gaps';
-    const s = this.stats;
-    return `${head}${why ? ` (${why})` : ''}: ${seen} of ${this.chunks.length} chunks seen (${fresh} new)${g}; ${way}, ${s.visited} stop${s.visited === 1 ? '' : 's'}, ${timeWords((this.now() - s.startedAt) / 1000)}`;
+    const n = this.stopsMade();
+    return `${head}${why ? ` (${why})` : ''}: ${seen} of ${this.chunks.length} chunks ${this.areaKeys ? 'refreshed' : 'seen'} (${fresh} new)${g}; ${way}, ${n} stop${n === 1 ? '' : 's'}, ${timeWords((this.now() - this.stats.startedAt) / 1000)}`;
   }
 
   /** Waits while paused; false once stopped. */
@@ -358,15 +434,24 @@ export class Scanner {
       this.log.info(`scan: round ${round}: ${unseen.length} chunks not seen, ${plan.stops.length} stops (${plan.order}, ${Math.round(plan.blocks)} blocks, step ${plan.step} chunks)`);
       for (const stop of plan.stops) {
         if (!(await this.gate())) return undefined;
-        const k = this.d.known;
-        if (k && stop.chunks.every((key) => isKnown(k, key))) {
+        if (stop.chunks.every((key) => this.hasKey(key))) {
           this.stats.skipped++;
           continue;
         }
         this.stats.at = { x: stop.x, z: stop.z };
+        this.underway = false;
+        const t0 = this.now();
         const why = await this.visit(stop);
-        if (this.stopped) return undefined;
+        if (this.stopped) {
+          // the stop under way counts once it was reached (`3 stops` after 4 teleports before)
+          if (this.underway) this.stats.visited++;
+          this.underway = false;
+          return undefined;
+        }
+        this.underway = false;
         if (why === 'paused') continue; // (the stop again after the resume: the next round plans it)
+        this.stats.timed++;
+        this.stats.stopMs += this.now() - t0;
         if (why === undefined) {
           this.stats.visited++;
           failedInRow = 0;
@@ -399,6 +484,7 @@ export class Scanner {
       }
       const to = { x: stop.x + 0.5, y: STOP_Y, z: stop.z + 0.5 };
       const r = await this.keeper.command(tpCommand(to));
+      if (r.ok) this.underway = true;
       if (this.paused || this.stopped) return 'paused';
       if (!r.ok) return { gap: 'the teleport was refused', ...(this.stats.visited === 0 ? { fatal: `the teleport was refused (${r.messageId ?? r.error ?? 'no answer'})` } : {}) };
       const seen = await this.look(stop, false);
@@ -419,7 +505,7 @@ export class Scanner {
       const watch = async (): Promise<void> => {
         while (walking && k) {
           await this.d.waitTicks(LOOK_TICKS);
-          if (walking && !this.paused && !this.stopped && stop.chunks.every((key) => isKnown(k, key))) {
+          if (walking && !this.paused && !this.stopped && stop.chunks.every((key) => this.hasKey(key))) {
             shown = true;
             this.d.cancel();
             return;
@@ -427,6 +513,7 @@ export class Scanner {
         }
       };
       void watch();
+      this.underway = true;
       const r = await this.d.goto(goal, { timeoutTicks: 1200 + Math.round(20 * dist) }).finally(() => {
         walking = false;
       });
@@ -445,6 +532,7 @@ export class Scanner {
     const g = this.d.ground(stop.x, stop.z);
     const at = this.d.position();
     const to = g && g !== 'water' && g !== 'lava' ? g : { x: stop.x, y: Math.floor(at?.y ?? this.job.start.y), z: stop.z };
+    this.underway = true;
     const r = await this.d.fly(to, `scan stop ${stop.x} ${stop.z}`);
     if (this.stopped) return undefined;
     const ok = await this.look(stop, true);
@@ -454,10 +542,9 @@ export class Scanner {
 
   /** Waits until the stop's chunks are in the cache (STOP_WAIT_MS at most); true when every one is. */
   private async look(stop: Stop, settle: boolean): Promise<boolean> {
-    const k = this.d.known;
-    if (!k) return false;
+    if (!this.d.known) return false;
     if (settle) await this.d.waitTicks(LOOK_TICKS);
-    const all = (): boolean => stop.chunks.every((key) => isKnown(k, key));
+    const all = (): boolean => stop.chunks.every((key) => this.hasKey(key));
     const t0 = this.now();
     while (!all()) {
       if (this.now() - t0 >= STOP_WAIT_MS || this.stopped || this.paused) return all();
@@ -467,10 +554,6 @@ export class Scanner {
   }
 }
 
-function isKnown(k: (cx: number, cz: number) => boolean, key: number): boolean {
-  const c = keyChunk(key);
-  return k(c.cx, c.cz);
-}
 
 function fmt(p: Vec3): string {
   return `${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}`;

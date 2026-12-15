@@ -107,6 +107,22 @@ describe('AfkTask', () => {
     expect(afk.feet?.y).toBeCloseTo(-53, 5);
   });
 
+  it('Track RF25: a correction that moves the feet by nothing (after a teleport) is logged at debug, one that moves them is a warning', async () => {
+    const lines: { level: string; m: string }[] = [];
+    const log = { debug: (m: string) => lines.push({ level: 'debug', m }), info: () => undefined, warn: (m: string) => lines.push({ level: 'warn', m }), error: () => undefined };
+    const { client, afk } = await start({ nudgeIntervalMs: 10_000, log });
+    await vi.advanceTimersByTimeAsync(60);
+    client.receive('move_player', { runtime_id: 9, position: { x: -407.5, y: 201.62, z: -247.5 }, pitch: 0, yaw: 0, head_yaw: 0, mode: 'teleport', on_ground: false, ridden_runtime_id: 0, tick: 0n });
+    // the Realm's correction after a scan's /tp: the same position, error 0.0000
+    client.receive('correct_player_move_prediction', { prediction_type: 'player', position: { x: -407.5, y: 201.62, z: -247.5 }, delta: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 }, on_ground: false, tick: 6778n });
+    const corr = () => lines.filter((l) => l.m.startsWith('correct_player_move_prediction'));
+    expect(corr()).toEqual([{ level: 'debug', m: 'correct_player_move_prediction at tick 6778: feet -407.500 200.000 -247.500 (error 0.0000)' }]);
+    // a real one (half a block): a warning, as before
+    client.receive('correct_player_move_prediction', { prediction_type: 'player', position: { x: -407.5, y: 201.12, z: -247.5 }, delta: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 }, on_ground: true, tick: 6790n });
+    expect(corr()[1]).toEqual({ level: 'warn', m: 'correct_player_move_prediction at tick 6790: feet -407.500 199.500 -247.500' });
+    expect(afk.corrections).toBe(2);
+  });
+
   it('restarts its schedule and settles again after a reconnect, without duplicate sends', async () => {
     const { clients, afk } = await start({ nudgeIntervalMs: 10_000 });
     await vi.advanceTimersByTimeAsync(5_000);

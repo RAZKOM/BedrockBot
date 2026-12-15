@@ -153,6 +153,7 @@ describe('menu model: map, settings, processes, palette, log', () => {
       ['clear', '!build clear 101 64 -50 105 66 -46', true],
       ['quarry', '!quarry 101 64 -50 105 66 -46', true],
       ['scan', '!scan 101 -50 105 -46', true],
+      ['scan-fresh', '!scan 101 -50 105 -46 fresh', true],
     ]);
     expect(boxActions(box, { block: 'cobblestone' }).map((x) => x.cmd)).toEqual([
       '!build clear 101 64 -50 105 66 -46',
@@ -161,6 +162,7 @@ describe('menu model: map, settings, processes, palette, log', () => {
       '!build wall 105 64 -46 101 -50 3 cobblestone',
       '!quarry 101 64 -50 105 66 -46',
       '!scan 101 -50 105 -46',
+      '!scan 101 -50 105 -46 fresh',
     ]);
     expect([wpName(' Base_1 '), wpName(''), wpName('a b'), wpName('x'.repeat(33))]).toEqual(['base_1', null, null, null]);
   });

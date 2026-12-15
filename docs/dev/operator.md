@@ -443,6 +443,14 @@ way, the allowed commands), `skills/scan/scanner.ts` (the run and `ModeKeeper`, 
 the chunks whose centre is within the radius; a box every chunk it touches. Only the unseen chunks are planned, so a
 second scan of the same area visits the gaps only, and a scan with none says `nothing to do` without moving.
 
+**Fresh** (`!scan ... fresh`, Track RF25; the panel's "Scan fresh" box action). A chunk counts only once it has been
+loaded since the scan began (`ChunkStore.onColumnLoaded`, after the cache summarized it, so its tile is new), or is
+loaded at its start (`World.isLoaded`: those are current). Every other chunk of the area is planned with the same
+cover and lattice as an area never seen, whatever the cache holds, so the map draws the whole area bright instead of a
+patchwork of age-faded memory. The start line says `fresh: 12547 of 12864 chunks to refresh`, the end line `chunks
+refreshed (N new)`, new being the chunks the cache did not hold before. The caps are the same (by the chunks to
+refresh).
+
 **The stops.** One stop sees the chunks within its cover: the server's publisher radius
 (`network_chunk_publisher_update`, `ChunkStore.publisherRadius`) less one, 8 before it is known, at most 12. A
 teleport plan lays a square lattice of side `floor(cover * sqrt 2)` chunks (the square inside the cover's circle, so
@@ -457,8 +465,15 @@ that showed nothing new ends it); a stop whose chunks all came on the way is ski
 when the kit covers it, else a walk. The kit covers it when it has an elytra and rockets, the elytra's uses left above
 the wear limit pay for every leg (`tripUses` with hold), and the rockets for about one plus one every 200 blocks a leg.
 Caps by chunks to see: 65 536 for a teleport, 16 384 for a flight, 4096 for a walk; over a cap the way is refused with
-why, and with none left the scan is. The estimate: 3 s a teleport stop and 4 s more; a walk at 4.3 blocks a second
-over 1.5 times the straight way, 2 s a stop; a flight 25 s a leg and 23 blocks a second.
+why, and with none left the scan is. The estimate: 2.5 s a teleport stop and 4 s more (BDS 1.1 to 1.5 s a stop, the
+Realm 2.6 to 2.7: the Realm's figure a little short of it, so neither ends long after it said; 2 s before Track RF25 was
+1.3 times short on the Realm), or the pace the last teleport scan on this connection measured over 3 stops or more; a
+walk at 4.3 blocks a second over 1.5 times the straight way, 2 s a stop; a flight 25 s a leg and 23 blocks a second.
+
+**The pace.** Every stop reached or failed is timed. `!scan status` says the time left at the pace measured so far
+(the start estimate's before the first stop ends): the stops left in the round at that pace, and half the fixed part
+for the way back. The end line counts the stops reached, the one under way at a stop too (`3 stops` after 4 teleports
+before Track RF25), and the log gives the pace (`scan: 2.71 s a stop measured over 42 stops`).
 
 **Teleport.** `ModeKeeper.enter` writes the save (`<config dir>/scan/<server>.json`: where the bot stood, its game mode)
 and sends `/gamemode spectator @s`; each stop is `/tp @s x 200 z` and a wait until its chunks are in the cache (10 s
@@ -486,6 +501,11 @@ below the server's position and was corrected every 6 ticks (32 corrections in 1
 no damage; back at the start and survival: health 20, on the ground. `/effect @s slow_falling 0` removes the effect;
 `/effect @s clear slow_falling` is refused.
 
+On a Realm (game 1.26.70, publisher radius 10, Realm check 26): `/gamemode` and `/tp` answered in 21 to 223 ms; a
+stop's chunks took 2.3 s at the median, 2.8 s on average, 0.6 to 7.8 s (the slow ones on far ground never seen, the
+first stop of each scan 3.5 to 6.8 s); the disc of 1024 round home, 4085 of 12864 chunks unseen, 44 stops planned and
+42 reached (2 skipped: their chunks came with the others), 1 min 58 s against an estimate of 1 min 32 s.
+
 Through the job (the same file, `SCAN_CASE=tp,gaps,walk`, a fresh area each run): `!scan 256 <x z> tp` 1200 blocks
 from the bot, 812 chunks none seen before, 9 stops, all seen in 13.6 s (the estimate said 22 s), back at the start to
 the block, survival, health 20 all along, the save gone; `!scan 384` round the same point then planned only the ring
@@ -500,7 +520,10 @@ back found the bot not yet on the ground: a teleport scan now waits up to 3 s fo
   only, the lanes of a walk), the words, the choice and its refusals, the kit's cover, `scanSendable`, the save on
   disk; on a fake server a teleport scan back at the start in its mode, a creative bot, a stop, a pause and resume, a
   death through the process manager, a lost connection and a restart, the way back waiting for the bot and a refused
-  one, a refused spectator; a walk with unreachable stops.
+  one, a refused spectator; a walk with unreachable stops. Track RF25: `fresh` in the words, a fresh scan of an area
+  the cache holds whole (every stop again, `refreshed`, back at the start), the chunks loaded at its start and the new
+  ones, the time left at the measured pace, a measured pace in the start estimate, the stop under way counted at a
+  stop, the idle line without the doubled `scan:`.
 - `bot/test/e2e/scan.test.ts`: a teleport scan of a fresh area, a gap-only rescan, a walk scan (above).
 - `bot/test/unit/skills/operator.test.ts`: the words, the parts (a partition of the box, each fits a command and a
   structure, air top first), the commands and `sendable`, the server's words, the preview's counts, warnings and

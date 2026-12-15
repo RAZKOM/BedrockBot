@@ -116,14 +116,26 @@ const baseName = (n: string): string => n.split('-')[0] ?? n;
  */
 export function endLine(name: string, r: JobResult): string {
   const counts = r.got !== undefined && r.wanted !== undefined ? ` (${r.got} of ${r.wanted})` : '';
+  // a why that is already the job's own end line (`scan: done: ...`, `scan failed (...): ...`) is said as it is: the
+  // head again made `scan: done: scan: done: ...` (Realm check 26)
+  if (r.why && ownEndLine(name, r)) return r.why;
   if (r.state === 'done') return r.why ? `${name}: done: ${r.why}` : `${name}: done${counts}`;
   return `${name}: ${stateWord(r.state)}${r.why ? `: ${r.why}` : counts}`;
+}
+
+/** The why starts with the job's name and its state (`scan: done`, `scan: partly done`, `scan failed`). */
+function ownEndLine(name: string, r: JobResult): boolean {
+  const w = r.why ?? '';
+  const state = stateWord(r.state);
+  return [`${name}: ${state}`, `${name} ${state}`].some((h) => w === h || w.startsWith(`${h}:`) || w.startsWith(`${h} (`) || w.startsWith(`${h};`));
 }
 
 /** The line the owners get for a long job that ended short: `build ended partly done after 3 h 10 min: ...`. */
 export function longLine(name: string, r: JobResult, ms: number): string {
   const how = r.by === 'watchdog' ? 'stalled' : `ended ${stateWord(r.state)}`;
-  return `${name} ${how} after ${minutesText(ms)}${r.why ? `: ${r.why}` : ''}`;
+  // the job's own end line without its head (`scan: partly done: 40 of 50 ...` -> `40 of 50 ...`)
+  const why = r.why && ownEndLine(name, r) ? r.why.replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:? ${stateWord(r.state)}:? ?`), '') : r.why;
+  return `${name} ${how} after ${minutesText(ms)}${why ? `: ${why}` : ''}`;
 }
 
 export class JobEnds {

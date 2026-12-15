@@ -13,6 +13,8 @@
 //              is not made, and a stop whose unseen chunks other stops show too is dropped
 //   order      the shortest of: rows (a boustrophedon along x), columns (along z), a spiral from the nearest edge, and
 //              the nearest stop first with 2-opt; from where the bot stands
+//   fresh      (`!scan ... fresh`) every chunk of the area is planned, as for an area never seen, except those loaded
+//              now; a chunk counts once it has been loaded since the scan began (scanner.ts)
 import type { Vec3 } from '../../world/types.ts';
 
 export type ScanMethod = 'tp' | 'fly' | 'walk';
@@ -44,8 +46,12 @@ export const MAX_COVER = 12;
 /** How many rounds a scan plans at most (a round visits its stops, then the gaps left are planned again). */
 export const MAX_ROUNDS = 4;
 
-/** Seconds a teleport stop takes: the /tp, the chunks coming in (measured on BDS: see docs/dev/operator.md). */
-export const TP_STOP_S = 2;
+/**
+ * Seconds a teleport stop takes before the scan has measured its own (the /tp, the chunks coming in; docs/dev/operator.md
+ * "The scan"): about 1.1 to 1.5 s a stop on BDS, 2.6 to 2.7 s on a Realm (its 1024 disc: 42 stops in 1 min 58 s); the
+ * Realm's, a little short of it, so a scan there is not promised sooner than it ends and one on BDS ends early.
+ */
+export const TP_STOP_S = 2.5;
 /** Seconds a teleport scan takes besides its stops: spectator on, the way back, the game mode back. */
 export const TP_FIXED_S = 4;
 /** A walk's pace (the builder's WALK_BLOCKS_PER_S) and the ground's own detours (the builder's UNPLANNED_DETOUR). */
@@ -344,10 +350,13 @@ function orderStops(stops: readonly (Stop & { i: number; j: number })[], from: {
   return { stops: best.stops.map(({ i: _i, j: _j, ...s }) => s), order: best.order, blocks: bestD, cover, step };
 }
 
-/** The seconds a scan by `method` of `plan` takes, roughly (the start reply's estimate). */
-export function planSeconds(plan: Pick<StopPlan, 'stops' | 'blocks'>, method: ScanMethod, from: { x: number; z: number }): number {
+/**
+ * The seconds a scan by `method` of `plan` takes, roughly (the start reply's estimate); `tpStopS`: a teleport stop's
+ * seconds as a scan on this server measured them (else TP_STOP_S).
+ */
+export function planSeconds(plan: Pick<StopPlan, 'stops' | 'blocks'>, method: ScanMethod, from: { x: number; z: number }, tpStopS = TP_STOP_S): number {
   const n = plan.stops.length;
-  if (method === 'tp') return n * TP_STOP_S + TP_FIXED_S;
+  if (method === 'tp') return n * tpStopS + TP_FIXED_S;
   if (method === 'walk') return (plan.blocks * WALK_DETOUR) / WALK_BLOCKS_PER_S + n * WALK_STOP_S;
   // a flight a stop, and the one back to the start
   const back = n ? Math.hypot(plan.stops[n - 1]!.x - from.x, plan.stops[n - 1]!.z - from.z) : 0;
@@ -376,30 +385,35 @@ export function timeWords(s: number): string {
 
 // ---- the words ---------------------------------------------------------------------------------------------------
 
-export type ScanAsk = { op: 'status' } | { op: 'stop' } | { op: 'scan'; area: ScanArea; method: ScanMethod | undefined } | { error: string };
+/** `fresh`: every chunk of the area is visited again, whatever the cache holds (a map drawn anew, not age-faded). */
+export type ScanAsk = { op: 'status' } | { op: 'stop' } | { op: 'scan'; area: ScanArea; method: ScanMethod | undefined; fresh?: true } | { error: string };
 
-export const SCAN_USAGE = `usage: !scan <radius ${MIN_RADIUS}..${MAX_RADIUS}> [x z | home] [tp|fly|walk] | !scan x1 z1 x2 z2 [tp|fly|walk] | status | stop`;
+export const SCAN_USAGE = `usage: !scan <radius ${MIN_RADIUS}..${MAX_RADIUS}> [x z | home] [tp|fly|walk] [fresh] | !scan x1 z1 x2 z2 [tp|fly|walk] [fresh] | status | stop`;
 
 const isInt = (s: string | undefined): boolean => s !== undefined && /^-?\d+$/.test(s);
 
 /**
- * `!scan` words: `status`, `stop`, `<radius> [x z | home] [method]`, `x1 z1 x2 z2 [method]`. `here`: where the bot
- * stands (a disc's centre without one), `home`: the home point, if any.
+ * `!scan` words: `status`, `stop`, `<radius> [x z | home] [method] [fresh]`, `x1 z1 x2 z2 [method] [fresh]` (the last
+ * two in either order). `here`: where the bot stands (a disc's centre without one), `home`: the home point, if any.
  */
 export function parseScanArgs(args: readonly string[], here: { x: number; z: number } | undefined, home: { x: number; z: number } | undefined): ScanAsk {
   const w = args.map((a) => a.toLowerCase());
   if (w.length === 1 && (w[0] === 'status' || w[0] === 'stop')) return { op: w[0] };
   let method: ScanMethod | undefined;
-  const last = w[w.length - 1];
-  if (last && (SCAN_METHODS as readonly string[]).includes(last)) {
-    method = last as ScanMethod;
+  let fresh = false;
+  for (let k = 0; k < 2; k++) {
+    const last = w[w.length - 1];
+    if (!method && last && (SCAN_METHODS as readonly string[]).includes(last)) method = last as ScanMethod;
+    else if (!fresh && last === 'fresh') fresh = true;
+    else break;
     w.pop();
   }
+  const ask = (area: ScanArea): ScanAsk => ({ op: 'scan', area, method, ...(fresh ? { fresh: true as const } : {}) });
   if (w.length === 4 && w.every(isInt)) {
     const [a, b, c, d] = w.map(Number) as [number, number, number, number];
     const area: ScanArea = { kind: 'box', x1: Math.min(a, c), z1: Math.min(b, d), x2: Math.max(a, c), z2: Math.max(b, d) };
     if (area.x2 - area.x1 + 1 > MAX_SIDE || area.z2 - area.z1 + 1 > MAX_SIDE) return { error: `scan: the box is ${area.x2 - area.x1 + 1} x ${area.z2 - area.z1 + 1}: a side is at most ${MAX_SIDE}; scan it in parts` };
-    return { op: 'scan', area, method };
+    return ask(area);
   }
   if ((w.length === 1 || w.length === 2 || w.length === 3) && isInt(w[0])) {
     const r = Number(w[0]);
@@ -412,7 +426,7 @@ export function parseScanArgs(args: readonly string[], here: { x: number; z: num
     } else if (w.length === 3 && isInt(w[1]) && isInt(w[2])) c = { x: Number(w[1]) + 0.5, z: Number(w[2]) + 0.5 };
     else return { error: SCAN_USAGE };
     if (!c) return { error: 'scan: not ready yet (I do not know where I am): try again in a moment' };
-    return { op: 'scan', area: { kind: 'disc', x: c.x, z: c.z, r }, method };
+    return ask({ kind: 'disc', x: c.x, z: c.z, r });
   }
   return { error: SCAN_USAGE };
 }
@@ -435,6 +449,8 @@ export interface ChoiceFacts {
   unseen: number;
   plan(method: ScanMethod): StopPlan;
   from: { x: number; z: number };
+  /** A teleport stop's seconds as the last teleport scan on this server measured them (else TP_STOP_S). */
+  tpStopS?: number | undefined;
 }
 
 export type Choice = { method: ScanMethod; plan: StopPlan; seconds: number } | { refuse: string };
@@ -459,7 +475,7 @@ export function chooseMethod(asked: ScanMethod | undefined, f: ChoiceFacts): Cho
   };
   const take = (m: ScanMethod): Choice => {
     const plan = f.plan(m);
-    return { method: m, plan, seconds: planSeconds(plan, m, f.from) };
+    return { method: m, plan, seconds: planSeconds(plan, m, f.from, f.tpStopS) };
   };
   if (asked) {
     const why = whyNot(asked);

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { flyFacts, ScanProcess } from '../../../src/chat/commands-scan.ts';
+import { flyFacts, idleLine, ScanProcess } from '../../../src/chat/commands-scan.ts';
 import {
   areaChunks,
   chooseMethod,
@@ -23,6 +23,8 @@ import {
   restoreCommands,
   scanSendable,
   stepOf,
+  timeWords as timeWordsOf,
+  TP_STOP_S,
   wayBlocks,
   type ChunkXZ,
   type ChoiceFacts,
@@ -96,7 +98,7 @@ describe('Track SC1: the stop planner', () => {
     const tp = planStops(chunks, 9, 'tp', { x: 0, z: 0 });
     const walk = planStops(chunks, 9, 'walk', { x: 0, z: 0 });
     expect(walk.stops.length).toBeLessThan(tp.stops.length);
-    expect(planSeconds(tp, 'tp', { x: 0, z: 0 })).toBe(tp.stops.length * 2 + 4);
+    expect(planSeconds(tp, 'tp', { x: 0, z: 0 })).toBe(tp.stops.length * 2.5 + 4);
     expect(planSeconds(walk, 'walk', { x: 0, z: 0 })).toBeGreaterThan(walk.blocks / 4.3);
     expect(flyLegs(walk, { x: 0, z: 0 })).toHaveLength(walk.stops.length + 1);
   });
@@ -225,6 +227,11 @@ class FakeServer {
   /** Walk goals refused (by their chunk). */
   unreachable = new Set<number>();
   readonly view: number;
+  /** The chunks loaded round the bot now, and who hears of a chunk loaded. */
+  loadedNow = new Set<number>();
+  readonly loadFns = new Set<(cx: number, cz: number) => void>();
+  /** Seconds each stop's chunks take to come (the clock moves on by it at a teleport). */
+  stopMs = 0;
 
   constructor(view = 9) {
     this.view = view;
@@ -233,12 +240,27 @@ class FakeServer {
 
   see(): void {
     const c = { cx: Math.floor(this.pos.x) >> 4, cz: Math.floor(this.pos.z) >> 4 };
-    for (let dx = -this.view; dx <= this.view; dx++) for (let dz = -this.view; dz <= this.view; dz++) if (dx * dx + dz * dz <= this.view * this.view) this.known.add(chunkKey(c.cx + dx, c.cz + dz));
+    const now = new Set<number>();
+    for (let dx = -this.view; dx <= this.view; dx++) for (let dz = -this.view; dz <= this.view; dz++) if (dx * dx + dz * dz <= this.view * this.view) now.add(chunkKey(c.cx + dx, c.cz + dz));
+    const before = this.loadedNow;
+    this.loadedNow = now;
+    for (const k of now) {
+      this.known.add(k);
+      if (!before.has(k)) {
+        const ch = keyChunk(k);
+        for (const fn of this.loadFns) fn(ch.cx, ch.cz);
+      }
+    }
   }
 
   deps(): ScanDeps {
     return {
       known: (cx, cz) => this.known.has(chunkKey(cx, cz)),
+      loaded: (cx, cz) => this.loadedNow.has(chunkKey(cx, cz)),
+      onLoaded: (fn) => {
+        this.loadFns.add(fn);
+        return () => this.loadFns.delete(fn);
+      },
       position: () => (this.online ? this.pos : undefined),
       ready: () => this.online && this.alive,
       gameMode: () => this.mode,
@@ -250,6 +272,7 @@ class FakeServer {
         const tp = /^\/tp @s (\S+) (\S+) (\S+)$/.exec(cmd);
         if (tp) {
           this.pos = { x: Number(tp[1]), y: Number(tp[2]), z: Number(tp[3]) };
+          this.clock += this.stopMs;
           this.see();
         }
         const gm = /^\/gamemode (\S+) @s$/.exec(cmd);
@@ -330,6 +353,9 @@ describe('Track SC1: a teleport scan on a fake server', () => {
     expect(end.state).toBe('stopped');
     expect(end.gaps).toBeGreaterThan(0);
     expect(end.line).toMatch(/^scan stopped: .* gaps left \(\d+ not reached before the stop\)/);
+    // Track RF25: the stop under way counts (RC26: `3 stops` after 4 teleports)
+    expect(end.line).toMatch(/; teleport, 2 stops, /);
+    expect(end.stops).toBe(2);
     expect(f.pos).toEqual(start);
     expect(f.mode).toBe('survival');
     expect(f.store.read()).toBeUndefined();
@@ -477,5 +503,84 @@ describe('Track SC1: a walk scan on a fake server', () => {
     expect(end.seen).toBeGreaterThan(0);
     expect(end.line).toMatch(/^scan: partly done: \d+ of \d+ chunks seen \(\d+ new\), \d+ gaps? left \(\d+ unreachable on foot\); walk, /);
     expect(f.sent).toEqual([]);
+  });
+});
+
+describe('Track RF25: a fresh scan, the stop count, the pace and the idle line', () => {
+  it('reads `fresh` after the area, before or after the way word', () => {
+    const here = { x: 10.5, z: -3.5 };
+    expect(parseScanArgs(['1024', 'home', 'fresh'], here, { x: 5.5, z: 5.5 })).toEqual({ op: 'scan', area: { kind: 'disc', x: 5.5, z: 5.5, r: 1024 }, method: undefined, fresh: true });
+    expect(parseScanArgs(['256', 'tp', 'fresh'], here, undefined)).toEqual({ op: 'scan', area: { kind: 'disc', x: 10.5, z: -3.5, r: 256 }, method: 'tp', fresh: true });
+    expect(parseScanArgs(['0', '0', '99', '99', 'fresh', 'walk'], here, undefined)).toEqual({ op: 'scan', area: { kind: 'box', x1: 0, z1: 0, x2: 99, z2: 99 }, method: 'walk', fresh: true });
+    expect(parseScanArgs(['256', 'fresh', 'fresh'], here, undefined)).toEqual({ error: expect.stringMatching(/^usage: !scan .*\[fresh\]/) as unknown });
+  });
+
+  it('a fresh scan visits an area the cache holds whole, counts what it refreshed, and is back where it started', async () => {
+    const f = new FakeServer();
+    const start = { ...f.pos };
+    const area = disc(512, 2000, 0);
+    // the whole area seen long ago: a plain scan has nothing to do
+    for (const c of areaChunks(area)) f.known.add(chunkKey(c.cx, c.cz));
+    const plain = await new Scanner(f.deps(), job(area, 'tp', start)).start();
+    expect(plain.line).toMatch(/^scan: done: (\d+) of \1 chunks seen \(0 new\), no gaps; teleport, 0 stops, /);
+    expect(f.sent).toEqual([]);
+    // fresh: every chunk again, with the same cover as an area never seen
+    const s = new Scanner(f.deps(), { ...job(area, 'tp', start), fresh: true });
+    const end = await s.start();
+    const full = planStops(areaChunks(area), 8, 'tp', start);
+    expect(end.state).toBe('done');
+    expect(end.fresh).toBe(true);
+    expect(end.seen).toBe(end.chunks);
+    expect(end.line).toMatch(/^scan: done: (\d+) of \1 chunks refreshed \(0 new\), no gaps; teleport, \d+ stops, /);
+    expect(s.stats.visited).toBeGreaterThanOrEqual(full.stops.length - 2);
+    expect(f.sent.filter((c) => c.includes(' 200 ')).length).toBe(s.stats.visited);
+    expect(f.pos).toEqual(start);
+    expect(f.mode).toBe('survival');
+    expect(f.loadFns.size).toBe(0); // it stopped listening
+  });
+
+  it('a fresh scan counts the chunks loaded at its start and the new ones', async () => {
+    const f = new FakeServer();
+    const area = disc(300, 600, 0);
+    const half = areaChunks(area).filter((c) => c.cx < 37);
+    for (const c of half) f.known.add(chunkKey(c.cx, c.cz));
+    const end = await new Scanner(f.deps(), { ...job(area, 'tp', f.pos), fresh: true }).start();
+    expect(end.seenBefore).toBe(half.length);
+    expect(end.line).toContain(`(${end.chunks - half.length} new)`);
+  });
+
+  it('`!scan status` says the time left at the pace measured; the end gives the pace', async () => {
+    const f = new FakeServer();
+    f.stopMs = 3000; // each teleport's chunks take 3 s
+    const s = new Scanner(f.deps(), { ...job(disc(512, 2000, 0), 'tp', f.pos), stopS: 2.5 });
+    const lines: string[] = [];
+    f.after = (cmd) => {
+      if (cmd.includes(' 200 ')) lines.push(s.progress());
+    };
+    const end = await s.start();
+    // before a stop was timed: the start estimate's pace; then the measured one (3 s a stop and a little)
+    const n = s.stats.planned;
+    expect(lines[0]).toMatch(new RegExp(`^\\d+ of ${s.chunkCount} chunks seen, stop 1 of ${n}, about ${timeWordsOf(n * 2.5 + 2)} left$`));
+    expect(lines[2]).toMatch(new RegExp(`^\\d+ of ${s.chunkCount} chunks seen, stop 3 of ${n}, about ${timeWordsOf((n - 2) * 3 + 2)} left$`));
+    expect(end.stopS).toBe(3);
+  });
+
+  it('the start estimate takes a measured pace; the default fits the Realm', () => {
+    const plan = planStops(areaChunks(disc(1024)), 9, 'tp', { x: 0, z: 0 });
+    const f: ChoiceFacts = { op: { state: 'op' }, fly: { covers: () => ({ ok: true }) }, unseen: 4085, plan: () => plan, from: { x: 0, z: 0 } };
+    const c0 = chooseMethod('tp', f);
+    expect('seconds' in c0 && c0.seconds).toBe(plan.stops.length * TP_STOP_S + 4);
+    const c1 = chooseMethod('tp', { ...f, tpStopS: 2.7 });
+    expect('seconds' in c1 && c1.seconds).toBeCloseTo(plan.stops.length * 2.7 + 4, 6);
+    // RC26: the Realm's 1024 disc, 44 stops planned, 1 min 58 s; the old figure said 1 min 32 s
+    expect(44 * TP_STOP_S + 4).toBeGreaterThanOrEqual(118 * 0.9);
+    expect(44 * 2 + 4).toBeLessThan(118 * 0.8);
+  });
+
+  it('the idle line names the last end once', () => {
+    expect(idleLine(undefined)).toBe('scan: idle');
+    const end = { state: 'done' as const, line: 'scan: done: 12864 of 12864 chunks seen (4085 new), no gaps; teleport, 42 stops, 1 min 58 s', seen: 1, seenBefore: 0, chunks: 1, gaps: 0, stops: 42, stopS: 2.7 };
+    expect(idleLine(end)).toBe('scan: idle; last: done: 12864 of 12864 chunks seen (4085 new), no gaps; teleport, 42 stops, 1 min 58 s');
+    expect(idleLine({ ...end, state: 'stopped', line: 'scan stopped: 7503 of 9948 chunks seen' })).toBe('scan: idle; last: stopped: 7503 of 9948 chunks seen');
   });
 });

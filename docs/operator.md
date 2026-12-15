@@ -185,10 +185,22 @@ the owner may start it, and only in the overworld.
 | `!scan 512 1000 -200` / `!scan 512 home` | the same round a point or round home |
 | `!scan x1 z1 x2 z2` | a box, at most 4096 blocks a side (the panel's map: drag a box, "Scan this area") |
 | `... tp` / `... fly` / `... walk` | the way, when you want one (else the bot picks) |
-| `!scan status` / `!scan stop` | how far it is, or stop it (`!stop` works too) |
+| `... fresh` | every chunk again, seen before or not (the panel's map: "Scan fresh") |
+| `!scan status` / `!scan stop` | how far it is and the time left, or stop it (`!stop` works too) |
 
 The chunks the bot has seen already are left out: a scan of the same area again only visits the gaps, and one with
 nothing left to see says so (`scan: nothing to do: all 1252 chunks of r=320 round 10 -40 are seen already`).
+
+**Fresh.** The map fades what the bot saw long ago, so an area seen over weeks looks like a patchwork. `fresh` visits
+the whole area again, whatever the cache holds, with the same stops as an area never seen: every chunk is seen anew
+and the map draws it bright and current (for pictures of the map). It counts the chunks it refreshed; a teleport scan
+is the cheap way (a disc of 1024 is about 4 minutes of stops):
+
+```
+!scan 1024 home fresh
+scanning r=1024 round 183 -85 by teleport, fresh: 12547 of 12864 chunks to refresh, 99 stops, about 4 min 12 s
+scan: done: 12864 of 12864 chunks refreshed (0 new), no gaps; teleport, 99 stops, 4 min 20 s
+```
 
 **The way.** Without a way word the bot teleports when it is op'd with cheats on, else flies when its flight kit
 (elytra wear and rockets) covers every leg, else walks; a way asked for that cannot go is refused with why. The start
@@ -211,9 +223,11 @@ scan: done: 3214 of 3214 chunks seen (3214 new), no gaps; teleport, 28 stops, 49
 - **Walking.** Lanes or a spiral (the shorter), each stop a walk with the usual rules (falls, lava, water). A stop it
   cannot walk to stays a gap. At most 4096 chunks.
 
-The end line says how many of the area's chunks are seen, how many were new, the gaps left with why (`12 unreachable
-on foot`, `3 over water`, `40 not reached before the stop`) and the time. The details (each stop, each command) are
-in the log and the panel's activity.
+The end line says how many of the area's chunks are seen (or refreshed), how many were new, the gaps left with why
+(`12 unreachable on foot`, `3 over water`, `40 not reached before the stop`), the stops reached and the time. While it
+runs, `!scan status` says the time left at the pace it measured so far (`scan teleport: 7469 of 9948 chunks seen, stop
+4 of 30, about 1 min 10 s left`), and the next teleport scan's estimate takes the pace of the last one. The details
+(each stop, each command) are in the log and the panel's activity.
 
 | You see | What to do |
 |---|---|

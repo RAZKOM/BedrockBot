@@ -7,7 +7,10 @@
 //   topic `map`       (event) every second while a stream listens and a window is registered: the tiles
 //                     of the registered windows that changed since the last message, the new palette
 //                     entries; `{from, rev}` chain the messages (a client whose rev is older than `from`
-//                     missed one and fetches again); `{reset: true}` when the dimension changed
+//                     missed one and fetches again); `{reset: true}` when the dimension changed. A message
+//                     holds at most the `mapMessage` budget of tiles: the rest go in the next seconds, each
+//                     part with `rev` = `from` until the last (Track RF25: a teleport scan or a zoom out
+//                     over a big cache changed a whole window at once; 359 700 bytes dropped a phone)
 //   topic `map-live`  (state) the overlays: bot, trail, path, goal, entities, home, shelter, waypoints
 //
 // A client registers its window by fetching it (the `cid` of the fetch), so a pan or a follow step is
@@ -89,6 +92,8 @@ export interface MapOverviewAnswer {
 
 /** largest side of an overview index rect, in squares (160 x 512 = 81 920 blocks). */
 const OVERVIEW_RECT_MAX = 160;
+/** Bytes of a `map` message kept for its head and the palette's new entries (a few dozen names: about 3 KB). */
+const MESSAGE_ROOM = 8_000;
 
 export interface MapLiveOptions {
   hub: StreamHub;
@@ -113,10 +118,14 @@ export class MapLive {
   private readonly log: Logger;
   private readonly windows = new Map<string, { w: ChunkWindow; at: number }>();
   private last = currentRev();
+  /** The rev of the last message whose window changes were all sent (the next message's `from`). */
+  private sentRev = currentRev();
+  /** Changed tiles not sent yet (over a message's budget), by chunk. */
+  private readonly pending = new Map<string, CompactTileJson>();
   private lastDim: number;
   private timer: NodeJS.Timeout | undefined;
   private busy = false;
-  readonly stats = { messages: 0, tiles: 0, fetches: 0, slices: 0, maxMessage: 0, lastMessage: 0 };
+  readonly stats = { messages: 0, tiles: 0, fetches: 0, slices: 0, maxMessage: 0, lastMessage: 0, parts: 0 };
 
   constructor(o: MapLiveOptions) {
     this.o = o;
@@ -162,31 +171,49 @@ export class MapLive {
     this.expire(now);
     if (this.o.hub.stats().clients === 0 || this.windows.size === 0 || !this.cache) {
       this.last = rev;
+      this.sentRev = rev;
+      this.pending.clear();
       this.lastDim = dim;
       return undefined;
     }
     if (dim !== this.lastDim) {
-      const m: MapTopicMessage = { from: this.last, rev, dim, reset: true };
+      const m: MapTopicMessage = { from: this.sentRev, rev, dim, reset: true };
       this.last = rev;
+      this.sentRev = rev;
+      this.pending.clear();
       this.lastDim = dim;
       this.send(m);
       return m;
     }
-    if (rev === this.last) return undefined;
-    const from = this.last;
+    if (rev === this.last && this.pending.size === 0) return undefined;
+    const since = this.last;
     this.last = rev;
     const palFrom = this.palette.size;
-    const seen = new Set<string>();
-    const tiles: CompactTileJson[] = [];
-    for (const { w } of this.windows.values()) {
-      for (const t of this.o.builder.tiles(w, this.palette, from, w, true) as CompactTileJson[]) {
-        const k = `${t.cx},${t.cz}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        tiles.push(t);
+    if (rev !== since) {
+      for (const { w } of this.windows.values()) {
+        for (const t of this.o.builder.tiles(w, this.palette, since, w, true) as CompactTileJson[]) {
+          const k = `${t.cx},${t.cz}`;
+          this.pending.delete(k); // the newest last
+          this.pending.set(k, t);
+        }
       }
     }
-    const m: MapTopicMessage = { from, rev, dim };
+    // the tiles that fit the budget; the rest wait for the next ticks (the message's rev stays `from` until the last part)
+    const room = PANEL_BUDGETS.mapMessage - MESSAGE_ROOM;
+    const tiles: CompactTileJson[] = [];
+    let bytes = 0;
+    for (const [k, t] of this.pending) {
+      const n = JSON.stringify(t).length + 1;
+      if (tiles.length > 0 && bytes + n > room) break;
+      tiles.push(t);
+      bytes += n;
+      this.pending.delete(k);
+    }
+    const from = this.sentRev;
+    const whole = this.pending.size === 0;
+    if (whole) this.sentRev = rev;
+    else this.stats.parts++;
+    const m: MapTopicMessage = { from, rev: whole ? rev : from, dim };
     if (tiles.length) m.tiles = tiles;
     if (this.palette.size > palFrom) {
       this.busy = true;

@@ -21,7 +21,7 @@ import type { BlockInfo, Vec3 } from '../types.ts';
 import { StateTable } from './classes.ts';
 import { readRegion, regionFileName, regionMtime, regionOf, slotOf, writeRegion, writeRegionSync, RegionFormatError } from './region.ts';
 import type { ChunkSummary } from './summary.ts';
-import { cellKey, decodeSummary, encodeRaw, encodeSummary, summarizeColumn, type CellDiff } from './summary.ts';
+import { cellKey, decodeSummary, encodeRaw, encodeSummary, nextRev, summarizeColumn, type CellDiff } from './summary.ts';
 import { decodeSeenMarks } from './summary.ts'; // ore memory (seen marks)
 import { HerdMarks } from './herds.ts'; // herd marks (food v2), a sidecar of the cache dir
 import { ChestMemory } from './chests.ts'; // chest memory (home logistics), a sidecar of the cache dir
@@ -111,6 +111,8 @@ const OFF = 2 ** 21;
 /** Numeric key of (dimension, cx, cz). */
 const ckey = (dim: number, cx: number, cz: number): number => (dim * 2 ** 22 + (cx + OFF)) * 2 ** 22 + (cz + OFF);
 const rkey = (dim: number, rx: number, rz: number): number => ckey(dim, rx, rz);
+/** The records whose rev the cache keeps (recordRev): a 2048 disc's worth and more. */
+export const RECORD_REVS = 65_536;
 
 function touchLru<K, V>(m: Map<K, V>, k: K, v: V): void {
   m.delete(k);
@@ -164,6 +166,13 @@ export class WorldCache implements CachedTerrain {
   private readonly touched = new Map<number, { cells: Set<number>; roofCols: Set<number> }>();
   /** a change counter per region (rkey), bumped when any of its chunks changes (the map's overview rebuilds on it). */
   private readonly regionVer = new Map<number, number>();
+  /**
+   * The rev of each record written or merged in this process (ckey, LRU of RECORD_REVS): a record decoded again takes
+   * it, so a decode is no change to the map (a decoded summary got a new rev, and the `map` topic sent every tile a
+   * page had just fetched once more: 359 700 bytes after a zoom out over a scanned disc on the Realm). A record not
+   * here is as old as the process's changes: rev 0.
+   */
+  private readonly recordRev = new Map<number, number>();
   private memoKey = Number.NaN;
   private memo: ChunkSummary | undefined;
   private timer: NodeJS.Timeout | undefined;
@@ -393,6 +402,7 @@ export class WorldCache implements CachedTerrain {
     const slot = slotOf(s.cx, s.cz);
     r.chunks.set(slot, data);
     r.changed.add(slot);
+    this.noteRev(ckey(dim, s.cx, s.cz), s.rev);
     this.bumpRegion(dim, s.cx, s.cz);
     this.setTile(ckey(dim, s.cx, s.cz), s, false);
   }
@@ -465,6 +475,7 @@ export class WorldCache implements CachedTerrain {
         const cz = r.rz * 32 + (slot >> 5);
         const k = ckey(r.dim, cx, cz);
         this.bumpRegion(r.dim, cx, cz);
+        this.noteRev(k, nextRev()); // another process's record: a change the map sends
         this.decodedLru.delete(k);
         this.tiles.delete(k);
         if (this.memoKey === k) this.memoKey = Number.NaN;
@@ -592,6 +603,7 @@ export class WorldCache implements CachedTerrain {
     const t0 = performance.now();
     try {
       const s = decodeSummary(data);
+      s.rev = this.recordRev.get(ckey(dim, cx, cz)) ?? 0; // a decode is no change (recordRev)
       this.stats.decoded++;
       return s;
     } catch (e) {
@@ -797,6 +809,12 @@ export class WorldCache implements CachedTerrain {
   }
 
   // ---- the map's overview (health/map/overview.ts, decision 0141) ---------------------------
+
+  private noteRev(k: number, rev: number): void {
+    this.recordRev.delete(k);
+    this.recordRev.set(k, rev);
+    if (this.recordRev.size > RECORD_REVS) this.recordRev.delete(this.recordRev.keys().next().value!);
+  }
 
   private bumpRegion(dim: number, cx: number, cz: number): void {
     const k = rkey(dim, regionOf(cx), regionOf(cz));

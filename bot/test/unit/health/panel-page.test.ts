@@ -749,7 +749,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(h.els.get('sheet-title')!.textContent).toBe('box 18311 17027 to 18315 17029');
     expect([h.els.get('box-y1')!.value, h.els.get('box-y2')!.value]).toEqual(['-61', '-61']);
     expect(h.els.get('box-size')!.textContent).toBe('5 x 1 x 3 = 15 blocks');
-    expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['clear', 'quarry', 'scan']); // fill / floor / wall need a picked block
+    expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['clear', 'quarry', 'scan', 'scan-fresh']); // fill / floor / wall need a picked block
     act(h, 'clear').fire('click');
     expect(h.els.get('pv-cmd')!.textContent).toBe('!build clear 18311 -61 17027 18315 -61 17029');
     expect(h.els.get('pv-checks')!.children[0]!.textContent).toBe('5 x 1 x 3 = 15 blocks');
@@ -761,7 +761,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     // a picked block offers fill / floor / wall
     h.els.get('box-block')!.value = 'cobblestone';
     h.els.get('box-block')!.fire('change');
-    expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['clear', 'fill', 'floor', 'wall', 'quarry', 'scan']);
+    expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['clear', 'fill', 'floor', 'wall', 'quarry', 'scan', 'scan-fresh']);
     act(h, 'floor').fire('click');
     expect(h.els.get('pv-cmd')!.textContent).toBe('!build floor 18311 -61 17027 18315 17029 cobblestone');
   });

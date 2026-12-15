@@ -67,6 +67,8 @@ export type AfkEvent =
 
 /** Ticks of one nudge: look, sneak press, sneak release, look back. */
 export const NUDGE_TICKS = 4;
+/** A server correction that moves the feet less than this (blocks) is logged at debug, not as a warning. */
+export const CORRECTION_QUIET = 0.01;
 
 const SNEAK_PRESS = ['sneak_down', 'want_down', 'sneak_current_raw', 'sneak_pressed_raw', 'sneaking', 'start_sneaking'];
 const SNEAK_RELEASE = ['sneak_released_raw', 'stop_sneaking'];
@@ -178,7 +180,11 @@ export class AfkTask {
         const feet = eyeToFeet(p.position);
         this.corrections++;
         this.metrics?.inc('corrections');
-        this.log.warn(`correct_player_move_prediction at tick ${p.tick}: feet ${feet.x.toFixed(3)} ${feet.y.toFixed(3)} ${feet.z.toFixed(3)}`);
+        // one that moves the body by nothing (after every teleport of a scan: error 0.0000, 68 lines on the Realm) is no warning
+        const error = this.feet ? Math.hypot(feet.x - this.feet.x, feet.y - this.feet.y, feet.z - this.feet.z) : Infinity;
+        const line = `correct_player_move_prediction at tick ${p.tick}: feet ${feet.x.toFixed(3)} ${feet.y.toFixed(3)} ${feet.z.toFixed(3)}`;
+        if (error < CORRECTION_QUIET) this.log.debug(`${line} (error ${error.toFixed(4)})`);
+        else this.log.warn(line);
         this.setFeet(feet, 'correction');
         this.emit({ kind: 'correction', feet, tick: BigInt(p.tick) });
       }),

@@ -1,9 +1,10 @@
 // Track SC1 (docs/operator.md "Scanning an area", docs/dev/operator.md "The scan"): `!scan`, the owner's command that
 // takes the bot over an area so the server sends every chunk of it and the world cache (the map) holds it.
-//   !scan <radius> [x z | home] [tp|fly|walk]   a disc round the bot, a point or home (16 to 2048 blocks)
-//   !scan x1 z1 x2 z2 [tp|fly|walk]              a box (a side at most 4096)
-//   !scan status | stop                          (!stop stops it too)
-// Only the chunks the cache does not hold are planned (skills/scan/plan.ts). Without a way word: a teleport when the
+//   !scan <radius> [x z | home] [tp|fly|walk] [fresh]   a disc round the bot, a point or home (16 to 2048 blocks)
+//   !scan x1 z1 x2 z2 [tp|fly|walk] [fresh]              a box (a side at most 4096)
+//   !scan status | stop                                  (!stop stops it too)
+// Only the chunks the cache does not hold are planned (skills/scan/plan.ts); `fresh` plans every chunk of the area
+// again, whatever the cache holds, so the map is drawn current (the README's pictures), and counts what it refreshed. Without a way word: a teleport when the
 // bot is op'd, else a flight when the kit covers it, else a walk. The overworld only. One user process (ScanProcess):
 // the queue, the panel's activity, !pause and !stop reach it. A teleport scan is done as a spectator, kept on disk
 // (skills/scan/state.ts) so a disconnect, a restart or a death puts the bot back where it started, in its game mode.
@@ -18,7 +19,7 @@ import { tripUses } from '../skills/fly/wear.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { standSpot, type ExploreCache } from '../skills/explore/frontier.ts';
 import { exploreCacheOf } from './commands-explore.ts';
-import { areaChunks, areaWords, chooseMethod, coverOf, isSpectator, parseScanArgs, planStops, scanSendable, timeWords, type FlyFacts, type ScanMethod, type StopPlan } from '../skills/scan/plan.ts';
+import { areaChunks, areaWords, chooseMethod, coverOf, isSpectator, parseScanArgs, planStops, scanSendable, timeWords, TP_FIXED_S, TP_STOP_S, type FlyFacts, type ScanMethod, type StopPlan } from '../skills/scan/plan.ts';
 import { ModeKeeper, Scanner, type ScanDeps, type ScanEnd } from '../skills/scan/scanner.ts';
 import { scanFile, ScanStore } from '../skills/scan/state.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -95,7 +96,7 @@ export class ScanProcess extends BaseProcess {
   }
 
   status(): ProcessStatus {
-    return { line: `scan ${WAY[this.scanner.job.method]}: ${this.scanner.progress()}${this.controlled || this.ownTrip ? '' : ' (waiting)'}` };
+    return { line: `scan ${WAY[this.scanner.job.method]}${this.scanner.job.fresh ? ' (fresh)' : ''}: ${this.scanner.progress()}${this.controlled || this.ownTrip ? '' : ' (waiting)'}` };
   }
 }
 
@@ -142,7 +143,15 @@ export interface ScanControl {
   store: ScanStore;
   /** The last scan's end, if any. */
   last(): ScanEnd | undefined;
+  /** A teleport stop's seconds as the last teleport scan on this server measured them (the next start estimate's). */
+  tpStopS(): number | undefined;
 }
+
+/** A teleport scan's pace is kept for the next estimate once this many stops were timed (one slow stop is no pace). */
+export const PACE_MIN_STOPS = 3;
+
+/** `!scan status` when idle: the last end line without its own `scan` word (`last: done: ...`, `last: stopped: ...`). */
+export const idleLine = (last: ScanEnd | undefined): string => (last ? `scan: idle; last: ${last.line.replace(/^scan:? /, '')}` : 'scan: idle');
 
 const controls = new WeakMap<object, ScanControl>();
 
@@ -170,6 +179,7 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
   const ready = (): boolean => d.conn.state === 'spawned' && loop.state.ready && world.self.health > 0;
   let proc: ScanProcess | undefined;
   let last: ScanEnd | undefined;
+  let tpStopS: number | undefined;
   /** The line the running scan's flights are sent as (its command's). */
   let line: ChatLine | undefined;
   const live = (): ScanProcess | undefined => (proc && !proc.done ? proc : undefined);
@@ -218,6 +228,8 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
       const c = cache();
       return c ? (cx: number, cz: number) => c.known(cx, cz) : undefined;
     },
+    loaded: (cx, cz) => world.isLoaded(cx, cz),
+    onLoaded: (fn) => world.chunks.onColumnLoaded(fn),
     position,
     ready,
     gameMode: () => world.self.gameMode,
@@ -262,9 +274,10 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
     stop0();
   };
 
-  const startLine = (method: ScanMethod, plan: StopPlan, seconds: number, area: string, chunks: number, unseen: number): string => {
+  const startLine = (method: ScanMethod, plan: StopPlan, seconds: number, area: string, chunks: number, unseen: number, fresh: boolean): string => {
     const stops = plural(plan.stops.length, 'stop');
-    return `scanning ${area} by ${WAY[method]}: ${unseen} of ${chunks} chunks not seen, ${stops}, about ${timeWords(seconds)}`;
+    const what = fresh ? `${unseen} of ${chunks} chunks to refresh` : `${unseen} of ${chunks} chunks not seen`;
+    return `scanning ${area} by ${WAY[method]}${fresh ? ', fresh' : ''}: ${what}, ${stops}, about ${timeWords(seconds)}`;
   };
 
   chat.register({
@@ -272,7 +285,7 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
     tier: 'more',
     group: 'work',
     example: '!scan 256',
-    help: '<radius> [x z | home] [tp|fly|walk] | x1 z1 x2 z2 [tp|fly|walk] | status | stop (go over an area so every chunk of it is seen: the map fills in; a teleport when I am op\'d, else a flight, else a walk; only the chunks not seen yet)',
+    help: '<radius> [x z | home] [tp|fly|walk] [fresh] | x1 z1 x2 z2 [tp|fly|walk] [fresh] | status | stop (go over an area so every chunk of it is seen: the map fills in; a teleport when I am op\'d, else a flight, else a walk; only the chunks not seen yet, or with fresh all of them again)',
     run: (ctx) => {
       const reply = (m: string, tag?: TagLike): void => ctx.reply(m, tag);
       const here = position();
@@ -281,7 +294,7 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
       if ('error' in ask) return reply(ask.error);
       if (ask.op === 'status') {
         const p = live();
-        return reply(p ? p.status().line : last ? `scan: idle; last: ${last.line}` : 'scan: idle');
+        return reply(p ? p.status().line : idleLine(last));
       }
       if (ask.op === 'stop') {
         const p = live();
@@ -295,9 +308,11 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
       if (!c) return reply('scan: needs the world cache (it is off: BEDROCKBOT_CACHE=0)');
       if (live()) return reply(`scan: one at a time: ${live()!.status().line} (!scan stop first)`);
       const chunks = areaChunks(ask.area);
-      const unseen = chunks.filter((k) => !c.known(k.cx, k.cz));
+      const fresh = ask.fresh === true;
+      // fresh: every chunk but those loaded now (they are current); else the chunks the cache does not hold
+      const unseen = chunks.filter((k) => (fresh ? !world.isLoaded(k.cx, k.cz) : !c.known(k.cx, k.cz)));
       const area = areaWords(ask.area);
-      if (unseen.length === 0) return reply(`scan: nothing to do: all ${plural(chunks.length, 'chunk')} of ${area} are seen already`);
+      if (unseen.length === 0) return reply(`scan: nothing to do: all ${plural(chunks.length, 'chunk')} of ${area} are ${fresh ? 'loaded now' : 'seen already'}`);
       const publisher = world.chunks.publisherRadius;
       const cover = coverOf(publisher);
       const from = { x: here.x, z: here.z };
@@ -313,7 +328,7 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
         const c2 = control();
         const op = c2 ? await c2.ops.ensure() : { state: 'unknown' as const, line: 'the command runner is not ready' };
         const why = op.state === 'not_op' ? op.line.replace(`${NEEDS_OP}: `, '').replace(/ \(permission [^)]*\)/, '') : undefined;
-        const choice = chooseMethod(ask.method, { op: { state: op.state, ...(why ? { why } : {}) }, fly, unseen: unseen.length, plan: planOf, from });
+        const choice = chooseMethod(ask.method, { op: { state: op.state, ...(why ? { why } : {}) }, fly, unseen: unseen.length, plan: planOf, from, tpStopS });
         if ('refuse' in choice) return reply(choice.refuse);
         if (live()) return reply(`scan: one at a time: ${live()!.status().line} (!scan stop first)`);
         const start = position() ?? here;
@@ -321,21 +336,24 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
         for (let i = 0; choice.method === 'tp' && i < GROUND_WAIT_TICKS && !loop.state.onGround && !isSpectator(world.self.gameMode); i += 5) await loop.waitTicks(5);
         if (choice.method === 'tp' && !loop.state.onGround && !isSpectator(world.self.gameMode)) return reply('scan: I am not standing on the ground: a teleport scan starts and ends where I stand (!scan again once I stand)');
         line = ctx.line;
-        const scanner = new Scanner(deps, { area: ask.area, method: choice.method, cover, start: { ...start } }, keeper);
+        const stopS = choice.plan.stops.length ? Math.max(0, choice.seconds - (choice.method === 'tp' ? TP_FIXED_S : 0)) / choice.plan.stops.length : undefined;
+        const scanner = new Scanner(deps, { area: ask.area, method: choice.method, cover, start: { ...start }, ...(fresh ? { fresh } : {}), ...(stopS !== undefined ? { stopS } : {}) }, keeper);
         const p = new ScanProcess(scanner);
         proc = processes.add(p);
         void p.result.then((r) => {
           last = p.end;
+          // a teleport scan's pace is the next one's estimate (the Realm's stops took 1.3 times the first figure)
+          if (choice.method === 'tp' && p.end?.stopS !== undefined && scanner.stats.timed >= PACE_MIN_STOPS) tpStopS = p.end.stopS;
           if (r.why) reply(r.why, r.state === 'done' ? 'normal' : 'quiet');
         });
-        log.info(`scan: ${area}: ${choice.method}, ${plural(chunks.length, 'chunk')}, ${unseen.length} not seen, cover ${cover} (publisher ${publisher ?? '?'}), ${plural(choice.plan.stops.length, 'stop')} (${choice.plan.order}, ${Math.round(choice.plan.blocks)} blocks), about ${Math.round(choice.seconds)} s`);
-        reply(startLine(choice.method, choice.plan, choice.seconds, area, chunks.length, unseen.length) + (processes.paused ? ' (held: !resume)' : ''));
+        log.info(`scan: ${area}: ${choice.method}${fresh ? ' fresh' : ''}, ${plural(chunks.length, 'chunk')}, ${unseen.length} ${fresh ? 'to refresh' : 'not seen'}, cover ${cover} (publisher ${publisher ?? '?'}), ${plural(choice.plan.stops.length, 'stop')} (${choice.plan.order}, ${Math.round(choice.plan.blocks)} blocks), about ${Math.round(choice.seconds)} s${choice.method === 'tp' ? ` at ${(tpStopS ?? TP_STOP_S).toFixed(2)} s a stop${tpStopS !== undefined ? ' (measured)' : ''}` : ''}`);
+        reply(startLine(choice.method, choice.plan, choice.seconds, area, chunks.length, unseen.length, fresh) + (processes.paused ? ' (held: !resume)' : ''));
       };
       void go();
     },
   });
 
-  const ctl: ScanControl = { running: live, keeper, store, last: () => last };
+  const ctl: ScanControl = { running: live, keeper, store, last: () => last, tpStopS: () => tpStopS };
   controls.set(d.task, ctl);
   return ctl;
 }
