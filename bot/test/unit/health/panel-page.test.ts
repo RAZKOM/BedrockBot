@@ -761,7 +761,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     // a picked block offers fill / floor / wall
     h.els.get('box-block')!.value = 'cobblestone';
     h.els.get('box-block')!.fire('change');
-    expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['clear', 'fill', 'floor', 'wall', 'quarry']);
+    expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['clear', 'fill', 'floor', 'wall', 'quarry', 'scan']);
     act(h, 'floor').fire('click');
     expect(h.els.get('pv-cmd')!.textContent).toBe('!build floor 18311 -61 17027 18315 17029 cobblestone');
   });
