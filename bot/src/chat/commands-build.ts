@@ -800,12 +800,16 @@ export function unknownLines(unknown: readonly UnknownBlock[], max = MAX_UNKNOWN
   return out;
 }
 
-/** `!build files` entries: `house (schem, 7x5x7, 120 blocks, 4 unknown, 1.2 KB)`. */
+/**
+ * `!build files` entries: `house (schem, 7x5x7, 120 blocks, 4 unknown, 1.2 KB)`; a file that ships with the bot
+ * `razkom (built in, schem, 128x1x128, 16384 blocks, 397 B)`.
+ */
 export function fileEntries(list: { files: readonly StructureFile[]; more: number }): string[] {
   const entries = list.files.map((f) => {
-    if (f.error) return `${f.name} (${f.format}, ${bytesText(f.bytes)}: ${f.error})`;
+    const bi = f.builtin ? 'built in, ' : '';
+    if (f.error) return `${f.name} (${bi}${f.format}, ${bytesText(f.bytes)}: ${f.error})`;
     const big = (f.blocks ?? 0) > MAX_BUILD_CELLS ? ': too big to build' : '';
-    return `${f.name} (${f.format}, ${f.size!.x}x${f.size!.y}x${f.size!.z}, ${f.blocks} blocks${f.unknown ? `, ${f.unknown} unknown` : ''}, ${bytesText(f.bytes)}${big})`;
+    return `${f.name} (${bi}${f.format}, ${f.size!.x}x${f.size!.y}x${f.size!.z}, ${f.blocks} blocks${f.unknown ? `, ${f.unknown} unknown` : ''}, ${bytesText(f.bytes)}${big})`;
   });
   if (list.more) entries.push(`${list.more} more not read`);
   return entries;

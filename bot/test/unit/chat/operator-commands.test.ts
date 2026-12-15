@@ -9,6 +9,8 @@ import type { TagLike } from '../../../src/chat/levels.ts';
 import { instantBuildWord, instantStoppedWord } from '../../../src/chat/commands-build.ts';
 import { isInstantBuild, requiredRole } from '../../../src/chat/roles.ts';
 import type { BuildBlock } from '../../../src/skills/build/types.ts';
+import { buildDirs, loadStructure } from '../../../src/skills/build/formats/index.ts';
+import { parseSpec } from '../../../src/skills/build/spec.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import type { SkillResult } from '../../../src/skills/types.ts';
 import type { ChatLine } from '../../../src/chat/text.ts';
@@ -35,7 +37,7 @@ const consoleLine = (body: string): ChatLine => ({
 const settle = async (n = 20) => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
 };
-const KNOWN = new Set(['stone', 'dirt', 'air', 'oak_planks', 'glass', 'cobblestone']);
+const KNOWN = new Set(['stone', 'dirt', 'air', 'oak_planks', 'glass', 'cobblestone', 'red_concrete', 'black_concrete']);
 const k = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /** A world (stone below y 60, dirt at 60, air above, loaded within 100 of 0 0) and a server that changes it. */
@@ -633,6 +635,24 @@ describe('Track B33: !build ... instant: a build sent as the game\'s commands', 
     expect(r.nameAt(12, 60, 12)).toBe('dirt');
     // never anything but the guard's commands
     expect(r.sent.every((c) => /^\/(fill|setblock|clone|structure|testforblock) /.test(c))).toBe(true);
+  });
+
+  it('Track MA1: the built-in razkom previews as an instant file build, nothing set', async () => {
+    const dirs = buildDirs({ 'no-config': true });
+    const r = rig({
+      instant: (args) => {
+        const p = parseSpec(args, { feet: { x: 0, y: 61, z: 0 }, load: (n) => loadStructure(n, dirs) });
+        if (!p.ok) return p.error;
+        const words = args.join(' ');
+        return { what: p.spec.label, again: `!build ${words}`, instant: `!build ${words} instant`, cells: { blocks: p.spec.places, digs: [] } };
+      },
+    });
+    const preview = await ask(r, 'file razkom -64 61 -64 instant');
+    expect(r.sent.every((c) => c.startsWith('/testforblock '))).toBe(true); // (the reach is asked, Track RF16; nothing set)
+    expect(preview[0]).toMatch(/^build: planning file razkom at -64 61 -64/);
+    const line = preview.find((l) => l.includes(' instantly: ')) ?? '';
+    expect(line).toMatch(/^build: file razkom at -64 61 -64 instantly: 16384 blocks to set in \d+ commands \(\d+ of them copies of what it built before\), in \d+ parts of whole columns, in 128 x 1 x 128 \(16384 blocks\) at -64 61 -64 to 63 61 63; it replaces 16384 air/);
+    expect(preview.join(' ')).toMatch(/!build yes runs it/);
   });
 
   it('a cell the server did not set: the end line names it, with the survival build and a second instant pass', async () => {

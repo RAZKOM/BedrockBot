@@ -512,7 +512,8 @@ ground kind (design-presets.test.ts).
   the bot's feet (its floor laid in the ground, its door at the ground: spec.ts `presetPlace`): its clear cells and the
   natural blocks in its cells dug first (`preset <name> x y z rot dig`), then the preset's file built. A buried preset
   is refused there: its way down depends on the place (`!design` writes it). `!build file <name>` builds a preset's
-  blocks alone (the presets folder is the last build folder); `!build files` lists the owner's folders only.
+  blocks alone (the presets folder comes after the owner's build folders); `!build files` lists the owner's folders and
+  the built-in files (`bot/data/builds/`), not the presets.
 - **Making one**: a recorded design's structure becomes a preset file with its header computed; it is checked like any
   design and built once on a test server before it ships. A preset drawn as a program (decision 0170 addendum 5)
   keeps it as `program`, moved to its own frame (its cells from 0 0 0), and its `layers`, `legend` and `clear` are

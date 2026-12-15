@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildDirs, loadStructure, placeStructure, readLayers, readMcstructure, StructureError, writeMcstructure } from '../../../src/skills/build/formats/index.ts';
+import { buildDirs, BUILTIN_BUILDS_DIR, loadStructure, placeStructure, readLayers, readMcstructure, StructureError, writeMcstructure } from '../../../src/skills/build/formats/index.ts';
 import { mcIndex } from '../../../src/skills/build/formats/mcstructure.ts';
 import { PRESETS_DIR } from '../../../src/skills/build/design/presets.ts';
 import type { BuildBlock } from '../../../src/skills/build/types.ts';
@@ -112,11 +112,11 @@ describe('rotation and lookup', () => {
     }
   });
 
-  it('folders: values.builds, BEDROCKBOT_BUILDS, builds/ next to the config, the designs (decision 0170), worlds/, the presets last', () => {
+  it('folders: values.builds, BEDROCKBOT_BUILDS, builds/ next to the config, the designs (decision 0170), worlds/, the presets, the built-in files last', () => {
     const env = { BEDROCKBOT_BUILDS: '/env/builds', BEDROCKBOT_CONFIG: '/cfg/config.json' } as NodeJS.ProcessEnv;
     const cfg = dirname(resolve('/cwd', '/cfg/config.json'));
-    expect(buildDirs({ builds: '/v' }, env, '/cwd')).toEqual(['/v', '/env/builds', join(cfg, 'builds'), join(cfg, 'build', 'designs'), join('/cwd', 'worlds'), PRESETS_DIR]);
-    expect(buildDirs({ 'no-config': true }, {}, '/cwd')).toEqual([join('/cwd', 'worlds'), PRESETS_DIR]);
-    expect(buildDirs({ 'no-config': true, designs: '/d' }, {}, '/cwd')).toEqual(['/d', join('/cwd', 'worlds'), PRESETS_DIR]);
+    expect(buildDirs({ builds: '/v' }, env, '/cwd')).toEqual(['/v', '/env/builds', join(cfg, 'builds'), join(cfg, 'build', 'designs'), join('/cwd', 'worlds'), PRESETS_DIR, BUILTIN_BUILDS_DIR]);
+    expect(buildDirs({ 'no-config': true }, {}, '/cwd')).toEqual([join('/cwd', 'worlds'), PRESETS_DIR, BUILTIN_BUILDS_DIR]);
+    expect(buildDirs({ 'no-config': true, designs: '/d' }, {}, '/cwd')).toEqual(['/d', join('/cwd', 'worlds'), PRESETS_DIR, BUILTIN_BUILDS_DIR]);
   });
 });

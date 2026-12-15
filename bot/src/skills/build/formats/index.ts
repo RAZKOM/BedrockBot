@@ -3,12 +3,14 @@
 //
 // Folders, first hit wins: `values.builds` (tests, programmatic use), env BEDROCKBOT_BUILDS, `builds/`
 // next to the config file (`%LOCALAPPDATA%\bedrockbot\builds` on Windows, `~/.bedrockbot/builds`
-// elsewhere; not with --no-config), then `worlds/` in the working directory. Names: `<name>` or
+// elsewhere; not with --no-config), then `worlds/` in the working directory, then the presets and last the structure
+// files that ship with the bot (`bot/data/builds/`, BUILTIN_BUILDS_DIR: a user's file of the same name wins). Names: `<name>` or
 // `<name>.<extension>`; only letters, digits, `_`, `-` and `.` (no paths). Track B2: the extensions, in lookup
 // order: `.mcstructure`, `.json` (Bedrock names), `.schem`, `.schematic`, `.litematic`, `.nbt` (Java files,
 // mapped to Bedrock blocks by java.ts).
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { locateConfig } from '../../../config/config.ts';
 import { rotateStates } from '../states.ts';
 import type { BuildBlock, Cell } from '../types.ts';
@@ -34,6 +36,12 @@ export const STRUCTURE_EXTENSIONS: readonly (readonly [string, StructureFormat])
   ['.litematic', 'litematic'],
   ['.nbt', 'nbt'],
 ];
+/**
+ * The structure files that ship with the bot (map arts such as `razkom`), the last build folder. Resolved from this
+ * module, not the working directory, so every checkout and the deploy find it; next to the presets (`bot/data/`).
+ */
+export const BUILTIN_BUILDS_DIR = fileURLToPath(new URL('../../../../data/builds/', import.meta.url));
+
 const EXT_RE = /\.(mcstructure|json|schem|schematic|litematic|nbt)$/i;
 const NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
 
@@ -50,7 +58,8 @@ export function buildDirs(values: Readonly<Record<string, unknown>> = {}, env: N
   const designs = designDir(values, env, cwd);
   if (designs) out.push(designs);
   out.push(join(cwd, 'worlds'));
-  out.push(PRESETS_DIR); // decision 0170: the presets that ship with the bot (`!build preset <name>`), found last
+  out.push(PRESETS_DIR); // decision 0170: the presets that ship with the bot (`!build preset <name>`)
+  out.push(BUILTIN_BUILDS_DIR); // the structure files that ship with the bot, found last
   return out;
 }
 
@@ -113,6 +122,8 @@ export interface StructureFile {
   blocks?: number;
   unknown?: number;
   error?: string;
+  /** It ships with the bot (BUILTIN_BUILDS_DIR). */
+  builtin?: true;
 }
 
 /** Most files `!build files` reads. */
@@ -120,9 +131,10 @@ export const MAX_LIST_FILES = 40;
 
 /**
  * The structure files of `dirs` (each read for its size and block count), first folder first, by name within a
- * folder; a name an earlier file already answers is listed with its extension. At most `max` files are read.
+ * folder; a name an earlier file already answers is listed with its extension. At most `max` files are read. The
+ * files of `builtin` (the folder that ships with the bot) are marked.
  */
-export function listStructures(dirs: readonly string[], max = MAX_LIST_FILES, version?: string): { files: StructureFile[]; more: number } {
+export function listStructures(dirs: readonly string[], max = MAX_LIST_FILES, version?: string, builtin: string = BUILTIN_BUILDS_DIR): { files: StructureFile[]; more: number } {
   const out: StructureFile[] = [];
   const taken = new Set<string>();
   let more = 0;
@@ -154,6 +166,7 @@ export function listStructures(dirs: readonly string[], max = MAX_LIST_FILES, ve
       taken.add(base.toLowerCase());
       const format = formatOf(f)!;
       const e: StructureFile = { name, file, format, bytes };
+      if (d === builtin) e.builtin = true;
       try {
         const s = readStructure(readFileSync(file), format, base, version);
         e.size = s.size;

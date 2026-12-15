@@ -32,7 +32,8 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/progress.ts` | Track B3: the progress file (`BuildProgress`: the command, the file's hash, a bitset of the cells done, the scaffold blocks out, the state) |
 | `bot/src/skills/build/formats/mcstructure.ts` | `.mcstructure` reader and writer (little-endian NBT) |
 | `bot/src/skills/build/formats/layers.ts` | the JSON layer format |
-| `bot/src/skills/build/formats/index.ts` | structure folders, the extensions (`STRUCTURE_EXTENSIONS`), `readStructure`, `loadStructure`, `listStructures` (`!build files`), rotation (`placeStructure`) |
+| `bot/src/skills/build/formats/index.ts` | structure folders (`buildDirs`, `BUILTIN_BUILDS_DIR`), the extensions (`STRUCTURE_EXTENSIONS`), `readStructure`, `loadStructure`, `listStructures` (`!build files`), rotation (`placeStructure`) |
+| `bot/data/builds/` | Track MA1: the structure files that ship with the bot (the last build folder; "Formats") |
 | `bot/src/skills/build/formats/nbt.ts` | Track B2: Java NBT (gzipped or not, big-endian), the size limits, long values |
 | `bot/src/skills/build/formats/schem.ts`, `schematic.ts`, `litematic.ts`, `vanilla.ts` | Track B2: the Sponge, MCEdit, Litematica and vanilla structure readers, and a writer of each for the tests |
 | `bot/src/skills/build/formats/java.ts`, `java-blocks.json` | Track B2: Java block ids and states to Bedrock (one module, one data file), checked against the game's block palette |
@@ -88,7 +89,7 @@ Coordinates are block coordinates; `~` is the bot's own feet coordinate and `~N`
 | `!build file <name> map [x z \| x y z] [valley] [skip unknown] [fetch]` | Track B7: a map art on the map grid (`building file art map at 1984 -60 -65 (2x2 maps from 1984 -64, noob line north): ...`): its first map square is the one holding x z (the bot's feet without them), the noob line north of it, and without a y every column's lowest block one above that column's highest block; blocks with another map colour on Bedrock are refused unless `skip unknown`; no rotation; Track B8: `valley` re-heights it to the lowest staircase with the same map and builds it from free stands with hidden supports (see "Map art") |
 | `!build materials [<build>] [more [page]]` | `materials for wall 10x4 cobblestone: 40 cobblestone; need 40 more cobblestone (throwaway reserve 16 short, never built with)`, or `...; have everything`; without arguments: the running or the last build. Track B1: the blocks the builder refuses follow on the same line (`; 2 refused (water: no liquids; ...)`, see "Block states"), or on a line of their own when the first would pass the chat's length. When something is missing the bill follows (`bill for ...`, `bill: ...`, see "Bill of materials"), then one line per unknown block (`unknown: create:gearbox x 4 (not a Bedrock block)`). Track B5: all that only when it fits in 3 lines; else a summary in 3 (the totals, `most: ...`, the bill's steps) ending `(all: !build more)`; `more [page]` pages through the whole of it ("Replies that fit the chat") |
 | `!build more [page]` | Track B5: a page (3 lines) of the full text of the last reply that left something out (`... (page 1 of 9: !build more 2)`); past the end the last page; `build: nothing more to show (...)` when no reply left anything out |
-| `!build files [more [page]]` | Track B2: `build files: house (schem, 5x3x5, 65 blocks, 2.1 KB), tower (litematic, 7x20x7, 610 blocks, 4 unknown, 3.0 KB)`: the files of the folders with their format, size, block count, unknown blocks and bytes (at most 40 read; a file that cannot be read with its reason; `too big to build` past 262 144 blocks, 4096 before Track B3); Track B5: past 3 lines `build files: 40 files: ..., +33 more (all: !build more)`, `more [page]` pages through all of them |
+| `!build files [more [page]]` | Track B2: `build files: house (schem, 5x3x5, 65 blocks, 2.1 KB), tower (litematic, 7x20x7, 610 blocks, 4 unknown, 3.0 KB)`: the files of the folders with their format, size, block count, unknown blocks and bytes (the files that ship with the bot marked `built in, `; at most 40 read; a file that cannot be read with its reason; `too big to build` past 262 144 blocks, 4096 before Track B3); Track B5: past 3 lines `build files: 40 files: ..., +33 more (all: !build more)`, `more [page]` pages through all of them |
 | `!build status` | `build: 212 / 640 placed, 3 skipped, eta 4 min` (`(paused)` while pre-empted), `build: idle (last: ...)`; Track B3: a large build adds its section (`, section 2 of 3`), a fetch round its step (`build: fetching materials for ... (round 4): step 2, !bring ...; 1710 / 5801 placed, ...`) |
 | `!build stop` | `stopped build fill 5x3x5 cobblestone: 40 / 75 placed, 0 skipped`; `build: nothing to stop`; Track B3: with scaffold blocks out (the bot on a column) `...; taking 9 scaffold blocks down`: they come down in a process of their own; Track B4: with a shulker box set down `...; picking up 1 shulker box` (also after the scaffold) |
 | `!build resume` | Track B3: `resuming build file castle at 36967 -60 38508: 1474 of 5801 done`, then as a new build; the cells done before are checked against the world first (`; 3 changed since, 2 air again (placed again): x y z air, x y z air, 1 another block (left as it is): x y z stone`; Track B19: each count with its own examples; Track B33: such a cell is not done, the build's total keeps it and its end line says it), scaffold blocks a restart left are dug first (`; 14 scaffold blocks left from before (dug first)`), Track B4: shulker boxes the progress names are picked up before anything is built (`; 1 shulker box left out (picked up first)`); `build: nothing to resume`, `build: ... is done (nothing to resume): its 264 cells read, 261 in place; 3 cells hold another block (left as they are): x y z stone, ...` (Track B13: only with every cell done; a build that ended `done` with cells skipped goes on and tries them again; Track B33: a done build is read first, and one with cells gone, changed or not loaded goes on, `...; done before: every cell is read again`; a done clear or replace answers `is done (nothing to resume)` as before), `build: cannot resume ...: castle.schem changed since it started` |
@@ -334,7 +335,8 @@ ground and needs a way down to its door, which only `!design` writes for the pla
 so); `span` repeats along its length (a design asks for as many copies as the gap needs) and rests its ends on the
 ground. The files are `bot/data/presets/<name>.json`: a short header (the name, what it is, the ground, its size, its
 door's cell and the way out, its repeat step, its bill) and the layer format's layers and legend. A file of the same
-name in your `builds/` folder wins for `!build file`; `!build files` lists only your own files.
+name in your `builds/` folder wins for `!build file`; `!build files` lists your own files and the built-in ones
+("Formats"), not the presets.
 
 ### The `design` config block
 
@@ -812,6 +814,10 @@ A map art is a structure file meant to be seen on a held map: a picture of block
 128 x 128 map squares, often staircased (each block up, level or down from the one north of it, for the map's three
 shades), with one extra row on the north side (the **noob line**: the blocks the first row's shading is measured
 against). A Java Litematica map art of 2 x 2 maps is one region of 256 x 145 x 257: 9.5 M cells, 65 792 blocks.
+
+Map arts can ship with the bot as built-in files ("Formats"): any install builds them by name with no file copied, and
+a user's file of the same name takes their place. A built-in map art uses only blocks whose map colour is the same on
+Bedrock as on Java (`MAP_COLOUR_DIFFERS` refuses the rest), so it builds without `skip unknown`.
 
 ### Reading it
 
@@ -4299,11 +4305,17 @@ by their own rules. An instant build does not need creative (only op), and creat
 
 Folders, first hit wins: `values.builds` (tests), env `BEDROCKBOT_BUILDS`, **`builds/` next to the
 config file** (`%LOCALAPPDATA%\bedrockbot\builds` on Windows, `~/.bedrockbot/builds` on the Mac; not
-with `--no-config`), then `worlds/` in the working directory. `!build file hut` looks for
+with `--no-config`), then `worlds/` in the working directory, then the presets (`bot/data/presets/`), and last the
+**built-in files** that ship with the bot (`bot/data/builds/`, `BUILTIN_BUILDS_DIR`). The built-in folder is found
+from the module's own place, not the working directory, so every checkout and the deploy have it; being last, a file
+of yours with the same name wins (the built-in one is still read by its full name, `razkom.schem`). `!build file hut` looks for
 `hut.mcstructure`, `hut.json`, `hut.schem`, `hut.schematic`, `hut.litematic`, `hut.nbt` in that order
 in each folder (`!build file hut.litematic` reads that one file); names are letters, digits, `_ - .` (no
 paths). The log line `build: !build ready (structure folders: ...)` lists them, `!build files` lists
-the files (a name an earlier file answers is listed with its extension: `hut.nbt`).
+the files (a name an earlier file answers is listed with its extension: `hut.nbt`; a built-in file is marked
+`razkom (built in, schem, 128x1x128, 16384 blocks, 397 B)`). The built-in files today: `razkom`, a one-map flat map art
+(128 x 1 x 128, red and black concrete), built with `!build file razkom map [x z]` or placed at once with
+`!build file razkom x y z instant`. On a held map it shows as in [this picture](images/razkom-map.jpg).
 
 **Size**: a file with more than 262 144 blocks (`MAX_BUILD_CELLS`; 4096 before Track B3) is refused
 with its size (`castle: 300000 blocks in 100x30x100 is too big (at most 262144)`); air and structure
