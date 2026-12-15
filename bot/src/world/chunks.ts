@@ -174,6 +174,11 @@ export class ChunkStore {
     return this.queue.size + this.inFlight.size;
   }
 
+  /** The server's publisher radius in chunks (network_chunk_publisher_update), once it came. */
+  get publisherRadius(): number | undefined {
+    return this.publisherRadiusChunks;
+  }
+
   get unloadDistance(): number {
     return this.unloadDistanceOpt ?? (this.publisherRadiusChunks ?? 10) + 2;
   }

@@ -111,6 +111,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   quit: 'owner',
   // the world commands of operator mode (decision 0157): the game's /fill, /clone and /structure
   fill: 'owner',
+  scan: 'owner', // Track SC1: !scan teleports the bot (op'd) or takes it far
   empty: 'owner',
   clone: 'owner',
   structure: 'owner',

@@ -46,6 +46,7 @@ import { registerEnchantCommands } from '../chat/commands-enchant.ts';
 import { registerQueueCommands } from '../chat/commands-queue.ts';
 import { registerAskCommands } from '../chat/commands-ask.ts';
 import { registerTestCommands } from '../chat/commands-test.ts';
+import { registerScanCommands } from '../chat/commands-scan.ts'; // Track SC1: !scan
 import { registerOperatorCommands } from '../chat/commands-operator.ts'; // decision 0157: !fill, !empty, !clone, !structure, !undo
 import { registerTradeCommands } from '../chat/commands-trade.ts'; // decision 0162: !trades, !trade
 import { registerMendingCommands } from '../chat/commands-mending.ts'; // decision 0162 addendum: !mending
@@ -59,6 +60,7 @@ import { settingsFromValues } from '../config/settings.ts';
 import type { Vec3 } from '../connection/types.ts';
 import type { SkillResult } from '../skills/types.ts';
 import { isCreativeMode } from '../world/creative.ts'; // Track B33
+import { isSpectator } from '../skills/scan/plan.ts'; // Track SC1
 import { Containers } from '../world/containers.ts';
 import { AfkTask } from './afk.ts';
 import type { RunningTask, TaskContext, TaskDefinition } from './base.ts';
@@ -181,7 +183,7 @@ export const afkTask: TaskDefinition = {
           log: ctx.logger('process'),
           metrics: ctx.metrics,
           stallMs: () => settings.get('stallMinutes') * 60_000, // decision 0152
-          creative: () => isCreativeMode(mob.world.self.gameMode), // Track B33: in creative the automatic processes rest
+          creative: () => isCreativeMode(mob.world.self.gameMode) || isSpectator(mob.world.self.gameMode), // Track B33: in creative the automatic processes rest; Track SC1: in a scan's spectator too
           body: () => ({ pos: mob.loop.state.pos, inv: invChanges }),
           onStall: (p, why) => void ctx.chat.say(`${p.name.split('-')[0]}: stopped, ${why}`, { level: 'quiet', priority: 'alert' }), // an end line (decision 0151), an alert
         })
@@ -446,6 +448,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerFarmNewCommands(d, { clock }), // !farm new, the farm chore (farmFood), bread (after the farm, food, crafting, obtain and bed commands; docs/dev/farming.md "A starter farm", decision 0102)
       (d) => void registerTestCommands(d, { respawn, logger: ctx.logger('test') }), // !test, the op check, the recovery after a death behind testMode (after !fly; docs/runbook.md "The Realm as a test server")
       (d) => void registerOperatorCommands(d, { values: ctx.values }), // !fill, !empty, !clone, !structure, !undo: the game's commands, previewed, with an undo (after !run's runner and op check; decision 0157)
+      (d) => void registerScanCommands(d, { values: ctx.values }), // !scan: an area's chunks seen by teleport, flight or walk (after !run's runner and op check and !fly; Track SC1)
       (d) => void registerTradeCommands(d, { containers, values: ctx.values, logger: ctx.logger('trade') }), // !trades, !trade: villager trading, the book kept in <config dir>/trades (after the supply layer and the waypoints; decision 0162)
       (d) => registerMendingCommands(d), // !mending: Mending books bought and put on gear (after the trade and the anvil of !repair; decision 0162)
       (d) => void registerRecoverCommands(d), // !recover: a dead owner's or member's things fetched and handed back, the marks that keep them theirs (recover, recoverTeleport; decision 0165 addendum, docs/death.md)

@@ -10,6 +10,7 @@ import { InputLoop, flatWorld } from '../skills/input/index.ts';
 import type { SkillResult } from '../skills/types.ts';
 import { World } from '../world/index.ts';
 import { wearsElytra } from '../skills/survival/armour.ts';
+import { isSpectator } from '../skills/scan/plan.ts';
 import type { DeathRecord, RespawnHook } from './respawn.ts';
 
 export interface Mobility {
@@ -35,7 +36,7 @@ export function createMobility(conn: Connection, opts: MobilityOptions = {}): Mo
   const fixed = opts.version;
   const world = new World(conn, { version: fixed ?? (() => conn.sessionVersion), logger: log });
   // flatWorld() until the skills point the loop at the world model (BotSkills does that).
-  const loop = new InputLoop(conn, { world: flatWorld(), logger: log, canSprint: () => world.self.food > 6, canGlide: () => wearsElytra(world.inventory.window(120)?.slots[1]?.name) }); // the glide needs the elytra in the chest slot
+  const loop = new InputLoop(conn, { world: flatWorld(), logger: log, canSprint: () => world.self.food > 6, canGlide: () => wearsElytra(world.inventory.window(120)?.slots[1]?.name), hover: () => isSpectator(world.self.gameMode) }); // Track SC1: a spectator hovers // the glide needs the elytra in the chest slot
   const skills = new BotSkills({ loop, world, logger: log });
   loop.start();
   return {

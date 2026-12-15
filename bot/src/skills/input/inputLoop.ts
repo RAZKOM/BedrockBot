@@ -61,6 +61,11 @@ export interface InputLoopOptions {
   canSprint?: () => boolean;
   /** whether a glide is possible (an elytra in the chest slot). Default never. */
   canGlide?: () => boolean;
+  /**
+   * Track SC1: the body hovers where it is (no gravity, no keys): a spectator flies, and the server held a body that fell
+   * by the walking model back every 6 ticks (bds-explore: 1.1 blocks a time, 32 corrections in 12 s). Default never.
+   */
+  hover?: () => boolean;
 }
 
 export interface CorrectionEvent {
@@ -195,6 +200,7 @@ export class InputLoop {
   private readonly historySize: number;
   private readonly canSprint: () => boolean;
   private readonly canGlide: () => boolean;
+  private readonly hover: () => boolean;
   /**
    * the bot's own status effects by input tick (its `mob_effect` packets; cleared on a spawn or a respawn). The
    * movement model gets the movement effects of each input (MoveCommand.effects); other skills read the rest.
@@ -234,6 +240,7 @@ export class InputLoop {
     this.historySize = opts.historySize ?? 200;
     this.canSprint = opts.canSprint ?? (() => true);
     this.canGlide = opts.canGlide ?? (() => false);
+    this.hover = opts.hover ?? (() => false);
   }
 
   /** Subscribe to the connection. Call before `connect()` so the spawn is seen. */
@@ -472,6 +479,10 @@ export class InputLoop {
       // first input after a teleport: the server takes the teleport state without simulating it
       this.skipNext = false;
       state = cloneBody(prev);
+    } else if (this.hover()) {
+      // Track SC1: a spectator hovers: no fall, no keys
+      state = { ...cloneBody(prev), vel: { x: 0, y: 0, z: 0 }, onGround: false };
+      moving = false;
     } else {
       const r = this.engine.step(prev, simCmd, this.world);
       state = r.state;

@@ -173,6 +173,56 @@ build: resuming design gothic_hill_castle instantly: 18200 blocks left to set, 3
 | `build: cannot run it: its box is 600 x 40 x 300, more than an instant build takes (512 x 384 x 512): !build file art 0 -60 0 places it by hand` | Build it by hand, or in pieces. |
 | `build: design castle: I could not get near part 9 (...): !goto 410 64 -80, then !build resume` | The bot could not walk to beside that part (a fight on the way is no such failure: it walks on after it): bring it there, then resume. |
 
+## Scanning an area
+
+`!scan` takes the bot over an area so the server sends it every chunk there: the map (the panel's map screen, the
+world cache) then holds all of it, and the bot knows the land, ores and chests of it as if it had walked there. Only
+the owner may start it, and only in the overworld.
+
+| Words | Area |
+|---|---|
+| `!scan 512` | the disc of radius 512 round the bot (16 to 2048) |
+| `!scan 512 1000 -200` / `!scan 512 home` | the same round a point or round home |
+| `!scan x1 z1 x2 z2` | a box, at most 4096 blocks a side (the panel's map: drag a box, "Scan this area") |
+| `... tp` / `... fly` / `... walk` | the way, when you want one (else the bot picks) |
+| `!scan status` / `!scan stop` | how far it is, or stop it (`!stop` works too) |
+
+The chunks the bot has seen already are left out: a scan of the same area again only visits the gaps, and one with
+nothing left to see says so (`scan: nothing to do: all 1252 chunks of r=320 round 10 -40 are seen already`).
+
+**The way.** Without a way word the bot teleports when it is op'd with cheats on, else flies when its flight kit
+(elytra wear and rockets) covers every leg, else walks; a way asked for that cannot go is refused with why. The start
+line names the way and the time it expects:
+
+```
+!scan 512
+scanning r=512 round 10 -40 by teleport: 3214 of 3214 chunks not seen, 28 stops, about 1 min
+scan: done: 3214 of 3214 chunks seen (3214 new), no gaps; teleport, 28 stops, 49 s
+```
+
+- **Teleport.** The bot turns into a spectator for the scan (a spectator is never hurt: it cannot fall, drown or be
+  hit), teleports from stop to stop high above each, waits there until the chunks round it have come, and at the end
+  teleports back to where it started and takes its old game mode again. The same happens when the scan is stopped,
+  paused by another job, or the bot dies; when the bot loses its connection or restarts in the middle, it does it as
+  soon as it is back in the game (what it needs is kept next to the config file). It only ever changes its own game
+  mode and position, never anyone else's. The largest teleport scan is 65 536 chunks (a disc of about 2300 blocks).
+- **Flying.** Lanes across the area with the elytra, each leg a `!fly` trip with its usual rules (wear, rockets, the
+  landing), then a flight back to where it started. At most 16 384 chunks.
+- **Walking.** Lanes or a spiral (the shorter), each stop a walk with the usual rules (falls, lava, water). A stop it
+  cannot walk to stays a gap. At most 4096 chunks.
+
+The end line says how many of the area's chunks are seen, how many were new, the gaps left with why (`12 unreachable
+on foot`, `3 over water`, `40 not reached before the stop`) and the time. The details (each stop, each command) are
+in the log and the panel's activity.
+
+| You see | What to do |
+|---|---|
+| `scan: cannot teleport: a teleport needs me op'd and cheats on (...)` | Op the bot, or say `fly` or `walk`. |
+| `scan: cannot fly: the 9 flights need about 20 rockets and I have 4` | Give it rockets or a better elytra, or let it walk. |
+| `scan: no way to scan it (...): scan a smaller area` | The area is over every way's size. |
+| `scan: I could not leave spectator mode (...): op me again, or /gamemode survival <my name> in the console` | The server refused the way back (the bot lost op in the middle): op it again (it tries again at the next join) or set its game mode in the console. |
+
 ## How it works
 
-[dev/operator.md](dev/operator.md) and decision [0157](decisions/0157-operator-mode.md).
+[dev/operator.md](dev/operator.md) and decision [0157](decisions/0157-operator-mode.md); the scan:
+[dev/operator.md](dev/operator.md) "The scan" and decision [0173](decisions/0173-scan-as-a-spectator.md).

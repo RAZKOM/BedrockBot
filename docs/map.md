@@ -132,6 +132,7 @@ or the bot's y when the map does not know the height.
 | `floor` | Floor | `!build floor x1 y1 z1 x2 z2 <block>` | a box and a picked block (at the lower y) |
 | `wall` | Wall | `!build wall x1 y1 z1 x2 z2 <height> <block>` | a box and a picked block; along the drag, first corner to second, from the lower y up |
 | `quarry` | Quarry | `!quarry x1 y1 z1 x2 y2 z2` | a box at most 512 across, within 64 blocks of the bot (a layer wider than 64 is dug in parts) |
+| `scan` | Scan this area | `!scan x1 z1 x2 z2` | a box at most 4096 a side: the bot goes over it so every chunk of it is seen and the map fills in ([operator.md](operator.md) "Scanning an area") |
 
 The box's y range is two numbers. They default to the lowest and highest surface of the box's columns, and you can
 edit them. The sheet shows the size (`5 x 3 x 5 = 75 blocks`) with every box command. The block picker lists the blocks
@@ -139,7 +140,7 @@ the bot carries, most first. A box action that destroys (Clear, Quarry) has a re
 
 **Limits before sending.** A box action over one of the bot's limits is off in the sheet, with the reason and what to
 do: a quarry wider than 512 (`600 across: a quarry is at most 512. Split it in 2.`) or more than 64 blocks from the bot
-(`... Send it near first (Go here), then quarry.`); Clear and Fill over 262 144 blocks, Floor over 262 144 in area, Wall
+(`... Send it near first (Go here), then quarry.`); a scan wider than 4096 (`5 000 across: a scan is at most 4 096 a side. Split it in 2.`); Clear and Fill over 262 144 blocks, Floor over 262 144 in area, Wall
 over 262 144 along the drag times its height (`300 000 blocks: a build is at most 262 144. Split it in 2.`). These are
 the bot's own limits ([commands.md](commands.md) "Limits"). A box is not held to 64 on a side.
 

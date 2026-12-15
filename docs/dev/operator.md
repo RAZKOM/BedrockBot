@@ -431,8 +431,77 @@ Through the job (`build-instant.test.ts` with `BUILD_INSTANT_IN_FLIGHT=16`):
 - **The castle's checks:** the server read back 27 286 of 27 286 cells, the bot 27 288 with none wrong. `!undo` put
   back 114 346 blocks in 30.2 s, the area as before.
 
+## The scan
+
+`!scan` (Track SC1, decision [0173](../decisions/0173-scan-as-a-spectator.md); the user's side in
+[../operator.md](../operator.md) "Scanning an area") takes the bot over an area until the world cache holds every
+chunk of it. Code: `skills/scan/plan.ts` (pure: the words, the area's chunks, the stops, the order, the choice of a
+way, the allowed commands), `skills/scan/scanner.ts` (the run and `ModeKeeper`, the game mode and the way back),
+`skills/scan/state.ts` (the save on disk), `chat/commands-scan.ts` (the command, the job, the join hook).
+
+**Seen.** A chunk is seen when `WorldCache.known(cx, cz)` holds it (live, decoded or in the region map). A disc counts
+the chunks whose centre is within the radius; a box every chunk it touches. Only the unseen chunks are planned, so a
+second scan of the same area visits the gaps only, and a scan with none says `nothing to do` without moving.
+
+**The stops.** One stop sees the chunks within its cover: the server's publisher radius
+(`network_chunk_publisher_update`, `ChunkStore.publisherRadius`) less one, 8 before it is known, at most 12. A
+teleport plan lays a square lattice of side `floor(cover * sqrt 2)` chunks (the square inside the cover's circle, so
+every chunk of a cell is within the cover of its stop); a walk or a flight sees the chunks along the way too, so its
+lanes are `2 * cover - 1` apart. Each stop is moved to the middle of the unseen chunks of its cell (a teleport stop only
+while it still covers the whole cell), stops whose chunks the others cover are dropped (fewest first), and the order is
+the shortest of four boustrophedons (rows or columns, from either end), a spiral and a nearest-first walk with 2-opt,
+from where the bot stands. A run plans again after each round from the chunks still unseen (at most 4 rounds; a round
+that showed nothing new ends it); a stop whose chunks all came on the way is skipped.
+
+**The way.** Asked for (`tp`, `fly`, `walk`), or chosen: a teleport when `OpDetector.ensure()` says op'd, else a flight
+when the kit covers it, else a walk. The kit covers it when it has an elytra and rockets, the elytra's uses left above
+the wear limit pay for every leg (`tripUses` with hold), and the rockets for about one plus one every 200 blocks a leg.
+Caps by chunks to see: 65 536 for a teleport, 16 384 for a flight, 4096 for a walk; over a cap the way is refused with
+why, and with none left the scan is. The estimate: 3 s a teleport stop and 4 s more; a walk at 4.3 blocks a second
+over 1.5 times the straight way, 2 s a stop; a flight 25 s a leg and 23 blocks a second.
+
+**Teleport.** `ModeKeeper.enter` writes the save (`<config dir>/scan/<server>.json`: where the bot stood, its game mode)
+and sends `/gamemode spectator @s`; each stop is `/tp @s x 200 z` and a wait until its chunks are in the cache (10 s
+at most: `the server sent nothing there`). The way back (`restore`, one at a time) waits for the bot to be in the game
+and alive, sends `/tp @s` to the start, waits for the position and the start's chunk, 10 ticks more, then
+`/gamemode <old mode> @s`, and removes the save once the bot is out of spectator. It runs at the end, on a stop, when
+another job pauses the scan (the resume enters spectator again), after a death (the job is removed at the death; the
+way back waits for the respawn), and at every join while a save is on disk and no scan runs (a lost connection or a
+restart). A refused way back keeps the save and alerts the owner. `scanSendable` lets through only `/tp @s x y z`,
+`/gamemode <mode> @s` and `/effect @s slow_falling ...`.
+
+While a spectator the input loop holds the body (`InputLoop` option `hover`: no keys, no gravity) and the automatic
+processes rest as in creative (`ProcessManager` option `creative`).
+
+**Fly and walk.** A flight stop is a `!fly x y z` trip through the chat (its own rules, lines and landing), to the
+cached ground of the stop or, unknown, at the bot's height; the scan waits until the trip's job is gone. At the end
+it flies back to the start. A walk stop is a goto to near the cached ground (an xz goal when unknown); water and lava
+stops are gaps (`over water`), a walk that fails is a gap unless the way showed the chunks (`unreachable on foot`).
+After 5 failed stops in a row the scan ends `failed`.
+
+**Measured** on bds-explore (BDS 1.26.65.1, publisher radius 10, `bot/test/e2e/scan.test.ts` with `SCAN_CASE=probe`):
+`/gamemode spectator @s` answered in 83 ms; a `/tp` 600 blocks out in 153 ms; at 1 s no chunk had come, at 2 s 125
+of the 317 in the radius, at 3 s all of them (381 loaded). Without `hover` the bot's walking model fell 1.15 blocks
+below the server's position and was corrected every 6 ticks (32 corrections in 12 s); held inside the ground at y 20
+no damage; back at the start and survival: health 20, on the ground. `/effect @s slow_falling 0` removes the effect;
+`/effect @s clear slow_falling` is refused.
+
+Through the job (the same file, `SCAN_CASE=tp,gaps,walk`, a fresh area each run): `!scan 256 <x z> tp` 1200 blocks
+from the bot, 812 chunks none seen before, 9 stops, all seen in 13.6 s (the estimate said 22 s), back at the start to
+the block, survival, health 20 all along, the save gone; `!scan 384` round the same point then planned only the ring
+left: 427 of 1806 chunks, 11 stops, all 309 to 374 blocks from the middle, 20.6 s; a walk scan of a 129 x 81 box 176
+blocks off: 1 stop, done in 36 s with the walk ended once the chunks had come, 147 blocks from the start (before that
+rule, the walk went on to the stop at the cell's far edge: 5 min 50 s). A rescan started 0.3 s after a scan's way
+back found the bot not yet on the ground: a teleport scan now waits up to 3 s for it to stand.
+
 ## Tests
 
+- `bot/test/unit/skills/scan.test.ts` (Track SC1): the planner (every chunk within its stop's cover, the order, gaps
+  only, the lanes of a walk), the words, the choice and its refusals, the kit's cover, `scanSendable`, the save on
+  disk; on a fake server a teleport scan back at the start in its mode, a creative bot, a stop, a pause and resume, a
+  death through the process manager, a lost connection and a restart, the way back waiting for the bot and a refused
+  one, a refused spectator; a walk with unreachable stops.
+- `bot/test/e2e/scan.test.ts`: a teleport scan of a fresh area, a gap-only rescan, a walk scan (above).
 - `bot/test/unit/skills/operator.test.ts`: the words, the parts (a partition of the box, each fits a command and a
   structure, air top first), the commands and `sendable`, the server's words, the preview's counts, warnings and
   refusals, a clone's count, the undo lines, the book on disk.

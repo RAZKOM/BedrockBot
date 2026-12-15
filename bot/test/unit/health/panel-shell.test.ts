@@ -187,6 +187,9 @@ describe('the preview rules', () => {
     expect(boxLimit('clear', box(65, 64, 64))).toBe('266 240 blocks: a build is at most 262 144. Split it in 2.');
     expect(boxLimit('floor', box(512, 300, 512))).toBeNull(); // a floor counts its area
     expect(boxLimit('wall', box(600, 500, 3))).toBe('300 000 blocks: a build is at most 262 144. Split it in 2.');
+    // Track SC1: a scan's box is at most 4096 a side, any height
+    expect(boxLimit('scan', box(4096, 300, 4096))).toBeNull();
+    expect(boxLimit('scan', box(5000, 1, 10))).toBe('5 000 across: a scan is at most 4 096 a side. Split it in 2.');
   });
 });
 

@@ -165,12 +165,15 @@ export const MAP_ACTIONS: readonly MapActionDef[] = [
     box: (b, c) => (c.block ? `!build wall ${b.x1} ${b.y1} ${b.z1} ${b.x2} ${b.z2} ${Math.max(1, b.y2 - b.y1 + 1)} ${c.block}` : null),
   },
   { id: 'quarry', label: 'Quarry', kind: 'box', command: 'quarry', doc: 'digs the box out layer by layer with stairs (at most 512 across; a wider layer than 64 in parts; full: a trip home and back)', box: (b) => `!quarry ${corners(b)}` },
+  { id: 'scan', label: 'Scan this area', kind: 'box', command: 'scan', doc: 'takes the bot over the box so every chunk of it is seen and the map fills in (a teleport when op\'d, else a flight, else a walk; at most 4096 a side)', box: (b) => `!scan ${b.x1} ${b.z1} ${b.x2} ${b.z2}` },
 ];
 
 /** docs/commands.md "Limits": a `!build` box holds at most this many blocks; a quarry is at most this many across, and starts within QUARRY_MAX_AWAY blocks of the bot. */
 export const BUILD_MAX_BLOCKS = 262_144;
 export const QUARRY_MAX_ACROSS = 512;
 export const QUARRY_MAX_AWAY = 64;
+/** Track SC1: a scan's box is at most this many blocks a side (skills/scan/plan.ts MAX_SIDE). */
+export const SCAN_MAX_SIDE = 4096;
 
 /** Why a box action is off (over its command's limit, with what to do), or null (an ordered box). */
 export function boxLimit(id: string, o: MapBox, feet?: { x: number; y: number; z: number } | null): string | null {
@@ -183,6 +186,7 @@ export function boxLimit(id: string, o: MapBox, feet?: { x: number; y: number; z
     const away = feet ? Math.round(Math.hypot(Math.max(b.x1 - feet.x, 0, feet.x - b.x2), Math.max(b.y1 - feet.y, 0, feet.y - b.y2), Math.max(b.z1 - feet.z, 0, feet.z - b.z2))) : 0;
     return away > QUARRY_MAX_AWAY ? `${away} blocks from the bot: a quarry starts within ${QUARRY_MAX_AWAY}. Send it near first (Go here), then quarry.` : null;
   }
+  if (id === 'scan') return across > SCAN_MAX_SIDE ? `${n(across)} across: a scan is at most ${n(SCAN_MAX_SIDE)} a side. Split it in ${Math.ceil(across / SCAN_MAX_SIDE)}.` : null;
   const cells = id === 'floor' ? s.w * s.d : id === 'wall' ? across * s.h : s.blocks;
   return ['clear', 'fill', 'floor', 'wall'].includes(id) && cells > BUILD_MAX_BLOCKS ? `${n(cells)} blocks: a build is at most ${n(BUILD_MAX_BLOCKS)}. Split it in ${Math.ceil(cells / BUILD_MAX_BLOCKS)}.` : null;
 }
@@ -218,7 +222,7 @@ export function boxActions(b: MapBox, c: BoxContext): MenuAction[] {
   for (const a of MAP_ACTIONS) {
     if (a.kind !== 'box' || !a.box) continue;
     const cmd = a.box(a.id === 'wall' ? { ...b, y1: o.y1, y2: o.y2 } : o, c);
-    if (cmd) out.push({ id: a.id, label: a.label, cmd, ...(a.id === 'clear' || a.id === 'quarry' ? { confirm: true } : {}) });
+    if (cmd) out.push({ id: a.id, label: a.label, cmd, ...(a.id === 'clear' || a.id === 'quarry' || a.id === 'scan' ? { confirm: true } : {}) });
   }
   return out;
 }
