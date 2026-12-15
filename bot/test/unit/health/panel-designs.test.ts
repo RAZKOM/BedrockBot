@@ -659,9 +659,9 @@ describe('Track DG7: the change box, the call\'s card, Turn (fake DOM)', () => {
     const { h, live, hub } = await opened();
     const words = h.els.get('dg-words')!;
     const msg = h.els.get('dg-chmsg')!;
-    // the box takes what fits: 256 less `!design change big `
-    expect(words.maxLength).toBe(256 - '!design change big '.length);
-    const long = `Can we change the orientation of the castle so its facing the opposite way? ${'And please keep the towers as they are. '.repeat(5)}`.trim();
+    // the box takes what fits (Track BD2: a `!design` line's words, 1000; it took 256 less `!design change big `)
+    expect(words.maxLength).toBe(1000);
+    const long = `Can we change the orientation of the castle so its facing the opposite way? ${'And please keep the towers as they are. '.repeat(30)}`.trim();
     words.value = long;
     const posts = h.posted.length;
     h.els.get('dg-change')!.fire('submit');
@@ -669,7 +669,7 @@ describe('Track DG7: the change box, the call\'s card, Turn (fake DOM)', () => {
     expect(h.posted.length).toBe(posts);
     expect(words.value).toBe(long);
     expect(msg.hidden).toBe(false);
-    expect(msg.textContent).toBe(`Too long by ${`!design change big ${long}`.length - 256} characters: say it in fewer words.`);
+    expect(msg.textContent).toBe(`Too long by ${`!design change big ${long}`.length - 1160} characters: say it in fewer words.`);
     // the server refuses (here: its 400): said on the screen, the words kept
     words.value = 'add a chimney';
     h.fetchQueue.push(refused(400, { ok: false, error: 'command longer than 256 characters' }));

@@ -498,6 +498,11 @@ export interface DesignFile {
   need?: Record<string, number>;
   /** decision 0170 addendum 2: a bridge between two points (`!design bridge`): its ends, its segment and its supports. */
   bridge?: BridgeMeta;
+  /**
+   * Track BD2 (decision 0170 addendum 7): a copy made by `!build design <name> at <place>`: the design and version it
+   * was moved from, the place asked (x y z) and the turn added; the same ask again builds this copy.
+   */
+  movedFrom?: { name: string; rev: number; at: [number, number, number]; turn: number };
 }
 
 /** What a bridge design keeps of how it was asked (a change keeps it walkable between the same ends). */

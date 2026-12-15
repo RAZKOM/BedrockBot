@@ -431,6 +431,10 @@ export function placementOf(b: Pick<BuildBlock, 'name' | 'states'>): PlacementRe
   if (Object.keys(st).length === 0) {
     if (/_door$|^wooden_door$|^bed$/.test(name) || TALL_PLANT.test(name)) return { refuse: 'two-cell blocks need a structure file (their states)' };
     if (PLANT.test(name)) return mk('plant', name, { faces: ['up'], soil: true }, st, []);
+    // (Track BD2: petals and flowers lie on the block under them by name too: typed bare in a design's legend they
+    // were plain blocks, set by an instant build before the dirt under them, and 16 of a castle's were air after it)
+    if (/^(pink_petals|wildflowers)$/.test(name)) return mk('plant', name, { faces: ['up'], soil: true }, st, []);
+    if (name === 'leaf_litter') return mk('floor', name, { faces: ['up'] }, st, []);
     if (FLOOR.test(name) || /^(unpowered|powered)_(repeater|comparator)$/.test(name)) return mk('floor', name, { faces: ['up'] }, st, []);
     return mk('plain', name, { faces: ALL_FACES }, st, []);
   }

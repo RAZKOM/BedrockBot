@@ -1277,7 +1277,7 @@ export function commandWords(p: OpPlan): string {
 }
 
 /** The preview: what changes (one line), the warnings (one line or none), and what runs it. */
-export function previewLines(p: OpPlan, c: Checked, ago?: string): { summary: string; careful: string | undefined; hint: string } {
+export function previewLines(p: OpPlan, c: Checked, ago?: string): { summary: string; careful: string | undefined; hint: string; note?: string } {
   const cmd = p.command;
   const t = c.tally;
   let summary: string;
@@ -1288,12 +1288,14 @@ export function previewLines(p: OpPlan, c: Checked, ago?: string): { summary: st
   else summary = `undo: puts back what ${p.undo?.label ?? 'the last command'} changed${ago ? ` ${ago}` : ''}: ${p.changes.map((b) => `${at(b.min)} to ${at(b.max)}`).slice(0, 2).join(', ')}${p.changes.length > 2 ? ` and ${p.changes.length - 2} more parts` : ''} (${p.blocks} blocks${t ? `, now ${kindsWords(t.into.get('?') ?? new Map(), 3)}` : ''})`;
   const careful = c.warnings.length ? `${cmd}: careful: ${c.warnings.join('; ')}` : undefined;
   const hint = `${cmd}: !${cmd} yes runs it (${commandWords(p)}); !${cmd} no drops it`;
+  // (Track BD2: what the build chose for the place, a line of its own: a map art's square and level)
+  const note = p.build?.note ? { note: `${cmd}: ${p.build.note}` } : {};
   if (p.build?.refused.length) {
     const why = [...new Set(p.build.refused.map((r) => r.reason))].slice(0, 2).join('; ');
     const extra = `${plural(p.build.refused.length, 'block')} of it no command sets (${why})`;
-    return { summary, careful: careful ? `${careful}; ${extra}` : `${cmd}: careful: ${extra}`, hint };
+    return { summary, careful: careful ? `${careful}; ${extra}` : `${cmd}: careful: ${extra}`, hint, ...note };
   }
-  return { summary, careful, hint };
+  return { summary, careful, hint, ...note };
 }
 
 // ---- the server's answer --------------------------------------------------------------------------------------------

@@ -85,6 +85,11 @@ export function isInstantBuild(args: readonly string[]): boolean {
   return (w.length === 1 && (w[0] === 'yes' || w[0] === 'no')) || (w.length >= 2 && w.at(-1) === 'instant') || (w.length >= 3 && w.at(-1) === 'yes' && w.at(-2) === 'instant');
 }
 
+/** Track BD2: `!build design <name> at <place> ...` (a copy of the design saved there first: the owner's, as `!design` is). */
+export function isDesignAt(args: readonly string[]): boolean {
+  return (args[0] ?? '').toLowerCase() === 'design' && (args[2] ?? '').toLowerCase() === 'at';
+}
+
 /** Operator mode's world commands (decision 0157): the owner's alone. */
 export const WORLD_COMMANDS: readonly string[] = ['fill', 'empty', 'clone', 'structure', 'undo'];
 
@@ -130,7 +135,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   mending: (a) => (first(a) === 'slot' ? 'owner' : 'member'), // the bot's gear by name a member's; any slot the owner's
   recover: 'member', // decision 0165 addendum: a member's own things only (checked by the command), an owner's anyone's
   // the rest: a member's
-  build: (a) => (isInstantBuild(a) ? 'owner' : 'member'), // Track B33: an instant build changes the world with the game's commands
+  build: (a) => (isInstantBuild(a) || isDesignAt(a) ? 'owner' : 'member'), // Track B33: an instant build changes the world with the game's commands; Track BD2: a design built elsewhere saves a copy (as `!design turn` saves a version)
   answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', chests: 'member', colors: 'member',
   come: 'member', compact: 'member', cook: 'member', craft: 'member', do: 'member', drop: 'member', eat: 'member',
   elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fly: 'member', follow: 'member',

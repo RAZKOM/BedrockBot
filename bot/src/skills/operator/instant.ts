@@ -1111,8 +1111,13 @@ export function setAsHead(check: Readonly<Record<string, unknown>>): boolean {
   return check.head_piece_bit === true || check.head_piece_bit === 1;
 }
 
-/** Blocks that hang on another (set after the rest: a torch set before its wall drops at once). */
-const HANGS_RE = /(door|button|lever|_sign$|banner|torch|lantern|carpet|rail$|pressure_plate|sapling|bed$|cactus|sugar_cane|bamboo|vine|kelp|seagrass|coral_fan|candle|redstone_wire|repeater|comparator|tripwire|_head$|_skull$|^bell$|^chain$|flower_pot|ladder|_flower$|^poppy$|^dandelion$|tulip|orchid|allium|bluet|daisy|cornflower|lily|^short_grass$|^fern$|tall_grass|large_fern|sunflower|lilac|rose_bush|peony|mushroom$|frame|painting|snow_layer|scaffolding|dripstone)/;
+/**
+ * Blocks that hang on another (set after the rest: a torch set before its wall drops at once). Track BD2: every plant
+ * and what lies on the ground by name too (petals, wildflowers, litter, bushes, dry grass, roots, crops): a castle's 16
+ * bare `wildflowers` went in with the plain blocks before the dirt under them and were air after it.
+ */
+const HANGS_RE =
+  /(door|button|lever|_sign$|banner|torch|lantern|carpet|rail$|pressure_plate|sapling|bed$|cactus|sugar_cane|^reeds$|bamboo|vine|kelp|seagrass|coral_fan|candle|redstone_wire|repeater|comparator|tripwire|_head$|_skull$|^bell$|^chain$|flower_pot|ladder|_flower$|^poppy$|^dandelion$|tulip|orchid|allium|bluet|daisy|cornflower|lily|^short_grass$|^fern$|tall_grass|large_fern|sunflower|lilac|rose_bush|peony|mushroom$|frame|painting|snow_layer|scaffolding|dripstone|petals$|^wildflowers$|^leaf_litter$|eyeblossom|torchflower|pitcher_plant|wither_rose|bush$|dry_grass$|sprouts?$|^(crimson|warped)_(roots|fungus)$|^hanging_roots$|propagule|dripleaf|azalea$|sea_pickle|nether_wart|_crop$|^(melon|pumpkin)_stem$|^(wheat|carrots|potatoes|beetroot|cocoa)$|hanging_moss|spore_blossom|glow_lichen|sculk_vein|resin_clump|frog_?spawn)/;
 /** Blocks that fall where nothing holds them. */
 const FALLS_RE = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|anvil|chipped_anvil|damaged_anvil|dragon_egg|.*concrete_powder)$/;
 /** Blocks whose contents a command over them would lose (items, a sign's words, a banner's pattern, a bed's colour). */
@@ -1598,6 +1603,8 @@ export interface InstantInfo {
   touched?: Touched;
   /** Track RF14 (W2): about how long the walks to its parts take from where the bot stood when it was planned, s. */
   walkS?: number;
+  /** Track BD2: what the build chose for the place (a map art's square and level), a line of the preview. */
+  note?: string;
 }
 
 export interface InstantMeta {
@@ -1609,6 +1616,8 @@ export interface InstantMeta {
   inFlight?: number;
   /** Track B36: the build's own words (`design cabin`). */
   args?: readonly string[];
+  /** Track BD2: what the build chose for the place, said under the preview (a map art's square and level). */
+  note?: string;
 }
 
 /** The world box of a grid. */
@@ -1739,6 +1748,25 @@ export function partsInfo(parts: readonly InstantPart[], m: InstantMeta, box: Bo
   const estimate = unplannedSteps ? Math.ceil((unplannedSteps * Math.max(1, commands)) / Math.max(1, plannedSteps)) : 0;
   const strategy = [...strategies].sort((a, b) => b[1] - a[1]).map(([k, v]) => (parts.length > 1 ? `${k} ${v}` : k)).join(', ') || 'none';
   return { ...m, cells, same, replaced, copies, commands, naive: cells, strategy, planMs, left, refused, kept, check, box, parts: [...parts], unplanned, estimate, args: m.args ?? [] };
+}
+
+/**
+ * Track BD2: the most cells read back wrong that an instant build sets again by itself, one `/setblock` each (more is a
+ * build gone wrong in a way a second command does not fix: its end line names the commands that do).
+ */
+export const SET_AGAIN_MAX = 512;
+
+/** Track BD2: the `/setblock` that sets a cell read back wrong again (as commandOf writes one cell). */
+export function setblockCommand(c: CheckCell): string {
+  return `/setblock ${c.pos.x} ${c.pos.y} ${c.pos.z} ${c.name}${Object.keys(c.states).length ? ` ${statesText(c.states)}` : ''}`;
+}
+
+/**
+ * Track BD2: a cell of a block of two cells (a door, a bed, a tall plant): its holder's command sets both, so neither is
+ * set again by itself (the end line names the commands that set them).
+ */
+export function twoCell(c: CheckCell): boolean {
+  return /(_door|^wooden_door|^iron_door|bed)$/.test(c.name) || 'upper_block_bit' in c.states || 'head_piece_bit' in c.states;
 }
 
 /** The cells read back that are not as planned (`blockAt`: the world model; a cell not loaded is not counted). */

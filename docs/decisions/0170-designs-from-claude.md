@@ -346,3 +346,36 @@ bot; the second did. Then a change that only turned the castle 180 degrees cost 
    the recorded hills turns 180 with no call, its one level and its footings made again (unit test). Rejected: asking
    the model for the site work alone after a turn (a call for what is often plain), and turning a bridge (its ends are
    fixed).
+
+## Addendum 7 (2026-12-15): a design built somewhere else, and longer words from the panel (Track BD2)
+
+Context: building a demo world showed two gaps. A saved design could only be built where it was made. Moving it meant a
+new call or a hand-made file. And the words of a large design did not fit the panel's command: the panel refused a
+`!design` line longer than 256 characters with "command longer than 256 characters".
+
+1. **A design is moved with no call.** `!build design <name> at <x y z | waypoint | here> [0|90|180|270]` saves a copy
+   for the new place (`<name>_at_<waypoint>` or `<name>_at_<x>_<z>`, with `movedFrom`: the design, its version, the
+   place and the turn). It then builds the copy as any design, instantly too (`instant`) (skills/build/design/move.ts).
+   - **Kept:** the structure, its turn plus the angle given about its middle, with the middle of the footprint over
+     the x z given. Its lowest layer stands as high above the y given as it stood above the feet it was asked at.
+   - **Kept:** the surface under each column of the old structure and its old site work (the highest solid cell under
+     the structure's lowest block once the old site work was done), moved with it.
+   - **Kept:** the blocks the old site work laid on that surface or set above it (paths, steps, walls), turned with it.
+   - **Fitted to the new ground:** what stands above the kept surface is dug (never the structure's cells, water,
+     lava or a block a player built). The free cells under the surface are filled with dirt, at most `FOOTING_DEPTH`
+     (48) deep.
+   - **Dropped:** the old site work's other digs and fills.
+   - The copy is checked like any version. The same ask again builds the copy already made. Making the copy is the
+     owner's, as `!design` is.
+   - Rejected: a call to fit the site again. It costs money and minutes for what the old site's shape already says.
+   - Rejected: carrying the old digs and fills over as boxes. They are the old ground's, and they leave the new ground
+     cut or floating.
+   - Rejected: levelling the whole footprint at the base. That digs under a terraced castle's upper walls and leaves
+     them floating.
+2. **The panel takes longer words.** A `!design` line from the panel or `POST /api/cmd` may be up to 1 160 characters
+   (`DESIGN_WORDS_MAX` 1 000 characters of words and room for the head). Every other command keeps 256.
+   - A line from the game's chat is refused when it reaches 256 characters, because the game cuts a longer line and
+     its words would not all be there. The refusal says how many characters of words fit after the head, and that the
+     panel takes 1 000.
+   - Rejected: raising the limit for every command. Nothing else needs it, and a long line is mostly a paste by
+     mistake.

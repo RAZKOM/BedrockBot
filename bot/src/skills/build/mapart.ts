@@ -3,6 +3,7 @@
 // more row on its north side (the "noob line": the blocks the first row's shading is measured against). `!build file
 // <name> map [x z | x y z]` puts the art's first map square on the grid square holding x z (or the bot's feet), the
 // noob line just north of it, and, without a y, the art's lowest block of each column above the ground of that column.
+import { plural } from '../../chat/style.ts';
 import { REPLACEABLE } from '../place/place.ts';
 import type { TerrainSource } from '../terrain/query.ts';
 import { sameKind } from './states.ts';
@@ -690,4 +691,127 @@ export function resumeSupports(art: readonly { pos: Cell }[], kept: readonly Cel
     out.push({ ...c });
   }
   return out;
+}
+
+// ---- Track BD2: a map art set instantly on its map square -------------------------------------------------------------
+
+/** Track BD2: what an instant map art sets: its cells (a noob line added when the file has none) and what it clears. */
+export interface InstantMapArt {
+  /** The art's cells in the world (the file's blocks at `y`, the noob line's), each column's top a stable pixel. */
+  places: BuildBlock[];
+  /** Cells emptied: what stands over the art in its columns (and over the noob line), from the world as it is. */
+  digs: Cell[];
+  /** The y of the file's lowest layer. */
+  y: number;
+  /** How the level was chosen and what it clears, said in the preview. */
+  note: string;
+  /** The noob line set north of the first map row (the file had none). */
+  noob: boolean;
+  /** The ground under the art not loaded (the plan is refused: its columns). */
+  unloaded?: number;
+}
+
+/**
+ * Track BD2: a map art set instantly (`!build file <name> map [x z | x y z] instant`): the file's first map square on the
+ * grid square holding x z, flat at one level, the art's lowest layer one over the ground's most common height under it
+ * (or at the y given); a noob line north of its first row when the file has none (each column's top block of that row
+ * again, at its height: the first row shades flat, as the rest); everything over the art in its columns and over the
+ * noob line cleared in the same build (so its one `!undo` puts the ground back), and nothing filled under it: where the
+ * ground is lower the art floats, which the map never shows. `blocks`: the file's cells from its min corner (x z the
+ * layout's, y 0 the lowest); `ground` a column's ground (groundTop); `above` the highest block at or over a y that is no
+ * plant (standsAbove); `blockAt` a cell's block name (undefined: not loaded).
+ */
+export function instantMapArt(
+  blocks: readonly BuildBlock[],
+  layout: MapLayout,
+  o: { y?: number | undefined; ground: GroundTop; above: (x: number, z: number, y: number) => { y: number; name: string } | undefined; blockAt: (p: Cell) => string | undefined },
+): InstantMapArt {
+  // each column's lowest and top cell (from the min corner)
+  const cols = new Map<number, { x: number; z: number; low: number; top: BuildBlock }>();
+  for (const b of blocks) {
+    const k = colKey(b.pos.x, b.pos.z);
+    const c = cols.get(k);
+    if (!c) cols.set(k, { x: b.pos.x, z: b.pos.z, low: b.pos.y, top: b });
+    else {
+      c.low = Math.min(c.low, b.pos.y);
+      if (b.pos.y > c.top.pos.y) c.top = b;
+    }
+  }
+  const low = Math.min(...[...cols.values()].map((c) => c.low));
+  // the ground under every column of the art (its level, and what it floats over or clears)
+  const heights = new Map<number, number>();
+  const groundOf = new Map<number, number>();
+  let unloaded = 0;
+  for (const [k, c] of cols) {
+    const g = o.ground(layout.x + c.x, layout.z + c.z);
+    if (g === undefined) {
+      unloaded++;
+      continue;
+    }
+    groundOf.set(k, g);
+    heights.set(g, (heights.get(g) ?? 0) + 1);
+  }
+  let y: number;
+  let how: string;
+  if (o.y !== undefined) {
+    y = o.y;
+    how = `level ${y + low} (given)`;
+  } else {
+    // the most common height (of two as common, the higher: less to clear)
+    const [g, n] = [...heights].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0] ?? [0, 0];
+    y = g + 1 - low;
+    how = `level ${g + 1}, one over the most common ground (${g}: ${n} of ${cols.size} columns)`;
+  }
+  // the noob line: each column's top block of the first row again, one row north, at its height
+  const places = blocks.map((b) => ({ ...b, pos: { x: layout.x + b.pos.x, y: y + b.pos.y, z: layout.z + b.pos.z } }));
+  const noob = !layout.noob;
+  if (noob) {
+    for (const c of cols.values()) {
+      if (c.z !== 0) continue;
+      const t = c.top;
+      places.push({ pos: { x: layout.x + c.x, y: y + t.pos.y, z: layout.z - 1 }, name: t.name, ...(t.states ? { states: t.states } : {}) });
+    }
+  }
+  const st = stablePixels(places);
+  // what stands over the art's columns (its tops, the noob line's) is cleared: every block up to the highest that is no
+  // plant, and the plant on it
+  const tops = new Map<number, Cell>();
+  for (const b of st.places) {
+    const k = colKey(b.pos.x, b.pos.z);
+    const t = tops.get(k);
+    if (!t || b.pos.y > t.y) tops.set(k, b.pos);
+  }
+  const digs: Cell[] = [];
+  let higher = 0;
+  let water = 0;
+  for (const t of tops.values()) {
+    const a = o.above(t.x, t.z, t.y + 1);
+    if (!a) continue;
+    let any = false;
+    for (let yy = t.y + 1; yy <= a.y + 1; yy++) {
+      const n = o.blockAt({ x: t.x, y: yy, z: t.z });
+      if (n === undefined || n === 'air' || n === 'cave_air') continue;
+      if (/^(flowing_)?(water|lava)$/.test(blockId(n))) {
+        water++;
+        continue;
+      }
+      digs.push({ x: t.x, y: yy, z: t.z });
+      any = true;
+    }
+    if (any) higher++;
+  }
+  let lower = 0;
+  for (const [k, c] of cols) {
+    const g = groundOf.get(k);
+    if (g !== undefined && g < y + c.low - 1) lower++;
+  }
+  // (the most telling first: a chat line is cut at its end)
+  const parts = [how];
+  if (noob) parts.push(`noob line added at z ${layout.z - 1}`);
+  parts.push(digs.length ? `${plural(digs.length, 'block')} over it cleared (${plural(higher, 'column')})` : 'nothing over it to clear');
+  if (lower) parts.push(`${plural(lower, 'column')} float over lower ground`);
+  if (water) parts.push(`${plural(water, 'cell')} of water or lava over it stay`);
+  const sn = stableNote(st.stable);
+  if (sn) parts.push(sn);
+  return { places: st.places, digs, y, note: parts.join('; '), noob, ...(unloaded ? { unloaded } : {}) };
 }

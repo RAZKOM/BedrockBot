@@ -31,13 +31,18 @@ import {
   partNeighbours,
   partSaves,
   partsInfo,
+  phaseOf,
   planPart,
+  SET_AGAIN_MAX,
+  setblockCommand,
   splitActions,
   stageOrder,
   targetsOf,
   Touched,
+  twoCell,
   wrongAfter,
   type BuildCells,
+  type CheckCell,
   type InstantPart,
   type NowCell,
   type PartPlan,
@@ -391,6 +396,10 @@ export interface InstantCells {
   again: string;
   instant: string;
   cells: BuildCells;
+  /** Track BD2: what it chose for the place (a map art's square and level), said under the preview. */
+  note?: string;
+  /** Track BD2: its words with what was chosen (a map art's level): a resume plans it again from them. */
+  args?: readonly string[];
 }
 
 /** Track B38: a running instant build's changed cells are written to the book every this many commands (and at a stop). */
@@ -895,6 +904,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const l = previewLines(plan, c, plan.undo ? agoWords(now() - plan.undo.at) : undefined);
     if (yes) {
       reply(l.summary);
+      if (l.note) reply(l.note);
       if (l.careful) reply(l.careful);
       return runJob(plan, reply, askerOf(sender)); // the run asks the reach itself
     }
@@ -902,6 +912,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     // for a box near the bot): the Realm 2026-12-01 offered `!fill yes` for a box the server then refused
     const show = (): void => {
       reply(l.summary);
+      if (l.note) reply(l.note);
       if (l.careful) reply(l.careful);
       pending.set(key, { plan, at: now() });
       reply(l.hint);
@@ -1115,7 +1126,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     if (empty && !unloaded) return no(`${c.what} sets no block`);
     const perMinute = d.settings.get('buildInstantRate');
     const inFlight = d.settings.get('buildInstantInFlight');
-    const info = partsInfo(parts, { what: c.what, again: c.again, instant: c.instant, perMinute, ...(inFlight > 1 ? { inFlight } : {}), args }, box, r.refused);
+    const info = partsInfo(parts, { what: c.what, again: c.again, instant: c.instant, perMinute, ...(inFlight > 1 ? { inFlight } : {}), args, ...(c.note ? { note: c.note } : {}) }, box, r.refused);
     if (touched?.size) info.touched = touched;
     // (Track RF14, W2: the walks to the parts in the preview's time: on the Realm the walk to the first part was 13.3 s
     // of a build of 4 390 commands previewed at 28 s)
@@ -1171,7 +1182,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     planning = c.what;
     // (Track B37: a line said after the planning is no longer the handler's: untagged it would be `verbose`)
     const later: Reply = (m, t) => reply(m, t ?? 'normal');
-    void planBuild(c, ask.args, reply, touched).then(
+    void planBuild(c, c.args ?? ask.args, reply, touched).then(
       (p) => {
         planning = undefined;
         if (typeof p === 'string') return reply(p, OPERATOR_REFUSED);
@@ -1241,7 +1252,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const r = resolvedOf.get(plan);
     const nb = partNeighbours(parts.map((p) => p.cut));
     const finished = new Set<number>();
-    const st = { cmds: 0, saves: 0, saveMs: 0, part: 0, walking: false };
+    const st = { cmds: 0, saves: 0, saveMs: 0, part: 0, walking: false, again: 0 };
     const total = (): number => parts.reduce((n, p) => n + (p.plan ? p.plan.commands : 0), 0) + b.estimate;
     // (Track B37: counted in commands: `0 of 20 parts done` after 968 commands, every part's plain blocks still going
     // in, read as nothing done)
@@ -1402,6 +1413,57 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           inFlight,
         );
       };
+      /**
+       * Track BD2: the cells read back wrong set once more, each with its own `/setblock` (a door's or a bed's second
+       * cell and more than SET_AGAIN_MAX cells are left to `!build ... [instant]`), part by part with the bot in reach,
+       * the plain blocks first and from the bottom up; then read back again. The cells still wrong, and the commands sent.
+       */
+      const setAgain = async (bad: readonly { pos: Vec3; want: string; have: string }[]): Promise<{ wrong: { pos: Vec3; want: string; have: string }[]; sent: number } | 'stopped' | undefined> => {
+        const key = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
+        const want = new Map<string, { cell: CheckCell; part: number }>();
+        parts.forEach((p, i) => {
+          for (const c of p.plan?.check ?? []) want.set(key(c.pos), { cell: c, part: i });
+        });
+        const todo = bad.flatMap((w) => {
+          const t = want.get(key(w.pos));
+          return t && !twoCell(t.cell) ? [t] : [];
+        });
+        if (!todo.length || todo.length > SET_AGAIN_MAX) {
+          if (todo.length) log.info(`operator: ${plan.label}: ${plural(todo.length, 'cell')} read back wrong: more than ${SET_AGAIN_MAX}, not set again`);
+          return undefined;
+        }
+        todo.sort((a, b) => a.part - b.part || phaseOf(a.cell.name) - phaseOf(b.cell.name) || a.cell.pos.y - b.cell.pos.y);
+        let sent = 0;
+        let cut: string | undefined;
+        const tried: CheckCell[] = [];
+        for (let j = 0; j < todo.length && !cut; ) {
+          const i = todo[j]!.part;
+          const box = parts[i]!.plan!.box;
+          if (many) {
+            const far = await near(i, box, `part ${i + 1}`);
+            if (far === 'stopped') return 'stopped';
+            if (far) {
+              cut = far;
+              break;
+            }
+          }
+          for (; j < todo.length && todo[j]!.part === i; j++) {
+            if (!(await gate.go())) return 'stopped';
+            const c = todo[j]!.cell;
+            const res = await send(setblockCommand(c), perMinute);
+            sent++;
+            tried.push(c);
+            touched.add({ min: c.pos, max: c.pos });
+            if (!res.ok && !unchanged(res)) log.info(`operator: ${plan.label}: ${c.pos.x} ${c.pos.y} ${c.pos.z} ${c.name} set again: ${serverWords(res)}`);
+          }
+        }
+        if (tried.length) await new Promise((res) => setTimeout(res, o.readBackMs ?? READ_BACK_MS));
+        const still = wrongAfter(tried, (p) => world.blockAt(p));
+        const triedAt = new Set(tried.map((c) => key(c.pos)));
+        const left = [...bad.filter((w) => !triedAt.has(key(w.pos))), ...still];
+        log.info(`operator: ${plan.label}: ${plural(bad.length, 'cell')} read back wrong; ${plural(tried.length, 'cell')} set again, ${still.length} still wrong${cut ? ` (${cut})` : ''}`);
+        return { wrong: left, sent };
+      };
       const stages = stageOrder(parts.map((p) => p.cut));
       // (Track RF18, F2: the boxes sent after stage `j`, as the preview's walks count them: a walk goes where the most
       // of them are in reach)
@@ -1438,8 +1500,19 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       }
       // (Track RF13: an owner's stop is said as soon as the commands sent are answered: the resume reads the parts again)
       if (why !== 'stopped') await readBack();
+      // (Track BD2: the cells read back wrong set again once, each by itself, the blocks first and what hangs on them
+      // after, from the bottom up: on the Realm 16 wildflowers of a castle's 32 273 cells were air after its commands,
+      // their dirt set after them, and a second instant pass set them)
+      if (!why && wrong.length) {
+        const again = await setAgain(wrong);
+        if (again === 'stopped') why = 'stopped';
+        else if (again) {
+          wrong.splice(0, wrong.length, ...again.wrong);
+          st.again = again.sent;
+        }
+      }
       const secs = ((now() - t0) / 1000).toFixed(1);
-      log.info(`operator: ${plan.label}: ${progress()}, ${plural(st.saves, 'save')} in ${Math.round(st.saveMs)} ms, ${secs} s in all; read back ${plural(checked, 'cell')}, ${wrong.length} not as planned${unseen ? `, ${unseen} not seen` : ''}${wrong.length ? `: ${wrong.slice(0, 12).map((w) => `${w.pos.x} ${w.pos.y} ${w.pos.z} ${w.want} holds ${w.have}`).join(', ')}` : ''}${why ? `; ${why}` : ''}`);
+      log.info(`operator: ${plan.label}: ${progress()}, ${plural(st.saves, 'save')} in ${Math.round(st.saveMs)} ms, ${secs} s in all; read back ${plural(checked, 'cell')}${st.again ? ` (${st.again} set again)` : ''}, ${wrong.length} not as planned${unseen ? `, ${unseen} not seen` : ''}${wrong.length ? `: ${wrong.slice(0, 12).map((w) => `${w.pos.x} ${w.pos.y} ${w.pos.z} ${w.want} holds ${w.have}`).join(', ')}` : ''}${why ? `; ${why}` : ''}`);
       if (why && st.cmds === 0) {
         // nothing changed: this run's saves are no undo
         if (undoN !== undefined && madeHere.length) {
@@ -1466,7 +1539,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       const savedWords = st.saves ? `; saving for !undo took ${(st.saveMs / 1000).toFixed(1)} s` : '';
       const sentWords = `${plural(b.cells, 'block')} in ${plural(st.cmds, 'command')}${many ? ` over ${plural(parts.length, 'part')}` : ''}, ${secs} s${savedWords}`;
       const notSeen = unseen ? ` (${plural(unseen, 'cell')} out of my sight not read)` : '';
-      if (!wrong.length) return done(`${head}: done: ${sentWords}; read back: every cell as planned${notSeen}; !undo puts it back`, counts());
+      if (!wrong.length) return done(`${head}: done: ${sentWords}; read back: every cell as planned${st.again ? ` (${plural(st.again, 'cell')} set a second time)` : ''}${notSeen}; !undo puts it back`, counts());
       // (a job's why is cut at 200 characters: what fixes it first, the cells last)
       return partial(`${head}: built, but ${wrong.length} of ${plural(checked, 'cell')} ${checked === 1 ? 'is' : 'are'} not as planned: ${b.again} [instant] sets them again, !undo puts it all back (${wrongWords})`, counts());
     };

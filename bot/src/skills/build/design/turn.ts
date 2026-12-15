@@ -125,7 +125,7 @@ type Box6 = [number, number, number, number, number, number];
 type Area4 = [number, number, number, number];
 
 /** A cell of a frame `sx` by `sz` turned `deg` (formats/index.ts placeStructure's turn: any integer cell, in or out of it). */
-function turnXZ(x: number, z: number, sx: number, sz: number, deg: TurnDeg): [number, number] {
+export function turnXZ(x: number, z: number, sx: number, sz: number, deg: TurnDeg): [number, number] {
   switch (deg) {
     case 90:
       return [sz - 1 - z, x];

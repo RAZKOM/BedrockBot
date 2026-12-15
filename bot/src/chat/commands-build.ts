@@ -109,6 +109,7 @@ import { upkeepFor } from './commands-repair.ts'; // Track K9: the upkeep decisi
 import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
 import { moreList, plural } from './style.ts';
 import { BuildUpkeep } from './build-upkeep.ts'; // Track K9
+import { designCommandOf } from './commands-design.ts'; // Track BD2: `!build design <name> at <place>` (the copy made there)
 
 /** A build's line that needs the owner (out of blocks, cut off, nothing fetched, a fetch stopped): before any reply (decision 0164). */
 export const BUILD_ALERT: LineTag = { level: 'quiet', priority: 'alert' };
@@ -1725,7 +1726,7 @@ export class BuildController {
    * not a player's), a buried preset needs a design. Track B38: `touched`, the cells a stopped run of the same build
    * changed: a site block there is still the build's (a box of the run over it is no ground).
    */
-  instantCells(args: readonly string[], touched?: (p: Cell) => boolean): { what: string; again: string; instant: string; cells: BuildCells } | string {
+  instantCells(args: readonly string[], touched?: (p: Cell) => boolean): { what: string; again: string; instant: string; cells: BuildCells; args?: readonly string[]; note?: string } | string {
     const head = (args[0] ?? '').toLowerCase();
     const k3 = (c: Cell): string => `${c.x},${c.y},${c.z}`;
     if (head === 'design') {
@@ -1757,10 +1758,17 @@ export class BuildController {
       return { what: `preset ${pr.name} at ${pl.at.x} ${pl.at.y} ${pl.at.z}${pl.rot ? ` (${pl.rot})` : ''}`, again: `!build ${words}`, instant: `!build ${words} instant`, cells: { blocks: p.places, digs: p.digs } };
     }
     if (head === 'file') {
-      const parsed = parseSpec(args, { feet: this.h.position(), load: (n) => this.h.load(n), ...(this.h.groundTop ? { ground: (x: number, z: number) => this.h.groundTop!(x, z) } : {}), ...this.mapContext() });
+      // (Track BD2: a map art instantly: flat at one level chosen from the ground, a noob line, what stands over it
+      // cleared, its square and level said; its words with the level chosen, so a resume puts it at the same height)
+      const map = (args[2] ?? '').toLowerCase() === 'map';
+      const blockAt = (p: Cell): string | undefined => {
+        const b = this.h.world.blockAt(p);
+        return !b || b.name === 'unknown' ? undefined : b.name;
+      };
+      const parsed = parseSpec(args, { feet: this.h.position(), load: (n) => this.h.load(n), ...(this.h.groundTop ? { ground: (x: number, z: number) => this.h.groundTop!(x, z) } : {}), ...this.mapContext(), ...(map ? { instantMap: { blockAt } } : {}) });
       if (!parsed.ok) return parsed.error;
-      const words = args.join(' ');
-      return { what: parsed.spec.label, again: `!build ${words}`, instant: `!build ${words} instant`, cells: { blocks: parsed.spec.places, digs: [] } };
+      const words = map && parsed.args ? parsed.args.join(' ') : args.join(' ');
+      return { what: parsed.spec.label, again: `!build ${words}`, instant: `!build ${words} instant`, cells: { blocks: parsed.spec.places, digs: parsed.spec.digs ?? [] }, ...(map ? { args: parsed.args ?? [...args] } : {}), ...(map && parsed.spec.note ? { note: parsed.spec.note } : {}) };
     }
     return 'usage: !build design <name> instant, !build preset <name> [x y z] [rotation] instant or !build file <name> [x y z] [rotation] instant';
   }
@@ -4885,7 +4893,20 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     name: 'build',
     tier: 'front', group: 'work', example: '!build wall 100 64 -54 109 -54 4 cobblestone', // Track AM tiers (merge)
     help: BUILD_HELP,
-    run: ({ line, sender, args, role, reply }) => {
+    run: function run({ line, sender, args, role, reply }): void {
+      // Track BD2 (decision 0170 addendum 7): `!build design <name> at <place> [turn] [...]`: the design as a copy there,
+      // its site work fitted to the ground of the place (no call), then built as any design (instant too)
+      const moved = designAtArgs(args);
+      if (moved) {
+        if (typeof moved === 'string') return reply(`build: ${moved}`, BUILD_REFUSED);
+        const dc = designCommandOf(d.task);
+        if (!dc) return reply('build: designs need the config folder (not with --no-config)', BUILD_REFUSED);
+        void dc.placeAt(moved.name, moved.where, moved.turn, reply).then(
+          (r) => (typeof r === 'string' ? reply(`build: ${r}`, BUILD_REFUSED) : run({ line, sender, args: ['design', r.name, ...moved.rest], ...(role ? { role } : {}), reply })),
+          (e: unknown) => reply(`build: ${e instanceof Error ? e.message : String(e)}`, BUILD_REFUSED),
+        );
+        return;
+      }
       // Track B33: `!build design|preset|file ... instant [yes]` and `!build yes|no`: the op'd world's commands
       const inst = instantAsk(args);
       if (inst) {
@@ -4925,6 +4946,30 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
 }
 
 export { etaText };
+
+/**
+ * Track BD2: `design <name> at <x y z | waypoint | here> [0|90|180|270] [flags]`: the design, the place's words, the
+ * turn added and the rest (`instant`, `yes`, `fetch` ...); undefined when the words are no such build, else why not.
+ */
+export function designAtArgs(args: readonly string[]): { name: string; where: string[]; turn: 0 | 90 | 180 | 270; rest: string[] } | string | undefined {
+  if ((args[0] ?? '').toLowerCase() !== 'design' || (args[2] ?? '').toLowerCase() !== 'at') return undefined;
+  const name = (args[1] ?? '').toLowerCase();
+  const num = (s: string | undefined): boolean => s !== undefined && /^-?\d+(\.\d+)?$/.test(s);
+  const n = num(args[3]) && num(args[4]) && num(args[5]) ? 3 : args[3] !== undefined && !num(args[3]) ? 1 : 0;
+  if (!n) return `usage: !build ${DESIGN_AT_USAGE}`;
+  const where = args.slice(3, 3 + n);
+  let rest = args.slice(3 + n);
+  let turn: 0 | 90 | 180 | 270 = 0;
+  const t = rest[0];
+  if (t !== undefined && /^(0|90|180|270)$/.test(t)) {
+    turn = Number(t) as 0 | 90 | 180 | 270;
+    rest = rest.slice(1);
+  }
+  return { name, where, turn, rest };
+}
+
+/** Track BD2: `!build design <name> at ...`'s usage. */
+export const DESIGN_AT_USAGE = 'design <name> at <x y z|waypoint|here> [0|90|180|270] [instant] (a copy there, its ground work fitted again)';
 
 /**
  * Track DG6: a design's or a preset's build fetches what its parts need by itself (the owner's `!build design <name>`

@@ -1179,3 +1179,47 @@ describe('Track B38: a stopped instant build resumed: what its own commands left
     expect(r.nameAt(6, 61, 4)).toBe('dirt');
   });
 });
+
+describe('Track BD2: the cells an instant build read back wrong are set again once by themselves', () => {
+  /** A hut at 10 61 10 as in Track B33's cases: cobblestone walls, a glass window, a planks floor. */
+  const hut = (): BuildBlock[] => {
+    const out: BuildBlock[] = [];
+    for (let y = 61; y <= 64; y++)
+      for (let x = 10; x <= 14; x++)
+        for (let z = 10; z <= 14; z++) {
+          const wall = x === 10 || x === 14 || z === 10 || z === 14 || y === 64;
+          if (y === 61 && !wall) out.push({ pos: { x, y, z }, name: 'oak_planks' });
+          else if (wall) out.push({ pos: { x, y, z }, name: x === 12 && y === 62 && z === 10 ? 'glass' : 'cobblestone' });
+        }
+    return out;
+  };
+  const cellsOf = (): InstantCells => ({ what: 'preset hut at 10 61 10', again: '!build preset hut 10 61 10', instant: '!build preset hut 10 61 10 instant', cells: { blocks: hut(), digs: [] } });
+  const ask = async (r: ReturnType<typeof rig>, words: string): Promise<string[]> => {
+    const n = r.said.length;
+    const got: string[] = [];
+    r.control.build(instantAsk(words.split(' '))!, { kind: 'console' }, (m) => got.push(m));
+    await settle(200);
+    for (let i = 0; i < 200 && r.processes.userProcesses().length > 0; i++) await settle(20);
+    return [...got, ...r.said.slice(n)];
+  };
+
+  it('a window the server dropped the first time: set again with its own /setblock after the read-back, the build done (before: `built, but 1 of 82 cells are not as planned`)', async () => {
+    let dropped = 0;
+    // (the first command that sets the glass is answered as done and changes nothing: a block whose support came later)
+    const r = rig({ instant: cellsOf, skip: (c) => c.includes(' glass') && dropped++ === 0 });
+    const end = await ask(r, 'preset hut 10 61 10 instant yes');
+    expect(r.nameAt(12, 62, 10)).toBe('glass');
+    expect(r.sent.filter((c) => c === '/setblock 12 62 10 glass')).toHaveLength(2);
+    expect(end.at(-1)).toMatch(/^build: preset hut at 10 61 10: done: 82 blocks in \d+ commands?, [0-9.]+ s; saving for !undo took [0-9.]+ s; read back: every cell as planned \(1 cell set a second time\); !undo puts it back$/);
+    // (the cell set again is in the build's one undo)
+    await r.send('!undo yes');
+    expect(r.nameAt(12, 62, 10)).toBe('air');
+  });
+
+  it('a cell the server never sets: set again once (its plan\'s command, then one more), then named as before', async () => {
+    const r = rig({ instant: cellsOf, skip: (c) => c.includes(' glass') });
+    const end = await ask(r, 'preset hut 10 61 10 instant yes');
+    expect(r.sent.filter((c) => c === '/setblock 12 62 10 glass')).toHaveLength(2);
+    expect(end.at(-1)).toBe('build: preset hut at 10 61 10: built, but 1 of 82 cells are not as planned: !build preset hut 10 61 10 [instant] sets them again, !undo puts it all back (12 62 10 glass holds cobblestone)');
+  });
+});

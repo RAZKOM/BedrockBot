@@ -135,6 +135,7 @@ Claude API"); without a key `!design` says how to set one.
 | `!design presets` | `presets (8; !build preset <name> [x y z] [rotation] builds one, !design may start from one): animal_pen (9x7x9, 174 items), bridge_segment (3x3x4, 21 items, repeats), ...` |
 | `!build design <name> [skip missing]` | builds it where it was designed, getting what it needs from home and making or gathering the rest by itself (as if `fetch` was given): its dug cells first (`build design hill_house [dig out]: done, 362 / 362 dug ...`), then its site work (`build design hill_house [site work]: done ...`), then its structure (`build file hill_house at ...`), each with the bill, fetch rounds, scaffold and resume of every build; `!build materials design <name>` counts its structure's blocks at its place |
 | `!build preset <name> [x y z] [rotation] [skip missing]` | builds a preset (fetching like a design) with its floor in the ground under the bot's feet, its corner there (or its corner at x y z), turned by 0, 90, 180 or 270: the cells it stands in dug first, then its blocks |
+| `!build design <name> at <x y z\|waypoint\|here> [0\|90\|180\|270] [instant]` | a saved design built somewhere else: a copy of it there (`<name>_at_<waypoint>` or `<name>_at_<x>_<z>`), its structure kept and its ground work fitted again to the ground there, with no call; then built as `!build design` builds it (or instantly). The owner's ("A design built somewhere else" below) |
 | `!build design\|preset\|file <name> ... instant` | on an op'd world, the owner's: the same cells at once with the game's commands; a preview (`build: preset large_house at ... instantly: 782 blocks to set in 125 commands ...`), `!build yes` runs it, `!undo` puts it back ("Instant builds" below) |
 
 Say what you want in plain words: "a nice house", "a small stone tower", "an underground house" (the site's layers under
@@ -239,6 +240,39 @@ A `!design change` whose words ask only for a turn is done as one, with no call:
 entrance or the front (`entrance to the north`: the side of the footprint nearest one of its doors, or the side that
 faced you when it was asked, turned to that side). Words that ask anything more (`rotate it and add a tower`, `rotate
 the tower`) go to the call. A bridge does not turn (its ends are fixed: draw another).
+
+### A design built somewhere else
+
+A design is drawn for the ground where it was asked: `!build design <name>` builds it there. `!build design <name> at
+<x y z | waypoint | here> [0|90|180|270]` builds it at another place, with no call and no cost (decision
+[0170](decisions/0170-designs-from-claude.md) addendum 7). The bot saves a copy for the new place, named
+`<name>_at_<waypoint>` or `<name>_at_<x>_<z>` (a minus sign written `m`), and then builds the copy as any design,
+in parts, with its bill, resume and `!undo`. Add `instant` at the end to build it instantly on an op'd world.
+
+What is kept:
+
+- **The structure**: its blocks, their states and its turn. The angle given turns it further, clockwise about its
+  middle. The middle of its footprint goes over the x z given. Its lowest layer stands as high above the y given as it
+  stood above the feet it was asked at. For a waypoint or `here`, that y is the feet there.
+- **The shape of the ground under and round it.** For each column of the old structure and of its old site work, the
+  bot reads the surface height that the old ground had once the old site work was done. That surface is the highest
+  solid block under the structure's lowest block: a terrace, a courtyard, the floor under an arch, a path. The surface
+  moves with the structure, so a castle terraced into a slope keeps its terraces.
+- **The blocks the old site work laid on that surface or set above it** (a gravel path, steps, a lamp post, a
+  retaining wall). They are laid again at the new place.
+
+What is fitted again to the new ground:
+
+- In each of those columns, every block standing above the kept surface is dug: a hill's top, trees, an overhang.
+  The bot never digs the structure's own cells, water, lava or a block a player built.
+- The free cells under the surface are filled with dirt down to the ground, at most 48 deep.
+- The old site work's other digs and fills are not carried over. They belonged to the old ground.
+
+The copy is checked like any version: what fails (a player's block in its cells, water under its walls) saves nothing,
+and the reply says why. The site at the new place must be loaded. A bridge cannot be moved: draw another with `!design
+bridge`. The copy remembers where it came from. Asking again for the same version, place and turn builds the copy
+already made; a new version of the design makes a new copy. A member may build the copy once it exists (`!build design
+<name>_at_...`). Making it is the owner's, as `!design` is.
 
 ### The bill and swapping block kinds
 
@@ -4264,8 +4298,8 @@ instant` is refused like `!fill`), and the queue takes them only with `yes` at t
 
 The cells are the builder's: a design's dug cells are air, its site work and structure as `!build design` builds them
 (a cell of the site work holding a block someone built is left, as the builder leaves it), a preset's cells as
-`!build preset` places them, a file's blocks as `!build file` reads them (`skip unknown` and the map words are the
-survival build's only). What the survival build refuses (a block nothing holds, a block no item places) is refused
+`!build preset` places them, a file's blocks as `!build file` reads them (`skip unknown` is the survival build's only).
+A map art (`!build file <name> map [x z | x y z] instant`, Track BD2) is described below. What the survival build refuses (a block nothing holds, a block no item places) is refused
 here too and named in the preview's `careful:` line. A version built over another (decision 0170 addendum) replaces the
 other's blocks, as `!build design` does.
 
@@ -4276,6 +4310,27 @@ minute. A castle `!design` drew (1 695 blocks) went in 28 s at 240 a minute and 
 (Track B36), up to 512 x 384 x 512: the bot walks to each part the server does not reach, saves each into one `!undo`,
 and `!build resume` goes on with one that stopped half way (the instant build's when it stopped after the survival
 build did; [operator.md](operator.md) "Instant builds").
+
+**A map art built instantly.** `!build file <name> map [x z | x y z] [skip unknown] instant` finds the map square the
+same way the survival build does: the square that holds x z, or the bot's feet. It does not follow the ground column
+by column. It lays the whole art flat at one level, one block above the most common ground height under it, so most
+of it lies on the ground. A y given sets that level instead. Anything standing above the art in its columns is dug
+in the same build: a hill's top, a tree, an overhang, and the plant on top of them. Water and lava stay. Ground lower
+than the level is left as it is, with the art floating over it, which the map never shows. When the file has no noob
+line, the bot adds one row north of the first map row, made of the first row's top blocks at their height, so the
+top row shades flat like the rest. Dirt pixels are built as coarse dirt (see "Pixels by map colour"). The art, the
+noob line and the clearing are one build, with one `!undo`. The preview names the map square, the level and how it
+was chosen, how many blocks are cleared, how many columns float, and whether a noob line was added:
+`build: map square -64 -64 to 63 63; level 71, one over the most common ground (70: 15621 of 16384 columns); noob
+line added at z -65; 1802 blocks over it cleared (601 columns); 182 columns float over lower ground`. A resume of it plans again at the same level. `valley`
+is the survival build's only.
+
+**Plants and blocks held by another block hold on the first pass** (Track BD2). A flower, a petal, leaf litter, a
+crop, a bush, roots and other blocks that rest on the block under them are set after the plain blocks round them,
+even when a design names them without states. Every cell is read back after the build. A cell read back wrong is set
+once more by itself before the end line, unless it is half of a door or bed or there are more than 512 such cells.
+The end line counts these cells (`read back: every cell as planned (16 cells set a second time)`). A cell still wrong
+after that is named, as before.
 
 | Setting | Default | What it does |
 |---|---|---|

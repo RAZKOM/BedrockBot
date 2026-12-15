@@ -13,7 +13,7 @@
 // changes (the chests changed).
 // Track DG7 (designrun.ts): a call in flight is a card at the top with Cancel; the change box and the Turn row (`!design
 // turn <name> <deg>`, no call) send once and say on the screen how it went; the words wait while the view loads.
-import { COMMAND_MAX, DESIGN_TEX_KEY, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow, type WireView } from '../shared.ts';
+import { DESIGN_TEX_KEY, DESIGN_WORDS_MAX, DESIGN_VIEW_PATH, DESIGNS_PATH, DESIGNS_POLL_MS, DESIGNS_TOPIC, THREE_URL, type DesignRow, type DesignsSummary, type DesignView, type PresetRow, type WireView } from '../shared.ts';
 import { createBom } from './bom.ts';
 import { createRun } from './designrun.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
@@ -178,8 +178,8 @@ export function setupDesigns(page: Page, views: Views): void {
     texSw.checked = texOn();
     el('dg-change').hidden = v.kind !== 'design';
     el('dg-turnrow').hidden = v.kind !== 'design';
-    // Track DG7: the words fit the panel's command (COMMAND_MAX with `!design change <name> `)
-    words.maxLength = Math.max(1, COMMAND_MAX - `!design change ${v.name} `.length);
+    // Track DG7: the words fit the panel's command; Track BD2: a `!design` line takes DESIGN_WORDS_MAX of words
+    words.maxLength = DESIGN_WORDS_MAX;
     el('dg-buildrow').hidden = v.kind !== 'design';
     el('dg-copy').hidden = v.kind !== 'preset';
     if (v.kind === 'preset' && sum?.presets.find((p) => p.name === v.name)?.ground === 'span') el('dg-busing').value = v.name; // a span preset opened: the bridge form copies it

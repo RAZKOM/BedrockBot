@@ -414,7 +414,8 @@ ship with the bot, and the one picked in 3D. Members may look; the actions are a
   (an owner's) sends `!design use <name> v<n>`.
 - **Change it** (an owner's): `change it: add a chimney, remove the porch` sends `!design change <name> <words>`. The
   call runs in the bot; the screen shows its progress and opens the new version with what changed marked when it
-  ends. Track DG7: the box takes as many characters as the panel's command does (256 with `!design change <name> `);
+  ends. Track DG7: the box takes as many characters as the panel's command does (Track BD2: 1 000 characters of words: a
+  `!design` line may be 1 160 characters, every other command 256);
   it sends once (the box and its button wait while it goes) and the line under it says how it went: `Sent: designing
   v2 of ... The card at the top follows it.`, the new version's line for a change done as a turn, or `Not done:` and
   why (too long, not an owner, the month's budget, no such design); the words stay until the bot took them, and while

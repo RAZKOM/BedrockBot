@@ -18,10 +18,14 @@
 //            bot/test/unit/fixtures/design/gothic-hill-castle.json) moved onto the flat area, `!build design <name>
 //            instant` from 90 blocks west of it at BUILD_INSTANT_CASTLE_RATE: built in parts (the bot walking to the
 //            parts out of the server's reach), read back, `!undo yes` puts the area back (walking back)
+//   bd2      Track BD2: the flat-house design built 22 blocks west on a hill and a hollow (`!build design <name> at
+//            x y z instant yes`: its ground fitted there), a garden of dirt and bare wildflowers (set after the dirt),
+//            a one-map art laid flat by `!build file <art> map x z instant` with the noob line added; each read back
+//            and undone
 //   creative the bot set to creative by the console: `!build preset starter_house ...` (the builder's own build) takes
 //            its blocks from the creative inventory: the home chest's items and the carried ones stay as they were
 //   BUILD_INSTANT=1        run it (with BDS_E2E=1)
-//   BUILD_INSTANT_ONLY     a regular expression of the cases (probe|rate|house|design|bridge|castle|drawn|gothic|creative)
+//   BUILD_INSTANT_ONLY     a regular expression of the cases (probe|rate|house|design|bd2|bridge|castle|drawn|gothic|creative)
 //   BUILD_INSTANT_OUT      a file the summary lines are appended to
 //   BUILD_INSTANT_IN_FLIGHT  Track CB1: buildInstantInFlight for the whole run (1: one at a time, as before)
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1.
@@ -332,6 +336,67 @@ describe.skipIf(!RUN)('@bds build: instant builds with the game commands (Track 
     expect(await readBack(b, wantCells, 'design')).toBe(0);
     await undo(b, 'design', min, max, before);
   }, 2_400_000);
+
+  // Track BD2: a design built somewhere else (its ground work fitted to a hill there), bare wildflowers on dirt, and a
+  // map art laid instantly on its map square with a noob line
+  it.skipIf(!want('bd2'))('bd2: `!build design <name> at x y z instant yes` on a hill, a garden of bare wildflowers, `!build file <art> map instant`', async () => {
+    const b = bot!;
+    const rec = JSON.parse(readFileSync(new URL('../unit/fixtures/design/flat-house.json', import.meta.url), 'utf8')) as { words: string; rounds: string[] };
+    await teleport(b, centre(home));
+    queue.length = 0;
+    queue.push(...rec.rounds);
+    const from = b.said.length;
+    await b.command(`!design at ${home.x} ${home.y} ${home.z} ${rec.words}`);
+    const line = await b.reply((x) => /^design [a-z0-9_]+( \(preset [^)]*\))?: /.test(x) || x.startsWith('design: '), from, 120_000);
+    const name = /^design ([a-z0-9_]+)/.exec(line)![1]!;
+    // the new place: 22 west, the ground two higher north of its middle (a hill to cut), one lower south of z + 3
+    const to = { x: home.x - 22, y: F, z: home.z };
+    await truthLoaded(b.truth, 'fill', [to.x - 14, F - 1, to.z - 14, to.x + 14, F, to.z - 1, 'dirt']);
+    await truthLoaded(b.truth, 'fill', [to.x - 14, F + 1, to.z - 14, to.x + 14, F + 1, to.z - 1, 'grass_block']);
+    await truthLoaded(b.truth, 'fill', [to.x - 14, F - 1, to.z + 3, to.x + 14, F - 1, to.z + 14, 'air']);
+    await truthLoaded(b.truth, 'fill', [to.x - 14, F - 2, to.z + 3, to.x + 14, F - 2, to.z + 14, 'grass_block']);
+    await sleep(1500);
+    const before = await checksum(b, { x: to.x - 16, y: F - 4, z: to.z - 16 }, { x: to.x + 16, y: F + 20, z: to.z + 16 });
+    const r = await instant(b, 'bd2 moved', `!build design ${name} at ${to.x} ${to.y} ${to.z} instant yes`);
+    const moved = b.said.find((x) => x.startsWith(`design ${name}_at_`));
+    say(`bd2 moved: ${moved ?? 'no copy line'}`);
+    expect(moved).toMatch(/moved to .*: its structure kept, \d+ columns of ground fitted \(\d+ cut down, \d+ filled up\) \(no call\)$/);
+    expect(r.end).toMatch(/: done: .*read back: every cell as planned/);
+    const copy = loadDesign(designs, /^design ([a-z0-9_]+)/.exec(moved!)![1]!)!;
+    expect(copy.movedFrom).toMatchObject({ name, at: [to.x, to.y, to.z], turn: 0 });
+    expect(await readBack(b, designWant(copy), 'bd2 moved')).toBe(0);
+    await undo(b, 'bd2 moved', { x: to.x - 16, y: F - 4, z: to.z - 16 }, { x: to.x + 16, y: F + 20, z: to.z + 16 }, before);
+    // a garden: dirt and bare wildflowers on it (the castle's legend named them so)
+    writeFileSync(join(builds, 'bd2_garden.json'), JSON.stringify({ name: 'bd2_garden', layers: [Array(6).fill('dddddd'), Array(6).fill('wwwwww')], legend: { d: 'dirt', w: 'wildflowers' } }));
+    const g = { x: home.x + 12, y: F, z: home.z + 12 }; // (on the grass: a cell of grass would count as dirt already)
+    const gw = new Map<string, string>();
+    for (let x = 0; x < 6; x++) for (let z = 0; z < 6; z++) {
+      gw.set(k3({ x: g.x + x, y: g.y, z: g.z + z }), 'dirt');
+      gw.set(k3({ x: g.x + x, y: g.y + 1, z: g.z + z }), 'wildflowers');
+    }
+    const gb = boxOf(gw);
+    const gBefore = await checksum(b, gb.min, gb.max);
+    const gr = await instant(b, 'bd2 garden', `!build file bd2_garden ${g.x} ${g.y} ${g.z} instant yes`);
+    expect(gr.end).toMatch(/: done: .*read back: every cell as planned/);
+    expect(await readBack(b, gw, 'bd2 garden')).toBe(0);
+    await undo(b, 'bd2 garden', gb.min, gb.max, gBefore);
+    // a map art of one map, no noob line in the file: flat on the flat ground's level, the noob line added
+    const row = (c: string) => c.repeat(128);
+    writeFileSync(join(builds, 'bd2_art.json'), JSON.stringify({ name: 'bd2_art', layers: [[row('k'), ...Array<string>(127).fill(row('w'))]], legend: { k: 'black_concrete', w: 'white_concrete' } }));
+    const corner = { x: Math.floor((home.x + 64) / 128) * 128 - 64, z: Math.floor((home.z + 64) / 128) * 128 - 64 };
+    const aw = new Map<string, string>();
+    for (let x = 0; x < 128; x++) {
+      aw.set(k3({ x: corner.x + x, y: F, z: corner.z - 1 }), 'black_concrete');
+      for (let z = 0; z < 128; z++) aw.set(k3({ x: corner.x + x, y: F, z: corner.z + z }), z === 0 ? 'black_concrete' : 'white_concrete');
+    }
+    const ab = boxOf(aw);
+    const aBefore = await checksum(b, { ...ab.min, y: F }, { ...ab.max, y: F + 4 });
+    const ar = await instant(b, 'bd2 art', `!build file bd2_art map ${home.x} ${home.z} instant`);
+    expect(ar.preview.join(' ')).toMatch(new RegExp(`build: map square ${corner.x} ${corner.z} to ${corner.x + 127} ${corner.z + 127}; level ${F}, one over the most common ground \\(${F - 1}: \\d+ of 16384 columns\\); noob line added at z ${corner.z - 1}`));
+    expect(ar.end).toMatch(/: done: .*read back: every cell as planned/);
+    expect(await readBack(b, aw, 'bd2 art', async (x, z) => teleport(b, centre({ x, y: F + 1, z })))).toBe(0);
+    await undo(b, 'bd2 art', { ...ab.min, y: F }, { ...ab.max, y: F + 4 }, aBefore, { x: home.x, y: F + 1, z: home.z });
+  }, 3_600_000);
 
   it.skipIf(!want('bridge'))('bridge: `!design bridge` across a gap (no call), `!build design <name> instant yes`: its copies cloned', async () => {
     const b = bot!;

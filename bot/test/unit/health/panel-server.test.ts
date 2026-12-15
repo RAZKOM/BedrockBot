@@ -136,6 +136,11 @@ describe('panel state JSON', () => {
     expect(parseCommandBody('nope')).toHaveProperty('error');
     expect(parseCommandBody('{"text":""}')).toHaveProperty('error');
     expect(parseCommandBody(JSON.stringify({ text: `!${'x'.repeat(300)}` }))).toHaveProperty('error');
+    // Track BD2: a `!design` line takes up to 1000 characters of words (a castle's did not fit 256); past its own limit refused
+    const words = 'a large gothic castle about 70 across on this hilltop, terraced into the slope, '.repeat(12).trim();
+    expect(parseCommandBody(JSON.stringify({ text: `!design at 19950 129 -365 ${words}` }))).toEqual({ text: `!design at 19950 129 -365 ${words}` });
+    expect(parseCommandBody(JSON.stringify({ text: `design ${'x'.repeat(1200)}` }))).toEqual({ error: 'command longer than 1160 characters' });
+    expect(parseCommandBody(JSON.stringify({ text: `!wp set ${'x'.repeat(300)}` }))).toEqual({ error: 'command longer than 256 characters' });
   });
 });
 

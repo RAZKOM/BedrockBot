@@ -208,11 +208,11 @@ function designsHtml(): string {
     <p id="dg-facts" class="small muted"></p>
     <div class="dg-bom"><div class="row small"><b>Materials</b><span id="dg-bill" class="muted grow"></span><button type="button" id="dg-swapall" class="btn small" data-need="owner" hidden>Use stored kinds</button></div><div id="dg-bomt" class="dg-bomt" role="table" aria-label="the materials: need, carried, at home, missing, how it is got"></div></div>
     <div id="dg-versions" class="dg-versions" hidden></div>
-    <form id="dg-change" class="row" data-need="owner" autocomplete="off"><input id="dg-words" class="grow" maxlength="200" placeholder="change it: add a chimney, remove the porch" aria-label="what to change"><button type="submit" id="dg-chgo" class="btn primary">Change</button></form>
+    <form id="dg-change" class="row" data-need="owner" autocomplete="off"><input id="dg-words" class="grow" maxlength="1000" placeholder="change it: add a chimney, remove the porch" aria-label="what to change"><button type="submit" id="dg-chgo" class="btn primary">Change</button></form>
     <div id="dg-turnrow" class="row small" data-need="owner"><span class="muted">Turn it (no call, no cost):</span><button type="button" id="dg-turn90" class="btn small">90° right</button><button type="button" id="dg-turn180" class="btn small">180°</button><button type="button" id="dg-turn270" class="btn small">90° left</button></div>
     <p id="dg-chmsg" class="small dg-chmsg" role="status" hidden></p>
     <div id="dg-buildrow" class="row" data-need="owner">${btn('dg-build', 'Build...', 'build the current version (!build design)', 'btn')}<span id="dg-buildnote" class="muted small"></span></div>
-    <form id="dg-copy" class="row" data-need="owner" autocomplete="off" hidden><input id="dg-cwords" class="grow" maxlength="400" placeholder="copy it to change: two floors, a stone base" aria-label="what to change in the copy"><input id="dg-at" maxlength="40" placeholder="where: a waypoint or x y z" aria-label="where it goes (empty: where you stand in the game)"><button type="submit" class="btn primary">Copy</button></form>
+    <form id="dg-copy" class="row" data-need="owner" autocomplete="off" hidden><input id="dg-cwords" class="grow" maxlength="1000" placeholder="copy it to change: two floors, a stone base" aria-label="what to change in the copy"><input id="dg-at" maxlength="40" placeholder="where: a waypoint or x y z" aria-label="where it goes (empty: where you stand in the game)"><button type="submit" class="btn primary">Copy</button></form>
   </div>
   <div class="grp"><h3>Saved</h3><div id="dg-list" class="dg-list"></div></div>
   <div class="grp"><h3>Presets</h3><div id="dg-presets" class="dg-list"></div></div>
@@ -577,7 +577,7 @@ ${bringSheetHtml()}
   <pre id="replies" class="replies"></pre>
   <div id="palette" class="pal" hidden></div>
   <div class="chips" id="quick" data-need="member">${s.quick.map((q) => `<button type="button" class="q chip" data-cmd="${esc(q)}" title="${esc(q)}">${esc(CHIP_LABELS[q] ?? q)}</button>`).join('')}</div>
-  <form class="cmdform" id="cmdform" autocomplete="off" data-need="member"><label class="cmdin"><span>!</span><input id="cmd" placeholder="goto farm, get 32 iron_ingot, bring torch 16, or plain words" aria-label="command" maxlength="256" autocapitalize="off" spellcheck="false"></label><button type="submit" class="btn primary">Preview</button></form>
+  <form class="cmdform" id="cmdform" autocomplete="off" data-need="member"><label class="cmdin"><span>!</span><input id="cmd" placeholder="goto farm, get 32 iron_ingot, bring torch 16, or plain words" aria-label="command" maxlength="1160" autocapitalize="off" spellcheck="false"></label><button type="submit" class="btn primary">Preview</button></form>
 </div>
 <aside class="dock" id="dock">
   <nav class="docktabs" role="tablist">${DOCKS.map((d) => `<button type="button" role="tab" id="dt-${d}" data-go="${d}">${DOCK_LABELS[d]}${d === 'activity' ? '<span id="dt-n" class="n" hidden></span>' : ''}</button>`).join('')}</nav>

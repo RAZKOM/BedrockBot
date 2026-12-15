@@ -47,6 +47,8 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Sender } from './chat.ts';
 import type { TagLike } from './levels.ts';
 import { plural } from './style.ts';
+import { currentScope } from './scope.ts';
+import { DESIGN_WORDS_MAX } from '../health/panel/shared.ts';
 import { askerFacts, waypointStoreOf } from './commands-nav.ts';
 import { buildControllerOf } from './commands-build.ts';
 import { buildDirs, designDir, STRUCTURE_EXTENSIONS } from '../skills/build/formats/index.ts';
@@ -56,15 +58,17 @@ import type { Bill } from '../skills/build/bill.ts';
 import { blockId, type BuildBlock, type Cell } from '../skills/build/types.ts';
 import { LINE_BYTES, REPLY_LINES, cutBytes, wrapAll } from '../skills/build/reply.ts';
 import { callDesign, modelShort, usdText, type CallPhase, type DesignCall, type DesignRequest } from '../skills/build/design/api.ts';
-import { frontOf, parseTurn, turnAnswer, turnAsked, turnBetween, turnCardinal, type TurnDeg } from '../skills/build/design/turn.ts'; // Track DG7
+import { frontOf, parseTurn, turnAnswer, turnAsked, turnBetween, turnCardinal, turnXZ, type TurnDeg } from '../skills/build/design/turn.ts'; // Track DG7
+import { refitSite } from '../skills/build/design/move.ts'; // Track BD2
+import type { LegendValue } from '../skills/build/design/presets.ts';
 import { durationText } from '../events/registry.ts';
 import { DESIGN_FETCH_KEY, DESIGN_VALUE_KEY, resolveDesignConfig, type DesignConfig, type DesignJob } from '../skills/build/design/config.ts';
 import { billShort, carriedShort, checkDesign, type CheckResult } from '../skills/build/design/check.ts';
 import { runDesigner, type DesignOutcome } from '../skills/build/design/designer.ts';
 import { DESIGN_KINDS, bridgeText, changeText, designSystem, fromPresetText, materialsText, requestText } from '../skills/build/design/prompt.ts';
 import { presetStructure, shippedPresets, type Preset } from '../skills/build/design/presets.ts';
-import { FULL_TEXT_SIDE, readSite, rowsOf, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, unloadedPart, type SitePlan, type SiteReader, type SiteSlice, type SiteSnapshot } from '../skills/build/design/site.ts';
-import { addSpend, forgetDesign, freeName, listDesigns, loadDesign, monthByModel, monthSpend, spendFile } from '../skills/build/design/store.ts';
+import { FULL_TEXT_SIDE, SITE_MAX_SIDE, SITE_MAX_TALL, readSite, rowsOf, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, unloadedPart, type SitePlan, type SiteReader, type SiteSlice, type SiteSnapshot } from '../skills/build/design/site.ts';
+import { addSpend, cellBoxes, forgetDesign, freeName, listDesigns, loadDesign, monthByModel, monthSpend, spendFile } from '../skills/build/design/store.ts';
 import { placeAnswer, siteGroups, type BridgeMeta, type DesignAnswer, type DesignFile, type DesignLimits, type PlacedDesign } from '../skills/build/design/answer.ts';
 import { BRIDGE_LIMITS, bridgeAnswer, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type Segment } from '../skills/build/design/bridge.ts';
 import { answerOf, askOf, designDiff, diffText, keepFirst, listVersions, loadSite, needOf, nextRev, revOf, saveSite, saveVersion, useVersion, withoutDesign } from '../skills/build/design/versions.ts';
@@ -74,6 +78,49 @@ import { designPlaces, designSite } from '../skills/build/design/answer.ts';
 import { DESIGN_LIMITS } from '../skills/build/design/answer.ts';
 
 export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | turn <name> 90|180|270 | from <preset> [at <place>] [<words>] | bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] | bill <name> | swap <name> <block> with <block> [only structure|site] | swap <name> stored | versions <name> | use <name> v<n> | list | forget <name> | presets | cost | status | cancel (Claude designs a build for where you stand; !build design <name> builds it)';
+
+/**
+ * Track BD2: a line of the game's chat at most (characters): a longer one is cut by the game, so a `!design` line that
+ * long from the game is not read as the words (the panel and POST /api/cmd take DESIGN_WORDS_MAX of words).
+ */
+export const CHAT_LINE_MAX = 256;
+
+/** Track BD2: how many of a `!design` line's arguments come before its words (none: a form with no words). */
+export function wordsStart(args: readonly string[]): number | undefined {
+  const a = (args[0] ?? '').toLowerCase();
+  const num = (s: string | undefined): boolean => s !== undefined && /^~?-?\d+(\.\d+)?$/.test(s);
+  /** A place at i (`x y z` or one word: a waypoint, `here`): how many arguments it takes. */
+  const place = (i: number): number => (num(args[i]) && num(args[i + 1]) && num(args[i + 2]) ? 3 : 1);
+  if (['list', 'forget', 'cost', 'status', 'cancel', 'turn', 'presets', 'versions', 'bill', 'swap', 'use'].includes(a)) return undefined;
+  if (a === 'change') return 2;
+  if (a === 'at') return 1 + place(1);
+  if (a === 'from') return (args[2] ?? '').toLowerCase() === 'at' ? 3 + place(3) : 2;
+  if (a === 'bridge') {
+    let i = 1 + place(1);
+    if ((args[i] ?? '').toLowerCase() === 'to') i += 1 + place(i + 1);
+    if ((args[i] ?? '').toLowerCase() === 'using') i += 2;
+    return i;
+  }
+  return 0;
+}
+
+/**
+ * Track BD2: a `!design` whose words are too long, said with how much fits, or undefined. From the game's chat (`via`
+ * `chat`) the whole line must be under CHAT_LINE_MAX (a line that long was cut by the game: its words are not all
+ * there); from anywhere else the words are at most DESIGN_WORDS_MAX.
+ */
+export function wordsTooLong(args: readonly string[], via: string | undefined): string | undefined {
+  const at = wordsStart(args);
+  if (at === undefined) return undefined;
+  const head = `!design ${args.slice(0, at).join(' ')}${at ? ' ' : ''}`;
+  const words = args.slice(at).join(' ');
+  const line = head + words;
+  if (via === 'chat' && line.length >= CHAT_LINE_MAX) {
+    return `design: a game chat line holds ${CHAT_LINE_MAX} characters, and the game cuts a longer one: ${plural(Math.max(0, CHAT_LINE_MAX - 1 - head.length), 'character')} of words fit after "${head.trim()}" (these are ${words.length}); the panel takes ${DESIGN_WORDS_MAX}`;
+  }
+  if (words.length > DESIGN_WORDS_MAX) return `design: the words are ${words.length} characters: at most ${DESIGN_WORDS_MAX}`;
+  return undefined;
+}
 
 /** decision 0170 addendum 5: a large site with more of it not loaded than this is refused, with where to go. */
 const UNLOADED_MAX = 0.2;
@@ -175,6 +222,9 @@ interface Job {
   plain?: DesignOutcome;
   /** Track DG6: a swap: what it swapped (the reply's first line); Track DG7: a turn's, how it turned. */
   swapped?: string;
+  /** Track BD2: a design moved (`!build design <name> at <place>`): where from (the file) and the reply's first line. */
+  movedFrom?: NonNullable<DesignFile['movedFrom']>;
+  moved?: string;
 }
 
 const tasks = new WeakMap<object, DesignCommand>();
@@ -298,6 +348,8 @@ export class DesignCommand {
   run(c: { sender: Sender; args: readonly string[]; reply: (m: string, tag?: TagLike) => void }): Promise<void> | void {
     const a = (c.args[0] ?? '').toLowerCase();
     if (c.args.length === 0) return c.reply(`usage: !design ${DESIGN_HELP}`);
+    const long = wordsTooLong(c.args, currentScope()?.via);
+    if (long) return c.reply(long);
     if (a === 'list' && c.args.length === 1) return this.list(c.reply);
     if (a === 'forget' && c.args.length === 2) return this.forget((c.args[1] ?? '').toLowerCase(), c.reply);
     if (a === 'cost' && c.args.length === 1) return c.reply(this.costLine());
@@ -834,6 +886,111 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     return this.finish({ ...job, plain: { kind: 'ok', answer: t.answer, placed: placed.placed, result, usd: 0, estimated: false, calls: 0, model: cur.model, models: [], repairs: 0 } }, c.reply);
   }
 
+  /**
+   * Track BD2 (decision 0170 addendum 7, skills/build/design/move.ts): `!build design <name> at <place> [turn]`: the
+   * design as a copy at `place` (x y z, a waypoint, `here`) turned `turn` more, its site work fitted to the ground there,
+   * saved (no call, no cost) under `<name>_at_<waypoint>` or `<name>_at_<x>_<z>`; the copy's name, or why not. A copy
+   * made before from the same version, place and turn is the one built (nothing is saved again).
+   */
+  async placeAt(name: string, where: readonly string[], turn: 0 | TurnDeg, reply: (m: string, tag?: TagLike) => void): Promise<{ name: string } | string> {
+    if (!this.h.dir) return 'designs need the config folder (not with --no-config)';
+    const dir = this.h.dir;
+    const cur = loadDesign(dir, name);
+    if (!cur) return `no design ${name} (!design list)`;
+    if (cur.bridge) return `design ${name} is a bridge between its ends: draw another with !design bridge`;
+    const pt = this.point([...where]);
+    if (typeof pt === 'string') return pt;
+    if (pt.rest.length) return `usage: !build design <name> at <x y z|waypoint|here> [0|90|180|270] [instant]`;
+    const at = pt.at;
+    const rev = revOf(cur);
+    const place = where.length === 1 && !/^here$/i.test(where[0] ?? '') ? (where[0] ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '') : `${at.x}_${at.z}`.replace(/-/g, 'm');
+    const wanted = `${name}_at_${place}`.slice(0, 40).replace(/_+$/, '');
+    const same = (d: DesignFile | undefined): boolean => !!d?.movedFrom && d.movedFrom.name === name && d.movedFrom.rev === rev && d.movedFrom.turn === turn && d.movedFrom.at.join(' ') === `${at.x} ${at.y} ${at.z}`;
+    const before = loadDesign(dir, wanted);
+    if (same(before)) return { name: wanted };
+    const made = listDesigns(dir).find(same); // (made before under a free name)
+    if (made) return { name: made.name };
+    const ks = this.keptSite(name, cur);
+    if (typeof ks === 'string') return ks.replace(/^design: /, '');
+    const presets = this.h.presets();
+    const base = answerOf(cur, ks.slice.origin);
+    // the structure alone turned: its size, then its min corner so its middle is over x z, its lowest layer as high over
+    // the y given as it was over the feet it was asked at
+    const rot = ((base.rotation + turn) % 360) as DesignAnswer['rotation'];
+    const bare: DesignAnswer = { name: wanted, about: base.about, structure: base.structure, origin: base.origin, rotation: rot };
+    const probe = placeAnswer(bare, ks.slice.origin, presets, DESIGN_LIMITS);
+    if (!probe.ok) return `design ${name} does not place turned (${probe.errors.slice(0, 2).join('; ')})`;
+    const s1 = probe.placed.size;
+    const a1 = { x: at.x - Math.floor((s1.x - 1) / 2), y: at.y + (cur.at[1] - cur.asked.y), z: at.z - Math.floor((s1.z - 1) / 2) };
+    // the old columns to the new: turned about the old footprint, then to the new corner
+    const a0 = { x: cur.at[0], y: cur.at[1], z: cur.at[2] };
+    const map = (x: number, z: number): [number, number] => {
+      const [lx, lz] = turn ? turnXZ(x - a0.x, z - a0.z, cur.size[0], cur.size[2], turn) : [x - a0.x, z - a0.z];
+      return [a1.x + lx, a1.z + lz];
+    };
+    const old = { places: designPlaces(cur), digs: cur.digs.map(([x, y, z]) => ({ x, y, z })), site: designSite(cur), slice: ks.slice };
+    // the new site: round the moved footprint and the moved site work, read as a design's is
+    let r = 0;
+    for (const c of [...old.places.map((b) => b.pos), ...old.digs, ...old.site.map((b) => b.pos)]) {
+      const [nx, nz] = map(c.x, c.z);
+      r = Math.max(r, Math.abs(nx - at.x), Math.abs(nz - at.z));
+    }
+    const side = 2 * r + 3;
+    if (side > SITE_MAX_SIDE) return `design ${name} with its site work is ${side} across: at most ${SITE_MAX_SIDE}`;
+    const feet = { x: at.x, y: a1.y, z: at.z };
+    const plan: SitePlan = { kind: 'surface', side, depth: 8, up: Math.min(SITE_MAX_TALL, s1.y + 8) };
+    const site = this.site(feet, ks.slice.facing, plan, true);
+    if (typeof site === 'string') return site === 'design: the site is not loaded (I must be near it)' ? `the place ${at.x} ${at.y} ${at.z} is not loaded: I must be near it (!goto ${at.x} ${at.y} ${at.z})` : site.replace(/^design: /, '');
+    const ns = site.slice;
+    const placed0 = placeAnswer(bare, ns.origin, presets, DESIGN_LIMITS);
+    if (!placed0.ok) return `design ${name} does not place there (${placed0.errors.slice(0, 2).join('; ')})`;
+    const shift = { x: a1.x - placed0.placed.at.x, y: a1.y - placed0.placed.at.y, z: a1.z - placed0.placed.at.z };
+    const answer0: DesignAnswer = { ...bare, origin: [bare.origin[0] + shift.x, bare.origin[1] + shift.y, bare.origin[2] + shift.z] };
+    const placed1 = placeAnswer(answer0, ns.origin, presets, DESIGN_LIMITS);
+    if (!placed1.ok) return `design ${name} does not place there (${placed1.errors.slice(0, 2).join('; ')})`;
+    const fit = refitSite(old, { places: placed1.placed.places, clears: placed1.placed.clears, slice: ns }, map, a1.y - a0.y, turn);
+    const placed: PlacedDesign = { ...placed1.placed, site: { places: fit.places, digs: fit.digs } };
+    // the answer kept with it: the structure and the new site work as boxes in the new site's frame
+    const rel = (c: Cell): Cell => ({ x: c.x - ns.origin.x, y: c.y - ns.origin.y, z: c.z - ns.origin.z });
+    const boxes = (cells: readonly Cell[]) => cellBoxes(cells.map(rel));
+    const byBlock = (mode: 'fill' | 'set') => {
+      const g = new Map<string, { block: LegendValue; cells: Cell[] }>();
+      for (const b of fit.places) {
+        if (b.mode !== mode) continue;
+        const k = `${b.name}|${JSON.stringify(b.states ?? {})}`;
+        const e = g.get(k) ?? { block: b.states ? { name: b.name, states: b.states as Record<string, string | number | boolean> } : b.name, cells: [] };
+        e.cells.push(b.pos);
+        g.set(k, e);
+      }
+      return [...g.values()].flatMap((e) => boxes(e.cells).map((box) => ({ box, block: e.block })));
+    };
+    const dig = boxes(fit.digs);
+    const fill = byBlock('fill');
+    const set = byBlock('set');
+    const answer: DesignAnswer = { ...answer0, ...(dig.length || fill.length || set.length ? { site: { ...(dig.length ? { dig } : {}), ...(fill.length ? { fill } : {}), ...(set.length ? { set } : {}) } } : {}) };
+    const words = `${name} at ${where.join(' ')}${turn ? ` turned ${turn}` : ''}`;
+    const fitted = `${plural(fit.columns, 'column')} of ground fitted (${fit.cut} cut down, ${fit.filled} filled up)${fit.unknown ? `, ${fit.unknown} not known` : ''}`;
+    const job: Job = {
+      kind: 'turn',
+      words,
+      slice: ns,
+      snap: site.snap,
+      feet: at,
+      materials: '',
+      request: '',
+      carried: new Map(),
+      carriedOnly: false,
+      movedFrom: { name, rev, at: [at.x, at.y, at.z], turn },
+      moved: `${name} v${rev} moved to ${at.x} ${at.y} ${at.z}${turn ? `, turned ${turn}` : ''}: its structure kept, ${fitted} (no call)`,
+    };
+    const result = this.checkJob(job, placed);
+    if (result.errors.length) return `design ${name} does not fit at ${at.x} ${at.y} ${at.z}: ${result.errors.slice(0, 2).join('; ')}`;
+    const ended = this.ended;
+    await this.finish({ ...job, plain: { kind: 'ok', answer, placed, result, usd: 0, estimated: false, calls: 0, model: cur.model, models: [], repairs: 0 } }, reply);
+    if (this.ended === ended || !this.ended?.ok || !this.ended.name) return `design ${name}: the copy was not saved`;
+    return { name: this.ended.name };
+  }
+
   private async finish(job: Job, reply: (m: string, tag?: TagLike) => void): Promise<void> {
     const cfg = this.h.config;
     const dir = this.h.dir!;
@@ -964,6 +1121,7 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       ...(sliceRef ? { slice: sliceRef } : {}),
       need: Object.fromEntries(out.result.need),
       ...(job.bridge ? { bridge: bridgeMetaOf(job.bridge) } : base?.bridge ? { bridge: base.bridge } : {}),
+      ...(job.movedFrom ? { movedFrom: job.movedFrom } : base?.movedFrom ? { movedFrom: base.movedFrom } : {}),
     };
     try {
       if (base) keepFirst(dir, name);
@@ -993,7 +1151,8 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       const rise = b.rise ? `, a rise of ${Math.abs(b.rise)}${b.steps ? ` by ${plural(b.steps, 'step')}` : ''}` : '';
       const sup = b.supports === 'none' ? ', no supports' : `, ${plural(b.pillars, 'pillar')}${b.supports === 'arches' ? ' with arches' : ''}`;
       first = `design ${name}: a bridge of ${b.using}, ${plural(b.length, 'block')} along${rise}${sup}${b.turn ? `, turning at ${b.turn[0]} ${b.turn[2]}` : ''}${out.calls ? `: ${out.answer.about}` : ''}`;
-    } else first = `design ${name}${from}: ${out.answer.about}`;
+    } else if (job.moved) first = `design ${name}: ${job.moved}`;
+    else first = `design ${name}${from}: ${out.answer.about}`;
     if (notes.length) this.h.log.info(`design: ${name} v${rev}: ${notes.join('; ')}`);
     say([cutBytes(first, LINE_BYTES), replyLine([size, fact, paid], [DETAILS, `!build design ${name} builds it`, ...extra])], true, out.usd, { name, rev });
     if (notes.length && this.ended) this.ended.line = `${this.ended.line} (${notes.join('; ')})`.slice(0, 600);

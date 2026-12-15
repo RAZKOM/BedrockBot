@@ -19,7 +19,7 @@ import { withoutUnheld } from './hang.ts';
 import type { Structure, UnknownBlock } from './formats/mcstructure.ts';
 import { parseRotation, placeStructure, type Rotation } from './formats/index.ts';
 import { TILE_SIDE } from './job.ts';
-import { MAP_COLUMN_MAX, MAP_SUPPORT, mapArtObstacles, mapArtY, mapColourRefusals, mapCorner, mapLayout, mapSupports, mapText, stableNote, stablePixels, valley, valleyText, type GroundTop, type SolidAt } from './mapart.ts';
+import { instantMapArt, MAP_COLUMN_MAX, MAP_SIDE, MAP_SUPPORT, mapArtObstacles, mapArtY, mapColourRefusals, mapCorner, mapLayout, mapSupports, mapText, stableNote, stablePixels, valley, valleyText, type GroundTop, type MapLayout, type SolidAt } from './mapart.ts';
 import { unsupportedBlock } from './states.ts';
 import { blockId, MAX_BUILD_CELLS, type BuildBlock, type BuildKind, type BuildSpec, type Cell } from './types.ts';
 import { plural } from '../../chat/style.ts';
@@ -62,6 +62,12 @@ export interface SpecContext {
   design?: (name: string) => { digs: Cell[]; site: BuildBlock[] } | string;
   /** decision 0170: a preset's cells to dig now where it goes (`preset <name> x y z rot dig`), or why there are none. */
   preset?: (name: string, at: Cell, rot: Rotation) => { digs: Cell[] } | string;
+  /**
+   * Track BD2: `file <name> map ...` for an instant build (`!build ... instant`): the art flat at one level with a noob
+   * line (mapart.ts instantMapArt), what stands over it cleared (the spec's `digs`); `blockAt` a cell's block name
+   * (undefined: not loaded). No `valley`.
+   */
+  instantMap?: { blockAt: (p: Cell) => string | undefined };
 }
 
 /** decision 0170: `!build design <name>`'s and `!build preset <name>`'s usage. */
@@ -354,6 +360,7 @@ export function parseSpec(argsIn: readonly string[], ctx: SpecContext = {}): Spe
 function mapSpec(argsIn: readonly string[], ctx: SpecContext, o: { fetch: boolean; skipUnknown: boolean }): SpecResult {
   // Track B8 (decision 0133): `valley` re-heights the art (the same map, the least height) and adds its supports
   const isValley = argsIn.length > 3 && argsIn[argsIn.length - 1]!.toLowerCase() === 'valley';
+  if (isValley && ctx.instantMap) throw new Error('map: an instant map art is flat (no valley): !build file <name> map [x z | x y z] instant');
   const args = isValley ? argsIn.slice(0, -1) : argsIn;
   const name = args[1]!;
   const feet = ctx.feet;
@@ -376,6 +383,7 @@ function mapSpec(argsIn: readonly string[], ctx: SpecContext, o: { fetch: boolea
   const blocks = v ? v.blocks : kept;
   const high = v ? v.after : s.size.y;
   let y = args.length === 6 ? coord(args[4], feet?.y, 'y') : undefined;
+  if (ctx.instantMap) return instantMapSpec(s.name, name, blocks, layout, y, ctx, ctx.instantMap, unknown, o);
   let groundNote = '';
   if (y === undefined) {
     if (!ctx.ground) throw new Error('map: the ground is unknown here; give x y z');
@@ -410,6 +418,27 @@ function mapSpec(argsIn: readonly string[], ctx: SpecContext, o: { fetch: boolea
   const valleyNote = v ? `${valleyText(v)}${groundNote}; ${supports.length} ${MAP_SUPPORT} supports under blocks with nothing to click` : undefined;
   const note = [valleyNote, stableNote(st.stable)].filter((x) => x).join('; ') || undefined;
   const spec: BuildSpec = { kind: 'file', label, places: [...st.places, ...supports.map((c) => ({ pos: c, name: MAP_SUPPORT, support: true as const }))], map: true, ...(v ? { free: true, column: Math.min(MAP_COLUMN_MAX, Math.max(1, high - 3)) } : {}), ...(note ? { note } : {}), ...(st.stable.length ? { stable: st.stable } : {}) };
+  return { ok: true, fetch: o.fetch, spec, args: resolved, ...(unknown.length ? { unknown } : {}) };
+}
+
+/**
+ * Track BD2: `file <name> map [x z | x y z] instant`: the art flat on its map square (mapart.ts instantMapArt) at the
+ * level chosen from the ground (or the y given), a noob line added when the file has none, and what stands over it as
+ * the spec's `digs`; the note says the square, the level and what it clears.
+ */
+function instantMapSpec(file: string, name: string, blocks: readonly BuildBlock[], layout: MapLayout, given: number | undefined, ctx: SpecContext, im: NonNullable<SpecContext['instantMap']>, unknown: UnknownBlock[], o: { fetch: boolean; skipUnknown: boolean }): SpecResult {
+  if (!blocks.length) throw new Error('map: the file has no blocks');
+  if (given === undefined && !ctx.ground) throw new Error('map: the ground is unknown here; give x y z');
+  const ground: GroundTop = ctx.ground ?? (() => undefined);
+  const art = instantMapArt(blocks, layout, { y: given, ground, above: ctx.above ?? (() => undefined), blockAt: im.blockAt });
+  if (art.unloaded && given === undefined) throw new Error(`map: the ground of ${plural(art.unloaded, 'column')} under the art is not loaded (stand nearer the art's middle, or give x y z)`);
+  const high = Math.max(...blocks.map((b) => b.pos.y)) + 1;
+  if (art.y < -64 || art.y + high - 1 > 319) throw new Error(`map: y ${art.y} puts the art outside -64..319 (it is ${high} high)`);
+  const skipped = unknown.reduce((a, u) => a + u.count, 0);
+  // (short: the instant build's lines say it, and its end line must keep its read back; the note says the square)
+  const label = `file ${file} map at ${layout.x} ${art.y} ${layout.z}${skipped && o.skipUnknown ? `, ${skipped} unknown skipped` : ''}`;
+  const resolved = ['file', name, 'map', String(layout.corner.x), String(art.y), String(layout.corner.z), ...(o.skipUnknown ? ['skip', 'unknown'] : [])];
+  const spec: BuildSpec = { kind: 'file', label, places: art.places, map: true, note: `map square ${layout.corner.x} ${layout.corner.z} to ${layout.corner.x + layout.maps.x * MAP_SIDE - 1} ${layout.corner.z + layout.maps.z * MAP_SIDE - 1}; ${art.note}`, digs: art.digs };
   return { ok: true, fetch: o.fetch, spec, args: resolved, ...(unknown.length ? { unknown } : {}) };
 }
 

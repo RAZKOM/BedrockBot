@@ -6,7 +6,7 @@
 // action (`!design change`, `!design turn`) is sent once: its inputs wait while it goes, the line under the change box
 // says it was sent (the card follows the call), done (a turn's new version) or not done and why (too long for the
 // panel's command, not an owner, the month's budget, no such design), and the words stay until the bot took them.
-import { COMMAND_MAX, type DesignsSummary } from '../shared.ts';
+import { commandMax, type DesignsSummary } from '../shared.ts';
 import { dur, nice, type El } from './dom.ts';
 import type { Page } from './page.ts';
 import { num } from './bom.ts';
@@ -81,7 +81,7 @@ export function createRun(page: Page): DesignRun {
 
   async function act(cmd: string, input: El | null): Promise<void> {
     if (sending) return;
-    if (cmd.length > COMMAND_MAX) return note(`Too long by ${cmd.length - COMMAND_MAX} characters: say it in fewer words.`, true);
+    if (cmd.length > commandMax(cmd)) return note(`Too long by ${cmd.length - commandMax(cmd)} characters: say it in fewer words.`, true);
     waiting(true);
     note('Sending ...');
     const r = await page.run(cmd);

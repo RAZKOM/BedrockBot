@@ -112,6 +112,17 @@ export const DESIGNS_POLL_MS = 5000;
  */
 export const COMMAND_MAX = 256;
 /**
+ * Track BD2: the words a `!design` takes from the panel or POST /api/cmd (a castle's words did not fit the 256 of a
+ * command: the game's chat line, which the game chat keeps); the line may be this long with room for its head
+ * (`!design change <name> `, `!design at x y z `, `!design bridge ... to ... using ... `).
+ */
+export const DESIGN_WORDS_MAX = 1000;
+export const DESIGN_COMMAND_MAX = DESIGN_WORDS_MAX + 160;
+/** Track BD2: the longest command POST /api/cmd takes for this line: a `!design` line's own, else COMMAND_MAX. */
+export function commandMax(text: string): number {
+  return /^!?\s*design(\s|$)/i.test(text.trim()) ? DESIGN_COMMAND_MAX : COMMAND_MAX;
+}
+/**
  * The panel's one outside library (health/panel/vendor.ts): three.js from the installed package, under VENDOR_PREFIX;
  * the page imports THREE_URL only when Designs opens (client/boot.ts). THREE_VERSION is the package's (a guard test).
  */

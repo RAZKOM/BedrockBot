@@ -88,8 +88,10 @@ A design, a preset or a structure file can be built at once too: add `instant` t
 | Command | What it does |
 |---|---|
 | `!build design <name> instant` | The design `!design` made, where it was made: its dug cells air, its site work and its structure. |
+| `!build design <name> at <x y z\|waypoint\|here> [rotation] instant` | The same design at another place: a copy there with its ground work fitted to the ground there, made with no call ([build.md](build.md) "A design built somewhere else"). |
 | `!build preset <name> [x y z] [rotation] instant` | A preset, placed as `!build preset` places it. |
 | `!build file <name> [x y z] [rotation] instant` | A structure file from the `builds` folder. |
+| `!build file <name> map [x z \| x y z] instant` | A map art on its map square, flat at one level a block over the ground's most common height (or the y given), with what stands over it cleared and a noob line added when the file has none ([build.md](build.md) "Instant builds"). |
 | `!build yes` / `!build no` | Runs the preview that waits, or drops it. |
 
 ```
@@ -111,9 +113,11 @@ bot can see, the whole box saved first so `!undo` puts it back. A block someone 
 build is left as it is and named in the preview (the design's own blocks from a version built before are replaced).
 A chest or a sign that is the build's block already keeps what is in it.
 
-After the commands the bot reads every cell back. When some are not as planned the end line says how many and where
-the first is, and what fixes them: the same command again (`instant` for commands, without it the bot places them
-by hand).
+After the commands the bot reads every cell back. A cell that is not as planned is set once more by itself (one
+`/setblock` each, up to 512 cells; the two halves of a door or a bed are left to the command again), and the end line
+says how many were (`(16 cells set a second time)`). When some are still not as planned the end line says how many
+and where the first is, and what fixes them: the same command again (`instant` for commands, without it the bot
+places them by hand).
 
 How fast: the bot sends `buildInstantRate` commands a minute at most (60 by default, up to 240): a build of fewer
 commands goes in one burst, about 0.15 s a command. A castle `!design` drew (1 695 blocks) took 183 commands: half a

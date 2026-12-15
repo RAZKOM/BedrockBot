@@ -18,7 +18,7 @@ import type { HealthRoute } from '../map/routes.ts';
 import { principalOf, RateLimiter, type PanelPrincipal } from './auth.ts';
 import { renderPanelPage } from './page.ts';
 import { liteState, type PanelState } from './state.ts';
-import { COMMAND_MAX } from './shared.ts';
+import { COMMAND_MAX, commandMax } from './shared.ts';
 
 export interface CommandResult {
   ok: boolean;
@@ -49,7 +49,7 @@ export interface PanelRouteDeps {
   preview?: (cmd: string) => unknown;
 }
 
-/** Longest command line accepted (game chat is 512). */
+/** Longest command line accepted (a `!design` line: shared.ts commandMax, Track BD2). */
 export const MAX_COMMAND_LENGTH = COMMAND_MAX;
 const MAX_BODY = 4096;
 /** `/icons/iron_sword.png`: an item name is lower-case words and digits (the namespace is left off). */
@@ -93,7 +93,8 @@ export function parseCommandBody(body: string): { text: string } | { error: stri
   const text = typeof raw === 'object' && raw !== null ? (raw as { text?: unknown }).text : undefined;
   if (typeof text !== 'string' || text.trim() === '') return { error: 'body must be JSON {"text":"!..."}' };
   const t = text.trim().replace(/[\r\n]+/g, ' ');
-  if (t.length > MAX_COMMAND_LENGTH) return { error: `command longer than ${MAX_COMMAND_LENGTH} characters` };
+  // (Track BD2: a `!design` line takes longer words: commandMax)
+  if (t.length > commandMax(t)) return { error: `command longer than ${commandMax(t)} characters` };
   return { text: t.startsWith('!') ? t : `!${t}` };
 }
 
@@ -164,7 +165,7 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
       }
       try {
         const cmd = new URL(req.url ?? '', 'http://panel').searchParams.get('cmd') ?? '';
-        send(res, 200, cmd.length > MAX_COMMAND_LENGTH ? { ok: false, lines: [`command longer than ${MAX_COMMAND_LENGTH} characters`] } : (deps.preview(cmd) ?? { ok: true, lines: [] }), method === 'HEAD');
+        send(res, 200, cmd.length > commandMax(cmd) ? { ok: false, lines: [`command longer than ${commandMax(cmd)} characters`] } : (deps.preview(cmd) ?? { ok: true, lines: [] }), method === 'HEAD');
       } catch (e) {
         send(res, 500, { error: e instanceof Error ? e.message : String(e) });
       }
