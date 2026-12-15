@@ -8,6 +8,7 @@
 // the queue, the panel's activity, !pause and !stop reach it. A teleport scan is done as a spectator, kept on disk
 // (skills/scan/state.ts) so a disconnect, a restart or a death puts the bot back where it started, in its game mode.
 import type { ChatLine } from './text.ts';
+import { plural } from './style.ts';
 import { testControlOf } from './commands-test.ts';
 import { flyControlOf } from './commands-fly.ts';
 import type { TagLike } from './levels.ts';
@@ -116,8 +117,8 @@ export function flyFacts(k: ReturnType<typeof readKit>, wornLimit: number, other
       const uses = legs.reduce((n, d) => n + tripUses(d, { hold: true }, k.elytraUnbreaking ?? 0), 0);
       const rockets = Math.ceil(legs.reduce((n, d) => n + rocketsFor(d), 0));
       const have = rocketsAtHand(k, otherRockets);
-      if (k.elytraLeft !== undefined && k.elytraLeft - wornLimit < uses) return { ok: false, why: `the elytra has ${k.elytraLeft} uses left (${wornLimit} kept for the landing) and the ${legs.length} flights need about ${uses}` };
-      if (have < rockets) return { ok: false, why: `the ${legs.length} flights need about ${rockets} rockets and I have ${have}` };
+      if (k.elytraLeft !== undefined && k.elytraLeft - wornLimit < uses) return { ok: false, why: `the elytra has ${k.elytraLeft} uses left (${wornLimit} kept for the landing) and the ${plural(legs.length, 'flight')} need about ${uses}` };
+      if (have < rockets) return { ok: false, why: `the ${plural(legs.length, 'flight')} need about ${rockets} rockets and I have ${have}` };
       return { ok: true };
     },
   };
@@ -262,7 +263,7 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
   };
 
   const startLine = (method: ScanMethod, plan: StopPlan, seconds: number, area: string, chunks: number, unseen: number): string => {
-    const stops = `${plan.stops.length} stop${plan.stops.length === 1 ? '' : 's'}`;
+    const stops = plural(plan.stops.length, 'stop');
     return `scanning ${area} by ${WAY[method]}: ${unseen} of ${chunks} chunks not seen, ${stops}, about ${timeWords(seconds)}`;
   };
 
@@ -296,7 +297,7 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
       const chunks = areaChunks(ask.area);
       const unseen = chunks.filter((k) => !c.known(k.cx, k.cz));
       const area = areaWords(ask.area);
-      if (unseen.length === 0) return reply(`scan: nothing to do: all ${chunks.length} chunks of ${area} are seen already`);
+      if (unseen.length === 0) return reply(`scan: nothing to do: all ${plural(chunks.length, 'chunk')} of ${area} are seen already`);
       const publisher = world.chunks.publisherRadius;
       const cover = coverOf(publisher);
       const from = { x: here.x, z: here.z };
@@ -327,7 +328,7 @@ export function registerScanCommands(d: CommandDeps, o: ScanOptions = {}): ScanC
           last = p.end;
           if (r.why) reply(r.why, r.state === 'done' ? 'normal' : 'quiet');
         });
-        log.info(`scan: ${area}: ${choice.method}, ${chunks.length} chunks, ${unseen.length} not seen, cover ${cover} (publisher ${publisher ?? '?'}), ${choice.plan.stops.length} stops (${choice.plan.order}, ${Math.round(choice.plan.blocks)} blocks), about ${Math.round(choice.seconds)} s`);
+        log.info(`scan: ${area}: ${choice.method}, ${plural(chunks.length, 'chunk')}, ${unseen.length} not seen, cover ${cover} (publisher ${publisher ?? '?'}), ${plural(choice.plan.stops.length, 'stop')} (${choice.plan.order}, ${Math.round(choice.plan.blocks)} blocks), about ${Math.round(choice.seconds)} s`);
         reply(startLine(choice.method, choice.plan, choice.seconds, area, chunks.length, unseen.length) + (processes.paused ? ' (held: !resume)' : ''));
       };
       void go();
