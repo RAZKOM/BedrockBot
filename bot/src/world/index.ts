@@ -295,6 +295,7 @@ export class World implements WorldView {
     this.on<P.ChangeDimension>('change_dimension', (p) => {
       self.dimension = p.dimension;
       self.pos = { x: p.position.x, y: p.position.y, z: p.position.z }; // feet (measured), approximate; the move_player after the ack is exact
+      self.moves = (self.moves ?? 0) + 1;
       chunks.clear(p.dimension);
       ents.clear();
     });
@@ -303,6 +304,7 @@ export class World implements WorldView {
     this.on<P.Respawn>('respawn', (p) => {
       if (p.state !== 1) return;
       self.pos = feet(p.position);
+      self.moves = (self.moves ?? 0) + 1;
       // decision 0168: after a death (the server's health 0) the body respawns whole; the dead body's health is not read
       // after it (a flight home took off at the death's health and landed at once for it). The server's next health says
       // the real value. (State 1 also comes at the join, before or after the first health: left alone then.)
@@ -314,6 +316,7 @@ export class World implements WorldView {
     this.on<P.MovePlayer>('move_player', (p) => {
       if (toBigInt(p.runtime_id) === self.runtimeId) {
         self.pos = feet(p.position);
+        if (p.mode !== 'head_rotation' && p.mode !== 'rotation') self.moves = (self.moves ?? 0) + 1; // the server moves its own player only to teleport or reset it
         self.yaw = p.yaw;
         self.pitch = p.pitch;
         self.onGround = p.on_ground;

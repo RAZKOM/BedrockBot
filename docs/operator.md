@@ -193,8 +193,8 @@ nothing left to see says so (`scan: nothing to do: all 1252 chunks of r=320 roun
 
 **Fresh.** The map fades what the bot saw long ago, so an area seen over weeks looks like a patchwork. `fresh` visits
 the whole area again, whatever the cache holds, with the same stops as an area never seen: every chunk is seen anew
-and the map draws it bright and current (for pictures of the map). It counts the chunks it refreshed; a teleport scan
-is the cheap way (a disc of 1024 is about 4 minutes of stops):
+and the map draws it bright and current, as loaded ground, for the next hour (for pictures of the map). It counts the
+chunks it refreshed; a teleport scan is the cheap way (a disc of 1024 is about 4 minutes of stops):
 
 ```
 !scan 1024 home fresh

@@ -39,7 +39,7 @@ import { PositionsLive } from './positions.ts'; // decision 0161: the live posit
 import type { BlockColours } from './icons/colours.ts';
 import { isLoopbackInterface, panelAuth, principalOf, RateLimiter, signInRoutes, type DiscordCodeSender, type PanelPrincipal } from './auth.ts';
 import { addressText, agoText, CONFIRM_MS, DeviceBook, devicesFileOf, type PendingDevice, type Subject } from './devices.ts'; // decision 0155: signed-in devices
-import { newScope, currentScope, outsideScope, personOf, playerPerson } from '../../chat/scope.ts';
+import { newScope, currentScope, laterAnswer, outsideScope, personOf, playerPerson, type CommandScope } from '../../chat/scope.ts';
 import { aRole, hideCommandText, isOwnerSetting, OWNER_SETTINGS, roleAllows, type Role } from '../../chat/roles.ts';
 import { LogRing } from './logRing.ts';
 import { panelRoutes, type CommandResult } from './routes.ts';
@@ -139,6 +139,15 @@ const CHAT_PEOPLE = 32;
  * says nothing at all costs its response this long.
  */
 export const FIRST_REPLY_MS = 3_000;
+/**
+ * Track MP2: how long POST /api/cmd waits for the answer of a command that said it answers later (chat/scope.ts
+ * answerLater: `!run`, `!test cmd`). A slash command waits its turn behind the runner's 60 a minute (up to a minute) and
+ * then up to 5 s for the server's answer; a script's burst of 200 had 102 answers come after the first 3 s and get
+ * `replies: []`.
+ */
+export const ANSWER_LATER_MS = 70_000;
+/** Track MP2: lines of one waited-for command kept (ChatTap.hold) whatever else the chat says meanwhile. */
+const HELD_MAX = 200;
 
 interface TapLine extends PanelChatLine {
   id: number;
@@ -163,6 +172,8 @@ export class ChatTap {
   private readonly recent: TapLine[] = [];
   /** Lines added so far (a line's id is its number). */
   total = 0;
+  /** Track MP2: every line of the scopes a caller waits on (hold), past the 64 `recent` keeps. */
+  private readonly held = new Map<number, TapLine[]>();
   private readonly capacity: number;
   /** Each listed line as it comes, with whom it is for (the stream's chat topic). */
   onLine: ((line: PanelChatLine, to: string | undefined) => void) | undefined;
@@ -189,7 +200,11 @@ export class ChatTap {
   add(text: string, sent: boolean, o: { to?: string; scope?: number; private?: boolean } = {}, ts = Date.now()): void {
     const line: TapLine = { id: ++this.total, ts, text, sent, ...o };
     push(this.recent, line, 64);
-    if (line.scope !== undefined) this.waiters.get(line.scope)?.();
+    if (line.scope !== undefined) {
+      const h = this.held.get(line.scope);
+      if (h && h.length < HELD_MAX) h.push(line);
+      this.waiters.get(line.scope)?.();
+    }
     if (line.private) return;
     if (line.to === undefined) push(this.shared, line, this.capacity);
     else {
@@ -230,9 +245,31 @@ export class ChatTap {
     });
   }
 
-  /** Lines added after `total` was `mark` that the command of scope `scope` may show: its own and everyone's. */
-  since(mark: number, scope?: number): string[] {
-    return this.recent.filter((l) => l.id > mark && ((scope !== undefined && l.scope === scope) || (!l.private && l.to === undefined))).map((l) => l.text);
+  /**
+   * Track MP2: keep every line of command scope `scope` from now until release(), for since(): a command waited on for a
+   * minute (ANSWER_LATER_MS) may say its answer after more than the 64 lines `recent` keeps.
+   */
+  hold(scope: number): void {
+    if (!this.held.has(scope)) this.held.set(scope, []);
+  }
+
+  release(scope: number): void {
+    this.held.delete(scope);
+  }
+
+  /**
+   * Lines added after `total` was `mark` that the command of scope `scope` may show: its own and everyone's (`own`: its
+   * own only, Track MP2: a minute's wait would take in every chore's line said meanwhile).
+   */
+  since(mark: number, scope?: number, own = false): string[] {
+    const out = this.recent.filter((l) => l.id > mark && ((scope !== undefined && l.scope === scope) || (!own && !l.private && l.to === undefined)));
+    const held = scope === undefined ? undefined : this.held.get(scope);
+    if (held?.length) {
+      const ids = new Set(out.map((l) => l.id));
+      for (const l of held) if (l.id > mark && !ids.has(l.id)) out.push(l);
+      out.sort((a, b) => a.id - b.id);
+    }
+    return out.map((l) => l.text);
   }
 
   /** The newest `n` lines `aud` reads (everyone's, its own; an owner every listed one), oldest first; `ids` for the chat topic. */
@@ -547,8 +584,8 @@ export function setupPanel(d: PanelDeps): Panel {
     pushT.unref();
   };
 
-  /** One command line through Chat.handle (see run); `mark` and `scope` to find its lines after the call. */
-  const start = (text: string, who?: PanelPrincipal): { result: CommandResult; mark?: number; scope?: number } => {
+  /** One command line through Chat.handle (see run); `mark` and `scope` to find its lines after the call; `hold`: ChatTap.hold its lines. */
+  const start = (text: string, who?: PanelPrincipal, hold = false): { result: CommandResult; mark?: number; scope?: CommandScope } => {
     // decision 0155: the device's player (else the first owner), with the device's role: the dispatch checks it
     const line = who?.player ? playerLine(who.player, text) : panelLine(chat.owners, text);
     if (!line) return { result: { ok: false, replies: [], error: 'no owner to run commands as (owners empty and consoleOwner off)' } };
@@ -558,21 +595,40 @@ export function setupPanel(d: PanelDeps): Panel {
     const mark = replies.total;
     // its replies go to whoever sent it (their devices) and the owners, unless said in the public chat
     const scope = newScope('panel', text, Date.now(), undefined, role, personsOf(who ?? TOKEN_WHO)[0]);
+    if (hold) replies.hold(scope.id);
     viaPanel(() => chat.handle(line, true, scope)); // decision 0059: command.received source panel; typed (the queue holds for it)
     pushSoon(); // decision 0061: the stream shows the effect without waiting for the sampler
-    return { result: { ok: true, replies: replies.since(mark, scope.id) }, mark, scope: scope.id };
+    return { result: { ok: true, replies: replies.since(mark, scope.id) }, mark, scope };
   };
   const run = (text: string, who?: PanelPrincipal): CommandResult => start(text, who).result;
   /**
    * POST /api/cmd (Track RF5): every command's first answer in its replies. A command that said nothing during its call
    * (it answers after an await: `!build file` plans first) is waited for, up to FIRST_REPLY_MS; later lines come on the
-   * chat topic as before.
+   * chat topic as before. Track MP2: a command that said its answer comes later (chat/scope.ts answerLater: `!run`,
+   * `!test cmd`) is waited for until that answer, up to ANSWER_LATER_MS, and its lines are all in the reply.
    */
   const runWaiting = async (text: string, who?: PanelPrincipal): Promise<CommandResult> => {
-    const { result, mark, scope } = start(text, who);
-    if (!result.ok || result.replies.length > 0 || mark === undefined || scope === undefined) return result;
-    await replies.firstOf(mark, scope, FIRST_REPLY_MS);
-    return { ok: true, replies: replies.since(mark, scope) };
+    const { result, mark, scope } = start(text, who, true);
+    if (scope === undefined) return result;
+    try {
+      const later = laterAnswer(scope);
+      if (!result.ok || mark === undefined || (result.replies.length > 0 && !later)) return result;
+      if (later) {
+        let limit: ReturnType<typeof setTimeout> | undefined;
+        const cap = new Promise<void>((r) => {
+          limit = outsideScope(() => setTimeout(r, ANSWER_LATER_MS));
+          limit.unref?.();
+        });
+        await Promise.race([later.catch(() => undefined), cap]);
+        clearTimeout(limit);
+        await new Promise<void>((r) => outsideScope(() => setTimeout(r, 0))); // the lines said with it in the same turn
+        return { ok: true, replies: replies.since(mark, scope.id, true) };
+      }
+      await replies.firstOf(mark, scope.id, FIRST_REPLY_MS);
+      return { ok: true, replies: replies.since(mark, scope.id) };
+    } finally {
+      replies.release(scope.id);
+    }
   };
 
   const urls = (): string[] => (plan.mode === 'off' || boundPort === undefined ? [] : panelUrls(plan.host, boundPort));

@@ -75,10 +75,14 @@ module.
 **Freshness.** A loaded (live) tile is drawn as it is. A remembered tile is mixed toward pale grey
 (`MAP_PALE`, 168 172 178) by
 
-    fade(age) = 0.25 + 0.35 x (1 - 2^(-age / 24 h))
+    fade(age) = ramp(age) x (0.25 + 0.35 x (1 - 2^(-age / 24 h)))
+    ramp(age) = 0 up to 1 h (MAP_FADE_GRACE_MS), then rising to 1 over the next hour (MAP_FADE_RAMP_MS)
 
-So it is 0.25 at once, 0.43 after a day, 0.51 after two days, and approaches 0.6. The older the memory, the paler the
-column. Loaded tiles have an outline on the debug page.
+So it is 0 for the first hour, 0.27 at two hours, 0.43 after a day, 0.51 after two days, and approaches 0.6. The
+older the memory, the paler the column, but memory less than an hour old looks like loaded ground: a disc refreshed by
+`!scan` (each chunk loaded for a moment, then remembered) drew as a patchwork of loaded and faded squares when the fade
+started at 0.25. A column's age counts from when the bot last held it: the cache stamps `updatedAt` when a column
+unloads (it saw every change while it was loaded). Loaded tiles have an outline on the debug page.
 
 The `surface` layer in a roofed dimension (the Nether) uses the cache's under-roof layer. The `class` layer is the
 cache's 2-bit classes (air, solid, water, lava) shaded by height.
@@ -102,8 +106,8 @@ them off. Nothing derived from the art is in git.
 | Tile changes | The `map` topic on the panel's stream (`GET /api/stream?topics=...,map`), an event topic. Every second, when the cache's revision moved, the server sends the tiles that changed in any registered window: `{from, rev, dim, tiles?, palFrom?, palette?}`. A message whose `from` is newer than the page's revision means one was missed, so the page fetches with `since` = its revision. A dimension change sends `{reset: true}` and the page reloads its window. With no streaming client nothing is sent, and the revision moves on, so a late client gets no backlog. A message holds at most the `mapMessage` budget (less 8 000 for its head and palette) of tiles; the rest wait for the next seconds, and every part but the last keeps `rev` = `from`, so a page's revision moves only once its window is whole (a missed part is fetched again with the 45 s touch). A record decoded again from the cache (a fetch of a window, the tile LRU) keeps the revision it was written with (`WorldCache` `recordRev`, rev 0 for one older than the process), so a fetch is never sent once more as a change (Track RF25: on the Realm a zoom out over a scanned disc sent the 1089 tiles of a radius 16 window again, 359 700 bytes, and the phone's stream was dropped). |
 | Positions | The `positions` topic, a state topic out of the replay ring that only a stream naming it gets (the page names it while the map shows and the tab is visible): `{dim, e: {id: [kind, x, y, z, yaw, name, face?]}}`. Sampled every 100 ms while such a stream listens. See "Live positions". |
 | Faces | `GET /api/face/<id>?v=<face>`: a player's face, 8 x 8 PNG, for an owner or a member (403 below, 401 not signed in, 404 no face); cached a day (the URL carries the face's version). See "Faces". |
-| Overlays | The `map-live` topic, a state topic (a snapshot, then deltas): `{dim, bot: [x, y, z, yaw], trail: [[x, z]...], path, goal, busy, result, ents: {id: [kind, type, x, y, z, name?]}, home, shelter, wps: [[name, x, y, z]...]}`. Sampled every second while a stream listens. |
-| Marks | `GET /api/marks?cx&cz&r` for the view's window, every 15 s while the map shows: chests with what the chest memory knows (`top`, `stacks`, `size`, `readAt`), herds, and `blocks` (ores, spawners, beds, stations, farmland, forests) from the cache's marks. |
+| Overlays | The `map-live` topic, a state topic (a snapshot, then deltas): `{dim, bot: [x, y, z, yaw], trail: [[x, z]...], path, goal, busy, result, ents: {id: [kind, type, x, y, z, name?]}, home, shelter, wps: [[name, x, y, z]...]}`. Sampled every second while a stream listens. A trail point `[x, z, 1]` is a jump to there, not joined to the one before (`MapBuilder.sample`): the server moved the body since the last point (`SelfState.moves`: its own `move_player`, a respawn, a dimension change) and it is over a block away, or a step over 4 blocks faster than 80 a second (the live markers' snap, decision 0161), or over 4 blocks after more than 5 s without a point. `/map.json`'s trail marks the same points `jump: true`. |
+| Marks | `GET /api/marks?cx&cz&r` for the view's window, every 15 s while the map shows: chests with what the chest memory knows (`top`, `stacks`, `size`, `readAt`), herds with when they were seen (`at`; a wild herd unseen for `HERD_MAP_MS`, 10 min, is left out, and the page fades each ring from 1 to 0.3 over that time), and `blocks` (ores, spawners, beds, stations, farmland, forests) from the cache's marks. |
 | Y-slice | `GET /api/map/slice?y&cx&cz&r&pal` (r up to 8): `{y, tiles: [{cx, cz, live, updatedAt, y, c, n?, p?}]}`. `c` is the cache class of each cell (64 bytes), and `n` + `p` the block names of loaded columns (u8 indices into `p`, which indexes the palette; 255 = air or unknown). Fetched per height. |
 | Overview | `GET /api/map/overview?lvl&rect&pal` (the index of the view) and `GET /api/map/overview?lvl&sq&pal` (a batch of squares), gzipped. No topic: see "Overview". |
 | Without the stream | The page polls `/api/map/tiles` every 2 s with `live=1` (the overlays come along) and the slice with it. The overview is asked the same way with or without the stream. |

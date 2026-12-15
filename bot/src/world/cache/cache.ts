@@ -369,6 +369,8 @@ export class WorldCache implements CachedTerrain {
     if (!s) return;
     this.live.delete(k);
     this.dirtyLive.delete(k);
+    // Track MP2: held until now, every change seen, so it is as of now (the map's fade counts from here, not from its load)
+    s.updatedAt = Date.now();
     this.store(dim, s);
     touchLru(this.decodedLru, k, s);
     if (this.memoKey === k) this.memoKey = Number.NaN;

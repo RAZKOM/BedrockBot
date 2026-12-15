@@ -55,9 +55,21 @@ import { BaseProcess, PRIORITY, type ProcessKind } from '../tasks/process/manage
 import { homeControlOf } from './commands-home.ts';
 import { readKit } from '../skills/fly/kit.ts';
 import { cutWords } from './style.ts';
+import type { TagLike } from './levels.ts';
+import { answerLater, currentScope, type CommandScope } from './scope.ts';
 
 /** At most this many runs in one series. */
 export const MAX_RUNS = 50;
+
+/**
+ * Track MP2: how `!run` and `!test cmd` say their lines. A command from the panel (its command bar, POST /api/cmd) or
+ * Discord gets them back on its own door (`to: 'own'`: the panel's bot chat and the route's answer, the Discord reply)
+ * and never in the game chat, whose reply queue a script's burst filled (200 commands: 173 results dropped); a command
+ * typed in the game or the console is answered there as before, `quiet`.
+ */
+export function slashReplyTag(scope: Pick<CommandScope, 'via'> | undefined): TagLike {
+  return scope?.via === 'panel' || scope?.via === 'discord' ? { level: 'quiet', to: 'own' } : 'quiet';
+}
 
 /**
  * `!test cmd`: the slash commands the bot never sends for anyone: the ones that change who may play or what a player may
@@ -646,21 +658,26 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
   };
 
   // `!run </command ...>` (decision 0155): the owner's slash command, sent as the bot, its answer said back. It needs the
-  // bot's operator rights (asked first), not testMode: it is the owner's own tool, the same body `!test cmd` had
-  const runSlash = (words: readonly string[], reply: (m: string, tag?: 'quiet') => void): void => {
+  // bot's operator rights (asked first), not testMode: it is the owner's own tool, the same body `!test cmd` had. Track
+  // MP2: every line of it goes back to its caller's own door (slashReplyTag), and the answer after the runner's turn is
+  // the command's answer for the panel's POST /api/cmd (answerLater: it waits for it, not only the first 3 s)
+  const runSlash = (words: readonly string[], reply: (m: string, tag?: TagLike) => void): void => {
+    const tag = slashReplyTag(currentScope());
     const c = parseSlash(words);
-    if ('error' in c) return reply(c.error);
-    void (async () => {
-      const op = await ops.ensure();
-      if (op.state !== 'op') {
-        reply(`run: ${op.state === 'unknown' ? `${NEEDS_OP} (${op.line})` : op.line}`, 'quiet');
-        return;
-      }
-      const r = await runner.run(c.command, { pace: true });
-      const said = `${r.ok ? `ok (${r.successCount})` : r.error ? `no answer (${r.error})` : r.noMatch ? 'ran, no match' : r.none ? 'ran, changed nothing' : 'refused'}${r.messageId ? `: ${r.messageId}${r.params.length ? ` [${r.params.join(', ').slice(0, 80)}]` : ''}` : ''}`;
-      log.info(`run: ${c.command}: ${said}, ${r.ms} ms`);
-      reply(`run ${c.command.split(' ')[0]}: ${said}`, 'quiet');
-    })();
+    if ('error' in c) return reply(c.error, tag);
+    answerLater(
+      (async () => {
+        const op = await ops.ensure();
+        if (op.state !== 'op') {
+          reply(`run: ${op.state === 'unknown' ? `${NEEDS_OP} (${op.line})` : op.line}`, tag);
+          return;
+        }
+        const r = await runner.run(c.command, { pace: true });
+        const said = `${r.ok ? `ok (${r.successCount})` : r.error ? `no answer (${r.error})` : r.noMatch ? 'ran, no match' : r.none ? 'ran, changed nothing' : 'refused'}${r.messageId ? `: ${r.messageId}${r.params.length ? ` [${r.params.join(', ').slice(0, 80)}]` : ''}` : ''}`;
+        log.info(`run: ${c.command}: ${said}, ${r.ms} ms`);
+        reply(`run ${c.command.split(' ')[0]}: ${said}`, tag);
+      })(),
+    );
   };
   chat.register({
     name: 'run',

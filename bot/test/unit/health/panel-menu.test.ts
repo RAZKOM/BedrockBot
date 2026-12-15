@@ -230,7 +230,7 @@ describe('GET /api/marks: chests and herds near the bot', () => {
     const m = mapMarks(src, { x: 0, y: -60, z: 0 });
     expect(m.chests.map((c) => [c.x, c.label, c.unreachable])).toEqual([[2, null, false], [3, null, true], [10, 'ores', false]]);
     expect(m.chests.some((c) => c.x === 500)).toBe(false);
-    expect(m.herds).toEqual([{ x: 5.5, y: -60, z: 5.5, n: 5, kind: 'cow', penned: true }]);
+    expect(m.herds).toEqual([{ x: 5.5, y: -60, z: 5.5, n: 5, kind: 'cow', penned: true, at: 0 }]); // penned: kept however old (Track MP2)
     expect(mapMarks(undefined, { x: 0, y: 0, z: 0 })).toEqual({ chests: [], herds: [] });
     expect(mapMarks(src, undefined)).toEqual({ chests: [], herds: [] });
     // decision 0062: what the chest memory knows of the contents (the map's tap)

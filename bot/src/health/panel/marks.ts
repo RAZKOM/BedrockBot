@@ -11,6 +11,7 @@ import type { HerdMark } from '../../world/cache/herds.ts';
 import type { CachedMark } from '../../world/cache/types.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { FOREST_LOGS, isLog, isOre } from './memory.ts';
+import { HERD_MAP_MS } from './shared.ts';
 
 export const MARKS_RADIUS = 256;
 export const MARKS_MAX = 200;
@@ -47,8 +48,11 @@ export interface PanelChestMark {
 
 export interface PanelMarks {
   chests: PanelChestMark[];
-  /** Herds: the mean position, the animals counted (wild + penned) and the biggest kind. */
-  herds: { x: number; y: number; z: number; n: number; kind: string; penned: boolean }[];
+  /**
+   * Herds: the mean position, the animals counted (wild + penned), the biggest kind and when the bot last saw it (ms;
+   * Track MP2: a wild herd unseen for HERD_MAP_MS is left out, the page fades the rest by it).
+   */
+  herds: { x: number; y: number; z: number; n: number; kind: string; penned: boolean; at: number }[];
   /** Decision 0062: block marks by kind: [x, y, z, name] (forest: [x, y, z, logs] at the logs' mean). */
   blocks?: Partial<Record<BlockMarkKind, [number, number, number, string | number][]>>;
 }
@@ -105,7 +109,7 @@ export function blockMarks(src: MarksSource, origin: Vec3, radius: number): NonN
   return out;
 }
 
-export function mapMarks(src: MarksSource | undefined, origin: Vec3 | undefined, radius = MARKS_RADIUS, max = MARKS_MAX): PanelMarks {
+export function mapMarks(src: MarksSource | undefined, origin: Vec3 | undefined, radius = MARKS_RADIUS, max = MARKS_MAX, now = Date.now()): PanelMarks {
   if (!src || !origin) return { chests: [], herds: [] };
   const records = src.chests?.all() ?? [];
   const partners = partnerKeys(records);
@@ -128,14 +132,17 @@ export function mapMarks(src: MarksSource | undefined, origin: Vec3 | undefined,
         .slice(0, 6),
       readAt: r.readAt,
     }));
-  const herds = (src.herds?.near(origin, radius) ?? []).slice(0, max).map((h) => {
-    const kinds = new Map<string, number>();
-    for (const rec of [h.wild, h.penned]) for (const [k, c] of Object.entries(rec)) kinds.set(k, (kinds.get(k) ?? 0) + c.adults + c.babies);
-    const top = [...kinds.entries()].sort((a, b) => b[1] - a[1])[0];
-    let n = 0;
-    for (const v of kinds.values()) n += v;
-    return { x: h.x, y: h.y, z: h.z, n, kind: top?.[0] ?? 'animal', penned: Object.keys(h.penned).length > 0 };
-  });
+  const herds = (src.herds?.near(origin, radius) ?? [])
+    .filter((h) => Object.keys(h.penned).length > 0 || now - h.at <= HERD_MAP_MS)
+    .slice(0, max)
+    .map((h) => {
+      const kinds = new Map<string, number>();
+      for (const rec of [h.wild, h.penned]) for (const [k, c] of Object.entries(rec)) kinds.set(k, (kinds.get(k) ?? 0) + c.adults + c.babies);
+      const top = [...kinds.entries()].sort((a, b) => b[1] - a[1])[0];
+      let n = 0;
+      for (const v of kinds.values()) n += v;
+      return { x: h.x, y: h.y, z: h.z, n, kind: top?.[0] ?? 'animal', penned: Object.keys(h.penned).length > 0, at: h.at };
+    });
   const out: PanelMarks = { chests, herds };
   if (src.summary) out.blocks = blockMarks(src, origin, radius);
   return out;

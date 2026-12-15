@@ -134,8 +134,8 @@ export const MapJsonSchema = z
     /** block names the tiles' `p` tables point at, with their map colours. */
     palette: z.array(MapPaletteEntrySchema),
     bot: z.object({ x: num, y: num, z: num, yaw: num }).nullable(),
-    /** Feet positions sampled about once a second (newest last). */
-    trail: z.array(Vec3Schema),
+    /** Feet positions sampled about once a second (newest last); `jump`: the bot got here by a jump (Track MP2: a teleport, a respawn, a gap), not joined to the point before. */
+    trail: z.array(Vec3Schema.extend({ jump: z.literal(true).optional() })),
     nav: z.object({
       busy: z.boolean(),
       running: z.string().nullable(),

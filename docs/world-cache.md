@@ -55,7 +55,7 @@ It is closed (written) on every graceful exit.
 | roof | int16 x 256 | highest roof block per column (the planner's sky rule: any collision box except leaves, and liquids) |
 | surface | name table + 5 bytes x 256 per layer | per column the block a 2D map shows, its y, and under a liquid the floor block and the depth; in the Nether a second layer under the roof ("Surface layer" below) |
 | marks | 6 bytes each + a name table | logs (natural, not stripped), chests, trapped / ender chests, barrels, shulker boxes (the chest memory `chests.json` beside the regions is docs/home.md), crafting tables, furnaces / blast furnaces / smokers (lit too), beds, mob / trial spawners, every `*_ore` and ancient debris, farmland, doors; with position and an `exposed` bit (a face touches air or water inside the chunk: an ore the bot could have seen) |
-| updatedAt | float64 | wall-clock ms of the last change seen |
+| updatedAt | float64 | wall-clock ms the column was last known as it is: its last change seen while loaded, or its unload (the map's fade counts from it) |
 
 Classes come from `skills/terrain/classify.ts`: danger (lava, fire, magma, cactus, campfires, sweet
 berry bush, wither rose, cobweb, powder snow, pointed dripstone, portals, lava cauldrons) is **avoid**;

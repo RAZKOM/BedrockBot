@@ -50,7 +50,7 @@ the under-roof layer, and the freshness fade.
 **Freshness.** A column the bot sees now is painted at full strength. A remembered column is mixed
 toward a pale grey (`MAP_PALE`, #a8acb2) by `0.25 + 0.35 × (1 − 2^(−age_h / 24))`, which is 0.25 at
 once and approaches 0.6. It is paled rather than darkened, so old ground still reads as ground and is
-not mistaken for shadow.
+not mistaken for shadow. (The addendum below gives memory under an hour old no fade.)
 
 ### 3. Map tiles on the push channel
 
@@ -157,3 +157,27 @@ land, and 12 messages, 37 445 B raw (2 830 B gzip) over ocean. The old page's po
 calls, would have moved 22 005 B raw (7 074 B gzip) on land and 39 959 B raw (6 402 B gzip) over ocean, because each
 answer repeats the overlays and the palette. The overlays come once a second as `map-live` deltas, which these counts
 do not include; the unit budget test measures a busy delta at 1 276 B.
+
+## Addendum (Track MP2, 2026-12-15): the map after a scan
+
+Shots of the panel's map taken for the docs after `!scan ... fresh` on the Realm showed three faults.
+
+1. **The fade gets an hour's grace.** A refreshed disc was a patchwork: chunks the bot held were drawn as they are, and
+   the chunks just refreshed were 0.25 toward grey at once, because each was loaded only for a moment. Memory less than
+   an hour old is now drawn as loaded ground. The old curve then comes in over the next hour: 0.27 at two hours, the same
+   0.43 after a day, 0.6 at most. Very old memory still looks old. A column's age counts from its unload (the cache
+   stamps `updatedAt` then), not from its load: while loaded the bot saw every change. See [../dev/map.md](../dev/map.md)
+   "Painting".
+2. **A jump breaks the trail.** `/tp`, a teleport scan, a respawn and a dimension change were drawn as straight lines
+   across the map. A trail point the bot jumped to is now sent as `[x, z, 1]` and drawn with no line to it. A jump is
+   any of these: the server moved the body since the last point and it is over a block away; a step faster than the
+   live markers' snap (decision 0161); or a step after more than 5 s without a point (the trail is sampled only while a
+   page watches).
+3. **Remembered herds fade, then go.** The light-green rings were herd marks. Every chunk where the bot saw a passive
+   food mob gets one, and they are kept for the hunts until the bot finds the place empty. A teleport scan saw them over
+   the whole disc. On the map a ring now fades from 1 to 0.3 over 10 minutes after the herd was seen. A wild herd is then
+   left off the map, and a penned one stays faint. The tap says when it was seen.
+
+   The pink crossed squares in the same shots are spawners from the cache's block marks: the dungeons and mineshaft
+   spawners of every chunk seen. The server sends whole chunks, so most of them are buried. They are blocks, not
+   remembered mobs, and stay as they are.

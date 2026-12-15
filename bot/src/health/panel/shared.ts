@@ -27,6 +27,8 @@ export const WINDOW_TTL_MS = 120_000;
 export const WINDOW_TOUCH_MS = 45_000;
 /** The map's marks (chests, ores, beds ...) are fetched again this often while the map shows. */
 export const MARKS_REFRESH_MS = 15_000;
+/** Track MP2: a herd's ring fades over this long after it was seen (ms); a wild one then goes (marks.ts). */
+export const HERD_MAP_MS = 600_000;
 /** Top-face textures: GET /tex/<block>.png (16 x 16). */
 export const TEX_PREFIX = '/tex/';
 /** localStorage keys: the dock's tab (decision 0156), the map's overlays and layer. */

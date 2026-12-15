@@ -195,7 +195,10 @@ whatever `replyTo` says), the panel's own bot chat for a panel command, the Disc
 game copy for a console, panel, Discord or queue command. `to: 'asker'` is the same but kept out of the panel's list
 too (a sign-in code). The log keeps either kind without its text (`(a line for the asker alone; its text is not
 logged)`), because members read the panel's log, and a queued job's end line names only whom it went to. `!discord` and all its parts answer so (a guard test runs each from the game, the panel and
-Discord and checks no such line takes the public chat). An operator on the
+Discord and checks no such line takes the public chat). `!run` and `!test cmd` from the panel (its command bar, a
+script's `POST /api/cmd`) or Discord say every line `to: 'own'` too, so a script's burst of slash commands never fills
+the game chat's reply queue (Track MP2); typed in the game or the console they answer there as other commands do. An
+operator on the
 server also sees the server's grey feedback line of every whisper while the `sendcommandfeedback` game rule is
 on (see Limits).
 

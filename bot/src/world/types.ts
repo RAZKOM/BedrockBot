@@ -92,6 +92,11 @@ export interface SelfState {
   gameMode: string;
   runtimeId: bigint;
   dimension: number;
+  /**
+   * Track MP2: the server moved the body this many times (its own move_player, a respawn, a dimension change): a
+   * teleport, never a walk. The map's trail breaks there (health/map/data.ts).
+   */
+  moves?: number;
 }
 
 export interface Correction {

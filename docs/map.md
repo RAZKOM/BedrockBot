@@ -8,7 +8,9 @@ the panel's preview with the exact `!command` (and a box's size), and **Run now*
 every panel action ([panel.md](panel.md) "The preview").
 
 The map is painted from the bot's world cache ([world-cache.md](world-cache.md)): loaded ground is bright, ground the
-bot only remembers is paler the older the memory, and ground it never saw is dark. The `/map` debug page
+bot only remembers is paler the older the memory, and ground it never saw is dark. Memory less than an hour old looks
+like loaded ground, so an area the bot has just walked through or scanned (`!scan`) draws evenly; the fade starts after
+that hour, so memory a day old still looks old. The `/map` debug page
 ([world-cache.md](world-cache.md) "Debug map") stays; it paints with the same colours.
 
 ## Views
@@ -53,8 +55,8 @@ it offers no Dig, because a pixel stands for many blocks.
 
 What a phone (360 x 640 CSS px) shows:
 
-- **Close** (3 CSS px a block, the start): about 120 x 213 blocks. Loaded chunks bright, remembered ones faded,
-  textures from 10 px a block. The status reads `N chunks`.
+- **Close** (3 CSS px a block, the start): about 120 x 213 blocks. Loaded chunks and those seen in the last hour
+  bright, older ones faded, textures from 10 px a block. The status reads `N chunks`.
 - **Out** (about 0.9 px a block): about 405 x 720 blocks. The overview fills every seen chunk at 4 blocks a pixel, the
   detailed map of the centre drawn over it. The status reads `N chunks, overview 1:4 (squares)`.
 - **Far** (down to 1/16 px a block): up to 5 760 x 10 240 blocks: the whole area the bot has seen, a pixel a chunk,
@@ -70,13 +72,13 @@ Each overlay has a switch in the layers panel.
 | id | Default | Data | Drawn as |
 |---|---|---|---|
 | `bot` | on | the bot's position and facing, about 10 times a second | its face in a white frame (or a circle with its first letter) and a small arrow for its facing, drawn last |
-| `trail` | on | where the bot went (about one point a second, 300 kept) | a faint line |
+| `trail` | on | where the bot went (about one point a second while the map shows, 300 kept) | a faint line; a jump (a teleport such as `!scan` or `/tp`, a respawn, a dimension change, or a stretch the map was not watching) breaks it, so it never crosses the map in a straight line |
 | `path` | on | the bot's planned path and goal | a yellow line and an X at the goal |
 | `waypoints` | on | the bot's waypoints | cyan diamonds, named at close zoom |
 | `home` | on | home and the night shelter | green (home) and violet (shelter) squares |
 | `players` | on | players the bot sees, about 10 times a second | their faces in a grey frame (or a circle with the first letter) and a small arrow for where they look; named at close zoom, under the mouse and after a tap |
 | `hostiles` | on | hostile mobs near the bot, about 10 times a second | red dots |
-| `passive` | on | passive and neutral mobs near the bot, about 10 times a second, and the herds the bot remembers | green dots; herds as rings (`herd: 5 cow (penned)`) |
+| `passive` | on | passive and neutral mobs near the bot, about 10 times a second, and the herds the bot remembers | green dots; herds as rings (`herd: 5 cow (penned)`, `seen 3 min ago`). A ring fades over 10 minutes after the bot last saw the herd; then a wild herd is left off the map (the bot still remembers it for its hunts) and a penned one stays faint |
 | `items` | off | items on the ground | small yellow dots |
 | `ores` | off | ores the bot's memory marks | diamonds coloured by ore (diamond cyan, iron tan, gold yellow ...). Off by default (the owner's choice): the marks include ores buried in stone the bot never saw (the server sends whole chunks), so it is x-ray. A switch stored by an older page is dropped once |
 | `chests` | on | the chests the bot remembers | brown squares; a tap shows what the bot knows is inside (`holds 12 coal, 3 iron ingot (2/27 slots)`, `read 3 min ago`) |
@@ -164,8 +166,9 @@ panel's menus do.
   its own shape). The bot's own skin is one of those unless it was given a classic one.
 - **A player is missing**: they are more than about 70 blocks from the bot. The server does not send the bot players
   out of that range.
-- **Ground you panned away from looks pale**: the page keeps tiles it showed before, but treats them as remembered once
-  they leave the detailed area; they are fetched fresh when you come back.
+- **Ground you panned away from looks pale after an hour**: the page keeps tiles it showed before, but treats them as
+  remembered once they leave the detailed area (they fade after the hour as any memory does); they are fetched fresh
+  when you come back.
 - **An action is missing from the sheet**: it does not apply there (Fly here needs an elytra, Dig a known solid block,
   Tunnel to here a block straight north, south, east or west of the bot).
 - **An action is greyed out with a reason**: the box is over one of the bot's limits ("Limits before sending"). Split

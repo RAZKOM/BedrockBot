@@ -177,11 +177,13 @@ describe('map painting (PAINT_JS)', () => {
     expect(b.top!.depth).toEqual(a.top!.depth);
   });
 
-  it('decision 0062: the freshness fade (live 0; remembered 0.25 + 0.35 x (1 - 2^(-age / 24 h)), at most 0.6)', () => {
+  it('decision 0062: the freshness fade (live 0; remembered 0 for an hour (Track MP2), then 0.25 + 0.35 x (1 - 2^(-age / 24 h)) ramped in over an hour, at most 0.6)', () => {
     const now = 1_800_000_000_000;
     const h = 3_600_000;
     expect(mapFade(true, now - 100 * h, now)).toBe(0);
-    expect(mapFade(false, now, now)).toBeCloseTo(0.25, 6);
+    expect(mapFade(false, now, now)).toBe(0);
+    expect(mapFade(false, now - h, now)).toBe(0);
+    expect(mapFade(false, now - 2 * h, now)).toBeCloseTo(0.25 + 0.35 * (1 - 2 ** (-2 / 24)), 6);
     expect(mapFade(false, now - 24 * h, now)).toBeCloseTo(0.425, 6);
     expect(mapFade(false, now - 48 * h, now)).toBeCloseTo(0.5125, 6);
     expect(mapFade(false, now - 10_000 * h, now)).toBeCloseTo(0.6, 6);

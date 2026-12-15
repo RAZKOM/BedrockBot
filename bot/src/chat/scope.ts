@@ -89,3 +89,21 @@ export function inScope<T>(s: CommandScope | undefined, fn: () => T): T {
 export function outsideScope<T>(fn: () => T): T {
   return outsideTrip(() => store.exit(fn));
 }
+
+/** Track MP2: the answers a command said would come after its call (answerLater), by scope. */
+const later = new WeakMap<CommandScope, Promise<unknown>>();
+
+/**
+ * Track MP2: the running command's answer comes when `p` settles (a slash command's result after the runner's pace and
+ * the server's answer: `!run`, `!test cmd`). The panel's POST /api/cmd waits for it (health/panel/index.ts
+ * ANSWER_LATER_MS) in place of the first line's short wait, so the result comes back to the caller however long the
+ * command waited for its turn. Outside a command's scope it does nothing.
+ */
+export function answerLater(p: Promise<unknown>, s: CommandScope | undefined = currentScope()): void {
+  if (s) later.set(s, p);
+}
+
+/** Track MP2: what the command of scope `s` said it answers after (answerLater), or undefined. */
+export function laterAnswer(s: CommandScope): Promise<unknown> | undefined {
+  return later.get(s);
+}

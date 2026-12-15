@@ -21,7 +21,7 @@ export interface MapColourSource {
 export interface MapSource {
   /** The world model (self, entities). */
   world?: {
-    self: { pos: Vec3; yaw: number; dimension: number };
+    self: { pos: Vec3; yaw: number; dimension: number; moves?: number };
     entities: ReadonlyMap<bigint, EntityInfo>;
     /** Decision 0062: a loaded block (the Y-slice of loaded columns); undefined = not loaded. */
     blockAt?(p: Vec3): { name: string } | undefined;
@@ -53,6 +53,15 @@ export interface MapQuery {
 
 const MAX_ENTITIES = 256;
 const TRAIL = 600;
+/**
+ * Track MP2: a trail step longer than this (blocks) and faster than TRAIL_JUMP_SPEED is a jump, not a way: the map
+ * drew teleports (`!scan`, `/tp`, a respawn) as straight lines across it. The same rule as the live markers' snap
+ * (decision 0161: over 4 blocks faster than 80 a second; an elytra with rockets flies about 35).
+ */
+export const TRAIL_JUMP_BLOCKS = 4;
+export const TRAIL_JUMP_SPEED = 80;
+/** Track MP2: two samples further apart than this (ms; the trail is sampled while a page watches) do not show the way between them. */
+export const TRAIL_GAP_MS = 5_000;
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -250,8 +259,8 @@ export interface MapLiveJson {
   dim: number;
   /** [x, y, z, yaw] of the feet, or null. */
   bot: [number, number, number, number] | null;
-  /** [x, z] feet positions about once a second, newest last (at most LIVE_TRAIL). */
-  trail: [number, number][];
+  /** [x, z] feet positions about once a second, newest last (at most LIVE_TRAIL); [x, z, 1]: a jump to here (Track MP2), not joined to the point before. */
+  trail: ([number, number] | [number, number, 1])[];
   /** The planned path ([x, y, z] blocks) when the navigator report has one, else null. */
   path: [number, number, number][] | null;
   goal: [number, number, number] | null;
@@ -285,21 +294,39 @@ function entityKind(e: EntityInfo): MapEntityJson['kind'] {
 /** Builds /map.json; keeps the bot trail between calls. */
 export class MapBuilder {
   private readonly src: MapSource;
-  private readonly trail: Vec3[] = [];
+  private readonly trail: (Vec3 & { jump?: true })[] = [];
   private lastTrailAt = 0;
+  /** Track MP2: the server's moves of the body (SelfState.moves) and the dimension at the last sample. */
+  private lastMoves: number | undefined;
+  private lastDim: number | undefined;
 
   constructor(src: MapSource) {
     this.src = src;
   }
 
-  /** Samples the bot position into the trail (at most once per 900 ms). */
+  /**
+   * Samples the bot position into the trail (at most once per 900 ms). Track MP2: a point the bot jumped to is marked
+   * `jump` (not joined to the one before): the server moved the body since the last sample (a teleport, a respawn, a
+   * dimension change) and it is more than a block away, or a step over TRAIL_JUMP_BLOCKS faster than TRAIL_JUMP_SPEED,
+   * or one after TRAIL_GAP_MS without a sample.
+   */
   sample(now = Date.now()): void {
     const p = this.position();
     if (!p || now - this.lastTrailAt < 900) return;
+    const dt = now - this.lastTrailAt;
     this.lastTrailAt = now;
+    const self = this.src.world?.self;
+    const moves = self?.moves ?? 0;
+    const dim = self?.dimension ?? 0;
+    const moved = this.lastMoves !== undefined && (moves !== this.lastMoves || dim !== this.lastDim);
+    this.lastMoves = moves;
+    this.lastDim = dim;
     const last = this.trail.at(-1);
-    if (last && Math.hypot(last.x - p.x, last.y - p.y, last.z - p.z) < 0.25) return;
-    this.trail.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) });
+    const d = last ? Math.hypot(last.x - p.x, last.y - p.y, last.z - p.z) : 0;
+    if (last && d < 0.25) return;
+    const far = d > TRAIL_JUMP_BLOCKS;
+    const jump = last !== undefined && ((moved && d > 1) || (far && (d * 1000) / Math.max(dt, 1) > TRAIL_JUMP_SPEED) || (far && dt > TRAIL_GAP_MS));
+    this.trail.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), ...(jump ? { jump: true as const } : {}) });
     if (this.trail.length > TRAIL) this.trail.shift();
   }
 
@@ -399,7 +426,7 @@ export class MapBuilder {
     return {
       dim: this.src.world?.self.dimension ?? 0,
       bot: pos ? [r1(pos.x), r1(pos.y), r1(pos.z), Math.round(this.src.world?.self.yaw ?? 0)] : null,
-      trail: this.trail.slice(-LIVE_TRAIL).map((p): [number, number] => [r1(p.x), r1(p.z)]),
+      trail: this.trail.slice(-LIVE_TRAIL).map((p): [number, number] | [number, number, 1] => (p.jump ? [r1(p.x), r1(p.z), 1] : [r1(p.x), r1(p.z)])),
       path: x.path ? x.path.map((p): [number, number, number] => [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)]) : null,
       goal: v3(x.goal),
       busy: x.skills?.busy === true,

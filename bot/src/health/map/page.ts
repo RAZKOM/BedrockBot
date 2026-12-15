@@ -106,10 +106,10 @@ ${PAINT_JS}
     const line = (pts, style, width) => {
       if (!pts || pts.length < 2) return;
       ctx.strokeStyle = style; ctx.lineWidth = width; ctx.beginPath();
-      pts.forEach((p, i) => { const [x, y] = toScreen(p.x + 0.5, p.z + 0.5); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      pts.forEach((p, i) => { const [x, y] = toScreen(p.x + 0.5, p.z + 0.5); i && !p.jump ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
       ctx.stroke();
     };
-    line(data.trail.map((p) => ({ x: p.x - 0.5, z: p.z - 0.5 })), 'rgba(255,255,255,0.35)', 1.5);
+    line(data.trail.map((p) => ({ x: p.x - 0.5, z: p.z - 0.5, jump: p.jump })), 'rgba(255,255,255,0.35)', 1.5);
     line(data.nav.path, '#f5c542', 2.5);
     const dot = (x, z, r, fill, label) => {
       const [sx, sy] = toScreen(x, z);

@@ -145,16 +145,22 @@ export function mapWaterShade(depth: number, x: number, z: number): number {
   return d < 0.5 ? MAP_HIGH : d > 0.9 ? MAP_LOW : 1;
 }
 
+/** Track MP2: memory younger than this (ms) is drawn as loaded ground (a fresh `!scan` draws evenly). */
+export const MAP_FADE_GRACE_MS = 3_600_000;
+/** Track MP2: then the fade comes in over this long (ms). */
+export const MAP_FADE_RAMP_MS = 3_600_000;
+
 /**
- * Freshness (docs/map.md): how far a remembered tile's colours move toward MAP_PALE. A loaded tile 0;
- * a remembered one 0.25 at once, then 0.25 + 0.35 x (1 - 2^(-age / 24 h)): 0.43 after a day, 0.51 after
- * two, 0.6 at most. Without a clock (`now` undefined) a remembered tile gets the 0.25.
+ * Freshness (docs/dev/map.md "Painting"): how far a remembered tile's colours move toward MAP_PALE. A loaded tile 0;
+ * a remembered one 0 for MAP_FADE_GRACE_MS, then ramp x (0.25 + 0.35 x (1 - 2^(-age / 24 h))), the ramp 0 to 1 over
+ * MAP_FADE_RAMP_MS: 0.43 after a day, 0.6 at most. Without a clock (`now` undefined) 0.25.
  */
 export function mapFade(live: boolean, updatedAt: number, now?: number): number {
   if (live) return 0;
   if (now === undefined || !(updatedAt > 0)) return 0.25;
-  const hours = Math.max(0, now - updatedAt) / 3_600_000;
-  return 0.25 + 0.35 * (1 - Math.pow(2, -hours / 24));
+  const age = Math.max(0, now - updatedAt);
+  const ramp = Math.min(1, Math.max(0, (age - MAP_FADE_GRACE_MS) / MAP_FADE_RAMP_MS));
+  return ramp * (0.25 + 0.35 * (1 - Math.pow(2, -age / 3_600_000 / 24)));
 }
 
 type AnyTile = MapTileJson | CompactTileJson;

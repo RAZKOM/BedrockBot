@@ -15,7 +15,7 @@ import { setup as connSetup } from '../connection-fakes.ts';
 
 /** The afk task with walking, plus the CLI's built-ins and hardening commands (index.ts order). */
 export function afkChat(settings = new RuntimeSettings(), values: Readonly<Record<string, unknown>> = {}) {
-  const { conn } = connSetup();
+  const { conn, clients } = connSetup();
   const chat = new Chat(conn, { log: silentLogger });
   let m: Mobility | undefined;
   const COMMON: CommonTaskOptions = { nudgeIntervalS: 240, heartbeat: false, home: undefined, shelter: undefined, walk: true, respawnDelayMs: 2000 };
@@ -37,5 +37,5 @@ export function afkChat(settings = new RuntimeSettings(), values: Readonly<Recor
   const task = afkTask.create(ctx);
   registerBuiltinCommands(chat, { conn, metrics: new Metrics(), position: () => undefined, quit: () => undefined, now: () => (task as WalkingTask).statusNow?.() });
   registerHardeningCommands(chat, { health: () => ({ health: 20, deaths: 0, dead: false }), position: () => undefined });
-  return { chat, task, settings };
+  return { chat, task, settings, conn, clients };
 }

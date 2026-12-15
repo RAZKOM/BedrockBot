@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Chat, parseOwners, type SaidLine } from '../../../src/chat/chat.ts';
 import type { Role } from '../../../src/chat/roles.ts';
 import type { ChatLine } from '../../../src/chat/text.ts';
+import * as scopeMod from '../../../src/chat/scope.ts'; // Track MP2's answerLater, read off the module
 import { registerBuiltinCommands, registerSettingsCommands } from '../../../src/chat/commands.ts';
 import { settingsLevels } from '../../../src/chat/levels.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
@@ -297,6 +298,30 @@ describe('panel over HTTP', () => {
     // a command that answers during its call is not held
     expect((await json(await post(base, '!pos', auth))).replies).toEqual(['pos 1.00 -60.00 2.00']);
   });
+
+  // Track MP2: a script's burst of 200 `!test cmd` had 102 answers come after the first 3 s (the runner's 60 a minute)
+  // and get `replies: []`; a command that says its answer comes later is waited for, and only its own lines come back
+  it('Track MP2: POST /api/cmd waits for a later answer past the first 3 s, with only that command\'s lines', async () => {
+    const { base, chat } = await startSeparate(TOKEN);
+    const answerLater = (scopeMod as unknown as { answerLater?: (p: Promise<unknown>) => void }).answerLater;
+    chat.register({ name: 'paced', help: 'answers when its turn comes', group: 'control', run: ({ reply }) => {
+      const p = (async () => {
+        await new Promise((r) => setTimeout(r, 200));
+        // a chore's lines meanwhile, more than the 64 the tap keeps for answers (no command's)
+        scopeMod.outsideScope(() => {
+          for (let i = 0; i < 70; i++) chat.say(`chore line ${i}`);
+        });
+        await new Promise((r) => setTimeout(r, FIRST_REPLY_MS + 300));
+        reply('paced: ok (1)', { level: 'quiet', to: 'own' });
+      })();
+      answerLater?.(p);
+    } });
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const t0 = Date.now();
+    const r = await json(await post(base, '!paced', auth));
+    expect(r).toEqual({ command: '!paced', ok: true, replies: ['paced: ok (1)'] });
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(FIRST_REPLY_MS + 400);
+  }, 15_000);
 
   it('Track RF5: ChatTap.firstOf ends at the first line of its own command (the lines of that turn with it), or at its time limit', async () => {
     const tap = new ChatTap();

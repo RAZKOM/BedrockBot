@@ -3,7 +3,7 @@
 // (chests with what the chest memory knows of their contents, ores by kind, spawners, beds, furnaces /
 // crafting tables, farmland, forests, herds). One marker list serves the drawing and the tap ("what is
 // here"). Every overlay id is in mapdefs.ts MAP_OVERLAYS (the switches) and docs/map.md (a guard test).
-import type { MapLiveJson, PanelMarks } from '../shared.ts';
+import { HERD_MAP_MS, type MapLiveJson, type PanelMarks } from '../shared.ts';
 import type { Ctx2D } from './dom.ts';
 import { nice } from './dom.ts';
 import { entityOverlay, MAP_OVERLAYS, oreColour } from './mapdefs.ts';
@@ -27,6 +27,8 @@ export interface Marker {
   shape: Shape;
   /** Lines for the info sheet (a chest's contents). */
   more?: string[];
+  /** Track MP2: its opacity (a herd's by its age), default 1. */
+  alpha?: number;
 }
 
 const COL: Record<string, string> = Object.fromEntries(MAP_OVERLAYS.map((o) => [o.id, o.colour]));
@@ -52,7 +54,8 @@ export function markers(live: MapLiveJson | null, marks: PanelMarks | null, on: 
       out.push({ x: c.x + 0.5, y: c.y, z: c.z + 0.5, overlay: 'chests', colour: COL.chests!, label: `${nice(c.kind)}${c.label ? ` "${c.label}"` : ''}${c.unreachable ? ' (unreachable)' : ''}`, shape: 'square', more });
     }
   }
-  if (marks && on('passive')) for (const h of marks.herds) out.push({ x: h.x, y: h.y, z: h.z, overlay: 'passive', colour: COL.passive!, label: `herd: ${h.n} ${nice(h.kind)}${h.penned ? ' (penned)' : ''}`, shape: 'ring' });
+  // Track MP2: a herd's ring fades from 1 to 0.3 over HERD_MAP_MS
+  if (marks && on('passive')) for (const h of marks.herds) out.push({ x: h.x, y: h.y, z: h.z, overlay: 'passive', colour: COL.passive!, label: `herd: ${h.n} ${nice(h.kind)}${h.penned ? ' (penned)' : ''}`, shape: 'ring', more: [`seen ${ago(h.at)}`], alpha: 1 - 0.7 * Math.min(1, Math.max(0, Date.now() - h.at) / HERD_MAP_MS) });
   if (live) {
     if (on('home') && live.home) out.push({ x: live.home[0] + 0.5, y: live.home[1], z: live.home[2] + 0.5, overlay: 'home', colour: COL.home!, label: 'home', shape: 'square' });
     if (on('home') && live.shelter) out.push({ x: live.shelter[0] + 0.5, y: live.shelter[1], z: live.shelter[2] + 0.5, overlay: 'home', colour: '#c08cff', label: 'shelter', shape: 'square' });
@@ -79,14 +82,15 @@ export function nearMarkers(list: readonly Marker[], bx: number, bz: number, r =
     .map((e) => e.m);
 }
 
-function line(g: Ctx2D, v: ViewXf, pts: readonly (readonly number[])[], style: string, width: number, dx = 0): void {
+/** `xz`: [x, z] points, [x, z, 1] a jump to it (Track MP2: no line), else [x, y, z]. */
+function line(g: Ctx2D, v: ViewXf, pts: readonly (readonly number[])[], style: string, width: number, dx = 0, xz = false): void {
   if (pts.length < 2) return;
   g.strokeStyle = style;
   g.lineWidth = width * v.dpr;
   g.beginPath();
   pts.forEach((p, i) => {
-    const q = v.toScreen(p[0]! + dx, p[p.length === 2 ? 1 : 2]! + dx);
-    if (i) g.lineTo(q[0], q[1]);
+    const q = v.toScreen(p[0]! + dx, p[xz ? 1 : 2]! + dx);
+    if (i && !(xz && p[2] === 1)) g.lineTo(q[0], q[1]);
     else g.moveTo(q[0], q[1]);
   });
   g.stroke();
@@ -95,7 +99,7 @@ function line(g: Ctx2D, v: ViewXf, pts: readonly (readonly number[])[], style: s
 /** Draws the switched-on overlays; `w` / `h` = the canvas (markers outside are skipped). */
 export function drawOverlays(g: Ctx2D, v: ViewXf, live: MapLiveJson | null, list: readonly Marker[], on: (id: string) => boolean, w: number, h: number): void {
   const r = v.dpr;
-  if (live && on('trail')) line(g, v, live.trail, 'rgba(230,234,240,0.45)', 1.5);
+  if (live && on('trail')) line(g, v, live.trail, 'rgba(230,234,240,0.45)', 1.5, 0, true);
   if (live && on('path') && live.path) line(g, v, live.path, COL.path!, 2.5, 0.5);
   if (live && on('path') && live.goal) {
     const q = v.toScreen(live.goal[0] + 0.5, live.goal[2] + 0.5);
@@ -117,6 +121,7 @@ export function drawOverlays(g: Ctx2D, v: ViewXf, live: MapLiveJson | null, list
     g.fillStyle = m.colour;
     g.strokeStyle = '#000';
     g.lineWidth = r;
+    g.globalAlpha = m.alpha ?? 1;
     if (m.shape === 'cell') {
       const s = Math.max(2, v.scale);
       g.fillRect(q[0], q[1], s, s);
@@ -158,6 +163,7 @@ export function drawOverlays(g: Ctx2D, v: ViewXf, live: MapLiveJson | null, list
       g.fillText(m.overlay === 'waypoints' ? m.label.replace(/^waypoint /, '') : m.label, q[0] + 7 * r, q[1] + 4 * r);
     }
   }
+  g.globalAlpha = 1;
   if (live?.bot && on('bot')) {
     const q = v.toScreen(live.bot[0], live.bot[2]);
     const yaw = (live.bot[3] * Math.PI) / 180;
