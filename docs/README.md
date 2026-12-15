@@ -58,14 +58,15 @@ anywhere in the repository names a heading that is not there.
 
 ### Screenshots
 
-Screenshots of the panel ([panel.md](panel.md) "Layout") in a test world while the bot farms a wheat field, with two
-test players on the map as their faces (headless browser; the item cells show the panel's drawn glyphs, the map its
-colours). On a desktop: [the map with a block's actions](media/panel-map.webp), [Items: what it carries](media/panel-cards.webp),
+Screenshots of the panel ([panel.md](panel.md) "Layout") on a real survival world, a Realm the bot lives on: the map
+round its home with the builds, a river and a cherry grove, what it really carries and keeps in its chests, and its
+own jobs while it farms the home field (headless browser; player names hidden; the item cells show the panel's drawn
+glyphs, the map its colours). On a desktop: [the map with a block's actions](media/panel-map.webp), [Items: what it carries](media/panel-cards.webp),
 [Items: a search over carried and stored](media/panel-storage.webp), [Activity: the queue and the results](media/panel-jobs.webp),
 [a question in the alert slot and Activity](media/panel-away.webp), [the preview before a command runs](media/panel-preview.webp).
 On a phone: [the Map tab](media/phone-map.webp), [the Items tab with a slot's menu](media/phone-cards.webp),
 [Now: the queue](media/phone-jobs.webp), [Now: the strip, a question and the last hour](media/phone-away.webp). The map
-while the bot harvests and replants a field: [map-farm.webp](media/map-farm.webp).
+while the bot harvests and replants a field of about 1 600 farmland by home: [map-farm.webp](media/map-farm.webp).
 
 ## Inside
 

@@ -167,7 +167,7 @@ The map never leaves the screen. Designs and Advanced widen the dock. The dock's
 (`localStorage` `bbpanel-view`, read and written in try/catch); a tiny script in `<head>` applies it
 before the first paint.
 
-![The desktop layout in a test world: the Now strip with the farm job, a question in the alert slot, the map with two players' faces, and Activity's queue and results](media/panel-jobs.webp)
+![The desktop layout on a real world: the Now strip, the map round the bot's home, and Activity's results: the queued jobs done after a farm run, one failed with Retry, and the question it asked](media/panel-jobs.webp)
 
 **Phone** (under 800 px, `PHONE_MAX_PX` 799): not the desktop squeezed. It opens on **Now**: the strip
 grown into a card, the alert with full-width buttons, then Activity. A tab bar holds Now, Map,
