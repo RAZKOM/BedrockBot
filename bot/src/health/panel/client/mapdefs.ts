@@ -31,12 +31,17 @@ export const MAP_OVERLAYS: readonly OverlayDef[] = [
   { id: 'items', label: 'items on the ground', colour: '#ffd27f', on: false, source: 'map-live' },
   { id: 'ores', label: 'ores', colour: '#7fe3ff', on: false, source: 'marks' },
   { id: 'chests', label: 'chests', colour: '#b5793a', on: true, source: 'marks' },
-  { id: 'spawners', label: 'spawners', colour: '#ff3fd2', on: true, source: 'marks' },
+  { id: 'spawners', label: 'spawners', colour: '#ff3fd2', on: false, source: 'marks' },
   { id: 'beds', label: 'beds', colour: '#e04848', on: true, source: 'marks' },
   { id: 'stations', label: 'furnaces and crafting tables', colour: '#c8a060', on: false, source: 'marks' },
   { id: 'farmland', label: 'farmland', colour: '#7a5230', on: true, source: 'marks' },
   { id: 'forests', label: 'forests', colour: '#2f8f3a', on: false, source: 'marks' },
 ];
+
+/** X-ray overlays turned off later, by prefs version (spawners: Track MP2). */
+const OFF_SINCE: Record<string, number> = { ores: 2, spawners: 3 };
+/** Keep switch `id` stored at prefs version `v`? (one stored before it went off is dropped once) */
+export const storedSwitch = (id: string, v: number): boolean => v >= (OFF_SINCE[id] ?? 0);
 
 /** Which overlay an entity kind belongs to (null: not drawn). */
 export function entityOverlay(kind: string): string | null {

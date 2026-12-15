@@ -131,9 +131,10 @@ export const PANEL_BUDGETS = {
    * 359 500. Track SC1 (the map's Scan this area box action and its limit in mapdefs.ts, `!scan` owner-only in
    * preview.ts) took it to 359 532 (41 modules, 120 248 gzip): raised to 360 000. Track MP2 (the trail's jumps and the
    * herd rings' fade in overlays.ts, the fade's hour of grace in paint.ts, HERD_MAP_MS in shared.ts) took it from 359 737
-   * to 360 713 (41 modules, 120 710 gzip): raised to 361 000.
+   * to 360 713 (41 modules, 120 710 gzip): raised to 361 000; its spawners default-off (mapdefs.ts storedSwitch, prefs
+   * version 3) took it to 361 037 (120 842 gzip): raised to 361 500.
    */
-  modules: 361_000,
+  modules: 361_500,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it

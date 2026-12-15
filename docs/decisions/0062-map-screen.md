@@ -180,4 +180,5 @@ Shots of the panel's map taken for the docs after `!scan ... fresh` on the Realm
 
    The pink crossed squares in the same shots are spawners from the cache's block marks: the dungeons and mineshaft
    spawners of every chunk seen. The server sends whole chunks, so most of them are buried. They are blocks, not
-   remembered mobs, and stay as they are.
+   remembered mobs, but the overlay is x-ray, as the ores' is, so it is now off by default like the ores. A
+   `spawners` switch stored by an older page is dropped once (map prefs version 3), as the `ores` one was.

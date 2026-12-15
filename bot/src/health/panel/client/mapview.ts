@@ -11,7 +11,7 @@ import type { Views } from './views.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
 import { dur, nice, type Ctx2D } from './dom.ts';
 import { boxCorners, setupGestures } from './mapinput.ts';
-import { MAP_OVERLAYS, type MapBox } from './mapdefs.ts';
+import { MAP_OVERLAYS, storedSwitch, type MapBox } from './mapdefs.ts';
 import { setupSheet } from './mapsheet.ts';
 import { drawOverlays, markers, nearMarkers, type Marker } from './overlays.ts';
 import { setupTextures, TEX_ZOOM } from './maptex.ts';
@@ -23,8 +23,8 @@ import { setupLiveLayer } from './positions.ts';
 import { OVERVIEW_COARSE } from '../shared.ts';
 
 
-/** 2: ore markers off by default (an `ores` switch stored by version 1 is dropped once). */
-const PREFS_V = 2;
+/** 2: ores off by default, 3: spawners (mapdefs.ts storedSwitch). */
+const PREFS_V = 3;
 
 interface Prefs {
   v: number;
@@ -55,7 +55,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
   try {
     const p = JSON.parse(ui.store.get(MAP_PREFS_KEY) ?? 'null') as Partial<Prefs> | null;
     if (p?.layer === 'class' || p?.layer === 'surface' || p?.layer === 'slice') prefs.layer = p.layer;
-    if (p?.ov) for (const k of Object.keys(prefs.ov)) if (typeof p.ov[k] === 'boolean' && !(k === 'ores' && (p.v ?? 1) < 2)) prefs.ov[k] = p.ov[k];
+    if (p?.ov) for (const k of Object.keys(prefs.ov)) if (typeof p.ov[k] === 'boolean' && storedSwitch(k, p.v ?? 1)) prefs.ov[k] = p.ov[k];
     if (typeof p?.tex === 'boolean') prefs.tex = p.tex;
   } catch {
     /* a broken entry: the defaults */

@@ -245,3 +245,21 @@ describe('MP2 3: `!run` and `!test cmd` answer their caller, not the game chat',
     tap.release?.(7);
   });
 });
+
+describe('MP2 follow-up: the spawners overlay is off by default, like the ores (both x-ray)', () => {
+  it('off in the switches, and a switch stored on by an older page is dropped once', async () => {
+    const defs = (await import('../../src/health/panel/client/mapdefs.ts')) as unknown as { MAP_OVERLAYS: readonly { id: string; on: boolean }[]; storedSwitch?: (id: string, v: number) => boolean };
+    expect(defs.MAP_OVERLAYS.find((o) => o.id === 'spawners')?.on).toBe(false);
+    expect(defs.MAP_OVERLAYS.find((o) => o.id === 'ores')?.on).toBe(false);
+    const kept = defs.storedSwitch;
+    expect(kept?.('spawners', 2)).toBe(false); // stored on by a page before the change: dropped
+    expect(kept?.('spawners', 3)).toBe(true); // stored by a page after it: the owner's own choice
+    expect(kept?.('ores', 1)).toBe(false);
+    expect(kept?.('ores', 2)).toBe(true);
+    expect(kept?.('chests', 1)).toBe(true);
+    // with the switch off the page draws no spawner marker
+    const marks = { chests: [], herds: [], blocks: { spawner: [[1, 20, 2, 'mob_spawner']] as [number, number, number, string][] } };
+    const on = (id: string): boolean => defs.MAP_OVERLAYS.find((o) => o.id === id)?.on ?? false;
+    expect(markers(null, marks, on).filter((m) => m.overlay === 'spawners')).toEqual([]);
+  });
+});

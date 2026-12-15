@@ -82,7 +82,7 @@ Each overlay has a switch in the layers panel.
 | `items` | off | items on the ground | small yellow dots |
 | `ores` | off | ores the bot's memory marks | diamonds coloured by ore (diamond cyan, iron tan, gold yellow ...). Off by default (the owner's choice): the marks include ores buried in stone the bot never saw (the server sends whole chunks), so it is x-ray. A switch stored by an older page is dropped once |
 | `chests` | on | the chests the bot remembers | brown squares; a tap shows what the bot knows is inside (`holds 12 coal, 3 iron ingot (2/27 slots)`, `read 3 min ago`) |
-| `spawners` | on | spawners | crossed squares |
+| `spawners` | off | spawners | crossed squares. Off by default for the same reason as ores: the marks include spawners buried in stone the bot never saw (the dungeons and mineshafts of every chunk seen), so it is x-ray. A switch stored by an older page is dropped once |
 | `beds` | on | beds | red squares |
 | `stations` | off | crafting tables, furnaces, smokers, blast furnaces | tan squares |
 | `farmland` | on | farmland | brown cells |

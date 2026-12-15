@@ -43,7 +43,8 @@ The map is a canvas in the panel's layout ([../panel.md](../panel.md) "Layout"):
 always shown on the left, under the Now strip and over the command bar; on a phone it is the Map tab. The Now strip
 carries what the map's own HUD did (health, food, the job with its ETA, Stop). The map's switches (layer, overlays,
 textures) are kept in `localStorage` `bbpanel-map`, in try/catch like every storage access; map prefs version 2 drops
-an `ores` switch stored by version 1 once. A page that does not show the map (`views.shows('map')` false: a phone on
+an `ores` switch stored by version 1 once, and version 3 a `spawners` one stored before it (Track MP2: both x-ray,
+off by default; `client/mapdefs.ts` `storedSwitch`). A page that does not show the map (`views.shows('map')` false: a phone on
 another tab) joins no map topic and fetches no tile until the map shows. Gestures are in `client/mapinput.ts`.
 
 **Limits before sending.** `boxLimit(id, box, feet?)` in `mapdefs.ts` holds the bot's limits for each box action as
