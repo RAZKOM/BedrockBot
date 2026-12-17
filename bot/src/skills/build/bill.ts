@@ -351,7 +351,12 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
   // (Track B20: a get that brought none this round is no raw material of a craft, nor is any item got the same way: a
   // gather of oak logs that found no tree is a gather of acacia logs too)
   const failedWays = new Set([...(input.failed ?? [])].map(getWay));
-  const raw = (i: string) => (getOf(i) !== undefined && !failedWays.has(getWay(i))) || smeltable(i);
+  const rawOf = new Map<string, boolean>(); // (Track PV1: asked thousands of times a plan)
+  const raw = (i: string): boolean => {
+    let v = rawOf.get(i);
+    if (v === undefined) rawOf.set(i, (v = (getOf(i) !== undefined && !failedWays.has(getWay(i))) || smeltable(i)));
+    return v;
+  };
   let crafts: ChainStep[] = [];
   let pool = new Map(pool0);
   const missing: { item: string; n: number }[] = [];

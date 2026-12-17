@@ -21,6 +21,7 @@
 //
 // Read-only: changing a design, making a version current, copying a preset and building are chat commands through
 // POST /api/cmd (`!design change ...`, `!design use ...`, `!design from ...`, `!build design ...`), checked by role there.
+import { statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import type { DesignCommand } from '../../chat/commands-design.ts';
@@ -31,8 +32,10 @@ import type { Logger } from '../../log.ts';
 import { designPlaces, designSite, type DesignFile } from '../../skills/build/design/answer.ts';
 import { presetStructure, type Preset } from '../../skills/build/design/presets.ts';
 import { columnIn, rowsOf, siteFromSnapshot, type SiteSnapshot } from '../../skills/build/design/site.ts';
-import { scanDesigns } from '../../skills/build/design/store.ts';
+import { snapshotCells } from '../../skills/build/design/need.ts';
+import { designPath, scanDesigns } from '../../skills/build/design/store.ts';
 import { askOf, designDiff, diffText, listVersions, loadSite, loadVersion, needOf, revOf } from '../../skills/build/design/versions.ts';
+import { DesignMissing, DesignsWorker, type DesignSpec, type ViewExtra, type WireNeed } from './designs-worker.ts'; // Track PV1
 import { readLayers } from '../../skills/build/formats/layers.ts';
 import { placeStructure } from '../../skills/build/formats/index.ts';
 import { blockId, type BuildBlock, type Cell } from '../../skills/build/types.ts';
@@ -55,6 +58,10 @@ export const LIST_TTL_MS = 30_000;
 export const TERRAIN_MAX = 24_000;
 /** decision 0170 addendum 5: a view with more cells than this (its lists together) is sent packed (packView). */
 export const PACK_FROM = 20_000;
+/** Track PV1: a view's answer or a bill is kept this long at most (the design and the stock are in its key; the world is not). */
+export const CACHE_MS = 120_000;
+/** Track PV1: answers kept of each (views, bills). */
+export const CACHE_MAX = 8;
 
 /** One saved design in the list. */
 export interface DesignRow {
@@ -293,6 +300,13 @@ export function presetRow(p: Preset): PresetRow {
 
 /** A kind's block states (the textures read them; the view itself does not carry them). */
 const KIND_STATES = new WeakMap<ViewKind, Readonly<Record<string, unknown>>>();
+/** Track PV1: a kind's block name as the design wrote it (its colour is the art's of it: colourOf). */
+const KIND_NAMES = new WeakMap<ViewKind, string>();
+
+/** Track PV1: what the main thread reads of a kind the worker made (its colour, its textures). */
+export function kindOrigin(k: ViewKind): { name: string; states: Readonly<Record<string, unknown>> | undefined } {
+  return { name: KIND_NAMES.get(k) ?? k.n, states: KIND_STATES.get(k) };
+}
 
 /** A palette of kinds shared by the view's parts. */
 class Palette {
@@ -312,6 +326,7 @@ class Palette {
       i = this.kinds.length;
       const k: ViewKind = { n: blockId(name), c: colourOf(name, this.art), b: s.boxes.flat(), ...(s.see ? { t: 1 as const } : {}) };
       if (states && Object.keys(states).length) KIND_STATES.set(k, states);
+      KIND_NAMES.set(k, name);
       this.kinds.push(k);
       this.at.set(key, i);
     }
@@ -539,7 +554,13 @@ export class DesignsLive {
   private off: (() => void) | undefined;
   private timer: NodeJS.Timeout | undefined;
   private list: { rev: number; at: number; rows: DesignRow[] } | undefined;
-  readonly stats = { refreshes: 0, lists: 0, views: 0 };
+  /** Track PV1: the views' answers and the bills, kept (CACHE_MS, CACHE_MAX each), and the ones being made. */
+  private readonly bodies = new Map<string, { at: number; v: { raw: Uint8Array; zip: Uint8Array } }>();
+  private readonly bills = new Map<string, { at: number; v: DesignBillView }>();
+  private readonly running = new Map<string, Promise<unknown>>();
+  private work: DesignsWorker | undefined;
+  /** views and bills made, answers kept and asked again, asks that joined one being made */
+  readonly stats = { refreshes: 0, lists: 0, views: 0, bills: 0, kept: 0, joined: 0 };
 
   constructor(o: DesignsLiveOptions) {
     this.o = o;
@@ -610,11 +631,49 @@ export class DesignsLive {
     };
   }
 
-  /** One design's version (or a preset) for the 3D view; a string: why there is none. */
+  /**
+   * One design's version (or a preset) for the 3D view, unpacked (the tests read it); a string: why there is none. Track
+   * PV1: a design's is laid out in the worker (DesignsWorker) with its bill (`bill`), its colours and textures read here.
+   */
   async view(q: { name?: string; rev?: number; preset?: string; tex?: boolean }): Promise<DesignView | string> {
-    const v = await this.plainView(q);
-    if (typeof v === 'string' || !q.tex) return v;
-    return this.textured(v);
+    const c = this.watch();
+    if (!c) return 'no designs in this task';
+    if (q.preset !== undefined) return this.presetOf(c, q.preset, q.tex === true);
+    const spec = this.specOf(c, q.name, q.rev);
+    if (typeof spec === 'string') return spec;
+    try {
+      this.stats.views++;
+      const { colours, extra } = await this.dressing(c, spec, q.tex === true);
+      return await this.worker().plain(spec, colours, extra);
+    } catch (e) {
+      if (e instanceof DesignMissing) return e.message;
+      throw e;
+    }
+  }
+
+  /** GET /api/designs/view's answer: packed JSON and gzipped (Track PV1: made in the worker, kept, made once). */
+  async viewBody(q: { name?: string; rev?: number; preset?: string; tex?: boolean }): Promise<{ raw: Uint8Array; zip: Uint8Array } | string> {
+    const c = this.watch();
+    if (!c) return 'no designs in this task';
+    if (q.preset !== undefined) {
+      const v = await this.presetOf(c, q.preset, q.tex === true);
+      if (typeof v === 'string') return v;
+      const w = packView(v);
+      return { raw: viewBody(w, false), zip: viewBody(w, true) };
+    }
+    const spec = this.specOf(c, q.name, q.rev);
+    if (typeof spec === 'string') return spec;
+    const tex = q.tex === true && !!this.o.textures;
+    try {
+      return await this.once(this.bodies, `v:${spec.name}|${spec.rev ?? ''}|${spec.stamp}|${c.stockKey()}|${tex ? 1 : 0}`, async () => {
+        this.stats.views++;
+        const { colours, extra } = await this.dressing(c, spec, tex);
+        return this.worker().body(spec, colours, extra);
+      });
+    } catch (e) {
+      if (e instanceof DesignMissing) return e.message;
+      throw e;
+    }
   }
 
   /** Whether the views can carry the game's textures (the art installed). */
@@ -622,76 +681,125 @@ export class DesignsLive {
     return !!this.o.textures;
   }
 
-  /** A view with its kinds' faces in an atlas; the view as it is when the art does not read (logged). */
-  private async textured(v: DesignView): Promise<DesignView> {
-    const t = this.o.textures;
-    if (!t) return v;
-    try {
-      const r = await t.view(v.kinds.map((k) => ({ n: k.n, s: KIND_STATES.get(k), b: k.b })));
-      return r.key ? { ...v, tex: { atlas: `${DESIGN_ATLAS_PREFIX}${r.key}.png`, cols: r.cols, rows: Math.ceil(r.tiles / r.cols), faces: r.faces } } : v;
-    } catch (e) {
-      this.o.log?.debug(`designs: the block textures did not read: ${e instanceof Error ? e.message : String(e)}`);
-      return v;
-    }
-  }
-
-  private async plainView(q: { name?: string; rev?: number; preset?: string }): Promise<DesignView | string> {
-    const c = this.watch();
-    if (!c) return 'no designs in this task';
+  /** A preset's view (small: on this thread), with its textures when asked. */
+  private async presetOf(c: DesignCommand, name: string, tex: boolean): Promise<DesignView | string> {
     this.stats.views++;
-    const art = await this.art(q);
-    if (q.preset !== undefined) {
-      const p = c.presets().get(q.preset);
-      if (!p) return `no preset ${q.preset}`;
-      return presetView(p, c.billOf(new Map(Object.entries(p.bill))).line, art);
+    const p = c.presets().get(name);
+    if (!p) return `no preset ${name}`;
+    const names = new Set<string>();
+    for (const v of Object.values(p.legend ?? {})) names.add(blockId(typeof v === 'string' ? v : v.name));
+    const v = presetView(p, c.billOf(new Map(Object.entries(p.bill))).line, await this.artOf(names));
+    if (!tex) return v;
+    const t = await this.texOf(v.kinds.map((k) => ({ n: k.n, s: KIND_STATES.get(k), b: k.b })));
+    return t ? { ...v, tex: t } : v;
+  }
+
+  /** A design's version as the worker is asked for it (Track PV1: its stamp changes when its file does); a string: no designs. */
+  private specOf(c: DesignCommand, name: string | undefined, rev: number | undefined): DesignSpec | string {
+    if (!c.dir || !name) return 'no such design';
+    let st = 'none';
+    try {
+      const f = statSync(designPath(c.dir, name));
+      st = `${f.mtimeMs}:${f.size}`;
+    } catch {
+      // (none: the worker says so)
     }
-    if (!c.dir || !q.name) return 'no such design';
-    const cur = listVersions(c.dir, q.name);
-    if (!cur.length) return `no design ${q.name}`;
-    const rev = q.rev ?? cur.find((v) => v.current)?.rev ?? cur[cur.length - 1]!.rev;
-    const d = loadVersion(c.dir, q.name, rev);
-    if (!d) return `${q.name} has no version ${rev}`;
-    const bom = billView(c, d, c.designBill(d));
-    return designView(c.dir, d, bom.total, art, bom);
+    return { dir: c.dir, name, ...(rev !== undefined ? { rev } : {}), stamp: `${c.rev}|${st}` };
   }
 
-  /** Track DG6: a design's version's bill now (GET /api/designs/bill); a string: why there is none. */
-  bill(q: { name: string; rev?: number }): DesignBillView | string {
-    const c = this.watch();
-    if (!c?.dir) return 'no designs in this task';
-    const cur = listVersions(c.dir, q.name);
-    if (!cur.length) return `no design ${q.name}`;
-    const rev = q.rev ?? cur.find((v) => v.current)?.rev ?? cur[cur.length - 1]!.rev;
-    const d = loadVersion(c.dir, q.name, rev);
-    if (!d) return `${q.name} has no version ${rev}`;
-    return billView(c, d, c.designBill(d));
+  /** What the main thread adds to a design's view: its kinds' colours, its bill and (asked) its textures. */
+  private async dressing(c: DesignCommand, spec: DesignSpec, tex: boolean): Promise<{ colours: number[]; extra: ViewExtra }> {
+    const [head, bom] = await Promise.all([this.worker().view(spec), this.billOfSpec(c, spec)]);
+    const art = await this.artOf(head.art);
+    const colours = head.kinds.map((k) => colourOf(k.name, art));
+    const t = tex ? await this.texOf(head.kinds.map((k) => ({ n: k.n, s: k.s, b: k.b }))) : undefined;
+    return { colours, extra: { bill: bom.total, bom, ...(t ? { tex: t } : {}) } };
   }
 
-  /** The panel map's colours of the names a view will show (computed once per name, kept by BlockColours). */
-  private async art(q: { name?: string; rev?: number; preset?: string }): Promise<((n: string) => number | null | undefined) | undefined> {
+  /** The panel map's colours of `names` (computed once per name, kept by BlockColours); none: the tables alone. */
+  private async artOf(names: Iterable<string>): Promise<((n: string) => number | null | undefined) | undefined> {
     const colours = this.o.colours;
     if (!colours) return undefined;
-    const c = this.watched;
-    const names = new Set<string>();
     try {
-      if (q.preset !== undefined) {
-        const p = c?.presets().get(q.preset);
-        for (const v of Object.values(p?.legend ?? {})) names.add(blockId(typeof v === 'string' ? v : v.name));
-      } else if (c?.dir && q.name) {
-        const vs = listVersions(c.dir, q.name);
-        const d = loadVersion(c.dir, q.name, q.rev ?? vs.find((v) => v.current)?.rev ?? 1);
-        if (d) {
-          for (const v of Object.values(d.legend)) names.add(blockId(typeof v === 'string' ? v : v.name));
-          for (const g of d.site) names.add(blockId(typeof g.block === 'string' ? g.block : g.block.name));
-          const snap = loadSite(c.dir, q.name, d.slice);
-          for (const [n] of snap?.kinds ?? []) names.add(blockId(n));
-        }
-      }
       await colours.load(names);
     } catch (e) {
       this.o.log?.debug(`designs: the block colours did not load: ${e instanceof Error ? e.message : String(e)}`);
     }
     return (n) => colours.peek(n);
+  }
+
+  /** decision 0061 addendum 2: a view's kinds' faces in an atlas; none when the art does not read (logged). */
+  private async texOf(kinds: { n: string; s: Readonly<Record<string, unknown>> | undefined; b: number[] }[]): Promise<DesignView['tex']> {
+    const t = this.o.textures;
+    if (!t) return undefined;
+    try {
+      const r = await t.view(kinds);
+      return r.key ? { atlas: `${DESIGN_ATLAS_PREFIX}${r.key}.png`, cols: r.cols, rows: Math.ceil(r.tiles / r.cols), faces: r.faces } : undefined;
+    } catch (e) {
+      this.o.log?.debug(`designs: the block textures did not read: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    }
+  }
+
+  /** Track DG6: a design's version's bill now (GET /api/designs/bill); a string: why there is none. */
+  async bill(q: { name: string; rev?: number }): Promise<DesignBillView | string> {
+    const c = this.watch();
+    if (!c?.dir) return 'no designs in this task';
+    const spec = this.specOf(c, q.name, q.rev);
+    if (typeof spec === 'string') return spec;
+    try {
+      return await this.billOfSpec(c, spec);
+    } catch (e) {
+      if (e instanceof DesignMissing) return e.message;
+      throw e;
+    }
+  }
+
+  /**
+   * Track PV1: the bill, kept until the design or the stock changes (or CACHE_MS): the cells it reads come from the
+   * worker, the world is read here in slices (need.ts snapshotCells), the need is counted in the worker, and the
+   * builder's bill of it here (the craft chain: milliseconds since chain.ts keeps what it searched).
+   */
+  private billOfSpec(c: DesignCommand, spec: DesignSpec): Promise<DesignBillView> {
+    return this.once(this.bills, `b:${spec.name}|${spec.rev ?? ''}|${spec.stamp}|${c.stockKey()}`, async () => {
+      const w = this.worker();
+      const world = c.designWorld();
+      let n: WireNeed;
+      if (world) {
+        const { cells } = await w.cells(spec);
+        n = await w.need(spec, await snapshotCells(world, cells));
+      } else n = await w.needAll(spec);
+      this.stats.bills++;
+      return billView(c, { name: spec.name, rev: n.rev }, c.billOfNeed({ need: new Map(n.need), blocksOf: new Map(n.blocksOf) }));
+    });
+  }
+
+  /** A kept result, the one being made, or a new one (Track PV1: two panels asking for the same make it once). */
+  private once<T>(kept: Map<string, { at: number; v: T }>, key: string, make: () => Promise<T>): Promise<T> {
+    const hit = kept.get(key);
+    if (hit && this.now() - hit.at < CACHE_MS) {
+      this.stats.kept++;
+      return Promise.resolve(hit.v);
+    }
+    const run = this.running.get(key);
+    if (run) {
+      this.stats.joined++;
+      return run as Promise<T>;
+    }
+    const p = make()
+      .then((v) => {
+        kept.delete(key);
+        kept.set(key, { at: this.now(), v });
+        while (kept.size > CACHE_MAX) kept.delete(kept.keys().next().value!);
+        return v;
+      })
+      .finally(() => this.running.delete(key));
+    this.running.set(key, p);
+    return p;
+  }
+
+  private worker(): DesignsWorker {
+    return (this.work ??= new DesignsWorker({ ...(this.o.log ? { log: this.o.log } : {}) }));
   }
 
   route(): HealthRoute {
@@ -724,13 +832,10 @@ export class DesignsLive {
           send(res, 400, { error: 'name (and rev, a whole number)' });
           return true;
         }
-        try {
-          const b = this.bill({ name, ...(n !== undefined ? { rev: n } : {}) });
-          if (typeof b === 'string') send(res, 404, { error: b }, method === 'HEAD');
-          else send(res, 200, b, method === 'HEAD');
-        } catch (e) {
-          send(res, 500, { error: e instanceof Error ? e.message : String(e) });
-        }
+        this.bill({ name, ...(n !== undefined ? { rev: n } : {}) }).then(
+          (b) => (typeof b === 'string' ? send(res, 404, { error: b }, method === 'HEAD') : send(res, 200, b, method === 'HEAD')),
+          (e: unknown) => send(res, 500, { error: e instanceof Error ? e.message : String(e) }),
+        );
         return true;
       }
       const preset = sp.get('preset');
@@ -740,8 +845,9 @@ export class DesignsLive {
         send(res, 400, { error: 'name (and rev, a whole number) or preset' });
         return true;
       }
-      this.view({ ...(name ? { name } : {}), ...(rev !== undefined ? { rev } : {}), ...(preset !== null ? { preset: preset.toLowerCase().slice(0, 40) } : {}), ...(sp.get('tex') === '1' ? { tex: true } : {}) }).then(
-        (v) => (typeof v === 'string' ? send(res, 404, { error: v }) : sendZipped(res, packView(v), method === 'HEAD', /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')))),
+      const zip = /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+      this.viewBody({ ...(name ? { name } : {}), ...(rev !== undefined ? { rev } : {}), ...(preset !== null ? { preset: preset.toLowerCase().slice(0, 40) } : {}), ...(sp.get('tex') === '1' ? { tex: true } : {}) }).then(
+        (v) => (typeof v === 'string' ? send(res, 404, { error: v }) : sendZipped(res, zip ? v.zip : v.raw, method === 'HEAD', zip)),
         (e: unknown) => send(res, 500, { error: e instanceof Error ? e.message : String(e) }),
       );
       return true;
@@ -768,6 +874,8 @@ export class DesignsLive {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     this.off?.();
+    void this.work?.stop();
+    this.work = undefined;
   }
 }
 
@@ -777,9 +885,9 @@ export function viewBody(v: WireView, zip: boolean): Buffer {
   return zip ? gzipSync(raw, { level: 6 }) : raw;
 }
 
-function sendZipped(res: ServerResponse, v: WireView, head: boolean, zip: boolean): void {
+function sendZipped(res: ServerResponse, body: Uint8Array, head: boolean, zip: boolean): void {
   if (res.headersSent) return;
-  const out = viewBody(v, zip);
+  const out = Buffer.isBuffer(body) ? body : Buffer.from(body.buffer, body.byteOffset, body.byteLength);
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': out.length, vary: 'accept-encoding', ...(zip ? { 'content-encoding': 'gzip' } : {}) });
   res.end(head ? undefined : out);
 }

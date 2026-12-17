@@ -129,6 +129,10 @@ same process (one `!stop` ends it all). The rules (`planChain`):
 - The obtain job never dyes: a recipe with a dye in it is left out of its plans (`noDyeRecipe`). The server's full
   recipe set re-dyes every wool colour and every bed from the others, and planning through all of them blocked the
   event loop 15 to 53 s before a step while the wool was missing. `!craft` alone still plans with every recipe.
+- An ingredient of a recolouring recipe (white wool from red wool and bone meal) is made without recolouring again,
+  and one search keeps what each step left, by the item, the count, the depth and everything else it reads: the same
+  plans in milliseconds where the whole search over the dyes took seconds ([design.md](design.md) "The panel's heavy
+  work").
 
 The refusal says what would be crafted first and, when the obtain job could get the rest, `!get <item> gets it all`:
 `craft: no cobblestone for stone_pickaxe (3 cobblestone missing; it would craft 1 crafting_table, 4 stick first; !get

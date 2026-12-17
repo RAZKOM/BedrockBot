@@ -92,7 +92,8 @@ interface State {
   uses: Map<string, Map<string, number>>;
 }
 
-const clone = (s: State): State => ({ pool: new Map(s.pool), steps: s.steps.map((x) => ({ ...x })), missing: new Map(s.missing), table: s.table, uses: new Map([...s.uses].map(([k, v]) => [k, new Map(v)])) });
+// (Track PV1: a step and a step's uses are replaced, never changed in place, so a copy shares them)
+const clone = (s: State): State => ({ pool: new Map(s.pool), steps: s.steps.slice(), missing: new Map(s.missing), table: s.table, uses: new Map(s.uses) });
 const missingTotal = (s: State): number => [...s.missing.values()].reduce((a, b) => a + b, 0);
 const prefScore = (names: readonly string[]): number => names.reduce((a, n) => a + (PREFERRED.includes(n) ? 1 : 0), 0);
 /** Materials missing in `t` that were not missing in `s` and that the caller cannot get. */
@@ -173,31 +174,107 @@ function cellsOf(r: Recipe): { name?: string; tag?: string; per: number }[] {
 }
 
 function addStep(s: State, step: ChainStep): void {
-  const same = s.steps.find((x) => x.item === step.item);
-  if (same) same.n += step.n;
+  const i = s.steps.findIndex((x) => x.item === step.item);
+  if (i >= 0) s.steps[i] = { ...s.steps[i]!, n: s.steps[i]!.n + step.n };
   else s.steps.push(step);
 }
 
+/** The 16 dye colours, the two-word ones first (an item's colour is the first that prefixes it). */
+const COLOURS = ['light_blue', 'light_gray', 'white', 'orange', 'magenta', 'yellow', 'lime', 'pink', 'gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
+/** An item without its colour (`red_wool` -> `wool`, `wool` -> `wool`). */
+export const uncoloured = (n: string): string => {
+  for (const c of COLOURS) if (n.startsWith(`${c}_`)) return n.slice(c.length + 1);
+  return n;
+};
+/**
+ * Track PV1: a recolouring recipe (`white_wool` from bone meal and `black_wool`): an ingredient is the item in another
+ * colour (or a tag the item itself is a member of).
+ */
+export function recolours(r: Recipe, item: string): boolean {
+  let by = RECOLOURS.get(r);
+  if (!by) RECOLOURS.set(r, (by = new Map<string, boolean>()));
+  let v = by.get(item);
+  if (v === undefined) by.set(item, (v = recoloursOf(r, item)));
+  return v;
+}
+const RECOLOURS = new WeakMap<Recipe, Map<string, boolean>>();
+function recoloursOf(r: Recipe, item: string): boolean {
+  const base = uncoloured(item);
+  return r.input.some((i) => !!i && ((i.name !== undefined && i.name !== item && uncoloured(i.name) === base) || (i.tag !== undefined && (TAGS[i.tag]?.(item) ?? false))));
+}
+
+/**
+ * Track PV1: one planChain's search: what each call of `need` left, by everything it reads (memo), and how many calls
+ * ran (calls). A colour ingredient of a recolouring recipe is made without recolouring again (`dyed`): before, white
+ * wool tried its 30 dye recipes, each the other 15 wools' 30, five deep (the Realm's whole recipe set: 6 s for a
+ * design's white wool, 13 s for a bed, the panel's bill and `!craft` alike). A wool made from another made from a
+ * third never needs less than the one made from the third at once, which the first level tries itself.
+ */
+interface Search {
+  memo: Map<string, State>;
+  calls: number;
+}
+/** Results a search keeps at most (a fresh call past it is computed, not kept). */
+const MEMO_MAX = 50_000;
+/** A call is kept only for an item of 2 recipes or more, and only when it made 4 calls or more (else as cheap as a key). */
+const MEMO_FROM = 2;
+const MEMO_CALLS = 4;
+
+const stateKey = (s: State): string => {
+  let k = s.table ? 'T' : 'F';
+  for (const [n, v] of s.pool) k += `|${n}=${v}`;
+  k += '#';
+  for (const x of s.steps) k += `|${x.item}=${x.n}${x.table ? 't' : ''}`;
+  k += '#';
+  for (const [n, v] of s.missing) k += `|${n}=${v}`;
+  k += '#';
+  for (const [n, u] of s.uses) {
+    k += `|${n}:`;
+    for (const [m, v] of u) k += `${m}=${v},`;
+  }
+  return k;
+};
+
 /** Take `count` of `item` from the pool, crafting what is short. Records what cannot be had in `s.missing`. */
-function need(index: Index, s: State, item: string, count: number, depth: number, path: ReadonlySet<string>, o: ChainOptions): void {
+function need(index: Index, s: State, item: string, count: number, depth: number, path: ReadonlySet<string>, o: ChainOptions, w: Search, dyed: boolean): void {
+  w.calls++;
   const have = s.pool.get(item) ?? 0;
   const take = Math.min(have, count);
   if (take > 0) s.pool.set(item, have - take);
   const short = count - take;
   if (short <= 0) return;
-  const recipes = depth >= (o.maxDepth ?? MAX_DEPTH) || path.has(item) ? [] : index.byOutput(item).filter((r) => (o.recipe?.(r) ?? true) && !r.input.some((i) => i && (i.name === item || (i.name !== undefined && path.has(i.name)))));
+  // (Track PV1: an item with one recipe or none is not worth a key over the whole state)
+  if (depth >= (o.maxDepth ?? MAX_DEPTH) || path.has(item) || index.byOutput(item).length < MEMO_FROM) {
+    needFresh(index, s, item, short, depth, path, o, w, dyed);
+    return;
+  }
+  // (Track PV1: the same call on the same state leaves the same state: every choice below reads only these)
+  const key = `${item}/${short}/${depth}/${dyed ? 1 : 0}/${[...path].sort().join(',')}/${stateKey(s)}`;
+  const hit = w.memo.get(key);
+  if (hit) {
+    Object.assign(s, clone(hit));
+    return;
+  }
+  const calls = w.calls;
+  needFresh(index, s, item, short, depth, path, o, w, dyed);
+  if (w.calls - calls >= MEMO_CALLS && w.memo.size < MEMO_MAX) w.memo.set(key, clone(s));
+}
+
+function needFresh(index: Index, s: State, item: string, short: number, depth: number, path: ReadonlySet<string>, o: ChainOptions, w: Search, dyed: boolean): void {
+  const recipes = depth >= (o.maxDepth ?? MAX_DEPTH) || path.has(item) ? [] : index.byOutput(item).filter((r) => (o.recipe?.(r) ?? true) && !r.input.some((i) => i && (i.name === item || (i.name !== undefined && path.has(i.name)))) && !(dyed && recolours(r, item)));
   let best: State | undefined;
   let bestKey: [number, number, number, number, number] | undefined;
   const next = new Set(path).add(item);
   for (const r of recipes) {
     const out = r.output[0];
     if (!out || out.count <= 0) continue;
+    const dye = dyed || recolours(r, item);
     const t = clone(s);
     const crafts = Math.ceil(short / out.count);
     const used: string[] = [];
     const uses = new Map<string, number>(); // Track B18
     if (needsTable(r) && !t.table) {
-      need(index, t, 'crafting_table', 1, depth + 1, next, o);
+      need(index, t, 'crafting_table', 1, depth + 1, next, o, w, dye);
       t.pool.set('crafting_table', (t.pool.get('crafting_table') ?? 0) + 1); // not consumed: placed and picked up again
       t.table = true;
     }
@@ -206,7 +283,7 @@ function need(index: Index, s: State, item: string, count: number, depth: number
       if (c.name !== undefined) {
         used.push(c.name);
         uses.set(c.name, (uses.get(c.name) ?? 0) + want);
-        need(index, t, c.name, want, depth + 1, next, o);
+        need(index, t, c.name, want, depth + 1, next, o, w, dye);
         continue;
       }
       // a tag: the first candidate that resolves with nothing missing, else the first one tried
@@ -216,7 +293,7 @@ function need(index: Index, s: State, item: string, count: number, depth: number
       for (const cand of tagCandidates(c.tag!, t, index, o)) {
         if (next.has(cand)) continue;
         const tt = clone(t);
-        need(index, tt, cand, want, depth + 1, next, o);
+        need(index, tt, cand, want, depth + 1, next, o, w, dye);
         const bad = badMissing(tt, t, o);
         if (bad < chosenBad) {
           chosen = tt;
@@ -238,7 +315,7 @@ function need(index: Index, s: State, item: string, count: number, depth: number
       uses.set(chosenName!, (uses.get(chosenName!) ?? 0) + want);
     }
     addStep(t, { item, n: crafts * out.count, table: needsTable(r) });
-    const u = t.uses.get(item) ?? new Map<string, number>();
+    const u = new Map(t.uses.get(item) ?? []);
     for (const [k, v] of uses) u.set(k, (u.get(k) ?? 0) + v);
     t.uses.set(item, u);
     t.pool.set(item, (t.pool.get(item) ?? 0) + crafts * out.count - short);
@@ -275,15 +352,21 @@ export function carried(slots: readonly (ItemStack | null | undefined)[], name: 
  */
 export function planChain(index: Index, targets: readonly { item: string; n: number }[], slots: readonly (ItemStack | null | undefined)[], o: ChainOptions = {}): ChainPlan {
   const s: State = { pool: usablePool(slots, o), steps: [], missing: new Map(), table: o.tableNear === true || carried(slots, 'crafting_table') > 0, uses: new Map() };
+  const w: Search = { memo: new Map(), calls: 0 };
   for (const t of targets) {
     const short = t.n - carried(slots, t.item);
     if (short <= 0) continue;
     // the carried targets stay targets (a tool is not in the pool anyway)
     s.pool.set(t.item, 0);
-    need(index, s, t.item, short, 0, new Set(), o);
+    need(index, s, t.item, short, 0, new Set(), o, w, false);
   }
+  chainStats.calls += w.calls;
+  chainStats.plans++;
   return { steps: s.steps, missing: [...s.missing.entries()].map(([item, n]) => ({ item, n })), left: s.pool, uses: s.uses };
 }
+
+/** Track PV1: planChain's work since the start (its `need` calls and plans), for the tests and the benches. */
+export const chainStats = { calls: 0, plans: 0 };
 
 /** `8 oak_planks, 4 stick, 1 crafting_table` */
 export function chainText(steps: readonly ChainStep[]): string {

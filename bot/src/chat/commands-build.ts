@@ -59,7 +59,8 @@ import { PRESETS_DIR, presetPath, presetStructure, shippedPresets, type Preset }
 import { readLayers } from '../skills/build/formats/layers.ts';
 import { designPath, loadDesign } from '../skills/build/design/store.ts';
 import { undoCells, undoDigs, type UndoCell } from '../skills/build/design/versions.ts';
-import { billWords, designBillOf, designNeed, type DesignBill } from '../skills/build/design/bom.ts'; // Track DG6
+import { billWords, designBillOf, type DesignBill } from '../skills/build/design/bom.ts'; // Track DG6
+import { designNeedNow, designParts, type DesignNeed } from '../skills/build/design/need.ts'; // Track PV1
 import { asBlockInfo, siteCellOf } from '../skills/build/design/site.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
 import { blockId, MAX_BUILD_CELLS, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from '../skills/build/types.ts';
@@ -1527,18 +1528,17 @@ export class BuildController {
    * reply, `!design bill`, `!build materials design` and the panel's table; the instant build reads it too.
    */
   designBillOf(d: DesignFile): DesignBill {
-    const site = this.partsLeft({ places: designPlaces(d), digs: [], site: designSite(d) }).site;
-    const sited = designNeed(site);
-    const holds = (b: BuildBlock, pl: Parameters<typeof cellFill>[0]): boolean => {
-      const w = this.h.world.blockAt(b.pos);
-      return !!w && cellFill(pl, w) === 'already';
-    };
-    const own = designNeed(designPlaces(d), holds);
-    const need = new Map(own.need);
-    for (const [k, n] of sited.need) need.set(k, (need.get(k) ?? 0) + n);
-    const blocksOf = new Map(own.blocksOf);
-    for (const [k, v] of sited.blocksOf) blocksOf.set(k, [...new Set([...(blocksOf.get(k) ?? []), ...v])]);
-    return designBillOf(need, this.designBill(Object.fromEntries(need)), blocksOf);
+    return this.designBillOfNeed(designNeedNow(this.h.world, designParts(d)));
+  }
+
+  /** Track PV1: the bill of a design's need counted elsewhere (the panel's worker, on a snapshot of `designWorld`). */
+  designBillOfNeed(n: DesignNeed): DesignBill {
+    return designBillOf(n.need, this.designBill(Object.fromEntries(n.need)), n.blocksOf);
+  }
+
+  /** Track PV1: the world a design's need reads (designNeedNow). */
+  designWorld(): BlockReader {
+    return this.h.world;
   }
 
   /** decision 0170: a design as the builder's parts see it. */

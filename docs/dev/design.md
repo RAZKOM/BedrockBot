@@ -20,7 +20,8 @@ writes both; the bot only ever builds what passed the checks.
 | `bot/src/skills/build/design/presets.ts` | the presets: their schema, their place in the repository, their copies, their line in the prompt |
 | `bot/src/skills/build/design/store.ts` | the designs folder and the month's spend |
 | `bot/src/skills/build/design/versions.ts` | a design's versions (the folder, list, load, make current), the kept site's file, what changed between two versions, the answer a change starts from, the cells a build over another version takes down first |
-| `bot/src/health/panel/designs.ts`, `designshapes.ts`, `vendor.ts`; `client/designs.ts`, `scene.ts`, `viewer.ts` | the panel's Designs screen: its topic and routes, the blocks' shapes and colours, three.js served from the package, the screen, the 3D view's pure half and its three.js half ([../panel.md](../panel.md) "Designs") |
+| `bot/src/health/panel/designs.ts`, `designs-worker.ts`, `designshapes.ts`, `vendor.ts`; `client/designs.ts`, `scene.ts`, `viewer.ts` | the panel's Designs screen: its topic and routes, its worker ("The panel's heavy work"), the blocks' shapes and colours, three.js served from the package, the screen, the 3D view's pure half and its three.js half ([../panel.md](../panel.md) "Designs") |
+| `bot/src/skills/build/design/need.ts` | a design's need now (what `!build design` still places), for the builder's bill and the panel's worker, and the snapshot of the cells it reads |
 | `bot/data/presets/<name>.json` | the presets that ship with the bot |
 | `bot/src/chat/commands-build.ts` | `!build design` and `!build preset`: the parts in order (`designArgs`, `presetArgs`, `nextPart`, `partsLeft`, `designThen`) |
 
@@ -365,6 +366,23 @@ neighbour counts as open): that castle draws 105 634 instances of 191 349 cells.
   nearest texel never reads a neighbour), about square, built on its first request from the package's PNGs and kept
   (24 atlases, 256 tile lists) by its key, a hash of its tiles; `GET /api/designs/atlas/<key>.png` serves it as
   immutable. Nothing of the art is in git.
+
+### The panel's heavy work
+
+Rule (Track PV1): nothing the panel asks for holds the bot's event loop: the Realm drops a bot whose loop stops for
+seconds. A design's view and its bill are made in a worker (`designs-worker.ts`, started on the first ask, ended after
+a minute idle): it reads the files, lays the view out, counts the need and writes the answer (packed, JSON, gzipped).
+The main thread keeps only what reads the bot's state, each piece short: the world at the cells the need reads, taken
+in slices of 8 ms (`need.ts` `snapshotCells`; the worker counts the need on that snapshot with the builder's own rule,
+`designNeedNow`), the builder's bill of the need, the colours and the textures. Each answer is kept by the design's
+name, version and file stamp and the stock's number (two minutes at most, as the world is not in the key), and an
+answer being made is shared: two panels opening one design make it once. A design 256 across on a 256 slice (over 300
+000 cells of structure and site work) opens with the loop's longest gap 19 ms on the Mac and again at once
+(`panel-designs-pv1.test.ts`). The bill's seconds were the craft chain's (`skills/craft/chain.ts`): white wool tried its
+30 dye recipes, each the other wools' 30, five deep, and a bed its 336 recipes over them (20 s for a house's bill on the
+Realm, 58 s for it on BDS); a wool made for a recolouring is now made without recolouring again, and a search keeps
+what each step left by everything it reads, so the same bills come in milliseconds; `!craft`, `!design` and `!build`
+read the same chain.
 
 ## A bridge
 

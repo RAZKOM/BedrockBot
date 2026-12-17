@@ -1,8 +1,10 @@
 // docs/dev/early-game.md "Craft chains": the chain planner on the early-game recipes recorded from BDS
 // 1.26.60.6: what is crafted first (planks, sticks, the table) and which raw materials are missing.
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { chainText, planChain } from '../../../src/skills/craft/chain.ts';
+import { billOf } from '../../../src/skills/build/bill.ts';
+import { chainStats, chainText, planChain, recolours, uncoloured } from '../../../src/skills/craft/chain.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
 import type { ItemStack } from '../../../src/world/types.ts';
@@ -129,5 +131,41 @@ describe('craft chains (Track E1)', () => {
     const p = planChain(index(), [{ item: 'stone_sword', n: 1 }], inv(item('stick', 1), item('cobblestone', 2), item('wooden_pickaxe'), item('crafting_table')), keep);
     expect(p.missing).toEqual([]);
     expect(p.steps.map((s) => s.item)).toEqual(['stone_sword']);
+  });
+});
+
+describe('Track PV1: the search on the server\'s whole wool, dye and bed recipes', () => {
+  // every recipe of white wool, a bed and a crafting table and of their ingredients, recursively (787 of BDS 1.26.60's
+  // 3287): before PV1 each bill below took 5 to 22 s (white wool tried its 30 dye recipes, each the other wools' 30,
+  // five deep); the Realm dropped the bot while the panel's bill of a house with beds and white wool ran 20 s
+  const wool = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/crafting-wool-bed-1.26.60.json.gz', import.meta.url))).toString('utf8')) as CraftingDataPacket & { items: Record<string, string> };
+  const idx = new RecipeIndex((id) => wool.items[String(id)]);
+  idx.handle(wool);
+  const bill = (need: Record<string, number>, home: Record<string, number>) => {
+    const b = billOf({ need: new Map(Object.entries(need)), loose: new Map(), home: new Map(Object.entries(home)), recipes: idx, furnaceNear: true });
+    return { crafts: b.crafts.map((c) => `${c.n} ${c.item}${c.table ? ' (table)' : ''}`), get: b.get.map((g) => `${g.n} ${g.item}`), cannot: b.cannot.map((c) => `${c.n} ${c.item}`) };
+  };
+
+  it('the same bills as the whole search made (recorded from it), in a few thousand calls', () => {
+    const calls0 = chainStats.calls;
+    expect(bill({ white_wool: 261 }, {})).toEqual({ crafts: ['261 white_wool'], get: ['1044 string'], cannot: [] });
+    expect(bill({ bed: 2, white_wool: 255 }, { white_wool: 47, oak_planks: 30 })).toEqual({ crafts: ['214 white_wool', '1 crafting_table', '2 bed (table)'], get: ['856 string'], cannot: [] });
+    expect(bill({ red_wool: 29, white_wool: 15, bed: 2 }, {})).toEqual({ crafts: ['21 white_wool', '12 oak_planks', '1 crafting_table', '2 bed (table)'], get: ['84 string', '3 oak_log'], cannot: ['29 red_wool'] });
+    expect(bill({ blue_wool: 61 }, { white_wool: 10, lapis_lazuli: 5 })).toEqual({ crafts: ['61 blue_dye', '51 white_wool', '61 blue_wool'], get: ['56 lapis_lazuli', '204 string'], cannot: [] });
+    expect(bill({ bed: 4 }, { red_wool: 6, oak_log: 3 })).toEqual({ crafts: ['16 oak_planks', '1 crafting_table', '12 white_wool', '4 bed (table)'], get: ['48 string', '1 oak_log'], cannot: [] });
+    // (measured: 4010 calls for the five; the whole search made millions)
+    expect(chainStats.calls - calls0).toBeLessThan(20_000);
+  });
+
+  it('a recolouring recipe is one whose ingredient is the item in another colour; a wool recoloured from a held wool is still planned', () => {
+    expect(uncoloured('light_blue_wool')).toBe('wool');
+    expect(uncoloured('blue_wool')).toBe('wool');
+    expect(uncoloured('bed')).toBe('bed');
+    const red = idx.byOutput('white_wool').find((r) => r.input.some((i) => i?.name === 'red_wool'))!;
+    const str = idx.byOutput('white_wool').find((r) => r.input.some((i) => i?.name === 'string'))!;
+    expect([recolours(red, 'white_wool'), recolours(str, 'white_wool')]).toEqual([true, false]);
+    const p = planChain(idx, [{ item: 'white_wool', n: 4 }], inv(item('red_wool', 4), item('bone_meal', 4)), {});
+    expect(p.steps.map((s) => `${s.n} ${s.item}`)).toEqual(['4 white_wool']);
+    expect(p.missing).toEqual([]);
   });
 });

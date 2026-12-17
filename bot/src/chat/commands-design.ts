@@ -71,10 +71,12 @@ import { FULL_TEXT_SIDE, SITE_MAX_SIDE, SITE_MAX_TALL, readSite, rowsOf, siteFro
 import { addSpend, cellBoxes, forgetDesign, freeName, listDesigns, loadDesign, monthByModel, monthSpend, spendFile } from '../skills/build/design/store.ts';
 import { placeAnswer, siteGroups, type BridgeMeta, type DesignAnswer, type DesignFile, type DesignLimits, type PlacedDesign } from '../skills/build/design/answer.ts';
 import { BRIDGE_LIMITS, bridgeAnswer, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type Segment } from '../skills/build/design/bridge.ts';
-import { answerOf, askOf, designDiff, diffText, keepFirst, listVersions, loadSite, needOf, nextRev, revOf, saveSite, saveVersion, useVersion, withoutDesign } from '../skills/build/design/versions.ts';
-import { billWords, countedName, countName, designBillOf, designNeed, materialsFact, num, plainName, type DesignBill } from '../skills/build/design/bom.ts'; // Track DG6
+import { answerOf, askOf, designDiff, diffText, keepFirst, listVersions, loadSite, nextRev, revOf, saveSite, saveVersion, useVersion, withoutDesign } from '../skills/build/design/versions.ts';
+import { billWords, countedName, countName, designBillOf, materialsFact, num, plainName, type DesignBill } from '../skills/build/design/bom.ts'; // Track DG6
 import { blockNamed, storedOffers, swapAnswer, swapPlan, swapSite, type SwapPart } from '../skills/build/design/swap.ts';
 import { designPlaces, designSite } from '../skills/build/design/answer.ts';
+import { designNeedAll, type DesignNeed } from '../skills/build/design/need.ts'; // Track PV1
+import type { BlockReader } from '../skills/build/sim.ts';
 import { DESIGN_LIMITS } from '../skills/build/design/answer.ts';
 
 export const DESIGN_HELP = '<words> | at <waypoint|x y z> <words> | change <name> <words> | turn <name> 90|180|270 | from <preset> [at <place>] [<words>] | bridge <x y z|waypoint|here> to <x y z|waypoint|here> [using <segment>] [<words>] | bill <name> | swap <name> <block> with <block> [only structure|site] | swap <name> stored | versions <name> | use <name> v<n> | list | forget <name> | presets | cost | status | cancel (Claude designs a build for where you stand; !build design <name> builds it)';
@@ -153,6 +155,10 @@ export interface DesignHost {
   bill(materials: Record<string, number>): Bill | undefined;
   /** Track DG6: a design's bill as the builder counts it now (BuildController.designBillOf); none: no builder. */
   designBill?(d: DesignFile): DesignBill | undefined;
+  /** Track PV1: the world the builder's design need reads (need.ts designNeedNow); none: no builder. */
+  designWorld?(): BlockReader | undefined;
+  /** Track PV1: the builder's bill of a design's need counted elsewhere (the panel's worker); none: no builder. */
+  designBillOfNeed?(n: DesignNeed): DesignBill | undefined;
   /** A structure file of this name is in a build folder (a design's name never shadows one). */
   taken(name: string): boolean;
   /** The presets a design may start from (presets.ts shippedPresets). */
@@ -317,10 +323,19 @@ export class DesignCommand {
   designBill(d: DesignFile): DesignBill {
     const b = this.h.designBill?.(d);
     if (b) return b;
-    const blocks = [...designSite(d), ...designPlaces(d)];
-    const { blocksOf } = designNeed(blocks);
-    const need = needOf(d);
-    return designBillOf(need, this.h.bill(Object.fromEntries(need)) ?? stockBill(need, this.h.stock(), (items) => this.h.canGet(items)), blocksOf);
+    return this.billOfNeed(designNeedAll(d));
+  }
+
+  /** Track PV1: the world the builder's design need reads; none: no builder (the bill is then designNeedAll's). */
+  designWorld(): BlockReader | undefined {
+    return this.h.designWorld?.();
+  }
+
+  /** Track PV1: the bill of a design's need counted elsewhere (the panel's worker): designBill's after its need. */
+  billOfNeed(n: DesignNeed): DesignBill {
+    const b = this.h.designBillOfNeed?.(n);
+    if (b) return b;
+    return designBillOf(n.need, this.h.bill(Object.fromEntries(n.need)) ?? stockBill(n.need, this.h.stock(), (items) => this.h.canGet(items)), n.blocksOf);
   }
 
   /** Track DG6: what the bot carries and has at home together, by item (the screen's offers, `swap stored`). */
@@ -1317,6 +1332,8 @@ function hostOf(d: CommandDeps, values: Readonly<Record<string, unknown>>): Desi
     canGet: (items) => buildControllerOf(d.task)?.canGet(items) ?? [],
     bill: (m) => buildControllerOf(d.task)?.designBill(m),
     designBill: (file) => buildControllerOf(d.task)?.designBillOf(file), // Track DG6
+    designWorld: () => buildControllerOf(d.task)?.designWorld(), // Track PV1
+    designBillOfNeed: (n) => buildControllerOf(d.task)?.designBillOfNeed(n),
     taken: (n) => shippedPresets().has(n) || dirs.filter((x) => x !== dir).some((x) => STRUCTURE_EXTENSIONS.some(([e]) => existsSync(join(x, `${n}${e}`)))),
     presets: () => shippedPresets(),
     self: () => d.world?.self.pos,
