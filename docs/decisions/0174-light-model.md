@@ -1,4 +1,4 @@
-# 0175: `!light`: the bot's own light model and Bedrock's spawn rule, measured on BDS
+# 0174: `!light`: the bot's own light model and Bedrock's spawn rule, measured on BDS
 
 Date: 2026-12-17. Status: accepted. It adds `!light` (Track LT1, [../light.md](../light.md)) and the truth pack's
 `light` and `spawnlog` commands. No new setting, no new dependency.

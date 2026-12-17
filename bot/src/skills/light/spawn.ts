@@ -1,4 +1,4 @@
-// Track LT1 (docs/light.md, decision 0175): where an overworld hostile can spawn. A cell is spawnable when a mob can
+// Track LT1 (docs/light.md, decision 0174): where an overworld hostile can spawn. A cell is spawnable when a mob can
 // stand in it (its feet cell and the cell over it hold no collision box and no liquid) on a floor with a whole top
 // face that mobs spawn on, and dark: its block light at most SPAWN_RULE.maxBlockLight (by day the sky must be dark
 // too). The rule was measured on BDS (docs/light.md "Measured on BDS"), not taken from Java.

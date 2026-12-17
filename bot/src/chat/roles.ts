@@ -136,7 +136,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   recover: 'member', // decision 0165 addendum: a member's own things only (checked by the command), an owner's anyone's
   // the rest: a member's
   build: (a) => (isInstantBuild(a) || isDesignAt(a) ? 'owner' : 'member'), // Track B33: an instant build changes the world with the game's commands; Track BD2: a design built elsewhere saves a copy (as `!design turn` saves a version)
-  light: (a) => (a.some((w) => w.toLowerCase() === 'instant') ? 'owner' : 'member'), // decision 0175: torches a member's; `instant` sets them with /setblock (a world command); its `!light yes` waits only for the owner who asked
+  light: (a) => (a.some((w) => w.toLowerCase() === 'instant') ? 'owner' : 'member'), // decision 0174: torches a member's; `instant` sets them with /setblock (a world command); its `!light yes` waits only for the owner who asked
   answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', chests: 'member', colors: 'member',
   come: 'member', compact: 'member', cook: 'member', craft: 'member', do: 'member', drop: 'member', eat: 'member',
   elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fish: 'member', fly: 'member', follow: 'member',

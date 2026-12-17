@@ -1,4 +1,4 @@
-// Track LT1 (docs/light.md, decision 0175): the light model. The client gets no light levels from the server, so the
+// Track LT1 (docs/light.md, decision 0174): the light model. The client gets no light levels from the server, so the
 // bot works them out from the blocks it knows: block light by a flood fill from every light source, and sky light down
 // each column and sideways. Everything here is pure.
 //

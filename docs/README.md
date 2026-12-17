@@ -331,5 +331,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0171](decisions/0171-the-build-is-the-ground.md): The build is the ground: its ladders, its doors and a rising column
 - [0172](decisions/0172-the-bow.md): The bow
 - [0173](decisions/0173-scan-as-a-spectator.md): A teleport scan runs as a spectator, and the way back is kept on disk
-- [0175](decisions/0175-light-model.md): `!light`: the bot's own light model and Bedrock's spawn rule, measured on BDS
+- [0174](decisions/0174-light-model.md): `!light`: the bot's own light model and Bedrock's spawn rule, measured on BDS
 <!-- decisions:end -->

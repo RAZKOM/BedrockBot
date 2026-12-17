@@ -1,4 +1,4 @@
-// Track LT1 (docs/light.md, decision 0175): the light model against the levels BDS gave (fixtures/light-scenes-1.26.65.json,
+// Track LT1 (docs/light.md, decision 0174): the light model against the levels BDS gave (fixtures/light-scenes-1.26.65.json,
 // from test/e2e/light-measure.test.ts), the spawn rule, the torch planner (cover, walls first, never by redstone or on
 // a farm), the survival job, the instant plan and the words.
 import { readFileSync } from 'node:fs';

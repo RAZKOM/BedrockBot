@@ -191,7 +191,7 @@ export function queueRefusal(name: string, args: readonly string[], has: (name: 
 /**
  * Decision 0157: an operator command changes the world at once, so the queue holds it only with `yes` at the end (its
  * preview seen first: typed, or the panel's); a bare `yes` / `no` answers a preview that waits. `!light` too (decision
- * 0175: its preview waits for a yes, so queued without one it would end having placed nothing).
+ * 0174: its preview waits for a yes, so queued without one it would end having placed nothing).
  */
 function operatorRefusal(n: string, args: readonly string[]): string | undefined {
   const a = (args[0] ?? '').toLowerCase();

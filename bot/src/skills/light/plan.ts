@@ -1,4 +1,4 @@
-// Track LT1 (docs/light.md, decision 0175): the torches that light an area. Everything here is pure.
+// Track LT1 (docs/light.md, decision 0174): the torches that light an area. Everything here is pure.
 //
 //   targets    the spawn spots of the area a hostile could spawn on now (spawn.ts darkSpots, at night: the block light)
 //   places     every cell of the area a torch can go: on a floor (a whole, solid top under it), on a post (a fence or a

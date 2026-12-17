@@ -49,7 +49,7 @@ import { registerAskCommands } from '../chat/commands-ask.ts';
 import { registerTestCommands } from '../chat/commands-test.ts';
 import { registerScanCommands } from '../chat/commands-scan.ts'; // Track SC1: !scan
 import { registerOperatorCommands } from '../chat/commands-operator.ts'; // decision 0157: !fill, !empty, !clone, !structure, !undo
-import { registerLightCommands } from '../chat/commands-light.ts'; // decision 0175: !light
+import { registerLightCommands } from '../chat/commands-light.ts'; // decision 0174: !light
 import { registerTradeCommands } from '../chat/commands-trade.ts'; // decision 0162: !trades, !trade
 import { registerMendingCommands } from '../chat/commands-mending.ts'; // decision 0162 addendum: !mending
 import { registerLearnCommands } from '../chat/commands-learn.ts'; // !learn: recorded flight paths
@@ -451,7 +451,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerFarmNewCommands(d, { clock }), // !farm new, the farm chore (farmFood), bread (after the farm, food, crafting, obtain and bed commands; docs/dev/farming.md "A starter farm", decision 0102)
       (d) => void registerTestCommands(d, { respawn, logger: ctx.logger('test') }), // !test, the op check, the recovery after a death behind testMode (after !fly; docs/runbook.md "The Realm as a test server")
       (d) => void registerOperatorCommands(d, { values: ctx.values }), // !fill, !empty, !clone, !structure, !undo: the game's commands, previewed, with an undo (after !run's runner and op check; decision 0157)
-      (d) => void registerLightCommands(d, { values: ctx.values }), // !light: torches against hostile spawns, survival or instant (after the operator commands: its instant run; decision 0175, docs/light.md)
+      (d) => void registerLightCommands(d, { values: ctx.values }), // !light: torches against hostile spawns, survival or instant (after the operator commands: its instant run; decision 0174, docs/light.md)
       (d) => void registerScanCommands(d, { values: ctx.values }), // !scan: an area's chunks seen by teleport, flight or walk (after !run's runner and op check and !fly; Track SC1)
       (d) => void registerTradeCommands(d, { containers, values: ctx.values, logger: ctx.logger('trade') }), // !trades, !trade: villager trading, the book kept in <config dir>/trades (after the supply layer and the waypoints; decision 0162)
       (d) => registerMendingCommands(d), // !mending: Mending books bought and put on gear (after the trade and the anvil of !repair; decision 0162)

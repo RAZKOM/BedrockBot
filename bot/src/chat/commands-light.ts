@@ -1,4 +1,4 @@
-// `!light` (docs/light.md, decision 0175): make an area or a build safe from hostile spawns with torches.
+// `!light` (docs/light.md, decision 0174): make an area or a build safe from hostile spawns with torches.
 //   !light <radius> [here | x y z | waypoint]     the square round the bot or a place (skills/light/args.ts)
 //   !light <design or waypoint>                   a saved design's box, or a waypoint's square
 //   !light x1 y1 z1 x2 y2 z2                      any box
