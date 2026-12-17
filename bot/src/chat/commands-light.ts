@@ -57,7 +57,7 @@ export function lightPreview(label: string, p: LightPlan, have: number, instant:
 export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly<Record<string, unknown>> } = {}): void {
   const { processes, mobility: mob, skills, world } = d;
   if (!processes || !mob || !skills || !world) {
-    d.chat.register({ name: 'light', help: '(needs walking)', run: ({ reply }) => reply(d.needsWalking('light')) });
+    d.chat.register({ name: 'light', help: '(needs walking)', group: 'work', run: ({ reply }) => reply(d.needsWalking('light')) });
     return;
   }
   const log = d.log;
@@ -105,7 +105,7 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
         if (supply && torches() < n) await supply.ensure('torch', n, { cancelled, home: true });
         if (torches() >= n || cancelled()) return undefined;
         const craft = craftControlOf(d.task);
-        if (!craft) return `${torches()} of ${n} torches: no crafter to make more`;
+        if (!craft) return `${torches()} of ${torchWords(n)}: no crafter to make more`;
         const plan = () => planChain(craft.recipes, [{ item: 'torch', n }], slots(), craft.chainOptions());
         let p = plan();
         // what the craft lacks (coal or charcoal, sticks or wood), from the boxes and the home chests
@@ -130,7 +130,7 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
         }
         if (torches() >= n) return undefined;
         const what = p.missing.length ? p.missing.map((m) => `${m.n} ${m.item}`).join(', ') : 'materials';
-        return `${torches()} of ${n} torches: short of ${what} (coal or charcoal and sticks)`;
+        return `${torches()} of ${torchWords(n)}: short of ${what} (coal or charcoal and sticks)`;
       },
       log,
     };
@@ -175,7 +175,10 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
 
   d.chat.register({
     name: 'light',
-    help: 'light an area against hostile spawns: !light <radius> [here | x y z | waypoint], !light <design>, !light x1 y1 z1 x2 y2 z2 [instant] [yes]; status, stop',
+    tier: 'more',
+    group: 'work',
+    example: '!light 16',
+    help: "<radius> [here | x y z | waypoint] | <design | waypoint> | x1 y1 z1 x2 y2 z2, each [instant] [yes] | yes | no | status | stop (as few torches as light every spot a hostile could spawn on: the count first, then yes; instant: by /setblock when I am op'd, !undo takes them away)",
     run: ({ args, sender, reply }) => {
       const a0 = (args[0] ?? '').toLowerCase();
       if (args.length === 1 && a0 === 'status') {
