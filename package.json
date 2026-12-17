@@ -28,6 +28,7 @@
     "config:init": "pnpm --filter bot exec node src/config/init.ts",
     "bot:check": "node bot/src/doctor/cli.ts",
     "bot:signout": "node bot/src/doctor/signout.ts",
-    "update:check": "pnpm --filter bot exec node src/update/cli.ts"
+    "update:check": "pnpm --filter bot exec node src/update/cli.ts",
+    "demo:build": "node bot/src/health/panel/demo/build.ts"
   }
 }

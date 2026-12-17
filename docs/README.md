@@ -69,6 +69,10 @@ On a phone: [the Map tab with a chest's actions](media/phone-map.webp), [the Ite
 [Now: the queue](media/phone-jobs.webp), [Now: the strip, a question and the last hour](media/phone-away.webp). The map
 while the bot harvests and replants the base's 20 x 20 field: [map-farm.webp](media/map-farm.webp).
 
+**Try it:** `pnpm demo:build` makes the real panel as a static page that plays a recorded session of the same base, on
+a loop, with no bot and no server: click through every screen and the phone layout; nothing typed there reaches a bot
+([dev/panel-demo.md](dev/panel-demo.md)).
+
 ## Inside
 
 ### How each feature works
@@ -100,6 +104,7 @@ while the bot harvests and replants the base's 20 x 20 field: [map-farm.webp](me
 - [dev/natural-language.md](dev/natural-language.md): `!do`: the model, the plan check and the commands it may run
 - [dev/map.md](dev/map.md): the map screen: tiles, layers and the data it reads
 - [dev/storage.md](dev/storage.md): the panel's Items, stored half: what it counts and from where
+- [dev/panel-demo.md](dev/panel-demo.md): the try-it page: the real panel as static files playing a recorded session, its build, its fake backend, re-recording and publishing
 - [dev/away.md](dev/away.md): away mode: the timeline, notes, questions and the webhook
 - [dev/events.md](dev/events.md): the event history: kinds, the file and its readers
 - [dev/discord.md](dev/discord.md): the Discord bot: the gateway, the security model, commands and replies

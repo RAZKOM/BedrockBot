@@ -246,6 +246,9 @@ export interface PageOptions {
   /** decision 0161: give the page requestAnimationFrame (frames wait in `frames`); `clock` is performance.now(). */
   raf?: boolean;
   clock?: { now: number };
+  /** Track DEMO1: the page's fetch and EventSource from elsewhere (the demo backend), in place of the queue and the fake stream. */
+  fetch?: (url: string, init?: { method?: string; body?: string }) => Promise<unknown>;
+  EventSource?: new (url: string) => unknown;
 }
 
 const QUIET = ['/api/timeline', '/api/jobs', '/api/away', '/api/storage', '/api/help'];
@@ -423,6 +426,7 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
   const fetch = (url: string, init?: { method?: string; body?: string }) => {
     h.fetched.push(url);
     if (init?.method === 'POST') h.posted.push((JSON.parse(init.body!) as { text?: string }).text ?? `${url} ${init.body!}`);
+    if (opts.fetch) return opts.fetch(url, init);
     const routed = h.route?.(url) ?? opts.route?.(url);
     if (routed) return routed();
     if (!opts.serve?.some((p) => url.startsWith(p))) {
@@ -450,7 +454,7 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     location: { href: '/' },
     performance: opts.clock ? { now: () => opts.clock!.now } : performance,
     atob: (s: string) => atob(s),
-    ...(opts.stream ? { EventSource: Source } : {}),
+    ...(opts.EventSource ? { EventSource: opts.EventSource } : opts.stream ? { EventSource: Source } : {}),
     ...(opts.raf ? { requestAnimationFrame: (fn: () => void) => h.frames.push(fn) } : {}),
     ...(opts.notify ? { notify: opts.notify } : {}),
   };
