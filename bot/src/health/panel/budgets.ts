@@ -79,8 +79,9 @@ export const PANEL_BUDGETS = {
    * raised to 210 500.
    * Track BW1's `mobBow` row took it to 211 085: raised to 211 500.
    * Track EL1's `repairSpares` row and the longer `autoRepair` description took it to 211 881: raised to 212 000.
+   * Track FD1's `foodFish` row took it to 212 460: raised to 213 000.
    */
-  html: 212_000,
+  html: 213_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -143,8 +144,9 @@ export const PANEL_BUDGETS = {
    * Decision 0110's `fightOrbs` row (Track K12) took it to 24 531: raised from 24 500. Decision 0157 addendum's
    * `buildInstantRate` row (Track B33) took it to 24 642: raised from 24 600. Track CB1's `buildInstantInFlight` row
    * took it to 24 755: raised from 24 700. Track DR1's `ironDoors` row took it to 24 807: raised from 24 800.
+   * Track FD1's `foodFish` row took it to 25 018: raised from 25 000.
    */
-  snapshot: 25_000,
+  snapshot: 25_100,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
   delta: 4_000,
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */

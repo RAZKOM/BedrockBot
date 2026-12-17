@@ -43,7 +43,8 @@
 // The food reserve (`foodReserve`, default 64 items) is filled by the best food carried: other food (cooked, bread,
 // ...) is still never unloaded and counts first; the crops fill what it leaves, the best (nutrition + saturation)
 // first; their surplus is unloaded like loot. Of each item the farm replants (wheat_seeds, beetroot_seeds, carrot,
-// potato; farm/crops.ts SEEDS) `seedReserve` (default 32) stays for `!farm`; the rest of the seeds goes too.
+// potato; farm/crops.ts SEEDS; Track FD1: cocoa beans and nether wart too, REPLANTS) `seedReserve` (default 32) stays for
+// `!farm`; the rest of the seeds goes too. The farm's own deposit keeps the same (farm/farmer.ts keepBack).
 //
 // decision 0096, docs/dev/pve.md "Milk on hand": `milkKeep` (default 2) milk buckets stay (milkReserve, keep reason
 // `milk_reserve`), and with fewer than that carried, the empty buckets that would refill the rest; further milk and
@@ -75,7 +76,7 @@ import { chestFamily, declaredFamily, FAMILY_NAMES, familyOf, familyStacks, type
 import { BOX_SLOTS, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS } from './boxing.ts';
 import { ENCH_MENDING, maxDurability } from '../survival/tools.ts';
 import { foodInfo } from '../survival/eat.ts';
-import { SEEDS } from '../farm/crops.ts';
+import { REPLANTS } from '../farm/crops.ts';
 import { armourSlotOf } from '../survival/armour.ts';
 import { gearClass, gearRank, goldKept, junkOf, type JunkPick } from '../inventory/junk.ts';
 
@@ -298,7 +299,7 @@ export function cropReserve(slots: readonly { name: string; count: number }[], f
   for (const s of slots) {
     const n = bareName(s.name);
     if (s.count <= 0 || isShulkerBox(n)) continue;
-    if (CROP_FOODS.has(n) || SEEDS.has(n)) have.set(n, (have.get(n) ?? 0) + s.count);
+    if (CROP_FOODS.has(n) || REPLANTS.has(n)) have.set(n, (have.get(n) ?? 0) + s.count);
     else {
       const f = foodInfo(n);
       if (f && !f.bad) other += s.count;
@@ -313,7 +314,7 @@ export function cropReserve(slots: readonly { name: string; count: number }[], f
     if (k > 0) out.set(n, k);
   }
   for (const n of have.keys()) {
-    const k = SEEDS.has(n) ? Math.max(out.get(n) ?? 0, Math.min(have.get(n)!, seeds)) : 0;
+    const k = REPLANTS.has(n) ? Math.max(out.get(n) ?? 0, Math.min(have.get(n)!, seeds)) : 0;
     if (k > 0) out.set(n, k);
   }
   return out;

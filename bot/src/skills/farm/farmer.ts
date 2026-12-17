@@ -42,6 +42,8 @@ import type { TripJob, TripResult } from '../home/trip.ts';
 import { BONE_MEAL, CROPS, FARMLAND, FARM_ITEMS, SEEDS, cropOf, fieldCell, posKey, scanField, type CropDef, type FieldCell, type FieldScan } from './crops.ts';
 import { aboutText, emptyField, FIELD_MAX, FIELD_RANGE, floodField, planRoute, routeSeconds, type ColumnKind, type Field, type RoutePlan, type StandOption } from './route.ts';
 import { plural } from '../../chat/style.ts';
+import { ExtraCrops, extraDone, extraLine, kindCounts, EXTRA_CROPS, type ExtraKind } from './extra.ts';
+import { heldBack, type UnloadSlot } from '../home/unloader.ts';
 
 export type FarmState = 'idle' | 'done' | 'scan' | 'walk' | 'harvest' | 'bonemeal' | 'till' | 'plant' | 'collect' | 'to_chest' | 'deposit' | 'waiting' | 'full' | 'paused' | 'stopped' | 'failed';
 
@@ -96,6 +98,26 @@ export interface FarmOptions {
    * `!farm` sets it; a `!get` of a crop clears it (the crop asked for stays carried). Default false.
    */
   stash?: boolean;
+  /**
+   * Track FD1 (skills/farm/extra.ts): once the field has nothing left to do, the other crops near it (melons, pumpkins,
+   * sugar cane, sweet berries, cocoa, nether wart) are harvested and kept up. Default true.
+   */
+  extra?: boolean;
+  /** Track FD1: that crop only (`!farm melon`, a `!get` of it): the farmland is left as it is, the pass takes that kind. */
+  only?: ExtraKind;
+}
+
+/**
+ * Track FD1: the unload chore's rules the farm's deposit keeps to (settings autoUnload, foodReserve, seedReserve,
+ * fireworksKeep, milkKeep; skills/home/unloader.ts heldBack). With `autoUnload` off the harvest stays carried unless the
+ * inventory is full; the food and seeds the unload would keep are never stored.
+ */
+export interface FarmKeepRules {
+  autoUnload: boolean;
+  foodReserve?: number;
+  seedReserve?: number;
+  fireworksKeep?: number;
+  milkKeep?: number;
 }
 
 /** Following the field: scan centres at most this far from the start, and at most this many of them. */
@@ -220,8 +242,8 @@ export interface FarmDeps {
     /** Item drops (entity tracker), for "is anything left to collect". */
     readonly entities?: ReadonlyMap<bigint, { type: string; pos: Vec3; item?: ItemStack }>;
   };
-  /** Bone meal / berry clicks (skills/farm/click.ts). */
-  click: (p: Vec3, item: string | null) => Promise<ClickResult>;
+  /** Bone meal / berry clicks (skills/farm/click.ts); `avoid`: items a null (any) hand must not hold (bone meal on a bush). */
+  click: (p: Vec3, item: string | null, opts?: { avoid?: readonly string[] }) => Promise<ClickResult>;
   /** Cancel a running click (stop()). */
   cancelClick?: () => void;
   /** Feet position when known. */
@@ -231,6 +253,8 @@ export interface FarmDeps {
   waitTicks: (n: number) => Promise<void>;
   /** Setting `useBoneMeal` (default true); read on every round (the settings can drive it). */
   useBoneMeal?: () => boolean;
+  /** Track FD1: the unload chore's rules (read at each deposit); undefined: none kept back, the end's stash allowed (tests). */
+  keepRules?: () => FarmKeepRules;
   log?: Logger;
   now?: () => number;
 }
@@ -605,20 +629,23 @@ export function countText(n: number): string {
  * Of each seed item (wheat seeds, beetroot seeds, carrots, potatoes) the stacks carried: `surplus`, those beyond what the
  * empty farmland still to plant wants (`wants` by seed item), and `wanted`, the kept ones but the largest. The largest
  * stack always stays (the margin: the replanting of the harvests to come), then stacks, largest first, until the
- * cells' need is covered.
+ * cells' need is covered. Track FD1: `keep` (the unload chore's reserve by item, FarmTask.keepBack) is kept before the
+ * cells' need and is never `wanted` (a full inventory stores the wanted stacks, never the reserve).
  */
-export function seedStacks(slots: readonly (ItemStack | null)[], wants: ReadonlyMap<string, number>): { surplus: ItemStack[]; wanted: ItemStack[] } {
+export function seedStacks(slots: readonly (ItemStack | null)[], wants: ReadonlyMap<string, number>, keep?: ReadonlyMap<string, number>): { surplus: ItemStack[]; wanted: ItemStack[] } {
   const inv = slots.slice(0, 36);
   const surplus: ItemStack[] = [];
   const wanted: ItemStack[] = [];
   for (const seed of SEEDS) {
     const stacks = inv.filter((s): s is ItemStack => s?.name === seed).sort((a, b) => b.count - a.count);
     const want = wants.get(seed) ?? 0;
+    const reserve = keep?.get(seed) ?? 0;
     let kept = 0;
     stacks.forEach((s, i) => {
-      if (i === 0 || kept < want) {
+      if (i === 0 || kept < reserve) kept += s.count;
+      else if (kept < want) {
         kept += s.count;
-        if (i > 0) wanted.push(s);
+        wanted.push(s);
       } else surplus.push(s);
     });
   }
@@ -633,17 +660,30 @@ export function seedStacks(slots: readonly (ItemStack | null)[], wants: Readonly
  * the chest and about 1 100 cells stayed empty. Track RF13: the surplus was stored only until 4 slots were free, so a
  * field with few empty cells kept 19 stacks (`keeping 1 216 carrot to plant` at each of 7 deposits on the Realm).
  */
-export function depositPlan(slots: readonly (ItemStack | null)[], wants: ReadonlyMap<string, number>, minFree: number): ItemStack[] {
+export function depositPlan(slots: readonly (ItemStack | null)[], wants: ReadonlyMap<string, number>, minFree: number, keep?: ReadonlyMap<string, number>): ItemStack[] {
   const inv = slots.slice(0, 36);
   let free = inv.filter((s) => !s).length;
   const out: ItemStack[] = [];
+  // Track FD1: of each produce `keep` holds back, the largest stacks stay until it is covered (food, sugar cane, wart)
+  const held = new Set<ItemStack>();
+  if (keep) {
+    for (const [name, n] of keep) {
+      if (!FARM_ITEMS.has(name) || SEEDS.has(name) || n <= 0) continue;
+      let kept = 0;
+      for (const s of inv.filter((x): x is ItemStack => x?.name === name).sort((a, b) => b.count - a.count)) {
+        if (kept >= n) break;
+        held.add(s);
+        kept += s.count;
+      }
+    }
+  }
   for (const s of inv) {
-    if (s && FARM_ITEMS.has(s.name) && !SEEDS.has(s.name)) {
+    if (s && FARM_ITEMS.has(s.name) && !SEEDS.has(s.name) && !held.has(s)) {
       out.push(s);
       free++;
     }
   }
-  const { surplus, wanted } = seedStacks(inv, wants);
+  const { surplus, wanted } = seedStacks(inv, wants, keep);
   for (const s of surplus) {
     out.push(s);
     free++;
@@ -733,11 +773,30 @@ export class FarmTask {
   private readonly plantedSeeds = new Map<string, number>();
   private paused = false;
   private beforePause: FarmState = 'scan';
+  /** Track FD1: the other crops near the field (skills/farm/extra.ts), worked once the field has nothing left to do. */
+  readonly extra: ExtraCrops;
+  /** the other crops were said this run. */
+  private extraSaid = false;
+  /** the extra pass found the inventory full with nothing the deposit may store: said once a run. */
+  private extraFullSaid = false;
 
   constructor(deps: FarmDeps) {
     this.d = deps;
     this.log = deps.log ?? silentLogger;
     this.now = deps.now ?? (() => Date.now());
+    this.extra = new ExtraCrops({
+      skills: deps.skills,
+      click: (p, item, o) => deps.click(p, item, o),
+      world: deps.world,
+      position: () => deps.position(),
+      waitTicks: (n) => deps.waitTicks(n),
+      onHarvest: (kind) => {
+        this.stats.harvested++;
+        this.stats.harvestedByCrop[kind] = (this.stats.harvestedByCrop[kind] ?? 0) + 1;
+      },
+      onReplant: () => this.stats.planted++,
+      ...(deps.log ? { log: deps.log } : {}),
+    });
   }
 
   get running(): boolean {
@@ -764,6 +823,9 @@ export class FarmTask {
     this.walkNotes = 0;
     this.outcome = undefined;
     this.plantedSeeds.clear();
+    this.extra.reset();
+    this.extraSaid = false;
+    this.extraFullSaid = false;
     // what was said is said again on the next command
     this.foundSaid = false;
     this.fullSaid = false;
@@ -837,7 +899,21 @@ export class FarmTask {
   /** One line for chat. */
   summary(): string {
     const s = this.stats;
-    return `farm: ${this.state}, ${s.harvested} harvested, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${s.trips} trips, ${s.rounds} rounds`;
+    return `farm: ${this.state}, ${s.harvested} harvested${this.byCrop()}, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${s.trips} trips, ${s.rounds} rounds`;
+  }
+
+  /**
+   * Track FD1: the harvests by crop when the run harvested more than one kind or another crop than the farmland's
+   * (` (40 wheat, 6 melon, 12 sugar cane)`); empty otherwise.
+   */
+  byCrop(): string {
+    const by = this.stats.harvestedByCrop;
+    const kinds = Object.keys(by).filter((k) => (by[k] ?? 0) > 0);
+    const one = kinds[0] ?? '';
+    if (kinds.length === 0 || (kinds.length === 1 && !(one in EXTRA_CROPS))) return '';
+    const farmland = kinds.filter((k) => !(k in EXTRA_CROPS)).map((k) => `${by[k]} ${k}`);
+    const extra = kindCounts(by);
+    return ` (${[...farmland, ...(extra ? [extra] : [])].join(', ')})`;
   }
 
   /**
@@ -848,7 +924,8 @@ export class FarmTask {
   endLine(): string {
     const s = this.stats;
     const took = Object.entries(s.taken).map(([k, v]) => `${countText(v)} ${k}`).join(', ');
-    const tail = `${s.harvested} harvested, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${s.trips} deposit trip${s.trips === 1 ? '' : 's'}${took ? `, took ${took} in ${s.takeTrips} trip${s.takeTrips === 1 ? '' : 's'}` : ''}`;
+    const other = extraDone(this.extra.stats);
+    const tail = `${s.harvested} harvested, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${s.trips} deposit trip${s.trips === 1 ? '' : 's'}${took ? `, took ${took} in ${s.takeTrips} trip${s.takeTrips === 1 ? '' : 's'}` : ''}${other ? `; ${other}` : ''}`;
     if (this.state === 'failed') return this.stopWhy ? `farm: stopped: ${this.stopWhy}; ${tail}` : `farm: failed (${this.lastError ?? 'unknown'}); ${tail}`;
     if (this.state === 'stopped') return `farm: stopped; ${tail}`;
     return `farm: ${this.outcome ?? `${this.state}`}; ${tail}`;
@@ -933,8 +1010,11 @@ export class FarmTask {
       this.stats.rounds++;
       const scan = this.scanNow(areas, radius);
       // farmland seen this run that is dirt now (trampled): re-tilled and replanted when a hoe is carried
-      const work = [...this.workOf(scan), ...(this.hoe() ? this.trampled().map((cell) => ({ kind: 'till' as const, cell })) : [])];
-      if (!this.foundSaid) this.sayFound(scan, radius, work);
+      const work = o.only ? [] : [...this.workOf(scan), ...(this.hoe() ? this.trampled().map((cell) => ({ kind: 'till' as const, cell })) : [])];
+      if (!this.foundSaid) {
+        if (o.only) this.foundSaid = true; // (Track FD1: one other crop only: the farmland is not its business)
+        else this.sayFound(scan, radius, work);
+      }
       if (work.length === 0) {
         // anything left on the ground in the field? (following: around the bot, which is where it last worked)
         const dropsAt = o.follow ? (this.d.position() ?? o.center) : o.center;
@@ -951,11 +1031,14 @@ export class FarmTask {
           if (!this.alive(gen)) break;
           if (c.pickedUp > 0) continue;
         }
+        // Track FD1: the other crops near the field (melons, pumpkins, sugar cane, berries, cocoa, nether wart)
+        if ((await this.extraPass(gen, radius, minFree, scan.cells.length)) === 'again') continue;
+        if (!this.alive(gen)) break;
         // out of a seed with empty farmland left: take it back (the farm's chest, then the home chests)
         if (o.refill && (await this.refill(gen, minFree))) continue;
         if (!this.alive(gen)) break;
         if (this.paused) continue;
-        this.outcome = this.leftLine(scan);
+        this.outcome = o.only ? this.onlyLine(o.only, radius) : this.leftLine(scan);
         if (o.follow) {
           const lost = this.trampled().length;
           if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
@@ -1220,11 +1303,11 @@ export class FarmTask {
         if (r === 'ok') depositFails = 0;
         continue;
       }
-      const work = this.routeWork(scan);
+      const work = o.only ? [] : this.routeWork(scan);
       if (work.length === 0 || idle >= 3) {
         if (!this.foundSaid) {
           this.foundSaid = true;
-          this.say(field.cells.size ? this.fieldLine(field, scan) : foundLine(scan, [], `${radius} of ${Math.floor(o.center.x)} ${Math.floor(o.center.y)} ${Math.floor(o.center.z)}`));
+          if (!o.only && (field.cells.size || !this.extraNear(radius))) this.say(field.cells.size ? this.fieldLine(field, scan) : foundLine(scan, [], `${radius} of ${Math.floor(o.center.x)} ${Math.floor(o.center.y)} ${Math.floor(o.center.z)}`));
         }
         // drops left in the field, then the seed taken back for empty cells, then the end
         const here = this.d.position();
@@ -1239,13 +1322,16 @@ export class FarmTask {
           if (!this.alive(gen)) break;
           if (c.pickedUp > 0) continue;
         }
+        // Track FD1: the other crops near the field
+        if ((await this.extraPass(gen, radius, minFree, field.cells.size)) === 'again') continue;
+        if (!this.alive(gen)) break;
         if (o.refill && (await this.refill(gen, minFree))) {
           idle = 0;
           continue;
         }
         if (!this.alive(gen)) break;
         if (this.paused) continue;
-        this.outcome = this.leftLine(scan);
+        this.outcome = o.only ? this.onlyLine(o.only, radius) : this.leftLine(scan);
         if (field.capped) this.outcome += `; the field goes on past what one run takes (${range} from the start, ${countText(FIELD_MAX)} cells)`;
         const lost = this.trampled().length;
         if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
@@ -1590,9 +1676,16 @@ export class FarmTask {
     return planted ?? this.carriedCrop()?.seed;
   }
 
+  /** Track FD1: other crops are near (a run with no farmland says their line, not `no farmland ... nothing to do`). */
+  private extraNear(radius: number): boolean {
+    const o = this.opts!;
+    return o.extra !== false && this.extra.scan(this.areas.length ? this.areas : [o.center], radius, o.only).work.length > 0;
+  }
+
   private sayFound(scan: FieldScan, radius: number, work?: Work[]): void {
     this.foundSaid = true;
     const c = this.opts!.center;
+    if (scan.cells.length === 0 && this.extraNear(radius)) return;
     this.say(foundLine(scan, work ?? this.workOf(scan), `${radius} of ${Math.floor(c.x)} ${Math.floor(c.y)} ${Math.floor(c.z)}`));
   }
 
@@ -2345,6 +2438,49 @@ export class FarmTask {
     return false;
   }
 
+  // ---- Track FD1: the other crops ------------------------------------------------------------------
+
+  /**
+   * The other crops near the field (skills/farm/extra.ts) once it has nothing left to do: said once a run, harvested
+   * and planted again nearest first. `again`: the loop goes round first (paused, or the inventory full with something
+   * the deposit stores); `done`: nothing (more) to do, or none of it can be done now.
+   */
+  private async extraPass(gen: number, radius: number, minFree: number, farmland: number): Promise<'done' | 'again'> {
+    const o = this.opts!;
+    if (o.extra === false || !this.go(gen)) return this.go(gen) ? 'done' : 'again';
+    const centers = this.areas.length ? this.areas : [o.center];
+    const scan = this.extra.scan(centers, radius, o.only);
+    if (!this.extraSaid) {
+      this.extraSaid = true;
+      const line = extraLine(scan);
+      if (line) this.say(line);
+    }
+    if (scan.work.length === 0) return 'done';
+    this.state = 'harvest';
+    const r = await this.extra.pass({ centers, radius, go: () => this.go(gen), minFree, ...(o.only ? { only: o.only } : {}) });
+    if (!this.alive(gen)) return 'again';
+    if (r === 'stopped') return 'again';
+    if (r === 'full') {
+      if (this.depositables().length > 0) return 'again';
+      if (!this.extraFullSaid) {
+        this.extraFullSaid = true;
+        this.say(`farm: inventory full and nothing the deposit may store; ${plural(this.extra.last?.work.length ?? 0, 'other crop')} left`);
+      }
+      return 'done';
+    }
+    if (farmland === 0) this.log.info(`farm: no farmland near; ${extraDone(this.extra.stats) || 'no other crop harvested'}`);
+    return 'done';
+  }
+
+  /** Track FD1: the outcome of a run for one other crop: `done, 6 melon harvested` or `no ripe melon within 8`. */
+  private onlyLine(kind: ExtraKind, radius: number): string {
+    const n = this.extra.stats.harvested[kind] ?? 0;
+    const label = EXTRA_CROPS[kind].label;
+    const growing = this.extra.last?.growing[kind] ?? 0;
+    if (n > 0) return `done, ${n} ${label} harvested${growing ? ` (${growing} growing)` : ''}`;
+    return `no ripe ${label} within ${radius}${growing ? ` (${growing} growing)` : ''}`;
+  }
+
   // ---- deposit -------------------------------------------------------------------------------------
 
   private findChest(): Vec3 | undefined {
@@ -2366,7 +2502,27 @@ export class FarmTask {
    * always stays.
    */
   depositables(): ItemStack[] {
-    return depositPlan(this.d.world.inventory.slots, this.wants, this.opts?.minFreeSlots ?? 2);
+    return depositPlan(this.d.world.inventory.slots, this.wants, this.opts?.minFreeSlots ?? 2, this.keepBack());
+  }
+
+  /**
+   * Track FD1: what the unload chore keeps of each item (skills/home/unloader.ts heldBack: the food reserve the crops fill
+   * after the other food, the seed reserve of each item the farm plants, the sugar cane of one rocket round); undefined
+   * without the rules (tests). MED3 on the Realm: the farm's chest trip stored the bot's own 61 carrots.
+   */
+  keepBack(): Map<string, number> | undefined {
+    const r = this.d.keepRules?.();
+    if (!r) return undefined;
+    const slots: UnloadSlot[] = [];
+    this.d.world.inventory.slots.slice(0, 36).forEach((s, slot) => {
+      if (s && s.count > 0) slots.push({ slot, name: s.name, count: s.count });
+    });
+    return heldBack(slots, {
+      ...(r.foodReserve !== undefined ? { foodReserve: r.foodReserve } : {}),
+      ...(r.seedReserve !== undefined ? { seedReserve: r.seedReserve } : {}),
+      ...(r.fireworksKeep !== undefined ? { fireworksKeep: r.fireworksKeep } : {}),
+      ...(r.milkKeep !== undefined ? { milkKeep: r.milkKeep } : {}),
+    }).all;
   }
 
   /**
@@ -2375,7 +2531,14 @@ export class FarmTask {
    * the run used, else one near the field (no trip home for it); the produce stays carried.
    */
   private async stashSurplus(gen: number): Promise<void> {
-    if (!this.opts?.stash || seedStacks(this.d.world.inventory.slots, this.wants).surplus.length === 0) return;
+    if (!this.opts?.stash) return;
+    // Track FD1: with autoUnload off the bot keeps what it carries; only a full inventory makes a deposit
+    const rules = this.d.keepRules?.();
+    if (rules && !rules.autoUnload) {
+      if (seedStacks(this.d.world.inventory.slots, this.wants, this.keepBack()).surplus.length > 0) this.log.info('farm: autoUnload is off: the seeds left stay carried');
+      return;
+    }
+    if (seedStacks(this.d.world.inventory.slots, this.wants, this.keepBack()).surplus.length === 0) return;
     const chest = this.findChest();
     if (!chest) return;
     if (!(await this.depositTrip(gen, chest, true))) this.log.info(`farm: the seeds left were not stored${this.depositWhy ? ` (${this.depositWhy})` : ''}`);
@@ -2407,7 +2570,7 @@ export class FarmTask {
     // new object in its slot, and its rest is stored too
     const slots = this.d.world.inventory.slots;
     const chosen = new Map<number, string>();
-    for (const st of end ? seedStacks(slots, this.wants).surplus : this.depositables()) chosen.set(slots.indexOf(st), st.name);
+    for (const st of end ? seedStacks(slots, this.wants, this.keepBack()).surplus : this.depositables()) chosen.set(slots.indexOf(st), st.name);
     const r = await this.d.skills.deposit(o.view, (i) => chosen.get(slots.indexOf(i)) === i.name);
     for (const [k, v] of Object.entries(r.moved)) this.stats.deposited[k] = (this.stats.deposited[k] ?? 0) + v;
     await this.d.skills.closeContainer(o.view);

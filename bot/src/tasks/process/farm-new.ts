@@ -261,7 +261,8 @@ export class FarmChore extends BaseProcess {
       if (this.phase === 'farm') {
         // the farmer's counters start at 0 with every run (FarmTask.start)
         const work = async (): Promise<void> => {
-          await d.farmer.start({ center: { x: job.water.x + 0.5, y: job.water.y + 1, z: job.water.z + 0.5 }, radius: (job.n - 1) / 2 + 1, follow: true, maxRange: 4 });
+          // (Track FD1: the chore keeps its own plot only: the other crops near home are an owner's, `!farm` harvests them)
+          await d.farmer.start({ center: { x: job.water.x + 0.5, y: job.water.y + 1, z: job.water.z + 0.5 }, radius: (job.n - 1) / 2 + 1, follow: true, maxRange: 4, extra: false });
           job.got += d.farmer.stats.harvested;
           this.stats.harvested += d.farmer.stats.harvested;
           this.stats.planted += d.farmer.stats.planted;

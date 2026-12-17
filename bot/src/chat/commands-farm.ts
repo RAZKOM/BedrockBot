@@ -32,6 +32,7 @@ import type { Chat } from './chat.ts';
 import type { ChatLine } from './text.ts';
 import type { ItemClicker } from '../skills/farm/click.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { EXTRA_CROPS, extraKindOf, type ExtraKind } from '../skills/farm/extra.ts'; // Track FD1
 
 /** `!farm new` (chat/commands-farm-new.ts) registers here; `!farm new ...`, `!farm stop` and `!farm status` reach it. */
 export interface FarmNewHook {
@@ -56,7 +57,8 @@ export interface FarmController {
   /** Start farming; the reply. */
   /** Start farming; `wait`: the old wait-and-rescan mode; `onEnd` gets the line when a following run is done. */
   /** `onNote` gets what the farm says while it runs (what it found, a deposit, the route, a move, a take-back). */
-  farm(radius: number, o?: { wait?: boolean; onEnd?: (msg: string) => void; onNote?: (msg: string, tag?: TagLike) => void }): string;
+  /** `only` (Track FD1): one other crop (`!farm melon`): the farmland is left alone. */
+  farm(radius: number, o?: { wait?: boolean; only?: ExtraKind; onEnd?: (msg: string) => void; onNote?: (msg: string, tag?: TagLike) => void }): string;
   farmStop(): string;
   farmStatus(): string;
   /** Start mining; `onEnd` gets the final line. The immediate reply. `kinds` = several kinds with quotas (block / n: the first and the sum). */
@@ -119,7 +121,7 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
   }
   chat.register({
     name: 'farm',
-    help: `[radius] [wait] | new [n] | stop | status (harvest, replant, bone meal; follows the field as it walks and stops when nothing is ready to harvest or plant; wait: stay and re-scan every minute; default radius ${DEFAULT_FARM_RADIUS}; new: till, water, plant and fence an n x n plot by home)`,
+    help: `[radius] [wait] [crop] | new [n] | stop | status (harvest, replant, bone meal; then the melons, pumpkins, sugar cane, sweet berries, cocoa and nether wart near; follows the field as it walks and stops when nothing is ready to harvest or plant; wait: stay and re-scan every minute; crop: that one only (melon, pumpkin, sugar_cane, sweet_berries, cocoa, nether_wart); default radius ${DEFAULT_FARM_RADIUS}; new: till, water, plant and fence an n x n plot by home)`,
     group: 'work', example: '!farm 8',
     run: ({ reply, args, line }) => {
       const words = args.map((x) => x.toLowerCase());
@@ -133,14 +135,18 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
       }
       if (a === 'status') return reply(`${c.farmStatus()}${fresh?.status ? `; ${fresh.status()}` : ''}`);
       const wait = words.includes('wait');
-      const rest = words.filter((x) => x !== 'wait');
+      // Track FD1: a crop named (`!farm melon`, `!farm 16 sugar cane`): that one only
+      const crops = words.filter((x) => x !== 'wait' && Number.isNaN(Number(x)));
+      const only = crops.length ? extraKindOf(crops.join('_')) : undefined;
+      if (crops.length && !only) return reply(`usage: !farm [radius 1..${MAX_FARM_RADIUS}] [wait] [crop: melon, pumpkin, sugar_cane, sweet_berries, cocoa, nether_wart] | stop | status ("${crops.join(' ')}" is no crop I farm alone)`);
+      const rest = words.filter((x) => x !== 'wait' && !crops.includes(x));
       const r = rest.length === 0 ? DEFAULT_FARM_RADIUS : Number(rest[0]);
-      if (rest.length > 1 || !Number.isInteger(r) || r < 1 || r > MAX_FARM_RADIUS) return reply(`usage: !farm [radius 1..${MAX_FARM_RADIUS}] [wait] | stop | status`);
+      if (rest.length > 1 || !Number.isInteger(r) || r < 1 || r > MAX_FARM_RADIUS) return reply(`usage: !farm [radius 1..${MAX_FARM_RADIUS}] [wait] [crop] | stop | status`);
       // what the farm says while it starts comes after the start line
       const early: string[] = [];
       let started = false;
       const note = (m: string, t?: TagLike) => (started ? reply(m, t) : early.push(m));
-      reply(c.farm(r, { wait, onEnd: (m) => reply(m, 'quiet'), onNote: note }));
+      reply(c.farm(r, { wait, ...(only ? { only } : {}), onEnd: (m) => reply(m, 'quiet'), onNote: note }));
       started = true;
       for (const m of early.splice(0)) reply(m);
     },
@@ -213,6 +219,8 @@ export interface FarmCommandDeps {
   useBoneMeal?: () => boolean;
   /** setting `farmRoute` (default true: `!farm` plans the whole field and walks one route). */
   farmRoute?: () => boolean;
+  /** Track FD1: the unload chore's settings the farm's deposit keeps to (autoUnload, foodReserve, seedReserve, fireworksKeep, milkKeep). */
+  keepRules?: FarmDeps['keepRules'];
   /** the task (its home logistics give the farm's take-back of seeds from the home chests). */
   task?: object;
   mineTunnelLen?: () => number;
@@ -243,8 +251,9 @@ export interface FarmCommandDeps {
  * decision 0142: the options of one `!farm`: following, or `wait`; the route (setting farmRoute) and the
  * take-back of seeds when following; what it says goes to the owner (`onNote`).
  */
-export function farmOptions(at: { x: number; y: number; z: number }, radius: number, o: { wait?: boolean; onNote?: (msg: string, tag?: TagLike) => void }, deps: Pick<FarmCommandDeps, 'farmRoute'>): FarmOptions {
+export function farmOptions(at: { x: number; y: number; z: number }, radius: number, o: { wait?: boolean; only?: ExtraKind; onNote?: (msg: string, tag?: TagLike) => void }, deps: Pick<FarmCommandDeps, 'farmRoute'>): FarmOptions {
   return {
+    ...(o.only ? { only: o.only } : {}),
     center: { x: at.x + 0.5, y: at.y, z: at.z + 0.5 },
     radius,
     follow: !o.wait,
@@ -312,7 +321,7 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
   const task = deps.task;
   const trips = deps.processes; // the trip home of a full inventory (skills/home/trip.ts; set by the home commands)
   const tripHome: FarmDeps['tripHome'] = (job) => homeTripFor(trips)?.run(job);
-  const { farm, clicker } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}), tripHome }, deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {});
+  const { farm, clicker } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}), tripHome }, { ...(deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {}), ...(deps.keepRules ? { keepRules: deps.keepRules } : {}) });
   farmers.set(deps.chat, { farm, clicker });
   const { mine, memory } = createMinerFor(parts, {
     ...(deps.mineTunnelLen ? { tunnelLen: deps.mineTunnelLen } : {}),
@@ -351,7 +360,7 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
         void p.result.then((s) => {
           if (s === 'done' || s === 'failed') o.onEnd?.(farm.endLine()); // what is left empty and why
         });
-        return `farming r=${radius} around ${at.x} ${at.y} ${at.z}${o.wait ? ', waiting for crops' : ', following the field'}${pm.paused ? ' (held: !resume)' : ''}`;
+        return `farming r=${radius} around ${at.x} ${at.y} ${at.z}${o.only ? `, ${EXTRA_CROPS[o.only].label} only` : o.wait ? ', waiting for crops' : ', following the field'}${pm.paused ? ' (held: !resume)' : ''}`;
       },
       farmStop: () => {
         const p = live(fp);
@@ -395,7 +404,7 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
       void farm.start(farmOptions(at, radius, o, deps)).then((s) => {
         if (s === 'done' || s === 'failed') o.onEnd?.(farm.endLine());
       });
-      return `farming r=${radius} around ${at.x} ${at.y} ${at.z}${o.wait ? ', waiting for crops' : ', following the field'}`;
+      return `farming r=${radius} around ${at.x} ${at.y} ${at.z}${o.only ? `, ${EXTRA_CROPS[o.only].label} only` : o.wait ? ', waiting for crops' : ', following the field'}`;
     },
     farmStop: () => {
       const was = farm.running;

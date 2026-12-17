@@ -511,7 +511,7 @@ export class FarmPlotJob {
   private async plant(d: PlotJobDeps, cancelled: () => boolean): Promise<boolean> {
     const w = this.site.water;
     // the farmer's counters start at 0 with every run (FarmTask.start)
-    const r = await d.farm.start({ center: { x: w.x + 0.5, y: w.y + 1, z: w.z + 0.5 }, radius: (this.site.n - 1) / 2 + 1, follow: true, maxRange: 4 });
+    const r = await d.farm.start({ center: { x: w.x + 0.5, y: w.y + 1, z: w.z + 0.5 }, radius: (this.site.n - 1) / 2 + 1, follow: true, maxRange: 4, extra: false });
     this.stats.planted += d.farm.stats.planted;
     if (cancelled()) return false;
     return r !== 'stopped' || !cancelled();

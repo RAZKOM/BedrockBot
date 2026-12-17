@@ -33,6 +33,7 @@ radius of the start, re-scanned every minute until stopped. `!farm` stops a runn
 | `bot/src/skills/farm/crops.ts` | `CROPS` (block, seed, produce, mature stage), `growthOf`, `isMature`, `fieldCell`, `scanField` (pure) |
 | `bot/src/skills/farm/farmer.ts` | `FarmTask` (the loop; the route runner, `depositPlan`, the take-back, `foundLine`, `endLine`), `workInReach`, `routeTramples`, `floorOf`, `eyeAt` |
 | `bot/src/skills/farm/route.ts` | the field (`floodField`) and its route (`planRoute`), pure |
+| `bot/src/skills/farm/extra.ts` | the other crops (Track FD1): `EXTRA_CROPS`, `extraKindOf`, `fruitOnStem`, `cocoaLog`, `extraWorkAt`, `scanExtra` (pure), `ExtraCrops` (the pass `FarmTask` runs when the field is done) |
 | `bot/src/skills/farm/click.ts` | `ItemClicker.useOn(p, item)`: an item used on a block (bone meal), resolved on the block's update |
 | `bot/src/skills/farm/index.ts` | `createFarmer`, `createMiner` (wiring onto BotSkills / World / InputLoop / Hotbar / Containers) |
 | `bot/src/tasks/process/farm.ts` | `FarmProcess` |
@@ -57,9 +58,41 @@ Block states on BDS 1.26.60:
 | `beetroot` | `beetroot_seeds` | `beetroot` | `growth` 0..7 | 7 | 1 beetroot + 2 seeds (probe) |
 
 Farmland is `farmland` (`moisturized_amount` 0..7; collision top 0.9375, so the planner stands on it as a partial floor
-in its own cell). Crops have no collision box and hardness 0. Sweet berries are not farmed: harvesting them is a click
-with a hand that does NOT hold bone meal, and the bush is a hazard in the planner (`terrain/classify.ts`);
-`ItemClicker.useOn(p, null, { avoid: ['bone_meal'] })` can do the click, the loop does not use it yet.
+in its own cell). Crops have no collision box and hardness 0.
+
+### Other crops
+
+`extra.ts` (Track FD1) finds and works the crops that are not farmland crops. `FarmTask.extraPass` runs it when the
+field has no work left (the drops swept, before the seed take-back), the same radius round the field's scan centres;
+`only` (`!farm 16 melon`, the `!get` routes) skips the field's work. A work item is walked to with `getToBlock`
+(reach 4.3, `digWay` off, `avoidFarmlandDrops`), worked with everything else in reach from that stand, then the drops
+of the crop's items are collected within 6 blocks and a pod or wart planted back.
+
+| Kind | Block (states) | Ripe | Work | Item |
+|---|---|---|---|---|
+| melon, pumpkin | `melon_block` / `pumpkin` beside `melon_stem` / `pumpkin_stem` (`growth` 0..7, `facing_direction`) | a stem of its kind beside it that points at it (`facing_direction` 2..5 = -z, +z, -x, +x), or a grown stem (7) pointing nowhere | dig the fruit | `melon_slice` (3..7), `pumpkin` |
+| sugar cane | `reeds` (`age` 0..15, the block's own timer) | the bottom block of a column 2 tall or more | dig the second block: the rest above pops | `sugar_cane` |
+| sweet berries | `sweet_berry_bush` (`growth` 0..7) | `growth` 3 and up | an empty-hand use (`ItemClicker.useOn(p, null, { avoid: ['bone_meal'] })`): the bush drops to 1 | `sweet_berries` |
+| cocoa | `cocoa` (`age` 0..2, `direction` 0..3) on a jungle log | `age` 2 | dig, then place `cocoa_beans` on the log's face (the log beside the pod; two logs: by `direction`) | `cocoa_beans` |
+| nether wart | `nether_wart` (`age` 0..3) on `soul_sand` | `age` 3 | dig, place `nether_wart` on the soul sand | `nether_wart` |
+
+Measured on BDS 1.26.60 (test/e2e/fd1-crops-fish.test.ts `FD1_CASE=crops`): a stem that grew its fruit at +z reads
+`facing_direction` 3, at -z 2; a pod's `direction` 1, 2 and 3 sit at +x, +z and -x of their log (so 0 at -z), and a
+bean placed on a log face gets that direction from the server. A garden of 3 melons, 1 pumpkin, 3 cane columns, 3
+ripe bushes, 3 pods and 2 warts beside 8 ripe wheat took one `!farm 12` of 52 s: every fruit broken and its stem left,
+the cane cut to 1 block, the bushes back to growth 1, the pods and warts planted again (11 melon slices, 6 cane, 7
+berries, and 6 beans and 3 wart left over after the planting).
+
+A fruit with no stem of its kind pointing at it is a build, never broken. The bush is a danger cell for the planner
+(`terrain/classify.ts`), so no walk stands in or crosses one. Each item gets `EXTRA_TRIES` (2) tries; the counts go to
+`FarmStats.harvestedByCrop` (the end line's by-crop list) and `ExtraCrops.stats` (items picked up, planted again).
+
+### The chest near the field
+
+The farm's own chest trip follows the unload rules (`keepRules` from the settings): the stacks `heldBack` keeps for an
+unload (`foodReserve` food, the `seedReserve` of each replant item, milk, the rocket materials) are never stored, and
+with `autoUnload` off the end of a run stores nothing (`stashSurplus` is the only store that is not a full
+inventory). A `FarmTask` without rules (the unit tests, `!farm new`'s own runs) stores as before.
 
 ## Packet facts
 
@@ -581,6 +614,8 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/skills/farm-route.test.ts` | `depositPlan`, a full inventory by a field larger than a stack, the take-back from the chest and home, the end lines, a partial plan refused, every plan bounded and no walk digging, a goto with no way, `isSunk` and `wayBound`, the hole in the field, the walk to a far field, the lines said and their order, a move to another field, `fieldOf`, `!farm` options; `floodField` (gaps, fences, the frontier, the range) and `planRoute` (coverage, the serpentine, off-farmland, a sunk stand, uncovered); the route runner on a field with a water line and a path, round a water hole, a cell broken after its stand, the field growing as it loads |
 | `bot/test/unit/skills/farm-terraces.test.ts` | Track FM1: the real FarmTask and the real planner (findPath on a GenWorld) on a terraced field, falls onto farmland trampling: deposits from the top terrace get to the chest down the terraces as the last resort, no stand refused, trampled cells tilled and planted again; the top terrace's stands reached from the chest by jumps up the terraces; two-block terraces and no hoe stop with the plain line, nothing trampled |
 | `bot/test/e2e/farm-route.test.ts` | the rim case, the large field against the greedy way, the take-back, no seed (decision 0142 "Measured"; gate `FARM_ROUTE=1`, env `CRAFT_BDS_*`, `FARM_ROUTE_CASES`, `FARM_ROUTE_OUT`) |
+| `bot/test/unit/fd1.test.ts` | Track FD1: the farm's chest keeps to the unload rules (autoUnload off, the reserves, a full inventory), the other crops (the stem rule, cane, berries, cocoa, wart, the pass in both loops, `only`, a full inventory), the `!get` routes; `!fish` (arguments, kinds, the rod, a run by catches and by minutes, a place given up) and the food chore's fish phase |
+| `bot/test/e2e/fd1-crops-fish.test.ts` | Track FD1 on bds-farm: `FD1_CASE=crops` (a garden of each other crop by a wheat field, `!farm 12`), `fish` (`!fish FD1_FISH_N` at a pool), `chore` (the food chore fishes); env `CRAFT_BDS_*`, `FD1_OUT` |
 | `bot/test/e2e/farm-process.test.ts` (bds-core) | `!farm` as a process: the guard taking control and the resume, `!status`, `!pause` / `!resume` / `!stop` (env `CORE_BDS_*`, `CORE_VERBOSE=1`); it looks the process up by its name `farm` |
 
 ### Running the suites

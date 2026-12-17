@@ -1,7 +1,7 @@
 # Food
 
-The bot keeps itself fed: it hunts cows, pigs, sheep, chickens and rabbits, cooks the meat in a furnace or smoker near
-home, and refills its food during a long job.
+The bot keeps itself fed: it hunts cows, pigs, sheep, chickens and rabbits, fishes, cooks the meat and fish in a furnace
+or smoker near home, and refills its food during a long job.
 It leaves your penned farm animals alone, remembers where herds were, and can breed a pen of animals for you.
 
 The commands need walking on and are owner only; without walking they answer `<command> needs a task that can walk
@@ -16,11 +16,14 @@ The commands need walking on and are owner only; without walking they answer `<c
 | `!food status` | the food carried, whether the food chore runs and why not, the herds near, the food stock, breeding |
 | `!food herds` | the herds the bot remembers within 200 blocks |
 | `!cook` | cook the raw food carried in a furnace or smoker within 16 blocks of home |
+| `!fish [n]` | fish at open water within 32 blocks until n catches (1 to 256, default 10), then cook the raw cod and salmon at a furnace near. Example: `!fish 10` |
+| `!fish <m>m` | the same for m minutes (1 to 120): `!fish 5m`, `!fish 5 min` |
+| `!fish status` / `!fish stop` | the catches so far and the rod; stop it (`!stop` does too) |
 | `!breed [type] [n]` | feed n pairs (1 to 8, default 1) of adult animals within 16 blocks so they breed. Example: `!breed cow 2` |
 | `!breed pen here` | standing inside a pen: make it the pen the bot keeps (also `!breed pen x y z`, `!breed pen none`) |
 | `!breed status` | the pen, its animals now, the breeding chore's last check and run |
 
-`!get beef` and `!get food 6` start the same hunt ([get.md](get.md)). `!stop` ends a hunt, a cook or a breeding,
+`!get beef` and `!get food 6` start the same hunt ([get.md](get.md)). `!stop` ends a hunt, a fishing, a cook or a breeding,
 `!pause` holds it; a fight, a flight or the night interrupts it and it goes on afterwards.
 
 ## What you see
@@ -55,6 +58,11 @@ The commands need walking on and are owner only; without walking they answer `<c
   going at dusk ends and the bot walks home. When it finds nothing it looks again 10 minutes later; it decides that only
   after it has seen the area round it for 2 seconds (right after a walk, a respawn or a teleport it looks again each
   second instead), and says `food: ... nothing to hunt within 48 blocks; I look again in 10 min`.
+- **Fishing instead** (`foodFish`, on): when the chore finds nothing to hunt, it carries a usable rod and open water is
+  within 24 blocks, it fishes instead, for 5 minutes at most and only when that and the walk are done by the hunt's
+  back-by time (11000). It aims at about twice `foodMin` in fish (3 to 16 fish), counts only the fish, and cooks them
+  after as a hunt does: `food: 0 food points carried and nothing to hunt within 48 blocks; fishing instead at the water
+  6 blocks off, 4 fish or 5 min at most`. It never fetches a rod for this and never fishes at night.
 - **Food during a long job** (`foodStock`, 40 points): once a job has run a minute and the food carried (loose and in
   carried shulker boxes) drops under the stock, the job waits while the bot takes food from the home chests (up to
   twice the stock), cooks raw food at a furnace near it, or hunts by day near home and cooks at home. Then the job goes
@@ -98,6 +106,35 @@ walks to the nearest remembered herd within 200 blocks, up to 4 times a job.
 3. `!breed status` shows the pen, its animals and what the chore did last. The food chore may also take that pen down
    to 2 adults of a kind, so the pen refills and feeds the bot.
 
+## Fishing
+
+`!fish 10` walks to a bank by open water (3 x 3 of water with air over it, 2 to 5 blocks from a dry standing cell, the
+surface at most 3 blocks under the feet), holds its best rod, casts and reels in at the bite:
+
+```
+!fish 10
+fishing 8 catches at the water here (12 -61 3)
+fish: done: 8 catches in 2.4 min (6 cod, 1 nautilus_shell, 1 bowl); of them 1 treasure, 1 junk; a catch every 18 s; the rod got 48 uses back by Mending
+```
+
+- **The bite**: the server sends the hook entity's `fish_hook_hook` event when a fish takes the hook (its
+  `fish_hook_bubble`, `fish_hook_tease` and `fish_hook_position` events come before it as the fish swims up). The bot
+  reels in on that event, not on the hook's motion or a sound. A cast with no bite in 60 s is reeled in and cast again;
+  after 3 casts in a row with no bite (the hook not in the water, or no bite in 60 s) it gives the place up for an hour.
+- **The catch** is counted by what arrives in the inventory after the reel: fish (cod, salmon, tropical fish,
+  pufferfish), treasure (an enchanted book, a bow, an enchanted rod, a saddle, a name tag, a nautilus shell) and junk
+  (the rest: a bowl, leather, a stick, a lily pad ...). All of it is kept; the end line says how many of each.
+- **The rod**: the best usable one: Lure first, then Mending, then the least worn; never one worn down to
+  `toolWearLimit`. With none carried it takes one from the chests at home when home is in reach. Each catch costs the
+  rod one use, and with Mending its own orbs give it uses back: the end line counts them.
+- **Cooking**: raw cod and salmon are cooked after the fishing at a furnace or smoker within 32 blocks, as after a hunt.
+- **How long**: with a plain rod a bite comes 8 to 29 s after the cast (17.5 s on average over 8 casts), the catch is
+  carried under a second after the reel, so about 3 catches a minute; Lure makes the bites sooner. Each catch's orbs
+  gave a Mending rod about 6 uses back, far more than the one use a catch costs.
+
+`!pause`, a fight, a flight or the night interrupt it; it walks back to the bank and fishes on afterwards, the catches
+kept.
+
 ## Settings
 
 Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chorePen 120 64 -30`.
@@ -106,6 +143,7 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 |---|---|---|
 | `autoFood` | on | the food chore may hunt by itself, and a long job may stop to refill its food |
 | `foodMin` | 10 | the chore hunts when the food carried is worth fewer hunger points (0 to 200) |
+| `foodFish` | on | with nothing to hunt near, the chore fishes instead when it carries a rod and open water is within 24 blocks |
 | `foodLeave` | 0 | wild adults of each kind left alive within 48 blocks (0 to 16); raise it near a farm whose fences the bot does not see as a pen |
 | `foodStock` | 40 | food points a job of a minute or more keeps carried (0 to 400; 0 = a job never stops for food) |
 | `cookFurnace` | on | with raw food and no furnace near, craft one from 8 cobblestone and set it down by home |
@@ -121,6 +159,11 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `food: no herds remembered within 200 blocks` | it has seen no herd near |
 | `usage: !food [n 1..64] \| status` | n is 1 to 64 |
 | `cook: no raw food` | nothing to cook |
+| `fish: no open water within 32 blocks (3 x 3 of water with air over it, a dry bank 2 to 5 blocks off)` | take it to a pond, a river or the sea |
+| `fish: no fishing rod (carried or in the chests at home)` | give it a rod (3 sticks and 2 string) |
+| `fish: my fishing rod is worn down to toolWearLimit (N uses kept)` | mend or repair the rod, or give it another |
+| `fish: the casts from x y z do not reach the water: 2 catches in 3 min ...` | 3 casts in a row had no bite (on the bank, or no fish in 60 s); that place is left alone for an hour: try another pond |
+| `usage: !fish [n 1..256 \| <minutes 1..120>m] \| stop \| status` | the count or the minutes |
 | `cook: no furnace or smoker within 16 blocks of home` | place a furnace or smoker near home, or turn `cookFurnace` on and give it 8 cobblestone |
 | `cook: no furnace or smoker within 32 blocks; the raw food is kept (!cook cooks it at home)` | after a hunt far from home: `!cook` at home |
 | `cook: no fuel (coal, charcoal, planks, logs, dried kelp blocks)` | give it fuel; it says what it cooked first, if anything |
@@ -139,7 +182,8 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 
 ## What it does not do
 
-- It does not fish, shear sheep or collect eggs; crops are `!farm`'s.
+- It does not shear sheep or collect eggs; crops are `!farm`'s. It does not fish from a boat, in the Nether, or
+  through ice.
 - A pen bigger than 25 x 25, on a slope whose fence steps up, or not fully loaded is not seen as a pen (its animals
   count as wild); a barn without any fence, wall or gate neither.
 - The food chore does not hunt farther than 64 blocks from home, nor at night.

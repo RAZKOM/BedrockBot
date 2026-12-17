@@ -1,7 +1,8 @@
 # Farming
 
-The bot harvests ripe crops, replants them and keeps going over the whole field, storing the harvest in a chest. It
-can also make a small farm from nothing (`!farm new`) and, if you let it, keep that farm and bake bread by itself.
+The bot harvests ripe crops, replants them and keeps going over the whole field, storing the harvest in a chest. Near
+the field it also harvests melons, pumpkins, sugar cane, sweet berries, cocoa and nether wart. It can also make a small
+farm from nothing (`!farm new`) and, if you let it, keep that farm and bake bread by itself.
 
 ## What to type
 
@@ -9,10 +10,11 @@ can also make a small farm from nothing (`!farm new`) and, if you let it, keep t
 |---|---|
 | `!farm [radius]` | farms the field around the bot: harvests ripe wheat, carrots, potatoes and beetroot, replants, uses bone meal, stores the harvest. The radius (1 to 64, default 8) is where it looks for the field; the whole field joined to it is worked. `!farm 8` |
 | `!farm [radius] wait` | stays and looks again every minute until you stop it, instead of ending when nothing is ripe |
+| `!farm [radius] <crop>` | only that one of the other crops (`melon`, `pumpkin`, `sugar_cane`, `sweet_berries`, `cocoa`, `nether_wart`), the field left alone: `!farm 16 sugar_cane` |
 | `!farm status` | what it is doing: `farm: waiting, 25 harvested, 25 planted, 0 bone meal, 0 trips, 3 rounds` |
 | `!farm stop` | stops it (`!stop` does too): `stopped; farm: stopped, 81 harvested, 81 planted, ...` |
 | `!farm new [n]` | makes an n x n plot near home (n odd, 3 to 9, default 9): tills, waters, plants and fences it |
-| `!get wheat` | runs the same `!farm` and gives its end line (docs/get.md) |
+| `!get wheat` | runs the same `!farm` and gives its end line (docs/get.md); `!get melon_slice`, `!get pumpkin`, `!get sugar_cane`, `!get sweet_berries`, `!get cocoa_beans` and `!get nether_wart` run `!farm 16 <crop>` |
 
 `!farm` stops a running `!mine`, and `!mine` stops `!farm`. Guard, flee and the night shelter take over when they
 must; the farm goes on afterwards, also after a death. `!pause` holds it, `!resume` lets it go on. Breeding animals is
@@ -61,6 +63,30 @@ the best place to work from each time, without a plan for the whole field.
 - When it runs out of a seed with empty farmland left, it takes more from its chest, then from the home chests.
 - An empty cell gets the crop that grew there, or the field's most common crop; when that seed is gone, it plants
   whatever seed it carries most.
+- The chest near the field follows the unload rules ([home.md](home.md)): with `autoUnload` off it stores nothing
+  unless the inventory is full, and it never stores the food (`foodReserve`) or the seeds (`seedReserve`) the unload
+  would keep. With `autoUnload` on, the end of a run also stores the seeds beyond what the field and the reserve want.
+
+## Other crops
+
+When the field has nothing left to do, `!farm` looks round it (the same radius) for the other crops and harvests what
+is ripe, nearest first:
+
+| Crop | Ripe | What the bot does |
+|---|---|---|
+| melon, pumpkin | the fruit block beside its stem | breaks the fruit that its stem grew (a melon or pumpkin with no stem pointing at it is a build and stays), never the stem, and picks up the slices or the pumpkin |
+| sugar cane | 2 blocks tall or more | cuts the second block; the bottom one stays and grows again |
+| sweet berries | a bush with berries (growth 3) | uses the bush with an empty hand (never with bone meal), picks up the berries; it never walks through a bush (it hurts) |
+| cocoa | a full pod (stage 2) | breaks the pod and plants a bean on the same jungle log face |
+| nether wart | stage 3, on soul sand | breaks it and plants one back |
+
+The first line names them: `farm: other crops: 2 melon, 6 sugar cane, 3 sweet berries to harvest; 4 sweet berries
+growing`, and the end line counts them by crop: `farm: done, ... 19 harvested (9 wheat, 2 melon, 6 sugar cane, ...),
+...; other crops: 2 melon, 6 sugar cane, 3 sweet berries, 2 planted again; 31 items picked up (...)`. With no farmland
+near, `!farm` still harvests the other crops. `!farm 16 melon` does only the melons; the field is left alone.
+
+When the inventory fills, it stores what the chest rules allow and goes on; with nothing it may store it says
+`farm: inventory full and nothing the deposit may store; 4 other crops left` and ends.
 
 ## A starter farm (`!farm new`)
 
@@ -109,8 +135,10 @@ default, because it digs crops and plants by itself.
 | You see | What to do |
 |---|---|
 | `farm needs a task that can walk (start with --walk, --home or --target realm)` | start the bot with walking |
-| `usage: !farm [radius 1..64] [wait] \| stop \| status` | check the radius |
+| `usage: !farm [radius 1..64] [wait] [crop] \| stop \| status` | check the radius |
 | `farm: ... no farmland within 8 of x y z; nothing to do` | walk it to the field, or give a larger radius |
+| `usage: !farm [radius 1..64] [wait] [crop: melon, ...] \| stop \| status ("<word>" is no crop I farm alone)` | the crop words are melon, pumpkin, sugar_cane, sweet_berries, cocoa, nether_wart |
+| `farm: no ripe melon within 16` | (`!farm 16 melon`) nothing ripe of that crop near; it says how many are growing |
 | `farm: ... no seed carried for 57 empty` | give it seeds, or put some in its chest |
 | `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home)` | bring more seeds |
 | `farming stopped after 120 harvested: inventory full and no home chest has room: put a chest at home, or !home set` | put a chest near the field or at home |
@@ -123,7 +151,9 @@ default, because it digs crops and plants by itself.
 
 ## What it does not do
 
-- It does not farm sweet berries, melons, pumpkins or sugar cane.
+- It does not plant melon or pumpkin stems, sugar cane or berry bushes where there were none, and does not till for
+  them; a crop it harvests is planted again only where it must be (cocoa, nether wart).
+- It does not grow bamboo, cactus, kelp, chorus fruit, torchflowers or pitcher plants.
 - `!farm` does not till new farmland or bring water; only `!farm new` does (it does re-till a trampled block).
 - While `!farm ... wait` waits for crops it keeps its place as your job: a later command runs first and the farm goes
   on after it.

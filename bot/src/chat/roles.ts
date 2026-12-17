@@ -138,7 +138,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   build: (a) => (isInstantBuild(a) || isDesignAt(a) ? 'owner' : 'member'), // Track B33: an instant build changes the world with the game's commands; Track BD2: a design built elsewhere saves a copy (as `!design turn` saves a version)
   answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', chests: 'member', colors: 'member',
   come: 'member', compact: 'member', cook: 'member', craft: 'member', do: 'member', drop: 'member', eat: 'member',
-  elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fly: 'member', follow: 'member',
+  elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fish: 'member', fly: 'member', follow: 'member',
   food: 'member', furnace: 'member', gather: 'member', get: 'member', goals: 'member', goto: 'member', hold: 'member', home: 'member',
   kill: 'member', land: 'member', learn: 'member', mend: 'member', milk: 'member', mine: 'member', nether: 'member',
   no: 'member', notify: 'member', offhand: 'member', overworld: 'member', pause: 'member',

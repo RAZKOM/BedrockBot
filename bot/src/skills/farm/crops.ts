@@ -31,9 +31,14 @@ export const CROPS: Readonly<Record<string, CropDef>> = Object.freeze({
   beetroot: { block: 'beetroot', seed: 'beetroot_seeds', produce: 'beetroot', mature: 7 },
 });
 
-/** Items worth keeping from a farm (crops and seeds; poisonous potatoes too). */
-export const FARM_ITEMS: ReadonlySet<string> = new Set(['wheat', 'wheat_seeds', 'carrot', 'potato', 'poisonous_potato', 'beetroot', 'beetroot_seeds']);
+/**
+ * Items worth keeping from a farm (crops and seeds; poisonous potatoes too). Track FD1: and what the other crops give
+ * (skills/farm/extra.ts EXTRA_ITEMS: melon slices, pumpkins, sugar cane, sweet berries, cocoa beans, nether wart).
+ */
+export const FARM_ITEMS: ReadonlySet<string> = new Set(['wheat', 'wheat_seeds', 'carrot', 'potato', 'poisonous_potato', 'beetroot', 'beetroot_seeds', 'melon_slice', 'pumpkin', 'sugar_cane', 'sweet_berries', 'cocoa_beans', 'nether_wart']);
 export const SEEDS: ReadonlySet<string> = new Set(Object.values(CROPS).map((c) => c.seed));
+/** Track FD1: every item the farm plants again: the seeds of the farmland crops, cocoa beans (on jungle logs) and nether wart (on soul sand). */
+export const REPLANTS: ReadonlySet<string> = new Set([...SEEDS, 'cocoa_beans', 'nether_wart']);
 export const BONE_MEAL = 'bone_meal';
 export const FARMLAND = 'farmland';
 

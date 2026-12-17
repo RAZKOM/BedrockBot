@@ -34,7 +34,7 @@ import type { ChatLine } from './text.ts';
 import type { TagLike } from './levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltInputsOf } from '../skills/food/smelt.ts';
-import { cutWords } from './style.ts';
+import { cutWords, plural } from './style.ts';
 
 
 /** The processes `!get` may start (by the command it runs). */
@@ -223,16 +223,18 @@ export class GetController {
   /** Farm: one round of the field, or n of the crop harvested: stop the farm process. */
   private checkFarm(job: GetJob, reply: (m: string) => void): void {
     const p = job.process;
-    const task = (p as unknown as { task?: { state: string; stats: { harvested: number; harvestedByCrop: Record<string, number>; rounds: number } } } | undefined)?.task;
+    const task = (p as unknown as { task?: { state: string; stats: { harvested: number; harvestedByCrop: Record<string, number>; rounds: number }; extra?: { stats: { items: Record<string, number> } } } } | undefined)?.task;
     if (!p || p.done || !task) return this.clearJob(job);
     const st = task.stats;
-    const got = st.harvestedByCrop[job.item.target ?? ''] ?? 0;
+    // Track FD1: a crop off farmland counts the items picked up (a melon gives 3 to 7 slices), the field's crops the harvests
+    const alone = job.item.alone === true;
+    const got = alone ? (task.extra?.stats.items[job.item.item] ?? 0) : (st.harvestedByCrop[job.item.target ?? ''] ?? 0);
     const want = job.item.count;
     const enough = want > 0 ? got >= want : task.state === 'waiting' && st.rounds >= 1;
     if (!enough) return;
     this.h.processes.stop(p, 'stopped');
     this.clearJob(job);
-    reply(`get ${job.item.item}: ${got} ${job.item.target ?? ''} harvested (${st.harvested} crops in all)${want > 0 ? '' : ', the field is done'}`);
+    reply(alone ? `get ${job.item.item}: ${got} picked up (${plural(st.harvestedByCrop[job.item.target ?? ''] ?? 0, 'harvest')})` : `get ${job.item.item}: ${got} ${job.item.target ?? ''} harvested (${st.harvested} crops in all)${want > 0 ? '' : ', the field is done'}`);
   }
 
   private clearJob(job: GetJob | undefined = this.job): void {

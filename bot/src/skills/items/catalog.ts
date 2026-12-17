@@ -23,6 +23,8 @@ export interface CatalogEntry {
   doing: string;
   /** Extra note for the reply (flint comes from gravel, any log counts). */
   note?: string;
+  /** Track FD1: farm: a crop off farmland, farmed alone (`!farm 16 melon`); the job counts the items picked up. */
+  alone?: true;
 }
 
 export type Lookup = (CatalogEntry & { count: number; command: string; name: string }) | { strategy: 'unknown'; name: string };
@@ -80,7 +82,11 @@ const BLOCKS: Record<string, { item: string; block: string; note?: string }> = {
   snow: { item: 'snowball', block: 'snow', note: 'snow blocks and layers dug with a shovel: counting blocks dug (a snow block drops 4)' },
 };
 
-const CROPS: Record<string, { item: string; crop: string }> = {
+/**
+ * Crops by word. `alone` (Track FD1, skills/farm/extra.ts): a crop off farmland: `!farm <radius> <crop>` takes that one
+ * only, within EXTRA_GET_RADIUS, and the job counts the items picked up (a melon gives 3 to 7 slices).
+ */
+const CROPS: Record<string, { item: string; crop: string; alone?: true }> = {
   wheat: { item: 'wheat', crop: 'wheat' },
   seeds: { item: 'wheat_seeds', crop: 'wheat' },
   wheat_seeds: { item: 'wheat_seeds', crop: 'wheat' },
@@ -91,7 +97,25 @@ const CROPS: Record<string, { item: string; crop: string }> = {
   beetroot: { item: 'beetroot', crop: 'beetroot' },
   beetroots: { item: 'beetroot', crop: 'beetroot' },
   beetroot_seeds: { item: 'beetroot_seeds', crop: 'beetroot' },
+  melon: { item: 'melon_slice', crop: 'melon', alone: true },
+  melon_slice: { item: 'melon_slice', crop: 'melon', alone: true },
+  pumpkin: { item: 'pumpkin', crop: 'pumpkin', alone: true },
+  sugar_cane: { item: 'sugar_cane', crop: 'sugar_cane', alone: true },
+  sugarcane: { item: 'sugar_cane', crop: 'sugar_cane', alone: true },
+  cane: { item: 'sugar_cane', crop: 'sugar_cane', alone: true },
+  reeds: { item: 'sugar_cane', crop: 'sugar_cane', alone: true },
+  sweet_berries: { item: 'sweet_berries', crop: 'sweet_berries', alone: true },
+  sweet_berry: { item: 'sweet_berries', crop: 'sweet_berries', alone: true },
+  berries: { item: 'sweet_berries', crop: 'sweet_berries', alone: true },
+  berry: { item: 'sweet_berries', crop: 'sweet_berries', alone: true },
+  cocoa: { item: 'cocoa_beans', crop: 'cocoa', alone: true },
+  cocoa_beans: { item: 'cocoa_beans', crop: 'cocoa', alone: true },
+  cocoa_bean: { item: 'cocoa_beans', crop: 'cocoa', alone: true },
+  nether_wart: { item: 'nether_wart', crop: 'nether_wart', alone: true },
+  wart: { item: 'nether_wart', crop: 'nether_wart', alone: true },
 };
+/** Track FD1: `!get` of a crop off farmland looks this far round the bot (`!farm 16 melon`). */
+export const EXTRA_GET_RADIUS = 16;
 
 /** Words for "food from animals" and the item each one names. */
 const FOOD: Record<string, string> = {
@@ -212,7 +236,7 @@ export function entryFor(input: string): CatalogEntry | undefined {
     const b = BLOCKS[n];
     if (b) return { strategy: 'mine', item: b.item, target: b.block, doing: `mining ${b.block}`, ...(b.note ? { note: b.note } : {}) };
     const c = CROPS[n];
-    if (c) return { strategy: 'farm', item: c.item, target: c.crop, doing: `farming ${c.crop}` };
+    if (c) return { strategy: 'farm', item: c.item, target: c.crop, doing: c.alone ? `harvesting ${c.crop.replace(/_/g, ' ')} near` : `farming ${c.crop}`, ...(c.alone ? { alone: true as const } : {}) };
     const f = FOOD[n];
     if (f) return { strategy: 'hunt', item: f, doing: 'hunting food mobs', ...(f === 'food' ? {} : { note: 'any food mob counts' }) };
     if (n === 'string' || n === 'cobweb') return { strategy: 'hunt', item: 'string', target: 'spider', doing: 'hunting spiders', note: 'counting spiders killed' };
@@ -231,7 +255,7 @@ export function commandFor(e: CatalogEntry, count: number): string {
     case 'hunt':
       return e.target ? `kill ${e.target} ${count}` : `food ${count}`;
     case 'farm':
-      return 'farm';
+      return e.alone && e.target ? `farm ${EXTRA_GET_RADIUS} ${e.target}` : 'farm';
   }
 }
 

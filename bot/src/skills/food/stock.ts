@@ -65,6 +65,19 @@ export function huntWindow(time: number | undefined, tripBlocks = 0): boolean {
   return day + HUNT_TICKS + 2 * Math.max(0, tripBlocks) * WALK_TICKS_PER_BLOCK <= HUNT_BACK_BY;
 }
 
+/**
+ * Track FD1: the food chore's fishing (`ms` at most, from a bank `walk` blocks off) may start now: by day, done and walked
+ * back by HUNT_BACK_BY. An unknown clock does not count as day here: the fishing is the chore's last choice, kept to
+ * a known day.
+ */
+export function fishWindow(time: number | undefined, ms: number, walk: number): boolean {
+  if (time === undefined) return false;
+  const t = mod(time);
+  const day = t >= DAWN ? t - 24000 : t;
+  if (day >= DUSK) return false;
+  return day + Math.ceil(ms / 50) + 2 * Math.max(0, walk) * WALK_TICKS_PER_BLOCK <= HUNT_BACK_BY;
+}
+
 /** Why a hunt may not start (the window and the home radius), or undefined when it may. */
 export function huntRefusal(i: { time: number | undefined; home: Vec3 | undefined; at: Vec3 }): string | undefined {
   if (!huntWindow(i.time)) return `no hunt at time of day ${Math.round(mod(i.time ?? 0))} (a hunt starts by day with time to come back by ${HUNT_BACK_BY})`;

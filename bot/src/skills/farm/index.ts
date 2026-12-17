@@ -35,8 +35,11 @@ function readyOf(p: FarmParts): () => boolean {
   return p.ready ?? (() => p.loop.state.ready && p.world.self.health > 0);
 }
 
-/** FarmTask with its bone-meal clicker. `useBoneMeal` is read every round (default true). */
-export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boolean } = {}): { farm: FarmTask; clicker: ItemClicker } {
+/**
+ * FarmTask with its bone-meal clicker. `useBoneMeal` is read every round (default true); `keepRules` (Track FD1: the
+ * unload chore's settings) at every deposit.
+ */
+export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boolean; keepRules?: FarmDeps['keepRules'] } = {}): { farm: FarmTask; clicker: ItemClicker } {
   const { skills, world, loop } = p;
   const clicker = new ItemClicker({
     source: p.source,
@@ -60,12 +63,13 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
     surfaceAt: (x, z) => world.cache?.surfaceAt?.(x, z),
     stand: (x, y, z) => skills.nav.grid.stand(x, y, z),
     world,
-    click: (q, item) => clicker.useOn(q, item),
+    click: (q, item, o) => clicker.useOn(q, item, o ?? {}),
     cancelClick: () => clicker.cancel(),
     position: () => (loop.state.ready ? loop.state.pos : undefined),
     ready: readyOf(p),
     waitTicks: (n) => loop.waitTicks(n),
     ...(settings.useBoneMeal ? { useBoneMeal: settings.useBoneMeal } : {}),
+    ...(settings.keepRules ? { keepRules: settings.keepRules } : {}),
     ...(p.log ? { log: p.log } : {}),
   });
   return { farm, clicker };
@@ -98,7 +102,7 @@ export function createMiner(p: FarmParts, settings: { tunnelLen?: () => number }
 }
 
 export { FarmTask, workInReach, routeTramples, floorOf, eyeAt } from './farmer.ts';
-export type { FarmOptions, FarmState, FarmStats, FarmDeps } from './farmer.ts';
+export type { FarmOptions, FarmState, FarmStats, FarmDeps, FarmKeepRules } from './farmer.ts';
 export { ItemClicker } from './click.ts';
 export { CROPS, scanField, fieldCell, growthOf, isMature, cropForSeed } from './crops.ts';
 export { MineTask, resolveTargets } from '../mine/miner.ts';

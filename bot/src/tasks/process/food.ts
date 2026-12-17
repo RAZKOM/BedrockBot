@@ -40,7 +40,7 @@ import type { HerdMark } from '../../world/cache/herds.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
 import { AreaWatch, type AreaLook, type ViewSource } from '../../world/seen.ts';
 import { stashFor } from '../../skills/container/stash.ts';
-import { herdTripOk, huntRefusal } from '../../skills/food/stock.ts';
+import { fishWindow, herdTripOk, huntRefusal, HUNT_BACK_BY } from '../../skills/food/stock.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, partial, reasonWords, type JobResult } from './result.ts';
 import { plural } from '../../chat/style.ts';
@@ -148,6 +148,17 @@ export interface FoodDeps {
   home?(): Vec3 | undefined;
 }
 
+/**
+ * Track FD1, docs/food.md "Fishing": the food chore's fishing (chat/commands-fish.ts): with nothing to hunt near, a rod
+ * carried and open water by the bot, the chore may fish instead.
+ */
+export interface FoodFisher {
+  /** A rod carried and a place to fish near `at` now (the walk to it in blocks, the time the chore gives it), or why not. */
+  ready(at: Vec3): { ok: true; walk: number; ms: number } | { ok: false; why: string };
+  /** Fish until `want` raw fish or `ms` fished (a pause ends it early): the fish and catches got, the time fished, why it ended. */
+  fish(want: number, ms: number, cancelled: () => boolean): Promise<{ fish: number; catches: number; ms: number; why: string; line: string }>;
+}
+
 /** the chore's (and the food stock's) rule for a walk to a remembered herd: near home and back in time. */
 export function choreTrip(d: Pick<FoodDeps, 'home' | 'timeOfDay'>): (m: HerdMark, from: Vec3) => boolean {
   return (m, from) => herdTripOk(m, from, d.home?.(), d.timeOfDay?.());
@@ -176,6 +187,8 @@ export interface FoodJobResult {
   cook?: CookResult | undefined;
   /** walks to remembered herds (`x z: 120 blocks, reached in 31.2 s`). */
   trips?: string[];
+  /** Track FD1: the fishing's end line, when the chore fished. */
+  fished?: string;
 }
 
 /** One hunt-then-cook job (shared by `!food`, `!cook` and the chore); resumable after a pause. */
@@ -185,7 +198,7 @@ export const COOK_NEAR = 32;
 export const HOME_RETURN_NEAR = 64;
 
 export class FoodJob {
-  phase: 'hunt' | 'cook' | 'done' = 'hunt';
+  phase: 'hunt' | 'fish' | 'cook' | 'done' = 'hunt';
   gained = 0;
   killed = 0;
   readonly kinds: Record<string, number> = {};
@@ -196,7 +209,11 @@ export class FoodJob {
   startedAt: Vec3 | undefined;
   readonly want: number;
   /** `trip` vets a walk to a remembered herd (the chore's and the food stock's: near home, back in time); none: any. */
-  readonly opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean };
+  /** `fish` (Track FD1): no hunt, fishing instead for `ms` at most (the chore with nothing to hunt near). */
+  readonly opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number } };
+  /** Track FD1: the fishing's time spent (ms) and its last line. */
+  fishedMs = 0;
+  fishLine = '';
   /** the herd mark being walked to, cells already visited, trips made (log lines). */
   trip: HerdMark | undefined;
   readonly visited = new Set<string>();
@@ -204,10 +221,10 @@ export class FoodJob {
   /** a furnace was looked for and set down (true) or could not be (false) before the cook step; undefined: not needed. */
   furnaceTried: boolean | undefined;
 
-  constructor(want: number, opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean }) {
+  constructor(want: number, opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number } }) {
     this.want = want;
     this.opts = opts;
-    if (!opts.hunt) this.phase = 'cook';
+    if (!opts.hunt) this.phase = opts.fish ? 'fish' : 'cook';
   }
 
   /** the inventory stayed full after the stash step: the job is over. */
@@ -273,15 +290,25 @@ export class FoodJob {
       }
       this.phase = this.opts.cook ? 'cook' : 'done';
     }
+    if (this.phase === 'fish' && this.opts.fish) {
+      const f = this.opts.fish;
+      const r = await f.fisher.fish(this.want - this.gained, Math.max(0, f.ms - this.fishedMs), cancelled);
+      this.gained += r.fish;
+      this.fishedMs += r.ms;
+      this.fishLine = r.line;
+      this.huntReason = r.why;
+      if (cancelled() && this.gained < this.want && this.fishedMs < f.ms) return false; // paused: a resume fishes on
+      this.phase = this.opts.cook ? 'cook' : 'done';
+    }
     if (this.phase === 'cook') {
-      if (rawFoodCounts(d.inventory.slots).size > 0 && (d.cooker.canCook() || !this.opts.hunt)) {
+      if (rawFoodCounts(d.inventory.slots).size > 0 && (d.cooker.canCook() || (!this.opts.hunt && !this.opts.fish))) {
         // no furnace where this cook looks: one set down first when the rule allows it
-        if (d.ensureFurnace && (this.opts.hunt ? d.cooker.furnaces(COOK_NEAR, true) : d.cooker.furnaces(16)).length === 0) {
-          this.furnaceTried = await d.ensureFurnace(cancelled, !this.opts.hunt);
+        if (d.ensureFurnace && (this.opts.hunt || this.opts.fish ? d.cooker.furnaces(COOK_NEAR, true) : d.cooker.furnaces(16)).length === 0) {
+          this.furnaceTried = await d.ensureFurnace(cancelled, !this.opts.hunt && !this.opts.fish);
           if (cancelled()) return false;
         }
         // after a hunt only a furnace near the bot (COOK_NEAR): far from home the raw food is kept, not carried home to cook
-        const r = await d.cooker.cook(this.opts.hunt ? { near: COOK_NEAR } : {}, cancelled);
+        const r = await d.cooker.cook(this.opts.hunt || this.opts.fish ? { near: COOK_NEAR } : {}, cancelled);
         if (r.reason === 'interrupted') {
           if (cancelled()) return false;
         }
@@ -294,12 +321,14 @@ export class FoodJob {
 
   result(): FoodJobResult {
     const cook = this.cookResult;
-    const ok = this.opts.hunt ? this.gained >= this.want : (cook?.ok ?? false);
-    return { ok, reason: this.opts.hunt ? this.huntReason || 'interrupted' : (cook?.reason ?? 'nothing_to_cook'), gained: this.gained, killed: this.killed, kinds: { ...this.kinds }, cook, trips: [...this.trips] };
+    const gathers = this.opts.hunt || !!this.opts.fish;
+    const ok = gathers ? this.gained >= this.want : (cook?.ok ?? false);
+    return { ok, reason: gathers ? this.huntReason || 'interrupted' : (cook?.reason ?? 'nothing_to_cook'), gained: this.gained, killed: this.killed, kinds: { ...this.kinds }, cook, trips: [...this.trips], ...(this.opts.fish ? { fished: this.fishLine } : {}) };
   }
 
   line(d: FoodDeps): string {
     if (this.phase === 'cook') return d.cooker.phase === 'idle' ? 'cooking' : d.cooker.phase;
+    if (this.phase === 'fish') return `food ${this.gained}/${this.want} items (fishing)`;
     if (!this.opts.hunt) return 'cook';
     const t = d.hunter.current;
     if (this.trip) return `food ${this.gained}/${this.want} items (walking to the herd at ${Math.round(this.trip.x)} ${Math.round(this.trip.z)})`;
@@ -392,6 +421,8 @@ export class FoodChore extends BaseProcess {
   private lastCheck = -Infinity;
   /** the bot's own farm can feed it now (the farm chore, `farmFood`): no hunt is started meanwhile. */
   farmFirst: (() => boolean) | undefined;
+  /** Track FD1: the fishing it may choose with nothing to hunt near (chat/commands-fish.ts; setting foodFish). */
+  fisher: FoodFisher | undefined;
   /** No new attempt before this time (ms, deps.now()). */
   nextTry = -Infinity;
   /** Attempts started / that found nothing, the last result. */
@@ -475,6 +506,9 @@ export class FoodChore extends BaseProcess {
         this.lastWhy = why;
         return false;
       }
+      // Track FD1: no animals and no crops near: fishing, when a rod is carried, water is near and the day has the time
+      const fishing = this.fishChoice(c.points, c.min, center);
+      if (fishing) return true;
       this.nextTry = now + NOTHING_FOUND_BACKOFF_MS;
       this.stats.nothingFound++;
       this.d.log?.info(`food chore: ${c.points} food points carried (< ${c.min}), nothing to hunt within ${FOOD_RADIUS} blocks (${this.d.hunter.herdLine(center, FOOD_RADIUS)}; keeping ${leave} of each) and no herd remembered within ${HERD_RANGE}; next look in 10 min`);
@@ -487,6 +521,43 @@ export class FoodChore extends BaseProcess {
     this.job.center = center;
     this.stats.started++;
     this.d.log?.info(`food chore: ${c.points} food points carried (< ${c.min}), hunting ${plural(want, 'item')}`);
+    return true;
+  }
+
+  /** Track FD1: why the chore did not fish the last time it could have (status, the log). */
+  fishWhy = '';
+
+  /**
+   * Track FD1, docs/food.md "Fishing": with nothing to hunt near (and no farm that feeds the bot: farmFirst came before),
+   * the chore fishes when the fisher has a rod carried and open water near the bot, and the fishing is done and walked
+   * back by HUNT_BACK_BY (skills/food/stock.ts fishWindow); it fishes until it has the fish it wants or that time is up.
+   * Said once.
+   */
+  private fishChoice(points: number, min: number, center: Vec3): boolean {
+    const f = this.fisher;
+    if (!f) return false;
+    const r = f.ready(center);
+    if (!r.ok) {
+      if (r.why !== this.fishWhy) this.d.log?.info(`food chore: no fishing instead (${r.why})`);
+      this.fishWhy = r.why;
+      return false;
+    }
+    const t = this.d.timeOfDay?.();
+    if (!fishWindow(t, r.ms, r.walk)) {
+      const why = t === undefined ? 'the time of day is not known yet' : `not done by time of day ${HUNT_BACK_BY} if started at ${Math.round(((t % 24000) + 24000) % 24000)}`;
+      if (why !== this.fishWhy) this.d.log?.info(`food chore: no fishing instead (${why})`);
+      this.fishWhy = why;
+      return false;
+    }
+    this.fishWhy = '';
+    // a raw cod or salmon is 2 points (5 or 6 cooked): aim at twice the minimum, a few fish at least
+    const want = Math.max(3, Math.min(16, Math.ceil((2 * min - points) / 5)));
+    this.job = new FoodJob(want, { hunt: false, cook: true, fish: { fisher: f, ms: r.ms } });
+    this.job.center = center;
+    this.stats.started++;
+    const line = `food: ${points} food points carried and nothing to hunt within ${FOOD_RADIUS} blocks; fishing instead at the water ${r.walk >= 1 ? `${plural(r.walk, 'block')} off` : 'here'}, ${plural(want, 'fish', 'fish')} or ${Math.round(r.ms / 60_000)} min at most`;
+    this.d.log?.info(`food chore: ${line}`);
+    this.d.say?.(line);
     return true;
   }
 
@@ -535,7 +606,7 @@ export class FoodChore extends BaseProcess {
     this.stats.finished++;
     this.nextTry = this.now() + (r.gained === 0 ? NOTHING_FOUND_BACKOFF_MS : RETRY_MS);
     if (r.gained === 0) this.stats.nothingFound++;
-    this.d.log?.info(`food chore: done, ${plural(r.gained, 'item')} from ${plural(r.killed, 'kill')} (${r.reason})${r.cook ? `, cook ${r.cook.reason}` : ''}`);
+    this.d.log?.info(`food chore: done, ${plural(r.gained, 'item')} from ${r.fished !== undefined ? `fishing (${r.fished})` : plural(r.killed, 'kill')} (${r.reason})${r.cook ? `, cook ${r.cook.reason}` : ''}`);
     this.d.afterJob?.();
   }
 

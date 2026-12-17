@@ -68,6 +68,7 @@ The words `!get` knows (also with `minecraft:` and in the plural):
 | food, meat, beef, steak, pork(chop), mutton, chicken, rabbit | hunt | `!food n` | any food animal counts |
 | string, cobweb | hunt | `!kill spider n` | spiders killed |
 | wheat, seeds, wheat_seeds, carrot(s), potato(es), beetroot(s), beetroot_seeds | farm | `!farm` | the whole field once (until nothing is left to do), or until n of that crop were harvested |
+| melon(_slice), pumpkin, sugar_cane (cane, reeds), sweet_berries (berries), cocoa(_beans), nether_wart | farm | `!farm 16 <crop>` | that crop alone within 16 blocks, once (docs/farming.md "Other crops"); counts the items picked up: `get sugar_cane: 9 picked up (6 harvests)` |
 | ores, ore, all_ores, every_ore | mine | `!mine ores n` | every ore kind, n blocks in all (no quota per kind) |
 | anything else | - | - | an item a recipe makes is crafted ("Items a recipe makes"); else the reply lists what the bot can get |
 

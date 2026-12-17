@@ -28,6 +28,10 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/milk.ts`, `bot/src/tasks/process/milk.ts`, `bot/src/chat/commands-milk.ts` | `!milk`, the milk chore, the stock rule (docs/pve.md "Milk on hand", decision 0096); the click on the cow is `feedTransaction` with an empty bucket held |
 | `packs/truth/src/food.ts` | truth commands `furnace`, `setfurnace`, `herd`, `pen` |
 | `docker/compose.food.yml` | `bds-food` |
+| `bot/src/skills/fish/fisher.ts` | one cast to the reel on the wire (`Fisher.cast`), `findFishSpot` (Track XP1; docs/dev/survival.md "Fishing for experience") |
+| `bot/src/skills/fish/job.ts` | `FishJob` (a place, the rod in the hand, casts until n catches or m minutes, the catch counted by kind, the rod's Mending uses), `parseFishArgs`, `bestRod`, `catchKind` (Track FD1) |
+| `bot/test/unit/fd1.test.ts`, `bot/test/e2e/fd1-crops-fish.test.ts` (`FD1_CASE=fish,chore`) | the fishing job and the chore's choice; on bds-farm: `!fish 8` with a plain Mending rod at a 7 x 7 pool took 2.4 min, 8 casts, 8 bites, a bite 7.6 to 28.6 s after the cast (mean 17.5), the catch carried 0.6 to 0.8 s after the bite (`fish_hook_hook` to the inventory), 48 rod uses mended; the chore case (no food, nothing to hunt, a rod, the pool, time of day 1000) chose fishing 3.7 s after `autoFood` went on and was done in 1.7 min with 4 fish (2 cod, 2 salmon; bites 8.6 to 31.8 s) |
+| `bot/src/tasks/process/fish.ts`, `bot/src/chat/commands-fish.ts` | `FishProcess` (user: `!fish`), `fishResult`; `!fish [n \| <m>m] \| stop \| status`, the food chore's `FoodFisher` (`foodFish`) |
 
 Shared files touched (one or two lines each): `tasks/registry.ts` (one import, one registration),
 `tasks/process/manager.ts` (`PRIORITY.chore = 30`), `config/settings.ts` (`autoFood`, `foodMin`, `foodLeave`,
@@ -192,6 +196,19 @@ been seen ([../world-model.md](../world-model.md) "Seen areas": in view, loaded,
 the check comes again each second (`looking round before a hunt (in view for 0.0 s, still looking)`). The back-off is
 said once at the normal level. The food stock's "nothing to hunt within 48 of home" follows the same rule for home's
 area: at work farther out than 16 blocks from home it is not judged, and the stock looks again at its next check.
+
+### Fishing instead of a hunt
+
+At the "nothing to hunt" verdict the chore asks its `fisher` (`FoodFisher`, set by `registerFishCommands`) first
+(Track FD1). It fishes when `foodFish` is on, a rod over `toolWearLimit` is carried (it never fetches one for this),
+`findFishSpot` finds open water within 24 blocks of the bot, and `fishWindow` (skills/food/stock.ts) holds: a known
+clock, by day, and the fishing's time (`FISH_CHORE_MS`, 5 min) plus the walk there and back done by `HUNT_BACK_BY`
+(11000). An unknown clock does not count as day here (unlike the hunt): fishing is the last choice and is kept to a
+known day. The job is a `FoodJob` with `hunt: false` and a `fish` phase: it wants `clamp(ceil((2 x foodMin - points)
+/ 5), 3, 16)` fish (a cooked cod is 5 points), counts only the fish (`FishJob` `fishOnly`), and cooks after as a hunt
+does. A pre-emption ends that fishing's `FishJob`; the resume fishes on for the fish and time left. The choice is said
+once (`food: ... fishing instead at the water 6 blocks off, 4 fish or 5 min at most`); a refusal is logged once per
+reason (`food chore: no fishing instead (no fishing rod carried)`) and the usual 10-minute back-off follows.
 
 ### When a hunt may start
 
