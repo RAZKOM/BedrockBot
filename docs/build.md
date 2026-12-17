@@ -108,6 +108,9 @@ replaces the old). Track B3: a build over 4096 cells, or one whose blocks do not
 sections with fetch rounds between them ("Large builds (Track B3)"); every build keeps its progress, and one that was
 running when the bot went away goes on by itself when it is back (`buildResume`).
 
+A finished build is dark inside, and hostiles spawn in it by day under its roof: `!light <design>` (or
+`!light x1 y1 z1 x2 y2 z2` for any build) puts down as few torches as keep them out ([light.md](light.md)).
+
 ## Design
 
 `!design` asks Claude to design a structure for a real place in the world; the builder builds it when you say so

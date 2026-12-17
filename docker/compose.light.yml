@@ -1,0 +1,36 @@
+# BDS for the `!light` e2e tests (Track LT1; docs/light.md). A FLAT world on difficulty NORMAL with natural spawning
+# (the suites turn it on and off themselves), operator, own project name, container bds-light on udp/19214, data in
+# docker/data/light (seed it from docker/data/dev without its `worlds/` and `server.properties`, so the server makes
+# its own flat world and BDS is not downloaded again).
+#   node scripts/bds.mjs --profile light up
+#   node scripts/bds.mjs --profile light pack      # truth pack (truth:light, truth:spawnlog: needed by the light-* e2e)
+# On Docker's default bridge (network_mode: bridge), not a network of its own: with one network per compose project
+# the PC ran out of Docker's address pools ("all predefined address pools have been fully subnetted").
+name: bedrockbot-light
+
+services:
+  bds-light:
+    image: itzg/minecraft-bedrock-server:2026.10.2
+    container_name: bds-light
+    network_mode: bridge
+    environment:
+      EULA: "TRUE"
+      VERSION: "1.26.65.1"
+      TRANSPORT: raknet
+      ONLINE_MODE: "false"
+      ALLOW_LIST: "false"
+      PLAYER_IDLE_TIMEOUT: "0"
+      ALLOW_CHEATS: "true"
+      DIFFICULTY: normal
+      LEVEL_TYPE: FLAT
+      LEVEL_NAME: light
+      DEFAULT_PLAYER_PERMISSION_LEVEL: operator
+      SERVER_NAME: bds-light
+      SERVER_PORT: "19214"
+      TICK_DISTANCE: "10"
+    ports:
+      - "19214:19214/udp"
+    volumes:
+      - ./data/light:/data
+    stdin_open: true
+    tty: true

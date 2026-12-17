@@ -315,3 +315,10 @@ Details: docs/pve.md ("Keeping the bot alive") and docs/food.md.
 | `stuff` | `playerName typeId stacks` | `{ name, typeId, stacks, slots }`: `stacks` full stacks into the first free slots; `inventory_full` (with `slots`) when they do not fit |
 | `getinv` | `playerName` | `{ name, size, slots: [{ slot, typeId, amount, contents? } \| null], counts, boxes: [{ slot, typeId, total, counts, stacks }] }`: like `inv`, plus the contents of every item that carries an inventory (shulker boxes, bundles) |
 | `boxitems` | `x y z r` | `{ items: [{ entityId, typeId, amount, location, contents? }] }`: item entities within r with their nested contents (the drop of a broken shulker box) |
+
+### Light commands (src/light.ts, Track LT1; docs/light.md "Measured on BDS")
+
+| Command | Args | `data` on success |
+|---|---|---|
+| `light` | `x1 y1 z1 x2 y2 z2` (max 4096 blocks) | `{ from, to, size, order: "yzx", light: [...], sky: [...], timeOfDay }`: every cell's `getLightLevel` (the larger of block light and the time's sky light) and `getSkyLightLevel` (the sky light with the night's darkening: 15 at noon, 4 at midnight in the open) |
+| `spawnlog` | `start [x1 y1 z1 x2 y2 z2] [monsters]` / `read [from=0] [n=150]` / `stop` | `start`: `{ started, box, monsters }`, logging every natural spawn (cause `Spawned`) from now (in the box; `monsters`: the monster family only, the rest counted in `others`), the log cleared; `read`: `{ spawns: [{ typeId, monster, x, y, z, cell, light, sky, below, tick, timeOfDay }], count, others, since }` from `from`, at most n (a reply is one chat line); `stop`: `{ count, others }`, logging ends and the log stays for `read`. At most 2000 rows (the oldest dropped) |

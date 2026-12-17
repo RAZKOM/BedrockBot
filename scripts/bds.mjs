@@ -37,6 +37,7 @@
 //   fly     bds-fly     docker/compose.fly.yml          BDS 1.26.65.1, RakNet    udp/19204 (fly-* e2e: Elytra flight, landings; FLAT, peaceful, fall damage on)
 //   bari   bds-bari   docker/compose.bari.yml           BDS 1.26.65.1, RakNet    udp/19206 (nav-rules and the nav-* regression suites of the Baritone port; flat, peaceful)
 //   craft  bds-craft  docker/compose.craft.yml          BDS 1.26.65.1, RakNet    udp/19208 (craft-* e2e: crafting, compaction; flat, peaceful)
+//   light  bds-light  docker/compose.light.yml          BDS 1.26.65.1, RakNet    udp/19214 (light-* e2e: !light, light levels, spawns; flat, normal)
 // Any other BDS_CONTAINER value works for restart/idle/cmd/logs only.
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -69,6 +70,7 @@ const PROFILES = {
   fly: { container: 'bds-fly', compose: 'compose.fly.yml', data: 'fly', port: 'udp/19204' }, // fly-* e2e (Elytra flight; flat, peaceful, fall damage on)
   bari: { container: 'bds-bari', compose: 'compose.bari.yml', data: 'bari', port: 'udp/19206' }, // nav-rules + nav-* regression (Baritone port; MOVE_BDS_PORT=19206 for the nav-* suites)
   craft: { container: 'bds-craft', compose: 'compose.craft.yml', data: 'craft', port: 'udp/19208' }, // craft-* e2e (crafting, compaction; docs/crafting.md)
+  light: { container: 'bds-light', compose: 'compose.light.yml', data: 'light', port: 'udp/19214' }, // light-* e2e (!light, light levels, spawns; docs/light.md)
 }
 const argv = process.argv.slice(2)
 const profileFlag = argv.indexOf('--profile')

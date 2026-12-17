@@ -395,12 +395,12 @@ export function nextStep<S extends Pick<OpStep, 'box' | 'reads' | 'phase'>>(step
   return first === undefined ? undefined : { wait: first };
 }
 
-export type PlanKind = 'fill' | 'clone' | 'load' | 'undo' | 'build';
+export type PlanKind = 'fill' | 'clone' | 'load' | 'undo' | 'build' | 'light';
 
 export interface OpPlan {
   kind: PlanKind;
-  /** The chat command (`fill`, `empty`, `clone`, `structure`, `undo`; `build` for an instant build). */
-  command: OperatorCommand | 'build';
+  /** The chat command (`fill`, `empty`, `clone`, `structure`, `undo`; `build` for an instant build, `light` for `!light ... instant`). */
+  command: OperatorCommand | 'build' | 'light';
   /** What it does, in a few words: `fill 12 x 4 x 9 at 1 2 3 to 12 5 11 with oak_planks`. */
   label: string;
   /** The boxes it changes (checked, counted, saved for undo). */
@@ -418,6 +418,42 @@ export interface OpPlan {
   undo?: UndoEntry;
   /** Track B33: an instant build (instant.ts). */
   build?: InstantInfo;
+  /** Track LT1: `!light ... instant`, the torches set (skills/light): how many, and the area in words. */
+  light?: LightInfo;
+}
+
+/** Track LT1: an instant `!light`. */
+export interface LightInfo {
+  torches: number;
+  /** The area in words (`33 x 17 x 33 at 1 2 3 to 33 18 35`). */
+  area: string;
+  /** Spawn spots it lights (dark at night before). */
+  dark: number;
+  /** The command rate (buildInstantRate). */
+  perMinute?: number;
+}
+
+/** `1 torch`, `12 torches`. */
+export const torchWords = (n: number): string => `${n} torch${n === 1 ? '' : 'es'}`;
+
+/**
+ * Track LT1 (docs/light.md "Instant"): `!light ... instant` as a plan: one `/setblock ... keep` a torch (a cell taken
+ * since the plan is left as it is), what the torches' box holds saved first for !undo (in parts, as a fill's).
+ */
+export function lightPlan(torches: readonly { p: Vec3; facing: string }[], info: LightInfo): OpPlan {
+  const steps: OpStep[] = torches.map((t) => ({ cmd: `/setblock ${at(t.p)} torch ["torch_facing_direction"="${t.facing}"] keep`, box: { min: { ...t.p }, max: { ...t.p } } }));
+  const bounds = boundsOf(steps.map((s) => s.box));
+  return {
+    kind: 'light',
+    command: 'light',
+    label: `light ${torchWords(torches.length)} in ${info.area}`,
+    changes: steps.map((s) => s.box),
+    reads: [],
+    steps,
+    saves: steps.length ? splitBox(bounds, false) : [],
+    blocks: steps.length,
+    light: info,
+  };
 }
 
 function modeWords(m: FillMode): string {
@@ -650,6 +686,20 @@ export function tallyPlan(p: OpPlan, blockAt: BlockAt): Tally {
     if (u) t.unloaded = u;
     return !u;
   };
+  if (p.light) {
+    // Track LT1: a torch goes only where air is (`keep`): anything else there is left
+    for (const b of p.changes) {
+      const blk = blockAt(b.min);
+      if (!blk) {
+        t.unloaded = b.min;
+        break;
+      }
+      const n = bare(blk.name);
+      if (n === 'air' || n === 'cave_air') bump(t.into, 'torch', n);
+      else t.kept++;
+    }
+    return t;
+  }
   if (p.build) {
     // Track B33: read when the build was planned (the grid's cells): what each cell it sets holds now
     if (p.build.replaced.size) t.into.set(BUILD, new Map(p.build.replaced));
@@ -1272,6 +1322,7 @@ export function commandWords(p: OpPlan): string {
     const time = `${k > 1 ? `about ${secondsWords(inFlightSeconds(cmds, k) + p.saves.length * ANSWER_S + extra)} with ${k} in flight` : rateWords(cmds + p.saves.length, p.build.perMinute, INSTANT_RATE_MAX, extra)}${walk}`;
     return `${plural(cmds, 'command')}${p.build.estimate ? ' or so' : ''} after ${plural(p.saves.length, 'save')} for !undo, ${time}`;
   }
+  if (p.light) return `${plural(p.steps.length, 'command')} after ${plural(p.saves.length, 'save')} for !undo, ${rateWords(p.steps.length + p.saves.length, p.light.perMinute ?? 60, INSTANT_RATE_MAX, 0)}`;
   if (p.steps.length === 1 && p.saves.length <= 1) return 'one command, after saving what is there for !undo';
   return `${p.steps.length} part${p.steps.length === 1 ? '' : 's'} of at most ${COMMAND_BLOCKS} blocks, ${n} commands with the saves for !undo`;
 }
@@ -1284,6 +1335,7 @@ export function previewLines(p: OpPlan, c: Checked, ago?: string): { summary: st
   if (p.fill) summary = `${cmd}: ${boxWords(p.fill.box)}: ${t ? changeWords(t) : '?'}${t?.same ? `; ${t.same} already ${p.fill.block}` : ''}${t?.kept ? `; ${t.kept} left as they are` : ''}`;
   else if (p.clone) summary = `clone: ${boxWords(p.clone.box)} onto ${at(cloneDest(p.clone).min)} to ${at(cloneDest(p.clone).max)}${p.clone.move ? ' (moved: the box becomes air)' : ''}: ${t ? changeWords(t) : '?'}${t?.same ? `; ${t.same} the same already` : ''}${t?.kept ? `; ${t.kept} left as they are (masked)` : ''}`;
   else if (p.build) summary = buildSummary(p.build, p.build.box, t);
+  else if (p.light) summary = `light: ${torchWords(p.light.torches)} by /setblock in ${p.light.area}, lighting ${p.light.dark} dark spawn spot${p.light.dark === 1 ? '' : 's'}${t?.kept ? `; ${t.kept} taken since, left as they are` : ''}`;
   else if (p.load) summary = `structure: load ${p.load.name} at ${boxWords(p.changes[0]!)}${p.load.rotate ? `, rotated ${p.load.rotate}` : ''}${p.load.mirror !== 'none' ? `, mirrored ${p.load.mirror}` : ''}: ${t ? changeWords(t, p.load.name) : '?'}`;
   else summary = `undo: puts back what ${p.undo?.label ?? 'the last command'} changed${ago ? ` ${ago}` : ''}: ${p.changes.map((b) => `${at(b.min)} to ${at(b.max)}`).slice(0, 2).join(', ')}${p.changes.length > 2 ? ` and ${p.changes.length - 2} more parts` : ''} (${p.blocks} blocks${t ? `, now ${kindsWords(t.into.get('?') ?? new Map(), 3)}` : ''})`;
   const careful = c.warnings.length ? `${cmd}: careful: ${c.warnings.join('; ')}` : undefined;

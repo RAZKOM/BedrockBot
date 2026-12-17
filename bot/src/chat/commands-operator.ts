@@ -114,6 +114,7 @@ import {
   type ParseCtx,
   type SaveAsk,
   type Site,
+  torchWords,
 } from '../skills/operator/operator.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
@@ -167,7 +168,7 @@ interface Gate {
  */
 export class OperatorProcess extends BaseProcess {
   readonly kind = 'user' as const;
-  readonly name: OperatorCommand | 'build';
+  readonly name: OperatorCommand | 'build' | 'light';
   readonly label: string;
   readonly result: Promise<JobResult>;
   readonly outcome: Promise<JobResult>;
@@ -192,7 +193,7 @@ export class OperatorProcess extends BaseProcess {
    * B37: its own progress words for the status line (an instant build's commands done of all, with the percentage).
    * `stopWaitMs` (Track RF13): how long an owner's stop waits for the work's end before its line is said.
    */
-  constructor(name: OperatorCommand | 'build', label: string, work: (gate: Gate) => Promise<JobResult>, stopped?: () => JobResult, progress?: () => string, stopWaitMs = STOP_END_WAIT_MS) {
+  constructor(name: OperatorCommand | 'build' | 'light', label: string, work: (gate: Gate) => Promise<JobResult>, stopped?: () => JobResult, progress?: () => string, stopWaitMs = STOP_END_WAIT_MS) {
     super();
     this.name = name;
     this.label = label;
@@ -326,6 +327,13 @@ export interface OperatorControl {
   build(ask: InstantAsk, sender: Sender, reply: Reply): void;
   /** Track B36: `!build resume` of an instant build that did not finish; false when there is none (the builder's own resume). */
   resume(sender: Sender, reply: Reply): boolean;
+  /**
+   * Track LT1: `!light ... instant [yes]`: the torches' plan (operator.ts lightPlan) previewed, or run at once with `yes`;
+   * `!light yes|no` answers the preview that waits.
+   */
+  light(ask: { plan: OpPlan; yes: boolean } | { confirm: 'yes' | 'no' }, sender: Sender, reply: Reply): void;
+  /** Track LT1: an instant `!light` preview waits for this sender's yes. */
+  lightWaits(sender: Sender): boolean;
 }
 
 /** Track B33: the words of an instant build: the build's own (`design cabin`) and whether it runs at once; or an answer. */
@@ -830,6 +838,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     // 2. the parts (Track B37: one a player stands in waits for them, the others go on)
     let changed = 0;
     let doneParts = 0;
+    let lightSkipped = 0;
     const why = await sendAround(
       plan.steps,
       gate,
@@ -841,8 +850,15 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           gate.step(++sent, total);
           return undefined;
         }
-        const r = await send(s.cmd, plan.build?.perMinute, false, onWait);
+        const r = await send(s.cmd, plan.build?.perMinute ?? plan.light?.perMinute, false, onWait);
         gate.step(++sent, total);
+        // (Track LT1: a torch whose cell was taken since the plan is left out, `keep`: the rest go on)
+        // (a missing answer or a lost op is no taken cell: it ends the run as any refusal)
+        if (plan.light && !r.ok && !r.error && !/permission|unknown/i.test(r.messageId ?? '')) {
+          lightSkipped++;
+          doneParts++;
+          return undefined;
+        }
         // (Track B33: a build's command that found its cells as planned already changed nothing: no refusal)
         if (!r.ok && !(plan.build && unchanged(r))) return `the server refused ${plan.build ? `command ${doneParts + 1} (${s.cmd.split(' ')[0]})` : `part ${doneParts + 1}`}: ${serverWords(r)}`;
         changed += plan.kind === 'fill' ? changedOf(r) : 0;
@@ -865,6 +881,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       return doneParts ? partial(`undo: ${doneParts} of ${plural(plan.steps.length, 'part')} put back, then ${why}; !undo yes tries again`, counts) : failed(`undo: failed: ${why}`, counts);
     }
     const what = blocksWord(plan.kind === 'fill' ? changed || plan.blocks : plan.blocks);
+    if (!why && plan.light) return done(`light: done: ${torchWords(plan.steps.length - lightSkipped)} in ${secs} s${lightSkipped ? ` (${lightSkipped} left out: the cell was taken)` : ''}; !undo takes them away`, { got: plan.steps.length - lightSkipped, wanted: plan.steps.length });
     if (!why) return done(`${cmd}: done: ${what} in ${secs} s (${plan.steps.length} command${plan.steps.length === 1 ? '' : 's'}${saved}); !undo puts it back`, counts);
     if (doneParts === 0 && undoN !== undefined) {
       // nothing changed: the saves are not an undo
@@ -879,7 +896,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
    * Start a job as the user process; its end line is said when it ends: done at the quiet level, a stop or a failure as
    * an alert (Track B37: it reaches the player first, as the survival builder's stops do).
    */
-  const startJob = (name: OperatorCommand | 'build', label: string, work: (g: Gate) => Promise<JobResult>, reply: Reply, stopped?: () => JobResult, progress?: () => string): void => {
+  const startJob = (name: OperatorCommand | 'build' | 'light', label: string, work: (g: Gate) => Promise<JobResult>, reply: Reply, stopped?: () => JobResult, progress?: () => string): void => {
     const p = new OperatorProcess(name, label, work, stopped, progress);
     proc = processes.add(p);
     void p.outcome.then((r) => reply(r.why ?? `${name}: ${r.state}`, r.state === 'failed' || r.state === 'partial' ? OPERATOR_ALERT : 'quiet'));
@@ -924,7 +941,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     void reachCheck(cmd, boxes).then((far) => (far ? reply(far, refused) : show()), show); // no answer: the run asks again
   };
 
-  const confirm = (cmd: OperatorCommand | 'build', answer: 'yes' | 'no', sender: Sender, reply: Reply): void => {
+  const confirm = (cmd: OperatorCommand | 'build' | 'light', answer: 'yes' | 'no', sender: Sender, reply: Reply): void => {
     const key = keyOf(sender, cmd);
     const p = pending.get(key);
     pending.delete(key);
@@ -1567,6 +1584,11 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     running: live,
     build: buildAsk,
     resume: resumeBuild,
+    light: (ask, sender, reply) => ('confirm' in ask ? confirm('light', ask.confirm, sender, reply) : offer(ask.plan, ask.yes, sender, reply)),
+    lightWaits: (sender) => {
+      const p = pending.get(keyOf(sender, 'light'));
+      return !!p && now() - p.at <= PREVIEW_TTL_MS;
+    },
     preview: (text) => {
       const [w = '', ...args] = text.trim().replace(/^!/, '').split(/\s+/).filter(Boolean);
       const name = w.toLowerCase() as OperatorCommand;

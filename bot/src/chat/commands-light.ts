@@ -1,0 +1,225 @@
+// `!light` (docs/light.md, decision 0175): make an area or a build safe from hostile spawns with torches.
+//   !light <radius> [here | x y z | waypoint]     the square round the bot or a place (skills/light/args.ts)
+//   !light <design or waypoint>                   a saved design's box, or a waypoint's square
+//   !light x1 y1 z1 x2 y2 z2                      any box
+//   ... instant                                   by /setblock on an op'd world, saved for !undo (the operator's run)
+//   ... yes                                       no preview: it runs
+//   !light yes | no | status | stop
+// The preview says the dark spawn spots and the torches before anything is placed. Survival: a user process
+// (tasks/process/light.ts) that gets torches (carried, the carried boxes, the home chests, crafted from coal or
+// charcoal and sticks), walks to each and places it. Instant: an operator plan of `/setblock ... torch ... keep`.
+// The torches never go next to redstone or a machine, on farmland or in crops (skills/light/plan.ts).
+import { entityFeet, isPlayerEntity } from '../skills/combat/hostiles.ts';
+import { carried, planChain } from '../skills/craft/chain.ts';
+import { designDir } from '../skills/build/formats/index.ts';
+import { loadDesign } from '../skills/build/design/store.ts';
+import { LIGHT_USAGE, parseLightArgs, type LightArgs } from '../skills/light/args.ts';
+import { LightJob, planArea, type LightJobDeps } from '../skills/light/job.ts';
+import type { LightPlan } from '../skills/light/plan.ts';
+import { lightPlan, torchWords } from '../skills/operator/operator.ts';
+import { supplyOf } from '../skills/supply/supply.ts';
+import type { Vec3 } from '../world/types.ts';
+import type { CommandDeps } from '../tasks/process/deps.ts';
+import { settingsMover } from '../tasks/process/goto.ts';
+import { LightProcess } from '../tasks/process/light.ts';
+import type { Sender } from './chat.ts';
+import { craftControlOf } from './commands-craft.ts';
+import { waypointStoreOf } from './commands-nav.ts';
+import { operatorOf } from './commands-operator.ts';
+
+/** A survival preview waits this long for its `!light yes`. */
+export const LIGHT_PREVIEW_MS = 5 * 60_000;
+
+/** The running `!light` by task (tests, status). */
+const current = new WeakMap<object, () => LightProcess | undefined>();
+export function lightProcessOf(task: object): LightProcess | undefined {
+  return current.get(task)?.();
+}
+
+/** The preview lines of a plan (the counts before anything is placed). */
+export function lightPreview(label: string, p: LightPlan, have: number, instant: boolean): string[] {
+  if (!p.dark.length) return [`light: ${label}: no dark spawn spot (${p.spots} spot${p.spots === 1 ? '' : 's'}, all lit)`];
+  const kinds = (['wall', 'post', 'floor'] as const)
+    .map((k) => [k, p.torches.filter((t) => t.kind === k).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => `${n} on ${k === 'wall' ? 'walls' : k === 'post' ? 'posts' : 'floors'}`)
+    .join(', ');
+  const day = p.darkDay ? ` (${p.darkDay} dark by day too)` : '';
+  const lines = [`light: ${label}: ${p.dark.length} dark spawn spot${p.dark.length === 1 ? '' : 's'} of ${p.spots}${day}: ${torchWords(p.torches.length)}${kinds ? ` (${kinds})` : ''}${instant ? ' by /setblock' : `; ${have} carried`}`];
+  const skipped = Object.entries(p.skipped)
+    .filter(([why]) => why !== 'taken')
+    .map(([why, n]) => `${n} ${why}`)
+    .join(', ');
+  if (p.unlit.length) lines.push(`light: ${p.unlit.length} spot${p.unlit.length === 1 ? '' : 's'} no torch may light (${skipped || 'no place for one'}): first at ${p.unlit[0]!.x} ${p.unlit[0]!.y} ${p.unlit[0]!.z}`);
+  return lines;
+}
+
+export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly<Record<string, unknown>> } = {}): void {
+  const { processes, mobility: mob, skills, world } = d;
+  if (!processes || !mob || !skills || !world) {
+    d.chat.register({ name: 'light', help: '(needs walking)', run: ({ reply }) => reply(d.needsWalking('light')) });
+    return;
+  }
+  const log = d.log;
+  const designs = designDir(extra.values ?? {});
+  let proc: LightProcess | undefined;
+  current.set(d.task, () => (proc && !proc.done ? proc : undefined));
+  const pending = new Map<string, { a: LightArgs; at: number }>();
+  const keyOf = (s: Sender): string => (s.kind === 'player' ? s.name.toLowerCase() : 'console');
+
+  const feet = (): Vec3 | undefined => {
+    const p = d.position();
+    return p ? { x: Math.floor(p.x), y: Math.floor(p.y + 1e-3), z: Math.floor(p.z) } : undefined;
+  };
+  const players = (): Vec3[] => [...world.entities.values()].filter(isPlayerEntity).map(entityFeet);
+  /** Cells a torch must not go: where a player or the bot stands (their feet and head cells). */
+  const avoid = (p: Vec3): string | undefined => {
+    const me = d.position();
+    for (const f of me ? [...players(), me] : players()) if (Math.floor(f.x) === p.x && Math.floor(f.z) === p.z && p.y >= Math.floor(f.y) && p.y <= Math.floor(f.y) + 1) return 'someone stands there';
+    return undefined;
+  };
+  const columnTop = (x: number, z: number): number | undefined => world.chunks.topY(x, z);
+  const notLoaded = (b: { min: Vec3; max: Vec3 }): string | undefined => {
+    for (let cx = b.min.x >> 4; cx <= b.max.x >> 4; cx++)
+      for (let cz = b.min.z >> 4; cz <= b.max.z >> 4; cz++) {
+        const x = Math.max(b.min.x, cx * 16);
+        const z = Math.max(b.min.z, cz * 16);
+        if (columnTop(x, z) === undefined) return `the area is not loaded at ${x} ${z}: go near it first (!goto), then ask again`;
+      }
+    return undefined;
+  };
+  const jobDeps = (): LightJobDeps => {
+    const mover = settingsMover(skills, d.settings);
+    const slots = () => world.inventory.slots;
+    const torches = (): number => carried(slots(), 'torch');
+    return {
+      blockAt: (p) => world.blockAt(p),
+      columnTop,
+      position: () => d.position(),
+      avoid,
+      goto: (goal) => mover.goto(goal),
+      place: (p, o) => skills.place(p, o),
+      carried: torches,
+      getTorches: async (n, cancelled) => {
+        const supply = supplyOf(d.task);
+        if (supply && torches() < n) await supply.ensure('torch', n, { cancelled, home: true });
+        if (torches() >= n || cancelled()) return undefined;
+        const craft = craftControlOf(d.task);
+        if (!craft) return `${torches()} of ${n} torches: no crafter to make more`;
+        const plan = () => planChain(craft.recipes, [{ item: 'torch', n }], slots(), craft.chainOptions());
+        let p = plan();
+        // what the craft lacks (coal or charcoal, sticks or wood), from the boxes and the home chests
+        if (p.missing.length && supply) {
+          for (const leaf of p.missing) {
+            const r = await supply.ensure(leaf.item, supply.loose(leaf.item) + leaf.n, { cancelled, home: true });
+            if (cancelled()) return undefined;
+            if (leaf.item === 'coal' && r.loose < leaf.n) await supply.ensure('charcoal', supply.loose('charcoal') + leaf.n, { cancelled, home: true });
+          }
+          p = plan();
+        }
+        // short: as many as the materials make (4 a craft)
+        let make = n;
+        while (p.missing.length && make > torches()) {
+          make = Math.max(torches(), make - 4);
+          p = planChain(craft.recipes, [{ item: 'torch', n: make }], slots(), craft.chainOptions());
+        }
+        for (const s of p.missing.length ? [] : p.steps) {
+          const r = await craft.crafter.craft(s.item, s.n, cancelled);
+          if (cancelled()) return undefined;
+          if (!r.ok) return `could not craft ${s.item} (${r.reason})`;
+        }
+        if (torches() >= n) return undefined;
+        const what = p.missing.length ? p.missing.map((m) => `${m.n} ${m.item}`).join(', ') : 'materials';
+        return `${torches()} of ${n} torches: short of ${what} (coal or charcoal and sticks)`;
+      },
+      log,
+    };
+  };
+
+  /** The plan of an area now, or why not. */
+  const planNow = (a: LightArgs): LightPlan | string => {
+    const nl = notLoaded(a.box);
+    if (nl) return `light: ${nl}`;
+    return planArea({ blockAt: (p) => world.blockAt(p), columnTop, avoid }, a.box);
+  };
+
+  const startSurvival = (a: LightArgs, reply: (line: string) => void): void => {
+    const job = new LightJob(jobDeps(), a.box);
+    const p = new LightProcess(job, a.label, () => skills.cancel());
+    proc = p;
+    processes.add(p);
+    void p.outcome.then((r) => reply(r.why ?? `light: ${r.state}`));
+  };
+
+  const run = (a: LightArgs, sender: Sender, reply: (line: string) => void): void => {
+    const p = planNow(a);
+    if (typeof p === 'string') return reply(p);
+    const lines = lightPreview(a.label, p, carried(world.inventory.slots, 'torch'), a.instant);
+    if (!p.torches.length) {
+      for (const l of lines) reply(l);
+      if (p.dark.length) reply('light: no torch to place: nothing was changed');
+      return;
+    }
+    if (a.instant) {
+      const op = operatorOf(d.task);
+      if (!op) return reply('light: instant needs the operator commands (an op on the server)');
+      for (const l of lines.slice(1)) reply(l);
+      const plan = lightPlan(p.torches, { torches: p.torches.length, area: a.label, dark: p.dark.length, perMinute: Number(d.settings.get('buildInstantRate')) || 60 });
+      return op.light({ plan, yes: a.yes }, sender, reply);
+    }
+    for (const l of lines) reply(l);
+    if (a.yes) return startSurvival(a, reply);
+    pending.set(keyOf(sender), { a, at: Date.now() });
+    reply('light: !light yes places them; !light no drops it');
+  };
+
+  d.chat.register({
+    name: 'light',
+    help: 'light an area against hostile spawns: !light <radius> [here | x y z | waypoint], !light <design>, !light x1 y1 z1 x2 y2 z2 [instant] [yes]; status, stop',
+    run: ({ args, sender, reply }) => {
+      const a0 = (args[0] ?? '').toLowerCase();
+      if (args.length === 1 && a0 === 'status') {
+        const p = lightProcessOf(d.task);
+        return reply(p ? `light ${p.label}: ${p.job.progress()}` : 'light: nothing running');
+      }
+      if (args.length === 1 && a0 === 'stop') {
+        const p = lightProcessOf(d.task);
+        if (!p) return reply('light: nothing running');
+        processes.stop(p, 'stopped');
+        return reply(`light: stopped: ${p.job.progress()}`);
+      }
+      if (args.length === 1 && (a0 === 'yes' || a0 === 'no')) {
+        const op = operatorOf(d.task);
+        if (op?.lightWaits(sender)) return op.light({ confirm: a0 }, sender, reply);
+        const k = keyOf(sender);
+        const w = pending.get(k);
+        pending.delete(k);
+        const fresh = w && Date.now() - w.at <= LIGHT_PREVIEW_MS ? w : undefined;
+        if (a0 === 'no') return reply(fresh ? 'light: dropped; nothing was placed' : 'light: nothing waits for a yes');
+        if (!fresh) return reply('light: nothing waits for a yes (a preview is kept 5 minutes): type the whole command again');
+        if (lightProcessOf(d.task)) return reply('light: one runs already: !light stop first');
+        reply(`light: placing the torches of ${fresh.a.label}`);
+        return startSurvival(fresh.a, reply);
+      }
+      if (!args.length) return reply(LIGHT_USAGE);
+      const waypoint = (name: string): Vec3 | string | undefined => {
+        const w = waypointStoreOf(d.task)?.get(name);
+        if (!w) return undefined;
+        if (w.y === null) return `waypoint ${w.name} has no height: !wp set ${w.name} where it is, or give x y z`;
+        return { x: Math.floor(w.x), y: Math.floor(w.y), z: Math.floor(w.z) };
+      };
+      const design = (name: string): { min: Vec3; max: Vec3 } | undefined => {
+        const f = designs ? loadDesign(designs, name) : undefined;
+        if (!f) return undefined;
+        const [x, y, z] = f.at;
+        const [sx, sy, sz] = f.size;
+        return { min: { x, y, z }, max: { x: x + sx - 1, y: y + sy - 1, z: z + sz - 1 } };
+      };
+      const a = parseLightArgs(args, { feet: feet(), waypoint, design });
+      if ('error' in a) return reply(a.error);
+      if (!a.instant && lightProcessOf(d.task)) return reply('light: one runs already: !light status, or !light stop first');
+      run(a, sender, reply);
+    },
+  });
+  log.info('light: !light ready');
+}

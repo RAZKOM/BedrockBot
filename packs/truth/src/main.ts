@@ -58,6 +58,7 @@ import { craftHandlers } from './craft.js'; // truth:kit, craftinv, table (craft
 import { courseHandlers } from './course.js'; // truth:course (the flight benchmark's obstacle courses)
 import { caveHandlers } from './cave.js'; // truth:cave (a real cave rebuilt from the bot's world cache)
 import { waterHandlers } from './water.js'; // truth:water (the water course of the walking tests)
+import { lightHandlers } from './light.js'; // truth:light, spawnlog (Track LT1: light levels, natural spawns)
 
 declare const __PACK_VERSION__: string;
 /** QuickJS console (prints to the BDS content log). */
@@ -566,6 +567,7 @@ Object.assign(handlers, craftHandlers({ getBlock, assertLoaded, overworld })); /
 Object.assign(handlers, courseHandlers({ reply, replyError, overworld })); // course
 Object.assign(handlers, caveHandlers({ reply, replyError, overworld })); // cave
 Object.assign(handlers, waterHandlers({ reply, replyError, overworld })); // water
+Object.assign(handlers, lightHandlers({ assertLoaded, overworld })); // light, spawnlog
 
 function blockVolume(a: Vec3, b: Vec3): BlockVolume {
   return new BlockVolume(a, b);

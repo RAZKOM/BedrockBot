@@ -190,7 +190,8 @@ export function queueRefusal(name: string, args: readonly string[], has: (name: 
 
 /**
  * Decision 0157: an operator command changes the world at once, so the queue holds it only with `yes` at the end (its
- * preview seen first: typed, or the panel's); a bare `yes` / `no` answers a preview that waits.
+ * preview seen first: typed, or the panel's); a bare `yes` / `no` answers a preview that waits. `!light` too (decision
+ * 0175: its preview waits for a yes, so queued without one it would end having placed nothing).
  */
 function operatorRefusal(n: string, args: readonly string[]): string | undefined {
   const a = (args[0] ?? '').toLowerCase();
@@ -199,6 +200,13 @@ function operatorRefusal(n: string, args: readonly string[]): string | undefined
     if (!isInstantBuild(args)) return undefined;
     if (args.length === 1) return 'it answers a preview that waits: type it';
     if ((args.at(-1) ?? '').toLowerCase() !== 'yes') return 'it changes the world at once: see its preview first (type !build ... instant), then queue it with yes at the end';
+    return undefined;
+  }
+  // Track LT1: `!light` asks first (its torch count), survival or instant: queued with yes at the end only
+  if (n === 'light') {
+    if (['status', 'stop'].includes(a)) return undefined;
+    if (args.length === 1 && (a === 'yes' || a === 'no')) return 'it answers a preview that waits: type it';
+    if ((args.at(-1) ?? '').toLowerCase() !== 'yes') return 'it asks first: see its preview (type !light ...), then queue it with yes at the end';
     return undefined;
   }
   const changes = n === 'fill' || n === 'empty' || n === 'clone' || n === 'undo' || (n === 'structure' && (a === 'load' || a === 'yes' || a === 'no'));

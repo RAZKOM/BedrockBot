@@ -28,6 +28,7 @@ anywhere in the repository names a heading that is not there.
 - [crafting.md](crafting.md): `!craft`, `!compact` and compaction when a chest is full
 - [build.md](build.md): `!build`: boxes, walls, floors, pillars and structure files from the bot's own blocks; `!design`: a build designed by Claude for a place, its site work and the presets that ship with the bot
 - [operator.md](operator.md): `!fill`, `!empty`, `!clone`, `!structure`, `!undo`: the owner's box changes at once with the game's commands on a world where the bot is op'd, shown first and undone
+- [light.md](light.md): `!light`: as few torches as keep an area or a build free of hostile spawns, survival or instant; Bedrock's light and spawn rule as measured on BDS
 - [enchanting-brewing.md](enchanting-brewing.md): `!enchant` at an enchanting table, `!brew` at a brewing stand
 - [trading.md](trading.md): `!trades`, `!trade`: what the villagers trade, remembered; buying and selling for emeralds; villagers never hit
 - [home.md](home.md): the chests around home, `!unload`, `!bring`, spare shulker boxes
@@ -330,4 +331,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0171](decisions/0171-the-build-is-the-ground.md): The build is the ground: its ladders, its doors and a rising column
 - [0172](decisions/0172-the-bow.md): The bow
 - [0173](decisions/0173-scan-as-a-spectator.md): A teleport scan runs as a spectator, and the way back is kept on disk
+- [0175](decisions/0175-light-model.md): `!light`: the bot's own light model and Bedrock's spawn rule, measured on BDS
 <!-- decisions:end -->
