@@ -74,12 +74,16 @@ export interface RunnerDeps {
   dig(p: Cell, o?: { tool?: number; offGround?: boolean }): Promise<DigResult>;
   /** Track DR2: a bite is under way (the eater holds the food in the hand). */
   eating?: (() => boolean) | undefined;
-  collect(radius: number, timeoutTicks: number): Promise<SkillResult>;
+  /**
+   * Track RF32: the pickup walks never dig a way (`digWay: false`); `skipped` the drops given up on in this call (no such
+   * walk reaches them: left where they lie, not walked to again while they lie there, CollectOptions.missed).
+   */
+  collect(radius: number, timeoutTicks: number): Promise<SkillResult & { skipped?: number }>;
   /**
    * Track B26: the drops lying within `radius` of `origin` walked to and picked up (the collect round another point), and
    * the item entities (drops) lying within `r` of the middle of `c` now. Without both, fallen drops are not walked to.
    */
-  collectAt?: ((origin: Vec3, radius: number, timeoutTicks: number) => Promise<SkillResult & { gained?: Record<string, number> }>) | undefined;
+  collectAt?: ((origin: Vec3, radius: number, timeoutTicks: number) => Promise<SkillResult & { gained?: Record<string, number>; skipped?: number }>) | undefined;
   dropsNear?: ((c: Cell, r: number) => number) | undefined;
   waitTicks(n: number): Promise<void>;
   inventory: InventoryCounts;
@@ -113,6 +117,12 @@ export interface RunnerDeps {
   scaffoldAt?: ((c: Cell, up: boolean) => void) | undefined;
   /** Track B22 (decision 0160): `n` scaffold blocks from `base` up left hidden under the build (the job's progress). */
   keptAt?: ((base: Cell, n: number) => void) | undefined;
+  /**
+   * Track RF32: a step of the stair a clear keeps (sim.ts keptStair) held (`held`) as a cell no other walk or dig breaks
+   * while the job lives (the controller adds it to the navigator's kept cells), or let go: dug by its own step, or the
+   * run over. On the Realm a pickup walk dug a step to stand under it and the climb out ended at the gap, 2 of 2.
+   */
+  stairAt?: ((c: Cell, held: boolean) => void) | undefined;
   /**
    * Track B4 (decision 0129): cells a shulker box is never set down on besides this plan's own (a job: every cell of the
    * whole build, the sections not planned yet too).
@@ -349,6 +359,10 @@ export interface RunnerStats {
   pitColumns?: number;
   /** Track B42: steps of a clear's kept stair dug (sim.ts keptStair: the way out it kept as it went down). */
   stairDug?: number;
+  /** Track RF32: steps of that stair found gone on the way up and filled with a block to climb on. */
+  stairFilled?: number;
+  /** Track RF32: drops given up on: no walk that digs nothing reaches them (the pickups never dig). */
+  dropsLeft?: number;
   /** Track B28 (decision 0169): walks along the build to a walkway stand, their steps (of them down), the ways off a walkway (of them by water), the walks along it that failed, and its time (ms, also in `walk`). */
   walkways?: number;
   walkwaySteps?: number;
@@ -383,7 +397,7 @@ export function walkwayLine(s: Pick<RunnerStats, 'walkways' | 'walkwaySteps' | '
 }
 
 /** Track B3: what a large build (job.ts) and a build's progress hook into a runner (Track B4: and the cells no box goes on). */
-export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'scaffoldSurplus' | 'planAgain' | 'leftDug' | 'noWay' | 'buildBox' | 'down' | 'food' | 'onBuild'>;
+export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'stairAt' | 'avoid' | 'buildItems' | 'scaffoldSurplus' | 'planAgain' | 'leftDug' | 'noWay' | 'buildBox' | 'down' | 'food' | 'onBuild'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
 // (Track B15, decision 0144: `room`: the round is asked for room, not for items: the next block is in a carried box,
@@ -698,6 +712,10 @@ export class BuildRunner implements BuildWork {
   readonly noBases = new Set<string>();
   /** Track B26: where the drops of digs not under the feet landed (noteFall), by key: walked to by collectFallen. */
   private readonly fallen = new Map<string, Cell>();
+  /** Track RF32: the kept stair's steps held from other walks and digs (RunnerDeps.stairAt), by key. */
+  private readonly stairHeld = new Map<string, Cell>();
+  /** Track RF32: every step of the plan's kept stair (dig steps with `stair`), by key. */
+  private stairKeys: Set<string> | undefined;
   /** Step indices already counted. */
   private readonly finished = new Set<number>();
   /** Scaffold blocks out in the world now (lent from the throwaway reserve until they are dug). */
@@ -950,6 +968,58 @@ export class BuildRunner implements BuildWork {
 
   async run(): Promise<RunnerEnd> {
     if (this.running) return { state: 'stopped', reason: 'already running' };
+    this.holdStair();
+    const end = await this.runSteps();
+    // (Track RF32: a pause or a round keeps the stair held: the job runs on with it)
+    if (end.state !== 'paused' && end.state !== 'restock') this.letStairGo();
+    return end;
+  }
+
+  /**
+   * Track RF32: the kept stair's steps still standing from the next step on, held from every other walk and dig while
+   * the run lives (RunnerDeps.stairAt: the navigator's kept cells, the direct digs' rules).
+   */
+  private holdStair(): void {
+    if (!this.plan.stair) return;
+    for (let j = this.index; j < this.plan.steps.length; j++) {
+      const s = this.plan.steps[j]!;
+      if (s.op !== 'dig' || !s.stair) continue;
+      const b = this.d.blockAt(s.pos);
+      if (b && !isAirName(b.name)) this.holdStep(s.pos);
+    }
+  }
+
+  private holdStep(c: Cell): void {
+    const k = key(c);
+    if (this.stairHeld.has(k)) return;
+    this.stairHeld.set(k, c);
+    this.d.stairAt?.(c, true);
+  }
+
+  private letStep(c: Cell): void {
+    if (!this.stairHeld.delete(key(c))) return;
+    this.d.stairAt?.(c, false);
+  }
+
+  private letStairGo(): void {
+    for (const c of [...this.stairHeld.values()]) this.letStep(c);
+  }
+
+  /** Track RF32: the kept stair's steps held now (the tests). */
+  stairHeldNow(): Cell[] {
+    return [...this.stairHeld.values()];
+  }
+
+  /** Track RF32: `c` is a step of the plan's kept stair. */
+  private isStairStep(c: Cell): boolean {
+    if (!this.stairKeys) {
+      this.stairKeys = new Set();
+      for (const s of this.plan.steps) if (s.op === 'dig' && s.stair) this.stairKeys.add(key(s.pos));
+    }
+    return this.stairKeys.has(key(c));
+  }
+
+  private async runSteps(): Promise<RunnerEnd> {
     const epoch = ++this.epoch;
     this.running = true;
     this.since = performance.now();
@@ -1098,6 +1168,7 @@ export class BuildRunner implements BuildWork {
       return await this.stopCleaning(reason, epoch);
     } finally {
       this.running = false;
+      this.letStairGo(); // (Track RF32)
     }
   }
 
@@ -2704,6 +2775,7 @@ export class BuildRunner implements BuildWork {
   private digCost(p: Cell, b: BlockLike, strict = false): number | undefined {
     if (b.name === 'unknown' || NEVER_DIG.test(blockId(b.name)) || (b.hardness !== undefined && b.hardness < 0)) return undefined;
     if (isInteractiveBlock(blockId(b.name))) return undefined;
+    if (this.stairHeld.has(key(p))) return undefined; // Track RF32: the kept stair is the way out, never dug through
     // nothing falls into the hole, no liquid runs into it
     const above = this.d.blockAt(add(p, 0, 1, 0));
     if (above && FALLS.test(blockId(above.name))) return undefined;
@@ -3715,7 +3787,32 @@ export class BuildRunner implements BuildWork {
   private async stairDig(t: Cell, stand: Cell, epoch: number): Promise<true | string> {
     const b = this.d.blockAt(t);
     if (!b) return 'unloaded';
-    if (isAirName(b.name)) return true;
+    // Track RF32: the stand is over the next step up (not the ground beside the top one): the climb needs that step
+    const floor = add(stand, 0, -1, 0);
+    const climb = this.isStairStep(floor);
+    if (isAirName(b.name)) {
+      // a step gone before its turn (dug by something else): filled when the bot is still under it and climbs on
+      const f = this.feet();
+      if (!climb || !f || f.y > t.y) {
+        this.letStep(t);
+        return true;
+      }
+      const r = await this.fillStep(t, epoch);
+      if (r !== true) return r;
+    }
+    if (climb && (this.d.blockAt(floor)?.boxes.length ?? 1) === 0) {
+      // the next step up gone: filled from this one (the bot stands on it) rather than the climb ending at the gap
+      const on = add(t, 0, 1, 0);
+      const g = this.feet();
+      if (!g || key(g) !== key(on) || !this.d.onGround()) {
+        this.stats.walks++;
+        const w = await this.d.goto({ type: 'block', p: on }, { timeoutTicks: GOTO_TICKS / 4, allowBreak: false, allowPlace: false, digWay: false });
+        if (epoch !== this.epoch) return 'interrupted';
+        if (!w.ok) return `walk: the stair's step at ${fmtCell(on)}: ${w.reason ?? '?'}`;
+      }
+      const r = await this.fillStep(floor, epoch);
+      if (r !== true) return r;
+    }
     const f = this.feet();
     if (!f || key(f) !== key(stand) || !this.d.onGround()) {
       this.stats.walks++;
@@ -3730,6 +3827,24 @@ export class BuildRunner implements BuildWork {
     const now = this.d.blockAt(t);
     if (now && now.boxes.length > 0) return `still ${now.name}`;
     this.stats.stairDug = (this.stats.stairDug ?? 0) + 1;
+    this.letStep(t);
+    return true;
+  }
+
+  /**
+   * Track RF32: a step of the kept stair found gone on the way up, filled with a throwaway block from where the bot
+   * stands (beside it at the feet's height: the step under, or the pit's floor), held again and dug as its own step
+   * later. On the Realm the climb ended at such a gap and left the bot 18 down with the steps above it standing.
+   */
+  private async fillStep(c: Cell, epoch: number): Promise<true | string> {
+    const items = this.scaffoldItems().filter((k) => this.d.inventory.count(k) > 0);
+    if (!items.length) return `the stair's step at ${fmtCell(c)} is gone and no block is carried to fill it`;
+    const r = await this.d.place(c, { item: items.slice(0, 1), sneak: true });
+    if (epoch !== this.epoch) return 'interrupted';
+    if (!r.ok) return `the stair's step at ${fmtCell(c)} is gone and was not filled (${r.reason ?? '?'})`;
+    this.stats.stairFilled = (this.stats.stairFilled ?? 0) + 1;
+    this.holdStep(c);
+    this.log.info(`build: the stair's step at ${fmtCell(c)} was gone: filled with ${items[0]} to climb on`);
     return true;
   }
 
@@ -3807,11 +3922,19 @@ export class BuildRunner implements BuildWork {
     this.fallen.set(key(land), land);
   }
 
+  /** Track RF32: drops a pickup gave up on (stats.dropsLeft: each once, the pickups' `missed` keeps them given up), said. */
+  private countLeft(n: number | undefined): void {
+    if (!n) return;
+    this.stats.dropsLeft = (this.stats.dropsLeft ?? 0) + n;
+    this.log.info(`build: ${plural(n, 'drop')} left lying: no walk that digs nothing reaches ${n === 1 ? 'it' : 'them'} (${this.stats.dropsLeft} in all)`);
+  }
+
   private async collectNow(radius: number, ticks: number): Promise<void> {
     if (this.digsSinceCollect > 0) {
       this.digsSinceCollect = 0;
-      const r = await this.d.collect(radius, ticks).catch(() => ({ ok: false as const, reason: 'error' }));
+      const r: SkillResult & { skipped?: number } = await this.d.collect(radius, ticks).catch(() => ({ ok: false as const, reason: 'error' }));
       if (!r.ok && r.reason !== 'nothing' && r.reason !== 'none') this.log.debug(`build: collect ${r.reason}`);
+      this.countLeft(r.skipped);
     }
     await this.collectFallen();
   }
@@ -3845,7 +3968,8 @@ export class BuildRunner implements BuildWork {
       if (walks >= FALLEN_WALKS) return;
       walks++;
       this.fallen.delete(k);
-      const r: SkillResult & { gained?: Record<string, number> } = await this.d.collectAt({ x: land.x + 0.5, y: land.y, z: land.z + 0.5 }, FALLEN_RADIUS, FALLEN_TICKS).catch(() => ({ ok: false as const, reason: 'error' }));
+      const r: SkillResult & { gained?: Record<string, number>; skipped?: number } = await this.d.collectAt({ x: land.x + 0.5, y: land.y, z: land.z + 0.5 }, FALLEN_RADIUS, FALLEN_TICKS).catch(() => ({ ok: false as const, reason: 'error' }));
+      this.countLeft(r.skipped);
       if (epoch !== this.epoch) return;
       const got = Object.entries(r.gained ?? {}).map(([it, c]) => `${c} ${it}`).join(', ');
       this.stats.fallenWalks = (this.stats.fallenWalks ?? 0) + 1;

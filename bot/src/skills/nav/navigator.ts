@@ -528,7 +528,7 @@ interface Active {
    * and the goal is not in it. The falls that hurt (level 2) then plan within a near walk's bound (closedBound).
    */
   closed?: boolean;
-  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent'>;
+  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent' | 'gateWait'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent' | 'gateWait'>;
   pathOpts: PathOptions;
   path: PathNode[];
   status: PathResult['status'] | undefined;
@@ -1277,7 +1277,7 @@ export class Navigator {
       if (k !== undefined && this.blacklist.has(k)) skipped.push(k);
     }
     const nothingLeft = members ? members.length === 0 : skipped.length > 0;
-    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent'> = {
+    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent' | 'gateWait'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent' | 'gateWait'> = {
       timeoutTicks: options.timeoutTicks ?? 6000,
       replanOnCorrection: options.replanOnCorrection ?? true,
       sprint: options.sprint ?? true,
@@ -1298,6 +1298,7 @@ export class Navigator {
       ...(options.digWay === false ? { digWay: false } : {}), // this goto never digs a way
       ...(options.gateForce ? { gateForce: true } : {}), // Track RF29: a crowded pen gate opened after the wait
       ...(options.urgent ? { urgent: true } : {}), // Track RF29: a pen gate opened with no wait
+      ...(options.gateWait !== undefined ? { gateWait: options.gateWait } : {}), // Track RF32: a pen job that can step: no wait
       ...(options.partialUnder !== undefined ? { partialUnder: options.partialUnder } : {}), // Track RF29: a spot up high
     };
     return new Promise((resolve) => {
@@ -4541,7 +4542,7 @@ export class Navigator {
     if (run.gateWho === undefined) this.log.info(`goto: waiting at the gate ${at}: ${who}`);
     run.gateWho = who;
     run.started = a.t; // the wait is no overrun of the use, nor its timeout
-    if (waited < GATE_WAIT) return true;
+    if (waited < (a.opts.gateWait ?? GATE_WAIT)) return true;
     if (a.opts.gateForce) {
       this.log.info(`goto: the gate ${at} stayed crowded (${who}); opened all the same`);
       run.gateOk = true;

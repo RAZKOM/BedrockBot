@@ -78,6 +78,14 @@ import { CREEPER_BLOCK_TICKS, ShieldController } from './shield.ts';
 import { crowdOf, CROWD_COUNT, CROWD_HEALTH, inReach, pickInReach, type GridLike } from './targeting.ts';
 
 export const EYE_HEIGHT = 1.62;
+/**
+ * Track RF32 (docs/dev/pve.md "A fight never digs"): every walk of a fight (the approach, the cover, the way off a
+ * stuck strafe, the bow's walk to a line) never digs a way, nor digs out as a body shut in: a fight never takes the bot
+ * off a job's site by digging. On the Realm the bow's walk to a skeleton in a cave from a clear's pit planned `shut in
+ * ... digging out, up to 128 natural blocks`, tunnelled 11 stone out of the pit's wall and walked 67 blocks of caves; the
+ * next, to a creeper, dug a hole in the grass.
+ */
+export const FIGHT_WALK: Readonly<Pick<GotoOptions, 'digWay'>> = Object.freeze({ digWay: false });
 
 interface LoopState {
   pos: Vec3;
@@ -1264,7 +1272,7 @@ export class CombatController {
         const dz = s.pos.z - mob.z;
         const d = Math.hypot(dx, dz) || 1;
         const p = { x: s.pos.x + (dx / d) * 10, y: Math.round(s.pos.y), z: s.pos.z + (dz / d) * 10 };
-        void this.d.mover.goto({ type: 'near', p, r: 3 }, { timeoutTicks: 200, sprint: true, urgent: true }).then(() => {
+        void this.d.mover.goto({ type: 'near', p, r: 3 }, { timeoutTicks: 200, sprint: true, urgent: true, ...FIGHT_WALK }).then(() => {
           if (this.active === f) tg.stuck = 0;
         });
       }
@@ -1296,7 +1304,7 @@ export class CombatController {
     if (!this.d.mover.nav.busy && f.t - tg.gotoT >= 10) {
       tg.gotoT = f.t;
       f.ourGoto = true;
-      void this.d.mover.goto({ type: 'block', p: c }, { timeoutTicks: 200, sprint: true, urgent: true }).then((r) => {
+      void this.d.mover.goto({ type: 'block', p: c }, { timeoutTicks: 200, sprint: true, urgent: true, ...FIGHT_WALK }).then((r) => {
         if (this.active !== f || f.tg !== tg) return;
         if (!r.ok && r.reason !== 'interrupted') tg.cover = undefined; // try another cell (or fight on)
       });
@@ -1419,7 +1427,7 @@ export class CombatController {
     tg.gotoT = f.t;
     f.ourGoto = true;
     const goal: Goal = { type: 'near', p: { x: feet.x, y: Math.round(feet.y), z: feet.z }, r: 2.5 };
-    void this.d.mover.goto(goal, { timeoutTicks: 400, sprint }).then((r) => {
+    void this.d.mover.goto(goal, { timeoutTicks: 400, sprint, ...FIGHT_WALK }).then((r) => {
       if (this.active !== f || f.tg !== tg) return;
       if (!r.ok && r.reason === 'unreachable') {
         tg.gotoFails++;

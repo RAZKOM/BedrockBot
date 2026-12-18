@@ -175,10 +175,17 @@ in fire), `fireTick` (burning after leaving it), `lava`, `magma`.
   `deepCause` refuses a source when any lava at its height within `DEEP_REACH` 4 (the water's reach in the 10 ticks
   before it is taken back) has lava or no whole block under it; `deepLava` words it for the reply before the miner runs
   (Realm check 31: a pool two deep got an obsidian lid and the line blamed the place to pour from). Undug made blocks
-  are the end line's cause (`left`, the dig rule's words).
+  are the end line's cause (`left`, the dig rule's words). Track RF32: `madeCells` (the sources at the lava's height
+  within `DEEP_REACH`) are asked of `madeRule` (the break rules that hold for any block: `protectedArea`, the build's
+  `kept`) before the pour (`madeCause`, `madeRefusal`, `madeWords`; Realm check 32: two pours in the base made 12 obsidian
+  none could dig); `pourSites` orders by risky, then the fewest made cells, then distance; a pour that left obsidian
+  for a rule other than `next_to_liquid`, or dug none of what it made, sets `noMore` (no pour after it; GetController's
+  `mine` callback asks the miner for the rest); `LavaEnd.left` counts the made blocks still obsidian at the end.
 - **The book's truth** (Track RF31, `PortalBook.check`, `portalGone`): a record whose cell is loaded and whose box
   (`GONE_BOX` 2 across, one down, `GONE_UP` 3 up) is all loaded with no `portal` block is dropped and saved; the last
-  `GONE_KEPT` 4 are said by `!portal status` and marked `(gone)` on the far side's link. Checked on each column that
+  `GONE_KEPT` 4 are said by `!portal status` and marked `(gone)` on the far side's link. Track RF32: the status takes
+  them with `takeGone` (each said once), which drops the far side's links to them (saved): the far side reads as a
+  portal gone through with no link (Realm check 32: the gone line came on every status). Checked on each column that
   loads with a record within a chunk of it, on the status and on a preview. The build notes the `portal` waypoint it
   moved (`waypoint`, `(the portal waypoint before)`) so its line's "!portal status lists both" holds.
 - Truth `portal dim x y z axis [lit]` builds the frame; setting `portal` blocks directly does not work on BDS 1.26.60

@@ -24,7 +24,7 @@ import { Breeder, BREED_FOOD, breedCheck, breedDetails, breedItemCount, kindPlur
 import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts';
 import { closePenGates, PEN_KEEP, PenDetector, penNear, type Pen } from '../skills/food/pen.ts';
 import type { EntityInfo } from '../world/types.ts';
-import { crossAfter, enterPen, leavePen, type PenCrossDeps } from '../skills/food/cross.ts';
+import { canStepOver, crossAfter, enterPen, leavePen, type PenCrossDeps } from '../skills/food/cross.ts';
 import type { SkillResult } from '../skills/types.ts';
 import { penAnimal, TEMPT_ITEMS, withinFence } from '../skills/food/gate.ts';
 import { probePath } from '../skills/home/reach.ts';
@@ -258,6 +258,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     penAt: (p) => pens.penAt(p),
     leavePen: leave,
     enterPen: enter,
+    canStep: () => canStepOver(penMove), // Track RF32: no gate wait when the step is possible
     closeGates,
     log,
   });

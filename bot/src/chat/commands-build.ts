@@ -1080,6 +1080,37 @@ export class BuildController {
    * the digger directly, so its own unscaffold and descend are not held back.
    */
   keptCells(): ReadonlySet<number> | undefined {
+    const base = this.keptBuilt();
+    // Track RF32: and the steps of a clear's kept stair still standing (the way out of its pit)
+    if (!this.stair.size) return base;
+    const c = this.stairCache;
+    if (c && c.base === base && c.gen === this.stairGen) return c.set;
+    const set = new Set<number>(base ?? []);
+    for (const k of this.stair) set.add(k);
+    this.stairCache = { base, gen: this.stairGen, set };
+    return set;
+  }
+
+  /** Track RF32: the steps of a running clear's kept stair (cellKey), held from other walks and digs (RunnerDeps.stairAt). */
+  private readonly stair = new Set<number>();
+  private stairGen = 0;
+  private stairCache: { base: ReadonlySet<number> | undefined; gen: number; set: Set<number> } | undefined;
+
+  /**
+   * Track RF32: a kept stair's step held (`held`) or let go. On the Realm a pickup walk (`no way without digging up to 12
+   * natural blocks; planning with it`) dug a step of the stair a 30-deep clear kept, 2 runs of 2: the climb ended at the
+   * gap with the bot 18 down. Held, no goto's plan digs it (its noBreak) and no direct dig's rules let it go.
+   */
+  holdStair(c: Cell, held: boolean): void {
+    const k = cellKey(c.x, c.y, c.z);
+    if (held === this.stair.has(k)) return;
+    if (held) this.stair.add(k);
+    else this.stair.delete(k);
+    this.stairGen++;
+  }
+
+  /** The placed and scaffold cells of the build that exists (keptCells without the stair). */
+  private keptBuilt(): ReadonlySet<number> | undefined {
     let p = this.progress;
     if (!p) {
       const file = this.h.progressFile?.();
@@ -2106,7 +2137,8 @@ export class BuildController {
     // decision 0154 addendum: a plain run (no rounds) says when food runs low and stops before starving to death
     const fed: FoodState = {};
     const food = this.h.food ? { food: () => this.foodStep(fed, plan.spec.label, false) } : {};
-    const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up), ...food } : this.h.food ? food : undefined), () => this.doingLine());
+    const stairAt = { stairAt: (c: Cell, held: boolean) => this.holdStair(c, held) }; // Track RF32
+    const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up), ...stairAt, ...food } : { ...stairAt, ...food }), () => this.doingLine());
     this.proc = p;
     atLevel(BUILD_START, () => say(`building ${planLine(plan)}`));
     if (progress) progress.setKinds(kindsOf(plan.materials)); // Track B15
@@ -2136,6 +2168,7 @@ export class BuildController {
   }
 
   private ended(p: BuildProcess, end: BuildEnd): void {
+    this.letStair(); // Track RF32: the build is over: no step of its stair held any more
     this.diedOut = end.state === 'cancelled' && end.reason === 'death'; // decision 0154 addendum: a resume waits for home
     const r = p.runner;
     const s = r.stats;
@@ -3602,8 +3635,16 @@ export class BuildController {
       ...(this.h.walkways ? { walkways: () => this.h.walkways!() } : {}), // Track B28
       // decision 0154 addendum: the food step between two steps (a food round, a stop before starving to death)
       ...(this.h.food ? { food: () => (this.jobRun ? this.foodStep(this.jobRun, this.jobRun.job.plan.spec.label) : undefined) } : {}),
+      stairAt: (c, held) => this.holdStair(c, held), // Track RF32
       log: this.h.log,
     };
+  }
+
+  /** Track RF32: every held step let go (the build ended). */
+  private letStair(): void {
+    if (!this.stair.size) return;
+    this.stair.clear();
+    this.stairGen++;
   }
 
   /** Track B4: JobDeps.boxesFirst: the boxes out walked to and picked up (said once when there were any). */
@@ -3972,6 +4013,7 @@ export class BuildController {
       }
     } finally {
       if (this.jobRun === run) this.jobRun = undefined;
+      this.letStair(); // Track RF32
     }
     // Track B4: a box the build left out (a stop: !build stop picks it up itself) is picked up after it
     const after = end.state !== 'cancelled' && !this.disposed ? this.boxesAfter('after the build') : undefined;
@@ -4473,6 +4515,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
       offFix();
     }
   };
+  const pickupsMissed = new Map<bigint, Vec3>(); // Track RF32: the drops the build's pickups gave up on (collect.ts missed)
   const runnerDeps: RunnerDeps = {
     blockAt: (p) => world.blockAt(p),
     blockUpdates: (fn) => world.onBlockUpdate((p, before, after) => fn(p, before, after)), // Track B32: a climb's blocks
@@ -4485,9 +4528,10 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     eating: () => survivalKitOf(d.task)?.eater.busy === true, // Track DR2: a descend dig timed out by a bite
     // Track B12 follow-up: junk lying with the drops stays on the ground (the build's own items are kept)
     // (Track RF5: judged against the home chests and the carried boxes too, as the unload judges it)
-    collect: (r, t) => skills.collect(r, t, { filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), bowGear: d.settings.get('mobBow'), protect: buildKeepsOf(d.task), ...homeControlOf(d.task)?.logistics.junkHave() }) }),
+    // Track RF32: the pickups never dig a way (a clear's kept stair was dug for one); one given up stays given up (`missed`)
+    collect: (r, t) => skills.collect(r, t, { digWay: false, missed: pickupsMissed, filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), bowGear: d.settings.get('mobBow'), protect: buildKeepsOf(d.task), ...homeControlOf(d.task)?.logistics.junkHave() }) }),
     // Track B26: the drops that fell out of the pickup's reach, round where they lie, and how many lie round a cell now
-    collectAt: (origin, r, t) => skills.collect(r, t, { origin, filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), bowGear: d.settings.get('mobBow'), protect: buildKeepsOf(d.task), ...homeControlOf(d.task)?.logistics.junkHave() }) }),
+    collectAt: (origin, r, t) => skills.collect(r, t, { origin, digWay: false, missed: pickupsMissed, filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), bowGear: d.settings.get('mobBow'), protect: buildKeepsOf(d.task), ...homeControlOf(d.task)?.logistics.junkHave() }) }),
     dropsNear: (c, r) => {
       let n = 0;
       for (const e of world.entities.values()) if (e.type === 'minecraft:item' && Math.hypot(e.pos.x - (c.x + 0.5), e.pos.z - (c.z + 0.5)) <= r && Math.abs(e.pos.y - c.y) <= 3) n += e.item?.count ?? 1;

@@ -87,6 +87,14 @@ export interface CollectOptions {
   /** Track FD2: the walks close a door or gate they opened (GotoOptions.closeDoors; the pickups in a pen: the pen stays closed). */
   closeDoors?: boolean;
   /**
+   * Track RF32: the plain walks never dig a way (GotoOptions.digWay false): the builder's pickups. On the Realm a pickup
+   * walk in a clear's pit dug a step of the stair the clear kept to stand under it (`no way without digging up to 12
+   * natural blocks; planning with it`); an item no plain walk reaches is left where it lies (`missed`).
+   */
+  digWay?: false;
+  /** Track RF32: ticks a walk waits at a crowded pen gate (GotoOptions.gateWait): 0 for an egg on a pen's fence. */
+  gateWait?: number;
+  /**
    * Items given up on, with where each lay, kept by the caller across its calls (decision 0006 "Addendum: wood at a
    * player's pace"): an item still lying there is not walked to again; one that moved (the leaves under it decayed) is.
    * The calls fill it.
@@ -239,7 +247,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     const goal: NavGoal = n >= 2 ? near : { type: 'any', goals: [near, { type: 'getToBlock', p: cell, reach: 1.6, face: false, low: 2, high: 0 }] };
     // decision 0127: a pickup is worth a short way only (nearWay): an item no such way reaches ends
     // `unreachable` in a few ticks (then the hard walk, or the next item) instead of whole-world searches until the timeout
-    const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos), ...(opts.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}), ...(opts.closeDoors ? { closeDoors: true } : {}) });
+    const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos), ...(opts.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}), ...(opts.closeDoors ? { closeDoors: true } : {}), ...(opts.digWay === false ? { digWay: false } : {}), ...(opts.gateWait !== undefined ? { gateWait: opts.gateWait } : {}) });
     if (!g.ok && g.reason === 'interrupted') return result({ ok: false, reason: 'interrupted' });
     const perWalk = Math.min(opts.hardTicks ?? 300, Math.max(120, timeoutTicks)); // a pillar of 4 takes about 60 ticks plus the walk
     const hardOk =

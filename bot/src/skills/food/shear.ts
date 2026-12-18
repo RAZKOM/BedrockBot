@@ -23,7 +23,7 @@ import { ENCH_MENDING, enchantLevel, ENCH_UNBREAKING } from '../survival/tools.t
 import { feedTransaction, PullUndo, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
 import { wetCell } from './milk.ts';
 import { GateMisses, GatePast, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
-import type { SkillResult } from '../types.ts';
+import type { GotoOptions, SkillResult } from '../types.ts';
 
 export const SHEARS = 'shears';
 export const SHEEP = 'sheep';
@@ -314,6 +314,8 @@ export interface ShearerDeps {
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
+  /** Track RF32: a block to step over a fence on is carried (GatePast: no wait at a crowded gate). */
+  canStep?(): boolean;
   /** The wool round a point picked up (collect: closeDoors, only wool); what came in by name. */
   pickUp?(origin: Vec3, cancelled: () => boolean): Promise<Record<string, number>>;
   /** `toolWearLimit`. */
@@ -437,8 +439,13 @@ export class Shearer {
     const finish = async (reason: ShearReason): Promise<ShearResult> => {
       this.current = undefined;
       if (this.misses.size > 0) res.behind = this.misses.line();
-      if (this.woolLeft) res.woolLeft = this.woolLeft;
       if (reason !== 'interrupted' && !cancelled()) await this.leavePen(cancelled);
+      // Track RF32: the wool said left behind a crowded gate, counted again at the end: the bot may have got in since and
+      // picked it up (RC32: `3 wool left in the pen` after the step in had picked all of it up)
+      const wl = this.woolLeft;
+      const still = wl ? woolLying(this.d.entities().values(), { x: wl.at.x + 0.5, y: wl.at.y, z: wl.at.z + 0.5 }) : 0;
+      if (wl && still > 0) res.woolLeft = { n: Math.min(wl.n, still), at: wl.at };
+      else if (wl) this.log.info(`shear: the ${wl.n} wool left in the pen at ${wl.at.x} ${wl.at.y} ${wl.at.z} were picked up since`);
       const w = woolCounts(this.d.inventory.slots);
       for (const [c, n] of Object.entries(w)) if (n > (wool0[c] ?? 0)) res.wool[c] = n - (wool0[c] ?? 0);
       res.reason = reason;
@@ -498,7 +505,7 @@ export class Shearer {
         const f = entityFeet(e);
         // Track RF30: a penned sheep with the bot outside its pen: sheared over the fence when it stands by it
         const over = pen0 && !insidePen(pen0, d.loop.state.pos) ? OVER_FENCE_R : 1.8;
-        const approach = (): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true });
+        const approach = (g?: GotoOptions): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true, ...g }); // (Track RF32: `g` no gate wait)
         // Track RF30/RF31: past a crowded gate once a run a pen (the lure, the step over the fence), a pen not got
         // into skipped after; a target in no pen with the bot shut in a pen: out of it first
         const r = await this.past.walk({ pen0, me: () => d.loop.state.pos, approach, cancelled }, d);
@@ -530,7 +537,8 @@ export class Shearer {
           if (d.pickUp && !cancelled()) {
             await d.loop.waitTicks(4); // the wool pops out a few ticks after the flag
             const got = await d.pickUp(at, cancelled);
-            const n = Object.values(got).reduce((a, b) => a + b, 0);
+            // (Track RF32: the wool alone: an egg walked over on the way came in too, and was counted as wool)
+            const n = Object.entries(got).reduce((a, [k, c]) => a + (bare(k).endsWith('_wool') ? c : 0), 0);
             this.log.info(`shear: picked up ${n} wool round #${rid}`);
             // Track RF30: wool still lying in a pen the bot is not in (behind its crowded gate) is said, never hunted for
             const lying = pen0 && !insidePen(pen0, d.loop.state.pos) ? woolLying(d.entities().values(), at) : 0;

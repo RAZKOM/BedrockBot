@@ -496,6 +496,11 @@ async function lure(d: PenCrossDeps, pen: Pen, gate: Vec3, side: 'in' | 'out', c
  * gave up after the one place under a roof's eave), up to STEP_TRIES; the places are read again each time (the
  * animals move), waiting up to STEP_WAIT_TICKS in all for one clear of them.
  */
+/** Track RF32: a step over the fence is possible (its deps and a block carried): a pen job does not wait at a crowded gate. */
+export function canStepOver(d: PenCrossDeps): boolean {
+  return !!d.step && stepBlock(d.step.inventory.slots) !== undefined;
+}
+
 async function step(d: PenCrossDeps, pen: Pen, dir: 'out' | 'in', cancelled: () => boolean): Promise<{ ok: boolean; why: string }> {
   if (!d.step) return { ok: false, why: 'no step' };
   const item = stepBlock(d.step.inventory.slots);

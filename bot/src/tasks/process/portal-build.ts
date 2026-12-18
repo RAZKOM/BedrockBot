@@ -70,7 +70,9 @@ export class PortalBuildProcess extends BaseProcess {
 /** The end line of the lava route (`get obsidian: 4 got (4 made from lava, 4 dug) in 52 s`). */
 export function lavaObsidianLine(e: LavaEnd, want: number): string {
   const secs = Math.max(1, Math.round(e.ms / 1000));
-  return `get obsidian: ${e.got}/${want} got (${e.made} made from lava, ${e.dug} dug) in ${secs} s${e.why ? `; ${e.why}` : ''}`;
+  // (Track RF32: the made blocks still on the lava, said)
+  const left = e.left ? `; ${e.left} made obsidian left on the lava` : '';
+  return `get obsidian: ${e.got}/${want} got (${e.made} made from lava, ${e.dug} dug) in ${secs} s${e.why ? `; ${e.why}` : ''}${left}`;
 }
 
 /** Track NP1: `!get obsidian` by water on still lava (obsidianFromLava), a user process like the mine it stands for. */

@@ -14,7 +14,7 @@ import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { BabyTracker } from '../skills/food/finder.ts';
 import { BUCKET, bucketCounts, candidateLine, homeChestReach, MILK, MILK_RADIUS, MILK_THREAT, Milker, type MilkStockInput } from '../skills/food/milk.ts';
 import { closePenGates, PenDetector, type Pen } from '../skills/food/pen.ts';
-import { enterPen, leavePen } from '../skills/food/cross.ts';
+import { canStepOver, enterPen, leavePen } from '../skills/food/cross.ts';
 import { craftLine } from '../skills/craft/crafter.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { heldBySave } from '../skills/test/guard.ts';
@@ -92,6 +92,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
     penAt: (p) => pens.penAt(p),
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
     enterPen: (pen, r, cancelled) => enterPen(penMove, pen, r, cancelled),
+    canStep: () => canStepOver(penMove), // Track RF32: no gate wait when the step is possible
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     threat: cuts,
     isDay: () => isChoreTime(extra.clock?.time), // a walk beyond 24 blocks runs by day

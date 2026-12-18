@@ -35,7 +35,7 @@ import type { Metrics } from '../connection/metrics.ts';
 import { RuntimeSettings } from '../config/settings.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { events } from '../events/bus.ts'; // decision 0059: combat.flee
-import { bladeScore, CombatController, strikeDamage, type CombatLoop, type CombatMover, type FightOptions, type FightResult } from '../skills/combat/combat.ts';
+import { bladeScore, CombatController, FIGHT_WALK, strikeDamage, type CombatLoop, type CombatMover, type FightOptions, type FightResult } from '../skills/combat/combat.ts';
 import { ARCHER_TYPES, bareType, bodyHitNote, classify, entityFeet, isFlying, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
 import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
 import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
@@ -1136,7 +1136,7 @@ export class PveController {
         },
         stand: () => this.bowStand(),
         inLine: () => this.bowInLine(),
-        walk: (to, timeoutTicks) => this.mover.goto({ type: 'block', p: { x: Math.floor(to.x), y: Math.floor(to.y + 1e-3), z: Math.floor(to.z) } }, { allowBreak: false, allowPlace: false, timeoutTicks, sprint: true }),
+        walk: (to, timeoutTicks) => this.mover.goto({ type: 'block', p: { x: Math.floor(to.x), y: Math.floor(to.y + 1e-3), z: Math.floor(to.z) } }, { allowBreak: false, allowPlace: false, timeoutTicks, sprint: true, ...FIGHT_WALK }), // Track RF32: no dig, no dig-out
         shooter: this.bow,
         weapon: () => void this.combat.selectWeapon(),
         cancel: () => {

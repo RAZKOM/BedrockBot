@@ -18,7 +18,7 @@ import { DEFAULT_THROWAWAY, breakBlocker } from '../skills/nav/actions.ts';
 import { breakTicks } from '../skills/dig/breakTime.ts';
 import { arrivalFix, chooseSite, frameCells, HINT_RADIUS, insideBuild, parseFrameSize, siteTarget, type Frame, type Site } from '../skills/portal/frame.ts';
 import { IGNITERS, PortalBuildJob, type PortalBuildDeps } from '../skills/portal/job.ts';
-import { deepLava, deepWords, isLavaSource, LavaObsidianJob, LAVA_SEARCH, pourSites } from '../skills/portal/lava.ts';
+import { deepLava, deepWords, isLavaSource, LavaObsidianJob, LAVA_SEARCH, madeRefusal, madeWords, pourSites } from '../skills/portal/lava.ts';
 import { FIRE_RESISTANCE_POTIONS } from '../skills/survival/fire.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -425,16 +425,26 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
   const get = getControllerOf(task);
   if (get) {
     get.lava = {
-      run: (n, reply) => {
+      run: (n, reply, mine) => {
         if (!d.settings.get('obsidianFromLava')) return false;
         const me = d.position();
         if (!me || count('water_bucket') <= 0 || !canHarvestWith(world.inventory.slots, 'obsidian')) return false;
         const sources = lavaNear(me, LAVA_SEARCH);
-        const sites = pourSites((p) => world.blockAt(p), sources, me);
+        // Track RF32: the rules that keep any block from being dug (the base round home, a build's cell), asked of every
+        // cell a pour may turn before it is poured (inside protectRadius two pours made 12 obsidian none could dig)
+        const madeRule = (p: Vec3): string | undefined => {
+          const r = skills.nav.breakRules();
+          const a = r.protectedArea;
+          if (a && Math.hypot(p.x + 0.5 - a.x, p.y + 0.5 - a.y, p.z + 0.5 - a.z) <= a.r) return 'protected_area';
+          return r.kept?.(p.x, p.y, p.z) ? 'protected' : undefined;
+        };
+        const sites = pourSites((p) => world.blockAt(p), sources, me, madeRule);
         if (!sites.length) {
           // Track RF31: deep lava is refused before any water is poured, in words; then the miner as for no lava
           const deep = deepLava((p) => world.blockAt(p), sources, me);
+          const refused = deep ? undefined : madeRefusal((p) => world.blockAt(p), sources, me, madeRule);
           if (deep) reply(`get obsidian: no water poured: ${deepWords(deep)}; mining obsidian instead`);
+          else if (refused) reply(`get obsidian: no water poured: ${madeWords(refused)}; mining obsidian instead`);
           return false;
         }
         const job = new LavaObsidianJob(
@@ -450,6 +460,7 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
             },
             dig: (p) => skills.dig(p),
             digRule: (p) => breakBlocker(skills.nav.grid, p.x, p.y, p.z, skills.nav.breakRules()),
+            madeRule,
             collect: async () => {
               await skills.collect(4, 60).catch(() => undefined);
             },
@@ -470,7 +481,10 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
         processes.add(p);
         reply(`getting ${n} obsidian: water poured on still lava (obsidianFromLava), the nearest at ${fmt(sites[0]!.lava)}`);
         void p.result.then((e) => {
-          if (e.why !== 'stopped') reply(lavaObsidianLine(e, n), 'quiet');
+          if (e.why === 'stopped') return;
+          reply(lavaObsidianLine(e, n), 'quiet');
+          // Track RF32: what the lava did not give is mined (RC32: `0/2 got ... could not all be dug`, then nothing)
+          if (e.got < n && mine) mine(n - e.got);
         });
         return p;
       },

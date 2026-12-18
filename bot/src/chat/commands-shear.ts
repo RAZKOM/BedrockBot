@@ -16,7 +16,7 @@ import { craftLine } from '../skills/craft/crafter.ts';
 import { EggPicker, eggCounts, eggLine, EGG_RADIUS, EGG_RADIUS_MAX, lyingByKind, isEgg } from '../skills/food/eggs.ts';
 import { BabyTracker } from '../skills/food/finder.ts';
 import { closePenGates, PenDetector, type Pen } from '../skills/food/pen.ts';
-import { enterPen, leavePen } from '../skills/food/cross.ts';
+import { canStepOver, enterPen, leavePen } from '../skills/food/cross.ts';
 import { colourLine, parseColour, SHEAR_DY, SHEAR_HOME_R, SHEAR_MAX_N, SHEAR_RADIUS, SHEAR_RADIUS_MAX, SHEAR_THREAT, Shearer, SHEARS, shearsLeft, shearsLine, shearsRank, SheepTracker, WOOL_PICKUP_R, WOOL_PICKUP_TICKS, type ShearArea } from '../skills/food/shear.ts';
 import { thrownFor } from '../skills/inventory/thrown.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
@@ -146,6 +146,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
     penAt: (p) => pens.penAt(p),
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
     enterPen: (pen, r, cancelled) => enterPen(penMove, pen, r, cancelled),
+    canStep: () => canStepOver(penMove), // Track RF32: no gate wait when the step is possible
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     pickUp: async (origin, cancelled) => {
       if (cancelled()) return {};
@@ -201,14 +202,15 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
     mover: pve.mover,
     position: () => mobility.loop.state.pos,
     inventory: inv,
-    collect: async (origin, r, cancelled) => {
+    collect: async (origin, r, cancelled, o) => {
       if (cancelled()) return { gained: {} };
-      const c = await mobility.skills.collect(r, 300, { origin, filter: (i) => isEgg(i.name), closeDoors: true, near: 1 });
+      const c = await mobility.skills.collect(r, 300, { origin, filter: (i) => isEgg(i.name), closeDoors: true, near: 1, ...(o?.gateWait !== undefined ? { gateWait: o.gateWait } : {}) });
       return { gained: c.gained, reason: c.ok ? undefined : c.reason };
     },
     penAt: (p) => pens.penAt(p),
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
     enterPen: (pen, r, cancelled) => enterPen(penMove, pen, r, cancelled),
+    canStep: () => canStepOver(penMove), // Track RF32: no gate wait when the step is possible
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     ignore: (rid) => thrownFor(inv)?.has(rid) ?? false,
     threat: cuts,

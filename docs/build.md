@@ -4313,6 +4313,20 @@ Every ring cell placed, 0 cells that differ, 0 scaffold left, 0 falls, 0 health 
   wide), and so does a clear in several sections (more than 4 096 cells): the lower sections have no ground beside their
   top, and the pit's column gets the bot out of them. A listed clear (a map art's pixels), a replace and a resumed clear
   with cells left keep none.
+- **The stair is held while the clear runs, and the pickups never dig** (Track RF32: runner.ts `holdStair`, `stairAt`,
+  `fillStep`; chat/commands-build.ts `holdStair`, `keptCells`; skills/collect `digWay`). On the Realm a pickup walk to a
+  drop lying under a step (`no way without digging up to 12 natural blocks; planning with it`) dug the step, 2 runs of
+  2, and the climb ended at the gap with the bot 18 down. Now every step still standing is held from the start of the
+  run until it is dug in its turn: it is one of the build's kept cells, so no walk plans through it (the navigator's
+  `noBreak`) and no direct dig takes it (the miner's and the farmer's break rules), whoever walks (the pickups, the
+  keeper's and the chores' walks, a `!goto`). The steps are let go when the run ends (done, stopped or failed; a
+  pause keeps them). The builder's own pickups never dig a way (`digWay` off for them): a drop no plain walk reaches is
+  left where it lies and counted (`build: 2 drops left lying: no walk that digs nothing reaches them (5 in all)`,
+  `stats.dropsLeft`). A step found gone on the way up all the same (dug by a player) is filled with a carried
+  throwaway block from the step under it and climbed on (`build: the stair's step at x y z was gone: filled with dirt
+  to climb on`), then dug in its turn; with no block carried the climb ends there with that line.
+  Unit: bot/test/unit/skills/build-rf32.test.ts; e2e: build-deep's `deepdrops` (a shaft 3 x 3, 30 deep, drops made in
+  the cells under steps at the bot's level as it digs, the steps watched the whole run).
 - **A floor of bottom slabs is a floor the bot stands on** (sim.ts `halfFloor`, `canStand` with `half`, `eyeOf`,
   `inBody`). B9 took no stand on a half top: the eye would stand half a block lower than the plan's. A house whose
   ground floor was bottom slabs had no stand on that floor; its inside was placed from the steps of its own stair and

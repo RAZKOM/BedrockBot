@@ -281,7 +281,7 @@ export function registerPortalCommands(d: CommandDeps, extra: { values?: Readonl
       build?.checkBook();
       const known = build?.book.lines(dim()) ?? [];
       if (known.length) reply(`portals I know (${known.length}): ${known.slice(0, PORTAL_LINES).join('; ')}${known.length > PORTAL_LINES ? `; ${known.length - PORTAL_LINES} more` : ''}`);
-      const gone = build?.book.goneLines() ?? [];
+      const gone = build?.book.takeGone() ?? []; // Track RF32: said once, then the links to it dropped
       if (gone.length) reply(`gone (no portal block there now, dropped from the book): ${gone.join('; ')}`);
     },
   });

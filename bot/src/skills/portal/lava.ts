@@ -14,6 +14,13 @@
 //            reach (DEEP_REACH): the obsidian made there is a lid over lava that can never be dug (its drop would fall
 //            in). On the Realm (check 31) a pool two deep got a lid and the end line blamed the lack of a place to pour
 //            from; now it is refused before the pour, in words (`deepLava`), and an obsidian left undug is the cause
+//   rules    Track RF32: never a pour whose obsidian a dig rule that holds for any block there refuses (the base round
+//            home, `protectRadius`; a build's cell): every lava cell the water may reach (madeCells) is asked first
+//            (`madeRule`, madeRefusal). After a pour that left any of its obsidian for such a rule, or dug none of it, no
+//            pour again: the miner gets the rest. On the Realm (check 32) a pool 28 from home got two pours, 12 obsidian
+//            none of which could be dug, and no miner after. A pour turns what the water reaches (one 0.5 s pour made
+//            15 of a pool): the site whose lava has the fewest lava cells round it goes first, and the end line says
+//            how many made blocks were left
 import type { Vec3 } from '../../world/types.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions } from '../types.ts';
@@ -95,13 +102,71 @@ export function deepWords(x: { at: Vec3; why: string }): string {
   return `the lava at ${fmt(x.at)} has ${x.why}: obsidian made on it could not be dug (its drop would fall into the lava)`;
 }
 
-/** The sites to pour from, for the lava sources `sources`: the safe ones first, then the nearest `from`. */
-export function pourSites(read: FrameRead, sources: readonly Vec3[], from: Vec3): PourSite[] {
+/**
+ * Track RF32: the still lava a pour onto `lava` may turn to obsidian: the lava sources at its height within DEEP_REACH
+ * (the water's reach on a flat pool), itself first.
+ */
+export function madeCells(read: FrameRead, lava: Vec3): Vec3[] {
+  const out: Vec3[] = [];
+  for (let dx = -DEEP_REACH; dx <= DEEP_REACH; dx++)
+    for (let dz = -DEEP_REACH; dz <= DEEP_REACH; dz++) {
+      const c = { x: lava.x + dx, y: lava.y, z: lava.z + dz };
+      if (isLavaSource(read(c))) out.push(c);
+    }
+  return out.sort((a, b) => Math.hypot(a.x - lava.x, a.z - lava.z) - Math.hypot(b.x - lava.x, b.z - lava.z));
+}
+
+/**
+ * Track RF32: why the obsidian a pour onto `lava` makes could not be dug whatever lies there (`rule`: the dig rules that
+ * hold for any block, the base round home, a build's cell), and where; undefined: none of madeCells is refused.
+ */
+export function madeCause(read: FrameRead, lava: Vec3, rule: ((p: Vec3) => string | undefined) | undefined): { at: Vec3; why: string } | undefined {
+  if (!rule) return undefined;
+  for (const c of madeCells(read, lava)) {
+    const why = rule(c);
+    if (why) return { at: c, why };
+  }
+  return undefined;
+}
+
+/** Track RF32: the nearest of `sources` whose pour is refused by `rule` (madeCause), with why; undefined: none. */
+export function madeRefusal(read: FrameRead, sources: readonly Vec3[], from: Vec3, rule: ((p: Vec3) => string | undefined) | undefined): { lava: Vec3; at: Vec3; why: string } | undefined {
+  if (!rule) return undefined;
+  const d = (p: Vec3): number => Math.hypot(p.x + 0.5 - from.x, p.y - from.y, p.z + 0.5 - from.z);
+  for (const lava of [...sources].sort((a, b) => d(a) - d(b))) {
+    if (!isLavaSource(read(lava)) || deepCause(read, lava)) continue;
+    const c = madeCause(read, lava, rule);
+    if (c) return { lava, ...c };
+  }
+  return undefined;
+}
+
+/** Track RF32: a dig rule's reason in words (`protected_area`: inside the base round home). */
+export function ruleWords(why: string): string {
+  if (why === 'next_to_liquid') return 'lava beside it';
+  if (why === 'protected_area') return 'inside the base round home (protectRadius)';
+  if (why === 'protected') return "a build's or a player's block";
+  return why.replace(/_/g, ' ');
+}
+
+/** Track RF32: the refusal of a pour by a dig rule in words. */
+export function madeWords(x: { at: Vec3; why: string }): string {
+  return `the obsidian it would make at ${fmt(x.at)} could not be dug (${ruleWords(x.why)})`;
+}
+
+/**
+ * The sites to pour from, for the lava sources `sources`: the safe ones first, then (Track RF32) the ones whose pour
+ * turns the least lava, then the nearest `from`. Track RF32: none whose obsidian `rule` refuses (madeCause).
+ */
+export function pourSites(read: FrameRead, sources: readonly Vec3[], from: Vec3, rule?: (p: Vec3) => string | undefined): PourSite[] {
   const out: PourSite[] = [];
   const lavaAt = (p: Vec3): boolean => isLavaName(read(p)?.name ?? '');
+  const turns = new Map<string, number>();
   for (const lava of sources) {
     if (!isLavaSource(read(lava))) continue;
     if (deepCause(read, lava)) continue; // Track RF31: no lid over lava
+    if (madeCause(read, lava, rule)) continue; // Track RF32: no obsidian a rule keeps from being dug
+    turns.set(fmt(lava), madeCells(read, lava).length);
     const over = { x: lava.x, y: lava.y + 1, z: lava.z };
     if (!air(read(over))) continue;
     for (const [dx, dz] of H) {
@@ -124,7 +189,8 @@ export function pourSites(read: FrameRead, sources: readonly Vec3[], from: Vec3)
     }
   }
   const d = (s: PourSite): number => Math.hypot(s.stand.x + 0.5 - from.x, s.stand.y - from.y, s.stand.z + 0.5 - from.z);
-  return out.sort((a, b) => Number(a.risky) - Number(b.risky) || d(a) - d(b));
+  const t = (s: PourSite): number => turns.get(fmt(s.lava)) ?? 0;
+  return out.sort((a, b) => Number(a.risky) - Number(b.risky) || t(a) - t(b) || d(a) - d(b));
 }
 
 export interface LavaJobDeps {
@@ -140,6 +206,11 @@ export interface LavaJobDeps {
   dig(p: Vec3): Promise<{ ok: boolean; reason?: string }>;
   /** Why the block at `p` may not be dug (the navigator's break rules: a liquid beside it), else undefined. */
   digRule(p: Vec3): string | undefined;
+  /**
+   * Track RF32: why no block at `p` may be dug whatever it is (the rules that do not ask the block: the base round home,
+   * a build's cell), else undefined: asked of every cell a pour may turn before it is poured.
+   */
+  madeRule?(p: Vec3): string | undefined;
   /** Pick up the drops round the bot. */
   collect(): Promise<void>;
   count(item: string): number;
@@ -157,6 +228,8 @@ export interface LavaEnd {
   got: number;
   why?: string;
   ms: number;
+  /** Track RF32: obsidian the pours made still standing at the end (left on the lava). */
+  left?: number;
 }
 
 export class LavaObsidianJob {
@@ -170,6 +243,10 @@ export class LavaObsidianJob {
   private readonly tried = new Set<string>();
   /** Track RF31: why made obsidian was left undug (the dig rule's words). */
   private readonly left: string[] = [];
+  /** Track RF32: every obsidian block the pours made (the end counts those still standing). */
+  private readonly madeAt: Vec3[] = [];
+  /** Track RF32: a pour left obsidian a rule keeps from being dug, or dug none of what it made: no pour again. */
+  private noMore: string | undefined;
 
   constructor(d: LavaJobDeps, want: number) {
     this.d = d;
@@ -187,7 +264,8 @@ export class LavaObsidianJob {
   }
 
   private end(why?: string): LavaEnd {
-    return { made: this.made, dug: this.dug, got: this.got, ...(why ? { why } : {}), ms: (this.d.now ?? Date.now)() - this.t0 };
+    const left = this.madeAt.filter((p) => this.d.blockAt(p)?.name === 'obsidian').length;
+    return { made: this.made, dug: this.dug, got: this.got, ...(why ? { why } : {}), ms: (this.d.now ?? Date.now)() - this.t0, ...(left ? { left } : {}) };
   }
 
   async run(cancelled: () => boolean): Promise<LavaEnd> {
@@ -197,18 +275,26 @@ export class LavaObsidianJob {
       const me = d.position();
       if (!me) return this.end('my position is unknown');
       const sources = d.lavaNear(me, LAVA_SEARCH);
-      const sites = pourSites(d.blockAt, sources, me).filter((s) => !this.tried.has(fmt(s.lava)));
+      const rule = d.madeRule?.bind(d);
+      const sites = pourSites(d.blockAt, sources, me, rule).filter((s) => !this.tried.has(fmt(s.lava)));
       const site = sites[0];
       if (!site) {
         if (this.leftWhy()) return this.end(this.leftWhy());
         if (this.made) return this.end('no more still lava with a safe place to pour from');
         const deep = deepLava(d.blockAt, sources, me);
-        return this.end(deep ? `no water poured: ${deepWords(deep)}` : `no still lava within ${LAVA_SEARCH} blocks with a safe place to pour from`);
+        if (deep) return this.end(`no water poured: ${deepWords(deep)}`);
+        const refused = madeRefusal(d.blockAt, sources, me, rule);
+        return this.end(refused ? `no water poured: ${madeWords(refused)}` : `no still lava within ${LAVA_SEARCH} blocks with a safe place to pour from`);
       }
       this.tried.add(fmt(site.lava));
       const why = await this.pourAt(site, cancelled);
       if (cancelled()) return this.end('stopped');
       if (why) d.log?.info(`obsidian from lava at ${fmt(site.lava)}: ${why}`);
+      // Track RF32: a pour whose obsidian could not be dug is not made again
+      if (this.noMore && this.got < this.want) {
+        d.log?.info(`obsidian from lava: no more pours (${this.noMore})`);
+        return this.end(this.leftWhy() ?? this.noMore);
+      }
     }
     return this.end(this.got >= this.want ? undefined : (this.leftWhy() ?? (this.made ? 'the obsidian made could not all be dug' : 'no lava turned to obsidian')));
   }
@@ -216,7 +302,7 @@ export class LavaObsidianJob {
   /** Track RF31: the cause when made obsidian was left undug (`the obsidian made could not all be dug (lava beside it)`). */
   private leftWhy(): string | undefined {
     if (!this.left.length) return undefined;
-    const words = [...new Set(this.left.map((r) => (r === 'next_to_liquid' ? 'lava beside it' : r.replace(/_/g, ' '))))];
+    const words = [...new Set(this.left.map((r) => ruleWords(r)))];
     return `the obsidian made could not all be dug (${words.join(', ')})`;
   }
 
@@ -249,7 +335,9 @@ export class LavaObsidianJob {
     for (let t = 0; t < DRY_WAIT; t += 4) await d.waitTicks(4);
     const made = before.filter((p) => d.blockAt(p)?.name === 'obsidian');
     this.made += made.length;
+    this.madeAt.push(...made);
     if (!made.length) return 'no obsidian made';
+    const dug0 = this.dug;
     // dig what is safe to dig, the nearest first
     const me = d.position() ?? s.stand;
     made.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
@@ -259,6 +347,8 @@ export class LavaObsidianJob {
       if (rule) {
         d.log?.info(`obsidian at ${fmt(p)} left: ${rule}`);
         this.left.push(rule);
+        // Track RF32: a rule that holds for any block there (not the lava beside it): never poured near it again
+        if (rule !== 'next_to_liquid') this.noMore ??= `the obsidian made could not be dug (${ruleWords(rule)})`;
         continue;
       }
       this.step = `digging the obsidian at ${fmt(p)}`;
@@ -273,6 +363,7 @@ export class LavaObsidianJob {
       await d.collect();
       if (cancelled()) return 'stopped';
     }
+    if (this.dug === dug0 && this.got < this.want) this.noMore ??= `none of the ${made.length} obsidian made could be dug`;
     return undefined;
   }
 }

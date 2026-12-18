@@ -128,7 +128,7 @@ export function portalGone(read: BookRead, r: Vec3): boolean | undefined {
 export class PortalBook {
   private list: PortalRecord[];
   /** Track RF31: the portals dropped as gone (the latest last), with when. */
-  private dropped: (PortalPlace & { goneAt: number })[] = [];
+  private dropped: (PortalPlace & { goneAt: number; said?: boolean })[] = [];
   private readonly save: ((portals: readonly PortalRecord[]) => void) | undefined;
   private readonly now: () => number;
 
@@ -173,6 +173,27 @@ export class PortalBook {
   /** Track RF31: the portals dropped as gone, in words for `!portal status` (`overworld 120 64 -30`). */
   goneLines(): string[] {
     return this.dropped.map((g) => `${dimensionName(g.dim)} ${at(g)}`);
+  }
+
+  /**
+   * Track RF32: the portals dropped as gone not said yet, in words; once said, the links to them are dropped too. On the
+   * Realm (check 32) the gone line came again on every `!portal status`: the Nether end's link kept the dropped portal
+   * in the book's lines. Said once, the Nether end stays in the book as a portal gone through, its way unknown.
+   */
+  takeGone(): string[] {
+    const fresh = this.dropped.filter((g) => !g.said);
+    if (!fresh.length) return [];
+    for (const g of fresh) g.said = true;
+    let unlinked = false;
+    for (const r of this.list) {
+      const l = r.link;
+      if (l && fresh.some((g) => g.dim === l.dim && samePortal(g, l))) {
+        r.link = undefined;
+        unlinked = true;
+      }
+    }
+    if (unlinked) this.save?.(this.list);
+    return fresh.map((g) => `${dimensionName(g.dim)} ${at(g)}`);
   }
 
   /** A portal seen at `p` (its lowest block): added, or the record there marked; the record. */
@@ -233,7 +254,7 @@ export class PortalBook {
       } else if (r.link) {
         const gone = !other && this.dropped.some((g) => g.dim === r.link!.dim && samePortal(g, r.link!));
         out.push(`${word(r)} -> ${dimensionName(r.link.dim)} ${at(r.link)}${gone ? ' (gone)' : ''}`);
-      } else out.push(`${word(r)}${r.waypoint ? ' (the portal waypoint before)' : ' (not gone through yet)'}`);
+      } else out.push(`${word(r)}${r.waypoint ? ' (the portal waypoint before)' : r.usedAt !== undefined ? '' : ' (not gone through yet)'}`);
     }
     return out;
   }

@@ -137,6 +137,19 @@ Strike when the eye is within 3.0 of the target's box, the view within 35 degree
   (1200 ticks), `unreachable` (a failed approach, the stall watchdog, or a flying target 20 ticks out of reach),
   `creeper_avoided`, `took_cover`, `crowded`, `interrupted` or `refused_player`. `approach: false` = defend in place.
 
+### A fight never digs
+
+Track RF32 (combat.ts `FIGHT_WALK`): every walk of a fight carries `digWay: false`: the sword's approach, its step back
+and its walk to cover, and the bow's walk to a place with a line (tasks/pve.ts, the BowProcess host's `walk`). Without
+it a walk with no plain way went on to the navigator's dig way (up to 12 natural blocks) and, when every search ended
+`none`, to the shut-in dig-out (up to 128). On the Realm the bow's walk for a skeleton from a clear's pit went `shut in
+... digging out, up to 128 natural blocks`: 11 stone tunnelled through caves and a hole cut in the grass, the bot off
+the job's site. `allowBreak: false` alone never stopped that: the dig way is its own switch. A bot in an open-top pit
+is not shut in for a fight: its way out is the stair or the pit column of the job it stands in, never a tunnel. The
+flee and the walks home keep their own rules (the flight on foot may dig out of a real enclosure). Unit:
+test/unit/rf32.test.ts; e2e: test/e2e/rf32-bow.test.ts (bds-pve: a skeleton on the rim of a pit 3 deep, 9 off, no line
+from the pit's floor; for 40 s no stone of the block may go and the bot stays in the pit).
+
 ### Follow
 
 `near` goal radius 3 around the target's feet, re-planned when it moved more than 2 blocks since the last plan (not while

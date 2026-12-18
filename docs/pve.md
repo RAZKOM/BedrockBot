@@ -396,7 +396,9 @@ killed the bot, not a mob.
 - A bot with no weapon at night can still die running at low health; keep it under a roof, give it a sword, or turn on
   `sealIn` (on flat test ground: no death in 21 nights with it, 7 deaths in 21 without). Walled in at night with mobs
   standing round the shell, it stays in until they go (at dawn most burn), at most 10 minutes once its health is 14.
-- Guard does not dig or build to reach a mob.
+- Guard does not dig or build to reach a mob, and neither does the bow: no walk of a fight digs a way, not even the
+  way out of a place it seems shut in (a pit, a cave). A mob with no way to it on foot is shot from where the bot
+  stands or left.
 - While running away it does not face the mobs behind it.
 - Against archers it builds no cover, pillar or shell (`sealIn`, off, is the only defence that places blocks); it does not
   close gates behind it while it runs, and it does not craft a sword in a fight.

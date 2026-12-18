@@ -157,7 +157,9 @@ never opens a gate on it. To get out, it tries these in turn:
    move the animal.
 
 To get in when an animal sits at the gate, the shearing, milking, breeding, egg pickup and hunt do the same from
-outside, once a run for each pen: the lure along the fence, then the step over the fence. A `!goto` or the walk home
+outside, once a run for each pen: the lure along the fence, then the step over the fence. When the bot carries a
+block to step on, these jobs do not wait at the crowded gate first: the lure and the step come at once. An egg lying
+on a pen's fence is picked up from outside, never waited for at the gate. A `!goto` or the walk home
 whose way runs through such a gate crosses it the same way once, in or out, and walks on.
 
 Where it can, the job is done over the fence instead. The bot shears, milks and feeds (for breeding) an animal that
@@ -171,7 +173,9 @@ not milked: 1 cow behind the crowded gate at ...`, `breed: none fed this time: 2
 reach over the fence)`. Such a run counts as done, not failed, in the away notes: keeping the animals in was the
 choice. Wool that a shearing over the fence dropped inside the pen is picked up through the gate. Experience orbs lying
 in a pen behind a crowded gate are left: the bot does not wait at the gate for them. If the gate is
-crowded, the wool is left and said: `2 wool left in the pen at ... (its gate crowded)`.
+crowded, the wool is left and said: `2 wool left in the pen at ... (its gate crowded)`. That clause is checked again
+at the end of the run: wool the bot picked up after it got into the pen is not said as left. `picked up N wool` in the
+log counts wool only (an egg picked up on the way is not wool).
 
 ### Animals in pens are not killed by other jobs
 

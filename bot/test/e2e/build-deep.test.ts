@@ -9,13 +9,19 @@
 //   deepclear   `!build clear` of a shaft 3 x 3, 40 deep, into the mound from its top (a diamond pickaxe, no scaffold
 //               carried), the shaft read back (every cell air), then the same wall on the mound: the bot gets out of the
 //               shaft it dug
+//   deepdrops   (Track RF32) the deepclear shaft with drops at its edge: while the clear digs, five times a drop is made
+//               in the cell under a step of the stair the clear keeps (a stone put under it when that is air, a
+//               cobblestone in it broken with `setblock ... destroy`), at the bot's level: the Realm's case, where a
+//               pickup walk to such a drop planned `no way without digging` and dug the step, and the climb ended at the
+//               gap. The steps are watched the whole run: none may go before its turn (the climb, bottom up), the
+//               shaft is read back (every cell air but the case's own stones) and the bot must end out of it
 //   slab        a house 9 x 9 x 9: a floor of bottom slabs, an upper floor of top slabs with a stair of 4 up to it, a
 //               roof of double slabs, walls of stone bricks; from the inventory
 //   slabinstant the same house with `!build file ... instant` and `!build yes` (the bot op'd)
 // Each case writes one line: the end line, the seconds, the cells placed and skipped, the scaffold blocks placed, dug
 // and left, the falls of more than 3 blocks and the health lost, deaths, the cells that differ (states too).
 //   BUILD_DEEP=1          run it (with BDS_E2E=1)
-//   BUILD_DEEP_ONLY       a regular expression of the cases (deeppit|deepclear|slab|slabinstant; all by default)
+//   BUILD_DEEP_ONLY       a regular expression of the cases (deeppit|deepclear|deepdrops|slab|slabinstant; all by default)
 //   BUILD_DEEP_LABEL      a word for the lines (before / after)
 //   BUILD_DEEP_OUT        a file the lines are appended to
 //   BUILD_DEEP_DEPTH      the pits' depth (40)
@@ -250,6 +256,93 @@ describe.skipIf(!RUN)('@bds build: deep pits and slab floors (Track B42)', () =>
     expect(d.n).toBe(0);
     const end = await wallOnTop(b, `deepclear then the wall`, top);
     expect(end).toMatch(/4 \/ 4 placed/);
+  }, 4_000_000);
+
+  it.skipIf(!want('deepdrops'))(`deepdrops: the shaft 3 x 3, ${DEPTH} deep, with drops in pockets under its kept stair's steps`, async () => {
+    const b = bot!;
+    const top = F + DEPTH + 1;
+    await mound(b, top);
+    await give(b, new Map([['stone_bricks', 4], ['diamond_pickaxe', 1], ['water_bucket', 1]]));
+    await teleport(b, centre({ x: at.x - 2, y: top, z: at.z }));
+    await sleep(1500);
+    const min = { x: at.x, y: top - DEPTH, z: at.z };
+    const max = { x: at.x + 2, y: top - 1, z: at.z + 2 };
+    const runner = (): { plan: { steps: { op: string; stair?: boolean; pos: Vec3 }[] }; stats: { stairDug?: number } } | undefined => (b.build as unknown as { proc?: { runner: { plan: { steps: { op: string; stair?: boolean; pos: Vec3 }[] }; stats: { stairDug?: number } } } }).proc?.runner;
+    const air = async (c: Vec3): Promise<boolean> => (await b.truth.blocksDiff(c, c, () => 'air')).diffs === 0;
+    // the watcher: pockets under steps 3 over the feet at five depths, and every step read: a step gone that the
+    // runner's own stair digs do not account for was taken by another walk
+    let stop = false;
+    const made: string[] = [];
+    const supports: Vec3[] = [];
+    const lost = new Set<string>();
+    const watch = (async (): Promise<void> => {
+      const depths = [8, 12, 16, 20, 24].filter((d) => d < DEPTH - 4);
+      while (!stop) {
+        await sleep(400);
+        const r = runner();
+        const feet = b.built.mobility?.loop.state.pos;
+        if (!r || !feet) continue;
+        const steps = r.plan.steps.filter((x) => x.op === 'dig' && x.stair).map((x) => x.pos);
+        const dug0 = r.stats.stairDug ?? 0;
+        const gone: string[] = [];
+        for (const c of steps) if (await air(c)) gone.push(`${c.x} ${c.y} ${c.z}`);
+        // the climb digs from the bottom up: the lowest it has counted after the reads (and the next two, a dig is
+        // counted a few ticks after the block goes) are its own
+        const dugByStair = r.stats.stairDug ?? 0;
+        const lowest = [...steps].sort((a, b2) => a.y - b2.y).slice(0, dugByStair + 2).map((c) => `${c.x} ${c.y} ${c.z}`);
+        for (const g of gone) {
+          if (lowest.includes(g) || lost.has(g)) continue;
+          lost.add(g);
+          if (OUT) appendFileSync(OUT, `${new Date().toISOString()} [${LABEL}] deepdrops: step ${g} gone (feet ${feet.y.toFixed(1)}, stair dug ${dugByStair}); the bot's lines naming it: ${b.logs.filter((l) => l.includes(g) || l.includes(g.replace(/ /g, ', '))).slice(-4).map((l) => l.slice(0, 220)).join(' || ') || 'none'}\n`);
+        }
+        if (dug0 > 0) continue; // the climb has begun: no more pockets
+        const depth = top - Math.floor(feet.y);
+        const next = depths[made.length];
+        if (next === undefined || depth < next) continue;
+        // the drop at the bot's level, in the cell under the step one level up (the Realm's: the item on the dig's
+        // floor, the step over it at the head's height): stood at only with that step dug
+        const pocket = Math.floor(feet.y + 0.01);
+        const step = steps.find((c) => c.y === pocket + 1);
+        if (!step || (step.x === Math.floor(feet.x) && step.z === Math.floor(feet.z))) continue;
+        const cell = { x: step.x, y: pocket, z: step.z };
+        const under = { x: step.x, y: pocket - 1, z: step.z };
+        if (!(await air(cell))) continue;
+        if (await air(under)) {
+          await truthLoaded(b.truth, 'setblock', [under.x, under.y, under.z, 'stone']);
+          supports.push(under);
+        }
+        await truthLoaded(b.truth, 'setblock', [cell.x, cell.y, cell.z, 'cobblestone']);
+        await buildCmd('setblock', String(cell.x), String(cell.y), String(cell.z), 'air', '[]', 'destroy');
+        made.push(`${cell.x} ${cell.y} ${cell.z} (feet ${feet.y.toFixed(1)})`);
+      }
+    })();
+    const logFrom = b.logs.length;
+    let r: Awaited<ReturnType<typeof run>>;
+    try {
+      r = await run(b, `deepdrops 3x3x${DEPTH}`, `!build clear ${min.x} ${min.y} ${min.z} ${max.x} ${max.y} ${max.z}`, 3_600_000);
+      await idle(b, 'the clear over').catch(() => undefined);
+    } finally {
+      stop = true;
+      await watch.catch(() => undefined);
+    }
+    // the supports the case put in the shaft are its own, not the clear's (the clear read them dug already)
+    const own = new Set(supports.map((c) => `${c.x},${c.y},${c.z}`));
+    const d = await differ(b, min, max, (c) => (own.has(`${c.x},${c.y},${c.z}`) ? '*' : 'air'));
+    const feet = b.built.mobility?.loop.state.pos;
+    const digWays = b.logs.slice(logFrom).filter((l) => l.includes('no way without digging')).length;
+    const runLogs = b.logs.slice(logFrom);
+    const digLines = runLogs.filter((l) => /no way without digging|shut in|goto: dug|dig way|drops left lying|was gone: filled/.test(l)).slice(0, 6).map((l) => l.slice(0, 200));
+    // what a walk that planned a dig went on to dig (the next lines after it)
+    const way = runLogs.findIndex((l) => l.includes('no way without digging'));
+    if (way >= 0) digLines.push(`after it: ${runLogs.slice(way + 1, way + 12).map((l) => l.slice(0, 160)).join(' / ')}`);
+    if (OUT) appendFileSync(OUT, `${new Date().toISOString()} [${LABEL}] deepdrops dig lines: ${digLines.join(' || ') || 'none'}\n`);
+    const left = b.logs.slice(logFrom).filter((l) => l.includes('drops left lying')).map((l) => l.replace(/^.*build: /, '')).slice(0, 3);
+    say(`deepdrops: pockets ${made.join(', ') || 'none'} | steps gone before the climb ${lost.size}${lost.size ? ` (${[...lost].slice(0, 4).join(', ')})` : ''} | walks that planned a dig ${digWays} | ${left.join(' | ') || 'no drops left line'} | the shaft: ${d.n} cells not air${d.first.length ? ` (${d.first.join(', ')})` : ''} | feet ${JSON.stringify(feet)} (${feet && feet.y >= top - 0.01 ? 'out of the shaft' : 'in the shaft'})`);
+    expect(made.length).toBeGreaterThan(0);
+    expect(r.end).toMatch(/^build clear /);
+    expect(lost.size).toBe(0);
+    expect(d.n).toBe(0);
+    expect(feet && feet.y >= top - 0.01).toBe(true);
   }, 4_000_000);
 
   it.skipIf(!want('slab'))('slab: the slab house from the inventory', async () => {

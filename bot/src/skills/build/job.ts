@@ -260,6 +260,8 @@ export interface JobDeps {
   /** Track B4: cancel the running skill (a pause while no runner runs: the walk to a box). */
   cancel?(): void;
   progress?: BuildProgress;
+  /** Track RF32: a kept stair's step held from other walks and digs, or let go (RunnerDeps.stairAt). */
+  stairAt?(c: Cell, held: boolean): void;
   /**
    * Track B22 (decision 0160): `buildScaffoldKeep` (map: a map art's hidden scaffold stays; on: any build's; off), and
    * whether the bot can make a water drop now (a water bucket carried: a kept column may stand higher than a step).
@@ -1535,6 +1537,7 @@ export class BuildJob implements BuildWork {
             },
             scaffoldAt: (c, up) => p?.scaffold(c, up),
             keptAt: (base, n) => this.keptRun(base, n), // Track B22
+            ...(this.d.stairAt ? { stairAt: (c: Cell, held: boolean) => this.d.stairAt!(c, held) } : {}), // Track RF32
             avoid: (c) => this.isBuildCell(c), // Track B4: no box on any cell of the build
             buildItems: () => this.itemsAll(), // Track B11: what of them is loose and not this section's makes room
             scaffoldSurplus: (k) => this.scaffoldRank(k), // Track B29: no scaffold of a kind the build is short of

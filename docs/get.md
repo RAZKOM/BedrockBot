@@ -169,6 +169,8 @@ takes the water back up with the bucket, and digs the obsidian.
 | `!get obsidian 4` near a lava pool | `getting 4 obsidian: water poured on still lava (obsidianFromLava), the nearest at 120 11 -30`, then `get obsidian: 4/4 got (4 made from lava, 4 dug) in 35 s` |
 | no safe place to pour from | the miner's job as before |
 | the lava has more lava (or air) under it | `get obsidian: no water poured: the lava at 120 11 -30 has more lava under it: obsidian made on it could not be dug (its drop would fall into the lava); mining obsidian instead`, then the miner's job |
+| the lava lies inside the base round home | `get obsidian: no water poured: the obsidian it would make at 120 11 -30 could not be dug (inside the base round home (protectRadius)); mining obsidian instead`, then the miner's job |
+| the pour made more than it needed | `get obsidian: 1/1 got (8 made from lava, 1 dug) in 12 s; 7 made obsidian left on the lava` |
 
 Safety: the bot stands two blocks from the lava, on a whole block, never where lava is at its feet or head height within
 2 blocks or above it; a place with lava right under the edge it stands at drinks a fire resistance potion first when it
@@ -178,6 +180,14 @@ more lava or air under it (the water runs over those too): obsidian made there w
 dig. A pool one block deep gives obsidian; a deep lake is refused before any water is poured, in words. When obsidian
 it made is left all the same (lava beside it), the end line says that: `get obsidian: 0/4 got (4 made from lava, 0
 dug) in 9 s; the obsidian made could not all be dug (lava beside it)`. The obsidian of a portal's frame is never dug.
+
+Before any water is poured, every still lava block the water may reach (the lava at its height within 4 blocks) is
+checked against the dig rules that hold whatever the block is: the base round home (`protectRadius`) and a build's
+cells. Lava any of them covers is not poured on, and with no other lava the bot says why and mines. A pour that left
+any of its obsidian for such a rule, or dug none of what it made, is not followed by another: what is still missing is
+mined (`!get obsidian`'s miner, for the rest). One pour turns all the lava the water runs over (a wide pool gives 15
+or more at once), so the lava with the least lava round it is poured on first, and the end line says how many made
+blocks were left standing on the lava.
 
 ## When the inventory fills
 

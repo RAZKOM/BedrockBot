@@ -13,7 +13,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import type { BreedMover } from './breed.ts';
 import { GateMisses, GATE_CROWDED, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
-import type { SkillResult } from '../types.ts';
+import type { GotoOptions, SkillResult } from '../types.ts';
 
 /** The eggs a chicken lays (the temperate one, the cold and warm variants). */
 export const EGG_KINDS: readonly string[] = ['egg', 'brown_egg', 'blue_egg'];
@@ -111,13 +111,15 @@ export interface EggPickerDeps {
   position(): Vec3;
   inventory: { readonly slots: readonly (ItemStack | null)[] };
   /** The eggs round `origin` within `r` picked up (collect: only eggs, closeDoors); what came in by name. */
-  collect(origin: Vec3, r: number, cancelled: () => boolean): Promise<{ gained: Record<string, number>; reason?: string | undefined }>;
+  collect(origin: Vec3, r: number, cancelled: () => boolean, o?: { gateWait?: number }): Promise<{ gained: Record<string, number>; reason?: string | undefined }>;
   /** The pen an egg lies in (food/pen.ts at its cell), and the one round the bot. */
   penAt?(p: Vec3): Pen | undefined;
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
+  /** Track RF32: a block to step over a fence on is carried: no wait at a crowded gate on the way in. */
+  canStep?(): boolean;
   /** The bot's own throws (never walked to). */
   ignore?(rid: bigint): boolean;
   /** A hostile near that can reach the bot or shoot it ends the pass. */
@@ -214,8 +216,10 @@ export class EggPicker {
         pens.set(pen.id, pen);
         // in through the gate (closed behind by the walk), every gate in reach checked, the pen's eggs picked up
         if (!insidePen(pen, this.d.position())) {
-          const walkIn = (): Promise<SkillResult> => this.d.mover.goto({ type: 'near', p: { x: egg.pos.x, y: Math.floor(egg.pos.y), z: egg.pos.z }, r: 1 }, { timeoutTicks: EGG_PICK_TICKS, closeDoors: true });
-          let w = await walkIn();
+          // (Track RF32: with a step possible the crowded gate is not waited at: the step comes at once)
+          const fast = this.d.enterPen && !entered.has(pen.id) && this.d.canStep?.() === true;
+          const walkIn = (g?: GotoOptions): Promise<SkillResult> => this.d.mover.goto({ type: 'near', p: { x: egg.pos.x, y: Math.floor(egg.pos.y), z: egg.pos.z }, r: 1 }, { timeoutTicks: EGG_PICK_TICKS, closeDoors: true, ...g });
+          let w = await walkIn(fast ? { gateWait: 0 } : undefined);
           if (cancelled()) return finish('interrupted');
           // Track RF30: the pen's gate stayed crowded: in past it once a pass (the lure, the step over the fence)
           if (!w.ok && w.reason === GATE_CROWDED && this.d.enterPen && !entered.has(pen.id)) {
@@ -238,13 +242,30 @@ export class EggPicker {
         if (cancelled()) return finish('interrupted');
         if (this.d.closeGates && insidePen(pen, this.d.position())) await this.d.closeGates(pen, cancelled);
       } else {
-        await this.d.collect({ ...egg.pos }, 3, cancelled);
+        // Track RF32: an egg on a pen's fence (in no pen, a pen's cell beside it) is picked up from either side: never
+        // waited for at a crowded gate (RC32: a 5 s wait at the gate for an egg lying on the fence's top)
+        const rim = this.rimPen(egg.pos);
+        await this.d.collect({ ...egg.pos }, 3, cancelled, rim ? { gateWait: 0 } : undefined);
         if (cancelled()) return finish('interrupted');
       }
       // an egg still lying where it was after its walk is not walked to again this pass
       if (eggCounts(this.d.inventory.slots).total <= r0 && this.d.entities().has(egg.runtimeId)) this.skip.add(egg.runtimeId);
     }
     return finish('done');
+  }
+
+  /**
+   * Track RF32: the pen whose fence `p` lies on or in (no pen at it, one in a cell beside it at its height or, for an
+   * egg on the fence's top, one lower), or undefined.
+   */
+  private rimPen(p: Vec3): Pen | undefined {
+    if (!this.d.penAt || this.d.penAt(p)) return undefined;
+    for (const dy of [0, -1])
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const pen = this.d.penAt({ x: p.x + dx, y: Math.floor(p.y) + dy, z: p.z + dz });
+        if (pen) return pen;
+      }
+    return undefined;
   }
 
   /** Out of the pen the bot stands in, its gates closed; the gates of the other pens walked through closed when in reach. */

@@ -182,6 +182,8 @@ export interface BreederDeps {
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
+  /** Track RF32: a block to step over a fence on is carried (GatePast: no wait at a crowded gate). */
+  canStep?(): boolean;
   log?: Logger;
   now?: () => number;
 }
@@ -545,7 +547,7 @@ export class Breeder {
         // Track RF30: a penned animal with the bot outside its pen: fed over the fence (it comes to the food in the hand)
         const pen0 = d.penOf?.(e);
         const over = pen0 && !insidePen(pen0, d.loop.state.pos) ? FEED_OVER_FENCE_R : 1.8;
-        const approach = (): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true });
+        const approach = (g?: GotoOptions): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true, ...g }); // (Track RF32: `g` no gate wait)
         // Track RF30/RF31: past a crowded gate once a run a pen (the lure, the step over the fence), a pen not got
         // into skipped after; a target in no pen with the bot shut in a pen: out of it first
         const r = await this.past.walk({ pen0, me: () => d.loop.state.pos, approach, cancelled }, d);

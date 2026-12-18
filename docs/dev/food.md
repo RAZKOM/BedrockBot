@@ -411,7 +411,13 @@ breeder do it through `GatePast` (pen.ts, Track RF31): the approach; on `gate_cr
 body is not in, `enterPen` once for that pen and the approach again; a pen still shut is remembered for the run and
 its next targets are not walked to (RC31: a 5 s wait at the gate for each); for a target in no pen with the body in a
 pen, `leavePen` once and the approach again, the miss not counted as "behind the crowded gate" (RC31 counted a wild
-sheep outside the pen so). The
+sheep outside the pen so). Track RF32: into a pen not entered yet, with a step possible (`canStep`, cross.ts
+`canStepOver`: the step's deps and a block carried), the first approach carries `gateWait: 0` (GotoOptions, the
+navigator's `gateWait` in place of `GATE_WAIT`): it ends `gate_crowded` at once and the lure and the step come with no
+5 s wait (RC32: two waits before a step in); the egg picker the same for its walk in, and an egg lying on a pen's
+fence (`rimPen`: in no pen, a pen beside it) is collected with `gateWait: 0` (RC32: a 5 s wait at the gate for it).
+The shearer's `woolLeft` is counted again at the end (`woolLying` at its place): wool picked up after the bot got in
+is not said left; `picked up N wool` counts `*_wool` only. The
 deps are wired once (`penCrossDeps`, chat/commands-food.ts) for every pen job. A `!goto` (pve.walk), the walk home
 (pve.returnHome) and pve.gotoProcess cross too: their GotoProcess gets `cross` (`PveController.penCross`, set by the
 food commands: `crossAfter`, leavePen for the pen the bot stands in, else enterPen for the pen behind the gate), called

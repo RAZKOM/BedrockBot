@@ -92,6 +92,11 @@ export interface GotoOptions {
    * an animal out is still said. Default false.
    */
   urgent?: boolean;
+  /**
+   * Track RF32: ticks the walk waits at a crowded pen gate before it ends `gate_crowded` (default GATE_WAIT, 100). A pen
+   * job that can step over the fence asks 0: no wait, the step at once (RC32: two 5 s waits before each step in).
+   */
+  gateWait?: number;
   /** close a trapdoor (hatch) the goto opened in a floor or ceiling, once the body is clear of it. Default true. */
   closeTrapdoors?: boolean;
   /** Plan around falls onto farmland (PathOptions.farmlandDropCost: the farmer, a terraced field). Default false. */

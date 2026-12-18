@@ -117,9 +117,12 @@ export class GetController {
   stock: GetStock | undefined;
   /**
    * Track NP1: `!get obsidian` by water on still lava (chat/commands-portal-build.ts, the setting `obsidianFromLava`):
-   * the process it started, or false when the route does not apply (the mine then, as before).
+   * the process it started, or false when the route does not apply (the mine then, as before). Track RF32: `mine(rest)`
+   * mines the rest when the route ends short (the miner, never the lava route again).
    */
-  lava: { run(n: number, reply: (m: string, tag?: TagLike) => void): Process | false } | undefined;
+  lava: { run(n: number, reply: (m: string, tag?: TagLike) => void, mine?: (rest: number) => void): Process | false } | undefined;
+  /** Track RF32: the miner's `!get obsidian` for what the lava route did not get (no lava route then). */
+  private noLava = false;
   /** Track NP1: the lava route's process (`!get stop`, `!get status`). */
   private lavaProc: Process | undefined;
   /** Track BK1: the stock step running (`!get stop`, `!get status`). */
@@ -203,11 +206,19 @@ export class GetController {
     // a smelted item (`iron_ingot`, `glass`) is mined or gathered, then smelted: the obtain job's (plain `!get iron` still mines raw iron)
     if (p && smeltInputsOf(p.name) && this.obtain?.run(line, p.name, p.count, reply)) return;
     // Track NP1: obsidian made from still lava when the setting and the kit allow it (else mined)
-    if (p && this.lava && /^obsidians?$/.test(p.name.toLowerCase().replace(/^minecraft:/, ''))) {
+    if (p && this.lava && !this.noLava && /^obsidians?$/.test(p.name.toLowerCase().replace(/^minecraft:/, ''))) {
       this.obtain?.stop();
       this.stopStock();
       this.clearJob();
-      const started = this.lava.run(p.count ?? DEFAULT_COUNTS.mine, reply);
+      const mine = (rest: number): void => {
+        this.noLava = true;
+        try {
+          this.run(line, ['obsidian', String(rest)], reply);
+        } finally {
+          this.noLava = false;
+        }
+      };
+      const started = this.lava.run(p.count ?? DEFAULT_COUNTS.mine, reply, mine);
       if (started) {
         this.lavaProc = started;
         return;
