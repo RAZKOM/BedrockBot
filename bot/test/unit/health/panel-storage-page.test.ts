@@ -20,6 +20,7 @@ const summary = (over: Partial<StorageSummary> = {}): StorageSummary => ({
   containers: { known: 4, read: 3, never: 1, stale: 1, unreachable: 0, oldestReadAt: 1, newestReadAt: 2, dims: { 0: 4 }, used: 20, size: 108 },
   totals: { items: 400, kinds: 6, carried: 2, ender: 0 },
   enderReadAt: 0,
+  vault: null,
   categories: [
     { id: 'ores', total: 71, kinds: 2, top: [['diamond', 69], ['coal', 2]] },
     { id: 'wood', total: 20, kinds: 1, top: [['oak_log', 20]] },
@@ -85,6 +86,41 @@ describe('Items, stored (decisions 0065 and 0156, fake DOM)', () => {
     h.tap('iv-changes-b');
     expect(h.els.get('iv-changes')!.hidden).toBe(false);
     expect(h.els.get('iv-changes-b')!.classList.contains('on')).toBe(true);
+  });
+
+  it('Track EV1: the ender vault card: hidden with no vault, then each theme against its kit, the bulk, Silk Touch, the chore', () => {
+    const h = openStorage();
+    es(h).emit('storage', { snap: summary() }, 'b.1');
+    expect(h.els.get('st-vault')!.hidden).toBe(true);
+    const vault: StorageSummary['vault'] = {
+      readAt: Date.now() - 180_000,
+      free: 21,
+      themes: [
+        { theme: 'emergency', have: 120, want: 137, box: true, short: ['helmet', '16 food'] },
+        { theme: 'rockets', have: 256, want: 256, box: true, short: [] },
+        { theme: 'elytras', have: 0, want: 1, box: false, short: ['spare elytras'] },
+      ],
+      bulk: { empty: 2, want: 3, full: 1 },
+      loose: 0,
+      silk: 'Silk Touch pickaxe: none; no Silk Touch book at home (an enchanting table or a librarian makes one; I do neither)',
+      auto: false,
+      why: '',
+    };
+    es(h).emit('storage', { snap: summary({ vault }) }, 'b.2');
+    const box = h.els.get('st-vault')!;
+    expect(box.hidden).toBe(false);
+    expect(texts(box)).toEqual([
+      'Ender vault (read 3 min ago, 21 of 27 slots free)',
+      'Emergency: 120/137 (missing helmet, 16 food)',
+      'Rockets: 256/256',
+      'Elytras: no box yet',
+      'Bulk: 2/3 empty boxes, 1 full',
+      'Silk Touch pickaxe: none; no Silk Touch book at home (an enchanting table or a librarian makes one; I do neither)',
+      'autoVault off',
+    ]);
+    es(h).emit('storage', { snap: summary({ vault: { ...vault, readAt: 0, auto: true, why: 'not at home' } }) }, 'b.3');
+    expect(texts(h.els.get('st-vault')!)[0]).toBe('Ender vault: not read yet (read whenever the bot opens an ender chest)');
+    expect(texts(h.els.get('st-vault')!).at(-1)).toBe('autoVault on: not at home');
   });
 
   it('search as you type: the item, its total, every place with its count, the box flag, read ago, its last changes', async () => {

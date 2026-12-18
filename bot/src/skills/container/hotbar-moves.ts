@@ -309,7 +309,9 @@ export function digToolScore(block: string): (item: ItemStack) => number {
     if (!tool || (tool.type !== 'pickaxe' && tool.type !== 'axe' && tool.type !== 'shovel') || !isEffective(b, tool)) return 0;
     const est = estimateBreak(b, tool);
     const gain = Math.max(0, hand.ticks - est.ticks);
-    return (est.canHarvest && !hand.canHarvest ? 10_000 : 0) + gain;
+    // Track EV1: a Silk Touch tool is pulled for a dig only when nothing else is (any plain tool scores above it)
+    const silk = item.enchants?.some((e) => e.id === 16) === true;
+    return ((est.canHarvest && !hand.canHarvest ? 10_000 : 0) + gain) / (silk ? 100_000 : 1);
   };
 }
 

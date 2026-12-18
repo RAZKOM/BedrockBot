@@ -66,6 +66,7 @@ import { compactRunner, startCount, heldBack, MAX_SORT_TRIPS, placeStacks, planS
 import { familyOf } from './families.ts'; // decision 0166
 import { bowScore } from '../combat/bow.ts'; // Track RF21 (F4): the best bow of a chest (ChestRecord.bow)
 import { recoveredSlots } from '../items/recovered.ts'; // a player's things fetched by !recover (decision 0165 addendum)
+import { itemDisplayName } from '../../world/inventory.ts'; // Track EV1: a box with a name is never the vault's spare
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { plural } from '../../chat/style.ts';
@@ -83,6 +84,8 @@ export const READ_FRESH_MS = 10 * 60_000;
 export const SESSION_FRESH_MS = 60 * 60_000;
 /** Track RF12 (W4): the Lure enchantment's id (a rod's in the chest memory, ChestRecord.lure). */
 const ENCH_LURE = 24;
+/** Track EV1: Silk Touch (build/bill.ts ENCH_SILK_TOUCH). */
+const ENCH_SILK_TOUCH = 16;
 /** The bot is "at home" within this many blocks (horizontal) of the home point. */
 export const AT_HOME = 8;
 /** Shulker boxes filled per unload run at most. */
@@ -415,6 +418,10 @@ export interface WithdrawRequest {
      * `!get bow`'s best bow across every home chest (ChestRecord.bow), not the nearest chest's best.
      */
     chest?(r: ChestRecord): number;
+    /** Track EV1: containers this take never opens (a chest that is part of the owner's machine: the vault's rule). */
+    skip?: (r: ChestRecord) => boolean;
+    /** Track EV1: loose stacks only: no shulker box is taken out or opened (the vault never takes the owner's boxes). */
+    looseOnly?: boolean;
   };
 }
 
@@ -863,6 +870,9 @@ export class HomeLogistics {
     // the loose items with Mending by name (`!mending`: the gear at home, the Mending books)
     r3.mending = {};
     for (const st of view.slots) if (st?.enchants?.some((e) => e.id === 26)) r3.mending[st.name] = (r3.mending[st.name] ?? 0) + st.count;
+    // Track EV1: the loose items with Silk Touch by name (the Silk Touch books `!get silk_touch_pickaxe` combines with a pickaxe)
+    r3.silk = {};
+    for (const st of view.slots) if (st?.enchants?.some((e) => e.id === ENCH_SILK_TOUCH)) r3.silk[st.name] = (r3.silk[st.name] ?? 0) + st.count;
     // Track RF12 (W4): the best Lure on a loose fishing rod (the mend chore prices a rod at home by it)
     delete r3.lure;
     const lure = Math.max(0, ...view.slots.flatMap((st) => (st?.name === 'fishing_rod' ? (st.enchants ?? []).filter((e) => e.id === ENCH_LURE).map((e) => e.lvl) : [])));
@@ -952,6 +962,49 @@ export class HomeLogistics {
   /** Track AS: take `want` of the item out of the chests at home (see the file comment); what is carried counts first. */
   withdraw(cancelled: () => boolean, req: WithdrawRequest): Promise<WithdrawReport> {
     return this.serial(() => this.doWithdraw(cancelled, req), cancelled);
+  }
+
+  /**
+   * Track EV1 (decision 0176): one empty shulker box with no name out of a chest at home that remembers empty boxes (the
+   * nearest first), for the bot's ender vault: never a box with a name (one the owner labelled, or a bot_loot box), never
+   * a kind a build places, never one out of a shulker box block. Its inventory slot, or why none came.
+   */
+  spareBox(cancelled: () => boolean, skip?: (r: ChestRecord) => boolean): Promise<number | string> {
+    const why = this.d.held?.();
+    if (why !== undefined) return Promise.resolve(`held: ${why}`);
+    return this.serial(async () => {
+      const me = this.d.position();
+      const own = new Set(this.d.build?.().boxes ?? []);
+      const far = (r: ChestRecord): number => (me ? Math.hypot(r.x + 0.5 - me.x, r.y - me.y, r.z + 0.5 - me.z) : 0);
+      const recs = this.records()
+        .filter((r) => r.readAt > 0 && !r.unreachable && r.boxes.empty > 0 && !isShulkerBox(r.kind) && !skip?.(r))
+        .sort((a, b) => far(a) - far(b));
+      for (const r of recs.slice(0, 4)) {
+        if (cancelled()) return 'interrupted';
+        if (this.boxes.freeSlots().length === 0) return 'no free inventory slot for a box';
+        const pos = { x: r.x, y: r.y, z: r.z };
+        const v = await this.visit(pos, r.kind, cancelled);
+        if (!v.ok) {
+          if (v.reason === 'interrupted') return 'interrupted';
+          continue;
+        }
+        try {
+          const raw = (i: number): unknown => this.d.inventory.rawItem?.(v.view.id, i);
+          const slot = v.view.slots.findIndex((st, i) => !!st && isShulkerBox(st.name) && raw(i) !== undefined && shulkerSlotsUsed(raw(i)) === 0 && !st.customName && itemDisplayName(raw(i)) === undefined && !own.has(st.name.replace(/^minecraft:/, '')));
+          if (slot < 0) {
+            this.remember(pos, v.record.kind, v.view);
+            continue;
+          }
+          const t = await this.d.skills.take(v.view, slot, 1);
+          this.remember(pos, v.record.kind, v.view);
+          if (!t.ok || t.to === undefined) return `take: ${t.reason ?? 'failed'}`;
+          return t.to;
+        } finally {
+          await this.d.skills.closeContainer(v.view);
+        }
+      }
+      return recs.length ? 'the chests at home hold no empty shulker box with no name' : 'no empty shulker box known in the chests at home';
+    }, cancelled);
   }
 
   /**
@@ -1418,9 +1471,13 @@ export class HomeLogistics {
     // Track BK2: with a choice read at the chest (`pick`), a chest whose loose stacks gave none this withdrawal still holds
     // them in the memory (the pick refused them, the memory keeps no wear): the plan leaves them out, so the next chest is
     // asked (RC20: the nearest chest's worn bow ended a take of one that is not worn there, 49 plain bows in the others)
+    // (Track EV1: `pick.skip`, containers this take never touches: a machine's chest, the vault's rule)
+    const skip = req.pick?.skip;
+    const loose = (r: ChestRecord): ChestRecord => (req.pick?.looseOnly ? { ...r, inBoxes: {}, boxList: [] } : r);
+    const all = (): ChestRecord[] => (skip ? this.records().filter((r) => !skip(r)) : this.records()).map(loose);
     const records = (): ChestRecord[] => {
-      if (!req.pick?.accept || failed.size === 0) return this.records();
-      return this.records().map((r) => (failed.has(`${chestKey(r)}:loose`) ? { ...r, contents: Object.fromEntries(Object.entries(r.contents).filter(([k]) => !bringMatches(req.item, k))) } : r));
+      if (!req.pick?.accept || failed.size === 0) return all();
+      return all().map((r) => (failed.has(`${chestKey(r)}:loose`) ? { ...r, contents: Object.fromEntries(Object.entries(r.contents).filter(([k]) => !bringMatches(req.item, k))) } : r));
     };
     // (Track RF21, F4: the choice's chest rank, the best bow's chest first)
     const choice = req.pick;

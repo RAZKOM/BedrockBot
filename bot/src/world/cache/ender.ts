@@ -26,13 +26,28 @@ export interface EnderPlaced extends Vec3 {
   at: number;
 }
 
+/** Track EV1 (decision 0176): a shulker box in an ender slot, as its NBT `Items` said when the slot was read. */
+export interface EnderBox {
+  /** Items inside by name. */
+  contents: Record<string, number>;
+  /** Slots of the box holding something (27: full). */
+  used: number;
+}
+
 /** One slot of the ender inventory as last seen. */
 export interface EnderSlot {
   name: string;
   count: number;
   /** Item enchantments (a Mending elytra is said as one). */
   enchants?: { id: number; lvl: number }[];
+  /** Track EV1: a shulker box's contents (the vault's ledger: every box and what it holds). */
+  box?: EnderBox;
+  /** Track EV1: the item's anvil name, when it has one. */
+  customName?: string;
 }
+
+/** What `setSlots` reads of a slot (a window's ItemStack, with the box contents the caller read from its NBT). */
+export type EnderSlotInput = { name: string; count: number; enchants?: readonly { id: number; lvl?: number }[] | undefined; box?: EnderBox | undefined; customName?: string | undefined } | null | undefined;
 
 export interface EnderMemoryOptions {
   /** The cache directory (`<config dir>/cache/<server id>`); undefined = in memory only. */
@@ -47,6 +62,8 @@ const placedKey = (p: Vec3, dim: number): string => `${dim}:${Math.floor(p.x)},$
 export class EnderMemory {
   private slotsSeen: (EnderSlot | null)[] = [];
   private read = 0;
+  /** Track EV1: the vault's theme of a box by ender slot (`rockets`, `emergency`, ...), set by the vault's own moves. */
+  private labelsSeen = new Map<number, string>();
   private readonly placed = new Map<string, EnderPlaced>();
   private readonly dir: string | undefined;
   private readonly readOnly: boolean;
@@ -74,10 +91,15 @@ export class EnderMemory {
     const file = this.file;
     if (!file || !existsSync(file)) return;
     try {
-      const raw = JSON.parse(readFileSync(file, 'utf8')) as { version?: number; slots?: unknown; readAt?: unknown; placed?: unknown };
+      const raw = JSON.parse(readFileSync(file, 'utf8')) as { version?: number; slots?: unknown; readAt?: unknown; placed?: unknown; labels?: unknown };
       if (raw.version !== FILE_VERSION) return;
       this.read = Number(raw.readAt) || 0;
       this.slotsSeen = Array.isArray(raw.slots) ? raw.slots.slice(0, ENDER_SIZE).map(slotOf) : [];
+      if (raw.labels && typeof raw.labels === 'object')
+        for (const [k, v] of Object.entries(raw.labels as Record<string, unknown>)) {
+          const i = Number(k);
+          if (Number.isInteger(i) && i >= 0 && i < ENDER_SIZE && typeof v === 'string' && v) this.labelsSeen.set(i, v);
+        }
       if (Array.isArray(raw.placed))
         for (const v of raw.placed) {
           const o = (v ?? {}) as Record<string, unknown>;
@@ -118,11 +140,50 @@ export class EnderMemory {
     return Math.max(0, ENDER_SIZE - s.filter((x) => x && x.count > 0).length);
   }
 
-  /** The window's slots seen now (an ender chest's window: 27 slots). */
-  setSlots(slots: readonly ({ name: string; count: number; enchants?: readonly { id: number; lvl?: number }[] | undefined } | null | undefined)[], now = Date.now()): void {
+  /**
+   * The window's slots seen now (an ender chest's window: 27 slots). Track EV1: a slot's box contents and anvil name are
+   * kept when the caller read them (skills/home/ender.ts ledgerSlots); a label stays only on a slot that still holds a box.
+   */
+  setSlots(slots: readonly EnderSlotInput[], now = Date.now()): void {
     this.load();
-    this.slotsSeen = slots.slice(0, ENDER_SIZE).map((s) => (s && s.count > 0 ? { name: bare(s.name), count: s.count, ...(s.enchants?.length ? { enchants: s.enchants.map((e) => ({ id: e.id, lvl: e.lvl ?? 1 })) } : {}) } : null));
+    this.slotsSeen = slots.slice(0, ENDER_SIZE).map((s) =>
+      s && s.count > 0
+        ? {
+            name: bare(s.name),
+            count: s.count,
+            ...(s.enchants?.length ? { enchants: s.enchants.map((e) => ({ id: e.id, lvl: e.lvl ?? 1 })) } : {}),
+            ...(s.box ? { box: { contents: { ...s.box.contents }, used: s.box.used } } : {}),
+            ...(s.customName ? { customName: s.customName } : {}),
+          }
+        : null,
+    );
+    for (const i of [...this.labelsSeen.keys()]) if (!this.slotsSeen[i]?.box && !(this.slotsSeen[i]?.name ?? '').endsWith('shulker_box')) this.labelsSeen.delete(i);
     this.read = now;
+    this.changed();
+  }
+
+  /** Track EV1: the vault's theme label of the box in ender slot `slot` (undefined: none). */
+  labelOf(slot: number): string | undefined {
+    this.load();
+    return this.labelsSeen.get(slot);
+  }
+
+  /** Track EV1: every label by slot. */
+  labels(): ReadonlyMap<number, string> {
+    this.load();
+    return this.labelsSeen;
+  }
+
+  /** Track EV1: label the box in ender slot `slot` (undefined: the label is removed). */
+  label(slot: number, theme: string | undefined): void {
+    this.load();
+    if (!Number.isInteger(slot) || slot < 0 || slot >= ENDER_SIZE) return;
+    if (theme === undefined) {
+      if (!this.labelsSeen.delete(slot)) return;
+    } else {
+      if (this.labelsSeen.get(slot) === theme) return;
+      this.labelsSeen.set(slot, theme);
+    }
     this.changed();
   }
 
@@ -190,7 +251,7 @@ export class EnderMemory {
   }
 
   private snapshot(): string {
-    return `${JSON.stringify({ version: FILE_VERSION, readAt: this.read, slots: this.slotsSeen, placed: [...this.placed.values()] })}\n`;
+    return `${JSON.stringify({ version: FILE_VERSION, readAt: this.read, slots: this.slotsSeen, placed: [...this.placed.values()], ...(this.labelsSeen.size ? { labels: Object.fromEntries(this.labelsSeen) } : {}) })}\n`;
   }
 
   /** Writes the file when it changed (async, temp file + rename). */
@@ -239,6 +300,11 @@ function slotOf(v: unknown): EnderSlot | null {
   const count = Number(o.count);
   if (typeof o.name !== 'string' || !Number.isFinite(count) || count <= 0) return null;
   const ench = Array.isArray(o.enchants) ? o.enchants.flatMap((e) => (e && typeof e === 'object' && Number.isFinite(Number((e as { id?: unknown }).id)) ? [{ id: Number((e as { id: unknown }).id), lvl: Number((e as { lvl?: unknown }).lvl) || 1 }] : [])) : [];
-  return { name: o.name, count, ...(ench.length ? { enchants: ench } : {}) };
+  const b = o.box && typeof o.box === 'object' ? (o.box as Record<string, unknown>) : undefined;
+  const contents: Record<string, number> = {};
+  if (b?.contents && typeof b.contents === 'object')
+    for (const [k, v] of Object.entries(b.contents as Record<string, unknown>)) if (Number(v) > 0) contents[k] = Number(v);
+  const box = b ? { contents, used: Math.max(0, Number(b.used) || 0) } : undefined;
+  return { name: o.name, count, ...(ench.length ? { enchants: ench } : {}), ...(box ? { box } : {}), ...(typeof o.customName === 'string' && o.customName ? { customName: o.customName } : {}) };
 }
 

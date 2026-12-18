@@ -8,6 +8,16 @@ export const HOTBAR_SIZE = 9;
 /** The minimum an inventory slot needs to expose (World's ItemStack satisfies it). */
 export interface SlotItem {
   name: string;
+  /** Track EV1: a Silk Touch tool (enchantment 16) is the last choice of those that harvest the block. */
+  enchants?: readonly { id: number }[] | undefined;
+}
+
+/** Track EV1 (decision 0176): Silk Touch's enchantment id. */
+const SILK_TOUCH = 16;
+
+/** Track EV1: a tool with Silk Touch (kept for the bot's ender chest: stone, ores and glass would drop as blocks). */
+export function hasSilk(item: SlotItem | null | undefined): boolean {
+  return !!item?.enchants?.some((e) => e.id === SILK_TOUCH);
 }
 
 export interface ToolChoice extends BreakEstimate {
@@ -35,20 +45,23 @@ export function chooseTool(
 ): ToolChoice | undefined {
   const b = typeof block === 'string' ? blockMining(block) : block;
   if (!b) return undefined;
-  let best: (ToolChoice & { isTool: boolean }) | undefined;
+  let best: (ToolChoice & { isTool: boolean; silk: boolean }) | undefined;
   for (let slot = 0; slot < HOTBAR_SIZE; slot++) {
     const item = slots[slot]?.name ?? null;
     const tool = toolOf(item);
     const est = estimateBreak(b, tool, cond);
-    const cand = { ...est, slot, item, isTool: tool !== null };
+    const cand = { ...est, slot, item, isTool: tool !== null, silk: hasSilk(slots[slot]) };
     if (!best || better(cand, best, selected)) best = cand;
   }
   if (!best) return undefined;
-  const { isTool: _isTool, ...choice } = best;
+  const { isTool: _isTool, silk: _silk, ...choice } = best;
   return choice;
 }
 
-function better(a: ToolChoice & { isTool: boolean }, b: ToolChoice & { isTool: boolean }, selected: number): boolean {
+function better(a: ToolChoice & { isTool: boolean; silk: boolean }, b: ToolChoice & { isTool: boolean; silk: boolean }, selected: number): boolean {
+  // Track EV1: of the choices that harvest the block, one without Silk Touch first (however slower): the Silk Touch
+  // pickaxe is for the bot's ender chest, and with it stone, ores and glass drop as blocks
+  if (a.silk !== b.silk && a.canHarvest && b.canHarvest) return !a.silk;
   if (a.ticks !== b.ticks) return a.ticks < b.ticks;
   if (a.canHarvest !== b.canHarvest) return a.canHarvest;
   if (a.isTool !== b.isTool) return !a.isTool;

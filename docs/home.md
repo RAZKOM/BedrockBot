@@ -34,8 +34,11 @@ All these commands are for the owner and need a bot that can walk.
 | `!bring <item> [n] [to <player>\|home]` | take stored items out of the chests and bring them to you ("Bring stored items") |
 | `!bring <item> [n] from ender [to <player>\|home]` | take items out of the bot's ender chest and bring them to you |
 | `!get ender_chest [n]` | craft an ender chest from 8 obsidian and an eye of ender, carried or in the chests at home |
+| `!vault` / `!vault status` | the ender vault: each theme box against its kit, the bulk boxes, the free slots ("The ender vault"); `status` adds what the emergency box lacks, the Silk Touch pickaxe and the chore |
+| `!vault fill` / `!vault stop` | fill the vault from the chests at home now (a job), or stop that fill |
+| `!get silk_touch_pickaxe` | put a Silk Touch book from the chests at home on a diamond pickaxe from there, at the anvil by home ("The Silk Touch pickaxe") |
 
-`!unload`, `!unload junk`, `!put`, `!chests scan`, `!chests sort` and `!bring` are jobs: `!stop` ends them, and a fight, the flight from danger
+`!unload`, `!unload junk`, `!put`, `!chests scan`, `!chests sort`, `!bring` and `!vault fill` are jobs: `!stop` ends them, and a fight, the flight from danger
 or the night interrupts them; they go on from where they were afterwards. The panel's **Storage** view searches the
 same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md](storage.md)).
 
@@ -320,6 +323,60 @@ it goes.
   `!build clear` over one leaves it out (`1 ender chest left standing at x y z (never dug)`), and `!mine ender_chest`
   says it leaves them alone.
 
+## The ender vault
+
+The vault is the bot's ender chest kept in order: its 27 slots hold one shulker box per theme, and any further boxes
+are bulk storage. Since the ender inventory belongs to the bot alone, survives its death and opens from any ender
+chest, the vault is the bot's kit that it can reach anywhere.
+
+| Theme | What its box holds (setting `vaultKit`) |
+|---|---|
+| emergency | a full armour set, a sword, a pickaxe, an axe and a shovel (the best kind the chests at home hold), food, a stack of throwaway blocks, a water bucket and torches |
+| rockets | firework rockets (256) |
+| elytras | spare elytras with at least half their durability (1); never a Mending elytra unless `vaultMendingElytra` is on |
+| bulk | empty boxes (3), taken out and filled away from home, then put back full |
+
+- **What it holds.** The bot keeps a ledger of the vault: which box is in which slot, its theme and what it holds. The
+  ledger is read every time any ender chest opens, and kept with the ender chest's memory. The bot labels its theme
+  boxes in the ledger; it does not rename them on an anvil. `!vault` says each theme against its kit (`vault:
+  emergency 10/12 (no helmet, 16 of 32 food), rockets 256/256, elytras missing, bulk 2/3 empty, 1 full; 21 slots of 27
+  free (read 3 min ago)`), `!vault status` adds the Silk Touch pickaxe and the chore, and the web
+  panel's Storage view shows the same card.
+- **Filling it** takes only what the kit names, from what the bot carries beyond its own reserves (rockets beyond
+  `fireworksKeep`, blocks beyond `throwawayMin`) and from the chests at home, and only loose stacks: it never opens a
+  box you stored. It never takes from a furnace's or smoker's chest of a machine (such as a hopper smelter), from boxes
+  kept for a build, or from boxes you named. Empty boxes come from the spare boxes at home. `!vault fill` fills it
+  now; the chore does it by itself when `autoVault` is on (off by default): only at home, while the bot is idle, with
+  no threat near, a step at a time, and any job, fight or command interrupts it. It never walks off to fill the vault.
+- **After a death.** The bot respawns with nothing, but its ender inventory stays. When it respawns with no armour and
+  no sword, pickaxe or axe, and the emergency box holds something, it takes the box out at an ender chest standing at
+  home or known within 64 blocks of where it respawned (it carries none after a death), puts on the armour, keeps the
+  tools and food, and puts the box back: `vault: re-kitted from my emergency box (73 items); wearing 4 pieces`. A job
+  that walks back for its things after a death goes first, and then there is no re-kit.
+- **Rockets on a trip.** When a flight is short of rockets and crafting cannot make them, the bot takes rockets out of
+  the rocket box and flies on: `fly: took 64 rockets out of my ender vault; going on`.
+- **A full inventory far from home.** With bulk boxes in the vault and the carried ender chest and a Silk Touch pickaxe
+  (or an ender chest standing within 6 blocks), the stash step puts the full shulker boxes it carries into the vault
+  and takes an empty one out, which the box step then fills ([get.md](get.md) "When the inventory fills"). A box named
+  `bot_loot` and the flight kit's box never go in.
+- **Out of your reach.** Your ender chest items are yours and the bot's are its own: you cannot open the bot's ender
+  inventory, not even from an ender chest you placed. Only `!bring <item> [n] from ender` brings things out of it: a
+  loose stack by its item, a box whole with what it holds (`!bring shulker_box 2 from ender`). So keep in mind that what
+  goes into the vault stays the bot's until you ask for it.
+- **Later.** A bank vault (the vault holding what the bot stores for you, with a list you can browse) is not built yet.
+
+### The Silk Touch pickaxe
+
+The bot picks its carried ender chest up only with a Silk Touch pickaxe; any other pickaxe breaks it into obsidian.
+`!get silk_touch_pickaxe` makes one from what is at home: a Silk Touch book from the chests (the one with the lowest
+anvil cost) and a diamond pickaxe without Fortune, at the anvil by home, for 4 experience levels. It reads chests that
+hold enchanted books not yet read on the way. With no anvil by home it crafts one only when the chests hold at least 62
+ingots' worth of iron, and picks it up again after. It never uses an enchanting table or a librarian, and it never puts
+an elytra on an anvil for this. With `autoVault` on, the chore makes one once when it is at home with 4 levels. Without
+a book at home `!vault status` says so (`Silk Touch pickaxe: none; no Silk Touch book at home ...`), and so does the
+panel. While a Silk Touch pickaxe is carried, the bot digs with a plain pickaxe whenever one does the job, so blocks
+still drop as they always did.
+
 ## Settings
 
 | Setting | Default | What it changes |
@@ -337,6 +394,9 @@ it goes.
 | `milkKeep`, `fireworksKeep`, `elytraSpare` | 2, 64, on | what the unload keeps for poison, flights and a spare elytra |
 | `stashEnder` | on | a full inventory away from home puts items of value into the carried ender chest (needs a Silk Touch pickaxe) |
 | `netherEnderSpares` | off | the Nether trip leaves the spare elytras in the ender chest, not in a chest at home |
+| `autoVault` | off | fill the ender vault by itself when idle at home, and make a Silk Touch pickaxe once ("The ender vault") |
+| `vaultKit` | `rockets 256, elytras 1, emergency on, food 32, blocks 64, torches 32, bulk 3` | the vault's kit: any of the names with a number (`off` = 0); the emergency box may take 18 stacks of 64 together |
+| `vaultMendingElytra` | off | on: a Mending elytra may go into the elytras box |
 
 ## When it fails
 
@@ -364,10 +424,15 @@ it goes.
 | `put: I carry no ender chest and know none near (!get ender_chest makes one)` | `!get ender_chest`, or place one near the bot |
 | `get ender_chest: ... 1 eye of ender short ...` | put an eye of ender in a chest at home; `!get obsidian` for the obsidian |
 | `put: a Mending elytra never goes into the ender chest` | it stays with the bot or at home |
+| `get silk_touch_pickaxe: no Silk Touch book in the chests at home ...` | put a Silk Touch book in a chest at home; the bot makes no books |
+| `get silk_touch_pickaxe: the book costs 4 levels at the anvil and I have 2` | let the bot gather experience (`!mend` or a fight), then ask again |
+| `vault: no re-kit: ...` | the reason says what was missing (no ender chest near and no Silk Touch pickaxe carried, no room) |
+| `vault: ...; making the rockets box failed: no empty shulker box carried` | put empty shulker boxes in a chest at home |
 
 ## What it does not do
 
-- `!unload` never stores into the ender chest; only `!put ... in ender`, the stash step and the Nether trip's spares do.
+- `!unload` never stores into the ender chest; only `!put ... in ender`, the stash step, the vault and the Nether trip's
+  spares do.
 - It does not open shulker boxes inside the chests for `!unload junk`.
 - The trip home walks; it never flies.
 - `!bring` picks its own chests (nearest first); you cannot choose the chest.

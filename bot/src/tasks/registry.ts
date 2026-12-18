@@ -44,6 +44,7 @@ import { registerShearCommands } from '../chat/commands-shear.ts'; // Track FD2
 import { registerRocketCommands, rocketsStatusOf } from '../chat/commands-rockets.ts';
 import { elytraStatusOf, registerElytraCommands } from '../chat/commands-elytra.ts';
 import { registerRepairCommands } from '../chat/commands-repair.ts';
+import { registerVaultCommands } from '../chat/commands-vault.ts'; // Track EV1 (decision 0176)
 import { registerEnchantCommands } from '../chat/commands-enchant.ts';
 import { registerQueueCommands } from '../chat/commands-queue.ts';
 import { registerAskCommands } from '../chat/commands-ask.ts';
@@ -462,6 +463,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerRepairCommands(d, { containers, clock }), // !repair, the renewal chore (autoRepair), the takeoff's hint (after the elytra: its pieces and sources; decision 0121)
       (d) => registerEnchantCommands(d, { containers }), // !enchant, !brew: the enchanting table and the brewing stand (after the farm's clicker and the home logistics; decision 0163)
       (d) => void registerRocketCommands(d, { clock }), // !rockets, the rockets chore (autoRockets), the trip readiness's rockets (after the crafter, the home logistics and the flight kit; decision 0097)
+      (d) => void registerVaultCommands(d, { respawn, clock }), // !vault, the vault chore (autoVault), !get silk_touch_pickaxe, the re-kit after a death, the flight's rocket refill, the stash step's swap (after the home logistics, the anvil of !repair, the rockets and !get; decision 0176)
       (d) => registerLearnCommands(d, { logger: ctx.logger('learn') }), // !learn: the owner flies a path while the bot watches; kept in <config dir>/paths (docs/dev/flight-lines.md "Learned paths")
       (d) => void registerBedCommands(d), // !bed, the bed set down where the night rule sleeps (after the PvE commands; docs/dev/early-game.md "A bed", decision 0100)
       (d) => void registerFarmNewCommands(d, { clock }), // !farm new, the farm chore (farmFood), bread (after the farm, food, crafting, obtain and bed commands; docs/dev/farming.md "A starter farm", decision 0102)

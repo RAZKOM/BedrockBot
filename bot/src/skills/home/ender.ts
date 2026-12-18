@@ -23,10 +23,10 @@ import type { NavGoal } from '../nav/goals.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import { ENCH_MENDING } from '../survival/tools.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import type { DepositResult, OpenResult } from '../container/chest.ts';
-import { ENDER_SIZE, type EnderMemory } from '../../world/cache/ender.ts';
+import { isShulkerBox, shulkerContents, shulkerSlotsUsed, type DepositResult, type OpenResult } from '../container/chest.ts';
+import { ENDER_SIZE, type EnderMemory, type EnderSlotInput } from '../../world/cache/ender.ts';
 
-export { ENDER_FILE, ENDER_SIZE, EnderMemory, type EnderPlaced, type EnderSlot } from '../../world/cache/ender.ts';
+export { ENDER_FILE, ENDER_SIZE, EnderMemory, type EnderBox, type EnderPlaced, type EnderSlot, type EnderSlotInput } from '../../world/cache/ender.ts';
 
 /** The Silk Touch enchantment's id (a block dug with it drops itself; build/bill.ts ENCH_SILK_TOUCH). */
 const ENCH_SILK_TOUCH = 16;
@@ -77,13 +77,26 @@ export function silkSlot(slots: readonly (Pick<ItemStack, 'name' | 'count' | 'en
 
 /**
  * why a carried stack never goes into the ender chest (undefined: it may): a Mending elytra (the owner's real one stays
- * out of it until the owner says otherwise), or the elytra the flight kit puts on (`flown`).
+ * out of it until the owner says otherwise: Track EV1's `vaultMendingElytra`, `mending` here), or the elytra the flight
+ * kit puts on (`flown`).
  */
-export function enderRefusal(s: Pick<ItemStack, 'name' | 'enchants'>, flown = false): string | undefined {
+export function enderRefusal(s: Pick<ItemStack, 'name' | 'enchants'>, flown = false, mending = false): string | undefined {
   if (bare(s.name) !== 'elytra') return undefined;
-  if ((s.enchants ?? []).some((e) => e.id === ENCH_MENDING)) return 'a Mending elytra never goes into the ender chest';
+  if (!mending && (s.enchants ?? []).some((e) => e.id === ENCH_MENDING)) return 'a Mending elytra never goes into the ender chest';
   if (flown) return 'the elytra I fly with stays with me';
   return undefined;
+}
+
+/**
+ * Track EV1 (decision 0176): the window's slots for the memory, each shulker box with its contents read from its NBT
+ * (`raw(i)`: the wire item of slot i) and each item's anvil name: the vault's ledger is every box and what it holds.
+ */
+export function ledgerSlots(slots: readonly (ItemStack | null | undefined)[], raw?: (slot: number) => unknown): EnderSlotInput[] {
+  return slots.slice(0, ENDER_SIZE).map((s, i) => {
+    if (!s || s.count <= 0) return null;
+    const r = isShulkerBox(s.name) ? raw?.(i) : undefined;
+    return { name: s.name, count: s.count, ...(s.enchants?.length ? { enchants: s.enchants } : {}), ...(isShulkerBox(s.name) ? { box: { contents: shulkerContents(r), used: shulkerSlotsUsed(r) } } : {}), ...(s.customName ? { customName: s.customName } : {}) };
+  });
 }
 
 // ---- words -------------------------------------------------------------------------------------------------------------
@@ -131,7 +144,7 @@ export function enderStatusLine(mem: Pick<EnderMemory, 'readAt' | 'counts' | 'fr
 
 export interface EnderWatchDeps {
   containers: { onOpen(fn: (c: { id: number; pos: Vec3 }) => void): () => void; onClose(fn: (id: number) => void): () => void };
-  inventory: { window(id: number): ContainerView | undefined; onChange(fn: (window: number, slot: number | undefined) => void): () => void };
+  inventory: { window(id: number): ContainerView | undefined; onChange(fn: (window: number, slot: number | undefined) => void): () => void; rawItem?(window: number, slot: number): unknown };
   blockAt(p: Vec3): Pick<BlockInfo, 'name'> | undefined;
   dimension(): number;
   memory(): EnderMemory | undefined;
@@ -148,7 +161,8 @@ export function watchEnder(d: EnderWatchDeps): () => void {
   const read = (): void => {
     if (!open) return;
     const w = d.inventory.window(open.id);
-    if (w && w.slots.length >= ENDER_SIZE) d.memory()?.setSlots(w.slots, now());
+    const id = open.id;
+    if (w && w.slots.length >= ENDER_SIZE) d.memory()?.setSlots(ledgerSlots(w.slots, (i) => d.inventory.rawItem?.(id, i)), now());
   };
   const offs = [
     d.containers.onOpen((c) => {
@@ -191,7 +205,7 @@ export interface EnderSkills {
 
 export interface EnderDeps {
   skills: EnderSkills;
-  inventory: { readonly slots: readonly (ItemStack | null)[]; window?(id: number): ContainerView | undefined };
+  inventory: { readonly slots: readonly (ItemStack | null)[]; window?(id: number): ContainerView | undefined; rawItem?(window: number, slot: number): unknown };
   blockAt(p: Vec3): BlockInfo | undefined;
   /** Ender chest blocks within `radius` of `origin` (World.find). */
   find(origin: Vec3, radius: number): Vec3[];
@@ -363,7 +377,8 @@ export class EnderOps {
       return this.end({ ok: false, reason: `the ender chest at ${fmt(at)} did not open (${opened.reason.replace(/_/g, ' ')})`, at, placed, own }, cancelled);
     }
     this.d.memory().remember(at, dim, placed ? 'bot' : 'seen', this.now());
-    this.d.memory().setSlots(opened.view.slots, this.now());
+    const raw = (i: number): unknown => this.d.inventory.rawItem?.(opened.view.id, i);
+    this.d.memory().setSlots(ledgerSlots(opened.view.slots, raw), this.now());
     let value: T | undefined;
     let err: string | undefined;
     try {
@@ -372,7 +387,7 @@ export class EnderOps {
       err = e instanceof Error ? e.message : String(e);
     } finally {
       const w = this.d.inventory.window?.(opened.view.id);
-      if (w) this.d.memory().setSlots(w.slots, this.now());
+      if (w) this.d.memory().setSlots(ledgerSlots(w.slots, raw), this.now());
       await sk.closeContainer(opened.view);
     }
     return this.end({ ok: err === undefined, ...(err ? { reason: err } : {}), ...(value !== undefined ? { value } : {}), at, placed, own }, cancelled);
@@ -504,6 +519,31 @@ export class EnderOps {
       o,
     );
   }
+
+  /**
+   * Track EV1 (decision 0176): the whole stack of ender slot `slot` into the inventory (a vault box), checked against
+   * `expect` (the item name the ledger says is there) when the window opens; `prefer` the player slots it goes to first.
+   */
+  async takeSlot(cancelled: () => boolean, slot: number, expect: string, o: EnderSessionOptions & { prefer?: readonly number[] } = {}): Promise<EnderSession<SlotTake>> {
+    return this.session(
+      cancelled,
+      async (view) => {
+        const s = (this.d.inventory.window?.(view.id) ?? view).slots[slot];
+        if (!s || s.count <= 0 || bare(s.name) !== bare(expect)) return { moved: 0, reason: `ender slot ${slot} holds ${s && s.count > 0 ? bare(s.name) : 'nothing'}, not ${bare(expect)}` };
+        const r = await this.d.skills.take(view, slot, s.count, o.prefer);
+        return { moved: r.moved, ...(r.to !== undefined ? { to: r.to } : {}), ...(!r.ok ? { reason: r.reason === 'inventory_full' ? 'my inventory is full' : (r.reason ?? 'the take failed') } : {}) };
+      },
+      o,
+    );
+  }
+}
+
+/** Track EV1: what one slot's take gave (`EnderOps.takeSlot`). */
+export interface SlotTake {
+  moved: number;
+  /** The player slot it went to. */
+  to?: number;
+  reason?: string;
 }
 
 /** The ender chest a session used, in words (`the ender chest at 1 2 3`, `my ender chest, set down and picked up again`). */

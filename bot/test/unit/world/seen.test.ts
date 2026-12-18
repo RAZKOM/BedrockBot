@@ -133,6 +133,7 @@ const NO_AREA: Record<string, string> = {
   'tasks/process/room.ts RoomChore': 'the inventory',
   'tasks/process/eggs.ts EggsChore': 'the egg items in view within 24 of home (none lying: no verdict, it looks again every second); its back-off follows a pass that picked none up (Track FD2)',
   'tasks/shell-refill.ts BlocksChore': 'its back-off follows a refill that dug where the bot stood',
+  'tasks/process/vault.ts VaultChore': 'the ender memory (its ledger) and the chest memory at home (Track EV1); its back-off follows a step that did nothing',
 };
 
 function sources(dir: URL, rel: string): { rel: string; text: string }[] {

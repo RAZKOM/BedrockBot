@@ -104,6 +104,11 @@ for 5 to 10 s: rockets come in whole climbs.
   carries, and with nothing to craft from it adds `fly: 4 rockets at hand, under the 26 I want for this flight: if
   they run out I come down and walk the rest`. From under a roof `!fly` walks out to a takeoff site and keeps this
   rule: it flies on the rockets it has and says so, or says why it walks.
+- **Rockets out of the ender vault.** When `!fly` starts short of its need, or a flight comes down out of rockets
+  short of its goal, and crafting from what it carries leaves it short, the bot takes rockets out of the vault's rocket
+  box (at least 64, at most what the box holds) through an ender chest standing within 16 blocks or its carried one
+  with a Silk Touch pickaxe; it never walks for them: `fly: took 64 rockets out of my ender vault; going on`
+  ([home.md](home.md) "The ender vault").
 - **A long flight says its cost**: from 1 000 blocks the first line ends with the rockets it will likely burn and the
   elytra uses (about one a second of flight): `flying to home (3000 blocks, about 119 s; ...; about 9 rockets of the
   64 at hand and 119 of the elytra's uses)`, with `(60 crafted from what I carry)` when it crafted them first (under

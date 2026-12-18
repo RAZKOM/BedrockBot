@@ -156,6 +156,7 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
     const c = s.containers;
     ui.text('st-fresh', c.known ? `${c.known} containers: ${c.read} read, ${c.never} never opened, ${c.stale} stale (read over ${Math.round(s.staleMs / 3_600_000)} h ago)${c.unreachable ? `, ${c.unreachable} unreachable` : ''}; ${c.used}/${c.size} slots used; carrying ${s.totals.carried} items${s.enderReadAt ? `; ${s.totals.ender} in its ender chest` : ''}` : 'no container remembered yet: Read them now walks to the containers near home');
     el('st-scan').hidden = c.known > 0 && c.never + c.stale === 0;
+    renderVault(s.vault);
     const cats = el('st-cats');
     ui.clear(cats);
     for (const k of s.categories) {
@@ -171,6 +172,19 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
     ui.clear(rec);
     for (const r of s.recent) rec.appendChild(ui.el('div', 'small', `${ago(r.ts)}: ${r.kind === 'deposit' ? 'put' : 'took'} ${r.items.map(([n, v]) => `${v} ${nice(n)}`).join(', ')} ${r.kind === 'deposit' ? 'into' : 'from'} ${nice(r.block ?? 'container')} ${r.at.join(' ')}`));
     if (!s.recent.length) rec.appendChild(ui.el('div', 'muted small', 'no deposits or withdrawals recorded yet'));
+  }
+  /** Track EV1 (decision 0176): the ender vault's card: each theme box against the kit, the Silk Touch pickaxe, the chore. */
+  function renderVault(v: StorageSummary['vault']): void {
+    const box = el('st-vault');
+    box.hidden = !v;
+    if (!v) return;
+    ui.clear(box);
+    const head = v.readAt ? `Ender vault (read ${ago(v.readAt)}, ${v.free} of 27 slots free${v.loose ? `, ${v.loose} loose stacks` : ''})` : 'Ender vault: not read yet (read whenever the bot opens an ender chest)';
+    box.appendChild(ui.el('div', '', head));
+    for (const t of v.themes) box.appendChild(ui.el('div', 'small', `${nice(t.theme).replace(/^./, (c) => c.toUpperCase())}: ${t.box ? `${t.have}/${t.want}${t.short.length ? ` (missing ${t.short.slice(0, 4).join(', ')}${t.short.length > 4 ? ', ...' : ''})` : ''}` : 'no box yet'}`));
+    if (v.bulk.want || v.bulk.full) box.appendChild(ui.el('div', 'small', `Bulk: ${Math.min(v.bulk.empty, v.bulk.want)}/${v.bulk.want} empty boxes${v.bulk.full ? `, ${v.bulk.full} full` : ''}`));
+    box.appendChild(ui.el('div', 'small muted', v.silk));
+    box.appendChild(ui.el('div', 'small muted', `autoVault ${v.auto ? `on${v.why ? `: ${v.why}` : ''}` : 'off'}`));
   }
   function take(s: StorageSummary): void {
     sum = s;

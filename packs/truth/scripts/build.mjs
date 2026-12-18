@@ -1,4 +1,4 @@
-// Builds the behavior pack into dist/: bundled scripts/main.js + manifest.json + structures/.
+// Builds the behavior pack into dist/: bundled scripts/main.js + manifest.json + structures/ + loot_tables/.
 // Usage: node scripts/build.mjs
 import { build } from 'esbuild';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,6 +27,8 @@ export async function buildPack() {
   });
   writeFileSync(join(dist, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   if (existsSync(join(root, 'structures'))) cpSync(join(root, 'structures'), join(dist, 'structures'), { recursive: true });
+  // Track EV1: loot tables (`/loot insert x y z loot "truth/silk_book"`: a Silk Touch book in a chest, which no command gives)
+  if (existsSync(join(root, 'loot_tables'))) cpSync(join(root, 'loot_tables'), join(dist, 'loot_tables'), { recursive: true });
   return { dist, uuid: manifest.header.uuid, version: manifest.header.version };
 }
 

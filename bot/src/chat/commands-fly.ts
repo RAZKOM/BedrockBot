@@ -14,6 +14,7 @@ import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, 
 import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, rocketsUnderNeedLine, spareOnLine, SupplyWatch, PRICE_SAID_FROM, tripPriceLine } from '../skills/fly/kit.ts';
 import { BURN_PLAIN, burnSaid, kitBurnOf, openBurnOf, wholeGain, type BurnRange } from '../skills/fly/burn.ts';
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
+import { vaultControlOf } from '../tasks/process/vault.ts'; // Track EV1: the rocket refill out of the vault
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
 import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, hdist, landingRim, LONG_BURN_PER, takeoffSky, walkTimeSaid, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
 import { cruiseKeep, groundRound, isTripCoverLine, partLeast, priceSeconds, priceUses, stopShape, tripCover, tripCoverLine, tripPart, tripPartLine, useShare } from '../skills/fly/wear.ts';
@@ -794,17 +795,31 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * or fireworksKeep); the rockets crafted (0: enough already, nothing to craft from, no crafter).
    */
   const craftHere = async (distance: number, alive: () => boolean): Promise<number> => {
+    vaultGave = 0;
     const stock = pve.tripStocks?.find((s) => s.name === 'rockets'); // (a test's fake controller may have none)
-    if (!stock?.craftFor) return 0;
     const need = flightNeed(distance);
-    if (rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0) >= need) return 0;
+    const atHand = (): number => rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0);
+    if (atHand() >= need) return 0;
+    let made = 0;
     try {
-      return await stock.craftFor(need, alive);
+      if (stock?.craftFor) made = await stock.craftFor(need, alive);
     } catch (e) {
       log.warn(`fly: crafting rockets for the flight: ${e instanceof Error ? e.message : String(e)}`);
-      return 0;
     }
+    // Track EV1 (decision 0176): still short: the vault's rocket box (an ender chest standing near, or the carried one
+    // with a Silk Touch pickaxe), before the walk or the turn home
+    const vault = vaultControlOf(d.task);
+    if (vault && alive() && atHand() < need) {
+      try {
+        vaultGave = await vault.rockets(need - atHand(), alive);
+      } catch (e) {
+        log.warn(`fly: rockets out of my ender vault: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return made + vaultGave;
   };
+  /** Track EV1: of craftHere's last count, the rockets that came out of the vault (outOfRocketsLine says them apart). */
+  let vaultGave = 0;
   /**
    * Track FR1: what a trip says after its flight came down out of rockets, in a line after flyEndLine's `landed (out of
    * rockets) at ...` (one line would pass the chat's limit with a long goal name): rockets `crafted` from what it carries
@@ -812,6 +827,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * would help.
    */
   const outOfRocketsLine = (crafted: number, rest: number): string => {
+    // Track EV1: the rockets out of the vault said apart (craftHere's vaultGave)
+    const v = Math.min(vaultGave, crafted);
+    if (v > 0) return `fly: ${crafted > v ? `crafted ${plural(crafted - v, 'rocket')} from the paper and gunpowder I carry and ` : ''}took ${plural(v, 'rocket')} out of my ender vault; going on`;
     if (crafted > 0) return `fly: crafted ${crafted} rockets from the paper and gunpowder I carry; going on`;
     if (rest <= d.settings.get('flyMin')) return 'fly: walking the rest';
     return 'fly: walking the rest (no rockets left and nothing to craft them from: give me rockets, or paper and gunpowder)';
@@ -3189,7 +3207,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const at0 = position();
       if (at0 && !rocketsCrafted.has(ctx) && kitReady(readKit(inv, memory()), d.settings.get('toolWearLimit'), Infinity).ok) {
         const dist0 = hdist(at0, { x: t.goal.x + 0.5, z: t.goal.z + 0.5 });
-        if (rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0) < flightNeed(dist0) && pve.tripStocks?.some((s) => s.name === 'rockets' && s.craftFor !== undefined) === true) {
+        if (rocketsAtHand(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0) < flightNeed(dist0) && (pve.tripStocks?.some((s) => s.name === 'rockets' && s.craftFor !== undefined) === true || vaultControlOf(d.task) !== undefined)) {
           rocketsCrafted.set(ctx, 0);
           const mine = flyGen;
           void owned(trip, () =>

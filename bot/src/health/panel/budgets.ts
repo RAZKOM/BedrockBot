@@ -83,8 +83,10 @@ export const PANEL_BUDGETS = {
    * Track FD2's `autoEggs` row took it to 213 113: raised to 213 500.
    * Track NP1's `obsidianFromLava` row took it to 213 754: raised to 214 000.
    * Track EC1's `stashEnder` and `netherEnderSpares` rows took it to 215 271: raised to 215 500.
+   * Track EV1's `autoVault`, `vaultKit` and `vaultMendingElytra` rows and the Storage view's vault card took it to
+   * 217 586: raised to 218 000.
    */
-  html: 215_500,
+  html: 218_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -136,9 +138,10 @@ export const PANEL_BUDGETS = {
    * preview.ts) took it to 359 532 (41 modules, 120 248 gzip): raised to 360 000. Track MP2 (the trail's jumps and the
    * herd rings' fade in overlays.ts, the fade's hour of grace in paint.ts, HERD_MAP_MS in shared.ts) took it from 359 737
    * to 360 713 (41 modules, 120 710 gzip): raised to 361 000; its spawners default-off (mapdefs.ts storedSwitch, prefs
-   * version 3) took it to 361 037 (120 842 gzip): raised to 361 500.
+   * version 3) took it to 361 037 (120 842 gzip): raised to 361 500. Track EV1's vault card in client/storage.ts
+   * (`renderVault`) took it to 362 754: raised to 363 000.
    */
-  modules: 361_500,
+  modules: 363_000,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
@@ -149,8 +152,9 @@ export const PANEL_BUDGETS = {
    * took it to 24 755: raised from 24 700. Track DR1's `ironDoors` row took it to 24 807: raised from 24 800.
    * Track FD1's `foodFish` row took it to 25 018: raised from 25 000. Track NP1's `obsidianFromLava` row took it to
    * 25 130: raised from 25 100. Track EC1's `stashEnder` and `netherEnderSpares` rows took it to 25 244: raised from 25 200.
+   * Track EV1's `autoVault`, `vaultKit` and `vaultMendingElytra` rows took it to 25 484: raised from 25 300.
    */
-  snapshot: 25_300,
+  snapshot: 25_500,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
   delta: 4_000,
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */

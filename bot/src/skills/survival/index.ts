@@ -223,6 +223,8 @@ export class SurvivalKit {
   private readonly unsubs: (() => void)[] = [];
   private n = 0;
   private armourDirty = true;
+  /** Track EV1: holders that keep the automatic armour step off (the vault's fill carries armour into a box). */
+  private armourHolds = 0;
   private keeperDirty = true;
   private lastKeeper = 0;
   private op: Promise<unknown> | undefined;
@@ -367,6 +369,21 @@ export class SurvivalKit {
 
   get busy(): boolean {
     return this.op !== undefined;
+  }
+
+  /**
+   * Track EV1: no automatic armour change until the returned release is called (the vault's fill takes armour out of
+   * the chests at home for its emergency box; worn on the way, it would never reach the box). Releases are idempotent.
+   */
+  holdArmour(): () => void {
+    this.armourHolds++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.armourHolds--;
+      this.armourDirty = true;
+    };
   }
 
   /** the food bar and the health as the eating rules read them, the Hunger effect counted. */
@@ -626,7 +643,7 @@ export class SurvivalKit {
     const sk = this.d.skills;
     const busy = handsBusy(sk, this.d.world.inventory);
     const self = this.eatState(); // the Hunger effect counted
-    if (s.autoArmour && this.armourDirty && !this.fighting() && !busy) {
+    if (s.autoArmour && this.armourHolds === 0 && this.armourDirty && !this.fighting() && !busy) {
       this.armourDirty = false;
       if (this.armour.plan().length > 0) {
         void this.exclusive(() => this.armour.equip(), undefined);

@@ -57,6 +57,11 @@ export interface ChestRecord {
   /** Loose items with Mending by name when read (enchanted_book: the Mending books; `!mending`); absent: read before it was kept. */
   mending?: Record<string, number>;
   /**
+   * Track EV1 (decision 0176): loose items with Silk Touch by name when read (enchanted_book: the Silk Touch books a Silk
+   * Touch pickaxe is made with; `!get silk_touch_pickaxe`, `!vault`); absent: read before it was kept.
+   */
+  silk?: Record<string, number>;
+  /**
    * Track RF12 (W4): the highest Lure level of the loose fishing rods when read (a rod's price as a source of experience:
    * a Lure III rod taken out of a chest was priced at the plain rate); absent: no rod with Lure, or read before it was kept.
    */
@@ -336,6 +341,7 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     ...(Array.isArray(o.boxList) && o.boxList.length ? { boxList: o.boxList.map(numbers) } : {}),
     ...(o.fullStacks && typeof o.fullStacks === 'object' && Object.keys(numbers(o.fullStacks)).length ? { fullStacks: numbers(o.fullStacks) } : {}),
     ...(o.mending && typeof o.mending === 'object' ? { mending: numbers(o.mending) } : {}),
+    ...(o.silk && typeof o.silk === 'object' ? { silk: numbers(o.silk) } : {}),
     ...(Number(o.lure) > 0 ? { lure: Number(o.lure) } : {}),
     ...(Number(o.bow) > 0 ? { bow: Number(o.bow) } : {}),
     ...(Array.isArray(o.elytra) && o.elytra.length ? { elytra: wearList(o.elytra) } : {}),

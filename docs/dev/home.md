@@ -661,6 +661,83 @@ parked and nothing is owed for them.
 **Safety.** Each player has their own ender slots: the bot sees only its own, so whatever the owner put into an ender
 chest, even one the owner placed, is out of its reach. An ender chest the bot did not set down is never broken.
 
+## The ender vault
+
+Decision 0176, Track EV1. The ender chest's 27 slots kept as shulker boxes by theme; the player side is
+[../home.md](../home.md) "The ender vault".
+
+| Module | What it holds |
+|---|---|
+| `skills/home/vault-kit.ts` | `VaultKit` and the `vaultKit` setting's parse (`parseVaultKit`: name and count pairs, `off` = 0, each up to `VAULT_KIT_MAX`; the emergency box's stacks, `EMERGENCY_FIXED_STACKS` 9 plus food, blocks and torches by 64, at most 27) |
+| `skills/home/vault.ts` | pure: `themeNeeds` (the kit per theme), `readLedger` (the slots and labels to boxes), `vaultDiff`, `nextVaultStep`, `rekitWhy`, the chat words (`vaultLine`, `themeWords`, `bulkWords`) and the panel's `VaultCard` |
+| `skills/home/vault-ops.ts` | `VaultOps`: `fill` (one step), `takeFrom` (a theme box out, its items taken, the box back), `swap` (the stash step's), `accepts` (what may go in) |
+| `tasks/process/vault.ts` | `runVault` (`!vault fill`'s steps and the chore's pass), `VaultChore`, `VaultControl` (the fly command's refill and the panel's card) |
+| `tasks/process/silk.ts` | `!get silk_touch_pickaxe`: `silkStock`, `silkPrecheck`, `makeSilkPickaxe` |
+| `chat/commands-vault.ts` | the wiring: `!vault`, the deps of all the above, the re-kit hook, the stash step's `vault`, the Silk Touch job's hook in `GetController` |
+
+**The ledger.** `EnderMemory.slots()` carries each box's contents from its NBT (`EnderSlot.box`, `ledgerSlots`, read
+on every open by `watchEnder` and by each session's `setSlots`) and its custom name; `EnderMemory.labels()` maps a slot
+to the theme the vault's own moves gave the box there, saved in `ender.json` (`labels`) and dropped when the slot no
+longer holds a box. `readLedger`: a labelled box keeps its theme; an unlabelled one takes the theme its contents say
+(only rockets, only elytras, only the emergency kit's items, else bulk); a second box of a theme counts as bulk. A box
+is labelled in the ledger only: an anvil rename would cost levels and an anvil trip.
+
+**The kit and the diff.** Emergency: one of each armour piece and tool, any tier (`ARMOUR_TIERS`, `TOOL_TIERS`; the
+best tier the home stock holds is gathered, a plain piece only: `plain`), `EMERGENCY_FOODS` (nutrition 5 or more, not
+risky, precious, a stew or honey), `THROWAWAY_BLOCKS`, a water bucket, torches. Rockets: `firework_rocket`. Elytras:
+spares with at least `ELYTRA_VAULT_SHARE` 0.5 of their uses left, `enderRefusal` with `vaultMendingElytra`. Bulk: the
+empty boxes wanted; full ones are counted apart. `vaultDiff` gives each theme's slot, needs and shortfall, the bulk
+counts, the free slots and the loose stacks. `nextVaultStep` takes the emergency box first, then rockets, elytras, the
+bulk empties; a new theme box needs a free slot and a spare box, a bulk box leaves a slot for each theme box still
+missing, and a step needs something to hand for it (`VaultAvail.have`: the bot's surplus and the home stock).
+
+**The moves.** Every box goes through the existing routines: the ender chest by `EnderOps.session` (with `takeSlot`
+for one slot to a chosen inventory slot), a box set down, filled or emptied and picked up again by `BoxOps.putIn` and
+`takeOut` (skills/supply/boxes.ts, the stash step's box code). `fill` gathers first (the surplus: rockets beyond
+`fireworksKeep` in the main inventory, throwaway blocks beyond the unload's reserve; then `Supply.ensure` with
+`pick.accept`, `pick.skip` and `pick.looseOnly`: loose stacks of the chests at home only, never a box's contents, never a
+machine's chest (`cookerMachine`: a hopper smelter's chests), never a box a build keeps (`buildKindsOf`)), then puts the
+items into the theme's box (taken out of the ender chest when the theme has one, else an empty unnamed box carried or
+from the spare boxes at home), the box back in and labelled. While the emergency box is filled the survival kit's
+automatic armour step is held (`SurvivalKit.holdArmour`): on bds-home the gathered iron armour was worn on the way and
+never reached the box. What was gathered and did not fit stays carried; the next unload puts it away.
+
+**The chore** (`VaultChore`, persistent, chore priority, `autoVault` off): at home (the home area), by day
+(`isChoreTime`), with no user process, no hostile within `VAULT_THREAT` 24 that can reach the bot (`choreThreatOf`),
+and an ender chest to hand there without leaving it standing. A pass is one step (`runVault` with max 1): the ender
+chest read once if never read, then the Silk Touch job once, then `nextVaultStep`. A step that did something looks
+again after `VAULT_RETRY_MS` 5 s, one that did nothing after `VAULT_BACKOFF_MS` 10 min, a complete vault after
+`VAULT_CHECK_MS` 60 s. Any job, fight or command cancels it (the process manager). `!vault fill` runs the same steps
+as a `WorkProcess('vault')`, up to `VAULT_FILL_STEPS` 12.
+
+**The uses.**
+
+| Use | Where | Rule |
+|---|---|---|
+| re-kit after a death | `RespawnController.afterRespawn` hook (registered after the trip home's) | skipped while a job claims the respawn (`respawnClaimed`) or `rekitWhy` says no (no emergency box, an empty one, or the bot still wears armour or carries a sword, pickaxe or axe: `keepInventory`); the ender chest with `needSilk` (the carried one is gone with the death): one at home or within 16, else a known one within 64; `takeFrom('emergency')`, then `SurvivalKit.equip()` |
+| rockets on a trip | chat/commands-fly.ts `craftHere`, after crafting | still short: `VaultControl.rockets(need)` takes `max(need, 64)` up to what the box holds (`takeFrom('rockets', ...)`, `needSilk`, `walkR` 0: never a walk); the line `fly: took 64 rockets out of my ender vault; going on` |
+| full boxes away from home | skills/container/stash.ts `viaVault`, `Stash.vault` | before the loose ender step and after each box step, up to `VAULT_ROUNDS` 3 a stash: with no carried box with room, the full carried boxes (`fullBoxes`: no name, not the flight kit's, 27 slots used) go in as bulk and one empty bulk box comes out (`VaultOps.swap`, one open, `needSilk`, `findR` 6, `walkR` 0); the loose ender step then runs only when no box takes the produce |
+
+**The Silk Touch pickaxe.** `ChestRecord.silk` counts the Silk Touch books of a chest read since Track EV1
+(`logistics.remember`, enchantment 16); a chest with enchanted books and no `silk` is unread. `silkPrecheck` refuses
+before anything moves (no book or unread one, no diamond pickaxe without Silk Touch or Fortune, no anvil and less than
+`ANVIL_IRON_PLENTY` 62 ingots' worth of iron, fewer than `SILK_BOOK_LEVELS` 4 levels). `makeSilkPickaxe` takes the book
+(the withdrawal's `accept` reads each book at the chest; the lowest `repairCost` first) and a pickaxe from home (never
+the one the bot digs with), plans with `combineOp` and `checkOp`, walks to the anvil (`homeAnvil` or one within 16,
+else one crafted from 3 iron blocks and 4 ingots or 31 ingots, set down on `boxSpots` and picked up after) and uses it
+with the prediction. A carried Silk Touch tool is the dig's last choice among those that harvest a block
+(skills/dig/tools.ts `better`, hotbar-moves.ts `digToolScore`), so a block drops as before.
+
+**The panel.** `StorageSummary.vault` (`VaultControl.card`), rendered by the Storage view's `#st-vault` note: the read
+age and free slots, each theme's `have/want` and what it lacks, the bulk boxes, the Silk Touch line and the chore's
+state.
+
+**Tests.** `bot/test/unit/ev1.test.ts` (the setting, the ledger, the kit's diff, the chore's choice, each move through
+the real `EnderOps`, the stash swap, the Silk Touch job, the panel card). e2e `home-vault` on bds-home (4 cases: the
+Silk Touch book from a chest on a plain diamond pickaxe at the anvil, the fill, the re-kit after `/kill`, the full box
+40 blocks from home); the Silk Touch book comes from the truth pack's loot table `truth/silk_book` (`/loot insert x y z
+loot "truth/silk_book"`), since no command gives an enchanted book.
+
 ## Model fixes (world/containers.ts)
 
 Found by the e2e while the survival keeper restocked the hotbar during a box pickup:
@@ -980,3 +1057,6 @@ The timings of these runs are in the decisions: 0028, 0035, 0040, 0044 and 0052,
 | `namebox x y z slot\|boxes name` | `{typeId, named}`: the custom name (ItemStack.nameTag) of the item in that slot of the container, or of every shulker box in it; the item keeps its data (a box its contents) |
 | `nameinv playerName slot\|boxes name` | the same in a player's inventory |
 | `boxmix x y z typeId amount stacks [typeId amount stacks]...` | an undyed shulker box dropped as an item at x y z holding those stacks in that order (placed, filled a tick later, destroyed; like fly.ts `boxdrop` with mixed contents) |
+
+The pack's loot table `truth/silk_book` (packs/truth/loot_tables/truth/silk_book.json, Track EV1) gives one enchanted
+book with Silk Touch: `/loot insert x y z loot "truth/silk_book"` puts it into a container.

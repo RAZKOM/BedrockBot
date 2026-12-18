@@ -184,7 +184,7 @@ function itemsHtml(): string {
   <div id="st-results" class="stres" aria-live="polite"></div>
   <span class="seg" id="iseg">${seg}</span>
   <div id="iv-carried" class="ivs">${inventoryHtml()}<div id="iteminfo" class="iteminfo muted small">tap or right-click a slot: what it is and what to do with it</div></div>
-  <div id="iv-stored" class="ivs" hidden><div id="st-fresh" class="note">-</div>${btn('st-scan', 'Read them now', 'walk to the unread containers and look inside (!chests scan)', 'btn small', 'member')}<div id="st-cats" class="stcats"></div></div>
+  <div id="iv-stored" class="ivs" hidden><div id="st-fresh" class="note">-</div><div id="st-vault" class="note" hidden></div>${btn('st-scan', 'Read them now', 'walk to the unread containers and look inside (!chests scan)', 'btn small', 'member')}<div id="st-cats" class="stcats"></div></div>
   <div id="iv-changes" class="ivs" hidden><div id="st-recent"></div></div>
 </section>`;
 }

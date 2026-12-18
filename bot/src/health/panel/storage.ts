@@ -14,6 +14,7 @@
 // newest are read once at start (`events.query`), then followed live (`events.subscribe`). Read-only:
 // every action the view offers is a chat command through POST /api/cmd (client/storedefs.ts).
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { VaultCard } from '../../skills/home/vault.ts'; // Track EV1
 import type { BotEvent, EventBus } from '../../events/index.ts';
 import type { Logger } from '../../log.ts';
 import { searchStorage, type StorageSearch } from '../../skills/home/search.ts';
@@ -75,6 +76,8 @@ export interface StorageSummary {
   totals: { items: number; kinds: number; carried: number; ender: number };
   /** Track EC1: when the bot's ender chest was last read (0: never). */
   enderReadAt: number;
+  /** Track EV1 (decision 0176): the ender vault's card (null: no vault wired). */
+  vault: VaultCard | null;
   categories: { id: string; total: number; kinds: number; top: [string, number][] }[];
   fullest: StorageRow[];
   recent: StorageChange[];
@@ -118,6 +121,8 @@ export interface StorageSource {
   runAs(): string | null;
   /** Track EC1: the bot's ender chest memory (its contents as last seen); may change identity. */
   ender?(): { counts(): Record<string, number>; readonly readAt: number; onChange(fn: () => void): () => void } | undefined;
+  /** Track EV1: the ender vault's card (the kit against the vault), read with each summary. */
+  vault?(): VaultCard | undefined;
 }
 
 export interface StorageLiveOptions {
@@ -274,6 +279,7 @@ export class StorageLive {
       containers: { ...ix.freshness, used, size },
       totals: ix.totals(),
       enderReadAt: ix.enderReadAt,
+      vault: this.o.source.vault?.() ?? null,
       categories: ix.categories().map((c) => ({ id: c.id, total: c.total, kinds: c.kinds, top: c.items.slice(0, TOPIC_TOP) })),
       fullest: ix.byFullness().slice(0, TOPIC_FULLEST).map(row),
       recent: this.recentList.slice(-TOPIC_RECENT).reverse().map((c) => ({ ...c, items: c.items.slice(0, 4) })),

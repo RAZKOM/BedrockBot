@@ -19,7 +19,8 @@ Replies are chat messages (`world.sendMessage`) that start with `@truth ` follow
 | `src/palette.ts`, `src/gaunt.ts`, `src/get.ts` | block palette dump (`palette`, `palettestrip`, `palettestates`), beds and sleeping (`bed`, `sleeping`), `!get` / stash (`stuff`, `getinv`, `boxitems`) |
 | `src/protocol.ts` | pure helpers: tokenizer, canonical order, RLE, FNV-1a, reply encoding, `ReplyParser`, `textOf` (reusable by the bot) |
 | `structures/truth/probe.mcstructure` | 3 x 2 x 3 test structure, id `truth:probe` (made by `scripts/make-probe-structure.mjs`) |
-| `scripts/build.mjs` | esbuild bundle to `dist/scripts/main.js`, copies manifest and structures to `dist/` |
+| `loot_tables/truth/silk_book.json` | loot table `truth/silk_book`: one enchanted book with Silk Touch (`/loot insert x y z loot "truth/silk_book"`; no command gives an enchanted book) |
+| `scripts/build.mjs` | esbuild bundle to `dist/scripts/main.js`, copies manifest, structures and loot tables to `dist/` |
 | `scripts/deploy.mjs` | copies `dist/` into a BDS data dir and registers the pack with the world |
 | `test/unit/` | vitest unit tests of `src/protocol.ts` |
 | `test/e2e.test.mjs`, `test/truth-client.mjs` | node:test e2e suite against the `bds-truth` container, plus a reusable `connectBot` / `TruthClient` |

@@ -333,4 +333,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0173](decisions/0173-scan-as-a-spectator.md): A teleport scan runs as a spectator, and the way back is kept on disk
 - [0174](decisions/0174-light-model.md): `!light`: the bot's own light model and Bedrock's spawn rule, measured on BDS
 - [0175](decisions/0175-ender-chest.md): The bot's ender chest: its own storage, known, crafted when asked, never broken without Silk Touch
+- [0176](decisions/0176-ender-vault.md): The ender vault: the bot's ender chest kept as shulker boxes by theme
 <!-- decisions:end -->

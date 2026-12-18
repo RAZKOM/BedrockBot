@@ -210,6 +210,7 @@ export type { MapLiveJson } from '../map/data.ts';
 export type { PositionsJson, PositionEntry } from './positions.ts';
 export type { StorageSummary, StorageOverview, StorageSearchAnswer, StorageChange, StorageRow, StorageContainerAnswer } from './storage.ts';
 export type { StoragePlace } from '../../skills/home/storage.ts';
+export type { VaultCard } from '../../skills/home/vault.ts'; // Track EV1
 export type { JobsSummary } from './jobs.ts';
 export type { QueueView, QueueJobView, JobState } from '../../tasks/queue.ts';
 export type { GoalView } from '../../tasks/goals.ts';

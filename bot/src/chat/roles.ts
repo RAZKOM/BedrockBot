@@ -145,7 +145,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   no: 'member', notify: 'member', offhand: 'member', overworld: 'member', pause: 'member',
   portal: 'member', put: 'member', quarry: 'member', repair: 'member', resume: 'member', rockets: 'member', say: 'member',
   select: 'member', shear: 'member', shelter: 'member', smelt: 'member', stock: 'member', stop: 'member', top: 'member', trade: 'member', tunnel: 'member',
-  unload: 'member', wp: 'member', yes: 'member',
+  unload: 'member', vault: 'member', wp: 'member', yes: 'member',
 };
 
 /** The role `!name args` needs (a name not in COMMAND_ROLES: an owner). */

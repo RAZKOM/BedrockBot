@@ -21,6 +21,11 @@
 //   (c) drop     else drop the junk (`!drop items` minus what the job is getting), thrown towards a free direction
 //                and walked away from (skills/inventory/thrown.ts throwAway); a kind the bot picked back up after
 //                throwing it near here is not thrown again here (ThrownItems.cameBack), so a throw cannot loop
+//   (v) vault    Track EV1 (decision 0176): with the vault's bulk boxes (`vaultKit` bulk over 0) and an ender chest to
+//                hand here (one standing near, or the carried one with a Silk Touch pickaxe): when no carried box has
+//                room, the full ones (no name, not the flight kit's) go into the ender chest and an empty bulk box comes
+//                out, which the shulker step then fills; then the loose ender step (EC1) only when no box takes the
+//                produce. Before the box step and again after it, at most VAULT_ROUNDS swaps an attempt.
 //   (d) full     if fewer than 2 slots are free after that, ifFull() answers false and the job ends
 //                with `inventory full` instead of looping
 //
@@ -269,8 +274,26 @@ export interface StashEnder {
   put(moves: readonly { slot: number; count: number; name: string }[], cancelled: () => boolean): Promise<{ ok: boolean; reason?: string; moved: Record<string, number>; where?: Vec3; pickedUp?: boolean; left?: string }>;
 }
 
+/**
+ * Track EV1 (decision 0176): the vault's swap (chat/commands-vault.ts wires skills/home/vault-ops.ts): the full carried
+ * boxes into the ender chest, an empty bulk box out.
+ */
+export interface StashVault {
+  /** the swap may run here: the bulk theme on, an ender chest standing near or the carried one with a Silk Touch pickaxe. */
+  ready(): boolean;
+  /** Empty bulk boxes in the vault as last read. */
+  empties(): number;
+  /** Free ender slots as last read (27 when never read). */
+  room(): number;
+  /** The boxes of these inventory slots into the vault (labelled bulk), then one empty bulk box out when `takeEmpty`. */
+  swap(full: readonly number[], takeEmpty: boolean, cancelled: () => boolean): Promise<{ ok: boolean; reason?: string; put: number; took: boolean; where?: Vec3; pickedUp?: boolean; left?: string }>;
+}
+
+/** Track EV1: vault swaps an attempt at most (one before the box step, one after each box it filled). */
+export const VAULT_ROUNDS = 3;
+
 export interface StashStep {
-  kind: 'chest' | 'ender' | 'shulker' | 'drop';
+  kind: 'chest' | 'ender' | 'shulker' | 'drop' | 'vault';
   where?: Vec3;
   ok: boolean;
   reason?: string;
@@ -414,9 +437,11 @@ export class Stash {
   private running: Promise<boolean> | undefined;
   /** Every attempt, newest last (at most 50). */
   readonly attempts: StashAttempt[] = [];
-  readonly stats = { attempts: 0, ok: 0, full: 0, interrupted: 0, chest: 0, ender: 0, shulker: 0, drop: 0, requests: 0 };
+  readonly stats = { attempts: 0, ok: 0, full: 0, interrupted: 0, chest: 0, ender: 0, shulker: 0, drop: 0, vault: 0, requests: 0 };
   /** Track EC1: the bot's ender chest (set by chat/commands-home.ts); the `stashEnder` setting turns the step on. */
   ender: StashEnder | undefined;
+  /** Track EV1: the vault's swap (set by chat/commands-vault.ts); off with no bulk boxes in the kit. */
+  vault: StashVault | undefined;
 
   constructor(d: StashDeps) {
     this.d = d;
@@ -474,8 +499,16 @@ export class Stash {
         a.steps.push(await this.toChest(chest, alive));
         if (!alive()) return this.done(a, t0, true);
       }
-      // Track EC1: the ender chest takes the job's finds and other items of value before a box or a walk home
-      if (this.needed() && this.ender && this.d.settings.get('stashEnder') && this.ender.ready() && this.ender.room() > 0 && enderMoves(this.d.inventory.slots, job.wanted, this.reserves()).length > 0) {
+      // Track EV1: no carried box with room: the full ones into the vault, an empty one out (the box step fills it)
+      let swaps = 0;
+      if (this.needed() && swaps < VAULT_ROUNDS && this.vaultDue(job)) {
+        swaps++;
+        a.steps.push(await this.viaVault(alive));
+        if (!alive()) return this.done(a, t0, true);
+      }
+      // Track EC1: the ender chest takes the job's finds and other items of value before a box or a walk home (Track
+      // EV1: with the vault's bulk boxes, only when no carried box has room: a loose stack takes a slot a box would)
+      if (this.needed() && this.ender && this.d.settings.get('stashEnder') && this.ender.ready() && this.ender.room() > 0 && !(this.vault?.ready() && this.boxChoice(job).best) && enderMoves(this.d.inventory.slots, job.wanted, this.reserves()).length > 0) {
         a.steps.push(await this.viaEnder(alive, job));
         if (!alive()) return this.done(a, t0, true);
       }
@@ -493,6 +526,16 @@ export class Stash {
           if (!alive()) return this.done(a, t0, true);
         }
         await this.dropPendingJunk(alive);
+        if (!alive()) return this.done(a, t0, true);
+      }
+      // Track EV1: the box it filled is full now: into the vault, an empty one out and filled, while the vault has them
+      while (this.needed() && swaps < VAULT_ROUNDS && this.vaultDue(job)) {
+        swaps++;
+        const v = await this.viaVault(alive);
+        a.steps.push(v);
+        if (!alive()) return this.done(a, t0, true);
+        if (!v.ok || !this.needed() || !this.d.settings.get('stashShulker') || !this.boxChoice(job).best || !this.hasDepositable()) break;
+        a.steps.push(await this.viaShulker(alive, job));
         if (!alive()) return this.done(a, t0, true);
       }
       if (this.needed() && this.d.drop) {
@@ -690,6 +733,49 @@ export class Stash {
     step.moved = { ...r.moved };
     step.total = Object.values(r.moved).reduce((x, n) => x + n, 0);
     step.ok = step.total > 0;
+    if (r.where) step.where = r.where;
+    if (r.pickedUp) step.pickedUp = true;
+    if (r.left) step.reason = `left standing: ${r.left}`;
+    else if (!r.ok && r.reason) step.reason = r.reason;
+    step.ms = this.now() - t0;
+    return step;
+  }
+
+  /** Track EV1: the carried boxes the vault takes: no room left, no name, not the flight kit's. */
+  private fullBoxes(): number[] {
+    const keep = keepNameOf(this.d.settings.get('keepBoxName'));
+    const out: number[] = [];
+    this.d.inventory.slots.slice(0, 36).forEach((st, i) => {
+      if (!st || st.count <= 0 || !isShulkerBox(st.name)) return;
+      const raw = this.d.inventory.rawItem?.(0, i);
+      if (raw === undefined || isFireworksBox(st.name, raw) || this.d.flightBoxSlot?.() === i || isKeptBox(st.name, raw, keep) || st.customName) return;
+      if (shulkerSlotsUsed(raw) >= 27) out.push(i);
+    });
+    return out;
+  }
+
+  /** Track EV1: the vault's swap is due: no carried box with room, and a full one to put in or an empty one to take. */
+  private vaultDue(job: StashJob): boolean {
+    const v = this.vault;
+    if (!v || !this.d.settings.get('stashShulker') || !v.ready() || this.boxChoice(job).best || !this.hasDepositable()) return false;
+    const full = this.fullBoxes().length > 0 && v.room() > 0;
+    const empty = v.empties() > 0 && (this.free() > 0 || full);
+    return full || empty;
+  }
+
+  /** Track EV1: the full carried boxes into the vault, an empty bulk box out. */
+  private async viaVault(alive: () => boolean): Promise<StashStep> {
+    const t0 = this.now();
+    const step: StashStep = { kind: 'vault', ok: false, moved: {}, total: 0, requests: 0, shared: 0, ms: 0 };
+    const full = this.fullBoxes().slice(0, Math.max(0, this.vault!.room()));
+    const r0 = this.requests();
+    const r = await this.vault!.swap(full, this.vault!.empties() > 0, () => !alive());
+    step.shared = this.requests() - r0;
+    step.requests = step.shared;
+    if (r.put > 0) step.moved['full shulker box'] = r.put;
+    if (r.took) step.moved['empty shulker box out'] = 1;
+    step.total = r.put + (r.took ? 1 : 0);
+    step.ok = r.took || (r.put > 0 && this.free() >= MIN_FREE_SLOTS);
     if (r.where) step.where = r.where;
     if (r.pickedUp) step.pickedUp = true;
     if (r.left) step.reason = `left standing: ${r.left}`;
@@ -972,10 +1058,10 @@ export function repackLine(r: { dropped: number; boxed: Record<string, number> }
 /** `shulker box at 1 -60 2: moved 1728 cobblestone in 27 requests, picked up again` */
 export function stepLine(s: StashStep): string {
   const where = s.where ? ` at ${fmt(s.where)}` : '';
-  const head = s.kind === 'chest' ? `chest${where}` : s.kind === 'shulker' ? `shulker box${where}` : s.kind === 'ender' ? `my ender chest${where}` : 'dropped junk';
+  const head = s.kind === 'chest' ? `chest${where}` : s.kind === 'shulker' ? `shulker box${where}` : s.kind === 'ender' ? `my ender chest${where}` : s.kind === 'vault' ? `my ender vault${where}` : 'dropped junk';
   const verb = s.kind === 'drop' ? '' : 'moved ';
   const tail = s.kind === 'drop' ? '' : ` in ${plural(s.requests, 'request')} (${s.shared} on the shared Containers)`;
-  const pick = (s.kind === 'shulker' || s.kind === 'ender') && s.pickedUp ? ', picked up again' : '';
+  const pick = (s.kind === 'shulker' || s.kind === 'ender' || s.kind === 'vault') && s.pickedUp ? ', picked up again' : '';
   // Track RF9 (F4): a box that never opened says so, not `moved nothing in 0 requests ... (open: timeout)`
   if (s.notOpened) return `${head}: did not open (${s.notOpened.why}, ${plural(s.notOpened.tries, 'try', 'tries')})${pick}`;
   const why = s.reason === 'container_full' ? `, ${s.kind === 'chest' ? 'chest' : s.kind === 'ender' ? 'ender chest' : 'box'} full` : s.reason ? ` (${s.reason})` : '';

@@ -123,6 +123,11 @@ export class Supply {
     this.log = d.log ?? silentLogger;
   }
 
+  /** Track EV1: the box routine the supply uses (the vault fills and empties its boxes with it). */
+  get ops(): BoxOps {
+    return this.d.ops;
+  }
+
   /** The carried boxes items may come out of or go into (not the flight kit's, not unknown ones, not one owed to a chest). */
   boxes(): CarriedBox[] {
     const owed = this.d.owed?.() ?? new Set<number>();

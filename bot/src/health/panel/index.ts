@@ -66,6 +66,7 @@ import { goalsOf, queueOf } from '../../chat/commands-queue.ts';
 import { brakeOf } from '../../tasks/brake.ts';
 import { dangerOf } from '../../tasks/danger.ts';
 import { homeControlOf } from '../../chat/commands-home.ts';
+import { vaultControlOf } from '../../tasks/process/vault.ts'; // Track EV1: the ender vault's card
 import { buildControllerOf } from '../../chat/commands-build.ts'; // GET /api/build
 import { operatorOf } from '../../chat/commands-operator.ts'; // GET /api/preview (decision 0157)
 import { AwayLive, type NoteSink } from './away.ts'; // away mode; NoteSink
@@ -747,6 +748,7 @@ export function setupPanel(d: PanelDeps): Panel {
             },
             runAs: () => chat.owners.names[0] ?? null, // panelLine: the first owner name, else the console (xuid-only: no position known either)
             ender: () => homeControlOf(runningTask)?.enderMemory?.() ?? cache()?.ender, // Track EC1: the bot's ender chest
+            vault: () => vaultControlOf(runningTask)?.card?.(), // Track EV1: the ender vault's card
           },
           events: d.events ?? eventBus,
           log,

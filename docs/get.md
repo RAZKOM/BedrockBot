@@ -196,22 +196,27 @@ with the job:
 
 1. **A chest**: the one set with `!set stashChest x y z`, else the chest the job was given (`!gather N x y z`). It
    walks there, puts the job's items in and walks back.
-2. **Its ender chest** (`stashEnder`, on), when it carries one and a Silk Touch pickaxe, or one stands within 6
-   blocks: the job's items, then other items of value (ore, ingots, gems, anything that is not a block or junk) go in;
+2. **The ender vault's bulk boxes** (`vaultKit` bulk, [home.md](home.md) "The ender vault"), when no carried box has
+   room and the vault holds an empty bulk box or has room for a full one: the full shulker boxes it carries go into
+   the ender chest and an empty one comes out, which step 4 fills; after step 4 fills a box this repeats, up to 3
+   times a stash. It needs the same ender chest as the next step. A `bot_loot` box and the flight kit's box never go
+   in. The step's log says `my ender vault: moved 1 full shulker box, 1 empty shulker box out`.
+3. **Its ender chest** (`stashEnder`, on), when it carries one and a Silk Touch pickaxe, or one stands within 6
+   blocks, and (with the vault's bulk boxes) no carried box takes the job's items: the job's items, then other items of value (ore, ingots, gems, anything that is not a block or junk) go in;
    the carried one is set down beside the bot and picked up again ([home.md](home.md) "The ender chest"). Blocks and
    junk never go in, so the steps below still run when those fill the inventory. What the bot uses itself stays
    carried: all gunpowder and paper (its rockets' makings), the arrows while `mobBow` is on, the unload's reserves, the
    water bucket, torches, bone meal and the other items its skills take loose.
-3. **A shulker box it carries** (`stashShulker`, on): it sets the box down beside itself, fills it, breaks it and picks
+4. **A shulker box it carries** (`stashShulker`, on): it sets the box down beside itself, fills it, breaks it and picks
    it up again. A `bot_loot` box first; junk is dropped before a box is filled, and the job's own items go in before
    filler blocks ([home.md](home.md) "Boxing at the chests"). In a narrow shaft it digs a spot for the box:
    `stash: no free cell next to the bot: dug 2 blocks for the box at x y z`. The one plain empty box the bot carries
    is kept for this step: filling it in the field is what it is for, and `!unload` at home empties it and keeps it.
    What a job put into a carried box still counts for that job (a gather of 64 logs with 31 of them boxed says
    `31/64`, not `0/64`).
-4. **Junk dropped**: rotten flesh, string and the like, and filler blocks (cobblestone, dirt, gravel, sand), never the
+5. **Junk dropped**: rotten flesh, string and the like, and filler blocks (cobblestone, dirt, gravel, sand), never the
    job's items, ore, ingots or gems; it keeps 16 blocks for pillaring.
-5. **A trip home**: a mine, a quarry, a tunnel and a gather without a chest walk home, unload and come back
+6. **A trip home**: a mine, a quarry, a tunnel and a gather without a chest walk home, unload and come back
    ([home.md](home.md) "A full inventory is a trip home").
 
 Tools, weapons, armour, food, totems, shulker boxes and ender chests always stay. A fight, a flight, the night shelter

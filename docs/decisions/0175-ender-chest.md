@@ -61,3 +61,10 @@ any recipe's ingredient. A plain pickaxe breaks an ender chest into 8 obsidian, 
 - What the bot uses itself never goes into the ender chest by the stash step: all gunpowder and paper (like the rockets
   they make), the arrows while `mobBow` is on, the unload's reserves and the items its skills take loose (the fall
   guard's water bucket, torches, bone meal). Realm check 35 put the 22 gunpowder of the rocket reserve in.
+
+## Addendum: the ender vault (Track EV1)
+
+Decision 0176 keeps the ender chest's slots as shulker boxes by theme (emergency kit, rockets, spare elytras, bulk),
+read into a ledger on every open. The stash step's loose ender step (decision 5) runs after the vault's box swap, and
+only when no carried box takes the job's items. `!get silk_touch_pickaxe` makes the Silk Touch pickaxe decision 4 asks
+for, from a book at home on an anvil.

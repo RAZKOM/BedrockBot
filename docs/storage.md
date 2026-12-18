@@ -26,6 +26,9 @@ chat counts the same way, so the chat and the panel always agree.
   carried, and what its ender chest holds once it was read. When any are never opened or stale, **Read them now** opens the preview of `!chests scan`. Then the totals
   by category, a button per category that searches its group.
 - **Changes**: the newest deposits and withdrawals.
+- **The ender vault** (under Stored, once the bot's ender chest was read): each theme box against its kit (`Emergency:
+  120/137 (missing helmet, 16 food)`), the bulk boxes, the Silk Touch pickaxe and whether `autoVault` fills it now
+  ([home.md](home.md) "The ender vault").
 
 ## Search
 

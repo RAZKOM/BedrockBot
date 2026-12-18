@@ -131,6 +131,11 @@ export class GetController {
    * asked: nothing else ever crafts an ender chest or uses an eye of ender.
    */
   enderChest: ((n: number) => { process: Process; from: string; done: Promise<{ got: number; why?: string } | undefined> } | { error: string }) | undefined;
+  /**
+   * Track EV1 (decision 0176): `!get silk_touch_pickaxe`: a Silk Touch book out of the chests at home on a diamond
+   * pickaxe at an anvil (chat/commands-vault.ts, tasks/process/silk.ts); an error line when no book can be there.
+   */
+  silkPickaxe: (() => { process: Process; done: Promise<{ ok: boolean; line: string } | undefined> } | { error: string }) | undefined;
   /** Track BK1: the stock step running (`!get stop`, `!get status`). */
   stockJob: { item: string; n: number; from: string; process: Process; startedAt: number } | undefined;
 
@@ -176,6 +181,23 @@ export class GetController {
     return true;
   }
 
+  /** Track EV1: `!get silk_touch_pickaxe` (the stock step's job slot: `!get stop`, `!get status`). */
+  private runSilk(reply: (m: string, tag?: TagLike) => void): void {
+    const r = this.silkPickaxe!();
+    if ('error' in r) return reply(r.error, { level: 'normal', priority: 'alert' });
+    this.obtain?.stop();
+    this.stopStock();
+    this.clearJob();
+    reply('getting a silk_touch_pickaxe: a Silk Touch book from the chests at home on a diamond pickaxe at the anvil');
+    const job = { item: 'silk_touch_pickaxe', n: 1, from: 'a book and an anvil', process: r.process, startedAt: Date.now() };
+    this.stockJob = job;
+    void r.done.then((x) => {
+      if (this.stockJob === job) this.stockJob = undefined;
+      if (!x) return;
+      reply(x.line, x.ok ? 'quiet' : { level: 'normal', priority: 'alert' });
+    });
+  }
+
   /** Track EC1: `!get ender_chest [n]` (the stock step's job slot: `!get stop`, `!get status`). */
   private runEnder(n: number, reply: (m: string, tag?: TagLike) => void): void {
     const r = this.enderChest!(n);
@@ -219,6 +241,8 @@ export class GetController {
     }
     const kit = a === 'kit' || (a === 'iron' && args.length === 2 && args[1]!.toLowerCase() === 'kit'); // `!get kit iron`, `!get iron kit`
     if (kit && this.obtain?.run(line, args.map((x) => x.toLowerCase()).join('_'), undefined, reply)) return;
+    // Track EV1: a Silk Touch pickaxe from a book at home and an anvil (before the item lookup: no item has that name)
+    if (this.silkPickaxe && /^(minecraft:)?silk_?(touch_?)?(pickaxe|pick)$/.test(args.join('_').toLowerCase())) return this.runSilk(reply);
     // several ores with a count each: one `!mine` job, one trip
     const multi = lookupMulti(args);
     if (multi && 'error' in multi) return reply(`usage: !get <item> n <item> n ... (${multi.error})`);

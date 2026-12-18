@@ -20,6 +20,7 @@ import { idsText, notesText, parseIdList, parseNotesTarget, parseRoleName, parse
 import { isLevel, LEVELS, parseTopicsText } from '../chat/levels.ts'; // message levels per channel (decision 0151)
 import { parseMembers } from '../chat/roles.ts'; // decision 0155: who may do what
 import { IRON_DOORS_DEFAULT } from '../skills/nav/redstone.ts'; // Track DR1
+import { parseVaultKit, VAULT_KIT_DEFAULT_TEXT, vaultKitText } from '../skills/home/vault-kit.ts'; // Track EV1
 
 interface BoolDef {
   kind: 'boolean';
@@ -185,6 +186,9 @@ export const SETTING_DEFS = {
   stashChest: { kind: 'text', default: 'none', values: 'x y z|none', parse: (raw: string) => parseBlockText(raw, 'stashChest'), description: 'stash step: chest a full inventory is emptied into (none: the job chest, a carried shulker box, then dropping junk)' },
   stashShulker: { kind: 'boolean', default: true, description: 'stash step: place a carried shulker box, fill it, break it and pick it up when the inventory is full' },
   stashEnder: { kind: 'boolean', default: true, description: 'stash step: with a carried ender chest and a Silk Touch pickaxe, set the ender chest down and put the job\'s finds and other items of value into it (never filler or junk) before a shulker box or a walk home' }, // Track EC1 (decision 0175)
+  autoVault: { kind: 'boolean', default: false, description: 'fill the ender vault (vaultKit) from the home chests when idle at home (!vault)' }, // Track EV1 (decision 0176)
+  vaultKit: { kind: 'text', default: VAULT_KIT_DEFAULT_TEXT, values: 'rockets N, elytras N, emergency on|off, food N, blocks N, torches N, bulk N', parse: (raw: string) => { try { return vaultKitText(parseVaultKit(raw)); } catch (e) { throw new SettingError(e instanceof Error ? e.message : String(e)); } }, description: 'the ender vault\'s boxes: rockets, spare elytras, the emergency kit, empty boxes for jobs' }, // Track EV1 (decision 0176)
+  vaultMendingElytra: { kind: 'boolean', default: false, description: 'a spare elytra with Mending may go into the ender vault' }, // Track EV1 (decision 0176)
   lastWelcomed: { kind: 'text', default: 'none', values: 'version|none', parse: (raw: string) => { const v = raw.trim(); if (!/^[\w.+-]{1,64}$/.test(v)) throw new SettingError(`lastWelcomed must be a version string or none, got "${raw}"`); return v; }, description: 'the bot version whose welcome whisper the owners got (none: whisper at the next sighting; docs/ux.md)' },
   buildScaffold: { kind: 'boolean', default: true, description: '!build: place temporary scaffold blocks (support, pillar columns) for cells it cannot reach or click otherwise, removed afterwards' },
   buildColumnMax: { kind: 'number', default: 6, min: 1, max: 32, integer: true, unit: 'blocks', description: '!build: highest scaffold column it pillars up (tall builds need more: docs/build.md "Height")' },
