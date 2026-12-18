@@ -101,6 +101,12 @@ one step after the other from what the bot has, planning again after each step:
   no sheep within 32 walks to the nearest flock it remembers (two at most), and with none left searches once, out
   along the axes up to 96 blocks for at most 300 s (`looked for sheep: walked 412 along the axes in 240 s, none seen`,
   or `..., one seen 71 off`). The iron kit ends with a bed too, when it can.
+- **Wool**: `!get red_wool 4` (also a bed's white wool) shears a sheep of the colour before it kills one: with a grown,
+  woolly sheep of the colour within 16 blocks or in a pen at home, and shears carried, in its boxes or at home (or 2
+  iron ingots to craft a pair), the step is `shear 2 red` (about 2 wool a sheep; [food.md](food.md) "Shearing"). A
+  shear step that brought none of the colour makes the job hunt for it after (`kill sheep 4`), as before. With no sheep
+  of the colour but its dye carried (`red_dye`), it crafts the wool from white wool and the dye, shearing the white
+  wool first when it can; it never makes the dye for this.
 - **Worn tools**: a tool near its wear limit (`toolWearLimit`) is replaced before the step that needs it. The crafting
   table it sets down is picked up before it walks off and at the end (within 16 of home it stays). A furnace it set
   down is used again within 64.

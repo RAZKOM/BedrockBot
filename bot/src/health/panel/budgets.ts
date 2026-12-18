@@ -80,8 +80,9 @@ export const PANEL_BUDGETS = {
    * Track BW1's `mobBow` row took it to 211 085: raised to 211 500.
    * Track EL1's `repairSpares` row and the longer `autoRepair` description took it to 211 881: raised to 212 000.
    * Track FD1's `foodFish` row took it to 212 460: raised to 213 000.
+   * Track FD2's `autoEggs` row took it to 213 113: raised to 213 500.
    */
-  html: 213_000,
+  html: 213_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**

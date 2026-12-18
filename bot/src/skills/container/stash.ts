@@ -75,9 +75,10 @@ export function junkDropCount(name: string, have: number): number {
 
 /**
  * Mob drops the bot has no use for (it shoots no bow and crafts no arrows): picked up by the sweeps after a fight
- * on a mining run, they ended up as a few in every box. Dropped first like rotten flesh.
+ * on a mining run, they ended up as a few in every box. Dropped first like rotten flesh. Not eggs (Track FD2: kept for
+ * cake and pumpkin pie, never thrown).
  */
-export const MOB_JUNK: readonly string[] = ['arrow', 'feather', 'egg'];
+export const MOB_JUNK: readonly string[] = ['arrow', 'feather'];
 
 /**
  * junk dropped before a box is filled, never boxed: the keeper's junk and the small drops that are

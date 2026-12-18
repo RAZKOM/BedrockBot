@@ -26,6 +26,10 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/tasks/process/food-stock.ts` | `FoodStockProcess`: a job's food stock (auto, `PRIORITY.user + 2`) |
 | `bot/src/chat/commands-food.ts` | `registerFoodCommands(deps, { containers, clock })`: `!food [n] [pen] \| status \| herds`, `!cook`, `!breed`; `isChoreTime`, `foodControllerOf(task)` |
 | `bot/src/skills/food/milk.ts`, `bot/src/tasks/process/milk.ts`, `bot/src/chat/commands-milk.ts` | `!milk`, the milk chore, the stock rule (docs/pve.md "Milk on hand", decision 0096); the click on the cow is `feedTransaction` with an empty bucket held |
+| `bot/src/skills/food/shear.ts`, `bot/src/tasks/process/shear.ts` | `SheepTracker` (colour and sheared flag from the actor data), `countSheep` / `shearTargets`, `bestShears` / `shearsRank`, `Shearer.shear` (walk, the shears in hand, the click, the wool picked up, the pen closed behind), `ShearJob` (the shears carried, stored or crafted), `ShearProcess` (user: `!shear`), `shearReply` (Track FD2) |
+| `bot/src/skills/food/eggs.ts`, `bot/src/tasks/process/eggs.ts` | `eggCounts`, `eggRoom` (stacks of 16), `eggTargets`, `EggPicker.pick` (the pen walked into, its gate closed behind), `EggsProcess` (user: `!eggs`), `EggsChore` (auto: `autoEggs`) (Track FD2) |
+| `bot/src/chat/commands-shear.ts` | `registerShearCommands(deps, { clock })`: `!shear [n] [colour] [r<radius>] \| stop \| status`, `!eggs [r<radius>] \| stop \| status`, the eggs chore and its standing goal, `shearControlOf(task)` (`canShear(colour)` for the obtain job) |
+| `bot/test/unit/fd2.test.ts`, `bot/test/e2e/fd2-shear-eggs.test.ts` (`FD2_NOTES=<file>`) | the tracker, the choice of sheep, the shears, the Shearer on a fake pen, the job's shears, the replies, the eggs and their chore, `!get <colour>_wool`; on bds-home: a pen of 4 sheep (white, red, a lamb, a sheared one) and a chicken pen, the gates checked shut after each run |
 | `packs/truth/src/food.ts` | truth commands `furnace`, `setfurnace`, `herd`, `pen` |
 | `docker/compose.food.yml` | `bds-food` |
 | `bot/src/skills/fish/fisher.ts` | one cast to the reel on the wire (`Fisher.cast`), `findFishSpot` (Track XP1; docs/dev/survival.md "Fishing for experience"), the hook's flight `castFlight` and the cast's plan `planCast` (Track RF27) |
@@ -371,7 +375,62 @@ fenced pen at chorePen ...`. Every check that finds nothing says why in `!food s
 `!breed pen here` (or `!breed pen x y z`): the feet block inside the pen and the ground block under it both work
 (`penNear` tries the given level, one above and one below); it checks there is a fenced pen and sets `chorePen`.
 
+## Shearing and eggs
+
+Track FD2. `!shear` is a user process (`ShearProcess`) around one `ShearJob`; after a pause it runs again on what is
+left and sums the counts. The job gets the shears first and only then walks:
+
+1. **The shears**: `bestShears` over the inventory: shears with more than `toolWearLimit` uses left and allowed by the
+   survival kit's tool rule, ranked by Unbreaking plus Mending levels, then the least damage. None carried: `supply.ensure`
+   takes the best pair from the carried boxes or (at home) the home chests with the same rank; none there and 2 iron
+   ingots carried: the crafter makes a pair (the inventory grid). Else the job ends `no_shears` with the reason.
+2. **The sheep**: `countSheep` over the entities: sheep, not a baby (`BabyTracker`), not sheared (`SheepTracker`),
+   within an area: the bot's radius (16) and, near home, the pens within 24 of home (`penOnly`: a sheep counts there only
+   when `PenDetector` puts it in a pen). A sheep whose ground is water or a drop is skipped, as is one a click was
+   refused on in the last 30 s. Nearest first.
+3. **One sheep**: a `near` goal of 1.8 with `closeDoors` (the navigator closes a gate it opened behind it), then, inside
+   a pen, `closePenGates`; the shears to the hotbar (`HotbarPuller`), the look, `interact mouse_over_entity` and the
+   click (`feedTransaction`, the same right click as a feed and the milk). The sheared flag comes in 3 to 4 ticks; with
+   no flag in 20 ticks the sheep is left for 30 s. Then the wool round it is picked up (`collect` within 4 of the sheep,
+   `closeDoors`, 100 ticks) and the pen's gates closed again. At the end `leavePen`.
+4. A hostile within 16 that can reach the bot (the chore threat rule) ends the run with what it has.
+
+`!get <colour>_wool`: the obtain job's wool leaf is a `shear <ceil(n/2)> <colour>` step when `canShear(colour)` (a
+woolly sheep of the colour in the areas and shears carried, stored or 2 iron ingots to craft them), else `kill sheep
+n` as before. A shear step that brought none of the colour turns shearing off for that colour for the rest of the job
+(`ObtainJob.noShear`), so it hunts next. A coloured wool with no sheep of the colour but its dye carried: white wool
+(sheared when it can be) and the dye in the grid (`dyeStep`); a dye is never made for it.
+
+`!eggs` is a user process (`EggsProcess`) around `EggPicker.pick`: the egg items (`egg`, `brown_egg`, `blue_egg`) in
+the areas (the bot's radius, 16; the pens within 24 of home), not ones the bot threw (`ThrownItems`), nearest first.
+An egg in a pen: walk in with `closeDoors`, `closePenGates`, one pickup over the whole pen (the radius to its corners),
+`closePenGates` again; a loose egg: a pickup within 3 of it. Room is `eggRoom`: a stack of the kind under 16 or an
+empty slot. Eggs are not mob junk any more (`MOB_JUNK` in skills/container/stash.ts): the stash keeps them like any
+item. `EggsChore` (auto, `PRIORITY.chore`): `autoEggs` on, day, no user process, idle, a home set and the bot within
+the home area, eggs lying within 24 of home and room for one; after a pass 30 s (`EGG_RETRY_MS`), 10 min when it got
+none (`EGG_BACKOFF_MS`).
+
+Measured on BDS 1.26.60 (bds-home, the e2e above, 4 runs): `!shear` with 2 iron ingots and no shears crafted a pair
+and sheared the white and the red sheep of a 7 x 7 pen in 12 to 13 s (4.0 to 4.4 s a sheep, the craft and the walk in
+counted), 1 to 3 wool a sheep, the sheared flag 3 to 4 ticks after the click; `!get red_wool 1` with a red sheep in the
+pen ran one `shear 1 red` step in 9 to 11 s; with red dye and white wool carried and no woolly red sheep it crafted the
+wool in 1 s; `!eggs` picked up 5 eggs (4 in a 5 x 5 pen, 1 loose) in 9 to 11 s (1.8 to 2.1 s an egg); the chore took
+2 eggs 8 to 9 s after `autoEggs` went on. The gates were shut after every run. In one run of the four a grown sheep
+was missing from the pen after `!shear` (not found again; the test now lists every sheep within 40 and where it is).
+
 ## Packets
+
+### Shearing
+
+A sheep's colour is the actor data `color` (index 3, a byte: the dye order 0 white, 1 orange, 2 magenta, 3 light blue,
+4 yellow, 5 lime, 6 pink, 7 gray, 8 light gray, 9 cyan, 10 purple, 11 blue, 12 brown, 13 green, 14 red, 15 black); a
+sheep the server never sent a colour for is white. Sheared is the actor flag `sheared` (bedrock-protocol's
+`flags.sheared`), set in `add_entity` and `set_entity_data`, cleared again when the sheep has eaten grass. The vanilla
+sheep (BDS `entities`): `minecraft:interact` with shears in the player's hand, not a baby, `has_component
+is_dyeable`; it runs `minecraft:on_sheared`, drops the `sheep_shear` loot (1 to 3 wool of its colour) and costs the
+shears one use; a cooldown of 2.5 s. The click is the feed's transaction (below) with the shears selected. For tests:
+`/event entity <selector> wololo` turns a sheep red, `minecraft:on_sheared` shears it, `minecraft:ageable_grow_up`
+grows it, and `/summon sheep x y z 0 0 minecraft:entity_born <name>` gives a lamb.
 
 ### Furnace packets
 

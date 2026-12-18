@@ -58,6 +58,7 @@ import { entityFeet } from '../skills/combat/hostiles.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { heldBySave } from '../skills/test/guard.ts';
 import { isChoreTime } from './commands-food.ts';
+import { shearControlOf } from './commands-shear.ts'; // Track FD2
 import { flightLine, preemptPort, StepFlights, type Preempt } from './kit-flights.ts';
 import { HUNT_SEARCH_OUT, huntSearch, searchPorts } from './kit-search.ts';
 import { at as atLevel, type TagLike } from './levels.ts'; // a line's level (decision 0151)
@@ -107,12 +108,12 @@ export const TABLE_SWEEP = 24;
 /** a table within this many blocks of home stays standing (the home's table). */
 export const TABLE_HOME_KEEP = 16;
 /** the steps that walk off (the tables are picked up before them). */
-const WALKS: ReadonlySet<ObtainAction['kind']> = new Set(['gather', 'mine', 'hunt', 'food']);
+const WALKS: ReadonlySet<ObtainAction['kind']> = new Set(['gather', 'mine', 'hunt', 'shear', 'food']);
 
 /** The process each step command starts. */
-const STEP_PROCESS: Readonly<Record<string, string>> = { goto: 'goto', gather: 'gather', mine: 'mine', kill: 'kill', food: 'food', craft: 'craft', smelt: 'smelt', furnace: 'furnace', cook: 'cook', bed: 'bed' };
+const STEP_PROCESS: Readonly<Record<string, string>> = { goto: 'goto', gather: 'gather', mine: 'mine', kill: 'kill', shear: 'shear', food: 'food', craft: 'craft', smelt: 'smelt', furnace: 'furnace', cook: 'cook', bed: 'bed' };
 /** Owner commands that end the job (they move the bot or start other work); `!get` replaces it itself. */
-export const OBTAIN_ABORT_ON: ReadonlySet<string> = new Set(['stop', 'goto', 'come', 'follow', 'kill', 'gather', 'mine', 'farm', 'food', 'sleep', 'home', 'top', 'fly', 'land', 'nether', 'overworld', 'craft', 'explore', 'quarry', 'tunnel', 'build', 'light', 'bring', 'unload', 'milk', 'rockets', 'smelt', 'furnace', 'cook', 'bed']);
+export const OBTAIN_ABORT_ON: ReadonlySet<string> = new Set(['stop', 'goto', 'come', 'follow', 'kill', 'gather', 'mine', 'farm', 'food', 'shear', 'eggs', 'sleep', 'home', 'top', 'fly', 'land', 'nether', 'overworld', 'craft', 'explore', 'quarry', 'tunnel', 'build', 'light', 'bring', 'unload', 'milk', 'rockets', 'smelt', 'furnace', 'cook', 'bed']);
 
 type Slots = readonly (ItemStack | null | undefined)[];
 
@@ -257,6 +258,8 @@ export interface ObtainJob {
   flights?: { text: string; seconds: number; mostly: boolean } | undefined;
   /** the mob kinds the job's hunts have searched for (once a job; a search cut by dusk goes again). */
   searched?: Set<string>;
+  /** Track FD2: wool colours whose shear step got none: their wool is hunted from then on. */
+  noShear?: Set<string>;
 }
 
 /** Item counts of the main inventory (0 to 35). */
@@ -357,7 +360,7 @@ export class ObtainController {
 
   /** The plan options with the job's capped materials. */
   private opts(job: ObtainJob): ObtainOptions {
-    return { ...this.h.options(), capped: new Set(job.capped.keys()) };
+    return { ...this.h.options(), capped: new Set(job.capped.keys()), ...(job.noShear ? { shearOff: job.noShear } : {}) };
   }
 
   /** Start a job; `reply` gets the start line now and the end line later. */
@@ -498,6 +501,14 @@ export class ObtainController {
         job.healWaits = (job.healWaits ?? 0) + 1;
         if (await this.healWait(job, head, a.command)) continue;
         if (job.aborted || job.death) continue;
+      }
+      // Track FD2: a shear step that got none of its wool (the sheep wandered off, the server refused, no shears after
+      // all) is no dead end: that colour's wool is hunted from now on
+      if (a.kind === 'shear' && (after.get(a.item) ?? 0) <= (before.get(a.item) ?? 0)) {
+        (job.noShear ??= new Set()).add(a.colour);
+        this.log.info(`${head()}: !${a.command} got no ${a.item}: hunting it instead`);
+        this.note(job, `no ${a.colour.replace(/_/g, ' ')} sheep sheared: hunted`);
+        continue;
       }
       // a mine step whose pickaxe wore out caps nothing (the next plan makes a fresh one and mines the rest)
       const wornOut = a.kind === 'mine' && toolOk !== undefined && pickaxeWore(slotsBefore, this.h.slots(), a.block, toolOk);
@@ -1324,7 +1335,9 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
       const worn = [...(world.inventory.window(WINDOW_ARMOR)?.slots ?? []), ...(world.inventory.window(WINDOW_OFFHAND)?.slots ?? [])];
       // a bed where the night rule sleeps; the worn-tool rule (a worn pickaxe harvests nothing for the plan)
       const toolOk = survivalKitOf(d.task)?.toolOk;
-      return { ...craft.chainOptions(), furnaceNear: (smeltControlOf(d.task)?.furnaces().length ?? 0) > 0, coalNear: coal, worn, bedNear: (bedControlOf(d.task)?.beds().length ?? 0) > 0, ...(toolOk ? { toolOk } : {}) };
+      // Track FD2: wool sheared before a sheep is killed (chat/commands-shear.ts)
+      const shear = (colour: string): boolean => shearControlOf(d.task)?.canShear(colour) ?? false;
+      return { ...craft.chainOptions(), furnaceNear: (smeltControlOf(d.task)?.furnaces().length ?? 0) > 0, coalNear: coal, worn, bedNear: (bedControlOf(d.task)?.beds().length ?? 0) > 0, ...(toolOk ? { toolOk } : {}), shear };
     },
     onCommand: (fn) => d.chat.onCommand(fn),
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),

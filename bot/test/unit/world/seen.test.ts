@@ -131,6 +131,7 @@ const NO_AREA: Record<string, string> = {
   'tasks/process/nether-owed.ts ParkedReturn': 'the items a trip left at home on its note and what is carried (Track RF19); the take asks the chest memory',
   'tasks/process/farm-new.ts FarmChore': 'the field once it is loaded (an unloaded field gives no verdict and no back-off); its back-off follows a run there',
   'tasks/process/room.ts RoomChore': 'the inventory',
+  'tasks/process/eggs.ts EggsChore': 'the egg items in view within 24 of home (none lying: no verdict, it looks again every second); its back-off follows a pass that picked none up (Track FD2)',
   'tasks/shell-refill.ts BlocksChore': 'its back-off follows a refill that dug where the bot stood',
 };
 

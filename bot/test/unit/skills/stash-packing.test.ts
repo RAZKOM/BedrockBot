@@ -35,9 +35,14 @@ describe('stash packing (Track AV)', () => {
       expect(packClass(n, sand), n).toBe(2);
     }
     // mob drops the bot has no use for: dropped first like rotten flesh (they ended up as a few in every box)
-    for (const n of ['feather', 'arrow', 'egg']) {
+    for (const n of ['feather', 'arrow']) {
       expect(dropFirst(n), n).toBe(true);
       expect(packClass(n, sand), n).toBeUndefined();
+    }
+    // Track FD2: eggs are kept (cake, pumpkin pie): boxed as items of value, never dropped first
+    for (const n of ['egg', 'brown_egg', 'blue_egg']) {
+      expect(dropFirst(n), n).toBe(false);
+      expect(packClass(n, sand), n).toBe(1);
     }
     expect(packClass('arrow', (x) => x === 'arrow')).toBe(0); // unless the job is getting them
     expect(repackJunk('rotten_flesh', sand)).toBe(true);

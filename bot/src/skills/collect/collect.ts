@@ -84,6 +84,8 @@ export interface CollectOptions {
   hardWalks?: number;
   /** the walks plan round falls and jumps onto farmland (GotoOptions.avoidFarmlandDrops; the farmer). */
   avoidFarmlandDrops?: boolean;
+  /** Track FD2: the walks close a door or gate they opened (GotoOptions.closeDoors; the pickups in a pen: the pen stays closed). */
+  closeDoors?: boolean;
   /**
    * Items given up on, with where each lay, kept by the caller across its calls (decision 0006 "Addendum: wood at a
    * player's pace"): an item still lying there is not walked to again; one that moved (the leaves under it decayed) is.
@@ -237,7 +239,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     const goal: NavGoal = n >= 2 ? near : { type: 'any', goals: [near, { type: 'getToBlock', p: cell, reach: 1.6, face: false, low: 2, high: 0 }] };
     // decision 0127: a pickup is worth a short way only (nearWay): an item no such way reaches ends
     // `unreachable` in a few ticks (then the hard walk, or the next item) instead of whole-world searches until the timeout
-    const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos), ...(opts.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}) });
+    const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos), ...(opts.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}), ...(opts.closeDoors ? { closeDoors: true } : {}) });
     if (!g.ok && g.reason === 'interrupted') return result({ ok: false, reason: 'interrupted' });
     const perWalk = Math.min(opts.hardTicks ?? 300, Math.max(120, timeoutTicks)); // a pillar of 4 takes about 60 ticks plus the walk
     const hardOk =

@@ -40,6 +40,7 @@ import { registerSmeltCommands } from '../chat/commands-smelt.ts';
 import { registerBedCommands } from '../chat/commands-bed.ts';
 import { NightShell } from './night-shell.ts';
 import { milkStatusOf, registerMilkCommands } from '../chat/commands-milk.ts';
+import { registerShearCommands } from '../chat/commands-shear.ts'; // Track FD2
 import { registerRocketCommands, rocketsStatusOf } from '../chat/commands-rockets.ts';
 import { elytraStatusOf, registerElytraCommands } from '../chat/commands-elytra.ts';
 import { registerRepairCommands } from '../chat/commands-repair.ts';
@@ -442,6 +443,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerSmeltCommands(d), // !furnace, !smelt, the furnace the cooker makes (after the food commands and the crafter; docs/early-game.md, decision 0099)
       (d) => void registerMendCommands(d, { values: ctx.values }), // !mend, the Mending hold at the furnace takes and orbs near (mendOnTheWay) (after the smelt commands: the cooker, the furnaces; decision 0110)
       (d) => void registerMilkCommands(d, { clock }), // !milk, the milk chore (autoMilk), the trip readiness's milk (after the food commands, the home logistics and the crafter; decision 0096)
+      (d) => void registerShearCommands(d, { clock }), // !shear, !eggs, the eggs chore (autoEggs; Track FD2, after the food commands, the home logistics and the crafter)
       (d) => void registerElytraCommands(d, { clock }), // !elytra, the elytra chore (autoElytra), the trip readiness's and the takeoff's spare elytra (before the rockets: their trip step asks whether the kit flies; after the home logistics and the flight kit; decision 0108)
       (d) => void registerRepairCommands(d, { containers, clock }), // !repair, the renewal chore (autoRepair), the takeoff's hint (after the elytra: its pieces and sources; decision 0121)
       (d) => registerEnchantCommands(d, { containers }), // !enchant, !brew: the enchanting table and the brewing stand (after the farm's clicker and the home logistics; decision 0163)

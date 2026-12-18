@@ -18,7 +18,7 @@ farm from nothing (`!farm new`) and, if you let it, keep that farm and bake brea
 
 `!farm` stops a running `!mine`, and `!mine` stops `!farm`. Guard, flee and the night shelter take over when they
 must; the farm goes on afterwards, also after a death. `!pause` holds it, `!resume` lets it go on. Breeding animals is
-`!breed` (docs/food.md).
+`!breed`, shearing `!shear` and the eggs `!eggs` (docs/food.md).
 
 ## What you see
 

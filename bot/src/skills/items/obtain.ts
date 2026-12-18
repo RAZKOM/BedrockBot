@@ -26,6 +26,13 @@
 //   - a bed target is met by a bed standing where the night rule sleeps (by home, the shelter or the bed waypoint);
 //     one carried is set down (`!bed`); the iron kit ends with one, soft: wool from sheep (`!kill sheep n`), and a hunt
 //     that came back short of the wool drops it.
+// Track FD2 (docs/get.md "Items a recipe makes"): wool is sheared before a sheep is killed:
+//   - a wool of a colour whose grown, woolly sheep are near and the bot can shear (shears carried, stored or made from 2
+//     iron ingots: `shear` in the options) is a shear step (`!shear n <colour>`, n sheep for about 2 wool each); a shear
+//     step that got none of it (`shearOff`) falls back to the hunt;
+//   - a coloured wool with its dye carried and no sheep of that colour to shear is made in the grid from white wool and
+//     the dye (`!craft red_wool n`), the white wool sheared first when it is short; one recipe, so the plan stays cheap
+//     (the job's chain still never dyes).
 // What has no rule here (string by day) stops the job with the reason, never a guess.
 import { toolOf, blockMining, TIER_LEVEL, type ToolTier } from '../../data/mining.ts';
 import { canHarvest } from '../dig/breakTime.ts';
@@ -38,6 +45,7 @@ import type { ItemStack } from '../../world/types.ts';
 import { entryFor, minedItem } from './catalog.ts';
 import { usableSlots, type ToolOk } from './wear.ts';
 import { isLog as gatherCounts } from '../tree/tree.ts'; // Track E5: the logs `!gather` counts
+import { woolColour } from '../food/shear.ts'; // Track FD2
 
 export interface ObtainTarget {
   /** An item name, or `food` (n food items, any kind the bot eats). */
@@ -59,6 +67,7 @@ export type ObtainAction =
   | { kind: 'gather'; n: number; command: string }
   | { kind: 'mine'; block: string; item: string; n: number; command: string }
   | { kind: 'hunt'; mob: string; item: string; n: number; command: string }
+  | { kind: 'shear'; colour: string; item: string; n: number; command: string }
   | { kind: 'food'; n: number; command: string }
   | { kind: 'smelt'; item: string; input: string; n: number; command: string }
   | { kind: 'furnace'; command: string }
@@ -81,6 +90,10 @@ export interface ObtainOptions extends ChainOptions {
   bedNear?: boolean;
   /** Track E4: the worn-tool rule (SurvivalKit.toolOk): a worn tool counts as not carried (wear.ts). */
   toolOk?: ToolOk;
+  /** Track FD2: a grown, woolly sheep of `colour` is near and the bot can shear it (chat/commands-shear.ts canShear). */
+  shear?(colour: string): boolean;
+  /** Track FD2: colours whose shear step got none this job: their wool is hunted. */
+  shearOff?: ReadonlySet<string>;
 }
 
 /**
@@ -177,12 +190,23 @@ export function haveCount(slots: Slots, item: string, worn?: Slots): number {
   return n;
 }
 
-type RawAction = Extract<ObtainAction, { kind: 'gather' | 'mine' | 'hunt' }>;
+type RawAction = Extract<ObtainAction, { kind: 'gather' | 'mine' | 'hunt' | 'shear' }>;
+
+/** Track FD2: the sheep a shear step goes to for n wool (a sheep gives 1 to 3, 2 on average). */
+export function sheepFor(wool: number): number {
+  return Math.max(1, Math.ceil(wool / 2));
+}
+
+/** Track FD2: the shear step for n wool of `colour`, when a sheep of it can be sheared now (and it was not tried in vain). */
+function shearAction(item: string, colour: string, n: number, o: ObtainOptions | undefined): Extract<ObtainAction, { kind: 'shear' }> | undefined {
+  if (!o?.shear || o.shearOff?.has(colour) || !o.shear(colour)) return undefined;
+  return { kind: 'shear', colour, item, n, command: `shear ${sheepFor(n)} ${colour}` };
+}
 
 /** The leaf's action, or a reason (no rule). Track E2: a smelted material is its raw input's (mined) action. */
-function leafAction(leaf: ChainLeaf): RawAction | { kind: 'none'; reason: string } {
+function leafAction(leaf: ChainLeaf, o?: ObtainOptions): RawAction | { kind: 'none'; reason: string } {
   if (isLog(leaf.item) || leaf.item === 'minecraft:logs') return { kind: 'gather', n: leaf.n, command: `gather ${leaf.n}` };
-  if (isWool(leaf.item)) return { kind: 'hunt', mob: 'sheep', item: leaf.item, n: leaf.n, command: `kill sheep ${leaf.n}` };
+  if (isWool(leaf.item)) return shearAction(leaf.item, woolColour(leaf.item) ?? 'white', leaf.n, o) ?? { kind: 'hunt', mob: 'sheep', item: leaf.item, n: leaf.n, command: `kill sheep ${leaf.n}` };
   const block = minedBlockFor(leaf.item);
   if (block) return { kind: 'mine', block, item: leaf.item, n: leaf.n, command: `mine ${block} ${leaf.n}` };
   return { kind: 'none', reason: `no way to get ${leaf.item} yet (it is not gathered, mined or hunted)` };
@@ -196,7 +220,7 @@ function smeltLeaf(item: string): { inputs: readonly string[]; input: string; bl
   return inputs && input && block ? { inputs, input, block } : undefined;
 }
 
-const RANK = { gather: 0, mine: 1, hunt: 2 } as const;
+const RANK = { gather: 0, mine: 1, shear: 2, hunt: 2 } as const;
 
 /** The first named ingredient of the item's recipes that cannot be had (an iron pickaxe's iron ingot), or undefined. */
 function blockingIngredient(index: Index, item: string, slots: Slots, o: ChainOptions): string | undefined {
@@ -315,6 +339,8 @@ export function nextAction(index: Index, targets: readonly ObtainTarget[], carri
   const items = all.filter((t) => t.item !== 'food' && !(t.item === 'furnace' && o.furnaceNear) && !(t.item === 'bed' && o.bedNear));
   // worn armour and the offhand's shield count as carried: the chain plans what is short of the rest
   const short = items.filter((t) => haveCount(slots, t.item, o.worn) < t.n).map((t) => ({ ...t, n: t.n - worn(t.item) }));
+  const dyed = dyeStep(short, slots, o);
+  if (dyed) return dyed;
   const oo: ChainOptions = chainOpts(o);
   const plan = planChain(index, short, slots, oo);
   if (short.length > 0 && plan.missing.length === 0) {
@@ -337,7 +363,7 @@ export function nextAction(index: Index, targets: readonly ObtainTarget[], carri
         else smelts.push({ item: leaf.item, input: s.input, n: leaf.n });
         continue;
       }
-      const a = leafAction(leaf);
+      const a = leafAction(leaf, o);
       if (a.kind === 'none') {
         if (index.byOutput(leaf.item).length === 0) return { kind: 'stuck', reason: short.some((t) => t.item === leaf.item) ? `no recipe for ${leaf.item}` : a.reason };
         const cause = blockingIngredient(index, leaf.item, slots, oo);
@@ -415,6 +441,31 @@ export function nextAction(index: Index, targets: readonly ObtainTarget[], carri
     if (have < food.n) return { kind: 'food', n: food.n - have, command: `food ${food.n - have}` };
   }
   return { kind: 'done' };
+}
+
+/**
+ * Track FD2: a coloured wool target with its dye carried and no sheep of that colour to shear: crafted from white wool
+ * and the dye (one recipe; the job's chain never dyes), the white wool sheared first when none is carried. undefined:
+ * no such target (the plan goes on as before: the shear or the hunt for that colour).
+ */
+function dyeStep(short: readonly ObtainTarget[], slots: Slots, o: ObtainOptions): ObtainAction | undefined {
+  for (const t of short) {
+    const colour = woolColour(t.item);
+    if (!colour || colour === 'white' || t.item !== `${colour}_wool`) continue;
+    if (o.shear && !o.shearOff?.has(colour) && o.shear(colour)) continue;
+    const need = t.n - carried(slots, t.item);
+    const dye = carried(slots, `${colour}_dye`);
+    if (need <= 0 || dye <= 0) continue;
+    const k = Math.min(need, dye);
+    const white = carried(slots, 'white_wool');
+    if (white > 0) {
+      const n = Math.min(k, white);
+      return { kind: 'craft', item: t.item, n, command: `craft ${t.item} ${n}` };
+    }
+    const sh = shearAction('white_wool', 'white', k, o);
+    if (sh) return sh;
+  }
+  return undefined;
 }
 
 /** Raw food items carried (what the cook step cooks). */

@@ -91,7 +91,7 @@ export function beforeDusk(n: Pick<ObtainNight, 'time' | 'dusk'>, lead = REFILL_
 
 /** `15 of 33`: how far the step came, by the item it was for (`gained` items otherwise). */
 export function stepProgress(a: ObtainAction, before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>, gained: number): string {
-  if (a.kind === 'mine' || a.kind === 'hunt' || a.kind === 'smelt') {
+  if (a.kind === 'mine' || a.kind === 'hunt' || a.kind === 'shear' || a.kind === 'smelt') {
     const item = a.kind === 'smelt' ? a.input : a.item;
     if (a.kind === 'smelt') return `${Math.max(0, (before.get(item) ?? 0) - (after.get(item) ?? 0))} of ${a.n} in the furnace`;
     return `${Math.max(0, (after.get(item) ?? 0) - (before.get(item) ?? 0))} of ${a.n}`;

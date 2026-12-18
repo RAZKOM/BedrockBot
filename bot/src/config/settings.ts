@@ -177,6 +177,7 @@ export const SETTING_DEFS = {
   autoBreed: { kind: 'boolean', default: false, description: 'breed the animals of chorePen as a chore (every 10 min while it holds fewer than 8 adults of a kind)' },
   milkKeep: { kind: 'number', default: 2, min: 0, max: 9, integer: true, unit: 'buckets', description: 'milk buckets kept against poison: a long trip fetches them from the boxes and home chests, !unload keeps them; 0 = off' },
   autoMilk: { kind: 'boolean', default: false, description: 'by day, idle at home under milkKeep: refill the empty buckets at a cow within 24 of home' },
+  autoEggs: { kind: 'boolean', default: false, description: 'by day, idle at home: pick up the eggs on the ground within 24 of home (a chicken pen: in through the gate, closed behind); eggs are kept, never thrown' }, // Track FD2
   milkCraft: { kind: 'boolean', default: true, description: 'with no bucket anywhere, craft one from 3 iron ingots' },
   milkRange: { kind: 'number', default: 24, min: 24, max: 96, integer: true, unit: 'blocks', description: 'how far !milk far (and autoMilk, from home) walk by day to a cow, mooshroom or goat seen' },
   chorePen: { kind: 'text', default: 'none', values: 'x y z|none', parse: (raw: string) => parseBlockText(raw, 'chorePen'), description: 'the pen (fence-enclosed) whose animals the breeding chore and the food chore may use: a block inside it (where the animals stand, or the ground under them; !breed pen here sets it), or none' }, // merge: AD's parseBlockText

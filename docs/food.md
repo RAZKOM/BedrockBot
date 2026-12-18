@@ -2,7 +2,8 @@
 
 The bot keeps itself fed: it hunts cows, pigs, sheep, chickens and rabbits, fishes, cooks the meat and fish in a furnace
 or smoker near home, and refills its food during a long job.
-It leaves your penned farm animals alone, remembers where herds were, and can breed a pen of animals for you.
+It leaves your penned farm animals alone, remembers where herds were, and can breed a pen of animals for you, shear
+its sheep and pick up its eggs.
 
 The commands need walking on and are owner only; without walking they answer `<command> needs a task that can walk
 (...)`. Eating itself is the survival kit's ([survival.md](survival.md)).
@@ -19,11 +20,16 @@ The commands need walking on and are owner only; without walking they answer `<c
 | `!fish [n]` | fish at open water within 32 blocks until n catches (1 to 256, default 10), then cook the raw cod and salmon at a furnace near. Example: `!fish 10` |
 | `!fish <m>m` | the same for m minutes (1 to 120): `!fish 5m`, `!fish 5 min` |
 | `!fish status` / `!fish stop` | the catches so far and the rod; stop it (`!stop` does too) |
+| `!shear [n] [colour] [r<radius>]` | shear the grown sheep within 16 blocks (radius 4 to 48) and in the pens within 24 of home, at most n (1 to 64), only that colour when given, and pick the wool up. Example: `!shear`, `!shear 3 red` |
+| `!shear status` / `!shear stop` | the sheep near by colour, the shears and the last run; stop it |
+| `!eggs [r<radius>]` | pick up the eggs on the ground within 16 blocks (4 to 48) and in the chicken pens within 24 of home. Example: `!eggs` |
+| `!eggs status` / `!eggs stop` | the eggs lying near and carried; stop it |
 | `!breed [type] [n]` | feed n pairs (1 to 8, default 1) of adult animals within 16 blocks so they breed. Example: `!breed cow 2` |
 | `!breed pen here` | standing inside a pen: make it the pen the bot keeps (also `!breed pen x y z`, `!breed pen none`) |
 | `!breed status` | the pen, its animals now, the breeding chore's last check and run |
 
-`!get beef` and `!get food 6` start the same hunt ([get.md](get.md)). `!stop` ends a hunt, a fishing, a cook or a breeding,
+`!get beef` and `!get food 6` start the same hunt ([get.md](get.md)); `!get red_wool 4` shears a red sheep before it
+kills one. `!stop` ends a hunt, a fishing, a shearing, an egg round, a cook or a breeding,
 `!pause` holds it; a fight, a flight or the night interrupts it and it goes on afterwards.
 
 ## What you see
@@ -156,6 +162,50 @@ raw fish is carried any more its promise to cook them at home reads `none left r
 `!pause`, a fight, a flight or the night interrupt it; it walks back to the bank and fishes on afterwards, the catches
 kept.
 
+## Shearing
+
+`!shear` shears every grown sheep with wool near the bot and in the pens at home, and picks the wool up:
+
+```
+!shear
+shearing 2 sheep of 2 near
+shear: 2 sheep sheared (1 white, 1 red), 5 wool picked up (3 white, 2 red) in 12 s, 4.0 s a sheep; left: 1 lamb, 3 sheared; shears crafted from 2 iron ingots; shears 236 uses left
+```
+
+- **Which sheep**: grown ones with wool, within 16 blocks of the bot (or the radius given) and, near home, the sheep in
+  a pen within 24 blocks of home. Lambs and sheep already sheared are left; the end line counts them. A sheep in water
+  or over a drop is not walked to. A colour (`!shear red`, `!shear light_gray`, also `silver` and `grey`) takes that
+  colour only.
+- **Never a hit**: the bot holds the shears and uses them on the sheep (a right click), as a player does. It never
+  attacks a sheep for its wool here; the sheep stays, grows its wool back by eating grass and can be shorn again.
+- **The wool**: a sheep drops 1 to 3 wool of its colour; the bot picks it up round the sheep before the next one.
+- **The pen**: it opens the gate, walks in, closes the gate behind itself, shears, closes the gate again after each
+  pickup and when it leaves. A sheep that slips out while the gate is open is not chased.
+- **The shears**: the best pair carried, else one from its boxes or the chests at home, else it crafts a pair from 2
+  iron ingots it carries. Unbreaking or Mending first, then the least worn; never a pair worn down to `toolWearLimit`.
+  A shearing costs the shears one use (238 in all).
+- **How long**: on a test server about 4 s a sheep in a pen of 7 x 7 (the craft and the walk in counted in the first),
+  9 to 11 s for a single sheep from 6 blocks off.
+
+## Eggs
+
+`!eggs` picks up the eggs (white, brown and blue) lying within 16 blocks of the bot and in the chicken pens within 24
+of home:
+
+```
+!eggs
+picking up eggs: 5 eggs (4 egg, 1 brown egg)
+eggs: 5 eggs (4 egg, 1 brown egg) picked up in 9 s, 1.8 s an egg; 19 carried
+```
+
+- A pen is entered through its gate and the gate is closed behind, after the pickup and when it leaves.
+- Eggs are kept: they are never thrown as junk (cake and pumpkin pie need them). They stack to 16, so a full stack
+  takes a new slot; with no room for an egg the rest are left lying and the end line says how many.
+- Eggs the bot threw itself are not picked up again.
+- **By itself** (`autoEggs`, off by default): by day, idle within 24 blocks of home, with eggs lying in that area and
+  room for them, it picks them up, then waits at least 30 s (10 min after a run that picked up none).
+- **How long**: about 2 s an egg on a test server (5 eggs, 4 in a pen of 5 x 5 and 1 loose, in 9 to 11 s).
+
 ## Settings
 
 Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chorePen 120 64 -30`.
@@ -168,6 +218,7 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `foodLeave` | 0 | wild adults of each kind left alive within 48 blocks (0 to 16); raise it near a farm whose fences the bot does not see as a pen |
 | `foodStock` | 40 | food points a job of a minute or more keeps carried (0 to 400; 0 = a job never stops for food) |
 | `cookFurnace` | on | with raw food and no furnace near, craft one from 8 cobblestone and set it down by home |
+| `autoEggs` | off | by day, idle at home: pick up the eggs on the ground within 24 of home (a chicken pen: in through the gate, closed behind) |
 | `autoBreed` | off | breed the pen's animals by itself |
 | `chorePen` | none | the pen (a block inside it) the breeding chore keeps and the hunt may take down to 2 of a kind; `!breed pen here` sets it |
 
@@ -195,6 +246,15 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `cook: timeout in the furnace` | the furnace stopped cooking with fuel in it; check the furnace |
 | `breed: no wheat for the cows (2 per pair): hand me 4, or !bring wheat 4 from the chests at home` | give it the kind's food; nothing was started |
 | `breed: no two cows ready within 16 blocks of me or in the pen at X Y Z (babies, and parents fed in the last 5 minutes, do not count): call me to them and try again` | wait 5 minutes or bring it nearer; a pair must be on the same side of every fence. It looks round itself first, then in the pen set with `!breed pen here` when that pen is within 48 blocks; nothing was started, so no failed job is noted |
+| `shear: no sheep sheared; no sheep to shear within 16 blocks or in the pen at home (1 lamb, 3 sheared)` | every sheep near is a lamb or already sheared: wait for the wool to grow back (they eat grass), or call it to other sheep |
+| `shear: no sheep sheared; no shears (carried, in my boxes or at home) and no 2 iron ingots to make some` | give it shears or 2 iron ingots |
+| `shear: no sheep sheared; the sheep near were not sheared (the server refused)` | the server refused the click (a lamb that looked grown, a sheep just sheared); those sheep are left for 30 s |
+| `shear: ...; stopped for a zombie 7 blocks away` | a hostile came near and the fight took over; `!shear` again when it is over |
+| `shear: ...; the shears wore down to toolWearLimit` | the pair reached `toolWearLimit` during the run: mend or repair it, or give it another |
+| `usage: !shear [n 1..64] [colour] [r<radius 4..48>] \| stop \| status` | the count, the colour word or the radius |
+| `eggs: no eggs on the ground near me or by home` | no eggs lying in reach: chickens lay one every 5 to 10 minutes |
+| `eggs: ...; 3 left lying (no room: eggs stack to 16)` | no room for another egg: empty some slots |
+| `eggs: ...; stopped for a zombie 7 blocks away` | a hostile came near; `!eggs` again when it is over |
 | `breed: the cows did not take the food` | the animals refused; try again later |
 | `breed: stopped after 0/1 pairs` | `!stop` or another command ended it |
 | `food while building <label>: 0 food points carried (under foodMin 10), and the home chests hold no food: put food in a home chest (...)` | a build ran low and home has no food (by the chest memory; `!chests scan` reads them again); the build goes on |
@@ -205,8 +265,9 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 
 ## What it does not do
 
-- It does not shear sheep or collect eggs; crops are `!farm`'s. It does not fish from a boat, in the Nether, or
-  through ice.
+- Crops are `!farm`'s. It does not fish from a boat, in the Nether, or through ice.
+- It does not dye sheep, and shears no sheep by itself (only `!shear` and `!get <colour>_wool`); the eggs chore is
+  off until you turn `autoEggs` on. It does not hatch eggs.
 - A pen bigger than 25 x 25, on a slope whose fence steps up, or not fully loaded is not seen as a pen (its animals
   count as wild); a barn without any fence, wall or gate neither.
 - The food chore does not hunt farther than 64 blocks from home, nor at night.

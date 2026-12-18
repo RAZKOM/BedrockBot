@@ -139,12 +139,12 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   light: (a) => (a.some((w) => w.toLowerCase() === 'instant') ? 'owner' : 'member'), // decision 0174: torches a member's; `instant` sets them with /setblock (a world command); its `!light yes` waits only for the owner who asked
   answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', chests: 'member', colors: 'member',
   come: 'member', compact: 'member', cook: 'member', craft: 'member', do: 'member', drop: 'member', eat: 'member',
-  elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fish: 'member', fly: 'member', follow: 'member',
+  eggs: 'member', elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fish: 'member', fly: 'member', follow: 'member',
   food: 'member', furnace: 'member', gather: 'member', get: 'member', goals: 'member', goto: 'member', hold: 'member', home: 'member',
   kill: 'member', land: 'member', learn: 'member', mend: 'member', milk: 'member', mine: 'member', nether: 'member',
   no: 'member', notify: 'member', offhand: 'member', overworld: 'member', pause: 'member',
   portal: 'member', quarry: 'member', repair: 'member', resume: 'member', rockets: 'member', say: 'member',
-  select: 'member', shelter: 'member', smelt: 'member', stock: 'member', stop: 'member', top: 'member', trade: 'member', tunnel: 'member',
+  select: 'member', shear: 'member', shelter: 'member', smelt: 'member', stock: 'member', stop: 'member', top: 'member', trade: 'member', tunnel: 'member',
   unload: 'member', wp: 'member', yes: 'member',
 };
 
