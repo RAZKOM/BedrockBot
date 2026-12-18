@@ -19,6 +19,7 @@ import { Avoidance, DEFAULT_AVOID_MOB_RADIUS, DEFAULT_AVOID_SPAWNER_RADIUS, Spaw
 import { wireItemOf } from '../place/place.ts';
 import { exchangeFor, setExchange } from '../container/exchange.ts';
 import { pickupLevel, pickupLine, setThrown, thrownFor, throwSpots, ThrownItems } from '../inventory/thrown.ts';
+import { isOwnDrop, LootMarks, lootMarksOf, setLootMarks } from '../inventory/owned.ts';
 import { strayGear } from '../inventory/junk.ts';
 import { ARMOUR_SLOT_NAMES, ArmourController, type EquipResult, type WearResult } from './armour.ts';
 import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type EatResult, type EatState } from './eat.ts';
@@ -232,6 +233,8 @@ export class SurvivalKit {
   private pauseEatUntil = 0;
   /** the item actors the bot threw (undefined without an entity tracker). */
   thrown: ThrownItems | undefined;
+  /** Track RF36: the mob gear the bot picked up that is not its own (skills/inventory/owned.ts; with an entity tracker). */
+  loot: LootMarks | undefined;
   /**
    * Track RF9 (W15): the job running now (a user process's name), if any: a pickup during one is logged at debug, one
    * with nothing running at info (chat/commands-home.ts wires the process manager).
@@ -299,8 +302,15 @@ export class SurvivalKit {
       this.thrown = t;
       setThrown(world.inventory, t);
       this.unsubs.push(world.entityTracker.onAdd((e) => t.added(e)));
+      // Track RF36: the mob gear picked up that is not the bot's own (the junk rule throws only that)
+      const loot = new LootMarks({ slots: () => [...world.inventory.slots.slice(0, 36), ...(world.inventory.window(120)?.slots ?? []), ...(world.inventory.window(119)?.slots ?? [])], log: this.log });
+      loot.ownDrop = (item) => isOwnDrop(world.inventory, item); // the stacks the bot's own death dropped
+      this.loot = loot;
+      setLootMarks(world.inventory, loot);
+      this.unsubs.push(world.inventory.onChange((window) => (window === 0 || window === 119 || window === 120 ? loot.update() : undefined)));
       const offTake = world.entityTracker.onTake?.((e, by) => {
         const mine = by === world.self.runtimeId;
+        if (mine && e.item) loot.picked(e.item, t.has(e.runtimeId));
         // Track RF9 (W15): every pickup has a line (a lead came into the inventory with none); Track RF10 (F4, W9): an own
         // throw back always at info, at debug inside a collect or a job that picks up its own work, at info otherwise
         const own = t.has(e.runtimeId);
@@ -352,6 +362,7 @@ export class SurvivalKit {
   dispose(): void {
     if (exchangeFor(this.d.world.inventory) === this.exchange) setExchange(this.d.world.inventory, undefined);
     if (this.thrown && thrownFor(this.d.world.inventory) === this.thrown) setThrown(this.d.world.inventory, undefined);
+    if (this.loot && lootMarksOf(this.d.world.inventory) === this.loot) setLootMarks(this.d.world.inventory, undefined);
     for (const u of this.unsubs.splice(0)) u();
     this.hunger.dispose();
     this.eater.cancel();

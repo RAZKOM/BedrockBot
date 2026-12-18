@@ -87,6 +87,7 @@ import { canHarvestWith } from '../skills/items/obtain.ts'; // Track B3: the sca
 import { isWorn, keptForMending, usableSlots } from '../skills/items/wear.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { junkPickup, type JunkItem, type JunkOptions } from '../skills/inventory/junk.ts';
+import { ownedGearSlots } from '../skills/inventory/owned.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { WINDOW_ARMOR } from '../skills/survival/armour.ts';
 import type { ItemStack, Vec3 } from '../world/types.ts';
@@ -4410,7 +4411,8 @@ export function kitSpare(slots: readonly (ItemStack | null | undefined)[]): Set<
 export function buildPickupFilter(inventory: { slots: readonly (ItemStack | null | undefined)[]; window?(id: number): { slots: readonly (ItemStack | null | undefined)[] } | undefined }, opts: Pick<JunkOptions, 'junk' | 'keepMobGear' | 'protect' | 'stored' | 'boxed' | 'bowGear'>): (item: ItemStack) => boolean {
   const items: JunkItem[] = inventory.slots.slice(0, 36).flatMap((x, i) => (x && x.count > 0 && !isShulkerBox(x.name) ? [{ slot: i, name: x.name, count: x.count, damage: x.damage, enchants: x.enchants }] : []));
   const worn = (inventory.window?.(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
-  return (item) => !junkPickup(item, items, { ...opts, worn });
+  const owned = ownedGearSlots(inventory); // Track RF36: the bot's own gear is what it has, never judged itself
+  return (item) => !junkPickup(item, items, { ...opts, worn, ...(owned.size ? { keep: owned } : {}) });
 }
 
 /** Track B2: what the home chests hold by item (loose and in shulker boxes), from the chest memory. */

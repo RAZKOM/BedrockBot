@@ -247,6 +247,11 @@ export interface EnderSessionOptions {
   findR?: number;
   /** A remembered one this far is walked to (default WALK_R; 0: none). */
   walkR?: number;
+  /**
+   * Track RF36: judge from here, not from the body (the re-kit after a death asks from home and from the respawn point,
+   * then walks there and asks again). Only `pick` and `why` read it.
+   */
+  from?: Vec3;
 }
 
 const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
@@ -283,7 +288,7 @@ export class EnderOps {
    * dimension (used when none is carried).
    */
   pick(o: EnderSessionOptions = {}): { near?: Vec3; far?: Vec3 } {
-    const me = this.d.position();
+    const me = o.from ?? this.d.position();
     if (!me) return {};
     const dim = this.d.dimension();
     const home = this.d.home();

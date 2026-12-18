@@ -62,6 +62,12 @@ export interface ChestRecord {
    */
   silk?: Record<string, number>;
   /**
+   * Track RF36: loose items with any enchantment by name when read (the vault's fill asks a chest only for the plain ones
+   * it holds: on the Realm 7 of 18 withdraws opened a chest whose pieces of the name were all enchanted and took nothing);
+   * absent: read before it was kept.
+   */
+  enchanted?: Record<string, number>;
+  /**
    * Track RF12 (W4): the highest Lure level of the loose fishing rods when read (a rod's price as a source of experience:
    * a Lure III rod taken out of a chest was priced at the plain rate); absent: no rod with Lure, or read before it was kept.
    */
@@ -342,6 +348,7 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     ...(o.fullStacks && typeof o.fullStacks === 'object' && Object.keys(numbers(o.fullStacks)).length ? { fullStacks: numbers(o.fullStacks) } : {}),
     ...(o.mending && typeof o.mending === 'object' ? { mending: numbers(o.mending) } : {}),
     ...(o.silk && typeof o.silk === 'object' ? { silk: numbers(o.silk) } : {}),
+    ...(o.enchanted && typeof o.enchanted === 'object' ? { enchanted: numbers(o.enchanted) } : {}),
     ...(Number(o.lure) > 0 ? { lure: Number(o.lure) } : {}),
     ...(Number(o.bow) > 0 ? { bow: Number(o.bow) } : {}),
     ...(Array.isArray(o.elytra) && o.elytra.length ? { elytra: wearList(o.elytra) } : {}),

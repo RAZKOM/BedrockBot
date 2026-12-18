@@ -46,3 +46,24 @@ did not have and could not make.
   the vault swap, the loose ender step, junk drops, the box step (with the swap again), the trip home.
 - The chore ships off; it is turned on after a Realm check with the owner's home (its books may hold no Silk Touch one).
 - Later: a bank vault (the vault holding what the bot keeps for the owner, browsable) is not built.
+
+## Addendum (2026-12-18): the re-kit comes before the chores (Track RF36)
+
+On the Realm (check 36, keepInventory off for it) the food chore hunted bare-handed for 2 minutes right after a
+respawn by home, and the re-kit then judged the ender chest from where the hunt ended: none near, no re-kit, nothing
+said. Decided:
+
+- After a death that lost the bot's things the trip home, the pick-up of its own drops near the spot and the re-kit
+  come before every chore (food, bow kit, unload, farm, mend); the chores wait until the re-kit has run or said why not
+  (tasks/after-death.ts, at most 6 minutes). A hunt with no weapon and no armour is no longer the first thing it does.
+- The ender chest is judged from the body, from home and from the respawn point, walked to, and judged again there.
+  A re-kit that still cannot run is said once, when the vault holds an emergency box.
+- Its own drops come first while they lie within 8 blocks of the spot and the bot is within 32 of it; the re-kit then
+  fills only what it still lacks of what it had.
+- The fill opens no chest whose read holds only enchanted pieces of a plain need's kind (7 of 18 withdraws took
+  nothing on the Realm), takes food from the bot's own surplus over its food keep first, and says `only in boxes at
+  home` for a kind the home holds only in boxes. It still never opens the owner's boxes: a box of rockets is the
+  owner's store, and taking out of it would need the same rules as a build's boxes (never a named box, never the
+  flight kit's); that stays later work.
+- `!get silk_touch_pickaxe` says plainly that no Silk Touch book is at home when the books read have none, and the job's
+  away note carries that reason.

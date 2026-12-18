@@ -343,16 +343,24 @@ chest, the vault is the bot's kit that it can reach anywhere.
   free (read 3 min ago)`), `!vault status` adds the Silk Touch pickaxe and the chore, and the web
   panel's Storage view shows the same card.
 - **Filling it** takes only what the kit names, from what the bot carries beyond its own reserves (rockets beyond
-  `fireworksKeep`, blocks beyond `throwawayMin`) and from the chests at home, and only loose stacks: it never opens a
-  box you stored. It never takes from a furnace's or smoker's chest of a machine (such as a hopper smelter), from boxes
+  `fireworksKeep`, blocks beyond `throwawayMin`, food beyond the larger of `foodStock` and `foodMin` in hunger points)
+  and from the chests at home, and only loose stacks: it never opens a box you stored. When what it lacks is at home
+  only in boxes it says so (`rockets: only in boxes at home`) instead of `not at home`. Armour and tools for the box are
+  plain ones: a chest whose last read holds only enchanted pieces of a kind is not opened for that kind. It never takes from a furnace's or smoker's chest of a machine (such as a hopper smelter), from boxes
   kept for a build, or from boxes you named. Empty boxes come from the spare boxes at home. `!vault fill` fills it
   now; the chore does it by itself when `autoVault` is on (off by default): only at home, while the bot is idle, with
   no threat near, a step at a time, and any job, fight or command interrupts it. It never walks off to fill the vault.
-- **After a death.** The bot respawns with nothing, but its ender inventory stays. When it respawns with no armour and
-  no sword, pickaxe or axe, and the emergency box holds something, it takes the box out at an ender chest standing at
-  home or known within 64 blocks of where it respawned (it carries none after a death), puts on the armour, keeps the
-  tools and food, and puts the box back: `vault: re-kitted from my emergency box (73 items); wearing 4 pieces`. A job
-  that walks back for its things after a death goes first, and then there is no re-kit.
+- **After a death.** The bot respawns with nothing, but its ender inventory stays. After a death that dropped its
+  things, the trip home, the pick-up of its own drops near where it died and the re-kit come before every chore
+  ([survival.md](survival.md) "After a respawn"). When it respawns with no armour and no sword, pickaxe or axe, and the
+  emergency box holds something, it takes the box out at an ender chest standing at home or known within 64 blocks
+  (it carries none after a death), puts on the armour, keeps the tools and food, and puts the box back: `vault:
+  re-kitted from my emergency box (73 items); wearing 4 pieces`. The ender chest is looked for from where the bot
+  stands, from home and from where it respawned; one found from home or the respawn point is walked to. When it got
+  part of its things back from the ground it takes out only what it still lacks of what it had (`vault: re-kitted from
+  my emergency box (17 items: helmet, sword, food)`). When the re-kit cannot run after such a death and the vault holds
+  an emergency box, it says why once: `vault: no re-kit after my death: ...`. A job that walks back for its things
+  after a death goes first, and then there is no re-kit.
 - **Rockets on a trip.** When a flight is short of rockets and crafting cannot make them, the bot takes rockets out of
   the rocket box and flies on: `fly: took 64 rockets out of my ender vault; going on`.
 - **A full inventory far from home.** With bulk boxes in the vault and the carried ender chest and a Silk Touch pickaxe
@@ -425,8 +433,10 @@ still drop as they always did.
 | `get ender_chest: ... 1 eye of ender short ...` | put an eye of ender in a chest at home; `!get obsidian` for the obsidian |
 | `put: a Mending elytra never goes into the ender chest` | it stays with the bot or at home |
 | `get silk_touch_pickaxe: no Silk Touch book in the chests at home ...` | put a Silk Touch book in a chest at home; the bot makes no books |
+| `get silk_touch_pickaxe: no Silk Touch book at home (the 80 enchanted books there have none; ...)` | the books at home were read and none has Silk Touch: put one in a chest at home |
 | `get silk_touch_pickaxe: the book costs 4 levels at the anvil and I have 2` | let the bot gather experience (`!mend` or a fight), then ask again |
-| `vault: no re-kit: ...` | the reason says what was missing (no ender chest near and no Silk Touch pickaxe carried, no room) |
+| `vault: no re-kit after my death: ...` | the reason says what was missing (no ender chest near home, where it respawned or where it stands, the emergency box empty, no room) |
+| `vault: ...; rockets: only in boxes at home` | the vault takes loose stacks only: put loose rockets in a chest at home, or empty a box of them |
 | `vault: ...; making the rockets box failed: no empty shulker box carried` | put empty shulker boxes in a chest at home |
 
 ## What it does not do

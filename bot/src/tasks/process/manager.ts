@@ -198,8 +198,8 @@ export class ProcessManager {
   /** `!stop`'s quiet: until this time (now()) the auto processes under the commands wait (quiet()). */
   private quietUntil: number | undefined;
   private quietCount = 0;
-  /** Track RF11: the trips that own the body now (own), each with what it is for. */
-  private readonly trips = new Map<object, string>();
+  /** Track RF11: the trips that own the body now (own), each with what it is for (Track RF36: and the chores it lets run). */
+  private readonly trips = new Map<object, { why: string; lets: ReadonlySet<string> }>();
   private readonly now: () => number;
   /** The watchdog's body signal (Track RF12: where the body stands, for CHORE_DROP_R). */
   private readonly body: (() => BodySignal | undefined) | undefined;
@@ -422,10 +422,11 @@ export class ProcessManager {
    * the 64 ms between a walk to a takeoff site and its flight). Danger and survival interrupt as ever (they rank over the
    * chores) and the walk home is not held (a trip home walks as it). The returned release ends the hold at once: nothing
    * waits after a trip; a second call does nothing. Replaces Track FR3's 5 s hold after each step.
+   * Track RF36: `lets` names chores this hold lets run (after a death, the pick-up of the bot's own drops comes first).
    */
-  own(why: string): () => void {
+  own(why: string, lets: readonly string[] = []): () => void {
     const key = {};
-    this.trips.set(key, why);
+    this.trips.set(key, { why, lets: new Set(lets) });
     this.arbitrate();
     return () => {
       if (this.trips.delete(key)) this.arbitrate();
@@ -452,7 +453,7 @@ export class ProcessManager {
 
   /** Track RF11: what the trip that owns the body is for (the newest; undefined: no trip owns it). */
   get ownedBy(): string | undefined {
-    return [...this.trips.values()].at(-1);
+    return [...this.trips.values()].at(-1)?.why;
   }
 
   /**
@@ -592,7 +593,13 @@ export class ProcessManager {
   private choreHeld(p: Process): boolean {
     if (this.quietHeld(p)) return true;
     if (p.kind === 'auto' && !CREATIVE_RUNS.has(p.name) && this.creative?.() === true) return true; // Track B33
-    return (this.choresHeldFor !== undefined || this.trips.size > 0) && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
+    return (this.choresHeldFor !== undefined || this.tripHolds(p)) && isChore(p);
+  }
+
+  /** Track RF36: a trip's hold holds this chore (one that names it in `lets` lets it run). */
+  private tripHolds(p: Process): boolean {
+    for (const t of this.trips.values()) if (!t.lets.has(p.name)) return true;
+    return false;
   }
 
   /**

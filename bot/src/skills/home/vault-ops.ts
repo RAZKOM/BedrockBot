@@ -46,9 +46,12 @@ export interface VaultOpsDeps {
   /** `vaultMendingElytra`: a spare elytra with Mending may go in. */
   mendingElytra(): boolean;
   /** `n` more of `name` loose out of the chests at home (only the stacks `accept` takes); how many came. */
-  fromHome?(name: string, n: number, accept: (st: ItemStack) => boolean, cancelled: () => boolean): Promise<{ got: number; why?: string | undefined }>;
-  /** Of `name`, what the bot carries over its own keep (the vault may take that first). */
-  surplus?(name: string): number;
+  fromHome?(name: string, n: number, accept: (st: ItemStack) => boolean, cancelled: () => boolean, plain?: boolean): Promise<{ got: number; why?: string | undefined }>;
+  /**
+   * Of `name`, what the bot carries over its own keep (the vault may take that first); `planned`: what this pass takes of
+   * the bot's own already, by name (Track RF36: food over the bot's food keep, counted once over every food).
+   */
+  surplus?(name: string, planned?: ReadonlyMap<string, number>): number;
   /** Of `name`, what the chests at home hold that the vault may take (by the memory). */
   atHome?(name: string, plain: boolean): number;
   /** One empty shulker box with no name out of the chests at home: its slot, or why none. */
@@ -204,6 +207,7 @@ export class VaultOps {
     const before = this.d.inventory.slots.map((s) => (s ? { name: bare(s.name), count: s.count } : undefined));
     const want: { name: string; n: number; need: KitNeed }[] = [];
     const homeWhy: string[] = [];
+    const planned = new Map<string, number>();
     for (const nd of t.needs) {
       let left = nd.short;
       if (left <= 0) continue;
@@ -211,15 +215,16 @@ export class VaultOps {
       for (const name of nd.need.names) {
         if (left <= 0) break;
         if (cancelled()) return stop();
-        const sur = Math.min(left, this.d.surplus?.(name) ?? 0);
+        const sur = Math.min(left, this.d.surplus?.(name, planned) ?? 0);
         if (sur > 0) {
           want.push({ name, n: sur, need: nd.need });
+          planned.set(name, (planned.get(name) ?? 0) + sur);
           left -= sur;
         }
         if (left <= 0) break;
         const home = this.d.atHome?.(name, nd.need.plain === true) ?? 0;
         if (home <= 0 || !this.d.fromHome) continue;
-        const r = await this.d.fromHome(name, Math.min(left, home), (st) => this.accepts(nd.need, st), cancelled);
+        const r = await this.d.fromHome(name, Math.min(left, home), (st) => this.accepts(nd.need, st), cancelled, nd.need.plain === true);
         if (cancelled()) return stop();
         if (r.got > 0) {
           want.push({ name, n: r.got, need: nd.need });

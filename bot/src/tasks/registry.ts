@@ -81,6 +81,9 @@ import { NightProcess } from './process/night.ts';
 import { PveController, pveOptionsFrom } from './pve.ts';
 import { plural } from '../chat/style.ts';
 import { RESPAWN_HEALTH_MS, RESPAWN_WALK_MAX, respawnFarLine } from './respawn.ts'; // decision 0168: the trip home after a respawn
+import { AfterDeath, setAfterDeath } from './after-death.ts'; // Track RF36: the way home, the drops and the re-kit first
+import { setOwnDrops } from '../skills/inventory/owned.ts';
+import { keepsInventory } from '../world/game-rules.ts';
 
 const TASKS = new Map<string, TaskDefinition>();
 
@@ -214,6 +217,7 @@ export const afkTask: TaskDefinition = {
     let pve: PveController | undefined;
     let gather: AfkGather | undefined;
     let containers: Containers | undefined;
+    let afterDeath: AfterDeath | undefined;
     if (mob) {
       // the base around home is never dug (protectRadius), built blocks never are, and every dug block costs digPenalty ticks
       mob.skills.nav.setProtect(() => {
@@ -332,6 +336,24 @@ export const afkTask: TaskDefinition = {
         ctx.metrics.inc(r.ok ? 'home.returns' : 'home.failed');
         if (!r.ok && /^(cannot fly|far): /.test(r.reason ?? '')) ctx.chat.say(respawnFarLine(far, r.reason.replace(/^(cannot fly|far): /, '')), { level: 'quiet', priority: 'alert' });
       });
+      // Track RF36 (tasks/after-death.ts): after a death that lost the bot's things the trip home, its own drops and the
+      // vault's re-kit come before every chore
+      const inv = mob.world.inventory;
+      afterDeath = new AfterDeath({
+        respawn,
+        processes,
+        allSlots: () => [...inv.slots.slice(0, 36), ...(inv.window(120)?.slots ?? []), ...(inv.window(119)?.slots ?? [])],
+        onInventory: (fn) => inv.onChange(() => fn()),
+        keepInventory: () => keepsInventory(ctx.conn),
+        entities: () => mob.world.entities,
+        position: () => mob.position(),
+        dimension: () => mob.world.self.dimension ?? 0,
+        collect: (radius, ticks, opts) => mob.skills.collect(radius, ticks, opts),
+        cancel: () => mob.skills.cancel(),
+        log: ctx.logger('death'),
+      });
+      const ad = afterDeath;
+      setOwnDrops(inv, (item) => ad.ownDrop(item));
     }
     log.info(
       `afk: nudge every ${settings.get('nudgeInterval') > 0 ? `${settings.get('nudgeInterval')} s` : 'never'}${o.heartbeat ? ', heartbeat every tick' : ''}` +
@@ -348,6 +370,7 @@ export const afkTask: TaskDefinition = {
         night?.stop();
         gather?.stop();
         pve?.dispose();
+        afterDeath?.dispose();
         processes?.dispose();
         offInv?.();
         containers?.dispose();
@@ -376,6 +399,7 @@ export const afkTask: TaskDefinition = {
       alive: () => !respawn.dead,
       settings,
     };
+    if (afterDeath) setAfterDeath(task, afterDeath); // Track RF36: the vault's re-kit asks it
     if (mob && night && pve && processes) {
       const n = night;
       const p = pve;

@@ -66,6 +66,7 @@ import type { Inventory } from '../world/inventory.ts';
 import { armourScore, WINDOW_ARMOR } from '../skills/survival/armour.ts';
 import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.ts';
 import { dropOrders, junkOf, junkPickup, type JunkItem, type JunkOptions } from '../skills/inventory/junk.ts';
+import { guardedNames, ownedGearSlots } from '../skills/inventory/owned.ts';
 import { recoveredSlots } from '../skills/items/recovered.ts'; // Track RF5: a player's things are never junk
 import { etaFor, GotoProcess, navRemaining, settingsMover, type GotoProcessOptions, type ProcessMover } from './process/goto.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type Process, type ProcessStatus, type StopReason } from './process/manager.ts';
@@ -1919,7 +1920,7 @@ export class PveController {
    * the inventory (shulker boxes left out), the worn armour, keepMobGear, a player's things kept (decision 0165
    * addendum: never junk) and what the home chests and carried boxes hold, as the junk rule reads them.
    */
-  private junkView(): { items: JunkItem[] } & Pick<JunkOptions, 'worn' | 'keepMobGear' | 'keep' | 'stored' | 'boxed' | 'bowGear'> {
+  private junkView(): { items: JunkItem[] } & Pick<JunkOptions, 'worn' | 'keepMobGear' | 'keep' | 'stored' | 'boxed' | 'bowGear' | 'protect'> {
     const inv = this.d.world.inventory;
     const items = inv.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && !s.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
     const worn = (inv.window(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
@@ -1929,8 +1930,11 @@ export class PveController {
     // away), and the best bow is one that is not worn (bowScore)
     const on = this.settings.get('mobBow');
     const bow = on ? bowGearSlots(inv.slots) : new Set<number>();
-    const theirs = new Set([...recoveredSlots(inv), ...bow]);
-    return { items, worn, keepMobGear: this.settings.get('keepMobGear'), ...(theirs.size ? { keep: theirs } : {}), ...(this.junkHave?.() ?? {}), ...(on ? { bowGear: true } : {}) };
+    // Track RF36 (skills/inventory/owned.ts): the bot's own gear (not picked up as loot) is never mob junk, nor what the
+    // vault's emergency box is short of
+    const theirs = new Set([...recoveredSlots(inv), ...bow, ...ownedGearSlots(inv)]);
+    const wants = guardedNames(inv);
+    return { items, worn, keepMobGear: this.settings.get('keepMobGear'), ...(theirs.size ? { keep: theirs } : {}), ...(this.junkHave?.() ?? {}), ...(on ? { bowGear: true } : {}), ...(wants.length ? { protect: wants } : {}) };
   }
 
   /**

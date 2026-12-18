@@ -123,6 +123,17 @@ I respawned 9512 blocks from home and cannot fly: no elytra (I need one in the i
 `!home go` still walks when you ask. A build stopped by the death does not resume while the bot is farther than 1 000
 blocks from home (`!build resume` says so).
 
+After a death that dropped its things (the world's `keepInventory` is off), the trip home, the pick-up of its own
+drops and the re-kit from its ender vault ([home.md](home.md) "The ender vault") come before every chore: no hunt, bow
+kit, unload, farm or mend starts until the re-kit has run or said why not (at most 6 minutes). A command you give
+still runs. With `keepInventory` on nothing dropped and the chores run as ever.
+
+Its own drops: while the bot is within 32 blocks of where it died (in that dimension) and items of the kinds it
+carried still lie within 8 blocks of the spot, it walks to them and picks them up, before the walk home and before the
+re-kit, which then fills only what is still missing. It never walks back from farther; drops in a hole no short walk
+reaches stay where they lie. A pickup of one of its own stacks is its own gear again, never mob loot (the junk rule:
+[inventory.md](inventory.md)).
+
 ## Sleep and phantoms
 
 At night (from time of day 12542 to 23459) the bot walks to a known bed, lies down and sleeps until the server wakes

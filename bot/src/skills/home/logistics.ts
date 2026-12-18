@@ -43,6 +43,7 @@
 //
 // Every chest trip refreshes that chest's record. All container traffic goes through the task's one
 // Containers (`shared` counts its item_stack_requests while a job ran; `requests` the job's own).
+import { guardedNames, ownedGearSlots } from '../inventory/owned.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/cache/chests.ts';
@@ -715,6 +716,7 @@ export class HomeLogistics {
       ...this.crops(), // Track BJ
       ...this.junkOpts(), // Track B12
       ...(this.d.gearKeep ? { keepGear: this.d.gearKeep() } : {}), // decision 0166: never spare
+      ...this.ownedOpt(), // Track RF36: the bot's own gear is never mob junk
     });
   }
 
@@ -727,10 +729,17 @@ export class HomeLogistics {
     return { build: { items: new Set(b.items), loose: new Set(b.loose ?? []) } };
   }
 
-  /** Track B12: the junk rule's options (HomeDeps.junkOptions). */
+  /** Track B12: the junk rule's options (HomeDeps.junkOptions); Track RF36: what the vault's emergency box is short of is protected too. */
   private junkOpts(): { junk?: readonly string[]; keepMobGear?: boolean; protect?: readonly string[]; bowGear?: boolean } {
     const o = this.d.junkOptions?.() ?? {};
-    return { ...(o.junk ? { junk: o.junk } : {}), ...(o.keepMobGear ? { keepMobGear: true } : {}), ...(o.protect?.length ? { protect: o.protect } : {}), ...(o.bowGear ? { bowGear: true } : {}) };
+    const protect = [...new Set([...(o.protect ?? []), ...guardedNames(this.d.inventory)])];
+    return { ...(o.junk ? { junk: o.junk } : {}), ...(o.keepMobGear ? { keepMobGear: true } : {}), ...(protect.length ? { protect } : {}), ...(o.bowGear ? { bowGear: true } : {}) };
+  }
+
+  /** Track RF36 (skills/inventory/owned.ts): the carried gear slots of the bot's own (never mob junk). */
+  private ownedOpt(): { ownedGear?: ReadonlySet<number> } {
+    const owned = ownedGearSlots(this.d.inventory);
+    return owned.size ? { ownedGear: owned } : {};
   }
 
   /** Tidy steps that failed, by `chestKey|item`: the chest's readAt then (not planned again until the chest is read anew). */
@@ -873,6 +882,9 @@ export class HomeLogistics {
     // Track EV1: the loose items with Silk Touch by name (the Silk Touch books `!get silk_touch_pickaxe` combines with a pickaxe)
     r3.silk = {};
     for (const st of view.slots) if (st?.enchants?.some((e) => e.id === ENCH_SILK_TOUCH)) r3.silk[st.name] = (r3.silk[st.name] ?? 0) + st.count;
+    // Track RF36: the loose enchanted items by name (the vault's fill asks a chest only for the plain ones it holds)
+    r3.enchanted = {};
+    for (const st of view.slots) if (st && st.count > 0 && st.enchants?.length) r3.enchanted[st.name] = (r3.enchanted[st.name] ?? 0) + st.count;
     // Track RF12 (W4): the best Lure on a loose fishing rod (the mend chore prices a rod at home by it)
     delete r3.lure;
     const lure = Math.max(0, ...view.slots.flatMap((st) => (st?.name === 'fishing_rod' ? (st.enchants ?? []).filter((e) => e.id === ENCH_LURE).map((e) => e.lvl) : [])));

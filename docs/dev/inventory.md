@@ -18,6 +18,7 @@ of loose rockets beside its fireworks box, five empty shulker boxes and seven ki
 | File | What |
 |---|---|
 | `bot/src/skills/inventory/junk.ts` | the junk rule ("The junk rule" below): `junkOf`, `mobGearJunk`, `junkPickup` (the collect after a fight), `chestJunk` (`!unload junk`), `isMobGear`, `ARROW_KEEP` 64, `MEMBRANE_KEEP` 8, `VALUED_ENCHANTS`; the gear classes and ranks the unloader shares (`gearClass`, `gearRank`, `UNUSED_GEAR`) |
+| `bot/src/skills/inventory/owned.ts` | Track RF36: `LootMarks` (the mob gear the bot picked up from the ground that was not its own), `ownedGearSlots` (the junk rule's `keep`), `guardedNames` / `setGearWants` (what the vault's emergency box lacks: the junk rule's `protect`), `setOwnDrops` (the after-death coordinator's check of a pickup against its death's stacks), `gearKey`, `LOOT_MATCH_MS` |
 | `bot/src/skills/inventory/room.ts` | `planRoom` (pure), `roomSlotsOf`, `stackKey`, `roomAskLine`, `ROOM_FLOOR` 4, `ROOM_TARGET` 6, `ROCKETS_LOOSE` 128, `STONE_LIKE`, `KEEP_LOOSE`, `ROOM_COMPACT` |
 | `bot/src/tasks/process/room.ts` | `RoomChore`: the idle chore that runs the plan one step at a time |
 | `bot/src/tasks/process/unload.ts` | `unloadWanted`: the home chore's trigger, the free slots counted; `HomeChore.unloadDue`; `sparesWanted`, `sparesKeptLine`, the `spares` job |
@@ -322,7 +323,7 @@ arrows, phantom membranes), so the chests filled and the build's crafts found no
 | Kind | Junk | Kept |
 |---|---|---|
 | name | the keeper's junk list (the survival kit's `junk` setting, `DEFAULT_JUNK` in survival/keeper.ts: rotten flesh, poisonous potatoes, string, spider eyes) | bones (bone meal) and gunpowder (rockets): the keeper never drops them; anything a running job wants (a build's bill, a `!get`'s item, a farm's produce) |
-| mob gear | bows, crossbows, and swords and armour of the tiers mobs wear or hold (wooden, stone, copper, golden and iron swords; leather, chainmail, copper, golden and iron armour), damaged or not | a piece with any enchantment (decision 0166, junk.ts neverSpare); a piece the spare judgement keeps (junk.ts spareGear, decision 0166): per use (an armour slot, the sword, the bow, the crossbow) every piece the bot owns is ranked (the unloader's rank: the armour score, the tool tier; then the uses left, a piece known by name only counting as unworn; then what the bot already has before a candidate), and the first is never spare; what it owns is the armour worn, what it carries, what its carried boxes hold and what the home chests hold; the slots a caller keeps (`keep`: a tool kept for mending, what a running build carries) count as owned and are never judged; a bow or crossbow when none is carried, boxed or at home; one golden armour piece when no other is worn, boxed or at home (junk.ts goldKept, RC16: the Nether trip wears it; the unload keeps it carried: unloader.ts gearKept); a carried one whatever the boxes and the chests at home hold, while none is worn and no other is carried (Track RF17: `CoverPiece.away`, the trip does not look in them) |
+| mob gear | bows, crossbows, and swords and armour of the tiers mobs wear or hold (wooden, stone, copper, golden and iron swords; leather, chainmail, copper, golden and iron armour), damaged or not, that the bot picked up as loot ("Own gear and loot" below) | a piece of the bot's own (owned.ts `ownedGearSlots`, passed as `keep`); a name the vault's emergency box lacks (owned.ts `guardedNames`, passed as `protect`); a piece with any enchantment (decision 0166, junk.ts neverSpare); a piece the spare judgement keeps (junk.ts spareGear, decision 0166): per use (an armour slot, the sword, the bow, the crossbow) every piece the bot owns is ranked (the unloader's rank: the armour score, the tool tier; then the uses left, a piece known by name only counting as unworn; then what the bot already has before a candidate), and the first is never spare; what it owns is the armour worn, what it carries, what its carried boxes hold and what the home chests hold; the slots a caller keeps (`keep`: a tool kept for mending, what a running build carries) count as owned and are never judged; a bow or crossbow when none is carried, boxed or at home; one golden armour piece when no other is worn, boxed or at home (junk.ts goldKept, RC16: the Nether trip wears it; the unload keeps it carried: unloader.ts gearKept); a carried one whatever the boxes and the chests at home hold, while none is worn and no other is carried (Track RF17: `CoverPiece.away`, the trip does not look in them) |
 | spare plain bows, `mobBow` on (Track RF21) | as mob gear | the join stock: a spare plain bow carried or on the ground with at least `BOW_STOCK_SHARE` (half) of a new bow's uses that no join takes now (`bowJoins`: the kept plain bow is not worn), the most uses first, while the home chests hold fewer than `BOW_STOCK_CAP` 48 bows with the ones kept so (`bowStock`): the unload stores it, the kit joins it later. A bow does not stack, so the cap is in slots and the stock never grows past it. RC21's `!unload` threw away spare plain bows with 301 and 102 uses while the kit joined home bows with about 100; with 41 at home the 301 one is stored now, the 102 one thrown |
 | arrows | every arrow when no bow or crossbow is kept; beyond `ARROW_KEEP` (64) when one is; none while `mobBow` is on | up to 64, counted with what the home chests hold; with `mobBow` on never junk, carried or in a chest, whatever bow is carried (`bowGear`: they are the bow's kit; Track BK2: with the only bow carried spent the unload threw 72 away), a pickup up to 64 carried whatever the home chests hold (Track BW2: with 1064 arrows at home, a fight's pickup threw the bow's 57 away), and the ones the unload does not keep stored like loot |
 | phantom membranes | beyond `MEMBRANE_KEEP` (8), carried and in the home chests together, and only while no elytra is owned (junk.ts ownsElytra: worn, among the items judged, in `own`, in the carried boxes or the home chests) | every one while an elytra is owned (the renewal's material: the home unload threw 2 away with 240 at home, Track RF4); else 8: two renewals of a fully worn elytra (`!repair` takes 4) |
@@ -366,6 +367,33 @@ Where it acts:
 Every drop goes through `throwAway` ("A drop stays dropped"): the bot walks clear of it, and the collector never picks
 up its own throws. A bot with an armour slot empty puts on a junk piece it takes (better than none): it is then worn,
 not thrown, and not counted. Measured: decision 0137 "Measured".
+
+### Own gear and loot
+
+Track RF36 (decision 0137 addendum). B12 meant the junk rule for the worn, plain mob gear a kill drops and a collect
+picks up. On the Realm (RC36) it threw away the bot's own crossbow twice (the unload at home, then the farm's deposit
+trip; it despawned) and, after a re-kit, the emergency kit's golden chestplate, chainmail helmet and iron sword: each
+was spare against what the home chests hold, and nothing said where a piece came from. `skills/inventory/owned.ts`
+keeps that record:
+
+- a pickup is the server's `take_item_entity` by the bot (the survival kit's `onTake`); one of mob gear with no
+  enchantment that was not the bot's own throw (`ThrownItems`) nor one of the stacks its last death dropped
+  (`tasks/after-death.ts` `ownDrop`: the name, the wear and the enchantments of the death's snapshot) is loot
+- the pickup's slot update comes a tick or more after the take, now and then before it: a rise of the carried count of
+  that identity (`gearKey`: the name, the wear, the enchantments) within `LOOT_MATCH_MS` (3 s) of a pickup of that name
+  is the loot; the identity is kept, not the slot, so a move within the inventory keeps it
+- an identity whose carried count (the main inventory, the armour, the offhand) falls under its loot count loses the
+  rest: stored, thrown, worn out; one taken out of a chest later is the bot's own
+- `ownedGearSlots` is every main-inventory slot of mob gear that is not loot (of an identity partly loot, the loot ones
+  from the end of the inventory: a pickup fills the first free slot). The callers add it to the rule's `keep`: the collect
+  after a fight (`pve.ts junkView`), the unload (`planUnload`'s `ownedGear`: never junk but stored or kept as any gear,
+  not the `keepGear` that is never unloaded), the room chore's junk step (`RoomOptions.ownedGear`) and the builder's
+  pickup filter. Kept slots count as owned, so a mob's iron sword is still spare against the bot's own
+- the vault: while it is in use (an emergency box in it, or `autoVault` on), the plain armour and tool names its
+  emergency box lacks are protected (`setGearWants` in chat/commands-vault.ts, kept 2 s): stored, for the next fill
+
+With no survival kit (unit tests of the rule alone) nothing is registered and every piece is judged as before. After a
+restart every piece carried is the bot's own (the marks live in the process). Unit: bot/test/unit/rf36.test.ts.
 
 ### Bows of one kind combine
 

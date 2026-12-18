@@ -23,6 +23,7 @@
 // than 8 stacks of unloadable items or a full shulker box, or right after a `!get` job ended at home
 // (the line `unloaded: ...` then follows the job's own reply). Registered by the afk task
 // (tasks/registry.ts, one line, after !get); without walking every command answers `needs a task that can walk`.
+import { guardedNames, ownedGearSlots } from '../skills/inventory/owned.ts';
 import type { Vec3 } from '../connection/types.ts';
 import type { Logger } from '../log.ts';
 import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
@@ -692,7 +693,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         worn: (kit()?.armour.worn() ?? []).flatMap((x) => (x ? [x.name] : [])),
         keepMobGear: d.settings.get('keepMobGear'), // the junk rule (skills/inventory/junk.ts)
         bowGear: d.settings.get('mobBow'), // Track BK2: no arrow is junk while the bow is on
-        wanted: new Set(junkSettings().protect),
+        wanted: new Set([...junkSettings().protect, ...guardedNames(world.inventory)]), // Track RF36: and what the vault's emergency box is short of
+        ownedGear: ownedGearSlots(world.inventory), // Track RF36: the bot's own gear is never mob junk
       };
     },
     // the owner's commands and trips first (a user process, held or paused, keeps it off); not while a test series runs

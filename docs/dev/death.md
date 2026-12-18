@@ -28,7 +28,8 @@ name the first parameter and the killer (`%entity.husk.name`) the second when th
 ```
 
 It reaches every player at any distance and in any dimension while the gamerule `showdeathmessages` is on (the
-default). The bot's own death is left to `tasks/respawn.ts` and its `death` waypoint.
+default). The bot's own death is left to `tasks/respawn.ts` and its `death` waypoint, and what the bot does after it
+to `tasks/after-death.ts` ("The bot's own death" below).
 
 ## The spot, best source first
 
@@ -255,3 +256,58 @@ the same rule (`dropClockMs`): a respawn beyond `DROP_ACTIVE_RANGE` (128) counts
 - `bot/test/unit/skills/obtain-wear.test.ts`: `dropsLost`, `dropClockMs` and the far respawn.
 - `bot/test/e2e/hard-recover.test.ts` (bds-hard): a member's fall 40 blocks off (handed back), the same offline (a chest
   at home), a lava death (partly), the void (refused), the op way from far away, `!stop` mid-trip.
+
+## The bot's own death
+
+Track RF36 (user guide: [../survival.md](../survival.md) "After a respawn"). On the Realm (RC36, keepInventory off for
+the check) the bot respawned by home with nothing and the food chore started a hunt at once, bare-handed, 110 blocks off
+for 2 minutes; the trip home it cut short ended there, and the vault's re-kit judged `I carry no ender chest and know
+none near` from where the hunt had ended, with no retry. Its own drops lay unpicked: 64 rockets 3 to 6 blocks from the
+spot for 4 minutes at home, and 11 stacks 2.5 to 6 blocks off while it stood 6 blocks from them for 30 s.
+
+| File | What it holds |
+|---|---|
+| `bot/src/tasks/after-death.ts` | `AfterDeath` (the snapshot, the judgement, the hold, `ownDrop`, `settle`), `DropSweep` (the `drops` process), `deathLost`, `AFTER_DEATH_HOLD_MS` 6 min, `DEATH_SWEEP_NEAR` 32, `OWN_DROPS_MS` 30 min, `SWEEP_TRIES` 3, `SWEEP_TICKS` 600; `setAfterDeath` / `afterDeathOf` by task |
+| `bot/src/tasks/respawn.ts` | `afterHooks(fn)`: told when a respawn's hooks are over (all ran, or a new death or a disconnect aborted them), also with no hook |
+| `bot/src/tasks/process/manager.ts` | `own(why, lets)`: a trip's hold of the chores that lets the named ones run |
+| `bot/src/tasks/registry.ts` | the wiring, right after the trip home's hook |
+| `bot/src/chat/commands-vault.ts` | the re-kit hook (it waits for the sweep, judges the ender chest from home and the respawn point too, `rekitPlan`) |
+
+- **What it carried**: a rolling snapshot of the main inventory, the armour and the offhand on every inventory change
+  while alive; at the death the inventory before the server's clear (`deathSnapshot`): the clear comes slot by slot,
+  partly or wholly before the death event, so the states that began within `CLEAR_BURST_MS` (1 s) of it and hold no
+  more than the one before are stepped back over. Own drops match by name, wear and enchantments, else by name
+  (a drop's wear may be read from its NBT where the slot's came from its data value).
+- **Lost**: keepInventory off (the game rule as the server sent it) and the snapshot held something; not known (no game
+  rules read): the respawned inventory holds fewer stacks than the snapshot.
+- **The hold**: from the respawn of such a death, `ProcessManager.own('after my death: ...', ['drops'])` holds every
+  chore but `drops`; the walk home (`home`, PRIORITY.home) is no chore and runs, and a user's command runs as ever. It
+  ends when the respawn's hooks are over (the trip home's, then the vault's re-kit, which ends after the re-kit ran or
+  said why not), at a new death, or after `AFTER_DEATH_HOLD_MS`.
+- **The sweep**: `drops` (auto, PRIORITY.chore + 2: above the walk home and every chore, below a user's command, held
+  by the brake, `!stop`'s quiet and any other trip's hold) wants the body while the death is recent, its drops are not
+  lost to the void (`dropsLost`), the bot is in the death's dimension within `DEATH_SWEEP_NEAR` of the spot, item actors
+  of the kinds the snapshot held (any kind when it held none) lie within `DEATH_COLLECT_RADIUS` (8) of the spot (those
+  seen are not despawned; a chunk with nobody near does not age them) and fewer than `SWEEP_TRIES` rounds ran. A round is
+  the collect from the spot (radius 8, `SWEEP_TICKS`, plain walks: an item no near way reaches is given up on and kept
+  in `missed`); a full inventory ends the rounds.
+- **Own drops**: `ownDrop(item)` takes a pickup of one of the snapshot's stacks (name, wear, enchantments) off the list
+  and says it is the bot's own: the loot marks (skills/inventory/owned.ts) never count it as mob loot.
+- **The re-kit** (chat/commands-vault.ts, decision 0176 addendum): after such a death it waits for the sweep (`settle`,
+  up to 2 minutes), then `rekitPlan`: a bare bot takes the whole emergency box; one that got part of its things back
+  takes only the parts it had and lacks (an armour part neither worn nor carried, a tool part not carried, food when it
+  carries none); everything back: `I still have my gear`. The ender chest is judged from the body, from home and from
+  the respawn point (`EnderSessionOptions.from`); one found only from home or the respawn point is walked to (the trip
+  home, or a near walk) and judged again. A re-kit that still cannot run is said once in chat when the vault holds an
+  emergency box (`vault: no re-kit after my death: ...`), else logged.
+
+### Tests
+
+- `bot/test/unit/rf36.test.ts`: the hold with `lets` (the food chore and the bow kit wait, the walk home and the drops
+  run, a second trip holds the drops), `afterHooks` with and without hooks, the snapshot before the clear, the hold's
+  three ends, keepInventory on and unknown, the sweep near and far and its origin, `ownDrop`, the ender chest from home,
+  `rekitPlan`.
+- `bot/test/e2e/home-after-death.test.ts` (bds-home): killed 90 blocks from home with the spawn point 30 off and cows
+  by it: home and the re-kit first, no hunt before the re-kit's line; killed 25 off with the spawn point 6 from the
+  spot: every stack of its own back; `!unload` with a diamond sword and crossbows at home stores its own iron sword and
+  worn crossbow.

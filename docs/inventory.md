@@ -54,7 +54,7 @@ Junk is what the bot throws away instead of carrying or storing it:
 | What | Junk | Kept |
 |---|---|---|
 | drops | rotten flesh, poisonous potatoes, string, spider eyes | bones and gunpowder; anything a running job wants |
-| mob gear | bows, crossbows, and wooden, stone, copper, golden and iron swords and leather, chainmail, copper, golden and iron armour, worn or not | a piece with any enchantment; a piece better than everything the bot owns for that use (worn, carried, in its boxes, in the home chests); one bow when none is carried, boxed or stored; a player's things fetched by `!recover` |
+| mob gear | bows, crossbows, and wooden, stone, copper, golden and iron swords and leather, chainmail, copper, golden and iron armour, worn or not, that the bot picked up from the ground (a mob's drop) | a piece with any enchantment; every piece of the bot's own: what it carried when it started, took out of a chest or its vault, crafted, or picked up again from its own death drops or its own throws; a piece its vault's emergency box lacks (a helmet while the box has none); a piece better than everything the bot owns for that use (worn, carried, in its boxes, in the home chests); one bow when none is carried, boxed or stored; a player's things fetched by `!recover` |
 | arrows | all of them with no bow; beyond 64 with one; none with `mobBow` on | up to 64, counting the home chests |
 | phantom membranes | beyond 8, and only when the bot owns no elytra | all of them while it owns an elytra (worn, carried, boxed or at home): the unload stores them; else 8, counting the home chests (two elytra repairs) |
 
@@ -148,7 +148,9 @@ What to know:
 
 - It does not craft or place a chest of its own: with a home and no chest it asks instead.
 - It cannot tell an item you just gave it from one it picked up: it drops only junk and, with `dropStone` above 0,
-  stone beyond that many of a kind.
+  stone beyond that many of a kind. (Gear you hand it with a throw is a pickup: a plain iron sword thrown to it is
+  mob gear to the junk rule; one put in a chest at home and taken out is its own.) After a restart every piece it
+  carries counts as its own.
 - It does not put elytra into a box.
 
 How it works: [dev/inventory.md](dev/inventory.md). Decisions 0090, 0137.

@@ -256,6 +256,11 @@ export interface PlanOptions {
   protect?: readonly string[];
   /** decision 0166: gear slots that are never spare (a tool kept for mending, what a running build carries for itself; `mobBow`'s arrows, Track BW3): never junk, never unloaded, said with the kept. */
   keepGear?: ReadonlySet<number>;
+  /**
+   * Track RF36 (skills/inventory/owned.ts): gear slots of the bot's own (not picked up as loot): never junk, but stored or
+   * kept as any gear (the emergency kit's armour stored after a re-kit, for the vault's next fill).
+   */
+  ownedGear?: ReadonlySet<number>;
 }
 
 /** crops that are food too: kept only within the food reserve (see the file comment). */
@@ -595,7 +600,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     for (const sl of slots) for (const [k, v] of Object.entries(sl.boxItems ?? {})) boxed[k] = (boxed[k] ?? 0) + v;
     plan.junk = junkOf(
       slots.filter((s) => s.count > 0 && !isShulkerBox(s.name) && !s.flightKit),
-      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.bowGear ? { bowGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), ...(opts.keepGear ? { keep: opts.keepGear } : {}), stored, boxed },
+      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.bowGear ? { bowGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), ...(opts.keepGear || opts.ownedGear ? { keep: new Set([...(opts.keepGear ?? []), ...(opts.ownedGear ?? [])]) } : {}), stored, boxed },
     );
     for (const j of plan.junk) {
       const s = slots.find((x) => x.slot === j.slot);

@@ -18,7 +18,7 @@ import { boxSpots, stashFor } from '../skills/container/stash.ts';
 import { cookerMachine } from '../skills/food/finder.ts';
 import { carriedBoxes, carriedSpares } from '../skills/home/boxing.ts';
 import { heldBack } from '../skills/home/unloader.ts';
-import { ROCKET, themeBox, countIn, rekitWhy, vaultCard, vaultLine, themeWords, bulkWords, vaultComplete, type VaultAvail } from '../skills/home/vault.ts';
+import { ROCKET, themeBox, countIn, rekitPlan, foodSurplus, noneToTake, takeableIn, vaultCard, vaultLine, themeWords, bulkWords, vaultComplete, type VaultAvail } from '../skills/home/vault.ts';
 import { parseVaultKit, DEFAULT_VAULT_KIT, type VaultKit } from '../skills/home/vault-kit.ts';
 import { VaultOps, movedWords } from '../skills/home/vault-ops.ts';
 import { THROWAWAY_BLOCKS } from '../skills/survival/keeper.ts';
@@ -32,12 +32,15 @@ import { buildKindsOf } from '../tasks/process/build.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { WorkProcess } from '../tasks/process/recover.ts';
 import { homeAnvil } from '../tasks/process/repair.ts';
-import { ANVIL_IRON, makeSilkPickaxe, silkLine, silkStock, type SilkDeps } from '../tasks/process/silk.ts';
+import { ANVIL_IRON, makeSilkPickaxe, silkLine, silkResult, silkStock, type SilkDeps } from '../tasks/process/silk.ts';
 import { runVault, setVaultControl, VAULT_FILL_STEPS, VAULT_THREAT, VaultChore, passWords, type VaultWork } from '../tasks/process/vault.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
-import type { RespawnHook } from '../tasks/respawn.ts';
+import { RESPAWN_WALK_MAX, type RespawnHook } from '../tasks/respawn.ts';
+import { afterDeathOf } from '../tasks/after-death.ts';
+import { setGearWants } from '../skills/inventory/owned.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 import type { Vec3 } from '../world/types.ts';
+import { FOODS } from '../skills/survival/eat.ts';
 import { plural } from './style.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { isChoreTime } from './commands-food.ts';
@@ -58,6 +61,8 @@ export interface VaultCommandExtra {
 export const HOME_MISS_MS = 60 * 60_000;
 /** The vault's view of the chests at home is kept this long (ms). */
 const RECORDS_MS = 2_000;
+/** Track RF36: the emergency box's wants as the junk rule reads them are kept this long (ms). */
+const GEAR_WANTS_MS = 2_000;
 /** The ender chest for the vault's uses away from the chore: one standing within 16, the carried one with Silk Touch. */
 const AWAY: EnderSessionOptions = { needSilk: true, walkR: 0 };
 /** The stash step's: one standing within reach of where the job is, or the carried one with Silk Touch. */
@@ -113,16 +118,23 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   };
   /** The chests at home are in reach (the vault never starts a trip home for its items). */
   const homeNear = (): boolean => logistics.inReach().inReach;
-  const atHome = (name: string): number => {
+  const atHome = (name: string, plain = false): number => {
     if (buildKeeps(name) || Date.now() - (homeMiss.get(name) ?? -Infinity) < HOME_MISS_MS || !homeNear()) return 0;
-    return records().reduce((a, r) => a + (r.contents[name] ?? 0), 0);
+    return records().reduce((a, r) => a + takeableIn(r, name, plain), 0); // Track RF36: plain needs count the plain ones
   };
+  /** Track RF36: of `name`, what the chests at home hold in shulker boxes (never taken: `only in boxes at home`). */
+  const boxedAtHome = (name: string): number => (buildKeeps(name) || !homeNear() ? 0 : records().reduce((a, r) => a + (r.inBoxes?.[name] ?? 0), 0));
+  /** Track RF36: the bot's own food keep in hunger points (the jobs' stock, the hunt's floor). */
+  const foodKeep = (): number => Math.max(Number(d.settings.get('foodStock')) || 0, Number(d.settings.get('foodMin')) || 0);
   /** Of `name`, what the bot carries loose over its own keep: throwaway blocks over the unload's reserve, rockets over fireworksKeep. */
-  const surplus = (name: string): number => {
+  const surplus = (name: string, planned?: ReadonlyMap<string, number>): number => {
     if (KEEP_LOOSE.has(name)) return 0;
     const flat = inv.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 ? [{ slot: i, name: bare(s.name), count: s.count }] : []));
     const carried = flat.reduce((a, s) => a + (s.name === name ? s.count : 0), 0);
     if (carried <= 0) return 0;
+    // Track RF36: food over the bot's own food keep (in hunger points over every food it carries, less what this pass
+    // takes of its food already): on the Realm the kit's 32 cooked beef came out of the home's while the bot carried 32
+    if (FOODS[name]) return foodSurplus(flat, name, foodKeep(), planned);
     if (name === ROCKET) return Math.max(0, inv.slots.slice(9, 36).reduce((a, s) => a + (s && bare(s.name) === ROCKET ? s.count : 0), 0) - Number(d.settings.get('fireworksKeep')));
     if (!THROWAWAY_BLOCKS.includes(name)) return 0;
     const min = Number(d.settings.get('throwawayMin'));
@@ -146,25 +158,28 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     keepName,
     flightBoxSlot,
     mendingElytra: () => d.settings.get('vaultMendingElytra') === true,
-    fromHome: async (name, n, accept, cancelled) => {
+    fromHome: async (name, n, accept, cancelled, plain) => {
       const s = supplyOf(task);
       if (!s) return { got: 0, why: 'no supply layer' };
       if (buildKeeps(name)) return { got: 0, why: 'kept for a build' };
       const before = s.loose(name);
-      const r = await s.ensure(name, before + n, { cancelled, home: true, boxes: false, pick: { accept, skip: machine, looseOnly: true } });
+      // Track RF36: a chest whose read says it holds none the vault may take (all of the name enchanted) is not opened
+      const none = (r: ChestRecord): boolean => noneToTake(r, name, plain === true);
+      const r = await s.ensure(name, before + n, { cancelled, home: true, boxes: false, pick: { accept, skip: (rec) => machine(rec) || none(rec), looseOnly: true } });
       const got = Math.max(0, s.loose(name) - before);
       if (got === 0 && !cancelled()) homeMiss.set(name, Date.now());
       return { got, why: r.reason };
     },
     surplus,
-    atHome: (name) => atHome(name),
+    atHome: (name, plain) => atHome(name, plain),
     spareBox: (cancelled) => (homeNear() ? logistics.spareBox(cancelled, machine) : Promise.resolve('the chests at home are not in reach')),
     boxOk: (name) => !buildKeeps(bare(name)),
     holdArmour: () => survivalKitOf(task)?.holdArmour() ?? (() => undefined),
     log,
   });
   const avail = (): VaultAvail => ({
-    have: (names) => names.reduce((a, n) => a + surplus(n) + atHome(n), 0),
+    have: (names, plain) => names.reduce((a, n) => a + surplus(n) + atHome(n, plain === true), 0),
+    boxed: (names) => names.reduce((a, n) => a + boxedAtHome(n), 0),
     spareBox: carriedSpares(carriedBoxes(inv, keepName(), flightBoxSlot())).some((b) => !inv.slots[b.slot]?.customName && !buildKeeps(bare(b.name))) || (homeNear() && records().some((r) => r.boxes.empty > 0)),
   });
 
@@ -244,7 +259,8 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     getC.silkPickaxe = () => {
       const pre = silkStock(logistics.records(), machine);
       if (silkSlot(inv.slots) < 0 && pre.books + pre.unread === 0) return { error: `get silk_touch_pickaxe: ${silkLine(false, pre).replace(/^Silk Touch pickaxe: none; /, '')}` };
-      const proc = processes.add(new WorkProcess('get', 'get silk_touch_pickaxe: a Silk Touch book on a diamond pickaxe', (cancelled) => makeSilkPickaxe(silkDeps, cancelled), cancelSkills));
+      // Track RF36: a failure's reason in the result (the away note said `job get failed` with no why)
+      const proc = processes.add(new WorkProcess('get', 'get silk_touch_pickaxe: a Silk Touch book on a diamond pickaxe', async (cancelled) => silkResult(await makeSilkPickaxe(silkDeps, cancelled)), cancelSkills));
       return { process: proc, done: proc.result };
     };
 
@@ -307,26 +323,70 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
       swap: (full, takeEmpty, cancelled) => ops.swap(full, takeEmpty, cancelled, STASH),
     };
 
+  // ---- Track RF36: the junk rule never throws what the emergency box is short of ------------------------------------
+  // (skills/inventory/owned.ts guardedNames: the armour and tool parts the box lacks, while the vault is in use: an
+  // emergency box in it, or autoVault on); kept GEAR_WANTS_MS
+  let wants: { at: number; names: string[] } | undefined;
+  setGearWants(inv, () => {
+    const now = Date.now();
+    if (wants && now - wants.at < GEAR_WANTS_MS) return wants.names;
+    const k = kit();
+    const l = ops.ledger();
+    const inUse = k.emergency && l.readAt > 0 && (themeBox(l, 'emergency') !== undefined || d.settings.get('autoVault') === true);
+    const t = inUse ? ops.diff().themes.find((x) => x.theme === 'emergency') : undefined;
+    const names = t ? t.needs.filter((n) => n.short > 0 && n.need.plain === true).flatMap((n) => n.need.names) : [];
+    wants = { at: now, names };
+    return names;
+  });
+
   // ---- (a) the re-kit after a death -------------------------------------------------------------------------------
-  extra.respawn?.afterRespawn(async (_feet, _death, signal) => {
+  // Track RF36 (tasks/after-death.ts): after a death that lost the bot's things the chores wait for this hook (the trip
+  // home before it, the sweep of its own drops first); the ender chest is judged from home and from the respawn point
+  // as well as from the body, walked to and judged again; a re-kit that still cannot run is said once
+  extra.respawn?.afterRespawn(async (feet, _death, signal) => {
     if (signal.aborted || respawnClaimed(task)) return;
+    const ad = afterDeathOf(task);
+    const lost = ad?.lostGear() === true;
+    // the bot's own drops first (picked up, they are its gear again): the re-kit fills only what is still missing
+    if (ad && lost) await ad.settle(() => signal.aborted);
+    if (signal.aborted) return;
     const sk = survivalKitOf(task);
-    const not = rekitWhy(kit(), ops.ledger(), sk?.armour.worn() ?? [], inv.slots);
-    if (not) {
-      log.debug(`vault: no re-kit after the death: ${not}`);
+    const plan = rekitPlan(kit(), ops.ledger(), sk?.armour.worn() ?? [], inv.slots, lost && ad ? ad.carriedBefore() : undefined);
+    // said in chat only after a death that lost the bot's things, with an emergency box in the vault (a bot with no vault
+    // in use says nothing)
+    const tell = (why: string): void => {
+      const line = `vault: no re-kit after my death: ${why}`;
+      const say = lost && themeBox(ops.ledger(), 'emergency') !== undefined;
+      log.info(line);
+      if (say) d.chat.say(line, { level: 'normal', priority: 'alert' });
+    };
+    if (plan.why) {
+      if (plan.why === 'I still have my gear' || plan.why.startsWith('no emergency box in the kit')) log.debug(`vault: no re-kit after the death: ${plan.why}`);
+      else tell(plan.why);
       return;
     }
-    const why = ender.why({ needSilk: true });
+    let why = ender.why({ needSilk: true });
     if (why) {
-      log.info(`vault: no re-kit after the death: ${why}`);
-      return;
+      const home = task.home?.get();
+      for (const c of [...(home ? [{ at: { x: home.x + 0.5, y: home.y, z: home.z + 0.5 }, home: true }] : []), { at: feet, home: false }]) {
+        if (ender.why({ needSilk: true, from: c.at }) !== undefined) continue;
+        log.info(`vault: an ender chest is to hand from ${c.home ? 'home' : 'where I respawned'}: going there for the re-kit`);
+        const r = c.home
+          ? await pve.returnHome('re-kit', { timeoutTicks: 6000, walkMax: RESPAWN_WALK_MAX })
+          : await mobility.skills.goto({ type: 'near', p: { x: Math.floor(c.at.x), y: Math.floor(c.at.y), z: Math.floor(c.at.z) }, r: 2 }, { timeoutTicks: 2400 });
+        if (signal.aborted) return;
+        why = ender.why({ needSilk: true });
+        if (!why) break;
+        if (!r.ok) why = `${why} (the walk ${c.home ? 'home' : 'to where I respawned'}: ${r.reason ?? 'failed'})`;
+      }
     }
+    if (why) return tell(why);
     // the automatic armour step held while the box is emptied (a piece worn mid-take leaves the take's count short), the
     // armour put on after
     const release = sk?.holdArmour();
     let r: Awaited<ReturnType<typeof ops.takeFrom>>;
     try {
-      r = await ops.takeFrom('emergency', undefined, () => signal.aborted, { needSilk: true });
+      r = await ops.takeFrom('emergency', plan.only, () => signal.aborted, { needSilk: true });
     } finally {
       release?.();
     }
@@ -339,9 +399,10 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     }
     const wearing = sk?.armour.worn().filter((w) => !!w).length ?? 0;
     const items = Object.values(r.taken).reduce((a, v) => a + v, 0);
-    const line = r.ok ? `vault: re-kitted from my emergency box (${plural(items, 'item')})${wearing ? `; wearing ${plural(wearing, 'piece')}` : ''}` : `vault: no re-kit: ${r.why ?? 'the emergency box gave nothing'}`;
-    log.info(r.ok ? `${line}: ${movedWords(r.taken)}` : line);
-    d.chat.say(line, r.ok ? 'quiet' : { level: 'normal', priority: 'alert' });
+    if (!r.ok) return tell(r.why ?? 'the emergency box gave nothing');
+    const line = `vault: re-kitted from my emergency box (${plural(items, 'item')}${plan.parts ? `: ${plan.parts.join(', ')}` : ''})${wearing ? `; wearing ${plural(wearing, 'piece')}` : ''}`;
+    log.info(`${line}: ${movedWords(r.taken)}`);
+    d.chat.say(line, 'quiet');
   });
 
   // ---- !vault -------------------------------------------------------------------------------------------------------

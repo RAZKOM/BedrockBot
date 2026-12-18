@@ -16,6 +16,7 @@
 //            something for it is to hand (the home stock the vault may take, the bot's surplus) and the vault has room
 //            for it (a slot kept for each theme box still missing).
 import { isShulkerBox } from '../container/chest.ts';
+import type { ChestRecord } from '../../world/cache/chests.ts';
 import { FOODS } from '../survival/eat.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { ENDER_SIZE, type EnderSlot } from '../../world/cache/ender.ts';
@@ -205,6 +206,39 @@ export function vaultComplete(d: VaultDiff): boolean {
   return d.themes.every((t) => t.slot !== undefined && t.short === 0) && d.bulk.short === 0;
 }
 
+// ---- Track RF36: what the fill may take --------------------------------------------------------------------------
+
+/**
+ * Of `name`, what a chest's read says it holds that the vault may take: `plain`, not its loose enchanted ones (a read
+ * from before the count was kept counts them all).
+ */
+export function takeableIn(r: Pick<ChestRecord, 'contents' | 'enchanted'>, name: string, plain: boolean): number {
+  return Math.max(0, (r.contents[name] ?? 0) - (plain ? (r.enchanted?.[name] ?? 0) : 0));
+}
+
+/** The fill does not open this chest for `name`: its read (with the enchanted count) says none it may take is there. */
+export function noneToTake(r: Pick<ChestRecord, 'contents' | 'enchanted' | 'readAt'>, name: string, plain: boolean): boolean {
+  return plain && r.readAt > 0 && r.enchanted !== undefined && takeableIn(r, name, true) <= 0;
+}
+
+/**
+ * Of the food `name`, how many the bot may give the vault: what it carries over its own food keep (`keep` hunger
+ * points over every food it carries; `planned`: what the pass takes of its own already, by name), never under it.
+ */
+export function foodSurplus(carried: readonly { name: string; count: number }[], name: string, keep: number, planned?: ReadonlyMap<string, number>): number {
+  const f = FOODS[name];
+  if (!f || f.bad || f.nutrition <= 0) return 0;
+  const points = (n: string, c: number): number => {
+    const g = FOODS[n];
+    return g && !g.bad ? g.nutrition * c : 0;
+  };
+  const have = carried.reduce((a, s) => a + points(bare(s.name), s.count), 0);
+  const taken = [...(planned ?? [])].reduce((a, [n, c]) => a + points(n, c), 0);
+  const mine = carried.reduce((a, s) => a + (bare(s.name) === name ? s.count : 0), 0) - (planned?.get(name) ?? 0);
+  const over = have - taken - keep;
+  return over <= 0 || mine <= 0 ? 0 : Math.min(mine, Math.floor(over / f.nutrition));
+}
+
 // ---- the chore's next step -----------------------------------------------------------------------------------------
 
 /** What the vault may still take now. */
@@ -213,6 +247,11 @@ export interface VaultAvail {
   have(names: readonly string[], plain?: boolean): number;
   /** An empty box with no name to hand (carried, or in a chest at home). */
   spareBox: boolean;
+  /**
+   * Track RF36: of `names`, how many the chests at home hold in shulker boxes only (the vault takes loose stacks, never
+   * out of the owner's boxes): a need with none loose and some boxed is said `only in boxes at home`.
+   */
+  boxed?(names: readonly string[]): number;
 }
 
 export type VaultStep =
@@ -236,7 +275,13 @@ export function nextVaultStep(d: VaultDiff, a: VaultAvail): { step?: VaultStep; 
     if (t.short === 0) continue;
     const take = stepTake(t, a);
     if (!take.length) {
-      shortWhy.push(`${t.theme}: ${t.needs.filter((n) => n.short > 0).map((n) => n.need.word).join(', ')} not at home`);
+      // Track RF36: `rockets: only in boxes at home` (the owner's boxes are never opened for the vault), else `not at home`
+      const short = t.needs.filter((n) => n.short > 0);
+      const inBoxes = short.filter((n) => (a.boxed?.(n.need.names) ?? 0) > 0);
+      const none = short.filter((n) => !inBoxes.includes(n));
+      const words = (ns: readonly NeedDiff[]): string => (ns.length === 1 && ns[0]!.need.word === t.theme ? '' : `${ns.map((n) => n.need.word).join(', ')} `);
+      if (none.length) shortWhy.push(`${t.theme}: ${words(none)}not at home`);
+      if (inBoxes.length) shortWhy.push(`${t.theme}: ${words(inBoxes)}only in boxes at home`);
       continue;
     }
     if (t.slot !== undefined) return { step: { kind: 'top', theme: t.theme, slot: t.slot }, why: '' };
@@ -266,6 +311,49 @@ export function rekitWhy(kit: Pick<VaultKit, 'emergency'>, l: VaultLedger, worn:
   if (!Object.values(b.contents).some((v) => v > 0)) return 'the emergency box is empty';
   if (worn.some((w) => !!w) || slots.slice(0, 36).some((s) => !!s && s.count > 0 && /_(sword|pickaxe|axe)$/.test(bare(s.name)))) return 'I still have my gear';
   return undefined;
+}
+
+/** Track RF36: what the re-kit takes out of the emergency box (`only` undefined: all of it), or why it does not run. */
+export interface RekitPlan {
+  only?: { names: string[]; want: number };
+  /** The parts it fills (a partial re-kit). */
+  parts?: string[];
+  why?: string;
+}
+
+/** Track RF36: a partial re-kit takes every piece of a part the box holds (it holds one of each). */
+const REKIT_ALL = 999;
+
+/**
+ * Track RF36: the re-kit after a death. A bare bot (no armour worn, no sword, pickaxe or axe carried) takes the whole
+ * box, as `rekitWhy`. One that got some of its things back (its own drops picked up) takes what it carried before the
+ * death (`before`) and lacks now: each armour part neither worn nor carried, each tool part not carried, food when it
+ * carries none; with no `before` (nothing dropped: keepInventory) or nothing lacking, `I still have my gear`.
+ */
+export function rekitPlan(kit: Pick<VaultKit, 'emergency'>, l: VaultLedger, worn: readonly ({ name: string } | null | undefined)[], slots: readonly ({ name: string; count: number } | null | undefined)[], before?: readonly { name: string }[]): RekitPlan {
+  if (!kit.emergency) return { why: 'no emergency box in the kit (vaultKit)' };
+  const has = (names: readonly string[], part: string): boolean => names.some((n) => bare(n).endsWith(`_${part}`));
+  const wornNames = worn.flatMap((w) => (w ? [w.name] : []));
+  const carried = slots.slice(0, 36).flatMap((s) => (s && s.count > 0 ? [s.name] : []));
+  const isBare = wornNames.length === 0 && !carried.some((n) => /_(sword|pickaxe|axe)$/.test(bare(n)));
+  // what it lacks of what it carried before the death (a bare bot: the whole box)
+  const parts: string[] = [];
+  if (!isBare) {
+    const had = (before ?? []).map((x) => x.name);
+    for (const p of ARMOUR_PARTS) if (has(had, p) && !has(wornNames, p) && !has(carried, p)) parts.push(p);
+    for (const p of TOOL_PARTS) if (has(had, p) && !has(carried, p)) parts.push(p);
+    const food = (n: string): boolean => FOODS[bare(n)] !== undefined;
+    if (had.some(food) && !carried.some(food)) parts.push('food');
+    if (!parts.length) return { why: 'I still have my gear' };
+  }
+  const b = themeBox(l, 'emergency');
+  if (!b) return { why: 'no emergency box in my ender vault' };
+  if (!Object.values(b.contents).some((v) => v > 0)) return { why: 'the emergency box is empty' };
+  if (isBare) return {};
+  const inBox = Object.entries(b.contents).flatMap(([n, c]) => (c > 0 ? [bare(n)] : []));
+  const names = inBox.filter((n) => parts.some((p) => (p === 'food' ? EMERGENCY_FOODS.includes(n) : n.endsWith(`_${p}`))));
+  if (!names.length) return { why: `the emergency box holds none of what I lack (${parts.join(', ')})` };
+  return { only: { names, want: REKIT_ALL }, parts };
 }
 
 // ---- words ---------------------------------------------------------------------------------------------------------

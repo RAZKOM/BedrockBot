@@ -102,6 +102,8 @@ export class RespawnController {
   private readonly historySize: number;
   private readonly listeners = new Set<(e: RespawnEvent) => void>();
   private readonly hooks: RespawnHook[] = [];
+  /** Track RF36: told when a respawn's hooks are over (afterHooks). */
+  private readonly ends: (() => void)[] = [];
   private readonly unsubs: (() => void)[] = [];
   private timer: NodeJS.Timeout | undefined;
   /** death_info that arrived before respawn state 0 (or after it, within the same death). */
@@ -129,6 +131,14 @@ export class RespawnController {
   /** Run `hook` after every respawn (in registration order). */
   afterRespawn(hook: RespawnHook): void {
     this.hooks.push(hook);
+  }
+
+  /**
+   * Track RF36: `fn` runs once each respawn's hooks are over (every hook ran, or a new death or a disconnect aborted
+   * them): the hold that keeps the chores off until the trip home and the re-kit have run is let go there at the latest.
+   */
+  afterHooks(fn: () => void): void {
+    this.ends.push(fn);
   }
 
   start(): void {
@@ -239,19 +249,36 @@ export class RespawnController {
     const death = this.lastDeath;
     this.log.info(`respawned at ${feet.x.toFixed(2)} ${feet.y.toFixed(2)} ${feet.z.toFixed(2)}`);
     this.emit({ kind: 'respawn', feet, death });
-    if (this.hooks.length === 0) return;
+    if (this.hooks.length === 0) {
+      this.ended();
+      return;
+    }
     const abort = new AbortController();
     this.hookAbort = abort;
     this.hooksDone = (async () => {
-      for (const hook of this.hooks) {
-        if (abort.signal.aborted) return;
-        try {
-          await hook(feet, death, abort.signal);
-        } catch (e) {
-          this.log.warn(`after-respawn hook failed: ${e instanceof Error ? e.message : String(e)}`);
+      try {
+        for (const hook of this.hooks) {
+          if (abort.signal.aborted) return;
+          try {
+            await hook(feet, death, abort.signal);
+          } catch (e) {
+            this.log.warn(`after-respawn hook failed: ${e instanceof Error ? e.message : String(e)}`);
+          }
         }
+      } finally {
+        this.ended();
       }
     })();
+  }
+
+  private ended(): void {
+    for (const fn of this.ends) {
+      try {
+        fn();
+      } catch (e) {
+        this.log.warn(`after-respawn end failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
   }
 
   private emit(e: RespawnEvent): void {

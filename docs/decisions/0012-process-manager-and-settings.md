@@ -140,7 +140,9 @@ under `!stop` (auto, the chore rank up to under the commands; never survival, ne
 takes it around every trip that may fly (`!fly`, the `!fly via` route, a `!goto` / `!come` with an automatic flight,
 the trip home) and releases it in a `finally`, so nothing waits after a trip and a throw out of a step frees the body.
 Unit `test/unit/rf11.test.ts` (W1); fails on the base source. Details in [../processes.md](../processes.md) "Chores and
-the queue".
+the queue". Track RF36: `own(why, lets)` names chores the hold lets run; the hold after a death that lost the bot's things
+(tasks/after-death.ts) lets the pick-up of its own drops (`drops`) run before the walk home ([../dev/death.md](../dev/death.md)
+"The bot's own death").
 
 ## Addendum (2026-12-09): `!status` says what is left of a walk; a chore asks before it takes the body (Track RF10)
 

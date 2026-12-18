@@ -82,6 +82,24 @@ export function silkStock(records: readonly ChestRecord[], skip?: (r: ChestRecor
   return out;
 }
 
+/** Track RF36: the enchanted books the chests at home hold (read or not). */
+export function booksAtHome(records: readonly ChestRecord[], skip?: (r: ChestRecord) => boolean): number {
+  return records.reduce((a, r) => a + (r.readAt > 0 && !skip?.(r) ? (r.contents[ENCHANTED_BOOK] ?? 0) : 0), 0);
+}
+
+/**
+ * Track RF36: why no Silk Touch book came, in plain words. On the Realm the line said `no Silk Touch book came out of
+ * the chests at home (the chests at home gave none (the 80 there do not fit))`: the 80 were enchanted books with no
+ * Silk Touch. Every book read and none with it: `no Silk Touch book at home (the 80 enchanted books there have none;
+ * ...)`; books not read yet: how many.
+ */
+export function noSilkBookWords(s: SilkStock, books: number): string {
+  const makes = 'an enchanting table or a librarian makes one; I do neither';
+  if (s.unread > 0) return `no Silk Touch book came out of the chests at home (${plural(s.unread, 'book')} not read yet)`;
+  if (books > 0) return `no Silk Touch book at home (the ${plural(books, 'enchanted book')} there ${books === 1 ? 'has' : 'have'} none; ${makes})`;
+  return `no Silk Touch book at home (${makes})`;
+}
+
 /** The chest-memory rule of the book's take: a chest known to hold no Silk Touch book is never opened for one. */
 export function noSilkThere(r: ChestRecord): boolean {
   return r.silk !== undefined && !((r.silk[ENCHANTED_BOOK] ?? 0) > 0);
@@ -144,12 +162,24 @@ export function silkPrecheck(d: Pick<SilkDeps, 'inventory' | 'records' | 'skip' 
   const have = silkSlot(d.inventory.slots);
   if (have >= 0) return { ok: true, line: `${HEAD}I carry one already (slot ${have})`, slot: have };
   const s = silkStock(d.records(), d.skip);
-  if (s.books + s.unread === 0) return { ok: false, line: `${HEAD}no Silk Touch book in the chests at home${s.picks ? '' : ' and no diamond pickaxe'} (an enchanting table or a librarian makes one; I do neither)` };
+  if (s.books + s.unread === 0) {
+    const books = booksAtHome(d.records(), d.skip);
+    if (books > 0) return { ok: false, line: `${HEAD}${noSilkBookWords(s, books)}${s.picks ? '' : '; no diamond pickaxe either'}` };
+    return { ok: false, line: `${HEAD}no Silk Touch book in the chests at home${s.picks ? '' : ' and no diamond pickaxe'} (an enchanting table or a librarian makes one; I do neither)` };
+  }
   if (s.picks === 0) return { ok: false, line: `${HEAD}no diamond pickaxe without Fortune in the chests at home to put Silk Touch on` };
   if (!d.anvil() && !(d.makeAnvil && s.iron >= ANVIL_IRON_PLENTY)) return { ok: false, line: `${HEAD}no anvil by home, and ${s.iron} iron (ingots' worth) at home is short of the ${ANVIL_IRON_PLENTY} I make one from` };
   const lv = d.level();
   if (lv !== undefined && lv < SILK_BOOK_LEVELS) return { ok: false, line: `${HEAD}the book costs ${SILK_BOOK_LEVELS} levels at the anvil and I have ${lv}` };
   return undefined;
+}
+
+/**
+ * Track RF36: the job's result for its process: a failure carries its line's words as the `reason` (events/jobs.ts
+ * outcomeOf: the away note's body), not `failed`.
+ */
+export function silkResult(r: SilkReport): SilkReport & { reason?: string } {
+  return r.ok || r.interrupted ? r : { ...r, reason: r.line.startsWith(HEAD) ? r.line.slice(HEAD.length) : r.line };
 }
 
 /** The job (see the file comment): the Silk Touch pickaxe in a player slot, or why not. */
@@ -183,7 +213,7 @@ export async function makeSilkPickaxe(d: SilkDeps, cancelled: () => boolean): Pr
     if (cancelled()) return stop;
     if (b.slot === undefined || !isSilkBook(d.inventory.slots[b.slot])) {
       const s = silkStock(d.records(), d.skip);
-      return finish({ ok: false, line: `${HEAD}no Silk Touch book came out of the chests at home${b.why ? ` (${b.why})` : ''}${s.unread ? `; ${plural(s.unread, 'book')} still not read` : ''}` });
+      return finish({ ok: false, line: `${HEAD}${noSilkBookWords(s, booksAtHome(d.records(), d.skip))}` });
     }
     book = b.slot;
   }

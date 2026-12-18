@@ -114,3 +114,16 @@ With a bow in the home chests every carried bow is a spare, so no kept one took 
 thrown whole on the Realm. Decided: with no plain bow kept, the spare plain bows join each other, into the least worn,
 before the throw; the joined bow is then judged as any. An enchanted bow is still never joined. Unit rf12.test.ts F4
 (fails on the base source).
+
+## Addendum (2026-12-18): only mob loot is junk (Track RF36)
+
+On the Realm (check 36) the rule threw away the bot's own crossbow twice (the unload at home, then the farm's deposit
+trip: it despawned) and, after a re-kit from the vault, the emergency kit's golden chestplate, chainmail helmet and
+iron sword: each was spare against what the home chests hold. B12 meant the worn, plain bows, crossbows, swords and
+armour a kill drops and a collect picks up. Decided: mob gear is junk only when the bot picked it up from the ground and
+it was not its own (not its own throw coming back, not a stack its own death dropped); everything else it carries is
+its own and never junk (skills/inventory/owned.ts `LootMarks`, as the rule's `keep`): what it carried when it started,
+took out of a chest or its vault, crafted. A name the vault's emergency box lacks is never junk while the vault is in
+use (`protect`). An enchanted piece was never junk and stays so. After a restart every piece carried counts as its
+own. Details in [../dev/inventory.md](../dev/inventory.md) "Own gear and loot"; unit rf36.test.ts, e2e
+home-after-death.test.ts (both fail on 71adbab9).
