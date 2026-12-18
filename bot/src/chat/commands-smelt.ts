@@ -4,8 +4,10 @@
 //                    placed when one stands there (`furnace: one stands at x y z already`)
 //   !furnace status  the furnaces the cooker would use
 //   !smelt [item] [n] the raw iron, gold and copper and the sand carried (or n of the item named: `!smelt iron 9`,
-//                    `!smelt raw_iron 9`, `!smelt glass 4`) smelted in that furnace with the cooker's fuel rule; the bot
-//                    waits by it and takes the ingots out; no furnace there: it places one first, as `!furnace` does
+//                    `!smelt raw_iron 9`, `!smelt glass 4`, `!smelt beef 32`) smelted in that furnace with the cooker's
+//                    fuel rule; the bot waits by it and takes the ingots out; no furnace there: it places one first, as
+//                    `!furnace` does. Track SM2: more than 8 items go into up to `smeltCookers` (4) cookers of the bot's
+//                    own, crafted and set down near home, picked up at the end (skills/food/smelter.ts)
 // Also wired here: the food job's cook step after a hunt sets a furnace down when none is near and the `cookFurnace`
 // rule allows it (a furnace carried, or crafted from the cobblestone beyond the 16 the night shell keeps; near home
 // only when the bot is within 64 of home). Registered by the afk task after the crafter and the obtain job
@@ -15,8 +17,11 @@ import { carried, planChain } from '../skills/craft/chain.ts';
 import { foodControllerOf } from './commands-food.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { cookTicksOf, drainLine, type CookResult } from '../skills/food/cook.ts';
+import { COOKED, cookerMachine } from '../skills/food/finder.ts';
 import { FURNACE, furnaceReasonText, furnacesCarried, placeFurnace, type FurnaceResult } from '../skills/food/furnace.ts';
 import { PLANNED_SMELTS, SMELTS, smeltableCounts, smeltInputsOf } from '../skills/food/smelt.ts';
+import { planWords, Smelter, type SmelterPlan } from '../skills/food/smelter.ts';
+import { buildKindsOf, buildNeedOf } from '../tasks/process/build.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { FURNACE_RECALL, placedOf } from '../skills/items/placed.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -48,13 +53,15 @@ export function parseSmeltArgs(args: readonly string[]): { names: readonly strin
   const n = s.count;
   if (n !== undefined && (n < 1 || n > MAX_SMELT)) return { error: `n is 1..${MAX_SMELT}` };
   if (words.length === 0) return { names: undefined, label: 'everything smeltable', n };
-  const w = resolveItemWord(words.join('_'), (x) => /^(raw_)?(iron|gold|copper)(_ingot|_ore)?$/.test(x.replace(/^deepslate_/, '')) || x === 'sand' || x === 'red_sand' || smeltInputsOf(x) !== undefined || SMELTS[x] !== undefined);
+  const w = resolveItemWord(words.join('_'), (x) => /^(raw_)?(iron|gold|copper)(_ingot|_ore)?$/.test(x.replace(/^deepslate_/, '')) || x === 'sand' || x === 'red_sand' || smeltInputsOf(x) !== undefined || SMELTS[x] !== undefined || COOKED[x] !== undefined);
   const metal = /^(raw_)?(iron|gold|copper)(_ingot|_ore)?$/.exec(w.replace(/^deepslate_/, ''));
   const output = metal ? `${metal[2]}_ingot` : w === 'sand' || w === 'red_sand' ? 'glass' : w;
   const inputs = smeltInputsOf(output);
   if (inputs) return { names: inputs, label: output, n };
   if (SMELTS[w]) return { names: [w], label: SMELTS[w], n };
-  return { error: `I smelt ${Object.keys(PLANNED_SMELTS).join(', ')} (raw ore or sand carried); food: !cook` };
+  // Track SM2: raw food too (`!smelt beef 32`: smokers in a split)
+  if (COOKED[w]) return { names: [w], label: COOKED[w], n };
+  return { error: `I smelt ${Object.keys(PLANNED_SMELTS).join(', ')} (raw ore or sand carried) and raw food` };
 }
 
 /** The end line of `!furnace`. */
@@ -75,6 +82,16 @@ export function smeltLine(r: SmeltJobResult): string {
   if (!c) return `smelt: ${r.reason}${placed}`;
   const out = Object.entries(c.cooked).map(([k, v]) => `${v} ${k}`);
   const fuel = Object.entries(c.fuel).map(([k, v]) => `${v} ${k}`);
+  // Track SM2: a split smelt: its cookers, its time, what was picked up or left
+  if (r.split) {
+    const sp = r.split;
+    const pu = sp.pickUp;
+    const tail = `${pu?.picked ? `; picked up ${pu.picked}` : ''}${pu?.kept ? `; ${pu.kept} kept standing (smelterKeep)` : ''}${pu?.left.length ? `; left standing: ${pu.left.join(', ')}` : ''}`;
+    const head = `${sp.label} (${sp.seconds} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})`;
+    if (c.ok) return `smelted ${out.join(', ') || 'nothing'} in ${head}${tail}`;
+    const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason.replace(/_/g, ' ');
+    return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''} in ${head}${tail}`;
+  }
   const where = c.furnace ? ` in the ${(c.block ?? 'furnace').replace(/^lit_/, '')} at ${fmt(c.furnace)}` : '';
   // Track RF8 (W8): a collect (a `!mend` take of output already there) is no smelt (it read `smelted 64 copper_ingot ... (0 s)`)
   // Track RF9 (W8): an empty furnace opened for its output held nothing (it read `smelted nothing ... (0 s)`)
@@ -133,6 +150,8 @@ export interface SmeltControl {
    * and ore in half a furnace's time) and a smoker (`food`). The mend's offers price those smelts at that rate.
    */
   fastCookers?(): { ores: boolean; food: boolean };
+  /** Track SM2: the split a `!smelt` of these inputs (name -> carried) and n items makes now, or undefined (one furnace). */
+  splitPlan?(have: ReadonlyMap<string, number>, n: number): SmelterPlan | undefined;
 }
 
 const controls = new WeakMap<object, SmeltControl>();
@@ -172,28 +191,58 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       if (r.ok && !r.already) placed.record(FURNACE, r.pos);
       return r;
     };
-  /** One furnace crafted from what is carried, its chain first (planks, the table); `keep` cobblestone left over. */
-  const make = async (cancelled: () => boolean, keep = 0): Promise<boolean> => {
+  /** The craft plan for `n` of `item` carried, `keep` cobblestone left over (the craft's reserve too). */
+  const chainFor = (item: string, n: number, keep: number) => {
     const slots = world.inventory.slots;
     const base = craft.chainOptions();
-    const reserve = (n: string): number => (base.reserve?.(n) ?? 0) + (n === 'cobblestone' ? keep : 0);
-    const plan = planChain(craft.recipes, [{ item: FURNACE, n: carried(slots, FURNACE) + 1 }], slots, { ...base, reserve });
+    const reserve = (x: string): number => (base.reserve?.(x) ?? 0) + (x === 'cobblestone' ? keep : 0);
+    return planChain(craft.recipes, [{ item, n }], slots, { ...base, reserve });
+  };
+  /** Crafted until `n` of `item` are carried, its chain first (planks, the table); `keep` cobblestone left over. */
+  const makeItem = async (item: string, n: number, cancelled: () => boolean, keep = 0): Promise<boolean> => {
+    const plan = chainFor(item, n, keep);
     if (plan.missing.length > 0) {
-      log.info(`furnace: none carried and none craftable (${plan.missing.map((m) => `${m.n} ${m.item}`).join(', ')} missing${keep ? `, ${keep} cobblestone kept` : ''})`);
+      log.info(`${item === FURNACE ? 'furnace' : 'smelter'}: ${item === FURNACE ? 'none carried and none craftable' : `${n} ${item} not craftable`} (${plan.missing.map((m) => `${m.n} ${m.item}`).join(', ')} missing${keep ? `, ${keep} cobblestone kept` : ''})`);
       return false;
     }
     for (const s of plan.steps) {
       if (cancelled()) return false;
       const r = await craft.crafter.craft(s.item, s.n, cancelled);
       if (r.crafted < s.n) {
-        log.info(`furnace: crafting ${s.n} ${s.item} made ${r.crafted} (${r.reason})`);
+        log.info(`${item === FURNACE ? 'furnace' : 'smelter'}: crafting ${s.n} ${s.item} made ${r.crafted} (${r.reason})`);
         return false;
       }
     }
-    return furnacesCarried(world.inventory.slots) > 0;
+    return carried(world.inventory.slots, item) >= n;
   };
+  /** One furnace crafted from what is carried, its chain first (planks, the table); `keep` cobblestone left over. */
+  const make = (cancelled: () => boolean, keep = 0): Promise<boolean> => makeItem(FURNACE, carried(world.inventory.slots, FURNACE) + 1, cancelled, keep);
+  // Track SM2: the bot's own cookers for a split smelt (the night shell's 16 cobblestone kept)
+  const smelter = new Smelter({
+    blockAt: (p) => world.blockAt(p),
+    slots: () => world.inventory.slots,
+    me: () => mobility.loop.state.pos,
+    home,
+    placed,
+    unusable: (p) => cookerMachine(world, p) ?? (cooker.drainedAt(p) ? 'the input left it by itself before' : undefined),
+    canHave: (item, n) => chainFor(item, n, FURNACE_KEEP_COBBLE).missing.length === 0,
+    make: (item, n, cancelled) => makeItem(item, n, cancelled, FURNACE_KEEP_COBBLE),
+    goto: (g, o) => mover.goto(g, o),
+    place: (p, o) => skills.place(p, o),
+    dig: (p) => skills.dig(p),
+    collect: (r, t, o) => skills.collect(r, t, o),
+    waitTicks: (n) => mobility.loop.waitTicks(n),
+    buildBox: () => buildKindsOf(d.task).box,
+    cookers: () => d.settings.get('smeltCookers'),
+    keep: () => d.settings.get('smelterKeep'),
+    needed: (name) => buildNeedOf(d.task, name),
+    log,
+  });
   const deps = (keep: number, recall = true): SmeltDeps => ({
     cooker,
+    smelter,
+    now: () => Date.now(),
+    needed: (name) => buildNeedOf(d.task, name),
     placeFurnace: place(recall),
     makeFurnace: (c) => make(c, keep),
     furnacesCarried: () => furnacesCarried(world.inventory.slots),
@@ -242,7 +291,8 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     furnaces,
     start: (kind, names, n) => {
       // `!furnace` sets one down where the cooker looks; a smelt walks back to one the bot set down
-      const p = processes.add(new SmeltProcess(deps(0, kind === 'smelt'), new SmeltJob({ kind, ...(kind === 'smelt' ? { inputs: inputsFor(names) } : {}), ...(n !== undefined ? { limit: n } : {}) })));
+      // (Track SM2: a smelt of more than 8 items may be split across the bot's own cookers)
+      const p = processes.add(new SmeltProcess(deps(0, kind === 'smelt'), new SmeltJob({ kind, ...(kind === 'smelt' ? { inputs: inputsFor(names), split: true } : {}), ...(n !== undefined ? { limit: n } : {}) })));
       if (kind === 'smelt') {
         lastSmelt = p;
         void p.result.then(keepLeft);
@@ -252,6 +302,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     held: () => (lastSmelt && !lastSmelt.job.over ? lastSmelt.job.heldAt : undefined) ?? leftIn?.at,
     readyIn: (at) => (leftIn && same(leftIn.at, at) ? Math.max(0, leftIn.readyAt - Date.now()) : undefined),
     leftOutput: (at) => (leftIn?.item !== undefined && leftIn.n !== undefined && same(leftIn.at, at) ? { item: leftIn.item, n: leftIn.n } : undefined),
+    splitPlan: (have, n) => smelter.plan(have, n),
     fastCookers: () => {
       const kinds = new Set(cooker.furnaces(16).concat(cooker.furnaces(16, false, 'raw_iron')).map((p) => (world.blockAt(p)?.name ?? '').replace(/^lit_/, '')));
       return { ores: kinds.has('blast_furnace'), food: kinds.has('smoker') };
@@ -323,7 +374,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     group: 'work',
     example: '!smelt iron 9',
     auto: '!get iron_ingot, !get iron_pickaxe and !get kit iron run it as a step',
-    help: '[item] [n] (smelt the raw iron, gold, copper or sand I carry, or n of one, in the furnace where I cook; one is set down first when none stands there; I wait by it)',
+    help: '[item] [n] (smelt the raw iron, gold, copper, sand or raw food I carry, or n of one, in the furnace where I cook; one is set down first when none stands there; I wait by it. More than 8 items: up to smeltCookers furnaces, blast furnaces or smokers of my own, set down near home and picked up at the end)',
     run: ({ args, reply }) => {
       const p = parseSmeltArgs(args);
       if ('error' in p) return reply(`usage: !smelt [item] [n] (${p.error})`);
@@ -331,6 +382,13 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const total = [...have.values()].reduce((a, b) => a + b, 0);
       if (total === 0) return reply(`smelt: nothing to smelt (${p.names ? `no ${p.names.join(' or ')} carried` : 'no raw iron, gold, copper or sand carried'})`);
       const n = Math.min(p.n ?? total, total, MAX_SMELT);
+      // Track SM2: more than 8 items: the bot's own cookers, side by side
+      const split = smelter.plan(have, n);
+      if (split) {
+        reply(`smelting ${n} ${[...have.keys()].join(', ')} in ${planWords(split)}${processes.paused ? ' (held: !resume)' : ''}`);
+        void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then((r) => reply(smeltLine(r), 'quiet'));
+        return;
+      }
       const there = furnaces()[0];
       // Track SB1: the cooker the smelt starts in (a blast furnace standing there before the furnace)
       const fast = there ? cooker.furnaces(16, false, [...have.keys()][0]).find((q) => (world.blockAt(q)?.name ?? '').endsWith('blast_furnace')) : undefined;

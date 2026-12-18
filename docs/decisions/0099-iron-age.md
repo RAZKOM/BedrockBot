@@ -214,3 +214,29 @@ its own coal unburned) and left an empty bucket; after the plain furnace in 81 s
 slot. SB1's smelt-fast on the SB2 source, a plain blast furnace and smoker: 32 raw iron in the blast furnace 161.9 s,
 16 beef in the smoker 81.4 s, still half a furnace's. Unit sb2.test.ts (the cooker cases fail on the SB1 source but
 the bot's own interrupted run, a guard).
+
+## Addendum (2026-12-18): a smelt split across the bot's own cookers (Track SM2)
+
+The owner's `!smelt` runs took a median of 160 s and a p90 of 583 s; 5 of 9 were stopped by the owner. The cause was
+one furnace at 10 s an item. The home's blast furnaces are the owner's hopper smelter and stay off-limits (the
+addendum above), so the speed comes from cookers the bot sets down itself.
+
+1. **More than 8 items are split** across up to `smeltCookers` (4) cookers, one per 8 items (64 raw iron: 4 of 16). 8
+   or fewer go into the one furnace where the cooker looks, as before.
+2. **Only cookers the bot set down.** Its remembered standing ones near home (not part of a machine) and new ones; a
+   furnace, smoker or blast furnace someone else set down is never one of a split's.
+3. **The fastest kind it can make**: blast furnaces for raw metal and ore, smokers for food, when the carried materials
+   make all of them (a blast furnace: 5 iron ingots, 3 smooth stone and a furnace; a smoker: 4 logs and a furnace);
+   else furnaces (8 cobblestone each, the night shell's 16 kept). Only with a pickaxe carried to pick them up.
+4. **Where**: round one stand within 10 blocks of home, never beside the feet, no container, cooker or machine part of
+   the owner's within 2 blocks, no built block beside or over the cell, outside a build's box.
+5. **Fuel shares**: each cooker its share's fuel; the most cookers whose shares the fuel covers (even shares, then in
+   whole coals, then fewer cookers).
+6. **Picked up at the end** (the fuel left in a cooker taken back first), unless `smelterKeep` keeps them standing as
+   the bot's smelter; one still holding something stays.
+
+`!smelt` also takes raw food (`!smelt beef 32`: smokers). A split waits in no smelt shell.
+
+Measured on BDS (e2e `smelt-parallel`, from the command to the end line): `!smelt iron 64` 642 s in one furnace, 184 s
+in 4 crafted furnaces, 110 s in 4 crafted blast furnaces; `!smelt beef 32` 73 s in 4 smokers against `!cook`'s 322 s;
+8 items 82 s in one furnace as before. Details in docs/build.md "A split smelt (Track SM2)".

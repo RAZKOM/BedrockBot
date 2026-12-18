@@ -17,6 +17,7 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/hunter.ts` | `Hunter.hunt(opts, cancelled)`: pick, `near` goal, `combat.fight`, `collect`; `peek`, `herdLine`, the 30 s ignore list |
 | `bot/src/skills/food/cook.ts` | `Cooker.cook(opts, cancelled)`: furnace finder, walk (`getToBlock`), open, input / fuel / take requests, wait, close; `planFuel`, `COOK_REFUELS`, `CookRequests` (own request ids from -200001 down), slot constants |
 | `bot/src/skills/food/smelt.ts`, `bot/src/skills/food/furnace.ts` | the cooker as a smelter (`!smelt`, the obtain job's smelt step), `fuelItems`; the furnace it crafts and sets down (`cookFurnace`) |
+| `bot/src/skills/food/split.ts`, `bot/src/skills/food/smelter.ts` | Track SM2: a smelt of more than 8 items split across the bot's own cookers: the shares, the spot, the run (`SplitSmelt`); crafting, setting down and picking up (`Smelter`) |
 | `bot/src/skills/food/stock.ts` | the hunt window and the home bounds (`HUNT_TICKS`, `HUNT_BACK_BY`, `HUNT_HOME_START`, `HUNT_HOME_RADIUS`), `LONG_JOB_MS` |
 | `bot/src/skills/food/pen.ts` | `detectPen` (flood fill), `PenDetector` (10 s memory per cell), `PEN_KEEP` 2, `penGates`, `penExit`, `closePenGates`, `inPenOrRim`, `insidePen`, `GATE_CROWDED`, `walkSkips`, `crowdedGate`, `GateMisses` (Track RF30) |
 | `bot/src/skills/food/cross.ts` | Track RF30, past a crowded pen gate: `leavePen`, `enterPen`, `PenCrossDeps`, the lure (`lureFood`, `LURE_FROM_GATE` 4, `LURE_MAX` 6, `LURE_BEST` 5, `LURE_TICKS` 100), the step over the fence (`stepSpots`, `stepOver`, `stepBlock`, `STEP_SOFT`, `STEP_STONE`, `STEP_CLEAR` 2, `STEP_HEAD` 3, `STEP_TRIES` 3, `STEP_WAIT_TICKS` 200, `HOP_TICKS` 40, the step's drop: `stepLitter`, `pickLitter`), `sideCells`, `gateCrowd`, `AT_START_TICKS` 40, `crossAfter` (a walk's crowded gate: `PveController.penCross`, GotoProcess `cross`) |
@@ -124,8 +125,52 @@ the chores and jobs near home walk home (the home-return process, when a home is
   charcoal; skills/food/smelt.ts). A smoker takes food only, a blast furnace raw metal and ore only, a furnace
   everything. A run starts with the input the fastest cooker near takes (the raw iron before the sand when a blast
   furnace stands there); once that cooker has smelted all it takes, what is left goes on to the next cooker that takes
-  it (`COOK_STAGES`: the sand to the furnace), one cooker at a time. The cooker never runs two cookers at once, and it
-  never crafts or places a blast furnace or smoker.
+  it (`COOK_STAGES`: the sand to the furnace), one cooker at a time. A `!smelt` of more than 8 items is split across
+  the bot's own cookers instead ("A split smelt" below).
+
+### A split smelt
+
+Track SM2 (`skills/food/split.ts`, `skills/food/smelter.ts`, the `split` phases of `tasks/process/smelt.ts`; the
+user's rules in docs/build.md "A split smelt (Track SM2)"). A `!smelt` (the command, and the steps that send it) of
+`SPLIT_MIN` (9) items or more goes into `splitCount` cookers: one per `SHARE_ITEMS` (8), at most `smeltCookers` (4).
+
+- `Smelter.plan` (no world change): the bot's own standing cookers that take every input (`PlacedBlocks.near` within
+  `SMELTER_OWN_NEAR` of home, minus `cookerMachine` and the drained ones), then new ones of `splitKind` (blast furnace
+  for ores, smoker for food) when the craft chain makes all of them from what is carried (`canHave`, the 16
+  cobblestone the night shell keeps reserved), else furnaces; new ones only with a pickaxe carried (`canHarvestCarried`)
+  or `smelterKeep`; as many as `smelterSpot` finds cells for. Fastest first; `chooseShares` keeps the most of them
+  whose shares the fuel covers (`fuelFor`: planFuel per share on what the shares before it left; even shares by weight,
+  `sharesOf`, then whole coals, `alignedShares`). Fewer than 2: undefined, the one-furnace path.
+- `smelterSpot`: stands within `SMELTER_RADIUS` (10) of home, nearest first, at the home's height or 2 up or down
+  (feet and head free, a solid top under the feet); the cells round a stand are the crafting table's (`tableSpots`:
+  free or a cover a hand clears, a natural full top under it) at the diagonals or two off, never the four beside the
+  feet; `smelterCellOk`: no `ownerThing` (a container, a cooker, a machine part: hopper, redstone, rail, piston, ...)
+  within `OWNER_CLEAR` (2) that is not the bot's own, no built block beside the cell or over it up to 4, not within 2
+  of the running build's box. The stand with all `k` cells, else the one with the most (at least 2).
+- `Smelter.setUp`: crafts the new ones (`make`: the craft chain's steps, the crafter's table set down and picked up),
+  walks onto the stand and sets each down (`place`, face up), recording it (`PlacedBlocks.record`, and the split's own
+  list so a stopped split's cookers are picked up by the next one).
+- The job fits the shares again to the cookers standing and the fuel carried after the craft (`chooseShares`, the
+  inputs dealt by `assignInputs`: one kind and at most a stack a portion).
+- `SplitSmelt.run`: each empty cooker with a portion waiting is filled through the cooker (`cook` with `only`: that
+  cooker and no other, no next stage; `leave`: fuel for the portion, the portion, closed, `readyTicks`), then the one
+  ready first is collected (`cook` with `at` and `only`, limit 0: it waits out what is left, takes the output;
+  `emptyFuel` on its last collect: the fuel slot is taken back, `CookResult.fuelBack`, subtracted from the fuel the end
+  line says). A cooker that fails (not reached, not opened, part of a machine once looked at) is out and its portions go
+  to the least loaded of the others; `no_fuel` ends every share. The run keeps its state across a pre-emption: a resume
+  collects what the cookers hold first. The cooker's `open` sends a click that brings no window in 20 ticks once more,
+  with the block and the held item as they are then (on BDS the second collect clicked a blast furnace the model still
+  had lit as it went out and got no window; the same click a moment later opened it).
+- `Smelter.pickUp`: the cookers set down for the smelt (and a stopped split's it used) are walked to, dug and their
+  drop collected, unless `smelterKeep`; one the run's last collect left something in (`SplitSmelt.holding`), one gone,
+  not loaded or with no pickaxe carried is left and said.
+
+A split waits in no smelt shell (`smeltShell` is the one-furnace path's: the split stands a quarter as long, and four
+cookers round the stand are no shell's walls); guard, flee and night pre-empt it as any user process and the resume
+goes on from the cookers' state.
+
+The end line (`smeltLine`, `SmeltJobResult.split`): `smelted 64 iron_ingot in 4 of my own furnaces (166 s, fuel 8 coal);
+picked up 4`; the start line names the plan (`planWords`). `!smelt` takes raw food too (`parseSmeltArgs`: `COOKED`).
 
 ### Fuel before the input
 

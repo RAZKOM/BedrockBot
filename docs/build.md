@@ -547,6 +547,9 @@ slab counts two slabs; the scaffold blocks short count as cobblestone):
    smelts a coal or charcoal and 1.5 a plank or a log (the smelter's own `fuelValue`): what the pool holds is
    burned in the smelter's order (coal and charcoal, then planks), then logs, crafted into planks first when the
    recipe is known (a log as four planks smelts 6 items, as a log 1.5).
+
+   A smelt of more than 8 items goes into up to 4 cookers of the bot's own, set down near home for it and picked up
+   again: "A split smelt (Track SM2)" below.
 6. **The reserve**: a throwaway kind (cobblestone, dirt, ...) brought or got also brings or gets what the
    reserve lacks, or the reserve would keep what came.
 
@@ -564,6 +567,60 @@ oak_log 8: have 8 at home | stone_bricks 4: have none; craft 4 from 4 stone | gl
 bill: from home: 24 oak_log, 3 sand, 30 cobblestone, 4 clay_ball; craft first 1 crafting_table; a furnace (8 cobblestone); smelt 6 cobblestone -> stone, 3 sand -> glass, 2 stone -> smooth_stone, 4 clay_ball -> brick; fuel 3 oak_planks,
 8 oak_planks (from 2 oak_log)
 ```
+
+## A split smelt (Track SM2)
+
+`skills/food/split.ts`, `skills/food/smelter.ts`; decision [0099](decisions/0099-iron-age.md) addendum (2026-12-18).
+One furnace smelts an item in 10 s, so `!smelt iron 64` stood more than 10 minutes by it. A `!smelt` of more than 8
+items (typed, or a step of `!get`, `!build ... fetch` or the kit) is split across up to `smeltCookers` (4) cookers of
+the bot's own, one per 8 items: 9 to 16 items in 2, 64 in 4 of 16 each. The rules:
+
+- **Only the bot's own.** The cookers it set down itself and remembers (within 16 of home, still standing, not
+  part of a machine) and the ones it sets down now. A furnace, smoker or blast furnace someone else set down is
+  never one of a split's; 8 items or fewer still go into the one furnace where the cooker looks, as before.
+- **Which kind.** The fastest that takes every input: raw metal and ore go into blast furnaces (5 iron ingots,
+  3 smooth stone and a furnace each), food into smokers (4 logs and a furnace each), at 5 s an item, when the
+  carried materials make all of them; else furnaces (8 cobblestone each, the 16 the night shell keeps left over).
+  Carried ones are set down first. A blast furnace or smoker counts twice in the shares (64 raw iron in one blast
+  furnace and three furnaces: 25, 13, 13, 13).
+- **Where.** Round one stand near home (within 10 blocks; by the bot without a home): the cells a crafting table
+  may take (free, a natural full top under it), never the four beside the feet (the bot is never walled in), with
+  no container, cooker, hopper, redstone or other machine part of the owner's within 2 blocks, no built block beside
+  it or over it, and outside a build's box. Nothing is set down without a pickaxe to pick it up again (unless
+  `smelterKeep`). With no such stand, or fewer than 2 cookers to be had: one furnace.
+- **Fuel shares.** Each cooker gets the fuel for its share as it is filled (the cooker's fuel rule). The split
+  takes the most cookers whose shares the carried fuel covers: even shares first, then shares in whole coals (40
+  items in 4: 10 each take 8 coal, 16, 8, 8 and 8 take 5), then fewer cookers; with fuel for no split, one furnace.
+- **The run.** The bot opens one container at a time: it fills each cooker (fuel, then input) and closes it, a few
+  seconds each, then waits by the one that is ready first, takes its output, fills it again when its share is more
+  than a stack, and goes on to the next. The last take of a cooker takes the fuel left in it back too.
+- **The end.** Every cooker set down for the smelt is dug and picked up, its drop collected, unless `smelterKeep` is
+  on (they stay as the bot's smelter and the next split uses them); one that still holds something is left
+  standing, said in the end line. A split stopped with `!stop` leaves its cookers with what is in them; the next
+  split uses them and picks them up.
+
+`!smelt` says the split at the start and the end:
+
+```
+smelting 64 raw_iron in 4 of my own furnaces (16 each)
+smelted 64 iron_ingot in 4 of my own furnaces (166 s, fuel 8 coal); picked up 4
+```
+
+Raw food is a `!smelt` input too (`!smelt beef 32`: 4 smokers of 8).
+
+Measured on BDS 1.26.60.6 (e2e `smelt-parallel`, home on flat ground with a furnace, a chest and a hopper of someone
+else's 3 blocks off; the time from the command to the end line, the craft, setting down and picking up included):
+
+| `!smelt` | one furnace (before) | split | |
+| --- | --- | --- | --- |
+| iron 64 (8 coal, cobblestone, a pickaxe) | 642 s | 184 s: 4 furnaces crafted, 16 each, 4 picked up | 0.29 |
+| beef 32 (4 coal, cobblestone, logs) | 322 s (`!cook`) | 73 s: 4 smokers crafted, 8 each | 0.23 |
+| iron 64 with 20 iron ingots and 12 smooth stone | 642 s | 110 s: 4 blast furnaces crafted, 16 each | 0.17 |
+| iron 8 | 82 s | 82 s: the furnace by home, nothing set down | 1 |
+
+The blast furnaces take 110 s against the furnaces' 184 s for 64 raw iron (the smelt itself 86 s against 166 s), for 5
+iron ingots each that come back as the blast furnace (it is picked up again). The someone else's furnace was never
+opened and nothing was set down within 2 blocks of it, its chest or the hopper.
 
 ## Replies that fit the chat (Track B5, decision [0130](decisions/0130-build-replies-that-fit.md))
 

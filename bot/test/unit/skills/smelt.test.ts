@@ -66,7 +66,8 @@ describe('!smelt words', () => {
     expect(parseSmeltArgs(['deepslate_gold_ore', '2'])).toMatchObject({ label: 'gold_ingot', n: 2 });
     expect(parseSmeltArgs(['sand'])).toMatchObject({ label: 'glass', names: ['sand', 'red_sand'] });
     expect(parseSmeltArgs(['cobblestone', '4'])).toEqual({ names: ['cobblestone'], label: 'stone', n: 4 });
-    expect(parseSmeltArgs(['beef'])).toHaveProperty('error');
+    expect(parseSmeltArgs(['beef'])).toEqual({ names: ['beef'], label: 'cooked_beef', n: undefined }); // (Track SM2: raw food is a !smelt input; before `food: !cook`)
+    expect(parseSmeltArgs(['diamond'])).toHaveProperty('error');
     expect(parseSmeltArgs(['iron', '0'])).toHaveProperty('error');
     expect(parseSmeltArgs(['iron', '2305'])).toHaveProperty('error');
   });

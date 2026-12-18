@@ -85,13 +85,14 @@ The parts work on their own too:
 |---|---|
 | `!furnace` | sets a furnace down where the bot cooks (within 16 of home, or next to the bot without a home); crafts one from 8 cobblestone first if needed |
 | `!furnace status` | the furnaces it would use |
-| `!smelt [item] [n]` | walks to that furnace, puts the input and fuel in, waits by it and takes the output: `!smelt` (everything it carries), `!smelt iron 9`, `!smelt sand` |
+| `!smelt [item] [n]` | walks to that furnace, puts the input and fuel in, waits by it and takes the output: `!smelt` (everything it carries), `!smelt iron 9`, `!smelt sand`, `!smelt beef 32`; more than 8 items go into up to 4 furnaces of its own, set down near home and picked up at the end |
 | `!get iron_ingot [n]` | mines the ore and smelts it (also `gold_ingot`, `copper_ingot`, `glass`); `!get iron` still only mines raw iron |
 | `!get iron_pickaxe`, `!get bucket`, `!get shield`, `!get iron_helmet`, ... | the same, through the ingots |
 
 What to know:
 
-- Smelting takes 10 s an item, and the bot waits by the furnace the whole time: 33 iron is about 5.5 minutes. If it
+- Smelting takes 10 s an item in a furnace, and the bot waits by it the whole time. More than 8 items go into up to 4
+  furnaces of its own side by side: 64 iron takes about 3 minutes instead of the 11 one furnace takes. If it
   has to flee or the night comes, the furnace keeps going and the bot comes back for the output.
 - A furnace it sets down stays; near home it is the home's furnace from then on.
 - When the ore runs short, the armour is what it leaves out, and the end line says so: `get kit iron: done in 274 s,
@@ -196,6 +197,8 @@ off:
 | `jobMorning` | off | after a night, the job waits until the sun has burned the undead and nothing hostile is within 16 (150 s at most) |
 | `morningWay` | off | after a night, the job's walks keep 16 blocks from hostiles for 2 minutes |
 | `smeltShell` | off | a smelt that runs past dusk with no shelter or home within 16 waits walled in by the furnace |
+| `smeltCookers` | 4 | a `!smelt` of more than 8 items goes into up to this many furnaces, blast furnaces or smokers of its own, set down near home and picked up at the end; 1: one furnace |
+| `smelterKeep` | off | those furnaces stay standing near home as its smelter instead of being picked up |
 | `cookFurnace` | on | with raw food and no furnace near, it crafts one from 8 cobblestone and sets it down (by home when home is set) |
 | `deathReturn` | off | after a death in a `!get` job, walk back by day for the drops and go on |
 | `workGuard` | on | with guard off, fight a lone archer and a witch near a job, then go on |
@@ -227,8 +230,10 @@ off:
 
 ## What it does not do
 
-- It makes no charcoal, no second furnace for speed, no shears, and no blast furnace or smoker. A blast furnace or
-  smoker you place near home is used: raw metal and ore smelt in the blast furnace and food cooks in the smoker, each
+- It makes no charcoal and no shears. A `!smelt` of more than 8 items goes into up to 4 furnaces of its own, set down
+  near home and picked up again (blast furnaces for ores and smokers for food when what it carries makes them; never a
+  furnace you set down; [build.md](build.md) "A split smelt (Track SM2)"). For 8 or fewer, a blast furnace or smoker you place
+  near home is used: raw metal and ore smelt in the blast furnace and food cooks in the smoker, each
   twice as fast as in a furnace (`!smelt` says `smelting 32 raw_iron in the blast furnace at ...`); the rest (sand,
   cobblestone) goes to the furnace after. It uses one at a time. It never uses one that is part of a machine (a hopper
   over or under it or feeding it from the side, a hopper minecart within 2 blocks, redstone touching it), nor one that

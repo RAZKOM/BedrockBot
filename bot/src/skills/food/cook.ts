@@ -286,6 +286,16 @@ export interface CookOptions {
    * smelts by itself and the output is taken later (`at`). The mend chore stood 53 s by a 320 s smelt and was pre-empted.
    */
   leave?: boolean;
+  /**
+   * Track SM2: this cooker only (one of the bot's own a split smelt fills or collects): never another, nor the next stage
+   * of the run (COOK_STAGES).
+   */
+  only?: Vec3;
+  /**
+   * Track SM2: once its input is smelted and its output taken, the fuel left in the cooker is taken back too (the cooker is
+   * picked up next, or stands empty as the bot's own).
+   */
+  emptyFuel?: boolean;
 }
 
 export type CookReason = 'done' | 'left' | 'nothing_to_cook' | 'no_furnace' | 'no_furnace_near' | 'no_fuel' | 'unreachable' | 'open_failed' | 'furnace_busy' | 'drained' | 'request_failed' | 'timeout' | 'interrupted' | 'not_ready';
@@ -327,6 +337,8 @@ export interface CookResult {
   leftIn?: { input?: { name: string; count: number }; output?: { name: string; count: number } };
   /** Track SB2: a cooker the input left by itself in this run (left alone from then on: Cooker.drainedAt). */
   drained?: CookDrain;
+  /** Track SM2: fuel taken back out of the cooker at the end (`emptyFuel`), by name: not burned. */
+  fuelBack?: Record<string, number>;
   ticks: number;
 }
 
@@ -448,7 +460,8 @@ export class Cooker {
     const back = o.at && atBlock && isCooker(atBlock) ? o.at : undefined;
     if (!back && (first === undefined || (o.limit !== undefined && o.limit <= 0))) return done('nothing_to_cook');
     // Track SB1: the cookers that take the first input, the fastest first (food too: a smoker before a furnace)
-    const list = this.cookersFor(o, first, back);
+    // (Track SM2: `only`, that one cooker when it takes the input)
+    const list = o.only ? this.onlyCooker(o.only, back ? undefined : first) : this.cookersFor(o, first, back);
     if (list.length === 0) return done(o.near !== undefined ? 'no_furnace_near' : 'no_furnace');
     // the Mending piece to hold at the takes comes into the hotbar before a furnace screen is open: at the
     // furnace, after the walk (cookAt). Asked where the smelt was started, a hostile with a line on the bot there refused
@@ -457,7 +470,7 @@ export class Cooker {
     try {
       let r = await this.cookAt(list, res, o, cancelled, done);
       // Track SB1: what that cooker does not take (sand after the ores in a blast furnace) goes on in one that does
-      for (let k = 0; k < COOK_STAGES && r.reason === 'done' && !cancelled(); k++) {
+      for (let k = 0; k < COOK_STAGES && r.reason === 'done' && !cancelled() && !o.only; k++) {
         const used = r.block;
         const at = r.furnace;
         if (!used || !at || (o.limit !== undefined && this.put >= o.limit)) break;
@@ -509,6 +522,12 @@ export class Cooker {
       found.map((p) => ({ p, ticks: ticks(p), dist: Math.hypot(p.x + 0.5 - me.x, p.z + 0.5 - me.z) })),
       { p: o.prefer, ticks: ticks(o.prefer) },
     );
+  }
+
+  /** Track SM2: `only` as a list: that cell when a cooker stands there that takes `first` (none: an empty list). */
+  private onlyCooker(p: Vec3, first: string | undefined): Vec3[] {
+    const b = this.d.world.blockAt(p);
+    return b && isCooker(b) && (first === undefined || cookerTakes(b.name, first)) ? [p] : [];
   }
 
   /** the handle of the Mending hold for this run (CookerDeps.mend). */
@@ -586,6 +605,15 @@ export class Cooker {
           // (Track RF18, F5: the furnace as it is at the end, while its window is open)
           this.look(opened);
           if (r !== 'more') break;
+        }
+        // Track SM2: the cooker emptied of its fuel too (a split smelt's last collect: picked up next)
+        if (o.emptyFuel && r === 'done') {
+          const v = world.inventory.window(opened.id)?.slots;
+          const f = v?.[FURNACE_FUEL];
+          if (v && !v[FURNACE_INPUT] && f) {
+            const n = await this.take(opened, FURNACE_FUEL, 'furnace_fuel', f);
+            if (n > 0) res.fuelBack = { ...res.fuelBack, [f.name]: (res.fuelBack?.[f.name] ?? 0) + n };
+          }
         }
       } finally {
         this.forgetIfEmpty(opened);
@@ -958,15 +986,27 @@ export class Cooker {
     const off = containers.onOpen((c) => {
       if (samePos(c.pos, p)) opened = c;
     });
-    const slot = world.inventory.selected;
-    source.queue(
-      'inventory_transaction',
-      clickBlockTransaction({ pos: p, face: faceToward(eye(), p), hotbarSlot: slot, held: this.d.hotbar?.rawItem(slot), eye: eye(), blockRuntimeId: world.chunks.runtimeIdAt(p.x, p.y, p.z) ?? 0 }),
-    );
-    for (let i = 0; i < 40 && !opened; i++) await this.wait(1);
+    // Track SM2: a click that opens nothing is sent once more, with the block and the held item as they are by then (on
+    // BDS a split smelt's second collect clicked a blast furnace the model still had lit while it went out: no window;
+    // the same cooker opened at once a moment later)
+    for (let click = 0; click < 2 && !opened; click++) {
+      if (click > 0) {
+        this.log.info(`cook: ${world.blockAt(p)?.name ?? block.name} at ${p.x} ${p.y} ${p.z}: no window after the click, clicking again`);
+        loop.setCommand(lookAngles(eye(), blockCenter(p)));
+        await this.wait(2);
+      }
+      const slot = world.inventory.selected;
+      source.queue(
+        'inventory_transaction',
+        clickBlockTransaction({ pos: p, face: faceToward(eye(), p), hotbarSlot: slot, held: this.d.hotbar?.rawItem(slot), eye: eye(), blockRuntimeId: world.chunks.runtimeIdAt(p.x, p.y, p.z) ?? 0 }),
+      );
+      for (let i = 0; i < (click === 0 ? 20 : 40) && !opened; i++) await this.wait(1);
+    }
     off();
     if (!opened) {
-      this.log.info(`cook: ${block.name} at ${p.x} ${p.y} ${p.z} did not open`);
+      const e = eye();
+      const far = Math.hypot(p.x + 0.5 - e.x, p.y + 0.5 - e.y, p.z + 0.5 - e.z);
+      this.log.info(`cook: ${block.name} at ${p.x} ${p.y} ${p.z} did not open (${far.toFixed(1)} from the eye${stale ? `, window ${stale.id} was open before` : ''}${containers.open ? `, window ${containers.open.id} open now` : ''})`);
       return undefined;
     }
     const id = opened.id;
