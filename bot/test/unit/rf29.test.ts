@@ -1,14 +1,14 @@
 // Track RF29 (docs/dev/food.md "Pens"), on fakes: the pen gate rule. The guard (skills/food/gate.ts): the pen's
 // animal at the gate keeps it shut, a food that tempts animals leaves the hand, one out after the gate shut is said;
 // the navigator's door step (nav/navigator.ts): the wait at a crowded gate, the end `gate_crowded`, gateForce, the
-// close as soon as the body is through; leavePen's step aside and its last walk out; the chores skip a crowded gate.
+// close as soon as the body is through; the chores skip a crowded gate (the walk out past one: rf30.test.ts).
 import { describe, expect, it } from 'vitest';
 import { BotSkills } from '../../src/skills/index.ts';
 import { GATE_THROUGH, GATE_WAIT, type GateGuard } from '../../src/skills/nav/navigator.ts';
 import type { NavActions } from '../../src/skills/nav/index.ts';
 import type { Goal } from '../../src/skills/nav/goals.ts';
 import { GATE_CHECK_TICKS, GATE_CLEAR, GATE_LEFT_MAX, GATE_LEFT_TICKS, PenGateGuard, TEMPT_ITEMS, THREAT_DY, THREAT_RANGE } from '../../src/skills/food/gate.ts';
-import { GATE_CROWDED, leavePen, LEAVE_TRIES, penAside, walkSkips, type Pen } from '../../src/skills/food/pen.ts';
+import { GATE_CROWDED, walkSkips } from '../../src/skills/food/pen.ts';
 import { eggsStatusLast } from '../../src/tasks/process/eggs.ts';
 import { fishStatusLast } from '../../src/tasks/process/food.ts';
 import { shearReply, shearResult, shearStatusLast } from '../../src/tasks/process/shear.ts';
@@ -391,26 +391,7 @@ describe('RF29 the navigator at a pen gate', () => {
 // ---- leavePen and the chores ------------------------------------------------------------------------------------------
 
 describe('RF29 out of a pen whose gate stays crowded', () => {
-  const pen: Pen = { id: '1,0,1', y: 0, min: { x: 1, z: 1 }, max: { x: 5, z: 5 }, cells: 25, fences: 23 };
-
-  it(`steps aside to the far side and tries again ${LEAVE_TRIES} times; the last walk opens the gate all the same`, async () => {
-    const w = new PenWorld();
-    w.pen();
-    const calls: { goal: Goal; opts: GotoOptions | undefined }[] = [];
-    const answers: SkillResult[] = [{ ok: false, reason: GATE_CROWDED }, { ok: true }, { ok: false, reason: GATE_CROWDED }, { ok: true }, { ok: true }];
-    const d = { world: w, mover: { goto: (goal: Goal, opts?: GotoOptions) => (calls.push({ goal, opts }), Promise.resolve(answers.shift()!)) }, position: () => ({ x: 3.5, y: 0, z: 3.5 }) };
-    const r = await leavePen(d, pen, () => false);
-    expect(r).toMatchObject({ ok: true, walked: true });
-    expect(penAside(pen, { x: 3, y: 0, z: 0 })).toEqual({ x: 3.5, y: 0, z: 5.5 });
-    expect(calls.map((c) => [(c.goal as { p: Vec3 }).p, c.opts?.closeDoors ?? false, c.opts?.gateForce ?? false])).toEqual([
-      [{ x: 3.5, y: 0, z: -2.5 }, true, false],
-      [{ x: 3.5, y: 0, z: 5.5 }, false, false],
-      [{ x: 3.5, y: 0, z: -2.5 }, true, false],
-      [{ x: 3.5, y: 0, z: 5.5 }, false, false],
-      [{ x: 3.5, y: 0, z: -2.5 }, true, true],
-    ]);
-  });
-
+  // (the walk out past a crowded gate: Track RF30, rf30.test.ts)
   it('a walk ended at a crowded gate or with no way skips its target; another failure does not', () => {
     expect(walkSkips({ ok: false, reason: GATE_CROWDED })).toBe(true);
     expect(walkSkips({ ok: false, reason: 'unreachable' })).toBe(true);
@@ -441,7 +422,7 @@ describe('RF29 wording', () => {
     expect(shearResult({ ...none, reason: 'no_shears', short: 'no shears' }, undefined).state).toBe('failed');
     expect(shearResult(none, 1).state).toBe('failed'); // asked for one (a `!get` step): none came
     const line = shearReply({ ok: true, sheared: 3, sheep: { white: 3 }, wool: { white: 8 }, refused: 2, perSheep: [2900, 2900, 2900], reason: 'done', ms: 19_000, seen: { targets: [], lambs: 1, sheared: 2, other: 0, woolly: {} } });
-    expect(line).toMatch(/^shear: 3 sheep sheared \(3 white\), 8 wool picked up \(8 white\) in 19 s, 2\.9 s a sheep; 2 not sheared \(the server refused\); left: 1 lamb, 2 sheared; /);
+    expect(line).toMatch(/^shear: 3 sheep sheared \(3 white\), 8 wool picked up \(8 white\) in 19 s, 2\.9 s a sheep; 2 not sheared \(the server refused\); left: 1 lamb; /); // (Track RF30: the 2 sheared at the end are this run's: none sheared before)
   });
 });
 

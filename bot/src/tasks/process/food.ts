@@ -49,7 +49,7 @@ import type { Progress } from './watchdog.ts'; // decision 0152
 /** Decision 0150: how a food job ended: a hunt counts the food items of `want`; a cook what it cooked. */
 export function foodResult(r: FoodJobResult, want: number, hunt: boolean): JobResult {
   if (r.reason === 'error') return failed(reasonWords('error'), hunt ? { got: r.gained, wanted: want } : {});
-  if (hunt) return counted(r.gained, want, r.reason === 'none_left' ? 'no animals left to hunt near: try where herds graze, or breed some' : reasonWords(r.reason), 'food items');
+  if (hunt) return counted(r.gained, want, r.left ?? (r.reason === 'none_left' ? 'no animals left to hunt near: try where herds graze, or breed some' : reasonWords(r.reason)), 'food items');
   const cooked = Object.values(r.cook?.cooked ?? {}).reduce((a, b) => a + b, 0);
   if (r.ok) return done(`cooked ${cooked}`, { got: cooked });
   const why = reasonWords(r.reason);
@@ -191,6 +191,8 @@ export interface FoodJobResult {
   fished?: string;
   /** Track RF27: the raw fish the cook step left raw, and why (`no furnace or smoker within 32 blocks`). */
   kept?: string;
+  /** Track RF30: what the hunt left (a kill's drops behind a crowded pen gate, the animals behind one). */
+  left?: string;
 }
 
 /** Track RF27: the raw cod and salmon carried. */
@@ -265,6 +267,8 @@ export class FoodJob {
 
   /** Track RF27: why the raw fish a fishing caught stay raw (the cook step's end), if they do. */
   kept: string | undefined;
+  /** Track RF30: what the hunt left (HuntResult.left). */
+  left: string | undefined;
 
   constructor(want: number, opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number }; later?: boolean }) {
     this.want = want;
@@ -302,6 +306,7 @@ export class FoodJob {
           );
           this.gained += r.gained;
           this.killed += r.killed;
+          if (r.left) this.left = r.left;
           for (const [k, v] of Object.entries(r.kinds)) this.kinds[k] = (this.kinds[k] ?? 0) + v;
           if (r.reason === 'interrupted') return false;
           this.huntReason = r.reason;
@@ -372,7 +377,7 @@ export class FoodJob {
     const cook = this.cookResult;
     const gathers = this.opts.hunt || !!this.opts.fish;
     const ok = gathers ? this.gained >= this.want : (cook?.ok ?? false);
-    return { ok, reason: gathers ? this.huntReason || 'interrupted' : (cook?.reason ?? 'nothing_to_cook'), gained: this.gained, killed: this.killed, kinds: { ...this.kinds }, cook, trips: [...this.trips], ...(this.opts.fish ? { fished: this.fishLine } : {}), ...(this.kept ? { kept: this.kept } : {}) };
+    return { ok, reason: gathers ? this.huntReason || 'interrupted' : (cook?.reason ?? 'nothing_to_cook'), gained: this.gained, killed: this.killed, kinds: { ...this.kinds }, cook, trips: [...this.trips], ...(this.opts.fish ? { fished: this.fishLine } : {}), ...(this.kept ? { kept: this.kept } : {}), ...(this.left ? { left: this.left } : {}) };
   }
 
   line(d: FoodDeps): string {

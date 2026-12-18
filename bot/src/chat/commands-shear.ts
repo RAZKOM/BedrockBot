@@ -15,7 +15,8 @@ import { entityFeet } from '../skills/combat/hostiles.ts';
 import { craftLine } from '../skills/craft/crafter.ts';
 import { EggPicker, eggCounts, eggLine, EGG_RADIUS, EGG_RADIUS_MAX, lyingByKind, isEgg } from '../skills/food/eggs.ts';
 import { BabyTracker } from '../skills/food/finder.ts';
-import { closePenGates, leavePen, PenDetector, type Pen } from '../skills/food/pen.ts';
+import { closePenGates, PenDetector, type Pen } from '../skills/food/pen.ts';
+import { enterPen, leavePen } from '../skills/food/cross.ts';
 import { colourLine, parseColour, SHEAR_DY, SHEAR_HOME_R, SHEAR_MAX_N, SHEAR_RADIUS, SHEAR_RADIUS_MAX, SHEAR_THREAT, Shearer, SHEARS, shearsLeft, shearsLine, shearsRank, SheepTracker, WOOL_PICKUP_R, WOOL_PICKUP_TICKS, type ShearArea } from '../skills/food/shear.ts';
 import { thrownFor } from '../skills/inventory/thrown.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
@@ -27,7 +28,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { EggsChore, eggAreas, EggsProcess, eggsReply, eggsStatusLast, type EggsDeps } from '../tasks/process/eggs.ts';
 import { ShearProcess, shearReply, shearStatusLast, type ShearDeps } from '../tasks/process/shear.ts';
 import { craftControlOf } from './commands-craft.ts';
-import { foodControllerOf, foodExtrasOf, isChoreTime } from './commands-food.ts';
+import { foodControllerOf, foodExtrasOf, isChoreTime, penCrossDeps } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { plural } from './style.ts';
@@ -116,7 +117,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
   const pens = fx?.pens ?? new PenDetector({ blockAt: (p) => world.blockAt(p) });
   const sheep = new SheepTracker(d.conn);
   const penOf = (e: { type: string; pos: Vec3; username?: string }): Pen | undefined => pens.penAt(entityFeet(e));
-  const penMove = { world, mover: pve.mover, position: () => mobility.loop.state.pos };
+  const penMove = penCrossDeps(d)!; // Track RF30: the step aside, the lure, the step over the fence
   const isDead = (rid: bigint): boolean => pve.mobs.get(rid)?.dead ?? false;
   const threatOf = choreThreatOf(fightThreatDeps(world, pve), () => mobility.loop.state.pos, SHEAR_THREAT);
   const cuts = (): string | undefined => {
@@ -144,6 +145,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
     penOf,
     penAt: (p) => pens.penAt(p),
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
+    enterPen: (pen, r, cancelled) => enterPen(penMove, pen, r, cancelled),
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     pickUp: async (origin, cancelled) => {
       if (cancelled()) return {};
@@ -206,6 +208,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
     },
     penAt: (p) => pens.penAt(p),
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
+    enterPen: (pen, r, cancelled) => enterPen(penMove, pen, r, cancelled),
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     ignore: (rid) => thrownFor(inv)?.has(rid) ?? false,
     threat: cuts,
@@ -318,7 +321,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
         return reply('stopped picking up eggs');
       }
       if (a === 'status' && args.length === 1) {
-        const lying = picker.targets(eggAreas(mobility.loop.state.pos, EGG_RADIUS, home()));
+        const lying = picker.targets(eggAreas(mobility.loop.state.pos, EGG_RADIUS, home()), true);
         const ch = chore;
         const auto = `autoEggs ${d.settings.get('autoEggs') ? 'on' : 'off'}${ch.running ? ', running' : ''}${ch.lastWhy ? ` (${ch.lastWhy})` : ''}`;
         return reply(`eggs: ${running ? running.status().line : 'idle'}; ${eggLine(lyingByKind(lying)).replace(/^no eggs$/, 'none')} lying near; ${eggCounts(inv.slots).total} carried; ${auto}${!running && lastEggs ? `; last: ${eggsStatusLast(lastEggs)}` : ''}`);

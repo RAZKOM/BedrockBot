@@ -39,7 +39,7 @@ export interface PveCommandDeps {
   stopNote?(): string | undefined;
   guard(): { on: boolean; radius: number };
   setGuard(g: { on?: boolean; radius?: number }): { on: boolean; radius: number };
-  kill(type: string, n: number, o?: { urgent?: boolean }): Promise<{ ok: boolean; killed: number; want: number; reason: string; type: string }>;
+  kill(type: string, n: number, o?: { urgent?: boolean; pens?: boolean }): Promise<{ ok: boolean; killed: number; want: number; reason: string; type: string; penned?: { penned: number; keep: number } }>;
   /** True when `type` must be refused (player, selectors, a player's name). */
   refused(type: string): boolean;
   behaviour(): string;
@@ -317,10 +317,13 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
   });
   chat.register({
     name: 'kill',
-    help: '<type> [n] [now] (kill mobs of that type within 32 blocks; never players)',
+    help: '<type> [n] [pen] [now] (kill mobs of that type within 32 blocks; never players; animals in pens only with pen, down to 2 a pen)',
     group: 'fight', example: '!kill zombie 3',
     run: ({ reply, args: raw }) => {
-      const { args, now } = splitNow(raw);
+      const { args: words, now } = splitNow(raw);
+      // Track RF30: `pen`: animals in pens may be killed too (down to PEN_KEEP adults of a kind a pen); without it never
+      const pens = words.some((w) => w.toLowerCase() === 'pen');
+      const args = words.filter((w) => w.toLowerCase() !== 'pen');
       // the shared item grammar (catalog.ts): `!kill 3 zombies` too
       const s = splitItemCount(args);
       if (!('error' in s) && s.words.length === 0) {
@@ -353,10 +356,10 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
         return;
       }
       reply(`killing ${n} ${type}${eating(t)}`);
-      void deps.kill(type, n, now ? { urgent: true } : {}).then((r) => {
+      void deps.kill(type, n, { ...(now ? { urgent: true } : {}), ...(pens ? { pens: true } : {}) }).then((r) => {
         if (r.reason === 'refused_player') reply(KILL_REFUSED, 'quiet');
         else if (r.reason === 'interrupted') reply(`kill ${r.type}: stopped after ${r.killed}/${r.want}`, 'quiet');
-        else if (r.reason === 'none_left') reply(`kill ${r.type}: ${r.killed}/${r.want}, no more within 32 blocks`, 'quiet');
+        else if (r.reason === 'none_left') reply(`kill ${r.type}: ${r.killed}/${r.want}, ${killPenWords(r.type, r.penned) ?? 'no more within 32 blocks'}`, 'quiet');
         else reply(`kill ${r.type}: ${r.killed}/${r.want} done`, 'quiet');
       });
     },
@@ -408,4 +411,15 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
       offEvents = off;
     },
   });
+}
+
+/**
+ * Track RF30: why `!kill` left the mobs of its type near alone for the pen rule, in words, or undefined: `the 4 sheep
+ * near are in pens (!kill sheep 1 pen takes from a pen down to 2)` or `the 2 sheep near are in pens kept at 2`.
+ */
+export function killPenWords(type: string, p: { penned: number; keep: number } | undefined): string | undefined {
+  if (!p || p.penned + p.keep === 0) return undefined;
+  const n = p.penned + p.keep;
+  const what = `${n === 1 ? `the ${type}` : `the ${n} ${type}${type.endsWith('s') || type === 'sheep' ? '' : 's'}`} near ${n === 1 ? 'is' : 'are'} in pens`;
+  return p.penned > 0 ? `${what} (!kill ${type} <n> pen takes from a pen down to 2)` : `${what} kept at 2 adults a pen`;
 }

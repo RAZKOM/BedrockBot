@@ -8,11 +8,11 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import type { FightResult } from '../combat/combat.ts';
-import { entityFeet } from '../combat/hostiles.ts';
+import { bareType, entityFeet } from '../combat/hostiles.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { countHerd, foodItemCount, pickTarget, type FoodTarget, type HerdCount } from './finder.ts';
-import { inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GATE_CROWDED, inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
 import type { CollectOptions } from '../collect/collect.ts';
 import { isFoodDrop, isFoodItem, sweepItems } from '../collect/sweep.ts';
 
@@ -44,6 +44,8 @@ export interface HunterDeps {
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
   /** close the open gates of a pen within reach (pen.ts closePenGates); after walking into a pen. */
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
+  /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen): true when the bot is in. */
+  enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
   log?: Logger;
   now?: () => number;
 }
@@ -67,7 +69,8 @@ export interface HuntOptions {
   keep?: (kind: string) => number;
 }
 
-export type HuntReason = 'done' | 'none_left' | 'interrupted';
+/** Track RF30: `drops_left`: a kill's food lies where the bot could not pick it up (in a pen behind its crowded gate); no new kill is made for it. */
+export type HuntReason = 'done' | 'none_left' | 'interrupted' | 'drops_left';
 
 export interface HuntResult {
   ok: boolean;
@@ -78,12 +81,16 @@ export interface HuntResult {
   /** Kills by kind. */
   kinds: Record<string, number>;
   fights: { kind: string; reason: string; ticks: number }[];
+  /** Track RF30: what was left, in words: a kill's drops not reached, the animals behind a crowded gate. */
+  left?: string;
 }
 
 /** A target that failed is skipped this long (ms). */
 export const IGNORE_MS = 30_000;
 /** Closer than this the fight approaches by itself; farther, a near goal first. */
 const APPROACH_FROM = 4;
+/** Track RF30: a kill's food drops lying within this of where it died (blocks) are its own (picked up before any new kill). */
+export const DROPS_R = 3;
 
 export class Hunter {
   private readonly d: HunterDeps;
@@ -154,6 +161,8 @@ export class Hunter {
     const res: HuntResult = { ok: false, reason: 'done', gained: 0, killed: 0, kinds: {}, fights: [] };
     let penHunt = false; // a penned target was hunted: leave the pen at the end
     const inv = this.d.inventory;
+    const entered = new Set<string>(); // Track RF30: the pens the hunt went into past a crowded gate (once each)
+    const misses = new GateMisses();
     while (res.gained < o.want) {
       if (cancelled()) return { ...res, reason: 'interrupted' };
       // collect/sweep.ts: food lying within 8 blocks first (a drop left after a kill, the owner's)
@@ -175,13 +184,21 @@ export class Hunter {
       const rid = t.entity.runtimeId;
       if (t.distance > APPROACH_FROM) {
         const f = entityFeet(t.entity);
-        const r = await this.d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: t.pen ? 1.5 : 2.5 }, { timeoutTicks: 400, ...(t.pen ? { closeDoors: true } : {}) }); // into a pen: close the gate behind
+        const near = (): Promise<SkillResult> => this.d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: t.pen ? 1.5 : 2.5 }, { timeoutTicks: 400, ...(t.pen ? { closeDoors: true } : {}) }); // into a pen: close the gate behind
+        let r = await near();
         if (cancelled()) return { ...res, reason: 'interrupted' };
+        // Track RF30: a pen whose gate stays crowded: in past it (the lure, the step over the fence), once a pen a hunt
+        if (t.pen && !r.ok && r.reason === GATE_CROWDED && this.d.enterPen && !entered.has(t.pen.id)) {
+          entered.add(t.pen.id);
+          if ((await this.d.enterPen(t.pen, r, cancelled)).ok && !cancelled()) r = await near();
+          if (cancelled()) return { ...res, reason: 'interrupted' };
+        }
         // walked into a pen: close the gate behind (a walk that ends just inside leaves it open)
         if (t.pen && this.d.closeGates && insidePen(t.pen, this.d.position())) await this.d.closeGates(t.pen, cancelled);
         if (cancelled()) return { ...res, reason: 'interrupted' };
         // a near goal on a wandering mob may time out or end beside it; only a failed plan skips it
         if (walkSkips(r)) {
+          misses.add(r, t.kind, rid);
           this.log.info(`food: ${t.kind} #${rid} unreachable (${r.reason}), skipped for ${IGNORE_MS / 1000} s`);
           this.ignore.set(rid, this.now() + IGNORE_MS);
           continue;
@@ -192,13 +209,36 @@ export class Hunter {
       res.fights.push({ kind: t.kind, reason: fight.reason, ticks: fight.ticks });
       if (!fight.ok) {
         if (fight.reason === 'interrupted') return { ...res, reason: 'interrupted' };
+        // Track RF30: a penned animal fought from outside over the fence (its gate crowded, the walk's near goal met at
+        // the fence) and out of reach: in past the gate once (the lure, the step over the fence), the same one again
+        if (fight.reason === 'unreachable' && t.pen && !insidePen(t.pen, this.d.position()) && this.d.enterPen && !entered.has(t.pen.id) && !cancelled()) {
+          entered.add(t.pen.id);
+          if ((await this.d.enterPen(t.pen, { ok: false, reason: 'unreachable' }, cancelled)).ok) {
+            penHunt = true;
+            continue;
+          }
+          if (cancelled()) return { ...res, reason: 'interrupted' };
+        }
         this.log.info(`food: fight with ${t.kind} #${rid} ended ${fight.reason}, skipped for ${IGNORE_MS / 1000} s`);
         this.ignore.set(rid, this.now() + IGNORE_MS);
         continue;
       }
       res.killed++;
       res.kinds[t.kind] = (res.kinds[t.kind] ?? 0) + 1;
+      const died = entityFeet(this.d.entities().get(rid) ?? t.entity);
       await this.d.mover.collect(o.collectRadius ?? 8, 200);
+      // Track RF30: the kill's own food drops are picked up before any new kill (RC30: the first drops lay behind the
+      // crowded gate, and a second sheep was killed for the same food item): in past the gate once (the lure, the step
+      // over the fence) and picked up again; still lying, the hunt ends with them said, no new kill
+      let lying = this.dropsAt(died);
+      if (lying > 0 && !cancelled() && t.pen && !insidePen(t.pen, this.d.position()) && this.d.enterPen && !entered.has(t.pen.id)) {
+        entered.add(t.pen.id);
+        const gate = (await this.d.mover.goto({ type: 'near', p: { x: died.x, y: Math.floor(died.y), z: died.z }, r: 1 }, { timeoutTicks: 200, closeDoors: true }));
+        if (!gate.ok && gate.reason === GATE_CROWDED && (await this.d.enterPen(t.pen, gate, cancelled)).ok && !cancelled()) await this.d.mover.collect(o.collectRadius ?? 8, 200);
+        else if (gate.ok && !cancelled()) await this.d.mover.collect(o.collectRadius ?? 8, 200);
+        if (gate.ok || insidePen(t.pen, this.d.position())) penHunt = true;
+        lying = this.dropsAt(died);
+      }
       if (cancelled()) {
         res.gained += Math.max(0, foodItemCount(inv.slots) - before);
         return { ...res, reason: 'interrupted' };
@@ -206,12 +246,29 @@ export class Hunter {
       res.gained += Math.max(0, foodItemCount(inv.slots) - before);
       this.log.info(`food: killed ${t.kind}, ${res.gained}/${o.want} food items`);
       o.onKill?.({ kind: t.kind, gained: res.gained, killed: res.killed });
+      if (lying > 0 && res.gained < o.want) {
+        res.reason = 'drops_left';
+        res.left = `the drops of the ${t.kind} (${lying} food) lie at ${Math.floor(died.x)} ${Math.floor(died.y)} ${Math.floor(died.z)}${t.pen ? ', in the pen behind its crowded gate' : ''}: no other animal killed for them`;
+        this.log.info(`food: ${res.left}`);
+        break;
+      }
     }
     this.current = undefined;
     res.ok = res.gained >= o.want;
     if (res.ok) res.reason = 'done';
+    if (!res.ok && misses.size > 0 && !res.left) res.left = misses.line();
     if (penHunt) await this.leavePen(cancelled);
     return res;
+  }
+
+  /** Track RF30: food items lying within DROPS_R of `at` (a kill's own drops, not picked up). */
+  dropsAt(at: Vec3): number {
+    let n = 0;
+    for (const e of this.d.entities().values()) {
+      if (bareType(e.type) !== 'item' || !e.item || !isFoodDrop(e.item.name)) continue;
+      if (Math.hypot(e.pos.x - at.x, e.pos.z - at.z) <= DROPS_R && Math.abs(e.pos.y - at.y) <= 2) n += e.item.count;
+    }
+    return n;
   }
 
   /** inside a pen (or in its gate): walk out of it and close its gate, so the animals stay in. */

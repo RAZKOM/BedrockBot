@@ -12,7 +12,8 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import type { BreedMover } from './breed.ts';
-import { insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GATE_CROWDED, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import type { SkillResult } from '../types.ts';
 
 /** The eggs a chicken lays (the temperate one, the cold and warm variants). */
 export const EGG_KINDS: readonly string[] = ['egg', 'brown_egg', 'blue_egg'];
@@ -115,6 +116,8 @@ export interface EggPickerDeps {
   penAt?(p: Vec3): Pen | undefined;
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
+  /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
+  enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
   /** The bot's own throws (never walked to). */
   ignore?(rid: bigint): boolean;
   /** A hostile near that can reach the bot or shoot it ends the pass. */
@@ -138,6 +141,8 @@ export interface EggResult {
   pens: number;
   threat?: string;
   ms: number;
+  /** Track RF30: the eggs behind a crowded pen gate (`2 eggs behind the crowded gate at x y z`): out of reach over the fence. */
+  behind?: string;
 }
 
 /** The pen's centre at its floor (the collect's origin for every egg in it). */
@@ -161,9 +166,12 @@ export class EggPicker {
     this.now = d.now ?? (() => performance.now());
   }
 
-  /** The eggs of the areas now, nearest first (not the bot's own throws). */
-  targets(areas: readonly EggArea[]): EntityInfo[] {
-    return eggTargets(this.d.entities().values(), { areas, me: this.d.position(), ignore: (r) => this.skip.has(r) || (this.d.ignore?.(r) ?? false) });
+  /**
+   * The eggs of the areas now, nearest first (not the bot's own throws); without `all`, not the ones this pass gave up
+   * on (Track RF30: `!eggs status` counts every one: it said `none lying near` right after a pass left 2).
+   */
+  targets(areas: readonly EggArea[], all = false): EntityInfo[] {
+    return eggTargets(this.d.entities().values(), { areas, me: this.d.position(), ignore: (r) => (!all && this.skip.has(r)) || (this.d.ignore?.(r) ?? false) });
   }
 
   async pick(areas: readonly EggArea[], cancelled: () => boolean): Promise<EggResult> {
@@ -174,7 +182,10 @@ export class EggPicker {
     const seen = this.targets(areas).reduce((a, e) => a + (e.item?.count ?? 1), 0);
     const res: EggResult = { ok: false, reason: 'done', picked: {}, seen, left: 0, pens: 0, ms: 0 };
     const pens = new Map<string, Pen>();
+    const misses = new GateMisses();
+    const entered = new Set<string>();
     const finish = async (reason: EggReason): Promise<EggResult> => {
+      if (misses.size > 0) res.behind = misses.line();
       if (reason !== 'interrupted' && !cancelled()) await this.leave(pens, cancelled);
       const now = eggCounts(this.d.inventory.slots).by;
       for (const k of EGG_KINDS) if ((now[k] ?? 0) > (before[k] ?? 0)) res.picked[k] = (now[k] ?? 0) - (before[k] ?? 0);
@@ -203,9 +214,19 @@ export class EggPicker {
         pens.set(pen.id, pen);
         // in through the gate (closed behind by the walk), every gate in reach checked, the pen's eggs picked up
         if (!insidePen(pen, this.d.position())) {
-          const w = await this.d.mover.goto({ type: 'near', p: { x: egg.pos.x, y: Math.floor(egg.pos.y), z: egg.pos.z }, r: 1 }, { timeoutTicks: EGG_PICK_TICKS, closeDoors: true });
+          const walkIn = (): Promise<SkillResult> => this.d.mover.goto({ type: 'near', p: { x: egg.pos.x, y: Math.floor(egg.pos.y), z: egg.pos.z }, r: 1 }, { timeoutTicks: EGG_PICK_TICKS, closeDoors: true });
+          let w = await walkIn();
           if (cancelled()) return finish('interrupted');
+          // Track RF30: the pen's gate stayed crowded: in past it once a pass (the lure, the step over the fence)
+          if (!w.ok && w.reason === GATE_CROWDED && this.d.enterPen && !entered.has(pen.id)) {
+            entered.add(pen.id);
+            if ((await this.d.enterPen(pen, w, cancelled)).ok && !cancelled()) w = await walkIn();
+            if (cancelled()) return finish('interrupted');
+          }
           if (walkSkips(w)) {
+            // the eggs of a pen behind its crowded gate: out of reach over the fence, said in the end line
+            if (w.reason === GATE_CROWDED) for (const e of this.targets(areas).filter((x) => this.d.penAt?.(x.pos)?.id === pen.id)) misses.add(w, 'egg', e.runtimeId, e.item?.count ?? 1);
+            for (const e of this.targets(areas).filter((x) => this.d.penAt?.(x.pos)?.id === pen.id)) this.skip.add(e.runtimeId);
             this.skip.add(egg.runtimeId);
             continue;
           }

@@ -18,9 +18,11 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/cook.ts` | `Cooker.cook(opts, cancelled)`: furnace finder, walk (`getToBlock`), open, input / fuel / take requests, wait, close; `planFuel`, `COOK_REFUELS`, `CookRequests` (own request ids from -200001 down), slot constants |
 | `bot/src/skills/food/smelt.ts`, `bot/src/skills/food/furnace.ts` | the cooker as a smelter (`!smelt`, the obtain job's smelt step), `fuelItems`; the furnace it crafts and sets down (`cookFurnace`) |
 | `bot/src/skills/food/stock.ts` | the hunt window and the home bounds (`HUNT_TICKS`, `HUNT_BACK_BY`, `HUNT_HOME_START`, `HUNT_HOME_RADIUS`), `LONG_JOB_MS` |
-| `bot/src/skills/food/pen.ts` | `detectPen` (flood fill), `PenDetector` (10 s memory per cell), `PEN_KEEP` 2, `penGates`, `penExit`, `leavePen` (Track RF29: `penAside`, `LEAVE_TRIES` 2), `closePenGates`, `inPenOrRim`, `insidePen`, `GATE_CROWDED`, `walkSkips` |
-| `bot/src/skills/food/gate.ts` | Track RF29, the pen gate rule: `PenGateGuard` (the navigator's `gateGuard`: `pen`, `crowd`, `arrive`, `gaveUp`, `opened`, `closed`), `GATE_CLEAR` 2, `GATE_CHECK_TICKS` 20, `GATE_LEFT_TICKS` 40, `GATE_LEFT_MAX` 600, `TEMPT_ITEMS`, `penAnimal`, `withinFence`; the navigator's side: `GateGuard`, `GATE_WAIT` 100, `GATE_THROUGH` 0.75 (nav/navigator.ts `gateWait`, `doorReached`, `gateThrough`) |
-| `bot/test/unit/rf29.test.ts`, `bot/test/e2e/rf29-pen-gate.test.ts` (`RF29_NOTES=<file>`, `RF29_MEASURE=1`, `RF29_RUNS`) | the guard on a fake pen, the navigator's wait, `gate_crowded`, `gateForce` and early close in a walled room with a gate, leavePen's step aside, the RC29 wording; on bds-home: 10 pen runs (`!shear`, `!eggs`, `!milk`, `!breed`, `!get red_wool`, `!food 1 pen`, the eggs chore) with the animals crowded behind the gate, none out |
+| `bot/src/skills/food/pen.ts` | `detectPen` (flood fill), `PenDetector` (10 s memory per cell), `PEN_KEEP` 2, `penGates`, `penExit`, `closePenGates`, `inPenOrRim`, `insidePen`, `GATE_CROWDED`, `walkSkips`, `crowdedGate`, `GateMisses` (Track RF30) |
+| `bot/src/skills/food/cross.ts` | Track RF30, past a crowded pen gate: `leavePen`, `enterPen`, `PenCrossDeps`, the lure (`lureFood`, `LURE_FROM_GATE` 4, `LURE_TICKS` 100), the step over the fence (`stepSpots`, `stepOver`, `stepBlock`, `STEP_SOFT`, `STEP_STONE`, `STEP_CLEAR` 2, `STEP_WAIT_TICKS` 200, `HOP_TICKS` 40), `sideCells`, `gateCrowd`, `AT_START_TICKS` 40, `crossAfter` (a walk's crowded gate: `PveController.penCross`, GotoProcess `cross`) |
+| `bot/src/skills/food/gate.ts` | Track RF29, the pen gate rule: `PenGateGuard` (the navigator's `gateGuard`: `pen`, `crowd`, `arrive`, `gaveUp`, `opened`, `closed`), `GATE_CLEAR` 2, `GATE_CHECK_TICKS` 20, `GATE_LEFT_TICKS` 12, `GATE_LEFT_CLEAR` 6, `GATE_LEFT_MAX` 600, `TEMPT_ITEMS`, `penAnimal`, `withinFence`; the navigator's side: `GateGuard`, `GATE_WAIT` 100, `GATE_THROUGH` 0.75 (nav/navigator.ts `gateWait`, `doorReached`, `gateThrough`) |
+| `bot/test/unit/rf29.test.ts`, `bot/test/e2e/rf29-pen-gate.test.ts` (`RF29_NOTES=<file>`, `RF29_MEASURE=1`, `RF29_RUNS`) | the guard on a fake pen, the navigator's wait, `gate_crowded`, `gateForce` and early close in a walled room with a gate, the RC29 wording; on bds-home: 10 pen runs (`!shear`, `!eggs`, `!milk`, `!breed`, `!get red_wool`, `!food 1 pen`, the eggs chore) with the animals crowded behind the gate, none out |
+| `bot/test/unit/rf30.test.ts`, `bot/test/e2e/rf30-pen-cross.test.ts` (`RF30_NOTES=<file>`, `RF30_MEASURE=1`, `RF30_RUNS`, `RF30_ONLY=resting,get,hunt,measure`) | Track RF30: the way out past a resting chicken (no walk up to the gate, the lure, the step over the fence, the probed step aside, the force only with a need), the way in, the kill's pen rule, drops before a new kill, the end lines, the guard's sooner close, the hotbar put back; on bds-home: 10 pen runs with a chicken held at the inside of the gate, `!get white_wool 1` with only penned sheep, `!food 1 pen` from outside the crowded fence |
 | `bot/src/skills/food/herds.ts` | `HerdMemory` (`observe` once a second, `next`, `liveCells`), `markOffers`, `HERD_RANGE` 200, `CLEAR_RADIUS` 32, `EMPTY_MS` 2.5 s, `TRACKED` 32 |
 | `bot/src/skills/food/breed.ts` | `BREED_FOOD`, `Breeder.breed` (pairs, feed, stand clear, babies), `feedTransaction`, `breedable`, `BREED_COOLDOWN_MS` 5 min; the end line's food used and reason (`Breeder.census`, `shortWhy`, `breedDetails`) |
 | `bot/src/world/cache/herds.ts` | `HerdMarks` (the herd mark store, `herds.json` beside the region files; `WorldCache.herds`) |
@@ -350,16 +352,85 @@ red_wool` that fell back to `kill sheep` left the gate open and 5 animals walked
   0.6 wide, and the server reads the body a tick behind). It clicks with `look: false`, the body facing away. `closed`
   logs the ticks it was open and, `GATE_CHECK_TICKS` 20 later, says any animal of the pen at the open now outside the
   fence (`pen: a chicken got out by the gate at x y z; not chased`). Nothing chases it.
-- `opened` also starts `watch` (with the deps `me` and `close`, the session's): a gate still open `GATE_LEFT_TICKS` 40
-  after the walk saw it open, with the body out of the gateway (0.8 from its middle on both axes) and its eye within
-  `GATE_LEFT_REACH` 4.5, is closed by the guard (`useBlock want closed, look false`), and the escape check follows. A
+- `opened` also starts `watch` (with the deps `me` and `close`, the session's): a gate still open `GATE_LEFT_TICKS` 12
+  after the walk saw it open, with the body out of the gateway (0.8 from its middle on both axes) for `GATE_LEFT_CLEAR`
+  6 ticks and its eye within `GATE_LEFT_REACH` 4.5, is closed by the guard (Track RF30: 40 ticks before; RC30's collect
+  walk after a kill ended just past a pen's gate and a chicken walked out in its 42 ticks open; the walk's own close is
+  seen about 4 ticks after the body passes `GATE_THROUGH`, so the two never race) (`useBlock want closed, look false`), and the escape check follows. A
   goto cancelled after the open (a fight's `takeOver` of its chase), or a replan that dropped its `a.doors`, closes
   nothing itself. Out of reach for `GATE_LEFT_MAX` 600 ticks, the gate is said once (`pen: the gate at x y z was left
   open (out of reach for 30 s)`).
 
 The chores skip a target whose walk ended `gate_crowded` as one with no way (`walkSkips`): the sheep, cow or pair is
-left for 30 s, the egg for the pass. `leavePen` steps aside to `penAside` (the interior cell across from the gate) and
-walks out again, `LEAVE_TRIES` 2 times. The last walk has `gateForce`, so the bot is never shut in a pen.
+left for 30 s, the egg for the pass.
+
+**Past a crowded gate** (Track RF30, skills/food/cross.ts). On the Realm (check 30) a chicken rested against the inside
+of a pen's gate by itself; RF29's `leavePen` waited, stepped aside to `penAside` (the interior cell across from the gate:
+inside the pen's shelter there, so each plan was cut at 67k to 182k nodes after about 12 s) and opened the gate with
+`gateForce` on its last try, and the chicken was out on every exit (3 of 3). From outside the same chicken kept every
+pen job out, and each job's end line named a wrong cause. `leavePen(PenCrossDeps, pen, cancelled)`:
+
+1. The crowd at the exit's gate (`gateCrowd`: the pen's animals within `GATE_CLEAR` of its middle) is read before any
+   walk; crowded, the body waits `AT_START_TICKS` 40 where it stands and does not walk up to the gate (on BDS the
+   body pressed against a chicken at the shut gate left it in the gate's own cell, half outside, with the gate never
+   opened). Clear, the walk out goes as before; a walk that still ends `gate_crowded` takes the steps below.
+2. The lure (`lure`): a food every kind of the crowd follows (`lureFood`, `BREED_FOOD`) held (`hold`, the puller) at
+   the cell of `sideCells` farthest from the gate, `LURE_FROM_GATE` 4 or more from it, that the probe reaches; up to
+   `LURE_TICKS` 100 for the crowd to clear, the food out of the hand (`stow`), the walk out again.
+3. The step over the fence (`stepSpots`, `stepOver`): a fence cell 1.5 high (not a gate, `STEP_FROM_GATE` 2 or more
+   from one) with the cells either side clear to the head and on a floor, no animal of the pen within `STEP_CLEAR` 2
+   of the cell the block goes into (none: looked for again every 10 ticks, `STEP_WAIT_TICKS` 200); the walk to that cell, the pillar (`place` at the feet: `stepBlock`, a `STEP_SOFT`
+   block, or a `STEP_STONE` one with a pickaxe carried), the jump (`loop.setCommand`: towards the landing cell,
+   sprinting, jump held until the body is 0.6 past the fence's middle, `HOP_TICKS` 40 at most), the block dug again
+   from the far side (`digBack`, twice at most; left standing it is said). A jump that did not clear the fence walks
+   back off the block and digs it.
+4. The step aside: `sideCells` inside the pen 3 or more from every gate, nearest first, the first the probe reaches
+   (`probe`: probePath, `PEN_PROBE_NODES` 4000, `PEN_PROBE_MS` 200, `PEN_PROBE_WAY` 16, no hurting fall), walked with
+   `maxWay` 16 and 120 ticks; the crowd waited for once more, the walk out only when it is clear.
+5. `need()` (`PEN_NEED_FOOD` 6 with no food carried, `PEN_NEED_HEALTH` 6): `gateForce` with one line; none: the bot
+   stays in the pen and says what it tried.
+
+`enterPen(deps, pen, r, cancelled)` is the same from outside: the lure along the fence (`sideCells` 'out'), the walk to
+the cell inside the gate with `closeDoors`, else the step over the fence 'in'. The shearer, milker, breeder, egg picker
+and hunter call it when an approach ends `gate_crowded`, once a pen a run (their `entered` set), and walk again. The
+deps are wired once (`penCrossDeps`, chat/commands-food.ts) for every pen job. A `!goto` (pve.walk), the walk home
+(pve.returnHome) and pve.gotoProcess cross too: their GotoProcess gets `cross` (`PveController.penCross`, set by the
+food commands: `crossAfter`, leavePen for the pen the bot stands in, else enterPen for the pen behind the gate), called
+once a walk on a `gate_crowded` end, the walk going on when it crossed.
+
+Over the fence: with the bot outside the target's pen, the shearer, milker and breeder approach to `OVER_FENCE_R` /
+`MILK_OVER_FENCE_R` / `FEED_OVER_FENCE_R` 2.3 (1.8 otherwise), within the 3-block reach of the eye to an animal by the
+fence. A target left behind the crowded gate is counted (`GateMisses`, pen.ts: `crowdedGate` reads the gate from the
+walk's note) and said in the end line (`N sheep behind the crowded gate at x y z`); a run whose only shortfall is
+that is done (`shearResult`, `eggsResult`; milk's line has no `short of`; breed's reason `behind`). Wool a shearing over
+the fence dropped in the pen and did not get is `woolLeft` (`woolLying`, 3 blocks round the sheep).
+
+**The kill's pen rule** (Track RF30): RC30's `!get white_wool` fell back to `!kill sheep 1` (the shear step's pickup
+walk ended at the crowded gate) and `KillProcess` killed a pen sheep over the fence (`nearestOfType` had no pen rule).
+`PveController.killPen` (set by the food commands: `killPenRule` with `penAround`, the pen of the feet or, for an
+animal pressed into a fence or gate cell, the pen beside it whose fence lines hold it) leaves an animal of a pen alone
+unless the kill asked for pens (`!kill <type> [n] pen`), and then while its pen holds `PEN_KEEP` adults of the kind or
+fewer. The ones left are counted (`KillResult.penned`) and said (`killPenWords`). The finder's `penOf` uses `penAround`
+too, and the obtain job's search walk does not count penned animals as found. A shear step whose reply says the sheep
+or wool are behind a crowded gate ends the obtain job with that line (no hunt).
+
+**Drops before a new kill** (Track RF30): after each kill the hunter reads the food items within `DROPS_R` 3 of where
+the animal died (`dropsAt`). Still lying after the collect, with the bot outside the animal's pen: the walk to them, on
+`gate_crowded` `enterPen`, and the collect again. Still lying: the hunt ends `drops_left` with `HuntResult.left`, and
+kills nothing more for them (RC30: `!food 1 pen` killed a second sheep for 1 food item). A fight with a penned animal
+that ends `unreachable` with the bot outside its pen (the approach's near goal met at the fence, the gate crowded)
+takes `enterPen` once a pen and fights the same animal again before the 30 s skip (BDS: 4 sheep out of reach over
+the fence, no kill, in one run).
+
+**The hotbar put back** (Track RF30): a pull into a full hotbar parks the least useful hotbar item in the main inventory
+(RC30: the breeding's wheat took slot 0 and the owner's cobblestone stayed out). The breeder, shearer and milker note
+their pulls (`PullUndo`, breed.ts) and undo them at the end of the run (`HotbarPuller.putBack`: the parked item back
+into its slot, the rest of the pulled item to the main inventory; nothing when either slot changed since).
+
+Measured on BDS 1.26.65 (bds-home, `rf30-pen-cross`, `RF30_MEASURE=1`): a cobblestone inside by the fence with all 10
+animals put round it for 30 s let 9 and 7 of them out over the fence (the step's block stands only while the bot is on
+it and the dig after the jump); seeds held 5 from the gate moved the resting chicken off it within 0.1 to 0.2 s in 3 of
+3 rounds, and none was back after the walk to the gate with the seeds away.
 
 Measured on BDS 1.26.60 (bds-home, `rf29-pen-gate`, every named animal put in the two rows behind the gate before each
 run). On 5e3a4ddf the gate stood open 21 to 22 ticks a pass (the bot's block updates), and an animal got out in 5 of

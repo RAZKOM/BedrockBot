@@ -20,9 +20,10 @@ import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../world/types.t
 import { bareType, entityFeet, entitySize, isPlayerEntity } from '../combat/hostiles.ts';
 import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import { ENCH_MENDING, enchantLevel, ENCH_UNBREAKING } from '../survival/tools.ts';
-import { feedTransaction, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
+import { feedTransaction, PullUndo, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
 import { wetCell } from './milk.ts';
-import { insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GATE_CROWDED, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import type { SkillResult } from '../types.ts';
 
 export const SHEARS = 'shears';
 export const SHEEP = 'sheep';
@@ -279,6 +280,16 @@ export function shearsLine(s: Pick<ItemStack, 'damage' | 'enchants'> | undefined
   return `shears ${SHEARS_USES - (s.damage ?? 0)} uses left${ench ? ` (${ench})` : ''}`;
 }
 
+/** Track RF30: wool items lying within 3 blocks of `at` (a shearing's drops not picked up). */
+export function woolLying(entities: Iterable<EntityInfo>, at: Vec3): number {
+  let n = 0;
+  for (const e of entities) {
+    if (bareType(e.type) !== 'item' || !e.item || !bare(e.item.name).endsWith('_wool')) continue;
+    if (Math.hypot(e.pos.x - at.x, e.pos.z - at.z) <= 3 && Math.abs(e.pos.y - at.y) <= 2) n += e.item.count;
+  }
+  return n;
+}
+
 /** The click on a mob with the shears (the feeding's packet: a right click, `interact`; never an attack). */
 export const shearTransaction = feedTransaction;
 
@@ -301,6 +312,8 @@ export interface ShearerDeps {
   penAt?(feet: Vec3): Pen | undefined;
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
+  /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
+  enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
   /** The wool round a point picked up (collect: closeDoors, only wool); what came in by name. */
   pickUp?(origin: Vec3, cancelled: () => boolean): Promise<Record<string, number>>;
   /** `toolWearLimit`. */
@@ -339,7 +352,14 @@ export interface ShearResult {
   /** ms per sheep sheared (the approach, the click and the pickup). */
   perSheep: number[];
   ms: number;
+  /** Track RF30: the sheep left behind a crowded pen gate, in words (`3 sheep behind the crowded gate at x y z`). */
+  behind?: string;
+  /** Track RF30: wool a shearing over the fence dropped in a pen and could not pick up (the gate crowded). */
+  woolLeft?: { n: number; at: Vec3 };
 }
+
+/** Track RF30: over the fence, the walk to a penned sheep ends this near it (blocks; within SHEAR_REACH of the eye). */
+export const OVER_FENCE_R = 2.3;
 
 const secs = (ms: number): string => `${Math.round(ms / 100) / 10} s`;
 
@@ -352,6 +372,11 @@ export class Shearer {
   /** The sheep being sheared now. */
   current: { colour: string; runtimeId: bigint } | undefined;
   private readonly pens = new Map<string, Pen>();
+  /** Track RF30: the sheep a walk could not reach past a crowded pen gate this run; the pens gone into past one. */
+  private readonly misses = new GateMisses();
+  private readonly entered = new Set<string>();
+  private readonly undo = new PullUndo();
+  private woolLeft: { n: number; at: Vec3 } | undefined;
 
   constructor(d: ShearerDeps) {
     this.d = d;
@@ -392,14 +417,27 @@ export class Shearer {
   }
 
   async shear(o: ShearOptions, cancelled: () => boolean): Promise<ShearResult> {
+    try {
+      return await this.shearRun(o, cancelled);
+    } finally {
+      await this.undo.undo(this.d.puller); // Track RF30: the hotbar as it was
+    }
+  }
+
+  private async shearRun(o: ShearOptions, cancelled: () => boolean): Promise<ShearResult> {
     const t0 = this.now();
     this.totals.runs++;
     this.pens.clear();
     const wool0 = woolCounts(this.d.inventory.slots);
     const res: ShearResult = { ok: false, reason: 'done', sheared: 0, sheep: {}, wool: {}, refused: 0, perSheep: [], ms: 0, seen: this.count(o) };
     const max = o.max ?? Infinity;
+    this.misses.clear();
+    this.entered.clear();
+    this.woolLeft = undefined;
     const finish = async (reason: ShearReason): Promise<ShearResult> => {
       this.current = undefined;
+      if (this.misses.size > 0) res.behind = this.misses.line();
+      if (this.woolLeft) res.woolLeft = this.woolLeft;
       if (reason !== 'interrupted' && !cancelled()) await this.leavePen(cancelled);
       const w = woolCounts(this.d.inventory.slots);
       for (const [c, n] of Object.entries(w)) if (n > (wool0[c] ?? 0)) res.wool[c] = n - (wool0[c] ?? 0);
@@ -458,9 +496,21 @@ export class Shearer {
       const far = (): number => Math.hypot(aim().x - eye().x, aim().y - eye().y, aim().z - eye().z);
       if (far() > SHEAR_REACH - 0.5) {
         const f = entityFeet(e);
-        const r = await d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: 1.8 }, { timeoutTicks: 300, closeDoors: true });
+        // Track RF30: a penned sheep with the bot outside its pen: sheared over the fence when it stands by it
+        const over = pen0 && !insidePen(pen0, d.loop.state.pos) ? OVER_FENCE_R : 1.8;
+        const approach = (): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true });
+        let r = await approach();
         if (cancelled()) return 'interrupted';
-        if (walkSkips(r)) return 'gone'; // no way, or the pen's gate stayed crowded (Track RF29)
+        // Track RF30: the pen's gate stayed crowded: in past it once a run (the lure, the step over the fence)
+        if (pen0 && !r.ok && r.reason === GATE_CROWDED && d.enterPen && !this.entered.has(pen0.id)) {
+          this.entered.add(pen0.id);
+          if ((await d.enterPen(pen0, r, cancelled)).ok && !cancelled()) r = await approach();
+          if (cancelled()) return 'interrupted';
+        }
+        if (walkSkips(r)) {
+          this.misses.add(r, 'sheep', rid); // the pen's gate stayed crowded (Track RF29): said in the end line
+          return 'gone';
+        }
         await this.closeBehind(rid, e, pen0, cancelled);
         if (cancelled()) return 'interrupted';
       }
@@ -486,6 +536,12 @@ export class Shearer {
             const got = await d.pickUp(at, cancelled);
             const n = Object.values(got).reduce((a, b) => a + b, 0);
             this.log.info(`shear: picked up ${n} wool round #${rid}`);
+            // Track RF30: wool still lying in a pen the bot is not in (behind its crowded gate) is said, never hunted for
+            const lying = pen0 && !insidePen(pen0, d.loop.state.pos) ? woolLying(d.entities().values(), at) : 0;
+            if (lying > 0) {
+              this.woolLeft = { n: (this.woolLeft?.n ?? 0) + lying, at: this.woolLeft?.at ?? { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) } };
+              this.log.info(`shear: ${lying} wool left in the pen round ${Math.floor(at.x)} ${Math.floor(at.y)} ${Math.floor(at.z)}`);
+            }
             if (!cancelled()) await this.closeBehind(rid, cur, pen0, cancelled);
           }
           return cancelled() ? 'interrupted' : 'sheared';
@@ -515,6 +571,7 @@ export class Shearer {
     if (slot === undefined && d.puller) {
       const want = d.inventory.slots[best];
       const r = await d.puller.pull('shear', (it) => (bare(it.name) === SHEARS && (d.toolOk ? d.toolOk(it) : shearsLeft(it, d.wearLimit()) > 0) ? 100_000 + shearsRank(it) : 0), { select: true });
+      this.undo.note(r, d.inventory.slots);
       const sel = d.inventory.slots[d.inventory.selected];
       if (r?.ok && sel && bare(sel.name) === SHEARS) return d.inventory.selected;
       const again = this.shearsSlot();

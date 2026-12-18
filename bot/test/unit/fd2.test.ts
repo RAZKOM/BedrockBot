@@ -313,7 +313,7 @@ describe('the shear job', () => {
 
   it('the replies: counts by colour, the time a sheep, what was left', () => {
     const line = shearReply({ ok: true, sheared: 3, sheep: { white: 2, red: 1 }, wool: { white: 5, red: 2 }, refused: 0, perSheep: [9000, 8000, 7600], reason: 'done', ms: 31_000, seen: { targets: [], lambs: 1, sheared: 3, other: 0, woolly: {} } }, item('shears', 1, { damage: 7 }));
-    expect(line).toBe('shear: 3 sheep sheared (2 white, 1 red), 7 wool picked up (5 white, 2 red) in 31 s, 8.2 s a sheep; left: 1 lamb, 3 sheared; shears 231 uses left');
+    expect(line).toBe('shear: 3 sheep sheared (2 white, 1 red), 7 wool picked up (5 white, 2 red) in 31 s, 8.2 s a sheep; left: 1 lamb; shears 231 uses left'); // (Track RF30: the 3 sheared at the end are this run's)
     expect(shearReply({ ok: false, sheared: 0, sheep: {}, wool: {}, refused: 0, perSheep: [], reason: 'no_sheep', ms: 5, short: 'no sheep to shear within 16 blocks or in the pen at home (1 lamb, 2 sheared)' })).toBe('shear: no sheep sheared; no sheep to shear within 16 blocks or in the pen at home (1 lamb, 2 sheared)');
   });
 

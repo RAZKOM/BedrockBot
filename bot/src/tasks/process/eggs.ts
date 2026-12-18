@@ -28,7 +28,7 @@ export const EGG_BACKOFF_MS = 10 * 60_000;
 export interface EggsDeps {
   processes: ProcessManager;
   settings: Pick<RuntimeSettings, 'get'>;
-  picker: { pick(areas: readonly EggArea[], cancelled: () => boolean): Promise<EggResult>; targets(areas: readonly EggArea[]): EntityInfo[] };
+  picker: { pick(areas: readonly EggArea[], cancelled: () => boolean): Promise<EggResult>; targets(areas: readonly EggArea[], all?: boolean): EntityInfo[] };
   inventory: { readonly slots: readonly (ItemStack | null)[] };
   position(): Vec3;
   home(): Vec3 | undefined;
@@ -56,7 +56,11 @@ export function eggsReply(r: EggResult, carried: number): string {
   const tail: string[] = [];
   if (r.reason === 'hostile') tail.push(`stopped for ${r.threat ?? 'a hostile'}`);
   if (r.reason === 'interrupted') tail.push('stopped');
-  if (r.left > 0) tail.push(`${r.left} left lying${r.reason === 'full' ? ' (no room: eggs stack to 16)' : ''}`);
+  // Track RF30: the eggs behind a crowded pen gate are said as such (out of reach over the fence)
+  const behind = r.behind ? (/^(\d+)/.exec(r.behind)?.[1] ? Number(/^(\d+)/.exec(r.behind)![1]) : 0) : 0;
+  if (r.behind) tail.push(`${r.behind} (out of reach over the fence)`);
+  const lying = Math.max(0, r.left - behind);
+  if (lying > 0) tail.push(`${lying} ${r.behind ? 'more ' : ''}left lying${r.reason === 'full' ? ' (no room: eggs stack to 16)' : ''}`);
   if (got === 0) return r.seen === 0 ? 'eggs: no eggs on the ground near me or by home' : `eggs: none picked up of ${r.seen} seen${tail.length ? `; ${tail.join('; ')}` : ''}`;
   const per = r.ms / 1000 / got;
   return `eggs: ${eggLine(r.picked)} picked up in ${Math.round(r.ms / 1000)} s, ${per.toFixed(1)} s an egg; ${carried} carried${tail.length ? `; ${tail.join('; ')}` : ''}`;
@@ -73,6 +77,9 @@ export function eggsStatusLast(line: string): string {
 export function eggsResult(r: EggResult, stoppedWhy?: string): JobResult {
   const got = Object.values(r.picked).reduce((a, b) => a + b, 0);
   if (stoppedWhy) return partial(stoppedWhy, { got });
+  // Track RF30: eggs left only behind a crowded pen gate (kept shut for the animals in it): done, said
+  const behind = r.behind ? Number(/^(\d+)/.exec(r.behind)?.[1] ?? 0) : 0;
+  if (r.behind && r.left <= behind && r.reason !== 'hostile') return done(got > 0 ? `${got} picked up; ${r.behind}` : r.behind, { got });
   if (got > 0) return r.left > 0 ? partial(`${got} picked up, ${r.left} left lying`, { got }) : done(`${got} picked up`, { got });
   return r.seen === 0 ? done('no eggs on the ground', { got: 0 }) : failed(`none of ${r.seen} picked up${r.reason === 'full' ? ': no room' : ''}`, { got: 0 });
 }

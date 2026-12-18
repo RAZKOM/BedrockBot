@@ -149,6 +149,8 @@ export interface KillResult {
   want: number;
   reason: 'done' | 'none_left' | 'interrupted' | (string & {});
   fights: FightResult[];
+  /** Track RF30: mobs of the type within the search left for the pen rule at the last search (in pens; pens kept at PEN_KEEP). */
+  penned?: { penned: number; keep: number };
 }
 
 const CHASE_EXTRA = 16;
@@ -888,6 +890,14 @@ export class PveController {
   /** Mobs not to pick again until the time (performance.now()). */
   readonly ignore = new Map<bigint, number>();
   /**
+   * Track RF30: the pen rule of `!kill` (set by the food commands, chat/commands-food.ts killPenRule): for an animal in a
+   * pen, why it is not killed (`penned`: a kill that did not ask for pens; `keep`: its pen would keep under PEN_KEEP
+   * adults of its kind); undefined: it may be. Without it every mob may be.
+   */
+  killPen: ((e: EntityInfo, pens: boolean) => 'penned' | 'keep' | undefined) | undefined;
+  /** Track RF30: a walk's crowded pen gate crossed another way (set by the food commands: food/cross.ts crossAfter). */
+  penCross: ((r: SkillResult, cancelled: () => boolean) => Promise<boolean>) | undefined;
+  /**
    * `workGuard`: the witch a fight for the work went for and has not killed: since (the first fight's end), the
    * last fight's end, the fights, the fights in a row that ended unreachable (performance.now() ms). Cleared at her death,
    * out of WORK_WITCH_HOLD_RANGE and not aiming, WORK_WITCH_HOLD_MS, WORK_WITCH_UNREACHABLE_MAX, or no job at work.
@@ -1619,7 +1629,7 @@ export class PveController {
   /** goto as a user process: survives pre-emption (planned again afterwards); a walk of more than 16 blocks prepares first. */
   // (`onward`: a step of a larger trip, GotoProcessOptions.onward: its failure notifies nobody when the trip went on)
   walk(goal: Goal, opts: GotoOptions = {}, label?: string, onward?: Promise<boolean>, trip?: string): Promise<SkillResult> {
-    const p = this.processes.add(new TripGotoProcess(this, { goal, opts, ...(label ? { label } : {}), ...(onward ? { onward } : {}), ...(trip ? { trip } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint') }));
+    const p = this.processes.add(new TripGotoProcess(this, { goal, opts, ...(label ? { label } : {}), ...(onward ? { onward } : {}), ...(trip ? { trip } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint'), ...(this.penCross ? { cross: this.penCross } : {}) }));
     tripOwn(() => this.processes.stop(p, 'stopped'), p.result); // (Track FR6: a step of a trip ends with its stop)
     return p.result;
   }
@@ -1703,7 +1713,8 @@ export class PveController {
 
   /** A goto process (not added) with this controller's mover and position. */
   gotoProcess(goal: Goal, opts: GotoOptions = {}, label?: string): GotoProcess {
-    return new GotoProcess({ goal, opts, ...(label ? { label } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint') });
+    const cross = this.penCross;
+    return new GotoProcess({ goal, opts, ...(label ? { label } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint'), ...(cross ? { cross } : {}) });
   }
 
   /**
@@ -1733,6 +1744,7 @@ export class PveController {
       sprint: () => this.settings.get('sprint'),
       skipWithin: HOME_AT,
       ready: () => this.homeLoaded(home),
+      ...(this.penCross ? { cross: this.penCross } : {}),
     });
     return this.processes.add(p).result;
   }
@@ -1769,11 +1781,11 @@ export class PveController {
   }
 
   /** Kill up to `n` mobs of `type` within 32 blocks, nearest first. Refuses players. */
-  kill(type: string, n: number, o: { urgent?: boolean } = {}): Promise<KillResult> {
+  kill(type: string, n: number, o: { urgent?: boolean; pens?: boolean } = {}): Promise<KillResult> {
     if (refusedKillType(type, this.d.world.entities)) {
       return Promise.resolve({ ok: false, type, killed: 0, want: n, reason: 'refused_player', fights: [] });
     }
-    const p = this.processes.add(new KillProcess(this, type, n, o.urgent ?? false));
+    const p = this.processes.add(new KillProcess(this, type, n, o.urgent ?? false, o.pens ?? false));
     this.guardProcess.cancelEpisode(); // an explicit kill replaces a guard fight (guard waits while a kill job exists)
     return p.result;
   }
@@ -2909,7 +2921,11 @@ export class PveController {
     return this.healthAfterPoison() > (archer ? 2 : 3) * Math.max(hit, 1); // what the poison will leave
   }
 
-  nearestOfType(type: string): EntityInfo | undefined {
+  /**
+   * The nearest mob of `type` within KILL_SEARCH. Track RF30: an animal in a pen only with `o.pens` (and while its pen
+   * keeps PEN_KEEP adults of its kind: `killPen`); the ones left for the pen rule are counted in `o.skipped`.
+   */
+  nearestOfType(type: string, o: { pens?: boolean; skipped?: { penned: number; keep: number } } = {}): EntityInfo | undefined {
     const me = this.d.loop.state.pos;
     let best: EntityInfo | undefined;
     let bd = Infinity;
@@ -2918,7 +2934,13 @@ export class PveController {
       if (isPlayerEntity(e) || classify(e.type) === 'item' || !typeMatches(e.type, type)) continue;
       if ((this.ignore.get(e.runtimeId) ?? 0) > now || this.mobs.get(e.runtimeId)?.dead) continue;
       const d = dist(entityFeet(e), me);
-      if (d <= KILL_SEARCH && d < bd) {
+      if (d > KILL_SEARCH) continue;
+      const pen = this.killPen?.(e, o.pens === true);
+      if (pen) {
+        if (o.skipped) o.skipped[pen]++;
+        continue;
+      }
+      if (d < bd) {
         bd = d;
         best = e;
       }
@@ -4884,13 +4906,17 @@ class KillProcess extends BaseProcess {
   /** `!kill ... now`: the night process yields to it. */
   readonly urgent: boolean;
   private readonly prep: TripPrep;
+  /** Track RF30: `!kill <animal> n pen`: animals in pens may be killed (down to PEN_KEEP adults a pen). */
+  readonly pens: boolean;
+  private skipped = { penned: 0, keep: 0 };
 
-  constructor(c: PveController, type: string, want: number, urgent = false) {
+  constructor(c: PveController, type: string, want: number, urgent = false, pens = false) {
     super();
     this.c = c;
     this.type = type;
     this.want = want;
     this.urgent = urgent;
+    this.pens = pens;
     this.prep = new TripPrep(c);
     this.result = new Promise((r) => {
       this.resolve = r;
@@ -4903,7 +4929,7 @@ class KillProcess extends BaseProcess {
 
   protected run(t: number): void {
     // a target beyond 16 blocks is a trip: prepare first
-    const first = this.c.nearestOfType(this.type);
+    const first = this.c.nearestOfType(this.type, { pens: this.pens });
     this.prep.start(first ? entityFeet(first) : this.c.position(), () => t === this.token, () => {
       void this.loop(t);
     });
@@ -4914,7 +4940,8 @@ class KillProcess extends BaseProcess {
     let reason: KillResult['reason'] = 'done';
     while (this.killed < this.want) {
       if (t !== this.token) return;
-      const target = c.nearestOfType(this.type);
+      this.skipped = { penned: 0, keep: 0 };
+      const target = c.nearestOfType(this.type, { pens: this.pens, skipped: this.skipped });
       if (!target) {
         reason = 'none_left';
         break;
@@ -4935,7 +4962,8 @@ class KillProcess extends BaseProcess {
       }
     }
     this.finish();
-    this.resolve({ ok: this.killed >= this.want, type: this.type, killed: this.killed, want: this.want, reason, fights: [...this.fights] });
+    const penned = this.skipped.penned + this.skipped.keep > 0 ? { penned: { ...this.skipped } } : {};
+    this.resolve({ ok: this.killed >= this.want, type: this.type, killed: this.killed, want: this.want, reason, fights: [...this.fights], ...penned });
   }
 
   protected halt(): void {

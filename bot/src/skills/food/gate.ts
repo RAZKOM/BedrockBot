@@ -7,15 +7,16 @@
 //      following the bot to the gate.
 //   2. The gate opens only when no animal of the pen stands within GATE_CLEAR (2) blocks of it (not for an urgent
 //      walk, GotoOptions.urgent, nor with a hostile within THREAT_RANGE (16): `threat`; those open it at once) (`crowd`). The walk
-//      waits there up to GATE_WAIT_TICKS (5 s); still crowded, it ends `gate_crowded` (leavePen steps aside into the pen
-//      and tries again, and goes out anyway the third time: the bot is not shut in a pen).
+//      waits there up to GATE_WAIT_TICKS (5 s); still crowded, it ends `gate_crowded` (Track RF30, cross.ts: leavePen
+//      steps aside, lures the animals away or steps over the fence; it opens the gate anyway only with a real need).
 //   3. The gate is closed as soon as the body is through (GATE_THROUGH past its middle, with no look first), before the
 //      walk goes on: on BDS it stood open 14 to 15 ticks a pass, 22 before (the walk stopped on the next cell first).
 //   4. The animals of the pen when the gate opened are checked GATE_CHECK_TICKS (1 s) after it shut: one out of the pen
 //      and still in view is said in one line (`pen: a chicken got out by the gate at x y z; not chased`). Nothing chases it.
 //   5. A gate a walk opened and did not close (the walk was cancelled through it: a fight takes over its chase, a
-//      replan dropped the close) is closed by the guard itself once it stood open GATE_LEFT_TICKS (2 s) and the body is
-//      out of the gateway and within reach (`watch`); out of reach for GATE_LEFT_MAX (30 s), it is said once.
+//      replan dropped the close, a collect walk ended just past it) is closed by the guard itself once it stood open
+//      GATE_LEFT_TICKS and the body has been out of the gateway GATE_LEFT_CLEAR ticks and is within reach (`watch`);
+//      out of reach for GATE_LEFT_MAX (30 s), it is said once.
 //
 // An animal pressed against the fence or the shut gate from inside stands a little in the fence's cell: the pen's
 // animals are the ones within its fence's centre lines (`withinFence`), not its interior cells.
@@ -30,7 +31,7 @@ import { classify } from '../terrain/classify.ts';
 import { BREED_FOOD } from './breed.ts';
 import { PenDetector, type Pen } from './pen.ts';
 
-export { GATE_CROWDED, walkSkips } from './pen.ts';
+export { crowdedGate, GATE_CROWDED, GateMisses, walkSkips } from './pen.ts';
 
 /** A pen's animal this near the gate's centre (horizontal, blocks) keeps it shut. */
 export const GATE_CLEAR = 2;
@@ -41,8 +42,14 @@ export const GATE_CHECK_TICKS = 20;
 /** A hostile this near the gate (horizontal; and THREAT_DY up or down) opens it at once: no wait for the animals. */
 export const THREAT_RANGE = 16;
 export const THREAT_DY = 8;
-/** A gate a walk opened and left open this long (ticks) is closed by the guard. */
-export const GATE_LEFT_TICKS = 40;
+/**
+ * A gate a walk opened and left open this long (ticks) is closed by the guard, once the body has been clear of its
+ * gateway GATE_LEFT_CLEAR ticks (Track RF30: was 40 ticks; RC30's collect walk after a kill ended just past a pen's gate
+ * and a chicken walked out in the 42 ticks it stood open; the walk's own close is seen within about 4 ticks of the
+ * body passing GATE_THROUGH, so the guard's later close never races it).
+ */
+export const GATE_LEFT_TICKS = 12;
+export const GATE_LEFT_CLEAR = 6;
 /** How long (ticks) the guard waits for the body to come within reach of a gate left open. */
 export const GATE_LEFT_MAX = 600;
 /** The eye's reach to a gate's middle for the guard's own close (blocks). */
@@ -216,6 +223,7 @@ export class PenGateGuard {
     const cx = p.x + 0.5;
     const cz = p.z + 0.5;
     let t = 0;
+    let clear = 0;
     while (t < GATE_LEFT_MAX) {
       await d.waitTicks(2);
       t += 2;
@@ -230,9 +238,13 @@ export class PenGateGuard {
         this.closed(p, t); // shut by the guard below, or by someone
         return;
       }
-      if (t < GATE_LEFT_TICKS) continue;
       const me = d.me!();
-      if (!me || (Math.abs(me.x - cx) < 0.8 && Math.abs(me.z - cz) < 0.8)) continue; // in the gateway
+      if (!me || (Math.abs(me.x - cx) < 0.8 && Math.abs(me.z - cz) < 0.8)) {
+        clear = 0; // in the gateway
+        continue;
+      }
+      clear += 2;
+      if (t < GATE_LEFT_TICKS || clear < GATE_LEFT_CLEAR) continue;
       if (Math.hypot(me.x - cx, me.y + EYE - (p.y + 0.5), me.z - cz) > GATE_LEFT_REACH) continue;
       if (!g.closing) {
         g.closing = true;

@@ -48,7 +48,7 @@ room in its inventory by itself.
 
 | Command | What it does |
 |---|---|
-| `!kill <type> [n]` | Kills up to n mobs of that type within 32 blocks, nearest first. Never players, villagers, wandering traders or iron golems (refused; the guard and the reflex leave them alone too, [trading.md](trading.md) "Never a hit"). |
+| `!kill <type> [n] [pen]` | Kills up to n mobs of that type within 32 blocks, nearest first. Never players, villagers, wandering traders or iron golems (refused; the guard and the reflex leave them alone too, [trading.md](trading.md) "Never a hit"). Animals in pens only with `pen`, and then never below 2 adults of a kind a pen ([food.md](food.md) "Animals in pens are not killed by other jobs"). |
 | `!eat` | Eats the best food now. It also eats on its own when food drops below 18 or health is low. |
 | `!sleep` / `!sleep on` / `off` / `status` | Goes to bed now (night only; a bed within 8 blocks of the shelter, home or itself, or the `bed` waypoint) and stays until morning. It also sleeps by itself at night when a bed is known; `!sleep off` stops that (saved as the setting `autoSleep`, so it survives restarts; `!set autoSleep on` or the panel's settings work too). Sleeping resets the phantom timer. |
 | `!bed` / `!bed status` | Sets the bed it carries down where the night rule sleeps in it: by home (it walks there first), else by the shelter, else where it stands (and sets the `bed` waypoint there); by day it clicks it once so it respawns there. `!get bed` makes one (wool from sheep, walking to a remembered flock when none is within 32) and sets it down. <!-- Track E3 --> |

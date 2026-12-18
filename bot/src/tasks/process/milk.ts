@@ -115,6 +115,8 @@ export interface MilkReport {
   home?: string;
   /** The milker ended on a hostile, or the pass was interrupted. */
   reason: 'done' | 'short' | 'hostile' | 'interrupted';
+  /** Track RF30: the mobs behind a crowded pen gate (`2 cows behind the crowded gate at x y z`), when that was all that stood in the way. */
+  behind?: string;
 }
 
 export interface MilkJobOptions {
@@ -233,7 +235,11 @@ export class MilkJob {
         await this.walkHome(d, rep, cancelled);
         return end('hostile');
       }
-      if (r.milked < want) rep.short = milkWhy(r, o.radius, !!o.far) ?? rep.short ?? r.reason;
+      if (r.milked < want) {
+        // Track RF30: only the crowded gate in the way (no other mob near): said as such, the run is not a failure
+        if (r.behind && (r.reason === 'no_mob' || r.reason === 'done')) rep.behind = r.behind;
+        else rep.short = milkWhy(r, o.radius, !!o.far) ?? rep.short ?? r.reason;
+      }
     }
     await this.walkHome(d, rep, cancelled);
     return end();
@@ -269,7 +275,9 @@ export function milkReply(r: MilkReport): string {
   const tail: string[] = [];
   if (r.reason === 'interrupted') tail.push('stopped');
   const why = r.failed ?? r.short; // what failed first, before what the plan expected
-  if (r.after < r.keep) tail.push(`${r.keep - r.after} short of ${r.keep}${why ? `: ${why}` : ''}`);
+  // Track RF30: kept short only by a crowded pen gate (the animals kept in): said, and not a shortfall the away notes count
+  if (r.after < r.keep && r.behind && !why) tail.push(`the other ${r.keep - r.after} not milked: ${r.behind}`);
+  else if (r.after < r.keep) tail.push(`${r.keep - r.after} short of ${r.keep}${why ? `: ${why}` : ''}`);
   if (r.empty > 0) tail.push(`${r.empty} empty bucket${r.empty === 1 ? '' : 's'} left`);
   if (r.room) tail.push(r.room); // the stacks unloaded at home for the take
   if (r.walked) tail.push(`went to ${r.walked}${r.home ? `; ${r.home}` : ''}`); // `!milk far`

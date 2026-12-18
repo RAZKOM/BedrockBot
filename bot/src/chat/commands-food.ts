@@ -22,7 +22,13 @@ import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCoun
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { Breeder, BREED_FOOD, breedCheck, breedDetails, breedItemCount, kindPlural, penCentre, type BreedCheck, type BreedResult } from '../skills/food/breed.ts';
 import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts';
-import { closePenGates, leavePen, PenDetector, penNear, type Pen } from '../skills/food/pen.ts';
+import { closePenGates, PEN_KEEP, PenDetector, penNear, type Pen } from '../skills/food/pen.ts';
+import type { EntityInfo } from '../world/types.ts';
+import { crossAfter, enterPen, leavePen, type PenCrossDeps } from '../skills/food/cross.ts';
+import type { SkillResult } from '../skills/types.ts';
+import { penAnimal, TEMPT_ITEMS, withinFence } from '../skills/food/gate.ts';
+import { probePath } from '../skills/home/reach.ts';
+import { foodItemCount } from '../skills/food/finder.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
 import { Cooker, drainLine, type CookContainers, type CookResult } from '../skills/food/cook.ts';
 import { Hunter } from '../skills/food/hunter.ts';
@@ -52,6 +58,113 @@ const MAX_FOOD = 64;
 
 export function isChoreTime(time: number | undefined): boolean {
   return time === undefined || !isNight(time, CHORE_END, CHORE_START);
+}
+
+/** Track RF30: the probe of the step aside's place and the lure's (a short walk inside a pen or by its fence). */
+export const PEN_PROBE_NODES = 4000;
+export const PEN_PROBE_MS = 200;
+export const PEN_PROBE_WAY = 16;
+/** Track RF30: a real need to leave a pen through a crowded gate: food at or under this with none carried, health at or under PEN_NEED_HEALTH. */
+export const PEN_NEED_FOOD = 6;
+export const PEN_NEED_HEALTH = 6;
+
+/**
+ * Track RF30 (skills/food/cross.ts): what the walks out of a pen and into one drive (every pen job's): the gate, the
+ * step aside's and the lure's probe, the lure (the animals' food in the hand, then out of it), the step over the fence
+ * (place, dig, the input loop), and the need that alone opens a crowded gate. undefined without walking.
+ */
+export function penCrossDeps(d: Pick<CommandDeps, 'pve' | 'world' | 'mobility' | 'chat' | 'log'>): PenCrossDeps | undefined {
+  const { pve, world, mobility } = d;
+  if (!pve || !world || !mobility) return undefined;
+  const inv = world.inventory;
+  const skills = mobility.skills;
+  const loop = mobility.loop;
+  const bare = (n: string): string => n.replace(/^minecraft:/, '');
+  return {
+    world,
+    mover: pve.mover,
+    position: () => loop.state.pos,
+    entities: () => world.entities.values(),
+    step: {
+      place: async (p, o) => {
+        const r = await skills.place(p, { item: o.item });
+        return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+      },
+      dig: async (p) => {
+        const r = await skills.dig(p);
+        return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+      },
+      loop,
+      inventory: inv,
+    },
+    hold: async (item) => {
+      const has = (i: number): boolean => bare(inv.slots[i]?.name ?? '') === item && (inv.slots[i]?.count ?? 0) > 0;
+      let slot = -1;
+      for (let i = 0; i < 9 && slot < 0; i++) if (has(i)) slot = i;
+      if (slot < 0) {
+        const r = await pve.combat.puller.pull('lure', (it) => (bare(it.name) === item ? 100 : 0), { select: true });
+        if (r?.ok && has(inv.selected)) return true;
+        for (let i = 0; i < 9 && slot < 0; i++) if (has(i)) slot = i;
+      }
+      if (slot < 0) return false;
+      if (slot !== inv.selected) pve.hotbar.select(slot);
+      await loop.waitTicks(2);
+      return true;
+    },
+    stow: () => {
+      const tempts = (i: number): boolean => TEMPT_ITEMS.has(bare(inv.slots[i]?.name ?? ''));
+      if (!tempts(inv.selected)) return;
+      let to = -1;
+      for (let i = 0; i < 9 && to < 0; i++) if (!inv.slots[i]) to = i;
+      for (let i = 0; i < 9 && to < 0; i++) if (!tempts(i)) to = i;
+      if (to >= 0) pve.hotbar.select(to);
+    },
+    probe: async (goal, from) => {
+      const r = await probePath(skills.nav, goal, from, { nodes: PEN_PROBE_NODES, ms: PEN_PROBE_MS, maxWay: PEN_PROBE_WAY, body: true, noHurtFalls: true });
+      return r?.status === 'found';
+    },
+    need: () => {
+      const food = world.self.food ?? 20;
+      const health = world.self.health ?? 20;
+      if (health <= PEN_NEED_HEALTH) return `hurt, health ${Math.round(health)}`;
+      if (food <= PEN_NEED_FOOD && foodItemCount(inv.slots) === 0) return `hungry with no food carried, food ${food}`;
+      return undefined;
+    },
+    tell: (line) => void d.chat.say(line),
+    log: d.log,
+  };
+}
+
+/**
+ * Track RF30: the pen around an animal's feet: the pen whose interior holds them, or (an animal pressed against the
+ * fence or the shut gate stands a little in its cell) the pen next to them whose fence's centre lines hold them.
+ */
+export function penAround(pens: Pick<PenDetector, 'penAt'>, f: Vec3): Pen | undefined {
+  const at = pens.penAt(f);
+  if (at) return at;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const q = { x: f.x + dx * 0.6, y: f.y, z: f.z + dz * 0.6 };
+    if (Math.floor(q.x) === Math.floor(f.x) && Math.floor(q.z) === Math.floor(f.z)) continue;
+    const pen = pens.penAt(q);
+    if (pen && withinFence(pen, f)) return pen;
+  }
+  return undefined;
+}
+
+/**
+ * Track RF30: the pen rule of `!kill` (PveController.killPen): an animal of a pen is `penned` (left alone) unless the
+ * kill asked for pens (`allow`), and then `keep` while its pen holds PEN_KEEP adults of its kind or fewer; undefined:
+ * it may be killed (not an animal, or in no pen).
+ */
+export function killPenRule(e: EntityInfo, allow: boolean, penOfFeet: (f: Vec3) => Pen | undefined, all: Iterable<EntityInfo>, isBaby: (rid: bigint) => boolean): 'penned' | 'keep' | undefined {
+  if (!penAnimal(e)) return undefined;
+  const pen = penOfFeet(entityFeet(e));
+  if (!pen) return undefined;
+  if (!allow) return 'penned';
+  const kind = e.type;
+  let adults = 0;
+  for (const o of all) if (o.type === kind && !isBaby(o.runtimeId) && withinFence(pen, entityFeet(o))) adults++;
+  return adults > PEN_KEEP ? undefined : 'keep';
 }
 
 /** Every food controller made by registerFoodCommands, by task (tests and !status read it). */
@@ -93,10 +206,17 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
   const home = (): Vec3 | undefined => d.task.home?.get();
   // pens, remembered herds, breeding
   const pens = new PenDetector({ blockAt: (p) => world.blockAt(p) });
-  const penOf = (e: { type: string; pos: Vec3; username?: string }): Pen | undefined => pens.penAt(entityFeet(e));
+  // (Track RF30: one pressed against the fence or the gate is its pen's too)
+  const penOf = (e: { type: string; pos: Vec3; username?: string }): Pen | undefined => penAround(pens, entityFeet(e));
   const isDead = (rid: bigint): boolean => pve.mobs.get(rid)?.dead ?? false;
-  const penMove = { world, mover: pve.mover, position: () => mobility.loop.state.pos };
+  // Track RF30: `!kill` (and `!get`'s hunt through it) never kills an animal in a pen unless asked (`!kill sheep 1 pen`),
+  // and then only while its pen keeps PEN_KEEP adults of the kind (RC30: `!get white_wool` killed a pen sheep over the fence)
+  pve.killPen = (e, allow) => killPenRule(e, allow, (f) => penAround(pens, f), world.entities.values(), (rid) => babies.isBaby(rid));
+  const penMove = penCrossDeps(d)!;
   const leave = (pen: Pen, cancelled: () => boolean) => leavePen(penMove, pen, cancelled);
+  const enter = (pen: Pen, r: SkillResult, cancelled: () => boolean) => enterPen(penMove, pen, r, cancelled);
+  // Track RF30: `!goto` and the walk home cross a pen's crowded gate the same way (the lure, the step over the fence)
+  pve.penCross = (r, cancelled) => crossAfter(penMove, pens, r, cancelled);
   const closeGates = (pen: Pen, cancelled: () => boolean) => closePenGates(penMove, pen, cancelled);
   const chorePen = (): Pen | undefined => {
     const p = parseChorePen(d.settings.get('chorePen'));
@@ -125,6 +245,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     penOf,
     penAt: (p) => pens.penAt(p),
     leavePen: leave,
+    enterPen: enter,
     closeGates,
     log,
   });
@@ -140,6 +261,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     spare: (rid) => breeder.fedRecently(rid) || babies.isInLove(rid), // never hunt a mob fed for breeding
     penAt: (p) => pens.penAt(p),
     leavePen: leave,
+    enterPen: enter,
     closeGates,
     log,
   });
@@ -462,6 +584,9 @@ export function breedReply(r: BreedResult, want: number): string {
       return breedRefusal({ ok: false, reason: 'no_food', kind: r.kind, penLooked: undefined }, want);
     case 'no_pair':
       return `breed: no two ${r.kind ? kindPlural(kind) : 'adults of a kind'} ready within ${BREED_RADIUS} blocks (babies, and parents fed in the last 5 minutes, do not count)`;
+    case 'behind':
+      // Track RF30: the pairs stood behind a crowded pen gate (kept shut so the animals stay in); not a failure
+      return `breed: none fed this time: ${r.behind ?? 'the pen gate stayed crowded'} (kept shut for the animals in it)`;
     case 'refused':
       return `breed: the ${kindPlural(kind)} did not take the food`;
     case 'interrupted':
@@ -480,6 +605,7 @@ export function foodReply(r: FoodJobResult, want: number, leave: number): string
   else if (r.reason === 'none_left') s = `food: ${r.gained}/${want} items${kinds ? ` from ${kinds}` : ''}, nothing left to hunt within ${FOOD_RADIUS} blocks${leave > 0 ? ` (keeping ${leave} wild of each)` : ''}`;
   else s = `food: ${r.gained}/${want} items${kinds ? ` from ${kinds}` : ''}`;
   if (r.trips?.length) s += ` (${r.trips.length} walk${r.trips.length === 1 ? '' : 's'} to remembered herds)`;
+  if (r.left && r.reason !== 'interrupted') s += `; ${r.left}`; // Track RF30: drops behind a crowded pen gate, not hunted again
   if (r.cook) {
     const c = Object.entries(r.cook.cooked).map(([k, v]) => `${v} ${k}`);
     if (c.length) s += `; cooked ${c.join(', ')}`;

@@ -24,7 +24,7 @@ import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { foodKindOf } from './finder.ts';
-import { inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GATE_CROWDED, inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
 
 /** What each food animal eats to breed (Bedrock item ids without the namespace), preferred first. */
 export const BREED_FOOD: Readonly<Record<string, readonly string[]>> = {
@@ -121,7 +121,39 @@ export interface BreedHotbar {
 }
 
 export interface BreedPuller {
-  pull(job: string, score: (item: ItemStack) => number, opts?: { select?: boolean }): Promise<{ ok: boolean }> | undefined;
+  pull(job: string, score: (item: ItemStack) => number, opts?: { select?: boolean }): Promise<PullResult> | undefined;
+  /** Track RF30: the pull undone at the job's end (the item it parked back in its hotbar slot; hotbar-moves.ts putBack). */
+  putBack?(r: PullResult, parkedName: string | undefined): Promise<boolean>;
+}
+
+/** What a pull did (hotbar-moves.ts EnsureResult): the slot, and the main-inventory slot the hotbar item went to. */
+export interface PullResult {
+  ok: boolean;
+  slot?: number;
+  item?: string;
+  moved?: boolean;
+  from?: number;
+  parked?: number;
+  exchanged?: boolean;
+}
+
+/**
+ * Track RF30: the pulls of a job (an item moved into the hotbar that parked another), undone at its end: RC30's
+ * breeding left its wheat in slot 0 and the owner's cobblestone in the main inventory.
+ */
+export class PullUndo {
+  private readonly pulls: { r: PullResult; name: string }[] = [];
+  /** Record a pull: `parked` the parked item's name (read from its slot right after the pull). */
+  note(r: PullResult | undefined, slots: readonly (ItemStack | null)[]): void {
+    if (!r?.ok || !r.moved || r.parked === undefined) return;
+    const name = slots[r.parked]?.name;
+    if (name) this.pulls.push({ r, name });
+  }
+  async undo(puller: BreedPuller | undefined): Promise<void> {
+    const list = this.pulls.splice(0).reverse();
+    if (!puller?.putBack) return;
+    for (const p of list) await puller.putBack(p.r, p.name).catch(() => false);
+  }
 }
 
 export interface BreederDeps {
@@ -146,6 +178,8 @@ export interface BreederDeps {
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
   /** Close the open gates of a pen within reach (pen.ts closePenGates); after walking into a pen. */
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
+  /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
+  enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
   log?: Logger;
   now?: () => number;
 }
@@ -164,7 +198,8 @@ export interface BreedOptions {
   waitTicks?: number;
 }
 
-export type BreedReason = 'done' | 'no_food' | 'no_pair' | 'interrupted' | 'refused';
+/** Track RF30: `behind`: the pairs stand behind a crowded pen gate (kept shut for the animals in the pen). */
+export type BreedReason = 'done' | 'no_food' | 'no_pair' | 'interrupted' | 'refused' | 'behind';
 
 export interface BreedResult {
   ok: boolean;
@@ -183,7 +218,12 @@ export interface BreedResult {
   used?: Record<string, number> | undefined;
   /** Why fewer pairs than asked were fed, in plain words (only then). */
   why?: string | undefined;
+  /** Track RF30: the animals behind a crowded pen gate (`2 sheep behind the crowded gate at x y z`). */
+  behind?: string | undefined;
 }
+
+/** Track RF30: over the fence, the walk to a penned animal ends this near it (blocks; within FEED_REACH of the eye). */
+export const FEED_OVER_FENCE_R = 2.3;
 
 /** What the `!breed` end line adds after the babies: the food used, then why a pair is short (`, 2 wheat used; ...`). */
 export function breedDetails(r: Pick<BreedResult, 'used' | 'why'>): string {
@@ -280,6 +320,10 @@ export class Breeder {
   readonly fedAt = new Map<bigint, number>();
   /** Totals (status, measurements). */
   readonly totals = { fed: 0, refused: 0, pairs: 0, babies: 0 };
+  /** Track RF30: the animals a walk could not reach past a crowded pen gate this run; the pens gone into past one. */
+  private readonly misses = new GateMisses();
+  private readonly entered = new Set<string>();
+  private readonly undo = new PullUndo();
   /** The mob being fed right now. */
   current: { kind: string; runtimeId: bigint } | undefined;
 
@@ -349,6 +393,14 @@ export class Breeder {
   }
 
   async breed(o: BreedOptions, cancelled: () => boolean): Promise<BreedResult> {
+    try {
+      return await this.breedRun(o, cancelled);
+    } finally {
+      await this.undo.undo(this.d.puller); // Track RF30: the hotbar as it was
+    }
+  }
+
+  private async breedRun(o: BreedOptions, cancelled: () => boolean): Promise<BreedResult> {
     const t0 = this.now();
     const res: BreedResult = { ok: false, reason: 'done', kind: undefined, fed: 0, pairs: 0, babies: 0, refused: 0, ms: 0 };
     // the kind's food carried at the start (what the end line counts as used)
@@ -358,8 +410,13 @@ export class Breeder {
       const now = breedItemCounts(this.d.inventory.slots, res.kind);
       return Object.fromEntries([...start.food].map(([k, n]) => [k, Math.max(0, n - (now.get(k) ?? 0))]));
     };
+    this.misses.clear();
+    this.entered.clear();
     const finish = (reason: BreedReason): BreedResult => {
       this.current = undefined;
+      if (this.misses.size > 0) res.behind = this.misses.line();
+      // Track RF30: nothing fed only because the pair stood behind a crowded gate: said as such (was `no two sheep ready`)
+      if (this.misses.size > 0 && res.pairs === 0 && (reason === 'no_pair' || reason === 'refused') && res.refused === 0) reason = 'behind';
       res.used = used();
       res.reason = reason;
       res.ok = reason === 'done' && res.pairs > 0;
@@ -472,9 +529,22 @@ export class Breeder {
         return { x: ff.x, y: ff.y + entitySize(cur.type).h * 0.6, z: ff.z };
       };
       if (Math.hypot(aim().x - eye().x, aim().y - eye().y, aim().z - eye().z) > FEED_REACH - 0.5) {
-        const r = await d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: 1.8 }, { timeoutTicks: 300, closeDoors: true });
+        // Track RF30: a penned animal with the bot outside its pen: fed over the fence (it comes to the food in the hand)
+        const pen0 = d.penOf?.(e);
+        const over = pen0 && !insidePen(pen0, d.loop.state.pos) ? FEED_OVER_FENCE_R : 1.8;
+        const approach = (): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true });
+        let r = await approach();
         if (cancelled()) return 'interrupted';
-        if (walkSkips(r)) return 'gone'; // no way, or the pen's gate stayed crowded (Track RF29)
+        // Track RF30: the pen's gate stayed crowded: in past it once a run (the lure, the step over the fence)
+        if (pen0 && !r.ok && r.reason === GATE_CROWDED && d.enterPen && !this.entered.has(pen0.id)) {
+          this.entered.add(pen0.id);
+          if ((await d.enterPen(pen0, r, cancelled)).ok && !cancelled()) r = await approach();
+          if (cancelled()) return 'interrupted';
+        }
+        if (walkSkips(r)) {
+          this.misses.add(r, kind, rid); // the pen's gate stayed crowded (Track RF29): said in the end line
+          return 'gone';
+        }
         // walked into the pen: close the gate behind
         const pen = d.penOf?.(d.entities().get(rid) ?? e);
         if (pen && d.closeGates && insidePen(pen, d.loop.state.pos)) await d.closeGates(pen, cancelled);
@@ -525,6 +595,7 @@ export class Breeder {
     }
     if (!best && d.puller) {
       const r = await d.puller.pull(`breed ${kind}`, score, { select: true });
+      this.undo.note(r, d.inventory.slots);
       if (r?.ok) {
         const s2 = d.inventory.slots[d.inventory.selected];
         if (s2 && score(s2) > 0) return d.inventory.selected;

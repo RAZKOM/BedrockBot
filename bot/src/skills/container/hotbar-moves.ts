@@ -369,6 +369,49 @@ export class HotbarPuller {
     return p;
   }
 
+  /**
+   * Track RF30: a pull undone (the job is over): the item it parked to make room goes back into its hotbar slot, and
+   * what is left of the pulled item back where it came from (RC30: a breeding's wheat took slot 0, and the cobblestone
+   * the owner keeps there stayed in the main inventory). Nothing is done when either slot changed since the pull, or
+   * the pull parked nothing. True when the layout is back.
+   */
+  async putBack(r: { ok: boolean; slot?: number; item?: string; moved?: boolean; from?: number; parked?: number; exchanged?: boolean } | undefined, parkedName: string | undefined): Promise<boolean> {
+    if (!r?.ok || !r.moved || r.parked === undefined || r.slot === undefined || !parkedName) return false;
+    const slot = r.slot;
+    const inv = this.d.inventory();
+    const c = this.d.containers();
+    if (!inv || !c) return false;
+    const park = r.parked;
+    const at = inv.slots[park];
+    if (at?.name !== parkedName) return false;
+    const now = inv.slots[slot];
+    if (now && now.name !== r.item) return false;
+    const args = { hotbar: this.d.hotbar(), containers: c, inventory: inv, score: () => 0, queue: this.d.queue, runtimeId: this.d.runtimeId, waitTicks: this.d.waitTicks } as EnsureInHotbarArgs;
+    const log = this.d.logger ?? silentLogger;
+    const done = await exclusive(c, () =>
+      withScreen(args, c, async () => {
+        if (r.exchanged) {
+          if (!this.swap) return { ok: false as const };
+          const w = await this.swap(slot, park);
+          return { ok: w.ok };
+        }
+        if (now) {
+          const back = r.from !== undefined && !inv.slots[r.from] ? r.from : freeMainSlot(inv, park);
+          if (back === undefined) return { ok: false as const };
+          const m = await c.move({ window: 0, slot }, { window: 0, slot: back }, now.count);
+          if (!m.ok) return { ok: false as const };
+        }
+        const m2 = await c.move({ window: 0, slot: park }, { window: 0, slot }, at.count);
+        return { ok: m2.ok };
+      }),
+    );
+    if (done.ok) {
+      this.d.hotbar()?.noteRaw?.(slot, wireItemOf(inv.slots[slot], undefined));
+      log.info(`hotbar: ${parkedName} back in slot ${slot} (put back after the pull of ${r.item})`);
+    }
+    return done.ok;
+  }
+
   /** The Digger's `pullTool` hook: a pickaxe / axe / shovel for `block` from the main inventory, if one beats the hotbar. */
   readonly digHook = (block: string): Promise<unknown> | undefined => this.pull(`dig ${block}`, digToolScore(block), { select: false });
 }

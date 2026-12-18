@@ -13,7 +13,8 @@ import { entityFeet } from '../skills/combat/hostiles.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { BabyTracker } from '../skills/food/finder.ts';
 import { BUCKET, bucketCounts, candidateLine, homeChestReach, MILK, MILK_RADIUS, MILK_THREAT, Milker, type MilkStockInput } from '../skills/food/milk.ts';
-import { closePenGates, leavePen, PenDetector, type Pen } from '../skills/food/pen.ts';
+import { closePenGates, PenDetector, type Pen } from '../skills/food/pen.ts';
+import { enterPen, leavePen } from '../skills/food/cross.ts';
 import { craftLine } from '../skills/craft/crafter.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { heldBySave } from '../skills/test/guard.ts';
@@ -22,7 +23,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { TripStock } from '../tasks/process/readiness.ts';
 import { MilkController, milkReply } from '../tasks/process/milk.ts';
 import { craftControlOf } from './commands-craft.ts';
-import { foodControllerOf, foodExtrasOf, isChoreTime } from './commands-food.ts';
+import { foodControllerOf, foodExtrasOf, isChoreTime, penCrossDeps } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
 
 export interface MilkCommandExtra {
@@ -65,7 +66,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
   const babies = fx?.babies ?? ownBabies!;
   const pens = fx?.pens ?? new PenDetector({ blockAt: (p) => world.blockAt(p) });
   const penOf = (e: { type: string; pos: Vec3; username?: string }): Pen | undefined => pens.penAt(entityFeet(e));
-  const penMove = { world, mover: pve.mover, position: () => mobility.loop.state.pos };
+  const penMove = penCrossDeps(d)!; // Track RF30: the step aside, the lure, the step over the fence
   const isDead = (rid: bigint): boolean => pve.mobs.get(rid)?.dead ?? false;
   // Track CT1: the mend chore's rule (tasks/mend-threat.ts choreThreat, by the fight's own tests): a hostile within
   // MILK_THREAT that can walk to the bot or shoot it, for the chore's start and for a milking under way (the milker asks it
@@ -90,6 +91,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
     penOf,
     penAt: (p) => pens.penAt(p),
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
+    enterPen: (pen, r, cancelled) => enterPen(penMove, pen, r, cancelled),
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     threat: cuts,
     isDay: () => isChoreTime(extra.clock?.time), // a walk beyond 24 blocks runs by day

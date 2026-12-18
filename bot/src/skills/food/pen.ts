@@ -223,47 +223,12 @@ export interface PenLeaveDeps {
 
 /** Track RF29 (gate.ts): the goto's failure reason at a pen gate that stayed crowded (nav/navigator.ts gateWait). */
 export const GATE_CROWDED = 'gate_crowded';
-/** Track RF29: a walk out of a pen whose gate stays crowded steps aside and tries again this many times, then goes out anyway. */
-export const LEAVE_TRIES = 2;
-
 /** A walk that failed for a reason that skips its target (no way, or a pen gate that stayed crowded: gate.ts). */
 export function walkSkips(r: SkillResult): r is Extract<SkillResult, { ok: false }> {
   return !r.ok && (r.reason === 'unreachable' || r.reason === GATE_CROWDED);
 }
 
-/**
- * Track RF29: where the bot steps aside in a pen while its gate is crowded: the interior cell across from the gate
- * (the far side's middle), out of the animals' way.
- */
-export function penAside(pen: Pen, gate: Vec3): Vec3 {
-  const x = gate.x < pen.min.x ? pen.max.x : gate.x > pen.max.x ? pen.min.x : Math.min(pen.max.x, Math.max(pen.min.x, gate.x));
-  const z = gate.z < pen.min.z ? pen.max.z : gate.z > pen.max.z ? pen.min.z : Math.min(pen.max.z, Math.max(pen.min.z, gate.z));
-  return { x: x + 0.5, y: pen.y, z: z + 0.5 };
-}
-
-/**
- * Out of a pen the bot stands in (or in whose gate it stands): walk 3 blocks out through the nearest
- * gate (`closeDoors`: the planner closes a gate it opened), then close every open gate of the pen
- * within reach (a gate that was already open is not closed by the walk). The animals stay in.
- * Track RF29: a gate an animal of the pen stays at (the walk ends `gate_crowded`) is waited out from the pen's far
- * side, LEAVE_TRIES times; the last walk opens it all the same (gateForce): the bot is not shut in.
- */
-export async function leavePen(d: PenLeaveDeps, pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; walked: boolean; closed: number; reason?: string | undefined }> {
-  const me = d.position();
-  if (!inPenOrRim(pen, me) || cancelled()) return { ok: true, walked: false, closed: 0 };
-  const gates = penGates(d.world, pen);
-  const exit = penExit(pen, me, gates.map((g) => g.p));
-  let r = await d.mover.goto({ type: 'near', p: exit, r: 1 }, { timeoutTicks: 400, closeDoors: true });
-  for (let i = 0; i < LEAVE_TRIES && !r.ok && r.reason === GATE_CROWDED && !cancelled(); i++) {
-    const g = [...gates].sort((a, b) => Math.hypot(a.p.x - exit.x, a.p.z - exit.z) - Math.hypot(b.p.x - exit.x, b.p.z - exit.z))[0];
-    if (g) await d.mover.goto({ type: 'near', p: penAside(pen, g.p), r: 1 }, { timeoutTicks: 200 });
-    if (cancelled()) break;
-    r = await d.mover.goto({ type: 'near', p: exit, r: 1 }, { timeoutTicks: 400, closeDoors: true, ...(i === LEAVE_TRIES - 1 ? { gateForce: true } : {}) });
-  }
-  if (cancelled()) return { ok: false, walked: r.ok, closed: 0, reason: 'interrupted' };
-  const closed = await closePenGates(d, pen, cancelled);
-  return { ok: r.ok, walked: true, closed, reason: r.ok ? undefined : r.reason };
-}
+// Track RF30: the walk out of a pen (`leavePen`) and into one past a crowded gate (`enterPen`) are in cross.ts.
 
 /** Close every open gate of the pen within reach (4.5 blocks) of the bot. Returns how many were closed. */
 export async function closePenGates(d: PenLeaveDeps, pen: Pen, cancelled: () => boolean): Promise<number> {
@@ -281,4 +246,54 @@ export async function closePenGates(d: PenLeaveDeps, pen: Pen, cancelled: () => 
 /** Strictly inside the pen's interior box (not on the fence line). */
 export function insidePen(pen: Pen, p: Vec3): boolean {
   return p.x >= pen.min.x && p.x < pen.max.x + 1 && p.z >= pen.min.z && p.z < pen.max.z + 1 && Math.abs(Math.floor(p.y + 0.01) - pen.y) <= 2;
+}
+
+/** Track RF30: the gate a walk ended `gate_crowded` at (the navigator's note `the gate at x y z stayed crowded: ...`). */
+export function crowdedGate(r: { ok: boolean; reason?: string; note?: string | undefined }): Vec3 | undefined {
+  if (r.ok || r.reason !== 'gate_crowded') return undefined;
+  const m = /the gate at (-?\d+) (-?\d+) (-?\d+)/.exec(r.note ?? '');
+  return m ? { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]) } : undefined;
+}
+
+/**
+ * Track RF30: what a job left behind a crowded pen gate, for its end line (`4 sheep behind the crowded gate at 20264 95
+ * -462`): the gate (the first one seen) and the targets by kind. A job whose only shortfall is this is done, not failed
+ * (it chose to keep the animals in).
+ */
+export class GateMisses {
+  gate: Vec3 | undefined;
+  private readonly kinds = new Map<string, number>();
+  private readonly seen = new Set<string>();
+
+  /** A target (`id`: once per target) of `kind` a walk could not reach past the crowded gate (its result `r`). */
+  add(r: { ok: boolean; reason?: string; note?: string | undefined }, kind: string, id?: string | bigint, n = 1): boolean {
+    if (r.ok || r.reason !== 'gate_crowded') return false;
+    this.gate ??= crowdedGate(r);
+    const key = id === undefined ? undefined : String(id);
+    if (key !== undefined) {
+      if (this.seen.has(key)) return true;
+      this.seen.add(key);
+    }
+    this.kinds.set(kind, (this.kinds.get(kind) ?? 0) + n);
+    return true;
+  }
+
+  get size(): number {
+    let n = 0;
+    for (const v of this.kinds.values()) n += v;
+    return n;
+  }
+
+  /** `4 sheep behind the crowded gate at x y z` (`2 cows and 1 sheep ...`); '' when none. */
+  line(): string {
+    if (this.size === 0) return '';
+    const what = [...this.kinds].map(([k, n]) => `${n} ${n === 1 || k === 'sheep' ? k : `${k}s`}`).join(' and ');
+    return `${what} behind the crowded gate${this.gate ? ` at ${`${this.gate.x} ${this.gate.y} ${this.gate.z}`}` : ''}`;
+  }
+
+  clear(): void {
+    this.gate = undefined;
+    this.kinds.clear();
+    this.seen.clear();
+  }
 }

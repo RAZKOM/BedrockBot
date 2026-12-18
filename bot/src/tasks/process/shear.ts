@@ -7,7 +7,7 @@
 //   sheep it has not sheared yet (the count asked is kept across the passes).
 import type { Logger } from '../../log.ts';
 import { colourLine, SHEARS, shearsLine, type SheepCount, type ShearArea, type ShearResult } from '../../skills/food/shear.ts';
-import type { ItemStack } from '../../world/types.ts';
+import type { ItemStack, Vec3 } from '../../world/types.ts';
 import { plural } from '../../chat/style.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, partial, type JobResult } from './result.ts';
@@ -65,6 +65,10 @@ export interface ShearReport {
   perSheep: number[];
   reason: ShearResult['reason'] | 'interrupted';
   ms: number;
+  /** Track RF30: the sheep behind a crowded pen gate (`3 sheep behind the crowded gate at x y z`). */
+  behind?: string;
+  /** Track RF30: wool dropped in a pen behind its crowded gate and left there. */
+  woolLeft?: { n: number; at: Vec3 };
 }
 
 const blank = (): ShearReport => ({ ok: false, sheared: 0, sheep: {}, wool: {}, refused: 0, perSheep: [], reason: 'done', ms: 0 });
@@ -144,6 +148,8 @@ export class ShearJob {
     rep.wool = r.wool;
     rep.refused = r.refused;
     rep.perSheep = r.perSheep;
+    if (r.behind) rep.behind = r.behind;
+    if (r.woolLeft) rep.woolLeft = r.woolLeft;
     if (r.reason === 'interrupted') return end('interrupted');
     rep.seen = d.shearer.count({ areas: d.areas(o.radius), colour: o.colour });
     if (r.reason === 'hostile') rep.short = `stopped for ${r.threat ?? 'a hostile'}`;
@@ -169,9 +175,14 @@ export function shearReply(r: ShearReport, shearsNow?: ItemStack | null): string
   if (r.short && (r.sheared === 0 || r.reason !== 'no_sheep')) tail.push(r.short);
   // Track RF29 (Realm check 29): sheep a click was refused on (the server did not shear them) are said too
   if (r.refused > 0 && r.reason !== 'refused') tail.push(`${r.refused} not sheared (the server refused)`);
+  // Track RF30: the sheep behind a crowded pen gate, and wool left in a pen, said as such (not as `no sheep`)
+  if (r.behind) tail.push(r.behind);
+  if (r.woolLeft) tail.push(`${r.woolLeft.n} wool left in the pen at ${r.woolLeft.at.x} ${r.woolLeft.at.y} ${r.woolLeft.at.z} (its gate crowded)`);
   const left: string[] = [];
   if (r.seen?.lambs) left.push(plural(r.seen.lambs, 'lamb'));
-  if (r.seen?.sheared) left.push(`${r.seen.sheared} sheared`);
+  // Track RF30: the sheep already sheared before this run (the count at the end holds this run's too: `left: 4 sheared` after 5)
+  const before = Math.max(0, (r.seen?.sheared ?? 0) - r.sheared);
+  if (before) left.push(`${before} sheared before`);
   if (r.sheared > 0 && left.length) tail.push(`left: ${left.join(', ')}`);
   if (r.shears) tail.push(r.shears);
   if (r.sheared > 0) tail.push(shearsLine(shearsNow));
@@ -189,6 +200,9 @@ export function shearStatusLast(line: string): string {
 /** Decision 0150: the sheep asked for (or every one near), what came. */
 export function shearResult(r: ShearReport, want: number | undefined, stoppedWhy?: string): JobResult {
   if (stoppedWhy) return partial(stoppedWhy, { got: r.sheared });
+  // Track RF30: a shearing whose only shortfall is a crowded pen gate (it chose to keep the animals in) is done, said
+  const gate = [r.behind, r.woolLeft ? `${r.woolLeft.n} wool left in the pen` : undefined].filter((x): x is string => !!x).join('; ');
+  if (gate && r.reason !== 'hostile' && r.reason !== 'no_shears' && r.refused === 0) return done(r.sheared > 0 ? `${plural(r.sheared, 'sheep', 'sheep')} sheared; ${gate}` : gate, { got: r.sheared });
   if (want !== undefined) return counted(r.sheared, want, r.short ?? 'no more sheep to shear near', 'sheep');
   if (r.sheared > 0) return r.short && r.reason !== 'no_sheep' && r.reason !== 'done' ? partial(r.short, { got: r.sheared }) : done(`${plural(r.sheared, 'sheep', 'sheep')} sheared`, { got: r.sheared });
   // Track RF29: nothing to shear is nothing to do, not a failure (it left the away note `job shear failed`)
@@ -238,6 +252,8 @@ export class ShearProcess extends BaseProcess {
     for (const [k, v] of Object.entries(r.sheep)) s.sheep[k] = (s.sheep[k] ?? 0) + v;
     for (const [k, v] of Object.entries(r.wool)) s.wool[k] = (s.wool[k] ?? 0) + v;
     if (r.shears) s.shears = r.shears;
+    if (r.behind) s.behind = r.behind;
+    if (r.woolLeft) s.woolLeft = { n: (s.woolLeft?.n ?? 0) + r.woolLeft.n, at: s.woolLeft?.at ?? r.woolLeft.at };
   }
 
   protected run(t: number): void {
@@ -283,6 +299,7 @@ export class ShearProcess extends BaseProcess {
   }
 
   status(): ProcessStatus {
-    return { line: `shear ${this.sum.sheared}${this.opts.max !== undefined ? `/${this.opts.max}` : ''} sheep (${this.job.phase})` };
+    // Track RF30: `!shear status` heads its line with `shear: ` (was `shear: shear 0 sheep (shearing)`)
+    return { line: `${this.sum.sheared}${this.opts.max !== undefined ? `/${this.opts.max}` : ''} sheep sheared (${this.job.phase})` };
   }
 }

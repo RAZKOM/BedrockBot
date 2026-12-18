@@ -22,8 +22,9 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import { bareType, entityFeet, entitySize, isPlayerEntity } from '../combat/hostiles.ts';
 import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
-import { feedTransaction, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
-import { insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import { feedTransaction, PullUndo, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
+import { GateMisses, GATE_CROWDED, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import type { SkillResult } from '../types.ts';
 
 export const MILK = 'milk_bucket';
 export const BUCKET = 'bucket';
@@ -332,6 +333,8 @@ export interface MilkerDeps {
   penAt?(feet: Vec3): Pen | undefined;
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
+  /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
+  enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
   /** What ends the milking: a hostile near that can reach the bot or shoot it (Track CT1: choreThreat), its line; or undefined. */
   threat?(): string | undefined;
   /** day (a walk beyond MILK_RADIUS runs by day only); without it, always day. */
@@ -372,8 +375,13 @@ export interface MilkResult {
   nearest?: FarCandidate;
   /** why a far walk ended short (`walk_failed`). */
   walkWhy?: string;
+  /** Track RF30: the mobs behind a crowded pen gate (`2 cows behind the crowded gate at x y z`). */
+  behind?: string;
   ms: number;
 }
+
+/** Track RF30: over the fence, the walk to a penned mob ends this near it (blocks; within MILK_REACH of the eye). */
+export const MILK_OVER_FENCE_R = 2.3;
 
 const short = (s: number): string => `${Math.round(s / 100) / 10} s`;
 
@@ -396,6 +404,10 @@ export class Milker {
   private readonly pens = new Map<string, Pen>();
   /** the milkable adults seen and gone out of view (commands-milk.ts feeds it from the entity tracker). */
   readonly sightings: MilkSightings;
+  /** Track RF30: the mobs a walk could not reach past a crowded pen gate this run; the pens gone into past one. */
+  private readonly misses = new GateMisses();
+  private readonly entered = new Set<string>();
+  private readonly undo = new PullUndo();
 
   constructor(d: MilkerDeps) {
     this.d = d;
@@ -477,12 +489,23 @@ export class Milker {
   }
 
   async milk(o: MilkOptions, cancelled: () => boolean): Promise<MilkResult> {
+    try {
+      return await this.milkRun(o, cancelled);
+    } finally {
+      await this.undo.undo(this.d.puller); // Track RF30: the hotbar as it was
+    }
+  }
+
+  private async milkRun(o: MilkOptions, cancelled: () => boolean): Promise<MilkResult> {
     const t0 = this.now();
     this.totals.runs++;
     this.pens.clear();
+    this.misses.clear();
+    this.entered.clear();
     const res: MilkResult = { ok: false, reason: 'done', milked: 0, kinds: {}, refused: 0, ms: 0 };
     const finish = async (reason: MilkReason): Promise<MilkResult> => {
       this.current = undefined;
+      if (this.misses.size > 0) res.behind = this.misses.line();
       // inside a pen: out of it, closing the gate behind (the animals stay in)
       if (reason !== 'interrupted' && !cancelled()) await this.leavePen(cancelled);
       res.reason = reason;
@@ -592,9 +615,21 @@ export class Milker {
       const far = (): number => Math.hypot(aim().x - eye().x, aim().y - eye().y, aim().z - eye().z);
       if (far() > MILK_REACH - 0.5) {
         const f = entityFeet(e);
-        const r = await d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: 1.8 }, { timeoutTicks: 300, closeDoors: true });
+        // Track RF30: a penned mob with the bot outside its pen: milked over the fence when it stands by it
+        const over = pen0 && !insidePen(pen0, d.loop.state.pos) ? MILK_OVER_FENCE_R : 1.8;
+        const approach = (): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true });
+        let r = await approach();
         if (cancelled()) return 'interrupted';
-        if (walkSkips(r)) return 'gone'; // no way, or the pen's gate stayed crowded (Track RF29)
+        // Track RF30: the pen's gate stayed crowded: in past it once a run (the lure, the step over the fence)
+        if (pen0 && !r.ok && r.reason === GATE_CROWDED && d.enterPen && !this.entered.has(pen0.id)) {
+          this.entered.add(pen0.id);
+          if ((await d.enterPen(pen0, r, cancelled)).ok && !cancelled()) r = await approach();
+          if (cancelled()) return 'interrupted';
+        }
+        if (walkSkips(r)) {
+          this.misses.add(r, kind, rid); // the pen's gate stayed crowded (Track RF29): said in the end line
+          return 'gone';
+        }
         const pen = d.penOf?.(d.entities().get(rid) ?? e) ?? pen0;
         if (pen) this.pens.set(pen.id, pen);
         if (pen && d.closeGates && insidePen(pen, d.loop.state.pos)) await d.closeGates(pen, cancelled);
@@ -636,6 +671,7 @@ export class Milker {
     for (let i = 0; i < 9 && slot === undefined; i++) if (isBucket(d.inventory.slots[i])) slot = i;
     if (slot === undefined && d.puller) {
       const r = await d.puller.pull('milk', (it) => (bare(it.name) === BUCKET ? 100 : 0), { select: true });
+      this.undo.note(r, d.inventory.slots);
       if (r?.ok && isBucket(d.inventory.slots[d.inventory.selected])) return d.inventory.selected;
       for (let i = 0; i < 9 && slot === undefined; i++) if (isBucket(d.inventory.slots[i])) slot = i;
     }

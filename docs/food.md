@@ -114,9 +114,9 @@ pen, a fight that chases into one, `!goto` and the walk home. For each pass the 
    says why, at most once a minute: `pen: the gate at 20264 95 -462 stays shut, a chicken 0.8 from it`.
 3. **Shuts the gate at once.** It closes the gate as soon as its body is through, before it walks on. On a test
    server the gate stood open about 0.75 s a pass, where it was 1.1 s before.
-   When a walk stops in the gateway or is cut short (a fight takes over its chase), the bot closes the gate itself
-   after 2 s, once it stands clear of the gate and within reach. If it is not back within 30 s, it says the gate was
-   left open.
+   When a walk stops just past the gate or is cut short (a fight takes over its chase, a pickup ends there), the bot
+   closes the gate itself about half a second after its body is clear of the gateway, within reach. If it is not back
+   within 30 s, it says the gate was left open.
 4. **Checks the count.** A second after the gate shut, it looks for any animal of the pen that is now outside. If one
    got out, one line says so: `pen: a chicken got out by the gate at 20264 95 -462; not chased`. The bot does not
    chase or kill it.
@@ -125,9 +125,62 @@ pen, a fight that chases into one, `!goto` and the walk home. For each pass the 
 when a hostile is within 16 blocks of the gate, it does not wait for the animals and keeps its hand as it is: the gate
 opens at once. It is still closed behind, and an animal that got out is still said.
 
-Every walk closes a pen's gate behind it, even with `closeDoors` off. To leave a pen whose gate stays crowded, the bot
-steps back to the far side and tries again, twice. On the third try it goes out anyway, so it is never shut in. Even
-standing in the open gateway, the bot does not stop animals: in a test, chickens and lambs slipped past it.
+Every walk closes a pen's gate behind it, even with `closeDoors` off. Even standing in the open gateway, the bot does
+not stop animals: in a test, chickens and lambs slipped past it.
+
+### Out of a pen, and in, past an animal at the gate
+
+Chickens like to rest right against the inside of a gate, and an animal there does not move off by itself. The bot
+never opens a gate on it. To get out, it tries these in turn:
+
+1. **Waits a moment where it stands.** It does not walk up to the gate and stand pressed against the animal (pressed
+   against a shut gate, a chicken ended half outside it in a test).
+2. **Lures the animal away.** If it carries a food that every animal at the gate follows (seeds for chickens, wheat
+   for cows and sheep, and so on), it holds it at a spot at least 4 blocks from the gate. When the gate is clear, it
+   puts the food away and walks out. In a test, the chicken left the gate within half a second each time, and none
+   came back while the bot walked to the gate.
+3. **Steps over the fence.** It needs a block it can dig again at once: dirt and the like, or stone and cobblestone
+   when it carries a pickaxe. Where no animal stands within 2 blocks (in a crowded pen it waits up to 10 s for such a
+   place), it puts the block by the fence and stands on it, jumps over the fence, and digs the block again from the
+   other side. The block stands only for that moment.
+   Left standing, it would let animals out: in a test, 7 and 9 of 10 animals crowded round such a block for 30 s
+   climbed out over the fence.
+4. **Steps aside, and tries the gate again.** It picks a spot 3 blocks or more from the gate that a short check shows
+   it can reach. It does not aim at a spot inside a shelter it cannot reach.
+5. **Opens the gate anyway only with a real need.** That is being hungry (food 6 or less) with no food carried, or
+   being hurt (health 6 or less). One line says so: `pen: I opened the gate at 20264 95 -462 with a chicken 0.3 from
+   it (hungry with no food carried, food 4)`. Otherwise it stays in the pen and says why: `pen: I stay in the pen at
+   20265 95 -458: a chicken 0.3 from it at its gate; no wheat_seeds to lure chicken; ...`. Give it seeds or dirt, or
+   move the animal.
+
+To get in when an animal sits at the gate, the shearing, milking, breeding, egg pickup and hunt do the same from
+outside, once a run for each pen: the lure along the fence, then the step over the fence. A `!goto` or the walk home
+whose way runs through such a gate crosses it the same way once, in or out, and walks on.
+
+Where it can, the job is done over the fence instead. The bot shears, milks and feeds (for breeding) an animal that
+stands by the fence from outside the pen. An animal that follows the food comes to the fence by itself when the bot
+holds its food.
+
+**What the end line says.** When the gate stays crowded, the job says so, not some other cause: `shear: no sheep
+sheared; 4 sheep behind the crowded gate at 20264 95 -462`, `milk: 1 milk bucket carried (1 from a cow); the other 1
+not milked: 1 cow behind the crowded gate at ...`, `breed: none fed this time: 2 sheep behind the crowded gate at ...
+(kept shut for the animals in it)`, `eggs: none picked up of 2 seen; 2 eggs behind the crowded gate at ... (out of
+reach over the fence)`. Such a run counts as done, not failed, in the away notes: keeping the animals in was the
+choice. Wool that a shearing over the fence dropped inside the pen is picked up through the gate. If the gate is
+crowded, the wool is left and said: `2 wool left in the pen at ... (its gate crowded)`.
+
+### Animals in pens are not killed by other jobs
+
+`!kill sheep` and the hunt a `!get` runs (wool, leather, meat) never kill an animal in a pen, or one pressed against its
+fence or gate. They take wild animals only. When the only ones near are penned, the end line says so:
+`kill sheep: 0/1, the 4 sheep near are in pens (!kill sheep <n> pen takes from a pen down to 2)`. `!kill sheep 1 pen`
+takes from pens too, always leaving 2 adults of the kind in each pen. When a `!get` for wool finds the sheep or their
+wool behind a crowded gate, it stops and says so. It never kills a sheep for that wool.
+
+A hunt (`!food`) picks up the drops of each kill before it makes a new one. When the drops lie behind a crowded pen
+gate and the bot cannot get in, the hunt ends and says where they lie. It kills no other animal for them. A penned
+animal the bot cannot reach over the fence is not given up at once: the bot gets into its pen past the crowded gate
+(once a pen) and goes for it again.
 
 The bot remembers where it saw herds (kept on disk with the world cache), and when nothing is left within 48 blocks it
 walks to the nearest remembered herd within 200 blocks, up to 4 times a job.

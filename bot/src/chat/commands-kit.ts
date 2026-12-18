@@ -505,6 +505,13 @@ export class ObtainController {
       // Track FD2: a shear step that got none of its wool (the sheep wandered off, the server refused, no shears after
       // all) is no dead end: that colour's wool is hunted from now on
       if (a.kind === 'shear' && (after.get(a.item) ?? 0) <= (before.get(a.item) ?? 0)) {
+        // Track RF30: the sheep (or their wool) behind a crowded pen gate: no sheep is killed for it; the job ends saying so
+        // (RC30: the wool lay in the pen behind the crowd, and the hunt that followed killed a pen sheep over the fence)
+        const gate = reply ? /[^;]*(behind the crowded gate|wool left in the pen)[^;]*/.exec(reply)?.[0]?.trim() : undefined;
+        if (gate) {
+          job.needsOwner = true;
+          return leave(() => `${head()}: stopped after ${took()}: ${gate}; no penned sheep killed for it${notes()}`);
+        }
         (job.noShear ??= new Set()).add(a.colour);
         this.log.info(`${head()}: !${a.command} got no ${a.item}: hunting it instead`);
         this.note(job, `no ${a.colour.replace(/_/g, ' ')} sheep sheared: hunted`);
@@ -1361,7 +1368,8 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
     preempt: preemptPort({ active: () => processes.active, position: () => d.position(), entities: () => world.entities.values(), dead: (id) => pve?.mobs.get(id)?.dead === true }),
     ...searchPorts({
       position: () => d.position(),
-      entities: () => world.entities.values(),
+      // Track RF30: an animal in a pen is no hunt's (the kill leaves it alone): not one the search walk has found
+      entities: () => [...world.entities.values()].filter((e) => !pve?.killPen?.(e, false)),
       dead: (id) => pve?.mobs.get(id)?.dead === true,
       solid: (x, y, z) => {
         const b = world.blockAt({ x, y, z });

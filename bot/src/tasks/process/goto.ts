@@ -133,6 +133,11 @@ export interface GotoProcessOptions {
   onward?: Promise<boolean>;
   /** Track FR3 (W1): the trip's command (`fly`) when the walk is its last step: a failed walk the trip gave up after is told as that job (JobResult.trip). */
   trip?: string;
+  /**
+   * Track RF30: a walk that ended `gate_crowded` at a pen's gate (an animal resting at it) crosses it another way (the
+   * lure, the step over the fence: food/cross.ts crossAfter) and walks on, once a walk; true: crossed.
+   */
+  cross?: (r: SkillResult, cancelled: () => boolean) => Promise<boolean>;
 }
 
 export class GotoProcess extends BaseProcess {
@@ -147,6 +152,8 @@ export class GotoProcess extends BaseProcess {
   resumes = 0;
   private resolve!: (r: SkillResult) => void;
   private readonly o: GotoProcessOptions;
+  /** Track RF30: the crowded pen gate was crossed another way once already. */
+  private crossed = false;
 
   constructor(o: GotoProcessOptions) {
     super();
@@ -202,6 +209,19 @@ export class GotoProcess extends BaseProcess {
         if (t !== this.token) return;
         // Track RF7: cut short while this walk still had control: no command and no pre-emption stopped it, so the
         // caller is told (`cause: 'outside'`; a !stop or a new command ends it through the manager, as before)
+        // Track RF30: a pen's gate stayed crowded: crossed another way once, and the walk goes on
+        if (!r.ok && r.reason === 'gate_crowded' && this.o.cross && !this.crossed) {
+          this.crossed = true;
+          void this.o.cross(r, () => t !== this.token).then(
+            (ok) => {
+              if (t !== this.token) return;
+              if (ok) this.walk(t, false);
+              else this.end(r);
+            },
+            () => t === this.token && this.end(r),
+          );
+          return;
+        }
         this.end(!r.ok && this.there() ? { ok: true } : !r.ok && r.reason === 'interrupted' ? { ...r, cause: CUT_OUTSIDE } : r);
       },
       (e: unknown) => {
