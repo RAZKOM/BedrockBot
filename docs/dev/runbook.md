@@ -308,6 +308,14 @@ truth pack (`node scripts/bds.mjs --profile <name> pack`). Fixtures:
 `node scripts/record-fixture.ts --version 1.26.51 --port 19134 --bds 1.26.51.1` and
 `WORLD_RECORD=1 node scripts/e2e-profile.ts dev51 test/e2e/world-record.test.ts`.
 
+**The console queue's ready check** (Track PF2). Every truth client (`skills-truth.ts`, `world-truth.ts`,
+`dig-truth.ts`) sends its first command of a test file only after a truth ping to the same container has answered
+(`consoleReady`, at most `E2E_READY_MS`, default 300 000 ms; a wait over 2 s is printed: `[e2e] bds-home: its console
+queue drained after 74.2 s`). BDS runs one console line a tick, and the ping is queued after every line before it, so its
+answer means the server has caught up. Without it a run started while another run's long queue still drained (thousands
+of setblocks on a shared server such as bds-home) had its first commands time out minutes later (`timeout waiting for
+truth:tp`). A test that queues many lines itself still waits for them as MV1's does (a ping with a timeout of its own).
+
 The keepalive soak recreates bds-dev with `PLAYER_IDLE_TIMEOUT=1`, runs the AFK CLI with a 30 s nudge
 for 3 minutes (no kick, no correction), runs it again with nudges off (a kick, if any, must be
 `kicked_for_idle`; see "Behaviour measured on BDS"), then restores `PLAYER_IDLE_TIMEOUT=0`. If it is

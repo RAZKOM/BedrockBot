@@ -21,7 +21,7 @@ import { InputLoop } from '../../src/skills/input/index.ts';
 import { Hotbar, World } from '../../src/world/index.ts';
 import type { EntityInfo } from '../../src/world/types.ts';
 import { bdsTarget, E2E_VERSION } from './env.ts';
-import { consoleCommand, sleep, uniqueName } from './world-truth.ts';
+import { consoleCommand, consoleReady, sleep, uniqueName } from './world-truth.ts';
 
 export const E2E = process.env.BDS_E2E === '1';
 export const DIG_HOST = process.env.DIG_BDS_HOST ?? '127.0.0.1';
@@ -63,7 +63,12 @@ export class DigTruth {
     }
   }
 
-  cmd(name: string, args: (string | number)[] = [], timeoutMs = 15_000): Promise<Reply> {
+  async cmd(name: string, args: (string | number)[] = [], timeoutMs = 15_000): Promise<Reply> {
+    await consoleReady(this.container, (ms) => this.send('ping', [], ms)); // Track PF2
+    return this.send(name, args, timeoutMs);
+  }
+
+  private send(name: string, args: (string | number)[], timeoutMs: number): Promise<Reply> {
     const id = `${this.tag}x${++this.seq}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

@@ -604,7 +604,12 @@ interface Active {
    * The start node (cellKey), world generation and planner (worker / in-thread) of the last plan that went
    * nowhere (no_progress, all loaded, its full budget): not searched again unchanged by the same planner.
    */
-  noProgress: { key: number; gen: number; via: Search['via']; wp: number | undefined; level: DigWayLevel } | undefined;
+  noProgress: { key: number; gen: number; via: Search['via']; wp: number | undefined; level: DigWayLevel; load?: number } | undefined;
+  /**
+   * Track PF2: the last no-progress search that touched unloaded world and waited for chunks (start node, level,
+   * waypoint, sections seen): the same search again with no section come since is not waited for again.
+   */
+  unloadedSame: { key: number; gen: number; load: number; wp: number | undefined; level: DigWayLevel } | undefined;
   /**
    * nav/digway.ts: 0 the plain walk with no fall that hurts; 1 the dig way (natural blocks dug, still no
    * fall that hurts); 2 the falls that hurt (and the dig way when it is on). A level is planned only after the one
@@ -957,6 +962,8 @@ export class Navigator {
   private gridDirty = false;
   /** block changes the planner reads (movement signature changed), numbered; worker answers older than a change near their path are dropped. */
   private worldGen = 0;
+  /** Track PF2: chunk sections received (new columns and re-sent ones): a wait for unloaded world can end only after one. */
+  private sectionGen = 0;
   private readonly changes: { gen: number; x: number; y: number; z: number }[] = [];
 
   constructor(loop: InputLoop, world: NavWorld, opts: NavigatorOptions = {}) {
@@ -996,6 +1003,7 @@ export class Navigator {
     if (world.onSection)
       this.unsubs.push(
         world.onSection((reloaded) => {
+          this.sectionGen++;
           if (!reloaded) return;
           this.gridDirty = true;
           this.worldGen++; // a re-sent section can carry changes that never came as block updates (the no-progress retry skip)
@@ -1382,6 +1390,7 @@ export class Navigator {
         lastPos: undefined,
         why: undefined,
         noProgress: undefined,
+        unloadedSame: undefined,
         level: 0,
         dug: 0,
         shutIn: false,
@@ -3567,7 +3576,7 @@ export class Navigator {
     // (never for a goal that moves: a runAway threat read again at every plan)
     const np = a.noProgress;
     const wp = this.corridorTarget(a, start)?.index; // the same search means the same goal (a corridor waypoint or the raw goal)
-    if (reason === 'retry' && np?.key === cellKey(start.x, start.y, start.z) && np.gen === this.worldGen && np.via === (this.plannerFor() ? 'worker' : 'thread') && np.wp === wp && np.level === a.level && !movingGoal(a.planGoal)) {
+    if (reason === 'retry' && np?.key === cellKey(start.x, start.y, start.z) && np.gen === this.worldGen && (np.load === undefined || np.load === this.sectionGen) && np.via === (this.plannerFor() ? 'worker' : 'thread') && np.wp === wp && np.level === a.level && !movingGoal(a.planGoal)) {
       this.loop.release();
       this.log.info('goto: no retry: the same search from the same node, nothing changed since it went nowhere');
       this.giveUp(a);
@@ -3868,14 +3877,23 @@ export class Navigator {
           return false;
         }
       }
-      if (res.unknown && !res.limited && a.unloadedTicks < this.unloadedWaitTicks) {
+      // Track PF2: the same search from the same node, nothing changed and no chunk section come since the last one that
+      // touched unloaded world: it goes nowhere again, so it is not waited for again (Realm: a bow's walk to a place 6
+      // blocks off, 9 identical searches of 234 000 nodes touching the loaded world's edge, 1.7 s apart, until its 15 s
+      // timeout). The levels, the failure and the retry skip follow as for a closed search.
+      const uKey = s0 && full && !movingGoal(a.planGoal) ? cellKey(s0.x, s0.y, s0.z) : undefined;
+      const u = a.unloadedSame;
+      const unloadedRepeat = res.unknown && !res.limited && uKey !== undefined && u?.key === uKey && u.gen === this.worldGen && u.load === this.sectionGen && u.wp === search.wp && u.level === a.level;
+      if (res.unknown && !res.limited && a.unloadedTicks < this.unloadedWaitTicks && !unloadedRepeat) {
         // the segment ends at unloaded world: wait for the chunks
+        a.unloadedSame = uKey !== undefined ? { key: uKey, gen: this.worldGen, load: this.sectionGen, wp: search.wp, level: a.level } : undefined;
         a.unloadedTicks += 10;
         a.report.unloadedWait += 10;
         a.replan = 'retry';
         a.waitUntil = a.t + 10;
         return false;
       }
+      if (unloadedRepeat) this.log.info(`goto: the same search again from the same node (${res.expanded} expanded), no chunk come since it touched unloaded world: no more waiting for it`);
       // the next level before a failure counts (after the wait for unloaded world; never on the stand-in's
       // cut-off search: the worker's retry may find the way at this level)
       if (search.wp === undefined && (full || !res.limited) && this.perchBeside(a, why)) {
@@ -3888,7 +3906,8 @@ export class Navigator {
       // recorded for the retry skip (a full search only; a worker search cut by its budget only once it was
       // asked with BIG_SEARCH x the budget: before that its retry is no repeat)
       const repeat = !res.limited || search.via !== 'worker' || (bigKey !== undefined && a.bigTried.has(bigKey));
-      a.noProgress = s0 && res.reason === 'no_progress' && !res.unknown && repeat && full ? { key: cellKey(s0.x, s0.y, s0.z), gen: this.worldGen, via: search.via, wp: search.wp, level: a.level } : undefined;
+      // (Track PF2: one that touched unloaded world too once it came again with no chunk since: skipped while none comes)
+      a.noProgress = s0 && res.reason === 'no_progress' && (!res.unknown || unloadedRepeat) && repeat && full ? { key: cellKey(s0.x, s0.y, s0.z), gen: this.worldGen, via: search.via, wp: search.wp, level: a.level, ...(res.unknown ? { load: this.sectionGen } : {}) } : undefined;
       a.replan = 'retry';
       a.waitUntil = a.t + 20;
       return false;

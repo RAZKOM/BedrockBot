@@ -32,6 +32,7 @@ import type { DepositResult, OpenResult } from '../container/chest.ts';
 import type { DigOptions, DigResult, ManyBreakOptions, ManyBreakResult } from '../dig/digger.ts';
 import { EYE_HEIGHT, serverReachDistance } from '../dig/look.ts';
 import type { NavGoal } from '../nav/goals.ts';
+import { jumpLandingFall } from '../nav/astar.ts'; // Track PF2: a jump up a terrace
 import { nearBlockBound, nearWalkWhy } from '../nav/nearway.ts';
 import type { ManyOptions, ManyResult, PlaceOptions, PlaceResult } from '../place/place.ts';
 import { closestDistance, cornerDistance, SERVER_CLICK_REACH } from '../place/place.ts';
@@ -552,8 +553,9 @@ export function routeTramples(path: FarmPlan['path'], blockAt: (p: Vec3) => Bloc
 const CONTROLLED: ReadonlySet<string> = new Set(['climb', 'climbOut', 'swim', 'swimOut']);
 
 /**
- * moves that land with a jump. A jump's landing on farmland is counted as a fall of JUMP_FALL whatever
- * the height it went up: jumping in place on farmland trampled 4 of 6 ("Trampling (measured)"), and on a field with a
+ * moves that land with a jump. A jump's landing on farmland is counted as a fall of JUMP_FALL, but a jump up whose fall
+ * from its apex is at most SAFE_FALL (Track PF2: one up a terrace, 0.25; 0 of 24 trampled on BDS): jumping in place on
+ * farmland trampled 4 of 6 ("Trampling (measured)"), and on a field with a
  * water line the e2e farm-route measured 2 cells trampled by walks across the line (a parkour or a jump out of the
  * water onto the row beyond). JUMP_FALL is over SAFE_FALL (refused) and under TERRACE_FALL (the terrace fallback may
  * still take it when nothing else reaches the work).
@@ -566,7 +568,9 @@ export function farmlandDrop(path: FarmPlan['path'], blockAt: (p: Vec3) => Block
   let worst = 0;
   for (let i = 1; i < path.length; i++) {
     const n = path[i]!;
-    if (JUMPS.has(n.move) && worst < JUMP_FALL && blockAt(floorOf(n.x, n.y, n.z, n.feet))?.name === FARMLAND) worst = JUMP_FALL;
+    // (Track PF2: a jump up lands from its apex: up a terrace, 0.25, no fall onto the farmland; 0 of 24 trampled on BDS)
+    const upOk = n.move === 'jump' && jumpLandingFall(n.feet - path[i - 1]!.feet) <= SAFE_FALL;
+    if (JUMPS.has(n.move) && !upOk && worst < JUMP_FALL && blockAt(floorOf(n.x, n.y, n.z, n.feet))?.name === FARMLAND) worst = JUMP_FALL;
     const fall = path[i - 1]!.feet - n.feet;
     if (fall <= SAFE_FALL || fall <= worst || CONTROLLED.has(n.move)) continue;
     if (blockAt(floorOf(n.x, n.y, n.z, n.feet))?.name === FARMLAND) worst = fall;

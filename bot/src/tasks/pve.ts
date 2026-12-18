@@ -46,6 +46,7 @@ import { canSealHere, openCellsText, ownShellBlock, seal, shellLeftBehind, sealC
 import { clickableName } from '../skills/place/place.ts'; // the seal's faces
 import { FollowController, type FollowLoop, type FollowTarget } from '../skills/follow/follow.ts';
 import type { Goal, NavGoal } from '../skills/nav/goals.ts';
+import { nearWay } from '../skills/nav/nearway.ts'; // Track PF2: the bow's walk to a place with a line
 import type { GotoOptions, SkillResult } from '../skills/types.ts';
 import { headInWater } from '../skills/survival/surface.ts';
 import { boundedBite, chooseFood, foodInfo, regenMark } from '../skills/survival/eat.ts'; // the eat floor; Track RF24: the recovery mark natural regeneration reaches
@@ -1139,7 +1140,9 @@ export class PveController {
         stand: () => this.bowStand(),
         standRefused: (to, ms) => this.bowStandRefuse(to, ms), // Track RF33
         inLine: () => this.bowInLine(),
-        walk: (to, timeoutTicks) => this.mover.goto({ type: 'block', p: { x: Math.floor(to.x), y: Math.floor(to.y + 1e-3), z: Math.floor(to.z) } }, { allowBreak: false, allowPlace: false, timeoutTicks, sprint: true, ...FIGHT_WALK }), // Track RF32: no dig, no dig-out
+        // Track RF32: no dig, no dig-out. Track PF2: a near walk's bound (decision 0127): a place a short way does not
+        // reach ends `unreachable` in a few ticks (Realm: 9 searches of 234 000 nodes for a place 6 blocks off, 15 s)
+        walk: (to, timeoutTicks) => this.mover.goto({ type: 'block', p: { x: Math.floor(to.x), y: Math.floor(to.y + 1e-3), z: Math.floor(to.z) } }, { allowBreak: false, allowPlace: false, timeoutTicks, sprint: true, maxWay: nearWay(this.position(), to), ...FIGHT_WALK }),
         shooter: this.bow,
         weapon: () => void this.combat.selectWeapon(),
         cancel: () => {

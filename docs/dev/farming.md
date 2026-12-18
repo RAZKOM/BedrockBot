@@ -235,6 +235,13 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
   the line's end or over a bridge; the farmer's own check (`farmlandDrop`) counts such a landing as a fall of
   `JUMP_FALL` 1 (refused; the terrace fallback may take it). The farmer's collect passes `avoidFarmlandDrops` too
   (pickups walking across the line trampled 5 cells before);
+- **a jump up a terrace is no fall** (Track PF2). A `jump` up lands from its apex (`JUMP_APEX` 1.2522 over the take-off,
+  `jumpLandingFall`): up a terrace one block high it falls 0.25, under `FARMLAND_SAFE_FALL`, so neither the planner's
+  price nor `farmlandDrop` counts it (a jump with less rise than 0.5, a `parkour` or a `swimOut` still does). Measured on
+  BDS (e2e pf2-terrace): 24 walks up a terrace onto farmland with young carrots, 0 of 144 cells trampled. Before, every
+  such jump cost the 200 ticks of a fall, more than a near walk's bound: on the Realm's terraced carrot field 183 pickups
+  of the farm's own drops one terrace up ended `unreachable: left where it lies` within a few ticks, and 627 walks to
+  stands one terrace up the same way, a week of the owner's runs;
 - a pass with no standing cell sets aside only the work the refused cells were picked for (setting aside every work
   item of the whole followed field had ended the job `done` after three such passes, at 94 of 1491 cells);
 - **never shut in** (Track FM1). The walks are bounded (the chest's near bound, 3 x the distance + 16 blocks; a stand's
@@ -624,6 +631,8 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/fd1.test.ts` | Track FD1: the farm's chest keeps to the unload rules (autoUnload off, the reserves, a full inventory), the other crops (the stem rule, cane, berries, cocoa, wart, the pass in both loops, `only`, a full inventory), the `!get` routes; `!fish` (arguments, kinds, the rod, a run by catches and by minutes, a place given up) and the food chore's fish phase |
 | `bot/test/unit/pf1.test.ts` | Track PF1: the farm's own chest with no way to it dropped for the next nearest (the real FarmTask and findPath on a GenWorld), a named chest kept, the stop at once with none left; the Nether trip's growing mined-out wait and its file; the session scan's hour |
 | `bot/test/e2e/pf1-farm-chest.test.ts` | Track PF1 on bds-home: `!farm` with the nearest chest in a room with no door stores the wheat in the next chest and ends done |
+| `bot/test/unit/pf2.test.ts` | Track PF2: a jump up a terrace onto farmland is no fall (the landing fall, the pickup's bounded way one and two terraces up, `farmlandDrop`), the way down still off the farmland; the navigator's repeated search at unloaded world; the bow's next place; the lava pour |
+| `bot/test/e2e/pf2-terrace.test.ts` | Track PF2 on bds-home: the farmer's collect picks up the drops one and two terraces up; 24 walks up a terrace onto farmland, the cells read back (the trample probe) |
 | `bot/test/e2e/fd1-crops-fish.test.ts` | Track FD1 on bds-farm: `FD1_CASE=crops` (a garden of each other crop by a wheat field, `!farm 12`), `fish` (`!fish FD1_FISH_N` at a pool), `chore` (the food chore fishes); env `CRAFT_BDS_*`, `FD1_OUT` |
 | `bot/test/e2e/farm-process.test.ts` (bds-core) | `!farm` as a process: the guard taking control and the resume, `!status`, `!pause` / `!resume` / `!stop` (env `CORE_BDS_*`, `CORE_VERBOSE=1`); it looks the process up by its name `farm` |
 

@@ -2345,7 +2345,11 @@ The numbers: decision 0018 "Measured". Manual check left for the Realm: `!come` 
   out of the line). The water model is the drag only: a drowned that swims deeper than the shot allows is left, and
   currents are not counted. The walk to a place with a line looks 12 blocks round and takes the walk's way (no digging,
   no placing); a place whose walk failed is not offered again for `STAND_REFUSED_MS` (2 min, Track RF33: the same rim
-  cell out of a pit was picked every 10 s); it does not climb or tower for a line, and the mob that falls off its pillar away from the bot is the
+  cell out of a pit was picked every 10 s). Track PF2: the walk has a near walk's bound (`maxWay: nearWay(...)`,
+  decision 0127), so a place no short way reaches ends `unreachable` within a few ticks (Realm: 9 identical searches of
+  234 000 nodes, then the walk's 15 s timeout, for a place 6 blocks off), and the next place with a line is walked to
+  while the mob has walks left (`STAND_MOVES` 2, the failed one counted): `bow: zombie #12: no short way to x y z
+  (unreachable); another place next`; a walk that ran its time still gives the mob up `BOW_GIVE_UP_MS`; it does not climb or tower for a line, and the mob that falls off its pillar away from the bot is the
   sword's again, beyond guard's radius if the walk took the bot back. During a job or guard's fight it shoots only a
   threat to the body (Track BW3): an archer shooting at a walk is shot after its first hit, and a melee mob out of the
   sword's reach beyond guard's radius is left, as is one whose only line is from beyond it (a zombie at the far edge of a

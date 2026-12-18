@@ -179,7 +179,9 @@ in fire), `fireTick` (burning after leaving it), `lava`, `magma`.
   within `DEEP_REACH`) are asked of `madeRule` (the break rules that hold for any block: `protectedArea`, the build's
   `kept`) before the pour (`madeCause`, `madeRefusal`, `madeWords`; Realm check 32: two pours in the base made 12 obsidian
   none could dig); `pourSites` orders by risky, then the fewest made cells, then distance; a pour that left obsidian
-  for a rule other than `next_to_liquid`, or dug none of what it made, sets `noMore` (no pour after it; GetController's
+  for a rule other than `next_to_liquid`, or tried digs and dug none of what it made, sets `noMore` (no pour after it;
+  Track PF2: obsidian left only `next_to_liquid` is no reason to stop, the next site is poured: on the Realm the job
+  stopped `no more pours (none of the 1 obsidian made could be dug)` and the same command 22 s later got 2 of 2; GetController's
   `mine` callback asks the miner for the rest); `LavaEnd.left` counts the made blocks still obsidian at the end.
 - **The book's truth** (Track RF31, `PortalBook.check`, `portalGone`): a record whose cell is loaded and whose box
   (`GONE_BOX` 2 across, one down, `GONE_UP` 3 up) is all loaded with no `portal` block is dropped and saved; the last

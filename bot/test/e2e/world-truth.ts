@@ -30,6 +30,38 @@ export function consoleCommand(container: string, ...words: string[]): Promise<s
   });
 }
 
+/**
+ * Track PF2: how long a test file's first truth command waits for the server's console queue to drain (ms; env
+ * E2E_READY_MS). BDS runs one console line a tick, so a run started while another run's long queue of lines still drains
+ * (a castle's thousands of setblocks) saw its first commands time out (`timeout waiting for truth:tp`) minutes later.
+ */
+export const READY_MS = Number(process.env.E2E_READY_MS ?? 300_000);
+const ready = new Map<string, Promise<void>>();
+
+/**
+ * Track PF2: the ready check before a test file's first truth command to `container`: a truth ping (sent after every
+ * line queued before it, so answered once they have run) waited for up to READY_MS; once a file and container. A wait
+ * of over 2 s is printed. Every truth client (skills-truth, world-truth, dig-truth) asks it before its first command.
+ */
+export function consoleReady(container: string, ping: (timeoutMs: number) => Promise<unknown>): Promise<void> {
+  let p = ready.get(container);
+  if (!p) {
+    const t0 = Date.now();
+    p = ping(READY_MS).then(
+      () => {
+        const s = (Date.now() - t0) / 1000;
+        if (s > 2) console.log(`[e2e] ${container}: its console queue drained after ${s.toFixed(1)} s (another run's commands)`);
+      },
+      (e: unknown) => {
+        ready.delete(container);
+        throw new Error(`[e2e] ${container}: no truth ping answered within ${READY_MS / 1000} s (another run's console queue still draining?): ${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
+    ready.set(container, p);
+  }
+  return p;
+}
+
 export interface BlocksData {
   from: { x: number; y: number; z: number };
   to: { x: number; y: number; z: number };
@@ -69,7 +101,12 @@ export class Truth {
     this.unsub();
   }
 
-  cmd(name: string, args: (string | number)[] = [], timeoutMs = 15_000): Promise<Reply> {
+  async cmd(name: string, args: (string | number)[] = [], timeoutMs = 15_000): Promise<Reply> {
+    await consoleReady(this.container, (ms) => this.send('ping', [], ms)); // Track PF2
+    return this.send(name, args, timeoutMs);
+  }
+
+  private send(name: string, args: (string | number)[], timeoutMs: number): Promise<Reply> {
     const id = `${this.tag}x${++this.seq}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

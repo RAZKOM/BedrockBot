@@ -4,6 +4,7 @@
 import { execFile } from 'node:child_process';
 import type { Connection } from '../../src/connection/connection.ts';
 import type { TextPacket, Vec3 } from '../../src/connection/types.ts';
+import { consoleReady } from './world-truth.ts';
 
 export interface TruthReply<T = Record<string, unknown>> {
   cmd: string;
@@ -88,7 +89,12 @@ export class Truth {
     return () => this.eventFns.delete(fn);
   }
 
-  cmd<T = Record<string, unknown>>(name: string, args: (string | number)[] = [], timeoutMs = 10_000): Promise<TruthReply<T>> {
+  async cmd<T = Record<string, unknown>>(name: string, args: (string | number)[] = [], timeoutMs = 10_000): Promise<TruthReply<T>> {
+    await consoleReady(this.container, (ms) => this.send('ping', [], ms)); // Track PF2: the console queue drained first
+    return this.send<T>(name, args, timeoutMs);
+  }
+
+  private send<T = Record<string, unknown>>(name: string, args: (string | number)[], timeoutMs: number): Promise<TruthReply<T>> {
     const id = `${this.tag}${++this.seq}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

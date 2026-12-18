@@ -219,8 +219,17 @@ export class BowProcess extends BaseProcess {
       this.moving = false;
       this.move = undefined;
       if (!r.ok) {
-        this.moves.delete(id);
         this.h.standRefused?.(m.to, STAND_REFUSED_MS);
+        // Track PF2: a place no short way reaches is answered in a few ticks (the walk's near bound): the next place
+        // with a line is tried while the mob has walks left (STAND_MOVES; this one counted), the place not again
+        // (STAND_REFUSED_MS). A walk that ran its time (or was cut) gives the mob up as before.
+        const quick = r.reason === 'unreachable' || r.reason === 'blacklisted';
+        if (quick && (this.moves.get(id)?.n ?? STAND_MOVES) < STAND_MOVES) {
+          this.log.info(`bow: ${bareType(m.s.e.type)} #${id}: no short way to ${Math.floor(m.to.x)} ${Math.floor(m.to.y)} ${Math.floor(m.to.z)} (${r.reason}); another place next`);
+          this.yieldControl();
+          return;
+        }
+        this.moves.delete(id);
         this.h.giveUp(id, BOW_GIVE_UP_MS);
         this.counts.gaveUp++;
         this.log.info(`bow: ${bareType(m.s.e.type)} #${id}: the walk to a place with a line failed (${r.reason ?? 'no way'}); left alone ${BOW_GIVE_UP_MS / 1000} s`);

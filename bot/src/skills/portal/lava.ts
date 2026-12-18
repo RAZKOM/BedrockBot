@@ -349,6 +349,7 @@ export class LavaObsidianJob {
     this.madeAt.push(...made);
     if (!made.length) return 'no obsidian made';
     const dug0 = this.dug;
+    let digs = 0; // (Track PF2: digs tried this pour)
     // dig what is safe to dig, the nearest first
     const me = d.position() ?? s.stand;
     made.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
@@ -369,12 +370,16 @@ export class LavaObsidianJob {
         if (cancelled()) return 'stopped';
       }
       const g = await d.dig(p);
+      digs++;
       if (cancelled()) return 'stopped';
       if (g.ok) this.dug++;
       await d.collect();
       if (cancelled()) return 'stopped';
     }
-    if (this.dug === dug0 && this.got < this.want) this.noMore ??= `none of the ${made.length} obsidian made could be dug`;
+    // (Track PF2: only when a dig was tried and failed: obsidian left only for the lava beside it is no reason to stop, as
+    // above: the next site is poured. Realm: `no more pours (none of the 1 obsidian made could be dug)` after one block
+    // left `next_to_liquid`; the same command 22 s later poured at the next site and got 2 of 2)
+    if (this.dug === dug0 && digs > 0 && this.got < this.want) this.noMore ??= `none of the ${made.length} obsidian made could be dug`;
     return undefined;
   }
 }

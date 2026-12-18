@@ -356,6 +356,15 @@ const RISE_SCAN = 48;
 const MOVE_CODES: readonly MoveKind[] = ['start', 'walk', 'diag', 'jump', 'drop', 'pillar', 'swim', 'swimOut', 'climb', 'climbOut', 'parkour', 'downward', 'sneak', 'dive'];
 /** moves that land with a jump; with farmlandDropCost, a jump's landing on farmland costs it too (it tramples). */
 const FARMLAND_JUMPS: ReadonlySet<number> = new Set((['jump', 'parkour', 'swimOut'] as const).map((m) => MOVE_CODES.indexOf(m)));
+/** a standing jump's apex over its take-off (MAX_JUMP_RISE's 1.2522). */
+export const JUMP_APEX = 1.2522;
+/**
+ * Track PF2: the fall onto the landing of a jump up `rise` (feet, blocks): from the apex down. A jump up a terrace (1.0)
+ * lands from 0.25, under FARMLAND_SAFE_FALL: measured on BDS, 24 jumps up a terrace onto farmland, 0 cells trampled.
+ */
+export function jumpLandingFall(rise: number): number {
+  return Math.max(0, JUMP_APEX - rise);
+}
 /** Node flag: the node stands in a doorway (only cardinal walks leave it). */
 const F_PASSAGE = 1;
 /** node flags: swimming on the surface; climbing (feet in a climber cell, no floor). */
@@ -941,7 +950,9 @@ export class PathSearch {
     if (this.costs.underground > 0 && grid.underground(x, z, feet)) pp += this.costs.underground;
     if (this.opts.cellCost) pp += this.opts.cellCost(x, y, z); // avoidance
     cost += pp;
-    const fp = this.opts.farmlandDropCost && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || FARMLAND_JUMPS.has(move)) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland' ? this.opts.farmlandDropCost : 0;
+    // (Track PF2: a jump up lands from its apex: one up a terrace (0.25) is no fall onto the farmland; the Realm's terraced
+    // field left 183 drops and 627 stand walks one terrace up `unreachable` within their near bound for this price)
+    const fp = this.opts.farmlandDropCost && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || (FARMLAND_JUMPS.has(move) && (move !== M_JUMP || jumpLandingFall(feet - nodes.feet[from]!) > FARMLAND_SAFE_FALL))) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland' ? this.opts.farmlandDropCost : 0;
     cost += fp;
     // the head under water in the new node: the stretch since the last breath (the moves' own ticks, not
     // the preference prices) stays within the air budget
