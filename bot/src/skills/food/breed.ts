@@ -24,7 +24,7 @@ import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { foodKindOf } from './finder.ts';
-import { GateMisses, GATE_CROWDED, inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GatePast, inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
 
 /** What each food animal eats to breed (Bedrock item ids without the namespace), preferred first. */
 export const BREED_FOOD: Readonly<Record<string, readonly string[]>> = {
@@ -135,6 +135,8 @@ export interface PullResult {
   from?: number;
   parked?: number;
   exchanged?: boolean;
+  /** why a pull failed (EnsureResult's reason) */
+  reason?: string;
 }
 
 /**
@@ -198,8 +200,11 @@ export interface BreedOptions {
   waitTicks?: number;
 }
 
-/** Track RF30: `behind`: the pairs stand behind a crowded pen gate (kept shut for the animals in the pen). */
-export type BreedReason = 'done' | 'no_food' | 'no_pair' | 'interrupted' | 'refused' | 'behind';
+/**
+ * Track RF30: `behind`: the pairs stand behind a crowded pen gate (kept shut for the animals in the pen). Track RF31:
+ * `no_hand`: the food carried could not be put in the hand (the hotbar move was refused): nothing fed, no walk on.
+ */
+export type BreedReason = 'done' | 'no_food' | 'no_pair' | 'interrupted' | 'refused' | 'behind' | 'no_hand';
 
 export interface BreedResult {
   ok: boolean;
@@ -221,6 +226,9 @@ export interface BreedResult {
   /** Track RF30: the animals behind a crowded pen gate (`2 sheep behind the crowded gate at x y z`). */
   behind?: string | undefined;
 }
+
+/** Track RF31: the step clear of the fed pair is a near walk worth at most this many blocks (GotoOptions.maxWay). */
+export const STAND_CLEAR_WAY = 8;
 
 /** Track RF30: over the fence, the walk to a penned animal ends this near it (blocks; within FEED_REACH of the eye). */
 export const FEED_OVER_FENCE_R = 2.3;
@@ -322,7 +330,7 @@ export class Breeder {
   readonly totals = { fed: 0, refused: 0, pairs: 0, babies: 0 };
   /** Track RF30: the animals a walk could not reach past a crowded pen gate this run; the pens gone into past one. */
   private readonly misses = new GateMisses();
-  private readonly entered = new Set<string>();
+  private readonly past = new GatePast();
   private readonly undo = new PullUndo();
   /** The mob being fed right now. */
   current: { kind: string; runtimeId: bigint } | undefined;
@@ -411,7 +419,7 @@ export class Breeder {
       return Object.fromEntries([...start.food].map(([k, n]) => [k, Math.max(0, n - (now.get(k) ?? 0))]));
     };
     this.misses.clear();
-    this.entered.clear();
+    this.past.clear();
     const finish = (reason: BreedReason): BreedResult => {
       this.current = undefined;
       if (this.misses.size > 0) res.behind = this.misses.line();
@@ -427,6 +435,10 @@ export class Breeder {
     res.kind = pick.kind;
     if (pick.reason || !pick.kind) return finish(pick.reason ?? 'no_pair');
     const kind = pick.kind;
+    // Track RF31: the food in the hotbar before any walk (RC31: the pull was refused, the bot walked into the pen and
+    // clicked the sheep with no wheat in the hand: "the sheep did not take the food", a failed job)
+    if (!(await this.foodInHotbar(kind))) return finish('no_hand');
+    if (cancelled()) return finish('interrupted');
     const babiesFrom = performance.now();
     const mids: Vec3[] = [];
     // what the end line says: the food used, and why fewer pairs than asked
@@ -463,6 +475,7 @@ export class Breeder {
       for (const e of [a, b]) {
         const r = await this.feed(e, kind, cancelled);
         if (r === 'interrupted') return finish('interrupted');
+        if (r === 'no_hand') return finish(res.pairs > 0 ? 'done' : 'no_hand');
         if (r === 'fed') {
           fedPair++;
           res.fed++;
@@ -511,7 +524,7 @@ export class Breeder {
   }
 
   /** Feed one mob: approach, hold the food, look, click. */
-  private async feed(e0: EntityInfo, kind: string, cancelled: () => boolean): Promise<'fed' | 'refused' | 'gone' | 'interrupted'> {
+  private async feed(e0: EntityInfo, kind: string, cancelled: () => boolean): Promise<'fed' | 'refused' | 'gone' | 'interrupted' | 'no_hand'> {
     const d = this.d;
     const rid = e0.runtimeId;
     this.current = { kind, runtimeId: rid };
@@ -533,16 +546,12 @@ export class Breeder {
         const pen0 = d.penOf?.(e);
         const over = pen0 && !insidePen(pen0, d.loop.state.pos) ? FEED_OVER_FENCE_R : 1.8;
         const approach = (): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true });
-        let r = await approach();
+        // Track RF30/RF31: past a crowded gate once a run a pen (the lure, the step over the fence), a pen not got
+        // into skipped after; a target in no pen with the bot shut in a pen: out of it first
+        const r = await this.past.walk({ pen0, me: () => d.loop.state.pos, approach, cancelled }, d);
         if (cancelled()) return 'interrupted';
-        // Track RF30: the pen's gate stayed crowded: in past it once a run (the lure, the step over the fence)
-        if (pen0 && !r.ok && r.reason === GATE_CROWDED && d.enterPen && !this.entered.has(pen0.id)) {
-          this.entered.add(pen0.id);
-          if ((await d.enterPen(pen0, r, cancelled)).ok && !cancelled()) r = await approach();
-          if (cancelled()) return 'interrupted';
-        }
         if (walkSkips(r)) {
-          this.misses.add(r, kind, rid); // the pen's gate stayed crowded (Track RF29): said in the end line
+          if (pen0) this.misses.add(r, kind, rid); // the pen's gate stayed crowded (Track RF29): said in the end line
           return 'gone';
         }
         // walked into the pen: close the gate behind
@@ -550,10 +559,10 @@ export class Breeder {
         if (pen && d.closeGates && insidePen(pen, d.loop.state.pos)) await d.closeGates(pen, cancelled);
         if (cancelled()) return 'interrupted';
       }
-      // the food in the hand
+      // the food in the hand (Track RF31: never a click without it)
       const slot = await this.holdFood(kind);
       if (cancelled()) return 'interrupted';
-      if (slot === undefined) return 'refused';
+      if (slot === undefined) return 'no_hand';
       const target = aim();
       if (Math.hypot(target.x - eye().x, target.y - eye().y, target.z - eye().z) > FEED_REACH) continue; // it walked off: approach again
       d.loop.setCommand(lookAngles(eye(), target));
@@ -578,6 +587,22 @@ export class Breeder {
       this.log.info(`breed: ${kind} #${rid} did not take the food (attempt ${attempt + 1})`);
     }
     return 'refused';
+  }
+
+  /**
+   * Track RF31: the kind's food in the hotbar (pulled from the main inventory, not selected: a food in the hand draws
+   * the animals to the gate); false when the pull failed. Without a puller (fakes) the hand is tried at the click.
+   */
+  private async foodInHotbar(kind: string): Promise<boolean> {
+    const d = this.d;
+    const score = breedItemScore(kind);
+    const inBar = (): boolean => d.inventory.slots.slice(0, 9).some((it) => !!it && it.count > 0 && score(it) > 0);
+    if (inBar() || !d.puller) return true;
+    const r = await d.puller.pull(`breed ${kind}`, score, { select: false });
+    this.undo.note(r, d.inventory.slots);
+    if (inBar()) return true;
+    this.log.info(`breed: the ${breedFoodOf(kind)[0] ?? 'food'} could not be moved to the hotbar${r && !r.ok ? ` (${r.reason})` : ''}`);
+    return false;
   }
 
   /** Select a hotbar slot with the kind's food (pulling it from the main inventory when needed). */
@@ -623,6 +648,9 @@ export class Breeder {
       this.log.info(`breed: left the pen (${r.ok ? 'ok' : (r.reason ?? 'failed')}, ${r.closed} gate(s) closed)`);
       return;
     }
+    // Track RF31: fed over the fence, the pair in a pen and the bot out of it: the fence keeps it clear (RC31: a walk to
+    // a cell 2 blocks off with no way burnt 5 s)
+    if (this.d.penAt?.(mid) && !inPenOrRim(this.d.penAt(mid)!, me)) return;
     let dx = me.x - mid.x;
     let dz = me.z - mid.z;
     const len = Math.hypot(dx, dz);
@@ -636,7 +664,7 @@ export class Breeder {
     }
     const p = { x: mid.x + dx * 4, y: Math.floor(me.y), z: mid.z + dz * 4 };
     if (cancelled()) return;
-    await this.d.mover.goto({ type: 'near', p, r: 1 }, { timeoutTicks: 100 });
+    await this.d.mover.goto({ type: 'near', p, r: 1 }, { timeoutTicks: 100, maxWay: STAND_CLEAR_WAY });
   }
 }
 

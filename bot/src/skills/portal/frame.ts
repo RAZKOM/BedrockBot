@@ -10,6 +10,8 @@
 //            a cell to step in from on at least one side, no liquid beside it, no lava within LAVA_NEAR, and no
 //            built block, container or bed within BUILD_NEAR of it (the owner's builds are never touched, nor built
 //            into, nor under a built roof up to ROOF_UP); each frame has a cost (the digs, the distance, one side only) and the cheapest wins
+//   inside   Track RF31: a target inside a build (a built roof over it, or a built floor walled round) is refused, not
+//            moved out of the build by the search: the caller says the nearest site outside it (HINT_RADIUS) as a hint
 //   arrival  where the linked portal landed with nothing to stand on in front of it (over lava, a drop) or in a wall:
 //            the blocks to dig (natural ones, never the frame's obsidian, never one with a liquid beside it) and the
 //            floor cells a throwaway block goes into, on the side that needs the least
@@ -273,8 +275,43 @@ export function chooseSite(read: FrameRead, target: Vec3, o: SiteSearch): SiteCh
   return { why: top.length ? top.slice(0, 3).map(([w, n]) => `${w} (${n})`).join(', ') : 'no floor in reach of that height', reasons };
 }
 
+/** Track RF31: the search for the nearest site outside a build, said as a hint when the target is inside one (blocks). */
+export const HINT_RADIUS = 12;
+
+/**
+ * Track RF31: the target (a feet cell) stands inside a build, in words (`a built roof over it`, `a built floor with
+ * built walls round it`), else undefined. A built block over its column up to ROOF_UP is a roof; a built floor under
+ * it (or a built block in its own cell: a carpet, a slab) with a built block at the feet's or the head's height on each
+ * of the four sides within SITE_RADIUS is a room without a roof. A place on natural ground with no roof over it is not
+ * inside a build, whatever stands round it: the search goes on there as before. Cells not loaded count as nothing.
+ */
+export function insideBuild(read: FrameRead, t: Vec3): string | undefined {
+  const built = (p: Vec3): boolean => {
+    const b = read(p);
+    return !!b && isProtected(b.name);
+  };
+  for (let dy = 1; dy <= ROOF_UP; dy++) if (built({ x: t.x, y: t.y + dy, z: t.z })) return 'a built roof over it';
+  if (!built({ x: t.x, y: t.y - 1, z: t.z }) && !built(t)) return undefined;
+  for (const [dx, dz] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    let wall = false;
+    for (let s = 1; s <= SITE_RADIUS && !wall; s++) for (let dy = 0; dy <= 1 && !wall; dy++) wall = built({ x: t.x + dx * s, y: t.y + dy, z: t.z + dz * s });
+    if (!wall) return undefined;
+  }
+  return 'a built floor with built walls round it';
+}
+
+/** Track RF31: the cell a `!portal build x y z` names for the frame `f` (its middle column, the inside's lowest cell). */
+export function siteTarget(f: Pick<Frame, 'origin' | 'axis' | 'w'>): Vec3 {
+  return frameCell(f, Math.floor((f.w - 1) / 2), 1);
+}
+
 /** Is this cell a portal block. */
-const isPortal = (b: FrameBlock | undefined): boolean => b?.name === 'portal';
+const isPortal =(b: FrameBlock | undefined): boolean => b?.name === 'portal';
 
 /** The portal blocks of a frame are all there (lit). */
 export function isLit(read: FrameRead, f: Pick<Frame, 'origin' | 'axis' | 'w' | 'h'>): boolean {

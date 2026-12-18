@@ -155,7 +155,8 @@ export class ShearJob {
     if (r.reason === 'hostile') rep.short = `stopped for ${r.threat ?? 'a hostile'}`;
     else if (r.reason === 'no_shears') rep.short = 'the shears wore down to toolWearLimit';
     else if (r.reason === 'refused') rep.short = 'the sheep near were not sheared (the server refused)';
-    else if (r.reason === 'no_sheep') rep.short = noSheepWhy(rep.seen, o.radius, o.colour);
+    // Track RF31 (Realm check 31): the sheep left are the ones behind a crowded gate: not `no sheep to shear within 16 blocks`
+    else if (r.reason === 'no_sheep' && !r.behind && !r.woolLeft) rep.short = noSheepWhy(rep.seen, o.radius, o.colour);
     return end(r.reason);
   }
 

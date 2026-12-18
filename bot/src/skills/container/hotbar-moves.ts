@@ -19,6 +19,11 @@
 // (the Realm 2026-11-15: 36 of 36 slots, every fight with the pickaxe and a pull that never came). Without
 // `swap` the pull fails with `no_space`. A failed pull says so in the log (HotbarPuller, once a minute a job
 // and reason).
+// Track RF31 (Realm check 31: `moving wheat 17 -> 8 failed: bad_destination`, twice, slot 8 holding a milk bucket): the
+// survival keeper stocked the hotbar's throwaway (the cobblestone a pull had parked) into the slot the pull had just
+// emptied, between the pull's park and its move. A pull now owns the inventory's slots while it runs (Inventory.own,
+// decision 0136: the kit starts no pass meanwhile), picks its slots with the screen open (a pass under way holds the
+// screen: the pull waits for it there), and a slot taken under it all the same is picked again once (`bad_destination`).
 import { silentLogger, type Logger } from '../../log.ts';
 import { blockMining, toolOf } from '../../data/mining.ts';
 import type { ItemV4 } from '../../world/packets.ts';
@@ -60,6 +65,8 @@ export interface HotbarMoveHotbar {
 export interface HotbarMoveInventory {
   readonly slots: readonly (ItemStack | null)[];
   readonly selected: number;
+  /** Decision 0136 (world/inventory.ts): own the slots for the pull (the kit starts no pass meanwhile); the function returned gives them back. */
+  own?(): () => void;
 }
 
 export interface EnsureInHotbarArgs {
@@ -193,39 +200,98 @@ export async function ensureInHotbar(a: EnsureInHotbarArgs): Promise<EnsureResul
   const c = a.containers;
   if (!c) return inHotbar ? keepHotbar(a, inHotbar.slot) : { ok: false, reason: 'no_containers' };
   return exclusive(c, async () => {
-    // the model may have changed while waiting for the lock
-    const src = bestSlot(inv.slots, HOTBAR, SLOTS, a.score, ok);
-    if (!src) return { ok: false, reason: 'none' } as const;
-    const target = hotbarTarget(inv, a.score, a.keep);
-    if (!target) return { ok: false, reason: 'no_space' } as const;
-    const park0 = target.empty ? undefined : freeMainSlot(inv, src.slot);
-    // no free main slot: the hotbar item goes where the wanted one was, in one exchange
-    const exchange = !target.empty && park0 === undefined && a.swap !== undefined;
-    if (!target.empty && park0 === undefined && !exchange) return { ok: false, reason: 'no_space' } as const;
-    const park = exchange ? src.slot : park0;
-    const item = inv.slots[src.slot]!;
-    const parked = target.empty ? undefined : inv.slots[target.slot]!;
-    const r = await withScreen(a, c, async () => {
-      if (exchange) {
-        const w = await a.swap!(src.slot, target.slot);
-        return w.ok ? { ok: true as const } : { ok: false as const, reason: `exchange ${w.reason ?? 'refused'}` };
-      }
-      if (parked && park !== undefined) {
-        const p = await c.move({ window: 0, slot: target.slot }, { window: 0, slot: park }, parked.count);
-        if (!p.ok) return { ok: false as const, reason: `park ${p.reason ?? 'failed'}` };
-      }
-      const m = await c.move({ window: 0, slot: src.slot }, { window: 0, slot: target.slot }, item.count);
-      return m.ok ? { ok: true as const } : { ok: false as const, reason: m.reason ?? 'failed' };
-    });
-    if (!r.ok) {
-      log.warn(`hotbar: moving ${item.name} ${src.slot} -> ${target.slot}${a.label ? ` (${a.label})` : ''} failed: ${'reason' in r ? r.reason : '?'}`);
-      return { ok: false, reason: 'reason' in r && r.reason === 'no_inventory_window' ? 'no_inventory_window' : 'move_failed' } as const;
+    // the model may have changed while waiting for the lock: nothing to pull, or no room, opens no screen
+    const pre = pickSlots(a, ok);
+    if ('fail' in pre) return { ok: false, reason: pre.fail };
+    // Track RF31: no keeper pass starts while the pull runs (one under way holds its screen: the pull waits for it there)
+    const release = inv.own?.();
+    try {
+      return await pullNow(a, c, ok, log);
+    } finally {
+      release?.();
     }
-    a.hotbar?.noteRaw?.(target.slot, wireItemOf(inv.slots[target.slot], undefined));
-    log.info(`hotbar: ${item.name} moved from slot ${src.slot} to ${target.slot}${parked ? ` (${parked.name} ${exchange ? 'exchanged into' : 'parked in'} ${park})` : ''}${a.label ? ` for ${a.label}` : ''}`);
-    if (a.select !== false && target.slot !== inv.selected) a.hotbar?.select(target.slot);
-    return { ok: true, slot: target.slot, item: item.name, moved: true, from: src.slot, ...(park !== undefined ? { parked: park } : {}), ...(exchange ? { exchanged: true } : {}) } as const;
   });
+}
+
+interface Pick {
+  src: number;
+  target: number;
+  empty: boolean;
+  park: number | undefined;
+  exchange: boolean;
+  item: ItemStack;
+  parked: ItemStack | undefined;
+}
+
+/** The pull's slots as the model holds them now: the item's, the hotbar slot it goes to, where that one's item goes. */
+function pickSlots(a: EnsureInHotbarArgs, ok: (it: ItemStack) => boolean): Pick | { fail: 'none' | 'no_space' } {
+  const inv = a.inventory;
+  const src = bestSlot(inv.slots, HOTBAR, SLOTS, a.score, ok);
+  if (!src) return { fail: 'none' };
+  const target = hotbarTarget(inv, a.score, a.keep);
+  if (!target) return { fail: 'no_space' };
+  const park0 = target.empty ? undefined : freeMainSlot(inv, src.slot);
+  // no free main slot: the hotbar item goes where the wanted one was, in one exchange
+  const exchange = !target.empty && park0 === undefined && a.swap !== undefined;
+  if (!target.empty && park0 === undefined && !exchange) return { fail: 'no_space' };
+  return { src: src.slot, target: target.slot, empty: target.empty, park: exchange ? src.slot : park0, exchange, item: inv.slots[src.slot]!, parked: target.empty ? undefined : inv.slots[target.slot]! };
+}
+
+/** The pull itself, with the screen open: the slots picked there, and picked again once when one was taken meanwhile. */
+async function pullNow(a: EnsureInHotbarArgs, c: HotbarMoveContainers, ok: (it: ItemStack) => boolean, log: Logger): Promise<EnsureResult> {
+  const inv = a.inventory;
+  let done: Pick | undefined;
+  let fail: { pick?: Pick; reason: string } | undefined;
+  const r = await withScreen(a, c, async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // (the model may have changed while waiting for the lock and the screen)
+      const p = pickSlots(a, ok);
+      if ('fail' in p) return { ok: false as const, reason: p.fail };
+      if (p.exchange) {
+        const w = await a.swap!(p.src, p.target);
+        if (w.ok) {
+          done = p;
+          return { ok: true as const };
+        }
+        fail = { pick: p, reason: `exchange ${w.reason ?? 'refused'}` };
+        return { ok: false as const, reason: fail.reason };
+      }
+      if (p.parked && p.park !== undefined) {
+        const m = await c.move({ window: 0, slot: p.target }, { window: 0, slot: p.park }, p.parked.count);
+        if (!m.ok) {
+          fail = { pick: p, reason: `park ${m.reason ?? 'failed'}` };
+          if (m.reason === 'bad_destination' && attempt === 0) continue;
+          return { ok: false as const, reason: fail.reason };
+        }
+      }
+      const m = await c.move({ window: 0, slot: p.src }, { window: 0, slot: p.target }, p.item.count);
+      if (m.ok) {
+        done = p;
+        return { ok: true as const };
+      }
+      fail = { pick: p, reason: m.reason ?? 'failed' };
+      // a slot taken under the pull (RC31: the keeper's cobblestone in the slot just emptied): picked again once; the
+      // item parked stays where it went (it is the hotbar's no longer, and the put back finds it there)
+      if (m.reason === 'bad_destination' && attempt === 0) {
+        log.info(`hotbar: slot ${p.target} was taken (${inv.slots[p.target]?.name ?? '?'}) before ${p.item.name} came; another slot`);
+        continue;
+      }
+      return { ok: false as const, reason: fail.reason };
+    }
+    return { ok: false as const, reason: fail?.reason ?? 'failed' };
+  });
+  if (!r.ok || !done) {
+    const reason = 'reason' in r ? r.reason : '?';
+    if (reason === 'none' || reason === 'no_space') return { ok: false, reason };
+    const p = fail?.pick;
+    log.warn(`hotbar: moving ${p ? `${p.item.name} ${p.src} -> ${p.target}` : 'an item'}${a.label ? ` (${a.label})` : ''} failed: ${reason}`);
+    return { ok: false, reason: reason === 'no_inventory_window' ? 'no_inventory_window' : 'move_failed' };
+  }
+  const p: Pick = done;
+  a.hotbar?.noteRaw?.(p.target, wireItemOf(inv.slots[p.target], undefined));
+  log.info(`hotbar: ${p.item.name} moved from slot ${p.src} to ${p.target}${p.parked ? ` (${p.parked.name} ${p.exchange ? 'exchanged into' : 'parked in'} ${p.park})` : ''}${a.label ? ` for ${a.label}` : ''}`);
+  if (a.select !== false && p.target !== inv.selected) a.hotbar?.select(p.target);
+  return { ok: true, slot: p.target, item: p.item.name, moved: true, from: p.src, ...(p.park !== undefined ? { parked: p.park } : {}), ...(p.exchange ? { exchanged: true } : {}) };
 }
 
 function keepHotbar(a: EnsureInHotbarArgs, slot: number): EnsureResult {
@@ -385,26 +451,32 @@ export class HotbarPuller {
     const at = inv.slots[park];
     if (at?.name !== parkedName) return false;
     const now = inv.slots[slot];
-    if (now && now.name !== r.item) return false;
+    // (Track RF31: the bucket a milking pulled is a milk bucket now: still the pull's, put back as well)
+    if (now && now.name !== r.item && !(r.item === 'bucket' && now.name.endsWith('_bucket'))) return false;
     const args = { hotbar: this.d.hotbar(), containers: c, inventory: inv, score: () => 0, queue: this.d.queue, runtimeId: this.d.runtimeId, waitTicks: this.d.waitTicks } as EnsureInHotbarArgs;
     const log = this.d.logger ?? silentLogger;
-    const done = await exclusive(c, () =>
-      withScreen(args, c, async () => {
-        if (r.exchanged) {
-          if (!this.swap) return { ok: false as const };
-          const w = await this.swap(slot, park);
-          return { ok: w.ok };
-        }
-        if (now) {
-          const back = r.from !== undefined && !inv.slots[r.from] ? r.from : freeMainSlot(inv, park);
-          if (back === undefined) return { ok: false as const };
-          const m = await c.move({ window: 0, slot }, { window: 0, slot: back }, now.count);
-          if (!m.ok) return { ok: false as const };
-        }
-        const m2 = await c.move({ window: 0, slot: park }, { window: 0, slot }, at.count);
-        return { ok: m2.ok };
-      }),
-    );
+    const done = await exclusive(c, async () => {
+      const release = inv.own?.();
+      try {
+        return await withScreen(args, c, async () => {
+          if (r.exchanged) {
+            if (!this.swap) return { ok: false as const };
+            const w = await this.swap(slot, park);
+            return { ok: w.ok };
+          }
+          if (now) {
+            const back = r.from !== undefined && !inv.slots[r.from] ? r.from : freeMainSlot(inv, park);
+            if (back === undefined) return { ok: false as const };
+            const m = await c.move({ window: 0, slot }, { window: 0, slot: back }, now.count);
+            if (!m.ok) return { ok: false as const };
+          }
+          const m2 = await c.move({ window: 0, slot: park }, { window: 0, slot }, at.count);
+          return { ok: m2.ok };
+        });
+      } finally {
+        release?.();
+      }
+    });
     if (done.ok) {
       this.d.hotbar()?.noteRaw?.(slot, wireItemOf(inv.slots[slot], undefined));
       log.info(`hotbar: ${parkedName} back in slot ${slot} (put back after the pull of ${r.item})`);

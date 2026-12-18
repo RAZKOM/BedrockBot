@@ -20,7 +20,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { strip } from './style.ts';
 import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCounts } from '../skills/food/finder.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
-import { Breeder, BREED_FOOD, breedCheck, breedDetails, breedItemCount, kindPlural, penCentre, type BreedCheck, type BreedResult } from '../skills/food/breed.ts';
+import { Breeder, BREED_FOOD, breedCheck, breedDetails, breedItemCount, kindPlural, penCentre, PullUndo, type BreedCheck, type BreedResult } from '../skills/food/breed.ts';
 import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts';
 import { closePenGates, PEN_KEEP, PenDetector, penNear, type Pen } from '../skills/food/pen.ts';
 import type { EntityInfo } from '../world/types.ts';
@@ -80,6 +80,9 @@ export function penCrossDeps(d: Pick<CommandDeps, 'pve' | 'world' | 'mobility' |
   const skills = mobility.skills;
   const loop = mobility.loop;
   const bare = (n: string): string => n.replace(/^minecraft:/, '');
+  // Track RF31: the lure's pull undone when the lure is over (RC31: seeds left in slot 8, the cobblestone parked)
+  const lurePull = new PullUndo();
+  const count = (item: string): number => inv.slots.slice(0, 36).reduce((n, s) => n + (s && bare(s.name) === item ? s.count : 0), 0);
   return {
     world,
     mover: pve.mover,
@@ -103,6 +106,7 @@ export function penCrossDeps(d: Pick<CommandDeps, 'pve' | 'world' | 'mobility' |
       for (let i = 0; i < 9 && slot < 0; i++) if (has(i)) slot = i;
       if (slot < 0) {
         const r = await pve.combat.puller.pull('lure', (it) => (bare(it.name) === item ? 100 : 0), { select: true });
+        lurePull.note(r, inv.slots);
         if (r?.ok && has(inv.selected)) return true;
         for (let i = 0; i < 9 && slot < 0; i++) if (has(i)) slot = i;
       }
@@ -111,13 +115,21 @@ export function penCrossDeps(d: Pick<CommandDeps, 'pve' | 'world' | 'mobility' |
       await loop.waitTicks(2);
       return true;
     },
-    stow: () => {
+    stow: async () => {
       const tempts = (i: number): boolean => TEMPT_ITEMS.has(bare(inv.slots[i]?.name ?? ''));
-      if (!tempts(inv.selected)) return;
-      let to = -1;
-      for (let i = 0; i < 9 && to < 0; i++) if (!inv.slots[i]) to = i;
-      for (let i = 0; i < 9 && to < 0; i++) if (!tempts(i)) to = i;
-      if (to >= 0) pve.hotbar.select(to);
+      if (tempts(inv.selected)) {
+        let to = -1;
+        for (let i = 0; i < 9 && to < 0; i++) if (!inv.slots[i]) to = i;
+        for (let i = 0; i < 9 && to < 0; i++) if (!tempts(i)) to = i;
+        if (to >= 0) pve.hotbar.select(to);
+      }
+      await lurePull.undo(pve.combat.puller);
+    },
+    pickup: async (at, item, cancelled) => {
+      const before = count(item);
+      if (cancelled()) return 0;
+      await skills.collect(2, 100, { origin: at, filter: (it) => bare(it.name) === item, near: 0.8, closeDoors: true, graceTicks: 0 });
+      return Math.max(0, count(item) - before);
     },
     probe: async (goal, from) => {
       const r = await probePath(skills.nav, goal, from, { nodes: PEN_PROBE_NODES, ms: PEN_PROBE_MS, maxWay: PEN_PROBE_WAY, body: true, noHurtFalls: true });
@@ -589,6 +601,9 @@ export function breedReply(r: BreedResult, want: number): string {
       return `breed: none fed this time: ${r.behind ?? 'the pen gate stayed crowded'} (kept shut for the animals in it)`;
     case 'refused':
       return `breed: the ${kindPlural(kind)} did not take the food`;
+    case 'no_hand':
+      // Track RF31: never a click (nor a walk into a pen) without the food in the hand
+      return `breed: the ${(BREED_FOOD[kind] ?? [])[0] ?? 'food'} I carry could not be put in my hand (the hotbar move was refused): none fed${r.pairs ? ` after ${r.pairs}/${want} pairs` : ''}`;
     case 'interrupted':
       return `breed: stopped after ${r.pairs}/${want} pairs`;
     default:

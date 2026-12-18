@@ -42,7 +42,7 @@ import { AreaWatch, type AreaLook, type ViewSource } from '../../world/seen.ts';
 import { stashFor } from '../../skills/container/stash.ts';
 import { fishWindow, herdTripOk, huntRefusal, HUNT_BACK_BY } from '../../skills/food/stock.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
-import { counted, done, failed, partial, reasonWords, type JobResult } from './result.ts';
+import { counted, done, failed, isStopReason, partial, reasonWords, stopped, type JobResult } from './result.ts';
 import { plural } from '../../chat/style.ts';
 import type { Progress } from './watchdog.ts'; // decision 0152
 
@@ -789,11 +789,27 @@ function mergeBreed(a: BreedResult | undefined, b: BreedResult): BreedResult {
   return { ...b, kind: b.kind ?? a.kind, fed: a.fed + b.fed, pairs: a.pairs + b.pairs, babies: a.babies + b.babies, refused: a.refused + b.refused, ms: a.ms + b.ms, ok: a.ok || b.ok, used };
 }
 
+/**
+ * Decision 0150: a `!breed` job's result. Track RF31 (Realm check 31: `job breed failed` with the body `behind (fed 0,
+ * pairs 0)` after `none fed this time: 2 sheep behind the crowded gate`): a run the crowded gate kept out is done (it
+ * chose to keep the animals in), as docs/food.md says; the food it could not put in the hand is said as such. The rest
+ * as the result's old shape read (events/jobs.ts outcomeOf).
+ */
+export function breedOutcome(r: BreedResult): JobResult {
+  const counts = ` (fed ${r.fed}, pairs ${r.pairs})`;
+  if (r.reason === 'behind') return done(`none fed this time: ${r.behind ?? 'the pen gate stayed crowded'}`, { got: r.pairs });
+  if (r.reason === 'no_hand') return failed(`the ${breedFoodOf(r.kind ?? '')[0] ?? 'food'} could not be put in the hand (the hotbar move was refused)${counts}`);
+  if (r.ok) return done(`${r.reason}${counts}`);
+  if (r.reason === 'interrupted') return isStopReason(r.reason) ? stopped(r.reason) : { state: 'cancelled', why: r.reason };
+  return failed(`${reasonWords(r.reason, 'failed')}${counts}`);
+}
+
 /** `!breed [type] [n]`: a user process around Breeder.breed; after a pause it goes on with the pairs left. */
 export class BreedProcess extends BaseProcess {
   readonly kind = 'user' as const;
   readonly name = 'breed';
   readonly result: Promise<BreedResult>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (r: BreedResult) => void;
   private sum: BreedResult | undefined;
   private readonly d: FoodDeps;
@@ -806,6 +822,7 @@ export class BreedProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, breedOutcome);
   }
 
   get priority(): number {

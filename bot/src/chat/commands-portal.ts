@@ -192,6 +192,13 @@ export function registerPortalCommands(d: CommandDeps, extra: { values?: Readonl
 
   // ---- Track NP1: building a portal, the portal book, the arrival's place to stand, obsidian from lava ---------------
   const build = wirePortalBuild(d, extra);
+  if (build) {
+    const stopBook = task.stop.bind(task);
+    task.stop = () => {
+      build.stop();
+      stopBook();
+    };
+  }
 
   // ---- commands ----------------------------------------------------------------------------------
   const trip = (target: number, reply: (m: string, tag?: TagLike) => void): void => {
@@ -269,9 +276,13 @@ export function registerPortalCommands(d: CommandDeps, extra: { values?: Readonl
       const s = world.dimensions.stats;
       const last = s.last ? `${dimensionName(s.last.from)} -> ${dimensionName(s.last.to)}, ack after ${s.lastAckMs ?? '?'} ms, ${s.lastColumnsDropped ?? '?'} columns dropped` : 'none';
       reply(`in the ${dimensionName(dim())}${world.dimensions.changing ? ' (changing)' : ''}; portal ${wp('portal')}, nether_portal ${wp('nether_portal')}; changes ${s.changes}, last ${last}; fire escapes ${fire.stats.escapes}`);
-      // Track NP1: the portals the bot knows, both sides, which it built
+      // Track NP1: the portals the bot knows, both sides, which it built; Track RF31: checked against the world first,
+      // a portal removed after the fact said as gone
+      build?.checkBook();
       const known = build?.book.lines(dim()) ?? [];
       if (known.length) reply(`portals I know (${known.length}): ${known.slice(0, PORTAL_LINES).join('; ')}${known.length > PORTAL_LINES ? `; ${known.length - PORTAL_LINES} more` : ''}`);
+      const gone = build?.book.goneLines() ?? [];
+      if (gone.length) reply(`gone (no portal block there now, dropped from the book): ${gone.join('; ')}`);
     },
   });
 }

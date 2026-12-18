@@ -136,15 +136,18 @@ never opens a gate on it. To get out, it tries these in turn:
 1. **Waits a moment where it stands.** It does not walk up to the gate and stand pressed against the animal (pressed
    against a shut gate, a chicken ended half outside it in a test).
 2. **Lures the animal away.** If it carries a food that every animal at the gate follows (seeds for chickens, wheat
-   for cows and sheep, and so on), it holds it at a spot at least 4 blocks from the gate. When the gate is clear, it
-   puts the food away and walks out. In a test, the chicken left the gate within half a second each time, and none
-   came back while the bot walked to the gate.
+   for cows and sheep, and so on), it holds it at a spot 4 to 6 blocks from the gate, as near 5 as it can. When the gate is clear, it puts the food away and walks out. In a test, the
+   chicken left the gate within half a second each time, and none came back while the bot walked to the gate. When the
+   bot cannot lure (no such food, or no spot it can reach), its log says why.
 3. **Steps over the fence.** It needs a block it can dig again at once: dirt and the like, or stone and cobblestone
    when it carries a pickaxe. Where no animal stands within 2 blocks (in a crowded pen it waits up to 10 s for such a
    place), it puts the block by the fence and stands on it, jumps over the fence, and digs the block again from the
    other side. The block stands only for that moment.
    Left standing, it would let animals out: in a test, 7 and 9 of 10 animals crowded round such a block for 30 s
-   climbed out over the fence.
+   climbed out over the fence. It never steps where a roof, an eave or a slab hangs 3 blocks or less above the fence or
+   the floor on either side of it: the jump would hit it. If a step fails, it tries another place along the fence, up
+   to 3 places. The block it dug drops on the far side of the fence, out of reach. The bot picks it up the next time it
+   is on that side.
 4. **Steps aside, and tries the gate again.** It picks a spot 3 blocks or more from the gate that a short check shows
    it can reach. It does not aim at a spot inside a shelter it cannot reach.
 5. **Opens the gate anyway only with a real need.** That is being hungry (food 6 or less) with no food carried, or
@@ -166,7 +169,8 @@ sheared; 4 sheep behind the crowded gate at 20264 95 -462`, `milk: 1 milk bucket
 not milked: 1 cow behind the crowded gate at ...`, `breed: none fed this time: 2 sheep behind the crowded gate at ...
 (kept shut for the animals in it)`, `eggs: none picked up of 2 seen; 2 eggs behind the crowded gate at ... (out of
 reach over the fence)`. Such a run counts as done, not failed, in the away notes: keeping the animals in was the
-choice. Wool that a shearing over the fence dropped inside the pen is picked up through the gate. If the gate is
+choice. Wool that a shearing over the fence dropped inside the pen is picked up through the gate. Experience orbs lying
+in a pen behind a crowded gate are left: the bot does not wait at the gate for them. If the gate is
 crowded, the wool is left and said: `2 wool left in the pen at ... (its gate crowded)`.
 
 ### Animals in pens are not killed by other jobs
@@ -335,6 +339,7 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `eggs: ...; 3 left lying (no room: eggs stack to 16)` | no room for another egg: empty some slots |
 | `eggs: ...; stopped for a zombie 7 blocks away` | a hostile came near; `!eggs` again when it is over |
 | `breed: the cows did not take the food` | the animals refused; try again later |
+| `breed: the wheat I carry could not be put in my hand (the hotbar move was refused): none fed` | the server refused the move into the hotbar; nothing was fed and the bot did not walk; try again |
 | `breed: stopped after 0/1 pairs` | `!stop` or another command ended it |
 | `food while building <label>: 0 food points carried (under foodMin 10), and the home chests hold no food: put food in a home chest (...)` | a build ran low and home has no food (by the chest memory; `!chests scan` reads them again); the build goes on |
 | `food while building <label>: ..., and the last trip home for food brought none: bring me food (...)` | a food round found less than the chests were thought to hold; no food round again for 10 minutes |

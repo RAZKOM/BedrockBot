@@ -168,13 +168,16 @@ takes the water back up with the bucket, and digs the obsidian.
 |---|---|
 | `!get obsidian 4` near a lava pool | `getting 4 obsidian: water poured on still lava (obsidianFromLava), the nearest at 120 11 -30`, then `get obsidian: 4/4 got (4 made from lava, 4 dug) in 35 s` |
 | no safe place to pour from | the miner's job as before |
+| the lava has more lava (or air) under it | `get obsidian: no water poured: the lava at 120 11 -30 has more lava under it: obsidian made on it could not be dug (its drop would fall into the lava); mining obsidian instead`, then the miner's job |
 
 Safety: the bot stands two blocks from the lava, on a whole block, never where lava is at its feet or head height within
 2 blocks or above it; a place with lava right under the edge it stands at drinks a fire resistance potion first when it
-carries one. It takes its water back before it digs and never digs a made block with lava or water beside it: obsidian with more lava
-under it is left (its drop would fall into the lava and burn), so a pool one block deep gives obsidian and a deep lake
-gives none (`get obsidian: 0/4 got (4 made from lava, 0 dug) ...; the obsidian made could not all be dug (lava beside
-it)`). The obsidian of a portal's frame is never dug.
+carries one. It takes its water back before it digs and never digs a made block with lava or water beside it (its drop would burn).
+So it pours only on lava with a whole block under it, and only when no lava within 4 blocks of it at its height has
+more lava or air under it (the water runs over those too): obsidian made there would be a lid over lava it could never
+dig. A pool one block deep gives obsidian; a deep lake is refused before any water is poured, in words. When obsidian
+it made is left all the same (lava beside it), the end line says that: `get obsidian: 0/4 got (4 made from lava, 0
+dug) in 9 s; the obsidian made could not all be dug (lava beside it)`. The obsidian of a portal's frame is never dug.
 
 ## When the inventory fills
 

@@ -147,6 +147,15 @@ in fire), `fireTick` (burning after leaving it), `lava`, `magma`.
   `chooseSite` tries both axes for every column within `SITE_RADIUS` 8 and floor heights from 4 under to 3 over the
   target, and keeps the cheapest: digs, plus 3 for a single side, plus half the distance and the height difference.
   The refusal sums the reasons (`inside a build (40); ...`).
+- **Inside a build** (Track RF31, `insideBuild`): before the search, a target with a protected block over its column up
+  to `ROOF_UP`, or a protected floor (or cell) with a protected block at feet or head height on each of the four sides
+  within `SITE_RADIUS`, is refused: the search alone moved the frame into the alley or the yard beside the house (Realm
+  check 31). The hint is `chooseSite` with `HINT_RADIUS` 12; its `siteTarget` (the middle column one up from the sunk
+  row) is said as `!portal build x y z`, and a search round it finds that frame or one a block off.
+- **The time** (Track RF31, `buildSeconds`): the walk (at least 0.7 s), each dig at `carriedBreakTicks` (the best of the
+  36 slots and the hand) plus 0.15 s, 0.07 s an obsidian, the scaffold 1.85 s plus its break time, the light 1.15 s;
+  whole seconds under 20, else to 5. Realm check 31: 6.8 s against 25 s before (2 grass by hand, the cobblestone with a
+  netherite pickaxe); BDS with no pickaxe 28 s (stone 150 ticks a block by hand, the cobblestone scaffold 200).
 - **The job**: checks the site again; the obsidian short is fetched with Supply (`ensure`, the carried boxes and the
   home chests) or the job ends naming `!get obsidian`; the igniter likewise; walks in front; digs; builds the missing
   frame cells through `BuildController.ownWork` (the builder's planner and runner, so its scaffold, reach and placing
@@ -162,7 +171,16 @@ in fire), `fireTick` (burning after leaving it), `lava`, `magma`.
   when lava lies within 1 under its edge. The job pours (`skills.place` with the water bucket on the floor's top), waits
   `POUR_WAIT` for the sources round it to turn, fills the bucket back (`ItemClicker.useOn` with the empty bucket, 3
   tries), waits `DRY_WAIT` for the flows to dry, digs each made block that `breakBlocker` allows (so none with lava or
-  water beside it: the drop would burn) and collects. A source the water does not reach stays lava.
+  water beside it: the drop would burn) and collects. A source the water does not reach stays lava. Track RF31:
+  `deepCause` refuses a source when any lava at its height within `DEEP_REACH` 4 (the water's reach in the 10 ticks
+  before it is taken back) has lava or no whole block under it; `deepLava` words it for the reply before the miner runs
+  (Realm check 31: a pool two deep got an obsidian lid and the line blamed the place to pour from). Undug made blocks
+  are the end line's cause (`left`, the dig rule's words).
+- **The book's truth** (Track RF31, `PortalBook.check`, `portalGone`): a record whose cell is loaded and whose box
+  (`GONE_BOX` 2 across, one down, `GONE_UP` 3 up) is all loaded with no `portal` block is dropped and saved; the last
+  `GONE_KEPT` 4 are said by `!portal status` and marked `(gone)` on the far side's link. Checked on each column that
+  loads with a record within a chunk of it, on the status and on a preview. The build notes the `portal` waypoint it
+  moved (`waypoint`, `(the portal waypoint before)`) so its line's "!portal status lists both" holds.
 - Truth `portal dim x y z axis [lit]` builds the frame; setting `portal` blocks directly does not work on BDS 1.26.60
   (they vanish again in the same tick), placing `fire` inside a complete frame lights it like flint and steel.
 

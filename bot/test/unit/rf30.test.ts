@@ -111,7 +111,7 @@ function crossRig(o: { me: Vec3; mobs: EntityInfo[]; slots?: (ItemStack | null)[
       for (let i = 0; i < o.mobs.length; i++) if (o.mobs[i]!.type === 'minecraft:chicken') o.mobs[i] = ent(Number(o.mobs[i]!.runtimeId), 'chicken', 3.5, 4.5);
       return Promise.resolve(true);
     },
-    stow: () => held.push('(away)'),
+    stow: () => void held.push('(away)'),
     ...(o.probe ? { probe: (g: Goal) => Promise.resolve(o.probe!(g)) } : {}),
     need: () => o.need,
     tell: (l) => told.push(l),

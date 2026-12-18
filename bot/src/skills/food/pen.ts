@@ -297,3 +297,56 @@ export class GateMisses {
     this.seen.clear();
   }
 }
+
+/**
+ * Track RF31 (Realm check 31): a pen job's walk to a target past a crowded gate, once a run for each pen. Into the
+ * target's pen (`enterPen`: the lure, the step over the fence) once; a pen not got into is shut for the rest of the run:
+ * its other targets are counted behind the gate with no walk (RC31: each of 5 sheep's walks waited 5 s more at the
+ * gate). A target in no pen (a wild sheep) with the bot in a pen whose gate is crowded is walked to after the bot gets
+ * out (`leavePen`, once a run); it is never counted "behind the crowded gate" (RC31's end line counted a wild sheep
+ * outside the pen so).
+ */
+/** What GatePast drives (a pen job's deps). */
+export interface GatePastDeps {
+  enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
+  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean }>;
+  penAt?(feet: Vec3): Pen | undefined;
+}
+
+export class GatePast {
+  private readonly entered = new Set<string>();
+  private readonly shut = new Map<string, SkillResult>();
+  private readonly left = new Set<string>();
+
+  clear(): void {
+    this.entered.clear();
+    this.shut.clear();
+    this.left.clear();
+  }
+
+  /** The walk to a target in `pen0` (undefined: in no pen) by `approach`, past a crowded gate as above. */
+  async walk(o: { pen0: Pen | undefined; me: () => Vec3; approach: () => Promise<SkillResult>; cancelled: () => boolean }, d: GatePastDeps): Promise<SkillResult> {
+    const { pen0, cancelled } = o;
+    const shut = pen0 && !insidePen(pen0, o.me()) ? this.shut.get(pen0.id) : undefined;
+    if (shut) return shut;
+    let r = await o.approach();
+    if (cancelled() || r.ok || r.reason !== GATE_CROWDED) return r;
+    if (pen0) {
+      if (d.enterPen && !this.entered.has(pen0.id) && !insidePen(pen0, o.me())) {
+        this.entered.add(pen0.id);
+        const e = await d.enterPen(pen0, r, cancelled);
+        if (cancelled()) return r;
+        if (e.ok) r = await o.approach();
+      }
+      if (!r.ok && r.reason === GATE_CROWDED) this.shut.set(pen0.id, r);
+      return r;
+    }
+    const mine = d.penAt?.(o.me());
+    if (mine && insidePen(mine, o.me()) && d.leavePen && !this.left.has(mine.id)) {
+      this.left.add(mine.id);
+      const l = await d.leavePen(mine, cancelled);
+      if (l.ok && !cancelled()) r = await o.approach();
+    }
+    return r;
+  }
+}

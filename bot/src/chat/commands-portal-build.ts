@@ -15,9 +15,10 @@ import { entityFeet, isPlayerEntity } from '../skills/combat/hostiles.ts';
 import type { BuildSpec } from '../skills/build/types.ts';
 import { canHarvestWith } from '../skills/items/obtain.ts';
 import { DEFAULT_THROWAWAY, breakBlocker } from '../skills/nav/actions.ts';
-import { arrivalFix, chooseSite, frameCells, parseFrameSize, type Frame, type Site } from '../skills/portal/frame.ts';
+import { breakTicks } from '../skills/dig/breakTime.ts';
+import { arrivalFix, chooseSite, frameCells, HINT_RADIUS, insideBuild, parseFrameSize, siteTarget, type Frame, type Site } from '../skills/portal/frame.ts';
 import { IGNITERS, PortalBuildJob, type PortalBuildDeps } from '../skills/portal/job.ts';
-import { isLavaSource, LavaObsidianJob, LAVA_SEARCH, pourSites } from '../skills/portal/lava.ts';
+import { deepLava, deepWords, isLavaSource, LavaObsidianJob, LAVA_SEARCH, pourSites } from '../skills/portal/lava.ts';
 import { FIRE_RESISTANCE_POTIONS } from '../skills/survival/fire.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -86,7 +87,69 @@ export function parseBuildArgs(args: readonly string[], waypoint: (name: string)
 }
 
 const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
-const roundTo5 = (s: number): number => Math.max(5, Math.round(s / 5) * 5);
+
+// Track RF31: the build's time, measured. Realm check 31 (10 obsidian, 2 grass dug by hand, a cobblestone scaffold dug
+// with a pickaxe): 6.8 s against the old estimate of 25 s; the walk in 0.7 s, each dig its break time and 0.15 s, the 8
+// and 2 obsidian in 0.7 s, the scaffold placed, dug and picked up in 1.85 s and its break time, the walk to the front
+// and the fire in 1.15 s. On BDS with no pickaxe the same frame took 28 s: the stone floor (7.5 s a block by hand) and
+// the cobblestone scaffold (10 s by hand) are most of it, so the digs are priced by the best tool carried.
+/** Seconds a build takes at the least for the walk to the site. */
+export const BUILD_WALK_MIN_S = 0.7;
+/** Seconds a dig takes on top of its break time (the look, the swing's start). */
+export const BUILD_DIG_S = 0.15;
+/** Seconds an obsidian block takes to place (the builder places several a tick). */
+export const BUILD_PLACE_S = 0.07;
+/** Seconds the scaffold of a frame without corners takes on top of its break time: placed, dug, its drop picked up. */
+export const BUILD_SCAFFOLD_S = 1.85;
+/** Seconds the walk to the front and the lighting take. */
+export const BUILD_LIGHT_S = 1.15;
+
+/** Ticks `block` takes to break with the best of the carried items (the hand counted); undefined: not known. */
+export function carriedBreakTicks(block: string, carried: readonly (string | null | undefined)[]): number | undefined {
+  let best = breakTicks(block, null);
+  for (const item of carried) {
+    if (!item) continue;
+    const t = breakTicks(block, item);
+    if (t !== undefined && (best === undefined || t < best)) best = t;
+  }
+  return best === undefined || !Number.isFinite(best) ? undefined : best;
+}
+
+/** What a build's time is made of. */
+export interface BuildTime {
+  /** The walk to the site and the trip home for what is not carried (seconds). */
+  walk: number;
+  fetch: number;
+  /** The break ticks of each block dug first (the floor, plants). */
+  digTicks: readonly number[];
+  /** Obsidian placed. */
+  place: number;
+  /** The scaffold's break ticks (a frame without corners), undefined: no scaffold. */
+  scaffoldTicks: number | undefined;
+}
+
+/** Track RF31: the seconds a build takes (BUILD_* above), rounded: whole seconds under 20, else to 5. */
+export function buildSeconds(t: BuildTime): number {
+  const s =
+    Math.max(BUILD_WALK_MIN_S, t.walk) +
+    t.fetch +
+    t.digTicks.reduce((a, x) => a + x / 20 + BUILD_DIG_S, 0) +
+    BUILD_PLACE_S * t.place +
+    (t.scaffoldTicks === undefined ? 0 : BUILD_SCAFFOLD_S + t.scaffoldTicks / 20) +
+    BUILD_LIGHT_S;
+  return s < 20 ? Math.max(1, Math.round(s)) : Math.round(s / 5) * 5;
+}
+
+/**
+ * Track RF31: the target inside a build, refused in words with the nearest site outside it as a hint (the 8-block
+ * search used to move the frame out of the build without a word: the yard or the alley beside the house).
+ */
+export function insideBuildLine(target: Vec3, why: string, hint: Site | undefined, size: Pick<BuildArgs, 'w' | 'h'>): string {
+  const head = `portal: ${fmt(target)} is inside a build (${why}): no frame there`;
+  if (!hint) return `${head}; no place for a ${size.w}x${size.h} frame outside it within ${HINT_RADIUS} blocks either: name one on open ground (!portal build x y z)`;
+  const t = siteTarget(hint.frame);
+  return `${head}; the nearest place outside it: !portal build ${fmt(t)}${size.w !== 4 || size.h !== 5 ? ` ${size.w}x${size.h}` : ''}`;
+}
 
 /** What a preview found: the site and the stock, or why not. */
 export interface PortalPreview {
@@ -128,6 +191,10 @@ export interface PortalBuildControl {
   onTrip(from: { dim: number; pos: Vec3 }, to: { dim: number; pos: Vec3 }): void;
   /** The arrival's fix (PortalDeps.fixArrival). */
   fixArrival(base: Vec3): Promise<string | undefined>;
+  /** Track RF31: the book's records checked against the loaded world (`!portal status`). */
+  checkBook(): void;
+  /** The column listener off (the task's stop). */
+  stop(): void;
 }
 
 export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Record<string, unknown>> } = {}): PortalBuildControl | undefined {
@@ -150,6 +217,17 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
       : {}),
   });
   setPortalBook(task, book);
+  // Track RF31: a portal removed after the fact is dropped from the book once its place is seen with no portal block:
+  // on each column that loads (the records in it), on `!portal status` and on a preview (checkBook)
+  const read = (p: Vec3): ReturnType<typeof world.blockAt> => world.blockAt(p);
+  const checkBook = (): void => {
+    for (const r of book.check(world.self.dimension, read)) log.info(`portal book: ${dimensionName(r.dim)} ${fmt(r)} has no portal block now: dropped (gone)`);
+  };
+  const chunks = world.chunks as Partial<typeof world.chunks> | undefined;
+  const offColumn = chunks?.onColumnLoaded?.((cx, cz) => {
+    const dim = world.self.dimension;
+    if (book.portals.some((r) => r.dim === dim && Math.abs((r.x >> 4) - cx) <= 1 && Math.abs((r.z >> 4) - cz) <= 1)) checkBook();
+  });
   const mover = settingsMover(skills, d.settings);
   const pending = new Map<string, { a: BuildArgs; frame: Frame; at: number }>();
   const keyOf = (s: Sender): string => (s.kind === 'player' ? s.name.toLowerCase() : 'console');
@@ -175,8 +253,15 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
     const me = feet();
     const target = a.target ?? me;
     if (!target || !me) return 'portal: my position is unknown';
+    checkBook();
     if (Math.hypot(target.x - me.x, target.z - me.z) > PORTAL_TARGET_FAR || !world.blockAt(target)) return `portal: ${fmt(target)} is not loaded: walk near it first (!goto ${fmt(target)}), then ask again`;
-    const c = chooseSite((p) => world.blockAt(p), target, { w: a.w, h: a.h, corners: a.corners, rules: { avoid } });
+    // Track RF31: a target inside a build is refused, with the nearest site outside it as a hint
+    const inside = insideBuild(read, target);
+    if (inside) {
+      const h = chooseSite(read, target, { w: a.w, h: a.h, corners: a.corners, radius: HINT_RADIUS, rules: { avoid } });
+      return insideBuildLine(target, inside, 'site' in h ? h.site : undefined, a);
+    }
+    const c = chooseSite(read, target, { w: a.w, h: a.h, corners: a.corners, rules: { avoid } });
     if ('why' in c) return `portal: no place for a ${a.w}x${a.h} frame within 8 blocks of ${fmt(target)}: ${c.why}`;
     const site = c.site;
     const need = frameCells(site.frame).filter((p) => world.blockAt(p)?.name !== 'obsidian').length;
@@ -192,7 +277,16 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
     const walk = (p: Vec3): number => Math.hypot(p.x - me.x, p.z - me.z) / 4.3;
     const homeAt = task.home?.get();
     const fetch = (carried < need || !have) && homeAt && (home > 0 || stored) ? 2 * walk({ x: Math.floor(homeAt.x), y: 0, z: Math.floor(homeAt.z) }) : 0;
-    const seconds = roundTo5(walk(site.frame.origin) + fetch + 1.5 * site.digs.length + 1.2 * need + (a.corners ? 0 : 6) + 5);
+    const tools = world.inventory.slots.slice(0, 36).map((s) => s?.name);
+    const ticks = (b: string | undefined): number => (b ? (carriedBreakTicks(b, tools) ?? 20) : 20);
+    const scaffold = DEFAULT_THROWAWAY.find((k) => count(k) > 0) ?? 'cobblestone';
+    const seconds = buildSeconds({
+      walk: walk(site.frame.origin),
+      fetch,
+      digTicks: site.digs.map((p) => ticks(world.blockAt(p)?.name)),
+      place: need,
+      scaffoldTicks: a.corners ? undefined : ticks(scaffold),
+    });
     return { site, need, carried, boxed, home, igniter, throwaways: skills.throwawayCount(), seconds };
   };
 
@@ -251,7 +345,10 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
         const name = dimWaypointName(dim, 'portal');
         const was = store?.get(name);
         store?.set(name, e.base, { auto: true });
-        const prev = was && was.y !== null && (Math.abs(was.x - e.base.x) > 8 || Math.abs(was.z - e.base.z) > 8) ? ` (it was ${was.x} ${was.y} ${was.z}: !portal status lists both)` : '';
+        const moved = was && was.y !== null && (Math.abs(was.x - e.base.x) > 8 || Math.abs(was.z - e.base.z) > 8) ? { x: was.x, y: was.y, z: was.z } : undefined;
+        // Track RF31: the waypoint before goes into the book too, so `!portal status` lists both as the line says
+        if (moved) book.note(dim, { x: Math.floor(moved.x), y: Math.floor(moved.y), z: Math.floor(moved.z) }, { waypoint: true });
+        const prev = moved ? ` (it was ${fmt(moved)}: !portal status lists both)` : '';
         reply(`${portalBuildLine(e)}; the ${name} waypoint is this one${prev}`, 'quiet');
       } else if (e.why !== 'stopped') reply(portalBuildLine(e), 'quiet');
     });
@@ -332,8 +429,14 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
         if (!d.settings.get('obsidianFromLava')) return false;
         const me = d.position();
         if (!me || count('water_bucket') <= 0 || !canHarvestWith(world.inventory.slots, 'obsidian')) return false;
-        const sites = pourSites((p) => world.blockAt(p), lavaNear(me, LAVA_SEARCH), me);
-        if (!sites.length) return false;
+        const sources = lavaNear(me, LAVA_SEARCH);
+        const sites = pourSites((p) => world.blockAt(p), sources, me);
+        if (!sites.length) {
+          // Track RF31: deep lava is refused before any water is poured, in words; then the miner as for no lava
+          const deep = deepLava((p) => world.blockAt(p), sources, me);
+          if (deep) reply(`get obsidian: no water poured: ${deepWords(deep)}; mining obsidian instead`);
+          return false;
+        }
         const job = new LavaObsidianJob(
           {
             blockAt: (p) => world.blockAt(p),
@@ -377,6 +480,8 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
   return {
     book,
     run,
+    checkBook,
+    stop: () => offColumn?.(),
     onTrip: (from, to) => book.trip({ dim: from.dim, ...from.pos }, { dim: to.dim, ...to.pos }),
     fixArrival: async (base) => {
       const fix = arrivalFix((p) => world.blockAt(p), base);

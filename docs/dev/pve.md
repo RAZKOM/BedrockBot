@@ -362,6 +362,14 @@ screen (`interact open_inventory` -> `container_open` -> requests -> `container_
 up to 40 ticks), so they share the task's request-id counter. Items failing the `toolOk` predicate (`toolWearLimit`) are
 never candidates. `HotbarPuller` adds a 10 s memory of failures per job.
 
+**One owner of the slots** (Track RF31): the pull holds the inventory (`own()`, the model's `owned`) for its screen, so
+the survival kit's keeper starts no stocking pass in between; the source, the target and the park slot are chosen
+inside the screen from the model as it is then, and a move refused `bad_destination` (a slot taken under the pull all
+the same) is planned once more with another slot. On the Realm (check 31) the keeper stocked cobblestone into the slot
+the pull had just emptied by parking, between the park and the move, and the pull failed
+`moving wheat 17 -> 8 failed: bad_destination` (twice, a breeding and a lure). `putBack` takes a pulled `bucket`
+that came back as a `milk_bucket` (or any `_bucket`) as the same pull.
+
 **A full inventory**: with no free main-inventory slot to park the hotbar item in, the wanted item and that hotbar item
 exchange places in one `swap` stack request (`HotbarPuller.swap`, the survival kit's `exchange`, set by the kit when it
 starts; predicted with each stack's own wire item, rolled back when refused, under the screen the pull holds). The hotbar

@@ -35,9 +35,14 @@ puts obsidian in the corners too (14 for 4x5). Nothing is built until you say ye
 |---|---|
 | `!portal build` | `portal: a 4x5 frame at 120 63 -30 spanning x (steps in from both sides; 2 blocks dug first): 10 obsidian (6 carried, 4 at home); flint_and_steel carried; about 40 s`, then `portal: !portal yes builds it; !portal no drops it` |
 | `!portal yes` | `portal: building the frame at 120 63 -30`, then `portal: built and lit at 121 64 -30 (10 obsidian placed, 2 dug) in 38 s; the portal waypoint is this one` |
+| `!portal build` inside a house | `portal: 3 64 -8 is inside a build (a built roof over it): no frame there; the nearest place outside it: !portal build 12 64 -6` |
 | `!portal build at base 5x6 yes` | builds a 5x6 frame near the waypoint `base` with no preview |
 | short of obsidian | `portal: short 4 obsidian: !get obsidian 4 first (a diamond pickaxe mines it), then ask again` |
 | nothing to light it with | `portal: nothing to light it with: !get flint_and_steel first, then ask again` |
+
+A place named inside a build (a built roof over it, or a built floor with built walls on all four sides) is refused:
+the bot does not move the frame out of the build by itself, it names the nearest place outside it (within 12 blocks)
+for you to ask for. A place on natural ground is searched round as below, even beside a house or in a fenced yard.
 
 How the place is chosen: the bot looks within 8 blocks of the place named for a frame whose bottom row sits in level
 natural ground (so the portal is entered without a jump), with room for the whole frame above it, a floor to step in
@@ -47,8 +52,13 @@ bricks, glass, a chest, a bed, ...) or under one (a roof up to 24 blocks over it
 level, with the fewest blocks to dig. The obsidian comes from the inventory, then from a carried shulker box or the
 chests at home; it is lit with a flint and steel or a fire charge. The preview is kept 5 minutes.
 
+The time in the preview counts each block dug at its own speed with the best tool carried (grass by hand is under a
+second, stone by hand seven and a half), the scaffold of a frame without corners (placed, dug again, picked up), the
+placing and the lighting: a frame on grass with a pickaxe carried takes about 7 s, on stone with no pickaxe about 30 s.
+
 The new portal becomes the dimension's `portal` waypoint (`nether_portal` in the Nether), so `!nether` uses it; the reply
-says where the old one was when it was elsewhere. A portal the bot built is never dug by its other jobs: obsidian
+says where the old one was when it was elsewhere (`...; the portal waypoint is this one (it was 329 63 63: !portal status
+lists both)`), and the old place goes into the book as `(the portal waypoint before)`. A portal the bot built is never dug by its other jobs: obsidian
 beside a portal block is never broken by a walk or the miner.
 
 ## Portals the bot knows
@@ -56,6 +66,13 @@ beside a portal block is never broken by a walk or the miner.
 Every trip through a portal (`!nether`, `!overworld`, the quartz trip, `!recover`) records both ends, which leads to
 which, and which portals the bot built, in a file beside the queue's (`<server>.portals.json`). `!portal status` lists
 them: `portals I know (2): overworld 120 64 -30 (built by me) <-> nether 15 70 -4; overworld 900 70 400`.
+
+The book is what the bot has seen, not what stands now. A portal taken away after the fact is dropped from the book as
+soon as its place is loaded with no portal block there (when its area loads, on `!portal status` and on a preview), and
+`!portal status` says so: `gone (no portal block there now, dropped from the book): overworld 120 64 -30`; its other end
+reads `nether 15 70 -4 -> overworld 120 64 -30 (gone)`. A portal whose place is not loaded is kept as it was. No walk
+goes by the book: `!nether` and `!overworld` walk to the `portal` waypoint and look for the portal blocks there, and
+search round the bot when they are gone.
 
 When the bot comes out of a portal with nothing in front of it to stand on (the server made the Nether side over lava,
 in the air or in a wall), it makes a place: it puts blocks it carries (cobblestone, dirt, netherrack ...) on the floor in

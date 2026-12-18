@@ -50,6 +50,7 @@ import { enchantLevel, hasMending, maxDurability } from '../skills/survival/tool
 import { throwSpots } from '../skills/inventory/thrown.ts';
 import { findFishSpot, Fisher, FISH_ROD, rodSlot, type FishCells, type FishSpot } from '../skills/fish/fisher.ts';
 import { classAt, worldSource } from '../skills/terrain/query.ts';
+import { PenGateGuard } from '../skills/food/gate.ts';
 
 /** Ores within this many blocks of the bot are a `!mend` source. */
 export const MEND_ORE_NEAR = 24;
@@ -134,6 +135,10 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
   // the walk to orbs that lie: with no hostile within 16 as before; with some, only when the hold rule's tests
   // over the hold and the walk (walkThreat) find none of them able to reach or shoot the bot or the orbs
   const walkBlocked = (to: Vec3): { why: string; pending?: boolean } | undefined => {
+    // Track RF31: not into a pen past its crowded gate (the walk waited there 5 s after each pen job on the Realm)
+    const guard = mobility.skills.nav.gateGuard;
+    const penned = guard instanceof PenGateGuard ? guard.behindCrowded(to, mobility.loop.state.pos) : undefined;
+    if (penned) return { why: penned };
     const n = near();
     if (!n) return undefined;
     const t = walkThreat(threatDeps, mobility.loop.state.pos, to, HOLD_MAX_TICKS + WALK_TICKS, MEND_THREAT);

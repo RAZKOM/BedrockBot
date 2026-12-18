@@ -2,6 +2,10 @@
 // sides, kept in a file beside the queue's (`<server>.json` -> `<server>.portals.json`). The `portal` / `nether_portal`
 // waypoints stay the ones the trips use (one a dimension); the book keeps them all: which the bot built, which it made
 // a platform for on arrival, and which portal leads to which (the last trip through it).
+// Track RF31: the book is what the bot saw, not what stands now. A portal whose place is loaded with no portal block
+// there (removed after the fact) is dropped from it and said as gone in `!portal status` (`check`: on the status, the
+// build's preview and each column that loads). No walk goes by the book: the trips walk to the `portal` waypoint and
+// look for the portal blocks there (tasks/process/portal.ts locate), else search round the bot.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Vec3 } from '../world/types.ts';
@@ -22,6 +26,8 @@ export interface PortalRecord extends PortalPlace {
   built?: boolean | undefined;
   /** The bot made a place to stand in front of it on arrival (blocks placed or dug). */
   platform?: boolean | undefined;
+  /** Track RF31: the `portal` waypoint before a build moved it (kept so `!portal status` lists both). */
+  waypoint?: boolean | undefined;
   /** The portal the last trip through it came out of. */
   link?: PortalPlace | undefined;
   /** First seen, last used (wall-clock ms). */
@@ -60,6 +66,7 @@ export function bookRecords(d: unknown): PortalRecord[] {
       ...(r.axis === 'x' || r.axis === 'z' ? { axis: r.axis } : {}),
       ...(r.built === true ? { built: true } : {}),
       ...(r.platform === true ? { platform: true } : {}),
+      ...(r.waypoint === true ? { waypoint: true } : {}),
       ...(link ? { link } : {}),
       at: num(r.at) ? r.at : 0,
       ...(num(r.usedAt) ? { usedAt: r.usedAt } : {}),
@@ -91,8 +98,37 @@ export function savePortalBook(file: string, portals: readonly PortalRecord[]): 
 
 const at = (p: PortalPlace): string => `${p.x} ${p.y} ${p.z}`;
 
+/** Track RF31: the cells round a record looked at for its portal blocks (blocks each way across, and up). */
+export const GONE_BOX = 2;
+export const GONE_UP = 3;
+/** Track RF31: the portals dropped as gone that `!portal status` still says (the latest). */
+export const GONE_KEPT = 4;
+
+/** A block as `check` reads it (world BlockInfo satisfies it); undefined: not loaded. */
+export type BookRead = (p: Vec3) => { name: string } | undefined;
+
+/**
+ * Track RF31: the portal recorded at `r` is gone: its cell loaded, and no portal block in the box round it (GONE_BOX
+ * across, one down and GONE_UP up: the record is the lowest block of a column, a later trip's may be a column over).
+ * A box with a cell not loaded is not judged (undefined).
+ */
+export function portalGone(read: BookRead, r: Vec3): boolean | undefined {
+  if (!read(r)) return undefined;
+  let unknown = false;
+  for (let dx = -GONE_BOX; dx <= GONE_BOX; dx++)
+    for (let dz = -GONE_BOX; dz <= GONE_BOX; dz++)
+      for (let dy = -1; dy <= GONE_UP; dy++) {
+        const b = read({ x: r.x + dx, y: r.y + dy, z: r.z + dz });
+        if (!b) unknown = true;
+        else if (b.name === 'portal') return false;
+      }
+  return unknown ? undefined : true;
+}
+
 export class PortalBook {
   private list: PortalRecord[];
+  /** Track RF31: the portals dropped as gone (the latest last), with when. */
+  private dropped: (PortalPlace & { goneAt: number })[] = [];
   private readonly save: ((portals: readonly PortalRecord[]) => void) | undefined;
   private readonly now: () => number;
 
@@ -111,12 +147,42 @@ export class PortalBook {
     return this.list.find((r) => r.dim === dim && samePortal(r, p));
   }
 
+  /** Track RF31: the portals dropped as gone, the latest last. */
+  get gone(): readonly (PortalPlace & { goneAt: number })[] {
+    return this.dropped;
+  }
+
+  /**
+   * Track RF31: the records of `dim` whose place `read` shows with no portal block (portalGone) dropped from the book
+   * (and saved); the ones dropped. A record not loaded is kept: only what is seen counts.
+   */
+  check(dim: number, read: BookRead): PortalRecord[] {
+    const out: PortalRecord[] = [];
+    for (const r of this.list) if (r.dim === dim && portalGone(read, r) === true) out.push(r);
+    if (!out.length) return out;
+    this.list = this.list.filter((r) => !out.includes(r));
+    for (const r of out) {
+      this.dropped = this.dropped.filter((g) => !(g.dim === r.dim && samePortal(g, r)));
+      this.dropped.push({ dim: r.dim, x: r.x, y: r.y, z: r.z, goneAt: this.now() });
+    }
+    this.dropped = this.dropped.slice(-GONE_KEPT);
+    this.save?.(this.list);
+    return out;
+  }
+
+  /** Track RF31: the portals dropped as gone, in words for `!portal status` (`overworld 120 64 -30`). */
+  goneLines(): string[] {
+    return this.dropped.map((g) => `${dimensionName(g.dim)} ${at(g)}`);
+  }
+
   /** A portal seen at `p` (its lowest block): added, or the record there marked; the record. */
-  note(dim: number, p: Vec3, o: { built?: boolean; platform?: boolean; axis?: 'x' | 'z' | undefined; used?: boolean } = {}): PortalRecord {
+  note(dim: number, p: Vec3, o: { built?: boolean; platform?: boolean; waypoint?: boolean; axis?: 'x' | 'z' | undefined; used?: boolean } = {}): PortalRecord {
     let r = this.find(dim, p);
     if (!r) {
       r = { dim, x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z), at: this.now() };
       this.list.push(r);
+      // a portal seen again is no longer gone
+      this.dropped = this.dropped.filter((g) => !(g.dim === dim && samePortal(g, r!)));
     } else if (o.built) {
       // the frame the bot built is the portal's place from now on
       r.x = Math.floor(p.x);
@@ -125,6 +191,7 @@ export class PortalBook {
     }
     if (o.built) r.built = true;
     if (o.platform) r.platform = true;
+    if (o.waypoint && !r.link && !r.built) r.waypoint = true;
     if (o.axis) r.axis = o.axis;
     if (o.used) r.usedAt = this.now();
     this.save?.(this.list);
@@ -137,6 +204,8 @@ export class PortalBook {
     const b = this.note(to.dim, to, { used: true });
     a.link = { dim: b.dim, x: b.x, y: b.y, z: b.z };
     b.link = { dim: a.dim, x: a.x, y: a.y, z: a.z };
+    a.waypoint = undefined;
+    b.waypoint = undefined;
     this.save?.(this.list);
   }
 
@@ -161,7 +230,10 @@ export class PortalBook {
       if (other && !done.has(other) && other.link?.dim === r.dim && samePortal(other.link, r)) {
         done.add(other);
         out.push(`${word(r)} <-> ${word(other)}`);
-      } else out.push(r.link ? `${word(r)} -> ${dimensionName(r.link.dim)} ${at(r.link)}` : `${word(r)} (not gone through yet)`);
+      } else if (r.link) {
+        const gone = !other && this.dropped.some((g) => g.dim === r.link!.dim && samePortal(g, r.link!));
+        out.push(`${word(r)} -> ${dimensionName(r.link.dim)} ${at(r.link)}${gone ? ' (gone)' : ''}`);
+      } else out.push(`${word(r)}${r.waypoint ? ' (the portal waypoint before)' : ' (not gone through yet)'}`);
     }
     return out;
   }

@@ -127,7 +127,8 @@ describe.skipIf(!E2E)('@bds nether: a portal built and lit, obsidian from lava (
     await b.command('!portal build');
     const r = await b.reply((s) => s.startsWith('portal:'), from, 15_000);
     notes.push(`in a build: "${r}"`);
-    expect(r).toMatch(/^portal: no place for a 4x5 frame within 8 blocks of .*: inside a build/);
+    // Track RF31: a target under a built roof is refused as inside a build before any search
+    expect(r).toMatch(/^portal: -?\d+ \d+ -?\d+ is inside a build \(a built roof over it\): no frame there/);
     await sleep(1000);
     expect(count(b, 'obsidian')).toBe(10);
     await truthRetry(b, 'fill', [c.x - 12, 151, c.z - 12, c.x + 12, 156, c.z + 12, 'air']);

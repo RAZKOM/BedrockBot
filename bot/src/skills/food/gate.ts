@@ -29,7 +29,7 @@ import type { BlockInfo, EntityInfo, Vec3 } from '../../world/types.ts';
 import { bareType, classify as classifyEntity, entityFeet } from '../combat/hostiles.ts';
 import { classify } from '../terrain/classify.ts';
 import { BREED_FOOD } from './breed.ts';
-import { PenDetector, type Pen } from './pen.ts';
+import { insidePen, PenDetector, penGates, type Pen } from './pen.ts';
 
 export { crowdedGate, GATE_CROWDED, GateMisses, walkSkips } from './pen.ts';
 
@@ -178,6 +178,25 @@ export class PenGateGuard {
       if (d <= THREAT_RANGE && (!best || d < best.d)) best = { e, d };
     }
     return best ? `${a(bareType(best.e.type))} ${best.d.toFixed(1)} off` : undefined;
+  }
+
+  /**
+   * Track RF31 (Realm check 31: the walk to a fight's orbs in a pen waited 5 s at its crowded gate after each pen job):
+   * `to` lies in a pen the body `me` is not in, and every gate of that pen is crowded now: why no walk goes there, in
+   * words; undefined: a walk may try.
+   */
+  behindCrowded(to: Vec3, me: Vec3): string | undefined {
+    const pen = this.pens.penAt({ x: to.x, y: Math.floor(to.y + 0.01), z: to.z });
+    if (!pen || insidePen(pen, me)) return undefined;
+    const gates = penGates({ blockAt: (p) => this.d.blockAt(p) }, pen);
+    if (gates.length === 0) return undefined;
+    let first: { p: Vec3; who: string } | undefined;
+    for (const g of gates) {
+      const who = this.crowd(g.p);
+      if (!who) return undefined;
+      first ??= { p: g.p, who };
+    }
+    return `they lie in the pen behind its crowded gate at ${cellText(first!.p)} (${first!.who})`;
   }
 
   /** The walk stands at the gate at p: a tempting food out of the hand (an empty slot, else one with no such food). */

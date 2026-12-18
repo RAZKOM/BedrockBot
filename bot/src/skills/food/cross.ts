@@ -15,6 +15,12 @@
 //              animal by it could climb onto it, so the spot is one with no animal of the pen within STEP_CLEAR.
 //
 // The caller (pen.ts leavePen, enterPen) picks the order and the last resort (a forced open only with a real need).
+//
+// Track RF31 (Realm check 31): the step's place has head room for the whole jump (the eave of a shelter's roof hung
+// over the fence 3 above the floor: the jump hit it, "did not clear it in 40 ticks", or the pillar was refused
+// `no_headroom`, at the same place 3 times); a failed step tries the next place, up to STEP_TRIES; the lure is held
+// within LURE_MAX of the gate (the animals did not follow seeds held 9 blocks off); every lure not tried says why in
+// the log; the step's block dropped on the far side of the fence is picked up the next time the bot is on that side.
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import { bareType, entityFeet } from '../combat/hostiles.ts';
@@ -45,8 +51,25 @@ export const STEP_WAIT_TICKS = 200;
 export const STEP_FROM_GATE = 2;
 /** Ticks the jump over the fence may take (the pillar's landing to the feet on the far floor). */
 export const HOP_TICKS = 40;
+/**
+ * Track RF31: cells over the floor (dy 1 up to this) that must be clear over the step's block, the fence and the
+ * landing cell: standing on the block the head reaches dy 2.8, and the jump from it lifts the feet 1.25 (the head to
+ * dy 4.05: a block at dy 4 shaves 0.05 off it, one at dy 3 stops the feet under the fence's top at 1.5).
+ */
+export const STEP_HEAD = 3;
+/** Track RF31: places by the fence tried at most for one step over it (each one not tried before). */
+export const STEP_TRIES = 3;
 /** The lure is held this far from the gate at least (blocks, horizontal). */
 export const LURE_FROM_GATE = 4;
+/**
+ * Track RF31: and this far at most, nearest LURE_BEST first (was the farthest place). On the Realm (check 31) seeds held
+ * 10 blocks off the gate from outside left the chicken at it twice, and once 7.6 off from inside (the same place moved
+ * it in 0.9 to 2.1 s three times). On BDS 1.26 (e2e rf31-pen `measure`, 8 s a try) the chicken left the gate in 17 of 18
+ * tries with seeds held 4 to 14 off (in 0.8 to 6.1 s, most in 2 to 3 s at any distance; the one miss at 7.6), and in 1 of 3 with
+ * nothing in the hand: the distance is not the whole cause, but the near place was never worse.
+ */
+export const LURE_MAX = 6;
+export const LURE_BEST = 5;
 /** Ticks the lure waits for the gate to be clear. */
 export const LURE_TICKS = 100;
 
@@ -150,9 +173,10 @@ export interface StepSpot {
 
 /**
  * The places the bot may step over the pen's fence (`dir` 'out': from inside; 'in': from outside), best first: a fence
- * (1.5 high, not a gate, a post or a wall cell with something on it) with air over it and the cell on each side clear
- * to the head and on a floor, at least STEP_FROM_GATE from every gate, and no animal of the pen within STEP_CLEAR of the
- * cell the block goes into (nor within 1.2 of the landing cell); nearest `me` first.
+ * (1.5 high, not a gate, a post or a wall cell with something on it) with STEP_HEAD cells of air over it and over the
+ * cell on each side (Track RF31: the jump from the block reaches 4 over the floor), each side on a floor, at least
+ * STEP_FROM_GATE from every gate, and no animal of the pen within STEP_CLEAR of the cell the block goes into (nor within
+ * 1.2 of the landing cell); nearest `me` first.
  */
 export function stepSpots(world: PenWorld, pen: Pen, animals: readonly Vec3[], me: Vec3, dir: 'out' | 'in'): StepSpot[] {
   const gates = penGates(world, pen).map((g) => g.p);
@@ -170,12 +194,17 @@ export function stepSpots(world: PenWorld, pen: Pen, animals: readonly Vec3[], m
     if (gates.some((g) => Math.hypot(g.x - x, g.z - z) < STEP_FROM_GATE)) return;
     const f = cls(fence);
     if (!f || f.openable === 'gate' || f.top <= 1 || f.top > 1.5 + 1e-6) return;
-    if (!clear(fence, 1) || !clear(fence, 2)) return;
+    // Track RF31: head room for the whole jump over the fence (dy 1 to STEP_HEAD over the block, the fence and the landing)
+    const headRoom = (p: Vec3): boolean => {
+      for (let dy = 1; dy <= STEP_HEAD; dy++) if (!clear(p, dy)) return false;
+      return true;
+    };
+    if (!headRoom(fence)) return;
     const inside = { x: x + nx, y: pen.y, z: z + nz };
     const outside = { x: x - nx, y: pen.y, z: z - nz };
     if (!insidePen(pen, centreOf(inside))) return;
     for (const c of [inside, outside]) {
-      if (!cls(c, -1)?.floor || !clear(c, 1) || !clear(c, 2)) return;
+      if (!cls(c, -1)?.floor || !headRoom(c)) return;
       const feet = cls(c);
       if (!feet || feet.boxes.length > 0 || feet.liquid || !REPLACEABLE.has(bare(feet.name))) return;
     }
@@ -280,9 +309,67 @@ export async function stepOver(d: StepDeps, s: StepSpot, dir: 'out' | 'in', canc
     return { ok: false, reason: cancelled() ? 'interrupted' : 'hop', left: !(await digBack(d, start, item, log)), ticks };
   }
   const dug = await digBack(d, start, item, log);
+  if (dug) noteLitter(d.world, item, start);
   if (!dug) d.tell?.(`pen: the ${item} I stood on to step over the fence at ${cellText(s.fence)} is still there: dig it at ${cellText(start)}`);
   log.info(`pen: stepped over the fence at ${cellText(s.fence)} (${dir === 'out' ? 'out of' : 'into'} the pen) in ${ticks} ticks of the jump; the ${item} ${dug ? 'dug again' : 'left standing'}`);
   return { ok: true, ticks, ...(dug ? {} : { left: true }) };
+}
+
+/**
+ * Track RF31: the step's block dug from the far side drops in its cell, across the fence from the body (out of the
+ * server's pickup box: 1.425 to an item's middle at the most, the body's middle 1.425 from the cell's past the fence
+ * post). Where it lies is kept by world, and the item is picked up the next time the bot is on that side of the pen
+ * (`pickLitter`: leavePen and enterPen once over).
+ */
+interface Litter {
+  item: string;
+  cell: Vec3;
+}
+const LITTER = new WeakMap<object, Litter[]>();
+/** Litter places kept per world at most (the oldest go first). */
+const LITTER_KEEP = 16;
+
+function noteLitter(world: object, item: string, cell: Vec3): void {
+  const list = LITTER.get(world) ?? [];
+  list.push({ item, cell: { ...cell } });
+  if (list.length > LITTER_KEEP) list.splice(0, list.length - LITTER_KEEP);
+  LITTER.set(world, list);
+}
+
+/** The step blocks' drops kept for `world` (tests and status). */
+export function stepLitter(world: object): readonly Litter[] {
+  return LITTER.get(world) ?? [];
+}
+
+/** An item of `item` lying within this of a litter cell's middle is the step's drop. */
+const LITTER_R = 1.5;
+
+/**
+ * Track RF31: the step blocks' drops on the bot's side of `pen` (in it or out of it, within 3 of its fence) picked up:
+ * a short collect round each place where one still lies; a place with none lying (in view) is forgotten.
+ */
+async function pickLitter(d: PenCrossDeps, pen: Pen, cancelled: () => boolean): Promise<void> {
+  const list = LITTER.get(d.world);
+  if (!list?.length || !d.entities) return;
+  const log = d.log ?? silentLogger;
+  const me = d.position();
+  const inMe = insidePen(pen, me);
+  const nearPen = (c: Vec3): boolean => c.x >= pen.min.x - 3 && c.x <= pen.max.x + 3 && c.z >= pen.min.z - 3 && c.z <= pen.max.z + 3 && Math.abs(c.y - pen.y) <= 2;
+  for (const l of [...list]) {
+    if (cancelled()) return;
+    if (!nearPen(l.cell) || insidePen(pen, centreOf(l.cell)) !== inMe) continue;
+    const mid = centreOf(l.cell);
+    let lying = 0;
+    for (const e of d.entities()) {
+      if (!e.item || bare(e.item.name) !== l.item) continue;
+      if (Math.hypot(e.pos.x - mid.x, e.pos.z - mid.z) <= LITTER_R && Math.abs(e.pos.y - l.cell.y) <= 1.5) lying += e.item.count;
+    }
+    const i = list.indexOf(l);
+    if (i >= 0) list.splice(i, 1);
+    if (lying === 0 || !d.pickup) continue;
+    const got = await d.pickup(mid, l.item, cancelled);
+    log.info(`pen: the ${l.item} of the step at ${cellText(l.cell)} ${got > 0 ? 'picked up' : 'not picked up'}`);
+  }
 }
 
 /** The step's block at `p` dug again (twice at most); true when it is gone. */
@@ -311,12 +398,14 @@ export interface PenCrossDeps {
   step?: Pick<StepDeps, 'place' | 'dig' | 'loop' | 'inventory'>;
   /** A food in the hand (the lure); false when it could not be. */
   hold?(item: string): Promise<boolean>;
-  /** The lure's food out of the hand. */
-  stow?(): void;
+  /** The lure's food out of the hand (Track RF31: and the hotbar as it was before the lure's pull). */
+  stow?(): void | Promise<void>;
   /** A short bounded probe: the walk from `from` to `goal` has a way (Track RF30: the step aside's cell, the lure's place). */
   probe?(goal: Goal, from: Vec3): Promise<boolean>;
   /** A real need to be out now (hunger with no food, low health), in words; undefined: none. The only forced open. */
   need?(): string | undefined;
+  /** Track RF31: the step block's drop lying round `at` picked up (a short collect); how many came. */
+  pickup?(at: Vec3, item: string, cancelled: () => boolean): Promise<number>;
   tell?(line: string): void;
   log?: Logger;
 }
@@ -363,18 +452,31 @@ function penAnimalsAt(d: PenCrossDeps, pen: Pen): Vec3[] {
 async function lure(d: PenCrossDeps, pen: Pen, gate: Vec3, side: 'in' | 'out', cancelled: () => boolean): Promise<{ ok: boolean; why: string }> {
   const log = d.log ?? silentLogger;
   if (!d.entities || !d.hold || !d.step) return { ok: false, why: 'no lure' };
+  // Track RF31: every lure not tried says why in the log (RC31: 3 of 6 were skipped with no line)
+  const skip = (why: string): { ok: false; why: string } => {
+    log.info(`pen: no lure at the gate ${cellText(gate)}: ${why}`);
+    return { ok: false, why };
+  };
   const crowd = gateCrowd(d.entities(), pen, gate);
-  if (crowd.n === 0) return { ok: true, why: 'clear' };
+  if (crowd.n === 0) {
+    log.info(`pen: the gate at ${cellText(gate)} came clear before the lure`);
+    return { ok: true, why: 'the gate coming clear' };
+  }
   const food = lureFood(d.step.inventory.slots, crowd.kinds);
   if (!food) {
     // one food all of them follow (sheep and cows: wheat); none for chickens with sheep or cows
     const common = (BREED_FOOD[crowd.kinds[0]!] ?? []).filter((f) => crowd.kinds.every((k) => (BREED_FOOD[k] ?? []).includes(f)));
-    return { ok: false, why: common.length ? `no ${common[0]!} to lure ${crowd.kinds.join(' and ')}` : `no one food lures ${crowd.kinds.join(' and ')}` };
+    return skip(common.length ? `no ${common[0]!} to lure ${crowd.kinds.join(' and ')}` : `no one food lures ${crowd.kinds.join(' and ')}`);
   }
-  const far = sideCells(d.world, pen, side, d.position(), LURE_FROM_GATE).sort((a, b) => Math.hypot(b.x - gate.x, b.z - gate.z) - Math.hypot(a.x - gate.x, a.z - gate.z));
-  const at = await reachable(d, far);
-  if (!at || cancelled()) return { ok: false, why: 'no place to hold the lure at' };
-  if (!(await d.hold(food))) return { ok: false, why: `the ${food} could not be held` };
+  // Track RF31: within the animals' follow range of the gate (LURE_MAX), nearest LURE_BEST first (was: the farthest place)
+  const gd = (c: Vec3): number => Math.hypot(c.x - gate.x, c.z - gate.z);
+  const places = sideCells(d.world, pen, side, d.position(), LURE_FROM_GATE)
+    .filter((c) => gd(c) <= LURE_MAX)
+    .sort((a, b) => Math.abs(gd(a) - LURE_BEST) - Math.abs(gd(b) - LURE_BEST));
+  const at = await reachable(d, places);
+  if (cancelled()) return { ok: false, why: 'interrupted' };
+  if (!at) return skip(`no place ${LURE_FROM_GATE} to ${LURE_MAX} from the gate to hold the lure at`);
+  if (!(await d.hold(food))) return skip(`the ${food} could not be put in the hand`);
   const t0 = Date.now();
   await d.mover.goto({ type: 'block', p: at }, { timeoutTicks: ASIDE_TICKS, maxWay: ASIDE_WAY });
   let waited = 0;
@@ -384,33 +486,45 @@ async function lure(d: PenCrossDeps, pen: Pen, gate: Vec3, side: 'in' | 'out', c
     waited += 5;
     clear = gateCrowd(d.entities(), pen, gate).n === 0;
   }
-  d.stow?.();
+  await d.stow?.();
   log.info(`pen: the lure (${food}) at ${cellText(at)}: the gate at ${cellText(gate)} ${clear ? `clear after ${((Date.now() - t0) / 1000).toFixed(1)} s` : `still crowded after ${waited} ticks`}`);
   return clear ? { ok: true, why: `the lure (${food})` } : { ok: false, why: `the ${crowd.kinds.join(' and ')} did not follow the ${food}` };
 }
 
-/** The step over the fence (`dir`), at the best of the first two spots. */
+/**
+ * The step over the fence (`dir`): the best place, and after a failed one the next best not tried yet (Track RF31: RC31
+ * gave up after the one place under a roof's eave), up to STEP_TRIES; the places are read again each time (the
+ * animals move), waiting up to STEP_WAIT_TICKS in all for one clear of them.
+ */
 async function step(d: PenCrossDeps, pen: Pen, dir: 'out' | 'in', cancelled: () => boolean): Promise<{ ok: boolean; why: string }> {
   if (!d.step) return { ok: false, why: 'no step' };
   const item = stepBlock(d.step.inventory.slots);
   if (!item) return { ok: false, why: 'no dirt (or stone and a pickaxe) to step over the fence on' };
-  let spots = stepSpots(d.world, pen, penAnimalsAt(d, pen), d.position(), dir);
-  // a crowded pen: the animals move about; a place comes clear within a few seconds as a rule
-  for (let t = 0; spots.length === 0 && t < STEP_WAIT_TICKS && !cancelled(); t += 10) {
-    await d.step.loop.waitTicks(10);
-    spots = stepSpots(d.world, pen, penAnimalsAt(d, pen), d.position(), dir);
-  }
-  if (spots.length === 0) return { ok: false, why: 'no place by the fence clear of animals to step over it' };
   const sd: StepDeps = { world: d.world, mover: d.mover, ...d.step, ...(d.log ? { log: d.log } : {}), ...(d.tell ? { tell: (l: string) => d.tell?.(l) } : {}) };
-  let last = '';
-  for (const s of spots.slice(0, 2)) {
-    if (cancelled()) break;
+  const tried = new Set<string>();
+  const fails: string[] = [];
+  const fresh = (): StepSpot[] => stepSpots(d.world, pen, penAnimalsAt(d, pen), d.position(), dir).filter((s) => !tried.has(cellText(s.fence)));
+  let waited = 0;
+  for (let n = 0; n < STEP_TRIES && !cancelled(); n++) {
+    let spots = fresh();
+    // a crowded pen: the animals move about; a place comes clear within a few seconds as a rule
+    for (; spots.length === 0 && waited < STEP_WAIT_TICKS && !cancelled(); waited += 10) {
+      await d.step.loop.waitTicks(10);
+      spots = fresh();
+    }
+    const s = spots[0];
+    if (!s) {
+      if (n === 0) return { ok: false, why: 'no place by the fence clear of animals to step over it' };
+      break;
+    }
+    tried.add(cellText(s.fence));
     const r = await stepOver(sd, s, dir, cancelled);
     if (r.ok) return { ok: true, why: `over the fence at ${cellText(s.fence)}` };
-    last = r.reason ?? 'failed';
-    if (r.reason === 'no_block' || r.reason === 'interrupted') break;
+    fails.push(r.reason ?? 'failed');
+    // no block left, a stop, or a block left standing by the fence (an animal could climb it): no other place
+    if (r.reason === 'no_block' || r.reason === 'interrupted' || r.left) break;
   }
-  return { ok: false, why: `the step over the fence failed (${last})` };
+  return { ok: false, why: fails.length > 1 ? `the step over the fence failed at ${fails.length} places (${fails.join(', ')})` : `the step over the fence failed (${fails[0] ?? 'stopped'})` };
 }
 
 export interface LeaveResult {
@@ -502,6 +616,7 @@ export async function leavePen(d: PenCrossDeps, pen: Pen, cancelled: () => boole
   }
   if (cancelled()) return { ok: false, walked: r.ok, closed: 0, reason: 'interrupted' };
   const closed = await closePenGates(d, pen, cancelled);
+  if (r.ok && !cancelled()) await pickLitter(d, pen, cancelled); // Track RF31: a step block's drop out here
   return { ok: r.ok, walked: true, closed, reason: r.ok ? undefined : r.reason, ...(how ? { how } : {}) };
 }
 
@@ -522,6 +637,7 @@ export async function enterPen(d: PenCrossDeps, pen: Pen, r: SkillResult, cancel
       const w = await d.mover.goto({ type: 'block', p: inner }, { timeoutTicks: 300, closeDoors: true });
       if (w.ok || insidePen(pen, d.position())) {
         log.info(`pen: into the pen past the crowded gate by ${l.why}`);
+        if (!cancelled()) await pickLitter(d, pen, cancelled); // Track RF31: a step block's drop in here
         return { ok: true, how: l.why };
       }
       tried.push(`the walk in ended ${w.ok ? 'short' : w.reason}`);
@@ -529,7 +645,10 @@ export async function enterPen(d: PenCrossDeps, pen: Pen, r: SkillResult, cancel
   }
   if (cancelled()) return { ok: false, why: 'interrupted' };
   const s = await step(d, pen, 'in', cancelled);
-  if (s.ok) return { ok: true, how: s.why };
+  if (s.ok) {
+    if (!cancelled()) await pickLitter(d, pen, cancelled); // Track RF31: a step block's drop in here
+    return { ok: true, how: s.why };
+  }
   tried.push(s.why);
   log.info(`pen: not into the pen${gate ? ` (the gate at ${cellText(gate)} crowded)` : ''}: ${tried.join('; ')}`);
   return { ok: false, why: tried.join('; ') };

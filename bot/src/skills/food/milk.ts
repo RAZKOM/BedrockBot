@@ -23,7 +23,7 @@ import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../world/types.t
 import { bareType, entityFeet, entitySize, isPlayerEntity } from '../combat/hostiles.ts';
 import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import { feedTransaction, PullUndo, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
-import { GateMisses, GATE_CROWDED, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GatePast, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
 import type { SkillResult } from '../types.ts';
 
 export const MILK = 'milk_bucket';
@@ -406,7 +406,7 @@ export class Milker {
   readonly sightings: MilkSightings;
   /** Track RF30: the mobs a walk could not reach past a crowded pen gate this run; the pens gone into past one. */
   private readonly misses = new GateMisses();
-  private readonly entered = new Set<string>();
+  private readonly past = new GatePast();
   private readonly undo = new PullUndo();
 
   constructor(d: MilkerDeps) {
@@ -501,7 +501,7 @@ export class Milker {
     this.totals.runs++;
     this.pens.clear();
     this.misses.clear();
-    this.entered.clear();
+    this.past.clear();
     const res: MilkResult = { ok: false, reason: 'done', milked: 0, kinds: {}, refused: 0, ms: 0 };
     const finish = async (reason: MilkReason): Promise<MilkResult> => {
       this.current = undefined;
@@ -618,16 +618,12 @@ export class Milker {
         // Track RF30: a penned mob with the bot outside its pen: milked over the fence when it stands by it
         const over = pen0 && !insidePen(pen0, d.loop.state.pos) ? MILK_OVER_FENCE_R : 1.8;
         const approach = (): Promise<SkillResult> => d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: over }, { timeoutTicks: 300, closeDoors: true });
-        let r = await approach();
+        // Track RF30/RF31: past a crowded gate once a run a pen (the lure, the step over the fence), a pen not got
+        // into skipped after; a target in no pen with the bot shut in a pen: out of it first
+        const r = await this.past.walk({ pen0, me: () => d.loop.state.pos, approach, cancelled }, d);
         if (cancelled()) return 'interrupted';
-        // Track RF30: the pen's gate stayed crowded: in past it once a run (the lure, the step over the fence)
-        if (pen0 && !r.ok && r.reason === GATE_CROWDED && d.enterPen && !this.entered.has(pen0.id)) {
-          this.entered.add(pen0.id);
-          if ((await d.enterPen(pen0, r, cancelled)).ok && !cancelled()) r = await approach();
-          if (cancelled()) return 'interrupted';
-        }
         if (walkSkips(r)) {
-          this.misses.add(r, kind, rid); // the pen's gate stayed crowded (Track RF29): said in the end line
+          if (pen0) this.misses.add(r, kind, rid); // the pen's gate stayed crowded (Track RF29): said in the end line
           return 'gone';
         }
         const pen = d.penOf?.(d.entities().get(rid) ?? e) ?? pen0;
