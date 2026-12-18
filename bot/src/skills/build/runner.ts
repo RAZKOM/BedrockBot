@@ -1026,7 +1026,9 @@ export class BuildRunner implements BuildWork {
   /** Work steps per minute so far. */
   rate(): number | undefined {
     const ms = this.stats.activeMs + (this.since !== undefined ? performance.now() - this.since : 0);
-    return ms > 0 && this.stats.processed > 0 ? (this.stats.processed * 60_000) / ms : undefined;
+    // (Track RF35: the cells done, not the ones skipped: a clear of 1 skipped cell said `133 blocks/min` for 0 dug)
+    const done = this.stats.placed + this.stats.dug + this.stats.replaced;
+    return ms > 0 && done > 0 ? (done * 60_000) / ms : undefined;
   }
 
   async run(): Promise<RunnerEnd> {
@@ -1873,7 +1875,7 @@ export class BuildRunner implements BuildWork {
       return;
     }
     const pos = 'pos' in step ? step.pos : step.base;
-    this.stats.skipped.push({ pos, reason: `${step.op}: ${why}` });
+    this.stats.skipped.push({ pos, reason: why.startsWith(`${step.op}: `) ? why : `${step.op}: ${why}` }); // (Track RF35: not `dig: dig: ...`)
     // (Track B26: a step given up at once says so: one attempt)
     const tries = at === this.index ? this.attempt + 1 : STEP_ATTEMPTS;
     this.log.warn(`build: ${step.op} ${fmtCell(pos)} skipped${waited ? '' : ` after ${tries} attempt${tries === 1 ? '' : 's'}`}: ${why}`);

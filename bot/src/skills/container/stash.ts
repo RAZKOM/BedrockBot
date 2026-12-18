@@ -47,6 +47,9 @@ import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, type Depos
 import { isFireworksBox } from '../fly/kit.ts'; // the fireworks box is never the stash box
 import { isKeptBox, keepNameOf, placesExactly } from '../home/boxing.ts'; // the named (bot_loot) boxes first
 import { plural } from '../../chat/style.ts'; // Track RF8 (W13): `1 slot free`, `1 request`
+import { heldBack } from '../home/unloader.ts'; // Track RF35: the unload's reserves stay out of the ender chest
+import { KEEP_LOOSE } from '../inventory/room.ts';
+import { MEMBRANE_KEEP } from '../inventory/junk.ts';
 export { isShulkerBox, SHULKER_BOXES, SHULKER_SLOT_TYPE, shulkerSlotsUsed } from './chest.ts'; // re-exported for older callers
 
 /** Fewer free inventory slots than this: stash. */
@@ -109,6 +112,55 @@ export function packOrder(slots: readonly ({ name: string; count: number } | nul
     .filter((x): x is { i: number; c: 0 | 1 | 2 } => x.c !== undefined)
     .sort((a, b) => a.c - b.c || a.i - b.i)
     .map((x) => x.i);
+}
+
+/** Track RF35: the reserves enderMoves holds back (the unload's: unloader.ts heldBack, by the live settings). */
+export interface EnderKeepOptions {
+  foodReserve?: number;
+  seedReserve?: number;
+  milkKeep?: number;
+  fireworksKeep?: number;
+  arrows?: boolean;
+}
+
+/**
+ * Track RF35: the flight kit's makings never go into the ender chest, all of them (owner's rule: the bot's gunpowder stays
+ * out like the rockets, which keepOnDropItems already keeps): the gunpowder and paper the rockets are crafted from.
+ */
+export const ENDER_KIT_KEEP: ReadonlySet<string> = new Set(['gunpowder', 'paper']);
+
+/**
+ * Track RF35 (decision 0175 addendum): what the stash step's ender step moves into the ender chest: the job's finds and
+ * other items of value (packClass 0 and 1, no shulker box), less what the bot's own kit and chores take from the
+ * inventory, which the ender chest would take out of reach until another ender chest is opened: all the gunpowder and
+ * paper (ENDER_KIT_KEEP), the arrows while `mobBow` is on (the bow's kit), the unload's reserves (heldBack: the sugar
+ * cane of one rocket craft round, the milk, the crop and seed reserves), the items a skill takes loose (KEEP_LOOSE: the
+ * fall guard's water bucket and empty buckets, torches, bone meal, the crafting table, pearls, a chest) and MEMBRANE_KEEP
+ * phantom membranes (an elytra's renewal). Tools, armour, elytras, food, totems and rockets are never stash items at all
+ * (keepOnDropItems). On the Realm the bot's 22 gunpowder went in as `value`. A kind held back in part keeps its smallest
+ * stacks first.
+ */
+export function enderMoves(slots: readonly ({ name: string; count: number } | null)[], wanted?: (name: string) => boolean, o: EnderKeepOptions = {}): { slot: number; count: number; name: string }[] {
+  const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
+  const order = packOrder(slots, wanted).filter((i) => (packClass(slots[i]!.name, wanted) ?? 2) < 2 && !isShulkerBox(slots[i]!.name));
+  const flat = slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 ? [{ slot: i, name: bare(s.name), count: s.count }] : []));
+  const keep = new Map(heldBack(flat, o).all);
+  for (const s of flat) if (KEEP_LOOSE.has(s.name) || ENDER_KIT_KEEP.has(s.name) || (o.arrows && s.name === 'arrow')) keep.set(s.name, Infinity);
+  keep.set('phantom_membrane', Math.max(keep.get('phantom_membrane') ?? 0, MEMBRANE_KEEP));
+  // the kept share comes off the smallest stacks of a kind first (the whole stacks go in)
+  const left = new Map<number, number>(order.map((i) => [i, slots[i]!.count]));
+  for (const [name, k0] of keep) {
+    let k = k0;
+    const of = order.filter((i) => bare(slots[i]!.name) === name).sort((a, b) => slots[a]!.count - slots[b]!.count || b - a);
+    for (const i of of) {
+      if (k <= 0) break;
+      const c = left.get(i)!;
+      const held = Math.min(c, k);
+      left.set(i, c - held);
+      k -= held;
+    }
+  }
+  return order.flatMap((i) => (left.get(i)! > 0 ? [{ slot: i, count: left.get(i)!, name: slots[i]!.name }] : []));
 }
 
 /** stash junk a re-pack leaves in the box (bone meal, replanting, crafting). */
@@ -423,7 +475,7 @@ export class Stash {
         if (!alive()) return this.done(a, t0, true);
       }
       // Track EC1: the ender chest takes the job's finds and other items of value before a box or a walk home
-      if (this.needed() && this.ender && this.d.settings.get('stashEnder') && this.ender.ready() && this.ender.room() > 0 && this.has((n) => (packClass(n, job.wanted) ?? 2) < 2)) {
+      if (this.needed() && this.ender && this.d.settings.get('stashEnder') && this.ender.ready() && this.ender.room() > 0 && enderMoves(this.d.inventory.slots, job.wanted, this.reserves()).length > 0) {
         a.steps.push(await this.viaEnder(alive, job));
         if (!alive()) return this.done(a, t0, true);
       }
@@ -508,6 +560,21 @@ export class Stash {
 
   private free(): number {
     return this.d.inventory.freeSlots().length;
+  }
+
+  /** Track RF35: the reserves the unload holds back, from the live settings (enderMoves keeps them out of the ender chest). */
+  private reserves(): EnderKeepOptions {
+    const n = (k: 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep'): number | undefined => {
+      const v = Number(this.d.settings.get(k));
+      return Number.isFinite(v) && v >= 0 ? v : undefined;
+    };
+    const o: EnderKeepOptions = {};
+    for (const k of ['foodReserve', 'seedReserve', 'milkKeep', 'fireworksKeep'] as const) {
+      const v = n(k);
+      if (v !== undefined) o[k] = v;
+    }
+    if (this.d.settings.get('mobBow') === true) o.arrows = true; // (the bow's kit, as kitArrow)
+    return o;
   }
 
   /** Track BK2: with `mobBow` on the arrows are the bow's kit: never dropped as junk here (they stay carried). */
@@ -615,10 +682,7 @@ export class Stash {
   private async viaEnder(alive: () => boolean, job: StashJob): Promise<StashStep> {
     const t0 = this.now();
     const step: StashStep = { kind: 'ender', ok: false, moved: {}, total: 0, requests: 0, shared: 0, ms: 0 };
-    const slots = this.d.inventory.slots;
-    const moves = packOrder(slots, job.wanted)
-      .filter((i) => (packClass(slots[i]!.name, job.wanted) ?? 2) < 2 && !isShulkerBox(slots[i]!.name))
-      .map((i) => ({ slot: i, count: slots[i]!.count, name: slots[i]!.name }));
+    const moves = enderMoves(this.d.inventory.slots, job.wanted, this.reserves());
     const r0 = this.requests();
     const r = await this.ender!.put(moves, () => !alive());
     step.shared = this.requests() - r0;

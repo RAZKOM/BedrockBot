@@ -297,7 +297,7 @@ describe('runner (fake bot)', () => {
     const r = await runAll(w, bot, p);
     expect(r.stats.placed).toBe(1);
     expect(r.stats.skipped).toHaveLength(1);
-    expect(r.stats.skipped[0]!.reason).toBe('place: place: rejected');
+    expect(r.stats.skipped[0]!.reason).toBe('place: rejected');
     expect(r.stats.retries).toBe(2);
   });
 

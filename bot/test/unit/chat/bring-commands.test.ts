@@ -71,9 +71,9 @@ describe('!bring', () => {
     t.run('coal 10 to Alex');
     expect(t.said.at(-1)).toBe('bringing 10 coal to Alex (from 1 chest)');
     t.run('coal home');
-    expect(t.said.at(-1)).toBe('bringing 64 coal to home (from 1 chest)');
+    expect(t.said.at(-1)).toBe('bringing 64 coal to home (from 1 chest) (after the bring under way)'); // (Track RF35: queued, not replacing)
     t.run('coal 5', { kind: 'console' });
-    expect(t.said.at(-1)).toBe('bringing 5 coal to home (from 1 chest) (the console has no position)');
+    expect(t.said.at(-1)).toBe('bringing 5 coal to home (from 1 chest) (the console has no position) (after the bring under way and 1 other)');
     const job: BringJob = { item: resolveBringItem('coal', ['coal']), want: 5, to: { player: 'Alex' } };
     expect(endLine(job, { withdraw: report({ taken: { coal: 5 }, from: ['chest 3 0 0'], carried: 5 }), deliver: { ok: true, at: 'home', fallback: 'Alex is not online, so I took them home' } })).toBe('brought 5 coal home (from 1 chest); Alex is not online, so I took them home');
   });

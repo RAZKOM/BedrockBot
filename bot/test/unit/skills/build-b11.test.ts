@@ -134,7 +134,7 @@ describe('the runner: cells that wait (Track B11)', () => {
     expect(await r.run()).toEqual({ state: 'done' });
     expect(bot.places).toBe(3);
     expect(r.stats.waited).toBe(1);
-    expect(r.stats.skipped.map((s) => s.reason)).toEqual(['place: place: rejected', `place: waited: waits for ${a.x} ${a.y} ${a.z} (nothing else to click)`]);
+    expect(r.stats.skipped.map((s) => s.reason)).toEqual(['place: rejected', `place: waited: waits for ${a.x} ${a.y} ${a.z} (nothing else to click)`]);
   });
 });
 

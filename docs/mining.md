@@ -30,7 +30,12 @@ Other end lines (the chat's end line and the job's note on the panel and Discord
 function: `mineEnd` in tasks/process/mine.ts):
 
 - `mine coal_ore: partly done: got 5 of 8 coal_ore: no more coal_ore known near: explore further, or mine elsewhere;
-  1 skipped as unsafe`: nothing more of it is known and no new ore was found by branch mining (below).
+  2 left alone: beside water or lava`: nothing more of it is known and no new ore was found by branch mining (below);
+  the targets the break rules leave alone are counted with their reason (a container or a built block, inside the
+  protected area, sand or gravel over it, beside water or lava, under the feet).
+- `mine ender_chest: failed: got 0 of 1 ender_chest: the ender_chest I know near is left alone: protected (a container
+  or a built block: never mined); my own is picked up by !put <item> in ender with Silk Touch`: nothing was mined and
+  every one known is left alone: the line says why instead of `explore further`.
 - When branch mining could not start, the end line says why and what to do:
   `mine emerald_ore: failed: got 0 of 2 emerald_ore: no more emerald_ore known near, and emerald is mined at y 232 in
   the mountains (standing at y 63): bring me up into the mountains, then run it again`; inside the base: `... walk me

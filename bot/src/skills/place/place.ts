@@ -938,6 +938,10 @@ export function predictCells(real: BlockQuery, at: (x: number, y: number, z: num
   if (real.boxesAt) q.boxesAt = (x, y, z) => (at(x, y, z) ? FULL_BOX : real.boxesAt!(x, y, z));
   if (real.frictionAt) q.frictionAt = (x, y, z) => real.frictionAt!(x, y, z);
   if (real.liquidAt) q.liquidAt = (x, y, z) => (at(x, y, z) ? null : real.liquidAt!(x, y, z));
+  // Track RF35: the ladders and vines stay climbable while a click waits for its answer. Without this the body on a
+  // ladder fell in the model for the 2-3 ticks of every placement (no climb clamp, no sneak hold) while the server
+  // held it: a shaft's ladder climb got a move correction every rung or two (0.23 to 0.93 off, 16 on 30 rungs on BDS)
+  if (real.climbableAt) q.climbableAt = (x, y, z) => real.climbableAt!(x, y, z);
   return q;
 }
 

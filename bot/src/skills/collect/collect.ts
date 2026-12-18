@@ -153,6 +153,17 @@ function totals(slots: readonly (ItemStack | null)[]): Map<string, number> {
   return m;
 }
 
+/**
+ * Track RF35: an item is in a collect's range when it is within `radius` of the origin on the
+ * level and within `radius` above or below it (a cylinder, not a ball). The drops of a dig or a fight lie on the floor
+ * under where they fell: on the Realm the drops on a pit's floor 7 down and 4 off (8.1 in 3D) lay just past r=8 while a
+ * drop 8 off on the level was taken. A fall the bot cannot walk back from is still refused by the way-back rule
+ * (wayback.ts), not by the range.
+ */
+export function inCollectRange(p: Vec3, origin: Vec3, radius: number): boolean {
+  return Math.hypot(p.x - origin.x, p.z - origin.z) <= radius && Math.abs(p.y - origin.y) <= radius;
+}
+
 export async function collectItems(radius: number, timeoutTicks: number, deps: CollectDeps, opts: CollectOptions = {}): Promise<CollectResult> {
   const log = deps.logger ?? silentLogger;
   const origin = opts.origin ?? { ...deps.state().pos };
@@ -203,7 +214,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     [...deps.entities().values()].filter((e) => {
       if (e.type !== ITEM || e.item === undefined || skip.has(e.runtimeId) || deps.ignore?.(e.runtimeId)) return false;
       if (opts.filter && !opts.filter(e.item)) return false;
-      if (Math.hypot(e.pos.x - origin.x, e.pos.y - origin.y, e.pos.z - origin.z) > radius) return false;
+      if (!inCollectRange(e.pos, origin, radius)) return false; // (Track RF35: level radius, and as far up or down)
       if (stillMissed(e)) {
         leftAsBefore.add(e.runtimeId);
         return false;

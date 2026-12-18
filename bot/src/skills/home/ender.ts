@@ -37,6 +37,8 @@ export const ENDER_EYE = 'ender_eye';
 export const FIND_R = 16;
 /** A remembered ender chest is walked to when it is at most this far (blocks, level; `!put`'s range). */
 export const WALK_R = 64;
+/** Track RF35: how long a session waits for the one under way before it answers `busy with the ender chest`. */
+export const BUSY_WAIT_MS = 30_000;
 /** Obsidian and eyes of ender per ender chest (its recipe). */
 export const ENDER_RECIPE: Readonly<Record<string, number>> = { obsidian: 8, ender_eye: 1 };
 
@@ -305,16 +307,31 @@ export class EnderOps {
    * Touch) or left standing and remembered.
    */
   async session<T>(cancelled: () => boolean, use: (view: ContainerView) => Promise<T>, o: EnderSessionOptions = {}): Promise<EnderSession<T>> {
-    if (this.busy) return { ok: false, reason: 'busy with the ender chest' };
+    // Track RF35: a session under way (a stopped job's still closing the window, the stash step's) is waited for, up to
+    // BUSY_WAIT_MS: on the Realm a bring sent while another was taking failed `busy with the ender chest` at once
+    const t0 = this.now();
+    while (this.busy) {
+      if (cancelled()) return { ok: false, reason: 'interrupted' };
+      if (this.now() - t0 >= BUSY_WAIT_MS) return { ok: false, reason: 'busy with the ender chest' };
+      await Promise.race([this.idle, new Promise<void>((r) => setTimeout(r, 250))]);
+    }
     this.busy = true;
+    let free!: () => void;
+    this.idle = new Promise<void>((r) => {
+      free = r;
+    });
     this.stats.sessions++;
     try {
       return await this.run(cancelled, use, o);
     } finally {
       this.busy = false;
       this.placedAt = undefined;
+      free();
     }
   }
+
+  /** Track RF35: settles when the running session ends. */
+  private idle: Promise<void> = Promise.resolve();
 
   private async run<T>(cancelled: () => boolean, use: (view: ContainerView) => Promise<T>, o: EnderSessionOptions): Promise<EnderSession<T>> {
     const sk = this.d.skills;

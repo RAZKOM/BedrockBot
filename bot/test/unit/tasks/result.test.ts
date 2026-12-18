@@ -147,11 +147,11 @@ describe('every converted process ends with a result', () => {
   it('bring: fewer in the chests than asked is partly done; none is failed with what to do', () => {
     const job: BringJob = { item: { word: 'torch', names: ['torch'], boxes: false }, want: 64, to: { player: 'Steve' } };
     const w = (carried: number) => ({ ok: true, taken: { torch: carried }, from: [], boxes: [], carried, chests: 1, requests: 1, ms: 1 });
-    const res = (carried: number, at: 'player' | 'home' = 'player'): BringResult => ({ withdraw: w(carried), deliver: { ok: true, at } });
+    const res = (carried: number, at: 'player' | 'home' | 'here' = 'player'): BringResult => ({ withdraw: w(carried), deliver: { ok: true, at } });
     expect(bringResult(res(64), job).state).toBe('done');
     expect(bringResult(res(20), job)).toMatchObject({ state: 'partial', got: 20, wanted: 64, why: expect.stringMatching(/only 20 were in the chests I know/) as string });
     expect(bringResult({ withdraw: w(0), deliver: undefined }, job)).toMatchObject({ state: 'failed', why: expect.stringMatching(/^no torch in the chests I know/) as string });
-    expect(bringResult(res(64, 'home'), job).state).toBe('partial');
+    expect(bringResult(res(64, 'home'), job).state).toBe('done'); // (Track RF35: all came, kept home or here as the end line says: done)
     expect(bringResult(undefined, job).state).toBe('failed');
   });
 

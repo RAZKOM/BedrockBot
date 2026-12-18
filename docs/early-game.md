@@ -213,7 +213,7 @@ off:
 | `get <item>: no recipe for ...` / `no way to get ... yet: it needs ...` | the item cannot be made from things the bot can gather, mine or hunt (diamonds, nether items): get the missing part another way |
 | `get bed: stopped after 30 s, 2 steps: !kill sheep 3 got nothing (kill sheep: 0/3, no more within 32 blocks)` | no sheep found, also after the search: bring sheep near, or give it 3 wool of one colour |
 | `food 4 of 6: !food 2 got nothing (...)` | no animals left near; the job ended done with less food |
-| `...: !mine iron_ore 7 got nothing (mine iron_ore: 0/7, no seen iron_ore left (29 skipped as unsafe))` | the ore it knows is inside the base around home or under sand: `!goto` somewhere else and run the job again, or lower `protectRadius` |
+| `...: !mine iron_ore 7 got nothing (mine iron_ore: failed: got 0 of 7 iron_ore: the 29 iron_ore I know near are left alone: 20 inside the protected area round home, 9 sand or gravel over it)` | the ore it knows is inside the base around home or under sand: `!goto` somewhere else and run the job again, or lower `protectRadius` |
 | `furnace: the walk home failed (...)`, `night: shelter unreachable (...), attempt 1/3` | the walk could not get there; the reason follows in brackets. A bot shut in a mine digs its own way out (up to 128 blocks) |
 | `craft: no free cell next to the bot for a crafting table`, `craft: made no ... (no_table)` | no room for the table; inside a `!get` job it walks home and tries again, typed by hand move the bot first |
 | `bed: no two free cells in a row next to me for it`, `furnace: no free cell next to me for it` | move the bot to open, flat ground |

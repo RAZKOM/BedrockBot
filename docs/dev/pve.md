@@ -2210,7 +2210,10 @@ BDS 1.26.60.6, verified.
   attacker guess looks at it (not taking it): a mob is guessed only when the cause is a mob's (`MOB_DAMAGE_CAUSES`: an
   attack, a projectile, magic, an entity's blast, thorns, a ram, a sonic boom) or when no cause came; a fall, suffocation,
   fire or lava names no mob and pve's line says the cause (`pve: took 0.7 damage (suffocation)`, a fall with its height),
-  and a mob guessed for a mob's cause says it too (`(projectile: probably skeleton #12, ranged)`); a drowning is the
+  and a mob guessed for a mob's cause says it too (`(projectile: probably skeleton #12, ranged)`; Track RF33: a
+  projectile only on a mob that shoots one, Track RF35: an entity's blast only on a creeper, a ghast or a wither, since
+  Realm check 35 logged a creeper's blast as `explosion: probably skeleton`; a creeper gone with its blast leaves no
+  guess and no mob is named); a drowning is the
   server's word when it sent one (Track RF15: a fall beside a skeleton was `probably skeleton #75902, ranged` and made
   guard say the skeleton hit it, a suffocation in a floor `probably drowned #30342, ranged`). The bot's own poison (`poison`
   rule) is told by the server's cause first too: a drop of 1 or less while poisoned is the poison only when the cause is

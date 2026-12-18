@@ -133,7 +133,7 @@ describe('Track B26: a pillar under an overhang', () => {
     t.world.set({ x: t.base.x, y: t.base.y + t.height + 1, z: t.base.z }, 'cobblestone');
     await t.runner.run();
     const sk = t.runner.stats.skipped.find((s) => s.reason.startsWith('pillar:'));
-    expect(sk?.reason).toMatch(/^pillar: pillar: (in_body|no head room)/);
+    expect(sk?.reason).toMatch(/^pillar: (in_body|no head room)/);
     expect(t.hits()).toBe(2); // (one try, one after centring: never three the same way)
     expect([...t.runner.noBases]).toEqual([key(t.base)]);
   });

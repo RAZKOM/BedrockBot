@@ -44,10 +44,10 @@ import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, designDir, bytesText, listStructures, loadStructure, placeStructure, type Rotation, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { hasDrain } from '../skills/build/drain.ts'; // Track B19
 import { BuildJob, buildCells, changedNote, heldLine, heldNow, HELD_SHOWN, layersNote, sectionsOf, type JobDeps, type RoundAsk, type RoundLeft, type Survey, type HeldCell } from '../skills/build/job.ts';
-import { columnsOf, comeDown, Keeper, waterDrop, WATER_DROP_HEALTH } from '../skills/build/descent.ts'; // Track B22
+import { columnsOf, comeDown, Keeper, STEP_DROP, waterDrop, WATER_DROP_HEALTH } from '../skills/build/descent.ts'; // Track B22
 import { dimensionName, waterWorks } from '../world/dimension.ts'; // Track B22, RF33
 import { melts } from '../skills/build/melt.ts'; // Track B17
-import { BUILD_GEAR, bucketGear, looseOnlyItems, materialsLine, materialsOf, reserveWithout, usable, type Materials } from '../skills/build/materials.ts';
+import { BUILD_GEAR, bucketGear, bucketWanted, looseOnlyItems, materialsLine, materialsOf, reserveWithout, usable, type Materials } from '../skills/build/materials.ts';
 import { cellFill, planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
 import { cannotLine, endLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll, type EndPart } from '../skills/build/reply.ts'; // Track B5
 import { BuildProgress, buildProgressFile, fileHash, loadProgress, type ProgressData } from '../skills/build/progress.ts';
@@ -1049,12 +1049,12 @@ export class BuildController {
    * Track B28 (decision 0169 addendum): the build that exists comes down off its columns by water (it keeps the scaffold
    * the build hides, or walks walkways): a round with no water bucket carried brings one (bucketGear).
    */
-  private wantsBucket(billed?: BuildSpec): boolean {
+  private wantsBucket(billed?: BuildSpec, steps?: readonly { op: string; height?: number }[]): boolean {
     // (the build billed, else the one that runs or was planned last)
     const spec = billed ?? (this.jobRun?.job.plan ?? (this.proc && !this.proc.done ? this.proc.runner.plan : this.last))?.spec;
-    if (!spec || spec.kind === 'clear' || spec.kind === 'replace' || !this.h.scaffold()) return false;
-    const mode = this.h.keepMode?.() ?? 'off';
-    return mode === 'on' || (mode === 'map' && spec.map === true) || (this.h.walkways?.() ?? false) || (this.h.rise?.() ?? 0) > 0; // (Track B35: the rising column)
+    // (Track RF35: not for a low build whose plan stands on no column over a harmless drop: Realm check 35 billed a wall
+    // of 4 stone_bricks 1 high `water_bucket 1: have 1 at home`)
+    return !!spec && bucketWanted(spec, steps, { scaffold: this.h.scaffold(), keepMode: this.h.keepMode?.() ?? 'off', walkways: this.h.walkways?.() ?? false, rise: this.h.rise?.() ?? 0, stepDrop: STEP_DROP });
   }
 
   /** Track B9: the shulker box kinds the build places, running or stopped (the room chore never fills one). */
@@ -1470,7 +1470,7 @@ export class BuildController {
   }
 
   /** Track B2: the bill of materials of a plan against the inventory, the boxes and the home chests (Track B3: or of a round's need). */
-  billFor(plan: ScaffoldAsk & { spec?: BuildSpec }, m: Materials = this.materialsFor(plan)): Bill {
+  billFor(plan: ScaffoldAsk & { spec?: BuildSpec; steps?: readonly { op: string; height?: number }[] }, m: Materials = this.materialsFor(plan)): Bill {
     const own = billNeeds(plan.materials);
     const need = new Map(own);
     // (Track B29: under the kind the round asks its scaffold as, cobblestone unless the build is short of it)
@@ -1478,7 +1478,7 @@ export class BuildController {
     if (m.scaffoldShort > 0) need.set(scaffoldKind, (need.get(scaffoldKind) ?? 0) + m.scaffoldShort);
     // Track B28 (decision 0169 addendum): the water bucket is build gear: with none carried, one from the home chests
     const home0 = this.h.bill?.()?.home();
-    for (const [k, n] of bucketGear({ wants: this.wantsBucket(plan.spec), carried: (i) => this.h.inventory.count(i), home: (i) => home0?.get(i) ?? 0 })) need.set(k, Math.max(need.get(k) ?? 0, n));
+    for (const [k, n] of bucketGear({ wants: this.wantsBucket(plan.spec, plan.steps), carried: (i) => this.h.inventory.count(i), home: (i) => home0?.get(i) ?? 0 })) need.set(k, Math.max(need.get(k) ?? 0, n));
     const r = reserveWithout({ throwawayMin: this.h.throwawayMin() }, plan.scaffoldOff); // (Track B29)
     const loose = new Map<string, number>();
     const names = new Set<string>(need.keys());
@@ -2202,7 +2202,8 @@ export class BuildController {
     const nameAt = new Map(r.plan.spec.places.map((b) => [`${b.pos.x},${b.pos.y},${b.pos.z}`, blockId(b.name)] as const));
     const out = new Set([...s.skipped, ...(r.plan.refused ?? [])].map((x) => `${x.pos.x},${x.pos.y},${x.pos.z}`));
     const kinds = missingKinds([...s.skipped.map((x) => nameAt.get(`${x.pos.x},${x.pos.y},${x.pos.z}`) ?? 'block'), ...(r.plan.refused ?? []).map((x) => x.name)]);
-    const missing = kinds.length ? `; missing: ${kinds.slice(0, MISSING_KINDS).join(', ')}${kinds.length > MISSING_KINDS ? `, +${kinds.length - MISSING_KINDS} more kinds` : ''}` : '';
+    // (Track RF35: a clear misses no block: its cells not dug are in `skipped`; it said `missing: 1 block`)
+    const missing = kinds.length && r.plan.spec.kind !== 'clear' ? `; missing: ${kinds.slice(0, MISSING_KINDS).join(', ')}${kinds.length > MISSING_KINDS ? `, +${kinds.length - MISSING_KINDS} more kinds` : ''}` : '';
     const banners = r.plan.spec.places.filter((b) => /^(standing|wall)_banner$/.test(blockId(b.name)) && !out.has(`${b.pos.x},${b.pos.y},${b.pos.z}`)).length;
     const plain = banners ? `; ${banners} banner${banners === 1 ? '' : 's'} plain (a pattern is not placed)` : '';
     // Track B3: a large build's sections and fetch rounds

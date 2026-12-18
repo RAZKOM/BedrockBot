@@ -199,7 +199,9 @@ with the job:
 2. **Its ender chest** (`stashEnder`, on), when it carries one and a Silk Touch pickaxe, or one stands within 6
    blocks: the job's items, then other items of value (ore, ingots, gems, anything that is not a block or junk) go in;
    the carried one is set down beside the bot and picked up again ([home.md](home.md) "The ender chest"). Blocks and
-   junk never go in, so the steps below still run when those fill the inventory.
+   junk never go in, so the steps below still run when those fill the inventory. What the bot uses itself stays
+   carried: all gunpowder and paper (its rockets' makings), the arrows while `mobBow` is on, the unload's reserves, the
+   water bucket, torches, bone meal and the other items its skills take loose.
 3. **A shulker box it carries** (`stashShulker`, on): it sets the box down beside itself, fills it, breaks it and picks
    it up again. A `bot_loot` box first; junk is dropped before a box is filled, and the job's own items go in before
    filler blocks ([home.md](home.md) "Boxing at the chests"). In a narrow shaft it digs a spot for the box:
@@ -224,7 +226,7 @@ picked up again, box full`. A `!get` job that ends within 8 blocks of home is fo
 |---|---|---|
 | makes or moves | makes new items (gathers, mines, hunts, farms) | moves items already stored in the chests at home |
 | takes from chests | never, but a bow and arrows (from a carried box, then the home chests, before a recipe) | only from chests (half a box or more: whole boxes first; less: loose stacks, then a few out of a box) |
-| ends | where the job ends; at home `!unload` / the `autoUnload` chore put it away | within 2 blocks of the player; `home`, the console or a player not online: at home |
+| ends | where the job ends; at home `!unload` / the `autoUnload` chore put it away | within 2 blocks of the player; `home`: at home; the console or a player not online: at home within 64 blocks of it, else refused (from the ender chest: kept where the bot stands) |
 | stock known | the reply names `!bring` when the chests already hold n | the reply says what is short |
 
 The same item words work for both (`iron`, `wood`, `coal`, `diamonds`); `!bring` also knows any item the chests hold

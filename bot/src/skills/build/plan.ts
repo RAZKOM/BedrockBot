@@ -150,6 +150,8 @@ export interface Plan {
   walkways?: boolean;
   /** Track B3: cells left as they are (PlanOptions.skip: changed by someone since a resumed build did them). */
   left?: number;
+  /** Track RF35: a clear's or replace's cells holding an ender chest: never dug, out of the plan (planLine says them). */
+  spared?: Cell[];
   /** Track B42: the steps of the stair a clear kept (sim.ts keptStair), dug last from the bottom up. */
   stair?: number;
   /** Track B43: the steps of a job's stair this plan leaves standing for a later section (held while it runs). */
@@ -1281,6 +1283,13 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
       if (rep?.to === name) return true;
       if (o.skip?.(t)) {
         plan.left = (plan.left ?? 0) + 1;
+        return true;
+      }
+      // Track RF35: an ender chest is never dug (the Digger refuses it: a plain pickaxe breaks it into obsidian; the bot
+      // picks its own up with Silk Touch only through EnderOps): out of the plan, said once in its line. On the Realm the
+      // clear planned it, failed it 3 times and ended `missing: 1 block ... (dig: dig: ender_chest_kept)`
+      if (name === 'ender_chest') {
+        (plan.spared ??= []).push(t);
         return true;
       }
       if (isLiquid(b)) {
@@ -2879,6 +2888,11 @@ function doorways(p: Planner, todo: readonly Item[], world: (c: Cell) => BlockLi
 /** Track B11: the skip reason of a target cell a scaffold block of an earlier plan stands in (PlanOptions.ours). */
 export const OURS_IN_IT = 'a scaffold block left out stands in it';
 
+/** Track RF35: `1 ender chest left standing at 1 2 3 (never dug)`, `3 ender chests left standing (never dug)`. */
+export function sparedText(spared: readonly Cell[]): string {
+  return spared.length === 1 ? `1 ender chest left standing at ${cellText(spared[0]!)} (never dug)` : `${spared.length} ender chests left standing (never dug)`;
+}
+
 /** One line: `fill 5x3x5 cobblestone: 75 to place, 0 there already, 0 occupied, 0 skipped, 1 scaffold`. */
 export function planLine(plan: Plan): string {
   const verb = plan.spec.kind === 'clear' ? 'to dig' : plan.spec.kind === 'replace' ? 'to replace' : 'to place';
@@ -2886,6 +2900,7 @@ export function planLine(plan: Plan): string {
   if (plan.already) parts.push(`${plan.already} ${plan.spec.kind === 'clear' ? 'empty' : 'there'} already`);
   if (plan.occupied) parts.push(`${plan.occupied} occupied (left${plan.higher ? `; ${plan.higher} with more layers than the file` : ''})`);
   if (plan.skipped.length) parts.push(`${plan.skipped.length} skipped (${[...new Set(plan.skipped.map((s) => s.reason))].join(', ')})`);
+  if (plan.spared?.length) parts.push(sparedText(plan.spared)); // Track RF35
   if (plan.refused?.length) parts.push(refusedLine(plan.refused));
   if (plan.scaffolds) parts.push(`${plan.scaffolds} scaffold${plan.scaffolds === 1 ? '' : 's'}`);
   return `${plan.spec.label}: ${parts.join(', ')}`;

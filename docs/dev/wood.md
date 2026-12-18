@@ -241,7 +241,8 @@ are dug again after the pickup. `CollectResult` adds `hardWalks`, `scaffoldPlace
 ## Collect
 
 `collect(radius, timeoutTicks, { origin, filter, near, attemptsPerItem })`: repeatedly picks the nearest item entity
-(EntityTracker, `minecraft:item`) within `radius` of the origin that fits into the inventory
+(EntityTracker, `minecraft:item`) within `radius` of the origin (Track RF35: on the level, and at most `radius` above or
+below: a cylinder, `inCollectRange`; drops on a pit floor 7 down and 4 off lay at 8.1 in a ball and were left by `r=8`) that fits into the inventory
 (`Inventory.room(name, maxStack)`), walks to it with `goto({ type: 'near', p, r: 0.8 })` and waits up to 10 ticks for the server's
 `take_item_entity`. Items that were not picked up after 2 approaches are skipped. An item no way reaches (the walk ends
 `unreachable` or `blacklisted`, and no walk that may dig is due) is given up at the first answer: a second approach

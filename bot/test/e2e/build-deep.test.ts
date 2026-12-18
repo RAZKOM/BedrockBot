@@ -17,7 +17,8 @@
 //               shaft is read back (every cell air but the case's own stones) and the bot must end out of it
 //   shaft1      (Track B43) the bot on the floor of a shaft 1 x 1, BUILD_DEEP_SHAFT (30) deep, in the mound, the same wall
 //               on the mound to build (64 dirt carried): before, no way out of a shaft 1 wide (no column of two cells fits)
-//   shaftladder (Track B43) the same with no throwaway block and 40 ladders carried: out on ladders up its wall
+//   shaftladder (Track B43) the same with no throwaway block and 40 ladders carried: out on ladders up its wall (Track
+//               RF35: at most 2 move corrections; 16 on 3cc5e044, the body fell in the model while each ladder click waited)
 //   stairdrops  (Track B43) `!build clear` of a shaft 3 x 3, BUILD_DEEP_SHAFT deep: the blocks carried after it against
 //               the cells dug, the items left lying in the shaft, the end line's count of what fell to its floor
 //   shaftcave   (Track RF34) shaft1 with a cave 6 off the shaft at its floor's level (5 x 5, 3 high, shut in, its far end
@@ -38,6 +39,7 @@
 //   BUILD_DEEP_OUT        a file the lines are appended to
 //   BUILD_DEEP_DEPTH      the pits' depth (40)
 //   BUILD_DEEP_SHAFT      the depth of the shaft cases (30)
+//   BUILD_DEEP_TRACE      1: the body's ticks before the first move corrections of shaft1 and shaftladder
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,6 +60,7 @@ const LABEL = process.env.BUILD_DEEP_LABEL ?? 'run';
 const OUT = process.env.BUILD_DEEP_OUT;
 const DEPTH = Number(process.env.BUILD_DEEP_DEPTH ?? 40);
 const SHAFT = Number(process.env.BUILD_DEEP_SHAFT ?? 30);
+const TRACE = process.env.BUILD_DEEP_TRACE === '1'; // Track RF35: the climb's ticks before its move corrections
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 const SCAFFOLD = 'dirt';
 /** The mound's half width: the pit and the wall on its top, the fill a slab of layers at a time (the game's 32 768). */
@@ -390,7 +393,30 @@ describe.skipIf(!RUN)('@bds build: deep pits and slab floors (Track B42)', () =>
       await give(b, new Map<string, number>([['stone_bricks', 4], ['iron_pickaxe', 1], ['water_bucket', 1], ...kit]));
       await teleport(b, centre({ x: at.x, y: top - SHAFT, z: at.z }));
       await sleep(1500);
+      // Track RF35: the move corrections of the climb (RF34: 10-18 on 30 rungs), and with BUILD_DEEP_TRACE=1 the body's
+      // ticks before the first ones
+      const loop = b.built.mobility!.loop;
+      const c0 = loop.state.corrections;
+      const ticks: { tick: bigint; line: string }[] = [];
+      const offTrace = TRACE ? loop.onBeforeStep((tick, s) => {
+        const cmd = loop.command;
+        const w = b.built.mobility!.world;
+        const fb = w.blockAt({ x: Math.floor(s.pos.x), y: Math.floor(s.pos.y), z: Math.floor(s.pos.z) });
+        const live = (w as unknown as { liveBlockAt?: (p: Vec3) => { name: string } | undefined }).liveBlockAt?.({ x: Math.floor(s.pos.x), y: Math.floor(s.pos.y), z: Math.floor(s.pos.z) });
+        ticks.push({ tick, line: `tick ${tick} p ${s.pos.x.toFixed(4)} ${s.pos.y.toFixed(4)} ${s.pos.z.toFixed(4)} v ${s.vel.x.toFixed(4)} ${s.vel.y.toFixed(4)} ${s.vel.z.toFixed(4)} g ${s.onGround} ch ${s.collidedHorizontally} feet ${fb?.name ?? '?'}/${live?.name ?? '-'} | ${JSON.stringify(cmd)}` });
+      }) : () => undefined;
+      const logFrom = b.logs.length;
       const end = await wallOnTop(b, `${name} ${SHAFT} deep`, top);
+      offTrace();
+      const corrections = loop.state.corrections - c0;
+      say(`${name}: ${corrections} move corrections in the run`);
+      // (Track RF35: a ladder placed while the body hangs on the ladders below no longer drops it in the model: 16 on
+      // 3cc5e044, 0 after)
+      if (name === 'shaftladder') expect(corrections).toBeLessThanOrEqual(2);
+      if (TRACE) {
+        const at0 = b.logs.slice(logFrom).flatMap((l) => { const m = /correction #\d+ for tick (\d+).*$/.exec(l); return m ? [{ tick: BigInt(m[1]!), line: m[0] }] : []; });
+        for (const c of at0.slice(0, 4)) say(`${name} trace: ${c.line}\n    ${ticks.filter((t) => t.tick >= c.tick - 20n && t.tick <= c.tick + 2n).map((t) => t.line).join('\n    ')}`);
+      }
       const inShaft = await differ(b, { x: at.x, y: top - SHAFT, z: at.z }, { x: at.x, y: top - 1, z: at.z }, () => 'air');
       say(`${name}: the shaft read back: ${inShaft.n} of its ${SHAFT} cells not air (what the climb left)`);
       expect(end).toMatch(/4 \/ 4 placed/);

@@ -6,7 +6,7 @@
 import type { WithdrawReport } from '../../skills/home/logistics.ts';
 import type { BringItem } from '../../skills/home/bring.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
-import { counted, failed, partial, reasonWords, type JobResult } from './result.ts';
+import { counted, failed, reasonWords, type JobResult } from './result.ts';
 
 import { walkLeftWords } from './goto.ts'; // Track RF10 (F1): one wording
 /** Decision 0150: how a bring ended: what it carried of `want` (a box counts as delivered whole), and where it went. */
@@ -16,16 +16,24 @@ export function bringResult(r: BringResult | undefined, job: BringJob): JobResul
   const none = job.ender ? `no ${job.item.word} taken out of my ender chest${r.withdraw.reason ? ` (${r.withdraw.reason})` : ''}` : `no ${job.item.word} in the chests I know${r.withdraw.reason ? ` (${reasonWords(r.withdraw.reason)})` : ''}: put some in a home chest, or !chests scan`;
   if (!r.deliver) return failed(none, { got: 0, wanted: job.want });
   if (!r.deliver.ok) return failed(`got ${got} of ${job.want}, but the walk failed: ${reasonWords(r.deliver.reason)}`, { got, wanted: job.want });
-  const to = 'player' in job.to ? job.to.player : 'home';
-  if (r.deliver.at === 'home' && to !== 'home') return partial(`brought ${got} home, not to ${to}: ${r.deliver.fallback ?? 'they could not be reached'}`, { got, wanted: job.want });
+  // (Track RF35: a player not online gets them kept where the bot stands or taken home, as the end line says: the job is
+  // done, not `partly done`; Realm check 35 left the away note `job bring partly done` with all 5 brought)
   return counted(got, job.want, job.ender ? `only ${got} were in my ender chest` : `only ${got} were in the chests I know: put more in a home chest, or !chests scan`, job.item.word);
+}
+
+/** Track RF35: whom a bring is for, in words: the player's name, `home`, or `here` (kept where the bot stands). */
+export function bringTarget(job: Pick<BringJob, 'to'>): string {
+  return 'player' in job.to ? job.to.player : 'home' in job.to ? 'home' : 'here';
 }
 
 export interface BringJob {
   item: BringItem;
   want: number;
-  /** A player name, or home. */
-  to: { player: string } | { home: true };
+  /**
+   * A player name, home, or (Track RF35) here: a bring out of the ender chest with nobody online to bring it to keeps the
+   * items where the bot stands (no walk).
+   */
+  to: { player: string } | { home: true } | { here: true };
   /** Track EC1: out of the bot's ender chest (`!bring ... from ender`), not the chests at home. */
   ender?: true;
 }
@@ -33,9 +41,9 @@ export interface BringJob {
 export interface DeliverResult {
   ok: boolean;
   reason?: string;
-  /** Where the items ended up: at the player (within 2 blocks) or at home. */
-  at: 'player' | 'home';
-  /** Why the bot went home instead of to the player (`Steve is not online`). */
+  /** Where the items ended up: at the player (within 2 blocks), at home, or (Track RF35) where the bot stood. */
+  at: 'player' | 'home' | 'here';
+  /** Why the bot went home or stayed instead of going to the player (`Steve is not online, so I took them home`). */
   fallback?: string;
 }
 
@@ -47,7 +55,7 @@ export interface BringResult {
 /** What the process drives (wired in chat/commands-bring.ts; faked in the unit tests). */
 export interface BringRunner {
   withdraw(cancelled: () => boolean, job: BringJob): Promise<WithdrawReport>;
-  /** Walk to the player (within 2 blocks) or home. */
+  /** Walk to the player (within 2 blocks) or home; Track RF35: `here`, or a player gone offline, may end with no walk. */
   deliver(cancelled: () => boolean, job: BringJob): Promise<DeliverResult>;
   /** Cancel the running skill (walk, follow). */
   cancel(): void;
@@ -101,7 +109,7 @@ export class BringProcess extends BaseProcess {
   }
 
   private target(): string {
-    return 'player' in this.job.to ? this.job.to.player : 'home';
+    return bringTarget(this.job);
   }
 
   protected run(t: number): void {
@@ -155,7 +163,7 @@ export class BringProcess extends BaseProcess {
   }
 
   behaviour(): string {
-    return this.phase === 'withdraw' ? `taking ${this.job.item.word} out of ${this.job.ender ? 'my ender chest' : 'the chests'}` : `bringing ${this.job.item.word} to ${this.target()}`;
+    return this.phase === 'withdraw' ? `taking ${this.job.item.word} out of ${this.job.ender ? 'my ender chest' : 'the chests'}` : 'here' in this.job.to ? `keeping ${this.job.item.word} here` : `bringing ${this.job.item.word} to ${this.target()}`;
   }
 
   /** Track RF10 (F1): the blocks of the walk to the player still to go (`!status`), undefined while it takes from the chests. */
@@ -167,7 +175,7 @@ export class BringProcess extends BaseProcess {
   status(): ProcessStatus {
     const state = this.controlled ? 'running' : this.runs > 0 ? 'paused' : 'waiting';
     const left = this.walkLeft()?.blocks;
-    const what = `bring ${this.job.want} ${this.job.item.word} to ${this.target()}`;
+    const what = 'here' in this.job.to ? `bring ${this.job.want} ${this.job.item.word} out of my ender chest` : `bring ${this.job.want} ${this.job.item.word} to ${this.target()}`;
     const doing = this.phase === 'withdraw' ? `taking from ${this.job.ender ? 'my ender chest' : 'the chests'}` : `walking to ${this.target()}${left !== undefined ? `, ${walkLeftWords(left)}` : ''}`;
     return { line: `${what}: ${doing} (${state})` };
   }

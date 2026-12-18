@@ -138,3 +138,36 @@ export function materialsNotes(m: Materials, scaffolds = 0): string[] {
   if (fromBoxes.length) notes.push(`out of my shulker boxes as needed: ${fromBoxes.join(', ')}`); // Track BJ
   return notes;
 }
+
+/**
+ * Track RF35: a build this low (its cells' heights span at most this many blocks) is placed from the ground and from
+ * columns no higher than a harmless drop: it needs no water bucket to come down (bucketGear's `wants`).
+ */
+export const LOW_BUILD_SPAN = 4;
+
+/** Track RF35: the build's cells span at most LOW_BUILD_SPAN heights (none: low). */
+export function lowBuild(spec: { places: readonly { pos: { y: number } }[] }): boolean {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const b of spec.places) {
+    lo = Math.min(lo, b.pos.y);
+    hi = Math.max(hi, b.pos.y);
+  }
+  return hi < lo || hi - lo + 1 <= LOW_BUILD_SPAN;
+}
+
+/**
+ * Track B28, Track RF35: a build comes down off its columns by water (bucketGear's `wants`): it keeps the scaffold the
+ * build hides (`keepScaffold` on, or `map` for a map art), walks walkways or rises on a column (B35), and it is not a low
+ * build whose plan stands on no column over a harmless drop (`stepDrop`). Never a clear or a replace, nor with
+ * `buildScaffold` off.
+ */
+export function bucketWanted(
+  spec: { kind: string; map?: boolean | undefined; places: readonly { pos: { y: number } }[] },
+  steps: readonly { op: string; height?: number }[] | undefined,
+  o: { scaffold: boolean; keepMode: string; walkways: boolean; rise: number; stepDrop: number },
+): boolean {
+  if (spec.kind === 'clear' || spec.kind === 'replace' || !o.scaffold) return false;
+  if (lowBuild(spec) && !(steps ?? []).some((s) => s.op === 'pillar' && (s.height ?? 0) > o.stepDrop)) return false;
+  return o.keepMode === 'on' || (o.keepMode === 'map' && spec.map === true) || o.walkways || o.rise > 0;
+}

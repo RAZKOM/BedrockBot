@@ -41,19 +41,47 @@ export function mineResult(s: MineState, got: number, want: number, block: strin
 }
 
 /** The skips and the explore rounds of a mine that ended short (`; 1 skipped: tunnel blocked: protected; explored 1 round (40 blocks dug)`). */
-export function mineExtras(task: Pick<MineTask, 'stats'>): string {
+export function mineExtras(task: Pick<MineTask, 'stats'>, alone = true): string {
   const s = task.stats;
   const out: string[] = [];
-  if (s.unsafe.length) out.push(`${s.unsafe.length} skipped as unsafe`);
+  if (s.unsafe.length && alone) out.push(`${s.unsafe.length} left alone: ${leftAloneWords(s.unsafe)}`); // (Track RF35: why, not `skipped as unsafe`)
   if (s.skipped.length) out.push(`${s.skipped.length} skipped: ${s.skipped[s.skipped.length - 1]!.why}`);
   if (s.rounds) out.push(`explored ${s.rounds} round${s.rounds === 1 ? '' : 's'} (${plural(s.exploreBlocks, 'block')} dug)`);
   return out.map((x) => `; ${x}`).join('');
 }
 
+/** Track RF35: the break rules' reasons (nav/baritone/helper.ts avoidBreaking) in plain words. */
+const ALONE_WORDS: Readonly<Record<string, string>> = {
+  protected: 'protected (a container or a built block: never mined)',
+  protected_area: 'inside the protected area round home',
+  gravity_above: 'sand or gravel over it',
+  next_to_liquid: 'beside water or lava',
+  under_feet: 'under my feet',
+  openable: 'a door, gate or trapdoor',
+  infested: 'infested (a silverfish block)',
+  ice: 'ice (it melts into water)',
+  unbreakable: 'unbreakable',
+};
+
+/** Track RF35: the targets a mine left alone, by reason in words (`1 protected (...), 2 beside water or lava`). */
+export function leftAloneWords(unsafe: readonly { why: string }[]): string {
+  const by = new Map<string, number>();
+  for (const u of unsafe) by.set(u.why, (by.get(u.why) ?? 0) + 1);
+  const rows = [...by].sort((a, b) => b[1] - a[1]);
+  return rows.map(([why, n]) => `${rows.length > 1 ? `${n} ` : ''}${ALONE_WORDS[why] ?? why.replace(/_/g, ' ')}`).join(', ');
+}
+
 /** A MineTask's end as one result: its chat end line and its note say the same why. */
 export function mineEnd(task: MineTask, state: MineState = task.state, want = task.opts?.count ?? 1, block = task.opts?.block ?? '?'): JobResult {
   const name = task.quotas[0]?.label === 'ores' ? 'ores' : ([...task.names][0] ?? block);
-  const short = state === 'done' ? '' : `${mineShort(state, name, task.lastError, branchSkipOf(task))}${mineExtras(task)}`;
+  // Track RF35: nothing mined and every target known left alone by the break rules: that is the why, not `explore
+  // further` (Realm check 35: `!mine ender_chest` by the bot's own ender chest said `... explore further, or mine
+  // elsewhere; 1 skipped as unsafe`)
+  const unsafe = task.stats.unsafe;
+  const aloneWhy = state === 'none_left' && unsafe.length > 0 && minedCount(task) === 0
+    ? `${unsafe.length === 1 ? `the ${name} I know near is` : `the ${unsafe.length} ${name} I know near are`} left alone: ${leftAloneWords(unsafe)}${name === 'ender_chest' ? '; my own is picked up by !put <item> in ender with Silk Touch' : ''}`
+    : undefined;
+  const short = state === 'done' ? '' : aloneWhy ? `${aloneWhy}${mineExtras(task, false)}` : `${mineShort(state, name, task.lastError, branchSkipOf(task))}${mineExtras(task)}`;
   return counted(minedCount(task), want, short, mineLabel(task) ?? name); // a kind whose drops a pillar places: the items the job holds
 }
 

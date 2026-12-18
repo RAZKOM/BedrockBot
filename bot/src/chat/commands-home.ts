@@ -70,6 +70,7 @@ import { isItemName } from '../skills/container/chest.ts'; // Track RF33: `!put`
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { ENDER_CHEST, ENDER_EYE, ENDER_RECIPE, EnderMemory, EnderOps, enderRefusal, enderStatusLine, sessionWords, watchEnder } from '../skills/home/ender.ts'; // Track EC1
 import { boxSpots } from '../skills/container/stash.ts'; // Track EC1: where the carried ender chest is set down
+import { answerLater } from './scope.ts'; // Track RF35: `!put`'s end line is the panel's answer
 
 /**
  * decision 0166: a build runs: one of its processes (a section, a hold, its box work) is in the manager, whoever started
@@ -140,6 +141,20 @@ export interface HomeControl {
   ender?: EnderOps;
   /** Track EC1: the ender chest's memory (the world cache's, else an in-memory one). */
   enderMemory?(): EnderMemory;
+}
+
+/**
+ * Track RF35: a command whose line comes when its job ends (`!put`) has that line as its answer: the panel's POST
+ * /api/cmd waits for it (chat/scope.ts answerLater, Track MP2) instead of returning no reply after its first 3 s (Realm
+ * check 35: `!put` said its end line 3.4 s later and the panel's reply list was empty).
+ */
+export function endAnswer(end: Promise<unknown>): void {
+  answerLater(end);
+}
+
+/** Track RF35: `!stock ender` lists the ender chest; `!stock ender_chest` counts ender chests as any item. */
+export function enderListing(arg: string | undefined): boolean {
+  return /^ender$/i.test(arg ?? '');
 }
 
 const controls = new WeakMap<object, HomeControl>();
@@ -818,7 +833,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       // Track EC1 (RC34): one line, at the end; a short start line only before a long walk or when held
       if (off > PUT_SAY_WALK || processes.paused) reply(`putting ${what} into the ${b.name.replace(/^minecraft:/, '')} at ${fmtPos(at)}${processes.paused ? ' (held: !resume)' : ` (${Math.round(off)} blocks off)`}`, 'quiet');
       const p = start({ kind: 'put', at, what, pick });
-      void p.result.then((r) => reply(r?.kind === 'put' ? putLine(r.report, what) : 'put: stopped', 'quiet'));
+      endAnswer(p.result.then((r) => reply(r?.kind === 'put' ? putLine(r.report, what) : 'put: stopped', 'quiet'))); // Track RF35: the panel's POST /api/cmd waits for it
     },
   });
 
@@ -887,7 +902,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         () => mob.skills.cancel(),
       ),
     );
-    void p.result.then((r) => {
+    // (Track RF35: the end line is the command's answer: the panel's POST /api/cmd waits for it, not only 3 s)
+    endAnswer(p.result.then((r) => {
       if (!r) return reply('put: stopped', 'quiet');
       const got = Object.entries(moved).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`);
       const where = sessionWords(r);
@@ -895,7 +911,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       const why = r.value?.reason ?? r.reason;
       if (!got.length) return reply(`put: nothing went into ${where}${why ? `: ${why}` : ''}`, { level: 'normal', priority: 'alert' });
       reply(`put: ${got.join(', ')} into ${where}${short > 0 ? `; ${short} did not go in${why ? ` (${why})` : ''}` : ''}`, 'quiet');
-    });
+    }));
   };
 
   d.chat.register({
@@ -904,7 +920,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     help: '[item] | ender (what the chests at home and my ender chest hold, from memory; `!stock shulker` counts shulker boxes; `!stock ender`: my ender chest and where the ender chests I know are)',
     run: ({ args, reply }) => {
       if (args.length > 1) return reply('usage: !stock [item] | !stock ender');
-      if (/^ender(_chest)?$/i.test(args[0] ?? '')) return reply(enderStatusLine(enderMemory())); // Track EC1
+      // Track EC1: `!stock ender` lists it (Track RF35: `!stock ender_chest` counts the ender chest items, as any item)
+      if (enderListing(args[0])) return reply(enderStatusLine(enderMemory()));
       const h = home();
       reply(stockLine(memory(), args[0], h ? { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } : undefined, h ? d.settings.get('homeChestRadius') + 1 : Infinity, enderMemory()));
     },

@@ -362,6 +362,23 @@ describe('EnderOps.session', () => {
     expect(h.calls.some((c) => c.startsWith('dig'))).toBe(false);
   });
 
+  it('Track RF35: a second session waits for the one under way (RC35: a second bring failed `busy with the ender chest` at once)', async () => {
+    const h = opsHarness({ slots: [item(ENDER_CHEST, 1)], blocks: { '4,0,3': ENDER } });
+    h.window[5] = item('emerald', 30);
+    const first = h.ops.take(() => false, (n) => n === 'emerald', 10);
+    const second = h.ops.take(() => false, (n) => n === 'emerald', 5);
+    expect(await first).toMatchObject({ ok: true, value: { taken: { emerald: 10 } } });
+    expect(await second).toMatchObject({ ok: true, value: { taken: { emerald: 5 } } });
+    expect(h.calls).toEqual(['goto 4,0,3', 'open 4,0,3', 'take 10 emerald', 'close', 'goto 4,0,3', 'open 4,0,3', 'take 5 emerald', 'close']);
+    // a stopped one stops waiting
+    let stop = false;
+    const third = h.ops.take(() => false, (n) => n === 'emerald', 1);
+    const fourth = h.ops.take(() => stop, (n) => n === 'emerald', 1);
+    stop = true;
+    await third;
+    expect(await fourth).toMatchObject({ ok: false, reason: 'interrupted' });
+  });
+
   it('at home in the home area: the one at home first', async () => {
     const h = opsHarness({ slots: [item(ENDER_CHEST, 1)], blocks: { '2,0,-1': ENDER, '-9,0,9': ENDER }, home: { x: -10, y: 0, z: 10 } });
     expect(h.ops.pick().near).toEqual({ x: -9, y: 0, z: 9 });

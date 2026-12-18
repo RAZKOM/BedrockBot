@@ -147,6 +147,10 @@ export const RANGED_TYPES: ReadonlySet<string> = new Set([...ARCHER_TYPES, ...SH
 export const PROJECTILE_TYPES: ReadonlySet<string> = new Set([...ARCHER_TYPES, 'blaze', 'ghast', 'breeze', 'shulker', 'drowned', 'witch']);
 /** Bedrock's damage cause of a projectile (ActorDamageCause). */
 export const PROJECTILE_CAUSE = 3;
+/** Track RF35: Bedrock's damage cause of an entity's blast (ActorDamageCause EntityExplosion). */
+export const BLAST_CAUSE = 11;
+/** Track RF35: the mobs whose blast hurts (a creeper's, a ghast's fireball, a wither's skull): only they are named for one. */
+export const BLAST_TYPES: ReadonlySet<string> = new Set(['creeper', 'ghast', 'wither']);
 
 /**
  * docs/dev/pve.md "Targeting": mobs that fly. They are fought only while within reach
@@ -707,6 +711,9 @@ export class MobTracker {
       if (cls === 'player' || cls === 'item' || cls === 'passive') continue;
       // (Track RF33: the server said projectile: only a mob that shoots one)
       if (cause === PROJECTILE_CAUSE && !PROJECTILE_TYPES.has(bareType(e.type))) continue;
+      // (Track RF35: a blast: only a mob that blows up or shoots one; the creeper itself is gone with it, so often none:
+      // Realm check 35 logged a creeper's blast as `explosion: probably skeleton, ranged`)
+      if (cause === BLAST_CAUSE && !BLAST_TYPES.has(bareType(e.type))) continue;
       const f = entityFeet(e);
       const d = Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z);
       let why: HitGuess['why'] | undefined;

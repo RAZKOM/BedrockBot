@@ -1048,7 +1048,8 @@ export class BuildJob implements BuildWork {
 
   rate(): number | undefined {
     const s = this.stats;
-    return s.activeMs > 0 && s.processed > 0 ? (s.processed * 60_000) / s.activeMs : undefined;
+    const done = s.placed + s.dug + s.replaced; // (Track RF35: the cells done, not the ones skipped)
+    return s.activeMs > 0 && done > 0 ? (done * 60_000) / s.activeMs : undefined;
   }
 
   detail(): string {
@@ -2628,6 +2629,7 @@ export class BuildJob implements BuildWork {
       this.plan.occupied += before ? 0 : plan.occupied;
       if (plan.higher && !before) this.plan.higher = (this.plan.higher ?? 0) + plan.higher; // Track B17
       this.plan.left = (this.plan.left ?? 0) + (plan.left ?? 0);
+      if (plan.spared?.length) (this.plan.spared ??= []).push(...plan.spared); // Track RF35: the ender chests a clear leaves
       if (plan.skipped.length) this.agg.skipped.push(...plan.skipped);
       if (plan.unmade?.length) (this.plan.unmade ??= []).push(...plan.unmade);
       this.plan.stateful = (this.plan.stateful ?? 0) + (plan.stateful ?? 0);

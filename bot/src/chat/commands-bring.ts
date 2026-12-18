@@ -18,6 +18,16 @@
 // the bot carries the items home and says so. A user process (BringProcess): flee, guard and night
 // pre-empt it as usual and it carries on afterwards.
 //
+// Track RF35: a bring with nobody to bring it to never starts a long walk. `!bring ... from ender` walks only to a
+// player who is online (the one named, else the asker) or home when `home` is said; otherwise the items stay with the
+// bot where it stands (`took 1 cobblestone (from ...); Alex is not online, so I keep them here`): on the Realm the
+// bring from the ender chest 20 000 blocks from home with the owner offline walked home for 1 cobblestone. A plain
+// bring for a player who is not online is refused when home is more than BRING_HOME_NEAR off (it would walk home to the
+// chests and stay there), and a player gone offline during the walk gets the items taken home only from within
+// BRING_HOME_NEAR, else kept where the bot stands. A second bring while one runs waits for it (queued, at most
+// BRING_QUEUE_MAX), not stopping it: two brings sent 6 s apart stopped the first and failed the second `busy with the
+// ender chest`.
+//
 // The `!get` hint: `!get iron 16` with at least 16 iron in the chests replies
 // `getting 16 iron: the chests hold 128 (!bring iron 16 fetches it); mining iron_ore anyway` (setting
 // `getSuggestsBring`); `!get` still never takes from chests.
@@ -28,7 +38,7 @@ import type { ChestRecord } from '../world/cache/chests.ts';
 import { bringMatches, countOf, defaultCount, itemsText, parseBringArgs, planBring, resolveBringItem, stockOf, type BringItem } from '../skills/home/bring.ts';
 import { roomLine, type WithdrawReport } from '../skills/home/logistics.ts';
 import type { Lookup } from '../skills/items/catalog.ts';
-import { BringProcess, type BringJob, type BringResult, type BringRunner, type DeliverResult } from '../tasks/process/bring.ts';
+import { BringProcess, bringTarget, type BringJob, type BringResult, type BringRunner, type DeliverResult } from '../tasks/process/bring.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { navRemaining } from '../tasks/process/goto.ts';
 import type { ProcessManager } from '../tasks/process/manager.ts';
@@ -40,6 +50,7 @@ import { plural } from './style.ts';
 import { flightKitMemoryOf } from '../skills/fly/kit.ts';
 import { sessionWords } from '../skills/home/ender.ts'; // Track EC1 // the slot `!fly box` named
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { currentScope, inScope, type CommandScope } from './scope.ts'; // Track RF35: a waiting bring starts in its own command's scope
 
 export interface BringExtra {
   logger?: Logger | undefined;
@@ -60,10 +71,33 @@ export interface BringHost {
    * none can be used now (undefined: one can).
    */
   ender?: { counts(): Record<string, number>; readAt: number; why(): string | undefined };
+  /** Track RF35: the player is online (tracked or on the locator bar); without it every player counts as online. */
+  online?(name: string): boolean;
+  /** Track RF35: the bot's feet (how far home is). */
+  position?(): Vec3 | undefined;
+}
+
+/** Track RF35: a plain bring for a player not online is refused when home is farther than this (blocks, level). */
+export const BRING_HOME_NEAR = 64;
+/** Track RF35: brings waiting for the one under way, at most. */
+export const BRING_QUEUE_MAX = 8;
+
+/**
+ * Track RF35: where the items go when the player a bring is for is not online at the walk's start: a bring out of the
+ * ender chest keeps them where the bot stands; a plain one takes them home when home is within BRING_HOME_NEAR (`off`
+ * blocks), else keeps them too. `home`: the caller walks home with the fallback words.
+ */
+export function offlineFallback(job: Pick<BringJob, 'ender'>, name: string, off: number): { ok: true; at: 'here' | 'home'; fallback: string } {
+  if (!job.ender && off <= BRING_HOME_NEAR) return { ok: true, at: 'home', fallback: `${name} is not online, so I took them home` };
+  return { ok: true, at: 'here', fallback: `${name} is not online, so I keep them here${job.ender || !Number.isFinite(off) ? '' : ` (home is ${Math.round(off)} blocks off)`}` };
+}
+
+/** Track RF35: the level distance from `p` to home's cell centre (Infinity when either is unknown). */
+export function homeOff(p: Vec3 | undefined, home: Vec3 | undefined): number {
+  return p && home ? Math.hypot(home.x + 0.5 - p.x, home.z + 0.5 - p.z) : Infinity;
 }
 
 type Found = Extract<Lookup, { command: string }>;
-
 
 /** Item names the memory and the inventory know (for the word -> names resolution). */
 function knownNames(records: readonly ChestRecord[], inv: readonly { name: string }[]): Set<string> {
@@ -108,7 +142,9 @@ export function endLine(job: BringJob, r: BringResult | undefined): string {
   if (room) notes.push(room);
   if (w.reason === 'inventory_full') notes.push('my inventory is full');
   const d = r.deliver;
-  if (!d.ok) return `bring: carrying ${text} but could not get to ${'player' in job.to ? job.to.player : 'home'}: ${d.reason ?? 'failed'}`;
+  if (!d.ok) return `bring: carrying ${text} but could not get to ${bringTarget(job)}: ${d.reason ?? 'failed'}`;
+  // (Track RF35: kept where the bot stands: no one to bring them to)
+  if (d.at === 'here') return `took ${text} (${notes.join('; ')}); ${d.fallback ?? 'I keep them here'}`;
   return `brought ${text}${d.at === 'home' ? ' home' : ''} (${notes.join('; ')})${d.fallback ? `; ${d.fallback}` : ''}`;
 }
 
@@ -145,9 +181,18 @@ export class BringController {
     if (p.to === 'home') to = { home: true };
     else if (p.to) to = { player: p.to };
     else if (sender.kind === 'player') to = { player: sender.name.replace(/§./g, '') };
-    else {
+    else if (p.ender) {
+      to = { here: true }; // Track RF35: no walk home unless `home` is said
+      note = ' (the console has no position: I keep them here)';
+    } else {
       to = { home: true };
       note = ' (the console has no position)';
+    }
+    // Track RF35: a player who is not online is no one to bring to
+    const away = 'player' in to && !(this.h.online?.(to.player) ?? true) ? to.player : undefined;
+    if (away && p.ender) {
+      to = { here: true };
+      note = ` (${away} is not online: I keep them here)`;
     }
     const records = this.h.records();
     const inv = this.h.inventory();
@@ -158,7 +203,7 @@ export class BringController {
     let carried = 0;
     for (const s of inv) if (bringMatches(item, s.name)) carried += s.count;
     const inEnder = enderCounts ? countOf(item, enderCounts) : 0;
-    const who0 = 'player' in to ? to.player : 'home';
+    const who0 = bringTarget({ to });
     if (p.ender) {
       // Track EC1: out of the bot's ender chest (no home needed: it is wherever the bot is)
       if (!ender) return reply('bring: no ender chest skill here');
@@ -166,10 +211,15 @@ export class BringController {
       const no = ender.why();
       if (no) return reply(`bring: ${no}`);
       const job: BringJob = { item, want, to, ender: true };
-      reply(`bringing ${itemsText(want, item.word)} to ${who0} (from my ender chest${enderCounts ? `: ${inEnder} there when I last looked` : ''})${note}${this.h.processes.paused ? ' (held: !resume)' : ''}`);
-      return this.start(job, reply);
+      const there = enderCounts ? `${inEnder} there when I last looked` : '';
+      const head = 'here' in to ? `taking ${itemsText(want, item.word)} out of my ender chest${there ? ` (${there})` : ''}` : `bringing ${itemsText(want, item.word)} to ${who0} (from my ender chest${there ? `: ${there}` : ''})`;
+      return this.begin(job, `${head}${note}`, reply);
     }
     if (!home) return reply('bring: no home set (!home set)');
+    // Track RF35: nobody to bring it to, and home (where the chests are) far: no walk there
+    const off = homeOff(this.h.position?.(), home);
+    const nobody = away ? `${away} is not online` : !p.to && sender.kind !== 'player' ? 'the console has no position' : undefined;
+    if (nobody && Number.isFinite(off) && off > BRING_HOME_NEAR) return reply(`bring: ${nobody} and home is ${Math.round(off)} blocks off: nobody to bring ${item.word} to (!bring ${item.word} home fetches them home)`);
     const plan = planBring(records, item, want, carried);
     const known = records.filter((r) => r.readAt > 0).length;
     const enderHint = inEnder > 0 ? `${inEnder} in my ender chest: !bring ${item.word} from ender` : undefined; // Track EC1
@@ -187,8 +237,22 @@ export class BringController {
     if (boxes > 0) parts.push(boxes === 1 ? 'a full shulker box comes along' : `${boxes} full shulker boxes come along`);
     if (plan.sources.some((s) => s.extract)) parts.push('some taken out of a shulker box, which goes back');
     if (plan.short > 0) parts.push(`only ${want - plan.short} known: ${plan.short} short${enderHint ? `; ${enderHint}` : ''}`);
-    const who = 'player' in to ? to.player : 'home';
-    reply(`bringing ${itemsText(want, item.boxes ? 'shulker_box' : item.word)} to ${who}${parts.length ? ` (${parts.join(', ')})` : ''}${note}${this.h.processes.paused ? ' (held: !resume)' : ''}`);
+    const who = bringTarget(job);
+    this.begin(job, `bringing ${itemsText(want, item.boxes ? 'shulker_box' : item.word)} to ${who}${parts.length ? ` (${parts.join(', ')})` : ''}${note}`, reply);
+  }
+
+  /** Track RF35: brings sent while one runs, started in their own command's scope when it ends. */
+  readonly queue: { job: BringJob; reply: (m: string, tag?: TagLike) => void; scope: CommandScope | undefined }[] = [];
+
+  /** The start line and the start, or (Track RF35) a place in the queue behind the bring under way. */
+  private begin(job: BringJob, head: string, reply: (m: string, tag?: TagLike) => void): void {
+    const busy = this.job && !this.job.process.done;
+    if (busy && this.queue.length >= BRING_QUEUE_MAX) return reply(`bring: ${plural(this.queue.length, 'bring')} wait already (!bring stop ends them)`);
+    reply(`${head}${busy ? ` (after the bring under way${this.queue.length ? ` and ${plural(this.queue.length, 'other')}` : ''})` : this.h.processes.paused ? ' (held: !resume)' : ''}`);
+    if (busy) {
+      this.queue.push({ job, reply, scope: currentScope() });
+      return;
+    }
     this.start(job, reply);
   }
 
@@ -200,16 +264,22 @@ export class BringController {
       const line = endLine(job, r);
       this.last = { job, result: r, line };
       if (this.job === entry) this.job = undefined;
-      reply(line, 'quiet');
+      // (Track RF35: a stopped bring ends the ones waiting too; one that ended by itself starts the next)
+      const dropped = r ? 0 : this.queue.splice(0).length;
+      reply(dropped ? `${line}; ${plural(dropped, 'waiting bring')} dropped` : line, 'quiet');
+      const next = r ? this.queue.shift() : undefined;
+      if (next) inScope(next.scope, () => this.start(next.job, next.reply));
     });
   }
 
   stop(): string {
     const j = this.job;
-    if (!j || j.process.done) return 'bring: nothing to stop';
+    const waiting = this.queue.splice(0).length;
+    const also = waiting ? ` and ${plural(waiting, 'waiting bring')}` : '';
+    if (!j || j.process.done) return waiting ? `stopped ${plural(waiting, 'waiting bring')}` : 'bring: nothing to stop';
     const line = j.process.status().line;
     this.h.processes.stop(j.process, 'stopped');
-    return `stopped ${line}`;
+    return `stopped ${line}${also}`;
   }
 
   status(): string {
@@ -261,10 +331,15 @@ export function registerBringCommands(d: CommandDeps, extra: BringExtra = {}): B
   const runner: BringRunner = {
     withdraw: (cancelled, job): Promise<WithdrawReport> => (job.ender ? fromEnder(cancelled, job) : logistics.withdraw(cancelled, { item: job.item, want: job.want })),
     deliver: async (cancelled, job) => {
+      if ('here' in job.to) return { ok: true, at: 'here' }; // Track RF35
       if ('home' in job.to) return goHome(cancelled);
       const name = job.to.player;
       let feet = pve.playerFeet(name);
-      if (!feet) return goHome(cancelled, `${name} is not online, so I took them home`);
+      if (!feet) {
+        // Track RF35: kept where the bot stands, unless home is near and the items came from there
+        const f = offlineFallback(job, name, homeOff(mob.position(), homePoint()));
+        return f.at === 'home' ? goHome(cancelled, f.fallback) : f;
+      }
       // trip readiness (come's rule): a long trip with food or health below 14 eats first
       if (pve.prepNeeded(feet)) await pve.prepare(() => !cancelled(), () => undefined, feet);
       if (cancelled()) return interrupted('player');
@@ -304,6 +379,8 @@ export function registerBringCommands(d: CommandDeps, extra: BringExtra = {}): B
     home: homePoint,
     runner,
     settings: d.settings,
+    online: (name) => pve.playerFeet(name) !== undefined, // Track RF35
+    position: () => mob.position(),
     ...(home.ender
       ? {
           ender: {

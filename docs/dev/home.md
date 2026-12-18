@@ -605,7 +605,8 @@ with no cache directory (the e2e) the home control keeps one in memory (`HomeCon
 (commands-home) reads every ender chest window the bot opens, on the open, on each `Inventory.onChange` of that window
 and on the close, and marks the cell `seen`; a block update that removes a known ender chest forgets it.
 
-**The session** (`EnderOps.session`, one at a time, `busy`):
+**The session** (`EnderOps.session`, one at a time, `busy`; Track RF35: a second one waits for the first up to
+`BUSY_WAIT_MS` 30 s, or until its own job is cancelled, before `busy with the ender chest`):
 
 | Step | Rule |
 |---|---|
@@ -624,7 +625,9 @@ and a collect filtered to the ender chest within 4, then 6 blocks. Without one i
 **The Digger's guard** (skills/dig/digger.ts): an ender chest is never `pullTool`'s target, and `dig` answers
 `ender_chest_kept` unless `ownEnder` is set, then `no_silk_touch` unless the slot used holds a Silk Touch pickaxe. Every
 other dig (a quarry, a build clear, a dig way) fails on it; the planner already never digs one (a protected
-block, terrain/classify.ts).
+block, terrain/classify.ts). Track RF35: a build clear leaves one out of its plan (`Plan.spared`, `1 ender chest left
+standing at x y z (never dug)` in the plan line, no `missing` in the end line); `!mine ender_chest` ends with why
+(`the ender_chest I know near is left alone: protected (...)`, tasks/process/mine.ts `leftAloneWords`).
 
 **Commands.** `!put <item> [n] in ender` / `!put slot <n> in ender` (`parsePutArgs` with `at: 'ender'`; a `!put ... in
 x y z` naming an ender chest points to the ender form) run a `WorkProcess('put')` around `EnderOps.put` (a resumed run
@@ -634,12 +637,19 @@ too few names the ender count (`12 in my ender chest: !bring diamond from ender`
 (`GetController.enderChest`, wired by commands-home) counts 8 obsidian and an eye of ender each with `Supply.available`
 (carried, the carried boxes, the chests at home); short, it says what and stops; else `Supply.ensure` each (home: true)
 and the crafter makes them. The eye of ender is in `neverConsume` and `INGREDIENT_ONLY_FOR` lets it be an ingredient of
-the ender chest only (`keepFor`, the crafter's `kept`). `!stock ender` is `enderStatusLine`.
+the ender chest only (`keepFor`, the crafter's `kept`). `!stock ender` is `enderStatusLine` (`enderListing`; `!stock ender_chest`
+counts ender chests as any item). Track RF35: `!put`'s end line is the command's answer (`endAnswer`, chat/scope.ts
+`answerLater`): the panel's POST /api/cmd waits for it, not only its first 3 s.
 
 **The stash step** (skills/container/stash.ts `viaEnder`, `Stash.ender`, `stashEnder` on): after the chest, before the
 first drop and the shulker box, when an ender chest stands within 6 blocks or the carried one and a Silk Touch pickaxe
 are carried, the memory says it has room, and something of `packClass` 0 or 1 is carried. It deposits those stacks in
-packing order (no shulker box, no filler, no junk); the step line is `my ender chest at x y z: moved ...`.
+packing order (no shulker box, no filler, no junk); the step line is `my ender chest at x y z: moved ...`. What goes
+in is `enderMoves` (Track RF35): those stacks less what the bot uses itself: all gunpowder and paper (`ENDER_KIT_KEEP`,
+the rockets' makings; Realm check 35 put the 22 gunpowder in as value), the arrows while `mobBow` is on, the unload's
+`heldBack` reserves (crops, seeds, milk, sugar cane, by the live settings), `KEEP_LOOSE` (water bucket, buckets,
+torches, bone meal, crafting table, ender pearls, a chest) and `MEMBRANE_KEEP` phantom membranes; a kind kept in part
+keeps its smallest stacks.
 
 **The Nether trip** (`NetherTripDeps.enderSpares`, `netherEnderSpares` off): before `park`, the stray elytras that
 `enderRefusal` allows (no Mending, not the one the flight kit flies with) go into the ender chest; their slots are not
@@ -773,9 +783,21 @@ stacks (64 tuff, 64 calcite)`). `Supply.ensure` says a full inventory in words: 
 
 `!come`'s walk: the tracked player (the follower's `come`, within 2 blocks), else the locator bar's position (up to 4
 legs, then the tracked player), trip readiness first (a long trip with food or health below 14 eats and puts armour
-on). `home` (or the console, or a player who is not online): a walk to within 2 blocks of the home point, and the
-reply says why (`Steve is not online, so I took them home`). The items stay in the bot's inventory (`!drop torch 64`
-hands them over).
+on). `home`: a walk to within 2 blocks of the home point. Nobody to bring to (Track RF35, chat/commands-bring.ts):
+a plain `!bring` for a player not online (`BringHost.online`: the PvE tracker sees no such player) or from the console
+starts only when home is within `BRING_HOME_NEAR` (64) blocks on the level, else the command refuses at once
+(`bring: Steve is not online and home is 500 blocks off: nobody to bring coal to (...)`); a bring from the ender chest
+then gets `to: { here: true }` and ends where it stands (`DeliverResult.at` `here`, `took 5 diamonds (...); I keep them
+here`). A player gone on the way (`offlineFallback`): home within 64 blocks (`Steve is not online, so I took them
+home`), else kept here with the distance said; an ender bring always kept here. All of it is `done`: everything asked
+for came (Realm check 35 left `job bring partly done` for 5 of 5). The items stay in the bot's inventory (`!drop torch
+64` hands them over).
+
+A bring sent while one runs is queued (`BringController.queue`, at most `BRING_QUEUE_MAX` 8, `(after the bring under
+way)`), never replacing the running one, and started in its own command's scope (chat/scope.ts `inScope`) when that one
+ends; a stop drops the queue (`; 2 waiting brings dropped`). `EnderOps.session` waits for a session under way up to
+`BUSY_WAIT_MS` (30 s) before `busy with the ender chest` (Realm check 35: a second bring 6 s after the first stopped
+it and then failed busy at once).
 
 `BringProcess` (tasks/process/bring.ts) is a user process (priority 40) with two phases; a pre-emption (flee, guard,
 night, a newer command, `!pause`) cancels the running step and the phase runs again on resume: the withdrawal takes

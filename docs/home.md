@@ -188,7 +188,7 @@ opened. Of the bows in the chests one stays when the bot has none, and 8 membran
 |---|---|---|
 | what | makes new items: gathers, mines, hunts, farms | takes items already stored in the chests at home |
 | from | the world | the chests the bot remembers (`!stock`) |
-| ends | where the job ends; at home the bot unloads it | at the player (within 2 blocks), or home with `home`, from the console, or when the player is not online |
+| ends | where the job ends; at home the bot unloads it | at the player (within 2 blocks), or home with `home`; for nobody online (or the console) home when it is within 64 blocks, else refused |
 | hint | `getting 16 iron: the chests hold 128 (!bring iron 16 fetches it); mining iron_ore anyway` (`getSuggestsBring`) | `bring: no torch in the 5 containers I know (!stock torch; !get torch makes new ones)` |
 
 The same item words work for both (`iron`, `wood`, `coal`, `diamonds`); `!bring` also knows any item the chests hold
@@ -208,7 +208,17 @@ over. In plain speech, "bring me 64 torches" and "fetch some coal from home" are
 | `!bring status` | `bring: bring 64 torch to Steve: walking to Steve, 12 blocks of walk left (running)`, or `bring: idle (last: brought ...)` |
 | `!bring stop` | `stopped bring ...`, or `bring: nothing to stop` |
 
-A player who is not online gets the items taken home: `Steve is not online, so I took them home`.
+A bring never starts a long walk for nobody. A plain `!bring` for a player who is not online, or from the console
+(which has no position), more than 64 blocks from home is refused at once: `bring: Steve is not online and home is
+500 blocks off: nobody to bring coal to (!bring coal home fetches them home)`; within 64 blocks it takes them home. A
+player who goes offline on the way gets the items taken home when home is within 64 blocks (`Steve is not online, so
+I took them home`), else kept where the bot stands (`Steve is not online, so I keep them here (home is 900 blocks
+off)`). Either way the job is done, not partly done: everything asked for came. `!bring ... from ender` with the
+asker offline or from the console keeps them where the bot stands (see "The ender chest" below); only `home` said
+walks home.
+
+A `!bring` sent while one runs waits behind it (`... (after the bring under way)`, up to 8) and starts, in its own
+command's name, when that one ends; `!bring stop` ends the running one and the waiting ones.
 
 ### Room for a take
 
@@ -293,14 +303,22 @@ it goes.
   up again. Only a Silk Touch pickaxe picks an ender chest up (any other pickaxe breaks it into 8 obsidian), so without
   one the bot leaves it standing and remembers it; the next time it uses that one with a Silk Touch pickaxe carried, it
   picks it up. `!bring` without `from ender` takes from the chests only; when they hold too few it names the ender
-  chest (`12 in my ender chest: !bring diamond from ender`).
+  chest (`12 in my ender chest: !bring diamond from ender`). A bring out of it for a player who is not online, or from
+  the console, keeps the items where the bot stands (`took 5 diamonds (from my ender chest, set down and picked up
+  again); I keep them here`): only `home` said walks home. A second use while one runs waits for it (up to 30 s). A
+  `!put`'s line comes when it is done, and is the answer the web panel shows.
 - **A full inventory far from home.** With an ender chest and a Silk Touch pickaxe carried (`stashEnder`, on), the
   stash step puts the job's finds and other items of value (ores, ingots, gems, not blocks or junk) into the ender chest
-  before it fills a shulker box or walks home ([get.md](get.md) "A full inventory").
+  before it fills a shulker box or walks home ([get.md](get.md) "A full inventory"). What the bot itself uses stays
+  carried: all gunpowder and paper (the rockets' makings), the arrows while `mobBow` is on, the reserves the unload
+  keeps (food, seeds, milk, sugar cane), the water bucket, buckets, torches, bone meal, a crafting table, ender pearls
+  and 8 phantom membranes; tools, armour, elytras, food, totems and rockets never go in.
 - **The Nether trip's spare elytras** may go into the ender chest instead of a chest at home (`netherEnderSpares`,
   off). They stay there. A Mending elytra and the elytra it flies with never go into the ender chest.
 - **Safe for you.** Your own ender chest items are yours alone: the bot cannot see or take them, even from an ender
-  chest you placed. The bot never breaks an ender chest it did not place itself: one you placed stays where it is.
+  chest you placed. The bot never breaks an ender chest it did not place itself: one you placed stays where it is. A
+  `!build clear` over one leaves it out (`1 ender chest left standing at x y z (never dug)`), and `!mine ender_chest`
+  says it leaves them alone.
 
 ## Settings
 

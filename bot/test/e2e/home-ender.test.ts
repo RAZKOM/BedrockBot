@@ -6,12 +6,17 @@
 //             pickaxe breaks it into obsidian); a dig of it by any other skill is refused and it still stands; `!bring
 //             diamond 5 from ender` takes them out of that standing one (no dig)
 //   silk      a Silk Touch diamond pickaxe: the next `!put` uses the standing one and picks it up again; one more `!put`
-//             sets the carried one down and picks it up; `!bring diamond 10 from ender` the same; at the end the bot
+//             sets the carried one down and picks it up; `!bring diamond 10 from ender to home` the same; at the end the bot
 //             carries 20 diamonds and its ender chest, and no ender chest stands in the area
+//   RF35      40 blocks from home `!bring diamond 5 from ender to Nobody` (no such player online) takes them out and keeps
+//             them where the bot stands, no walk (on 3cc5e044 it walked home); the stash step with the inventory full keeps
+//             22 gunpowder and 9 paper carried and puts the diamonds and raw iron in (on 3cc5e044 the gunpowder went in);
+//             a `!bring ... from ender` from the console (no position) keeps them where the bot stands
 // On 7023a4d8 none of this exists (`!put ... in ender` is a usage error, `!get ender_chest` crafts with the eye as any
 // ingredient and nothing opens an ender chest: the chest skill answered `not_a_container:ender_chest`).
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { stashFor } from '../../src/skills/container/stash.ts';
 import type { Hotbar } from '../../src/world/hotbar.ts';
 import { clearAreaHome, E2E, FEET_Y, homeCmd, prepareServer, privateArea, sleep, startHomeBot, teleport, until, type HomeBot } from './home-truth.ts';
 
@@ -122,8 +127,9 @@ describe.skipIf(!E2E)('@bds home: the bot\'s ender chest (Track EC1)', () => {
     await sleep(500);
     expect(standing(b)).toEqual(at);
     // the standing one is used by !bring (no dig)
-    const back = await run(b, '!bring diamond 5 from ender', (s) => s.startsWith('brought ') || s.startsWith('bring: '), 90_000);
-    expect(back).toMatch(/^brought 5 diamonds/);
+    // (Track RF35: from the console, which has no position: kept where the bot stands)
+    const back = await run(b, '!bring diamond 5 from ender', (s) => s.startsWith('brought ') || s.startsWith('took ') || s.startsWith('bring: '), 90_000);
+    expect(back).toMatch(/^took 5 diamonds \(from the ender chest at -?\d+ -?\d+ -?\d+\); I keep them here$/);
     expect((await b.truth.counts(b.name)).diamond).toBe(20);
     expect(standing(b)).toEqual(at);
     expect(b.home.enderMemory!().counts()).toEqual({});
@@ -142,7 +148,7 @@ describe.skipIf(!E2E)('@bds home: the bot\'s ender chest (Track EC1)', () => {
     expect(standing(b)).toEqual([]);
     expect(b.home.enderMemory!().counts()).toEqual({ diamond: 10 });
     expect((await b.truth.counts(b.name)).diamond).toBe(10);
-    const back = await run(b, '!bring diamond 10 from ender', (s) => s.startsWith('brought ') || s.startsWith('bring: '), 90_000);
+    const back = await run(b, '!bring diamond 10 from ender to home', (s) => s.startsWith('brought ') || s.startsWith('bring: '), 90_000); // (Track RF35: `home` said: taken home)
     expect(back).toMatch(/^brought 10 diamonds home \(from my ender chest, set down and picked up again/);
     const counts = await b.truth.counts(b.name);
     notes.push(`at the end: ${JSON.stringify(counts)}`);
@@ -152,5 +158,44 @@ describe.skipIf(!E2E)('@bds home: the bot\'s ender chest (Track EC1)', () => {
     expect(standing(b)).toEqual([]);
     expect(b.home.enderMemory!().counts()).toEqual({});
     notes.push(`ender log:\n    ${b.logs.filter((x) => x.includes('ender')).slice(-30).join('\n    ')}`);
+  }, 300_000);
+
+  it('Track RF35: a bring from it for a player not online keeps them where the bot stands; the stash step keeps the gunpowder out', async () => {
+    const b = bot!;
+    const inv = b.built.mobility!.world.inventory;
+    const put = await run(b, '!put diamond 10 in ender', (s) => s.startsWith('put: '), 60_000);
+    expect(put).toBe('put: 10 diamond into my ender chest, set down and picked up again');
+    // 40 blocks from home: RC35's bring walked home (20 101 blocks) with its asker offline
+    const off = { x: area.x + 40, z: area.z };
+    await clearAreaHome(b.truth, off, 6, 5);
+    await teleport(b, { x: off.x + 0.5, y: F, z: off.z + 0.5 });
+    const t0 = Date.now();
+    const kept = await run(b, '!bring diamond 5 from ender to Nobody', (s) => s.startsWith('brought ') || s.startsWith('took ') || s.startsWith('bring: '), 90_000);
+    expect(lastLines[0]).toMatch(/^taking 5 diamonds out of my ender chest .*\(Nobody is not online: I keep them here\)$/);
+    expect(kept).toMatch(/^took 5 diamonds \(from my ender chest, set down and picked up again\); I keep them here$/);
+    const at = b.task.position()!;
+    notes.push(`kept at ${at.x.toFixed(1)} ${at.y.toFixed(1)} ${at.z.toFixed(1)}, ${Math.hypot(at.x - (off.x + 0.5), at.z - (off.z + 0.5)).toFixed(1)} from where it stood (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    expect(Math.hypot(at.x - (off.x + 0.5), at.z - (off.z + 0.5))).toBeLessThan(3); // no walk home
+    expect((await b.truth.counts(b.name)).diamond).toBe(15);
+    // the stash step: the inventory full of cobblestone with 22 gunpowder, 9 paper, 15 diamonds, 64 raw iron: the
+    // diamonds and the iron go into the ender chest, the flight kit's makings stay carried (RC35: the 22 gunpowder went in)
+    b.settings.set('stashEnder', 'on');
+    await b.truth.ok('give', [b.name, 'gunpowder', 22]);
+    await b.truth.ok('give', [b.name, 'paper', 9]);
+    await b.truth.ok('give', [b.name, 'raw_iron', 64]);
+    await until(() => (inv.count('gunpowder') === 22 && inv.count('paper') === 9 && inv.count('raw_iron') === 64 ? true : undefined), 10_000, 'the kit in the model');
+    const free = inv.freeSlots().length;
+    await b.truth.ok('give', [b.name, 'cobblestone', 64 * free]);
+    await until(() => (inv.freeSlots().length === 0 ? true : undefined), 10_000, 'the inventory full');
+    const st = stashFor(b.processes)!;
+    const ok = await st.ifFull({ label: 'mine', wanted: (n) => n === 'diamond' });
+    const counts = await b.truth.counts(b.name);
+    notes.push(`stash ${String(ok)}: ${JSON.stringify(st.attempts.at(-1)?.steps)}; carried ${JSON.stringify(counts)}; ender ${JSON.stringify(b.home.enderMemory!().counts())}`);
+    expect(counts.gunpowder).toBe(22);
+    expect(counts.paper).toBe(9);
+    expect(counts.diamond ?? 0).toBe(0);
+    expect(counts.raw_iron ?? 0).toBe(0);
+    expect(b.home.enderMemory!().counts()).toMatchObject({ diamond: 20, raw_iron: 64 });
+    expect(counts.ender_chest).toBe(1);
   }, 300_000);
 });

@@ -80,7 +80,7 @@ Coordinates are block coordinates; `~` is the bot's own feet coordinate and `~N`
 | Command | Reply |
 |---|---|
 | `!build fill x1 y1 z1 x2 y2 z2 <block> [fetch]` | `building fill 5x3x5 cobblestone: 75 to place`, at the end `build fill 5x3x5 cobblestone: done, 75 / 75 placed, 0 skipped in 56 s (80 blocks/min)`. Every free cell (air, grass, water is refused) of the box; cells holding the block already count as done, other blocks are left (`3 occupied (left)`) |
-| `!build clear x1 y1 z1 x2 y2 z2` | `building clear 5x3x5: 75 to dig` ... `build clear 5x3x5: done, 75 / 75 dug, 0 skipped in 113 s (40 blocks/min)`; the drops are picked up |
+| `!build clear x1 y1 z1 x2 y2 z2` | `building clear 5x3x5: 75 to dig` ... `build clear 5x3x5: done, 75 / 75 dug, 0 skipped in 113 s (40 blocks/min)`; the drops are picked up. An ender chest in the box is left out of the plan, said once (`1 ender chest left standing at x y z (never dug)`); the rate counts only the cells dug, placed or replaced, and a clear's end line names no `missing` blocks |
 | `!build replace x1 y1 z1 x2 y2 z2 <from> <to> [fetch]` | every `<from>` in the box is dug and `<to>` placed in its cell (`replaced`) |
 | `!build wall x1 y z1 x2 z2 <height> <block> [fetch]` | a wall along the line (x1, z1) -> (x2, z2) (straight or diagonal, 8-connected), from y up |
 | `!build floor x1 y z1 x2 z2 <block> [fetch]` | a one-block-high rectangle at y |
@@ -443,7 +443,7 @@ is not counted.
 - **Verify**: every placement is checked in the world model after the server's `update_block` (the
   block name at the cell, and for a structure file's blocks the states the click chooses: see "Block
   states"), every dig too (no collision box left). A failed step is retried twice (walking again),
-  then skipped and reported (`skipped: x y z (place: place: rejected)`).
+  then skipped and reported (`skipped: x y z (place: rejected)`).
 
 ## Scaffolding (`buildScaffold`, default on)
 
@@ -2369,6 +2369,11 @@ an empty bucket when no full one is there (materials.ts `bucketGear`); the runne
 site (skill bucket.ts) before columns a fall off would hurt (runner.ts `fillGear`; a fill that found no water is not
 tried again for 10 minutes). On a live server an unload at home stored the bucket in a chest, and the build's columns
 then came down by walks and digs for 9 hours, with no water drop at all.
+
+Track RF35: a low build needs no bucket. A build whose cells span at most `LOW_BUILD_SPAN` (4) heights and whose plan
+stands on no column higher than `STEP_DROP` (3) is placed from the ground and steps down from every column: its bill
+lists no water bucket (materials.ts `bucketWanted`, `lowBuild`). Realm check 35 billed a wall of 4 stone bricks, 1
+high, `water_bucket 1: have 1 at home` (the rising column, `buildRise` 16, asked for one on any build).
 
 ### Measured (Track B28, BDS 1.26.60, flat, peaceful but for the knock)
 
@@ -4461,6 +4466,11 @@ level) and lie on the floor.
 - **The ladder climb's top** (runner.ts `ladderShaft`, RIM_IN). Off the top rung the jump is held only until the feet
   are over the rim's level, then the body sneaks, and the push stops RIM_IN (0.4) into the rim's cell: the jump and push
   held until the body stood on the rim carried it 7.5 blocks past it in hops, and it walked back.
+- **The ladder climb's move corrections** (Track RF35, skills/place/place.ts `predictCells`). While a placement click
+  waits for its answer the movement model sees the clicked cell as a full block; that view dropped the ladders' and
+  vines' climbing, so on every ladder put up ahead the body fell in the model for 2 or 3 ticks (no climb clamp, no sneak
+  hold) while the server held it: 16 corrections of 0.23 to 0.93 up a shaft of 30 on BDS (10 to 18 on a Realm). The
+  view keeps the climbing now: 0 corrections on the same climb (e2e build-deep `shaftladder`).
 - **No pickup into the clear's pit**: once a clear's stair is dug its pit is marked out of every walk for the pickups
   (dev/wood.md "Collect": no fall into a pit).
 

@@ -126,7 +126,7 @@ describe('Track B27: a column none of whose cells can be clicked is not climbed'
     expect(await t.r.run()).toEqual({ state: 'done' });
     expect(t.bot.pillarJumps).toBe(0);
     expect(t.r.stats.idleColumns).toBe(1);
-    expect(t.r.stats.skipped.map((s) => s.reason)).toEqual(['place: place: rejected', `place: waited: waits for ${t.under.x} ${t.under.y} ${t.under.z} (nothing else to click)`]);
+    expect(t.r.stats.skipped.map((s) => s.reason)).toEqual(['place: rejected', `place: waited: waits for ${t.under.x} ${t.under.y} ${t.under.z} (nothing else to click)`]);
   });
 
   it('a cell with another side to click goes: the column is climbed as before', async () => {

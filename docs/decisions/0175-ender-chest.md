@@ -51,3 +51,13 @@ any recipe's ingredient. A plain pickaxe breaks an ender chest into 8 obsidian, 
 - The ender chest's window takes the chest's slot type (`container`); see [../dev/home.md](../dev/home.md) "Slot types".
 - Open: the bot does not empty its ender chest into the home chests by itself, and `!bring` does not take from it
   unasked; the panel's Bring picker offers only what the chests hold.
+
+## Addendum: where a bring out of it ends, and what stays out of it (Track RF35)
+
+- A bring out of the ender chest goes to a player who is online and named (or the asker), or home when `home` is said.
+  For an asker who is not online, or the console, it keeps the items where the bot stands; it never starts a walk home
+  for nobody (Realm check 35: such a bring started a walk of 20 101 blocks home). A plain `!bring` with nobody to bring
+  to takes the items home only when home is within 64 blocks, else it is refused.
+- What the bot uses itself never goes into the ender chest by the stash step: all gunpowder and paper (like the rockets
+  they make), the arrows while `mobBow` is on, the unload's reserves and the items its skills take loose (the fall
+  guard's water bucket, torches, bone meal). Realm check 35 put the 22 gunpowder of the rocket reserve in.
