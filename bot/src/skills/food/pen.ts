@@ -221,16 +221,45 @@ export interface PenLeaveDeps {
   position(): Vec3;
 }
 
+/** Track RF29 (gate.ts): the goto's failure reason at a pen gate that stayed crowded (nav/navigator.ts gateWait). */
+export const GATE_CROWDED = 'gate_crowded';
+/** Track RF29: a walk out of a pen whose gate stays crowded steps aside and tries again this many times, then goes out anyway. */
+export const LEAVE_TRIES = 2;
+
+/** A walk that failed for a reason that skips its target (no way, or a pen gate that stayed crowded: gate.ts). */
+export function walkSkips(r: SkillResult): r is Extract<SkillResult, { ok: false }> {
+  return !r.ok && (r.reason === 'unreachable' || r.reason === GATE_CROWDED);
+}
+
+/**
+ * Track RF29: where the bot steps aside in a pen while its gate is crowded: the interior cell across from the gate
+ * (the far side's middle), out of the animals' way.
+ */
+export function penAside(pen: Pen, gate: Vec3): Vec3 {
+  const x = gate.x < pen.min.x ? pen.max.x : gate.x > pen.max.x ? pen.min.x : Math.min(pen.max.x, Math.max(pen.min.x, gate.x));
+  const z = gate.z < pen.min.z ? pen.max.z : gate.z > pen.max.z ? pen.min.z : Math.min(pen.max.z, Math.max(pen.min.z, gate.z));
+  return { x: x + 0.5, y: pen.y, z: z + 0.5 };
+}
+
 /**
  * Out of a pen the bot stands in (or in whose gate it stands): walk 3 blocks out through the nearest
  * gate (`closeDoors`: the planner closes a gate it opened), then close every open gate of the pen
  * within reach (a gate that was already open is not closed by the walk). The animals stay in.
+ * Track RF29: a gate an animal of the pen stays at (the walk ends `gate_crowded`) is waited out from the pen's far
+ * side, LEAVE_TRIES times; the last walk opens it all the same (gateForce): the bot is not shut in.
  */
 export async function leavePen(d: PenLeaveDeps, pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; walked: boolean; closed: number; reason?: string | undefined }> {
   const me = d.position();
   if (!inPenOrRim(pen, me) || cancelled()) return { ok: true, walked: false, closed: 0 };
   const gates = penGates(d.world, pen);
-  const r = await d.mover.goto({ type: 'near', p: penExit(pen, me, gates.map((g) => g.p)), r: 1 }, { timeoutTicks: 400, closeDoors: true });
+  const exit = penExit(pen, me, gates.map((g) => g.p));
+  let r = await d.mover.goto({ type: 'near', p: exit, r: 1 }, { timeoutTicks: 400, closeDoors: true });
+  for (let i = 0; i < LEAVE_TRIES && !r.ok && r.reason === GATE_CROWDED && !cancelled(); i++) {
+    const g = [...gates].sort((a, b) => Math.hypot(a.p.x - exit.x, a.p.z - exit.z) - Math.hypot(b.p.x - exit.x, b.p.z - exit.z))[0];
+    if (g) await d.mover.goto({ type: 'near', p: penAside(pen, g.p), r: 1 }, { timeoutTicks: 200 });
+    if (cancelled()) break;
+    r = await d.mover.goto({ type: 'near', p: exit, r: 1 }, { timeoutTicks: 400, closeDoors: true, ...(i === LEAVE_TRIES - 1 ? { gateForce: true } : {}) });
+  }
   if (cancelled()) return { ok: false, walked: r.ok, closed: 0, reason: 'interrupted' };
   const closed = await closePenGates(d, pen, cancelled);
   return { ok: r.ok, walked: true, closed, reason: r.ok ? undefined : r.reason };

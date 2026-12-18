@@ -24,8 +24,8 @@ import { respawnClaimed } from '../skills/test/recovery.ts';
 import { registerGoal } from '../tasks/goals.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { EggsChore, eggAreas, EggsProcess, eggsReply, type EggsDeps } from '../tasks/process/eggs.ts';
-import { ShearProcess, shearReply, type ShearDeps } from '../tasks/process/shear.ts';
+import { EggsChore, eggAreas, EggsProcess, eggsReply, eggsStatusLast, type EggsDeps } from '../tasks/process/eggs.ts';
+import { ShearProcess, shearReply, shearStatusLast, type ShearDeps } from '../tasks/process/shear.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { foodControllerOf, foodExtrasOf, isChoreTime } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
@@ -286,7 +286,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
       }
       if (a === 'status' && args.length === 1) {
         const now = running ? running.status().line : 'idle';
-        return reply(`shear: ${now}; near: ${nearLine(SHEAR_RADIUS)}; ${shearsLine(shearsNow())}${!running && lastShear ? `; last: ${lastShear}` : ''}`);
+        return reply(`shear: ${now}; near: ${nearLine(SHEAR_RADIUS)}; ${shearsLine(shearsNow())}${!running && lastShear ? `; last: ${shearStatusLast(lastShear)}` : ''}`);
       }
       const p = parseShearArgs(args);
       if ('error' in p) return reply(`usage: !shear [n 1..${SHEAR_MAX_N}] [colour] [r<radius 4..${SHEAR_RADIUS_MAX}>] | stop | status (${p.error})`);
@@ -321,7 +321,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
         const lying = picker.targets(eggAreas(mobility.loop.state.pos, EGG_RADIUS, home()));
         const ch = chore;
         const auto = `autoEggs ${d.settings.get('autoEggs') ? 'on' : 'off'}${ch.running ? ', running' : ''}${ch.lastWhy ? ` (${ch.lastWhy})` : ''}`;
-        return reply(`eggs: ${running ? running.status().line : 'idle'}; ${eggLine(lyingByKind(lying)).replace(/^no eggs$/, 'none')} lying near; ${eggCounts(inv.slots).total} carried; ${auto}${!running && lastEggs ? `; last: ${lastEggs}` : ''}`);
+        return reply(`eggs: ${running ? running.status().line : 'idle'}; ${eggLine(lyingByKind(lying)).replace(/^no eggs$/, 'none')} lying near; ${eggCounts(inv.slots).total} carried; ${auto}${!running && lastEggs ? `; last: ${eggsStatusLast(lastEggs)}` : ''}`);
       }
       const p = parseEggArgs(args);
       if ('error' in p) return reply(`usage: !eggs [r<radius 4..${EGG_RADIUS_MAX}>] | stop | status (${p.error})`);

@@ -1911,6 +1911,14 @@ or farm chest and a villager pass `nearBlockBound(body, block)`: `maxWay` = `nea
 `unreachable` under the bound is `no way of N blocks or less gets there: clear a way to it, or bring me closer`. A
 block in a closed room 6 off: 9 692 nodes and 11 ticks instead of 1.9 to 3.3 M nodes and up to the walk's timeout.
 
+**A spot up high** (Track RF29). A bounded search that touches unloaded world or meets its budget still answers
+`partial`, and its walk goes to the plan's end. For a goal over a floor the body reaches (a torch spot in a tower top
+with no stairs) that end is the floor under it: on the Realm a `!light` walk went 110 blocks in 20 s, 4 plans, and
+ended 15 blocks under the spot. `GotoOptions.partialUnder` (the light walks: `SPOT_UNDER`, the hand's reach 4) ends
+the goto `unreachable` at once when a plan that does not reach the goal ends more than that under the goal's block
+(`the nearest a plan gets is 15 blocks under the goal (x, y, z)`). The light probe reads its own `partial` the same
+way and says `none` (commands-light.ts `lightProbe`). The case: rf29.test.ts "RF29 3".
+
 ### A short walk that digs
 
 Decision record: [../decisions/0072-reachability.md](../decisions/0072-reachability.md) "Addendum: a short walk that

@@ -62,6 +62,14 @@ export function eggsReply(r: EggResult, carried: number): string {
   return `eggs: ${eggLine(r.picked)} picked up in ${Math.round(r.ms / 1000)} s, ${per.toFixed(1)} s an egg; ${carried} carried${tail.length ? `; ${tail.join('; ')}` : ''}`;
 }
 
+/**
+ * Track RF29: the last pass's end line as `!eggs status` says it after `last: `: without its own `eggs: ` head and
+ * without the eggs carried (the status line says both).
+ */
+export function eggsStatusLast(line: string): string {
+  return line.replace(/^eggs: /, '').replace(/; \d+ carried/, '');
+}
+
 export function eggsResult(r: EggResult, stoppedWhy?: string): JobResult {
   const got = Object.values(r.picked).reduce((a, b) => a + b, 0);
   if (stoppedWhy) return partial(stoppedWhy, { got });

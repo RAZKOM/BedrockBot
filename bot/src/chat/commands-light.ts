@@ -14,7 +14,7 @@ import { carried, planChain } from '../skills/craft/chain.ts';
 import { designDir } from '../skills/build/formats/index.ts';
 import { loadDesign } from '../skills/build/design/store.ts';
 import { LIGHT_USAGE, parseLightArgs, type LightArgs } from '../skills/light/args.ts';
-import { LightJob, planArea, type LightJobDeps } from '../skills/light/job.ts';
+import { LightJob, planArea, SPOT_UNDER, type LightJobDeps } from '../skills/light/job.ts';
 import type { LightPlan } from '../skills/light/plan.ts';
 import { craftableTorches, craftCarried, getTorches, type TorchPorts } from '../skills/light/torches.ts';
 import { lightPlan, torchWords } from '../skills/operator/operator.ts';
@@ -44,7 +44,11 @@ export function lightProbe(nav: ProbeNav): NonNullable<LightJobDeps['probe']> {
     const r = await probePath(nav, goal, from, { nodes: LIGHT_PROBE_NODES, ms: LIGHT_PROBE_MS, body: true, maxWay, noHurtFalls: true });
     if (!r) return { status: 'partial' };
     if (r.status === 'found') return { status: 'found', blocks: pathBlocks(r.path) };
-    return r.status === 'none' || (!r.limited && !r.unknown) ? { status: 'none' } : { status: 'partial' };
+    if (r.status === 'none' || (!r.limited && !r.unknown)) return { status: 'none' };
+    // Track RF29: cut (unloaded world or the budget) with its nearest end on a floor under a spot up high: the walk's
+    // plans end there too (GotoOptions.partialUnder), so no walk (Realm check 29: 110 blocks to the tower's floor)
+    const end = r.path.at(-1);
+    return end && 'p' in goal && end.y < goal.p.y - SPOT_UNDER ? { status: 'none' } : { status: 'partial' };
   };
 }
 

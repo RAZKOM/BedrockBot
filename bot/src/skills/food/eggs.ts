@@ -12,7 +12,7 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import type { BreedMover } from './breed.ts';
-import { insidePen, inPenOrRim, type Pen } from './pen.ts';
+import { insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
 
 /** The eggs a chicken lays (the temperate one, the cold and warm variants). */
 export const EGG_KINDS: readonly string[] = ['egg', 'brown_egg', 'blue_egg'];
@@ -205,7 +205,7 @@ export class EggPicker {
         if (!insidePen(pen, this.d.position())) {
           const w = await this.d.mover.goto({ type: 'near', p: { x: egg.pos.x, y: Math.floor(egg.pos.y), z: egg.pos.z }, r: 1 }, { timeoutTicks: EGG_PICK_TICKS, closeDoors: true });
           if (cancelled()) return finish('interrupted');
-          if (!w.ok && w.reason === 'unreachable') {
+          if (walkSkips(w)) {
             this.skip.add(egg.runtimeId);
             continue;
           }

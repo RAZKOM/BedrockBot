@@ -58,6 +58,7 @@ import { registerRoleCommands } from '../chat/roles.ts'; // decision 0155: membe
 import { registerRecoverCommands } from './recover-player.ts'; // decision 0165 addendum: !recover
 import { respawnClaimed } from '../skills/test/recovery.ts';
 import { formatChatLine } from '../chat/text.ts';
+import { PenGateGuard } from '../skills/food/gate.ts'; // Track RF29: the pen gate rule of every walk that closes its gates
 import type { RuntimeSettings } from '../config/settings.ts';
 import { settingsFromValues } from '../config/settings.ts';
 import type { Vec3 } from '../connection/types.ts';
@@ -269,6 +270,19 @@ export const afkTask: TaskDefinition = {
       // dig / place / doors / chests for every walk and for !gather (the settings decide what the planner may use)
       containers = new Containers(ctx.conn, mob.world.inventory, { logger: ctx.logger('gather') });
       mob.skills.attach({ hotbar: p.hotbar, containers, source: ctx.conn });
+      // Track RF29 (skills/food/gate.ts): no pen gate opens with an animal of the pen at it, nor with a food it follows in
+      // the hand; one out after the gate shut is said
+      mob.skills.nav.gateGuard = new PenGateGuard({
+        entities: () => mob.world.entities.values(),
+        blockAt: (q) => mob.world.blockAt(q),
+        hand: { get slots() { return mob.world.inventory.slots; }, get selected() { return mob.world.inventory.selected; }, select: (i) => void p.hotbar.select(i) },
+        waitTicks: (k) => mob.loop.waitTicks(k),
+        // a gate a walk left open (a fight took over its chase) is closed by the guard, with no look
+        me: () => mob.loop.state.pos,
+        close: (q) => mob.skills.user?.useBlock(q, { want: 'closed', look: false }) ?? Promise.resolve({ ok: false }),
+        tell: (m) => void ctx.chat.say(m),
+        log: ctx.logger('pen'),
+      });
       gather = new AfkGather({
         deps: {
           skills: settingsMover(mob.skills, settings),

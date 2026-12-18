@@ -22,7 +22,7 @@ import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import { ENCH_MENDING, enchantLevel, ENCH_UNBREAKING } from '../survival/tools.ts';
 import { feedTransaction, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
 import { wetCell } from './milk.ts';
-import { insidePen, inPenOrRim, type Pen } from './pen.ts';
+import { insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
 
 export const SHEARS = 'shears';
 export const SHEEP = 'sheep';
@@ -460,7 +460,7 @@ export class Shearer {
         const f = entityFeet(e);
         const r = await d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: 1.8 }, { timeoutTicks: 300, closeDoors: true });
         if (cancelled()) return 'interrupted';
-        if (!r.ok && r.reason === 'unreachable') return 'gone';
+        if (walkSkips(r)) return 'gone'; // no way, or the pen's gate stayed crowded (Track RF29)
         await this.closeBehind(rid, e, pen0, cancelled);
         if (cancelled()) return 'interrupted';
       }

@@ -85,7 +85,9 @@ rounds.
   40 000 nodes and 1 s); a search that finds no way within the bound has tried every way there is within it, and the
   spot is skipped at once, in well under a second. A walk is also capped in time, in its plans' length and in the
   blocks it walks (1.25 times its bound, from its planned way when the search found one), so a walk whose plans keep
-  ending short cannot wander. A spot skipped is not planned again, nor the cells within 2 of it, and the end line says
+  ending short cannot wander. When the search is cut (the edge of the loaded world, or its budget) and the nearest it
+  gets is more than 4 blocks under the spot (the floor of a tower whose top room has no stairs), the spot is skipped
+  as well, and a walk ends at once when its plan stops that far under the spot. A spot skipped is not planned again, nor the cells within 2 of it, and the end line says
   how many were skipped, with the hint that `instant` places them when the bot is op'd.
 - **A refused torch is not tried again.** When the server refuses a torch, its cell is not planned again in that job,
   and neither is that kind of torch (floor or wall) on that block: the planner takes a neighbour. The end line says

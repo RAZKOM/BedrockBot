@@ -56,6 +56,12 @@ export const SPOT_WAY_SLACK = 24;
 
 /** The light walks' rule: nothing dug, nothing placed, whatever the settings say (Track RF26, F2); no fall that hurts (Track RF28). */
 export const LIGHT_WALK: Readonly<GotoOptions> = Object.freeze({ allowBreak: false, allowPlace: false, digWay: false, hurtFalls: false });
+/**
+ * Track RF29: a torch's walk ends at once when its plan does not reach the spot and ends more than this under it
+ * (GotoOptions.partialUnder), and a probe's `partial` whose nearest end is that far under is `none`: the reach of the
+ * hand (TORCH_REACH). Realm check 29: a tower top's walk went 110 blocks in 20 s and ended on the floor 15 under it.
+ */
+export const SPOT_UNDER = TORCH_REACH;
 /** Track RF28: a walk is capped at this many times its bound in blocks walked (GotoOptions.maxWalk). */
 export const SPOT_WALK_FACTOR = 1.25;
 
@@ -157,10 +163,10 @@ export function spotBound(from: Vec3 | undefined, p: Vec3): number {
 export function spotWalk(from: Vec3 | undefined, p: Vec3, probe: ProbeVerdict | undefined): GotoOptions {
   if (probe?.status === 'found') {
     const way = Math.ceil(probe.blocks * 1.5 + SPOT_WAY_SLACK);
-    return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + Math.ceil(probe.blocks * SPOT_TICKS_A_BLOCK)), maxWay: way, maxWalk: Math.ceil(way * SPOT_WALK_FACTOR) };
+    return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + Math.ceil(probe.blocks * SPOT_TICKS_A_BLOCK)), maxWay: way, maxWalk: Math.ceil(way * SPOT_WALK_FACTOR), partialUnder: SPOT_UNDER };
   }
   const way = spotBound(from, p);
-  return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + way * SPOT_TICKS_A_BLOCK), maxWay: way, maxWalk: Math.ceil(way * SPOT_WALK_FACTOR) };
+  return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + way * SPOT_TICKS_A_BLOCK), maxWay: way, maxWalk: Math.ceil(way * SPOT_WALK_FACTOR), partialUnder: SPOT_UNDER };
 }
 
 export class LightJob {

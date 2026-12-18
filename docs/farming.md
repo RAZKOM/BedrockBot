@@ -109,7 +109,8 @@ farm new: done in 43 s: 24 of 24 tilled, 24 planted (0 seeds from 0 grass), wate
 In order it: gets a hoe when it has none (a stone one, else wooden); breaks grass and ferns around the plot for seeds
 (one seed from about 8 plants, for at most 150 s); fills its bucket at water nearby and pours it into the middle;
 tills and plants; puts a fence and a gate around the plot (the gate facing home), crafting them from the wood it has or
-the trees nearby; walks home. Run again, it only does what is left. The plot never touches your builds: when blocks
+the trees nearby; walks home. A fenced field with animals in it is a pen: its gate follows the pen gate rule in
+[food.md](food.md#the-pen-gate). Run again, it only does what is left. The plot never touches your builds: when blocks
 someone built are within `protectRadius` of home, the plot goes outside that area. The middle water cell is the
 `farm` waypoint.
 

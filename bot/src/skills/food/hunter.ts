@@ -12,7 +12,7 @@ import { entityFeet } from '../combat/hostiles.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { countHerd, foodItemCount, pickTarget, type FoodTarget, type HerdCount } from './finder.ts';
-import { inPenOrRim, insidePen, type Pen } from './pen.ts';
+import { inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
 import type { CollectOptions } from '../collect/collect.ts';
 import { isFoodDrop, isFoodItem, sweepItems } from '../collect/sweep.ts';
 
@@ -181,7 +181,7 @@ export class Hunter {
         if (t.pen && this.d.closeGates && insidePen(t.pen, this.d.position())) await this.d.closeGates(t.pen, cancelled);
         if (cancelled()) return { ...res, reason: 'interrupted' };
         // a near goal on a wandering mob may time out or end beside it; only a failed plan skips it
-        if (!r.ok && r.reason === 'unreachable') {
+        if (walkSkips(r)) {
           this.log.info(`food: ${t.kind} #${rid} unreachable (${r.reason}), skipped for ${IGNORE_MS / 1000} s`);
           this.ignore.set(rid, this.now() + IGNORE_MS);
           continue;

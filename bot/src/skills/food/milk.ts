@@ -23,7 +23,7 @@ import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../world/types.t
 import { bareType, entityFeet, entitySize, isPlayerEntity } from '../combat/hostiles.ts';
 import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import { feedTransaction, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
-import { insidePen, inPenOrRim, type Pen } from './pen.ts';
+import { insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
 
 export const MILK = 'milk_bucket';
 export const BUCKET = 'bucket';
@@ -594,7 +594,7 @@ export class Milker {
         const f = entityFeet(e);
         const r = await d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: 1.8 }, { timeoutTicks: 300, closeDoors: true });
         if (cancelled()) return 'interrupted';
-        if (!r.ok && r.reason === 'unreachable') return 'gone';
+        if (walkSkips(r)) return 'gone'; // no way, or the pen's gate stayed crowded (Track RF29)
         const pen = d.penOf?.(d.entities().get(rid) ?? e) ?? pen0;
         if (pen) this.pens.set(pen.id, pen);
         if (pen && d.closeGates && insidePen(pen, d.loop.state.pos)) await d.closeGates(pen, cancelled);

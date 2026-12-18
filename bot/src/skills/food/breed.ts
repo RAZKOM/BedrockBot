@@ -24,7 +24,7 @@ import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { foodKindOf } from './finder.ts';
-import { inPenOrRim, insidePen, type Pen } from './pen.ts';
+import { inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
 
 /** What each food animal eats to breed (Bedrock item ids without the namespace), preferred first. */
 export const BREED_FOOD: Readonly<Record<string, readonly string[]>> = {
@@ -474,7 +474,7 @@ export class Breeder {
       if (Math.hypot(aim().x - eye().x, aim().y - eye().y, aim().z - eye().z) > FEED_REACH - 0.5) {
         const r = await d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: 1.8 }, { timeoutTicks: 300, closeDoors: true });
         if (cancelled()) return 'interrupted';
-        if (!r.ok && r.reason === 'unreachable') return 'gone';
+        if (walkSkips(r)) return 'gone'; // no way, or the pen's gate stayed crowded (Track RF29)
         // walked into the pen: close the gate behind
         const pen = d.penOf?.(d.entities().get(rid) ?? e);
         if (pen && d.closeGates && insidePen(pen, d.loop.state.pos)) await d.closeGates(pen, cancelled);

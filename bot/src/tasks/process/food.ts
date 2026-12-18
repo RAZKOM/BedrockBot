@@ -224,11 +224,12 @@ export function keptLine(n: number, why: string): string {
 /**
  * Track RF28: the last fishing's end line as `!fish status` says it after `last: `: without its own `fish: ` head (the
  * status line has it: `fish: idle; ...; last: done: ...`), and once no raw fish is carried (the food chore cooked
- * them at home) without the promise to cook them: `; none left raw`.
+ * them at home) without the promise to cook them: `; none left raw`. Track RF29: the kept count with it (`1 raw fish kept
+ * (no fuel carried)` stayed after the fish left the inventory): none carried, the part is `none left raw`.
  */
 export function fishStatusLast(line: string, rawNow: number): string {
   const l = line.replace(/^fish: /, '');
-  return rawNow === 0 ? l.replace(`; ${COOK_PROMISE}`, '; none left raw') : l;
+  return rawNow === 0 ? l.replace(/\d+ raw fish kept \([^)]*\)(?:; I cook them at home)?/, 'none left raw') : l;
 }
 
 /** One hunt-then-cook job (shared by `!food`, `!cook` and the chore); resumable after a pause. */

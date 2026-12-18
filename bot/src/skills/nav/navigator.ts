@@ -484,6 +484,12 @@ interface ActionRun {
   undo?: boolean;
   /** a dig from water waits for the head to come out of the water since this tick. */
   headSince?: number;
+  /** Track RF29: the wait at a pen gate (GateGuard) began at this tick; `gateOk`: it may open; `gateWho`: what stood at it. */
+  gateSince?: number;
+  gateOk?: boolean;
+  gateWho?: string;
+  /** Track RF29: a guarded gate's close: the tick the walk saw it open. */
+  openedAt?: number;
 }
 
 /** Track DR1: a lever this goto flipped on to open an iron door / trapdoor: flipped back once the body is through. */
@@ -504,6 +510,8 @@ interface DoorToClose {
   axis: 0 | 2;
   /** Path index of the first node out of the door cell. */
   closeAt: number;
+  /** Track RF29: a fence gate a GateGuard watches: the tick the walk saw it open. */
+  openedAt?: number;
 }
 
 interface Active {
@@ -520,7 +528,7 @@ interface Active {
    * and the goal is not in it. The falls that hurt (level 2) then plan within a near walk's bound (closedBound).
    */
   closed?: boolean;
-  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk'>;
+  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder'>;
   pathOpts: PathOptions;
   path: PathNode[];
   status: PathResult['status'] | undefined;
@@ -695,6 +703,33 @@ const DIG_TIMEOUT = 600;
 const DIG_HEAD_WAIT = 40;
 const ACTION_TIMEOUT = 100;
 const DOOR_WAIT = 40;
+
+/**
+ * Track RF29 (skills/food/gate.ts, docs/dev/food.md "Pens"): what a walk asks at a fence gate before it opens it (a walk
+ * with closeDoors at every gate, any walk at a pen's), and tells when it saw it open and shut again.
+ */
+export interface GateGuard {
+  /** what keeps the gate at p shut now (`a sheep 1.2 from it`: a pen's animal at it), or undefined: it may open. */
+  crowd(p: Vec3): string | undefined;
+  /** the gate at p is a pen's: a walk without closeDoors closes it behind too, and waits as one with it. */
+  pen?(p: Vec3): boolean;
+  /** the walk stands at the gate at p, about to open it (once a gate a walk): a food that tempts animals out of the hand. */
+  arrive?(p: Vec3): void;
+  /** the walk gave up on the gate at p, still crowded after GATE_WAIT. */
+  gaveUp?(p: Vec3, who: string): void;
+  /** the walk saw the gate at p open. */
+  opened?(p: Vec3): void;
+  /** the walk saw the gate at p shut again after `ticks` open. */
+  closed?(p: Vec3, ticks: number): void;
+}
+/** Track RF29: ticks a walk waits at a crowded pen gate (GateGuard.crowd) before it ends `gate_crowded` (or opens it: gateForce). */
+export const GATE_WAIT = 100;
+/**
+ * Track RF29: a gate is closed behind as soon as the body's centre is this far past the gate cell's middle along the
+ * crossing (the shut gate's box is 0.25 thick round it, the body 0.6 wide: 0.43 clears it, and the server reads the
+ * body a tick behind, up to 0.28 at a sprint), not after the walk stopped on the next cell's centre (1.0).
+ */
+export const GATE_THROUGH = 0.75;
 /** a hatch is closed behind only from a node whose eye (feet + 1.62) is within this of its centre (UseSkill reach: 5 to its closest point). */
 const HATCH_CLOSE_REACH = 4.5;
 const EYE = 1.62;
@@ -914,6 +949,8 @@ export class Navigator {
   digWay: () => boolean;
   /** Track DR1: iron doors and trapdoors are passed with their own openers (PathOptions.ironDoors), read at every plan; settable (the session: setting `ironDoors`). */
   ironDoors: () => boolean = () => IRON_DOORS_DEFAULT;
+  /** Track RF29: asked at every fence gate a walk with closeDoors opens and at a pen's by any walk (skills/food/gate.ts PenGateGuard); none: no wait. */
+  gateGuard: GateGuard | undefined;
   /** a loaded column's section was re-sent since the last tick: the grid caches are dropped at the top of the next tick. */
   private gridDirty = false;
   /** block changes the planner reads (movement signature changed), numbered; worker answers older than a change near their path are dropped. */
@@ -1238,7 +1275,7 @@ export class Navigator {
       if (k !== undefined && this.blacklist.has(k)) skipped.push(k);
     }
     const nothingLeft = members ? members.length === 0 : skipped.length > 0;
-    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk'> = {
+    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder'> = {
       timeoutTicks: options.timeoutTicks ?? 6000,
       replanOnCorrection: options.replanOnCorrection ?? true,
       sprint: options.sprint ?? true,
@@ -1257,6 +1294,8 @@ export class Navigator {
       ...(options.maxWay !== undefined ? { maxWay: options.maxWay } : {}),
       ...(options.maxWalk !== undefined ? { maxWalk: options.maxWalk } : {}), // Track RF28: the walk's own cap
       ...(options.digWay === false ? { digWay: false } : {}), // this goto never digs a way
+      ...(options.gateForce ? { gateForce: true } : {}), // Track RF29: a crowded pen gate opened after the wait
+      ...(options.partialUnder !== undefined ? { partialUnder: options.partialUnder } : {}), // Track RF29: a spot up high
     };
     return new Promise((resolve) => {
       const report: GotoReport = {
@@ -3004,6 +3043,11 @@ export class Navigator {
         return;
       }
     }
+    // Track RF29: through a guarded gate: shut it now
+    if (this.gateThrough(a, s)) {
+      this.onLegDone(a);
+      return;
+    }
     const step = f.step(s, this.loop.command.yaw);
     this.loop.setCommand(step.cmd);
     if (step.done) {
@@ -3850,6 +3894,16 @@ export class Navigator {
     // between them until the goto's cap (lava:14:10, 1247 blocks). No progress: the corridor's failure, the next
     // level, or a failure counted
     if (res.status !== 'found' && res.path.length > 1) {
+      // Track RF29 (GotoOptions.partialUnder): the nearest a plan gets is a floor under a goal up high: no walk to it
+      const end = res.path.at(-1)!;
+      const gy = 'p' in a.goal ? a.goal.p.y : undefined;
+      if (a.opts.partialUnder !== undefined && gy !== undefined && search.wp === undefined && end.y < gy - a.opts.partialUnder) {
+        this.loop.release();
+        a.why = `the nearest a plan gets is ${gy - end.y} blocks under the goal (${end.x}, ${end.y}, ${end.z})`;
+        this.log.info(`goto: ${a.why}: giving up this walk`);
+        a.finish({ ok: false, reason: 'unreachable', note: a.why });
+        return false;
+      }
       const at = (n: PathNode): string => `${cellKey(n.x, n.y, n.z)}:${a.level}`; // (towards a corridor waypoint or the raw goal alike: they took turns, lava:14:10)
       // (and the body sent back off the path to the same cell again and again: a dead end whose plan-ahead led back
       // along the path, the skip-ahead onto the copy coming back, the off-path check, the same plans: hills:20:13
@@ -4016,7 +4070,7 @@ export class Navigator {
       const door = a.doors.find((d) => d.closeAt === a.legTo);
       if (door) {
         a.doors = a.doors.filter((d) => d !== door);
-        this.beginAction(a, { kind: 'close', node: a.legTo, queue: [door.p], axis: door.axis });
+        this.beginAction(a, { kind: 'close', node: a.legTo, queue: [door.p], axis: door.axis, ...(door.openedAt !== undefined ? { openedAt: door.openedAt } : {}) });
         return;
       }
       const k = a.legTo + 1;
@@ -4056,7 +4110,7 @@ export class Navigator {
     a.replan ??= 'partial';
   }
 
-  private beginAction(a: Active, run: Pick<ActionRun, 'kind' | 'node' | 'queue' | 'axis'>): void {
+  private beginAction(a: Active, run: Pick<ActionRun, 'kind' | 'node' | 'queue' | 'axis'> & Pick<Partial<ActionRun>, 'openedAt'>): void {
     a.follower = undefined;
     if (a.search?.kind === 'main') dropSearch(a); // plan-aheads and worker upgrades go on
     this.loop.release();
@@ -4270,14 +4324,12 @@ export class Navigator {
         const want = run.kind === 'use';
         const clear = this.passageOpen(p, run.axis); // a trapdoor by its state
         const by = openerOf(p); // Track DR1: an iron door / trapdoor opened by its button, lever or plate
+        // Track RF29: a fence gate a walk that closes it opens, or a pen's gate (closed behind by every walk), is the guard's
+        const g = this.gateGuard;
+        const gate = !by && g !== undefined && this.grid.cls(p.x, p.y, p.z)?.openable === 'gate' && (a.opts.closeDoors || (g.pen?.(p) ?? false));
         if (run.waitClear) {
-          if (clear === want) {
-            run.waitClear = undefined;
-            run.queue.shift();
-            if (by && !want) this.leverBack(a, p);
-            // a button's or a plate's opening ends by itself: the walk goes on at once
-            if (want && pulsed(by) && run.queue.length === 0) this.actionDone(a, run);
-          } else if (a.t - run.waitClear.since > DOOR_WAIT) {
+          if (clear === want) this.doorReached(a, run, p, want, by, gate);
+          else if (a.t - run.waitClear.since > DOOR_WAIT) {
             if (by && want) {
               this.log.info(`goto: ${this.grid.cls(p.x, p.y, p.z)?.name ?? 'door'} (${p.x}, ${p.y}, ${p.z}) stayed shut after the ${openerText(by)}: a wall for the rest of this walk`);
               // the lever drives something else: it goes back as it was before the walk goes round
@@ -4301,6 +4353,8 @@ export class Navigator {
         if (res) {
           run.result = undefined;
           run.waitClear = { p, want, since: a.t };
+          // Track RF29: a guarded gate the use saw change: the walk goes on this tick, not two later
+          if (gate && clear === want) this.doorReached(a, run, p, want, by, gate);
           return;
         }
         if (clear === want) {
@@ -4320,15 +4374,18 @@ export class Navigator {
           this.call(run, this.actions.useBlock && (() => this.actions.useBlock!(by, { look: false })));
           return;
         }
+        // Track RF29: no pen gate opens with an animal of the pen at it
+        if (want && gate && !run.gateOk && this.gateWait(a, run, p)) return;
         if (want && this.grid.cls(p.x, p.y, p.z)?.openable === 'trapdoor') {
           if (a.opts.closeTrapdoors) {
             a.hatches.push(p); // closed behind, also after a re-plan
             this.scheduleHatchClose(a, p, run.node);
           }
-        } else if (want && a.opts.closeDoors) this.scheduleClose(a, p, run.axis, run.node);
+        } else if (want && (a.opts.closeDoors || gate)) this.scheduleClose(a, p, run.axis, run.node);
         if (want) a.report.actions.use++;
         else a.report.actions.close++;
-        this.call(run, this.actions.useBlock && (() => this.actions.useBlock!(p)));
+        // a guarded gate's close goes out with the view as it is (the body faces away from it): no 2-tick look
+        this.call(run, this.actions.useBlock && (() => (gate && !want ? this.actions.useBlock!(p, { look: false }) : this.actions.useBlock!(p))));
         return;
       }
       case 'place': {
@@ -4432,6 +4489,72 @@ export class Navigator {
     if (!f || f.told || f.back) return;
     f.told = true;
     this.log.info(`goto: ${openerText(o)} left on (${why})`);
+  }
+
+  /** the door at `p` is as the action wanted it (open for a use, shut for a close): the action's next cell, or done. */
+  private doorReached(a: Active, run: ActionRun, p: Vec3, want: boolean, by: Opener | undefined, gate: boolean): void {
+    run.waitClear = undefined;
+    run.queue.shift();
+    if (by && !want) this.leverBack(a, p);
+    if (gate) {
+      // Track RF29: the guard told; the close behind knows when it opened
+      if (want) {
+        for (const d of a.doors) if (d.p.x === p.x && d.p.y === p.y && d.p.z === p.z) d.openedAt = a.t;
+        this.gateGuard?.opened?.(p);
+      } else if (run.openedAt !== undefined) this.gateGuard?.closed?.(p, a.t - run.openedAt);
+    }
+    // a button's or a plate's opening ends by itself, a guarded gate is walked through at once: the walk goes on now
+    if (((want && pulsed(by)) || gate) && run.queue.length === 0) this.actionDone(a, run);
+  }
+
+  /**
+   * Track RF29 (skills/food/gate.ts): the wait at a pen's gate before the walk opens it. The guard's `arrive` once, then
+   * `crowd` every tick; clear, the gate may open (false). Crowded, the body stands (true) up to GATE_WAIT ticks; then the
+   * walk ends `gate_crowded` with what stood there, or with gateForce the gate opens all the same.
+   */
+  private gateWait(a: Active, run: ActionRun, p: Vec3): boolean {
+    const g = this.gateGuard!;
+    if (run.gateSince === undefined) {
+      run.gateSince = a.t;
+      g.arrive?.(p);
+    }
+    const who = g.crowd(p);
+    const waited = a.t - run.gateSince;
+    const at = `(${p.x}, ${p.y}, ${p.z})`;
+    if (!who) {
+      run.gateOk = true;
+      if (run.gateWho !== undefined) this.log.info(`goto: the gate ${at} is clear after ${plural(waited, 'tick')}`);
+      return false;
+    }
+    if (run.gateWho === undefined) this.log.info(`goto: waiting at the gate ${at}: ${who}`);
+    run.gateWho = who;
+    run.started = a.t; // the wait is no overrun of the use, nor its timeout
+    if (waited < GATE_WAIT) return true;
+    if (a.opts.gateForce) {
+      this.log.info(`goto: the gate ${at} stayed crowded (${who}); opened all the same`);
+      run.gateOk = true;
+      return false;
+    }
+    this.log.info(`goto: the gate ${at} stayed crowded for ${plural(waited, 'tick')} (${who}); not opened`);
+    g.gaveUp?.(p, who);
+    a.finish({ ok: false, reason: 'gate_crowded', note: `the gate at ${p.x} ${p.y} ${p.z} stayed crowded: ${who}` });
+    return true;
+  }
+
+  /**
+   * Track RF29: the body is through the guarded gate the leg ends at to close it (GATE_THROUGH past its middle, on the
+   * side of the leg's end): the close starts now, not once the walk has stopped on the next cell's centre.
+   */
+  private gateThrough(a: Active, s: InputLoopState): boolean {
+    if (!this.gateGuard) return false;
+    const door = a.doors.find((d) => d.closeAt === a.legTo);
+    if (door?.openedAt === undefined) return false;
+    const n = a.path[a.legTo];
+    if (!n) return false;
+    const k = door.axis === 0 ? 'x' : 'z';
+    const mid = door.p[k] + 0.5;
+    const side = Math.sign(n[k] + 0.5 - mid);
+    return side !== 0 && (s.pos[k] - mid) * side >= GATE_THROUGH;
   }
 
   /** Close the door at `p` once the body has left its cells (the first node after `node` outside them). */

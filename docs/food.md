@@ -100,8 +100,30 @@ set (`!breed pen here` or `!set chorePen x y z`) or when you type `!food n pen`,
 adults of each kind in every pen. Babies are never killed. Wild animals (outside fences) may all be hunted, unless you
 raise `foodLeave`.
 
-A pen is an area closed by fences, walls or fence gates (open or closed), at most 25 x 25, on one level. The bot opens
-the gate, closes it behind itself and closes it again when it leaves.
+A pen is an area closed by fences, walls or fence gates (open or closed), at most 25 x 25, on one level.
+
+### The pen gate
+
+Every walk through a pen's gate keeps the animals in: the shearing, the eggs, the milk, the breeding, the hunt in a
+pen, a fight that chases into one, `!goto` and the walk home. For each pass the bot:
+
+1. **Puts away the food animals follow.** Holding wheat, seeds, carrots and the like, it takes another slot in hand at
+   the gate, so the animals stop following it there.
+2. **Waits for a clear gate.** It opens the gate only when no animal of the pen stands within 2 blocks of it, and waits
+   up to 5 s at the gate. If one stays, it leaves that animal or egg for now, and the next one tries again. A line
+   says why, at most once a minute: `pen: the gate at 20264 95 -462 stays shut, a chicken 0.8 from it`.
+3. **Shuts the gate at once.** It closes the gate as soon as its body is through, before it walks on. On a test
+   server the gate stood open about 0.75 s a pass, where it was 1.1 s before.
+   When a walk stops in the gateway or is cut short (a fight takes over its chase), the bot closes the gate itself
+   after 2 s, once it stands clear of the gate and within reach. If it is not back within 30 s, it says the gate was
+   left open.
+4. **Checks the count.** A second after the gate shut, it looks for any animal of the pen that is now outside. If one
+   got out, one line says so: `pen: a chicken got out by the gate at 20264 95 -462; not chased`. The bot does not
+   chase or kill it.
+
+Every walk closes a pen's gate behind it, even with `closeDoors` off. To leave a pen whose gate stays crowded, the bot
+steps back to the far side and tries again, twice. On the third try it goes out anyway, so it is never shut in. Even
+standing in the open gateway, the bot does not stop animals: in a test, chickens and lambs slipped past it.
 
 The bot remembers where it saw herds (kept on disk with the world cache), and when nothing is left within 48 blocks it
 walks to the nearest remembered herd within 200 blocks, up to 4 times a job.
@@ -179,8 +201,8 @@ shear: 2 sheep sheared (1 white, 1 red), 5 wool picked up (3 white, 2 red) in 12
 - **Never a hit**: the bot holds the shears and uses them on the sheep (a right click), as a player does. It never
   attacks a sheep for its wool here; the sheep stays, grows its wool back by eating grass and can be shorn again.
 - **The wool**: a sheep drops 1 to 3 wool of its colour; the bot picks it up round the sheep before the next one.
-- **The pen**: it opens the gate, walks in, closes the gate behind itself, shears, closes the gate again after each
-  pickup and when it leaves. A sheep that slips out while the gate is open is not chased.
+- **The pen**: it goes in and out by the pen gate rule ("The pen gate" above) and closes the gate again after each
+  pickup. A sheep that slips out anyway is said and not chased.
 - **The shears**: the best pair carried, else one from its boxes or the chests at home, else it crafts a pair from 2
   iron ingots it carries. Unbreaking or Mending first, then the least worn; never a pair worn down to `toolWearLimit`.
   A shearing costs the shears one use (238 in all).
@@ -198,7 +220,7 @@ picking up eggs: 5 eggs (4 egg, 1 brown egg)
 eggs: 5 eggs (4 egg, 1 brown egg) picked up in 9 s, 1.8 s an egg; 19 carried
 ```
 
-- A pen is entered through its gate and the gate is closed behind, after the pickup and when it leaves.
+- A pen is entered and left by the pen gate rule ("The pen gate" above), and its gate is closed again after the pickup.
 - Eggs are kept: they are never thrown as junk (cake and pumpkin pie need them). They stack to 16, so a full stack
   takes a new slot; with no room for an egg the rest are left lying and the end line says how many.
 - Eggs the bot threw itself are not picked up again.

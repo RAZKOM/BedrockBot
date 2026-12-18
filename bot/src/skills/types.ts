@@ -66,6 +66,13 @@ export interface GotoOptions {
    */
   maxWalk?: number;
   /**
+   * Track RF29 (Realm check 29: a `!light` walk to a tower top walked 110 blocks in 20 s, 4 plans, and ended on the
+   * tower's floor 15 blocks under the spot): a plan that does not reach the goal and ends more than this many blocks
+   * under the goal's block ends the walk `unreachable` at once. For a walk into reach of a block up high (a torch's
+   * spot): the nearest the search gets is a floor under it. Default none.
+   */
+  partialUnder?: number;
+  /**
    * decision 0079 addendum (Track M12), docs/dev/pathfinding.md "A walk that takes no fall that hurts": `false`: this goto
    * never takes a fall that costs health (fall/policy.ts noHurtFalls: the fall rules as a hostile near closes them), and
    * holds for no fall to open. The flight on foot from mobs (PveRules.fleeNoFall). Default: the fall rules as they are.
@@ -73,6 +80,12 @@ export interface GotoOptions {
   hurtFalls?: boolean;
   /** Close doors and gates the goto opened, once through. Default false. */
   closeDoors?: boolean;
+  /**
+   * Track RF29 (skills/food/gate.ts): a pen's gate that stays crowded through the wait (Navigator.gateGuard, with
+   * closeDoors) is opened anyway instead of ending the walk `gate_crowded`: leavePen's last try (the bot is not shut in
+   * a pen). Default false.
+   */
+  gateForce?: boolean;
   /** close a trapdoor (hatch) the goto opened in a floor or ceiling, once the body is clear of it. Default true. */
   closeTrapdoors?: boolean;
   /** Plan around falls onto farmland (PathOptions.farmlandDropCost: the farmer, a terraced field). Default false. */

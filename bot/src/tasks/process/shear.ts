@@ -167,6 +167,8 @@ export function shearReply(r: ShearReport, shearsNow?: ItemStack | null): string
   const tail: string[] = [];
   if (r.reason === 'interrupted') tail.push('stopped');
   if (r.short && (r.sheared === 0 || r.reason !== 'no_sheep')) tail.push(r.short);
+  // Track RF29 (Realm check 29): sheep a click was refused on (the server did not shear them) are said too
+  if (r.refused > 0 && r.reason !== 'refused') tail.push(`${r.refused} not sheared (the server refused)`);
   const left: string[] = [];
   if (r.seen?.lambs) left.push(plural(r.seen.lambs, 'lamb'));
   if (r.seen?.sheared) left.push(`${r.seen.sheared} sheared`);
@@ -176,11 +178,21 @@ export function shearReply(r: ShearReport, shearsNow?: ItemStack | null): string
   return `${head}${body}${tail.length ? `; ${tail.join('; ')}` : ''}`;
 }
 
+/**
+ * Track RF29: the last shearing's end line as `!shear status` says it after `last: `, without its own `shear: ` head
+ * (the status line has it), as RF28 did for the fish.
+ */
+export function shearStatusLast(line: string): string {
+  return line.replace(/^shear: /, '');
+}
+
 /** Decision 0150: the sheep asked for (or every one near), what came. */
 export function shearResult(r: ShearReport, want: number | undefined, stoppedWhy?: string): JobResult {
   if (stoppedWhy) return partial(stoppedWhy, { got: r.sheared });
   if (want !== undefined) return counted(r.sheared, want, r.short ?? 'no more sheep to shear near', 'sheep');
   if (r.sheared > 0) return r.short && r.reason !== 'no_sheep' && r.reason !== 'done' ? partial(r.short, { got: r.sheared }) : done(`${plural(r.sheared, 'sheep', 'sheep')} sheared`, { got: r.sheared });
+  // Track RF29: nothing to shear is nothing to do, not a failure (it left the away note `job shear failed`)
+  if (r.reason === 'no_sheep' && r.refused === 0) return done(r.short ?? 'no sheep to shear', { got: 0 });
   return failed(r.short ?? 'no sheep sheared', { got: 0 });
 }
 
