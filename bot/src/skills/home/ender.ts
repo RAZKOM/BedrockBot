@@ -14,6 +14,7 @@
 //                Touch pickaxe in hand (the Digger refuses any other dig of an ender chest: a plain pickaxe breaks it
 //                into 8 obsidian); a Mending elytra never goes in (`enderRefusal`); an eye of ender is never an
 //                ingredient but of an ender chest (`ingredientOnlyFor`), and one is crafted only when asked.
+import { plural } from '../../chat/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, ContainerView, ItemStack, Vec3 } from '../../world/types.ts';
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';
@@ -121,7 +122,7 @@ export function enderStatusLine(mem: Pick<EnderMemory, 'readAt' | 'counts' | 'fr
   if (mem.readAt <= 0) return `ender chest: never opened yet (it is read whenever I open one)${where}`;
   const mins = Math.max(0, Math.round((now - mem.readAt) / 60_000));
   const text = enderText(mem.counts());
-  return `ender chest: ${text || 'empty'}; ${mem.free()} of ${ENDER_SIZE} slots free (read ${mins} min ago)${where}`;
+  return `ender chest: ${text || 'empty'}; ${plural(mem.free(), 'slot')} of ${ENDER_SIZE} free (read ${mins} min ago)${where}`;
 }
 
 // ---- watching every open -------------------------------------------------------------------------------------------

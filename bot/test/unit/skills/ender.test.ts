@@ -60,7 +60,7 @@ describe('EnderMemory', () => {
       expect(again.isOwn({ x: 1, y: 2, z: 3 }, 0)).toBe(true);
       expect(again.forget({ x: 1, y: 2, z: 3 }, 0)).toBe(true);
       expect(again.placedIn(0)).toEqual([]);
-      expect(enderStatusLine(m, 1000 + 120_000)).toBe('ender chest: 15 diamond, 1 elytra; 24 of 27 slots free (read 2 min ago); ender chests I know: 1 2 3 (nether), 1 2 3 (mine)');
+      expect(enderStatusLine(m, 1000 + 120_000)).toBe('ender chest: 15 diamond, 1 elytra; 24 slots of 27 free (read 2 min ago); ender chests I know: 1 2 3 (nether), 1 2 3 (mine)');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
