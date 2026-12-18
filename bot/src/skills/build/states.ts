@@ -112,6 +112,21 @@ export function ownBlock(pl: Pick<Placement, 'family' | 'name' | 'final'>, have:
 }
 const HAND_OPENS = new Set(['door', 'trapdoor', 'fence gate']);
 
+/**
+ * Track B42: a cell of a slab placement holding the build's own slab short of it: a double slab's first slab alone (its
+ * second click cut off: topped up), or a slab of its kind on the other half (dug and placed again). The end check read
+ * both done by the name (`sameBlock(pl.placed, ...)`: the single slab is what a double slab is placed as) and the plan
+ * left them as another block; so a double slab's cell with one slab stayed a single slab for good.
+ */
+export function slabShort(pl: Pick<Placement, 'family' | 'name' | 'placed' | 'final'>, have: { name: string; states?: Readonly<Record<string, unknown>> | undefined } | undefined): boolean {
+  if (!have) return false;
+  if (pl.family === 'double slab') return pl.placed !== pl.name && sameBlock(pl.placed, have.name);
+  if (pl.family !== 'slab' || !sameBlock(pl.name, have.name)) return false;
+  const want = pl.final['minecraft:vertical_half'];
+  const half = have.states?.['minecraft:vertical_half'];
+  return want !== undefined && half !== undefined && stateText(want) !== stateText(half);
+}
+
 /** The states of `want` that differ in `have`: `delay=2 not 0`. */
 export function stateDiff(want: Readonly<Record<string, unknown>>, have: Readonly<Record<string, unknown>> | undefined): string[] {
   const out: string[] = [];
@@ -744,7 +759,7 @@ export const VIEW_MARGIN = 12;
 export const YAW_SLACK = 5;
 
 export interface ClickReader {
-  blockAt(p: Cell): { name: string; boxes: readonly (readonly number[])[] } | undefined;
+  blockAt(p: Cell): { name: string; boxes: readonly (readonly number[])[]; states?: Readonly<Record<string, unknown>> | undefined } | undefined;
 }
 
 export interface ChooseOptions {
@@ -756,6 +771,19 @@ export interface ChooseOptions {
   turned?: boolean;
   /** A six-way block's eye kept this far off the limits (default SIX_MARGIN; the runner's real eye: less). */
   margin?: number;
+  /** Track B42: the item the click places (a slab is never clicked on the half face of a slab of its kind: slabJoins). */
+  item?: string;
+}
+
+/**
+ * Track B42: a click with `item` on `face` of the block `s` makes `s` a double slab instead of placing into the cell
+ * beside: a slab clicked on the top of a bottom slab of its own kind, or on the bottom of a top slab of its kind (the
+ * game's rule). A step of two bottom slabs, one over the other, had its upper slab's click land on the lower one.
+ */
+export function slabJoins(s: { name: string; states?: Readonly<Record<string, unknown>> | undefined } | undefined, item: string, face: BlockFace): boolean {
+  if (!s || !blockId(item).endsWith('_slab') || blockId(s.name) !== blockId(item)) return false;
+  const half = s.states?.['minecraft:vertical_half'];
+  return (face === 'up' && half !== 'top') || (face === 'down' && half === 'top');
 }
 
 const FACE_POINT: Readonly<Record<BlockFace, Vec3>> = {
@@ -793,6 +821,7 @@ export function chooseClick(w: ClickReader, eye: Vec3, t: Cell, need: ClickNeed,
   for (const face of need.faces) {
     const s = plus(t, { x: -DIR_VEC[face].x, y: -DIR_VEC[face].y, z: -DIR_VEC[face].z });
     if (!o.clickable(s)) continue;
+    if (o.item && slabJoins(w.blockAt(s), o.item, face)) continue; // Track B42
     if (need.realSupport && o.isScaffold?.(s)) continue;
     if (need.soil && !SOIL.test(blockId(w.blockAt(s)?.name ?? ''))) continue;
     if ((need.full || need.dry) && !supportFits(w.blockAt(s), need)) continue; // Track B14

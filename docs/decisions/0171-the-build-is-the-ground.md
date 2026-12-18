@@ -139,3 +139,21 @@ the walls do (47 blocks), but that setting lets every column of every build be t
    stair or the column of addendum 4 goes first; the dig out follows only when neither is found or the climb fails.
 2. **The note `no doorway into the ring` is for a ring with no way in.** A storey whose floor is a block of the build
    over a room under it is entered by its way up (B39), so the plan notes nothing for it.
+
+## Addendum 6 (Track B42): pits of any depth, slab floors
+
+1. **A pit of any depth is climbed out of.** The column of addendum 4 goes as deep as the world (PIT_DEEP, its build
+   height) when the bot carries a block a level; there are no rest landings: each block is dug from the next one up,
+   and the fall guard's bucket is held from a column of STEP_DROP. The bridge planner keeps its limit (PIT_CLIMB, 16).
+2. **A clear that digs a pit keeps its own way out.** One cell of the box's edge at each level, round the edge a cell a
+   level, is left as a stair while the rest goes down (no step on a block that falls or beside a liquid, the top one
+   beside a stand on the ground); once the rest is dug the bot climbs it and digs it from the bottom up, each step from
+   the one over it, the top one from the ground. Its drops fall into the pit and are not walked to. Only a clear of one
+   section, of a box at least STAIR_KEEP (6) levels under the ground beside it with both sides 2 or more; a box 1 wide
+   or a lower section of a large clear is left by the column.
+3. **A bottom slab in the feet's own cell is a stand for a step.** The eye is half a block higher and the head reaches
+   into the cell two up; the planner and the runner take such stands for placing and digging, never as a column's base.
+   B9's rule (no stand on a half top) stays for walks and columns.
+4. **A slab is never clicked on the half face of a slab of its kind** (that makes the double slab), and the end check
+   reads a slab's half and a double slab's second slab: a wrong half is placed again, a double slab's cell holding one
+   slab is topped up. Both were read done by the block's name.

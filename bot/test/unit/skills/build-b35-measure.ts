@@ -12,7 +12,7 @@ import { placeStructure } from '../../../src/skills/build/formats/index.ts';
 import { withoutUnheld } from '../../../src/skills/build/hang.ts';
 import { placeSections, sectionsOf, tiles } from '../../../src/skills/build/job.ts';
 import { planBuild, type Plan, type PlanOptions } from '../../../src/skills/build/plan.ts';
-import { feetFree, halfTop, passable, standTop, type BlockLike, type BlockReader } from '../../../src/skills/build/sim.ts';
+import { feetFree, halfFloor, halfTop, passable, standTop, type BlockLike, type BlockReader } from '../../../src/skills/build/sim.ts';
 import { sameBlock } from '../../../src/skills/build/states.ts';
 import { add, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from '../../../src/skills/build/types.ts';
 import { readyRegistry } from '../world/helpers.ts';
@@ -98,6 +98,8 @@ const through = (b: { name: string } | undefined): boolean => !!b && OPENS.test(
 
 /** The height the feet are at in cell f, or undefined (no body there): on a full top, a half top, or holding a ladder. */
 function feetAt(w: BlockReader, f: Cell): number | undefined {
+  // (Track B42: on a bottom slab in its own cell, the navigator's node for it: the feet half a block up)
+  if (halfFloor(w, f)) return f.y + 0.5;
   if (!feetFree(w.blockAt(f)) && !CLIMB.test(w.blockAt(f)?.name ?? '') && !through(w.blockAt(f))) return undefined;
   if (!passable(w.blockAt(add(f, 0, 1, 0))) && !CLIMB.test(w.blockAt(add(f, 0, 1, 0))?.name ?? '') && !through(w.blockAt(add(f, 0, 1, 0)))) return undefined;
   const under = w.blockAt(add(f, 0, -1, 0));

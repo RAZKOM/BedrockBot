@@ -105,13 +105,13 @@ export interface PitRun {
 
 /**
  * The builder in the pit (feet on its floor at `f`), a wall of 4 stone bricks on the ground 10 off its side to build: a
- * run of BuildRunner on FakeBot, walks by the reach proof (sim.ts walkReach), as Track B40's case.
+ * run of BuildRunner on FakeBot, walks by the reach proof (sim.ts walkReach) within `box`, as Track B40's case.
  */
-export async function pitRun(w: FlatWorld, f: Cell, scaffold = 64): Promise<PitRun> {
+export async function pitRun(w: FlatWorld, f: Cell, scaffold = 64, box = PIT_BOX): Promise<PitRun> {
   const y = FLOOR_Y + 1;
   const spec: BuildSpec = { kind: 'file', label: 'wall', places: [0, 1, 2, 3].map((x) => ({ pos: { x, y, z: 14 }, name: 'stone_bricks' })) };
   const plan = planBuild(w, spec, { start: { x: 1, y, z: 17 }, scaffold: true, safeEdge: 3, maxColumn: 6, shapeOf });
-  const walks = (from: Cell, to: Cell): boolean => walkReach(w, from, [to], PIT_BOX) === true;
+  const walks = (from: Cell, to: Cell): boolean => walkReach(w, from, [to], box) === true;
   const bot = new FakeBot(w, new FakeInventory({ stone_bricks: 64, dirt: scaffold }), { x: f.x + 0.5, y: f.y, z: f.z + 0.5 }, { walks });
   const logged: string[] = [];
   const log = { info: (m: string) => void logged.push(m), warn: (m: string) => void logged.push(`WARN ${m}`), debug: () => {}, error: (m: string) => void logged.push(`ERR ${m}`) };

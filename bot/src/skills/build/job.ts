@@ -17,7 +17,7 @@ import { cellFill, planDrain, PlanError, type Plan, type PlanOptions, type Skip 
 import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type NoWayWalks, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
 import { isLiquid, type Area, type BlockLike, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
-import { itemsLeft, itemsUsed, layerFill, layerText, ownBlock, placementOf, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
+import { itemsLeft, itemsUsed, layerFill, layerText, ownBlock, placementOf, resolveBlocks, sameBlock, slabShort, statesMatch, stateDiff, type Placement } from './states.ts';
 import { melts, meltsAt, MELT_LIGHT, MELT_ROUNDS } from './melt.ts';
 import { bucketsFor } from './water.ts';
 import { drainCells, DRAIN_MAX } from './drain.ts';
@@ -2122,6 +2122,11 @@ export class BuildJob implements BuildWork {
         else if (held) this.heldDone(block.pos);
         continue;
       }
+      // (Track B42: a double slab's cell with one slab, a slab on the wrong half: placed again, not done by the name)
+      if (slabShort(pl, w)) {
+        st.gone.set(k, block);
+        continue;
+      }
       if (sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name)) {
         if (held) this.heldDone(block.pos);
         continue;
@@ -2246,7 +2251,7 @@ export class BuildJob implements BuildWork {
       const pl = this.resolved().get(key(b.pos))?.placement;
       if (!w || w.name === 'unknown' || !pl) return true;
       const lf = layerFill(pl, w);
-      return lf ? lf.fill === 'low' : !(sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name));
+      return lf ? lf.fill === 'low' : slabShort(pl, w) || !(sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name));
     };
     for (const [k, b] of st.gone) if (!stillGone(b)) st.gone.delete(k);
     // Track B33 (decision 0160 addendum 4): the cells read holding another block, read again (a read kept from before a
@@ -2259,12 +2264,12 @@ export class BuildJob implements BuildWork {
       if (!w || w.name === 'unknown') continue;
       const r = this.resolved().get(k);
       const lf = r ? layerFill(r.placement, w) : undefined;
-      if (r && (lf ? lf.fill === 'done' : sameBlock(r.placement.name, w.name) || sameBlock(r.placement.placed, w.name))) {
+      if (r && !slabShort(r.placement, w) && (lf ? lf.fill === 'done' : sameBlock(r.placement.name, w.name) || sameBlock(r.placement.placed, w.name))) {
         st.others.delete(k);
         this.heldDone(h.pos);
         continue;
       }
-      if (r && (isAirName(w.name) || w.boxes.length === 0 || lf?.fill === 'low')) {
+      if (r && (isAirName(w.name) || w.boxes.length === 0 || lf?.fill === 'low' || slabShort(r.placement, w))) {
         st.others.delete(k);
         st.gone.set(k, r.block);
         continue;
@@ -2555,7 +2560,9 @@ export class BuildJob implements BuildWork {
       const walkways = this.d.walkways?.() ? { walkways: { water: this.d.waterReady?.() ?? false } } : {};
       // Track B35 (decision 0171): the rising column (buildRise) only with a water bucket carried now
       const rise = this.d.options.rise !== undefined && !(this.d.waterReady?.() ?? false) ? { rise: undefined } : {};
-      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases, ...walkways, ...rise });
+      // Track B42: a clear in several sections (layers) keeps no stair in any (the pit's column gets the bot out)
+      const stair = this.sections.length > 1 ? { stair: false } : {};
+      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases, ...walkways, ...rise, ...stair });
       // Track B20 (decision 0149): cells no walk of the plan reaches from here: walked to by the navigator, planned again
       const epoch = this.epoch;
       const plan = s.cleanup ? await planAt(start) : await this.walkIn(await planAt(start), planAt);

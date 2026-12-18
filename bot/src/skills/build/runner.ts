@@ -347,6 +347,8 @@ export interface RunnerStats {
   pitOuts?: number;
   /** Track B41: pits climbed out of on a column of scaffold against their wall (getOut, sim.ts pitColumn): no steps to cut. */
   pitColumns?: number;
+  /** Track B42: steps of a clear's kept stair dug (sim.ts keptStair: the way out it kept as it went down). */
+  stairDug?: number;
   /** Track B28 (decision 0169): walks along the build to a walkway stand, their steps (of them down), the ways off a walkway (of them by water), the walks along it that failed, and its time (ms, also in `walk`). */
   walkways?: number;
   walkwaySteps?: number;
@@ -2198,13 +2200,14 @@ export class BuildRunner implements BuildWork {
     return f ?? undefined;
   }
 
-  private rules() {
-    return { isBlocked: (p: Cell) => this.pending.has(key(p)) };
+  /** The stand rules of a step: the cells still to place never stood in; Track B42: a bottom slab in the feet cell is a floor. */
+  private rules(): StandRules {
+    return { isBlocked: (p: Cell) => this.pending.has(key(p)), half: true };
   }
 
   /** Track B11: the stand rules of a step: `over` (plan.ts): the cells filled in the layers over `t` are free to stand in. */
   private rulesFor(t: Cell, over: boolean): StandRules {
-    return over ? { isBlocked: (p: Cell) => p.y <= t.y && this.pending.has(key(p)) } : this.rules();
+    return over ? { isBlocked: (p: Cell) => p.y <= t.y && this.pending.has(key(p)), half: true } : this.rules();
   }
 
   /** Stands within reach of `t` where `ok` holds, nearest to the bot first. */
@@ -2992,6 +2995,7 @@ export class BuildRunner implements BuildWork {
       case 'unscaffold':
         return this.digStep(step.pos, step.stand, epoch, step.top); // Track B7: from a column top too
       case 'dig':
+        if (step.stair && step.stand) return this.stairDig(step.pos, step.stand, epoch);
         return this.digStep(step.pos, step.stand, epoch, step.top, step.way === true);
       case 'replace': {
         const b = this.d.blockAt(step.pos);
@@ -3198,7 +3202,7 @@ export class BuildRunner implements BuildWork {
     if (!hit()) return true;
     this.stats.asides = (this.stats.asides ?? 0) + 1;
     const f = this.feet();
-    if (f && this.d.centre && this.d.onGround() && !cells.some((c) => inBody(f, c)) && ok(f)) {
+    if (f && this.d.centre && this.d.onGround() && !cells.some((c) => inBody(f, c, this.d)) && ok(f)) {
       this.log.info(`build: the body reaches into ${fmtCell(t)} from ${fmtCell(f)}: centring first`);
       await this.d.centre(f);
       if (epoch !== this.epoch) return 'interrupted';
@@ -3699,6 +3703,33 @@ export class BuildRunner implements BuildWork {
     if (now && now.boxes.length > 0) return `still ${now.name}`;
     this.noteFall(t); // Track B26
     if (++this.digsSinceCollect >= COLLECT_EVERY) await this.collectNow(6, 160);
+    return true;
+  }
+
+  /**
+   * Track B42 (decision 0171 addendum 6): a step of the stair a clear kept (sim.ts keptStair), dug from its planned stand
+   * only: the feet over the next step up (a step up from where the bot stands), the top one from the ground beside. Not
+   * the stand search of other digs: each of these stands is beside the pit's drop (safeEdge would take none). Its drop
+   * falls into the pit the bot is climbing out of and is never walked to (noteFall, the pickups every COLLECT_EVERY digs).
+   */
+  private async stairDig(t: Cell, stand: Cell, epoch: number): Promise<true | string> {
+    const b = this.d.blockAt(t);
+    if (!b) return 'unloaded';
+    if (isAirName(b.name)) return true;
+    const f = this.feet();
+    if (!f || key(f) !== key(stand) || !this.d.onGround()) {
+      this.stats.walks++;
+      const r = await this.d.goto({ type: 'block', p: stand }, { timeoutTicks: GOTO_TICKS / 4, allowBreak: false, allowPlace: false, digWay: false });
+      if (epoch !== this.epoch) return 'interrupted';
+      if (!r.ok) return `walk: the stair's step at ${fmtCell(stand)}: ${r.reason ?? '?'}`;
+    }
+    const r = await this.d.dig(t);
+    if (epoch !== this.epoch) return 'interrupted';
+    if (!r.ok && r.reason !== 'no_block') return `dig: ${r.reason}`;
+    await this.d.waitTicks(1);
+    const now = this.d.blockAt(t);
+    if (now && now.boxes.length > 0) return `still ${now.name}`;
+    this.stats.stairDug = (this.stats.stairDug ?? 0) + 1;
     return true;
   }
 

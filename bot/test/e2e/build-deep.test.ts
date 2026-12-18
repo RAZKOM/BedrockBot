@@ -1,0 +1,300 @@
+// e2e (tag @bds), docs/build.md "Deep pits and slab floors": a pit deeper than the column out of it used to
+// climb (16), dug by the builder or stood in, and a house whose floors are slabs (both halves) under a roof of double
+// slabs, in survival and instantly. Measured the same way on the code before a change and after it (the file imports
+// nothing the change adds). On a flat, peaceful server with the truth pack (bds-build by default). Each case clears its
+// ground, gives the bot its kit, builds, then reads every cell back (truth:blocksdiff, a slab's half and a stair's
+// facing with it) and counts the scaffold blocks left in the world.
+//   deeppit     the bot on the floor of a pit 6 x 6, 40 deep, in a mound of stone, a wall of 4 stone bricks on the mound
+//               7 off the pit to build (64 dirt carried)
+//   deepclear   `!build clear` of a shaft 3 x 3, 40 deep, into the mound from its top (a diamond pickaxe, no scaffold
+//               carried), the shaft read back (every cell air), then the same wall on the mound: the bot gets out of the
+//               shaft it dug
+//   slab        a house 9 x 9 x 9: a floor of bottom slabs, an upper floor of top slabs with a stair of 4 up to it, a
+//               roof of double slabs, walls of stone bricks; from the inventory
+//   slabinstant the same house with `!build file ... instant` and `!build yes` (the bot op'd)
+// Each case writes one line: the end line, the seconds, the cells placed and skipped, the scaffold blocks placed, dug
+// and left, the falls of more than 3 blocks and the health lost, deaths, the cells that differ (states too).
+//   BUILD_DEEP=1          run it (with BDS_E2E=1)
+//   BUILD_DEEP_ONLY       a regular expression of the cases (deeppit|deepclear|slab|slabinstant; all by default)
+//   BUILD_DEEP_LABEL      a word for the lines (before / after)
+//   BUILD_DEEP_OUT        a file the lines are appended to
+//   BUILD_DEEP_DEPTH      the pits' depth (40)
+// Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Vec3 } from '../../src/connection/types.ts';
+import { placeStructure } from '../../src/skills/build/formats/index.ts';
+import { readLayers } from '../../src/skills/build/formats/layers.ts';
+import { resolveBlocks } from '../../src/skills/build/states.ts';
+import type { BuildBlock } from '../../src/skills/build/types.ts';
+import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, watchFalls, type BuildBot } from './build-truth.ts';
+
+const F = FEET_Y;
+const RUN = E2E && process.env.BUILD_DEEP === '1';
+const ONLY = new RegExp(process.env.BUILD_DEEP_ONLY ?? '.');
+const want = (c: string): boolean => ONLY.test(c);
+const LABEL = process.env.BUILD_DEEP_LABEL ?? 'run';
+const OUT = process.env.BUILD_DEEP_OUT;
+const DEPTH = Number(process.env.BUILD_DEEP_DEPTH ?? 40);
+const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
+const SCAFFOLD = 'dirt';
+/** The mound's half width: the pit and the wall on its top, the fill a slab of layers at a time (the game's 32 768). */
+const MOUND = 10;
+
+interface Stats {
+  placed: number;
+  dug?: number;
+  skipped: unknown[];
+  scaffoldsPlaced: number;
+  scaffoldsRemoved: number;
+  walks: number;
+  pitColumns?: number;
+  pitOuts?: number;
+}
+
+/**
+ * The slab house: 9 x 9, 9 high. Layer 0 a floor of bottom oak slabs inside walls of stone bricks (a doorway 1 x 2 in
+ * the north wall), layer 4 an upper floor of top oak slabs (a hole over the stair), 4 oak stairs up the west side
+ * (rising south), layer 8 a roof of stone brick double slabs.
+ */
+export function slabHouseText(): string {
+  const layers: string[][] = [];
+  for (let y = 0; y <= 8; y++) {
+    const rows: string[] = [];
+    for (let z = 0; z < 9; z++) {
+      let row = '';
+      for (let x = 0; x < 9; x++) {
+        const edge = x === 0 || x === 8 || z === 0 || z === 8;
+        let c = '.';
+        if (y === 8) c = 'd';
+        else if (edge) c = z === 0 && x === 4 && y <= 1 ? '.' : 's';
+        else if (x === 1 && z === 3 + y && y <= 3) c = 'r';
+        else if (y === 0) c = 'b';
+        else if (y === 4) c = x === 1 && z >= 3 && z <= 6 ? '.' : 't';
+        row += c;
+      }
+      rows.push(row);
+    }
+    layers.push(rows);
+  }
+  return JSON.stringify({
+    name: 'slabhouse',
+    layers,
+    legend: {
+      s: 'stone_bricks',
+      d: 'stone_brick_double_slab',
+      b: { name: 'oak_slab', states: { 'minecraft:vertical_half': 'bottom' } },
+      t: { name: 'oak_slab', states: { 'minecraft:vertical_half': 'top' } },
+      r: { name: 'oak_stairs', states: { weirdo_direction: 2, upside_down_bit: false } },
+    },
+  });
+}
+
+/** The items a structure's blocks take (a double slab two of its slab). */
+function itemsOf(blocks: BuildBlock[]): Map<string, number> {
+  const items = new Map<string, number>();
+  for (const r of resolveBlocks(blocks).cells) items.set(r.placement.item, (items.get(r.placement.item) ?? 0) + 1 + r.placement.merges);
+  return items;
+}
+
+/** A block as blocksdiff names it: its id and, for a slab or a stair, the states the build cares about. */
+function entryOf(b: BuildBlock): string {
+  const n = b.name.replace(/^minecraft:/, '');
+  const st = Object.entries(b.states ?? {}).filter(([k]) => k === 'minecraft:vertical_half' || k === 'weirdo_direction' || k === 'upside_down_bit');
+  return st.length ? `${n}[${st.map(([k, v]) => `${k}=${v === true ? 1 : v === false ? 0 : String(v)}`).join(';')}]` : n;
+}
+
+describe.skipIf(!RUN)('@bds build: deep pits and slab floors (Track B42)', () => {
+  const area = privateArea();
+  const builds = RUN ? mkdtempSync(join(tmpdir(), 'bedrockbot-builds-')) : '';
+  let bot: BuildBot | undefined;
+  const lines: string[] = [];
+  const say = (l: string): void => {
+    lines.push(l);
+    if (OUT) appendFileSync(OUT, `${new Date().toISOString()} [${LABEL}] ${l}\n`);
+  };
+  const at: Vec3 = { x: area.x, y: F, z: area.z };
+  const home: Vec3 = { x: area.x - 8, y: F, z: area.z + 6 };
+  const H = DEPTH + 8;
+
+  beforeAll(async () => {
+    await prepareServer();
+    bot = await startBuildBot('Deep', builds, { home }, { settings: { buildResume: false, autoUnload: false } });
+    await teleport(bot, centre(home));
+  }, 180_000);
+
+  afterAll(async () => {
+    if (bot) {
+      await buildCmd('deop', bot.name).catch(() => undefined);
+      await clearArea(bot.truth, area, 24, H).catch(() => undefined);
+      await bot.stop().catch(() => undefined);
+    }
+    rmSync(builds, { recursive: true, force: true });
+    console.log(`[build-deep e2e ${LABEL}] area cell ${area.cell} (${area.x}, ${area.z})\n  ${lines.join('\n  ')}`);
+  }, 300_000);
+
+  const fill = (b: BuildBot, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, block: string): Promise<unknown> => truthLoaded(b.truth, 'fill', [at.x + x0, y0, at.z + z0, at.x + x1, y1, at.z + z1, block]);
+
+  /** A mound of stone (MOUND each way round `at`) from the ground up to `top - 1`: its feet cell `top`. */
+  const mound = async (b: BuildBot, top: number): Promise<void> => {
+    await clearArea(b.truth, area, 24, H);
+    for (let y = F; y < top; y += 8) await fill(b, -MOUND, y, -MOUND, MOUND, Math.min(top - 1, y + 7), MOUND, 'stone');
+  };
+
+  /** The scaffold kind's blocks standing in the box round `min..max` (grown by 4). */
+  const scaffoldLeft = async (b: BuildBot, min: Vec3, max: Vec3): Promise<number> => {
+    let n = 0;
+    for (let y = min.y; y <= max.y; y++) {
+      const d = await b.truth.blocksDiff({ x: min.x - 4, y, z: min.z - 4 }, { x: max.x + 4, y, z: max.z + 4 }, () => '*');
+      n += d.actual[`minecraft:${SCAFFOLD}`] ?? 0;
+    }
+    return n;
+  };
+
+  /** Cells of the box holding another block than `want` gives (with the states blocksdiff compares). */
+  const differ = async (b: BuildBot, min: Vec3, max: Vec3, want: (c: Vec3) => string): Promise<{ n: number; first: string[] }> => {
+    let n = 0;
+    const first: string[] = [];
+    for (let y = min.y; y <= max.y; y++) {
+      const d = await b.truth.blocksDiff({ x: min.x, y, z: min.z }, { x: max.x, y, z: max.z }, want);
+      n += d.diffs;
+      for (const s of d.first) if (first.length < 6) first.push(`${s.x} ${s.y} ${s.z} ${s.expected}->${s.actual}`);
+    }
+    return { n, first };
+  };
+
+  /** The structure's cells against the world (`*` round them), states too. */
+  const differBlocks = (_b: BuildBot, blocks: BuildBlock[]): Promise<{ n: number; first: string[] }> => {
+    const w = new Map(blocks.map((x) => [`${x.pos.x},${x.pos.y},${x.pos.z}`, entryOf(x)] as const));
+    const xs = blocks.map((x) => x.pos.x);
+    const ys = blocks.map((x) => x.pos.y);
+    const zs = blocks.map((x) => x.pos.z);
+    return differ(bot!, { x: Math.min(...xs), y: Math.min(...ys), z: Math.min(...zs) }, { x: Math.max(...xs), y: Math.max(...ys), z: Math.max(...zs) }, (c) => w.get(`${c.x},${c.y},${c.z}`) ?? '*');
+  };
+
+  const give = async (b: BuildBot, items: Map<string, number>): Promise<void> => {
+    await b.truth.ok('clear', [b.name]);
+    for (const [k, v] of items) for (let n = v; n > 0; n -= 64) await b.truth.ok('give', [b.name, k, Math.min(64, n)]);
+    await sleep(800);
+  };
+
+  const idle = (b: BuildBot, what: string): Promise<true> => until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 600_000, what, 500);
+
+  /** Run `cmd` to its end line; the line of the case. */
+  const run = async (b: BuildBot, what: string, cmd: string, timeoutMs: number, end = (x: string): boolean => /^build [^:]+: (done|stopped|.* at \d+ \/)/.test(x) || x.startsWith('build: ')): Promise<{ end: string; secs: number; stats: Stats | undefined; falls: ReturnType<ReturnType<typeof watchFalls>['stop']> }> => {
+    const falls = watchFalls(b);
+    const from = b.said.length;
+    const t0 = performance.now();
+    await b.command(cmd);
+    let line: string;
+    try {
+      line = await b.reply(end, from, timeoutMs);
+    } catch (e) {
+      line = `no end line (${String(e)})`;
+      await b.command('!build stop');
+      await sleep(30_000);
+    }
+    const secs = (performance.now() - t0) / 1000;
+    const f = falls.stop();
+    await sleep(1500);
+    const stats = (b.build as unknown as { proc?: { runner: { stats: Stats } } }).proc?.runner.stats;
+    say(`${what}: ${line.slice(0, 300)} | ${secs.toFixed(0)} s | placed ${stats?.placed ?? '?'} dug ${stats?.dug ?? '?'} skipped ${stats?.skipped.length ?? '?'} | scaffold ${stats?.scaffoldsPlaced ?? '?'} placed ${stats?.scaffoldsRemoved ?? '?'} dug | pit columns ${stats?.pitColumns ?? 0}, pit stairs ${stats?.pitOuts ?? 0} | walks ${stats?.walks ?? '?'} | falls ${f.falls} (deepest ${f.deepest.toFixed(1)}), hp lost ${f.hpLost}, deaths ${f.deaths}`);
+    return { end: line, secs, stats, falls: f };
+  };
+
+  /** The wall of 4 stone bricks on the mound's top `top`, 7 off the pit's south edge (z 3 + 8). */
+  const wallOnTop = async (b: BuildBot, what: string, top: number): Promise<string> => {
+    const text = JSON.stringify({ name: 'pitwall', layers: [['ssss']], legend: { s: 'stone_bricks' } });
+    writeFileSync(join(builds, 'pitwall.json'), text);
+    const corner = { x: at.x, y: top, z: at.z + 8 };
+    const blocks = placeStructure(readLayers(text, 'pitwall'), corner);
+    const logFrom = b.logs.length;
+    const r = await run(b, what, `!build file pitwall ${corner.x} ${corner.y} ${corner.z}`, 900_000);
+    const pitLines = b.logs.slice(logFrom).filter((l) => /build: .*(in a pit at|climbing out of the pit|stuck|shut in)/.test(l)).slice(0, 4).map((l) => l.replace(/^.*build: /, ''));
+    const d = await differBlocks(b, blocks);
+    const left = await scaffoldLeft(b, { x: at.x - 3, y: F, z: at.z - 3 }, { x: at.x + 6, y: top + 2, z: at.z + 12 });
+    say(`${what}: ${pitLines.join(' | ') || 'no pit line'} | ${d.n} cells differ${d.first.length ? ` (${d.first.join(', ')})` : ''} | ${left} scaffold left | feet at the end ${JSON.stringify(b.built.mobility?.loop.state.pos)}`);
+    return r.end;
+  };
+
+  it.skipIf(!want('deeppit'))(`deeppit: the bot on the floor of a pit 6 x 6, ${DEPTH} deep, a wall on the mound 7 off it`, async () => {
+    const b = bot!;
+    const top = F + DEPTH + 1;
+    await mound(b, top);
+    await fill(b, -2, top - DEPTH, -2, 3, top - 1, 3, 'air');
+    await give(b, new Map([['stone_bricks', 4], [SCAFFOLD, 64], ['iron_pickaxe', 1], ['water_bucket', 1]]));
+    await teleport(b, centre({ x: at.x, y: top - DEPTH, z: at.z }));
+    await sleep(1500);
+    const end = await wallOnTop(b, `deeppit ${DEPTH} deep`, top);
+    expect(end).toMatch(/^build /);
+    expect(end).toMatch(/4 \/ 4 placed/);
+  }, 1_000_000);
+
+  it.skipIf(!want('deepclear'))(`deepclear: a shaft 3 x 3, ${DEPTH} deep, dug from the mound's top, then a wall on the mound`, async () => {
+    const b = bot!;
+    const top = F + DEPTH + 1;
+    await mound(b, top);
+    await give(b, new Map([['stone_bricks', 4], ['diamond_pickaxe', 1], ['water_bucket', 1]]));
+    await teleport(b, centre({ x: at.x - 2, y: top, z: at.z }));
+    await sleep(1500);
+    const min = { x: at.x, y: top - DEPTH, z: at.z };
+    const max = { x: at.x + 2, y: top - 1, z: at.z + 2 };
+    const r = await run(b, `deepclear 3x3x${DEPTH}`, `!build clear ${min.x} ${min.y} ${min.z} ${max.x} ${max.y} ${max.z}`, 3_600_000);
+    await idle(b, 'the clear over').catch(() => undefined);
+    const d = await differ(b, min, max, () => 'air');
+    const feet = b.built.mobility?.loop.state.pos;
+    say(`deepclear: the shaft read back: ${d.n} cells not air${d.first.length ? ` (${d.first.join(', ')})` : ''} | feet at the end of the clear ${JSON.stringify(feet)} (${feet && feet.y >= top - 0.01 ? 'out of the shaft' : 'in the shaft'})`);
+    expect(r.end).toMatch(/^build clear /);
+    expect(d.n).toBe(0);
+    const end = await wallOnTop(b, `deepclear then the wall`, top);
+    expect(end).toMatch(/4 \/ 4 placed/);
+  }, 4_000_000);
+
+  it.skipIf(!want('slab'))('slab: the slab house from the inventory', async () => {
+    const b = bot!;
+    await clearArea(b.truth, area, 24, 16);
+    const text = slabHouseText();
+    writeFileSync(join(builds, 'slabhouse.json'), text);
+    const blocks = placeStructure(readLayers(text, 'slabhouse'), at);
+    const items = itemsOf(blocks);
+    items.set(SCAFFOLD, 64);
+    items.set('iron_pickaxe', 1);
+    items.set('water_bucket', 1);
+    await give(b, items);
+    await teleport(b, centre({ x: at.x + 4, y: F, z: at.z - 4 }));
+    const r = await run(b, 'slab house', `!build file slabhouse ${at.x} ${at.y} ${at.z}`, 3_600_000);
+    await idle(b, 'the slab house over').catch(() => undefined);
+    const d = await differBlocks(b, blocks);
+    const left = await scaffoldLeft(b, { x: at.x, y: F, z: at.z }, { x: at.x + 8, y: F + 8, z: at.z + 8 });
+    say(`slab house: ${d.n} cells differ${d.first.length ? ` (${d.first.join(', ')})` : ''} | ${left} scaffold left | the bot's own end check: ${b.logs.filter((l) => l.includes(' build: end check: ')).slice(-1)[0]?.replace(/^.* build: /, '') ?? 'none'}`);
+    expect(r.end).toMatch(/^build /);
+    expect(r.end).toMatch(/ 0 skipped/);
+    expect(d.n).toBe(0);
+    expect(left).toBe(0);
+  }, 3_700_000);
+
+  it.skipIf(!want('slabinstant'))('slabinstant: the slab house built instantly', async () => {
+    const b = bot!;
+    await clearArea(b.truth, area, 24, 16);
+    const text = slabHouseText();
+    writeFileSync(join(builds, 'slabhouse.json'), text);
+    const blocks = placeStructure(readLayers(text, 'slabhouse'), at);
+    await buildCmd('op', b.name);
+    await teleport(b, centre({ x: at.x + 4, y: F, z: at.z - 4 }));
+    await sleep(1500);
+    const from = b.said.length;
+    await b.command(`!build file slabhouse ${at.x} ${at.y} ${at.z} instant`);
+    const preview = await b.reply((s) => s.startsWith('build: !build yes runs it') || s.startsWith('build: cannot'), from, 120_000);
+    say(`slab instant: preview ${b.said.slice(from).join(' || ').slice(0, 300)}`);
+    expect(preview).toMatch(/!build yes runs it/);
+    const r = await run(b, 'slab house instant', '!build yes', 600_000, (s) => /^build: (preset|design|file) .*: (done|built|failed|stopped|\d+ of)/.test(s) || s.startsWith('build: cannot'));
+    await idle(b, 'the instant job over').catch(() => undefined);
+    const d = await differBlocks(b, blocks);
+    say(`slab house instant: ${d.n} cells differ${d.first.length ? ` (${d.first.join(', ')})` : ''}`);
+    await buildCmd('deop', b.name);
+    expect(r.end).toMatch(/done|built/);
+    expect(d.n).toBe(0);
+  }, 900_000);
+});

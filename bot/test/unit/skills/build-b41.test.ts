@@ -7,7 +7,7 @@
 import { appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { planBuild } from '../../../src/skills/build/plan.ts';
-import { PIT_DIGS, pitColumn, pitWayOut } from '../../../src/skills/build/sim.ts';
+import { PIT_CLIMB, PIT_DIGS, pitColumn, pitWayOut } from '../../../src/skills/build/sim.ts';
 import { key } from '../../../src/skills/build/types.ts';
 import { b35Line, GROUND, measureB35, shapeOf, ShapeWorld } from './build-b35-measure.ts';
 import { hungRoom, pitIn, pitLine, pitRun, ringOf, slopeGround, slopeWorld, storeysOf } from './build-b41-measure.ts';
@@ -142,11 +142,11 @@ describe('Track B41: a pit deeper than 6, or whose sides may not be dug, is clim
     for (let i = 0; i < 7; i++) expect(key({ ...col.blocks[i]!, y: 0 })).toBe(key({ ...(i % 2 === 0 ? col.b : col.a), y: 0 }));
     expect(col.rim.y).toBe(FLOOR_Y + 1);
     expect(Math.abs(col.rim.x - col.blocks[6]!.x) + Math.abs(col.rim.z - col.blocks[6]!.z)).toBe(1);
-    // (none on flat ground, none past PIT_CLIMB)
+    // (none on flat ground, none past the `max` asked: PIT_CLIMB; Track B42: by default any depth, build-b42.test.ts)
     expect(pitColumn(new FlatWorld(), { x: 0, y: FLOOR_Y + 1, z: 0 })).toBeUndefined();
     const deep = new FlatWorld();
     pitIn(deep, 6, 6, 20);
-    expect(pitColumn(deep, { x: 3, y: FLOOR_Y - 19, z: 3 })).toBeUndefined();
+    expect(pitColumn(deep, { x: 3, y: FLOOR_Y - 19, z: 3 }, undefined, PIT_CLIMB)).toBeUndefined();
   });
 
   it('pitWayOut: the steps up a side 10 high (24 digs; B40 stopped at 16)', () => {

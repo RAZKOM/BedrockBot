@@ -4284,10 +4284,94 @@ Every ring cell placed, 0 cells that differ, 0 scaffold left, 0 falls, 0 health 
 ### Still missing (Track B41)
 
 - None of this has run on the Realm, and the rise the rings need is off by default.
-- A pit deeper than 16, or with no two floor cells side by side against a wall it may click (a pit 1 wide), is not
-  climbed out of; the bridge planner keeps pillars out of pits deeper than 16.
+- A pit with no two floor cells side by side against a wall it may click (a pit 1 wide) is not climbed out of; the
+  bridge planner keeps pillars out of pits deeper than 16. (A pit deeper than 16: Track B42 below.)
 - A way up still needs a hatch cell that may be dug and placed again: a floor all of blocks with states (slabs,
   stairs) or of what may not be broken gets none.
+
+## Deep pits and slab floors (Track B42, decision [0171](decisions/0171-the-build-is-the-ground.md) addendum 6)
+
+- **Out of a pit of any depth** (sim.ts `pitColumn`, `PIT_DEEP`). B41's column out of a pit stopped at 16 deep (the
+  last resort's column height); in a pit 40 deep every cell of the build was skipped `walk: unreachable` and the bot
+  stood on its floor for good. The column now goes as deep as the world is high (PIT_DEEP 384, to bedrock), a block a
+  level, each dug from the next one up, as before. It needs a block carried for each level (their drops fall to the
+  pit's floor); with fewer it is not started and the log says so (`the 39 scaffold blocks up its wall are more than the
+  20 carried`). There are no rest landings: never more than two blocks stand, and the fall guard's bucket is held from
+  a column of 3 up, so a slip lands in water. The bridge planner keeps PIT_CLIMB (16) for its pillars.
+- **A clear keeps its own way out as it digs down** (sim.ts `keptStair`, plan.ts the clear's plan, runner.ts
+  `stairDig`). A `!build clear` of a shaft 3 x 3, 40 deep dug every cell and left the bot on the shaft's floor, with
+  no walk out (the steps cut out of a pit climb 10 at most) and no blocks carried for a column. Now a clear whose box
+  reaches STAIR_KEEP (6) levels or more under the ground beside it leaves one cell of its edge at each level, going
+  round the edge a cell a level: a spiral stair of its own blocks, each step a step up from the one under it, the top one
+  beside a stand on the ground outside the box. The rest of the box is dug top down as before (the walks go down the
+  stair); then the bot climbs the stair and digs it from the bottom up, each step from the one over it and the top one
+  from the ground, and ends beside the pit. A step is never a block that falls (sand, gravel, concrete powder, an
+  anvil) or one with a liquid beside it; the turn of the ring (where it starts, which way it goes) is the first whose
+  every step holds, the one whose top is nearest the bot first; with none (a side of sand the whole way down) no stair
+  is kept and the pit's column gets the bot out. The stair's drops fall into the pit and are not walked to (the drops
+  of the rest are picked up as the dig goes). A box with a side of 1 keeps none (the planner never stands in a shaft 1
+  wide), and so does a clear in several sections (more than 4 096 cells): the lower sections have no ground beside their
+  top, and the pit's column gets the bot out of them. A listed clear (a map art's pixels), a replace and a resumed clear
+  with cells left keep none.
+- **A floor of bottom slabs is a floor the bot stands on** (sim.ts `halfFloor`, `canStand` with `half`, `eyeOf`,
+  `inBody`). B9 took no stand on a half top: the eye would stand half a block lower than the plan's. A house whose
+  ground floor was bottom slabs had no stand on that floor; its inside was placed from the steps of its own stair and
+  from outside, and on bds-build the walks to those few stands timed out (`move timeout`, then `walk: blacklisted`):
+  155 of its 432 cells were skipped, the walls over the doorway and most of the roof. Now a bottom
+  slab (or a stair's low half) in the feet's own cell, the cell over it free and the one over that free where the head
+  reaches (its lower 0.3: a top slab there leaves room), is a stand for placing and digging, with the eye half a block
+  higher and the head in the cell two up (no block of the build goes there while the bot stands on it). It is the
+  navigator's own node for such a place (its feet cell is the slab's), and the walks of the plan reach it as they cross
+  the slab. A column's base still needs a full top (no jump climbs onto a block from half a block up), and the walk
+  model is B9's.
+- **A slab is never clicked on the half face of a slab of its kind** (states.ts `slabJoins`). A slab clicked on the top
+  of a bottom slab of its own kind, or on the bottom of a top slab of its kind, makes that slab a double slab and the
+  cell beside stays empty: a step of two bottom slabs, one over the other, had its upper slab's click land on the
+  lower one. Such a face is no support of the click; a side or another block is clicked.
+- **The end check reads a slab's half and a double slab's second slab** (states.ts `slabShort`, job.ts `readPart` and
+  the re-reads, plan.ts `cellFill`). The end check counted a cell done by its block's name, and the single slab is what a
+  double slab is placed as: a double slab's cell holding one slab (its second click cut off) and a slab on the wrong half
+  were read done, and the plan left both as other blocks for good. Both are now gone to the end check (placed again):
+  the double slab's cell is topped up with its second slab, the wrong half dug and placed again.
+
+### Measured (Track B42, offline)
+
+bot/test/unit/skills/build-b42.test.ts, FakeBot with walks by the reach proof, `buildColumnMax` 6, safeEdge 3:
+
+| case | before (B41) | after |
+| --- | --- | --- |
+| the builder on the floor of a pit 6 x 6, 40 deep, a wall of 4 beside it to build, 64 dirt | 0 of 4 placed (`walk: unreachable`) | out on a column of 39 blocks (39 dug), 4 of 4 placed |
+| the same in a shaft 2 x 2, 40 deep | 0 of 4 placed | out on a column of 39 blocks, 4 of 4 placed |
+| the same with 20 dirt | 0 of 4 placed | no column, the log says the 39 blocks are more than the 20 carried |
+| `!build clear` of a shaft 3 x 3, 40 deep, then the wall | 360 dug, the bot on the shaft's floor, the wall unreachable | 360 dug (the last 40 the stair, bottom up), the bot on the ground beside it, 4 of 4 placed |
+| the same, a shaft 2 x 2 | 160 dug, the bot on the floor | 160 dug, the bot beside it, the wall built |
+| the slab house (below) with the game's shapes (build-b35-measure) | 432 of 432 from stands, none on the slab floor; 31 walks, 1 that no walk makes (to the stair's step) | 432 of 432 from stands, 34 walks, all of them made (the same house on planks: 42 walks, all made) |
+
+### Measured (Track B42, bds-build)
+
+`build-deep` (`BUILD_DEEP=1`, `BUILD_DEEP_ONLY=deeppit|deepclear|slab|slabinstant`) on BDS 1.26.60, the same file on
+the code before and after. The pits in a mound of stone, the wall of 4 stone bricks on the mound 7 off the pit. The
+slab house 9 x 9 x 9: a floor of bottom oak slabs inside walls of stone bricks with a doorway, an upper floor of top
+oak slabs with a hole over a stair of 4 oak stairs up to it, a roof of stone brick double slabs; from the inventory
+(64 dirt for scaffold) and `instant` (`!build yes`, the bot op'd):
+
+| case | before (B41) | after |
+| --- | --- | --- |
+| the bot on the floor of a pit 6 x 6, 40 deep | 0 of 4 placed in 7 s (`walk: unreachable`) | 4 of 4 in 76 s: out on a column of 39 blocks, 39 dug |
+| `!build clear` of a shaft 3 x 3, 40 deep, then the wall | 359 dug in 1 087 s (an iron pickaxe, worn out after 250: the rest by hand), the bot on the shaft's floor; the wall 0 of 4 (`walk: unreachable`) | 360 dug in 308 s (a diamond pickaxe), the bot on the ground beside the shaft; the wall 4 of 4 in 2 s |
+| the slab house from the inventory | 277 of 432 placed in 272 s, 155 skipped (81 double slabs, 68 stone bricks, 6 slabs), 91 walks | 432 of 432 in 138 s, 66 walks, no scaffold |
+| the slab house `instant` | 432 in 15 commands, 4 s, every cell as planned | the same |
+
+Every cell read back as planned (a slab's half and a stair's facing too), 0 scaffold left, 0 falls, 0 health lost and
+0 deaths in each "after".
+
+### Still missing (Track B42)
+
+- None of this has run on the Realm.
+- A pit 1 wide is still not climbed out of, and a clear in several sections keeps no stair (the column gets the bot
+  out of each lower section, with a block carried a level).
+- The stair's blocks are not picked up (they fall to the pit's floor): a clear brings back a block a level fewer than
+  it digs.
 
 ## Instant builds
 

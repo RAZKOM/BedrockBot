@@ -17,9 +17,9 @@
 // Cells already holding the wanted block count as done; cells holding another solid block are left
 // (`occupied`) by fill-type builds. The planner is synchronous; `planBuildAsync` yields to the event
 // loop between chunks so a big plan does not stall the bot's ticks.
-import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, parseKey, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockLike, type BlockReader } from './sim.ts';
+import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, halfFloor, inBody, keptStair, isLiquid, NEIGHBOURS6, parseKey, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockLike, type BlockReader, type StandRules } from './sim.ts';
 import { hung } from './hang.ts';
-import { doorHinge, FACING, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, ownBlock, placementOf, resolveBlocks, sameBlock, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
+import { doorHinge, FACING, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, ownBlock, placementOf, resolveBlocks, sameBlock, slabShort, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
 import { minedItem } from '../items/catalog.ts';
 import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 import { bucketsFor, fillsBySelf, isSource, isWaterBlock } from './water.ts';
@@ -103,7 +103,7 @@ export type Step =
    * way into a storey no walk reaches (a cell of the build for its hatch, a ladder of it when it is taken down): from that
    * stand only, no cell of the build's count.
    */
-  | { op: 'dig'; pos: Cell; name: string; stand?: Cell; top?: Cell; way?: boolean }
+  | { op: 'dig'; pos: Cell; name: string; stand?: Cell; top?: Cell; way?: boolean; stair?: boolean }
   /** Dig `from`, place `to` (replace); Track B3: `top` as for dig. */
   | { op: 'replace'; pos: Cell; from: string; to: string; item: string; stand?: Cell; top?: Cell };
 
@@ -150,6 +150,8 @@ export interface Plan {
   walkways?: boolean;
   /** Track B3: cells left as they are (PlanOptions.skip: changed by someone since a resumed build did them). */
   left?: number;
+  /** Track B42: the steps of the stair a clear kept (sim.ts keptStair), dug last from the bottom up. */
+  stair?: number;
   /**
    * Track B19 (decision 0148): a drain plan (planDrain): the empty cells of the file holding liquid it fills with a
    * throwaway block and digs again, and the ones it cannot reach (left, never in `skipped`: they are no build cells).
@@ -198,6 +200,12 @@ export function plainPlacement(pl: Placement | undefined): boolean {
 export interface PlanOptions {
   /** The bot's feet (the order runs from the far side towards it). */
   start: Cell;
+  /**
+   * Track B42: a clear that digs a pit keeps a stair of its own cells and digs it last, from the bottom up (sim.ts
+   * keptStair). Default true; a job of several sections of one clear (each its own layers) keeps none: the pit's column
+   * gets the bot out of the lower ones.
+   */
+  stair?: boolean;
   /** Add scaffold cells (the `buildScaffold` setting). Default true. */
   scaffold?: boolean;
   /** Eye-to-centre reach for stands. Default 4.5. */
@@ -354,7 +362,7 @@ export interface Column {
 
 class Planner {
   readonly sim: SimWorld;
-  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise'>;
+  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise' | 'stair'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise' | 'stair'>;
   readonly steps: Step[] = [];
   readonly skipped: Skip[] = [];
   /** Where the simulated bot stands. */
@@ -371,6 +379,22 @@ class Planner {
     this.o = { scaffold: true, reach: BUILD_REACH, maxColumn: 6, maxSupport: 5, cluster: true, ...rest };
     this.cur = o.start;
     this.area = o.area ?? area;
+  }
+
+  /**
+   * Track B42: the rules of a step's stand: the cells the build fills later never stood in, and a bottom slab in the feet
+   * cell is a floor (sim.ts halfFloor; a column's base keeps the full top: no jump climbs onto a block from half up).
+   */
+  stepRules(): StandRules {
+    return { isBlocked: (p: Cell) => this.sim.isBlocked(p), half: true };
+  }
+
+  /**
+   * Track B42: stand `f` is among the cells the plan's walks reach (`set`): a stand on a bottom slab in its own cell is
+   * reached as the walks cross it (B9's canCross: the cell over the slab, the feet half a block down in it).
+   */
+  reachedIn(set: ReadonlySet<string>, f: Cell): boolean {
+    return set.has(key(f)) || (halfFloor(this.sim, f) && set.has(key(add(f, 0, 1, 0))));
   }
 
   /** Track B3: a stand off every drop deeper than safeEdge (no fall that costs health one step off it). */
@@ -393,14 +417,14 @@ class Planner {
    * only step one block up or down: from the rim a pit two deep is out of reach).
    */
   standFor(t: Cell, ok: (f: Cell) => boolean, low = false, penalty?: (f: Cell) => number, cover?: (f: Cell) => number): Cell | undefined {
-    const rules = { isBlocked: (p: Cell) => this.sim.isBlocked(p) };
+    const rules = this.stepRules();
     const high = (f: Cell): number => (low ? Math.max(0, f.y - t.y - 1) : 0);
     // Track B1: a stand's extra cost (a turned view); the current stand counts it too
     const extra = (f: Cell): number => CLEAR_HIGH_STAND * high(f) + (penalty?.(f) ?? 0);
     let found: Cell | undefined;
     for (const fresh of [false, true]) {
       const set = this.reachable(fresh);
-      const curOk = set.has(key(this.cur)) && canStand(this.sim, this.cur, rules) && this.safe(this.cur) && ok(this.cur);
+      const curOk = this.reachedIn(set, this.cur) && canStand(this.sim, this.cur, rules) && this.safe(this.cur) && ok(this.cur);
       if (curOk && extra(this.cur) === 0) return this.cur;
       let best: Cell | undefined = curOk ? this.cur : undefined;
       let bestD = curOk ? extra(this.cur) : Infinity;
@@ -410,7 +434,7 @@ class Planner {
         for (let dx = -r; dx <= r; dx++) {
           for (let dz = -r; dz <= r; dz++) {
             const f = { x: t.x + dx, y: t.y + dy, z: t.z + dz };
-            if (!set.has(key(f)) || !canStand(this.sim, f, rules) || !this.safe(f) || !ok(f)) continue;
+            if (!this.reachedIn(set, f) || !canStand(this.sim, f, rules) || !this.safe(f) || !ok(f)) continue;
             const d = dist(f, this.cur) + 0.001 * centreDistance(f, t) + extra(f);
             if (cover) scored.push({ f, d });
             else if (d < bestD) {
@@ -444,7 +468,7 @@ class Planner {
    * stay in its area and climb no step higher than one: a navigator's walk may still get there): the one nearest `t`.
    */
   anyStand(t: Cell, ok: (f: Cell) => boolean): Cell | undefined {
-    const rules = { isBlocked: (p: Cell) => this.sim.isBlocked(p) };
+    const rules = this.stepRules();
     const r = Math.ceil(LAST_REACH);
     let best: Cell | undefined;
     let bestD = Infinity;
@@ -480,7 +504,7 @@ class Planner {
 
   /** Track B39: of the stands in `set`, the one nearest the bot from which `ok(f)` holds (the reach box round `t`). */
   standIn(set: ReadonlySet<string>, t: Cell, ok: (f: Cell) => boolean): Cell | undefined {
-    const rules = { isBlocked: (p: Cell) => this.sim.isBlocked(p) };
+    const rules = this.stepRules();
     const r = Math.ceil(this.o.reach);
     let best: Cell | undefined;
     let bestD = Infinity;
@@ -488,7 +512,7 @@ class Planner {
       for (let dx = -r; dx <= r; dx++) {
         for (let dz = -r; dz <= r; dz++) {
           const f = { x: t.x + dx, y: t.y + dy, z: t.z + dz };
-          if (!set.has(key(f))) continue;
+          if (!this.reachedIn(set, f)) continue;
           const d = dist(f, this.cur) + 0.001 * centreDistance(f, t);
           if (d >= bestD || !canStand(this.sim, f, rules) || !this.safe(f) || !ok(f)) continue;
           bestD = d;
@@ -1055,6 +1079,7 @@ export function cellFill(pl: Placement, w: BlockLike): 'already' | 'high' | 'oth
   const lf = layerFill(pl, w);
   if (lf?.fill === 'done' || (!lf && ownBlock(pl, w))) return 'already'; // (Track B39: a door the bot's walk opened is its own)
   if (lf?.fill === 'high') return 'high';
+  if (slabShort(pl, w)) return 'open'; // (Track B42: a double slab's one slab topped up, a slab on the wrong half placed again)
   // (Track B14: a source goes into a cell of flowing water too; a bubble column that is still plain water waits for the game)
   // (Track B19, decision 0148: any other block goes into water or lava, a source or flowing: sim.ts placeInto)
   if (lf?.fill !== 'low' && !(pl.water ? replaceable(w) || isWaterBlock(w) : placeInto(w))) return 'other';
@@ -1196,6 +1221,10 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     }
     const p = new Planner(world, areaAround([box.min, box.max], 6, 4, start), { ...o, start });
     if (o.safeEdge !== undefined) plan.safeEdge = o.safeEdge;
+    // Track B42 (decision 0171 addendum 6): a clear that digs a pit keeps a stair of its own cells (one a level round its
+    // edge) and digs it last, from the bottom up: each step from the one over it, the top one from the ground beside
+    const kept = !rep && !listed && !o.skip && o.stair !== false ? keptStair(p.sim, box, start) : undefined;
+    const stairAt = new Set(kept?.steps.map(key) ?? []);
     // Track B3: a target out of reach from every stand gets a scaffold column (buildScaffold on): the bot digs from
     // its top while it reaches, then comes down it (the column stands in cells that are air)
     let column: Column | undefined;
@@ -1301,6 +1330,7 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     let n = 0;
     for (const t of cells) {
       if (++n % chunk === 0) yield;
+      if (stairAt.has(key(t))) continue;
       if (!digOne(t, false)) later.push(t);
     }
     for (let round = 0; later.length && round < LATER_ROUNDS; round++) {
@@ -1315,6 +1345,20 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     }
     for (const t of later) digOne(t, true);
     descend();
+    if (kept) {
+      // the stair from the bottom up: step i dug from the feet over step i + 1, the top one from the stand outside
+      for (let i = 0; i < kept.steps.length; i++) {
+        const t = kept.steps[i]!;
+        const stand = i + 1 < kept.steps.length ? add(kept.steps[i + 1]!, 0, 1, 0) : kept.out;
+        const b = p.sim.blockAt(t);
+        if (!b || isAirName(b.name)) continue;
+        p.steps.push({ op: 'dig', pos: t, name: blockId(b.name), stand, stair: true });
+        p.sim.setAir(t);
+        p.cur = stand;
+        plan.work++;
+      }
+      plan.stair = kept.steps.length;
+    }
     plan.steps = p.steps;
     plan.scaffolds = p.scaffolds;
     plan.scaffoldPeak = p.peak;
@@ -1538,7 +1582,7 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     for (let dx = -reachR; dx <= reachR; dx++) {
       for (let dz = -reachR; dz <= reachR; dz++) {
         const it = layerCols.get(`${f.x + dx},${f.z + dz}`);
-        if (it && !inBody(f, it.b.pos) && centreDistance(f, it.b.pos) <= p.o.reach) c++;
+        if (it && !inBody(f, it.b.pos, p.sim) && centreDistance(f, it.b.pos, p.sim) <= p.o.reach) c++;
       }
     }
     return c;

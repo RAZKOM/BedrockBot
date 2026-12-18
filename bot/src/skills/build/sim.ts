@@ -5,7 +5,8 @@
 //
 //   stand f     feet cell f and head cell f+1 free (no collision box, no liquid), not cells the build
 //               fills later (`blocked`), a full block top under the feet (f-1), no lava / fire / cactus
-//               ... next to the body
+//               ... next to the body; Track B42: for a step's stand (`half`), a bottom half (a bottom slab) in the
+//               feet cell itself is a floor too: the feet half a block up, the eye with them, the head in f+2
 //   reach       eye (f + 0.5, f.y + 1.62, f + 0.5) to the target's centre <= 4.5, the target not in
 //               the body (f or f+1) and, for digging, not the block under the feet; for placing, a
 //               clickable neighbour of the target within the click reach (5, eye to its closest point)
@@ -78,6 +79,22 @@ export function halfTop(b: BlockLike | undefined): boolean {
   const top = floorTop(b);
   return top !== undefined && top > 0.4 && top < 0.6;
 }
+
+/**
+ * Track B42: a bottom half (a bottom slab) in feet cell `f` itself is the floor the body stands on, the feet half a block
+ * up (the navigator's own node for it: its feet cell is the slab's): the cell over it free, and the one over that free
+ * where the head (1.8 high from the feet) reaches into it, its lower 0.3 (a top slab there leaves it). B9 took no such
+ * stand (`its eye would be half a block lower than the plan's`): a house whose floor was bottom slabs was built from
+ * 8 columns of 44 blocks and its roof's middle was skipped, the same house on planks from stands alone.
+ */
+export function halfFloor(w: BlockReader, f: Cell): boolean {
+  if (!halfTop(w.blockAt(f)) || !passable(w.blockAt(add(f, 0, 1, 0)))) return false;
+  const h = w.blockAt(add(f, 0, 2, 0));
+  return passable(h) || (!!h && h.name !== 'unknown' && !isLiquid(h) && h.boxes.every((bx) => (bx[1] ?? 0) >= HEAD_IN_HALF));
+}
+
+/** Track B42: how far the head of a body on a bottom slab reaches into the cell two over its feet cell (2.3 - 2). */
+export const HEAD_IN_HALF = 0.3;
 
 /** Track B9: a feet cell a walk passes through: as canStand, on a half top (halfTop) as well as a full one. */
 export function canCross(w: BlockReader, f: Cell, r: StandRules = {}): boolean {
@@ -160,6 +177,7 @@ export function doorWay(w: BlockReader, f: Cell, r: StandRules = {}): boolean {
 
 /** Track B9: the height the feet are at in feet cell `f` (on a full top f.y, on a half top half a block lower). */
 function feetHeight(w: BlockReader, f: Cell): number | undefined {
+  if (halfFloor(w, f)) return f.y + 0.5; // (Track B42: on a bottom slab in its own cell)
   if (!feetFree(w.blockAt(f)) || !passable(w.blockAt(add(f, 0, 1, 0)))) return undefined;
   const under = w.blockAt(add(f, 0, -1, 0));
   return standTop(under) ? f.y : halfTop(under) ? f.y - 0.5 : undefined;
@@ -432,6 +450,14 @@ export const PIT_DIGS = 32;
  * this deep (design/bridge.ts): one the bot can cut no steps out of it leaves by the column.
  */
 export const PIT_CLIMB = 16;
+/**
+ * Track B42: the deepest pit the runner's column out of it climbs (pitColumn's default): the build height of the world
+ * (the bottom of the overworld to its top), so any pit to bedrock. B41 stopped at PIT_CLIMB, and a pit 40 deep held the
+ * bot on its floor for good (`walk: unreachable`). There are no rest landings: the column is a block a level, each dug
+ * from the next one up, the fall guard's bucket held from STEP_DROP up, and it is not started with fewer blocks carried
+ * than its levels.
+ */
+export const PIT_DEEP = 384;
 
 /**
  * Track B40: the pocket a walk from `f` gets around (steps of 1 up on full tops, drops of up to 3, climbers and
@@ -506,9 +532,10 @@ export interface PitColumn {
  * bot steps up onto it, the block it came from dug from there: never more than two out, nothing left), until the rim
  * of the wall is a step up beside it. Each block goes on the wall's face; the cells over the two are open to a block
  * over the rim. Undefined when `f` is in no pit, when `goals` are given and none lies higher than the pit, or when no
- * two such cells are found (the pit up to PIT_CLIMB deep): the nearest pair to `f` first, the shallowest rim first.
+ * two such cells are found (the pit up to `max` deep: Track B42, PIT_DEEP; B41's PIT_CLIMB): the nearest pair to `f`
+ * first, the shallowest rim first.
  */
-export function pitColumn(w: BlockReader, f: Cell, goals?: readonly Cell[], max = PIT_CLIMB): PitColumn | undefined {
+export function pitColumn(w: BlockReader, f: Cell, goals?: readonly Cell[], max = PIT_DEEP): PitColumn | undefined {
   const pit = pitCells(w, f);
   if (!pit) return undefined;
   let top = -Infinity;
@@ -547,6 +574,82 @@ export function pitColumn(w: BlockReader, f: Cell, goals?: readonly Cell[], max 
     }
   }
   return best?.col;
+}
+
+/** Track B42: the fewest levels a clear digs under the ground beside it before it keeps a stair (keptStair). */
+export const STAIR_KEEP = 6;
+/** Track B42: blocks a stair of a clear never stands on: they fall once the cell under them is dug (plan.ts GRAVITY_RE). */
+const FALLS = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|[a-z_]+_concrete_powder|anvil|chipped_anvil|damaged_anvil|dragon_egg)$/;
+
+/** Track B42: the stair a clear keeps (keptStair): a step a level from the box's bottom up, and the stand beside the top one. */
+export interface KeptStair {
+  /** Step i at the box's bottom level + i, each beside the one under it. */
+  steps: Cell[];
+  /** The stand outside the box, a step up from the top step (feet over it level with the ground). */
+  out: Cell;
+}
+
+/**
+ * Track B42 (decision 0171 addendum 6): the way out a clear that digs a pit keeps as it goes down: one cell of the box's
+ * edge at each level, round its edge a cell a level (a spiral stair of its own blocks), each step up from the one under
+ * it, the top one beside a stand outside the box on the ground. The main dig leaves those cells; once the rest is dug
+ * the bot climbs them and digs them from the bottom up, each from the step over it and the top one from the ground. B41
+ * dug a shaft 40 deep whole and ended on its floor: no walk climbs out, the steps cut out of it stop at PIT_RISE and
+ * the column needs blocks carried. Undefined for a box less than STAIR_KEEP levels under the ground beside it, one with
+ * a side of 1 (no stair turns in it: the pit's column gets the bot out), or when no turn of the ring has a step at
+ * every level that holds (a full block that does not fall, no liquid beside it): the nearest out stand to `start` wins.
+ */
+export function keptStair(w: BlockReader, box: Area, start: Cell): KeptStair | undefined {
+  const sx = box.max.x - box.min.x + 1;
+  const sz = box.max.z - box.min.z + 1;
+  if (sx < 2 || sz < 2) return undefined;
+  // the ring of the box's edge, cell by cell round it (each beside the one before, the last beside the first)
+  const ring: [number, number][] = [];
+  for (let x = box.min.x; x < box.max.x; x++) ring.push([x, box.min.z]);
+  for (let z = box.min.z; z < box.max.z; z++) ring.push([box.max.x, z]);
+  for (let x = box.max.x; x > box.min.x; x--) ring.push([x, box.max.z]);
+  for (let z = box.max.z; z > box.min.z; z--) ring.push([box.min.x, z]);
+  const n = ring.length;
+  const holds = (c: Cell): boolean => {
+    const b = w.blockAt(c);
+    if (!b || !standTop(b) || (b.hardness ?? 0) < 0 || FALLS.test(b.name.replace(/^minecraft:/, ''))) return false;
+    return !NEIGHBOURS6.some((d) => isLiquid(w.blockAt(add(c, d.x, d.y, d.z))));
+  };
+  const inBox = (c: Cell): boolean => c.x >= box.min.x && c.x <= box.max.x && c.z >= box.min.z && c.z <= box.max.z;
+  let best: { s: KeptStair; d: number } | undefined;
+  for (let top = box.max.y; top - box.min.y + 1 >= STAIR_KEEP; top--) {
+    for (const dir of [1, -1]) {
+      for (let off = 0; off < n; off++) {
+        const at = (y: number): Cell => {
+          const [x, z] = ring[(((off + dir * (top - y)) % n) + n) % n]!;
+          return { x, y, z };
+        };
+        const last = at(top);
+        let out: Cell | undefined;
+        let d = Infinity;
+        for (const s of SIDES) {
+          const o = add(last, s.x, 1, s.z);
+          if (inBox(o) || !canStand(w, o)) continue;
+          const dd = Math.abs(o.x - start.x) + Math.abs(o.y - start.y) + Math.abs(o.z - start.z);
+          if (dd < d) {
+            d = dd;
+            out = o;
+          }
+        }
+        if (!out || (best && d >= best.d)) continue;
+        const steps: Cell[] = [];
+        let ok = true;
+        for (let y = box.min.y; y <= top && ok; y++) {
+          const c = at(y);
+          ok = holds(c);
+          steps.push(c);
+        }
+        if (ok) best = { s: { steps, out }, d };
+      }
+    }
+    if (best) return best.s;
+  }
+  return undefined;
 }
 
 /** Track B11: the cells the reach proof (walkReach) looks at most; past that a goal counts as reachable. */
@@ -843,14 +946,22 @@ export interface StandRules {
    * standing (a map art's neighbour tile) gave its tops 40 blocks up as reached, and the plan sent the bot to them.
    */
   lowSeeds?: boolean;
+  /**
+   * Track B42: a bottom half in the feet cell itself is a floor (halfFloor): the stands of a step (the planner's and the
+   * runner's choice of where to place or dig from), never a column's base (no jump climbs onto a block from half a
+   * block down) nor a walk's model (B9's: canCross).
+   */
+  half?: boolean;
 }
 
 /** Feet cell `f` is a place the bot may stand (see the header). */
 export function canStand(w: BlockReader, f: Cell, r: StandRules = {}): boolean {
   const head = add(f, 0, 1, 0);
   if (r.isBlocked?.(f) || r.isBlocked?.(head)) return false;
-  if (!feetFree(w.blockAt(f)) || !passable(w.blockAt(head))) return false; // Track B11: on a carpet too
-  if (!standTop(w.blockAt(add(f, 0, -1, 0)))) return false;
+  const half = r.half === true && halfFloor(w, f);
+  if (half && r.isBlocked?.(add(f, 0, 2, 0))) return false;
+  if (!half && (!feetFree(w.blockAt(f)) || !passable(w.blockAt(head)))) return false; // Track B11: on a carpet too
+  if (!half && !standTop(w.blockAt(add(f, 0, -1, 0)))) return false;
   for (const s of SIDES) {
     for (const dy of [0, 1]) {
       const b = w.blockAt(add(f, s.x, dy, s.z));
@@ -879,20 +990,21 @@ export function edgeDrop(w: BlockReader, f: Cell, cap = 8): number {
   return worst;
 }
 
-export function eyeOf(f: Cell): Cell {
-  return { x: f.x + 0.5, y: f.y + EYE_HEIGHT, z: f.z + 0.5 };
+/** The eye of a body standing at f (Track B42: with the world, half a block higher on a bottom slab in f: halfFloor). */
+export function eyeOf(f: Cell, w?: BlockReader): Cell {
+  return { x: f.x + 0.5, y: f.y + EYE_HEIGHT + (w && halfTop(w.blockAt(f)) ? 0.5 : 0), z: f.z + 0.5 };
 }
 
-export function centreDistance(f: Cell, t: Cell): number {
-  const e = eyeOf(f);
+export function centreDistance(f: Cell, t: Cell, w?: BlockReader): number {
+  const e = eyeOf(f, w);
   return Math.hypot(t.x + 0.5 - e.x, t.y + 0.5 - e.y, t.z + 0.5 - e.z);
 }
 
 const same = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y && a.z === b.z;
 
-/** The cell overlaps the body standing at f. */
-export function inBody(f: Cell, t: Cell): boolean {
-  return t.x === f.x && t.z === f.z && (t.y === f.y || t.y === f.y + 1);
+/** The cell overlaps the body standing at f (Track B42: with the world, on a bottom slab in f the head reaches into f+2). */
+export function inBody(f: Cell, t: Cell, w?: BlockReader): boolean {
+  return t.x === f.x && t.z === f.z && (t.y === f.y || t.y === f.y + 1 || (t.y === f.y + 2 && !!w && halfTop(w.blockAt(f))));
 }
 
 /** Clickable neighbours of `t` (the supports a placement into `t` may click). */
@@ -902,8 +1014,8 @@ export function supportsOf(w: BlockReader, t: Cell): Cell[] {
 
 /** From stand f the bot can place into t: in reach, not in the body, a support it can click. */
 export function canPlaceFrom(w: BlockReader, f: Cell, t: Cell, reach = BUILD_REACH): boolean {
-  if (inBody(f, t) || centreDistance(f, t) > reach) return false;
-  const eye = eyeOf(f);
+  if (inBody(f, t, w) || centreDistance(f, t, w) > reach) return false;
+  const eye = eyeOf(f, w);
   return supportsOf(w, t).some((s) => closestDistance(eye, s) <= DEFAULT_CLICK_REACH && cornerDistance(eye, s) <= SERVER_CLICK_REACH);
 }
 
@@ -918,8 +1030,8 @@ export const FAR_MARGIN = 0.4;
 
 /** Track B14: canPlaceFrom for a last try (LAST_REACH to the cell, the clicked block FAR_MARGIN inside the click reach). */
 export function canPlaceFar(w: BlockReader, f: Cell, t: Cell): boolean {
-  if (inBody(f, t) || centreDistance(f, t) > LAST_REACH) return false;
-  const eye = eyeOf(f);
+  if (inBody(f, t, w) || centreDistance(f, t, w) > LAST_REACH) return false;
+  const eye = eyeOf(f, w);
   return supportsOf(w, t).some((s) => closestDistance(eye, s) <= DEFAULT_CLICK_REACH - FAR_MARGIN && cornerDistance(eye, s) <= SERVER_CLICK_REACH - FAR_MARGIN);
 }
 
@@ -928,14 +1040,14 @@ export function canPlaceFar(w: BlockReader, f: Cell, t: Cell): boolean {
  * reach as canPlaceFrom, a support of an allowed face, the eye where a six-way block needs it).
  */
 export function clickFor(w: BlockReader, eye: Vec3, t: Cell, pl: Placement, o: { isScaffold?: (p: Cell) => boolean; margin?: number } = {}): ClickChoice | undefined {
-  return chooseClick(w, eye, t, pl.need, { clickable: (s) => clickable(w.blockAt(s)), ...(o.isScaffold ? { isScaffold: o.isScaffold } : {}), ...(o.margin !== undefined ? { margin: o.margin } : {}) });
+  return chooseClick(w, eye, t, pl.need, { clickable: (s) => clickable(w.blockAt(s)), item: pl.item, ...(o.isScaffold ? { isScaffold: o.isScaffold } : {}), ...(o.margin !== undefined ? { margin: o.margin } : {}) });
 }
 
 /** Track B1: from stand f the bot can place `pl` into t with its states (the extra cells out of the body too). */
 export function canPlaceWith(w: BlockReader, f: Cell, t: Cell, pl: Placement, reach = BUILD_REACH, isScaffold?: (p: Cell) => boolean): ClickChoice | undefined {
-  if (inBody(f, t) || centreDistance(f, t) > reach) return undefined;
-  for (const e of pl.extra) if (inBody(f, add(t, e.offset.x, e.offset.y, e.offset.z))) return undefined;
-  return clickFor(w, eyeOf(f), t, pl, isScaffold ? { isScaffold } : {});
+  if (inBody(f, t, w) || centreDistance(f, t, w) > reach) return undefined;
+  for (const e of pl.extra) if (inBody(f, add(t, e.offset.x, e.offset.y, e.offset.z), w)) return undefined;
+  return clickFor(w, eyeOf(f, w), t, pl, isScaffold ? { isScaffold } : {});
 }
 
 /** From stand f the bot can dig t: in reach, not in the body, not the block under the feet. */
