@@ -140,6 +140,15 @@ export const SHOOTER_TYPES: ReadonlySet<string> = new Set(['witch', 'blaze', 'gh
 export const RANGED_TYPES: ReadonlySet<string> = new Set([...ARCHER_TYPES, ...SHOOTER_TYPES]);
 
 /**
+ * Track RF33: the mobs whose own act is a projectile (the server's cause `projectile`): the archers, a blaze's and a
+ * ghast's fireball, a breeze's wind charge, a shulker's bullet, a drowned's trident, a witch's thrown potion. Only these
+ * are guessed for a projectile's hurt (RC33: `projectile: probably magma_cube`, and a magma cube shoots nothing).
+ */
+export const PROJECTILE_TYPES: ReadonlySet<string> = new Set([...ARCHER_TYPES, 'blaze', 'ghast', 'breeze', 'shulker', 'drowned', 'witch']);
+/** Bedrock's damage cause of a projectile (ActorDamageCause). */
+export const PROJECTILE_CAUSE = 3;
+
+/**
  * docs/dev/pve.md "Targeting": mobs that fly. They are fought only while within reach
  * and never chased (the Realm bot locked onto an unreachable phantom while a creeper walked up).
  */
@@ -688,7 +697,7 @@ export class MobTracker {
    * Who probably hit the bot just now (see the class comment); undefined when no candidate.
    * Exposed for unit tests; `onHit` listeners get it on every own health drop.
    */
-  guessAttacker(damage = 0): HitGuess | undefined {
+  guessAttacker(damage = 0, cause?: number): HitGuess | undefined {
     const me = this.o.selfPos();
     if (!me) return undefined;
     const at = this.now();
@@ -696,6 +705,8 @@ export class MobTracker {
     for (const e of this.o.entities().values()) {
       const cls = classify(e.type);
       if (cls === 'player' || cls === 'item' || cls === 'passive') continue;
+      // (Track RF33: the server said projectile: only a mob that shoots one)
+      if (cause === PROJECTILE_CAUSE && !PROJECTILE_TYPES.has(bareType(e.type))) continue;
       const f = entityFeet(e);
       const d = Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z);
       let why: HitGuess['why'] | undefined;
@@ -737,7 +748,7 @@ export class MobTracker {
       // looked at, not taken: the movement log's health line takes it. A fall, suffocation or fire is no mob's: a fall
       // beside a skeleton was `probably skeleton, ranged`, a suffocation in a floor `probably drowned, ranged`.)
       const server = this.selfHurt && this.now() - this.selfHurt.at <= SELF_HURT_MS ? this.selfHurt.cause : undefined;
-      const raw = server === undefined || MOB_DAMAGE_CAUSES.has(server) ? this.guessAttacker(damage) : undefined;
+      const raw = server === undefined || MOB_DAMAGE_CAUSES.has(server) ? this.guessAttacker(damage, server) : undefined;
       // a drop of 1 (at most the level's tick) while poisoned is the poison, not the mob the guess would blame
       const poisoned = this.o.poisonCause?.() === true && this.selfPoison !== undefined && this.now() < this.selfPoison.until + 1000 && damage <= 1 + 1e-6
         // (Track RF16, F6: the server's cause first: poison's own ticks come as `magic`; a fall under poison was `(poison)`)

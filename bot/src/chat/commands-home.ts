@@ -29,7 +29,7 @@ import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
 import type { ItemStack } from '../world/types.ts'; // Track B27
 import { blocksSeen } from '../world/seen.ts';
-import { HomeLogistics, junkCleanLine, type ScanReport, unloadLine, type UnloadReport } from '../skills/home/logistics.ts';
+import { HomeLogistics, junkCleanLine, putLine, putPick, type ScanReport, unloadLine, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { toolKind } from '../skills/items/wear.ts';
@@ -51,7 +51,7 @@ import { WorkProcess } from '../tasks/process/recover.ts'; // Track BK1: `!get b
 import { classify } from '../skills/combat/hostiles.ts'; // the room chore
 import { bowGearSlots } from '../skills/combat/bow.ts'; // decision 0172: `mobBow` keeps its bow and arrows
 import { TABLE_REACH } from '../skills/craft/crafter.ts';
-import { flightKitMemoryOf, readKit } from '../skills/fly/kit.ts';
+import { elytraAtHand, flightKitMemoryOf, readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
 import { compactRunner, sortLine, unloadStartLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
@@ -65,6 +65,8 @@ import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
 import { isAnvil } from '../skills/items/anvil.ts';
 import { homeAnvil } from '../tasks/process/repair.ts'; // Track RF23: the anvil by home, in the home area
 import { plural } from './style.ts';
+import { isItemName } from '../skills/container/chest.ts'; // Track RF33: `!put`
+import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 
 /**
  * decision 0166: a build runs: one of its processes (a section, a hold, its box work) is in the manager, whoever started
@@ -75,7 +77,31 @@ export function buildRuns(processes: { userProcesses(): readonly { name: string 
   return processes.userProcesses().some((p) => p.name === 'build' || p.name === 'build-hold' || p.name === 'build-boxes') || buildKeepsOf(task).length > 0;
 }
 
-export const HOME_COMMANDS = ['unload', 'stock', 'chests', 'boxes'] as const; // boxes
+export const HOME_COMMANDS = ['unload', 'put', 'stock', 'chests', 'boxes'] as const; // boxes; put (Track RF33)
+/** Track RF33: `!put` walks to a container at most this far (blocks, level). */
+export const PUT_RANGE = 64;
+
+const PUT_USAGE = 'usage: !put <item> [n] in x y z | !put slot <0..35> in x y z';
+
+/**
+ * Track RF33: `!put <item> [n] in x y z` (the count before or after the item, a plural names the item: docs/commands.md
+ * "Items and counts"; 1 by default) or `!put slot <0..35> in x y z`.
+ */
+export function parsePutArgs(args: readonly string[], known: (name: string) => boolean): { at: Vec3; slot: number } | { at: Vec3; item: string; n: number } | { error: string } {
+  const i = args.findIndex((a) => a.toLowerCase() === 'in');
+  const xyz = i >= 0 ? args.slice(i + 1).map(Number) : [];
+  if (i < 1 || xyz.length !== 3 || !xyz.every(Number.isInteger)) return { error: PUT_USAGE };
+  const at = { x: xyz[0]!, y: xyz[1]!, z: xyz[2]! };
+  const head = args.slice(0, i);
+  if (head[0]!.toLowerCase() === 'slot') {
+    const s = Number(head[1]);
+    return head.length === 2 && Number.isInteger(s) && s >= 0 && s <= 35 ? { at, slot: s } : { error: PUT_USAGE };
+  }
+  const w = splitItemCount(head);
+  if ('error' in w) return { error: `put: ${w.error}` };
+  if (w.words.length === 0 || (w.count !== undefined && w.count < 1)) return { error: PUT_USAGE };
+  return { at, item: resolveItemWord(w.words.join('_'), known), n: w.count ?? 1 };
+}
 
 /** Track RF23: the anvil by home is looked up at most this often for the home area (ms). */
 export const ANVIL_LOOK_MS = 10_000;
@@ -361,6 +387,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     returnSpares: (c) => logistics.returnSpares(c), // the spares job
     bowKit: (c) => bowKit.pass(bowDeps, c), // Track BK1
     sort: (c) => logistics.sort(c), // decision 0166: `!chests sort`
+    put: (c, at, pick) => logistics.put(c, at, pick), // Track RF33: `!put`
     cancel: () => mob.skills.cancel(),
   };
   // the !get job the chore has seen end (once per job)
@@ -635,6 +662,51 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       const p = start({ kind: 'unload', all: a === 'all' });
       const back = backFrom();
       void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(unloadLine(lessReturned(r.report, back())), back()) : 'unload: stopped', 'quiet'));
+    },
+  });
+
+  d.chat.register({
+    name: 'put',
+    tier: 'more', group: 'home', example: '!put bundle 1 in 322 64 -56',
+    help: '<item> [n] in x y z | slot <0..35> in x y z (put carried items into that chest or barrel; nothing else moved; an elytra put is a spare, never the one I fly with)',
+    run: ({ args, reply }) => {
+      const inv = world.inventory;
+      const a = parsePutArgs(args, (n) => inv.slots.some((st) => st?.name.replace(/^minecraft:/, '') === n) || isItemName(n));
+      if ('error' in a) return reply(a.error);
+      const at = a.at;
+      const held = heldBySave(d.task, '!put');
+      if (held) return reply(`put: not now: ${held} (!test inv restore first)`);
+      const b = world.blockAt(at);
+      if (!b || !isHomeContainer(b.name)) return reply(`put: ${b ? `the ${b.name.replace(/^minecraft:/, '')}` : 'nothing loaded'} at ${fmtPos(at)} is no chest or barrel`);
+      const me = mob.position();
+      if (me && Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z) > PUT_RANGE) return reply(`put: ${fmtPos(at)} is more than ${PUT_RANGE} blocks off: come nearer first`);
+      let what: string;
+      let pick: () => { slot: number; count: number; name: string }[];
+      if ('slot' in a) {
+        const s = a.slot;
+        const st = inv.slots[s];
+        if (!st || st.count <= 0) return reply(`put: slot ${s} is empty`);
+        what = `slot ${s} (${st.count} ${st.name})`;
+        const name = st.name;
+        pick = () => {
+          const now = inv.slots[s];
+          return now?.name === name && now.count > 0 ? [{ slot: s, count: now.count, name }] : [];
+        };
+      } else {
+        const { item, n } = a;
+        // an elytra put away is a spare: the one the flight kit puts on stays (`!put slot` names any)
+        const keep = (): Set<number> => (item === 'elytra' ? new Set([elytraAtHand(inv.slots, flightKitMemoryOf(d.task).lastElytra)].filter((x) => x >= 0)) : new Set<number>());
+        const first = putPick(inv.slots, item, n, keep());
+        if (!first.length) {
+          const any = putPick(inv.slots, item, 1);
+          return reply(any.length ? `put: the only ${item} I carry is the one I fly with (slot ${any[0]!.slot}): !put slot ${any[0]!.slot} in ${fmtPos(at)} puts it all the same` : `put: I carry no ${item}`);
+        }
+        what = `${first.reduce((a, m) => a + m.count, 0)} ${item}`;
+        pick = () => putPick(inv.slots, item, n, keep());
+      }
+      reply(`put: ${what} into the ${b.name.replace(/^minecraft:/, '')} at ${fmtPos(at)}${processes.paused ? ' (held: !resume)' : ''}`, 'quiet');
+      const p = start({ kind: 'put', at, what, pick });
+      void p.result.then((r) => reply(r?.kind === 'put' ? putLine(r.report, what) : 'put: stopped', 'quiet'));
     },
   });
 

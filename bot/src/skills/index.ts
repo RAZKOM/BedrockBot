@@ -34,7 +34,7 @@ import { angleDiff, turnTowards, yawTowards } from './nav/follower.ts';
 import { blockQueryOf, worldSource, type BlockStore } from './terrain/query.ts';
 import { UseSkill, type UseOptions, type UseResult } from './interact/use.ts';
 import { PlaceSkill, type ManyOptions, type ManyResult, type PlaceOptions, type PlaceResult } from './place/place.ts';
-import { clearScaffold, isNaturalTerrain, LATE_PLACE_TICKS, onScaffold, recordPlaced, ScaffoldRecord, type ClearResult } from './place/scaffold.ts';
+import { clearScaffold, isNaturalTerrain, LATE_PLACE_TICKS, onScaffold, recordPlaced, sameScaffold, ScaffoldRecord, type ClearResult } from './place/scaffold.ts';
 import { HOSTILE_TYPES, bareType } from './combat/hostiles.ts';
 import { DEFAULT_THROWAWAY_MIN } from './survival/keeper.ts';
 import { thrownFor } from './inventory/thrown.ts';
@@ -65,7 +65,7 @@ export type { UseOptions, UseResult, UseReason, UsableKind } from './interact/us
  * tree finder (find).
  */
 export type SkillsWorld = BlockStore &
-  Pick<World, 'onBlockUpdate'> & { self: Pick<World['self'], 'health' | 'food'> } & {
+  Pick<World, 'onBlockUpdate'> & { self: Pick<World['self'], 'health' | 'food'> & Partial<Pick<World['self'], 'dimension'>> } & {
     blockAt?: World['blockAt'];
     inventory?: Inventory;
     entities?: ReadonlyMap<bigint, EntityInfo>;
@@ -158,7 +158,7 @@ export class BotSkills implements Skills {
    * It outlives the skill that placed it: a skill cancelled on top of its pillar leaves the cells here, and the next
    * skill that moves the bot (goto, collect, fellTree) or a cancel digs them down first (`descendFirst`).
    */
-  readonly scaffold = new ScaffoldRecord();
+  readonly scaffold = new ScaffoldRecord(() => this.world.self?.dimension); // (Track RF33: by dimension)
   /** The dig-down running now (descendFirst); goto / collect / fellTree wait for it, stopAll leaves its digger alone. */
   private descent: Promise<void> | undefined;
   private disposed = false;
@@ -228,7 +228,7 @@ export class BotSkills implements Skills {
           dig: (p, o) => {
             // a scaffold walk (a pickup's hard walk) digs natural terrain only, never the owner's builds (decision 0051)
             const name = this.world.blockAt?.(p)?.name;
-            if (this.navHook && name && !isNaturalTerrain(name) && !this.scaffold.has(p)) return Promise.resolve({ ok: false as const, reason: 'not_natural' });
+            if (this.navHook && name && !isNaturalTerrain(name) && !sameScaffold(this.scaffold.get(p)?.name ?? '', name)) return Promise.resolve({ ok: false as const, reason: 'not_natural' });
             // o.conditions, the server's break-time modifiers of a dig from water
             return (this.digger?.dig(p, o) ?? Promise.resolve({ ok: false as const, reason: 'no_digger' })).then((r) => {
               if (r.ok) this.navHook?.dug(p); // a scaffold walk counts its digs

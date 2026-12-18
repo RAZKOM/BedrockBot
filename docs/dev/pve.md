@@ -939,6 +939,17 @@ with `sealIn` on and the shell possible where the body stands:
   regeneration). With a hostile in the watch: never below the mark; at the mark after `SHELL_HOLD_MAX_MS` (10 min) the
   side away from it opens and the rest stays up. Never by the clock: the night shell of Track M12 stayed shut until day
   (`NIGHT_SEAL_MAX_MS`), and a player who killed the mobs round it found it waiting there.
+- **Only its own blocks (Track RF33).** The shell keeps each cell it placed with the block it put there, the body's feet
+  cell and the dimension (`Shell.placed`, `feet`, `dim`). The doorway and the take-down dig a cell only while that block
+  still stands in it (`shellOwns`; dirt grown to grass still counts); a side with any other block in it is never the one
+  opened (`openSide`'s `canOpen`). The body in another dimension, or more than `SHELL_STRAY` (6) blocks from the feet cell
+  (a teleport, a portal, a respawn), leaves the shell behind: checked every tick (`shellGuard`), the episode ends, the
+  record is dropped and nothing of it is dug (`left my shell behind (in another dimension now): its blocks stay there`).
+  Realm check 33: a shell sealed in the Nether opened 14 s after a teleport home and dug the barrel beside the body
+  there. The same rule holds for every other "undo what I placed": the scaffold record and the builder's scaffold (by
+  dimension, a throwaway kind only; a build resumed in another dimension is refused), the night, smelt and archers'
+  shells (by name and dimension), the crafting tables left standing (by dimension) and the pen's step block (by name, the
+  body by it).
 - **The take-down.** Out with the watch clear, the cells the shell placed (every try's, a dig-in's roof, the supports,
   a doorway whose dig failed; not the column under the feet) that still hold a shell block are dug nearest first, each
   with `requireHarvest` (no stone broken by hand for nothing: cobblestone with no pickaxe stays), and stopped as soon as
@@ -2330,7 +2341,8 @@ The numbers: decision 0018 "Measured". Manual check left for the Realm: `!come` 
   (only those it walks over, up to 64), and was measured on built test ground only; phantoms are mostly missed (they circle
   out of the line). The water model is the drag only: a drowned that swims deeper than the shot allows is left, and
   currents are not counted. The walk to a place with a line looks 12 blocks round and takes the walk's way (no digging,
-  no placing); it does not climb or tower for a line, and the mob that falls off its pillar away from the bot is the
+  no placing); a place whose walk failed is not offered again for `STAND_REFUSED_MS` (2 min, Track RF33: the same rim
+  cell out of a pit was picked every 10 s); it does not climb or tower for a line, and the mob that falls off its pillar away from the bot is the
   sword's again, beyond guard's radius if the walk took the bot back. During a job or guard's fight it shoots only a
   threat to the body (Track BW3): an archer shooting at a walk is shot after its first hit, and a melee mob out of the
   sword's reach beyond guard's radius is left, as is one whose only line is from beyond it (a zombie at the far edge of a

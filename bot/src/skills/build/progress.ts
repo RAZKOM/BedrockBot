@@ -81,6 +81,11 @@ export interface ProgressData {
   boxes?: { standing: string[]; left: string[] };
   owner?: ProgressOwner;
   /**
+   * Track RF33: the dimension the build is in (undefined: a progress from before). A resume in another dimension is
+   * refused: its cells and its scaffold left out are at the same coordinates in the other one.
+   */
+  dim?: number;
+  /**
    * Track B15 (decision 0144): the shulker box kinds the build places and the items it uses: after a restart the home
    * chores still know a stopped build's boxes and items (no box of them a spare, none of them boxed).
    */

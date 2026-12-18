@@ -72,6 +72,12 @@ export const LURE_MAX = 6;
 export const LURE_BEST = 5;
 /** Ticks the lure waits for the gate to be clear. */
 export const LURE_TICKS = 100;
+/**
+ * Track RF33: the lure holds until no animal is within GATE_CLEAR + this of the gate (blocks): the walk's own rule
+ * (GATE_CLEAR) still holds when the body gets there. RC33: the lure said `clear` with a chicken just past 2, the food was
+ * put away, the chicken drifted back to 1.5 to 1.9 and the walk waited 3.7 s at the gate each way.
+ */
+export const LURE_MARGIN = 1.5;
 
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 const centreOf = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
@@ -96,14 +102,14 @@ export function stepBlock(slots: readonly (ItemStack | null | undefined)[]): str
 }
 
 /** The pen's animals within GATE_CLEAR of the gate at `gate` (the ones the gate rule waits for), by kind. */
-export function gateCrowd(entities: Iterable<EntityInfo>, pen: Pen, gate: Vec3): { kinds: string[]; n: number } {
+export function gateCrowd(entities: Iterable<EntityInfo>, pen: Pen, gate: Vec3, clearR = GATE_CLEAR): { kinds: string[]; n: number } {
   const kinds: string[] = [];
   let n = 0;
   for (const e of entities) {
     if (!penAnimal(e)) continue;
     const f = entityFeet(e);
     if (!withinFence(pen, f) || Math.abs(f.y - gate.y) > 1.5) continue;
-    if (Math.hypot(f.x - (gate.x + 0.5), f.z - (gate.z + 0.5)) > GATE_CLEAR) continue;
+    if (Math.hypot(f.x - (gate.x + 0.5), f.z - (gate.z + 0.5)) > clearR) continue;
     n++;
     const k = bareType(e.type);
     if (!kinds.includes(k)) kinds.push(k);
@@ -372,11 +378,28 @@ async function pickLitter(d: PenCrossDeps, pen: Pen, cancelled: () => boolean): 
   }
 }
 
+/**
+ * Track RF33: the step's block still stands at `p` and the body is by it: the block is the item placed (placed dirt grown
+ * over too) and the body within STEP_NEAR. Anything else (another block there now, the body teleported) is never dug.
+ */
+export function stepOwn(name: string, item: string, me: Vec3, p: Vec3): boolean {
+  const n = bare(name);
+  const it = bare(item);
+  const same = n === it || (it === 'dirt' && (n === 'grass_block' || n === 'mycelium' || n === 'podzol'));
+  return same && Math.hypot(me.x - (p.x + 0.5), me.y - p.y, me.z - (p.z + 0.5)) <= STEP_NEAR;
+}
+/** Track RF33: the body farther than this from the step's cell (blocks) has left it (a teleport): the step stays. */
+export const STEP_NEAR = 8;
+
 /** The step's block at `p` dug again (twice at most); true when it is gone. */
 async function digBack(d: StepDeps, p: Vec3, item: string, log: Logger): Promise<boolean> {
   for (let i = 0; i < 2; i++) {
     const b = d.world.blockAt(p);
     if (!b || REPLACEABLE.has(bare(b.name))) return true;
+    if (!stepOwn(b.name, item, d.loop.state.pos, p)) {
+      log.info(`pen: the step at ${cellText(p)} is not dug: ${bare(b.name) === bare(item) ? 'I am no longer by it' : `a ${bare(b.name)} stands there, not the ${bare(item)} placed`}`);
+      return false;
+    }
     const r = await d.dig(p);
     if (r.ok) return true;
     log.info(`pen: the ${item} at ${cellText(p)} was not dug again (${r.reason ?? 'failed'})`);
@@ -480,12 +503,16 @@ async function lure(d: PenCrossDeps, pen: Pen, gate: Vec3, side: 'in' | 'out', c
   const t0 = Date.now();
   await d.mover.goto({ type: 'block', p: at }, { timeoutTicks: ASIDE_TICKS, maxWay: ASIDE_WAY });
   let waited = 0;
-  let clear = gateCrowd(d.entities(), pen, gate).n === 0;
+  const ents = d.entities.bind(d);
+  const wide = (): boolean => gateCrowd(ents(), pen, gate, GATE_CLEAR + LURE_MARGIN).n === 0;
+  let clear = wide();
   while (!clear && waited < LURE_TICKS && !cancelled()) {
     await d.step.loop.waitTicks(5);
     waited += 5;
-    clear = gateCrowd(d.entities(), pen, gate).n === 0;
+    clear = wide();
   }
+  // (Track RF33: clear by the margin, else clear by the walk's own rule at the end of the wait)
+  if (!clear) clear = gateCrowd(d.entities(), pen, gate).n === 0;
   await d.stow?.();
   log.info(`pen: the lure (${food}) at ${cellText(at)}: the gate at ${cellText(gate)} ${clear ? `clear after ${((Date.now() - t0) / 1000).toFixed(1)} s` : `still crowded after ${waited} ticks`}`);
   return clear ? { ok: true, why: `the lure (${food})` } : { ok: false, why: `the ${crowd.kinds.join(' and ')} did not follow the ${food}` };

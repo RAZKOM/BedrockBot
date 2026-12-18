@@ -28,6 +28,8 @@ export interface ScaffoldCell {
   p: Vec3;
   /** The block the placement left there (only that block is ever dug again). */
   name: string;
+  /** Track RF33: the dimension it was placed in (undefined: not known). */
+  dim?: number | undefined;
 }
 
 const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
@@ -42,35 +44,56 @@ export function sameScaffold(placed: string, now: string | undefined): boolean {
   return placed === 'dirt' && (now === 'grass_block' || now === 'mycelium' || now === 'podzol');
 }
 
-/** The cells placed as scaffold and not dug again yet, in placement order. */
+/**
+ * The cells placed as scaffold and not dug again yet, in placement order. Track RF33: with `dim` (the body's dimension
+ * now), each cell keeps the dimension it was placed in and only the cells of the dimension the body is in are seen (has,
+ * get, cells, size): a cell of the Nether is never dug at the same coordinates in the overworld (RC33: a shell's opening
+ * outlived a teleport home and dug the owner's barrel). They are seen again once the body is back there.
+ */
 export class ScaffoldRecord {
   private readonly byKey = new Map<string, ScaffoldCell>();
   /** Cells given up on (left in the world), counted over the record's life. */
   lost = 0;
+  private readonly dim: (() => number | undefined) | undefined;
+
+  constructor(dim?: () => number | undefined) {
+    this.dim = dim;
+  }
+
+  private kept(dim: number | undefined, p: Vec3): string {
+    return dim === undefined ? key(p) : `${dim}:${key(p)}`;
+  }
+
+  private here(c: ScaffoldCell): boolean {
+    const d = this.dim?.();
+    return c.dim === undefined || d === undefined || c.dim === d;
+  }
 
   add(p: Vec3, name: string): void {
-    const c = { p: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, name };
-    this.byKey.set(key(c.p), c);
+    const dim = this.dim?.();
+    const c = { p: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, name, ...(dim !== undefined ? { dim } : {}) };
+    this.byKey.set(this.kept(dim, c.p), c);
   }
 
   delete(p: Vec3): void {
-    this.byKey.delete(key(p));
+    this.byKey.delete(this.kept(this.dim?.(), p));
   }
 
   has(p: Vec3): boolean {
-    return this.byKey.has(key(p));
+    return this.get(p) !== undefined;
   }
 
   get(p: Vec3): ScaffoldCell | undefined {
-    return this.byKey.get(key(p));
+    const c = this.byKey.get(this.kept(this.dim?.(), p));
+    return c && this.here(c) ? c : undefined;
   }
 
   get cells(): ScaffoldCell[] {
-    return [...this.byKey.values()];
+    return [...this.byKey.values()].filter((c) => this.here(c));
   }
 
   get size(): number {
-    return this.byKey.size;
+    return this.cells.length;
   }
 }
 

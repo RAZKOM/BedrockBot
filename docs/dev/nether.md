@@ -309,7 +309,9 @@ first step to the last:
 2. **The elytra stays home** (`strayElytra`, point 7): every elytra carried but the piece being mended goes into the
    chests at home (logistics.ts `park`); with no chest at home in reach the trip is refused. After the trip the very
    items parked are taken back (`supply.ensure` from home with a `pick` that accepts only a stack `sameStack` as one
-   parked: its name, damage, enchantments, prior work and given name), as many as were parked. Before, any elytra came
+   parked: its name, damage, enchantments, prior work and given name), as many as were parked: one take per identity
+   (`fetchOwed`, Track RF33; one take that accepted any of them took 3 spares like the parked ones in slot order, left the
+   Mending one owed and then took it too: 4 carried for 3 parked). Before, any elytra came
    back and only one: on the Realm the spare at 58 of 432 came back and the Mending one at 432 stayed in the chest, and
    of two parked one came back. The uses of the Mending items parked leave the trip's count (`countAway`): the end
    line's uses are the named piece's own, never below 0 (before, every Mending piece was summed and an elytra parked

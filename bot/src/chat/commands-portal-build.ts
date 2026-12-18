@@ -18,13 +18,13 @@ import { DEFAULT_THROWAWAY, breakBlocker } from '../skills/nav/actions.ts';
 import { breakTicks } from '../skills/dig/breakTime.ts';
 import { arrivalFix, chooseSite, frameCells, HINT_RADIUS, insideBuild, parseFrameSize, siteTarget, type Frame, type Site } from '../skills/portal/frame.ts';
 import { IGNITERS, PortalBuildJob, type PortalBuildDeps } from '../skills/portal/job.ts';
-import { deepLava, deepWords, isLavaSource, LavaObsidianJob, LAVA_SEARCH, madeRefusal, madeWords, pourSites } from '../skills/portal/lava.ts';
+import { isLavaSource, LavaObsidianJob, LAVA_SEARCH, pourRefusal, pourSites } from '../skills/portal/lava.ts';
 import { FIRE_RESISTANCE_POTIONS } from '../skills/survival/fire.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { LavaObsidianProcess, lavaObsidianLine, PortalBuildProcess, portalBuildLine } from '../tasks/process/portal-build.ts';
-import { loadPortalBook, PortalBook, portalBookFileOf, savePortalBook, setPortalBook } from '../tasks/portal-book.ts';
+import { loadPortalBookData, PortalBook, portalBookFileOf, savePortalBook, setPortalBook } from '../tasks/portal-book.ts';
 import { dimensionName, dimWaypointName, NETHER, OVERWORLD } from '../world/dimension.ts';
 import type { Vec3 } from '../world/types.ts';
 import type { Sender } from './chat.ts';
@@ -202,13 +202,15 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
   if (!world || !skills || !processes || !mob) return undefined;
   const log = d.log;
   const file = portalBookFileOf(queueFileOf(extra.values));
+  const kept = loadPortalBookData(file, (m) => log.warn(m)); // (Track RF33: the portals dropped as gone too)
   const book = new PortalBook({
-    portals: loadPortalBook(file, (m) => log.warn(m)),
+    portals: kept.portals,
+    gone: kept.gone,
     ...(file
       ? {
-          save: (portals) => {
+          save: (portals, gone) => {
             try {
-              savePortalBook(file, portals);
+              savePortalBook(file, portals, gone);
             } catch (e) {
               log.warn(`portal book: ${file} could not be written (${e instanceof Error ? e.message : String(e)}): kept in memory`);
             }
@@ -226,7 +228,9 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
   const chunks = world.chunks as Partial<typeof world.chunks> | undefined;
   const offColumn = chunks?.onColumnLoaded?.((cx, cz) => {
     const dim = world.self.dimension;
-    if (book.portals.some((r) => r.dim === dim && Math.abs((r.x >> 4) - cx) <= 1 && Math.abs((r.z >> 4) - cz) <= 1)) checkBook();
+    const near = (p: { x: number; z: number }): boolean => Math.abs((p.x >> 4) - cx) <= 1 && Math.abs((p.z >> 4) - cz) <= 1;
+    // (Track RF33: a link to a place that is no record is checked as well)
+    if (book.portals.some((r) => r.dim === dim && near(r)) || book.linkPlaces(dim).some(near)) checkBook();
   });
   const mover = settingsMover(skills, d.settings);
   const pending = new Map<string, { a: BuildArgs; frame: Frame; at: number }>();
@@ -441,10 +445,9 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
         const sites = pourSites((p) => world.blockAt(p), sources, me, madeRule);
         if (!sites.length) {
           // Track RF31: deep lava is refused before any water is poured, in words; then the miner as for no lava
-          const deep = deepLava((p) => world.blockAt(p), sources, me);
-          const refused = deep ? undefined : madeRefusal((p) => world.blockAt(p), sources, me, madeRule);
-          if (deep) reply(`get obsidian: no water poured: ${deepWords(deep)}; mining obsidian instead`);
-          else if (refused) reply(`get obsidian: no water poured: ${madeWords(refused)}; mining obsidian instead`);
+          // (Track RF33: a rule that refused the shallow lava named first, the base round home, then deep lava)
+          const no = pourRefusal((p) => world.blockAt(p), sources, me, madeRule);
+          if (no) reply(`get obsidian: no water poured: ${no}; mining obsidian instead`);
           return false;
         }
         const job = new LavaObsidianJob(

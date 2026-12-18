@@ -261,7 +261,7 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
   const crafter = new Crafter({
     source: d.conn,
     loop: mob.loop,
-    world: { blockAt: (p) => world.blockAt(p), chunks: world.chunks, inventory: world.inventory },
+    world: { blockAt: (p) => world.blockAt(p), chunks: world.chunks, inventory: world.inventory, self: world.self }, // (Track RF33: the dimension)
     containers,
     recipes,
     runtimeId: () => world.self.runtimeId,

@@ -14,7 +14,7 @@
 //   - at most NIGHT_SHELL_TRIES tries a night (a mob in a cell, a pre-emption), counted from dusk;
 //   - the shell is never opened on a cell it did not place.
 import type { Logger } from '../log.ts';
-import { openCellsText, openSide, SEAL_CELLS, seal, sealCells, sealItems, type SealDeps } from '../skills/survival/seal.ts';
+import { openCellsText, openSide, ownShellBlock, SEAL_CELLS, seal, sealCells, sealItems, type SealDeps } from '../skills/survival/seal.ts';
 import { clearableCover } from '../skills/craft/table-spot.ts';
 import type { BlockInfo, Vec3 } from '../world/types.ts';
 
@@ -38,6 +38,8 @@ export interface NightShellDeps {
   blockAt?: (p: Vec3) => BlockInfo | undefined;
   /** Wall clock in ms (tests); Date.now by default. */
   now?: () => number;
+  /** Track RF33: the body's dimension (a shell of another dimension is never opened here). */
+  dimension?: () => number | undefined;
 }
 
 const key = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
@@ -204,6 +206,9 @@ export class NightShell {
    * the open side again, and its roof does not count as a roof over the shelter. Cleared with the shelter.
    */
   readonly built = new Set<string>();
+  /** Track RF33: the block each built cell got (bare name), and the dimension the shell stands in. */
+  private readonly names = new Map<string, string>();
+  private builtDim: number | undefined;
   private busy: Promise<void> | undefined;
   private tries = 0;
   private opening: Promise<void> | undefined;
@@ -235,6 +240,18 @@ export class NightShell {
   forget(): void {
     this.built.clear();
     this.placed.clear();
+    this.names.clear();
+    this.builtDim = undefined;
+  }
+
+  /**
+   * Track RF33: the cell is the shell's own block, still standing (the block it put there; one with no name kept: any
+   * shell block). Nothing else is dug open.
+   */
+  private owns(deps: SealDeps, c: Vec3): boolean {
+    if (!this.built.has(key(c)) || deps.solid(c.x, c.y, c.z) !== true) return false;
+    if (!deps.block) return true; // (no block reader: the placed cell, as before)
+    return ownShellBlock(this.names.get(key(c)), deps.block?.(c.x, c.y, c.z));
   }
 
   /**
@@ -268,8 +285,7 @@ export class NightShell {
     this.tries++;
     this.lastReason = undefined;
     // no dig-in: the hole would not be left at dawn by this rule
-    const { block: _noDigIn, ...surface } = deps;
-    void _noDigIn;
+    const { block: blockOf, ...surface } = deps; // (no dig-in: the block reader is kept for the names, Track RF33)
     // a cover in a cell (leaf litter, a flower, a tuft) takes no block and gives the cell over it no face: dug first
     // (measured: a shelter on leaf litter, 2 placed and 5 cells open)
     const covers = this.d.blockAt ? cells.filter((c) => clearableCover(this.d.blockAt!(c))) : [];
@@ -283,9 +299,14 @@ export class NightShell {
       return seal(surface, () => !stillWanted());
     })()
       .then((r) => {
+        const dim = this.d.dimension?.();
+        if (dim !== this.builtDim && this.built.size > 0) this.forget(); // (Track RF33: another dimension's shell is not this one's)
+        this.builtDim = dim;
         for (const p of r.placed) {
           this.placed.add(key(p));
           this.built.add(key(p));
+          const n = blockOf?.(p.x, p.y, p.z)?.replace(/^minecraft:/, '');
+          if (n !== undefined) this.names.set(key(p), n);
         }
         if (r.ok) this.stats.closed++;
         // a shell that does not close says which cells stayed open and why (`x y z no_face`)
@@ -311,6 +332,13 @@ export class NightShell {
     if (!deps) return Promise.resolve();
     this.opening = (async () => {
       await this.busy;
+      // Track RF33: a shell of another dimension (a portal, a teleport since) is left behind, never opened here
+      const dim = this.d.dimension?.();
+      if (this.builtDim !== undefined && dim !== undefined && dim !== this.builtDim) {
+        this.d.log.warn(`night shell: the shell stands in another dimension: left behind, nothing dug`);
+        this.forget();
+        return;
+      }
       // a hostile near at dawn: stay shut until it is gone or the sun is well up (the walk home waits too)
       if (deps.threats().length && !o.waited) {
         const t0 = this.d.now?.() ?? Date.now();
@@ -330,6 +358,12 @@ export class NightShell {
       let dug = 0;
       for (const c of side) {
         if (deps.solid(c.x, c.y, c.z) !== true) continue;
+        if (!this.owns(deps, c)) {
+          // (Track RF33: not the block the shell put there: left, and no longer the shell's)
+          this.d.log.warn(`night shell: ${key(c)} holds ${deps.block?.(c.x, c.y, c.z) ?? 'an unknown block'}, not the shell's block: not dug`);
+          this.built.delete(key(c));
+          continue;
+        }
         const r = await deps.dig(c).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) }));
         if (r.ok) {
           dug++;

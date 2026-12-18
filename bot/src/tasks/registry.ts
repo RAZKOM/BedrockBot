@@ -265,7 +265,7 @@ export const afkTask: TaskDefinition = {
         settings,
       });
       pve = p;
-      n.shell = new NightShell({ deps: () => p.sealDeps(), blockAt: (q) => mob.world.blockAt(q), enabled: () => settings.get('nightShell'), log: ctx.logger('night') }); // docs/early-game.md
+      n.shell = new NightShell({ deps: () => p.sealDeps(), blockAt: (q) => mob.world.blockAt(q), enabled: () => settings.get('nightShell'), log: ctx.logger('night'), dimension: () => mob.world.self.dimension }); // docs/early-game.md
       mob.skills.falls.inCombat = () => p.combat.busy; // no clutch in a fight unless the fall would kill (the weapon stays in hand)
       // dig / place / doors / chests for every walk and for !gather (the settings decide what the planner may use)
       containers = new Containers(ctx.conn, mob.world.inventory, { logger: ctx.logger('gather') });

@@ -20,6 +20,7 @@ All these commands are for the owner and need a bot that can walk.
 | `!unload` | put what the bot carries into the chests at home |
 | `!unload all` | the same, and empty the full shulker boxes it carries first |
 | `!unload junk` | take the junk out of the chests at home and throw it away ("Junk out of the chests") |
+| `!put <item> [n] in x y z` / `!put slot <0..35> in x y z` | put carried items into that one chest or barrel (within 64 blocks), nothing else moved: `!put bundle in 322 64 -56`; `!put elytra 1 in ...` puts a spare, never the elytra the bot flies with (`!put slot` names any stack) |
 | `!stock [item]` | what the chests hold, from memory: `!stock coal`, `!stock shulker`; no item: the totals |
 | `!chests` | the containers the bot knows, by family ("What goes where") |
 | `!chests scan` | walk to every container and look inside again |
@@ -30,7 +31,7 @@ All these commands are for the owner and need a bot that can walk.
 | `!boxes` | the spare empty shulker boxes the bot knows and its own `bot_loot` boxes |
 | `!bring <item> [n] [to <player>\|home]` | take stored items out of the chests and bring them to you ("Bring stored items") |
 
-`!unload`, `!unload junk`, `!chests scan`, `!chests sort` and `!bring` are jobs: `!stop` ends them, and a fight, the flight from danger
+`!unload`, `!unload junk`, `!put`, `!chests scan`, `!chests sort` and `!bring` are jobs: `!stop` ends them, and a fight, the flight from danger
 or the night interrupts them; they go on from where they were afterwards. The panel's **Storage** view searches the
 same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md](storage.md)).
 

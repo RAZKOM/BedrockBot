@@ -18,11 +18,11 @@ import { minerTunnelWorld } from '../skills/mine/wire.ts';
 import { DEFAULT_THROWAWAY } from '../skills/nav/actions.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { xpTotal } from '../tasks/mend-ledger.ts';
-import { GOLDEN_ARMOUR, goldFetch, goldPlan, lavaEdges, PortalMemory, sameStack, sourceRefusal, sourceRefusalShort, stayCosts, type NetherSource } from '../tasks/nether-trip.ts';
+import { GOLDEN_ARMOUR, goldFetch, goldPlan, lavaEdges, PortalMemory, sourceRefusal, sourceRefusalShort, stayCosts, type NetherSource } from '../tasks/nether-trip.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { NetherTripProcess, type NetherTripDeps, type NetherTripOptions, type NetherTripReport } from '../tasks/process/nether-trip.ts';
-import { loadOwedFile, OwedLedger, ParkedReturn, saveOwedFile } from '../tasks/process/nether-owed.ts'; // Track RF19
+import { fetchOwed, loadOwedFile, OwedLedger, ParkedReturn, saveOwedFile } from '../tasks/process/nether-owed.ts'; // Track RF19
 import type { StackId } from '../tasks/nether-trip.ts';
 import type { PortalDeps } from '../tasks/process/portal.ts';
 import { dimWaypointName, NETHER, OVERWORLD } from '../world/dimension.ts';
@@ -140,15 +140,7 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
   const fetchIds = async (items: readonly StackId[], cancelled: () => boolean): Promise<number> => {
     const s = supplyOf(task);
     if (!s || items.length === 0 || !homeIn()) return 0;
-    const names = [...new Set(items.map((i) => i.name))];
-    let got = 0;
-    for (const name of names) {
-      const ids = items.filter((i) => i.name === name);
-      const before = s.loose(name);
-      const r = await s.ensure(name, before + ids.length, { home: true, boxes: false, cancelled, pick: { accept: (st) => ids.some((id) => sameStack(st, id)) } });
-      got += Math.max(0, Math.min(ids.length, r.loose - before));
-    }
-    return got;
+    return fetchOwed(s, items, cancelled); // Track RF33: exactly as many of each identity as are owed
   };
   // Track RF19: the note of what trips left at home (kept across a restart) and the chore that takes it back
   const file = wiring.file;

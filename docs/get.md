@@ -169,7 +169,7 @@ takes the water back up with the bucket, and digs the obsidian.
 | `!get obsidian 4` near a lava pool | `getting 4 obsidian: water poured on still lava (obsidianFromLava), the nearest at 120 11 -30`, then `get obsidian: 4/4 got (4 made from lava, 4 dug) in 35 s` |
 | no safe place to pour from | the miner's job as before |
 | the lava has more lava (or air) under it | `get obsidian: no water poured: the lava at 120 11 -30 has more lava under it: obsidian made on it could not be dug (its drop would fall into the lava); mining obsidian instead`, then the miner's job |
-| the lava lies inside the base round home | `get obsidian: no water poured: the obsidian it would make at 120 11 -30 could not be dug (inside the base round home (protectRadius)); mining obsidian instead`, then the miner's job |
+| the lava lies inside the base round home (named before any deep lava farther off) | `get obsidian: no water poured: the obsidian it would make at 120 11 -30 could not be dug (inside the base round home (protectRadius)); mining obsidian instead`, then the miner's job |
 | the pour made more than it needed | `get obsidian: 1/1 got (8 made from lava, 1 dug) in 12 s; 7 made obsidian left on the lava` |
 
 Safety: the bot stands two blocks from the lava, on a whole block, never where lava is at its feet or head height within

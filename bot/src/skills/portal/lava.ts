@@ -155,6 +155,19 @@ export function madeWords(x: { at: Vec3; why: string }): string {
 }
 
 /**
+ * Track RF33: why no water is poured on any of `sources`, in words (undefined: no refusal known): a rule that refuses the
+ * obsidian of a pour onto shallow lava first (the base round home, a build's block: the rule that decided, which the
+ * owner may change), else deep lava. RC33: inside the base the line named the deep lava 28 off and not protectRadius,
+ * which refused the shallow cells by the bot.
+ */
+export function pourRefusal(read: FrameRead, sources: readonly Vec3[], from: Vec3, rule: ((p: Vec3) => string | undefined) | undefined): string | undefined {
+  const refused = madeRefusal(read, sources, from, rule);
+  if (refused) return madeWords(refused);
+  const deep = deepLava(read, sources, from);
+  return deep ? deepWords(deep) : undefined;
+}
+
+/**
  * The sites to pour from, for the lava sources `sources`: the safe ones first, then (Track RF32) the ones whose pour
  * turns the least lava, then the nearest `from`. Track RF32: none whose obsidian `rule` refuses (madeCause).
  */
@@ -281,10 +294,8 @@ export class LavaObsidianJob {
       if (!site) {
         if (this.leftWhy()) return this.end(this.leftWhy());
         if (this.made) return this.end('no more still lava with a safe place to pour from');
-        const deep = deepLava(d.blockAt, sources, me);
-        if (deep) return this.end(`no water poured: ${deepWords(deep)}`);
-        const refused = madeRefusal(d.blockAt, sources, me, rule);
-        return this.end(refused ? `no water poured: ${madeWords(refused)}` : `no still lava within ${LAVA_SEARCH} blocks with a safe place to pour from`);
+        const no = pourRefusal(d.blockAt, sources, me, rule); // (Track RF33: the rule that decided first)
+        return this.end(no ? `no water poured: ${no}` : `no still lava within ${LAVA_SEARCH} blocks with a safe place to pour from`);
       }
       this.tried.add(fmt(site.lava));
       const why = await this.pourAt(site, cancelled);

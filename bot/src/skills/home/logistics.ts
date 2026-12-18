@@ -227,6 +227,44 @@ export interface UnloadedLine {
   to: string;
 }
 
+/** Track RF33, `!put`: what went into the one container named. */
+export interface PutReport {
+  ok: boolean;
+  reason?: string;
+  at: Vec3;
+  /** The container's block (`barrel`). */
+  block?: string;
+  moved: Record<string, number>;
+  /** What was asked and did not go in. */
+  left: number;
+}
+
+/**
+ * Track RF33, `!put <item> [n]`: the carried stacks (slots 0..35) of `item` up to `n` items, slot order; `keep`: slots never
+ * taken (the elytra the flight kit puts on: a spare is put away, never the one flown).
+ */
+export function putPick(slots: readonly ({ name: string; count: number } | null | undefined)[], item: string, n: number, keep: ReadonlySet<number> = new Set()): { slot: number; count: number; name: string }[] {
+  const want = item.replace(/^minecraft:/, '');
+  const out: { slot: number; count: number; name: string }[] = [];
+  let left = n;
+  for (let i = 0; i < Math.min(36, slots.length) && left > 0; i++) {
+    const st = slots[i];
+    if (!st || st.count <= 0 || keep.has(i) || st.name.replace(/^minecraft:/, '') !== want) continue;
+    const c = Math.min(st.count, left);
+    out.push({ slot: i, count: c, name: st.name });
+    left -= c;
+  }
+  return out;
+}
+
+/** Track RF33: a `!put` report in words (`put: 1 bundle into the barrel at 322 64 -56`). */
+export function putLine(r: PutReport, what: string): string {
+  const moved = Object.entries(r.moved).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`);
+  const where = `${r.block ? `the ${r.block.replace(/^minecraft:/, '')}` : 'the container'} at ${fmtPos(r.at)}`;
+  if (!moved.length) return `put: no ${what} went into ${where}${r.reason ? `: ${r.reason}` : ''}`;
+  return `put: ${moved.join(', ')} into ${where}${r.left > 0 ? `; ${r.left} did not go in${r.reason ? ` (${r.reason})` : ''}` : ''}`;
+}
+
 export interface UnloadReport {
   ok: boolean;
   reason?: string;
@@ -699,6 +737,38 @@ export class HomeLogistics {
     return this.d.containers?.stats.requests ?? 0;
   }
 
+
+  /**
+   * Track RF33, `!put <item> [n] in x y z`: the stacks `pick` names (read when the job runs: the slots of that moment)
+   * into the one container at `at`, nothing else moved. The owner's own placing: the walk and the open are the scan's
+   * (`visit`), the deposit the unload's.
+   */
+  put(cancelled: () => boolean, at: Vec3, pick: () => readonly { slot: number; count: number; name: string }[]): Promise<PutReport> {
+    return this.serial(() => this.doPut(cancelled, at, pick), cancelled);
+  }
+
+  private async doPut(cancelled: () => boolean, at: Vec3, pick: () => readonly { slot: number; count: number; name: string }[]): Promise<PutReport> {
+    const block = this.d.world.blockAt(at)?.name;
+    const rep: PutReport = { ok: false, at, ...(block ? { block } : {}), moved: {}, left: 0 };
+    if (!block || !isHomeContainer(block)) return { ...rep, reason: block ? `${block.replace(/^minecraft:/, '')} is no container` : 'that place is not loaded' };
+    const moves = pick();
+    rep.left = moves.reduce((a, m) => a + m.count, 0);
+    if (!moves.length) return { ...rep, reason: 'none carried' };
+    const v = await this.visit(at, block, cancelled);
+    if (!v.ok) return { ...rep, reason: v.reason };
+    try {
+      const r = await this.d.skills.depositSlots(v.view, moves);
+      rep.moved = { ...r.moved };
+      rep.left = Math.max(0, rep.left - Object.values(r.moved).reduce((a, n) => a + n, 0));
+      rep.ok = rep.left === 0;
+      if (!rep.ok) rep.reason = r.reason ?? (v.record.free === 0 ? 'it is full' : 'it took no more');
+      this.remember(at, v.record.kind, v.view);
+    } finally {
+      await this.d.skills.closeContainer(v.view);
+    }
+    this.log.info(`put: ${Object.entries(rep.moved).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing'} -> ${block} ${fmtPos(at)}${rep.reason ? ` (${rep.reason})` : ''}`);
+    return rep;
+  }
 
   // ---- reading one container ------------------------------------------------------------------
 

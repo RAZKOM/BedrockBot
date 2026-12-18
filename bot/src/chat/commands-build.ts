@@ -45,7 +45,7 @@ import { buildDirs, designDir, bytesText, listStructures, loadStructure, placeSt
 import { hasDrain } from '../skills/build/drain.ts'; // Track B19
 import { BuildJob, buildCells, changedNote, heldLine, heldNow, HELD_SHOWN, layersNote, sectionsOf, type JobDeps, type RoundAsk, type RoundLeft, type Survey, type HeldCell } from '../skills/build/job.ts';
 import { columnsOf, comeDown, Keeper, waterDrop, WATER_DROP_HEALTH } from '../skills/build/descent.ts'; // Track B22
-import { waterWorks } from '../world/dimension.ts'; // Track B22
+import { dimensionName, waterWorks } from '../world/dimension.ts'; // Track B22, RF33
 import { melts } from '../skills/build/melt.ts'; // Track B17
 import { BUILD_GEAR, bucketGear, looseOnlyItems, materialsLine, materialsOf, reserveWithout, usable, type Materials } from '../skills/build/materials.ts';
 import { cellFill, planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
@@ -2095,9 +2095,10 @@ export class BuildController {
   // (Track B15: its kinds are set by the caller once the plan is known: BuildProgress.setKinds)
   private newProgress(ctx: StartCtx, spec: BuildSpec, box: { min: Cell; max: Cell }, total: number): BuildProgress {
     const file = this.h.progressFile?.();
+    const dim = this.h.bill?.()?.dimension?.(); // Track RF33
     const p = new BuildProgress(
       file,
-      { args: ctx.args, feet: ctx.feet, label: spec.label, kind: spec.kind, ...(ctx.file ? { file: ctx.file } : {}), box, total, fetch: ctx.fetch, owner: { type: ctx.line.type, source: ctx.line.source, xuid: ctx.line.xuid } },
+      { args: ctx.args, feet: ctx.feet, label: spec.label, kind: spec.kind, ...(ctx.file ? { file: ctx.file } : {}), box, total, fetch: ctx.fetch, owner: { type: ctx.line.type, source: ctx.line.source, xuid: ctx.line.xuid }, ...(dim !== undefined ? { dim } : {}) },
       { warn: (m) => this.h.log.warn(m), ...(this.h.now ? { now: () => this.h.now!() } : {}) },
     );
     // Track B30 (decision 0160 addendum): a valley art's supports are kept: its resumes build the same ones
@@ -4176,6 +4177,9 @@ export class BuildController {
     if (!d) return reply('build: nothing to resume');
     const away = this.resumeAway(d.label); // decision 0154 addendum
     if (away) return reply(away);
+    // Track RF33: the build is in the dimension it began in (its cells and scaffold are someone else's here)
+    const dimNow = this.h.bill?.()?.dimension?.();
+    if (d.dim !== undefined && dimNow !== undefined && dimNow !== d.dim) return reply(`build: ${d.label} is in the ${dimensionName(d.dim).replace('the_end', 'End')}: !build resume there`);
     this.diedOut = false;
     // Track B13 (decision 0138): a build that ended `done` with cells left (skipped: out of reach from where the bot
     // stood, a block in the way) goes on: its skips are tried again
@@ -4526,6 +4530,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   };
   const pickupsMissed = new Map<bigint, Vec3>(); // Track RF32: the drops the build's pickups gave up on (collect.ts missed)
   const runnerDeps: RunnerDeps = {
+    dimension: () => world.self.dimension, // Track RF33: no scaffold of its own dug in another dimension
     blockAt: (p) => world.blockAt(p),
     blockUpdates: (fn) => world.onBlockUpdate((p, before, after) => fn(p, before, after)), // Track B32: a climb's blocks
     position: () => mob.position(),

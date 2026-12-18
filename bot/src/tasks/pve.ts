@@ -42,7 +42,7 @@ import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-r
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
 import { dodgeStep, POTION_STEP_TICKS, potionSideStep, safeHeading, type DodgeShooter, type LeaveBudget } from '../skills/combat/dodge.ts'; // across the line of fire
 import { HOSTILE_FALL_RESERVE, type FallPolicy } from '../skills/fall/policy.ts';
-import { canSealHere, openCellsText, seal, sealCells, sealItems, openSide, shellGaps, SEAL_BLOCKS, wildPlant, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
+import { canSealHere, openCellsText, ownShellBlock, seal, shellLeftBehind, sealCells, sealItems, openSide, shellGaps, SEAL_BLOCKS, wildPlant, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
 import { clickableName } from '../skills/place/place.ts'; // the seal's faces
 import { FollowController, type FollowLoop, type FollowTarget } from '../skills/follow/follow.ts';
 import type { Goal, NavGoal } from '../skills/nav/goals.ts';
@@ -102,7 +102,8 @@ export interface PveNight {
 export interface PveWorld {
   readonly entities: ReadonlyMap<bigint, EntityInfo>;
   readonly inventory: Inventory;
-  readonly self: { readonly runtimeId: bigint; readonly health: number; readonly food?: number };
+  /** (Track RF33: `dimension`, the shell's own: a shell is left behind on a dimension change) */
+  readonly self: { readonly runtimeId: bigint; readonly health: number; readonly food?: number; readonly dimension?: number };
   /** drowning attribution (the eyes in water); optional. */
   blockAt?(p: Vec3): { name: string } | undefined;
   /** a chunk column in the world model (the walk home waits for the columns round home); optional. */
@@ -1077,6 +1078,7 @@ export class PveController {
     this.archersProcess = this.processes.add(
       new ArchersProcess({
         enabled: () => this.settings.get('workArchers'),
+        dimension: () => this.d.world.self.dimension, // Track RF33
         view: () => this.archersView(),
         archersNear: (p, r) => this.archersNear(p, r),
         health: () => this.health(),
@@ -1135,6 +1137,7 @@ export class PveController {
           return h ? `${bareType(h.type)} #${h.runtimeId} hit me` : undefined;
         },
         stand: () => this.bowStand(),
+        standRefused: (to, ms) => this.bowStandRefuse(to, ms), // Track RF33
         inLine: () => this.bowInLine(),
         walk: (to, timeoutTicks) => this.mover.goto({ type: 'block', p: { x: Math.floor(to.x), y: Math.floor(to.y + 1e-3), z: Math.floor(to.z) } }, { allowBreak: false, allowPlace: false, timeoutTicks, sprint: true, ...FIGHT_WALK }), // Track RF32: no dig, no dig-out
         shooter: this.bow,
@@ -1169,6 +1172,7 @@ export class PveController {
     deps.skills.setHurtCause?.(() => this.mobs.takeSelfHurt());
     this.unsubs.push(() => deps.skills.setHurtCause?.(undefined));
     this.unsubs.push(loop.onBeforeStep(() => this.noteFlyers())); // Track BW4: a phantom's dive
+    this.unsubs.push(loop.onBeforeStep(() => this.fleeProcess.shellGuard())); // Track RF33: a shell the body left is left behind
     this.unsubs.push(loop.onBeforeStep(() => this.idleBlock())); // the shield while idle
     this.unsubs.push(loop.onBeforeStep(() => this.noteWitchThrows())); // the witch's throw window
     this.unsubs.push(loop.onBeforeStep(() => this.potionStep())); // out from under her potion
@@ -1359,12 +1363,24 @@ export class PveController {
       const hc = home ? { x: home.x + 0.5, y: home.y, z: home.z + 0.5 } : undefined;
       const center = hc && dist(v.me, hc) <= this.guardRadius ? hc : v.me;
       const reach = this.guardRadius + targeting.CHASE_EXTRA;
-      at = lineStand(v, b.e, this.guard.on ? (p) => dist(p, center) <= reach : undefined, b.why);
+      // (Track RF33: a place the walk failed to reach is not offered again for a while)
+      for (const [k, until] of this.bowStandRefused) if (until <= now) this.bowStandRefused.delete(k);
+      const refused = (p: Vec3): boolean => this.bowStandRefused.has(`${Math.floor(p.x)},${Math.floor(p.y + 1e-3)},${Math.floor(p.z)}`);
+      const inArea = this.guard.on ? (p: Vec3) => dist(p, center) <= reach : undefined;
+      at = lineStand(v, b.e, (p) => !refused(p) && (inArea?.(p) ?? true), b.why);
       this.bowStandSeen = { key, t: now, at };
     }
     return { e: b.e, why: b.why, dist: b.dist, at, from: v.me };
   }
   private bowStandSeen: { key: string; t: number; at: Vec3 | undefined } | undefined;
+  /** Track RF33: the places with a line whose walk failed (cell key: until, performance.now() ms). */
+  private readonly bowStandRefused = new Map<string, number>();
+
+  private bowStandRefuse(to: Vec3, ms: number): void {
+    this.bowStandRefused.set(`${Math.floor(to.x)},${Math.floor(to.y + 1e-3)},${Math.floor(to.z)}`, performance.now() + ms);
+    if (this.bowStandRefused.size > 64) this.bowStandRefused.delete(this.bowStandRefused.keys().next().value!);
+    this.bowStandSeen = undefined;
+  }
 
   /** `mobBow`: the best bow into the hand (pulled from the main inventory when it beats the hotbar's). */
   private async equipBow(): Promise<boolean> {
@@ -3449,14 +3465,40 @@ interface Shell {
   near: string;
   /** the health when it walled in (when the shell was asked for, then when it was up). */
   healthIn: number;
-  /** every cell the shell placed (the take-down digs these and nothing else). */
-  placed: Vec3[];
+  /**
+   * every cell the shell placed (the take-down digs these and nothing else), with the block it put there (Track RF33: a
+   * cell is dug only while that block still stands in it; an entry with no name, made before, takes any shell block).
+   */
+  placed: ShellCell[];
+  /**
+   * Track RF33: where the shell stands, the body's feet cell in it (set when it is up), and its dimension. The shell is
+   * left behind (its record dropped, nothing of it dug) when the body is in another dimension or more than SHELL_STRAY
+   * from that cell: a teleport, a respawn, a portal (RC33: the shell sealed in the Nether opened 14 s after a teleport
+   * home and dug the owner's barrel there).
+   */
+  feet?: Vec3;
+  dim?: number | undefined;
   /** since when the watch has been clear (performance.now() ms). */
   clearSince?: number;
   /** builds again after a hit in an opened shell (SHELL_REPAIRS). */
   repairs: number;
   /** the walled-in line was said. */
   said?: boolean;
+}
+
+/** Track RF33: a cell the shell placed and the block it put there (bare name; undefined: not known, any shell block). */
+interface ShellCell extends Vec3 {
+  name?: string | undefined;
+}
+
+/**
+ * Track RF33: the cell is the shell's own block, still standing: a cell it placed (in its dimension, the body at it) whose
+ * block now is the one placed (an entry with no name: any shell block). Nothing else is ever dug by the opening or the
+ * take-down.
+ */
+export function shellOwns(shell: { placed: readonly ShellCell[] }, p: Vec3, block: string | undefined, solid: boolean | undefined): boolean {
+  if (solid !== true || block === undefined) return false;
+  return shell.placed.some((c) => c.x === p.x && c.y === p.y && c.z === p.z && ownShellBlock(c.name, block));
 }
 
 const NOTHING_NEAR = 'nothing near';
@@ -4050,7 +4092,25 @@ class FleeProcess extends BaseProcess {
   /** Track M13: the episode's shell record, made the first time (why it walls in, the nearest hostile, the health then). */
   private shellFor(ep: NonNullable<FleeProcess['ep']>, me: Vec3): Shell {
     const c = this.c;
-    return (ep.shell ??= { why: c.shellWhy(me), near: nearText(c.shellWatch(me)), healthIn: c.health(), placed: [], repairs: 0 });
+    return (ep.shell ??= { why: c.shellWhy(me), near: nearText(c.shellWatch(me)), healthIn: c.health(), placed: [], repairs: 0, feet: { x: Math.floor(me.x), y: Math.floor(me.y + 1e-3), z: Math.floor(me.z) }, dim: c.d.world.self.dimension });
+  }
+
+  /**
+   * Track RF33 (every tick, controlled or not): a shell whose body is no longer at it (shellLeftBehind: a teleport, a
+   * respawn, a portal) is left behind: the episode ends, its record dropped, nothing of it dug. RC33: the shell sealed in
+   * the Nether opened 14 s after a teleport home and dug the owner's barrel beside the body there.
+   */
+  shellGuard(): void {
+    const ep = this.ep;
+    const shell = ep?.shell;
+    if (!ep || !shell || (ep.phase !== 'seal' && ep.phase !== 'sealed' && ep.phase !== 'unseal')) return;
+    const c = this.c;
+    const why = shellLeftBehind(shell, c.position(), c.d.world.self.dimension);
+    if (!why) return;
+    c.log.warn(`floor: the shell is left behind (${why}): its record dropped, nothing of it dug`);
+    c.d.metrics?.inc('pve.seal.leftBehind');
+    if (shell.said) c.tell?.(`left my shell behind (${why}): its blocks stay there`);
+    this.end(`the shell left behind (${why})`, 0);
   }
 
   /** Track M13: into the shell from a run or a dodge (running is not working, or the shell is the better move). */
@@ -4100,7 +4160,11 @@ class FleeProcess extends BaseProcess {
           this.sealing = undefined;
           if (t !== this.token || this.ep !== ep) return;
           const shell = this.shellFor(ep, c.position());
-          shell.placed.push(...r.placed);
+          // Track RF33: each cell with the block it now holds (the one placed), and where the shell stands
+          for (const p of r.placed) shell.placed.push({ ...p, name: deps.block?.(p.x, p.y, p.z)?.replace(/^minecraft:/, '') });
+          const at = c.position();
+          shell.feet = { x: Math.floor(at.x), y: Math.floor(at.y + 1e-3), z: Math.floor(at.z) };
+          shell.dim = c.d.world.self.dimension;
           const tries = (ep.seal?.tries ?? 0) + 1;
           ep.seal = { placed: (ep.seal?.placed ?? 0) + r.placed.length, open: r.open, reason: r.reason, tries, openCells: r.openCells };
           // a shell left open (the body knocked off its cell, a cell that would not take a block, a dig-in that stopped)
@@ -4193,8 +4257,12 @@ class FleeProcess extends BaseProcess {
       bite();
       return;
     }
-    // a dug-in shell opens through its roof (the cell over the head); the walk out is the next goto's
-    const side = ep.dugIn ? [{ x: Math.floor(me.x), y: Math.floor(me.y + 1e-3) + 2, z: Math.floor(me.z) }] : openSide(me, watch.map((w) => entityFeet(w.e)));
+    // a dug-in shell opens through its roof (the cell over the head); the walk out is the next goto's. Track RF33: only
+    // the shell's own blocks (shellOwns: the cell it placed, the block it put there still standing); a side with anything
+    // else in it is never the one opened (none such: the take-down below digs what is its own)
+    const own = (p: Vec3): boolean => deps !== undefined && shellOwns(shell, p, deps.block?.(p.x, p.y, p.z), deps.solid(p.x, p.y, p.z));
+    const free = (p: Vec3): boolean => deps?.solid(p.x, p.y, p.z) === false && !deps.block?.(p.x, p.y, p.z)?.match(/(^|:)(lava|fire|soul_fire)$/);
+    const side = (ep.dugIn ? [{ x: Math.floor(me.x), y: Math.floor(me.y + 1e-3) + 2, z: Math.floor(me.z) }] : openSide(me, watch.map((w) => entityFeet(w.e)), (p) => own(p) || free(p))).filter(own);
     const healthIn = shell.healthIn;
     const inS = (now - at) / 1000;
     const why =
@@ -4210,7 +4278,9 @@ class FleeProcess extends BaseProcess {
     this.sealing = (async () => {
       let opened = 0;
       for (const p of side) {
-        if (deps?.solid(p.x, p.y, p.z) === true && (await deps.dig(p).catch(() => undefined))?.ok) opened++;
+        // (Track RF33: asked again before each dig: the episode may have ended, the body moved, the block changed)
+        if (this.ep !== ep || !own(p) || shellLeftBehind(shell, c.position(), c.d.world.self.dimension)) break;
+        if ((await deps!.dig(p).catch(() => undefined))?.ok) opened++;
       }
       if (this.ep !== ep) return;
       const healthOut = c.health();
@@ -4243,11 +4313,14 @@ class FleeProcess extends BaseProcess {
   private shellLeft(shell: Shell, deps: SealDeps): Vec3[] {
     const key = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
     const seen = new Set<string>();
-    return shell.placed.filter((p) => {
-      if (seen.has(key(p))) return false;
-      seen.add(key(p));
-      return deps.solid(p.x, p.y, p.z) === true && SEAL_BLOCKS.includes((deps.block?.(p.x, p.y, p.z) ?? '').replace(/^minecraft:/, ''));
-    });
+    if (shellLeftBehind(shell, this.c.position(), this.c.d.world.self.dimension)) return []; // (Track RF33: not here)
+    return shell.placed
+      .filter((p) => {
+        if (seen.has(key(p))) return false;
+        seen.add(key(p));
+        return shellOwns(shell, p, deps.block?.(p.x, p.y, p.z), deps.solid(p.x, p.y, p.z));
+      })
+      .map((p) => ({ x: p.x, y: p.y, z: p.z }));
   }
 
   /**
@@ -4268,7 +4341,8 @@ class FleeProcess extends BaseProcess {
     const cells = this.shellLeft(shell, deps);
     const far = (p: Vec3): number => Math.hypot(p.x + 0.5 - me.x, p.y - fy, p.z + 0.5 - me.z);
     cells.sort((a, b) => far(a) - far(b));
-    const ours = (p: Vec3): boolean => deps.solid(p.x, p.y, p.z) === true && SEAL_BLOCKS.includes((deps.block?.(p.x, p.y, p.z) ?? '').replace(/^minecraft:/, ''));
+    // (Track RF33: the shell's own block still standing, the body still at the shell, before each dig)
+    const ours = (p: Vec3): boolean => shellOwns(shell, p, deps.block?.(p.x, p.y, p.z), deps.solid(p.x, p.y, p.z)) && !shellLeftBehind(shell, c.position(), c.d.world.self.dimension);
     const health0 = c.health();
     const loop = c.d.loop;
     const wait = (n: number): Promise<void> => (loop.waitTicks ? loop.waitTicks(n) : new Promise((res) => setTimeout(res, n * 50)));

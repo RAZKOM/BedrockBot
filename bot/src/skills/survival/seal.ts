@@ -45,6 +45,37 @@ export const SEAL_BLOCKS: readonly string[] = [
   'warped_planks',
 ];
 
+/**
+ * Track RF33 (docs/dev/pve.md "The seal-in"): the block now in a cell a shell placed is still the one it put there: the
+ * same name, or placed dirt that grass grew over; `was` not known (a record from before): any shell block. A shell's
+ * opening and take-down dig a cell only while this holds (with the shell's dimension the body's): RC33's opening dug the
+ * owner's barrel after a teleport home.
+ */
+export function ownShellBlock(was: string | undefined, now: string | undefined): boolean {
+  if (now === undefined) return false;
+  const n = now.replace(/^minecraft:/, '');
+  if (was === undefined) return SEAL_BLOCKS.includes(n);
+  const w = was.replace(/^minecraft:/, '');
+  return n === w || (w === 'dirt' && (n === 'grass_block' || n === 'mycelium' || n === 'podzol'));
+}
+
+/**
+ * Track RF33: the body farther than this (blocks, level or up or down) from the shell's feet cell has left it (a teleport,
+ * a respawn): the shell is left behind. A body walled in stands in its cell (a dig-in 3 under where it began); the
+ * take-down's pickup walks within SHELL_PICKUP_R of it, after the digging.
+ */
+export const SHELL_STRAY = 6;
+
+/** Track RF33: why the body is no longer at its shell (another dimension, moved off), or undefined while it is there. */
+export function shellLeftBehind(shell: { feet?: Vec3 | undefined; dim?: number | undefined }, me: Vec3, dim: number | undefined): string | undefined {
+  if (shell.dim !== undefined && dim !== undefined && dim !== shell.dim) return 'in another dimension now';
+  const f = shell.feet;
+  if (!f) return undefined;
+  const h = Math.hypot(me.x - (f.x + 0.5), me.z - (f.z + 0.5));
+  const v = Math.abs(me.y - f.y);
+  return h > SHELL_STRAY || v > SHELL_STRAY ? `moved ${Math.round(Math.hypot(h, v))} blocks off it` : undefined;
+}
+
 /** Cells of a full shell (4 round the feet, 4 round the head, 1 over the head). */
 export const SEAL_CELLS = 9;
 
@@ -267,8 +298,13 @@ export function shellGaps(me: Vec3, solid: CellTest, closed: CellTest = () => fa
   return { walls, roof: solid(fx, fy + 2, fz) !== true };
 }
 
-/** The side to open again: the one farthest from every threat (the feet and the head cell of it). */
-export function openSide(me: Vec3, threats: readonly Vec3[]): Vec3[] {
+/**
+ * The side to open again: the one farthest from every threat (the feet and the head cell of it). Track RF33: with
+ * `canOpen`, only a side both of whose cells it allows (each the shell's own block still standing, or open already): the
+ * opening never digs what the shell did not place; none such: no side (RC33: the shell's opening ran after a teleport
+ * home and dug the owner's barrel beside the body).
+ */
+export function openSide(me: Vec3, threats: readonly Vec3[], canOpen?: (p: Vec3) => boolean): Vec3[] {
   const fx = Math.floor(me.x);
   const fy = Math.floor(me.y + 1e-3);
   const fz = Math.floor(me.z);
@@ -279,12 +315,14 @@ export function openSide(me: Vec3, threats: readonly Vec3[]): Vec3[] {
     { dx: 0, dz: 1 },
     { dx: 0, dz: -1 },
   ]) {
+    if (canOpen && !(canOpen({ x: fx + s.dx, y: fy, z: fz + s.dz }) && canOpen({ x: fx + s.dx, y: fy + 1, z: fz + s.dz }))) continue;
     const cx = fx + 0.5 + s.dx;
     const cz = fz + 0.5 + s.dz;
     const score = threats.length ? Math.min(...threats.map((t) => Math.hypot(t.x - cx, t.z - cz))) : 0;
     if (!best || score > best.score) best = { ...s, score };
   }
-  const b = best!;
+  if (!best) return [];
+  const b = best;
   return [
     { x: fx + b.dx, y: fy, z: fz + b.dz },
     { x: fx + b.dx, y: fy + 1, z: fz + b.dz },

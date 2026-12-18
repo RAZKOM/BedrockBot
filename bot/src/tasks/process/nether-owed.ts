@@ -147,6 +147,43 @@ export function carriedOwed(owed: readonly StackId[], have: readonly (ItemStack 
   return out;
 }
 
+/**
+ * Track RF33: the items owed, one group per identity (sameStack: name, wear, enchantments, prior work, given name), each
+ * with how many of it are owed. Two items of one identity cannot be told apart, so either is the one parked.
+ */
+export function owedGroups(ids: readonly StackId[]): { id: StackId; n: number }[] {
+  const out: { id: StackId; n: number }[] = [];
+  for (const id of ids) {
+    const g = out.find((x) => sameStack(x.id, id));
+    if (g) g.n++;
+    else out.push({ id: stackId(id), n: 1 });
+  }
+  return out;
+}
+
+/** Track RF33: what fetchOwed takes from the chests at home (supply.ts Supply's loose and ensure). */
+export interface OwedSupply {
+  loose(name: string): number;
+  ensure(name: string, n: number, opts: { home: true; boxes: false; cancelled: () => boolean; pick: { accept: (st: ItemStack) => boolean } }): Promise<{ loose: number }>;
+}
+
+/**
+ * RC16 fault 2, Track RF33: the very items owed out of the chests at home, exactly as many of each identity as are owed;
+ * how many came. One take per identity: RC33's single take of 3 elytra accepted any stack like any of them, and with two
+ * spares of the parked spares' identity already in the chest it took those and the two parked spares, leaving the parked
+ * Mending elytra there (`2 elytra taken back; still owed: the elytra`), then took it too (4 carried, the chest's spares 1).
+ */
+export async function fetchOwed(s: OwedSupply, items: readonly StackId[], cancelled: () => boolean): Promise<number> {
+  let got = 0;
+  for (const g of owedGroups(items)) {
+    if (cancelled()) break;
+    const before = s.loose(g.id.name);
+    const r = await s.ensure(g.id.name, before + g.n, { home: true, boxes: false, cancelled, pick: { accept: (st) => sameStack(st, g.id) } });
+    got += Math.max(0, Math.min(g.n, r.loose - before));
+  }
+  return got;
+}
+
 /** The chore looks at most this often (ms). */
 const CHECK_MS = 1000;
 /** After a take that brought nothing back, the next try waits this long (ms). */

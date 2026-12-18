@@ -21,6 +21,8 @@ export const STAND_MOVES = 2;
 export const STAND_WALK_TICKS = 300;
 /** Track BW2: the walks a mob got are forgotten after this long (ms); a bystander in the line is said once in STAND_SAY_MS a mob. */
 export const STAND_MOVES_MS = 60_000;
+/** Track RF33: a place with a line the walk failed to reach is not offered again for this long (ms). */
+export const STAND_REFUSED_MS = 120_000;
 export const STAND_SAY_MS = 30_000;
 /**
  * Track BW4: the mobs with no place with a line already said (once a mob: RC19 said it every 30 s at home for a zombie 21
@@ -62,6 +64,11 @@ export interface BowHost {
   stand?(): BowStand | undefined;
   /** Track BW2: walk to that place (no digging, no placing). */
   walk?(to: Vec3, timeoutTicks: number): Promise<{ ok: boolean; reason?: string }>;
+  /**
+   * Track RF33: the walk to this place failed: stand() offers it no more for STAND_REFUSED_MS (RC33: the same rim cell
+   * 2 blocks off, unreachable from a pit, was picked and refused every 10 s).
+   */
+  standRefused?(to: Vec3, ms: number): void;
   /** Track BW3: with no pick and no blocked mob, a mob the rule wants but a bystander is in the line to (said once in STAND_SAY_MS). */
   inLine?(): BowInLine | undefined;
   /** Track BW4: the shot's options for this pick (a phantom: one miss, out of range once it is no longer one to shoot). */
@@ -213,6 +220,7 @@ export class BowProcess extends BaseProcess {
       this.move = undefined;
       if (!r.ok) {
         this.moves.delete(id);
+        this.h.standRefused?.(m.to, STAND_REFUSED_MS);
         this.h.giveUp(id, BOW_GIVE_UP_MS);
         this.counts.gaveUp++;
         this.log.info(`bow: ${bareType(m.s.e.type)} #${id}: the walk to a place with a line failed (${r.reason ?? 'no way'}); left alone ${BOW_GIVE_UP_MS / 1000} s`);

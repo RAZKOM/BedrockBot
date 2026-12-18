@@ -136,7 +136,8 @@ never opens a gate on it. To get out, it tries these in turn:
 1. **Waits a moment where it stands.** It does not walk up to the gate and stand pressed against the animal (pressed
    against a shut gate, a chicken ended half outside it in a test).
 2. **Lures the animal away.** If it carries a food that every animal at the gate follows (seeds for chickens, wheat
-   for cows and sheep, and so on), it holds it at a spot 4 to 6 blocks from the gate, as near 5 as it can. When the gate is clear, it puts the food away and walks out. In a test, the
+   for cows and sheep, and so on), it holds it at a spot 4 to 6 blocks from the gate, as near 5 as it can. When no animal is within 3.5 blocks of the gate (the walk's own rule is 2: the margin keeps an
+   animal drawn just past 2 from coming back while it walks), it puts the food away and walks out. In a test, the
    chicken left the gate within half a second each time, and none came back while the bot walked to the gate. When the
    bot cannot lure (no such food, or no spot it can reach), its log says why.
 3. **Steps over the fence.** It needs a block it can dig again at once: dirt and the like, or stone and cobblestone

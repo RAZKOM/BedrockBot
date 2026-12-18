@@ -35,9 +35,20 @@ export interface PortalRecord extends PortalPlace {
   usedAt?: number | undefined;
 }
 
+/** Track RF33: a portal dropped as gone, with when, and whether its gone line was said. */
+export interface GonePortal extends PortalPlace {
+  goneAt: number;
+  said?: boolean | undefined;
+}
+
 interface BookData {
   v: 1;
   portals: PortalRecord[];
+  /**
+   * Track RF33: the portals dropped as gone, kept in the file: after a restart a link to one is no live link again (RC33:
+   * the Nether end's link to a portal dropped before the deploy showed live, never checked again).
+   */
+  gone?: GonePortal[];
 }
 
 /** Where the book is kept: beside the queue's file; undefined: memory only. */
@@ -75,24 +86,43 @@ export function bookRecords(d: unknown): PortalRecord[] {
   return out;
 }
 
-/** The saved book, or an empty one (no file, unreadable: logged). */
-export function loadPortalBook(file: string | undefined, warn: (m: string) => void = () => undefined): PortalRecord[] {
-  if (!file || !existsSync(file)) return [];
+/** Track RF33: a file's gone portals made whole (entries with no place are dropped). */
+export function bookGone(d: unknown): GonePortal[] {
+  const list = (d as Partial<BookData> | undefined)?.gone;
+  if (!Array.isArray(list)) return [];
+  const out: GonePortal[] = [];
+  for (const x of list as unknown[]) {
+    const p = place(x);
+    if (!p) continue;
+    const g = x as Partial<GonePortal>;
+    out.push({ ...p, goneAt: num(g.goneAt) ? g.goneAt : 0, ...(g.said === true ? { said: true } : {}) });
+  }
+  return out.slice(-GONE_KEPT);
+}
+
+/** The saved book's file data (Track RF33: with the portals dropped as gone), or an empty one (no file, unreadable: logged). */
+export function loadPortalBookData(file: string | undefined, warn: (m: string) => void = () => undefined): { portals: PortalRecord[]; gone: GonePortal[] } {
+  if (!file || !existsSync(file)) return { portals: [], gone: [] };
   try {
     const d = JSON.parse(readFileSync(file, 'utf8')) as Partial<BookData>;
-    if (d?.v === 1) return bookRecords(d);
+    if (d?.v === 1) return { portals: bookRecords(d), gone: bookGone(d) };
     warn(`portal book: ${file} is not a portal book (v 1): starting empty`);
   } catch (e) {
     warn(`portal book: ${file} could not be read (${e instanceof Error ? e.message : String(e)}): starting empty`);
   }
-  return [];
+  return { portals: [], gone: [] };
 }
 
-/** Written atomically (a temp file, then a rename). */
-export function savePortalBook(file: string, portals: readonly PortalRecord[]): void {
+/** The saved book, or an empty one (no file, unreadable: logged). */
+export function loadPortalBook(file: string | undefined, warn: (m: string) => void = () => undefined): PortalRecord[] {
+  return loadPortalBookData(file, warn).portals;
+}
+
+/** Written atomically (a temp file, then a rename). Track RF33: with the portals dropped as gone. */
+export function savePortalBook(file: string, portals: readonly PortalRecord[], gone: readonly GonePortal[] = []): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ v: 1, portals: [...portals] } satisfies BookData)}\n`);
+  writeFileSync(tmp, `${JSON.stringify({ v: 1, portals: [...portals], ...(gone.length ? { gone: [...gone] } : {}) } satisfies BookData)}\n`);
   renameSync(tmp, file);
 }
 
@@ -128,15 +158,19 @@ export function portalGone(read: BookRead, r: Vec3): boolean | undefined {
 export class PortalBook {
   private list: PortalRecord[];
   /** Track RF31: the portals dropped as gone (the latest last), with when. */
-  private dropped: (PortalPlace & { goneAt: number; said?: boolean })[] = [];
-  private readonly save: ((portals: readonly PortalRecord[]) => void) | undefined;
+  private dropped: GonePortal[] = [];
+  private readonly saveFn: ((portals: readonly PortalRecord[], gone: readonly GonePortal[]) => void) | undefined;
   private readonly now: () => number;
 
-  constructor(o: { portals?: readonly PortalRecord[]; save?: (portals: readonly PortalRecord[]) => void; now?: () => number } = {}) {
+  constructor(o: { portals?: readonly PortalRecord[]; gone?: readonly GonePortal[]; save?: (portals: readonly PortalRecord[], gone: readonly GonePortal[]) => void; now?: () => number } = {}) {
     this.list = (o.portals ?? []).map((p) => ({ ...p }));
-    this.save = o.save;
+    this.dropped = (o.gone ?? []).map((g) => ({ ...g })).slice(-GONE_KEPT); // (Track RF33: kept across a restart)
+    this.saveFn = o.save;
     this.now = o.now ?? (() => Date.now());
   }
+
+  /** the book and its gone portals to the file (Track RF33: the gone ones too). */
+  private readonly save = (portals: readonly PortalRecord[]): void => this.saveFn?.(portals, this.dropped);
 
   get portals(): readonly PortalRecord[] {
     return this.list;
@@ -159,14 +193,32 @@ export class PortalBook {
   check(dim: number, read: BookRead): PortalRecord[] {
     const out: PortalRecord[] = [];
     for (const r of this.list) if (r.dim === dim && portalGone(read, r) === true) out.push(r);
-    if (!out.length) return out;
+    // Track RF33: a link to a place of `dim` that is no record (dropped before a restart, never one) is checked too:
+    // gone, it is dropped as gone (said once by takeGone, then the link goes)
+    const links: PortalPlace[] = [];
+    for (const r of this.list) {
+      const l = r.link;
+      if (l?.dim !== dim || out.includes(r) || this.find(l.dim, l) || links.some((x) => samePortal(x, l))) continue;
+      if (portalGone(read, l) === true) links.push({ dim: l.dim, x: l.x, y: l.y, z: l.z });
+    }
+    if (!out.length && !links.length) return out;
     this.list = this.list.filter((r) => !out.includes(r));
-    for (const r of out) {
-      this.dropped = this.dropped.filter((g) => !(g.dim === r.dim && samePortal(g, r)));
-      this.dropped.push({ dim: r.dim, x: r.x, y: r.y, z: r.z, goneAt: this.now() });
+    for (const r of [...out, ...links]) {
+      const was = this.dropped.find((g) => g.dim === r.dim && samePortal(g, r));
+      this.dropped = this.dropped.filter((g) => g !== was);
+      // (a link to a portal whose gone line was said already: dropped at once, not said again)
+      this.dropped.push({ dim: r.dim, x: r.x, y: r.y, z: r.z, goneAt: was?.goneAt ?? this.now(), ...(was?.said ? { said: true } : {}) });
+      if (was?.said) for (const q of this.list) if (q.link?.dim === r.dim && samePortal(q.link, r)) q.link = undefined;
     }
     this.dropped = this.dropped.slice(-GONE_KEPT);
-    this.save?.(this.list);
+    this.save(this.list);
+    return out;
+  }
+
+  /** Track RF33: the links to a place of `dim` that is no record of the book (checked as `check` reads them). */
+  linkPlaces(dim: number): PortalPlace[] {
+    const out: PortalPlace[] = [];
+    for (const r of this.list) if (r.link?.dim === dim && !this.find(r.link.dim, r.link)) out.push(r.link);
     return out;
   }
 
@@ -184,15 +236,11 @@ export class PortalBook {
     const fresh = this.dropped.filter((g) => !g.said);
     if (!fresh.length) return [];
     for (const g of fresh) g.said = true;
-    let unlinked = false;
     for (const r of this.list) {
       const l = r.link;
-      if (l && fresh.some((g) => g.dim === l.dim && samePortal(g, l))) {
-        r.link = undefined;
-        unlinked = true;
-      }
+      if (l && fresh.some((g) => g.dim === l.dim && samePortal(g, l))) r.link = undefined;
     }
-    if (unlinked) this.save?.(this.list);
+    this.save(this.list); // (Track RF33: the said marks kept in the file too)
     return fresh.map((g) => `${dimensionName(g.dim)} ${at(g)}`);
   }
 
@@ -215,7 +263,7 @@ export class PortalBook {
     if (o.waypoint && !r.link && !r.built) r.waypoint = true;
     if (o.axis) r.axis = o.axis;
     if (o.used) r.usedAt = this.now();
-    this.save?.(this.list);
+    this.save(this.list);
     return r;
   }
 
@@ -227,7 +275,7 @@ export class PortalBook {
     b.link = { dim: a.dim, x: a.x, y: a.y, z: a.z };
     a.waypoint = undefined;
     b.waypoint = undefined;
-    this.save?.(this.list);
+    this.save(this.list);
   }
 
   /**

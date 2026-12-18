@@ -62,6 +62,11 @@ import { plural } from '../../chat/style.ts';
 
 export interface RunnerDeps {
   blockAt(p: Cell): BlockLike | undefined;
+  /**
+   * Track RF33: the dimension the body is in. The runner keeps the one it began in and digs no scaffold block of its
+   * own (the take-down, a stop's clean-up, a column's descent) in another: the same coordinates there are someone's.
+   */
+  dimension?(): number | undefined;
   /** Feet position. */
   position(): Vec3 | undefined;
   onGround(): boolean;
@@ -809,6 +814,7 @@ export class BuildRunner implements BuildWork {
   constructor(plan: Plan, deps: RunnerDeps) {
     this.plan = plan;
     this.d = this.timed(deps);
+    this.dim0 = deps.dimension?.();
     this.log = deps.log ?? silentLogger;
     this.noWay = deps.noWay ?? { walks: 0, cut: false };
     this.total = plan.steps.filter(isWork).length;
@@ -1002,6 +1008,8 @@ export class BuildRunner implements BuildWork {
 
   async run(): Promise<RunnerEnd> {
     if (this.running) return { state: 'stopped', reason: 'already running' };
+    const away = this.awayFrom();
+    if (away) return { state: 'stopped', reason: away }; // (Track RF33: the build is in the dimension it began in)
     this.holdStair();
     const end = await this.runSteps();
     // (Track RF32: a pause or a round keeps the stair held: the job runs on with it)
@@ -1201,6 +1209,11 @@ export class BuildRunner implements BuildWork {
   /** Track B3: the job's restock round failed: the scaffold blocks down as for a stop (stopCleaning). */
   async cleanup(reason: string): Promise<RunnerEnd> {
     if (this.running) return { state: 'stopped', reason };
+    const away = this.awayFrom();
+    if (away) {
+      this.log.warn(`build: the scaffold blocks are not taken down: ${away}`);
+      return { state: 'stopped', reason: `${reason}; the scaffold stays (${away})` };
+    }
     const epoch = ++this.epoch;
     this.running = true;
     try {
@@ -2059,6 +2072,31 @@ export class BuildRunner implements BuildWork {
   private feet(): Cell | undefined {
     const p = this.d.position();
     return p ? { x: Math.floor(p.x), y: Math.floor(p.y + 1e-3), z: Math.floor(p.z) } : undefined;
+  }
+
+  /** Track RF33: the dimension the runner began in (undefined: not known). */
+  private readonly dim0: number | undefined;
+
+  /** Track RF33: why the body is not where this build is (another dimension), or undefined. */
+  private awayFrom(): string | undefined {
+    const now = this.d.dimension?.();
+    return this.dim0 !== undefined && now !== undefined && now !== this.dim0 ? 'I am in another dimension than the build' : undefined;
+  }
+
+  /**
+   * Track RF33: why a scaffold cell of this runner's is not dug now, or undefined: the body is in another dimension, or
+   * the cell holds a block of no throwaway kind (not one the runner put up: placed dirt grown over is still its own).
+   * Nothing else is dug as scaffold (RC33: a shell's opening dug the owner's barrel after a teleport).
+   */
+  private scaffoldRefusal(c: Cell): string | undefined {
+    const away = this.awayFrom();
+    if (away) return away;
+    const b = this.d.blockAt(c);
+    if (!b || b.boxes.length === 0) return undefined;
+    const kinds = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
+    const n = b.name.replace(/^minecraft:/, '');
+    if (kinds.includes(n) || (kinds.includes('dirt') && (n === 'grass_block' || n === 'mycelium' || n === 'podzol'))) return undefined;
+    return `the ${n} there is not a scaffold block`;
   }
 
   /** Track B3: a scaffold block out (`up`) or dug; the progress keeps them (a restart digs what was left). True if it was out. */
@@ -3159,6 +3197,11 @@ export class BuildRunner implements BuildWork {
 
   /** Track B41: a scaffold block of this runner's dug from where the body stands (booked dug); a dig that fails leaves it booked out. */
   private async digOwn(p: Cell, epoch: number): Promise<boolean> {
+    const no = this.scaffoldRefusal(p); // (Track RF33)
+    if (no) {
+      this.log.warn(`build: the scaffold block at ${fmtCell(p)} not dug: ${no}`);
+      return false;
+    }
     const r = await this.d.dig(p);
     if (epoch !== this.epoch) return false;
     await this.d.waitTicks(1);
@@ -3263,8 +3306,16 @@ export class BuildRunner implements BuildWork {
         } finally {
           this.clickKind = 'place';
         }
-      case 'unscaffold':
+      case 'unscaffold': {
+        // (Track RF33: only its own scaffold block; anything else there is left and the cell no longer booked)
+        const no = this.scaffoldRefusal(step.pos);
+        if (no) {
+          this.log.warn(`build: the scaffold cell ${fmtCell(step.pos)} not dug: ${no}`);
+          if (!this.awayFrom()) this.out(step.pos, false);
+          return this.awayFrom() ? no : true;
+        }
         return this.digStep(step.pos, step.stand, epoch, step.top); // Track B7: from a column top too
+      }
       case 'dig':
         if (step.stair && step.stand) return this.stairDig(step.pos, step.stand, epoch);
         return this.digStep(step.pos, step.stand, epoch, step.top, step.way === true);
@@ -4456,6 +4507,8 @@ export class BuildRunner implements BuildWork {
       const c = add(base, 0, k, 0);
       const b = this.d.blockAt(c);
       if (!b || b.boxes.length === 0) continue;
+      const no = this.scaffoldRefusal(c); // (Track RF33: the column's own blocks only)
+      if (no) return `descend at ${fmtCell(c)}: ${no}`;
       const f = this.feet();
       if (f?.x !== base.x || f.z !== base.z || f.y !== c.y + 1) {
         // not standing on it (pushed off): dig it from wherever it can be reached

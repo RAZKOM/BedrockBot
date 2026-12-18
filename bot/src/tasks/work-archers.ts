@@ -25,7 +25,7 @@
 // sooner, 54 to 66 s against 57 to 81, but 4 to 8 a run against 0 to 4).
 import { silentLogger, type Logger } from '../log.ts';
 import { MAX_HEALTH, regenMark } from '../skills/survival/eat.ts';
-import { openSide, seal, type SealDeps } from '../skills/survival/seal.ts';
+import { openSide, ownShellBlock, seal, shellLeftBehind, type SealDeps } from '../skills/survival/seal.ts';
 import type { Vec3 } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
 import { plural } from '../chat/style.ts';
@@ -97,6 +97,8 @@ export interface ArchersHost {
   /** One bite (the kit's eat); undefined: no kit, nothing to eat, or a bite already on. */
   eat(): Promise<boolean> | undefined;
   sealDeps(): SealDeps | undefined;
+  /** Track RF33: the body's dimension (a shell is left behind in another one). */
+  dimension?(): number | undefined;
   /** Stop this job (it is no longer at work here). */
   stopJob(job: object, why: string): void;
   /** Cancel the walk and the fight under way. */
@@ -118,6 +120,13 @@ interface Episode {
   top?: number;
   tries: number;
   dugIn?: boolean;
+  /**
+   * Track RF33: the cells the shell placed with the block each got (`x,y,z` -> bare name), the feet cell in it and its
+   * dimension: the opening digs these cells only, while that block stands there and the body is at the shell.
+   */
+  placed?: Map<string, string | undefined>;
+  feet?: Vec3;
+  dim?: number | undefined;
 }
 
 export class ArchersProcess extends BaseProcess {
@@ -216,6 +225,12 @@ export class ArchersProcess extends BaseProcess {
         if (t !== this.token || this.ep !== ep) return;
         this.busy = false;
         ep.tries++;
+        // (Track RF33: each placed cell with its block, and where the shell stands)
+        ep.placed ??= new Map();
+        for (const p of r.placed) ep.placed.set(`${p.x},${p.y},${p.z}`, deps.block?.(p.x, p.y, p.z)?.replace(/^minecraft:/, ''));
+        const f = deps.position();
+        ep.feet = { x: Math.floor(f.x), y: Math.floor(f.y + 1e-3), z: Math.floor(f.z) };
+        ep.dim = this.h.dimension?.();
         if (!r.ok && !r.dugIn && ep.tries < COVER_TRIES) {
           this.log.warn(`archers: the shell is open (${r.open} cell(s)${r.reason ? `, ${r.reason}` : ''}), building it again`);
           return;
@@ -236,6 +251,14 @@ export class ArchersProcess extends BaseProcess {
   }
 
   private hold(ep: Episode, now: number): void {
+    // Track RF33: a body no longer at its shell (a teleport, a portal) has left it behind: the episode ends, nothing dug
+    const at = this.h.sealDeps()?.position();
+    const away = at && ep.feet ? shellLeftBehind({ feet: ep.feet, dim: ep.dim }, at, this.h.dimension?.()) : undefined;
+    if (away) {
+      this.log.warn(`archers: the shell is left behind (${away}): nothing of it dug`);
+      this.end('the shell left behind');
+      return;
+    }
     // a bite whenever the food is under 20 (the health comes back only with the food at 18 or more)
     if (!this.eating && this.h.food() < 20) {
       const bite = this.h.eat();
@@ -285,11 +308,23 @@ export class ArchersProcess extends BaseProcess {
       return;
     }
     const me = deps.position();
+    // Track RF33: only the shell's own blocks, still standing, with the body at the shell (a teleport: left behind)
+    const away = shellLeftBehind({ ...(ep.feet ? { feet: ep.feet } : {}), dim: ep.dim }, me, this.h.dimension?.());
+    if (away) {
+      this.log.warn(`archers: the shell is left behind (${away}): nothing of it dug`);
+      this.end('the shell left behind');
+      return;
+    }
+    const own = (p: Vec3): boolean => {
+      const k = `${p.x},${p.y},${p.z}`;
+      return !!ep.placed?.has(k) && deps.solid(p.x, p.y, p.z) === true && (!deps.block || ownShellBlock(ep.placed.get(k), deps.block(p.x, p.y, p.z))); // (no block reader: the placed cell, as before)
+    };
+    const open = (p: Vec3): boolean => own(p) || deps.solid(p.x, p.y, p.z) === false;
     // a dug-in shell opens through its roof (the cell over the head); a surface shell on the side away from the archers
-    const side = ep.dugIn ? [{ x: Math.floor(me.x), y: Math.floor(me.y + 1e-3) + 2, z: Math.floor(me.z) }] : openSide(me, this.h.archersNear(me, OPEN_SCAN));
+    const side = (ep.dugIn ? [{ x: Math.floor(me.x), y: Math.floor(me.y + 1e-3) + 2, z: Math.floor(me.z) }] : openSide(me, this.h.archersNear(me, OPEN_SCAN), open)).filter(own);
     this.busy = true;
     void (async () => {
-      for (const p of side) if (deps.solid(p.x, p.y, p.z) === true) await deps.dig(p).catch(() => undefined);
+      for (const p of side) if (own(p)) await deps.dig(p).catch(() => undefined);
     })().finally(() => {
       if (t !== this.token || this.ep !== ep) return;
       this.busy = false;

@@ -176,6 +176,8 @@ export interface CrafterWorld {
   blockAt(p: Vec3): BlockInfo | undefined;
   readonly chunks: { runtimeIdAt(x: number, y: number, z: number): number | undefined };
   readonly inventory: CrafterInventory;
+  /** Track RF33: the body's dimension (a table left standing is picked up only in the dimension it was set down in). */
+  readonly self?: { readonly dimension?: number };
 }
 
 export interface CrafterContainers {
@@ -386,6 +388,7 @@ export class Crafter {
           tableAt = p;
           placed = true;
           this.pendingTables.push(p);
+          this.tableDims.set(fmt(p), this.d.world.self?.dimension);
           this.stats.tablesPlaced++;
         }
         res.table = { pos: tableAt, placed };
@@ -1086,11 +1089,23 @@ export class Crafter {
   private forgetTable(p: Vec3): void {
     const i = this.pendingTables.findIndex((q) => samePos(q, p));
     if (i >= 0) this.pendingTables.splice(i, 1);
+    this.tableDims.delete(fmt(p));
+  }
+
+  /** Track RF33: the dimension each table left standing was set down in (`x y z`). */
+  private readonly tableDims = new Map<string, number | undefined>();
+
+  /** Track RF33: the table at p was set down in another dimension than the body is in now (left for when it is back). */
+  private elsewhere(p: Vec3): boolean {
+    const was = this.tableDims.get(fmt(p));
+    const now = this.d.world.self?.dimension;
+    return was !== undefined && now !== undefined && was !== now;
   }
 
   /** Tables placed by earlier runs and left standing: pick up the ones within reach now (a pre-empted pick-up is retried here). */
   async pickUpPending(): Promise<void> {
     for (const p of [...this.pendingTables]) {
+      if (this.elsewhere(p)) continue; // (Track RF33)
       const b = this.d.world.blockAt(p);
       if (!b) continue; // unloaded: keep it for later
       if (b.name !== TABLE) {
@@ -1159,8 +1174,8 @@ export class Crafter {
     for (const p of [...this.pendingTables]) {
       if (cancelled()) break;
       const b = this.d.world.blockAt(p);
-      if (!b) {
-        res.left.push(p);
+      if (!b || this.elsewhere(p)) {
+        res.left.push(p); // (Track RF33: a table of another dimension is left too)
         continue;
       }
       if (b.name !== TABLE) {

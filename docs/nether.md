@@ -71,7 +71,9 @@ The book is what the bot has seen, not what stands now. A portal taken away afte
 soon as its place is loaded with no portal block there (when its area loads, on `!portal status` and on a preview), and
 `!portal status` says so once: `gone (no portal block there now, dropped from the book): overworld 120 64 -30`; its
 other end reads `nether 15 70 -4 -> overworld 120 64 -30 (gone)` until that line has been said, and then just `nether 15
-70 -4` (a portal gone through, where it leads not known now). A portal whose place is not loaded is kept as it was. No walk
+70 -4` (a portal gone through, where it leads not known now). The portals dropped are kept in the file too, so a restart
+forgets none of them, and a link to a place that is in no record is checked the same way. A portal whose place is not
+loaded is kept as it was. No walk
 goes by the book: `!nether` and `!overworld` walk to the `portal` waypoint and look for the portal blocks there, and
 search round the bot when they are gone.
 

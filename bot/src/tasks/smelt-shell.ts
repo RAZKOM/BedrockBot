@@ -11,7 +11,7 @@
 // The rule of when (for any world): the smelt takes 200 ticks an item in a furnace; it is shelled when it is night now
 // (DUSK to DAWN) or the items' ticks plus SMELT_SHELL_MARGIN outlast the time left before dusk.
 import type { Logger } from '../log.ts';
-import { seal, sealCells, sealItems, type SealDeps } from '../skills/survival/seal.ts';
+import { ownShellBlock, seal, sealCells, sealItems, type SealDeps } from '../skills/survival/seal.ts';
 import { clearableCover } from '../skills/craft/table-spot.ts';
 import type { BlockInfo, Vec3 } from '../world/types.ts';
 import { DAWN, DUSK, isNight, timeOfDay } from './night.ts';
@@ -86,6 +86,8 @@ export interface SmeltShellDeps {
   walkTo(cell: Vec3, cancelled: () => boolean): Promise<boolean>;
   blockAt?: (p: Vec3) => BlockInfo | undefined;
   log: Logger;
+  /** Track RF33: the body's dimension (a shell of another dimension is never opened here). */
+  dimension?: () => number | undefined;
 }
 
 export type SmeltShellReason = 'off' | 'day' | 'shelter' | 'no_placer' | 'no_cell' | 'walk_failed' | 'blocks' | 'closed' | 'open' | 'interrupted';
@@ -95,6 +97,9 @@ export class SmeltShell {
   private readonly d: SmeltShellDeps;
   /** Cells this shell placed (a side of them is dug open at the end). */
   readonly placed = new Set<string>();
+  /** Track RF33: the block each placed cell got (bare name), and the dimension the shell stands in. */
+  private readonly names = new Map<string, string>();
+  private dim: number | undefined;
   readonly stats = { closed: 0, opened: 0, refused: 0, dawnWaits: 0 };
   lastReason: SmeltShellReason | undefined;
 
@@ -144,10 +149,15 @@ export class SmeltShell {
       for (const c of sealCells(deps.position(), deps.solid)) if (clearableCover(this.d.blockAt(c))) await deps.dig(c).catch(() => undefined);
     }
     // no dig-in: the hole is not left again by this rule
-    const { block: _noDigIn, ...surface } = deps;
-    void _noDigIn;
+    const { block: blockOf, ...surface } = deps; // (no dig-in: the block reader is kept for the names, Track RF33)
+    const keep = (p: Vec3): void => {
+      this.placed.add(key(p));
+      const n = blockOf?.(p.x, p.y, p.z)?.replace(/^minecraft:/, '');
+      if (n !== undefined) this.names.set(key(p), n);
+    };
+    this.dim = this.d.dimension?.();
     let r = await seal(surface, cancelled);
-    for (const p of r.placed) this.placed.add(key(p));
+    for (const p of r.placed) keep(p);
     if (cancelled()) return 'interrupted';
     if (!r.ok) {
       // the cell over the furnace has no face to go against but the furnace's top, which a click opens instead (measured:
@@ -156,9 +166,9 @@ export class SmeltShell {
       if (brace) {
         const b = await deps.place(brace, { item: sealItems(deps.slots()).items, look: false, jump: false, timeoutTicks: 10 });
         if (b.ok) {
-          this.placed.add(key(brace));
+          keep(brace);
           r = await seal(surface, cancelled);
-          for (const p of r.placed) this.placed.add(key(p));
+          for (const p of r.placed) keep(p);
           if (cancelled()) return 'interrupted';
         }
       }
@@ -193,11 +203,23 @@ export class SmeltShell {
       }
       if (cancelled()) return false;
     }
+    // Track RF33: a shell of another dimension (a portal, a teleport since) is left behind, never opened here
+    const dimNow = this.d.dimension?.();
+    if (this.dim !== undefined && dimNow !== undefined && dimNow !== this.dim) {
+      this.d.log.warn('smelt shell: the shell stands in another dimension: left behind, nothing dug');
+      this.placed.clear();
+      this.names.clear();
+      return true;
+    }
     const me = deps.position();
     const side = shellExit(me, this.placed, deps.solid, deps.threats());
     let dug = 0;
     for (const c of side ?? []) {
       if (deps.solid(c.x, c.y, c.z) !== true) continue;
+      if (deps.block && !ownShellBlock(this.names.get(key(c)), deps.block(c.x, c.y, c.z))) {
+        this.d.log.warn(`smelt shell: ${key(c)} holds ${deps.block?.(c.x, c.y, c.z) ?? 'an unknown block'}, not the shell's block: not dug`);
+        continue;
+      }
       const r = await deps.dig(c).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) }));
       if (r.ok) dug++;
       else this.d.log.warn(`smelt shell: could not dig ${key(c)} open (${r.reason ?? 'failed'})`);
@@ -205,6 +227,7 @@ export class SmeltShell {
     this.stats.opened++;
     this.d.log.info(`smelt shell: opened (${dug} of ${side?.length ?? 0} cell(s) dug)`);
     this.placed.clear();
+    this.names.clear();
     return dug > 0 || (side?.length ?? 0) === 0;
   }
 }

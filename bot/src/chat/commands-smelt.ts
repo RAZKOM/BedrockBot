@@ -218,6 +218,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       },
       blockAt: (q) => world.blockAt(q),
       log,
+      dimension: () => world.self.dimension, // Track RF33
     });
   /** the last smelt process (an interrupted one left its input in a furnace). */
   let lastSmelt: SmeltProcess | undefined;
