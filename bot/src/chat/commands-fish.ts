@@ -16,7 +16,7 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import { classAt, worldSource } from '../skills/terrain/query.ts';
 import { enchantLevel } from '../skills/survival/tools.ts';
 import { FishProcess } from '../tasks/process/fish.ts';
-import { COOK_NEAR, type FoodFisher } from '../tasks/process/food.ts';
+import { COOK_NEAR, keptLine, rawFishCount, rawKeptWhy, type FoodFisher } from '../tasks/process/food.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Vec3 } from '../world/types.ts';
 import { plural } from './style.ts';
@@ -27,7 +27,7 @@ export const FISH_NEAR = 32;
 export const FISH_CHORE_NEAR = 24;
 /** The food chore fishes this long at most (ms). */
 export const FISH_CHORE_MS = 5 * 60_000;
-/** A place whose casts did not reach the water is not offered again for this long (ms). */
+/** A stand whose casts did not reach the water (and the cells beside it) is not offered again for this long (ms). */
 const BAD_SPOT_MS = 3_600_000;
 const LURE = 24;
 
@@ -41,8 +41,8 @@ export interface FishControl {
   lastJob(): FishJob | undefined;
   /** The food chore's port. */
   fisher: FoodFisher;
-  /** A place to fish near `at` within `r`, or why not. */
-  spot(at: Vec3, r: number): FishSpot | string;
+  /** A place to fish near `at` within `r`, or why not (`skip`: stands not to offer besides those left for the hour). */
+  spot(at: Vec3, r: number, skip?: (stand: Vec3) => boolean): FishSpot | string;
 }
 
 const controls = new WeakMap<object, FishControl>();
@@ -67,14 +67,26 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
   })();
   const fisher = new Fisher({ loop: mobility.loop, source: d.conn, inventory: inv, select: (slot) => void pve.hotbar.select(slot), entities: () => world.entities, cells, log });
   const limit = (): number => d.settings.get('toolWearLimit');
-  /** Places whose casts did not reach the water, until when (ms). */
-  const bad = new Map<string, number>();
-  const spot = (at: Vec3, r: number): FishSpot | string => {
-    const s = findFishSpot(cells, at, r);
-    if (!s) return `no open water within ${r} blocks (3 x 3 of water with air over it, a dry bank 2 to 5 blocks off)`;
-    const k = `${s.stand.x},${s.stand.y},${s.stand.z}`;
-    if ((bad.get(k) ?? 0) > Date.now()) return `the casts from ${s.stand.x} ${s.stand.y} ${s.stand.z} did not reach the water an hour ago`;
-    return s;
+  /**
+   * Track RF27: stands whose casts did not reach the water, until when (ms). Only the stand and the cells beside it are
+   * left (Realm check 27: the whole place was, and a second `!fish` 30 s later tried nothing): the next stand or bank of
+   * the same water is offered.
+   */
+  const bad = new Map<string, { at: Vec3; until: number }>();
+  const isBad = (p: Vec3): boolean => {
+    const now = Date.now();
+    for (const [k, b] of bad) {
+      if (b.until <= now) bad.delete(k);
+      else if (Math.abs(b.at.x - p.x) <= 1 && Math.abs(b.at.z - p.z) <= 1 && Math.abs(b.at.y - p.y) <= 1) return true;
+    }
+    return false;
+  };
+  const markDry = (p: Vec3): void => void bad.set(`${p.x},${p.y},${p.z}`, { at: { ...p }, until: Date.now() + BAD_SPOT_MS });
+  const spot = (at: Vec3, r: number, skip?: (stand: Vec3) => boolean): FishSpot | string => {
+    const s = findFishSpot(cells, at, r, 8, (p) => isBad(p) || (skip?.(p) ?? false));
+    if (s) return s;
+    const left = [...bad.values()].filter((b) => Math.hypot(b.at.x - at.x, b.at.z - at.z) <= r + 1).length;
+    return `no open water within ${r} blocks a cast reaches (2 deep, a dry bank by it)${left ? `; ${plural(left, 'stand')} whose casts did not reach the water left for an hour` : ''}`;
   };
   /** The best rod into a hotbar slot; out of the chests at home when none is carried and home is in reach. */
   const rodInHand = async (cancelled: () => boolean): Promise<number | string> => {
@@ -102,12 +114,20 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
     }
     return 'no hotbar slot for the fishing rod';
   };
+  // Track RF27: the fish left raw said (Realm check 27: no furnace within 32, nothing cooked and nothing said) and cooked
+  // by the food chore when the bot is next at home (FoodChore.cookLater)
   const cook = async (cancelled: () => boolean): Promise<string | undefined> => {
-    const f = foodControllerOf(task)?.d;
-    if (!f?.cooker.canCook()) return undefined;
-    const r = await f.cooker.cook({ near: COOK_NEAR }, cancelled);
-    const n = Object.values(r.cooked).reduce((a, b) => a + b, 0);
-    return n > 0 ? `cooked ${Object.entries(r.cooked).map(([k, v]) => `${v} ${k}`).join(', ')}` : undefined;
+    const food = foodControllerOf(task);
+    const f = food?.d;
+    if (!f) return undefined;
+    const r = f.cooker.canCook() ? await f.cooker.cook({ near: COOK_NEAR }, cancelled) : undefined;
+    const n = Object.values(r?.cooked ?? {}).reduce((a, b) => a + b, 0);
+    const done = n > 0 ? `cooked ${Object.entries(r!.cooked).map(([k, v]) => `${v} ${k}`).join(', ')}` : undefined;
+    const why = cancelled() ? undefined : rawKeptWhy(f, r);
+    if (!why) return done;
+    food.chore.cookLater = true;
+    const kept = keptLine(rawFishCount(inv.slots), why);
+    return done ? `${done}; ${kept}` : kept;
   };
   const cancel = (): void => {
     if (pve.mover.nav.busy) pve.mover.cancel();
@@ -116,9 +136,10 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
   const deps = (o: { near: number }): FishJobDeps & { cancel(): void } => {
     const at = { ...mobility.loop.state.pos };
     return {
-      cast: (slot, water, c) => fisher.cast(slot, water, c),
+      cast: (slot, aim, c) => fisher.cast(slot, aim, c),
       inventory: inv,
-      spot: () => spot(at, o.near),
+      spot: (skip) => spot(at, o.near, skip),
+      dry: markDry,
       walkTo: async (stand) => {
         const w = await mobility.skills.goto({ type: 'block', p: stand }, { allowBreak: false, timeoutTicks: 1200 });
         return w.ok ? undefined : `could not walk to the water at ${stand.x} ${stand.y} ${stand.z} (${w.reason ?? 'no way'})`;
@@ -137,9 +158,6 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
   let lastJob: FishJob | undefined;
   /** Jobs whose end line `!fish stop` gave already (the result's own reply is not said twice). */
   const told = new WeakSet<FishJob>();
-  const markBad = (job: FishJob): void => {
-    if (job.stats.badSpots > 0 && job.spot) bad.set(`${job.spot.stand.x},${job.spot.stand.y},${job.spot.stand.z}`, Date.now() + BAD_SPOT_MS);
-  };
 
   // the food chore's fishing (tasks/process/food.ts): a rod carried, open water near, the time the chore gives it
   const foodFisher: FoodFisher = {
@@ -159,7 +177,6 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
         await job.run(deps({ near: FISH_CHORE_NEAR }), cancelled);
       } finally {
         if (current === job) current = undefined;
-        markBad(job);
         lastJob = job;
         lastLine = job.endLine();
       }
@@ -191,7 +208,7 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
         const rod = rodSlot === undefined ? undefined : inv.slots[rodSlot];
         const rodText = rod ? `rod ${rodLeft(rod, 0)} uses left${enchantLevel(rod, LURE) ? `, Lure ${enchantLevel(rod, LURE)}` : ''}${rod.enchants?.some((e) => e.id === 26) ? ', Mending' : ''}` : 'no usable rod carried';
         const j = running?.job ?? current;
-        return reply(`fish: ${j ? j.line() : 'idle'}; ${rodText}${!j && lastLine ? `; last: ${lastLine}` : ''}`);
+        return reply(`fish: ${j ? j.progress() : 'idle'}; ${rodText}${!j && lastLine ? `; last: ${lastLine}` : ''}`);
       }
       const p = parseFishArgs(args);
       if ('error' in p) return reply(`usage: !fish [n 1..${FISH_MAX_N} | <minutes 1..${FISH_MAX_MIN}>m] | stop | status (${p.error})`);
@@ -204,7 +221,6 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
       const proc = processes.add(new FishProcess(deps({ near: FISH_NEAR }), job));
       void proc.result.then((j) => {
         if (current === j) current = undefined;
-        markBad(j);
         lastJob = j;
         lastLine = j.endLine();
         if (!told.has(j)) reply(lastLine, 'quiet');

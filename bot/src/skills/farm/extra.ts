@@ -20,7 +20,7 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import type { DigOptions, DigResult } from '../dig/digger.ts';
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';
 import type { NavGoal } from '../nav/goals.ts';
-import type { BlockFace } from '../place/face.ts';
+import { supportOf, type BlockFace } from '../place/face.ts';
 import { closestDistance, type PlaceOptions, type PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ClickResult } from './click.ts';
@@ -269,6 +269,10 @@ export interface ExtraStats {
   harvested: Partial<Record<ExtraKind, number>>;
   /** Cocoa pods and nether wart planted again. */
   replanted: number;
+  /** Track RF27: by crop, the plantings again tried and done. */
+  replant: Partial<Record<ExtraKind, { tried: number; done: number }>>;
+  /** Track RF27: why a planting again was not done (`out of reach`, `no cocoa_beans carried`), how often. */
+  notPlanted: Record<string, number>;
   /** Items picked up by the passes, by name. */
   items: Record<string, number>;
   /** Work the pass could not do (no walk, a refused dig or use, out of reach). */
@@ -276,7 +280,7 @@ export interface ExtraStats {
 }
 
 export function newExtraStats(): ExtraStats {
-  return { harvested: {}, replanted: 0, items: {}, failed: 0 };
+  return { harvested: {}, replanted: 0, replant: {}, notPlanted: {}, failed: 0, items: {} };
 }
 
 /** A piece of work that failed this often is left for the run. */
@@ -290,6 +294,11 @@ const COLLECT_R = 6;
 const BERRY_AVOID: readonly string[] = ['bone_meal'];
 
 export type ExtraEnd = 'done' | 'stopped' | 'full';
+
+/** Track RF27: the player's box (0.6 across, 1.8 high) at feet `p` overlaps block cell `c`. */
+export function bodyIn(p: Vec3, c: Vec3): boolean {
+  return p.x + 0.3 > c.x && p.x - 0.3 < c.x + 1 && p.z + 0.3 > c.z && p.z - 0.3 < c.z + 1 && p.y + 1.8 > c.y && p.y < c.y + 1;
+}
 
 /** Track FD1: the extra crops of one farm run, walked to nearest first, harvested and planted again. */
 export class ExtraCrops {
@@ -365,14 +374,14 @@ export class ExtraCrops {
         continue;
       }
       const before = new Map([...EXTRA_ITEMS].map((n) => [n, inv.count(n)]));
-      const replants: NonNullable<ExtraWork['replant']>[] = [];
+      const replants: (NonNullable<ExtraWork['replant']> & { kind: ExtraKind })[] = [];
       for (const w of near) {
         if (!o.go()) return 'stopped';
         if (inv.freeSlots().length < o.minFree) break;
         if (await this.act(w)) {
           this.stats.harvested[w.kind] = (this.stats.harvested[w.kind] ?? 0) + 1;
           this.d.onHarvest?.(w.kind);
-          if (w.replant) replants.push(w.replant);
+          if (w.replant) replants.push({ ...w.replant, kind: w.kind });
         }
       }
       if (!o.go()) return 'stopped';
@@ -383,19 +392,41 @@ export class ExtraCrops {
         const g = inv.count(n) - c;
         if (g > 0) this.stats.items[n] = (this.stats.items[n] ?? 0) + g;
       }
-      // planted again with what the harvest gave (a pod's beans, the wart)
+      // planted again with what the harvest gave (a pod's beans, the wart); Track RF27: from within reach of the block it
+      // goes on (the pickup walk can end out of reach: Realm check 27, 2 of 3 pods "out_of_reach")
       for (const r of replants) {
         if (!o.go()) return 'stopped';
+        const tally = (this.stats.replant[r.kind] ??= { tried: 0, done: 0 });
+        tally.tried++;
+        const not = (why: string): void => {
+          this.stats.notPlanted[why] = (this.stats.notPlanted[why] ?? 0) + 1;
+          this.log.info(`farm: planting ${r.item} at ${r.cell.x} ${r.cell.y} ${r.cell.z} again failed (${why})`);
+        };
         if (inv.count(r.item) === 0) {
-          this.log.info(`farm: no ${r.item} carried to plant again at ${r.cell.x} ${r.cell.y} ${r.cell.z}`);
+          not(`no ${r.item} carried`);
           continue;
+        }
+        const on = supportOf(r.cell, r.face);
+        const eye0 = this.eye();
+        const me1 = this.d.position();
+        // (also when the body stands in the cell itself: the pickup walk can end there, and the server refuses a block
+        // placed in the body; the goal is beside the cell, never in it)
+        if (!eye0 || closestDistance(eye0, on) > EXTRA_REACH || (me1 !== undefined && bodyIn(me1, r.cell))) {
+          const me0 = me1 ?? me;
+          const dist = Math.hypot(on.x + 0.5 - me0.x, on.z + 0.5 - me0.z);
+          const g = await this.d.skills.goto({ type: 'getToBlock', p: r.cell, reach: EXTRA_REACH, face: false }, { timeoutTicks: 600, avoidFarmlandDrops: true, digWay: false, maxWay: Math.ceil(dist * WAY_FACTOR + WAY_SLACK) });
+          if (!o.go()) return 'stopped';
+          if (!g.ok) {
+            not(`no walk back to it: ${g.reason ?? 'no way'}`);
+            continue;
+          }
         }
         const p = await this.d.skills.place(r.cell, { face: r.face, item: r.item });
         if (p.ok) {
           this.stats.replanted++;
+          tally.done++;
           this.d.onReplant?.();
-        }
-        else this.log.info(`farm: planting ${r.item} at ${r.cell.x} ${r.cell.y} ${r.cell.z} again failed (${p.reason ?? 'refused'})`);
+        } else not((p.reason ?? 'refused').replace(/_/g, ' '));
       }
     }
   }
@@ -418,7 +449,11 @@ export class ExtraCrops {
   }
 }
 
-/** `other crops: 6 melon, 12 sugar cane, 2 planted again, 30 melon_slice picked up` for the end line; empty when the passes did nothing. */
+/**
+ * `other crops: 6 melon, 3 cocoa; planted again 3 of 3 cocoa; 30 items picked up (...)` for the end line; empty when
+ * the passes did nothing. Track RF27: the plantings again by crop, the ones not done and why (`planted again 1 of 3
+ * cocoa, 2 of 2 nether wart (2 not: out of reach)`).
+ */
 export function extraDone(s: ExtraStats): string {
   const h = kindCounts(s.harvested);
   if (!h) return '';
@@ -426,5 +461,16 @@ export function extraDone(s: ExtraStats): string {
     .filter(([, n]) => n > 0)
     .map(([k, n]) => `${n} ${k}`)
     .join(', ');
-  return `other crops: ${h}${s.replanted ? `, ${s.replanted} planted again` : ''}${got ? `; ${plural(Object.values(s.items).reduce((a, n) => a + n, 0), 'item')} picked up (${got})` : ''}`;
+  return `other crops: ${h}${replantWords(s)}${got ? `; ${plural(Object.values(s.items).reduce((a, n) => a + n, 0), 'item')} picked up (${got})` : ''}`;
+}
+
+/** `; planted again 1 of 3 cocoa, 2 of 2 nether wart (2 not: out of reach)`; empty when none was tried. */
+export function replantWords(s: Pick<ExtraStats, 'replant' | 'notPlanted'>): string {
+  // (in the crops' own order, as the harvest's counts)
+  const kinds = EXTRA_KINDS.map((k) => [k, s.replant[k]] as const).filter((e): e is [ExtraKind, { tried: number; done: number }] => (e[1]?.tried ?? 0) > 0);
+  if (kinds.length === 0) return '';
+  const each = kinds.map(([k, t]) => `${t.done} of ${t.tried} ${EXTRA_CROPS[k].label}`).join(', ');
+  const nots = Object.entries(s.notPlanted);
+  const n = nots.reduce((a, [, c]) => a + c, 0);
+  return `; planted again ${each}${n ? ` (${n} not: ${nots.map(([w, c]) => (nots.length > 1 ? `${c} ${w}` : w)).join(', ')})` : ''}`;
 }

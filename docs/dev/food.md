@@ -28,7 +28,8 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/milk.ts`, `bot/src/tasks/process/milk.ts`, `bot/src/chat/commands-milk.ts` | `!milk`, the milk chore, the stock rule (docs/pve.md "Milk on hand", decision 0096); the click on the cow is `feedTransaction` with an empty bucket held |
 | `packs/truth/src/food.ts` | truth commands `furnace`, `setfurnace`, `herd`, `pen` |
 | `docker/compose.food.yml` | `bds-food` |
-| `bot/src/skills/fish/fisher.ts` | one cast to the reel on the wire (`Fisher.cast`), `findFishSpot` (Track XP1; docs/dev/survival.md "Fishing for experience") |
+| `bot/src/skills/fish/fisher.ts` | one cast to the reel on the wire (`Fisher.cast`), `findFishSpot` (Track XP1; docs/dev/survival.md "Fishing for experience"), the hook's flight `castFlight` and the cast's plan `planCast` (Track RF27) |
+| `bot/test/unit/rf27.test.ts`, `bot/test/e2e/rf27-fish-cocoa.test.ts` (`RF27_CASE=pond,bank,next,cook,cocoa`; `probe`: the hook's packets by pitch and bank height) | Track RF27: the flight against the probe, the stands by a pond under its bank, a ridge and a block beside the stand; the next stand after a dry one; the raw fish kept said and cooked at home; the cocoa planted again after the pickup walk. On bds-farm each fishing case threw 3 of 3 casts onto land on 9829568a |
 | `bot/src/skills/fish/job.ts` | `FishJob` (a place, the rod in the hand, casts until n catches or m minutes, the catch counted by kind, the rod's Mending uses), `parseFishArgs`, `bestRod`, `catchKind` (Track FD1) |
 | `bot/test/unit/fd1.test.ts`, `bot/test/e2e/fd1-crops-fish.test.ts` (`FD1_CASE=fish,chore`) | the fishing job and the chore's choice; on bds-farm: `!fish 8` with a plain Mending rod at a 7 x 7 pool took 2.4 min, 8 casts, 8 bites, a bite 7.6 to 28.6 s after the cast (mean 17.5), the catch carried 0.6 to 0.8 s after the bite (`fish_hook_hook` to the inventory), 48 rod uses mended; the chore case (no food, nothing to hunt, a rod, the pool, time of day 1000) chose fishing 3.7 s after `autoFood` went on and was done in 1.7 min with 4 fish (2 cod, 2 salmon; bites 8.6 to 31.8 s) |
 | `bot/src/tasks/process/fish.ts`, `bot/src/chat/commands-fish.ts` | `FishProcess` (user: `!fish`), `fishResult`; `!fish [n \| <m>m] \| stop \| status`, the food chore's `FoodFisher` (`foodFish`) |
@@ -206,7 +207,13 @@ clock, by day, and the fishing's time (`FISH_CHORE_MS`, 5 min) plus the walk the
 (11000). An unknown clock does not count as day here (unlike the hunt): fishing is the last choice and is kept to a
 known day. The job is a `FoodJob` with `hunt: false` and a `fish` phase: it wants `clamp(ceil((2 x foodMin - points)
 / 5), 3, 16)` fish (a cooked cod is 5 points), counts only the fish (`FishJob` `fishOnly`), and cooks after as a hunt
-does. A pre-emption ends that fishing's `FishJob`; the resume fishes on for the fish and time left. The choice is said
+does. A pre-emption ends that fishing's `FishJob`; the resume fishes on for the fish and time left. A stand whose casts
+do not reach the water is left for the next stand of the same water inside the job (`FISH_STANDS`, 3), so a dry stand no
+longer costs the chore its 10-minute back-off. Raw fish the cook step leaves (no furnace within `COOK_NEAR`, no fuel)
+are said once (`food: 4 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home`, `rawKeptWhy`,
+`keptLine`) and set `FoodChore.cookLater` (`!fish` sets it too): the chore then starts a cook-only `FoodJob`
+(`later`) as soon as the bot is within `COOK_NEAR` of home with fuel carried and nothing typed runs, any time of day,
+with the after-hunt rules (a furnace near the bot; `ensureFurnace` sets one down by home only). The choice is said
 once (`food: ... fishing instead at the water 6 blocks off, 4 fish or 5 min at most`); a refusal is logged once per
 reason (`food chore: no fishing instead (no fishing rod carried)`) and the usual 10-minute back-off follows.
 

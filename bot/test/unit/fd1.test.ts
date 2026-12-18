@@ -407,7 +407,7 @@ describe('FD1 1: the other crops (skills/farm/extra.ts)', () => {
     expect(h.calls.filter((c) => c.startsWith('use ')).sort()).toEqual([`use sweet_berry_bush 0 ${FEET} -4 hand (not bone_meal)`, `use sweet_berry_bush 1 ${FEET} -4 hand (not bone_meal)`]);
     expect(h.said).toContain('farm: other crops: 2 melon, 1 pumpkin, 2 sugar cane, 2 sweet berries, 1 cocoa, 2 nether wart to harvest; 1 sugar cane growing');
     expect(f.summary()).toMatch(/^farm: done, 19 harvested \(9 wheat, 2 melon, 1 pumpkin, 2 sugar cane, 2 sweet berries, 1 cocoa, 2 nether wart\), 12 planted/);
-    expect(f.endLine()).toMatch(/; other crops: 2 melon, 1 pumpkin, 2 sugar cane, 2 sweet berries, 1 cocoa, 2 nether wart, 3 planted again; 30 items picked up \(/);
+    expect(f.endLine()).toMatch(/; other crops: 2 melon, 1 pumpkin, 2 sugar cane, 2 sweet berries, 1 cocoa, 2 nether wart; planted again 1 of 1 cocoa, 2 of 2 nether wart; 30 items picked up \(/); // Track RF27: by crop
   });
 
   it('the route mode too; `only` (`!farm melon`, a `!get`) leaves the field and the other kinds alone', async () => {

@@ -245,15 +245,16 @@ describe('Track XP1: a place to fish', () => {
     return y <= 62 ? solid : air;
   };
 
-  it('a bank cell 2 to 5 blocks from open water, nearest the point asked about', () => {
+  it('a bank cell from which the cast floats in the pond, nearest the point asked about (Track RF27: where the hook floats, not a cell 2 to 5 off)', () => {
     const s = findFishSpot(pond(), { x: 0, y: 63, z: 0 }, 12);
     expect(s).toBeDefined();
     expect(s!.stand.y).toBe(63);
     expect(s!.stand.x).toBeLessThan(4);
-    const h = Math.hypot(s!.water.x - s!.stand.x, s!.water.z - s!.stand.z);
-    expect(h).toBeGreaterThanOrEqual(2);
-    expect(h).toBeLessThanOrEqual(5);
     expect(s!.water.y).toBe(62);
+    expect(s!.water.x).toBeGreaterThanOrEqual(4);
+    expect(s!.water.x).toBeLessThanOrEqual(10);
+    expect(Math.abs(s!.water.z)).toBeLessThanOrEqual(3);
+    expect(s!.aim).toBeDefined();
   });
 
   it('a pond the hook would fly over is no place (the hook lands past the cell aimed at); the hook floats or lies dry', () => {
@@ -264,10 +265,9 @@ describe('Track XP1: a place to fish', () => {
       return y <= 62 ? { liquid: undefined, floor: true, boxes: [{}] as never[], danger: false } : { liquid: undefined, floor: false, boxes: [], danger: false };
     };
     expect(findFishSpot(small, { x: 0, y: 63, z: 0 }, 12)).toBeUndefined();
-    // the 7 x 7 pond: the cell aimed at has water past it along the cast
+    // the 7 x 7 pond: the hook floats with water round it
     const s = findFishSpot(pond(), { x: 0, y: 63, z: 0 }, 12)!;
-    const dx = s.water.x - s.stand.x;
-    expect(pond()(s.water.x + Math.sign(dx) * 2, 62, s.water.z)?.liquid).toBe('water');
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) expect(pond()(s.water.x + dx!, 62, s.water.z + dz!)?.liquid).toBe('water');
     expect(hookInWater(pond(), { x: 6.5, y: 62.8, z: 0.5 })).toBe(true);
     expect(hookInWater(pond(), { x: 1.5, y: 63, z: 0.5 })).toBe(false);
   });

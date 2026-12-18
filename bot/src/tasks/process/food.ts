@@ -189,6 +189,33 @@ export interface FoodJobResult {
   trips?: string[];
   /** Track FD1: the fishing's end line, when the chore fished. */
   fished?: string;
+  /** Track RF27: the raw fish the cook step left raw, and why (`no furnace or smoker within 32 blocks`). */
+  kept?: string;
+}
+
+/** Track RF27: the raw cod and salmon carried. */
+export function rawFishCount(slots: readonly (ItemStack | null)[]): number {
+  let n = 0;
+  for (const [k, c] of rawFoodCounts(slots)) if (k === 'cod' || k === 'salmon') n += c;
+  return n;
+}
+
+/**
+ * Track RF27 (Realm check 27: no fish cooked and nothing said with no furnace near): why the raw fish carried after a
+ * fishing's cook step stay raw, in a few words (`no fuel carried`, `no furnace or smoker within 32 blocks`); none when
+ * no raw fish is left. `r`: the cook's result, none when it did not run.
+ */
+export function rawKeptWhy(d: Pick<FoodDeps, 'inventory' | 'cooker'>, r: CookResult | undefined): string | undefined {
+  if (rawFishCount(d.inventory.slots) === 0) return undefined;
+  if (r === undefined && !d.cooker.canCook()) return 'no fuel carried';
+  if (r === undefined || r.reason === 'no_furnace_near' || r.reason === 'no_furnace') return `no furnace or smoker within ${COOK_NEAR} blocks`;
+  if (r.reason === 'done' || r.reason === 'left') return undefined;
+  return r.reason.replace(/_/g, ' ');
+}
+
+/** Track RF27: `3 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home` (the end of a fishing). */
+export function keptLine(n: number, why: string): string {
+  return `${plural(n, 'raw fish', 'raw fish')} kept (${why})${why === 'no fuel carried' ? '' : '; I cook them at home'}`;
 }
 
 /** One hunt-then-cook job (shared by `!food`, `!cook` and the chore); resumable after a pause. */
@@ -210,7 +237,8 @@ export class FoodJob {
   readonly want: number;
   /** `trip` vets a walk to a remembered herd (the chore's and the food stock's: near home, back in time); none: any. */
   /** `fish` (Track FD1): no hunt, fishing instead for `ms` at most (the chore with nothing to hunt near). */
-  readonly opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number } };
+  /** `later` (Track RF27): the chore's cook at home of the raw fish a fishing kept (the chore's cook rules, no hunt). */
+  readonly opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number }; later?: boolean };
   /** Track FD1: the fishing's time spent (ms) and its last line. */
   fishedMs = 0;
   fishLine = '';
@@ -221,7 +249,10 @@ export class FoodJob {
   /** a furnace was looked for and set down (true) or could not be (false) before the cook step; undefined: not needed. */
   furnaceTried: boolean | undefined;
 
-  constructor(want: number, opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number } }) {
+  /** Track RF27: why the raw fish a fishing caught stay raw (the cook step's end), if they do. */
+  kept: string | undefined;
+
+  constructor(want: number, opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number }; later?: boolean }) {
     this.want = want;
     this.opts = opts;
     if (!opts.hunt) this.phase = opts.fish ? 'fish' : 'cook';
@@ -301,19 +332,23 @@ export class FoodJob {
       this.phase = this.opts.cook ? 'cook' : 'done';
     }
     if (this.phase === 'cook') {
-      if (rawFoodCounts(d.inventory.slots).size > 0 && (d.cooker.canCook() || (!this.opts.hunt && !this.opts.fish))) {
+      // the chore's rules (after a hunt or a fishing, and its later cook at home): a furnace near the bot (COOK_NEAR)
+      const chore = this.opts.hunt || !!this.opts.fish || this.opts.later === true;
+      if (rawFoodCounts(d.inventory.slots).size > 0 && (d.cooker.canCook() || !chore)) {
         // no furnace where this cook looks: one set down first when the rule allows it
-        if (d.ensureFurnace && (this.opts.hunt || this.opts.fish ? d.cooker.furnaces(COOK_NEAR, true) : d.cooker.furnaces(16)).length === 0) {
-          this.furnaceTried = await d.ensureFurnace(cancelled, !this.opts.hunt && !this.opts.fish);
+        if (d.ensureFurnace && (chore ? d.cooker.furnaces(COOK_NEAR, true) : d.cooker.furnaces(16)).length === 0) {
+          this.furnaceTried = await d.ensureFurnace(cancelled, !chore);
           if (cancelled()) return false;
         }
         // after a hunt only a furnace near the bot (COOK_NEAR): far from home the raw food is kept, not carried home to cook
-        const r = await d.cooker.cook(this.opts.hunt || this.opts.fish ? { near: COOK_NEAR } : {}, cancelled);
+        const r = await d.cooker.cook(chore ? { near: COOK_NEAR } : {}, cancelled);
         if (r.reason === 'interrupted') {
           if (cancelled()) return false;
         }
         this.cookResult = mergeCook(this.cookResult, r);
       }
+      // Track RF27: the fish a fishing caught and the cook left raw: why (said by the chore, cooked at home later)
+      if (this.opts.fish || this.opts.later) this.kept = rawKeptWhy(d, this.cookResult);
       this.phase = 'done';
     }
     return true;
@@ -323,7 +358,7 @@ export class FoodJob {
     const cook = this.cookResult;
     const gathers = this.opts.hunt || !!this.opts.fish;
     const ok = gathers ? this.gained >= this.want : (cook?.ok ?? false);
-    return { ok, reason: gathers ? this.huntReason || 'interrupted' : (cook?.reason ?? 'nothing_to_cook'), gained: this.gained, killed: this.killed, kinds: { ...this.kinds }, cook, trips: [...this.trips], ...(this.opts.fish ? { fished: this.fishLine } : {}) };
+    return { ok, reason: gathers ? this.huntReason || 'interrupted' : (cook?.reason ?? 'nothing_to_cook'), gained: this.gained, killed: this.killed, kinds: { ...this.kinds }, cook, trips: [...this.trips], ...(this.opts.fish ? { fished: this.fishLine } : {}), ...(this.kept ? { kept: this.kept } : {}) };
   }
 
   line(d: FoodDeps): string {
@@ -423,6 +458,13 @@ export class FoodChore extends BaseProcess {
   farmFirst: (() => boolean) | undefined;
   /** Track FD1: the fishing it may choose with nothing to hunt near (chat/commands-fish.ts; setting foodFish). */
   fisher: FoodFisher | undefined;
+  /**
+   * Track RF27: raw fish a fishing kept for want of a furnace near (the chore's or `!fish`'s): cooked by the chore the
+   * next time the bot is at home (within COOK_NEAR of it) with fuel carried; a furnace is set down there first when
+   * the cook rule allows (cookFurnace).
+   */
+  cookLater = false;
+  private laterCheck = -Infinity;
   /** No new attempt before this time (ms, deps.now()). */
   nextTry = -Infinity;
   /** Attempts started / that found nothing, the last result. */
@@ -473,6 +515,10 @@ export class FoodChore extends BaseProcess {
       return false;
     }
     const now = this.now();
+    if (this.cookLater && now - this.laterCheck >= CHECK_MS) {
+      this.laterCheck = now;
+      if (this.laterCook()) return true;
+    }
     if (now - this.lastCheck < CHECK_MS || now < this.nextTry) return false;
     this.lastCheck = now;
     const c = this.check();
@@ -526,6 +572,24 @@ export class FoodChore extends BaseProcess {
 
   /** Track FD1: why the chore did not fish the last time it could have (status, the log). */
   fishWhy = '';
+
+  /** Track RF27: the cook at home of the raw fish a fishing kept (cookLater): started when the bot is at home with fuel. */
+  private laterCook(): boolean {
+    const d = this.d;
+    if (rawFishCount(d.inventory.slots) === 0) {
+      this.cookLater = false;
+      return false;
+    }
+    const home = d.home?.();
+    const me = d.position();
+    if (!d.settings.get('autoFood') || !home || Math.hypot(home.x - me.x, home.z - me.z) > COOK_NEAR || Math.abs(home.y - me.y) > 16) return false;
+    if (d.processes.userProcesses().length > 0 || !d.cooker.canCook()) return false;
+    this.cookLater = false;
+    this.job = new FoodJob(0, { hunt: false, cook: true, later: true });
+    this.stats.started++;
+    d.log?.info(`food chore: at home with ${plural(rawFishCount(d.inventory.slots), 'raw fish', 'raw fish')} a fishing kept: cooking them`);
+    return true;
+  }
 
   /**
    * Track FD1, docs/food.md "Fishing": with nothing to hunt near (and no farm that feeds the bot: farmFirst came before),
@@ -604,6 +668,18 @@ export class FoodChore extends BaseProcess {
     const r = job.result();
     this.last = r;
     this.stats.finished++;
+    if (job.opts.later) {
+      // (no back-off: the cook found nothing to hunt for)
+      const n = Object.values(r.cook?.cooked ?? {}).reduce((a, b) => a + b, 0);
+      this.d.log?.info(`food chore: the later cook: ${n > 0 ? `cooked ${Object.entries(r.cook!.cooked).map(([k, v]) => `${v} ${k}`).join(', ')}` : `nothing cooked (${r.kept ?? r.cook?.reason ?? 'no cook'})`}`);
+      this.d.afterJob?.();
+      return;
+    }
+    // Track RF27: the fish kept raw said in one line, and cooked when the chore is next at home
+    if (r.kept && job.opts.fish) {
+      this.cookLater = true;
+      this.d.say?.(`food: ${keptLine(rawFishCount(this.d.inventory.slots), r.kept)}`);
+    }
     this.nextTry = this.now() + (r.gained === 0 ? NOTHING_FOUND_BACKOFF_MS : RETRY_MS);
     if (r.gained === 0) this.stats.nothingFound++;
     this.d.log?.info(`food chore: done, ${plural(r.gained, 'item')} from ${r.fished !== undefined ? `fishing (${r.fished})` : plural(r.killed, 'kill')} (${r.reason})${r.cook ? `, cook ${r.cook.reason}` : ''}`);

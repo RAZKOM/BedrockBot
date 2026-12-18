@@ -18,7 +18,7 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import { plural } from '../../chat/style.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
-import { FISH_ROD, type CastResult, type FishSpot } from './fisher.ts';
+import { fmtPos, FISH_ROD, type CastAim, type CastResult, type FishSpot } from './fisher.ts';
 
 /** The fish a catch can be (raw; cod and salmon cook). */
 export const CATCH_FISH: ReadonlySet<string> = new Set(['cod', 'salmon', 'tropical_fish', 'pufferfish']);
@@ -30,6 +30,11 @@ export const CATCH_TICKS = 40;
 export const FISH_STAND_OFF = 1.2;
 /** Casts in a row with no catch (no hook, no bite, on dry ground) before the place is given up. */
 export const FISH_MISSES = 3;
+/**
+ * Track RF27: a job tries this many stands at most: a stand whose casts did not reach the water is left for the next
+ * stand or bank of the same water (not one beside it), before the job gives up.
+ */
+export const FISH_STANDS = 3;
 /** Fishing rods: uses when new. */
 export const ROD_USES = 384;
 /** Default catches of `!fish` and its bounds (catches, minutes). */
@@ -84,14 +89,16 @@ export function parseFishArgs(args: readonly string[]): { n?: number; minutes?: 
   return { error: `"${w}" is no count or minutes` };
 }
 
-/** One cast to the reel (fisher.ts Fisher.cast). */
-export type CastFn = (slot: number, water: Vec3, o: { cancelled: () => boolean; afterReel?: () => Promise<void> }) => Promise<CastResult>;
+/** One cast to the reel (fisher.ts Fisher.cast; `aim`: the spot's look, or a cell to look at). */
+export type CastFn = (slot: number, aim: Vec3 | CastAim, o: { cancelled: () => boolean; afterReel?: () => Promise<void> }) => Promise<CastResult>;
 
 export interface FishJobDeps {
   cast: CastFn;
   inventory: { readonly slots: readonly (ItemStack | null)[] };
-  /** A place to fish near the bot now (none: why). */
-  spot(): FishSpot | string;
+  /** A place to fish near where the job started (none: why); `skip`: stands not to offer (Track RF27: those whose casts missed). */
+  spot(skip?: (stand: Vec3) => boolean): FishSpot | string;
+  /** Track RF27: a stand whose casts did not reach the water (kept out of the next jobs' choice for a while). */
+  dry?(stand: Vec3): void;
   /** Walk to the bank cell: undefined when there, else why not. */
   walkTo(stand: Vec3): Promise<string | undefined>;
   /** The rod `bestRod` picks in a hotbar slot (moved there if needed, or out of the chests at home): its slot, or why not. */
@@ -119,9 +126,11 @@ export interface FishStats {
   mended: number;
   /** Places given up (the casts did not reach the water). */
   badSpots: number;
+  /** Track RF27: the stands given up, in order. */
+  dryStands: Vec3[];
 }
 
-const newStats = (): FishStats => ({ casts: 0, bites: 0, caught: {}, kinds: { fish: 0, treasure: 0, junk: 0 }, biteMs: [], catchMs: [], mended: 0, badSpots: 0 });
+const newStats = (): FishStats => ({ casts: 0, bites: 0, caught: {}, kinds: { fish: 0, treasure: 0, junk: 0 }, biteMs: [], catchMs: [], mended: 0, badSpots: 0, dryStands: [] });
 
 /** How many items are carried, by name (the rods not counted: a catch is never one of the job's own). */
 function counts(slots: readonly (ItemStack | null)[]): Map<string, { n: number; s: ItemStack }> {
@@ -199,11 +208,13 @@ export class FishJob {
   /** The casts; undefined when cancelled (paused or stopped), else why they ended. */
   private async fishRun(d: FishJobDeps, cancelled: () => boolean, log: Logger, now: () => number): Promise<string | undefined> {
     const s = this.stats;
-    const found = d.spot();
-    if (typeof found === 'string') return found;
+    // Track RF27: the stands given up this job, and the cells beside them, are not offered again
+    const near = (p: Vec3): boolean => s.dryStands.some((q) => Math.abs(q.x - p.x) <= 1 && Math.abs(q.z - p.z) <= 1 && Math.abs(q.y - p.y) <= 1);
+    const found = d.spot(near);
+    if (typeof found === 'string') return s.dryStands.length ? `${this.dryWords()}; ${found}` : found;
     this.spot = found;
-    const spot = found;
-    const at = `${spot.stand.x} ${spot.stand.y} ${spot.stand.z}`;
+    let spot = found;
+    let at = `${spot.stand.x} ${spot.stand.y} ${spot.stand.z}`;
     const onStand = (): boolean => {
       const me = d.position();
       return Math.hypot(me.x - (spot.stand.x + 0.5), me.z - (spot.stand.z + 0.5)) <= FISH_STAND_OFF && Math.abs(me.y - spot.stand.y) < 1;
@@ -226,7 +237,7 @@ export class FishJob {
       const usesBefore = rod ? ROD_USES - (rod.damage ?? 0) : 0;
       const t0 = now();
       let got: { name: string; n: number; s: ItemStack }[] = [];
-      const c = await d.cast(hot, spot.water, {
+      const c = await d.cast(hot, spot.aim ?? spot.water, {
         cancelled,
         // the catch comes into the inventory about a second after the reel, the rod held (its Mending takes the orbs)
         afterReel: async () => {
@@ -256,21 +267,46 @@ export class FishJob {
         continue;
       }
       if (c.why === 'cancelled') return undefined;
-      log.info(`fish: ${c.why === 'no bite' ? `no bite in ${Math.round(c.ms / 1000)} s` : c.why} from ${at}`);
+      // Track RF27: where the hook came down and floated (Realm check 27: 9 dry casts and no word of where they went)
+      const where = [c.land ? `it came down at ${fmtPos(c.land)}` : '', c.settle ? `was at ${fmtPos(c.settle)}${c.on ? ` (${c.on})` : ''} at the look` : ''].filter(Boolean).join(', ');
+      const aimed = spot.aim ? `aimed yaw ${spot.aim.yaw} pitch ${spot.aim.pitch} to float at ${spot.water.x} ${spot.water.y} ${spot.water.z}` : `aimed at ${spot.water.x} ${spot.water.y} ${spot.water.z}`;
+      log.info(`fish: ${c.why === 'no bite' ? `no bite in ${Math.round(c.ms / 1000)} s` : c.why} from ${at} (${aimed}${where ? `; ${where}` : ''})`);
       if (c.why === 'no hook' || c.why === 'the hook is gone' || c.why === 'not in the water' || c.why === 'no bite') {
         if (++misses >= FISH_MISSES) {
           s.badSpots++;
-          return `the casts from ${at} do not reach the water`;
+          s.dryStands.push({ ...spot.stand });
+          d.dry?.(spot.stand);
+          if (s.dryStands.length >= FISH_STANDS) return this.dryWords();
+          const next = d.spot(near);
+          // (a stand by one given up is none: the place's finder may not know the skip)
+          if (typeof next === 'string' || near(next.stand)) return this.dryWords();
+          log.info(`fish: the casts from ${at} did not reach the water: on to the stand at ${next.stand.x} ${next.stand.y} ${next.stand.z}`);
+          this.spot = next;
+          spot = next;
+          at = `${spot.stand.x} ${spot.stand.y} ${spot.stand.z}`;
+          misses = 0;
         }
       } else if (c.why === 'the rod is gone') await d.waitTicks(10);
     }
   }
 
-  /** `fish 4/10 catches (3 cod, 1 bowl)`; `fish 3 min of 5: 2 catches`. */
-  line(): string {
+  /** `4/10 catches (3 cod, 1 bowl)`; `3 of 5 min: 2 catches` (`!fish status` puts `fish: ` before it). */
+  progress(): string {
     const what = this.caughtText();
-    const head = this.want !== undefined ? `fish ${this.catches}/${this.want} catches` : `fish ${Math.floor(this.fishedMs / 60_000)} of ${Math.round((this.ms ?? 0) / 60_000)} min: ${plural(this.catches, 'catch', 'catches')}`;
+    const head = this.want !== undefined ? `${this.catches}/${this.want} catches` : `${Math.floor(this.fishedMs / 60_000)} of ${Math.round((this.ms ?? 0) / 60_000)} min: ${plural(this.catches, 'catch', 'catches')}`;
     return `${head}${what ? ` (${what})` : ''}${this.phase === 'cook' ? ', cooking' : ''}`;
+  }
+
+  /** The process line: `fish 4/10 catches (3 cod, 1 bowl)`. */
+  line(): string {
+    return `fish ${this.progress()}`;
+  }
+
+  /** Track RF27: `the casts from 1 64 2 and 4 64 2 do not reach the water` (the stands given up). */
+  private dryWords(): string {
+    const l = this.stats.dryStands.map((p) => `${p.x} ${p.y} ${p.z}`);
+    const list = l.length <= 1 ? (l[0] ?? '') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`;
+    return `the casts from ${list} do not reach the water`;
   }
 
   /** `3 cod, 1 salmon, 1 bowl` (fish first, then treasure, then junk). */

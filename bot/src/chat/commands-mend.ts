@@ -281,13 +281,20 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     const now = Date.now();
     const kept = spotMemo.get(key);
     if (kept && now - kept.at < FISH_SPOT_MS) return kept.spot;
-    let spot = findFishSpot(cells, around, r);
-    if (spot && badSpots.has(`${spot.stand.x},${spot.stand.y},${spot.stand.z}`) && now < badSpots.get(`${spot.stand.x},${spot.stand.y},${spot.stand.z}`)!) spot = undefined;
+    // (Track RF27: a stand whose casts did not reach the water, and the cells beside it, left for the hour: the next stand
+    // of the same water is offered)
+    const spot = findFishSpot(cells, around, r, 8, (p) => {
+      for (const [k, b] of badSpots) {
+        if (b.until <= now) badSpots.delete(k);
+        else if (Math.abs(b.at.x - p.x) <= 1 && Math.abs(b.at.z - p.z) <= 1 && Math.abs(b.at.y - p.y) <= 1) return true;
+      }
+      return false;
+    });
     spotMemo.set(key, { at: now, spot });
     return spot;
   };
-  /** Places to fish whose casts did not reach the water, until when (ms). */
-  const badSpots = new Map<string, number>();
+  /** Stands whose casts did not reach the water, until when (ms). */
+  const badSpots = new Map<string, { at: Vec3; until: number }>();
   const rodOk = (s: ItemStack): boolean => survivalKitOf(task)?.toolOk(s) ?? true;
   const fishing = (): MendSourceState['fish'] => {
     const home = task.home?.get();
@@ -308,7 +315,7 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     const stand = { x: spot.stand.x + 0.5, z: spot.stand.z + 0.5 };
     const far = home ? Math.hypot(stand.x - (home.x + 0.5), stand.z - (home.z + 0.5)) > MEND_FISH_NEAR : false;
     // Track RF12 (W4): a rod at home is priced by its Lure as the chest memory read it (a Lure III rod was priced plain)
-    return { stand: spot.stand, water: spot.water, walk: Math.hypot(stand.x - me.x, stand.z - me.z), rod: rod ? 'carried' : 'home', uses, lure: rod ? enchantLevel(rod, LURE) : homeRodLure(), ...(far ? { far } : {}) };
+    return { stand: spot.stand, water: spot.water, ...(spot.aim ? { aim: spot.aim } : {}), walk: Math.hypot(stand.x - me.x, stand.z - me.z), rod: rod ? 'carried' : 'home', uses, lure: rod ? enchantLevel(rod, LURE) : homeRodLure(), ...(far ? { far } : {}) };
   };
   /** Track RF12 (W4): the best Lure of the rods in the chests at home (ChestRecord.lure, the chest memory's last read). */
   const homeRodLure = (): number => Math.max(0, ...(homeControlOf(task)?.logistics.records() ?? []).filter((r) => (r.contents[FISH_ROD] ?? 0) > 0).map((r) => r.lure ?? 0));
@@ -371,7 +378,7 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
         if (cancelled()) break;
         if (back) return { n, why: back };
       }
-      const c = await fisher.cast(hot, step.water, {
+      const c = await fisher.cast(hot, step.aim ?? step.water, {
         cancelled: () => cancelled() || reaches() !== undefined,
         // the piece into the hand the tick after the reel, held while the catch's orbs come
         afterReel: async () => {
@@ -392,7 +399,7 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
       if (c.why === 'no hook' || c.why === 'the hook is gone' || c.why === 'not in the water' || c.why === 'no bite') {
         misses++;
         if (misses >= FISH_MISSES) {
-          badSpots.set(`${step.stand.x},${step.stand.y},${step.stand.z}`, Date.now() + 3_600_000);
+          badSpots.set(`${step.stand.x},${step.stand.y},${step.stand.z}`, { at: { ...step.stand }, until: Date.now() + 3_600_000 });
           spotMemo.clear();
           return { n, why: `the casts do not reach the water from ${step.stand.x} ${step.stand.y} ${step.stand.z}` };
         }

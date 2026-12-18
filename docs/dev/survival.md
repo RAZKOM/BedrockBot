@@ -1023,11 +1023,17 @@ fishing at the water 6 blocks off: about 4 min) and flying
 ### Fishing for experience
 
 skills/fish/fisher.ts. The place (`findFishSpot`): a standing cell on solid ground near home (24 blocks, 64 with
-`mendTrips`) from which a cast reaches open water (a 3 x 3 surface with air over it) 2 to 5 blocks off, the surface at
-most 3 under the feet and going on 2.5 blocks past the cell aimed at (`FISH_OVERSHOOT`: the hook lands past the look's
-point), the line clear; nearest home first. A pond of 3 x 3 is no place: the hook flies over it. A place whose casts
-threw no hook, lost it, landed it on dry ground or had no bite in 60 s 3 times running is not offered again for an
-hour. The rod (`rodSlot`): the carried rod with the most Lure, then the most uses over the worn-tool limit, else
+`mendTrips`) from which a cast's hook, flown as the server flies it (`castFlight`, below), comes down in the water
+clear of every block and floats where the water is 2 deep and goes on `FLOAT_MARGIN` (0.7) round it, also when it is
+thrown `FLIGHT_SPREAD` (8 %) slower or faster; the water's top at most `FISH_DROP_MAX` (4) under the feet; nearest
+home first. The stands tried are the cells within 9 of deep water, nearest first, at most 48 of them and 12 000
+flights a search (a dry shore costs no more). Of a stand's casts (the yaws toward the water in reach, 5 degrees apart;
+pitches -10 to 60 by 5) the one with the most water round where it floats (to 1.45) wins, then the one that floats
+nearest 7 blocks out. The spot carries the aim (`FishSpot.aim`: yaw, pitch, where it floats and the eye it was
+planned from); a body more than 0.25 off that eye has its pitch found again from where it stands (`aimFrom`).
+A stand whose casts threw no hook, lost it, landed it on dry ground or had no bite in 60 s 3 times running is left,
+with the cells beside it, for an hour (Track RF27: the whole place was; the next stand of the same water is offered).
+The rod (`rodSlot`): the carried rod with the most Lure, then the most uses over the worn-tool limit, else
 one out of the chests at home (the home withdrawal, the most Lure first). Since Track RF12 a rod at home is priced by its
 Lure as the chest memory read it (`ChestRecord.lure`, the best Lure of the loose rods in a chest; a Lure III rod taken
 out of a chest was priced at the plain rate, 6.1 points a minute against about 18 measured), and the unload keeps the
@@ -1066,7 +1072,23 @@ What the cast keeps right:
 | Lure III, the elytra into the hand the tick after the reel (n5) | 8.1 to 14 s, 11.2 | 2 to 5 (18 in 5) | the elytra 30 uses, the bar 3 |
 | the chore by itself (`XP_PROBE=chore`, Lure III, the hold after each reel, n48) | a catch every 10 s with the reel and the hold | 3.0 (146 in 48) | the elytra 260 uses (130 points), the bar 16 |
 
-The hook lands about 7.6 blocks out on a cast aimed 6 off. A catch is a fish (cod, salmon, pufferfish) or now and then
+The hook's flight (Track RF27, measured on BDS 1.26.65 from its own `add_entity` and `move_entity_delta` packets,
+test/e2e/rf27-fish-cocoa.test.ts `RF27_CASE=probe`, pitches -20 to 75 from a bank 0 to 3 blocks over a wide pool;
+`HOOK_FLIGHT`): it appears 1.24 over the feet and 0.15 ahead whatever the pitch, moves 2.63 x 0.91 along the look in
+its first tick with 0.074 off its rise, and each tick after keeps 0.91 of its speed with 0.166 more fall; the tick after
+it enters the water it moves 0.82 of that tick's way across, then half the last each tick, below the surface, and
+floats up where it stops. Every position of the probe is within 0.01 of that; where it settled within 0.1 (0.4 for one
+steep cast from 2 over the water). From a bank 1 over the surface it settles 12.8 blocks out with the look level, 7.8 at
+20 degrees down, 5.0 at 40, 3.3 at 60; at 75 it lands on the bank. `castFlight` flies it over the cells in steps of 0.2,
+its middle and 0.15 to each side and under it (`HOOK_HALF`) stopped by any box; the glide stops at a bank or a rise of
+the bottom. The old place (a cell 2 to 5 off, the eye's straight line clear) put the hook 3 or more blocks past the look
+and under the eye's line: on Realm check 27, 9 of 9 casts from 3 stands came down on land (a pond 3.5 blocks behind its
+bank: the hook met the bank 1.4 before the water; a lake stand with a block 1 high beside it: the hook's path ran 0.01
+under the block's top). On BDS the old look came down on a pond's bank (the water a block under the bank) and on a
+ridge 1 high between the stand and a lake, 3 of 3 and 3 of 3; the planned casts landed in the water. BDS let one cast
+through whose middle passed 0.01 under a block's top; the Realm did not: the flight keeps 0.15 clear.
+The log says where each cast that missed came down and where it was at the look (`fish: not in the water from x y z
+(aimed yaw Y pitch P to float at x y z; it came down at ..., was at ... (grass_block) at the look)`). A catch is a fish (cod, salmon, pufferfish) or now and then
 junk or a treasure (a bowl, leather, a nautilus shell): the bot keeps or throws it as any other pickup.
 
 ## Tests
