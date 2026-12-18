@@ -43,7 +43,7 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import { maxStackOf } from '../container/chest.ts';
 import { usable, type InventoryCounts, type ReserveOptions } from './materials.ts';
 import { plainPlacement, type Plan, type Step } from './plan.ts';
-import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, climber, inBody, LAST_REACH, clickable, clickFor, digWayOut, passable, edgeDrop, parseKey, pitColumn, pitWayOut, placeInto, shaftOut, type PitColumn, type ShaftOut, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
+import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, climber, inBody, LAST_REACH, clickable, clickFor, digWayOut, passable, edgeDrop, narrowPit, parseKey, pitCells, pitColumn, pitWayOut, placeInto, shaftOut, type PitColumn, type ShaftOut, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
 import { cellInBody, isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
@@ -172,6 +172,16 @@ export interface RunnerDeps {
    * of its plan's own steps: there a stand is walked to as before.
    */
   leftDug?: boolean | undefined;
+  /**
+   * Track RF34: forget the walks' failures (the navigator's blacklist: stands and pillar cells) within `box`: the bot is
+   * out of a pit the walks failed from.
+   */
+  forgetWalks?(box: Area): void;
+  /**
+   * Track RF34: `box` is out of every walk now (a clear's pit once its kept stair is gone): the pickups and the walks to
+   * orbs leave it alone (BotSkills.offWalks).
+   */
+  outOfWalks?(box: Area, why: string): void;
   /**
    * Track B32: the world's block updates (World.onBlockUpdate): a climb keeps every throwaway block that appears round
    * the body while it walks, wherever the walk went (the scan of a box round its start and goals missed a pillar
@@ -378,6 +388,10 @@ export interface RunnerStats {
    * its drop falls past the body, and the floor is out of every walk once the stair is gone).
    */
   stairLost?: number;
+  /** Track RF34: scaffold blocks a climb left that no walk got to at a plain run's end (digClimbLeft): they stay. */
+  climbLeft?: number;
+  /** Track RF34: cells given up on for a walk from inside a pit and tried again once out of it (pitRetry). */
+  pitRetries?: number;
   /** Track B43: pickups of the pit's floor before the climb of a kept stair. */
   floorPicks?: number;
   /** Track B43: shafts 1 wide climbed out of on a pillar of throwaway blocks (shaftPillars) or on ladders (shaftLadders). */
@@ -511,6 +525,8 @@ export const LADDER_PLATE = 0.1875;
 export const LADDER_AHEAD = 4;
 /** Track B43: ticks the body is pushed against the shaft's far side before its first ladders (a walk ends in the middle). */
 export const LADDER_PUSH_TICKS = 8;
+/** Track RF34: how far into the rim's cell the body is pushed off the top of a shaft's ladders (then it stops). */
+export const RIM_IN = 0.4;
 /** Track B43: ticks one climb of a shaft's ladders may take (0.2 a block a tick: 5 cells in 25). */
 export const LADDER_CLIMB_TICKS = 60;
 /** Track DR2: ticks the body holds the way's top rung after digging the ladder over it (the drop's pop and pickup delay). */
@@ -661,6 +677,8 @@ export const PROBE_FAR = 8;
 const NO_WAY = /unreachable|no progress possible|no path|\bcorrected\b/;
 /** Track B40: the walk failures a pit's way out (pitWayOut) answers at once: the navigator's words for no way. */
 const NO_WAY_PIT = /unreachable|no progress possible|no path|stuck|trapped/;
+/** Track RF34: a step given up on for its walk (skipped, or waiting): the walk's words, the blacklist's among them. */
+const PIT_WALK = /\bwalk: (blacklisted|unreachable|no progress possible|no path|stuck|trapped)|no walk gets to|cut off/;
 /**
  * Track B27: walks that found no way from one spot (the body within STUCK_NEAR of where the first of them started),
  * with no walk that got anywhere and no step done between them. Once the runner has found itself cut off there (no
@@ -867,6 +885,11 @@ export class BuildRunner implements BuildWork {
   /** Track B10: pockets dug out of so far, and the feet cell of the last walk that failed (two there: the strict search). */
   private outTries = 0;
   private failedAt: string | undefined;
+  /** Track RF34: steps given up on for a walk from inside a pit (notePitFail), the round that runs them again (pitRetry). */
+  private readonly pitFailed = new Set<number>();
+  private readonly pitAt = new Map<string, boolean>();
+  private pitRetried = false;
+  private retryOnly: Set<number> | undefined;
   /** Track B10: why the last box job failed (a refill's reason: the stop says it instead of `out of`). */
   private lastBoxWhy: string | undefined;
   /**
@@ -1087,86 +1110,101 @@ export class BuildRunner implements BuildWork {
         await this.fillGear(epoch);
         if (epoch !== this.epoch) return { state: 'paused' };
       }
-      while (this.index < this.plan.steps.length) {
-        if (epoch !== this.epoch) return { state: 'paused' };
-        // decision 0154 addendum: food before the next step (a food round off a column, or a stop before starving to death)
-        const food = this.d.food?.();
-        if (food?.kind === 'stop') return await this.stopCleaning(food.why, epoch);
-        if (food?.kind === 'round' && !this.inColumnPhase() && this.d.onGround() && !this.onWalkway()) return { state: 'restock', items: [], food: true };
-        if (this.plan.walkways) await this.walkwayClutch(this.onWalkway()); // Track B28
-        const step = this.plan.steps[this.index]!;
-        // Track B11: a column climbed again for its waiting cells passes what it did the first time
-        if (this.finished.has(this.index) && this.doneBefore(step)) {
-          this.index++;
-          continue;
-        }
-        let last = 'failed';
-        let ok = false;
-        let idle: string | undefined;
-        let wait = this.waitsFor(step) ?? this.cutWait(step);
-        for (let attempt = 0; attempt < STEP_ATTEMPTS && !wait; attempt++) {
-          if (attempt > 0) {
-            this.stats.retries++;
-            await this.d.waitTicks(5);
-          }
+      for (;;) {
+        while (this.index < this.plan.steps.length) {
           if (epoch !== this.epoch) return { state: 'paused' };
-          this.attempt = attempt;
-          const r = await this.exec(step, epoch);
-          if (epoch !== this.epoch) return { state: 'paused' };
-          if (r === true) {
-            ok = true;
-            this.version++;
-            this.joined();
-            this.unstuck();
-            break;
+          // Track RF34: a round for the cells a walk failed for in a pit passes every other step
+          if (this.retryOnly && !this.retryOnly.has(this.index)) {
+            this.index++;
+            continue;
           }
-          // Track B27: walks in a row found no way from where the bot stands: stopped, the cells not skipped
-          if (this.stuckLine !== undefined) return await this.stopStuck(epoch);
-          if (r.startsWith('fatal:')) return await this.stopCleaning(r.slice(6), epoch);
-          // Track B3: out of a block on the ground with a restock: the job fetches, then runs this step again
-          // (Track B15: `restock:room:<item>`: a round for room, the item in a carried box)
-          if (r.startsWith('restock:room:')) return { state: 'restock', items: r.slice(13).split(','), room: true };
-          if (r.startsWith('restock:')) return { state: 'restock', items: r.slice(8).split(',') };
-          // Track B11: cut off from the plan's stands: the caller plans again from where the bot stands
-          if (r === 'again:') return { state: 'again' };
-          // Track B27: a column none of whose cells can be clicked: not climbed, its cells wait
-          if (r.startsWith(IDLE)) {
-            idle = r.slice(IDLE.length);
-            break;
+          // decision 0154 addendum: food before the next step (a food round off a column, or a stop before starving to death)
+          const food = this.d.food?.();
+          if (food?.kind === 'stop') return await this.stopCleaning(food.why, epoch);
+          if (food?.kind === 'round' && !this.inColumnPhase() && this.d.onGround() && !this.onWalkway()) return { state: 'restock', items: [], food: true };
+          if (this.plan.walkways) await this.walkwayClutch(this.onWalkway()); // Track B28
+          const step = this.plan.steps[this.index]!;
+          // Track B11: a column climbed again for its waiting cells passes what it did the first time
+          if (this.finished.has(this.index) && this.doneBefore(step)) {
+            this.index++;
+            continue;
           }
-          // Track B11: a cell that cannot be done now waits (no second try): its item on a column top, a walk proved impossible
-          if (r.startsWith('wait:')) {
-            wait = r.slice(5);
-            break;
+          let last = 'failed';
+          let ok = false;
+          let idle: string | undefined;
+          let wait = this.waitsFor(step) ?? this.cutWait(step);
+          for (let attempt = 0; attempt < STEP_ATTEMPTS && !wait; attempt++) {
+            if (attempt > 0) {
+              this.stats.retries++;
+              await this.d.waitTicks(5);
+            }
+            if (epoch !== this.epoch) return { state: 'paused' };
+            this.attempt = attempt;
+            const r = await this.exec(step, epoch);
+            if (epoch !== this.epoch) return { state: 'paused' };
+            if (r === true) {
+              ok = true;
+              this.version++;
+              this.joined();
+              this.unstuck();
+              break;
+            }
+            // Track B27: walks in a row found no way from where the bot stands: stopped, the cells not skipped
+            if (this.stuckLine !== undefined) return await this.stopStuck(epoch);
+            if (r.startsWith('fatal:')) return await this.stopCleaning(r.slice(6), epoch);
+            // Track B3: out of a block on the ground with a restock: the job fetches, then runs this step again
+            // (Track B15: `restock:room:<item>`: a round for room, the item in a carried box)
+            if (r.startsWith('restock:room:')) return { state: 'restock', items: r.slice(13).split(','), room: true };
+            if (r.startsWith('restock:')) return { state: 'restock', items: r.slice(8).split(',') };
+            // Track B11: cut off from the plan's stands: the caller plans again from where the bot stands
+            if (r === 'again:') return { state: 'again' };
+            // Track B27: a column none of whose cells can be clicked: not climbed, its cells wait
+            if (r.startsWith(IDLE)) {
+              idle = r.slice(IDLE.length);
+              break;
+            }
+            // Track B11: a cell that cannot be done now waits (no second try): its item on a column top, a walk proved impossible
+            if (r.startsWith('wait:')) {
+              wait = r.slice(5);
+              break;
+            }
+            // Track B26: a failure the same way again cannot mend (a column with no head room): no second try
+            if (r.startsWith(ONCE)) {
+              last = r.slice(ONCE.length);
+              break;
+            }
+            last = r;
+            if ((step.op === 'place' || step.op === 'dig' || step.op === 'replace') && step.top && !this.atTop(step.top)) break; // no walking back up: skip
           }
-          // Track B26: a failure the same way again cannot mend (a column with no head room): no second try
-          if (r.startsWith(ONCE)) {
-            last = r.slice(ONCE.length);
-            break;
+          if (idle !== undefined) {
+            this.idleColumn(idle);
+            continue;
           }
-          last = r;
-          if ((step.op === 'place' || step.op === 'dig' || step.op === 'replace') && step.top && !this.atTop(step.top)) break; // no walking back up: skip
-        }
-        if (idle !== undefined) {
-          this.idleColumn(idle);
-          continue;
-        }
-        if (wait) {
-          this.wait(step, wait);
+          if (wait) {
+            this.notePitFail(step, wait); // (where the walk failed: before anything else is done)
+            this.wait(step, wait);
+            this.index++;
+            continue;
+          }
+          if (!ok) this.notePitFail(step, last);
+          this.finishStep(step, ok, last);
+          if (step.op === 'descend' && ok) {
+            // Track B11 (decision 0136): the column's waiting cells: refilled on the ground and climbed again
+            const again = this.columnAgain();
+            if (Array.isArray(again)) return { state: 'restock', items: again };
+            if (again) continue;
+          }
           this.index++;
-          continue;
         }
-        this.finishStep(step, ok, last);
-        if (step.op === 'descend' && ok) {
-          // Track B11 (decision 0136): the column's waiting cells: refilled on the ground and climbed again
-          const again = this.columnAgain();
-          if (Array.isArray(again)) return { state: 'restock', items: again };
-          if (again) continue;
-        }
-        this.index++;
+        // Track RF34: out of the pit now, the cells a walk failed for from inside it once more
+        if (!this.pitRetry()) break;
       }
+      this.retryOnly = undefined;
       // Track B11: what still waits is skipped (a job plans it once more right after the section, bottom up)
       this.endWaiting();
+      // Track RF34: what a climb left, dug (a job digs it by sections of its own: leftDug)
+      await this.digClimbLeft(epoch);
+      if (epoch !== this.epoch) return { state: 'paused' };
       // Track B10: the cells dug to get out, placed again
       if (this.undone.size) {
         await this.placeUndone(epoch);
@@ -1943,6 +1981,71 @@ export class BuildRunner implements BuildWork {
     // (its cells stay pending: the build fills them later, no stand is planned in them)
     if (step.op === 'place' && placeInto(this.d.blockAt(step.pos))) this.missing.add(key(step.pos));
     this.log.info(`build: ${step.op} ${fmtCell('pos' in step ? step.pos : step.base)} waits: ${why}`);
+  }
+
+  /**
+   * Track RF34: a cell skipped or waiting for a walk that failed while the bot stood in a pit (pitCells: a pocket a walk
+   * goes round, no way out of it on foot) is kept to be tried once more when the bot is out (pitRetry). On the Realm
+   * 3 cells of a wall of 4 were given up (`walk: blacklisted`, `walk: unreachable`) while the bot was in a cave beside
+   * a shaft, and never tried again once it stood on the ground 1 to 4 blocks from them.
+   */
+  private notePitFail(step: Step, why: string): void {
+    if (this.pitRetried || !PIT_WALK.test(why)) return;
+    if (step.op !== 'place' && step.op !== 'dig' && step.op !== 'replace') return;
+    if (step.top) return; // (a column top's cell: its column is climbed again, not this)
+    const f = this.feet();
+    if (!f) return;
+    const k = key(f);
+    let pit = this.pitAt.get(k);
+    if (pit === undefined) {
+      pit = pitCells(this.d, f) !== undefined;
+      this.pitAt.set(k, pit);
+    }
+    if (pit) this.pitFailed.add(this.index);
+  }
+
+  /**
+   * Track RF34: once, at the end of the steps, the bot out of the pit (no pocket round its feet now): the walks' blacklist
+   * round the build cleared (RunnerDeps.forgetWalks: what failed from inside the pit) and the cells notePitFail kept run
+   * again, every other step passed. False when there is nothing to try again (or the bot is still in a pit).
+   */
+  private pitRetry(): boolean {
+    if (this.pitRetried || this.pitFailed.size === 0) return false;
+    const f = this.feet();
+    if (!f || !this.d.onGround() || pitCells(this.d, f) !== undefined) return false;
+    this.pitRetried = true;
+    const steps = [...this.pitFailed].sort((a, b) => a - b);
+    this.pitFailed.clear();
+    for (const j of steps) this.reopen(j);
+    this.d.forgetWalks?.(this.reachBox(f));
+    this.retryOnly = new Set(steps);
+    this.index = steps[0]!;
+    this.reached = undefined; // (the reach proof's set was of the pit)
+    this.cut = undefined;
+    this.cutWalks = 0;
+    this.stats.pitRetries = (this.stats.pitRetries ?? 0) + steps.length;
+    this.log.info(`build: out of the pit at ${fmtCell(f)}: ${plural(steps.length, 'cell')} given up on for a walk from inside it tried again (the walks' blacklist round the build cleared)`);
+    return true;
+  }
+
+  /** Track RF34: a step skipped or waiting made a step to run again (pitRetry): its skip and count undone. */
+  private reopen(j: number): void {
+    const s = this.plan.steps[j]!;
+    if (this.waiting.delete(j)) {
+      if (s.op === 'place') for (const c of cellsOf(s)) this.missing.delete(key(c));
+      return;
+    }
+    if (!this.finished.delete(j)) return;
+    if (isWork(s)) this.stats.processed = Math.max(0, this.stats.processed - 1);
+    const pos = 'pos' in s ? s.pos : s.base;
+    const i = this.stats.skipped.findIndex((x) => key(x.pos) === key(pos));
+    if (i >= 0) this.stats.skipped.splice(i, 1);
+    if (s.op === 'place') {
+      for (const c of cellsOf(s)) {
+        this.missing.delete(key(c));
+        this.pending.add(key(c));
+      }
+    }
   }
 
   /** The end of the run: each step still waiting is skipped with why it waited (the job plans it once more). */
@@ -2736,6 +2839,7 @@ export class BuildRunner implements BuildWork {
     for (const [k, c] of found) {
       if (before.has(k) || this.outstanding.has(k)) continue;
       this.out(c, true);
+      this.climbLeft.set(k, c); // (Track RF34: a plain run digs them at its end: digClimbLeft)
       left++;
     }
     this.version++;
@@ -2745,6 +2849,54 @@ export class BuildRunner implements BuildWork {
     this.joined();
     return true;
   }
+
+  /**
+   * Track RF34: at the end of a plain run (no job digs what a climb leaves: RunnerDeps.leftDug), the blocks its climbs
+   * left on the way dug, each from a stand a walk gets to (one that digs and places nothing), the highest first; those no
+   * walk gets to stay, counted (stats.climbLeft) and said on the end line. On the Realm a climb out of a cave left 7
+   * cobblestone `dug at the end` and the plain run ended without a word of them.
+   */
+  private async digClimbLeft(epoch: number): Promise<void> {
+    if (this.d.leftDug || this.climbLeft.size === 0) return;
+    const cells = [...this.climbLeft.values()].filter((c) => this.outstanding.has(key(c))).sort((a, b) => b.y - a.y);
+    let dug = 0;
+    const refused = new Map<string, string>();
+    for (const c of cells) {
+      if (epoch !== this.epoch) return;
+      this.climbLeft.delete(key(c));
+      const no = this.scaffoldRefusal(c);
+      if (no) {
+        refused.set(key(c), no); // (Track RF33's rule: never dug; it stays booked out and is said)
+        continue;
+      }
+      const f = this.feet();
+      if (!f || !this.d.onGround() || !canDigFrom(f, c)) {
+        const list = this.stands(c, (s) => canDigFrom(s, c)).slice(0, 2 * MAX_STANDS);
+        if (!list.length) continue;
+        this.stats.walks++;
+        const r = await this.d.goto(list.length === 1 ? { type: 'block', p: list[0]! } : { type: 'any', goals: list.map((p) => ({ type: 'block' as const, p })) }, { timeoutTicks: GOTO_TICKS / 2, allowBreak: false, allowPlace: false, digWay: false });
+        if (epoch !== this.epoch) return;
+        const g = this.feet();
+        if (!r.ok || !g || !canDigFrom(g, c)) continue;
+      }
+      if (await this.digOwn(c, epoch)) dug++;
+    }
+    if (epoch !== this.epoch) return;
+    if (dug) await this.collectNow(8, 200);
+    const left = cells.filter((c) => this.outstanding.has(key(c)));
+    if (left.length) {
+      this.stats.climbLeft = (this.stats.climbLeft ?? 0) + left.length;
+      const far = left.filter((c) => !refused.has(key(c)));
+      const why = [
+        ...(far.length ? [`no walk gets to ${far.length === 1 ? 'it' : 'them'}; ${far.slice(0, 3).map(fmtCell).join(', ')}`] : []),
+        ...[...new Set(refused.values())].map((w) => `${w}; ${left.filter((c) => refused.get(key(c)) === w).slice(0, 3).map(fmtCell).join(', ')}`),
+      ];
+      this.log.info(`build: ${plural(left.length, 'scaffold block')} a climb left ${left.length === 1 ? 'stays' : 'stay'} (${why.join('; ')})${dug ? `; ${dug} dug` : ''}`);
+    } else if (dug) this.log.info(`build: the ${plural(dug, 'scaffold block')} a climb left dug`);
+  }
+
+  /** Track RF34: scaffold blocks a climb left (climb), a plain run's to dig at its end (digClimbLeft). */
+  private readonly climbLeft = new Map<string, Cell>();
 
   /** Track B11: scaffold blocks of this runner still out in the world (a job that plans again digs them first). */
   scaffoldCells(): Cell[] {
@@ -2921,13 +3073,17 @@ export class BuildRunner implements BuildWork {
       // deep), or when the steps dig more than twice the column's blocks (each placed and dug: a stair that tunnels
       // round under a side it may not dig, 29 digs out of a pit 4 deep in sand)
       const col = pitColumn(this.d, f, goals);
-      if (col && (!up || up.digs.length > 2 * col.blocks.length)) {
+      // Track RF34: in a narrow shaft (a floor 2 x 2 at most) the column first, as the pillar or the ladders in one 1
+      // wide: steps cut up the side of a shaft dig far more than its own blocks, and may find a cave before the rim
+      const narrow = !!col && narrowPit(this.d, f);
+      if (col && (narrow || !up || up.digs.length > 2 * col.blocks.length)) {
         if (this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0) >= col.blocks.length || !up) return this.climbPit(col, f, why, epoch, up?.digs.length);
       }
-      // Track B43: a shaft 1 wide, where no column of two cells fits: a pillar up it, or ladders up its wall
-      if (!col && !up) {
+      // Track B43: a shaft 1 wide, where no column of two cells fits: a pillar up it, or ladders up its wall (Track
+      // RF34: before any steps when what is carried climbs it; B43 tried it only when no steps were found)
+      if (!col) {
         const sh = shaftOut(this.d, f, goals);
-        if (sh) return this.climbShaft(sh, f, why, epoch);
+        if (sh && (!up || this.shaftReady(sh))) return this.climbShaft(sh, f, why, epoch);
       }
       if (up) {
         way = up;
@@ -3048,6 +3204,17 @@ export class BuildRunner implements BuildWork {
    * and what is dug under the body falls to the shaft's floor, out of reach; they are left in the shaft and said
    * (stats.shaftLeft). True when the bot stands on the rim.
    */
+  /** Track RF34: what is carried climbs the shaft (climbShaft): the pillar's blocks, or its ladders (carried, or sticks for them). */
+  private shaftReady(sh: ShaftOut): boolean {
+    const blocks = this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0);
+    if (sh.open && blocks >= sh.levels) return true;
+    const lad = sh.ladder;
+    if (!lad || !this.d.walkMove) return false;
+    const short = lad.cells.length - this.d.inventory.count(LADDER);
+    // (a craft of 3 ladders takes 7 sticks)
+    return short <= 0 || (!!this.d.craft && this.d.inventory.count('stick') >= 7 * Math.ceil(short / 3));
+  }
+
   private async climbShaft(sh: ShaftOut, f: Cell, why: string, epoch: number): Promise<boolean> {
     const blocks = this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0);
     if (sh.open && blocks >= sh.levels) return this.pillarShaft(sh, f, why, epoch);
@@ -3168,11 +3335,18 @@ export class BuildRunner implements BuildWork {
         if (epoch !== this.epoch) return false;
         if ((feetY() ?? -Infinity) < want - 1) return failed(`the climb stopped at y ${(feetY() ?? NaN).toFixed(1)} under ${want}`);
       }
-      // the top: the jump held and the body pushed onto the rim over the wall
+      // the top: the jump held and the body pushed onto the rim over the wall. Track RF34: the jump only until the feet
+      // are over the rim's floor, then sneaking (no walk off an edge) and no push once the body is RIM_IN into the rim's
+      // cell: on the Realm the jump and the push held until the body stood on the rim carried it 7.5 blocks past it in
+      // the air (jump after jump), and it walked 11 back
       for (let i = 0; i < LADDER_CLIMB_TICKS; i++) {
         const p = this.d.position();
-        if (p && Math.floor(p.x) === sh.rim.x && Math.floor(p.z) === sh.rim.z && Math.floor(p.y + 1e-3) >= sh.rim.y && this.d.onGround()) break;
-        mv.move({ yaw: yawOf(s.x, s.z), pitch: 0, forward: 1, strafe: 0, sneak: false, sprint: false, jump: true });
+        const inRim = !!p && Math.floor(p.x) === sh.rim.x && Math.floor(p.z) === sh.rim.z;
+        if (p && inRim && Math.floor(p.y + 1e-3) >= sh.rim.y && this.d.onGround()) break;
+        const over = !!p && p.y >= sh.rim.y - 1e-3;
+        const into = p ? (s.x === 1 ? p.x - sh.rim.x : s.x === -1 ? sh.rim.x + 1 - p.x : s.z === 1 ? p.z - sh.rim.z : sh.rim.z + 1 - p.z) : 0;
+        const push = !(over && inRim && into >= RIM_IN);
+        mv.move({ yaw: yawOf(s.x, s.z), pitch: 0, forward: push ? 1 : 0, strafe: 0, sneak: over, sprint: false, jump: !over });
         await mv.waitTicks(1);
         if (epoch !== this.epoch) return false;
       }
@@ -4083,6 +4257,10 @@ export class BuildRunner implements BuildWork {
     if (now && now.boxes.length > 0) return `still ${now.name}`;
     this.stats.stairDug = (this.stats.stairDug ?? 0) + 1;
     this.letStep(t);
+    // Track RF34: the top step gone, the pit's floor is out of every walk: said to the pickups after the build (on the
+    // Realm the guard's pickup after a fight walked into the pit 0.1 s after the clear's end line)
+    const box = this.plan.spec.box;
+    if (box && !this.isStairStep(add(stand, 0, -1, 0))) this.d.outOfWalks?.(box, `the pit of the clear at ${fmtCell(box.min)} (its stair dug)`);
     // Track B43: its drop falls past the body to the pit's floor (or the step under it), out of the pickup's reach
     const land = dropLanding((p) => this.d.blockAt(p), t);
     if (!land || stand.y - land.y > 1) {

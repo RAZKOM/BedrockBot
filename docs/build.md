@@ -4437,6 +4437,39 @@ build-deep (BDS_E2E=1 BUILD_DEEP=1, BUILD_DEEP_SHAFT 30), before (976870cf) and 
 The floor's pickup before the climb brought back 3 more blocks than before; the rest are the stair's own (a block a
 level) and lie on the floor.
 
+### Out of a pit by rising, cells tried again once out, a climb's leftovers (Track RF34)
+
+- **A way out of a pit rises** (sim.ts `pitWayOut`, `pitRim`, digWayOut `rise`). The steps cut out of a pit end on
+  its rim: the lowest level a stand beside the pit has an open column over it, and every dig of the way is a level up
+  from the one before. A way at the floor's level is no way out: in a shaft 1 x 1, 30 deep, with a cave 6 off at its
+  floor (shut in), the steps were found as a tunnel 2 high into the cave (any natural cell over the pit's top counted
+  as out), the walks from the cave found nothing, five more rounds and six dig-outs followed, 55 natural blocks dug and
+  the wall 1 of 4. Now the steps that do not rise are not found, and in a pit 2 x 2 or narrower the column or the
+  shaft's climb (pillar, ladders) is taken before steps; in a shaft the climb is taken first whenever its blocks or
+  ladders are at hand.
+- **Cells given up on in a pit are tried again once out** (runner.ts `notePitFail`, `pitRetry`; RunnerDeps
+  `forgetWalks`). A cell that waits or is skipped for a walk while the body stands in a pit (`walk: blacklisted`,
+  `unreachable`, `no walk gets to a stand in reach`, `cut off ...`) is noted; once the body is out of the pit on the
+  ground, the noted cells are opened again once, and the navigator's blacklist round the build is cleared first (a
+  stand blacklisted from inside the pit stays blacklisted for 5 minutes, so the walks to it were refused at once):
+  `build: out of the pit at x y z: 3 cells given up on for a walk from inside it tried again (the walks' blacklist round
+  the build cleared)`.
+- **What a climb left is dug at the end, or said** (runner.ts `digClimbLeft`). Scaffold a climb out left standing
+  (`left for the end`) was dug only by a job's end; a plain run (a small build, no job) left it. Now the run's end walks
+  to a stand for each (no dig or place on the way) and digs it, top down; one no walk gets to stays and is said in the
+  log and the end line (`2 scaffold blocks left where a climb put them`).
+- **The ladder climb's top** (runner.ts `ladderShaft`, RIM_IN). Off the top rung the jump is held only until the feet
+  are over the rim's level, then the body sneaks, and the push stops RIM_IN (0.4) into the rim's cell: the jump and push
+  held until the body stood on the rim carried it 7.5 blocks past it in hops, and it walked back.
+- **No pickup into the clear's pit**: once a clear's stair is dug its pit is marked out of every walk for the pickups
+  (dev/wood.md "Collect": no fall into a pit).
+
+Unit: bot/test/unit/rf34.test.ts (pitWayOut in the shaft with the cave and in a pit 3 deep; the builder out of the
+shaft with the cave on a pillar, nothing of the cave side dug; two cells skipped in the shaft placed once out; the
+blacklist's `forgetIn`; a climb's leftovers dug at a plain run's end and the ones no walk reaches said; noWayBack,
+OffWalks and collectItems by a pit 7 deep; the ladders' top with no overshoot; the owed line's grammar);
+bot/test/unit/skills/mending-kit.test.ts (Mending already is done). e2e: build-deep's `shaftcave` and `pitpick`.
+
 ## Instant builds
 
 Track B33, decision [0157](decisions/0157-operator-mode.md) addendum "instant builds". On a world where the bot is op'd, `!build design <name> instant`, `!build preset <name> [x y z] [rotation] instant`

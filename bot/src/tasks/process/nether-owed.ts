@@ -80,6 +80,15 @@ export function owedWords(ids: readonly StackId[]): string {
 }
 
 /**
+ * Track RF34: the line of what stays in the chests at home, its verb and pronoun by how many (RC34: `3 elytra stays in
+ * the chests at home: I take it back first`). `now`: taken back first, else when home.
+ */
+export function owedStays(ids: readonly StackId[], now: boolean): string {
+  const many = ids.length > 1;
+  return `${owedWords(ids)} ${many ? 'stay' : 'stays'} in the chests at home${now ? `: I take ${many ? 'them' : 'it'} back first` : ' (taken back when I am home)'}`;
+}
+
+/**
  * The note of the items owed back. `save`: called with the items after each change (the file); `now`: wall-clock ms.
  */
 export class OwedLedger {
@@ -297,9 +306,8 @@ export class ParkedReturn extends BaseProcess {
   note(): string | undefined {
     const ids = this.d.ledger.ids();
     if (ids.length === 0) return undefined;
-    const words = owedWords(ids);
     const now = this.d.overworld() && (this.d.homeIn() || this.walkable()) && !(this.d.processes.quietHeld?.(this) ?? false);
-    return now ? `${words} stays in the chests at home: I take it back first` : `${words} stays in the chests at home (taken back when I am home)`;
+    return owedStays(ids, now);
   }
 
   protected run(t: number): void {

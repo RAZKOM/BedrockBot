@@ -21,6 +21,7 @@ import type { World } from '../world/index.ts';
 import type { Inventory } from '../world/inventory.ts';
 import type { ContainerView, EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.ts';
 import { collectItems, type CollectOptions, type CollectResult } from './collect/collect.ts';
+import { noWayBack, OffWalks } from './collect/wayback.ts';
 import { ChestSkill, type DepositResult, type OpenOptions, type OpenResult } from './container/chest.ts';
 import { Digger, type DigOptions, type DigResult, type ManyBreakOptions, type ManyBreakResult } from './dig/digger.ts';
 import type { InputLoop } from './input/inputLoop.ts';
@@ -621,10 +622,27 @@ export class BotSkills implements Skills {
           scaffold: this.scaffold,
           clearScaffold: () => this.clearScaffold(cancelled),
           ignore: (id) => thrownFor(inventory)?.has(id) ?? false, // the bot's own throws
+          wayBack: (from, to) => this.noWayBack(from, to), // Track RF34: no fall into a pit
         },
         opts,
       );
     });
+  }
+
+  /**
+   * Track RF34: places out of every walk (a clear's pit once its kept stair is gone: RunnerDeps.outOfWalks), which the
+   * pickups and the walks to orbs leave alone.
+   */
+  readonly offWalks = new OffWalks();
+
+  /**
+   * Track RF34: why a walk from `from` to a drop at `to` would leave the body where no walk gets back (collect/wayback.ts
+   * noWayBack: a marked place, or a fall into a pit whose way back no walk has), or undefined.
+   */
+  noWayBack(from: Vec3, to: Vec3): string | undefined {
+    const w = this.world;
+    if (!w.blockAt) return undefined;
+    return noWayBack({ blockAt: (p) => w.blockAt!(p) }, from, to, this.offWalks);
   }
 
   /**

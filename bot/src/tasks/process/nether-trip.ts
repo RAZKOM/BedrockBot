@@ -45,7 +45,7 @@ import type { ProcessMover } from './goto.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, stopped, stopWhyOf, type JobResult } from './result.ts';
 import { feetIn, PortalProcess, type PortalDeps, type PortalOutcome } from './portal.ts';
-import { carriedOwed, owedWords, type OwedLedger } from './nether-owed.ts';
+import { carriedOwed, owedStays, owedWords, type OwedLedger } from './nether-owed.ts';
 
 /** Point 4's refusal: no golden piece carried, worn or (Track RF17) in the chests at home in reach. */
 const NO_GOLD = 'no golden armour piece to wear (piglins turn on a player who wears none): bring a golden helmet';
@@ -458,7 +458,7 @@ export class NetherTripProcess extends BaseProcess {
    */
   private owedLine(): string {
     if (!this.parkedIds.length) return '';
-    return `; ${this.d.owedNote?.() ?? `${owedWords(this.parkedIds)} stays in the chests at home (taken back when I am home)`}`;
+    return `; ${this.d.owedNote?.() ?? owedStays(this.parkedIds, false)}`;
   }
 
   /**

@@ -423,9 +423,11 @@ describe('back into the build after a trip (Track B13)', () => {
     expect(r.stats.placed).toBe(6);
     expect(r.stats.skipped).toEqual([]);
     for (const c of posts(6)) expect(w.name(c.pos)).toBe('stone');
-    // the two blocks it left are scaffold blocks out: the progress has them, and they are dug at the end
+    // the two blocks it left are scaffold blocks out: the progress has them, and they are dug at the end (Track RF34:
+    // by the run itself, a plain run with no job to dig them, RunnerDeps.leftDug)
     expect(out.sort()).toEqual([`3,${F + 1},1`, `3,${F},1`].sort());
-    expect(r.scaffoldCells()).toHaveLength(2);
+    expect(r.scaffoldCells()).toHaveLength(0);
+    for (const y of [F, F + 1]) expect(w.name({ x: 3, y, z: 1 })).toBe('air');
   });
 
   it('Track B25: a climb that pillared with a kind of the navigator (andesite) finds those blocks too, and they are dug at the end', async () => {
@@ -452,9 +454,11 @@ describe('back into the build after a trip (Track B13)', () => {
     r.afterTrip();
     expect(await r.run()).toEqual({ state: 'done' });
     expect(r.stats.placed).toBe(6);
-    // before: the scan knew the build's scaffold kinds only, and the two andesite stood for good
+    // before: the scan knew the build's scaffold kinds only, and the two andesite stood for good. Track RF34: a plain
+    // run digs what a climb left at its end, but andesite is no throwaway kind (Track RF33's rule): booked out, counted
     expect(out.sort()).toEqual([`3,${F + 1},1`, `3,${F},1`].sort());
     expect(r.scaffoldCells()).toHaveLength(2);
+    expect(r.stats.climbLeft).toBe(2);
   });
 
   it('the job: back from a round with no walk to the cell it left: it climbs back with scaffold blocks, no plan from outside; the blocks are dug at the end', async () => {

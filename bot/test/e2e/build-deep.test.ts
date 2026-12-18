@@ -20,13 +20,20 @@
 //   shaftladder (Track B43) the same with no throwaway block and 40 ladders carried: out on ladders up its wall
 //   stairdrops  (Track B43) `!build clear` of a shaft 3 x 3, BUILD_DEEP_SHAFT deep: the blocks carried after it against
 //               the cells dug, the items left lying in the shaft, the end line's count of what fell to its floor
+//   shaftcave   (Track RF34) shaft1 with a cave 6 off the shaft at its floor's level (5 x 5, 3 high, shut in, its far end
+//               a block higher): the way out rises (the pillar), no tunnel is dug towards the cave (the cells between
+//               the shaft and the cave read back stone)
+//   pitpick     (Track RF34) a pit 3 x 3, 7 deep, in a mound 8 high, a drop on its floor and one on the mound beside the
+//               bot, then a pickup of radius 8 (the guard's after a fight): the drop in the pit is left where it lies
+//               (no walk climbs out of it), the bot stays on the mound
 //   slab        a house 9 x 9 x 9: a floor of bottom slabs, an upper floor of top slabs with a stair of 4 up to it, a
 //               roof of double slabs, walls of stone bricks; from the inventory
 //   slabinstant the same house with `!build file ... instant` and `!build yes` (the bot op'd)
 // Each case writes one line: the end line, the seconds, the cells placed and skipped, the scaffold blocks placed, dug
 // and left, the falls of more than 3 blocks and the health lost, deaths, the cells that differ (states too).
 //   BUILD_DEEP=1          run it (with BDS_E2E=1)
-//   BUILD_DEEP_ONLY       a regular expression of the cases (deeppit|deepclear|deepdrops|slab|slabinstant; all by default)
+//   BUILD_DEEP_ONLY       a regular expression of the cases (deeppit|deepclear|deepdrops|shaft1|shaftladder|shaftcave|
+//                         stairdrops|pitpick|slab|slabinstant; all by default)
 //   BUILD_DEEP_LABEL      a word for the lines (before / after)
 //   BUILD_DEEP_OUT        a file the lines are appended to
 //   BUILD_DEEP_DEPTH      the pits' depth (40)
@@ -390,6 +397,58 @@ describe.skipIf(!RUN)('@bds build: deep pits and slab floors (Track B42)', () =>
       expect(b.built.mobility!.loop.state.pos.y).toBeGreaterThanOrEqual(top - 0.01);
     }, 1_000_000);
   }
+
+  it.skipIf(!want('shaftcave'))(`shaftcave: the bot on the floor of a shaft 1 x 1, ${SHAFT} deep, a cave 6 off at its floor, a wall on the mound`, async () => {
+    const b = bot!;
+    const top = F + SHAFT + 1;
+    const floor = top - SHAFT;
+    await mound(b, top);
+    await fill(b, 0, floor, 0, 0, top - 1, 0, 'air');
+    await fill(b, -2, floor, -10, 2, floor + 2, -6, 'air');
+    await fill(b, -2, floor, -10, 2, floor, -9, 'dirt');
+    await give(b, new Map<string, number>([['stone_bricks', 4], ['iron_pickaxe', 1], ['water_bucket', 1], [SCAFFOLD, 64]]));
+    await teleport(b, centre({ x: at.x, y: floor, z: at.z }));
+    await sleep(1500);
+    const logFrom = b.logs.length;
+    const end = await wallOnTop(b, `shaftcave ${SHAFT} deep`, top);
+    // the rock between the shaft and the cave, at the floor's level and the head's
+    const between = await differ(b, { x: at.x - 1, y: floor, z: at.z - 5 }, { x: at.x + 1, y: floor + 1, z: at.z - 1 }, () => 'stone');
+    const outs = b.logs.slice(logFrom).filter((l) => /pit stair|steps up|dug out|shut in|in a shaft 1 wide/.test(l)).slice(0, 4).map((l) => l.replace(/^.*build: /, '').slice(0, 160));
+    say(`shaftcave: between the shaft and the cave ${between.n} of 30 cells dug${between.first.length ? ` (${between.first.join(', ')})` : ''} | ${outs.join(' | ') || 'no way-out line'}`);
+    expect(end).toMatch(/4 \/ 4 placed/);
+    expect(between.n).toBe(0);
+    expect(b.built.mobility!.loop.state.pos.y).toBeGreaterThanOrEqual(top - 0.01);
+  }, 1_000_000);
+
+  it.skipIf(!want('pitpick'))('pitpick: a pickup of radius 8 beside a pit 3 x 3, 7 deep, a drop on its floor', async () => {
+    const b = bot!;
+    const top = F + 8;
+    await mound(b, top);
+    await fill(b, 0, top - 7, 0, 2, top - 1, 2, 'air');
+    await give(b, new Map([['iron_pickaxe', 1]]));
+    await teleport(b, centre({ x: at.x - 1, y: top, z: at.z + 1 }));
+    await sleep(1500);
+    // a cobblestone dropped on the pit's floor and one on the mound 3 off the bot (setblock ... destroy)
+    const drop = async (c: Vec3): Promise<void> => {
+      await truthLoaded(b.truth, 'setblock', [c.x, c.y, c.z, 'cobblestone']);
+      await buildCmd('setblock', String(c.x), String(c.y), String(c.z), 'air', '[]', 'destroy');
+    };
+    await drop({ x: at.x + 1, y: top - 7, z: at.z + 1 });
+    await drop({ x: at.x - 4, y: top, z: at.z + 1 });
+    await sleep(2500);
+    const seen = lying(b, { x: at.x - 6, y: top - 8, z: at.z - 2 }, { x: at.x + 3, y: top + 1, z: at.z + 3 });
+    const logFrom = b.logs.length;
+    const m = b.built.mobility!;
+    const falls = watchFalls(b);
+    const r = await m.skills.collect(8, 600, { filter: (i) => i.name.replace(/^minecraft:/, '') === 'cobblestone' });
+    await sleep(1000);
+    const f = falls.stop();
+    const feet = m.loop.state.pos;
+    const said = b.logs.slice(logFrom).filter((l) => /collect: .*not walked to/.test(l)).map((l) => l.replace(/^.*collect: /, '').slice(0, 160));
+    say(`pitpick: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing'} lying before | picked up ${r.pickedUp} | feet ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} (${feet.y >= top - 0.01 ? 'on the mound' : 'in the pit'}) | falls ${f.falls} (deepest ${f.deepest.toFixed(1)}) | ${said.join(' | ') || 'no left line'}`);
+    expect(feet.y).toBeGreaterThanOrEqual(top - 0.01);
+    expect(said.length).toBeGreaterThan(0);
+  }, 300_000);
 
   it.skipIf(!want('stairdrops'))(`stairdrops: a shaft 3 x 3, ${SHAFT} deep, dug from the mound's top: what comes back, what lies in it`, async () => {
     const b = bot!;

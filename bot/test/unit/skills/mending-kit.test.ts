@@ -353,6 +353,17 @@ describe('the job', () => {
     expect(r.line).toMatch(/^mending: Mending on 1 of 2: iron pickaxe \(2 levels, 12 emeralds\); then the Mending book costs 12 emeralds and a book; I have 8 emeralds/);
   });
 
+  it('Track RF34: an item with Mending already is an answer, the job done (RC34: `job mending failed` for a question)', async () => {
+    const bySlot = await new MendingJob({ target: { kind: 'slot', slot: 4 } }).run(fake({ slots: { 4: stack('netherite_pickaxe', { enchants: [M] }) } }).d, () => false);
+    expect(bySlot.line).toBe('mending: my netherite pickaxe has Mending already');
+    expect(bySlot.result.state).toBe('done');
+    const byName = await new MendingJob({ target: { kind: 'item', name: 'iron_pickaxe' } }).run(fake({ slots: { 0: stack('iron_pickaxe', { enchants: [M] }) } }).d, () => false);
+    expect(byName.result.state).toBe('done');
+    // (an item that cannot take Mending is still a refusal)
+    const r = await new MendingJob({ target: { kind: 'slot', slot: 5 } }).run(fake({ slots: { 5: stack('bread') } }).d, () => false);
+    expect(r.result.state).toBe('failed');
+  });
+
   it('a slot that holds no gear, an empty slot', async () => {
     const r1 = await new MendingJob({ target: { kind: 'slot', slot: 5 } }).run(fake().d, () => false);
     expect(r1.line).toBe('mending: nothing in slot 5 (!inv lists my slots)');

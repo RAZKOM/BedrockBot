@@ -2188,6 +2188,8 @@ export class BuildController {
     const lostParts = [
       ...(s.stairLost ? [`${s.stairLost} stair block${s.stairLost === 1 ? '' : 's'} fell to the pit's floor`] : []),
       ...(s.shaftLeft ? [`${s.shaftLeft} left in a shaft it climbed`] : []),
+      // (Track RF34: and the blocks a climb left that no walk got to at the end)
+      ...(s.climbLeft ? [`${plural(s.climbLeft, 'scaffold block')} left where a climb put ${s.climbLeft === 1 ? 'it' : 'them'}`] : []),
       ...(s.dropsLeft ? [`${plural(s.dropsLeft, 'drop')} left out of reach`] : []),
     ];
     const lost = lostParts.length ? `; ${lostParts.join(', ')}` : '';
@@ -4540,6 +4542,9 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     // Track B21: the kept tool's slot; Track DR2: a dig held on a ladder at the off-ground speed
     dig: (p, o) => skills.dig(p, o?.tool !== undefined || o?.offGround ? { ...(o.tool !== undefined ? { tool: o.tool } : {}), ...(o.offGround ? { conditions: { offGround: true } } : {}) } : undefined),
     eating: () => survivalKitOf(d.task)?.eater.busy === true, // Track DR2: a descend dig timed out by a bite
+    // Track RF34: out of a pit, the walks' failures round the build forgotten (its cells are tried again)
+    outOfWalks: (box, why) => skills.offWalks.mark(box, why), // Track RF34: the pickups leave a clear's pit alone
+    forgetWalks: (box) => skills.nav.blacklist.forgetIn((p) => p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y && p.z >= box.min.z && p.z <= box.max.z),
     // Track B43: a shaft 1 wide's ladders crafted from the sticks carried (a table carried or standing near)
     craft: async (item, n, cancelled) => {
       const cc = craftControlOf(d.task);

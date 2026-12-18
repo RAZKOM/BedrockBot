@@ -350,7 +350,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'asides', 'pitOuts', 'pitColumns', 'stairDug', 'stairFilled', 'dropsLeft', 'stairLost', 'shaftPillars', 'shaftLadders', 'shaftLeft', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'columns', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'asides', 'pitOuts', 'pitColumns', 'pitRetries', 'stairDug', 'stairFilled', 'dropsLeft', 'stairLost', 'shaftPillars', 'shaftLadders', 'shaftLeft', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'columns', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 

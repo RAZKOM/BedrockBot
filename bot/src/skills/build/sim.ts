@@ -279,7 +279,7 @@ export interface DigWay {
  * at most `max` cells are dug. `strict` walks on full tops only and climbs 1 (a pocket the goto finds shut while the
  * plan's walk does not). `{ digs: [] }` when the walk gets out without digging, undefined when nothing gets out.
  */
-export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, cost: (p: Cell, b: BlockLike) => number | undefined, o: { max?: number; nodes?: number; strict?: boolean; out?: (n: Cell, natural: boolean) => boolean; open?: number } = {}): DigWay | undefined {
+export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, cost: (p: Cell, b: BlockLike) => number | undefined, o: { max?: number; nodes?: number; strict?: boolean; out?: (n: Cell, natural: boolean) => boolean; open?: number; rise?: boolean } = {}): DigWay | undefined {
   const max = o.max ?? DIG_MAX;
   const cap = o.nodes ?? DIG_NODES;
   const m = WAY_OUT;
@@ -423,7 +423,8 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
           dug++;
           digs.push(p);
         }
-        if (!ok || dug > max) continue;
+        // (Track RF34 `o.rise`: a step that digs goes up: a level or downward one dug is a tunnel, no way out of a pit)
+        if (!ok || dug > max || (o.rise && digs.length > 0 && dy <= 0)) continue;
         const k = key(n);
         if ((best.get(k) ?? Infinity) <= g) continue;
         best.set(k, g);
@@ -510,8 +511,50 @@ export function pitWayOut(w: BlockReader, f: Cell, cost: (p: Cell, b: BlockLike)
   let top = -Infinity;
   for (const k of pit) top = Math.max(top, parseKey(k).y);
   if (goals && !goals.some((g) => g.y > top && !pit.has(key(g)))) return undefined;
-  const way = digWayOut(w, f, undefined, cost, { strict: true, max: PIT_DIGS, open: Infinity, out: (n, natural) => natural && !pit.has(key(n)) && n.y > top });
+  // Track RF34: the way rises to the pit's rim (pitRim), each step that digs a level up: on the Realm a shaft 1 x 1, 30
+  // deep, had a cave 6 off at its floor's level, and the steps were a tunnel of 26 digs at the floor's level into the
+  // cave (any cell over the floor counted as out), then 5 more rounds of steps in the cave and a climb on 7 blocks
+  const rim = Math.max(top + 1, pitRim(w, pit) ?? -Infinity);
+  const way = digWayOut(w, f, undefined, cost, { strict: true, max: PIT_DIGS, open: Infinity, rise: true, out: (n, natural) => natural && !pit.has(key(n)) && n.y >= rim });
   return way && way.digs.length > 0 ? way : undefined;
+}
+
+/**
+ * Track RF34: the lowest rim of the pit `pit` (pitCells): the feet's level of the lowest stand outside it beside one of
+ * its cells, over the cell, with the column over the cell open up to it (the body rises in it); undefined when every
+ * column over the pit is shut before such a stand (a pocket under a roof: its rim is no level).
+ */
+export function pitRim(w: BlockReader, pit: ReadonlySet<string>, max = PIT_DEEP): number | undefined {
+  let rim: number | undefined;
+  for (const k of pit) {
+    const c = parseKey(k);
+    for (let y = c.y + 1; y - c.y <= max && (rim === undefined || y < rim); y++) {
+      if (y >= c.y + 2 && !passable(w.blockAt({ x: c.x, y, z: c.z }))) break;
+      if (SIDES.some((s) => {
+        const o = { x: c.x + s.x, y, z: c.z + s.z };
+        return !pit.has(key(o)) && canStand(w, o);
+      })) {
+        rim = y;
+        break;
+      }
+    }
+  }
+  return rim;
+}
+
+/** Track RF34: the pit `f` is in (pitCells) is a narrow shaft: its cells within 2 x 2 sideways. */
+export function narrowPit(w: BlockReader, f: Cell): boolean {
+  const pit = pitCells(w, f);
+  if (!pit) return false;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const k of pit) {
+    const c = parseKey(k);
+    x0 = Math.min(x0, c.x);
+    x1 = Math.max(x1, c.x);
+    z0 = Math.min(z0, c.z);
+    z1 = Math.max(z1, c.z);
+  }
+  return x1 - x0 <= 1 && z1 - z0 <= 1;
 }
 
 /** Track B41: a column out of a pit (pitColumn): two cells of its floor beside its wall, the blocks, the stand on the rim. */

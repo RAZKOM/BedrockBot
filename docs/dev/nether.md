@@ -341,7 +341,8 @@ first step to the last:
    other process at work), and the quiet still holds it when it was the one in control at the `!stop` (the owner
    stopped that very work). A walk that does not get there is tried again 2 minutes later and is no miss (the items are
    still at home). `!stop`'s reply says what is owed (`ParkedReturn.note`: `; the elytra stays in the chests at home: I
-   take it back first`, or `(taken back when I am home)` from farther than that or the Nether), and so does the typed
+   take it back first`, or `(taken back when I am home)` from farther than that or the Nether; several items: `3 elytra
+   stay in the chests at home: I take them back first`, `owedStays`), and so does the typed
    `!mend` job's end line after its trip (`NetherTripReport.left`: `mend: nothing mended in 10 s; stopped: stopped
    (!stop); the elytra stays in the chests at home (taken back when I am home)`). The trip's own line says the stop
    once, in the manager's words (`ended: stopped by the owner`; before, `ended: stopped (stopped)`). Track RF22: the

@@ -17,6 +17,9 @@
 // The bot's own throws (`ignore`, skills/inventory/thrown.ts) are never walked to: a collect after
 // a fight picked up the stone the room chore had just dropped.
 //
+// Track RF34: an item whose walk would drop the bot where no walk gets back (`wayBack`: collect/wayback.ts) is left
+// where it lies.
+//
 // A plain walk to an item is bounded (decision 0127: GotoOptions.maxWay from nav/nearway.ts): an item no
 // short way reaches (on the leaves, behind the trunk's last log) is `unreachable` at once.
 import { silentLogger, type Logger } from '../../log.ts';
@@ -48,6 +51,11 @@ export interface CollectDeps {
   clearScaffold?: (record: ScaffoldRecord) => Promise<ClearResult>;
   /** item actors never walked to (the bot's own throws: skills/inventory/thrown.ts). */
   ignore?: (runtimeId: bigint) => boolean;
+  /**
+   * Track RF34: why a walk from the feet at `from` to an item at `to` would leave the body where no walk gets back (a
+   * fall into a pit: collect/wayback.ts noWayBack), or undefined. Such an item is left where it lies.
+   */
+  wayBack?: (from: Vec3, to: Vec3) => string | undefined;
 }
 
 export interface CollectOptions {
@@ -242,6 +250,14 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     // 0 blocks, then the log was given up).
     // Track RF28: never from a floor a block over the item's (the server's box reaches 0.5 under the feet: a cocoa bean in
     // a hole beside the garden was walked to 3 times from its edge, within `near`'s 1.5, and left: `giving up`)
+    // Track RF34: never a fall into a place no walk climbs out of (RC34: the pickup after a fight dropped 6.9 into a
+    // clear's new pit for 2 cobblestone and sat on its floor)
+    const trap = deps.wayBack?.(pos, e.pos);
+    if (trap) {
+      giveUp(e);
+      log.info(`collect: ${e.item!.name} at ${e.pos.x.toFixed(1)} ${e.pos.y.toFixed(1)} ${e.pos.z.toFixed(1)} not walked to (${trap}): left where it lies`);
+      continue;
+    }
     const above = pickupAbove(e.pos.y, cell.y);
     const near: NavGoal = { type: 'near', p: { x: e.pos.x, y: cell.y, z: e.pos.z }, r: opts.near ?? 0.8, above };
     const goal: NavGoal = n >= 2 ? near : { type: 'any', goals: [near, { type: 'getToBlock', p: cell, reach: 1.6, face: false, low: 2, high: 0 }] };

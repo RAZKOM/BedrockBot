@@ -145,6 +145,21 @@ export class NavBlacklist {
     this.entries.clear();
   }
 
+  /**
+   * Track RF34: forget every key of a cell (a block target or an action cell) for which `inside` holds: the builder out
+   * of a pit its walks failed from (their stands and pillar cells are reachable from where it stands now). How many.
+   */
+  forgetIn(inside: (p: Vec3) => boolean): number {
+    let n = 0;
+    for (const k of [...this.entries.keys()]) {
+      const m = /^(?:b|dig|place|use):(-?\d+),(-?\d+),(-?\d+)$/.exec(k);
+      if (!m || !inside({ x: Number(m[1]), y: Number(m[2]), z: Number(m[3]) })) continue;
+      this.entries.delete(k);
+      n++;
+    }
+    return n;
+  }
+
   /** The entry unless it expired (expired entries are dropped: the count starts again). */
   private live(key: string, t: number): BlacklistEntry | undefined {
     const e = this.entries.get(key);

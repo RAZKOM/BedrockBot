@@ -93,7 +93,8 @@ What it does for one item:
 
 When it cannot:
 
-- `mending: my iron pickaxe has Mending already`
+- `mending: my iron pickaxe has Mending already`: an answer, not a failure (the job ends done, so no away note says
+  it failed)
 - `mending: the Mending book costs 12 emeralds and a book; I have 5 emeralds (5 carried): 7 missing; I could sell 40
   wheat to a farmer (novice) for 2 emeralds (!trade sell wheat 40)`: the sales come from what the villagers it knows
   buy and what the bot has.

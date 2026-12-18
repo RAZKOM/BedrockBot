@@ -264,6 +264,17 @@ longer in the world once it holds more than `MISSED_KEEP` 256. Two timing rules 
 Result: `{ ok, reason?, gained (inventory delta by name), pickedUp, skipped, ticks, corrections }`; `reason` is
 `inventory_full` when only items that do not fit are left, `timeout`, or `interrupted`.
 
+**No fall into a pit** (Track RF34, skills/collect/wayback.ts). The navigator plans falls of a few blocks down, so
+a walk to a drop may take a fall the walk cannot climb back: the guard's pickup after a fight (`collect r=8`) dropped
+6.9 blocks into the pit a clear had just left (its stair dug) for 2 of the stair's blocks, and the bot sat on the pit's
+floor. Before the walk to a drop lying WAY_BACK_DROP (2) or more under the feet, the walk back is proved (build/sim.ts
+`walkReach` from the drop's cell to the feet or a cell beside them, within WAY_BACK_BOX 16 round both: an
+over-estimate of what the goto can do, so a set back proves no walk); a drop with no walk back is given up and left
+where it lies (`collect: cobblestone at x y z not walked to (a fall of 7 into a place no walk climbs out of): left
+where it lies`). Places a job knows are out of every walk are marked (`BotSkills.offWalks`, OffWalks: a clear's pit
+once the last step of its stair is dug, RunnerDeps `outOfWalks`) and skipped without the proof, from outside them only,
+for OFF_WALKS_MS (an hour). The mend's orb walk asks the same (`noWayBack`).
+
 Logs broken next to the bot are picked up without walking (the server hands a drop to a player within about 1.3
 blocks, about 10 ticks after `add_item_entity`); logs from higher up fall down the empty trunk column and are picked up
 the same way, so `collect` after a tree felled from beside its foot ("Beside the foot") usually walks only for drops

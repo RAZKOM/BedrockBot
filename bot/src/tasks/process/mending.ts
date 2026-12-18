@@ -108,7 +108,7 @@ export interface MendingReport {
 }
 
 /** One item's end. */
-type One = { ok: true; line: string; emeralds: number; levels: number; name: string } | { ok: false; why: string; stop: boolean; name?: string | undefined };
+type One = { ok: true; line: string; emeralds: number; levels: number; name: string } | { ok: false; why: string; stop: boolean; name?: string | undefined; already?: boolean };
 
 const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
 
@@ -149,6 +149,9 @@ export class MendingJob {
     if (t.kind !== 'all') {
       const r = await this.one(d, cancelled, t);
       if (r.ok) return { ok: true, line: r.line, result: done(`${word(r.name)} has Mending`), done: [r.name], emeralds: r.emeralds, levels: r.levels };
+      // Track RF34: the item asked for has Mending already: an answer, not a failed job (RC34: `!mending slot 4` on a
+      // Mending pickaxe left the away note `job mending failed`)
+      if (r.already) return { ok: true, line: `mending: ${r.why}`, result: done('has Mending already'), done: [], emeralds: 0, levels: 0 };
       return { ok: false, line: `mending: ${r.why}`, result: failed(r.why), done: [], emeralds: 0, levels: 0 };
     }
     // all: the gear at hand without Mending, one after the other
@@ -186,6 +189,7 @@ export class MendingJob {
   /** One item, from the request or from `all`'s list. */
   private async one(d: MendingDeps, cancelled: () => boolean, spec: MendingTarget | { kind: 'gear'; gear: Gear }): Promise<One> {
     const fail = (why: string, stop = true): One => ({ ok: false, why, stop });
+    const has = (g: Pick<Gear, 'enchants' | 'mending'>): boolean => g.mending || g.enchants.some((e) => e.id === ENCH_MENDING);
     const inv = d.inventory;
     // ---- the target ----------------------------------------------------------------------------------------------
     this.phase = 'choosing the item';
@@ -202,12 +206,13 @@ export class MendingJob {
       target = gear.find((g) => (g.where === 'held' || g.where === 'carried') && g.slot === spec.slot);
       if (!target) return fail(itemRefusal({ name: it.name, enchants: [], mending: false }) ?? `the ${word(it.name)} in slot ${spec.slot} cannot take Mending`);
       const no = itemRefusal(target);
-      if (no) return fail(this.elytraCase(d, target, no));
+      if (no) return { ...fail(this.elytraCase(d, target, no)), ...(has(target) ? { already: true } : {}) };
     } else if (spec.kind === 'item') {
       const c = chooseTarget(gear, spec.name);
       if (c.refusal) {
         const first = gear.find((g) => g.name === spec.name.replace(/^minecraft:/, '') && g.where !== 'home');
-        return fail(first ? this.elytraCase(d, first, c.refusal) : c.refusal);
+        const mine = gear.filter((g) => g.name === spec.name.replace(/^minecraft:/, ''));
+        return { ...fail(first ? this.elytraCase(d, first, c.refusal) : c.refusal), ...(mine.length > 0 && mine.every(has) ? { already: true } : {}) };
       }
       if (!c.gear) return fail(`no ${word(spec.name)} carried, worn, in my boxes or in the chests at home I know: give me one (drop it to me), then ${this.again()}`);
       target = c.gear;

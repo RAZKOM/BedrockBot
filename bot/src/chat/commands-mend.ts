@@ -139,6 +139,9 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     const guard = mobility.skills.nav.gateGuard;
     const penned = guard instanceof PenGateGuard ? guard.behindCrowded(to, mobility.loop.state.pos) : undefined;
     if (penned) return { why: penned };
+    // Track RF34: nor into a place no walk climbs out of (a clear's pit once its stair is gone)
+    const trap = mobility.skills.noWayBack(mobility.loop.state.pos, to);
+    if (trap) return { why: trap };
     const n = near();
     if (!n) return undefined;
     const t = walkThreat(threatDeps, mobility.loop.state.pos, to, HOLD_MAX_TICKS + WALK_TICKS, MEND_THREAT);
