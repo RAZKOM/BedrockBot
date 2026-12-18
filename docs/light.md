@@ -13,7 +13,7 @@ torches as light every one of them. It says the count first and places nothing u
 | `!light <design>` | A design `!design` saved: its box, 2 blocks round it (the doorstep, the foot of the walls) and its roof. |
 | `!light <waypoint>` | A square of radius 16 round the waypoint. |
 | `!light <x1 y1 z1 x2 y2 z2>` | Any box (feet cells: a spot counts when a mob's feet would be in the box). |
-| `... instant` | On a world where the bot is op'd: the torches set at once with `/setblock`, saved first so `!undo` takes them away again ([operator.md](operator.md)). |
+| `... instant` | On a world where the bot is op'd: the torches set at once with `/setblock`; `!undo` takes them away again ([operator.md](operator.md)). |
 | `... yes` | No preview: it starts at once. |
 | `!light yes` / `!light no` | Runs the preview that waits (5 minutes), or drops it. |
 | `!light status` / `!light stop` | How far it is; stop it (the torches placed stay). |
@@ -26,11 +26,16 @@ light: 12 round me (340 64 -58): 214 dark spawn spots of 610 (96 dark by day too
 light: !light yes places them; !light no drops it
 ```
 
-The end line says what it placed, in how long, and any spot still dark with why:
+The end line starts with how it ended (`done`, `partly done`, `failed`), then says what it placed, in how long, and
+any spot still dark with why:
 
 ```
-light: 12 round me (340 64 -58): placed 7 torches in 48 s, no dark spawn spot left
+light: done: 12 round me (340 64 -58): placed 7 torches in 48 s, no dark spawn spot left
+light: partly done: design castle: placed 23 torches in 240 s; 120 spawn spots still dark (9 out of reach on foot: `instant` places them if I am op'd)
+light: failed: design castle: no torch placed in 219 s; 8353 columns of the area not seen (not loaded): walk near them and run it again
 ```
+
+The end line goes to whoever typed the command, at the chat's quiet level, once.
 
 Planning takes about 0.2 s for a radius of 16 and under a second for 64 (a yard of 129 x 25 x 129 with walls: 109
 torches). An area of more cells than 128 x 48 x 128 is refused (light it in parts), and so is one the bot has not
@@ -57,12 +62,28 @@ takes `!light` only with `yes` at the end (`!queue add !light 16 home yes`): see
 
 ## Survival
 
-The bot plans from the blocks it knows, then gets the torches it needs: the ones it carries, then from its carried
-shulker boxes and the home chests ([home.md](home.md)), then crafts them from coal or charcoal and sticks (four a
-craft; sticks from planks, planks from logs), fetching what the craft lacks from the boxes and home as well. It walks
-to each torch's cell, the nearest next, and places it on the face planned. Short of torches, it places the ones that
-light the most first and says why the rest are dark (`short of 2 coal`). A torch that could not be placed (no way to
-it, a refused click) is planned again from another cell after the round, up to 3 rounds.
+The bot plans from the blocks it knows, then gets the torches it needs: the ones it carries, then the ones the coal
+or charcoal and sticks it carries make (four a craft; sticks from planks, planks from logs), before any walk; only
+what is still short comes from its carried shulker boxes and the home chests ([home.md](home.md)), and what the craft
+lacks is fetched from them as well. It walks to each torch's cell, the nearest next, and places it on the face
+planned. Short of torches, it places the ones that light the most first and says why the rest are dark
+(`short of 2 coal`). A torch that could not be placed is planned again from another cell after the round, up to 3
+rounds.
+
+- **The walks never dig or build.** The area is usually someone's base, so every walk of `!light` breaks no block
+  and places none, whatever `allowBreak`, `allowPlace` and `digWay` say. A torch spot no walk reaches that way (the
+  top of a sealed tower, a roof with no stairs) is out of reach on foot.
+- **Out of reach is found fast.** Each walk is planned first by a bounded search (40 000 nodes, 1 s); one that finds
+  no way skips the spot at once. A walk is also capped in time and length (from its planned way, else from the
+  straight line). A spot skipped is not planned again, nor the cells within 2 of it, and the end line says how many
+  were skipped, with the hint that `instant` places them when the bot is op'd.
+- **A refused torch is not tried again.** When the server refuses a torch, its cell is not planned again in that job,
+  and neither is that kind of torch (floor or wall) on that block: the planner takes a neighbour. The end line says
+  how many were refused and on what (`2 refused by the server (floor grass_path)`).
+- **Cells not loaded are never guessed.** A plan is made only over the area loaded: when part of it was dropped
+  (the bot walked home for torches), the bot walks near it first, and a torch whose cell is not loaded is walked to
+  and read there, not skipped as taken. An area that stays not loaded after 4 walks ends `partly done` or `failed`
+  with the count of columns not seen. "No dark spawn spot left" is said only of an area read whole.
 
 It is a job like `!build`: the flee, a guard fight and the night rule pause it, and the resume plans the area again
 from the world as it is (the torches placed so far light their part). `!stop` or `!light stop` ends it.
@@ -70,9 +91,11 @@ from the world as it is (the torches placed so far light their part). `!stop` or
 ## Instant
 
 `!light ... instant` (the owner's, the bot op'd with cheats on) turns the plan into one
-`/setblock x y z torch ["torch_facing_direction"="..."] keep` a torch, at the `buildInstantRate`. What the torches'
-box holds is saved first with `/structure save`, so `!undo` takes the torches away again. A cell that is no longer air
-when its command comes is left as it is (`keep`) and counted in the end line. The preview and `!light yes` are the
+`/setblock x y z torch ["torch_facing_direction"="..."] keep` a torch, at the `buildInstantRate`. Nothing is saved
+first: the `!undo` entry is the list of torches set, and `!undo yes` takes each away with
+`/fill x y z x y z air replace torch` (a cell holding something else by then is left as it is). Such a torch list never
+pushes a build's save out of the undo book ([operator.md](operator.md) "Undo"). A cell that is no longer air when its
+command comes is left as it is (`keep`) and counted in the end line. The preview and `!light yes` are the
 operator's ([operator.md](operator.md) "Preview, then yes").
 
 ## Measured on BDS
@@ -128,6 +151,22 @@ mud (a top 0.875 to 0.94 high) were not measured; they count as spawn floors, so
 Not kept out by light: slimes spawned in slime chunks below y 40 at any light (95 of them), and 2 of 3 endermen by
 day spawned in the open at light 15.
 
+### Torch supports
+
+The bot's own click (sneaking, a torch in hand) on the top and on the side of 113 blocks, each read back
+(`bot/test/e2e/light-support.test.ts`, BDS 1.26.60). The planner puts a floor torch only where the server took one,
+and the test fails when the two disagree.
+
+| Floor torch | Blocks |
+|---|---|
+| Taken | every full block tried (stone, dirt, grass, sand, gravel, planks, logs, wool, concrete, ores, ice, glass, slime, honey, a beacon, a spawner, a furnace, a barrel ...), soul sand, mud, a top slab, a double slab, upside-down stairs, a top trapdoor, a fence, a wall, a glass pane, iron bars, a hopper |
+| Refused | a path, farmland, a chest, an ender chest, a shulker box, a lectern, a composter, a cauldron, an enchanting table, a stonecutter, a daylight sensor, a carpet, a campfire, leaves, scaffolding, a snow layer, a bottom slab, stairs, a bottom trapdoor |
+
+A wall torch was taken on the side of every full block tried and refused on panes, bars, fences, walls, slabs,
+stairs, trapdoors, a hopper and the blocks above that refuse a floor torch (a composter took one on its side). The
+planner puts wall torches on solid full blocks other than redstone, machines and glass; a path is no longer a floor
+for a torch, though mobs spawn on it (it gets light from a neighbour).
+
 ## Tests
 
 - `bot/test/unit/light.test.ts`: the model against the measured scenes (`bot/test/unit/fixtures/light-scenes-1.26.65.json`),
@@ -140,5 +179,14 @@ day spawned in the open at light 15.
   sets the spawn window. Measured: 76 hostiles spawned in the room and the yard in 150 s of night before; `!light`
   planned 10 torches (4 on walls, 6 on floors) for the 1 135 dark spots, crafted them and placed them in 50 s; after,
   0 dark spots by the server and no hostile in 150 s of night (2 slimes). The instant room took 4 torches in 0.8 s.
+- `bot/test/unit/rf26.test.ts`: an area dropped after the preview, one that stays not loaded, a tall build whose top
+  is out of reach (no walk there, every walk without digging or placing), a walk that fails, refused torches, the undo
+  book's kinds, crafting before fetching, the end line's head.
+- `bot/test/e2e/light-support.test.ts`: the torch supports measured (see "Torch supports"); the planner must agree
+  with the server on every block.
+- `bot/test/e2e/light-rf26.test.ts`: a stone tower with a sealed top room (skipped fast, not a block of it dug), an
+  area left 250 blocks behind (walked back to and lit), a grass_path floor (no refused click), an instant `!light`
+  after 10 saves (none pushed out, `!undo yes` takes the torches away), and torches crafted from the coal and sticks
+  carried while the home chest holds 64.
 - `bot/test/e2e/light-measure.test.ts` (LIGHT_MEASURE=1): the measurement above, written to `.work/lt1/measure.json`;
   `bot/test/unit/fixtures/light-scenes-1.26.65.json` is made from it.

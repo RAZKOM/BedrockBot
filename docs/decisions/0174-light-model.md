@@ -45,3 +45,26 @@ where a hostile may spawn. The server sends no light levels to a client, and Bed
   not keep those out, and the guide says so.
 - The model is only as good as the bot's world model: a block it never saw (a chunk unloaded, a block of an unknown
   state) stops light, so an area half loaded is refused, not lit by guess.
+
+## Addendum (Track RF26, Realm check 27)
+
+The first Realm check of `!light` found five faults; the rules they set:
+
+1. **Nothing is said of a cell not read.** A cell not loaded is neither taken nor lit. Every plan is made over the area
+   loaded (walked near first when part of it was dropped, at most 4 walks), a torch over a cell not loaded is walked to
+   and read, and the job ends `done` only with no dark spot left in an area read whole; else `partly done` or `failed`
+   with the columns not seen. (The castle: every torch skipped as "taken" after a walk home for torches, and the
+   closing plan over the unloaded castle found 0 dark spots: `done` with none placed.)
+2. **The light walks never dig or place.** The area is someone's build: every walk of the job runs with `allowBreak`,
+   `allowPlace` and `digWay` off. Each walk is probed first (bounded, no dig) and capped in time and length; a spot no
+   walk reaches is skipped at once with the cells round it, and the end line says how many and that `instant` places
+   them. (The dig way's walks to 9 tower tops took 40 to 80 s each and dug 24 cells of the castle.)
+3. **Supports as the server takes them.** A floor torch is planned only on a block BDS takes one on, measured block by
+   block (`bot/test/e2e/light-support.test.ts`, docs/light.md "Torch supports"); a torch the server still refuses
+   leaves out its cell and that kind of torch on that block for the rest of the job.
+4. **An instant `!light` keeps a torch list, not a structure.** The undo book keeps the last 10 entries with saves and,
+   apart, the last 10 torch lists; one kind never pushes the other out, and a job that pushes an entry out says so.
+   (The instant job's box save pushed out the save of a build the owner had made.)
+5. **Crafted before fetched.** Torches the carried coal or charcoal and sticks make are crafted before any walk to a
+   chest; only the shortfall is fetched.
+

@@ -36,7 +36,12 @@ export const STRUCTURE_MAX: Readonly<Vec3> = { x: 64, y: 384, z: 64 };
 export const PART_SIDE = 64;
 /** The most blocks one operator command changes (the builder's largest build): a larger box is refused. */
 export const OPERATOR_MAX_BLOCKS = 262_144;
-/** Undo entries kept; an older one's structures are deleted. */
+/**
+ * Undo entries kept of each kind; an older one's structures are deleted. Track RF26 (Realm check 27: an instant
+ * `!light` pushed out the save of a build): an entry with structure saves is pushed out only by another with saves, a
+ * torch list (an instant `!light`, `torches`) only by another torch list, so a cheap torch job never costs a build's
+ * undo. The book holds at most UNDO_KEEP of each.
+ */
 export const UNDO_KEEP = 10;
 /** The structures of the undo book: `bbundo_<n>` (`bbundo_<n>_<k>` in parts); a `!structure` name may not start so. */
 export const UNDO_PREFIX = 'bbundo_';
@@ -431,6 +436,23 @@ export interface LightInfo {
   dark: number;
   /** The command rate (buildInstantRate). */
   perMinute?: number;
+  /** The box round the torches. */
+  bounds?: Box;
+}
+
+/**
+ * Track RF26: undo entries pushed out of the book, in words for the end line of the job that pushed them out (never
+ * silently: Realm check 27 lost a build's save to an instant `!light` and nothing said so).
+ */
+export function droppedWords(out: readonly UndoEntry[]): string | undefined {
+  if (!out.length) return undefined;
+  const labels = out.map((e) => e.label);
+  return `!undo no longer keeps ${labels.slice(0, 2).join(' and ')}${labels.length > 2 ? ` and ${labels.length - 2} older` : ''} (it keeps the last ${UNDO_KEEP} ${out[0]!.torches ? 'torch jobs' : 'saves'})`;
+}
+
+/** Track RF26: the command that takes a torch an instant `!light` set away again (anything else in the cell stays). */
+export function torchUndoCommand(p: Vec3): string {
+  return `/fill ${at(p)} ${at(p)} air replace torch`;
 }
 
 /** `1 torch`, `12 torches`. */
@@ -438,7 +460,9 @@ export const torchWords = (n: number): string => `${n} torch${n === 1 ? '' : 'es
 
 /**
  * Track LT1 (docs/light.md "Instant"): `!light ... instant` as a plan: one `/setblock ... keep` a torch (a cell taken
- * since the plan is left as it is), what the torches' box holds saved first for !undo (in parts, as a fill's).
+ * since the plan is left as it is). Track RF26: nothing is saved first (a structure of the torches' whole box pushed a
+ * build's save out of the undo book): the torches set are the undo entry (`torches`), taken away by `/fill ... air
+ * replace torch` (torchUndoCommand), a torch at a time, so whatever was put in a cell since stays.
  */
 export function lightPlan(torches: readonly { p: Vec3; facing: string }[], info: LightInfo): OpPlan {
   const steps: OpStep[] = torches.map((t) => ({ cmd: `/setblock ${at(t.p)} torch ["torch_facing_direction"="${t.facing}"] keep`, box: { min: { ...t.p }, max: { ...t.p } } }));
@@ -450,9 +474,9 @@ export function lightPlan(torches: readonly { p: Vec3; facing: string }[], info:
     changes: steps.map((s) => s.box),
     reads: [],
     steps,
-    saves: steps.length ? splitBox(bounds, false) : [],
+    saves: [],
     blocks: steps.length,
-    light: info,
+    light: { ...info, bounds },
   };
 }
 
@@ -585,6 +609,11 @@ export function cellsOnce(bs: readonly Box[]): number {
 }
 
 export function undoPlan(e: UndoEntry): OpPlan {
+  if (e.torches) {
+    // Track RF26: an instant `!light`'s torches, a torch at a time
+    const boxes = e.torches.map((p) => ({ min: { ...p }, max: { ...p } }));
+    return { kind: 'undo', command: 'undo', label: `undo ${e.label}`, changes: boxes, reads: [], steps: e.torches.map((p, i) => ({ cmd: torchUndoCommand(p), box: boxes[i]! })), saves: [], blocks: boxes.length, undo: e };
+  }
   // (Track B36: an instant build's parts go back last first, each part's saves in the order they were made)
   const parts = e.parts.some((p) => p.g !== undefined) ? e.parts.map((p, i) => ({ p, i })).sort((a, b) => (b.p.g ?? 0) - (a.p.g ?? 0) || a.i - b.i).map((x) => x.p) : e.parts;
   const boxes = parts.map((p) => ({ min: p.min, max: p.max }));
@@ -1337,6 +1366,7 @@ export function previewLines(p: OpPlan, c: Checked, ago?: string): { summary: st
   else if (p.build) summary = buildSummary(p.build, p.build.box, t);
   else if (p.light) summary = `light: ${torchWords(p.light.torches)} by /setblock in ${p.light.area}, lighting ${p.light.dark} dark spawn spot${p.light.dark === 1 ? '' : 's'}${t?.kept ? `; ${t.kept} taken since, left as they are` : ''}`;
   else if (p.load) summary = `structure: load ${p.load.name} at ${boxWords(p.changes[0]!)}${p.load.rotate ? `, rotated ${p.load.rotate}` : ''}${p.load.mirror !== 'none' ? `, mirrored ${p.load.mirror}` : ''}: ${t ? changeWords(t, p.load.name) : '?'}`;
+  else if (p.undo?.torches) summary = `undo: takes away the ${torchWords(p.undo.torches.length)} ${p.undo.label} set${ago ? ` ${ago}` : ''}${t ? ` (${t.into.get('?')?.get('torch') ?? 0} still there)` : ''}`;
   else summary = `undo: puts back what ${p.undo?.label ?? 'the last command'} changed${ago ? ` ${ago}` : ''}: ${p.changes.map((b) => `${at(b.min)} to ${at(b.max)}`).slice(0, 2).join(', ')}${p.changes.length > 2 ? ` and ${p.changes.length - 2} more parts` : ''} (${p.blocks} blocks${t ? `, now ${kindsWords(t.into.get('?') ?? new Map(), 3)}` : ''})`;
   const careful = c.warnings.length ? `${cmd}: careful: ${c.warnings.join('; ')}` : undefined;
   const hint = `${cmd}: !${cmd} yes runs it (${commandWords(p)}); !${cmd} no drops it`;
@@ -1400,6 +1430,8 @@ export interface UndoEntry {
   /** Date.now() of the save. */
   at: number;
   parts: UndoPart[];
+  /** Track RF26: an instant `!light`'s torches (no structure: `parts` empty), each taken away by torchUndoCommand. */
+  torches?: Vec3[];
 }
 
 export interface StructureEntry {
@@ -1466,7 +1498,7 @@ export class OperatorBook {
     try {
       const d = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<BookData>;
       if (d?.v !== 1) throw new Error('not an operator book (v 1)');
-      const undo = (Array.isArray(d.undo) ? d.undo : []).filter((e) => Number.isInteger(e?.n) && Array.isArray(e.parts) && e.parts.every((p) => typeof p?.name === 'string' && isVec(p.min) && isVec(p.max)));
+      const undo = (Array.isArray(d.undo) ? d.undo : []).filter((e) => Number.isInteger(e?.n) && Array.isArray(e.parts) && e.parts.every((p) => typeof p?.name === 'string' && isVec(p.min) && isVec(p.max)) && (e.torches === undefined || (Array.isArray(e.torches) && e.torches.every(isVec))));
       const structures = (Array.isArray(d.structures) ? d.structures : []).filter((s) => typeof s?.name === 'string' && isVec(s.size) && isVec(s.from?.min) && isVec(s.from?.max));
       const next = Math.max(Number.isInteger(d.next) ? d.next! : 1, ...undo.map((e) => e.n + 1));
       const i = d.instant;
@@ -1512,10 +1544,16 @@ export class OperatorBook {
     return n;
   }
 
-  /** Add an undo entry; the entries it pushes out (older than the newest UNDO_KEEP) are returned for their structures to go. */
+  /**
+   * Add an undo entry; the entries it pushes out are returned for their structures to go: the oldest of its own kind
+   * (structure saves, or a torch list: Track RF26) past the newest UNDO_KEEP of that kind. Another kind is never pushed out.
+   */
   addUndo(e: UndoEntry): UndoEntry[] {
     this.data.undo.push(e);
-    const out = this.data.undo.length > UNDO_KEEP ? this.data.undo.splice(0, this.data.undo.length - UNDO_KEEP) : [];
+    const kind = (x: UndoEntry): boolean => !!x.torches;
+    const same = this.data.undo.filter((x) => kind(x) === kind(e));
+    const out = same.length > UNDO_KEEP ? same.slice(0, same.length - UNDO_KEEP) : [];
+    if (out.length) this.data.undo = this.data.undo.filter((x) => !out.includes(x));
     this.save();
     return out;
   }

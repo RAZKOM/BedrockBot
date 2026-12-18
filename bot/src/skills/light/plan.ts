@@ -63,7 +63,21 @@ const OPENER = /(_door|_trapdoor|_fence_gate|^iron_door|^iron_trapdoor)$/;
 /** Crops and plants of a farm: no torch in them. */
 const CROP = /^(wheat|carrots|potatoes|beetroot|melon_stem|pumpkin_stem|attached_.*_stem|nether_wart|torchflower_crop|pitcher_crop|sweet_berry_bush|reeds|sugar_cane|cocoa|bamboo|bamboo_sapling|cactus)$/;
 const COOKERS = /^(lit_)?(furnace|smoker|blast_furnace)$/;
-const POST = /(_fence|_wall)$|^(cobblestone_wall|mossy_cobblestone_wall)$/;
+/** A post a torch stands on (its top clicked): a fence, a wall, a pane, iron bars (measured on BDS: Track RF26). */
+const POST = /(_fence|_wall|glass_pane)$|^(cobblestone_wall|mossy_cobblestone_wall|iron_bars)$/;
+/**
+ * Track RF26 (Realm check 27: 7 torches refused on grass_path): floors BDS 1.26 refuses a floor torch on, measured
+ * block by block with the bot's own click (bot/test/e2e/light-support.test.ts, docs/light.md "Torch supports"):
+ * a path, farmland, a shulker box, chests, a lectern, a composter, a cauldron, an enchanting table, a stonecutter, a
+ * daylight sensor, a carpet, a campfire, leaves, scaffolding, a snow layer, a bottom slab, stairs right way up, a
+ * trapdoor. Some are spawn floors or whole on top, so the shape alone does not say it.
+ */
+export const NO_TORCH_FLOOR = /^(grass_path|dirt_path|farmland|.*shulker_box|chest|trapped_chest|ender_chest|lectern|composter|cauldron|enchanting_table|stonecutter_block|daylight_detector(_inverted)?|.*_carpet|carpet|(soul_)?campfire|.*leaves|scaffolding|snow_layer)$/;
+/**
+ * Floors BDS takes a torch on though mobs do not spawn there (measured, Track RF26): glass, tinted and stained glass,
+ * honey, stairs upside down (their whole top).
+ */
+const TORCH_ONLY_FLOOR = /(^|_)glass$|^honey_block$|_stairs$/;
 
 export function isMachinePart(b: Pick<LightBlock, 'name'> | undefined): boolean {
   return !!b && MACHINE.test(bare(b.name));
@@ -77,8 +91,8 @@ export interface PlanInput {
   grid: LightGrid;
   /** Cells next to a hopper minecart and other machine parts the blocks do not show (entities). */
   machineCells?: readonly Vec3[];
-  /** Extra places a torch must not go (a player's build site), with why. */
-  avoid?: (p: Vec3) => string | undefined;
+  /** Extra places a torch must not go (a player's build site; a cell the job found refused or out of reach), with why. */
+  avoid?: (p: Vec3, spot: Pick<TorchSpot, 'kind' | 'support'>) => string | undefined;
 }
 
 const N6: readonly Vec3[] = [
@@ -114,6 +128,23 @@ export function wallBlock(b: LightBlock | undefined): boolean {
   const full = x[0] <= 0.001 && x[1] <= 0.001 && x[2] <= 0.001 && x[3] >= 0.999 && x[4] >= 0.999 && x[5] >= 0.999;
   const n = bare(b.name);
   return full && !/(glass|leaves|ice|slime|honey|_slab|shulker_box|chest|barrel|spawner|scaffolding|magma)/.test(n) && !COOKERS.test(n) && !isMachinePart(b);
+}
+
+/**
+ * A floor a torch stands on (its top clicked), as BDS takes one (Track RF26, measured: NO_TORCH_FLOOR): a spawn floor
+ * or a whole solid top, glass and honey too, never a floor the server refuses. A fence, a wall, a pane: `torchPost`.
+ */
+export function torchFloor(b: LightBlock | undefined): boolean {
+  if (!b) return false;
+  const n = bare(b.name);
+  if (NO_TORCH_FLOOR.test(n) || POST.test(n)) return false;
+  if (TORCH_ONLY_FLOOR.test(n) && (wholeTop(b) || n === 'honey_block')) return true;
+  return spawnFloor(b) || (wholeTop(b) && wallBlock(b));
+}
+
+/** A post a torch stands on (a fence, a wall, a pane, iron bars). */
+export function torchPost(b: Pick<LightBlock, 'name'> | undefined): boolean {
+  return !!b && POST.test(bare(b.name));
 }
 
 /**
@@ -181,7 +212,7 @@ export function torchPlaces(input: PlanInput, machine: ReadonlySet<string>, spar
         const below = blockAt({ x, y: y - 1, z });
         const found: Omit<TorchSpot, 'lights'>[] = [];
         if (below && POST.test(bare(below.name))) found.push({ p, kind: 'post', support: { x, y: y - 1, z }, face: 'up', facing: 'top' });
-        else if ((!sparse || ((x + z) & 1) === 0) && (spawnFloor(below) || (wholeTop(below) && wallBlock(below)))) found.push({ p, kind: 'floor', support: { x, y: y - 1, z }, face: 'up', facing: 'top' });
+        else if ((!sparse || ((x + z) & 1) === 0) && torchFloor(below)) found.push({ p, kind: 'floor', support: { x, y: y - 1, z }, face: 'up', facing: 'top' });
         // a wall torch at the feet or the head of a floor (a mob or the bot stands beside it)
         const floorUnder = (d: number): boolean => {
           const f = blockAt({ x, y: y - d, z });
@@ -196,7 +227,7 @@ export function torchPlaces(input: PlanInput, machine: ReadonlySet<string>, spar
           }
         // one torch a cell: the wall first (it takes no floor), else the post or the floor
         for (const f of [...found].sort((u, v) => KIND_RANK[v.kind] - KIND_RANK[u.kind])) {
-          const why = torchBlocked(blockAt, f.p, f.support, machine) ?? input.avoid?.(f.p);
+          const why = torchBlocked(blockAt, f.p, f.support, machine) ?? input.avoid?.(f.p, f);
           if (why) skip(why);
           else {
             places.push(f);

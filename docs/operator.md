@@ -20,7 +20,7 @@ These are the owner's commands; a member is refused ([commands.md](commands.md) 
 | `!structure save <name> <box>` | Keeps the box under a name, up to 64 x 384 x 64. |
 | `!structure load <name> <x y z>` | Puts it down from that corner. Add `rotate 90`, `180` or `270` and `mirror x`, `z` or `xz`. |
 | `!structure list` / `!structure delete <name>` | The names kept, with their sizes; forget one. |
-| `!undo` / `!undo yes` / `!undo list` | Shows what the last change replaced, puts it back, lists the changes kept (the last 10). |
+| `!undo` / `!undo yes` / `!undo list` | Shows what the last change replaced, puts it back, lists the changes kept (the last 10 saves and the last 10 instant `!light` torch lists). |
 
 A box is written like a quarry's:
 
@@ -67,8 +67,12 @@ build sent at its own, faster rate waits for that build's commands to leave the 
 
 Before every change the bot saves what is in the box as a game structure. `!undo` shows the last change, and
 `!undo yes` puts the box back as it was, chests' contents included. Undo the changes one by one, newest first. The
-last 10 changes are kept; older saves are deleted from the world. The list is kept across restarts in the bot's config
-folder.
+last 10 changes with saves are kept; older saves are deleted from the world. An instant `!light` saves nothing: its
+entry is the list of torches it set, and `!undo yes` takes those away ([light.md](light.md) "Instant"). The last 10
+such torch lists are kept apart, so a torch job never pushes a build's or a fill's save out (and a save never pushes
+out a torch list). When a job does push an older entry out, its end line says so
+(`; !undo no longer keeps fill 12 x 4 x 9 at ... (it keeps the last 10 saves)`). The list is kept across restarts in
+the bot's config folder.
 
 `!undo` puts back the box and nothing outside it. Something the game changed next to the box while it was changed
 stays changed: grass under a filled block can turn to dirt, sand or gravel above an emptied box falls in, and water

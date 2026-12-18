@@ -16,16 +16,23 @@ import { loadDesign } from '../skills/build/design/store.ts';
 import { LIGHT_USAGE, parseLightArgs, type LightArgs } from '../skills/light/args.ts';
 import { LightJob, planArea, type LightJobDeps } from '../skills/light/job.ts';
 import type { LightPlan } from '../skills/light/plan.ts';
+import { getTorches } from '../skills/light/torches.ts';
 import { lightPlan, torchWords } from '../skills/operator/operator.ts';
+import { pathBlocks, probePath } from '../skills/home/reach.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import type { Vec3 } from '../world/types.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { LightProcess } from '../tasks/process/light.ts';
 import type { Sender } from './chat.ts';
+import type { TagLike } from './levels.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import { operatorOf } from './commands-operator.ts';
+
+/** Track RF26 (F2): a torch's walk is probed first with this budget (the preview walk's, RF15 probeLeg). */
+export const LIGHT_PROBE_NODES = 40_000;
+export const LIGHT_PROBE_MS = 1000;
 
 /** A survival preview waits this long for its `!light yes`. */
 export const LIGHT_PREVIEW_MS = 5 * 60_000;
@@ -79,6 +86,31 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
     return undefined;
   };
   const columnTop = (x: number, z: number): number | undefined => world.chunks.topY(x, z);
+  /** Track RF26 (F1): the columns of an area in chunks not loaded now, and the one nearest the bot. */
+  const unloaded = (b: { min: Vec3; max: Vec3 }): { columns: number; at: { x: number; z: number } } | undefined => {
+    const me = d.position();
+    let columns = 0;
+    let at: { x: number; z: number } | undefined;
+    let best = Infinity;
+    for (let cx = b.min.x >> 4; cx <= b.max.x >> 4; cx++)
+      for (let cz = b.min.z >> 4; cz <= b.max.z >> 4; cz++) {
+        const x0 = Math.max(b.min.x, cx * 16);
+        const z0 = Math.max(b.min.z, cz * 16);
+        if (columnTop(x0, z0) !== undefined) continue;
+        const x1 = Math.min(b.max.x, cx * 16 + 15);
+        const z1 = Math.min(b.max.z, cz * 16 + 15);
+        columns += (x1 - x0 + 1) * (z1 - z0 + 1);
+        // the chunk's cell of the area nearest the bot
+        const x = me ? Math.max(x0, Math.min(x1, Math.floor(me.x))) : x0;
+        const z = me ? Math.max(z0, Math.min(z1, Math.floor(me.z))) : z0;
+        const dd = me ? (x + 0.5 - me.x) ** 2 + (z + 0.5 - me.z) ** 2 : 0;
+        if (dd < best) {
+          best = dd;
+          at = { x, z };
+        }
+      }
+    return at ? { columns, at } : undefined;
+  };
   const notLoaded = (b: { min: Vec3; max: Vec3 }): string | undefined => {
     for (let cx = b.min.x >> 4; cx <= b.max.x >> 4; cx++)
       for (let cz = b.min.z >> 4; cz <= b.max.z >> 4; cz++) {
@@ -97,40 +129,36 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
       columnTop,
       position: () => d.position(),
       avoid,
-      goto: (goal) => mover.goto(goal),
+      unloaded,
+      probe: async (goal, from) => {
+        const r = await probePath(skills.nav, goal, from, { nodes: LIGHT_PROBE_NODES, ms: LIGHT_PROBE_MS, body: true });
+        if (!r) return { status: 'partial' };
+        if (r.status === 'found') return { status: 'found', blocks: pathBlocks(r.path) };
+        // (an exhaustive search that met no cell not loaded: no way there without digging or placing)
+        return r.status === 'none' || (!r.limited && !r.unknown) ? { status: 'none' } : { status: 'partial' };
+      },
+      goto: (goal, o) => mover.goto(goal, o),
       place: (p, o) => skills.place(p, o),
       carried: torches,
-      getTorches: async (n, cancelled) => {
+      // Track RF26 (F5): crafted from what is carried first, only the shortfall fetched (skills/light/torches.ts)
+      getTorches: (n, cancelled) => {
         const supply = supplyOf(d.task);
-        if (supply && torches() < n) await supply.ensure('torch', n, { cancelled, home: true });
-        if (torches() >= n || cancelled()) return undefined;
         const craft = craftControlOf(d.task);
-        if (!craft) return `${torches()} of ${torchWords(n)}: no crafter to make more`;
-        const plan = () => planChain(craft.recipes, [{ item: 'torch', n }], slots(), craft.chainOptions());
-        let p = plan();
-        // what the craft lacks (coal or charcoal, sticks or wood), from the boxes and the home chests
-        if (p.missing.length && supply) {
-          for (const leaf of p.missing) {
-            const r = await supply.ensure(leaf.item, supply.loose(leaf.item) + leaf.n, { cancelled, home: true });
-            if (cancelled()) return undefined;
-            if (leaf.item === 'coal' && r.loose < leaf.n) await supply.ensure('charcoal', supply.loose('charcoal') + leaf.n, { cancelled, home: true });
-          }
-          p = plan();
-        }
-        // short: as many as the materials make (4 a craft)
-        let make = n;
-        while (p.missing.length && make > torches()) {
-          make = Math.max(torches(), make - 4);
-          p = planChain(craft.recipes, [{ item: 'torch', n: make }], slots(), craft.chainOptions());
-        }
-        for (const s of p.missing.length ? [] : p.steps) {
-          const r = await craft.crafter.craft(s.item, s.n, cancelled);
-          if (cancelled()) return undefined;
-          if (!r.ok) return `could not craft ${s.item} (${r.reason})`;
-        }
-        if (torches() >= n) return undefined;
-        const what = p.missing.length ? p.missing.map((m) => `${m.n} ${m.item}`).join(', ') : 'materials';
-        return `${torches()} of ${torchWords(n)}: short of ${what} (coal or charcoal and sticks)`;
+        return getTorches(
+          {
+            carried: torches,
+            ...(craft
+              ? {
+                  chain: (k: number) => planChain(craft.recipes, [{ item: 'torch', n: k }], slots(), craft.chainOptions()),
+                  craft: (item: string, k: number, c: () => boolean) => craft.crafter.craft(item, k, c),
+                }
+              : {}),
+            ...(supply ? { ensure: (item: string, k: number, c: () => boolean) => supply.ensure(item, k, { cancelled: c, home: true }), loose: (item: string) => supply.loose(item) } : {}),
+            log,
+          },
+          n,
+          cancelled,
+        );
       },
       log,
     };
@@ -143,15 +171,17 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
     return planArea({ blockAt: (p) => world.blockAt(p), columnTop, avoid }, a.box);
   };
 
-  const startSurvival = (a: LightArgs, reply: (line: string) => void): void => {
+  const startSurvival = (a: LightArgs, reply: (line: string, tag?: TagLike) => void): void => {
     const job = new LightJob(jobDeps(), a.box);
     const p = new LightProcess(job, a.label, () => skills.cancel());
     proc = p;
     processes.add(p);
-    void p.outcome.then((r) => reply(r.why ?? `light: ${r.state}`));
+    // Track RF26 (F6): the end line is the job's own (`light: done: ...`), said where the asker sees it (an end line is
+    // quiet: at the verbose level a late reply reached no one in the game); a stop says its own line
+    void p.outcome.then((r) => reply(r.why ?? `light: ${r.state}`, r.by === undefined ? 'quiet' : undefined));
   };
 
-  const run = (a: LightArgs, sender: Sender, reply: (line: string) => void): void => {
+  const run = (a: LightArgs, sender: Sender, reply: (line: string, tag?: TagLike) => void): void => {
     const p = planNow(a);
     if (typeof p === 'string') return reply(p);
     const lines = lightPreview(a.label, p, carried(world.inventory.slots, 'torch'), a.instant);

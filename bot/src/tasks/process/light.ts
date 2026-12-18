@@ -6,19 +6,33 @@ import { done, failed, partial, type JobResult } from './result.ts';
 
 const torches = (n: number): string => `${n} torch${n === 1 ? '' : 'es'}`;
 
-/** The end line of a `!light`: what it placed, in how long, and the spots still dark. */
+/** Decision 0150: how a `!light` ended: done only with no dark spot left in an area wholly seen (Track RF26). */
+export function lightState(e: LightEnd): JobResult['state'] {
+  if (!e.darkAfter && !e.unseen) return 'done';
+  return e.placed ? 'partial' : 'failed';
+}
+
+/**
+ * The end line of a `!light`: its state, what it placed, in how long, the spots still dark and why. Track RF26: the
+ * state's head is the line's own (`light: done: ...`, `light: partly done: ...`, `light: failed: ...`: the job-end
+ * wrapper says it as it is, never `light: done: light: ...`), and "no dark spawn spot left" only over an area seen.
+ */
 export function lightEndLine(label: string, e: LightEnd): string {
   const secs = Math.max(1, Math.round(e.ms / 1000));
-  const dark = e.darkAfter ? `; ${e.darkAfter} spawn spot${e.darkAfter === 1 ? '' : 's'} still dark${e.why ? ` (${e.why})` : ''}` : '';
-  return `light: ${label}: ${e.placed ? `placed ${torches(e.placed)}` : 'no torch placed'} in ${secs} s${e.darkAfter ? '' : ', no dark spawn spot left'}${dark}`;
+  const state = lightState(e);
+  const head = `light: ${state === 'partial' ? 'partly done' : state}: ${label}: ${e.placed ? `placed ${torches(e.placed)}` : 'no torch placed'} in ${secs} s`;
+  if (state === 'done') return `${head}, no dark spawn spot left`;
+  const unseen = e.unseen ? `; ${e.unseen} column${e.unseen === 1 ? '' : 's'} of the area not seen (not loaded): walk near ${e.unseen === 1 ? 'it' : 'them'} and run it again` : '';
+  const dark = e.darkAfter ? `; ${e.darkAfter} spawn spot${e.darkAfter === 1 ? '' : 's'} ${e.unseen ? 'seen ' : ''}still dark` : '';
+  return `${head}${dark}${unseen}${e.why ? ` (${e.why})` : ''}`;
 }
 
 /** Decision 0150: how a `!light` ended. */
 export function lightResult(label: string, e: LightEnd): JobResult {
   const line = lightEndLine(label, e);
   const counts = { got: e.placed, wanted: e.planned };
-  if (!e.darkAfter) return done(line, counts);
-  return e.placed ? partial(line, counts) : failed(line, counts);
+  const state = lightState(e);
+  return state === 'done' ? done(line, counts) : state === 'partial' ? partial(line, counts) : failed(line, counts);
 }
 
 export class LightProcess extends BaseProcess {

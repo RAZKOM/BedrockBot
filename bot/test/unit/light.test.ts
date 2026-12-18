@@ -287,7 +287,7 @@ describe('the survival job', () => {
     expect(end.darkBefore).toBe(21 * 21);
     expect(end.darkAfter).toBe(0);
     expect(lightResult('21 round me', end).state).toBe('done');
-    expect(lightEndLine('21 round me', end)).toBe(`light: 21 round me: placed ${planned} torches in 1 s, no dark spawn spot left`);
+    expect(lightEndLine('21 round me', end)).toBe(`light: done: 21 round me: placed ${planned} torches in 1 s, no dark spawn spot left`);
   });
 
   it('short of torches: the ones that light the most go first, and it says why the rest are dark', async () => {
@@ -310,7 +310,7 @@ describe('the survival job', () => {
 // ---- instant, the words --------------------------------------------------------------------------------------------
 
 describe('instant and the words', () => {
-  it('instant: one /setblock ... keep a torch, saved for !undo first', () => {
+  it('instant: one /setblock ... keep a torch; the torches are the undo (Track RF26: no structure saved)', () => {
     const t = [
       { p: { x: 1, y: 2, z: 3 }, facing: 'top' },
       { p: { x: 9, y: 2, z: -4 }, facing: 'north' },
@@ -318,8 +318,8 @@ describe('instant and the words', () => {
     const p = lightPlan(t, { torches: 2, area: '8 round me', dark: 40 });
     expect(p.steps.map((s) => s.cmd)).toEqual(['/setblock 1 2 3 torch ["torch_facing_direction"="top"] keep', '/setblock 9 2 -4 torch ["torch_facing_direction"="north"] keep']);
     expect(p.steps.every((s) => sendable(s.cmd))).toBe(true);
-    expect(p.saves.length).toBe(1);
-    expect(p.saves[0]).toEqual({ min: { x: 1, y: 2, z: -4 }, max: { x: 9, y: 2, z: 3 } });
+    expect(p.saves).toEqual([]);
+    expect(p.light?.bounds).toEqual({ min: { x: 1, y: 2, z: -4 }, max: { x: 9, y: 2, z: 3 } });
     expect(p.label).toBe('light 2 torches in 8 round me');
   });
 

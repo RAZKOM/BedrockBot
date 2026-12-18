@@ -115,6 +115,8 @@ import {
   type SaveAsk,
   type Site,
   torchWords,
+  droppedWords,
+  type UndoEntry,
 } from '../skills/operator/operator.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
@@ -809,6 +811,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     let undoN: number | undefined;
     let names: string[] = [];
     let saveMs = 0;
+    /** Track RF26: undo entries pushed out of the book by this job (said in its end line). */
+    const dropped: UndoEntry[] = [];
     if (plan.saves.length) {
       undoN = book.takeNumber();
       names = undoNames(undoN, plan.saves.length);
@@ -834,11 +838,16 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         })),
       });
       deleteLater(out.flatMap((e) => e.parts.map((p) => p.name)));
+      dropped.push(...out);
     }
     // 2. the parts (Track B37: one a player stands in waits for them, the others go on)
     let changed = 0;
     let doneParts = 0;
     let lightSkipped = 0;
+    // (Track RF26: the torches an instant `!light` set, its undo entry; a torch undo's cells no longer a torch)
+    const torchesSet: Vec3[] = [];
+    let torchesGone = 0;
+    const torchUndo = plan.kind === 'undo' && !!plan.undo?.torches;
     const why = await sendAround(
       plan.steps,
       gate,
@@ -859,6 +868,13 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
           doneParts++;
           return undefined;
         }
+        if (plan.light && r.ok) torchesSet.push({ ...s.box.min });
+        // (Track RF26: a torch taken away or replaced since: nothing to take away there, the rest go on)
+        if (torchUndo && !r.ok && !r.error && !/permission|unknown/i.test(r.messageId ?? '')) {
+          torchesGone++;
+          doneParts++;
+          return undefined;
+        }
         // (Track B33: a build's command that found its cells as planned already changed nothing: no refusal)
         if (!r.ok && !(plan.build && unchanged(r))) return `the server refused ${plan.build ? `command ${doneParts + 1} (${s.cmd.split(' ')[0]})` : `part ${doneParts + 1}`}: ${serverWords(r)}`;
         changed += plan.kind === 'fill' ? changedOf(r) : 0;
@@ -867,6 +883,14 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       },
       whole ? (s) => walkNear(s.box, `part ${doneParts + 1}`, whole, plan.label, '!undo yes', gate) : undefined,
     );
+    // Track RF26: an instant `!light`'s undo is the torches it set (no structure saved, none pushed out)
+    if (plan.light && torchesSet.length) {
+      const out = book.addUndo({ n: book.takeNumber(), label: plan.label, at: now(), parts: [], torches: torchesSet });
+      deleteLater(out.flatMap((e) => e.parts.map((p) => p.name)));
+      dropped.push(...out);
+    }
+    const lost = droppedWords(dropped);
+    if (lost) log.info(`operator: ${plan.label}: ${lost}`);
     const secs = ((now() - t0) / 1000).toFixed(1);
     const saved = plan.saves.length ? `; saving for !undo took ${(saveMs / 1000).toFixed(1)} s` : '';
     log.info(`operator: ${plan.label}: ${doneParts} of ${plural(plan.steps.length, 'part')}, ${plural(plan.saves.length, 'save')} in ${saveMs} ms, ${secs} s in all${why ? `; ${why}` : ''}`);
@@ -876,13 +900,15 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       if (!why) {
         book.dropUndo(e.n);
         deleteLater(e.parts.map((p) => p.name));
+        if (torchUndo) return done(`undo: took away ${torchWords(plan.steps.length - torchesGone)} of ${e.label} in ${secs} s${torchesGone ? ` (${torchesGone} no longer there)` : ''}`, counts);
         return done(`undo: put back ${blocksWord(plan.blocks)} of ${e.label} in ${secs} s`, counts);
       }
       return doneParts ? partial(`undo: ${doneParts} of ${plural(plan.steps.length, 'part')} put back, then ${why}; !undo yes tries again`, counts) : failed(`undo: failed: ${why}`, counts);
     }
     const what = blocksWord(plan.kind === 'fill' ? changed || plan.blocks : plan.blocks);
-    if (!why && plan.light) return done(`light: done: ${torchWords(plan.steps.length - lightSkipped)} in ${secs} s${lightSkipped ? ` (${lightSkipped} left out: the cell was taken)` : ''}; !undo takes them away`, { got: plan.steps.length - lightSkipped, wanted: plan.steps.length });
-    if (!why) return done(`${cmd}: done: ${what} in ${secs} s (${plan.steps.length} command${plan.steps.length === 1 ? '' : 's'}${saved}); !undo puts it back`, counts);
+    const lostNote = lost ? `; ${lost}` : '';
+    if (!why && plan.light) return done(`light: done: ${torchWords(plan.steps.length - lightSkipped)} in ${secs} s${lightSkipped ? ` (${lightSkipped} left out: the cell was taken)` : ''}; !undo takes them away${lostNote}`, { got: plan.steps.length - lightSkipped, wanted: plan.steps.length });
+    if (!why) return done(`${cmd}: done: ${what} in ${secs} s (${plan.steps.length} command${plan.steps.length === 1 ? '' : 's'}${saved}); !undo puts it back${lostNote}`, counts);
     if (doneParts === 0 && undoN !== undefined) {
       // nothing changed: the saves are not an undo
       book.dropUndo(undoN);
@@ -1394,7 +1420,16 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
         madeHere.push(...names);
         const undoParts = boxes.map((box, k) => ({ name: names[k]!, min: box.min, max: box.max, ...(many || resumeOf !== undefined ? { g } : {}) }));
         g++;
-        if (first) deleteLater(book.addUndo({ n: undoN, label: plan.label, at: now(), parts: undoParts }).flatMap((e) => e.parts.map((p) => p.name)));
+        if (first) {
+          const out = book.addUndo({ n: undoN, label: plan.label, at: now(), parts: undoParts });
+          deleteLater(out.flatMap((e) => e.parts.map((p) => p.name)));
+          // (Track RF26: an undo pushed out is said)
+          const lost = droppedWords(out);
+          if (lost) {
+            log.info(`operator: ${plan.label}: ${lost}`);
+            w.reply(`build: ${lost}`, 'quiet');
+          }
+        }
         else book.extendUndo(undoN, undoParts);
         keepResume();
         return undefined;
