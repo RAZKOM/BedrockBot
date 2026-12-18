@@ -452,16 +452,18 @@ export class ExtraCrops {
 /**
  * `other crops: 6 melon, 3 cocoa; planted again 3 of 3 cocoa; 30 items picked up (...)` for the end line; empty when
  * the passes did nothing. Track RF27: the plantings again by crop, the ones not done and why (`planted again 1 of 3
- * cocoa, 2 of 2 nether wart (2 not: out of reach)`).
+ * cocoa, 2 of 2 nether wart (2 not: out of reach)`). Track RF28: `harvest` false (a run for that crop alone, whose
+ * outcome says its harvest): without the harvest's counts (`planted again 3 of 3 cocoa; 8 cocoa_beans picked up`);
+ * the items of one kind said once (`8 cocoa_beans picked up`, not `8 items picked up (8 cocoa_beans)`).
  */
-export function extraDone(s: ExtraStats): string {
+export function extraDone(s: ExtraStats, o: { harvest?: boolean } = {}): string {
   const h = kindCounts(s.harvested);
   if (!h) return '';
-  const got = Object.entries(s.items)
-    .filter(([, n]) => n > 0)
-    .map(([k, n]) => `${n} ${k}`)
-    .join(', ');
-  return `other crops: ${h}${replantWords(s)}${got ? `; ${plural(Object.values(s.items).reduce((a, n) => a + n, 0), 'item')} picked up (${got})` : ''}`;
+  const kinds = Object.entries(s.items).filter(([, n]) => n > 0);
+  const got = kinds.map(([k, n]) => `${n} ${k}`).join(', ');
+  const items = kinds.length === 1 ? `; ${got} picked up` : got ? `; ${plural(Object.values(s.items).reduce((a, n) => a + n, 0), 'item')} picked up (${got})` : '';
+  const replant = replantWords(s);
+  return o.harvest === false ? `${replant.replace(/^; /, '')}${items}`.replace(/^; /, '') : `other crops: ${h}${replant}${items}`;
 }
 
 /** `; planted again 1 of 3 cocoa, 2 of 2 nether wart (2 not: out of reach)`; empty when none was tried. */

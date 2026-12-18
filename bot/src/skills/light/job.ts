@@ -18,6 +18,15 @@
 //             this job (`out of reach`)
 //   refused   a torch the server refused: its cell, and that support's block for that kind of torch, are not planned
 //             again this job (the planner takes a neighbour); the end line says how many and why spots stay dark
+//
+// Track RF28 (Realm check 28):
+//   bound     the probe is the walk's own: the walk's bound (`spotBound`, as GotoOptions.maxWay) and no fall that hurts
+//             (the walks take none either, LIGHT_WALK). Unbounded, the probe searched the castle's hill to its 40 000
+//             nodes and said `partial` for 34 of 34 spots in its tower tops; the walks then planned with the falls that
+//             hurt and 3 of them walked 99 to 193 blocks in 19 to 38 s. Bounded it is exhaustive within the bound: `none`
+//             in well under a second. And each walk is capped in blocks walked (`maxWalk`), not only per plan
+//   craft     the torches the preview counted are crafted from the coal or charcoal and sticks carried before the first
+//             walk (the castle's 16 were crafted after its 487-block walk); a fetch from home still waits for the plan
 import type { Vec3 } from '../../world/types.ts';
 import type { PlaceOptions } from '../place/place.ts';
 import type { NavGoal } from '../nav/goals.ts';
@@ -45,8 +54,10 @@ export const SPOT_TICKS_A_BLOCK = 8;
 export const SPOT_WAY_FACTOR = 3;
 export const SPOT_WAY_SLACK = 24;
 
-/** The light walks' rule: nothing dug, nothing placed, whatever the settings say (Track RF26, F2). */
-export const LIGHT_WALK: Readonly<GotoOptions> = Object.freeze({ allowBreak: false, allowPlace: false, digWay: false });
+/** The light walks' rule: nothing dug, nothing placed, whatever the settings say (Track RF26, F2); no fall that hurts (Track RF28). */
+export const LIGHT_WALK: Readonly<GotoOptions> = Object.freeze({ allowBreak: false, allowPlace: false, digWay: false, hurtFalls: false });
+/** Track RF28: a walk is capped at this many times its bound in blocks walked (GotoOptions.maxWalk). */
+export const SPOT_WALK_FACTOR = 1.25;
 
 export interface LightArea { min: Vec3; max: Vec3 }
 
@@ -65,14 +76,19 @@ export interface LightJobDeps {
    * the bot; none: the area is loaded.
    */
   unloaded?(area: LightArea): { columns: number; at: { x: number; z: number } } | undefined;
-  /** A bounded walking plan from `from` (no dig, no place); undefined: none tried (the walk is capped all the same). */
-  probe?(goal: NavGoal, from: Vec3): Promise<ProbeVerdict>;
+  /**
+   * A walking plan from `from` (no dig, no place, no fall that hurts) within `maxWay` blocks of flat walking (the walk's
+   * bound, Track RF28); undefined: none tried (the walk is capped all the same).
+   */
+  probe?(goal: NavGoal, from: Vec3, maxWay: number): Promise<ProbeVerdict>;
   goto(goal: NavGoal, opts: GotoOptions): Promise<{ ok: boolean; reason?: string }>;
   place(p: Vec3, opts: PlaceOptions): Promise<{ ok: boolean; reason?: string }>;
   /** Torches in the inventory. */
   carried(): number;
   /** Get torches until `n` are carried (craft from what is carried, then boxes, home); why not, when short. */
   getTorches(n: number, cancelled: () => boolean): Promise<string | undefined>;
+  /** Track RF28: craft torches up to `n` carried from the materials carried only (no walk); why not, when it failed. */
+  craftCarried?(n: number, cancelled: () => boolean): Promise<string | undefined>;
   log?: { info(m: string): void };
 }
 
@@ -128,12 +144,23 @@ export function walkOrder(spots: readonly TorchSpot[], from: Vec3 | undefined): 
   return out;
 }
 
-/** How a torch's walk is capped: by its probed way, else by the straight line (Track RF26, F2). */
-export function spotWalk(from: Vec3 | undefined, p: Vec3, probe: ProbeVerdict | undefined): GotoOptions {
+/** The bound of a walk to `p` with no probed way (blocks of flat walking): the straight line times SPOT_WAY_FACTOR, plus SPOT_WAY_SLACK. */
+export function spotBound(from: Vec3 | undefined, p: Vec3): number {
   const straight = from ? Math.hypot(p.x + 0.5 - from.x, p.y - from.y, p.z + 0.5 - from.z) : 64;
-  if (probe?.status === 'found') return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + Math.ceil(probe.blocks * SPOT_TICKS_A_BLOCK)), maxWay: Math.ceil(probe.blocks * 1.5 + SPOT_WAY_SLACK) };
-  const way = Math.ceil(straight * SPOT_WAY_FACTOR + SPOT_WAY_SLACK);
-  return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + way * SPOT_TICKS_A_BLOCK), maxWay: way };
+  return Math.ceil(straight * SPOT_WAY_FACTOR + SPOT_WAY_SLACK);
+}
+
+/**
+ * How a torch's walk is capped: by its probed way, else by the straight line (Track RF26, F2); in blocks walked too
+ * (Track RF28: `maxWalk`, the bound times SPOT_WALK_FACTOR).
+ */
+export function spotWalk(from: Vec3 | undefined, p: Vec3, probe: ProbeVerdict | undefined): GotoOptions {
+  if (probe?.status === 'found') {
+    const way = Math.ceil(probe.blocks * 1.5 + SPOT_WAY_SLACK);
+    return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + Math.ceil(probe.blocks * SPOT_TICKS_A_BLOCK)), maxWay: way, maxWalk: Math.ceil(way * SPOT_WALK_FACTOR) };
+  }
+  const way = spotBound(from, p);
+  return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + way * SPOT_TICKS_A_BLOCK), maxWay: way, maxWalk: Math.ceil(way * SPOT_WALK_FACTOR) };
 }
 
 export class LightJob {
@@ -159,11 +186,15 @@ export class LightJob {
   private readonly deps: LightJobDeps;
   readonly area: LightArea;
   private readonly now: () => number;
+  /** Track RF28: the torches the preview counted (crafted from what is carried before the first walk). */
+  private readonly expect: number | undefined;
+  private craftedFirst = false;
 
-  constructor(deps: LightJobDeps, area: LightArea, now: () => number = Date.now) {
+  constructor(deps: LightJobDeps, area: LightArea, now: () => number = Date.now, expect?: number) {
     this.deps = deps;
     this.area = area;
     this.now = now;
+    this.expect = expect;
   }
 
   /** `3 of 12 torches placed` */
@@ -214,11 +245,12 @@ export class LightJob {
     const d = this.deps;
     const goal: NavGoal = { type: 'getToBlock', p: s.p, reach: TORCH_REACH };
     const from = d.position();
-    // a cell not loaded is not probed: the walk loads it
-    const pr = from && d.probe && d.blockAt(s.p) ? await d.probe(goal, from) : undefined;
+    // a cell not loaded is not probed: the walk loads it. Track RF28: within the walk's own bound
+    const bound = spotBound(from, s.p);
+    const pr = from && d.probe && d.blockAt(s.p) ? await d.probe(goal, from, bound) : undefined;
     if (cancelled()) return 'cancelled';
     if (pr?.status === 'none') {
-      d.log?.info(`light: ${s.p.x} ${s.p.y} ${s.p.z} is out of reach on foot (no way without digging or placing)`);
+      d.log?.info(`light: ${s.p.x} ${s.p.y} ${s.p.z} is out of reach on foot (no way within ${bound} blocks without digging, placing or a fall that hurts)`);
       return 'out';
     }
     const g = await d.goto(goal, spotWalk(from, s.p, pr));
@@ -233,6 +265,12 @@ export class LightJob {
     this.t0 ??= this.now();
     const d = this.deps;
     let why: string | undefined;
+    // Track RF28: the preview's torches crafted from what is carried before any walk (the walk to see the area first)
+    if (!this.craftedFirst && this.expect && d.craftCarried && d.carried() < this.expect) {
+      this.craftedFirst = true;
+      const short = await d.craftCarried(this.expect, cancelled);
+      if (short) d.log?.info(`light: ${short}`);
+    }
     let plan = await this.planSeen(cancelled);
     this.planned ??= plan.torches.length;
     this.darkBefore ??= plan.dark.length;

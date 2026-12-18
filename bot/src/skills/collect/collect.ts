@@ -98,6 +98,14 @@ export const MISSED_MOVE = 0.5;
 /** `missed` keeps at most this many items: past it, the items no longer in the world are dropped from it. */
 export const MISSED_KEEP = 256;
 
+/**
+ * Track RF28: how far over the item's cell (`cellY`) the feet may stand for the server to hand over an item lying at
+ * `itemY`: its pickup box reaches 0.5 under the feet (the item's own box, 0.25 high, is left as slack).
+ */
+export function pickupAbove(itemY: number, cellY: number): number {
+  return itemY + 0.5 - cellY;
+}
+
 /** Drops never worth a walk that digs or places: saplings, sticks, apples, seeds. */
 export function isMinorDrop(name: string): boolean {
   const n = name.startsWith('minecraft:') ? name.slice(10) : name;
@@ -222,7 +230,10 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     // The second approach goes onto the item's floor only: `getToBlock` can be met already where the bot stands, beside
     // the cell but out of the server's pickup box for an item at a cell corner (wood-fell e2e 2026-10-30: two goto's of
     // 0 blocks, then the log was given up).
-    const near: NavGoal = { type: 'near', p: { x: e.pos.x, y: cell.y, z: e.pos.z }, r: opts.near ?? 0.8 };
+    // Track RF28: never from a floor a block over the item's (the server's box reaches 0.5 under the feet: a cocoa bean in
+    // a hole beside the garden was walked to 3 times from its edge, within `near`'s 1.5, and left: `giving up`)
+    const above = pickupAbove(e.pos.y, cell.y);
+    const near: NavGoal = { type: 'near', p: { x: e.pos.x, y: cell.y, z: e.pos.z }, r: opts.near ?? 0.8, above };
     const goal: NavGoal = n >= 2 ? near : { type: 'any', goals: [near, { type: 'getToBlock', p: cell, reach: 1.6, face: false, low: 2, high: 0 }] };
     // decision 0127: a pickup is worth a short way only (nearWay): an item no such way reaches ends
     // `unreachable` in a few ticks (then the hard walk, or the next item) instead of whole-world searches until the timeout
@@ -248,7 +259,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
       const size0 = record.size;
       // onto the item's own floor: a walk that may place stops at the first goal it can, and the `getToBlock` member (2 below
       // the item, beside it) ended on a 2-block pillar out of the pickup reach of an item lying at a cell corner (e2e, 1 of 5)
-      const onFloor: NavGoal = { type: 'near', p: { x: e.pos.x, y: cell.y, z: e.pos.z }, r: opts.near ?? 0.8 };
+      const onFloor: NavGoal = { type: 'near', p: { x: e.pos.x, y: cell.y, z: e.pos.z }, r: opts.near ?? 0.8, above };
       const h = await deps.hardGoto!(onFloor, { allowBreak: true, allowPlace: true, timeoutTicks: perWalk }, record, opts.hardBlocks ?? 8);
       if (h.ok) {
         for (let i = 0; i < 10 && deps.entities().has(e.runtimeId); i++) await deps.waitTicks(1);

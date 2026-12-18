@@ -464,6 +464,14 @@ export const torchWords = (n: number): string => `${n} torch${n === 1 ? '' : 'es
  * build's save out of the undo book): the torches set are the undo entry (`torches`), taken away by `/fill ... air
  * replace torch` (torchUndoCommand), a torch at a time, so whatever was put in a cell since stays.
  */
+/**
+ * The end line of an instant `!light`: `light: done: <area>: 12 torches in 1.7 s; !undo takes them away`. Track RF28:
+ * the area named, as the survival end line names it (the Realm's said `light: done: 12 torches in 1.7 s; ...`).
+ */
+export function lightDoneLine(area: string, placed: number, secs: string, skipped: number, lostNote = ''): string {
+  return `light: done: ${area}: ${torchWords(placed)} in ${secs} s${skipped ? ` (${skipped} left out: the cell was taken)` : ''}; !undo takes them away${lostNote}`;
+}
+
 export function lightPlan(torches: readonly { p: Vec3; facing: string }[], info: LightInfo): OpPlan {
   const steps: OpStep[] = torches.map((t) => ({ cmd: `/setblock ${at(t.p)} torch ["torch_facing_direction"="${t.facing}"] keep`, box: { min: { ...t.p }, max: { ...t.p } } }));
   const bounds = boundsOf(steps.map((s) => s.box));

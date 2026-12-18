@@ -116,6 +116,7 @@ import {
   type Site,
   torchWords,
   droppedWords,
+  lightDoneLine,
   type UndoEntry,
 } from '../skills/operator/operator.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -907,7 +908,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     }
     const what = blocksWord(plan.kind === 'fill' ? changed || plan.blocks : plan.blocks);
     const lostNote = lost ? `; ${lost}` : '';
-    if (!why && plan.light) return done(`light: done: ${torchWords(plan.steps.length - lightSkipped)} in ${secs} s${lightSkipped ? ` (${lightSkipped} left out: the cell was taken)` : ''}; !undo takes them away${lostNote}`, { got: plan.steps.length - lightSkipped, wanted: plan.steps.length });
+    if (!why && plan.light) return done(lightDoneLine(plan.light.area, plan.steps.length - lightSkipped, secs, lightSkipped, lostNote), { got: plan.steps.length - lightSkipped, wanted: plan.steps.length });
     if (!why) return done(`${cmd}: done: ${what} in ${secs} s (${plan.steps.length} command${plan.steps.length === 1 ? '' : 's'}${saved}); !undo puts it back${lostNote}`, counts);
     if (doneParts === 0 && undoN !== undefined) {
       // nothing changed: the saves are not an undo

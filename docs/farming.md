@@ -81,13 +81,16 @@ is ripe, nearest first:
 | nether wart | stage 3, on soul sand | breaks it and plants one back |
 
 The first line names them: `farm: other crops: 2 melon, 6 sugar cane, 3 sweet berries to harvest; 4 sweet berries
-growing`, and the end line counts them by crop: `farm: done, ... 19 harvested (9 wheat, 2 melon, 6 sugar cane, ...),
-...; other crops: 2 melon, 6 sugar cane, 3 cocoa, 2 nether wart; planted again 3 of 3 cocoa, 2 of 2 nether wart; 31
-items picked up (...)`. The cocoa and the wart are planted again after the drops are picked up; when the pickup walk
-took the bot out of reach of the log or the soul sand, or left it standing in the cell to plant, it steps beside the
-cell first. A planting that still fails is counted and named: `planted again 1 of 3 cocoa (2 not: out of reach)`. With
-no farmland near, `!farm` still harvests the other crops. `!farm 16 melon` does only the melons; the field is left
-alone.
+growing`, and the end line says each count once: the farmland's, then the other crops' by crop: `farm: done, ...; 9
+harvested, 9 planted, 0 bone meal, 1 deposit trip; other crops: 2 melon, 6 sugar cane, 3 cocoa, 2 nether wart; planted
+again 3 of 3 cocoa, 2 of 2 nether wart; 31 items picked up (...)`. The cocoa and the wart are planted again after the
+drops are picked up; when the pickup walk took the bot out of reach of the log or the soul sand, or left it standing in
+the cell to plant, it steps beside the cell first. A drop that fell into a hole is picked up from the hole's floor
+(the server hands an item over only within half a block under the feet). A planting that still fails is counted and
+named: `planted again 1 of 3 cocoa (2 not: out of reach)`. With no farmland near, `!farm` still harvests the other
+crops (the farmland's counts are then left out). `!farm 16 melon` does only the melons; the field is left alone, and
+the end line does not say the harvest twice: `farm: done, 3 cocoa harvested (3 growing); planted again 3 of 3 cocoa; 8
+cocoa_beans picked up`.
 
 When the inventory fills, it stores what the chest rules allow and goes on; with nothing it may store it says
 `farm: inventory full and nothing the deposit may store; 4 other crops left` and ends.

@@ -16,9 +16,9 @@ import { loadDesign } from '../skills/build/design/store.ts';
 import { LIGHT_USAGE, parseLightArgs, type LightArgs } from '../skills/light/args.ts';
 import { LightJob, planArea, type LightJobDeps } from '../skills/light/job.ts';
 import type { LightPlan } from '../skills/light/plan.ts';
-import { getTorches } from '../skills/light/torches.ts';
+import { craftableTorches, craftCarried, getTorches, type TorchPorts } from '../skills/light/torches.ts';
 import { lightPlan, torchWords } from '../skills/operator/operator.ts';
-import { pathBlocks, probePath } from '../skills/home/reach.ts';
+import { pathBlocks, probePath, type ProbeNav } from '../skills/home/reach.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import type { Vec3 } from '../world/types.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -34,6 +34,20 @@ import { operatorOf } from './commands-operator.ts';
 export const LIGHT_PROBE_NODES = 40_000;
 export const LIGHT_PROBE_MS = 1000;
 
+/**
+ * A torch's walk probed (Track RF26, F2) by the walk's own rules (Track RF28): its bound (`maxWay`, blocks of flat
+ * walking), no dig, no place, no fall that hurts. `none`: an exhaustive search within the bound that met no cell not
+ * loaded: no way there that the walk may take.
+ */
+export function lightProbe(nav: ProbeNav): NonNullable<LightJobDeps['probe']> {
+  return async (goal, from, maxWay) => {
+    const r = await probePath(nav, goal, from, { nodes: LIGHT_PROBE_NODES, ms: LIGHT_PROBE_MS, body: true, maxWay, noHurtFalls: true });
+    if (!r) return { status: 'partial' };
+    if (r.status === 'found') return { status: 'found', blocks: pathBlocks(r.path) };
+    return r.status === 'none' || (!r.limited && !r.unknown) ? { status: 'none' } : { status: 'partial' };
+  };
+}
+
 /** A survival preview waits this long for its `!light yes`. */
 export const LIGHT_PREVIEW_MS = 5 * 60_000;
 
@@ -43,8 +57,11 @@ export function lightProcessOf(task: object): LightProcess | undefined {
   return current.get(task)?.();
 }
 
-/** The preview lines of a plan (the counts before anything is placed). */
-export function lightPreview(label: string, p: LightPlan, have: number, instant: boolean): string[] {
+/**
+ * The preview lines of a plan (the counts before anything is placed). `craftable`: the torches the coal or charcoal and
+ * sticks carried make on top of those carried (Track RF28: `0 carried, 16 can be crafted from what I carry`).
+ */
+export function lightPreview(label: string, p: LightPlan, have: number, instant: boolean, craftable = 0): string[] {
   if (!p.dark.length) return [`light: ${label}: no dark spawn spot (${p.spots} spot${p.spots === 1 ? '' : 's'}, all lit)`];
   const kinds = (['wall', 'post', 'floor'] as const)
     .map((k) => [k, p.torches.filter((t) => t.kind === k).length] as const)
@@ -52,7 +69,7 @@ export function lightPreview(label: string, p: LightPlan, have: number, instant:
     .map(([k, n]) => `${n} on ${k === 'wall' ? 'walls' : k === 'post' ? 'posts' : 'floors'}`)
     .join(', ');
   const day = p.darkDay ? ` (${p.darkDay} dark by day too)` : '';
-  const lines = [`light: ${label}: ${p.dark.length} dark spawn spot${p.dark.length === 1 ? '' : 's'} of ${p.spots}${day}: ${torchWords(p.torches.length)}${kinds ? ` (${kinds})` : ''}${instant ? ' by /setblock' : `; ${have} carried`}`];
+  const lines = [`light: ${label}: ${p.dark.length} dark spawn spot${p.dark.length === 1 ? '' : 's'} of ${p.spots}${day}: ${torchWords(p.torches.length)}${kinds ? ` (${kinds})` : ''}${instant ? ' by /setblock' : `; ${have} carried${craftable > 0 ? `, ${craftable} can be crafted from what I carry` : ''}`}`];
   const skipped = Object.entries(p.skipped)
     .filter(([why]) => why !== 'taken')
     .map(([why, n]) => `${n} ${why}`)
@@ -71,7 +88,7 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
   const designs = designDir(extra.values ?? {});
   let proc: LightProcess | undefined;
   current.set(d.task, () => (proc && !proc.done ? proc : undefined));
-  const pending = new Map<string, { a: LightArgs; at: number }>();
+  const pending = new Map<string, { a: LightArgs; at: number; torches: number }>();
   const keyOf = (s: Sender): string => (s.kind === 'player' ? s.name.toLowerCase() : 'console');
 
   const feet = (): Vec3 | undefined => {
@@ -120,46 +137,40 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
       }
     return undefined;
   };
+  const slots = () => world.inventory.slots;
+  const torches = (): number => carried(slots(), 'torch');
+  /** The torch ports (skills/light/torches.ts): the crafter on what is carried, the supply for the boxes and home. */
+  const torchPorts = (): TorchPorts => {
+    const supply = supplyOf(d.task);
+    const craft = craftControlOf(d.task);
+    return {
+      carried: torches,
+      ...(craft
+        ? {
+            chain: (k: number) => planChain(craft.recipes, [{ item: 'torch', n: k }], slots(), craft.chainOptions()),
+            craft: (item: string, k: number, c: () => boolean) => craft.crafter.craft(item, k, c),
+          }
+        : {}),
+      ...(supply ? { ensure: (item: string, k: number, c: () => boolean) => supply.ensure(item, k, { cancelled: c, home: true }), loose: (item: string) => supply.loose(item) } : {}),
+      log,
+    };
+  };
   const jobDeps = (): LightJobDeps => {
     const mover = settingsMover(skills, d.settings);
-    const slots = () => world.inventory.slots;
-    const torches = (): number => carried(slots(), 'torch');
     return {
       blockAt: (p) => world.blockAt(p),
       columnTop,
       position: () => d.position(),
       avoid,
       unloaded,
-      probe: async (goal, from) => {
-        const r = await probePath(skills.nav, goal, from, { nodes: LIGHT_PROBE_NODES, ms: LIGHT_PROBE_MS, body: true });
-        if (!r) return { status: 'partial' };
-        if (r.status === 'found') return { status: 'found', blocks: pathBlocks(r.path) };
-        // (an exhaustive search that met no cell not loaded: no way there without digging or placing)
-        return r.status === 'none' || (!r.limited && !r.unknown) ? { status: 'none' } : { status: 'partial' };
-      },
+      probe: lightProbe(skills.nav),
       goto: (goal, o) => mover.goto(goal, o),
       place: (p, o) => skills.place(p, o),
       carried: torches,
       // Track RF26 (F5): crafted from what is carried first, only the shortfall fetched (skills/light/torches.ts)
-      getTorches: (n, cancelled) => {
-        const supply = supplyOf(d.task);
-        const craft = craftControlOf(d.task);
-        return getTorches(
-          {
-            carried: torches,
-            ...(craft
-              ? {
-                  chain: (k: number) => planChain(craft.recipes, [{ item: 'torch', n: k }], slots(), craft.chainOptions()),
-                  craft: (item: string, k: number, c: () => boolean) => craft.crafter.craft(item, k, c),
-                }
-              : {}),
-            ...(supply ? { ensure: (item: string, k: number, c: () => boolean) => supply.ensure(item, k, { cancelled: c, home: true }), loose: (item: string) => supply.loose(item) } : {}),
-            log,
-          },
-          n,
-          cancelled,
-        );
-      },
+      getTorches: (n, cancelled) => getTorches(torchPorts(), n, cancelled),
+      // Track RF28: before the first walk
+      craftCarried: (n, cancelled) => craftCarried(torchPorts(), n, cancelled),
       log,
     };
   };
@@ -171,8 +182,8 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
     return planArea({ blockAt: (p) => world.blockAt(p), columnTop, avoid }, a.box);
   };
 
-  const startSurvival = (a: LightArgs, reply: (line: string, tag?: TagLike) => void): void => {
-    const job = new LightJob(jobDeps(), a.box);
+  const startSurvival = (a: LightArgs, reply: (line: string, tag?: TagLike) => void, expect?: number): void => {
+    const job = new LightJob(jobDeps(), a.box, Date.now, expect);
     const p = new LightProcess(job, a.label, () => skills.cancel());
     proc = p;
     processes.add(p);
@@ -184,7 +195,7 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
   const run = (a: LightArgs, sender: Sender, reply: (line: string, tag?: TagLike) => void): void => {
     const p = planNow(a);
     if (typeof p === 'string') return reply(p);
-    const lines = lightPreview(a.label, p, carried(world.inventory.slots, 'torch'), a.instant);
+    const lines = lightPreview(a.label, p, torches(), a.instant, a.instant ? 0 : craftableTorches(torchPorts(), p.torches.length));
     if (!p.torches.length) {
       for (const l of lines) reply(l);
       if (p.dark.length) reply('light: no torch to place: nothing was changed');
@@ -198,8 +209,8 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
       return op.light({ plan, yes: a.yes }, sender, reply);
     }
     for (const l of lines) reply(l);
-    if (a.yes) return startSurvival(a, reply);
-    pending.set(keyOf(sender), { a, at: Date.now() });
+    if (a.yes) return startSurvival(a, reply, p.torches.length);
+    pending.set(keyOf(sender), { a, at: Date.now(), torches: p.torches.length });
     reply('light: !light yes places them; !light no drops it');
   };
 
@@ -232,7 +243,7 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
         if (!fresh) return reply('light: nothing waits for a yes (a preview is kept 5 minutes): type the whole command again');
         if (lightProcessOf(d.task)) return reply('light: one runs already: !light stop first');
         reply(`light: placing the torches of ${fresh.a.label}`);
-        return startSurvival(fresh.a, reply);
+        return startSurvival(fresh.a, reply, fresh.torches);
       }
       if (!args.length) return reply(LIGHT_USAGE);
       const waypoint = (name: string): Vec3 | string | undefined => {

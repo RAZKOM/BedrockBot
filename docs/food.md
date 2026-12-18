@@ -119,6 +119,11 @@ fishing 8 catches at the water here (12 -61 3)
 fish: done: 8 catches in 2.4 min (6 cod, 1 nautilus_shell, 1 bowl); of them 1 treasure, 1 junk; a catch every 18 s; the rod got 48 uses back by Mending
 ```
 
+The end line stays under about 180 characters: when it would be longer it leaves out the catch rate first, then the
+Mending part, then the treasure and junk count, never the catches or what became of the raw fish. Idle, `!fish status`
+says the last one after `last:` (`fish: idle; rod 384 uses left, Mending; last: done: 3 catches in 35 s ...`); once no
+raw fish is carried any more its promise to cook them at home reads `none left raw`.
+
 - **Where it stands and how it casts**: the hook does not go where the eye looks. It is thrown from a little under the
   eye and comes down 3 or more blocks past the cell the look points at (from a bank a block over the water: about 13
   blocks out with the look level, 8 at 20 degrees down, 3 at 60), and its path runs under the eye's line. So the bot
@@ -175,7 +180,7 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `food: no herds remembered within 200 blocks` | it has seen no herd near |
 | `usage: !food [n 1..64] \| status` | n is 1 to 64 |
 | `cook: no raw food` | nothing to cook |
-| `fish: no open water within 32 blocks a cast reaches (2 deep, a dry bank by it)` | take it to a pond, a river or the sea; a pond needs about 4 x 4 of water 2 deep for the hook to float in, and a bank no more than 4 over the water |
+| `fish: no open water within 32 blocks a cast reaches (2 deep, a dry bank by it)` | take it to a pond, a river or the sea; the hook floats where the water is 2 deep for 0.7 blocks round it, so a pond needs 3 x 3 of water 2 deep when its water is level with the bank (the top a block under the feet); a pond whose water lies lower needs 4 x 4 (its top 2 or 3 under the feet) or 5 x 5 (4 under) for the cast to clear its edge, and the water's top may be at most 4 under the feet |
 | `...; N stands whose casts did not reach the water left for an hour` | every stand of that water near was tried in the last hour: try another pond, or a bank not beside those |
 | `fish: no fishing rod (carried or in the chests at home)` | give it a rod (3 sticks and 2 string) |
 | `fish: my fishing rod is worn down to toolWearLimit (N uses kept)` | mend or repair the rod, or give it another |

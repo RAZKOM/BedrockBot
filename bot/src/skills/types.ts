@@ -59,6 +59,13 @@ export interface GotoOptions {
    */
   maxWay?: number;
   /**
+   * Track RF28 (Realm check 28: three `!light` walks of 99 to 193 blocks to spots 8 to 30 blocks off, each plan after a
+   * partial one from where the last left the body): the walk ends `timeout` once the body has walked this many blocks
+   * (the report's distance), however its plans went. `timeoutTicks` is a budget without progress and `maxWay` bounds
+   * each plan from where the body is, so neither bounds the walk itself. Default none.
+   */
+  maxWalk?: number;
+  /**
    * decision 0079 addendum (Track M12), docs/dev/pathfinding.md "A walk that takes no fall that hurts": `false`: this goto
    * never takes a fall that costs health (fall/policy.ts noHurtFalls: the fall rules as a hostile near closes them), and
    * holds for no fall to open. The flight on foot from mobs (PveRules.fleeNoFall). Default: the fall rules as they are.

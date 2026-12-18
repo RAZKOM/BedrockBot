@@ -12,6 +12,8 @@ import { locateNode, locateStart, PathSearch, type PathNode, type PathOptions, t
 import type { NavGoal } from '../nav/goals.ts';
 import type { NavGrid } from '../nav/grid.ts';
 import type { GotoOptions } from '../types.ts';
+import { TICKS } from '../nav/costs.ts';
+import { noHurtFalls } from '../fall/policy.ts';
 
 import { plural } from '../../chat/style.ts';
 /** Node budget of one probe (the navigator's main plan in the worker allows 500 000). */
@@ -146,7 +148,7 @@ export async function probePath(
   nav: ProbeNav,
   goal: NavGoal,
   from: Vec3,
-  budget: { nodes?: number; ms?: number; noLongFalls?: boolean; body?: boolean; cellCost?: PathOptions['cellCost'] } = {},
+  budget: { nodes?: number; ms?: number; noLongFalls?: boolean; noHurtFalls?: boolean; maxWay?: number; body?: boolean; cellCost?: PathOptions['cellCost'] } = {},
 ): Promise<PathResult | undefined> {
   const start = budget.body ? locateStart(nav.grid, from) : locateNode(nav.grid, from);
   if (!start) return undefined;
@@ -159,6 +161,12 @@ export async function probePath(
   }
   if (start.perch) opts.startFeet = start.feet; // from the perch the body is on
   if (budget.noLongFalls) delete opts.falls;
+  // Track RF28: the walk's own rules, so a `none` says the walk has no way either: no fall that hurts (GotoOptions
+  // hurtFalls false), and its bound (GotoOptions.maxWay, as the navigator prices it: blocks of flat walking), within
+  // which the search is exhaustive (a spot out of reach is `none` in a fraction of a second, not a search of the whole
+  // loaded hill cut at the node budget and taken for `partial`)
+  else if (budget.noHurtFalls && opts.falls) opts.falls = noHurtFalls(opts.falls);
+  if (budget.maxWay !== undefined) opts.maxCost = budget.maxWay * TICKS.walk;
   const search = new PathSearch(nav.grid, start, goal, opts);
   for (;;) {
     const r = search.step(PROBE_SLICE_MS);

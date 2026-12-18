@@ -187,7 +187,7 @@ describe.skipIf(!E2E)('@bds light: !light (bds-light)', () => {
     const t0 = Date.now();
     const end = await light(`!light ${room2.min.x} ${room2.min.y} ${room2.min.z} ${room2.max.x} ${room2.max.y} ${room2.max.z} instant yes`, 120_000);
     say(`instant: ${end} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
-    expect(end).toMatch(/^light: done: \d+ torch(es)? in [\d.]+ s; !undo takes them away$/);
+    expect(end).toMatch(/^light: done: -?\d+ -?\d+ -?\d+ to -?\d+ -?\d+ -?\d+: \d+ torch(es)? in [\d.]+ s; !undo takes them away$/); // (Track RF28: the area named)
     expect(await darkCells(room2)).toEqual([]);
     const from = bot.said.length;
     await bot.command('!undo yes');

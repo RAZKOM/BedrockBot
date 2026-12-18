@@ -26,6 +26,9 @@ light: 12 round me (340 64 -58): 214 dark spawn spots of 610 (96 dark by day too
 light: !light yes places them; !light no drops it
 ```
 
+With too few torches carried it says what the coal or charcoal and sticks it carries make (`7 torches (...); 0 carried,
+8 can be crafted from what I carry`).
+
 The end line starts with how it ended (`done`, `partly done`, `failed`), then says what it placed, in how long, and
 any spot still dark with why:
 
@@ -35,7 +38,8 @@ light: partly done: design castle: placed 23 torches in 240 s; 120 spawn spots s
 light: failed: design castle: no torch placed in 219 s; 8353 columns of the area not seen (not loaded): walk near them and run it again
 ```
 
-The end line goes to whoever typed the command, at the chat's quiet level, once.
+The end line goes to whoever typed the command, at the chat's quiet level, once. An `instant` job's end line names the
+area the same way (`light: done: 19909 118 -403 to 19990 167 -327: 12 torches in 1.7 s; !undo takes them away`).
 
 Planning takes about 0.2 s for a radius of 16 and under a second for 64 (a yard of 129 x 25 x 129 with walls: 109
 torches). An area of more cells than 128 x 48 x 128 is refused (light it in parts), and so is one the bot has not
@@ -62,21 +66,27 @@ takes `!light` only with `yes` at the end (`!queue add !light 16 home yes`): see
 
 ## Survival
 
-The bot plans from the blocks it knows, then gets the torches it needs: the ones it carries, then the ones the coal
-or charcoal and sticks it carries make (four a craft; sticks from planks, planks from logs), before any walk; only
+The bot crafts the torches the preview counted from the coal or charcoal and sticks it carries before its first walk
+(also the walk to an area it has to load first). It plans from the blocks it knows, then gets the torches it needs:
+the ones it carries, then the ones the coal or charcoal and sticks it carries make (four a craft; sticks from planks,
+planks from logs), before any walk; only
 what is still short comes from its carried shulker boxes and the home chests ([home.md](home.md)), and what the craft
 lacks is fetched from them as well. It walks to each torch's cell, the nearest next, and places it on the face
 planned. Short of torches, it places the ones that light the most first and says why the rest are dark
 (`short of 2 coal`). A torch that could not be placed is planned again from another cell after the round, up to 3
 rounds.
 
-- **The walks never dig or build.** The area is usually someone's base, so every walk of `!light` breaks no block
-  and places none, whatever `allowBreak`, `allowPlace` and `digWay` say. A torch spot no walk reaches that way (the
-  top of a sealed tower, a roof with no stairs) is out of reach on foot.
-- **Out of reach is found fast.** Each walk is planned first by a bounded search (40 000 nodes, 1 s); one that finds
-  no way skips the spot at once. A walk is also capped in time and length (from its planned way, else from the
-  straight line). A spot skipped is not planned again, nor the cells within 2 of it, and the end line says how many
-  were skipped, with the hint that `instant` places them when the bot is op'd.
+- **The walks never dig or build, nor fall far.** The area is usually someone's base, so every walk of `!light` breaks
+  no block and places none, whatever `allowBreak`, `allowPlace` and `digWay` say, and takes no fall that would cost
+  health. A torch spot no walk reaches that way (the top of a sealed tower, a roof with no stairs) is out of reach on
+  foot.
+- **Out of reach is found fast.** Each walk has a bound: 3 times the straight line to the spot plus 24 blocks of flat
+  walking (a climb counts at its price). It is planned first within that bound, by the walk's own rules (at most
+  40 000 nodes and 1 s); a search that finds no way within the bound has tried every way there is within it, and the
+  spot is skipped at once, in well under a second. A walk is also capped in time, in its plans' length and in the
+  blocks it walks (1.25 times its bound, from its planned way when the search found one), so a walk whose plans keep
+  ending short cannot wander. A spot skipped is not planned again, nor the cells within 2 of it, and the end line says
+  how many were skipped, with the hint that `instant` places them when the bot is op'd.
 - **A refused torch is not tried again.** When the server refuses a torch, its cell is not planned again in that job,
   and neither is that kind of torch (floor or wall) on that block: the planner takes a neighbour. The end line says
   how many were refused and on what (`2 refused by the server (floor grass_path)`).
@@ -87,6 +97,10 @@ rounds.
 
 It is a job like `!build`: the flee, a guard fight and the night rule pause it, and the resume plans the area again
 from the world as it is (the torches placed so far light their part). `!stop` or `!light stop` ends it.
+
+After a job begun at home that ended away from it (more than 8 blocks, at most 256), the idle bot walks home 60 s
+after the job's end ([processes.md](processes.md)). `!stop` holds that walk (and the chores) for 5 minutes, and stops it when it has
+begun, so a light job far out can be followed by another command there.
 
 ## Instant
 

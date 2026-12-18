@@ -520,7 +520,7 @@ interface Active {
    * and the goal is not in it. The falls that hurt (level 2) then plan within a near walk's bound (closedBound).
    */
   closed?: boolean;
-  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay'>> & Pick<GotoOptions, 'maxWay' | 'digWay'>;
+  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk'>;
   pathOpts: PathOptions;
   path: PathNode[];
   status: PathResult['status'] | undefined;
@@ -1238,7 +1238,7 @@ export class Navigator {
       if (k !== undefined && this.blacklist.has(k)) skipped.push(k);
     }
     const nothingLeft = members ? members.length === 0 : skipped.length > 0;
-    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay'>> & Pick<GotoOptions, 'maxWay' | 'digWay'> = {
+    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk'> = {
       timeoutTicks: options.timeoutTicks ?? 6000,
       replanOnCorrection: options.replanOnCorrection ?? true,
       sprint: options.sprint ?? true,
@@ -1255,6 +1255,7 @@ export class Navigator {
       besideDig: options.besideDig ?? true,
       hurtFalls: options.hurtFalls ?? true, // Track M12: false, no fall that costs health
       ...(options.maxWay !== undefined ? { maxWay: options.maxWay } : {}),
+      ...(options.maxWalk !== undefined ? { maxWalk: options.maxWalk } : {}), // Track RF28: the walk's own cap
       ...(options.digWay === false ? { digWay: false } : {}), // this goto never digs a way
     };
     return new Promise((resolve) => {
@@ -2895,6 +2896,13 @@ export class Navigator {
     }
     if ((gp ? a.t - a.goalProgressTick : a.t) > a.opts.timeoutTicks || a.t > a.opts.timeoutTicks * 20) {
       a.finish({ ok: false, reason: 'timeout' });
+      return;
+    }
+    if (a.opts.maxWalk !== undefined && a.report.distance > a.opts.maxWalk) {
+      // Track RF28: the walk's cap (GotoOptions.maxWalk), whatever its plans said
+      a.why = `walked ${a.report.distance.toFixed(0)} blocks, the walk's cap ${a.opts.maxWalk}`;
+      this.log.info(`goto: ${a.why}: giving up this walk`);
+      a.finish({ ok: false, reason: 'timeout', note: a.why });
       return;
     }
     // the server put the body back at one spot again and again with no step towards the goal (nav/held.ts)

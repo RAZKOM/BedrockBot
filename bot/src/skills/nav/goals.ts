@@ -18,7 +18,11 @@ import type { TerrainClass } from '../terrain/classify.ts';
 import type { PathCosts } from './costs.ts';
 import { inThreeBlocks, inTwoBlocks } from './baritone/goals.ts'; // Baritone's column goals (LGPL-3.0)
 
-export type Goal = { type: 'block'; p: Vec3 } | { type: 'near'; p: Vec3; r: number } | { type: 'xz'; x: number; z: number };
+/**
+ * `near`: the feet within `r` of `p`. Track RF28 `above`: and at most this far over `p.y` (a pickup: the server's box
+ * reaches 0.5 under the feet, so an item in a hole a block down is not touched from its edge though it is within `r`).
+ */
+export type Goal = { type: 'block'; p: Vec3 } | { type: 'near'; p: Vec3; r: number; above?: number } | { type: 'xz'; x: number; z: number };
 
 /** Composite OR: done at the first member that is done; heuristic = min over the members. */
 export interface AnyGoal {
@@ -206,8 +210,9 @@ export function goalTest(goal: NavGoal, grid?: GoalGrid, levels: Readonly<LevelW
     }
     case 'near': {
       const { p, r } = goal;
+      const top = goal.above === undefined ? Infinity : p.y + goal.above;
       return {
-        done: (x, _y, z, feet) => Math.hypot(x + 0.5 - p.x, feet - p.y, z + 0.5 - p.z) <= r,
+        done: (x, _y, z, feet) => feet <= top && Math.hypot(x + 0.5 - p.x, feet - p.y, z + 0.5 - p.z) <= r,
         h: (x, _y, z) => Math.max(0, octile(p.x - (x + 0.5), p.z - (z + 0.5)) - r),
       };
     }

@@ -417,7 +417,7 @@ describe('FD1 1: the other crops (skills/farm/extra.ts)', () => {
     expect(await run).toBe('done');
     expect(f.stats.harvestedByCrop).toEqual({ melon: 2 });
     expect(h.w.blockAt({ x: 0, y: FEET, z: 0 })!.states.growth).toBe(7); // the wheat left ripe
-    expect(f.endLine()).toMatch(/^farm: done, 2 melon harvested; 2 harvested/);
+    expect(f.endLine()).toBe('farm: done, 2 melon harvested; 10 melon_slice picked up'); // (Track RF28: the harvest said once)
     expect(h.said.some((s) => s.includes('farmland'))).toBe(false);
     const h2 = harness(RULES_ON);
     garden(h2);
@@ -542,7 +542,8 @@ describe('FD1 2: !fish', () => {
     expect(job.stats.kinds).toEqual({ fish: 3, treasure: 1, junk: 1 });
     expect(job.stats.mended).toBe(20); // 4 back a catch (the reel's own use spent and 3 more), 5 catches
     expect(job.fish).toBe(3);
-    expect(job.endLine()).toBe('fish: done: 5 catches in 1.7 min (2 cod, 1 salmon, 1 enchanted_book, 1 bowl); of them 1 treasure, 1 junk; a catch every 20 s; the rod got 20 uses back by Mending; cooked 2 cooked_cod');
+    // (Track RF28: at most about 180 characters: the catch rate left out of this one's 187)
+    expect(job.endLine()).toBe('fish: done: 5 catches in 1.7 min (2 cod, 1 salmon, 1 enchanted_book, 1 bowl); of them 1 treasure, 1 junk; the rod got 20 uses back by Mending; cooked 2 cooked_cod');
     expect(fishResult(job)).toMatchObject({ state: 'done', got: 5 });
   });
 

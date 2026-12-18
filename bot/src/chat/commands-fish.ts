@@ -16,7 +16,7 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import { classAt, worldSource } from '../skills/terrain/query.ts';
 import { enchantLevel } from '../skills/survival/tools.ts';
 import { FishProcess } from '../tasks/process/fish.ts';
-import { COOK_NEAR, keptLine, rawFishCount, rawKeptWhy, type FoodFisher } from '../tasks/process/food.ts';
+import { COOK_NEAR, fishStatusLast, keptLine, rawFishCount, rawKeptWhy, type FoodFisher } from '../tasks/process/food.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Vec3 } from '../world/types.ts';
 import { plural } from './style.ts';
@@ -208,7 +208,8 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
         const rod = rodSlot === undefined ? undefined : inv.slots[rodSlot];
         const rodText = rod ? `rod ${rodLeft(rod, 0)} uses left${enchantLevel(rod, LURE) ? `, Lure ${enchantLevel(rod, LURE)}` : ''}${rod.enchants?.some((e) => e.id === 26) ? ', Mending' : ''}` : 'no usable rod carried';
         const j = running?.job ?? current;
-        return reply(`fish: ${j ? j.progress() : 'idle'}; ${rodText}${!j && lastLine ? `; last: ${lastLine}` : ''}`);
+        // (Track RF28: `last: done: ...`, not `last: fish: done: ...`; the cook promise gone once no raw fish is carried)
+        return reply(`fish: ${j ? j.progress() : 'idle'}; ${rodText}${!j && lastLine ? `; last: ${fishStatusLast(lastLine, rawFishCount(inv.slots))}` : ''}`);
       }
       const p = parseFishArgs(args);
       if ('error' in p) return reply(`usage: !fish [n 1..${FISH_MAX_N} | <minutes 1..${FISH_MAX_MIN}>m] | stop | status (${p.error})`);

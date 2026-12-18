@@ -41,6 +41,8 @@ export const ROD_USES = 384;
 export const FISH_DEFAULT_N = 10;
 export const FISH_MAX_N = 256;
 export const FISH_MAX_MIN = 120;
+/** Track RF28: an end line is at most about this long (characters): parts of less weight are left out past it. */
+export const FISH_LINE_MAX = 180;
 const ENCH_LURE = 24;
 const ENCH_MENDING = 26;
 
@@ -318,18 +320,30 @@ export class FishJob {
       .join(', ');
   }
 
-  /** The end line: `fish: done: 10 catches in 6.2 min (7 cod, 2 salmon, 1 enchanted_book); of them 1 treasure; a catch every 31 s; the rod got 12 uses back by Mending`. */
+  /**
+   * The end line: `fish: done: 10 catches in 6.2 min (7 cod, 2 salmon, 1 enchanted_book); of them 1 treasure; a catch
+   * every 31 s; the rod got 12 uses back by Mending`. Track RF28: at most about FISH_LINE_MAX characters (the Realm's
+   * lake line was 204): over it, the catch rate goes first, then the Mending part, then the kinds; never the catches or
+   * what became of the raw fish.
+   */
   endLine(): string {
     const s = this.stats;
     const min = this.fishedMs / 60_000;
     const avg = s.catchMs.length ? s.catchMs.reduce((a, b) => a + b, 0) / s.catchMs.length / 1000 : undefined;
     const kinds = (['treasure', 'junk'] as const).filter((k) => s.kinds[k] > 0).map((k) => `${s.kinds[k]} ${k}`);
-    const parts = [`${plural(this.catches, 'catch', 'catches')} in ${min < 1 ? `${Math.round(this.fishedMs / 1000)} s` : `${min.toFixed(1)} min`}${this.caughtText() ? ` (${this.caughtText()})` : ''}`];
-    if (kinds.length) parts.push(`of them ${kinds.join(', ')}`);
-    if (avg !== undefined) parts.push(`a catch every ${Math.round(avg)} s`);
-    if (s.mended > 0) parts.push(`the rod got ${plural(s.mended, 'use')} back by Mending`);
-    if (this.cooked) parts.push(this.cooked);
-    return `fish: ${this.why || 'stopped'}: ${parts.join('; ')}`;
+    // [text, the order it is dropped in when the line is too long (0: never)]
+    const parts: [string, number][] = [[`${plural(this.catches, 'catch', 'catches')} in ${min < 1 ? `${Math.round(this.fishedMs / 1000)} s` : `${min.toFixed(1)} min`}${this.caughtText() ? ` (${this.caughtText()})` : ''}`, 0]];
+    if (kinds.length) parts.push([`of them ${kinds.join(', ')}`, 3]);
+    if (avg !== undefined) parts.push([`a catch every ${Math.round(avg)} s`, 1]);
+    if (s.mended > 0) parts.push([`the rod got ${plural(s.mended, 'use')} back by Mending`, 2]);
+    if (this.cooked) parts.push([this.cooked, 0]);
+    const head = `fish: ${this.why || 'stopped'}: `;
+    const line = (): string => head + parts.map(([t]) => t).join('; ');
+    for (let drop = 1; drop <= 3 && line().length > FISH_LINE_MAX; drop++) {
+      const i = parts.findIndex(([, d]) => d === drop);
+      if (i >= 0) parts.splice(i, 1);
+    }
+    return line();
   }
 }
 

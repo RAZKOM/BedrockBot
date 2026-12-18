@@ -822,6 +822,7 @@ export class FarmTask {
     this.lastField = undefined;
     this.walkNotes = 0;
     this.outcome = undefined;
+    this.onlyRun = false;
     this.plantedSeeds.clear();
     this.extra.reset();
     this.extraSaid = false;
@@ -916,19 +917,32 @@ export class FarmTask {
     return ` (${[...farmland, ...(extra ? [extra] : [])].join(', ')})`;
   }
 
+  /** Track RF28: the run was for one other crop (`!farm 12 cocoa`): its outcome says the harvest. */
+  private onlyRun = false;
+
   /**
    * the line for the end of a run (chat): what is left empty and why, then the counts.
+   * Track RF28: each count once (the Realm's cocoa run said `3 cocoa harvested (3 growing); 3 harvested, 3 planted, 0
+   * bone meal, 0 deposit trips; other crops: 3 cocoa; planted again 3 of 3 cocoa; ...`): the farmland's counts
+   * without the other crops' (said after them, by crop), left out when the run did nothing on farmland; for one other
+   * crop alone its harvest is the outcome's and not said again.
    * `farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; ...` or
    * `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home); ...`.
    */
   endLine(): string {
     const s = this.stats;
     const took = Object.entries(s.taken).map(([k, v]) => `${countText(v)} ${k}`).join(', ');
-    const other = extraDone(this.extra.stats);
-    const tail = `${s.harvested} harvested, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${s.trips} deposit trip${s.trips === 1 ? '' : 's'}${took ? `, took ${took} in ${s.takeTrips} trip${s.takeTrips === 1 ? '' : 's'}` : ''}${other ? `; ${other}` : ''}`;
-    if (this.state === 'failed') return this.stopWhy ? `farm: stopped: ${this.stopWhy}; ${tail}` : `farm: failed (${this.lastError ?? 'unknown'}); ${tail}`;
-    if (this.state === 'stopped') return `farm: stopped; ${tail}`;
-    return `farm: ${this.outcome ?? `${this.state}`}; ${tail}`;
+    const ex = this.extra.stats;
+    const ended = this.state !== 'stopped' && this.state !== 'failed'; // (a stop's line has no outcome: the harvest said in the tail)
+    const other = extraDone(ex, { harvest: !(this.onlyRun && ended) });
+    const fh = s.harvested - Object.values(ex.harvested).reduce((a: number, n) => a + (n ?? 0), 0);
+    const fp = s.planted - ex.replanted;
+    const field = fh || fp || s.boneMealUsed || s.trips || took || (!other && !(this.onlyRun && ended)) ? `${fh} harvested, ${fp} planted, ${s.boneMealUsed} bone meal, ${s.trips} deposit trip${s.trips === 1 ? '' : 's'}${took ? `, took ${took} in ${s.takeTrips} trip${s.takeTrips === 1 ? '' : 's'}` : ''}` : '';
+    const t = [field, other].filter((x) => x).join('; ');
+    const tail = t ? `; ${t}` : '';
+    if (this.state === 'failed') return this.stopWhy ? `farm: stopped: ${this.stopWhy}${tail}` : `farm: failed (${this.lastError ?? 'unknown'})${tail}`;
+    if (this.state === 'stopped') return `farm: stopped${tail}`;
+    return `farm: ${this.outcome ?? `${this.state}`}${tail}`;
   }
 
   // ---- the loop ----------------------------------------------------------------------------------
@@ -1039,6 +1053,7 @@ export class FarmTask {
         if (!this.alive(gen)) break;
         if (this.paused) continue;
         this.outcome = o.only ? this.onlyLine(o.only, radius) : this.leftLine(scan);
+        this.onlyRun = o.only !== undefined; // (Track RF28: the outcome says that crop's harvest)
         if (o.follow) {
           const lost = this.trampled().length;
           if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
@@ -1332,6 +1347,7 @@ export class FarmTask {
         if (!this.alive(gen)) break;
         if (this.paused) continue;
         this.outcome = o.only ? this.onlyLine(o.only, radius) : this.leftLine(scan);
+        this.onlyRun = o.only !== undefined; // (Track RF28: the outcome says that crop's harvest)
         if (field.capped) this.outcome += `; the field goes on past what one run takes (${range} from the start, ${countText(FIELD_MAX)} cells)`;
         const lost = this.trampled().length;
         if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);

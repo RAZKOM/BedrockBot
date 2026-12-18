@@ -213,9 +213,22 @@ export function rawKeptWhy(d: Pick<FoodDeps, 'inventory' | 'cooker'>, r: CookRes
   return r.reason.replace(/_/g, ' ');
 }
 
+/** The promise a fishing's end line makes for the raw fish it kept (keptLine). */
+export const COOK_PROMISE = 'I cook them at home';
+
 /** Track RF27: `3 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home` (the end of a fishing). */
 export function keptLine(n: number, why: string): string {
-  return `${plural(n, 'raw fish', 'raw fish')} kept (${why})${why === 'no fuel carried' ? '' : '; I cook them at home'}`;
+  return `${plural(n, 'raw fish', 'raw fish')} kept (${why})${why === 'no fuel carried' ? '' : `; ${COOK_PROMISE}`}`;
+}
+
+/**
+ * Track RF28: the last fishing's end line as `!fish status` says it after `last: `: without its own `fish: ` head (the
+ * status line has it: `fish: idle; ...; last: done: ...`), and once no raw fish is carried (the food chore cooked
+ * them at home) without the promise to cook them: `; none left raw`.
+ */
+export function fishStatusLast(line: string, rawNow: number): string {
+  const l = line.replace(/^fish: /, '');
+  return rawNow === 0 ? l.replace(`; ${COOK_PROMISE}`, '; none left raw') : l;
 }
 
 /** One hunt-then-cook job (shared by `!food`, `!cook` and the chore); resumable after a pause. */

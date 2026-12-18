@@ -177,7 +177,7 @@ describe.skipIf(!E2E)('@bds light: Realm check 27 faults (Track RF26)', () => {
     expect(list0).toMatch(/^undo: 10 kept/);
     const end = await say1(`!light ${words(room)} instant yes`, /^light: (done|failed)/, 120_000);
     say(`undo: ${end}`);
-    expect(end).toMatch(/^light: done: \d+ torch(es)? in [\d.]+ s; !undo takes them away$/);
+    expect(end).toMatch(/^light: done: -?\d+ -?\d+ -?\d+ to -?\d+ -?\d+ -?\d+: \d+ torch(es)? in [\d.]+ s; !undo takes them away$/); // (Track RF28: the area named)
     const list1 = await say1('!undo list', /^undo: /);
     say(`undo: ${list1}`);
     expect(list1).toMatch(/^undo: 11 kept/);
