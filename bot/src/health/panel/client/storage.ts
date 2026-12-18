@@ -24,6 +24,7 @@ const DIM = ['', ' (nether)', ' (the end)'];
 /** `30 in chest 100 64 -50 "ores"`, then the flags: `12 in a shulker box`, `read 3 min ago`, `4 blocks from home`. */
 export function placeText(p: StoragePlace): { head: string; flags: string[] } {
   if (p.where === 'carried') return { head: `${p.count} carried by the bot`, flags: p.boxed ? [p.boxed === p.count ? 'in a shulker box' : `${p.boxed} in a shulker box`] : [] };
+  if (p.where === 'ender') return { head: `${p.count} in the bot's ender chest`, flags: p.readAt ? [`read ${ago(p.readAt)}`] : [] }; // Track EC1
   const flags: string[] = [];
   if (p.boxed) flags.push(p.boxed === p.count ? 'in a shulker box' : `${p.boxed} in a shulker box`);
   if (p.readAt) flags.push(`read ${ago(p.readAt)}`);
@@ -126,7 +127,7 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
       if (img) head.appendChild(img);
       head.appendChild(ui.el('b', '', nice(r.name)));
       head.appendChild(ui.el('span', 'st-total', `${r.total}${r.carried ? ` (${r.carried} carried)` : ''}`));
-      const stored = r.total - r.carried;
+      const stored = r.total - r.carried - (r.ender ?? 0); // (Track EC1: the Bring picker takes from the chests at home; the ender chest is `!bring ... from ender`)
       if (stored > 0) head.appendChild(button('Bring...', () => bring.open({ items: [{ name: r.name, total: stored, stack: r.stack }] }), 'small primary'));
       card.appendChild(head);
       for (const p of r.where) {
@@ -153,7 +154,7 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
   // ---- the summary: totals by category, freshness, recent changes
   function renderSummary(s: StorageSummary): void {
     const c = s.containers;
-    ui.text('st-fresh', c.known ? `${c.known} containers: ${c.read} read, ${c.never} never opened, ${c.stale} stale (read over ${Math.round(s.staleMs / 3_600_000)} h ago)${c.unreachable ? `, ${c.unreachable} unreachable` : ''}; ${c.used}/${c.size} slots used; carrying ${s.totals.carried} items` : 'no container remembered yet: Read them now walks to the containers near home');
+    ui.text('st-fresh', c.known ? `${c.known} containers: ${c.read} read, ${c.never} never opened, ${c.stale} stale (read over ${Math.round(s.staleMs / 3_600_000)} h ago)${c.unreachable ? `, ${c.unreachable} unreachable` : ''}; ${c.used}/${c.size} slots used; carrying ${s.totals.carried} items${s.enderReadAt ? `; ${s.totals.ender} in its ender chest` : ''}` : 'no container remembered yet: Read them now walks to the containers near home');
     el('st-scan').hidden = c.known > 0 && c.never + c.stale === 0;
     const cats = el('st-cats');
     ui.clear(cats);

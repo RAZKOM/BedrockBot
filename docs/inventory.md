@@ -86,6 +86,7 @@ Diamond and netherite gear, tools, the shield, the trident and the elytra are ne
 | `dropStone` | 64 | of each stone-like block keep this many, drop the rest (idle, away from home, under 4 free); 0 = never |
 | `keepMobGear` | off | on: the bows, swords and armour mobs drop are never junk (kept and stored) |
 | `stashShulker` | on | off: no carried box is set down for loot |
+| `stashEnder` | on | off: the stash step never puts loot into the ender chest ([home.md](home.md) "The ender chest") |
 | `autoUnload` | on | unload at home when idle, also below 4 free slots |
 
 ## Test inventories: `!test inv`

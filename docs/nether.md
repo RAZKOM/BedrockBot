@@ -179,6 +179,7 @@ overworld spawn; this shows as a death with an unknown cause. For a short time i
 | Setting | Default | What it changes |
 |---|---|---|
 | `portalRadius` | 64 | how far `!nether` and `!overworld` look for a portal block when no portal waypoint is known (8 to 256 blocks) |
+| `netherEnderSpares` | off | the trip leaves the spare elytras in the bot's ender chest, not in a chest at home; a Mending elytra never goes in ([home.md](home.md) "The ender chest") |
 | `mendNether` | off | mending may go to the Nether through the known portal to mine quartz when that is the fastest source; `!mend nether` goes now |
 | `obsidianFromLava` | off | `!get obsidian` may pour its water bucket on still lava and dig the obsidian it makes ([get.md](get.md) "Obsidian from lava") |
 

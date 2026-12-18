@@ -247,9 +247,23 @@ export function planBring(records: readonly ChestRecord[], item: BringItem, want
 }
 
 /** `!bring` arguments: `<item words> [n] [to <player>|home]`, `[n] <item>`. */
-export function parseBringArgs(args: readonly string[]): { name: string; count: number | undefined; to: string | undefined } | { error: string } {
+export function parseBringArgs(args: readonly string[]): { name: string; count: number | undefined; to: string | undefined; ender?: true } | { error: string } {
   const words = [...args];
   let to: string | undefined;
+  // Track EC1: `from ender` (`from my ender chest`, before or after `to ...`): out of the bot's ender chest
+  let ender = false;
+  const fi = words.findIndex((w) => w.toLowerCase() === 'from');
+  if (fi >= 0) {
+    let k = fi + 1;
+    if (words[k]?.toLowerCase() === 'my') k++;
+    const w = words[k]?.toLowerCase();
+    if (w === 'ender_chest' || w === 'ender') {
+      k++;
+      if (w === 'ender' && words[k]?.toLowerCase() === 'chest') k++;
+    } else return { error: 'from ender' };
+    words.splice(fi, k - fi);
+    ender = true;
+  }
   const ti = words.findIndex((w) => w.toLowerCase() === 'to');
   if (ti >= 0) {
     const rest = words.slice(ti + 1);
@@ -267,7 +281,7 @@ export function parseBringArgs(args: readonly string[]): { name: string; count: 
   if ('error' in s) return s;
   if (s.words.length === 0) return { error: 'no item' };
   if (s.count !== undefined && (s.count < 1 || s.count > 2304)) return { error: 'count must be 1 to 2304' };
-  return { name: s.words.join('_'), count: s.count, to };
+  return { name: s.words.join('_'), count: s.count, to, ...(ender ? { ender: true as const } : {}) };
 }
 
 const MASS = new Set(['coal', 'charcoal', 'redstone', 'dirt', 'sand', 'red_sand', 'gravel', 'cobblestone', 'stone', 'cobbled_deepslate', 'netherrack', 'clay', 'glass', 'wheat', 'string', 'gunpowder', 'sugar', 'lapis_lazuli', 'quartz', 'bread', 'leather', 'iron', 'gold', 'copper', 'obsidian', 'tuff', 'deepslate', 'andesite', 'diorite', 'granite', 'calcite', 'flint', 'beef', 'mutton', 'chicken', 'rabbit', 'wood', 'logs']);

@@ -316,6 +316,10 @@ first step to the last:
    of two parked one came back. The uses of the Mending items parked leave the trip's count (`countAway`): the end
    line's uses are the named piece's own, never below 0 (before, every Mending piece was summed and an elytra parked
    made `netherite_pickaxe +-432 uses`).
+   Track EC1 (decision 0175, `netherEnderSpares`, off): before the park, the elytras `enderRefusal` allows (no Mending,
+   not the one the flight kit flies with) go into the bot's ender chest (`NetherTripDeps.enderSpares`, `EnderOps.put`);
+   they stay there, so they are neither parked nor owed. The Mending elytra is parked as before and never goes into the
+   ender chest.
    Track RF19: what the park moved is on a note (tasks/process/nether-owed.ts `OwedLedger`) from the moment it left the
    inventory, kept in a file beside the queue's (`<server>.parked.json`, written at each change). Every end in the
    overworld with the body still the job's takes it back first (`takeBack`, `endBack`): a trip that never left (its

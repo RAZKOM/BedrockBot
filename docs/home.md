@@ -21,7 +21,9 @@ All these commands are for the owner and need a bot that can walk.
 | `!unload all` | the same, and empty the full shulker boxes it carries first |
 | `!unload junk` | take the junk out of the chests at home and throw it away ("Junk out of the chests") |
 | `!put <item> [n] in x y z` / `!put slot <0..35> in x y z` | put carried items into that one chest or barrel (within 64 blocks), nothing else moved: `!put bundle in 322 64 -56`; `!put elytra 1 in ...` puts a spare, never the elytra the bot flies with (`!put slot` names any stack) |
-| `!stock [item]` | what the chests hold, from memory: `!stock coal`, `!stock shulker`; no item: the totals |
+| `!put <item> [n] in ender` / `!put slot <0..35> in ender` | put carried items into the bot's own ender chest ("The ender chest") |
+| `!stock [item]` | what the chests hold, from memory: `!stock coal`, `!stock shulker`; no item: the totals; what the bot's ender chest holds is counted and said apart (`5 in my ender chest`) |
+| `!stock ender` | what the bot's ender chest held when it last opened one, and the ender chests it knows |
 | `!chests` | the containers the bot knows, by family ("What goes where") |
 | `!chests scan` | walk to every container and look inside again |
 | `!chests sort` | move stored stacks so each chest holds one family, where there is room; not while a build runs |
@@ -30,6 +32,8 @@ All these commands are for the owner and need a bot that can walk.
 | `!chests label x y z <text>` / `none` | give a container a label (up to 32 characters); a family word in it says which family goes in it |
 | `!boxes` | the spare empty shulker boxes the bot knows and its own `bot_loot` boxes |
 | `!bring <item> [n] [to <player>\|home]` | take stored items out of the chests and bring them to you ("Bring stored items") |
+| `!bring <item> [n] from ender [to <player>\|home]` | take items out of the bot's ender chest and bring them to you |
+| `!get ender_chest [n]` | craft an ender chest from 8 obsidian and an eye of ender, carried or in the chests at home |
 
 `!unload`, `!unload junk`, `!put`, `!chests scan`, `!chests sort` and `!bring` are jobs: `!stop` ends them, and a fight, the flight from danger
 or the night interrupts them; they go on from where they were afterwards. The panel's **Storage** view searches the
@@ -271,6 +275,33 @@ nothing waits 10 minutes.
 With no chest of spares the boxes stay, and the bot says once: `home chore: I keep 4 spare shulker boxes: I know no
 chest of spares at home (a chest holding an empty shulker box, or one labelled boxes or shulkers; then !chests scan)`.
 
+## The ender chest
+
+An ender chest's 27 slots belong to each player on their own: every ender chest in the world opens onto the same
+slots for the same player, and no other player sees them. The bot's ender chest is its own storage, which goes wherever
+it goes.
+
+- **What it holds.** Whenever the bot opens any ender chest, by any job, it reads the 27 slots and remembers them.
+  `!stock` and `!bring` count them and say them apart (`diamonds: 5 in chest 1 2 3, 12 in my ender chest (17 in
+  all)`), `!stock ender` lists them, and the panel's Storage view shows them as "in the bot's ender chest". It also
+  remembers where the ender chests it knows stand, and in which dimension.
+- **Getting one.** `!get ender_chest` crafts one from 8 obsidian and an eye of ender, from what it carries or the chests
+  at home. Short of them it says what is missing; it never mines obsidian or makes an eye of ender for it. It crafts an
+  ender chest only when you ask, and never uses an eye of ender for anything else.
+- **Using it.** `!put diamond 12 in ender` and `!bring diamond from ender`. The bot uses an ender chest that stands at
+  home when it is home, else one within 16 blocks, else it sets its carried one down beside itself, uses it and picks it
+  up again. Only a Silk Touch pickaxe picks an ender chest up (any other pickaxe breaks it into 8 obsidian), so without
+  one the bot leaves it standing and remembers it; the next time it uses that one with a Silk Touch pickaxe carried, it
+  picks it up. `!bring` without `from ender` takes from the chests only; when they hold too few it names the ender
+  chest (`12 in my ender chest: !bring diamond from ender`).
+- **A full inventory far from home.** With an ender chest and a Silk Touch pickaxe carried (`stashEnder`, on), the
+  stash step puts the job's finds and other items of value (ores, ingots, gems, not blocks or junk) into the ender chest
+  before it fills a shulker box or walks home ([get.md](get.md) "A full inventory").
+- **The Nether trip's spare elytras** may go into the ender chest instead of a chest at home (`netherEnderSpares`,
+  off). They stay there. A Mending elytra and the elytra it flies with never go into the ender chest.
+- **Safe for you.** Your own ender chest items are yours alone: the bot cannot see or take them, even from an ender
+  chest you placed. The bot never breaks an ender chest it did not place itself: one you placed stays where it is.
+
 ## Settings
 
 | Setting | Default | What it changes |
@@ -286,6 +317,8 @@ chest of spares at home (a chest holding an empty shulker box, or one labelled b
 | `getSuggestsBring` | on | `!get` says when the chests already hold enough (`!get` still makes new ones) |
 | `keepMobGear` | off | on: the mobs' bows, swords and armour are not junk |
 | `milkKeep`, `fireworksKeep`, `elytraSpare` | 2, 64, on | what the unload keeps for poison, flights and a spare elytra |
+| `stashEnder` | on | a full inventory away from home puts items of value into the carried ender chest (needs a Silk Touch pickaxe) |
+| `netherEnderSpares` | off | the Nether trip leaves the spare elytras in the ender chest, not in a chest at home |
 
 ## When it fails
 
@@ -308,13 +341,17 @@ chest of spares at home (a chest holding an empty shulker box, or one labelled b
 | `unload: ...; 3 string left the inventory meanwhile (not into a chest)` | items the bot meant to store left some other way while it walked (thrown away as junk, picked up by you); nothing to do |
 | a teleport during the chest read | the chest job ends where the bot lands and it does not walk back (a log line says so) |
 | `unload: not now: a !test inv full save ... waits for its restore (!test inv restore first)` | `!test inv restore` first ([inventory.md](inventory.md)) |
+| `put: 5 diamond into my ender chest, left standing at x y z (no Silk Touch pickaxe to pick it up ...)` | give the bot a Silk Touch pickaxe; it picks that one up the next time it uses it |
+| `put: I carry no ender chest and know none near (!get ender_chest makes one)` | `!get ender_chest`, or place one near the bot |
+| `get ender_chest: ... 1 eye of ender short ...` | put an eye of ender in a chest at home; `!get obsidian` for the obsidian |
+| `put: a Mending elytra never goes into the ender chest` | it stays with the bot or at home |
 
 ## What it does not do
 
-- It does not use ender chests.
+- `!unload` never stores into the ender chest; only `!put ... in ender`, the stash step and the Nether trip's spares do.
 - It does not open shulker boxes inside the chests for `!unload junk`.
 - The trip home walks; it never flies.
 - `!bring` picks its own chests (nearest first); you cannot choose the chest.
 - It does not craft or place a chest of its own: with no chest at home it asks for one.
 
-How it works: [dev/home.md](dev/home.md). Decisions 0028, 0035, 0040, 0044, 0052, 0096, 0137.
+How it works: [dev/home.md](dev/home.md). Decisions 0028, 0035, 0040, 0044, 0052, 0096, 0137, 0175.

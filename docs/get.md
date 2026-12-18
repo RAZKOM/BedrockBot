@@ -196,16 +196,20 @@ with the job:
 
 1. **A chest**: the one set with `!set stashChest x y z`, else the chest the job was given (`!gather N x y z`). It
    walks there, puts the job's items in and walks back.
-2. **A shulker box it carries** (`stashShulker`, on): it sets the box down beside itself, fills it, breaks it and picks
+2. **Its ender chest** (`stashEnder`, on), when it carries one and a Silk Touch pickaxe, or one stands within 6
+   blocks: the job's items, then other items of value (ore, ingots, gems, anything that is not a block or junk) go in;
+   the carried one is set down beside the bot and picked up again ([home.md](home.md) "The ender chest"). Blocks and
+   junk never go in, so the steps below still run when those fill the inventory.
+3. **A shulker box it carries** (`stashShulker`, on): it sets the box down beside itself, fills it, breaks it and picks
    it up again. A `bot_loot` box first; junk is dropped before a box is filled, and the job's own items go in before
    filler blocks ([home.md](home.md) "Boxing at the chests"). In a narrow shaft it digs a spot for the box:
    `stash: no free cell next to the bot: dug 2 blocks for the box at x y z`. The one plain empty box the bot carries
    is kept for this step: filling it in the field is what it is for, and `!unload` at home empties it and keeps it.
    What a job put into a carried box still counts for that job (a gather of 64 logs with 31 of them boxed says
    `31/64`, not `0/64`).
-3. **Junk dropped**: rotten flesh, string and the like, and filler blocks (cobblestone, dirt, gravel, sand), never the
+4. **Junk dropped**: rotten flesh, string and the like, and filler blocks (cobblestone, dirt, gravel, sand), never the
    job's items, ore, ingots or gems; it keeps 16 blocks for pillaring.
-4. **A trip home**: a mine, a quarry, a tunnel and a gather without a chest walk home, unload and come back
+5. **A trip home**: a mine, a quarry, a tunnel and a gather without a chest walk home, unload and come back
    ([home.md](home.md) "A full inventory is a trip home").
 
 Tools, weapons, armour, food, totems, shulker boxes and ender chests always stay. A fight, a flight, the night shelter
@@ -233,6 +237,7 @@ coal from home" are `!bring`. More on `!bring`: [home.md](home.md) "Bring stored
 |---|---|---|
 | `stashChest` | `none` | `x y z`: the chest a full inventory is emptied into first |
 | `stashShulker` | on | off: never set a carried shulker box down to fill it |
+| `stashEnder` | on | off: never put stash items into the ender chest |
 | `getSuggestsBring` | on | the first reply says when the chests at home already hold enough |
 | `mineSeenOnly` | off | on: mine only ore the bot has seen an open face of |
 | `obsidianFromLava` | off | `!get obsidian` may pour a water bucket on still lava and dig the obsidian ("Obsidian from lava") |
@@ -256,7 +261,7 @@ coal from home" are `!bring`. More on `!bring`: [home.md](home.md) "Bring stored
 - `!get oak_log` counts any log kind, and `!get beef` hunts any food animal.
 - A food job checks for room only before a hunt: a long hunt that fills the inventory picks nothing more up until the
   next job. `!farm` keeps its own chest trips.
-- It does not use ender chests.
+- It never mines obsidian or makes an eye of ender for `!get ender_chest`: it crafts from what is carried or at home.
 
 How it works: [dev/get.md](dev/get.md). Decisions 0025 (`!get` and the stash step), 0040 (`!bring`), 0098 to 0117
 (the obtain job, docs/early-game.md).

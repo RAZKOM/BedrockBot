@@ -10,7 +10,8 @@ On a desktop, **Items** is a tab on the right, beside the map; on a phone it is 
 ([panel.md](panel.md) "Items"). On a desktop the panel remembers the tab you chose.
 
 Items shows only what the bot already knows: the containers it has read at home (`!chests scan`, every unload,
-every container it opens; [home.md](home.md)) plus its inventory. It never opens a container by itself. `!stock` in
+every container it opens; [home.md](home.md)) plus its inventory and its own ender chest as it was when it last
+opened one ("in the bot's ender chest"; [home.md](home.md) "The ender chest"). It never opens a container by itself. `!stock` in
 chat counts the same way, so the chat and the panel always agree.
 
 ## What the tab shows
@@ -22,7 +23,7 @@ chat counts the same way, so the chat and the panel always agree.
 - Then one of three: **Carried** (the inventory grid, [panel.md](panel.md) "The inventory grid"), **Stored** or
   **Changes**.
 - **Stored**: the containers: known, read, never opened, stale (read over 24 hours ago), unreachable, slots used,
-  carried. When any are never opened or stale, **Read them now** opens the preview of `!chests scan`. Then the totals
+  carried, and what its ender chest holds once it was read. When any are never opened or stale, **Read them now** opens the preview of `!chests scan`. Then the totals
   by category, a button per category that searches its group.
 - **Changes**: the newest deposits and withdrawals.
 
@@ -131,7 +132,8 @@ with what that chest holds.
 ## What it does not do
 
 - It never opens a container or scans by itself; only **Read them now** does.
-- **Bring...** cannot take from a chosen chest: `!bring` picks its own.
+- **Bring...** cannot take from a chosen chest: `!bring` picks its own. It offers only what the chests hold; for the
+  ender chest type `!bring <item> from ender`.
 - Home has no dimension and is taken as the overworld: with a home in the nether, distances are shown from the bot
   only.
 

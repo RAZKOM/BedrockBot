@@ -65,8 +65,11 @@ import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
 import { isAnvil } from '../skills/items/anvil.ts';
 import { homeAnvil } from '../tasks/process/repair.ts'; // Track RF23: the anvil by home, in the home area
 import { plural } from './style.ts';
+import type { TagLike } from './levels.ts'; // Track EC1
 import { isItemName } from '../skills/container/chest.ts'; // Track RF33: `!put`
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
+import { ENDER_CHEST, ENDER_EYE, ENDER_RECIPE, EnderMemory, EnderOps, enderRefusal, enderStatusLine, sessionWords, watchEnder } from '../skills/home/ender.ts'; // Track EC1
+import { boxSpots } from '../skills/container/stash.ts'; // Track EC1: where the carried ender chest is set down
 
 /**
  * decision 0166: a build runs: one of its processes (a section, a hold, its box work) is in the manager, whoever started
@@ -81,17 +84,20 @@ export const HOME_COMMANDS = ['unload', 'put', 'stock', 'chests', 'boxes'] as co
 /** Track RF33: `!put` walks to a container at most this far (blocks, level). */
 export const PUT_RANGE = 64;
 
-const PUT_USAGE = 'usage: !put <item> [n] in x y z | !put slot <0..35> in x y z';
+const PUT_USAGE = 'usage: !put <item> [n] in x y z | !put <item> [n] in ender | !put slot <0..35> in x y z|ender';
 
 /**
  * Track RF33: `!put <item> [n] in x y z` (the count before or after the item, a plural names the item: docs/commands.md
  * "Items and counts"; 1 by default) or `!put slot <0..35> in x y z`.
  */
-export function parsePutArgs(args: readonly string[], known: (name: string) => boolean): { at: Vec3; slot: number } | { at: Vec3; item: string; n: number } | { error: string } {
+export function parsePutArgs(args: readonly string[], known: (name: string) => boolean): { at: Vec3 | 'ender'; slot: number } | { at: Vec3 | 'ender'; item: string; n: number } | { error: string } {
   const i = args.findIndex((a) => a.toLowerCase() === 'in');
-  const xyz = i >= 0 ? args.slice(i + 1).map(Number) : [];
-  if (i < 1 || xyz.length !== 3 || !xyz.every(Number.isInteger)) return { error: PUT_USAGE };
-  const at = { x: xyz[0]!, y: xyz[1]!, z: xyz[2]! };
+  // Track EC1: `in ender` (`ender_chest`, `my ender chest`): the bot's own ender chest
+  const tail = i >= 0 ? args.slice(i + 1).map((a) => a.toLowerCase()).join(' ') : '';
+  const toEnder = /^(my )?ender( chest|_chest)?$/.test(tail);
+  const xyz = i >= 0 && !toEnder ? args.slice(i + 1).map(Number) : [];
+  if (i < 1 || (!toEnder && (xyz.length !== 3 || !xyz.every(Number.isInteger)))) return { error: PUT_USAGE };
+  const at: Vec3 | 'ender' = toEnder ? 'ender' : { x: xyz[0]!, y: xyz[1]!, z: xyz[2]! };
   const head = args.slice(0, i);
   if (head[0]!.toLowerCase() === 'slot') {
     const s = Number(head[1]);
@@ -128,6 +134,10 @@ export interface HomeControl {
   start(job: HomeJob): HomeJobProcess;
   /** the room chore (`!test inv status` reads its passes). */
   room?: RoomChore;
+  /** Track EC1: the bot's ender chest (`!put ... in ender`, `!bring ... from ender`, the stash step, the Nether spares). */
+  ender?: EnderOps;
+  /** Track EC1: the ender chest's memory (the world cache's, else an in-memory one). */
+  enderMemory?(): EnderMemory;
 }
 
 const controls = new WeakMap<object, HomeControl>();
@@ -455,7 +465,61 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
 
   setKeepBoxName(d.task, () => d.settings.get('keepBoxName')); // !drop all / items keep the named boxes
   const start = (job: HomeJob): HomeJobProcess => processes.add(new HomeJobProcess(runner, job));
-  const control: HomeControl = { logistics, chore, memory, start };
+  // Track EC1 (decision 0175): the bot's ender chest: its contents read on every open (any job), the ender chests it
+  // knows by place, and the ender skill (`!put ... in ender`, `!bring ... from ender`, the stash step, the Nether spares)
+  const localEnder = new EnderMemory();
+  const enderMemory = (): EnderMemory => world.cache?.ender ?? localEnder;
+  const dimension = (): number => world.self.dimension ?? 0;
+  const ender = new EnderOps({
+    skills: {
+      goto: (g, o) => mover.goto(g, o),
+      open: (p) => mob.skills.open(p),
+      closeContainer: (v) => mob.skills.closeContainer(v),
+      depositSlots: (v, m) => chest()?.depositSlots(v, m) ?? Promise.resolve({ ok: false, reason: 'no_containers', moved: {}, total: 0, requests: 0, errors: 0 }),
+      take: (v, s, n, prefer) => chest()?.take(v, s, n, prefer) ?? Promise.resolve({ ok: false, reason: 'no_containers', moved: 0 }),
+      place: (p, o) => mob.skills.place(p, o),
+      dig: (p, o) => mob.skills.dig(p, o),
+      collect: (r, t, o) => mob.skills.collect(r, t, o),
+    },
+    inventory: world.inventory,
+    blockAt: (p) => world.blockAt(p),
+    find: (origin, radius) => world.find((b) => b.name === ENDER_CHEST, { origin, radius, max: 16 }).map((q) => ({ x: q.x, y: q.y, z: q.z })),
+    position: () => mob.position(),
+    dimension,
+    home,
+    homeRadius: () => d.settings.get('homeChestRadius'),
+    memory: enderMemory,
+    spots: (feet) => boxSpots((q) => world.blockAt(q), feet),
+    toHotbar: async (slot) => (await survivalKitOf(d.task)?.hotbarWhy(slot)) ?? 'no survival kit to move it',
+    log,
+  });
+  if (containers) offs.push(watchEnder({ containers, inventory: world.inventory, blockAt: (p) => world.blockAt(p), dimension, memory: enderMemory }));
+  // an ender chest that appears is remembered, one that is gone forgotten (the ender skill's own set down and pick-up say it themselves)
+  offs.push(
+    world.onBlockUpdate((p, before, after) => {
+      if (ender.busy) return;
+      const was = before?.name === ENDER_CHEST;
+      const is = after.name === ENDER_CHEST;
+      if (was && !is) enderMemory().forget(p, dimension());
+      else if (is && !was) enderMemory().remember(p, dimension(), 'seen');
+    }),
+  );
+  // the stash step's ender step (skills/container/stash.ts viaEnder, the `stashEnder` setting): an ender chest standing within
+  // reach of where the job is, or the carried one with a Silk Touch pickaxe (never left behind); no walk to a remembered one
+  const stashEnderAt = { needSilk: true, findR: 6, walkR: 0 } as const;
+  const stashNow = stashFor(processes);
+  if (stashNow)
+    stashNow.ender = {
+      ready: () => ender.why(stashEnderAt) === undefined && (ender.pick(stashEnderAt).near !== undefined || ender.silk()),
+      room: () => enderMemory().free(),
+      put: async (moves, cancelled) => {
+        const pick = (): { slot: number; count: number; name: string }[] => moves.filter((m) => world.inventory.slots[m.slot]?.name === m.name).map((m) => ({ ...m, count: Math.min(m.count, world.inventory.slots[m.slot]!.count) }));
+        const r = await ender.put(cancelled, pick, stashEnderAt);
+        const why = r.value?.reason ?? r.reason;
+        return { ok: r.ok && (r.value?.left ?? 1) === 0, ...(why ? { reason: why } : {}), moved: r.value?.moved ?? {}, ...(r.at ? { where: r.at } : {}), ...(r.pickedUp ? { pickedUp: true } : {}), ...(r.left ? { left: r.left } : {}) };
+      },
+    };
+  const control: HomeControl = { logistics, chore, memory, start, ender, enderMemory };
   controls.set(d.task, control);
   // decision 0052: the task's supply layer: carried boxes first (placed wherever the bot is: the box goes into
   // the hotbar with the survival kit, never by a walk to a home chest), then the chests at home through `!bring`'s withdrawal.
@@ -486,6 +550,46 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   setSupply(d.task, supply);
   // Track BK1: `!get bow` / `!get arrow` take from the carried boxes and the home chests before a craft (commands-get.ts)
   const getC = getControllerOf(d.task);
+  // Track EC1 (decision 0175): `!get ender_chest [n]`: 8 obsidian and an eye of ender each, from the inventory, the carried
+  // boxes or the chests at home (never mined or crafted for it here: the reply says what is short), then the craft
+  if (getC)
+    getC.enderChest = (n) => {
+      const need: Record<string, number> = Object.fromEntries(Object.entries(ENDER_RECIPE).map(([k, v]) => [k, v * n]));
+      const have = (item: string): { total: number; home: number; boxes: number } => {
+        const a = supply.available(item);
+        return { total: a.total, home: a.home, boxes: a.carried };
+      };
+      const short = Object.entries(need).flatMap(([k, v]) => (have(k).total < v ? [`${v - have(k).total} ${k === ENDER_EYE ? 'eye of ender' : k}`] : []));
+      if (short.length) {
+        const eyes = have(ENDER_EYE).total < need[ENDER_EYE]!;
+        const obs = have('obsidian').total < need.obsidian!;
+        const hint = [obs ? `!get obsidian ${need.obsidian! - have('obsidian').total}` : '', eyes ? 'eyes of ender I do not make: put one in a chest at home' : ''].filter(Boolean).join('; ');
+        return { error: `get ender_chest: ${plural(n, 'ender chest')} take${n === 1 ? 's' : ''} ${need.obsidian} obsidian and ${plural(need[ENDER_EYE]!, 'eye')} of ender; ${short.join(' and ')} short (carried and at home): ${hint}` };
+      }
+      const from = [...new Set(Object.keys(need).flatMap((k) => { const h = have(k); const loose = supply.loose(k); return [...(loose > 0 ? ['what I carry'] : []), ...(h.boxes > 0 && loose < need[k]! ? ['a carried box'] : []), ...(h.home > 0 && loose + h.boxes < need[k]! ? ['the chests at home'] : [])]; }))].join(', ') || 'what I carry';
+      const proc = processes.add(
+        new WorkProcess(
+          'get',
+          `get ${n} ender_chest: crafting`,
+          async (cancelled) => {
+            for (const [item, v] of Object.entries(need)) {
+              if (supply.loose(item) >= v) continue;
+              const r = await supply.ensure(item, v, { cancelled, home: true });
+              if (cancelled()) return { got: 0 };
+              if (supply.loose(item) < v) return { got: 0, why: `only ${supply.loose(item)} ${item} came out${r.reason ? `: ${r.reason}` : ''}` };
+            }
+            const crafter = craftControlOf(d.task)?.crafter;
+            if (!crafter) return { got: 0, why: 'no crafting here' };
+            const before = world.inventory.count(ENDER_CHEST);
+            const r = await crafter.craft(ENDER_CHEST, n, cancelled);
+            const got = Math.max(0, world.inventory.count(ENDER_CHEST) - before);
+            return { got, ...(got < n ? { why: r.reason === 'done' ? 'the craft made fewer' : r.reason.replace(/_/g, ' ') } : {}) };
+          },
+          () => mob.skills.cancel(),
+        ),
+      );
+      return { process: proc, from, done: proc.result };
+    };
   if (getC) {
     getC.stock = {
       have: (item) => {
@@ -668,15 +772,17 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   d.chat.register({
     name: 'put',
     tier: 'more', group: 'home', example: '!put bundle 1 in 322 64 -56',
-    help: '<item> [n] in x y z | slot <0..35> in x y z (put carried items into that chest or barrel; nothing else moved; an elytra put is a spare, never the one I fly with)',
+    help: '<item> [n] in x y z | <item> [n] in ender | slot <0..35> in x y z|ender (put carried items into that chest or barrel, or into my ender chest; nothing else moved; an elytra put is a spare, never the one I fly with)',
     run: ({ args, reply }) => {
       const inv = world.inventory;
       const a = parsePutArgs(args, (n) => inv.slots.some((st) => st?.name.replace(/^minecraft:/, '') === n) || isItemName(n));
       if ('error' in a) return reply(a.error);
-      const at = a.at;
       const held = heldBySave(d.task, '!put');
       if (held) return reply(`put: not now: ${held} (!test inv restore first)`);
+      if (a.at === 'ender') return putEnder(a, reply); // Track EC1
+      const at = a.at;
       const b = world.blockAt(at);
+      if (b?.name.replace(/^minecraft:/, '') === ENDER_CHEST) return reply(`put: that is an ender chest: !put ${'slot' in a ? `slot ${a.slot}` : `${a.item} ${a.n}`} in ender`); // Track EC1
       if (!b || !isHomeContainer(b.name)) return reply(`put: ${b ? `the ${b.name.replace(/^minecraft:/, '')}` : 'nothing loaded'} at ${fmtPos(at)} is no chest or barrel`);
       const me = mob.position();
       if (me && Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z) > PUT_RANGE) return reply(`put: ${fmtPos(at)} is more than ${PUT_RANGE} blocks off: come nearer first`);
@@ -710,14 +816,86 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     },
   });
 
+  /**
+   * Track EC1: `!put <item> [n] in ender` / `!put slot <n> in ender`: into the bot's own ender chest (EnderOps.session: one
+   * at home when in the home area, else one near, else the carried one set down and picked up again). A Mending elytra and
+   * the elytra the flight kit puts on never go in (enderRefusal).
+   */
+  const putEnder = (a: { slot: number } | { item: string; n: number }, reply: (m: string, tag?: TagLike) => void): void => {
+    const inv = world.inventory;
+    const flown = (): number => elytraAtHand(inv.slots, flightKitMemoryOf(d.task).lastElytra);
+    const refused = (i: number): string | undefined => {
+      const st = inv.slots[i];
+      return st ? enderRefusal(st, i === flown()) : undefined;
+    };
+    let what: string;
+    let want: number;
+    let done = 0; // a pre-empted put runs again for the rest only
+    let pick: () => { slot: number; count: number; name: string }[];
+    if ('slot' in a) {
+      const s = a.slot;
+      const st = inv.slots[s];
+      if (!st || st.count <= 0) return reply(`put: slot ${s} is empty`);
+      const no = refused(s);
+      if (no) return reply(`put: ${no}`);
+      what = `slot ${s} (${st.count} ${st.name})`;
+      want = st.count;
+      const name = st.name;
+      pick = () => {
+        const now = inv.slots[s];
+        return now?.name === name && now.count > 0 && !refused(s) ? [{ slot: s, count: Math.min(now.count, want - done), name }] : [];
+      };
+    } else {
+      const { item, n } = a;
+      const keep = (): Set<number> => new Set(inv.slots.slice(0, 36).flatMap((st, i) => (st?.name.replace(/^minecraft:/, '') === item && refused(i) ? [i] : [])));
+      const first = putPick(inv.slots, item, n, keep());
+      if (!first.length) {
+        const any = putPick(inv.slots, item, 1);
+        return reply(any.length ? `put: ${refused(any[0]!.slot) ?? `no ${item} may go in`}` : `put: I carry no ${item}`);
+      }
+      want = first.reduce((x, m) => x + m.count, 0);
+      what = `${want} ${item}`;
+      pick = () => putPick(inv.slots, item, Math.max(0, want - done), keep());
+    }
+    const no = ender.why();
+    if (no) return reply(`put: ${no}`);
+    reply(`putting ${what} into my ender chest${processes.paused ? ' (held: !resume)' : ''}`, 'quiet');
+    const moved: Record<string, number> = {};
+    const p = processes.add(
+      new WorkProcess(
+        'put',
+        `put ${what} into my ender chest`,
+        async (cancelled) => {
+          const r = await ender.put(cancelled, pick);
+          for (const [k, v] of Object.entries(r.value?.moved ?? {})) {
+            moved[k] = (moved[k] ?? 0) + v;
+            done += v;
+          }
+          return r;
+        },
+        () => mob.skills.cancel(),
+      ),
+    );
+    void p.result.then((r) => {
+      if (!r) return reply('put: stopped', 'quiet');
+      const got = Object.entries(moved).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`);
+      const where = sessionWords(r);
+      const short = want - done;
+      const why = r.value?.reason ?? r.reason;
+      if (!got.length) return reply(`put: nothing went into ${where}${why ? `: ${why}` : ''}`, { level: 'normal', priority: 'alert' });
+      reply(`put: ${got.join(', ')} into ${where}${short > 0 ? `; ${short} did not go in${why ? ` (${why})` : ''}` : ''}`, 'quiet');
+    });
+  };
+
   d.chat.register({
     name: 'stock',
     tier: 'more', group: 'home', example: '!stock coal',
-    help: '[item] (what the chests at home hold, from memory; `!stock shulker` counts shulker boxes)',
+    help: '[item] | ender (what the chests at home and my ender chest hold, from memory; `!stock shulker` counts shulker boxes; `!stock ender`: my ender chest and where the ender chests I know are)',
     run: ({ args, reply }) => {
-      if (args.length > 1) return reply('usage: !stock [item]');
+      if (args.length > 1) return reply('usage: !stock [item] | !stock ender');
+      if (/^ender(_chest)?$/i.test(args[0] ?? '')) return reply(enderStatusLine(enderMemory())); // Track EC1
       const h = home();
-      reply(stockLine(memory(), args[0], h ? { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } : undefined, h ? d.settings.get('homeChestRadius') + 1 : Infinity));
+      reply(stockLine(memory(), args[0], h ? { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } : undefined, h ? d.settings.get('homeChestRadius') + 1 : Infinity, enderMemory()));
     },
   });
 

@@ -18,7 +18,8 @@ const summary = (over: Partial<StorageSummary> = {}): StorageSummary => ({
   staleMs: 86_400_000,
   me: 'Owner',
   containers: { known: 4, read: 3, never: 1, stale: 1, unreachable: 0, oldestReadAt: 1, newestReadAt: 2, dims: { 0: 4 }, used: 20, size: 108 },
-  totals: { items: 400, kinds: 6, carried: 2 },
+  totals: { items: 400, kinds: 6, carried: 2, ender: 0 },
+  enderReadAt: 0,
   categories: [
     { id: 'ores', total: 71, kinds: 2, top: [['diamond', 69], ['coal', 2]] },
     { id: 'wood', total: 20, kinds: 1, top: [['oak_log', 20]] },
@@ -32,7 +33,7 @@ const place = (x: number, count: number, boxed: number) => ({ where: 'chest' as 
 const diamonds = (): StorageSearchAnswer => ({
   q: 'diamonds',
   group: null,
-  results: [{ name: 'diamond', category: 'ores', stack: 64, score: 100, total: 71, loose: 5, boxed: 64, carried: 2, where: [{ where: 'carried', key: null, dim: null, x: null, y: null, z: null, kind: 'inventory', label: null, count: 2, loose: 2, boxed: 0, readAt: null, distHome: null, distBot: 0, unreachable: null }, place(104, 64, 64), place(100, 5, 0)], morePlaces: 0 }],
+  results: [{ name: 'diamond', category: 'ores', stack: 64, score: 100, total: 71, loose: 5, boxed: 64, carried: 2, ender: 0, where: [{ where: 'carried', key: null, dim: null, x: null, y: null, z: null, kind: 'inventory', label: null, count: 2, loose: 2, boxed: 0, readAt: null, distHome: null, distBot: 0, unreachable: null }, place(104, 64, 64), place(100, 5, 0)], morePlaces: 0 }],
   more: 0,
   none: null,
   containers: 4,

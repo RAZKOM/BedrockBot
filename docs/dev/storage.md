@@ -17,6 +17,8 @@ with no bot state and no I/O. Its input:
 - the chest memory per dimension (`ChestMemory.byDimension()`: dims 0, 1 and 2, plus any other that was loaded);
 - what the bot carries (inventory slots 0 to 35). A carried shulker box adds its contents, read from the wire item's
   NBT, the same reading the inventory grid uses;
+- the bot's ender chest as last read (`ender`: counts by item and `readAt`; world/cache/ender.ts `EnderMemory`, Track
+  EC1, decision 0175); never read (`readAt` 0): left out;
 - home (taken as the overworld: the home point has no dimension) and the bot's position and dimension;
 - now, and the stale age (`STALE_MS`, 24 h).
 
@@ -24,8 +26,8 @@ What it answers:
 
 | Question | Method | Notes |
 |---|---|---|
-| totals per item | `items` | `total = loose + boxed + carried`; `places` = containers holding some |
-| where an item is | `where(name)` | the bot first (it is at hand), then containers by count, nearest home first on a tie; each place has `count`, `loose`, `boxed` (inside its full shulker boxes), `readAt`, `distHome`, `distBot` (same dimension only, else null), `unreachable` |
+| totals per item | `items` | `total = loose + boxed + carried + ender`; `places` = containers holding some |
+| where an item is | `where(name)` | the bot first (it is at hand), then its ender chest (`where: 'ender'`, no position: every ender chest opens onto it), then containers by count, nearest home first on a tie; each place has `count`, `loose`, `boxed` (inside its full shulker boxes), `readAt`, `distHome`, `distBot` (same dimension only, else null), `unreachable` |
 | totals per category | `categories()` | the unloader's categories (`categories.ts`), biggest first |
 | containers by fullness | `byFullness()` | slots used / size, read containers only |
 | freshness | `freshness` | `known`, `read`, `never` (found but never opened), `stale` (read over 24 h ago), `unreachable`, oldest / newest read, per dimension |
@@ -92,7 +94,7 @@ the rest of `/api/`. Other methods get 405.
 - `rev`, `staleMs`;
 - `me`: who a panel command runs as (the first owner name, else null for the console);
 - `containers`: the freshness counts plus slots used / size;
-- `totals`;
+- `totals` (items, kinds, carried, and `ender`: what the ender chest holds) and `enderReadAt` (0: never read);
 - each category with its top 4;
 - the 5 fullest containers;
 - the 8 newest changes.
@@ -152,7 +154,7 @@ what that chest holds (from `/api/marks`), and its note names the chest.
 | `skills/home/search.ts` | the search (`searchStorage`, `scoreItem`, `parseQuery`), `STORAGE_GROUPS`, `STORAGE_ALIASES`, the item registry, the generated tables |
 | `world/cache/chests.ts` | the hook: `ChestMemory.onChange`, `ChestMemory.byDimension` (both optional on `ChestMemoryStore`) |
 | `health/panel/storage.ts` | `StorageLive`: the routes, the `storage` topic, the recent changes, `carriedOf`, `changeOf` |
-| `health/panel/index.ts` | wires `StorageLive` (memory: the running home control's, else the world cache's; home; bot; `runAs`) |
+| `health/panel/index.ts` | wires `StorageLive` (memory: the running home control's, else the world cache's; the ender memory the same way; home; bot; `runAs`) |
 | `health/panel/client/storage.ts`, `bring.ts`, `storedefs.ts` | the Items tab's search, Stored and Changes, the Bring picker, the actions as data |
 | `health/panel/page.ts` | `itemsHtml`, `bringSheetHtml`, the CSS |
 | `health/panel/budgets.ts` | `storage`, `storageDelta`, `storageSearch`, `storageFetch` |

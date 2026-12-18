@@ -36,7 +36,12 @@ export function isShulkerBox(name: string): boolean {
 }
 
 /** Blocks the chest skill opens (shulker boxes are listed here; stash.ts no longer adds them at load time). */
-export const CONTAINER_BLOCKS = new Set(['chest', 'trapped_chest', 'barrel', ...SHULKER_BOXES]);
+/**
+ * Blocks the chest skill opens. Track EC1: `ender_chest` too (the bot's own ender inventory: skills/home/ender.ts; its
+ * window takes the chest's slot type, checked on BDS); no home chest scan, unload or stock count treats it as a home
+ * container (home/discovery.ts isHomeContainer).
+ */
+export const CONTAINER_BLOCKS = new Set(['chest', 'trapped_chest', 'barrel', 'ender_chest', ...SHULKER_BOXES]);
 
 /** item_stack_request slot types (ContainerSlotType names) by block kind, verified on BDS 1.26.60.6. */
 export const CHEST_SLOT_TYPE = 'container';

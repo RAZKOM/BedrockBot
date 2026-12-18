@@ -44,6 +44,7 @@ for a take), [0137](../decisions/0137-junk-never-stored.md) (junk), [0144](../de
 | `bot/src/skills/supply/boxes.ts` | `BoxOps`, the shared box primitives (place a carried box off the cells to avoid, `takeOut`, `putIn`, break and pick up, fetch a box left on the ground) |
 | `bot/src/skills/supply/supply.ts` | `Supply` (`available`, `ensure`, `room`, `stow`, `topUpThrowaway`, `putInto`), `setSupply` / `supplyOf` (one per task, registered by commands-home) |
 | `bot/src/skills/supply/bow.ts` | Track BK1: the bow's kit from home (`bowKitNeed`, `bowPick`, `BowKit`: the home chore's `bow` job; [pve.md](pve.md) "The bow") |
+| `bot/src/world/cache/ender.ts`, `bot/src/skills/home/ender.ts` | decision 0175: `EnderMemory` (the ender slots as last read, the ender chests known by place and dimension; `ender.json`), `watchEnder`, `EnderOps` (the session: which ender chest, set down, open, use, close, pick up), `enderRefusal`, `keepFor` ("The ender chest" below) |
 | `packs/truth/src/home.ts` | `truth:chestput` (fill a container block), `namebox`, `nameinv`, `boxmix`; reading one is `truth:container` |
 | `docker/compose.home.yml` | `bds-home`, udp/19196, flat, peaceful |
 
@@ -583,13 +584,69 @@ Verified on BDS 1.26.60.6 (bds-home):
 | double chest (two chests placed by a player facing the same way) | window_type `container`, 54 slots, `coordinates` = the half clicked | `container` |
 | barrel | window_type `container`, 27 slots | `barrel` (58); `container` is refused with `item_stack_response { status: 50 }` |
 | shulker box | window_type `container`, 27 slots | `shulker` (30); `container` and `shulker_box` are refused (status 50) |
+| ender chest | window_type `container`, 27 slots (the opener's own ender slots) | `container` |
 
 The chest skill sets the slot type per window on the shared Containers when it opens a container
 (`slotTypeForBlock`), so nothing switches the Containers' option. Two chests set next to each other with `/setblock`
 (truth:set) do not pair (27 slots each); two placed by the bot from the same side do (both
 `minecraft:cardinal_direction` east, 54 slots), so the e2e places its double chest with the bot. A barrel opened right
 after it was closed missed one click in a probe (`container_open` timeout); the visit clicks once more after a
-timeout. Ender chests are not supported (their slot type is unverified).
+timeout. An ender chest's window takes `container` like a chest (bds-home, Track EC1's e2e).
+
+## The ender chest
+
+Decision 0175, Track EC1. Every ender chest opens onto the same 27 slots for one player, so they are the bot's own
+storage, which goes wherever it goes.
+
+**Memory.** `EnderMemory` (world/cache/ender.ts) holds the slots as last read (name, count, enchantments; `readAt`) and
+the ender chests known, keyed by dimension and cell, each `bot` (set down by the bot) or `seen`; a `bot` mark is never
+downgraded, at most 64 are kept. It is a sidecar `ender.json` of the world cache's directory, flushed with the cache;
+with no cache directory (the e2e) the home control keeps one in memory (`HomeControl.enderMemory`). `watchEnder`
+(commands-home) reads every ender chest window the bot opens, on the open, on each `Inventory.onChange` of that window
+and on the close, and marks the cell `seen`; a block update that removes a known ender chest forgets it.
+
+**The session** (`EnderOps.session`, one at a time, `busy`):
+
+| Step | Rule |
+|---|---|
+| pick | in the home area (overworld, within `homeChestRadius` of home): the nearest ender chest standing there; else the nearest within `findR` (16) of the bot; else, carrying one, set it down (with `needSilk` only when a Silk Touch pickaxe is carried); else a remembered one in this dimension within `walkR` (64) |
+| set down | on one of the first 3 free cells beside the feet (`boxSpots`, the stash box's cells), `place({ face: 'up', item: 'ender_chest' })`, remembered `bot` |
+| walk | to a standing one: `getToBlock`, reach 4 |
+| open | `open` once more after a `timeout`; a cell that is no ender chest is forgotten |
+| use | the job's callback with the window; the slots read before and after |
+| end | the one set down is picked up (`pickUp`); a `bot` one found standing is picked up too when a Silk Touch pickaxe is carried now; a `seen` one is never dug |
+
+`pickUp` digs only an ender chest the memory marks `bot`, with a Silk Touch pickaxe (enchantment 16, any pickaxe tier):
+a hotbar one, else one moved into the hotbar (the survival kit's `hotbarWhy`), then `dig(at, { tool, ownEnder: true })`
+and a collect filtered to the ender chest within 4, then 6 blocks. Without one it stays standing and remembered
+(`left`, said in the end line: `left standing at x y z (no Silk Touch pickaxe to pick it up ...)`).
+
+**The Digger's guard** (skills/dig/digger.ts): an ender chest is never `pullTool`'s target, and `dig` answers
+`ender_chest_kept` unless `ownEnder` is set, then `no_silk_touch` unless the slot used holds a Silk Touch pickaxe. Every
+other dig (a quarry, a build clear, a dig way) fails on it; the planner already never digs one (a protected
+block, terrain/classify.ts).
+
+**Commands.** `!put <item> [n] in ender` / `!put slot <n> in ender` (`parsePutArgs` with `at: 'ender'`; a `!put ... in
+x y z` naming an ender chest points to the ender form) run a `WorkProcess('put')` around `EnderOps.put` (a resumed run
+puts only the rest). `!bring <item> [n] from ender` (`parseBringArgs` `ender`) runs `BringProcess` with `job.ender`: its
+withdrawal is `EnderOps.take` for what is not carried yet, its delivery as before. A plain `!bring` whose chests hold
+too few names the ender count (`12 in my ender chest: !bring diamond from ender`). `!get ender_chest [n]`
+(`GetController.enderChest`, wired by commands-home) counts 8 obsidian and an eye of ender each with `Supply.available`
+(carried, the carried boxes, the chests at home); short, it says what and stops; else `Supply.ensure` each (home: true)
+and the crafter makes them. The eye of ender is in `neverConsume` and `INGREDIENT_ONLY_FOR` lets it be an ingredient of
+the ender chest only (`keepFor`, the crafter's `kept`). `!stock ender` is `enderStatusLine`.
+
+**The stash step** (skills/container/stash.ts `viaEnder`, `Stash.ender`, `stashEnder` on): after the chest, before the
+first drop and the shulker box, when an ender chest stands within 6 blocks or the carried one and a Silk Touch pickaxe
+are carried, the memory says it has room, and something of `packClass` 0 or 1 is carried. It deposits those stacks in
+packing order (no shulker box, no filler, no junk); the step line is `my ender chest at x y z: moved ...`.
+
+**The Nether trip** (`NetherTripDeps.enderSpares`, `netherEnderSpares` off): before `park`, the stray elytras that
+`enderRefusal` allows (no Mending, not the one the flight kit flies with) go into the ender chest; their slots are not
+parked and nothing is owed for them.
+
+**Safety.** Each player has their own ender slots: the bot sees only its own, so whatever the owner put into an ender
+chest, even one the owner placed, is out of its reach. An ender chest the bot did not set down is never broken.
 
 ## Model fixes (world/containers.ts)
 
@@ -838,6 +895,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/unit/skills/home-boxing.test.ts`, `stash-packing.test.ts` | boxing and packing priority on fakes |
 | `bot/test/unit/skills/supply.test.ts`, `supply-recovery.test.ts`, `build-supply.test.ts`, `home-crops.test.ts`, `home-fakes.ts` | the supply layer on fakes (the fake home is `home-fakes.ts`) |
 | `bot/test/unit/skills/take-room.test.ts`, `home-trip.test.ts` | room for a take, the trip home |
+| `bot/test/unit/skills/ender.test.ts`, `bot/test/e2e/home-ender.test.ts` | the ender chest on fakes; on bds-home: crafted, set down and left standing without Silk Touch (a dig refused), taken from where it stands, picked up after its next use with Silk Touch, the carried one set down and picked up ("The ender chest") |
 | `bot/test/unit/skills/home-families.test.ts` | the families (every item), where a stack goes, `!chests` lines, `!chests sort`, the spare judgement, park by family |
 | `bot/test/e2e/home-chests.test.ts`, `home-shulker.test.ts`, `home-reach.test.ts`, `home-bring.test.ts`, `home-truth.ts` | e2e on bds-home (`home-truth.ts` holds the truth helpers) |
 | `bot/test/e2e/home-boxing.test.ts`, `bot/test/e2e/home-supply.test.ts` | e2e on bds-home |

@@ -13,12 +13,12 @@ import { walkLeftWords } from './goto.ts'; // Track RF10 (F1): one wording
 export function bringResult(r: BringResult | undefined, job: BringJob): JobResult {
   if (!r) return failed(`the chest run or the walk failed: run it again from near home`);
   const got = r.withdraw.boxes.length > 0 ? Math.max(job.want, r.withdraw.carried) : r.withdraw.carried;
-  const none = `no ${job.item.word} in the chests I know${r.withdraw.reason ? ` (${reasonWords(r.withdraw.reason)})` : ''}: put some in a home chest, or !chests scan`;
+  const none = job.ender ? `no ${job.item.word} taken out of my ender chest${r.withdraw.reason ? ` (${r.withdraw.reason})` : ''}` : `no ${job.item.word} in the chests I know${r.withdraw.reason ? ` (${reasonWords(r.withdraw.reason)})` : ''}: put some in a home chest, or !chests scan`;
   if (!r.deliver) return failed(none, { got: 0, wanted: job.want });
   if (!r.deliver.ok) return failed(`got ${got} of ${job.want}, but the walk failed: ${reasonWords(r.deliver.reason)}`, { got, wanted: job.want });
   const to = 'player' in job.to ? job.to.player : 'home';
   if (r.deliver.at === 'home' && to !== 'home') return partial(`brought ${got} home, not to ${to}: ${r.deliver.fallback ?? 'they could not be reached'}`, { got, wanted: job.want });
-  return counted(got, job.want, `only ${got} were in the chests I know: put more in a home chest, or !chests scan`, job.item.word);
+  return counted(got, job.want, job.ender ? `only ${got} were in my ender chest` : `only ${got} were in the chests I know: put more in a home chest, or !chests scan`, job.item.word);
 }
 
 export interface BringJob {
@@ -26,6 +26,8 @@ export interface BringJob {
   want: number;
   /** A player name, or home. */
   to: { player: string } | { home: true };
+  /** Track EC1: out of the bot's ender chest (`!bring ... from ender`), not the chests at home. */
+  ender?: true;
 }
 
 export interface DeliverResult {
@@ -153,7 +155,7 @@ export class BringProcess extends BaseProcess {
   }
 
   behaviour(): string {
-    return this.phase === 'withdraw' ? `taking ${this.job.item.word} out of the chests` : `bringing ${this.job.item.word} to ${this.target()}`;
+    return this.phase === 'withdraw' ? `taking ${this.job.item.word} out of ${this.job.ender ? 'my ender chest' : 'the chests'}` : `bringing ${this.job.item.word} to ${this.target()}`;
   }
 
   /** Track RF10 (F1): the blocks of the walk to the player still to go (`!status`), undefined while it takes from the chests. */
@@ -166,7 +168,7 @@ export class BringProcess extends BaseProcess {
     const state = this.controlled ? 'running' : this.runs > 0 ? 'paused' : 'waiting';
     const left = this.walkLeft()?.blocks;
     const what = `bring ${this.job.want} ${this.job.item.word} to ${this.target()}`;
-    const doing = this.phase === 'withdraw' ? 'taking from the chests' : `walking to ${this.target()}${left !== undefined ? `, ${walkLeftWords(left)}` : ''}`;
+    const doing = this.phase === 'withdraw' ? `taking from ${this.job.ender ? 'my ender chest' : 'the chests'}` : `walking to ${this.target()}${left !== undefined ? `, ${walkLeftWords(left)}` : ''}`;
     return { line: `${what}: ${doing} (${state})` };
   }
 }

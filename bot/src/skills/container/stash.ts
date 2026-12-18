@@ -204,8 +204,21 @@ export interface StashJob {
   wanted?: (name: string) => boolean;
 }
 
+/**
+ * Track EC1 (decision 0175): the bot's ender chest as a stash place (chat/commands-home.ts wires skills/home/ender.ts):
+ * before a shulker box or a walk home, the job's finds and other items of value go into it (never filler or junk).
+ */
+export interface StashEnder {
+  /** an ender chest can be used here without leaving it behind: one standing near, or the carried one and a Silk Touch pickaxe. */
+  ready(): boolean;
+  /** Free slots as last seen (27 when never read). */
+  room(): number;
+  /** These stacks into the ender chest (set down and picked up again when it is the carried one). */
+  put(moves: readonly { slot: number; count: number; name: string }[], cancelled: () => boolean): Promise<{ ok: boolean; reason?: string; moved: Record<string, number>; where?: Vec3; pickedUp?: boolean; left?: string }>;
+}
+
 export interface StashStep {
-  kind: 'chest' | 'shulker' | 'drop';
+  kind: 'chest' | 'ender' | 'shulker' | 'drop';
   where?: Vec3;
   ok: boolean;
   reason?: string;
@@ -349,7 +362,9 @@ export class Stash {
   private running: Promise<boolean> | undefined;
   /** Every attempt, newest last (at most 50). */
   readonly attempts: StashAttempt[] = [];
-  readonly stats = { attempts: 0, ok: 0, full: 0, interrupted: 0, chest: 0, shulker: 0, drop: 0, requests: 0 };
+  readonly stats = { attempts: 0, ok: 0, full: 0, interrupted: 0, chest: 0, ender: 0, shulker: 0, drop: 0, requests: 0 };
+  /** Track EC1: the bot's ender chest (set by chat/commands-home.ts); the `stashEnder` setting turns the step on. */
+  ender: StashEnder | undefined;
 
   constructor(d: StashDeps) {
     this.d = d;
@@ -405,6 +420,11 @@ export class Stash {
       const chest = parseChest(this.d.settings.get('stashChest')) ?? job.chest;
       if (chest && this.hasDepositable()) {
         a.steps.push(await this.toChest(chest, alive));
+        if (!alive()) return this.done(a, t0, true);
+      }
+      // Track EC1: the ender chest takes the job's finds and other items of value before a box or a walk home
+      if (this.needed() && this.ender && this.d.settings.get('stashEnder') && this.ender.ready() && this.ender.room() > 0 && this.has((n) => (packClass(n, job.wanted) ?? 2) < 2)) {
+        a.steps.push(await this.viaEnder(alive, job));
         if (!alive()) return this.done(a, t0, true);
       }
       // junk that is no building block is dropped before a box takes it
@@ -587,6 +607,29 @@ export class Stash {
       if (!g.ok) step.reason = `goto: ${g.reason === 'unreachable' ? nearWalkWhy(g, bound.maxWay) : (g.reason ?? 'failed')}`;
       else await this.fill(chest, undefined, step, alive);
     }
+    step.ms = this.now() - t0;
+    return step;
+  }
+
+  /** Track EC1: the job's finds, then other items of value (packClass 0 and 1, slot order) into the bot's ender chest. */
+  private async viaEnder(alive: () => boolean, job: StashJob): Promise<StashStep> {
+    const t0 = this.now();
+    const step: StashStep = { kind: 'ender', ok: false, moved: {}, total: 0, requests: 0, shared: 0, ms: 0 };
+    const slots = this.d.inventory.slots;
+    const moves = packOrder(slots, job.wanted)
+      .filter((i) => (packClass(slots[i]!.name, job.wanted) ?? 2) < 2 && !isShulkerBox(slots[i]!.name))
+      .map((i) => ({ slot: i, count: slots[i]!.count, name: slots[i]!.name }));
+    const r0 = this.requests();
+    const r = await this.ender!.put(moves, () => !alive());
+    step.shared = this.requests() - r0;
+    step.requests = step.shared;
+    step.moved = { ...r.moved };
+    step.total = Object.values(r.moved).reduce((x, n) => x + n, 0);
+    step.ok = step.total > 0;
+    if (r.where) step.where = r.where;
+    if (r.pickedUp) step.pickedUp = true;
+    if (r.left) step.reason = `left standing: ${r.left}`;
+    else if (!r.ok && r.reason) step.reason = r.reason;
     step.ms = this.now() - t0;
     return step;
   }
@@ -865,13 +908,13 @@ export function repackLine(r: { dropped: number; boxed: Record<string, number> }
 /** `shulker box at 1 -60 2: moved 1728 cobblestone in 27 requests, picked up again` */
 export function stepLine(s: StashStep): string {
   const where = s.where ? ` at ${fmt(s.where)}` : '';
-  const head = s.kind === 'chest' ? `chest${where}` : s.kind === 'shulker' ? `shulker box${where}` : 'dropped junk';
+  const head = s.kind === 'chest' ? `chest${where}` : s.kind === 'shulker' ? `shulker box${where}` : s.kind === 'ender' ? `my ender chest${where}` : 'dropped junk';
   const verb = s.kind === 'drop' ? '' : 'moved ';
   const tail = s.kind === 'drop' ? '' : ` in ${plural(s.requests, 'request')} (${s.shared} on the shared Containers)`;
-  const pick = s.kind === 'shulker' && s.pickedUp ? ', picked up again' : '';
+  const pick = (s.kind === 'shulker' || s.kind === 'ender') && s.pickedUp ? ', picked up again' : '';
   // Track RF9 (F4): a box that never opened says so, not `moved nothing in 0 requests ... (open: timeout)`
   if (s.notOpened) return `${head}: did not open (${s.notOpened.why}, ${plural(s.notOpened.tries, 'try', 'tries')})${pick}`;
-  const why = s.reason === 'container_full' ? `, ${s.kind === 'chest' ? 'chest' : 'box'} full` : s.reason ? ` (${s.reason})` : '';
+  const why = s.reason === 'container_full' ? `, ${s.kind === 'chest' ? 'chest' : s.kind === 'ender' ? 'ender chest' : 'box'} full` : s.reason ? ` (${s.reason})` : '';
   return `${head}: ${verb}${movedLine(s.moved)}${tail}${pick}${why}${s.repacked ? `; ${repackLine(s.repacked)}` : ''}`;
 }
 

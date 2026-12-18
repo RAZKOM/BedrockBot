@@ -127,3 +127,10 @@ carried (a bare `!gather N` with no chest ends once N are carried, as docs/wood.
    logged `122400000/h`).
 
 Details in [../get.md](../get.md), [../wood.md](../wood.md) and [../dev/get.md](../dev/get.md) "Dispatch".
+
+## Addendum (2026-12-18): the ender chest (Track EC1)
+
+The ender chest is no longer missing: decision [0175](0175-ender-chest.md) adds `!put ... in ender`, `!bring ... from ender`,
+`!get ender_chest` and an ender step in the stash step (`stashEnder`, after the chest, before a shulker box), and the
+chest skill opens ender chests (their window takes the chest's slot type, `container`). An ender chest is still no home
+container: no scan, unload or tidy step uses it.

@@ -11,6 +11,8 @@ import { survivalKitOf } from './commands-survival.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import { burnWatchOf, fireProcessOf } from './commands-portal.ts';
 import { homeControlOf } from './commands-home.ts';
+import { elytraAtHand, flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track EC1: the elytra flown stays out of the ender chest
+import { enderRefusal } from '../skills/home/ender.ts'; // Track EC1
 import { wearMove } from '../skills/survival/armour.ts';
 import { FIRE_RESISTANCE_POTIONS } from '../skills/survival/fire.ts';
 import type { MendPiece } from '../skills/survival/mend.ts';
@@ -217,6 +219,22 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
           return async (slots: readonly number[]) => {
             const r = await hc.logistics.park(() => p.done, slots);
             return slots.length - r.left;
+          };
+        })(),
+        // Track EC1 (`netherEnderSpares`, off by default): the spare elytras into the ender chest, never a Mending one
+        enderSpares: (() => {
+          const ops = homeControlOf(task)?.ender;
+          if (!ops || !d.settings.get('netherEnderSpares')) return undefined;
+          return async (slots: readonly number[]) => {
+            const flown = elytraAtHand(inv.slots, flightKitMemoryOf(task).lastElytra);
+            const spares = slots.filter((i) => {
+              const st = inv.slots[i];
+              return !!st && st.name.replace(/^minecraft:/, '') === 'elytra' && enderRefusal(st, i === flown) === undefined;
+            });
+            if (!spares.length || ops.why() !== undefined) return [];
+            const r = await ops.put(() => p.done, () => spares.flatMap((i) => (inv.slots[i]?.name.replace(/^minecraft:/, '') === 'elytra' ? [{ slot: i, count: inv.slots[i].count, name: inv.slots[i].name }] : [])));
+            if (r.left) d.log.info(`nether trip: ${r.left}`);
+            return spares.filter((i) => inv.slots[i]?.name.replace(/^minecraft:/, '') !== 'elytra');
           };
         })(),
         // RC16 fault 2: the very items parked (their wear and enchantments), every one of them

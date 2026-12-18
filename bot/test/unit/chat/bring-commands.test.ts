@@ -134,7 +134,7 @@ describe('!bring', () => {
     expect(stale.said[1]).toMatch(/^bring: found no torch: the chests held less than remembered/);
     const bad = host([rec(3, { torch: 5 })]);
     bad.run('torch to');
-    expect(bad.said).toEqual(['usage: !bring <item> [n] [to <player>|home] (to <player> or to home)']);
+    expect(bad.said).toEqual(['usage: !bring <item> [n] [from ender] [to <player>|home] (to <player> or to home)']);
   });
 
   it('a pre-emption in each phase: the withdrawal runs again, then the walk starts again', async () => {

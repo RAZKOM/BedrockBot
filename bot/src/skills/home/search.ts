@@ -176,6 +176,8 @@ export interface StorageSearchItem {
   loose: number;
   boxed: number;
   carried: number;
+  /** Track EC1: in the bot's ender chest. */
+  ender: number;
   /** Where it is: the bot first, then the containers (at most `places`; `morePlaces` counts the rest). */
   where: StoragePlace[];
   morePlaces: number;
@@ -213,7 +215,7 @@ export function searchStorage(index: StorageIndex, raw: string, limit = 12, plac
     group: g ? { id: g.id, total: members.reduce((a, h) => a + h.t.total, 0), kinds: members.length } : null,
     results: hits.slice(0, limit).map(({ t, score }) => {
       const where = index.where(t.name);
-      return { name: t.name, category: t.category, stack: maxStackOf(t.name), score, total: t.total, loose: t.loose, boxed: t.boxed, carried: t.carried, where: where.slice(0, places), morePlaces: Math.max(0, where.length - places) };
+      return { name: t.name, category: t.category, stack: maxStackOf(t.name), score, total: t.total, loose: t.loose, boxed: t.boxed, carried: t.carried, ender: t.ender, where: where.slice(0, places), morePlaces: Math.max(0, where.length - places) };
     }),
     more: Math.max(0, hits.length - limit),
     none,

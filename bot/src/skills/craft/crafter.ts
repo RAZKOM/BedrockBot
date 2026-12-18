@@ -45,6 +45,7 @@ import { isBuiltBlock } from '../terrain/classify.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { combinedDamage } from '../survival/tools.ts';
 import { gridSlots, OUTPUT_CONTAINER, OUTPUT_SLOT, planCraft, usedText, type CraftPlan, type PlanOptions, type Recipe, type RecipeIndex } from './recipes.ts';
+import { keepFor } from '../home/ender.ts'; // Track EC1: an eye of ender only for an ender chest
 
 /**
  * BDS 1.26 ItemStackRequestActionType value of CraftRecipe (the second header byte, see the file comment).
@@ -327,9 +328,10 @@ export class Crafter {
     return this.running;
   }
 
-  private planOpts(pick?: CraftPick): PlanOptions {
+  private planOpts(pick?: CraftPick, item?: string): PlanOptions {
     const o: PlanOptions = { maxStack: maxStackOf };
-    if (this.d.keep) o.keep = this.d.keep;
+    const keep = keepFor(this.d.keep, item); // Track EC1: an eye of ender is kept but for an ender chest's own craft
+    if (keep) o.keep = keep;
     if (this.d.reserve) o.reserve = this.d.reserve;
     if (this.d.needed) o.needed = this.d.needed;
     if (pick?.recipe) o.recipe = pick.recipe;
@@ -338,7 +340,7 @@ export class Crafter {
 
   /** The plan `craft` would follow now (no packets). `pick.recipe`: only the recipes it accepts. */
   plan(item: string, n: number, pick?: CraftPick): CraftPlan | undefined {
-    return planCraft(this.d.recipes, item, n, this.d.world.inventory.slots, this.planOpts(pick));
+    return planCraft(this.d.recipes, item, n, this.d.world.inventory.slots, this.planOpts(pick, item));
   }
 
   /**
@@ -585,7 +587,7 @@ export class Crafter {
           let best: number | undefined;
           for (let i = 0; i < 36; i++) {
             const s = inv.slots[i];
-            if (s?.name !== x.item || sim[i]! <= 0 || this.d.keep?.(s.name)) continue;
+            if (s?.name !== x.item || sim[i]! <= 0 || this.kept(s.name, plan.item)) continue;
             if (best === undefined || sim[i]! > sim[best]!) best = i;
           }
           if (best === undefined) return { ok: false, reason: 'missing' };
@@ -604,7 +606,7 @@ export class Crafter {
       const gridBefore = new Map<number, ItemStack | undefined>();
       for (const [gslot, x] of need) {
         if (x.left <= 0) continue;
-        const src = this.sourceSlot(x.item);
+        const src = this.sourceSlot(x.item, plan.item);
         if (src === undefined) return { ok: false, reason: 'missing' };
         const s = inv.slots[src]!;
         const k = Math.min(x.left, s.count);
@@ -714,13 +716,18 @@ export class Crafter {
     }
   }
 
+  /** Track EC1: an item the crafts never consume (`keep`), but an ingredient kept only for `output`'s own recipe (an eye of ender for an ender chest). */
+  private kept(name: string, output: string): boolean {
+    return keepFor(this.d.keep, output)?.(name) ?? false;
+  }
+
   /** A source slot holding `item` (the largest stack first). */
-  private sourceSlot(item: string): number | undefined {
+  private sourceSlot(item: string, output: string): number | undefined {
     const slots = this.d.world.inventory.slots;
     let best: number | undefined;
     for (let i = 0; i < 36; i++) {
       const s = slots[i];
-      if (!s || s.count <= 0 || s.name !== item || this.d.keep?.(s.name)) continue;
+      if (!s || s.count <= 0 || s.name !== item || this.kept(s.name, output)) continue;
       if (best === undefined || s.count > slots[best]!.count) best = i;
     }
     return best;

@@ -25,7 +25,7 @@ import type { Vec3 } from '../connection/types.ts';
 import type { RuntimeSettings } from '../config/settings.ts';
 import type { Logger } from '../log.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
-import { bringMatches, defaultCount, itemsText, parseBringArgs, planBring, resolveBringItem, stockOf, type BringItem } from '../skills/home/bring.ts';
+import { bringMatches, countOf, defaultCount, itemsText, parseBringArgs, planBring, resolveBringItem, stockOf, type BringItem } from '../skills/home/bring.ts';
 import { roomLine, type WithdrawReport } from '../skills/home/logistics.ts';
 import type { Lookup } from '../skills/items/catalog.ts';
 import { BringProcess, type BringJob, type BringResult, type BringRunner, type DeliverResult } from '../tasks/process/bring.ts';
@@ -37,7 +37,8 @@ import { getControllerOf } from './commands-get.ts';
 import { homeControlOf } from './commands-home.ts';
 import { keepBoxNameOf, notCarriedBoxSlots } from '../skills/home/boxing.ts';
 import { plural } from './style.ts';
-import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // the slot `!fly box` named
+import { flightKitMemoryOf } from '../skills/fly/kit.ts';
+import { sessionWords } from '../skills/home/ender.ts'; // Track EC1 // the slot `!fly box` named
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 
 export interface BringExtra {
@@ -54,6 +55,11 @@ export interface BringHost {
   home(): Vec3 | undefined;
   runner: BringRunner;
   settings: Pick<RuntimeSettings, 'get'>;
+  /**
+   * Track EC1: the bot's ender chest as last seen (`!bring ... from ender`; the chests' replies name what it holds), and why
+   * none can be used now (undefined: one can).
+   */
+  ender?: { counts(): Record<string, number>; readAt: number; why(): string | undefined };
 }
 
 type Found = Extract<Lookup, { command: string }>;
@@ -80,6 +86,7 @@ export function endLine(job: BringJob, r: BringResult | undefined): string {
   const label = looseNames.length === 1 ? looseNames[0]! : job.item.names.length === 1 ? job.item.names[0]! : word;
   const loose = Math.min(w.carried, Math.max(0, job.want - boxItems));
   if (!r.deliver) {
+    if (job.ender) return `bring: took no ${word} out of my ender chest${w.reason ? `: ${w.reason}` : ''}`; // Track EC1
     if (w.reason === 'no_home') return 'bring: no home set (!home set)';
     // nothing taken for want of room (not at home, nothing to unload): say so, not "held less"
     if (w.reason === 'inventory_full') return `bring: took no ${word}: my inventory is full${w.room?.why ? ` (no room made: ${w.room.why})` : ''}`;
@@ -90,9 +97,9 @@ export function endLine(job: BringJob, r: BringResult | undefined): string {
   if (w.boxes.length) what.push(`${itemsText(w.boxes.length, w.boxes[0]!.name)} holding ${itemsText(boxItems, job.item.names[0] ?? word)}`);
   const text = what.join(' and ');
   const notes: string[] = [];
-  notes.push(w.from.length ? `from ${plural(w.from.length, 'chest')}` : 'I carried them');
+  notes.push(job.ender ? (w.from.length ? `from ${w.from[0]}` : 'I carried them') : w.from.length ? `from ${plural(w.from.length, 'chest')}` : 'I carried them'); // Track EC1
   const short = job.want - loose - boxItems;
-  if (short > 0) notes.push(`${short} short: the chests hold no more`);
+  if (short > 0) notes.push(`${short} short: ${job.ender ? 'my ender chest holds no more' : 'the chests hold no more'}`);
   if (w.boxes.length) notes.push(`${w.boxes.length === 1 ? 'a full shulker box' : `${w.boxes.length} full shulker boxes`} out of ${[...new Set(w.boxes.map((b) => b.from))].join(', ')}`);
   // items taken out of a box next to the bot, the box put back
   for (const e of w.extracted ?? []) if (e.items > 0 || !e.back) notes.push(`${e.items} taken out of a shulker box from ${e.from}${e.back ? ', the box went back' : '; the box goes back to that chest later'}`);
@@ -127,11 +134,11 @@ export class BringController {
 
   run(sender: Sender, args: readonly string[], reply: (m: string, tag?: TagLike) => void): void {
     const a = (args[0] ?? '').toLowerCase();
-    if (args.length === 0) return reply('usage: !bring <item> [n] [to <player>|home] | stop | status');
+    if (args.length === 0) return reply('usage: !bring <item> [n] [from ender] [to <player>|home] | stop | status');
     if (args.length === 1 && a === 'stop') return reply(this.stop());
     if (args.length === 1 && a === 'status') return reply(this.status());
     const p = parseBringArgs(args);
-    if ('error' in p) return reply(`usage: !bring <item> [n] [to <player>|home] (${p.error})`);
+    if ('error' in p) return reply(`usage: !bring <item> [n] [from ender] [to <player>|home] (${p.error})`);
     const home = this.h.home();
     let to: BringJob['to'];
     let note = '';
@@ -142,16 +149,32 @@ export class BringController {
       to = { home: true };
       note = ' (the console has no position)';
     }
-    if (!home) return reply('bring: no home set (!home set)');
     const records = this.h.records();
     const inv = this.h.inventory();
-    const item: BringItem = resolveBringItem(p.name, knownNames(records, inv));
+    const ender = this.h.ender;
+    const enderCounts = ender && ender.readAt > 0 ? ender.counts() : undefined;
+    const item: BringItem = resolveBringItem(p.name, new Set([...knownNames(records, inv), ...Object.keys(enderCounts ?? {})]));
     const want = p.count ?? defaultCount(item);
     let carried = 0;
     for (const s of inv) if (bringMatches(item, s.name)) carried += s.count;
+    const inEnder = enderCounts ? countOf(item, enderCounts) : 0;
+    const who0 = 'player' in to ? to.player : 'home';
+    if (p.ender) {
+      // Track EC1: out of the bot's ender chest (no home needed: it is wherever the bot is)
+      if (!ender) return reply('bring: no ender chest skill here');
+      if (enderCounts && inEnder === 0) return reply(`bring: my ender chest held no ${item.word} when I last opened it (!stock ender)`);
+      const no = ender.why();
+      if (no) return reply(`bring: ${no}`);
+      const job: BringJob = { item, want, to, ender: true };
+      reply(`bringing ${itemsText(want, item.word)} to ${who0} (from my ender chest${enderCounts ? `: ${inEnder} there when I last looked` : ''})${note}${this.h.processes.paused ? ' (held: !resume)' : ''}`);
+      return this.start(job, reply);
+    }
+    if (!home) return reply('bring: no home set (!home set)');
     const plan = planBring(records, item, want, carried);
     const known = records.filter((r) => r.readAt > 0).length;
+    const enderHint = inEnder > 0 ? `${inEnder} in my ender chest: !bring ${item.word} from ender` : undefined; // Track EC1
     if (carried === 0 && plan.loose + plan.boxed === 0) {
+      if (enderHint) return reply(`bring: no ${item.word} in the chests I know; ${enderHint}`);
       if (known === 0) return reply('bring: I know no chest near home yet (!chests scan)');
       return reply(`bring: no ${item.word} in the ${plural(known, 'container')} I know (!stock ${item.word}; !get ${item.word} makes new ones)`);
     }
@@ -163,9 +186,13 @@ export class BringController {
     const boxes = plan.sources.reduce((a, s) => a + (s.boxes ?? 0), 0);
     if (boxes > 0) parts.push(boxes === 1 ? 'a full shulker box comes along' : `${boxes} full shulker boxes come along`);
     if (plan.sources.some((s) => s.extract)) parts.push('some taken out of a shulker box, which goes back');
-    if (plan.short > 0) parts.push(`only ${want - plan.short} known: ${plan.short} short`);
+    if (plan.short > 0) parts.push(`only ${want - plan.short} known: ${plan.short} short${enderHint ? `; ${enderHint}` : ''}`);
     const who = 'player' in to ? to.player : 'home';
     reply(`bringing ${itemsText(want, item.boxes ? 'shulker_box' : item.word)} to ${who}${parts.length ? ` (${parts.join(', ')})` : ''}${note}${this.h.processes.paused ? ' (held: !resume)' : ''}`);
+    this.start(job, reply);
+  }
+
+  private start(job: BringJob, reply: (m: string, tag?: TagLike) => void): void {
     const proc = this.h.processes.add(new BringProcess(this.h.runner, job));
     const entry = { job, process: proc, startedAt: Date.now() };
     this.job = entry;
@@ -213,8 +240,26 @@ export function registerBringCommands(d: CommandDeps, extra: BringExtra = {}): B
     if (cancelled()) return interrupted('home');
     return { ok: r.ok, ...(r.ok ? {} : { reason: r.reason ?? 'failed' }), at: 'home', ...(fallback ? { fallback } : {}) };
   };
+  // Track EC1: `!bring ... from ender`: n taken out of the bot's ender chest (what it carries already is not counted: the
+  // owner asked for these); a pre-empted take runs again for the rest only
+  const enderTaken = new WeakMap<BringJob, number>();
+  const fromEnder = async (cancelled: () => boolean, job: BringJob): Promise<WithdrawReport> => {
+    const t0 = Date.now();
+    const ops = home.ender;
+    const before = enderTaken.get(job) ?? 0;
+    const want = Math.max(0, job.want - before);
+    const base: WithdrawReport = { ok: false, taken: {}, from: [], boxes: [], carried: before, chests: 0, requests: 0, ms: 0 };
+    if (!ops) return { ...base, reason: 'no ender chest skill' };
+    if (want <= 0) return { ...base, ok: true };
+    const r = await ops.take(cancelled, (n) => bringMatches(job.item, n), want);
+    const taken = r.value?.taken ?? {};
+    const got = Object.values(taken).reduce((a, b) => a + b, 0);
+    enderTaken.set(job, before + got);
+    const why = r.value?.reason ?? r.reason ?? (got < want ? 'my ender chest held no more' : undefined);
+    return { ok: r.ok && got >= want, ...(why ? { reason: why } : {}), taken, from: got > 0 ? [sessionWords(r)] : [], boxes: [], carried: before + got, chests: r.at ? 1 : 0, requests: 0, ms: Date.now() - t0 };
+  };
   const runner: BringRunner = {
-    withdraw: (cancelled, job): Promise<WithdrawReport> => logistics.withdraw(cancelled, { item: job.item, want: job.want }),
+    withdraw: (cancelled, job): Promise<WithdrawReport> => (job.ender ? fromEnder(cancelled, job) : logistics.withdraw(cancelled, { item: job.item, want: job.want })),
     deliver: async (cancelled, job) => {
       if ('home' in job.to) return goHome(cancelled);
       const name = job.to.player;
@@ -259,6 +304,17 @@ export function registerBringCommands(d: CommandDeps, extra: BringExtra = {}): B
     home: homePoint,
     runner,
     settings: d.settings,
+    ...(home.ender
+      ? {
+          ender: {
+            counts: () => home.enderMemory?.().counts() ?? {},
+            get readAt() {
+              return home.enderMemory?.().readAt ?? 0;
+            },
+            why: () => home.ender!.why(),
+          },
+        }
+      : {}),
   });
   controllers.set(d.task, c);
   const g = getControllerOf(d.task);

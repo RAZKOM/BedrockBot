@@ -746,6 +746,7 @@ export function setupPanel(d: PanelDeps): Panel {
               return p ? { ...p, dim: mob?.world.self.dimension ?? 0 } : undefined;
             },
             runAs: () => chat.owners.names[0] ?? null, // panelLine: the first owner name, else the console (xuid-only: no position known either)
+            ender: () => homeControlOf(runningTask)?.enderMemory?.() ?? cache()?.ender, // Track EC1: the bot's ender chest
           },
           events: d.events ?? eventBus,
           log,

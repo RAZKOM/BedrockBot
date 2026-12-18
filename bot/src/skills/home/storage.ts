@@ -39,6 +39,8 @@ export interface StorageInput {
   dims: readonly { dim: number; records: readonly ChestRecord[] }[];
   /** What the bot carries (inventory slots 0..35). */
   carried?: readonly CarriedStack[];
+  /** Track EC1: the bot's ender chest as last seen (its items by name, when it was read; readAt 0: never). */
+  ender?: { counts: Readonly<Record<string, number>>; readAt: number } | undefined;
   home?: Placed | undefined;
   bot?: Placed | undefined;
   now?: number;
@@ -74,7 +76,8 @@ export interface StorageContainer {
 
 /** One place an item is: a container, or the bot's inventory. */
 export interface StoragePlace {
-  where: 'chest' | 'carried';
+  /** Track EC1: `ender`, the bot's own ender chest (no position: every ender chest opens onto it). */
+  where: 'chest' | 'carried' | 'ender';
   /** The container's key; null for the bot. */
   key: string | null;
   dim: number | null;
@@ -102,6 +105,8 @@ export interface ItemTotal {
   boxed: number;
   /** Carried (loose and inside carried boxes). */
   carried: number;
+  /** Track EC1: in the bot's ender chest. */
+  ender: number;
   /** Containers holding some. */
   places: number;
 }
@@ -154,6 +159,9 @@ export class StorageIndex {
   /** Carried items by name (loose plus inside carried boxes) and the part inside boxes. */
   readonly carried: Readonly<Record<string, number>>;
   readonly carriedBoxed: Readonly<Record<string, number>>;
+  /** Track EC1: the bot's ender chest by item as last seen, and when (0: never read). */
+  readonly ender: Readonly<Record<string, number>>;
+  readonly enderReadAt: number;
   readonly now: number;
   private readonly entries: readonly Entry[];
   private readonly byKey: ReadonlyMap<string, Entry>;
@@ -228,7 +236,7 @@ export class StorageIndex {
     const item = (name: string): ItemTotal => {
       let t = items.get(name);
       if (!t) {
-        t = { name, category: categoryOf(name), total: 0, loose: 0, boxed: 0, carried: 0, places: 0 };
+        t = { name, category: categoryOf(name), total: 0, loose: 0, boxed: 0, carried: 0, ender: 0, places: 0 };
         items.set(name, t);
       }
       return t;
@@ -256,6 +264,18 @@ export class StorageIndex {
       t.carried += v;
       t.total += v;
     }
+    // Track EC1: the ender chest's items count with the rest, said apart
+    const ender: Record<string, number> = {};
+    if (input.ender && input.ender.readAt > 0)
+      for (const [k, v] of Object.entries(input.ender.counts)) {
+        if (v <= 0) continue;
+        add(ender, k, v);
+        const t = item(k);
+        t.ender += v;
+        t.total += v;
+      }
+    this.ender = ender;
+    this.enderReadAt = input.ender?.readAt ?? 0;
     this.items = items;
   }
 
@@ -273,6 +293,8 @@ export class StorageIndex {
       const boxed = this.carriedBoxed[name] ?? 0;
       out.push({ where: 'carried', key: null, dim: null, x: null, y: null, z: null, kind: 'inventory', label: null, count: carried, loose: carried - boxed, boxed, readAt: null, distHome: null, distBot: 0, unreachable: null });
     }
+    const inEnder = this.ender[name] ?? 0; // Track EC1
+    if (inEnder > 0) out.push({ where: 'ender', key: null, dim: null, x: null, y: null, z: null, kind: 'ender_chest', label: 'my ender chest', count: inEnder, loose: inEnder, boxed: 0, readAt: this.enderReadAt, distHome: null, distBot: null, unreachable: null });
     const chests: StoragePlace[] = [];
     for (const { c, r } of this.entries) {
       const loose = r.contents[name] ?? 0;
@@ -308,8 +330,8 @@ export class StorageIndex {
     return this.containers.filter((c) => c.fullness !== null).sort((a, b) => b.fullness! - a.fullness! || b.stacks - a.stacks || a.key.localeCompare(b.key));
   }
 
-  /** Items in all (containers and carried) and kinds. */
-  totals(): { items: number; kinds: number; carried: number } {
+  /** Items in all (containers, carried, the ender chest) and kinds. */
+  totals(): { items: number; kinds: number; carried: number; ender: number } {
     let items = 0;
     let kinds = 0;
     for (const t of this.items.values()) {
@@ -317,7 +339,7 @@ export class StorageIndex {
       items += t.total;
       kinds++;
     }
-    return { items, kinds, carried: sum(this.carried) };
+    return { items, kinds, carried: sum(this.carried), ender: sum(this.ender) };
   }
 }
 

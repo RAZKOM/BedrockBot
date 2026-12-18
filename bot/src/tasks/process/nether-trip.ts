@@ -176,6 +176,12 @@ export interface NetherTripDeps {
   drinkFireResistance?(): Promise<boolean>;
   /** Put these inventory slots into the chests at home (the elytra not mended); slots moved. Undefined: no home to leave them in. */
   park?: ((slots: readonly number[]) => Promise<number>) | undefined;
+  /**
+   * Track EC1 (decision 0175, setting `netherEnderSpares`, off by default): of these inventory slots (the elytras the stow
+   * leaves behind) put the spares into the bot's ender chest: no Mending elytra and not the one flown (enderRefusal); the
+   * slots whose elytra went in. They stay there (no debt to take back); the rest goes to `park` as before.
+   */
+  enderSpares?: ((slots: readonly number[]) => Promise<number[]>) | undefined;
   /** RC16 fault 2: take these very items (their name, wear, enchantments) back out of the chests at home; how many came. */
   fetch?(items: readonly StackId[]): Promise<number | boolean>;
   /**
@@ -497,7 +503,17 @@ export class NetherTripProcess extends BaseProcess {
           }
           const why = this.stowRefusal();
           if (why) return void (await this.end(false, why, { refused: true }));
-          const stray = strayElytra(this.d.slots(), mendQueue(this.d.pieces(), this.piece)[0]);
+          let stray = strayElytra(this.d.slots(), mendQueue(this.d.pieces(), this.piece)[0]);
+          // Track EC1: the spares into the ender chest first (`netherEnderSpares`): they stay there, nothing owed back
+          if (stray.length > 0 && this.d.enderSpares) {
+            this.line = 'leaving the spare elytras in my ender chest';
+            const sent = await this.d.enderSpares(stray);
+            if (t !== this.token) return;
+            if (sent.length) {
+              this.log.info(`nether trip: ${sent.length} spare elytra${sent.length === 1 ? '' : 's'} left in my ender chest`);
+              stray = stray.filter((i) => !sent.includes(i));
+            }
+          }
           if (stray.length > 0 && this.d.park) {
             this.line = 'leaving the elytra in a chest at home';
             // (RC16 fault 2: the very items, to fetch these back and no other of their kind)

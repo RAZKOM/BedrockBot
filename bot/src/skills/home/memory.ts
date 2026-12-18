@@ -6,7 +6,8 @@ import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/c
 import type { Vec3 } from '../../world/types.ts';
 import { isShulkerBox, type ContainerSnapshot } from '../container/chest.ts';
 import { isSpareChest, type PlanChest } from './unloader.ts';
-import { itemQuery, partnerKeys, stockHits, stockRecords, stockTotals } from './stock.ts'; // decision 0065: shared with the storage index
+import { itemMatches, itemQuery, partnerKeys, stockHits, stockRecords, stockTotals } from './stock.ts'; // decision 0065: shared with the storage index
+import { enderStockPart, type EnderMemory } from './ender.ts'; // Track EC1
 import { chestFamily, declaredFamily, FAMILIES, FAMILY_NAMES, familyStacks, familyOfWords, type Family } from './families.ts';
 
 export { chestKey };
@@ -217,18 +218,27 @@ export function unreachableLines(records: readonly ChestRecord[], now: number, o
   return lines;
 }
 
-/** `!stock [item]` from memory (decision 0065: the counting is stock.ts, shared with the storage index; this only words the reply). */
-export function stockLine(store: Pick<ChestMemoryStore, 'all'>, raw: string | undefined, origin?: Vec3, radius = Infinity): string {
+/**
+ * `!stock [item]` from memory (decision 0065: the counting is stock.ts, shared with the storage index; this only words the
+ * reply). Track EC1: `ender`, the bot's ender chest as last seen, is counted too and said apart (`in my ender chest`).
+ */
+export function stockLine(store: Pick<ChestMemoryStore, 'all'>, raw: string | undefined, origin?: Vec3, radius = Infinity, ender?: Pick<EnderMemory, 'readAt' | 'counts'>): string {
   const list = stockRecords(store.all(), origin, radius);
-  if (list.length === 0) return 'stock: no chest read yet (try !chests scan near home)';
-  if (!raw) {
-    const what = top(stockTotals(list), 12);
-    return `stock: ${list.length} container${list.length === 1 ? '' : 's'}: ${what || 'all empty'}`;
+  const q = raw ? itemQuery(raw) : undefined;
+  const e = ender ? enderStockPart(ender, q ? (k) => itemMatches(q, k) : undefined) : undefined;
+  if (list.length === 0) {
+    if (e && q) return `${q}: ${e.text}`;
+    if (e) return `stock: no chest read yet (try !chests scan near home); ${e.text}`;
+    return 'stock: no chest read yet (try !chests scan near home)';
   }
-  const q = itemQuery(raw);
+  if (!q) {
+    const what = top(stockTotals(list), 12);
+    return `stock: ${list.length} container${list.length === 1 ? '' : 's'}: ${what || 'all empty'}${e ? `; ${e.text}` : ''}`;
+  }
   const hits = stockHits(list, q);
-  if (hits.length === 0) return `stock: no ${q} in the ${list.length} container${list.length === 1 ? '' : 's'} I know`;
-  const total = hits.reduce((a, h) => a + h.n, 0);
+  if (hits.length === 0) return e ? `${q}: ${e.text} (none in the ${list.length} container${list.length === 1 ? '' : 's'} I know)` : `stock: no ${q} in the ${list.length} container${list.length === 1 ? '' : 's'} I know`;
+  const total = hits.reduce((a, h) => a + h.n, 0) + (e?.n ?? 0);
   const parts = hits.map((h) => `${h.n} in ${chestName(h.r)}${h.empty !== undefined ? ` (${h.empty} empty)` : ''}${h.boxed > 0 ? ` (${h.boxed === h.n ? 'all' : h.boxed} in boxes)` : ''}`);
-  return `${q}: ${parts.join(', ')}${hits.length > 1 ? ` (${total} in all)` : ''}`;
+  if (e) parts.push(e.text);
+  return `${q}: ${parts.join(', ')}${parts.length > 1 ? ` (${total} in all)` : ''}`;
 }

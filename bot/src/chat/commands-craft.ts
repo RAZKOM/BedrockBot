@@ -29,6 +29,7 @@ import { BaseProcess, PRIORITY, type ProcessKind, type ProcessManager, type Proc
 import type { Containers } from '../world/containers.ts';
 import { keepOnDropItems } from './commands-survival.ts';
 import { plural } from './style.ts';
+import { INGREDIENT_ONLY_FOR, keepFor } from '../skills/home/ender.ts'; // Track EC1
 
 export const CRAFT_COMMANDS = ['craft', 'compact'] as const;
 
@@ -66,7 +67,7 @@ export function craftControlOf(task: object): CraftControl | undefined {
 
 /** Items the crafter never consumes: `!drop items` keeps them, or they belong to the flight kit. */
 export function neverConsume(name: string): boolean {
-  return keepOnDropItems(name) || isFlightKitItem(name);
+  return keepOnDropItems(name) || isFlightKitItem(name) || INGREDIENT_ONLY_FOR[name.replace(/^minecraft:/, '')] !== undefined; // Track EC1: an eye of ender (the Crafter lets it into an ender chest's own craft)
 }
 
 /** `!craft <item> [n]` -> { item, n } (n 1..2304), or undefined. */
@@ -298,7 +299,7 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
   /** the crafts that make `n` more of `item` from what is carried, and the raw materials missing. */
   const chainFor = (item: string, n: number): ChainPlan => {
     const slots = world.inventory.slots;
-    return planChain(recipes, [{ item, n: carried(slots, item) + n }], slots, { ...planOpts(), tableNear: crafter.tablesAround().length > 0 });
+    return planChain(recipes, [{ item, n: carried(slots, item) + n }], slots, { ...planOpts(), keep: keepFor(neverConsume, item) ?? neverConsume, tableNear: crafter.tablesAround().length > 0 }); // (Track EC1: an eye of ender for an ender chest only)
   };
   // the unload plan's compaction step and its runner (reset when the task stops)
   installCompactPlanner(() => (settings.get('compactOnUnload') ? planOpts() : { keep: () => true }));

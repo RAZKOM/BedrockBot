@@ -72,7 +72,9 @@ export interface StorageSummary {
   /** Who a panel command runs as (`!bring` "to me" goes to this player); null: the console (the items go home). */
   me: string | null;
   containers: FreshnessSummary & { used: number; size: number };
-  totals: { items: number; kinds: number; carried: number };
+  totals: { items: number; kinds: number; carried: number; ender: number };
+  /** Track EC1: when the bot's ender chest was last read (0: never). */
+  enderReadAt: number;
   categories: { id: string; total: number; kinds: number; top: [string, number][] }[];
   fullest: StorageRow[];
   recent: StorageChange[];
@@ -114,6 +116,8 @@ export interface StorageSource {
   bot(): Placed | undefined;
   /** The player panel commands run as; null = the console. */
   runAs(): string | null;
+  /** Track EC1: the bot's ender chest memory (its contents as last seen); may change identity. */
+  ender?(): { counts(): Record<string, number>; readonly readAt: number; onChange(fn: () => void): () => void } | undefined;
 }
 
 export interface StorageLiveOptions {
@@ -161,6 +165,8 @@ export class StorageLive {
   private watchedMemory: ChestMemoryStore | undefined;
   private offMemory: (() => void) | undefined;
   private watchedInventory: StorageInventory | undefined;
+  private watchedEnder: ReturnType<NonNullable<StorageSource['ender']>> | undefined;
+  private offEnder: (() => void) | undefined;
   private offInventory: (() => void) | undefined;
   private readonly offEvents: (() => void) | undefined;
   private timer: NodeJS.Timeout | undefined;
@@ -207,6 +213,13 @@ export class StorageLive {
       this.offMemory = m?.onChange?.(() => this.changed());
       this.rev++;
     }
+    const em = this.o.source.ender?.();
+    if (em !== this.watchedEnder) {
+      this.offEnder?.();
+      this.watchedEnder = em;
+      this.offEnder = em?.onChange(() => this.changed());
+      this.rev++;
+    }
     const inv = this.o.source.inventory();
     if (inv !== this.watchedInventory) {
       this.offInventory?.();
@@ -238,7 +251,8 @@ export class StorageLive {
     if (this.built?.rev === this.rev && now - this.built.at < INDEX_TTL_MS) return this.built.index;
     const m = this.watchedMemory;
     const dims = m ? (m.byDimension?.() ?? [{ dim: this.o.source.bot()?.dim ?? 0, records: m.all() }]) : [];
-    const index = buildStorageIndex({ dims, carried: carriedOf(this.watchedInventory), home: this.o.source.home(), bot: this.o.source.bot(), now });
+    const e = this.watchedEnder;
+    const index = buildStorageIndex({ dims, carried: carriedOf(this.watchedInventory), ...(e ? { ender: { counts: e.counts(), readAt: e.readAt } } : {}), home: this.o.source.home(), bot: this.o.source.bot(), now });
     this.built = { rev: this.rev, at: now, index };
     this.stats.builds++;
     return index;
@@ -259,6 +273,7 @@ export class StorageLive {
       me: this.o.source.runAs(),
       containers: { ...ix.freshness, used, size },
       totals: ix.totals(),
+      enderReadAt: ix.enderReadAt,
       categories: ix.categories().map((c) => ({ id: c.id, total: c.total, kinds: c.kinds, top: c.items.slice(0, TOPIC_TOP) })),
       fullest: ix.byFullness().slice(0, TOPIC_FULLEST).map(row),
       recent: this.recentList.slice(-TOPIC_RECENT).reverse().map((c) => ({ ...c, items: c.items.slice(0, 4) })),
@@ -335,6 +350,7 @@ export class StorageLive {
     this.timer = undefined;
     this.offMemory?.();
     this.offInventory?.();
+    this.offEnder?.();
     this.offEvents?.();
   }
 }

@@ -125,6 +125,12 @@ export class GetController {
   private noLava = false;
   /** Track NP1: the lava route's process (`!get stop`, `!get status`). */
   private lavaProc: Process | undefined;
+  /**
+   * Track EC1 (decision 0175): `!get ender_chest [n]`: crafted from 8 obsidian and an eye of ender each, out of the inventory,
+   * the carried boxes and the chests at home (chat/commands-home.ts); an error line when they hold too little. Only when
+   * asked: nothing else ever crafts an ender chest or uses an eye of ender.
+   */
+  enderChest: ((n: number) => { process: Process; from: string; done: Promise<{ got: number; why?: string } | undefined> } | { error: string }) | undefined;
   /** Track BK1: the stock step running (`!get stop`, `!get status`). */
   stockJob: { item: string; n: number; from: string; process: Process; startedAt: number } | undefined;
 
@@ -170,6 +176,23 @@ export class GetController {
     return true;
   }
 
+  /** Track EC1: `!get ender_chest [n]` (the stock step's job slot: `!get stop`, `!get status`). */
+  private runEnder(n: number, reply: (m: string, tag?: TagLike) => void): void {
+    const r = this.enderChest!(n);
+    if ('error' in r) return reply(r.error, { level: 'normal', priority: 'alert' });
+    this.obtain?.stop();
+    this.stopStock();
+    this.clearJob();
+    reply(`getting ${n} ender_chest: crafting from ${r.from}`);
+    const job = { item: 'ender_chest', n, from: r.from, process: r.process, startedAt: Date.now() };
+    this.stockJob = job;
+    void r.done.then((x) => {
+      if (this.stockJob === job) this.stockJob = undefined;
+      if (!x) return;
+      reply(x.got >= n ? `get ender_chest: made ${x.got}` : `get ender_chest: made ${x.got} of ${n}${x.why ? ` (${x.why})` : ''}`, x.got >= n ? 'quiet' : { level: 'normal', priority: 'alert' });
+    });
+  }
+
   /** Track BK1: stop the stock step; its line, or undefined when none runs. */
   private stopStock(): string | undefined {
     const j = this.stockJob;
@@ -203,6 +226,8 @@ export class GetController {
     if (p && 'error' in p) return reply(`usage: !get <item> [n] (${p.error})`);
     // Track BK1: the bow's kit from the carried boxes and the home chests before a craft
     if (p && this.runStock(line, p.name.toLowerCase(), p.count, reply)) return;
+    // Track EC1: an ender chest from obsidian and an eye of ender, carried or at home
+    if (p && this.enderChest && /^(minecraft:)?ender_?chests?$/.test(p.name.toLowerCase())) return this.runEnder(p.count ?? 1, reply);
     // a smelted item (`iron_ingot`, `glass`) is mined or gathered, then smelted: the obtain job's (plain `!get iron` still mines raw iron)
     if (p && smeltInputsOf(p.name) && this.obtain?.run(line, p.name, p.count, reply)) return;
     // Track NP1: obsidian made from still lava when the setting and the kit allow it (else mined)

@@ -25,6 +25,11 @@ import type { SkillResult } from '../types.ts';
 import { estimateBreak, type BreakConditions } from './breakTime.ts';
 import { EYE_HEIGHT, blockCenter, checkReach, faceToward, lookAngles, type Face } from './look.ts';
 import { HOTBAR_SIZE } from './tools.ts';
+
+/** Track EC1: a pickaxe with Silk Touch (enchantment 16): the only tool an ender chest is dug with (skills/home/ender.ts isSilkPickaxe). */
+function silkPickaxe(s: Pick<ItemStack, 'name' | 'count' | 'enchants'> | null | undefined): boolean {
+  return !!s && s.count > 0 && s.name.endsWith('_pickaxe') && (s.enchants ?? []).some((e) => e.id === 16 && (e.lvl ?? 1) > 0);
+}
 import { bestTool } from '../nav/baritone/helper.ts'; // the shared break rule set's tool choice (Baritone ToolSet.getBestSlot)
 
 /** Survival delay between two breaks (250 ms, Minecraft Wiki "Breaking" / Mojang build-action guide). */
@@ -73,6 +78,12 @@ export interface DigOptions {
    * the server's update_block: a hold that must be in the hand when the block's orbs come (the `!mend` ore hold).
    */
   onPredict?: () => void;
+  /**
+   * Track EC1 (decision 0175): an ender chest is dug only with this set (skills/home/ender.ts EnderOps.pickUp: one the bot
+   * placed itself) and only with a Silk Touch pickaxe in the hand (a plain pickaxe breaks it into 8 obsidian); any other
+   * dig of an ender chest is refused (`ender_chest_kept`, `no_silk_touch`).
+   */
+  ownEnder?: boolean;
 }
 
 export type DigResult = SkillResult & {
@@ -364,7 +375,7 @@ export class Digger {
     }
 
     // Tool.
-    const pulling = opts.tool === undefined || opts.tool === 'best' ? this.pullTool?.(block.name) : undefined; if (pulling) return pulling.then(() => this.dig(pos, opts), () => this.dig(pos, opts));
+    const pulling = (opts.tool === undefined || opts.tool === 'best') && block.name !== 'ender_chest' ? this.pullTool?.(block.name) : undefined; if (pulling) return pulling.then(() => this.dig(pos, opts), () => this.dig(pos, opts));
     const inv = this.world.inventory;
     let slot = inv.selected;
     if (opts.tool === undefined || opts.tool === 'best') {
@@ -374,6 +385,11 @@ export class Digger {
       slot = opts.tool;
     }
     const item = inv.slots[slot]?.name ?? null;
+    // Track EC1: an ender chest only by the ender skill's own pick-up, with Silk Touch in the hand
+    if (block.name === 'ender_chest') {
+      if (!opts.ownEnder) return Promise.resolve({ ok: false, reason: 'ender_chest_kept', block: block.name });
+      if (!silkPickaxe(inv.slots[slot])) return Promise.resolve({ ok: false, reason: 'no_silk_touch', block: block.name, slot, item });
+    }
     const est = estimateBreak(mining, toolOf(item), opts.conditions);
     if (opts.requireHarvest && !est.canHarvest) return Promise.resolve({ ok: false, reason: 'no_tool', block: block.name, slot, item });
     if (slot !== inv.selected) {

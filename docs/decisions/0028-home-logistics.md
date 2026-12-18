@@ -107,3 +107,10 @@ nowhere; its log read `unload: unload:`. Decided: a chest job seeing the bot mov
 ends where the bot is, with a log line and no walk back; the unload line adds `N <item> left the inventory meanwhile
 (not into a chest)` for planned kinds that are neither carried nor stored. Measured: unit rf7.test.ts (3 cases, fail on
 the base source). Details in [../dev/home.md](../dev/home.md) "One job at a time, but never for good".
+
+## Addendum (2026-12-18): the ender chest (Track EC1)
+
+The ender chest is no longer missing: decision [0175](0175-ender-chest.md) adds `!put ... in ender`, `!bring ... from ender`,
+`!get ender_chest` and an ender step in the stash step (`stashEnder`, after the chest, before a shulker box), and the
+chest skill opens ender chests (their window takes the chest's slot type, `container`). An ender chest is still no home
+container: no scan, unload or tidy step uses it.

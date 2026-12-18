@@ -46,7 +46,7 @@ describe('storage index (decision 0065)', () => {
     expect(idx.items.get('quartz')).toMatchObject({ total: 30, places: 1 });
     expect(idx.carried).toEqual({ diamond: 13, red_shulker_box: 1, torch: 64 });
     expect(idx.carriedBoxed).toEqual({ diamond: 10, torch: 64 });
-    expect(idx.totals()).toEqual({ items: [...idx.items.values()].reduce((a, t) => a + t.total, 0), kinds: idx.items.size, carried: 78 });
+    expect(idx.totals()).toEqual({ items: [...idx.items.values()].reduce((a, t) => a + t.total, 0), kinds: idx.items.size, carried: 78, ender: 0 });
   });
 
   it('where: the bot first, then containers by count; box flagged; distances only in the same dimension', () => {
