@@ -413,7 +413,14 @@ Each pass: inventory check -> scan -> work -> stand -> act:
   (`opts.chest`, else the nearest chest or barrel within radius + 16 of the centre), open, deposit what `depositPlan`
   chooses ("Seeds: kept, taken back, counted": the produce that is no seed, then only the seed stacks the empty
   farmland does not want; anything else, e.g. tools and blocks, stays), close. No chest: state `full`, re-check after
-  `waitTicks`.
+  `waitTicks`. Track PF1: a chest the farm chose itself that no walk gets to (`no way to it`; a walk cut by a stop or a
+  fight does not count), that does not open, or that takes nothing is dropped for the run (`dropChest`, `badChests`,
+  logged `farm: not the chest at x y z (no way to it): the next deposit goes to another one`) and the next deposit goes
+  to the nearest other one (`findChest` weighs the nearest `CHEST_CHOICES` 8 round the centre, then round the body);
+  with none left the run stops at once (`depositStop`, the home trip when a home is set) instead of after three failed
+  trips. A chest named with `opts.chest` is never dropped (three failures stop the run, as before). On a Realm the
+  nearest chest to a terraced field stood in a house the walk's bound did not reach: three walks to it and `farm: failed
+  (deposit failed 3 times in a row)` after 909 harvested, with a reachable chest 20 blocks off.
 - **Scan** the farmland within the radius (x and z, 4 up / down); empty cells get the crop last seen there (memory per
   farmland block), else the field's most common crop.
 - **Work**: harvest mature crops; plant empty cells whose seed is carried; bone meal growing crops when `useBoneMeal()`
@@ -615,6 +622,8 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/skills/farm-terraces.test.ts` | Track FM1: the real FarmTask and the real planner (findPath on a GenWorld) on a terraced field, falls onto farmland trampling: deposits from the top terrace get to the chest down the terraces as the last resort, no stand refused, trampled cells tilled and planted again; the top terrace's stands reached from the chest by jumps up the terraces; two-block terraces and no hoe stop with the plain line, nothing trampled |
 | `bot/test/e2e/farm-route.test.ts` | the rim case, the large field against the greedy way, the take-back, no seed (decision 0142 "Measured"; gate `FARM_ROUTE=1`, env `CRAFT_BDS_*`, `FARM_ROUTE_CASES`, `FARM_ROUTE_OUT`) |
 | `bot/test/unit/fd1.test.ts` | Track FD1: the farm's chest keeps to the unload rules (autoUnload off, the reserves, a full inventory), the other crops (the stem rule, cane, berries, cocoa, wart, the pass in both loops, `only`, a full inventory), the `!get` routes; `!fish` (arguments, kinds, the rod, a run by catches and by minutes, a place given up) and the food chore's fish phase |
+| `bot/test/unit/pf1.test.ts` | Track PF1: the farm's own chest with no way to it dropped for the next nearest (the real FarmTask and findPath on a GenWorld), a named chest kept, the stop at once with none left; the Nether trip's growing mined-out wait and its file; the session scan's hour |
+| `bot/test/e2e/pf1-farm-chest.test.ts` | Track PF1 on bds-home: `!farm` with the nearest chest in a room with no door stores the wheat in the next chest and ends done |
 | `bot/test/e2e/fd1-crops-fish.test.ts` | Track FD1 on bds-farm: `FD1_CASE=crops` (a garden of each other crop by a wheat field, `!farm 12`), `fish` (`!fish FD1_FISH_N` at a pool), `chore` (the food chore fishes); env `CRAFT_BDS_*`, `FD1_OUT` |
 | `bot/test/e2e/farm-process.test.ts` (bds-core) | `!farm` as a process: the guard taking control and the resume, `!status`, `!pause` / `!resume` / `!stop` (env `CORE_BDS_*`, `CORE_VERBOSE=1`); it looks the process up by its name `farm` |
 

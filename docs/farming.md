@@ -57,7 +57,9 @@ the best place to work from each time, without a plan for the whole field.
 ## Seeds and the chest
 
 - When the inventory is full it stores the harvest in the nearest chest or barrel near the field, but keeps the seeds
-  the empty farmland still needs. Tools and blocks stay with the bot.
+  the empty farmland still needs. Tools and blocks stay with the bot. When it has no way to that chest (or it does not
+  open, or takes nothing), it uses the next nearest one (`farm: not the chest at x y z (no way to it): the next deposit
+  goes to another one`); with none left it goes home to unload.
 - With no chest near, it goes home to unload (`inventory full: unloading at home, back in about 2 min`) and comes
   back; it keeps its bone meal and `seedReserve` (32) of each seed.
 - When it runs out of a seed with empty farmland left, it takes more from its chest, then from the home chests.

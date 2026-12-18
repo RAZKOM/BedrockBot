@@ -96,7 +96,10 @@ gone agree. The log says `unload:` once.
   within the radius (a block update: read that one) or disappears (forgotten at once, no walk). The bot's own box
   placing and breaking during a job is ignored.
 - What: every container not read in the last 10 minutes (and not remembered as unreachable) is probed ("Walking
-  distance probes" below); the reachable ones are visited in nearest-neighbour order, at most 64 per scan: walk
+  distance probes" below); for the session's scan (the chore's first at home after a spawn, `ScanOptions.session`) the
+  last hour (`SESSION_FRESH_MS`, Track PF1: a restart or a reconnect is no absence; the chest memory and its read times
+  are in the world cache, and within a session no scan reads a container again either. On a Realm 48 such scans in a
+  week read all 89 containers in reach again, about 70 s each, most minutes after the last read); the reachable ones are visited in nearest-neighbour order, at most 64 per scan: walk
   (`chestGoal`), open, snapshot, close. A container that does not open is reported and not retried for 2 minutes by
   the chore; one whose block is no container any more is forgotten.
 - Double chests: the window has 54 slots (`inventory_content`). The open half becomes the record (`double: true`, size

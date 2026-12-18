@@ -7,7 +7,7 @@
 // cooker's hook) and while orbs near come with the hand free (setting mendOnTheWay, default on), and after each ore of a
 // `!mend` mine step (the miner's hook). Registered by the afk task after the smelt commands (the cooker, the furnaces).
 import { wireNetherTrip } from './commands-nether-trip.ts'; // Track NQ1
-import { owedFileOf } from '../tasks/process/nether-owed.ts'; // Track RF19
+import { owedFileOf, tripsFileOf } from '../tasks/process/nether-owed.ts'; // Track RF19, PF1
 import { queueFileOf } from './commands-queue.ts';
 import { NETHER_STAY_MAX, NETHER_STAY_MIN, type NetherStep } from '../tasks/nether-trip.ts';
 import type { TagLike } from './levels.ts';
@@ -104,6 +104,8 @@ export interface MendExtra {
   values?: Readonly<Record<string, unknown>>;
   /** A file of its own for the note (tests). */
   owedFile?: string;
+  /** Track PF1: a file of its own for the trips' memory (tests; with `owedFile` alone: memory only). */
+  tripsFile?: string;
 }
 
 export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): MendControl | undefined {
@@ -481,6 +483,7 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
   // (Track RF19: the trip's return chore: idle as the mend chore is, and never while a `!mend` job holds the body)
   const nether = wireNetherTrip(d, hand, pieces, {
     file: extra.owedFile ?? owedFileOf(queueFileOf(extra.values)),
+    tripsFile: extra.tripsFile ?? (extra.owedFile ? undefined : tripsFileOf(queueFileOf(extra.values))), // Track PF1
     idle: () => job === undefined && tripJob === undefined && !chore.running && !respawnClaimed(task) && !heldBySave(task, 'the return of what a trip left at home') && !pve.combat.busy && !(survivalKitOf(task)?.busy ?? false),
     threat: () => {
       const t = choreThreat(threatDeps, mobility.loop.state.pos, MEND_CHORE_HOME);

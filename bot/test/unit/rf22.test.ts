@@ -366,9 +366,10 @@ describe('F7: a trip\'s end counts against its portal though the waypoint moved 
   it('the wiring keeps the trips by place: no exact waypoint key', () => {
     const s = src('chat/commands-nether-trip.ts');
     expect(s).not.toMatch(/portalKey/);
-    expect(s).toMatch(/const memory = new PortalMemory\(\);/);
-    expect(s).toMatch(/memory\.end\(at, performance\.now\(\), r\);/);
-    expect(s).toMatch(/const last = memory\.last\(at, performance\.now\(\)\);/);
+    // (Track PF1: the memory is kept in its file across a restart, so its times are on the wall clock)
+    expect(s).toMatch(/const memory = new PortalMemory\(\{/);
+    expect(s).toMatch(/memory\.end\(at, Date\.now\(\), r\);/);
+    expect(s).toMatch(/const last = memory\.last\(at, Date\.now\(\)\);/);
     expect(src('tasks/process/nether-trip.ts')).toMatch(/this\.unreached = true;\s*this\.stayWhy = `no more quartz I could reach from where I stood/);
   });
 });

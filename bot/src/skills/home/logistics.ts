@@ -74,6 +74,13 @@ import { CAPPED, chestJunk, dropOrders, isMobGear, junkCandidate, junkLine, type
 
 /** A container read within this many ms is not read again by a scan. */
 export const READ_FRESH_MS = 10 * 60_000;
+/**
+ * Track PF1 (F2): the same for the session's scan (the chore's first at home after a spawn). A restart or a reconnect is no
+ * absence: what the bot read in the hour before stands, as it would with no restart (no scan reads a container again
+ * within a session). On the Realm every deploy and every reconnect read all 89 containers in reach again: 48 such scans
+ * in a week, about 70 s each.
+ */
+export const SESSION_FRESH_MS = 60 * 60_000;
 /** Track RF12 (W4): the Lure enchantment's id (a rod's in the chest memory, ChestRecord.lure). */
 const ENCH_LURE = 24;
 /** The bot is "at home" within this many blocks (horizontal) of the home point. */
@@ -207,6 +214,8 @@ export interface ScanReport {
 export interface ScanOptions {
   /** Read containers read less than 10 minutes ago too. */
   force?: boolean;
+  /** Track PF1 (F2): the session's scan: a container read less than SESSION_FRESH_MS ago counts as fresh. */
+  session?: boolean;
   /** Track AN: probe the containers remembered as unreachable again (`!chests scan`). */
   retry?: boolean;
   /** Only these blocks (containers that appeared, pending ones). */
@@ -1675,7 +1684,7 @@ export class HomeLogistics {
       if (wanted && !wanted.has(chestKey(f.p))) return false;
       if (partners.has(chestKey(f.p))) return false; // the other half of a remembered double chest
       const rec = mem.get(f.p);
-      if (!opts.force && rec && rec.readAt > 0 && now - rec.readAt < READ_FRESH_MS && !rec.unreachable) {
+      if (!opts.force && rec && rec.readAt > 0 && now - rec.readAt < (opts.session ? SESSION_FRESH_MS : READ_FRESH_MS) && !rec.unreachable) {
         rep.fresh++;
         return false;
       }

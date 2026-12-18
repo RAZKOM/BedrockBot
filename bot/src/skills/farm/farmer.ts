@@ -120,6 +120,9 @@ export interface FarmKeepRules {
   milkKeep?: number;
 }
 
+/** Track PF1 (F3): the chests near the field (or the body) a deposit chooses from, nearest first. */
+export const CHEST_CHOICES = 8;
+
 /** Following the field: scan centres at most this far from the start, and at most this many of them. */
 export const FARM_FOLLOW_RANGE = 64;
 export const FARM_FOLLOW_AREAS = 128;
@@ -760,6 +763,11 @@ export class FarmTask {
   private readonly standFails = new Map<string, number>();
   private readonly doneFns = new Set<(s: FarmState) => void>();
   private chest: Vec3 | undefined;
+  /**
+   * Track PF1 (F3): the chests the run found it could not use (no way to them, did not open, took nothing): the nearest
+   * one left is the next. Not for a chest the owner named (FarmOptions.chest).
+   */
+  private readonly badChests = new Set<string>();
   /** seed item -> empty farmland of the last scan that wants it (the deposit keeps that many). */
   private wants = new Map<string, number>();
   /** seed items a take-back found none of this run, with why (`none in the chest, none at home`). */
@@ -817,6 +825,7 @@ export class FarmTask {
     this.stopWhy = undefined;
     this.depositWhy = undefined;
     this.chest = opts.chest;
+    this.badChests.clear();
     this.wants = new Map();
     this.noSeed.clear();
     this.lastField = undefined;
@@ -1002,6 +1011,7 @@ export class FarmTask {
           return this.end(gen, 'failed');
         }
         if (!chest) {
+          if (this.badChests.size > 0) return this.depositStop(gen, true); // Track PF1 (F3): every chest near tried
           this.state = 'full';
           this.lastError = 'inventory full and no chest';
           this.log.warn(`farm: ${this.lastError}; waiting`);
@@ -1314,6 +1324,7 @@ export class FarmTask {
         }
         const r = await this.depositRound(gen, radius);
         if (!this.alive(gen)) break;
+        if (r === 'stop') return this.depositStop(gen, true);
         if (r === 'failed' && ++depositFails >= 3) return this.depositStop(gen);
         if (r === 'ok') depositFails = 0;
         continue;
@@ -1388,12 +1399,13 @@ export class FarmTask {
   }
 
   /** The inventory is full: say it and store what the field does not want (depositPlan). */
-  private async depositRound(gen: number, radius: number): Promise<'ok' | 'failed' | 'none'> {
+  private async depositRound(gen: number, radius: number): Promise<'ok' | 'failed' | 'stop' | 'none'> {
     const chest = this.findChest();
     const trip = chest || this.tripWhy ? undefined : await this.tripHome(gen);
     if (trip) return trip === 'ok' ? 'ok' : 'failed';
     if (this.tripWhy) return 'failed';
     if (!chest) {
+      if (this.badChests.size > 0) return 'stop'; // Track PF1 (F3): every chest near tried
       this.state = 'full';
       this.lastError = 'inventory full and no chest';
       this.log.warn(`farm: ${this.lastError}; waiting`);
@@ -2503,13 +2515,27 @@ export class FarmTask {
     if (this.chest) return this.chest;
     const o = this.opts!;
     const isChest = (b: { name: string }) => b.name === 'chest' || b.name === 'barrel';
-    let found = this.d.world.find(isChest, { origin: o.center, radius: (o.radius ?? 8) + 16, max: 1 });
+    // Track PF1 (F3): the nearest one the run has not found unusable (CHEST_CHOICES of each origin, nearest first)
+    const usable = (ps: Vec3[]): Vec3[] => ps.filter((p) => !this.badChests.has(posKey(p)));
+    let found = usable(this.d.world.find(isChest, { origin: o.center, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES }));
     // following the field: the bot may be far from the start by now
     const at = o.follow ? this.d.position() : undefined;
-    if (!found.length && at) found = this.d.world.find(isChest, { origin: at, radius: (o.radius ?? 8) + 16, max: 1 });
+    if (!found.length && at) found = usable(this.d.world.find(isChest, { origin: at, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES }));
     this.chest = found[0];
     if (this.chest) this.log.info(`farm: using the chest at ${fmt(this.chest)}`);
     return this.chest;
+  }
+
+  /**
+   * Track PF1 (F3): the chest chosen by the run (not one the owner named) is no use (`why`): the next deposit goes to the
+   * nearest other one, else home (tripHome) or the full-inventory wait. On the Realm the nearest chest to a field was in a
+   * house with no way to it within the walk's bound; the job tried it three times and stopped after 909 carrots.
+   */
+  private dropChest(chest: Vec3, why: string): void {
+    if (this.opts?.chest || this.chest !== chest) return;
+    this.badChests.add(posKey(chest));
+    this.chest = undefined;
+    this.log.info(`farm: not the chest at ${fmt(chest)} (${why}): the next deposit goes to another one`);
   }
 
   /**
@@ -2571,6 +2597,7 @@ export class FarmTask {
       this.depositWhy = g.why;
       this.lastError = `goto chest: ${g.why}`;
       this.log.warn(`farm: ${this.lastError}`);
+      if (g.why !== 'interrupted') this.dropChest(chest, 'no way to it');
       return false;
     }
     this.state = 'deposit';
@@ -2580,6 +2607,7 @@ export class FarmTask {
       this.depositWhy = `the chest at ${fmt(chest)} did not open (${o.reason})`;
       this.lastError = `open chest: ${o.reason}`;
       this.log.warn(`farm: ${this.lastError}`);
+      this.dropChest(chest, 'it did not open');
       return false;
     }
     // the plan as the chest is reached, by slot and item: a stack the chest took part of (a partial stack there) is a
@@ -2593,14 +2621,18 @@ export class FarmTask {
     this.log.info(`farm: deposited ${JSON.stringify(r.moved)}${r.ok ? '' : ` (${r.reason})`}`);
     if (r.total > 0) this.say(end ? this.stashLine(chest, r.moved) : this.depositLine(chest, r.moved, first));
     if (!r.ok) this.lastError = `deposit: ${r.reason}`;
-    if (r.total === 0) this.depositWhy = `the chest at ${fmt(chest)} took nothing${r.reason ? ` (${r.reason})` : ' (full?)'}`;
+    if (r.total === 0) {
+      this.depositWhy = `the chest at ${fmt(chest)} took nothing${r.reason ? ` (${r.reason})` : ' (full?)'}`;
+      this.dropChest(chest, 'it took nothing');
+    }
     return r.total > 0;
   }
 
   /** Three deposit trips failed in a row: the job stops, saying why in the owner's words (Track FM1). */
-  private depositStop(gen: number): FarmState {
+  private depositStop(gen: number, tried = false): FarmState {
     this.stopWhy = this.depositWhy ?? `I could not store the harvest in the chest${this.chest ? ` at ${fmt(this.chest)}` : ''}`;
-    this.lastError = `deposit failed 3 times in a row: ${this.stopWhy}`;
+    // Track PF1 (F3): `tried`: every chest near was tried, each once
+    this.lastError = `${tried ? `no chest near took the harvest (${plural(this.badChests.size, 'chest')} tried)` : 'deposit failed 3 times in a row'}: ${this.stopWhy}`;
     return this.end(gen, 'failed');
   }
 

@@ -20,11 +20,11 @@ import { minerTunnelWorld } from '../skills/mine/wire.ts';
 import { DEFAULT_THROWAWAY } from '../skills/nav/actions.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { xpTotal } from '../tasks/mend-ledger.ts';
-import { GOLDEN_ARMOUR, goldFetch, goldPlan, lavaEdges, PortalMemory, sourceRefusal, sourceRefusalShort, stayCosts, type NetherSource } from '../tasks/nether-trip.ts';
+import { GOLDEN_ARMOUR, goldFetch, goldPlan, lavaEdges, PortalMemory, sourceRefusal, sourceRefusalShort, stayCosts, type NetherSource, type PortalMemoryData } from '../tasks/nether-trip.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { NetherTripProcess, type NetherTripDeps, type NetherTripOptions, type NetherTripReport } from '../tasks/process/nether-trip.ts';
-import { fetchOwed, loadOwedFile, OwedLedger, ParkedReturn, saveOwedFile } from '../tasks/process/nether-owed.ts'; // Track RF19
+import { fetchOwed, loadOwedFile, loadTripsFile, OwedLedger, ParkedReturn, saveOwedFile, saveTripsFile } from '../tasks/process/nether-owed.ts'; // Track RF19, PF1
 import type { StackId } from '../tasks/nether-trip.ts';
 import type { PortalDeps } from '../tasks/process/portal.ts';
 import { dimWaypointName, NETHER, OVERWORLD } from '../world/dimension.ts';
@@ -47,6 +47,8 @@ export interface NetherTripControl {
 export interface NetherTripWiring {
   /** The note's file (`<server>.parked.json` beside the queue's); undefined: memory only. */
   file?: string | undefined;
+  /** Track PF1: the trips' memory's file (`<server>.trips.json` beside the queue's); undefined: memory only. */
+  tripsFile?: string | undefined;
   /** Nothing else holds the body (a fight, a respawn, a test save, a `!mend` job). */
   idle?: () => boolean;
   /** A hostile near that keeps a chore off, or undefined. */
@@ -84,9 +86,24 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
   /**
    * the last trip's end (when, through which portal, whether it mended all it went for, its quartz, whether no ore was
    * left) and Track NQ2 rule 4's history of each overworld portal (the price of the next); Track RF22 (F7): a portal
-   * matched by place, not by its waypoint's exact cell (the arrival back moves it within the frame)
+   * matched by place, not by its waypoint's exact cell (the arrival back moves it within the frame); Track PF1: kept
+   * across a restart (its file), times on the wall clock
    */
-  const memory = new PortalMemory();
+  const tripsFile = wiring.tripsFile;
+  const memory = new PortalMemory({
+    data: loadTripsFile(tripsFile, (m) => d.log.warn(m)),
+    ...(tripsFile
+      ? {
+          save: (data: PortalMemoryData) => {
+            try {
+              saveTripsFile(tripsFile, data);
+            } catch (e) {
+              d.log.warn(`nether trip: the trips' memory could not be written (${e instanceof Error ? e.message : String(e)}): kept in memory`);
+            }
+          },
+        }
+      : {}),
+  });
   const portalAt = (): Vec3 | undefined => {
     const w = waypointStoreOf(task)?.get(dimWaypointName(OVERWORLD, 'portal'));
     return w && w.y !== null ? { x: w.x, y: w.y, z: w.z } : undefined;
@@ -286,7 +303,7 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
       d.log.info(r.line);
       // (RC16 fault 1: mined out only from a search over loaded ground: the trip's own word; Track NQ2 rule 4: a trip
       // that stayed in the Nether prices the next through this portal)
-      memory.end(at, performance.now(), r);
+      memory.end(at, Date.now(), r);
       if (current === p) current = undefined;
     });
     return p;
@@ -303,7 +320,7 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
     const kit = survivalKitOf(task);
     const at = { x: w.x, y: w.y, z: w.z };
     // a trip that would be refused is offered with why (the planner names it)
-    const last = memory.last(at, performance.now());
+    const last = memory.last(at, Date.now());
     const state = {
       // (Track RF17, F1: or one in the chests at home in reach, which the trip takes first)
       gold: !!goldPlan(inv.slots, kit?.armour.worn() ?? []) || !!goldFetch(goldHome() ?? {}, kit?.armour.worn() ?? []),

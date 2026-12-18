@@ -13,12 +13,15 @@
 //                  chests at home, the very items (their wear, enchantments, given name). Track RF21: from out of the
 //                  chests' reach it walks home first (within OWED_WALK_MAX), and `!stop`'s quiet does not hold it (RC21:
 //                  a `!mend stop` 39 off and a `!stop` left the real elytra in a home chest for minutes)
+//
+// Track PF1: the trips' memory (tasks/nether-trip.ts PortalMemory: the last trip's end, each portal's history and its
+// mined-out ends in a row) is kept the same way, in `<server>.trips.json` (tripsFileOf, loadTripsFile, saveTripsFile).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { silentLogger, type Logger } from '../../log.ts';
 import { plural } from '../../chat/style.ts';
 import type { ItemStack } from '../../world/types.ts';
-import { sameStack, stackId, type StackId } from '../nether-trip.ts';
+import { portalMemoryData, sameStack, stackId, type PortalMemoryData, type StackId } from '../nether-trip.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus } from './manager.ts';
 
 /** One item owed back: what it is and when it was parked (wall-clock ms). */
@@ -36,6 +39,32 @@ export interface OwedData {
 /** Where the note is kept: beside the queue's file (`<server>.json` -> `<server>.parked.json`); undefined: memory only. */
 export function owedFileOf(queueFile: string | undefined): string | undefined {
   return queueFile ? queueFile.replace(/\.json$/, '') + '.parked.json' : undefined;
+}
+
+/** Track PF1: where the trips' memory is kept: beside the queue's file (`<server>.json` -> `<server>.trips.json`). */
+export function tripsFileOf(queueFile: string | undefined): string | undefined {
+  return queueFile ? queueFile.replace(/\.json$/, '') + '.trips.json' : undefined;
+}
+
+/** Track PF1: the saved trips' memory, or none (no file, unreadable: logged). */
+export function loadTripsFile(file: string | undefined, warn: (m: string) => void = () => undefined): PortalMemoryData | undefined {
+  if (!file || !existsSync(file)) return undefined;
+  try {
+    const d = JSON.parse(readFileSync(file, 'utf8')) as { v?: unknown };
+    if (d?.v === 1) return portalMemoryData(d);
+    warn(`nether trip: ${file} is not a trips file (v 1): no past trips`);
+  } catch (e) {
+    warn(`nether trip: ${file} could not be read (${e instanceof Error ? e.message : String(e)}): no past trips`);
+  }
+  return undefined;
+}
+
+/** Track PF1: written atomically (a temp file, then a rename). */
+export function saveTripsFile(file: string, data: PortalMemoryData): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(data)}\n`);
+  renameSync(tmp, file);
 }
 
 /** A file's items made whole (an old or hand-edited file: entries with no name are dropped). */

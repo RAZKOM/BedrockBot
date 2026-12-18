@@ -710,9 +710,31 @@ export const NETHER_AGAIN_MS = 10 * 60_000;
  * Track RF18 (F1): a portal whose last trip found no quartz left is not offered to the planner for this long (ms); then
  * it is offered again at the price its trips set (portalPrice: an empty trip lowers it). Before, the refusal lasted until
  * a restart, and RC18's first trip called a portal mined out from where it stood: the next trip, 25 minutes later, dug 37
- * quartz there in 2 minutes. A typed `!mend nether` goes at any time.
+ * quartz there in 2 minutes. A typed `!mend nether` goes at any time. Track PF1: the wait after the first mined-out end;
+ * each mined-out end after it that mined nothing doubles it (netherMinedOutWait).
  */
 export const NETHER_MINED_OUT_MS = 30 * 60_000;
+
+/** Track PF1: the longest mined-out wait (ms): quartz never grows back, so a portal mined out again and again is left a day. */
+export const NETHER_MINED_OUT_MAX_MS = 24 * 60 * 60_000;
+
+/**
+ * Track PF1: the mined-out wait after `run` mined-out ends in a row through one portal (1: the first, the trip that mined
+ * the last ores; each one after it that mined nothing doubles it, up to NETHER_MINED_OUT_MAX_MS). On the Realm the chore
+ * went back every 30 minutes and after every restart to a portal whose quartz a trip had mined out: 7 trips of 112 s in
+ * 4 hours, every one `+0 uses ... no more quartz within 24 blocks of the portal`.
+ */
+export function netherMinedOutWait(run: number): number {
+  return Math.min(NETHER_MINED_OUT_MS * 2 ** (Math.max(1, Math.floor(run)) - 1), NETHER_MINED_OUT_MAX_MS);
+}
+
+/** Track PF1: a wait in words: `27 minutes` under two hours, else `3 hours` (`short`: `27 min`, `3 h`). */
+function waitWords(ms: number, short = false): string {
+  const min = Math.max(1, Math.ceil(ms / 60_000));
+  if (min < 120) return short ? `${min} min` : plural(min, 'minute');
+  const h = Math.ceil(min / 60);
+  return short ? `${h} h` : plural(h, 'hour');
+}
 
 /** What sourceRefusal reads: the kit, the vitals and how the last trip through this portal ended. */
 export interface SourceState {
@@ -725,14 +747,20 @@ export interface SourceState {
    * (F7): `unreached`, its stay ended with ores left from where the body stood (`no more quartz I could reach from where I
    * stood`): not mined out, and still no trip again within NETHER_AGAIN_MS.
    */
-  last?: { agoMs: number; mended: boolean; quartz: number; minedOut: boolean; unreached?: boolean | undefined } | undefined;
+  last?: { agoMs: number; mended: boolean; quartz: number; minedOut: boolean; unreached?: boolean | undefined; waitMs?: number | undefined } | undefined;
+}
+
+/** Track PF1: the mined-out wait of `last` (its `waitMs`, else NETHER_MINED_OUT_MS: the first mined-out end). */
+function minedOutWaitOf(l: NonNullable<SourceState['last']>): number {
+  return l.waitMs ?? NETHER_MINED_OUT_MS;
 }
 
 /**
  * Why the planner should not take a trip now (it is offered with the reason, so never chosen): no golden piece or
  * pickaxe, health or food under NETHER_BELOW, the last trip through this portal ended NETHER_MINED_OUT_MS ago or less
  * with no quartz left round the portal (the next would go to the same ores: the stays' second visits to a portal mined
- * nothing; a typed `!mend nether` still goes), or one ended NETHER_AGAIN_MS ago or less without mending.
+ * nothing; a typed `!mend nether` still goes; Track PF1: longer after mined-out ends in a row, `waitMs`), or one ended
+ * NETHER_AGAIN_MS ago or less without mending.
  */
 export function sourceRefusal(s: SourceState): string | undefined {
   if (!s.gold) return 'no golden armour piece to wear there';
@@ -740,9 +768,9 @@ export function sourceRefusal(s: SourceState): string | undefined {
   if (s.health < NETHER_BELOW || s.food < NETHER_BELOW) return `health or food under ${NETHER_BELOW}`;
   const l = s.last;
   // (Track RF18, F1: for NETHER_MINED_OUT_MS, not until a restart; `quartz` is what that trip mined, not what is left)
-  if (l?.minedOut && l.agoMs < NETHER_MINED_OUT_MS) {
+  if (l?.minedOut && l.agoMs < minedOutWaitOf(l)) {
     const min = Math.max(1, Math.round(l.agoMs / 60_000));
-    return `the last trip, ${plural(min, 'minute')} ago, found no more quartz near the portal (it mined ${plural(l.quartz, 'quartz', 'quartz')}); offered again in ${plural(Math.max(1, Math.ceil((NETHER_MINED_OUT_MS - l.agoMs) / 60_000)), 'minute')}`;
+    return `the last trip, ${plural(min, 'minute')} ago, found no more quartz near the portal (it mined ${plural(l.quartz, 'quartz', 'quartz')}); offered again in ${waitWords(minedOutWaitOf(l) - l.agoMs)}`;
   }
   // (Track RF22, F7: an end with ores left from where the body stood says so; it waits as any end that did not mend)
   if (l?.unreached && l.agoMs < NETHER_AGAIN_MS) {
@@ -763,7 +791,7 @@ export function sourceRefusalShort(s: SourceState): string | undefined {
   if (s.health < NETHER_BELOW || s.food < NETHER_BELOW) return `health or food under ${NETHER_BELOW}`;
   const l = s.last;
   const again = (ms: number): string => `offered again in ${Math.max(1, Math.ceil((ms - (l?.agoMs ?? 0)) / 60_000))} min`;
-  if (l?.minedOut && l.agoMs < NETHER_MINED_OUT_MS) return `mined out, ${again(NETHER_MINED_OUT_MS)}`;
+  if (l?.minedOut && l.agoMs < minedOutWaitOf(l)) return `mined out, offered again in ${waitWords(minedOutWaitOf(l) - l.agoMs, true)}`;
   if (l?.unreached && l.agoMs < NETHER_AGAIN_MS) return `no quartz in reach last trip, ${again(NETHER_AGAIN_MS)}`;
   if (l && !l.mended && l.agoMs < NETHER_AGAIN_MS) return `a trip ended ${Math.max(1, Math.round(l.agoMs / 60_000))} min ago, ${again(NETHER_AGAIN_MS)}`;
   return undefined;
@@ -795,35 +823,109 @@ export interface TripEnd {
   piece: number;
 }
 
+/** Track PF1: one trip's end as the memory keeps it (wall-clock ms). */
+export interface TripEndNote {
+  at: number;
+  portal: Vec3;
+  mended: boolean;
+  quartz: number;
+  minedOut: boolean;
+  unreached: boolean;
+  /** The mined-out wait it set when longer than NETHER_MINED_OUT_MS (netherMinedOutWait). */
+  waitMs?: number | undefined;
+}
+
+/** Track PF1: what the memory keeps of one overworld portal: its trips' history and its mined-out ends in a row. */
+export interface PortalNote {
+  portal: Vec3;
+  history?: PortalHistory | undefined;
+  /** Mined-out ends in a row: 1 for the trip that mined the last ores, one more for each after it that mined none. */
+  outRun?: number | undefined;
+}
+
+/** Track PF1: the memory as kept in its file (`<server>.trips.json`, tasks/process/nether-owed.ts). */
+export interface PortalMemoryData {
+  v: 1;
+  last?: TripEndNote | undefined;
+  portals: PortalNote[];
+}
+
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const isCell = (x: unknown): x is Vec3 => !!x && typeof x === 'object' && isNum((x as Vec3).x) && isNum((x as Vec3).y) && isNum((x as Vec3).z);
+
+/** Track PF1: a file's data made whole (an old or hand-edited file: what does not parse is dropped). */
+export function portalMemoryData(d: unknown): PortalMemoryData {
+  const raw = (d && typeof d === 'object' ? d : {}) as Partial<Record<keyof PortalMemoryData, unknown>>;
+  const out: PortalMemoryData = { v: 1, portals: [] };
+  const l = raw.last as Partial<TripEndNote> | undefined;
+  if (l && isNum(l.at) && isCell(l.portal)) {
+    out.last = { at: l.at, portal: { x: l.portal.x, y: l.portal.y, z: l.portal.z }, mended: l.mended === true, quartz: isNum(l.quartz) ? l.quartz : 0, minedOut: l.minedOut === true, unreached: l.unreached === true, ...(isNum(l.waitMs) ? { waitMs: l.waitMs } : {}) };
+  }
+  for (const x of Array.isArray(raw.portals) ? (raw.portals as unknown[]) : []) {
+    const p = x as Partial<PortalNote> | undefined;
+    if (!p || !isCell(p.portal)) continue;
+    const h = p.history;
+    const history = h && isNum(h.trips) && isNum(h.stayMs) && isNum(h.picked) && isNum(h.piece) ? { trips: h.trips, stayMs: h.stayMs, picked: h.picked, piece: h.piece } : undefined;
+    out.portals.push({ portal: { x: p.portal.x, y: p.portal.y, z: p.portal.z }, ...(history ? { history } : {}), ...(isNum(p.outRun) && p.outRun > 0 ? { outRun: Math.floor(p.outRun) } : {}) });
+  }
+  return out;
+}
+
 /**
  * Track RF22 (F7): the trips' memory the planner's offers read (chat/commands-nether-trip.ts): the last trip's end and each
- * portal's history (Track NQ2 rule 4), a portal matched by samePortal, not by its waypoint's exact cell.
+ * portal's history (Track NQ2 rule 4), a portal matched by samePortal, not by its waypoint's exact cell. Track PF1: each
+ * portal's mined-out ends in a row (the wait grows: netherMinedOutWait), a trip that never reached the Nether leaves a
+ * mined-out wait as it was, and the whole memory is kept across a restart (`data` in, `save` after each end; times on
+ * the wall clock). On the Realm every restart forgot the mined-out end and the chore went back at once.
  */
 export class PortalMemory {
-  private lastEnd: { at: number; portal: Vec3; mended: boolean; quartz: number; minedOut: boolean; unreached: boolean } | undefined;
-  private readonly portals: { portal: Vec3; history: PortalHistory }[] = [];
+  private lastEnd: TripEndNote | undefined;
+  private readonly portals: PortalNote[];
+  private readonly save: ((d: PortalMemoryData) => void) | undefined;
+
+  constructor(o: { data?: PortalMemoryData | undefined; save?: (d: PortalMemoryData) => void } = {}) {
+    this.lastEnd = o.data?.last ? { ...o.data.last } : undefined;
+    this.portals = (o.data?.portals ?? []).map((p) => ({ ...p }));
+    this.save = o.save;
+  }
 
   /** A trip through `portal` ended at `at` (ms): a refused one (it never left) sets nothing. */
   end(portal: Vec3 | undefined, at: number, r: TripEnd): void {
     if (r.refused || !portal) return;
-    this.lastEnd = { at, portal: { ...portal }, mended: r.why === 'mended', quartz: r.quartz, minedOut: r.minedOut, unreached: r.unreached ?? false };
+    const prev = this.last(portal, at);
+    // Track PF1: a trip that never reached the Nether and mined nothing (a stop on the way) says nothing of the ore: a
+    // mined-out wait under way stands (before, its end took the place of the mined-out one: 10 minutes, not 30)
+    if (!r.minedOut && r.quartz === 0 && r.stayMs <= 0 && prev?.minedOut && prev.agoMs < minedOutWaitOf(prev)) return;
+    let e = this.portals.find((p) => samePortal(p.portal, portal));
+    if (!e) {
+      e = { portal: { ...portal } };
+      this.portals.push(e);
+    }
+    // Track PF1: mined-out ends in a row; one that mined quartz is the first of a run, a trip that mined some ends it
+    if (r.minedOut) e.outRun = r.quartz > 0 ? 1 : (e.outRun ?? 0) + 1;
+    else if (r.quartz > 0) delete e.outRun;
+    const waitMs = r.minedOut ? netherMinedOutWait(e.outRun ?? 1) : NETHER_MINED_OUT_MS;
+    this.lastEnd = { at, portal: { ...portal }, mended: r.why === 'mended', quartz: r.quartz, minedOut: r.minedOut, unreached: r.unreached ?? false, ...(waitMs > NETHER_MINED_OUT_MS ? { waitMs } : {}) };
     // a trip that stayed in the Nether prices the next through this portal
-    if (r.stayMs <= 0) return;
-    const e = this.portals.find((p) => samePortal(p.portal, portal));
-    if (e) e.history = addTrip(e.history, r);
-    else this.portals.push({ portal: { ...portal }, history: addTrip(undefined, r) });
+    if (r.stayMs > 0) e.history = addTrip(e.history, r);
+    this.save?.(this.data());
   }
 
   /** The last trip's end when it was through `portal` (sourceRefusal's `last`), at `now` (ms). */
   last(portal: Vec3, now: number): SourceState['last'] {
     const l = this.lastEnd;
     if (!l || !samePortal(l.portal, portal)) return undefined;
-    return { agoMs: now - l.at, mended: l.mended, quartz: l.quartz, minedOut: l.minedOut, ...(l.unreached ? { unreached: true } : {}) };
+    return { agoMs: now - l.at, mended: l.mended, quartz: l.quartz, minedOut: l.minedOut, ...(l.unreached ? { unreached: true } : {}), ...(l.waitMs !== undefined ? { waitMs: l.waitMs } : {}) };
   }
 
   /** The past trips through `portal`. */
   history(portal: Vec3): PortalHistory | undefined {
     return this.portals.find((p) => samePortal(p.portal, portal))?.history;
+  }
+
+  /** Track PF1: the memory as its file keeps it. */
+  data(): PortalMemoryData {
+    return { v: 1, ...(this.lastEnd ? { last: { ...this.lastEnd, portal: { ...this.lastEnd.portal } } } : {}), portals: this.portals.map((p) => ({ ...p, portal: { ...p.portal }, ...(p.history ? { history: { ...p.history } } : {}) })) };
   }
 }
 

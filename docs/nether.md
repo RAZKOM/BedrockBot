@@ -163,7 +163,9 @@ and nothing starts.
 `!mend` and the mending by itself weigh the trip by what the past trips through the same portal brought: a portal
 whose trips found little is chosen less, one that paid well more. After a trip that found no quartz left near the
 portal, they leave that portal for 30 minutes (`the last trip, 3 minutes ago, found no more quartz near the portal (it
-mined 41 quartz); offered again in 27 minutes`); `!mend nether` goes at any time.
+mined 41 quartz); offered again in 27 minutes`); each further trip there that finds none doubles the wait, up to a day
+(1 hour, 2 hours, ...), and a trip that brings quartz again ends it. The bot keeps this across a restart. `!mend nether`
+goes at any time.
 
 ## The End
 

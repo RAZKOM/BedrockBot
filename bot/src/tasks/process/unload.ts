@@ -121,7 +121,7 @@ export const SCAN_BACKOFF_MS = 2 * 60_000;
 /** The chore looks at its triggers at most this often (ms). */
 const CHECK_MS = 1000;
 
-export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' } | { kind: 'bow' } | PutJob; // retry; spares; sort (decision 0166); bow (Track BK1)
+export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; session?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' } | { kind: 'bow' } | PutJob; // retry; spares; sort (decision 0166); bow (Track BK1)
 export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport } | { kind: 'sort'; report: SortReport } | { kind: 'bow'; report: BowKitReport | undefined } | { kind: 'put'; report: PutReport };
 
 /** Track RF33, `!put <item> [n] in x y z`: the stacks `pick` names (read when the job runs) into the container at `at`. */
@@ -135,7 +135,7 @@ export interface PutJob {
 /** What the processes drive (HomeLogistics satisfies it; unit tests fake it). */
 export interface HomeRunner {
   unload(cancelled: () => boolean, opts?: { all?: boolean; junk?: boolean }): Promise<UnloadReport>; // junk (`!unload junk`)
-  scan(cancelled: () => boolean, opts?: { force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] }): Promise<ScanReport>;
+  scan(cancelled: () => boolean, opts?: { force?: boolean; session?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] }): Promise<ScanReport>;
   /** The home chests' own full boxes' worth into spares (tidy steps only). */
   tidy?(cancelled: () => boolean): Promise<UnloadReport>;
   /** the spare empty boxes beyond the stash step's one into the chest of spares, nothing else. */
@@ -157,7 +157,7 @@ function runJob(r: HomeRunner, job: HomeJob, cancelled: () => boolean): Promise<
   if (job.kind === 'bow') return (r.bowKit ? r.bowKit(cancelled) : Promise.reject(new Error('no bow kit'))).then((report) => ({ kind: 'bow', report }));
   if (job.kind === 'put') return (r.put ? r.put(cancelled, job.at, job.pick) : Promise.reject(new Error('no put job'))).then((report) => ({ kind: 'put', report }));
   if (job.kind === 'spares') return (r.returnSpares ? r.returnSpares(cancelled) : Promise.reject(new Error('no spares job'))).then((report) => ({ kind: 'spares', report }));
-  return r.scan(cancelled, { ...(job.force ? { force: true } : {}), ...(job.retry ? { retry: true } : {}), ...(job.only ? { only: job.only } : {}) }).then((report) => ({ kind: 'scan', report }));
+  return r.scan(cancelled, { ...(job.force ? { force: true } : {}), ...(job.session ? { session: true } : {}), ...(job.retry ? { retry: true } : {}), ...(job.only ? { only: job.only } : {}) }).then((report) => ({ kind: 'scan', report }));
 }
 
 /** `!unload [all]`, `!chests scan` (user). */
@@ -345,7 +345,7 @@ export class HomeChore extends BaseProcess {
     if ((this.sessionScan || this.pending.size > 0) && t >= this.scanAfter) {
       // the session's scan ends the search for the session: it says what is at home only once home's blocks are in
       if (!this.sessionScan) return { kind: 'scan', force: true, only: [...this.pending.values()] };
-      if (this.d.homeSeen().seen) return { kind: 'scan' };
+      if (this.d.homeSeen().seen) return { kind: 'scan', session: true }; // Track PF1 (F2): SESSION_FRESH_MS
     }
     if (!d.autoUnload() || d.known() === 0) {
       this.getWaiting = false;

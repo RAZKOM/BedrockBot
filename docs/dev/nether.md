@@ -465,6 +465,17 @@ portal (it mined 41 quartz); offered again in 27 minutes` (it read `(the last tr
 trip's own mend before a flight (decision 0110, Track XP2) never offers it. The chore hands the body to the trip (it
 runs as its own job); a typed `!mend` waits for it
 and goes on with its other sources.
+Track PF1: the wait grows and outlives a restart. On a Realm the mend chore took 10 trips in one afternoon to a portal
+with no quartz left (7 ended `no more quartz within 24 blocks of the portal`, about 112 s each): the memory lived in the
+process and five deploys cleared it, and the 30 minutes alone let the chore go back twice an hour. Now a portal's run of
+mined-out trips (`outRun`, reset by a trip that brings quartz) sets the wait, `netherMinedOutWait(run)`: 30 minutes,
+doubled for each further trip, at most `NETHER_MINED_OUT_MAX_MS` (24 hours); the refusal names it (`offered again in 2
+hours`, short `mined out, offered again in 2 h`). A trip that ends with no quartz and no stay (stopped on the way, no
+entry) leaves a running wait as it is. The memory (the last end and each portal's history and run) is saved on each end
+to `<server>.trips.json` beside the owed note (nether-owed.ts `tripsFileOf`, `loadTripsFile`, `saveTripsFile`: version
+1, anything else is warned and dropped) and read when the wiring is built; its times are wall-clock times
+(`Date.now()`), so a wait goes on across a restart. Replayed on that afternoon's ends: 3 trips to the portal instead of
+11 (336 s instead of 1232 s).
 
 **Priced by its portal's trips** (Track NQ2, `portalPrice`): each trip that reached the Nether adds its stay, the points
 it picked up (every Mending piece's uses gained, halved, and the bar's) and those that reached the piece to its
