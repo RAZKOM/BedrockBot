@@ -176,6 +176,16 @@ the top), keeps the body 0.08 off a panel while climbing, and drops into the tig
 ladder (0.63 for a 0.6 body: within 0.0125 of the middle) by aligning on the floor first with single-tick
 forward pulses (BDS corrects a fractional move vector, measured), then walking straight in.
 
+An open trapdoor at the feet's level beside a walk (a planter's rim, a panel against a raised bed) leaves the 0.6 body
+0.0175 on each side in its cell (panels 0.1825 thick: direction 0 on the west side, 1 east, 2 north, 3 south, the
+model's boxes; measured on BDS 1.26.60 by the body stopping 0.0175 off the cell's centre towards each panel). A walk
+that comes into such a lane out of a turn drifts across it by more than that and grazes the panel on the model while
+the server's body, a few thousandths off, does not: the graze ends the local sprint for a tick and nothing else. It must
+not start a jump: the follower's bowl rule took the panel's cell for a bowl, and the body jumped without the sprint the
+server still had (its sprint-jump boost): 0.76 behind the server at the top of the jump, the same correction on every
+trip past a Realm's planter (`test/e2e/nav-planter-corner.test.ts` on bds-home, the corner rebuilt at its own
+coordinates).
+
 On BDS and Realms a click while sneaking with anything in the hand is not a use (the server tries the item and sends
 the old state back), so `UseSkill` releases sneak from the look ticks to the tick after the click and presses it
 again (the navigator leaves sneak to a running use / close). A close that fails is clicked once more, then left open
@@ -1215,7 +1225,8 @@ A full composter's top (0.9375, inside its 1-high rim) is a perch at its centre.
 first move needs a jump over the rim. The follower walked into the rim (at a cauldron's centre three move timeouts and
 `unreachable` in 62 ticks; at 0.2 off the centre it got out, 69 to 84 ticks). The follower now jumps when the body is
 on the ground, pushing forward, blocked sideways, and its feet are on the bowl's inside (`follower.ts inBowl`: the own
-cell holds a box with its top at 1 or more and `NavGrid.perch` is within 0.05 of the feet).
+cell holds a box with its top at 1 or more and `NavGrid.perch` is within 0.05 of the feet). A door, gate or trapdoor
+cell is never a bowl: an open trapdoor's panel reaches 1 too (see "Trapdoors": the walk beside one).
 
 ### A walk that starts where the body is held low
 
@@ -1544,6 +1555,7 @@ runs in the bench's closed loop (unit test nav-reach-stations) and on bds-fly (e
 | `test/unit/skills/nav-r4.test.ts`, `test/e2e/nav-hostile-fall.test.ts` (bds-pve) | the fall hold, `hostileFallHp` |
 | `test/unit/skills/nav-r5.test.ts`, `test/e2e/nav-perch.test.ts` (bds-pve) | perch starts, the settling wait, the shapes table (`R5_SHAPES_OUT`) |
 | `test/unit/skills/nav-r6.test.ts`, `nav-perch.test.ts` goal cases | perch goals, column goals, the bowl |
+| `test/unit/mv1.test.ts`, `test/e2e/nav-planter-corner.test.ts` (bds-home) | open trapdoor panels by direction, the walk past a planter of them (no jump), the panel sides on BDS |
 | `test/unit/skills/nav-r7.test.ts`, `test/e2e/nav-low.test.ts` (bds-pve) | the held-low pose and its probes, low perches, block goals nobody stands in |
 | `test/unit/skills/nav-r8.test.ts`, `test/e2e/nav-near.test.ts` (bds-pve) | cells no move enters, near ends, the answer |
 | `test/e2e/nav-reach.test.ts` (bds-fly) | the four stations |

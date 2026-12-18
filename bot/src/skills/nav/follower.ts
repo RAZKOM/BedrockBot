@@ -441,14 +441,16 @@ export class PathFollower {
 
   /**
    * the feet rest on the floor inside a bowl of their own cell (NavGrid.perch of the cell, its boxes reaching
-   * 1: a cauldron's or a composter's rim round it), within 0.05.
+   * 1: a cauldron's or a composter's rim round it), within 0.05. A door, gate or open trapdoor is no bowl: its panel
+   * at one side reaches 1 too, and a body grazing it on a walk past (Track MV1: the 0.0175 left beside an open
+   * trapdoor's panel) jumped, without the sprint the server still had: 0.76 behind it at the jump's top.
    */
   private inBowl(p: Vec3): boolean {
     const x = Math.floor(p.x);
     const y = Math.floor(p.y + 1e-3);
     const z = Math.floor(p.z);
     const c = this.grid.cls(x, y, z);
-    if (!c || c.boxes.length === 0 || c.top < 1 - 1e-6) return false;
+    if (!c || c.boxes.length === 0 || c.top < 1 - 1e-6 || c.openable) return false;
     const f = this.grid.perch(x, y, z);
     return f !== undefined && Number.isFinite(f) && Math.abs(p.y - f) < 0.05;
   }
