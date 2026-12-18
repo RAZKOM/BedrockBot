@@ -224,6 +224,18 @@ export interface PlaceOptions {
    * box, a shulker box that holds items). Another slot of the item is taken, or `no_item`.
    */
   skipSlot?: (slot: number) => boolean;
+  /**
+   * Track B43: the collision boxes of the block placed, cell-relative ([minX, minY, minZ, maxX, maxY, maxZ]): a cell
+   * the body is in is refused only where one of them meets the body (a ladder's plate on the far side of the body's own
+   * cell: a shaft 1 wide climbed on ladders). Never a pillar-up.
+   */
+  box?: readonly (readonly number[])[];
+}
+
+/** Track B43: the body at `feet` meets one of `boxes` (cell-relative) of cell `p`. */
+export function boxesInBody(p: Vec3, boxes: readonly (readonly number[])[], feet: Vec3, eps = 1e-3): boolean {
+  const w = BODY_WIDTH / 2 - eps;
+  return boxes.some((b) => feet.x + w > p.x + b[0]! && feet.x - w < p.x + b[3]! && feet.z + w > p.z + b[2]! && feet.z - w < p.z + b[5]! && feet.y + eps < p.y + b[4]! && feet.y + BODY_HEIGHT - eps > p.y + b[1]!);
 }
 
 export type PlaceResult = (SkillResult & { reason?: PlaceReason | (string & {}) }) & {
@@ -626,7 +638,9 @@ export class PlaceSkill {
     let mode: 'normal' | 'jump' | 'rising' = 'normal';
     const st = loop.state;
     if (opts.merge && cellInBody(p, st.pos)) return { ok: false, reason: 'in_body', block: here.name };
-    if (cellInBody(p, st.pos)) {
+    if (opts.box && cellInBody(p, st.pos)) {
+      if (boxesInBody(p, opts.box, st.pos)) return { ok: false, reason: 'in_body', block: here.name };
+    } else if (cellInBody(p, st.pos)) {
       const below = { x: p.x, y: p.y - 1, z: p.z };
       const feetCell = Math.floor(st.pos.y + 1e-6) === p.y && overColumn(p, st.pos) && Math.floor(st.pos.x) === p.x && Math.floor(st.pos.z) === p.z;
       if (opts.jump === false || !feetCell || !this.clickable(world.blockAt(below))) return { ok: false, reason: 'in_body', block: here.name };
@@ -716,7 +730,7 @@ export class PlaceSkill {
     if (result.serverDistance > SERVER_CLICK_REACH || (mode === 'normal' && result.distance > reach)) {
       return { ...result, ok: false, reason: 'out_of_reach' };
     }
-    if (!opts.merge && cellInBody(p, loop.state.pos)) return { ...result, ok: false, reason: 'in_body' };
+    if (!opts.merge && (opts.box ? boxesInBody(p, opts.box, loop.state.pos) : cellInBody(p, loop.state.pos))) return { ...result, ok: false, reason: 'in_body' };
 
     // the latest inventory state right before the click. The stack may have moved, been
     // used up or the selection changed during the look ticks (another skill, a server resync): select

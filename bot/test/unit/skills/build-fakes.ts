@@ -199,6 +199,14 @@ export class FakeBot {
           this.log.push(`pour ${key(p)}${o.face ? ` ${o.face}` : ''}`);
           return Promise.resolve({ ok: true });
         }
+        if (o.box) {
+          // Track B43: a block with its own boxes (a ladder's plate on a wall): into the body's own cell too
+          if (this.world.blockAt(p)!.boxes.length > 0) return Promise.resolve({ ok: false, reason: 'occupied' });
+          this.world.cells.set(key(p), { name: item, boxes: o.box, hardness: 0.4 });
+          this.inv.add(item, -1);
+          this.log.push(`place ${key(p)} ${item}${o.face ? ` ${o.face}` : ''}`);
+          return Promise.resolve({ ok: true });
+        }
         const c = this.cell();
         const pillar = p.x === c.x && p.y === c.y && p.z === c.z;
         if (o.merge || this.o.click) {

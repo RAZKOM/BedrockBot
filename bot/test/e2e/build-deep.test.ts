@@ -15,6 +15,11 @@
 //               pickup walk to such a drop planned `no way without digging` and dug the step, and the climb ended at the
 //               gap. The steps are watched the whole run: none may go before its turn (the climb, bottom up), the
 //               shaft is read back (every cell air but the case's own stones) and the bot must end out of it
+//   shaft1      (Track B43) the bot on the floor of a shaft 1 x 1, BUILD_DEEP_SHAFT (30) deep, in the mound, the same wall
+//               on the mound to build (64 dirt carried): before, no way out of a shaft 1 wide (no column of two cells fits)
+//   shaftladder (Track B43) the same with no throwaway block and 40 ladders carried: out on ladders up its wall
+//   stairdrops  (Track B43) `!build clear` of a shaft 3 x 3, BUILD_DEEP_SHAFT deep: the blocks carried after it against
+//               the cells dug, the items left lying in the shaft, the end line's count of what fell to its floor
 //   slab        a house 9 x 9 x 9: a floor of bottom slabs, an upper floor of top slabs with a stair of 4 up to it, a
 //               roof of double slabs, walls of stone bricks; from the inventory
 //   slabinstant the same house with `!build file ... instant` and `!build yes` (the bot op'd)
@@ -25,6 +30,7 @@
 //   BUILD_DEEP_LABEL      a word for the lines (before / after)
 //   BUILD_DEEP_OUT        a file the lines are appended to
 //   BUILD_DEEP_DEPTH      the pits' depth (40)
+//   BUILD_DEEP_SHAFT      the depth of the shaft cases (30)
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,6 +50,7 @@ const want = (c: string): boolean => ONLY.test(c);
 const LABEL = process.env.BUILD_DEEP_LABEL ?? 'run';
 const OUT = process.env.BUILD_DEEP_OUT;
 const DEPTH = Number(process.env.BUILD_DEEP_DEPTH ?? 40);
+const SHAFT = Number(process.env.BUILD_DEEP_SHAFT ?? 30);
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 const SCAFFOLD = 'dirt';
 /** The mound's half width: the pit and the wall on its top, the fill a slab of layers at a time (the game's 32 768). */
@@ -58,6 +65,12 @@ interface Stats {
   walks: number;
   pitColumns?: number;
   pitOuts?: number;
+  shaftPillars?: number;
+  shaftLadders?: number;
+  shaftLeft?: number;
+  stairDug?: number;
+  stairLost?: number;
+  dropsLeft?: number;
 }
 
 /**
@@ -206,7 +219,7 @@ describe.skipIf(!RUN)('@bds build: deep pits and slab floors (Track B42)', () =>
     const f = falls.stop();
     await sleep(1500);
     const stats = (b.build as unknown as { proc?: { runner: { stats: Stats } } }).proc?.runner.stats;
-    say(`${what}: ${line.slice(0, 300)} | ${secs.toFixed(0)} s | placed ${stats?.placed ?? '?'} dug ${stats?.dug ?? '?'} skipped ${stats?.skipped.length ?? '?'} | scaffold ${stats?.scaffoldsPlaced ?? '?'} placed ${stats?.scaffoldsRemoved ?? '?'} dug | pit columns ${stats?.pitColumns ?? 0}, pit stairs ${stats?.pitOuts ?? 0} | walks ${stats?.walks ?? '?'} | falls ${f.falls} (deepest ${f.deepest.toFixed(1)}), hp lost ${f.hpLost}, deaths ${f.deaths}`);
+    say(`${what}: ${line.slice(0, 300)} | ${secs.toFixed(0)} s | placed ${stats?.placed ?? '?'} dug ${stats?.dug ?? '?'} skipped ${stats?.skipped.length ?? '?'} | scaffold ${stats?.scaffoldsPlaced ?? '?'} placed ${stats?.scaffoldsRemoved ?? '?'} dug | pit columns ${stats?.pitColumns ?? 0}, pit stairs ${stats?.pitOuts ?? 0}, shaft pillars ${stats?.shaftPillars ?? 0}, shaft ladders ${stats?.shaftLadders ?? 0}, left in shafts ${stats?.shaftLeft ?? 0} | walks ${stats?.walks ?? '?'} | falls ${f.falls} (deepest ${f.deepest.toFixed(1)}), hp lost ${f.hpLost}, deaths ${f.deaths}`);
     return { end: line, secs, stats, falls: f };
   };
 
@@ -218,7 +231,7 @@ describe.skipIf(!RUN)('@bds build: deep pits and slab floors (Track B42)', () =>
     const blocks = placeStructure(readLayers(text, 'pitwall'), corner);
     const logFrom = b.logs.length;
     const r = await run(b, what, `!build file pitwall ${corner.x} ${corner.y} ${corner.z}`, 900_000);
-    const pitLines = b.logs.slice(logFrom).filter((l) => /build: .*(in a pit at|climbing out of the pit|stuck|shut in)/.test(l)).slice(0, 4).map((l) => l.replace(/^.*build: /, ''));
+    const pitLines = b.logs.slice(logFrom).filter((l) => /build: .*(in a pit at|climbing out of the pit|stuck|shut in|in a shaft|out of the shaft|climbing out of the shaft)/.test(l)).slice(0, 4).map((l) => l.replace(/^.*build: /, ''));
     const d = await differBlocks(b, blocks);
     const left = await scaffoldLeft(b, { x: at.x - 3, y: F, z: at.z - 3 }, { x: at.x + 6, y: top + 2, z: at.z + 12 });
     say(`${what}: ${pitLines.join(' | ') || 'no pit line'} | ${d.n} cells differ${d.first.length ? ` (${d.first.join(', ')})` : ''} | ${left} scaffold left | feet at the end ${JSON.stringify(b.built.mobility?.loop.state.pos)}`);
@@ -343,6 +356,65 @@ describe.skipIf(!RUN)('@bds build: deep pits and slab floors (Track B42)', () =>
     expect(lost.size).toBe(0);
     expect(d.n).toBe(0);
     expect(feet && feet.y >= top - 0.01).toBe(true);
+  }, 4_000_000);
+
+  /** The items lying in the box round `min..max` (grown by 1), by name: the bot's own view of the world's item entities. */
+  const lying = (b: BuildBot, min: Vec3, max: Vec3): Map<string, number> => {
+    const out = new Map<string, number>();
+    for (const e of b.built.mobility!.world.entities.values()) {
+      if (e.type !== 'minecraft:item') continue;
+      const p = e.pos;
+      if (p.x < min.x - 1 || p.x > max.x + 2 || p.y < min.y - 1 || p.y > max.y + 2 || p.z < min.z - 1 || p.z > max.z + 2) continue;
+      const name = e.item?.name ?? '?';
+      out.set(name, (out.get(name) ?? 0) + (e.item?.count ?? 1));
+    }
+    return out;
+  };
+
+  for (const [name, kit] of [
+    ['shaft1', [[SCAFFOLD, 64]]],
+    ['shaftladder', [['ladder', 40]]],
+  ] as const) {
+    it.skipIf(!want(name))(`${name}: the bot on the floor of a shaft 1 x 1, ${SHAFT} deep, a wall on the mound 7 off it`, async () => {
+      const b = bot!;
+      const top = F + SHAFT + 1;
+      await mound(b, top);
+      await fill(b, 0, top - SHAFT, 0, 0, top - 1, 0, 'air');
+      await give(b, new Map<string, number>([['stone_bricks', 4], ['iron_pickaxe', 1], ['water_bucket', 1], ...kit]));
+      await teleport(b, centre({ x: at.x, y: top - SHAFT, z: at.z }));
+      await sleep(1500);
+      const end = await wallOnTop(b, `${name} ${SHAFT} deep`, top);
+      const inShaft = await differ(b, { x: at.x, y: top - SHAFT, z: at.z }, { x: at.x, y: top - 1, z: at.z }, () => 'air');
+      say(`${name}: the shaft read back: ${inShaft.n} of its ${SHAFT} cells not air (what the climb left)`);
+      expect(end).toMatch(/4 \/ 4 placed/);
+      expect(b.built.mobility!.loop.state.pos.y).toBeGreaterThanOrEqual(top - 0.01);
+    }, 1_000_000);
+  }
+
+  it.skipIf(!want('stairdrops'))(`stairdrops: a shaft 3 x 3, ${SHAFT} deep, dug from the mound's top: what comes back, what lies in it`, async () => {
+    const b = bot!;
+    const top = F + SHAFT + 1;
+    await mound(b, top);
+    await give(b, new Map([['stone_bricks', 4], ['diamond_pickaxe', 1], ['water_bucket', 1]]));
+    await teleport(b, centre({ x: at.x - 2, y: top, z: at.z }));
+    await sleep(1500);
+    const min = { x: at.x, y: top - SHAFT, z: at.z };
+    const max = { x: at.x + 2, y: top - 1, z: at.z + 2 };
+    const inv = b.built.mobility!.world.inventory;
+    const r = await run(b, `stairdrops 3x3x${SHAFT}`, `!build clear ${min.x} ${min.y} ${min.z} ${max.x} ${max.y} ${max.z}`, 3_600_000);
+    await idle(b, 'the clear over').catch(() => undefined);
+    await sleep(3000);
+    const d = await differ(b, min, max, () => 'air');
+    const carried = inv.count('cobblestone');
+    const lie = lying(b, { x: min.x, y: min.y - 1, z: min.z }, max);
+    const lieN = [...lie.values()].reduce((a, n) => a + n, 0);
+    const cells = 9 * SHAFT;
+    say(`stairdrops: ${cells} cells, ${d.n} not air | ${carried} cobblestone carried after (${cells - carried} short) | ${lieN} items lying in the shaft (${[...lie].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}) | stair dug ${r.stats?.stairDug ?? '?'}, said lost ${r.stats?.stairLost ?? 0}, drops left ${r.stats?.dropsLeft ?? 0} | end line ${r.end.includes("fell to the pit's floor") ? 'says' : 'does not say'} what fell`);
+    expect(r.end).toMatch(/^build clear /);
+    expect(d.n).toBe(0);
+    // every block not carried back is one the end line names (the stair's, fallen to the floor) or a drop said left
+    expect(r.end).toMatch(/\d+ stair blocks? fell to the pit's floor/);
+    expect(cells - carried).toBeLessThanOrEqual((r.stats?.stairLost ?? 0) + (r.stats?.dropsLeft ?? 0));
   }, 4_000_000);
 
   it.skipIf(!want('slab'))('slab: the slab house from the inventory', async () => {

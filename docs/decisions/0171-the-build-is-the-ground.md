@@ -157,3 +157,18 @@ the walls do (47 blocks), but that setting lets every column of every build be t
 4. **A slab is never clicked on the half face of a slab of its kind** (that makes the double slab), and the end check
    reads a slab's half and a double slab's second slab: a wrong half is placed again, a double slab's cell holding one
    slab is topped up. Both were read done by the block's name.
+
+## Addendum 7 (Track B43): shafts 1 wide, the stair's blocks, one stair for a large clear
+
+1. **A shaft 1 wide is climbed out of.** Where neither steps cut up its side (addendum 2) nor the column of two cells
+   (addendum 4) get the bot out, it pillars up the shaft with throwaway blocks (a block a level, when the shaft is open
+   over the jumps), or, without enough of them, puts up ladders on a wall that carries them to the rim, carried or
+   crafted from sticks. Neither can be taken back: a body in a cell 1 wide stands only on the block under it, and what is
+   dug under the body falls to the shaft's floor. They are left in the shaft and the end line says how many.
+2. **What a clear's stair loses is said.** Each step is dug from the one over it, so its drop falls past the body to
+   the pit's floor, which no walk reaches once the stair is gone: no way up out of a pit leaves it empty and brings
+   every block back. The floor is picked up before the climb (the last digs' drops), and the end line counts the
+   stair's blocks that fell and the drops a pickup gave up on.
+3. **A clear in several sections keeps one stair.** The stair is found for the whole box when the first section is
+   planned; each section leaves and holds the steps in its layers, and the last (the lowest) digs the whole stair from
+   the bottom up. A sweep, a cleanup or a resumed clear with cells left keeps none.

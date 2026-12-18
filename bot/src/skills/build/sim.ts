@@ -652,6 +652,75 @@ export function keptStair(w: BlockReader, box: Area, start: Cell): KeptStair | u
   return undefined;
 }
 
+/** Track B43: a wall face a ladder hangs on: a full cube that a click places against (plan.ts wallFace). */
+export function ladderWall(b: BlockLike | undefined): boolean {
+  return clickable(b) && b!.boxes.length === 1 && b!.boxes[0]!.every((v, i) => v === (i < 3 ? 0 : 1));
+}
+
+/** Track B43: the way out of a shaft 1 wide (shaftOut). */
+export interface ShaftOut {
+  /** The shaft's floor cell (the feet). */
+  floor: Cell;
+  /** The stand on the ground beside the shaft, a step up from the feet's last cell in it (rim.y - 1). */
+  rim: Cell;
+  /** Blocks a pillar puts under the feet, from the floor to a step under the rim: rim.y - 1 - floor.y. */
+  levels: number;
+  /** The shaft is open over the pillar's jumps: every cell of it up to two over the last one's feet (rim.y + 1). */
+  open: boolean;
+  /**
+   * The wall ladders hang on, the rim on its top: `side` from the shaft to the wall, `cells` the shaft's cells from the
+   * floor up to the one under the rim (rim.y - 1), each with a full block beside it on that side.
+   */
+  ladder?: { side: Cell; cells: Cell[] };
+}
+
+/**
+ * Track B43 (decision 0171 addendum 7): the way out of a shaft one cell wide that no walk leaves, no steps cut up its
+ * side reach (pitWayOut: deeper than PIT_RISE) and no column of two cells fits (pitColumn): the bot's feet `f` on its
+ * floor, every cell of the pocket a walk from it gets around in the column over `f`, the column open up to a level where
+ * a cell beside it is a stand outside the pocket (the rim, two or more over the feet). Undefined when `f` is in no such
+ * shaft, when the column is shut under a rim, or when `goals` are given and none lies higher than the pocket. The rim
+ * whose wall carries ladders the whole way first, then the one nearest the first goal.
+ */
+export function shaftOut(w: BlockReader, f: Cell, goals?: readonly Cell[], max = PIT_DEEP): ShaftOut | undefined {
+  if (!canStand(w, f)) return undefined;
+  const pit = pitCells(w, f);
+  if (!pit) return undefined;
+  let top = -Infinity;
+  for (const k of pit) {
+    const c = parseKey(k);
+    if (c.x !== f.x || c.z !== f.z) return undefined;
+    top = Math.max(top, c.y);
+  }
+  if (goals && !goals.some((g) => g.y > top && !pit.has(key(g)))) return undefined;
+  const col = (y: number): Cell => ({ x: f.x, y, z: f.z });
+  for (let y = f.y + 2; y - f.y <= max; y++) {
+    if (!passable(w.blockAt(col(y)))) return undefined;
+    const rims = SIDES.map((s) => ({ s, o: add(col(y), s.x, 0, s.z) })).filter(({ o }) => canStand(w, o) && !pit.has(key(o)));
+    if (!rims.length) continue;
+    const cellsOn = (s: Cell): Cell[] | undefined => {
+      const cells: Cell[] = [];
+      for (let yy = f.y; yy < y; yy++) {
+        if (!ladderWall(w.blockAt({ x: f.x + s.x, y: yy, z: f.z + s.z }))) return undefined;
+        cells.push(col(yy));
+      }
+      return cells;
+    };
+    const g = goals?.[0];
+    const far = (o: Cell): number => (g ? Math.abs(o.x - g.x) + Math.abs(o.z - g.z) : 0);
+    const scored = rims.map((r) => ({ ...r, cells: cellsOn(r.s) })).sort((a, b) => Number(!a.cells) - Number(!b.cells) || far(a.o) - far(b.o));
+    const best = scored[0]!;
+    return {
+      floor: f,
+      rim: best.o,
+      levels: y - 1 - f.y,
+      open: passable(w.blockAt(col(y + 1))),
+      ...(best.cells ? { ladder: { side: best.s, cells: best.cells } } : {}),
+    };
+  }
+  return undefined;
+}
+
 /** Track B11: the cells the reach proof (walkReach) looks at most; past that a goal counts as reachable. */
 export const REACH_NODES = 80_000;
 /** Track B11: the natural blocks a goto digs on its way at most (its own escalation: navigator `dig up to 12`). */

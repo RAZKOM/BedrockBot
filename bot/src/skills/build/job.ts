@@ -15,7 +15,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { cellFill, planDrain, PlanError, type Plan, type PlanOptions, type Skip } from './plan.ts';
 import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type NoWayWalks, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
-import { isLiquid, type Area, type BlockLike, type BlockReader } from './sim.ts';
+import { isLiquid, keptStair, type Area, type BlockLike, type BlockReader, type KeptStair } from './sim.ts';
 import { hung } from './hang.ts';
 import { itemsLeft, itemsUsed, layerFill, layerText, ownBlock, placementOf, resolveBlocks, sameBlock, slabShort, statesMatch, stateDiff, type Placement } from './states.ts';
 import { melts, meltsAt, MELT_LIGHT, MELT_ROUNDS } from './melt.ts';
@@ -350,7 +350,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'asides', 'pitOuts', 'pitColumns', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'columns', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'asides', 'pitOuts', 'pitColumns', 'stairDug', 'stairFilled', 'dropsLeft', 'stairLost', 'shaftPillars', 'shaftLadders', 'shaftLeft', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'columns', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -826,6 +826,8 @@ export class BuildJob implements BuildWork {
     this.log = d.log ?? silentLogger;
     const s = sectionsOf(spec, start, o.max);
     this.sections = s.sections;
+    // Track B43: a clear of a box (not listed cells) in several sections keeps one stair for the whole of it
+    if (spec.kind === 'clear' && !spec.digs && s.sections.length > 1) this.clearParts = new Set(s.sections);
     this.allItems = Object.keys(s.materials); // Track B11: every item of the build, the ones placed before a resume too
     // scaffold blocks a stopped run left: their columns dug first (each a clear of its own), the one under the feet by run()
     // (Track B22, decision 0160: not those the build hides, when its keep rule holds: left and forgotten)
@@ -1831,6 +1833,14 @@ export class BuildJob implements BuildWork {
   /** Track B11: the items the whole build places. */
   private readonly allItems: string[];
 
+  /**
+   * Track B43: the sections of a clear in several (its own, in their order: the last is the lowest) and the stair it keeps
+   * for the whole box (sim.ts keptStair, found when the first is planned; null for none). Each section leaves the steps in
+   * its layers and holds them; the last digs the whole stair from the bottom up.
+   */
+  private readonly clearParts?: Set<JobSection>;
+  private jobStair?: KeptStair | null;
+
   private itemsAll(): readonly string[] {
     return this.allItems;
   }
@@ -2563,9 +2573,22 @@ export class BuildJob implements BuildWork {
       const walkways = this.d.walkways?.() ? { walkways: { water: this.d.waterReady?.() ?? false } } : {};
       // Track B35 (decision 0171): the rising column (buildRise) only with a water bucket carried now
       const rise = this.d.options.rise !== undefined && !(this.d.waterReady?.() ?? false) ? { rise: undefined } : {};
-      // Track B42: a clear in several sections (layers) keeps no stair in any (the pit's column gets the bot out)
-      const stair = this.sections.length > 1 ? { stair: false } : {};
-      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases, ...walkways, ...rise, ...stair });
+      // Track B42: a section of a job keeps no stair of its own (its box is a slab of the clear's layers); Track B43: a
+      // clear in several sections keeps one for the whole box, each section leaving and holding the steps in its layers,
+      // the last (the lowest) digging it from the bottom up; another section (a sweep, a cleanup, a redo) keeps none
+      let stair: Pick<PlanOptions, 'stair' | 'stairOf' | 'stairDig'> = this.sections.length > 1 ? { stair: false } : {};
+      let area = s.area;
+      if (this.clearParts?.has(s) && !skip && !this.left.size) {
+        if (this.jobStair === undefined) this.jobStair = keptStair(this.d.world, this.box, { x: Math.floor(start.x), y: Math.floor(start.y + 1e-3), z: Math.floor(start.z) }) ?? null;
+        const parts = [...this.clearParts];
+        const last = parts[parts.length - 1] === s;
+        if (this.jobStair) {
+          stair = { stairOf: this.jobStair, stairDig: last };
+          // (the last section's plan reads every step and the stand outside: its area the whole clear's)
+          if (last) area = sectionArea(this.box, this.box.min.y);
+        }
+      }
+      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases, ...walkways, ...rise, ...stair });
       // Track B20 (decision 0149): cells no walk of the plan reaches from here: walked to by the navigator, planned again
       const epoch = this.epoch;
       const plan = s.cleanup ? await planAt(start) : await this.walkIn(await planAt(start), planAt);

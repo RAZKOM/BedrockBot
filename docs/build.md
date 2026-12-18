@@ -4309,10 +4309,10 @@ Every ring cell placed, 0 cells that differ, 0 scaffold left, 0 falls, 0 health 
   anvil) or one with a liquid beside it; the turn of the ring (where it starts, which way it goes) is the first whose
   every step holds, the one whose top is nearest the bot first; with none (a side of sand the whole way down) no stair
   is kept and the pit's column gets the bot out. The stair's drops fall into the pit and are not walked to (the drops
-  of the rest are picked up as the dig goes). A box with a side of 1 keeps none (the planner never stands in a shaft 1
-  wide), and so does a clear in several sections (more than 4 096 cells): the lower sections have no ground beside their
-  top, and the pit's column gets the bot out of them. A listed clear (a map art's pixels), a replace and a resumed clear
-  with cells left keep none.
+  of the rest are picked up as the dig goes; Track B43: the floor is picked up before the climb and the end line counts
+  what fell). A box with a side of 1 keeps none (the planner never stands in a shaft 1 wide). A clear in several
+  sections (more than 4 096 cells) keeps one stair for the whole box (Track B43, below). A listed clear (a map art's
+  pixels), a replace and a resumed clear with cells left keep none.
 - **The stair is held while the clear runs, and the pickups never dig** (Track RF32: runner.ts `holdStair`, `stairAt`,
   `fillStep`; chat/commands-build.ts `holdStair`, `keptCells`; skills/collect `digWay`). On the Realm a pickup walk to a
   drop lying under a step (`no way without digging up to 12 natural blocks; planning with it`) dug the step, 2 runs of
@@ -4381,11 +4381,61 @@ Every cell read back as planned (a slab's half and a stair's facing too), 0 scaf
 
 ### Still missing (Track B42)
 
-- None of this has run on the Realm.
-- A pit 1 wide is still not climbed out of, and a clear in several sections keeps no stair (the column gets the bot
-  out of each lower section, with a block carried a level).
-- The stair's blocks are not picked up (they fall to the pit's floor): a clear brings back a block a level fewer than
-  it digs.
+- Track B43 (below) closed the shaft 1 wide and the clear in several sections, and says the stair's blocks it cannot
+  bring back.
+
+### Shafts 1 wide, the stair's blocks, one stair for a large clear (Track B43, decision [0171](decisions/0171-the-build-is-the-ground.md) addendum 7)
+
+- **Out of a shaft 1 wide** (sim.ts `shaftOut`, runner.ts `climbShaft`). The column of two cells needs a pit 2 wide,
+  and the steps cut up a side stop at PIT_RISE: a bot on the floor of a shaft 1 x 1, 30 deep, skipped every cell
+  (`walk: unreachable`). Now, when neither is found and every cell a walk from the feet gets round lies in the column
+  over them, the shaft is climbed to its rim (the first level, two or more up, with a stand beside the shaft):
+  - by a **pillar**: a throwaway block under the feet a level (the place skill's jump), the rim a step up from the last;
+    when the shaft is open over every jump and the blocks carried cover its levels (`rim.y - 1 - floor.y`);
+  - else by **ladders** on a wall that carries them from the floor to under the rim (a full block beside each cell, the
+    rim on its top): carried, or crafted from the sticks carried when short (RunnerDeps `craft`, the crafter: a table
+    carried or standing near). The body is pushed to the far side of its cell first (a ladder's plate and a body in
+    the middle of the cell meet: the server refuses the click; PlaceOptions `box` lets the click into the body's own
+    cell where the plate misses it), the ladders of the feet's and head's cells and up to LADDER_AHEAD (4) over the feet
+    go up, the body climbs (the jump held) to the rung under the last, holds it sneaking, puts up the next, and at the
+    top steps onto the rim over the wall. The fall guard's bucket is held from STEP_DROP levels.
+
+  Neither is taken back: a body in a cell 1 wide stands only on the block under it, and a block or ladder dug under the
+  body falls to the shaft's floor. They stay in the shaft (`build: in a shaft 1 wide at x y z (unreachable): pillaring up
+  29 throwaway blocks to the rim at x y z; they stay in the shaft`), and the end line says them (`29 left in a shaft it
+  climbed`). With neither enough blocks nor ladders the log says both counts and the cells are skipped as before.
+- **The pit's floor before the climb, the stair's blocks said** (runner.ts `pickFloor`, `stairLost`). Each step of a
+  clear's kept stair is dug from the one over it: its drop falls past the body to the pit's floor, out of the pickup's
+  reach, and once the stair is gone no walk goes down to it. No way up out of a pit leaves it empty and brings every block
+  back (whatever the body climbs on is dug from above, and falls). So before the first step is dug the floor is picked
+  up (the drops of the last digs since a pickup: up to COLLECT_EVERY, within the box round the feet, 8 to 16 blocks),
+  each step whose drop lands more than a block under its stand is counted, and the end line says them with the drops
+  a pickup gave up on (RF32's count, only logged before): `; 30 stair blocks fell to the pit's floor, 2 drops left out
+  of reach`.
+- **One stair for a clear in several sections** (job.ts `clearParts`, `jobStair`; PlanOptions `stairOf`, `stairDig`;
+  Plan `stairHold`). The stair is found for the whole box (keptStair) when the first section is planned; each section
+  leaves the steps in its layers and holds every step still standing (RF32's hold), and the last section (the lowest)
+  digs the whole stair from the bottom up after its own cells, its plan's area the whole clear's (it reads every step
+  and the stand outside). A sweep, a cleanup of scaffold, a redo and a resumed clear with cells left keep none.
+
+Unit: bot/test/unit/skills/build-b43.test.ts (shaftOut's rim, levels and ladder wall, and where it finds none; the
+builder out of a shaft 1 x 1, 30 deep, on a pillar of 29, on 30 carried ladders and on ladders crafted from 70 sticks,
+and the line when it has neither; a shaft 3 x 3, 40 deep: the 320 drops of the main dig picked up before the climb and
+the 40 stair blocks counted; the same clear in 4 sections of 10 layers: every cell dug, the stair dug last, every step
+held from the first section, the bot on the ground). e2e: build-deep's `shaft1`, `shaftladder` and `stairdrops`.
+
+### Measured (Track B43, bds-build)
+
+build-deep (BDS_E2E=1 BUILD_DEEP=1, BUILD_DEEP_SHAFT 30), before (976870cf) and after:
+
+| Case | Before | After |
+|---|---|---|
+| `shaft1`: the bot on the floor of a shaft 1 x 1, 30 deep, 64 dirt carried, a wall of 4 on the ground 7 off | 0 of 4 placed in 6 s (`no walk gets to a stand in reach`), the bot on the floor | 4 of 4 in 18 s, a pillar of 29 left in the shaft, said in the end line |
+| `shaftladder`: the same with 40 ladders and no throwaway blocks | 0 of 4 in 6 s, the bot on the floor | 4 of 4 in 25 s, 30 ladders up the north wall (placed into the body's own cell, 3 to 4 ticks each), said |
+| `stairdrops`: `!build clear` of a shaft 3 x 3, 30 deep | 269 of 269 dug in 227 s, 31 cobblestone short, 7 lying on the floor, nothing said | 270 of 270 in 231 s, 28 short, `30 stair blocks fell to the pit's floor, 1 drop left out of reach` in the end line |
+
+The floor's pickup before the climb brought back 3 more blocks than before; the rest are the stair's own (a block a
+level) and lie on the floor.
 
 ## Instant builds
 

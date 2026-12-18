@@ -17,7 +17,7 @@
 // Cells already holding the wanted block count as done; cells holding another solid block are left
 // (`occupied`) by fill-type builds. The planner is synchronous; `planBuildAsync` yields to the event
 // loop between chunks so a big plan does not stall the bot's ticks.
-import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, halfFloor, inBody, keptStair, isLiquid, NEIGHBOURS6, parseKey, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockLike, type BlockReader, type StandRules } from './sim.ts';
+import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, halfFloor, inBody, keptStair, isLiquid, type KeptStair, NEIGHBOURS6, parseKey, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockLike, type BlockReader, type StandRules } from './sim.ts';
 import { hung } from './hang.ts';
 import { doorHinge, FACING, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, ownBlock, placementOf, resolveBlocks, sameBlock, slabShort, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
 import { minedItem } from '../items/catalog.ts';
@@ -152,6 +152,8 @@ export interface Plan {
   left?: number;
   /** Track B42: the steps of the stair a clear kept (sim.ts keptStair), dug last from the bottom up. */
   stair?: number;
+  /** Track B43: the steps of a job's stair this plan leaves standing for a later section (held while it runs). */
+  stairHold?: Cell[];
   /**
    * Track B19 (decision 0148): a drain plan (planDrain): the empty cells of the file holding liquid it fills with a
    * throwaway block and digs again, and the ones it cannot reach (left, never in `skipped`: they are no build cells).
@@ -206,6 +208,13 @@ export interface PlanOptions {
    * gets the bot out of the lower ones.
    */
   stair?: boolean;
+  /**
+   * Track B43: the stair a job keeps for a clear in several sections (sim.ts keptStair over the whole box): this
+   * section's plan leaves the steps in its box and holds every step (Plan.stairHold); with `stairDig` (the last
+   * section, the lowest) it digs the whole stair from the bottom up after its own cells.
+   */
+  stairOf?: KeptStair;
+  stairDig?: boolean;
   /** Add scaffold cells (the `buildScaffold` setting). Default true. */
   scaffold?: boolean;
   /** Eye-to-centre reach for stands. Default 4.5. */
@@ -362,7 +371,7 @@ export interface Column {
 
 class Planner {
   readonly sim: SimWorld;
-  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise' | 'stair'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise' | 'stair'>;
+  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise' | 'stair' | 'stairOf' | 'stairDig'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways' | 'rise' | 'stair' | 'stairOf' | 'stairDig'>;
   readonly steps: Step[] = [];
   readonly skipped: Skip[] = [];
   /** Where the simulated bot stands. */
@@ -1223,7 +1232,8 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     if (o.safeEdge !== undefined) plan.safeEdge = o.safeEdge;
     // Track B42 (decision 0171 addendum 6): a clear that digs a pit keeps a stair of its own cells (one a level round its
     // edge) and digs it last, from the bottom up: each step from the one over it, the top one from the ground beside
-    const kept = !rep && !listed && !o.skip && o.stair !== false ? keptStair(p.sim, box, start) : undefined;
+    // (Track B43: a job's stair for the whole clear when it is in several sections)
+    const kept = o.stairOf ?? (!rep && !listed && !o.skip && o.stair !== false ? keptStair(p.sim, box, start) : undefined);
     const stairAt = new Set(kept?.steps.map(key) ?? []);
     // Track B3: a target out of reach from every stand gets a scaffold column (buildScaffold on): the bot digs from
     // its top while it reaches, then comes down it (the column stands in cells that are air)
@@ -1345,7 +1355,8 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     }
     for (const t of later) digOne(t, true);
     descend();
-    if (kept) {
+    if (kept && o.stairOf && !o.stairDig) plan.stairHold = kept.steps.filter((c) => !isAirName(p.sim.blockAt(c)?.name ?? 'air'));
+    if (kept && (!o.stairOf || o.stairDig)) {
       // the stair from the bottom up: step i dug from the feet over step i + 1, the top one from the stand outside
       for (let i = 0; i < kept.steps.length; i++) {
         const t = kept.steps[i]!;

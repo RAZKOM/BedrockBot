@@ -43,7 +43,7 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import { maxStackOf } from '../container/chest.ts';
 import { usable, type InventoryCounts, type ReserveOptions } from './materials.ts';
 import { plainPlacement, type Plan, type Step } from './plan.ts';
-import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, climber, inBody, LAST_REACH, clickable, clickFor, digWayOut, passable, edgeDrop, parseKey, pitColumn, pitWayOut, placeInto, type PitColumn, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
+import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, climber, inBody, LAST_REACH, clickable, clickFor, digWayOut, passable, edgeDrop, parseKey, pitColumn, pitWayOut, placeInto, shaftOut, type PitColumn, type ShaftOut, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
 import { cellInBody, isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
@@ -72,6 +72,11 @@ export interface RunnerDeps {
    * the body digs off the ground (held on a ladder): the server breaks at a fifth of the speed.
    */
   dig(p: Cell, o?: { tool?: number; offGround?: boolean }): Promise<DigResult>;
+  /**
+   * Track B43: craft `n` of `item` from what is carried (a shaft's ladders from sticks; a table carried or standing near),
+   * the count made.
+   */
+  craft?: ((item: string, n: number, cancelled: () => boolean) => Promise<number>) | undefined;
   /** Track DR2: a bite is under way (the eater holds the food in the hand). */
   eating?: (() => boolean) | undefined;
   /**
@@ -363,6 +368,18 @@ export interface RunnerStats {
   stairFilled?: number;
   /** Track RF32: drops given up on: no walk that digs nothing reaches them (the pickups never dig). */
   dropsLeft?: number;
+  /**
+   * Track B43: blocks of a clear's kept stair whose drops fell to the pit's floor (each step is dug from the one over it:
+   * its drop falls past the body, and the floor is out of every walk once the stair is gone).
+   */
+  stairLost?: number;
+  /** Track B43: pickups of the pit's floor before the climb of a kept stair. */
+  floorPicks?: number;
+  /** Track B43: shafts 1 wide climbed out of on a pillar of throwaway blocks (shaftPillars) or on ladders (shaftLadders). */
+  shaftPillars?: number;
+  shaftLadders?: number;
+  /** Track B43: what those climbs left in their shafts (the pillar's blocks, the ladders): none can be taken back. */
+  shaftLeft?: number;
   /** Track B28 (decision 0169): walks along the build to a walkway stand, their steps (of them down), the ways off a walkway (of them by water), the walks along it that failed, and its time (ms, also in `walk`). */
   walkways?: number;
   walkwaySteps?: number;
@@ -476,6 +493,21 @@ export const STEP_ATTEMPTS = 3;
  * refused pull, PULL_RETRY_MS, so the tool is pulled again).
  */
 export const DESCEND_AGAIN_TICKS = 220;
+/** Track B43: the pickup of a pit's floor before the kept stair's climb looks this far round the feet: the box's floor, 8 to 16. */
+export const FLOOR_PICK_MIN = 8;
+export const FLOOR_PICK_MAX = 16;
+/** Track B43: ticks that pickup may take. */
+export const FLOOR_PICK_TICKS = 400;
+/** Track B43: the item a shaft 1 wide is climbed on when no pillar goes up it (climbShaft). */
+const LADDER = 'ladder';
+/** Track B43: a ladder's plate, how thick (the registry's box: 3/16 of a block). */
+export const LADDER_PLATE = 0.1875;
+/** Track B43: ladders put up this many cells over the feet at most (the click's reach from a rung). */
+export const LADDER_AHEAD = 4;
+/** Track B43: ticks the body is pushed against the shaft's far side before its first ladders (a walk ends in the middle). */
+export const LADDER_PUSH_TICKS = 8;
+/** Track B43: ticks one climb of a shaft's ladders may take (0.2 a block a tick: 5 cells in 25). */
+export const LADDER_CLIMB_TICKS = 60;
 /** Track DR2: ticks the body holds the way's top rung after digging the ladder over it (the drop's pop and pickup delay). */
 export const TOP_RUNG_TICKS = 20;
 /** Track DR2: ticks the climb from the way's foot to its top rung may take (0.2 a tick: 6 ladders in 30). */
@@ -714,6 +746,8 @@ export class BuildRunner implements BuildWork {
   private readonly fallen = new Map<string, Cell>();
   /** Track RF32: the kept stair's steps held from other walks and digs (RunnerDeps.stairAt), by key. */
   private readonly stairHeld = new Map<string, Cell>();
+  /** Track B43: the pit's floor picked up before the kept stair's climb (once a run). */
+  private floorPicked = false;
   /** Track RF32: every step of the plan's kept stair (dig steps with `stair`), by key. */
   private stairKeys: Set<string> | undefined;
   /** Step indices already counted. */
@@ -980,6 +1014,11 @@ export class BuildRunner implements BuildWork {
    * the run lives (RunnerDeps.stairAt: the navigator's kept cells, the direct digs' rules).
    */
   private holdStair(): void {
+    // (Track B43: and the steps of a job's stair a later section digs, standing in this one's layers or over them)
+    for (const c of this.plan.stairHold ?? []) {
+      const b = this.d.blockAt(c);
+      if (b && !isAirName(b.name)) this.holdStep(c);
+    }
     if (!this.plan.stair) return;
     for (let j = this.index; j < this.plan.steps.length; j++) {
       const s = this.plan.steps[j]!;
@@ -2847,6 +2886,11 @@ export class BuildRunner implements BuildWork {
       if (col && (!up || up.digs.length > 2 * col.blocks.length)) {
         if (this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0) >= col.blocks.length || !up) return this.climbPit(col, f, why, epoch, up?.digs.length);
       }
+      // Track B43: a shaft 1 wide, where no column of two cells fits: a pillar up it, or ladders up its wall
+      if (!col && !up) {
+        const sh = shaftOut(this.d, f, goals);
+        if (sh) return this.climbShaft(sh, f, why, epoch);
+      }
       if (up) {
         way = up;
         pit = true;
@@ -2955,6 +2999,161 @@ export class BuildRunner implements BuildWork {
     if (!r.ok) return failed(`the step onto the rim at ${fmtCell(col.rim)}: ${r.reason ?? '?'}`);
     if (prev) await this.digOwn(prev, epoch);
     this.stats.escapes = (this.stats.escapes ?? 0) + 1;
+    return true;
+  }
+
+  /**
+   * Track B43 (decision 0171 addendum 7): out of a shaft 1 wide (sim.ts shaftOut), where neither steps (deeper than
+   * PIT_RISE) nor a column of two cells (pitColumn) get the bot out. A pillar of throwaway blocks when the shaft is open
+   * over its jumps and enough are carried; else ladders up a wall that carries them the whole way, carried or crafted
+   * (RunnerDeps.craft: from sticks). Neither is taken back: a body in a cell 1 wide stands only on the block under it,
+   * and what is dug under the body falls to the shaft's floor, out of reach; they are left in the shaft and said
+   * (stats.shaftLeft). True when the bot stands on the rim.
+   */
+  private async climbShaft(sh: ShaftOut, f: Cell, why: string, epoch: number): Promise<boolean> {
+    const blocks = this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0);
+    if (sh.open && blocks >= sh.levels) return this.pillarShaft(sh, f, why, epoch);
+    const lad = sh.ladder;
+    let ladders = this.d.inventory.count(LADDER);
+    if (lad && this.d.walkMove && ladders < lad.cells.length && this.d.craft) {
+      const want = lad.cells.length - ladders;
+      const made = await this.d.craft(LADDER, want, () => epoch !== this.epoch);
+      if (epoch !== this.epoch) return false;
+      ladders = this.d.inventory.count(LADDER);
+      this.log.info(`build: in a shaft 1 wide at ${fmtCell(f)}: crafting ${want} ladder${want === 1 ? '' : 's'} to climb it: ${made} made`);
+    }
+    if (lad && this.d.walkMove && ladders >= lad.cells.length) return this.ladderShaft(sh, lad, f, why, epoch);
+    const parts = [sh.open ? `the ${plural(sh.levels, 'throwaway block')} a pillar up it needs are more than the ${blocks} carried` : 'it is shut over the pillar\'s jumps'];
+    if (lad) parts.push(`the ${plural(lad.cells.length, 'ladder')} up its wall are more than the ${ladders} carried`);
+    else parts.push('no wall of it carries ladders up to the rim');
+    this.log.warn(`build: in a shaft 1 wide at ${fmtCell(f)} (${why}): ${parts.join(', and ')}`);
+    return false;
+  }
+
+  /** Track B43: a pillar up a shaft 1 wide (climbShaft): a block under the feet a level, then the step onto the rim. */
+  private async pillarShaft(sh: ShaftOut, f: Cell, why: string, epoch: number): Promise<boolean> {
+    this.outTries++;
+    this.reached = undefined;
+    this.stats.shaftPillars = (this.stats.shaftPillars ?? 0) + 1;
+    this.log.info(`build: in a shaft 1 wide at ${fmtCell(f)} (${why}): pillaring up ${plural(sh.levels, 'throwaway block')} to the rim at ${fmtCell(sh.rim)}; they stay in the shaft (none can be taken back from a cell 1 wide)`);
+    const failed = (what: string): false => {
+      this.log.warn(`build: climbing out of the shaft at ${fmtCell(f)}: ${what}`);
+      return false;
+    };
+    if (sh.levels >= STEP_DROP) await this.d.bucketUp?.(); // (Track B22: the fall guard's clutch)
+    if (epoch !== this.epoch) return false;
+    const top = sh.rim.y - 1;
+    for (let guard = 0; guard < sh.levels + 4; guard++) {
+      const g = this.feet();
+      if (!g) return failed('no position');
+      if (g.y >= top) break;
+      if (g.x !== f.x || g.z !== f.z) return failed(`off the shaft at ${fmtCell(g)}`);
+      const items = this.scaffoldItems().filter((k) => this.d.inventory.count(k) > 0).slice(0, 1);
+      if (!items.length) return failed('out of throwaway blocks');
+      let r = await this.d.place(g, { item: items });
+      if (epoch !== this.epoch) return false;
+      if (!r.ok && (r.reason === 'in_body' || r.reason === 'no_headroom') && this.d.centre) {
+        await this.d.centre(g);
+        if (epoch !== this.epoch) return false;
+        r = await this.d.place(g, { item: items });
+        if (epoch !== this.epoch) return false;
+      }
+      if (!r.ok) return failed(`the block at ${fmtCell(g)}: ${r.reason ?? '?'}`);
+      this.stats.shaftLeft = (this.stats.shaftLeft ?? 0) + 1;
+      for (let i = 0; i < 20 && !this.d.onGround(); i++) await this.d.waitTicks(1);
+    }
+    return this.ontoRim(sh, f, epoch, failed);
+  }
+
+  /**
+   * Track B43: ladders up a shaft 1 wide (climbShaft), on the wall under the rim: the body against the far side first
+   * (a ladder's plate and a body in the middle of its cell meet: the server refuses the click), the feet's and the
+   * head's own cells, then the cells over the head within reach; it climbs (the jump held) to a rung under the last one,
+   * holds it sneaking, puts up the next, and on to the top, then steps onto the rim.
+   */
+  private async ladderShaft(sh: ShaftOut, lad: NonNullable<ShaftOut['ladder']>, f: Cell, why: string, epoch: number): Promise<boolean> {
+    const mv = this.d.walkMove!;
+    this.outTries++;
+    this.reached = undefined;
+    this.stats.shaftLadders = (this.stats.shaftLadders ?? 0) + 1;
+    this.log.info(`build: in a shaft 1 wide at ${fmtCell(f)} (${why}): ${plural(lad.cells.length, 'ladder')} up its wall to the rim at ${fmtCell(sh.rim)}; they stay in the shaft`);
+    const failed = (what: string): false => {
+      this.log.warn(`build: climbing out of the shaft at ${fmtCell(f)}: ${what}`);
+      return false;
+    };
+    const s = lad.side;
+    const face = s.x === 1 ? 'west' : s.x === -1 ? 'east' : s.z === 1 ? 'north' : 'south';
+    // the plate on the wall's side of the cell (the registry's ladder box, LADDER_PLATE thick)
+    const box = [s.x === 1 ? [1 - LADDER_PLATE, 0, 0, 1, 1, 1] : s.x === -1 ? [0, 0, 0, LADDER_PLATE, 1, 1] : s.z === 1 ? [0, 0, 1 - LADDER_PLATE, 1, 1, 1] : [0, 0, 0, 1, 1, LADDER_PLATE]];
+    const yawOf = (dx: number, dz: number): number => (Math.atan2(-dx, dz) * 180) / Math.PI;
+    const feetY = (): number | undefined => {
+      const p = this.d.position();
+      return p && Math.floor(p.x) === f.x && Math.floor(p.z) === f.z ? p.y : undefined;
+    };
+    if (lad.cells.length >= STEP_DROP) await this.d.bucketUp?.();
+    if (epoch !== this.epoch) return false;
+    let next = 0; // the next ladder of `lad.cells` (bottom up)
+    const putUp = async (): Promise<true | string> => {
+      const y = feetY();
+      if (y === undefined) return 'off the shaft';
+      while (next < lad.cells.length && lad.cells[next]!.y <= Math.floor(y + 1e-3) + LADDER_AHEAD) {
+        const c = lad.cells[next]!;
+        if (!climber(this.d.blockAt(c))) {
+          const r = await this.d.place(c, { item: [LADDER], face, box });
+          if (epoch !== this.epoch) return 'interrupted';
+          if (!r.ok) return `the ladder at ${fmtCell(c)}: ${r.reason ?? '?'}`;
+          this.stats.shaftLeft = (this.stats.shaftLeft ?? 0) + 1;
+        }
+        next++;
+      }
+      return true;
+    };
+    try {
+      // off the ladder's wall: the body against the far side of the cell
+      mv.move({ yaw: yawOf(-s.x, -s.z), pitch: 0, forward: 1, strafe: 0, sneak: true, sprint: false, jump: false });
+      await mv.waitTicks(LADDER_PUSH_TICKS);
+      holdEdge(mv);
+      if (epoch !== this.epoch) return false;
+      for (let round = 0; round < lad.cells.length + 4; round++) {
+        const put = await putUp();
+        if (put !== true) return put === 'interrupted' ? false : failed(put);
+        if (next >= lad.cells.length) break;
+        // up to the rung under the last one put up, held there sneaking
+        const want = lad.cells[next - 1]!.y - 1;
+        for (let i = 0; i < LADDER_CLIMB_TICKS && (feetY() ?? -Infinity) < want; i++) {
+          mv.move({ forward: 0, strafe: 0, sneak: false, sprint: false, jump: true });
+          await mv.waitTicks(1);
+          if (epoch !== this.epoch) return false;
+        }
+        holdEdge(mv);
+        await mv.waitTicks(2);
+        if (epoch !== this.epoch) return false;
+        if ((feetY() ?? -Infinity) < want - 1) return failed(`the climb stopped at y ${(feetY() ?? NaN).toFixed(1)} under ${want}`);
+      }
+      // the top: the jump held and the body pushed onto the rim over the wall
+      for (let i = 0; i < LADDER_CLIMB_TICKS; i++) {
+        const p = this.d.position();
+        if (p && Math.floor(p.x) === sh.rim.x && Math.floor(p.z) === sh.rim.z && Math.floor(p.y + 1e-3) >= sh.rim.y && this.d.onGround()) break;
+        mv.move({ yaw: yawOf(s.x, s.z), pitch: 0, forward: 1, strafe: 0, sneak: false, sprint: false, jump: true });
+        await mv.waitTicks(1);
+        if (epoch !== this.epoch) return false;
+      }
+    } finally {
+      mv.move({ forward: 0, strafe: 0, sneak: false, sprint: false, jump: false });
+    }
+    return this.ontoRim(sh, f, epoch, failed);
+  }
+
+  /** Track B43: from the top of a shaft's climb onto its rim (a walk, unless the body stands there). */
+  private async ontoRim(sh: ShaftOut, f: Cell, epoch: number, failed: (what: string) => false): Promise<boolean> {
+    const g = this.feet();
+    if (!g || key(g) !== key(sh.rim) || !this.d.onGround()) {
+      const r = await this.d.goto({ type: 'block', p: sh.rim }, { timeoutTicks: GOTO_TICKS / 4, allowBreak: false, allowPlace: false, digWay: false });
+      if (epoch !== this.epoch) return false;
+      if (!r.ok) return failed(`the step onto the rim at ${fmtCell(sh.rim)}: ${r.reason ?? '?'}`);
+    }
+    this.stats.escapes = (this.stats.escapes ?? 0) + 1;
+    this.log.info(`build: out of the shaft at ${fmtCell(f)} on the rim at ${fmtCell(sh.rim)}`);
     return true;
   }
 
@@ -3787,6 +3986,11 @@ export class BuildRunner implements BuildWork {
   private async stairDig(t: Cell, stand: Cell, epoch: number): Promise<true | string> {
     const b = this.d.blockAt(t);
     if (!b) return 'unloaded';
+    if (!this.floorPicked) {
+      this.floorPicked = true;
+      await this.pickFloor(epoch);
+      if (epoch !== this.epoch) return 'interrupted';
+    }
     // Track RF32: the stand is over the next step up (not the ground beside the top one): the climb needs that step
     const floor = add(stand, 0, -1, 0);
     const climb = this.isStairStep(floor);
@@ -3828,7 +4032,33 @@ export class BuildRunner implements BuildWork {
     if (now && now.boxes.length > 0) return `still ${now.name}`;
     this.stats.stairDug = (this.stats.stairDug ?? 0) + 1;
     this.letStep(t);
+    // Track B43: its drop falls past the body to the pit's floor (or the step under it), out of the pickup's reach
+    const land = dropLanding((p) => this.d.blockAt(p), t);
+    if (!land || stand.y - land.y > 1) {
+      this.stats.stairLost = (this.stats.stairLost ?? 0) + 1;
+      if (!this.isStairStep(add(stand, 0, -1, 0))) this.log.info(`build: the stair's ${plural(this.stats.stairLost, 'block')} fell to the pit's floor as it was dug (the floor is out of every walk once the stair is gone)`);
+    }
     return true;
+  }
+
+  /**
+   * Track B43: before the climb, the drops on the pit's floor picked up (the last digs' since the last pickup, COLLECT_EVERY
+   * at most): once the stair is gone nothing walks down to them. A walk that digs nothing (the pickups' rule), every step
+   * held; drops none reaches are counted (dropsLeft).
+   */
+  private async pickFloor(epoch: number): Promise<void> {
+    const f = this.feet();
+    const box = this.plan.spec.box;
+    if (!f || !box || !this.d.onGround()) return;
+    let r = 0;
+    for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) r = Math.max(r, Math.hypot(x + 0.5 - (f.x + 0.5), z + 0.5 - (f.z + 0.5)));
+    const radius = Math.min(FLOOR_PICK_MAX, Math.max(FLOOR_PICK_MIN, Math.ceil(r) + 2));
+    this.digsSinceCollect = 0;
+    const got: SkillResult & { skipped?: number } = await this.d.collect(radius, FLOOR_PICK_TICKS).catch(() => ({ ok: false as const, reason: 'error' }));
+    if (epoch !== this.epoch) return;
+    this.stats.floorPicks = (this.stats.floorPicks ?? 0) + 1;
+    if (!got.ok && got.reason !== 'nothing' && got.reason !== 'none') this.log.debug(`build: the pit's floor before the climb: ${got.reason}`);
+    this.countLeft(got.skipped);
   }
 
   /**

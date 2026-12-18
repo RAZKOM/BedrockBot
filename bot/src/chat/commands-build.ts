@@ -75,6 +75,7 @@ import { isShulkerBox, maxStackOf, shulkerSlotsUsed } from '../skills/container/
 import { BOX_FOODS, FOODS } from '../skills/survival/eat.ts'; // Track B9: the kit is never parked
 import type { ChainOptions } from '../skills/craft/chain.ts';
 import type { RecipeIndex } from '../skills/craft/recipes.ts';
+import { craftLine } from '../skills/craft/crafter.ts'; // Track B43: a shaft's ladders crafted
 import { furnacesCarried } from '../skills/food/furnace.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
 import { planChests } from '../skills/home/memory.ts'; // Track B27: a park's first chest (parkFirst)
@@ -2181,6 +2182,14 @@ export class BuildController {
     // (Track B32: and those still out that no dig got to, said)
     const outLeft = r instanceof BuildJob && end.state === 'done' ? r.scaffoldLeft : 0;
     const scaff = s.scaffoldsPlaced ? `, ${s.scaffoldsPlaced} scaffold${s.scaffoldsPlaced === 1 ? '' : 's'} placed / ${s.scaffoldsRemoved} removed${s.scaffoldsKept ? ` / ${s.scaffoldsKept} left hidden` : ''}${outLeft ? ` / ${outLeft} still out (out of reach)` : ''}` : outLeft ? `, ${outLeft} scaffold${outLeft === 1 ? '' : 's'} still out (out of reach)` : '';
+    // Track B43: what the run could not bring back, said: the kept stair's blocks fell to the pit's floor, what a shaft 1
+    // wide was climbed on stays in it, and the drops no walk that digs nothing reaches (RF32's count, only logged before)
+    const lostParts = [
+      ...(s.stairLost ? [`${s.stairLost} stair block${s.stairLost === 1 ? '' : 's'} fell to the pit's floor`] : []),
+      ...(s.shaftLeft ? [`${s.shaftLeft} left in a shaft it climbed`] : []),
+      ...(s.dropsLeft ? [`${plural(s.dropsLeft, 'drop')} left out of reach`] : []),
+    ];
+    const lost = lostParts.length ? `; ${lostParts.join(', ')}` : '';
     // Track B1: blocks left with states other than the build's, and the refused ones
     const wrongs = (s.wrong ?? []).map((w) => `${w.name} ${w.pos.x} ${w.pos.y} ${w.pos.z} (${w.diff.slice(0, 2).join(', ')})`);
     const wrong = wrongs.length ? `; ${wrongs.length} with other states: ${wrongs.slice(0, 3).join(', ')}${wrongs.length > 3 ? `, +${wrongs.length - 3} more` : ''}` : '';
@@ -2205,7 +2214,7 @@ export class BuildController {
     // left by choice says so); before, they left the total and the line said nothing
     const held = end.state === 'done' ? this.heldOf(r) : [];
     if (end.state === 'done') {
-      const head = `build ${r.plan.spec.label}: done, ${progressLine(r)} in ${secs.toFixed(0)} s${rate ? ` (${rate.toFixed(0)} blocks/min)` : ''}${job}${scaff}${plain}${layers}${changedNote(r)}`;
+      const head = `build ${r.plan.spec.label}: done, ${progressLine(r)} in ${secs.toFixed(0)} s${rate ? ` (${rate.toFixed(0)} blocks/min)` : ''}${job}${scaff}${lost}${plain}${layers}${changedNote(r)}`;
       const nw = wrongs.length;
       const nh = held.length;
       // (the lists in their order; the last is cut first: what was refused, the states, the skipped cells, the missing kinds,
@@ -2220,7 +2229,7 @@ export class BuildController {
       const e = endLine(head, parts);
       line = e.line;
       endCut = e.cut;
-    } else if (end.state === 'stopped' || end.state === 'paused') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: ${end.state === 'stopped' ? end.reason : 'paused'}${scaff}`;
+    } else if (end.state === 'stopped' || end.state === 'paused') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: ${end.state === 'stopped' ? end.reason : 'paused'}${scaff}${lost}`;
     else if (end.state === 'restock') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: out of ${[...new Set(end.items)].join(', ')}${scaff}`;
     // (Track B11: `again` ends a section's runner inside a job, which plans the section again: never a build's end)
     else if (end.state === 'again') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: cut off from the build's stands${scaff}`;
@@ -4526,6 +4535,14 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     // Track B21: the kept tool's slot; Track DR2: a dig held on a ladder at the off-ground speed
     dig: (p, o) => skills.dig(p, o?.tool !== undefined || o?.offGround ? { ...(o.tool !== undefined ? { tool: o.tool } : {}), ...(o.offGround ? { conditions: { offGround: true } } : {}) } : undefined),
     eating: () => survivalKitOf(d.task)?.eater.busy === true, // Track DR2: a descend dig timed out by a bite
+    // Track B43: a shaft 1 wide's ladders crafted from the sticks carried (a table carried or standing near)
+    craft: async (item, n, cancelled) => {
+      const cc = craftControlOf(d.task);
+      if (!cc) return 0;
+      const r = await cc.crafter.craft(item, n, cancelled);
+      log.info(`build: ${craftLine(r)}`);
+      return r.crafted;
+    },
     // Track B12 follow-up: junk lying with the drops stays on the ground (the build's own items are kept)
     // (Track RF5: judged against the home chests and the carried boxes too, as the unload judges it)
     // Track RF32: the pickups never dig a way (a clear's kept stair was dug for one); one given up stays given up (`missed`)
