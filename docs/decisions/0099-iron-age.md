@@ -240,3 +240,20 @@ addendum above), so the speed comes from cookers the bot sets down itself.
 Measured on BDS (e2e `smelt-parallel`, from the command to the end line): `!smelt iron 64` 642 s in one furnace, 184 s
 in 4 crafted furnaces, 110 s in 4 crafted blast furnaces; `!smelt beef 32` 73 s in 4 smokers against `!cook`'s 322 s;
 8 items 82 s in one furnace as before. Details in docs/build.md "A split smelt (Track SM2)".
+
+## Addendum (2026-12-18): the split never closes a way, takes the home's materials, and says why not (Track RF37)
+
+Realm check 36 found the split smelt's spot in a 1-wide tunnel 81 blocks' walk from home with a furnace at each end
+(the bot shut in), a `!smelt raw_iron 64` with the 16 cobblestone the bot normally carries smelted in one furnace for
+615 s with no reason given and that furnace left standing beside the ender chest, the home chore's unload storing a
+smelt's input as it started, and an end line naming a furnace that had dropped out.
+
+1. **The spot is the nearest by walk from home**, and a cooker is kept only when, with it set down, the stand still
+   walks home and to within reach of every other cooker of the run and no cell a walk near the stand passes is taken.
+   The rings by distance of item 4 above are gone.
+2. **At home the materials the carried ones lack come from the home chests** (loose stacks; never a machine's chest, a
+   shulker box or a kind a running build keeps).
+3. **One furnace says why** in the start line (`(one furnace: too little cobblestone for 4 furnaces (...))`), and a
+   furnace the bot sets down for a one-furnace smelt is placed by the same rules and picked up after it.
+4. **A running smelt's items are its own**: the unload never stores them, also mid-deposit.
+5. **The end line counts the cookers that smelted**; one out of the run is said apart.

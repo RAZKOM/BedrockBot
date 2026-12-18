@@ -143,10 +143,11 @@ export interface FarmStats {
   standFailures: number;
   /** Candidate standing cells refused because their route dropped onto farmland. */
   trampleRoutesRefused: number;
-  /** Standing cells reached by stepping down one terrace onto farmland (no other route; TERRACE_FALL). */
-  terraceSteps: number;
-  /** Track FM1: walks to the chest that stepped down onto farmland (no other way within the bound; lastResortFall). */
-  chestSteps: number;
+  /**
+   * Track RF37: walks refused because their only way within the bound drops onto farmland (a terraced field with no path
+   * or steps down): the cells they were for are left and said in the end line.
+   */
+  dropWays: number;
   collectRounds: number;
   /** walks through the cells that cover the drops (sweepDrops). */
   sweeps: number;
@@ -212,8 +213,11 @@ export interface FarmPlanOptions {
   from?: Vec3;
   /** The walk is worth at most this many blocks (GotoOptions.maxWay): no search past it. */
   maxWay?: number;
-  /** Track FM1: falls onto farmland priced but outside the bound (GotoOptions.farmlandLastResort): the way down a terraced field. */
-  lastResort?: boolean;
+  /**
+   * Track RF37: the farmland rule lifted (falls onto farmland allowed): only to say why a walk has no way (`the only way
+   * drops onto farmland`); a walk never takes such a plan.
+   */
+  drops?: boolean;
 }
 
 export interface FarmDeps {
@@ -270,10 +274,14 @@ export const DIG_SERVER_REACH = 10;
 
 type WorkKind = 'harvest' | 'plant' | 'bonemeal' | 'till';
 
-/** Hoes, any of which re-tills trampled farmland (dirt with air above). */
+/** Hoes, any of which re-tills trampled farmland (dirt or grass with air above). */
 export const HOES = ['netherite_hoe', 'diamond_hoe', 'iron_hoe', 'golden_hoe', 'stone_hoe', 'wooden_hoe'] as const;
-/** With a hoe carried a trampled cell is repaired, so a route may fall this far onto farmland (no fall damage up to 3). */
-export const HOE_FALL = 3;
+/**
+ * Track RF37: what trampled farmland turns into. On BDS dirt; on the Realm one of the two cells a planned drop trampled
+ * read as grass_block afterwards (the other dirt), and the end check, which looked for dirt only, said the field had
+ * none empty.
+ */
+export const TRAMPLED_SOILS: ReadonlySet<string> = new Set(['dirt', 'grass_block']);
 
 interface Work {
   kind: WorkKind;
@@ -557,8 +565,7 @@ const CONTROLLED: ReadonlySet<string> = new Set(['climb', 'climbOut', 'swim', 's
  * from its apex is at most SAFE_FALL (Track PF2: one up a terrace, 0.25; 0 of 24 trampled on BDS): jumping in place on
  * farmland trampled 4 of 6 ("Trampling (measured)"), and on a field with a
  * water line the e2e farm-route measured 2 cells trampled by walks across the line (a parkour or a jump out of the
- * water onto the row beyond). JUMP_FALL is over SAFE_FALL (refused) and under TERRACE_FALL (the terrace fallback may
- * still take it when nothing else reaches the work).
+ * water onto the row beyond). JUMP_FALL is over SAFE_FALL: refused.
  */
 const JUMPS: ReadonlySet<string> = new Set(['jump', 'parkour', 'swimOut']);
 export const JUMP_FALL = 1;
@@ -578,12 +585,6 @@ export function farmlandDrop(path: FarmPlan['path'], blockAt: (p: Vec3) => Block
   return worst;
 }
 
-/**
- * A terraced field (rows of farmland one block apart, no path between them): when no route reaches the work
- * without a fall onto farmland, one that steps down a single terrace (at most this high) is taken (measured: 1 in
- * 4 such falls trampled). Deeper falls are never taken.
- */
-export const TERRACE_FALL = 1.1;
 
 /** Following: add scan centre `p` unless one is within half the radius of it already, it is beyond `range` from the start, or there are FARM_FOLLOW_AREAS. */
 export function addArea(areas: Vec3[], p: Vec3, start: Vec3, radius: number, range: number): boolean {
@@ -823,6 +824,8 @@ export class FarmTask {
     Object.assign(this.stats, newStats());
     this.stats.startedAt = this.now();
     this.soils.clear();
+    this.dropLeft.clear();
+    this.shutLevels.clear();
     this.cellFails.clear();
     this.standFails.clear();
     this.lastError = undefined;
@@ -1069,8 +1072,6 @@ export class FarmTask {
         this.outcome = o.only ? this.onlyLine(o.only, radius) : this.leftLine(scan);
         this.onlyRun = o.only !== undefined; // (Track RF28: the outcome says that crop's harvest)
         if (o.follow) {
-          const lost = this.trampled().length;
-          if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
           this.log.info(`farm: ${this.outcome} (${scan.cells.length} farmland in ${areas.length} area${areas.length === 1 ? '' : 's'}, ${scan.growing.length} growing)`);
           await this.stashSurplus(gen);
           if (!this.alive(gen)) break;
@@ -1234,7 +1235,7 @@ export class FarmTask {
         for (let dx = -5; dx <= 5 && !near; dx++) for (let dz = -5; dz <= 5 && !near; dz++) if (byCol.has(`${x + dx},${z + dz}`)) near = true;
         if (!near) continue;
         for (let y = y0 - 1; y <= y1 + 2; y++) {
-          if ((this.standFails.get(`${x},${y},${z}`) ?? 0) >= 2) continue;
+          if ((this.standFails.get(`${x},${y},${z}`) ?? 0) >= 2 || this.levelShut(y)) continue;
           const feet = this.d.stand(x, y, z);
           if (feet === undefined || !Number.isFinite(feet)) continue;
           const eye = eyeAt(x, feet, z);
@@ -1364,8 +1365,6 @@ export class FarmTask {
         this.outcome = o.only ? this.onlyLine(o.only, radius) : this.leftLine(scan);
         this.onlyRun = o.only !== undefined; // (Track RF28: the outcome says that crop's harvest)
         if (field.capped) this.outcome += `; the field goes on past what one run takes (${range} from the start, ${countText(FIELD_MAX)} cells)`;
-        const lost = this.trampled().length;
-        if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
         this.log.info(`farm: ${this.outcome} (field of ${field.cells.size} farmland, ${scan.growing.length} growing, ${this.stats.routePasses} route passes)`);
         await this.stashSurplus(gen);
         if (!this.alive(gen)) break;
@@ -1531,8 +1530,9 @@ export class FarmTask {
 
   /**
    * The walk to a route's stand: planned first within its bound (the cheap one, then the long one), never digging, no
-   * fall onto farmland (a terrace step when the long bound is needed), a stand in a hole only with a way out. False when
-   * no walk gets there (the stand is left; its cells go to the next pass).
+   * fall onto farmland (Track RF37: none at all; before, Track FM1 took one terrace down as a last resort and the
+   * Realm's carrot field lost 2 cells), a stand in a hole only with a way out. False when no walk gets there (the stand
+   * is left; its cells go to the next pass, or are said left when the only way drops onto farmland).
    */
   private async walkToStand(gen: number, st: StandOption): Promise<boolean> {
     const pos = this.d.position();
@@ -1541,16 +1541,14 @@ export class FarmTask {
     const blockAt = (p: Vec3) => this.d.world.blockAt(p);
     let bound = wayBound(dist, true);
     let blocks = dist;
-    let lastResort = false;
     if (this.d.plan) {
       let ok = false;
       const tried: string[] = []; // what each pass found, for the log line of a refusal
-      // the cheap bound, the long one, then (Track FM1) the long one with the farmland price outside it: a stand behind
-      // more than one terrace step (each step's price, about 56 blocks, counted against the bound found none)
-      for (const pass of ['cheap', 'long', 'last'] as const) {
+      // the cheap bound, then the long one
+      for (const pass of ['cheap', 'long'] as const) {
         const long = pass !== 'cheap';
         bound = wayBound(dist, long);
-        const p = this.d.plan({ type: 'block', p: { x: st.x, y: st.y, z: st.z } }, { maxWay: bound, ...(pass === 'last' ? { lastResort: true } : {}) });
+        const p = this.d.plan({ type: 'block', p: { x: st.x, y: st.y, z: st.z } }, { maxWay: bound });
         if (p?.status !== 'found') {
           tried.push(`${pass} ${p?.status ?? 'no plan'}`);
           continue;
@@ -1558,10 +1556,8 @@ export class FarmTask {
         const fall = farmlandDrop(p.path, blockAt);
         if (fall > SAFE_FALL) {
           this.stats.trampleRoutesRefused++;
-          if (!long || fall > this.lastResortFall()) {
-            tried.push(`${pass} falls ${fall.toFixed(2)} onto farmland`);
-            continue;
-          }
+          tried.push(`${pass} falls ${fall.toFixed(2)} onto farmland`);
+          continue;
         }
         if (st.sunk && pos) {
           const out = this.d.plan({ type: 'near', p: pos, r: 2 }, { from: { x: st.x + 0.5, y: st.feet, z: st.z + 0.5 }, maxWay: bound });
@@ -1570,8 +1566,6 @@ export class FarmTask {
             continue;
           }
         }
-        if (fall > SAFE_FALL) this.stats.terraceSteps++;
-        lastResort = pass === 'last';
         blocks = p.blocks ?? dist;
         ok = true;
         break;
@@ -1579,11 +1573,16 @@ export class FarmTask {
       if (!ok) {
         this.stats.walksRefused++;
         this.standFails.set(k, 2);
-        this.log.info(`farm: no walk to the stand at ${st.x} ${st.y} ${st.z} within ${bound} blocks without digging or a fall onto farmland (${tried.join(', ')})`);
+        const drop = this.onlyDrop({ type: 'block', p: { x: st.x, y: st.y, z: st.z } }, bound);
+        if (drop) {
+          this.shutLevel(st.y);
+          this.dropLeftOf(st.reach, `the stand at ${st.x} ${st.y} ${st.z}`);
+        }
+        this.log.info(`farm: no walk to the stand at ${st.x} ${st.y} ${st.z} within ${bound} blocks without digging or a fall onto farmland (${tried.join(', ')}${drop ? '; the only way drops onto farmland' : ''})`);
         return false;
       }
     }
-    const g = await this.d.skills.goto({ type: 'block', p: { x: st.x, y: st.y, z: st.z } }, { timeoutTicks: 2400, avoidFarmlandDrops: true, digWay: false, maxWay: bound, ...(lastResort ? { farmlandLastResort: true } : {}) });
+    const g = await this.d.skills.goto({ type: 'block', p: { x: st.x, y: st.y, z: st.z } }, { timeoutTicks: 2400, avoidFarmlandDrops: true, digWay: false, maxWay: bound });
     if (!this.alive(gen)) return false;
     if (!g.ok) {
       if (g.reason === 'interrupted') return false;
@@ -1671,7 +1670,7 @@ export class FarmTask {
    * pre-empted, 'refused' (tripWhy set) when it cannot help, undefined without a trip (the old wait).
    */
   private async tripHome(gen: number): Promise<'ok' | 'refused' | undefined> {
-    const run = this.d.tripHome?.({ label: 'farm', cancelled: () => !this.go(gen), hold: [BONE_MEAL], back: false, note: (l, t) => this.say(l, t) });
+    const run = this.d.tripHome?.({ label: 'farm', cancelled: () => !this.go(gen), hold: [BONE_MEAL], back: false, note: (l, t) => this.say(l, t), avoidFarmlandDrops: true });
     if (!run) return undefined;
     this.state = 'to_chest';
     this.stats.trips++;
@@ -1828,10 +1827,13 @@ export class FarmTask {
   private leftLine(scan: FieldScan): string {
     const inv = this.d.world.inventory;
     const attempts = this.opts?.cellAttempts ?? 3;
-    const failed = scan.empty.filter((c) => (this.cellFails.get(posKey(c.soil)) ?? 0) >= attempts).length;
+    // Track RF37: cells whose only way drops onto farmland (left), and farmland trampled during the run
+    const dropLeft = scan.cells.filter((c) => c.state !== 'growing' && this.dropLeft.has(posKey(c.soil))).length;
+    const empty = scan.empty.filter((c) => !this.dropLeft.has(posKey(c.soil)));
+    const failed = empty.filter((c) => (this.cellFails.get(posKey(c.soil)) ?? 0) >= attempts).length;
     const bySeed = new Map<string, number>();
     let unknown = 0;
-    for (const c of scan.empty) {
+    for (const c of empty) {
       if ((this.cellFails.get(posKey(c.soil)) ?? 0) >= attempts) continue;
       const seed = this.seedFor(c);
       if (!seed) unknown++;
@@ -1841,8 +1843,12 @@ export class FarmTask {
     for (const [seed, n] of bySeed) parts.push(`out of ${seed}: ${countText(n)} empty farmland left${this.noSeed.has(seed) ? ` (${this.noSeed.get(seed)})` : this.opts?.refill ? '' : ' (no take-back in this mode)'}`);
     if (unknown) parts.push(`no seed carried: ${countText(unknown)} empty farmland left (no crop known for it)`);
     if (failed) parts.push(`${countText(failed)} empty farmland not planted after ${attempts} tries`);
-    if (parts.length === 0) return `done, nothing left to harvest or plant: ${countText(scan.cells.length)} farmland, none empty`;
-    return parts.join('; ');
+    if (dropLeft) parts.push(`${countText(dropLeft)} farmland left: the only way to ${dropLeft === 1 ? 'it' : 'them'} drops onto farmland (a path or steps down the terraces lets me reach ${dropLeft === 1 ? 'it' : 'them'})`);
+    const lost = this.trampled(true).length;
+    if (lost) parts.push(`${countText(lost)} farmland trampled during the run and left as ${this.trampled(true).some((c) => this.d.world.blockAt(c.soil)?.name === 'grass_block') ? 'dirt or grass' : 'dirt'}${this.hoe() ? ' (it would not till)' : ' (no hoe carried to till it again)'}`);
+    const tilled = this.stats.tilled ? ` (${countText(this.stats.tilled)} trampled during the run, tilled and planted again)` : '';
+    if (parts.length === 0) return `done, nothing left to harvest or plant: ${countText(scan.cells.length)} farmland, none empty${tilled}`;
+    return parts.join('; ') + tilled;
   }
 
   /** Far from every work cell (more than FARM_FAR): walk to the nearest one first. True when a walk was made. */
@@ -1934,7 +1940,7 @@ export class FarmTask {
    * Realm a partial plan over unloaded world was taken, and the walk then dug round a hill for 93 s). A stand below the
    * farmland it serves (a hole in the field) gets only the cells no other stand reaches, and only with a way out that
    * does not trample. The cheap pass plans up to STAND_TRIES stands within wayBound(d); with none, FARM_LONG_TRIES more
-   * within the long bound; then the one-terrace step.
+   * within the long bound (Track RF37: never a step down onto farmland; with only such a way the work is left and said).
    */
   private chooseStand(work: Work[], margin: number): StandCell | undefined {
     const blockAt = (p: Vec3) => this.d.world.blockAt(p);
@@ -1961,7 +1967,7 @@ export class FarmTask {
         for (let y = y0 - 1; y <= y1 + 2; y++) {
           const feet = this.d.stand(x, y, z);
           if (feet === undefined || !Number.isFinite(feet)) continue;
-          if ((this.standFails.get(`${x},${y},${z}`) ?? 0) >= 2) continue;
+          if ((this.standFails.get(`${x},${y},${z}`) ?? 0) >= 2 || this.levelShut(y)) continue;
           const onFarmland = blockAt(floorOf(x, y, z, feet))?.name === FARMLAND;
           const eye = eyeAt(x, feet, z);
           const reach = work.filter((w) => !(w.cell.crop.x === x && w.cell.crop.z === z) && workInReach(eye, w.kind, w.cell, margin));
@@ -1988,9 +1994,9 @@ export class FarmTask {
     this.refusedWork = [];
     if (!this.d.plan) return cands[0];
     const plan = this.d.plan;
-    let terrace: StandCell | undefined;
     const tried = new Set<Work>();
     let walksRefused = 0;
+    let dropsRefused = 0;
     /** Plan the walk to `c` within `bound`; its score with the walk, or undefined (no way, or a refused one). */
     const walk = (c: StandCell, bound: number): number | undefined => {
       for (const w of c.work) tried.add(w);
@@ -1999,11 +2005,9 @@ export class FarmTask {
         walksRefused++;
         return undefined;
       }
-      const fall = farmlandDrop(p.path, blockAt);
-      if (fall > SAFE_FALL) {
+      if (farmlandDrop(p.path, blockAt) > SAFE_FALL) {
         this.stats.trampleRoutesRefused++;
-        // a hoe repairs a trampled cell (re-till + replant): then any fall without damage is fine
-        if (!terrace && fall <= (this.hoe() ? HOE_FALL : TERRACE_FALL)) terrace = c;
+        dropsRefused++;
         return undefined;
       }
       if (c.sunk && pos) {
@@ -2039,11 +2043,12 @@ export class FarmTask {
       this.standWay = best.bound;
       return best.c;
     }
-    if (terrace) {
-      this.stats.terraceSteps++;
-      this.log.info(`farm: every route steps down onto farmland; taking the one-terrace step to ${terrace.x} ${terrace.y} ${terrace.z}`);
-      this.standWay = wayBound(terrace.dist, true);
-      return terrace;
+    // Track RF37: no way within the bound but a drop onto farmland (a terraced field with no path or steps down): the
+    // work is left and said (before, Track FM1 stepped down one terrace onto the crops)
+    const first = cands[0];
+    if (first && (walksRefused || dropsRefused) && this.onlyDrop({ type: 'block', p: { x: first.x, y: first.y, z: first.z } }, wayBound(first.dist, true))) {
+      this.shutLevel(first.y);
+      this.dropLeftOf([...tried].map((w) => posKey(w.cell.soil)), `the stand at ${first.x} ${first.y} ${first.z}`);
     }
     if (this.stats.trampleRoutesRefused || walksRefused) this.log.info(`farm: ${Math.min(cands.length, STAND_TRIES)} standing cells refused (routes drop onto farmland or no walk within the bound)`);
     if (walksRefused && cands.length) this.walkNote(`farm: no walk without digging to stands for ${countText(tried.size)} of the cells; leaving them for now`);
@@ -2059,12 +2064,15 @@ export class FarmTask {
     return HOES.find((h) => this.d.world.inventory.count(h) > 0);
   }
 
-  /** Farmland seen this run that is dirt with air above now (trampled), not failed too often, as empty cells. */
-  private trampled(): FieldCell[] {
+  /**
+   * Farmland seen this run that is dirt or grass with air above now (trampled: TRAMPLED_SOILS), as empty cells; `all`:
+   * those that failed too often too (the end line counts them).
+   */
+  private trampled(all = false): FieldCell[] {
     const w = this.d.world;
     const out: FieldCell[] = [];
     for (const [k, soil] of this.soils) {
-      if (w.blockAt(soil)?.name !== 'dirt' || (this.cellFails.get(k) ?? 0) >= (this.opts?.cellAttempts ?? 3)) continue;
+      if (!TRAMPLED_SOILS.has(w.blockAt(soil)?.name ?? '') || (!all && (this.cellFails.get(k) ?? 0) >= (this.opts?.cellAttempts ?? 3))) continue;
       const above = w.blockAt({ x: soil.x, y: soil.y + 1, z: soil.z });
       if (above && above.name !== 'air') continue;
       out.push({ soil, crop: { x: soil.x, y: soil.y + 1, z: soil.z }, state: 'empty', kind: this.memory.get(k), growth: undefined });
@@ -2154,7 +2162,7 @@ export class FarmTask {
     for (const c of byDistance(tills)) {
       const hoe = this.hoe();
       if (!this.go(gen) || !hoe) break;
-      if (w.blockAt(c.soil)?.name !== 'dirt' || !this.inReachNow('till', c)) continue;
+      if (!TRAMPLED_SOILS.has(w.blockAt(c.soil)?.name ?? '') || !this.inReachNow('till', c)) continue;
       this.state = 'till';
       const r = await this.d.click(c.soil, hoe);
       if (!this.go(gen)) return;
@@ -2412,16 +2420,26 @@ export class FarmTask {
     this.stats.sweeps++;
     let walked = 0;
     let blocks = 0;
+    // Track RF37: a level no walk got down (or up) to from the body's level is not tried again for the sweep's other cells
+    // on it (on the Realm 8 walks one terrace down ended `unreachable` in 11 s, each a search and its retry)
+    const noWay = new Set<string>();
+    let skipped = 0;
     /** Walk `cells` in order, passing over a cell whose drops (indices into `of`) are gone; false when stopped. */
     const walk = async (cells: SweepCell[], of: { id: bigint }[]): Promise<boolean> => {
       for (const c of cells) {
         if (!this.go(gen)) return false;
         if (!c.drops.some((i) => ents.has(of[i]!.id))) continue;
         const here = this.d.position();
+        const levels = here ? `${Math.floor(here.y + 1e-6)}>${c.y}` : undefined;
+        if (levels !== undefined && Math.floor(here!.y + 1e-6) !== c.y && noWay.has(levels)) {
+          skipped++;
+          continue;
+        }
         if (here) blocks += Math.hypot(c.x + 0.5 - here.x, c.z + 0.5 - here.z);
         const g = await this.d.skills.goto({ type: 'block', p: { x: c.x, y: c.y, z: c.z } }, { timeoutTicks: 200, avoidFarmlandDrops: true, digWay: false, ...(here ? { maxWay: wayBound(Math.hypot(c.x + 0.5 - here.x, c.z + 0.5 - here.z)) } : {}) });
         if (!this.alive(gen)) return false;
         if (!g.ok && g.reason === 'interrupted') return false;
+        if (!g.ok && g.reason === 'unreachable' && levels !== undefined) noWay.add(levels);
         walked++;
       }
       return true;
@@ -2452,7 +2470,7 @@ export class FarmTask {
     const missed = list.filter((d) => ents.has(d.id));
     for (const d of missed) this.sweepMissed.add(d.id);
     if (this.sweepMissed.size > 512) for (const id of [...this.sweepMissed]) if (!ents.has(id)) this.sweepMissed.delete(id);
-    this.log.info(`farm: sweep of ${plural(list.length, 'drop')}: ${rows.length} row ends, then ${plural(cells.length, 'cell')} for ${plural(rest.length, 'drop')} left by the rows; ${walked} walked to, ${Math.round(blocks)} blocks, ${gained} items picked up, ${plural(missed.length, 'drop')} left`);
+    this.log.info(`farm: sweep of ${plural(list.length, 'drop')}: ${rows.length} row ends, then ${plural(cells.length, 'cell')} for ${plural(rest.length, 'drop')} left by the rows; ${walked} walked to, ${Math.round(blocks)} blocks, ${gained} items picked up, ${plural(missed.length, 'drop')} left${skipped ? `; ${plural(skipped, 'cell')} on a level no walk reached passed over` : ''}`);
     return gained;
   }
 
@@ -2640,35 +2658,73 @@ export class FarmTask {
     return this.end(gen, 'failed');
   }
 
-  /** The deepest fall onto farmland a last-resort walk may take: a terrace, or HOE_FALL with a hoe (it tills the cell again). */
-  private lastResortFall(): number {
-    return this.hoe() ? HOE_FALL : TERRACE_FALL;
+  /**
+   * Track RF37: whether the only way to `goal` within `bound` blocks drops onto farmland (a plan with the farmland rule
+   * lifted finds one that does). Only to say why a walk was refused: never walked.
+   */
+  private onlyDrop(goal: NavGoal, bound: number | undefined): boolean {
+    const p = this.d.plan?.(goal, { ...(bound !== undefined ? { maxWay: bound } : {}), drops: true });
+    if (p?.status !== 'found' || farmlandDrop(p.path, (q) => this.d.world.blockAt(q)) <= SAFE_FALL) return false;
+    this.stats.dropWays++;
+    return true;
+  }
+
+  /** Track RF37: the cells (soil keys) whose only way drops onto farmland: left, said once in chat and in the end line. */
+  private dropLeftOf(keys: Iterable<string>, where: string): void {
+    const before = this.dropLeft.size;
+    for (const k of keys) this.dropLeft.add(k);
+    const n = this.dropLeft.size - before;
+    if (n > 0) this.walkNote(`farm: the only way to ${where} drops onto farmland (it would trample it); leaving ${countText(n)} cell${n === 1 ? '' : 's'} there`);
+  }
+
+  /** Track RF37: work cells (soil keys) left because the only way to them drops onto farmland. */
+  private readonly dropLeft = new Set<string>();
+
+  /**
+   * Track RF37: stand levels (cell y) whose only way from the body's level (the key) drops onto farmland. While the body
+   * is on that level no stand on them is chosen: a route planned for a terraced field picks the stands that reach two
+   * terraces from the lower one, and with no way down every one of them was refused in turn, pass after pass, and the
+   * top terrace, worked from its own stands, was never worked.
+   */
+  private readonly shutLevels = new Map<number, Set<number>>();
+
+  private bodyLevel(): number | undefined {
+    const p = this.d.position();
+    return p ? Math.floor(p.y + 1e-6) : undefined;
+  }
+
+  /** a stand on level `y` is out while the body is on a level from which only a drop onto farmland led there. */
+  private levelShut(y: number): boolean {
+    const from = this.bodyLevel();
+    return from !== undefined && from !== y && (this.shutLevels.get(from)?.has(y) ?? false);
+  }
+
+  private shutLevel(y: number): void {
+    const from = this.bodyLevel();
+    if (from === undefined || from === y) return;
+    (this.shutLevels.get(from) ?? this.shutLevels.set(from, new Set()).get(from)!).add(y);
   }
 
   /**
    * Track FM1, docs/dev/farming.md "Terraced fields": the walk to the farm's chest (a deposit, a take-back), nothing dug,
-   * within the near bound. Planned first with the farm's rules (no fall onto farmland: its price counts against the
-   * bound); with no such way, the way that steps down onto farmland (GotoOptions.farmlandLastResort) is taken when its
-   * deepest fall onto farmland is at most lastResortFall(): on a terraced field every way down may be a terrace, and a
-   * cell trampled by it is tilled and planted again with a hoe. Else why not, in the owner's words.
+   * within the near bound, then FARM_WAY_LONG more (the way round a terraced field to its path or steps), no fall onto
+   * farmland (Track RF37: before, a last resort stepped down one terrace onto the crops). Else why not, in the owner's
+   * words.
    */
   private async walkToChest(gen: number, chest: Vec3): Promise<{ ok: true } | { ok: false; why: string }> {
-    const bound = nearBlockBound(this.d.position(), chest); // a chest near the body: a near way only (nav/nearway.ts)
+    let bound = nearBlockBound(this.d.position(), chest); // a chest near the body: a near way only (nav/nearway.ts)
     const goal: NavGoal = { type: 'getToBlock', p: chest, reach: 4, face: false }; // within reach from any height
     const at = fmt(chest);
-    let lastResort = false;
-    if (this.d.plan && this.d.plan(goal, bound)?.status !== 'found') {
-      const p = this.d.plan(goal, { ...bound, lastResort: true });
-      if (p?.status === 'none') return { ok: false, why: `I can't find a way${bound.maxWay !== undefined ? ` of ${plural(bound.maxWay, 'block')} or less` : ''} to the chest at ${at}: clear a way to it, or bring me closer` };
-      if (p?.status === 'found') {
-        const fall = farmlandDrop(p.path, (q) => this.d.world.blockAt(q));
-        if (fall > this.lastResortFall()) return { ok: false, why: `I can't get back to the chest at ${at} from the field without trampling it` };
-        lastResort = true;
-        this.stats.chestSteps++;
-        this.log.info(`farm: the way to the chest at ${at} steps down onto farmland (deepest fall ${fall.toFixed(2)}): no other way within ${bound.maxWay ?? '?'} blocks`);
-      }
+    let p = this.d.plan?.(goal, bound);
+    if (p && p.status !== 'found' && bound.maxWay !== undefined) {
+      bound = { maxWay: bound.maxWay + FARM_WAY_LONG };
+      p = this.d.plan?.(goal, bound);
     }
-    const g = await this.d.skills.goto(goal, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false, ...bound, ...(lastResort ? { farmlandLastResort: true } : {}) });
+    if (p && p.status !== 'found') {
+      if (this.onlyDrop(goal, bound.maxWay)) return { ok: false, why: `I can't get back to the chest at ${at} from the field without a drop onto farmland (it would trample it): a path or steps down the terraces lets me` };
+      if (p.status === 'none') return { ok: false, why: `I can't find a way${bound.maxWay !== undefined ? ` of ${plural(bound.maxWay, 'block')} or less` : ''} to the chest at ${at}: clear a way to it, or bring me closer` };
+    }
+    const g = await this.d.skills.goto(goal, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false, ...bound });
     if (!this.alive(gen)) return { ok: false, why: 'interrupted' };
     if (g.ok) return { ok: true };
     return { ok: false, why: g.reason === 'unreachable' ? `I can't get to the chest at ${at}: ${nearWalkWhy(g, bound.maxWay)}` : `the walk to the chest at ${at} failed (${g.reason ?? 'unknown'})` };
@@ -2689,8 +2745,7 @@ function newStats(): FarmStats {
     stands: 0,
     standFailures: 0,
     trampleRoutesRefused: 0,
-    chestSteps: 0,
-    terraceSteps: 0,
+    dropWays: 0,
     collectRounds: 0,
     sweeps: 0,
     collected: {},

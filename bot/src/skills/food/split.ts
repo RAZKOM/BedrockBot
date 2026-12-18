@@ -6,7 +6,8 @@
 //
 // Pure here: which cooker a split uses (`splitKind`), how many (`splitCount`), the shares (`chooseShares`: weighted by
 // each cooker's speed, fuel enough for every share or fewer cookers), which input goes where (`assignInputs`), where the
-// cookers stand (`smelterSpot`: near home, never by the owner's containers, machines or cookers, never in a build), and
+// cookers stand (`smelterSpot`: the nearest stand by walk from home whose cookers close no way, never by the owner's
+// containers, machines or cookers, never in a build; Track RF37), and
 // the run itself (`SplitSmelt`: fill, wait, collect, fill again) over the cooker's own `cook` (cook.ts `only`, `leave`,
 // `emptyFuel`). Crafting, setting down and picking up are skills/food/smelter.ts.
 import { silentLogger, type Logger } from '../../log.ts';
@@ -17,6 +18,7 @@ import { isInteractive } from '../place/place.ts';
 import { isBuiltBlock } from '../terrain/classify.ts';
 import { cookTicksOf, planFuel, type CookOptions, type CookReason, type CookResult } from './cook.ts';
 import { cookerTakes } from './smelt.ts';
+import { cookerBlock, reaches, WalkFlood, type FloodNode } from './walk-flood.ts';
 
 /** A smelt of at least this many items is split (8 or fewer: one furnace, as before). */
 export const SPLIT_MIN = 9;
@@ -24,8 +26,17 @@ export const SPLIT_MIN = 9;
 export const SPLIT_MAX = 4;
 /** Items one coal smelts: a split gives each cooker at least this many (64 items: 4 cookers of 16). */
 export const SHARE_ITEMS = 8;
-/** The cookers stand within this many blocks of home (of the bot without one). */
-export const SMELTER_RADIUS = 10;
+/**
+ * Track RF37: the cookers stand at most this many steps' walk from home (of the bot without one): a step a cell, up or
+ * down a block counted as one (walk-flood.ts).
+ */
+export const SMELTER_WALK = 48;
+/** Track RF37: a stand's cells are checked for the way out at most this many times in one look (the work's bound). */
+export const SPOT_CHECKS = 64;
+/** Track RF37: the stand reaches a cooker of the run when the eye is within this of the cooker's centre. */
+export const COOKER_REACH = 4.5;
+/** Track RF37: every cell the stand walks to within this many steps stays walked to with its cookers set down. */
+export const SPOT_LOCAL = 8;
 /** No container, machine part or cooker that is not the bot's within this many blocks of a cooker's cell. */
 export const OWNER_CLEAR = 2;
 /** The cooker kinds a split sets down, fastest first. */
@@ -172,8 +183,26 @@ export interface SpotOptions {
   box?: { min: Vec3; max: Vec3 } | undefined;
   /** the bot's own cookers (they are no owner's things). */
   own?: (p: Vec3) => boolean;
-  /** stands within this of the origin (default SMELTER_RADIUS). */
-  radius?: number;
+  /** Track RF37: stands within this many steps' walk of the origin (default SMELTER_WALK). */
+  walk?: number;
+  /** Track RF37: the run's standing cookers: the stand walks to within reach of each with the new ones set down. */
+  others?: readonly Vec3[];
+}
+
+/**
+ * Track RF37: nothing of the owner's (a container, the ender chest too, a cooker, a machine part; `own` aside) within
+ * OWNER_CLEAR of `p`, at its height or one up or down.
+ */
+export function ownerClear(blockAt: (p: Vec3) => BlockInfo | undefined, p: Vec3, own?: (p: Vec3) => boolean): boolean {
+  for (let dx = -OWNER_CLEAR; dx <= OWNER_CLEAR; dx++)
+    for (let dz = -OWNER_CLEAR; dz <= OWNER_CLEAR; dz++)
+      for (let dy = -1; dy <= 1; dy++) {
+        if (dx === 0 && dy === 0 && dz === 0) continue;
+        const q = { x: p.x + dx, y: p.y + dy, z: p.z + dz };
+        const n = blockAt(q)?.name;
+        if (n && n !== 'air' && ownerThing(n) && !own?.(q)) return false;
+      }
+  return true;
 }
 
 /** A cell the bot's cookers stand on: nothing of the owner's within OWNER_CLEAR, no built block beside or over it, not in a build. */
@@ -199,44 +228,84 @@ export function smelterCellOk(blockAt: (p: Vec3) => BlockInfo | undefined, p: Ve
   return true;
 }
 
-const freeCell = (b: BlockInfo | undefined): boolean => !!b && b.name !== 'unknown' && b.boxes.length === 0 && !/water|lava/.test(b.name);
-const solidTop = (b: BlockInfo | undefined): boolean => !!b && b.solid && b.boxes.some((x) => x[4] >= 1) && !/water|lava|magma|campfire/.test(b.name);
-
 /** Ring cells round a stand a cooker may take, the bot never walled in: the diagonals and the cells two off, not the four beside the feet. */
 const AROUND = new Set(['1,1', '1,-1', '-1,1', '-1,-1', '2,0', '-2,0', '0,2', '0,-2']);
 
+/** Where the cookers stand: the stand and its cells, the stand's walk from the origin (steps). */
+export interface SmelterSpot {
+  stand: Vec3;
+  cells: { p: Vec3; cover?: string }[];
+  walk: number;
+}
+
 /**
- * Where `k` cookers of the bot's go near `origin` (home): a stand the bot reaches (feet and head free, a solid top
- * under it) with up to `k` cells round it (the crafting table's cell rule, skills/craft/table-spot.ts: a free or
- * cleared cell, a natural full top under it; never one of the four cells beside the feet) that `smelterCellOk` allows. The
- * stand nearest the origin with all `k`; else the one with the most (at least 2). Undefined: none.
+ * Track RF37: where `k` cookers of the bot's go near `origin` (home). The stands are taken in the order of their walk
+ * from the origin (walk-flood.ts: the navigator's stand rules, within `o.walk`, SMELTER_WALK steps), each with the ring
+ * cells round it (the crafting table's cell rule, skills/craft/table-spot.ts: a free or cleared cell, a natural full top
+ * under it; never one of the four cells beside the feet) that `smelterCellOk` allows. A cell is taken only when, with it
+ * and the cells taken before set down, the stand still walks to every cell it walked to within SPOT_LOCAL steps before
+ * (no way round it is cut), back to the origin, and to within reach of each of `o.others` (the run's standing
+ * cookers): the cookers never shut the bot in, nor cut a way off. The stand nearest by walk with all `k`;
+ * else the one with the most (at least 2; 1 for one). Undefined: none within the bound.
  */
-export function smelterSpot(blockAt: (p: Vec3) => BlockInfo | undefined, origin: Vec3, k: number, o: SpotOptions = {}): { stand: Vec3; cells: { p: Vec3; cover?: string }[] } | undefined {
-  const c = { x: Math.floor(origin.x), y: Math.floor(origin.y + 1e-6), z: Math.floor(origin.z) };
-  const r = o.radius ?? SMELTER_RADIUS;
+export function smelterSpot(blockAt: (p: Vec3) => BlockInfo | undefined, origin: Vec3, k: number, o: SpotOptions = {}): SmelterSpot | undefined {
+  const flood = new WalkFlood(blockAt);
+  const start = flood.startOf(origin);
+  if (!start || k <= 0) return undefined;
+  const max = o.walk ?? SMELTER_WALK;
+  const need = Math.min(k, 2);
+  const others = o.others ?? [];
   const okCell = new Map<string, boolean>();
-  let best: { stand: Vec3; cells: { p: Vec3; cover?: string }[] } | undefined;
-  for (let d = 0; d <= r; d++)
-    for (let dx = -d; dx <= d; dx++)
-      for (let dz = -d; dz <= d; dz++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
-        for (const dy of [0, -1, 1, -2, 2]) {
-          const s = { x: c.x + dx, y: c.y + dy, z: c.z + dz };
-          if (!freeCell(blockAt(s)) || !freeCell(blockAt({ ...s, y: s.y + 1 })) || !solidTop(blockAt({ ...s, y: s.y - 1 }))) continue;
-          const cells = tableSpots(blockAt, { x: s.x + 0.5, y: s.y, z: s.z + 0.5 }, isBuiltBlock)
-            .filter((t) => !t.dig && AROUND.has(`${t.p.x - s.x},${t.p.z - s.z}`))
-            .filter((t) => {
-              const key = `${t.p.x},${t.p.y},${t.p.z}`;
-              let v = okCell.get(key);
-              if (v === undefined) okCell.set(key, (v = smelterCellOk(blockAt, t.p, o)));
-              return v;
-            })
-            .slice(0, k)
-            .map((t) => (t.cover ? { p: t.p, cover: t.cover } : { p: t.p }));
-          if (cells.length >= k) return { stand: s, cells };
-          if (cells.length >= 2 && (!best || cells.length > best.cells.length)) best = { stand: s, cells };
-        }
-      }
+  const cellOk = (p: Vec3): boolean => {
+    const key = `${p.x},${p.y},${p.z}`;
+    let v = okCell.get(key);
+    if (v === undefined) okCell.set(key, (v = smelterCellOk(blockAt, p, o)));
+    return v;
+  };
+  const isStart = (n: FloodNode): boolean => n.x === start.x && n.y === start.y && n.z === start.z;
+  const keyOf = (n: Vec3): string => `${n.x},${n.y},${n.z}`;
+  /**
+   * with the cookers laid down (`laid`), the stand still walks to every cell it walked to within SPOT_LOCAL steps
+   * without them (the cookers' own cells aside: no way round it is cut), back to the origin, and to within reach of
+   * every other cooker of the run.
+   */
+  const wayOut = (s: FloodNode, near: ReadonlySet<string>, laid: readonly Vec3[]): boolean => {
+    const after = new Set<string>();
+    for (const n of flood.walk({ ...s, d: 0 }, SPOT_LOCAL)) after.add(keyOf(n));
+    const cut = new Set(laid.map(keyOf));
+    for (const k of near) if (!after.has(k) && !cut.has(k)) return false;
+    const left = others.filter((p) => !reaches(s, p, COOKER_REACH));
+    let home = isStart(s);
+    if (home && left.length === 0) return true;
+    for (const n of flood.walk({ ...s, d: 0 }, Math.max(2 * s.d + 16, max))) {
+      if (isStart(n)) home = true;
+      for (let i = left.length - 1; i >= 0; i--) if (reaches(n, left[i]!, COOKER_REACH)) left.splice(i, 1);
+      if (home && left.length === 0) return true;
+    }
+    return false;
+  };
+  let best: SmelterSpot | undefined;
+  let checks = 0;
+  for (const s of flood.walk(start, max)) {
+    const cells = tableSpots(blockAt, { x: s.x + 0.5, y: s.y, z: s.z + 0.5 }, isBuiltBlock).filter((t) => !t.dig && AROUND.has(`${t.p.x - s.x},${t.p.z - s.z}`) && cellOk(t.p));
+    if (cells.length < need || (best && cells.length <= best.cells.length)) continue;
+    // the cells the stand walks to near it before any cooker is laid down
+    const near = new Set<string>();
+    for (const n of flood.walk({ ...s, d: 0 }, SPOT_LOCAL)) near.add(keyOf(n));
+    const chosen: { p: Vec3; cover?: string }[] = [];
+    for (const t of cells) {
+      if (chosen.length >= k || checks >= SPOT_CHECKS) break;
+      flood.set(t.p, cookerBlock());
+      checks++;
+      if (wayOut(s, near, [...chosen.map((c) => c.p), t.p])) chosen.push(t.cover ? { p: t.p, cover: t.cover } : { p: t.p });
+      else flood.set(t.p, undefined);
+    }
+    for (const c of chosen) flood.set(c.p, undefined);
+    const spot: SmelterSpot = { stand: { x: s.x, y: s.y, z: s.z }, cells: chosen, walk: s.d };
+    if (chosen.length >= k) return spot;
+    if (chosen.length >= need && (!best || chosen.length > best.cells.length)) best = spot;
+    if (checks >= SPOT_CHECKS) break;
+  }
   return best;
 }
 
@@ -268,6 +337,8 @@ interface CookerState {
   out?: string;
   /** the last collect left items in it (`leftIn`): never picked up. */
   holds?: string;
+  /** Track RF37: items this cooker smelted (taken out of it). */
+  smelted: number;
 }
 
 const countOf = (slots: readonly (ItemStack | null)[], name: string): number => slots.slice(0, 36).reduce((a, s) => a + (s?.name === name ? s.count : 0), 0);
@@ -292,7 +363,17 @@ export class SplitSmelt {
   phase = 'idle';
 
   constructor(cookers: readonly SplitCooker[], portions: readonly Portion[][]) {
-    this.cookers = cookers.map((c, i) => ({ c, queue: (portions[i] ?? []).map((p) => ({ ...p })), filled: false, readyAt: 0 }));
+    this.cookers = cookers.map((c, i) => ({ c, queue: (portions[i] ?? []).map((p) => ({ ...p })), filled: false, readyAt: 0, smelted: 0 }));
+  }
+
+  /** Track RF37: the cookers that smelted something (the end line counts these, not the ones out of the run first). */
+  smelters(): SplitCooker[] {
+    return this.cookers.filter((s) => s.smelted > 0).map((s) => s.c);
+  }
+
+  /** Track RF37: the cookers out of the run that smelted nothing, with why (`the furnace at x y z (unreachable)`). */
+  dropped(): string[] {
+    return this.cookers.filter((s) => s.out && s.smelted === 0).map((s) => `the ${bare(s.c.block).replace(/_/g, ' ')} at ${s.c.p.x} ${s.c.p.y} ${s.c.p.z} (${s.out})`);
   }
 
   /** a cooker this run filled and has not collected (a mend or a resume goes there). */
@@ -305,8 +386,11 @@ export class SplitSmelt {
     return this.cookers.filter((s) => s.filled || s.holds).map((s) => ({ p: s.c.p, what: s.holds ?? 'its input' }));
   }
 
-  private add(r: CookResult): void {
-    for (const [k, v] of Object.entries(r.cooked)) this.cooked[k] = (this.cooked[k] ?? 0) + v;
+  private add(r: CookResult, s?: CookerState): void {
+    for (const [k, v] of Object.entries(r.cooked)) {
+      this.cooked[k] = (this.cooked[k] ?? 0) + v;
+      if (s) s.smelted += v;
+    }
     for (const [k, v] of Object.entries(r.fuel)) this.fuel[k] = (this.fuel[k] ?? 0) + v;
     for (const [k, v] of Object.entries(r.fuelBack ?? {})) {
       const left = (this.fuel[k] ?? 0) - v;
@@ -363,7 +447,7 @@ export class SplitSmelt {
           }
           this.phase = `filling the ${bare(s.c.block)} at ${s.c.p.x} ${s.c.p.y} ${s.c.p.z} with ${n} ${q.name}`;
           const r = await d.cook({ only: s.c.p, leave: true, limit: n, inputs: (slots) => new Map([[q.name, countOf(slots, q.name)]]) }, cancelled);
-          this.add(r);
+          this.add(r, s);
           const put = r.put ?? 0;
           this.put += put;
           q.count -= put;
@@ -386,7 +470,7 @@ export class SplitSmelt {
       this.phase = `collecting the ${bare(s.c.block)} at ${s.c.p.x} ${s.c.p.y} ${s.c.p.z}`;
       const last = s.queue.length === 0;
       const r = await d.cook({ at: s.c.p, only: s.c.p, limit: 0, inputs: any, ...(last ? { emptyFuel: true } : {}) }, cancelled);
-      this.add(r);
+      this.add(r, s);
       if (r.reason === 'interrupted' || cancelled()) return 'interrupted';
       s.filled = false;
       const l = r.leftIn;

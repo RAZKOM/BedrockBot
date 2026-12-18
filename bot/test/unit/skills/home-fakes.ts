@@ -28,7 +28,7 @@ export interface Box {
 }
 
 /** A fake home: containers by position, an inventory, skills that act on them. */
-export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory }) {
+export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed'] }) {
   const boxes = new Map<string, Box>();
   for (const [k, c] of Object.entries(o.containers)) {
     const size = c.size ?? 27;
@@ -96,7 +96,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
       return true;
     },
     snapshot: (v) => snapshotOf(v.slots, (i) => windowOf?.raws[i]),
-    depositSlots: async (v: ContainerView, moves) => {
+    depositSlots: async (v: ContainerView, moves, opts) => {
       const b = windowOf!;
       const moved: Record<string, number> = {};
       let total = 0;
@@ -106,6 +106,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
         while (left > 0) {
           const it = inv[m.slot];
           if (!it || (m.name && it.name !== m.name)) break;
+          if (opts?.skip?.(it.name)) break; // (like the chest skill: asked before each request)
           let dst = b.slots.findIndex((s) => s?.name === it.name && s.count < max(it.name));
           if (dst < 0) dst = b.slots.findIndex((s) => !s);
           if (dst < 0) return { ok: false, reason: 'container_full', moved, total, requests, errors: 0 };
@@ -222,6 +223,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     ...(o.building ? { building: o.building } : {}),
     ...(o.blockEntityAt ? { blockEntityAt: o.blockEntityAt } : {}),
     ...(o.gearKeep ? { gearKeep: o.gearKeep } : {}),
+    ...(o.claimed ? { claimed: o.claimed } : {}),
     ...(o.log ? { log: o.log } : {}),
   });
   return {

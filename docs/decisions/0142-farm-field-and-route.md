@@ -99,3 +99,14 @@ in view: route 323 to 354 s, 201 to 328 blocks walked, 32 or 33 stands; greedy 4
   not measured on others.
 - The deposit's wants count only the field read so far (a field that grows past them may need a take-back).
 - The remembered surface of an unloaded column counts only when the cache's map layer names farmland or a crop there.
+
+## Addendum (2026-12-18): no drop onto farmland at all (Track RF37)
+
+A farm run on the owner's terraced carrot field trampled 2 cells by planned drops of one terrace: the drop was priced
+(200 ticks), but the planner tests the goal before the walk's bound, so a walk to a cell one terrace down took it.
+Track FM1's last resort also stepped down a terrace when every route fell onto farmland, and tilled the cells again.
+Now a fall of more than 0.75 onto farmland, or a jump landing on it from higher than that, is no move in any farm
+walk (the stands, pickups and sweeps, the till step, the chest and the trip home). A stand or chest whose only way
+down drops onto farmland is left and said (`the only way to the stand at x y z drops onto farmland (it would trample
+it)`), the chest's case stops the run in those words. The end check counts farmland that turned to dirt or grass
+during the run, tills and plants it again with a hoe, and says it either way.

@@ -250,7 +250,7 @@ function harness(): Harness {
     click: (p, item) => {
       h.calls.push(`click ${p.x} ${p.z} ${item}`);
       const b = w.blockAt(p);
-      if (item?.endsWith('_hoe') && inv.count(item) > 0 && b.name === 'dirt') {
+      if (item?.endsWith('_hoe') && inv.count(item) > 0 && (b.name === 'dirt' || b.name === 'grass_block')) {
         w.set(p, 'farmland', { moisturized_amount: 7 });
         return Promise.resolve({ ok: true });
       }
@@ -398,24 +398,21 @@ describe('FarmTask', () => {
     expect(g).toBe('goto 1 0');
   });
 
-  it('a terraced field: takes a one-terrace step onto farmland when every route needs one, never a deeper fall', async () => {
-    const step = harness();
-    field(step.w, 0, 0, 1, 1, 'wheat', 7);
-    for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) step.trampleAt.add(key({ x, y: FEET, z }));
-    for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) step.trampleAt.add(key({ x, y: SOIL, z }));
-    const f = new FarmTask(step.deps);
-    await f.start({ center: { x: 0.5, y: FEET, z: 0.5 }, radius: 0, maxRounds: 1, waitTicks: 20 });
-    expect(f.stats.terraceSteps).toBe(1);
-    expect(f.stats.harvested).toBe(1);
-
-    const deep = harness();
-    deep.fall = 2;
-    field(deep.w, 0, 0, 1, 1, 'wheat', 7);
-    for (const k of step.trampleAt) deep.trampleAt.add(k);
-    const g = new FarmTask(deep.deps);
-    await g.start({ center: { x: 0.5, y: FEET, z: 0.5 }, radius: 0, maxRounds: 1, waitTicks: 20 });
-    expect(g.stats.terraceSteps).toBe(0);
-    expect(g.stats.harvested).toBe(0);
+  it('a terraced field: no step onto farmland even when every route needs one; the work is left and said (Track RF37; FM1 stepped down one terrace)', async () => {
+    for (const fall of [1.0625, 2]) {
+      const step = harness();
+      step.fall = fall;
+      field(step.w, 0, 0, 1, 1, 'wheat', 7);
+      for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) step.trampleAt.add(key({ x, y: FEET, z }));
+      for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) step.trampleAt.add(key({ x, y: SOIL, z }));
+      const said: string[] = [];
+      const f = new FarmTask(step.deps);
+      await f.start({ center: { x: 0.5, y: FEET, z: 0.5 }, radius: 0, maxRounds: 1, waitTicks: 20, say: (m) => said.push(m) });
+      expect(f.stats.harvested).toBe(0);
+      expect(f.stats.dropWays).toBeGreaterThan(0);
+      expect(step.calls.filter((c) => c.startsWith('goto'))).toEqual([]);
+      expect(said.some((l) => /the only way to the stand at .* drops onto farmland \(it would trample it\); leaving 1 cell there/.test(l))).toBe(true);
+    }
   });
 
   it('no standing cell for some of the work: only that work is set aside, the rest of a big field is still worked', async () => {
@@ -433,24 +430,28 @@ describe('FarmTask', () => {
     expect(h.w.blockAt({ x: 0, y: FEET, z: 0 }).states.growth).toBe(7); // left alone
   });
 
-  it('re-tills trampled farmland with a hoe and replants it; without a hoe it is left as dirt', async () => {
-    for (const withHoe of [true, false]) {
-      const h = harness();
-      field(h.w, 0, 0, 3, 1, 'wheat', 7);
-      if (withHoe) h.inv.add('stone_hoe', 1);
-      // the first harvest "tramples" the middle cell (the body landed on it)
-      h.afterDig = () => {
-        h.afterDig = undefined;
-        h.w.set({ x: 1, y: SOIL, z: 0 }, 'dirt');
-        h.w.set({ x: 1, y: FEET, z: 0 }, 'air');
-      };
-      const f = new FarmTask(h.deps);
-      await f.start({ center: { x: 1.5, y: FEET, z: 0.5 }, radius: 2, follow: true, maxRounds: 8 });
-      expect(f.stats.tilled).toBe(withHoe ? 1 : 0);
-      expect(h.w.blockAt({ x: 1, y: SOIL, z: 0 }).name).toBe(withHoe ? 'farmland' : 'dirt');
-      expect(h.w.blockAt({ x: 1, y: FEET, z: 0 }).name).toBe(withHoe ? 'wheat' : 'air');
-      expect(h.w.blockAt({ x: 0, y: FEET, z: 0 }).name).toBe('wheat');
-    }
+  it('re-tills trampled farmland (dirt, or grass as on the Realm) with a hoe and replants it, and says so; without a hoe it is left and said (Track RF37: before, grass was missed and the line said none empty)', async () => {
+    for (const soil of ['dirt', 'grass_block'])
+      for (const withHoe of [true, false]) {
+        const h = harness();
+        field(h.w, 0, 0, 3, 1, 'wheat', 7);
+        if (withHoe) h.inv.add('stone_hoe', 1);
+        // the first harvest "tramples" the middle cell (the body landed on it)
+        h.afterDig = () => {
+          h.afterDig = undefined;
+          h.w.set({ x: 1, y: SOIL, z: 0 }, soil);
+          h.w.set({ x: 1, y: FEET, z: 0 }, 'air');
+        };
+        const f = new FarmTask(h.deps);
+        await f.start({ center: { x: 1.5, y: FEET, z: 0.5 }, radius: 2, follow: true, maxRounds: 8 });
+        expect(f.stats.tilled).toBe(withHoe ? 1 : 0);
+        expect(h.w.blockAt({ x: 1, y: SOIL, z: 0 }).name).toBe(withHoe ? 'farmland' : soil);
+        expect(h.w.blockAt({ x: 1, y: FEET, z: 0 }).name).toBe(withHoe ? 'wheat' : 'air');
+        expect(h.w.blockAt({ x: 0, y: FEET, z: 0 }).name).toBe('wheat');
+        const line = f.endLine();
+        if (withHoe) expect(line).toMatch(/^farm: done, nothing left to harvest or plant: 3 farmland, none empty \(1 trampled during the run, tilled and planted again\)/);
+        else expect(line).toMatch(new RegExp(`^farm: 1 farmland trampled during the run and left as ${soil === 'dirt' ? 'dirt' : 'dirt or grass'} \\(no hoe carried to till it again\\)`));
+      }
   });
 
   it('stop() ends the loop and cancels the skills', async () => {

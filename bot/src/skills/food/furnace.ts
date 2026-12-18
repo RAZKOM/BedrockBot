@@ -14,6 +14,7 @@ import { walkFailWords } from '../nav/reach.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import { canHarvestCarried, tableSpots } from '../craft/table-spot.ts';
 import { isBuiltBlock } from '../terrain/classify.ts';
+import { ownerClear } from './split.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 
 export const FURNACE = 'furnace';
@@ -84,7 +85,12 @@ export async function placeFurnace(d: FurnaceDeps, cancelled: () => boolean): Pr
       walked = true;
     }
   }
-  const spots = tableSpots((q) => d.world.blockAt(q), d.loop.state.pos, isBuiltBlock, (name) => canHarvestCarried(d.world.inventory.slots, name));
+  // (Track RF37: the cells 2 off the owner's containers, cookers and machines first: the ender chest's neighbour was taken)
+  const read = (q: Vec3) => d.world.blockAt(q);
+  const spots = tableSpots(read, d.loop.state.pos, isBuiltBlock, (name) => canHarvestCarried(d.world.inventory.slots, name))
+    .map((t, i) => ({ t, i, clear: ownerClear(read, t.p) }))
+    .sort((a, b) => Number(b.clear) - Number(a.clear) || a.i - b.i)
+    .map((x) => x.t);
   if (spots.length === 0) return { ok: false, reason: 'no_spot' };
   let last: string | undefined;
   for (const { p, cover, dig } of spots.slice(0, 4)) {

@@ -159,6 +159,27 @@ export function eatWhileWalking(food: number, health: number): boolean {
 }
 const STEP_TICKS = 10;
 const KEEPER_EVERY = 100;
+/**
+ * Track RF37: a walk that ended this many ticks ago or less still counts as walking for the automatic bite. A job's
+ * walks follow each other with a gap of a tick or two (the farm: a stand, the next); a bite that started in the gap
+ * went on through the next walk, which the server slows (an item in use) and the movement model does not: on the
+ * Realm 5 corrections in a row on a terrace of the owner's field, each 0.8 off (food 16, a carrot).
+ */
+export const WALK_GAP_TICKS = 20;
+
+/** Track RF37: whether the body walks for the automatic bite: now, or WALK_GAP_TICKS ago at most (a job's next walk). */
+export class WalkGap {
+  private n = 0;
+  private at = -Infinity;
+  /** each tick: whether the navigator walks now. */
+  tick(busy: boolean): void {
+    this.n++;
+    if (busy) this.at = this.n;
+  }
+  walking(busy: boolean): boolean {
+    return busy || this.n - this.at <= WALK_GAP_TICKS;
+  }
+}
 const HIT_PAUSE_TICKS = 60;
 
 
@@ -231,6 +252,8 @@ export class SurvivalKit {
   private op: Promise<unknown> | undefined;
   private lastHealth: number | undefined;
   private pauseEatUntil = 0;
+  /** Track RF37: a gap between two walks is no stop for the automatic bite. */
+  private readonly walkGap = new WalkGap();
   /** the item actors the bot threw (undefined without an entity tracker). */
   thrown: ThrownItems | undefined;
   /** Track RF36: the mob gear the bot picked up that is not its own (skills/inventory/owned.ts; with an entity tracker). */
@@ -353,6 +376,7 @@ export class SurvivalKit {
       }),
       loop.onBeforeStep((_t, s) => {
         if (!s.ready) return;
+        this.walkGap.tick(this.d.skills.nav.busy); // (Track RF37: a gap between two walks is no stop)
         this.watchHits();
         if (++this.n % STEP_TICKS === 0) this.step();
       }),
@@ -665,7 +689,7 @@ export class SurvivalKit {
       // from food 10 down the bite goes in even while walking: below 7 the body cannot sprint (a flight on foot at
       // food 6 was caught by zombies in bare idle nights)
       const urgent = eatWhileWalking(effectiveFood(self), self.health);
-      const blocked = autoEatBlocked({ fighting: this.fighting(), health: self.health, busy, walking: sk.nav.busy, urgent, flight: this.flightNow?.() });
+      const blocked = autoEatBlocked({ fighting: this.fighting(), health: self.health, busy, walking: this.walkGap.walking(sk.nav.busy), urgent, flight: this.flightNow?.() });
       if (!blocked && chooseFood(this.d.world.inventory.slots, self)) {
         void this.exclusive(() => this.eater.eat(), undefined);
         return;

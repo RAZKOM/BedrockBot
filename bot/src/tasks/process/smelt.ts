@@ -8,6 +8,9 @@
 //   waits by it (the window open) and takes every ingot out. No furnace there: it places one as `!furnace` does.
 // - Track SM2: a `!smelt` of more than 8 items is split across up to 4 cookers of the bot's own (`smeltCookers`), set
 //   down near home and picked up at the end (skills/food/smelter.ts, skills/food/split.ts): no furnace is placed first.
+// - Track RF37: a one-furnace `!smelt` with no furnace where the cooker looks sets one of its own down by the split's
+//   rules (Smelter.placeOne) and picks it up after the smelt (`pickOne`); the end line counts the cookers that smelted;
+//   a smelt whose input left the inventory before it went in says so.
 // Both are user processes (priority 40): guard, flee and night pre-empt them; a resume goes on with what is left.
 import { plural } from '../../chat/style.ts';
 import type { Logger } from '../../log.ts';
@@ -48,6 +51,8 @@ export interface SmeltDeps {
   now?(): number;
   /** Track SM2: how many of an item a running build still places (its fuel burns last). */
   needed?(name: string): number;
+  /** Track RF37: the furnace where the cooker looks (the one a one-furnace smelt uses), if one stands there. */
+  furnaceThere?(): Vec3 | undefined;
   log?: Logger;
 }
 
@@ -67,16 +72,24 @@ export interface SmeltRequest {
   leave?: boolean;
   /** Track SM2: more than 8 items may be split across the bot's own cookers (`!smelt`, the steps that run it). */
   split?: boolean;
+  /**
+   * Track RF37: the inputs carried when the job was asked for (`!smelt`): a smelt that put nothing in says which of them
+   * left the inventory before it ran (on the Realm the home chore's unload stored the 8 raw iron of a `!smelt raw_iron 8`
+   * asked as it finished). Default: what is carried when the job first runs.
+   */
+  have?: ReadonlyMap<string, number>;
 }
 
 /** Track SM2: how a split smelt went: its cookers in words, its time, what was picked up. */
 export interface SplitOutcome {
-  /** `4 of my own furnaces` */
+  /** `4 of my own furnaces` (Track RF37: the ones that smelted) */
   label: string;
   /** cookers in the run. */
   cookers: number;
   seconds: number;
   pickUp?: SmelterPickUp;
+  /** Track RF37: the cookers out of the run that smelted nothing, with why. */
+  out?: string[];
 }
 
 export interface SmeltJobResult {
@@ -91,6 +104,10 @@ export interface SmeltJobResult {
   take?: true;
   /** Track SM2: the smelt was split across the bot's own cookers. */
   split?: SplitOutcome;
+  /** Track RF37: the furnace a one-furnace smelt set down of its own, picked up after (or left, with why). */
+  pickUp?: SmelterPickUp;
+  /** Track RF37: nothing went in: the inputs carried when the job started and gone since (name, count). */
+  gone?: { name: string; n: number }[];
 }
 
 function mergeCook(a: CookResult | undefined, b: CookResult): CookResult {
@@ -104,7 +121,9 @@ function mergeCook(a: CookResult | undefined, b: CookResult): CookResult {
 
 /** One furnace-then-smelt job; resumable after a pause (a placed furnace is found again, a smelt goes on with what is left). */
 export class SmeltJob {
-  phase: 'furnace' | 'smelt' | 'open' | 'done' | 'split' | 'splitRun' | 'pickUp' = 'furnace';
+  phase: 'furnace' | 'smelt' | 'open' | 'done' | 'split' | 'splitRun' | 'pickUp' | 'pickOne' = 'furnace';
+  /** Track RF37: the inputs carried when the job was asked for, else first ran (a smelt that put nothing in says which are gone). */
+  private startHave: ReadonlyMap<string, number> | undefined;
   /** Track SM2: the split looked at (once: a resume of a one-furnace smelt stays one). */
   private splitLooked = false;
   private splitPlan: SmelterPlan | undefined;
@@ -150,6 +169,18 @@ export class SmeltJob {
 
   /** Run (or go on) until done or cancelled; true when the job is over. */
   async run(d: SmeltDeps, cancelled: () => boolean): Promise<boolean> {
+    if (!this.startHave && this.req.kind === 'smelt' && this.req.inputs) this.startHave = this.req.have ?? this.req.inputs(d.slots());
+    try {
+      return await this.step(d, cancelled);
+    } finally {
+      this.lastSlots = d.slots().map((x) => (x ? { ...x } : null));
+    }
+  }
+
+  /** Track RF37: the inventory as the last run left it (a smelt that put nothing in reads what is gone from it). */
+  private lastSlots: (ItemStack | null)[] | undefined;
+
+  private async step(d: SmeltDeps, cancelled: () => boolean): Promise<boolean> {
     // Track SM2: more than 8 items into the bot's own cookers, side by side (no furnace placed first)
     if (this.phase === 'furnace' && this.req.kind === 'smelt' && this.req.split && d.smelter && !this.splitLooked && !this.req.at && !this.req.leave) {
       this.splitLooked = true;
@@ -163,14 +194,28 @@ export class SmeltJob {
     }
     if (this.phase === 'split' || this.phase === 'splitRun' || this.phase === 'pickUp') return this.runSplit(d, cancelled);
     if (this.phase === 'furnace') {
-      let r = await d.placeFurnace(cancelled);
+      // Track RF37: a `!smelt`'s own furnace by the split's rules (picked up after), else one set down as before
+      const own = this.req.kind === 'smelt' && this.req.split === true && d.smelter !== undefined && !this.req.at && !this.req.leave;
+      const place = async (): Promise<FurnaceResult> => {
+        if (!own) return d.placeFurnace(cancelled);
+        const mine = this.splitPlaced.find((c) => d.smelter!.standing(c));
+        if (mine) return { ok: true, pos: { ...mine.p }, walked: false, already: true };
+        const there = d.furnaceThere?.();
+        if (there) return { ok: true, pos: there, walked: false, already: true };
+        const o = await d.smelter!.placeOne(this.splitPlaced, cancelled);
+        if (o.crafted) this.crafted = true;
+        // no cell by the split's rules: set down where the cooker looks, as before (left standing)
+        return !o.r.ok && o.r.reason === 'no_spot' ? d.placeFurnace(cancelled) : o.r;
+      };
+      let r = await place();
       if (cancelled()) return false;
       if (!r.ok && r.reason === 'no_furnace_item' && d.makeFurnace && !this.crafted) {
+        // (`!smelt` may craft its furnace from the night shell's 16 cobblestone too, as before)
         const made = await d.makeFurnace(cancelled);
         if (cancelled()) return false;
         if (made && d.furnacesCarried() > 0) {
           this.crafted = true;
-          r = await d.placeFurnace(cancelled);
+          r = await place();
           if (cancelled()) return false;
         }
       }
@@ -216,6 +261,15 @@ export class SmeltJob {
         await this.shell.open(cancelled);
         if (cancelled()) return false;
       }
+      this.phase = this.splitPlaced.length && d.smelter ? 'pickOne' : 'done';
+    }
+    if (this.phase === 'pickOne') {
+      // Track RF37: the furnace this smelt set down of its own, picked up (one that still holds something stays)
+      const l = this.cook?.leftIn;
+      const at = this.furnace?.ok ? this.furnace.pos : undefined;
+      const what = l ? [l.input ? `${l.input.count} ${l.input.name}` : undefined, l.output ? `${l.output.count} ${l.output.name}` : undefined].filter(Boolean).join(', ') : '';
+      this.splitPick = await d.smelter!.pickUp(this.splitPlaced, at && what ? [{ p: at, what }] : [], cancelled);
+      if (cancelled()) return false;
       this.phase = 'done';
     }
     return true;
@@ -271,14 +325,28 @@ export class SmeltJob {
   }
 
   result(): SmeltJobResult {
-    const split: SplitOutcome | undefined = this.splitRun ? { label: this.splitLabel, cookers: this.splitRun.cookers.length, seconds: Math.round(this.splitRun.ms / 1000), ...(this.splitPick ? { pickUp: this.splitPick } : {}) } : undefined;
-    return { ok: this.reason === 'done' || this.reason === 'left', reason: this.reason, ...(this.furnace ? { furnace: this.furnace } : {}), crafted: this.crafted, ...(this.cook ? { cook: this.cook } : {}), ...(this.req.at && this.req.limit === 0 ? { take: true as const } : {}), ...(split ? { split } : {}) };
+    // (Track RF37: the cookers that smelted, not the ones out of the run before they did)
+    const run = this.splitRun;
+    const smelters = run?.smelters() ?? [];
+    const out = run?.dropped() ?? [];
+    const split: SplitOutcome | undefined = run ? { label: smelters.length ? cookersWords(smelters.map((c) => c.block)) : this.splitLabel, cookers: smelters.length || run.cookers.length, seconds: Math.round(run.ms / 1000), ...(this.splitPick ? { pickUp: this.splitPick } : {}), ...(out.length ? { out } : {}) } : undefined;
+    const one = !run && this.splitPick ? { pickUp: this.splitPick } : {};
+    return { ok: this.reason === 'done' || this.reason === 'left', reason: this.reason, ...(this.furnace ? { furnace: this.furnace } : {}), crafted: this.crafted, ...(this.cook ? { cook: this.cook } : {}), ...(this.req.at && this.req.limit === 0 ? { take: true as const } : {}), ...(split ? { split } : {}), ...one, ...this.goneOf() };
+  }
+
+  /** Track RF37: a smelt that put nothing in: the inputs it started with that are not carried any more. */
+  private goneOf(): { gone?: { name: string; n: number }[] } {
+    if (this.req.kind !== 'smelt' || this.req.at || this.put > 0 || this.smelted > 0 || (this.splitRun?.put ?? 0) > 0 || !this.startHave || !this.lastSlots) return {};
+    const now = this.req.inputs!(this.lastSlots);
+    const gone = [...this.startHave].filter(([name, n]) => (now.get(name) ?? 0) < n).map(([name, n]) => ({ name, n: n - (now.get(name) ?? 0) }));
+    return gone.length ? { gone } : {};
   }
 
   line(d: SmeltDeps): string {
     if (this.phase === 'split') return 'smelt: setting my furnaces down';
     if (this.phase === 'splitRun') return `smelt in ${this.splitLabel}: ${d.cooker.phase === 'idle' ? (this.splitRun?.phase ?? 'smelting') : d.cooker.phase}`;
     if (this.phase === 'pickUp') return 'smelt: picking my furnaces up';
+    if (this.phase === 'pickOne') return 'smelt: picking my furnace up';
     if (this.phase === 'furnace') return this.req.kind === 'furnace' ? 'placing a furnace' : 'smelt: placing a furnace';
     if (this.phase === 'smelt') return d.cooker.phase === 'idle' ? (this.shell?.closed ? 'smelting (in a shell)' : 'smelting') : `${d.cooker.phase}${this.shell?.closed ? ' (in a shell)' : ''}`;
     if (this.phase === 'open') return 'smelt: in the shell until it is safe to open';

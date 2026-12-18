@@ -30,10 +30,19 @@ import { HOME_RETURN_NEAR } from '../tasks/process/food.ts';
 import { SmeltJob, SmeltProcess, type SmeltDeps, type SmeltJobResult } from '../tasks/process/smelt.ts';
 import type { ItemStack } from '../world/types.ts';
 import { SmeltShell } from '../tasks/smelt-shell.ts';
+import { isShulkerBox } from '../skills/container/chest.ts';
+import { claimItems } from '../skills/inventory/claims.ts';
+import { supplyOf } from '../skills/supply/supply.ts';
+import type { ChestRecord } from '../world/cache/chests.ts';
+import { homeControlOf } from './commands-home.ts';
 import { NightProcess } from '../tasks/process/night.ts';
 
 /** Cobblestone the automatic furnace leaves carried (the night shell's 10 cells and a few pillars: the stone kit's 16). */
 export const FURNACE_KEEP_COBBLE = 16;
+/** Track RF37: the materials of the bot's cookers a split takes out of the home chests at home. */
+/** Track RF37: what a `!smelt` claims beside its input while it runs (its fuel, its cookers and their materials). */
+export const SMELT_CLAIMS: readonly string[] = ['coal', 'charcoal', 'coal_block', 'furnace', 'smoker', 'blast_furnace', 'cobblestone', 'smooth_stone'];
+export const COOKER_MATERIALS = /^(cobblestone|smooth_stone|iron_ingot|(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_log)$/;
 /**
  * Most items one `!smelt` takes: the inventory's worth (36 stacks). It was a furnace's input stack (64), but the cooker
  * refills the furnace until the raw items are gone, and smelting turns one item into one, so it never fills the inventory.
@@ -77,7 +86,12 @@ export function furnaceLine(r: SmeltJobResult): string {
 export function smeltLine(r: SmeltJobResult): string {
   const f = r.furnace;
   if (f && !f.ok) return `smelt: ${furnaceReasonText(f.reason, f.detail)}`;
-  const placed = f?.ok && !f.already ? `; furnace placed at ${fmt(f.pos)}${r.crafted ? ' (crafted)' : ''}` : '';
+  // (Track RF37: a one-furnace smelt's own furnace is picked up after it, or said left standing)
+  const pk = r.pickUp;
+  const pickWords = pk ? `${pk.picked ? ' and picked up again' : ''}${pk.kept ? ', kept standing (smelterKeep)' : ''}${pk.left.length ? `; left standing: ${pk.left.join(', ')}` : ''}` : '';
+  const placed = f?.ok && !f.already ? `; furnace placed at ${fmt(f.pos)}${r.crafted ? ' (crafted)' : ''}${pickWords}` : '';
+  // Track RF37: nothing went in because the input left the inventory first (an unload, a throw): said
+  const goneWords = r.gone?.length ? `nothing to smelt: I no longer carry the ${r.gone.map((g) => `${g.n} ${g.name}`).join(', ')} I had when asked` : undefined;
   const c: CookResult | undefined = r.cook;
   if (!c) return `smelt: ${r.reason}${placed}`;
   const out = Object.entries(c.cooked).map(([k, v]) => `${v} ${k}`);
@@ -86,7 +100,7 @@ export function smeltLine(r: SmeltJobResult): string {
   if (r.split) {
     const sp = r.split;
     const pu = sp.pickUp;
-    const tail = `${pu?.picked ? `; picked up ${pu.picked}` : ''}${pu?.kept ? `; ${pu.kept} kept standing (smelterKeep)` : ''}${pu?.left.length ? `; left standing: ${pu.left.join(', ')}` : ''}`;
+    const tail = `${pu?.picked ? `; picked up ${pu.picked}` : ''}${pu?.kept ? `; ${pu.kept} kept standing (smelterKeep)` : ''}${pu?.left.length ? `; left standing: ${pu.left.join(', ')}` : ''}${sp.out?.length ? `; out of the run: ${sp.out.join(', ')}` : ''}`;
     const head = `${sp.label} (${sp.seconds} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})`;
     if (c.ok) return `smelted ${out.join(', ') || 'nothing'} in ${head}${tail}`;
     const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason.replace(/_/g, ' ');
@@ -104,9 +118,10 @@ export function smeltLine(r: SmeltJobResult): string {
   const rest = l ? `; left in the furnace: ${[l.input ? `${l.input.count} ${l.input.name}` : undefined, l.output ? `${l.output.count} ${l.output.name}` : undefined].filter(Boolean).join(', ')} (the next !mend takes it)` : '';
   // (Track SB2: a cooker the input left by itself is said, wherever the rest went)
   const drained = c.drained ? `; ${drainLine(c.drained)}` : '';
+  if (c.ok && !out.length && goneWords) return `smelt: ${goneWords}${where}${placed}`;
   if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${rest}${drained}${placed}`;
   if (c.reason === 'drained' && c.drained) return `smelt: ${drainLine(c.drained)}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${rest}${placed}`;
-  const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? 'nothing to smelt' : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason === 'furnace_busy' ? 'the furnaces there hold things that are not mine' : c.reason.replace(/_/g, ' ');
+  const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? (goneWords ?? 'nothing to smelt') : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason === 'furnace_busy' ? 'the furnaces there hold things that are not mine' : c.reason.replace(/_/g, ' ');
   return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${rest}${drained}${placed}`;
 }
 
@@ -215,6 +230,48 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     }
     return carried(world.inventory.slots, item) >= n;
   };
+  // Track RF37: at home, the cooker materials out of the home chests (never a machine's chest, a shulker box block or a
+  // kind a build keeps; loose stacks only)
+  const machineChest = (r: ChestRecord): boolean => cookerMachine(world, { x: r.x, y: r.y, z: r.z }) !== undefined;
+  const homeStock = (): ReadonlyMap<string, number> | undefined => {
+    const hc = homeControlOf(d.task);
+    if (!hc || !home() || !hc.logistics.inReach().inReach) return undefined;
+    const keeps = new Set(buildKindsOf(d.task).items);
+    const out = new Map<string, number>();
+    for (const r of hc.logistics.records()) {
+      if (r.readAt <= 0 || r.unreachable || isShulkerBox(r.kind) || machineChest(r)) continue;
+      for (const [name, n] of Object.entries(r.contents)) if (n > 0 && COOKER_MATERIALS.test(name) && !keeps.has(name)) out.set(name, (out.get(name) ?? 0) + n);
+    }
+    return out;
+  };
+  /** what crafting `n` of `item` takes of `extra` beside the carried materials (the night shell's 16 cobblestone kept). */
+  const canHaveWith = (item: string, n: number, extra: ReadonlyMap<string, number>): Map<string, number> | undefined => {
+    const slots = world.inventory.slots;
+    const have = new Map<string, number>();
+    for (const st of slots.slice(0, 36)) if (st && st.count > 0) have.set(st.name, (have.get(st.name) ?? 0) + st.count);
+    const carriedOf = new Map(have);
+    for (const [k, v] of extra) have.set(k, (have.get(k) ?? 0) + v);
+    const virtual: ItemStack[] = [...have].slice(0, 36).map(([name, count]) => ({ name, count, networkId: 0, metadata: 0 }));
+    const base = craft.chainOptions();
+    const reserve = (x: string): number => (base.reserve?.(x) ?? 0) + (x === 'cobblestone' ? FURNACE_KEEP_COBBLE : 0);
+    const plan = planChain(craft.recipes, [{ item, n }], virtual, { ...base, reserve });
+    if (plan.missing.length > 0) return undefined;
+    const uses = new Map<string, number>();
+    for (const [k, v] of extra) {
+      const pool = Math.max(0, (have.get(k) ?? 0) - reserve(k));
+      const used = pool - (plan.left?.get(k) ?? 0);
+      const fromHome = Math.min(v, used - Math.max(0, (carriedOf.get(k) ?? 0) - reserve(k)));
+      if (fromHome > 0) uses.set(k, fromHome);
+    }
+    return uses;
+  };
+  const fetch = async (item: string, n: number, cancelled: () => boolean): Promise<boolean> => {
+    const sp = supplyOf(d.task);
+    if (!sp) return false;
+    const before = sp.loose(item);
+    await sp.ensure(item, before + n, { cancelled, home: true, boxes: false, pick: { skip: machineChest, looseOnly: true } });
+    return sp.loose(item) >= before + n;
+  };
   /** One furnace crafted from what is carried, its chain first (planks, the table); `keep` cobblestone left over. */
   const make = (cancelled: () => boolean, keep = 0): Promise<boolean> => makeItem(FURNACE, carried(world.inventory.slots, FURNACE) + 1, cancelled, keep);
   // Track SM2: the bot's own cookers for a split smelt (the night shell's 16 cobblestone kept)
@@ -236,6 +293,9 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     cookers: () => d.settings.get('smeltCookers'),
     keep: () => d.settings.get('smelterKeep'),
     needed: (name) => buildNeedOf(d.task, name),
+    homeStock,
+    canHaveWith,
+    fetch,
     log,
   });
   const deps = (keep: number, recall = true): SmeltDeps => ({
@@ -252,6 +312,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       skills.cancel();
     },
     makeShell: () => shell(),
+    furnaceThere: () => furnaces()[0], // Track RF37: a `!smelt` sets its own down (picked up after) only when none stands there
     log,
   });
   // the smelt shell (smeltShell): the clock from the night process, the seal from PvE
@@ -292,7 +353,10 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     start: (kind, names, n) => {
       // `!furnace` sets one down where the cooker looks; a smelt walks back to one the bot set down
       // (Track SM2: a smelt of more than 8 items may be split across the bot's own cookers)
-      const p = processes.add(new SmeltProcess(deps(0, kind === 'smelt'), new SmeltJob({ kind, ...(kind === 'smelt' ? { inputs: inputsFor(names), split: true } : {}), ...(n !== undefined ? { limit: n } : {}) })));
+      const p = processes.add(new SmeltProcess(deps(0, kind === 'smelt'), new SmeltJob({ kind, ...(kind === 'smelt' ? { inputs: inputsFor(names), split: true, have: inputsFor(names)(world.inventory.slots) } : {}), ...(n !== undefined ? { limit: n } : {}) })));
+      // Track RF37: the job's input, fuel and cooker materials are its own while it runs: the unload never stores them
+      const release = claimItems(d.task, kind === 'smelt' ? [...(names ?? [...smeltableCounts(world.inventory.slots).keys()]), ...SMELT_CLAIMS] : [FURNACE, 'cobblestone']);
+      void p.result.then(release, release);
       if (kind === 'smelt') {
         lastSmelt = p;
         void p.result.then(keepLeft);
@@ -382,8 +446,9 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const total = [...have.values()].reduce((a, b) => a + b, 0);
       if (total === 0) return reply(`smelt: nothing to smelt (${p.names ? `no ${p.names.join(' or ')} carried` : 'no raw iron, gold, copper or sand carried'})`);
       const n = Math.min(p.n ?? total, total, MAX_SMELT);
-      // Track SM2: more than 8 items: the bot's own cookers, side by side
-      const split = smelter.plan(have, n);
+      // Track SM2: more than 8 items: the bot's own cookers, side by side (Track RF37: else why one furnace)
+      const sw = smelter.planWhy(have, n);
+      const split = sw.plan;
       if (split) {
         reply(`smelting ${n} ${[...have.keys()].join(', ')} in ${planWords(split)}${processes.paused ? ' (held: !resume)' : ''}`);
         void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then((r) => reply(smeltLine(r), 'quiet'));
@@ -393,7 +458,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       // Track SB1: the cooker the smelt starts in (a blast furnace standing there before the furnace)
       const fast = there ? cooker.furnaces(16, false, [...have.keys()][0]).find((q) => (world.blockAt(q)?.name ?? '').endsWith('blast_furnace')) : undefined;
       const start = fast ?? there;
-      reply(`smelting ${n} ${[...have.keys()].join(', ')}${start ? ` in the ${fast ? 'blast furnace' : 'furnace'} at ${fmt(start)}` : '; setting a furnace down first'}${processes.paused ? ' (held: !resume)' : ''}`);
+      reply(`smelting ${n} ${[...have.keys()].join(', ')}${start ? ` in the ${fast ? 'blast furnace' : 'furnace'} at ${fmt(start)}` : '; setting a furnace down first'}${sw.why ? ` (one furnace: ${sw.why})` : ''}${processes.paused ? ' (held: !resume)' : ''}`);
       void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then((r) => reply(smeltLine(r), 'quiet'));
     },
   });

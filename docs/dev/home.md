@@ -305,6 +305,12 @@ autoUnload trigger) leaves it out.
 
 While a build exists, its carried boxes and loose-only items stay too ("What a build carries" below).
 
+**A running job's claimed items** (Track RF37, skills/inventory/claims.ts `claimItems`, `claimedItems`; `HomeDeps.claimed`):
+a user job that needs what it carries claims those kinds for as long as it runs (`!smelt`: its input, the fuel, the
+cookers and their materials). Every unload plan holds them like the job's `hold`, and a deposit already under way skips
+them (`depositSlots`' `skip`, asked before each request): on the Realm the home chore was storing what it carried as a
+`!smelt raw_iron 8` began, stored the 8 raw iron with the rest, and the smelt found nothing to smelt.
+
 ### Junk is never stored
 
 Decision [0137](../decisions/0137-junk-never-stored.md), the rule in [inventory.md](inventory.md) "The junk rule".

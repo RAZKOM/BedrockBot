@@ -274,14 +274,14 @@ function farmSim(w: GenWorld, start: Vec3): FarmSim {
   const plan = (goal: NavGoal, o: FarmPlanOptions & { from?: Vec3 | undefined }): FarmPlan | undefined => {
     const node = locateNode(new NavGrid(w), o.from ?? pos);
     if (!node) return undefined;
-    const r = findPath(new NavGrid(w), node, goal, { costs: { walk: TICKS.sprint }, farmlandDropCost: 200, ...(o.maxWay !== undefined ? { maxCost: o.maxWay * TICKS.sprint } : {}), ...(o.lastResort ? { farmlandLastResort: true } : {}), ...(node.perch ? { startFeet: node.feet } : {}) });
+    const r = findPath(new NavGrid(w), node, goal, { costs: { walk: TICKS.sprint }, ...(o.drops ? {} : { farmlandNoDrops: true }), ...(o.maxWay !== undefined ? { maxCost: o.maxWay * TICKS.sprint } : {}), ...(node.perch ? { startFeet: node.feet } : {}) });
     return { status: r.status, path: r.path, blocks: r.cost / TICKS.sprint };
   };
   const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
   s.deps = {
     skills: {
       goto: (goal, o) => {
-        const r = plan(goal, { maxWay: o?.maxWay, lastResort: o?.farmlandLastResort });
+        const r = plan(goal, { maxWay: o?.maxWay, drops: o?.avoidFarmlandDrops === false });
         if (r?.status !== 'found') return Promise.resolve({ ok: false, reason: 'unreachable' });
         const end = r.path[r.path.length - 1];
         if (end) pos = { x: end.x + 0.5, y: end.feet, z: end.z + 0.5 };

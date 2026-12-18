@@ -11,6 +11,8 @@ import { cookerTakes, smeltedOf, smeltTicksOf } from '../../src/skills/food/smel
 import { parseSmeltArgs, smeltLine } from '../../src/chat/commands-smelt.ts';
 import { SmeltJob, type SmeltDeps, type SmeltJobResult } from '../../src/tasks/process/smelt.ts';
 import type { BlockInfo, ContainerView, ItemStack, Vec3 } from '../../src/world/types.ts';
+import { blockInfoOf } from '../../src/skills/terrain/shapes.ts';
+import type { SmelterDeps } from '../../src/skills/food/smelter.ts';
 
 type Kind = 'furnace' | 'smoker' | 'blast_furnace';
 interface FakeCooker {
@@ -29,7 +31,14 @@ const stack = (name: string, count: number, stackId: number): ItemStack => ({ na
 const same = (a: Vec3, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
 const GROUND = -61;
 const FULL: BlockInfo['boxes'] = [[0, 0, 0, 1, 1, 1]] as unknown as BlockInfo['boxes'];
-const block = (name: string, solid = true): BlockInfo => ({ name, stateId: 1, states: {}, hardness: 1, solid, boxes: solid ? FULL : [] });
+/** a block as the world reads it (its state id: the navigator's grid, which the cookers' spot walks over since Track RF37, classifies by it). */
+const block = (name: string, solid = true): BlockInfo => {
+  try {
+    return blockInfoOf(solid ? name : 'air');
+  } catch {
+    return { name, stateId: -1, states: {}, hardness: 1, solid, boxes: solid ? FULL : [] };
+  }
+};
 
 /**
  * Flat ground (grass at y -61, air over it) with cookers (sb1.test.ts's fake furnaces: each smelts what it takes at its
@@ -151,9 +160,12 @@ function home(inv: (ItemStack | null)[], list: { pos: Vec3; kind: Kind }[] = [],
     },
   };
   const walks: Vec3[] = [];
+  /** Track RF37: walks to these cells fail `unreachable` (a cooker the run cannot get to). */
+  const noWalk = new Set<string>();
   const mover = {
     goto: (g: { p: Vec3 }) => {
       walks.push(g.p);
+      if (noWalk.has(`${g.p.x},${g.p.y},${g.p.z}`)) return Promise.resolve({ ok: false, reason: 'unreachable' });
       return Promise.resolve({ ok: true });
     },
   };
@@ -171,13 +183,13 @@ function home(inv: (ItemStack | null)[], list: { pos: Vec3; kind: Kind }[] = [],
     inv[i] = inv[i]!.count > 1 ? { ...inv[i]!, count: inv[i]!.count - 1 } : null;
     return true;
   };
-  return { cooker, opened, walks, carried, all, others, blockAt, loop, give, takeOne, deaf, slots: () => inv, now: () => ticks * 50 };
+  return { cooker, opened, walks, noWalk, carried, all, others, blockAt, loop, give, takeOne, deaf, slots: () => inv, now: () => ticks * 50 };
 }
 
 type Home = ReturnType<typeof home>;
 
 /** The Smelter over the fake home: crafting gives the item, placing sets a cooker down, digging gives it back. */
-async function smelterOf(h: Home, o: { cookers?: number; keep?: boolean; home?: Vec3; canHave?: (item: string, n: number) => boolean; placed?: PlacedBlocks; drop?: boolean } = {}) {
+async function smelterOf(h: Home, o: { cookers?: number; keep?: boolean; home?: Vec3 | null; canHave?: (item: string, n: number) => boolean; placed?: PlacedBlocks; drop?: boolean; extra?: Partial<SmelterDeps> } = {}) {
   const { Smelter } = await smelterMod();
   const placed = o.placed ?? new PlacedBlocks(() => 0);
   const made: string[] = [];
@@ -186,7 +198,7 @@ async function smelterOf(h: Home, o: { cookers?: number; keep?: boolean; home?: 
     blockAt: (p) => h.blockAt(p),
     slots: () => h.slots(),
     me: () => h.loop.state.pos,
-    home: () => o.home ?? { x: 0, y: -60, z: 0 },
+    home: () => (o.home === null ? undefined : (o.home ?? { x: 0, y: -60, z: 0 })),
     placed,
     unusable: () => undefined,
     canHave: o.canHave ?? ((item) => item === 'furnace'),
@@ -215,6 +227,7 @@ async function smelterOf(h: Home, o: { cookers?: number; keep?: boolean; home?: 
     buildBox: () => undefined,
     cookers: () => o.cookers ?? 4,
     keep: () => o.keep ?? false,
+    ...o.extra,
   });
   return { s, placed, made, dug };
 }
@@ -475,5 +488,117 @@ describe('SM2: !smelt takes raw food', () => {
   it('`!smelt beef 32` smelts the beef (before: `food: !cook`)', () => {
     expect(parseSmeltArgs(['beef', '32'])).toEqual({ names: ['beef'], label: 'cooked_beef', n: 32 });
     expect(parseSmeltArgs(['iron', '64'])).toMatchObject({ label: 'iron_ingot', n: 64 });
+  });
+});
+
+// Track RF37 (Realm check 36): the split smelt with what the bot normally carries (16 cobblestone: before, no split and no
+// reason, one crafted furnace left standing 1 block from the ender chest), the reason for one furnace, that furnace picked
+// up again, the input an unload stored before the smelt ran, and the end line's count of the cookers that smelted.
+describe('RF37: the split from the home chests, the reason for one furnace, the one furnace picked up, the count', () => {
+  const cheb = (a: Vec3, b: Vec3): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
+  /** at home with 19 801 cobblestone in the chests: furnaces crafted from 8 each (the night shell's 16 kept). */
+  const homeStock = (h: Home, fetched: string[], stock = 19_801): Partial<SmelterDeps> => ({
+    homeStock: () => new Map(stock ? [['cobblestone', stock]] : []),
+    canHaveWith: (item, n, extra) => (item === 'furnace' && (extra.get('cobblestone') ?? 0) >= 8 * n ? new Map([['cobblestone', 8 * n]]) : undefined),
+    fetch: (item, n) => {
+      fetched.push(`${n} ${item}`);
+      h.give(item, n);
+      return Promise.resolve(true);
+    },
+  });
+
+  it('!smelt raw_iron 64 with 16 cobblestone carried: 4 furnaces from 32 cobblestone of the home chests (before: one furnace, no reason)', async () => {
+    const inv = pad([stack('raw_iron', 64, 1), stack('coal', 8, 2), stack('stone_pickaxe', 1, 3), stack('cobblestone', 16, 4)]);
+    const h = home(inv);
+    const fetched: string[] = [];
+    const sm = await smelterOf(h, { canHave: () => false, extra: homeStock(h, fetched) });
+    const w = sm.s.planWhy(ironIn(inv), 64);
+    expect(w.why).toBeUndefined();
+    expect(w.plan?.make).toEqual({ kind: 'furnace', n: 4, fetch: [{ item: 'cobblestone', n: 32 }] });
+    const { r } = await job(h, ironIn, 64, { canHave: () => false, extra: homeStock(h, fetched) });
+    expect(r).toMatchObject({ ok: true, cook: { cooked: { iron_ingot: 64 } } });
+    expect(r.split).toMatchObject({ label: '4 of my own furnaces', cookers: 4, pickUp: { picked: 4 } });
+    expect(fetched).toContain('32 cobblestone');
+  });
+
+  it('one furnace says why in a few words: no home, none at home, no pickaxe, smeltCookers 1, the fuel', async () => {
+    const inv = pad([stack('raw_iron', 64, 1), stack('coal', 8, 2), stack('stone_pickaxe', 1, 3), stack('cobblestone', 16, 4)]);
+    const h = home(inv);
+    const why = async (o: Parameters<typeof smelterOf>[1], slots = inv) => (await smelterOf(slots === inv ? h : home(slots), o)).s.planWhy(ironIn(slots), 64).why;
+    expect(await why({ canHave: () => false, home: null })).toBe("too little cobblestone for 4 furnaces (8 each, the night shell's 16 kept; no home to take more from)");
+    expect(await why({ canHave: () => false, extra: homeStock(h, [], 0) })).toBe("too little cobblestone for 4 furnaces (8 each, the night shell's 16 kept; none in the chests at home)");
+    expect(await why({ canHave: () => false, extra: homeStock(h, [], 4) })).toBe("too little cobblestone for 4 furnaces (8 each, the night shell's 16 kept; not enough in the chests at home)");
+    expect((await smelterOf(h, { canHave: () => false, extra: homeStock(h, [], 20) })).s.planWhy(ironIn(inv), 64).plan?.make).toEqual({ kind: 'furnace', n: 2, fetch: [{ item: 'cobblestone', n: 16 }] }); // 20 at home: 2 furnaces
+    const bare = pad([stack('raw_iron', 64, 1), stack('coal', 8, 2)]);
+    expect(await why({}, bare)).toBe('no pickaxe to pick my own furnaces up again');
+    expect(await why({ cookers: 1 })).toBe('smeltCookers is 1');
+    const oneCoal = pad([stack('raw_iron', 64, 1), stack('coal', 1, 2), stack('stone_pickaxe', 1, 3)]);
+    expect(await why({}, oneCoal)).toBe('the fuel I carry covers one furnace only');
+    expect((await smelterOf(h)).s.planWhy(ironIn(inv), 8)).toEqual({}); // 8 items: one furnace, nothing to say
+  });
+
+  it('a one-furnace smelt sets its own furnace down 3 or more off the ender chest and picks it up after (before: left standing beside it)', async () => {
+    const ender = { x: 2, y: -60, z: 2 };
+    const inv = pad([stack('raw_iron', 8, 1), stack('coal', 1, 2), stack('stone_pickaxe', 1, 3), stack('furnace', 1, 4)]);
+    const h = home(inv, [], [{ p: ender, name: 'ender_chest' }]);
+    const sm = await smelterOf(h);
+    const placedOld: number[] = [];
+    const d: SmeltDeps = {
+      cooker: h.cooker,
+      placeFurnace: () => {
+        placedOld.push(1);
+        return Promise.resolve({ ok: false, reason: 'no_spot' });
+      },
+      furnacesCarried: () => h.carried('furnace'),
+      slots: () => h.slots(),
+      cancel: () => undefined,
+      smelter: sm.s,
+      furnaceThere: () => undefined,
+      now: h.now,
+    };
+    const j = new SmeltJob({ kind: 'smelt', inputs: ironIn, limit: 8, split: true });
+    await j.run(d, () => false);
+    const r = j.result();
+    expect(r).toMatchObject({ ok: true, cook: { cooked: { iron_ingot: 8 } }, pickUp: { picked: 1, kept: 0, left: [] } });
+    expect(placedOld).toEqual([]);
+    const at = r.cook!.furnace!;
+    expect(cheb(at, ender)).toBeGreaterThan(2);
+    expect(sm.dug).toEqual([at]);
+    expect(h.all).toHaveLength(0);
+    expect(h.carried('furnace')).toBe(1);
+    expect(smeltLine(r)).toMatch(/^smelted 8 iron_ingot .*; furnace placed at -?\d+ -60 -?\d+ and picked up again$/);
+  });
+
+  it('the input left before the smelt ran (an unload stored it): says so (before: `smelted nothing ... (0 s)`)', async () => {
+    const inv = pad([stack('coal', 1, 2), stack('stone_pickaxe', 1, 3)]);
+    const h = home(inv, [{ pos: { x: 3, y: -60, z: 0 }, kind: 'furnace' }]);
+    const d: SmeltDeps = {
+      cooker: h.cooker,
+      placeFurnace: () => Promise.resolve({ ok: true, pos: { x: 3, y: -60, z: 0 }, walked: false, already: true }),
+      furnacesCarried: () => 0,
+      slots: () => h.slots(),
+      cancel: () => undefined,
+    };
+    const j = new SmeltJob({ kind: 'smelt', inputs: ironIn, limit: 8, have: new Map([['raw_iron', 8]]) });
+    await j.run(d, () => false);
+    expect(smeltLine(j.result())).toMatch(/^smelt: nothing to smelt: I no longer carry the 8 raw_iron I had when asked/);
+  });
+
+  it('the end line counts the cookers that smelted: one out of the run (unreachable) is said apart (before: 4 furnaces)', async () => {
+    const inv = pad([stack('raw_iron', 64, 1), stack('coal', 8, 2), stack('stone_pickaxe', 1, 3), stack('furnace', 4, 4)]);
+    const h = home(inv);
+    // the second cooker set down is out of reach on foot
+    let n = 0;
+    const origPush = h.all.push.bind(h.all);
+    h.all.push = (...cs: FakeCooker[]) => {
+      for (const c of cs) if (++n === 2) h.noWalk.add(`${c.pos.x},${c.pos.y},${c.pos.z}`);
+      return origPush(...cs);
+    };
+    const { r } = await job(h, ironIn, 64);
+    expect(r).toMatchObject({ ok: true, cook: { cooked: { iron_ingot: 64 } } });
+    expect(r.split).toMatchObject({ label: '3 of my own furnaces', cookers: 3 });
+    expect(r.split?.out).toHaveLength(1);
+    expect(r.split?.out?.[0]).toMatch(/^the furnace at -?\d+ -60 -?\d+ \(/);
+    expect(smeltLine(r)).toMatch(/^smelted 64 iron_ingot in 3 of my own furnaces .*; out of the run: the furnace at/);
   });
 });

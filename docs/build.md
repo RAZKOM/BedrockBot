@@ -582,12 +582,19 @@ the bot's own, one per 8 items: 9 to 16 items in 2, 64 in 4 of 16 each. The rule
   3 smooth stone and a furnace each), food into smokers (4 logs and a furnace each), at 5 s an item, when the
   carried materials make all of them; else furnaces (8 cobblestone each, the 16 the night shell keeps left over).
   Carried ones are set down first. A blast furnace or smoker counts twice in the shares (64 raw iron in one blast
-  furnace and three furnaces: 25, 13, 13, 13).
-- **Where.** Round one stand near home (within 10 blocks; by the bot without a home): the cells a crafting table
-  may take (free, a natural full top under it), never the four beside the feet (the bot is never walled in), with
-  no container, cooker, hopper, redstone or other machine part of the owner's within 2 blocks, no built block beside
-  it or over it, and outside a build's box. Nothing is set down without a pickaxe to pick it up again (unless
-  `smelterKeep`). With no such stand, or fewer than 2 cookers to be had: one furnace.
+  furnace and three furnaces: 25, 13, 13, 13). At home (Track RF37) the materials the carried ones lack come out of
+  the home chests first: cobblestone, logs, smooth stone and iron ingots, loose stacks only, never from a machine's
+  chest (the owner's hopper smelter), a shulker box or a kind a running build keeps. With 16 cobblestone carried (the
+  night shell's) and cobblestone at home, 64 raw iron go into 4 furnaces made from 32 of the home's.
+- **Where.** Round one stand, the nearest by walk from home (at most 48 blocks' walk; from the bot without a home):
+  the cells a crafting table may take (free, a natural full top under it), never the four beside the feet, with no
+  container (the ender chest too), cooker, hopper, redstone or other machine part of the owner's within 2 blocks, no
+  built block beside it or over it, and outside a build's box. **The cookers never close a way** (Track RF37): with
+  them set down, the stand still walks home, and to within reach of every other cooker of the run, and no cell a walk
+  near the stand passes is taken. On the Realm the old rule (the nearest stand by distance, within 10 blocks) took a
+  stand 81 blocks' walk off in a 1-wide tunnel and set the furnaces at both ends: the bot was shut in a pocket of 3
+  cells. Nothing is set down without a pickaxe to pick it up again (unless `smelterKeep`). With no such stand, or
+  fewer than 2 cookers to be had: one furnace, and the start line says why.
 - **Fuel shares.** Each cooker gets the fuel for its share as it is filled (the cooker's fuel rule). The split
   takes the most cookers whose shares the carried fuel covers: even shares first, then shares in whole coals (40
   items in 4: 10 each take 8 coal, 16, 8, 8 and 8 take 5), then fewer cookers; with fuel for no split, one furnace.
@@ -597,14 +604,28 @@ the bot's own, one per 8 items: 9 to 16 items in 2, 64 in 4 of 16 each. The rule
 - **The end.** Every cooker set down for the smelt is dug and picked up, its drop collected, unless `smelterKeep` is
   on (they stay as the bot's smelter and the next split uses them); one that still holds something is left
   standing, said in the end line. A split stopped with `!stop` leaves its cookers with what is in them; the next
-  split uses them and picks them up.
+  split uses them and picks them up. The end line counts the cookers that smelted; one that dropped out first (not
+  reached, did not open) is said apart (`out of the run: the furnace at x y z (why)`).
+- **One furnace.** A `!smelt` with no furnace standing where the cooker looks sets one of its own down by the same
+  rules (one cell, crafted from the home chests' cobblestone when none is carried) and picks it up after the smelt
+  (`furnace placed at x y z (crafted) and picked up again`). Before, it went beside the bot, on the Realm 1 block from
+  the ender chest, and stayed.
+- **Its items are its own.** The input, the fuel and the cookers' materials of a running `!smelt` are claimed: the
+  home chore's unload never stores them, also when it is finishing its deposit as the smelt starts (on the Realm it
+  stored the 8 raw iron of a `!smelt raw_iron 8` and the smelt said `smelted nothing (0 s)`). A smelt whose input left
+  the inventory before it ran says so: `smelt: nothing to smelt: I no longer carry the 8 raw_iron I had when asked`.
 
-`!smelt` says the split at the start and the end:
+`!smelt` says the split at the start and the end, and why not when it uses one furnace:
 
 ```
 smelting 64 raw_iron in 4 of my own furnaces (16 each)
 smelted 64 iron_ingot in 4 of my own furnaces (166 s, fuel 8 coal); picked up 4
+smelting 64 raw_iron; setting a furnace down first (one furnace: too little cobblestone for 4 furnaces (8 each, the night shell's 16 kept; none in the chests at home))
 ```
+
+The reasons: `smeltCookers is 1`, `no pickaxe to pick my own furnaces up again`, `too little cobblestone for N
+furnaces (...)` (no home, none or not enough at home, not at home), `no free spot for my furnaces within 48 blocks'
+walk of home`, `the fuel I carry covers one furnace only`.
 
 Raw food is a `!smelt` input too (`!smelt beef 32`: 4 smokers of 8).
 
@@ -621,6 +642,13 @@ else's 3 blocks off; the time from the command to the end line, the craft, setti
 The blast furnaces take 110 s against the furnaces' 184 s for 64 raw iron (the smelt itself 86 s against 166 s), for 5
 iron ingots each that come back as the blast furnace (it is picked up again). The someone else's furnace was never
 opened and nothing was set down within 2 blocks of it, its chest or the hopper.
+
+In the Realm check's home hall rebuilt on BDS (e2e `rf37-smelt-home`, Track RF37: a hall of chests, the owner's hopper
+smelter, the ender chest 2 off the home point and a 1-wide tunnel 10 blocks off): `!smelt raw_iron 64` with 32
+cobblestone set 2 furnaces down round a stand 32 blocks' walk from home, 333 s, both picked up and the walk home after
+(Track SM2: both ends of the tunnel, the bot shut in, as on the Realm); with 16 cobblestone and 256 in a chest of the
+hall, 4 furnaces from 32 of the chest's, 182 s, all picked up; `!smelt raw_iron 8` with no furnace standing, one
+crafted from the chest's cobblestone and set down 3 or more off the ender chest, 90 s, picked up again.
 
 ## Replies that fit the chat (Track B5, decision [0130](decisions/0130-build-replies-that-fit.md))
 

@@ -1888,14 +1888,13 @@ the bound walked about 100 blocks round a wall). The callers already handle `unr
 short way reaches is found as before (the same path: the bound is above its cost). A walk to anything far (a `!goto`, a
 tree 40 blocks off, the miner's walk to an ore) has no bound.
 
-**A price is not a walk** (Track FM1). The bound counts a node's whole cost from the start, preference prices included.
-The farm's `farmlandDropCost` (200 ticks a fall or jump onto farmland, about 56 blocks of sprint) is such a price: one
-terrace step used up most of a near walk's bound, so on a field of terraces a bounded search found no way down at all
-(the chest 20 blocks off, its bound 77 blocks, about 274 ticks: three terrace steps cost 600). `PathOptions.farmlandLastResort`
-(`GotoOptions.farmlandLastResort`) keeps the price in the way's choice but leaves it out of the bound (`Nodes.fp`, the
-price summed along the way, is taken off `g` in the bound's test). Off by default: the farm's own short walks rely on
-the price closing a step onto farmland within their bound; the farmer asks for it only as a last resort
-(docs/dev/farming.md "Terraced fields").
+**No drop onto farmland** (Track RF37). The farm's walks (`GotoOptions.avoidFarmlandDrops`) set
+`PathOptions.farmlandNoDrops`: a move falling more than `FARMLAND_SAFE_FALL` (0.75) onto farmland, or a jump, parkour or
+swim-out landing on it (an up-jump that falls 0.75 or less from its apex excepted), is no move at all. It was a price
+before (`farmlandDropCost`, 200 ticks, Track FM1 with a last resort that left it out of the bound), and a price is no
+guard: the goal is tested before the bound, so a walk to a goal one terrace down took the priced drop when nothing
+else was near (on the Realm 2 cells trampled in one `!farm` run). The farmer plans a way with the rule lifted only to say
+why a stand or the chest is left (`FarmPlanOptions.drops`, docs/dev/farming.md "Terraced fields"), never to walk it.
 
 The sky price and the avoidance prices are never counted against the bound (Track DR2). Every node under a roof costs
 `underground` (6 ticks) more and every node near a hostile its avoidance price (`PathOptions.cellCost`, up to 80 a
@@ -1903,7 +1902,7 @@ source; a mob below a floor within its height window counts too): a short walk t
 cave under it spent its whole bound on prices and planned `none`, then the next step of the ladder found the same way
 (a room shut by an iron door 6 blocks off: `none` after 1 179 nodes, then found; a two-storey house's ladder 20 blocks
 off: `none` after 1 078 nodes, then an unbounded walk). `Nodes.pp` sums both prices along the way and the bound's test
-takes it off `g`, as `fp` with `farmlandLastResort`; the prices still choose between ways inside the bound.
+takes it off `g`; the prices still choose between ways inside the bound.
 
 **After a closed level.** Decision record: [../decisions/0163-enchanting-and-brewing.md](../decisions/0163-enchanting-and-brewing.md)
 "Addendum: water a level down". When the plain walk (level 0) or the dig way (level 1) ended an exhaustive `none` that

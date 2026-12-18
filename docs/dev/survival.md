@@ -95,7 +95,9 @@ While spawned and alive, at most one inventory action at a time, in this order:
    left; the stash step swaps its shulker box the same way when the hotbar is full, since the place skill only
    fetches a box from the main inventory into an EMPTY hotbar slot and otherwise fails with `move_failed`). Not
    during a fight unless health < 6; not while digging / placing; **not while the navigator walks unless food < 6 or
-   health < 10** (eating slows the body and the movement model does not know it: "Packets"). A hit of 4 or more stops
+   health < 10** (eating slows the body and the movement model does not know it: "Packets"), nor within
+   `WALK_GAP_TICKS` (20) of a walk's end (`WalkGap`: on the Realm a farm run got 5 corrections at one place from a bite
+   that started in the 100 ms between two of its walks and went on into the next). A hit of 4 or more stops
    the bite (above health 6) and pauses automatic eating 3 s. The previously held slot is selected again afterwards.
    **Not in the air, and from a flight's preparation to its takeoff only when urgent** (Track FR4, `autoEatBlocked`;
    `SurvivalKit.flightNow`, wired by chat/commands-fly.ts: `air` while the controller flies, a corridor window is in

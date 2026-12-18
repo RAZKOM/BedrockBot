@@ -109,7 +109,7 @@ export interface HomeSkills {
   open(p: Vec3): Promise<OpenResult>;
   closeContainer(view: ContainerView | number): Promise<boolean>;
   snapshot(view: ContainerView): ContainerSnapshot | undefined;
-  depositSlots(view: ContainerView, moves: readonly { slot: number; count: number; name?: string }[]): Promise<DepositResult>;
+  depositSlots(view: ContainerView, moves: readonly { slot: number; count: number; name?: string }[], opts?: { skip?: (name: string) => boolean }): Promise<DepositResult>;
   take(view: ContainerView, slot: number, count?: number, prefer?: readonly number[]): Promise<{ ok: boolean; reason?: string; to?: number; moved: number }>;
   place(p: Vec3, opts?: PlaceOptions): Promise<PlaceResult>;
   dig(p: Vec3, opts?: DigOptions): Promise<DigResult>;
@@ -185,6 +185,11 @@ export interface HomeDeps {
   blockEntityAt?(p: Vec3): Record<string, unknown> | undefined;
   /** decision 0166: inventory slots of gear that is never spare (the kit's kept items, a tool kept for mending, what a running build carries for itself): the unload keeps them. */
   gearKeep?(): ReadonlySet<number>;
+  /**
+   * Track RF37 (skills/inventory/claims.ts): the kinds a running user job claimed (a `!smelt`'s input, fuel and
+   * cooker materials): every plan holds them back, and a deposit under way skips them.
+   */
+  claimed?(): ReadonlySet<string>;
   log?: Logger;
   now?: () => number;
 }
@@ -696,7 +701,8 @@ export class HomeLogistics {
     const merge = (x: ReadonlySet<string> | undefined): ReadonlySet<string> | undefined => (items ? new Set([...(x ?? []), ...items]) : x);
     const skip = merge(box.skip);
     const skipFill = merge(box.skipFill);
-    const hold = this.jobHold ? new Set([...(box.hold ?? []), ...this.jobHold]) : box.hold;
+    const claimed = this.d.claimed?.();
+    const hold = this.jobHold || claimed?.size ? new Set([...(box.hold ?? []), ...(this.jobHold ?? []), ...(claimed ?? [])]) : box.hold;
     return planUnload(this.slots(), chests, {
       ...(b?.boxes.length ? { buildBoxes: new Set(b.boxes) } : {}),
       ...this.buildOpt(b), // Track B16: its carried boxes and loose-only items stay
@@ -2236,7 +2242,8 @@ export class HomeLogistics {
       // Track K3: a room step deposits only the stacks it chose (`only`)
       const moves = plan.moves.filter((m) => m.to === key && (!only || only.has(m.slot))).map((m) => ({ slot: m.slot, count: m.count, name: m.name }));
       if (moves.length === 0) return 'nothing_fits';
-      const r = await this.d.skills.depositSlots(v.view, moves);
+      // Track RF37: a job that pre-empted this unload, or claimed a kind since the plan, keeps what is not stored yet
+      const r = await this.d.skills.depositSlots(v.view, moves, { skip: (name) => cancelled() || (this.d.claimed?.().has(name.replace(/^minecraft:/, '')) ?? false) });
       rep.requests += r.requests;
       this.addMoved(rep, r.moved, chestName(this.remember(p, v.record.kind, v.view)));
       if (cancelled()) return 'interrupted';

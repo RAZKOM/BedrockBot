@@ -18,6 +18,7 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/cook.ts` | `Cooker.cook(opts, cancelled)`: furnace finder, walk (`getToBlock`), open, input / fuel / take requests, wait, close; `planFuel`, `COOK_REFUELS`, `CookRequests` (own request ids from -200001 down), slot constants |
 | `bot/src/skills/food/smelt.ts`, `bot/src/skills/food/furnace.ts` | the cooker as a smelter (`!smelt`, the obtain job's smelt step), `fuelItems`; the furnace it crafts and sets down (`cookFurnace`) |
 | `bot/src/skills/food/split.ts`, `bot/src/skills/food/smelter.ts` | Track SM2: a smelt of more than 8 items split across the bot's own cookers: the shares, the spot, the run (`SplitSmelt`); crafting, setting down and picking up (`Smelter`) |
+| `bot/src/skills/food/walk-flood.ts` | Track RF37: the walk flood the cookers' spot is chosen with (the navigator's stand rules, cells set as cookers on an overlay) |
 | `bot/src/skills/food/stock.ts` | the hunt window and the home bounds (`HUNT_TICKS`, `HUNT_BACK_BY`, `HUNT_HOME_START`, `HUNT_HOME_RADIUS`), `LONG_JOB_MS` |
 | `bot/src/skills/food/pen.ts` | `detectPen` (flood fill), `PenDetector` (10 s memory per cell), `PEN_KEEP` 2, `penGates`, `penExit`, `closePenGates`, `inPenOrRim`, `insidePen`, `GATE_CROWDED`, `walkSkips`, `crowdedGate`, `GateMisses` (Track RF30) |
 | `bot/src/skills/food/cross.ts` | Track RF30, past a crowded pen gate: `leavePen`, `enterPen`, `PenCrossDeps`, the lure (`lureFood`, `LURE_FROM_GATE` 4, `LURE_MAX` 6, `LURE_BEST` 5, `LURE_TICKS` 100), the step over the fence (`stepSpots`, `stepOver`, `stepBlock`, `STEP_SOFT`, `STEP_STONE`, `STEP_CLEAR` 2, `STEP_HEAD` 3, `STEP_TRIES` 3, `STEP_WAIT_TICKS` 200, `HOP_TICKS` 40, the step's drop: `stepLitter`, `pickLitter`), `sideCells`, `gateCrowd`, `AT_START_TICKS` 40, `crossAfter` (a walk's crowded gate: `PveController.penCross`, GotoProcess `cross`) |
@@ -137,16 +138,33 @@ user's rules in docs/build.md "A split smelt (Track SM2)"). A `!smelt` (the comm
 - `Smelter.plan` (no world change): the bot's own standing cookers that take every input (`PlacedBlocks.near` within
   `SMELTER_OWN_NEAR` of home, minus `cookerMachine` and the drained ones), then new ones of `splitKind` (blast furnace
   for ores, smoker for food) when the craft chain makes all of them from what is carried (`canHave`, the 16
-  cobblestone the night shell keeps reserved), else furnaces; new ones only with a pickaxe carried (`canHarvestCarried`)
-  or `smelterKeep`; as many as `smelterSpot` finds cells for. Fastest first; `chooseShares` keeps the most of them
-  whose shares the fuel covers (`fuelFor`: planFuel per share on what the shares before it left; even shares by weight,
-  `sharesOf`, then whole coals, `alignedShares`). Fewer than 2: undefined, the one-furnace path.
-- `smelterSpot`: stands within `SMELTER_RADIUS` (10) of home, nearest first, at the home's height or 2 up or down
-  (feet and head free, a solid top under the feet); the cells round a stand are the crafting table's (`tableSpots`:
-  free or a cover a hand clears, a natural full top under it) at the diagonals or two off, never the four beside the
-  feet; `smelterCellOk`: no `ownerThing` (a container, a cooker, a machine part: hopper, redstone, rail, piston, ...)
-  within `OWNER_CLEAR` (2) that is not the bot's own, no built block beside the cell or over it up to 4, not within 2
-  of the running build's box. The stand with all `k` cells, else the one with the most (at least 2).
+  cobblestone the night shell keeps reserved), else furnaces; at home (`homeStock`: the read home chests' loose
+  cobblestone, logs, smooth stone and iron ingots, never a `cookerMachine`'s chest, a shulker box or a kind
+  `buildKindsOf` keeps) the plan may take what the carried materials lack from them (`canHaveWith`: the craft chain
+  over the carried and the home's stock, `SmelterPlan.make.fetch`; `Smelter.setUp` takes it with `Supply.ensure`
+  home, loose stacks only, machines skipped, before the craft); new ones only with a pickaxe carried
+  (`canHarvestCarried`) or `smelterKeep`; as many as `smelterSpot` finds cells for. Fastest first; `chooseShares` keeps
+  the most of them whose shares the fuel covers (`fuelFor`: planFuel per share on what the shares before it left; even
+  shares by weight, `sharesOf`, then whole coals, `alignedShares`). Fewer than 2: no plan, the one-furnace path.
+  `Smelter.planWhy` is the same with the reason when there is no plan (the start line's `(one furnace: ...)`).
+- `smelterSpot` (Track RF37): the stands in walking order from home (`WalkFlood`: the navigator's `NavGrid` stand
+  rules, the 4 sides with steps up to 1.25 and drops up to 3.5, head room checked, within `SMELTER_WALK` 48 steps),
+  the first `SPOT_CHECKS` (64) with cells; the cells round a stand are the crafting table's (`tableSpots`: free or a
+  cover a hand clears, a natural full top under it) at the diagonals or two off, never the four beside the feet;
+  `smelterCellOk`: no `ownerThing` (a container, the ender chest too, a cooker, a machine part: hopper, redstone,
+  rail, piston, ...) within `OWNER_CLEAR` (2) that is not the bot's own, no built block beside the cell or over it up to
+  4, not within 2 of the running build's box. Each cell is set as a cooker on the flood's overlay in turn and kept only
+  when the way out stays (`wayOut`): every cell walked to within `SPOT_LOCAL` (8) steps of the stand before is still
+  walked to, home (the flood's start) is still reached, and each standing cooker of the run (`others`) is still walked to
+  within `COOKER_REACH` (4.5 from the eyes). The first stand with all `k` cells, else the one with the most (at least
+  2). Before (Track SM2) the stands were rings round home by distance within 10 blocks, with no walk measured: in the
+  Realm check's hall every stand near home failed a cell rule, the first that passed was a 1-wide tunnel 81 blocks' walk
+  off, and its cells `0, +-2` closed both ends of it (test/unit/fixtures/home-hall.json, rf37.test.ts).
+- `Smelter.placeOne` (Track RF37): the one-furnace smelt's own furnace when none stands where the cooker looks
+  (`SmeltDeps.furnaceThere`): a carried furnace or one crafted (`makePlan`, the home chests too), set down by
+  `setUp` of a one-cooker plan and recorded in the job's `splitPlaced`; the job's `pickOne` phase picks it up after
+  the smelt (`Smelter.pickUp`, left standing when it still holds something). With no spot the old `placeFurnace`
+  (`tableSpots` round the body, the cells clear of the owner's things first).
 - `Smelter.setUp`: crafts the new ones (`make`: the craft chain's steps, the crafter's table set down and picked up),
   walks onto the stand and sets each down (`place`, face up), recording it (`PlacedBlocks.record`, and the split's own
   list so a stopped split's cookers are picked up by the next one).
@@ -170,7 +188,16 @@ cookers round the stand are no shell's walls); guard, flee and night pre-empt it
 goes on from the cookers' state.
 
 The end line (`smeltLine`, `SmeltJobResult.split`): `smelted 64 iron_ingot in 4 of my own furnaces (166 s, fuel 8 coal);
-picked up 4`; the start line names the plan (`planWords`). `!smelt` takes raw food too (`parseSmeltArgs`: `COOKED`).
+picked up 4`; the start line names the plan (`planWords`). The label counts the cookers that smelted
+(`SplitSmelt.smelters`: a cooker's `smelted`, added at each fill and collect); those out of the run with nothing
+smelted are said apart (`SplitSmelt.dropped`, `SplitOutcome.out`). `!smelt` takes raw food too (`parseSmeltArgs`:
+`COOKED`).
+
+Track RF37: `!smelt` (and `!furnace`) claim their kinds while the job runs (`claimItems` in
+skills/inventory/claims.ts: the inputs, coal, charcoal, coal blocks, the cookers, cobblestone and smooth stone); the home
+logistics hold the claimed kinds in every plan (`HomeDeps.claimed`) and a deposit under way skips them (`depositSlots`
+`skip`, asked before each request). `SmeltRequest.have` is what was carried when the job was asked for: a smelt that put
+nothing in names what is gone (`SmeltJobResult.gone`).
 
 ### Fuel before the input
 

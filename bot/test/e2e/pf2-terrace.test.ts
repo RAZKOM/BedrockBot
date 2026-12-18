@@ -1,7 +1,8 @@
 // e2e (tag @bds), Track PF2, docs/dev/farming.md "Terraced fields": a jump up a terrace onto farmland. On the Realm's
 // terraced carrot field (rows of farmland one block apart) 183 pickups of the farm's drops lying one terrace up ended
 // `unreachable: left where it lies` within a few ticks, and 627 walks to stands one terrace up the same way: the planner
-// priced every jump landing on farmland as a fall onto it (farmlandDropCost, 200 ticks), and a near walk's bound
+// priced every jump landing on farmland as a fall onto it (farmlandDropCost, 200 ticks; since Track RF37 no price: such
+// a fall is no move, an up-jump that falls 0.75 or less from its apex is), and a near walk's bound
 // (nearWay) has no room for that price.
 // On bds-home (flat, peaceful, truth pack): three terraces of farmland with young carrots, each 4 wide and 17 deep,
 // one block apart (T1 at the ground, T2 one up, T3 two up), random ticks off.

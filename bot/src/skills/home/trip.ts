@@ -94,6 +94,8 @@ export interface TripJob {
   note?(line: string, tag: TagLike): void;
   /** Walk back to where the trip started (default true; the farm walks back to its field itself). */
   back?: boolean;
+  /** Track RF37: the walks take no fall onto farmland (GotoOptions.avoidFarmlandDrops: the farm's trip off its field). */
+  avoidFarmlandDrops?: boolean;
 }
 
 export interface TripResult {
@@ -204,7 +206,7 @@ export class HomeTrip {
       const at = { x: home.x + 0.5, y: home.y, z: home.z + 0.5 };
       const there = from && hdist(from, at) <= 2 && Math.abs(from.y - home.y) <= 2;
       if (!there) {
-        const g = await this.d.goto({ type: 'near', p: at, r: 2 }, { timeoutTicks: walkTicks(dist) });
+        const g = await this.d.goto({ type: 'near', p: at, r: 2 }, { timeoutTicks: walkTicks(dist), ...(job.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}) });
         if (cancelled()) return res({ ok: false, interrupted: true });
         if (!g.ok) return res({ ok: false, why: `inventory full and the walk home failed (${g.reason ?? 'failed'}): clear the way home, or unload me (!unload)` });
       }
@@ -220,7 +222,7 @@ export class HomeTrip {
       if (this.d.free() < TRIP_MIN_FREE) return res({ ok: false, stored, why: u.left.length > 0 || !u.ok ? NO_ROOM_WHY : ALL_KIT_WHY });
       let back = false;
       if (from && (job.back ?? true)) {
-        const b = await this.d.goto({ type: 'block', p: cellOf(from) }, { timeoutTicks: walkTicks(dist) });
+        const b = await this.d.goto({ type: 'block', p: cellOf(from) }, { timeoutTicks: walkTicks(dist), ...(job.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}) });
         if (cancelled()) return res({ ok: false, interrupted: true, stored });
         back = b.ok;
         if (!b.ok) this.log.info(`trip home (${job.label}): the walk back to ${cellOf(from).x} ${cellOf(from).y} ${cellOf(from).z} failed (${b.reason ?? 'failed'}); the job goes on from here`);

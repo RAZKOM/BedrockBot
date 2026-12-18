@@ -25,6 +25,7 @@
 // (tasks/registry.ts, one line, after !get); without walking every command answers `needs a task that can walk`.
 import { guardedNames, ownedGearSlots } from '../skills/inventory/owned.ts';
 import type { Vec3 } from '../connection/types.ts';
+import { claimedItems } from '../skills/inventory/claims.ts';
 import type { Logger } from '../log.ts';
 import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
@@ -354,7 +355,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       open: (p) => mob.skills.open(p),
       closeContainer: (v) => mob.skills.closeContainer(v),
       snapshot: (v) => chest()?.snapshot(v),
-      depositSlots: (v, m) => chest()?.depositSlots(v, m) ?? Promise.resolve({ ok: false, reason: 'no_containers', moved: {}, total: 0, requests: 0, errors: 0 }),
+      depositSlots: (v, m, o) => chest()?.depositSlots(v, m, o) ?? Promise.resolve({ ok: false, reason: 'no_containers', moved: {}, total: 0, requests: 0, errors: 0 }),
       take: (v, s, n, prefer) => chest()?.take(v, s, n, prefer) ?? Promise.resolve({ ok: false, reason: 'no_containers', moved: 0 }),
       place: (p, o) => mob.skills.place(p, o),
       dig: (p, o) => mob.skills.dig(p, o),
@@ -382,6 +383,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     anvil: homeAnvilNow, // Track RF23: the home area reaches round the anvil by home too
     blockEntityAt: (p) => world.blockEntityAt(p), // a chest's own name, a sign on it
     // decision 0166: while a build runs, the digging tools it carries are its own (it fetches and crafts several): never spare
+    claimed: () => claimedItems(d.task), // Track RF37: a running user job's input (a `!smelt`'s) is never stored
     gearKeep: () => new Set([...(building() ? world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : [])) : []), ...(d.settings.get('mobBow') ? bowGearSlots(world.inventory.slots) : [])]), // decision 0172: `mobBow`, the best bow and the arrows stay
     log,
   });

@@ -421,9 +421,10 @@ export class ChestSkill {
   /**
    * move exactly the given (inventory slot, count) pairs into the open window: onto partial
    * stacks of the same item first, then into empty slots. A pair whose slot no longer holds `name`
-   * (when given) is skipped. Stops with `container_full`.
+   * (when given) is skipped. Stops with `container_full`. Track RF37: `skip` true for an item (asked before each request)
+   * leaves it where it is: a job that claimed it, or the caller stopped.
    */
-  async depositSlots(view: ContainerView, moves: readonly { slot: number; count: number; name?: string }[], opts: { maxErrors?: number } = {}): Promise<DepositResult> {
+  async depositSlots(view: ContainerView, moves: readonly { slot: number; count: number; name?: string }[], opts: { maxErrors?: number; skip?: (name: string) => boolean } = {}): Promise<DepositResult> {
     const { world, containers } = this.d;
     const report: DepositReport = { moved: {}, total: 0, requests: 0, errors: 0 };
     const window = view.id;
@@ -434,6 +435,7 @@ export class ChestSkill {
       while (left > 0) {
         const item = world.inventory.slots[m.slot];
         if (!item || item.count <= 0 || (m.name !== undefined && item.name !== m.name)) break;
+        if (opts.skip?.(item.name)) break;
         const chest = world.inventory.window(window)?.slots ?? [];
         const max = maxStackOf(item.name);
         // onto a partial stack with the same wire NBT (a Flight 2 rocket never onto a Flight 1 stack: error 55),

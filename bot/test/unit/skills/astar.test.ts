@@ -195,7 +195,7 @@ describe('findPath work (1000 random paths; the time bounds are in test/perf)', 
   });
 });
 
-describe('farmlandDropCost (the farmer on a terraced field)', () => {
+describe('farmlandNoDrops (the farmer on a terraced field)', () => {
   it('plans around a ledge drop onto farmland when a way down onto grass exists', async () => {
     const { farmlandDrop } = await import('../../../src/skills/farm/farmer.ts');
     const w = flatGen();
@@ -207,7 +207,7 @@ describe('farmlandDropCost (the farmer on a terraced field)', () => {
     const plain = findPath(new NavGrid(w), from, goal);
     expect(plain.status).toBe('found');
     expect(farmlandDrop(plain.path, at)).toBeGreaterThan(0.75); // straight off the ledge onto the crops
-    const careful = findPath(new NavGrid(w), from, goal, { farmlandDropCost: 200 });
+    const careful = findPath(new NavGrid(w), from, goal, { farmlandNoDrops: true });
     expect(careful.status).toBe('found');
     expect(farmlandDrop(careful.path, at)).toBe(0); // down onto the grass beside the ledge, then across the rows
   });
@@ -223,7 +223,7 @@ describe('farmlandDropCost (the farmer on a terraced field)', () => {
     const goal = { type: 'block' as const, p: { x: 0, y: -61, z: 5 } };
     const plain = findPath(new NavGrid(w), from, goal);
     expect(plain.status).toBe('found');
-    const careful = findPath(new NavGrid(w), from, goal, { farmlandDropCost: 200 });
+    const careful = findPath(new NavGrid(w), from, goal, { farmlandNoDrops: true });
     expect(careful.status).toBe('found');
     expect(farmlandDrop(careful.path, at)).toBe(0);
     expect(careful.path.some((n) => n.move === 'swim' || n.move === 'swimOut' || n.move === 'parkour')).toBe(false); // round an end of the line (7 off) or over the bridge
@@ -232,7 +232,7 @@ describe('farmlandDropCost (the farmer on a terraced field)', () => {
     expect(farmlandDrop(plain.path, at)).toBe(1);
   });
 
-  it('Track FM1: with farmlandLastResort the price stays a price but is not counted against maxCost (a near walk down terraces)', async () => {
+  it('Track RF37: no drop onto farmland at all, with or without a bound (before: priced, and a goal reached by one taken past the bound)', async () => {
     const { farmlandDrop } = await import('../../../src/skills/farm/farmer.ts');
     const w = flatGen();
     // three terraces of farmland one block apart, walled on every side but the lowest's south edge
@@ -246,18 +246,23 @@ describe('farmlandDropCost (the farmer on a terraced field)', () => {
     const at = (p: { x: number; y: number; z: number }) => w.blockAt(p.x, p.y, p.z);
     const from = { x: 4, y: -59, z: 7 }; // on the top terrace (feet -58.0625)
     const goal = { type: 'block' as const, p: { x: 4, y: -60, z: -3 } }; // the grass south of the field
-    const bound = { farmlandDropCost: 200, maxCost: 40 * W }; // 40 blocks: the way is about 11, but two steps cost 400 ticks
-    expect(findPath(new NavGrid(w), from, goal, bound).status).toBe('none');
-    const last = findPath(new NavGrid(w), from, goal, { ...bound, farmlandLastResort: true });
-    expect(last.status).toBe('found');
-    expect(farmlandDrop(last.path, at)).toBeCloseTo(1, 6); // a step down each terrace
-    expect(last.path.length).toBeLessThan(16);
-    // a way round within the bound is still taken first: the price stays in the choice
-    w.fill({ x: 10, y: -60, z: 0 }, { x: 10, y: -54, z: 8 }, 'air'); // the east wall gone: a stone stair beside the field
+    expect(findPath(new NavGrid(w), from, goal).status).toBe('found'); // (a step down each terrace)
+    expect(findPath(new NavGrid(w), from, goal, { farmlandNoDrops: true }).status).toBe('none');
+    expect(findPath(new NavGrid(w), from, goal, { farmlandNoDrops: true, maxCost: 40 * W }).status).toBe('none');
+    // the Realm's case: a goal on the farmland one terrace down, next to the body (the sweep's cell): the goal was
+    // tested before the bound, so the drop onto it was taken though its price put it past the bound
+    const down = { type: 'block' as const, p: { x: 4, y: -60, z: 5 } }; // (feet -59.0625)
+    expect(farmlandDrop(findPath(new NavGrid(w), from, down).path, at)).toBeCloseTo(1, 6);
+    expect(findPath(new NavGrid(w), from, down, { farmlandNoDrops: true, maxCost: 4 * W }).status).toBe('none');
+    // a way round is taken: a stone stair beside the field
+    w.fill({ x: 10, y: -60, z: 0 }, { x: 10, y: -54, z: 8 }, 'air'); // the east wall gone
     w.fill({ x: 10, y: -60, z: 6 }, { x: 10, y: -60, z: 8 }, 'stone');
     w.fill({ x: 11, y: -61, z: 0 }, { x: 11, y: -54, z: 9 }, 'stone');
-    const round = findPath(new NavGrid(w), from, goal, { ...bound, farmlandLastResort: true });
+    const round = findPath(new NavGrid(w), from, goal, { farmlandNoDrops: true, maxCost: 40 * W });
     expect(round.status).toBe('found');
     expect(farmlandDrop(round.path, at)).toBe(0);
+    // a jump up a terrace onto farmland is no drop (Track PF2)
+    const up = findPath(new NavGrid(w), { x: 4, y: -61, z: 1 }, { type: 'block', p: { x: 4, y: -60, z: 4 } }, { farmlandNoDrops: true });
+    expect(up.status).toBe('found');
   });
 });

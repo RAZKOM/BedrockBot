@@ -701,8 +701,6 @@ interface Active {
   finish: (r: SkillResult) => void;
 }
 
-/** GotoOptions.avoidFarmlandDrops: a fall onto farmland costs this many ticks (about a 40-block detour). */
-export const FARMLAND_DROP_COST = 200;
 const DIG_TIMEOUT = 600;
 /** ticks a dig from water waits for the head to come out of the water before the step is given up. */
 const DIG_HEAD_WAIT = 40;
@@ -1180,7 +1178,7 @@ export class Navigator {
       ...(noBreak ? { noBreak } : {}),
       cellCost: this.cellCost?.() ?? this.pathOpts.cellCost, // avoidance, read live each plan
       ...(this.fallPolicy ? { falls: options.hurtFalls === false ? noHurtFalls(this.fallPolicy()) : this.fallPolicy() } : {}), // long falls, read live each plan (none that hurts: Track M12)
-      ...(options.avoidFarmlandDrops ? { farmlandDropCost: FARMLAND_DROP_COST, ...(options.farmlandLastResort ? { farmlandLastResort: true } : {}) } : {}),
+      ...(options.avoidFarmlandDrops ? { farmlandNoDrops: true } : {}), // Track RF37: no fall onto farmland at all
       air: this.airNow(), // read live each plan (a start under water plans its way up within it)
       digOut: this.digOut && this.actions.dig !== undefined,
       ...(options.maxWay !== undefined ? { maxCost: options.maxWay * (sprint ? TICKS.sprint : TICKS.walk) } : {}), // a near walk's bound
@@ -1294,8 +1292,7 @@ export class Navigator {
       allowPlace: options.allowPlace ?? false,
       closeDoors: options.closeDoors ?? false,
       closeTrapdoors: options.closeTrapdoors ?? true,
-      avoidFarmlandDrops: options.avoidFarmlandDrops ?? false, // the farmer: plan around falls onto farmland
-      farmlandLastResort: options.farmlandLastResort ?? false, // Track FM1: that price outside the walk's bound
+      avoidFarmlandDrops: options.avoidFarmlandDrops ?? false, // the farmer: no fall onto farmland (Track RF37)
       explain: options.explain ?? false,
       retried: options.retried ?? false, // Track RF4: its no-segment line at info
       beside: options.beside ?? false,
@@ -3429,8 +3426,7 @@ export class Navigator {
       ...(inv ? { inventory: { slots: inv.slots.map((s) => (s ? { name: s.name, count: s.count } : null)), selected: inv.selected } } : {}),
       ...(cc?.avoidance ? { avoidance: cc.avoidance } : {}),
       ...(o.falls ? { falls: { ...o.falls } } : {}),
-      ...(o.farmlandDropCost ? { farmlandDropCost: o.farmlandDropCost } : {}),
-      ...(o.farmlandLastResort ? { farmlandLastResort: true } : {}),
+      ...(o.farmlandNoDrops ? { farmlandNoDrops: true } : {}),
       ...(o.air !== undefined ? { air: o.air } : {}),
       ...(o.digOut ? { digOut: true } : {}),
       ...(o.startCut ? { startCut: o.startCut } : {}),

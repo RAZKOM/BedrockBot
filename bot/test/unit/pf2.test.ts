@@ -155,7 +155,7 @@ describe('PF2 2: a jump up a terrace onto farmland is not priced as a fall onto 
   }
   const plan = (gen: GenWorld, from: Vec3, goal: NavGoal, maxWay: number) => {
     const node = locateNode(new NavGrid(gen), from)!;
-    return findPath(new NavGrid(gen), node, goal, { costs: { walk: TICKS.sprint }, farmlandDropCost: 200, maxCost: maxWay * TICKS.sprint });
+    return findPath(new NavGrid(gen), node, goal, { costs: { walk: TICKS.sprint }, farmlandNoDrops: true, maxCost: maxWay * TICKS.sprint });
   };
 
   it('the landing fall of a jump up: 0.25 for a terrace, over the safe 0.75 only under half a block', () => {

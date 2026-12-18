@@ -200,19 +200,15 @@ export interface PathOptions {
   /** drops deeper than `maxDrop` (damage within the health budget, water-bucket clutches; skills/fall/plan.ts). Default none. */
   falls?: FallPolicy;
   /**
-   * Extra ticks for a move that falls more than FARMLAND_SAFE_FALL onto farmland (it can trample it;
-   * docs/dev/farming.md "Trampling"): the farmer's routes take the paths and steps around a terraced field
-   * instead of dropping a terrace onto the crops. Default 0 (off).
+   * Track RF37, docs/dev/farming.md "Trampling": no move that lands on farmland from a fall of more than
+   * FARMLAND_SAFE_FALL, nor with a jump (a parkour, a jump out of water, a jump up from whose apex the fall is more than
+   * that): such a node is never made. The farmer's walks (GotoOptions.avoidFarmlandDrops) take the paths, the steps and
+   * the drops onto other blocks round a terraced field, or find no way. Before, such a move was priced (200 ticks) and,
+   * with Track FM1's last resort, taken when nothing else was within the bound; and a goal reached by it was accepted
+   * though its price put it past the bound (the goal is tested before the bound): on the Realm two planned drops of one
+   * terrace onto the owner's carrot field trampled 2 cells in one run. Default false.
    */
-  farmlandDropCost?: number;
-  /**
-   * Track FM1, docs/dev/farming.md "Terraced fields": `farmlandDropCost` stays a price on the way's choice but is not
-   * counted against `maxCost` (the walk's bound measures the walk). Without it one step down a terrace onto farmland
-   * (200 ticks) used up a whole near walk's bound (the farm's chest walk, 77 blocks: about 274 ticks), so a bounded
-   * search found no way down a terraced field at all. The farmer asks for it only when no plan without it is found
-   * and checks the fall first. Default false.
-   */
-  farmlandLastResort?: boolean;
+  farmlandNoDrops?: boolean;
   /**
    * the body's air (0..300 ticks; the server's `air`, else the navigator's clock) when the plan
    * starts. Read only for a start with the head under water: its stretch to air may take (air - 20) / 1.5
@@ -354,7 +350,7 @@ const M_DIVE = 13;
 /** a dive goal's way up to air is looked for this many cells over its feet. */
 const RISE_SCAN = 48;
 const MOVE_CODES: readonly MoveKind[] = ['start', 'walk', 'diag', 'jump', 'drop', 'pillar', 'swim', 'swimOut', 'climb', 'climbOut', 'parkour', 'downward', 'sneak', 'dive'];
-/** moves that land with a jump; with farmlandDropCost, a jump's landing on farmland costs it too (it tramples). */
+/** moves that land with a jump; with farmlandNoDrops, a jump's landing on farmland is no move either (it tramples). */
 const FARMLAND_JUMPS: ReadonlySet<number> = new Set((['jump', 'parkour', 'swimOut'] as const).map((m) => MOVE_CODES.indexOf(m)));
 /** a standing jump's apex over its take-off (MAX_JUMP_RISE's 1.2522). */
 export const JUMP_APEX = 1.2522;
@@ -453,8 +449,6 @@ class Nodes {
   mc = new Float64Array(4096);
   /** Accumulated irreversible-drop penalty (partial path choice). */
   trap = new Float64Array(4096);
-  /** Accumulated farmland drop price (PathOptions.farmlandDropCost; outside maxCost with farmlandLastResort). */
-  fp = new Float64Array(4096);
   /** Track DR2: accumulated sky and avoidance prices (`underground`, PathOptions.cellCost): never counted against maxCost. */
   pp = new Float64Array(4096);
   /** planned ticks with the head under water since the last breath (0 at a breathing node). */
@@ -485,7 +479,6 @@ class Nodes {
       this.g = grown(this.g, (k) => new Float64Array(k));
       this.mc = grown(this.mc, (k) => new Float64Array(k));
       this.trap = grown(this.trap, (k) => new Float64Array(k));
-      this.fp = grown(this.fp, (k) => new Float64Array(k));
       this.pp = grown(this.pp, (k) => new Float64Array(k));
       this.wet = grown(this.wet, (k) => new Float64Array(k));
       this.cut = grown(this.cut, (k) => new Uint8Array(k));
@@ -505,7 +498,6 @@ class Nodes {
     this.g[i] = Infinity;
     this.mc[i] = 0;
     this.trap[i] = 0;
-    this.fp[i] = 0;
     this.pp[i] = 0;
     this.wet[i] = 0;
     this.cut[i] = 0;
@@ -808,9 +800,8 @@ export class PathSearch {
         }
       }
       // past the cost bound (PathOptions.maxCost) a node is not expanded (the search stays exhaustive within it); the
-      // bound measures the walk: the sky and avoidance prices never count against it (Track DR2), the farmland drop
-      // price only without farmlandLastResort
-      if (this.opts.maxCost !== undefined && nodes.g[cur]! - nodes.pp[cur]! - (this.opts.farmlandLastResort ? nodes.fp[cur]! : 0) > this.opts.maxCost) continue;
+      // bound measures the walk: the sky and avoidance prices never count against it (Track DR2)
+      if (this.opts.maxCost !== undefined && nodes.g[cur]! - nodes.pp[cur]! > this.opts.maxCost) continue;
       const range = this.opts.maxRange; // and past the range (PathOptions.maxRange)
       if (range && (cx + 0.5 - range.x) ** 2 + (cz + 0.5 - range.z) ** 2 > range.r * range.r) continue;
       // while no best is 5+ blocks from the start (Baritone `failing`), on up to 4 x maxNodes
@@ -950,10 +941,10 @@ export class PathSearch {
     if (this.costs.underground > 0 && grid.underground(x, z, feet)) pp += this.costs.underground;
     if (this.opts.cellCost) pp += this.opts.cellCost(x, y, z); // avoidance
     cost += pp;
-    // (Track PF2: a jump up lands from its apex: one up a terrace (0.25) is no fall onto the farmland; the Realm's terraced
-    // field left 183 drops and 627 stand walks one terrace up `unreachable` within their near bound for this price)
-    const fp = this.opts.farmlandDropCost && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || (FARMLAND_JUMPS.has(move) && (move !== M_JUMP || jumpLandingFall(feet - nodes.feet[from]!) > FARMLAND_SAFE_FALL))) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland' ? this.opts.farmlandDropCost : 0;
-    cost += fp;
+    // Track RF37: no fall onto farmland (farmlandNoDrops). (Track PF2: a jump up lands from its apex: one up a terrace
+    // (0.25) is no fall onto the farmland; the Realm's terraced field left 183 drops and 627 stand walks one terrace up
+    // `unreachable` within their near bound while it was priced as one)
+    if (this.opts.farmlandNoDrops && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || (FARMLAND_JUMPS.has(move) && (move !== M_JUMP || jumpLandingFall(feet - nodes.feet[from]!) > FARMLAND_SAFE_FALL))) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland') return;
     // the head under water in the new node: the stretch since the last breath (the moves' own ticks, not
     // the preference prices) stays within the air budget
     let wet = 0;
@@ -972,7 +963,6 @@ export class PathSearch {
     nodes.g[i] = g;
     nodes.mc[i] = cost;
     nodes.trap[i] = nodes.trap[from]! + trap;
-    nodes.fp[i] = nodes.fp[from]! + fp;
     nodes.pp[i] = nodes.pp[from]! + pp;
     nodes.wet[i] = wet;
     nodes.cut[i] = cut;
