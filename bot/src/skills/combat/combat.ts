@@ -1264,7 +1264,7 @@ export class CombatController {
         const dz = s.pos.z - mob.z;
         const d = Math.hypot(dx, dz) || 1;
         const p = { x: s.pos.x + (dx / d) * 10, y: Math.round(s.pos.y), z: s.pos.z + (dz / d) * 10 };
-        void this.d.mover.goto({ type: 'near', p, r: 3 }, { timeoutTicks: 200, sprint: true }).then(() => {
+        void this.d.mover.goto({ type: 'near', p, r: 3 }, { timeoutTicks: 200, sprint: true, urgent: true }).then(() => {
           if (this.active === f) tg.stuck = 0;
         });
       }
@@ -1296,7 +1296,7 @@ export class CombatController {
     if (!this.d.mover.nav.busy && f.t - tg.gotoT >= 10) {
       tg.gotoT = f.t;
       f.ourGoto = true;
-      void this.d.mover.goto({ type: 'block', p: c }, { timeoutTicks: 200, sprint: true }).then((r) => {
+      void this.d.mover.goto({ type: 'block', p: c }, { timeoutTicks: 200, sprint: true, urgent: true }).then((r) => {
         if (this.active !== f || f.tg !== tg) return;
         if (!r.ok && r.reason !== 'interrupted') tg.cover = undefined; // try another cell (or fight on)
       });

@@ -528,7 +528,7 @@ interface Active {
    * and the goal is not in it. The falls that hurt (level 2) then plan within a near walk's bound (closedBound).
    */
   closed?: boolean;
-  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder'>;
+  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent'>;
   pathOpts: PathOptions;
   path: PathNode[];
   status: PathResult['status'] | undefined;
@@ -721,6 +721,8 @@ export interface GateGuard {
   opened?(p: Vec3): void;
   /** the walk saw the gate at p shut again after `ticks` open. */
   closed?(p: Vec3, ticks: number): void;
+  /** a hostile near the gate at p, in words: the gate opens at once (no wait for the animals at it). */
+  threat?(p: Vec3): string | undefined;
 }
 /** Track RF29: ticks a walk waits at a crowded pen gate (GateGuard.crowd) before it ends `gate_crowded` (or opens it: gateForce). */
 export const GATE_WAIT = 100;
@@ -1275,7 +1277,7 @@ export class Navigator {
       if (k !== undefined && this.blacklist.has(k)) skipped.push(k);
     }
     const nothingLeft = members ? members.length === 0 : skipped.length > 0;
-    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder'> = {
+    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent'>> & Pick<GotoOptions, 'maxWay' | 'digWay' | 'maxWalk' | 'gateForce' | 'partialUnder' | 'urgent'> = {
       timeoutTicks: options.timeoutTicks ?? 6000,
       replanOnCorrection: options.replanOnCorrection ?? true,
       sprint: options.sprint ?? true,
@@ -1295,6 +1297,7 @@ export class Navigator {
       ...(options.maxWalk !== undefined ? { maxWalk: options.maxWalk } : {}), // Track RF28: the walk's own cap
       ...(options.digWay === false ? { digWay: false } : {}), // this goto never digs a way
       ...(options.gateForce ? { gateForce: true } : {}), // Track RF29: a crowded pen gate opened after the wait
+      ...(options.urgent ? { urgent: true } : {}), // Track RF29: a pen gate opened with no wait
       ...(options.partialUnder !== undefined ? { partialUnder: options.partialUnder } : {}), // Track RF29: a spot up high
     };
     return new Promise((resolve) => {
@@ -4514,13 +4517,22 @@ export class Navigator {
    */
   private gateWait(a: Active, run: ActionRun, p: Vec3): boolean {
     const g = this.gateGuard!;
+    const at = `(${p.x}, ${p.y}, ${p.z})`;
+    // an urgent walk (the flee, a shelter run) or a hostile near: no wait for sheep, no hand swapped; closed behind all
+    // the same (scheduleClose) and an animal out still said (opened / closed)
+    const hurry = a.opts.urgent ? 'an urgent walk' : g.threat?.(p);
+    if (hurry) {
+      run.gateOk = true;
+      const who = g.crowd(p);
+      if (who) this.log.info(`goto: the gate ${at} opened at once (${hurry}), ${who}`);
+      return false;
+    }
     if (run.gateSince === undefined) {
       run.gateSince = a.t;
       g.arrive?.(p);
     }
     const who = g.crowd(p);
     const waited = a.t - run.gateSince;
-    const at = `(${p.x}, ${p.y}, ${p.z})`;
     if (!who) {
       run.gateOk = true;
       if (run.gateWho !== undefined) this.log.info(`goto: the gate ${at} is clear after ${plural(waited, 'tick')}`);

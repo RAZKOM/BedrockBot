@@ -331,6 +331,11 @@ in 3 of 4 pen runs. Every fence gate a walk opens goes through the navigator's d
 then closed behind by any walk, also a fight's chase (`combat.approach` walks without `closeDoors`; on BDS a `!get
 red_wool` that fell back to `kill sheep` left the gate open and 5 animals walked out). For a guarded gate:
 
+- First the hurry (`gateWait`): `GotoOptions.urgent` (set by the flee's legs, the creeper rise, the walk to heal at home
+  and a fight's step back and to cover: pve.ts, combat.ts) or `threat(p)` (a hostile within `THREAT_RANGE` 16 of the
+  gate, `THREAT_DY` 8 up or down; no reachability is read, a boxed one counts too) opens the gate at once with no
+  `arrive` and no wait (`goto: the gate (x, y, z) opened at once (a zombie 6.3 off), a sheep 0.8 from it`). The close
+  behind and the escape check are as for any pass.
 - `arrive` once, when the body stands at the gate: a held item in `TEMPT_ITEMS` (`BREED_FOOD` and the other tempt
   items) is swapped for an empty hotbar slot, else one with no such item.
 - `crowd` every tick before the click: the pen's animal (`penAnimal`: passive or neutral, not a player, fish, bat or

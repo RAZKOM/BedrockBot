@@ -86,6 +86,12 @@ export interface GotoOptions {
    * a pen). Default false.
    */
   gateForce?: boolean;
+  /**
+   * Track RF29 follow-up: an urgent walk (the flee, the creeper rise, the walk to heal at home, a fight's step back or
+   * to cover). A pen's gate on its way opens at once, with no wait for the animals at it; it is still closed behind and
+   * an animal out is still said. Default false.
+   */
+  urgent?: boolean;
   /** close a trapdoor (hatch) the goto opened in a floor or ceiling, once the body is clear of it. Default true. */
   closeTrapdoors?: boolean;
   /** Plan around falls onto farmland (PathOptions.farmlandDropCost: the farmer, a terraced field). Default false. */

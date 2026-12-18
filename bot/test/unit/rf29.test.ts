@@ -7,7 +7,7 @@ import { BotSkills } from '../../src/skills/index.ts';
 import { GATE_THROUGH, GATE_WAIT, type GateGuard } from '../../src/skills/nav/navigator.ts';
 import type { NavActions } from '../../src/skills/nav/index.ts';
 import type { Goal } from '../../src/skills/nav/goals.ts';
-import { GATE_CHECK_TICKS, GATE_CLEAR, GATE_LEFT_MAX, GATE_LEFT_TICKS, PenGateGuard, TEMPT_ITEMS } from '../../src/skills/food/gate.ts';
+import { GATE_CHECK_TICKS, GATE_CLEAR, GATE_LEFT_MAX, GATE_LEFT_TICKS, PenGateGuard, TEMPT_ITEMS, THREAT_DY, THREAT_RANGE } from '../../src/skills/food/gate.ts';
 import { GATE_CROWDED, leavePen, LEAVE_TRIES, penAside, walkSkips, type Pen } from '../../src/skills/food/pen.ts';
 import { eggsStatusLast } from '../../src/tasks/process/eggs.ts';
 import { fishStatusLast } from '../../src/tasks/process/food.ts';
@@ -89,6 +89,15 @@ describe('RF29 the guard: no pen gate opens with an animal of the pen at it', ()
     mobs.push(ent(8, 'chicken', 3.5, 0.9));
     expect(g.crowd(gate)).toBe('a chicken 0.4 from it');
     expect(g.pen(gate)).toBe(true);
+    // a hostile within THREAT_RANGE of the gate (and THREAT_DY up or down): the walk does not wait (the zombie above)
+    expect(THREAT_RANGE).toBe(16);
+    expect(g.threat(gate)).toBe('a zombie 1.0 off');
+    mobs.splice(mobs.findIndex((m) => m.type.endsWith('zombie')), 1);
+    expect(g.threat(gate)).toBeUndefined(); // sheep, chickens, a cow, a player: none
+    mobs.push(ent(10, 'creeper', 3.5, -30), ent(11, 'zombie', 3.5, 10.5, THREAT_DY + 2));
+    expect(g.threat(gate)).toBeUndefined(); // 30 off; 10 off but too far up
+    mobs.push(ent(9, 'skeleton', 3.5, 15.5));
+    expect(g.threat(gate)).toBe('a skeleton 15.0 off');
     // a gate with no pen behind it (a garden gate in a wall of air)
     w.set(20, 0, 20, 'fence_gate');
     expect(g.crowd({ x: 20, y: 0, z: 20 })).toBeUndefined();
@@ -330,6 +339,24 @@ describe('RF29 the navigator at a pen gate', () => {
     expect(r2.result).toEqual({ ok: true });
     expect(r2.clicks.map((c) => c.what)).toEqual(['open', 'close']);
     expect(r2.lines.some((l) => l.includes('stayed crowded (a sheep 1.0 from it); opened all the same'))).toBe(true);
+  });
+
+  it('an urgent walk (the flee, a shelter run) or a hostile near opens a crowded pen gate at once: no wait, no hand swapped; closed behind, the guard told', async () => {
+    for (const how of ['urgent', 'threat'] as const) {
+      const f = fakeGuard(Infinity);
+      const g: GateGuard = how === 'threat' ? { ...f.g, threat: () => 'a zombie 3.0 off' } : f.g;
+      const r = await walk({ guard: g, goto: how === 'urgent' ? { urgent: true } : {} });
+      expect(r.result).toEqual({ ok: true });
+      expect(r.clicks.map((c) => c.what)).toEqual(['open', 'close']);
+      expect(f.calls[0]).toBe('opened'); // no arrive: the hand as it is
+      expect(f.calls.slice(1)).toEqual([expect.stringMatching(/^closed \d+$/)]);
+      expect(r.lines.some((l) => l === `goto: the gate (0, -60, 5) opened at once (${how === 'urgent' ? 'an urgent walk' : 'a zombie 3.0 off'}), a sheep 1.0 from it`)).toBe(true);
+      expect(r.lines.some((l) => l.startsWith('goto: waiting at the gate'))).toBe(false);
+      expect(r.gen.blockAt(0, -60, 5)?.states.open_bit).toBe(0);
+      // and through in about the time of an uncrowded gate: no 5 s wait
+      const clear = await walk({ guard: fakeGuard(0).g });
+      expect(r.ticks).toBeLessThan(clear.ticks + 10);
+    }
   });
 
   it(`the gate is shut as soon as the body is ${GATE_THROUGH} past its middle, with the view as it is: fewer ticks open than a stop on the next cell`, async () => {

@@ -121,6 +121,10 @@ pen, a fight that chases into one, `!goto` and the walk home. For each pass the 
    got out, one line says so: `pen: a chicken got out by the gate at 20264 95 -462; not chased`. The bot does not
    chase or kill it.
 
+**Danger comes first.** When the bot is fleeing, running to shelter or to heal at home, stepping back in a fight, or
+when a hostile is within 16 blocks of the gate, it does not wait for the animals and keeps its hand as it is: the gate
+opens at once. It is still closed behind, and an animal that got out is still said.
+
 Every walk closes a pen's gate behind it, even with `closeDoors` off. To leave a pen whose gate stays crowded, the bot
 steps back to the far side and tries again, twice. On the third try it goes out anyway, so it is never shut in. Even
 standing in the open gateway, the bot does not stop animals: in a test, chickens and lambs slipped past it.

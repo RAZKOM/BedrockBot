@@ -1054,7 +1054,7 @@ export class PveController {
       new RiseProcess({
         on: () => this.settings.get('creeperRise'),
         view: () => this.riseView(),
-        goto: (p, timeoutTicks) => this.mover.goto({ type: 'block', p }, { allowBreak: false, allowPlace: true, timeoutTicks }),
+        goto: (p, timeoutTicks) => this.mover.goto({ type: 'block', p }, { allowBreak: false, allowPlace: true, timeoutTicks, urgent: true }),
         cancel: () => {
           if (this.mover.nav.busy) this.mover.cancel();
         },
@@ -1148,7 +1148,7 @@ export class PveController {
         blocked: (me, to) => this.homeWayBlock(me, to),
         fleeing: () => this.flyHandover() || this.processes.active === this.fleeProcess,
         userIds: () => this.processes.userProcesses(),
-        goto: (p, timeoutTicks) => this.mover.goto({ type: 'block', p }, { timeoutTicks }),
+        goto: (p, timeoutTicks) => this.mover.goto({ type: 'block', p }, { timeoutTicks, urgent: true }),
         cancel: () => {
           if (this.mover.nav.busy) this.mover.cancel();
         },
@@ -3973,7 +3973,7 @@ class FleeProcess extends BaseProcess {
       c.log.info(`flee: a long leg from ${bareType(archer.type)} at ${dist(entityFeet(archer), me).toFixed(1)} (to ${followRunRadius(nearest).toFixed(0)} from it)`);
     }
     const jump = phase === 'far' && archer !== undefined && c.rules.sprintJump && c.food() > SPRINT_JUMP_FOOD;
-    const legOpts: GotoOptions = { timeoutTicks: 1200, sprint: true, ...(jump ? { sprintJump: true } : {}), ...(phase === 'home' && ahead ? { closeDoors: true } : {}) };
+    const legOpts: GotoOptions = { timeoutTicks: 1200, sprint: true, urgent: true, ...(jump ? { sprintJump: true } : {}), ...(phase === 'home' && ahead ? { closeDoors: true } : {}) }; // urgent: Track RF29, no wait at a pen gate
     if (c.rules.fleeNoFall) legOpts.hurtFalls = false; // Track M12: no fall that costs health on the run
     const id = ++this.gotoId;
     this.walking = true;

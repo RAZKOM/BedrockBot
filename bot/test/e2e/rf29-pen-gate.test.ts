@@ -14,6 +14,8 @@
 //            it is put back for the next run. The crowd keeps the gate shut in most runs (the rule: 3 of 10 opened it,
 //            the rest worked over the fence or left the work with a line), so the case asks for 2 runs with the gate
 //            opened, enough to see the pass itself.
+//   hostile  a zombie boxed 6 off the gate (difficulty easy for the case): `!goto` into the pen and out through the
+//            crowded gate opens it at once, no wait, and shuts it behind; none out
 //   gateway  (RF29_MEASURE=1) the open gate with the bot standing in it and the animals crowded behind it, 30 s; then
 //            the same with the bot away: how many walk out (whether a body in the gateway blocks them)
 // Every open and close of the gate the bot saw (its block updates, in ticks) goes into the notes.
@@ -241,6 +243,49 @@ describe.skipIf(!E2E)('@bds home: no animal leaves a crowded pen through its gat
     expect(escapes).toEqual([]);
     expect(entered, 'the bot still goes into the pen').toBeGreaterThanOrEqual(Math.min(2, RUNS));
   }, 1_800_000);
+
+  it('a hostile near: a walk through the crowded gate opens it at once (no 5 s wait), shuts it behind, none out', async () => {
+    const b = bot!;
+    // a zombie in a closed stone box 6 west of the gate, outside the pen (a mob needs a difficulty above peaceful)
+    const zx = gate.x - 6;
+    const zz = gate.z - 2;
+    const box = (block: string, y0 = F - 1, y1 = F + 2) => homeCmd('fill', String(zx - 1), String(y0), String(zz - 1), String(zx + 1), String(y1), String(zz + 1), block, ...(block === 'stone' ? ['hollow'] : []));
+    try {
+      await teleport(b, centre(home));
+      await homeCmd('difficulty', 'easy');
+      await box('stone');
+      await homeCmd('summon', 'zombie', String(zx + 0.5), String(F), String(zz + 0.5));
+      await until(() => ([...b.built.mobility!.world.entities.values()].some((e) => e.type.endsWith('zombie')) ? true : undefined), 10_000, 'the zombie seen');
+      for (const [to, what] of [[{ x: pen.x + 3, y: F, z: pen.z + 4 }, 'in'], [home, 'out']] as const) {
+        await crowd();
+        await sleep(300);
+        const seen0 = seen.length;
+        const logs0 = b.logs.length;
+        const t0 = Date.now();
+        const said0 = b.said.length;
+        await b.command(`!goto ${to.x} ${to.y} ${to.z}`);
+        await until(() => (b.processes.busy() ? true : undefined), 10_000, 'the walk begun').catch(() => undefined);
+        await until(() => (b.processes.busy() ? undefined : true), 60_000, 'the walk over');
+        const replies = b.said.slice(said0).join(' / ');
+        const secs = (Date.now() - t0) / 1000;
+        await sleep(2000);
+        const lines = b.logs.slice(logs0).filter((l) => l.includes(' gate ') && !l.includes('goto {')).map((l) => l.replace(/^\S+ \w+ /, ''));
+        const me = b.built.mobility!.loop.state.pos;
+        const out = await outside(b);
+        note(`hostile near, walk ${what}: "${replies}" in ${secs.toFixed(1)} s; gate open (ticks) ${spells(seen0).join(', ') || 'never'}; out: ${out.join(', ') || 'none'}; ${lines.join(' | ')}`);
+        expect(lines.some((l) => l.includes('waiting at the gate')), `no wait at the gate (walk ${what})`).toBe(false);
+        expect(spells(seen0).length, `the gate opened (walk ${what})`).toBeGreaterThan(0);
+        expect(inside(me), `the bot ${what} the pen`).toBe(what === 'in');
+        expect(await gateShut(b), `the gate shut (walk ${what})`).toBe(true);
+        expect(out).toEqual([]);
+      }
+    } finally {
+      await homeCmd('kill', '@e[type=zombie]').catch(() => undefined);
+      await homeCmd('difficulty', 'peaceful').catch(() => undefined);
+      await box('air').catch(() => undefined);
+      await box('grass_block', F - 1, F - 1).catch(() => undefined);
+    }
+  }, 240_000);
 
   it.skipIf(!MEASURE)('the open gateway with the bot in it and with no body in it: how many animals walk out in 30 s', async () => {
     const b = bot!;

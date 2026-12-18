@@ -5,7 +5,8 @@
 //
 //   1. At the gate, a food that tempts animals (wheat, seeds, carrots ...) leaves the hand (`arrive`): they stop
 //      following the bot to the gate.
-//   2. The gate opens only when no animal of the pen stands within GATE_CLEAR (2) blocks of it (`crowd`). The walk
+//   2. The gate opens only when no animal of the pen stands within GATE_CLEAR (2) blocks of it (not for an urgent
+//      walk, GotoOptions.urgent, nor with a hostile within THREAT_RANGE (16): `threat`; those open it at once) (`crowd`). The walk
 //      waits there up to GATE_WAIT_TICKS (5 s); still crowded, it ends `gate_crowded` (leavePen steps aside into the pen
 //      and tries again, and goes out anyway the third time: the bot is not shut in a pen).
 //   3. The gate is closed as soon as the body is through (GATE_THROUGH past its middle, with no look first), before the
@@ -37,6 +38,9 @@ export const GATE_CLEAR = 2;
 export const GATE_WAIT_TICKS = 100;
 /** Ticks after the gate shut before the pen's animals are checked. */
 export const GATE_CHECK_TICKS = 20;
+/** A hostile this near the gate (horizontal; and THREAT_DY up or down) opens it at once: no wait for the animals. */
+export const THREAT_RANGE = 16;
+export const THREAT_DY = 8;
 /** A gate a walk opened and left open this long (ticks) is closed by the guard. */
 export const GATE_LEFT_TICKS = 40;
 /** How long (ticks) the guard waits for the body to come within reach of a gate left open. */
@@ -151,6 +155,22 @@ export class PenGateGuard {
       if (d <= GATE_CLEAR && (!best || d < best.d)) best = { e, d };
     }
     return best ? `${a(bareType(best.e.type))} ${best.d.toFixed(1)} from it` : undefined;
+  }
+
+  /**
+   * A hostile within THREAT_RANGE of the gate at p (and THREAT_DY up or down), in words (`a zombie 5.2 off`): the walk
+   * does not wait for the animals at it. No reachability is read: one behind a wall counts too, which costs only the wait.
+   */
+  threat(p: Vec3): string | undefined {
+    let best: { e: EntityInfo; d: number } | undefined;
+    for (const e of this.d.entities()) {
+      if (e.username !== undefined || classifyEntity(e.type) !== 'hostile') continue;
+      const f = entityFeet(e);
+      if (Math.abs(f.y - p.y) > THREAT_DY) continue;
+      const d = Math.hypot(f.x - (p.x + 0.5), f.z - (p.z + 0.5));
+      if (d <= THREAT_RANGE && (!best || d < best.d)) best = { e, d };
+    }
+    return best ? `${a(bareType(best.e.type))} ${best.d.toFixed(1)} off` : undefined;
   }
 
   /** The walk stands at the gate at p: a tempting food out of the hand (an empty slot, else one with no such food). */
