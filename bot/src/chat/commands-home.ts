@@ -83,6 +83,8 @@ export function buildRuns(processes: { userProcesses(): readonly { name: string 
 export const HOME_COMMANDS = ['unload', 'put', 'stock', 'chests', 'boxes'] as const; // boxes; put (Track RF33)
 /** Track RF33: `!put` walks to a container at most this far (blocks, level). */
 export const PUT_RANGE = 64;
+/** Track EC1 (RC34): a `!put` says a start line only before a walk longer than this (blocks); else only its end line. */
+export const PUT_SAY_WALK = 16;
 
 const PUT_USAGE = 'usage: !put <item> [n] in x y z | !put <item> [n] in ender | !put slot <0..35> in x y z|ender';
 
@@ -783,9 +785,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       const at = a.at;
       const b = world.blockAt(at);
       if (b?.name.replace(/^minecraft:/, '') === ENDER_CHEST) return reply(`put: that is an ender chest: !put ${'slot' in a ? `slot ${a.slot}` : `${a.item} ${a.n}`} in ender`); // Track EC1
-      if (!b || !isHomeContainer(b.name)) return reply(`put: ${b ? `the ${b.name.replace(/^minecraft:/, '')}` : 'nothing loaded'} at ${fmtPos(at)} is no chest or barrel`);
+      // Track EC1 (RC34): the range first: a chest far off is not loaded, and is not said to be no chest
       const me = mob.position();
-      if (me && Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z) > PUT_RANGE) return reply(`put: ${fmtPos(at)} is more than ${PUT_RANGE} blocks off: come nearer first`);
+      const off = me ? Math.hypot(at.x + 0.5 - me.x, at.z + 0.5 - me.z) : 0;
+      if (off > PUT_RANGE) return reply(`put: ${fmtPos(at)} is more than ${PUT_RANGE} blocks off: come nearer first`);
+      if (!b) return reply(`put: ${fmtPos(at)} is not loaded for me (out of view): come nearer first`);
+      if (!isHomeContainer(b.name)) return reply(`put: the ${b.name.replace(/^minecraft:/, '')} at ${fmtPos(at)} is no chest or barrel`);
       let what: string;
       let pick: () => { slot: number; count: number; name: string }[];
       if ('slot' in a) {
@@ -810,7 +815,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         what = `${first.reduce((a, m) => a + m.count, 0)} ${item}`;
         pick = () => putPick(inv.slots, item, n, keep());
       }
-      reply(`put: ${what} into the ${b.name.replace(/^minecraft:/, '')} at ${fmtPos(at)}${processes.paused ? ' (held: !resume)' : ''}`, 'quiet');
+      // Track EC1 (RC34): one line, at the end; a short start line only before a long walk or when held
+      if (off > PUT_SAY_WALK || processes.paused) reply(`putting ${what} into the ${b.name.replace(/^minecraft:/, '')} at ${fmtPos(at)}${processes.paused ? ' (held: !resume)' : ` (${Math.round(off)} blocks off)`}`, 'quiet');
       const p = start({ kind: 'put', at, what, pick });
       void p.result.then((r) => reply(r?.kind === 'put' ? putLine(r.report, what) : 'put: stopped', 'quiet'));
     },
@@ -859,7 +865,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     }
     const no = ender.why();
     if (no) return reply(`put: ${no}`);
-    reply(`putting ${what} into my ender chest${processes.paused ? ' (held: !resume)' : ''}`, 'quiet');
+    // one line, at the end; a short start line only before a long walk to a standing one or when held
+    const use = ender.pick();
+    const me = mob.position();
+    const far = use.near ?? (ender.carried() > 0 ? undefined : use.far);
+    const off = far && me ? Math.hypot(far.x + 0.5 - me.x, far.z + 0.5 - me.z) : 0;
+    if (off > PUT_SAY_WALK || processes.paused) reply(`putting ${what} into my ender chest${processes.paused ? ' (held: !resume)' : ` (${Math.round(off)} blocks off)`}`, 'quiet');
     const moved: Record<string, number> = {};
     const p = processes.add(
       new WorkProcess(

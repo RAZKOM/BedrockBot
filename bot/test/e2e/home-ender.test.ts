@@ -61,12 +61,16 @@ describe.skipIf(!E2E)('@bds home: the bot\'s ender chest (Track EC1)', () => {
     await mob.loop.waitTicks(10);
   };
 
+  /** the lines said since the last `run` (RC34: a `!put` near the bot says one line, at its end). */
+  let lastLines: string[] = [];
   const run = async (b: HomeBot, cmd: string, end: (s: string) => boolean, ms = 120_000): Promise<string> => {
     const from = b.said.length;
     const t0 = Date.now();
     await b.command(cmd);
     const line = await b.reply(end, from, ms);
-    notes.push(`${cmd} -> ${b.said.slice(from).join(' | ')} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    await sleep(300);
+    lastLines = b.said.slice(from);
+    notes.push(`${cmd} -> ${lastLines.join(' | ')} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
     return line;
   };
 
@@ -102,6 +106,7 @@ describe.skipIf(!E2E)('@bds home: the bot\'s ender chest (Track EC1)', () => {
     await until(() => (inv.count('diamond') === 20 ? true : undefined), 10_000, '20 diamonds in the model');
     const put = await run(b, '!put diamond 5 in ender', (s) => s.startsWith('put: '), 60_000);
     expect(put).toMatch(/^put: 5 diamond into my ender chest, left standing at -?\d+ -?\d+ -?\d+ \(no Silk Touch pickaxe/);
+    expect(lastLines).toEqual([put]); // one line, at the end (no walk)
     const at = standing(b);
     expect(at).toHaveLength(1);
     expect((await b.truth.counts(b.name)).diamond).toBe(15);

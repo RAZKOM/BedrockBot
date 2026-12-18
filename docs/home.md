@@ -21,7 +21,7 @@ All these commands are for the owner and need a bot that can walk.
 | `!unload all` | the same, and empty the full shulker boxes it carries first |
 | `!unload junk` | take the junk out of the chests at home and throw it away ("Junk out of the chests") |
 | `!put <item> [n] in x y z` / `!put slot <0..35> in x y z` | put carried items into that one chest or barrel (within 64 blocks), nothing else moved: `!put bundle in 322 64 -56`; `!put elytra 1 in ...` puts a spare, never the elytra the bot flies with (`!put slot` names any stack) |
-| `!put <item> [n] in ender` / `!put slot <0..35> in ender` | put carried items into the bot's own ender chest ("The ender chest") |
+| `!put <item> [n] in ender` / `!put slot <0..35> in ender` | put carried items into the bot's own ender chest ("The ender chest"); a put says one line when it is done (and `putting ...` first only before a walk of more than 16 blocks) |
 | `!stock [item]` | what the chests hold, from memory: `!stock coal`, `!stock shulker`; no item: the totals; what the bot's ender chest holds is counted and said apart (`5 in my ender chest`) |
 | `!stock ender` | what the bot's ender chest held when it last opened one, and the ender chests it knows |
 | `!chests` | the containers the bot knows, by family ("What goes where") |
@@ -342,6 +342,7 @@ it goes.
 | a teleport during the chest read | the chest job ends where the bot lands and it does not walk back (a log line says so) |
 | `unload: not now: a !test inv full save ... waits for its restore (!test inv restore first)` | `!test inv restore` first ([inventory.md](inventory.md)) |
 | `put: 5 diamond into my ender chest, left standing at x y z (no Silk Touch pickaxe to pick it up ...)` | give the bot a Silk Touch pickaxe; it picks that one up the next time it uses it |
+| `put: x y z is not loaded for me (out of view): come nearer first` | the chest is too far for the bot to see; bring it within 64 blocks |
 | `put: I carry no ender chest and know none near (!get ender_chest makes one)` | `!get ender_chest`, or place one near the bot |
 | `get ender_chest: ... 1 eye of ender short ...` | put an eye of ender in a chest at home; `!get obsidian` for the obsidian |
 | `put: a Mending elytra never goes into the ender chest` | it stays with the bot or at home |
