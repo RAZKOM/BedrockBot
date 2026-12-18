@@ -24,7 +24,7 @@ import { setStash, Stash, stashFor, stepLine } from '../skills/container/stash.t
 import { heldBySave } from '../skills/test/guard.ts';
 import { throwAway, throwDeps } from '../skills/inventory/thrown.ts';
 import { breakBlocker } from '../skills/nav/actions.ts';
-import { lookup, lookupMulti, parseGetArgs, unknownReply, type Lookup } from '../skills/items/catalog.ts';
+import { DEFAULT_COUNTS, lookup, lookupMulti, parseGetArgs, unknownReply, type Lookup } from '../skills/items/catalog.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
@@ -115,6 +115,13 @@ export class GetController {
 
   /** Track BK1: the bow's kit from the stock first (undefined: `!get` never takes from a chest). */
   stock: GetStock | undefined;
+  /**
+   * Track NP1: `!get obsidian` by water on still lava (chat/commands-portal-build.ts, the setting `obsidianFromLava`):
+   * the process it started, or false when the route does not apply (the mine then, as before).
+   */
+  lava: { run(n: number, reply: (m: string, tag?: TagLike) => void): Process | false } | undefined;
+  /** Track NP1: the lava route's process (`!get stop`, `!get status`). */
+  private lavaProc: Process | undefined;
   /** Track BK1: the stock step running (`!get stop`, `!get status`). */
   stockJob: { item: string; n: number; from: string; process: Process; startedAt: number } | undefined;
 
@@ -195,6 +202,17 @@ export class GetController {
     if (p && this.runStock(line, p.name.toLowerCase(), p.count, reply)) return;
     // a smelted item (`iron_ingot`, `glass`) is mined or gathered, then smelted: the obtain job's (plain `!get iron` still mines raw iron)
     if (p && smeltInputsOf(p.name) && this.obtain?.run(line, p.name, p.count, reply)) return;
+    // Track NP1: obsidian made from still lava when the setting and the kit allow it (else mined)
+    if (p && this.lava && /^obsidians?$/.test(p.name.toLowerCase().replace(/^minecraft:/, ''))) {
+      this.obtain?.stop();
+      this.stopStock();
+      this.clearJob();
+      const started = this.lava.run(p.count ?? DEFAULT_COUNTS.mine, reply);
+      if (started) {
+        this.lavaProc = started;
+        return;
+      }
+    }
     const f: Lookup = multi ? { ...multi.items[0]!, item: multi.items.map((x) => `${x.count} ${x.item}`).join(', '), count: multi.items.reduce((a, x) => a + x.count, 0), command: multi.command, doing: `mining ${multi.items.map((x) => x.target).join(', ')} in one trip` } : lookup(p!.name, p!.count);
     if (f.strategy === 'unknown') {
       if (p && this.obtain?.run(line, p.name, p.count, reply)) return;
@@ -244,6 +262,7 @@ export class GetController {
 
   /** The process `!get` started, if it still runs; else any running gather / mine / food / farm. */
   private running(): Process | undefined {
+    if (this.lavaProc && !this.lavaProc.done) return this.lavaProc; // Track NP1
     const p = this.job?.process;
     if (p && !p.done) return p;
     const names = new Set(Object.values(GET_PROCESSES));

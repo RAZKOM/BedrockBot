@@ -5,7 +5,7 @@
 //   find    the remembered `portal` waypoint of this dimension (world/dimension.ts dimWaypointName:
 //           `portal` in the overworld, `nether_portal` in the Nether), else the nearest `portal` block
 //           within `portalRadius` (loaded columns, then the world cache's marks); none: fails with what
-//           is missing (this track does not build portals)
+//           is missing (`!portal build` builds one: chat/commands-portal-build.ts)
 //   walk    to the cell in front of or behind the portal's lowest block (the portal is 1 thick; its
 //           `portal_axis` says which way it faces); a far waypoint first gets a `near` walk to it
 //   enter   one step in by hand (the planner never walks into a portal: `portal` is a hazard in
@@ -16,7 +16,8 @@
 //           onto a magma floor sneaking where nothing in front stands; nowhere to step off: one wait, then `stuck`)
 //   arrive  the server's dimension_change_ack (world/dimension.ts answers it), chunks around, the
 //           portal block at the arrival recorded as this dimension's `portal` waypoint and the
-//           departure portal as the other's; then one step out of the portal
+//           departure portal as the other's (and both in the portal book, Track NP1); then one step out of the
+//           portal, a place to stand made first where there is none (Track NP1: fixArrival)
 //
 // FireProcess: when the bot burns and loses health (skills/survival/fire.ts BurnWatch), it gets to a cell that does not
 // burn and is not next to fire or lava and eats. the fire it stands in is put out, the ways out are tried
@@ -78,10 +79,18 @@ export interface PortalDeps {
   radius?: () => number;
   log?: Logger;
   now?: () => number;
+  /** Track NP1: a trip left through the portal `from` (its lowest block) and came out of `to` (the portal book). */
+  onTrip?(from: { dim: number; pos: Vec3 }, to: { dim: number; pos: Vec3 }): void;
+  /**
+   * Track NP1: the arrival portal has no cell to step out onto (over lava, a drop, in a wall): make one (skills/portal/
+   * frame.ts arrivalFix: natural blocks dug, throwaway blocks into the floor, never the frame); what was done, else
+   * undefined.
+   */
+  fixArrival?(base: Vec3): Promise<string | undefined>;
 }
 
 /** `stuck` (Track NQ1): the body is in a portal it cannot step off and in again (nothing to stand on in front of it). */
-export type PortalOutcome = SkillResult & { from?: number; to?: number; departure?: Vec3; arrival?: Vec3; ms?: number; stuck?: boolean };
+export type PortalOutcome = SkillResult & { from?: number; to?: number; departure?: Vec3; arrival?: Vec3; ms?: number; stuck?: boolean; /** Track NP1: what made a place to stand in front of the arrival portal. */ platform?: string };
 
 export type PortalPhase = 'find' | 'walk' | 'enter' | 'wait' | 'arrive' | 'out';
 
@@ -338,7 +347,7 @@ export class PortalProcess extends BaseProcess {
       ok: false,
       reason:
         `no nether portal known in the ${dimensionName(this.from)}: no ${wpName} waypoint and no portal block within ${radius} blocks ` +
-        '(build and light one, or stand in front of one and say !wp set portal; this bot does not build portals)',
+        '(!portal build makes one, or stand in front of one and say !wp set portal)',
     };
   }
 
@@ -404,12 +413,24 @@ export class PortalProcess extends BaseProcess {
       this.d.waypoints.set(dimWaypointName(this.target, 'portal'), near, { auto: true });
       if (this.departure && this.from !== this.target) this.d.waypoints.set(dimWaypointName(this.from, 'portal'), this.departure, { auto: true });
     }
+    if (near && this.departure && this.from !== this.target) this.d.onTrip?.({ dim: this.from, pos: this.departure }, { dim: this.target, pos: near });
     // out of the portal (else the next trip needs a step out first, and the planner treats it as a hazard)
     this.phase = 'out';
+    let platform: string | undefined;
     if (near) {
       // (Track NQ1: in front of any column of the portal, a step up, beside the frame: entryCells; the whole box off the
       // portal, else the next trip through it waits in vain. A magma floor is no place to stand: the body stays in.)
-      const out = entryCells((p) => world.blockAt(p), near, (p) => feetIn(this.d.grid, p), true);
+      let out = entryCells((p) => world.blockAt(p), near, (p) => feetIn(this.d.grid, p), true);
+      if (!out.length && this.d.fixArrival) {
+        // Track NP1: nothing to stand on in front of it (over lava, a drop, a wall): a place made, never the frame broken
+        this.line = `making a place to stand in front of the portal at ${near.x} ${near.y} ${near.z}`;
+        platform = await this.d.fixArrival(near);
+        if (t !== this.token) return undefined;
+        if (platform) {
+          await this.d.loop.waitTicks(4);
+          out = entryCells((p) => world.blockAt(p), near, (p) => feetIn(this.d.grid, p), true);
+        }
+      }
       if (out.length) {
         const goal: NavGoal = out.length === 1 ? { type: 'block', p: out[0]!.stand } : { type: 'any', goals: out.map((e) => ({ type: 'block' as const, p: e.stand })) };
         const me = this.d.position() ?? here;
@@ -423,7 +444,7 @@ export class PortalProcess extends BaseProcess {
       }
     }
     if (t !== this.token) return undefined;
-    return { ok: true, from: this.from, to: this.target, ...(this.departure ? { departure: this.departure } : {}), ...(near ? { arrival: near } : {}), ...(ms !== undefined ? { ms } : {}) };
+    return { ok: true, from: this.from, to: this.target, ...(this.departure ? { departure: this.departure } : {}), ...(near ? { arrival: near } : {}), ...(ms !== undefined ? { ms } : {}), ...(platform ? { platform } : {}) };
   }
 }
 

@@ -26,6 +26,7 @@
 // change of dimension drops every user process but the portal trip, so the anchor is put back then.
 //
 // Behind `recover` (off: risky features ship off until they have fetched on the Realm).
+import { bookTrip } from './portal-book.ts';
 import { dimensionWords, waypointStoreOf } from '../chat/commands-nav.ts';
 import { survivalKitOf } from '../chat/commands-survival.ts';
 import { homeControlOf } from '../chat/commands-home.ts';
@@ -816,6 +817,7 @@ export function registerRecoverCommands(d: CommandDeps): RecoverControl | undefi
           position: () => (mob.loop.state.ready ? mob.loop.state.pos : undefined),
           radius: () => d.settings.get('portalRadius'),
           log,
+          onTrip: bookTrip(d.task), // Track NP1: both portals into the book
         }),
       );
       return p.result;

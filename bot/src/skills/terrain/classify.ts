@@ -126,6 +126,11 @@ const PROTECT_NAMES = new Set([
 
 const UNKNOWN_BOXES: readonly Box[] = Object.freeze([Object.freeze([0, 0, 0, 1, 1.5, 1] as const)]);
 
+/** Track NP1: a block that falls when nothing holds it (sand, gravel, concrete powder, an anvil, ...). */
+export function isGravityName(name: string): boolean {
+  return GRAVITY_NAMES.has(name) || name.endsWith('concrete_powder');
+}
+
 export const LEAVES_PENALTY = 4;
 export const SLOW_PENALTY = 4;
 
@@ -147,7 +152,8 @@ export function isBuiltBlock(name: string): boolean {
   return false;
 }
 
-function isProtected(name: string): boolean {
+/** Track NP1: a block no job digs or builds into (containers, beds, spawners, a player's built blocks). */
+export function isProtected(name: string): boolean {
   return PROTECT_NAMES.has(name) || name.endsWith('_bed') || name.endsWith('shulker_box') || name.endsWith('_chest') || isBuiltBlock(name);
 }
 

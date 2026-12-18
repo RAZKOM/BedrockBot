@@ -19,6 +19,12 @@ Decisions: [0041](../decisions/0041-dimensions-portals-nether-safety.md) (dimens
 | `bot/src/tasks/process/nether-owed.ts` | Track RF19: `OwedLedger` (the items a trip parked at home and has not taken back, kept in `<server>.parked.json` beside the queue's file) and `ParkedReturn`, the chore that takes them back at home (Track RF21: walking home for them from out of the chests' reach, through `!stop`'s quiet) |
 | `bot/src/chat/commands-nether-trip.ts` | the trip wired to the bot (`wireNetherTrip`, called from chat/commands-mend.ts): its deps (the miner's tunnel view, a throwaway block placed, the very items parked fetched back), the source the mend planner prices (each portal's past trips), the fire escape's potion first, the lava edges and the planner's `maxDrop` while it runs in the Nether, a refusal asked before a trip starts |
 | `bot/src/chat/commands-portal.ts` | `!nether`, `!overworld`, `!portal` and every per-dimension rule of the afk task (one registration line in tasks/registry.ts) |
+| `bot/src/skills/portal/frame.ts` | Track NP1, pure: the frame (`Frame`, `frameCells`, `insideCells`, `obsidianFor`, `parseFrameSize`), the site rules (`checkSite`, `chooseSite`), `isLit`, the arrival's place to stand (`arrivalFix`) |
+| `bot/src/skills/portal/job.ts` | Track NP1: `PortalBuildJob` (fetch, walk, dig, the builder's placing, light, verify) on injected deps |
+| `bot/src/skills/portal/lava.ts` | Track NP1: obsidian from still lava (`pourSites`, `LavaObsidianJob`) |
+| `bot/src/tasks/process/portal-build.ts` | Track NP1: `PortalBuildProcess`, `LavaObsidianProcess` and their end lines |
+| `bot/src/tasks/portal-book.ts` | Track NP1: `PortalBook`, the portals known (`<server>.portals.json` beside the queue's file), `bookTrip` (PortalDeps.onTrip by task) |
+| `bot/src/chat/commands-portal-build.ts` | Track NP1: `!portal build` / `yes` / `no` / `stop` (the preview), the book's wiring, the arrival's fix, `!get obsidian`'s lava hook (GetController `lava`) |
 | `bot/src/skills/survival/fire.ts` | `fireEscape`, `fireOuts`, `BurnWatch` (the `onfire` flag, hurts while burning) |
 | `bot/src/skills/nav/avoidance.ts` | lava sources and `LavaIndex`; spawners and lava forgotten on a dimension change |
 | small named edits | `skills/index.ts` (the surface goal refuses in the Nether), `skills/nav/navigator.ts` (`costsOverride`), `chat/commands-nav.ts` (`!top`, `!goto` / `!wp set` per dimension, `waypointStoreOf`), `skills/combat/targeting.ts` (piglins and gold), `skills/survival/index.ts` (one line: `lavaWorld`), `config/settings.ts` (`portalRadius`), `nl/*` (`nether`, `overworld` steps) |
@@ -116,7 +122,47 @@ in fire), `fireTick` (burning after leaving it), `lava`, `magma`.
   portal it arrived in (the lowest portal block of the nearest column) as the new dimension's `portal` waypoint and the
   one it left through as the old one's, and steps out of the portal (by hand: its own cell is a hazard to the planner).
 - The Nether side: BDS links to a portal within range of (x / 8, z / 8) or builds one with an obsidian platform; back
-  through it, the player arrives in the original portal (e2e: within 1 block of it). The bot builds no portals.
+  through it, the player arrives in the original portal (e2e: within 1 block of it).
+- **The arrival's place to stand** (Track NP1, `PortalDeps.fixArrival`, `!nether` / `!overworld` only): when no cell to
+  step out onto exists (`entryCells` empty), `arrivalFix` picks the side (in front of or behind the portal) needing the
+  fewest changes: a floor block (a throwaway) into air, liquid or fire under each column's front cell, the natural blocks
+  in its feet and head cells dug, never obsidian or a portal, never a block with a liquid beside it or a gravity block
+  over it. A side that needs a forbidden dig is not used; no side: the old `stuck` path. The quartz trip keeps its own
+  front floor (NQ2 `frontFloors`).
+- **The book** (Track NP1): every crossing calls `PortalDeps.onTrip(from, to)`; `PortalBook.trip` notes both ends
+  (`samePortal`: within `SAME_PORTAL_R` of a known one is that one) and links them; the build marks `built`, the
+  arrival's fix `platform`. Kept in `<server>.portals.json`, written atomically.
+
+## Building a portal (Track NP1)
+
+- **The frame**: `origin` is the bottom-row corner cell, the frame spans `axis` with `w` x `h` cells; corners are left
+  out by default (BDS lights a frame without them). The bottom row is sunk into the floor: the inside's floor is the
+  obsidian and level with the ground, so the trip's step in needs no jump (`entryCells` finds the front cells as for any
+  portal).
+- **The site** (`checkSite`, cheapest checks first): loaded; the bottom row's cells are natural full blocks (dug and
+  replaced), obsidian or air (a resumed build) with no gravity block over them; the cells above, up to `h - 1`, are air
+  or plants (dug); a front stand on at least one side, level or one up; nothing protected (`isProtected`: built blocks,
+  containers, beds, ...) within `BUILD_NEAR` 2 of the frame's box, nor over it up to `ROOF_UP` 24 (a hall wider than the
+  margin); no liquid touching it; no lava within `LAVA_NEAR` 3.
+  `chooseSite` tries both axes for every column within `SITE_RADIUS` 8 and floor heights from 4 under to 3 over the
+  target, and keeps the cheapest: digs, plus 3 for a single side, plus half the distance and the height difference.
+  The refusal sums the reasons (`inside a build (40); ...`).
+- **The job**: checks the site again; the obsidian short is fetched with Supply (`ensure`, the carried boxes and the
+  home chests) or the job ends naming `!get obsidian`; the igniter likewise; walks in front; digs; builds the missing
+  frame cells through `BuildController.ownWork` (the builder's planner and runner, so its scaffold, reach and placing
+  rules), up to `BUILD_ROUNDS` 3; checks every frame cell and a clear inside; clicks the top of each bottom-row inside
+  cell with flint and steel (then a fire charge) and waits `LIGHT_WAIT_TICKS` 40 for the portal blocks; a fire that
+  made none is put out. `!portal stop` pauses the runner, cancels the click and the skills.
+- **Never dug**: `avoidBreaking` answers `protected` for obsidian or crying obsidian beside a `portal` block, so no walk,
+  the miner or `!get obsidian` takes a lit frame. The world cache keeps `obsidian` and `portal` positions
+  (`KEEP_NAMES`), so the miner and `!nether` find them in columns not loaded.
+- **Obsidian from lava** (`obsidianFromLava`, off): a site is a lava source with air over it, a cell beside that air with
+  a whole floor block (the pour cell) and a stand one further out on a whole block with room; refused when lava is at
+  the stand's feet or head height within 2 or above it up to 6; `risky` (a fire resistance potion first, when carried)
+  when lava lies within 1 under its edge. The job pours (`skills.place` with the water bucket on the floor's top), waits
+  `POUR_WAIT` for the sources round it to turn, fills the bucket back (`ItemClicker.useOn` with the empty bucket, 3
+  tries), waits `DRY_WAIT` for the flows to dry, digs each made block that `breakBlocker` allows (so none with lava or
+  water beside it: the drop would burn) and collects. A source the water does not reach stays lava.
 - Truth `portal dim x y z axis [lit]` builds the frame; setting `portal` blocks directly does not work on BDS 1.26.60
   (they vanish again in the same tick), placing `fire` inside a complete frame lights it like flint and steel.
 
@@ -560,10 +606,15 @@ nether | the_end (or 0 | 1 | 2). The core commands keep working in the overworld
   `test/unit/rf20.test.ts` (Track RF20: `!mend stop` during the walk to the portal, the trip's result after a stop,
   `!mend status` while held, the end line's needs, the phantom warning's words),
   `test/unit/rf21.test.ts` (Track RF21: the walk home before the take after a stop out of the chests' reach, the return
-  chore's walk home and the quiet, the stop's and the typed job's lines);
+  chore's walk home and the quiet, the stop's and the typed job's lines),
+  `test/unit/np1.test.ts` (Track NP1: the frame's cells and the words, sites on flat ground, slopes, a low and a tall
+  cave, inside a build, by water and lava; the arrival's fix over lava and in a wall; a lit frame never dug; the build
+  job on a fake world, short, unlit, resumed; the preview lines; pour sites and the lava job; the book and its file);
   the fake worlds of both are in `test/unit/nether-fakes.ts`.
 - e2e on bds-nether (`BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e nether- --silent=false`, about 1.5 min):
-  `nether-portal` (`!nether`, world model, cache, waypoints, `!top`, night, `!overworld`), `nether-lava` (lava lake,
+  `nether-portal` (`!nether`, world model, cache, waypoints, `!top`, night, `!overworld`), `nether-portal-build`
+  (Track NP1: `!portal build` and `yes`, the portal blocks, `!nether` and back through it, the book, a refusal in a
+  build, `!get obsidian 2` from a lava pool), `nether-lava` (lava lake,
   magma, fire), `nether-end` (the void edge, a 2-block ledge); `nether-quartz` (`NETHER_PROBE=quartz`) and
   `nether-stay` (`NETHER_PROBE=stay`, the trip with `STAY_TRIP=1`) are probes, not gates. The shared helpers are in `bot/test/e2e/nether-truth.ts`
   (the files `bot/test/e2e/nether-*.test.ts`).

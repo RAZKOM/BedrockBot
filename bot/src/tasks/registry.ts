@@ -450,7 +450,7 @@ export const afkTask: TaskDefinition = {
       registerQuarryCommands, // !quarry, !tunnel (docs/dev/mining.md "Quarry and tunnel")
       registerPanelCommands, // !select, !offhand (the control panel's inventory menu)
       (d) => void registerBringCommands(d, { logger: ctx.logger('bring') }), // !bring, the !get stock hint (after !get and the home logistics)
-      registerPortalCommands, // !nether, !overworld, !portal, the per-dimension rules, the fire escape (docs/nether.md)
+      (d) => registerPortalCommands(d, { values: ctx.values }), // !nether, !overworld, !portal (Track NP1: !portal build, the portal book kept beside the queue's file, !get obsidian's lava route), the per-dimension rules, the fire escape (docs/nether.md)
       (d) => void registerFlyCommands(d, { containers, logger: ctx.logger('fly') }), // !fly, !land, the automatic flight of !come / !goto, the flight kit (docs/flight.md)
       (d) => void registerCraftCommands(d, { containers, logger: ctx.logger('craft') }), // !craft, !compact, the compaction step of !unload (after the home logistics; docs/crafting.md)
       (d) => void registerKitCommands(d, { respawn, clock, goHome: () => (home && pve && night && !night.wantsShelter() ? void pve.returnHome('respawn', { timeoutTicks: 6000 }) : undefined), ...(night && nightProcess ? { night: { safety: night, process: nightProcess } } : {}) }), // the dusk rule (jobDusk), the shell's blocks (shellBlocks), decision 0104; the death in a job (deathReturn, decision 0101); !get <craftable>, !get kit: the obtain job over !gather, !mine, !kill, !food, !craft (after !get and the crafter; docs/early-game.md, decision 0098)

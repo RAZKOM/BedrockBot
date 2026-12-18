@@ -32,9 +32,12 @@ const KEEP_NAMES = new Set([
   'anvil',
   'chipped_anvil',
   'damaged_anvil',
+  // Track NP1: obsidian the bot has seen (`!get obsidian` mines the known ones) and portals (`!nether` finds them)
+  'obsidian',
+  'portal',
 ]);
 
-/** Blocks the cache remembers by name and position: logs, containers, workstations, anvils, beds, spawners, ores, farmland, doors. */
+/** Blocks the cache remembers by name and position: logs, containers, workstations, anvils, beds, spawners, ores, farmland, doors, obsidian, portals. */
 export function isInteresting(name: string): boolean {
   if (KEEP_NAMES.has(name)) return true;
   if (name.endsWith('_log')) return !name.startsWith('stripped_');

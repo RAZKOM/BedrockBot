@@ -1,8 +1,8 @@
 # The Nether
 
 The bot goes through a lit nether portal into the Nether and back, remembers both ends of the portal, and keeps away
-from lava, fire and magma there.
-It does not build or light portals, and in the End it only stays away from the void edge.
+from lava, fire and magma there. Asked, it builds and lights a portal of obsidian. In the End it only stays away from
+the void edge.
 
 ## Commands
 
@@ -10,7 +10,8 @@ It does not build or light portals, and in the End it only stays away from the v
 |---|---|
 | `!nether` | walk to the overworld's `portal` waypoint (else the nearest portal block within `portalRadius`, 64 blocks), step in and wait for the server to move the bot to the Nether |
 | `!overworld` | back through the Nether's `nether_portal` waypoint (else the nearest portal block) |
-| `!portal [status]` | which dimension, the portal waypoints, the last dimension change and the fire escapes |
+| `!portal [status]` | which dimension, the portal waypoints, the last dimension change, the fire escapes and the portals it knows |
+| `!portal build [here \| x y z \| at <waypoint>] [WxH] [corners] [yes]` | a preview of a portal to build near the place named (here when none), then `!portal yes` builds and lights it; `!portal no` drops the preview, `!portal stop` stops the build |
 
 `!nether` and `!overworld` are jobs like a walk: `!stop` ends them, `!pause` holds them, and a fight or a flight can
 interrupt them.
@@ -23,6 +24,44 @@ interrupt them.
   1050 ms, 369 columns dropped; fire escapes 0`.
 - After a trip the bot has a `portal` waypoint in the overworld and a `nether_portal` waypoint in the Nether, so the
   next trip goes straight there.
+
+## Building a portal
+
+`!portal build` builds a nether portal near the bot, near `x y z` or near a waypoint, and lights it. The frame is 4 wide
+and 5 high without its corners by default (10 obsidian); `5x6` asks for another size (4x5 up to 23x23), and `corners`
+puts obsidian in the corners too (14 for 4x5). Nothing is built until you say yes:
+
+| You type | The bot says |
+|---|---|
+| `!portal build` | `portal: a 4x5 frame at 120 63 -30 spanning x (steps in from both sides; 2 blocks dug first): 10 obsidian (6 carried, 4 at home); flint_and_steel carried; about 40 s`, then `portal: !portal yes builds it; !portal no drops it` |
+| `!portal yes` | `portal: building the frame at 120 63 -30`, then `portal: built and lit at 121 64 -30 (10 obsidian placed, 2 dug) in 38 s; the portal waypoint is this one` |
+| `!portal build at base 5x6 yes` | builds a 5x6 frame near the waypoint `base` with no preview |
+| short of obsidian | `portal: short 4 obsidian: !get obsidian 4 first (a diamond pickaxe mines it), then ask again` |
+| nothing to light it with | `portal: nothing to light it with: !get flint_and_steel first, then ask again` |
+
+How the place is chosen: the bot looks within 8 blocks of the place named for a frame whose bottom row sits in level
+natural ground (so the portal is entered without a jump), with room for the whole frame above it, a floor to step in
+from at least on one side, no water or lava beside it and no lava within 3 blocks, no portal there already, and no
+player standing in it. It never builds in or beside a build: no frame within 2 blocks of a block a player placed (planks,
+bricks, glass, a chest, a bed, ...) or under one (a roof up to 24 blocks over it), and it never digs one. It prefers a spot close to the place named and on its
+level, with the fewest blocks to dig. The obsidian comes from the inventory, then from a carried shulker box or the
+chests at home; it is lit with a flint and steel or a fire charge. The preview is kept 5 minutes.
+
+The new portal becomes the dimension's `portal` waypoint (`nether_portal` in the Nether), so `!nether` uses it; the reply
+says where the old one was when it was elsewhere. A portal the bot built is never dug by its other jobs: obsidian
+beside a portal block is never broken by a walk or the miner.
+
+## Portals the bot knows
+
+Every trip through a portal (`!nether`, `!overworld`, the quartz trip, `!recover`) records both ends, which leads to
+which, and which portals the bot built, in a file beside the queue's (`<server>.portals.json`). `!portal status` lists
+them: `portals I know (2): overworld 120 64 -30 (built by me) <-> nether 15 70 -4; overworld 900 70 400`.
+
+When the bot comes out of a portal with nothing in front of it to stand on (the server made the Nether side over lava,
+in the air or in a wall), it makes a place: it puts blocks it carries (cobblestone, dirt, netherrack ...) on the floor in
+front of the portal, or digs the netherrack in front of it, on the side that needs fewest changes. It never breaks the
+portal's frame and never digs a block with lava beside it. The end line says so (`...; made a place to stand in front
+of it (2 blocks placed)`) and the book marks the portal (`platform made`).
 
 ## What changes in the Nether
 
@@ -121,12 +160,18 @@ overworld spawn; this shows as a death with an unknown cause. For a short time i
 |---|---|---|
 | `portalRadius` | 64 | how far `!nether` and `!overworld` look for a portal block when no portal waypoint is known (8 to 256 blocks) |
 | `mendNether` | off | mending may go to the Nether through the known portal to mine quartz when that is the fastest source; `!mend nether` goes now |
+| `obsidianFromLava` | off | `!get obsidian` may pour its water bucket on still lava and dig the obsidian it makes ([get.md](get.md) "Obsidian from lava") |
 
 ## When it fails
 
 | Reply | What it means, what to do |
 |---|---|
-| `nether: no nether portal known in the overworld: no portal waypoint and no portal block within 64 blocks (...)` | build and light a portal, or wait in front of one and say `!wp set portal` |
+| `nether: no nether portal known in the overworld: no portal waypoint and no portal block within 64 blocks (...)` | `!portal build` makes one, or wait in front of one and say `!wp set portal` |
+| `portal: no place for a 4x5 frame within 8 blocks of x y z: inside a build (40); a roof or a wall lower than 5 blocks (12)` | the most common reasons the places round it were refused, with how many: name another place (`!portal build x y z`), or clear one |
+| `portal: x y z is not loaded: walk near it first` | the place named is too far: `!goto` near it first |
+| `portal: not built: short 2 obsidian (...)`, `portal: not built: the frame: ...`, `portal: not built: the frame lacks 2 obsidian (...)` | the obsidian ran out or a block could not be placed: give the bot obsidian, then `!portal build` again (the obsidian placed is kept and the build goes on) |
+| `portal: not built: the place at x y z will not do now: ...` | the place changed since the preview (a block, water, a player): `!portal build` again |
+| `portal: not built: not lit: the click made no portal` | the frame is not whole, or something in it stops the portal: check the frame and light it by hand |
 | `already in the nether` | it is there |
 | `overworld: in the overworld, not the Nether` | `!overworld` works from the Nether only |
 | `nether: could not reach the portal at ...: ...` | no walk to the portal; bring the bot nearer |
@@ -149,13 +194,13 @@ overworld spawn; this shows as a death with an unknown cause. For a short time i
 
 ## What it does not do
 
-- It does not build or light portals, and does not use the End's exit portal.
+- It builds a portal only when asked, never by itself (not even for the quartz trip), and does not use the End's exit
+  portal.
 - A trip made another way (you push the bot through a portal) records no waypoints.
 - It never walks on magma, even where sneaking would be safe.
 - It does not explore fortresses and bastions (the quartz trip only keeps away from their blocks), does not barter
   with piglins, and does not dodge or hit back ghast or blaze fireballs: a ghast or a blaze aiming at it ends the quartz
   trip's stay instead.
-- It does not light or build the portal the quartz trip uses.
 - At a portal that opened on a platform in the air, the quartz trip finds no way down it could climb back and brings
   nothing; in a soul sand valley most quartz lies under soul sand and is left.
 

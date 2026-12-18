@@ -5,6 +5,7 @@
 // in the Nether the fire escape drinks a carried fire resistance potion first, the planner prices the air over a lava
 // sea beside an edge as lava and takes no drop it cannot climb back (point 7). Track RF19: what a trip leaves in the chests
 // at home is on a note kept beside the queue's file, and the return chore (tasks/process/nether-owed.ts) takes it back.
+import { bookTrip } from '../tasks/portal-book.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { waypointStoreOf } from './commands-nav.ts';
@@ -74,6 +75,7 @@ export function wireNetherTrip(d: CommandDeps, hand: NetherTripDeps['hand'], pie
     position,
     radius: () => d.settings.get('portalRadius'),
     log: d.log,
+    onTrip: bookTrip(task), // Track NP1: both portals into the book
   };
   const carriesFr = (): boolean => inv.slots.slice(0, 36).some((s) => s?.name === 'potion' && FIRE_RESISTANCE_POTIONS.includes(s.metadata));
   let current: NetherTripProcess | undefined;

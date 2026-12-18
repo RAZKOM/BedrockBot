@@ -1381,6 +1381,17 @@ export class BuildController {
     }
   }
 
+  /**
+   * Track NP1: a few blocks another job places with the builder (a portal's frame, skills/portal/job.ts): planned from
+   * `start` with every build's options and run by the builder's runner in that job's own process (no fetch round, no
+   * progress file, no hold: the job is a user process of its own).
+   */
+  async ownWork(spec: BuildSpec, start: Cell): Promise<{ plan: Plan; runner: BuildWork }> {
+    const plan = await planBuildAsync(this.h.world, spec, { ...this.planOptions(), start });
+    this.h.log.info(`build: ${spec.label}: planned ${planLine(plan)} in ${plan.ms.toFixed(0)} ms (${plural(plan.steps.length, 'step')})`);
+    return { plan, runner: this.h.runner(plan) };
+  }
+
   private materialsFor(plan: ScaffoldAsk): Materials {
     const boxed = this.h.boxed?.bind(this.h);
     // (Track B29: the reserve is held by the throwaway kinds the build is not short of)

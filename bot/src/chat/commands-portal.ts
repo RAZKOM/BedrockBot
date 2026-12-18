@@ -3,7 +3,9 @@
 //                      tasks/process/portal.ts); replies what is missing when no portal is known
 //   !overworld         back through the paired portal (`nether_portal` waypoint, else the nearest)
 //   !portal [status]   dimension, the portal waypoints of both sides, the last change (time to the
-//                      server's ack, columns dropped), fire escapes
+//                      server's ack, columns dropped), fire escapes, the portals the bot knows (Track NP1: the book)
+//   !portal build ...  Track NP1: a portal built and lit, after a preview (chat/commands-portal-build.ts); `yes`, `no`,
+//                      `stop`
 // and the per-dimension rules of the afk task, in one place (registered once from tasks/registry.ts):
 //   - a dimension change ('start'): the planner grid is cleared (it caches cells by coordinates), every
 //     user process but the portal trip and the home return are stopped ("dimension change"), the walk
@@ -26,15 +28,18 @@ import { NETHER_TRIP } from '../tasks/process/nether-trip.ts';
 import { SurfaceProcess } from '../tasks/process/surface.ts';
 import { bedsWork, dimensionName, dimWaypointName, hasDayCycle, NETHER, OVERWORLD, THE_END, voidBelow } from '../world/dimension.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { wirePortalBuild, PORTAL_BUILD_USAGE } from './commands-portal-build.ts'; // Track NP1
 
 export const PORTAL_COMMANDS = ['nether', 'overworld', 'portal'] as const;
+/** Track NP1: `!portal status` lists at most this many portals (pairs) of the book. */
+export const PORTAL_LINES = 4;
 
 const fmt = (p: Vec3 | undefined): string => (p ? `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}` : '?');
 
 /** The reply line for a finished trip. */
 export function portalEndLine(r: PortalOutcome, target: number): string {
   if (!r.ok) return `${dimensionName(target)}: ${r.reason}`;
-  return `in the ${dimensionName(target)}${r.arrival ? ` at the portal ${fmt(r.arrival)}` : ''}${r.departure ? ` (left through ${fmt(r.departure)})` : ''}${r.ms !== undefined ? `, ${(r.ms / 1000).toFixed(1)} s in the portal` : ''}`;
+  return `in the ${dimensionName(target)}${r.arrival ? ` at the portal ${fmt(r.arrival)}` : ''}${r.departure ? ` (left through ${fmt(r.departure)})` : ''}${r.ms !== undefined ? `, ${(r.ms / 1000).toFixed(1)} s in the portal` : ''}${r.platform ? `; made a place to stand in front of it (${r.platform})` : ''}`;
 }
 
 /** Fire processes by task (tests, status). */
@@ -53,7 +58,7 @@ export function burnWatchOf(task: object): BurnWatch | undefined {
   return burns.get(task);
 }
 
-export function registerPortalCommands(d: CommandDeps): void {
+export function registerPortalCommands(d: CommandDeps, extra: { values?: Readonly<Record<string, unknown>> } = {}): void {
   const { world, mobility, processes, skills, pve, task } = d;
   if (!world || !mobility || !processes || !skills) {
     for (const name of PORTAL_COMMANDS) {
@@ -185,6 +190,9 @@ export function registerPortalCommands(d: CommandDeps): void {
     stop();
   };
 
+  // ---- Track NP1: building a portal, the portal book, the arrival's place to stand, obsidian from lava ---------------
+  const build = wirePortalBuild(d, extra);
+
   // ---- commands ----------------------------------------------------------------------------------
   const trip = (target: number, reply: (m: string, tag?: TagLike) => void): void => {
     const here = dim();
@@ -209,6 +217,7 @@ export function registerPortalCommands(d: CommandDeps): void {
       position,
       radius: () => d.settings.get('portalRadius'),
       log,
+      ...(build ? { onTrip: (from, to) => build.onTrip(from, to), fixArrival: (base) => build.fixArrival(base) } : {}),
     });
     processes.add(p);
     reply(`going to the ${dimensionName(target)} (portal ${fmt(portalHint(target))})`);
@@ -242,11 +251,16 @@ export function registerPortalCommands(d: CommandDeps): void {
   });
   d.chat.register({
     name: 'portal',
-    help: '[status] (dimension, portal waypoints, last dimension change)',
+    help: '[status] | build [here | x y z | at <waypoint>] [WxH] [corners] [yes] | yes | no | stop (dimension, portal waypoints, the portals I know; build: a nether portal built and lit after a preview)',
     group: 'info',
     example: '!portal status',
-    auto: 'every trip through a portal records both ends as the portal / nether_portal waypoints',
-    run: ({ reply }) => {
+    auto: 'every trip through a portal records both ends as the portal / nether_portal waypoints and in the portal book; an arrival portal with nothing to stand on in front of it gets a place to stand',
+    run: ({ args, sender, reply }) => {
+      const a0 = (args[0] ?? '').toLowerCase();
+      if (args.length && a0 !== 'status') {
+        if (build?.run(args, sender, reply)) return;
+        return reply(a0 === 'build' ? PORTAL_BUILD_USAGE : `usage: !portal [status] | build ... | yes | no | stop`);
+      }
       const store = waypointStoreOf(task);
       const wp = (n: string): string => {
         const w = store?.get(n);
@@ -255,6 +269,9 @@ export function registerPortalCommands(d: CommandDeps): void {
       const s = world.dimensions.stats;
       const last = s.last ? `${dimensionName(s.last.from)} -> ${dimensionName(s.last.to)}, ack after ${s.lastAckMs ?? '?'} ms, ${s.lastColumnsDropped ?? '?'} columns dropped` : 'none';
       reply(`in the ${dimensionName(dim())}${world.dimensions.changing ? ' (changing)' : ''}; portal ${wp('portal')}, nether_portal ${wp('nether_portal')}; changes ${s.changes}, last ${last}; fire escapes ${fire.stats.escapes}`);
+      // Track NP1: the portals the bot knows, both sides, which it built
+      const known = build?.book.lines(dim()) ?? [];
+      if (known.length) reply(`portals I know (${known.length}): ${known.slice(0, PORTAL_LINES).join('; ')}${known.length > PORTAL_LINES ? `; ${known.length - PORTAL_LINES} more` : ''}`);
     },
   });
 }

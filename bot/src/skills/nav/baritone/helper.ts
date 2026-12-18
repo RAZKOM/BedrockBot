@@ -343,8 +343,9 @@ export function isUnbreakable(c: TerrainClass): boolean {
  * (containers, beds, spawners, built blocks, `protectedBlocks`); a door / gate / trapdoor; inside the
  * protected area; the floor under the feet (`feetFloors`); ice (becomes water); infested; a liquid in any
  * of the 6 neighbours (Baritone: above and the sides, sources only; ours is stricter: a flow would reach the
- * body); a gravity block right above (Baritone pays its break time instead: `allowGravityAbove`); an
- * unsupported gravity block beside (Baritone `avoidUpdatingFallingBlocks`).
+ * body; Track NP1: obsidian beside a portal block, a lit portal's frame: `protected`); a gravity block right
+ * above (Baritone pays its break time instead: `allowGravityAbove`); an unsupported gravity block beside
+ * (Baritone `avoidUpdatingFallingBlocks`).
  */
 export function avoidBreaking(r: CellReader, x: number, y: number, z: number, rules: BreakRuleOptions = NO_RULES, feetFloors: readonly Vec3[] = NO_FLOORS): BreakReason | undefined {
   const c = r.cls(x, y, z);
@@ -367,6 +368,8 @@ export function avoidBreaking(r: CellReader, x: number, y: number, z: number, ru
     const n = r.cls(x + dx, y + dy, z + dz);
     if (!n) return 'unknown';
     if (n.liquid && !rules.relax?.liquid) return 'next_to_liquid';
+    // Track NP1: a lit portal's frame (obsidian beside a portal block) is never dug: the miner's `!get obsidian`, a walk
+    if (n.name === 'portal' && (c.name === 'obsidian' || c.name === 'crying_obsidian')) return 'protected';
   }
   const above = r.cls(x, y + 1, z);
   if (above?.gravity && !rules.allowGravityAbove && !rules.relax?.gravity) return 'gravity_above';

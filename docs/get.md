@@ -157,6 +157,25 @@ chests.
 
 `!get stop` stops the take; `!get status` names it.
 
+## Obsidian from lava
+
+`!get obsidian` mines obsidian with a diamond or netherite pickaxe. With `obsidianFromLava` on (off by default) it may
+make it instead: when it carries a water bucket and a pickaxe that mines obsidian, and still lava with a safe place to
+pour from lies within 16 blocks, it pours the water beside the lava so it runs over it, waits for the lava to turn,
+takes the water back up with the bucket, and digs the obsidian.
+
+| You type | The bot says |
+|---|---|
+| `!get obsidian 4` near a lava pool | `getting 4 obsidian: water poured on still lava (obsidianFromLava), the nearest at 120 11 -30`, then `get obsidian: 4/4 got (4 made from lava, 4 dug) in 35 s` |
+| no safe place to pour from | the miner's job as before |
+
+Safety: the bot stands two blocks from the lava, on a whole block, never where lava is at its feet or head height within
+2 blocks or above it; a place with lava right under the edge it stands at drinks a fire resistance potion first when it
+carries one. It takes its water back before it digs and never digs a made block with lava or water beside it: obsidian with more lava
+under it is left (its drop would fall into the lava and burn), so a pool one block deep gives obsidian and a deep lake
+gives none (`get obsidian: 0/4 got (4 made from lava, 0 dug) ...; the obsidian made could not all be dug (lava beside
+it)`). The obsidian of a portal's frame is never dug.
+
 ## When the inventory fills
 
 While mining, gathering or hunting, the bot makes room when fewer than 2 slots are free, in this order, then goes on
@@ -203,6 +222,7 @@ coal from home" are `!bring`. More on `!bring`: [home.md](home.md) "Bring stored
 | `stashShulker` | on | off: never set a carried shulker box down to fill it |
 | `getSuggestsBring` | on | the first reply says when the chests at home already hold enough |
 | `mineSeenOnly` | off | on: mine only ore the bot has seen an open face of |
+| `obsidianFromLava` | off | `!get obsidian` may pour a water bucket on still lava and dig the obsidian ("Obsidian from lava") |
 | `jobDusk` | on | a job waits out the night in a shelter and goes on at dawn |
 | `jobMorning`, `morningWay`, `shellBlocks`, `deathReturn` | off | the morning wait, the wide walk out, the shelter's blocks, the walk back after a death (docs/early-game.md) |
 
