@@ -13,6 +13,13 @@
 //   cancel   inventory_transaction { item_release, action_type 'release', hotbar_slot, held_item,
 //            head_pos = eye } (truth itemReleaseUse + itemStopUse), or selecting another slot
 //   refused  with food 20 the click starts nothing (no event, nothing changes)
+//   ignored  Track RF43: a click whose held_item count is not the server's (a pickup into the stack still on its way)
+//            starts nothing either: the server answers with the `action` flag off and the slot's content a tick later
+//            (BDS 1.26.60; a stack id that differs is taken). The input loop takes such a bite back out of the model
+//            (InputLoop.itemUseState `refused`) and the bite is clicked again at once with the fresh stack, up to
+//            USE_RETRIES times, the slot announced again first. Eaten means the food went up (or, for a drink, the item
+//            changed), never a stack that shrank: the farm plants from the same carrots mid-bite, and its click cut the
+//            server's use (`done after 4 ticks, food 17 -> 17` on the Realm).
 //
 // When: food < 18 (natural regeneration needs 18), or health < 10 and food < 20. Never starts during a
 // fight unless health < 6; stops when hit hard (one drop of `hardHit` or more). Best food: see
@@ -25,6 +32,7 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
+import { plural } from '../../chat/style.ts';
 import { wireItemOf } from '../place/place.ts';
 
 export interface FoodInfo {
@@ -288,7 +296,7 @@ export function releaseItemTransaction(a: { hotbarSlot: number; held: ItemV4; ey
   };
 }
 
-export type EatReason = 'not_hungry' | 'no_food' | 'busy' | 'fighting' | 'move_failed' | 'no_hotbar' | 'interrupted' | 'hit' | 'timeout' | 'refused' | 'not_ready';
+export type EatReason = 'not_hungry' | 'no_food' | 'busy' | 'fighting' | 'move_failed' | 'no_hotbar' | 'interrupted' | 'hit' | 'timeout' | 'refused' | 'not_ready' | 'not_started';
 
 export interface EatResult {
   ok: boolean;
@@ -300,6 +308,8 @@ export interface EatResult {
   ticks?: number;
   /** The stack came from the main inventory. */
   fetched?: boolean;
+  /** Track RF43: clicks the server did not start before this one (InputLoop.itemUseState `refused`). */
+  retries?: number;
 }
 
 export interface EatLoop {
@@ -307,7 +317,16 @@ export interface EatLoop {
   waitTicks(n: number): Promise<void>;
   /** Track RF40: the item is in use (the input loop slows the move as the server does). */
   setItemUse?(on: boolean): void;
+  /** Track RF43: what the server made of the click (the own `action` flag, InputLoop.itemUseState); absent: not known. */
+  readonly itemUseState?: 'idle' | 'pending' | 'using' | 'refused' | 'ended';
 }
+
+/** Track RF43: clicks again after a bite the server did not start (a pickup raced the click), the slot announced first. */
+export const USE_RETRIES = 2;
+/** Track RF43: ticks a bite the server ended waits for the food to show (the attribute update trails the flag). */
+const FOOD_WAIT = 10;
+/** Track RF43: a bite the server ended this few ticks after the click was never under way (stopped as it started). */
+const STOP_AT_ONCE = 6;
 
 export interface EatInventory {
   readonly slots: readonly (ItemStack | null)[];
@@ -467,20 +486,28 @@ export class EatController {
       if (!hotbar.select(slot)) return { ...base, reason: 'no_hotbar' };
       await loop.waitTicks(1); // mob_equipment goes out before the click
     }
-    const stack0 = inv.slots[slot];
-    if (stack0?.name !== pick.name) return { ...base, reason: 'interrupted' };
-    const count0 = stack0.count;
-    source.queue('inventory_transaction', useItemTransaction({ hotbarSlot: slot, held: this.held(slot), eye: this.eye() }));
-    loop.setItemUse?.(true);
-    try {
-      return await this.using(pick, slot, prev, { food0: this.d.self.food, health0: this.d.self.health, count0, base }, opts);
-    } finally {
-      loop.setItemUse?.(false);
+    for (let retry = 0; ; retry++) {
+      const stack0 = inv.slots[slot];
+      if (stack0?.name !== pick.name) return { ...base, reason: 'interrupted', ...(retry ? { retries: retry } : {}) };
+      const count0 = stack0.count;
+      source.queue('inventory_transaction', useItemTransaction({ hotbarSlot: slot, held: this.held(slot), eye: this.eye() }));
+      loop.setItemUse?.(true);
+      let r: EatResult;
+      try {
+        r = await this.using(pick, slot, prev, { food0: this.d.self.food, health0: this.d.self.health, count0, base: { ...base, ...(retry ? { retries: retry } : {}) } }, opts, retry < USE_RETRIES);
+      } finally {
+        loop.setItemUse?.(false);
+      }
+      // Track RF43: the server did not start it (a pickup raced the click): the slot again, then the click with the
+      // stack as the server sent it back (its answer brings the slot's content)
+      if (r.reason !== 'not_started' || retry >= USE_RETRIES || this.cancelled) return r;
+      hotbar.select(slot);
+      await loop.waitTicks(2);
     }
   }
 
   /** the bite under way: wait for it to end (eaten, cut, or out of time). */
-  private async using(pick: { slot: number; name: string; info: FoodInfo }, slot: number, prev: number, at: { food0: number; health0: number; count0: number; base: EatResult }, opts: EatOptions): Promise<EatResult> {
+  private async using(pick: { slot: number; name: string; info: FoodInfo }, slot: number, prev: number, at: { food0: number; health0: number; count0: number; base: EatResult }, opts: EatOptions, again = false): Promise<EatResult> {
     const { loop, inventory: inv, hotbar, source } = this.d;
     const { food0, health0, count0, base } = at;
     this.log.info(`eat: ${pick.name} from slot ${slot}${base.fetched ? ' (fetched)' : ''}, food ${food0}, health ${health0}`);
@@ -491,12 +518,32 @@ export class EatController {
     let outcome: EatReason | 'ok' | undefined;
     // Track RF40: the server ends the use after the food's use ticks; the inventory says so a tick or two later
     const useTicks = pick.info.ticks ?? 32;
+    const drink = pick.info.nutrition === 0;
     for (; ticks < limit; ticks++) {
       await loop.waitTicks(1);
       if (ticks + 1 >= useTicks) loop.setItemUse?.(false);
       const now = inv.slots[slot];
-      if (this.d.self.food > food0 || now?.name !== pick.name || now.count < count0) {
+      if (this.d.self.food > food0) {
         outcome = 'ok';
+        break;
+      }
+      // Track RF43: the server's answer decides (the own `action` flag); without it, or for a drink (no food to rise), a
+      // stack that shrank or changed is the bite done, as before
+      const us = loop.itemUseState;
+      if (us === 'refused') {
+        outcome = 'not_started';
+        break;
+      }
+      if ((us === undefined || drink) && (now?.name !== pick.name || now.count < count0)) {
+        outcome = 'ok';
+        break;
+      }
+      if (us === 'ended' && !drink) {
+        // the server ended the use: eaten when the food shows it, else cut (another click on the same stack, a slot change)
+        for (let i = 0; i < FOOD_WAIT && this.d.self.food <= food0; i++) await loop.waitTicks(1);
+        // (ended within STOP_AT_ONCE ticks of the click: the server stopped it as it started, as for a slot it holds
+        // another item in (BDS: start and stop on the same tick): not started, clicked again with the slot announced)
+        outcome = this.d.self.food > food0 ? 'ok' : ticks < STOP_AT_ONCE ? 'not_started' : 'interrupted';
         break;
       }
       const h = this.d.self.health;
@@ -522,9 +569,9 @@ export class EatController {
     if (outcome !== 'ok') result.reason = outcome ?? (food0 >= 20 ? 'refused' : 'timeout');
     if (result.ok) this.stats.eaten++;
     else if (result.reason === 'hit' || result.reason === 'interrupted') this.stats.interrupted++;
-    else this.stats.failed++;
-    this.log.info(`eat: ${pick.name} ${result.ok ? `done after ${result.ticks} ticks` : result.reason}, food ${food0} -> ${result.foodAfter}`);
-    if ((opts.restoreSlot ?? true) && prev !== slot && inv.selected === slot && prev >= 0 && prev < 9) hotbar.select(prev);
+    else if (!(result.reason === 'not_started' && again)) this.stats.failed++;
+    this.log.info(`eat: ${pick.name} ${result.ok ? `done after ${result.ticks} ticks` : result.reason === 'not_started' ? `not started by the server after ${result.ticks} ticks${again ? '; clicking again' : ''}` : result.reason}, food ${food0} -> ${result.foodAfter}${base.retries ? ` (${plural(base.retries, 'click')} not started before)` : ''}`);
+    if ((opts.restoreSlot ?? true) && !(result.reason === 'not_started' && again) && prev !== slot && inv.selected === slot && prev >= 0 && prev < 9) hotbar.select(prev);
     return result;
   }
 }

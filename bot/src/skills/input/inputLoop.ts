@@ -143,7 +143,30 @@ export interface EffectEvent {
   replayed: number;
 }
 
-export type InputLoopEvent = CorrectionEvent | TeleportEvent | ReadyEvent | MotionEvent | GlideEvent | EffectEvent;
+/**
+ * Track RF43: what the server made of the bite the eater started (setItemUse): `pending` until the own `action` flag (an
+ * item in use) answers the click; `using` the server started it; `refused` it did not (the flag off on a packet after the
+ * click, or no answer within USE_CONFIRM_TICKS); `ended` the flag went off after `using` (the bite eaten, or cut).
+ */
+export type ItemUseState = 'idle' | 'pending' | 'using' | 'refused' | 'ended';
+
+/** Track RF43: the server answered a bite (ItemUseState); the inputs since were re-simulated when it took the slowdown back. */
+export interface ItemUseEvent {
+  kind: 'use';
+  state: ItemUseState;
+  /** The server's tick on the packet (0 = none, or the confirmation window ran out). */
+  tick: bigint;
+  replayed: number;
+}
+
+export type InputLoopEvent = CorrectionEvent | TeleportEvent | ReadyEvent | MotionEvent | GlideEvent | EffectEvent | ItemUseEvent;
+
+/**
+ * Track RF43: inputs after a bite's click with no answer from the server's `action` flag before the loop takes the bite
+ * as not started (measured on BDS 1.26.60: the flag answers 1 to 3 inputs after the click, on or off; the rest is room
+ * for a Realm's latency, as GLIDE.confirmTicks).
+ */
+export const USE_CONFIRM_TICKS = 12;
 
 /** See `InputLoop.setTickExtras`. */
 export type TickExtrasProvider = (tick: bigint) => Partial<PlayerAuthInputPacket> | undefined;
@@ -221,6 +244,9 @@ export class InputLoop {
   private skipNext = false;
   /** Track RF40: an item is in use (setItemUse): the move is slowed as the server slows it. */
   private itemUse = false;
+  /** Track RF43: the input whose batch carried the bite's click (setItemUse(true)), and what the server made of it. */
+  private useClick: bigint | undefined;
+  private useState: ItemUseState = 'idle';
   private handledTeleport = false;
   private corrections = 0;
   private motions = 0;
@@ -326,6 +352,21 @@ export class InputLoop {
    */
   setItemUse(on: boolean): void {
     this.itemUse = on;
+    // Track RF43: the click goes out with the next input's batch; the server's `action` flag answers it
+    if (on) {
+      this.useClick = this.lastTick + 1n;
+      this.useState = 'pending';
+    }
+  }
+
+  /**
+   * Track RF43: what the server made of the last bite (ItemUseState). On BDS 1.26.60 a click whose held item's count is
+   * not the server's (a pickup into the stack still on its way to the client) starts nothing: the server answers with the
+   * `action` flag off and the slot's content, while a model that slowed the body for the bite fell 0.7 to 1.2 behind
+   * (a correction every 6 ticks until the eater's timeout). The loop takes such a bite back out of the model at once.
+   */
+  get itemUseState(): ItemUseState {
+    return this.useState;
   }
 
   /** Release all movement keys (keeps yaw and pitch). */
@@ -453,6 +494,7 @@ export class InputLoop {
     }
     if (!this.ready) return;
     this.glideUnconfirmed();
+    this.useUnconfirmed();
     if (this.beforeStep.size) {
       const st = this.state;
       for (const fn of [...this.beforeStep]) {
@@ -591,11 +633,61 @@ export class InputLoop {
     this.emit({ kind: 'glide', gliding: false, tick: 0n, replayed, refused: true });
   }
 
+  /** Track RF43: a bite's click no `action` flag answered within USE_CONFIRM_TICKS inputs: not started. */
+  private useUnconfirmed(): void {
+    if (this.useState !== 'pending' || this.useClick === undefined || this.lastTick - this.useClick < BigInt(USE_CONFIRM_TICKS)) return;
+    this.useRefused(0n);
+  }
+
+  /** Track RF43: the server did not start the bite: the inputs from its click on are re-simulated without the slowdown. */
+  private useRefused(tick: bigint): void {
+    const from = this.useClick ?? this.lastTick;
+    this.useState = 'refused';
+    const replayed = this.itemUse ? this.dropItemUse((e) => e.tick >= from) : 0;
+    this.itemUse = false;
+    this.log.info(`item use at tick ${from} not started by the server (${tick > 0n ? `flag off at ${tick}` : `no answer in ${USE_CONFIRM_TICKS} ticks`}, now ${this.lastTick}): replayed ${replayed}`);
+    this.emit({ kind: 'use', state: 'refused', tick, replayed });
+  }
+
+  /** the inputs `from` picks re-simulated without the item use (the server did not slow them). */
+  private dropItemUse(from: (e: { tick: bigint }) => boolean): number {
+    const index = this.history.findIndex((e) => from(e) && e.cmd.useItem === true);
+    if (index < 0) return 0;
+    const entries = this.history.map((e) => ({ ...e, state: cloneBody(e.state) }));
+    for (let i = index; i < entries.length; i++) if (entries[i]!.cmd.useItem) entries[i]!.cmd = { ...entries[i]!.cmd, useItem: false };
+    return this.replayFrom(entries, index);
+  }
+
+  /**
+   * Track RF43: the own `action` flag (an item in use) against the bite under way. An `on` starts it (only a bite of ours
+   * sets it). An `off` stamped with the click's input or later is the server's answer: the click rides in that input's
+   * batch ahead of it, so a packet stamped with it was sent after the click was handled (measured on BDS 1.26.60: the
+   * answers come stamped with the input before the click's and with the click's, the started bite's `on` with the one
+   * before; a packet of the input before may be older than the click, so its `off` is no answer).
+   */
+  private onUseFlag(action: boolean, tick: bigint): void {
+    if (this.useState === 'pending') {
+      if (action) {
+        this.useState = 'using';
+        this.emit({ kind: 'use', state: 'using', tick, replayed: 0 });
+      } else if (tick > 0n && this.useClick !== undefined && tick >= this.useClick) this.useRefused(tick);
+      return;
+    }
+    if (this.useState === 'using' && !action) {
+      this.useState = 'ended';
+      // the server stopped slowing the body after that input (an end before the eater's own mark: a cut bite)
+      const replayed = this.itemUse && tick > 0n ? this.dropItemUse((e) => e.tick > tick) : 0;
+      this.itemUse = false;
+      this.emit({ kind: 'use', state: 'ended', tick, replayed });
+    }
+  }
+
   /** the server's `gliding` flag for the own player. */
   private onEntityData(p: { runtime_entity_id: bigint | number; metadata?: { key?: string; value?: unknown }[]; tick?: bigint | number }): void {
     if (!this.ready || BigInt(p.runtime_entity_id) !== this.conn.runtimeId) return;
     this.onPose(p.metadata);
-    const flags = p.metadata?.find((m) => m.key === 'flags')?.value as { gliding?: boolean } | undefined;
+    const flags = p.metadata?.find((m) => m.key === 'flags')?.value as { gliding?: boolean; action?: boolean } | undefined;
+    if (flags && typeof flags.action === 'boolean') this.onUseFlag(flags.action, BigInt(p.tick ?? 0));
     if (!flags || typeof flags.gliding !== 'boolean') return;
     const tick = BigInt(p.tick ?? 0);
     if (flags.gliding) {

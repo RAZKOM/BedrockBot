@@ -192,6 +192,8 @@ and saturation by `truth:food`):
 | +31 ticks | **the server finishes by itself**: clientbound `inventory_transaction { transaction_type: 'item_release', actions: [container slot: old -> new stack], transaction_data: { action_type: 'consume' } }`, `inventory_content` (inventory, armor, ui, offhand), `update_attributes` (`player.hunger`, `player.saturation`), actor flag `action` cleared, `level_sound_event burp`; truth `itemCompleteUse` + `itemStopUse` |
 | cancel | `inventory_transaction { transaction_type: 'item_release', transaction_data: { action_type: 'release', hotbar_slot, held_item, head_pos: <eye>, hand: 'main_hand' } }` -> truth `itemReleaseUse` + `itemStopUse`, nothing eaten; selecting another slot also stops the use (`itemStopUse`) |
 | food 20 | the click does nothing (no event, no change) |
+| held count not the server's | (Track RF43) the click does nothing: no truth event; the own `action` flag goes out `off` on packets stamped with the input before the click's and the click's own, and `inventory_content` brings the slot as the server has it, both within a tick on a local BDS. A held item whose stack id differs is taken; so is a `mob_equipment` whose echoed item differs in count or stack id. A pickup into the stack whose slot update is still on its way makes such a click (the farm's walks over its own drops) |
+| the server's slot holds another item | the use starts and stops on the same tick (truth `itemStartUse` + `itemStopUse`, the flag `on` then `off`) |
 
 Not needed: the `start_using_item` input flag, `player_action start_using_item`, a client `item_release consume`.
 Start -> complete is 31 ticks in every timed bite (n = 5); bread 10 -> 15 food, saturation 0 -> 6. **Eating while

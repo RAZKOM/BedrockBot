@@ -209,6 +209,30 @@ vector is scaled by `PHYSICS.itemUseScale` (0.1833, measured: 0.2 left the model
 body does not sprint. A walking bite now gets 2 or 3 corrections of about 0.02 (the server corrects any error over about
 0.01), one of 0.12 at a bite's end in 1 of 4.
 
+The slowdown holds only for a bite the server started (Track RF43). The server ignores a click whose held item's count
+is not its own: a pickup into the same stack whose slot update is still on its way, as on a farm's walk over its own
+drops (measured on BDS 1.26.60, e2e `rf43-eat`: counts 3 over or under started nothing; a stack id that differs is
+taken). A model that slowed the body for such a bite fell 0.6 to 1.2 behind the server, a correction every 6 ticks
+until the eater gave up 47 ticks later with the food unchanged (on a Realm, 3 bursts of 15 corrections of 0.7 in one
+farm run). The server answers every click: the own `action` flag (an item in use) goes `on` for a bite it started,
+`off` for one it did not, on packets stamped with the input before the click's and the click's own (1 to 3 inputs
+later on a local BDS), and a refused click brings the slot's content back. `InputLoop.itemUseState` follows it
+(`pending`, `using`, `refused`, `ended`): an `off` stamped with the click's input or later, or no answer within
+`USE_CONFIRM_TICKS` (12) inputs, takes the bite back: the inputs since the click are re-simulated without the
+slowdown. A use the server ends early (a slot change, an `off` after `using`) re-simulates the inputs after the
+packet's tick the same way. The eater clicks again at once with the stack as the server sent it back, the slot announced
+again first, up to `USE_RETRIES` (2) times; a use the server stopped as it started (its selected slot held another
+item: start and stop on one tick) is clicked again the same way. A bite is eaten when the food rises (for a drink, when
+the item changes), never because the stack shrank: a refused click's resync and the farm's planting from the same
+stack had passed for bites (`done after 4 ticks, food 17 -> 17`). Measured on bds-home, a bite 12 ticks into a 40-block
+walk: with the model's count one over the server's at the click, before 3 of 3 `ok` after 2 or 3 ticks with the food
+unchanged and a correction of 0.37 to 0.61, now 3 of 3 eaten (food 10 -> 13), the refusal seen 1 or 2 inputs after the
+click, 2 corrections of at most 0.041; the server's slot moved off the food, before 2 of 2 timed out with 5 corrections
+of 0.855, now eaten at the second click with 2 of 0.023; carrots lying along the walk, before 1 of 4 timed out (6
+corrections, 1.17), now 4 of 4 eaten; a carrot planted from the same stack mid-bite, before `ok` with the food
+unchanged, now only a bite the food shows. Over all 14 bites of a run (plain walk, pickups, stale count, slot, plant) every
+one was eaten with 2 or 3 corrections, the worst 0.19.
+
 A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
 what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,
 factor, slowTicks)`). One that ends in the air hurts from there: 20 blocks with the effect for the fall's first 23 ticks
