@@ -118,6 +118,8 @@ best elytra, 16 throwaway blocks for pillaring (`throwawayMin`), one empty shulk
 away from home, and its `bot_loot` boxes. Worse gear and gear it has no use for (bows, crossbows, tridents, fishing
 rods) are put away, unless they are junk. A piece with Mending is never put away (it mends while carried), nor what a
 running build carries for itself (its pickaxes). Worn elytra without Mending are put away; a spare in good shape stays.
+One pickaxe with Silk Touch always stays, whatever better pickaxe the bot carries: it is the only tool that picks its
+ender chest up again ("The Silk Touch pickaxe"). Of several, the one with the most uses left stays.
 
 While a build is under way, the bot also keeps the build's own boxes and items it carries loose (banners, the water
 buckets of a water build).
@@ -347,9 +349,16 @@ chest, the vault is the bot's kit that it can reach anywhere.
   and from the chests at home, and only loose stacks: it never opens a box you stored. When what it lacks is at home
   only in boxes it says so (`rockets: only in boxes at home`) instead of `not at home`. Armour and tools for the box are
   plain ones: a chest whose last read holds only enchanted pieces of a kind is not opened for that kind. It never takes from a furnace's or smoker's chest of a machine (such as a hopper smelter), from boxes
-  kept for a build, or from boxes you named. Empty boxes come from the spare boxes at home. `!vault fill` fills it
+  kept for a build, or from boxes you named. When the chests at home hold only enchanted pieces of what the box lacks, it
+  says so (`emergency: leggings, boots only enchanted at home (the box takes plain ones)`) instead of `not at home`.
+  Empty boxes come from the spare boxes at home. `!vault fill` fills it
   now; the chore does it by itself when `autoVault` is on (off by default): only at home, while the bot is idle, with
   no threat near, a step at a time, and any job, fight or command interrupts it. It never walks off to fill the vault.
+  A threat is a hostile that can reach the bot or hurt it from where it is; a mob penned in water or in a cave under
+  home with no way up is none. While the bot is still working out a mob's way to it (a second or two for each mob
+  near), the chore waits and its status names that mob (`not now: a drowned 15 blocks off, its way to me not known
+  yet`); a mob whose way it cannot work out within 15 seconds holds it only when it is within 6 blocks and in sight.
+  The other home chores (mend, repair, elytra swap, rockets, milk, eggs, the kit's blocks) wait by the same rule.
 - **After a death.** The bot respawns with nothing, but its ender inventory stays. After a death that dropped its
   things, the trip home, the pick-up of its own drops near where it died and the re-kit come before every chore
   ([survival.md](survival.md) "After a respawn"). When it respawns with no armour and no sword, pickaxe or axe, and the
@@ -376,7 +385,16 @@ chest, the vault is the bot's kit that it can reach anywhere.
 ### The Silk Touch pickaxe
 
 The bot picks its carried ender chest up only with a Silk Touch pickaxe; any other pickaxe breaks it into obsidian.
-`!get silk_touch_pickaxe` makes one from what is at home.
+So one Silk Touch pickaxe is part of its kit: the unload never puts it away, and nothing else stores it.
+
+**One already in the chests at home** comes first: `!get silk_touch_pickaxe` takes it back (`getting a
+silk_touch_pickaxe: the one in the chests at home`, then `get silk_touch_pickaxe: took the diamond pickaxe with Silk
+Touch out of the chests at home (slot 4); it picks my ender chest up again`), and `!vault status` names it
+(`Silk Touch pickaxe: none carried; 1 in the chests at home (!get silk_touch_pickaxe takes it)`). Of several, the
+cheapest kind comes first, and of a kind the one with no Mending and the fewest other enchantments, so your own
+Mending pickaxe with Silk Touch is the last one it takes. While the bot carries an ender chest and no Silk Touch
+pickaxe, the home chore takes one back from the chests by itself when it is idle at home. Only when none is stored
+does `!get silk_touch_pickaxe` make one from what is at home.
 
 **With a Silk Touch book at home**, it puts the book (the one with the lowest anvil cost) on a diamond pickaxe without
 Fortune from the chests, at the anvil by home, for 4 experience levels. It reads chests that hold enchanted books not

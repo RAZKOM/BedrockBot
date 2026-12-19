@@ -35,6 +35,8 @@ import type { TagLike } from './levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltInputsOf } from '../skills/food/smelt.ts';
 import { cutWords, plural } from './style.ts';
+import { sourceRecords } from '../skills/home/bring.ts';
+import type { ChestRecord } from '../world/cache/chests.ts';
 
 
 /** The processes `!get` may start (by the command it runs). */
@@ -43,13 +45,61 @@ export const GET_PROCESSES: Record<string, string> = { gather: 'gather', mine: '
 export const GET_STOCK_ITEMS: Readonly<Record<string, string>> = { bow: 'bow', bows: 'bow', arrow: 'arrow', arrows: 'arrow' };
 /** Track BK1: `!get arrow` with no count takes up to this many in all (a stack: the bow's ARROW_KEEP). */
 export const GET_ARROWS_DEFAULT = 64;
+/**
+ * Track RF42 (Realm check 40, decision 0040 addendum): within this many blocks of home (across) every `!get` of one item
+ * takes it from the chests at home first; farther off the item is made where the bot is, as before (the bow's kit
+ * keeps its own rule: from anywhere).
+ */
+export const GET_HOME_NEAR = 64;
+
+/**
+ * Track RF42: of a piece of gear, what the chests at home hold loose by the chest memory (read, reachable containers):
+ * `plain`, with no enchantment (what a plain `!get` takes), and `enchanted` (`ChestRecord.enchanted`, never taken by
+ * `!get`). A record read before its enchantments were kept counts all as plain (the take reads them at the chest).
+ */
+export function homeGearCounts(records: readonly ChestRecord[], item: string): { plain: number; enchanted: number } {
+  let plain = 0;
+  let enchanted = 0;
+  for (const r of sourceRecords(records)) {
+    const all = r.contents[item] ?? 0;
+    const e = Math.min(all, r.enchanted?.[item] ?? 0);
+    plain += all - e;
+    enchanted += e;
+  }
+  return { plain, enchanted };
+}
+
+/** Track RF42: how a `!get` makes what the chests at home did not give (the words of the start line). */
+const MADE: Readonly<Record<string, string>> = { gather: 'gathered', mine: 'mined', hunt: 'hunted', farm: 'farmed' };
+
+/**
+ * Track RF42: the stored item one `!get` names, and how it is made when the chests lack it: the catalog's item for a
+ * gathered, mined, hunted or farmed kind (`!get iron` is raw iron; not `logs` or `food`, any of several kinds; not a
+ * farm's round with no count), else the name itself (`white_bed` is `bed`: the obtain job's craft or smelt, or nothing;
+ * a smelted item is itself, `iron_ingot` never raw iron, as `!get` smelts it).
+ * `dflt`: a catalog kind's default count (that many more); a made item with no count wants one carried.
+ */
+export function stockItemOf(name: string, count: number | undefined): { item: string; dflt: number | undefined; made: string } | undefined {
+  const n = name.toLowerCase().replace(/^minecraft:/, '');
+  if (!n || n === 'kit') return undefined;
+  if (smeltInputsOf(n)) return { item: n, dflt: undefined, made: 'made' };
+  const f = lookup(n, count);
+  if (f.strategy === 'unknown') return { item: /^[a-z_]+_bed$/.test(n) ? 'bed' : n, dflt: undefined, made: 'made' };
+  if (f.item === 'logs' || f.item === 'food' || (f.strategy === 'farm' && f.count === 0) || !/^[a-z0-9_]+$/.test(f.item)) return undefined;
+  return { item: f.item, dflt: count === undefined ? f.count : undefined, made: MADE[f.strategy] ?? 'made' };
+}
 
 /**
  * Track BK1: the source of the stock step (chat/commands-home.ts wires it on the task's Supply): what is carried loose
  * and what the carried boxes and the home chests hold, and the take as a user process.
  */
 export interface GetStock {
-  have(item: string): { loose: number; boxes: number; home: number };
+  /**
+   * Track RF42: for any other item, `home` counts what a `!get` may take there: none farther than GET_HOME_NEAR from home
+   * or of a kind a build keeps; of gear (a tool, a weapon, armour) only the plain pieces lying loose, `enchanted` the
+   * enchanted ones there (a plain `!get` never takes those: `!bring` does); `worn`: pieces of it worn.
+   */
+  have(item: string): { loose: number; boxes: number; home: number; enchanted?: number; worn?: number };
   /**
    * `n` more of `item` loose (the carried boxes first, then the home chests; a bow: one that is not worn from the home
    * chests first, then the best there is by that route: Track BK2).
@@ -123,6 +173,8 @@ export class GetController {
   lava: { run(n: number, reply: (m: string, tag?: TagLike) => void, mine?: (rest: number) => void): Process | false } | undefined;
   /** Track RF32: the miner's `!get obsidian` for what the lava route did not get (no lava route then). */
   private noLava = false;
+  /** Track RF42: the rest of a take from home goes to the maker's route (no home step then). */
+  private noStock = false;
   /** Track NP1: the lava route's process (`!get stop`, `!get status`). */
   private lavaProc: Process | undefined;
   /**
@@ -179,6 +231,54 @@ export class GetController {
         if (this.obtain.run(line, item, rest, reply)) return;
       }
       reply(`get ${item}: ${words}${rest > 0 ? `; ${rest} short` : ''}`, rest > 0 ? { level: 'normal', priority: 'alert' } : 'quiet');
+    });
+    return true;
+  }
+
+  /**
+   * Track RF42 (Realm check 40): one item `!get` names, out of the chests at home (and the carried boxes) first when they
+   * hold it; the rest the maker's route makes after (a craft, a gather, a mine, as before). On the Realm `!get
+   * iron_leggings 1` felled a birch and dug for iron with plain iron leggings in a chest at home:
+   * `!get` took from no chest but for the bow's kit (decision 0040). Gear is taken plain: with only enchanted pieces at
+   * home the reply says so and the maker's route makes a plain one (`!bring` takes an enchanted one). False: not taken
+   * here (none stored, enough carried, a kind of several, a farm round).
+   */
+  private runHome(line: ChatLine, name: string, count: number | undefined, reply: (m: string, tag?: TagLike) => void): boolean {
+    const src = this.stock;
+    const s = this.noStock || !src || GET_STOCK_ITEMS[name] ? undefined : stockItemOf(name, count);
+    if (!s || !src) return false;
+    const h = src.have(s.item);
+    const n = count ?? s.dflt ?? Math.max(0, 1 - h.loose - (h.worn ?? 0));
+    if (n <= 0) return false;
+    const ench = h.enchanted ?? 0;
+    const stored = h.boxes + h.home;
+    if (stored <= 0) {
+      if (ench > 0) reply(`get ${s.item}: ${ench === 1 ? 'the one' : `the ${ench}`} at home ${ench === 1 ? 'is' : 'are'} enchanted (!bring ${s.item} takes ${ench === 1 ? 'it' : 'one'}); I get ${n === 1 ? 'a plain one' : `${n} plain ones`}`);
+      return false;
+    }
+    const take = Math.min(n, stored);
+    const from = [h.boxes > 0 ? 'a carried box' : '', h.home > 0 ? `the chests at home (${h.home} there)` : ''].filter(Boolean).join(', then ');
+    this.obtain?.stop();
+    this.stopStock();
+    this.clearJob();
+    reply(`getting ${n} ${s.item}: from ${from}${take < n ? `; ${n - take} more ${s.made} after` : ''}${ench > 0 ? ` (${ench} enchanted there stay)` : ''}`);
+    const t = src.take(s.item, take);
+    const job = { item: s.item, n, from, process: t.process, startedAt: Date.now() };
+    this.stockJob = job;
+    void t.done.then((r) => {
+      if (this.stockJob === job) this.stockJob = undefined;
+      if (!r) return; // stopped: `!get stop` said so
+      const got = Math.max(0, r.got);
+      const words = got > 0 ? `took ${got} ${s.item}${r.what ? ` (${r.what})` : ''}` : `took no ${s.item}${r.why ? ` (${r.why})` : ''}`;
+      const rest = n - got;
+      if (rest <= 0) return reply(`get ${s.item}: ${words}`, 'quiet');
+      reply(`get ${s.item}: ${words}; ${rest} more to get`, 'quiet');
+      this.noStock = true;
+      try {
+        this.run(line, [name, String(rest)], reply); // (the name as typed: `iron` is mined, `raw_iron` is no catalog word)
+      } finally {
+        this.noStock = false;
+      }
     });
     return true;
   }
@@ -254,6 +354,8 @@ export class GetController {
     if (p && this.runStock(line, p.name.toLowerCase(), p.count, reply)) return;
     // Track EC1: an ender chest from obsidian and an eye of ender, carried or at home
     if (p && this.enderChest && /^(minecraft:)?ender_?chests?$/.test(p.name.toLowerCase())) return this.runEnder(p.count ?? 1, reply);
+    // Track RF42: any other one item from the chests at home first (near home), the rest made after
+    if (p && this.runHome(line, p.name.toLowerCase(), p.count, reply)) return;
     // a smelted item (`iron_ingot`, `glass`) is mined or gathered, then smelted: the obtain job's (plain `!get iron` still mines raw iron)
     if (p && smeltInputsOf(p.name) && this.obtain?.run(line, p.name, p.count, reply)) return;
     // Track NP1: obsidian made from still lava when the setting and the kit allow it (else mined)

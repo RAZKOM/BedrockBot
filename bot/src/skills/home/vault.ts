@@ -252,6 +252,12 @@ export interface VaultAvail {
    * out of the owner's boxes): a need with none loose and some boxed is said `only in boxes at home`.
    */
   boxed?(names: readonly string[]): number;
+  /**
+   * Track RF42: of `names`, how many the chests at home hold loose with an enchantment (a plain need takes none of them): a
+   * plain need with none to take and some enchanted is said `only enchanted at home` (Realm check 40: `leggings, boots not
+   * at home` with 5 diamond leggings and 6 boots there, all enchanted).
+   */
+  enchanted?(names: readonly string[]): number;
 }
 
 export type VaultStep =
@@ -278,9 +284,11 @@ export function nextVaultStep(d: VaultDiff, a: VaultAvail): { step?: VaultStep; 
       // Track RF36: `rockets: only in boxes at home` (the owner's boxes are never opened for the vault), else `not at home`
       const short = t.needs.filter((n) => n.short > 0);
       const inBoxes = short.filter((n) => (a.boxed?.(n.need.names) ?? 0) > 0);
-      const none = short.filter((n) => !inBoxes.includes(n));
+      const enchanted = short.filter((n) => !inBoxes.includes(n) && n.need.plain === true && (a.enchanted?.(n.need.names) ?? 0) > 0);
+      const none = short.filter((n) => !inBoxes.includes(n) && !enchanted.includes(n));
       const words = (ns: readonly NeedDiff[]): string => (ns.length === 1 && ns[0]!.need.word === t.theme ? '' : `${ns.map((n) => n.need.word).join(', ')} `);
       if (none.length) shortWhy.push(`${t.theme}: ${words(none)}not at home`);
+      if (enchanted.length) shortWhy.push(`${t.theme}: ${words(enchanted)}only enchanted at home (the box takes plain ones)`);
       if (inBoxes.length) shortWhy.push(`${t.theme}: ${words(inBoxes)}only in boxes at home`);
       continue;
     }

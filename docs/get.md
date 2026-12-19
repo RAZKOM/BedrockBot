@@ -24,8 +24,9 @@ cut to it (2304 logs, 9216 blocks, 64 food) and the reply says so:
 
 `!get` runs the matching command for you as if you had typed it (`!gather`, `!mine`, `!food`, `!kill`, `!farm`), so
 `!stop`, `!pause`, `!status` and that command's own replies work as usual. Those commands still work on their own.
-`!get` takes nothing out of a chest but a bow and arrows ("A bow and arrows from the stock" below): for items you
-already have stored, use `!bring` ("`!get` or `!bring`").
+Near home `!get` takes the item from the chests at home first and makes only the rest ("One item from the chests at
+home" below); a tool, a weapon or armour only plain, never an enchanted one. To have stored things brought to you, use
+`!bring` ("`!get` or `!bring`").
 
 ## What you see
 
@@ -35,7 +36,8 @@ already have stored, use `!bring` ("`!get` or `!bring`").
 | `!get 20 log` | `getting 20 logs: gathering wood (any log kind counts)`, then `gathering 20 logs ...`: any tree is felled |
 | `!get 32 oak_log` with 34 oak logs carried | `gathering 32 oak logs more than the 34 I carry (no chest: keeping them)`, then `gather done: 32/32 oak logs gathered, 66 carried` |
 | `!get coal 4` | `getting 4 coal: mining coal_ore`, `mining 4 coal_ore/deepslate_coal_ore`, `mine coal: 4/4 done` (the end line names the item asked for: `!get cobblestone 64` ends `mine cobblestone: 64/64 done`) |
-| `!get coal 4` with coal stored at home | `getting 4 coal: the chests hold 64 (!bring coal 4 fetches it); mining coal_ore anyway`: it still mines (`getSuggestsBring`) |
+| `!get coal 4` with coal stored at home, near home | `getting 4 coal: from the chests at home (64 there)`, then `get coal: took 4 coal` |
+| `!get coal 4` with coal stored at home, far from home | `getting 4 coal: the chests hold 64 (!bring coal 4 fetches it); mining coal_ore anyway`: it mines where it is (`getSuggestsBring`) |
 | `!get wheat` | `getting wheat: farming wheat (one round of the field)`, `farming r=8 around ...`, then `get wheat: 81 wheat harvested (81 crops in all), the field is done` |
 | `!get iron 8 coal 16` | `getting 8 raw_iron, 16 coal: mining iron_ore, coal_ore in one trip`, `mining in one trip: 8 iron_ore, 16 coal_ore`, at the end `mine iron+coal: iron 8/8, coal 16/16 done` |
 | `!get ores 32` | `getting 32 ores: mining every ore kind in one trip (n blocks of any ore)`, `mining 32 ores (every kind)`, `mine ores: 32/32 done` |
@@ -137,6 +139,26 @@ one step after the other from what the bot has, planning again after each step:
 
 The full story is in docs/early-game.md.
 
+## One item from the chests at home
+
+Within 64 blocks of home, `!get <item> [n]` for one item takes it from the chests at home first (and from a shulker
+box it carries), then makes only what they lack the usual way: a craft, a gather, a mine, a hunt. A word for several
+kinds (`wood`, `food`) and a field's round (`!get wheat` with no count) are made as before, and so is a kind a build
+keeps for itself. Farther from home it takes only from a box it carries and makes the rest where it is, naming
+`!bring` when the chests hold enough.
+
+A tool, a weapon or a piece of armour comes only plain: an enchanted one at home is yours, and `!bring` takes it.
+When the chests hold only enchanted ones, the bot says so and makes a plain one.
+
+| You type | The bot says |
+|---|---|
+| `!get iron_leggings 1` with plain iron leggings at home | `getting 1 iron_leggings: from the chests at home (1 there)`, then `get iron_leggings: took 1 iron_leggings` |
+| `!get diamond_pickaxe 1` with only enchanted ones at home | `get diamond_pickaxe: the 2 at home are enchanted (!bring diamond_pickaxe takes one); I get a plain one`, then the recipe's replies |
+| `!get iron 8` with 3 raw iron at home | `getting 8 raw_iron: from the chests at home (3 there); 5 more mined after`, then `get raw_iron: took 3 raw_iron; 5 more to get` and the mine's replies for 5 |
+| `!get oak_log` with logs at home | 16 from the chests (the default count), nothing felled |
+
+On a Realm `!get iron_leggings 1` felled a birch and dug for iron while plain iron leggings lay in a chest at home. The recipe still makes its ingredients itself: it does not yet take sticks or diamonds from home.
+
 ## A bow and arrows from the stock
 
 `!get bow [n]` and `!get arrow [n]` take from a shulker box the bot carries and then from the chests at home before
@@ -230,9 +252,9 @@ picked up again, box full`. A `!get` job that ends within 8 blocks of home is fo
 | | `!get <item> [n]` | `!bring <item> [n] [to <player>\|home]` |
 |---|---|---|
 | makes or moves | makes new items (gathers, mines, hunts, farms) | moves items already stored in the chests at home |
-| takes from chests | never, but a bow and arrows (from a carried box, then the home chests, before a recipe) | only from chests (half a box or more: whole boxes first; less: loose stacks, then a few out of a box) |
+| takes from chests | near home the item asked for first (gear plain only), then makes the rest; a bow and arrows from anywhere | only from chests (half a box or more: whole boxes first; less: loose stacks, then a few out of a box), enchanted pieces too |
 | ends | where the job ends; at home `!unload` / the `autoUnload` chore put it away | within 2 blocks of the player; `home`: at home; the console or a player not online: at home within 64 blocks of it, else refused (from the ender chest: kept where the bot stands) |
-| stock known | the reply names `!bring` when the chests already hold n | the reply says what is short |
+| stock known | far from home, the reply names `!bring` when the chests already hold n | the reply says what is short |
 
 The same item words work for both (`iron`, `wood`, `coal`, `diamonds`); `!bring` also knows any item the chests hold
 (`!bring torches`, `!bring shulker`). In plain speech, "get me coal" is `!get`; "bring me 64 torches" and "fetch some
@@ -245,7 +267,7 @@ coal from home" are `!bring`. More on `!bring`: [home.md](home.md) "Bring stored
 | `stashChest` | `none` | `x y z`: the chest a full inventory is emptied into first |
 | `stashShulker` | on | off: never set a carried shulker box down to fill it |
 | `stashEnder` | on | off: never put stash items into the ender chest |
-| `getSuggestsBring` | on | the first reply says when the chests at home already hold enough |
+| `getSuggestsBring` | on | far from home, the first reply says when the chests at home already hold enough |
 | `mineSeenOnly` | off | on: mine only ore the bot has seen an open face of |
 | `obsidianFromLava` | off | `!get obsidian` may pour a water bucket on still lava and dig the obsidian ("Obsidian from lava") |
 | `jobDusk` | on | a job waits out the night in a shelter and goes on at dawn |
@@ -264,7 +286,9 @@ coal from home" are `!bring`. More on `!bring`: [home.md](home.md) "Bring stored
 
 ## What it does not do
 
-- It never takes from a chest but a bow and arrows; `!bring` does.
+- It never takes an enchanted tool, weapon or piece of armour from home, nor what a build keeps; farther than 64
+  blocks from home it takes nothing from the chests but a bow and arrows. `!bring` does all of that.
+- A recipe's ingredients are still got by the recipe (wood felled for sticks), not taken from home.
 - `!get oak_log` counts any log kind, and `!get beef` hunts any food animal.
 - A food job checks for room only before a hunt: a long hunt that fills the inventory picks nothing more up until the
   next job. `!farm` keeps its own chest trips.

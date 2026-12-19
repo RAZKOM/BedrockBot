@@ -5,7 +5,8 @@ command that runs it, an item a recipe makes starts the obtain job, and the stas
 inventory fills. The user side is [../get.md](../get.md). Decisions:
 [0025](../decisions/0025-get-front-door-and-stash.md) (the front door and the stash step),
 [0040](../decisions/0040-bring.md) (`!get` stays the maker, `!bring` the fetcher),
-[0052](../decisions/0052-shulker-aware-jobs.md) (`!get` stays chest-free), [0044](../decisions/0044-boxing.md)
+[0052](../decisions/0052-shulker-aware-jobs.md) (`!get` stays chest-free; since 0040's Track RF42 addendum `!get`
+takes one item from home first), [0044](../decisions/0044-boxing.md)
 (packing priority in the stash step); the obtain job is decisions 0098, 0099, 0100, 0101, 0104, 0111, 0112 and 0117
 (docs/early-game.md).
 
@@ -14,7 +15,7 @@ inventory fills. The user side is [../get.md](../get.md). Decisions:
 | Path | What |
 |---|---|
 | `bot/src/skills/items/catalog.ts` | the catalog: item words -> strategy, item, target block / crop / mob, default count, the command it runs |
-| `bot/src/chat/commands-get.ts` | `!get`, `GetController` (dispatch, `!get stop`, `!get status`, the farm round check; Track BK1: the stock step for a bow and arrows, `GetStock`), builds and registers the `Stash` |
+| `bot/src/chat/commands-get.ts` | `!get`, `GetController` (dispatch, `!get stop`, `!get status`, the farm round check; Track BK1: the stock step for a bow and arrows, `GetStock`; Track RF42: `runHome`, `stockItemOf`, `homeGearCounts`, `GET_HOME_NEAR`), builds and registers the `Stash` |
 | `bot/src/skills/container/stash.ts` | `Stash` (the step), `boxSpots`, `withSlotType`, `setStash` / `stashFor`, `STASH_JUNK`, `lidOpen` |
 | `bot/src/tasks/process/mine.ts` | `MineProcess.tick()`: the stash step while mining |
 | `bot/src/tasks/process/food.ts` | `FoodJob.run`: the stash step before a hunt |
@@ -48,11 +49,34 @@ Defaults: 16 logs, 8 ore or blocks, 6 food, one round of a field. Plain blocks a
 off (the default) the nearest one the bot knows, tunnelling to it under the mining safety rules (docs/mining.md). The
 farm round check (`!get wheat`) is unit-tested on fakes; there is no e2e for it.
 
-`!get` never takes items out of a chest or any other container (the stash step only deposits; docs/ux.md, unit test
-`test/unit/chat/ux.test.ts` "!get never takes from chests"). With `getSuggestsBring` on and the chests at home holding
-at least n (the memory, box contents too), the first line names `!bring` (`BringController.hint`) and the job still
-runs. The supply layer's home route (docs/home.md "Supply") is the only route that takes from the chests at home, and
-only `!bring` (and a job asking `Supply.ensure` with `home` explicitly) uses it.
+`!get` itself never opens a container (the stash step only deposits; unit test `test/unit/chat/ux.test.ts` "!get
+takes from chests only through the stock step"): what it takes from home goes through the task's Supply
+(`GetStock`, wired by chat/commands-home.ts), the bow's kit ("A bow and arrows from the stock") and one item near home
+("One item from the chests at home"). Where that step does not take (far from home, a kind a build keeps), with
+`getSuggestsBring` on and the chests at home holding at least n (the memory, box contents too), the first line names
+`!bring` (`BringController.hint`) and the job runs.
+
+### One item from the chests at home
+
+Track RF42 (Realm check 40, decision 0040 addendum). `!get diamond_pickaxe 1` and `!get iron_leggings 1` went to the
+obtain job's `first !gather 1` (the second felled a birch, then `!mine iron_ore 7` dug) with plain iron leggings put in a
+chest at home minutes before (the diamond pickaxes there were enchanted): the
+obtain job plans from the inventory alone and `!get` took from no chest but for the bow's kit. Now `runHome` runs after
+the bow's step and the ender chest's, before the smelt, lava and catalog routes, for one item `!get` names
+(`stockItemOf`: the catalog's item for a gathered, mined, hunted or farmed kind, `!get iron` being raw iron; not `logs`,
+`food` or a farm's round with no count; else the name, `white_bed` being `bed`). The count is the route's: a catalog
+kind's default (16 logs, 8 blocks, 6 food) or the count, n more; a made item with no count wants one carried, the worn
+pieces counted (`GetStock.have().worn`). The source (`GetStock.have`, chat/commands-home.ts) counts nothing farther than
+`GET_HOME_NEAR` 64 blocks across from home or of a kind a build keeps (`buildKeepsOf`, `buildStockOf`: the build's own
+`get` steps make them, as before); of gear (durability or armour) only the plain pieces lying loose
+(`homeGearCounts`: the record's count less `ChestRecord.enchanted`), taken by `Supply.ensure` with `boxes: false` and a
+`pick` that accepts no enchantment, ranks the most uses left first, walks to the chests that hold a plain one and
+skips the others, `looseOnly`; any other item as `!bring` takes it (the carried boxes, then the home route; far from
+home the carried boxes only, `home` off). With none
+to take and enchanted pieces there, the reply says so (`get diamond_pickaxe: the 2 at home are enchanted (!bring
+diamond_pickaxe takes one); I get a plain one`) and the route makes a plain one. What the take did not give goes to the
+route with the count left, once (`noStock`), under the name typed. Not taken: the obtain job's ingredients (sticks,
+diamonds) still come by its own steps; that is later work.
 
 ### Several ores in one trip
 
@@ -194,7 +218,9 @@ node scripts/bds.mjs --profile get up && node scripts/bds.mjs --profile get pack
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e get- --silent=false          # ~2.5 min
 ```
 
-Unit tests on fakes: `bot/test/unit/get-catalog.test.ts`, `get-processes.test.ts`, `skills/stash.test.ts`. E2E on
+Unit tests on fakes: `bot/test/unit/get-catalog.test.ts`, `get-processes.test.ts`, `skills/stash.test.ts`;
+`rf42.test.ts` (Track RF42: the item from home first, the enchanted line, the rest to the route, what is not taken).
+E2E `bot/test/e2e/home-rf42.test.ts` `get` on bds-home (plain leggings taken, enchanted boots said). E2E on
 bds-get: `bot/test/e2e/get-front.test.ts`, `get-stash.test.ts`, `get-truth.ts`. Env: `GET_BDS_HOST` (127.0.0.1),
 `GET_BDS_PORT` (19194), `GET_BDS_CONTAINER` (bds-get), `GET_VERBOSE=1` (the bot's log). Every run uses its own random
 256-block cell from x, z = 28672, random truth request ids; the area is cleared and drops removed at the end.

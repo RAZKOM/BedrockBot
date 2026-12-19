@@ -114,14 +114,17 @@ describe('probe plans to a mob (pathReach.ts)', () => {
     expect(pr.lookup(a, ME)).toBe('pending');
     expect(pr.lookup(b, ME)).toBe('pending'); // a's probe runs: b waits
     expect(pr.probing).toBe(true);
-    for (let i = 0; i < 20 && pr.probing; i++) await flush();
+    for (let i = 0; i < 40 && pr.probing; i++) await flush();
     expect(pr.lookup(a, ME)).toMatchObject({ ok: true });
     expect(pr.lookup(a, ME)).toMatchObject({ ok: true });
-    expect(probes).toBe(1);
-    expect(pr.stats.probes).toBe(1);
+    // (Track RF42: b, asked while a's ran, was probed next from the queue, with no second ask)
+    expect(pr.lookup(b, ME)).toMatchObject({ ok: true });
+    expect(probes).toBe(2);
+    expect(pr.stats.probes).toBe(2);
+    expect(pr.stats.queued).toBe(1);
     a.pos = { x: 9.5, y: F, z: 0.5 }; // moved 4 blocks
     expect(pr.lookup(a, ME)).toBe('pending');
-    expect(probes).toBe(2);
+    expect(probes).toBe(3);
     expect(new PathReach({ nav: () => undefined }).lookup(a, ME)).toBe('none');
   });
 });

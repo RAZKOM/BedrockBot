@@ -53,3 +53,22 @@ e2e `home-bring` on bds-home, 2026-10-30, two runs, 6/6 green each, 89 s per run
 | iron 20 with 8 iron ingots in one chest | 7.4 / 7.5 s; 8 brought, 12 short said twice |
 | diamond 2, only in a shulker box | 7.5 s; the box (NBT 2 diamonds) carried, the chest's record without boxes; since decision 0052 the box comes whole because it holds nothing but the 2 diamonds asked for |
 | coal home, the bot 20 blocks east | 5.5 / 5.6 s; 1.95 blocks from home, 64 coal |
+
+## Addendum (2026-12-19): `!get` takes one item from home first (Track RF42)
+
+On a Realm (check 40) `!get iron_leggings 1` felled a birch and dug for iron while plain iron leggings lay in a chest
+at home (and `!get diamond_pickaxe 1` gathered with only enchanted ones there): `!get` made new things only, as decided here, and the obtain job plans from the
+inventory alone. A request for an item should not be met by gathering while the home holds it. Decided:
+
+- Within 64 blocks of home, `!get` of one item takes it from the chests at home (and a carried box) first, through the
+  task's supply layer, and makes only the rest by its route. Farther off it makes the item where it is: a walk home
+  for a few blocks of stone is not worth it, and the reply still names `!bring` when the chests hold enough.
+- A tool, weapon or piece of armour is taken only plain and loose: an enchanted piece at home is the owner's (or the
+  bot's own Silk Touch pickaxe) and `!bring` takes it. With only enchanted ones there the reply says so and a plain one
+  is made.
+- A word for several kinds (`wood`, `food`), a field's round and a kind a build keeps are made as before; a build's own
+  `get` steps keep their meaning.
+- `!bring` stays the command that moves stored things to the owner; `!get` stays the one that ends with the item made
+  or fetched where the bot is. Decision 0034's rule 9 and 0052's rule 5 (`!get` never takes from a container) are
+  replaced by this; `!get` still never opens a container itself.
+- Open: the obtain job's ingredients (sticks, diamonds) are still got by its own steps, not taken from home.

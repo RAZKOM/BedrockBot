@@ -610,8 +610,8 @@ home take with the wear matched at the chest; `gridJoin`: `Crafter.combine`). Te
   short of the chest twice (`withdraw ended (interrupted)`). `!repair status` shows `not now: ...` while one holds it.
 - **Not now** (Track RF24): by night, or with a hostile that holds it off, the chore says `not now: night` or `not now:
   <the hostile>` where its work is due: under `autoRepair` for the elytra at hand, under `repairSpares` for a worn spare
-  (`repairSpares on (not now: night): worn spares 62/432 carried`), nowhere with nothing due (a probe still running keeps
-  the last). Before, a hostile's was set under `autoRepair` with nothing due (Realm checks 24 and 25: `autoRepair on (not
+  (`repairSpares on (not now: night): worn spares 62/432 carried`), nowhere with nothing due (Track RF42: a probe still
+  running gives its own `not now: ... its way to me not known yet`; before, it kept the last). Before, a hostile's was set under `autoRepair` with nothing due (Realm checks 24 and 25: `autoRepair on (not
   now: a drowned 6 blocks off, its way to me not known yet)` at home with the elytra and the spares renewed), and the
   chore returned on the night before any reason, so a worn spare due at night said nothing.
 - **Planned work dropped** (Track RP1, RC22 F2): the renewal or the pass the chore planned is dropped (`dropWhy`) when

@@ -276,6 +276,22 @@ neighbour. The rules (`targeting.pickThreat`, `skills/combat/pathReach.ts`, `Com
   a verdict as it went stale, so every 5 s a drowned penned 5 blocks under the home floor was `its way to me not known
   yet` for the few ticks its next probe ran: a repair pass started a tick before was cut and started again 0.11 s later
   (Realm check 25).
+- **A queue for every mob asked about** (Track RF42): each mob a `lookup` asks about is remembered for `WANT_MS` 10 s
+  (`wants`), and when a probe ends the next starts at once for the mob asked about with no verdict to read (never
+  probed, or its last one older than `KEEP_MS`), the longest waiting first, then for one whose verdict is older than
+  `REFRESH_MS` 15 s, so `peek` never runs out for a mob still asked about. A mob gone from the world or dead (`gone`,
+  wired in tasks/pve.ts) leaves the queue. Before, a probe started only inside a `lookup` that found the slot free, for
+  the first mob in the asker's order: the vault chore asks every 5 s and a verdict is fresh for 5 s, so its nearest
+  one or two hostiles were probed in turn at every look and the third and beyond never; on the Realm (check 40) the
+  zombies, creepers and drowned in a cave and water under home stayed `not known yet` and held the vault chore for 29
+  minutes with a gap to fill. Now one ask sets off a probe for each mob in turn (a penned mob's probe runs to its node
+  budget, about 15 to 24 ms of search: on bds-home 10 probes to 5 drowned penned under the floor took 79 to 85 ms in
+  all, spread over 8 ms slices). `waiting(rid)` says how long a mob asked about has had no
+  verdict at all; the home chores' rule (tasks/mend-threat.ts `choreThreat`) times such a mob out after `WAIT_MAX_MS`
+  15 s (a start no probe can take): from then on it counts only within `PENDING_NEAR` 6 with a line of sight, so a mob
+  in water or a cave under home never holds a home chore for good. A probe still running holds a chore's start with its
+  own reason (`choreStart`: `not now: a drowned 15 blocks off, its way to me not known yet`); before, the chore kept its
+  last reason, which named a drowned killed 10 minutes before.
 - **Restraint while a user walk runs** (**`guardWhileWalking`**, `reach` | `near` | `all`, default `near`): while any user
   process other than a kill job runs and is not held by `!pause` (come, follow, goto, get, unload, build, explore, gather,
   farm, mine, food ...), guard engages only a mob within reach (in sight), or (`near`) a melee threat, a creeper or an

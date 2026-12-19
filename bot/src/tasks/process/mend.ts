@@ -1215,15 +1215,14 @@ export class MendChore extends BaseProcess {
       return false;
     }
     // Track RF12 (F2): a hostile that can reach the bot (or shoot it) keeps the chore off, and the chore says why once (the
-    // log, `!mend status`); one whose way is not known yet waits for the probe, saying nothing. (Asked once a piece needs
+    // log, `!mend status`). Track RF42: one whose way is not known yet holds it the same way, the reason naming the mob
+    // waited for (before: the last reason kept, saying nothing; tasks/mend-threat.ts choreStart). (Asked once a piece needs
     // it: no line for a mob while nothing is to mend.)
     const t = d.threat();
     if (t) {
       const why = typeof t === 'string' ? t : t.why;
-      if (typeof t === 'string' || !t.pending) {
-        if (!this.lastWhy.startsWith(THREAT_WHY)) d.log?.info(`mend chore: not now: ${why}`);
-        this.lastWhy = `${THREAT_WHY}${why}`;
-      }
+      if (!this.lastWhy.startsWith(THREAT_WHY)) d.log?.info(`mend chore: not now: ${why}`);
+      this.lastWhy = `${THREAT_WHY}${why}`;
       return false;
     }
     if (this.lastWhy.startsWith(THREAT_WHY)) this.lastWhy = '';

@@ -912,8 +912,11 @@ minutes: a hostile within 16 counts when it hit the bot in the last 10 s, is in 
 is a shooter (an archer, a witch, a drowned with a trident, ...) within 16 with a line of sight to the bot's eye or a
 flying mob with one, or is a walker whose path to the bot (the guard's probe, no digging or placing) is at most 32
 blocks (`CHORE_PATH`). A walker with no path (water it cannot leave, a wall, a pit) does not count. A walker whose probe
-has not answered yet keeps the chore from starting until it does, saying nothing, and stops a pass under way only
-within 6 blocks. The chore says why it does not start once a state: `mend chore: not now: a zombie 10 blocks off with
+has not answered yet keeps the chore from starting until it does, and stops a pass under way only within 6 blocks;
+Track RF42: the chore's reason then names it (`not now: a zombie 14 blocks off, its way to me not known yet`, said
+once a state like a threat; before, the last reason stayed and nothing was said), and a walker no probe has answered
+in `WAIT_MAX_MS` 15 s (a start no probe can take) counts only within 6 blocks with a line of sight. Every mob the rule
+asks about is probed in turn (the guard's probe queue, [pve.md](pve.md) "Path-reachable targets"). The chore says why it does not start once a state: `mend chore: not now: a zombie 10 blocks off with
 a way to me (12 path blocks)` in the log, and `!mend status` shows the line it has now. On the Realm 4 drowned in the
 water within 16 of home kept the chore from starting by day for minutes, silently (the old rule: any hostile within
 16); killed, it started 1.3 s later. The steps that stand at their source (the fishing between casts and in a cast, the
@@ -927,7 +930,9 @@ chore does, each within its own 16 (`REPAIR_THREAT`, `ELYTRA_THREAT`, `ROCKETS_T
 One wiring serves all six (`fightThreatDeps`: the fight's mob tracker, the planner's grid, the guard's path probes;
 `choreThreatOf`: the rule from where the bot stands at each ask) and one handling: a pass under way is cut by a threat
 that is more than a probe still running (`cutsPass`); the start waits for any threat, says `not now: ...` for one that
-is (`choreStart`, once a state in the log) and waits silently for a probe. The milk job's milker asks the rule at each
+is (`choreStart`, once a state in the log) and, Track RF42, for a probe still running too, naming the mob (before, it
+waited silently keeping the last reason: on the Realm the vault chore's named a drowned killed 10 minutes before).
+The eggs and the vault chores take the same rule. The milk job's milker asks the rule at each
 cow and every 5 ticks of a far walk, ending for a threat that is more than a probe. Each chore's status shows the reason
 (`!elytra status`, `!rockets status`, `!milk status`, `!repair status`); the blocks chore has none of its own, so
 `!goals` and the panel's goal row show any chore's `not now: ...` (and since Track RF23 its `not here: ...` out of

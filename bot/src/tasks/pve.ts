@@ -1032,7 +1032,8 @@ export class PveController {
       logger: this.log,
     });
     this.follower = new FollowController({ loop, mover: this.mover, entities: () => world.entities, logger: this.log });
-    this.pathReach = new PathReach({ nav: () => probeNavOf(this.mover), log: this.log });
+    // (Track RF42: a mob gone from the world or dead leaves the probe queue)
+    this.pathReach = new PathReach({ nav: () => probeNavOf(this.mover), log: this.log, gone: (rid) => !world.entities.has(rid) || this.mobs.get(rid)?.dead === true });
     this.locator = new PlayerLocator(source);
     this.reflex = new Reflex({
       loop,

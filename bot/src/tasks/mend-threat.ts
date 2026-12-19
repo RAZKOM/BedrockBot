@@ -21,6 +21,10 @@
 //   come that much nearer since), never shorter than the straight line; while a new probe runs, a mob that had a path
 //   counts by its straight distance and one that had none still has none (the drowned in a lake move all the time and are
 //   probed again and again). A mob never probed yet counts as a threat within PENDING_NEAR (6) and not beyond.
+//   Track RF42: the home chores' rule times a mob out that no probe has answered in WAIT_MAX_MS (the probe queue,
+//   skills/combat/pathReach.ts, answers in seconds; this is for a start no probe can take): from then on it counts only
+//   within PENDING_NEAR with a line of sight to the bot, so a mob in water or a cave under home never holds a chore
+//   for good.
 //
 // Where the body walks away from where it stands (the walk to a kill's orbs, the `!mend` mine source) the old rule stays:
 // no hostile within MEND_THREAT (16), whatever its way (nearHostile).
@@ -37,6 +41,11 @@ const EYE = 1.62;
 export const HOLD_SCAN = 32;
 /** A mob whose path probe has not answered yet counts as a threat this near (blocks, feet to feet). */
 export const PENDING_NEAR = 6;
+/**
+ * Track RF42: a mob asked about with no verdict at all for this long (ms) is timed out by the home chores' rule
+ * (choreThreat): a threat only within PENDING_NEAR with a line of sight to the bot, else let be.
+ */
+export const WAIT_MAX_MS = 15_000;
 /** A lit creeper this near stops a hold. */
 export const LIT_CREEPER = 8;
 /**
@@ -53,8 +62,11 @@ export interface HoldThreatDeps {
   world?: object;
   /** The planner's grid (lines of sight); undefined: every line counts as clear. */
   grid(): GridLike | undefined;
-  /** The guard's path probes (PveController.pathReach); undefined: every walker within its bound counts. */
-  path(): { lookup(e: EntityInfo, me: Vec3): PathVerdict | 'pending' | 'none'; peek(rid: bigint): PathVerdict | undefined } | undefined;
+  /**
+   * The guard's path probes (PveController.pathReach); undefined: every walker within its bound counts. Track RF42:
+   * `waiting`, how long a mob asked about has had no verdict at all (ms; the home chores' rule times it out).
+   */
+  path(): { lookup(e: EntityInfo, me: Vec3): PathVerdict | 'pending' | 'none'; peek(rid: bigint): PathVerdict | undefined; waiting?(rid: bigint): number } | undefined;
 }
 
 /** What stops a hold: the line for the log and the replies, and whether it is only a probe still running. */
@@ -243,6 +255,11 @@ export function choreThreat(d: HoldThreatDeps, me: Vec3, r: number): HoldThreat 
       if (old?.ok) v = { ok: true, blocks: dd };
       else if (old) v = old;
       else {
+        // Track RF42: no answer in WAIT_MAX_MS (a start no probe can take): near and in sight it counts, else it is let be
+        if ((pr.waiting?.(e.runtimeId) ?? 0) >= WAIT_MAX_MS) {
+          if (dd <= PENDING_NEAR && seen(e)) return { why: `${at}, its way to me not known (no probe answered in ${WAIT_MAX_MS / 1000} s)`, pending: false, e };
+          continue;
+        }
         pending ??= { why: `${at}, its way to me not known yet`, pending: dd > PENDING_NEAR, e };
         continue;
       }
@@ -285,12 +302,15 @@ export function cutsPass(t: ChoreThreatLine): boolean {
 
 /**
  * Track CT1: the start check of a home chore against `t`, as the mend chore made it (Track RF12): with a threat the chore
- * does not start and its reason is `not now: <why>` (`said`: a reason new to this state, for the log once); a probe still
- * running holds the start saying nothing (the last reason kept); with none, a `not now` reason left is cleared.
+ * does not start and its reason is `not now: <why>` (`said`: a reason new to this state, for the log once); with none, a
+ * `not now` reason left is cleared. Track RF42: a probe still running holds the start the same way, its reason naming the
+ * mob waited for (`not now: a drowned 15 blocks off, its way to me not known yet`). Before, it kept the last reason and
+ * said nothing: on the Realm (check 40) the vault chore's status named a drowned killed 10 minutes before, and before
+ * that the vault's own `boots not at home` for boots put there 13 minutes before, while it waited for probes that never
+ * came (the probe queue, skills/combat/pathReach.ts, answers them now).
  */
 export function choreStart(t: ChoreThreatLine, lastWhy: string): { start: boolean; why: string; said?: string } {
   if (t === undefined) return { start: true, why: lastWhy.startsWith(NOT_NOW) ? '' : lastWhy };
-  if (typeof t !== 'string' && t.pending) return { start: false, why: lastWhy };
   const why = `${NOT_NOW}${typeof t === 'string' ? t : t.why}`;
   return lastWhy.startsWith(NOT_NOW) ? { start: false, why } : { start: false, why, said: why };
 }

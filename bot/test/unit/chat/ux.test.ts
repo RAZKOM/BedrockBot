@@ -392,7 +392,7 @@ describe('panel Help tab data', () => {
   });
 });
 
-describe('!get never takes from chests', () => {
+describe('!get takes from chests only through the stock step', () => {
   it('every catalog strategy makes things: gather, mine, hunt, farm; the command is one of those processes', () => {
     const names = ['wood', 'oak_log', 'coal', 'iron', 'iron_ingot', 'diamond', 'diamonds', 'gold', 'emerald', 'stone', 'cobblestone', 'dirt', 'sand', 'gravel', 'flint', 'clay', 'beef', 'pork', 'food', 'string', 'wheat', 'carrots', 'potatoes', 'bread', 'chest', 'shulker_box', 'iron_sword'];
     for (const n of names) {
@@ -410,8 +410,10 @@ describe('!get never takes from chests', () => {
     expect(src('skills/container/stash.ts')).not.toMatch(/import \{[^}]*\btake\b[^}]*\} from '\.\/chest\.ts'/);
     expect(src('skills/items/catalog.ts')).not.toMatch(/container|chest\.|\.open\(/i);
     expect(src('chat/commands-get.ts')).not.toMatch(/\.open\(|withdraw/);
-    // Track BK1: the one chest source of `!get` is the bow's kit (a bow, arrows), through the task's Supply
+    // Track BK1: the bow's kit (a bow, arrows) from anywhere; Track RF42 (decision 0040 addendum): one item near home.
+    // Both go through the task's Supply (`GetStock`, chat/commands-home.ts), never a chest opened by `!get` itself
     expect([...new Set(Object.values(GET_STOCK_ITEMS))].sort()).toEqual(['arrow', 'bow']);
+    expect(src('chat/commands-get.ts').match(/\.take\(/g)?.length).toBe(2); // (runStock's and runHome's src.take)
   });
 });
 

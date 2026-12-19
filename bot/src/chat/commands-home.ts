@@ -44,7 +44,10 @@ import { buildBoxesOf, buildKeepsOf, buildKindsOf, buildStockOf } from '../tasks
 import { HomeChore, HomeJobProcess, type HomeJob, type HomeRunner } from '../tasks/process/unload.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts'; // no home chore while a test series runs
 import { heldBySave } from '../skills/test/guard.ts'; // no unload while a !test inv save waits
-import { getControllerOf } from './commands-get.ts';
+import { GET_HOME_NEAR, getControllerOf, homeGearCounts } from './commands-get.ts';
+import { maxDurability } from '../skills/survival/tools.ts';
+import { armourSlotOf } from '../skills/survival/armour.ts';
+import type { ChestRecord } from '../world/cache/chests.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { BoxOps } from '../skills/supply/boxes.ts';
 import { setSupply, Supply, supplyOf } from '../skills/supply/supply.ts';
@@ -143,6 +146,11 @@ export interface HomeControl {
   ender?: EnderOps;
   /** Track EC1: the ender chest's memory (the world cache's, else an in-memory one). */
   enderMemory?(): EnderMemory;
+  /**
+   * Track RF42: the home chore's Silk Touch pickaxe fetch (chat/commands-vault.ts sets it): `due` while the bot carries an
+   * ender chest and no Silk Touch pickaxe and the chests at home hold one; `fetch` takes it (tasks/process/silk.ts).
+   */
+  silk?: { due(): boolean; fetch(cancelled: () => boolean): Promise<{ took: boolean; line: string } | undefined> };
 }
 
 /**
@@ -420,6 +428,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     tidy: (c) => logistics.tidy(c),
     returnSpares: (c) => logistics.returnSpares(c), // the spares job
     bowKit: (c) => bowKit.pass(bowDeps, c), // Track BK1
+    silk: (c) => controls.get(d.task)?.silk?.fetch(c) ?? Promise.resolve(undefined), // Track RF42 (the vault's wiring sets it)
     sort: (c) => logistics.sort(c), // decision 0166: `!chests sort`
     put: (c, at, pick) => logistics.put(c, at, pick), // Track RF33: `!put`
     cancel: () => mob.skills.cancel(),
@@ -442,6 +451,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       tidyDue: () => logistics.tidyDue(),
       spareChest: () => logistics.spareChest(),
       bowKitDue: () => d.settings.get('mobBow') && bowKit.need(world.inventory.slots, bowHome()) !== undefined, // Track BK1
+      silkDue: () => controls.get(d.task)?.silk?.due() ?? false, // Track RF42
       held: () => heldBySave(d.task, "the home chore's unload, spares and tidy jobs"),
       say: (line) => d.chat.say(line),
       getEnded: () => {
@@ -614,11 +624,30 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       );
       return { process: proc, from, done: proc.result };
     };
+  // Track RF42 (decision 0040 addendum): any one item `!get` names comes from the chests at home first near home. Gear
+  // (a tool, a weapon, armour) is taken plain and loose only: an enchanted piece at home is the owner's (`!bring` takes
+  // it); the boxes give no gear (a box's memory has no enchantments). A kind a build keeps is never taken (the build's
+  // own `get` steps make it, as before).
+  const getGear = (item: string): boolean => maxDurability(item) !== undefined || armourSlotOf(item) !== undefined;
+  const plainOf = (st: ItemStack): boolean => !(st.enchants ?? []).some((e) => (e.lvl ?? 1) > 0);
+  const plainIn = (r: ChestRecord, item: string): number => Math.max(0, (r.contents[item] ?? 0) - (r.enchanted?.[item] ?? 0));
+  const getNear = (): boolean => {
+    const h = home();
+    const p = mob.position();
+    return !!h && !!p && Math.hypot(p.x - (h.x + 0.5), p.z - (h.z + 0.5)) <= GET_HOME_NEAR;
+  };
+  const getKept = (item: string): boolean => buildKeepsOf(d.task).includes(item) || buildStockOf(d.task).includes(item);
   if (getC) {
     getC.stock = {
       have: (item) => {
         const a = supply.available(item);
-        return { loose: a.loose, boxes: a.carried, home: a.home };
+        if (item === 'bow' || item === 'arrow') return { loose: a.loose, boxes: a.carried, home: a.home }; // (Track BK1: from anywhere)
+        if (getKept(item)) return { loose: a.loose, boxes: 0, home: 0 };
+        const near = getNear();
+        if (!getGear(item)) return { loose: a.loose, boxes: a.carried, home: near ? a.home : 0 };
+        const g = near ? homeGearCounts(logistics.records(), item) : { plain: 0, enchanted: 0 };
+        const worn = (kit()?.armour.worn() ?? []).filter((x) => x?.name.replace(/^minecraft:/, '') === item).length;
+        return { loose: a.loose, boxes: 0, home: g.plain, enchanted: g.enchanted, worn };
       },
       take: (item, n) => {
         const proc = processes.add(
@@ -629,7 +658,9 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
               const before = world.inventory.slots.slice(0, 36).map((x) => (x && x.count > 0 ? { name: x.name, count: x.count, damage: x.damage } : undefined));
               const loose = supply.loose(item);
               // Track BK2: a bow that is not worn from the chests at home first (a carried box gives any bow, worn too)
-              const r = item === 'bow' ? await stockBows((o) => supply.ensure(item, loose + n, { cancelled, home: true, ...o }), supply.available(item).home, cancelled) : await supply.ensure(item, loose + n, { cancelled, home: true, pick: arrowPick });
+              // (Track RF42: gear plain and loose, the most uses left first; any other item as `!bring` takes it)
+              const gear = item !== 'bow' && item !== 'arrow' && getGear(item) ? { boxes: false, pick: { accept: (st: ItemStack) => st.name.replace(/^minecraft:/, '') === item && plainOf(st), rank: (st: ItemStack) => -(st.damage ?? 0), chest: (r: ChestRecord) => plainIn(r, item), skip: (r: ChestRecord) => plainIn(r, item) <= 0, looseOnly: true } } : undefined;
+              const r = item === 'bow' ? await stockBows((o) => supply.ensure(item, loose + n, { cancelled, home: true, ...o }), supply.available(item).home, cancelled) : gear ? await supply.ensure(item, loose + n, { cancelled, home: true, ...gear }) : await supply.ensure(item, loose + n, { cancelled, home: item === 'arrow' || getNear(), ...(item === 'arrow' ? { pick: arrowPick } : {}) }); // (far from home a carried box only: never a walk home)
               const got = Math.max(0, supply.loose(item) - loose);
               // the bow taken: one in a slot that held no bow (or another) before; else the best carried
               const slots = world.inventory.slots;

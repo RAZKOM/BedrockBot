@@ -103,3 +103,8 @@ e2e `home-supply` on bds-home, 2026-10-31, 4/4 green, 131 s:
 | `!bring sand 10`, chest B: a box of 1728 sand | 7.8 s; 10 sand carried, the box back in B, memory `boxList [{sand: 1718}]` |
 | `!build` fill 5 x 3 x 5 cobblestone, 20 loose + a carried box of cobblestone | 75 / 75 placed in 62 s; 55 out of the box (placed off the footprint), the box holds 73, 0 loose cobblestone left, the 16 dirt reserve kept |
 | `!unload` with 192 carrots, 64 wheat seeds, 20 cooked beef | 148 carrots and 32 seeds unloaded; 44 carrots, 32 seeds and the beef kept |
+
+## Addendum (2026-12-19)
+
+Rule 5 (`!get` stays chest-free) is replaced by decision 0040's addendum of this date (Track RF42): near home `!get`
+asks `ensure` with `home` for one item before it makes the rest (gear plain and loose only).

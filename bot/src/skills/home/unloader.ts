@@ -331,6 +331,22 @@ export { UNUSED_GEAR } from '../inventory/junk.ts';
 
 /** Track RF12 (W12): the Lure enchantment's id (the rod the unload keeps). */
 const ENCH_LURE = 24;
+/** Track RF42: the Silk Touch enchantment's id (the pickaxe the unload keeps; skills/home/ender.ts isSilkPickaxe). */
+const ENCH_SILK = 16;
+
+/**
+ * Track RF42 (Realm check 40): of the Silk Touch pickaxes carried, the one the bot keeps as kit (its slot), or undefined.
+ * Only a Silk Touch pickaxe picks the bot's ender chest up again (skills/home/ender.ts), so one always stays carried,
+ * whatever else it carries: on the Realm the idle unload stored the diamond one (a netherite pickaxe outranked it)
+ * and left the bot with its carried ender chest and nothing to pick it up with. Of several, the most uses left first
+ * (it is rarely dug with: the dig's last choice), then the lowest slot.
+ */
+export function silkKept(slots: readonly { slot: number; name: string; count: number; damage?: number | undefined; enchants?: readonly { id: number; lvl?: number }[] | undefined }[]): number | undefined {
+  const strip = (x: string) => (x.startsWith('minecraft:') ? x.slice(10) : x);
+  const left = (s: (typeof slots)[number]): number => (maxDurability(strip(s.name)) ?? 0) - (s.damage ?? 0);
+  const silk = slots.filter((s) => s.count > 0 && s.slot >= 0 && s.slot < 36 && strip(s.name).endsWith('_pickaxe') && (s.enchants ?? []).some((e) => e.id === ENCH_SILK && (e.lvl ?? 1) > 0));
+  return [...silk].sort((a, b) => left(b) - left(a) || a.slot - b.slot)[0]?.slot;
+}
 
 /** Items with durability or armour: kept by `!unload` only when `gearKept` keeps their slot. */
 export function isGear(name: string): boolean {
@@ -344,7 +360,8 @@ export function isGear(name: string): boolean {
  * worse pieces and `UNUSED_GEAR` are unloaded (2026-10-31 Realm: leather and gold armour, bows and an iron
  * sword stayed with a bot in full netherite). Decision 0166: a piece that is never spare stays too: one with Mending (it
  * is mended while carried) and the `keep` slots (a tool kept for mending, what a running build carries for itself).
- * RC16: one golden armour piece while none is worn (junk.ts `goldKept`: the Nether trip's gold, carried).
+ * RC16: one golden armour piece while none is worn (junk.ts `goldKept`: the Nether trip's gold, carried). Track RF42: one
+ * Silk Touch pickaxe (`silkKept`), whatever pickaxe outranks it.
  */
 export function gearKept(slots: readonly { slot: number; name: string; count: number; damage?: number | undefined; enchants?: readonly { id: number; lvl?: number }[] | undefined }[], worn: readonly string[] = [], keep?: ReadonlySet<number>): Set<number> {
   const best = new Map<string, number>();
@@ -366,6 +383,9 @@ export function gearKept(slots: readonly { slot: number; name: string; count: nu
   const lvl = (s: (typeof slots)[number], id: number): number => s.enchants?.find((e) => e.id === id)?.lvl ?? (s.enchants?.some((e) => e.id === id) ? 1 : 0);
   const rod = [...rods].sort((a, b) => lvl(b, ENCH_LURE) - lvl(a, ENCH_LURE) || lvl(b, ENCH_MENDING) - lvl(a, ENCH_MENDING) || (a.damage ?? 0) - (b.damage ?? 0) || a.slot - b.slot)[0];
   if (rod) out.add(rod.slot);
+  // Track RF42: one Silk Touch pickaxe always stays (the bot's ender chest is picked up with it alone)
+  const silk = silkKept(slots);
+  if (silk !== undefined) out.add(silk);
   // RC16 fault 3: one golden armour piece carried stays while none is worn (the Nether trip wears it: junk.ts goldKept)
   const gold = goldKept(slots.filter((s) => s.slot >= 0 && s.slot < 36), worn.map((name) => ({ name })));
   if (gold !== undefined) out.add(gold);

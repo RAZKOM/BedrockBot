@@ -30,7 +30,9 @@
 //                                             reach (the bot rests by the chests 10 to 13 off and a scan or
 //                                             an unload ends 20 off); Track RF23 made that reach the home
 //                                             area every job starts in. Out of it with a job due, the status
-//                                             says why (`not here: ...`)
+//                                             says why (`not here: ...`); Track RF42: while the bot carries an
+//                                             ender chest and no Silk Touch pickaxe, the one the chests at home
+//                                             hold is taken back (`silk`; tasks/process/silk.ts fetchSilkPickaxe)
 import type { PutReport, ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
 import type { BowKitReport } from '../../skills/supply/bow.ts';
 import type { SortReport } from '../../skills/home/unloader.ts';
@@ -44,6 +46,7 @@ import { choreHere, NOT_HERE } from '../home-area.ts';
 export function homeJobResult(r: HomeJobResult | undefined): JobResult {
   if (!r) return failed('the walk home or a chest failed: run it again from near home');
   if (r.kind === 'bow') return r.report && !r.report.took ? failed(r.report.line) : done(r.report?.line); // Track BK1 (the chore's own)
+  if (r.kind === 'silk') return r.report && !r.report.took ? failed(r.report.line) : done(r.report?.line); // Track RF42 (the chore's own)
   if (r.kind === 'sort') {
     // decision 0166: `!chests sort`: what stays where it is for want of room is a partial end
     const s = r.report;
@@ -116,13 +119,21 @@ export function sparesKeptLine(spares: number, chest: 'room' | 'full' | 'none' |
 }
 /** Track BK1: after a bow-kit pass that took nothing, the next one waits this long (ms; the kit's own memory waits for the chests to change too). */
 export const BOW_BACKOFF_MS = 10 * 60_000;
+/** Track RF42: after a Silk Touch pickaxe fetch that took none, the next one waits this long (ms). */
+export const SILK_BACKOFF_MS = 10 * 60_000;
 /** After a scan that failed for some containers, the chore does not retry them for this long (ms). */
 export const SCAN_BACKOFF_MS = 2 * 60_000;
 /** The chore looks at its triggers at most this often (ms). */
 const CHECK_MS = 1000;
 
-export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; session?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' } | { kind: 'bow' } | PutJob; // retry; spares; sort (decision 0166); bow (Track BK1)
-export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport } | { kind: 'sort'; report: SortReport } | { kind: 'bow'; report: BowKitReport | undefined } | { kind: 'put'; report: PutReport };
+export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; session?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' } | { kind: 'bow' } | { kind: 'silk' } | PutJob; // retry; spares; sort (decision 0166); bow (Track BK1); silk (Track RF42)
+export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport } | { kind: 'sort'; report: SortReport } | { kind: 'bow'; report: BowKitReport | undefined } | { kind: 'silk'; report: SilkFetchReport | undefined } | { kind: 'put'; report: PutReport };
+
+/** Track RF42: what the home chore's Silk Touch pickaxe fetch did (`took`: one is carried now; `line`: its words). */
+export interface SilkFetchReport {
+  took: boolean;
+  line: string;
+}
 
 /** Track RF33, `!put <item> [n] in x y z`: the stacks `pick` names (read when the job runs) into the container at `at`. */
 export interface PutJob {
@@ -144,6 +155,8 @@ export interface HomeRunner {
   sort?(cancelled: () => boolean): Promise<SortReport>;
   /** Track BK1: the bow's kit out of the home chests (skills/supply/bow.ts BowKit.pass; undefined: nothing lacked). */
   bowKit?(cancelled: () => boolean): Promise<BowKitReport | undefined>;
+  /** Track RF42: a Silk Touch pickaxe out of the home chests (tasks/process/silk.ts fetchSilkPickaxe; undefined: none there). */
+  silk?(cancelled: () => boolean): Promise<SilkFetchReport | undefined>;
   /** Track RF33, `!put`: stacks into one named container. */
   put?(cancelled: () => boolean, at: { x: number; y: number; z: number }, pick: PutJob['pick']): Promise<PutReport>;
   /** Cancel the running skill (goto, dig, ...). */
@@ -155,6 +168,7 @@ function runJob(r: HomeRunner, job: HomeJob, cancelled: () => boolean): Promise<
   if (job.kind === 'tidy') return (r.tidy ? r.tidy(cancelled) : Promise.reject(new Error('no tidy'))).then((report) => ({ kind: 'tidy', report }));
   if (job.kind === 'sort') return (r.sort ? r.sort(cancelled) : Promise.reject(new Error('no sort job'))).then((report) => ({ kind: 'sort', report }));
   if (job.kind === 'bow') return (r.bowKit ? r.bowKit(cancelled) : Promise.reject(new Error('no bow kit'))).then((report) => ({ kind: 'bow', report }));
+  if (job.kind === 'silk') return (r.silk ? r.silk(cancelled) : Promise.reject(new Error('no silk fetch'))).then((report) => ({ kind: 'silk', report }));
   if (job.kind === 'put') return (r.put ? r.put(cancelled, job.at, job.pick) : Promise.reject(new Error('no put job'))).then((report) => ({ kind: 'put', report }));
   if (job.kind === 'spares') return (r.returnSpares ? r.returnSpares(cancelled) : Promise.reject(new Error('no spares job'))).then((report) => ({ kind: 'spares', report }));
   return r.scan(cancelled, { ...(job.force ? { force: true } : {}), ...(job.session ? { session: true } : {}), ...(job.retry ? { retry: true } : {}), ...(job.only ? { only: job.only } : {}) }).then((report) => ({ kind: 'scan', report }));
@@ -250,6 +264,11 @@ export interface HomeChoreDeps {
   say?(line: string): void;
   /** Track BK1: `mobBow` is on and the bow's kit lacks what the home chests hold (skills/supply/bow.ts BowKit.need). */
   bowKitDue?(): boolean;
+  /**
+   * Track RF42: the bot carries an ender chest and no Silk Touch pickaxe, and the chest memory knows one in the chests at
+   * home (the idle unload of 9435b5cc stored the bot's own: Realm check 40).
+   */
+  silkDue?(): boolean;
   /** A `!get` job ended (since the last call): true once per job. */
   getEnded?(): boolean;
   /**
@@ -283,12 +302,13 @@ export class HomeChore extends BaseProcess {
   private scanAfter = 0;
   private sparesAfter = 0;
   private bowAfter = 0;
+  private silkAfter = 0;
   /** The kept-spares line said last (said again only after a chest of spares with room was known meanwhile). */
   private sparesSaid: string | undefined;
   last: HomeJobResult | undefined;
   /** Track RF23: why no job starts now (`not here: ...` out of the home area with one due), or ''. */
   lastWhy = '';
-  readonly stats = { scans: 0, unloads: 0, getUnloads: 0, tidies: 0, spares: 0, bows: 0 };
+  readonly stats = { scans: 0, unloads: 0, getUnloads: 0, tidies: 0, spares: 0, bows: 0, silks: 0 };
 
   constructor(d: HomeChoreDeps) {
     super();
@@ -334,7 +354,7 @@ export class HomeChore extends BaseProcess {
     if (!d.atHome()) {
       this.getWaiting = false; // a !get job that ended away from home unloads nothing
       // Track RF23: out of the home area with a job due (an unload, the bow's kit), the status says why (`not here: ...`)
-      const due = d.idle() && (this.unloadWantedNow(t) || this.bowJob(t) !== undefined);
+      const due = d.idle() && (this.unloadWantedNow(t) || this.bowJob(t) !== undefined || this.silkJob(t) !== undefined);
       const here = choreHere({ inside: false, ...(d.away ? { away: d.away() ?? 'out of the home area' } : {}) }, this.lastWhy, due);
       this.lastWhy = here.why;
       if (here.said) d.log?.info(`home chore: ${here.said}`);
@@ -349,7 +369,7 @@ export class HomeChore extends BaseProcess {
     }
     if (!d.autoUnload() || d.known() === 0) {
       this.getWaiting = false;
-      return this.bowJob(t); // (Track BK1: the bow's kit is no unload)
+      return this.bowJob(t) ?? this.silkJob(t); // (Track BK1: the bow's kit is no unload; Track RF42: nor the Silk Touch pickaxe)
     }
     if (d.held?.() !== undefined) {
       this.getWaiting = false; // a !get job's unload too: the preset's items are no loot
@@ -364,6 +384,8 @@ export class HomeChore extends BaseProcess {
     if (t >= this.unloadAfter && unloadWanted(load)) return { kind: 'unload' };
     const bow = this.bowJob(t); // Track BK1: after an unload due (not held back by its back-off), before the spares and the tidy
     if (bow) return bow;
+    const silk = this.silkJob(t); // Track RF42: the Silk Touch pickaxe the chests at home hold, back as the bot's kit
+    if (silk) return silk;
     if (t < this.unloadAfter) return undefined;
     // the spare boxes go back whatever the free slots; with no chest of spares they stay, said once
     if (this.d.runner.returnSpares && (load.spares ?? 0) > 0) {
@@ -395,6 +417,13 @@ export class HomeChore extends BaseProcess {
     const d = this.d;
     if (!d.runner.bowKit || t < this.bowAfter || d.known() === 0 || d.held?.() !== undefined || !d.bowKitDue?.()) return undefined;
     return { kind: 'bow' };
+  }
+
+  /** Track RF42: the Silk Touch pickaxe's fetch when due (the chests known, no save held, not within SILK_BACKOFF_MS of an empty one). */
+  private silkJob(t: number): HomeJob | undefined {
+    const d = this.d;
+    if (!d.runner.silk || t < this.silkAfter || d.known() === 0 || d.held?.() !== undefined || !d.silkDue?.()) return undefined;
+    return { kind: 'silk' };
   }
 
   /**
@@ -451,6 +480,11 @@ export class HomeChore extends BaseProcess {
       this.stats.bows++;
       const rep = r?.kind === 'bow' ? r.report : undefined;
       if (!rep?.took) this.bowAfter = t + BOW_BACKOFF_MS;
+    } else if (job.kind === 'silk') {
+      this.stats.silks++;
+      const rep = r?.kind === 'silk' ? r.report : undefined;
+      if (rep) this.d.log?.info(`home chore: ${rep.line}`);
+      if (!rep?.took) this.silkAfter = t + SILK_BACKOFF_MS;
     } else if (job.kind === 'spares') {
       this.stats.spares++;
       const rep = r?.kind === 'spares' ? r.report : undefined;
@@ -490,12 +524,12 @@ export class HomeChore extends BaseProcess {
 
   behaviour(): string {
     const k = this.job?.kind;
-    return k === 'unload' ? 'unloading at home' : k === 'bow' ? "taking the bow's kit from the chests at home" : k === 'tidy' ? 'boxing full stacks in the chests at home' : k === 'spares' ? 'putting the spare shulker boxes away at home' : 'reading the chests at home';
+    return k === 'unload' ? 'unloading at home' : k === 'bow' ? "taking the bow's kit from the chests at home" : k === 'silk' ? 'taking my Silk Touch pickaxe from the chests at home' : k === 'tidy' ? 'boxing full stacks in the chests at home' : k === 'spares' ? 'putting the spare shulker boxes away at home' : 'reading the chests at home';
   }
 
   status(): ProcessStatus {
     const j = this.job;
-    const what = !j ? 'idle' : j.kind === 'unload' ? 'unloading' : j.kind === 'bow' ? "taking the bow's kit from the chests" : j.kind === 'tidy' ? 'boxing full stacks in the chests' : j.kind === 'spares' ? 'putting the spare shulker boxes away' : j.kind === 'sort' ? 'sorting the chests by family' : j.kind === 'put' ? `putting ${j.what} into a container` : `reading ${j.only ? j.only.length : 'all'} containers`;
+    const what = !j ? 'idle' : j.kind === 'unload' ? 'unloading' : j.kind === 'bow' ? "taking the bow's kit from the chests" : j.kind === 'silk' ? 'taking my Silk Touch pickaxe from the chests' : j.kind === 'tidy' ? 'boxing full stacks in the chests' : j.kind === 'spares' ? 'putting the spare shulker boxes away' : j.kind === 'sort' ? 'sorting the chests by family' : j.kind === 'put' ? `putting ${j.what} into a container` : `reading ${j.only ? j.only.length : 'all'} containers`;
     return { line: `home chore: ${what}${!j && this.lastWhy ? ` (${this.lastWhy})` : ''}` };
   }
 }

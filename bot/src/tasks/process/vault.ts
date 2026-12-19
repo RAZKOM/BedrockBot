@@ -17,7 +17,7 @@ import type { HomeAreaLook } from '../../skills/home/reach.ts';
 import { nextVaultStep, vaultComplete, type VaultAvail, type VaultCard, type VaultDiff, type VaultStep } from '../../skills/home/vault.ts';
 import type { VaultPass } from '../../skills/home/vault-ops.ts';
 import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
-import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
+import { choreStart, cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus } from './manager.ts';
 
 /** Between two looks of the chore (ms). */
@@ -159,7 +159,9 @@ export class VaultChore extends BaseProcess {
     const silk = !this.silkTried && (w.silkDue?.() ?? false);
     const due = diff.readAt <= 0 || silk || (!vaultComplete(diff) && nextVaultStep(diff, w.avail()).step !== undefined);
     if (!due) {
-      if (!this.lastWhy.startsWith(NOT_HERE) && !this.lastWhy.startsWith(NOT_NOW)) this.lastWhy = vaultComplete(diff) ? 'the vault holds the whole kit' : nextVaultStep(diff, w.avail()).why;
+      // (Track RF42: a hostile's `not now` gives way: it holds nothing back while nothing is due; on the Realm it named a
+      // drowned killed long before)
+      if (!this.lastWhy.startsWith(NOT_HERE)) this.lastWhy = vaultComplete(diff) ? 'the vault holds the whole kit' : nextVaultStep(diff, w.avail()).why;
       this.nextTry = now + VAULT_CHECK_MS;
       return false;
     }

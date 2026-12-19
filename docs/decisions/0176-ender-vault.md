@@ -76,3 +76,21 @@ set up, and books are rolled until Silk Touch, up to `silkRollLevels` levels. A 
 (the anvil path, 4 levels). The vault chore does the table path by itself only with `silkByTable` (off) on, as a chore
 that spends levels and sets blocks down should be checked on a Realm first; the command works regardless. The vault's
 line without a book says what makes one: `(!get silk_touch_pickaxe makes one at an enchanting table)`.
+
+## Addendum (2026-12-19): the Silk Touch pickaxe is kit, the chore over penned mobs (Track RF42)
+
+On a Realm (check 40) the idle unload stored the bot's Silk Touch diamond pickaxe (a netherite pickaxe outranked it)
+and left its carried ender chest with nothing to pick it up; `!vault status` then said `Silk Touch pickaxe: none` with
+the pickaxe in a chest, and `!get silk_touch_pickaxe` planned a new one. The vault chore had no attempt in 13 minutes
+with a gap `!vault fill` filled in 6 s, then held 16 more on a drowned killed long before. Decided:
+
+- One Silk Touch pickaxe is always kit, whether or not an ender chest is carried: the unload never stores it (of
+  several, the one with the most uses left stays). Keeping it only while an ender chest is carried would store it
+  whenever the chest stands placed or is used up, and the next ender chest would again have nothing to pick it up.
+- A Silk Touch pickaxe in the chests at home is taken back before one is made (`!get silk_touch_pickaxe`, the vault
+  chore), counted in `!vault status`, and the home chore takes it back by itself while an ender chest is carried. Of
+  several, the cheapest kind first and one with no Mending first, so an owner's Mending pickaxe is taken last.
+- The home chores' threat rule probes every mob it asks about (the guard's probes as a queue), times a mob no probe
+  answers out after 15 s (then it holds only within 6 blocks and in sight), and names the mob it waits for; the vault's
+  `not now` gives way when nothing is due.
+- `only enchanted at home` is said for a plain need whose kind lies at home only enchanted.

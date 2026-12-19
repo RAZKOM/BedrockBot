@@ -46,3 +46,8 @@ an owner what changed after an update.
   e2e) were updated.
 - Deletion candidates are listed in docs/ux.md; none were removed (they are the plumbing of `!get`
   and `!do`).
+
+## Addendum (2026-12-19)
+
+Rule 9 (`!get` never takes from containers) is replaced by decision 0040's addendum of this date (Track RF42): near home
+`!get` takes one item from the chests at home first, through the supply layer; it still never opens a container itself.

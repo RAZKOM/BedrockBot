@@ -20,6 +20,15 @@
 //   (Realm check 25), and `!repair status` said the drowned with nothing due.
 // - A start that is not standable (the bot in the air, in water) gives no verdict: tried again after
 //   RETRY_MS.
+// - Track RF42 (Realm check 40): every mob asked about is remembered for WANT_MS (`wants`), and when a probe ends the
+//   next one starts at once for the mob asked about that has no verdict to read (never probed, or its last one older than
+//   KEEP_MS), the longest waiting first, then for one whose last verdict is older than REFRESH_MS (so `peek` never runs
+//   out for a mob still asked about). Before, a probe started only inside a `lookup` that found the slot free, for the
+//   first mob in the asker's order: the vault chore looks every 5 s (VAULT_LOOK_MS) and a verdict is fresh for 5 s
+//   (CACHE_MS), so its two nearest hostiles were probed in turn at every look and the third and beyond never were; their
+//   `its way to me not known yet` held the vault chore for 29 minutes with a gap to fill (zombies, creepers and drowned in a cave and water under home). A mob gone from the world or
+//   dead (`gone`) leaves the queue; `waiting` says how long a mob asked about has had no verdict at all (the home chores'
+//   rule times such a mob out: tasks/mend-threat.ts WAIT_MAX_MS).
 // - `stats` counts the probes and their cost (docs/pve.md has the measured numbers).
 import type { Logger } from '../../log.ts';
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
@@ -38,6 +47,10 @@ export const KEEP_MS = 30_000;
 export const RETRY_MS = 500;
 /** The probe's goal: a cell centre this close (3D) to the mob's feet. */
 export const PROBE_GOAL_R = 1.5;
+/** Track RF42: a mob asked about stays in the probe queue this long after its last ask (ms). */
+export const WANT_MS = 2 * CACHE_MS;
+/** Track RF42: the queue probes a mob still asked about again when its last verdict is this old (ms; under KEEP_MS). */
+export const REFRESH_MS = 15_000;
 
 export type PathVerdict =
   /** A path of `blocks` blocks to a cell next to the mob. */
@@ -56,9 +69,22 @@ interface Entry {
   last?: { v: PathVerdict; at: number } | undefined;
 }
 
+/** Track RF42: a mob asked about (the probe queue). */
+interface Want {
+  e: EntityInfo;
+  /** The asker's feet at the last ask. */
+  me: Vec3;
+  /** The last ask (performance.now()). */
+  asked: number;
+  /** Since when it has had no verdict to read (undefined: it has one). */
+  since: number | undefined;
+}
+
 export interface PathReachDeps {
   /** The navigator (its grid and plan options); undefined = no probes (every lookup says 'none'). */
   nav: () => ProbeNav | undefined;
+  /** Track RF42: the mob is gone (removed from the world, or dead): it leaves the probe queue. */
+  gone?: (rid: bigint) => boolean;
   log?: Logger;
   /** The probe (tests replace it). Default: reach.ts `probePath` with this file's budget. */
   probe?: (nav: ProbeNav, goal: NavGoal, from: Vec3) => Promise<PathResult | undefined>;
@@ -82,9 +108,11 @@ export function pathVerdict(r: PathResult): PathVerdict {
 export class PathReach {
   private readonly d: PathReachDeps;
   private readonly cache = new Map<bigint, Entry>();
+  /** Track RF42: the mobs asked about lately (the probe queue, see the file comment). */
+  private readonly wants = new Map<bigint, Want>();
   private busy: bigint | undefined;
-  /** Probes run, their summed and largest search time (ms), nodes expanded, cache answers. */
-  readonly stats = { probes: 0, ms: 0, maxMs: 0, expanded: 0, maxExpanded: 0, found: 0, failed: 0, cached: 0 };
+  /** Probes run, their summed and largest search time (ms), nodes expanded, cache answers; Track RF42: probes the queue started. */
+  readonly stats = { probes: 0, ms: 0, maxMs: 0, expanded: 0, maxExpanded: 0, found: 0, failed: 0, cached: 0, queued: 0 };
 
   constructor(deps: PathReachDeps) {
     this.d = deps;
@@ -105,7 +133,13 @@ export class PathReach {
     const now = performance.now();
     const feet = entityFeet(e);
     const c = this.cache.get(e.runtimeId);
-    if (c && this.fresh(c, feet, me, now)) {
+    const fresh = c !== undefined && this.fresh(c, feet, me, now);
+    // Track RF42: remembered for the queue (with how long it has had nothing to read)
+    const w = this.wants.get(e.runtimeId);
+    const known = (fresh && c.verdict !== undefined) || this.last(e.runtimeId) !== undefined;
+    this.wants.set(e.runtimeId, { e, me: { ...me }, asked: now, since: known ? undefined : (w?.since ?? now) });
+    if (fresh) {
+      this.pump(nav);
       if (c.verdict) {
         this.stats.cached++;
         return c.verdict;
@@ -114,6 +148,50 @@ export class PathReach {
     }
     if (this.busy === undefined) this.start(nav, e.runtimeId, feet, me);
     return 'pending';
+  }
+
+  /**
+   * Track RF42: how long (ms) a mob asked about has had no verdict to read: not fresh, none kept within KEEP_MS (0: it
+   * has one, or it is not asked about).
+   */
+  waiting(rid: bigint): number {
+    const w = this.wants.get(rid);
+    if (w?.since === undefined || this.last(rid) !== undefined) return 0;
+    return performance.now() - w.since;
+  }
+
+  /** Track RF42: the mobs in the probe queue now (status, tests). */
+  get queued(): number {
+    return this.wants.size;
+  }
+
+  /**
+   * Track RF42: with no probe running, the next one for the queue (see the file comment): a mob with no verdict to read
+   * first (the longest waiting), then one whose last verdict is older than REFRESH_MS (the oldest); a mob fresh or within
+   * its RETRY_MS after an attempt with no standable start waits. Wants not asked for WANT_MS, and gone mobs, leave.
+   */
+  private pump(nav: ProbeNav | undefined = this.d.nav()): void {
+    if (this.busy !== undefined || !nav) return;
+    const now = performance.now();
+    let best: { rid: bigint; w: Want; key: number; none: boolean } | undefined;
+    for (const [rid, w] of this.wants) {
+      if (now - w.asked > WANT_MS || (this.d.gone?.(rid) ?? false)) {
+        this.wants.delete(rid);
+        continue;
+      }
+      const feet = entityFeet(w.e);
+      const c = this.cache.get(rid);
+      if (c && this.fresh(c, feet, w.me, now)) continue;
+      const l = this.last(rid);
+      if (l && now - l.at < REFRESH_MS) continue;
+      // (no verdict: waiting since, the oldest first; an old one: its age, after every mob with none)
+      const none = l === undefined;
+      const key = none ? (w.since ?? now) : l.at;
+      if (!best || (none && !best.none) || (none === best.none && key < best.key)) best = { rid, w, key, none };
+    }
+    if (!best) return;
+    this.stats.queued++;
+    this.start(nav, best.rid, entityFeet(best.w.e), best.w.me);
   }
 
   /**
@@ -130,10 +208,15 @@ export class PathReach {
     return l && performance.now() - l.at <= KEEP_MS ? l : undefined;
   }
 
-  /** Forget a mob (dead, gone) or everything. */
+  /** Forget a mob (dead, gone) or everything (Track RF42: the queue's want too). */
   forget(rid?: bigint): void {
-    if (rid === undefined) this.cache.clear();
-    else this.cache.delete(rid);
+    if (rid === undefined) {
+      this.cache.clear();
+      this.wants.clear();
+    } else {
+      this.cache.delete(rid);
+      this.wants.delete(rid);
+    }
   }
 
   /**
@@ -143,6 +226,7 @@ export class PathReach {
   prune(): void {
     const now = performance.now();
     for (const [k, c] of this.cache) if (now - c.at > KEEP_MS) this.cache.delete(k);
+    for (const [k, w] of this.wants) if (now - w.asked > WANT_MS || (this.d.gone?.(k) ?? false)) this.wants.delete(k); // Track RF42
   }
 
   private fresh(c: Entry, feet: Vec3, me: Vec3, now: number): boolean {
@@ -172,6 +256,8 @@ export class PathReach {
         }
         const at = performance.now();
         this.cache.set(rid, { at, mob, from, verdict, last: verdict ? { v: verdict, at } : this.last(rid) });
+        const w = this.wants.get(rid);
+        if (w && verdict) w.since = undefined; // Track RF42: it has one to read now
       })
       .catch((err: unknown) => {
         this.d.log?.warn(`guard: probe to #${rid} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -179,6 +265,7 @@ export class PathReach {
       })
       .finally(() => {
         this.busy = undefined;
+        this.pump(); // Track RF42: the next mob asked about with no verdict to read, at once
       });
   }
 }

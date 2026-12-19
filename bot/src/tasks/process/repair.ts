@@ -1210,11 +1210,11 @@ export class RepairChore extends BaseProcess {
       this.held('night', handDue, spareDue, lastSpare);
       return false;
     }
-    // Track RP1 (RC22 F1): only a hostile that can reach the bot or shoot it (choreThreat); one whose way is not known yet
-    // waits for its probe, saying nothing
+    // Track RP1 (RC22 F1): only a hostile that can reach the bot or shoot it (choreThreat); Track RF42: one whose way is
+    // not known yet holds it with its own reason (before: the last reason kept; tasks/mend-threat.ts choreStart)
     const t = d.threat();
     if (t) {
-      this.held(typeof t === 'string' ? t : t.pending ? undefined : t.why, handDue, spareDue, lastSpare);
+      this.held(typeof t === 'string' ? t : t.why, handDue, spareDue, lastSpare);
       return false;
     }
     let why: string | undefined;

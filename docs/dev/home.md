@@ -53,7 +53,7 @@ for a take), [0137](../decisions/0137-junk-never-stored.md) (junk), [0144](../de
 | Process | Kind, priority | Wants control |
 |---|---|---|
 | `unload`, `chests` (`HomeJobProcess`) | user, 40 | until the job ends |
-| `home-chore` (`HomeChore`) | auto, 30 (chore) | within 8 blocks of home (4 vertical) and no user process: the session scan, appeared containers; with `autoUnload` on and at least one read container: more than 8 stacks of unloadable items or any full shulker box, or fewer than 4 free slots with anything to unload, a spare empty box included (an unload that left items or failed waits 5 minutes); with nothing to unload, the `spares` job: the empty boxes beyond the stash step's one into the chest of spares, whatever the free slots (none known or full: kept, said once; one that moved none waits 10 minutes; [inventory.md](inventory.md)), or a `!get` job that just ended at home (anything unloadable; the line `unloaded: ...` goes to chat after the job's reply); nothing to unload and a tidy step due: the `tidy` job (one that boxed nothing waits 10 minutes); Track BK1: with `mobBow` on and a read container known (`autoUnload` on or off), after an unload that is due, the `bow` job when the bow's kit lacks what the home chests hold (one that took nothing waits 10 minutes; [pve.md](pve.md) "The bow"); Track BK2: the `bow` job's take walks to the chests, and a cut one goes on where it was cut. Track RF23: every job starts anywhere in the home area ("The home area" below; before, the scan, unload, spares and tidy jobs needed 8 of the home point and only the bow job the chests' reach); out of it with an unload or the bow job due, the status says `home chore: idle (not here: 43 blocks from home, out of the home area)` |
+| `home-chore` (`HomeChore`) | auto, 30 (chore) | within 8 blocks of home (4 vertical) and no user process: the session scan, appeared containers; with `autoUnload` on and at least one read container: more than 8 stacks of unloadable items or any full shulker box, or fewer than 4 free slots with anything to unload, a spare empty box included (an unload that left items or failed waits 5 minutes); with nothing to unload, the `spares` job: the empty boxes beyond the stash step's one into the chest of spares, whatever the free slots (none known or full: kept, said once; one that moved none waits 10 minutes; [inventory.md](inventory.md)), or a `!get` job that just ended at home (anything unloadable; the line `unloaded: ...` goes to chat after the job's reply); nothing to unload and a tidy step due: the `tidy` job (one that boxed nothing waits 10 minutes); Track BK1: with `mobBow` on and a read container known (`autoUnload` on or off), after an unload that is due, the `bow` job when the bow's kit lacks what the home chests hold (one that took nothing waits 10 minutes; [pve.md](pve.md) "The bow"); Track BK2: the `bow` job's take walks to the chests, and a cut one goes on where it was cut. Track RF42: after the `bow` job, the `silk` job while the bot carries an ender chest and no Silk Touch pickaxe and the chest memory knows one at home (`ChestRecord.silk`, a pickaxe kind; `autoUnload` on or off): `fetchSilkPickaxe` takes it back (one that took none waits `SILK_BACKOFF_MS` 10 minutes). Track RF23: every job starts anywhere in the home area ("The home area" below; before, the scan, unload, spares and tidy jobs needed 8 of the home point and only the bow job the chests' reach); out of it with an unload or the bow job due, the status says `home chore: idle (not here: 43 blocks from home, out of the home area)` |
 | `room` (`RoomChore`) | auto, 30 (chore) | idle with fewer than 4 free slots and nothing else in control for 3 s: merges split stacks and moves rockets beyond two stacks into the fireworks box; away from the home chests also the junk, loot into a carried box, compaction and stone beyond `dropStone`; at home it waits while an unload is due ([inventory.md](inventory.md)) |
 
 `!unload` and `!chests scan` are user processes (priority 40): `!stop` ends them, flee / guard / night pre-empt them
@@ -299,7 +299,14 @@ crossbow, trident, fishing rod, mace ...) are unloaded like loot, unless they ar
 A bot in full netherite no longer carries leather and gold armour, bows and an iron sword around. Decision 0166: a
 piece with Mending is never unloaded (it mends while carried), nor the slots `HomeDeps.gearKeep` names (`PlanOptions.keepGear`:
 while a build runs, the digging tools it carries; it fetches and crafts several and wears them down; with `mobBow` on,
-the best bow that shoots and arrow stacks up to 64, [pve.md](pve.md) "The bow"). A kept slot that is no gear (the arrows) stays too and is said
+the best bow that shoots and arrow stacks up to 64, [pve.md](pve.md) "The bow"). Track RF42: one Silk Touch pickaxe
+always stays (`silkKept`: of several the most uses left, then the lowest slot), whatever pickaxe outranks it: it alone
+picks the bot's ender chest up again. On the Realm (check 40) the idle unload stored the Silk Touch diamond pickaxe
+beside a netherite one and left the carried ender chest with nothing to pick it up. The stash, the packing and the
+ender steps never store a tool (`depositable`: no durability item), the junk rule judges mob gear only, and the farm's
+deposit stores produce, so the unload was the one way out. Of the other kit tools the rule keeps the best hoe (by
+tier; a worse one is stored), every pair of shears (one rank), the best rod (RF12); a bow only with `mobBow` (the
+bow's kit, `keepGear`), else it is stored or, as mob gear, junked. A kept slot that is no gear (the arrows) stays too and is said
 with the kept (Track BW3: RC18's `kept` line named the bow and left its 53 arrows out). With `mobBow` on the arrows not
 kept are stored like loot, never junk (Track BK2: with the only bow carried spent the unload threw 72 away).
 
@@ -719,7 +726,14 @@ never reached the box. What was gathered and did not fit stays carried; the next
 
 **The chore** (`VaultChore`, persistent, chore priority, `autoVault` off): at home (the home area), by day
 (`isChoreTime`), with no user process, no hostile within `VAULT_THREAT` 24 that can reach the bot (`choreThreatOf`),
-and an ender chest to hand there without leaving it standing. A pass is one step (`runVault` with max 1): the ender
+and an ender chest to hand there without leaving it standing. Track RF42: a probe still running holds the start with
+its own reason (`choreStart`: `not now: a drowned 15 blocks off, its way to me not known yet`, said once like a
+threat); with nothing due, a hostile's `not now` gives way to the vault's own reason. On the Realm (check 40) the chore
+had no attempt in 13 minutes with a gap `!vault fill` filled in 6 s, then held 16 minutes on `not now: a drowned 6
+blocks off` for a mob killed long before: the guard's probes reached only the first mob or two of the chore's ask, so
+the zombies, creepers and drowned in a cave and water under home stayed `not known yet` for good, and the reason was
+never replaced
+([pve.md](pve.md) "Path-reachable targets": the queue, `WAIT_MAX_MS`). A pass is one step (`runVault` with max 1): the ender
 chest read once if never read, then the Silk Touch job once, then `nextVaultStep`. A step that did something looks
 again after `VAULT_RETRY_MS` 5 s, one that did nothing after `VAULT_BACKOFF_MS` 10 min, a complete vault after
 `VAULT_CHECK_MS` 60 s. Any job, fight or command cancels it (the process manager). `!vault fill` runs the same steps
@@ -735,7 +749,12 @@ as a `WorkProcess('vault')`, up to `VAULT_FILL_STEPS` 12.
 | full boxes away from home | skills/container/stash.ts `viaVault`, `Stash.vault` | before the loose ender step and after each box step, up to `VAULT_ROUNDS` 3 a stash: with no carried box with room, the full carried boxes (`fullBoxes`: no name, not the flight kit's, 27 slots used) go in as bulk and one empty bulk box comes out (`VaultOps.swap`, one open, `needSilk`, `findR` 6, `walkR` 0); the loose ender step then runs only when no box takes the produce |
 
 **The Silk Touch pickaxe.** `ChestRecord.silk` counts the Silk Touch books of a chest read since Track EV1
-(`logistics.remember`, enchantment 16); a chest with enchanted books and no `silk` is unread. `silkPrecheck` refuses
+(`logistics.remember`, enchantment 16), and the Silk Touch tools by name; a chest with enchanted books and no `silk` is
+unread. Track RF42: a Silk Touch pickaxe lying in a chest at home comes first (`silkStock.stored`, `silkPicksIn`;
+`silkLine` names it; `fetchSilkPickaxe`: the chests the memory names, `PICKAXE_KINDS` cheapest first, of a kind no
+Mending first, then the fewest enchantments), for `!get silk_touch_pickaxe`, the vault chore's `silk` step and the home
+chore's `silk` job; a fetch that brings none goes on to the make. `silkStock.picks` no longer counts a Silk Touch
+diamond pickaxe as a base. `silkPrecheck` refuses
 before anything moves (no book or unread one, no diamond pickaxe without Silk Touch or Fortune, no anvil and less than
 `ANVIL_IRON_PLENTY` 62 ingots' worth of iron, fewer than `SILK_BOOK_LEVELS` 4 levels). `makeSilkPickaxe` takes the book
 (the withdrawal's `accept` reads each book at the chest; the lowest `repairCost` first) and a pickaxe from home (never
@@ -781,7 +800,8 @@ Found by the e2e while the survival keeper restocked the hotbar during a box pic
 ## Bring
 
 Decision [0040](../decisions/0040-bring.md). `!bring` takes items already stored in the chests at home and carries
-them to a player or home; `!get` makes new ones and never takes from a container. The comparison and the replies are
+them to a player or home; `!get` makes new ones, near home taking one item from the chests first (Track RF42,
+[get.md](get.md) "One item from the chests at home"), never an enchanted piece of gear. The comparison and the replies are
 in the user guide ([../home.md](../home.md) "Bring stored items"). The panel's Items tab counts the way `!stock`
 does (`skills/home/stock.ts`, shared) and sends `!bring <item> <n> [home]` and `!chests scan` from its buttons
 ([storage.md](storage.md)).
@@ -1027,6 +1047,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/e2e/home-chests.test.ts`, `home-shulker.test.ts`, `home-reach.test.ts`, `home-bring.test.ts`, `home-truth.ts` | e2e on bds-home (`home-truth.ts` holds the truth helpers) |
 | `bot/test/e2e/home-boxing.test.ts`, `bot/test/e2e/home-supply.test.ts` | e2e on bds-home |
 | `bot/test/unit/bk1.test.ts`, `bk1-get-chore.test.ts`, `bot/test/e2e/home-bowkit.test.ts` | Track BK1: the bow's kit from home on fakes and on bds-home |
+| `bot/test/unit/rf42.test.ts`, `bot/test/e2e/home-rf42.test.ts` | Track RF42: the Silk Touch pickaxe kept and taken back, `!get` from home first, the vault chore over penned mobs, `only enchanted at home`, on fakes and on bds-home |
 | `bot/test/unit/bk2.test.ts`, `bot/test/e2e/home-bowkit-worn.test.ts` | Track BK2: arrows never junk with `mobBow` on, a bow that is not worn first, the kit where the chests are in reach, the Mending hand off the bow, the phantom's take-up; the kit and the unload with worn and spent bows on bds-home |
 
 The e2e cases:

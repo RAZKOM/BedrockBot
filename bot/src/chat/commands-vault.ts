@@ -32,7 +32,7 @@ import { buildKindsOf } from '../tasks/process/build.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { WorkProcess } from '../tasks/process/recover.ts';
 import { homeAnvil } from '../tasks/process/repair.ts';
-import { ANVIL_IRON, isSilkBook, makeSilkPickaxe, silkLine, silkResult, silkStock, type SilkDeps, type SilkReport } from '../tasks/process/silk.ts';
+import { ANVIL_IRON, fetchSilkPickaxe, isSilkBook, makeSilkPickaxe, silkLine, silkResult, silkStock, type SilkDeps, type SilkReport } from '../tasks/process/silk.ts';
 import { silkTable } from './commands-silk-table.ts'; // Track ST1
 import { runVault, setVaultControl, VAULT_FILL_STEPS, VAULT_THREAT, VaultChore, passWords, type VaultWork } from '../tasks/process/vault.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
@@ -125,6 +125,8 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   };
   /** Track RF36: of `name`, what the chests at home hold in shulker boxes (never taken: `only in boxes at home`). */
   const boxedAtHome = (name: string): number => (buildKeeps(name) || !homeNear() ? 0 : records().reduce((a, r) => a + (r.inBoxes?.[name] ?? 0), 0));
+  /** Track RF42: of `name`, the pieces the chests at home hold loose with an enchantment (a plain need takes none: `only enchanted at home`). */
+  const enchantedAtHome = (name: string): number => (buildKeeps(name) || !homeNear() ? 0 : records().reduce((a, r) => a + Math.min(r.contents[name] ?? 0, r.enchanted?.[name] ?? 0), 0));
   /** Track RF36: the bot's own food keep in hunger points (the jobs' stock, the hunt's floor). */
   const foodKeep = (): number => Math.max(Number(d.settings.get('foodStock')) || 0, Number(d.settings.get('foodMin')) || 0);
   /** Of `name`, what the bot carries loose over its own keep: throwaway blocks over the unload's reserve, rockets over fireworksKeep. */
@@ -181,6 +183,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   const avail = (): VaultAvail => ({
     have: (names, plain) => names.reduce((a, n) => a + surplus(n) + atHome(n, plain === true), 0),
     boxed: (names) => names.reduce((a, n) => a + boxedAtHome(n), 0),
+    enchanted: (names) => names.reduce((a, n) => a + enchantedAtHome(n), 0), // Track RF42
     spareBox: carriedSpares(carriedBoxes(inv, keepName(), flightBoxSlot())).some((b) => !inv.slots[b.slot]?.customName && !buildKeeps(bare(b.name))) || (homeNear() && records().some((r) => r.boxes.empty > 0)),
   });
 
@@ -252,6 +255,8 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   const table = silkTable(d, { machine, records, buildKeeps, homeNear, silkDeps });
   /** Track ST1: the chore's look at the enchanting table's plan holds this long. */
   const TABLE_DUE_MS = 10 * 60_000;
+  /** Track RF42: Silk Touch pickaxes lying in the chests at home (the chest memory; a machine's chest never). */
+  const storedSilk = (): number => silkStock(logistics.records(), machine).stored ?? 0;
   /** A Silk Touch book at home (one counted, books not read yet) or carried: the anvil's job, not the table's. */
   const bookPath = (): boolean => {
     const st = silkStock(logistics.records(), machine);
@@ -264,6 +269,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   let tableDue: { at: number; ok: boolean } | undefined;
   const silkDue = (): boolean => {
     if (silkSlot(inv.slots) >= 0 || !homeNear()) return false;
+    if (storedSilk() > 0) return true; // Track RF42: one in the chests at home is taken, no levels spent
     const st = silkStock(logistics.records(), machine);
     if (bookPath()) return st.picks > 0 && (world.self.level ?? 0) >= 4 && anvilNear() !== undefined;
     if (d.settings.get('silkByTable') !== true) return false;
@@ -277,6 +283,12 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
    * table's when `byTable` (the command always, the chore with silkByTable on).
    */
   const silkJob = async (cancelled: () => boolean, byTable: boolean): Promise<SilkReport> => {
+    // Track RF42: one in the chests at home first (RC40: the unload had stored the bot's own, the job planned a new one)
+    if (silkSlot(inv.slots) < 0 && storedSilk() > 0) {
+      const f = await fetchSilkPickaxe(silkDeps, cancelled);
+      if (f && (f.ok || f.interrupted || cancelled())) return f;
+      if (f) log.info(`silk: ${f.line}; making one instead`);
+    }
     if (silkSlot(inv.slots) >= 0 || bookPath()) {
       const r = await makeSilkPickaxe(silkDeps, cancelled);
       if (r.ok || r.interrupted || cancelled() || bookPath() || !byTable) return r;
@@ -289,9 +301,23 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     if (!p.plan.ok || p.site.kind === 'none') return { ok: false, line: p.plan.line };
     return table.run(p.plan, p.site, cancelled);
   };
+  // Track RF42: the home chore takes a stored Silk Touch pickaxe back by itself while the bot carries an ender chest
+  // (on the Realm the idle unload had stored the bot's own; only that pickaxe picks the ender chest up again)
+  hc.silk = {
+    due: () => silkSlot(inv.slots) < 0 && inv.count('ender_chest') > 0 && storedSilk() > 0,
+    fetch: async (cancelled) => {
+      const r = await fetchSilkPickaxe(silkDeps, cancelled);
+      return r ? { took: r.ok, line: r.line } : undefined;
+    },
+  };
   const getC = getControllerOf(task);
   if (getC)
     getC.silkPickaxe = () => {
+      if (silkSlot(inv.slots) < 0 && storedSilk() > 0) {
+        // Track RF42: the one in the chests at home (made only when it does not come out)
+        const proc = processes.add(new WorkProcess('get', 'get silk_touch_pickaxe: the one in the chests at home', async (cancelled) => silkResult(await silkJob(cancelled, true)), cancelSkills));
+        return { process: proc, done: proc.result, start: `getting a silk_touch_pickaxe: ${storedSilk() === 1 ? 'the one' : `one of the ${storedSilk()}`} in the chests at home`, from: 'the chests at home' };
+      }
       if (silkSlot(inv.slots) < 0 && !bookPath()) {
         // Track ST1: no Silk Touch book at home: the enchanting table's plan, or what stands in its way
         const p = table.plan();
