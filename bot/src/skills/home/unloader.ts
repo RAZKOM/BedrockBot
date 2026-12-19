@@ -513,6 +513,8 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   const sims: SimChest[] = chests.map((c) => ({ c, free: c.free, room: { ...c.room }, contents: { ...c.contents }, boxes: c.boxes.empty + c.boxes.full, inBoxes: { ...(c.inBoxes ?? {}) }, empties: Math.max(0, c.boxes.empty - buildBoxes(c)) }));
   const plan: UnloadPlan = { moves: [], kept: [], overflow: [], fullBoxes: [], boxChest: undefined, emptyNamed: [], steps: [], blocked: [], junk: [] };
   const keep = (name: string, count: number, why: KeepReason) => {
+    // Track RF39: nothing kept is no entry (a claimed kind whose stack the reserve held already read `0 cobblestone`)
+    if (count <= 0) return;
     const k = plan.kept.find((x) => x.name === name && x.why === why);
     if (k) k.count += count;
     else plan.kept.push({ name, count, why });

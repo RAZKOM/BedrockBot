@@ -2990,7 +2990,7 @@ export function unloadLine(rep: UnloadReport): string {
   }
   for (const g of groups.values()) parts.push(g.n === 1 ? `boxed ${plural(g.stacks, 'stack')} of ${g.item} from ${g.chest} into a shulker (box from ${g.from})` : `boxed ${plural(g.stacks, 'stack')} of ${g.item} from ${g.chest} into ${plural(g.n, 'shulker')} (boxes from ${g.from})`);
   if (rep.emptiedNamed) parts.push(`emptied ${namedBoxesWord(rep.emptiedNamed, rep.keepName)}`);
-  const kept = rep.kept.map((k) => `${k.count} ${k.name}`);
+  const kept = rep.kept.filter((k) => k.count > 0).map((k) => `${k.count} ${k.name}`); // (Track RF39: no zero counts)
   if (rep.namedKept) kept.unshift(namedBoxesWord(rep.namedKept, rep.keepName));
   if (kept.length) parts.push(`kept ${kept.join(', ')}`);
   if (rep.left.length) {

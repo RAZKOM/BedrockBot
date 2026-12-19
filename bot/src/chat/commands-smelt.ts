@@ -36,6 +36,7 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 import { homeControlOf } from './commands-home.ts';
 import { NightProcess } from '../tasks/process/night.ts';
+import { JOB_HOME_AT } from '../tasks/pve.ts';
 
 /** Cobblestone the automatic furnace leaves carried (the night shell's 10 cells and a few pillars: the stone kit's 16). */
 export const FURNACE_KEEP_COBBLE = 16;
@@ -50,6 +51,18 @@ export const COOKER_MATERIALS = /^(cobblestone|smooth_stone|iron_ingot|(oak|spru
 export const MAX_SMELT = 2304;
 
 const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
+
+/**
+ * Track RF39: a `!smelt` that started within HOME_RETURN_NEAR of home and ended farther than JOB_HOME_AT from it (the
+ * stand of its own cookers) walks home at once, as the other jobs near home do (food, repair, rockets): on the Realm
+ * the bot stood idle at the stand until the idle walk home (`jobHome`, 60 s). Not after a stopped smelt.
+ */
+export function smeltWalksHome(o: { from: Vec3 | undefined; end: Vec3 | undefined; home: Vec3 | undefined; reason: string }): boolean {
+  const h = o.home;
+  if (!h || !o.from || !o.end || o.reason === 'interrupted') return false;
+  const off = (p: Vec3): number => Math.hypot(h.x + 0.5 - p.x, h.z + 0.5 - p.z);
+  return off(o.from) <= HOME_RETURN_NEAR && off(o.end) > JOB_HOME_AT;
+}
 
 /**
  * `!smelt` arguments -> the inputs to smelt and the count (undefined: all carried), or an error. `iron`, `raw_iron`,
@@ -446,12 +459,17 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const total = [...have.values()].reduce((a, b) => a + b, 0);
       if (total === 0) return reply(`smelt: nothing to smelt (${p.names ? `no ${p.names.join(' or ')} carried` : 'no raw iron, gold, copper or sand carried'})`);
       const n = Math.min(p.n ?? total, total, MAX_SMELT);
+      const from = { ...mobility.loop.state.pos };
+      const end = (r: SmeltJobResult): void => {
+        reply(smeltLine(r), 'quiet');
+        if (smeltWalksHome({ from, end: mobility.loop.state.pos, home: home(), reason: r.reason })) void pve.returnHome('smelt', { ifIdle: true, timeoutTicks: 6000 });
+      };
       // Track SM2: more than 8 items: the bot's own cookers, side by side (Track RF37: else why one furnace)
       const sw = smelter.planWhy(have, n);
       const split = sw.plan;
       if (split) {
         reply(`smelting ${n} ${[...have.keys()].join(', ')} in ${planWords(split)}${processes.paused ? ' (held: !resume)' : ''}`);
-        void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then((r) => reply(smeltLine(r), 'quiet'));
+        void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then(end);
         return;
       }
       const there = furnaces()[0];
@@ -459,7 +477,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const fast = there ? cooker.furnaces(16, false, [...have.keys()][0]).find((q) => (world.blockAt(q)?.name ?? '').endsWith('blast_furnace')) : undefined;
       const start = fast ?? there;
       reply(`smelting ${n} ${[...have.keys()].join(', ')}${start ? ` in the ${fast ? 'blast furnace' : 'furnace'} at ${fmt(start)}` : '; setting a furnace down first'}${sw.why ? ` (one furnace: ${sw.why})` : ''}${processes.paused ? ' (held: !resume)' : ''}`);
-      void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then((r) => reply(smeltLine(r), 'quiet'));
+      void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then(end);
     },
   });
   return control;

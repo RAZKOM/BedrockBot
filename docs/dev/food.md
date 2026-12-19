@@ -152,7 +152,8 @@ user's rules in docs/build.md "A split smelt (Track SM2)"). A `!smelt` (the comm
   the first `SPOT_CHECKS` (64) with cells; the cells round a stand are the crafting table's (`tableSpots`: free or a
   cover a hand clears, a natural full top under it) at the diagonals or two off, never the four beside the feet;
   `smelterCellOk`: no `ownerThing` (a container, the ender chest too, a cooker, a machine part: hopper, redstone,
-  rail, piston, ...) within `OWNER_CLEAR` (2) that is not the bot's own, no built block beside the cell or over it up to
+  rail, piston, ...) within `OWNER_CLEAR` (2, Chebyshev: every axis, up and down too since Track RF39; `ownerClear`
+  the same for the one-furnace placement) that is not the bot's own, no built block beside the cell or over it up to
   4, not within 2 of the running build's box. Each cell is set as a cooker on the flood's overlay in turn and kept only
   when the way out stays (`wayOut`): every cell walked to within `SPOT_LOCAL` (8) steps of the stand before is still
   walked to, home (the flood's start) is still reached, and each standing cooker of the run (`others`) is still walked to
@@ -192,6 +193,12 @@ picked up 4`; the start line names the plan (`planWords`). The label counts the 
 (`SplitSmelt.smelters`: a cooker's `smelted`, added at each fill and collect); those out of the run with nothing
 smelted are said apart (`SplitSmelt.dropped`, `SplitOutcome.out`). `!smelt` takes raw food too (`parseSmeltArgs`:
 `COOKED`).
+
+Track RF39: the `!smelt` command walks home at once after a smelt that started within `HOME_RETURN_NEAR` (64) of home
+and ended farther than `JOB_HOME_AT` (8) from it (`smeltWalksHome`: the returnHome with `ifIdle`, as `!food`, `!repair`
+and `!rockets` do; not after a stopped smelt). Before, only `jobHome`'s idle walk took it back, 60 s later (on the
+Realm the bot stood at its stand 30 blocks off). The interrupted unload's line no longer lists a claimed kind the
+reserve already held as `0 cobblestone` (`planUnload`'s `keep` skips a zero count; `unloadLine` drops one).
 
 Track RF37: `!smelt` (and `!furnace`) claim their kinds while the job runs (`claimItems` in
 skills/inventory/claims.ts: the inputs, coal, charcoal, coal blocks, the cookers, cobblestone and smooth stone); the home

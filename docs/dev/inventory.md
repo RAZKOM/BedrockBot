@@ -378,7 +378,8 @@ keeps that record:
 
 - a pickup is the server's `take_item_entity` by the bot (the survival kit's `onTake`); one of mob gear with no
   enchantment that was not the bot's own throw (`ThrownItems`) nor one of the stacks its last death dropped
-  (`tasks/after-death.ts` `ownDrop`: the name, the wear and the enchantments of the death's snapshot) is loot
+  (`tasks/after-death.ts` `ownDrop`: the name, the wear and the enchantments of the death's snapshot) is loot. Track
+  RF39: every pickup is offered to `ownDrop` first, gear or not, so the death's list loses each stack taken back
 - the pickup's slot update comes a tick or more after the take, now and then before it: a rise of the carried count of
   that identity (`gearKey`: the name, the wear, the enchantments) within `LOOT_MATCH_MS` (3 s) of a pickup of that name
   is the loot; the identity is kept, not the slot, so a move within the inventory keeps it

@@ -308,6 +308,10 @@ describe('1 and 2: the after-death coordinator', () => {
     w.entities.set(1n, itemEntity(1n, KIT[2]!, { x: 105.5, y: 64, z: 0.5 }));
     w.entities.set(2n, itemEntity(2n, KIT[0]!, { x: 100.5, y: 64, z: 3.5 }));
     w.entities.set(3n, itemEntity(3n, item('crossbow', 1, { damage: 160 }), { x: 100.5, y: 64, z: 12.5 }));
+    // a pickup of one of its own stacks is its own again (the loot marks ask); one more of the same is not
+    expect(w.ad.ownDrop(item('crossbow', 1, { damage: 160 }))).toBe(true);
+    expect(w.ad.ownDrop(item('crossbow', 1, { damage: 160 }))).toBe(false);
+    expect(w.ad.ownDrop(item('crossbow', 1, { damage: 3 }))).toBe(false);
     w.pm.tick();
     expect(w.pm.active).toBeUndefined(); // 100 blocks off: it never walks back
     expect(w.ad.sweep.due()).toBe(false);
@@ -324,10 +328,8 @@ describe('1 and 2: the after-death coordinator', () => {
     expect(w.entities.has(3n)).toBe(true); // 12 off: left
     expect(w.ad.sweep.due()).toBe(false);
     await expect(w.ad.settle(() => false, 1000)).resolves.toBe(true);
-    // a pickup of one of its own stacks is its own again (the loot marks ask); one more of the same is not
-    expect(w.ad.ownDrop(item('crossbow', 1, { damage: 160 }))).toBe(true);
+    // Track RF39: the sweep left none within 8 of the spot: the death's list is over, a crossbow picked up now is loot
     expect(w.ad.ownDrop(item('crossbow', 1, { damage: 160 }))).toBe(false);
-    expect(w.ad.ownDrop(item('crossbow', 1, { damage: 3 }))).toBe(false);
   });
 });
 

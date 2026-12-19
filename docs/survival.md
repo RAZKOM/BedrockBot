@@ -132,7 +132,18 @@ Its own drops: while the bot is within 32 blocks of where it died (in that dimen
 carried still lie within 8 blocks of the spot, it walks to them and picks them up, before the walk home and before the
 re-kit, which then fills only what is still missing. It never walks back from farther; drops in a hole no short walk
 reaches stay where they lie. A pickup of one of its own stacks is its own gear again, never mob loot (the junk rule:
-[inventory.md](inventory.md)).
+[inventory.md](inventory.md)). Each of its things picked up is crossed off, and once the pick-up finds none left the
+list is over: a mob's crossbow picked up later is loot, even when the bot dropped a crossbow too.
+
+Drops it cannot reach from where it is (farther than 32 blocks, or in another dimension) are said once, in one short
+line, after the trip home and the re-kit:
+
+```
+my things lie at 426 77 -74 (88 off) for about 4 min more: !goto death fetches them
+```
+
+Items on the ground last 5 minutes while a player is near them (within about 128 blocks); farther off their clock
+waits (`..., for 5 min once I am near`). `!goto death` walks to the spot; there the bot picks up what is left.
 
 ## Sleep and phantoms
 

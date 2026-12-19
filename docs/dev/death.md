@@ -293,6 +293,22 @@ spot for 4 minutes at home, and 11 stacks 2.5 to 6 blocks off while it stood 6 b
   in `missed`); a full inventory ends the rounds.
 - **Own drops**: `ownDrop(item)` takes a pickup of one of the snapshot's stacks (name, wear, enchantments) off the list
   and says it is the bot's own: the loot marks (skills/inventory/owned.ts) never count it as mob loot.
+- **The list** (Track RF39): every pickup is crossed off (`ownDrop` from `LootMarks.picked`, before its mob-gear check:
+  gear the junk rule never judges, an enchanted crossbow or a pickaxe, is crossed off too), the same identity first,
+  then the same name, by count over as many of the list's stacks as the pickup holds. A sweep round's gains that no
+  pickup event crossed off (`OwnDeath.crossed` by name, before and after the round) are crossed off at its end
+  (`crossOff`: the identities carried now first). A round that leaves none within 8 of the spot ends the list
+  (`endList`, `OwnDeath.ended`): nothing picked up after it is of the death's drops (a stack of its own that lay
+  farther than 8 from the spot and is picked up later is judged as loot then: plain mob gear the junk rule may throw). On the Realm (RC37) the sweep took
+  the bot's own enchanted crossbow back with no crossing off (the loot marks skipped enchanted gear before asking), and
+  a plain crossbow off an armour stand 2.9 min later matched its entry by name: `crossbow of mine (my death's drops)`.
+- **Where they lie** (Track RF39): once the respawn's hooks are over (or the hold's time ran out), drops still on the
+  list that the sweep cannot reach (farther than `DEATH_SWEEP_NEAR`, or in another dimension; never the void's) are said
+  once a death at the quiet level, topic `death` (`dropsWhereLine`): `my things lie at x y z (88 off) for about 4 min
+  more: !goto death fetches them`. The time left counts from the death when the respawn point and the bot are within
+  `DROP_ACTIVE_RANGE` of the spot (the despawn clock ran all along, skills/items/death-return.ts); else `for 5 min once
+  I am near`. `!goto death` (the automatic `death` waypoint, waypoints/auto.ts) is offered for an overworld death only:
+  the waypoint has no dimension prefix. A walk there brings the bot within the sweep's reach.
 - **The re-kit** (chat/commands-vault.ts, decision 0176 addendum): after such a death it waits for the sweep (`settle`,
   up to 2 minutes), then `rekitPlan`: a bare bot takes the whole emergency box; one that got part of its things back
   takes only the parts it had and lacks (an armour part neither worn nor carried, a tool part not carried, food when it
@@ -307,6 +323,10 @@ spot for 4 minutes at home, and 11 stacks 2.5 to 6 blocks off while it stood 6 b
   run, a second trip holds the drops), `afterHooks` with and without hooks, the snapshot before the clear, the hold's
   three ends, keepInventory on and unknown, the sweep near and far and its origin, `ownDrop`, the ender chest from home,
   `rekitPlan`.
+- `bot/test/unit/rf39.test.ts` (Track RF39): the Realm's case (its own enchanted crossbow swept, a mob's plain one
+  picked up after: loot), crossing off by identity, name and count, a sweep with no pickup events crossed off by its
+  gains with stacks still lying, the line once after the hooks (not near, not for the void, the Nether's words),
+  `dropsWhereLine`, `!goto death` walking to the waypoint's block.
 - `bot/test/e2e/home-after-death.test.ts` (bds-home): killed 90 blocks from home with the spawn point 30 off and cows
   by it: home and the re-kit first, no hunt before the re-kit's line; killed 25 off with the spawn point 6 from the
   spot: every stack of its own back; `!unload` with a diamond sword and crossbows at home stores its own iron sword and

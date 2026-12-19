@@ -588,8 +588,9 @@ the bot's own, one per 8 items: 9 to 16 items in 2, 64 in 4 of 16 each. The rule
   night shell's) and cobblestone at home, 64 raw iron go into 4 furnaces made from 32 of the home's.
 - **Where.** Round one stand, the nearest by walk from home (at most 48 blocks' walk; from the bot without a home):
   the cells a crafting table may take (free, a natural full top under it), never the four beside the feet, with no
-  container (the ender chest too), cooker, hopper, redstone or other machine part of the owner's within 2 blocks, no
-  built block beside it or over it, and outside a build's box. **The cookers never close a way** (Track RF37): with
+  container (the ender chest too), cooker, hopper, redstone or other machine part of the owner's within 2 blocks on
+  every axis (a 5 x 5 x 5 cube round the cell: Track RF39; before, 2 across but only 1 up or down, so on the Realm a
+  blast furnace stood 2 below and 2 beside a barrel in the house wall), no built block beside it or over it, and outside a build's box. **The cookers never close a way** (Track RF37): with
   them set down, the stand still walks home, and to within reach of every other cooker of the run, and no cell a walk
   near the stand passes is taken. On the Realm the old rule (the nearest stand by distance, within 10 blocks) took a
   stand 81 blocks' walk off in a 1-wide tunnel and set the furnaces at both ends: the bot was shut in a pocket of 3
@@ -605,7 +606,9 @@ the bot's own, one per 8 items: 9 to 16 items in 2, 64 in 4 of 16 each. The rule
   on (they stay as the bot's smelter and the next split uses them); one that still holds something is left
   standing, said in the end line. A split stopped with `!stop` leaves its cookers with what is in them; the next
   split uses them and picks them up. The end line counts the cookers that smelted; one that dropped out first (not
-  reached, did not open) is said apart (`out of the run: the furnace at x y z (why)`).
+  reached, did not open) is said apart (`out of the run: the furnace at x y z (why)`). A `!smelt` started near home
+  (within 64) that ends more than 8 blocks from it walks home at once, as `!food` and `!repair` do (Track RF39; before,
+  the bot stood at the stand until the idle walk home a minute later); not after `!stop`.
 - **One furnace.** A `!smelt` with no furnace standing where the cooker looks sets one of its own down by the same
   rules (one cell, crafted from the home chests' cobblestone when none is carried) and picks it up after the smelt
   (`furnace placed at x y z (crafted) and picked up again`). Before, it went beside the bot, on the Realm 1 block from

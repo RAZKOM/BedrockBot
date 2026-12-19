@@ -8,7 +8,9 @@
 //
 //   a pickup   the server's take_item_entity by the bot of an item actor (skills/survival/index.ts) whose item is mob
 //              gear (junk.ts isMobGear) and carries no enchantment: loot, unless it was the bot's own throw coming back
-//              (ThrownItems) or one of the stacks it dropped at its own death (tasks/after-death.ts ownDrop)
+//              (ThrownItems) or one of the stacks it dropped at its own death (tasks/after-death.ts ownDrop; Track
+//              RF39: every pickup is crossed off the death's list, gear or not, so a stack taken back is never matched
+//              again by a stranger's piece of that name)
 //   its stack  the pickup's slot update comes a tick or more after the take (or, now and then, before it): a carried
 //              count of that item identity (`gearKey`: the name, the wear, the enchantments) that rose within
 //              LOOT_MATCH_MS of a pickup of that name is the loot; the identity, not the slot, is kept, so a move within
@@ -85,8 +87,12 @@ export class LootMarks {
 
   /** A pickup by the bot (`own`: its own throw coming back). */
   picked(item: ItemStack, own: boolean): void {
+    // Track RF39: every pickup of a stack the death dropped crosses it off the death's list, gear the junk rule never
+    // judges too (an enchanted crossbow, a pickaxe): on the Realm the sweep took the bot's own crossbow back without a
+    // word, its entry stayed, and a plain crossbow off an armour stand 2.9 min later matched it by name as `of mine`
+    const mine = !own && this.ownDrop?.(item) === true;
     if (!lootable(item)) return;
-    if (own || this.ownDrop?.(item) === true) {
+    if (own || mine) {
       this.stats.own++;
       this.log.info(`loot: picked up ${item.count} ${bare(item.name)} of mine (${own ? 'my own throw' : 'my death\'s drops'})`);
       return;

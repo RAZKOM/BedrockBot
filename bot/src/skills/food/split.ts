@@ -37,7 +37,11 @@ export const SPOT_CHECKS = 64;
 export const COOKER_REACH = 4.5;
 /** Track RF37: every cell the stand walks to within this many steps stays walked to with its cookers set down. */
 export const SPOT_LOCAL = 8;
-/** No container, machine part or cooker that is not the bot's within this many blocks of a cooker's cell. */
+/**
+ * No container, machine part or cooker that is not the bot's within this many blocks of a cooker's cell, on every axis
+ * (Chebyshev: a 5 x 5 x 5 cube round the cell). Track RF39: it was 2 across but 1 up or down, so on the Realm a blast
+ * furnace stood at 315 64 -59 with a barrel 2 off in x and y and 1 in z (317 66 -58, in the house wall).
+ */
 export const OWNER_CLEAR = 2;
 /** The cooker kinds a split sets down, fastest first. */
 export const SMELTER_KINDS = ['blast_furnace', 'smoker', 'furnace'] as const;
@@ -191,12 +195,12 @@ export interface SpotOptions {
 
 /**
  * Track RF37: nothing of the owner's (a container, the ender chest too, a cooker, a machine part; `own` aside) within
- * OWNER_CLEAR of `p`, at its height or one up or down.
+ * OWNER_CLEAR of `p` on every axis (Track RF39: up and down too; before, one up or down only).
  */
 export function ownerClear(blockAt: (p: Vec3) => BlockInfo | undefined, p: Vec3, own?: (p: Vec3) => boolean): boolean {
   for (let dx = -OWNER_CLEAR; dx <= OWNER_CLEAR; dx++)
     for (let dz = -OWNER_CLEAR; dz <= OWNER_CLEAR; dz++)
-      for (let dy = -1; dy <= 1; dy++) {
+      for (let dy = -OWNER_CLEAR; dy <= OWNER_CLEAR; dy++) {
         if (dx === 0 && dy === 0 && dz === 0) continue;
         const q = { x: p.x + dx, y: p.y + dy, z: p.z + dz };
         const n = blockAt(q)?.name;
@@ -211,14 +215,14 @@ export function smelterCellOk(blockAt: (p: Vec3) => BlockInfo | undefined, p: Ve
   if (b && p.x >= b.min.x - OWNER_CLEAR && p.x <= b.max.x + OWNER_CLEAR && p.y >= b.min.y - OWNER_CLEAR && p.y <= b.max.y + OWNER_CLEAR && p.z >= b.min.z - OWNER_CLEAR && p.z <= b.max.z + OWNER_CLEAR) return false;
   for (let dx = -OWNER_CLEAR; dx <= OWNER_CLEAR; dx++)
     for (let dz = -OWNER_CLEAR; dz <= OWNER_CLEAR; dz++)
-      for (let dy = -1; dy <= 1; dy++) {
+      for (let dy = -OWNER_CLEAR; dy <= OWNER_CLEAR; dy++) {
         if (dx === 0 && dy === 0 && dz === 0) continue;
         const q = { x: p.x + dx, y: p.y + dy, z: p.z + dz };
         const n = blockAt(q)?.name;
         if (!n || n === 'air') continue;
         if (ownerThing(n) && !o.own?.(q)) return false;
         // a built block beside it (its walls), at its height or the one over it
-        if (dy >= 0 && Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && isBuiltBlock(n)) return false;
+        if (dy >= 0 && dy <= 1 && Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && isBuiltBlock(n)) return false;
       }
   // under a built roof: inside a building
   for (let dy = 1; dy <= 4; dy++) {

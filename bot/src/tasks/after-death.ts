@@ -23,7 +23,18 @@
 //                     re-kit waits for it (`settle`), so it fills only what is still missing
 //   own drops         a pickup of a stack the death dropped (its name, wear and enchantments) is the bot's own again,
 //                     never mob loot (`ownDrop`, skills/inventory/owned.ts)
-import { DEATH_COLLECT_RADIUS, dropsLost } from '../skills/items/death-return.ts';
+//   the list          (Track RF39) each pickup crosses its stack off the death's list (`left`): the same identity
+//                     first, then the same name, by count; every pickup, gear or not (on the Realm the sweep's own
+//                     crossbow, enchanted, was never crossed off, and a mob's plain crossbow 2.9 min later matched it by
+//                     name as `of mine`). The sweep's gains that no pickup event crossed off are crossed off by name at
+//                     its end (`crossOff`, the identities carried first), and a sweep that leaves none ends the list
+//                     (`endList`): a piece picked up after that is loot again.
+//   where they lie    (Track RF39) once the respawn's hooks are over (or the hold's time ran out), drops still on the
+//                     list farther than DEATH_SWEEP_NEAR (or in another dimension) are said once in a short line with
+//                     their despawn time (`dropsWhereLine`): `my things lie at 426 77 -74 (108 off) for about 4 min
+//                     more: !goto death fetches them`; the walk there brings the bot within the sweep's reach.
+import { DEATH_COLLECT_RADIUS, DROP_ACTIVE_RANGE, DROP_DESPAWN_MS, dropsLost } from '../skills/items/death-return.ts';
+import { dimensionWords } from '../chat/commands-nav.ts';
 import { gearKey } from '../skills/inventory/owned.ts';
 import { itemsOfKind } from '../skills/collect/sweep.ts';
 import type { CollectOptions, CollectResult } from '../skills/collect/collect.ts';
@@ -69,6 +80,8 @@ const RESPAWN_FEET_MS = 3000;
 const SNAP_MS = 3000;
 
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
+/** The item name of a gearKey. */
+const nameOfKey = (k: string): string => k.slice(0, k.indexOf('|'));
 
 type Slot = ItemStack | null | undefined;
 
@@ -101,6 +114,12 @@ export interface OwnDeath {
   lost?: boolean;
   /** Stacks of `slots` not picked up again yet, by gearKey. */
   left: Map<string, number>;
+  /** Track RF39: items crossed off `left` so far, by name (the sweep's end counts what its pickups crossed off). */
+  crossed: Map<string, number>;
+  /** Track RF39: the sweep left none: the list is over, nothing picked up now is of the death's drops. */
+  ended?: boolean;
+  /** Track RF39: where the drops lie was said. */
+  told?: boolean;
 }
 
 export interface AfterDeathDeps {
@@ -115,8 +134,24 @@ export interface AfterDeathDeps {
   dimension: () => number;
   collect: (radius: number, timeoutTicks: number, opts?: CollectOptions) => Promise<CollectResult>;
   cancel: () => void;
+  /** Track RF39: a line for the chat (where far drops lie); none: the log only. */
+  say?: (line: string) => void;
   now?: () => number;
   log?: Logger;
+}
+
+/**
+ * Track RF39: the line that says where a death's drops lie and how long they last. `near`: a player (the bot) was within
+ * DROP_ACTIVE_RANGE of them since the death, so their 5-minute despawn clock ran all along (skills/items/death-return.ts);
+ * else it starts when someone comes near. Undefined when the clock has run out. `goto`: the `death` waypoint leads there.
+ */
+export function dropsWhereLine(o: { spot: Vec3; off: number | undefined; sinceMs: number; near: boolean; dimension?: string; goto: boolean }): string | undefined {
+  const at = `${Math.floor(o.spot.x)} ${Math.floor(o.spot.y)} ${Math.floor(o.spot.z)}`;
+  const leftMs = DROP_DESPAWN_MS - o.sinceMs;
+  if (o.near && leftMs <= 0) return undefined;
+  const where = o.dimension ? ` in ${o.dimension}` : o.off !== undefined ? ` (${Math.round(o.off)} off)` : '';
+  const last = o.near ? ` for about ${Math.max(1, Math.round(leftMs / 60_000))} min more` : `, for ${DROP_DESPAWN_MS / 60_000} min once I am near`;
+  return `my things lie at ${at}${where}${last}${o.goto ? ': !goto death fetches them' : ''}`;
 }
 
 /** The coordinator (see the file comment). One per bot, built with the process manager. */
@@ -145,7 +180,10 @@ export class AfterDeath {
         else if (e.kind === 'respawn') this.respawned(e.feet);
       }),
     );
-    d.respawn.afterHooks(() => this.letGo('the respawn hooks are over'));
+    d.respawn.afterHooks(() => {
+      this.letGo('the respawn hooks are over');
+      this.tellWhere();
+    });
   }
 
   private copy(): ItemStack[] {
@@ -168,7 +206,7 @@ export class AfterDeath {
     this.stats.deaths++;
     const left = new Map<string, number>();
     for (const s of slots) left.set(gearKey(s), (left.get(gearKey(s)) ?? 0) + s.count);
-    this.death = { n, ms: this.now(), spot: at ? { ...at } : undefined, dimension: this.d.dimension(), cause, slots: slots.map((s) => ({ ...s })), left };
+    this.death = { n, ms: this.now(), spot: at ? { ...at } : undefined, dimension: this.d.dimension(), cause, slots: slots.map((s) => ({ ...s })), left, crossed: new Map() };
     this.sweep.newDeath();
   }
 
@@ -183,7 +221,10 @@ export class AfterDeath {
     this.stats.holds++;
     this.log.info(`after death ${dd.n}: lost ${plural(dd.slots.length, 'stack')}${dd.spot ? ` at ${Math.floor(dd.spot.x)} ${Math.floor(dd.spot.y)} ${Math.floor(dd.spot.z)}` : ''}; the way home, my drops and the re-kit come before the chores`);
     this.release = this.d.processes.own('after my death: the way home, my drops and the re-kit first', ['drops']);
-    this.timer = setTimeout(() => this.letGo(`${AFTER_DEATH_HOLD_MS / 60_000} min`), AFTER_DEATH_HOLD_MS);
+    this.timer = setTimeout(() => {
+      this.letGo(`${AFTER_DEATH_HOLD_MS / 60_000} min`);
+      this.tellWhere();
+    }, AFTER_DEATH_HOLD_MS);
     (this.timer as { unref?: () => void }).unref?.();
   }
 
@@ -238,16 +279,75 @@ export class AfterDeath {
    */
   ownDrop(item: ItemStack): boolean {
     const dd = this.current();
-    if (!dd?.lost) return false;
+    if (!dd?.lost || dd.ended) return false;
     // the same identity first; else the same name (the drop's wear may be read from its NBT where the slot's came from
-    // its data value)
+    // its data value), by count over as many stacks of the list as the pickup holds
     const name = bare(item.name);
-    const k = (dd.left.get(gearKey(item)) ?? 0) > 0 ? gearKey(item) : [...dd.left].find(([x, n]) => n > 0 && x.slice(0, x.indexOf('|')) === name)?.[0];
-    const n = k === undefined ? 0 : (dd.left.get(k) ?? 0);
-    if (k === undefined || n <= 0) return false;
-    dd.left.set(k, Math.max(0, n - item.count));
+    const own = gearKey(item);
+    const keys = [...dd.left.keys()].filter((x) => nameOfKey(x) === name).sort((a, b) => Number(b === own) - Number(a === own));
+    let n = item.count;
+    for (const k of keys) if (n > 0) n -= this.take(dd, k, n);
+    if (n === item.count) return false;
     this.stats.ownPickups++;
     return true;
+  }
+
+  /** Up to `n` of the list's stack `k` crossed off; how many. */
+  private take(dd: OwnDeath, k: string, n: number): number {
+    const have = dd.left.get(k) ?? 0;
+    const c = Math.min(have, n);
+    if (c <= 0) return 0;
+    dd.left.set(k, have - c);
+    const name = nameOfKey(k);
+    dd.crossed.set(name, (dd.crossed.get(name) ?? 0) + c);
+    return c;
+  }
+
+  /**
+   * Track RF39: `n` of `name` picked up that no pickup event crossed off (the sweep's gains): the identities carried now
+   * first, then the rest of that name. How many were crossed off.
+   */
+  crossOff(dd: OwnDeath, name: string, n: number): number {
+    if (dd !== this.current() || !dd.lost || dd.ended) return 0;
+    const carried = new Set(this.d.allSlots().flatMap((s) => (s && s.count > 0 ? [gearKey(s)] : [])));
+    const keys = [...dd.left.keys()].filter((x) => nameOfKey(x) === bare(name)).sort((a, b) => Number(carried.has(b)) - Number(carried.has(a)));
+    let left = n;
+    for (const k of keys) if (left > 0) left -= this.take(dd, k, left);
+    return n - left;
+  }
+
+  /** Track RF39: the sweep left none: the death's list is over (a piece picked up now is not of its drops). */
+  endList(dd: OwnDeath, why: string): void {
+    if (dd !== this.current() || dd.ended) return;
+    dd.ended = true;
+    const rest = [...dd.left.values()].reduce((a, b) => a + b, 0);
+    dd.left.clear();
+    this.log.info(`after death ${dd.n}: the list of my drops ends (${why})${rest ? `; ${plural(rest, 'item')} on it not seen picked up` : ''}`);
+  }
+
+  /**
+   * Track RF39: drops still on the list that the sweep cannot reach from here (farther than DEATH_SWEEP_NEAR, or in
+   * another dimension): said once a death, after the respawn's hooks (the trip home, the re-kit).
+   */
+  private tellWhere(): void {
+    const dd = this.current();
+    if (!dd?.lost || !dd.spot || dd.ended || dd.told || dropsLost(dd.cause) === 'gone') return;
+    if (![...dd.left.values()].some((n) => n > 0)) return;
+    const me = this.where();
+    const dim = this.d.dimension();
+    const other = dim !== dd.dimension;
+    const off = me && !other ? Math.hypot(me.x - dd.spot.x, me.y - dd.spot.y, me.z - dd.spot.z) : undefined;
+    if (!other && (off === undefined || off <= DEATH_SWEEP_NEAR)) return; // the sweep's: near enough to be picked up
+    const flat = (p: Vec3 | undefined): boolean => p !== undefined && Math.hypot(p.x - dd.spot!.x, p.z - dd.spot!.z) <= DROP_ACTIVE_RANGE;
+    const near = !other && flat(this.feet?.at) && flat(me);
+    const line = dropsWhereLine({ spot: dd.spot, off, sinceMs: this.now() - dd.ms, near, ...(other ? { dimension: dimensionWords(dd.dimension) } : {}), goto: !other && dd.dimension === 0 });
+    dd.told = true;
+    if (!line) {
+      this.log.info(`after death ${dd.n}: my drops at ${Math.floor(dd.spot.x)} ${Math.floor(dd.spot.y)} ${Math.floor(dd.spot.z)} have despawned by now`);
+      return;
+    }
+    this.log.info(`after death ${dd.n}: ${line}`);
+    this.d.say?.(line);
   }
 
   /**
@@ -341,20 +441,27 @@ export class DropSweep extends BaseProcess {
     const kind = this.kindsOf(dd);
     this.tries++;
     this.stats.rounds++;
+    const before = new Map(dd.crossed);
     void this.d.collect(DEATH_COLLECT_RADIUS, SWEEP_TICKS, { origin: spot, filter: (i) => kind(i.name), graceTicks: 0, missed: this.missed }).then(
       (r) => {
         if (t !== this.token) return;
-        this.end(r, spot, kind);
+        this.end(r, dd, before, kind);
       },
       (e: unknown) => {
         this.d.log?.warn(`drops: ${e instanceof Error ? e.message : String(e)}`);
-        if (t === this.token) this.end(undefined, spot, kind);
+        if (t === this.token) this.end(undefined, dd, before, kind);
       },
     );
   }
 
-  private end(r: CollectResult | undefined, spot: Vec3, kind: (n: string) => boolean): void {
+  private end(r: CollectResult | undefined, dd: OwnDeath, before: ReadonlyMap<string, number>, kind: (n: string) => boolean): void {
     this.running_ = false;
+    const spot = dd.spot!;
+    // Track RF39: the gains no pickup event crossed off the death's list are crossed off now
+    for (const [name, n] of Object.entries(r?.gained ?? {})) {
+      const seen = (dd.crossed.get(bare(name)) ?? 0) - (before.get(bare(name)) ?? 0);
+      if (n > seen) this.a.crossOff(dd, name, n - seen);
+    }
     const got = r ? Object.values(r.gained).reduce((a, b) => a + b, 0) : 0;
     this.stats.picked += got;
     const left = itemsOfKind(this.d.entities(), spot, DEATH_COLLECT_RADIUS, kind);
@@ -363,6 +470,8 @@ export class DropSweep extends BaseProcess {
     // no room: no more rounds (the items given up on stay in `missed`; the next round is only for the others)
     if (reason === 'inventory_full') this.tries = SWEEP_TRIES;
     this.d.log?.info(`drops: picked up ${plural(got, 'item')} of mine${left ? `; ${plural(left, 'stack')} still lie within ${DEATH_COLLECT_RADIUS} of the spot${reason ? ` (${reason.replace(/_/g, ' ')})` : ''}` : '; none left'}`);
+    // Track RF39: none left: the list ends (a mob's piece of a kind it dropped is loot again)
+    if (!left) this.a.endList(dd, 'the sweep left none');
   }
 
   protected halt(): void {

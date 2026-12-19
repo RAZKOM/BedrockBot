@@ -350,6 +350,8 @@ export const afkTask: TaskDefinition = {
         dimension: () => mob.world.self.dimension ?? 0,
         collect: (radius, ticks, opts) => mob.skills.collect(radius, ticks, opts),
         cancel: () => mob.skills.cancel(),
+        // Track RF39: where far drops lie, once a death (a short quiet line)
+        say: (line) => ctx.chat.say(line, { level: 'quiet', topic: 'death' }),
         log: ctx.logger('death'),
       });
       const ad = afterDeath;
