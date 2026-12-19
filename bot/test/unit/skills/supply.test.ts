@@ -23,7 +23,7 @@ describe('supply: carried boxes', () => {
   it('available counts loose, carried boxes and the chests at home', async () => {
     const h = fakeHome({ containers: { '3,0,0': { kind: 'chest', items: [item('cobblestone', 64), item('undyed_shulker_box', 1)], raws: [undefined, nbt(stacks('cobblestone', 2))] } }, inv: [item('cobblestone', 10), item('red_shulker_box', 1)], invRaws: [undefined, nbt(stacks('cobblestone', 3))] });
     await h.logistics.scan(never);
-    expect(supplyOn(h, true).available('cobblestone')).toEqual({ loose: 10, carried: 192, home: 192, total: 394 });
+    expect(supplyOn(h, true).available('cobblestone')).toEqual({ loose: 10, carried: 192, home: 192, homeBoxed: 128, total: 394 });
     expect(supplyOn(h).available('cobblestone').home).toBe(0); // no home route given
   });
 

@@ -157,7 +157,16 @@ When the chests hold only enchanted ones, the bot says so and makes a plain one.
 | `!get iron 8` with 3 raw iron at home | `getting 8 raw_iron: from the chests at home (3 there); 5 more mined after`, then `get raw_iron: took 3 raw_iron; 5 more to get` and the mine's replies for 5 |
 | `!get oak_log` with logs at home | 16 from the chests (the default count), nothing felled |
 
-On a Realm `!get iron_leggings 1` felled a birch and dug for iron while plain iron leggings lay in a chest at home. The recipe still makes its ingredients itself: it does not yet take sticks or diamonds from home.
+On a Realm `!get iron_leggings 1` felled a birch and dug for iron while plain iron leggings lay in a chest at home.
+
+What a recipe needs comes from home too: before the first gather, mine, hunt or smelt, the bot takes the ingredients its
+crafts use from the loose stock in the chests at home (the same rules: nothing out of a box, gear only plain, nothing a
+build keeps), says so, and plans again; only what home lacks is gathered or mined. `!get stick 16` with planks at home
+takes 8 planks and crafts; `!get iron_pickaxe` with ingots at home takes 3 and the planks or sticks it lacks. A smelt's
+input (raw iron to smelt into ingots) is not taken from home: the recipe's crafts are.
+
+The start line counts the loose stock and names what lies in shulker boxes apart: `getting 64 iron_ingot: from the
+chests at home (242 there, 5 192 more in boxes)`.
 
 ## A bow and arrows from the stock
 

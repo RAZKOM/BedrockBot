@@ -71,6 +71,8 @@ export interface Availability {
   carried: number;
   /** In the chests at home (loose and in their boxes), by the memory. */
   home: number;
+  /** Track RF44: of `home`, what lies inside the home chests' shulker boxes. */
+  homeBoxed?: number;
   total: number;
 }
 
@@ -152,11 +154,13 @@ export class Supply {
     const loose = this.loose(ns);
     const carried = this.carried(ns);
     let home = 0;
+    let homeBoxed = 0;
     if (this.d.records) {
       const s = stockOf(this.d.records(), { word: ns[0] ?? '', names: ns, boxes: false });
       home = s.loose + s.boxed;
+      homeBoxed = s.boxed;
     }
-    return { loose, carried, home, total: loose + carried + home };
+    return { loose, carried, home, homeBoxed, total: loose + carried + home };
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {

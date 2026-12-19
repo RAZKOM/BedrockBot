@@ -69,6 +69,34 @@ export function homeGearCounts(records: readonly ChestRecord[], item: string): {
   return { plain, enchanted };
 }
 
+/**
+ * Track RF44 (Realm check 41): what the start line says the chests at home hold: the loose stock, the boxed apart
+ * (`242 there, 5 192 more in boxes`). Before, `(5434 there)` counted 5 192 ingots inside shulker boxes as there.
+ */
+export function homeThere(home: number, boxed: number): string {
+  const loose = Math.max(0, home - boxed);
+  const n = (x: number): string => String(x).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  if (boxed <= 0) return `${n(home)} there`;
+  return loose > 0 ? `${n(loose)} there, ${n(boxed)} more in boxes` : `${n(boxed)} there in boxes`;
+}
+
+/**
+ * Track RF44: the loose stock of the chests at home a `!get` may take for a craft's ingredients, by item: no shulker box,
+ * no kind `skip` names (a build keeps it), and of gear (`gear` true: a tool, a weapon, armour) the plain pieces only (the
+ * stock step's rules). Inside boxes is not counted: the chain takes from what lies loose.
+ */
+export function homeLooseCounts(records: readonly ChestRecord[], skip: (item: string) => boolean, gear: (item: string) => boolean): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of sourceRecords(records)) {
+    for (const [item, all] of Object.entries(r.contents)) {
+      if (all <= 0 || item.endsWith('shulker_box') || skip(item)) continue;
+      const n = gear(item) ? Math.max(0, all - (r.enchanted?.[item] ?? 0)) : all;
+      if (n > 0) out.set(item, (out.get(item) ?? 0) + n);
+    }
+  }
+  return out;
+}
+
 /** Track RF42: how a `!get` makes what the chests at home did not give (the words of the start line). */
 const MADE: Readonly<Record<string, string>> = { gather: 'gathered', mine: 'mined', hunt: 'hunted', farm: 'farmed' };
 
@@ -99,12 +127,17 @@ export interface GetStock {
    * or of a kind a build keeps; of gear (a tool, a weapon, armour) only the plain pieces lying loose, `enchanted` the
    * enchanted ones there (a plain `!get` never takes those: `!bring` does); `worn`: pieces of it worn.
    */
-  have(item: string): { loose: number; boxes: number; home: number; enchanted?: number; worn?: number };
+  have(item: string): { loose: number; boxes: number; home: number; enchanted?: number; worn?: number; homeBoxed?: number };
   /**
    * `n` more of `item` loose (the carried boxes first, then the home chests; a bow: one that is not worn from the home
    * chests first, then the best there is by that route: Track BK2).
    */
   take(item: string, n: number): { process: Process; done: Promise<{ got: number; what?: string; why?: string } | undefined> };
+  /**
+   * Track RF44: the loose stock of the chests at home a craft's ingredients may come from (homeLooseCounts), by item;
+   * empty farther than GET_HOME_NEAR from home.
+   */
+  homeLoose?(): ReadonlyMap<string, number>;
 }
 
 /** Farm: how often the round / crop count is checked (ms). */
@@ -257,7 +290,7 @@ export class GetController {
       return false;
     }
     const take = Math.min(n, stored);
-    const from = [h.boxes > 0 ? 'a carried box' : '', h.home > 0 ? `the chests at home (${h.home} there)` : ''].filter(Boolean).join(', then ');
+    const from = [h.boxes > 0 ? 'a carried box' : '', h.home > 0 ? `the chests at home (${homeThere(h.home, h.homeBoxed ?? 0)})` : ''].filter(Boolean).join(', then ');
     this.obtain?.stop();
     this.stopStock();
     this.clearJob();

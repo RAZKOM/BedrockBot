@@ -27,7 +27,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { DEATH_COLLECT_RADIUS, deathReturnPlan, KEPT_WORDS, stacksRecovered } from '../skills/items/death-return.ts';
 import { slotsWithoutRecovered } from '../skills/items/recovered.ts';
-import { affordable, canHarvestWith, COAL_NEAR, EARLY_KIT, foodCarried, haveCount, IRON_KIT, itemAlias, nextAction, type ObtainAction, type ObtainOptions, type ObtainTarget } from '../skills/items/obtain.ts';
+import { affordable, canHarvestWith, COAL_NEAR, EARLY_KIT, foodCarried, haveCount, homeIngredients, IRON_KIT, itemAlias, nextAction, type ObtainAction, type ObtainOptions, type ObtainTarget } from '../skills/items/obtain.ts';
 import { replacedBy, usableSlots, type ToolOk } from '../skills/items/wear.ts';
 import { claimRespawn, respawnClaimed } from '../skills/test/recovery.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
@@ -109,6 +109,8 @@ export const TABLE_SWEEP = 24;
 export const TABLE_HOME_KEEP = 16;
 /** the steps that walk off (the tables are picked up before them). */
 const WALKS: ReadonlySet<ObtainAction['kind']> = new Set(['gather', 'mine', 'hunt', 'shear', 'food']);
+/** Track RF44: the steps that get a raw material: before the first, the chain's ingredients come out of the chests at home. */
+const RAW_STEPS: ReadonlySet<ObtainAction['kind']> = new Set(['gather', 'mine', 'hunt', 'shear', 'smelt']);
 
 /** The process each step command starts. */
 const STEP_PROCESS: Readonly<Record<string, string>> = { goto: 'goto', gather: 'gather', mine: 'mine', kill: 'kill', shear: 'shear', food: 'food', craft: 'craft', smelt: 'smelt', furnace: 'furnace', cook: 'cook', bed: 'bed' };
@@ -156,6 +158,11 @@ export interface ObtainHost {
   health?(): number;
   /** home, where a craft that found no place for its table is tried again. */
   home?(): { x: number; y: number; z: number } | undefined;
+  /**
+   * Track RF44: the chests at home for a craft's ingredients (GetStock): `stock` the loose stock there by item (empty far
+   * from home), `take` these items out (a `!get` stock take each), with what came.
+   */
+  fromHome?: { stock(): ReadonlyMap<string, number>; take(want: ReadonlyMap<string, number>): Promise<{ got: Map<string, number>; why?: string }> };
 }
 
 /** the crafting tables of a job. */
@@ -223,6 +230,8 @@ export interface ObtainJob {
   capped: Map<string, string>;
   /** remembered herds walked to (cell keys). */
   herds: Set<string>;
+  /** Track RF44: the chain's ingredients were asked of the chests at home (once a job). */
+  homeTried?: boolean;
   /** Resolves with the end line. */
   result: Promise<string>;
   /** what happened on the way (`replaced the stone_pickaxe (worn)`), in the end line. */
@@ -455,6 +464,11 @@ export class ObtainController {
       if (a.kind === 'stuck') {
         job.needsOwner = true; // something it cannot get (decision 0164: the end line is an alert)
         return leave(() => `${head()}: stopped after ${took()}: ${a.reason}${tail()}`);
+      }
+      // Track RF44: before the first step that gets a raw material, what the chain uses of the loose stock at home
+      if (RAW_STEPS.has(a.kind) && !job.homeTried && this.h.fromHome && (await this.fromHome(job))) {
+        i--;
+        continue;
       }
       job.step = a;
       // a step that walks off takes the tables with it
@@ -1022,6 +1036,26 @@ export class ObtainController {
   }
 
   /** Dispatch one command, wait for its process to end; the last reply seen meanwhile. */
+  /**
+   * Track RF44 (Realm check 41): the chain's ingredients out of the chests at home (homeIngredients), once a job. True when
+   * something came (the job plans again); a note says what (`took 2 oak_log and 3 diamond from the chests at home`).
+   */
+  private async fromHome(job: ObtainJob): Promise<boolean> {
+    job.homeTried = true;
+    const src = this.h.fromHome!;
+    const want = homeIngredients(this.h.recipes, job.targets, this.planSlots(), src.stock(), this.opts(job));
+    if (want.size === 0) return false;
+    const asked = [...want].map(([k, n]) => `${n} ${k}`).join(', ');
+    job.phase = `taking ${asked} from the chests at home`;
+    this.log.info(`get ${job.label}: the chain uses ${asked} of the chests at home: taking ${want.size === 1 ? 'it' : 'them'} first`);
+    const r = await src.take(want);
+    job.phase = undefined;
+    const got = [...r.got].filter(([, n]) => n > 0);
+    if (got.length) job.notes.push(`took ${got.map(([k, n]) => `${n} ${k}`).join(' and ')} from the chests at home`);
+    if (r.why) this.log.info(`get ${job.label}: from home: ${r.why}`);
+    return got.length > 0 && !job.aborted;
+  }
+
   private async step(line: ChatLine, job: ObtainJob, command: string, soft = false, wear?: { block: string; toolOk: ToolOk }, kind?: string): Promise<string | undefined> {
     const name = STEP_PROCESS[command.split(' ')[0]!];
     const before = new Set(this.h.processes.userProcesses());
@@ -1381,6 +1415,22 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
     position: () => d.position(),
     health: () => world.self.health,
     home,
+    // Track RF44: a craft's ingredients from the chests at home first (the `!get` stock's rules: loose, plain gear)
+    fromHome: {
+      stock: () => getControllerOf(d.task)?.stock?.homeLoose?.() ?? new Map(),
+      take: async (want) => {
+        const got = new Map<string, number>();
+        const st = getControllerOf(d.task)?.stock;
+        if (!st) return { got, why: 'no home stock' };
+        for (const [item, n] of want) {
+          const r = await st.take(item, n).done;
+          if (!r) return { got, why: 'stopped' };
+          got.set(item, r.got);
+          if (r.got < n && r.why) return { got, why: `${item}: ${r.why}` };
+        }
+        return { got };
+      },
+    },
   });
   // the night rule keeps the bot in its shelter past dawn (the shell shut, no walk home) while the morning
   // rule holds a job that waited out the night there

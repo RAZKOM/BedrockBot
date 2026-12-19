@@ -200,6 +200,13 @@ Start -> complete is 31 ticks in every timed bite (n = 5); bread 10 -> 15 food, 
 walking**: 6.3 blocks instead of 11.9 in 65 ticks and **6 corrections** in one bite (the server applies the item-use
 slowdown, the client movement model does not), hence the eat rule's walking clause.
 
+Before each click the eater (Track RF44) takes a full hotbar stack of the food over a partial one (`steadySlot`), and
+waits up to `SETTLE_MAX` (30) ticks until the held stack has been unchanged `SETTLE_QUIET` (4) ticks (the inventory's
+`onChange`, by loop tick) and, for a stack with room, no fresh drop of the food lies in the server's pickup reach
+(`EatDeps.pickupNear`: the kit's `pickupNear`, a drop first seen under `PICKUP_FRESH_MS` 1.5 s ago within
+`PICKUP_REACH` 2 across, 1.5 down, 2.8 up; a drop lying longer is not being picked up). `EatResult.settled` holds the
+ticks waited. See docs/movement.md "Using an item" and docs/dev/farming.md "Bites".
+
 **Armour**: window 120 (`armor`, `inventory_content` has 5 slots: 0 head, 1 chest, 2 legs, 3 feet, 4 unused). With the
 inventory screen open: `item_stack_request { requests: [{ request_id, actions: [{ type_id: 'place', legacy_type_id: 1,
 count: 1, source: { slot_type: { container_id: 'hotbar' | 'inventory' }, slot, stack_id }, destination: { slot_type: {

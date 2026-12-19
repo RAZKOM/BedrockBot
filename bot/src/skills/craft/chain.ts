@@ -79,6 +79,11 @@ export interface ChainOptions extends PlanOptions {
    * diorite and cobblestone, diorite from quartz). Default none.
    */
   got?: (item: string) => boolean;
+  /**
+   * Track RF44: items counted as carried that are not, added to the pool (the loose stock at home a `!get` takes before it
+   * gathers: obtain.ts homeIngredients). The targets themselves never come from it.
+   */
+  extra?: ReadonlyMap<string, number>;
 }
 
 type Index = Pick<RecipeIndex, 'byOutput'> & Partial<Pick<RecipeIndex, 'outputs2'>>;
@@ -352,6 +357,7 @@ export function carried(slots: readonly (ItemStack | null | undefined)[], name: 
  */
 export function planChain(index: Index, targets: readonly { item: string; n: number }[], slots: readonly (ItemStack | null | undefined)[], o: ChainOptions = {}): ChainPlan {
   const s: State = { pool: usablePool(slots, o), steps: [], missing: new Map(), table: o.tableNear === true || carried(slots, 'crafting_table') > 0, uses: new Map() };
+  for (const [k, v] of o.extra ?? []) if (v > 0) s.pool.set(k, (s.pool.get(k) ?? 0) + v);
   const w: Search = { memo: new Map(), calls: 0 };
   for (const t of targets) {
     const short = t.n - carried(slots, t.item);

@@ -18,6 +18,7 @@ import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../../world/type
 import { Avoidance, DEFAULT_AVOID_MOB_RADIUS, DEFAULT_AVOID_SPAWNER_RADIUS, SpawnerIndex, type SpawnerWorld } from '../nav/avoidance.ts';
 import { wireItemOf } from '../place/place.ts';
 import { exchangeFor, setExchange } from '../container/exchange.ts';
+import { maxStackOf } from '../container/chest.ts';
 import { pickupLevel, pickupLine, setThrown, thrownFor, throwSpots, ThrownItems } from '../inventory/thrown.ts';
 import { isOwnDrop, LootMarks, lootMarksOf, setLootMarks } from '../inventory/owned.ts';
 import { strayGear } from '../inventory/junk.ts';
@@ -158,6 +159,10 @@ export function eatWhileWalking(food: number, health: number): boolean {
   return food <= EAT_BEFORE_SPRINT_LOST || health < 10;
 }
 const STEP_TICKS = 10;
+/** Track RF44: a drop first seen this long ago (ms) and still lying there is not being picked up (the bite does not wait for it). */
+export const PICKUP_FRESH_MS = 1500;
+/** Track RF44: the server's pickup reach across, the farm's PICKUP_RANGE. */
+export const PICKUP_REACH = 2;
 const KEEPER_EVERY = 100;
 /**
  * Track RF37: a walk that ended this many ticks ago or less still counts as walking for the automatic bite. A job's
@@ -304,6 +309,9 @@ export class SurvivalKit {
         return st.onGround !== false && st.inWater !== true && !deps.combat?.busy && !(deps.shooting?.() ?? false);
       },
       hunger: () => this.hunger.loss(),
+      // Track RF44: the bite waits while a drop of its food is about to be picked up into the stack it clicks with
+      pickupNear: (name) => this.pickupNear(name),
+      maxStack: maxStackOf,
       logger: this.log,
     });
     this.armour = new ArmourController({ inventory: world.inventory, requests: this.requests, toolOk: this.toolOk, logger: this.log });
@@ -670,8 +678,39 @@ export class SurvivalKit {
     return p;
   }
 
+  /** Track RF44: item drops by first sighting (ms): a drop still lying there after PICKUP_FRESH_MS is not being picked up. */
+  private readonly dropSeen = new Map<bigint, number>();
+
+  /**
+   * Track RF44: a fresh drop of `name` lies within the server's pickup reach of the body (the farm's box: 2 across, 1.5
+   * down, 2.8 up), so a pickup into the stack the bite clicks with is on its way.
+   */
+  private noteDrops(): void {
+    const now = performance.now();
+    for (const [id, e] of this.d.world.entities) if (e.type === 'minecraft:item' && !this.dropSeen.has(id)) this.dropSeen.set(id, now);
+  }
+
+  private pickupNear(name: string): boolean {
+    const st = this.d.loop.state as { pos?: Vec3; ready?: boolean };
+    const p = st.pos;
+    if (!p) return false;
+    const now = performance.now();
+    const bare = name.replace(/^minecraft:/, '');
+    let near = false;
+    for (const [id, e] of this.d.world.entities) {
+      if (e.type !== 'minecraft:item') continue;
+      const seen = this.dropSeen.get(id) ?? now;
+      if (!this.dropSeen.has(id)) this.dropSeen.set(id, now);
+      if (now - seen > PICKUP_FRESH_MS || e.item?.name.replace(/^minecraft:/, '') !== bare) continue;
+      if (Math.abs(e.pos.x - p.x) <= PICKUP_REACH && Math.abs(e.pos.z - p.z) <= PICKUP_REACH && e.pos.y > p.y - 1.5 && e.pos.y < p.y + 2.8) near = true;
+    }
+    if (this.dropSeen.size > 512) for (const id of [...this.dropSeen.keys()]) if (!this.d.world.entities.has(id)) this.dropSeen.delete(id);
+    return near;
+  }
+
   private step(): void {
     this.installDiggerHook();
+    this.noteDrops();
     if (this.d.inactive?.() || this.op) return;
     this.stats.passes++;
     const s = this.settings();

@@ -29,6 +29,8 @@ export interface FarmParts {
   takeHome?: FarmDeps['takeHome'];
   /** A full inventory with no chest near: the trip home (FarmDeps.tripHome). */
   tripHome?: FarmDeps['tripHome'];
+  /** Track RF44: a bite under way (the survival kit's EatController.busy): the farm's hand waits for it (FarmDeps.eating). */
+  eating?: () => boolean;
   log?: Logger;
 }
 
@@ -79,6 +81,7 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
     take: (v, slot, n) => skills.chest?.take(v, slot, n) ?? Promise.resolve({ ok: false, moved: 0, reason: 'no containers' }),
     ...(p.takeHome ? { takeHome: p.takeHome } : {}),
     ...(p.tripHome ? { tripHome: p.tripHome } : {}),
+    ...(p.eating ? { eating: p.eating } : {}),
     surfaceAt: (x, z) => world.cache?.surfaceAt?.(x, z),
     stand: (x, y, z) => skills.nav.grid.stand(x, y, z),
     world,

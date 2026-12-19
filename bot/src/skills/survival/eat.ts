@@ -310,6 +310,8 @@ export interface EatResult {
   fetched?: boolean;
   /** Track RF43: clicks the server did not start before this one (InputLoop.itemUseState `refused`). */
   retries?: number;
+  /** Track RF44: ticks waited for the held stack to settle before the clicks (pickups landing in it). */
+  settled?: number;
 }
 
 export interface EatLoop {
@@ -332,6 +334,36 @@ export interface EatInventory {
   readonly slots: readonly (ItemStack | null)[];
   readonly selected: number;
   rawItem(window: number, slot: number): ItemV4 | undefined;
+  /** Track RF44: each change of a slot (world/inventory.ts onChange): the bite waits for the held stack to settle. */
+  onChange?(fn: (window: number, slot: number | undefined) => void): () => void;
+}
+
+/**
+ * Track RF44 (Realm check 41): ticks the held stack must stay unchanged before a click (a pickup's slot update is on its
+ * way for about a round trip after the last one came), and the most a bite waits for that. On the Realm 8 of 11 clicks
+ * of the farm's bites were not started by the server, 2 of 4 bites given up with the food unchanged: each came within a
+ * second of a harvest of 20 to 67 crops, whose carrots were being picked up into the held stack.
+ */
+export const SETTLE_QUIET = 4;
+export const SETTLE_MAX = 30;
+
+/**
+ * Track RF44: of the food chosen, the hotbar stack a pickup cannot change: a full one (a pickup goes onto a stack with
+ * room, or a free slot), the chosen one when it is full already or none is; ties: the selected slot, then the lower one.
+ * Only stacks of the same item and metadata in the hotbar (a stack in the main inventory would need a request to move).
+ */
+export function steadySlot(slots: readonly (ItemStack | null | undefined)[], slot: number, selected: number, maxStack: (name: string) => number): number {
+  const it = slots[slot];
+  if (!it || slot >= 9) return slot;
+  const max = maxStack(it.name);
+  if (it.count >= max) return slot;
+  let best = -1;
+  for (let i = 0; i < 9; i++) {
+    const s = slots[i];
+    if (s?.name !== it.name || s.metadata !== it.metadata || s.count < max) continue;
+    if (best < 0 || i === selected) best = i;
+  }
+  return best < 0 ? slot : best;
 }
 
 export interface EatDeps {
@@ -351,6 +383,10 @@ export interface EatDeps {
   canStop?: () => boolean;
   /** hunger points the Hunger effect on the bot will still take (HungerWatch.loss). */
   hunger?: () => number;
+  /** Track RF44: a drop of this item lies where the server picks it up into the inventory now (the bite waits). */
+  pickupNear?: (name: string) => boolean;
+  /** Track RF44: an item's stack size (container/chest.ts maxStackOf); default 64. */
+  maxStack?: (name: string) => number;
   logger?: Logger;
 }
 
@@ -381,9 +417,41 @@ export class EatController {
   private cancelled: EatReason | undefined;
   readonly stats = { eaten: 0, failed: 0, interrupted: 0 };
 
+  /** Track RF44: the loop tick each hotbar slot last changed at (-1: the whole inventory). */
+  private readonly changed = new Map<number, number>();
+
   constructor(deps: EatDeps) {
     this.d = deps;
     this.log = deps.logger ?? silentLogger;
+    deps.inventory.onChange?.((window, slot) => {
+      const t = this.tick();
+      if (window === 0 && t !== undefined && (slot === undefined || slot < 9)) this.changed.set(slot ?? -1, t);
+    });
+  }
+
+  private tick(): number | undefined {
+    const t = (this.d.loop.state as { tick?: bigint | number }).tick;
+    return t === undefined ? undefined : Number(t);
+  }
+
+  /**
+   * Track RF44: wait (SETTLE_MAX ticks at most) until the held stack has stayed unchanged SETTLE_QUIET ticks and, for a
+   * stack with room, no drop of the food lies where the server picks it up. The server starts no bite whose click names
+   * a count that is not its own, and a pickup's slot update reaches the model a round trip after the server changed the
+   * stack. The ticks waited.
+   */
+  private async settle(slot: number, name: string): Promise<number> {
+    const { loop, inventory: inv } = this.d;
+    const full = (inv.slots[slot]?.count ?? 0) >= (this.d.maxStack ?? (() => 64))(name);
+    let waited = 0;
+    for (; waited < SETTLE_MAX && !this.cancelled; waited++) {
+      const now = this.tick();
+      const last = Math.max(this.changed.get(slot) ?? -Infinity, this.changed.get(-1) ?? -Infinity);
+      const busy = (now !== undefined && now - last < SETTLE_QUIET) || (!full && (this.d.pickupNear?.(name) ?? false));
+      if (!busy) break;
+      await loop.waitTicks(1);
+    }
+    return waited;
   }
 
   get busy(): boolean {
@@ -479,6 +547,9 @@ export class EatController {
       if (to === undefined) return { ...base, reason: 'move_failed' };
       slot = to;
       base.fetched = true;
+    } else {
+      // Track RF44: a full stack of the same food in the hotbar takes no pickup: no click of it races one
+      slot = steadySlot(inv.slots, slot, inv.selected, this.d.maxStack ?? (() => 64));
     }
     base.slot = slot;
     const prev = inv.selected;
@@ -486,7 +557,11 @@ export class EatController {
       if (!hotbar.select(slot)) return { ...base, reason: 'no_hotbar' };
       await loop.waitTicks(1); // mob_equipment goes out before the click
     }
+    let settled = 0;
     for (let retry = 0; ; retry++) {
+      settled += await this.settle(slot, pick.name);
+      if (settled > 0) base.settled = settled;
+      if (this.cancelled) return { ...base, reason: this.cancelled, ...(retry ? { retries: retry } : {}) };
       const stack0 = inv.slots[slot];
       if (stack0?.name !== pick.name) return { ...base, reason: 'interrupted', ...(retry ? { retries: retry } : {}) };
       const count0 = stack0.count;
@@ -510,7 +585,7 @@ export class EatController {
   private async using(pick: { slot: number; name: string; info: FoodInfo }, slot: number, prev: number, at: { food0: number; health0: number; count0: number; base: EatResult }, opts: EatOptions, again = false): Promise<EatResult> {
     const { loop, inventory: inv, hotbar, source } = this.d;
     const { food0, health0, count0, base } = at;
-    this.log.info(`eat: ${pick.name} from slot ${slot}${base.fetched ? ' (fetched)' : ''}, food ${food0}, health ${health0}`);
+    this.log.info(`eat: ${pick.name} from slot ${slot}${base.fetched ? ' (fetched)' : ''}, food ${food0}, health ${health0}${base.settled ? `, after ${plural(base.settled, 'tick')} for the stack to settle` : ''}`);
     let lastHealth = health0;
     const hardHit = opts.hardHit ?? 4;
     const limit = (pick.info.ticks ?? 32) + 15;

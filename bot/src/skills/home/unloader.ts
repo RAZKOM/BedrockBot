@@ -468,6 +468,21 @@ function put(s: SimChest, name: string, n: number, max: number): void {
 
 const dist = (c: PlanChest, o: Vec3 | undefined): number => (o ? Math.hypot(c.pos.x + 0.5 - o.x, c.pos.y + 0.5 - o.y, c.pos.z + 0.5 - o.z) : 0);
 
+/**
+ * Track RF44 (Realm check 41): one stack or less of an item goes to a chest within UNLOAD_NEAR of the bot by the rules
+ * but the last (one holding it, one of its family, an empty one), before a farther one: on the Realm the idle unload
+ * walked 81 blocks to the field's chest (the one holding the most carrots) to store 32, and 77 back. More than a stack
+ * goes by the rules alone (the chest holding the most of it).
+ */
+export const UNLOAD_NEAR = 16;
+
+function pickNear(sims: readonly SimChest[], name: string, max: number, origin: Vec3): { s: SimChest; rule: Rule } | undefined {
+  const near = sims.filter((x) => capacity(x, name, max) > 0 && !isShulkerBox(x.c.kind) && dist(x.c, origin) <= UNLOAD_NEAR);
+  if (near.length === 0) return undefined;
+  const t = placeIn(near, name, origin, 'unload');
+  return t && t.rule !== 'any' ? t : undefined;
+}
+
 /** Pick the target for `name` by the rules; undefined when no chest has room. */
 function pick(sims: readonly SimChest[], name: string, max: number, origin: Vec3 | undefined, boxUsed?: number, mode: 'unload' | 'sort' = 'unload'): { s: SimChest; rule: Rule } | undefined {
   const box = isShulkerBox(name);
@@ -705,8 +720,9 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
     let left = movable.get(s.slot) ?? s.count;
     const max = maxOf(s.name);
+    const small = opts.origin !== undefined && slots.filter((x) => x.name === s.name).reduce((a, x) => a + (movable.get(x.slot) ?? x.count), 0) <= max;
     while (left > 0) {
-      const t = pick(sims, s.name, max, opts.origin, s.boxUsed);
+      const t = (small ? pickNear(sims, s.name, max, opts.origin!) : undefined) ?? pick(sims, s.name, max, opts.origin, s.boxUsed);
       if (!t) {
         plan.overflow.push({ slot: s.slot, name: s.name, count: left });
         break;

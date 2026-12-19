@@ -71,4 +71,6 @@ inventory alone. A request for an item should not be met by gathering while the 
 - `!bring` stays the command that moves stored things to the owner; `!get` stays the one that ends with the item made
   or fetched where the bot is. Decision 0034's rule 9 and 0052's rule 5 (`!get` never takes from a container) are
   replaced by this; `!get` still never opens a container itself.
-- Open: the obtain job's ingredients (sticks, diamonds) are still got by its own steps, not taken from home.
+- Open: the obtain job's ingredients (sticks, diamonds) are still got by its own steps, not taken from home. Closed by
+  Track RF44 (2026-12-19): within the same 64 blocks the crafts' ingredients are taken from the loose stock at home by
+  the same rules before the job gathers or mines; a smelt's input is still got by the job.

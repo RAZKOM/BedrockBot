@@ -932,6 +932,13 @@ export class BotSkills implements Skills {
     return this.run('container', () => chest.deposit(view, filter));
   }
 
+  /** Track RF44: move exactly these (inventory slot, count) pairs into the open window (ChestSkill.depositSlots). */
+  depositSlots(view: ContainerView, moves: readonly { slot: number; count: number; name?: string }[]): Promise<DepositResult> {
+    const chest = this.chest;
+    if (!chest) return Promise.resolve({ ok: false, reason: 'no_containers', moved: {}, total: 0, requests: 0, errors: 0 });
+    return this.run('container', () => chest.depositSlots(view, moves));
+  }
+
   /** Close a container window (waits for the server's container_close). */
   closeContainer(view: ContainerView | number): Promise<boolean> {
     const chest = this.chest;

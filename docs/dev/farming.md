@@ -261,6 +261,18 @@ farmer:
 On a 9 x 9 field with a grass rim the middle column is 4.78 blocks from the rim for planting, beyond the planning
 margin, so the bot steps onto the farmland for the middle cells (walking, no trample).
 
+### Dirt inside the field
+
+A dirt or grass cell with air over it and farmland on all four sides at its level is the field's (Track RF44, `holeAt`,
+`noteHoles` on every scan and whole-field read): it joins the run's soils with its neighbour's crop, is tilled and
+planted like a trampled cell, logged (`farm: x y z is dirt inside the field (farmland on all four sides): I till and
+plant it`) and counted apart (`stats.holes`; the end line `; 1 dirt cell inside the field tilled and planted`); one left
+is named (`1 dirt cell inside the field left (x y z): no hoe carried to till it`). The rule reads only the cell and its
+neighbours, not what the cell was: the map cache keeps no farmland under a crop that is gone, so `seen as farmland
+before` cannot be told from a path the owner left. A cell with a side that is no farmland (the field's edge, a path,
+water) is left alone and said nothing of. On a Realm a dirt cell inside a terraced field, farmland on all four sides,
+was never tilled or named by any run.
+
 ### Terraced fields
 
 Rows of farmland one block apart on a slope (a large sloping carrot field on the Realm):
@@ -556,6 +568,26 @@ greedy choice alike:
 
 The farm chore and `!farm new` pass no `say`: they stay quiet.
 
+The end line goes to the game chat through `endShort()` (Track RF44): the whole `endLine()` when it is at most
+`FARM_SHORT_BYTES` (160) bytes, else `farm: <head>; N harvested, M planted`, the head being the outcome's first part
+(`done: 1 610 farmland, none empty`, or the first thing left and `and 2 more`); the whole line goes to the web panel and
+the log (chat/commands-farm.ts `onEnd(short, full)`, the full one at the `verbose` level). On a Realm the done line of a
+terraced field was 326 characters in the game chat.
+
+### Bites
+
+A bite under way holds the farm's hand (Track RF44, `FarmDeps.eating`: the survival kit's `EatController.busy`): the
+harvest's dig, each planting batch, a single plant, the till and the bone meal click wait for it, `BITE_WAIT_TICKS` (80)
+at most, the ticks counted in `stats.biteTicks` (the run's last log line: `N ticks waited for bites`). The kit's
+automatic bite starts at a stand (no walk within `WALK_GAP_TICKS`), most often in the settle after a harvest, and a
+planting from the held stack or a slot change cut it: on a Realm run 8 of 11 eat clicks were not started and 2 of 4
+bites given up, the plantings of 59 and 62 carrots running between a bite's clicks. The eater's side (a full stack, the
+held stack settled before the click) is in docs/movement.md "Using an item". e2e `rf44-farm-eat` on bds-home (a 14 x 12
+field of ripe carrots, 20 carrots carried in one stack, the food held at 14, easy, 3 runs): on ce86f931 16 clicks, 14
+not started by the server, 1 bite eaten, 4 given up (cut by the farm's plantings or not started after the retries);
+now 10 clicks, 5 not started, 5 eaten, none given up, at most 2 corrections a run. The 5 not started are the first
+click of a bite, which the server still drops in a farm run (docs/movement.md "Using an item", open); the retry eats it.
+
 ## Seeds: kept, taken back, counted
 
 A deposit that kept one stack of each seed (of each seed item the largest stack stayed) let a run with many carrots by
@@ -582,6 +614,12 @@ the chest it had just filled. So:
   logistics' `takeLoose` (one visit a chest, `minFreeSlots` left free), as much as the cells want and the room allows
   (at least a stack when a slot is free). A seed none was found of is not asked again in the run (a wait clears it);
 - **the end** counts what is left empty and why; `nothing left to harvest or plant` only when no empty cell is left.
+
+The stash and the end's deposit store to the item where the chest skill can (Track RF44, `surplusMoves`, pure; the
+`depositSlots` skill): of each seed what is over the field's wants and the kept reserve, whichever is more (without keep
+rules the largest stack), the smallest stacks first, the last one in part. The stack rule left 96 carrots in two stacks
+carried against a reserve of 64 (both stacks under 64), and the idle unload later walked 81 blocks to the field's chest
+for the 32 over.
 
 ## Following the field
 
@@ -831,6 +869,8 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/rf40.test.ts` | Track RF40: the creeping step off a ledge (`creepDrops`) touches down in the cell planned, a plain walk's a cell on; on the Realm check's field (`fixtures/terrace-field.json`, loader `skills/terrace-field.ts`) a landing that tramples and ends its goto `unreachable` is a step made, mended and counted, one a cell past the planned one named and both cells planted, a step that never left the take-off says why with a hoe; `stepsLine`; the watch's touchdowns; the run-end stash takes the next chest when the nearest has no way |
 | `bot/test/unit/rf41.test.ts`, `bot/test/e2e/rf41-farm.test.ts` (`RF41_RUNS`, `RF41_NOTES=<file>`) | Track RF41: the farmland watch takes a trample whose update comes after the body moved on, or of the cell beside the one it landed on, not one the body never stood over or left more than 20 ticks before; a cell trampled on the walk to the chest after the end check: with a hoe the run goes back and the end line is true, without one the end line says it (the farm sim); the chest read as it closes, the pen lure (food.md) and the enchantment names. e2e on bds-home: a 6 x 6 field, a cell set to dirt while the run walks to the chest after it: tilled and planted, 4 of 4 (on e27ca631 left as dirt with `none empty`) |
 | `bot/test/unit/rf43.test.ts` | Track RF43: a field that ripens as it is worked (15 crops ripened every 20 harvests): the run ends `done` with each ripe crop harvested once and the rest said, `wait` as before; `routeSeconds` against the Realm's two runs; a full double chest said full and dropped with its other half, the walled chest dropped, home taken, and with no home the stop line naming each chest; the watch's causes (a zombie, empty dry farmland, nobody, the bot with no walk), `bodyOver`, `bodiesOf`; a zombie's trample mid-run said, mended and counted by a mob, a dried cell likewise; `tilledText`; the late look's cell counted after the end check; a stopped run's empty farmland said. 11 of 12 fail on 9435b5cc (the `wait` case passes) |
+| `bot/test/unit/rf44.test.ts` | Track RF44: the eater's full stack and the settle before a click (pickups into the held stack, a fresh drop in reach); the farm's hand holding while a bite runs; `surplusMoves`; `endShort`; the idle unload's near chest for a stack or less; the tidy with a hotbar of kept kit, and refused before its walk with no slot to free; `holeAt` and a dirt cell inside the field tilled, or named with no hoe; `homeThere`, `homeLooseCounts`, `planChain` `extra`, `homeIngredients`. 17 of 18 fail on ce86f931 (the rules-alone unload case passes there by design) |
+| `bot/test/e2e/rf44-farm-eat.test.ts` (`RF44_ROUNDS`, `RF44_BEFORE=1`, `RF44_NOTES=<file>`) | Track RF44 on bds-home: `!farm` on a 14 x 12 field of ripe carrots with 20 carrots carried in one stack and the food held at 14: clicks, clicks not started, bites eaten and given up (see "Bites") |
 | `bot/test/e2e/rf43-farm.test.ts` (`RF43_CASES=ripen,full,mob`, `RF43_BEFORE=1`, `RF43_NOTES=<file>`) | Track RF43 on bds-home: `ripen` an 8 x 16 field, water under glass, randomtickspeed 60: one pass, `done`, the ripened ones said; `full` a double chest with room for 63, a walled chest, an open one: the harvest in the open one, `done`; `mob` a pig summoned over a young crop mid-run: named, tilled, planted, counted |
 | `bot/test/e2e/rf40-step.test.ts` (probe) | Track RF40: the farm's step down onto farmland with air or dirt under the landing, at walking pace and creeping: speed off the edge, where it touched down, trampled / tries (`RF40_PROBE=1`, `RF40_TRIES`, `RF40_CONDS`) |
 | `bot/test/e2e/rf38-trample.test.ts` (probe) | Track RF38: one terrace down onto farmland by walk, sprint and the navigator's goto, trampled / tries each; the hoe and a planting on the cell under the feet (`RF38_PROBE=1`, `RF38_TRIES`) |

@@ -2300,7 +2300,23 @@ export class HomeLogistics {
   }
 
 
-  /** Make a hotbar slot free while a window is open (a placed box must come from the hotbar). */
+  /**
+   * Track RF44 (Realm checks 40 and 41): a hotbar slot can be made free for a box: one is free, or the main inventory has
+   * two free slots (one for the stack moved out, one for the box) and a hotbar stack is no shulker box. Asked before a
+   * box or tidy step walks to the chest of spares: on the Realm the tidy walked 77 blocks to it and then gave up `no free
+   * hotbar slot to place a shulker box from`, every hotbar slot holding what the bot keeps.
+   */
+  private hotbarRoom(): boolean {
+    const inv = this.d.inventory.slots;
+    if (inv.slice(0, 9).some((s) => !s || s.count <= 0)) return true;
+    if (!this.d.containers?.move) return false;
+    return this.boxes.freeSlots().filter((i) => i >= 9).length >= 2 && inv.slice(0, 9).some((s) => !!s && !isShulkerBox(s.name));
+  }
+
+  /**
+   * Make a hotbar slot free while a window is open (a placed box must come from the hotbar): a stack the unload stores
+   * first, else (Track RF44) one it keeps, the last hotbar slot first: it goes into the main inventory, still carried.
+   */
   private async freeHotbarSlot(): Promise<void> {
     const inv = this.d.inventory.slots;
     if (inv.slice(0, 9).some((s) => !s || s.count <= 0)) return;
@@ -2310,7 +2326,7 @@ export class HomeLogistics {
     if (main.length < 2) return; // one for the stack moved out, one for the box
     const plan = this.plan(false, undefined, { on: false }); // without the steps: a stack a fill or box step takes is movable too
     const movable = new Set(plan.moves.map((m) => m.slot).concat(plan.overflow.map((o) => o.slot)));
-    const h = [...Array(9).keys()].find((i) => movable.has(i) && !isShulkerBox(inv[i]?.name ?? ''));
+    const h = [...Array(9).keys()].find((i) => movable.has(i) && !isShulkerBox(inv[i]?.name ?? '')) ?? [8, 7, 6, 5, 4, 3, 2, 1, 0].find((i) => !!inv[i] && !isShulkerBox(inv[i].name));
     if (h === undefined) return;
     await c.move({ window: 0, slot: h }, { window: 0, slot: main[0]! }, inv[h]!.count);
   }
@@ -2320,6 +2336,7 @@ export class HomeLogistics {
     const from = this.boxChest();
     if (!from) return 'no empty shulker box in any chest';
     if (this.boxes.freeSlots().length === 0) return 'no free inventory slot for a box';
+    if (!this.hotbarRoom()) return NO_HOTBAR_SLOT; // (Track RF44: before the walk)
     // (the caller saw overflow with the box chest as it is; after the take its freed slot is kept for
     // the full box, so the box gets the same overflow)
     // 1. take one empty box
@@ -2470,6 +2487,7 @@ export class HomeLogistics {
   /** Take one empty unnamed box out of the chest at `from` into a free hotbar slot: its inventory slot, or why not. */
   private async takeSpare(from: { pos: Vec3; kind: string }, rep: UnloadReport, cancelled: () => boolean): Promise<number | string> {
     if (this.boxes.freeSlots().length === 0) return 'no free inventory slot for a box';
+    if (!this.hotbarRoom()) return NO_HOTBAR_SLOT; // (Track RF44: before the walk)
     const v = await this.visit(from.pos, from.kind, cancelled);
     if (!v.ok) return v.reason;
     rep.chests++;

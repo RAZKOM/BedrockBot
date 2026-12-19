@@ -44,7 +44,7 @@ import { buildBoxesOf, buildKeepsOf, buildKindsOf, buildStockOf } from '../tasks
 import { HomeChore, HomeJobProcess, type HomeJob, type HomeRunner } from '../tasks/process/unload.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts'; // no home chore while a test series runs
 import { heldBySave } from '../skills/test/guard.ts'; // no unload while a !test inv save waits
-import { GET_HOME_NEAR, getControllerOf, homeGearCounts } from './commands-get.ts';
+import { GET_HOME_NEAR, getControllerOf, homeGearCounts, homeLooseCounts } from './commands-get.ts';
 import { maxDurability } from '../skills/survival/tools.ts';
 import { armourSlotOf } from '../skills/survival/armour.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
@@ -644,11 +644,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         if (item === 'bow' || item === 'arrow') return { loose: a.loose, boxes: a.carried, home: a.home }; // (Track BK1: from anywhere)
         if (getKept(item)) return { loose: a.loose, boxes: 0, home: 0 };
         const near = getNear();
-        if (!getGear(item)) return { loose: a.loose, boxes: a.carried, home: near ? a.home : 0 };
+        if (!getGear(item)) return { loose: a.loose, boxes: a.carried, home: near ? a.home : 0, ...(near && a.homeBoxed ? { homeBoxed: a.homeBoxed } : {}) };
         const g = near ? homeGearCounts(logistics.records(), item) : { plain: 0, enchanted: 0 };
         const worn = (kit()?.armour.worn() ?? []).filter((x) => x?.name.replace(/^minecraft:/, '') === item).length;
         return { loose: a.loose, boxes: 0, home: g.plain, enchanted: g.enchanted, worn };
       },
+      homeLoose: () => (getNear() ? homeLooseCounts(logistics.records(), getKept, getGear) : new Map()),
       take: (item, n) => {
         const proc = processes.add(
           new WorkProcess(

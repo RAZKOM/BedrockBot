@@ -37,7 +37,7 @@
 import { toolOf, blockMining, TIER_LEVEL, type ToolTier } from '../../data/mining.ts';
 import { canHarvest } from '../dig/breakTime.ts';
 import { carried, planChain, type ChainOptions, type ChainLeaf } from '../craft/chain.ts';
-import type { Recipe, RecipeIndex } from '../craft/recipes.ts';
+import { usablePool, type Recipe, type RecipeIndex } from '../craft/recipes.ts';
 import { FOODS } from '../survival/eat.ts';
 import { fuelValue, rawFoodCounts } from '../food/finder.ts';
 import { countOf, smeltInputsOf } from '../food/smelt.ts';
@@ -281,6 +281,35 @@ function fuelLeft(index: Index, targets: readonly ObtainTarget[], slots: Slots, 
     if (isLog(name)) logs += c;
   }
   return { items: Math.floor(items), logs };
+}
+
+/**
+ * Track RF44 (Realm check 41, decision 0040 addendum): of the loose stock at home (`home`, by item: what a `!get` may take
+ * there), what to take before a step gathers, mines, hunts or smelts: the chain planned with that stock counted as
+ * carried (ChainOptions.extra), and of each item the plan uses beyond what is carried, that many. The targets themselves
+ * are the stock step's (commands-get.ts runHome). Empty: home gives nothing the chain uses. `!get stick 16` with logs or
+ * planks at home takes them and crafts; `!get diamond_pickaxe` takes the diamonds (RF42 took only the item named).
+ */
+export function homeIngredients(index: Index, targets: readonly ObtainTarget[], carriedSlots: Slots, home: ReadonlyMap<string, number>, o: ObtainOptions = {}): Map<string, number> {
+  const out = new Map<string, number>();
+  if (home.size === 0) return out;
+  const slots = o.toolOk ? usableSlots(carriedSlots, o.toolOk) : carriedSlots;
+  const items = affordable(index, targets, slots, o).kept.filter((t) => t.item !== 'food');
+  const worn = (item: string): number => haveCount(slots, item, o.worn) - carried(slots, item);
+  const short = items.filter((t) => haveCount(slots, t.item, o.worn) < t.n).map((t) => ({ item: t.item, n: t.n - worn(t.item) }));
+  if (short.length === 0) return out;
+  const oo = chainOpts(o);
+  const extra = new Map([...home].filter(([k, n]) => n > 0 && !short.some((t) => t.item === k)));
+  if (extra.size === 0) return out;
+  const plan = planChain(index, short, slots, { ...oo, extra });
+  const own = usablePool(slots, oo);
+  for (const [k, n] of extra) {
+    const had = (own.get(k) ?? 0) + n;
+    const used = had - (plan.left?.get(k) ?? 0);
+    const take = Math.min(n, used - (own.get(k) ?? 0));
+    if (take > 0) out.set(k, take);
+  }
+  return out;
 }
 
 /**

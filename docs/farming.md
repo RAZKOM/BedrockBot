@@ -30,7 +30,9 @@ farm: 412 planted, 0 harvested; stand 12 of 41, about 7 min left
 farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; 0 harvested, 1 128 planted, 0 bone meal, 1 deposit trip, took 782 carrot in 2 trips
 ```
 
-Progress comes at most once a minute. Along the way it may say:
+Progress comes at most once a minute. The end line in the game chat is kept short (160 bytes at most): when the whole
+line is longer, chat gets its head and the counts (`farm: done: 1 610 farmland, none empty; 1 367 harvested, 1 370
+planted`) and the web panel and the log the whole line. Along the way it may say:
 
 - `farm: inventory full, stored 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`, said once
   the chest took them: the counts are what it holds now; when the chest filled up before it took them all,
@@ -93,7 +95,13 @@ seed of the crop that stood there (else it notes the cell once in the log).
   whatever seed it carries most.
 - The chest near the field follows the unload rules ([home.md](home.md)): with `autoUnload` off it stores nothing
   unless the inventory is full, and it never stores the food (`foodReserve`) or the seeds (`seedReserve`) the unload
-  would keep. With `autoUnload` on, the end of a run also stores the seeds beyond what the field and the reserve want.
+  would keep. With `autoUnload` on, the end of a run also stores the seeds beyond what the field and the reserve want,
+  to the item (96 carrots carried in two stacks against a reserve of 64 store 32, out of the smaller stack).
+- A dirt or grass cell inside the field, with farmland on all four sides and nothing over it, is the field's: the run
+  tills and plants it and says so (`farm: x y z is dirt inside the field (farmland on all four sides): I till and plant
+  it`); the end line counts it (`1 dirt cell inside the field tilled and planted`), or names it when it is left (`1 dirt
+  cell inside the field left (x y z)`, with no hoe carried).
+- The bot eats as it farms: while it takes a bite, the farm's next harvest, planting or tilling waits for it.
 
 ## Other crops
 

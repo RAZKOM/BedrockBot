@@ -226,6 +226,10 @@ slots and partial stacks are simulated as the plan goes):
 | - | overflow: no container has room | spare shulker box ("Spare shulker boxes" below) |
 
 Ties go to the container nearest the bot. A container with no free slot and no partial stack of the item is skipped.
+A stack or less of an item (the whole amount carried that the unload moves) goes first to a container within
+`UNLOAD_NEAR` (16) of the bot by rules 1 to 3 (`pickNear`; Track RF44), and only by the table when none near takes it so:
+on a Realm the idle unload walked 81 blocks to a field's chest holding 44 stacks of carrots (rule 1, the most held) to
+store 32, and back. More than a stack goes by the table alone.
 Rule 1 counts the items inside a chest's full boxes too (a chest holding the item only inside full boxes is its home),
 and the kinds with a home (rule 1) claim their room before the others' rules. The chest of spare shulker boxes is never
 a family or an empty container (rule 4 only, last). Rule 4 is why a stack is never left carried while there is room at
@@ -436,6 +440,10 @@ of sand, so an empty shulker box from the chest of spares takes it.
    stack goes to the main inventory first, while the window is open). With every hotbar slot still full after that
    (kept items only), no spare is taken: the step fails `no free hotbar slot to place a shulker box from`
    (logistics.ts `NO_HOTBAR_SLOT`; the same in the overflow's `viaSpareBox`), since the place would fail anyway.
+   With no hotbar stack the unload moves, a kept one goes to the main inventory instead (the last hotbar slot first;
+   still carried), and when no slot can be freed at all (no free hotbar slot, and fewer than 2 free main slots or only
+   boxes in the hotbar: `hotbarRoom`) the step fails before it walks to the chest of spares (Track RF44: on a Realm the
+   tidy walked 77 blocks to it and then gave up, every hotbar slot holding kept kit).
    A step that took a spare out of a chest remembers that chest and the empty boxes carried before it (the debt's
    `spareFrom`, `spares`): when the step fails or is cut short, `settle` puts back what it took of the item and then
    `returnSpare` puts one empty box back into that chest (the step's own box first while it is still empty) when more

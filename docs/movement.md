@@ -233,6 +233,20 @@ corrections, 1.17), now 4 of 4 eaten; a carrot planted from the same stack mid-b
 unchanged, now only a bite the food shows. Over all 14 bites of a run (plain walk, pickups, stale count, slot, plant) every
 one was eaten with 2 or 3 corrections, the worst 0.19.
 
+A click that races a pickup is avoided before it is made (Track RF44). On a Realm farm run 8 of 11 eat clicks were not
+started and 2 of 4 bites given up: each click came within a second of a harvest of 20 to 67 crops whose drops streamed
+into the held stack, and the farm planted from that stack between the clicks. The eater now clicks with a full hotbar
+stack of the food when there is one (`steadySlot`: a pickup goes onto a stack with room, never a full one), and before
+each click waits (`SETTLE_MAX` 30 ticks at most) until the held stack has stayed unchanged `SETTLE_QUIET` (4) ticks and,
+for a stack with room, no fresh drop of the food (seen under 1.5 s ago) lies within the server's pickup reach (2 across,
+1.5 down, 2.8 up). The wait is said in the bite's line (`eat: carrot from slot 1, food 14, health 20, after 6 ticks for
+the stack to settle`). A job whose hand works the same stack waits for the bite instead of cutting it: the farm's dig,
+plant, till and bone meal wait for a bite under way (`BITE_WAIT_TICKS` 80 at most; docs/dev/farming.md "Bites").
+Open: in a farm run on BDS the server still drops the first click of most bites with no use event at all (no start, no
+resync; the held stack's count and stack id the server's own, the slot announced, standing still), and the click
+again 14 ticks later starts; announcing the slot before every first click, and 2 ticks between the announcement and the
+click, changed nothing (e2e `rf44-farm-eat` with `RF44_PROBE=1`). Outside a farm run first clicks start.
+
 A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
 what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,
 factor, slowTicks)`). One that ends in the air hurts from there: 20 blocks with the effect for the fall's first 23 ticks

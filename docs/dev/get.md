@@ -75,8 +75,18 @@ skips the others, `looseOnly`; any other item as `!bring` takes it (the carried 
 home the carried boxes only, `home` off). With none
 to take and enchanted pieces there, the reply says so (`get diamond_pickaxe: the 2 at home are enchanted (!bring
 diamond_pickaxe takes one); I get a plain one`) and the route makes a plain one. What the take did not give goes to the
-route with the count left, once (`noStock`), under the name typed. Not taken: the obtain job's ingredients (sticks,
-diamonds) still come by its own steps; that is later work.
+route with the count left, once (`noStock`), under the name typed.
+
+Track RF44 (Realm check 41): the obtain job's ingredients come from home too. Before the job's first step that gets a
+raw material (gather, mine, hunt, shear, smelt: `RAW_STEPS`), once a job (`ObtainJob.homeTried`), `homeIngredients`
+(skills/items/obtain.ts, pure) plans the chain with the loose stock at home counted as carried (`ChainOptions.extra`;
+the targets themselves never: they are the stock step's) and of each item takes what the plan uses beyond the carried
+pool; `ObtainHost.fromHome` takes them one item at a time through `GetStock.take` (the stock step's rules) and the job
+plans again, its note `took 8 oak_planks from the chests at home`. The stock is `GetStock.homeLoose` (`homeLooseCounts`:
+the loose contents of the source records, no shulker box, no kind a build keeps, gear only plain), empty farther than
+`GET_HOME_NEAR` from home. A smelt's input is not taken (the chain plans crafts; raw iron at home is still mined). The
+start line names the boxed stock apart (`homeThere`, `Availability.homeBoxed`: `(242 there, 5 192 more in boxes)`):
+before, `(5434 there)` counted 5 192 ingots inside shulker boxes.
 
 ### Several ores in one trip
 
@@ -220,6 +230,7 @@ BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e get- --silent=false   
 
 Unit tests on fakes: `bot/test/unit/get-catalog.test.ts`, `get-processes.test.ts`, `skills/stash.test.ts`;
 `rf42.test.ts` (Track RF42: the item from home first, the enchanted line, the rest to the route, what is not taken).
+`rf44.test.ts` (Track RF44: `homeThere`, `homeLooseCounts`, `planChain` `extra`, `homeIngredients`).
 E2E `bot/test/e2e/home-rf42.test.ts` `get` on bds-home (plain leggings taken, enchanted boots said). E2E on
 bds-get: `bot/test/e2e/get-front.test.ts`, `get-stash.test.ts`, `get-truth.ts`. Env: `GET_BDS_HOST` (127.0.0.1),
 `GET_BDS_PORT` (19194), `GET_BDS_CONTAINER` (bds-get), `GET_VERBOSE=1` (the bot's log). Every run uses its own random
