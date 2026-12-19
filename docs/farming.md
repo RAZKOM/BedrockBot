@@ -25,15 +25,16 @@ must; the farm goes on afterwards, also after a death. `!pause` holds it, `!resu
 ```
 !farm
 farming r=8 around 10 -60 3, following the field
-farm: field of 1 678 farmland (62 x 31): 1 128 to plant, 0 to harvest, 550 growing; route of 41 stands, about 3 min; needs 1 128 carrot, carrying 346
-farm: 412 planted, 0 harvested; stand 12 of 41, about 2 min left
+farm: field of 1 678 farmland (62 x 31): 1 128 to plant, 0 to harvest, 550 growing; route of 41 stands, about 10 min; needs 1 128 carrot, carrying 346
+farm: 412 planted, 0 harvested; stand 12 of 41, about 7 min left
 farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; 0 harvested, 1 128 planted, 0 bone meal, 1 deposit trip, took 782 carrot in 2 trips
 ```
 
 Progress comes at most once a minute. Along the way it may say:
 
 - `farm: inventory full, stored 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`, said once
-  the chest took them: the counts are what it holds now
+  the chest took them: the counts are what it holds now; when the chest filled up before it took them all,
+  `farm: inventory full, stored 64 carrot in the chest at x y z; it is full now (2 241 carrot still carried)`
 - `farm: out of carrot with 1 128 empty farmland left: taking up to 1 088 from the chest at x y z`, then
   `farm: took 576 carrot; planting on`; with none in the chest it tries the home chests
 - `farm: moving on to another field: 81 farmland, 30 blocks away at x y z (...)`
@@ -46,6 +47,13 @@ and gaps of up to 2 blocks, up to fences, walls and banks, up to 128 blocks from
 over the field, strip by strip, back and forth, and works it from start to end; the first line says how big the field
 is, how long the route takes and how many seeds it needs. When more of the field comes into view as the bot walks, the
 new part is added. A field that goes on past what one run takes says `the field goes on past what one run takes`.
+The time is the pace measured on a large terraced field (about 13 s a stand and a tenth of a second a cell, walking
+included); a flat field goes faster.
+
+A run works each cell once: a crop that ripens after the run first saw its cell is left for the next run, so a large
+field that ripens about as fast as the bot works it still ends. The end line says how many: `farm: done, every cell
+worked once: 1 611 farmland, none empty; 212 ripened during the run, left for the next one`. `!farm 8 wait` keeps
+harvesting what ripens until stopped.
 
 It never digs a way to the crops and never jumps or drops onto farmland while another way exists, so it does not
 trample the field; a farmland block trampled anyway is tilled and planted again when the bot carries a hoe. On a field
@@ -54,12 +62,17 @@ takes that step only with a hoe, one terrace at a time: it picks the landing cel
 young one last), harvests a ripe crop there first, steps down slowly so it lands on that cell, and when the landing
 trampled the cell (about 1 in 3) tills it and plants the seed back at once; a trampled landing is a step made like any
 other. A cell trampled on the walk to the chest after the field is done is found too: the bot reads the field again
-after that walk and goes back once to till and plant it, or says it in the end line. The end line counts the steps and the landings it mended (`stepped down a terrace onto farmland 11 times (the
+after that walk and goes back once to till and plant it, or says it in the end line (`1 trampled after the end
+check`). Farmland that turns to dirt while the bot is elsewhere is said in the log with what stood over it (`farm: the
+farmland at x y z turned to dirt: trampled by a zombie; I till and plant it again`), or `dried out` for empty farmland
+with no water near, and is tilled and planted again in the run; the end line counts them (`(3 trampled during the run,
+tilled and planted again: 2 by mobs)`). The end line counts the steps and the landings it mended (`stepped down a terrace onto farmland 11 times (the
 only way), 5 landings trampled and tilled again`); a part of the field no step reached is said with why. Without a hoe those cells are left and said
 (`farm: 48 farmland left: the only way to them drops onto farmland (a path or steps down the terraces lets me reach
 them, or a hoe: I step down and till what the landing tramples)`), and when the chest is the one only reached that way
 the job stops and says so. Empty farmland the run did not plant is counted at the end (`10 empty farmland left (not
-reached this run)`). `!set farmRoute off` works the field the older way: the best place to work from each time, without
+reached this run)`); a run that is stopped or fails says the farmland it leaves empty (`farm: stopped; ...; 3
+farmland left empty (x y z, ...)`). `!set farmRoute off` works the field the older way: the best place to work from each time, without
 a plan for the whole field.
 
 Any other walk (`!goto`, `!home go`, a chore's walk) lands on farmland only when no other way is within about 50
@@ -70,8 +83,9 @@ seed of the crop that stood there (else it notes the cell once in the log).
 
 - When the inventory is full it stores the harvest in the nearest chest or barrel near the field, but keeps the seeds
   the empty farmland still needs. Tools and blocks stay with the bot. When it has no way to that chest (or it does not
-  open, or takes nothing), it uses the next nearest one (`farm: not the chest at x y z (no way to it): the next deposit
-  goes to another one`); with none left it goes home to unload.
+  open, is full, or takes nothing), it uses the next nearest one (`farm: not the chest at x y z (no way to it): the next
+  deposit goes to another one`; a full double chest is passed over with its other half: `not the chest at x y z (nor
+  its other half at x y z) (full)`); with none left it goes home to unload.
 - With no chest near, it goes home to unload (`inventory full: unloading at home, back in about 2 min`) and comes
   back; it keeps its bone meal and `seedReserve` (32) of each seed.
 - When it runs out of a seed with empty farmland left, it takes more from its chest, then from the home chests.
@@ -164,6 +178,7 @@ default, because it digs crops and plants by itself.
 | `farm: ... no seed carried for 57 empty` | give it seeds, or put some in its chest |
 | `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home)` | bring more seeds |
 | `farming stopped after 120 harvested: inventory full and no home chest has room: put a chest at home, or !home set` | put a chest near the field or at home |
+| `farm: stopped: no chest near the field takes the harvest: the chests at x y z, x y z are full; the chest at x y z: no way to it; ...` | (no home set) empty a chest near the field or put a new one there, or `!home set` |
 | `farm: inventory full and no chest within 24 to store the harvest in; waiting` | (the farm on its own, without home) put a chest near the field |
 | `farm: ... N empty farmland not planted after 3 tries` | those cells could not be reached or planted: look at them |
 | `no 9x9 site of flat grass or dirt within 24 of home (...); try a smaller n` | try a smaller n, or flatten some ground near home |

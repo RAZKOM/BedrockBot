@@ -54,6 +54,8 @@ export interface Sim {
   log: string[];
   deps: FarmDeps;
   watch: TrampleWatch;
+  /** Track RF43: other bodies in view (a mob over a cell the test turns to dirt), as the watch's `others`. */
+  others: { type: string; pos: Vec3 }[];
   /**
    * Track RF40: a walk's last move that falls onto farmland lands a cell past its node, in the move's direction, when
    * that cell is farmland at the same height (a walk at full pace off a terrace on BDS: 1.11 past the edge).
@@ -75,7 +77,7 @@ export function farmSim(w: GenWorld, start: Vec3, hoe: boolean, full = true, che
   if (hoe) inv.add(HOES[1], 1);
   if (full) while (inv.freeSlots().length > 1) inv.add('carrot', 64); // full: the job's first step is a deposit
   else inv.add('carrot', 64);
-  const s: Sim = { w, inv, pos: { ...start }, chest: new Map(), trampled: [], said: [], log: [], deps: undefined as never, watch: undefined as never };
+  const s: Sim = { w, inv, pos: { ...start }, chest: new Map(), trampled: [], said: [], log: [], deps: undefined as never, watch: undefined as never, others: [] };
   let tick = 0;
   let walking = false;
   const at = (p: Vec3) => w.blockAt(p.x, p.y, p.z);
@@ -201,6 +203,7 @@ export function farmSim(w: GenWorld, start: Vec3, hoe: boolean, full = true, che
     waitTicks: (n) => s.deps.waitTicks(n),
     till: (p, hoe) => s.deps.click(p, hoe),
     plant: (p, seed) => s.deps.skills.place(p, { face: 'up', item: seed, box: [] }),
+    others: () => s.others,
     logger: s.deps.log!,
   });
   s.deps.landing = s.watch;

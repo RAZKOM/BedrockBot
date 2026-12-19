@@ -40,11 +40,13 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ClickResult } from './click.ts';
 import type { TagLike } from '../../chat/levels.ts';
 import type { TripJob, TripResult } from '../home/trip.ts';
+import type { OtherTrample } from './trample.ts';
 import { BONE_MEAL, CROPS, FARMLAND, FARM_ITEMS, SEEDS, cropOf, fieldCell, posKey, scanField, type CropDef, type FieldCell, type FieldScan } from './crops.ts';
 import { aboutText, emptyField, FIELD_MAX, FIELD_RANGE, floodField, planRoute, routeSeconds, type ColumnKind, type Field, type RoutePlan, type StandOption } from './route.ts';
 import { plural } from '../../chat/style.ts';
 import { ExtraCrops, extraDone, extraLine, kindCounts, EXTRA_CROPS, type ExtraKind } from './extra.ts';
 import { heldBack, type UnloadSlot } from '../home/unloader.ts';
+import { chestNeighbours } from '../home/discovery.ts';
 
 export type FarmState = 'idle' | 'done' | 'scan' | 'walk' | 'harvest' | 'bonemeal' | 'till' | 'plant' | 'collect' | 'to_chest' | 'deposit' | 'waiting' | 'full' | 'paused' | 'stopped' | 'failed';
 
@@ -137,6 +139,12 @@ export interface FarmStats {
   planted: number;
   /** Trampled farmland (dirt) re-tilled with a hoe. */
   tilled: number;
+  /**
+   * Track RF43: of those, by what turned them to dirt as the farmland watch saw it (OtherTrample's cause: `mob`,
+   * `dried`, `self`, `unseen`), and those found after the end check (lateLook).
+   */
+  tilledBy: Record<string, number>;
+  tilledLate: number;
   boneMealUsed: number;
   boneMealGrown: number;
   stands: number;
@@ -280,6 +288,8 @@ export interface FarmDeps {
     settle(soil: Vec3, since: number, ticks?: number): Promise<'kept' | 'planted' | 'tilled' | 'left' | 'failed'>;
     /** Track RF40: where the body touched down since tick `since`, the feet lower than `below` (TrampleWatch.landedSince). */
     landedSince?(since: number, below?: number): { soil: Vec3; feet: number; tick: number } | undefined;
+    /** Track RF43: farmland turned to dirt away from the body, with who or what did it (TrampleWatch.onOther). */
+    onOther?(fn: (e: OtherTrample) => void): () => void;
   };
   /** the loop's tick count (the landing's `since`). */
   tick?: () => number;
@@ -674,6 +684,25 @@ export function stepsLine(s: Pick<FarmStats, 'landings' | 'landingsTrampled' | '
   );
 }
 
+/**
+ * Track RF43: the end line's ` (2 trampled during the run, tilled and planted again)`, with what the farmland watch saw
+ * turn them to dirt (`: 1 by a mob, 1 dried out`), and a cell found after the end check (lateLook) said as that (Realm
+ * check 40: a cell trampled after the end check was counted `trampled during the run`).
+ */
+export function tilledText(s: Pick<FarmStats, 'tilled' | 'tilledBy' | 'tilledLate'>): string {
+  if (!s.tilled) return '';
+  const late = Math.min(s.tilledLate ?? 0, s.tilled);
+  const during = s.tilled - late;
+  const when = [during ? `${countText(during)} during the run` : '', late ? `${countText(late)}${during ? '' : ' trampled'} after the end check` : ''].filter((x) => x);
+  const by = s.tilledBy ?? {};
+  const mobs = by.mob ?? 0;
+  const dried = by.dried ?? 0;
+  const why = [mobs ? `${countText(mobs)} by ${mobs === 1 ? 'a mob' : 'mobs'}` : '', dried ? `${countText(dried)} dried out` : ''].filter((x) => x).join(', ');
+  const verb = dried ? 'trampled or dried out' : 'trampled';
+  const head = during ? `${when[0]!.replace(' during', ` ${verb} during`)}${when[1] ? ` and ${when[1]}` : ''}` : when[0]!;
+  return ` (${head}, tilled and planted again${why ? `: ${why}` : ''})`;
+}
+
 /** Track RF38: said with a step down left for want of a hoe. */
 const HOE_HINT = ' (with a hoe I step down and till what the landing tramples)';
 /** Track RF38: drops left on a lower level a round's last sweep steps down a terrace for. */
@@ -875,6 +904,17 @@ export class FarmTask {
    * one left is the next. Not for a chest the owner named (FarmOptions.chest).
    */
   private readonly badChests = new Set<string>();
+  /** Track RF43: why each of badChests is no use (`full`, `no way to it`, ...): the stop line names them. */
+  private readonly badWhy = new Map<string, string>();
+  /** Track RF43: a chest was dropped by the last deposit trip (the next one is tried at once: no failure in a row). */
+  private chestDropped = false;
+  /**
+   * Track RF43 (Realm check 40): a run that follows the field (`!farm`) harvests each cell once: the soil keys seen this
+   * run, and those first seen ripe (`owed`: a harvest owed by this run, cleared by the harvest). A crop that ripens after
+   * the run first saw its cell is left for the next run (`once`); before, a run on a large field chased the ripening.
+   */
+  private readonly firstSeen = new Set<string>();
+  private readonly owed = new Set<string>();
   /** seed item -> empty farmland of the last scan that wants it (the deposit keeps that many). */
   private wants = new Map<string, number>();
   /** seed items a take-back found none of this run, with why (`none in the chest, none at home`). */
@@ -912,6 +952,37 @@ export class FarmTask {
       onReplant: () => this.stats.planted++,
       ...(deps.log ? { log: deps.log } : {}),
     });
+    deps.landing?.onOther?.((e) => this.onOther(e));
+  }
+
+  /** Track RF43: the field's cells turned to dirt away from the body, by soil key (the till counts them by cause). */
+  private readonly lostBy = new Map<string, OtherTrample>();
+
+  /**
+   * Track RF43 (Realm check 40): a cell of the field worked this run turned to dirt away from the body: said once in the
+   * log with who or what did it; the run tills and plants it again as any trampled cell (`trampled`), counted by cause.
+   */
+  private onOther(e: OtherTrample): void {
+    const k = posKey(e.soil);
+    if (!this.running || !this.soils.has(k)) return;
+    this.lostBy.set(k, e);
+    const crop = e.crop ? cropOf(e.crop) : undefined;
+    if (crop && !this.memory.has(k)) this.memory.set(k, crop);
+    const what = e.cause === 'mob' ? `trampled by a ${e.by ?? 'mob'}` : e.cause === 'dried' ? 'dried out (no crop on it and no water near)' : e.cause === 'self' ? 'trampled under me with no walk under way' : `${e.crop ? `its ${e.crop} broken` : 'empty'}, nobody seen over it`;
+    this.log.info(`farm: the farmland at ${fmt(e.soil)} turned to dirt: ${what}; ${this.hoe() ? 'I till and plant it again' : 'no hoe carried to till it again'}`);
+  }
+
+  /** Track RF43: `; 1 farmland left empty (381 72 -37)` for a run that stops or fails (the done line says its own). */
+  private leftNote = '';
+
+  private leftAtStop(): string {
+    const w = this.d.world;
+    const empty: Vec3[] = [];
+    for (const [k, soil] of this.soils) if (fieldCell((p) => w.blockAt(p), soil, this.memory.get(k)).state === 'empty') empty.push(soil);
+    const dirt = this.trampled(true).length;
+    const at = (ps: Vec3[]) => ps.slice(0, 3).map(fmt).join(', ') + (ps.length > 3 ? ` and ${countText(ps.length - 3)} more` : '');
+    const parts = [empty.length ? `${countText(empty.length)} farmland left empty (${at(empty)})` : '', dirt ? `${countText(dirt)} trampled and left as dirt` : ''].filter((x) => x);
+    return parts.length ? `; ${parts.join(', ')}` : '';
   }
 
   get running(): boolean {
@@ -935,6 +1006,12 @@ export class FarmTask {
     this.depositWhy = undefined;
     this.chest = opts.chest;
     this.badChests.clear();
+    this.badWhy.clear();
+    this.chestDropped = false;
+    this.firstSeen.clear();
+    this.owed.clear();
+    this.lostBy.clear();
+    this.leftNote = '';
     this.wants = new Map();
     this.noSeed.clear();
     this.lastField = undefined;
@@ -1062,8 +1139,9 @@ export class FarmTask {
     const field = fh || fp || s.boneMealUsed || s.trips || took || (!other && !(this.onlyRun && ended)) ? `${fh} harvested, ${fp} planted, ${s.boneMealUsed} bone meal, ${s.trips} deposit trip${s.trips === 1 ? '' : 's'}${took ? `, took ${took} in ${s.takeTrips} trip${s.takeTrips === 1 ? '' : 's'}` : ''}` : '';
     const t = [field, other].filter((x) => x).join('; ');
     const tail = t ? `; ${t}` : '';
-    if (this.state === 'failed') return this.stopWhy ? `farm: stopped: ${this.stopWhy}${tail}` : `farm: failed (${this.lastError ?? 'unknown'})${tail}`;
-    if (this.state === 'stopped') return `farm: stopped${tail}`;
+    const left = this.leftNote ?? '';
+    if (this.state === 'failed') return this.stopWhy ? `farm: stopped: ${this.stopWhy}${tail}${left}` : `farm: failed (${this.lastError ?? 'unknown'})${tail}${left}`;
+    if (this.state === 'stopped') return `farm: stopped${tail}${left}`;
     return `farm: ${this.outcome ?? `${this.state}`}${tail}`;
   }
 
@@ -1082,6 +1160,8 @@ export class FarmTask {
     if (gen !== this.gen && state !== 'stopped') return this.state;
     this.state = state;
     this.stats.finishedAt = this.now();
+    // Track RF43: a run that stops or fails says the farmland it leaves empty (Realm check 40: 381 72 -37 left so, unsaid)
+    this.leftNote = (state === 'stopped' || state === 'failed') && !this.opts?.only ? this.leftAtStop() : '';
     this.log.info(`${this.summary()}; ${this.stats.plantRejected} plantings rejected, ${this.stats.settleTicks} ticks waited for pickups${this.lastError ? ` (${this.lastError})` : ''}`);
     for (const fn of [...this.doneFns]) fn(state);
     return state;
@@ -1138,6 +1218,7 @@ export class FarmTask {
         const ok = await this.depositTrip(gen, chest);
         if (!this.alive(gen)) break;
         if (this.paused) continue; // pre-empted on the way: not a failed trip
+        if (!ok && this.chestDropped) continue; // Track RF43: the next chest (or home) at once, no failure in a row
         if (!ok) {
           if (++depositFails >= 3) return this.depositStop(gen);
           await this.d.waitTicks(40);
@@ -1330,7 +1411,33 @@ export class FarmTask {
       if (seed) wants.set(seed, (wants.get(seed) ?? 0) + 1);
     }
     this.wants = wants;
-    return scan;
+    return this.once(scan);
+  }
+
+  /**
+   * Track RF43 (Realm check 40): with `follow` (a `!farm` run) a ripe crop is work only when the run first saw its cell
+   * ripe (`owed`); one that ripened since is moved to `growing` (its state stays `mature`: the end line counts it) and
+   * left for the next run. On the Realm a field of 1 611 farmland ripened about as fast as the bot worked it (about 34
+   * cells a minute, a round about 47 minutes): run 1 made 16 passes in 38 minutes, the later ones for the 9 to 46 cells
+   * that had ripened since the pass before, and run 2 was stopped by hand after 27 minutes; neither reached the end check.
+   * Empty, trampled and bone-mealed cells stay work as before.
+   */
+  private once(scan: FieldScan): FieldScan {
+    if (!this.opts?.follow) return scan;
+    for (const c of scan.cells) {
+      const k = posKey(c.soil);
+      if (this.firstSeen.has(k) || (c.state !== 'mature' && c.state !== 'growing' && c.state !== 'empty')) continue;
+      this.firstSeen.add(k);
+      if (c.state === 'mature') this.owed.add(k);
+    }
+    const later = scan.mature.filter((c) => !this.owed.has(posKey(c.soil)));
+    if (later.length === 0) return scan;
+    return { ...scan, mature: scan.mature.filter((c) => this.owed.has(posKey(c.soil))), growing: [...scan.growing, ...later] };
+  }
+
+  /** Track RF43: of a scan (once), the ripe crops left for the next run. */
+  private ripeLater(scan: FieldScan): number {
+    return scan.growing.filter((c) => c.state === 'mature').length;
   }
 
   /** Standing cells round the work cells and the cells each reaches (plant and harvest reach, with the margin). */
@@ -1532,7 +1639,7 @@ export class FarmTask {
   }
 
   /** The inventory is full: say it and store what the field does not want (depositPlan). */
-  private async depositRound(gen: number, radius: number): Promise<'ok' | 'failed' | 'stop' | 'none'> {
+  private async depositRound(gen: number, radius: number): Promise<'ok' | 'failed' | 'next' | 'stop' | 'none'> {
     const chest = this.findChest();
     const trip = chest || this.tripWhy ? undefined : await this.tripHome(gen);
     if (trip) return trip === 'ok' ? 'ok' : 'failed';
@@ -1549,10 +1656,14 @@ export class FarmTask {
     }
     const ok = await this.depositTrip(gen, chest);
     if (!this.alive(gen) || this.paused) return 'none';
+    // Track RF43: the chest was dropped (full, no way to it, ...): the next one (or the trip home) at once, no failure
+    // counted. On the Realm the third failure in a row stopped the run with every field chest full and a home to go to.
+    if (!ok && this.chestDropped) return 'next';
     if (!ok) {
       await this.d.waitTicks(40);
       return 'failed';
     }
+    // (a full chest that took part of the harvest is dropped too: the inventory may still be full)
     return 'ok';
   }
 
@@ -1589,7 +1700,7 @@ export class FarmTask {
       this.stats.rounds++;
       if (w.inventory.freeSlots().length < minFree && this.depositables().length > 0) {
         const r = await this.depositRound(gen, radius);
-        if (r === 'failed' || !this.alive(gen)) return; // the pass ends; the next one plans from where the bot is
+        if (r === 'failed' || r === 'stop' || !this.alive(gen)) return; // the pass ends; the next one plans from where the bot is
         i--;
         continue;
       }
@@ -1655,7 +1766,7 @@ export class FarmTask {
       if (c.state === 'empty' && (!c.kind || w.inventory.count(c.kind.seed) === 0)) c.kind = carried ?? c.kind;
       out.push(c);
     }
-    return { cells: out, mature: out.filter((c) => c.state === 'mature'), growing: out.filter((c) => c.state === 'growing'), empty: out.filter((c) => c.state === 'empty') };
+    return this.once({ cells: out, mature: out.filter((c) => c.state === 'mature'), growing: out.filter((c) => c.state === 'growing'), empty: out.filter((c) => c.state === 'empty') });
   }
 
   /**
@@ -1840,7 +1951,7 @@ export class FarmTask {
       if (seed) wants.set(seed, (wants.get(seed) ?? 0) + 1);
     }
     this.wants = wants;
-    return scan;
+    return this.once(scan);
   }
 
   /** The seed an empty cell wants: its crop's, else the seed planted most this run, else the one carried most. */
@@ -1867,9 +1978,14 @@ export class FarmTask {
    * `farm: inventory full, stored 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`: said after
    * the deposit, from what the chest took (`moved`); the seeds still carried that were stored or are wanted, after it.
    */
-  private depositLine(chest: Vec3, moved: Readonly<Record<string, number>>, first: boolean): string {
+  private depositLine(chest: Vec3, moved: Readonly<Record<string, number>>, first: boolean, full = false): string {
     const inv = this.d.world.inventory;
     const what = Object.entries(moved).filter(([, v]) => v > 0).map(([k, v]) => `${countText(v)} ${k}`).join(', ');
+    // Track RF43: a full chest leaves what it did not take: said as that, not as a keep
+    if (full) {
+      const left = Object.keys(moved).filter((k) => inv.count(k) > 0).map((k) => `${countText(inv.count(k))} ${k}`);
+      return `farm: inventory full, stored ${what} in the chest at ${fmt(chest)}${first ? ' first' : ''}; it is full now${left.length ? ` (${left.join(', ')} still carried)` : ''}`;
+    }
     const kept = [...SEEDS].filter((s) => inv.count(s) > 0 && ((moved[s] ?? 0) > 0 || (this.wants.get(s) ?? 0) > 0)).map((s) => `${countText(inv.count(s))} ${s}`);
     return `farm: inventory full, stored ${what} in the chest at ${fmt(chest)}${first ? ' first' : ''}${kept.length ? ` (keeping ${kept.join(', ')} to plant)` : ''}`;
   }
@@ -2000,12 +2116,15 @@ export class FarmTask {
     // (Track RF41: trampled after the end check, on the walk to the chest, and not gone back to: said so)
     const after = lostCells.every((c) => this.lateCells.has(posKey(c.soil))) && this.lateBack;
     if (lost) parts.push(`${countText(lost)} farmland trampled ${after ? 'after the end check' : 'during the run'} and left as ${lostCells.some((c) => this.d.world.blockAt(c.soil)?.name === 'grass_block') ? 'dirt or grass' : 'dirt'}${!this.hoe() ? ' (no hoe carried to till it again)' : after ? ' (on the walk to the chest)' : ' (it would not till)'}`);
-    const tilled = this.stats.tilled ? ` (${countText(this.stats.tilled)} trampled during the run, tilled and planted again)` : '';
+    const tilled = tilledText(this.stats);
     // Track RF38: the steps down a terrace (`dropDown`)
     const s = this.stats;
     const steps = s.landings ? `; ${stepsLine(s)}` : '';
-    if (parts.length === 0) return `done, nothing left to harvest or plant: ${countText(scan.cells.length)} farmland, none empty${tilled}${steps}`;
-    return parts.join('; ') + tilled + steps;
+    // Track RF43: crops that ripened after the run first saw them are the next run's (once)
+    const later = this.ripeLater(scan);
+    const next = later ? `; ${countText(later)} ripened during the run, left for the next one` : '';
+    if (parts.length === 0) return `done, ${later ? 'every cell worked once' : 'nothing left to harvest or plant'}: ${countText(scan.cells.length)} farmland, none empty${tilled}${steps}${next}`;
+    return parts.join('; ') + tilled + steps + next;
   }
 
   /** Far from every work cell (more than FARM_FAR): walk to the nearest one first. True when a walk was made. */
@@ -2367,6 +2486,11 @@ export class FarmTask {
         continue;
       }
       this.stats.tilled++;
+      // Track RF43: by what turned it to dirt (the farmland watch), and whether it came after the end check (lateLook)
+      const lost = this.lostBy.get(posKey(c.soil));
+      if (lost) this.stats.tilledBy[lost.cause] = (this.stats.tilledBy[lost.cause] ?? 0) + 1;
+      this.lostBy.delete(posKey(c.soil));
+      if (this.lateCells.has(posKey(c.soil))) this.stats.tilledLate++;
       if (!this.memory.has(posKey(c.soil))) {
         const k = c.kind ?? this.carriedCrop();
         if (k) this.memory.set(posKey(c.soil), k);
@@ -2455,6 +2579,7 @@ export class FarmTask {
       return false;
     }
     this.stats.harvested++;
+    this.owed.delete(posKey(c.soil));
     this.noteDrops();
     const k = c.kind?.block ?? r.block ?? '?';
     this.stats.harvestedByCrop[k] = (this.stats.harvestedByCrop[k] ?? 0) + 1;
@@ -2479,6 +2604,7 @@ export class FarmTask {
       const c = byKey.get(posKey(p));
       if (!c) continue;
       this.stats.harvested++;
+      this.owed.delete(posKey(c.soil));
       const k = c.kind?.block ?? '?';
       this.stats.harvestedByCrop[k] = (this.stats.harvestedByCrop[k] ?? 0) + 1;
       this.stats.harvestTicks.push(each);
@@ -2785,11 +2911,25 @@ export class FarmTask {
    * nearest other one, else home (tripHome) or the full-inventory wait. On the Realm the nearest chest to a field was in a
    * house with no way to it within the walk's bound; the job tried it three times and stopped after 909 carrots.
    */
-  private dropChest(chest: Vec3, why: string): void {
+  private dropChest(chest: Vec3, why: string, halves: readonly Vec3[] = []): void {
     if (this.opts?.chest || this.chest !== chest) return;
     this.badChests.add(posKey(chest));
+    this.badWhy.set(posKey(chest), why);
+    for (const p of halves) this.badChests.add(posKey(p)); // (not said again in the stop line)
     this.chest = undefined;
-    this.log.info(`farm: not the chest at ${fmt(chest)} (${why}): the next deposit goes to another one`);
+    this.chestDropped = true;
+    this.log.info(`farm: not the chest at ${fmt(chest)}${halves.length ? ` (nor its other half at ${halves.map(fmt).join(', ')})` : ''} (${why}): the next deposit goes to another one`);
+  }
+
+  /**
+   * Track RF43: the stop line when every chest near was tried: `the chests near the field are full (340 66 -45, 190 66
+   * -63); no way to the chest at 341 69 -46` (a double chest's other half not said again).
+   */
+  private chestsWhy(): string {
+    const by = new Map<string, string[]>();
+    for (const [k, why] of this.badWhy) by.set(why, [...(by.get(why) ?? []), k.split(',').join(' ')]);
+    const one = (at: string[]) => at.length === 1;
+    return [...by].map(([why, at]) => (why === 'full' ? `the chest${one(at) ? '' : 's'} at ${at.join(', ')} ${one(at) ? 'is' : 'are'} full` : `the chest${one(at) ? '' : 's'} at ${at.join(', ')}: ${why}`)).join('; ');
   }
 
   /**
@@ -2855,6 +2995,7 @@ export class FarmTask {
   /** `end` (Track RF13): the run's last trip, with the surplus seeds only (stashSurplus). */
   private async depositTrip(gen: number, chest: Vec3, end = false): Promise<boolean> {
     const first = this.stats.planted + this.stats.harvested === 0;
+    this.chestDropped = false;
     this.state = 'to_chest';
     this.stats.trips++;
     const g = await this.walkToChest(gen, chest);
@@ -2883,11 +3024,21 @@ export class FarmTask {
     for (const st of end ? seedStacks(slots, this.wants, this.keepBack()).surplus : this.depositables()) chosen.set(slots.indexOf(st), st.name);
     const r = await this.d.skills.deposit(o.view, (i) => chosen.get(slots.indexOf(i)) === i.name);
     for (const [k, v] of Object.entries(r.moved)) this.stats.deposited[k] = (this.stats.deposited[k] ?? 0) + v;
+    const double = o.view.slots.length > 27;
     await this.d.skills.closeContainer(o.view);
     this.log.info(`farm: deposited ${JSON.stringify(r.moved)}${r.ok ? '' : ` (${r.reason})`}`);
-    if (r.total > 0) this.say(end ? this.stashLine(chest, r.moved) : this.depositLine(chest, r.moved, first));
+    // Track RF43 (Realm check 40): a full chest is said full and dropped with its other half (a double chest is one
+    // container: on the Realm the run tried 340 66 -45, then its other half 340 66 -46, both `container_full`, and the
+    // third failure in a row named a chest with no way to it); before, a chest that took part of the harvest was kept
+    // and the line said `(keeping 903 carrot to plant)` for what the full chest left
+    const full = r.reason === 'container_full';
+    if (r.total > 0) this.say(end ? this.stashLine(chest, r.moved) : this.depositLine(chest, r.moved, first, full));
     if (!r.ok) this.lastError = `deposit: ${r.reason}`;
-    if (r.total === 0) {
+    if (full) {
+      this.depositWhy = `the chest at ${fmt(chest)} is full`;
+      const kind = this.d.world.blockAt(chest)?.name ?? 'chest';
+      this.dropChest(chest, 'full', double ? chestNeighbours((p) => this.d.world.blockAt(p), chest, kind) : []);
+    } else if (r.total === 0) {
       this.depositWhy = `the chest at ${fmt(chest)} took nothing${r.reason ? ` (${r.reason})` : ' (full?)'}`;
       this.dropChest(chest, 'it took nothing');
     }
@@ -2896,9 +3047,12 @@ export class FarmTask {
 
   /** Three deposit trips failed in a row: the job stops, saying why in the owner's words (Track FM1). */
   private depositStop(gen: number, tried = false): FarmState {
-    this.stopWhy = this.depositWhy ?? `I could not store the harvest in the chest${this.chest ? ` at ${fmt(this.chest)}` : ''}`;
+    // Track RF43: every chest near tried: the line names why each was no use (`the chests at ... are full`)
+    // (one chest tried: its own words, `I can't find a way of 44 blocks or less to the chest at ...`)
+    const each = tried && this.badWhy.size > 1 ? this.chestsWhy() : '';
+    this.stopWhy = each ? `no chest near the field takes the harvest: ${each}` : (this.depositWhy ?? `I could not store the harvest in the chest${this.chest ? ` at ${fmt(this.chest)}` : ''}`);
     // Track PF1 (F3): `tried`: every chest near was tried, each once
-    this.lastError = `${tried ? `no chest near took the harvest (${plural(this.badChests.size, 'chest')} tried)` : 'deposit failed 3 times in a row'}: ${this.stopWhy}`;
+    this.lastError = `${tried ? `no chest near took the harvest (${plural(this.badWhy.size, 'chest')} tried)` : 'deposit failed 3 times in a row'}: ${this.stopWhy}`;
     return this.end(gen, 'failed');
   }
 
@@ -3112,6 +3266,8 @@ function newStats(): FarmStats {
     harvestedByCrop: {},
     planted: 0,
     tilled: 0,
+    tilledBy: {},
+    tilledLate: 0,
     boneMealUsed: 0,
     boneMealGrown: 0,
     stands: 0,

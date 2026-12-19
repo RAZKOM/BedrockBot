@@ -291,9 +291,18 @@ export function planRoute(cells: ReadonlyMap<string, Vec3>, options: readonly St
   return { stands, uncovered, axis, size: { x: maxX - minX + 1, z: maxZ - minZ + 1 }, walk };
 }
 
-/** Seconds a route takes, about: the walk at 4.3 blocks a second, 0.3 s a planting or harvest, 1.5 s a stand. */
+/**
+ * Track RF43: seconds a stand costs beyond the planned walk (the walk there round the terraces, the sweep of its drops,
+ * the waits for pickups) and a cell with work (its harvest and planting), measured on the Realm (check 40) on a
+ * terraced field of 1 611 farmland: 19 stands and 693 cells in 361 s, 26 stands and 322 cells in 423 s. Before
+ * (1.5 s a stand, 0.3 s a cell) the first line said `about 7 min` and `about 3 min` for those passes.
+ */
+export const STAND_SECONDS = 13;
+export const CELL_SECONDS = 0.11;
+
+/** Seconds a route takes, about: the walk at 4.3 blocks a second, CELL_SECONDS a cell with work, STAND_SECONDS a stand. */
 export function routeSeconds(plan: Pick<RoutePlan, 'walk' | 'stands'>, cells: number): number {
-  return plan.walk / 4.3 + cells * 0.3 + plan.stands.length * 1.5;
+  return plan.walk / 4.3 + cells * CELL_SECONDS + plan.stands.length * STAND_SECONDS;
 }
 
 /** `about 3 min` / `about 40 s`. */

@@ -62,6 +62,7 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
     till: (q, hoe) => clicker.useOn(q, hoe, { look: false }),
     plant: (q, seed) => skills.placer?.place(q, { face: 'up', item: seed, box: [], look: false }) ?? Promise.resolve({ ok: false, reason: 'no_placer' }),
     allowed: () => world.self.health >= TRAMPLE_MIN_HEALTH && !clicker.busy,
+    others: () => bodiesOf(world.entities.values(), world.self.runtimeId),
     ...(p.log ? { logger: p.log } : {}),
   });
   loop.onBeforeStep(() => watch.step());
@@ -95,6 +96,19 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
 
 /** Track RF38: below this health the farmland watch leaves a trampled cell (a walk in a fight goes on). */
 export const TRAMPLE_MIN_HEALTH = 10;
+
+/** Track RF43: entities that are no body (drops, orbs, projectiles): they never stand on farmland. */
+const NO_BODIES = new Set(['minecraft:item', 'minecraft:xp_orb', 'minecraft:arrow', 'minecraft:thrown_trident', 'minecraft:fireworks_rocket', 'minecraft:snowball', 'minecraft:egg', 'minecraft:ender_pearl', 'minecraft:fishing_hook', 'minecraft:splash_potion', 'minecraft:lightning_bolt']);
+
+/** Track RF43: the bodies in view but the bot's own, at their feet (a player's position is its eye: 1.62 over the feet). */
+export function bodiesOf(all: Iterable<{ runtimeId: bigint; type: string; pos: { x: number; y: number; z: number } }>, self: bigint | undefined): { type: string; pos: { x: number; y: number; z: number } }[] {
+  const out: { type: string; pos: { x: number; y: number; z: number } }[] = [];
+  for (const e of all) {
+    if (e.runtimeId === self || NO_BODIES.has(e.type)) continue;
+    out.push({ type: e.type, pos: e.type === 'minecraft:player' ? { x: e.pos.x, y: e.pos.y - 1.62, z: e.pos.z } : e.pos });
+  }
+  return out;
+}
 
 /** MineTask with its ore memory. `tunnelLen` (mineTunnelLen) is read for every target (default 32). */
 export function createMiner(p: FarmParts, settings: { tunnelLen?: () => number } = {}): { mine: MineTask; memory: OreMemory } {

@@ -52,7 +52,40 @@ export interface TrampleDeps {
   plant(crop: Vec3, seed: string): Promise<{ ok: boolean; reason?: string }>;
   /** the watch may act now (not in a fight, health enough). Default always. */
   allowed?(): boolean;
+  /**
+   * Track RF43: the other bodies in view (mobs, players, not the bot's own nor items): who stood over a cell that turned
+   * to dirt away from the bot's body. Undefined: such a cell is said with no one seen.
+   */
+  others?(): Iterable<{ type: string; pos: Vec3 }>;
   logger?: Logger;
+}
+
+/**
+ * Track RF43 (Realm check 40): farmland that turned to dirt or grass away from the bot's body: who or what made it.
+ * `self`: the bot's body over it with no walk under way; `mob`: a body other than the bot's over the cell (`by` its kind,
+ * `drowned`); `dried`: no crop on it and no water reaching it (moisture 0), the random tick turns such farmland to dirt;
+ * `unseen`: none of these.
+ */
+export interface OtherTrample {
+  soil: Vec3;
+  tick: number;
+  crop: string | undefined;
+  cause: 'self' | 'mob' | 'dried' | 'unseen';
+  by?: string;
+}
+
+/** A body over the cell this far off its centre (a mob's box is up to 0.7 wide, and moves by a tick before the update). */
+const OTHER_REACH = 1.2;
+
+/** Track RF43: who stood over cell `p` (the nearest other body, its feet 0.5 to 2.5 over the soil), and how far off. */
+export function bodyOver(others: Iterable<{ type: string; pos: Vec3 }>, p: Vec3): { by: string; off: number } | undefined {
+  let best: { by: string; off: number } | undefined;
+  for (const e of others) {
+    const off = Math.hypot(e.pos.x - (p.x + 0.5), e.pos.z - (p.z + 0.5));
+    if (off > OTHER_REACH || e.pos.y < p.y + 0.5 || e.pos.y > p.y + 2.5) continue;
+    if (!best || off < best.off) best = { by: e.type.replace(/^minecraft:/, ''), off };
+  }
+  return best;
 }
 
 export interface TrampleStats {
@@ -187,6 +220,15 @@ export class TrampleWatch {
     return this.current === k || this.queue.some((q) => posKey(q.soil) === k);
   }
 
+  /** Track RF43: listeners for farmland turned to dirt away from the body (the farm counts and mends its own field's). */
+  private readonly otherFns = new Set<(e: OtherTrample) => void>();
+
+  /** Track RF43: called for each farmland block that turns to dirt or grass away from the bot's body (see OtherTrample). */
+  onOther(fn: (e: OtherTrample) => void): () => void {
+    this.otherFns.add(fn);
+    return () => this.otherFns.delete(fn);
+  }
+
   private update(p: Vec3, before: BlockInfo | undefined, after: BlockInfo): void {
     const now = this.d.tick();
     if (before && cropOf(before.name) && !cropOf(after.name)) {
@@ -195,19 +237,38 @@ export class TrampleWatch {
       return;
     }
     if (before?.name !== 'farmland' || !TRAMPLED_SOILS.has(after.name)) return;
-    if (!this.d.walking() && now - this.lastWalk > TRAMPLE_GAP_TICKS) return;
-    const b = this.d.body();
-    // under the body: the cell its box stands over (0.3 each side of the feet), the feet on its top or just above; now,
-    // or at a tick of the last TRAMPLE_GAP_TICKS (Track RF41: the update comes a round trip after the landing)
-    if (!b || !(overCell(b.pos, p) || this.recent.some((r) => now - r.tick <= TRAMPLE_GAP_TICKS && overCell(r.pos, p)))) return;
     const above = { x: p.x, y: p.y + 1, z: p.z };
     const gone = this.cropsGone.get(posKey(above));
     const crop = gone && now - gone.tick <= CROP_MEMORY_TICKS ? gone.crop : cropOf(this.d.world.blockAt(above)?.name)?.block;
+    const b = this.d.body();
+    // under the body: the cell its box stands over (0.3 each side of the feet), the feet on its top or just above; now,
+    // or at a tick of the last TRAMPLE_GAP_TICKS (Track RF41: the update comes a round trip after the landing)
+    const walked = this.d.walking() || now - this.lastWalk <= TRAMPLE_GAP_TICKS;
+    if (!walked || !b || !(overCell(b.pos, p) || this.recent.some((r) => now - r.tick <= TRAMPLE_GAP_TICKS && overCell(r.pos, p)))) {
+      this.other(p, before, crop, now);
+      return;
+    }
     this.stats.trampled++;
     // (a trample is a touchdown on that cell: the sims and a body whose air tick the step missed)
     if (!this.touchdowns.some((t) => now - t.tick <= TRAMPLE_GAP_TICKS && posKey(t.soil) === posKey(p))) this.touchdown({ ...p }, p.y + 0.9375);
     this.queue.push({ soil: { ...p }, tick: now, crop });
     if (!this.running) void this.work();
+  }
+
+  /**
+   * Track RF43 (Realm check 40): farmland turned to dirt away from the bot's body (no walk, or not under it). On the
+   * Realm 11 of 17 cells a `!farm` run tilled again had no `walk: trampled` line: each was dirt when its stand came,
+   * with drowned on the field and no jump or drop of the bot over it. Who stood over it is said (a mob drops onto
+   * farmland as a body does: one terrace down tramples about 1 in 3); with no one, empty farmland with no water near
+   * (moisture 0) dried out (the random tick turns it to dirt). The farm counts its own field's and tills them again.
+   */
+  private other(p: Vec3, before: BlockInfo, crop: string | undefined, tick: number): void {
+    const b = this.d.body();
+    const self = !!b && overCell(b.pos, p);
+    const who = !self && this.d.others ? bodyOver(this.d.others(), p) : undefined;
+    const dry = Number(before.states?.moisturized_amount ?? -1) === 0;
+    const e: OtherTrample = { soil: { ...p }, tick, crop, cause: self ? 'self' : who ? 'mob' : !crop && dry ? 'dried' : 'unseen', ...(who ? { by: who.by } : {}) };
+    for (const fn of this.otherFns) fn(e);
   }
 
   private async work(): Promise<void> {

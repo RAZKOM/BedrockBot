@@ -89,6 +89,17 @@ A fruit with no stem of its kind pointing at it is a build, never broken. The bu
 
 ### The chest near the field
 
+A chest that answers `container_full` is dropped once it took what it could (`dropChest(chest, 'full', halves)`),
+with the other half of a double chest (`chestNeighbours`, 54 slots), and said: `farm: inventory full, stored 64
+carrot in the chest at x y z; it is full now (2 241 carrot still carried)` (before Track RF43 it said `(keeping 903
+carrot to plant)` for what the full chest left). A chest dropped for any reason (full, no way, did not open, took
+nothing) is no deposit failure: the next deposit goes to the next chest at once (`depositRound` 'next'), then to the
+trip home; the run stops only when no chest is left and there is no home, and then names each chest and why
+(`farm: stopped: no chest near the field takes the harvest: the chests at a, b are full; the chest at c: no way to it`,
+`chestsWhy`). On the Realm (check 40) the field's double chest was full: on the old rule its first deposit took a
+stack (no failure), the next took nothing (failure 1), its other half nothing (2), a chest in a house had no way (3),
+and the run stopped `I can't find a way of 93 blocks or less to the chest at ...` with a home set to unload at.
+
 The farm's own chest trip follows the unload rules (`keepRules` from the settings): the stacks `heldBack` keeps for an
 unload (`foodReserve` food, the `seedReserve` of each replant item, milk, the rocket materials) are never stored, and
 with `autoUnload` off the end of a run stores nothing (`stashSurplus` is the only store that is not a full
@@ -283,6 +294,18 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
   `walk: trampled` line (362 68 -47, 357 67 -39, 392 72 -22, 371 69 -29, 392 72 -15), each one the walk had already
   left, or the cell beside the one a step landed on (the body touched it and was set back on the cell planned: 232 72
   -54 by the step onto 392 72 -23); the farmer found and tilled them later, as below;
+- **farmland that turns to dirt with no walk of the bot's over it** (Track RF43, `TrampleWatch.onOther`,
+  `OtherTrample`): on the Realm (check 40) a run tilled 17 cells again and only 6 had a `walk: trampled` line (204 68
+  -56 twice, 371 69 -28, 392 72 -28 among the rest), with drowned walking the field and every tilled cell's farmland
+  dry. The log had no mob positions, so the watch now says what it sees: the nearest body other than the bot's (the
+  world model's entities, not items, orbs or projectiles: `bodiesOf`) within `OTHER_REACH` 1.2 of the cell's centre
+  with its feet 0.5 to 2.5 over the soil is the cause (`mob`, with its kind); else empty farmland whose
+  `moisturized_amount` was 0 dried out (`dried`: the game turns empty dry farmland to dirt on a random tick); else
+  the bot's own body over it with no walk (`self`), or `unseen`. A farm run whose field holds the cell logs it at once
+  (`farm: the farmland at x y z turned to dirt: trampled by a zombie; I till and plant it again`, or `dried out (no crop
+  on it and no water near)`, `its carrots broken, nobody seen over it`) and tills it in the run as any trampled cell; the
+  end line counts the causes (`(3 trampled during the run, tilled and planted again: 2 by mobs, 1 dried out)`,
+  `tilledText`). On bds-home a pig summoned 3 over a young crop trampled it on the first try and was named;
 - **the only way drops onto farmland: a step down, prepared** (Track RF38). On the Realm (check 37) `!farm 8` from the
   fourth of the owner's seven terraces worked one terrace and ended `1 086 farmland left: the only way to them drops
   onto farmland` (191 harvested; the run before Track RF37 took 1 564): every terrace steps down one block straight
@@ -361,7 +384,13 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
   trampled cell, the seed for an empty one), and the end line is made again; otherwise the end line is made from that
   read (`1 farmland trampled during the run and left as dirt (no hoe carried to till it again)`; a cell trampled on the
   second walk to the chest, after the run went back: `1 farmland trampled after the end check and left as dirt (on the
-  walk to the chest)`), never `none empty` while one is;
+  walk to the chest)`), never `none empty` while one is. Track RF43: a cell the late look sends the run back to is
+  counted `after the end check` (`stats.tilledLate`: `(1 trampled after the end check, tilled and planted again)`), not
+  `during the run`. A run that is stopped or fails (a deposit, a death) says the farmland it leaves empty or
+  trampled (`leftAtStop`: `farm: stopped; ...; 3 farmland left empty (x y z, ... and 1 more)`): on the Realm (check 40)
+  run 1 failed on its deposit and left 381 72 -37 farmland with no crop, said nowhere (the run's harvests are not
+  logged a cell at a time, so how it lost the crop is not known: most likely harvested and not yet planted when the
+  deposit stopped the run; run 2 planted it);
 - **a jump onto farmland**: a walk across a field's water line swam into it and jumped out onto the row beyond (`swim`,
   then `swimOut`), and 2 cells of a 100 x 15 field with a water line were trampled that way (both modes, e2e
   farm-route; the bot's place at each was beside the line). With `avoidFarmlandDrops` a `jump`, `parkour` or `swimOut`
@@ -475,14 +504,19 @@ The first line says the field (with `; it goes on out of view` when the fill rea
 remembered), the plan and the seed need; after a deposit said first, only `farm: route of ...; needs ...`:
 
 ```
-farm: field of 1 678 farmland (62 x 31): 1 128 to plant, 0 to harvest, 550 growing; route of 41 stands, about 3 min; needs 1 128 carrot, carrying 346
-farm: 412 planted, 0 harvested; stand 12 of 41, about 2 min left
+farm: field of 1 678 farmland (62 x 31): 1 128 to plant, 0 to harvest, 550 growing; route of 41 stands, about 10 min; needs 1 128 carrot, carrying 346
+farm: 412 planted, 0 harvested; stand 12 of 41, about 7 min left
 farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; 0 harvested, 1 128 planted, 0 bone meal, 1 deposit trip, took 782 carrot in 2 trips
 ```
 
-The time is the route's straight walk at 4.3 blocks a second, 0.3 s a cell and 1.5 s a stand (an estimate; on the
-large field of decision 0142 "Measured" it said `about 8 min` for 1 134 cells, and they took about 6). Progress comes
-at most once a minute (`PROGRESS_MS`).
+The time (`routeSeconds`) is the route's straight walk at 4.3 blocks a second, `CELL_SECONDS` 0.11 a cell and
+`STAND_SECONDS` 13 a stand. Track RF43: the earlier 0.3 s a cell and 1.5 s a stand came from a flat field (decision
+0142 "Measured": `about 8 min` for 1 134 cells, about 6 taken) and were far short on a terraced one: on the Realm
+(check 40) 19 stands and 693 cells took 361 s and 26 stands and 322 cells 423 s (the first line said `about 7 min` for
+the whole field); the walks between stands, the drops' pickups and the steps down a terrace cost most of a stand's
+time, the cells little. The new figures fit both runs within a fifth; on a flat field the time said is long (bds-home:
+`about 35 s` for 2 stands and 45 cells that took 50 s with three chest trips). Progress comes at most once a minute
+(`PROGRESS_MS`).
 
 ## Stands a walk reaches cheaply
 
@@ -564,7 +598,16 @@ be planted.
   carried, else the seed carried most, so an empty field is planted and a field whose own seed ran out gets what the
   bot has.
 - **The end**: no harvest, plant or bone meal work left in any centre: drops are collected around the bot, then the
-  job ends `done` (no waiting for crops to grow). The deposit chest is looked for around the start, then around the
+  job ends `done` (no waiting for crops to grow).
+- **Each cell once** (Track RF43): the run notes the first time it sees each cell (`once`, applied to every scan);
+  only a crop ripe at that first sight is harvest work (`owed`), a crop that ripens later is counted as growing
+  (`ripeLater`). On the Realm (check 40) `!farm 8` on a field of 1 611 farmland made 16 passes in 38 minutes, the later
+  ones for the 9 to 46 cells ripened since the pass before (the field ripened about as fast as the bot worked it:
+  about 34 cells a minute, a pass about 47 min), and the second run was stopped by hand after 27 minutes. Now one
+  pass does the field and the run ends (then the end check and the late look as before); the end line says what it
+  left: `farm: done, every cell worked once: 1 611 farmland, none empty; 212 ripened during the run, left for the next
+  one`. Empty cells, trampled ones and bone meal are work whenever they are seen; `wait` (no follow) harvests what
+  ripens as before. The deposit chest is looked for around the start, then around the
   bot.
 - `!farm status` shows `following (N areas)`. `!get wheat` drives the same `!farm` and gets its done line.
 
@@ -787,6 +830,8 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/e2e/rf38-farmland.test.ts` | Track RF38 on bds-home: the Realm field's part rebuilt from the fixture: `!farm` with a hoe works both terraces, no farmland lost; a plain `!goto` down a terrace walks round to a way onto dirt; with no other way a trampled cell tilled and planted again, with no hoe noted once; `steps` (Track RF40): `!farm` from T2 onto a ripe T1 until a landing tramples, each run done with every step counted and landed on the cell its line names, the trampled one mended and counted (`RF38_BEFORE=1` notes a base run) |
 | `bot/test/unit/rf40.test.ts` | Track RF40: the creeping step off a ledge (`creepDrops`) touches down in the cell planned, a plain walk's a cell on; on the Realm check's field (`fixtures/terrace-field.json`, loader `skills/terrace-field.ts`) a landing that tramples and ends its goto `unreachable` is a step made, mended and counted, one a cell past the planned one named and both cells planted, a step that never left the take-off says why with a hoe; `stepsLine`; the watch's touchdowns; the run-end stash takes the next chest when the nearest has no way |
 | `bot/test/unit/rf41.test.ts`, `bot/test/e2e/rf41-farm.test.ts` (`RF41_RUNS`, `RF41_NOTES=<file>`) | Track RF41: the farmland watch takes a trample whose update comes after the body moved on, or of the cell beside the one it landed on, not one the body never stood over or left more than 20 ticks before; a cell trampled on the walk to the chest after the end check: with a hoe the run goes back and the end line is true, without one the end line says it (the farm sim); the chest read as it closes, the pen lure (food.md) and the enchantment names. e2e on bds-home: a 6 x 6 field, a cell set to dirt while the run walks to the chest after it: tilled and planted, 4 of 4 (on e27ca631 left as dirt with `none empty`) |
+| `bot/test/unit/rf43.test.ts` | Track RF43: a field that ripens as it is worked (15 crops ripened every 20 harvests): the run ends `done` with each ripe crop harvested once and the rest said, `wait` as before; `routeSeconds` against the Realm's two runs; a full double chest said full and dropped with its other half, the walled chest dropped, home taken, and with no home the stop line naming each chest; the watch's causes (a zombie, empty dry farmland, nobody, the bot with no walk), `bodyOver`, `bodiesOf`; a zombie's trample mid-run said, mended and counted by a mob, a dried cell likewise; `tilledText`; the late look's cell counted after the end check; a stopped run's empty farmland said. 11 of 12 fail on 9435b5cc (the `wait` case passes) |
+| `bot/test/e2e/rf43-farm.test.ts` (`RF43_CASES=ripen,full,mob`, `RF43_BEFORE=1`, `RF43_NOTES=<file>`) | Track RF43 on bds-home: `ripen` an 8 x 16 field, water under glass, randomtickspeed 60: one pass, `done`, the ripened ones said; `full` a double chest with room for 63, a walled chest, an open one: the harvest in the open one, `done`; `mob` a pig summoned over a young crop mid-run: named, tilled, planted, counted |
 | `bot/test/e2e/rf40-step.test.ts` (probe) | Track RF40: the farm's step down onto farmland with air or dirt under the landing, at walking pace and creeping: speed off the edge, where it touched down, trampled / tries (`RF40_PROBE=1`, `RF40_TRIES`, `RF40_CONDS`) |
 | `bot/test/e2e/rf38-trample.test.ts` (probe) | Track RF38: one terrace down onto farmland by walk, sprint and the navigator's goto, trampled / tries each; the hoe and a planting on the cell under the feet (`RF38_PROBE=1`, `RF38_TRIES`) |
 | `bot/test/unit/rf37.test.ts` | Track RF37: the split smelt's spot on the Realm check's home hall (`fixtures/home-hall.json`), the claimed items and the unload, the bite held while walking |
