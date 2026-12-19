@@ -206,6 +206,12 @@ A record also carries `boxList` (one entry per full box, its contents from the b
 `unreachable` / `unreachableAt` pair. A named (`bot_loot`) box in a chest counts neither as an empty nor as a full box
 (`boxes.empty` / `full` leave it out; `inBoxes` counts what it holds), so it is never taken as a spare.
 
+`remember` reads the open window's slots as they are when it runs (`inventory.window(id).slots`, as the snapshot does),
+never the list the window opened with: the server's `inventory_content` for an open window replaces its slot list, and
+a record written from the list of the open (Track RF50, Realm check 46) had a box put in after such a packet as a full
+box with no contents (`!stock carrot` short by its 828 until the chest was read again), a box taken out as neither empty
+nor full, and full stacks deposited after the open not counted (the tidy step after the deposit not planned).
+
 `elytra` (decision 0121 addendum 6) lists each loose elytra at the last read with its wear: `left` (uses), `mending`,
 `unbreaking` (the level), `enchants` (how many) and `repairCost` (the prior-work tag), absent when there is none
 (`elytraWearOf`, written by `remember` at every read, so a take or a park keeps it true). `!elytra status` says an
@@ -562,7 +568,13 @@ of dumping it all loose into the item's chest.
   box and out again. Track RF49: the reason is worked out again at the chest of spares, with its window open, from the
   inventory of that moment (`takeSpare`'s `still`): when the deposit no longer leaves the step, nothing is taken
   (`unload: no box taken before the walk to x y z: the deposit no longer leaves 27 full stacks of carrot to box there`).
-  On the Realm the items were gone by then and a box was taken with the old reason.
+  On the Realm the items were gone by then and a box was taken with the old reason. Track RF50: the forecast counts the
+  full stacks the deposit leaves as the deposit lays items down and as the tidy step counts them (`depositFullStacks`:
+  the partial stacks of the item there are topped up first, so the moves make whole stacks only past their room; short
+  of it at least n / 63 of them fill; partial stacks never count). Before, it added the moves in whole stacks. A Realm
+  unload forecast 27 full stacks of carrot at a field's chest, took the box first and found no tidy step after the
+  deposit: the record the tidy planned on after the deposit was the window as it opened (`remember` below), so the box
+  went back to the chest of spares.
 - **Boxes owed back** (Track RF49, `sparesOwed`, `owedSpares`, `PlanOptions.returnSpares`): a box taken for a tidy step
   that did not come (the deposit fit loose, the items left another way, the run cut short) is owed back to the chest of
   spares when the unload or tidy ends (`unload: the empty box taken for a tidy step that did not come goes back to the
@@ -917,6 +929,11 @@ does (`skills/home/stock.ts`, shared) and sends `!bring <item> <n> [home]` and `
      into chest 1 2 3 (...); it stays with me`).
    - The replies say which: `a full shulker box comes along` / `2 full shulker boxes out of chest ...`, or `some taken
      out of a shulker box, which goes back` / `10 taken out of a shulker box from chest ..., the box went back`.
+   - `extract` (Track RF50, `WithdrawRequest.extract`, `Supply.ensure`'s `extract`, `planBring`'s last argument): no
+     whole box for half a box or more; what is missing is taken out of a box at its chest and the box goes back, and a
+     box comes whole only when the take empties it. `!get` takes from home this way (it wants the items, not the box):
+     on the Realm a `!get carrot 900` took a box of 1 728 whole, kept 900 and the next unload filed the box of 828 in
+     another chest. `!bring` keeps whole boxes (the owner gets the box).
    - `!bring shulker` takes empty boxes before full ones.
 5. **Short**: what the chests do not hold is said at the start (`only 8 known: 12 short`) and at the end (`12 short:
    the chests hold no more`); the bot brings what there is.
@@ -1127,6 +1144,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/unit/bk1.test.ts`, `bk1-get-chore.test.ts`, `bot/test/e2e/home-bowkit.test.ts` | Track BK1: the bow's kit from home on fakes and on bds-home |
 | `bot/test/unit/rf42.test.ts`, `bot/test/e2e/home-rf42.test.ts` | Track RF42: the Silk Touch pickaxe kept and taken back, `!get` from home first, the vault chore over penned mobs, `only enchanted at home`, on fakes and on bds-home |
 | `bot/test/unit/rf49.test.ts`, `bot/test/e2e/rf49-bites.test.ts` | Track RF49: a bite during a box step (the eater held, the dig again after a bite, a box left standing said with what it holds), the spare's reason at the chest and the boxes owed back, on fakes; on bds-home the box case (a bite forced into the box's dig) |
+| `bot/test/unit/rf50.test.ts`, `bot/test/e2e/rf50.test.ts` | Track RF50: the forecast's full stacks (`depositFullStacks`) and the box taken first with the record read from the window as it is; `planBring`'s `extract`, a `!get` out of a box at its chest, the box back with its contents in the record; on bds-home `forecast` (a far chest of 14 full stacks: the box taken first, 27 boxed there) and `getback` (`!get carrot 900` out of a box of 1 728, the box back in its chest, the record and `!stock` true) |
 | `bot/test/unit/bk2.test.ts`, `bot/test/e2e/home-bowkit-worn.test.ts` | Track BK2: arrows never junk with `mobBow` on, a bow that is not worn first, the kit where the chests are in reach, the Mending hand off the bow, the phantom's take-up; the kit and the unload with worn and spent bows on bds-home |
 
 The e2e cases:

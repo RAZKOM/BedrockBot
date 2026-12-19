@@ -99,6 +99,22 @@ export const MAX_UNLOAD_PASSES = 24;
  * least this far (blocks across) from it: the box fetched later costs the walk back and out again.
  */
 export const SPARE_FIRST_FAR = 16;
+
+/**
+ * Track RF50 (Realm check 46): the full stacks of one item a chest holds after `n` more are put in the way the deposit
+ * lays them down (chest.ts depositSlots: onto a partial stack of the item first, else an empty slot): `full` full stacks,
+ * `loose` items loose in all, `room` left on its partial stacks (the record's fullStacks, contents and room). Every
+ * partial stack there is topped up before a new one is begun, so once `n` covers `room` they are all full and the rest
+ * makes whole stacks. Short of that, which ones fill is not known; each takes at most max - 1, so at least n / (max - 1)
+ * of them do (the least it can be: a box is taken ahead only when the step is sure).
+ */
+export function depositFullStacks(at: { full: number; loose: number; room: number }, n: number, max: number): number {
+  if (max <= 1 || n <= 0) return at.full;
+  if (n < at.room) return at.full + Math.floor(n / (max - 1));
+  const partials = Math.max(0, Math.round((at.loose - at.full * max + at.room) / max));
+  return at.full + partials + Math.floor((n - at.room) / max);
+}
+
 /** Rounds of one fill step at most (a take out of a carried box, or a fill of the spare: 27 stacks need 2 to 4 with ~25 free slots). */
 export const MAX_FILL_ROUNDS = 12;
 /** Track AN: a container found unreachable is not probed again for this long (ms), unless `!chests scan`. */
@@ -448,6 +464,11 @@ export interface WithdrawRequest {
     /** Track EV1: loose stacks only: no shulker box is taken out or opened (the vault never takes the owner's boxes). */
     looseOnly?: boolean;
   };
+  /**
+   * Track RF50 (Realm check 46): no box taken whole unless the take empties it (bring.ts planBring `extract`): the items
+   * come out of it at the chest and the box goes back into that chest (`!get`'s take from home).
+   */
+  extract?: boolean;
 }
 
 /** `1 stack` / `3 stacks`. */
@@ -896,7 +917,13 @@ export class HomeLogistics {
   /** Snapshot the open window into the memory (double chest: its other half becomes the partner). */
   private remember(p: Vec3, kind: string, view: ContainerView): ChestRecord {
     const mem = this.d.memory();
-    const snap = this.d.skills.snapshot(view) ?? { size: view.slots.length, counts: {}, stacks: 0, free: view.slots.length, double: false, room: {}, boxes: { empty: 0, full: 0 } };
+    // Track RF50 (Realm check 46): the window's slots as they are now, as the snapshot reads them. The server's
+    // inventory_content for an open window replaces its slot list; `view.slots` is the list of the open, so a box put in
+    // after such a packet had no contents in the record (`!stock carrot` short by 828 until the chest was read again: the
+    // snapshot counted the box full, the contents loop never saw it) and a box taken out was counted as neither empty
+    // nor full (its raw gone, its stale slot still there).
+    const slots = (this.d.inventory.window?.(view.id)?.slots as ContainerView['slots'] | undefined) ?? view.slots;
+    const snap = this.d.skills.snapshot(view) ?? { size: slots.length, counts: {}, stacks: 0, free: slots.length, double: false, room: {}, boxes: { empty: 0, full: 0 } };
     let partner: Vec3 | undefined;
     if (snap.double) {
       const n = chestNeighbours((q) => this.d.world.blockAt(q), p, kind);
@@ -909,7 +936,7 @@ export class HomeLogistics {
     // Track AS: what the full shulker boxes hold (the `!bring` plan and the `!get` hint read it)
     const inBoxes: Record<string, number> = {};
     const boxList: Record<string, number>[] = []; // Track BJ: per box
-    view.slots.forEach((s, i) => {
+    slots.forEach((s, i) => {
       if (!s || !isShulkerBox(s.name)) return;
       const inside = shulkerContents(this.d.inventory.rawItem?.(view.id, i));
       for (const [k, v] of Object.entries(inside)) inBoxes[k] = (inBoxes[k] ?? 0) + v;
@@ -919,7 +946,7 @@ export class HomeLogistics {
     const keep = this.keepName();
     let namedEmpty = 0;
     let namedFull = 0;
-    view.slots.forEach((s, i) => {
+    slots.forEach((s, i) => {
       if (!s || !isShulkerBox(s.name)) return;
       const raw = this.d.inventory.rawItem?.(view.id, i);
       if (raw !== undefined && !isKeptBox(s.name, raw, keep)) return; // a box without its wire item is no spare either
@@ -929,7 +956,7 @@ export class HomeLogistics {
     const r2: ChestRecord = namedEmpty + namedFull > 0 ? { ...r, boxes: { empty: Math.max(0, r.boxes.empty - namedEmpty), full: Math.max(0, r.boxes.full - namedFull) } } : r;
     // the full stacks by item (a tidy step boxes 27 of them; partial stacks never count)
     const fullStacks: Record<string, number> = {};
-    for (const st of view.slots) if (st && !isShulkerBox(st.name) && maxStackOf(st.name) > 1 && st.count >= maxStackOf(st.name)) fullStacks[st.name] = (fullStacks[st.name] ?? 0) + 1;
+    for (const st of slots) if (st && !isShulkerBox(st.name) && maxStackOf(st.name) > 1 && st.count >= maxStackOf(st.name)) fullStacks[st.name] = (fullStacks[st.name] ?? 0) + 1;
     const r3: ChestRecord = { ...r2 };
     delete r3.fullStacks;
     delete r3.boxList;
@@ -940,28 +967,28 @@ export class HomeLogistics {
     if (boxList.length) r3.boxList = boxList;
     // the loose items with Mending by name (`!mending`: the gear at home, the Mending books)
     r3.mending = {};
-    for (const st of view.slots) if (st?.enchants?.some((e) => e.id === 26)) r3.mending[st.name] = (r3.mending[st.name] ?? 0) + st.count;
+    for (const st of slots) if (st?.enchants?.some((e) => e.id === 26)) r3.mending[st.name] = (r3.mending[st.name] ?? 0) + st.count;
     // Track EV1: the loose items with Silk Touch by name (the Silk Touch books `!get silk_touch_pickaxe` combines with a pickaxe)
     r3.silk = {};
-    for (const st of view.slots) if (st?.enchants?.some((e) => e.id === ENCH_SILK_TOUCH)) r3.silk[st.name] = (r3.silk[st.name] ?? 0) + st.count;
+    for (const st of slots) if (st?.enchants?.some((e) => e.id === ENCH_SILK_TOUCH)) r3.silk[st.name] = (r3.silk[st.name] ?? 0) + st.count;
     // Track RF36: the loose enchanted items by name (the vault's fill asks a chest only for the plain ones it holds)
     r3.enchanted = {};
-    for (const st of view.slots) if (st && st.count > 0 && st.enchants?.length) r3.enchanted[st.name] = (r3.enchanted[st.name] ?? 0) + st.count;
+    for (const st of slots) if (st && st.count > 0 && st.enchants?.length) r3.enchanted[st.name] = (r3.enchanted[st.name] ?? 0) + st.count;
     // Track ST1: the loose enchanted books by their enchantments (the Silk Touch rolls' books put away, the owner's)
     delete r3.books;
-    const books = booksOf(view.slots);
+    const books = booksOf(slots);
     if (Object.keys(books).length) r3.books = books;
     // Track RF12 (W4): the best Lure on a loose fishing rod (the mend chore prices a rod at home by it)
     delete r3.lure;
-    const lure = Math.max(0, ...view.slots.flatMap((st) => (st?.name === 'fishing_rod' ? (st.enchants ?? []).filter((e) => e.id === ENCH_LURE).map((e) => e.lvl) : [])));
+    const lure = Math.max(0, ...slots.flatMap((st) => (st?.name === 'fishing_rod' ? (st.enchants ?? []).filter((e) => e.id === ENCH_LURE).map((e) => e.lvl) : [])));
     if (lure > 0) r3.lure = lure;
     // Track RF21 (F4): the best loose bow's rank (the bow kit and `!get bow` walk to the chest with the best one)
     delete r3.bow;
-    const bow = Math.max(0, ...view.slots.map((st) => bowScore(st)));
+    const bow = Math.max(0, ...slots.map((st) => bowScore(st)));
     if (bow > 0) r3.bow = bow;
     // the loose elytras' wear (`!elytra status` and the spare renewal: a count alone said a parked elytra as a worn spare)
     delete r3.elytra;
-    const wear = elytraWearOf(view.slots);
+    const wear = elytraWearOf(slots);
     if (wear.length) r3.elytra = wear;
     const rec: ChestRecord = Object.keys(inBoxes).length ? { ...r3, inBoxes } : r3;
     mem.set(rec);
@@ -1594,7 +1621,7 @@ export class HomeLogistics {
     const chestRank = choice?.chest ? (r: ChestRecord): number => choice.chest!(r) : undefined;
     for (let round = 0; round < 24; round++) {
       if (cancelled()) return finish('interrupted');
-      const plan = planBring(records(), req.item, req.want, this.carried(req.item) + boxItems, this.d.position(), chestRank);
+      const plan = planBring(records(), req.item, req.want, this.carried(req.item) + boxItems, this.d.position(), chestRank, req.extract === true);
       if (plan.need <= 0) break;
       const mode = (x: { box: boolean; extract?: true }): 'extract' | 'box' | 'loose' => (x.extract ? 'extract' : x.box ? 'box' : 'loose');
       const next = plan.sources.find((x) => !failed.has(`${x.key}:${mode(x)}`));
@@ -1646,7 +1673,7 @@ export class HomeLogistics {
         };
         const extractable = boxInfo.map((b) => (b.named ? 0 : b.inside));
         const pick = next.extract ? extractChoice(extractable, left) : undefined;
-        if (pick !== undefined && wholeOk(boxInfo[pick]!.inside, boxInfo[pick]!.total, left, half)) {
+        if (pick !== undefined && wholeOk(boxInfo[pick]!.inside, boxInfo[pick]!.total, left, half, req.extract === true)) {
           // the box would be emptied (nothing but the item, no more than needed): it comes whole (no empty box goes back)
           await wholeBox(pick);
         } else if (next.extract) {
@@ -1695,7 +1722,7 @@ export class HomeLogistics {
             .sort((a, b) => b.inside - a.inside || a.i - b.i);
           for (const { i, inside, total } of order) {
             if (left <= 0 || cancelled() || full) break;
-            if (!wholeOk(inside, total, left, half)) continue;
+            if (!wholeOk(inside, total, left, half, req.extract === true)) continue;
             await wholeBox(i);
           }
         }
@@ -2916,6 +2943,12 @@ export class HomeLogistics {
   private tidyAfter(): { chest: string; item: string; spare: string; at: Vec3 } | undefined {
     const moves = this.plan(false, undefined, { on: false }).moves;
     if (moves.length === 0) return undefined;
+    // Track RF50 (Realm check 46): the full stacks the deposit leaves there by its own way of laying items down
+    // (depositFullStacks: the partial stacks there topped up first, then new stacks), counted as the tidy step counts them
+    // (ChestRecord.fullStacks: partial stacks never count). Before, the moves' sum in whole stacks: a deposit that only
+    // tops up the partial stacks there makes fewer new full stacks than that. And the record the tidy plans on after a
+    // deposit read the window's slots as they were at its open (`remember`): on the Realm a forecast of 27 full stacks of
+    // carrot found no tidy step after the deposit (1 816 loose there) and the box was carried out and back.
     const add = new Map<string, Map<string, number>>();
     for (const m of moves) {
       const a = add.get(m.to) ?? new Map<string, number>();
@@ -2928,7 +2961,7 @@ export class HomeLogistics {
       const fullStacks = { ...(r.fullStacks ?? {}) };
       const contents = { ...r.contents };
       for (const [name, n] of a) {
-        fullStacks[name] = (fullStacks[name] ?? 0) + Math.floor(n / maxStackOf(name));
+        fullStacks[name] = depositFullStacks({ full: fullStacks[name] ?? 0, loose: contents[name] ?? 0, room: r.room[name] ?? 0 }, n, maxStackOf(name));
         contents[name] = (contents[name] ?? 0) + n;
       }
       return { ...r, fullStacks, contents };

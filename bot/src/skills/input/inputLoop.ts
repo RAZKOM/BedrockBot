@@ -175,6 +175,15 @@ export const USE_CONFIRM_TICKS = 12;
 /** Track RF49: corrections this many inputs after an item use is let go say the sprint state (`useNote`). */
 export const USE_NOTE_TICKS = 100;
 
+/**
+ * Track RF50: a correction teaches the server's pace in a bite (`learnUseScale`) when the inputs up to it were this many
+ * inputs in a bite with the same keys (a walk slowed from a sprint is within 2e-5 of its pace in a bite by then).
+ */
+export const USE_SCALE_STEADY = 12;
+/** Track RF50: the bounds of a learnt item use scale (PHYSICS.itemUseScale 0.1833; seen: 0.173 on a Realm). */
+export const USE_SCALE_MIN = 0.15;
+export const USE_SCALE_MAX = 0.21;
+
 /** See `InputLoop.setTickExtras`. */
 export type TickExtrasProvider = (tick: bigint) => Partial<PlayerAuthInputPacket> | undefined;
 
@@ -258,8 +267,15 @@ export class InputLoop {
   private useHeld = false;
   /** Track RF43: the input whose batch carried the bite's click (setItemUse(true)), and what the server made of it. */
   private useClick: bigint | undefined;
-  /** Track RF46: the first input after the eater let the bite go (setItemUse(false)): the server's use ends there at the latest. */
+  /**
+   * Track RF46: the first input after the eater let the bite go (setItemUse(false)). Track RF50: the eater lets go by its
+   * own count; a server that ends the use later (its `action` off stamped after this) slowed the inputs between too.
+   */
   private useLetGo: bigint | undefined;
+  /** Track RF50: the server's scale of a move in a bite, once a correction showed it differs (`learnUseScale`). */
+  private useScale: number | undefined;
+  /** Track RF50: inputs from the eater's let-go to the server's end of the last bite (`useNote`; negative: a cut bite). */
+  private useEndLag: number | undefined;
   /** Track RF46: the last input a correction set to the server's state (a re-simulation starts after it). */
   private anchorTick = -1n;
   private useState: ItemUseState = 'idle';
@@ -536,7 +552,7 @@ export class InputLoop {
     let moving = true;
     // BDS's own sprint rules (sticky sprint, double-tapped forward): the body sprints when the server will
     const simCmd: MoveCommand = { ...cmd, sprint: stepSprint(this.sprint, cmd, prev, this.canSprint() && !this.itemUse && !this.useHeld) };
-    if (this.itemUse) simCmd.useItem = true;
+    if (this.itemUse) this.slowed(simCmd);
     // the movement effects on this input (Slow Falling, Levitation, Jump Boost, Speed, Slowness)
     const fx = this.effects.moveAt(tick);
     if (fx) simCmd.effects = fx;
@@ -686,17 +702,73 @@ export class InputLoop {
     const index = this.history.findIndex((e) => inUse(e.tick) && e.cmd.useItem !== true);
     if (index < 0) return 0;
     const entries = this.history.map((e) => ({ ...e, state: cloneBody(e.state) }));
-    for (let i = index; i < entries.length; i++) if (inUse(entries[i]!.tick)) entries[i]!.cmd = { ...entries[i]!.cmd, useItem: true, sprint: false };
+    for (let i = index; i < entries.length; i++) if (inUse(entries[i]!.tick)) entries[i]!.cmd = this.slowed({ ...entries[i]!.cmd, sprint: false });
     return this.replayAfterAnchor(entries, index);
   }
 
-  /** the inputs `from` picks re-simulated without the item use (the server did not slow them). */
-  private dropItemUse(from: (e: { tick: bigint }) => boolean): number {
-    const index = this.history.findIndex((e) => from(e) && e.cmd.useItem === true);
+  /** Track RF50: the command as a move in a bite: `useItem`, at the server's scale when one was learnt. */
+  private slowed(cmd: MoveCommand): MoveCommand {
+    cmd.useItem = true;
+    if (this.useScale !== undefined) cmd.useScale = this.useScale;
+    else delete cmd.useScale;
+    return cmd;
+  }
+
+  /**
+   * Track RF50 (Realm check 46): the server ended the use after input `tick`. The inputs after it are re-simulated not
+   * slowed (as before: an end before the eater's own mark, a cut bite), and those from the eater's let-go up to it slowed: the eater lets go by its own count (the
+   * food's use ticks), and on the Realm the server's use outlasted it (bites `done after 33/34 ticks`); the model
+   * sprinted from the let-go while the server still slowed the body, and corrections of 0.15 to 0.2 came 7 to 10 inputs
+   * later (0.94 where the server's body, that far behind, still stood against a door's panel the model had passed).
+   */
+  private useEnded(tick: bigint): number {
+    const from = this.useLetGo;
+    const click = this.useClick;
+    this.useEndLag = from === undefined ? undefined : Number(tick) - Number(from);
+    const lateEnd = (t: bigint): boolean => from !== undefined && t >= from && t <= tick && (click === undefined || t >= click);
+    const index = this.history.findIndex((e) => (e.tick > tick && e.cmd.useItem === true) || (lateEnd(e.tick) && e.cmd.useItem !== true));
     if (index < 0) return 0;
     const entries = this.history.map((e) => ({ ...e, state: cloneBody(e.state) }));
-    for (let i = index; i < entries.length; i++) if (entries[i]!.cmd.useItem) entries[i]!.cmd = { ...entries[i]!.cmd, useItem: false };
+    for (let i = index; i < entries.length; i++) {
+      const e = entries[i]!;
+      if (e.tick > tick && e.cmd.useItem) {
+        const cmd = { ...e.cmd, useItem: false };
+        delete cmd.useScale;
+        e.cmd = cmd;
+      } else if (lateEnd(e.tick) && !e.cmd.useItem) e.cmd = this.slowed({ ...e.cmd, sprint: false });
+    }
     return this.replayAfterAnchor(entries, index);
+  }
+
+  /**
+   * Track RF50 (Realm check 46): the server's pace in a bite from a correction in a steady one. On a Realm every steady
+   * correction in a bite showed the body at 0.0204 a tick where the model walked 0.0216 (PHYSICS.itemUseScale, measured
+   * on BDS 1.26.60, which moves it at 0.0215): 0.02 to 0.05 ahead at each correction in a bite, and on stairs a body
+   * 0.047 ahead stepped up where the server's had not reached the step yet (0.50 in y). Taken only when the inputs up to
+   * the corrected one were USE_SCALE_STEADY inputs in a bite with the same keys, both bodies on the ground moving the
+   * same way, and the ratio within the bounds; the scale then holds for the session (one server). Returns the new scale.
+   */
+  private learnUseScale(server: { tick: bigint; vel: Vec3; onGround: boolean }): number | undefined {
+    const at = this.history.findIndex((e) => e.tick === server.tick);
+    if (at < USE_SCALE_STEADY - 1 || !server.onGround) return undefined;
+    const last = this.history[at]!;
+    const keys = (c: MoveCommand): string => `${c.forward} ${c.strafe} ${c.sneak} ${c.jump} ${c.useScale ?? ''}`;
+    for (let i = at - USE_SCALE_STEADY + 1; i <= at; i++) {
+      const e = this.history[i]!;
+      const turn = Math.abs(((e.cmd.yaw - last.cmd.yaw + 540) % 360) - 180);
+      if (!e.simulated || !e.cmd.useItem || e.cmd.effects || e.cmd.glide || keys(e.cmd) !== keys(last.cmd) || turn > 2 || !e.state.onGround) return undefined;
+    }
+    const mv = Math.hypot(last.state.vel.x, last.state.vel.z);
+    const sv = Math.hypot(server.vel.x, server.vel.z);
+    if (mv < 0.01 || sv < 0.005) return undefined;
+    const cos = (last.state.vel.x * server.vel.x + last.state.vel.z * server.vel.z) / (mv * sv);
+    if (cos < 0.995) return undefined; // (a wall or a corner turned the server's body: no pace to read)
+    const was = last.cmd.useScale ?? PHYSICS.itemUseScale;
+    const scale = was * (sv / mv);
+    if (scale < USE_SCALE_MIN || scale > USE_SCALE_MAX || Math.abs(scale - was) < was * 0.01) return undefined;
+    this.useScale = scale;
+    this.log.info(`input loop: the server moves a body in a bite at ${sv.toFixed(4)} a tick, the model at ${mv.toFixed(4)}: item use scale ${scale.toFixed(4)} from now on (was ${was.toFixed(4)})`);
+    return scale;
   }
 
   /**
@@ -733,7 +805,7 @@ export class InputLoop {
     if (this.useState === 'using' && !action) {
       this.useState = 'ended';
       // the server stopped slowing the body after that input (an end before the eater's own mark: a cut bite)
-      const replayed = tick > 0n ? this.dropItemUse((e) => e.tick > tick) : 0;
+      const replayed = tick > 0n ? this.useEnded(tick) : 0;
       this.itemUse = false;
       this.useHeld = false;
       this.emit({ kind: 'use', state: 'ended', tick, replayed });
@@ -785,12 +857,18 @@ export class InputLoop {
     const ago = this.useLetGo === undefined ? undefined : Number(this.lastTick) - Number(this.useLetGo);
     if (!using && (ago === undefined || !(ago <= USE_NOTE_TICKS))) return '';
     const when = using ? 'an item in use' : ago! <= 0 ? 'the use let go now' : `the use let go ${ago} ticks ago`;
-    return `; sprint ${this.body.sprinting ? 'on' : 'off'}, key ${this.cmd.sprint ? 'on' : 'off'}, forward ${this.cmd.forward}, ${when}`;
+    // Track RF50: when the server's end came after the let-go (its inputs re-slowed), and a learnt scale
+    const lag = !using && this.useState === 'ended' && this.useEndLag !== undefined && this.useEndLag >= 0 ? `, the server's end ${this.useEndLag} after` : '';
+    const scale = this.useScale !== undefined ? `, use scale ${this.useScale.toFixed(4)}` : '';
+    return `; sprint ${this.body.sprinting ? 'on' : 'off'}, key ${this.cmd.sprint ? 'on' : 'off'}, forward ${this.cmd.forward}, ${when}${lag}${scale}`;
   }
 
   private onCorrection(p: CorrectPlayerMovePredictionPacket): void {
     if (p.prediction_type !== 'player' || !this.ready) return;
     const server = serverStateFromCorrection(p);
+    // Track RF50: a correction in a steady bite teaches the server's pace in one; the inputs after it replay at it
+    const scale = this.learnUseScale(server);
+    if (scale !== undefined) for (const e of this.history) if (e.tick > server.tick && e.cmd.useItem) e.cmd = { ...e.cmd, useScale: scale };
     const out = applyCorrection(this.history, this.body, server, this.engine, this.world);
     this.body = out.state;
     this.history = out.history;

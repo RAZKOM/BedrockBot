@@ -47,6 +47,8 @@ export interface LiquidCell {
  *   `mob_effect` packets, the history keeps them so replays reproduce them)
  * - `useItem` (Track RF40): an item is in use (a bite): the move is scaled by PHYSICS.itemUseScale and the body does
  *   not sprint, as the server slows it (the input loop sets it from `setItemUse`, the history keeps it)
+ * - `useScale` (Track RF50): the scale of a move with `useItem` when the server's own differs from PHYSICS.itemUseScale
+ *   (the input loop learns it from a correction in a steady bite: InputLoop `learnUseScale`)
  */
 export interface MoveCommand {
   forward: number;
@@ -60,6 +62,7 @@ export interface MoveCommand {
   boostStart?: number;
   effects?: MoveEffects;
   useItem?: boolean;
+  useScale?: number;
 }
 
 export const IDLE_COMMAND: Readonly<MoveCommand> = Object.freeze({

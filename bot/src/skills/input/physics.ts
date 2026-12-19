@@ -32,7 +32,9 @@ export const PHYSICS = Object.freeze({
   /**
    * Move vector scale while an item is in use (a bite; Track RF40, e2e rf40-walkway on BDS 1.26.60): the server's
    * velocity in a bite, walking or sprinting alike (no sprint), 0.0216 a tick after friction, 0.1833 of the walk's
-   * 0.1179. Measured, not a known constant: 0.2 left the model 0.047 ahead after 13 ticks of a bite.
+   * 0.1179. Measured, not a known constant: 0.2 left the model 0.047 ahead after 13 ticks of a bite. Track RF50: a
+   * Realm's server moved a body in a bite at 0.0204 a tick (every steady correction in a bite, 2 checks), BDS 1.26.60
+   * at 0.0215: the input loop learns the server's own from a correction in a steady bite (`MoveCommand.useScale`).
    */
   itemUseScale: 0.1833,
   jumpVelocity: 0.42,
@@ -362,7 +364,7 @@ function clamp(v: number, lo: number, hi: number): number {
  * The processed move vector the client reports and the server simulates: x = left (+) / right (-),
  * z = forward (+) / back (-); normalized when longer than 1, x 0.3 while sneaking.
  */
-export function moveVectorOf(cmd: Pick<MoveCommand, 'forward' | 'strafe' | 'sneak' | 'useItem'>): { x: number; z: number } {
+export function moveVectorOf(cmd: Pick<MoveCommand, 'forward' | 'strafe' | 'sneak' | 'useItem' | 'useScale'>): { x: number; z: number } {
   let x = clamp(-cmd.strafe, -1, 1);
   let z = clamp(cmd.forward, -1, 1);
   const len = Math.hypot(x, z);
@@ -375,8 +377,9 @@ export function moveVectorOf(cmd: Pick<MoveCommand, 'forward' | 'strafe' | 'snea
     z *= PHYSICS.sneakScale;
   }
   if (cmd.useItem) {
-    x *= PHYSICS.itemUseScale;
-    z *= PHYSICS.itemUseScale;
+    const scale = cmd.useScale ?? PHYSICS.itemUseScale;
+    x *= scale;
+    z *= scale;
   }
   // + 0 turns -0 into 0
   return { x: f32(x) + 0, z: f32(z) + 0 };

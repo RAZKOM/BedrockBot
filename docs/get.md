@@ -145,7 +145,9 @@ Within 64 blocks of home, `!get <item> [n]` for one item takes it from the chest
 box it carries), then makes only what they lack the usual way: a craft, a gather, a mine, a hunt. A word for several
 kinds (`wood`, `food`) and a field's round (`!get wheat` with no count) are made as before, and so is a kind a build
 keeps for itself. Farther from home it takes only from a box it carries and makes the rest where it is, naming
-`!bring` when the chests hold enough.
+`!bring` when the chests hold enough. What lies in a shulker box at home is taken out of the box at its chest and the
+box goes back into that chest with the rest (a box comes along only when the take empties it); `!bring` brings whole
+boxes instead.
 
 A tool, a weapon or a piece of armour comes only plain: an enchanted one at home is yours, and `!bring` takes it.
 When the chests hold only enchanted ones, the bot says so and makes a plain one.
@@ -264,7 +266,7 @@ picked up again, box full`. A `!get` job that ends within 8 blocks of home is fo
 | | `!get <item> [n]` | `!bring <item> [n] [to <player>\|home]` |
 |---|---|---|
 | makes or moves | makes new items (gathers, mines, hunts, farms) | moves items already stored in the chests at home |
-| takes from chests | near home the item asked for first (gear plain only), then makes the rest; a bow and arrows from anywhere | only from chests (half a box or more: whole boxes first; less: loose stacks, then a few out of a box), enchanted pieces too |
+| takes from chests | near home the item asked for first (gear plain only; out of a box at its chest, the box left there), then makes the rest; a bow and arrows from anywhere | only from chests (half a box or more: whole boxes first; less: loose stacks, then a few out of a box), enchanted pieces too |
 | ends | where the job ends; at home `!unload` / the `autoUnload` chore put it away | within 2 blocks of the player; `home`: at home; the console or a player not online: at home within 64 blocks of it, else refused (from the ender chest: kept where the bot stands) |
 | stock known | far from home, the reply names `!bring` when the chests already hold n | the reply says what is short |
 

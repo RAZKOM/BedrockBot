@@ -147,9 +147,9 @@ export function takesWhole(left: number, half: number): boolean {
  * a box holding `inside` of the item (`total` items in all) is taken whole with `left` still needed: mostly
  * full of it for a big need, or nothing but the item and no more than is needed (see the file comment).
  */
-export function wholeOk(inside: number, total: number, left: number, half: number): boolean {
+export function wholeOk(inside: number, total: number, left: number, half: number, extract = false): boolean {
   if (inside <= 0) return false;
-  return (takesWhole(left, half) && inside >= half) || (inside === total && inside <= left);
+  return (!extract && takesWhole(left, half) && inside >= half) || (inside === total && inside <= left);
 }
 
 /** the box to take items out of: the one holding enough with the least of it, else the fullest (indices into `counts`). */
@@ -186,8 +186,13 @@ export interface BringPlan {
 
 const dist = (r: Vec3, o: Vec3 | undefined): number => (o ? Math.hypot(r.x + 0.5 - o.x, r.y + 0.5 - o.y, r.z + 0.5 - o.z) : 0);
 
-/** The plan (see the file comment): nearest chests first; big needs take full boxes first, small ones take items out of a box. */
-export function planBring(records: readonly ChestRecord[], item: BringItem, want: number, carried: number, origin?: Vec3, rank?: (r: ChestRecord) => number): BringPlan {
+/**
+ * The plan (see the file comment): nearest chests first; big needs take full boxes first, small ones take items out of a box.
+ * `extract` (Track RF50, a `!get` take: Realm check 46): no box is taken whole unless the take empties it; the items come
+ * out of it at the chest and the box goes back (on the Realm `!get carrot 900` took a box of 1 728 whole, emptied it
+ * partly where the bot stood and the next unload filed the box of 828 in another chest).
+ */
+export function planBring(records: readonly ChestRecord[], item: BringItem, want: number, carried: number, origin?: Vec3, rank?: (r: ChestRecord) => number, extract = false): BringPlan {
   const need = Math.max(0, want - carried);
   // (Track RF21, F4: `rank`, a chest ranked higher first, then the nearest: the best bow across the home chests)
   const list = sourceRecords(records).sort((a, b) => (rank ? rank(b) - rank(a) : 0) || dist(a, origin) - dist(b, origin));
@@ -215,7 +220,7 @@ export function planBring(records: readonly ChestRecord[], item: BringItem, want
     }
   };
   // a big need: boxes mostly full of the item before the loose stacks
-  whole(half);
+  if (!extract) whole(half);
   for (const r of list) {
     if (left <= 0) break;
     const n = Math.min(left, countOf(item, r.contents));
@@ -227,7 +232,7 @@ export function planBring(records: readonly ChestRecord[], item: BringItem, want
   // out of one box at a time
   while (left > 0) {
     for (const b of [...boxes].sort((x, y) => y.n - x.n || x.ri - y.ri)) {
-      if (b.used || !wholeOk(b.n, b.total, left, half)) continue;
+      if (b.used || !wholeOk(b.n, b.total, left, half, extract)) continue;
       b.used = true;
       src(b.r, b.n, true);
       left -= b.n;

@@ -91,6 +91,12 @@ export interface EnsureOptions {
   pick?: WithdrawRequest['pick'];
   /** false skips the carried boxes (the stock rule chose the home chests: a box would give any elytra, worn too). Default true. */
   boxes?: boolean;
+  /**
+   * Track RF50: the home route takes no box whole unless the take empties it (WithdrawRequest.extract): the items come out
+   * of it at its chest and the box goes back there (`!get`'s take: on the Realm a box of 1 728 carrots came along whole
+   * for 900 and was filed elsewhere by the next unload).
+   */
+  extract?: boolean;
 }
 
 export interface EnsureResult {
@@ -209,7 +215,7 @@ export class Supply {
       const before = res.loose;
       const homeBefore = this.available(ns).home;
       const carriedBefore = this.carried(ns);
-      const w = await this.d.withdraw(cancelled, { item: { word: ns[0] ?? '', names: ns, boxes: false }, want: n, ...(opts.spare ? { spare: opts.spare } : {}), ...(opts.pick ? { pick: opts.pick } : {}) });
+      const w = await this.d.withdraw(cancelled, { item: { word: ns[0] ?? '', names: ns, boxes: false }, want: n, ...(opts.spare ? { spare: opts.spare } : {}), ...(opts.pick ? { pick: opts.pick } : {}), ...(opts.extract ? { extract: true } : {}) });
       res.loose = this.loose(ns);
       res.fromHome = Math.max(0, res.loose - before);
       const room = roomLine(w);

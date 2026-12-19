@@ -312,6 +312,28 @@ use ends the server's sprint on BDS and the client's flags start the next. Withi
 correction's log line says the model's sprint, the sprint key, forward and when the use was let go (`...; sprint off,
 key off, forward 1, the use let go 37 ticks ago`), so a Realm check can tell which rule the server applied.
 
+Track RF50 (Realm check 46) read those lines: corrections of 0.15 to 0.2 came 7 to 10 inputs after a let-go with the
+sprint key on, the model ahead along the leg walked before a turn, and 0.94 where a body that far behind still stood
+against an open door's panel the model had passed (the server's body overlapping the panel's edge of the cell, the
+model's clear of it). The eater lets go by its own count (the food's use ticks from the click), and the server's
+`action` off is stamped with the input its use ended after; on bds-home it comes 1 input before the let-go (3 of 3,
+e2e `rf50` `useend`), on the Realm bites read `done after 33/34 ticks` and the model sprinted from the let-go while the
+server still slowed the body. The `off` now also re-simulates the inputs from the let-go up to its input slowed, with no
+sprint (`InputLoop` `useEnded`; the inputs after it unslowed, as before), and the correction line says how far the end
+came after the let-go (`..., the server's end 2 after`). The door corner on its own is no fault of the model: walks
+through an open door in a wall, west after a diagonal approach, took no correction with no bite (4 of 4) and 0.017
+with a bite ending just before the door (4 of 4, e2e `rf50` `corner`).
+
+The pace in a bite differs by server: every steady correction in a bite on the Realm showed the body at 0.0204 a tick
+(checks 45 and 46), bds-home moves it at 0.0215 (the model 0.0216): the model was 0.02 to 0.05 ahead at each correction
+in a bite, and on stairs a body 0.047 ahead had stepped up a half block where the server's, 0.001 short of the step,
+had not (0.50 in y; the step-up itself is the same with or without a use, only reached sooner). A correction taken
+after `USE_SCALE_STEADY` (12) inputs of a bite with the same keys, on the ground, its velocity the model's direction,
+teaches the server's scale (`learnUseScale`: the model's scale times the speeds' ratio, within `USE_SCALE_MIN` 0.15 and
+`USE_SCALE_MAX` 0.21, a change of 1 % or more): the inputs after it and every later bite of the session move at it
+(`MoveCommand.useScale`), logged once (`input loop: the server moves a body in a bite at 0.0204 a tick, the model at
+0.0216: item use scale 0.1731 from now on (was 0.1833)`), and the correction lines say it (`..., use scale 0.1731`).
+
 A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
 what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,
 factor, slowTicks)`). One that ends in the air hurts from there: 20 blocks with the effect for the fall's first 23 ticks

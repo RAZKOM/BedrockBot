@@ -28,7 +28,7 @@ export interface Box {
 }
 
 /** A fake home: containers by position, an inventory, skills that act on them. */
-export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; bite?: HomeDeps['bite'] }) {
+export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; bite?: HomeDeps['bite']; freshWindow?: boolean }) {
   const boxes = new Map<string, Box>();
   for (const [k, c] of Object.entries(o.containers)) {
     const size = c.size ?? 27;
@@ -56,6 +56,15 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     drop = { name: b.kind, raw: nbt(b.slots.filter((x): x is ItemStack => !!x).map((x) => ({ name: x.name, count: x.count })), b.display) };
   };
   let windowOf: Box | undefined;
+  /**
+   * Track RF50: `freshWindow`: every move replaces the open window's slot list with a new one, as the server's
+   * inventory_content for an open window does (the view the open returned keeps the old list).
+   */
+  const refresh = (b: Box): void => {
+    if (!o.freshWindow) return;
+    b.slots = [...b.slots];
+    b.raws = [...b.raws];
+  };
   let cancelAt: string | undefined;
   let cancelled = false;
   const parse = (k: string): Vec3 => {
@@ -97,7 +106,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
       windowOf = undefined;
       return true;
     },
-    snapshot: (v) => snapshotOf(v.slots, (i) => windowOf?.raws[i]),
+    snapshot: (v) => snapshotOf(o.freshWindow && windowOf ? windowOf.slots : v.slots, (i) => windowOf?.raws[i]),
     depositSlots: async (v: ContainerView, moves, opts) => {
       const b = windowOf!;
       const moved: Record<string, number> = {};
@@ -121,6 +130,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
           moved[it.name] = (moved[it.name] ?? 0) + n;
           total += n;
           left -= n;
+          refresh(b);
         }
       }
       void v;
@@ -137,6 +147,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
       invRaws[to] = b.raws[slot];
       b.slots[slot] = it.count - n > 0 ? { ...it, count: it.count - n } : null;
       if (!b.slots[slot]) b.raws[slot] = undefined;
+      refresh(b);
       void v;
       return { ok: true, moved: n, to };
     },
@@ -187,7 +198,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
   const home = o.home ?? { x: 0, y: 0, z: 0 };
   const logistics = new HomeLogistics({
     skills,
-    inventory: { slots: inv, rawItem: (w, s) => (w === 0 ? invRaws[s] : windowOf?.raws[s]) },
+    inventory: { slots: inv, rawItem: (w, s) => (w === 0 ? invRaws[s] : windowOf?.raws[s]), ...(o.freshWindow ? { window: (id: number) => (id === 5 && windowOf ? { slots: windowOf.slots } : undefined) } : {}) },
     world: {
       find: (pred, opts) =>
         [...boxes.keys()]

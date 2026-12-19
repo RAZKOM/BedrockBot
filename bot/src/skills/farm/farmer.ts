@@ -2196,6 +2196,10 @@ export class FarmTask {
   private stashLine(chest: Vec3, moved: Readonly<Record<string, number>>): string {
     const inv = this.d.world.inventory;
     const what = Object.entries(moved).filter(([, v]) => v > 0).map(([k, v]) => `${countText(v)} ${k}`).join(', ');
+    // Track RF50: a chest that took only part: what is still over the keep (the stash goes on), not `keeping` all carried
+    const over = this.surplusCounts();
+    const more = Object.entries(over).filter(([k]) => (moved[k] ?? 0) > 0).map(([k, v]) => `${countText(v)} ${k}`);
+    if (more.length) return `farm: stored ${what} in the chest at ${fmt(chest)}; ${more.join(', ')} more to store`;
     const kept = [...SEEDS].filter((s) => inv.count(s) > 0 && (moved[s] ?? 0) > 0).map((s) => `${countText(inv.count(s))} ${s}`);
     return `farm: stored ${what} the field needs no more in the chest at ${fmt(chest)}${kept.length ? ` (keeping ${kept.join(', ')})` : ''}`;
   }
@@ -3315,21 +3319,36 @@ export class FarmTask {
     // Track RF46 (Realm check 43): past the chests in view near the start or the bot, the ones the run stored in and the
     // remembered ones near the field (stashChest): on the Realm the field's own chests stood 26 to 30 off the start and
     // the run ended with 206 carrots over the keep, 65 off home, and no line.
+    // Track RF50 (Realm check 46): the stash goes on until the surplus is stored or no chest is left. On the Realm the run
+    // ended by the field's east end, findChest chose a hut's chest 21 off as the crow flies (a 118.7-block walk), it took
+    // 85 and was full, and the stash returned as soon as anything was stored: 850 over the keep stayed carried with no
+    // line and no walk home. The order is the run's own: the chest it deposited in, the chests it stored in near the field
+    // (the trip home's field chest was 350 66 -31), then findChest's nearest in view, then the remembered ones near the
+    // field. A chest dropped (full, no way, did not open, took nothing) hands on to the next; one the owner named is the
+    // only one; a walk cut by a fight ends the stash.
     let tries = 0;
-    for (; tries < CHEST_CHOICES; tries++) {
-      const chest = this.findChest() ?? this.stashChest();
+    for (; tries < CHEST_CHOICES && this.surplusLeft(); tries++) {
+      const chest = this.stashNext();
       if (!chest) break;
-      if (await this.depositTrip(gen, chest, true)) return;
-      if (!this.alive(gen) || this.paused || this.chest === chest) {
+      const stored = await this.depositTrip(gen, chest, true);
+      if (!this.alive(gen) || this.paused) return;
+      if (this.chest !== chest) continue; // (dropped: the next one)
+      if (this.opts.chest || !stored) {
         tries++;
-        break; // (a chest the owner named, or the trip cut)
+        break; // (the chest the owner named, or the walk cut)
+      }
+      if (this.surplusLeft()) {
+        // stored part and not full (a deposit error): not this one again
+        this.depositWhy = `the chest at ${fmt(chest)} took only part`;
+        this.dropChest(chest, 'it took only part');
       }
     }
     if (!this.alive(gen) || this.paused) return;
     const left = this.surplusCounts();
     if (Object.keys(left).length === 0) return;
     this.unstashed = left;
-    const why = tries > 0 ? (this.depositWhy ?? 'no chest took them') : 'no chest near the field';
+    const last = this.depositWhy ?? 'no chest took them';
+    const why = tries > 1 ? `${plural(tries, 'chest')} tried, ${last}` : tries > 0 ? last : 'no chest near the field';
     const after = this.opts.afterStash?.();
     const tail = after === 'walk' ? '; I take them home' : after === 'chore' ? '; the home chore stores them' : after === 'far' ? '; home is too far to walk them there (!home go)' : '';
     this.say(`farm: ${Object.entries(left).map(([k, v]) => `${countText(v)} ${k}`).join(', ')} over what I keep not stored: ${why}${tail}`);
@@ -3345,12 +3364,22 @@ export class FarmTask {
   private readonly storedIn = new Map<string, Vec3>();
 
   /**
-   * Track RF46: the end's stash past findChest: a chest the run stored in, else a container the home logistics remember,
-   * within FIELD_CHEST_NEAR across of the farmland the run saw (FIELD_CHEST_DY up or down); not one the run dropped or an
-   * earlier run found no way to, nor one remembered full with no room for the surplus. Nearest to the bot first; it
-   * becomes the run's chest (a failed trip drops it as findChest's).
+   * Track RF50: the end stash's next chest: the run's chest, then one the run stored in near the field (`run`), then
+   * findChest's nearest in view, then a remembered one near the field (`known`).
    */
-  private stashChest(): Vec3 | undefined {
+  private stashNext(): Vec3 | undefined {
+    if (this.chest) return this.chest; // (the run's chest, or the one the owner named)
+    return this.stashChest('run') ?? this.findChest() ?? this.stashChest('known');
+  }
+
+  /**
+   * Track RF46: the end's stash past findChest: a chest the run stored in (`run`), else a container the home logistics
+   * remember (`known`), within FIELD_CHEST_NEAR across of the farmland the run saw (FIELD_CHEST_DY up or down); not one the
+   * run dropped or an earlier run found no way to, nor one remembered full with no room for the surplus. Nearest to the
+   * bot first; it becomes the run's chest (a failed trip drops it as findChest's). Track RF50: `run` comes before
+   * findChest's pick (a chest in view may be a long walk round a wall), `known` after it.
+   */
+  private stashChest(which: 'run' | 'known'): Vec3 | undefined {
     const box = this.seenBox();
     const me = this.d.position();
     if (!box || !me) return undefined;
@@ -3360,15 +3389,15 @@ export class FarmTask {
     const left = Object.keys(this.surplusCounts());
     const room = (c: FarmChestRecord): boolean => c.size === 0 || c.free > 0 || left.some((k) => (c.room[k] ?? 0) > 0);
     const out = new Map<string, Vec3>();
-    for (const [k, p] of this.storedIn) if (usable(p)) out.set(k, p);
+    if (which === 'run') for (const [k, p] of this.storedIn) if (usable(p)) out.set(k, p);
     const center = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 };
     // (the query a little wider than the box's corner: the memory measures to cell centres; `near` decides)
     const reach = Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) / 2 + FIELD_CHEST_NEAR * Math.SQRT2 + 2;
     const passed: string[] = [];
-    const memory = this.d.chests?.();
+    const memory = which === 'known' ? this.d.chests?.() : undefined;
     for (const c of memory?.near(center, reach) ?? []) {
       const p = { x: c.x, y: c.y, z: c.z };
-      if (out.has(posKey(p))) continue;
+      if (out.has(posKey(p)) || this.storedIn.has(posKey(p))) continue;
       const block = this.d.world.blockAt(p)?.name;
       const why = c.kind.includes('shulker') ? 'a shulker box' : !near(p) ? 'not near the field' : !usable(p) ? 'dropped' : !room(c) ? 'full' : block && !/chest|barrel/.test(block) ? `${block} there now` : undefined;
       if (why) passed.push(`${fmt(p)} ${why}`);
@@ -3377,6 +3406,7 @@ export class FarmTask {
     const d2 = (p: Vec3): number => (p.x + 0.5 - me.x) ** 2 + (p.z + 0.5 - me.z) ** 2;
     const pick = [...out.values()].sort((a, b) => d2(a) - d2(b))[0];
     if (!pick) {
+      if (which === 'run') return undefined;
       this.log.info(`farm: no chest near the field for the seeds left (${memory ? `${plural(passed.length, 'remembered container')} near it${passed.length ? `: ${passed.slice(0, 4).join(', ')}` : ''}` : 'no chest memory'})`);
       return undefined;
     }
@@ -3461,7 +3491,8 @@ export class FarmTask {
     const full = r.reason === 'container_full';
     // Track RF45: a chest dropped before this one is no error of the run once the harvest is stored (on the Realm the done
     // line's detail named `goto chest: I can't find a way ... to the chest at 341 69 -45` though the run stored fine)
-    if (r.total > 0 && /^(goto|open) chest: /.test(this.lastError ?? '')) this.lastError = undefined;
+    // (Track RF50: and a full chest before it: the end's stash goes on to the next chest)
+    if (r.total > 0 && /^((goto|open) chest|deposit): /.test(this.lastError ?? '')) this.lastError = undefined;
     if (r.total > 0) this.say(end ? this.stashLine(chest, r.moved) : this.depositLine(chest, r.moved, first, full));
     if (!r.ok) this.lastError = `deposit: ${r.reason}`;
     if (full) {
