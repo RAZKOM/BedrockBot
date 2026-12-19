@@ -54,6 +54,11 @@ export interface VaultOpsDeps {
   surplus?(name: string, planned?: ReadonlyMap<string, number>): number;
   /** Of `name`, what the chests at home hold that the vault may take (by the memory). */
   atHome?(name: string, plain: boolean): number;
+  /**
+   * Track RF47: up to `n` more of `name` made loose after the surplus and the home stock (rockets: crafted from the loose
+   * paper, gunpowder and sugar cane at home, skills/home/vault-rockets.ts); how many came, what they used, why fewer.
+   */
+  make?(name: string, n: number, cancelled: () => boolean): Promise<VaultMade>;
   /** One empty shulker box with no name out of the chests at home: its slot, or why none. */
   spareBox?(cancelled: () => boolean): Promise<number | string>;
   /** A carried box of this kind may become a vault box (not a kind a build places). */
@@ -61,6 +66,15 @@ export interface VaultOpsDeps {
   /** Keep the automatic armour step off until the release (SurvivalKit.holdArmour): armour for the emergency box. */
   holdArmour?(): () => void;
   log?: Logger;
+}
+
+/** Track RF47: what a `make` gave (rockets crafted for the box). */
+export interface VaultMade {
+  got: number;
+  why?: string | undefined;
+  /** The materials the crafts used, by name; sugar cane made into paper apart. */
+  used?: Record<string, number>;
+  cane?: number;
 }
 
 /** What one fill step did. */
@@ -73,6 +87,8 @@ export interface VaultPass {
   /** Gathered and still carried (the box did not take them). */
   left?: Record<string, number>;
   interrupted?: boolean;
+  /** Track RF47: made for the box (rockets crafted): the item, how many, from what. */
+  made?: { item: string; n: number; used: Record<string, number>; cane: number };
 }
 
 /** What a take out of a theme box gave. */
@@ -223,13 +239,24 @@ export class VaultOps {
         }
         if (left <= 0) break;
         const home = this.d.atHome?.(name, nd.need.plain === true) ?? 0;
-        if (home <= 0 || !this.d.fromHome) continue;
-        const r = await this.d.fromHome(name, Math.min(left, home), (st) => this.accepts(nd.need, st), cancelled, nd.need.plain === true);
+        if (home > 0 && this.d.fromHome) {
+          const r = await this.d.fromHome(name, Math.min(left, home), (st) => this.accepts(nd.need, st), cancelled, nd.need.plain === true);
+          if (cancelled()) return stop();
+          if (r.got > 0) {
+            want.push({ name, n: r.got, need: nd.need });
+            left -= r.got;
+          } else if (r.why) homeWhy.push(`${name}: ${r.why}`);
+        }
+        // Track RF47: the rest made (rockets crafted from the loose stock at home, the flight kit's round kept)
+        if (left <= 0 || !this.d.make) continue;
+        const m = await this.d.make(name, left, cancelled);
         if (cancelled()) return stop();
-        if (r.got > 0) {
-          want.push({ name, n: r.got, need: nd.need });
-          left -= r.got;
-        } else if (r.why) homeWhy.push(`${name}: ${r.why}`);
+        if (m.got > 0) {
+          const n = Math.min(m.got, left);
+          want.push({ name, n, need: nd.need });
+          left -= n;
+          pass.made = { item: name, n: m.got, used: m.used ?? {}, cane: m.cane ?? 0 };
+        } else if (m.why) homeWhy.push(`${name}: none made, ${m.why}`);
       }
     }
     if (!want.length) return { ...pass, why: `nothing for the ${t.theme} box came out of the chests at home${homeWhy.length ? ` (${homeWhy.slice(0, 2).join('; ')})` : ''}` };

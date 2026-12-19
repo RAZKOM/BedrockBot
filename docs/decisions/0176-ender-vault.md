@@ -94,3 +94,36 @@ with a gap `!vault fill` filled in 6 s, then held 16 more on a drowned killed lo
   answers out after 15 s (then it holds only within 6 blocks and in sight), and names the mob it waits for; the vault's
   `not now` gives way when nothing is due.
 - `only enchanted at home` is said for a plain need whose kind lies at home only enchanted.
+
+## Addendum (2026-12-19): the rockets box filled with rockets the bot makes (Track RF47)
+
+On a Realm (check 42b) the rockets theme sat at 112/256 for good: every rocket at home was in the owner's boxes (the RF36
+addendum: a box of rockets is the owner's store and stays closed), and the 64 the bot carried were its own reserve; the
+home held about 63 000 gunpowder and 318 paper loose. The owner's idea: the vault keeps a rocket supply of its own as
+an emergency store. Decided:
+
+- When the rockets box is short after the bot's surplus and the loose rockets at home, the fill crafts the rest with
+  `!rockets`'s chain (decision 0097: 1 paper and 1 gunpowder for 3, paper from sugar cane at a crafting table when the
+  paper is short) and puts them in as any rocket. The materials are the loose stock of the chests at home and what the
+  bot carries beyond its own; never a box's contents, a machine's chest or a kind a build keeps.
+- The flight kit's own batch stays: ceil(`fireworksKeep` / 3) paper and gunpowder (decision 0097 point 8) are never
+  crafted away from the carried and home stock together, and its carried part stays carried, so the bot can still make
+  its own rockets. Its carried rockets never go in beyond the surplus over `fireworksKeep`.
+- A step makes the box's short at most (rounded up to a whole craft), as much as the inventory has room for, within
+  3 minutes. Paper is the scarce input on the Realm (318 against 63 000 gunpowder), so `!vault status` names what
+  limits the make (`paper: 12 left`); with none to make the vault's reason says why (`rockets: only in boxes at home,
+  none to make (paper: none at home)`).
+- A craft that made nothing is logged once and not tried again for an hour (as a take from home that gave none), with
+  the wait in `!vault status`. The chore (`autoVault`) and `!vault fill` both make them; the chore logs one line
+  (`vault chore: made 144 rockets for the rockets box (48 paper, 48 gunpowder)`).
+
+Measured: unit `bot/test/unit/rf47.test.ts` (14 cases; it cannot load on c87dc066, which has no vault-rockets module).
+e2e `home-vault-rockets` on bds-home (BDS 1.26.60.6; 128 paper, 128 gunpowder and an empty box loose in a chest, an
+owner's box of 1 728 rockets in another, the bot carrying 64 rockets, 22 paper and 22 gunpowder): with `autoVault` on
+and the kit `rockets 96` the chore's first pass read the ender chest and logged `vault chore: read my ender chest; made
+96 rockets for the rockets box (32 paper, 32 gunpowder)` 13.6 s after the setting (the craft 0.6 s, 2 batches); the
+chest kept 96 of each, the owner's box was never opened, the bot still carried its 64, 22 and 22. With the paper gone
+and the kit `rockets 192`, `!vault status` said `vault: rockets 96/192: none to make (paper: none left over my own 22)`
+and `!vault fill` `vault: rockets: only in boxes at home, none to make (paper: none left over my own 22); rockets
+96/192`, nothing crafted. 2 of 2 cases pass in each of 2 runs; on c87dc066 both fail (the chore only read the ender
+chest and stayed at `rockets: only in boxes at home`).

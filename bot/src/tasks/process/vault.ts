@@ -16,6 +16,8 @@ import type { Logger } from '../../log.ts';
 import type { HomeAreaLook } from '../../skills/home/reach.ts';
 import { nextVaultStep, vaultComplete, type VaultAvail, type VaultCard, type VaultDiff, type VaultStep } from '../../skills/home/vault.ts';
 import type { VaultPass } from '../../skills/home/vault-ops.ts';
+import { usedWords } from '../../skills/home/vault-rockets.ts';
+import { ROCKET } from '../../skills/fly/rockets.ts';
 import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
 import { choreStart, cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus } from './manager.ts';
@@ -77,7 +79,17 @@ export function passWords(p: VaultPass): string {
   const n = Object.values(p.moved).reduce((a, v) => a + Math.max(0, v), 0);
   if (p.step.kind === 'bulk') return p.ok ? `put in ${plural(n, 'empty box', 'empty boxes')}` : `putting in empty boxes failed: ${p.why ?? 'no reason'}`;
   const what = `${p.step.kind === 'make' ? 'made' : 'topped up'} the ${p.step.theme} box`;
-  return p.ok ? `${what}${n ? ` (${plural(n, 'item')})` : ''}` : `${what.replace(/^(made|topped up)/, (w) => (w === 'made' ? 'making' : 'topping up'))} failed: ${p.why ?? 'no reason'}`;
+  if (!p.ok) return `${what.replace(/^(made|topped up)/, (w) => (w === 'made' ? 'making' : 'topping up'))} failed: ${p.why ?? 'no reason'}`;
+  // Track RF47: rockets crafted for the box: `made 144 rockets for the rockets box (48 paper, 48 gunpowder)`
+  const m = p.made;
+  if (m && m.n > 0) {
+    const crafted = plural(m.n, m.item === ROCKET ? 'rocket' : m.item);
+    const from = usedWords(m.used, m.cane);
+    const inBox = p.moved[m.item] ?? 0;
+    // the short line only when what went in is just the crafted ones (else the items in and what was made)
+    return n === inBox && inBox === m.n ? `made ${crafted} for the ${p.step.theme} box (${from})` : `${what} (${plural(n, 'item')}; made ${crafted} from ${from})`;
+  }
+  return `${what}${n ? ` (${plural(n, 'item')})` : ''}`;
 }
 
 /** Up to `max` steps of the vault (`!vault fill`, the chore's pass: one step). */

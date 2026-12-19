@@ -258,6 +258,11 @@ export interface VaultAvail {
    * at home` with 5 diamond leggings and 6 boots there, all enchanted).
    */
   enchanted?(names: readonly string[]): number;
+  /**
+   * Track RF47: why none of `names` can be made now (rockets: crafted from the loose stock at home; `paper: none at
+   * home`), undefined when the theme makes none of them; `have` counts what can be made.
+   */
+  makeWhy?(names: readonly string[]): string | undefined;
 }
 
 export type VaultStep =
@@ -290,6 +295,17 @@ export function nextVaultStep(d: VaultDiff, a: VaultAvail): { step?: VaultStep; 
       if (none.length) shortWhy.push(`${t.theme}: ${words(none)}not at home`);
       if (enchanted.length) shortWhy.push(`${t.theme}: ${words(enchanted)}only enchanted at home (the box takes plain ones)`);
       if (inBoxes.length) shortWhy.push(`${t.theme}: ${words(inBoxes)}only in boxes at home`);
+      // Track RF47: and why it makes none (rockets: `rockets: only in boxes at home, none to make (paper: none at home)`)
+      const makes = short.flatMap((n) => {
+        const w = a.makeWhy?.(n.need.names);
+        return w ? [w] : [];
+      });
+      if (makes.length) {
+        const k = shortWhy.length - 1;
+        const tail = `none to make (${makes.join('; ')})`;
+        if (k >= 0 && shortWhy[k]!.startsWith(`${t.theme}: `)) shortWhy[k] = `${shortWhy[k]}, ${tail}`;
+        else shortWhy.push(`${t.theme}: ${tail}`);
+      }
       continue;
     }
     if (t.slot !== undefined) return { step: { kind: 'top', theme: t.theme, slot: t.slot }, why: '' };

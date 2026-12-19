@@ -711,6 +711,7 @@ Decision 0176, Track EV1. The ender chest's 27 slots kept as shulker boxes by th
 | `skills/home/vault-kit.ts` | `VaultKit` and the `vaultKit` setting's parse (`parseVaultKit`: name and count pairs, `off` = 0, each up to `VAULT_KIT_MAX`; the emergency box's stacks, `EMERGENCY_FIXED_STACKS` 9 plus food, blocks and torches by 64, at most 27) |
 | `skills/home/vault.ts` | pure: `themeNeeds` (the kit per theme), `readLedger` (the slots and labels to boxes), `vaultDiff`, `nextVaultStep`, `rekitWhy`, the chat words (`vaultLine`, `themeWords`, `bulkWords`) and the panel's `VaultCard` |
 | `skills/home/vault-ops.ts` | `VaultOps`: `fill` (one step), `takeFrom` (a theme box out, its items taken, the box back), `swap` (the stash step's), `accepts` (what may go in) |
+| `skills/home/vault-rockets.ts` | pure (Track RF47): `planVaultRockets` (the rockets a step makes, from what, what limits it), `flightRound`, `rocketMakeLine` (`!vault status`), `usedWords`; `VAULT_CRAFT_MS` |
 | `tasks/process/vault.ts` | `runVault` (`!vault fill`'s steps and the chore's pass), `VaultChore`, `VaultControl` (the fly command's refill and the panel's card) |
 | `tasks/process/silk.ts` | `!get silk_touch_pickaxe`: `silkStock`, `silkPrecheck`, `makeSilkPickaxe` |
 | `chat/commands-vault.ts` | the wiring: `!vault`, the deps of all the above, the re-kit hook, the stash step's `vault`, the Silk Touch job's hook in `GetController` |
@@ -741,6 +742,31 @@ items into the theme's box (taken out of the ender chest when the theme has one,
 from the spare boxes at home), the box back in and labelled. While the emergency box is filled the survival kit's
 automatic armour step is held (`SurvivalKit.holdArmour`): on bds-home the gathered iron armour was worn on the way and
 never reached the box. What was gathered and did not fit stays carried; the next unload puts it away.
+
+**The rockets it makes** (Track RF47, decision 0176 addendum). On a Realm (check 42b) the rockets theme stayed at
+112/256 for good: every rocket at home was in the owner's boxes, which the vault never opens, and the bot's own were its
+reserve, while about 63 000 gunpowder and 318 paper lay loose there. The fill now has a third source after the surplus
+and the loose home stock, `VaultOpsDeps.make` (asked for each need name; the wiring makes rockets only). The wiring
+(chat/commands-vault.ts `craftRockets`) plans with `planVaultRockets`: the materials are the loose paper, gunpowder and
+sugar cane the vault may take at home (`atHome`: reachable, read, no machine's chest, no kind a build keeps) and the
+carried ones; `flightRound` (ceil(`fireworksKeep` / 3), the unloader's `rocket_reserve`) of each stays in the carried
+and home stock together, and its carried part stays carried (the crafts use the carried materials over it first, then
+the home's); sugar cane is kept for the round's paper the paper does not cover. The crafts are the box's short rounded
+up to a whole craft (the one or two over stay the bot's own), capped by the room (the materials taken, the paper made,
+the rockets made, `VAULT_CRAFT_SPARE` 2 slots kept for the box). The materials come through `Supply.ensure` (`home`,
+`boxes: false`, `looseOnly`, the machine skip), paper from cane through the crafter at a table carried or near, the
+rockets through the crafter with `!rockets`'s plain recipe (1 paper and 1 gunpowder, flight 1, decision 0097), all
+within `VAULT_CRAFT_MS` (3 min); the crafted rockets are gathered items like any other, so the box step takes them (from
+the slots the pass gained first). `passWords` says `made 144 rockets for the rockets box (48 paper, 48 gunpowder)` when
+only the crafted ones went in, else `topped up the rockets box (192 items; made 66 rockets from 22 paper, 22
+gunpowder)`. The step choice counts what can be made (`VaultAvail.have`), and with none it says why after the theme's
+other reason (`VaultAvail.makeWhy`: `rockets: only in boxes at home, none to make (paper: none at home)`). A craft that
+made nothing (the materials did not come out, no table, the craft refused) sets a wait of `CRAFT_MISS_MS` (an hour, as
+a home take that gave none) logged once; meanwhile nothing counts as makeable and `!vault status` says `rockets
+112/256: no crafting for 52 min more (the last craft: ...)`. `!vault status` has a rockets line while the box is short of
+what the surplus and loose home rockets cover (`rocketMakeLine`: `I can make all 144 (48 paper, 48 gunpowder at home)`,
+`I can make 36 (paper: 12 left)`, `none to make (paper: none at home)`). The owner's boxes are never opened and the
+carried rockets never go in beyond the surplus over `fireworksKeep`, as before.
 
 **The chore** (`VaultChore`, persistent, chore priority, `autoVault` off): at home (the home area), by day
 (`isChoreTime`), with no user process, no hostile within `VAULT_THREAT` 24 that can reach the bot (`choreThreatOf`),
@@ -795,7 +821,12 @@ age and free slots, each theme's `have/want` and what it lacks, the bulk boxes, 
 state.
 
 **Tests.** `bot/test/unit/ev1.test.ts` (the setting, the ledger, the kit's diff, the chore's choice, each move through
-the real `EnderOps`, the stash swap, the Silk Touch job, the panel card). e2e `home-vault` on bds-home (4 cases: the
+the real `EnderOps`, the stash swap, the Silk Touch job, the panel card; the fakes are `test/unit/vault-fakes.ts`).
+`bot/test/unit/rf47.test.ts` (Track RF47: the rockets plan on the Realm's numbers, the round kept, sugar cane, room and
+the limits' words; the fill with a `make` source through the real `EnderOps`; the step choice and its `none to make`
+reason; `runVault` making and storing them). e2e `home-vault-rockets` on bds-home (the chore makes 96 rockets from the
+loose paper and gunpowder beside an owner's box of 1 728 rockets in a chest, the bot's own kit kept; with no paper
+`!vault status` and `!vault fill` say why and nothing is crafted). e2e `home-vault` on bds-home (4 cases: the
 Silk Touch book from a chest on a plain diamond pickaxe at the anvil, the fill, the re-kit after `/kill`, the full box
 40 blocks from home); the Silk Touch book comes from the truth pack's loot table `truth/silk_book` (`/loot insert x y z
 loot "truth/silk_book"`), since no command gives an enchanted book.

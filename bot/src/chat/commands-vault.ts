@@ -52,6 +52,10 @@ import { survivalKitOf } from './commands-survival.ts';
 import { silkSlot, type EnderMemory, type EnderSessionOptions } from '../skills/home/ender.ts';
 import { KEEP_LOOSE } from '../skills/inventory/room.ts';
 import { flightKitMemoryOf } from '../skills/fly/kit.ts';
+import { craftLine } from '../skills/craft/crafter.ts';
+import { CANE, GUNPOWDER, isPlainRocketRecipe, materialCounts, PAPER, recipeFlight, ROCKET_FLIGHT, rocketRecipe } from '../skills/fly/rockets.ts';
+import { planVaultRockets, rocketMakeLine, VAULT_CRAFT_MS, type VaultRocketInput } from '../skills/home/vault-rockets.ts';
+import type { VaultMade } from '../skills/home/vault-ops.ts';
 
 export interface VaultCommandExtra {
   respawn?: { afterRespawn(hook: RespawnHook): void };
@@ -70,6 +74,10 @@ const AWAY: EnderSessionOptions = { needSilk: true, walkR: 0 };
 const STASH: EnderSessionOptions = { needSilk: true, findR: 6, walkR: 0 };
 
 const bare = (n: string): string => n.replace(/^minecraft:/, '');
+/** Track RF47: the rocket recipe the vault crafts (as `!rockets`'s: 1 paper and 1 gunpowder for 3, no star). */
+const plainRocket = { recipe: (r: Parameters<typeof isPlainRocketRecipe>[0]) => isPlainRocketRecipe(r) && recipeFlight(r) === ROCKET_FLIGHT };
+/** Track RF47: after a craft for the vault that made nothing, no craft is tried again this long (the status says why). */
+export const CRAFT_MISS_MS = HOME_MISS_MS;
 
 /** `!vault` arguments. */
 export function parseVaultArgs(args: readonly string[]): 'line' | 'status' | 'fill' | 'stop' | { error: string } {
@@ -146,6 +154,76 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   };
   const keepName = (): string => logistics.keepName();
   const flightBoxSlot = (): number | undefined => flightKitMemoryOf(task).namedBoxSlot;
+
+  // ---- Track RF47: the rockets the vault makes ---------------------------------------------------------------------
+  // (skills/home/vault-rockets.ts): crafted from the loose paper, gunpowder and sugar cane of the chests at home the vault
+  // may take (the same count as any of its items: never a box's, a machine's chest or a kind a build keeps), the flight
+  // kit's round kept; a craft that made nothing is not tried again for CRAFT_MISS_MS
+  let craftMiss: { at: number; why: string } | undefined;
+  const missNow = (): { why: string; mins: number } | undefined => {
+    if (!craftMiss) return undefined;
+    const left = CRAFT_MISS_MS - (Date.now() - craftMiss.at);
+    return left > 0 ? { why: craftMiss.why, mins: Math.max(1, Math.ceil(left / 60_000)) } : undefined;
+  };
+  const rocketInput = (short: number): VaultRocketInput => {
+    const m = materialCounts(inv.slots);
+    const cc = craftControlOf(task);
+    const mine = (name: string, n: number): number => (buildKeeps(name) ? 0 : n);
+    return {
+      short,
+      carried: { paper: mine(PAPER, m.paper), gunpowder: mine(GUNPOWDER, m.gunpowder), cane: mine(CANE, m.cane) },
+      home: { paper: atHome(PAPER), gunpowder: atHome(GUNPOWDER), cane: atHome(CANE) },
+      keep: Math.max(0, Number(d.settings.get('fireworksKeep')) || 0),
+      table: inv.slots.slice(0, 36).some((x) => !!x && x.count > 0 && bare(x.name) === 'crafting_table') || (cc?.crafter.tablesAround().length ?? 0) > 0,
+      recipe: !!cc && rocketRecipe(cc.recipes.byOutput(ROCKET)) !== undefined,
+      free: inv.freeSlots().length,
+    };
+  };
+  /** Rockets the vault could make now (0 while a failed craft's wait runs). */
+  const canMake = (names: readonly string[]): number => (names.includes(ROCKET) && kit().rockets > 0 && !missNow() ? planVaultRockets(rocketInput(kit().rockets)).rockets : 0);
+  const makeWhy = (names: readonly string[]): string | undefined => {
+    if (!names.includes(ROCKET) || kit().rockets <= 0) return undefined;
+    const miss = missNow();
+    if (miss) return `the last craft made none: ${miss.why}; again in ${miss.mins} min`;
+    const p = planVaultRockets(rocketInput(kit().rockets));
+    return p.rockets > 0 ? undefined : (p.limit ?? 'nothing to make them from');
+  };
+  /** Up to `n` rockets crafted loose for the box (the materials out of the chests at home first). */
+  const craftRockets = async (n: number, cancelled: () => boolean): Promise<VaultMade & { tried: boolean }> => {
+    const s = supplyOf(task);
+    const cc = craftControlOf(task);
+    if (!s || !cc) return { got: 0, why: 'no supply layer or crafter', tried: false };
+    const plan = planVaultRockets(rocketInput(n));
+    if (plan.crafts <= 0) return { got: 0, why: plan.limit ?? 'nothing to make them from', tried: false };
+    const end = Date.now() + VAULT_CRAFT_MS;
+    const timeUp = (): boolean => Date.now() > end;
+    const c = (): boolean => cancelled() || timeUp();
+    const carried0 = materialCounts(inv.slots);
+    const take = async (item: string, k: number): Promise<void> => {
+      if (k <= 0 || c()) return;
+      await s.ensure(item, s.loose(item) + k, { cancelled: c, home: true, boxes: false, pick: { skip: machine, looseOnly: true } });
+    };
+    await take(GUNPOWDER, plan.gunpowder);
+    await take(PAPER, plan.paper);
+    let cane = 0;
+    if (plan.paperMade > 0 && !c()) {
+      await take(CANE, plan.cane);
+      const pr = c() ? undefined : await cc.crafter.craft(PAPER, plan.paperMade, c);
+      if (pr) log.info(`vault: ${craftLine(pr)}`);
+      cane = pr?.used[CANE] ?? 0;
+    }
+    if (cancelled()) return { got: 0, why: 'interrupted', tried: false };
+    // never under the carried part of the flight kit's round (the crafter takes from every loose stack)
+    const m = materialCounts(inv.slots);
+    const crafts = Math.min(plan.crafts, m.gunpowder - Math.min(carried0.gunpowder, plan.round), m.paper - Math.min(carried0.paper, plan.round));
+    if (crafts <= 0) return { got: 0, why: timeUp() ? 'out of time before the craft' : `the paper and gunpowder did not come out of the chests at home (${m.paper} paper, ${m.gunpowder} gunpowder carried)`, tried: true };
+    const r = await cc.crafter.craft(ROCKET, crafts * 3, c, plainRocket);
+    log.info(`vault: ${craftLine(r)}`);
+    const used: Record<string, number> = {};
+    for (const [k, v] of Object.entries(r.used)) used[bare(k)] = v;
+    return { got: r.crafted, used, cane, tried: true, ...(r.crafted < crafts * 3 ? { why: r.crafted > 0 ? `${r.crafted} of ${crafts * 3} made (${r.reason.replace(/_/g, ' ')})` : `the craft: ${r.reason.replace(/_/g, ' ')}` } : {}) };
+  };
+
   const ops = new VaultOps({
     ender,
     skills: {
@@ -175,13 +253,25 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     },
     surplus,
     atHome: (name, plain) => atHome(name, plain),
+    make: async (name, n, cancelled) => {
+      if (name !== ROCKET || n <= 0) return { got: 0 };
+      const miss = missNow();
+      if (miss) return { got: 0, why: `the last craft made none: ${miss.why}` };
+      const r = await craftRockets(n, cancelled);
+      if (r.tried && r.got <= 0 && !cancelled()) {
+        craftMiss = { at: Date.now(), why: r.why ?? 'none made' };
+        log.info(`vault: no rockets made for the box: ${craftMiss.why}; no craft for the vault for ${Math.round(CRAFT_MISS_MS / 60_000)} min`);
+      }
+      return { got: r.got, ...(r.why ? { why: r.why } : {}), ...(r.used ? { used: r.used } : {}), ...(r.cane ? { cane: r.cane } : {}) };
+    },
     spareBox: (cancelled) => (homeNear() ? logistics.spareBox(cancelled, machine) : Promise.resolve('the chests at home are not in reach')),
     boxOk: (name) => !buildKeeps(bare(name)),
     holdArmour: () => survivalKitOf(task)?.holdArmour() ?? (() => undefined),
     log,
   });
   const avail = (): VaultAvail => ({
-    have: (names, plain) => names.reduce((a, n) => a + surplus(n) + atHome(n, plain === true), 0),
+    have: (names, plain) => names.reduce((a, n) => a + surplus(n) + atHome(n, plain === true), 0) + canMake(names), // Track RF47: rockets it can make
+    makeWhy, // Track RF47
     boxed: (names) => names.reduce((a, n) => a + boxedAtHome(n), 0),
     enchanted: (names) => names.reduce((a, n) => a + enchantedAtHome(n), 0), // Track RF42
     spareBox: carriedSpares(carriedBoxes(inv, keepName(), flightBoxSlot())).some((b) => !inv.slots[b.slot]?.customName && !buildKeeps(bare(b.name))) || (homeNear() && records().some((r) => r.boxes.empty > 0)),
@@ -479,6 +569,13 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     const diff = ops.diff();
     const lines = [vaultLine(diff)];
     if (diff.readAt > 0) for (const t of diff.themes) if (t.slot !== undefined && t.short > 0 && t.theme === 'emergency') lines.push(`vault: ${themeWords(t)}`);
+    // Track RF47: the rockets it can make for the box, and what limits them (`paper: 12 left`)
+    const rk = diff.readAt > 0 ? diff.themes.find((t) => t.theme === 'rockets' && t.short > 0) : undefined;
+    if (rk) {
+      const need = rk.needs[0]!;
+      const rest = Math.max(0, rk.short - surplus(ROCKET) - atHome(ROCKET));
+      if (rest > 0) lines.push(`vault: ${rocketMakeLine(need.have, need.need.count, planVaultRockets(rocketInput(rest)), missNow())}`);
+    }
     lines.push(`vault: ${silkLine(silkSlot(inv.slots) >= 0, silkStock(logistics.records(), machine))}`);
     const c = chore;
     lines.push(`vault: autoVault ${d.settings.get('autoVault') ? 'on' : 'off'}${c.running ? ', filling now' : c.lastWhy ? ` (${c.lastWhy})` : ''}${ender.why(AWAY) ? `; ${ender.why(AWAY)}` : ''}`);

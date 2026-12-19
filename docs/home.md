@@ -338,7 +338,7 @@ chest, the vault is the bot's kit that it can reach anywhere.
 | Theme | What its box holds (setting `vaultKit`) |
 |---|---|
 | emergency | a full armour set, a sword, a pickaxe, an axe and a shovel (the best kind the chests at home hold), food, a stack of throwaway blocks, a water bucket and torches |
-| rockets | firework rockets (256) |
+| rockets | firework rockets (256); with no loose rockets at home, made from the loose paper and gunpowder there |
 | elytras | spare elytras with at least half their durability (1); never a Mending elytra unless `vaultMendingElytra` is on |
 | bulk | empty boxes (3), taken out and filled away from home, then put back full |
 
@@ -363,6 +363,17 @@ chest, the vault is the bot's kit that it can reach anywhere.
   near), the chore waits and its status names that mob (`not now: a drowned 15 blocks off, its way to me not known
   yet`); a mob whose way it cannot work out within 15 seconds holds it only when it is within 6 blocks and in sight.
   The other home chores (mend, repair, elytra swap, rockets, milk, eggs, the kit's blocks) wait by the same rule.
+- **Rockets it makes.** Rockets you keep in boxes stay yours, so when the rocket box is short and the chests at home
+  hold no loose rockets, the vault crafts them as `!rockets` does (1 paper and 1 gunpowder make 3; paper from sugar
+  cane at a crafting table when the paper is short). It takes the loose paper, gunpowder and sugar cane of the chests
+  at home (never out of a box, never from a machine's chest, never what a build keeps) and what it carries beyond its
+  own. It always leaves the batch the bot needs for its own rockets, a third of `fireworksKeep` in paper and in
+  gunpowder (22 of each for 64), and never touches the rockets it carries. A step makes what the box lacks at most,
+  as much as its inventory has room for, within 3 minutes, and puts them in as any rockets: `vault chore: made 144
+  rockets for the rockets box (48 paper, 48 gunpowder)`. `!vault status` says what it can make and what limits it
+  (`vault: rockets 112/256: I can make 36 (paper: 12 left)`, `... none to make (paper: none at home)`). A craft that
+  made nothing (the materials did not come out, no crafting table for the paper) is logged once and not tried again
+  for an hour; meanwhile the status says so.
 - **After a death.** The bot respawns with nothing, but its ender inventory stays. After a death that dropped its
   things, the trip home, the pick-up of its own drops near where it died and the re-kit come before every chore
   ([survival.md](survival.md) "After a respawn"). When it respawns with no armour and no sword, pickaxe or axe, and the
@@ -499,6 +510,7 @@ plain pickaxe whenever one does the job, so blocks still drop as they always did
 | `get silk_touch_pickaxe: the book costs 4 levels at the anvil and I have 2` | let the bot gather experience (`!mend` or a fight), then ask again |
 | `vault: no re-kit after my death: ...` | the reason says what was missing (no ender chest near home, where it respawned or where it stands, the emergency box empty, no room) |
 | `vault: ...; rockets: only in boxes at home` | the vault takes loose stacks only: put loose rockets in a chest at home, or empty a box of them |
+| `vault: ...; rockets: ..., none to make (paper: none left over my own 22)` | the paper or gunpowder at home is gone or only the bot's own batch is left: put paper (or sugar cane, with a crafting table near home) and gunpowder loose in a chest at home |
 | `vault: ...; making the rockets box failed: no empty shulker box carried` | put empty shulker boxes in a chest at home |
 
 ## What it does not do
