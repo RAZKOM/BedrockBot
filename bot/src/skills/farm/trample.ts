@@ -229,6 +229,18 @@ export class TrampleWatch {
     return () => this.otherFns.delete(fn);
   }
 
+  /** Track RF45: listeners for each trample of a walk the watch dealt with (the farm counts its own field's). */
+  private readonly mendFns = new Set<(e: { soil: Vec3; outcome: TrampleOutcome; tick: number }) => void>();
+
+  /**
+   * Track RF45 (Realm check 42): called for each trample under the bot's walk once the watch dealt with it (`planted`,
+   * `tilled`, `left`, `failed`); the farm counts those on its field during a run, the walk off to a trip home included.
+   */
+  onMended(fn: (e: { soil: Vec3; outcome: TrampleOutcome; tick: number }) => void): () => void {
+    this.mendFns.add(fn);
+    return () => this.mendFns.delete(fn);
+  }
+
   private update(p: Vec3, before: BlockInfo | undefined, after: BlockInfo): void {
     const now = this.d.tick();
     if (before && cropOf(before.name) && !cropOf(after.name)) {
@@ -281,7 +293,10 @@ export class TrampleWatch {
           this.log.warn(`walk: the trampled farmland at ${fmt(job.soil)}: ${e instanceof Error ? e.message : String(e)}`);
           return 'failed' as const;
         });
-        if (outcome !== 'kept') this.stats[outcome]++;
+        if (outcome !== 'kept') {
+          this.stats[outcome]++;
+          for (const fn of this.mendFns) fn({ soil: { ...job.soil }, outcome, tick: job.tick });
+        }
         this.outcomes.set(posKey(job.soil), { outcome, since: job.tick });
         if (this.outcomes.size > 64) for (const [k, v] of this.outcomes) if (this.d.tick() - v.since > 1200) this.outcomes.delete(k);
         this.current = undefined;

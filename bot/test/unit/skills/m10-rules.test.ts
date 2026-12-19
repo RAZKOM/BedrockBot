@@ -394,6 +394,22 @@ describe('Track RF5: home again after a guard chase and after a job from home', 
     expect(homeWalks(s.mover)).toBe(1);
     s.pve.dispose();
   });
+
+  it('Track RF45 (Realm check 42): a zombie 20 off whose path probe found no way to the bot holds no idle walk home; one with a way does (before: any hostile within 24 held it)', () => {
+    for (const way of [false, true]) {
+      const s = jobThenIdle('get', { x: 2.5, y: F, z: 0.5 }, { x: 50.5, y: F, z: 0.5 }, { idleMs: 30_000 });
+      s.pve.setGuard({ on: false });
+      s.ents.set(9n, mob(9n, 'minecraft:zombie', { x: 70.5, y: F, z: 0.5 }));
+      const probe = vi.spyOn(s.pve.pathReach, 'lookup').mockReturnValue(way ? { ok: true, blocks: 21 } : { ok: false, reason: 'no path' });
+      const t = performance.now();
+      const spy = vi.spyOn(performance, 'now').mockReturnValue(t + JOB_HOME_IDLE_MS + 1000);
+      s.loop.step(40);
+      spy.mockRestore();
+      probe.mockRestore();
+      expect(homeWalks(s.mover), way ? 'a way' : 'no way').toBe(way ? 0 : 1);
+      s.pve.dispose();
+    }
+  });
 });
 
 describe('Track RF6 (W1): `!stop` stops the walks home the bot starts by itself', () => {

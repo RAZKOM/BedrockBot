@@ -79,7 +79,11 @@ the NBT), `skills/dig/digger.ts` and `skills/combat/combat.ts` (`toolOk` hooks),
 
 ### The rules every 10 ticks
 
-While spawned and alive, at most one inventory action at a time, in this order:
+While spawned and alive, at most one inventory action at a time, in this order. No pass starts while a craft runs
+(`handsBusy`) or while another job's window is open (Track RF45, `othersWindow`: a window that is not the bot's own
+inventory screen, opened less than `OTHERS_WINDOW_MS`, 20 s, ago). The stack requests reuse whatever window is open
+(`withScreen`), so a hotbar swap under a chest's window goes out as a move inside that chest's screen: on a Realm
+(check 42) `hotbar: swapping carrot ... failed: the swap was refused (49)` came 1.1 s after the tidy opened a chest.
 
 1. **Armour** after an inventory change (and on spawn): every armour slot gets the best piece from the inventory
    (0..35) that beats what is worn; points x 10 + toughness (leather < golden = chainmail < iron < diamond < netherite

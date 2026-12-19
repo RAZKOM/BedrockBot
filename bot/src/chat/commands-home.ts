@@ -463,6 +463,26 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       onGetUnload: (r: UnloadReport) => {
         if (r.moved.length > 0 || r.boxes > 0 || (r.boxed?.length ?? 0) > 0) d.chat.say(unloadLine(r)); // boxed
       },
+      // Track RF45: a job that ended away from home walks the bot home after it (the PvE home return), unless a hostile can
+      // come to the bot (the idle walk home's gate)
+      homeFar: () => {
+        const h = home();
+        const p = mob.position();
+        return h && p ? Math.hypot(h.x + 0.5 - p.x, h.z + 0.5 - p.z) : undefined;
+      },
+      ...(d.task.pve
+        ? {
+            walkHome: (why: string) => {
+              const pve = d.task.pve!;
+              const h = home();
+              const p = mob.position();
+              const not = h && p ? pve.homeWayBlock(p, h, { reach: true }) : undefined;
+              if (not) return not;
+              queueMicrotask(() => void pve.returnHome(why, { timeoutTicks: 6000, ifIdle: true }));
+              return undefined;
+            },
+          }
+        : {}),
       log,
     }),
   );

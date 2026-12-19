@@ -88,6 +88,13 @@ the loose contents of the source records, no shulker box, no kind a build keeps,
 start line names the boxed stock apart (`homeThere`, `Availability.homeBoxed`: `(242 there, 5 192 more in boxes)`):
 before, `(5434 there)` counted 5 192 ingots inside shulker boxes.
 
+Track RF45 (Realm check 42): the start line plans with that take (`ObtainController.firstText`). When the first step
+is a raw one (`RAW_STEPS`) and `fromHome` is set, `homeIngredients` over the carried slots gives what home gives, and
+the next step of the plan with those items added to the slots (`slotsWith`, stacks of 64 in free slots) follows:
+`getting bowl: first 3 birch_planks from the chests at home, then !craft bowl 1`. Before, the line named the plan
+without home (`first !gather 1`), and the job then took planks from home and never gathered. With nothing at home the
+line is `first !<command>` as before.
+
 ### Several ores in one trip
 
 `!get <item> n <item> n ...` (count after or before each item, `and` and commas ignored) where every item is mined

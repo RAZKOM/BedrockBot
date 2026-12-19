@@ -32,6 +32,7 @@ radius of the start, re-scanned every minute until stopped. `!farm` stops a runn
 |---|---|
 | `bot/src/skills/farm/crops.ts` | `CROPS` (block, seed, produce, mature stage), `growthOf`, `isMature`, `fieldCell`, `scanField` (pure) |
 | `bot/src/skills/farm/farmer.ts` | `FarmTask` (the loop; the route runner, `depositPlan`, the take-back, `foundLine`, `endLine`), `workInReach`, `routeTramples`, `floorOf`, `eyeAt` |
+| `bot/src/world/cache/farmland.ts` | Track RF45: `FarmlandMemory` (the farmland record and the chests with no way, `farm.json`; `WorldCache.farm`) |
 | `bot/src/skills/farm/route.ts` | the field (`floodField`) and its route (`planRoute`), pure |
 | `bot/src/skills/farm/extra.ts` | the other crops (Track FD1): `EXTRA_CROPS`, `extraKindOf`, `fruitOnStem`, `cocoaLog`, `extraWorkAt`, `scanExtra` (pure), `ExtraCrops` (the pass `FarmTask` runs when the field is done) |
 | `bot/src/skills/farm/click.ts` | `ItemClicker.useOn(p, item)`: an item used on a block (bone meal), resolved on the block's update |
@@ -104,6 +105,13 @@ The farm's own chest trip follows the unload rules (`keepRules` from the setting
 unload (`foodReserve` food, the `seedReserve` of each replant item, milk, the rocket materials) are never stored, and
 with `autoUnload` off the end of a run stores nothing (`stashSurplus` is the only store that is not a full
 inventory). A `FarmTask` without rules (the unit tests, `!farm new`'s own runs) stores as before.
+
+A chest dropped for `no way to it` is kept in the farmland record (Track RF45, `refuseChest`, `CHEST_REFUSED_MS` 24 h):
+the runs in that time pass it over (`findChest`), said once a run in the log (`farm: not the chest at x y z (no way to
+it on an earlier run; tried again in 24 h)`). A deposit that stores clears the drop's error (`goto chest: ...`,
+`open chest: ...`) from the run's `lastError`, so it no longer shows in the end detail. On a Realm (check 42) every run
+walked toward the same walled-in chest, dropped it and named it at the end. A full chest, or one that did not open,
+is tried again by the next run as before.
 
 ## Packet facts
 
@@ -261,17 +269,32 @@ farmer:
 On a 9 x 9 field with a grass rim the middle column is 4.78 blocks from the rim for planting, beyond the planning
 margin, so the bot steps onto the farmland for the middle cells (walking, no trample).
 
-### Dirt inside the field
+### Farmland the farm knows
 
-A dirt or grass cell with air over it and farmland on all four sides at its level is the field's (Track RF44, `holeAt`,
-`noteHoles` on every scan and whole-field read): it joins the run's soils with its neighbour's crop, is tilled and
-planted like a trampled cell, logged (`farm: x y z is dirt inside the field (farmland on all four sides): I till and
-plant it`) and counted apart (`stats.holes`; the end line `; 1 dirt cell inside the field tilled and planted`); one left
-is named (`1 dirt cell inside the field left (x y z): no hoe carried to till it`). The rule reads only the cell and its
-neighbours, not what the cell was: the map cache keeps no farmland under a crop that is gone, so `seen as farmland
-before` cannot be told from a path the owner left. A cell with a side that is no farmland (the field's edge, a path,
-water) is left alone and said nothing of. On a Realm a dirt cell inside a terraced field, farmland on all four sides,
-was never tilled or named by any run.
+The farm tills a dirt or grass cell only where it saw farmland (Track RF45): the farmland record
+(`world/cache/farmland.ts` `FarmlandMemory`, `WorldCache.farm`; a sidecar `farm.json` of the world cache's directory,
+one file per dimension like `herds.json`, written with the cache's flush; without a world cache the farm task keeps one
+in memory, `FarmDeps.known`). Every scan and whole-field read records each farmland cell it sees with its crop
+(`noteLost`, `seen`: written again only when new, when its crop changed or when older than `FARMLAND_REFRESH_MS`, 1 h;
+kept `FARMLAND_KEEP_MS`, 30 days, since last seen; at most 65 536 a dimension, the oldest out first). Then, within the
+box of the scanned cells and one more each side, each recorded cell that is now dirt or grass with air over it is
+farmland the field lost: it joins the run's soils with its recorded crop, is tilled and planted like a trampled cell,
+logged (`farm: x y z was farmland when I saw it last (3 h ago), dirt now: I till and plant it again`, or `...: no hoe
+carried to till it`) and counted apart (`stats.holes`; the end line `; 2 farmland lost since an earlier run tilled and
+planted again (x y z, x y z)`, or `2 farmland lost since an earlier run left as dirt (x y z)`). A recorded cell that is
+now anything else (stone, a path block, water) is forgotten: its owner changed it. A dirt cell never seen as farmland is
+never tilled and never said.
+
+Why: Track RF44's rule (dirt or grass with air over it and farmland on all four sides at its level) tilled 8 of the
+owner's dirt cells on a Realm's terraced field (check 42), dirt for months: cells under the terraces' steps have
+farmland on all four sides. The rule could not tell a cell that was farmland from one that never was (the map cache
+keeps no farmland under a crop that is gone); the record can. It starts empty: a cell lost before any run saw it is
+left to its owner.
+
+Farmland that turns to dirt while no run works (the watch's `onOther` with the task idle or done) goes into the record,
+and the log says `farm: the farmland at x y z turned to dirt: <cause>; no farm run now: the next one tills it`. Before,
+the ended run's listener promised `I till and plant it again` with nothing running: the task's `running` counts a run
+whose state is `done`; the farm's own check is now `active` (running and not done).
 
 ### Terraced fields
 
@@ -318,6 +341,11 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
   on it and no water near)`, `its carrots broken, nobody seen over it`) and tills it in the run as any trampled cell; the
   end line counts the causes (`(3 trampled during the run, tilled and planted again: 2 by mobs, 1 dried out)`,
   `tilledText`). On bds-home a pig summoned 3 over a young crop trampled it on the first try and was named;
+- **the watch's mends are the run's** (Track RF45, `TrampleWatch.onMended`): while a run is active each trample the
+  watch dealt with on the bot's walk (tilled, planted, or left) is counted by the farm when the watch is done with it,
+  wherever the walk went (the walk off to an unload trip too); before, only the farm's own step down counted its
+  landings, and a trample on any other walk had its `walk: trampled ...` line but no place in the end line. The step
+  down no longer counts its landings itself when the watch reports them;
 - **the only way drops onto farmland: a step down, prepared** (Track RF38). On the Realm (check 37) `!farm 8` from the
   fourth of the owner's seven terraces worked one terrace and ended `1 086 farmland left: the only way to them drops
   onto farmland` (191 harvested; the run before Track RF37 took 1 564): every terrace steps down one block straight
@@ -561,7 +589,7 @@ greedy choice alike:
 | first (route) | the field line above |
 | a deposit | `farm: inventory full, stored 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)` (`first` while nothing is planted or harvested yet), said after the deposit from what the chest took (`moved`); the stacks are planned again at the chest (drops picked up on the way count) and chosen by slot and item, so a stack the chest takes part of (onto a partial stack there) is stored whole; nothing stored: no line, the trip counts as failed |
 | no chest | with a home set: the trip home (`inventory full: unloading at home, back in about 2 min`, docs/home.md "A full inventory is a trip home"), then back to the field and on, bone meal and a reserve of each seed (`seedReserve`) kept; no home or no room there: the run ends partly done, `farming stopped after 120 harvested: inventory full and no home chest has room: put a chest at home, or !home set`. Without the home logistics (the CLI farm task): `farm: inventory full and no chest within 24 to store the harvest in; waiting` (once) |
-| another field | `farm: moving on to another field: 81 farmland, 30 blocks away at x y z (following: farmland found at the edge of a scan, within 64 of the start)`: a stand whose cells are not joined (at most 2 columns of other ground between) to the field worked before |
+| another field | `farm: moving on to another field: 81 farmland, 30 blocks away at x y z (following: farmland found at the edge of a scan, within 64 of the start)`: a stand whose cells are not joined (at most 2 columns of other ground between) to the field worked before. Track RF45: a stand in no known field (a lost cell being tilled) says nothing and keeps the field worked, and a field that overlaps any field worked this run is no move (on a Realm the line came twice for the same field) |
 | a take-back | `farm: out of carrot with 1 128 empty farmland left: taking up to 1 088 from the chest at x y z`, with none there `farm: none in the chest; taking up to 1 088 carrot from the home chests`, then `farm: took 576 carrot; planting on` |
 | a refused walk | `farm: no walk to the stand at x y z without digging; trying the next one` |
 | the end | `endLine()`: `farm: done, nothing left to harvest or plant: ...`, `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home)`, `farm: ... N empty farmland not planted after 3 tries`, `10 empty farmland left (not reached this run)`, `48 farmland left: the only way to them drops onto farmland (...)`, then `(2 trampled during the run, tilled and planted again)` and `; stepped down a terrace onto farmland 6 times (the only way)` when so, `farm: failed (reason)` |
@@ -869,7 +897,9 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/rf40.test.ts` | Track RF40: the creeping step off a ledge (`creepDrops`) touches down in the cell planned, a plain walk's a cell on; on the Realm check's field (`fixtures/terrace-field.json`, loader `skills/terrace-field.ts`) a landing that tramples and ends its goto `unreachable` is a step made, mended and counted, one a cell past the planned one named and both cells planted, a step that never left the take-off says why with a hoe; `stepsLine`; the watch's touchdowns; the run-end stash takes the next chest when the nearest has no way |
 | `bot/test/unit/rf41.test.ts`, `bot/test/e2e/rf41-farm.test.ts` (`RF41_RUNS`, `RF41_NOTES=<file>`) | Track RF41: the farmland watch takes a trample whose update comes after the body moved on, or of the cell beside the one it landed on, not one the body never stood over or left more than 20 ticks before; a cell trampled on the walk to the chest after the end check: with a hoe the run goes back and the end line is true, without one the end line says it (the farm sim); the chest read as it closes, the pen lure (food.md) and the enchantment names. e2e on bds-home: a 6 x 6 field, a cell set to dirt while the run walks to the chest after it: tilled and planted, 4 of 4 (on e27ca631 left as dirt with `none empty`) |
 | `bot/test/unit/rf43.test.ts` | Track RF43: a field that ripens as it is worked (15 crops ripened every 20 harvests): the run ends `done` with each ripe crop harvested once and the rest said, `wait` as before; `routeSeconds` against the Realm's two runs; a full double chest said full and dropped with its other half, the walled chest dropped, home taken, and with no home the stop line naming each chest; the watch's causes (a zombie, empty dry farmland, nobody, the bot with no walk), `bodyOver`, `bodiesOf`; a zombie's trample mid-run said, mended and counted by a mob, a dried cell likewise; `tilledText`; the late look's cell counted after the end check; a stopped run's empty farmland said. 11 of 12 fail on 9435b5cc (the `wait` case passes) |
-| `bot/test/unit/rf44.test.ts` | Track RF44: the eater's full stack and the settle before a click (pickups into the held stack, a fresh drop in reach); the farm's hand holding while a bite runs; `surplusMoves`; `endShort`; the idle unload's near chest for a stack or less; the tidy with a hotbar of kept kit, and refused before its walk with no slot to free; `holeAt` and a dirt cell inside the field tilled, or named with no hoe; `homeThere`, `homeLooseCounts`, `planChain` `extra`, `homeIngredients`. 17 of 18 fail on ce86f931 (the rules-alone unload case passes there by design) |
+| `bot/test/unit/rf44.test.ts` | Track RF44: the eater's full stack and the settle before a click (pickups into the held stack, a fresh drop in reach); the farm's hand holding while a bite runs; `surplusMoves`; `endShort`; the idle unload's near chest for a stack or less; the tidy with a hotbar of kept kit, and refused before its walk with no slot to free; `lostFarmlandAt` and the field with a dirt cell inside (Track RF45: left as dirt, never seen as farmland); `homeThere`, `homeLooseCounts`, `planChain` `extra`, `homeIngredients`. 17 of 18 fail on ce86f931 (the rules-alone unload case passes there by design) |
+| `bot/test/unit/rf45.test.ts` | Track RF45: the farmland record (seen, kept, forgotten, a refused chest's expiry, the file after a restart, a dimension's file); the owner's step cells (dirt with farmland on four sides) left over two runs; cells a first run saw lost after it (a corner, an inner cell) tilled, planted and named after a restart, one made stone forgotten, the ended run's listener promising nothing; no hoe: named; the watch's `onMended`; a mend during the run counted, one after it not; a chest with no way kept out of the next run after a restart and out of the end detail; `noteFieldMove`; the `!get` start line from home, `slotsWith`; `!stock` with boxes in one of two chests; the home chore's walk home after a job; `othersWindow`. 12 of 13 fail on 2eae50bc (bot/src reverted, the new record module kept: its own case passes); so does the RF45 case in `skills/m10-rules.test.ts` (the idle walk home past a zombie with no way) |
+| `bot/test/e2e/rf45-farm-dirt.test.ts` (`RF45_BEFORE=1`, `RF45_NOTES=<file>`) | Track RF45 on bds-home: an 11 x 9 field of ripe carrots with 3 step cells of dirt (farmland on four sides) and an iron hoe: `!farm` leaves the steps dirt and says nothing of them; two cells it worked (an inner one, the corner) set to dirt after it: the idle listener says the next run tills them, the next `!farm` tills and plants both and names them in the end line, the steps still dirt |
 | `bot/test/e2e/rf44-farm-eat.test.ts` (`RF44_ROUNDS`, `RF44_BEFORE=1`, `RF44_NOTES=<file>`) | Track RF44 on bds-home: `!farm` on a 14 x 12 field of ripe carrots with 20 carrots carried in one stack and the food held at 14: clicks, clicks not started, bites eaten and given up (see "Bites") |
 | `bot/test/e2e/rf43-farm.test.ts` (`RF43_CASES=ripen,full,mob`, `RF43_BEFORE=1`, `RF43_NOTES=<file>`) | Track RF43 on bds-home: `ripen` an 8 x 16 field, water under glass, randomtickspeed 60: one pass, `done`, the ripened ones said; `full` a double chest with room for 63, a walled chest, an open one: the harvest in the open one, `done`; `mob` a pig summoned over a young crop mid-run: named, tilled, planted, counted |
 | `bot/test/e2e/rf40-step.test.ts` (probe) | Track RF40: the farm's step down onto farmland with air or dirt under the landing, at walking pace and creeping: speed off the edge, where it touched down, trampled / tries (`RF40_PROBE=1`, `RF40_TRIES`, `RF40_CONDS`) |

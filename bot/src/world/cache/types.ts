@@ -3,6 +3,7 @@ import type { BlockInfo, Vec3 } from '../types.ts';
 import type { HerdMarkStore } from './herds.ts';
 import type { ChestMemoryStore } from './chests.ts';
 import type { EnderMemory } from './ender.ts';
+import type { FarmlandRecord } from './farmland.ts';
 
 /** 2-bit cell classes of the cache. */
 export const CLS_AIR = 0;
@@ -64,6 +65,8 @@ export interface CachedTerrain {
   readonly chests?: ChestMemoryStore;
   /** Track EC1: the bot's ender chest (its contents, the ender chests it knows), persisted beside the regions (ender.ts). */
   readonly ender?: EnderMemory;
+  /** Track RF45: the farmland cells the farmer saw and the chests it found no way to, persisted beside the regions (farmland.ts). */
+  readonly farm?: FarmlandRecord;
 }
 
 /** A position World.find returned from the cache instead of a loaded chunk. */

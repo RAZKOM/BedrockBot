@@ -33,6 +33,7 @@
 //                                             says why (`not here: ...`); Track RF42: while the bot carries an
 //                                             ender chest and no Silk Touch pickaxe, the one the chests at home
 //                                             hold is taken back (`silk`; tasks/process/silk.ts fetchSilkPickaxe)
+import { plural } from '../../chat/style.ts';
 import type { PutReport, ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
 import type { BowKitReport } from '../../skills/supply/bow.ts';
 import type { SortReport } from '../../skills/home/unloader.ts';
@@ -278,9 +279,23 @@ export interface HomeChoreDeps {
   held?(): string | undefined;
   /** The report of an unload run for a `!get` job (the line goes to chat). */
   onGetUnload?(r: UnloadReport): void;
+  /** Track RF45: how far the bot stands from home (blocks, level); undefined: no home or no position. */
+  homeFar?(): number | undefined;
+  /**
+   * Track RF45: walk home now (the home return, `ifIdle`); the words why not now (a hostile that can come to the bot), or
+   * undefined when the walk started.
+   */
+  walkHome?(why: string): string | undefined;
   now?: () => number;
   log?: { info(m: string): void };
 }
+
+/**
+ * Track RF45 (Realm check 42): a job of the chore that ends farther than this from home (blocks, level) walks the bot home
+ * after it when no other job is due. On the Realm the tidy walked ~74 blocks to the field's chest and left the bot
+ * standing there, 18 off home, until the owner's `!home go`.
+ */
+export const CHORE_HOME_BACK = 8;
 
 /** The automatic scans and unloads (auto, PRIORITY.chore). Registered once; never done. */
 export class HomeChore extends BaseProcess {
@@ -308,6 +323,9 @@ export class HomeChore extends BaseProcess {
   last: HomeJobResult | undefined;
   /** Track RF23: why no job starts now (`not here: ...` out of the home area with one due), or ''. */
   lastWhy = '';
+  /** Track RF45: a job ended away from home (CHORE_HOME_BACK): the walk home is due once no other job is. */
+  private homeAfter: string | undefined;
+  private homeSaid: string | undefined;
   readonly stats = { scans: 0, unloads: 0, getUnloads: 0, tidies: 0, spares: 0, bows: 0, silks: 0 };
 
   constructor(d: HomeChoreDeps) {
@@ -345,7 +363,31 @@ export class HomeChore extends BaseProcess {
     if (t - this.lastCheck < CHECK_MS) return this.job !== undefined;
     this.lastCheck = t;
     this.job = this.next(t);
+    if (!this.job && this.homeAfter) this.backHome(this.homeAfter);
     return this.job !== undefined;
+  }
+
+  /**
+   * Track RF45: after a job that ended away from home, with no other job due: the walk home (the home return) unless the
+   * bot is back within CHORE_HOME_BACK, a command runs, or a hostile can come to it (said once; looked at again).
+   */
+  private backHome(what: string): void {
+    const d = this.d;
+    const far = d.homeFar?.();
+    if (far === undefined || far <= CHORE_HOME_BACK || !d.idle()) {
+      this.homeAfter = undefined;
+      this.homeSaid = undefined;
+      return;
+    }
+    const why = `home chore: ${what} done ${plural(Math.round(far), 'block')} from home`;
+    const not = d.walkHome?.(why);
+    if (not === undefined) {
+      this.homeAfter = undefined;
+      this.homeSaid = undefined;
+      return;
+    }
+    if (not !== this.homeSaid) d.log?.info(`${why}: not home yet: ${not}`);
+    this.homeSaid = not;
   }
 
   /** The job due now, if any. */
@@ -502,6 +544,12 @@ export class HomeChore extends BaseProcess {
       if (!rep || !rep.ok || rep.left.length > 0 || rep.moved.length === 0 || rep.junkWhy !== undefined) this.unloadAfter = t + UNLOAD_BACKOFF_MS; // junk it could not drop
     }
     this.d.log?.info(`home chore: ${job.kind} done`);
+    // Track RF45: away from home after it: the walk home once nothing else is due (wants)
+    const far = this.d.homeFar?.();
+    if (far !== undefined && far > CHORE_HOME_BACK && this.d.walkHome) {
+      this.homeAfter = job.kind;
+      this.lastCheck = -Infinity; // (looked at again at the next wants)
+    }
     this.yieldControl();
   }
 

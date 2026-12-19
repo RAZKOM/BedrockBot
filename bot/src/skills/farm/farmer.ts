@@ -40,7 +40,8 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ClickResult } from './click.ts';
 import type { TagLike } from '../../chat/levels.ts';
 import type { TripJob, TripResult } from '../home/trip.ts';
-import type { OtherTrample } from './trample.ts';
+import type { OtherTrample, TrampleOutcome } from './trample.ts';
+import { FarmlandMemory, type FarmlandRecord } from '../../world/cache/farmland.ts'; // Track RF45
 import { BONE_MEAL, CROPS, FARMLAND, FARM_ITEMS, SEEDS, cropOf, fieldCell, posKey, scanField, type CropDef, type FieldCell, type FieldScan } from './crops.ts';
 import { aboutText, emptyField, FIELD_MAX, FIELD_RANGE, floodField, planRoute, routeSeconds, type ColumnKind, type Field, type RoutePlan, type StandOption } from './route.ts';
 import { cutWords, plural, wireSize } from '../../chat/style.ts';
@@ -145,7 +146,7 @@ export interface FarmStats {
    */
   tilledBy: Record<string, number>;
   tilledLate: number;
-  /** Track RF44: dirt cells inside the field (farmland on all four sides) tilled this run (not counted in `tilled`). */
+  /** Track RF44, RF45: farmland lost since an earlier run (the farmland record) tilled this run (not counted in `tilled`). */
   holes: number;
   boneMealUsed: number;
   boneMealGrown: number;
@@ -296,7 +297,17 @@ export interface FarmDeps {
     landedSince?(since: number, below?: number): { soil: Vec3; feet: number; tick: number } | undefined;
     /** Track RF43: farmland turned to dirt away from the body, with who or what did it (TrampleWatch.onOther). */
     onOther?(fn: (e: OtherTrample) => void): () => void;
+    /**
+     * Track RF45: each trample of the bot's walk the watch mended or left (TrampleWatch.onMended). With it the farm counts
+     * its field's tramples of any walk of the run (the walk off to a trip home too) and a step down counts none itself.
+     */
+    onMended?(fn: (e: { soil: Vec3; outcome: TrampleOutcome; tick: number }) => void): () => void;
   };
+  /**
+   * Track RF45: the farmland cells the farmer saw, kept across runs and restarts (WorldCache.farm); a dirt cell of the
+   * field is tilled only when this says it was farmland. Undefined: the task's own record in memory.
+   */
+  known?: () => FarmlandRecord | undefined;
   /** the loop's tick count (the landing's `since`). */
   tick?: () => number;
   /**
@@ -325,23 +336,25 @@ export const HOES = ['netherite_hoe', 'diamond_hoe', 'iron_hoe', 'golden_hoe', '
  */
 export const TRAMPLED_SOILS: ReadonlySet<string> = new Set(['dirt', 'grass_block']);
 
-const SIDES: readonly (readonly [number, number])[] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
 /**
- * Track RF44: a dirt cell inside a field: dirt or grass (TRAMPLED_SOILS) with air over it and farmland on all four sides
- * at its level. The rule says nothing of what the cell was before (the map cache keeps no farmland under a crop that is
- * gone): a cell farmland closes in on every side is the field's, and the run tills and plants it.
+ * Track RF45 (Realm check 42): farmland the field lost: dirt or grass (TRAMPLED_SOILS) with air over it where the
+ * farmer saw farmland (`was`: the farmland record, world/cache/farmland.ts). Track RF44's rule (dirt with farmland on
+ * all four sides) tilled 8 of the owner's cells on the Realm, dirt for months (the terraces' steps): a cell never seen
+ * as farmland is never tilled.
  */
-export function holeAt(blockAt: (p: Vec3) => BlockInfo | undefined, p: Vec3): boolean {
+export function lostFarmlandAt(blockAt: (p: Vec3) => BlockInfo | undefined, p: Vec3, was: (p: Vec3) => boolean): boolean {
   if (!TRAMPLED_SOILS.has(blockAt(p)?.name ?? '')) return false;
   const above = blockAt({ x: p.x, y: p.y + 1, z: p.z });
   if (above?.name !== 'air') return false;
-  return SIDES.every(([dx, dz]) => blockAt({ x: p.x + dx, y: p.y, z: p.z + dz })?.name === FARMLAND);
+  return was(p);
+}
+
+/** Track RF45: `3 min ago`, `2 h ago`, `4 days ago` (how long since a cell was seen as farmland). */
+export function agoText(ms: number): string {
+  const m = Math.max(0, Math.round(ms / 60_000));
+  if (m < 90) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
 }
 
 interface Work {
@@ -980,6 +993,8 @@ export class FarmTask {
   private readonly noSeed = new Map<string, string>();
   /** the farmland keys of the field worked last (a stand in another one is a move, said in chat). */
   private lastField: Set<string> | undefined;
+  /** Track RF45: the farmland keys of every field worked this run (a stand in one of them again is no move). */
+  private readonly fieldsWorked = new Set<string>();
   private walkNotes = 0;
   /** how the run ended, in words (the done line). */
   private outcome: string | undefined;
@@ -1014,6 +1029,33 @@ export class FarmTask {
       ...(deps.log ? { log: deps.log } : {}),
     });
     deps.landing?.onOther?.((e) => this.onOther(e));
+    deps.landing?.onMended?.((e) => this.onMended(e));
+    this.ownRecord = new FarmlandMemory({ now: this.now });
+  }
+
+  /** Track RF45: the farmland record when no world cache gives one (tests, `BEDROCKBOT_CACHE=0`): this task's, in memory. */
+  private readonly ownRecord: FarmlandMemory;
+
+  /** Track RF45: the farmland cells the farmer saw, across runs and restarts (FarmDeps.known). */
+  get known(): FarmlandRecord {
+    return this.d.known?.() ?? this.ownRecord;
+  }
+
+  /** Track RF45: a run under way (`done` is no run: its end line is said and its listeners promise nothing). */
+  private get active(): boolean {
+    return this.running && this.state !== 'done';
+  }
+
+  /**
+   * Track RF45 (Realm check 42): a trample of the bot's walk the farmland watch mended, on a cell of this run's field:
+   * counted with the run's tramples. On the Realm the one on the walk off to the trip home was mended and said
+   * (`walk: trampled ... tilled and planted carrot again`) but the end line counted only the steps' two.
+   */
+  private onMended(e: { soil: Vec3; outcome: TrampleOutcome; tick: number }): void {
+    if (!this.active || !this.soils.has(posKey(e.soil))) return;
+    if (e.outcome !== 'planted' && e.outcome !== 'tilled') return;
+    this.stats.tilled++;
+    if (e.outcome === 'planted') this.stats.planted++;
   }
 
   /** Track RF43: the field's cells turned to dirt away from the body, by soil key (the till counts them by cause). */
@@ -1025,11 +1067,19 @@ export class FarmTask {
    */
   private onOther(e: OtherTrample): void {
     const k = posKey(e.soil);
-    if (!this.running || !this.soils.has(k)) return;
+    if (!this.soils.has(k)) return;
+    const what = e.cause === 'mob' ? `trampled by a ${e.by ?? 'mob'}` : e.cause === 'dried' ? 'dried out (no crop on it and no water near)' : e.cause === 'self' ? 'trampled under me with no walk under way' : `${e.crop ? `its ${e.crop} broken` : 'empty'}, nobody seen over it`;
+    // Track RF45 (Realm check 42): only a run under way tills it; else the farmland record keeps it (with its crop) and
+    // the next run finds it lost and tills it. On the Realm the ended run's listener said `I till and plant it again`
+    // for 8 cells set back to dirt after it, with no job running.
+    if (!this.active) {
+      this.known.seen(e.soil, e.crop);
+      this.log.info(`farm: the farmland at ${fmt(e.soil)} turned to dirt: ${what}; no farm run now: the next one tills it`);
+      return;
+    }
     this.lostBy.set(k, e);
     const crop = e.crop ? cropOf(e.crop) : undefined;
     if (crop && !this.memory.has(k)) this.memory.set(k, crop);
-    const what = e.cause === 'mob' ? `trampled by a ${e.by ?? 'mob'}` : e.cause === 'dried' ? 'dried out (no crop on it and no water near)' : e.cause === 'self' ? 'trampled under me with no walk under way' : `${e.crop ? `its ${e.crop} broken` : 'empty'}, nobody seen over it`;
     this.log.info(`farm: the farmland at ${fmt(e.soil)} turned to dirt: ${what}; ${this.hoe() ? 'I till and plant it again' : 'no hoe carried to till it again'}`);
   }
 
@@ -1041,10 +1091,10 @@ export class FarmTask {
     const empty: Vec3[] = [];
     for (const [k, soil] of this.soils) if (fieldCell((p) => w.blockAt(p), soil, this.memory.get(k)).state === 'empty') empty.push(soil);
     const lost = this.trampled(true);
-    const holes = lost.filter((c) => this.holes.has(posKey(c.soil))).map((c) => c.soil); // (Track RF44)
+    const holes = lost.filter((c) => this.holes.has(posKey(c.soil))).map((c) => c.soil); // (Track RF44, RF45)
     const dirt = lost.length - holes.length;
     const at = (ps: Vec3[]) => ps.slice(0, 3).map(fmt).join(', ') + (ps.length > 3 ? ` and ${countText(ps.length - 3)} more` : '');
-    const parts = [empty.length ? `${countText(empty.length)} farmland left empty (${at(empty)})` : '', dirt ? `${countText(dirt)} trampled and left as dirt` : '', holes.length ? `${countText(holes.length)} dirt ${holes.length === 1 ? 'cell' : 'cells'} inside the field left (${at(holes)})` : ''].filter((x) => x);
+    const parts = [empty.length ? `${countText(empty.length)} farmland left empty (${at(empty)})` : '', dirt ? `${countText(dirt)} trampled and left as dirt` : '', holes.length ? `${countText(holes.length)} farmland lost since an earlier run left as dirt (${at(holes)})` : ''].filter((x) => x);
     return parts.length ? `; ${parts.join(', ')}` : '';
   }
 
@@ -1062,6 +1112,7 @@ export class FarmTask {
     this.soils.clear();
     this.dropLeft.clear();
     this.holes.clear();
+    this.lostMended.length = 0;
     this.shutLevels.clear();
     this.cellFails.clear();
     this.standFails.clear();
@@ -1071,6 +1122,7 @@ export class FarmTask {
     this.chest = opts.chest;
     this.badChests.clear();
     this.badWhy.clear();
+    this.refusedSaid.clear();
     this.chestDropped = false;
     this.firstSeen.clear();
     this.owed.clear();
@@ -1079,6 +1131,7 @@ export class FarmTask {
     this.wants = new Map();
     this.noSeed.clear();
     this.lastField = undefined;
+    this.fieldsWorked.clear();
     this.walkNotes = 0;
     this.outcome = undefined;
     this.outcomeShort = undefined;
@@ -1477,7 +1530,7 @@ export class FarmTask {
       this.soils.set(k, soil);
       cells.push(c);
     }
-    this.noteHoles(field.cells.values());
+    this.noteLost(cells);
     // empty cells with no crop known take the field's commonest crop, else (as following) the seed carried most
     const counts = new Map<CropDef, number>();
     for (const c of cells) if (c.kind && c.state !== 'empty') counts.set(c.kind, (counts.get(c.kind) ?? 0) + 1);
@@ -2197,16 +2250,18 @@ export class FarmTask {
     if (dropLeft && this.hoe()) parts.push(`${countText(dropLeft)} farmland left${dropEmpty ? ` (${countText(dropEmpty)} of them empty)` : ''}: no step down a terrace reached ${dropLeft === 1 ? 'it' : 'them'}${this.dropWhy ? ` (${this.dropWhy})` : ''}`);
     else if (dropLeft) parts.push(`${countText(dropLeft)} farmland left${dropEmpty ? ` (${countText(dropEmpty)} of them empty)` : ''}: the only way to ${dropLeft === 1 ? 'it' : 'them'} drops onto farmland (a path or steps down the terraces lets me reach ${dropLeft === 1 ? 'it' : 'them'}, or a hoe: I step down and till what the landing tramples)`);
     const allLost = this.trampled(true);
-    // Track RF44: a dirt cell inside the field left as it is: named with where it is and why
+    // Track RF44, RF45: farmland lost since an earlier run left as it is: named with where it is and why
     const holeCells = allLost.filter((c) => this.holes.has(posKey(c.soil)));
-    if (holeCells.length) parts.push(`${countText(holeCells.length)} dirt ${holeCells.length === 1 ? 'cell' : 'cells'} inside the field left (${holeCells.slice(0, 3).map((c) => fmt(c.soil)).join(', ')}${holeCells.length > 3 ? ` and ${countText(holeCells.length - 3)} more` : ''}): ${this.hoe() ? `${holeCells.length === 1 ? 'it' : 'they'} would not till` : 'no hoe carried to till it'}`);
+    if (holeCells.length) parts.push(`${countText(holeCells.length)} farmland lost since an earlier run left as dirt (${holeCells.slice(0, 3).map((c) => fmt(c.soil)).join(', ')}${holeCells.length > 3 ? ` and ${countText(holeCells.length - 3)} more` : ''}): ${this.hoe() ? `${holeCells.length === 1 ? 'it' : 'they'} would not till` : 'no hoe carried to till it'}`);
     const lostCells = allLost.filter((c) => !this.holes.has(posKey(c.soil)));
     const lost = lostCells.length;
     // (Track RF41: trampled after the end check, on the walk to the chest, and not gone back to: said so)
     const after = lostCells.every((c) => this.lateCells.has(posKey(c.soil))) && this.lateBack;
     if (lost) parts.push(`${countText(lost)} farmland trampled ${after ? 'after the end check' : 'during the run'} and left as ${lostCells.some((c) => this.d.world.blockAt(c.soil)?.name === 'grass_block') ? 'dirt or grass' : 'dirt'}${!this.hoe() ? ' (no hoe carried to till it again)' : after ? ' (on the walk to the chest)' : ' (it would not till)'}`);
     const s = this.stats;
-    const tilled = tilledText(this.stats) + (s.holes ? `; ${countText(s.holes)} dirt ${s.holes === 1 ? 'cell' : 'cells'} inside the field tilled and planted` : '');
+    // Track RF45: farmland lost since an earlier run (the farmland record), tilled again: named
+    const mended = this.lostMended;
+    const tilled = tilledText(this.stats) + (s.holes ? `; ${countText(s.holes)} farmland lost since an earlier run tilled and planted again (${mended.slice(0, 3).map(fmt).join(', ')}${mended.length > 3 ? ` and ${countText(mended.length - 3)} more` : ''})` : '');
     // Track RF38: the steps down a terrace (`dropDown`)
     const steps = s.landings ? `; ${stepsLine(s)}` : '';
     // Track RF43: crops that ripened after the run first saw them are the next run's (once)
@@ -2251,11 +2306,16 @@ export class FarmTask {
     if (this.lastField?.has(posKey(cell))) return;
     // the route knows the whole field (a stand's own reading covers only its reach); the greedy loop its scan
     const field = fieldOf(known ? [...known.values()].map((soil) => ({ soil }) as FieldCell) : scan.cells, cell);
+    // Track RF45 (Realm check 42): a work cell in no known field (a lost cell being tilled) is no field: on the Realm
+    // `moving on to another field: 0 farmland` came, then the same field again `1 610 farmland` a second later
+    if (field.size === 0) return;
     const before = this.lastField;
     this.lastField = field;
-    if (!before) return;
-    // the same field, grown (more of it loaded or read since): not a move
-    for (const k of before) if (field.has(k)) return;
+    // the same field, grown (more of it loaded or read since), or one worked before this run: not a move
+    let seen = false;
+    for (const k of field) if (this.fieldsWorked.has(k)) seen = true;
+    for (const k of field) this.fieldsWorked.add(k);
+    if (!before || seen) return;
     this.stats.fieldMoves++;
     const pos = this.d.position();
     const far = pos ? Math.hypot(stand.x + 0.5 - pos.x, stand.z + 0.5 - pos.z) : 0;
@@ -2274,7 +2334,7 @@ export class FarmTask {
       if (c.kind && c.state !== 'empty') this.memory.set(posKey(c.soil), c.kind);
       this.soils.set(posKey(c.soil), c.soil);
     }
-    this.noteHoles(scan.cells.map((c) => c.soil));
+    this.noteLost(scan.cells);
     return scan;
   }
 
@@ -2463,29 +2523,54 @@ export class FarmTask {
   /** Every farmland block seen this run (soil key -> position): one that turns to dirt was trampled. */
   private readonly soils = new Map<string, Vec3>();
 
-  /** Track RF44: dirt cells inside the field (holeAt) found this run, by soil key; tilled and planted as trampled ones. */
+  /** Track RF44, RF45: farmland the field lost (lostFarmlandAt) found this run, by soil key; tilled as trampled cells. */
   private readonly holes = new Set<string>();
 
   /**
-   * Track RF44 (Realm check 41): the dirt cells inside the field next to these farmland cells (holeAt): each joins the
-   * run's soils (the till work, `trampled`), with its neighbours' crop. On the Realm 372 70 -48 was dirt with no crop
-   * before the run, farmland on all four sides, and no run tilled or named it.
+   * Track RF45 (Realm check 42): the soils of a scan are farmland now: the farmland record keeps them (with their crop),
+   * and the record's cells in the scan's box (one block round it) that are dirt or grass with air over them now are the
+   * field's lost farmland: each joins the run's soils (the till work, `trampled`) with its crop. A recorded cell that is
+   * something else now (a path, a block) is forgotten. Track RF44 took any dirt with farmland on all four sides and
+   * tilled 8 of the owner's step cells on the Realm.
    */
-  private noteHoles(soils: Iterable<Vec3>): void {
+  private noteLost(cells: Iterable<FieldCell>): void {
     const blockAt = (p: Vec3) => this.d.world.blockAt(p);
-    for (const soil of soils) {
-      for (const [dx, dz] of SIDES) {
-        const p = { x: soil.x + dx, y: soil.y, z: soil.z + dz };
-        const k = posKey(p);
-        if (this.holes.has(k) || !holeAt(blockAt, p)) continue;
-        this.holes.add(k);
-        this.soils.set(k, p);
-        const crop = this.memory.get(posKey(soil));
-        if (crop && !this.memory.has(k)) this.memory.set(k, crop);
-        this.log.info(`farm: ${fmt(p)} is ${blockAt(p)?.name ?? 'dirt'} inside the field (farmland on all four sides): ${this.hoe() ? 'I till and plant it' : 'no hoe carried to till it'}`);
+    const rec = this.known;
+    const min = { x: Infinity, y: Infinity, z: Infinity };
+    const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (const c of cells) {
+      const soil = c.soil;
+      if (blockAt(soil)?.name === FARMLAND) rec.seen(soil, c.state !== 'empty' ? c.kind?.block : undefined);
+      min.x = Math.min(min.x, soil.x - 1);
+      min.y = Math.min(min.y, soil.y - 1);
+      min.z = Math.min(min.z, soil.z - 1);
+      max.x = Math.max(max.x, soil.x + 1);
+      max.y = Math.max(max.y, soil.y + 1);
+      max.z = Math.max(max.z, soil.z + 1);
+    }
+    if (min.x > max.x) return;
+    const now = this.now();
+    for (const r of rec.within(min, max)) {
+      const p = { x: r.x, y: r.y, z: r.z };
+      const k = posKey(p);
+      if (this.holes.has(k) || this.soils.has(k)) continue;
+      const b = blockAt(p);
+      if (!b || b.name === FARMLAND) continue;
+      if (!TRAMPLED_SOILS.has(b.name)) {
+        rec.forget(p); // (the owner made it something else)
+        continue;
       }
+      if (!lostFarmlandAt(blockAt, p, () => true)) continue;
+      this.holes.add(k);
+      this.soils.set(k, p);
+      const crop = cropOf(r.crop);
+      if (crop && !this.memory.has(k)) this.memory.set(k, crop);
+      this.log.info(`farm: ${fmt(p)} was farmland when I saw it last (${agoText(now - r.at)}), ${b.name} now: ${this.hoe() ? 'I till and plant it again' : 'no hoe carried to till it'}`);
     }
   }
+
+  /** Track RF45: the lost farmland cells tilled again this run, in order (the end line names them). */
+  private readonly lostMended: Vec3[] = [];
 
   /** A hoe carried, else undefined. */
   private hoe(): string | undefined {
@@ -2602,8 +2687,11 @@ export class FarmTask {
         this.log.info(`farm: till ${fmt(c.soil)} with ${hoe}: ${r.ok ? `now ${w.blockAt(c.soil)?.name}` : r.reason}`);
         continue;
       }
-      // Track RF44: a dirt cell inside the field is no trample (counted apart)
-      if (this.holes.has(posKey(c.soil))) this.stats.holes++;
+      // Track RF44, RF45: farmland lost since an earlier run is no trample of this one (counted apart, named)
+      if (this.holes.has(posKey(c.soil))) {
+        this.stats.holes++;
+        this.lostMended.push(c.soil);
+      }
       else this.stats.tilled++;
       // Track RF43: by what turned it to dirt (the farmland watch), and whether it came after the end check (lateLook)
       const lost = this.lostBy.get(posKey(c.soil));
@@ -3029,7 +3117,9 @@ export class FarmTask {
     const o = this.opts!;
     const isChest = (b: { name: string }) => b.name === 'chest' || b.name === 'barrel';
     // Track PF1 (F3): the nearest one the run has not found unusable (CHEST_CHOICES of each origin, nearest first)
-    const usable = (ps: Vec3[]): Vec3[] => ps.filter((p) => !this.badChests.has(posKey(p)));
+    // Track RF45: and not one an earlier run found no way to (the farmland record keeps it CHEST_REFUSED_MS): on the Realm
+    // 341 69 -45 and -78 were tried and dropped by every run and named in its end line
+    const usable = (ps: Vec3[]): Vec3[] => ps.filter((p) => !this.badChests.has(posKey(p)) && !this.refusedBefore(p));
     let found = usable(this.d.world.find(isChest, { origin: o.center, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES }));
     // following the field: the bot may be far from the start by now
     const at = o.follow ? this.d.position() : undefined;
@@ -3046,12 +3136,28 @@ export class FarmTask {
    */
   private dropChest(chest: Vec3, why: string, halves: readonly Vec3[] = []): void {
     if (this.opts?.chest || this.chest !== chest) return;
+    if (why === 'no way to it') this.known.refuseChest(chest, why); // (Track RF45: the next runs skip it a while)
     this.badChests.add(posKey(chest));
     this.badWhy.set(posKey(chest), why);
     for (const p of halves) this.badChests.add(posKey(p)); // (not said again in the stop line)
     this.chest = undefined;
     this.chestDropped = true;
     this.log.info(`farm: not the chest at ${fmt(chest)}${halves.length ? ` (nor its other half at ${halves.map(fmt).join(', ')})` : ''} (${why}): the next deposit goes to another one`);
+  }
+
+  /** Track RF45: chests an earlier run found no way to, said once a run in the log. */
+  private readonly refusedSaid = new Set<string>();
+
+  /** Track RF45: an earlier run found no way to this chest (within CHEST_REFUSED_MS): kept out of the choice, logged once. */
+  private refusedBefore(p: Vec3): boolean {
+    const r = this.known.chestRefused(p);
+    if (!r) return false;
+    const k = posKey(p);
+    if (!this.refusedSaid.has(k)) {
+      this.refusedSaid.add(k);
+      this.log.info(`farm: not the chest at ${fmt(p)} (${r.why} on an earlier run; tried again in ${Math.max(1, Math.round((r.until - this.now()) / 3600_000))} h)`);
+    }
+    return true;
   }
 
   /**
@@ -3173,6 +3279,9 @@ export class FarmTask {
     // third failure in a row named a chest with no way to it); before, a chest that took part of the harvest was kept
     // and the line said `(keeping 903 carrot to plant)` for what the full chest left
     const full = r.reason === 'container_full';
+    // Track RF45: a chest dropped before this one is no error of the run once the harvest is stored (on the Realm the done
+    // line's detail named `goto chest: I can't find a way ... to the chest at 341 69 -45` though the run stored fine)
+    if (r.total > 0 && /^(goto|open) chest: /.test(this.lastError ?? '')) this.lastError = undefined;
     if (r.total > 0) this.say(end ? this.stashLine(chest, r.moved) : this.depositLine(chest, r.moved, first, full));
     if (!r.ok) this.lastError = `deposit: ${r.reason}`;
     if (full) {
@@ -3273,8 +3382,9 @@ export class FarmTask {
     if (!this.alive(gen)) return 'stop';
     if (out !== 'kept') this.stats.landingsTrampled++;
     if (out === 'left' || out === 'failed') this.stats.landingsLeft++;
-    if (out === 'planted' || out === 'tilled') this.stats.tilled++;
-    if (out === 'planted') this.stats.planted++;
+    // (Track RF45: with the watch's mends counted as they come (onMended), the step counts none itself)
+    if (!this.d.landing?.onMended && (out === 'planted' || out === 'tilled')) this.stats.tilled++;
+    if (!this.d.landing?.onMended && out === 'planted') this.stats.planted++;
     // the landing chosen, harvested before and not trampled (or landed beside): planted from where the body stands
     const now = fieldCell(blockAt, pick.soil, this.memory.get(posKey(pick.soil)) ?? cell.kind);
     if (now.state === 'empty' && seed && w.inventory.count(seed) > 0 && !(posKey(soil) === posKey(pick.soil) && out !== 'kept')) {

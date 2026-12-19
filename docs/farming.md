@@ -67,7 +67,8 @@ other. A cell trampled on the walk to the chest after the field is done is found
 after that walk and goes back once to till and plant it, or says it in the end line (`1 trampled after the end
 check`). Farmland that turns to dirt while the bot is elsewhere is said in the log with what stood over it (`farm: the
 farmland at x y z turned to dirt: trampled by a zombie; I till and plant it again`), or `dried out` for empty farmland
-with no water near, and is tilled and planted again in the run; the end line counts them (`(3 trampled during the run,
+with no water near, and is tilled and planted again in the run (with no run working, the log says the next run tills
+it); the end line counts them (`(3 trampled during the run,
 tilled and planted again: 2 by mobs)`). The end line counts the steps and the landings it mended (`stepped down a terrace onto farmland 11 times (the
 only way), 5 landings trampled and tilled again`); a part of the field no step reached is said with why. Without a hoe those cells are left and said
 (`farm: 48 farmland left: the only way to them drops onto farmland (a path or steps down the terraces lets me reach
@@ -86,7 +87,8 @@ seed of the crop that stood there (else it notes the cell once in the log).
 - When the inventory is full it stores the harvest in the nearest chest or barrel near the field, but keeps the seeds
   the empty farmland still needs. Tools and blocks stay with the bot. When it has no way to that chest (or it does not
   open, is full, or takes nothing), it uses the next nearest one (`farm: not the chest at x y z (no way to it): the next
-  deposit goes to another one`; a full double chest is passed over with its other half: `not the chest at x y z (nor
+  deposit goes to another one`; a chest it found no way to is passed over by the runs of the next 24 hours, said in the
+  log: `farm: not the chest at x y z (no way to it on an earlier run; tried again in 24 h)`; a full double chest is passed over with its other half: `not the chest at x y z (nor
   its other half at x y z) (full)`); with none left it goes home to unload.
 - With no chest near, it goes home to unload (`inventory full: unloading at home, back in about 2 min`) and comes
   back; it keeps its bone meal and `seedReserve` (32) of each seed.
@@ -97,10 +99,12 @@ seed of the crop that stood there (else it notes the cell once in the log).
   unless the inventory is full, and it never stores the food (`foodReserve`) or the seeds (`seedReserve`) the unload
   would keep. With `autoUnload` on, the end of a run also stores the seeds beyond what the field and the reserve want,
   to the item (96 carrots carried in two stacks against a reserve of 64 store 32, out of the smaller stack).
-- A dirt or grass cell inside the field, with farmland on all four sides and nothing over it, is the field's: the run
-  tills and plants it and says so (`farm: x y z is dirt inside the field (farmland on all four sides): I till and plant
-  it`); the end line counts it (`1 dirt cell inside the field tilled and planted`), or names it when it is left (`1 dirt
-  cell inside the field left (x y z)`, with no hoe carried).
+- The bot remembers the farmland it has seen, across runs and restarts (for 30 days after it last saw it). A cell it
+  saw as farmland that is dirt now (trampled or broken between runs) is tilled and planted again and said (`farm: x y z
+  was farmland when I saw it last (3 h ago), dirt now: I till and plant it again`); the end line counts it (`2 farmland
+  lost since an earlier run tilled and planted again (x y z, x y z)`), or names it when it is left (with no hoe
+  carried). A dirt cell it never saw as farmland is never tilled, wherever it lies: paths and the steps of a terraced
+  field stay as they are. A cell the owner turned into something else (stone, a path block) is forgotten.
 - The bot eats as it farms: while it takes a bite, the farm's next harvest, planting or tilling waits for it.
 
 ## Other crops

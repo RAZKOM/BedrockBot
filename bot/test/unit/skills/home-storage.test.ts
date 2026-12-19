@@ -97,7 +97,7 @@ describe('storage index (decision 0065)', () => {
     const t = stockTotals(w.dims[0]!.records);
     for (const [k, v] of Object.entries(t)) expect(idx.items.get(k)!.loose + idx.items.get(k)!.boxed).toBe(v);
     expect(Object.keys(t).sort()).toEqual([...idx.items.keys()].sort());
-    expect(stockLine({ all: () => w.dims[0]!.records }, 'diamond')).toBe('diamond: 64 in chest 10 64 0 (all in boxes), 5 in chest 4 64 0 (ores) (69 in all)');
+    expect(stockLine({ all: () => w.dims[0]!.records }, 'diamond')).toBe('diamond: 64 in boxes in chest 10 64 0, 5 in chest 4 64 0 (ores) (69 in all)');
   });
 });
 

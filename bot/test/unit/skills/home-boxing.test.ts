@@ -315,8 +315,8 @@ describe('!stock counts boxed items (Track AV)', () => {
     const m = new ChestMemory();
     m.set({ x: 1, y: 0, z: 0, kind: 'chest', size: 27, free: 16, stacks: 11, contents: { cobblestone: 640, undyed_shulker_box: 1 }, room: {}, boxes: { empty: 0, full: 1 }, inBoxes: { cobblestone: 1728 }, double: false, readAt: 1 });
     m.set({ x: 5, y: 0, z: 0, kind: 'chest', size: 27, free: 26, stacks: 1, contents: { undyed_shulker_box: 1 }, room: {}, boxes: { empty: 0, full: 1 }, inBoxes: { sand: 64 }, double: false, readAt: 1 });
-    expect(stockLine(m, 'cobblestone')).toBe('cobblestone: 2368 in chest 1 0 0 (1728 in boxes)');
-    expect(stockLine(m, 'sand')).toBe('sand: 64 in chest 5 0 0 (all in boxes)');
+    expect(stockLine(m, 'cobblestone')).toBe('cobblestone: 2368 in chest 1 0 0 (1728 of them in boxes)');
+    expect(stockLine(m, 'sand')).toBe('sand: 64 in boxes in chest 5 0 0');
     expect(stockLine(m, undefined)).toBe('stock: 2 containers: 2368 cobblestone, 64 sand, 2 undyed_shulker_box');
   });
 });

@@ -6,6 +6,7 @@
 // end line:
 //
 //   !get stone_pickaxe    getting 1 stone_pickaxe: first !gather 9 (then the commands it takes)
+//   !get bowl             getting bowl: first 3 birch_planks from the chests at home, then !craft bowl 1 (Track RF45)
 //   !get kit              getting the kit (crafting_table, stone_sword, stone_pickaxe, stone_axe, 6 food): ...
 //   (end)                 get kit: done in 212 s, 7 steps (gather 15, craft wooden_pickaxe 1, mine stone 8, ...)
 //   (a step got nothing)  get kit: stopped after 4 steps: !mine stone 8 got nothing (mine stone: stopped at 0/8, ...)
@@ -300,6 +301,22 @@ export function targetsText(targets: readonly ObtainTarget[]): string {
   return targets.map((t) => (t.more !== undefined && t.more < t.n ? `${t.more} more ${t.item} (${t.n} in all)` : t.n === 1 && t.item !== 'food' ? t.item : `${t.n} ${t.item}`)).join(', ');
 }
 
+/** Track RF45: the slots with these items added in free slots (stacks of 64), for a plan after a take from home. */
+export function slotsWith(slots: Slots, add: ReadonlyMap<string, number>): Slots {
+  const out = slots.slice(0, 36).map((s) => s ?? null);
+  while (out.length < 36) out.push(null);
+  for (const [name, n] of add) {
+    for (let left = n; left > 0; ) {
+      const i = out.indexOf(null);
+      if (i < 0) return out;
+      const c = Math.min(64, left);
+      out[i] = { name, count: c, networkId: 0, metadata: 0 };
+      left -= c;
+    }
+  }
+  return out;
+}
+
 export class ObtainController {
   private readonly h: ObtainHost;
   private readonly log: Logger;
@@ -387,7 +404,7 @@ export class ObtainController {
     const worn = this.h.options().worn;
     const carried = (t: ObtainTarget) => t.item !== 'food' && haveCount(this.h.slots(), t.item, worn) >= t.n;
     const want = targets.filter((t) => !carried(t));
-    reply(`getting ${label.startsWith('kit') ? `the ${label} (${targetsText(want)})` : targetsText(want)}: first !${first.command}`);
+    reply(`getting ${label.startsWith('kit') ? `the ${label} (${targetsText(want)})` : targetsText(want)}: ${this.firstText(targets, first)}`);
     let resolve!: (s: string) => void;
     const job: ObtainJob = { label, targets, startedAt: this.now(), steps: [], step: undefined, process: undefined, aborted: undefined, capped: new Map(), herds: new Set(), result: new Promise((r) => (resolve = r)), notes: [], returns: 0, furnaces: [], nights: 0 };
     this.job = job;
@@ -415,6 +432,20 @@ export class ObtainController {
       },
     );
     return job;
+  }
+
+  /**
+   * Track RF45 (Realm check 42): the start line's first step. A job whose first step gets a raw material takes the
+   * chain's ingredients from the loose stock at home before it (fromHome): `first 3 birch_planks from the chests at home,
+   * then !craft bowl 1`; before, `!get bowl 1` said `first !gather 1` and gathered nothing.
+   */
+  private firstText(targets: readonly ObtainTarget[], first: Exclude<ObtainAction, { kind: 'done' } | { kind: 'stuck' }>): string {
+    if (!RAW_STEPS.has(first.kind) || !this.h.fromHome) return `first !${first.command}`;
+    const want = homeIngredients(this.h.recipes, targets, this.planSlots(), this.h.fromHome.stock(), this.h.options());
+    if (want.size === 0) return `first !${first.command}`;
+    const after = nextAction(this.h.recipes, targets, slotsWith(this.planSlots(), want), this.h.options());
+    const then = after.kind !== 'done' && after.kind !== 'stuck' ? `, then !${after.command}` : '';
+    return `first ${[...want].map(([k, n]) => `${n} ${k}`).join(', ')} from the chests at home${then}`;
   }
 
   private async run(line: ChatLine, job: ObtainJob): Promise<string> {

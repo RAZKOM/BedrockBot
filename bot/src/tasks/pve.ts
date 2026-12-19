@@ -38,7 +38,8 @@ import { events } from '../events/bus.ts'; // decision 0059: combat.flee
 import { bladeScore, CombatController, FIGHT_WALK, strikeDamage, type CombatLoop, type CombatMover, type FightOptions, type FightResult } from '../skills/combat/combat.ts';
 import { ARCHER_TYPES, bareType, bodyHitNote, classify, entityFeet, isFlying, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
 import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
-import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
+import { MOVED, PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
+import { PENDING_NEAR, WAIT_MAX_MS } from './mend-threat.ts'; // Track RF45: the chore gate's probe rules
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
 import { dodgeStep, POTION_STEP_TICKS, potionSideStep, safeHeading, type DodgeShooter, type LeaveBudget } from '../skills/combat/dodge.ts'; // across the line of fire
 import { HOSTILE_FALL_RESERVE, type FallPolicy } from '../skills/fall/policy.ts';
@@ -2152,8 +2153,13 @@ export class PveController {
     }
   }
 
-  /** `backHome`, `healHome`: why a walk from `me` to `to` (home, the shelter) may not start now (backHomeBlock), or undefined. */
-  homeWayBlock(me: Vec3, to: Vec3): string | undefined {
+  /**
+   * `backHome`, `healHome`: why a walk from `me` to `to` (home, the shelter) may not start now (backHomeBlock), or
+   * undefined. `reach` (Track RF45, the idle walk home `jobHome`): a walker within FLEE_SCAN + 8 counts only when it can
+   * come to the bot (walkerReaches); on the Realm `idle after get, 13 blocks from home: not home yet: a hostile within 24`
+   * held the walk for a zombie 23 off with no way to the bot.
+   */
+  homeWayBlock(me: Vec3, to: Vec3, o: { reach?: boolean } = {}): string | undefined {
     let melee = 0;
     let shooter = false;
     for (const e of this.d.world.entities.values()) {
@@ -2161,9 +2167,27 @@ export class PveController {
       const t = bareType(e.type);
       const d = dist(entityFeet(e), me);
       if (DUEL_ARCHERS.has(t) || t === 'witch') shooter ||= d <= FLEE_SCAN;
-      else if (d <= FLEE_SCAN + 8) melee++;
+      else if (d <= FLEE_SCAN + 8 && (!o.reach || this.walkerReaches(e, me, d))) melee++;
     }
     return backHomeBlock({ melee, shooter, homeShot: this.shooterSeesHome(to, SHOOTER_HOME), wayShot: this.shooterOnWay(me, to, SHOOTER_WAY, true) });
+  }
+
+  /**
+   * Track RF45: a walking hostile `d` blocks off can come to the bot at `me`, by the home chores' tests (tasks/mend-threat.ts
+   * choreThreat, Track RF42): it hit the bot lately, it flies, its way is not known (no probe; one asked about counts
+   * until WAIT_MAX_MS, then only within PENDING_NEAR), or the guard's path probe (PathReach) found a way of at most
+   * FLEE_SCAN + 8 blocks. A mob whose probe found no way (water it cannot leave, a wall, a pit) does not count.
+   */
+  private walkerReaches(e: EntityInfo, me: Vec3, d: number): boolean {
+    if (this.mobs.hitUsWithin(e.runtimeId, targeting.HIT_MEMORY_MS) || isFlying(e.type)) return true;
+    const v = this.pathReach.lookup(e, me);
+    if (v === 'none') return true;
+    if (v === 'pending') {
+      const old = this.pathReach.peek(e.runtimeId);
+      if (old) return old.ok;
+      return d <= PENDING_NEAR || this.pathReach.waiting(e.runtimeId) < WAIT_MAX_MS;
+    }
+    return v.ok && Math.max(d, v.blocks - MOVED) <= FLEE_SCAN + 8;
   }
 
   /**
@@ -2318,7 +2342,7 @@ export class PveController {
       this.jobHomeSaid = undefined;
       return;
     }
-    const wait = this.processes.find('home').length > 0 ? 'a walk home already queued' : this.flyHandover() ? 'the elytra flee' : this.d.night?.wantsShelter() ? 'the night shelter' : this.homeWayBlock(me, home);
+    const wait = this.processes.find('home').length > 0 ? 'a walk home already queued' : this.flyHandover() ? 'the elytra flee' : this.d.night?.wantsShelter() ? 'the night shelter' : this.homeWayBlock(me, home, { reach: true });
     if (wait && this.homeShotCapped(wait, armed)) {
       this.log.info(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home: staying here: ${wait} for ${HOME_SHOT_WAIT_MS / 60_000} min (the guard or a player can clear it; !home go walks anyway)`);
       this.jobHomeArmed = undefined;

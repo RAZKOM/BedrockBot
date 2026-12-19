@@ -21,6 +21,7 @@ export { findCachedTrees, cachedLookup, type CachedTree } from './trees.ts';
 export * from './types.ts';
 export { HerdMarks, HERD_FILE, type HerdMark, type HerdMarkStore, type HerdCounts } from './herds.ts';
 export { ChestMemory, CHEST_FILE, chestKey, type ChestRecord, type ChestMemoryStore } from './chests.ts';
+export { FarmlandMemory, FARM_FILE, FARMLAND_KEEP_MS, CHEST_REFUSED_MS, type FarmlandRecord, type FarmlandCell, type RefusedChest } from './farmland.ts';
 
 /**
  * A directory-safe id for a connection target, so caches of different servers never mix: a readable

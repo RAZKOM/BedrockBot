@@ -26,6 +26,7 @@ import { decodeSeenMarks } from './summary.ts'; // ore memory (seen marks)
 import { HerdMarks } from './herds.ts'; // herd marks (food v2), a sidecar of the cache dir
 import { ChestMemory } from './chests.ts'; // chest memory (home logistics), a sidecar of the cache dir
 import { EnderMemory } from './ender.ts'; // Track EC1: the bot's ender chest, a sidecar of the cache dir
+import { FarmlandMemory } from './farmland.ts'; // Track RF45: the farmland the farmer saw, a sidecar of the cache dir
 import { Y_NONE, type CachedMark, type CachedTerrain } from './types.ts';
 import { roofedDimension, type SurfaceData } from './surface.ts'; // the map's surface layer
 
@@ -186,12 +187,15 @@ export class WorldCache implements CachedTerrain {
   readonly chests: ChestMemory;
   /** Track EC1: the bot's ender chest (its contents, the ender chests it knows), written with every flush. */
   readonly ender: EnderMemory;
+  /** Track RF45: the farmland cells the farmer saw and the chests near a field it found no way to, written with every flush. */
+  readonly farm: FarmlandMemory;
 
   constructor(opts: WorldCacheOptions) {
     this.dir = opts.dir;
     this.herds = new HerdMarks({ dir: opts.dir, dimension: () => this.dimension, readOnly: opts.readOnly ?? false });
     this.chests = new ChestMemory({ dir: opts.dir, dimension: () => this.dimension, readOnly: opts.readOnly ?? false });
     this.ender = new EnderMemory({ dir: opts.dir, readOnly: opts.readOnly ?? false });
+    this.farm = new FarmlandMemory({ dir: opts.dir, dimension: () => this.dimension, readOnly: opts.readOnly ?? false });
     this.log = opts.logger ?? silentLogger;
     this.flushIntervalMs = opts.flushIntervalMs ?? 30_000;
     this.maxChunks = opts.maxChunks ?? 1024;
@@ -556,6 +560,7 @@ export class WorldCache implements CachedTerrain {
       await this.herds.flush();
       await this.chests.flush();
       await this.ender.flush();
+      await this.farm.flush();
       this.stats.flushes++;
     })().finally(() => {
       this.flushing = undefined;
@@ -572,6 +577,7 @@ export class WorldCache implements CachedTerrain {
     this.herds.flushSync();
     this.chests.flushSync();
     this.ender.flushSync();
+    this.farm.flushSync();
     this.stats.flushes++;
   }
 

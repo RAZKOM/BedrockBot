@@ -238,7 +238,9 @@ export function stockLine(store: Pick<ChestMemoryStore, 'all'>, raw: string | un
   const hits = stockHits(list, q);
   if (hits.length === 0) return e ? `${q}: ${e.text} (none in the ${list.length} container${list.length === 1 ? '' : 's'} I know)` : `stock: no ${q} in the ${list.length} container${list.length === 1 ? '' : 's'} I know`;
   const total = hits.reduce((a, h) => a + h.n, 0) + (e?.n ?? 0);
-  const parts = hits.map((h) => `${h.n} in ${chestName(h.r)}${h.empty !== undefined ? ` (${h.empty} empty)` : ''}${h.boxed > 0 ? ` (${h.boxed === h.n ? 'all' : h.boxed} in boxes)` : ''}`);
+  // Track RF45 (Realm check 42): the boxes said with their chest: `10 in boxes in double chest 334 57 -57`; before,
+  // `478 in double chest 331 58 -57, 10 in double chest 334 57 -57 (all in boxes)` read as if all 488 were boxed
+  const parts = hits.map((h) => `${h.n} in ${h.boxed > 0 && h.boxed === h.n ? 'boxes in ' : ''}${chestName(h.r)}${h.empty !== undefined ? ` (${h.empty} empty)` : ''}${h.boxed > 0 && h.boxed < h.n ? ` (${h.boxed} of them in boxes)` : ''}`);
   if (e) parts.push(e.text);
   return `${q}: ${parts.join(', ')}${parts.length > 1 ? ` (${total} in all)` : ''}`;
 }

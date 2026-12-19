@@ -83,6 +83,7 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
     ...(p.tripHome ? { tripHome: p.tripHome } : {}),
     ...(p.eating ? { eating: p.eating } : {}),
     surfaceAt: (x, z) => world.cache?.surfaceAt?.(x, z),
+    known: () => world.cache?.farm, // Track RF45: the farmland seen by any run, kept by the world cache across restarts
     stand: (x, y, z) => skills.nav.grid.stand(x, y, z),
     world,
     click: (q, item, o) => clicker.useOn(q, item, o ?? {}),

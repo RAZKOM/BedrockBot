@@ -29,7 +29,7 @@ export interface StackResponseLike {
 }
 
 export interface ScreenContainers {
-  readonly open: { id: number; type: string } | undefined;
+  readonly open: { id: number; type: string; openedAt?: number } | undefined;
   onOpen(fn: (c: { id: number; type: string }) => void): () => void;
   onClose(fn: (id: number, byServer: boolean) => void): () => void;
   close(id: number, type?: string): void;

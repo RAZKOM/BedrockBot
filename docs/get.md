@@ -165,6 +165,9 @@ build keeps), says so, and plans again; only what home lacks is gathered or mine
 takes 8 planks and crafts; `!get iron_pickaxe` with ingots at home takes 3 and the planks or sticks it lacks. A smelt's
 input (raw iron to smelt into ingots) is not taken from home: the recipe's crafts are.
 
+The start line says what comes from home first: `!get bowl` with planks at home replies `getting bowl: first 3
+birch_planks from the chests at home, then !craft bowl 1` (before, `first !gather 1`, a gather that never ran).
+
 The start line counts the loose stock and names what lies in shulker boxes apart: `getting 64 iron_ingot: from the
 chests at home (242 there, 5 192 more in boxes)`.
 

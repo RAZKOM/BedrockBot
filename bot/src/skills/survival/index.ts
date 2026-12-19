@@ -159,6 +159,20 @@ export function eatWhileWalking(food: number, health: number): boolean {
   return food <= EAT_BEFORE_SPRINT_LOST || health < 10;
 }
 const STEP_TICKS = 10;
+/**
+ * Track RF45 (Realm check 42): a container window another job opened (a chest, a furnace; not the kit's own inventory
+ * screen) holds the kit's background passes this long at most (ms; a close never seen does not hold them for good). On
+ * the Realm the bite's hotbar fetch went out while the tidy's chest window was open and closing (StackRequests.withScreen
+ * takes an open window for its screen): `hotbar: swapping carrot (slot 29) with cobblestone (hotbar slot 1) failed: the
+ * swap was refused (49)`, 49 being the server's `no inventory screen`.
+ */
+export const OTHERS_WINDOW_MS = 20_000;
+
+/** Track RF45: a window of another job's is open (see OTHERS_WINDOW_MS). */
+export function othersWindow(open: { type: string; openedAt?: number } | undefined, now: number): boolean {
+  if (!open || open.type === 'inventory') return false;
+  return open.openedAt === undefined || now - open.openedAt < OTHERS_WINDOW_MS;
+}
 /** Track RF44: a drop first seen this long ago (ms) and still lying there is not being picked up (the bite does not wait for it). */
 export const PICKUP_FRESH_MS = 1500;
 /** Track RF44: the server's pickup reach across, the farm's PICKUP_RANGE. */
@@ -715,7 +729,7 @@ export class SurvivalKit {
     this.stats.passes++;
     const s = this.settings();
     const sk = this.d.skills;
-    const busy = handsBusy(sk, this.d.world.inventory);
+    const busy = handsBusy(sk, this.d.world.inventory) || othersWindow(this.d.containers.open, performance.now()); // (Track RF45)
     const self = this.eatState(); // the Hunger effect counted
     if (s.autoArmour && this.armourHolds === 0 && this.armourDirty && !this.fighting() && !busy) {
       this.armourDirty = false;

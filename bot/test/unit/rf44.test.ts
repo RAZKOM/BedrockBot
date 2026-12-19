@@ -7,7 +7,8 @@
 //   2. the farm's done line was 326 characters in the game chat; the run's end kept 96 carrots against a reserve of 64
 //      (whole stacks), and the idle unload walked 81 blocks to the field's chest for the 32; the tidy walked 77 blocks
 //      to the chest of spares and gave up `no free hotbar slot to place a shulker box from`.
-//   3. a dirt cell inside the field (farmland on all four sides) was never tilled or named.
+//   3. a dirt cell inside the field (farmland on all four sides) was never tilled or named. Track RF45 replaced the rule:
+//      a dirt cell is tilled only when the farmland record saw it as farmland (rf45.test.ts); one never seen stays dirt.
 //   4. `!get` that crafts took its ingredients from no chest; the start line counted ingots inside boxes as `there`.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -16,7 +17,7 @@ import { wireSize } from '../../src/chat/style.ts';
 import { planChain } from '../../src/skills/craft/chain.ts';
 import { isShulkerBox } from '../../src/skills/container/chest.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../src/skills/craft/recipes.ts';
-import { FarmTask, holeAt, surplusMoves, FARM_SHORT_BYTES } from '../../src/skills/farm/farmer.ts';
+import { FarmTask, lostFarmlandAt, surplusMoves, FARM_SHORT_BYTES } from '../../src/skills/farm/farmer.ts';
 import { planUnload, type PlanChest } from '../../src/skills/home/unloader.ts';
 import { homeIngredients } from '../../src/skills/items/obtain.ts';
 import { EatController, SETTLE_QUIET, steadySlot, type EatLoop } from '../../src/skills/survival/eat.ts';
@@ -283,8 +284,8 @@ describe('RF44 2: the idle unload takes a near chest for a stack or less; the ti
   });
 });
 
-describe('RF44 3: a dirt cell inside the field is tilled, planted and counted; without a hoe, named', () => {
-  it('holeAt: dirt or grass with air over it and farmland on all four sides', () => {
+describe('RF44 3 as Track RF45 left it: a dirt cell is the field\'s only when the farmland record saw farmland there', () => {
+  it('lostFarmlandAt: dirt or grass with air over it, seen as farmland before (the four sides no longer count)', () => {
     const blocks = new Map<string, string>();
     const at = (p: Vec3): BlockInfo | undefined => {
       const n = blocks.get(`${p.x},${p.y},${p.z}`) ?? 'air';
@@ -298,17 +299,15 @@ describe('RF44 3: a dirt cell inside the field is tilled, planted and counted; w
     ] as const)
       blocks.set(`${x},0,${z}`, 'farmland');
     blocks.set('0,0,0', 'dirt');
-    expect(holeAt(at, { x: 0, y: 0, z: 0 })).toBe(true);
+    expect(lostFarmlandAt(at, { x: 0, y: 0, z: 0 }, () => false)).toBe(false);
+    expect(lostFarmlandAt(at, { x: 0, y: 0, z: 0 }, () => true)).toBe(true);
     blocks.set('0,0,0', 'grass_block');
-    expect(holeAt(at, { x: 0, y: 0, z: 0 })).toBe(true);
+    expect(lostFarmlandAt(at, { x: 0, y: 0, z: 0 }, () => true)).toBe(true);
     blocks.set('0,1,0', 'stone');
-    expect(holeAt(at, { x: 0, y: 0, z: 0 })).toBe(false);
+    expect(lostFarmlandAt(at, { x: 0, y: 0, z: 0 }, () => true)).toBe(false);
     blocks.delete('0,1,0');
-    blocks.set('0,0,1', 'water');
-    expect(holeAt(at, { x: 0, y: 0, z: 0 })).toBe(false);
-    blocks.set('0,0,1', 'farmland');
     blocks.set('0,0,0', 'stone');
-    expect(holeAt(at, { x: 0, y: 0, z: 0 })).toBe(false);
+    expect(lostFarmlandAt(at, { x: 0, y: 0, z: 0 }, () => true)).toBe(false);
   });
 
   function holed(): GenWorld {
@@ -320,26 +319,15 @@ describe('RF44 3: a dirt cell inside the field is tilled, planted and counted; w
     return w;
   }
 
-  it('with a hoe: tilled, planted, said and counted apart (before: left as dirt, nothing said)', async () => {
+  it('with a hoe: a dirt cell no run saw as farmland stays dirt, nothing said (RF44 tilled it)', async () => {
     const w = holed();
     const s = farmSim(w, { x: 2.5, y: -60, z: -1.5 }, true, false, { x: 2, y: SOIL + 1, z: -4 });
     const f = new FarmTask(s.deps);
     expect(await f.start({ center: { x: 3.5, y: -60, z: 3.5 }, radius: 5, follow: true, route: true, maxRounds: 50, say: (m) => s.said.push(m) })).toBe('done');
-    expect(w.blockAt(3, SOIL, 3)?.name).toBe('farmland');
-    expect(w.blockAt(3, SOIL + 1, 3)?.name).toBe('carrots');
-    expect(f.stats.holes).toBe(1);
-    expect(s.log.some((l) => l.includes('farm: 3 -61 3 is dirt inside the field (farmland on all four sides): I till and plant it'))).toBe(true);
-    expect(f.endLine()).toMatch(/1 dirt cell inside the field tilled and planted/);
-  });
-
-  it('with no hoe: the end line names it (before: `none empty`)', async () => {
-    const w = holed();
-    const s = farmSim(w, { x: 2.5, y: -60, z: -1.5 }, false, false, { x: 2, y: SOIL + 1, z: -4 });
-    const f = new FarmTask(s.deps);
-    await f.start({ center: { x: 3.5, y: -60, z: 3.5 }, radius: 5, follow: true, route: true, maxRounds: 50, say: (m) => s.said.push(m) });
     expect(w.blockAt(3, SOIL, 3)?.name).toBe('dirt');
-    expect(f.endLine()).toMatch(/1 dirt cell inside the field left \(3 -61 3\)/);
-    expect(f.endLine()).not.toMatch(/none empty/);
+    expect(f.stats.holes).toBe(0);
+    expect(s.log.some((l) => l.includes('3 -61 3'))).toBe(false);
+    expect(f.endLine()).not.toMatch(/lost since|dirt cell/);
   });
 });
 
