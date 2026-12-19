@@ -149,8 +149,9 @@ breaks at the first touch and a click plants. So the farmer sends the whole reac
   (the farmland's top only, never a wall beside the cell), `PLANT_PER_TICK` 8 clicks a tick. Before each batch the
   farmer waits for the pickups about to land in the held stack (the next part's `settle`); a click past the held
   stack's end (`no_item`) goes into the next batch with the next stack; a cell the batch finds no face for
-  (`no_face`, its reach is not the farm's) is planted on its own after it; a refused click (`rejected`) is counted and
-  tried again in a later pass.
+  (`no_face`, its reach is not the farm's) is planted on its own after it; a refused click (`rejected`) is counted, the
+  batch clicks nothing after it (`haltOnReject`: `halted`), and the refused and unclicked cells go into one more batch
+  from the same stand (Track RF48, "Rejected plantings and the pickup race" below).
 
 Measured on bds-farm (a 9 x 9 field of ripe wheat round the body, 80 crops):
 
@@ -613,8 +614,10 @@ bites given up, the plantings of 59 and 62 carrots running between a bite's clic
 held stack settled before the click) is in docs/movement.md "Using an item". e2e `rf44-farm-eat` on bds-home (a 14 x 12
 field of ripe carrots, 20 carrots carried in one stack, the food held at 14, easy, 3 runs): on ce86f931 16 clicks, 14
 not started by the server, 1 bite eaten, 4 given up (cut by the farm's plantings or not started after the retries);
-now 10 clicks, 5 not started, 5 eaten, none given up, at most 2 corrections a run. The 5 not started are the first
-click of a bite, which the server still drops in a farm run (docs/movement.md "Using an item", open); the retry eats it.
+now 10 clicks, 5 not started, 5 eaten, none given up, at most 2 corrections a run. The 5 not started were the first
+click of a bite: the server drops the first click into the air after a use on a block (a planting, a break), and in a
+farm run every bite comes after one. Track RF48 sends a throwaway click with the bite's then (docs/movement.md "Using an
+item"): 3 runs, 11 clicks, 1 not started (a session's first click), 10 eaten, none given up.
 
 ## Seeds: kept, taken back, counted
 
@@ -743,6 +746,24 @@ was built (the server decides the pickup 1 to 2 ticks later), so refreshing the 
 2. PlaceSkill re-checks the slot and the selection right before the click and selects again when the stack moved
    (stale-model cases); the held item is built from the slot at that moment;
 3. the single retry after a `rejected` stays as a safety net (`stats.plantRejected` counts them).
+
+A batch planting right after a large batch harvest still races the pickups (Track RF48). On a Realm farm run two
+batches logged `place: 8 of 64 carrot in 9 ticks (8 a tick), 56 not: rejected` and `16 of 38 ..., 22 not: rejected`,
+each within a second of a harvest of 68 and 37 crops: the settle waits at most 16 ticks, the first tick's clicks (8
+and 16) were taken, every later one refused (the held count they named was no longer the server's). The refusals were
+real (each refused cell read air and was planted by the batches of a later pass, 30 s later; no harvest came between),
+but the run said only `farm: plant carrot at x y z: rejected` for each and `78 plantings rejected` at the end, never
+that they were planted after. Now:
+
+- `placeMany` with `haltOnReject` (the farm sets it) clicks nothing once a click of the call is refused: every later
+  click names the same stale stack (the server's resync comes after its refusal). The cells not clicked fail `halted`;
+  on the Realm the answer comes 2 to 3 ticks after the click, so a few ticks of clicks still go out (`plantHalted`).
+- the refused and halted cells of a batch go into one more batch from the same stand after `REJECT_RESYNC_TICKS` (3)
+  ticks and the settle, said in one line: `farm: 3 carrot plantings refused by the server, 48 not clicked after it (the
+  held stack changed under the clicks: a pickup); planting 51 again from here`. A cell that fails that batch too is
+  logged as before (`farm: plant carrot at x y z: rejected again (left for a later pass)`) and left for a later pass.
+- `plantRejected` counts the server's refusals only (a halted cell is none), `plantAgain` the cells the batch after
+  planted, and the end line says both: `... 3 plantings rejected (51 planted again at once), ...`.
 
 The final collect uses the field square's circumradius (`ceil((radius + 2) x sqrt 2)`, 9 for radius 4): a circle of
 the square's own radius (6) missed a corner drop up to 6.4 away (`dropsNear` looks in a square).
@@ -914,6 +935,7 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/rf45.test.ts` | Track RF45: the farmland record (seen, kept, forgotten, a refused chest's expiry, the file after a restart, a dimension's file); the owner's step cells (dirt with farmland on four sides) left over two runs; cells a first run saw lost after it (a corner, an inner cell) tilled, planted and named after a restart, one made stone forgotten, the ended run's listener promising nothing; no hoe: named; the watch's `onMended`; a mend during the run counted, one after it not; a chest with no way kept out of the next run after a restart and out of the end detail; `noteFieldMove`; the `!get` start line from home, `slotsWith`; `!stock` with boxes in one of two chests; the home chore's walk home after a job; `othersWindow`. 12 of 13 fail on 2eae50bc (bot/src reverted, the new record module kept: its own case passes); so does the RF45 case in `skills/m10-rules.test.ts` (the idle walk home past a zombie with no way) |
 | `bot/test/e2e/rf45-farm-dirt.test.ts` (`RF45_BEFORE=1`, `RF45_NOTES=<file>`) | Track RF45 on bds-home: an 11 x 9 field of ripe carrots with 3 step cells of dirt (farmland on four sides) and an iron hoe: `!farm` leaves the steps dirt and says nothing of them; two cells it worked (an inner one, the corner) set to dirt after it: the idle listener says the next run tills them, the next `!farm` tills and plants both and names them in the end line, the steps still dirt |
 | `bot/test/e2e/rf44-farm-eat.test.ts` (`RF44_ROUNDS`, `RF44_BEFORE=1`, `RF44_NOTES=<file>`) | Track RF44 on bds-home: `!farm` on a 14 x 12 field of ripe carrots with 20 carrots carried in one stack and the food held at 14: clicks, clicks not started, bites eaten and given up (see "Bites") |
+| `bot/test/unit/skills/farm.test.ts`, `skills/place-skill.test.ts`, `rf48.test.ts` | Track RF48: a planting batch with a refusal planted again at once from the same stand (counts, the line, the end line); `placeMany` with `haltOnReject` clicks nothing after a refusal; a bite after a use on a block sent with a throwaway click first, `Connection.lastClick` |
 | `bot/test/unit/rf46.test.ts` | Track RF46: the input loop slows a bite only from the server's start (pending walks at its pace, a refusal replays nothing, a start re-simulates the inputs since the click, a late start, a correction while pending kept, a bite let go before its start); the eater's click `CLICK_AFTER_SWITCH` inputs after a switch; the end's stash to a remembered chest near the field, to a chest a trip home stored in, and the line with what comes next; the start line's cells to till; the unload's box before the walk, the tidy's put-back, `unloadShort` |
 | `bot/test/e2e/rf46-farm-stash.test.ts` (`RF46_BEFORE=1`, `RF46_NOTES=<file>`) | Track RF46 on bds-home: `!farm 4` on an 8 x 8 field of ripe carrots; a chest 16 and 16 off the far corner in the home logistics' chest memory takes the carrots over the keep; with no chest and home 40 off, the end's line says why and the bot walks home |
 | `bot/test/e2e/rf46-farm-bite.test.ts` (`RF46_N`, `RF46_ONLY=walk,drop,silent,farm`, `RF46_BEFORE=1`, `RF46_NOTES=<file>`) | Track RF46 on bds-home: bites with a switch to the food's slot 12 ticks into 40-block walks (`drop`: the first click kept from the server; `silent`: the same on walks with no sprint, so no flags packet answers it, as on the Realm), and a farm run's bites (rf44-farm-eat's field): bites eaten, first clicks not started, the corrections whose input lay in a bite (none over 0.1) |

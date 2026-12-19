@@ -186,6 +186,8 @@ export class ProcessManager {
   private readonly listeners = new Set<(e: { kind: 'control'; from: string | undefined; to: string | undefined }) => void>();
   /** Track RF7: told when control moves, after the one that had it was paused and before the next one starts. */
   private readonly handovers = new Set<(e: { from: string | undefined; to: string | undefined }) => void>();
+  /** Track RF48: told of every process added, before its first arbitration (onAdded). */
+  private readonly addeds = new Set<(p: Process) => void>();
   private readonly watchdog: Watchdog | undefined;
   private readonly onStall: ((p: Process, why: string) => void) | undefined;
   /** The brake holds the chores (why), see holdChores. */
@@ -283,6 +285,18 @@ export class ProcessManager {
   }
 
   /**
+   * Track RF48: `fn` runs for every process added, before the arbitration that may start it, so the body is still where
+   * the job starts. A poll misses a job that starts and ends between two looks (Realm check 44: an owner's `!unload` of
+   * 0.5 s at a chest at hand never armed the idle walk home).
+   */
+  onAdded(fn: (p: Process) => void): () => void {
+    this.addeds.add(fn);
+    return () => {
+      this.addeds.delete(fn);
+    };
+  }
+
+  /**
    * Add a process and arbitrate at once (a command starts in the same tick). A user process
    * replaces the user processes of the same name (they are stopped with reason `replaced`).
    */
@@ -299,6 +313,13 @@ export class ProcessManager {
     this.entries.push({ p, state: 'new', seq: ++this.seq, scope: p.kind === 'user' ? currentScope() : undefined });
     this.log.debug(`process: + ${p.name} (${p.kind}, priority ${p.priority})`);
     jobAdded(p); // decision 0059
+    for (const fn of [...this.addeds]) {
+      try {
+        fn(p);
+      } catch (err) {
+        this.log.warn(`process ${p.name}: an added listener failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     this.arbitrate();
     return p;
   }

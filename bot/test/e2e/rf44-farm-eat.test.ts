@@ -8,11 +8,12 @@
 //         bites under 18; set back to 14 whenever a bite brought it to 18 or more, between bites); autoEat on, `!farm`.
 //         Counted from the log: clicks, clicks not started by the server, bites eaten (the food rose), bites given up.
 //         Now every bite is eaten and none given up (on ce86f931 most were cut by the farm's plantings or given up).
-//         Open: the first click of most bites in a farm run is dropped by the server with no use event (the slot's
-//         announcement and its timing ruled out by RF44_PROBE runs); the RF43 retry 14 ticks later is eaten.
+//         The first click of most bites in a farm run was dropped by the server with no use event (the slot's
+//         announcement and its timing ruled out by RF44_PROBE runs): Track RF48 found it is the first click into the
+//         air after a use on a block (a planting, a break) and sends a throwaway click with the bite's then.
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), RF44_ROUNDS (3), RF44_BEFORE=1 (the old
 // code's run: only notes, no expectations), RF44_NOTES=<file>, RF44_PROBE=1 (the held stack's packets, the inputs
-// around each click and the server's use events in the notes).
+// around each click, the inputs with block actions and the server's use events in the notes).
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { survivalKitOf } from '../../src/chat/commands-survival.ts';
@@ -85,7 +86,9 @@ describe.skipIf(!E2E)('@bds Track RF44: the automatic bite during a farm run is 
         if (n === 'inventory_transaction' && x.transaction?.transaction_data?.held_item) wire.push(`${t()} out ${x.transaction.transaction_type}/${x.transaction.transaction_data.action_type} slot ${x.transaction.transaction_data.hotbar_slot} ${it(x.transaction.transaction_data.held_item)}`);
         if (n === 'mob_equipment') wire.push(`${t()} out mob_equipment ${x.slot} ${it(x.item)}`);
         if (n === 'player_auth_input') {
-          const a = q as { input_data?: string[]; tick?: bigint; move_vector?: { x: number; z: number }; position?: { x: number; y: number; z: number } };
+          const a = q as { input_data?: string[]; tick?: bigint; move_vector?: { x: number; z: number }; position?: { x: number; y: number; z: number }; block_action?: { action?: string }[] };
+          // Track RF48: the block actions (a dig's break), a line a tick
+          if (a.block_action?.length) wire.push(`${t()} out block_action ${a.block_action.map((x) => x.action ?? '?').join(',')}`);
           ring.push(`${t()} auth tick ${String(a.tick)} [${(a.input_data ?? []).filter((f) => !/^(block_breaking_delay_enabled|vertical_collision|camera_relative_movement_enabled|received_server_data|is_hot_bar_only_touch|client_predicted_vehicle)$/.test(f)).join(',')}] mv ${a.move_vector ? `${a.move_vector.x.toFixed(2)},${a.move_vector.z.toFixed(2)}` : '-'}`);
           if (ring.length > 8) ring.shift();
           if (after > 0) {

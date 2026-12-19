@@ -23,6 +23,7 @@ import type {
   Vec3,
 } from './types.ts';
 import { createLogger, type Logger } from '../log.ts';
+import type { HandClick } from '../world/types.ts';
 import { plural } from '../chat/style.ts';
 
 export const TICK_MS = 50;
@@ -245,6 +246,8 @@ export class Connection {
   private spawnTimer: NodeJS.Timeout | undefined;
   private tickTimer: NodeJS.Timeout | undefined;
   private pending: [string, object][] = [];
+  /** Track RF48: what the hand last did this session (lastClick). */
+  private lastUse: HandClick | undefined;
   private firstSpawn: { resolve: () => void; reject: (e: Error) => void } | undefined;
   /** Best known reason why each session ended (kick message, error, timeout). */
   private readonly lastReason = new Map<number, EndReason>();
@@ -422,6 +425,15 @@ export class Connection {
   queue<K extends keyof OutboundPackets>(name: K, params: OutboundPackets[K]): void;
   queue(name: string, params: AnyPacket): void;
   queue(name: string, params: object): void {
+    if (name === 'inventory_transaction') {
+      const t = (params as { transaction?: { transaction_type?: unknown; transaction_data?: { action_type?: unknown } } }).transaction;
+      const a = t?.transaction_type === 'item_use' ? t.transaction_data?.action_type : undefined;
+      if (a === 'click_block') this.lastUse = 'block';
+      else if (a === 'click_air') this.lastUse = 'air';
+    } else if (name === 'player_auth_input') {
+      const b = (params as { block_action?: unknown[] }).block_action;
+      if (b && b.length > 0) this.lastUse = 'block'; // a break (the digger's start, predict, stop or abort)
+    }
     if (this._state === 'spawned') {
       this.pending.push([name, params]);
     } else if (this.client) {
@@ -429,6 +441,15 @@ export class Connection {
     } else {
       this.log.warn(`dropping outbound ${name}: not connected`);
     }
+  }
+
+  /**
+   * Track RF48: what the hand last did this session: `block` for an item_use `click_block` or an input with block
+   * actions (a break), `air` for a `click_air`. BDS drops the first `click_air` after a use on a block with no answer
+   * (docs/movement.md "Using an item"): the eater clicks once more first then.
+   */
+  lastClick(): HandClick | undefined {
+    return this.lastUse;
   }
 
   /** Run `fn` on every tick of the 20 Hz driver while spawned. Returns an unsubscribe function. */
@@ -771,6 +792,7 @@ export class Connection {
     clearTimeout(this.spawnTimer);
     this.stopTicker();
     this.pending = [];
+    this.lastUse = undefined;
     this.client = undefined;
     this.lastReason.delete(session);
     this._signIn = undefined;

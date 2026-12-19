@@ -580,3 +580,35 @@ describe('PlaceSkill: slots never placed from (Track F23)', () => {
     expect(e.selected.at(-1)).toBe(1);
   });
 });
+
+describe('PlaceSkill.placeMany: a refusal halts the later clicks (Track RF48)', () => {
+  /**
+   * The server takes the first 2 clicks, then its held stack changes (a pickup merged into it) and it refuses every
+   * click after: on the Realm a batch of 64 seeds had 8 planted and 56 refused right after a dig of 68 crops.
+   */
+  const run = async (halt: boolean) => {
+    const e = setup([v4(3, 20, 1)]);
+    e.loop.onTick.push(() => {
+      if (clicks(e).length >= 2) e.server.accept = false;
+    });
+    const cells = Array.from({ length: 12 }, (_, i) => ({ x: (i % 4) - 2, y: 0, z: Math.floor(i / 4) + 1 }));
+    const r = await e.skill.placeMany(cells, { item: 'dirt', perTick: 2, ...(halt ? { haltOnReject: true } : {}) });
+    const reasons = (w: string) => r.failed.filter((f) => f.reason === w).length;
+    return { e, r, sent: clicks(e).length, rejected: reasons('rejected'), halted: reasons('halted') };
+  };
+
+  it('with haltOnReject the cells after the first refusal are not clicked (`halted`); without it every cell is clicked and refused', async () => {
+    const off = await run(false);
+    expect(off.r.placed).toHaveLength(2);
+    expect(off.sent).toBe(12);
+    expect(off.rejected).toBe(10);
+    expect(off.halted).toBe(0);
+    const on = await run(true);
+    expect(on.r.placed).toHaveLength(2);
+    // the first refusal is seen 2 ticks after its click (the fake server's delay): the clicks of those ticks went out
+    expect(on.sent).toBeLessThanOrEqual(8);
+    expect(on.rejected).toBe(on.sent - 2);
+    expect(on.halted).toBe(12 - on.sent);
+    expect(on.halted).toBeGreaterThanOrEqual(4);
+  });
+});

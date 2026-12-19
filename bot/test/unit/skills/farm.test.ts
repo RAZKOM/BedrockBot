@@ -612,6 +612,44 @@ describe('FarmTask: harvest and planting several a tick, the drops on one walk',
     expect(f.stats.plantRejected).toBe(0);
   });
 
+  it('Track RF48 (Realm check 44): plantings the server refused (and those not clicked after it) go into one more batch from the same stand, said in one line, the end line says they were planted again', async () => {
+    const h = harness();
+    field(h.w, 0, 0, 3, 2, null);
+    h.inv.add('wheat_seeds', 6);
+    const b = batch(h);
+    const many = h.deps.skills.placeMany!.bind(h.deps.skills);
+    const opts: unknown[] = [];
+    const at: number[] = [];
+    const sizes: number[] = [];
+    let first = true;
+    h.deps.skills.placeMany = async (cells, o) => {
+      opts.push(o);
+      at.push(h.calls.length);
+      sizes.push(cells.length);
+      if (!first) return many(cells, o);
+      first = false;
+      // the first tick's 2 planted, the 3rd refused (a pickup changed the held stack), the rest not clicked after it
+      const r = await many(cells.slice(0, 2), o);
+      return { ...r, ok: false, failed: [{ pos: cells[2]!, reason: 'rejected' }, ...cells.slice(3).map((pos) => ({ pos, reason: 'halted' }))] };
+    };
+    const lines: string[] = [];
+    const log = { info: (s: string) => lines.push(s), warn: (s: string) => lines.push(s), debug: () => undefined, error: (s: string) => lines.push(s) };
+    h.deps.log = log;
+    const f = new FarmTask(h.deps);
+    expect(await f.start({ center: { x: 1.5, y: FEET, z: 0.5 }, radius: 1, follow: true })).toBe('done');
+    expect(f.stats.planted).toBe(6);
+    expect(f.stats.plantRejected).toBe(1);
+    expect(f.stats.plantAgain).toBe(4);
+    expect(opts.every((o) => (o as { haltOnReject?: boolean }).haltOnReject === true)).toBe(true);
+    // the second batch is the 4 cells, from the same stand: no walk between the two batches
+    expect(sizes).toEqual([6, 4]);
+    expect(b.plants.flatMap((x) => x.cells)).toHaveLength(6);
+    expect(h.calls.slice(at[0], at[1]).filter((c) => c.startsWith('goto'))).toEqual([]);
+    expect(lines.filter((l) => /farm: plant wheat_seeds at .*: (rejected|halted)/.test(l))).toEqual([]);
+    expect(lines).toContain('farm: 1 wheat_seeds planting refused by the server, 3 not clicked after it (the held stack changed under the clicks: a pickup); planting 4 again from here');
+    expect(lines.find((l) => l.includes('plantings rejected'))).toContain('1 plantings rejected (4 planted again at once)');
+  });
+
   it('sweepCells: the fewest cells whose 3 x 3 covers every drop, walked nearest first; drops no stand covers are left out', () => {
     // 9 x 9 drops at every cell centre of a field 0..8 (a body stands anywhere on it)
     const drops: Vec3[] = [];

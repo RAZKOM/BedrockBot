@@ -1187,6 +1187,7 @@ export class PveController {
     this.unsubs.push(loop.onBeforeStep(() => this.cureStep())); // milk against the poison
     this.unsubs.push(loop.onBeforeStep(() => this.backHomeStep())); // home again after a flight
     this.unsubs.push(loop.onBeforeStep(() => this.jobHomeStep())); // Track RF5: home again after a job from home
+    this.unsubs.push(this.processes.onAdded((p) => this.jobHomeSee(p))); // Track RF48: armed at the job's start, however short
     this.unsubs.push(
       this.mobs.onHit((g, damage, cause, note, server) => {
         if (cause === 'drowning') {
@@ -2298,10 +2299,34 @@ export class PveController {
   private readonly jobsSeen = new WeakSet<object>();
 
   /**
-   * `jobHome` (Track RF5): every JOB_HOME_EVERY ticks. A user process seen for the first time arms it when it is no
-   * placing command and the bot is in the home area then; a placing command disarms it. Once no user process is left
-   * and nothing runs for JOB_HOME_IDLE_MS, a bot farther than JOB_HOME_AT from home walks home (the home return) when
-   * the way is clear (backHomeBlock), the night shelter does not want it and no walk home is queued.
+   * `jobHome`: a user process seen for the first time arms it when it is no placing command and the bot is in the home
+   * area then (`far` from home, blocks, level); a placing command disarms it. Track RF48 (Realm check 44): seen when it
+   * is added (ProcessManager.onAdded), where the body stands at its start: the 20-tick poll alone missed a job that
+   * started and ended between two looks (an owner's `!unload` of 0.5 s at a chest at hand 22.5 off home, and the bot
+   * stood there 5 min). The poll still sees one added while the bot was inactive.
+   */
+  private jobHomeSee(p: Process, far?: number): void {
+    if (p.kind !== 'user' || this.jobsSeen.has(p)) return;
+    const home = this.d.home();
+    if (!this.rules.jobHome || !home || this.health() <= 0 || this.d.inactive() || !this.d.loop.state.ready) return;
+    this.jobsSeen.add(p);
+    if (PLACING_JOBS.has(p.name)) {
+      this.jobHomeArmed = undefined;
+      return;
+    }
+    if (far === undefined) {
+      const me = this.position();
+      far = Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z);
+    }
+    if (far > this.guardRadius + CHASE_EXTRA) return;
+    const names = this.jobHomeArmed?.names ?? [];
+    this.jobHomeArmed = { names: names.includes(p.name) ? names : [...names, p.name], endedAt: undefined };
+  }
+
+  /**
+   * `jobHome` (Track RF5): every JOB_HOME_EVERY ticks. A user process not seen yet is seen (jobHomeSee). Once no user
+   * process is left and nothing runs for JOB_HOME_IDLE_MS, a bot farther than JOB_HOME_AT from home walks home (the home
+   * return) when the way is clear (backHomeBlock), the night shelter does not want it and no walk home is queued.
    */
   private jobHomeStep(): void {
     if (++this.jobHomeTick % JOB_HOME_EVERY !== 0) return;
@@ -2314,15 +2339,7 @@ export class PveController {
     const me = this.position();
     const far = Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z);
     const users = this.processes.userProcesses();
-    for (const p of users) {
-      if (this.jobsSeen.has(p)) continue;
-      this.jobsSeen.add(p);
-      if (PLACING_JOBS.has(p.name)) this.jobHomeArmed = undefined;
-      else if (far <= this.guardRadius + CHASE_EXTRA) {
-        const names = this.jobHomeArmed?.names ?? [];
-        this.jobHomeArmed = { names: names.includes(p.name) ? names : [...names, p.name], endedAt: undefined };
-      }
-    }
+    for (const p of users) this.jobHomeSee(p, far);
     const armed = this.jobHomeArmed;
     if (!armed) return;
     if (users.length > 0) {

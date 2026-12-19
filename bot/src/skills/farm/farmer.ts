@@ -210,10 +210,14 @@ export interface FarmStats {
   harvestTicks: number[];
   /** Bot ticks per planting (call to the block update). */
   plantTicks: number[];
-  /** Plantings retried once after a `rejected` answer. */
+  /** Plantings retried once after a `rejected` answer (Track RF48: and a batch's cells not clicked after one). */
   plantRetries: number;
   /** `rejected` answers to plantings (first tries and retries). */
   plantRejected: number;
+  /** Track RF48: batch plantings not clicked after a refusal in the same batch (ManyOptions.haltOnReject). */
+  plantHalted: number;
+  /** Track RF48: plantings refused or not clicked in a batch that the batch right after planted from the same stand. */
+  plantAgain: number;
   /** ticks waited for drops next to the body to be picked up before a planting. */
   settleTicks: number;
   /** Track RF44: ticks the farm's hand waited for a bite to end (FarmDeps.eating). */
@@ -453,6 +457,8 @@ export const FARM_SHORT_BYTES = 160;
 /** ripe crops broken a tick, and seeds planted a tick (docs/dev/farming.md "Harvest and planting several a tick"). */
 export const HARVEST_PER_TICK = 8;
 export const PLANT_PER_TICK = 8;
+/** Track RF48: ticks waited after a batch with refused plantings before the batch again (the server's inventory resync). */
+export const REJECT_RESYNC_TICKS = 3;
 
 /**
  * A drop this far (blocks, on each horizontal axis) from the centre of a cell the body walks into is picked up there:
@@ -1338,7 +1344,8 @@ export class FarmTask {
     this.stats.finishedAt = this.now();
     // Track RF43: a run that stops or fails says the farmland it leaves empty (Realm check 40: 381 72 -37 left so, unsaid)
     this.leftNote = (state === 'stopped' || state === 'failed') && !this.opts?.only ? this.leftAtStop() : '';
-    this.log.info(`${this.summary()}; ${this.stats.plantRejected} plantings rejected, ${this.stats.settleTicks} ticks waited for pickups, ${this.stats.biteTicks} for bites${this.lastError ? ` (${this.lastError})` : ''}`);
+    const again = this.stats.plantAgain > 0 ? ` (${this.stats.plantAgain} planted again at once)` : '';
+    this.log.info(`${this.summary()}; ${this.stats.plantRejected} plantings rejected${again}, ${this.stats.settleTicks} ticks waited for pickups, ${this.stats.biteTicks} for bites${this.lastError ? ` (${this.lastError})` : ''}`);
     for (const fn of [...this.doneFns]) fn(state);
     return state;
   }
@@ -2897,7 +2904,11 @@ export class FarmTask {
   /**
    * Plant the cells `ready` passes, several a tick (docs/dev/farming.md "Harvest and planting several a tick"): per seed,
    * the pickups about to land in the held stack first (settle), then one placeMany a stack, PLANT_PER_TICK clicks a
-   * tick onto the farmland's top. A refused click (the held stack changed under it) is left for the next planting round.
+   * tick onto the farmland's top. Track RF48 (Realm check 44): a refused click (the held stack changed under it: a
+   * pickup) stops the batch's later clicks (haltOnReject), and the refused and unsent cells go into one more batch from
+   * the same stand after the server's resync (REJECT_RESYNC_TICKS) and the settle; one that fails again is left for a
+   * later pass. Before, the farm logged each refused cell `rejected` and walked back to plant it later, unsaid: on the
+   * Realm 56 of 64 refused right after a dig of 68 crops (the first tick's 8 planted), planted 30 s later.
    */
   private async plantMany(gen: number, cells: FieldCell[], ready: (c: FieldCell) => FieldCell | undefined): Promise<void> {
     const bySeed = new Map<string, FieldCell[]>();
@@ -2909,6 +2920,8 @@ export class FarmTask {
       let left = list;
       // cells the batch found no face for (its reach is not the farm's): planted one by one after it
       const single: FieldCell[] = [];
+      // Track RF48: cells refused (or not clicked after a refusal) once, in the next batch from here
+      const retried = new Set<string>();
       // one stack a call: go on while a call plants anything
       for (let round = 0; left.length && round < 8 && this.go(gen); round++) {
         this.state = 'plant';
@@ -2921,16 +2934,20 @@ export class FarmTask {
         if (!this.go(gen)) return;
         const r = await this.d.skills.placeMany!(
           left.map((c) => c.crop),
-          { item: seed, perTick: PLANT_PER_TICK, face: 'up' },
+          { item: seed, perTick: PLANT_PER_TICK, face: 'up', haltOnReject: true },
         );
         const byKey = new Map(left.map((c) => [posKey(c.crop), c]));
         for (const p of r.placed) {
+          if (retried.has(posKey(p))) this.stats.plantAgain++;
           this.stats.planted++;
           this.plantedSeeds.set(seed, (this.plantedSeeds.get(seed) ?? 0) + 1);
           this.stats.plantTicks.push(Math.round((r.ticks / r.placed.length) * 10) / 10);
           byKey.delete(posKey(p));
         }
         let more = false;
+        const again: FieldCell[] = [];
+        let refused = 0;
+        let halted = 0;
         for (const f of r.failed) {
           const c = byKey.get(posKey(f.pos));
           if (!c) continue;
@@ -2944,9 +2961,28 @@ export class FarmTask {
             single.push(c);
             continue;
           }
-          if (f.reason === 'rejected') this.stats.plantRejected++;
+          if (f.reason === 'rejected') {
+            this.stats.plantRejected++;
+            refused++;
+          } else if (f.reason === 'halted') {
+            this.stats.plantHalted++;
+            halted++;
+          }
+          if ((f.reason === 'rejected' || f.reason === 'halted') && !retried.has(posKey(c.crop))) {
+            retried.add(posKey(c.crop));
+            again.push(c);
+            continue;
+          }
           this.failCell(c);
-          this.log.info(`farm: plant ${seed} at ${fmt(c.crop)}: ${f.reason}`);
+          this.log.info(`farm: plant ${seed} at ${fmt(c.crop)}: ${f.reason}${retried.has(posKey(c.crop)) ? ' again (left for a later pass)' : ''}`);
+        }
+        if (again.length > 0 && this.go(gen)) {
+          this.stats.plantRetries += again.length;
+          const notSent = halted > 0 ? `, ${halted} not clicked after it` : '';
+          this.log.info(`farm: ${plural(refused, `${seed} planting`)} refused by the server${notSent} (the held stack changed under the clicks: a pickup); planting ${again.length} again from here`);
+          await this.d.waitTicks(REJECT_RESYNC_TICKS);
+          left = [...byKey.values(), ...again];
+          continue;
         }
         if (!r.placed.length || !more) break;
         left = [...byKey.values()];
@@ -3684,6 +3720,8 @@ function newStats(): FarmStats {
     plantTicks: [],
     plantRetries: 0,
     plantRejected: 0,
+    plantHalted: 0,
+    plantAgain: 0,
     settleTicks: 0,
     biteTicks: 0,
     pauses: 0,

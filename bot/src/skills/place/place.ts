@@ -406,6 +406,12 @@ export interface ManyOptions {
   skipSlot?: (slot: number) => boolean;
   /** click only this face of a neighbour (`up`: a seed goes onto the farmland under its cell, never against a wall beside it). */
   face?: BlockFace;
+  /**
+   * Track RF48: once the server has refused a click of this call, the cells not clicked yet are not clicked (`halted`).
+   * A refusal means the held stack the clicks name is out of step with the server's (a pickup merged into it), so every
+   * later click of the call names it wrongly too: on the Realm one batch of 64 seeds had 8 planted and 56 refused.
+   */
+  haltOnReject?: boolean;
 }
 
 export interface ManyResult {
@@ -510,7 +516,8 @@ export class PlaceSkill {
    * count it will have (the server refuses a click whose item is not what it holds: a stale count was refused 30 of
    * 48 times) and, on a support clicked earlier in the same call, that block's runtime id (the block the server has by
    * then; the model's air was refused 8 of 9 times). No look: the server checks no view, so only blocks without
-   * states that follow the view belong here. A cell refused or unanswered is reported, not tried again.
+   * states that follow the view belong here. A cell refused or unanswered is reported, not tried again; with
+   * `haltOnReject` the cells not clicked yet when a refusal comes are not clicked (`halted`, Track RF48).
    */
   async placeMany(cells: readonly Vec3[], opts: ManyOptions): Promise<ManyResult> {
     if (this.running) {
@@ -556,10 +563,12 @@ export class PlaceSkill {
     const verdicts = new Map<string, 'ok' | 'rejected'>();
     const failed: { pos: Vec3; reason: string }[] = [];
     let lastAt = loop.state.tick;
+    let refused = false;
     const off = world.onBlockUpdate((q, _before, after) => {
       const c = pending.get(k(q));
       if (!c || verdicts.get(k(q)) === 'ok') return;
       verdicts.set(k(q), after.name === c.original ? 'rejected' : 'ok');
+      if (after.name === c.original) refused = true;
       lastAt = loop.state.tick;
     });
     const real = loop.world;
@@ -571,7 +580,8 @@ export class PlaceSkill {
       for (const p of cells) {
         if (this.cancelled) break;
         const here = world.blockAt(p);
-        if (used >= base.count) failed.push({ pos: p, reason: 'no_item' });
+        if (refused && opts.haltOnReject) failed.push({ pos: p, reason: 'halted' });
+        else if (used >= base.count) failed.push({ pos: p, reason: 'no_item' });
         else if (!here || !REPLACEABLE.has(here.name)) failed.push({ pos: p, reason: here ? 'occupied' : 'unloaded' });
         else if (cellInBody(p, loop.state.pos)) failed.push({ pos: p, reason: 'in_body' });
         else {

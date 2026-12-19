@@ -32,7 +32,7 @@
 // the rules do not take it for a bar that will hold.
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
-import type { ItemStack, Vec3 } from '../../world/types.ts';
+import type { HandClick, ItemStack, Vec3 } from '../../world/types.ts';
 import { plural } from '../../chat/style.ts';
 import { wireItemOf } from '../place/place.ts';
 
@@ -313,6 +313,8 @@ export interface EatResult {
   retries?: number;
   /** Track RF44: ticks waited for the held stack to settle before the clicks (pickups landing in it). */
   settled?: number;
+  /** Track RF48: the bite's click went out after a throwaway one (the hand's last use was on a block: primeBite). */
+  primed?: boolean;
 }
 
 export interface EatLoop {
@@ -339,6 +341,19 @@ const STOP_AT_ONCE = 6;
  * after 6 of 6, a tick after a re-announcement 6 of 6.
  */
 export const CLICK_AFTER_SWITCH = 3;
+/**
+ * Track RF48 (Realm check 44): BDS drops the first `click_air` after a use on a block (a `click_block`, a break's
+ * block actions) with no answer at all (no use event, no flag, no slot sent back), however long after; the next
+ * `click_air` is taken. Measured with the rf44-farm-eat probe on bds-home (BDS 1.26.60.6): 16 of 16 bite clicks whose
+ * last use was a planting or a break (11 to 191 ticks before) dropped, every click after a `click_air` started (the two
+ * refused with a resync were a pickup's count race). The packets of a dropped click and of the one 16 ticks later that
+ * started were the same (slot, item, count, stack id, standing still, the slot announced 3 and 2 ticks before). So a
+ * bite whose click comes after a use on a block (Connection.lastClick) sends one throwaway `click_air` with it, in the
+ * same batch: the server drops that one and takes the bite's (9 of 9). docs/movement.md "Using an item".
+ */
+export function primeBite(last: HandClick | undefined): boolean {
+  return last === 'block';
+}
 
 export interface EatInventory {
   readonly slots: readonly (ItemStack | null)[];
@@ -381,7 +396,8 @@ export interface EatDeps {
   inventory: EatInventory;
   self: { readonly food: number; readonly health: number };
   hotbar: { select(slot: number): boolean; rawItem(slot: number): ItemV4 | undefined; noteRaw?(slot: number, item: ItemV4 | undefined): void };
-  source: { queue(name: string, params: Record<string, unknown>): void };
+  /** Track RF48: `lastClick`, what the hand last did (Connection.lastClick); absent: not known, no extra click. */
+  source: { queue(name: string, params: Record<string, unknown>): void; lastClick?(): HandClick | undefined };
   /** Move a stack from a main-inventory slot into the hotbar (returns the hotbar slot). */
   toHotbar?: (slot: number) => Promise<number | undefined>;
   /**
@@ -581,7 +597,13 @@ export class EatController {
       const stack0 = inv.slots[slot];
       if (stack0?.name !== pick.name) return { ...base, reason: 'interrupted', ...(retry ? { retries: retry } : {}) };
       const count0 = stack0.count;
-      source.queue('inventory_transaction', useItemTransaction({ hotbarSlot: slot, held: this.held(slot), eye: this.eye() }));
+      const click = useItemTransaction({ hotbarSlot: slot, held: this.held(slot), eye: this.eye() });
+      // Track RF48: the server drops the first click into the air after a use on a block (a planting, a break): one to drop
+      if (primeBite(source.lastClick?.())) {
+        source.queue('inventory_transaction', click);
+        base.primed = true;
+      } else delete base.primed;
+      source.queue('inventory_transaction', click);
       loop.setItemUse?.(true);
       let r: EatResult;
       try {
@@ -601,7 +623,7 @@ export class EatController {
   private async using(pick: { slot: number; name: string; info: FoodInfo }, slot: number, prev: number, at: { food0: number; health0: number; count0: number; base: EatResult }, opts: EatOptions, again = false): Promise<EatResult> {
     const { loop, inventory: inv, hotbar, source } = this.d;
     const { food0, health0, count0, base } = at;
-    this.log.info(`eat: ${pick.name} from slot ${slot}${base.fetched ? ' (fetched)' : ''}, food ${food0}, health ${health0}${base.settled ? `, after ${plural(base.settled, 'tick')} for the stack to settle` : ''}`);
+    this.log.info(`eat: ${pick.name} from slot ${slot}${base.fetched ? ' (fetched)' : ''}, food ${food0}, health ${health0}${base.settled ? `, after ${plural(base.settled, 'tick')} for the stack to settle` : ''}${base.primed ? ', a click first (the last click was on a block)' : ''}`);
     let lastHealth = health0;
     const hardHit = opts.hardHit ?? 4;
     const limit = (pick.info.ticks ?? 32) + 15;

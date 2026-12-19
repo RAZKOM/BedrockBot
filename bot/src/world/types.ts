@@ -133,7 +133,12 @@ export interface PacketSource {
   onTick?(fn: (tick: bigint) => void): () => void;
   /** packets that could not be parsed (Connection.onReadError). */
   onReadError?(fn: (f: { id?: number | undefined; name?: string | undefined }) => void): () => void;
+  /** Track RF48: what the hand last did this session: a block (a click on one, a break) or a click into the air (Connection.lastClick). */
+  lastClick?(): HandClick | undefined;
 }
+
+/** Track RF48: the hand's last use: on a block (an item_use `click_block`, a block action) or into the air (`click_air`). */
+export type HandClick = 'block' | 'air';
 
 export interface WorldView {
   blockAt(p: Vec3): BlockInfo | undefined;

@@ -267,6 +267,31 @@ input, refused within a tick before and after (6 of 6 eaten at the retry, worst 
 (`silent`, as a farm's short walks) nothing answers for 12 inputs, as on the Realm: the old code's slowdown cost 18
 corrections over 0.1 in 6 bites, the worst 0.854; now none, the worst 0.027.
 
+The first click into the air after a use on a block is dropped (Track RF48). On a Realm farm run 13 of 15 first bite
+clicks were still not started after RF46 (7 with the `off` stamped with the click's own input, 6 with no answer; the
+first kind is the sprint stop's flags packet on a walk, as above, so both are the same drop), and every second click
+started. What the bot sends for a first and a second click was compared with the rf44-farm-eat probe on bds-home (BDS
+1.26.60.6: every item click with its slot, item, count and stack id, the slot announcements, the inputs around each
+click and those with block actions): a dropped click and the one 16 ticks later that started were the same packet (the
+same slot, a full stack with the same stack id, standing still, no input flag, the slot announced 3 and 2 ticks
+before), so neither the slot, the item, the held count, the position nor the use's fields decide it. What decides it
+is what the hand did before: every click into the air whose last use was on a block, a planting (`click_block`) or a
+break (the digger's block actions in `player_auth_input`, the last an `abort_break`), 11 to 191 ticks earlier, got no
+answer at all (16 of 16 over 3 probe runs, 3 of 3 in RF44's), and every click after a click into the air started (the two refused with a
+resync were a pickup's count race, as above). Outside a farm run nothing is clicked or broken between bites, which is
+why first clicks start there. The connection keeps what the hand last did (`Connection.lastClick`: `block` for a
+`click_block` or an input with block actions, `air` for a `click_air`, cleared with the session), and a bite whose
+click comes after a use on a block sends one more `click_air` with it, in the same batch (`primeBite`): the server
+drops that one and takes the bite's, no tick lost. The bite's line says so (`eat: carrot from slot 1, food 19, health
+20, a click first (the last click was on a block)`). e2e `rf44-farm-eat` on bds-home: before (the eater as on
+60bb64a4, 2 runs) 8 clicks, 4 not started, 4 eaten, 1 bite given up; with the extra click after a planting only (3
+runs) 8 clicks, 1 not started, 7 eaten, none given up; with breaks counted too (3 runs) 11 clicks, 1 not started, 10
+eaten, none given up, the extra click dropped and the bite's started in 9 of 9. Open: the first click of a session (no
+use on a block before it) was dropped in 2 of 3 runs and started in the third; it is left to the retry. The bow's
+draw, a rocket and the fishing rod's cast are clicks into the air too and may be dropped the same way after a use on a
+block; they are left as they are, because an extra click the server did take would fire a second rocket or reel the
+line in, where a second bite click changes nothing.
+
 A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
 what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,
 factor, slowTicks)`). One that ends in the air hurts from there: 20 blocks with the effect for the fall's first 23 ticks
