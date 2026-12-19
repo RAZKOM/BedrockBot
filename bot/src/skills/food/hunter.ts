@@ -2,6 +2,9 @@
 // (finder.ts: adults only, never below `leave` of a kind within the radius), walk to it with a `near`
 // goal, kill it with the combat skill (which refuses players on its own) and pick up the drops with
 // the collect skill. Stops after `want` food items, when no target is left, or when cancelled.
+// Track RF49 (Realm check 45): its walks to a herd or a target take no fall that costs health while another way exists
+// (`huntWalk`: GotoOptions.hurtFalls false first, the fall rules as they are only when that finds no way): on the Realm
+// the walk off a ledge to the next pig fell 5.9 and 9.9 blocks (detourFallHp lets a fall of 2 HP save a walk round).
 //
 //   const h = new Hunter({ entities, position, mover, combat, inventory, isBaby, isDead });
 //   const r = await h.hunt({ want: 6, center, leave: () => 2 }, () => token !== myToken);
@@ -154,7 +157,18 @@ export class Hunter {
 
   /** walk towards a remembered herd (the normal walk; a fight or flight pre-empts the process). */
   walkTo(p: Vec3, r: number, timeoutTicks: number): Promise<SkillResult> {
-    return this.d.mover.goto({ type: 'near', p: { x: p.x, y: Math.floor(p.y), z: p.z }, r }, { timeoutTicks });
+    return this.huntWalk({ type: 'near', p: { x: p.x, y: Math.floor(p.y), z: p.z }, r }, { timeoutTicks });
+  }
+
+  /**
+   * Track RF49: a hunt's walk with no fall that costs health (GotoOptions.hurtFalls false); only when that finds no way
+   * (`unreachable`) the walk again with the fall rules as they are (a herd below a cliff stays huntable).
+   */
+  private async huntWalk(goal: Goal, opts: GotoOptions): Promise<SkillResult> {
+    const r = await this.d.mover.goto(goal, { ...opts, hurtFalls: false });
+    if (r.ok || r.reason !== 'unreachable') return r;
+    this.log.info(`food: no way to ${goal.type === 'near' ? `${Math.floor(goal.p.x)} ${goal.p.y} ${Math.floor(goal.p.z)}` : 'it'} without a fall that hurts; walking with the fall rules`);
+    return this.d.mover.goto(goal, opts);
   }
 
   async hunt(o: HuntOptions, cancelled: () => boolean): Promise<HuntResult> {
@@ -184,7 +198,7 @@ export class Hunter {
       const rid = t.entity.runtimeId;
       if (t.distance > APPROACH_FROM) {
         const f = entityFeet(t.entity);
-        const near = (): Promise<SkillResult> => this.d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: t.pen ? 1.5 : 2.5 }, { timeoutTicks: 400, ...(t.pen ? { closeDoors: true } : {}) }); // into a pen: close the gate behind
+        const near = (): Promise<SkillResult> => this.huntWalk({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: t.pen ? 1.5 : 2.5 }, { timeoutTicks: 400, ...(t.pen ? { closeDoors: true } : {}) }); // into a pen: close the gate behind; Track RF49: no fall that hurts first
         let r = await near();
         if (cancelled()) return { ...res, reason: 'interrupted' };
         // Track RF30: a pen whose gate stays crowded: in past it (the lure, the step over the fence), once a pen a hunt

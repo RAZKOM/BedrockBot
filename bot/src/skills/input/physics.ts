@@ -242,6 +242,32 @@ function clipAll(boxes: Box[], b: Box, axis: Axis, d: number, e: number = E): nu
   return d;
 }
 
+/**
+ * Track RF49 (Realm check 45): the most a block's top may rise into the feet and still lift the body onto it (blocks):
+ * farmland (15/16 high) trampled to dirt, a dirt path turned back to dirt or grass, 1/16 each. The clip never stops a box
+ * the body is already inside, so the model fell through the dirt for 4 ticks (0.7685 below the server, 5 times on the
+ * Realm in one farm run: every trampled step down onto farmland, each set back when the cell was tilled again).
+ */
+export const EMBED_LIFT = 0.0625 + 1e-4;
+
+/**
+ * Track RF49: how far a box under the feet reaches into them (0 < rise <= EMBED_LIFT), the body lifted onto it: the
+ * highest such top among the boxes overlapping the body sideways that start at or under the feet; 0 for none, or when
+ * the lifted body would meet another box.
+ */
+export function embedRise(boxes: readonly Box[], b: Box): number {
+  let rise = 0;
+  for (const o of boxes) {
+    if (!(o[3] > b[0] + E && o[0] < b[3] - E && o[5] > b[2] + E && o[2] < b[5] - E)) continue;
+    if (o[1] > b[1] + E || o[4] <= b[1] + E) continue;
+    const r = o[4] - b[1];
+    if (r <= EMBED_LIFT && r > rise) rise = r;
+  }
+  if (rise <= 0) return 0;
+  const up = offsetBox(b, 0, rise, 0);
+  return boxes.some((o) => o[1] >= b[1] + rise - E && overlaps(o, up)) ? 0 : rise;
+}
+
 export interface MoveResult {
   /** Applied movement. */
   dx: number;
@@ -264,12 +290,15 @@ export function moveBody(
   wasOnGround: boolean,
   height: number = PHYSICS.height,
 ): MoveResult | undefined {
-  const start = playerBox(pos, height);
+  const base = playerBox(pos, height);
   const step = PHYSICS.stepHeight;
-  const region = sweepBox(sweepBox(start, wanted.x, wanted.y, wanted.z), 0, step, 0);
+  const region = sweepBox(sweepBox(base, wanted.x, wanted.y, wanted.z), 0, step, 0);
   region[1] -= 1; // the block under the feet, for the resting check
   const boxes = solidBoxes(world, region);
   if (!boxes) return undefined;
+  // Track RF49: a block's top that rose into the feet by 1/16 at most lifts the body onto it (EMBED_LIFT)
+  const rise = embedRise(boxes, base);
+  const start = rise > 0 ? offsetBox(base, 0, rise, 0) : base;
 
   let b = start;
   // float32 positions far from the origin snap past a face they stopped at (ulp 0.0005 at 5000):
@@ -316,7 +345,7 @@ export function moveBody(
     const end = offsetBox(start, res.dx, res.dy, res.dz);
     onGround = clipAll(boxes, end, 1, -1e-3, e) !== -1e-3;
   }
-  return { ...res, collidedHorizontally, collidedVertically, onGround };
+  return { ...res, dy: res.dy + rise, collidedHorizontally, collidedVertically, onGround };
 }
 
 /** Bedrock yaw degrees -> (sin, cos) in float32, the way the server evaluates it (precise, no table). */

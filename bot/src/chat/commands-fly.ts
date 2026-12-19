@@ -750,6 +750,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     blockAt: (p) => world.blockAt(p),
     position,
     waitTicks: (n) => loop.waitTicks(n),
+    // Track RF49: the refill's box step waits for a bite under way and holds the automatic bite off
+    bite: { busy: () => survivalKitOf(task)?.biting ?? false, hold: () => survivalKitOf(task)?.holdEat() ?? (() => undefined), waitTicks: (n) => loop.waitTicks(n) },
     memory,
     log,
   });

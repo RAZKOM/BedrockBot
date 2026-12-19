@@ -28,6 +28,11 @@
 // for where its drop lies (`boxDrops`, the item entities: down a column, on the ground below), with what it held kept
 // (`held`) for the alert when it is given up (`onLost`).
 //
+// Track RF49 (Realm check 45): a box step (take out, take back, put in, and the break and pickup on their own) waits for
+// a bite under way and holds the automatic bite off from the place to the pickup unless the food is urgent (`bite`:
+// SurvivalKit.holdEat); a dig that fails is tried once more after any bite has ended, and a box that still stands is said
+// with what it holds (`a shulker box (16 stacks of carrot) still stands at x y z; ...`).
+//
 // The logistics' BoxOps and the Supply's share one `BoxState` (left boxes, standing cells), so either job clears
 // what the other left behind; the home chore ignores the block updates of a standing cell.
 //
@@ -36,7 +41,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, ContainerView, Vec3 } from '../../world/types.ts';
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';
 import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, stacksOnto, type DepositResult, type OpenResult } from '../container/chest.ts';
-import { boxSpots } from '../container/stash.ts';
+import { BOX_BITE_WAIT_TICKS, boxSpots, type BoxBite } from '../container/stash.ts';
 import type { DigOptions, DigResult } from '../dig/digger.ts';
 import { chooseTool, HOTBAR_SIZE } from '../dig/tools.ts';
 import { durabilityLeft, maxDurability } from '../survival/tools.ts';
@@ -83,6 +88,30 @@ export interface BoxOpsDeps {
   boxDrops?(): Vec3[];
   /** Track B27: the digger's tool rule (a tool worn or set aside to be mended is none); without it every tool counts. */
   toolOk?(item: { name: string; damage?: number }): boolean;
+  /** Track RF49: the survival kit's bite (see the file comment); without it no step waits for one or holds it. */
+  bite?: BoxBite;
+}
+
+// Track RF49: the bite as a box step sees it (BoxBite, BOX_BITE_WAIT_TICKS) lives in container/stash.ts, whose own box
+// step uses it too (this file imports that one, never the other way)
+export { BOX_BITE_WAIT_TICKS, type BoxBite } from '../container/stash.ts';
+
+/**
+ * Track RF49: what a box holds in a few words (`16 stacks of carrot`, `12 iron_ingot and 3 stacks of coal`, `2 kinds more`
+ * past two): undefined for an empty or unknown box.
+ */
+export function boxHeldText(held: Readonly<Record<string, number>> | undefined, maxOf: (name: string) => number = maxStackOf): string | undefined {
+  const kinds = Object.entries(held ?? {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (kinds.length === 0) return undefined;
+  const one = ([name, n]: [string, number]): string => {
+    const max = Math.max(1, maxOf(name));
+    if (n < max) return `${n} ${name}`;
+    const stacks = Math.ceil(n / max);
+    return `${stacks} stack${stacks === 1 ? '' : 's'} of ${name}`;
+  };
+  const shown = kinds.slice(0, 2).map(one).join(' and ');
+  const more = kinds.length - 2;
+  return more > 0 ? `${shown}, ${more} kind${more === 1 ? '' : 's'} more` : shown;
 }
 
 /**
@@ -349,6 +378,32 @@ export class BoxOps {
     return this.d.label ?? 'unload';
   }
 
+  /** Track RF49: wait (BOX_BITE_WAIT_TICKS at most) while a bite is under way: the ticks waited. */
+  private async biteEnd(): Promise<number> {
+    const b = this.d.bite;
+    if (!b) return 0;
+    let n = 0;
+    for (; n < BOX_BITE_WAIT_TICKS && b.busy(); n++) await b.waitTicks(1);
+    return n;
+  }
+
+  /** Track RF49: `fn` after any bite under way, with the automatic bite held off (unless urgent) until it ends. */
+  private async biteHeld<T>(fn: () => Promise<T>): Promise<T> {
+    const waited = await this.biteEnd();
+    if (waited > 0) this.log.debug(`${this.label}: waited ${waited} ticks for a bite before a box step`);
+    const release = this.d.bite?.hold();
+    try {
+      return await fn();
+    } finally {
+      release?.();
+    }
+  }
+
+  /** Track RF49: what the box standing at `at` holds as last seen, in a few words (boxHeldText). */
+  heldAt(at: Vec3): string | undefined {
+    return boxHeldText(this.state.held?.get(cellKey(at)));
+  }
+
   /** Free inventory slots (0..35). */
   freeSlots(): number[] {
     const out: number[] = [];
@@ -471,6 +526,10 @@ export class BoxOps {
    * (the contents filled it, the box stayed on the ground and the run stuck, Realm 2026-10-30).
    */
   async takeOut(slot: number, tally: BoxTally, cancelled: () => boolean, only?: { item: string | ((name: string) => boolean); want: number; /** that slot of the box only (the elytra chosen by its uses) */ slot?: number }, out?: { slot?: number }, avoid?: (p: Vec3) => boolean): Promise<string> {
+    return this.biteHeld(() => this.takeOutHeld(slot, tally, cancelled, only, out, avoid)); // (Track RF49)
+  }
+
+  private async takeOutHeld(slot: number, tally: BoxTally, cancelled: () => boolean, only?: { item: string | ((name: string) => boolean); want: number; slot?: number }, out?: { slot?: number }, avoid?: (p: Vec3) => boolean): Promise<string> {
     const named = this.namedAt(slot);
     const id = this.identity(slot);
     const s = await this.exact(slot, cancelled);
@@ -531,6 +590,10 @@ export class BoxOps {
    * why it stopped (undefined: all of `want` taken).
    */
   async takeBack(slot: number, want: Readonly<Record<string, number>>, tally: BoxTally, cancelled: () => boolean, avoid?: (p: Vec3) => boolean): Promise<{ taken: Record<string, number>; slot?: number; why?: string }> {
+    return this.biteHeld(() => this.takeBackHeld(slot, want, tally, cancelled, avoid)); // (Track RF49)
+  }
+
+  private async takeBackHeld(slot: number, want: Readonly<Record<string, number>>, tally: BoxTally, cancelled: () => boolean, avoid?: (p: Vec3) => boolean): Promise<{ taken: Record<string, number>; slot?: number; why?: string }> {
     const taken: Record<string, number> = {};
     const named = this.namedAt(slot);
     const id = this.identity(slot);
@@ -580,9 +643,14 @@ export class BoxOps {
   /**
    * Place the box of `slot` (where the place skill picks it) next to the bot, deposit `moves(view)` in up to 3 passes
    * (an empty list ends them), close, break it and pick it up again, also after a cancel (never left standing): the
-   * items moved, the box's slot after the pickup (or why it did not come back), and why the box did not open.
+   * items moved, the box's slot after the pickup (or why it did not come back), and why the box did not open. Track RF49:
+   * `at`, where it was set down (a box that did not come back may still stand there: `standing`).
    */
-  async putIn(slot: number, moves: (view: ContainerView) => { slot: number; count: number; name?: string }[], tally: BoxTally, cancelled: () => boolean, opts: { onMoved?: (r: DepositResult) => void; avoid?: (p: Vec3) => boolean } = {}): Promise<{ moved: number; back: number | string; open?: string } | { reason: string }> {
+  async putIn(slot: number, moves: (view: ContainerView) => { slot: number; count: number; name?: string }[], tally: BoxTally, cancelled: () => boolean, opts: { onMoved?: (r: DepositResult) => void; avoid?: (p: Vec3) => boolean } = {}): Promise<{ moved: number; back: number | string; open?: string; at?: Vec3 } | { reason: string }> {
+    return this.biteHeld(() => this.putInHeld(slot, moves, tally, cancelled, opts)); // (Track RF49)
+  }
+
+  private async putInHeld(slot: number, moves: (view: ContainerView) => { slot: number; count: number; name?: string }[], tally: BoxTally, cancelled: () => boolean, opts: { onMoved?: (r: DepositResult) => void; avoid?: (p: Vec3) => boolean }): Promise<{ moved: number; back: number | string; open?: string; at?: Vec3 } | { reason: string }> {
     const named = this.namedAt(slot);
     const s = await this.exact(slot, cancelled);
     if (typeof s === 'string') return { reason: s };
@@ -607,7 +675,7 @@ export class BoxOps {
       }
     }
     const back = await this.cleanUp(placed.at, cancelled, named);
-    return { moved, back, ...(o.ok ? {} : { open: o.reason }) };
+    return { moved, back, ...(o.ok ? {} : { open: o.reason }), at: placed.at };
   }
 
   /**
@@ -677,16 +745,40 @@ export class BoxOps {
    * not taken for it. A box not picked up is remembered (also on a cancel) and fetched later.
    */
   async breakAndPickUp(at: Vec3, cancelled: () => boolean, named?: boolean, quick = false): Promise<number | string> {
+    return this.biteHeld(() => this.breakAndPickUpHeld(at, cancelled, named, quick)); // (Track RF49)
+  }
+
+  private async breakAndPickUpHeld(at: Vec3, cancelled: () => boolean, named?: boolean, quick = false): Promise<number | string> {
     const before = this.snapshot();
     // a box broken meanwhile (a player, a mob, an explosion): no dig, straight to the pickup
-    const b = this.d.blockAt(at);
-    if (b && b.name !== 'unknown' && isShulkerBox(b.name)) {
-      const hand = boxDigSlot(b.name, this.d.inventory.slots, (it) => this.d.toolOk?.(it) ?? true); // the tool's last uses are kept (Track B27: by the digger's rule)
-      const dg = await this.d.skills.dig(at, hand === undefined ? undefined : { tool: hand });
+    const standsNow = (): string | undefined => {
+      const b = this.d.blockAt(at);
+      return b && b.name !== 'unknown' && isShulkerBox(b.name) ? b.name : undefined;
+    };
+    const first = standsNow();
+    if (first) {
+      const dig = (name: string): Promise<DigResult> => {
+        const hand = boxDigSlot(name, this.d.inventory.slots, (it) => this.d.toolOk?.(it) ?? true); // the tool's last uses are kept (Track B27: by the digger's rule)
+        return this.d.skills.dig(at, hand === undefined ? undefined : { tool: hand });
+      };
+      const dg = await dig(first);
+      let failed = !dg.ok && dg.reason !== 'no_block' ? (dg.reason ?? 'failed') : undefined;
+      // Track RF49: once more after any bite under way has ended (on the Realm a bite's clicks cut the dig: `timeout after
+      // 12 ticks`), while the box still stands
+      if (failed && failed !== 'interrupted' && !cancelled()) {
+        const waited = await this.biteEnd();
+        const again = standsNow();
+        this.log.info(`${this.label}: the dig of the box at ${fmtPos(at)} ended ${failed}${waited > 0 ? ` (a bite under way: waited ${waited} ticks for it)` : ''}; ${again ? 'digging it again' : 'it is gone now'}`);
+        if (again) {
+          const dg2 = await dig(again);
+          failed = !dg2.ok && dg2.reason !== 'no_block' ? (dg2.reason ?? 'failed') : undefined;
+        } else failed = undefined;
+      }
       // still standing: `standing` keeps the cell (the chore ignores it; `recover` breaks it later)
-      if (!dg.ok && dg.reason !== 'no_block') {
-        this.d.notify?.(`a shulker box still stands at ${fmtPos(at)}; I break it and pick it up when I am near it again`);
-        return dg.reason === 'interrupted' ? 'interrupted' : `break: ${dg.reason ?? 'failed'}`;
+      if (failed) {
+        const holds = boxHeldText(this.state.held?.get(cellKey(at)));
+        this.d.notify?.(`a shulker box${holds ? ` (${holds})` : ''} still stands at ${fmtPos(at)}; I break it and pick it up when I am near it again`);
+        return failed === 'interrupted' ? 'interrupted' : `break: ${failed}`;
       }
     }
     // decision 0167: a box the inventory gained, by count and by what it holds (never a slot that only changed)

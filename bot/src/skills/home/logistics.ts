@@ -51,7 +51,7 @@ import type { ContainerView, ItemStack, Vec3 } from '../../world/types.ts';
 import { OVERWORLD } from '../../world/dimension.ts'; // Track RP1: the home's records from any dimension
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';
 import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, type ContainerSnapshot, type DepositResult, type OpenResult } from '../container/chest.ts';
-import { BoxOps } from '../supply/boxes.ts'; // Track BJ
+import { BoxOps, type BoxBite } from '../supply/boxes.ts'; // Track BJ; Track RF49: BoxBite
 import { isFireworksBox } from '../fly/kit.ts'; // Track AU: the fireworks box is never unloaded
 import { elytraWearOf } from '../supply/elytra.ts'; // decision 0121 addendum 6: the elytras' wear in the chest memory
 import type { DigOptions, DigResult } from '../dig/digger.ts';
@@ -196,6 +196,8 @@ export interface HomeDeps {
    * cooker materials): every plan holds them back, and a deposit under way skips them.
    */
   claimed?(): ReadonlySet<string>;
+  /** Track RF49: the survival kit's bite: the box steps wait for one under way and hold it off (supply/boxes.ts BoxBite). */
+  bite?: BoxBite;
   log?: Logger;
   now?: () => number;
 }
@@ -294,6 +296,12 @@ export interface UnloadReport {
   reason?: string;
   /** Track BJ: boxes owed to a chest that could not go back yet / were given up (`the shulker box from chest 1 2 3 could not go back: ...`). */
   notes?: string[];
+  /**
+   * Track RF49 (Realm check 45): a box step's box that still stands with something in it (its dig failed): where, what it
+   * holds and why (`a box of 16 stacks of carrot left standing at 348 67 -32 (break: timeout)`); before, the tidy said
+   * `nothing boxed` and walked home with 16 stacks of carrots in the open.
+   */
+  standing?: { at: Vec3; holds: string; why: string }[];
   /** Moved items by (item, container name), in order. */
   moved: UnloadedLine[];
   kept: UnloadPlan['kept'];
@@ -494,6 +502,7 @@ export class HomeLogistics {
       toHotbar: (slot, cancelled) => this.boxToHotbar(slot, cancelled),
       ...(d.notify ? { notify: (l: string) => d.notify!(l) } : {}),
       ...(d.now ? { now: d.now } : {}),
+      ...(d.bite ? { bite: d.bite } : {}), // Track RF49
       log: this.log,
     });
   }
@@ -692,7 +701,8 @@ export class HomeLogistics {
   private loadOpts(): Parameters<typeof unloadableStacks>[1] {
     const r = this.reserve();
     const worn = (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
-    return { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), ...this.buildOpt(), worn, dropsJunk: !!this.d.dropJunk }; // Track B12: the junk counts when it can be dropped; Track B16: a build's boxes and loose-only items never count
+    const owed = this.owedSpares(); // Track RF49: a box owed back to the chest of spares is one the spares job returns
+    return { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), ...this.buildOpt(), worn, dropsJunk: !!this.d.dropJunk, ...(owed > 0 ? { returnSpares: owed } : {}) }; // Track B12: the junk counts when it can be dropped; Track B16: a build's boxes and loose-only items never count
   }
 
   load(): { stacks: number; fullBoxes: number; spares: number; free: number } {
@@ -728,6 +738,7 @@ export class HomeLogistics {
       ...(skipFill ? { noFill: skipFill } : {}),
       ...(hold?.size ? { hold } : {}),
       ...(this.tidySpares ? { keepSpares: this.tidySpares } : {}), // Track RF46: spares taken for a tidy step to come
+      ...(box.spares && this.owedSpares() > 0 ? { returnSpares: this.owedSpares() } : {}), // Track RF49: owed back
       noTidy: this.unchanged(this.tidyFailed),
       noSpareFrom: this.unchanged(this.spareRefused),
       worn: (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : [])),
@@ -987,6 +998,35 @@ export class HomeLogistics {
 
   /** The kinds the running unload keeps for its job (unload's `hold`). */
   private jobHold: ReadonlySet<string> | undefined;
+
+  /**
+   * Track RF49 (Realm check 45): empty boxes an unload took for a tidy step that never came (the deposit fit loose, or the
+   * items left another way), owed back to the chest of spares: the next unload or tidy serves its own tidy step with them
+   * first (`takeOwed`), and the spares job puts them back (unloader.ts `returnSpares`), the last one too. On the Realm such
+   * a box stayed carried for good and a later unload took a second one.
+   */
+  private sparesOwed = 0;
+
+  /** Track RF49: the owed boxes still carried (empty, unnamed, not the flight kit's): a box used or filled since owes nothing. */
+  owedSpares(): number {
+    if (this.sparesOwed <= 0) return 0;
+    const n = carriedSpares(carriedBoxes(this.d.inventory, this.keepName(), this.d.flightBoxSlot?.())).length;
+    return Math.min(this.sparesOwed, n);
+  }
+
+  /** Track RF49: a job that may run tidy steps starts: the owed boxes serve them (kept like the boxes it takes itself). */
+  private takeOwed(): void {
+    this.tidySpares = this.owedSpares();
+    this.sparesOwed = 0;
+  }
+
+  /** Track RF49: the job ends: the boxes taken for a tidy step it did not use are owed back to the chest of spares. */
+  private leaveOwed(what: string): void {
+    const n = Math.min(this.tidySpares, carriedSpares(carriedBoxes(this.d.inventory, this.keepName(), this.d.flightBoxSlot?.())).length);
+    this.tidySpares = 0;
+    this.sparesOwed = n;
+    if (n > 0) this.log.info(`${what}: ${n === 1 ? 'the empty box' : `${n} empty boxes`} taken for a tidy step that did not come go${n === 1 ? 'es' : ''} back to the chest of spares`);
+  }
 
   /** Track RF46: empty boxes the running unload took before a far walk for a tidy step to come (unload's `keepSpares`). */
   private tidySpares = 0;
@@ -1938,10 +1978,10 @@ export class HomeLogistics {
     const t0 = this.now();
     const r0 = this.requests();
     const rep: UnloadReport = { ok: false, moved: [], kept: [], left: [], boxes: 0, emptied: 0, chests: 0, requests: 0, shared: 0, ms: 0, boxed: [], filled: [], emptiedNamed: 0, namedKept: 0, blocked: [] };
-    this.tidySpares = 0;
+    this.takeOwed(); // Track RF49: boxes owed from an earlier run serve this run's tidy step first
     let finish = (reason?: string): UnloadReport => {
+      this.leaveOwed('unload'); // (Track RF49: a spare the tidy did not use is owed back to the chest of spares)
       const plan = this.plan(opts.all, undefined, { on: false });
-      this.tidySpares = 0; // (Track RF46: a spare the tidy did not use goes back with the next unload)
       rep.kept = plan.kept.filter((k) => k.why !== 'named_box');
       rep.namedKept = plan.kept.filter((k) => k.why === 'named_box').reduce((a, k) => a + k.count, 0); // Track AV
       rep.keepName = this.keepName();
@@ -2277,6 +2317,15 @@ export class HomeLogistics {
     if (!this.d.home()) return finish('no_home');
     if (this.records().filter((r) => r.readAt > 0).length === 0) return finish('no_chests');
     const failed = new Set<string>();
+    // Track RF49: the owed boxes this job put back owe nothing more (counted after every trip: the next round's plan
+    // returns only what is still owed, never the stash step's own box)
+    const spareCount = (): number => carriedSpares(carriedBoxes(this.d.inventory, this.keepName(), this.d.flightBoxSlot?.())).length;
+    let spares = spareCount();
+    const paid = (): void => {
+      const now = spareCount();
+      if (now < spares) this.sparesOwed = Math.max(0, this.sparesOwed - (spares - now));
+      spares = now;
+    };
     for (let round = 0; round < 8; round++) {
       if (cancelled()) return finish('interrupted');
       const plan = this.plan(false, undefined, { on: false, spares: true });
@@ -2286,6 +2335,7 @@ export class HomeLogistics {
       const here = this.d.position() ?? centre(this.d.home()!);
       const [next] = visitOrder([...targets].map(([key, p]) => ({ key, p })), here);
       const r = await this.depositAt(next!.p, rep, cancelled, false, undefined, undefined, true);
+      paid();
       if (r === 'interrupted') return finish('interrupted');
       if (r !== 'ok') failed.add(next!.key);
     }
@@ -2408,7 +2458,10 @@ export class HomeLogistics {
       return why;
     };
     if ('reason' in put) return back(put.reason);
-    if (typeof put.back === 'string') return put.back === 'interrupted' ? put.back : `the box was left on the ground${put.moved > 0 ? '' : ' unfilled'}: ${put.back}`;
+    if (typeof put.back === 'string') {
+      this.noteStanding(rep, put.at, put.back); // Track RF49
+      return put.back === 'interrupted' ? put.back : `the box was left on the ground${put.moved > 0 ? '' : ' unfilled'}: ${put.back}`;
+    }
     if (cancelled()) return 'interrupted';
     const full = put.back;
     if (shulkerSlotsUsed(this.d.inventory.rawItem?.(0, full)) === 0) return back('the box was not filled');
@@ -2509,14 +2562,23 @@ export class HomeLogistics {
     return usable.at(-1)?.slot;
   }
 
-  /** Take one empty unnamed box out of the chest at `from` into a free hotbar slot: its inventory slot, or why not. */
-  private async takeSpare(from: { pos: Vec3; kind: string }, rep: UnloadReport, cancelled: () => boolean): Promise<number | string> {
+  /**
+   * Take one empty unnamed box out of the chest at `from` into a free hotbar slot: its inventory slot, or why not. Track
+   * RF49: `still`, asked with the chest open before the take: why the box is not wanted any more (the inventory of that
+   * moment), then nothing is taken.
+   */
+  private async takeSpare(from: { pos: Vec3; kind: string }, rep: UnloadReport, cancelled: () => boolean, still?: () => string | undefined): Promise<number | string> {
     if (this.boxes.freeSlots().length === 0) return 'no free inventory slot for a box';
     if (!this.hotbarRoom()) return NO_HOTBAR_SLOT; // (Track RF44: before the walk)
     const v = await this.visit(from.pos, from.kind, cancelled);
     if (!v.ok) return v.reason;
     rep.chests++;
     try {
+      const unwanted = still?.();
+      if (unwanted) {
+        this.remember(from.pos, v.record.kind, v.view);
+        return unwanted;
+      }
       const keep = this.keepName();
       const raw = (i: number) => this.d.inventory.rawItem?.(v.view.id, i);
       const own = new Set(this.d.build?.().boxes ?? []); // Track B15: a box of a kind a build places is the build's, no spare
@@ -2792,7 +2854,10 @@ export class HomeLogistics {
       );
       if ('reason' in put) return put.reason;
       rounds++;
-      if (typeof put.back === 'string') return put.back;
+      if (typeof put.back === 'string') {
+        this.noteStanding(rep, put.at, put.back); // Track RF49
+        return put.back;
+      }
       box = put.back;
       this.stepBox = box;
       if (cancelled()) return 'interrupted';
@@ -2827,6 +2892,18 @@ export class HomeLogistics {
     } finally {
       await this.d.skills.closeContainer(w.view);
     }
+  }
+
+  /**
+   * Track RF49: a box step's box that did not come back and still stands with something in it goes into the report
+   * (UnloadReport.standing: the end line says it with what it holds); `recover` and the next box job pick it up.
+   */
+  private noteStanding(rep: UnloadReport, at: Vec3 | undefined, why: string): void {
+    if (!at || !this.boxes.standing.has(`${at.x},${at.y},${at.z}`)) return;
+    const holds = this.boxes.heldAt(at);
+    if (!holds) return;
+    (rep.standing ??= []).push({ at: { ...at }, holds, why });
+    this.log.info(`unload: a box of ${holds} left standing at ${at.x} ${at.y} ${at.z} (${why}): I break it and pick it up when I am near it again`);
   }
 
   // ---- tidy: the home chests' own full boxes' worth ----------------------------------------------
@@ -2879,15 +2956,23 @@ export class HomeLogistics {
       if (!src) return undefined;
       const far = Math.hypot(src.pos.x - due.at.x, src.pos.z - due.at.z);
       if (far < SPARE_FIRST_FAR || Math.hypot(src.pos.x - here.x, src.pos.z - here.z) >= Math.hypot(due.at.x - here.x, due.at.z - here.z)) return undefined;
-      const r = await this.takeSpare(src, rep, cancelled);
-      if (cancelled()) return 'interrupted';
       const at = `${due.at.x} ${due.at.y} ${due.at.z}`;
+      // Track RF49 (Realm check 45): the reason worked out again at the chest, from the inventory of that moment (on the
+      // Realm the carrots were gone by then and the line still said `its deposit leaves 27 full stacks of carrot to box`)
+      let now = due;
+      const r = await this.takeSpare(src, rep, cancelled, () => {
+        const again = this.tidyAfter();
+        if (again?.chest !== due.chest || again.item !== due.item) return `the deposit no longer leaves 27 full stacks of ${due.item} to box there`;
+        now = again;
+        return undefined;
+      });
+      if (cancelled()) return 'interrupted';
       if (typeof r === 'string') {
         this.log.info(`unload: no box taken before the walk to ${at}: ${r}`);
         return undefined;
       }
       this.tidySpares++;
-      this.log.info(`unload: took an empty box from ${src.pos.x} ${src.pos.y} ${src.pos.z} before the walk to ${at} (${plural(Math.round(far), 'block')} on): its deposit leaves 27 full stacks of ${due.item} to box`);
+      this.log.info(`unload: took an empty box from ${src.pos.x} ${src.pos.y} ${src.pos.z} before the walk to ${at} (${plural(Math.round(far), 'block')} on): its deposit leaves 27 full stacks of ${now.item} to box`);
     }
     return undefined;
   }
@@ -2904,7 +2989,7 @@ export class HomeLogistics {
       if (step?.kind !== 'box') break;
       const r = await this.boxStep(step, rep, cancelled); // a failure puts back what it took (boxStep)
       if (r === 'interrupted') return r;
-      if (r === 'ok' && step.spare === 'carried' && this.tidySpares > 0) this.tidySpares--; // (Track RF46: used)
+      if (r === 'ok' && step.spare === 'carried' && this.tidySpares > 0) this.tidySpares--; // (Track RF46: used; RF49: the owed ones too)
       if (r !== 'ok') {
         this.log.info(`unload: tidy ${step.item} in ${step.chest}: ${r}`);
         skip.add(step.item);
@@ -2923,13 +3008,17 @@ export class HomeLogistics {
     const t0 = this.now();
     const r0 = this.requests();
     const rep: UnloadReport = { ok: false, moved: [], kept: [], left: [], boxes: 0, emptied: 0, chests: 0, requests: 0, shared: 0, ms: 0, boxed: [], filled: [] };
+    this.takeOwed(); // Track RF49: an owed box serves the tidy step it was taken for
     const settled = this.d.home() ? await this.settleDebts(rep, cancelled) : 'no_home';
     const r = settled === 'ok' ? await this.tidySteps(rep, cancelled, new Set()) : settled;
+    this.leaveOwed('tidy');
     rep.ok = r === 'ok';
     if (r !== 'ok') rep.reason = r;
     rep.shared = this.requests() - r0;
     rep.ms = this.now() - t0;
-    this.log.info(`tidy: ${rep.boxed?.length ? unloadLine(rep) : 'nothing boxed'}${rep.reason ? ` (${rep.reason})` : ''}`);
+    // (Track RF49: a box left standing with something in it is said with what it holds, never `nothing boxed`)
+    const stood = standingLine(rep);
+    this.log.info(`tidy: ${rep.boxed?.length ? unloadLine(rep) : (stood ?? 'nothing boxed')}${rep.reason ? ` (${rep.reason})` : ''}`);
     return rep;
   }
 
@@ -3046,7 +3135,10 @@ export class HomeLogistics {
       const put = await this.boxes.putIn(spare, (view) => this.fillMoves(step.item, full - (this.d.skills.snapshot(view)?.counts[step.item] ?? 0)), rep, cancelled);
       if ('reason' in put) return fail(put.reason);
       rounds++;
-      if (typeof put.back === 'string') return put.back;
+      if (typeof put.back === 'string') {
+        this.noteStanding(rep, put.at, put.back); // Track RF49
+        return put.back;
+      }
       spare = put.back;
       if (cancelled()) return 'interrupted';
       if (put.moved === 0) return fail(put.open === undefined ? 'the box took nothing' : `open: ${put.open}`);
@@ -3129,6 +3221,12 @@ export function goneMeanwhile(planned: ReadonlyMap<string, number>, now: Readonl
 }
 
 /** `unloaded: 64 coal -> chest 100 63 -48, ...; 1 shulker box filled; kept 16 cobblestone, 1 bread; left 5 dirt (no room)` */
+/** Track RF49: the boxes a box step left standing with something in them (UnloadReport.standing), or undefined. */
+export function standingLine(rep: Pick<UnloadReport, 'standing'>): string | undefined {
+  if (!rep.standing?.length) return undefined;
+  return rep.standing.map((b) => `a box of ${b.holds} left standing at ${b.at.x} ${b.at.y} ${b.at.z} (${b.why}); I pick it up when I am near it again`).join('; ');
+}
+
 export function unloadLine(rep: UnloadReport): string {
   if (rep.reason === 'no_home') return 'unload: no home set (!home set)';
   if (rep.reason === 'no_chests') return 'unload: I know no chest near home yet (!chests scan)';
@@ -3170,6 +3268,8 @@ export function unloadLine(rep: UnloadReport): string {
     parts.push(`left ${rep.left.map((l) => `${l.count} ${l.name} (${why(l.name)})`).join(', ')}`);
   }
   if (rep.notes?.length) parts.push(...rep.notes); // Track BJ: owed boxes not back yet
+  const stood = standingLine(rep); // Track RF49
+  if (stood) parts.push(stood);
   if (rep.dropped?.length) parts.push(`threw away ${junkLine(rep.dropped)} (junk)`); // Track B12
   if (rep.gone?.length) parts.push(`${rep.gone.map((g) => `${g.count} ${g.name}`).join(', ')} left the inventory meanwhile (not into a chest)`); // Track RF7
   if (rep.junkWhy) parts.push(`junk: ${rep.junkWhy}`);

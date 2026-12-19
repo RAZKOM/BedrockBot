@@ -71,6 +71,13 @@ fleeing mob, strikes with the best weapon); then `collect(8, 200)`. Food items a
 around each kill (leather, feathers, wool are picked up but not counted). Stops at n items or when no target is left.
 Loot (Bedrock tables, seen in the runs): a cow gave 1 to 3 beef and 0 to 2 leather per kill.
 
+**No fall that hurts** (Track RF49, `Hunter.huntWalk`): the walk to a target and the walk to a remembered herd
+(`walkTo`) first plan with `hurtFalls: false`; only when that finds no way (`unreachable`) the walk goes again with the
+fall rules as they are (`food: no way to x y z without a fall that hurts; walking with the fall rules`), so a herd below a
+cliff stays huntable. On a Realm the walk off a ledge to the next herd, 118 blocks, fell 5.9 and 9.9 blocks (the
+default rules let a fall of up to 2 HP save a walk round, `detourFallHp`). The fight's own approach reaches the target
+from the eyes (docs/dev/pve.md "Path-reachable targets", the approach's goal).
+
 **A full inventory**: before a hunt starts or resumes, fewer than 2 free slots runs the stash step (stash chest, a
 carried shulker box, junk dropped; food itself is always kept); still full ends the job with reason `inventory_full`
 (docs/dev/get.md "Stash"). `!get beef` / `!get food 6` start the same hunt (docs/get.md).

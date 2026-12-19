@@ -245,10 +245,11 @@ export function inventoryTools(slots: readonly (ItemStack | null | undefined)[],
  * Whether the automatic eat waits now: in a fight (health 6 or more), with the hands busy, on a walk unless the hunger
  * is urgent (eatWhileWalking). Track FR4 (F5): in the air always (a rocket's slot change cuts the bite, and a bite held
  * the hand through a takeoff: the Realm, round 9, a takeoff spoiled and flown again), and while a flight is readied
- * unless urgent (the takeoff then waits for the bite: tasks/process/fly.ts EAT_WAIT_TICKS).
+ * unless urgent (the takeoff then waits for the bite: tasks/process/fly.ts EAT_WAIT_TICKS). Track RF49: while a box step
+ * holds it (SurvivalKit.holdEat) unless urgent.
  */
-export function autoEatBlocked(o: { fighting: boolean; health: number; busy: boolean; walking: boolean; urgent: boolean; flight?: 'prepare' | 'air' | undefined }): boolean {
-  return (o.fighting && o.health >= 6) || o.busy || (o.walking && !o.urgent) || o.flight === 'air' || (o.flight === 'prepare' && !o.urgent);
+export function autoEatBlocked(o: { fighting: boolean; health: number; busy: boolean; walking: boolean; urgent: boolean; flight?: 'prepare' | 'air' | undefined; held?: boolean }): boolean {
+  return (o.fighting && o.health >= 6) || o.busy || (o.walking && !o.urgent) || o.flight === 'air' || (o.flight === 'prepare' && !o.urgent) || ((o.held ?? false) && !o.urgent);
 }
 
 export class SurvivalKit {
@@ -266,6 +267,8 @@ export class SurvivalKit {
   private armourDirty = true;
   /** Track EV1: holders that keep the automatic armour step off (the vault's fill carries armour into a box). */
   private armourHolds = 0;
+  /** Track RF49: holders that keep the automatic bite off unless it is urgent (a box step: holdEat). */
+  private eatHolds = 0;
   private keeperDirty = true;
   private lastKeeper = 0;
   private op: Promise<unknown> | undefined;
@@ -441,6 +444,27 @@ export class SurvivalKit {
       this.armourHolds--;
       this.armourDirty = true;
     };
+  }
+
+  /**
+   * Track RF49 (Realm check 45): no automatic bite starts until the returned release is called, unless it is urgent
+   * (eatWhileWalking: food 10 or under, health under 10). A box step holds it from the place to the pickup: on the Realm
+   * a bite started in the gap between the box's close and its dig, the dig timed out under it and a box of 16 stacks of
+   * carrots stayed standing in the open. Releases are idempotent; holds count.
+   */
+  holdEat(): () => void {
+    this.eatHolds++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.eatHolds--;
+    };
+  }
+
+  /** Track RF49: a bite under way (the eater's fetch, settle, clicks and the use). */
+  get biting(): boolean {
+    return this.eater.busy;
   }
 
   /** the food bar and the health as the eating rules read them, the Hunger effect counted. */
@@ -742,7 +766,7 @@ export class SurvivalKit {
       // from food 10 down the bite goes in even while walking: below 7 the body cannot sprint (a flight on foot at
       // food 6 was caught by zombies in bare idle nights)
       const urgent = eatWhileWalking(effectiveFood(self), self.health);
-      const blocked = autoEatBlocked({ fighting: this.fighting(), health: self.health, busy, walking: this.walkGap.walking(sk.nav.busy), urgent, flight: this.flightNow?.() });
+      const blocked = autoEatBlocked({ fighting: this.fighting(), health: self.health, busy, walking: this.walkGap.walking(sk.nav.busy), urgent, flight: this.flightNow?.(), held: this.eatHolds > 0 });
       if (!blocked && chooseFood(this.d.world.inventory.slots, self)) {
         void this.exclusive(() => this.eater.eat(), undefined);
         return;

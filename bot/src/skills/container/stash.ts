@@ -210,6 +210,23 @@ export interface StashSkills {
   lookAt?(p: Vec3): Promise<void>;
 }
 
+/**
+ * Track RF49 (Realm check 45): the survival kit's bite as a box step sees it (chat/commands-home.ts and commands-get.ts
+ * wire SurvivalKit.biting and holdEat). On the Realm a bite started in the ticks between the box's close and its dig
+ * (`dig: timeout after 12 ticks`), and the tidy walked home with 16 stacks of carrots in a box standing in the open and
+ * `tidy: nothing boxed`. Used by this file's box step and by supply/boxes.ts BoxOps.
+ */
+export interface BoxBite {
+  /** a bite under way (its fetch, settle, clicks or the use). */
+  busy(): boolean;
+  /** no automatic bite starts, unless urgent, until the release is called (idempotent). */
+  hold(): () => void;
+  waitTicks(n: number): Promise<void>;
+}
+
+/** Track RF49: at most this many ticks a box step waits for a bite under way (a bite takes 32 to 40, its settle up to 30 more). */
+export const BOX_BITE_WAIT_TICKS = 80;
+
 export interface StashDeps {
   skills: StashSkills;
   inventory: { readonly slots: readonly (ItemStack | null)[]; freeSlots(): number[]; rawItem?(window: number, slot: number): unknown; window?(id: number): ContainerView | undefined }; // window (the box's live slots in a re-pack)
@@ -235,6 +252,12 @@ export interface StashDeps {
   toHotbar?(slot: number): Promise<number | undefined>;
   /** Wait ticks (a busy drop is tried again after a moment). */
   waitTicks?(n: number): Promise<void>;
+  /**
+   * Track RF49 (Realm check 45): the survival kit's bite (supply/boxes.ts BoxBite): the box step waits for a bite under way,
+   * holds the automatic bite off from the place to the pickup unless it is urgent, and digs the box once more after a
+   * bite cut its dig. Without it no wait and no hold.
+   */
+  bite?: BoxBite;
   /**
    * skills/inventory/thrown.ts throwAway: run the junk drops facing a free direction and walk out of reach of what was
    * thrown (no dig, no place), so the job does not stand in its own junk when the pickup delay ends. Without it the junk
@@ -785,6 +808,18 @@ export class Stash {
   }
 
   private async viaShulker(alive: () => boolean, job: StashJob = {}): Promise<StashStep> {
+    // Track RF49: after any bite under way, the automatic bite held off (unless urgent) until the box is back
+    const b = this.d.bite;
+    for (let n = 0; b && n < BOX_BITE_WAIT_TICKS && b.busy() && alive(); n++) await b.waitTicks(1);
+    const release = b?.hold();
+    try {
+      return await this.viaShulkerHeld(alive, job);
+    } finally {
+      release?.();
+    }
+  }
+
+  private async viaShulkerHeld(alive: () => boolean, job: StashJob): Promise<StashStep> {
     const t0 = this.now();
     const sk = this.d.skills;
     const step: StashStep = { kind: 'shulker', ok: false, moved: {}, total: 0, requests: 0, shared: 0, ms: 0 };
@@ -841,8 +876,18 @@ export class Stash {
     // picks it up on the way if it walks over it
     if (!alive()) return { ...step, ms: this.now() - t0 };
     const before = this.boxesCarried();
-    const d = this.seen(await sk.dig(at));
+    let d = this.seen(await sk.dig(at));
     if (!alive()) return { ...step, ms: this.now() - t0 };
+    // Track RF49: a dig that failed (a bite's clicks cut it on the Realm) once more after the bite, while the box stands
+    if (!d.ok && d.reason !== 'no_block' && d.reason !== 'interrupted' && this.d.bite) {
+      let n = 0;
+      for (; n < BOX_BITE_WAIT_TICKS && this.d.bite.busy() && alive(); n++) await this.d.bite.waitTicks(1);
+      const still = this.d.blockAt(at);
+      this.log.info(`stash: the dig of the box at ${fmt(at)} ended ${d.reason ?? 'failed'}${n > 0 ? ` (a bite under way: waited ${n} ticks for it)` : ''}; ${still && isShulkerBox(still.name) ? 'digging it again' : 'it is gone now'}`);
+      if (!alive()) return { ...step, ms: this.now() - t0 };
+      d = still && isShulkerBox(still.name) ? this.seen(await sk.dig(at)) : { ...d, ok: true };
+      if (!alive()) return { ...step, ms: this.now() - t0 };
+    }
     if (!d.ok) {
       step.ok = false;
       step.reason = `break: ${d.reason ?? 'failed'}`;

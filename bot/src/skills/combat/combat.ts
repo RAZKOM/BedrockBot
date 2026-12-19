@@ -72,7 +72,7 @@ import type { MoveCommand } from '../input/types.ts';
 import { angleDiff, turnTowards, yawTowards } from '../nav/follower.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import { aimPoint, bareType, classify, entityFeet, isArcher, isCreeper, isFlying, isPlayerEntity, isProtected, reachDistance, type MobTracker } from './hostiles.ts';
+import { aimPoint, bareType, classify, entityFeet, entitySize, isArcher, isCreeper, isFlying, isPlayerEntity, isProtected, reachDistance, type MobTracker } from './hostiles.ts';
 import { safeCell } from './dodge.ts'; // the rush's straight line
 import { CREEPER_BLOCK_TICKS, ShieldController } from './shield.ts';
 import { crowdOf, CROWD_COUNT, CROWD_HEALTH, inReach, pickInReach, type GridLike } from './targeting.ts';
@@ -86,6 +86,23 @@ export const EYE_HEIGHT = 1.62;
  * next, to a creeper, dug a hole in the grass.
  */
 export const FIGHT_WALK: Readonly<Pick<GotoOptions, 'digWay'>> = Object.freeze({ digWay: false });
+
+/**
+ * Track RF49 (Realm check 45): sideways room the approach keeps for the reach from a stand over the target (blocks): with
+ * it a stand at the `near` goal's edge (2.5 from the target's feet) still reaches the box's top from the eyes.
+ */
+export const APPROACH_SIDE = 0.6;
+
+/**
+ * Track RF49: how far over the target's feet an approach may end (the `near` goal's `above`): the eyes over the box's top
+ * by no more than the reach less APPROACH_SIDE. On the Realm a pig stood in a pocket 2 below a ledge; the walk ended `ok`
+ * every 0.5 s on the ledge (the feet 2.27 from the pig, inside the goal's 2.5) while the eyes were 3.2 from it, out of
+ * the 3.0 reach: 0 attacks in 60 s. A pig, sheep or chicken: 1 over; a zombie or a skeleton: 2.
+ */
+export function approachAbove(type: string, reach: number): number {
+  const { h } = entitySize(type);
+  return Math.max(0, Math.floor(h + reach - EYE_HEIGHT - APPROACH_SIDE));
+}
 
 interface LoopState {
   pos: Vec3;
@@ -1181,7 +1198,9 @@ export class CombatController {
           tg.hurtsSeen = hurts;
           tg.strikesSince = 0;
         }
-      } else if (f.t - tg.progressT >= f.o.stallTicks && (reachNow > f.o.reach + 0.3 || tg.strikesSince >= STALL_STRIKES)) {
+      } else if (f.t - tg.progressT >= f.o.stallTicks && (reachNow > f.o.reach + 0.3 || tg.strikesSince >= STALL_STRIKES || (reachNow > f.o.reach && tg.strikesSince === 0))) {
+        // (Track RF49: out of the strike's reach by less than 0.3 with no strike at all since the last progress: the Realm's
+        // pig 3.2 from the eyes, no strike in 60 s, and the watchdog never ended it)
         this.log.info(`combat: no progress on ${bareType(tg.type)} #${tg.rid} for ${f.t - tg.progressT} ticks (closest ${tg.best.toFixed(1)}, now ${reachNow.toFixed(1)}, ${tg.strikesSince} strike(s) without a hit): unreachable`);
         this.endTarget(f, 'unreachable');
         return;
@@ -1426,7 +1445,8 @@ export class CombatController {
     tg.gotoAt = { ...feet };
     tg.gotoT = f.t;
     f.ourGoto = true;
-    const goal: Goal = { type: 'near', p: { x: feet.x, y: Math.round(feet.y), z: feet.z }, r: 2.5 };
+    // (Track RF49: never a stand so far over the target that the eyes are out of reach of its box)
+    const goal: Goal = { type: 'near', p: { x: feet.x, y: Math.round(feet.y), z: feet.z }, r: 2.5, above: approachAbove(tg.type, f.o.reach) };
     void this.d.mover.goto(goal, { timeoutTicks: 400, sprint, ...FIGHT_WALK }).then((r) => {
       if (this.active !== f || f.tg !== tg) return;
       if (!r.ok && r.reason === 'unreachable') {

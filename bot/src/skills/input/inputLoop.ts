@@ -172,6 +172,9 @@ export type InputLoopEvent = CorrectionEvent | TeleportEvent | ReadyEvent | Moti
  */
 export const USE_CONFIRM_TICKS = 12;
 
+/** Track RF49: corrections this many inputs after an item use is let go say the sprint state (`useNote`). */
+export const USE_NOTE_TICKS = 100;
+
 /** See `InputLoop.setTickExtras`. */
 export type TickExtrasProvider = (tick: bigint) => Partial<PlayerAuthInputPacket> | undefined;
 
@@ -769,6 +772,22 @@ export class InputLoop {
     this.emit({ kind: 'glide', gliding: false, tick, replayed });
   }
 
+  /**
+   * Track RF49 (Realm check 45): within USE_NOTE_TICKS of an item use the correction line also says the model's sprint,
+   * the sprint key, forward and how long ago the use was let go. On the Realm a farm walk after a bite took corrections
+   * of 0.12 and 0.65 with the server at sprint pace (0.147 a tick) and the model walking; on BDS 1.26.60 neither a bite
+   * mid-sprint with the key let go nor a farm walk over farmland with a bite reproduced it (the use ends the server's
+   * sprint there), so the next Realm check reads it from these lines.
+   */
+  private useNote(): string {
+    const using = this.itemUse || this.useHeld;
+    // (plain numbers: a log line never throws, whatever a packet's tick came as)
+    const ago = this.useLetGo === undefined ? undefined : Number(this.lastTick) - Number(this.useLetGo);
+    if (!using && (ago === undefined || !(ago <= USE_NOTE_TICKS))) return '';
+    const when = using ? 'an item in use' : ago! <= 0 ? 'the use let go now' : `the use let go ${ago} ticks ago`;
+    return `; sprint ${this.body.sprinting ? 'on' : 'off'}, key ${this.cmd.sprint ? 'on' : 'off'}, forward ${this.cmd.forward}, ${when}`;
+  }
+
   private onCorrection(p: CorrectPlayerMovePredictionPacket): void {
     if (p.prediction_type !== 'player' || !this.ready) return;
     const server = serverStateFromCorrection(p);
@@ -780,7 +799,7 @@ export class InputLoop {
     const error = out.predicted ? dist(out.predicted, server.pos) : undefined;
     this.log.info(
       `correction #${this.corrections} for tick ${server.tick} (now ${this.lastTick}): local ${out.predicted ? fmt(out.predicted) : '?'} server ${fmt(server.pos)} ` +
-        `error ${error?.toFixed(4) ?? '?'} delta ${fmt(server.vel)} onGround ${server.onGround} replayed ${out.replayed}`,
+        `error ${error?.toFixed(4) ?? '?'} delta ${fmt(server.vel)} onGround ${server.onGround} replayed ${out.replayed}${this.useNote()}`,
     );
     this.emit({
       kind: 'correction',

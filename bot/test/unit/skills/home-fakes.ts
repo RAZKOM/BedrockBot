@@ -28,7 +28,7 @@ export interface Box {
 }
 
 /** A fake home: containers by position, an inventory, skills that act on them. */
-export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed'] }) {
+export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; bite?: HomeDeps['bite'] }) {
   const boxes = new Map<string, Box>();
   for (const [k, c] of Object.entries(o.containers)) {
     const size = c.size ?? 27;
@@ -48,7 +48,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
   let drop: { name: string; raw: unknown } | undefined;
   let selected = 0;
   /** failure knobs for the box step tests. */
-  const fail = { place: false, pickup: false, pickupUntilNear: false, onPlaced: undefined as ((key: string) => void) | undefined, onDig: undefined as ((key: string) => void) | undefined, breakOnClose: false, digInterrupt: false };
+  const fail = { place: false, pickup: false, pickupUntilNear: false, onPlaced: undefined as ((key: string) => void) | undefined, onDig: undefined as ((key: string) => void) | undefined, breakOnClose: false, digInterrupt: false, digResult: undefined as ((key: string) => { ok: false; reason: string } | undefined) | undefined, onGoto: undefined as ((key: string) => void) | undefined, onOpen: undefined as ((key: string) => void) | undefined };
   const breakAt = (key: string): void => {
     const b = boxes.get(key)!;
     boxes.delete(key);
@@ -70,6 +70,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
   const skills: HomeSkills = {
     goto: async (g) => {
       calls.push(`goto ${chestKey((g as { p: Vec3 }).p)}`);
+      fail.onGoto?.(chestKey((g as { p: Vec3 }).p)); // (Track RF49: the inventory changes on a walk)
       if (g.type === 'near' && fail.pickupUntilNear) fail.pickup = false; // walked back to the box: it is found now
       if (cancelAt === 'goto') {
         cancelled = true;
@@ -83,6 +84,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     open: async (p) => {
       const b = boxes.get(chestKey(p));
       calls.push(`open ${chestKey(p)}`);
+      fail.onOpen?.(chestKey(p)); // (Track RF49)
       if (!b) return { ok: false, reason: 'not_a_container' };
       windowOf = b;
       return { ok: true, view: { id: 5, slots: b.slots }, open: { id: 5, type: 'container', pos: p, openedAt: 0 }, block: b.kind };
@@ -156,6 +158,9 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     dig: async (p) => {
       calls.push(`dig ${chestKey(p)}`);
       if (!boxes.has(chestKey(p))) return { ok: false, reason: 'no_block' };
+      // Track RF49: a dig that ends with the box standing (a bite's clicks cut it: `timeout after 12 ticks`)
+      const r = fail.digResult?.(chestKey(p));
+      if (r) return r;
       // a pre-emption cancels the dig once (the box stays standing)
       if (fail.digInterrupt) {
         fail.digInterrupt = false;
@@ -224,6 +229,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     ...(o.blockEntityAt ? { blockEntityAt: o.blockEntityAt } : {}),
     ...(o.gearKeep ? { gearKeep: o.gearKeep } : {}),
     ...(o.claimed ? { claimed: o.claimed } : {}),
+    ...(o.bite ? { bite: o.bite } : {}),
     ...(o.log ? { log: o.log } : {}),
   });
   return {

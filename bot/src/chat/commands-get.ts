@@ -529,6 +529,8 @@ export function registerGetCommands(d: CommandDeps, extra: GetExtra = {}): GetCo
       ...(d.pve ? { selectHotbar: (slot: number) => void d.pve!.hotbar.select(slot) } : {}), // the chosen box is the one placed
       toHotbar: (slot) => survivalKitOf(d.task)?.hotbar(slot) ?? Promise.resolve(undefined), // same-coloured boxes: the chosen one into the hotbar
       waitTicks: (n) => mob.loop.waitTicks(n), // a busy junk drop is tried again
+      // Track RF49: the box step waits for a bite under way and holds the automatic bite off (BoxBite)
+      bite: { busy: () => survivalKitOf(d.task)?.biting ?? false, hold: () => survivalKitOf(d.task)?.holdEat() ?? (() => undefined), waitTicks: (n) => mob.loop.waitTicks(n) },
       // junk thrown away from the job, walked away from; Track RF11: away from where the job walks next (its next work)
       throwAway: (drops) => throwAway({ ...throwDeps(mob, () => survivalKitOf(d.task)?.thrown, drops), goesTo: () => processes.nextWalk?.() }),
       cameBack: (n) => survivalKitOf(d.task)?.thrown?.cameBack(n) ?? false, // picked back up: not thrown again here

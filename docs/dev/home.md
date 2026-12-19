@@ -469,6 +469,24 @@ armour, totems, rockets), unstackable items, the reserve. At most 4 box steps a 
 without a dig. `!unload all` empties full boxes through `placesExactly` / `boxToHotbar`: a box in the main inventory
 behind another box of its colour makes the bot walk to the nearest chest first to move it to the hotbar.
 
+**A bite during a box step** (Track RF49, `BoxOpsDeps.bite`, `BoxBite`, `BOX_BITE_WAIT_TICKS` 80): each of BoxOps'
+steps (`putIn`: place, fill, dig, pickup; `takeOut`, `takeBack`, `breakAndPickUp`), the stash step's box
+(container/stash.ts `viaShulker`) and the flight kit's refill from its box (fly/kitops.ts `refillFromBox`) first wait
+for a bite under way (at most 80 ticks) and then hold the survival kit's eater off until they end (`SurvivalKit.holdEat`:
+a bite that is not urgent does not start; an urgent one, food 10 or less or health under 10, still does). A dig of the
+box that ends with it standing (anything but `no_block` or a cancel) waits for a bite under way and digs once more
+(`unload: the dig of the box at x y z ended timeout (a bite under way: waited 23 ticks for it); digging it again`). A
+box still standing after that is said with what it holds: the notice `a shulker box (27 stacks of carrot) still stands
+at x y z; I break it and pick it up when I am near it again` (`boxHeldText`), the report's `standing` and its line
+(`a box of 27 stacks of carrot left standing at x y z (break: timeout); I pick it up when I am near it again`,
+`standingLine`, in the unload's line and as the tidy's line when it boxed nothing). On the Realm (check 45) the home
+chore's tidy placed and filled a box, a bite began as its dig ran, the dig timed out after 12 ticks (the hand switched
+to the food) and the box of 1 024 carrots stayed standing with `tidy: nothing boxed`. e2e `rf49-bites` `box` on
+bds-home (a chest of 27 stacks, a bite forced 2 ticks into the box's dig, 2 runs): on 58f9850b `dig: timeout after 16
+ticks`, `unload: nothing moved`, the full box standing, 2 of 2; now the dig again after the bite (23 ticks), the box
+boxed and stored, nothing standing or lying, 2 of 2. A bite forced before the dig's own slot switch is cut by it
+(`eat: carrot interrupted`) and changes nothing.
+
 ### Full boxes from what the bot carries
 
 A bot carrying several `bot_loot` boxes part full of one item fills whole spare boxes with it and stores them, instead
@@ -541,7 +559,18 @@ of dumping it all loose into the item's chest.
   box from x y z before the walk to x y z (N blocks on): its deposit leaves 27 full stacks of carrot to box`). The box
   is kept for the step (`PlanOptions.keepSpares`; carried, it serves the step and counts as a carried spare even when it
   is the only one, the stash step's). Before, a trip home walked out to the far chest, back to the chest of spares for the
-  box and out again.
+  box and out again. Track RF49: the reason is worked out again at the chest of spares, with its window open, from the
+  inventory of that moment (`takeSpare`'s `still`): when the deposit no longer leaves the step, nothing is taken
+  (`unload: no box taken before the walk to x y z: the deposit no longer leaves 27 full stacks of carrot to box there`).
+  On the Realm the items were gone by then and a box was taken with the old reason.
+- **Boxes owed back** (Track RF49, `sparesOwed`, `owedSpares`, `PlanOptions.returnSpares`): a box taken for a tidy step
+  that did not come (the deposit fit loose, the items left another way, the run cut short) is owed back to the chest of
+  spares when the unload or tidy ends (`unload: the empty box taken for a tidy step that did not come goes back to the
+  chest of spares`); the next unload or tidy serves its own tidy step with it first; the spares job returns it, the last
+  carried box too (the stash step's rule keeps one spare carried only for a bot that carried it before), and the owed
+  boxes count as spares for its trigger (`unloadableStacks`). Only boxes still carried empty and unnamed count; one used
+  or filled since owes nothing. Before, the box became the stash step's spare and stayed carried for good, and a later
+  unload took a second one.
 - Reply: the box step's line, the chore logs `tidy: ...`:
   `boxed 27 stacks of cobblestone from double chest 3 -60 -1 into a shulker (box from chest ...)`.
 
@@ -1097,6 +1126,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/e2e/home-boxing.test.ts`, `bot/test/e2e/home-supply.test.ts` | e2e on bds-home |
 | `bot/test/unit/bk1.test.ts`, `bk1-get-chore.test.ts`, `bot/test/e2e/home-bowkit.test.ts` | Track BK1: the bow's kit from home on fakes and on bds-home |
 | `bot/test/unit/rf42.test.ts`, `bot/test/e2e/home-rf42.test.ts` | Track RF42: the Silk Touch pickaxe kept and taken back, `!get` from home first, the vault chore over penned mobs, `only enchanted at home`, on fakes and on bds-home |
+| `bot/test/unit/rf49.test.ts`, `bot/test/e2e/rf49-bites.test.ts` | Track RF49: a bite during a box step (the eater held, the dig again after a bite, a box left standing said with what it holds), the spare's reason at the chest and the boxes owed back, on fakes; on bds-home the box case (a bite forced into the box's dig) |
 | `bot/test/unit/bk2.test.ts`, `bot/test/e2e/home-bowkit-worn.test.ts` | Track BK2: arrows never junk with `mobBow` on, a bow that is not worn first, the kit where the chests are in reach, the Mending hand off the bow, the phantom's take-up; the kit and the unload with worn and spent bows on bds-home |
 
 The e2e cases:

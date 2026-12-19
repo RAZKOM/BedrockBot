@@ -307,7 +307,15 @@ neighbour. The rules (`targeting.pickThreat`, `skills/combat/pathReach.ts`, `Com
   landing (a partial plan that walks into a wall, a near goal reached on the wrong side of a fence). Not for creepers (hit
   and run) or flying mobs (their own rule). The watchdog also resets when the body has moved 1.5 blocks (`STALL_MOVE`), out
   of reach only and for at most 300 ticks after the last real progress (`STALL_WALK_TICKS`; decision 0079 decision 20).
-  `unreachable` ignores the mob for 30 s.
+  `unreachable` ignores the mob for 30 s. Out of reach is more than the reach + 0.3 from the eyes, or (Track RF49) more
+  than the reach with no strike at all since the last progress: a target 3.0 to 3.3 off could neither be struck nor
+  end the fight (on a Realm a pig in a pocket 2 below a ledge, 3.2 from the eyes: 0 attacks in 60 s).
+- **The approach's goal from the eyes** (Track RF49, combat.ts `approachAbove`, `APPROACH_SIDE` 0.6): the sword's
+  approach is a `near` goal 2.5 around the target's feet whose stand may be at most `floor(height + reach - 1.62 - 0.6)`
+  over them (`above`: a pig, sheep or chicken 1, a zombie or skeleton 2), so a stand at its edge reaches the target's box
+  from the eyes. Before, a ledge 2 over a pig met the goal (the feet 2.27 off) with the pig 3.2 from the eyes: the walk
+  ended `ok` every 0.5 s and the fight never struck. The hunt's walks to a herd or a target first take no fall that
+  costs health (`hurtFalls: false`), and the fall rules as they are only when that finds no way (docs/dev/food.md).
 - **A hit clears the ignore**: a mob that hit the bot after it was ignored is a target again at once (it is reachable after
   all, or the bot must flee); not a flying one (its own 10 s rule).
 - **Status**: `PveController.status()` has `ignored` (`[{ runtimeId, type, reason, leftS }]`, also

@@ -149,6 +149,11 @@ it took for a box that could not be filled goes back into the chest it came from
 shulker box taken for cobblestone back into chest 1 2 3`); when it cannot, the unload's line says so. With every
 hotbar slot holding something it keeps, it takes no spare at all: a box can only be set down from the hotbar.
 
+While it works at a box (setting it down, filling or emptying it, breaking and picking it up) the bot eats only when it
+must (food 10 or less, or health under 10); a bite already under way is finished first. When a bite cuts the box's
+dig, it digs again once the bite is over. A box that still stands is said with what it holds: `a box of 16 stacks of
+carrot left standing at 348 67 -32 (break: timeout); I pick it up when I am near it again`.
+
 **Full boxes.** The bot also fills a whole box when:
 
 - it carries a full box's worth of one item (27 stacks, loose and in its `bot_loot` boxes together): `boxed 2 full
@@ -156,7 +161,9 @@ hotbar slot holding something it keeps, it takes no spare at all: a box can only
 - a home chest holds 27 full stacks or more of one item: `boxed 27 stacks of cobblestone from double chest 3 -60 -1
   into a shulker (box from chest -2 -60 2)`. The bot also does this on its own when idle at home. When what it is about
   to store makes a far chest reach 27 full stacks, it takes the empty box before it walks there (`box from my
-  inventory`), so it walks out once; what it took out of the chest and the box did not hold goes back in.
+  inventory`), so it walks out once; what it took out of the chest and the box did not hold goes back in. It checks
+  again at the chest of spares whether the box is still needed and takes none when not. A box it took and did not use
+  goes back to the chest of spares with the next spares round, and serves the next box of that kind first.
 
 Mixed kinds, kept items and items that do not stack are never boxed.
 

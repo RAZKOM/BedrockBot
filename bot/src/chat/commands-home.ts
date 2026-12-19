@@ -49,7 +49,7 @@ import { maxDurability } from '../skills/survival/tools.ts';
 import { armourSlotOf } from '../skills/survival/armour.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { BoxOps } from '../skills/supply/boxes.ts';
+import { BoxOps, type BoxBite } from '../skills/supply/boxes.ts';
 import { setSupply, Supply, supplyOf } from '../skills/supply/supply.ts';
 import { arrowPick, bestCarriedBow, BowKit, bowWords, stockBows, type BowKitDeps, type BowStock } from '../skills/supply/bow.ts'; // Track BK1: the bow's kit from home
 import { WorkProcess } from '../tasks/process/recover.ts'; // Track BK1: `!get bow` from the stock
@@ -357,6 +357,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     anvilLook = { at: now, home: key, p };
     return p;
   };
+  // Track RF49: the box steps wait for a bite under way and hold the automatic bite off (supply/boxes.ts BoxBite)
+  const bite: BoxBite = {
+    busy: () => survivalKitOf(d.task)?.biting ?? false,
+    hold: () => survivalKitOf(d.task)?.holdEat() ?? (() => undefined),
+    waitTicks: (n) => mob.loop.waitTicks(n),
+  };
   const logistics = new HomeLogistics({
     skills: {
       goto: (g, o) => mover.goto(g, o),
@@ -392,6 +398,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     blockEntityAt: (p) => world.blockEntityAt(p), // a chest's own name, a sign on it
     // decision 0166: while a build runs, the digging tools it carries are its own (it fetches and crafts several): never spare
     claimed: () => claimedItems(d.task), // Track RF37: a running user job's input (a `!smelt`'s) is never stored
+    bite, // Track RF49
     gearKeep: () => new Set([...(building() ? world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : [])) : []), ...(d.settings.get('mobBow') ? bowGearSlots(world.inventory.slots) : [])]), // decision 0172: `mobBow`, the best bow and the arrows stay
     log,
   });
@@ -602,6 +609,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     label: 'supply',
     notify: (line: string) => d.chat.say(line),
     toolOk: (it) => mob.skills.digger?.toolOk(it as ItemStack) ?? true, // Track B27: a box is dug by the digger's tool rule
+    bite, // Track RF49: a box step waits for a bite and holds it off
     // decision 0167: a box dug and not picked up is looked for where its item lies (off a column, on the ground below)
     boxDrops: () => [...world.entities.values()].filter((e) => e.type === 'minecraft:item' && (e.item?.name ?? '').endsWith('shulker_box')).map((e) => ({ ...e.pos })),
   });

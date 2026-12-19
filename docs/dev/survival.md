@@ -111,6 +111,10 @@ inventory screen, opened less than `OTHERS_WINDOW_MS`, 20 s, ago). The stack req
    at most (tasks/process/fly.ts `EAT_WAIT_TICKS`, `FlyDeps.eating`). A hungry bot that is not urgent eats after the
    landing: a bite takes the hand the rockets need, and a rocket's slot change cuts the bite (the Realm: an eat 13
    ticks after a `!fly` was asked spoiled the first takeoff, which ended `landed_off` after 10 ticks and flew again).
+   **Not while a job holds the eater, unless urgent** (Track RF49, `SurvivalKit.holdEat()`, a release that may be
+   called more than once; `biting` for a bite under way; `autoEatBlocked`'s `held`): the box steps hold it from their
+   wait for a bite under way to their end (docs/dev/home.md "The box step"); on the Realm a bite began as a
+   box's dig ran, switched the hand to the food, and the dig timed out with a full box left standing.
 3. **Keeper** (not during a fight): fewer than `throwawayMin` throwaway blocks in the hotbar and some in the main
    inventory -> the biggest stack moves into an empty hotbar slot (or onto a hotbar stack of the same block, or swaps
    with junk in the hotbar). No empty slot left -> drop junk (least useful first, biggest stacks first) until 2 slots

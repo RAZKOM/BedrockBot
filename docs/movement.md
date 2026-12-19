@@ -145,6 +145,15 @@ on the low half and 1 on the high half, upside-down stairs 1. On 1.26.60 stairs 
 registry did not know (the new `minecraft:corner` state); terrain/shapes.ts resolves them. Without that the physics
 saw a 1.5-high box there and the local body disagreed with the server by up to 0.77 blocks.
 
+A block's top that rises into the feet lifts the body onto it (Track RF49, `physics.ts` `embedRise`, `EMBED_LIFT`
+1/16): farmland (15/16 high) trampled to dirt, or a dirt path turned back, under a body standing on it. The axis clip
+never stops a box the body is already inside, so the model let the body fall through the dirt while the server set it
+on the dirt's top: 4 ticks of free fall, a correction of 0.7685 after every trampled landing (5 in one Realm farm run of
+terrace steps down). The lift takes the highest such top among the boxes under the feet (their bottom at or below the
+feet, their top at most 1/16 over them), and not into a box over the head. Measured on bds-home (e2e `rf49-bites`
+`trample`: a drop of 1.5 onto farmland, 10 drops): on 58f9850b every trampled drop (7 of 10) took a correction of
+0.831 (the model at 0.83 under the dirt's top), now none (6 of 10 trampled, the feet on the dirt's top).
+
 ### Liquids
 
 Water physics applies while the body box shrunk by 0.4 at the feet and the head reaches into a water cell, the
@@ -291,6 +300,17 @@ use on a block before it) was dropped in 2 of 3 runs and started in the third; i
 draw, a rocket and the fishing rod's cast are clicks into the air too and may be dropped the same way after a use on a
 block; they are left as they are, because an extra click the server did take would fire a second rocket or reel the
 line in, where a second bite click changes nothing.
+
+Open (Track RF49): on the Realm a farm walk of 15.7 blocks after a bite (food 19, under Hunger) took corrections of
+0.035, 0.043, 0.12 and 0.65 over 2.5 s, the server at sprint pace (0.147 a tick after friction) in its last 3.5 blocks
+and the model walking, the follower's sprint key off near the walk's end. On bds-home neither a bite mid-sprint with
+forward held and the sprint key let go nor a farm's walk over a farmland strip (a planting first, the bite 24 ticks in)
+showed it on 58f9850b (0 corrections after the bite, 3 of 3 each, e2e `rf49-bites` `sprint`, `farmwalk`); with RF49's
+code the sprint case stayed clean (9 of 9) and the farm walk showed it once in 17 runs (0.588, 28 ticks after the bite,
+the server at 0.146 a tick, the walk 3 ticks shorter than the others), so it is rare there and its cause is open; the
+use ends the server's sprint on BDS and the client's flags start the next. Within 100 inputs of a use (`USE_NOTE_TICKS`) a
+correction's log line says the model's sprint, the sprint key, forward and when the use was let go (`...; sprint off,
+key off, forward 1, the use let go 37 ticks ago`), so a Realm check can tell which rule the server applied.
 
 A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
 what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,

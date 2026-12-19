@@ -16,7 +16,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, ContainerView, ItemStack } from '../../world/types.ts';
 import { isShulkerBox, stacksOnto } from '../container/chest.ts';
 import { hotbarTarget } from '../container/hotbar-moves.ts';
-import { boxSpots } from '../container/stash.ts';
+import { BOX_BITE_WAIT_TICKS, boxSpots, type BoxBite } from '../container/stash.ts';
 import type { ArmourController, ArmourMove } from '../survival/armour.ts';
 import { armourSlotOf } from '../survival/armour.ts';
 import type { StackRequests } from '../survival/screen.ts';
@@ -44,6 +44,8 @@ export interface KitOpsDeps {
   blockAt(p: Vec3): BlockInfo | undefined;
   position(): Vec3 | undefined;
   waitTicks(n: number): Promise<void>;
+  /** Track RF49: the survival kit's bite (container/stash.ts BoxBite): the refill's box step waits for one and holds it off. */
+  bite?: BoxBite;
   memory?: () => FlightKitMemory;
   log?: Logger;
 }
@@ -332,6 +334,18 @@ export class FlightKitOps {
    * box is always broken and picked up when it was placed.
    */
   async refillFromBox(alive: () => boolean = () => true, where: RefillWhere = {}): Promise<RefillResult> {
+    // Track RF49: after any bite under way, the automatic bite held off (unless urgent) until the box is back
+    const b = this.d.bite;
+    for (let n = 0; b && n < BOX_BITE_WAIT_TICKS && b.busy() && alive(); n++) await b.waitTicks(1);
+    const release = b?.hold();
+    try {
+      return await this.refillHeld(alive, where);
+    } finally {
+      release?.();
+    }
+  }
+
+  private async refillHeld(alive: () => boolean, where: RefillWhere): Promise<RefillResult> {
     const k = this.kit();
     const none: RefillResult = { ok: false, taken: 0, pickedUp: false };
     const blocked = this.refillCheck(where);
@@ -385,7 +399,14 @@ export class FlightKitOps {
     } else if (!o.ok) out.reason = `open: ${o.reason}`;
     // break the box and pick it up again, whatever happened (never leave the kit behind)
     const before = this.boxesCarried();
-    const dug = await sk.dig(at);
+    let dug = await sk.dig(at);
+    // Track RF49: once more after a bite that cut the dig, while the box stands
+    if (!dug.ok && dug.reason !== 'no_block' && dug.reason !== 'interrupted' && this.d.bite) {
+      for (let n = 0; n < BOX_BITE_WAIT_TICKS && this.d.bite.busy(); n++) await this.d.bite.waitTicks(1);
+      const still = this.d.blockAt(at);
+      this.log.info(`flight kit: the dig of the box at ${at.x} ${at.y} ${at.z} ended ${dug.reason ?? 'failed'}; ${still && isShulkerBox(still.name) ? 'digging it again' : 'it is gone now'}`);
+      dug = still && isShulkerBox(still.name) ? await sk.dig(at) : { ...dug, ok: true };
+    }
     if (!dug.ok) {
       out.reason = `break: ${dug.reason ?? 'failed'}`;
       out.left = 'standing';

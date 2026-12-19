@@ -255,6 +255,15 @@ the Realm (check 38) every landing from x 393 onto x 392 trampled (4 of 4) and 1
 each, 4 of 4 has odds of about 1 in 100. The lanes rule out the hollow under the landing, the soil's moisture and the
 pace; what else that terrace has (the walkway's slabs over it, where the take-off walk left the body) was not found.
 
+On a later Realm run (check 45) 5 of 12 steps down trampled, against 0 of 4 in check 44: both fit the rate of 3 in 10
+(5 or more of 12 has odds of about 1 in 4, 0 of 4 about 1 in 4 too), so nothing differs between the runs to find. A
+step down of one terrace is a fall of 1.0 onto farmland, over the 0.75 that never tramples, and nothing the bot
+controls lowers the chance (pace, sneak, a creeping step, the soil's moisture, what is under the landing: the tables
+above), so the farm takes no such drop while another way exists and tills and plants a trampled landing again where it
+lies. What the run did show is a model fault: every trampled landing took a correction of 0.7685, the model falling 4
+ticks through the dirt the farmland became under the feet; the model now lifts the body onto a top that rose 1/16 into
+the feet (docs/movement.md "Stairs and partial blocks", Track RF49).
+
 So: walking never tramples; jumping in place and dropping onto farmland can. The planner has no per-cell hook, so the
 farmer:
 

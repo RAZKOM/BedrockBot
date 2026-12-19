@@ -221,6 +221,13 @@ export interface PlanOptions {
    * chest; logistics.ts spareFirst): kept, not put back into the chest of spares.
    */
   keepSpares?: number;
+  /**
+   * Track RF49 (Realm check 45): empty boxes taken at home for a tidy step that never came (logistics.ts `sparesOwed`):
+   * the spares job sends them back to the chest of spares, also when that leaves no box carried for the stash step (the
+   * bot carried none before it took them), and they count as spares for its trigger (`unloadableStacks`). Before, the
+   * stash step's rule kept the first one, and the bot carried an empty box out of the chest of spares for good.
+   */
+  returnSpares?: number;
   /** Tidy steps not to plan: `chestKey|item` (one failed while that chest's record stayed the same). */
   noTidy?: ReadonlySet<string>;
   /** Chests not to take a spare from (one refused while its record stayed the same). */
@@ -661,7 +668,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   const carriedSpares = (boxKept || (opts.keepSpares ?? 0) > 0 ? spareSlots : spareSlots.slice(1)).map((s) => s.slot);
   const usedSpares = new Set<number>();
   let sparesKept = 0; // (Track RF46)
-  if (opts.spares) return planSpares(slots, sims, spareSlots, boxKept, plan, keep, move, opts.origin);
+  if (opts.spares) return planSpares(slots, sims, spareSlots, boxKept || owedAll(spareSlots.length, opts.returnSpares), plan, keep, move, opts.origin);
   if (!opts.tidy && (opts.filling ?? opts.boxing ?? true)) planFillSteps(slots, sims, movable, carriedSpares, usedSpares, plan, opts, maxOf);
   if (opts.tidy) planTidySteps(sims, carriedSpares, usedSpares, plan, opts, maxOf);
   else if (opts.boxing ?? true) planBoxSteps(slots, sims, movable, carriedSpares, usedSpares, plan, opts, maxOf);
@@ -755,9 +762,11 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
  * empty unnamed boxes the unload sends back to the chest of spares (all but the stash step's one), and `free`, the free
  * inventory slots (the chore's slot trigger: tasks/process/unload.ts).
  */
-export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'bowGear' | 'protect' | 'build'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
-  const { dropsJunk, ...rest } = opts;
-  const plan = planUnload(slots, [], { ...rest, keepBox: true, boxing: false });
+export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'bowGear' | 'protect' | 'build' | 'returnSpares'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
+  const { dropsJunk, returnSpares, ...rest } = opts;
+  // (Track RF49: boxes owed back to the chest of spares count as spares, the stash step's one included)
+  const owed = returnSpares !== undefined && returnSpares > 0;
+  const plan = planUnload(slots, [], { ...rest, keepBox: !owed || !owedAll(slots.filter((s) => isShulkerBox(s.name) && !s.named && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) === 0 && s.count > 0 && !buildCarried(s, rest.build)).length, returnSpares), boxing: false });
   // the junk the unload drops counts like a stack it puts away (`dropsJunk`: a dropper is wired)
   const stacks = new Set([...plan.overflow.filter((o) => !isShulkerBox(o.name)).map((o) => o.slot), ...(dropsJunk ? plan.junk.map((j) => j.slot) : [])]).size;
   const fullBoxes = slots.filter((s) => isShulkerBox(s.name) && (s.boxUsed ?? 0) > 0 && !s.flightKit && !buildCarried(s, opts.build)).length; // not the fireworks box; nor a build's
@@ -979,6 +988,14 @@ export function spareChestState(chests: readonly PlanChest[], origin?: Vec3): { 
   if (all.length === 0) return { state: 'none' };
   const open = all.filter((c) => c.free > 0).sort((a, b) => b.boxes.empty - a.boxes.empty || dist(a, origin) - dist(b, origin));
   return open[0] ? { state: 'room', key: open[0].key } : { state: 'full' };
+}
+
+/**
+ * Track RF49: every empty spare carried is owed back (`returnSpares` covers them all): none is kept for the stash step
+ * (the bot carried none before it took them for a tidy step that never came).
+ */
+export function owedAll(spares: number, owed: number | undefined): boolean {
+  return (owed ?? 0) > 0 && spares > 0 && spares <= (owed ?? 0);
 }
 
 /**
