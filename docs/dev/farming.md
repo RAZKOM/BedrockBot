@@ -194,7 +194,22 @@ reads the lane (any `dirt` = trampled). Conditions interleaved try by try.
 | 2 blocks (2.0625) | 16/16 (first run: 2/2) | 16/16 (first run: 2/2) |
 
 Sneak is no better at 1 block (if anything worse, within noise) and changes nothing at 2, so the follower does not
-sneak on drops, and the farm takes no drop onto farmland at all (Track RF37, "Terraced fields" below).
+sneak on drops, and the farm takes no drop onto farmland while another way exists ("Terraced fields" below).
+
+**One terrace, by pace** (Track RF38, e2e `rf38-trample`, a probe: `RF38_PROBE=1`, BDS 1.26.60): a fall of one terrace
+(farmland onto farmland one block lower, a fall of 1.0, as on a terraced field) off a 2-cell upper lane, a fresh lane
+per try, conditions interleaved:
+
+| Step off | Speed off the edge | Trampled |
+|---|---|---|
+| walk (forward, no sprint) | 0.215 blocks a tick | 8/32 |
+| sprint | 0.279 | 9/32 |
+| the navigator's goto (its drop move) | 0.215 | 3/16 |
+
+About 1 in 4 whatever the pace (a slower step off changes nothing), as the 1.0 row and the sneak table above. On the
+trampled cell, the bot standing on it: the hoe used on the dirt under the feet tilled it 4 of 4, and a carrot planted
+into the cell the body stands in took 4 of 4 (the placer's body check skipped: `box: []`). So a landing onto farmland
+costs at most a few ticks when a hoe and the seed are carried: the cell is tilled and planted again where it lies.
 
 So: walking never tramples; jumping in place and dropping onto farmland can. The planner has no per-cell hook, so the
 farmer:
@@ -218,22 +233,66 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
 - the farmer's plans and gotos pass `avoidFarmlandDrops` (GotoOptions), which sets the planner's `farmlandNoDrops`:
   no move falling more than 0.75 onto farmland is taken at all (`nav/astar.ts` relax; it crosses to the planner
   worker), so routes take the steps and paths around the terraces instead of jumping off a terrace onto the crops.
-  Every farm walk passes it: the stands, the collect and the sweep of drops, the till step, the walk to the chest and
-  the trip home. Before (Track RF37) such a move had a price (`farmlandDropCost`, 200 ticks) and the planner tested
-  the goal before the walk's bound, so a walk to a cell one terrace down took the priced drop when nothing else was
-  near: on the Realm one `!farm` run on a terraced carrot field trampled 2 cells that way (a sweep's walk to a pickup
-  and a stand's), and the farmer's own fallback stepped down a terrace (`TERRACE_FALL` 1.1, `HOE_FALL` 3 with a
-  hoe) when every route fell onto farmland. Measured 1 in 4 such falls of one block trample: none is taken now;
-- **the only way drops onto farmland**: a stand's walk refused under both bounds, or a chosen stand none of whose
-  routes passes, is planned once more with the rule lifted (`onlyDrop`, `FarmPlanOptions.drops`, never walked, only to
-  say why; `stats.dropWays`): when that finds a way and it falls onto farmland, the stand's cells are left
-  (`dropLeft`), said once (`farm: the only way to the stand at x y z drops onto farmland (it would trample it); leaving
-  12 cells there`), and the stand's level is shut while the body stays on its level (`shutLevels`: a terraced field's
-  route picks stands that reach two terraces from the lower one, and with no way down each was refused in turn, pass
-  after pass, while the top terrace, worked from its own stands, was not). The end line counts them (`48 farmland left:
-  the only way to them drops onto farmland (a path or steps down the terraces lets me reach them)`). The walk to the
-  chest with no way but a drop stops the job: `farm: stopped: I can't get back to the chest at x y z from the field
-  without a drop onto farmland (it would trample it): a path or steps down the terraces lets me`;
+  The farm's walks pass it: the stands, the collect and the sweep of drops, the till step and the walk to the chest.
+  Before Track RF37 such a move had a price and the planner tested the goal before the walk's bound, so a walk to a
+  cell one terrace down took the priced drop when nothing else was near: on the Realm one `!farm` run on a terraced
+  carrot field trampled 2 cells that way, and the farmer's own fallback stepped down a terrace (`TERRACE_FALL` 1.1,
+  `HOE_FALL` 3 with a hoe) unprepared when every route fell onto farmland;
+- **every other walk prices such a landing** (Track RF38): `!goto`, `!home go`, the trip home from the field, the
+  chores' walks. With no rule at all (Track RF37 to RF38) a `!home go` from the top of the Realm's terraced field
+  trampled a cell (correction 0.83: the server's farmland turned to a full block under the feet). The navigator sets
+  `farmlandDropCost` (`FARMLAND_DROP_COST` 200 ticks, about 56 blocks of sprint) on every walk without
+  `avoidFarmlandDrops`: a way round within that is taken, else the landing (docs/dev/pathfinding.md "Farmland"). A
+  cell such a walk trampled is mended by the farmland watch below;
+- **the farmland watch** (`skills/farm/trample.ts` `TrampleWatch`, one per bot, wired in `farm/index.ts`): a farmland
+  block that turns to `dirt` or `grass_block` (`TRAMPLED_SOILS`) under the body (within 0.8 of the cell's centre,
+  the feet 0.5 to 2.5 over the soil) while a walk is under way or ended within `TRAMPLE_GAP_TICKS` (20) is the
+  walk's: with a hoe and the seed of the crop that stood there (remembered from the crop's own update to air, or named
+  by the farm's step down) it waits for the body on the ground and the seed's pickup, holds the walk
+  (`BotSkills.holdWalk`: the follower pauses, as for a fall's recovery), uses the hoe on the cell under the feet and
+  plants the seed into the cell the body stands in, then lets the walk go on (`walk: trampled the farmland at x y z
+  (carrots stood there); tilled and planted carrot again`). With no hoe or no such seed, or health under
+  `TRAMPLE_MIN_HEALTH` 10, the cell is noted once in the log (`...; no hoe carried to till it again`) and left;
+- **the only way drops onto farmland: a step down, prepared** (Track RF38). On the Realm (check 37) `!farm 8` from the
+  fourth of the owner's seven terraces worked one terrace and ended `1 086 farmland left: the only way to them drops
+  onto farmland` (191 harvested; the run before Track RF37 took 1 564): every terrace steps down one block straight
+  onto the next one's farmland and the walkways stand 1.5 to 2.5 over the terraces, so on the upper terraces every way
+  down is such a drop (on the lower ones the dirt cells under the steps, earlier landings never tilled again, were
+  the ways down). Now a stand's walk refused under both bounds, the walk to the chest, a chosen stand none of whose
+  routes passes (the greedy loop), and the last sweep of drops on a level no walk reached (4 or more drops,
+  `SWEEP_STEP_MIN`) step down (`dropDown`), only with a hoe carried: the way is planned with the drop priced
+  (`FarmPlanOptions.drops`), its first landing on farmland found (`firstLanding`), and the landing chosen among that
+  cell and those up to `LANDING_SHIFT` 2 along the terrace's edge whose take-off has a way without a drop
+  (`landingChoices`: a ripe crop first, then empty with the seed carried, empty, a young crop last, 0.75 a cell off
+  the planned one). The bot walks to the take-off (no drop), harvests a ripe crop on the landing from there, tells the
+  farmland watch the seed (`expect`), walks onto the landing (one move, `maxWay` 4) and waits for the watch
+  (`settle`): a trampled cell is tilled and planted again, an untrampled empty one planted. A young crop is not
+  harvested first: it loses its growth then, against 1 in 4 on the landing. The log says each step (`farm: stepped down
+  onto the farmland at x y z (the only way to the stand at x y z; its crop harvested first): trampled, tilled and planted
+  again`), the end line counts them (`; stepped down a terrace onto farmland 6 times (the only way)`), at most
+  `MAX_LANDINGS` 8 a walk. The farm's own walks keep `farmlandNoDrops`: only the step itself lands.
+  Without a hoe it is as Track RF37 left it: planned once with the rule lifted (`onlyDrop`, never walked; `stats.dropWays`)
+  to say why, the stand's cells left (`dropLeft`) and said once (`farm: the only way to the stand at x y z drops onto
+  farmland (it would trample it); leaving 12 cells there (with a hoe I step down and till what the landing tramples)`),
+  the stand's level shut while the body stays on its level (`shutLevels`), the end line counting them (`48 farmland
+  left (5 of them empty): the only way to them drops onto farmland (a path or steps down the terraces lets me reach
+  them, or a hoe: I step down and till what the landing tramples)`); the chest with no way but a drop stops the job
+  (`farm: stopped: I can't get back to the chest at x y z from the field without a drop onto farmland (it would trample
+  it): a path or steps down the terraces lets me, or a hoe (I step down and till what the landing tramples)`);
+- **empty cells left are counted** (Track RF38). On the Realm 10 cells (388 73 -46..-34, 389 73 -48) were harvested
+  and never planted again, and the end line said nothing: the stand on the terrace above (395 73 -36) harvested 77
+  cells, those of the terrace below among them (`place: 62 of 68 carrot, 6 not: no_item`); their carrots fell one
+  terrace down, where no walk without a drop reached them, so there was no seed for them, and the end line counted only
+  empty cells with no seed carried, that failed, or that were left for a drop. Now every empty cell left is said:
+  `10 empty farmland left (not reached this run)` for one with its seed carried and never failed, `(5 of them empty)`
+  among the cells left for a drop;
+- **a level no walk reached** (Track RF38): on the Realm 114 walks ended `unreachable` and 170 pickups `left where it
+  lies` in 88 s, the last sweeps picking up 0 and leaving 49, 25 and 24 drops (58 carrots left lying). A walk to a drop
+  one terrace down takes about 0.3 s to fail (3 plans), and each drop was tried in turn. The farm's collects now pass
+  `levelSkip` (`CollectOptions`): once a walk to an item on another level (the item's floor) from the body's level
+  ends unreachable, the other items of that level are passed over in the same collect (`, 12 passed over on a level no
+  walk reached`), and the farm keeps the drops it gave up (`missed`) across its collects until the body's level
+  changes. With a hoe the last sweep steps down to them (above);
 - **a hoe repairs trampling** (the owner's call: one broken farmland is no blocker): every farmland block seen in the
   run is remembered; one that is `dirt` or `grass_block` with air above later was trampled (`TRAMPLED_SOILS`: on the
   Realm one of the two cells trampled read `grass_block` after, and the end check, which looked for `dirt`, said
@@ -277,21 +336,35 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
     by an earlier stand) is no stand now: its cells go to the next pass, not counted as a refused walk.
 
   The unit `farm-terraces.test.ts` works a field like it with the real planner (40 x 12, four terraces one block apart,
-  a stair at the far end, the bot full on the top terrace, every fall of more than 0.75 onto farmland trampling): the
-  deposit walks round by the stair, 480 of 480 harvested and planted, nothing trampled (Track FM1 stepped down the
-  terraces and tilled the trampled cells again). With no stair and the bot on the top terrace with a hoe the job stops
-  with the line above; with the field not full the top terrace is worked (273 harvested) and the 240 cells below are
-  left and said (`the only way to them drops onto farmland`), nothing trampled. With work only on the top terrace and
+  a stair at the far end, the bot full on the top terrace, every fall of more than 0.75 onto farmland trampling, the
+  real farmland watch): the deposit walks round by the stair, 480 of 480 harvested and planted, nothing trampled. With
+  no stair and a hoe the bot steps down to the chest a terrace at a time (6 steps, each landing trampled, tilled and
+  planted again) and the whole field is done, `480 farmland, none empty`; with the field not full and a hoe all 480
+  are harvested and planted (7 steps). With no hoe the top terrace is worked (273 harvested) and the 240 cells below
+  are left and said (`the only way to them drops onto farmland`), nothing trampled. With work only on the top terrace and
   the bot at the chest the jumps up are taken (no fall). With terraces two blocks apart it stops with the line above
   and tramples nothing. The sweep of drops passes over the drops on a level no walk reached (one walk tried, not one per
   drop: on the Realm 8 `unreachable` walks in 11 s down a terrace; `; 5 cells on a level no walk reached passed over`).
 
   The e2e `rf37-farm-terrace` (bds-home, three terraces of 4 x 12 ripe carrots one block apart, walled so the short way
   down is a drop onto farmland, the bot on the top one): with a way round the field's end all 144 harvested and planted
-  in 87 s, nothing trampled; walled, the top two terraces worked from the top (96 harvested), the 48 cells below left
+  in 87 s, nothing trampled; walled (no hoe), the top two terraces worked from the top (96 harvested), the 48 cells below left
   and said, nothing trampled (on 71adbab9 the bot dropped down the terraces: 2 cells trampled and the end line `144
   farmland, none empty`, as on the Realm); a cell set to `grass_block` mid-run is tilled and planted again and said (on
   71adbab9 left as grass, `none empty`).
+
+  The Realm field's part (`test/unit/fixtures/terrace-field.json`, from the map cache: two terraces, T1 farmland at y
+  68 on x 358..364 and T2 at y 69 on x 365..371, rows z -48..-31, the walkway z -49 1.5 over them; its dirt cells tilled
+  and planted, so every way down is a landing on farmland as on the upper terraces): `rf38.test.ts` works it with the
+  real FarmTask from T2 (with a hoe 246 of 246 harvested and planted, one step down, no farmland lost; with no hoe T1
+  left and said), and the e2e `rf38-farmland` rebuilds it block for block on bds-home
+  (walled round, random ticks off): `!farm` from T2 with a hoe and 16 carrots harvested and planted 246 of 246 in 79 s
+  with 4 steps down (none of those landings trampled in that run), no farmland lost, 24 walks `unreachable` and 5
+  drops left where they lay (on eec0871e: 179 harvested, `72 farmland left: the only way to them drops onto
+  farmland`, 156 walks `unreachable` and 89 drops left where they lay in 74 s); a plain `!goto` from T2 to T1 walked
+  14 rows round to the one way down onto dirt (7.7 s; on eec0871e straight down onto the farmland, 3.0 s); with no
+  other way each walk landed on farmland, the first trampled cell was tilled and planted again at once (on eec0871e
+  left as dirt), and with no hoe it was noted once in the log (on eec0871e said nowhere).
 
 ### A full hotbar
 
@@ -384,7 +457,7 @@ greedy choice alike:
 | another field | `farm: moving on to another field: 81 farmland, 30 blocks away at x y z (following: farmland found at the edge of a scan, within 64 of the start)`: a stand whose cells are not joined (at most 2 columns of other ground between) to the field worked before |
 | a take-back | `farm: out of carrot with 1 128 empty farmland left: taking up to 1 088 from the chest at x y z`, with none there `farm: none in the chest; taking up to 1 088 carrot from the home chests`, then `farm: took 576 carrot; planting on` |
 | a refused walk | `farm: no walk to the stand at x y z without digging; trying the next one` |
-| the end | `endLine()`: `farm: done, nothing left to harvest or plant: ...`, `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home)`, `farm: ... N empty farmland not planted after 3 tries`, `farm: failed (reason)` |
+| the end | `endLine()`: `farm: done, nothing left to harvest or plant: ...`, `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home)`, `farm: ... N empty farmland not planted after 3 tries`, `10 empty farmland left (not reached this run)`, `48 farmland left: the only way to them drops onto farmland (...)`, then `(2 trampled during the run, tilled and planted again)` and `; stepped down a terrace onto farmland 6 times (the only way)` when so, `farm: failed (reason)` |
 
 The farm chore and `!farm new` pass no `say`: they stay quiet.
 
@@ -644,7 +717,10 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/skills/farm-water.test.ts` | surface water and caves, pools, a pool under the plot with water 23 off, a pool not reached, remembered water, the search walk, nothing within 256, none reached, the walk back out of reach, a cancel; seeds from one stand, ferns, the wide ring; the farm chore's seed top-up |
 | `bot/test/e2e/early-farm-water.test.ts` | water: a sealed pool under the plot and a pond 20 off, a pond 117 off, a pond 222 off remembered by the world cache, a pond 236 off found by the search walk, none within 256, a pour answered `rejected`; seeds: ferns, a 9 x 9 in dense grass; the chore's top-up (env `CRAFT_BDS_*`, `E8_CASES`, `E8_BEFORE=1` records without asserting) |
 | `bot/test/unit/skills/farm-route.test.ts` | `depositPlan`, a full inventory by a field larger than a stack, the take-back from the chest and home, the end lines, a partial plan refused, every plan bounded and no walk digging, a goto with no way, `isSunk` and `wayBound`, the hole in the field, the walk to a far field, the lines said and their order, a move to another field, `fieldOf`, `!farm` options; `floodField` (gaps, fences, the frontier, the range) and `planRoute` (coverage, the serpentine, off-farmland, a sunk stand, uncovered); the route runner on a field with a water line and a path, round a water hole, a cell broken after its stand, the field growing as it loads |
-| `bot/test/unit/skills/farm-terraces.test.ts` | Tracks FM1 and RF37: the real FarmTask and the real planner (findPath on a GenWorld) on a terraced field, falls onto farmland trampling: deposits from the top terrace walk round by the stair, nothing trampled; no stair: the job stops saying the only way drops onto farmland; the field not full: the top terrace worked, the rest left and said; the top terrace's stands reached from the chest by jumps up the terraces; the sweep passes over a level no walk reaches; two-block terraces stop with the plain line, nothing trampled |
+| `bot/test/unit/skills/farm-terraces.test.ts` | Tracks FM1, RF37 and RF38: the real FarmTask, the real planner (findPath on a GenWorld) and the real farmland watch on a terraced field, falls onto farmland trampling (the sim: `skills/farm-sim.ts`): deposits from the top terrace walk round by the stair, nothing trampled; no stair and a hoe: steps down to the chest, the whole field done; the field not full: with a hoe every terrace worked, with none the top one and the rest left and said; the top terrace's stands reached from the chest by jumps up the terraces; the sweep passes over a level no walk reaches, and with a hoe steps down to it; two-block terraces stop with the plain line, nothing trampled |
+| `bot/test/unit/rf38.test.ts` | Track RF38: the planner's farmland price (a way round within it, the landing without one, a goal on the landing cell and past it alike, a bound under the price), the navigator's options; the farmland watch (tilled and planted, no hoe or seed noted once, not the walk's, a farm landing's seed, a real goto held while it works); `landingChoices`; the Realm check's field (`fixtures/terrace-field.json`) with the real FarmTask; the end line's empty count; the collect's level skip |
+| `bot/test/e2e/rf38-farmland.test.ts` | Track RF38 on bds-home: the Realm field's part rebuilt from the fixture: `!farm` with a hoe works both terraces, no farmland lost; a plain `!goto` down a terrace walks round to a way onto dirt; with no other way a trampled cell tilled and planted again, with no hoe noted once (`RF38_BEFORE=1` notes a base run) |
+| `bot/test/e2e/rf38-trample.test.ts` (probe) | Track RF38: one terrace down onto farmland by walk, sprint and the navigator's goto, trampled / tries each; the hoe and a planting on the cell under the feet (`RF38_PROBE=1`, `RF38_TRIES`) |
 | `bot/test/unit/rf37.test.ts` | Track RF37: the split smelt's spot on the Realm check's home hall (`fixtures/home-hall.json`), the claimed items and the unload, the bite held while walking |
 | `bot/test/e2e/rf37-farm-terrace.test.ts` | Track RF37 (bds-home): terraces walled so the short way down drops onto farmland: with a way round every cell worked, walled the top terrace worked and the rest said, no farmland lost; a cell set to grass mid-run tilled and planted again |
 | `bot/test/e2e/farm-route.test.ts` | the rim case, the large field against the greedy way, the take-back, no seed (decision 0142 "Measured"; gate `FARM_ROUTE=1`, env `CRAFT_BDS_*`, `FARM_ROUTE_CASES`, `FARM_ROUTE_OUT`) |

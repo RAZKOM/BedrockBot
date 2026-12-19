@@ -210,6 +210,16 @@ export interface PathOptions {
    */
   farmlandNoDrops?: boolean;
   /**
+   * Track RF38, docs/dev/pathfinding.md "Farmland": ticks added for every move that lands on farmland the way
+   * farmlandNoDrops forbids (a fall of more than FARMLAND_SAFE_FALL, a jump that is not one up a terrace): one terrace
+   * down tramples about 1 landing in 4 on BDS 1.26 (80 tries). Kept out of the bound (`maxCost`) like the sky and
+   * avoidance prices, so it weighs the same on a goal cell as on any cell past the landing: another way up to that many
+   * ticks longer is taken, and with none the landing is (before, the farmer's price counted against the bound: the goal
+   * is tested before the bound, so a walk to the landing cell took the drop while a walk one cell past it was refused).
+   * Ignored with farmlandNoDrops. The navigator sets FARMLAND_DROP_COST on every walk but the farmer's. Default 0.
+   */
+  farmlandDropCost?: number;
+  /**
    * the body's air (0..300 ticks; the server's `air`, else the navigator's clock) when the plan
    * starts. Read only for a start with the head under water: its stretch to air may take (air - 20) / 1.5
    * ticks (at least 60); a breathing start allows (300 - 110) / 1.5 per stretch (water.ts airBudget). The
@@ -360,6 +370,14 @@ export const JUMP_APEX = 1.2522;
  */
 export function jumpLandingFall(rise: number): number {
   return Math.max(0, JUMP_APEX - rise);
+}
+/**
+ * A move from feet `from` to feet `to` lands as one that tramples farmland under the landing: a fall of more than
+ * FARMLAND_SAFE_FALL, a parkour or a jump out of water, a jump whose fall from its apex is more than that (Track RF37,
+ * RF38).
+ */
+function landsTrampling(from: number, to: number, move: number): boolean {
+  return from - to > FARMLAND_SAFE_FALL || (FARMLAND_JUMPS.has(move) && (move !== M_JUMP || jumpLandingFall(to - from) > FARMLAND_SAFE_FALL));
 }
 /** Node flag: the node stands in a doorway (only cardinal walks leave it). */
 const F_PASSAGE = 1;
@@ -941,10 +959,14 @@ export class PathSearch {
     if (this.costs.underground > 0 && grid.underground(x, z, feet)) pp += this.costs.underground;
     if (this.opts.cellCost) pp += this.opts.cellCost(x, y, z); // avoidance
     cost += pp;
-    // Track RF37: no fall onto farmland (farmlandNoDrops). (Track PF2: a jump up lands from its apex: one up a terrace
-    // (0.25) is no fall onto the farmland; the Realm's terraced field left 183 drops and 627 stand walks one terrace up
-    // `unreachable` within their near bound while it was priced as one)
-    if (this.opts.farmlandNoDrops && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || (FARMLAND_JUMPS.has(move) && (move !== M_JUMP || jumpLandingFall(feet - nodes.feet[from]!) > FARMLAND_SAFE_FALL))) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland') return;
+    // Track RF37: no fall onto farmland (farmlandNoDrops); Track RF38: else its price (farmlandDropCost, out of the bound).
+    // (Track PF2: a jump up lands from its apex: one up a terrace (0.25) is no fall onto the farmland; the Realm's terraced
+    // field left 183 drops and 627 stand walks one terrace up `unreachable` within their near bound while it was priced as one)
+    if ((this.opts.farmlandNoDrops || this.opts.farmlandDropCost) && landsTrampling(nodes.feet[from]!, feet, move) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland') {
+      if (this.opts.farmlandNoDrops) return;
+      pp += this.opts.farmlandDropCost!;
+      cost += this.opts.farmlandDropCost!;
+    }
     // the head under water in the new node: the stretch since the last breath (the moves' own ticks, not
     // the preference prices) stays within the air budget
     let wet = 0;

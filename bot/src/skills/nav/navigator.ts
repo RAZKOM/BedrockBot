@@ -762,6 +762,13 @@ export const OPEN_WALKS = 2;
  * ticks a goto holds at most (all its holds together) for a block on its only fall to pass (a hostile near,
  * burning, the health not sent yet, a landing refused lately) before it reports unreachable: 30 s.
  */
+/**
+ * Track RF38, docs/dev/pathfinding.md "Farmland": the price (ticks, out of the bound) of a landing on farmland that may
+ * trample it (PathOptions.farmlandDropCost), on every walk but the farmer's (avoidFarmlandDrops: none at all). 200
+ * ticks is about 56 blocks of sprint: a way round a field that long is taken first. With none the walk lands, and the
+ * farmland watch (skills/farm/trample.ts) tills and plants a trampled cell again.
+ */
+export const FARMLAND_DROP_COST = 200;
 export const FALL_HOLD_TICKS = 600;
 /** ticks the block must stay away before the hold ends and the goto plans again (a hostile on the 16-block line). */
 export const FALL_HOLD_CLEAR = 20;
@@ -1178,7 +1185,8 @@ export class Navigator {
       ...(noBreak ? { noBreak } : {}),
       cellCost: this.cellCost?.() ?? this.pathOpts.cellCost, // avoidance, read live each plan
       ...(this.fallPolicy ? { falls: options.hurtFalls === false ? noHurtFalls(this.fallPolicy()) : this.fallPolicy() } : {}), // long falls, read live each plan (none that hurts: Track M12)
-      ...(options.avoidFarmlandDrops ? { farmlandNoDrops: true } : {}), // Track RF37: no fall onto farmland at all
+      // Track RF37: no fall onto farmland at all (the farmer); Track RF38: every other walk prices one (FARMLAND_DROP_COST)
+      ...(options.avoidFarmlandDrops ? { farmlandNoDrops: true } : { farmlandDropCost: FARMLAND_DROP_COST }),
       air: this.airNow(), // read live each plan (a start under water plans its way up within it)
       digOut: this.digOut && this.actions.dig !== undefined,
       ...(options.maxWay !== undefined ? { maxCost: options.maxWay * (sprint ? TICKS.sprint : TICKS.walk) } : {}), // a near walk's bound
@@ -3427,6 +3435,7 @@ export class Navigator {
       ...(cc?.avoidance ? { avoidance: cc.avoidance } : {}),
       ...(o.falls ? { falls: { ...o.falls } } : {}),
       ...(o.farmlandNoDrops ? { farmlandNoDrops: true } : {}),
+      ...(o.farmlandDropCost ? { farmlandDropCost: o.farmlandDropCost } : {}),
       ...(o.air !== undefined ? { air: o.air } : {}),
       ...(o.digOut ? { digOut: true } : {}),
       ...(o.startCut ? { startCut: o.startCut } : {}),

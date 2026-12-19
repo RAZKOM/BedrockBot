@@ -13,6 +13,7 @@ import { MineTask } from '../mine/miner.ts';
 import { OreMemory } from '../mine/seen.ts';
 import { ItemClicker } from './click.ts';
 import { FarmTask, type FarmDeps } from './farmer.ts';
+import { TrampleWatch } from './trample.ts';
 import { TICKS } from '../nav/costs.ts';
 
 export interface FarmParts {
@@ -39,7 +40,7 @@ function readyOf(p: FarmParts): () => boolean {
  * FarmTask with its bone-meal clicker. `useBoneMeal` is read every round (default true); `keepRules` (Track FD1: the
  * unload chore's settings) at every deposit.
  */
-export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boolean; keepRules?: FarmDeps['keepRules'] } = {}): { farm: FarmTask; clicker: ItemClicker } {
+export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boolean; keepRules?: FarmDeps['keepRules'] } = {}): { farm: FarmTask; clicker: ItemClicker; watch: TrampleWatch } {
   const { skills, world, loop } = p;
   const clicker = new ItemClicker({
     source: p.source,
@@ -50,8 +51,25 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
     runtimeId: () => world.self.runtimeId,
     ...(p.log ? { logger: p.log } : {}),
   });
+  // Track RF38: farmland a walk of the bot tramples is tilled and planted again from where the body stands, the walk's
+  // follower held meanwhile (skills/farm/trample.ts)
+  const watch = new TrampleWatch({
+    world: { blockAt: (q) => world.blockAt(q), onBlockUpdate: (fn) => world.onBlockUpdate(fn), inventory: world.inventory },
+    body: () => (loop.state.ready ? { pos: loop.state.pos, onGround: loop.state.onGround } : undefined),
+    walking: () => skills.nav.busy,
+    tick: () => Number(loop.state.tick),
+    waitTicks: (n) => loop.waitTicks(n),
+    till: (q, hoe) => clicker.useOn(q, hoe, { look: false }),
+    plant: (q, seed) => skills.placer?.place(q, { face: 'up', item: seed, box: [], look: false }) ?? Promise.resolve({ ok: false, reason: 'no_placer' }),
+    allowed: () => world.self.health >= TRAMPLE_MIN_HEALTH && !clicker.busy,
+    ...(p.log ? { logger: p.log } : {}),
+  });
+  loop.onBeforeStep(() => watch.step());
+  skills.holdWalk(() => watch.busy);
   const farm = new FarmTask({
     skills,
+    landing: watch,
+    tick: () => Number(loop.state.tick),
     // a bound on the search (maxWay) and the way's cost in blocks; nothing dug (digWay false)
     plan: (goal, o = {}) => {
       const r = skills.nav.plan(goal, o.from, { avoidFarmlandDrops: !o.drops, digWay: false, ...(o.maxWay !== undefined ? { maxWay: o.maxWay } : {}) }); // (drops: only the why of a refusal)
@@ -72,8 +90,11 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
     ...(settings.keepRules ? { keepRules: settings.keepRules } : {}),
     ...(p.log ? { log: p.log } : {}),
   });
-  return { farm, clicker };
+  return { farm, clicker, watch };
 }
+
+/** Track RF38: below this health the farmland watch leaves a trampled cell (a walk in a fight goes on). */
+export const TRAMPLE_MIN_HEALTH = 10;
 
 /** MineTask with its ore memory. `tunnelLen` (mineTunnelLen) is read for every target (default 32). */
 export function createMiner(p: FarmParts, settings: { tunnelLen?: () => number } = {}): { mine: MineTask; memory: OreMemory } {

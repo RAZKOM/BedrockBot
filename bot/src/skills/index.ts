@@ -145,6 +145,8 @@ export class BotSkills implements Skills {
   private lastTick: bigint | undefined;
   private look: { yaw: number; pitch: number; ticks: number; resolve: () => void } | undefined;
   private readonly unsubs: (() => void)[] = [];
+  /** Track RF38: holds of a walk's follower besides the clutch's (`holdWalk`). */
+  private readonly walkHolds = new Set<() => boolean>();
   private parts: SkillsInventoryParts = {};
   private _digger: Digger | undefined;
   private _chest: ChestSkill | undefined;
@@ -286,7 +288,7 @@ export class BotSkills implements Skills {
     this.nav.fallPolicy = () => this.falls.policy();
     this.nav.health = () => this.world.self.health; // the "why unreachable" search with the fall rule lifted
     this.nav.holdPlans = () => this.falls.settling;
-    this.nav.pauseFollow = () => this.falls.recovering;
+    this.nav.pauseFollow = () => this.falls.recovering || [...this.walkHolds].some((h) => h());
     this.nav.dropCheck = (from, to, costs) => this.falls.acceptsDrop(from, to, costs);
     this.unsubs.push(
       this.loop.onBeforeStep((tick, s) => {
@@ -295,6 +297,15 @@ export class BotSkills implements Skills {
         this.stepLook();
       }),
     );
+  }
+
+  /**
+   * Track RF38: hold the follower of a walk under way while `hold()` is true (the farmland watch tills and plants a cell
+   * the walk trampled from where the body stands; skills/farm/trample.ts). Returns the undo.
+   */
+  holdWalk(hold: () => boolean): () => void {
+    this.walkHolds.add(hold);
+    return () => this.walkHolds.delete(hold);
   }
 
   /**

@@ -108,6 +108,12 @@ export interface CollectOptions {
    * The calls fill it.
    */
   missed?: Map<bigint, Vec3>;
+  /**
+   * Track RF38: a walk to an item that ends `unreachable` gives up, for the rest of the call, every other item on the
+   * same floor level as seen from the body's level (the farmer: a terrace one down that no walk without a drop onto
+   * farmland reaches; on the Realm 26 such walks in one call, about 0.3 s each, and 114 in 88 s). Default false.
+   */
+  levelSkip?: boolean;
 }
 
 /** An item given up on is walked to again once it lies this far (blocks, on any axis) from where it lay. */
@@ -185,6 +191,12 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
   if (missed && missed.size > MISSED_KEEP) for (const id of [...missed.keys()]) if (!deps.entities().has(id)) missed.delete(id);
   /** Items left lying as before (given up on in an earlier call and not moved since). */
   const leftAsBefore = new Set<bigint>();
+  /** Track RF38 (levelSkip): body level > item floor level pairs a walk found no way between; items passed over on them. */
+  const noLevel = new Set<string>();
+  let levelSkipped = 0;
+  // the item's floor level: the feet cell of a body on the floor it lies on (an item rests about 0.125 over it: on farmland,
+  // whose top is 0.9375, its own cell is one higher)
+  const levelKey = (body: Vec3, item: Vec3) => `${Math.floor(body.y + 1e-6)}>${Math.floor(item.y - 0.1)}`;
   const stillMissed = (e: EntityInfo): boolean => {
     const m = missed?.get(e.runtimeId);
     if (!m) return false;
@@ -206,7 +218,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     const out: CollectResult = { ...r, gained, pickedUp, skipped: skip.size, ticks: elapsed(), corrections: deps.state().corrections - c0 };
     if (hardWalks) Object.assign(out, { hardWalks, scaffoldPlaced, scaffoldLeft });
     const hard = hardWalks ? `, ${hardWalks} hard walk(s) (${scaffoldPlaced} scaffold placed, ${scaffoldLeft} left)` : '';
-    const left = leftAsBefore.size ? `, ${leftAsBefore.size} left where it lay before` : '';
+    const left = `${leftAsBefore.size ? `, ${leftAsBefore.size} left where it lay before` : ''}${levelSkipped ? `, ${levelSkipped} passed over on a level no walk reached` : ''}`;
     log.info(`collect r=${radius}: ${r.ok ? 'ok' : r.reason}, gained ${JSON.stringify(gained)}, ${pickedUp} picked up, ${skip.size} skipped${left}, ${ticks} ticks${hard}`);
     return out;
   };
@@ -256,6 +268,11 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     // left in a wall or a ceiling) or on top of it. A 3D `near` goal sent the bot 16 blocks around a cave for a
     // diamond 1 block away (Realm, 2026-10-30: 3 of 7 diamonds left in their holes).
     const cell = { x: Math.floor(e.pos.x), y: Math.floor(e.pos.y + 0.01), z: Math.floor(e.pos.z) };
+    if (opts.levelSkip && noLevel.has(levelKey(pos, e.pos))) {
+      giveUp(e);
+      levelSkipped++;
+      continue;
+    }
     // The second approach goes onto the item's floor only: `getToBlock` can be met already where the bot stands, beside
     // the cell but out of the server's pickup box for an item at a cell corner (wood-fell e2e 2026-10-30: two goto's of
     // 0 blocks, then the log was given up).
@@ -315,6 +332,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
       // e.g. on top of leaves: the next approach is the same search on the same ground, so it is given up at once (a
       // caller that keeps `missed` walks to it again once it moved: the leaves under it decayed)
       giveUp(e);
+      if (opts.levelSkip && Math.floor(pos.y + 1e-6) !== Math.floor(e.pos.y - 0.1)) noLevel.add(levelKey(pos, e.pos));
       log.info(`collect: ${e.item!.name} at ${e.pos.x.toFixed(1)} ${e.pos.y.toFixed(1)} ${e.pos.z.toFixed(1)} unreachable: left where it lies`);
       continue;
     }

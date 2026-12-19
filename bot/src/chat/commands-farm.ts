@@ -31,6 +31,7 @@ import type { ItemStack, PacketSource, Vec3 } from '../world/types.ts';
 import type { Chat } from './chat.ts';
 import type { ChatLine } from './text.ts';
 import type { ItemClicker } from '../skills/farm/click.ts';
+import type { TrampleWatch } from '../skills/farm/trample.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { EXTRA_CROPS, extraKindOf, type ExtraKind } from '../skills/farm/extra.ts'; // Track FD1
 
@@ -43,12 +44,12 @@ export interface FarmNewHook {
   status?(): string;
 }
 const farmNewHooks = new WeakMap<Chat, FarmNewHook>();
-const farmers = new WeakMap<Chat, { farm: FarmTask; clicker: ItemClicker }>();
+const farmers = new WeakMap<Chat, { farm: FarmTask; clicker: ItemClicker; watch: TrampleWatch }>();
 export function setFarmNewHook(chat: Chat, h: FarmNewHook): void {
   farmNewHooks.set(chat, h);
 }
 /** the bot's one farmer (the field `!farm` works), for `!farm new` and the farm chore. */
-export function farmerOf(chat: Chat): { farm: FarmTask; clicker: ItemClicker } | undefined {
+export function farmerOf(chat: Chat): { farm: FarmTask; clicker: ItemClicker; watch: TrampleWatch } | undefined {
   return farmers.get(chat);
 }
 
@@ -321,8 +322,8 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
   const task = deps.task;
   const trips = deps.processes; // the trip home of a full inventory (skills/home/trip.ts; set by the home commands)
   const tripHome: FarmDeps['tripHome'] = (job) => homeTripFor(trips)?.run(job);
-  const { farm, clicker } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}), tripHome }, { ...(deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {}), ...(deps.keepRules ? { keepRules: deps.keepRules } : {}) });
-  farmers.set(deps.chat, { farm, clicker });
+  const { farm, clicker, watch } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}), tripHome }, { ...(deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {}), ...(deps.keepRules ? { keepRules: deps.keepRules } : {}) });
+  farmers.set(deps.chat, { farm, clicker, watch });
   const { mine, memory } = createMinerFor(parts, {
     ...(deps.mineTunnelLen ? { tunnelLen: deps.mineTunnelLen } : {}),
     ...(deps.mineSeenOnly ? { seenOnly: deps.mineSeenOnly } : {}),

@@ -110,3 +110,20 @@ walk (the stands, pickups and sweeps, the till step, the chest and the trip home
 down drops onto farmland is left and said (`the only way to the stand at x y z drops onto farmland (it would trample
 it)`), the chest's case stops the run in those words. The end check counts farmland that turned to dirt or grass
 during the run, tills and plants it again with a hoe, and says it either way.
+
+## Addendum (2026-12-18): a prepared step down, and a price on every other walk (Track RF38)
+
+With no drop onto farmland at all, `!farm 8` on the owner's terraced field worked 1 terrace of 7 (`1 086 farmland
+left`): on the upper terraces every way down is a one-block drop onto the next terrace's farmland. Measured on BDS
+1.26.60, such a fall tramples 1 in 4 whatever the pace (walk 8/32, sprint 9/32, the navigator's goto 3/16), and the bot
+standing on the trampled cell tills it with the hoe and plants the seed back into it at once (4 of 4 each). So a drop
+onto farmland is allowed again when no other way exists, made safe: only with a hoe carried, the landing chosen along
+the terrace's edge (a ripe crop first, a young one last), a ripe crop on it harvested first, and a trampled landing
+tilled and planted again where it lies (the farmland watch, `skills/farm/trample.ts`). The farm's other walks keep the
+no-drop rule; without a hoe the cells are left and said as before. A young crop on the landing is not harvested first:
+that would always lose its growth, against 1 in 4 on the landing.
+
+The other walks (`!goto`, `!home go`, the chores) had no farmland rule since Track RF37, and a `!home go` from the
+field's top trampled a cell. They price such a landing again (200 ticks, out of the bound, so a goal on the landing
+cell weighs it as one past it), and the same watch tills and plants a cell they trampled when a hoe and the seed of
+the crop that stood there are carried, else notes it once in the log.

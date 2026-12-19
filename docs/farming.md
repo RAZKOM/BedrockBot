@@ -47,12 +47,21 @@ over the field, strip by strip, back and forth, and works it from start to end; 
 is, how long the route takes and how many seeds it needs. When more of the field comes into view as the bot walks, the
 new part is added. A field that goes on past what one run takes says `the field goes on past what one run takes`.
 
-It never digs a way to the crops and never jumps or drops onto farmland, so it does not trample the field; a farmland
-block trampled anyway is tilled again when the bot carries a hoe. On a field of terraces where the only way back to the
-chest (or to a part of the field) is a step down onto the crops, it takes that step, one terrace at a time (more with a
-hoe), and tills the cell again when it carries a hoe. When even that way is too deep, the job stops and says so:
-`farm: stopped: I can't get back to the chest at x y z from the field without trampling it; 752 harvested, ...`. `!set farmRoute off` works the field the older way:
-the best place to work from each time, without a plan for the whole field.
+It never digs a way to the crops and never jumps or drops onto farmland while another way exists, so it does not
+trample the field; a farmland block trampled anyway is tilled and planted again when the bot carries a hoe. On a field
+of terraces where the only way down to a part of the field (or back to the chest) is a step down onto the crops, it
+takes that step only with a hoe, one terrace at a time: it picks the landing cell along the edge (a ripe crop first, a
+young one last), harvests a ripe crop there first, steps down, and when the landing trampled the cell (about 1 in 4)
+tills it and plants the seed back at once; the end line counts the steps. Without a hoe those cells are left and said
+(`farm: 48 farmland left: the only way to them drops onto farmland (a path or steps down the terraces lets me reach
+them, or a hoe: I step down and till what the landing tramples)`), and when the chest is the one only reached that way
+the job stops and says so. Empty farmland the run did not plant is counted at the end (`10 empty farmland left (not
+reached this run)`). `!set farmRoute off` works the field the older way: the best place to work from each time, without
+a plan for the whole field.
+
+Any other walk (`!goto`, `!home go`, a chore's walk) lands on farmland only when no other way is within about 50
+blocks more; when it does and the cell turns to dirt, the bot tills it and plants it again if it carries a hoe and the
+seed of the crop that stood there (else it notes the cell once in the log).
 
 ## Seeds and the chest
 

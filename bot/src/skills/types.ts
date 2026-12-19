@@ -101,7 +101,8 @@ export interface GotoOptions {
   closeTrapdoors?: boolean;
   /**
    * No fall or jump onto farmland at all (PathOptions.farmlandNoDrops: the farmer, a terraced field; Track RF37: before,
-   * a price, and a last resort that took one terrace down). Default false.
+   * a price, and a last resort that took one terrace down). Default false: Track RF38, such a landing is priced
+   * (FARMLAND_DROP_COST, out of the bound) and taken only with no other way within that much more.
    */
   avoidFarmlandDrops?: boolean;
   /**

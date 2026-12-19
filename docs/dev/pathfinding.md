@@ -1888,14 +1888,6 @@ the bound walked about 100 blocks round a wall). The callers already handle `unr
 short way reaches is found as before (the same path: the bound is above its cost). A walk to anything far (a `!goto`, a
 tree 40 blocks off, the miner's walk to an ore) has no bound.
 
-**No drop onto farmland** (Track RF37). The farm's walks (`GotoOptions.avoidFarmlandDrops`) set
-`PathOptions.farmlandNoDrops`: a move falling more than `FARMLAND_SAFE_FALL` (0.75) onto farmland, or a jump, parkour or
-swim-out landing on it (an up-jump that falls 0.75 or less from its apex excepted), is no move at all. It was a price
-before (`farmlandDropCost`, 200 ticks, Track FM1 with a last resort that left it out of the bound), and a price is no
-guard: the goal is tested before the bound, so a walk to a goal one terrace down took the priced drop when nothing
-else was near (on the Realm 2 cells trampled in one `!farm` run). The farmer plans a way with the rule lifted only to say
-why a stand or the chest is left (`FarmPlanOptions.drops`, docs/dev/farming.md "Terraced fields"), never to walk it.
-
 The sky price and the avoidance prices are never counted against the bound (Track DR2). Every node under a roof costs
 `underground` (6 ticks) more and every node near a hostile its avoidance price (`PathOptions.cellCost`, up to 80 a
 source; a mob below a floor within its height window counts too): a short walk through a roofed room with mobs in a
@@ -1930,6 +1922,29 @@ ended 15 blocks under the spot. `GotoOptions.partialUnder` (the light walks: `SP
 the goto `unreachable` at once when a plan that does not reach the goal ends more than that under the goal's block
 (`the nearest a plan gets is 15 blocks under the goal (x, y, z)`). The light probe reads its own `partial` the same
 way and says `none` (commands-light.ts `lightProbe`). The case: rf29.test.ts "RF29 3".
+
+### Farmland
+
+**No drop onto farmland** (Track RF37). The farm's walks (`GotoOptions.avoidFarmlandDrops`) set
+`PathOptions.farmlandNoDrops`: a move falling more than `FARMLAND_SAFE_FALL` (0.75) onto farmland, or a jump, parkour or
+swim-out landing on it (an up-jump that falls 0.75 or less from its apex excepted), is no move at all. A price is no
+guard for these walks: the goal is tested before the bound, so a walk to a goal one terrace down took a priced drop
+when nothing else was near (on the Realm 2 cells trampled in one `!farm` run). The farmer plans a way with the drop
+priced only to find where its one step down lands (`FarmPlanOptions.drops`, docs/dev/farming.md "Terraced fields"), and
+walks to the take-off and onto the landing itself.
+
+**A landing on farmland** (Track RF38). Every other walk sets `PathOptions.farmlandDropCost` (the navigator's
+`FARMLAND_DROP_COST`, 200 ticks, about 56 blocks of sprint; it crosses to the planner worker): the same moves (a fall of
+more than 0.75 onto farmland, a jump, parkour or swim-out landing on it, `landsTrampling`) cost that much more. With no
+rule at all (Track RF37 removed the price with the farm's last resort) a `!home go` from the top of a terraced field
+trampled a cell on the Realm. The price goes to the avoidance part of the cost (`pp`, as the sky and the hostiles'
+prices), never counted against a walk's bound, so a walk whose bound is under 200 ticks can still land when that is its
+only way, and the goal's own cell weighs it as much as any cell past it: a goal on the landing cell is not reached by the
+landing while a way round within 200 ticks exists, the same choice as for a goal beyond (unit rf38: three goals, the
+landing cell, the next row and one past the field, all take the way round 24 blocks long; with the way round 120 blocks
+long the two goals on the field land). Measured on BDS 1 in 4 one-terrace falls onto farmland trample whatever the pace, and the
+farmland watch (docs/dev/farming.md "Terraced fields") tills and plants a cell the walk trampled, so the price buys a
+short way round, not any detour.
 
 ### A short walk that digs
 
