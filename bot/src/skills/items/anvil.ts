@@ -25,6 +25,7 @@
 // cost itself and refuses what the levels do not cover), never levels the bot did not count.
 import type { ItemStack } from '../../world/types.ts';
 import { durabilityLeft, ENCH_MENDING, ENCH_UNBREAKING, maxDurability } from '../survival/tools.ts';
+import { ENCHANTMENTS, enchantText } from '../enchant/table.ts';
 
 export const ANVIL_BLOCKS: ReadonlySet<string> = new Set(['anvil', 'chipped_anvil', 'damaged_anvil']);
 export const isAnvil = (name: string | undefined): boolean => name !== undefined && ANVIL_BLOCKS.has(name.replace(/^minecraft:/, ''));
@@ -122,8 +123,8 @@ const MULTIPLIER: Readonly<Record<number, number>> = {
   39: 2, // density
   40: 4, // breach
 };
-/** The highest level of an enchantment (a merge of two equal levels below it goes one up, the game's rule; unmeasured). */
-const MAX_LEVEL: Readonly<Record<number, number>> = { 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 3, 6: 3, 7: 3, 9: 5, 10: 5, 11: 5, 12: 2, 13: 2, 14: 3, 15: 5, [ENCH_UNBREAKING]: 3, 18: 3, 19: 5, 20: 2, 23: 3, 24: 3, 25: 2, 29: 5, 30: 3, 31: 3, 33: 1, 34: 4, 35: 3, 36: 3, 37: 3, 38: 3, 39: 5, 40: 4 };
+/** The highest level of an enchantment (a merge of two equal levels below it goes one up, the game's rule; unmeasured); Track RF41: from the one table. */
+const maxLevel = (id: number): number => ENCHANTMENTS[id]?.max ?? 1;
 
 export const multiplierOf = (id: number, book = false): number => {
   const m = MULTIPLIER[id] ?? 8;
@@ -207,7 +208,7 @@ export function mergeEnchants(target: readonly Ench[], sacrifice: readonly Ench[
   let cost = 0;
   for (const s of sacrifice) {
     const t = out.find((e) => e.id === s.id);
-    const max = MAX_LEVEL[s.id] ?? 1;
+    const max = maxLevel(s.id);
     if (!t) {
       out.push({ id: s.id, lvl: s.lvl });
       cost += s.lvl * multiplierOf(s.id, book);
@@ -293,11 +294,12 @@ export function chooseBase(a: AnvilPiece, b: AnvilPiece): { op: AnvilOp; base: '
   return { op: ab, base: 'a', why: `it is the base (the one at hand; either way ${ab.cost} levels)` };
 }
 
-const ENCH_NAMES: Readonly<Record<number, string>> = { [ENCH_MENDING]: 'Mending', [ENCH_UNBREAKING]: 'Unbreaking', 27: 'Curse of Binding', 28: 'Curse of Vanishing' };
-const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+/**
+ * `Efficiency II`, `Mending` (Track RF41: the one table of names, skills/enchant/table.ts ENCHANTMENTS; this said
+ * `enchantment 15 II` for Efficiency on the Realm).
+ */
 export function enchantName(e: Ench): string {
-  const n = ENCH_NAMES[e.id] ?? `enchantment ${e.id}`;
-  return (MAX_LEVEL[e.id] ?? 1) > 1 ? `${n} ${ROMAN[e.lvl] ?? e.lvl}` : n;
+  return enchantText(e);
 }
 
 /** Why an operation is not paid now (undefined: it may be). */

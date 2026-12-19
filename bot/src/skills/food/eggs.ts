@@ -118,8 +118,8 @@ export interface EggPickerDeps {
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
-  /** Track RF32: a block to step over a fence on is carried: no wait at a crowded gate on the way in. */
-  canStep?(): boolean;
+  /** Track RF32: a block to step over a fence on is carried: no wait at a crowded gate on the way in (Track RF41: or a food all of `pen`'s animals follow). */
+  canStep?(pen?: Pen): boolean;
   /** The bot's own throws (never walked to). */
   ignore?(rid: bigint): boolean;
   /** A hostile near that can reach the bot or shoot it ends the pass. */
@@ -217,7 +217,7 @@ export class EggPicker {
         // in through the gate (closed behind by the walk), every gate in reach checked, the pen's eggs picked up
         if (!insidePen(pen, this.d.position())) {
           // (Track RF32: with a step possible the crowded gate is not waited at: the step comes at once)
-          const fast = this.d.enterPen && !entered.has(pen.id) && this.d.canStep?.() === true;
+          const fast = this.d.enterPen && !entered.has(pen.id) && this.d.canStep?.(pen) === true;
           const walkIn = (g?: GotoOptions): Promise<SkillResult> => this.d.mover.goto({ type: 'near', p: { x: egg.pos.x, y: Math.floor(egg.pos.y), z: egg.pos.z }, r: 1 }, { timeoutTicks: EGG_PICK_TICKS, closeDoors: true, ...g });
           let w = await walkIn(fast ? { gateWait: 0 } : undefined);
           if (cancelled()) return finish('interrupted');

@@ -75,6 +75,20 @@ export interface Touchdown {
 /** Track RF40: touchdowns kept (the farm asks for the one of its step, a few ticks old). */
 const TOUCHDOWNS_KEPT = 16;
 
+/** Track RF41: the body's position at a tick (the walk's recent ones: a trample's update comes a round trip late). */
+interface Seen {
+  pos: Vec3;
+  tick: number;
+}
+
+/**
+ * The body's box (0.3 each side of the feet) stands over cell `p`'s top, the feet on it or just above it (a landing's
+ * last ticks in the air included).
+ */
+export function overCell(pos: Vec3, p: Vec3): boolean {
+  return Math.abs(pos.x - (p.x + 0.5)) < 0.8 && Math.abs(pos.z - (p.z + 0.5)) < 0.8 && pos.y >= p.y + 0.5 && pos.y <= p.y + 2.5;
+}
+
 interface Pending {
   soil: Vec3;
   /** the tick the trample was seen. */
@@ -100,6 +114,8 @@ export class TrampleWatch {
   /** Track RF40: the body was in the air on the last step; the touchdowns since (newest last). */
   private airborne = false;
   private readonly touchdowns: Touchdown[] = [];
+  /** Track RF41: the body's positions of the last TRAMPLE_GAP_TICKS ticks (oldest first). */
+  private readonly recent: Seen[] = [];
 
   private readonly d: TrampleDeps;
 
@@ -119,6 +135,9 @@ export class TrampleWatch {
     if (this.d.walking()) this.lastWalk = this.d.tick();
     const b = this.d.body();
     if (!b) return;
+    const now = this.d.tick();
+    this.recent.push({ pos: { x: b.pos.x, y: b.pos.y, z: b.pos.z }, tick: now });
+    while (this.recent.length && now - this.recent[0]!.tick > TRAMPLE_GAP_TICKS) this.recent.shift();
     if (!b.onGround) this.airborne = true;
     else if (this.airborne) {
       this.airborne = false;
@@ -178,8 +197,9 @@ export class TrampleWatch {
     if (before?.name !== 'farmland' || !TRAMPLED_SOILS.has(after.name)) return;
     if (!this.d.walking() && now - this.lastWalk > TRAMPLE_GAP_TICKS) return;
     const b = this.d.body();
-    // under the body: the cell its box stands over (0.3 each side of the feet), the feet on its top or just above
-    if (!b || Math.abs(b.pos.x - (p.x + 0.5)) >= 0.8 || Math.abs(b.pos.z - (p.z + 0.5)) >= 0.8 || b.pos.y < p.y + 0.5 || b.pos.y > p.y + 2.5) return;
+    // under the body: the cell its box stands over (0.3 each side of the feet), the feet on its top or just above; now,
+    // or at a tick of the last TRAMPLE_GAP_TICKS (Track RF41: the update comes a round trip after the landing)
+    if (!b || !(overCell(b.pos, p) || this.recent.some((r) => now - r.tick <= TRAMPLE_GAP_TICKS && overCell(r.pos, p)))) return;
     const above = { x: p.x, y: p.y + 1, z: p.z };
     const gone = this.cropsGone.get(posKey(above));
     const crop = gone && now - gone.tick <= CROP_MEMORY_TICKS ? gone.crop : cropOf(this.d.world.blockAt(above)?.name)?.block;

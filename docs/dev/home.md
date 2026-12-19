@@ -192,6 +192,15 @@ at exit, temp file + rename), read lazily; at most 512 records per dimension (th
 Without a world cache (`BEDROCKBOT_CACHE=0`, tests) the memory lives in memory
 only. Every chest trip of a job writes the container's fresh snapshot.
 
+Track RF41: so does every container any job opens and closes near home, not only the home chores' trips. The chest
+skill tells its closing window to `BotSkills.onContainerClosing` (where, the block, the window as it stands), and
+`HomeLogistics.noteRead` remembers it when it is a container of home (an unknown one: within `homeChestRadius` + 1 of
+home, not a shulker box, not in a build's box; the half of a remembered double chest goes to that record) and no home
+job is reading it itself: `readAt` is set and a walk that got there clears the `unreachable` mark (`chests: read the
+chest at x y z as it closed (12 stacks); no longer unreachable (path 65 blocks)`). On the Realm (check 39) the chest
+the farm stored 2 060 carrots in was still `never read, unreachable: path 65 blocks` after the run, so `!stock carrot`
+did not count it.
+
 A record also carries `boxList` (one entry per full box, its contents from the boxes' NBT `Items` at every read;
 `inBoxes` is their sum), `fullStacks` (full stacks per item, counted at every read; the tidy step reads it), and the
 `unreachable` / `unreachableAt` pair. A named (`bot_loot`) box in a chest counts neither as an empty nor as a full box

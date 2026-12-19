@@ -7,7 +7,7 @@
 // the crowded gate", a pen not got into skipped after, the walk to the orbs not into a pen behind its crowded gate,
 // and no walk to stand clear of a pair fed over the fence.
 import { describe, expect, it } from 'vitest';
-import { enterPen, leavePen, LURE_FROM_GATE, LURE_MAX, STEP_HEAD, STEP_TRIES, stepLitter, stepOver, stepSpots, type PenCrossDeps } from '../../src/skills/food/cross.ts';
+import { enterPen, leavePen, LURE_FROM_GATE, LURE_REACH, STEP_HEAD, STEP_TRIES, stepLitter, stepOver, stepSpots, type PenCrossDeps } from '../../src/skills/food/cross.ts';
 import { PenGateGuard } from '../../src/skills/food/gate.ts';
 import { GATE_CROWDED, GatePast, type GatePastDeps, type Pen } from '../../src/skills/food/pen.ts';
 import { HotbarPuller } from '../../src/skills/container/hotbar-moves.ts';
@@ -220,14 +220,14 @@ describe('RF31 the step over the fence: head room for the whole jump, the next p
 });
 
 describe('RF31 the lure: held within the follow range, and every lure not tried said', () => {
-  it(`from outside the lure is held ${LURE_FROM_GATE} to ${LURE_MAX} from the gate (RC31: seeds held about 9 off moved no chicken, twice)`, async () => {
+  it(`from outside the lure is held ${LURE_FROM_GATE} or more from the gate and within ${LURE_REACH} of the chicken (Track RF41: was 4 to 6 from the gate)`, async () => {
     const r = rig({ me: { x: 3.5, y: 0, z: -2.5 }, mobs: [resting()], slots: [item('wheat_seeds', 2)], follows: (at) => Math.hypot(at.x - 3.5, at.z - 0.5) <= 7 });
     const out = await enterPen(r.d, PEN, crowded, () => false);
     expect(out).toMatchObject({ ok: true, how: 'the lure (wheat_seeds)' });
     const lure = r.walks[0]!.goal as { p: Vec3 };
     const dGate = Math.hypot(lure.p.x - 3, lure.p.z);
     expect(dGate).toBeGreaterThanOrEqual(LURE_FROM_GATE);
-    expect(dGate).toBeLessThanOrEqual(LURE_MAX);
+    expect(Math.hypot(lure.p.x + 0.5 - 3.5, lure.p.z + 0.5 - 0.8)).toBeLessThanOrEqual(LURE_REACH);
   });
 
   it('a lure not tried says why in the log (RC31: 3 of 6 were skipped with no line)', async () => {

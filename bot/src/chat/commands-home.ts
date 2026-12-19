@@ -387,6 +387,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     gearKeep: () => new Set([...(building() ? world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : [])) : []), ...(d.settings.get('mobBow') ? bowGearSlots(world.inventory.slots) : [])]), // decision 0172: `mobBow`, the best bow and the arrows stay
     log,
   });
+  // Track RF41: a container another job opened (the farm's deposit) is read into the chest memory as it closes
+  mob.skills.onContainerClosing((c) => {
+    logistics.noteRead(c.pos, c.block, c.view);
+  });
   // the junk a collect after a fight picked up with the drops is thrown away again at once (pve.ts collectAfterFight)
   if (d.task.pve) d.task.pve.junkThrow = (orders) => throwJunk(orders);
   if (d.task.pve) d.task.pve.junkHave = () => logistics.junkHave(); // Track RF5: judged against the home chests and the carried boxes too

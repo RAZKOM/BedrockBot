@@ -838,6 +838,39 @@ export class HomeLogistics {
     return { ok: true, view: o.view, record };
   }
 
+  /**
+   * Track RF41 (Realm check 39): a container a job of the bot opened outside these jobs (the farm's deposit, a take of
+   * its own), read as its window closes (BotSkills.onContainerClosing), so the memory holds what went in. On the Realm the
+   * farm stored 2 060 carrots in a chest the memory still had as never read and `unreachable: path 65 blocks` (a scan's
+   * probe past homeChestWalk), and `!stock carrot` missed them. The read is a record of it (recordFrom: its unreachable
+   * mark goes: the bot was there and opened it). A chest, barrel or trapped chest within the home radius, or any
+   * container the memory knows (the other half of a remembered double chest is read into that record); never while a
+   * job of these runs (it reads its own), never a build's box.
+   */
+  noteRead(p: Vec3, kind: string, view: ContainerView): ChestRecord | undefined {
+    if (this.running > 0 || !isHomeContainer(kind)) return undefined;
+    const mem = this.d.memory();
+    let at: Vec3 = p;
+    let known = mem.get(p);
+    if (!known) {
+      const half = mem.all().find((r) => r.partner && chestKey(r.partner) === chestKey(p));
+      if (half) {
+        at = { x: half.x, y: half.y, z: half.z };
+        known = half;
+      }
+    }
+    if (!known) {
+      const h = this.d.home();
+      if (isShulkerBox(kind) || !h || Math.hypot(p.x + 0.5 - centre(h).x, p.y + 0.5 - centre(h).y, p.z + 0.5 - centre(h).z) > this.radius() + 1) return undefined;
+      if (this.inBuild()?.(p)) return undefined;
+    }
+    const was = known?.unreachable;
+    const fresh = !known || known.readAt === 0;
+    const r = this.remember(at, known?.kind ?? kind, view);
+    if (was || fresh) this.log.info(`chests: read the ${kind.replace(/^minecraft:/, '')} at ${fmtPos(at)} as it closed (${plural(r.stacks, 'stack')})${was ? `; no longer unreachable (${was})` : ''}`);
+    return r;
+  }
+
   /** Snapshot the open window into the memory (double chest: its other half becomes the partner). */
   private remember(p: Vec3, kind: string, view: ContainerView): ChestRecord {
     const mem = this.d.memory();

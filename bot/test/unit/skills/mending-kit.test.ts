@@ -117,7 +117,7 @@ describe('the book', () => {
   it('a book with more on it only with `extra`; else it is named before it is spent', () => {
     expect(chooseBook([more])).toEqual({ withMore: more });
     expect(chooseBook([more], true)).toEqual({ book: more });
-    expect(withMoreLine('iron_pickaxe', more, '!mending iron_pickaxe')).toBe('the only Mending book I carry also has unbreaking III, which would go on the iron pickaxe too: !mending iron_pickaxe extra spends it, or bring a book with Mending alone');
+    expect(withMoreLine('iron_pickaxe', more, '!mending iron_pickaxe')).toBe('the only Mending book I carry also has Unbreaking III, which would go on the iron pickaxe too: !mending iron_pickaxe extra spends it, or bring a book with Mending alone');
     expect(chooseBook([])).toEqual({});
   });
 
@@ -175,7 +175,7 @@ describe('the lines', () => {
       'mending: the iron pickaxe has Mending now, for 2 levels (level 30 -> 28) and 24 emeralds (the book from a librarian); the anvil is intact',
     );
     expect(doneLine({ name: 'shears', levels: 2, emeralds: 0, bookFrom: 'my inventory', extra: [UNBREAKING], wear: anvilWear('anvil', 'chipped_anvil') })).toBe(
-      "mending: the shears has Mending now, for 2 levels and no emeralds (a book from my inventory); the book's unbreaking III went on too; the anvil is chipped now (it was intact)",
+      "mending: the shears has Mending now, for 2 levels and no emeralds (a book from my inventory); the book's Unbreaking III went on too; the anvil is chipped now (it was intact)",
     );
     expect(anvilWear('damaged_anvil', undefined)).toBe('the anvil broke');
   });
@@ -324,9 +324,9 @@ describe('the job', () => {
       line: 'mending: the Mending book costs 12 emeralds and a book; I have 5 emeralds (5 carried): 7 missing; nothing I have is bought for emeralds by a villager I know (!trades lists what they buy)',
       calls: [],
     });
-    expect((await run(fake({ slots: { 0: stack('iron_pickaxe'), 4: book([M, UNBREAKING]) } }))).line).toMatch(/^mending: the only Mending book I carry also has unbreaking III/);
+    expect((await run(fake({ slots: { 0: stack('iron_pickaxe'), 4: book([M, UNBREAKING]) } }))).line).toMatch(/^mending: the only Mending book I carry also has Unbreaking III/);
     const withExtra = await run(fake({ slots: { 0: stack('iron_pickaxe'), 4: book([M, UNBREAKING]) } }), 'iron_pickaxe', true);
-    expect(withExtra.line).toMatch(/the book's unbreaking III went on too/);
+    expect(withExtra.line).toMatch(/the book's Unbreaking III went on too/);
     expect(await run(fake({ slots: { 0: stack('iron_pickaxe') }, traders: [lib], emeralds: 20, anvil: false }))).toEqual({
       line: 'mending: no anvil within 48 blocks that I can see (I never place one): bring me near one, then !mending iron_pickaxe',
       calls: [],

@@ -276,7 +276,19 @@ export interface ChestDeps {
   containers: Containers;
   /** Raw wire item of a hotbar slot (Hotbar.rawItem); the transaction echoes the held item. */
   rawHotbarItem?: (slot: number) => ItemV4 | undefined;
+  /**
+   * Track RF41: told of every window this skill opened as it closes it (before the close goes out): where, the block, and
+   * the window as it stands (the home logistics read it into the chest memory: HomeLogistics.noteRead).
+   */
+  closing?: (c: ClosingContainer) => void;
   logger?: Logger;
+}
+
+/** Track RF41: a container window about to close (ChestDeps.closing). */
+export interface ClosingContainer {
+  pos: Vec3;
+  block: string;
+  view: ContainerView;
 }
 
 export type OpenResult = { ok: true; view: ContainerView; open: OpenContainer; block?: string } | { ok: false; reason: string };
@@ -311,6 +323,8 @@ const samePos = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
 export class ChestSkill {
   private readonly d: ChestDeps;
   private readonly log: Logger;
+  /** Track RF41: the windows this skill opened (window id -> where, the block), for `closing`. */
+  private readonly opened = new Map<number, { pos: Vec3; block: string }>();
 
   constructor(deps: ChestDeps) {
     this.d = deps;
@@ -368,6 +382,7 @@ export class ChestSkill {
     const view = world.inventory.window(c.id)!;
     (containers as Partial<Pick<Containers, 'setSlotType'>>).setSlotType?.(c.id, slotTypeForBlock(block.name)); // per window (shulker, barrel)
     this.log.info(`opened ${block.name} at ${p.x} ${p.y} ${p.z}: window ${c.id}, ${view.slots.filter(Boolean).length} stacks`);
+    this.opened.set(c.id, { pos: p, block: block.name });
     return { ok: true, view, open: c, block: block.name };
   }
 
@@ -498,6 +513,16 @@ export class ChestSkill {
   /** Close a window and wait for the server's container_close (at most `timeoutTicks`). */
   async close(id: number, timeoutTicks = 20): Promise<boolean> {
     const { containers, loop } = this.d;
+    const o = this.opened.get(id);
+    this.opened.delete(id);
+    const w = o && this.d.closing ? this.d.world.inventory.window(id) : undefined;
+    if (o && w) {
+      try {
+        this.d.closing!({ pos: o.pos, block: o.block, view: w });
+      } catch (e) {
+        this.log.warn(`close ${o.pos.x} ${o.pos.y} ${o.pos.z}: the read as it closed failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     let closed = false;
     const off = containers.onClose((cid) => {
       if (cid === id) closed = true;

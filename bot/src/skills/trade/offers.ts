@@ -13,6 +13,7 @@
 //            traderId decodes it to the id add_entity gave
 //   after    no update_trade follows a trade: the uses are counted here (a level-up sends a new one)
 import type { Vec3 } from '../../world/types.ts';
+import { enchantText } from '../enchant/table.ts';
 
 /** One side of an offer: an item and how many. */
 export interface TradeItem {
@@ -80,13 +81,12 @@ export const ENCHANTS: readonly string[] = [
   'depth_strider', 'aqua_affinity', 'sharpness', 'smite', 'bane_of_arthropods', 'knockback', 'fire_aspect', 'looting',
   'efficiency', 'silk_touch', 'unbreaking', 'fortune', 'power', 'punch', 'flame', 'infinity', 'luck_of_the_sea', 'lure',
   'frost_walker', 'mending', 'binding', 'vanishing', 'impaling', 'riptide', 'loyalty', 'channeling', 'multishot',
-  'piercing', 'quick_charge', 'soul_speed', 'swift_sneak', 'wind_burst', 'density', 'breach',
+  'piercing', 'quick_charge', 'soul_speed', 'swift_sneak', 'wind_burst', 'density', 'breach', 'lunge',
 ];
 
-const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+/** `Unbreaking III`, `Mending` (Track RF41: the one table of names, skills/enchant/table.ts ENCHANTMENTS). */
 export function enchantWords(e: { id: number; lvl: number }): string {
-  const n = (ENCHANTS[e.id] ?? `enchantment ${e.id}`).replace(/_/g, ' ');
-  return `${n}${e.lvl > 1 ? ` ${ROMAN[e.lvl] ?? e.lvl}` : ''}`;
+  return enchantText(e);
 }
 
 /** prismarine-nbt's typed tags as plain values (a compound an object, a list an array). */

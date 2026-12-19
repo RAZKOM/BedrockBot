@@ -136,10 +136,14 @@ never opens a gate on it. To get out, it tries these in turn:
 1. **Waits a moment where it stands.** It does not walk up to the gate and stand pressed against the animal (pressed
    against a shut gate, a chicken ended half outside it in a test).
 2. **Lures the animal away.** If it carries a food that every animal at the gate follows (seeds for chickens, wheat
-   for cows and sheep, and so on), it holds it at a spot 4 to 6 blocks from the gate, as near 5 as it can. When no animal is within 3.5 blocks of the gate (the walk's own rule is 2: the margin keeps an
-   animal drawn just past 2 from coming back while it walks), it puts the food away and walks out. In a test, the
-   chicken left the gate within half a second each time, and none came back while the bot walked to the gate. When the
-   bot cannot lure (no such food, or no spot it can reach), its log says why.
+   for cows and sheep, and so on), it holds it at a spot where the animals end up away from the gate. An animal comes
+   to food held up to 12 blocks off and stops about 2 blocks short of it. Behind a fence it walks to the fence in line
+   with the food, so from outside the bot does not stand straight out from the gate: the animal would stay at it. The
+   bot picks the spot it reaches soonest whose animals end more than 3.5 blocks from the gate, else one where they end
+   more than 2 off. When no animal is within that distance of the gate (the walk's own rule is 2: the margin keeps an
+   animal drawn just past 2 from coming back while it walks), it puts the food away and walks out, waiting at most a
+   second at the gate. When the bot cannot lure (no such food, or no spot that draws the animals off the gate), its log
+   says why.
 3. **Steps over the fence.** It needs a block it can dig again at once: dirt and the like, or stone and cobblestone
    when it carries a pickaxe. Where no animal stands within 2 blocks (in a crowded pen it waits up to 10 s for such a
    place), it puts the block by the fence and stands on it, jumps over the fence, and digs the block again from the
@@ -159,7 +163,8 @@ never opens a gate on it. To get out, it tries these in turn:
 
 To get in when an animal sits at the gate, the shearing, milking, breeding, egg pickup and hunt do the same from
 outside, once a run for each pen: the lure along the fence, then the step over the fence. When the bot carries a
-block to step on, these jobs do not wait at the crowded gate first: the lure and the step come at once. An egg lying
+block to step on, or a food that the animals at the gate follow, these jobs do not wait at the crowded gate first: the
+lure and the step come at once. An egg lying
 on a pen's fence is picked up from outside, never waited for at the gate. A `!goto` or the walk home
 whose way runs through such a gate crosses it the same way once, in or out, and walks on.
 

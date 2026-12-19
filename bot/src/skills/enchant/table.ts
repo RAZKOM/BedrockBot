@@ -21,7 +21,11 @@ export const LAPIS = 'lapis_lazuli';
 /** The table's power stops at this many bookshelves. */
 export const MAX_POWER = 15;
 
-/** An enchantment by its Bedrock id: the name a player reads and its highest level. */
+/**
+ * An enchantment by its Bedrock id: the name a player reads and its highest level. Track RF41: every id the game has, and
+ * the one table every line names an enchantment by (`enchantText`; the anvil and the trade words too). 0 to 37 as
+ * minecraft-data's Bedrock list; 38 to 41 measured on BDS 1.26.60 (e2e rf41-pen `ids`).
+ */
 export const ENCHANTMENTS: Readonly<Record<number, { name: string; max: number }>> = {
   0: { name: 'Protection', max: 4 },
   1: { name: 'Fire Protection', max: 4 },
@@ -64,6 +68,7 @@ export const ENCHANTMENTS: Readonly<Record<number, { name: string; max: number }
   38: { name: 'Wind Burst', max: 3 },
   39: { name: 'Density', max: 5 },
   40: { name: 'Breach', max: 4 },
+  41: { name: 'Lunge', max: 3 },
 };
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];

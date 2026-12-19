@@ -940,6 +940,8 @@ export class FarmTask {
     this.lastField = undefined;
     this.walkNotes = 0;
     this.outcome = undefined;
+    this.lateBack = false;
+    this.lateCells.clear();
     this.onlyRun = false;
     this.plantedSeeds.clear();
     this.collectMissed.clear();
@@ -1179,8 +1181,10 @@ export class FarmTask {
         this.onlyRun = o.only !== undefined; // (Track RF28: the outcome says that crop's harvest)
         if (o.follow) {
           this.log.info(`farm: ${this.outcome} (${scan.cells.length} farmland in ${areas.length} area${areas.length === 1 ? '' : 's'}, ${scan.growing.length} growing)`);
+          const before = this.emptyKeys(scan);
           await this.stashSurplus(gen);
           if (!this.alive(gen)) break;
+          if (this.lateLook(before, () => this.scanNow(areas, radius))) continue;
           return this.end(gen, 'done');
         }
         this.state = 'waiting';
@@ -1487,8 +1491,13 @@ export class FarmTask {
         this.onlyRun = o.only !== undefined; // (Track RF28: the outcome says that crop's harvest)
         if (field.capped) this.outcome += `; the field goes on past what one run takes (${range} from the start, ${countText(FIELD_MAX)} cells)`;
         this.log.info(`farm: ${this.outcome} (field of ${field.cells.size} farmland, ${scan.growing.length} growing, ${this.stats.routePasses} route passes)`);
+        const before = this.emptyKeys(scan);
         await this.stashSurplus(gen);
         if (!this.alive(gen)) break;
+        if (this.lateLook(before, () => this.scanWhole(field))) {
+          idle = 0;
+          continue;
+        }
         return this.end(gen, 'done');
       }
       // the seed need up front: out of a seed the empty cells want, take it back before the walk
@@ -1986,8 +1995,11 @@ export class FarmTask {
     // (Track RF40: with a hoe the steps down are made; cells left are those no step reached, with why)
     if (dropLeft && this.hoe()) parts.push(`${countText(dropLeft)} farmland left${dropEmpty ? ` (${countText(dropEmpty)} of them empty)` : ''}: no step down a terrace reached ${dropLeft === 1 ? 'it' : 'them'}${this.dropWhy ? ` (${this.dropWhy})` : ''}`);
     else if (dropLeft) parts.push(`${countText(dropLeft)} farmland left${dropEmpty ? ` (${countText(dropEmpty)} of them empty)` : ''}: the only way to ${dropLeft === 1 ? 'it' : 'them'} drops onto farmland (a path or steps down the terraces lets me reach ${dropLeft === 1 ? 'it' : 'them'}, or a hoe: I step down and till what the landing tramples)`);
-    const lost = this.trampled(true).length;
-    if (lost) parts.push(`${countText(lost)} farmland trampled during the run and left as ${this.trampled(true).some((c) => this.d.world.blockAt(c.soil)?.name === 'grass_block') ? 'dirt or grass' : 'dirt'}${this.hoe() ? ' (it would not till)' : ' (no hoe carried to till it again)'}`);
+    const lostCells = this.trampled(true);
+    const lost = lostCells.length;
+    // (Track RF41: trampled after the end check, on the walk to the chest, and not gone back to: said so)
+    const after = lostCells.every((c) => this.lateCells.has(posKey(c.soil))) && this.lateBack;
+    if (lost) parts.push(`${countText(lost)} farmland trampled ${after ? 'after the end check' : 'during the run'} and left as ${lostCells.some((c) => this.d.world.blockAt(c.soil)?.name === 'grass_block') ? 'dirt or grass' : 'dirt'}${!this.hoe() ? ' (no hoe carried to till it again)' : after ? ' (on the walk to the chest)' : ' (it would not till)'}`);
     const tilled = this.stats.tilled ? ` (${countText(this.stats.tilled)} trampled during the run, tilled and planted again)` : '';
     // Track RF38: the steps down a terrace (`dropDown`)
     const s = this.stats;
@@ -2200,6 +2212,42 @@ export class FarmTask {
     if (walksRefused && cands.length) this.walkNote(`farm: no walk without digging to stands for ${countText(tried.size)} of the cells; leaving them for now`);
     this.refusedWork = [...tried];
     return undefined;
+  }
+
+  /** Track RF41: the run went back to the field once for cells empty or trampled after its end check (`lateLook`). */
+  private lateBack = false;
+  /** Track RF41: the cells `lateLook` found (the end line says them as found after the end check). */
+  private readonly lateCells = new Set<string>();
+
+  /** Track RF41: the keys of the cells empty or trampled at the end check (`scan` and the trampled soils now). */
+  private emptyKeys(scan: FieldScan): Set<string> {
+    return new Set([...scan.empty, ...this.trampled(true)].map((c) => posKey(c.soil)));
+  }
+
+  /**
+   * Track RF41 (Realm check 39): the field read again from the world after the run's last walk (the stash's walk to the
+   * chest crosses it). On the Realm a cell trampled on that walk was left as dirt with its carrot gone, after the end line
+   * had said `none empty`. A cell empty or trampled now that was not at the end check (`before`) sends the run back to
+   * the field once (true: the loop goes on, it tills and plants it); after that, or with nothing to do it with, the end
+   * line is made again from the fresh read, so it says such a cell.
+   */
+  private lateLook(before: ReadonlySet<string>, rescan: () => FieldScan): boolean {
+    if (this.opts?.only) return false;
+    const fresh = rescan();
+    const seen = new Set<string>(before);
+    const late = [...fresh.empty, ...this.trampled(true)].filter((c) => !seen.has(posKey(c.soil)) && !!seen.add(posKey(c.soil)));
+    if (late.length === 0) return false;
+    for (const c of late) this.lateCells.add(posKey(c.soil));
+    const where = late.slice(0, 3).map((c) => fmt(c.soil)).join(', ') + (late.length > 3 ? ` and ${countText(late.length - 3)} more` : '');
+    const can = late.some((c) => (TRAMPLED_SOILS.has(this.d.world.blockAt(c.soil)?.name ?? '') ? !!this.hoe() : this.d.world.inventory.count(this.seedFor(c) ?? '') > 0));
+    if (!this.lateBack && can) {
+      this.lateBack = true;
+      this.log.info(`farm: ${countText(late.length)} farmland empty or trampled since the end check (${where}): back to it`);
+      return true;
+    }
+    this.outcome = this.leftLine(fresh);
+    this.log.info(`farm: ${countText(late.length)} farmland empty or trampled since the end check (${where}): ${this.outcome}`);
+    return false;
   }
 
   /** Every farmland block seen this run (soil key -> position): one that turns to dirt was trampled. */

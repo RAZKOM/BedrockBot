@@ -83,7 +83,7 @@ describe('the trade window (a mason\'s update_trade, BDS 1.26.60.6)', () => {
     const l = parseUpdateTrade(p)!;
     expect(l).toMatchObject({ villager: '-2', profession: 'librarian', level: 2 });
     expect(l.offers[0]).toMatchObject({ buyA: { name: 'emerald', count: 24 }, buyB: { name: 'book', count: 1 }, sell: { name: 'enchanted_book', enchants: [{ id: 26, lvl: 1 }] }, uses: 3, maxUses: 12 });
-    expect(offerWords(l.offers[0]!)).toBe('24 emerald + 1 book -> 1 enchanted_book (mending) (9 left)');
+    expect(offerWords(l.offers[0]!)).toBe('24 emerald + 1 book -> 1 enchanted_book (Mending) (9 left)');
   });
 });
 

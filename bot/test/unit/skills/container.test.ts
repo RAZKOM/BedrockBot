@@ -220,6 +220,19 @@ describe('ChestSkill', () => {
     expect(s.inv.count('oak_log')).toBe(94 - 78);
   });
 
+  it('Track RF41: a window the skill opened is told of as it closes (where, the block, the window as it stands), before the close goes out', async () => {
+    const s = chestSetup();
+    const told: string[] = [];
+    const skill = new ChestSkill({ source: s.src, loop: { state: { pos: { x: 5.5, y: -60, z: 9.5 }, ready: true }, setCommand: () => undefined, waitTicks: () => new Promise<void>((r) => setTimeout(r, 1)) }, world: { blockAt: (p: Vec3) => (p.x === CHEST.x && p.y === CHEST.y && p.z === CHEST.z ? chestInfo : { ...chestInfo, name: 'air' }), chunks: { runtimeIdAt: () => 4242 }, inventory: s.inv }, containers: s.ctr, closing: (c) => told.push(`${c.block} ${c.pos.x} ${c.pos.y} ${c.pos.z} window ${c.view.id}: ${c.view.slots.filter(Boolean).map((x) => `${x!.count} ${x!.name}`).join(', ')}; open ${s.ctr.open?.id ?? 'none'}`) });
+    const o = await skill.open(CHEST);
+    if (!o.ok) throw new Error(o.reason);
+    await skill.deposit(o.view, (i) => i.name === 'oak_log');
+    expect(await skill.close(o.view.id)).toBe(true);
+    expect(told).toEqual(['chest 5 -60 7 window 2: 10 oak_log; open 2']);
+    await skill.close(o.view.id); // a second close of the same window: told once only
+    expect(told).toHaveLength(1);
+  });
+
   it('refuses non-containers and far chests', async () => {
     const s = chestSetup({ x: 5.5, y: -60, z: 15.5 });
     expect(await s.skill.open(CHEST)).toEqual({ ok: false, reason: 'unreachable' });

@@ -309,8 +309,8 @@ export class GateMisses {
 /** What GatePast drives (a pen job's deps). */
 export interface GatePastDeps {
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
-  /** Track RF32: a block to step over the fence on is carried (cross.ts stepBlock): the gate is not waited at. */
-  canStep?(): boolean;
+  /** Track RF32: a block to step over the fence on is carried (cross.ts stepBlock): the gate is not waited at. Track RF41: or a food every animal of `pen` follows. */
+  canStep?(pen?: Pen): boolean;
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean }>;
   penAt?(feet: Vec3): Pen | undefined;
 }
@@ -335,7 +335,7 @@ export class GatePast {
     const { pen0, cancelled } = o;
     const shut = pen0 && !insidePen(pen0, o.me()) ? this.shut.get(pen0.id) : undefined;
     if (shut) return shut;
-    const fast = pen0 && d.enterPen && !this.entered.has(pen0.id) && !insidePen(pen0, o.me()) && d.canStep?.() === true;
+    const fast = pen0 && d.enterPen && !this.entered.has(pen0.id) && !insidePen(pen0, o.me()) && d.canStep?.(pen0) === true;
     let r = await o.approach(fast ? { gateWait: 0 } : undefined);
     if (cancelled() || r.ok || r.reason !== GATE_CROWDED) return r;
     if (pen0) {

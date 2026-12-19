@@ -258,7 +258,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     penAt: (p) => pens.penAt(p),
     leavePen: leave,
     enterPen: enter,
-    canStep: () => canStepOver(penMove), // Track RF32: no gate wait when the step is possible
+    canStep: (pen) => canStepOver(penMove, pen), // Track RF32: no gate wait when the step is possible (RF41: or the lure)
     closeGates,
     log,
   });

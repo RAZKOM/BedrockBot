@@ -141,6 +141,18 @@ The books made go into a chest at home when the free slots run under 2 and at th
 memory notes them by enchantment (`ChestRecord.books`, `booksOf` in table.ts: `{ "Efficiency IV": 2, "Unbreaking II,
 Mending": 1 }`), so a later read knows what the home holds without opening the chests.
 
+**The names** (Track RF41): `ENCHANTMENTS` in table.ts names every Bedrock id 0 to 41 with its top level, and
+`enchantText` is the one way a line names an enchantment: the anvil's lines (`anvil.ts` `enchantName`, which said
+`enchantment 15 II` for Efficiency on the Realm), the trade and Mending lines (`offers.ts` `enchantWords`: `Unbreaking
+III`, was `unbreaking III`), the book notes. Ids 0 to 37 match minecraft-data's Bedrock list; 38 Wind Burst, 39
+Density, 40 Breach and 41 Lunge (the spear's; a Realm book said `enchantment 41 3` before) were measured on BDS 1.26.60
+(e2e `rf41-pen` `ids`: each put on a mace or an iron spear by `/enchant` and read back from the item's NBT). The anvil's top levels come from the same table.
+
+Track RF41 also looked into a `!get silk_touch_pickaxe` (Track EV1) that saw no Silk Touch book among 80 at home while a
+read nine hours later knew 3: nothing was wrong in the read. The 80 books were all the home held then; 12 more, the Silk
+Touch ones among them, were picked up off the floor at home later (a player had dropped them) and stored by the unload
+chore, which made 92.
+
 **The plan line** (`tablePlan`) is said before anything moves: the corner (or the table that stands), the books it
 needs against those at home, the cap and the level. Refusals, in this order: a level under what the table's top offer
 asks (`topLevel`: 30 at 15 bookshelves, 8 + power / 2 + power under it), no lapis, no place for a corner, a cap of 0,

@@ -53,7 +53,8 @@ of terraces where the only way down to a part of the field (or back to the chest
 takes that step only with a hoe, one terrace at a time: it picks the landing cell along the edge (a ripe crop first, a
 young one last), harvests a ripe crop there first, steps down slowly so it lands on that cell, and when the landing
 trampled the cell (about 1 in 3) tills it and plants the seed back at once; a trampled landing is a step made like any
-other. The end line counts the steps and the landings it mended (`stepped down a terrace onto farmland 11 times (the
+other. A cell trampled on the walk to the chest after the field is done is found too: the bot reads the field again
+after that walk and goes back once to till and plant it, or says it in the end line. The end line counts the steps and the landings it mended (`stepped down a terrace onto farmland 11 times (the
 only way), 5 landings trampled and tilled again`); a part of the field no step reached is said with why. Without a hoe those cells are left and said
 (`farm: 48 farmland left: the only way to them drops onto farmland (a path or steps down the terraces lets me reach
 them, or a hoe: I step down and till what the landing tramples)`), and when the chest is the one only reached that way

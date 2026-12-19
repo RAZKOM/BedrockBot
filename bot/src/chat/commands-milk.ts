@@ -92,7 +92,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
     penAt: (p) => pens.penAt(p),
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
     enterPen: (pen, r, cancelled) => enterPen(penMove, pen, r, cancelled),
-    canStep: () => canStepOver(penMove), // Track RF32: no gate wait when the step is possible
+    canStep: (pen) => canStepOver(penMove, pen), // Track RF32: no gate wait when the step is possible (RF41: or the lure)
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     threat: cuts,
     isDay: () => isChoreTime(extra.clock?.time), // a walk beyond 24 blocks runs by day

@@ -98,7 +98,7 @@ When it cannot:
 - `mending: the Mending book costs 12 emeralds and a book; I have 5 emeralds (5 carried): 7 missing; I could sell 40
   wheat to a farmer (novice) for 2 emeralds (!trade sell wheat 40)`: the sales come from what the villagers it knows
   buy and what the bot has.
-- `mending: the only Mending book I carry also has unbreaking III, which would go on the iron pickaxe too: !mending
+- `mending: the only Mending book I carry also has Unbreaking III, which would go on the iron pickaxe too: !mending
   iron_pickaxe extra spends it, or bring a book with Mending alone`
 - `mending: not the iron pickaxe: it would cost 41 levels at the anvil, and the anvil refuses 40 or more ("too
   expensive") ...`

@@ -22,7 +22,7 @@ import type { Inventory } from '../world/inventory.ts';
 import type { ContainerView, EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.ts';
 import { collectItems, type CollectOptions, type CollectResult } from './collect/collect.ts';
 import { noWayBack, OffWalks } from './collect/wayback.ts';
-import { ChestSkill, type DepositResult, type OpenOptions, type OpenResult } from './container/chest.ts';
+import { ChestSkill, type ClosingContainer, type DepositResult, type OpenOptions, type OpenResult } from './container/chest.ts';
 import { Digger, type DigOptions, type DigResult, type ManyBreakOptions, type ManyBreakResult } from './dig/digger.ts';
 import type { InputLoop } from './input/inputLoop.ts';
 import { PHYSICS } from './input/physics.ts';
@@ -357,10 +357,22 @@ export class BotSkills implements Skills {
         world: { blockAt: w.blockAt.bind(w), chunks: w.chunks, inventory: w.inventory },
         containers,
         rawHotbarItem: (slot) => hotbar?.rawItem(slot),
+        closing: (c) => {
+          for (const fn of this.closingFns) fn(c);
+        },
         logger: this.log,
       });
     }
     return this._chest;
+  }
+
+  /** Track RF41: told of each container window the chest skill opened as it closes (see ChestDeps.closing). */
+  private readonly closingFns = new Set<(c: ClosingContainer) => void>();
+
+  /** Track RF41: `fn` is told of each container window the chest skill opened, as it closes it. Returns the undo. */
+  onContainerClosing(fn: (c: ClosingContainer) => void): () => void {
+    this.closingFns.add(fn);
+    return () => this.closingFns.delete(fn);
   }
 
   /**

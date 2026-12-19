@@ -21,6 +21,15 @@
 // `no_headroom`, at the same place 3 times); a failed step tries the next place, up to STEP_TRIES; the lure is held
 // within LURE_MAX of the gate (the animals did not follow seeds held 9 blocks off); every lure not tried says why in
 // the log; the step's block dropped on the far side of the fence is picked up the next time the bot is on that side.
+//
+// Track RF41 (Realm checks 32, 33): the lure's place by where the animals end up. Measured on BDS 1.26.60 (e2e rf41-pen
+// `measure`): a chicken (seeds), a sheep and a cow (wheat) came to the bot from 3 to 13 blocks off every time (6 of 6 a
+// kind and distance), from 16 in 2 of 6; each stopped 1.8 to 2.5 from the bot; behind a fence each walked to the fence
+// in line with the bot (4, 6 and 8 off, every time). So from outside the animals at the gate end at the pen's cell
+// nearest the place (RC32's outside lures, 0 of 3, held seeds where that cell was the gate's own corner), from inside
+// LURE_STOP short of the place; a place is used only when every animal at the gate is within LURE_REACH of it and ends
+// more than GATE_CLEAR from the gate (the margin first: a lure whose animals end within it waited out its 5 s), and the
+// walk through the gate after it waits LURE_GATE_WAIT at most (RC33: 3.7 to 5 s at the gate after the lure).
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import { bareType, entityFeet } from '../combat/hostiles.ts';
@@ -62,14 +71,18 @@ export const STEP_TRIES = 3;
 /** The lure is held this far from the gate at least (blocks, horizontal). */
 export const LURE_FROM_GATE = 4;
 /**
- * Track RF31: and this far at most, nearest LURE_BEST first (was the farthest place). On the Realm (check 31) seeds held
- * 10 blocks off the gate from outside left the chicken at it twice, and once 7.6 off from inside (the same place moved
- * it in 0.9 to 2.1 s three times). On BDS 1.26 (e2e rf31-pen `measure`, 8 s a try) the chicken left the gate in 17 of 18
- * tries with seeds held 4 to 14 off (in 0.8 to 6.1 s, most in 2 to 3 s at any distance; the one miss at 7.6), and in 1 of 3 with
- * nothing in the hand: the distance is not the whole cause, but the near place was never worse.
+ * Track RF41: every animal at the gate within this of the place (blocks, horizontal). On BDS 1.26.60 (e2e rf41-pen
+ * `measure`, 8 s a try) a chicken, a sheep and a cow came from 13 every time and from 16 in 2 of 6 (Track RF31 had held
+ * the place 4 to 6 from the gate: the chicken left it from 4 to 14 off in 17 of 18 tries).
  */
-export const LURE_MAX = 6;
-export const LURE_BEST = 5;
+export const LURE_REACH = 12;
+/** Track RF41: a lured animal stops this far short of the bot (measured 1.8 to 2.5). */
+export const LURE_STOP = 2.5;
+/** Track RF41: the walk through the gate after a lure that cleared it waits this long at most for it (ticks). */
+export const LURE_GATE_WAIT = 20;
+/** Track RF41: seconds a block of the lure's way (the animals came at about 0.35 s a block) and of the bot's walk. */
+const LURE_S_BLOCK = 0.35;
+const WALK_S_BLOCK = 0.25;
 /** Ticks the lure waits for the gate to be clear. */
 export const LURE_TICKS = 100;
 /**
@@ -471,7 +484,72 @@ function penAnimalsAt(d: PenCrossDeps, pen: Pen): Vec3[] {
   return out;
 }
 
-/** The lure: the crowd's food held at a place LURE_FROM_GATE or more from the gate (on `side`), until the gate is clear. */
+/** The pen's animals at the gate (within GATE_CLEAR + LURE_MARGIN of its middle): feet. */
+function crowdAt(entities: Iterable<EntityInfo>, pen: Pen, gate: Vec3): Vec3[] {
+  const out: Vec3[] = [];
+  for (const e of entities) {
+    if (!penAnimal(e)) continue;
+    const f = entityFeet(e);
+    if (!withinFence(pen, f) || Math.abs(f.y - gate.y) > 1.5) continue;
+    if (Math.hypot(f.x - (gate.x + 0.5), f.z - (gate.z + 0.5)) <= GATE_CLEAR + LURE_MARGIN) out.push(f);
+  }
+  return out;
+}
+
+/**
+ * Track RF41: where an animal at `from` ends when food is held at the place `p` (a cell): from inside, LURE_STOP short of
+ * the place's middle on the line to it (or where it stands, nearer than that); from outside, the pen's interior point
+ * nearest the place (the fence holds it there: measured, behind a fence every animal walked to the fence in line).
+ */
+export function lureEnd(pen: Pen, p: Vec3, side: 'in' | 'out', from: Vec3): { x: number; z: number } {
+  const cx = p.x + 0.5;
+  const cz = p.z + 0.5;
+  if (side === 'out') {
+    const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+    return { x: clamp(cx, pen.min.x + 0.3, pen.max.x + 0.7), z: clamp(cz, pen.min.z + 0.3, pen.max.z + 0.7) };
+  }
+  const d = Math.hypot(cx - from.x, cz - from.z);
+  if (d <= LURE_STOP) return { x: from.x, z: from.z };
+  const k = (d - LURE_STOP) / d;
+  return { x: from.x + (cx - from.x) * k, z: from.z + (cz - from.z) * k };
+}
+
+export interface LurePlace {
+  p: Vec3;
+  /** the farthest animal at the gate from the place */
+  far: number;
+  /** the nearest any of them ends to the gate's middle */
+  end: number;
+  /** estimated seconds: the bot's walk there and the animals' way */
+  s: number;
+}
+
+/**
+ * Track RF41: the places to hold the lure at (`side` of the fence, LURE_FROM_GATE or more from every gate), best first:
+ * every animal at the gate (`animals`) within LURE_REACH of it and ending more than GATE_CLEAR from the gate's middle;
+ * those that draw every one past GATE_CLEAR + LURE_MARGIN first, then the soonest (the bot's walk and the animals' way).
+ */
+export function lurePlaces(world: PenWorld, pen: Pen, gate: Vec3, side: 'in' | 'out', me: Vec3, animals: readonly Vec3[]): LurePlace[] {
+  const gx = gate.x + 0.5;
+  const gz = gate.z + 0.5;
+  const out: LurePlace[] = [];
+  for (const p of sideCells(world, pen, side, me, LURE_FROM_GATE)) {
+    let far = 0;
+    let end = Infinity;
+    for (const a of animals) {
+      far = Math.max(far, Math.hypot(p.x + 0.5 - a.x, p.z + 0.5 - a.z));
+      const e = lureEnd(pen, p, side, a);
+      end = Math.min(end, Math.hypot(e.x - gx, e.z - gz));
+    }
+    if (far > LURE_REACH || end <= GATE_CLEAR) continue;
+    const walk = Math.hypot(p.x + 0.5 - me.x, p.z + 0.5 - me.z);
+    out.push({ p, far, end, s: walk * WALK_S_BLOCK + far * LURE_S_BLOCK });
+  }
+  const wide = (x: LurePlace): number => (x.end > GATE_CLEAR + LURE_MARGIN ? 0 : 1);
+  return out.sort((a, b) => wide(a) - wide(b) || (wide(a) ? b.end - a.end : 0) || a.s - b.s);
+}
+
+/** The lure: the crowd's food held at a place that draws the animals at the gate off it (on `side`), until the gate is clear. */
 async function lure(d: PenCrossDeps, pen: Pen, gate: Vec3, side: 'in' | 'out', cancelled: () => boolean): Promise<{ ok: boolean; why: string }> {
   const log = d.log ?? silentLogger;
   if (!d.entities || !d.hold || !d.step) return { ok: false, why: 'no lure' };
@@ -491,20 +569,21 @@ async function lure(d: PenCrossDeps, pen: Pen, gate: Vec3, side: 'in' | 'out', c
     const common = (BREED_FOOD[crowd.kinds[0]!] ?? []).filter((f) => crowd.kinds.every((k) => (BREED_FOOD[k] ?? []).includes(f)));
     return skip(common.length ? `no ${common[0]!} to lure ${crowd.kinds.join(' and ')}` : `no one food lures ${crowd.kinds.join(' and ')}`);
   }
-  // Track RF31: within the animals' follow range of the gate (LURE_MAX), nearest LURE_BEST first (was: the farthest place)
-  const gd = (c: Vec3): number => Math.hypot(c.x - gate.x, c.z - gate.z);
-  const places = sideCells(d.world, pen, side, d.position(), LURE_FROM_GATE)
-    .filter((c) => gd(c) <= LURE_MAX)
-    .sort((a, b) => Math.abs(gd(a) - LURE_BEST) - Math.abs(gd(b) - LURE_BEST));
-  const at = await reachable(d, places);
+  // Track RF41: by where the animals end up (was: 4 to 6 from the gate, the nearest to 5 first)
+  const animals = crowdAt(d.entities(), pen, gate);
+  const places = lurePlaces(d.world, pen, gate, side, d.position(), animals);
+  const at = await reachable(d, places.map((x) => x.p));
   if (cancelled()) return { ok: false, why: 'interrupted' };
-  if (!at) return skip(`no place ${LURE_FROM_GATE} to ${LURE_MAX} from the gate to hold the lure at`);
+  if (!at) return skip(`no place within ${LURE_REACH} of the ${crowd.kinds.join(' and ')} that draws ${crowd.n > 1 ? 'them' : 'it'} more than ${GATE_CLEAR} from the gate`);
+  const chosen = places.find((x) => x.p.x === at.x && x.p.z === at.z)!;
   if (!(await d.hold(food))) return skip(`the ${food} could not be put in the hand`);
   const t0 = Date.now();
   await d.mover.goto({ type: 'block', p: at }, { timeoutTicks: ASIDE_TICKS, maxWay: ASIDE_WAY });
   let waited = 0;
   const ents = d.entities.bind(d);
-  const wide = (): boolean => gateCrowd(ents(), pen, gate, GATE_CLEAR + LURE_MARGIN).n === 0;
+  // Track RF41: clear by the margin, or as far as the animals are drawn (where they end short of it)
+  const need = Math.max(GATE_CLEAR, Math.min(GATE_CLEAR + LURE_MARGIN, chosen.end - 0.25));
+  const wide = (): boolean => gateCrowd(ents(), pen, gate, need).n === 0;
   let clear = wide();
   while (!clear && waited < LURE_TICKS && !cancelled()) {
     await d.step.loop.waitTicks(5);
@@ -514,7 +593,7 @@ async function lure(d: PenCrossDeps, pen: Pen, gate: Vec3, side: 'in' | 'out', c
   // (Track RF33: clear by the margin, else clear by the walk's own rule at the end of the wait)
   if (!clear) clear = gateCrowd(d.entities(), pen, gate).n === 0;
   await d.stow?.();
-  log.info(`pen: the lure (${food}) at ${cellText(at)}: the gate at ${cellText(gate)} ${clear ? `clear after ${((Date.now() - t0) / 1000).toFixed(1)} s` : `still crowded after ${waited} ticks`}`);
+  log.info(`pen: the lure (${food}) at ${cellText(at)} (the animals ${chosen.far.toFixed(1)} off, drawn to ${chosen.end.toFixed(1)} from the gate): the gate at ${cellText(gate)} ${clear ? `clear after ${((Date.now() - t0) / 1000).toFixed(1)} s` : `still crowded after ${waited} ticks`}`);
   return clear ? { ok: true, why: `the lure (${food})` } : { ok: false, why: `the ${crowd.kinds.join(' and ')} did not follow the ${food}` };
 }
 
@@ -523,9 +602,22 @@ async function lure(d: PenCrossDeps, pen: Pen, gate: Vec3, side: 'in' | 'out', c
  * gave up after the one place under a roof's eave), up to STEP_TRIES; the places are read again each time (the
  * animals move), waiting up to STEP_WAIT_TICKS in all for one clear of them.
  */
-/** Track RF32: a step over the fence is possible (its deps and a block carried): a pen job does not wait at a crowded gate. */
-export function canStepOver(d: PenCrossDeps): boolean {
-  return !!d.step && stepBlock(d.step.inventory.slots) !== undefined;
+/**
+ * Track RF32: a step over the fence is possible (its deps and a block carried): a pen job does not wait at a crowded gate.
+ * Track RF41: nor with a food carried that every kind of animal of `pen` at its gates (within GATE_CLEAR + LURE_MARGIN;
+ * none there: in the pen) follows: the lure comes at once and waits for the gate itself (on BDS the walk stood 5 s at the
+ * gate before each lure).
+ */
+export function canStepOver(d: PenCrossDeps, pen?: Pen): boolean {
+  if (!d.step) return false;
+  if (stepBlock(d.step.inventory.slots) !== undefined) return true;
+  if (!pen || !d.entities || !d.hold) return false;
+  const ents = [...d.entities()];
+  const kinds: string[] = [];
+  for (const g of penGates(d.world, pen)) for (const k of gateCrowd(ents, pen, g.p, GATE_CLEAR + LURE_MARGIN).kinds) if (!kinds.includes(k)) kinds.push(k);
+  // none at a gate yet: any of the pen's may come to it on the walk
+  if (!kinds.length) for (const e of ents) if (penAnimal(e) && withinFence(pen, entityFeet(e)) && !kinds.includes(bareType(e.type))) kinds.push(bareType(e.type));
+  return kinds.length > 0 && lureFood(d.step.inventory.slots, kinds) !== undefined;
 }
 
 async function step(d: PenCrossDeps, pen: Pen, dir: 'out' | 'in', cancelled: () => boolean): Promise<{ ok: boolean; why: string }> {
@@ -588,11 +680,13 @@ export async function leavePen(d: PenCrossDeps, pen: Pen, cancelled: () => boole
   // own cell, half outside, with the gate never opened)
   const near = insidePen(pen, me) ? gateOf(pen, d.world, exit) : undefined;
   const crowdNow = (): number => (near && d.entities ? gateCrowd(d.entities(), pen, near).n : 0);
+  // Track RF41: an animal that comes to the gate on the walk out is not stood at with a step or a lure at hand (BDS: 5 s)
+  const fast = (): GotoOptions => (canStepOver(d, pen) ? { gateWait: 0 } : {});
   let r: SkillResult;
   if (crowdNow() > 0 && d.step) {
     for (let t = 0; t < AT_START_TICKS && crowdNow() > 0 && !cancelled(); t += 5) await d.step.loop.waitTicks(5);
-    r = crowdNow() > 0 ? { ok: false, reason: GATE_CROWDED, note: `the gate at ${cellText(near!)} stayed crowded: ${crowdWords(d, pen, near!)}` } : await walkOut();
-  } else r = await walkOut();
+    r = crowdNow() > 0 ? { ok: false, reason: GATE_CROWDED, note: `the gate at ${cellText(near!)} stayed crowded: ${crowdWords(d, pen, near!)}` } : await walkOut(fast());
+  } else r = await walkOut(fast());
   let how: string | undefined;
   const tried: string[] = [];
   if (!r.ok && r.reason === GATE_CROWDED && !cancelled()) {
@@ -602,7 +696,7 @@ export async function leavePen(d: PenCrossDeps, pen: Pen, cancelled: () => boole
     if (gate) {
       const l = await lure(d, pen, gate, 'in', cancelled);
       if (l.ok && !cancelled()) {
-        r = await walkOut();
+        r = await walkOut({ gateWait: LURE_GATE_WAIT }); // Track RF41: the lure cleared it; no 5 s stand at it
         if (r.ok) how = l.why;
       } else tried.push(l.why);
     }
@@ -666,7 +760,7 @@ export async function enterPen(d: PenCrossDeps, pen: Pen, r: SkillResult, cancel
     const l = await lure(d, pen, gate, 'out', cancelled);
     if (l.ok && !cancelled()) {
       const inner = { x: gate.x + (gate.z < pen.min.z ? 0 : gate.z > pen.max.z ? 0 : gate.x < pen.min.x ? 1 : -1), y: pen.y, z: gate.z + (gate.z < pen.min.z ? 1 : gate.z > pen.max.z ? -1 : 0) };
-      const w = await d.mover.goto({ type: 'block', p: inner }, { timeoutTicks: 300, closeDoors: true });
+      const w = await d.mover.goto({ type: 'block', p: inner }, { timeoutTicks: 300, closeDoors: true, gateWait: LURE_GATE_WAIT }); // Track RF41
       if (w.ok || insidePen(pen, d.position())) {
         log.info(`pen: into the pen past the crowded gate by ${l.why}`);
         if (!cancelled()) await pickLitter(d, pen, cancelled); // Track RF31: a step block's drop in here

@@ -182,8 +182,8 @@ export interface BreederDeps {
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
-  /** Track RF32: a block to step over a fence on is carried (GatePast: no wait at a crowded gate). */
-  canStep?(): boolean;
+  /** Track RF32: a block to step over a fence on is carried (GatePast: no wait at a crowded gate); Track RF41: or a food all of `pen`'s animals follow. */
+  canStep?(pen?: Pen): boolean;
   log?: Logger;
   now?: () => number;
 }
