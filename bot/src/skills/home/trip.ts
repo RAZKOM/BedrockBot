@@ -104,6 +104,8 @@ export interface TripResult {
   interrupted?: boolean;
   /** Items stored by name. */
   stored: Record<string, number>;
+  /** Track RF46: where they went, item by item (the unload's container names, `double chest 350 66 -31`). */
+  into?: { name: string; to: string }[];
   freeBefore: number;
   freeAfter: number;
   /** The walk back to the job's place reached it. */
@@ -217,15 +219,16 @@ export class HomeTrip {
       if (cancelled()) return res({ ok: false, interrupted: true });
       const stored: Record<string, number> = {};
       for (const m of u.moved) stored[m.name] = (stored[m.name] ?? 0) + m.count;
-      if (this.d.free() < TRIP_MIN_FREE) return res({ ok: false, stored, why: u.left.length > 0 || !u.ok ? NO_ROOM_WHY : ALL_KIT_WHY });
+      const into = u.moved.map((m) => ({ name: m.name, to: m.to })); // (Track RF46: the farm's end stash knows them)
+      if (this.d.free() < TRIP_MIN_FREE) return res({ ok: false, stored, into, why: u.left.length > 0 || !u.ok ? NO_ROOM_WHY : ALL_KIT_WHY });
       let back = false;
       if (from && (job.back ?? true)) {
         const b = await this.d.goto({ type: 'block', p: cellOf(from) }, { timeoutTicks: walkTicks(dist) });
-        if (cancelled()) return res({ ok: false, interrupted: true, stored });
+        if (cancelled()) return res({ ok: false, interrupted: true, stored, into });
         back = b.ok;
         if (!b.ok) this.log.info(`trip home (${job.label}): the walk back to ${cellOf(from).x} ${cellOf(from).y} ${cellOf(from).z} failed (${b.reason ?? 'failed'}); the job goes on from here`);
       }
-      return res({ ok: true, stored, back });
+      return res({ ok: true, stored, into, back });
     } catch (e) {
       return res({ ok: false, why: `inventory full and the trip home failed (${e instanceof Error ? e.message : String(e)})` });
     } finally {

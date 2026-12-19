@@ -2118,8 +2118,10 @@ So nothing in the world ends the chase: the bot needs food and a way to break it
 With the pillager following, `backHome` changes nothing: the walk comes once the pillager drops back.
 
 **At home, and what holds a walk home (Track RF7).** After jobs that work the home chests only (`HOME_CHEST_JOBS`:
-`unload`, `chests`) `jobHome` counts the bot home within `homeChestRadius` (16), not 8: the chests are part of home, and
-an unload that ended 13 blocks out among them armed a walk home (`jobHomeAt`). For both walks home an archer or a witch
+`chests`) `jobHome` counts the bot home within `homeChestRadius` (16), not 8: the chests are part of home, and a scan
+that ended 13 blocks out among them armed a walk home (`jobHomeAt`). Track RF46: `unload` is no longer one of them: an
+unload ends at the last chest it used, which may be a field's chest out of the home area, and an owner's `!unload` that
+ended 23 blocks off home left the bot there; it walks home after it as after `!put`. For both walks home an archer or a witch
 near home holds the walk only when it could shoot a body standing there (`shooterSeesHome`: in sight of the eye at
 home), and one near the way only when it sees the way at its nearest point (`shooterOnWay(..., sight = true)`; the
 flight's own checks keep the old rule). A skeleton shut in a room of the house above home (a floor between) held a walk

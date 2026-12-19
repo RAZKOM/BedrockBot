@@ -47,6 +47,7 @@ same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md]
 | You type | The bot says |
 |---|---|
 | `!unload` | `unloading 8 stacks into 5 known containers` (with what it empties out of carried boxes counted: `unloading 24 stacks (19 of them out of 1 shulker box) into 90 known containers`), then `unloaded: 176 cobblestone -> double chest -3 -60 -1, 32 dirt -> barrel 0 -60 -4, 128 coal -> chest 3 -60 -2, 128 oak_log -> chest 3 -60 2 (wood); kept 16 cobblestone, 1 iron_pickaxe, 5 bread` |
+| `!unload`, a long reply | in the game at most 160 bytes, in counts: `unloaded: 4 stacks into 1 container; boxed 27 stacks into 1 shulker`; the whole line (what went where, what it kept) in the web panel and the log. Something it meant to store and still carries is named: `not stored 63 carrot (still carried)`. Ended away from home (at a field's chest), the bot walks home a minute later when nothing else comes |
 | `!unload`, every chest full | `unloaded: 1904 cobblestone -> shulker box (into chest -3 -60 3); 2 shulker boxes filled and stored; kept ...` |
 | `!unload`, a full box's worth carried | `unloaded: 960 cobbled_deepslate -> chest 2 -60 1; boxed 1 full box of cobbled_deepslate into chest 2 -60 1; kept 4 bot_loot boxes` |
 | `!unload`, a chest holding 27 full stacks of one item | `...; boxed 27 stacks of cobblestone from double chest 3 -60 -1 into a shulker (box from chest -2 -60 2)` |
@@ -153,7 +154,9 @@ hotbar slot holding something it keeps, it takes no spare at all: a box can only
 - it carries a full box's worth of one item (27 stacks, loose and in its `bot_loot` boxes together): `boxed 2 full
   boxes of cobbled_deepslate into chest 2 -60 1`;
 - a home chest holds 27 full stacks or more of one item: `boxed 27 stacks of cobblestone from double chest 3 -60 -1
-  into a shulker (box from chest -2 -60 2)`. The bot also does this on its own when idle at home.
+  into a shulker (box from chest -2 -60 2)`. The bot also does this on its own when idle at home. When what it is about
+  to store makes a far chest reach 27 full stacks, it takes the empty box before it walks there (`box from my
+  inventory`), so it walks out once; what it took out of the chest and the box did not hold goes back in.
 
 Mixed kinds, kept items and items that do not stack are never boxed.
 

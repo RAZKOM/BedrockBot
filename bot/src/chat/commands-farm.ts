@@ -12,7 +12,7 @@
 import type { Logger } from '../log.ts';
 import { createFarmer } from '../skills/farm/index.ts';
 import type { FarmDeps, FarmOptions, FarmTask } from '../skills/farm/farmer.ts';
-import { homeControlOf } from './commands-home.ts';
+import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { homeTripFor, tooFarToUnload } from '../skills/home/trip.ts';
 import { kindNames, minedCount, resolveTargets, type MineTask } from '../skills/mine/miner.ts';
@@ -273,6 +273,26 @@ export function farmOptions(at: { x: number; y: number; z: number }, radius: num
   };
 }
 
+/**
+ * Track RF46 (Realm check 43): what becomes of seeds the end's stash could not store (FarmOptions.afterStash): in the home
+ * area the home chore stores them; out of it, within the trip's cap, the bot walks home with them (the farm's caller);
+ * past the cap the line names `!home go`. On the Realm a run ended 65 off home with 206 carrots over the keep, out of the
+ * home area (no chore there), and stayed there.
+ */
+export function afterStashOf(task: object | undefined, position: () => Vec3 | undefined): () => 'walk' | 'chore' | 'far' | undefined {
+  return () => {
+    const home = (task as { home?: { get(): Vec3 | undefined } } | undefined)?.home?.get();
+    if (!task || !home) return undefined;
+    if (homeAreaOf(task)()?.inside) return 'chore';
+    return tooFarToUnload(position(), home) ? 'far' : 'walk';
+  };
+}
+
+/** Track RF46: the walk home's reason for the seeds the end's stash left (`farm: 206 carrot to store at home`). */
+export function unstashedWhy(left: Readonly<Record<string, number>>): string {
+  return `farm: ${Object.entries(left).map(([k, v]) => `${v} ${k}`).join(', ')} to store at home`;
+}
+
 /** the farm's take-back from the home chests through the task's home logistics (none: says why). */
 export function farmTakeHome(task: object): NonNullable<FarmDeps['takeHome']> {
   return async (want, cancelled, keepFree) => {
@@ -331,8 +351,11 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
   const tripHome: FarmDeps['tripHome'] = (job) => homeTripFor(trips)?.run(job);
   // Track RF44: a bite under way holds the farm's next dig, plant, till or bone meal (its click or slot change cut the bite)
   const eating = (): boolean => (task ? survivalKitOf(task)?.eater.busy === true : false);
-  const { farm, clicker, watch } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}), tripHome, eating }, { ...(deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {}), ...(deps.keepRules ? { keepRules: deps.keepRules } : {}) });
+  // Track RF46: the home logistics' chest memory (the world cache's, else theirs): the end's stash takes a chest near the field
+  const chests = task ? () => homeControlOf(task)?.memory() : undefined;
+  const { farm, clicker, watch } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}), tripHome, eating, ...(chests ? { chests } : {}) }, { ...(deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {}), ...(deps.keepRules ? { keepRules: deps.keepRules } : {}) });
   farmers.set(deps.chat, { farm, clicker, watch });
+  const afterStash = afterStashOf(task, () => mob.position()); // (Track RF46)
   const { mine, memory } = createMinerFor(parts, {
     ...(deps.mineTunnelLen ? { tunnelLen: deps.mineTunnelLen } : {}),
     ...(deps.mineSeenOnly ? { seenOnly: deps.mineSeenOnly } : {}),
@@ -365,10 +388,12 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
         if (!at) return 'farm: not ready yet';
         const m = live(mp);
         if (m) pm.stop(m, 'stopped'); // farming and mining exclude each other
-        const p = new FarmProcess(farm, farmOptions(at, radius, o, deps));
+        const p = new FarmProcess(farm, { ...farmOptions(at, radius, o, deps), afterStash });
         fp = pm.add(p);
         void p.result.then((s) => {
           if (s === 'done' || s === 'failed') o.onEnd?.(farm.endShort(), farm.endLine()); // what is left empty and why
+          // Track RF46: the seeds the end's stash left go home with the bot (its line said so)
+          if (s === 'done' && farm.unstashed && afterStash() === 'walk') deps.returnHome?.(unstashedWhy(farm.unstashed));
         });
         return `farming r=${radius} around ${at.x} ${at.y} ${at.z}${o.only ? `, ${EXTRA_CROPS[o.only].label} only` : o.wait ? ', waiting for crops' : ', following the field'}${pm.paused ? ' (held: !resume)' : ''}`;
       },
@@ -411,8 +436,9 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
       if (!at) return 'farm: not ready yet';
       mine.stop();
       deps.stopOthers?.();
-      void farm.start(farmOptions(at, radius, o, deps)).then((s) => {
+      void farm.start({ ...farmOptions(at, radius, o, deps), afterStash }).then((s) => {
         if (s === 'done' || s === 'failed') o.onEnd?.(farm.endShort(), farm.endLine());
+        if (s === 'done' && farm.unstashed && afterStash() === 'walk') deps.returnHome?.(unstashedWhy(farm.unstashed)); // (Track RF46)
       });
       return `farming r=${radius} around ${at.x} ${at.y} ${at.z}${o.only ? `, ${EXTRA_CROPS[o.only].label} only` : o.wait ? ', waiting for crops' : ', following the field'}`;
     },

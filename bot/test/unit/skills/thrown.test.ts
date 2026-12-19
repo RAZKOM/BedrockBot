@@ -283,7 +283,10 @@ describe('a throw that came back on the way is said, not counted as gone', () =>
     expect(home).toMatch(/clearOf: \(\) => logistics\.records\(\)/);
     expect(home).toMatch(/k\.avoidance\.throws \?\?= \(\) => throwSpots\(k\.thrown, world\.entities\)/);
     expect(home).toMatch(/withReturned\(junkCleanLine\(lessReturned\(r\.report, back\(\)\)\), back\(\)\)/);
-    expect(home).toMatch(/withReturned\(unloadLine\(lessReturned\(r\.report, back\(\)\)\), back\(\)\)/);
+    // (Track RF46: the unload's short line to the game, the whole one to the panel, both from the same report)
+    expect(home).toMatch(/const rep = lessReturned\(r\.report, back\(\)\);/);
+    expect(home).toMatch(/withReturned\(unloadShort\(rep\), back\(\)\)/);
+    expect(home).toMatch(/withReturned\(unloadLine\(rep\), back\(\)\)/);
   });
 });
 

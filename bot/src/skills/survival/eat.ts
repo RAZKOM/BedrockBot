@@ -2,7 +2,8 @@
 // pack's food reading and item use log:
 //
 //   select   mob_equipment (Hotbar.select) when the food is not held; a stack in the main inventory is
-//            moved to the hotbar first (item_stack_request with the inventory screen open)
+//            moved to the hotbar first (item_stack_request with the inventory screen open); the click goes
+//            CLICK_AFTER_SWITCH inputs after it (Track RF46: a click a tick after a switch is dropped now and then)
 //   start    inventory_transaction { item_use, action_type 'click_air', trigger 'player_input',
 //            block_position 0 0 0, face 255, hotbar_slot, hand main_hand, held_item = the wire item,
 //            player_pos = eye, click_pos 0, block_runtime_id 0, prediction success }
@@ -329,6 +330,15 @@ export const USE_RETRIES = 2;
 const FOOD_WAIT = 10;
 /** Track RF43: a bite the server ended this few ticks after the click was never under way (stopped as it started). */
 const STOP_AT_ONCE = 6;
+/**
+ * Track RF46 (Realm check 43): inputs between a slot switch's announcement (mob_equipment) and the bite's click. The
+ * server drops a click that comes a tick after a switch to its slot now and then, silently (no use event, no flag, no
+ * slot sent back): on the Realm the first click of 12 of 13 bites of a farm run (each a switch from the farm's slot, the
+ * click a tick after it); every click 2 ticks after a re-announcement of the same slot started (13 of 13), as did those
+ * 3 or more ticks after a switch. On BDS 1.26.60 a raw click a tick after a switch started 2 of 3 standing, 2 ticks
+ * after 6 of 6, a tick after a re-announcement 6 of 6.
+ */
+export const CLICK_AFTER_SWITCH = 3;
 
 export interface EatInventory {
   readonly slots: readonly (ItemStack | null)[];
@@ -553,14 +563,20 @@ export class EatController {
     }
     base.slot = slot;
     const prev = inv.selected;
+    // Track RF46: a switch's announcement goes out CLICK_AFTER_SWITCH inputs before the click (the stack's settle counts)
+    let gap = 0;
     if (slot !== inv.selected) {
       if (!hotbar.select(slot)) return { ...base, reason: 'no_hotbar' };
-      await loop.waitTicks(1); // mob_equipment goes out before the click
+      gap = CLICK_AFTER_SWITCH;
     }
     let settled = 0;
     for (let retry = 0; ; retry++) {
+      const t0 = this.tick();
       settled += await this.settle(slot, pick.name);
       if (settled > 0) base.settled = settled;
+      const passed = t0 === undefined ? settled : (this.tick() ?? t0) - t0;
+      if (gap > passed && !this.cancelled) await loop.waitTicks(gap - passed);
+      gap = 0;
       if (this.cancelled) return { ...base, reason: this.cancelled, ...(retry ? { retries: retry } : {}) };
       const stack0 = inv.slots[slot];
       if (stack0?.name !== pick.name) return { ...base, reason: 'interrupted', ...(retry ? { retries: retry } : {}) };

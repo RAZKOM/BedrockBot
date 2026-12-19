@@ -216,6 +216,11 @@ export interface PlanOptions {
   maxTidySteps?: number;
   /** Kinds held back this round (a fill put off until the other items are away): kept, not unloaded. */
   hold?: ReadonlySet<string>;
+  /**
+   * Track RF46: empty boxes kept past the stash step's one (taken at home for a tidy step the deposits leave due at a far
+   * chest; logistics.ts spareFirst): kept, not put back into the chest of spares.
+   */
+  keepSpares?: number;
   /** Tidy steps not to plan: `chestKey|item` (one failed while that chest's record stayed the same). */
   noTidy?: ReadonlySet<string>;
   /** Chests not to take a spare from (one refused while its record stayed the same). */
@@ -652,8 +657,10 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   // while a build exists, the carried boxes that are its stow room or hold its items are its own
   const ofBuild = (s: UnloadSlot): boolean => buildCarried(s, opts.build);
   const spareSlots = slots.filter((s) => isShulkerBox(s.name) && !s.named && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) === 0 && s.count > 0 && !buildBox(s.name) && !ofBuild(s)).sort((a, b) => a.slot - b.slot);
-  const carriedSpares = (boxKept ? spareSlots : spareSlots.slice(1)).map((s) => s.slot);
+  // (Track RF46: a box taken for a tidy step to come serves it, the stash step's one too: one stays empty after it)
+  const carriedSpares = (boxKept || (opts.keepSpares ?? 0) > 0 ? spareSlots : spareSlots.slice(1)).map((s) => s.slot);
   const usedSpares = new Set<number>();
+  let sparesKept = 0; // (Track RF46)
   if (opts.spares) return planSpares(slots, sims, spareSlots, boxKept, plan, keep, move, opts.origin);
   if (!opts.tidy && (opts.filling ?? opts.boxing ?? true)) planFillSteps(slots, sims, movable, carriedSpares, usedSpares, plan, opts, maxOf);
   if (opts.tidy) planTidySteps(sims, carriedSpares, usedSpares, plan, opts, maxOf);
@@ -696,6 +703,11 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
       if (!boxKept && !buildBox(s.name)) {
         boxKept = true;
         keep(s.name, 1, 'stash_box');
+        continue;
+      }
+      if (sparesKept < (opts.keepSpares ?? 0) && !buildBox(s.name)) {
+        sparesKept++; // (Track RF46: for the tidy step to come)
+        keep(s.name, 1, 'kept');
         continue;
       }
       toBoxChest(s.slot, s.name);

@@ -508,14 +508,17 @@ describe('Track RF7 (F2, W12): the walk home with an archer at home, and the hom
     expect(homeShooterWait(backHomeBlock({ ...clear, melee: 1 })!)).toBe(false);
   });
 
-  it(`W12: after a chest job (unload, chests) the bot is home within homeChestRadius; after other jobs within ${JOB_HOME_AT}`, () => {
-    expect(jobHomeAt(['unload'], 16)).toBe(16);
-    expect(jobHomeAt(['chests', 'unload'], 16)).toBe(16);
+  it(`W12: after a chest scan (chests) the bot is home within homeChestRadius; after other jobs within ${JOB_HOME_AT} (RF46: !unload too)`, () => {
+    expect(jobHomeAt(['chests'], 16)).toBe(16);
     expect(jobHomeAt(['mend'], 16)).toBe(JOB_HOME_AT);
-    expect(jobHomeAt(['unload', 'mend'], 16)).toBe(JOB_HOME_AT);
-    expect(jobHomeAt(['unload'], 4)).toBe(JOB_HOME_AT);
-    // an unload that ended 13 out among the chests walks nothing (before: `idle after unload, 13 blocks from home`)
-    for (const name of ['unload', 'mend']) {
+    expect(jobHomeAt(['chests', 'mend'], 16)).toBe(JOB_HOME_AT);
+    expect(jobHomeAt(['chests'], 4)).toBe(JOB_HOME_AT);
+    // Track RF46 (Realm check 43): an owner's !unload that ended 23 off home at a field chest left the bot there (a !put
+    // to the same chest walked it home); it walks home as other jobs do
+    expect(jobHomeAt(['unload'], 16)).toBe(JOB_HOME_AT);
+    expect(jobHomeAt(['chests', 'unload'], 32)).toBe(JOB_HOME_AT);
+    // a scan that ended 13 out among the chests walks nothing (before: `idle after chests, 13 blocks from home`)
+    for (const name of ['chests', 'unload', 'mend']) {
       const s = controller(20, { x: 0, y: F, z: 0 });
       s.loop.pos = { x: 2.5, y: F, z: 0.5 };
       const job = s.pve.processes.add(new FakeJob(name));
@@ -526,7 +529,7 @@ describe('Track RF7 (F2, W12): the walk home with an archer at home, and the hom
       const spy = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + JOB_HOME_IDLE_MS + 1000);
       s.loop.step(40);
       spy.mockRestore();
-      expect(homeWalks(s.mover), name).toBe(name === 'unload' ? 0 : 1);
+      expect(homeWalks(s.mover), name).toBe(name === 'chests' ? 0 : 1);
       s.pve.dispose();
     }
   });

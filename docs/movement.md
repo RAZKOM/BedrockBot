@@ -247,6 +247,26 @@ resync; the held stack's count and stack id the server's own, the slot announced
 again 14 ticks later starts; announcing the slot before every first click, and 2 ticks between the announcement and the
 click, changed nothing (e2e `rf44-farm-eat` with `RF44_PROBE=1`). Outside a farm run first clicks start.
 
+The slowdown starts with the server's start, not with the click (Track RF46). A click the server drops silently (no
+flag, no slot sent back) is only known for refused after `USE_CONFIRM_TICKS` inputs, and a model slowed from the click
+fell up to 0.86 behind the server by then: on a Realm farm run with the food off the held slot 33 of 34 corrections came
+within 3 s of a bite, 15 over 0.3, the server always ahead. Now `setItemUse(true)` only stops the sprint (sent to the
+server as a flag, so both agree whatever the answer); the `on` of the `action` flag re-simulates the inputs since the
+click slowed (`useStarted`), up to the input the eater let the bite go (`setItemUse(false)`), never over a correction
+that came in meanwhile (the server's state holds its own use: the replay starts after it). A refusal re-simulates
+nothing, and an `on` after the confirmation window ran out is the start all the same. The cause of the Realm's drops:
+every one of the 12 was the first click of a bite a tick after the switch to the food's slot (`mob_equipment` with the
+input before), while all 13 clicks again (the slot announced, 2 ticks later) started; on a local BDS a click a tick
+after a switch started 2 of 3 standing, 2 or 3 ticks after 3 of 3, a tick after a re-announcement 3 of 3. The eater now
+clicks `CLICK_AFTER_SWITCH` (3) inputs after a switch, the stack's settle counting. e2e `rf46-farm-bite` on bds-home: 6
+bites with a switch, each 12 ticks into a 40-block walk, all eaten at the first click, the worst correction in a bite
+0.025 (before: 1 first click refused, 0.043); a farm run's 3 bites eaten, one first click dropped silently, the worst
+correction in a bite 0.023 (the dropped click's 12 inputs cost none). A local BDS answers a click it never got only
+when a flag changes with it: on a sprinting walk the sprint's stop brings a flags packet stamped with the click's
+input, refused within a tick before and after (6 of 6 eaten at the retry, worst 0.033). On walks with no sprint
+(`silent`, as a farm's short walks) nothing answers for 12 inputs, as on the Realm: the old code's slowdown cost 18
+corrections over 0.1 in 6 bites, the worst 0.854; now none, the worst 0.027.
+
 A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
 what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,
 factor, slowTicks)`). One that ends in the air hurts from there: 20 blocks with the effect for the fall's first 23 ticks

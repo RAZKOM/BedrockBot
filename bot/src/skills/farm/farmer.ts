@@ -103,6 +103,12 @@ export interface FarmOptions {
    */
   stash?: boolean;
   /**
+   * Track RF46: what becomes of seeds the end's stash could not store (the tail of its line): `walk` the bot walks home
+   * with them (the caller's walk, FarmTask.unstashed), `chore` the bot is in the home area (the home chore stores them),
+   * `far` home is past the trip's cap; undefined: no home (nothing said).
+   */
+  afterStash?: () => 'walk' | 'chore' | 'far' | undefined;
+  /**
    * Track FD1 (skills/farm/extra.ts): once the field has nothing left to do, the other crops near it (melons, pumpkins,
    * sugar cane, sweet berries, cocoa, nether wart) are harvested and kept up. Default true.
    */
@@ -126,6 +132,32 @@ export interface FarmKeepRules {
 
 /** Track PF1 (F3): the chests near the field (or the body) a deposit chooses from, nearest first. */
 export const CHEST_CHOICES = 8;
+
+/**
+ * Track RF46: a remembered container counts as near the field within this many blocks across of the farmland the run saw
+ * (its bounding box), and within FIELD_CHEST_DY up or down of it.
+ */
+export const FIELD_CHEST_NEAR = 16;
+export const FIELD_CHEST_DY = 16;
+
+/** Track RF46: what the end's stash reads of a remembered container (world/cache/chests.ts ChestRecord). */
+export interface FarmChestRecord {
+  x: number;
+  y: number;
+  z: number;
+  kind: string;
+  /** window size when read (0: never opened). */
+  size: number;
+  free: number;
+  contents: Readonly<Record<string, number>>;
+  room: Readonly<Record<string, number>>;
+}
+
+/** Track RF46: `chest 350 66 -31` / `double chest 350 66 -31` (the unload's container names): the position. */
+export function containerAt(name: string): Vec3 | undefined {
+  const m = /(-?\d+) (-?\d+) (-?\d+)\s*$/.exec(name);
+  return m ? { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]) } : undefined;
+}
 
 /** Following the field: scan centres at most this far from the start, and at most this many of them. */
 export const FARM_FOLLOW_RANGE = 64;
@@ -261,6 +293,11 @@ export interface FarmDeps {
    * logistics): the farm waits as before. The walk back is the farm's own (it plans from where the bot stands).
    */
   tripHome?: (job: TripJob) => Promise<TripResult> | undefined;
+  /**
+   * Track RF46: the containers the home logistics remember (world/cache/chests.ts ChestMemory): the end's stash takes one
+   * near the field when no chest is in view near the start (on the Realm the field's own chests stood 26 to 30 off).
+   */
+  chests?: () => { near(origin: Vec3, radius: number): readonly FarmChestRecord[] } | undefined;
   /** the surface block of column (x, z) as the world cache remembers it (a column not loaded), for the field's fill. */
   surfaceAt?: (x: number, z: number) => { name: string; y: number } | undefined;
   /** Feet height when the body can stand in cell (x, y, z), NaN when not, undefined when unknown (NavGrid.stand). */
@@ -1123,6 +1160,8 @@ export class FarmTask {
     this.badChests.clear();
     this.badWhy.clear();
     this.refusedSaid.clear();
+    this.storedIn.clear(); // (Track RF46)
+    this.unstashed = undefined;
     this.chestDropped = false;
     this.firstSeen.clear();
     this.owed.clear();
@@ -1548,6 +1587,11 @@ export class FarmTask {
       const seed = this.seedFor(c);
       if (seed) wants.set(seed, (wants.get(seed) ?? 0) + 1);
     }
+    // Track RF46: the cells to till and plant again (trampled, or lost since an earlier run) want their seed too
+    for (const c of this.hoe() ? this.trampled() : []) {
+      const seed = this.seedFor(c);
+      if (seed) wants.set(seed, (wants.get(seed) ?? 0) + 1);
+    }
     this.wants = wants;
     return this.once(scan);
   }
@@ -1648,8 +1692,11 @@ export class FarmTask {
     }
     const inv = this.d.world.inventory;
     const unloaded = scan.cells.length - scan.empty.length - scan.mature.length - scan.growing.length;
+    // Track RF46: cells to till first (trampled, or farmland lost since an earlier run) are to plant too: run 2 on the
+    // Realm said `0 to plant` with 3 lost cells it then tilled and planted
+    const till = this.hoe() ? this.trampled().length : 0;
     const need = [...this.wants].map(([seed, n]) => `${countText(n)} ${seed}, carrying ${countText(inv.count(seed))}`);
-    const head = `farm: field of ${countText(field.cells.size)} farmland (${maxX - minX + 1} x ${maxZ - minZ + 1}): ${countText(scan.empty.length)} to plant, ${countText(scan.mature.length)} to harvest, ${countText(scan.growing.length)} growing${unloaded ? `, ${countText(unloaded)} not in view` : ''}${field.frontier.size ? '; it goes on out of view' : ''}`;
+    const head = `farm: field of ${countText(field.cells.size)} farmland (${maxX - minX + 1} x ${maxZ - minZ + 1}): ${countText(scan.empty.length + till)} to plant${till ? ` (${countText(till)} to till first)` : ''}, ${countText(scan.mature.length)} to harvest, ${countText(scan.growing.length)} growing${unloaded ? `, ${countText(unloaded)} not in view` : ''}${field.frontier.size ? '; it goes on out of view' : ''}`;
     const route = plan ? `; route of ${plan.stands.length} stand${plan.stands.length === 1 ? '' : 's'}, ${aboutText(routeSeconds(plan, cells ?? 0))}` : '';
     // the field said already (before a deposit): only the route and the need
     if (routeOnly && plan) return `farm: ${route.slice(2)}${need.length ? `; needs ${need.join('; ')}` : ''}`;
@@ -2067,6 +2114,11 @@ export class FarmTask {
     this.state = 'to_chest';
     this.stats.trips++;
     const r = await run;
+    // Track RF46: the containers the trip put the field's produce in (the end's stash may use one near the field)
+    for (const m of r.into ?? []) {
+      const at = containerAt(m.to);
+      if (at && FARM_ITEMS.has(m.name.replace(/^minecraft:/, ''))) this.storedIn.set(posKey(at), at);
+    }
     if (r.ok || r.interrupted) return 'ok';
     this.tripWhy = r.why ?? 'inventory full';
     return 'refused';
@@ -2085,6 +2137,11 @@ export class FarmTask {
     const wants = new Map<string, number>();
     for (const c of scan.empty) {
       if ((this.cellFails.get(posKey(c.soil)) ?? 0) >= (o.cellAttempts ?? 3)) continue;
+      const seed = this.seedFor(c);
+      if (seed) wants.set(seed, (wants.get(seed) ?? 0) + 1);
+    }
+    // Track RF46: the cells to till and plant again (trampled, or lost since an earlier run) want their seed too
+    for (const c of this.hoe() ? this.trampled() : []) {
       const seed = this.seedFor(c);
       if (seed) wants.set(seed, (wants.get(seed) ?? 0) + 1);
     }
@@ -3206,6 +3263,7 @@ export class FarmTask {
    * the run used, else one near the field (no trip home for it); the produce stays carried.
    */
   private async stashSurplus(gen: number): Promise<void> {
+    this.unstashed = undefined;
     if (!this.opts?.stash) return;
     // Track FD1: with autoUnload off the bot keeps what it carries; only a full inventory makes a deposit
     const rules = this.d.keepRules?.();
@@ -3218,9 +3276,12 @@ export class FarmTask {
     // deposit does. On the Realm the run's last chest (388 74 -63, 17 blocks from the bot as the crow flies) stood in a
     // house beyond the field's south wall: the walk round the wall is longer than the chest walk's bound (129 blocks), and
     // the seeds stayed carried with `the seeds left were not stored`.
+    // Track RF46 (Realm check 43): past the chests in view near the start or the bot, the ones the run stored in and the
+    // remembered ones near the field (stashChest): on the Realm the field's own chests stood 26 to 30 off the start and
+    // the run ended with 206 carrots over the keep, 65 off home, and no line.
     let tries = 0;
     for (; tries < CHEST_CHOICES; tries++) {
-      const chest = this.findChest();
+      const chest = this.findChest() ?? this.stashChest();
       if (!chest) break;
       if (await this.depositTrip(gen, chest, true)) return;
       if (!this.alive(gen) || this.paused || this.chest === chest) {
@@ -3228,7 +3289,89 @@ export class FarmTask {
         break; // (a chest the owner named, or the trip cut)
       }
     }
-    if (tries > 0) this.log.info(`farm: the seeds left were not stored${this.depositWhy ? ` (${this.depositWhy})` : ''}`);
+    if (!this.alive(gen) || this.paused) return;
+    const left = this.surplusCounts();
+    if (Object.keys(left).length === 0) return;
+    this.unstashed = left;
+    const why = tries > 0 ? (this.depositWhy ?? 'no chest took them') : 'no chest near the field';
+    const after = this.opts.afterStash?.();
+    const tail = after === 'walk' ? '; I take them home' : after === 'chore' ? '; the home chore stores them' : after === 'far' ? '; home is too far to walk them there (!home go)' : '';
+    this.say(`farm: ${Object.entries(left).map(([k, v]) => `${countText(v)} ${k}`).join(', ')} over what I keep not stored: ${why}${tail}`);
+  }
+
+  /**
+   * Track RF46: the seeds over the keep the end's stash did not store (by item), when it stored none or only part; the
+   * caller walks home with them (FarmOptions.afterStash `walk`).
+   */
+  unstashed: Record<string, number> | undefined;
+
+  /** Track RF46: chests the run stored the field's produce in (its own deposits and the trips home), by position key. */
+  private readonly storedIn = new Map<string, Vec3>();
+
+  /**
+   * Track RF46: the end's stash past findChest: a chest the run stored in, else a container the home logistics remember,
+   * within FIELD_CHEST_NEAR across of the farmland the run saw (FIELD_CHEST_DY up or down); not one the run dropped or an
+   * earlier run found no way to, nor one remembered full with no room for the surplus. Nearest to the bot first; it
+   * becomes the run's chest (a failed trip drops it as findChest's).
+   */
+  private stashChest(): Vec3 | undefined {
+    const box = this.seenBox();
+    const me = this.d.position();
+    if (!box || !me) return undefined;
+    const near = (p: Vec3): boolean =>
+      p.x >= box.min.x - FIELD_CHEST_NEAR && p.x <= box.max.x + FIELD_CHEST_NEAR && p.z >= box.min.z - FIELD_CHEST_NEAR && p.z <= box.max.z + FIELD_CHEST_NEAR && p.y >= box.min.y - FIELD_CHEST_DY && p.y <= box.max.y + FIELD_CHEST_DY;
+    const usable = (p: Vec3): boolean => near(p) && !this.badChests.has(posKey(p)) && !this.refusedBefore(p);
+    const left = Object.keys(this.surplusCounts());
+    const room = (c: FarmChestRecord): boolean => c.size === 0 || c.free > 0 || left.some((k) => (c.room[k] ?? 0) > 0);
+    const out = new Map<string, Vec3>();
+    for (const [k, p] of this.storedIn) if (usable(p)) out.set(k, p);
+    const center = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 };
+    // (the query a little wider than the box's corner: the memory measures to cell centres; `near` decides)
+    const reach = Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) / 2 + FIELD_CHEST_NEAR * Math.SQRT2 + 2;
+    const passed: string[] = [];
+    const memory = this.d.chests?.();
+    for (const c of memory?.near(center, reach) ?? []) {
+      const p = { x: c.x, y: c.y, z: c.z };
+      if (out.has(posKey(p))) continue;
+      const block = this.d.world.blockAt(p)?.name;
+      const why = c.kind.includes('shulker') ? 'a shulker box' : !near(p) ? 'not near the field' : !usable(p) ? 'dropped' : !room(c) ? 'full' : block && !/chest|barrel/.test(block) ? `${block} there now` : undefined;
+      if (why) passed.push(`${fmt(p)} ${why}`);
+      else out.set(posKey(p), p);
+    }
+    const d2 = (p: Vec3): number => (p.x + 0.5 - me.x) ** 2 + (p.z + 0.5 - me.z) ** 2;
+    const pick = [...out.values()].sort((a, b) => d2(a) - d2(b))[0];
+    if (!pick) {
+      this.log.info(`farm: no chest near the field for the seeds left (${memory ? `${plural(passed.length, 'remembered container')} near it${passed.length ? `: ${passed.slice(0, 4).join(', ')}` : ''}` : 'no chest memory'})`);
+      return undefined;
+    }
+    this.chest = pick;
+    this.log.info(`farm: using the chest at ${fmt(pick)} for the seeds left (${this.storedIn.has(posKey(pick)) ? 'stored in this run' : 'a known one near the field'})`);
+    return pick;
+  }
+
+  /** Track RF46: the bounding box of the farmland the run saw (the field), undefined before any. */
+  private seenBox(): { min: Vec3; max: Vec3 } | undefined {
+    if (this.soils.size === 0) return undefined;
+    const min = { x: Infinity, y: Infinity, z: Infinity };
+    const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (const p of this.soils.values()) {
+      min.x = Math.min(min.x, p.x);
+      min.y = Math.min(min.y, p.y);
+      min.z = Math.min(min.z, p.z);
+      max.x = Math.max(max.x, p.x);
+      max.y = Math.max(max.y, p.y);
+      max.z = Math.max(max.z, p.z);
+    }
+    return { min, max };
+  }
+
+  /** Track RF46: the seeds over the keep, by item (what the end's stash would store). */
+  private surplusCounts(): Record<string, number> {
+    const slots = this.d.world.inventory.slots;
+    const out: Record<string, number> = {};
+    if (this.d.skills.depositSlots) for (const m of surplusMoves(slots, this.wants, this.keepBack())) out[m.name] = (out[m.name] ?? 0) + m.count;
+    else for (const st of seedStacks(slots, this.wants, this.keepBack()).surplus) out[st.name] = (out[st.name] ?? 0) + st.count;
+    return out;
   }
 
   /** Track RF44: seeds over what the run keeps are carried (to the item with depositSlots, else by whole stacks). */
@@ -3271,6 +3414,7 @@ export class FarmTask {
     const exact = end && this.d.skills.depositSlots ? surplusMoves(slots, this.wants, this.keepBack()) : undefined;
     const r = exact ? await this.d.skills.depositSlots!(o.view, exact) : await this.d.skills.deposit(o.view, (i) => chosen.get(slots.indexOf(i)) === i.name);
     for (const [k, v] of Object.entries(r.moved)) this.stats.deposited[k] = (this.stats.deposited[k] ?? 0) + v;
+    if (r.total > 0) this.storedIn.set(posKey(chest), chest); // (Track RF46: the end's stash may come back to it)
     const double = o.view.slots.length > 27;
     await this.d.skills.closeContainer(o.view);
     this.log.info(`farm: deposited ${JSON.stringify(r.moved)}${r.ok ? '' : ` (${r.reason})`}`);

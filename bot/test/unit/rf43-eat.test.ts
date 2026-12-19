@@ -80,7 +80,7 @@ function plainWalk(n: number): number {
 }
 
 describe('RF43: the model slows the body only for a bite the server started', () => {
-  it('the server answers the click with its `action` flag off (stamped with the click\'s input): refused, the inputs since replayed at walking pace (before: slowed until the eater gave up, 0.7 behind the server)', () => {
+  it('the server answers the click with its `action` flag off (stamped with the click\'s input): refused, the walk at its pace (before: slowed until the eater gave up, 0.7 behind the server; RF46: never slowed before the start, nothing replayed)', () => {
     const { conn, loop, events } = setup();
     const click = loop.state.tick + 1n;
     loop.setItemUse(true);
@@ -91,7 +91,7 @@ describe('RF43: the model slows the body only for a bite the server started', ()
     action(conn, false, click); // (sent after the click was handled: BDS stamps the answer so)
     expect(loop.itemUseState).toBe('refused');
     const ev = events.find((e) => e.kind === 'use');
-    expect(ev?.kind === 'use' ? ev.replayed : undefined).toBe(3);
+    expect(ev?.kind === 'use' ? ev.replayed : undefined).toBe(0); // (Track RF46: the slowdown waits for the start)
     conn.tick(5);
     // as if no bite had been clicked: the server's walk
     expect(loop.state.pos.z).toBeCloseTo(plainWalk(8), 6);

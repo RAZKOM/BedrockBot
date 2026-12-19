@@ -31,7 +31,7 @@ import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
 import type { ItemStack } from '../world/types.ts'; // Track B27
 import { blocksSeen } from '../world/seen.ts';
-import { HomeLogistics, junkCleanLine, putLine, putPick, type ScanReport, unloadLine, type UnloadReport } from '../skills/home/logistics.ts';
+import { HomeLogistics, junkCleanLine, putLine, putPick, type ScanReport, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { toolKind } from '../skills/items/wear.ts';
@@ -461,7 +461,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         return true;
       },
       onGetUnload: (r: UnloadReport) => {
-        if (r.moved.length > 0 || r.boxes > 0 || (r.boxed?.length ?? 0) > 0) d.chat.say(unloadLine(r)); // boxed
+        if (!(r.moved.length > 0 || r.boxes > 0 || (r.boxed?.length ?? 0) > 0)) return; // boxed
+        // Track RF46: the game gets the short line, the panel and the log the whole one too
+        const short = unloadShort(r);
+        const full = unloadLine(r);
+        d.chat.say(short);
+        if (full !== short) d.chat.say(full, 'verbose');
       },
       // Track RF45: a job that ended away from home walks the bot home after it (the PvE home return), unless a hostile can
       // come to the bot (the idle walk home's gate)
@@ -842,7 +847,16 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       reply(unloadStartLine(logistics.load(), logistics.emptied(a === 'all'), known, processes.paused));
       const p = start({ kind: 'unload', all: a === 'all' });
       const back = backFrom();
-      void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(unloadLine(lessReturned(r.report, back())), back()) : 'unload: stopped', 'quiet'));
+      void p.result.then((r) => {
+        if (r?.kind !== 'unload') return reply('unload: stopped', 'quiet');
+        // Track RF46 (Realm check 43): the game gets the short line, the panel and the log the whole one too (it was 383
+        // characters in the game)
+        const rep = lessReturned(r.report, back());
+        const short = withReturned(unloadShort(rep), back());
+        const full = withReturned(unloadLine(rep), back());
+        reply(short, 'quiet');
+        if (full !== short) reply(full, 'verbose');
+      });
     },
   });
 

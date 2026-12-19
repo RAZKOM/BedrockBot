@@ -31,6 +31,8 @@ export interface FarmParts {
   tripHome?: FarmDeps['tripHome'];
   /** Track RF44: a bite under way (the survival kit's EatController.busy): the farm's hand waits for it (FarmDeps.eating). */
   eating?: () => boolean;
+  /** Track RF46: the containers the home logistics remember (FarmDeps.chests); default the world cache's. */
+  chests?: FarmDeps['chests'];
   log?: Logger;
 }
 
@@ -84,6 +86,7 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
     ...(p.eating ? { eating: p.eating } : {}),
     surfaceAt: (x, z) => world.cache?.surfaceAt?.(x, z),
     known: () => world.cache?.farm, // Track RF45: the farmland seen by any run, kept by the world cache across restarts
+    chests: p.chests ?? (() => world.cache?.chests), // Track RF46: the end's stash takes a remembered chest near the field
     stand: (x, y, z) => skills.nav.grid.stand(x, y, z),
     world,
     click: (q, item, o) => clicker.useOn(q, item, o ?? {}),

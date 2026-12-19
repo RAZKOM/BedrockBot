@@ -198,6 +198,7 @@ and saturation by `truth:food`):
 | food 20 | the click does nothing (no event, no change) |
 | held count not the server's | (Track RF43) the click does nothing: no truth event; the own `action` flag goes out `off` on packets stamped with the input before the click's and the click's own, and `inventory_content` brings the slot as the server has it, both within a tick on a local BDS. A held item whose stack id differs is taken; so is a `mob_equipment` whose echoed item differs in count or stack id. A pickup into the stack whose slot update is still on its way makes such a click (the farm's walks over its own drops) |
 | the server's slot holds another item | the use starts and stops on the same tick (truth `itemStartUse` + `itemStopUse`, the flag `on` then `off`) |
+| a tick after a switch | (Track RF46) a click whose `mob_equipment` (a switch to the food's slot) went out with the input before the click's is dropped now and then, silently (no truth event, no flag, no slot sent back): on a Realm 12 of 13 first clicks of a farm run's bites, on a local BDS 1 of 3 standing; 2 or more inputs after the switch, and a tick after a re-announcement of the slot already held, every click started. The eater clicks `CLICK_AFTER_SWITCH` (3) inputs after a switch (the stack's settle counts) |
 
 Not needed: the `start_using_item` input flag, `player_action start_using_item`, a client `item_release consume`.
 Start -> complete is 31 ticks in every timed bite (n = 5); bread 10 -> 15 food, saturation 0 -> 6. **Eating while

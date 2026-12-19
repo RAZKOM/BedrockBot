@@ -71,7 +71,7 @@ import { booksOf } from '../enchant/table.ts'; // Track ST1: the enchanted books
 import { itemDisplayName } from '../../world/inventory.ts'; // Track EV1: a box with a name is never the vault's spare
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
-import { plural } from '../../chat/style.ts';
+import { cutWords, plural, wireSize } from '../../chat/style.ts';
 import { dropFirst } from '../container/stash.ts'; // the junk the stash drops first is never boxed at unload either
 import { CAPPED, chestJunk, dropOrders, isMobGear, junkCandidate, junkLine, type JunkItem } from '../inventory/junk.ts'; // Track B12
 
@@ -94,6 +94,11 @@ export const AT_HOME = 8;
 export const MAX_BOXES_PER_RUN = 3;
 /** Deposit passes per unload run at most: each one unloads, then empties the next carried box (`all`: every full box of the inventory). */
 export const MAX_UNLOAD_PASSES = 24;
+/**
+ * Track RF46: a tidy step's empty box is taken before the walk to its far chest (spareFirst) when the chest of spares is at
+ * least this far (blocks across) from it: the box fetched later costs the walk back and out again.
+ */
+export const SPARE_FIRST_FAR = 16;
 /** Rounds of one fill step at most (a take out of a carried box, or a fill of the spare: 27 stacks need 2 to 4 with ~25 free slots). */
 export const MAX_FILL_ROUNDS = 12;
 /** Track AN: a container found unreachable is not probed again for this long (ms), unless `!chests scan`. */
@@ -318,6 +323,11 @@ export interface UnloadReport {
    * not thrown by the unload): named in the end line, so its counts agree with what left.
    */
   gone?: { name: string; count: number }[];
+  /**
+   * Track RF46: what the unload meant to store and still carries at its end (a chest it could not reach, or one that took
+   * nothing): named in the end line, so `kept` is only what the bot keeps.
+   */
+  unstored?: { name: string; count: number }[];
   junkWhy?: string;
   /** Track B12: `!unload junk`: the chests the junk came out of, and the junk still in the chests after it. */
   cleaned?: { chests: number; left: { name: string; count: number }[] };
@@ -692,9 +702,9 @@ export class HomeLogistics {
   }
 
   /** The unload plan now; `reserve`: one free slot of that chest is kept (for a full box that goes back there). */
-  plan(all = false, reserve?: string, box: { on?: boolean; fill?: boolean; tidy?: boolean; spares?: boolean; skip?: ReadonlySet<string>; skipFill?: ReadonlySet<string>; hold?: ReadonlySet<string> } = {}): UnloadPlan {
+  plan(all = false, reserve?: string, box: { on?: boolean; fill?: boolean; tidy?: boolean; spares?: boolean; skip?: ReadonlySet<string>; skipFill?: ReadonlySet<string>; hold?: ReadonlySet<string>; records?: readonly ChestRecord[] } = {}): UnloadPlan {
     const p = this.d.position();
-    const chests = planChests(this.records()).map((c) => (c.key === reserve ? { ...c, free: Math.max(0, c.free - 1) } : c));
+    const chests = planChests(box.records ?? this.records()).map((c) => (c.key === reserve ? { ...c, free: Math.max(0, c.free - 1) } : c));
     const r = this.reserve();
     // Track B15 (decision 0144): a build's boxes are no spares, its items never boxed (loose for its rounds)
     const b = this.d.build?.();
@@ -717,6 +727,7 @@ export class HomeLogistics {
       ...(skip ? { noBox: skip } : {}),
       ...(skipFill ? { noFill: skipFill } : {}),
       ...(hold?.size ? { hold } : {}),
+      ...(this.tidySpares ? { keepSpares: this.tidySpares } : {}), // Track RF46: spares taken for a tidy step to come
       noTidy: this.unchanged(this.tidyFailed),
       noSpareFrom: this.unchanged(this.spareRefused),
       worn: (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : [])),
@@ -976,6 +987,9 @@ export class HomeLogistics {
 
   /** The kinds the running unload keeps for its job (unload's `hold`). */
   private jobHold: ReadonlySet<string> | undefined;
+
+  /** Track RF46: empty boxes the running unload took before a far walk for a tidy step to come (unload's `keepSpares`). */
+  private tidySpares = 0;
 
   /** Track T3 follow-up: a report that moved nothing, when a `!test inv` save waits (HomeDeps.held). */
   private heldReport(job: string): Promise<UnloadReport> | undefined {
@@ -1924,11 +1938,19 @@ export class HomeLogistics {
     const t0 = this.now();
     const r0 = this.requests();
     const rep: UnloadReport = { ok: false, moved: [], kept: [], left: [], boxes: 0, emptied: 0, chests: 0, requests: 0, shared: 0, ms: 0, boxed: [], filled: [], emptiedNamed: 0, namedKept: 0, blocked: [] };
+    this.tidySpares = 0;
     let finish = (reason?: string): UnloadReport => {
       const plan = this.plan(opts.all, undefined, { on: false });
+      this.tidySpares = 0; // (Track RF46: a spare the tidy did not use goes back with the next unload)
       rep.kept = plan.kept.filter((k) => k.why !== 'named_box');
       rep.namedKept = plan.kept.filter((k) => k.why === 'named_box').reduce((a, k) => a + k.count, 0); // Track AV
       rep.keepName = this.keepName();
+      // Track RF46 (Realm check 43): the moves still planned at the end were not made (the line said `kept 64 carrot`
+      // with 127 carried)
+      const unstored = new Map<string, number>();
+      for (const m of plan.moves) unstored.set(m.name, (unstored.get(m.name) ?? 0) + m.count);
+      if (unstored.size) rep.unstored = [...unstored].map(([name, count]) => ({ name, count }));
+      else delete rep.unstored;
       rep.left = [];
       for (const o of plan.overflow) {
         const l = rep.left.find((x) => x.name === o.name);
@@ -2002,6 +2024,8 @@ export class HomeLogistics {
       let deferred = false;
       // what an interrupted box step left in the inventory goes back first
       if ((await this.settleDebts(rep, cancelled)) === 'interrupted') return finish('interrupted');
+      // Track RF46: an empty box for a tidy step the deposits leave due at a far chest, taken here first
+      if ((await this.spareFirst(rep, cancelled)) === 'interrupted') return finish('interrupted');
       for (let pass = 0; pass < MAX_UNLOAD_PASSES; pass++) {
         for (let round = 0; round < 40; round++) {
           if (cancelled()) return finish('interrupted');
@@ -2480,7 +2504,8 @@ export class HomeLogistics {
     const boxes = carriedBoxes(this.d.inventory, this.keepName(), this.d.flightBoxSlot?.());
     const own = new Set(this.d.build?.().boxes ?? []); // Track B15: a build's box is no spare
     const spares = carriedSpares(boxes).filter((b) => !own.has(b.name.replace(/^minecraft:/, ''))).sort((a, b) => a.slot - b.slot);
-    const usable = boxes.some((b) => b.named && !b.flightKit) ? spares : spares.slice(1);
+    // (Track RF46: a box taken for a tidy step to come serves it, as the planner has it: keepSpares)
+    const usable = boxes.some((b) => b.named && !b.flightKit) || this.tidySpares > 0 ? spares : spares.slice(1);
     return usable.at(-1)?.slot;
   }
 
@@ -2519,6 +2544,19 @@ export class HomeLogistics {
     }
   }
 
+  /** Track RF46: `n` of `item` out of the inventory's loose stacks, the fullest first (a tidy step's take the box did not hold). */
+  private restMoves(item: string, n: number): { slot: number; count: number; name: string }[] {
+    const out: { slot: number; count: number; name: string }[] = [];
+    let left = n;
+    for (const s of this.slots().filter((x) => x.name === item).sort((a, b) => b.count - a.count || a.slot - b.slot)) {
+      if (left <= 0) break;
+      const c = Math.min(s.count, left);
+      out.push({ slot: s.slot, count: c, name: item });
+      left -= c;
+    }
+    return out;
+  }
+
   /** The (slot, count) pairs of `item` for a box: at most `stacks` slots, fullest first, the throwaway reserve held back. */
   private boxMoves(item: string, stacks: number, hold: number, fullOnly = false): { slot: number; count: number; name: string }[] {
     const slots = this.slots();
@@ -2546,7 +2584,7 @@ export class HomeLogistics {
     const spares = this.emptyBoxSlots().length;
     this.stepBox = undefined;
     this.stepSpare = undefined;
-    const r = await this.boxStepRun(step, rep, cancelled);
+    const r = await this.boxStepRun(step, rep, cancelled, before);
     if (r === 'ok') return r;
     // what it took out of the chest (a tidy step: the loose stacks too) and a partly filled box go back into that chest;
     // Track RF5: a spare it took out of a chest and left empty goes back into the chest it came from
@@ -2681,7 +2719,7 @@ export class HomeLogistics {
     }
   }
 
-  private async boxStepRun(step: Extract<UnloadStep, { kind: 'box' }>, rep: UnloadReport, cancelled: () => boolean): Promise<string> {
+  private async boxStepRun(step: Extract<UnloadStep, { kind: 'box' }>, rep: UnloadReport, cancelled: () => boolean, before: number): Promise<string> {
     const t0 = this.now();
     const hold = this.holdOf(step.item); // Track BJ: the crop and seed reserve too
     const fullOnly = step.tidy === true;
@@ -2774,7 +2812,17 @@ export class HomeLogistics {
       const rec = this.remember(target.pos, w.record.kind, w.view);
       if (r.total <= 0) return `storing the box: ${r.reason ?? 'failed'}`;
       (rep.boxed ??= []).push({ item: step.item, stacks: used, chest: chestName(rec), from, took, rounds, ms: this.now() - t0 });
-      this.log.info(`unload: boxed ${plural(used, 'stack')} of ${step.item} (${took} out of ${chestName(rec)}, ${rounds} round${rounds === 1 ? '' : 's'}) into a shulker box from ${from}, stored in ${chestName(rec)} (${((this.now() - t0) / 1000).toFixed(1)} s)`);
+      // Track RF46 (Realm check 43): a tidy step's take the box did not hold goes back with it (28 stacks of carrots were
+      // taken for a box of 27 and the 28th walked off with the bot); never the bot's own stock (`before`)
+      const rest = step.tidy ? this.restMoves(step.item, this.looseCount(step.item) - before) : [];
+      let back = '';
+      if (rest.length > 0) {
+        const b = await this.d.skills.depositSlots(w.view, rest);
+        rep.requests += b.requests;
+        this.remember(target.pos, w.record.kind, w.view);
+        back = b.total > 0 ? `; ${b.total} ${step.item} it did not hold back in` : `; the ${step.item} it did not hold stayed carried (${b.reason ?? 'nothing moved'})`;
+      }
+      this.log.info(`unload: boxed ${plural(used, 'stack')} of ${step.item} (${took} out of ${chestName(rec)}, ${rounds} round${rounds === 1 ? '' : 's'}) into a shulker box from ${from}, stored in ${chestName(rec)}${back} (${((this.now() - t0) / 1000).toFixed(1)} s)`);
       return 'ok';
     } finally {
       await this.d.skills.closeContainer(w.view);
@@ -2782,6 +2830,67 @@ export class HomeLogistics {
   }
 
   // ---- tidy: the home chests' own full boxes' worth ----------------------------------------------
+
+  /**
+   * Track RF46 (Realm check 43): the first tidy step the plan's deposits would leave due at a chest whose spare is not
+   * carried: each target's record with the moves added (a full stack moved is one full stack more there), the tidy
+   * planned on those records. Undefined: none, or its spare is carried.
+   */
+  private tidyAfter(): { chest: string; item: string; spare: string; at: Vec3 } | undefined {
+    const moves = this.plan(false, undefined, { on: false }).moves;
+    if (moves.length === 0) return undefined;
+    const add = new Map<string, Map<string, number>>();
+    for (const m of moves) {
+      const a = add.get(m.to) ?? new Map<string, number>();
+      a.set(m.name, (a.get(m.name) ?? 0) + m.count);
+      add.set(m.to, a);
+    }
+    const records = this.records().map((r) => {
+      const a = add.get(chestKey(r));
+      if (!a) return r;
+      const fullStacks = { ...(r.fullStacks ?? {}) };
+      const contents = { ...r.contents };
+      for (const [name, n] of a) {
+        fullStacks[name] = (fullStacks[name] ?? 0) + Math.floor(n / maxStackOf(name));
+        contents[name] = (contents[name] ?? 0) + n;
+      }
+      return { ...r, fullStacks, contents };
+    });
+    const step = this.plan(false, undefined, { tidy: true, records }).steps.find((x) => x.kind === 'box' && x.spare !== 'carried' && add.has(x.chest));
+    if (step?.kind !== 'box') return undefined;
+    const at = planChests(records).find((c) => c.key === step.chest)?.pos;
+    return at ? { chest: step.chest, item: step.item, spare: step.spare, at } : undefined;
+  }
+
+  /**
+   * Track RF46 (Realm check 43), docs/dev/home.md "Boxing": before the walk to a far chest whose deposit leaves a tidy step
+   * due there (27 full stacks of a kind: tidyAfter), the empty box for it is taken from the chest of spares while the bot
+   * is near it, and kept for the tidy (`keepSpares`; carried, it serves the step). On the Realm a farm's trip home walked
+   * from home out to the field's chest, back to the chest of spares at home for the tidy's box and out again. Only when
+   * the chest of spares is nearer the bot than the far chest and SPARE_FIRST_FAR or more from it.
+   */
+  private async spareFirst(rep: UnloadReport, cancelled: () => boolean): Promise<'interrupted' | undefined> {
+    if (this.d.building?.()) return undefined; // (no tidy while a build runs)
+    for (let i = 0; i < 2; i++) {
+      const due = this.tidyAfter(); // (its spare is carried once a box is taken: keepSpares)
+      const here = this.d.position();
+      if (!due || !here) return undefined;
+      const src = planChests(this.records()).find((c) => c.key === due.spare && c.boxes.empty > 0);
+      if (!src) return undefined;
+      const far = Math.hypot(src.pos.x - due.at.x, src.pos.z - due.at.z);
+      if (far < SPARE_FIRST_FAR || Math.hypot(src.pos.x - here.x, src.pos.z - here.z) >= Math.hypot(due.at.x - here.x, due.at.z - here.z)) return undefined;
+      const r = await this.takeSpare(src, rep, cancelled);
+      if (cancelled()) return 'interrupted';
+      const at = `${due.at.x} ${due.at.y} ${due.at.z}`;
+      if (typeof r === 'string') {
+        this.log.info(`unload: no box taken before the walk to ${at}: ${r}`);
+        return undefined;
+      }
+      this.tidySpares++;
+      this.log.info(`unload: took an empty box from ${src.pos.x} ${src.pos.y} ${src.pos.z} before the walk to ${at} (${plural(Math.round(far), 'block')} on): its deposit leaves 27 full stacks of ${due.item} to box`);
+    }
+    return undefined;
+  }
 
   /**
    * Tidy steps (MAX_TIDY_STEPS at most; the planner stops when no spare is left): 'ok', or 'interrupted'. A failed
@@ -2795,6 +2904,7 @@ export class HomeLogistics {
       if (step?.kind !== 'box') break;
       const r = await this.boxStep(step, rep, cancelled); // a failure puts back what it took (boxStep)
       if (r === 'interrupted') return r;
+      if (r === 'ok' && step.spare === 'carried' && this.tidySpares > 0) this.tidySpares--; // (Track RF46: used)
       if (r !== 'ok') {
         this.log.info(`unload: tidy ${step.item} in ${step.chest}: ${r}`);
         skip.add(step.item);
@@ -3049,6 +3159,7 @@ export function unloadLine(rep: UnloadReport): string {
   const kept = rep.kept.filter((k) => k.count > 0).map((k) => `${k.count} ${k.name}`); // (Track RF39: no zero counts)
   if (rep.namedKept) kept.unshift(namedBoxesWord(rep.namedKept, rep.keepName));
   if (kept.length) parts.push(`kept ${kept.join(', ')}`);
+  if (rep.unstored?.length) parts.push(`not stored ${rep.unstored.map((u) => `${u.count} ${u.name}`).join(', ')} (still carried)`); // Track RF46
   if (rep.left.length) {
     const why = (name: string): string => {
       const b = rep.blocked?.find((x) => x.item === name);
@@ -3072,4 +3183,30 @@ export function unloadLine(rep: UnloadReport): string {
     return parts.join('; ');
   }
   return line;
+}
+
+/** Track RF46: the unload's line in the game chat at most this many bytes (the whole line goes to the panel and the log). */
+export const UNLOAD_SHORT_BYTES = 160;
+
+/**
+ * Track RF46 (Realm check 43, docs/chat-style.md "Levels and channels"): the unload's end line for the game
+ * chat: what went where in counts (`unloaded: 4 stacks into 1 container; boxed 27 stacks into 1 shulker`), what did not
+ * go and why, junk thrown away, the reason of a stop; no kept list (the panel has the whole line). The whole line when it
+ * fits UNLOAD_SHORT_BYTES. On the Realm the line in the game was 383 characters.
+ */
+export function unloadShort(rep: UnloadReport): string {
+  const full = unloadLine(rep);
+  if (wireSize(full) <= UNLOAD_SHORT_BYTES || rep.reason === 'no_home' || rep.reason === 'no_chests') return full;
+  const stacks = rep.moved.reduce((n, m) => n + Math.ceil(m.count / maxStackOf(m.name)), 0);
+  const chests = new Set(rep.moved.map((m) => m.to)).size;
+  const parts = [stacks > 0 ? `unloaded: ${plural(stacks, 'stack')} into ${chests} container${chests === 1 ? '' : 's'}` : rep.boxed?.length || rep.filled?.length ? 'unloaded: nothing loose' : 'unload: nothing moved'];
+  const boxed = (rep.boxed ?? []).reduce((n, b) => n + b.stacks, 0);
+  if (boxed > 0) parts.push(`boxed ${plural(boxed, 'stack')} into ${plural(rep.boxed!.length, 'shulker')}`);
+  const filled = (rep.filled?.length ?? 0) + rep.boxes;
+  if (filled > 0) parts.push(`${plural(filled, 'full box', 'full boxes')} stored`);
+  if (rep.unstored?.length) parts.push(`not stored ${rep.unstored.map((u) => `${u.count} ${u.name}`).join(', ')}`);
+  if (rep.left.length) parts.push(`left ${rep.left.map((l) => `${l.count} ${l.name}`).join(', ')} (no room)`);
+  if (rep.dropped?.some((d) => d.count > 0)) parts.push(`threw away ${junkLine(rep.dropped.filter((d) => d.count > 0))} (junk)`);
+  if (rep.reason && rep.reason !== 'no_home' && rep.reason !== 'no_chests') parts.push(rep.reason === 'interrupted' ? 'interrupted' : rep.reason);
+  return cutWords(parts.join('; '), UNLOAD_SHORT_BYTES, wireSize);
 }

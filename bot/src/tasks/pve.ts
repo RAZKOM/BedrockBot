@@ -586,10 +586,12 @@ export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel
 /** `jobHome`: the commands that put the bot where the owner wants it: the idle after them stays there. */
 export const PLACING_JOBS: ReadonlySet<string> = new Set(['goto', 'come', 'follow', 'fly', 'tripmend']); // (tripmend: a trip's own mend, Track XP2)
 /**
- * Track RF7 (W12): the jobs that work the home chests (`!unload`, `!chests`): the chests are part of home, so after them
- * the bot is home within homeChestRadius (not JOB_HOME_AT): an unload that ended 13 out among the chests armed the walk home.
+ * Track RF7 (W12): the jobs that work the home chests (`!chests`): the chests are part of home, so after them the bot is
+ * home within homeChestRadius (not JOB_HOME_AT). Track RF46 (Realm check 43): not `!unload` any more: it ends at the last
+ * chest it used, and an owner's `!unload` that ended 23 off home at a field chest left the bot there (a `!put` to the same
+ * chest walked it home); it walks home as `!put` does, as the unload chore does (CHORE_HOME_BACK).
  */
-export const HOME_CHEST_JOBS: ReadonlySet<string> = new Set(['unload', 'chests']);
+export const HOME_CHEST_JOBS: ReadonlySet<string> = new Set(['chests']);
 /** Track RF7: how far from home (blocks, level) jobHome counts the bot home after the jobs `names`. */
 export function jobHomeAt(names: readonly string[], chestRadius: number): number {
   return names.length > 0 && names.every((n) => HOME_CHEST_JOBS.has(n)) ? Math.max(JOB_HOME_AT, chestRadius) : JOB_HOME_AT;

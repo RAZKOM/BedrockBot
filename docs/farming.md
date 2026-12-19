@@ -98,7 +98,11 @@ seed of the crop that stood there (else it notes the cell once in the log).
 - The chest near the field follows the unload rules ([home.md](home.md)): with `autoUnload` off it stores nothing
   unless the inventory is full, and it never stores the food (`foodReserve`) or the seeds (`seedReserve`) the unload
   would keep. With `autoUnload` on, the end of a run also stores the seeds beyond what the field and the reserve want,
-  to the item (96 carrots carried in two stacks against a reserve of 64 store 32, out of the smaller stack).
+  to the item (96 carrots carried in two stacks against a reserve of 64 store 32, out of the smaller stack). It uses the
+  chest it used during the run, one it saw near the start, a chest it stored the field's produce in during the run, or a
+  chest it remembers within 16 blocks of the field. With none it says so and what comes next: `farm: 206 carrot over what
+  I keep not stored: no chest near the field; I take them home` (it walks home with them), `; the home chore stores
+  them` (it is in the home area) or `; home is too far to walk them there (!home go)`.
 - The bot remembers the farmland it has seen, across runs and restarts (for 30 days after it last saw it). A cell it
   saw as farmland that is dirt now (trampled or broken between runs) is tilled and planted again and said (`farm: x y z
   was farmland when I saw it last (3 h ago), dirt now: I till and plant it again`); the end line counts it (`2 farmland

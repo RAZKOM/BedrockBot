@@ -531,7 +531,17 @@ of dumping it all loose into the item's chest.
   reserve). A failed box step (tidy or not) puts what it took back into the chest it came from (`settle`): the partly
   filled box and, for a tidy step, the loose stacks; an interrupted one owes them (`debts`) and the next run
   (`!unload` or the tidy job) puts them back first. Boxes left on the ground are fetched after each failed step and at
-  the end.
+  the end. Track RF46: a tidy step that succeeds puts back with the box what it took out and the box did not hold
+  (`restMoves`: the loose count over the bot's own at the start). Its reserve counts full stacks only, so a bot holding
+  63 of its reserve of 64 took a 28th stack for a box of 27 and walked off with it; the unload's line then said `kept 64
+  carrot` with 127 carried.
+- **The box before the walk** (Track RF46, `spareFirst`, `tidyAfter`): before its deposits, an unload plans them on the
+  chest memory and, when they leave a tidy step due at a chest whose spare is not carried, the chest of spares nearer
+  the bot than that chest and `SPARE_FIRST_FAR` (16) or more from it, takes the empty box first (`unload: took an empty
+  box from x y z before the walk to x y z (N blocks on): its deposit leaves 27 full stacks of carrot to box`). The box
+  is kept for the step (`PlanOptions.keepSpares`; carried, it serves the step and counts as a carried spare even when it
+  is the only one, the stash step's). Before, a trip home walked out to the far chest, back to the chest of spares for the
+  box and out again.
 - Reply: the box step's line, the chore logs `tidy: ...`:
   `boxed 27 stacks of cobblestone from double chest 3 -60 -1 into a shulker (box from chest ...)`.
 

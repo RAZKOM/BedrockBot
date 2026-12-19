@@ -147,10 +147,14 @@ export interface EffectEvent {
  * Track RF43: what the server made of the bite the eater started (setItemUse): `pending` until the own `action` flag (an
  * item in use) answers the click; `using` the server started it; `refused` it did not (the flag off on a packet after the
  * click, or no answer within USE_CONFIRM_TICKS); `ended` the flag went off after `using` (the bite eaten, or cut).
+ * Track RF46: the body is slowed only from `using` on (the inputs since the click re-simulated slowed then).
  */
 export type ItemUseState = 'idle' | 'pending' | 'using' | 'refused' | 'ended';
 
-/** Track RF43: the server answered a bite (ItemUseState); the inputs since were re-simulated when it took the slowdown back. */
+/**
+ * Track RF43: the server answered a bite (ItemUseState); the inputs since were re-simulated (Track RF46: slowed from the
+ * click on when the server started the bite, at walking pace after its end).
+ */
 export interface ItemUseEvent {
   kind: 'use';
   state: ItemUseState;
@@ -242,10 +246,19 @@ export class InputLoop {
   private history: HistoryEntry[] = [];
   private ready = false;
   private skipNext = false;
-  /** Track RF40: an item is in use (setItemUse): the move is slowed as the server slows it. */
+  /**
+   * Track RF40: an item is in use: the move is slowed as the server slows it. Track RF46: only once the server started
+   * the use (its `action` flag on); from the click until then the body walks on at its pace and only the sprint stops.
+   */
   private itemUse = false;
+  /** Track RF46: the eater holds a bite (setItemUse(true) until false): no sprint, as the server's use allows none. */
+  private useHeld = false;
   /** Track RF43: the input whose batch carried the bite's click (setItemUse(true)), and what the server made of it. */
   private useClick: bigint | undefined;
+  /** Track RF46: the first input after the eater let the bite go (setItemUse(false)): the server's use ends there at the latest. */
+  private useLetGo: bigint | undefined;
+  /** Track RF46: the last input a correction set to the server's state (a re-simulation starts after it). */
+  private anchorTick = -1n;
   private useState: ItemUseState = 'idle';
   private handledTeleport = false;
   private corrections = 0;
@@ -349,14 +362,21 @@ export class InputLoop {
    * Track RF40: an item is in use from the next tick on (a bite: EatController), or no longer. The server slows a body
    * using an item (PHYSICS.itemUseScale, no sprint); without it a bite while walking cost 6 corrections on BDS and on
    * the Realm (the model 0.7 to 1.2 ahead).
+   * Track RF46 (Realm check 43): the slowdown waits for the server's start (its `action` flag on, a tick or two after
+   * the click); the inputs since the click are then re-simulated slowed. Until then only the sprint stops (the stop
+   * goes to the server as a flag, so both agree whatever the answer). A click the server drops with no answer at all
+   * slowed the model for USE_CONFIRM_TICKS inputs before: in a farm run with a Hunger effect 33 of 34 corrections came
+   * within 3 s of a bite, 15 of them over 0.3 (0.41 to 0.86), the server always ahead.
    */
   setItemUse(on: boolean): void {
-    this.itemUse = on;
-    // Track RF43: the click goes out with the next input's batch; the server's `action` flag answers it
+    this.useHeld = on;
+    this.itemUse = false;
     if (on) {
+      // Track RF43: the click goes out with the next input's batch; the server's `action` flag answers it
       this.useClick = this.lastTick + 1n;
+      this.useLetGo = undefined;
       this.useState = 'pending';
-    }
+    } else this.useLetGo = this.lastTick + 1n;
   }
 
   /**
@@ -512,7 +532,7 @@ export class InputLoop {
     let simulated = false;
     let moving = true;
     // BDS's own sprint rules (sticky sprint, double-tapped forward): the body sprints when the server will
-    const simCmd: MoveCommand = { ...cmd, sprint: stepSprint(this.sprint, cmd, prev, this.canSprint() && !this.itemUse) };
+    const simCmd: MoveCommand = { ...cmd, sprint: stepSprint(this.sprint, cmd, prev, this.canSprint() && !this.itemUse && !this.useHeld) };
     if (this.itemUse) simCmd.useItem = true;
     // the movement effects on this input (Slow Falling, Levitation, Jump Boost, Speed, Slowness)
     const fx = this.effects.moveAt(tick);
@@ -639,14 +659,32 @@ export class InputLoop {
     this.useRefused(0n);
   }
 
-  /** Track RF43: the server did not start the bite: the inputs from its click on are re-simulated without the slowdown. */
+  /**
+   * Track RF43: the server did not start the bite. Track RF46: the body was never slowed for it (the slowdown waits for
+   * the start), so nothing is re-simulated; the sprint may start again.
+   */
   private useRefused(tick: bigint): void {
     const from = this.useClick ?? this.lastTick;
     this.useState = 'refused';
-    const replayed = this.itemUse ? this.dropItemUse((e) => e.tick >= from) : 0;
     this.itemUse = false;
-    this.log.info(`item use at tick ${from} not started by the server (${tick > 0n ? `flag off at ${tick}` : `no answer in ${USE_CONFIRM_TICKS} ticks`}, now ${this.lastTick}): replayed ${replayed}`);
-    this.emit({ kind: 'use', state: 'refused', tick, replayed });
+    this.useHeld = false;
+    this.log.info(`item use at tick ${from} not started by the server (${tick > 0n ? `flag off at ${tick}` : `no answer in ${USE_CONFIRM_TICKS} ticks`}, now ${this.lastTick})`);
+    this.emit({ kind: 'use', state: 'refused', tick, replayed: 0 });
+  }
+
+  /**
+   * Track RF46: the server started the bite: the inputs from its click until the eater let it go (or now) are slowed and
+   * re-simulated from the click, or from after the last correction since (the server's own state, slowed already).
+   */
+  private useStarted(): number {
+    const from = this.useClick ?? this.lastTick + 1n;
+    const to = this.useLetGo;
+    const inUse = (t: bigint): boolean => t >= from && (to === undefined || t < to);
+    const index = this.history.findIndex((e) => inUse(e.tick) && e.cmd.useItem !== true);
+    if (index < 0) return 0;
+    const entries = this.history.map((e) => ({ ...e, state: cloneBody(e.state) }));
+    for (let i = index; i < entries.length; i++) if (inUse(entries[i]!.tick)) entries[i]!.cmd = { ...entries[i]!.cmd, useItem: true, sprint: false };
+    return this.replayAfterAnchor(entries, index);
   }
 
   /** the inputs `from` picks re-simulated without the item use (the server did not slow them). */
@@ -655,7 +693,16 @@ export class InputLoop {
     if (index < 0) return 0;
     const entries = this.history.map((e) => ({ ...e, state: cloneBody(e.state) }));
     for (let i = index; i < entries.length; i++) if (entries[i]!.cmd.useItem) entries[i]!.cmd = { ...entries[i]!.cmd, useItem: false };
-    return this.replayFrom(entries, index);
+    return this.replayAfterAnchor(entries, index);
+  }
+
+  /**
+   * Track RF46: replayFrom(entries, index), but never over a correction's state: an input a correction set to the
+   * server's state at or after `index` is kept and the replay starts after it (the server's state holds its own use).
+   */
+  private replayAfterAnchor(entries: HistoryEntry[], index: number): number {
+    const anchor = this.anchorTick >= 0n ? entries.findIndex((e) => e.tick === this.anchorTick) : -1;
+    return this.replayFrom(entries, anchor >= index ? anchor + 1 : index);
   }
 
   /**
@@ -666,18 +713,26 @@ export class InputLoop {
    * before; a packet of the input before may be older than the click, so its `off` is no answer).
    */
   private onUseFlag(action: boolean, tick: bigint): void {
-    if (this.useState === 'pending') {
+    // Track RF46: an `on` after the confirmation window ran out (a start that came late) is the start all the same
+    const late = this.useState === 'refused' && action && this.useClick !== undefined && (tick === 0n || tick >= this.useClick);
+    if (this.useState === 'pending' || late) {
       if (action) {
         this.useState = 'using';
-        this.emit({ kind: 'use', state: 'using', tick, replayed: 0 });
+        // Track RF46: slowed from here while the eater holds the bite, and the inputs since its click
+        this.itemUse = this.useLetGo === undefined;
+        if (this.itemUse) this.useHeld = true;
+        const replayed = this.useStarted();
+        if (late) this.log.info(`item use at tick ${this.useClick} started by the server after all (now ${this.lastTick}): replayed ${replayed}`);
+        this.emit({ kind: 'use', state: 'using', tick, replayed });
       } else if (tick > 0n && this.useClick !== undefined && tick >= this.useClick) this.useRefused(tick);
       return;
     }
     if (this.useState === 'using' && !action) {
       this.useState = 'ended';
       // the server stopped slowing the body after that input (an end before the eater's own mark: a cut bite)
-      const replayed = this.itemUse && tick > 0n ? this.dropItemUse((e) => e.tick > tick) : 0;
+      const replayed = tick > 0n ? this.dropItemUse((e) => e.tick > tick) : 0;
       this.itemUse = false;
+      this.useHeld = false;
       this.emit({ kind: 'use', state: 'ended', tick, replayed });
     }
   }
@@ -720,6 +775,7 @@ export class InputLoop {
     const out = applyCorrection(this.history, this.body, server, this.engine, this.world);
     this.body = out.state;
     this.history = out.history;
+    if (out.history.some((e) => e.tick === server.tick)) this.anchorTick = server.tick; // (Track RF46)
     this.corrections++;
     const error = out.predicted ? dist(out.predicted, server.pos) : undefined;
     this.log.info(
