@@ -54,6 +54,11 @@ export interface Sim {
   log: string[];
   deps: FarmDeps;
   watch: TrampleWatch;
+  /**
+   * Track RF40: a walk's last move that falls onto farmland lands a cell past its node, in the move's direction, when
+   * that cell is farmland at the same height (a walk at full pace off a terrace on BDS: 1.11 past the edge).
+   */
+  overshoot?: boolean;
 }
 
 /**
@@ -85,7 +90,13 @@ export function farmSim(w: GenWorld, start: Vec3, hoe: boolean, full = true, che
   const walk = (path: FarmPlan['path']): void => {
     walking = true;
     for (let i = 1; i < path.length; i++) {
-      const n = path[i]!;
+      let n = path[i]!;
+      if (s.overshoot && i === path.length - 1 && path[i - 1]!.feet - n.feet > SAFE_FALL) {
+        const p0 = path[i - 1]!;
+        const o = { ...n, x: n.x + Math.sign(n.x - p0.x), z: n.z + Math.sign(n.z - p0.z) };
+        const f0 = floorOf(n.x, n.y, n.z, n.feet);
+        if (at(floorOf(o.x, o.y, o.z, o.feet))?.name === 'farmland' && at(f0)?.name === 'farmland') n = o;
+      }
       s.pos = { x: n.x + 0.5, y: n.feet, z: n.z + 0.5 };
       const ents = (s.deps.world as { entities?: Map<bigint, { pos: Vec3; item?: ItemStack }> }).entities;
       for (const [id, e] of ents ?? []) {

@@ -29,6 +29,12 @@ export const PHYSICS = Object.freeze({
   impulseScale: 0.98,
   /** Move vector scale while sneaking. */
   sneakScale: 0.3,
+  /**
+   * Move vector scale while an item is in use (a bite; Track RF40, e2e rf40-walkway on BDS 1.26.60): the server's
+   * velocity in a bite, walking or sprinting alike (no sprint), 0.0216 a tick after friction, 0.1833 of the walk's
+   * 0.1179. Measured, not a known constant: 0.2 left the model 0.047 ahead after 13 ticks of a bite.
+   */
+  itemUseScale: 0.1833,
   jumpVelocity: 0.42,
   sprintJumpBoost: 0.2,
   /** Ticks before a held jump key jumps again. */
@@ -327,7 +333,7 @@ function clamp(v: number, lo: number, hi: number): number {
  * The processed move vector the client reports and the server simulates: x = left (+) / right (-),
  * z = forward (+) / back (-); normalized when longer than 1, x 0.3 while sneaking.
  */
-export function moveVectorOf(cmd: Pick<MoveCommand, 'forward' | 'strafe' | 'sneak'>): { x: number; z: number } {
+export function moveVectorOf(cmd: Pick<MoveCommand, 'forward' | 'strafe' | 'sneak' | 'useItem'>): { x: number; z: number } {
   let x = clamp(-cmd.strafe, -1, 1);
   let z = clamp(cmd.forward, -1, 1);
   const len = Math.hypot(x, z);
@@ -338,6 +344,10 @@ export function moveVectorOf(cmd: Pick<MoveCommand, 'forward' | 'strafe' | 'snea
   if (cmd.sneak) {
     x *= PHYSICS.sneakScale;
     z *= PHYSICS.sneakScale;
+  }
+  if (cmd.useItem) {
+    x *= PHYSICS.itemUseScale;
+    z *= PHYSICS.itemUseScale;
   }
   // + 0 turns -0 into 0
   return { x: f32(x) + 0, z: f32(z) + 0 };
@@ -379,7 +389,7 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
   // the 1.49 box and the sneak speed with no sneak key, and no edge rule (that comes with the key only)
   const low = !cmd.sneak && !prev.gliding && heldLow(world, prev.pos);
   s.low = low ? true : undefined;
-  s.sprinting = cmd.sprint && cmd.forward > 0 && !cmd.sneak && !low;
+  s.sprinting = cmd.sprint && cmd.forward > 0 && !cmd.sneak && !low && !cmd.useItem;
 
   const height = s.sneaking || low ? PHYSICS.sneakHeight : PHYSICS.height;
   // water moves the body only when the box shrunk by 0.4 at both ends is in it (BDS 1.26.60)

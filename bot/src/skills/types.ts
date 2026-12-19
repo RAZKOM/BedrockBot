@@ -106,6 +106,13 @@ export interface GotoOptions {
    */
   avoidFarmlandDrops?: boolean;
   /**
+   * Track RF40: a drop move steps off its ledge slowly (FollowerOptions.creepDrops: at most DROP_CREEP a tick off the
+   * edge), so the body lands in the cell planned. The farm's step down a terrace sets it: at walking pace the body flew
+   * 0.81 past the point it left the ledge and touched down 1.11 past the edge, in the cell beyond the landing. Default
+   * false.
+   */
+  creepDrops?: boolean;
+  /**
    * nav/reach.ts: before it ends `unreachable`, ask why (a few searches with the owner's rules lifted) and
    * say it: SkillResult `cause` and `note`. The `!goto` command sets it. Default false.
    */

@@ -166,7 +166,11 @@ move 1e-4 on the float32 box).
 
 ### What the model does not cover
 
-Cobweb / powder snow / soul sand / honey speed factors, slime bounce, flow push, underwater travel and sprint swimming,
+A body set down inside a block's box (a `/tp` into a top slab's upper half: the body stands at the cell's floor under
+the slab's top half). The model's collision skips a box the body already overlaps, so two step-ups can lift it onto the
+slab, where the server holds it: on the Realm 20 corrections and `the server held me` after such a `/tp` (Realm check 38,
+the walkway's top slab; on BDS the same `/tp` left the body there and its walk ended `unreachable` with no correction).
+Only a teleport puts a body there; not modelled. Cobweb / powder snow / soul sand / honey speed factors, slime bounce, flow push, underwater travel and sprint swimming,
 creative flight, riding; the movement-speed attribute beyond what Speed and Slowness do to it; effects other than the
 ones in "Effects", and those in water, lava or on a ladder or vine, and Speed's air acceleration (none of it measured).
 (The elytra glide is modelled: "Gliding".)
@@ -192,6 +196,18 @@ against the server's own per-tick trace (`test/e2e/fall-effects.test.ts`):
 Without the effects the prediction was corrected all through such a move: a fall from 60 under Slow Falling 26 times,
 Levitation 5 to 8, a walk under Speed or Slowness 3 to 10, a glide under Slow Falling 76; with them every case had 0
 (decision 0003 "Addendum: effects").
+
+### Using an item
+
+The server slows a body that uses an item (a bite): measured on BDS 1.26.60 (e2e `rf40-walkway`, a carrot eaten while
+walking and while sprinting, Track RF40), its velocity after the ground's friction fell to 0.0216 a tick in both, the
+walk's 0.1179 x 0.1833, with no sprint. Without it in the model every walking bite cost 6 corrections, the model 0.7 to
+1.2 ahead (on the Realm the same: 6 in a row on a 113-block walk). The eater (`EatController`) calls
+`InputLoop.setItemUse(true)` with its click and `false` once the food's use ticks are over (the inventory says so a tick
+or two later); while it is on, each input carries `MoveCommand.useItem` (the history keeps it for replays), the move
+vector is scaled by `PHYSICS.itemUseScale` (0.1833, measured: 0.2 left the model 0.047 ahead after 13 ticks) and the
+body does not sprint. A walking bite now gets 2 or 3 corrections of about 0.02 (the server corrects any error over about
+0.01), one of 0.12 at a bite's end in 1 of 4.
 
 A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
 what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,
@@ -360,6 +376,9 @@ writes the traces).
   face, near the origin and at x 9600: falls beside a column, a fall pressed into it, walks along a wall, a walk at a
   lone block's side, the sneak stop on a pillar's top; each case's server end position and the corrections it cost
   (`FACE_OUT=<file>` writes them as JSON, `FACE_CASES=fall,corner` runs some of them).
+- e2e `rf40-walkway.test.ts` (bds-home): a carrot eaten while walking and sprinting (food 10, difficulty easy for the
+  case), the corrections each bite cost (`RF40_PROBE=1` prints them, and runs the `slab` probe: a body set down in a
+  slab's cell). Unit `rf40.test.ts`: the move under `useItem`, the eater's marks.
 
 The physics server (flat world, truth pack, port 19144):
 

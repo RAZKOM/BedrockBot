@@ -305,6 +305,8 @@ export interface EatResult {
 export interface EatLoop {
   readonly state: { pos: Vec3; ready: boolean };
   waitTicks(n: number): Promise<void>;
+  /** Track RF40: the item is in use (the input loop slows the move as the server does). */
+  setItemUse?(on: boolean): void;
 }
 
 export interface EatInventory {
@@ -468,17 +470,30 @@ export class EatController {
     const stack0 = inv.slots[slot];
     if (stack0?.name !== pick.name) return { ...base, reason: 'interrupted' };
     const count0 = stack0.count;
-    const food0 = this.d.self.food;
-    const health0 = this.d.self.health;
+    source.queue('inventory_transaction', useItemTransaction({ hotbarSlot: slot, held: this.held(slot), eye: this.eye() }));
+    loop.setItemUse?.(true);
+    try {
+      return await this.using(pick, slot, prev, { food0: this.d.self.food, health0: this.d.self.health, count0, base }, opts);
+    } finally {
+      loop.setItemUse?.(false);
+    }
+  }
+
+  /** the bite under way: wait for it to end (eaten, cut, or out of time). */
+  private async using(pick: { slot: number; name: string; info: FoodInfo }, slot: number, prev: number, at: { food0: number; health0: number; count0: number; base: EatResult }, opts: EatOptions): Promise<EatResult> {
+    const { loop, inventory: inv, hotbar, source } = this.d;
+    const { food0, health0, count0, base } = at;
+    this.log.info(`eat: ${pick.name} from slot ${slot}${base.fetched ? ' (fetched)' : ''}, food ${food0}, health ${health0}`);
     let lastHealth = health0;
     const hardHit = opts.hardHit ?? 4;
-    source.queue('inventory_transaction', useItemTransaction({ hotbarSlot: slot, held: this.held(slot), eye: this.eye() }));
-    this.log.info(`eat: ${pick.name} from slot ${slot}${base.fetched ? ' (fetched)' : ''}, food ${food0}, health ${health0}`);
     const limit = (pick.info.ticks ?? 32) + 15;
     let ticks = 0;
     let outcome: EatReason | 'ok' | undefined;
+    // Track RF40: the server ends the use after the food's use ticks; the inventory says so a tick or two later
+    const useTicks = pick.info.ticks ?? 32;
     for (; ticks < limit; ticks++) {
       await loop.waitTicks(1);
+      if (ticks + 1 >= useTicks) loop.setItemUse?.(false);
       const now = inv.slots[slot];
       if (this.d.self.food > food0 || now?.name !== pick.name || now.count < count0) {
         outcome = 'ok';
@@ -498,6 +513,7 @@ export class EatController {
         break;
       }
     }
+    loop.setItemUse?.(false); // (the server ended the use: the move is no longer slowed)
     if (outcome === 'ok') {
       // the attribute update can trail the inventory change by a tick
       for (let i = 0; i < 5 && this.d.self.food <= food0; i++) await loop.waitTicks(1);

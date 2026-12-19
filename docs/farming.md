@@ -51,8 +51,10 @@ It never digs a way to the crops and never jumps or drops onto farmland while an
 trample the field; a farmland block trampled anyway is tilled and planted again when the bot carries a hoe. On a field
 of terraces where the only way down to a part of the field (or back to the chest) is a step down onto the crops, it
 takes that step only with a hoe, one terrace at a time: it picks the landing cell along the edge (a ripe crop first, a
-young one last), harvests a ripe crop there first, steps down, and when the landing trampled the cell (about 1 in 4)
-tills it and plants the seed back at once; the end line counts the steps. Without a hoe those cells are left and said
+young one last), harvests a ripe crop there first, steps down slowly so it lands on that cell, and when the landing
+trampled the cell (about 1 in 3) tills it and plants the seed back at once; a trampled landing is a step made like any
+other. The end line counts the steps and the landings it mended (`stepped down a terrace onto farmland 11 times (the
+only way), 5 landings trampled and tilled again`); a part of the field no step reached is said with why. Without a hoe those cells are left and said
 (`farm: 48 farmland left: the only way to them drops onto farmland (a path or steps down the terraces lets me reach
 them, or a hoe: I step down and till what the landing tramples)`), and when the chest is the one only reached that way
 the job stops and says so. Empty farmland the run did not plant is counted at the end (`10 empty farmland left (not

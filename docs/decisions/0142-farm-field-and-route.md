@@ -127,3 +127,13 @@ The other walks (`!goto`, `!home go`, the chores) had no farmland rule since Tra
 field's top trampled a cell. They price such a landing again (200 ticks, out of the bound, so a goal on the landing
 cell weighs it as one past it), and the same watch tills and plants a cell they trampled when a hoe and the seed of
 the crop that stood there are carried, else notes it once in the log.
+
+## Addendum (2026-12-19): a step down is judged by the body, and creeps (Track RF40)
+
+On the Realm (check 38) a step down whose landing trampled its cell ended its goto `unreachable` (the trampled cell is
+a full block, the body a block over the goal's node), and the farm gave the stand up with the hoe-less words while the
+watch tilled the landing. A step is now judged by where the body touched down (the farmland watch keeps the
+touchdowns): a landing is a step made, trampled or not, and the walk to the stand goes on. Its goto creeps off the ledge
+(`creepDrops`): a step at walking pace touched down 1.11 past the edge on BDS, every time the cell past the one chosen;
+creeping, 0.33 past it, the chosen cell, for 9 to 16 ticks more. The trample rate is the same either way (about 3 in
+10), and the same with air or dirt under the landing farmland, dry or wet.

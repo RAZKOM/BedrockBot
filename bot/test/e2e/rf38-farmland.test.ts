@@ -14,6 +14,11 @@
 //   repair   the same walk with the dirt cell tilled again (no other way): the walks land on farmland; the first one
 //            that tramples its cell (1 in 4 on BDS) tills and plants it again at once (before: left as dirt).
 //   nohoe    the same with no hoe: the trampled cell left and said once in the log.
+//   steps    Track RF40 (Realm check 38): T2 young, T1 ripe, `!farm` from T2 with a hoe: the run steps down onto T1;
+//            again (T1 ripe again) until a landing tramples its cell. Each run ends done with T1 harvested and planted,
+//            every step counted (a trampled landing ended its goto `unreachable`: before, the stand was left with the
+//            no-hoe line and T1 said left), the end line counts the landings mended; each step lands on the cell its
+//            line names (before: a cell past the one planned, 1.11 past the edge, every time).
 // RF38_BEFORE=1: a run of the base source (the notes say `before`). Env: HOME_* (home-truth.ts), RF38_ONLY=a,b.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -319,6 +324,74 @@ describe.skipIf(!E2E)("@bds Track RF38: the Realm check's terraced field and far
     expect(now.crop[0]?.replace(/^minecraft:/, '')).toBe('carrots');
     expect(last.logs.some((l) => /walk: trampled the farmland at .*; tilled and planted carrot again/.test(l))).toBe(true);
   }, 600_000);
+
+  it.skipIf(skip('steps'))('steps: `!farm` steps down onto T1; a landing that tramples is a step made, mended and counted; it lands on the cell named (Track RF40)', async () => {
+    const b = bot!;
+    const t1 = FARMLAND.filter((k) => k.split(',')[1] === '68');
+    const t2 = FARMLAND.filter((k) => k.split(',')[1] === '69');
+    const set = (keys: string[], growth: number): string[] =>
+      keys.flatMap((k) => {
+        const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+        const p = at(x, y, z);
+        return [`setblock ${p.x} ${p.y} ${p.z} farmland ["moisturized_amount"=7]`, `setblock ${p.x} ${p.y + 1} ${p.z} carrots ["growth"=${growth}]`];
+      });
+    const runs: { end: string; line: string; steps: number; trampled: number; named: string[]; landed: string[]; left: number; noHoe: number }[] = [];
+    for (let run = 0; run < 8; run++) {
+      await b.truth.ok('clear', [b.name]);
+      await sendAll(b, [...set(t2, 0), ...set(t1, 7)]);
+      await b.truth.ok('give', [b.name, 'iron_hoe', 1]);
+      await b.truth.ok('give', [b.name, 'carrot', 16]);
+      await teleport(b, at(369.5, 69.9375, -38.5));
+      await b.built.mobility!.loop.waitTicks(20);
+      const w = watch(b);
+      const n = b.said.length;
+      const logFrom = b.logs.length;
+      const t0 = Date.now();
+      await b.command('!farm');
+      const proc = await until(() => b.processes.find('farm')[0] as FarmProcess | undefined, 20_000, 'farm process');
+      const end = await Promise.race([proc.result, new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 300_000))]);
+      if (end === 'timeout') await b.command('!stop');
+      await b.built.mobility!.loop.waitTicks(20);
+      w.off();
+      const line = proc.task.endLine();
+      const logs = b.logs.slice(logFrom).map((l) => l.replace(/^\S+ \w+ /, ''));
+      const said = b.said.slice(n);
+      const named: string[] = [];
+      for (const l of logs) {
+        const m = /farm: stepped down onto the farmland at (-?\d+) (-?\d+) (-?\d+)/.exec(l);
+        if (m) named.push(`${Number(m[1]) - D.x} ${Number(m[2]) - D.y} ${Number(m[3]) - D.z}`);
+      }
+      const after = await terraces(b);
+      const left = after.filter((c) => c.p.y === 68 && FARMLAND.includes(`${c.p.x},${c.p.y},${c.p.z}`) && (c.soil !== 'farmland' || c.crop !== 'carrots' || c.growth >= 7)).length;
+      const st = proc.task.stats as typeof proc.task.stats & { landings?: number; landingsTrampled?: number };
+      const r = {
+        end: String(end),
+        line,
+        steps: st.landings ?? 0,
+        trampled: w.trampled.length,
+        named,
+        landed: w.landings.filter((l) => l.p.y === 68).map((l) => `${l.p.x} ${l.p.y} ${l.p.z}`),
+        left,
+        noHoe: said.filter((l) => l.includes('drops onto farmland (it would trample it)')).length,
+      };
+      runs.push(r);
+      notes.push(`steps${BEFORE ? ' (before)' : ''} run ${run + 1}: ${r.end} in ${((Date.now() - t0) / 1000).toFixed(0)} s; steps ${r.steps}, landings seen ${r.landed.join(', ') || 'none'}, named ${r.named.join(', ') || 'none'}, trampled ${r.trampled}; T1 cells not done ${r.left}; no-hoe lines ${r.noHoe}; ${line}`);
+      notes.push(...logs.filter((l) => /stepped down onto|walk: trampled|no step down|drops onto farmland/.test(l)).slice(0, 8).map((l) => `  ${l}`));
+      if (r.trampled > 0) break;
+    }
+    for (const r of runs) {
+      expect(r.end).toBe('done');
+      expect(r.left).toBe(0);
+      expect(r.noHoe).toBe(0);
+      expect(r.steps).toBeGreaterThanOrEqual(1);
+      expect(r.named.length).toBe(r.steps);
+      expect(r.landed.slice(0, r.named.length)).toEqual(r.named); // each step landed on the cell its line names
+      expect(r.line).not.toMatch(/chosen:/);
+    }
+    const hit = runs.find((r) => r.trampled > 0);
+    expect(hit, 'no landing trampled in 8 runs (about 1 in 3 each)').toBeDefined();
+    expect(hit!.line).toMatch(/stepped down a terrace onto farmland (once|\d+ times) \(the only way\), (1 landing|\d+ landings) trampled and tilled again/);
+  }, 1_800_000);
 
   it.skipIf(skip('nohoe'))('nohoe: the same with no hoe: the trampled cell left and said once (before: said nowhere)', async () => {
     const b = bot!;

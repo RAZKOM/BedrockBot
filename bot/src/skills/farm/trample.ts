@@ -11,6 +11,11 @@
 // collision box: 4 of 4 on BDS), then the walk goes on. Without them the cell is said once in the log. The farm's own
 // landing down a terrace (farmer.ts `dropDown`) names its seed first (`expect`: the cell was harvested before the drop)
 // and waits for the watch (`settle`).
+//
+// Track RF40 (Realm check 38): the watch also keeps where the body last touched down (`landedSince`: the soil cell
+// under the feet on the first tick on the ground after one in the air, else a cell trampled under it), so the farm's
+// step down judges the step by the body: a landing that trampled its cell (a full dirt block then, the walk's goal one
+// block lower than the feet: the goto ended `unreachable`) is a step made, and the line names the cell landed on.
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, Vec3 } from '../../world/types.ts';
 import { cropOf, posKey } from './crops.ts';
@@ -60,6 +65,16 @@ export interface TrampleStats {
   failed: number;
 }
 
+/** Track RF40: where the body touched down: the soil cell under the feet, the feet's y, the tick. */
+export interface Touchdown {
+  soil: Vec3;
+  feet: number;
+  tick: number;
+}
+
+/** Track RF40: touchdowns kept (the farm asks for the one of its step, a few ticks old). */
+const TOUCHDOWNS_KEPT = 16;
+
 interface Pending {
   soil: Vec3;
   /** the tick the trample was seen. */
@@ -82,6 +97,9 @@ export class TrampleWatch {
   private readonly noted = new Set<string>();
   private lastWalk = -Infinity;
   private running = false;
+  /** Track RF40: the body was in the air on the last step; the touchdowns since (newest last). */
+  private airborne = false;
+  private readonly touchdowns: Touchdown[] = [];
 
   private readonly d: TrampleDeps;
 
@@ -96,9 +114,29 @@ export class TrampleWatch {
     return this.running;
   }
 
-  /** Called every tick: a walk under way now. */
+  /** Called every tick: a walk under way now; a touchdown after a tick in the air (Track RF40). */
   step(): void {
     if (this.d.walking()) this.lastWalk = this.d.tick();
+    const b = this.d.body();
+    if (!b) return;
+    if (!b.onGround) this.airborne = true;
+    else if (this.airborne) {
+      this.airborne = false;
+      this.touchdown({ x: Math.floor(b.pos.x), y: Math.floor(b.pos.y - 0.01), z: Math.floor(b.pos.z) }, b.pos.y);
+    }
+  }
+
+  private touchdown(soil: Vec3, feet: number): void {
+    this.touchdowns.push({ soil, feet, tick: this.d.tick() });
+    if (this.touchdowns.length > TOUCHDOWNS_KEPT) this.touchdowns.shift();
+  }
+
+  /**
+   * Track RF40: the first touchdown at or after tick `since` with the feet lower than `below` (the take-off's feet less
+   * half a block: a step down, not a hop on the take-off's own level); a trample seen under the body counts as one.
+   */
+  landedSince(since: number, below = Infinity): Touchdown | undefined {
+    return this.touchdowns.find((t) => t.tick >= since && t.feet < below);
   }
 
   stop(): void {
@@ -146,6 +184,8 @@ export class TrampleWatch {
     const gone = this.cropsGone.get(posKey(above));
     const crop = gone && now - gone.tick <= CROP_MEMORY_TICKS ? gone.crop : cropOf(this.d.world.blockAt(above)?.name)?.block;
     this.stats.trampled++;
+    // (a trample is a touchdown on that cell: the sims and a body whose air tick the step missed)
+    if (!this.touchdowns.some((t) => now - t.tick <= TRAMPLE_GAP_TICKS && posKey(t.soil) === posKey(p))) this.touchdown({ ...p }, p.y + 0.9375);
     this.queue.push({ soil: { ...p }, tick: now, crop });
     if (!this.running) void this.work();
   }

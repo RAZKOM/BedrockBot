@@ -43,7 +43,21 @@ export interface FollowerOptions {
    * carries the body about 0.2 farther a jump (PHYSICS.sprintJumpBoost) and costs 0.2 food exhaustion a jump. Default false.
    */
   sprintJump?: boolean;
+  /**
+   * Track RF40: a drop move's step off the ledge creeps: forward pressed only while the body's speed after the press stays
+   * at DROP_CREEP or less (blocks a tick), so the fall's coast carries it at most about 0.4 past the point it leaves the
+   * ledge and it lands in the cell planned. Default false (the drop rule below creeps only from a sprint).
+   */
+  creepDrops?: boolean;
 }
+
+/**
+ * Track RF40: the most a creeping step off a ledge moves a tick (blocks). On BDS a walk off a terrace (forward held,
+ * 0.211 a tick off the edge) touched down 1.11 past the ledge's edge, every time: the cell beyond the one planned.
+ */
+export const DROP_CREEP = 0.11;
+/** the speed one tick of forward adds on the ground at walking pace (0.1 x 0.98: the walk's 0.216 a tick at rest). */
+const WALK_ACCEL = 0.098;
 
 /** a sprint-jump only with the straight line to the aim at least this long (blocks): the jump flies about 4. */
 export const SPRINT_JUMP_AIM = 4.5;
@@ -214,6 +228,8 @@ export class PathFollower {
   private backing: boolean | undefined;
   /** the path has sneak moves (the low-ceiling check runs only then). */
   private readonly hasSneak: boolean;
+  /** Track RF40: a drop's step off its ledge creeps (FollowerOptions.creepDrops). */
+  private readonly creepDrops: boolean;
 
   constructor(path: readonly PathNode[], grid: NavGrid, opts: FollowerOptions = {}) {
     if (path.length === 0) throw new Error('empty path');
@@ -227,6 +243,7 @@ export class PathFollower {
     this.pressGuard = opts.guard ?? new PressGuard();
     this.cellCost = opts.cellCost;
     this.edgeSneak = opts.edgeSneak ?? true;
+    this.creepDrops = opts.creepDrops ?? false;
     this.index = path.length > 1 ? 1 : 0;
     this.hasSneak = path.some((n) => n.move === 'sneak');
     this.suffix = new Array<number>(path.length).fill(0);
@@ -397,8 +414,11 @@ export class PathFollower {
     if (target.move === 'drop') {
       if (s.onGround) {
         // creep off the edge (slower into a cell beside lava: the fall's coast carried the body 0.23 past the
-        // landing's centre into the lava beside it, lava:11:10)
+        // landing's centre into the lava beside it, lava:11:10). (`speed` is the velocity left after the ground's
+        // friction, 0.546 of the tick's move: at walking pace 0.118, under 0.12, so a walk steps off at full pace.)
         if (speed > (this.hazardBeside(target) ? HAZARD_TURN_SPEED : 0.12) && dTarget < 1.2) forward = 0;
+        // Track RF40: on the ledge, forward only while the move after the press stays at DROP_CREEP or less
+        if (this.creepDrops && p.y > target.feet + 0.5 && speed + WALK_ACCEL > DROP_CREEP) forward = 0;
       } else if (dTarget - speed * AIR_COAST < 0.05) {
         forward = 0;
       }
@@ -970,10 +990,11 @@ export class PathFollower {
   /**
    * the move into `n` is a drop the body creeps off at HAZARD_TURN_SPEED (lava or a hazard beside the
    * landing): one forward press each DOUBLE_TAP_GUARD + 1 ticks, about 0.02 blocks a tick (the cave fixture: 0.62 blocks
-   * in 33 ticks). The navigator's move timeout counts it (DROP_CREEP_TICKS).
+   * in 33 ticks). The navigator's move timeout counts it (DROP_CREEP_TICKS). Track RF40: every drop with `creepDrops`
+   * (on BDS 9 to 16 ticks more than a step off at walking pace).
    */
   creepsInto(n: PathNode): boolean {
-    return n.move === 'drop' && this.hazardBeside(n);
+    return n.move === 'drop' && (this.creepDrops || this.hazardBeside(n));
   }
 
   private hazardBeside(n: PathNode): boolean {

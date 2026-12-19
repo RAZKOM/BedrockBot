@@ -45,6 +45,8 @@ export interface LiquidCell {
  *   this many ticks from this tick on (recorded in the history so replays reproduce it)
  * - `effects`: the bot's movement effects on this input (effects.ts; the input loop sets them from the server's
  *   `mob_effect` packets, the history keeps them so replays reproduce them)
+ * - `useItem` (Track RF40): an item is in use (a bite): the move is scaled by PHYSICS.itemUseScale and the body does
+ *   not sprint, as the server slows it (the input loop sets it from `setItemUse`, the history keeps it)
  */
 export interface MoveCommand {
   forward: number;
@@ -57,6 +59,7 @@ export interface MoveCommand {
   glide?: boolean;
   boostStart?: number;
   effects?: MoveEffects;
+  useItem?: boolean;
 }
 
 export const IDLE_COMMAND: Readonly<MoveCommand> = Object.freeze({

@@ -1301,6 +1301,7 @@ export class Navigator {
       closeDoors: options.closeDoors ?? false,
       closeTrapdoors: options.closeTrapdoors ?? true,
       avoidFarmlandDrops: options.avoidFarmlandDrops ?? false, // the farmer: no fall onto farmland (Track RF37)
+      creepDrops: options.creepDrops ?? false, // Track RF40: the farm's step down lands in the cell planned
       explain: options.explain ?? false,
       retried: options.retried ?? false, // Track RF4: its no-segment line at info
       beside: options.beside ?? false,
@@ -4083,7 +4084,7 @@ export class Navigator {
     a.legFrom = from;
     a.legTo = to;
     const stopAtEnd = to < last || a.status === 'found';
-    a.follower = new PathFollower(a.path.slice(from, to + 1), this.grid, { sprint: a.opts.sprint, sprintJump: a.opts.sprintJump, stopAtEnd, maxTurnDeg: this.maxTurn, guard: a.guard, cellCost: a.pathOpts.cellCost, edgeSneak: this.edgeSneak }); // cellCost, edgeSneak, sprintJump
+    a.follower = new PathFollower(a.path.slice(from, to + 1), this.grid, { sprint: a.opts.sprint, sprintJump: a.opts.sprintJump, stopAtEnd, maxTurnDeg: this.maxTurn, guard: a.guard, cellCost: a.pathOpts.cellCost, edgeSneak: this.edgeSneak, creepDrops: a.opts.creepDrops }); // cellCost, edgeSneak, sprintJump, creepDrops
     a.passedAbs = from;
     a.aimAbs = from;
     a.passTick = a.t;

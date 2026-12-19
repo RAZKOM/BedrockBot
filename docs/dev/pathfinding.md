@@ -1946,6 +1946,15 @@ long the two goals on the field land). Measured on BDS 1 in 4 one-terrace falls 
 farmland watch (docs/dev/farming.md "Terraced fields") tills and plants a cell the walk trampled, so the price buys a
 short way round, not any detour.
 
+**A step that lands where planned** (Track RF40, `GotoOptions.creepDrops`, follower.ts `DROP_CREEP`). The drop rule
+lets go of forward once the body's speed is over 0.12 blocks a tick, but that speed is the velocity left after the
+ground's friction (0.546 of the tick's move): 0.118 at walking pace, so a walk steps off a ledge at full pace (0.211
+a tick on BDS) and touches down 1.11 past the edge, in the cell past the one planned, every time (the farm's step down
+a terrace on the Realm: 225 planned, 224 landed). With `creepDrops` forward is pressed on the ledge only while the move
+after the press stays at `DROP_CREEP` 0.11 or less: the body leaves the ledge at almost no speed as its box clears it
+and touches down 0.33 past the edge (32 of 32 on BDS), 9 to 16 ticks slower; the move's timeout counts the creep
+(`creepsInto`, `DROP_CREEP_TICKS`). Only the farm's step down sets it.
+
 ### A short walk that digs
 
 Decision record: [../decisions/0072-reachability.md](../decisions/0072-reachability.md) "Addendum: a short walk that

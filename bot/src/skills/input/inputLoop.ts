@@ -219,6 +219,8 @@ export class InputLoop {
   private history: HistoryEntry[] = [];
   private ready = false;
   private skipNext = false;
+  /** Track RF40: an item is in use (setItemUse): the move is slowed as the server slows it. */
+  private itemUse = false;
   private handledTeleport = false;
   private corrections = 0;
   private motions = 0;
@@ -315,6 +317,15 @@ export class InputLoop {
   /** Change the desired motion from the next tick on (unspecified fields keep their value). */
   setCommand(c: Partial<MoveCommand>): void {
     this.cmd = { ...this.cmd, ...c };
+  }
+
+  /**
+   * Track RF40: an item is in use from the next tick on (a bite: EatController), or no longer. The server slows a body
+   * using an item (PHYSICS.itemUseScale, no sprint); without it a bite while walking cost 6 corrections on BDS and on
+   * the Realm (the model 0.7 to 1.2 ahead).
+   */
+  setItemUse(on: boolean): void {
+    this.itemUse = on;
   }
 
   /** Release all movement keys (keeps yaw and pitch). */
@@ -459,7 +470,8 @@ export class InputLoop {
     let simulated = false;
     let moving = true;
     // BDS's own sprint rules (sticky sprint, double-tapped forward): the body sprints when the server will
-    const simCmd: MoveCommand = { ...cmd, sprint: stepSprint(this.sprint, cmd, prev, this.canSprint()) };
+    const simCmd: MoveCommand = { ...cmd, sprint: stepSprint(this.sprint, cmd, prev, this.canSprint() && !this.itemUse) };
+    if (this.itemUse) simCmd.useItem = true;
     // the movement effects on this input (Slow Falling, Levitation, Jump Boost, Speed, Slowness)
     const fx = this.effects.moveAt(tick);
     if (fx) simCmd.effects = fx;

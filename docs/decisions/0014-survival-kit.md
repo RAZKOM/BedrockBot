@@ -80,8 +80,9 @@ surv-avoid; 11 tests each, 95.6 s and 96.8 s).
 
 ## Open points
 
-- Eating while walking is avoided, not fixed: the input loop could apply the item-use slowdown so a walking bite
-  costs no corrections.
+- Eating while walking is avoided where it can be; an urgent bite still goes in during a walk, and since Track RF40 the
+  input loop applies the item-use slowdown (`setItemUse`, docs/movement.md "Using an item": 0.1833 of the walk, no
+  sprint, measured on BDS): a walking bite costs 2 or 3 corrections of about 0.02 instead of 6 of 0.7 to 1.2.
 - The armour response logs a harmless warning in world/containers.ts (unknown slot of the screen window); armour and
   drops bypass `Containers.move`.
 - Two Containers in one process would share request ids from -1 down; the kit creates the afk task's Containers (none
