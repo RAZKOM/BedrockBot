@@ -134,8 +134,10 @@ export class GetController {
   /**
    * Track EV1 (decision 0176): `!get silk_touch_pickaxe`: a Silk Touch book out of the chests at home on a diamond
    * pickaxe at an anvil (chat/commands-vault.ts, tasks/process/silk.ts); an error line when no book can be there.
+   * Track ST1: with no Silk Touch book at home, Silk Touch at an enchanting table (tasks/process/silk-table.ts): `start`
+   * is its plan line (what it makes and what it spends), said before anything moves; `from` the status's words.
    */
-  silkPickaxe: (() => { process: Process; done: Promise<{ ok: boolean; line: string } | undefined> } | { error: string }) | undefined;
+  silkPickaxe: (() => { process: Process; done: Promise<{ ok: boolean; line: string } | undefined>; start?: string; from?: string } | { error: string }) | undefined;
   /** Track BK1: the stock step running (`!get stop`, `!get status`). */
   stockJob: { item: string; n: number; from: string; process: Process; startedAt: number } | undefined;
 
@@ -188,8 +190,8 @@ export class GetController {
     this.obtain?.stop();
     this.stopStock();
     this.clearJob();
-    reply('getting a silk_touch_pickaxe: a Silk Touch book from the chests at home on a diamond pickaxe at the anvil');
-    const job = { item: 'silk_touch_pickaxe', n: 1, from: 'a book and an anvil', process: r.process, startedAt: Date.now() };
+    reply(r.start ?? 'getting a silk_touch_pickaxe: a Silk Touch book from the chests at home on a diamond pickaxe at the anvil');
+    const job = { item: 'silk_touch_pickaxe', n: 1, from: r.from ?? 'a book and an anvil', process: r.process, startedAt: Date.now() };
     this.stockJob = job;
     void r.done.then((x) => {
       if (this.stockJob === job) this.stockJob = undefined;

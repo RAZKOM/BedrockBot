@@ -67,3 +67,12 @@ said. Decided:
   flight kit's); that stays later work.
 - `!get silk_touch_pickaxe` says plainly that no Silk Touch book is at home when the books read have none, and the job's
   away note carries that reason.
+
+## Addendum (2026-12-18): a Silk Touch pickaxe with no book at home (Track ST1)
+
+`!get silk_touch_pickaxe` with no Silk Touch book at home now makes Silk Touch at an enchanting table (decision 0163
+addendum): the plan and its price are said first, then the table by home is used, or the bot's own enchanting corner is
+set up, and books are rolled until Silk Touch, up to `silkRollLevels` levels. A Silk Touch book at home still goes first
+(the anvil path, 4 levels). The vault chore does the table path by itself only with `silkByTable` (off) on, as a chore
+that spends levels and sets blocks down should be checked on a Realm first; the command works regardless. The vault's
+line without a book says what makes one: `(!get silk_touch_pickaxe makes one at an enchanting table)`.

@@ -6,11 +6,12 @@
 // with a diamond pickaxe at an anvil.
 //   books     the chest memory counts the Silk Touch books of every chest it read (ChestRecord.silk, Track EV1); a chest
 //             read before that was kept holds books of unknown enchantments: the take opens it and reads them (the
-//             withdrawal's choice at the chest refuses every other book). No Silk Touch book: the reply says so (an
-//             enchanting table or a librarian is no part of this job).
+//             withdrawal's choice at the chest refuses every other book). A Silk Touch book the bot carries counts (the
+//             one the enchanting table gave: Track ST1). No Silk Touch book: the enchanting table makes one
+//             (tasks/process/silk-table.ts, Track ST1).
 //   pickaxe   a diamond pickaxe out of the chests at home with no Silk Touch and no Fortune (the anvil never joins the
 //             two), the one with the fewest enchantments and the lowest prior-work penalty first; never the pickaxe the
-//             bot digs with.
+//             bot digs with (Track ST1: or the plain one the table's job took out of them already: `pick`).
 //   cost      the book's Silk Touch costs 4 levels (Silk Touch's multiplier 8, halved for a book) plus both pieces'
 //             prior-work penalties: the book and the pickaxe with the lowest penalties are taken (skills/items/anvil.ts
 //             combineOp, checkOp: the levels and the 40-level limit checked before anything is paid).
@@ -94,11 +95,17 @@ export function booksAtHome(records: readonly ChestRecord[], skip?: (r: ChestRec
  * ...)`; books not read yet: how many.
  */
 export function noSilkBookWords(s: SilkStock, books: number): string {
-  const makes = 'an enchanting table or a librarian makes one; I do neither';
+  const makes = SILK_TABLE_HINT;
   if (s.unread > 0) return `no Silk Touch book came out of the chests at home (${plural(s.unread, 'book')} not read yet)`;
   if (books > 0) return `no Silk Touch book at home (the ${plural(books, 'enchanted book')} there ${books === 1 ? 'has' : 'have'} none; ${makes})`;
   return `no Silk Touch book at home (${makes})`;
 }
+
+/**
+ * Track ST1: what makes a Silk Touch book (before: `an enchanting table or a librarian makes one; I do neither`; the bot
+ * makes one at an enchanting table now, tasks/process/silk-table.ts).
+ */
+export const SILK_TABLE_HINT = '!get silk_touch_pickaxe makes one at an enchanting table';
 
 /** The chest-memory rule of the book's take: a chest known to hold no Silk Touch book is never opened for one. */
 export function noSilkThere(r: ChestRecord): boolean {
@@ -114,7 +121,7 @@ export function silkLine(carried: boolean, s: SilkStock): string {
   if (carried) return 'Silk Touch pickaxe: carried';
   if (s.books > 0) return `Silk Touch pickaxe: none; ${plural(s.books, 'Silk Touch book')} at home (!get silk_touch_pickaxe)`;
   if (s.unread > 0) return `Silk Touch pickaxe: none; no Silk Touch book known at home (${plural(s.unread, 'book')} not read yet: !get silk_touch_pickaxe reads them)`;
-  return 'Silk Touch pickaxe: none; no Silk Touch book at home (an enchanting table or a librarian makes one; I do neither)';
+  return 'Silk Touch pickaxe: none; no Silk Touch book at home (!get silk_touch_pickaxe makes one at an enchanting table)';
 }
 
 export interface SilkDeps {
@@ -157,15 +164,24 @@ export interface SilkReport {
 const HEAD = 'get silk_touch_pickaxe: ';
 const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
 
+/** Track ST1: the job's options: the plain diamond pickaxe the table's job took out of the chests at home already. */
+export interface SilkOptions {
+  /** Its player slot (the job takes no other). */
+  pick?: number;
+}
+
 /** The refusal before anything moves (undefined: the job may start). */
-export function silkPrecheck(d: Pick<SilkDeps, 'inventory' | 'records' | 'skip' | 'level' | 'anvil' | 'makeAnvil'>): SilkReport | undefined {
+export function silkPrecheck(d: Pick<SilkDeps, 'inventory' | 'records' | 'skip' | 'level' | 'anvil' | 'makeAnvil'>, o: SilkOptions = {}): SilkReport | undefined {
   const have = silkSlot(d.inventory.slots);
   if (have >= 0) return { ok: true, line: `${HEAD}I carry one already (slot ${have})`, slot: have };
   const s = silkStock(d.records(), d.skip);
-  if (s.books + s.unread === 0) {
+  // Track ST1: a Silk Touch book carried counts (the table's), and so does the pickaxe the table's job carries
+  const bookCarried = d.inventory.slots.slice(0, 36).some((x) => isSilkBook(x));
+  if (o.pick !== undefined && silkBaseOk(d.inventory.slots[o.pick])) s.picks += 1;
+  if (s.books + s.unread === 0 && !bookCarried) {
     const books = booksAtHome(d.records(), d.skip);
     if (books > 0) return { ok: false, line: `${HEAD}${noSilkBookWords(s, books)}${s.picks ? '' : '; no diamond pickaxe either'}` };
-    return { ok: false, line: `${HEAD}no Silk Touch book in the chests at home${s.picks ? '' : ' and no diamond pickaxe'} (an enchanting table or a librarian makes one; I do neither)` };
+    return { ok: false, line: `${HEAD}no Silk Touch book in the chests at home${s.picks ? '' : ' and no diamond pickaxe'} (${SILK_TABLE_HINT})` };
   }
   if (s.picks === 0) return { ok: false, line: `${HEAD}no diamond pickaxe without Fortune in the chests at home to put Silk Touch on` };
   if (!d.anvil() && !(d.makeAnvil && s.iron >= ANVIL_IRON_PLENTY)) return { ok: false, line: `${HEAD}no anvil by home, and ${s.iron} iron (ingots' worth) at home is short of the ${ANVIL_IRON_PLENTY} I make one from` };
@@ -183,10 +199,10 @@ export function silkResult(r: SilkReport): SilkReport & { reason?: string } {
 }
 
 /** The job (see the file comment): the Silk Touch pickaxe in a player slot, or why not. */
-export async function makeSilkPickaxe(d: SilkDeps, cancelled: () => boolean): Promise<SilkReport> {
+export async function makeSilkPickaxe(d: SilkDeps, cancelled: () => boolean, o: SilkOptions = {}): Promise<SilkReport> {
   const log = d.log ?? silentLogger;
   const stop: SilkReport = { ok: false, line: `${HEAD}stopped`, interrupted: true };
-  const pre = silkPrecheck(d);
+  const pre = silkPrecheck(d, o);
   if (pre) return pre;
   // the anvil first: nothing comes out of the chests for a job with no anvil
   let anvil = d.anvil();
@@ -219,7 +235,7 @@ export async function makeSilkPickaxe(d: SilkDeps, cancelled: () => boolean): Pr
   }
   // the pickaxe: out of the chests at home (never one the bot carries: it may be the one it digs with), a plain one first
   // (fewest enchantments, then the lowest prior-work penalty)
-  const p = await d.take(SILK_BASE, { accept: (st) => silkBaseOk(st), rank: (st) => -(10 * (st.enchants?.length ?? 0) + (st.repairCost ?? 0)), ...(d.skip ? { skip: d.skip } : {}) }, cancelled);
+  const p: { slot?: number; why?: string } = o.pick !== undefined && silkBaseOk(d.inventory.slots[o.pick]) ? { slot: o.pick } : await d.take(SILK_BASE, { accept: (st) => silkBaseOk(st), rank: (st) => -(10 * (st.enchants?.length ?? 0) + (st.repairCost ?? 0)), ...(d.skip ? { skip: d.skip } : {}) }, cancelled);
   if (cancelled()) return stop;
   if (p.slot === undefined || !silkBaseOk(d.inventory.slots[p.slot])) return finish({ ok: false, line: `${HEAD}no diamond pickaxe without Fortune came out of the chests at home${p.why ? ` (${p.why})` : ''}; the book stays with me` });
   const pick = p.slot;

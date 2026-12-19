@@ -735,6 +735,15 @@ else one crafted from 3 iron blocks and 4 ingots or 31 ingots, set down on `boxS
 with the prediction. A carried Silk Touch tool is the dig's last choice among those that harvest a block
 (skills/dig/tools.ts `better`, hotbar-moves.ts `digToolScore`), so a block drops as before.
 
+With no Silk Touch book at home (none read, or the books read have none) the job goes to an enchanting table
+(Track ST1, chat/commands-silk-table.ts, docs/dev/enchanting-brewing.md "The enchanting corner" and "Rolling for Silk
+Touch"): `tablePlan` says the plan or the refusal first, then the table by home is used or the bot's own corner is set
+up, and books are rolled until Silk Touch; a Silk Touch book from the rolls goes through `makeSilkPickaxe` with the
+carried book and the pickaxe the rolls looked with (`SilkOptions.pick`: no take from the chests). `ChestRecord.books`
+notes a chest's enchanted books by their enchantments (`booksOf`), written by the same read as `silk`. The vault chore's
+`silk` step takes the table path only with `silkByTable` on and a plan that is ready; `!get silk_touch_pickaxe` takes it
+whatever the setting.
+
 **The panel.** `StorageSummary.vault` (`VaultControl.card`), rendered by the Storage view's `#st-vault` note: the read
 age and free slots, each theme's `have/want` and what it lacks, the bulk boxes, the Silk Touch line and the chore's
 state.

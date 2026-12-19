@@ -25,6 +25,19 @@ import { farmerOf } from './commands-farm.ts';
 import { homeControlOf } from './commands-home.ts';
 import { currentScope } from './scope.ts';
 
+/** Track ST1: the table's enchanter and its one-at-a-time chain, for the Silk Touch rolls (chat/commands-vault.ts). */
+export interface EnchantControl {
+  enchanter: Enchanter;
+  serial<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+const controls = new WeakMap<object, EnchantControl>();
+
+/** The task's enchanter (undefined: `!enchant` is not wired: no walking). */
+export function enchantControlOf(task: object): EnchantControl | undefined {
+  return controls.get(task);
+}
+
 export interface EnchantCommandExtra {
   /** The shared container tracker (tasks/registry.ts): the table's and the stand's windows. */
   containers?: ScreenDeps['containers'] | undefined;
@@ -128,6 +141,7 @@ export function registerEnchantCommands(d: CommandDeps, extra: EnchantCommandExt
     chain = run.catch(() => undefined);
     return run;
   };
+  controls.set(task, { enchanter, serial });
   const homeInReach = (): boolean => homeControlOf(task)?.logistics.inReach().inReach ?? false;
   const find = (name: string, origin: Vec3, radius: number): Vec3[] => world.find((b) => b.name === name, { origin: { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) }, radius, max: 4 }).map((p) => ({ x: p.x, y: p.y, z: p.z }));
   const common = {

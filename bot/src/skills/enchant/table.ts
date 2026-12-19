@@ -80,6 +80,20 @@ export function enchantText(e: Ench): string {
   return d.max > 1 ? `${d.name} ${ROMAN[e.lvl] ?? e.lvl}` : d.name;
 }
 
+/**
+ * Track ST1: the enchanted books among `slots` by their enchantments (`Efficiency IV`; a book of two: `Unbreaking II,
+ * Mending`), for the chest memory (world/cache/chests.ts ChestRecord.books).
+ */
+export function booksOf(slots: readonly (Pick<ItemStack, 'name' | 'count' | 'enchants'> | null | undefined)[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const st of slots) {
+    if (!st || st.count <= 0 || st.name.replace(/^minecraft:/, '') !== 'enchanted_book' || !st.enchants?.length) continue;
+    const k = st.enchants.map((e) => enchantText({ id: e.id, lvl: e.lvl ?? 1 })).join(', ');
+    out[k] = (out[k] ?? 0) + st.count;
+  }
+  return out;
+}
+
 const norm = (s: string): string => s.toLowerCase().replace(/^minecraft:/, '').replace(/[\s-]+/g, '_');
 
 /** An enchantment word (`silk_touch`, `silk touch`, `Fortune`) -> its id, or undefined. */
@@ -187,10 +201,14 @@ export function offerText(o: Pick<Offer, 'enchants'>): string {
   return o.enchants.map(enchantText).join(', ') || 'nothing named';
 }
 
-/** What `!enchant` asks for: the highest it can pay, the cheapest, or one naming an enchantment. */
-export type EnchantAsk = { kind: 'best' } | { kind: 'cheap' } | { kind: 'enchant'; id: number };
-
 export type Choice = { ok: true; offer: Offer; why: string } | { ok: false; why: string };
+
+/**
+ * What `!enchant` asks for: the highest it can pay, the cheapest, or one naming an enchantment. `by` (Track ST1, the
+ * Silk Touch roll: skills/enchant/silk-roll.ts): the caller's own choice over the offers it reads (none taken: the item
+ * and the lapis come back).
+ */
+export type EnchantAsk = { kind: 'best' } | { kind: 'cheap' } | { kind: 'enchant'; id: number } | { kind: 'by'; choose(offers: readonly Offer[], levels: number, lapis: number): Choice };
 
 /** An offer the bot can pay now: the level it needs, and the levels and lapis it takes. */
 export function canPay(o: Offer, levels: number, lapis: number): boolean {
@@ -203,6 +221,7 @@ export function canPay(o: Offer, levels: number, lapis: number): boolean {
  */
 export function chooseOffer(offers: readonly Offer[], ask: EnchantAsk, levels: number, lapis: number): Choice {
   if (offers.length === 0) return { ok: false, why: 'the table offers nothing for it' };
+  if (ask.kind === 'by') return ask.choose(offers, levels, lapis);
   const pay = offers.filter((o) => canPay(o, levels, lapis));
   const costs = offers.map((o) => o.cost).join(', ');
   if (ask.kind === 'enchant') {

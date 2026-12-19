@@ -550,8 +550,8 @@ describe('the Silk Touch pickaxe', () => {
   });
   it('refused before anything moves: no book there, too few levels, no anvil and too little iron', () => {
     const none = silkWorld({ recs: [rec(1, { enchanted_book: 9, diamond_pickaxe: 1 }, { silk: {} })], homeItems: [] });
-    expect(silkPrecheck(none.d)?.line).toBe('get silk_touch_pickaxe: no Silk Touch book at home (the 9 enchanted books there have none; an enchanting table or a librarian makes one; I do neither)'); // Track RF36: the books read said so
-    expect(silkPrecheck(silkWorld({ recs: [rec(1, { diamond_pickaxe: 1 }, { silk: {} })], homeItems: [] }).d)?.line).toBe('get silk_touch_pickaxe: no Silk Touch book in the chests at home (an enchanting table or a librarian makes one; I do neither)');
+    expect(silkPrecheck(none.d)?.line).toBe('get silk_touch_pickaxe: no Silk Touch book at home (the 9 enchanted books there have none; !get silk_touch_pickaxe makes one at an enchanting table)'); // Track RF36: the books read said so
+    expect(silkPrecheck(silkWorld({ recs: [rec(1, { diamond_pickaxe: 1 }, { silk: {} })], homeItems: [] }).d)?.line).toBe('get silk_touch_pickaxe: no Silk Touch book in the chests at home (!get silk_touch_pickaxe makes one at an enchanting table)');
     const low = silkWorld({ recs: [rec(1, { enchanted_book: 1, diamond_pickaxe: 1 })], homeItems: [], level: 3 });
     expect(silkPrecheck(low.d)?.line).toBe('get silk_touch_pickaxe: the book costs 4 levels at the anvil and I have 3');
     const noAnvil = silkWorld({ recs: [rec(1, { enchanted_book: 1, diamond_pickaxe: 1, iron_ingot: 40 })], homeItems: [], anvil: undefined });

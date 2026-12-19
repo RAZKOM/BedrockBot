@@ -36,7 +36,7 @@ All these commands are for the owner and need a bot that can walk.
 | `!get ender_chest [n]` | craft an ender chest from 8 obsidian and an eye of ender, carried or in the chests at home |
 | `!vault` / `!vault status` | the ender vault: each theme box against its kit, the bulk boxes, the free slots ("The ender vault"); `status` adds what the emergency box lacks, the Silk Touch pickaxe and the chore |
 | `!vault fill` / `!vault stop` | fill the vault from the chests at home now (a job), or stop that fill |
-| `!get silk_touch_pickaxe` | put a Silk Touch book from the chests at home on a diamond pickaxe from there, at the anvil by home ("The Silk Touch pickaxe") |
+| `!get silk_touch_pickaxe` | put a Silk Touch book from the chests at home on a diamond pickaxe from there, at the anvil by home; with no such book, make one at an enchanting table ("The Silk Touch pickaxe") |
 
 `!unload`, `!unload junk`, `!put`, `!chests scan`, `!chests sort`, `!bring` and `!vault fill` are jobs: `!stop` ends them, and a fight, the flight from danger
 or the night interrupts them; they go on from where they were afterwards. The panel's **Storage** view searches the
@@ -376,14 +376,49 @@ chest, the vault is the bot's kit that it can reach anywhere.
 ### The Silk Touch pickaxe
 
 The bot picks its carried ender chest up only with a Silk Touch pickaxe; any other pickaxe breaks it into obsidian.
-`!get silk_touch_pickaxe` makes one from what is at home: a Silk Touch book from the chests (the one with the lowest
-anvil cost) and a diamond pickaxe without Fortune, at the anvil by home, for 4 experience levels. It reads chests that
-hold enchanted books not yet read on the way. With no anvil by home it crafts one only when the chests hold at least 62
-ingots' worth of iron, and picks it up again after. It never uses an enchanting table or a librarian, and it never puts
-an elytra on an anvil for this. With `autoVault` on, the chore makes one once when it is at home with 4 levels. Without
-a book at home `!vault status` says so (`Silk Touch pickaxe: none; no Silk Touch book at home ...`), and so does the
-panel. While a Silk Touch pickaxe is carried, the bot digs with a plain pickaxe whenever one does the job, so blocks
-still drop as they always did.
+`!get silk_touch_pickaxe` makes one from what is at home.
+
+**With a Silk Touch book at home**, it puts the book (the one with the lowest anvil cost) on a diamond pickaxe without
+Fortune from the chests, at the anvil by home, for 4 experience levels. It reads chests that hold enchanted books not
+yet read on the way. With no anvil by home it crafts one only when the chests hold at least 62 ingots' worth of iron,
+and picks it up again after. It never puts an elytra on an anvil for this.
+
+**With no Silk Touch book at home**, it makes Silk Touch at an enchanting table. It says the plan and its price first,
+before anything moves:
+
+```
+!get silk_touch_pickaxe
+get silk_touch_pickaxe: no Silk Touch book at home: I make an enchanting table and 15 bookshelves (needs 46 books: have 94), then roll books for Silk Touch (up to 30 levels: I have 41)
+```
+
+- **The table.** An enchanting table within 48 blocks of home is used as it stands, yours too; then the bot sets
+  nothing down. With none, the bot sets up an enchanting corner of its own: the table with 15 bookshelves round it (the
+  most a table counts) on flat natural ground within 48 steps' walk of home. Every block of it stays 3 blocks from your
+  chests, furnaces, machines, the ender chest and anything you built, and it never stands where it would close a way
+  (nor make one over its bookshelves). The table takes 4 obsidian, 2 diamonds and a book, each bookshelf 6 planks and 3
+  books; the bot takes them from the chests at home and crafts them (books from paper and leather when the chests hold
+  too few books). What is missing is said instead of the plan. The corner is the bot's own and stays; the `enchanting`
+  waypoint marks it, and `!enchant <item> at enchanting` uses it too.
+- **The rolls.** A table offers three enchantments for the item on it, and the offers change only when something is
+  enchanted there. Each round the bot puts a plain diamond pickaxe from the chests at home on the table (never the one
+  it digs with) and reads its offers: one with Silk Touch that its levels pay is taken, and that pickaxe is the result.
+  Else it enchants a book with the cheapest offer (1 level, 1 lapis), which brings new offers for the next round. A
+  book that gets Silk Touch goes onto the pickaxe at the anvil (4 levels more). A Silk Touch offer its levels do not
+  pay yet is never rolled away: the bot stops and says the level it needs. On a test server it took 2 to 20 levels and as
+  much lapis, 5 in the middle run, and most often the pickaxe got Silk Touch straight from the table.
+- **The price.** At most `silkRollLevels` (30) levels a run go into rolls, and the end line says what was spent and
+  got (`no Silk Touch at the enchanting table at x y z after 30 rolls (30 levels, 30 lapis): the cap of 30 levels is
+  spent ...`; ask again to roll on). The levels are the bot's own: it never farms experience. A table of 15 bookshelves
+  offers its best for level 30, so with fewer levels it says how many it has and needs; the mend chore's Nether trips
+  are where its levels come from.
+- **What is left.** The books the rolls enchanted go into a chest at home, and the chest memory notes their
+  enchantments. The plain books, lapis and diamonds it took and did not use go back into the chests.
+
+With `autoVault` on, the vault chore makes one once when it is at home: with a Silk Touch book there and 4 levels, and,
+with no book, only when `silkByTable` is on (off until it has been checked on a Realm). Without a Silk Touch pickaxe,
+`!vault status` says what makes one (`Silk Touch pickaxe: none; no Silk Touch book at home (!get silk_touch_pickaxe
+makes one at an enchanting table)`), and so does the panel. While a Silk Touch pickaxe is carried, the bot digs with a
+plain pickaxe whenever one does the job, so blocks still drop as they always did.
 
 ## Settings
 
@@ -405,6 +440,8 @@ still drop as they always did.
 | `autoVault` | off | fill the ender vault by itself when idle at home, and make a Silk Touch pickaxe once ("The ender vault") |
 | `vaultKit` | `rockets 256, elytras 1, emergency on, food 32, blocks 64, torches 32, bulk 3` | the vault's kit: any of the names with a number (`off` = 0); the emergency box may take 18 stacks of 64 together |
 | `vaultMendingElytra` | off | on: a Mending elytra may go into the elytras box |
+| `silkByTable` | off | on: the vault chore also makes the Silk Touch pickaxe at an enchanting table when no Silk Touch book is at home (`!get silk_touch_pickaxe` does it anyway) |
+| `silkRollLevels` | 30 (0 to 100) | the most levels one Silk Touch run spends rolling books at the table (1 a roll) |
 
 ## When it fails
 
@@ -432,8 +469,11 @@ still drop as they always did.
 | `put: I carry no ender chest and know none near (!get ender_chest makes one)` | `!get ender_chest`, or place one near the bot |
 | `get ender_chest: ... 1 eye of ender short ...` | put an eye of ender in a chest at home; `!get obsidian` for the obsidian |
 | `put: a Mending elytra never goes into the ender chest` | it stays with the bot or at home |
-| `get silk_touch_pickaxe: no Silk Touch book in the chests at home ...` | put a Silk Touch book in a chest at home; the bot makes no books |
-| `get silk_touch_pickaxe: no Silk Touch book at home (the 80 enchanted books there have none; ...)` | the books at home were read and none has Silk Touch: put one in a chest at home |
+| `get silk_touch_pickaxe: no Silk Touch book at home, and an enchanting table offers its best for level 30: I have 12 ...` | the bot needs its levels first: the mend chore's Nether trips, or a fight; then ask again |
+| `get silk_touch_pickaxe: no Silk Touch book at home; an enchanting table and 15 bookshelves need 46 books, 4 obsidian and 2 diamonds, and I lack ...` | put what it lacks in a chest at home (or a table near home: then it builds nothing) |
+| `get silk_touch_pickaxe: no Silk Touch book at home, and no place for an enchanting table and 15 bookshelves within 48 blocks' walk of home ...` | set an enchanting table with bookshelves near home yourself, or clear flat ground 5 by 5 there |
+| `get silk_touch_pickaxe: no Silk Touch at the enchanting table at x y z after 30 rolls (...): the cap of 30 levels is spent ...` | ask again to roll on (the books it made are at home), or raise `silkRollLevels` |
+| `get silk_touch_pickaxe: no Silk Touch at ...: the table offers Silk Touch on a book for level 30, and I have level 22 ...` | the offer stays until the table enchants something: once the bot has the levels, ask again and it takes it |
 | `get silk_touch_pickaxe: the book costs 4 levels at the anvil and I have 2` | let the bot gather experience (`!mend` or a fight), then ask again |
 | `vault: no re-kit after my death: ...` | the reason says what was missing (no ender chest near home, where it respawned or where it stands, the emergency box empty, no room) |
 | `vault: ...; rockets: only in boxes at home` | the vault takes loose stacks only: put loose rockets in a chest at home, or empty a box of them |

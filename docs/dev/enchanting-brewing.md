@@ -14,6 +14,10 @@ It builds on [0150](../decisions/0150-how-a-job-ended.md) (a job's result), [015
 | `bot/src/tasks/process/enchant.ts`, `brew.ts` | the jobs and the user processes (`EnchantProcess`, `BrewProcess`), their end lines and results |
 | `bot/src/chat/commands-enchant.ts` | the two commands, their words, the wiring (the supply layer, the waypoints, the farm's item clicker for water) |
 | `bot/src/chat/roles.ts` | `enchant` and `brew` rows of `COMMAND_ROLES` (member) |
+| `bot/src/skills/enchant/corner.ts` | pure: where the bot's own enchanting table and its 15 bookshelves go by home, and in which order (Track ST1) |
+| `bot/src/skills/enchant/silk-roll.ts` | the rounds that read a table's offers until Silk Touch (`rollForSilk`), the choices of a round |
+| `bot/src/tasks/process/silk-table.ts` | `!get silk_touch_pickaxe` at a table: the plan line and its refusals (`tablePlan`), setting the corner down (`buildCorner`), the job (`silkByTable`) |
+| `bot/src/chat/commands-silk-table.ts` | its wiring: the table by home, the materials at home and the craft chain, the chests the books go to |
 
 Request ids: the enchanter's from -600001 down, the brewer's from -700001 (the ranges are listed in
 `skills/items/anvil-use.ts`, whose `AnvilRequests` both use with their own start).
@@ -74,6 +78,75 @@ brewed bottles come into the window's model by the server's own `inventory_slot`
 round asks for the whole inventory only on such a doubt. The unit test (`stack-raws.test.ts`) replays the Realm's
 responses on the real model.
 
+## The enchanting corner
+
+`!get silk_touch_pickaxe` with no Silk Touch book at home needs a table of power 15 by home (Track ST1, decision 0163
+addendum). It takes, in order: an enchanting table at the `enchanting` waypoint; one the bot set down itself
+(`PlacedBlocks`); the strongest within 48 blocks of home that the bot can see (the owner's, used as it stands). With
+none, it sets up a corner of its own (`cornerSpot`):
+
+- **The layout** (`cornerAt`). The table in the middle of a 5 x 5 whose 25 cells have natural ground under them (a full
+  top, no built block, nothing a click opens, no leaves) and air or a plant over them, two high. The 16 cells of the ring
+  two out take the bookshelves at the table's level, but one: the entrance, beside an edge's middle (never a corner, so
+  the eight inner cells stay air as `tablePower` asks), on the side toward home first. A ring cell whose ground rises
+  takes its bookshelf one up; with the ring short of 15 cells (rock, or a cell refused below), the rest go one up over
+  the others, over natural ground first. Only 15 fit with one entrance. The bot stands in the table's cell to set the
+  bookshelves down (every ring cell is within reach from there), low ones first, then by the entrance to set the table
+  down and to enchant.
+- **Apart from the owner's things** (`cornerCellOk`). Every block set down passes the split smelt's cell rule
+  (`smelterCellOk`: no container, ender chest, cooker or machine part within `OWNER_CLEAR` 2 on every axis, not in a
+  build's box, under no built roof), and no built block (a path, a wall, a torch) is within 2 of it either. A cell beside
+  an unloaded or unknown one is refused: nothing is set down next to what the bot cannot see. The bot's own blocks
+  count as air.
+- **On no way** (`wayOut`). The cells come in the order of their walk from home (`WalkFlood`, the navigator's stand
+  rules, up to `CORNER_WALK` 48 steps). A layout that fits is set on the flood's overlay, each block with the cell over
+  it closed too (a jump onto a bookshelf is no way), and is kept only when every cell the entrance walked to within
+  `CORNER_LOCAL` 10 steps is still walked to within 26, the cell by the entrance is reached, and home is reached from it.
+  At most `CORNER_CHECKS` 64 layouts are checked a look (about 10 ms each on the home hall fixture).
+- **Kept.** Every block set down is recorded in `PlacedBlocks` (raised to 64 for it) and the `enchanting` waypoint
+  marks the table (`auto`; one the owner named is never moved). A corner stopped half way counts its bookshelves as set
+  down the next time.
+- **The materials** (`chainWith`). The craft chain over what the bot carries and the loose stacks at home: the table
+  from 4 obsidian, 2 diamonds and a book (a diamond block is uncrafted when the diamonds are short), each bookshelf from
+  6 planks and 3 books, books from paper and leather. What the chain lacks is the refusal's list; otherwise the bot
+  fetches the inputs (`Supply.ensure`, home, loose stacks only) and crafts the table and the bookshelves before the walk.
+  What is left of the books, paper, leather, obsidian and diamonds it took goes back into the chests.
+
+## Rolling for Silk Touch
+
+The table's offers come from its seed and the item on it; the seed changes only when an enchant is taken (measured
+below: the same book read twice got the same three offers). So a look costs nothing, and a roll costs the cheapest
+offer, 1 level and 1 lapis. `rollForSilk` (skills/enchant/silk-roll.ts) does rounds of:
+
+1. **The pickaxe.** A plain diamond pickaxe from home goes on the table (never the one the bot digs with). An offer with
+   Silk Touch that the levels pay is taken: a Silk Touch pickaxe straight from the table, and the job ends. Otherwise
+   the enchanter takes it back unenchanted. A pickaxe with no offers at all is not looked at again.
+2. **The book.** An offer with Silk Touch that leaves the 4 levels the anvil asks after it is taken, and the book goes
+   onto the pickaxe at the anvil (tasks/process/silk.ts, `makeSilkPickaxe`, the pickaxe the rounds looked with).
+   Otherwise the book takes the cheapest offer that leaves 5 levels (a Silk Touch book at the next round is still paid)
+   and the next round reads new offers.
+
+The rounds end:
+
+| End | When | The line's reason |
+|---|---|---|
+| `silk` | a pickaxe or a book got Silk Touch | (the pickaxe's line) |
+| `kept` | an offer with Silk Touch the levels do not pay: never rolled away, it stays until the table enchants something | `the table offers Silk Touch on a book for level 30, and I have level 22: it stays offered ...` |
+| `cap` | the next roll would pass `silkRollLevels` (30) | `the cap of 30 levels is spent (silkRollLevels; !get silk_touch_pickaxe rolls on)` |
+| `levels` | too few levels for the cheapest offer | `too few levels left for the cheapest offer (level 4; ...)` |
+| `books`, `lapis` | none left to roll with | `no plain book left ...`, `no lapis lazuli left` |
+| `room` | fewer than 2 free slots and nothing put away (an enchanted book does not stack) | `no room for more books (...): make room (!unload at home), then ask again` |
+
+The books made go into a chest at home when the free slots run under 2 and at the end (`logistics.put`), and the chest
+memory notes them by enchantment (`ChestRecord.books`, `booksOf` in table.ts: `{ "Efficiency IV": 2, "Unbreaking II,
+Mending": 1 }`), so a later read knows what the home holds without opening the chests.
+
+**The plan line** (`tablePlan`) is said before anything moves: the corner (or the table that stands), the books it
+needs against those at home, the cap and the level. Refusals, in this order: a level under what the table's top offer
+asks (`topLevel`: 30 at 15 bookshelves, 8 + power / 2 + power under it), no lapis, no place for a corner, a cap of 0,
+the materials the chain lacks, no book left to roll. `silkByTable` (off) lets the vault chore start the same job by
+itself when the plan is ready.
+
 ## The stand
 
 Measured on BDS 1.26.60.6 (`EB_PROBE=brew`, `EB_PROBE=bottle`):
@@ -128,3 +201,14 @@ each case in every full run, times from the command to the end line):
 | `!brew healing 3` from 3 glass bottles | 3 bottles filled at water 3 blocks away, 2 brews, 3 healing potions in 42 s; the stand empty after, fuel left 18 |
 | `!brew swiftness 3` without sugar | the missing line in 0.5 to 0.6 s; no screen opened, nothing filled, the bot did not move |
 | `!stop` 3 s into a step | `brew: stopped (0 made)`; the 3 water bottles and the nether wart back in the inventory 0.8 to 0.9 s after the stop, the stand empty |
+
+On bds-home (`test/e2e/home-silk-table.test.ts`, Track ST1: a home with two chests holding books, oak logs, obsidian, a
+diamond block, lapis and a plain diamond pickaxe, an anvil, no table; levels by `/xp`, `silkRollLevels` 60):
+
+| Case | Result |
+|---|---|
+| `!get silk_touch_pickaxe` with no table | the plan line first; the table and 15 bookshelves crafted from the chests (a diamond block uncrafted), set down more than 2 from the chests and the anvil (power 15 by `tablePower`), the `enchanting` waypoint at the table; Silk Touch in 31 to 41 s from the command (4 runs, the craft and the corner included) |
+| the same book read twice at the table | the same three offers (costs and enchantments) both times |
+| a second `!get silk_touch_pickaxe` | the plan names the bot's own table, nothing set down; 4 to 38 s |
+| 32 runs in all | Silk Touch in every run: 30 straight on the pickaxe from the table, 2 a Silk Touch book then the anvil (4 levels more); rolls median 2, max 17; levels at the table (= lapis) median 5, mean 6.5, 90th percentile 14, max 20 |
+| the books made | put away at home every run, over the second chest once the first had no room for all (an earlier tree kept 17 books: it looked only for a chest with room for all of them) |

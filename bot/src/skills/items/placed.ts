@@ -11,8 +11,8 @@ import type { BlockInfo, Vec3 } from '../../world/types.ts';
 
 /** A furnace the bot placed is used again within this many blocks of the bot. */
 export const FURNACE_RECALL = 64;
-/** At most this many blocks are remembered (the oldest go first). */
-export const PLACED_MAX = 32;
+/** At most this many blocks are remembered (the oldest go first; Track ST1: 64, an enchanting corner is 16 of them). */
+export const PLACED_MAX = 64;
 
 export interface PlacedBlock {
   /** The block's name as placed (`furnace`). */

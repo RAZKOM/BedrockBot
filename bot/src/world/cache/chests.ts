@@ -68,6 +68,11 @@ export interface ChestRecord {
    */
   enchanted?: Record<string, number>;
   /**
+   * Track ST1: the loose enchanted books by their enchantments when read (`Efficiency IV`, `Unbreaking II, Mending`: the
+   * books the Silk Touch rolls made and put away, and the owner's); absent: none, or read before it was kept.
+   */
+  books?: Record<string, number>;
+  /**
    * Track RF12 (W4): the highest Lure level of the loose fishing rods when read (a rod's price as a source of experience:
    * a Lure III rod taken out of a chest was priced at the plain rate); absent: no rod with Lure, or read before it was kept.
    */
@@ -349,6 +354,7 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     ...(o.mending && typeof o.mending === 'object' ? { mending: numbers(o.mending) } : {}),
     ...(o.silk && typeof o.silk === 'object' ? { silk: numbers(o.silk) } : {}),
     ...(o.enchanted && typeof o.enchanted === 'object' ? { enchanted: numbers(o.enchanted) } : {}),
+    ...(o.books && typeof o.books === 'object' ? { books: numbers(o.books) } : {}), // Track ST1
     ...(Number(o.lure) > 0 ? { lure: Number(o.lure) } : {}),
     ...(Number(o.bow) > 0 ? { bow: Number(o.bow) } : {}),
     ...(Array.isArray(o.elytra) && o.elytra.length ? { elytra: wearList(o.elytra) } : {}),

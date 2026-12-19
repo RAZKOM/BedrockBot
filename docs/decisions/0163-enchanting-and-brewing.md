@@ -80,3 +80,32 @@ touching unloaded world, the body never leaving the floor. On bds-craft, `!brew 
 floor 3 blocks away: 3 potions in 42 s, as before; 6 blocks away: 3 potions in 45 s, the walk to the water one plan
 (5.1 blocks in 30 ticks), with no unknown slot, no inventory resync and no refused bottle click in the log.
 
+
+## Addendum (2026-12-18): the bot's own table for Silk Touch (Track ST1)
+
+The ender vault's `!get silk_touch_pickaxe` (0176) put a Silk Touch book from the home chests on a pickaxe, and a home
+with none (as on the Realm checked) had no way to one, though its chests held the materials for a table of power 15
+several times over. Decided, as an exception to point 1 and within points 3 and 4:
+
+1. **A table of its own, for this job only.** With no table within 48 blocks of home, `!get silk_touch_pickaxe` sets
+   down an enchanting table and 15 bookshelves by home (docs/dev/enchanting-brewing.md "The enchanting corner"): on
+   natural flat ground within 48 steps' walk, by the split smelt's spot rules (nothing of the owner's within 2 on any
+   axis, no built block within 2, never closing a way, not over the corner's own blocks), from the home's materials
+   (the craft chain, books from paper and leather). The blocks are the bot's own, recorded and kept standing; the
+   `enchanting` waypoint marks the table. A table the owner set near home is used as it stands, and nothing is built.
+   `!enchant` still only uses tables that stand.
+2. **Offers read, not guessed.** The seed changes only when an enchant is taken, so a plain diamond pickaxe's offers are
+   read each round for free and a book takes the cheapest offer (1 level, 1 lapis) to change them; Silk Touch on the
+   pickaxe or a book is taken when the levels pay it (a book keeps the anvil's 4). An offer with Silk Touch the levels do
+   not pay is never rolled away. The levels a run spends are capped (`silkRollLevels`, 30) and the end line says what was
+   spent and got.
+3. **The plan and its price first.** The plan line names the corner or the table, the books against those at home, the
+   cap and the level, and every refusal says what is missing: too few levels for the table's top offer (still never an
+   experience farm: the mend chore's Nether trips are where levels come from), no lapis, no place, the materials.
+4. **What the rolls make stays at home.** The enchanted books go into a chest at home, and the chest memory notes them
+   by enchantment (`ChestRecord.books`).
+
+Measured on bds-home (Track ST1's e2e, `test/e2e/home-silk-table.test.ts`): the same item read twice got the same three
+offers; from a home with the materials and no table, the corner set down and Silk Touch got in 31 to 41 s; over 32 runs
+every one ended with a Silk Touch pickaxe, 30 straight from the table, at a median of 5 levels and 5 lapis (max 20).
+Details in docs/dev/enchanting-brewing.md "Measured".

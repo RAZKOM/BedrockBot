@@ -498,7 +498,7 @@ describe('4: the vault\'s fill', () => {
     expect(nextVaultStep(d, { ...none, boxed: (n) => (n.includes('firework_rocket') ? 22_464 : 0) }).why).toBe('rockets: only in boxes at home');
   });
   it('the Silk Touch line says plainly that no book is at home, and the away note carries the reason', async () => {
-    expect(noSilkBookWords({ books: 0, unread: 0, picks: 1, iron: 0 }, 80)).toBe('no Silk Touch book at home (the 80 enchanted books there have none; an enchanting table or a librarian makes one; I do neither)');
+    expect(noSilkBookWords({ books: 0, unread: 0, picks: 1, iron: 0 }, 80)).toBe('no Silk Touch book at home (the 80 enchanted books there have none; !get silk_touch_pickaxe makes one at an enchanting table)');
     expect(noSilkBookWords({ books: 0, unread: 3, picks: 1, iron: 0 }, 80)).toBe('no Silk Touch book came out of the chests at home (3 books not read yet)');
     const recs = [rec(1, { enchanted_book: 80, diamond_pickaxe: 1 })];
     const d: SilkDeps = {
@@ -515,7 +515,7 @@ describe('4: the vault\'s fill', () => {
       use: async () => ({ ok: false, slot: 0, reason: 'refused' as const }),
     };
     const r = await makeSilkPickaxe(d, () => false);
-    expect(r.line).toBe('get silk_touch_pickaxe: no Silk Touch book at home (the 80 enchanted books there have none; an enchanting table or a librarian makes one; I do neither)');
+    expect(r.line).toBe('get silk_touch_pickaxe: no Silk Touch book at home (the 80 enchanted books there have none; !get silk_touch_pickaxe makes one at an enchanting table)');
     expect(silkPrecheck(d)?.line).toBe(r.line);
     expect(outcomeOf(r)).toMatchObject({ state: 'failed', why: 'failed' }); // before: the note's body
     const o = outcomeOf(silkResult(r));

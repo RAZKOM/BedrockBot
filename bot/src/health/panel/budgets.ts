@@ -86,8 +86,9 @@ export const PANEL_BUDGETS = {
    * Track EV1's `autoVault`, `vaultKit` and `vaultMendingElytra` rows and the Storage view's vault card took it to
    * 217 586: raised to 218 000.
    * Track SM2's `smeltCookers` and `smelterKeep` rows and the longer `!smelt` help took it to 218 883: raised to 219 500.
+   * Track ST1's `silkByTable` and `silkRollLevels` rows took it to 220 259: raised to 221 000.
    */
-  html: 219_500,
+  html: 221_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -155,8 +156,9 @@ export const PANEL_BUDGETS = {
    * 25 130: raised from 25 100. Track EC1's `stashEnder` and `netherEnderSpares` rows took it to 25 244: raised from 25 200.
    * Track EV1's `autoVault`, `vaultKit` and `vaultMendingElytra` rows took it to 25 484: raised from 25 300.
    * Track SM2's `smeltCookers` and `smelterKeep` rows took it to 25 593: raised from 25 500.
+   * Track ST1's `silkByTable` and `silkRollLevels` rows took it to 25 705: raised from 25 700.
    */
-  snapshot: 25_700,
+  snapshot: 25_900,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
   delta: 4_000,
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */

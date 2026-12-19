@@ -67,6 +67,7 @@ import { compactRunner, startCount, heldBack, MAX_SORT_TRIPS, placeStacks, planS
 import { familyOf } from './families.ts'; // decision 0166
 import { bowScore } from '../combat/bow.ts'; // Track RF21 (F4): the best bow of a chest (ChestRecord.bow)
 import { recoveredSlots } from '../items/recovered.ts'; // a player's things fetched by !recover (decision 0165 addendum)
+import { booksOf } from '../enchant/table.ts'; // Track ST1: the enchanted books by their enchantments (ChestRecord.books)
 import { itemDisplayName } from '../../world/inventory.ts'; // Track EV1: a box with a name is never the vault's spare
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
@@ -891,6 +892,10 @@ export class HomeLogistics {
     // Track RF36: the loose enchanted items by name (the vault's fill asks a chest only for the plain ones it holds)
     r3.enchanted = {};
     for (const st of view.slots) if (st && st.count > 0 && st.enchants?.length) r3.enchanted[st.name] = (r3.enchanted[st.name] ?? 0) + st.count;
+    // Track ST1: the loose enchanted books by their enchantments (the Silk Touch rolls' books put away, the owner's)
+    delete r3.books;
+    const books = booksOf(view.slots);
+    if (Object.keys(books).length) r3.books = books;
     // Track RF12 (W4): the best Lure on a loose fishing rod (the mend chore prices a rod at home by it)
     delete r3.lure;
     const lure = Math.max(0, ...view.slots.flatMap((st) => (st?.name === 'fishing_rod' ? (st.enchants ?? []).filter((e) => e.id === ENCH_LURE).map((e) => e.lvl) : [])));

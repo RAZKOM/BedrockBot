@@ -32,7 +32,8 @@ import { buildKindsOf } from '../tasks/process/build.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { WorkProcess } from '../tasks/process/recover.ts';
 import { homeAnvil } from '../tasks/process/repair.ts';
-import { ANVIL_IRON, makeSilkPickaxe, silkLine, silkResult, silkStock, type SilkDeps } from '../tasks/process/silk.ts';
+import { ANVIL_IRON, isSilkBook, makeSilkPickaxe, silkLine, silkResult, silkStock, type SilkDeps, type SilkReport } from '../tasks/process/silk.ts';
+import { silkTable } from './commands-silk-table.ts'; // Track ST1
 import { runVault, setVaultControl, VAULT_FILL_STEPS, VAULT_THREAT, VaultChore, passWords, type VaultWork } from '../tasks/process/vault.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import { RESPAWN_WALK_MAX, type RespawnHook } from '../tasks/respawn.ts';
@@ -248,19 +249,60 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     if (pve.mover.nav.busy) pve.mover.cancel();
     d.skills?.cancel();
   };
-  /** The Silk Touch pickaxe's job is due: none carried, a book may be at home (one counted, or books not read yet). */
-  const silkDue = (): boolean => {
-    if (silkSlot(inv.slots) >= 0) return false;
+  const table = silkTable(d, { machine, records, buildKeeps, homeNear, silkDeps });
+  /** Track ST1: the chore's look at the enchanting table's plan holds this long. */
+  const TABLE_DUE_MS = 10 * 60_000;
+  /** A Silk Touch book at home (one counted, books not read yet) or carried: the anvil's job, not the table's. */
+  const bookPath = (): boolean => {
     const st = silkStock(logistics.records(), machine);
-    return st.books + st.unread > 0 && st.picks > 0 && (world.self.level ?? 0) >= 4 && homeNear() && anvilNear() !== undefined;
+    return st.books + st.unread > 0 || inv.slots.slice(0, 36).some((x) => isSilkBook(x));
+  };
+  /**
+   * The Silk Touch pickaxe's job is due: none carried, a book may be at home (one counted, or books not read yet); Track
+   * ST1: with none there and silkByTable on, the enchanting table's job when its plan holds.
+   */
+  let tableDue: { at: number; ok: boolean } | undefined;
+  const silkDue = (): boolean => {
+    if (silkSlot(inv.slots) >= 0 || !homeNear()) return false;
+    const st = silkStock(logistics.records(), machine);
+    if (bookPath()) return st.picks > 0 && (world.self.level ?? 0) >= 4 && anvilNear() !== undefined;
+    if (d.settings.get('silkByTable') !== true) return false;
+    // the table's plan looks for a spot (tens of ms to a few hundred): once every TABLE_DUE_MS for the chore's looks
+    const now = Date.now();
+    if (!tableDue || now - tableDue.at >= TABLE_DUE_MS) tableDue = { at: now, ok: table.plan().plan.ok };
+    return tableDue.ok;
+  };
+  /**
+   * The job: the anvil's with a book at home, else (Track ST1) the table's; the anvil's that found no book goes on to the
+   * table's when `byTable` (the command always, the chore with silkByTable on).
+   */
+  const silkJob = async (cancelled: () => boolean, byTable: boolean): Promise<SilkReport> => {
+    if (silkSlot(inv.slots) >= 0 || bookPath()) {
+      const r = await makeSilkPickaxe(silkDeps, cancelled);
+      if (r.ok || r.interrupted || cancelled() || bookPath() || !byTable) return r;
+      const p = table.plan();
+      if (!p.plan.ok || p.site.kind === 'none') return r;
+      log.info(`silk: ${r.line}; ${p.plan.line}`);
+      return table.run(p.plan, p.site, cancelled);
+    }
+    const p = table.plan();
+    if (!p.plan.ok || p.site.kind === 'none') return { ok: false, line: p.plan.line };
+    return table.run(p.plan, p.site, cancelled);
   };
   const getC = getControllerOf(task);
   if (getC)
     getC.silkPickaxe = () => {
-      const pre = silkStock(logistics.records(), machine);
-      if (silkSlot(inv.slots) < 0 && pre.books + pre.unread === 0) return { error: `get silk_touch_pickaxe: ${silkLine(false, pre).replace(/^Silk Touch pickaxe: none; /, '')}` };
+      if (silkSlot(inv.slots) < 0 && !bookPath()) {
+        // Track ST1: no Silk Touch book at home: the enchanting table's plan, or what stands in its way
+        const p = table.plan();
+        if (!p.plan.ok || p.site.kind === 'none') return { error: p.plan.line };
+        const plan = p.plan;
+        const site = p.site;
+        const proc = processes.add(new WorkProcess('get', 'get silk_touch_pickaxe: Silk Touch at an enchanting table', async (cancelled) => silkResult(await table.run(plan, site, cancelled)), cancelSkills));
+        return { process: proc, done: proc.result, start: plan.line, from: 'an enchanting table' };
+      }
       // Track RF36: a failure's reason in the result (the away note said `job get failed` with no why)
-      const proc = processes.add(new WorkProcess('get', 'get silk_touch_pickaxe: a Silk Touch book on a diamond pickaxe', async (cancelled) => silkResult(await makeSilkPickaxe(silkDeps, cancelled)), cancelSkills));
+      const proc = processes.add(new WorkProcess('get', 'get silk_touch_pickaxe: a Silk Touch book on a diamond pickaxe', async (cancelled) => silkResult(await silkJob(cancelled, true)), cancelSkills));
       return { process: proc, done: proc.result };
     };
 
@@ -275,7 +317,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     },
     fill: (step, cancelled) => ops.fill(step, cancelled, o),
     silkDue,
-    silk: (cancelled) => makeSilkPickaxe(silkDeps, cancelled),
+    silk: (cancelled) => silkJob(cancelled, d.settings.get('silkByTable') === true),
   });
   const threat = choreThreatOf(fightThreatDeps(world, pve), pos, VAULT_THREAT);
   const chore = processes.add(

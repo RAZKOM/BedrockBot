@@ -1,8 +1,9 @@
 # Enchanting and brewing: `!enchant`, `!brew`
 
 The bot uses an enchanting table and a brewing stand that are already in the world. It walks to one, puts in what is
-needed, picks what you asked for and takes everything back out. It never builds a table or a stand, and it never
-collects experience for the table: the levels are the ones it has.
+needed, picks what you asked for and takes everything back out. It never collects experience for the table: the levels
+are the ones it has. It sets down a table of its own only for a Silk Touch pickaxe, by home, when no table stands there
+([home.md](home.md) "The Silk Touch pickaxe"); `!enchant ... at enchanting` uses that one.
 
 Both are a member's commands, like the other work ([commands.md](commands.md) "Who may do what"). How it works inside:
 [dev/enchanting-brewing.md](dev/enchanting-brewing.md); the decision: [0163](decisions/0163-enchanting-and-brewing.md).

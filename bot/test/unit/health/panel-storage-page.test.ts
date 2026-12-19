@@ -102,7 +102,7 @@ describe('Items, stored (decisions 0065 and 0156, fake DOM)', () => {
       ],
       bulk: { empty: 2, want: 3, full: 1 },
       loose: 0,
-      silk: 'Silk Touch pickaxe: none; no Silk Touch book at home (an enchanting table or a librarian makes one; I do neither)',
+      silk: 'Silk Touch pickaxe: none; no Silk Touch book at home (!get silk_touch_pickaxe makes one at an enchanting table)',
       auto: false,
       why: '',
     };
@@ -115,7 +115,7 @@ describe('Items, stored (decisions 0065 and 0156, fake DOM)', () => {
       'Rockets: 256/256',
       'Elytras: no box yet',
       'Bulk: 2/3 empty boxes, 1 full',
-      'Silk Touch pickaxe: none; no Silk Touch book at home (an enchanting table or a librarian makes one; I do neither)',
+      'Silk Touch pickaxe: none; no Silk Touch book at home (!get silk_touch_pickaxe makes one at an enchanting table)',
       'autoVault off',
     ]);
     es(h).emit('storage', { snap: summary({ vault: { ...vault, readAt: 0, auto: true, why: 'not at home' } }) }, 'b.3');
