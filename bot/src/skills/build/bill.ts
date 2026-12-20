@@ -148,6 +148,11 @@ export interface Bill {
   unbox: { item: string; n: number }[];
   /** The craft chain (ingredients first; the furnace left out: `!furnace` crafts it). */
   crafts: ChainStep[];
+  /**
+   * Track RF58: every kind a step of the craft chain uses (its `uses`), the made-first crafts' too: a take of what the
+   * crafts use brings them (nextFetchStep's craft class), so the crafts are made of what the bill line names.
+   */
+  craftUses?: string[];
   /** Deepest first. */
   smelts: BillSmelt[];
   /** A furnace to craft and set down (none stands where `!smelt` looks and none is carried). */
@@ -361,6 +366,7 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
     return v;
   };
   let crafts: ChainStep[] = [];
+  const craftUses = new Set<string>();
   let pool = new Map(pool0);
   const missing: { item: string; n: number }[] = [];
   const crafted = new Set<string>();
@@ -375,6 +381,7 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
     const plan = planChain(input.recipes, targets.map((t) => ({ item: t.item, n: t.n })), slots, { ...input.chain, raw, got, far });
     crafts = plan.steps.filter((s) => s.item !== 'furnace');
     for (const s of plan.steps) crafted.add(s.item);
+    for (const s of crafts) for (const k of plan.uses?.get(s.item)?.keys() ?? []) craftUses.add(k); // (Track RF58)
     // the pool after the crafts: only what the chain was given can have been used (Track B4: an item it keeps, such as
     // a shulker box in a home chest, or one past its 36 slots, stays in the pool; before, it counted as used and the
     // fetch brought it home: `!bring orange_shulker_box 1 home`)
@@ -547,6 +554,7 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
     bring,
     unbox,
     crafts,
+    ...(craftUses.size ? { craftUses: [...craftUses] } : {}),
     smelts: [...smelts.values()].sort((a, b) => b.depth - a.depth),
     furnace: withFurnace,
     fuel,
@@ -1126,6 +1134,10 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   }
   const crafts = b.items.filter((i) => i.how === 'craft' && i.make > 0);
   const inputs = new Set(crafts.flatMap((i) => (i.from ?? '').split(', ').map((s) => s.replace(/^\d+ /, ''))));
+  // Track RF58 (Realm check 54): what the made-first crafts use is the crafts' class too: the bill said `1 spruce_log;
+  // craft first 4 spruce_planks` (for the chest), the first take brought the oak logs only and the chest was made of the
+  // oak planks the build places
+  for (const k of b.craftUses ?? []) if (b.bring.some((x) => x.item === k)) inputs.add(k);
   const boxes = now.boxed !== undefined;
   const free = freeSlotsOf(now.slots);
   const room = Math.max(0, free - FETCH_FREE_MIN);

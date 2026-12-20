@@ -231,3 +231,33 @@ export function fellableLogs<T extends Vec3>(blockAt: BlockLookup | undefined, l
   }
   return logs.filter((l) => keep.has(key(l)));
 }
+
+/** Track RF58: how far down a log's column is followed to its ground (logs only on the way). */
+export const TRUNK_DEPTH = 32;
+/** Track RF58: what under a column of logs is no ground (a branch over the air, a log in a canopy). */
+const NOT_GROUND = /^(air|cave_air|void_air|water|flowing_water|lava|flowing_lava|vine|.*_leaves|.*_wart_block|shroomlight)$/;
+
+/**
+ * Track RF58 (Realm check 54): a log stands on a trunk that reaches the ground: the logs straight under it end on a
+ * block that is ground (not air, leaves, liquid or a vine). `undefined`: not known (an unloaded or unread cell on the
+ * way; a remembered forest is judged when it is loaded). On the Realm the gather's first walk went to a `forest of 1
+ * log`, a branch of a big oak 8 over the ground no walk or pillar reaches: 21.7 s and 103 blocks for nothing.
+ */
+export function trunkGrounded(blockAt: BlockLookup, p: Vec3): boolean | undefined {
+  for (let y = p.y; y > p.y - TRUNK_DEPTH; y--) {
+    const b = blockAt({ x: p.x, y, z: p.z })?.name.replace(/^minecraft:/, '');
+    if (b === undefined || b === 'unknown') return undefined;
+    if (y !== p.y && !isLog(b)) return !NOT_GROUND.test(b);
+    if (y === p.y && !isLog(b)) return undefined; // (the log is gone since it was found)
+  }
+  return false;
+}
+
+/**
+ * Track RF58: the logs of a forest a walk may aim at: those on a trunk that reaches the ground, or not known yet
+ * (trunkGrounded). A forest with none (lone branch logs over the air) is no forest to walk to.
+ */
+export function groundedLogs<T extends Vec3>(blockAt: BlockLookup | undefined, logs: readonly T[]): T[] {
+  if (!blockAt) return [...logs];
+  return logs.filter((l) => trunkGrounded(blockAt, l) !== false);
+}

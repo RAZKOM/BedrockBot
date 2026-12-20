@@ -1147,6 +1147,7 @@ export class BuildRunner implements BuildWork {
             const r = await this.exec(step, epoch);
             if (epoch !== this.epoch) {
               this.lateScaffold(step); // Track RF56
+              this.lateCell(step); // Track RF58 (the cell did not hold it when the step began)
               return { state: 'paused' };
             }
             if (r === true) {
@@ -2256,6 +2257,19 @@ export class BuildRunner implements BuildWork {
    * Track RF56: a scaffold step whose place landed while a stop or pause came (the step loop leaves before finishStep
    * books it): booked when its block stands there now, so the stop's cleanup takes it down.
    */
+  /**
+   * Track RF58 (Realm check 54): a design cell whose place, dig or replace landed after a pause (`!build stop`) is counted
+   * as done (finishStep: the stats, the progress file) once its cell reads as the step wanted: on the Realm a torch landed
+   * 25 ms after the stop, outside the count (`stopped at 125 / 192 placed`, the resume found 126 placed).
+   */
+  private lateCell(step: Step): void {
+    if (step.op !== 'place' && step.op !== 'dig' && step.op !== 'replace') return;
+    if (this.finished.has(this.index) || !lateLanded(step, (p) => this.d.blockAt(p)?.name)) return;
+    this.finishStep(step, true, 'landed after the pause');
+    this.index++;
+    this.log.info(`build: the ${step.op === 'dig' ? `dig of ${step.name}` : step.op === 'replace' ? step.to : step.name} at ${fmtCell(step.pos)} landed after the pause: counted`);
+  }
+
   private lateScaffold(step: Step): void {
     if (step.op !== 'scaffold') return;
     const b = this.d.blockAt(step.pos);
@@ -4837,3 +4851,15 @@ export function etaText(s: number | undefined): string | undefined {
 }
 
 export { cellOf };
+
+/**
+ * Track RF58: a step that came back done after a pause did what it wanted in the world (runner.ts lateCell): a place's
+ * cell holds its block, a dig's cell no block (air, a liquid), a replace's cell its new block.
+ */
+export function lateLanded(step: Step, nameAt: (p: Cell) => string | undefined): boolean {
+  if (step.op !== 'place' && step.op !== 'dig' && step.op !== 'replace') return false;
+  const n = nameAt(step.pos)?.replace(/^minecraft:/, '');
+  if (n === undefined || n === 'unknown') return false;
+  if (step.op === 'dig') return /^(air|cave_air|void_air|water|flowing_water|lava|flowing_lava)$/.test(n);
+  return n === (step.op === 'place' ? step.name : step.to).replace(/^minecraft:/, '');
+}

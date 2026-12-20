@@ -24,7 +24,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { BotSkills, Tree } from '../skills/index.ts';
 import type { TripJob, TripResult } from '../skills/home/trip.ts';
-import { fellableLogs, isLog, logKind, type BlockLookup } from '../skills/tree/tree.ts';
+import { fellableLogs, groundedLogs, isLog, logKind, type BlockLookup } from '../skills/tree/tree.ts';
 import { isShulkerBox, shulkerContents } from '../skills/container/chest.ts';
 import { Containers } from '../world/containers.ts';
 import { findLogClusters, type LogCluster } from '../world/find.ts';
@@ -33,6 +33,7 @@ import type { EntityInfo, ItemStack } from '../world/types.ts';
 import type { RunningTask, TaskContext, TaskDefinition } from './base.ts';
 import { isWoodDrop, sweepItems } from '../skills/collect/sweep.ts';
 import { plural } from '../chat/style.ts';
+import { shutWords } from '../skills/nav/shut.ts';
 import { isBuiltBlock } from '../skills/terrain/classify.ts'; // Track RF7 (W15)
 
 export type GatherState =
@@ -121,6 +122,12 @@ export function builtForest(c: LogCluster, blockAt: (p: Vec3) => { name: string 
   return seen >= 4 && built * 2 >= seen ? `${built} of ${plural(seen, 'log')} beside built blocks` : undefined;
 }
 
+/** Track RF58: the mean of positions (a cluster's centre after its logs were filtered: the walk's line names it). */
+export function meanOf(ps: readonly Vec3[]): Vec3 {
+  const n = Math.max(1, ps.length);
+  return { x: ps.reduce((a, p) => a + p.x, 0) / n, y: ps.reduce((a, p) => a + p.y, 0) / n, z: ps.reduce((a, p) => a + p.z, 0) / n };
+}
+
 /** Track RF7 (W15): where a forest is said and searched from: its log nearest to the logs' mean (on a log it found). */
 export function forestAnchor(c: LogCluster): Vec3 {
   let best = c.logs[0] ?? c.center;
@@ -178,6 +185,9 @@ export interface GatherDeps {
 }
 
 const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
+
+/** Track RF58: fells of one tree that reached no stand and could not pillar with a hostile near before it is left. */
+export const HOSTILE_TREE_TRIES = 3;
 
 /**
  * Why a gather found no tree: none in the search radius, or the ones there all stand in the base (protectRadius round
@@ -254,6 +264,10 @@ export class GatherWoodTask {
   private paused = false;
   private resumeFns: (() => void)[] = [];
   private readonly treeFails = new Map<string, number>();
+  /** Track RF58: fells of a tree that ended `hostile_near` with no log off it (HOSTILE_TREE_TRIES). */
+  private readonly hostileFails = new Map<string, number>();
+  /** Track RF58: a forest walk found the start shut in: the run ends with it. */
+  private shutAt: { at: Vec3; places: number } | undefined;
   /** Track RF7 (W7): the trunk columns (x z) of the trees this run took logs from: each counts once in treesFelled. */
   private readonly felled: { x: number; z: number }[] = [];
   /** Drops given up on this run (on the leaves, no way there), where each lay: not walked to again until it moves. */
@@ -308,6 +322,8 @@ export class GatherWoodTask {
     this.stats.startCarried = opts.more && !opts.chest ? logsHeld(this.d.inventory, opts.kind) : 0;
     this.c0 = this.d.corrections();
     this.treeFails.clear();
+    this.hostileFails.clear();
+    this.shutAt = undefined;
     this.felled.length = 0;
     this.missed.clear();
     this.lastError = undefined;
@@ -511,6 +527,10 @@ export class GatherWoodTask {
         // a remembered (or just far) forest
         const walk = await this.walkToForest(gen, pos, o);
         if (!this.alive(gen)) break;
+        if (this.shutAt) {
+          this.lastError = shutWords(this.shutAt.at, this.shutAt.places);
+          return this.end(gen, 'failed');
+        }
         if (walk === 'walked' || walk === 'interrupted' || walk === 'failed') continue;
         noTree++;
         if (carried > 0 && o.chest) {
@@ -543,6 +563,22 @@ export class GatherWoodTask {
       if (f.broken.length > 0 && !this.felled.some((c) => Math.abs(c.x - tree.base.x) <= 1 && Math.abs(c.z - tree.base.z) <= 1)) {
         this.felled.push({ x: tree.base.x, z: tree.base.z });
         this.stats.treesFelled++;
+      }
+      // Track RF58 (Realm check 54): the walks never left the start, shut in: the job ends at once and says so (before:
+      // the same oak tried 82 times in 226 s, then `no oak trees within 48 blocks`)
+      if (f.reason === 'shut_in' && f.shut) {
+        this.lastError = shutWords(f.shut.at, f.shut.places);
+        return this.end(gen, 'failed');
+      }
+      // Track RF58: a tree whose fell ends `hostile_near` with no stand reached is tried a few times, not without end
+      if (!f.ok && f.reason === 'hostile_near' && f.broken.length === 0) {
+        const n = (this.hostileFails.get(key(tree.base)) ?? 0) + 1;
+        this.hostileFails.set(key(tree.base), n);
+        if (n >= HOSTILE_TREE_TRIES) {
+          this.treeFails.set(key(tree.base), o.treeAttempts ?? 2);
+          this.stats.treesFailed++;
+          this.log.warn(`gather: tree at ${key(tree.base)}: no stand reached and no pillar with a hostile near, ${plural(n, 'time')}: left`);
+        }
       }
       if (!f.ok && f.reason !== 'interrupted' && f.reason !== 'hostile_near') {
         this.stats.treesFailed++;
@@ -594,10 +630,18 @@ export class GatherWoodTask {
     const blockAt = f.blockAt?.bind(f);
     const fellable = (x: LogCluster): LogCluster => (inBase ? { ...x, logs: fellableLogs(blockAt as BlockLookup | undefined, x.logs, (p) => inBase(p), (p, m) => inBase(p, m)) } : x);
     let cluster: LogCluster | undefined;
-    for (const k of f.clusters(pos, o.forestRadius ?? 256).map(fellable)) {
+    for (const k0 of f.clusters(pos, o.forestRadius ?? 256).map(fellable)) {
+      let k = k0;
       if (k.logs.length === 0) continue;
       // Track RF7 (W15): logs in a building are no forest: dropped (blacklisted, not walked to again)
       if (!forestHasKind(k, o.kind, blockAt)) continue; // Track RF11: none of its loaded logs of the kind asked for
+      // Track RF58: lone branch logs with no trunk down to the ground: no forest (blacklisted, not walked to again)
+      const grounded = groundedLogs(blockAt as BlockLookup | undefined, k.logs);
+      if (grounded.length === 0) {
+        this.blacklistForest(k, 'no trunk down to the ground (branch logs only)');
+        continue;
+      }
+      if (grounded.length < k.logs.length) k = { ...k, logs: grounded, center: meanOf(grounded) };
       const built = blockAt ? builtForest(k, blockAt) : undefined;
       if (built) {
         this.blacklistForest(k, `a building, not a forest: ${built}`);
@@ -621,6 +665,10 @@ export class GatherWoodTask {
     if (!this.alive(gen)) return 'interrupted';
     if (!g.ok && (g.reason === 'interrupted' || this.paused)) return 'interrupted';
     this.stats.forestWalks++;
+    if (!g.ok && g.shut) {
+      this.shutAt = { at: this.d.position() ?? pos, places: g.shut }; // (Track RF58: run ends with the words)
+      return 'failed';
+    }
     if (!g.ok) {
       this.blacklistForest(cluster, `walk: ${g.reason}`);
       return 'failed';

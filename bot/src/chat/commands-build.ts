@@ -78,7 +78,7 @@ import type { RecipeIndex } from '../skills/craft/recipes.ts';
 import { craftLine } from '../skills/craft/crafter.ts'; // Track B43: a shaft's ladders crafted
 import { furnacesCarried } from '../skills/food/furnace.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
-import { markedAway } from '../skills/home/logistics.ts';
+import { reprobeLine } from '../skills/home/logistics.ts';
 import { planChests } from '../skills/home/memory.ts'; // Track B27: a park's first chest (parkFirst)
 import type { ChestRecord } from '../world/cache/chests.ts';
 import { keptItem, placeStacks } from '../skills/home/unloader.ts';
@@ -121,10 +121,47 @@ import { secondsWords } from '../tasks/xp-plan.ts';
  */
 export const BUILD_DIG_PER_MIN = 40;
 export const BUILD_PLACE_PER_MIN = 150;
-export function buildEta(kind: string, work: number, then = 0): string {
+export function buildEta(kind: string, work: number, then = 0, fetch = 0): string {
   const dig = kind === 'clear' ? work : 0;
   const place = (kind === 'clear' ? 0 : work) + then;
-  return `about ${secondsWords((dig * 60) / BUILD_DIG_PER_MIN + (place * 60) / BUILD_PLACE_PER_MIN).replace(/^about /, '')}${then ? ' in all' : ''}`;
+  return `about ${secondsWords((dig * 60) / BUILD_DIG_PER_MIN + (place * 60) / BUILD_PLACE_PER_MIN + fetch).replace(/^about /, '')}${then || fetch ? ' in all' : ''}`;
+}
+
+/**
+ * Track RF58 (Realm check 54): a build's label in the game chat: a design copy's name without the place it carries
+ * (`starter_house_west_of_oak_at_20225_m494` is `starter_house_west_of_oak`) and then without the place said again (`at
+ * 20222 95 -497 (180)`); the panel and the log keep the whole label. Other labels as they are.
+ */
+export function chatLabel(label: string): string {
+  const m = /^(.*?)_at_m?\d+(?:_m?\d+){1,2}(\b.*)$/.exec(label);
+  if (!m) return label;
+  return `${m[1]}${m[2]!.replace(/^ at -?\d+ -?\d+ -?\d+(?: \(\d+\))?/, '')}`;
+}
+
+/**
+ * Track RF58: a done build's end line in the game chat (LineTag.end): the chat label, the count without `0 skipped`,
+ * the time; the rate, the sections and the notes stay in the panel's whole line. On the Realm the lines were 97 to 179
+ * bytes, the copy's name and its place said twice.
+ */
+export function buildDoneShort(label: string, progress: string, secs: number): string {
+  return `build ${chatLabel(label)}: done, ${progress.replace(/, 0 skipped$/, '')} in ${secs.toFixed(0)} s`;
+}
+
+/** Track RF58: a fetch's own time: the home chests probed and read, the first walk (s). */
+export const BUILD_FETCH_BASE_S = 10;
+/** Track RF58: a fetch's time for each kind of block it gets (a take, a craft or a walk of its own, s). */
+export const BUILD_FETCH_KIND_S = 5;
+
+/**
+ * Track RF58 (Realm check 54): the fetch's part of a build's estimate: the kinds of the blocks still to place that are
+ * not carried in full (`need` by block name, `carried` the loose count of a name), BUILD_FETCH_BASE_S and
+ * BUILD_FETCH_KIND_S each; 0 when everything is carried. On the Realm the house took 127 s against `about 80 s` (a fetch of
+ * 35 s: 8 commands in 4 trips for 5 kinds) and the shed 168 s against `about 2 min` (34 s of fetch).
+ */
+export function fetchSeconds(need: ReadonlyMap<string, number>, carried: (name: string) => number): number {
+  let kinds = 0;
+  for (const [name, n] of need) if (carried(name) < n) kinds++;
+  return kinds ? BUILD_FETCH_BASE_S + kinds * BUILD_FETCH_KIND_S : 0;
 }
 import { BuildUpkeep } from './build-upkeep.ts'; // Track K9
 import { designCommandOf } from './commands-design.ts'; // Track BD2: `!build design <name> at <place>` (the copy made there)
@@ -1706,7 +1743,7 @@ export class BuildController {
     const at = [String(p.at.x), String(p.at.y), String(p.at.z), String(p.rotation)];
     if (digs.length) {
       const label = p.kind === 'design' ? `design ${p.name} [dig out]` : `preset ${p.name} at ${p.at.x} ${p.at.y} ${p.at.z}${p.rotation ? ` (${p.rotation})` : ''} [dig out]`;
-      this.designNext = { label, part: 'dig', placed: p.again, command: p.command, line, left: digs.length, round: this.partRound(p, 'dig'), then: site.length + p.places.length };
+      this.designNext = { label, part: 'dig', placed: p.again, command: p.command, line, left: digs.length, round: this.partRound(p, 'dig'), then: site.length + p.places.length, fetch: this.fetchOf([...site, ...p.places]) };
       this.h.log.info(`build: ${p.kind} ${p.name}: ${plural(digs.length, 'cell')} to dig first${site.length ? `, then ${plural(site.length, 'block')} of site work` : ''}, then its ${plural(p.places.length, 'block')}`);
       return p.kind === 'design' ? ['design', p.name, 'dig', ...flags] : ['preset', p.name, ...at, 'dig', ...flags];
     }
@@ -1864,7 +1901,15 @@ export class BuildController {
   }
 
   /** The part of a design or a preset that runs (`ended`: it ended done): the next part goes in once the hold is over. */
-  private designNext: { label: string; part: 'dig' | 'site'; placed: () => PlacedParts | undefined; command: string; line: ChatLine; ended?: boolean; left?: number; round?: number; then?: number } | undefined;
+  private designNext: { label: string; part: 'dig' | 'site'; placed: () => PlacedParts | undefined; command: string; line: ChatLine; ended?: boolean; left?: number; round?: number; then?: number; fetch?: number } | undefined;
+
+  /** Track RF58: the fetch's seconds for these blocks by what is carried (fetchSeconds). */
+  private fetchOf(blocks: readonly BuildBlock[]): number {
+    const need = new Map<string, number>();
+    for (const b of blocks) need.set(b.name, (need.get(b.name) ?? 0) + 1);
+    const slots = this.h.slots?.() ?? [];
+    return fetchSeconds(need, (n) => slots.reduce((a, x) => a + (x?.name.replace(/^minecraft:/, '') === n ? x.count : 0), 0));
+  }
   /** The part dispatched last and its round (a part that made progress runs again: DESIGN_PART_ROUNDS). */
   private lastPart: { key: string; part: 'dig' | 'site'; round: number } | undefined;
 
@@ -2165,7 +2210,8 @@ export class BuildController {
     const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up), ...stairAt, ...food } : { ...stairAt, ...food }), () => this.doingLine());
     this.proc = p;
     const then = this.designNext?.label === plan.spec.label ? this.designNext.then : undefined; // Track RF57: a design's or preset's time in its start line
-    atLevel(BUILD_START, () => say(`building ${planLine(plan)}${then !== undefined ? `; ${buildEta(plan.spec.kind, plan.work, then)}` : ''}`));
+    const fetch = this.designNext?.label === plan.spec.label ? (this.designNext.fetch ?? 0) : 0; // Track RF58: and its fetch
+    atLevel(BUILD_START, () => say(`building ${planLine(plan)}${then !== undefined ? `; ${buildEta(plan.spec.kind, plan.work, then, fetch)}` : ''}`));
     if (progress) progress.setKinds(kindsOf(plan.materials)); // Track B15
     progress?.setState('running');
     if (progress) this.watchBoxes(progress); // Track B4
@@ -2240,6 +2286,8 @@ export class BuildController {
     // lists after them, cut from the last when the line is too long (a list cut leaves its count): the chat's cut took
     // the melt count behind a long list. And a job's undone cells and drained liquid.
     let endCut = false;
+    /** Track RF58: the done line's chat form (buildDoneShort), when the line has no notes or lists. */
+    let chatEnd: string | undefined;
     // Track B33 (decision 0160 addendum 4): the cells left holding another block, said (a done build with wrong blocks
     // left by choice says so); before, they left the total and the line said nothing
     const held = end.state === 'done' ? this.heldOf(r) : [];
@@ -2259,6 +2307,7 @@ export class BuildController {
       const e = endLine(head, parts);
       line = e.line;
       endCut = e.cut;
+      if (!parts.length && !lost && !plain && !layers && !changedNote(r)) chatEnd = buildDoneShort(r.plan.spec.label, progressLine(r), secs); // (Track RF58)
     } else if (end.state === 'stopped' || end.state === 'paused') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: ${end.state === 'stopped' ? end.reason : 'paused'}${scaff}${lost}`;
     else if (end.state === 'restock') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: out of ${[...new Set(end.items)].join(', ')}${scaff}`;
     // (Track B11: `again` ends a section's runner inside a job, which plans the section again: never a build's end)
@@ -2281,7 +2330,8 @@ export class BuildController {
     // a !stop / !build stop / replacement answers for itself; a death is said (Track B5: in the lines it fits)
     // (decision 0164: the end is a reply; out of blocks or cut off from the stands needs the owner: an alert)
     // (Track B27: a stop because the bot seems stuck needs the owner too)
-    if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l, end.state === 'restock' || end.state === 'again' || (end.state === 'stopped' && end.alert) ? BUILD_ALERT : 'quiet');
+    if (chatEnd && said.lines.length === 1 && end.state === 'done') this.h.say(said.lines[0]!, { level: 'quiet', end: chatEnd }); // (Track RF58: the chat's short form)
+    else if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l, end.state === 'restock' || end.state === 'again' || (end.state === 'stopped' && end.alert) ? BUILD_ALERT : 'quiet');
   }
 
   stop(): string {
@@ -4885,14 +4935,17 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     },
     flyMin: () => d.settings.get('flyMin'), // Track B6
     // Track RF56: the home chests marked unreachable from elsewhere probed again (not forced: the others stay as read)
+    // Track RF58: every mark with its cell goes to the scan, which judges them from where its probes start (the bot at
+    // home, else home): before, the marks were picked by the body's distance and then judged from home, so the 17 marks
+    // made in a closed pocket 4 blocks off were never asked about
     reprobe: async () => {
       const hc = homeControlOf(d.task);
       if (!hc?.logistics.inReach().inReach) return undefined;
-      const me = mob.position();
-      const away = hc.logistics.records().filter((r) => markedAway(r, me ?? undefined));
-      if (!away.length) return undefined;
-      const r = await hc.start({ kind: 'scan', only: away.map((r) => ({ x: r.x, y: r.y, z: r.z })) }).result;
-      return r?.kind === 'scan' ? `${away.length} marked unreachable from elsewhere probed again: ${r.report.read.length} read, ${r.report.unreachable?.length ?? 0} unreachable` : 'the scan stopped';
+      const marked = hc.logistics.records().filter((r) => !!r.unreachable && !!r.unreachableFrom);
+      if (!marked.length) return undefined;
+      const r = await hc.start({ kind: 'scan', only: marked.map((r) => ({ x: r.x, y: r.y, z: r.z })) }).result;
+      if (r?.kind !== 'scan') return 'the scan stopped';
+      return reprobeLine(r.report);
     },
     // Track B6: the home chests read again (forced), only when they are in reach
     rescan: async () => {

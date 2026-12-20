@@ -31,7 +31,7 @@ import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
 import type { ItemStack } from '../world/types.ts'; // Track B27
 import { blocksSeen } from '../world/seen.ts';
-import { HomeLogistics, junkCleanLine, putLine, putPick, putShort, type ScanReport, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
+import { HomeLogistics, junkCleanLine, putLine, putPick, putShort, type ScanReport, shutWords, unreachableFrom, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { toolKind } from '../skills/items/wear.ts';
@@ -44,10 +44,9 @@ import { buildBoxesOf, buildKeepsOf, buildKindsOf, buildStockOf } from '../tasks
 import { HomeChore, HomeJobProcess, type HomeJob, type HomeRunner } from '../tasks/process/unload.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts'; // no home chore while a test series runs
 import { heldBySave } from '../skills/test/guard.ts'; // no unload while a !test inv save waits
-import { GET_HOME_NEAR, getControllerOf, homeGearCounts, homeLooseCounts } from './commands-get.ts';
-import { maxDurability } from '../skills/survival/tools.ts';
+import { GET_HOME_NEAR, gearPick, getControllerOf, homeGearCounts, homeLooseCounts, wornWhy, type WornSeen } from './commands-get.ts';
+import { makeToolOk, maxDurability } from '../skills/survival/tools.ts';
 import { armourSlotOf } from '../skills/survival/armour.ts';
-import type { ChestRecord } from '../world/cache/chests.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { BoxOps, type BoxBite } from '../skills/supply/boxes.ts';
 import { setSupply, Supply, supplyOf } from '../skills/supply/supply.ts';
@@ -181,10 +180,13 @@ export function scanLine(r: ScanReport): string {
   const parts = [`chests: ${r.found} within ${r.radius ?? '?'} blocks`];
   if (r.walk !== undefined) parts.push(`${r.reachable ?? 0} reachable within ${r.walk} path blocks`);
   parts.push(`read ${r.read.length}${r.pending?.length ? ` (${r.pending.length} pending: the home chore reads them next)` : ''}`);
-  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable`);
+  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable${unreachableFrom(r.unreachable)}`); // (Track RF58: from where)
   if (r.fresh) parts.push(`${r.fresh} read less than 10 min ago`);
   if (r.forgotten) parts.push(`${r.forgotten} forgotten`);
-  if (r.failed.length) parts.push(`could not open ${r.failed.map((f) => `${fmtPos(f.p)} (${f.reason})`).join(', ')}`);
+  // Track RF58: a scan whose walks found the bot shut in says so once (no walk to each container, none marked)
+  const open = r.shutIn ? r.failed.filter((f) => !f.reason.endsWith('(shut in)')) : r.failed;
+  if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places));
+  if (open.length) parts.push(`could not open ${open.map((f) => `${fmtPos(f.p)} (${f.reason})`).join(', ')}`);
   if (r.reason) parts.push(r.reason === 'interrupted' ? 'interrupted' : r.reason);
   const s = r.ms / 1000;
   parts.push(`in ${s >= 10 ? Math.round(s) : s.toFixed(1)} s`);
@@ -200,9 +202,11 @@ export function scanLine(r: ScanReport): string {
 export function scanShort(r: ScanReport): string {
   if (r.reason === 'no_home') return scanLine(r);
   const parts = [`chests: read ${r.read.length} of ${r.found} within ${r.radius ?? '?'} blocks`];
+  if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places)); // (Track RF58)
   if (r.pending?.length) parts.push(`${r.pending.length} read later`); // (Track RF54: past MAX_READS_PER_SCAN, the chore's next)
-  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable`);
-  if (r.failed.length) parts.push(`${r.failed.length} did not open`);
+  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable${unreachableFrom(r.unreachable)}`);
+  const open = r.shutIn ? r.failed.filter((f) => !f.reason.endsWith('(shut in)')) : r.failed;
+  if (open.length) parts.push(`${open.length} did not open`);
   if (r.reason) parts.push(r.reason === 'interrupted' ? 'interrupted' : r.reason);
   const s = r.ms / 1000;
   parts.push(`in ${s >= 10 ? Math.round(s) : s.toFixed(1)} s`);
@@ -681,20 +685,20 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   // it); the boxes give no gear (a box's memory has no enchantments). A kind a build keeps is never taken (the build's
   // own `get` steps make it, as before).
   const getGear = (item: string): boolean => maxDurability(item) !== undefined || armourSlotOf(item) !== undefined;
-  const plainOf = (st: ItemStack): boolean => !(st.enchants ?? []).some((e) => (e.lvl ?? 1) > 0);
-  const plainIn = (r: ChestRecord, item: string): number => Math.max(0, (r.contents[item] ?? 0) - (r.enchanted?.[item] ?? 0));
   const getNear = (): boolean => {
     const h = home();
     const p = mob.position();
     return !!h && !!p && Math.hypot(p.x - (h.x + 0.5), p.z - (h.z + 0.5)) <= GET_HOME_NEAR;
   };
+  /** Track RF58: the survival kit's wear rule (toolWearLimit, a Mending piece's reserve) for a `!get` of gear. */
+  const gearOk = (): ((st: ItemStack) => boolean) => kit()?.toolOk ?? makeToolOk(() => d.settings.get('toolWearLimit'), () => d.settings.get('mendAt'));
   const getKept = (item: string): boolean => buildKeepsOf(d.task).includes(item) || buildStockOf(d.task).includes(item);
   if (getC) {
     getC.stock = {
       have: (item) => {
         const a = supply.available(item);
         if (item === 'bow' || item === 'arrow') return { loose: a.loose, boxes: a.carried, home: a.home }; // (Track BK1: from anywhere)
-        if (getKept(item)) return { loose: a.loose, boxes: 0, home: 0 };
+        if (getKept(item)) return { loose: a.loose, boxes: 0, home: 0, ...(getNear() && a.home > 0 ? { kept: a.home } : {}) }; // (Track RF58: said by the get)
         const near = getNear();
         if (!getGear(item)) return { loose: a.loose, boxes: a.carried, home: near ? a.home : 0, ...(near && a.homeBoxed ? { homeBoxed: a.homeBoxed } : {}) };
         const g = near ? homeGearCounts(logistics.records(), item) : { plain: 0, enchanted: 0 };
@@ -712,14 +716,17 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
               const loose = supply.loose(item);
               // Track BK2: a bow that is not worn from the chests at home first (a carried box gives any bow, worn too)
               // (Track RF42: gear plain and loose, the most uses left first; any other item as `!bring` takes it)
-              const gear = item !== 'bow' && item !== 'arrow' && getGear(item) ? { boxes: false, pick: { accept: (st: ItemStack) => st.name.replace(/^minecraft:/, '') === item && plainOf(st), rank: (st: ItemStack) => -(st.damage ?? 0), chest: (r: ChestRecord) => plainIn(r, item), skip: (r: ChestRecord) => plainIn(r, item) <= 0, looseOnly: true } } : undefined;
+              // (Track RF58: and never a piece the survival kit's wear rule calls worn: the end line says the worn ones)
+              const worn: WornSeen[] = [];
+              const gear = item !== 'bow' && item !== 'arrow' && getGear(item) ? { boxes: false, pick: gearPick(item, gearOk(), worn) } : undefined;
               const r = item === 'bow' ? await stockBows((o) => supply.ensure(item, loose + n, { cancelled, home: true, ...o }), supply.available(item).home, cancelled) : gear ? await supply.ensure(item, loose + n, { cancelled, home: true, ...gear }) : await supply.ensure(item, loose + n, { cancelled, home: item === 'arrow' || getNear(), extract: true, ...(item === 'arrow' ? { pick: arrowPick } : {}) }); // (far from home a carried box only: never a walk home; Track RF50: a box at home is taken out of at its chest and goes back)
               const got = Math.max(0, supply.loose(item) - loose);
               // the bow taken: one in a slot that held no bow (or another) before; else the best carried
               const slots = world.inventory.slots;
               const fresh = slots.slice(0, 36).flatMap((x, i) => (x?.name === 'bow' && (before[i]?.name !== 'bow' || before[i]?.damage !== x.damage) ? [x] : []));
               const bow = item === 'bow' && got > 0 ? (fresh[0] ?? bestCarriedBow(slots)?.item) : undefined;
-              return { got, ...(bow ? { what: bowWords(bow) } : {}), ...(got < n && r.reason ? { why: r.reason } : {}) };
+              const why = got < n ? (wornWhy(item, worn, d.settings.get('toolWearLimit')) ?? r.reason) : undefined;
+              return { got, ...(bow ? { what: bowWords(bow) } : {}), ...(why ? { why } : {}) };
             },
             () => mob.skills.cancel(),
           ),

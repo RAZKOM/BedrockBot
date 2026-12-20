@@ -12,6 +12,7 @@
 //               of a partial path, a per-move timeout (2 x the move's estimate + 10 ticks), no progress
 //               for `stuckTicks`, a failed action. After `maxFailures` stuck / failed plans:
 //               'unreachable'. A failure while not standing safely first retreats to the last safe node.
+import { shutNodes } from './shut.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, Vec3 } from '../../world/types.ts';
 import { breakTicksWith } from './baritone/helper.ts'; // the shared break-time lookup
@@ -1449,9 +1450,12 @@ export class Navigator {
         way: undefined,
         handed: this.keepWays ? this.handedWay(goal, options) : undefined,
         report,
-        finish: (r) => {
+        finish: (r0) => {
           if (this.active !== a) return;
           this.active = undefined;
+          // Track RF58: a start shut in, said with the failure (the callers end soon instead of trying again)
+          const shut = !r0.ok && r0.reason === 'unreachable' && !report.heldRefused ? shutNodes(report.plans, report.segments) : undefined;
+          const r: SkillResult = shut !== undefined && !r0.ok ? { ...r0, shut } : r0;
           dropSearch(a);
           for (const f of a.levers) if (!f.back && !this.leverIdle(f.lever)) this.tellLever(a, f.lever, 'the walk ended before it was flipped back'); // Track DR1
           report.result = r;

@@ -913,6 +913,22 @@ pickaxe) and about a second a block; no pillar is placed, though one would be sh
 sky (the owner's rule: a goto places no blocks); nothing is dug in the base, so a pit there (a water hole 8 deep 31
 blocks from home, met once) holds the body until someone comes.
 
+### A start shut in
+
+Track RF58 (skills/nav/shut.ts `shutNodes`, `shutWords`, `SHUT_NODES` 32; navigator.ts `finish`; SkillResult `shut`).
+A walk that ends `unreachable` after every plan was an exhaustive `none` from a standable start (at least one node),
+none cut by its budget or by unloaded world, none expanding more than 32 nodes, and no segment walked, failed for
+where it starts, not for its goal: the body stands in a pocket (a 1 x 1 hole, a shaft, a pit) whose few cells no
+walk leaves, with the dig-out above refused or spent (the base, built blocks, bedrock). Its result carries `shut`, the
+largest count of nodes a plan expanded (the places the body can stand). A walk refused by a held rule
+(`heldRefused`) is not shut in. The callers say it in one form (`I am shut in at x y z: no way out without digging`,
+` (N places to stand)` past one) and stop trying other goals from there: the feller after two such walks
+([wood.md](wood.md) "Shut in"), the gather, `!chests scan` and the marks it makes ([home.md](home.md) "A start shut
+in"). A room or a pit of more than 32 cells is a region: its walks fail as before, for each goal.
+
+The miner is not looped by it: its walks dig (`allowBreak`), so a pocket is no pocket for them, and after a second
+no-path from the same cell it blacklists every candidate it has.
+
 ## Reachability
 
 The promise: `!goto` says "unreachable" only when it is, and then says why. Walking, swimming and digging are the

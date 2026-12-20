@@ -1168,7 +1168,8 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     const from = file.preset ? ` (preset ${file.preset}${file.repeat ? ` x${file.repeat}` : ''})` : file.basedOn && !base ? ` (from the preset ${file.basedOn})` : '';
     const fact = job.carriedOnly ? 'built from what I carry' : materialsFact(this.designBill(file).rows);
     const size = `${sizeWords(file.size)}: ${num(file.blocks)} blocks${file.siteBlocks ? ` + ${num(file.siteBlocks)} for the ground work` : ''}`;
-    const paid = out.calls ? `this design cost ${cost}${rounds}${by}` : 'no call, no cost';
+    // (Track RF58: a copy moved and built at once says nothing of a cost, it made no call: a shorter line)
+    const paid = out.calls ? `this design cost ${cost}${rounds}${by}` : job.movedFrom ? '' : 'no call, no cost';
     const notes = [...(job.bridge?.notes ?? []), ...out.result.notes];
     let first: string;
     const extra: string[] = [];
@@ -1183,13 +1184,13 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       const rise = b.rise ? `, a rise of ${Math.abs(b.rise)}${b.steps ? ` by ${plural(b.steps, 'step')}` : ''}` : '';
       const sup = b.supports === 'none' ? ', no supports' : `, ${plural(b.pillars, 'pillar')}${b.supports === 'arches' ? ' with arches' : ''}`;
       first = `design ${name}: a bridge of ${b.using}, ${plural(b.length, 'block')} along${rise}${sup}${b.turn ? `, turning at ${b.turn[0]} ${b.turn[2]}` : ''}${out.calls ? `: ${out.answer.about}` : ''}`;
-    } else if (job.moved) first = `design ${name}: ${job.moved}`;
+    } else if (job.moved) first = `design ${job.moved}`; // (Track RF58: the copy's name carries the place the line says)
     else first = `design ${name}${from}: ${out.answer.about}`;
     if (notes.length) this.h.log.info(`design: ${name} v${rev}: ${notes.join('; ')}`);
     // Track RF56: a copy made by `!build design <name> at <place>` is built right after: no hint to run what runs; a line
     // too long is cut between words, never inside a name
     const run = job.movedFrom ? [] : [`!build design ${name} builds it`];
-    say([cutWords(first, LINE_BYTES, bytes), replyLine([size, fact, paid], [DETAILS, ...run, ...extra])], true, out.usd, { name, rev });
+    say([cutWords(first, LINE_BYTES, bytes), replyLine([size, fact, paid].filter(Boolean), [DETAILS, ...run, ...extra])], true, out.usd, { name, rev });
     if (notes.length && this.ended) this.ended.line = `${this.ended.line} (${notes.join('; ')})`.slice(0, 600);
   }
 }

@@ -1891,7 +1891,7 @@ describe('which build line goes first (decision 0164)', () => {
     expect(r[0]![1]).toEqual(BUILD_START);
     await until(() => said.length > 0);
     expect(said[0]![0]).toMatch(/^build wall 10x2 stone: done/);
-    expect(said[0]![1]).toBe('quiet');
+    expect(said[0]![1]).toMatchObject({ level: 'quiet', end: expect.stringMatching(/^build wall 10x2 stone: done, /) as unknown }); // (Track RF58: the chat's short form)
   });
 
   it('out of blocks and cut off from the stands end the build as alerts', async () => {
@@ -1982,7 +1982,7 @@ describe('which build line goes first (decision 0164)', () => {
     expect(said[0]![0]).toMatch(/^resuming build wall 10x2 stone/);
     expect(said[0]![1]).toBeUndefined(); // progress: may be merged or left out under load
     expect(said.at(-1)![0]).toMatch(/^build wall 10x2 stone: done/);
-    expect(said.at(-1)![1]).toBe('quiet');
+    expect(said.at(-1)![1]).toMatchObject({ level: 'quiet' }); // (Track RF58: with its short form for the chat)
   });
 
   it('an auto-resumed build: its end line reaches the chat through a burst of progress lines', async () => {

@@ -198,7 +198,7 @@ describe('Track E9 navigator: shut in, closed loop', () => {
   it('the dig way off (`digWay`): as before, unreachable, nothing dug', async () => {
     const { gen, start, goal } = shaftWorld();
     const run = await drive(gen, start, goal, { digWay: false });
-    expect(run.result).toEqual({ ok: false, reason: 'unreachable' });
+    expect(run.result).toEqual({ ok: false, reason: 'unreachable', shut: 1 }); // (Track RF58: the start is shut in)
     expect(run.log).toEqual([]);
     expect(run.skills.status().lastGoto!.shutIn).toBeUndefined();
   });

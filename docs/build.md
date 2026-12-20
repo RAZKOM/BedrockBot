@@ -383,7 +383,9 @@ Each preset but `storage_room` and `bridge_segment` is kept as a program of shap
 The ground a preset needs: `level` stands on flat ground with its floor in the ground's top layer (`!build preset`
 digs the cells it stands in, the site work of a `!design` levels or fills the ground first; its start line says about
 how long the dig-out and the building take at the rates measured on the Realm, 40 cells dug and 150 blocks placed a
-minute: `building clear ... (35 blocks); about 2 min in all`, Track RF57); `buried` is dug into the
+minute: `building clear ... (35 blocks); about 2 min in all`, Track RF57, and with `fetch` the take from home: 10 s
+and 5 s a kind not carried in full, Track RF58: on the Realm a house said `about 80 s` and took 127 s, 35 of them its
+fetch); `buried` is dug into the
 ground and needs a way down to its door, which only `!design` writes for the place (`!build preset` refuses it and says
 so); `span` repeats along its length (a design asks for as many copies as the gap needs) and rests its ends on the
 ground. The files are `bot/data/presets/<name>.json`: a short header (the name, what it is, the ground, its size, its
@@ -649,12 +651,14 @@ the bot's own, one per 8 items: 9 to 16 items in 2, 64 in 4 of 16 each. The rule
 
 `!smelt` says the split at the start and the end, and why not when it uses one furnace. The start line says about how
 long it takes (Track RF57: the items at 10 s each over the cookers, a blast furnace or smoker counting twice, and 15 s
-for setting a split's cookers down and picking them up; the measured times below are within a quarter of it):
+for setting a split's cookers down and picking them up; the measured times below are within a quarter of it). With the
+input out of the chests at home it plans the cookers as if the input were carried and adds 10 s for the take (Track
+RF58; on the Realm `!smelt raw_iron 12` said no time and took 47 s):
 
 ```
 smelting 64 raw_iron in 4 of my own furnaces (16 each), about 3 min
 smelting 12 raw_iron in 2 of my own blast furnaces (6 each), about 45 s; 2 cookers out of the chests at home
-smelting 12 raw_iron: 12 out of the chests at home first
+smelting 12 raw_iron: 12 out of the chests at home first, about 55 s
 smelted 64 iron_ingot in 4 of my own furnaces (166 s, fuel 8 coal); picked up 4
 smelting 64 raw_iron; setting a furnace down first (one furnace: too little cobblestone for 4 furnaces (8 each, the night shell's 16 kept; none in the chests at home))
 ```
@@ -707,6 +711,7 @@ bill, the e2e strings). Otherwise a summary is said and the full text kept:
 | the fetch's first reply | its steps, each as above |
 | `!build files` | the files that fit, `+N more` |
 | the plan line, the end line, `!build status`, `!build stop`, `!build resume` | the lists cut with `+N more` (`fire bedrock kelp +2 more: not placeable by the builder; +2 more reasons`); a line that still does not fit is cut in the third line with `... (+N more lines: !build more)` |
+| a done line with no parts and no notes (Track RF58) | in the game chat `build file starter_house_west_of_oak: done, 192 / 192 placed in 62 s`: a copy's `_at_<place>` and the place said again, `0 skipped` and the rate left out; the panel and the log keep the whole line |
 
 Every list that leaves something out says `+N more`, and every summary ends with `(all: !build more)`. The e2e house
 (65 blocks, 8 kinds, its raw materials at home):
@@ -775,7 +780,11 @@ where the bot stands now, more than 8 blocks off (Track RF56), before its first 
 only that no walk from that spot got there. With the chest read, what it holds is taken (`take from home: 4 glass`), not
 made (`!get 4 sand`, a furnace, `smelt 4 sand -> glass`).
 A scan from a spot only a walk from home gets out of (a pit, a closed room) marks nothing: the chests it could not
-walk to are left for a scan from elsewhere. Before, a fetch read the home chests from a trench the build had dug and
+walk to are left for a scan from elsewhere. Marks made from a spot near where the bot stands now are probed again as a
+group when a way from here reaches the nearest of them (Track RF58: on the Realm a fetch ran from 4 blocks beside
+the trench its marks were made in and kept them all), and the line says what came of it (`build: before the bill: 3
+marked unreachable from elsewhere probed again: 3 read, 0 unreachable`, or `I am shut in at x y z: no way out without
+digging`). Before, a fetch read the home chests from a trench the build had dug and
 marked all 17 unreachable for an hour; the next round felled three trees up to 170 blocks off for 12 oak logs while a
 home chest held 128, and walked 170 blocks home for 2 sand while another held 128 glass.
 
@@ -784,6 +793,9 @@ stocked: spare logs or planks of a kind the build does not place first, then the
 more of it), and a kind none of which is carried, at home or placed by the build only when nothing else can be had.
 Before, the round planned its chest and table of mangrove planks (Bedrock has recipes of their own for them) with oak,
 spruce and cherry logs at home, gathered for 139 s with no mangrove tree near, and stopped.
+The take from home brings those spare logs with the rest (Track RF58, bill.ts `Bill.craftUses`: what the craft steps
+use is taken in the same take as a craft's inputs); before, the fetch's line said `from home: 1 spruce_log` while the
+take left it, and the crafts used the build's oak.
 
 ## Large builds (Track B3, decision [0128](decisions/0128-builder-at-full-size.md))
 
@@ -838,6 +850,10 @@ volume). One over 4096 cells (`SECTION_CELLS`), or one whose blocks do not fit i
     costs no health; `safeEdge`, in the planner and in the runner's stand choice);
   - `!build stop` with scaffold blocks out takes them down (the bot first, from the column it stands on), in a
     process of its own; a death drops the build as before; a restart leaves them, recorded (see "Resume").
+  - a cell of the build whose place, dig or replace was under way when the stop came and that holds what the plan
+    wants once the step comes back is counted as done (`build: the torch at x y z landed after the pause: counted`,
+    runner.ts `lateCell`, Track RF58): on the Realm a torch landed 25 ms after `!build stop`, the stop line said one
+    placed less and `!build resume` ran its step again.
 - **A column is kept and grown.** On a column the bot places from its top every ready cell it reaches, the layers
   above too; when the next cell is out of reach it grows the column by up to 3 blocks if that reaches it, and comes
   down only when nothing more is in reach (or support scaffold blocks of the layer wait to be dug from the ground).

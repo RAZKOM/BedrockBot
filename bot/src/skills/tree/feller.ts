@@ -182,7 +182,15 @@ export interface FellResult {
   scaffoldLeft?: { p: Vec3; why: string }[];
   /** Leaves dug out of a pillar's way. */
   leavesDug?: number;
+  /**
+   * Track RF58: the fell ended `shut_in`: its walks never left the start, shut in (SkillResult `shut`): where the body
+   * stands and how many places it can walk to.
+   */
+  shut?: { at: Vec3; places: number };
 }
+
+/** Track RF58: walks in a row that found the start shut in before a fell ends `shut_in` (no stand, no pillar tried). */
+export const FELL_SHUT_WALKS = 2;
 
 const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
 
@@ -438,6 +446,17 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
     }
     return 'ok';
   };
+  // Track RF58 (Realm check 54): the walks in a row that found the start shut in (any walk that got somewhere resets it)
+  let shutRun = 0;
+  let shutPlaces = 0;
+  const go = async (goal: Goal, o: GotoOptions): Promise<SkillResult> => {
+    const g = await deps.goto(goal, o);
+    if (!g.ok && g.shut) {
+      shutRun++;
+      shutPlaces = g.shut;
+    } else if (g.ok || g.reason !== 'interrupted') shutRun = 0;
+    return g;
+  };
   const finish = (ok: boolean, reason?: string): FellResult => {
     res.ok = ok;
     if (reason) res.reason = reason;
@@ -470,10 +489,11 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
     for (const spot of spots.slice(0, FOOT_TRIES)) {
       if (deps.cancelled()) return 'interrupted'; // a newer skill's walk is never replaced by this one
       res.repaths++;
-      const g = await deps.goto({ type: 'block', p: spot.cell }, { timeoutTicks: opts.gotoTimeoutTicks ?? 600, maxWay: nearWay(s.pos, spot.cell) });
+      const g = await go({ type: 'block', p: spot.cell }, { timeoutTicks: opts.gotoTimeoutTicks ?? 600, maxWay: nearWay(s.pos, spot.cell) });
       if (g.ok) return undefined;
       if (g.reason === 'interrupted') return 'interrupted';
       log.info(`fell: walk beside the foot to ${key(spot.cell)} failed (${g.reason})`);
+      if (shutRun >= FELL_SHUT_WALKS) break; // (Track RF58: shut in; the loop below says so)
     }
     return undefined;
   };
@@ -550,16 +570,23 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
     // Re-path to a cell from which the log is in reach.
     const spots = standSpots(target, deps, { reach, radius: opts.standRadius ?? 4, from: s.pos, others: remaining });
     let moved = false;
-    for (const spot of spots.slice(0, tries)) {
+    for (const spot of shutRun >= FELL_SHUT_WALKS ? [] : spots.slice(0, tries)) {
       res.repaths++;
       // decision 0127: a stand cell by the tree is worth a short way only (no way: the next cell, the pillar)
-      const g = await deps.goto({ type: 'block', p: spot.cell }, { timeoutTicks: opts.gotoTimeoutTicks ?? 600, maxWay: nearWay(s.pos, spot.cell) });
+      const g = await go({ type: 'block', p: spot.cell }, { timeoutTicks: opts.gotoTimeoutTicks ?? 600, maxWay: nearWay(s.pos, spot.cell) });
       if (g.ok) {
         moved = true;
         break;
       }
       if (!g.ok && g.reason === 'interrupted') return finish(false, 'interrupted');
       log.info(`fell: re-path to ${key(spot.cell)} for ${key(target)} failed (${g.reason})`);
+      if (shutRun >= FELL_SHUT_WALKS) break; // (Track RF58: no other stand is any better)
+    }
+    // Track RF58: shut in (the walks never left the start): no other stand, no pillar, no other log is any better
+    if (!moved && shutRun >= FELL_SHUT_WALKS) {
+      res.shut = { at: feetCell(), places: shutPlaces };
+      log.info(`fell: ${key(target)}: the walks never left ${key(res.shut.at)} (shut in, ${plural(shutPlaces, 'place')} to stand)`);
+      return finish(false, 'shut_in');
     }
     // Pillar up next to it (twice per log at most).
     let why = `no stand cell reaches it (${plural(spots.length, 'candidate')})`;
@@ -574,7 +601,7 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
       if (p.spots.length === 0) why += `; no pillar: ${p.why.join('; ')}`;
       for (const spot of p.spots.slice(0, 2)) {
         res.repaths++;
-        const g = await deps.goto({ type: 'block', p: spot.foot }, { timeoutTicks: opts.gotoTimeoutTicks ?? 600, maxWay: nearWay(s.pos, spot.foot) });
+        const g = await go({ type: 'block', p: spot.foot }, { timeoutTicks: opts.gotoTimeoutTicks ?? 600, maxWay: nearWay(s.pos, spot.foot) });
         if (!g.ok && g.reason === 'interrupted') return finish(false, 'interrupted');
         const f = feetCell();
         if (!g.ok || f.x !== spot.foot.x || f.z !== spot.foot.z || f.y !== spot.foot.y) {

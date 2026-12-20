@@ -50,6 +50,9 @@ or `stopped (12 logs gathered)`, or `not gathering`. The log's end line gives a 
   RF57: on the Realm it walked 114 blocks to a trunk just outside the base whose branch reached in, and felled nothing).
 - A log that falls onto a ledge or into a hole is fetched with a short walk that may dig natural ground and place a
   few blocks, which it removes again.
+- A forest is only logs with a trunk down to the ground: a lone branch log of a big tree whose trunk is out of sight
+  is no forest to walk to (on a Realm a walk of 103 blocks went to one such log and felled nothing). A tree whose
+  felling is cut short by a hostile mob near, with no log off it, is tried 3 times and then left.
 
 ## Running it alone from the command line
 
@@ -89,6 +92,7 @@ respawn point must be near the forest (`/spawnpoint`).
 | `gather failed: 3/16 logs (no trees within 48 blocks)` | walk it to a forest, or give a chest near one, and run it again |
 | `gather failed: 0/4 logs (no trees within 48 blocks outside the base: the 7 trees near stand within 48 blocks of home, where I fell none (...))` | the only trees near are in the base round home (`protectRadius`): `!set protectRadius` smaller, or send it further out |
 | `usage: !gather <n> [x y z] \| stop` | check the count and the chest's coordinates |
+| `gather failed: 0/4 oak logs (I am shut in at x y z: no way out without digging)` | the bot stands in a pocket no walk leaves (a hole it fell into, a pit, a 1 x 1 shaft) where it may not dig (the base, built blocks): free it, or `!set protectRadius` smaller; it says so after the first tree's walks instead of trying the same tree again and again |
 | `gather failed: ... (inventory full and no chest)` | give it a chest (`!gather 16 x y z`) or room in the inventory |
 | `gather failed: ... (deposit failed 3 times in a row)`, `(open chest: ...)`, `(goto chest: ...)` | look at the chest: reachable, not full |
 

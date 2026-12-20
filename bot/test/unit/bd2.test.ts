@@ -150,8 +150,9 @@ describe('Track BD2 (1): `!build design <name> at <place>` builds a copy there, 
     const r = await c.placeAt('cobble_hut', ['520', '-57', '200'], 0, (m) => lines.push(m));
     expect(r).toEqual({ name: 'cobble_hut_at_520_200' });
     expect(calls).toBe(1); // no call
-    expect(lines[0]).toMatch(/^design cobble_hut_at_520_200: cobble_hut v1 moved to 520 -57 200: (on the ground|sunk [^,]+), \d+ columns of ground fitted \(\d+ cut down, \d+ filled up\)$/);
-    expect(lines[1]).toMatch(/no call, no cost/);
+    // (Track RF58: the design named once, the place in the words; no cost said for a copy that made no call)
+    expect(lines[0]).toMatch(/^design cobble_hut v1 moved to 520 -57 200: (on the ground|sunk [^,]+), \d+ columns of ground fitted \(\d+ cut down, \d+ filled up\)$/);
+    expect(lines[1]).not.toMatch(/no call|cost/);
     const m = loadDesign(h.dir!, 'cobble_hut_at_520_200')!;
     expect(m.movedFrom).toEqual({ name: 'cobble_hut', rev: 1, at: [520, -57, 200], turn: 0 });
     // the structure: the same blocks, its middle over 520 200, three higher (as high over the feet given as over the old)

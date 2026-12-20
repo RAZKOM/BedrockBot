@@ -56,6 +56,8 @@ import { isFireworksBox } from '../fly/kit.ts'; // Track AU: the fireworks box i
 import { elytraWearOf } from '../supply/elytra.ts'; // decision 0121 addendum 6: the elytras' wear in the chest memory
 import type { DigOptions, DigResult } from '../dig/digger.ts';
 import type { PathResult } from '../nav/astar.ts';
+import { shutNodes, shutWords } from '../nav/shut.ts';
+export { shutWords };
 import type { NavGoal } from '../nav/goals.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
@@ -241,9 +243,16 @@ export interface ScanReport {
   /** Track AN: candidates whose probe found a path within `walk` (read, pending, or partners). */
   reachable?: number;
   /** Track AN: containers the bot could not get to (this scan's probes and walks, and those remembered from the last hour). */
-  unreachable?: { p: Vec3; kind: string; reason: string }[];
+  unreachable?: { p: Vec3; kind: string; reason: string; from?: Vec3 }[];
   /** Track AN: reachable containers left for the next scan (MAX_READS_PER_SCAN). */
   pending?: Vec3[];
+  /**
+   * Track RF58: the walks of this scan never left the bot's cell, shut in (SkillResult `shut`): where and how many places it
+   * can stand on; the containers left were not walked to (pending) and none of them is marked.
+   */
+  shutIn?: { at: Vec3; places: number };
+  /** Track RF58: marks made from elsewhere this scan probed again (markedAway, and the cells one of whose marks is reached). */
+  reprobed?: number;
 }
 
 export interface ScanOptions {
@@ -263,6 +272,7 @@ export function reachableAgain(r: ChestRecord): ChestRecord {
   delete out.unreachable;
   delete out.unreachableAt;
   delete out.unreachableFrom;
+  delete out.unreachableShut;
   return out;
 }
 
@@ -279,8 +289,50 @@ export const MARK_MOVED = 8;
 export function markedAway(r: ChestRecord, from: Vec3 | undefined): boolean {
   const u = r.unreachableFrom;
   if (!r.unreachable || !u || !from) return false;
-  return Math.max(Math.abs(Math.floor(from.x) - u.x), Math.abs(Math.floor(from.y) - u.y), Math.abs(Math.floor(from.z) - u.z)) > MARK_MOVED;
+  const off = Math.max(Math.abs(Math.floor(from.x) - u.x), Math.abs(Math.floor(from.y) - u.y), Math.abs(Math.floor(from.z) - u.z));
+  // Track RF58: a mark made from a start that was shut in says nothing of any other cell (the body got out, or moved)
+  return off > MARK_MOVED || (off > 0 && (r.unreachableShut ?? 0) > 0);
 }
+
+/**
+ * Track RF58: a container's unreachable mark was left by a failed walk (`goto: ...`) from another cell than the one `from`
+ * stands in (its cell recorded): a mark a scan from here may find stale (doScan probes one of each cell's marks and, when
+ * it is reached from here, all of them; markedAway's marks are probed again at once). The build's fetch asks a scan of
+ * these (reprobe). A probe's verdict (`no path`, `path 40 blocks`) is the planner's from its start, home as a rule: it
+ * keeps RF56's MARK_MOVED rule, so the chore's scans do not probe it again each time the bot stands a block further on.
+ */
+export function markedElsewhere(r: ChestRecord, from: Vec3 | undefined): boolean {
+  const u = r.unreachableFrom;
+  if (!r.unreachable?.startsWith('goto:') || !u || !from) return false;
+  return Math.floor(from.x) !== u.x || Math.floor(from.y) !== u.y || Math.floor(from.z) !== u.z;
+}
+
+/** Track RF58: a probe's search that found its start shut in (navigator.ts shutNodes): the places it holds. */
+export function probeShut(r: PathResult | undefined): number | undefined {
+  return r ? shutNodes([{ status: r.status, nodes: r.path.length, expanded: r.expanded, limited: r.limited, unknown: r.unknown }], 0) : undefined;
+}
+
+/**
+ * Track RF58: the build's line for its scan of the marks made elsewhere (commands-build.ts reprobe): undefined when the
+ * scan probed none again (every mark still judged from where it was made).
+ */
+export function reprobeLine(r: Pick<ScanReport, 'reprobed' | 'read' | 'unreachable' | 'shutIn'>): string | undefined {
+  if (r.shutIn) return shutWords(r.shutIn.at, r.shutIn.places);
+  if (!r.reprobed) return undefined;
+  return `${r.reprobed} marked unreachable from elsewhere probed again: ${r.read.length} read, ${r.unreachable?.length ?? 0} unreachable`;
+}
+
+/**
+ * Track RF58: where a scan's unreachable containers were judged from (`unreachable` with its `from`): ` from x y z` when
+ * every one with a cell has the same, ` from 3 places` for more; empty with none.
+ */
+export function unreachableFrom(list: readonly { from?: Vec3 }[] | undefined): string {
+  const cells = new Set((list ?? []).flatMap((u) => (u.from ? [fmtPos(u.from)] : [])));
+  if (cells.size === 0) return '';
+  return cells.size === 1 ? ` from ${[...cells][0]}` : ` from ${plural(cells.size, 'place')}`;
+}
+
+
 
 export interface UnloadedLine {
   name: string;
@@ -880,7 +932,7 @@ export class HomeLogistics {
   /** The stand cells the probes found, by container key: the walk goes there, not to whatever cell the goal picks (Realm 2026-10-30: a chest 5 blocks from home sent the bot 180 blocks around the house to a cell behind the wall). */
   private readonly stands = new Map<string, Vec3>();
 
-  private async visit(p: Vec3, kind: string, cancelled: () => boolean): Promise<{ ok: true; view: ContainerView; record: ChestRecord } | { ok: false; reason: string }> {
+  private async visit(p: Vec3, kind: string, cancelled: () => boolean): Promise<{ ok: true; view: ContainerView; record: ChestRecord } | { ok: false; reason: string; shut?: number }> {
     // Track RF7: a cancelled job walks nowhere (the walk would be the new holder's); one moved far by a teleport ends
     if (cancelled() || this.moved()) return { ok: false, reason: 'interrupted' };
     let stand = this.stands.get(chestKey(p));
@@ -891,7 +943,7 @@ export class HomeLogistics {
     let g = stand ? await this.d.skills.goto({ type: 'block', p: stand }, { timeoutTicks: 800 }) : { ok: false as const, reason: 'no stand' };
     if (!g.ok && !cancelled() && !this.moved() && g.reason !== 'interrupted') g = await this.d.skills.goto(chestGoal(p), { timeoutTicks: 800 }); // 40 s: a stuck walk must not eat the scan // 40 s: the probe already said it is reachable; a stuck walk must not eat the scan // within reach from any height (stacked chests, shelves, Track AN: up to 3 blocks above the feet); `near` failed for chests above floor level on the Realm
     if (cancelled() || this.moved()) return { ok: false, reason: 'interrupted' };
-    if (!g.ok) return { ok: false, reason: `goto: ${g.reason ?? 'failed'}` };
+    if (!g.ok) return { ok: false, reason: `goto: ${g.reason ?? 'failed'}`, ...(g.shut ? { shut: g.shut } : {}) }; // (Track RF58: the start shut in)
     let o = await this.d.skills.open(p);
     // a container opened and closed a moment ago sometimes misses one click (seen with barrels): once more
     if (!o.ok && o.reason === 'timeout' && !cancelled() && !this.moved()) o = await this.d.skills.open(p);
@@ -1869,12 +1921,12 @@ export class HomeLogistics {
   }
 
   /** Track AN: remember that the bot cannot get to the container at p (kept until a read or `!chests clear`). */
-  private markUnreachable(p: Vec3, kind: string, reason: string, rep: ScanReport, from?: Vec3): void {
+  private markUnreachable(p: Vec3, kind: string, reason: string, rep: ScanReport, from?: Vec3, shut?: number): void {
     const mem = this.d.memory();
     const rec = reachableAgain(mem.get(p) ?? unreadRecord(p, kind));
     const at = from ? { unreachableFrom: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) } } : {}; // (Track RF56)
-    mem.set({ ...rec, unreachable: reason, unreachableAt: this.now(), ...at });
-    rep.unreachable!.push({ p: { x: p.x, y: p.y, z: p.z }, kind: rec.kind, reason });
+    mem.set({ ...rec, unreachable: reason, unreachableAt: this.now(), ...at, ...(from && shut ? { unreachableShut: shut } : {}) }); // (Track RF58)
+    rep.unreachable!.push({ p: { x: p.x, y: p.y, z: p.z }, kind: rec.kind, reason, ...(at.unreachableFrom ? { from: at.unreachableFrom } : {}) });
   }
 
   /**
@@ -1962,6 +2014,8 @@ export class HomeLogistics {
     // Track RF56: where this scan's probes start (the bot at home, else home): a mark made elsewhere is probed again
     const pos0 = this.d.position();
     const start0 = pos0 && this.atHome() ? pos0 : { x: Math.floor(home.x) + 0.5, y: home.y, z: Math.floor(home.z) + 0.5 };
+    /** Track RF58: the marks kept for their hour that were made from another cell, by that cell (a sample is probed). */
+    const kept = new Map<string, FoundContainer[]>();
     const todo = found.filter((f) => {
       if (halfKeys.has(chestKey(f.p))) return false; // (Track RF54: its twin stands for both)
       if (wanted && !wanted.has(chestKey(f.p)) && !(twins.has(chestKey(f.p)) && wanted.has(chestKey(twins.get(chestKey(f.p))!.p)))) return false;
@@ -1972,9 +2026,14 @@ export class HomeLogistics {
         return false;
       }
       if (!opts.retry && rec?.unreachable && now - (rec.unreachableAt ?? 0) < UNREACHABLE_RETRY_MS && !markedAway(rec, start0)) {
-        rep.unreachable!.push({ p: f.p, kind: rec.kind, reason: rec.unreachable });
+        rep.unreachable!.push({ p: f.p, kind: rec.kind, reason: rec.unreachable, ...(rec.unreachableFrom ? { from: rec.unreachableFrom } : {}) });
+        if (markedElsewhere(rec, start0)) {
+          const k = chestKey(rec.unreachableFrom!);
+          kept.set(k, [...(kept.get(k) ?? []), f]);
+        }
         return false;
       }
+      if (rec?.unreachable && markedAway(rec, start0)) rep.reprobed = (rep.reprobed ?? 0) + 1;
       return true;
     });
     /** Track RF56: containers no walk from where the bot stands reaches and one from home does (offHome). */
@@ -1982,7 +2041,7 @@ export class HomeLogistics {
     // Track AN: walking distance. Probe every candidate first (plans only), then read the nearest ones.
     const walk = this.walkLimit();
     let reach: { f: (typeof todo)[number]; blocks: number }[] = todo.map((f) => ({ f, blocks: 0 }));
-    if (walk > 0 && this.d.probe && todo.length > 0) {
+    if (walk > 0 && this.d.probe && (todo.length > 0 || kept.size > 0)) { // (Track RF58: and the kept marks' samples)
       const pos = this.d.position();
       const homeFrom = { x: Math.floor(home.x) + 0.5, y: home.y, z: Math.floor(home.z) + 0.5 };
       const fromBot = !!pos && this.atHome();
@@ -1993,6 +2052,23 @@ export class HomeLogistics {
       const out: typeof reach = [];
       let probes = 0;
       let blind = false;
+      // Track RF58 (Realm check 54): the marks made from one cell, within MARK_MOVED of here and in their hour: the nearest
+      // of them probed from here, and when a way reaches it now, every mark made from that cell is probed again (the body
+      // walks where the marking walk could not). On the Realm a resume 2.5 blocks from the closed pocket the fetch had
+      // marked 17 home chests from kept all 17 (`2 marked unreachable from elsewhere probed again`).
+      for (const [cell, group] of kept) {
+        if (cancelled()) return finish('interrupted');
+        const near = [...group].sort((a, b) => Math.hypot(a.p.x - from.x, a.p.z - from.z) - Math.hypot(b.p.x - from.x, b.p.z - from.z))[0]!;
+        const r = await this.d.probe(chestGoal(near.p), from);
+        if (lost()) return finish('connection lost');
+        probes++;
+        if (!r || !verdict(r, walk).ok) continue;
+        const keys = new Set(group.map((g) => chestKey(g.p)));
+        rep.unreachable = rep.unreachable!.filter((u) => !keys.has(chestKey(u.p)));
+        todo.push(...group);
+        rep.reprobed = (rep.reprobed ?? 0) + group.length;
+        this.log.info(`chests: the ${plural(group.length, 'container')} marked unreachable from ${cell.replace(/,/g, ' ')} probed again: a way from here reaches ${fmtPos(near.p)}`);
+      }
       for (const f of todo) {
         if (cancelled()) return finish('interrupted');
         const r = await this.d.probe(chestGoal(f.p), from);
@@ -2006,6 +2082,7 @@ export class HomeLogistics {
         probes++;
         let v = verdict(r, walk);
         let vFrom = from;
+        let vShut = probeShut(r); // (Track RF58: the probe's start shut in)
         // Track B16 (decision 0145): the walk limit is a home's (homeChestWalk from home): a container past it from where
         // the bot stands now (beside home, at the far end of a row of chests) is probed again from home, and only a
         // container no path from home reaches within it is unreachable. On the Realm a start's scan from where the chore had
@@ -2019,6 +2096,7 @@ export class HomeLogistics {
           if (v2) {
             v = v2; // (unreachable says the path from home)
             vFrom = homeFrom;
+            vShut = probeShut(r2);
             if (v2.ok) homeOnly.add(chestKey(f.p));
           }
           const st2 = v2?.ok ? standOf(r2) : undefined;
@@ -2044,7 +2122,7 @@ export class HomeLogistics {
           }
         }
         if (!v.ok) {
-          this.markUnreachable(f.p, f.kind, v.reason, rep, vFrom);
+          this.markUnreachable(f.p, f.kind, v.reason, rep, vFrom, vShut);
           continue;
         }
         const rec = mem.get(via.p);
@@ -2120,6 +2198,18 @@ export class HomeLogistics {
             this.log.info(`chests: no walk from ${cell} where I stand to the containers a walk from home reaches: ${plural(left.length, 'container')} left for a scan from elsewhere`);
           }
           continue;
+        }
+        // Track RF58 (Realm check 54): the walk never left the bot's cell, shut in: no container is at fault and no other
+        // walk from here gets anywhere; nothing marked, the rest left for a scan from elsewhere, said once. On the Realm
+        // `!chests scan` from a pocket walked to all 19 containers one a second and marked each unreachable.
+        if (v.shut) {
+          const cell = { x: Math.floor(before.x), y: Math.floor(before.y), z: Math.floor(before.z) };
+          rep.failed.push({ p: f.p, reason: `${v.reason} from ${fmtPos(cell)} (shut in)` });
+          rep.shutIn = { at: cell, places: v.shut };
+          for (const g of remaining) rep.pending?.push({ ...g.p });
+          remaining.length = 0;
+          this.log.info(`chests: ${shutWords(cell, v.shut)}: ${plural(rep.pending?.length ?? 0, 'container')} left for a scan from elsewhere, none marked`);
+          break;
         }
         if (v.reason.startsWith('goto:')) this.markUnreachable(f.p, f.kind, v.reason, rep, before);
         else rep.failed.push({ p: f.p, reason: v.reason });

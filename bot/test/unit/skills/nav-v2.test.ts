@@ -295,7 +295,7 @@ describe('dig-through (allowBreak + a dig action)', () => {
 
   it('without allowBreak the closed corridor is unreachable; with it the wall is dug (head first) and walked through', async () => {
     const none = await drive(corridor(), { x: 0.5, y: -60, z: 2.5 }, { type: 'block', p: { x: 0, y: -60, z: 15 } });
-    expect(none.result).toEqual({ ok: false, reason: 'unreachable' });
+    expect(none.result).toEqual({ ok: false, reason: 'unreachable', shut: expect.any(Number) as unknown }); // (Track RF58: the start is shut in)
     const gen = corridor();
     const log: string[] = [];
     const run = await drive(gen, { x: 0.5, y: -60, z: 2.5 }, { type: 'block', p: { x: 0, y: -60, z: 15 } }, { goto: { allowBreak: true }, actions: (loop) => fakeActions(gen, log, loop) });
@@ -349,7 +349,7 @@ describe('pillar-up (allowPlace + a place action + throwaway blocks)', () => {
 
   it('a goto that starts in a 3-deep pit gets out by pillaring (unreachable without)', async () => {
     const none = await drive(pit(), { x: 0.5, y: -63, z: 0.5 }, { type: 'block', p: { x: 0, y: -60, z: 6 } }, { goto: { allowPlace: true } });
-    expect(none.result).toEqual({ ok: false, reason: 'unreachable' }); // no place action
+    expect(none.result).toEqual({ ok: false, reason: 'unreachable', shut: expect.any(Number) as unknown }); // no place action
     const gen = pit();
     const log: string[] = [];
     const run = await drive(gen, { x: 0.5, y: -63, z: 0.5 }, { type: 'block', p: { x: 0, y: -60, z: 6 } }, { goto: { allowPlace: true }, actions: (loop) => fakeActions(gen, log, loop), nav: { inventory: cobble } });
@@ -368,7 +368,7 @@ describe('pillar-up (allowPlace + a place action + throwaway blocks)', () => {
       actions: (loop) => fakeActions(gen, log, loop),
       nav: { inventory: () => ({ slots: [{ name: 'oak_log', count: 3 }], selected: 0 }) },
     });
-    expect(run.result).toEqual({ ok: false, reason: 'unreachable' });
+    expect(run.result).toEqual({ ok: false, reason: 'unreachable', shut: expect.any(Number) as unknown }); // (Track RF58: the start is shut in)
     expect(log).toEqual([]);
   });
 

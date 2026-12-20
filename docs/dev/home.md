@@ -151,6 +151,23 @@ so a container is home storage only when a walk from home reaches it (decision 0
   the others only home reaches go to `pending`, no walk each. On the Realm a build's fetch scanned from a trench the
   build had dug: 17 walks failed, all 17 chests were marked for an hour, and the next round gathered logs and sand
   that the chests held.
+- **Marks made near the body** (Track RF58, `markedElsewhere`, `reprobeLine`, `ChestRecord.unreachableShut`): the
+  marks kept for their hour whose start cell is another cell than the feet's (within `MARK_MOVED`) are grouped by that
+  cell; each group's nearest container is probed from where the scan's probes start, and when the probe finds a way
+  the whole group is probed and read as fresh ones (`chests: the 3 containers marked unreachable from x y z probed
+  again: a way from here reaches x y z`). One probe a group, so a group still out of reach costs one plan. A mark made
+  by a probe or a walk whose start was shut in (below) keeps `unreachableShut` (the places the body could stand) and
+  is probed again from any other cell (`markedAway`). The build's reprobe (`BuildHost.reprobe`) hands the scan every
+  mark with a start cell and lets the scan judge them from where the bot stands; before it chose the marks by the
+  body's distance and the scan judged them from home, so a mark made 4 blocks off was never tried again.
+- **A start shut in** (Track RF58, skills/nav/shut.ts `shutNodes`, `shutWords`, `SkillResult.shut`): a walk whose
+  every plan was an exhaustive `none` from a standable start over at most `SHUT_NODES` 32 nodes, and that walked no
+  segment, failed for its start, not its goal (the bot stands in a pocket; a room or a pit of more cells is a region
+  and its marks are kept as before). A scan whose walk fails so marks nothing, puts the rest in `pending`, logs
+  `chests: I am shut in at x y z: no way out without digging: N containers left for a scan from elsewhere, none
+  marked` once and stops walking; the end line says the shut words (`ScanReport.shutIn`). Unreachable entries carry
+  `from` (`unreachableFrom`: ` from x y z`, or ` from N places`). On the Realm a `!chests scan` from a 1 x 1 pocket
+  walked to all 19 containers, marked each for the hour and said `19 unreachable`.
 - **The park's words** (`doPark`): every chest with room tried and none got to is `no chest at home with room I could
   get to (17 chests I could not reach: goto: unreachable)`, no longer `no chest at home has a free slot`; two failed
   walks in a row that never left the spot stop it (`no walk from x y z where I stand to a chest at home (...)`).

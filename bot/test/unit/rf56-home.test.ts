@@ -136,7 +136,7 @@ describe('Track RF56 (3): the home chests read from a pit the build dug: no mark
     expect(markedAway(rec(3, {}, { unreachableFrom: { x: 0, y: 0, z: 0 } }), { x: 50, y: 0, z: 0 })).toBe(false);
   });
 
-  it('within its hour a mark made 20 blocks off is probed and read again from home; one made near, or with no cell, keeps its hour (before: all three skipped)', async () => {
+  it('within its hour a mark made 20 blocks off is probed and read again from home; one with no cell keeps its hour (before: all three skipped; Track RF58: a walk\'s mark made near from another cell is probed again as well)', async () => {
     const now = 1_000_000;
     const h = fakeHome({
       containers: { '3,0,0': { kind: 'chest', items: [item('oak_log'), item('oak_log')] }, '5,0,0': { kind: 'chest' }, '7,0,0': { kind: 'chest' } },
@@ -153,14 +153,16 @@ describe('Track RF56 (3): the home chests read from a pit the build dug: no mark
     h.memory.set(rec(7, {}, { readAt: 0, size: 0, unreachable: 'no path', unreachableAt: at }));
     h.setPos({ x: 0.5, y: 0, z: 0.5 });
     const r = await h.logistics.scan(never);
-    expect(r.read.map(chestKey)).toEqual(['3,0,0']);
-    expect(r.unreachable!.map((u) => chestKey(u.p)).sort()).toEqual(['5,0,0', '7,0,0']);
+    // (Track RF58: the walk's mark made 2 off is probed again too, as the group of its cell, and read: a way from here
+    // reaches it now; the mark with no cell keeps its hour)
+    expect(r.read.map(chestKey).sort()).toEqual(['3,0,0', '5,0,0']);
+    expect(r.unreachable!.map((u) => chestKey(u.p)).sort()).toEqual(['7,0,0']);
     const three = h.memory.get({ x: 3, y: 0, z: 0 })!;
     expect(three).toMatchObject({ contents: { oak_log: 128 }, readAt: now });
     expect(three.unreachable).toBeUndefined();
     expect(three).not.toHaveProperty('unreachableFrom');
-    expect(h.memory.get({ x: 5, y: 0, z: 0 })).toMatchObject({ unreachable: 'goto: unreachable', unreachableFrom: { x: 2, y: 0, z: 0 } });
-    expect(gotos(h.calls).map((c) => c.slice('goto '.length))).toEqual(['3,0,0']);
+    expect(h.memory.get({ x: 5, y: 0, z: 0 })!.unreachable).toBeUndefined();
+    expect(gotos(h.calls).map((c) => c.slice('goto '.length)).sort()).toEqual(['3,0,0', '5,0,0']);
   });
 });
 

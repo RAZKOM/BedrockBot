@@ -79,9 +79,22 @@ export function smeltFromHome(carried: number, asked: number | undefined, home: 
  * Track RF57: about how long a smelt of `n` items takes in these cookers (the start line): an item's time (10 s in a
  * furnace, 5 s in a blast furnace or smoker) over the cookers side by side, and SPLIT_SETUP_S for a split's own cookers.
  */
-export function smeltEta(n: number, kinds: readonly string[], split: boolean): string {
+export function smeltEta(n: number, kinds: readonly string[], split: boolean, extra = 0): string {
   const w = kinds.reduce((a, k) => a + cookerWeight(k), 0) || 1;
-  return secondsWords((n * 10) / w + (split ? SPLIT_SETUP_S : 0));
+  return secondsWords((n * 10) / w + (split ? SPLIT_SETUP_S : 0) + extra);
+}
+
+/** Track RF58: the start line's estimate of the take out of the home chests before a smelt (a walk to a chest and back). */
+export const SMELT_FETCH_S = 10;
+
+/**
+ * Track RF58 (Realm check 54): the estimate of a `!smelt` whose input comes out of the home chests first: the cookers are
+ * chosen once the input is carried, so the estimate plans them as if it were (`kinds`: the split's cookers; undefined:
+ * one furnace) and adds SMELT_FETCH_S for the take. On the Realm `!smelt raw_iron 12` with nothing carried said no time
+ * at all (it took 47 s: the take, 2 blast furnaces out of the chests, 33 s of smelting).
+ */
+export function smeltHomeEta(n: number, kinds: readonly string[] | undefined): string {
+  return kinds?.length ? smeltEta(n, kinds, true, SMELT_FETCH_S) : smeltEta(n, [FURNACE], false, SMELT_FETCH_S);
 }
 
 /**
@@ -536,7 +549,9 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const held = processes.paused ? ' (held: !resume)' : '';
       if (fromHome > 0 && p.names) {
         // (the cookers are chosen once the input is carried: the take may bring the fuel too)
-        reply(`smelting ${n} ${p.names[0]}: ${total > 0 ? `${total} carried and ` : ''}${fromHome} out of the chests at home first${held}`);
+        // (Track RF58: the estimate plans the cookers as if the input were carried)
+        const guess = smelter.planWhy(new Map([[p.names[0]!, n]]), n).plan;
+        reply(`smelting ${n} ${p.names[0]}: ${total > 0 ? `${total} carried and ` : ''}${fromHome} out of the chests at home first, ${smeltHomeEta(n, guess?.kinds)}${held}`);
         void control.start('smelt', p.names, n, n).result.then(end);
         return;
       }

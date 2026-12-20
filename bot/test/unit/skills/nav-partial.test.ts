@@ -200,7 +200,7 @@ describe('closed loop with tiny node budgets (main\'s scoring: unreachable after
     w.fill({ x: -3, y: -60, z: -3 }, { x: 3, y: -58, z: 3 }, 'stone');
     w.fill({ x: -2, y: -60, z: -2 }, { x: 2, y: -58, z: 2 }, 'air');
     const r = await walk(w, [40, 0], 50); // sealed: every plan is exhaustive -> none at once
-    expect(r.result, r.line).toEqual({ ok: false, reason: 'unreachable' });
+    expect(r.result, r.line).toEqual({ ok: false, reason: 'unreachable', shut: 25 }); // (Track RF58: shut in a room of 25 cells)
     const w2 = flatGen();
     w2.fill({ x: -3, y: -60, z: -3 }, { x: 3, y: -58, z: 3 }, 'stone');
     w2.fill({ x: -2, y: -60, z: -2 }, { x: 2, y: -58, z: 2 }, 'air');

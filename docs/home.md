@@ -134,7 +134,12 @@ walled in or upstairs with no stairs is not walked to over and over; `!chests un
 reason (`no path within 4000 nodes`, `path 38 blocks`). It skips them for an hour, then tries again; `!chests scan`
 tries them again at once. A mark says only that no walk from where the bot stood got there: one made more than 8 blocks
 from where the bot stands now is tried again at once, and a bot shut in somewhere (a pit, a closed room) marks nothing
-a walk from home reaches. A chest on a pillar or on top of a 3-high stack is read from the floor.
+a walk from home reaches. Marks made from one spot nearer than that are tried again as a group: the nearest of them is
+probed from where the bot stands, and when a way reaches it all of them are read (the bot climbed out of the trench it
+marked them from, or the room was opened). A bot in a pocket where it cannot take a step (no walk leaves its cell
+or the few cells round it) marks nothing at all: the scan walks once, says `I am shut in at x y z: no way out without
+digging` and leaves the rest for later; the unreachable lines say where they were judged from (`3 unreachable from x
+y z`). A chest on a pillar or on top of a 3-high stack is read from the floor.
 
 A multi-floor house may need more: `!set homeChestWalk 96`. `!set homeChestWalk 0` turns the check off (the radius
 alone, as the crow flies). Unreachable containers are never unloaded into; `!stock` still counts what they held when

@@ -126,7 +126,7 @@ describe('home logistics: walking distance (Track AN)', () => {
     const longest = Object.keys(answers).slice(MAX_READS_PER_SCAN);
     expect(r.pending!.map(chestKey).sort()).toEqual(longest.sort());
     const [fx, fy, fz] = first.split(',').map(Number);
-    expect(r.unreachable).toEqual([{ p: { x: fx, y: fy, z: fz }, kind: 'chest', reason: 'goto: unreachable' }]);
+    expect(r.unreachable).toEqual([{ p: { x: fx, y: fy, z: fz }, kind: 'chest', reason: 'goto: unreachable', from: expect.anything() as unknown }]); // (Track RF58: where the walk started)
     expect(h.memory.get(r.unreachable![0]!.p)!.unreachable).toBe('goto: unreachable');
     // the next scan of the pending ones reads them
     const next = await h.logistics.scan(never, { force: true, only: r.pending! });

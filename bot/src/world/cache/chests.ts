@@ -103,6 +103,11 @@ export interface ChestRecord {
    * than where the bot stands now is probed again (logistics.ts markedAway), whatever its age.
    */
   unreachableFrom?: Vec3;
+  /**
+   * Track RF58: the walk or the probe that made the mark never left its start, shut in (nav/navigator.ts shutNodes): the
+   * places it could walk to from there. Such a mark says nothing of any other cell: it is probed again from anywhere else.
+   */
+  unreachableShut?: number;
 }
 
 /** What the home skills use (WorldCache.chests, or an in-memory ChestMemory). */
@@ -368,6 +373,6 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     double: o.double === true,
     ...(partner ? { partner } : {}),
     readAt: n[6]!,
-    ...(typeof o.unreachable === 'string' && o.unreachable ? { unreachable: o.unreachable, unreachableAt: Number(o.unreachableAt) || 0, ...(from ? { unreachableFrom: from } : {}) } : {}),
+    ...(typeof o.unreachable === 'string' && o.unreachable ? { unreachable: o.unreachable, unreachableAt: Number(o.unreachableAt) || 0, ...(from ? { unreachableFrom: from } : {}), ...(Number(o.unreachableShut) > 0 ? { unreachableShut: Number(o.unreachableShut) } : {}) } : {}),
   };
 }

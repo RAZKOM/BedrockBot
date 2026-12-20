@@ -321,7 +321,7 @@ describe('closed loop: the goal types in the nav sim', () => {
       return gen;
     };
     const none = await new Sim(shaft(), { x: 0.5, y: -64, z: 0.5 }).goto({ type: 'surface' }, { allowPlace: true });
-    expect(none.result).toEqual({ ok: false, reason: 'unreachable' });
+    expect(none.result).toEqual({ ok: false, reason: 'unreachable', shut: expect.any(Number) as unknown }); // (Track RF58: the start is shut in)
     const gen = shaft();
     const log: string[] = [];
     const h = harness({ x: 0.5, y: -64, z: 0.5 });

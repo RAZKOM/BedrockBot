@@ -2165,12 +2165,17 @@ export class PveController {
   homeWayBlock(me: Vec3, to: Vec3, o: { reach?: boolean } = {}): string | undefined {
     let melee = 0;
     let shooter = false;
+    // Track RF58 (Realm check 54): with `reach` (the idle and the chores' walks home) CT1's rule (tasks/mend-threat.ts
+    // choreThreat): an archer or a witch counts with a line on the bot, a walker whose probe never answered only near
+    // and in sight. On the Realm `unload done 10 blocks from home: not home yet: a hostile within 24`, then `an archer or
+    // a witch within 16`, while every hostile was in the caves under home (y 14 to 48)
+    const seen = o.reach ? this.seesMe(me) : () => true;
     for (const e of this.d.world.entities.values()) {
       if (!this.isThreat(e) || this.mobs.get(e.runtimeId)?.dead) continue;
       const t = bareType(e.type);
       const d = dist(entityFeet(e), me);
-      if (DUEL_ARCHERS.has(t) || t === 'witch') shooter ||= d <= FLEE_SCAN;
-      else if (d <= FLEE_SCAN + 8 && (!o.reach || this.walkerReaches(e, me, d))) melee++;
+      if (DUEL_ARCHERS.has(t) || t === 'witch') shooter ||= d <= FLEE_SCAN && seen(e);
+      else if (d <= FLEE_SCAN + 8 && (!o.reach || this.walkerReaches(e, me, d, seen))) melee++;
     }
     return backHomeBlock({ melee, shooter, homeShot: this.shooterSeesHome(to, SHOOTER_HOME), wayShot: this.shooterOnWay(me, to, SHOOTER_WAY, true) });
   }
@@ -2181,16 +2186,24 @@ export class PveController {
    * until WAIT_MAX_MS, then only within PENDING_NEAR), or the guard's path probe (PathReach) found a way of at most
    * FLEE_SCAN + 8 blocks. A mob whose probe found no way (water it cannot leave, a wall, a pit) does not count.
    */
-  private walkerReaches(e: EntityInfo, me: Vec3, d: number): boolean {
+  private walkerReaches(e: EntityInfo, me: Vec3, d: number, seen: (e: EntityInfo) => boolean = () => true): boolean {
     if (this.mobs.hitUsWithin(e.runtimeId, targeting.HIT_MEMORY_MS) || isFlying(e.type)) return true;
     const v = this.pathReach.lookup(e, me);
     if (v === 'none') return true;
     if (v === 'pending') {
       const old = this.pathReach.peek(e.runtimeId);
       if (old) return old.ok;
-      return d <= PENDING_NEAR || this.pathReach.waiting(e.runtimeId) < WAIT_MAX_MS;
+      // (Track RF58: no answer within WAIT_MAX_MS: near and in sight only, as choreThreat)
+      return this.pathReach.waiting(e.runtimeId) < WAIT_MAX_MS || (d <= PENDING_NEAR && seen(e));
     }
     return v.ok && Math.max(d, v.blocks - MOVED) <= FLEE_SCAN + 8;
+  }
+
+  /** Track RF58: whether a mob has a line on the bot's eye standing at `me` (no grid: every mob does). */
+  private seesMe(me: Vec3): (e: EntityInfo) => boolean {
+    const grid = targeting.gridOf(this.mover);
+    const eye = { x: me.x, y: me.y + 1.62, z: me.z };
+    return (e) => !grid || targeting.lineOfSight(grid, eye, e);
   }
 
   /**
@@ -2296,6 +2309,8 @@ export class PveController {
   jobHomeArmed: { names: string[]; endedAt: number | undefined; shotAt?: number } | undefined;
   private jobHomeTick = 0;
   private jobHomeSaid: string | undefined;
+  /** Track RF58: the jobs whose idle walk home is under way (jobHomeStep's returnHome, until it ends). */
+  private jobHomeWalk: string[] | undefined;
   private readonly jobsSeen = new WeakSet<object>();
 
   /**
@@ -2318,8 +2333,12 @@ export class PveController {
       const me = this.position();
       far = Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z);
     }
-    if (far > this.guardRadius + CHASE_EXTRA) return;
-    const names = this.jobHomeArmed?.names ?? [];
+    // Track RF58 (Realm check 54): a job that cuts the idle walk home arms it again, wherever it starts (within
+    // JOB_HOME_MAX, jobHomeStep's rule): on the Realm `!gather birch_log 8` cut the walk home 84 blocks out and the bot
+    // stood where the gather ended for 133 s until the owner's `!home go`
+    const cut = this.jobHomeWalk;
+    if (far > this.guardRadius + CHASE_EXTRA && !cut) return;
+    const names = this.jobHomeArmed?.names ?? cut ?? [];
     this.jobHomeArmed = { names: names.includes(p.name) ? names : [...names, p.name], endedAt: undefined };
   }
 
@@ -2376,7 +2395,10 @@ export class PveController {
     this.jobHomeArmed = undefined;
     this.jobHomeSaid = undefined;
     this.d.metrics?.inc('pve.jobHome');
-    void this.returnHome(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home`, { timeoutTicks: 6000, ifIdle: true });
+    const walk = (this.jobHomeWalk = [...armed.names]);
+    void this.returnHome(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home`, { timeoutTicks: 6000, ifIdle: true }).then(() => {
+      if (this.jobHomeWalk === walk) this.jobHomeWalk = undefined;
+    });
   }
 
   /** `milkCure`: a drink is under way, and the tick count (checked every CURE_EVERY ticks). */

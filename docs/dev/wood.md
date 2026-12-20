@@ -141,6 +141,13 @@ cell reaches is skipped and reported in `left` (`{ ok: false, reason: 'logs_left
 ("Pillar-up"). Without throwaway blocks a log no stand cell reaches is skipped (unit test: a 9-high trunk ends with 7
 broken, 2 left, and the log line says `no throwaway blocks for a pillar`).
 
+**Shut in** (Track RF58, `FELL_SHUT_WALKS` 2, `FellResult.shut`): a walk whose start is shut in says so
+(`SkillResult.shut`, the places the body can stand: [pathfinding.md](pathfinding.md) "A start shut in"). Two such
+walks in a row (beside the foot or to a stand cell) end both loops, and with no stand reached the fell ends
+`shut_in` before any pillar (a pillar is no way out of a pocket: its walk would start there too). The gather ends at
+once (`I am shut in at x y z: no way out without digging`). On the Realm a gather from a 1 x 1 pocket in the base tried
+the same oak 82 times in 226 s: every fell ended `hostile_near` or `logs_left`, neither counted against the tree.
+
 **Only logs are dug** besides the pillar's way: `fellTree` refuses any other block unless `allowDig(name)` says yes
 (`--allow-dig`). Leaves are dug only where they are in the pillar's column (the head room of the next jump) and under
 a log drop resting on them ("Beside the foot"); its own scaffold blocks only when it digs them down.
@@ -372,6 +379,12 @@ paused by a death.
   `Tree.kind`) and walks only to forests holding a loaded log of it (`forestHasKind`: one of the cluster's first 32
   logs, or some not loaded); with none near it says so (`no oak trees within 48 blocks (only oak logs count; !get log
   takes any kind)`). Before, `!get oak_log` felled any tree and counted every kind, so 20 birch logs ended the job.
+- **a forest's logs** (Track RF58, tree.ts `trunkGrounded`, `groundedLogs`, `TRUNK_DEPTH` 32): a loaded log counts
+  for a forest only when its column goes down through logs to ground (dirt, stone, any block that is not a log, leaves,
+  air, a plant or a liquid) within 32; a log over leaves or air is a branch. A cluster with none is blacklisted (`no
+  trunk down to the ground (branch logs only)`); otherwise the walk aims at the grounded logs, the centre their mean.
+  A log not loaded says nothing and is kept. A fell ending `hostile_near` with no log broken counts for the tree
+  (`HOSTILE_TREE_TRIES` 3, then the tree is given up as at `treeAttempts`).
 - **the count** (`gathered()`): the logs held (`logsHeld`: loose stacks and the logs inside carried shulker boxes,
   read from the box's wire NBT) plus what went into a chest or home, less what was carried at the start. Logs the
   stash step boxes stay held; logs it puts into the stash chest leave the inventory and are added to the stored count,

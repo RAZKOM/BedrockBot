@@ -103,7 +103,7 @@ describe.skipIf(!E2E)('@bds Track RF57: a smelt from the home chests (bds-home)'
       ],
       '!smelt raw_iron 12',
     );
-    expect(r.start).toBe('smelting 12 raw_iron: 12 out of the chests at home first');
+    expect(r.start).toMatch(/^smelting 12 raw_iron: 12 out of the chests at home first, about \d+ (s|min)$/); // (Track RF58: the estimate)
     expect(r.end).toMatch(/^smelted 12 iron_ingot in 2 of my own blast furnaces .*; picked up 2$/);
     expect(r.ingots).toBe(12);
     expect(r.stockAfter.counts.raw_iron ?? 0).toBe(0);

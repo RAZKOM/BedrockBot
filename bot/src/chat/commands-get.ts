@@ -37,6 +37,8 @@ import { smeltInputsOf } from '../skills/food/smelt.ts';
 import { cutWords, endLines, plural } from './style.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
+import type { ItemStack } from '../world/types.ts';
+import { durabilityLeft, maxDurability } from '../skills/survival/tools.ts';
 
 
 /** The processes `!get` may start (by the command it runs). */
@@ -67,6 +69,60 @@ export function homeGearCounts(records: readonly ChestRecord[], item: string): {
     enchanted += e;
   }
   return { plain, enchanted };
+}
+
+/**
+ * Track RF58 (Realm check 54): what a `!get` says before it makes an item the home chests hold but a build keeps (a
+ * stopped build with cells left: commands-home.ts getKept, RF42): on the Realm `!get glass 2` with 112 glass at home
+ * held for the stopped house went straight to `!mine sand 2` and failed, never saying the glass was there.
+ */
+export function keptLine(item: string, kept: number, n: number): string {
+  const bring = `!bring ${item} ${n}`;
+  return `get ${item}: the ${kept} at home ${kept === 1 ? 'is' : 'are'} kept for the stopped build (!build resume uses ${kept === 1 ? 'it' : 'them'}; ${bring} takes ${n === 1 ? 'one' : n} anyway); I get ${n} another way`;
+}
+
+/** Track RF58: a piece of gear the take left in its chest as worn (`gearPick`): its uses left and its maximum. */
+export interface WornSeen {
+  left: number;
+  max: number;
+}
+
+/**
+ * Track RF58 (Realm check 54): which stacks a `!get` of gear takes at the chest (logistics.ts WithdrawRequest `pick`):
+ * the piece named, plain (no enchantment: an enchanted piece at home is the owner's), and not worn by the survival
+ * kit's rule (`toolOk`: more than `toolWearLimit` uses left, a Mending piece more than its mending reserve), the most
+ * uses left first. On the Realm `!get iron_shovel 1` with an 8/250 shovel carried took a 10/250 one from home, which the
+ * kit's own rule (`left > limit`) refuses to dig with: the take had the plain rule and the rank only. Every worn piece
+ * the pick turns down goes into `seen` (the end line's why, `wornWhy`).
+ */
+export function gearPick(item: string, toolOk: (st: ItemStack) => boolean, seen: WornSeen[]): { accept: (st: ItemStack) => boolean; rank: (st: ItemStack) => number; chest: (r: ChestRecord) => number; skip: (r: ChestRecord) => boolean; looseOnly: true } {
+  const plain = (st: ItemStack): boolean => !(st.enchants ?? []).some((e) => (e.lvl ?? 1) > 0);
+  const plainIn = (r: ChestRecord): number => Math.max(0, (r.contents[item] ?? 0) - (r.enchanted?.[item] ?? 0));
+  return {
+    accept: (st) => {
+      if (st.name.replace(/^minecraft:/, '') !== item || !plain(st)) return false;
+      if (toolOk(st)) return true;
+      const max = maxDurability(st.name) ?? 0;
+      for (let i = 0; i < Math.max(1, st.count); i++) seen.push({ left: durabilityLeft(st) ?? 0, max });
+      return false;
+    },
+    rank: (st) => -(st.damage ?? 0),
+    chest: plainIn,
+    skip: (r) => plainIn(r) <= 0,
+    looseOnly: true,
+  };
+}
+
+/**
+ * Track RF58: why a `!get` of gear took fewer than asked when the chests' pieces were worn (`gearPick`'s `seen`): `the
+ * iron_shovel at home is worn (10/250 uses left; toolWearLimit 10)`, `the 2 iron_shovel at home are worn (10/250, 4/250
+ * uses left; ...)`; undefined when none was turned down as worn.
+ */
+export function wornWhy(item: string, seen: readonly WornSeen[], limit: number): string | undefined {
+  if (!seen.length) return undefined;
+  const uses = [...seen].sort((a, b) => b.left - a.left).slice(0, 3).map((s) => `${s.left}/${s.max}`);
+  const more = seen.length > 3 ? ', ...' : '';
+  return seen.length === 1 ? `the ${item} at home is worn (${uses[0]} uses left; toolWearLimit ${limit})` : `the ${seen.length} ${item} at home are worn (${uses.join(', ')}${more} uses left; toolWearLimit ${limit})`;
 }
 
 /**
@@ -127,7 +183,7 @@ export interface GetStock {
    * or of a kind a build keeps; of gear (a tool, a weapon, armour) only the plain pieces lying loose, `enchanted` the
    * enchanted ones there (a plain `!get` never takes those: `!bring` does); `worn`: pieces of it worn.
    */
-  have(item: string): { loose: number; boxes: number; home: number; enchanted?: number; worn?: number; homeBoxed?: number };
+  have(item: string): { loose: number; boxes: number; home: number; enchanted?: number; worn?: number; homeBoxed?: number; kept?: number };
   /**
    * `n` more of `item` loose (the carried boxes first, then the home chests; a bow: one that is not worn from the home
    * chests first, then the best there is by that route: Track BK2).
@@ -300,7 +356,8 @@ export class GetController {
     const ench = h.enchanted ?? 0;
     const stored = h.boxes + h.home;
     if (stored <= 0) {
-      if (ench > 0) reply(`get ${s.item}: ${ench === 1 ? 'the one' : `the ${ench}`} at home ${ench === 1 ? 'is' : 'are'} enchanted (!bring ${s.item} takes ${ench === 1 ? 'it' : 'one'}); I get ${n === 1 ? 'a plain one' : `${n} plain ones`}`);
+      if (h.kept) reply(keptLine(s.item, h.kept, n)); // (Track RF58: before the maker's route, not instead of it)
+      else if (ench > 0) reply(`get ${s.item}: ${ench === 1 ? 'the one' : `the ${ench}`} at home ${ench === 1 ? 'is' : 'are'} enchanted (!bring ${s.item} takes ${ench === 1 ? 'it' : 'one'}); I get ${n === 1 ? 'a plain one' : `${n} plain ones`}`);
       return false;
     }
     const take = Math.min(n, stored);

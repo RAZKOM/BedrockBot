@@ -154,11 +154,20 @@ box goes back into that chest with the rest (a box comes along only when the tak
 boxes instead.
 
 A tool, a weapon or a piece of armour comes only plain: an enchanted one at home is yours, and `!bring` takes it.
-When the chests hold only enchanted ones, the bot says so and makes a plain one.
+When the chests hold only enchanted ones, the bot says so and makes a plain one. A worn one is left too, by the rule
+the bot uses for its own tools (`toolWearLimit` uses left or fewer, a Mending piece down to `mendAt`): the take picks
+the one with the most uses left, and when the chests hold only worn ones the end line says so (`the iron_shovel at
+home is worn (10/250 uses left; toolWearLimit 10)`) and the rest is made. On a Realm `!get iron_shovel` took a shovel
+with 10 uses left and the bot set it aside at once.
+
+What a stopped build keeps at home (its glass, its planks) is not taken by `!get`; the bot says so before it makes any:
+`get glass: the 112 at home are kept for the stopped build (!build resume uses them; !bring glass 2 takes 2 anyway); I
+get 2 another way`.
 
 | You type | The bot says |
 |---|---|
 | `!get iron_leggings 1` with plain iron leggings at home | `getting 1 iron_leggings: from the chests at home (1 there)`, then `get iron_leggings: took 1 iron_leggings` |
+| `!get iron_shovel 1` with only a worn shovel at home | `get iron_shovel: the iron_shovel at home is worn (10/250 uses left; toolWearLimit 10)`, then the recipe's replies |
 | `!get diamond_pickaxe 1` with only enchanted ones at home | `get diamond_pickaxe: the 2 at home are enchanted (!bring diamond_pickaxe takes one); I get a plain one`, then the recipe's replies |
 | `!get iron 8` with 3 raw iron at home | `getting 8 raw_iron: from the chests at home (3 there); 5 more mined after`, then `get raw_iron: took 3 raw_iron; 5 more to get` and the mine's replies for 5 |
 | `!get oak_log` with logs at home | 16 from the chests (the default count), nothing felled |

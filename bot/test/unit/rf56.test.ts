@@ -97,9 +97,9 @@ describe('Track RF56 (1): a design moved onto other ground is seated on the grou
     const name = (r as { name: string }).name;
     const m = loadDesign(h.dir!, name)!;
     expect(m.at).toEqual([20222, 95, -497]);
-    expect(lines[0]).toMatch(/^design starter_house_west_of_oak_at_20225_m494: starter_house_west_of_oak v1 moved to 20225 95 -494: on the ground, \d+ columns of ground fitted \(\d+ cut down, \d+ filled up\)$/);
+    expect(lines[0]).toMatch(/^design starter_house_west_of_oak v1 moved to 20225 95 -494: on the ground, \d+ columns of ground fitted \(\d+ cut down, \d+ filled up\)$/);
     // the build starts right after: no hint to run it (before: `... !build design <copy> builds it`)
-    expect(lines[1]).toMatch(/no call, no cost/);
+    expect(lines[1]).not.toMatch(/no call|cost/); // (Track RF58: a copy that made no call says nothing of a cost)
     expect(lines.join(' ')).not.toMatch(/builds it/);
     // nothing of the meadow under the grass is dug: the path's gravel takes the grass's place (94), as it lay in the old
     // ground beside the doorstep (before: the path 89, the floor 90, a pit 5 deep)

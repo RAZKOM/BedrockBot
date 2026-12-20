@@ -24,6 +24,12 @@ export type SkillResult =
       note?: string;
       /** nav/reach.ts: an `unreachable` goto's cause class: `world`, `rule:<rule>[+<rule>]`, `unloaded`, `budget`. */
       cause?: string;
+      /**
+       * Track RF58: an `unreachable` goto that never left its start because the start is shut in: every search was
+       * exhaustive and found at most SHUT_NODES places to stand (navigator.ts shutNodes), none of them a way out. The
+       * number of places the body can walk to from where it stands (1: no move from the start at all).
+       */
+      shut?: number;
     };
 
 export interface GotoOptions {
