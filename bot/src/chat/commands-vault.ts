@@ -15,7 +15,7 @@
 // cookerMachine), never an item a build keeps (tasks/process/build.ts buildKindsOf), plain armour and tools only.
 import { isShulkerBox } from '../skills/container/chest.ts';
 import { boxSpots, stashFor } from '../skills/container/stash.ts';
-import { cookerMachine } from '../skills/food/finder.ts';
+import { chestMachine } from '../skills/container/machine.ts'; // Track RF59: the one machine-chest rule (a double chest by either half)
 import { carriedBoxes, carriedSpares } from '../skills/home/boxing.ts';
 import { heldBack } from '../skills/home/unloader.ts';
 import { ROCKET, themeBox, countIn, rekitPlan, foodSurplus, noneToTake, takeableIn, vaultCard, vaultLine, themeWords, bulkWords, vaultComplete, type VaultAvail } from '../skills/home/vault.ts';
@@ -110,7 +110,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     }
   };
   /** A chest that is part of a machine (the owner's hopper smelter): never opened for the vault. */
-  const machine = (r: ChestRecord): boolean => cookerMachine(world, { x: r.x, y: r.y, z: r.z }) !== undefined;
+  const machine = (r: ChestRecord): boolean => chestMachine(world, { x: r.x, y: r.y, z: r.z }) !== undefined;
   /** Items a build keeps (its materials, its boxes). */
   const buildKeeps = (name: string): boolean => {
     const b = buildKindsOf(task);

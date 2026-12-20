@@ -42,6 +42,8 @@ import type { AreaLook } from '../../world/seen.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
 import { choreHere, NOT_HERE } from '../home-area.ts';
+import type { Vec3 } from '../../world/types.ts';
+import { HOME_WAY_PROBING } from '../mend-threat.ts'; // Track RF59: the walk home's quiet wait
 
 /** Decision 0150: how `!unload` or `!chests scan` ended: what stayed carried, the containers it could not read. */
 export function homeJobResult(r: HomeJobResult | undefined): JobResult {
@@ -127,7 +129,7 @@ export const SCAN_BACKOFF_MS = 2 * 60_000;
 /** The chore looks at its triggers at most this often (ms). */
 const CHECK_MS = 1000;
 
-export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; session?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' } | { kind: 'bow' } | { kind: 'silk' } | PutJob; // retry; spares; sort (decision 0166); bow (Track BK1); silk (Track RF42)
+export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; session?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[]; probeOnly?: boolean } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' } | { kind: 'bow' } | { kind: 'silk' } | PutJob; // retry; spares; sort (decision 0166); bow (Track BK1); silk (Track RF42)
 export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport } | { kind: 'sort'; report: SortReport } | { kind: 'bow'; report: BowKitReport | undefined } | { kind: 'silk'; report: SilkFetchReport | undefined } | { kind: 'put'; report: PutReport };
 
 /** Track RF42: what the home chore's Silk Touch pickaxe fetch did (`took`: one is carried now; `line`: its words). */
@@ -172,7 +174,7 @@ function runJob(r: HomeRunner, job: HomeJob, cancelled: () => boolean): Promise<
   if (job.kind === 'silk') return (r.silk ? r.silk(cancelled) : Promise.reject(new Error('no silk fetch'))).then((report) => ({ kind: 'silk', report }));
   if (job.kind === 'put') return (r.put ? r.put(cancelled, job.at, job.pick) : Promise.reject(new Error('no put job'))).then((report) => ({ kind: 'put', report }));
   if (job.kind === 'spares') return (r.returnSpares ? r.returnSpares(cancelled) : Promise.reject(new Error('no spares job'))).then((report) => ({ kind: 'spares', report }));
-  return r.scan(cancelled, { ...(job.force ? { force: true } : {}), ...(job.session ? { session: true } : {}), ...(job.retry ? { retry: true } : {}), ...(job.only ? { only: job.only } : {}) }).then((report) => ({ kind: 'scan', report }));
+  return r.scan(cancelled, { ...(job.force ? { force: true } : {}), ...(job.session ? { session: true } : {}), ...(job.retry ? { retry: true } : {}), ...(job.only ? { only: job.only } : {}), ...(job.probeOnly ? { probeOnly: true } : {}) }).then((report) => ({ kind: 'scan', report }));
 }
 
 /** `!unload [all]`, `!chests scan` (user). */
@@ -281,6 +283,8 @@ export interface HomeChoreDeps {
   onGetUnload?(r: UnloadReport): void;
   /** Track RF45: how far the bot stands from home (blocks, level); undefined: no home or no position. */
   homeFar?(): number | undefined;
+  /** Track RF59: where the bot stands (the shut start's cell: no scan again while it stands there). */
+  position?(): Vec3 | undefined;
   /**
    * Track RF45: walk home now (the home return, `ifIdle`); the words why not now (a hostile that can come to the bot), or
    * undefined when the walk started.
@@ -349,6 +353,28 @@ export class HomeChore extends BaseProcess {
     this.pending.set(`${p.x},${p.y},${p.z}`, { x: p.x, y: p.y, z: p.z });
   }
 
+  /**
+   * Track RF59 (Realm check 55): a scan found the start shut in at `cell` (ScanReport.shutIn): the containers it left are
+   * pending, and no scan of the chore's runs while the body stands in that cell (a walk from there gets nowhere). On the
+   * Realm the chore scanned again from the pocket 1 s after `!chests scan` had said shut in.
+   */
+  shutAt(cell: Vec3 | undefined): void {
+    this.shut = cell ? { x: cell.x, y: cell.y, z: cell.z } : undefined;
+  }
+
+  /** Track RF59: the cell the last scan found shut in, until the body leaves it. */
+  private shut: Vec3 | undefined;
+
+  /** Track RF59: the body still stands in the shut start's cell (the shut mark is dropped once it left). */
+  private stillShut(): boolean {
+    const s = this.shut;
+    const p = this.d.position?.();
+    if (!s || !p) return false;
+    if (Math.floor(p.x) === s.x && Math.floor(p.y) === s.y && Math.floor(p.z) === s.z) return true;
+    this.shut = undefined;
+    return false;
+  }
+
   override wants(): boolean {
     if (this.running) return true;
     // Track RF10 (W7): a job another process took the body from goes on once the body is free again (on a live world
@@ -386,7 +412,7 @@ export class HomeChore extends BaseProcess {
       this.homeSaid = undefined;
       return;
     }
-    if (not !== this.homeSaid) d.log?.info(`${why}: not home yet: ${not}`);
+    if (not !== this.homeSaid && not !== HOME_WAY_PROBING) d.log?.info(`${why}: not home yet: ${not}`); // (Track RF59: a probe under way says nothing)
     this.homeSaid = not;
   }
 
@@ -404,7 +430,7 @@ export class HomeChore extends BaseProcess {
     }
     if (this.lastWhy.startsWith(NOT_HERE)) this.lastWhy = '';
     if (!d.idle()) return undefined;
-    if ((this.sessionScan || this.pending.size > 0) && t >= this.scanAfter) {
+    if ((this.sessionScan || this.pending.size > 0) && t >= this.scanAfter && !this.stillShut()) {
       // the session's scan ends the search for the session: it says what is at home only once home's blocks are in
       if (!this.sessionScan) return { kind: 'scan', force: true, only: [...this.pending.values()] };
       if (this.d.homeSeen().seen) return { kind: 'scan', session: true }; // Track PF1 (F2): SESSION_FRESH_MS
@@ -513,6 +539,7 @@ export class HomeChore extends BaseProcess {
         // reachable ones beyond the scan's read cap are read at the next idle moment
         for (const p of r.report.pending ?? []) this.appeared(p);
       }
+      if (r?.kind === 'scan') this.shutAt(r.report.shutIn?.at); // (Track RF59)
       if (failed > 0 || r?.kind !== 'scan' || !r.report.ok) this.scanAfter = t + SCAN_BACKOFF_MS;
     } else if (job.kind === 'tidy') {
       this.stats.tidies++;

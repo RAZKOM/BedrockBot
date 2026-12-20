@@ -1051,7 +1051,11 @@ export class BuildJob implements BuildWork {
 
   rate(): number | undefined {
     const s = this.stats;
-    const done = s.placed + s.dug + s.replaced; // (Track RF35: the cells done, not the ones skipped)
+    // (Track RF35: the cells done, not the ones skipped)
+    // Track RF59 (Realm check 55): over this run's time, the cells this run did: a resume's cells done before it (`base`)
+    // are not in its time (a resumed shed said `144 / 144 placed ... in 7 s (1154 blocks/min)` for 26 placed in 7 s)
+    const before = this.plan.spec.kind === 'clear' || this.plan.spec.kind === 'replace' ? this.base : this.base - this.baseGone;
+    const done = s.placed + s.dug + s.replaced - Math.max(0, before);
     return s.activeMs > 0 && done > 0 ? (done * 60_000) / s.activeMs : undefined;
   }
 

@@ -29,7 +29,7 @@ export interface Box {
 }
 
 /** A fake home: containers by position, an inventory, skills that act on them. */
-export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; bite?: HomeDeps['bite']; freshWindow?: boolean; swap?: boolean; gotoShut?: number }) {
+export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; bite?: HomeDeps['bite']; freshWindow?: boolean; swap?: boolean; gotoShut?: number; blocks?: Record<string, BlockInfo> }) {
   const boxes = new Map<string, Box>();
   for (const [k, c] of Object.entries(o.containers)) {
     const size = c.size ?? 27;
@@ -75,6 +75,8 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
   const blockAt = (p: Vec3): BlockInfo => {
     const b = boxes.get(chestKey(p));
     if (b) return block(b.kind);
+    const other = o.blocks?.[chestKey(p)]; // (Track RF59: a hopper by a chest)
+    if (other) return other;
     return p.y < 0 ? block('stone') : block('air', false);
   };
   const skills: HomeSkills = {

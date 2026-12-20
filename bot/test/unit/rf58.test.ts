@@ -198,7 +198,9 @@ describe('Track RF58 (1): a start shut in, and the marks made near the body', ()
 
   it("the build's reprobe hands every mark with a cell to the scan (before: only those MARK_MOVED off the body, then judged from home)", () => {
     const s = src('chat/commands-build.ts');
-    expect(s).toMatch(/filter\(\(r\) => !!r\.unreachable && !!r\.unreachableFrom\)/);
+    // (Track RF59: of those, the marks whose last read holds what the bill lacks: logistics.ts marksFor)
+    expect(s).toMatch(/marksFor\(hc\.logistics\.records\(\)/);
+    expect(src('skills/home/logistics.ts')).toMatch(/filter\(\(x\) => !!x\.unreachable && !!x\.unreachableFrom/);
     expect(s).not.toMatch(/markedAway\(r, me/);
   });
 });
@@ -235,7 +237,7 @@ describe('Track RF58 (3, 4): `!chests scan` from a start shut in', () => {
 
   it('unreachable lines say where they were judged from', () => {
     expect(unreachableFrom([{ from: { x: 1, y: 2, z: 3 } }, { from: { x: 1, y: 2, z: 3 } }, {}])).toBe(' from 1 2 3');
-    expect(unreachableFrom([{ from: { x: 1, y: 2, z: 3 } }, { from: { x: 4, y: 2, z: 3 } }])).toBe(' from 2 places');
+    expect(unreachableFrom([{ from: { x: 1, y: 2, z: 3 } }, { from: { x: 4, y: 2, z: 3 } }])).toBe(' from 1 2 3 and 4 2 3'); // (Track RF59: the places named)
     expect(unreachableFrom([])).toBe('');
     const r: ScanReport = { ok: true, found: 19, read: [], fresh: 0, forgotten: 0, failed: [], requests: 0, ms: 2000, radius: 24, unreachable: [{ p: { x: 1, y: 0, z: 0 }, kind: 'chest', reason: 'goto: unreachable', from: { x: 20216, y: 91, z: -488 } }] };
     expect(scanShort(r)).toBe('chests: read 0 of 19 within 24 blocks, 1 unreachable from 20216 91 -488, in 2.0 s');

@@ -280,8 +280,8 @@ describe('3: `!get <item>` takes from the chests at home first (RC40: a birch fe
 
   it('homeGearCounts: plain pieces apart from enchanted ones, read reachable chests only', () => {
     const recs = [rec(328, { diamond_leggings: 5, iron_leggings: 1 }, { enchanted: { diamond_leggings: 5 } }), rec(330, { iron_leggings: 2 }, { enchanted: { iron_leggings: 1 } }), rec(331, { iron_leggings: 9 }, { readAt: 0 })];
-    expect(getMod.homeGearCounts?.(recs, 'diamond_leggings')).toEqual({ plain: 0, enchanted: 5 });
-    expect(getMod.homeGearCounts?.(recs, 'iron_leggings')).toEqual({ plain: 2, enchanted: 1 });
+    expect(getMod.homeGearCounts?.(recs, 'diamond_leggings')).toEqual({ plain: 0, enchanted: 5, worn: [] });
+    expect(getMod.homeGearCounts?.(recs, 'iron_leggings')).toEqual({ plain: 2, enchanted: 1, worn: [] }); // (Track RF59: `worn`, none without a wear rule)
   });
 });
 

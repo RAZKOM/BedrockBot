@@ -180,7 +180,7 @@ export function scanLine(r: ScanReport): string {
   const parts = [`chests: ${r.found} within ${r.radius ?? '?'} blocks`];
   if (r.walk !== undefined) parts.push(`${r.reachable ?? 0} reachable within ${r.walk} path blocks`);
   parts.push(`read ${r.read.length}${r.pending?.length ? ` (${r.pending.length} pending: the home chore reads them next)` : ''}`);
-  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable${unreachableFrom(r.unreachable)}`); // (Track RF58: from where)
+  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable${unreachableFrom(r.unreachable, r.at)}`); // (Track RF58: from where; Track RF59: the nearest two named)
   if (r.fresh) parts.push(`${r.fresh} read less than 10 min ago`);
   if (r.forgotten) parts.push(`${r.forgotten} forgotten`);
   // Track RF58: a scan whose walks found the bot shut in says so once (no walk to each container, none marked)
@@ -204,7 +204,7 @@ export function scanShort(r: ScanReport): string {
   const parts = [`chests: read ${r.read.length} of ${r.found} within ${r.radius ?? '?'} blocks`];
   if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places)); // (Track RF58)
   if (r.pending?.length) parts.push(`${r.pending.length} read later`); // (Track RF54: past MAX_READS_PER_SCAN, the chore's next)
-  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable${unreachableFrom(r.unreachable)}`);
+  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable${unreachableFrom(r.unreachable, r.at, 1)}`); // (Track RF59: the nearest one named)
   const open = r.shutIn ? r.failed.filter((f) => !f.reason.endsWith('(shut in)')) : r.failed;
   if (open.length) parts.push(`${open.length} did not open`);
   if (r.reason) parts.push(r.reason === 'interrupted' ? 'interrupted' : r.reason);
@@ -400,7 +400,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       cancel: () => mob.skills.cancel(),
     },
     inventory: world.inventory,
-    world: { find: (pred, o) => world.find(pred, o), blockAt: (p) => world.blockAt(p) },
+    world: { find: (pred, o) => world.find(pred, o), blockAt: (p) => world.blockAt(p), entities: world.entities }, // Track RF59: entities for the machine rule
     position: () => mob.position(),
     home,
     memory,
@@ -471,6 +471,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       // Track RF23: the home area (HomeLogistics.area), the rule every home chore starts by (before, within 8 of home; Track
       // BK2's bow kit where the chests were in reach)
       atHome: () => logistics.area().inside,
+      position: () => mob.position(), // Track RF59: the shut start's cell
       away: () => logistics.area().away,
       homeSeen: () => blocksSeen({ position: () => mob.position(), isLoaded: (cx, cz) => world.isLoaded(cx, cz) }, home(), d.settings.get('homeChestRadius')),
       // (not while a !test series runs: between its runs the chore took over a trip started at home on the Realm, 2026-11-09)
@@ -701,9 +702,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         if (getKept(item)) return { loose: a.loose, boxes: 0, home: 0, ...(getNear() && a.home > 0 ? { kept: a.home } : {}) }; // (Track RF58: said by the get)
         const near = getNear();
         if (!getGear(item)) return { loose: a.loose, boxes: a.carried, home: near ? a.home : 0, ...(near && a.homeBoxed ? { homeBoxed: a.homeBoxed } : {}) };
-        const g = near ? homeGearCounts(logistics.records(), item) : { plain: 0, enchanted: 0 };
+        // (Track RF59: the pieces the wear rule calls worn by their last read are not counted, and said)
+        const limit = Number(d.settings.get('toolWearLimit'));
+        const g = near ? homeGearCounts(logistics.records(), item, (left) => left > limit) : { plain: 0, enchanted: 0, worn: [] };
         const worn = (kit()?.armour.worn() ?? []).filter((x) => x?.name.replace(/^minecraft:/, '') === item).length;
-        return { loose: a.loose, boxes: 0, home: g.plain, enchanted: g.enchanted, worn };
+        const homeWorn = g.worn.length ? wornWhy(item, g.worn, limit) : undefined;
+        return { loose: a.loose, boxes: 0, home: g.plain, enchanted: g.enchanted, worn, ...(homeWorn ? { homeWorn } : {}) };
       },
       homeLoose: () => (getNear() ? homeLooseCounts(logistics.records(), getKept, getGear) : new Map()),
       take: (item, n) => {
@@ -726,7 +730,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
               const fresh = slots.slice(0, 36).flatMap((x, i) => (x?.name === 'bow' && (before[i]?.name !== 'bow' || before[i]?.damage !== x.damage) ? [x] : []));
               const bow = item === 'bow' && got > 0 ? (fresh[0] ?? bestCarriedBow(slots)?.item) : undefined;
               const why = got < n ? (wornWhy(item, worn, d.settings.get('toolWearLimit')) ?? r.reason) : undefined;
-              return { got, ...(bow ? { what: bowWords(bow) } : {}), ...(why ? { why } : {}) };
+              // (Track RF59: the walk to the chests found the start shut in: the get ends with the words, no other step)
+              const shutWhy = r.reason ?? why;
+              const shut = got < n && 'shutIn' in r && r.shutIn ? { shut: true as const, ...(shutWhy ? { why: shutWhy } : {}) } : {};
+              return { got, ...(bow ? { what: bowWords(bow) } : {}), ...(why ? { why } : {}), ...shut };
             },
             () => mob.skills.cancel(),
           ),
@@ -1066,6 +1073,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         void p.result.then((r) => {
           if (r?.kind !== 'scan') return reply('chests: scan stopped', END_LINE);
           for (const q of r.report.pending ?? []) chore.appeared(q); // read by the chore at the next idle moment
+          chore.shutAt(r.report.shutIn?.at); // Track RF59: no chore scan from the same shut cell
           reply(scanLine(r.report), { ...END_LINE, end: scanShort(r.report) });
         });
         return;

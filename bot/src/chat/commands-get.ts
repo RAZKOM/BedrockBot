@@ -58,17 +58,29 @@ export const GET_HOME_NEAR = 64;
  * Track RF42: of a piece of gear, what the chests at home hold loose by the chest memory (read, reachable containers):
  * `plain`, with no enchantment (what a plain `!get` takes), and `enchanted` (`ChestRecord.enchanted`, never taken by
  * `!get`). A record read before its enchantments were kept counts all as plain (the take reads them at the chest).
+ * Track RF59 (Realm check 55): with `ok` (the wear rule on the uses left), a plain piece whose uses were read
+ * (`ChestRecord.gearLeft`) and that the rule calls worn is not counted but listed (`worn`): `!get iron_shovel 1` said
+ * `from the chests at home (1 there)` for a 10/250 shovel it then left in the chest.
  */
-export function homeGearCounts(records: readonly ChestRecord[], item: string): { plain: number; enchanted: number } {
+export function homeGearCounts(records: readonly ChestRecord[], item: string, ok?: (left: number) => boolean): { plain: number; enchanted: number; worn: WornSeen[] } {
   let plain = 0;
   let enchanted = 0;
+  const worn: WornSeen[] = [];
+  const max = maxDurability(item) ?? 0;
   for (const r of sourceRecords(records)) {
     const all = r.contents[item] ?? 0;
     const e = Math.min(all, r.enchanted?.[item] ?? 0);
-    plain += all - e;
+    const lefts = r.gearLeft?.[item];
+    // (uses known for every plain piece: the worn ones out; else all count, the take reads them at the chest)
+    if (ok && lefts?.length === all - e) {
+      for (const left of lefts) {
+        if (ok(left)) plain++;
+        else worn.push({ left, max });
+      }
+    } else plain += all - e;
     enchanted += e;
   }
-  return { plain, enchanted };
+  return { plain, enchanted, worn };
 }
 
 /**
@@ -79,6 +91,15 @@ export function homeGearCounts(records: readonly ChestRecord[], item: string): {
 export function keptLine(item: string, kept: number, n: number): string {
   const bring = `!bring ${item} ${n}`;
   return `get ${item}: the ${kept} at home ${kept === 1 ? 'is' : 'are'} kept for the stopped build (!build resume uses ${kept === 1 ? 'it' : 'them'}; ${bring} takes ${n === 1 ? 'one' : n} anyway); I get ${n} another way`;
+}
+
+/**
+ * Track RF59 (Realm check 55): a `!get` whose walk to the chests at home found the start shut in ends with the words, the
+ * shut-in why first (`get glass: I am shut in at x y z: no way out without digging; 2 short`); no gather, mine or craft
+ * runs from the same pocket.
+ */
+export function shutGetLine(item: string, got: number, rest: number, why: string | undefined): string {
+  return `get ${item}: ${why ?? 'I am shut in: no way out without digging'}${got > 0 ? `; took ${got}` : ''}; ${rest} short`;
 }
 
 /** Track RF58: a piece of gear the take left in its chest as worn (`gearPick`): its uses left and its maximum. */
@@ -183,12 +204,12 @@ export interface GetStock {
    * or of a kind a build keeps; of gear (a tool, a weapon, armour) only the plain pieces lying loose, `enchanted` the
    * enchanted ones there (a plain `!get` never takes those: `!bring` does); `worn`: pieces of it worn.
    */
-  have(item: string): { loose: number; boxes: number; home: number; enchanted?: number; worn?: number; homeBoxed?: number; kept?: number };
+  have(item: string): { loose: number; boxes: number; home: number; enchanted?: number; worn?: number; homeBoxed?: number; kept?: number; homeWorn?: string };
   /**
    * `n` more of `item` loose (the carried boxes first, then the home chests; a bow: one that is not worn from the home
    * chests first, then the best there is by that route: Track BK2).
    */
-  take(item: string, n: number): { process: Process; done: Promise<{ got: number; what?: string; why?: string } | undefined> };
+  take(item: string, n: number): { process: Process; done: Promise<{ got: number; what?: string; why?: string; shut?: true } | undefined> };
   /**
    * Track RF44: the loose stock of the chests at home a craft's ingredients may come from (homeLooseCounts), by item;
    * empty farther than GET_HOME_NEAR from home.
@@ -329,6 +350,7 @@ export class GetController {
       const got = Math.max(0, r.got);
       const words = got > 0 ? `took ${got} ${item}${r.what ? ` (${r.what})` : ''}` : `took no ${item}${r.why ? ` (${r.why})` : ''}`;
       const rest = n - got;
+      if (r.shut) return sayEnd(reply, shutGetLine(item, got, rest, r.why), undefined, true); // (Track RF59)
       if (rest > 0 && this.obtain) {
         reply(`get ${item}: ${words}; ${rest} more to make`, 'quiet');
         if (this.obtain.run(line, item, rest, reply)) return;
@@ -357,6 +379,7 @@ export class GetController {
     const stored = h.boxes + h.home;
     if (stored <= 0) {
       if (h.kept) reply(keptLine(s.item, h.kept, n)); // (Track RF58: before the maker's route, not instead of it)
+      else if (h.homeWorn) reply(`get ${s.item}: ${h.homeWorn}; I get ${n === 1 ? 'a fresh one' : `${n} fresh ones`}`); // (Track RF59: the worn ones by their last read)
       else if (ench > 0) reply(`get ${s.item}: ${ench === 1 ? 'the one' : `the ${ench}`} at home ${ench === 1 ? 'is' : 'are'} enchanted (!bring ${s.item} takes ${ench === 1 ? 'it' : 'one'}); I get ${n === 1 ? 'a plain one' : `${n} plain ones`}`);
       return false;
     }
@@ -376,6 +399,10 @@ export class GetController {
       const words = got > 0 ? `took ${got} ${s.item}${r.what ? ` (${r.what})` : ''}` : `took no ${s.item}${r.why ? ` (${r.why})` : ''}`;
       const rest = n - got;
       if (rest <= 0) return sayEnd(reply, `get ${s.item}: ${words}`, undefined, false);
+      // Track RF59 (Realm check 55): the walk to the chests found the start shut in: the job ends with the words; before,
+      // `!get glass 2` from a pocket said `took no glass (the chests at home gave none (no chest with glass reached))`
+      // and went on to `!mine sand`, which failed for the same pocket
+      if (r.shut) return sayEnd(reply, shutGetLine(s.item, got, rest, r.why), undefined, true);
       reply(`get ${s.item}: ${words}; ${rest} more to get`, 'quiet');
       this.noStock = true;
       try {

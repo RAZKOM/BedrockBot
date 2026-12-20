@@ -70,7 +70,7 @@ describe.skipIf(!E2E)('@bds build: fill, clear, materials (Track AL)', () => {
     const t0 = Date.now();
     await b.command(`!build fill ${box} cobblestone`);
     const first = await b.reply((s) => s.startsWith('building ') || s.startsWith('build'), from);
-    expect(first).toBe('building fill 5x3x5 cobblestone: 75 to place');
+    expect(first).toBe('building fill 5x3x5 cobblestone: 75 to place; about 30 s');
     await sleep(6000);
     const sFrom = b.said.length;
     await b.command('!build status');
@@ -96,7 +96,7 @@ describe.skipIf(!E2E)('@bds build: fill, clear, materials (Track AL)', () => {
     const t0 = Date.now();
     await b.command(`!build clear ${box}`);
     const first = await b.reply((s) => s.startsWith('building ') || s.startsWith('build'), from);
-    expect(first).toBe('building clear 5x3x5: 75 to dig');
+    expect(first).toBe('building clear 5x3x5: 75 to dig; about 2 min');
     const end = await b.reply((s) => s.startsWith('build clear '), from, 400_000);
     const ms = Date.now() - t0;
     const diff = await b.truth.blocksDiff(min, max, () => 'air');

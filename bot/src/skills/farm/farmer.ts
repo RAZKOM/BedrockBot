@@ -48,6 +48,7 @@ import { cutWords, plural, wireSize } from '../../chat/style.ts';
 import { ExtraCrops, extraDone, extraLine, kindCounts, EXTRA_CROPS, type ExtraKind } from './extra.ts';
 import { heldBack, type UnloadSlot } from '../home/unloader.ts';
 import { chestNeighbours, chestPairOf } from '../home/discovery.ts';
+import { chestMachine, machineWords } from '../container/machine.ts'; // Track RF59: never a machine's chest
 
 export type FarmState = 'idle' | 'done' | 'scan' | 'walk' | 'harvest' | 'bonemeal' | 'till' | 'plant' | 'collect' | 'to_chest' | 'deposit' | 'waiting' | 'full' | 'paused' | 'stopped' | 'failed';
 
@@ -132,6 +133,9 @@ export interface FarmKeepRules {
 
 /** Track PF1 (F3): the chests near the field (or the body) a deposit chooses from, nearest first. */
 export const CHEST_CHOICES = 8;
+
+/** Track RF59: a walk to a chest cut by a fight is walked again after it this many times (then the caller hears `cut`). */
+export const CHEST_WALK_CUTS = 1;
 
 /**
  * Track RF55 (Realm check 51): the wall time (ms) the chest choice may spend planning the walks to its candidates
@@ -1056,6 +1060,8 @@ export class FarmTask {
   private readonly badWhy = new Map<string, string>();
   /** Track RF43: a chest was dropped by the last deposit trip (the next one is tried at once: no failure in a row). */
   private chestDropped = false;
+  /** Track RF59: the last deposit trip's walk was cut by a fight (twice): no failure counted, the chest kept. */
+  private walkCut = false;
   /**
    * Track RF43 (Realm check 40): a run that follows the field (`!farm`) harvests each cell once: the soil keys seen this
    * run, and those first seen ripe (`owed`: a harvest owed by this run, cleared by the harvest). A crop that ripens after
@@ -1370,6 +1376,12 @@ export class FarmTask {
     return gen === this.gen;
   }
 
+  /** Track RF59: waits while the run is paused (a fight, the night); false when it was stopped meanwhile. */
+  private async pauseOver(gen: number): Promise<boolean> {
+    while (this.paused && this.alive(gen)) await this.d.waitTicks(5);
+    return this.alive(gen);
+  }
+
   /** Alive and not paused: the work steps go on. */
   private go(gen: number): boolean {
     return gen === this.gen && !this.paused;
@@ -1439,6 +1451,7 @@ export class FarmTask {
         if (!this.alive(gen)) break;
         if (this.paused) continue; // pre-empted on the way: not a failed trip
         if (!ok && this.chestDropped) continue; // Track RF43: the next chest (or home) at once, no failure in a row
+        if (!ok && this.walkCut) continue; // Track RF59: a walk cut by fights is no failed trip
         if (!ok) {
           if (++depositFails >= 3) return this.depositStop(gen);
           await this.d.waitTicks(40);
@@ -1888,6 +1901,7 @@ export class FarmTask {
     // Track RF43: the chest was dropped (full, no way to it, ...): the next one (or the trip home) at once, no failure
     // counted. On the Realm the third failure in a row stopped the run with every field chest full and a home to go to.
     if (!ok && this.chestDropped) return 'next';
+    if (!ok && this.walkCut) return 'none'; // Track RF59: a walk cut by fights is no failed trip
     if (!ok) {
       await this.d.waitTicks(40);
       return 'failed';
@@ -3406,8 +3420,22 @@ export class FarmTask {
    * (rememberedFull). On the Realm the walk weighed 341 69 -46, the other half of 341 69 -45 the skip line had just named.
    */
   private chestOut(p: Vec3, full: boolean): boolean {
+    if (this.machineOut(p)) return true;
     const halves = [p, ...this.otherHalf(p)];
     return halves.some((h) => this.badChests.has(posKey(h)) || this.refusedBefore(h) || (full && this.rememberedFull(h)));
+  }
+
+  /**
+   * Track RF59 (Realm check 55): a chest that is part of a machine (skills/container/machine.ts chestMachine: one a hopper
+   * feeds or empties) is never the run's choice, logged once: on the Realm the end stash chose the output chest of the
+   * owner's hopper smelter (`using the chest at 340 66 -45 for the seeds left`), and RC52's mid-run deposit had stored 121
+   * carrots in it. A chest the owner names (`!farm ... x y z`) is not chosen here: it is used as named.
+   */
+  private machineOut(p: Vec3): boolean {
+    const why = chestMachine(this.d.world, p);
+    if (!why) return false;
+    if (!this.refusedSaid.has(posKey(p))) this.skipSaid(p, machineWords(why));
+    return true;
   }
 
   /** Track RF57: the other half of a double chest: its block entity's pair (RF54), else the chests beside it of its kind. */
@@ -3553,12 +3581,19 @@ export class FarmTask {
     // (the trip home's field chest was 350 66 -31), then findChest's nearest in view, then the remembered ones near the
     // field. A chest dropped (full, no way, did not open, took nothing) hands on to the next; one the owner named is the
     // only one; a walk cut by a fight ends the stash.
+    // Track RF59 (Realm check 55): the stash waits out a fight that pauses the run (before, the run ended `done` while
+    // the bow shot, the seeds carried and the chest written off); a walk cut by fights twice ends the stash in words
     let tries = 0;
     for (; tries < CHEST_CHOICES && this.surplusLeft(); tries++) {
       const chest = this.stashNext();
       if (!chest) break;
       const stored = await this.depositTrip(gen, chest, true);
-      if (!this.alive(gen) || this.paused) return;
+      if (!(await this.pauseOver(gen))) return;
+      if (this.walkCut) {
+        this.depositWhy = `fights cut the walk to the chest at ${fmt(chest)} ${CHEST_WALK_CUTS + 1} times`;
+        tries++;
+        break;
+      }
       if (this.chest !== chest) continue; // (dropped: the next one)
       if (this.opts.chest || !stored) {
         tries++;
@@ -3570,7 +3605,7 @@ export class FarmTask {
         this.dropChest(chest, 'it took only part');
       }
     }
-    if (!this.alive(gen) || this.paused) return;
+    if (!(await this.pauseOver(gen))) return;
     const left = this.surplusCounts();
     if (Object.keys(left).length === 0) return;
     this.unstashed = left;
@@ -3626,7 +3661,7 @@ export class FarmTask {
       const p = { x: c.x, y: c.y, z: c.z };
       if (out.has(posKey(p)) || this.storedIn.has(posKey(p))) continue;
       const block = this.d.world.blockAt(p)?.name;
-      const why = c.kind.includes('shulker') ? 'a shulker box' : !near(p) ? 'not near the field' : !usable(p) ? 'dropped' : !room(c) ? 'full' : block && !/chest|barrel/.test(block) ? `${block} there now` : undefined;
+      const why = c.kind.includes('shulker') ? 'a shulker box' : !near(p) ? 'not near the field' : this.machineOut(p) ? 'part of a machine' : !usable(p) ? 'dropped' : !room(c) ? 'full' : block && !/chest|barrel/.test(block) ? `${block} there now` : undefined;
       if (why) passed.push(`${fmt(p)} ${why}`);
       else out.set(posKey(p), p);
     }
@@ -3677,15 +3712,23 @@ export class FarmTask {
   private async depositTrip(gen: number, chest: Vec3, end = false): Promise<boolean> {
     const first = this.stats.planted + this.stats.harvested === 0;
     this.chestDropped = false;
+    this.walkCut = false;
     this.state = 'to_chest';
     this.stats.trips++;
     const g = await this.walkToChest(gen, chest);
     if (!this.alive(gen)) return false;
+    if (!g.ok && g.cut) {
+      // Track RF59: cut by a fight twice (walkToChest walked once more after the first): no verdict on the chest, no
+      // error of the run (the end line said `(goto chest: ... failed (interrupted))`); the caller tries again or ends
+      this.walkCut = true;
+      this.log.info(`farm: the walk to the chest at ${fmt(chest)} was cut ${CHEST_WALK_CUTS + 1} times; the chest stays a choice`);
+      return false;
+    }
     if (!g.ok) {
       this.depositWhy = g.why;
       this.lastError = `goto chest: ${g.why}`;
       this.log.warn(`farm: ${this.lastError}`);
-      if (g.why !== 'interrupted') this.dropChest(chest, 'no way to it');
+      this.dropChest(chest, 'no way to it');
       return false;
     }
     this.state = 'deposit';
@@ -3914,7 +3957,20 @@ export class FarmTask {
    * the only way drops onto farmland, a terrace at a time down it with the landing prepared (`dropDown`). Else why not,
    * in the owner's words.
    */
-  private async walkToChest(gen: number, chest: Vec3): Promise<{ ok: true } | { ok: false; why: string }> {
+  private async walkToChest(gen: number, chest: Vec3): Promise<ChestWalk> {
+    // Track RF59 (Realm check 55): a walk cut by a fight (the farm paused by the guard or the bow) or a stop is no verdict
+    // on the chest (PF1): after the fight it is walked once more; cut again, the caller hears `cut` and drops nothing. On
+    // the Realm a phantom cut the end stash's walk 30 blocks along and the run wrote the chest off as `no way to it` and
+    // ended with `(goto chest: the walk to the chest at ... failed (interrupted))`.
+    for (let cuts = 0; ; cuts++) {
+      const r = await this.walkToChestOnce(gen, chest);
+      if (r.ok || !r.cut || cuts >= CHEST_WALK_CUTS) return r;
+      if (!(await this.pauseOver(gen))) return r;
+      this.log.info(`farm: the walk to the chest at ${fmt(chest)} was cut${cuts === 0 ? '' : ' again'}: walking there again`);
+    }
+  }
+
+  private async walkToChestOnce(gen: number, chest: Vec3): Promise<ChestWalk> {
     const goal: NavGoal = { type: 'getToBlock', p: chest, reach: 4, face: false }; // within reach from any height
     const at = fmt(chest);
     let bound: { maxWay?: number };
@@ -3928,7 +3984,7 @@ export class FarmTask {
       if (!p || p.status === 'found') break;
       if (landings < MAX_LANDINGS) {
         const down = await this.dropDown(gen, goal, bound.maxWay, `the chest at ${at}`);
-        if (down === 'stop') return { ok: false, why: 'interrupted' };
+        if (down === 'stop') return { ok: false, why: 'interrupted', cut: true };
         if (down === 'down') continue;
       } else this.noDrop(LANDINGS_DONE);
       if (this.onlyDrop(goal, bound.maxWay)) {
@@ -3940,11 +3996,14 @@ export class FarmTask {
       break;
     }
     const g = await this.d.skills.goto(goal, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false, ...bound });
-    if (!this.alive(gen)) return { ok: false, why: 'interrupted' };
+    if (!this.alive(gen) || (!g.ok && g.reason === 'interrupted')) return { ok: false, why: 'interrupted', cut: true };
     if (g.ok) return { ok: true };
     return { ok: false, why: g.reason === 'unreachable' ? `I can't get to the chest at ${at}: ${nearWalkWhy(g, bound.maxWay)}` : `the walk to the chest at ${at} failed (${g.reason ?? 'unknown'})` };
   }
 }
+
+/** Track RF59: the walk to a chest: there, or why not; `cut` (a fight or a stop cut it) is no verdict on the chest. */
+type ChestWalk = { ok: true } | { ok: false; why: string; cut?: true };
 
 function newStats(): FarmStats {
   return {

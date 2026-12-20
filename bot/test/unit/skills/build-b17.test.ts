@@ -380,7 +380,7 @@ describe('the controller (Track B17)', () => {
     expect(t.said[0]).toMatch(/^build wall 3x1 snow_layer: done, 3 \/ 3 placed.*\(1 section\)/);
     const u = host({ stone: 8, dirt: 16 });
     const d = new BuildController(u.h);
-    expect(await cmd(d, `wall 2 ${F} 5 4 5 1 stone`)).toEqual(['building wall 3x1 stone: 3 to place']);
+    expect(await cmd(d, `wall 2 ${F} 5 4 5 1 stone`)).toEqual(['building wall 3x1 stone: 3 to place; about 1 s']);
   });
 
   it('the bill: snow layers with no shovel, or no snow near, say why; with both, `!get snowball`', async () => {

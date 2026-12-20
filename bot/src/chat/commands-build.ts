@@ -78,7 +78,7 @@ import type { RecipeIndex } from '../skills/craft/recipes.ts';
 import { craftLine } from '../skills/craft/crafter.ts'; // Track B43: a shaft's ladders crafted
 import { furnacesCarried } from '../skills/food/furnace.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
-import { reprobeLine } from '../skills/home/logistics.ts';
+import { marksFor, reprobeLine } from '../skills/home/logistics.ts';
 import { planChests } from '../skills/home/memory.ts'; // Track B27: a park's first chest (parkFirst)
 import type { ChestRecord } from '../world/cache/chests.ts';
 import { keptItem, placeStacks } from '../skills/home/unloader.ts';
@@ -111,7 +111,7 @@ import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot'
 import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // which line goes first (decision 0164)
 import { upkeepFor } from './commands-repair.ts'; // Track K9: the upkeep decision at the start and the fetch rounds
 import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
-import { cutWords, moreList, plural } from './style.ts';
+import { CHAT_END_BYTES, cutWords, moreList, plural, wireSize } from './style.ts';
 import { secondsWords } from '../tasks/xp-plan.ts';
 
 /**
@@ -151,6 +151,25 @@ export function buildDoneShort(label: string, progress: string, secs: number): s
 export const BUILD_FETCH_BASE_S = 10;
 /** Track RF58: a fetch's time for each kind of block it gets (a take, a craft or a walk of its own, s). */
 export const BUILD_FETCH_KIND_S = 5;
+
+/** Track RF59: what a bill lacks: its blocks it makes or cannot get (`need`), the raw materials it gets or cannot (`inputs`). */
+export interface BillLacks {
+  need: Map<string, number>;
+  inputs: Map<string, number>;
+}
+
+/**
+ * Track RF59 (Realm check 55): what the bill lacks, for the probe of the home chests marked unreachable (reprobe): the
+ * build's items it must make or cannot get, and the materials it gets or cannot (made of them). Empty when the carried
+ * blocks, the boxes and the read home chests cover it.
+ */
+export function billLacks(bill: Pick<Bill, 'items' | 'get' | 'cannot'>): BillLacks {
+  const need = new Map<string, number>();
+  for (const i of bill.items) if (i.make + i.short > 0) need.set(i.item, i.make + i.short);
+  const inputs = new Map<string, number>();
+  for (const g of [...bill.get, ...bill.cannot]) if (!need.has(g.item)) inputs.set(g.item, (inputs.get(g.item) ?? 0) + g.n);
+  return { need, inputs };
+}
 
 /**
  * Track RF58 (Realm check 54): the fetch's part of a build's estimate: the kinds of the blocks still to place that are
@@ -369,9 +388,11 @@ export interface BuildHost {
   /**
    * Track RF56: the home containers marked unreachable from somewhere else than where the bot stands now (markedAway)
    * probed again and read when a walk reaches them, when home is in reach. The scan's line, or undefined (none such,
-   * or not in reach).
+   * or not in reach). Track RF59: only the marks whose last read holds what the bill lacks (`lacks`: billLacks), by
+   * plans (a plan that proves the way clears the mark, the last read stands; no walk). `first`: called with the count
+   * before any probe (none: nothing is probed), for the job's line said before it.
    */
-  reprobe?(): Promise<string | undefined>;
+  reprobe?(lacks: BillLacks, first?: (n: number) => void): Promise<string | undefined>;
   /**
    * Track B16 (decision 0145): the connection's session, a count of its closes: a start or a fetch round whose session
    * changed across an await read part of what it counts from the world before the drop and part after.
@@ -2088,10 +2109,13 @@ export class BuildController {
    * The fetch's first reply: its steps, in two lines at most (the handed-over boxes' line may come before it: three in
    * all), else in one line of each step's biggest entry (stepsLine), the steps in full kept.
    */
-  private fetchFirst(label: string, bill: Bill): string[] {
+  private fetchFirst(label: string, bill: Bill, eta?: string): string[] {
     const head = `build ${label}: fetching first: `;
-    const full = (w: number) => packLines([head.trimEnd(), ...stepWords(billSteps(bill))], w);
-    return this.fit('fetch', `build ${label}: the fetch's steps`, full(BILL_LINE_MAX), () => [stepsLine(head, bill, ALL)], REPLY_LINES - 1, () => full(FULL_BYTES));
+    // (Track RF59, Realm check 55: the line ends with the whole job's estimate, the fetch's part in it)
+    const words = stepWords(billSteps(bill));
+    if (eta && words.length) words.push(`${words.pop()!};`, eta);
+    const full = (w: number) => packLines([head.trimEnd(), ...words], w);
+    return this.fit('fetch', `build ${label}: the fetch's steps`, full(BILL_LINE_MAX), () => [`${stepsLine(head, bill, ALL)}${eta ? `; ${eta}` : ''}`], REPLY_LINES - 1, () => full(FULL_BYTES));
   }
 
   /** `!build materials [<build>] [more [page]]`: the materials line, then (Track B2) the bill and the unknown blocks. */
@@ -2211,7 +2235,8 @@ export class BuildController {
     this.proc = p;
     const then = this.designNext?.label === plan.spec.label ? this.designNext.then : undefined; // Track RF57: a design's or preset's time in its start line
     const fetch = this.designNext?.label === plan.spec.label ? (this.designNext.fetch ?? 0) : 0; // Track RF58: and its fetch
-    atLevel(BUILD_START, () => say(`building ${planLine(plan)}${then !== undefined ? `; ${buildEta(plan.spec.kind, plan.work, then, fetch)}` : ''}`));
+    // (Track RF59, Realm check 55: every build's start line has its estimate: a `!build fill` said none)
+    atLevel(BUILD_START, () => say(`building ${planLine(plan)}; ${buildEta(plan.spec.kind, plan.work, then ?? 0, fetch)}`));
     if (progress) progress.setKinds(kindsOf(plan.materials)); // Track B15
     progress?.setState('running');
     if (progress) this.watchBoxes(progress); // Track B4
@@ -2330,8 +2355,15 @@ export class BuildController {
     // a !stop / !build stop / replacement answers for itself; a death is said (Track B5: in the lines it fits)
     // (decision 0164: the end is a reply; out of blocks or cut off from the stands needs the owner: an alert)
     // (Track B27: a stop because the bot seems stuck needs the owner too)
-    if (chatEnd && said.lines.length === 1 && end.state === 'done') this.h.say(said.lines[0]!, { level: 'quiet', end: chatEnd }); // (Track RF58: the chat's short form)
-    else if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l, end.state === 'restock' || end.state === 'again' || (end.state === 'stopped' && end.alert) ? BUILD_ALERT : 'quiet');
+    if (chatEnd && said.lines.length === 1 && end.state === 'done') {
+      // (Track RF58: the chat's short form)
+      // Track RF59 (Realm check 55): every build's done line in the game chat is its short form, a line under the chat's
+      // end bound too: a fill's 76-byte line kept `0 skipped` and the rate (the whole line at the verbose level first)
+      if (chatEnd !== said.lines[0] && wireSize(said.lines[0]!) <= CHAT_END_BYTES) {
+        this.h.say(said.lines[0]!, { level: 'verbose' });
+        this.h.say(chatEnd, { level: 'quiet' });
+      } else this.h.say(said.lines[0]!, { level: 'quiet', end: chatEnd });
+    } else if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l, end.state === 'restock' || end.state === 'again' || (end.state === 'stopped' && end.alert) ? BUILD_ALERT : 'quiet');
   }
 
   stop(): string {
@@ -2672,6 +2704,13 @@ export class BuildController {
     return true;
   }
 
+  /** Track RF59: the home chests marked unreachable that hold what `bill` lacks, probed by plans (reprobe); none when it lacks nothing. */
+  private async reprobeFor(bill: Bill, first?: (n: number) => void): Promise<string | undefined> {
+    const lacks = billLacks(bill);
+    if (!this.h.reprobe || lacks.need.size + lacks.inputs.size === 0) return undefined;
+    return this.h.reprobe(lacks, first);
+  }
+
   /** Track B30: a step's process of the build's, added once no user command waits (waitForUser). */
   private async addStep(p: BoxWorkProcess, f?: Fetching): Promise<void> {
     await this.waitForUser(f ? 'the fetch round' : 'the build', () => (f ? f.cancelled : false) || this.disposed, f);
@@ -2687,7 +2726,7 @@ export class BuildController {
     this.failedGets.clear(); // Track B20
     // Track RF56 (Realm check 53): home chests marked unreachable from where the bot stood before (a pit of its own
     // digging) are probed again from here before the bill counts the home stock without them
-    const again = !probed && this.h.reprobe ? await this.h.reprobe() : undefined;
+    const again = !probed && this.h.reprobe ? await this.reprobeFor(billNow()) : undefined;
     if (f.cancelled || this.fetching !== f) return 'cancelled';
     if (again) this.h.log.info(`build: fetch for ${f.label}${f.round ? ` (round ${f.round})` : ''}: ${again}`);
     let bill = billNow();
@@ -3557,7 +3596,10 @@ export class BuildController {
   private async fetchThenBuild(line: ChatLine, planIn: Plan, mIn: Materials, reply: (msg: string) => void, ctx?: StartCtx): Promise<void> {
     let plan0 = planIn;
     let m0 = mIn;
-    const b0 = await this.billChecked(plan0, m0, ctx?.session);
+    // Track RF59 (Realm check 55): when home chests marked unreachable are probed before the bill, the job's line comes
+    // first, with its estimate (a `!build fill` of 4 glass said nothing for 33 s while 17 were walked to)
+    const eta0 = buildEta(plan0.spec.kind, plan0.work, 0, this.fetchOf(plan0.spec.places));
+    const b0 = await this.billChecked(plan0, m0, ctx?.session, false, (n) => reply(`build ${plan0.spec.label}: ${plural(n, 'home chest')} marked unreachable ${n === 1 ? 'holds' : 'hold'} what it lacks: probing ${n === 1 ? 'it' : 'them'} before the fetch; ${eta0}`));
     if (b0 === 'lost') return reply(lostLine(plan0.spec.label, 'reading the home chests for the bill', false)); // Track B16
     let bill = b0;
     m0 = this.materialsFor(plan0); // (Track B16: as the bill counted it, after a drop too)
@@ -3586,7 +3628,7 @@ export class BuildController {
       return;
     }
     const f = this.beginFetch(spec.label);
-    for (const l of this.fetchFirst(spec.label, bill)) reply(l);
+    for (const l of this.fetchFirst(spec.label, bill, buildEta(spec.kind, plan0.work, 0, this.fetchOf(spec.places)))) reply(l);
     let first = true;
     const stopped = await this.fetchLoop(line, f, () => {
       if (first) {
@@ -3630,7 +3672,7 @@ export class BuildController {
    * Track B6: the bill, and when it says something cannot be got, the home chests read again once (when in reach) and
    * the bill made again: the memory may be older than what a chest holds now.
    */
-  private async billChecked(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, m: Materials, session?: number, resumed = false): Promise<Bill | 'lost'> {
+  private async billChecked(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, m: Materials, session?: number, resumed = false, first?: (n: number) => void): Promise<Bill | 'lost'> {
     // Track B16 (decision 0145): the connection dropped since the command (the box pickup, the plan): back in the world
     // and the chests read again first, else no bill from a half-read world
     if (this.lostSince(session)) return (await this.backInWorld('before the bill')) ? this.billFor(plan, this.materialsFor(plan)) : 'lost';
@@ -3647,7 +3689,7 @@ export class BuildController {
     // sand ... smelt 4 sand -> glass` with 64 glass in the chest the probe read next)
     if (this.h.reprobe) {
       const s1 = this.h.session?.();
-      const again = await this.h.reprobe();
+      const again = await this.reprobeFor(this.billFor(plan, m), first);
       if (again) {
         this.h.log.info(`build: before the bill: ${again}`);
         if (this.lostSince(s1)) return (await this.backInWorld('while the home chests were probed again')) ? this.billFor(plan, this.materialsFor(plan)) : 'lost';
@@ -4938,12 +4980,16 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     // Track RF58: every mark with its cell goes to the scan, which judges them from where its probes start (the bot at
     // home, else home): before, the marks were picked by the body's distance and then judged from home, so the 17 marks
     // made in a closed pocket 4 blocks off were never asked about
-    reprobe: async () => {
+    // Track RF59 (Realm check 55): only the marks whose last read holds what the bill lacks, nearest first until the need
+    // is met (marksFor), by plans (`probeOnly`: a plan that proves the way clears the mark and the last read stands): on the
+    // Realm `!build fill` of 4 glass walked to and read all 17 marked chests (32.4 s) before its first line
+    reprobe: async (lacks, first) => {
       const hc = homeControlOf(d.task);
       if (!hc?.logistics.inReach().inReach) return undefined;
-      const marked = hc.logistics.records().filter((r) => !!r.unreachable && !!r.unreachableFrom);
-      if (!marked.length) return undefined;
-      const r = await hc.start({ kind: 'scan', only: marked.map((r) => ({ x: r.x, y: r.y, z: r.z })) }).result;
+      const only = marksFor(hc.logistics.records(), lacks.need, lacks.inputs, mob.position());
+      if (!only.length) return undefined;
+      first?.(only.length);
+      const r = await hc.start({ kind: 'scan', only, probeOnly: true }).result;
       if (r?.kind !== 'scan') return 'the scan stopped';
       return reprobeLine(r.report);
     },

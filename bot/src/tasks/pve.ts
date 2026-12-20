@@ -39,7 +39,7 @@ import { bladeScore, CombatController, FIGHT_WALK, strikeDamage, type CombatLoop
 import { ARCHER_TYPES, bareType, bodyHitNote, classify, entityFeet, isFlying, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
 import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
 import { MOVED, PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
-import { PENDING_NEAR, WAIT_MAX_MS } from './mend-threat.ts'; // Track RF45: the chore gate's probe rules
+import { HOME_WAY_PROBING, PENDING_NEAR, WAIT_MAX_MS } from './mend-threat.ts'; // Track RF45: the chore gate's probe rules (Track RF59: the quiet wait)
 import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
 import { dodgeStep, POTION_STEP_TICKS, potionSideStep, safeHeading, type DodgeShooter, type LeaveBudget } from '../skills/combat/dodge.ts'; // across the line of fire
 import { HOSTILE_FALL_RESERVE, type FallPolicy } from '../skills/fall/policy.ts';
@@ -2159,7 +2159,7 @@ export class PveController {
   /**
    * `backHome`, `healHome`: why a walk from `me` to `to` (home, the shelter) may not start now (backHomeBlock), or
    * undefined. `reach` (Track RF45, the idle walk home `jobHome`): a walker within FLEE_SCAN + 8 counts only when it can
-   * come to the bot (walkerReaches); on the Realm `idle after get, 13 blocks from home: not home yet: a hostile within 24`
+   * come to the bot (walkerWay); on the Realm `idle after get, 13 blocks from home: not home yet: a hostile within 24`
    * held the walk for a zombie 23 off with no way to the bot.
    */
   homeWayBlock(me: Vec3, to: Vec3, o: { reach?: boolean } = {}): string | undefined {
@@ -2170,14 +2170,22 @@ export class PveController {
     // and in sight. On the Realm `unload done 10 blocks from home: not home yet: a hostile within 24`, then `an archer or
     // a witch within 16`, while every hostile was in the caves under home (y 14 to 48)
     const seen = o.reach ? this.seesMe(me) : () => true;
+    // Track RF59 (Realm check 55): walkers counted only while their probe has not answered (out of sight, not near): the
+    // walk waits for the answer (HOME_WAY_PROBING, said by no line); on the Realm they were cave mobs under home
+    let probing = 0;
     for (const e of this.d.world.entities.values()) {
       if (!this.isThreat(e) || this.mobs.get(e.runtimeId)?.dead) continue;
       const t = bareType(e.type);
       const d = dist(entityFeet(e), me);
       if (DUEL_ARCHERS.has(t) || t === 'witch') shooter ||= d <= FLEE_SCAN && seen(e);
-      else if (d <= FLEE_SCAN + 8 && (!o.reach || this.walkerReaches(e, me, d, seen))) melee++;
+      else if (d <= FLEE_SCAN + 8) {
+        const w = o.reach ? this.walkerWay(e, me, d, seen) : 'yes';
+        if (w === 'yes') melee++;
+        else if (w === 'probing') probing++;
+      }
     }
-    return backHomeBlock({ melee, shooter, homeShot: this.shooterSeesHome(to, SHOOTER_HOME), wayShot: this.shooterOnWay(me, to, SHOOTER_WAY, true) });
+    const why = backHomeBlock({ melee, shooter, homeShot: this.shooterSeesHome(to, SHOOTER_HOME), wayShot: this.shooterOnWay(me, to, SHOOTER_WAY, true) });
+    return why ?? (probing > 0 ? HOME_WAY_PROBING : undefined);
   }
 
   /**
@@ -2186,17 +2194,19 @@ export class PveController {
    * until WAIT_MAX_MS, then only within PENDING_NEAR), or the guard's path probe (PathReach) found a way of at most
    * FLEE_SCAN + 8 blocks. A mob whose probe found no way (water it cannot leave, a wall, a pit) does not count.
    */
-  private walkerReaches(e: EntityInfo, me: Vec3, d: number, seen: (e: EntityInfo) => boolean = () => true): boolean {
-    if (this.mobs.hitUsWithin(e.runtimeId, targeting.HIT_MEMORY_MS) || isFlying(e.type)) return true;
+  private walkerWay(e: EntityInfo, me: Vec3, d: number, seen: (e: EntityInfo) => boolean = () => true): 'yes' | 'probing' | 'no' {
+    if (this.mobs.hitUsWithin(e.runtimeId, targeting.HIT_MEMORY_MS) || isFlying(e.type)) return 'yes';
     const v = this.pathReach.lookup(e, me);
-    if (v === 'none') return true;
+    if (v === 'none') return 'yes';
     if (v === 'pending') {
       const old = this.pathReach.peek(e.runtimeId);
-      if (old) return old.ok;
+      if (old) return old.ok ? 'yes' : 'no';
       // (Track RF58: no answer within WAIT_MAX_MS: near and in sight only, as choreThreat)
-      return this.pathReach.waiting(e.runtimeId) < WAIT_MAX_MS || (d <= PENDING_NEAR && seen(e));
+      if (d <= PENDING_NEAR && seen(e)) return 'yes';
+      // (Track RF59: still waiting for the answer: the walk waits, no line; in sight it counts as before)
+      return this.pathReach.waiting(e.runtimeId) < WAIT_MAX_MS ? (seen(e) ? 'yes' : 'probing') : 'no';
     }
-    return v.ok && Math.max(d, v.blocks - MOVED) <= FLEE_SCAN + 8;
+    return v.ok && Math.max(d, v.blocks - MOVED) <= FLEE_SCAN + 8 ? 'yes' : 'no';
   }
 
   /** Track RF58: whether a mob has a line on the bot's eye standing at `me` (no grid: every mob does). */
@@ -2388,7 +2398,7 @@ export class PveController {
       return;
     }
     if (wait) {
-      if (wait !== this.jobHomeSaid) this.log.info(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home: not home yet: ${wait}`);
+      if (wait !== this.jobHomeSaid && wait !== HOME_WAY_PROBING) this.log.info(`idle after ${armed.names.join(', ')}, ${plural(Math.round(far), 'block')} from home: not home yet: ${wait}`);
       this.jobHomeSaid = wait;
       return;
     }

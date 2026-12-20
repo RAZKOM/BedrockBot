@@ -198,8 +198,8 @@ describe.skipIf(!E2E)('@bds home: shulker-aware jobs (Track BJ)', () => {
     notes.push(`build: ${m} | ${first} | ${end} (${((Date.now() - t0) / 1000).toFixed(1)} s; truth ${JSON.stringify(counts)}; boxes ${JSON.stringify(boxes)}; ${refills.join(' / ')})`);
     expect(slot).toBeGreaterThanOrEqual(0);
     expect(m).toBe('materials for fill 5x3x5 cobblestone: 75 cobblestone; have everything (out of my shulker boxes as needed: 55 cobblestone)');
-    expect(first).toBe('building fill 5x3x5 cobblestone: 75 to place');
-    expect(end).toMatch(/^build fill 5x3x5 cobblestone: done, 75 \/ 75 placed, 0 skipped/);
+    expect(first).toBe('building fill 5x3x5 cobblestone: 75 to place; about 30 s');
+    expect(end).toMatch(/^build fill 5x3x5 cobblestone: done, 75 \/ 75 placed/); // (Track RF59: the chat has the short form, no `0 skipped`)
     expect(boxes).toEqual([{ cobblestone: 73 }]);
     expect(counts.cobblestone ?? 0).toBe(0);
     expect(counts.dirt).toBe(16);

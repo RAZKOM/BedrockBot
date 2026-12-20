@@ -18,6 +18,7 @@ import { foodControllerOf } from './commands-food.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { cookTicksOf, drainLine, type CookResult } from '../skills/food/cook.ts';
 import { COOKED, cookerMachine, fuelValue } from '../skills/food/finder.ts';
+import { chestMachine } from '../skills/container/machine.ts'; // Track RF59: the one machine-chest rule (a double chest by either half)
 import { FURNACE, furnaceReasonText, furnacesCarried, placeFurnace, type FurnaceResult } from '../skills/food/furnace.ts';
 import { PLANNED_SMELTS, SMELTS, smeltableCounts, smeltInputsOf } from '../skills/food/smelt.ts';
 import { planWords, Smelter, type SmelterPlan } from '../skills/food/smelter.ts';
@@ -293,7 +294,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
   };
   // Track RF37: at home, the cooker materials out of the home chests (never a machine's chest, a shulker box block or a
   // kind a build keeps; loose stacks only)
-  const machineChest = (r: ChestRecord): boolean => cookerMachine(world, { x: r.x, y: r.y, z: r.z }) !== undefined;
+  const machineChest = (r: ChestRecord): boolean => chestMachine(world, { x: r.x, y: r.y, z: r.z }) !== undefined;
   /** Track RF57: the loose stock of the home chests a smelt may take, of the items `which` accepts (undefined: not at home). */
   const homeLoose = (which: (name: string) => boolean, atHome = true): ReadonlyMap<string, number> | undefined => {
     const hc = homeControlOf(d.task);

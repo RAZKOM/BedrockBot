@@ -46,6 +46,13 @@ export const PENDING_NEAR = 6;
  * (choreThreat): a threat only within PENDING_NEAR with a line of sight to the bot, else let be.
  */
 export const WAIT_MAX_MS = 15_000;
+
+/**
+ * Track RF59 (Realm check 55): why a walk home waits while the only walkers that hold it are ones whose path probe has not
+ * answered yet (out of sight, not within PENDING_NEAR): the walk waits for the answer without a line. On the Realm `not
+ * home yet: a hostile within 24` was logged 9 times for mobs in the caves under home, each walk going 1 s later.
+ */
+export const HOME_WAY_PROBING = 'a hostile near whose way to me is not known yet';
 /** A lit creeper this near stops a hold. */
 export const LIT_CREEPER = 8;
 /**

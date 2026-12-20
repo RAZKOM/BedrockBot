@@ -140,6 +140,13 @@ for the deposit, remembered full. The other half is the one the chest's block en
 pair: `pairx`, `pairz`), else the chest beside it (`chestNeighbours`). Before, a refusal recorded for one half left the
 other in the choice: on the Realm (check 52) the half of a refused double chest was weighed by its walk and chosen.
 
+A chest that is part of a machine (Track RF59, `machineOut`, skills/container/machine.ts `chestMachine`: SB2's
+`cookerMachine` read at the chest and at its other half) is out of every choice: `chestOut` (the search, `storedNear`,
+the deposit) and the stash chest's `why` (`part of a machine`), said once by `skipSaid`. The home unload plans over the
+same rule (logistics.ts `storeRecords`, [home.md](home.md) "What goes where"). On the Realm (check 55) the end stash
+chose the output chest of the owner's hopper smelter (the hopper beside it pointing in) and a mid-run deposit had put
+121 carrots there.
+
 A full chest is kept there too (Track RF54, Realm check 50: a mid-run trip walked 31 s to a field chest three runs had
 found full, which the home memory never reads: it lies past `homeChestRadius`). `dropChest(chest, 'full', halves,
 items)` refuses the chest and its other half with the names the deposit tried to store and the time (`RefusedChest.at`,
@@ -782,7 +789,11 @@ Each pass: inventory check -> scan -> work -> stand -> act:
   chooses ("Seeds: kept, taken back, counted": the produce that is no seed, then only the seed stacks the empty
   farmland does not want; anything else, e.g. tools and blocks, stays), close. No chest: state `full`, re-check after
   `waitTicks`. Track PF1: a chest the farm chose itself that no walk gets to (`no way to it`; a walk cut by a stop or a
-  fight does not count), that does not open, or that takes nothing is dropped for the run (`dropChest`, `badChests`,
+  fight does not count: Track RF59, `walkToChest`, `CHEST_WALK_CUTS` 1: a walk ended `interrupted` or by the pause
+  waits for the pause to end (`pauseOver`) and walks again once; cut again, the trip returns with `walkCut` set, the
+  chest stays in the choice and nothing is recorded; the end stash waits out a pause too and says `fights cut the walk
+  to the chest at x y z 2 times`; on the Realm a fight-cut walk had dropped the chest with `no way to it` and the end
+  line said `(goto chest: ... failed (interrupted))`), that does not open, or that takes nothing is dropped for the run (`dropChest`, `badChests`,
   logged `farm: not the chest at x y z (no way to it): the next deposit goes to another one`) and the next deposit goes
   to the nearest other one (`findChest` takes the nearest `CHEST_CHOICES` 8 round the centre, then round the body, and
   the chests the run stored in near the field, then weighs them by their walk: below);
@@ -1033,6 +1044,7 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/unit/fd1.test.ts` | Track FD1: the farm's chest keeps to the unload rules (autoUnload off, the reserves, a full inventory), the other crops (the stem rule, cane, berries, cocoa, wart, the pass in both loops, `only`, a full inventory), the `!get` routes; `!fish` (arguments, kinds, the rod, a run by catches and by minutes, a place given up) and the food chore's fish phase |
 | `bot/test/unit/pf1.test.ts` | Track PF1: the farm's own chest with no way to it dropped for the next nearest (the real FarmTask and findPath on a GenWorld), a named chest kept, the stop at once with none left; the Nether trip's growing mined-out wait and its file; the session scan's hour |
 | `bot/test/e2e/pf1-farm-chest.test.ts` | Track PF1 on bds-home: `!farm` with the nearest chest in a room with no door stores the wheat in the next chest and ends done |
+| `bot/test/unit/rf59.test.ts`, `bot/test/e2e/rf59-machine.test.ts` | Track RF59: the farm passes over a machine's chest (a hopper beside it pointing in) for its mid-run deposits and its end stash, nearer by walk or not; a walk to the chest cut by a fight walked again and the chest kept (the real FarmTask and findPath on a GenWorld); on bds-home a field with a hopper-fed chest nearer than a plain one |
 | `bot/test/unit/pf2.test.ts` | Track PF2: a jump up a terrace onto farmland is no fall (the landing fall, the pickup's bounded way one and two terraces up, `farmlandDrop`), the way down still off the farmland; the navigator's repeated search at unloaded world; the bow's next place; the lava pour |
 | `bot/test/e2e/pf2-terrace.test.ts` | Track PF2 on bds-home: the farmer's collect picks up the drops one and two terraces up; 24 walks up a terrace onto farmland, the cells read back (the trample probe) |
 | `bot/test/e2e/fd1-crops-fish.test.ts` | Track FD1 on bds-farm: `FD1_CASE=crops` (a garden of each other crop by a wheat field, `!farm 12`), `fish` (`!fish FD1_FISH_N` at a pool), `chore` (the food chore fishes); env `CRAFT_BDS_*`, `FD1_OUT` |

@@ -109,6 +109,8 @@ export interface EnsureResult {
   reason?: string;
   /** the room the home route made first (logistics.ts roomLine: `made room: unloaded 1 stack (64 andesite)`). */
   room?: string;
+  /** Track RF59: the walk home's take found the start shut in (WithdrawReport.shutIn); `reason` holds the words. */
+  shutIn?: { at: Vec3; places: number };
 }
 
 /** Item names as given (a word, or several kinds that count alike: the throwaway blocks). */
@@ -220,6 +222,7 @@ export class Supply {
       res.fromHome = Math.max(0, res.loose - before);
       const room = roomLine(w);
       if (room) res.room = room;
+      if (w.shutIn) res.shutIn = w.shutIn; // (Track RF59)
       // a withdrawal that ended "done" with fewer (the chests held fewer than remembered) says so too;
       // a full inventory in words, with why no room was made
       const why = w.reason === 'inventory_full' ? `my inventory is full${w.room?.why ? ` (${w.room.unloaded > 0 ? 'room made short: ' : 'no room made: '}${w.room.why})` : ''}` : w.reason;

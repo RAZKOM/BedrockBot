@@ -102,7 +102,7 @@ describe('!build', () => {
     const c = new BuildController(h);
     const r = await cmd(c, `wall 0 ${F} 5 9 5 4 cobblestone fetch`);
     expect(dispatched).toEqual(['get cobblestone 40']);
-    expect(r[0]).toBe('build wall 10x4 cobblestone: fetching first: !get 40 cobblestone');
+    expect(r[0]).toBe('build wall 10x4 cobblestone: fetching first: !get 40 cobblestone; about 31 s in all');
     expect(r[1]).toBe('build: fetch for wall 10x4 cobblestone stopped after 1 command: !get cobblestone 40 changed nothing');
   });
 
@@ -200,7 +200,7 @@ describe('!build', () => {
     const { h, said, pm, bot } = host({ cobblestone: 75, dirt: 16 });
     const c = new BuildController(h);
     const r = await cmd(c, `fill 2 ${F} 2 6 ${F + 2} 6 cobblestone`);
-    expect(r).toEqual(['building fill 5x3x5 cobblestone: 75 to place']);
+    expect(r).toEqual(['building fill 5x3x5 cobblestone: 75 to place; about 30 s']);
     await until(() => said.length > 0);
     expect(said[0]).toMatch(/^build fill 5x3x5 cobblestone: done, 75 \/ 75 placed, 0 skipped in \d+ s/);
     expect(pm.userProcesses()).toHaveLength(0);
@@ -381,7 +381,7 @@ describe('fetch through the bill (Track B2)', () => {
     expect(at('smelt cobblestone')).toBeGreaterThan(at('furnace'));
     expect(at('craft stone_bricks')).toBeGreaterThan(at('smelt cobblestone'));
     expect(at('smelt sand')).toBeGreaterThan(at('furnace'));
-    expect(r[r.length - 1]).toBe('building file hut at 2 -60 5: 6 to place');
+    expect(r[r.length - 1]).toBe('building file hut at 2 -60 5: 6 to place; about 2 s');
     expect(c.fetched).toEqual(t.dispatched);
     await until(() => t.said.length > 0);
     expect(t.said[0]).toMatch(/^build file hut at 2 -60 5: done, 6 \/ 6 placed/);
@@ -454,7 +454,7 @@ describe('fetch through the bill (Track B2)', () => {
     const m = await cmd(c, 'materials file hut 2 -60 5');
     expect(m.slice(1)).toEqual(['unknown: create:gearbox[axis=x] x 4 (not a Bedrock block)', 'unknown: id 300 x 1 (not a vanilla block id)']);
     expect(m[0]).toBe('materials for file hut at 2 -60 5: 1 oak_planks; have everything');
-    expect(await cmd(c, 'file hut 2 -60 5 skip unknown')).toEqual(['building file hut at 2 -60 5, 5 unknown skipped: 1 to place']);
+    expect(await cmd(c, 'file hut 2 -60 5 skip unknown')).toEqual(['building file hut at 2 -60 5, 5 unknown skipped: 1 to place; about 1 s']);
     expect(unknownLines(Array.from({ length: 10 }, (_, i) => ({ java: `m:b${i}`, count: 2, reason: 'not a Bedrock block' })))).toHaveLength(9);
   });
 
@@ -796,14 +796,14 @@ describe('carried shulker boxes (Track B4)', () => {
     expect(t.dispatched.some((d) => d.startsWith('craft oak_stairs'))).toBe(true);
     expect(c.fetched[0]).toMatch(/^take out of my boxes: \d+ oak_log$/);
     expect(t.dispatched.some((d) => d.startsWith('bring'))).toBe(false);
-    expect(r.at(-1)).toBe('building file hut at 2 -60 5: 4 to place');
+    expect(r.at(-1)).toBe('building file hut at 2 -60 5: 4 to place; about 2 s');
     await until(() => t.said.length > 0);
     expect(t.said[0]).toMatch(/^build file hut at 2 -60 5: done, 4 \/ 4 placed/);
     expect(t.bot.world.name({ x: 4, y: F, z: 5 })).toBe('oak_stairs');
     // no boxes handed over: nothing said about them
     const t2 = boxHost({ dirt: 16, oak_planks: 2, oak_stairs: 2 }, {}, hut);
     const r2 = await cmd(new BuildController(t2.h), 'file hut 2 -60 5 fetch');
-    expect(r2[0]).toBe('building file hut at 2 -60 5: 4 to place');
+    expect(r2[0]).toBe('building file hut at 2 -60 5: 4 to place; about 2 s');
   });
 
   it('the steps in words: a take and a stow', () => {
@@ -1177,7 +1177,7 @@ describe('carried shulker boxes (Track B4)', () => {
       const back = trips.at(-1)!;
       expect(back.why).toBe('back to the build');
       expect(back.land).toEqual({ x: 9, y: F, z: 1 }); // the ring's corner nearest home (200, 0)
-      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 4 to place');
+      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 4 to place; about 2 s');
       await until(() => t.said.length > 0);
       expect(t.said[0]).toMatch(/done, 4 \/ 4 placed/);
     });
@@ -1262,7 +1262,7 @@ describe('carried shulker boxes (Track B4)', () => {
       };
       busy = true;
       const r = await cmd(c, 'file hut 2 -60 5 fetch');
-      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 4 to place');
+      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 4 to place; about 2 s');
       await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
       expect(chore.busyStarts).toBe(0);
       expect(unheld).toBe(0);
@@ -1287,7 +1287,7 @@ describe('carried shulker boxes (Track B4)', () => {
       const r = await cmd(c, 'file hut 2 -60 5 fetch');
       expect(scans).toBe(1);
       expect(t.dispatched).toEqual(['bring end_stone 2 home']);
-      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 2 to place');
+      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 2 to place; about 1 s');
       // not in reach: the refusal as before
       const t2 = fetchHost({ dirt: 16 }, {}, S1);
       t2.h.rescan = () => Promise.resolve(undefined);
@@ -1319,7 +1319,7 @@ describe('carried shulker boxes (Track B4)', () => {
       expect(t.dispatched).toEqual(['get diorite 2', 'bring diorite 2 home']);
       expect(scans).toEqual(['out of reach', 'read']);
       expect(trips[0]).toBe('60 -60 60 home (to read the chests again)');
-      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 2 to place');
+      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 2 to place; about 1 s');
       expect(logs.some((l) => l.includes('get diorite 2 brought none: the home chests read again (1 read, 0 failed)'))).toBe(true);
     });
 
@@ -1337,7 +1337,7 @@ describe('carried shulker boxes (Track B4)', () => {
       // the default is as before
       expect((await cmd(c, 'file hut 2 -60 5 fetch'))[0]).toMatch(/^build: nothing fetched: cannot get 2 end_stone/);
       const r = await cmd(c, 'file hut 2 -60 5 fetch skip missing');
-      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 2 to place, 2 refused (end_stone: cannot get it (skip missing))');
+      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 2 to place, 2 refused (end_stone: cannot get it (skip missing)); about 1 s');
       await until(() => t.said.length > 0);
       expect(t.said[0]).toMatch(/^build file hut at 2 -60 5: done, 2 \/ 2 placed, 2 skipped .*2 refused \(end_stone: cannot get it \(skip missing\)\)$/);
       expect(t.bot.world.name({ x: 4, y: F, z: 5 })).not.toBe('end_stone');
@@ -1541,7 +1541,7 @@ describe('carried shulker boxes (Track B4)', () => {
       const p = off[0]!.p;
       expect(Math.max(2 - p.x, p.x - 5, 5 - p.z, p.z - 5)).toBe(LAND_MARGIN);
       expect(t.calls.find((x) => x.startsWith('take'))).toMatch(/^take \d+ oak_log/);
-      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 4 to place');
+      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 4 to place; about 2 s');
     });
 
     it('a park that moved nothing is not asked again at that fill', async () => {
@@ -1790,7 +1790,7 @@ describe('Track B16: the connection lost during a start or a round; a refused bu
     expect(ready).toBe(1);
     expect(r.join(' | ')).not.toMatch(/cannot get/);
     expect(t.dispatched[0]).toBe('bring sea_lantern 3 home');
-    expect(r[r.length - 1]).toBe('building file lamps at 2 -60 5: 3 to place');
+    expect(r[r.length - 1]).toBe('building file lamps at 2 -60 5: 3 to place; about 1 s');
   });
 
   it('a drop before the bill and not back in time: the start ends with the line, nothing counted, nothing fetched', async () => {
@@ -1833,7 +1833,7 @@ describe('Track B16: the connection lost during a start or a round; a refused bu
     const r = await cmd(new BuildController(t.h), 'file lamps 2 -60 5 fetch');
     expect(ready).toBe(1);
     expect(t.dispatched).toEqual(['bring sea_lantern 3 home', 'bring sea_lantern 3 home']);
-    expect(r[r.length - 1]).toBe('building file lamps at 2 -60 5: 3 to place');
+    expect(r[r.length - 1]).toBe('building file lamps at 2 -60 5: 3 to place; about 1 s');
   });
 
   it('a fetch build refused after its plan stays the build for the chores until another build, !build stop or an hour', async () => {
@@ -1891,7 +1891,12 @@ describe('which build line goes first (decision 0164)', () => {
     expect(r[0]![1]).toEqual(BUILD_START);
     await until(() => said.length > 0);
     expect(said[0]![0]).toMatch(/^build wall 10x2 stone: done/);
-    expect(said[0]![1]).toMatchObject({ level: 'quiet', end: expect.stringMatching(/^build wall 10x2 stone: done, /) as unknown }); // (Track RF58: the chat's short form)
+    // (Track RF58: the chat's short form; Track RF59: a line under the chat's bound too: the whole one at verbose first,
+    // then the short one at quiet, as Chat.say's end rule does for a long line)
+    expect(said[0]![1]).toMatchObject({ level: 'verbose' });
+    await until(() => said.length > 1);
+    expect(said[1]![0]).toMatch(/^build wall 10x2 stone: done, 20 \/ 20 placed in \d+ s$/);
+    expect(said[1]![1]).toMatchObject({ level: 'quiet' });
   });
 
   it('out of blocks and cut off from the stands end the build as alerts', async () => {
@@ -1923,7 +1928,7 @@ describe('which build line goes first (decision 0164)', () => {
   it('a fetch stopped by a command that changed nothing is an alert; its first line is not', async () => {
     const t = host({ dirt: 16 });
     const r = await cmdTags(new BuildController(t.h), `wall 0 ${F} 5 9 5 4 cobblestone fetch`);
-    expect(r[0]![0]).toBe('build wall 10x4 cobblestone: fetching first: !get 40 cobblestone');
+    expect(r[0]![0]).toBe('build wall 10x4 cobblestone: fetching first: !get 40 cobblestone; about 31 s in all');
     expect(r[0]![1]).toBeUndefined();
     expect(r[1]![0]).toBe('build: fetch for wall 10x4 cobblestone stopped after 1 command: !get cobblestone 40 changed nothing');
     expect(r[1]![1]).toEqual(BUILD_ALERT);

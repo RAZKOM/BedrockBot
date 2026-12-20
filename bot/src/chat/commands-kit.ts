@@ -423,7 +423,10 @@ export class ObtainController {
     }
     const worn = this.h.options().worn;
     const carried = (t: ObtainTarget) => t.item !== 'food' && haveCount(this.h.slots(), t.item, worn) >= t.n;
-    const want = targets.filter((t) => !carried(t));
+    // (Track RF59, Realm check 55: a carried piece the plan replaces as worn counts as carried here: then every target is
+    // named; `!get iron_shovel 1` said `getting : first 1 iron_ingot ...`)
+    const left = targets.filter((t) => !carried(t));
+    const want = left.length ? left : targets;
     reply(`getting ${label.startsWith('kit') ? `the ${label} (${targetsText(want)})` : targetsText(want)}: ${this.firstText(targets, first)}`);
     let resolve!: (s: string) => void;
     const job: ObtainJob = { label, targets, startedAt: this.now(), steps: [], step: undefined, process: undefined, aborted: undefined, capped: new Map(), herds: new Set(), result: new Promise((r) => (resolve = r)), notes: [], returns: 0, furnaces: [], nights: 0 };

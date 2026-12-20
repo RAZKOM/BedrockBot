@@ -68,6 +68,12 @@ export interface ChestRecord {
    */
   enchanted?: Record<string, number>;
   /**
+   * Track RF59 (Realm check 55): the uses left of each loose plain tool, weapon or armour piece by name when read (a
+   * `!get`'s start line counts only the ones its wear rule takes: `!get iron_shovel 1` said `from the chests at home (1
+   * there)` for a 10/250 shovel it then left as worn); absent: none, or read before it was kept.
+   */
+  gearLeft?: Record<string, number[]>;
+  /**
    * Track ST1: the loose enchanted books by their enchantments when read (`Efficiency IV`, `Unbreaking II, Mending`: the
    * books the Silk Touch rolls made and put away, and the owner's); absent: none, or read before it was kept.
    */
@@ -314,6 +320,16 @@ export class ChestMemory implements ChestMemoryStore {
   }
 }
 
+/** Track RF59: a file's lists of uses left by name made whole (non-numbers dropped, empty lists left out). */
+function usesLists(v: unknown): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  for (const [k, l] of Object.entries(v as Record<string, unknown>)) {
+    const ns = Array.isArray(l) ? l.map(Number).filter((n) => Number.isFinite(n)) : [];
+    if (ns.length) out[k] = ns;
+  }
+  return out;
+}
+
 function numbers(v: unknown): Record<string, number> {
   const out: Record<string, number> = {};
   if (!v || typeof v !== 'object') return out;
@@ -366,6 +382,7 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     ...(o.mending && typeof o.mending === 'object' ? { mending: numbers(o.mending) } : {}),
     ...(o.silk && typeof o.silk === 'object' ? { silk: numbers(o.silk) } : {}),
     ...(o.enchanted && typeof o.enchanted === 'object' ? { enchanted: numbers(o.enchanted) } : {}),
+    ...(o.gearLeft && typeof o.gearLeft === 'object' ? { gearLeft: usesLists(o.gearLeft) } : {}), // Track RF59
     ...(o.books && typeof o.books === 'object' ? { books: numbers(o.books) } : {}), // Track ST1
     ...(Number(o.lure) > 0 ? { lure: Number(o.lure) } : {}),
     ...(Number(o.bow) > 0 ? { bow: Number(o.bow) } : {}),

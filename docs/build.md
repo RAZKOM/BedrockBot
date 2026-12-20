@@ -711,7 +711,9 @@ bill, the e2e strings). Otherwise a summary is said and the full text kept:
 | the fetch's first reply | its steps, each as above |
 | `!build files` | the files that fit, `+N more` |
 | the plan line, the end line, `!build status`, `!build stop`, `!build resume` | the lists cut with `+N more` (`fire bedrock kelp +2 more: not placeable by the builder; +2 more reasons`); a line that still does not fit is cut in the third line with `... (+N more lines: !build more)` |
-| a done line with no parts and no notes (Track RF58) | in the game chat `build file starter_house_west_of_oak: done, 192 / 192 placed in 62 s`: a copy's `_at_<place>` and the place said again, `0 skipped` and the rate left out; the panel and the log keep the whole line |
+| a done line with no parts and no notes (Track RF58) | in the game chat `build file starter_house_west_of_oak: done, 192 / 192 placed in 62 s`: a copy's `_at_<place>` and the place said again, `0 skipped` and the rate left out; the panel and the log keep the whole line. Track RF59: a short line too (a fill's `done, 4 / 4 placed, 0 skipped in 8 s (29 blocks/min)`, 76 bytes, went whole) |
+| the rate of a resumed build (Track RF59) | the blocks a minute of the cells this run did over this run's time: a resumed shed said `144 / 144 placed in 7 s (1154 blocks/min)` with the 118 placed before the resume counted |
+| the start line (Track RF59) | every build's start line says about how long it takes (`building fill 4x1x1 glass: 4 to place; about 2 s`), a `!build fill` too; a fetch's steps line ends with the whole job's estimate (`...; about 40 s in all`) |
 
 Every list that leaves something out says `+N more`, and every summary ends with `(all: !build more)`. The e2e house
 (65 blocks, 8 kinds, its raw materials at home):
@@ -787,6 +789,13 @@ marked unreachable from elsewhere probed again: 3 read, 0 unreachable`, or `I am
 digging`). Before, a fetch read the home chests from a trench the build had dug and
 marked all 17 unreachable for an hour; the next round felled three trees up to 170 blocks off for 12 oak logs while a
 home chest held 128, and walked 170 blocks home for 2 sand while another held 128 glass.
+
+The probe asks only about the marked chests whose last read holds what the bill lacks (the blocks, else what they are
+made of), nearest first until that is covered, and it plans the way rather than walking there: a plan that finds the
+way clears the mark and the chest's last read counts (`2 marked unreachable from elsewhere probed again: 2 reachable by
+plan, 0 read, 0 unreachable`). When there are any, the job's line with its estimate comes first (`build wall 10x4
+glass: 2 home chests marked unreachable hold what it lacks: probing them before the fetch; about 40 s in all`). Track
+RF59: on the Realm a `!build fill` of 4 glass said nothing for 33 s while it walked to and read all 17 marked chests.
 
 The wood a craft of the fetch uses (the planks of a chest, a crafting table, sticks) comes from what is carried or
 stocked: spare logs or planks of a kind the build does not place first, then the build's own kind (the next bill takes

@@ -83,6 +83,14 @@ first of these that has room:
 Ties go to the container nearest the bot. The chest of spare shulker boxes takes loose stacks only when nothing else
 has room. A build's fetch puts what it does not need back by the same rules.
 
+**A machine's chest is never chosen.** A chest a hopper feeds (a hopper over it, or one beside it pointing into it), a
+chest that feeds a hopper under it (to a furnace or anything else), and one with redstone touching it or a hopper
+minecart within 2 blocks is part of a machine: no automatic deposit puts anything in it, whichever half of a double
+chest the hopper touches. That is the unload, the farm's chest and its end stash, the spare shulker boxes, the sort
+and a build's park. The log says it once (`home: not the chest 340 66 -45 for a deposit (part of a machine: a hopper
+beside it pointing into it)`). A chest you name is used as named: `!put cobblestone in 340 66 -45`, `!farm ... <chest>`,
+the `stashChest` setting.
+
 **Which family a container is.** A container holding something belongs to the family it holds the most stacks of. A
 family word on it decides instead: its label (`!chests label 3 -60 2 ores`), its own name (renamed on an anvil) or a
 sign on it or right above it. The bot reads the name and the sign each time it opens the container.
@@ -139,7 +147,14 @@ probed from where the bot stands, and when a way reaches it all of them are read
 marked them from, or the room was opened). A bot in a pocket where it cannot take a step (no walk leaves its cell
 or the few cells round it) marks nothing at all: the scan walks once, says `I am shut in at x y z: no way out without
 digging` and leaves the rest for later; the unreachable lines say where they were judged from (`3 unreachable from x
-y z`). A chest on a pillar or on top of a 3-high stack is read from the floor.
+y z`; marks from several spots name the nearest one or two, `19 unreachable from x y z and 1 more place`). The home
+chore does not scan again while the bot still stands where a scan found it shut in; once it moves, it does. A chest on
+a pillar or on top of a 3-high stack is read from the floor.
+
+A build's fetch asks again only about the marked chests whose last read holds what the build lacks (the blocks, or
+what they are made of), nearest first until that is covered, and it asks by planning the way, not by walking there: a
+plan that finds the way clears the mark and the last read counts. Its line comes first (`build wall 10x4 glass: 2 home
+chests marked unreachable hold what it lacks: probing them before the fetch; about 40 s in all`).
 
 A multi-floor house may need more: `!set homeChestWalk 96`. `!set homeChestWalk 0` turns the check off (the radius
 alone, as the crow flies). Unreachable containers are never unloaded into; `!stock` still counts what they held when

@@ -201,6 +201,9 @@ export function moreList(shown: readonly string[], total: number, sep = ', '): s
   return rest > 0 ? `${shown.join(sep)}${shown.length ? sep : ''}+${rest} more` : shown.join(sep);
 }
 
+/** Track RF59: a place's coordinates in a line (`20216 91 -488`, `1.5 64 -3.5`): a cut never falls inside one. */
+const COORDS = /-?\d+(?:\.\d+)? -?\d+(?:\.\d+)? -?\d+(?:\.\d+)?/g;
+
 /**
  * `text` at most `max` long, cut after a whole word, or a whole list item (`, ` or `; `) when that loses little more,
  * with `...` and every bracket the cut left open closed: `ended #3 !farm done (harvested 120 wheat, kept 16 bread, 32
@@ -217,9 +220,14 @@ export function cutWords(text: string, max: number, size: (s: string) => number 
   };
   // a cut ends on a whole word: no separator, space or lone opening bracket before the "..."
   const trimmed = (end: number): string => text.slice(0, end).replace(/[\s,;:([{-]+$/, '');
+  // Track RF59 (Realm check 55): never inside a place's coordinates (`x y z`): the quiet chat said `I am shut in at
+  // 20216 91...`; the cut goes before the place
+  const places = [...text.matchAll(COORDS)].map((m) => [m.index, m.index + m[0].length] as const);
+  const inPlace = (end: number): boolean => places.some(([a, b]) => end > a && end < b);
   let word: { end: number; out: string } | undefined;
   for (let end = Math.min(text.length, max); end > 0; end--) {
     if (!/\s/.test(text[end] ?? ' ')) continue; // `end` must be followed by a space (or be the end)
+    if (inPlace(end)) continue;
     const head = trimmed(end);
     if (!head) continue;
     const out = fits(head);

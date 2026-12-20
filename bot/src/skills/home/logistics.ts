@@ -63,6 +63,8 @@ import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { chestNeighbours, chestPairOf, findContainers, isHomeContainer, visitOrder, visitOrderBanded, type DiscoveryWorld, type FoundContainer } from './discovery.ts';
 import { chestName, fmtPos, partnerKeys, planChests, recordFrom, signOf, unreadRecord } from './memory.ts';
+import { chestMachine, machineWords } from '../container/machine.ts'; // Track RF59: no deposit into a machine's chest
+import { durabilityLeft, maxDurability } from '../survival/tools.ts'; // Track RF59: the gear's uses left at a read
 import { chestGoal, homeArea, standOf, verdict, type HomeAreaLook } from './reach.ts';
 import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
 import { compactRunner, startCount, heldBack, MAX_SORT_TRIPS, placeStacks, planSort, planUnload, roomChoice, slotsForTake, sortLine, sortReport, SORT_FREE, spareChestState, unloadableStacks, type SortReport, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
@@ -253,6 +255,10 @@ export interface ScanReport {
   shutIn?: { at: Vec3; places: number };
   /** Track RF58: marks made from elsewhere this scan probed again (markedAway, and the cells one of whose marks is reached). */
   reprobed?: number;
+  /** Track RF59: `probeOnly`: read containers whose mark a plan cleared (no walk, no read: their last read stands). */
+  cleared?: number;
+  /** Track RF59: where the scan's probes started (the bot at home, else home): the unreachable lines name the nearest places to it. */
+  at?: Vec3;
 }
 
 export interface ScanOptions {
@@ -264,6 +270,13 @@ export interface ScanOptions {
   retry?: boolean;
   /** Only these blocks (containers that appeared, pending ones). */
   only?: Vec3[];
+  /**
+   * Track RF59 (Realm check 55): plans only: a container read before whose probe finds a way within the walk limit gets
+   * its unreachable mark cleared and its last read stands (no walk, no read); one never read is walked to and read as
+   * before. The build's probe of its marks (commands-build.ts reprobe): on the Realm it walked to and read all 17 marked
+   * chests (32.4 s) for 4 glass, saying nothing.
+   */
+  probeOnly?: boolean;
 }
 
 /** Track AN: a record without its unreachable mark. */
@@ -295,6 +308,35 @@ export function markedAway(r: ChestRecord, from: Vec3 | undefined): boolean {
 }
 
 /**
+ * Track RF59 (Realm check 55): the marked containers a build's bill asks about: those read before and marked unreachable
+ * from a cell (a failed walk or a probe) whose last read holds what the bill lacks, nearest to `from` first, until the
+ * build's own blocks (`need`) are met; while one is not, the inputs it is made of (`inputs`: the bill's gets) count too.
+ * On the Realm a `!build fill` of 4 glass read all 17 marked chests (32.4 s) before its first line.
+ */
+export function marksFor(records: readonly ChestRecord[], need: ReadonlyMap<string, number>, inputs: ReadonlyMap<string, number>, from: Vec3 | undefined): Vec3[] {
+  const left = new Map(need);
+  const leftIn = new Map(inputs);
+  const holds = (r: ChestRecord, item: string): number => (r.contents[item] ?? 0) + (r.inBoxes?.[item] ?? 0);
+  const d = (r: ChestRecord): number => (from ? Math.hypot(r.x + 0.5 - from.x, r.y + 0.5 - from.y, r.z + 0.5 - from.z) : 0);
+  const out: Vec3[] = [];
+  const met = (m: ReadonlyMap<string, number>): boolean => [...m.values()].every((n) => n <= 0);
+  for (const r of records.filter((x) => !!x.unreachable && !!x.unreachableFrom && x.readAt > 0).sort((a, b) => d(a) - d(b))) {
+    // (the build's blocks met, or the inputs that make the rest)
+    if (met(left) || (inputs.size > 0 && met(leftIn))) break;
+    let useful = false;
+    for (const m of [left, leftIn])
+      for (const [item, n] of m) {
+        const h = n > 0 ? holds(r, item) : 0;
+        if (h <= 0) continue;
+        useful = true;
+        m.set(item, n - h);
+      }
+    if (useful) out.push({ x: r.x, y: r.y, z: r.z });
+  }
+  return out;
+}
+
+/**
  * Track RF58: a container's unreachable mark was left by a failed walk (`goto: ...`) from another cell than the one `from`
  * stands in (its cell recorded): a mark a scan from here may find stale (doScan probes one of each cell's marks and, when
  * it is reached from here, all of them; markedAway's marks are probed again at once). The build's fetch asks a scan of
@@ -316,23 +358,32 @@ export function probeShut(r: PathResult | undefined): number | undefined {
  * Track RF58: the build's line for its scan of the marks made elsewhere (commands-build.ts reprobe): undefined when the
  * scan probed none again (every mark still judged from where it was made).
  */
-export function reprobeLine(r: Pick<ScanReport, 'reprobed' | 'read' | 'unreachable' | 'shutIn'>): string | undefined {
+export function reprobeLine(r: Pick<ScanReport, 'reprobed' | 'read' | 'unreachable' | 'shutIn' | 'cleared'>): string | undefined {
   if (r.shutIn) return shutWords(r.shutIn.at, r.shutIn.places);
   if (!r.reprobed) return undefined;
-  return `${r.reprobed} marked unreachable from elsewhere probed again: ${r.read.length} read, ${r.unreachable?.length ?? 0} unreachable`;
+  // (Track RF59: a probe-only scan's cleared marks: a plan proves the way, the last read stands)
+  const cleared = r.cleared ? `${r.cleared} reachable by plan, ` : '';
+  return `${r.reprobed} marked unreachable from elsewhere probed again: ${cleared}${r.read.length} read, ${r.unreachable?.length ?? 0} unreachable`;
 }
 
 /**
  * Track RF58: where a scan's unreachable containers were judged from (`unreachable` with its `from`): ` from x y z` when
- * every one with a cell has the same, ` from 3 places` for more; empty with none.
+ * every one with a cell has the same; with more places, Track RF59 (Realm check 55: `19 unreachable from 2 places` named
+ * none): the nearest one or two to `near` (else the first), ` from x y z and x y z` or ` from x y z, x y z and 2 more
+ * places`; empty with none.
  */
-export function unreachableFrom(list: readonly { from?: Vec3 }[] | undefined): string {
-  const cells = new Set((list ?? []).flatMap((u) => (u.from ? [fmtPos(u.from)] : [])));
+export function unreachableFrom(list: readonly { from?: Vec3 }[] | undefined, near?: Vec3, names = 2): string {
+  const cells = new Map<string, Vec3>();
+  for (const u of list ?? []) if (u.from) cells.set(fmtPos(u.from), u.from);
   if (cells.size === 0) return '';
-  return cells.size === 1 ? ` from ${[...cells][0]}` : ` from ${plural(cells.size, 'place')}`;
+  const d = (p: Vec3): number => (near ? Math.hypot(p.x + 0.5 - near.x, p.y - near.y, p.z + 0.5 - near.z) : 0);
+  const named = [...cells.values()].sort((a, b) => d(a) - d(b)).map(fmtPos);
+  const n = Math.max(1, Math.min(names, named.length));
+  const head = named.slice(0, n);
+  const rest = named.length - n;
+  if (rest === 0) return ` from ${head.length === 1 ? head[0] : `${head.slice(0, -1).join(', ')} and ${head[head.length - 1]}`}`;
+  return ` from ${head.join(', ')} and ${plural(rest, 'more place')}`;
 }
-
-
 
 export interface UnloadedLine {
   name: string;
@@ -475,6 +526,8 @@ export interface ParkReport {
 export interface WithdrawReport {
   ok: boolean;
   reason?: string;
+  /** Track RF59: the walk to a chest never left the bot's cell (shut in): where and how many places it can stand on; no other chest is tried. */
+  shutIn?: { at: Vec3; places: number };
   /** Items taken by name (loose stacks; boxes count under their own name). */
   taken: Record<string, number>;
   /** Containers that gave something, by name (`chest 3 -60 -2`). */
@@ -699,6 +752,39 @@ export class HomeLogistics {
   }
 
   /**
+   * Track RF59 (Realm check 55): the containers a deposit may choose: records() without the chests that are part of a
+   * machine (skills/container/machine.ts chestMachine: one a hopper feeds or empties; a double chest by either half). Every
+   * deposit the bot chooses by itself (the unload and its steps, the spares, the sort, the room a take makes, a build's
+   * park) plans over these; a take reads records() (its own skip). On the Realm the hopper smelter's output chest held
+   * the farm's carrots.
+   */
+  storeRecords(records: readonly ChestRecord[] = this.records()): ChestRecord[] {
+    const out: ChestRecord[] = [];
+    for (const r of records) {
+      const why = this.machineOf(r);
+      if (!why) {
+        out.push(r);
+        continue;
+      }
+      const k = chestKey(r);
+      if (!this.machineSaid.has(k)) {
+        this.machineSaid.add(k);
+        this.log.info(`home: not the ${chestName(r)} for a deposit (${machineWords(why)})`);
+      }
+    }
+    return out;
+  }
+
+  /** Track RF59: the machine chests already named in the log (once a session each). */
+  private readonly machineSaid = new Set<string>();
+
+  /** Track RF59: why the container of `r` is part of a machine (chestMachine), undefined when not or not loaded. */
+  machineOf(r: Pick<ChestRecord, 'x' | 'y' | 'z'>): string | undefined {
+    const w = this.d.world;
+    return chestMachine({ blockAt: (p) => w.blockAt(p), ...(w.entities ? { entities: w.entities } : {}), ...(this.d.blockEntityAt ? { blockEntityAt: (p: Vec3) => this.d.blockEntityAt!(p) } : {}) }, { x: r.x, y: r.y, z: r.z });
+  }
+
+  /**
    * Track RP1 (RC22 F8): the home's containers as the memory has them in the overworld, read from dimension `dim` (the
    * one the bot is in). The chest memory is per dimension, so in the Nether records() is the Nether's and `!elytra
    * status` there left out the spare at home. In the overworld: records(). Home is an overworld place.
@@ -815,7 +901,7 @@ export class HomeLogistics {
   /** The unload plan now; `reserve`: one free slot of that chest is kept (for a full box that goes back there). */
   plan(all = false, reserve?: string, box: { on?: boolean; fill?: boolean; tidy?: boolean; spares?: boolean; skip?: ReadonlySet<string>; skipFill?: ReadonlySet<string>; hold?: ReadonlySet<string>; records?: readonly ChestRecord[] } = {}): UnloadPlan {
     const p = this.d.position();
-    const chests = planChests(box.records ?? this.records()).map((c) => (c.key === reserve ? { ...c, free: Math.max(0, c.free - 1) } : c));
+    const chests = planChests(this.storeRecords(box.records ?? this.records())).map((c) => (c.key === reserve ? { ...c, free: Math.max(0, c.free - 1) } : c));
     const r = this.reserve();
     // Track B15 (decision 0144): a build's boxes are no spares, its items never boxed (loose for its rounds)
     const b = this.d.build?.();
@@ -1057,6 +1143,15 @@ export class HomeLogistics {
     // Track RF36: the loose enchanted items by name (the vault's fill asks a chest only for the plain ones it holds)
     r3.enchanted = {};
     for (const st of slots) if (st && st.count > 0 && st.enchants?.length) r3.enchanted[st.name] = (r3.enchanted[st.name] ?? 0) + st.count;
+    // Track RF59: the uses left of each loose plain piece of gear (a `!get`'s start line leaves the worn ones out)
+    delete r3.gearLeft;
+    const gearLeft: Record<string, number[]> = {};
+    for (const st of slots) {
+      if (!st || st.count <= 0 || st.enchants?.length || maxDurability(st.name) === undefined) continue;
+      const left = durabilityLeft(st);
+      if (left !== undefined) for (let i = 0; i < st.count; i++) (gearLeft[st.name] ??= []).push(left);
+    }
+    if (Object.keys(gearLeft).length) r3.gearLeft = gearLeft;
     // Track ST1: the loose enchanted books by their enchantments (the Silk Touch rolls' books put away, the owner's)
     delete r3.books;
     const books = booksOf(slots);
@@ -1164,7 +1259,7 @@ export class HomeLogistics {
 
   /** Track V1 follow-up: the chest of spares known at home (unloader.ts spareChestState). */
   spareChest(): 'room' | 'full' | 'none' {
-    return spareChestState(planChests(this.records()), this.d.position()).state;
+    return spareChestState(planChests(this.storeRecords()), this.d.position()).state;
   }
 
   /** Track BJ: of `item`, what the unload holds back (the throwaway reserve, the food and seed reserve; unloader.ts heldBack). */
@@ -1242,14 +1337,14 @@ export class HomeLogistics {
 
   /** Track B9: free slots in the read chests at home a park can use (planChests, no shulker box block). */
   parkRoom(): number {
-    return planChests(this.records())
+    return planChests(this.storeRecords())
       .filter((c) => !isShulkerBox(c.kind))
       .reduce((a, c) => a + c.free, 0);
   }
 
   /** Track B10: the read chests at home a park could use (no shulker box block), full or not. */
   parkChests(): number {
-    return planChests(this.records()).filter((c) => !isShulkerBox(c.kind)).length;
+    return planChests(this.storeRecords()).filter((c) => !isShulkerBox(c.kind)).length;
   }
 
   private async doPark(cancelled: () => boolean, slots: readonly number[]): Promise<ParkReport> {
@@ -1265,7 +1360,7 @@ export class HomeLogistics {
       const here = this.d.position();
       // decision 0166: each stack where an unload puts it (the same item, its family, an empty chest, else any chest
       // with room), the nearest of those chests first
-      const chests = planChests(this.records()).filter((c) => !isShulkerBox(c.kind) && !tried.has(c.key));
+      const chests = planChests(this.storeRecords()).filter((c) => !isShulkerBox(c.kind) && !tried.has(c.key));
       const placed = placeStacks(todo.map((slot) => ({ slot, name: inv[slot]!.name, count: inv[slot]!.count })), chests, here);
       const list = chests.filter((c) => placed.has(c.key));
       if (here) list.sort((a, b) => Math.hypot(a.pos.x - here.x, a.pos.z - here.z) - Math.hypot(b.pos.x - here.x, b.pos.z - here.z));
@@ -1446,7 +1541,7 @@ export class HomeLogistics {
       rep.ok = !reason;
       rep.ms = this.now() - t0;
       const here = this.d.position();
-      rep.left = planSort(planChests(this.records()), here ? { origin: here } : {}).left.map((l) => ({ name: l.item, count: l.count, from: this.nameOf(l.from), family: l.family }));
+      rep.left = planSort(planChests(this.storeRecords()), here ? { origin: here } : {}).left.map((l) => ({ name: l.item, count: l.count, from: this.nameOf(l.from), family: l.family }));
       this.log.info(`chests sort: ${sortLine(rep)}`);
       return rep;
     };
@@ -1458,7 +1553,7 @@ export class HomeLogistics {
       if (cancelled()) return finish('interrupted');
       if (this.d.building?.()) return finish('building');
       const here = this.d.position();
-      const chests = planChests(this.records()).filter((c) => !failed.has(c.key));
+      const chests = planChests(this.storeRecords()).filter((c) => !failed.has(c.key));
       const plan = planSort(chests, { ...(here ? { origin: here } : {}), skip });
       if (plan.moves.length === 0) break;
       const byKey = new Map(chests.map((c) => [c.key, c] as const));
@@ -1537,7 +1632,7 @@ export class HomeLogistics {
       // what did not fit where the plan said: where an unload puts it (any chest with room, at worst back where it was)
       for (let n = 0; n < 4 && [...rest.values()].some((x) => x > 0); n++) {
         const stacks = [...rest].filter(([, c]) => c > 0).map(([name, count], i) => ({ slot: i, name, count }));
-        const placed = placeStacks(stacks, planChests(this.records()).filter((c) => !isShulkerBox(c.kind) && !tried.has(c.key)), this.d.position());
+        const placed = placeStacks(stacks, planChests(this.storeRecords()).filter((c) => !isShulkerBox(c.kind) && !tried.has(c.key)), this.d.position());
         if (placed.size === 0) break;
         for (const [key, idx] of placed) {
           tried.add(key);
@@ -1740,6 +1835,14 @@ export class HomeLogistics {
       if (!v.ok) {
         if (v.reason === 'interrupted') return finish('interrupted');
         this.log.info(`bring: ${next.kind} at ${fmtPos(next.pos)}: ${v.reason}`);
+        // Track RF59 (Realm check 55): the walk never left the bot's cell: shut in; no other chest is walked to and the take
+        // ends with the words (`!get oak_log 4` from a pocket said `the chests at home gave none (no chest with oak log reached)`)
+        if (v.shut) {
+          const me = this.d.position();
+          const at = me ? { x: Math.floor(me.x), y: Math.floor(me.y), z: Math.floor(me.z) } : { ...next.pos };
+          rep.shutIn = { at, places: v.shut };
+          return finish(shutWords(at, v.shut));
+        }
         failed.add(tag);
         continue;
       }
@@ -2014,6 +2117,7 @@ export class HomeLogistics {
     // Track RF56: where this scan's probes start (the bot at home, else home): a mark made elsewhere is probed again
     const pos0 = this.d.position();
     const start0 = pos0 && this.atHome() ? pos0 : { x: Math.floor(home.x) + 0.5, y: home.y, z: Math.floor(home.z) + 0.5 };
+    rep.at = { x: Math.floor(start0.x), y: Math.floor(start0.y), z: Math.floor(start0.z) }; // (Track RF59: the lines name the places nearest it)
     /** Track RF58: the marks kept for their hour that were made from another cell, by that cell (a sample is probed). */
     const kept = new Map<string, FoundContainer[]>();
     const todo = found.filter((f) => {
@@ -2138,9 +2242,17 @@ export class HomeLogistics {
         rep.reachable = out.length;
         reachKeys = out.map((x) => chestKey(x.f.p));
         reach = out.sort((a, b) => a.blocks - b.blocks);
+        if (opts.probeOnly) {
+          // Track RF59: a plan proved the way: the mark is cleared (above) and the last read stands; no walk, no read
+          const read = reach.filter((x) => (mem.get(x.f.p)?.readAt ?? 0) > 0);
+          rep.cleared = read.length;
+          reach = reach.filter((x) => !read.includes(x));
+        }
         this.log.info(`chests: probed ${plural(probes, 'container')} in ${((rep.probeMs ?? 0) / 1000).toFixed(1)} s (${probes ? ((rep.probeMs ?? 0) / probes).toFixed(1) : 0} ms each): ${out.length} within ${walk} path blocks, ${rep.unreachable!.length} unreachable`);
       }
     }
+    // (Track RF59: plans only, and no plan judged them (no probes, no standable start): nothing walked to)
+    if (opts.probeOnly && rep.cleared === undefined) reach = [];
     // the nearest MAX_READS_PER_SCAN by path length (straight line without probes), visited nearest-neighbour
     const take = reach.slice(0, MAX_READS_PER_SCAN).map((x) => x.f);
     const blocksOf = new Map(reach.map((x) => [chestKey(x.f.p), x.blocks]));

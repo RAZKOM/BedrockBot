@@ -166,8 +166,19 @@ so a container is home storage only when a walk from home reaches it (decision 0
   and its marks are kept as before). A scan whose walk fails so marks nothing, puts the rest in `pending`, logs
   `chests: I am shut in at x y z: no way out without digging: N containers left for a scan from elsewhere, none
   marked` once and stops walking; the end line says the shut words (`ScanReport.shutIn`). Unreachable entries carry
-  `from` (`unreachableFrom`: ` from x y z`, or ` from N places`). On the Realm a `!chests scan` from a 1 x 1 pocket
-  walked to all 19 containers, marked each for the hour and said `19 unreachable`.
+  `from` (`unreachableFrom`: ` from x y z`; with more places the nearest one or two to where the scan stood,
+  `ScanReport.at`: ` from x y z and 1 more place`, Track RF59). On the Realm a `!chests scan` from a 1 x 1 pocket
+  walked to all 19 containers, marked each for the hour and said `19 unreachable`. The home chore (Track RF59,
+  `HomeChore.shutAt`) keeps the cell a scan found shut in and starts no scan of its own while the feet stand in it (on
+  the Realm it scanned again 1 s after `!chests scan` had said shut in); `!get`'s take from such a start ends with the
+  shut words (`WithdrawReport.shutIn`, `EnsureResult.shutIn`, commands-get.ts `shutGetLine`).
+- **The build's probe** (Track RF59, logistics.ts `marksFor`, `ScanOptions.probeOnly`, commands-build.ts `billLacks`):
+  the build's reprobe hands the scan only the marks whose last read holds what the bill lacks (its blocks to make or
+  short, else the materials it gets), nearest the body first until those are covered, and the scan runs `probeOnly`: a
+  probe that finds the way clears the mark and the last read stands (`ScanReport.cleared`, `reprobeLine`'s `N reachable
+  by plan`); nothing is walked to or read. Before any probe the controller says the job's line with its estimate
+  (`BuildHost.reprobe`'s `first`). On the Realm a `!build fill` of 4 glass walked to and read all 17 marked chests in
+  32.4 s before its first line.
 - **The park's words** (`doPark`): every chest with room tried and none got to is `no chest at home with room I could
   get to (17 chests I could not reach: goto: unreachable)`, no longer `no chest at home has a free slot`; two failed
   walks in a row that never left the spot stop it (`no walk from x y z where I stand to a chest at home (...)`).
@@ -281,6 +292,17 @@ a family or an empty container (rule 4 only, last). Rule 4 is why a stack is nev
 home; the old rule kept a labelled chest for what matched its label and left items carried beside a half-empty chest.
 `placeIn` is the one function behind the four rules: the unload, the fill step's target (`fillTarget`), the box step,
 a build's park (`placeStacks`) and the sort all ask it.
+
+**A machine's chest** (Track RF59, skills/container/machine.ts `chestMachine`, logistics.ts `storeRecords`): every
+plan of a deposit the bot chooses (the unload, the spares, the sort, the room a take makes, a build's park) runs over
+`storeRecords()`, the records without the containers `chestMachine` calls part of a machine: SB2's `cookerMachine` (a
+hopper over or under, a hopper beside pointing in, redstone touching, a hopper minecart within 2) read at the container
+and at a double chest's other half (the block entity's pair, else `chestNeighbours`), each logged once a session
+(`home: not the chest x y z for a deposit (part of a machine: ...)`). The takes read `records()` with their own skips.
+The farm (`FarmTask.machineOut`) uses the same rule for its chest and its end stash; `!put ... in x y z` and an owner's
+named chest are used as named. On the Realm the farm's end stash and an earlier mid-run deposit put 121 carrots into the
+output chest of a hopper smelter (the hopper beside it, `facing_direction` 2, pointing in), and the unload had no rule.
+The smelt's and the vault's machine skips use `chestMachine` too, so a double chest fed at its other half is skipped.
 
 ### Item families
 
@@ -1209,6 +1231,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/unit/rf52.test.ts`, `bot/test/e2e/rf52-home.test.ts` | Track RF52: the faces in sight of a table, the table spots past the feet and on a built floor, the `!get` end lines at `quiet` (a failure with the alert priority) and their 80-byte chat form; the bot's Silk Touch pickaxe counted and taken back from a machine's chest, nothing made while one is recorded (out of reach, not come out, the precheck); `tableStock` (lapis blocks, stored bookshelves), `cornerNeeds`, `lackAt` and the plan line's lack, `leftoversOf`; on fakes (16 of 17 fail on 02007377, the body-cell guard passing by design). On bds-home: a table under a furnace with a chest beside it on a plank floor used by its south face, a carried table set on the grass past a plank floor 2 round and on the planks with them 9 round, the Silk Touch pickaxe put into a chest under a hopper counted by `!vault status` and taken back by `!get silk_touch_pickaxe` (4 of 4; on 02007377 4 of 4 fail: `made no iron_block (no_table)` three times, `Silk Touch pickaxe: none`) |
 | `bot/test/unit/rf50.test.ts`, `bot/test/e2e/rf50.test.ts` | Track RF50: the forecast's full stacks (`depositFullStacks`) and the box taken first with the record read from the window as it is; `planBring`'s `extract`, a `!get` out of a box at its chest, the box back with its contents in the record; on bds-home `forecast` (a far chest of 14 full stacks: the box taken first, 27 boxed there) and `getback` (`!get carrot 900` out of a box of 1 728, the box back in its chest, the record and `!stock` true) |
 | `bot/test/unit/bk2.test.ts`, `bot/test/e2e/home-bowkit-worn.test.ts` | Track BK2: arrows never junk with `mobBow` on, a bow that is not worn first, the kit where the chests are in reach, the Mending hand off the bow, the phantom's take-up; the kit and the unload with worn and spent bows on bds-home |
+| `bot/test/unit/rf59.test.ts`, `bot/test/e2e/rf59-machine.test.ts` | Track RF59: `chestMachine` (a hopper over, under, beside pointing in, at the other half), the farm's mid-run deposits and end stash and the home unload past a machine's chest, `!put` into it as named; a fight-cut walk to the farm chest walked again; `marksFor` and the probe-only scan (no walk), the build's line before its probe; the shut chore, the named places, a cut outside coordinates, the worn gear at home; on bds-home a field with a hopper-fed chest nearer than a plain one |
 
 The e2e cases:
 

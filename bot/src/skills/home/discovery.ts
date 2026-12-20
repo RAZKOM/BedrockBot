@@ -3,7 +3,7 @@
 // (chests, trapped chests, barrels and, since shulker boxes are marks like ores). Double
 // chests: the half next to a remembered double chest is its partner, never a container of its own; Track RF54: so is the
 // half a chest's block entity names (chestPairOf), before either is read.
-import type { BlockInfo, Vec3 } from '../../world/types.ts';
+import type { BlockInfo, EntityInfo, Vec3 } from '../../world/types.ts';
 import { isShulkerBox } from '../container/chest.ts';
 
 /** The blocks home logistics remembers (the chest skill opens all of them). */
@@ -22,6 +22,8 @@ export interface FoundContainer {
 export interface DiscoveryWorld {
   find(pred: (b: BlockInfo, p: Vec3) => boolean, opts: { origin: Vec3; radius: number; max: number }): (Vec3 & { cached?: true })[];
   blockAt(p: Vec3): BlockInfo | undefined;
+  /** Track RF59: the entities (a hopper minecart by a chest makes it a machine's: skills/container/machine.ts). */
+  readonly entities?: ReadonlyMap<bigint, Pick<EntityInfo, 'type' | 'pos'>>;
 }
 
 /** Every container block within `radius` of `home` (block centres), nearest first. */

@@ -158,7 +158,13 @@ When the chests hold only enchanted ones, the bot says so and makes a plain one.
 the bot uses for its own tools (`toolWearLimit` uses left or fewer, a Mending piece down to `mendAt`): the take picks
 the one with the most uses left, and when the chests hold only worn ones the end line says so (`the iron_shovel at
 home is worn (10/250 uses left; toolWearLimit 10)`) and the rest is made. On a Realm `!get iron_shovel` took a shovel
-with 10 uses left and the bot set it aside at once.
+with 10 uses left and the bot set it aside at once. The bot keeps the uses left of each plain piece when it reads a
+chest, so the first line counts only the ones it would take: with only a worn one at home it says so and makes one
+(`get iron_shovel: the iron_shovel at home is worn (10/250 uses left; toolWearLimit 10); I get a fresh one`), where it
+said `from the chests at home (1 there)` before.
+
+When the bot stands where it cannot take a step without digging (a pocket, a pit with no way out), a take from home
+ends with that: `get oak_log: I am shut in at x y z: no way out without digging; 4 short`, no gather or mine after.
 
 What a stopped build keeps at home (its glass, its planks) is not taken by `!get`; the bot says so before it makes any:
 `get glass: the 112 at home are kept for the stopped build (!build resume uses them; !bring glass 2 takes 2 anyway); I

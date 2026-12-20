@@ -96,6 +96,13 @@ seed of the crop that stood there (else it notes the cell once in the log).
   room, or in 22 h)`), and so is a chest the home memory holds full with no room for them (`farm: not the chest at x y
   z (remembered full when read 3 h ago, no room for carrot)`), each said once a run; a chest found full with no room
   for carrots is still tried for potatoes.
+- It never stores into a chest that is part of a machine: one a hopper feeds (over it, or beside it pointing in), one
+  that feeds a hopper under it, one with redstone touching it or a hopper minecart by it, by either half of a double
+  chest (`farm: not the chest at x y z (part of a machine: a hopper beside it pointing into it)`). The end's stash of
+  the seeds left keeps the same rule. A chest you name (`!farm ... <chest>`, `stashChest`) is used as named.
+- A walk to the chest cut by a fight (or anything that pauses the farm) is no failure: after the fight it walks there
+  again (`farm: the walk to the chest at x y z was cut: walking there again`); cut again, the chest stays a choice for
+  the next trip, and the end stash says the fights cut it. The chest is never written off for it.
 - With no chest near, it goes home to unload (`inventory full: unloading at home, back in about 2 min`) and comes
   back; it keeps its bone meal and `seedReserve` (32) of each seed.
 - When it runs out of a seed with empty farmland left, it takes more from its chest, then from the home chests.
