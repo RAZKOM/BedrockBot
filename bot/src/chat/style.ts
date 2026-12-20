@@ -251,6 +251,39 @@ export function cutWords(text: string, max: number, size: (s: string) => number 
   return '...';
 }
 
+/**
+ * Track RF52 (Realm check 48: `!get silk_touch_pickaxe`'s `made one` line 151 bytes, `!get diamond_pickaxe`'s end 130):
+ * a job's end line in the game chat at most this long (bytes), as the farm's (skills/farm/farmer.ts FARM_CHAT_BYTES); the
+ * whole line goes to the panel and the log (`endLines`).
+ */
+export const CHAT_END_BYTES = 80;
+
+/**
+ * Track RF52: the game chat's form of a job's end line: the whole line when it fits CHAT_END_BYTES; else `short` (the
+ * job's own short words) when it fits; else the line up to its first `; ` or, failing that, its first ` (` when that
+ * fits and keeps more than the job's name (`get diamond_pickaxe: done in 7 s, 1 step`, `get stone_sword: done in 0 s,
+ * 4 steps`); else the line cut after a whole word.
+ */
+export function chatShort(full: string, short?: string, max = CHAT_END_BYTES): string {
+  if (wireSize(full) <= max) return full;
+  if (short !== undefined && wireSize(short) <= max) return short;
+  const name = full.indexOf(': ');
+  for (const mark of ['; ', ' (']) {
+    const i = full.indexOf(mark);
+    if (i > name + 2 && wireSize(full.slice(0, i)) <= max) return full.slice(0, i);
+  }
+  return cutWords(short ?? full, max, wireSize);
+}
+
+/**
+ * Track RF52: the lines that carry a job's end: one when it fits the chat (`full` at `tag`), else the whole line at the
+ * verbose level first (the panel and the log; a console command's game copy too) and the chat's short form at `tag`.
+ */
+export function endLines(full: string, short?: string): { full?: string; chat: string } {
+  const chat = chatShort(full, short);
+  return chat === full ? { chat } : { full, chat };
+}
+
 /** `styled` when it fits the wire limit, else the plain fallback cut to fit (the server would drop a longer one). */
 export function fitWire(styled: string, fallback: string): string {
   if (wireSize(styled) <= MAX_WIRE) return styled;

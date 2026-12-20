@@ -381,8 +381,9 @@ describe('Track E7: the obtain job at dusk (jobDusk)', () => {
     expect(h.events).toEqual(['enter shelter', 'release']);
     expect(h.dispatched[1]).toBe('mine iron_ore 3');
     expect(end).toMatch(/^get test: done in \d+ s, \d+ steps; paused for 1 night; steps: mine iron_ore 5, mine iron_ore 3, /);
-    expect(h.ends).toEqual([end]); // the end line through sayEnd
-    expect(h.replies).not.toContain(end);
+    // the end line's chat form through sayEnd; (Track RF52) the whole line, over 80 bytes, at the verbose level before it
+    expect(h.ends).toEqual([end.slice(0, end.indexOf('; '))]);
+    expect(h.replies.at(-1)).toBe(end);
   });
 
   it('Track E9: the morning rule holds the job after the night; when it clears the job goes on and says how long it waited', async () => {

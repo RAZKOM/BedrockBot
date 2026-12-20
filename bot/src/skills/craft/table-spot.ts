@@ -76,22 +76,36 @@ function fullTop(b: BlockInfo | undefined): boolean {
   return b.boxes.some((x) => x[0] <= 0 && x[2] <= 0 && x[3] >= 1 && x[5] >= 1 && x[4] >= 1);
 }
 
-/** Cells next to the feet a crafting table may go, free ones first, then those under a cover (nearest first in each). */
-export function tableSpots(blockAt: (p: Vec3) => BlockInfo | undefined, feet: Vec3, built: (name: string) => boolean = () => false, dig?: (name: string) => boolean): TableSpot[] {
+/** Track RF52: how far from the feet (blocks, across) `tableSpotsNear` looks for a cell to walk to. */
+export const TABLE_SPOT_NEAR = 6;
+
+/** The ring's rule for one cell: a spot (free, or under a cover a hand clears) and its order key, or undefined. */
+function spotAt(blockAt: (p: Vec3) => BlockInfo | undefined, p: Vec3, feet: Vec3, built: (name: string) => boolean, builtFloor: boolean): { s: TableSpot; d: number } | undefined {
+  const here = blockAt(p);
+  if (!here) return undefined;
+  const isFree = free(here);
+  if (!isFree && !clearableCover(here)) return undefined;
+  const below = blockAt({ ...p, y: p.y - 1 });
+  if (!fullTop(below) || (!builtFloor && built(below!.name))) return undefined;
+  // not in the body (1.8 high: a cell one up beside the feet may hold the head)
+  if (feet.x + 0.3 > p.x && feet.x - 0.3 < p.x + 1 && feet.z + 0.3 > p.z && feet.z - 0.3 < p.z + 1 && p.y + 1 > feet.y && p.y < feet.y + 1.8) return undefined;
+  const d = Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) + (isFree ? 0 : 10);
+  return { s: isFree ? { p } : { p, cover: here.name }, d };
+}
+
+/**
+ * Cells next to the feet a crafting table may go, free ones first, then those under a cover (nearest first in each).
+ * Track RF52: `o.builtFloor`, the last tier with nothing else near (a room floored with planks all round, Realm check
+ * 48): the ring's cells on a built floor too (the table is set down on it and picked up again; nothing dug).
+ */
+export function tableSpots(blockAt: (p: Vec3) => BlockInfo | undefined, feet: Vec3, built: (name: string) => boolean = () => false, dig?: (name: string) => boolean, o: { builtFloor?: boolean } = {}): TableSpot[] {
   const f = { x: Math.floor(feet.x), y: Math.floor(feet.y + 1e-6), z: Math.floor(feet.z) };
   const out: { s: TableSpot; d: number }[] = [];
   for (const [dx, dz] of RING) {
-    const p = { x: f.x + dx, y: f.y, z: f.z + dz };
-    const here = blockAt(p);
-    if (!here) continue;
-    const isFree = free(here);
-    if (!isFree && !clearableCover(here)) continue;
-    const below = blockAt({ ...p, y: p.y - 1 });
-    if (!fullTop(below) || built(below!.name)) continue;
-    if (feet.x + 0.3 > p.x && feet.x - 0.3 < p.x + 1 && feet.z + 0.3 > p.z && feet.z - 0.3 < p.z + 1) continue;
-    const d = Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) + (isFree ? 0 : 10);
-    out.push({ s: isFree ? { p } : { p, cover: here.name }, d });
+    const s = spotAt(blockAt, { x: f.x + dx, y: f.y, z: f.z + dz }, feet, built, o.builtFloor === true);
+    if (s) out.push(s);
   }
+  if (o.builtFloor) return out.sort((a, b) => a.d - b.d).map((x) => x.s);
   if (out.length === 0 && dig) {
     // a side cell dug out (the four sides only: the body reaches them)
     for (const [dx, dz] of RING.slice(0, 4)) {
@@ -113,5 +127,27 @@ export function tableSpots(blockAt: (p: Vec3) => BlockInfo | undefined, feet: Ve
       out.push({ s: { p, dig: here.name }, d: 20 + Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) });
     }
   }
+  return out.sort((a, b) => a.d - b.d).map((o) => o.s);
+}
+
+/**
+ * Track RF52 (Realm check 48: a storage room floored with planks, every ring cell over a built block, `no free cell next
+ * to the bot for a crafting table`): cells past the ring within TABLE_SPOT_NEAR across, at the feet's height or one
+ * up or down, by the ring's rule (free or under a cover a hand clears, a full natural top under it), nearest first. The
+ * crafter walks to each (a near way) and sets the table down from there.
+ */
+export function tableSpotsNear(blockAt: (p: Vec3) => BlockInfo | undefined, feet: Vec3, built: (name: string) => boolean = () => false, radius = TABLE_SPOT_NEAR): TableSpot[] {
+  const f = { x: Math.floor(feet.x), y: Math.floor(feet.y + 1e-6), z: Math.floor(feet.z) };
+  const ring = new Set(RING.map(([dx, dz]) => `${dx},${dz}`));
+  const out: { s: TableSpot; d: number }[] = [];
+  for (let dx = -radius; dx <= radius; dx++)
+    for (let dz = -radius; dz <= radius; dz++) {
+      if (Math.hypot(dx, dz) > radius + 0.5) continue;
+      for (const dy of [0, 1, -1]) {
+        if (dy === 0 && (ring.has(`${dx},${dz}`) || (dx === 0 && dz === 0))) continue;
+        const s = spotAt(blockAt, { x: f.x + dx, y: f.y + dy, z: f.z + dz }, feet, built, false);
+        if (s) out.push({ s: s.s, d: s.d + Math.abs(dy) });
+      }
+    }
   return out.sort((a, b) => a.d - b.d).map((o) => o.s);
 }

@@ -350,7 +350,10 @@ describe('which !get line goes first (decision 0164)', () => {
     const said2: [string, TagLike | undefined][] = [];
     const end2 = await c2.start(LINE, 'stone_sword', [{ item: 'stone_sword', n: 1 }], (m, tag) => said2.push([m, tag]))!.result;
     expect(end2).toMatch(/^get stone_sword: done/);
-    expect(said2.at(-1)).toEqual([end2, 'quiet']);
+    // (Track RF52: a line over 80 bytes: whole at the verbose level first, its head in the chat)
+    expect(said2.at(-2)).toEqual([end2, 'verbose']);
+    expect(said2.at(-1)![1]).toBe('quiet');
+    expect(said2.at(-1)![0]).toMatch(/^get stone_sword: done in \d+ s, \d+ steps$/);
   });
 
   it('a job that ends on a step that got nothing at all (0 of n) ends with an alert', async () => {

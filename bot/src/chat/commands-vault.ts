@@ -32,7 +32,7 @@ import { buildKindsOf } from '../tasks/process/build.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { WorkProcess } from '../tasks/process/recover.ts';
 import { homeAnvil } from '../tasks/process/repair.ts';
-import { ANVIL_IRON, fetchSilkPickaxe, isSilkBook, makeSilkPickaxe, silkLine, silkResult, silkStock, type SilkDeps, type SilkReport } from '../tasks/process/silk.ts';
+import { ANVIL_IRON, fetchSilkPickaxe, isSilkBook, makeSilkPickaxe, silkAway, silkLine, silkResult, silkStock, type SilkDeps, type SilkReport } from '../tasks/process/silk.ts';
 import { silkTable } from './commands-silk-table.ts'; // Track ST1
 import { runVault, setVaultControl, VAULT_FILL_STEPS, VAULT_THREAT, VaultChore, passWords, type VaultWork } from '../tasks/process/vault.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
@@ -292,7 +292,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
       const s = supplyOf(task);
       if (!s) return { why: 'no supply layer' };
       const before = inv.slots.slice(0, 36).map((x) => (x && x.count > 0 ? `${x.name}:${x.count}:${(x.enchants ?? []).map((e) => e.id).join('.')}` : ''));
-      const r = await s.ensure(name, s.loose(name) + 1, { cancelled, home: true, boxes: false, pick: { accept: pick.accept, ...(pick.rank ? { rank: pick.rank } : {}), ...(pick.chest ? { chest: pick.chest } : {}), skip: (rec) => machine(rec) || (pick.skip?.(rec) ?? false), looseOnly: true } });
+      const r = await s.ensure(name, s.loose(name) + 1, { cancelled, home: true, boxes: false, pick: { accept: pick.accept, ...(pick.rank ? { rank: pick.rank } : {}), ...(pick.chest ? { chest: pick.chest } : {}), skip: (rec) => (pick.anyChest !== true && machine(rec)) || (pick.skip?.(rec) ?? false), looseOnly: true } }); // Track RF52: a take-back asks a machine's chest too
       const slot = inv.slots.slice(0, 36).findIndex((x, i) => !!x && x.count > 0 && bare(x.name) === name && pick.accept(x) && `${x.name}:${x.count}:${(x.enchants ?? []).map((e) => e.id).join('.')}` !== before[i]);
       return slot >= 0 ? { slot } : { why: r.reason ?? 'none came' };
     },
@@ -345,8 +345,13 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   const table = silkTable(d, { machine, records, buildKeeps, homeNear, silkDeps });
   /** Track ST1: the chore's look at the enchanting table's plan holds this long. */
   const TABLE_DUE_MS = 10 * 60_000;
-  /** Track RF42: Silk Touch pickaxes lying in the chests at home (the chest memory; a machine's chest never). */
+  /**
+   * Track RF42: Silk Touch pickaxes lying in the chests at home (the chest memory). Track RF52 (Realm check 48): a
+   * machine's chest too (the bot's own in a hopper line's chest was unseen and a new one was made from an owner's book).
+   */
   const storedSilk = (): number => silkStock(logistics.records(), machine).stored ?? 0;
+  /** Track RF52: recorded in chests at home no walk reaches (none is made while one lies there). */
+  const awaySilk = (): number => silkStock(logistics.records(), machine).storedAway ?? 0;
   /** A Silk Touch book at home (one counted, books not read yet) or carried: the anvil's job, not the table's. */
   const bookPath = (): boolean => {
     const st = silkStock(logistics.records(), machine);
@@ -360,6 +365,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   const silkDue = (): boolean => {
     if (silkSlot(inv.slots) >= 0 || !homeNear()) return false;
     if (storedSilk() > 0) return true; // Track RF42: one in the chests at home is taken, no levels spent
+    if (awaySilk() > 0) return false; // Track RF52: one out of reach: no other is made
     const st = silkStock(logistics.records(), machine);
     if (bookPath()) return st.picks > 0 && (world.self.level ?? 0) >= 4 && anvilNear() !== undefined;
     if (d.settings.get('silkByTable') !== true) return false;
@@ -373,11 +379,13 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
    * table's when `byTable` (the command always, the chore with silkByTable on).
    */
   const silkJob = async (cancelled: () => boolean, byTable: boolean): Promise<SilkReport> => {
-    // Track RF42: one in the chests at home first (RC40: the unload had stored the bot's own, the job planned a new one)
-    if (silkSlot(inv.slots) < 0 && storedSilk() > 0) {
+    // Track RF42: one in the chests at home first (RC40: the unload had stored the bot's own, the job planned a new one).
+    // Track RF52 (RC48): any chest, a machine's too; one that stays where it lies (out of reach, or it did not come out)
+    // ends the job with nothing made; only a record the take proved stale lets the make go on
+    if (silkSlot(inv.slots) < 0 && storedSilk() + awaySilk() > 0) {
       const f = await fetchSilkPickaxe(silkDeps, cancelled);
-      if (f && (f.ok || f.interrupted || cancelled())) return f;
-      if (f) log.info(`silk: ${f.line}; making one instead`);
+      if (f) return f;
+      log.info('silk: the stored one is gone from the chests at home: making one');
     }
     if (silkSlot(inv.slots) >= 0 || bookPath()) {
       const r = await makeSilkPickaxe(silkDeps, cancelled);
@@ -403,6 +411,9 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   const getC = getControllerOf(task);
   if (getC)
     getC.silkPickaxe = () => {
+      // Track RF52: one recorded only where no walk gets to it: said, nothing made
+      const away = silkSlot(inv.slots) < 0 ? silkAway(logistics.records()) : undefined;
+      if (away) return { error: away.line };
       if (silkSlot(inv.slots) < 0 && storedSilk() > 0) {
         // Track RF42: the one in the chests at home (made only when it does not come out)
         const proc = processes.add(new WorkProcess('get', 'get silk_touch_pickaxe: the one in the chests at home', async (cancelled) => silkResult(await silkJob(cancelled, true)), cancelSkills));

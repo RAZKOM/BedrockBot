@@ -63,7 +63,7 @@ import { shearControlOf } from './commands-shear.ts'; // Track FD2
 import { flightLine, preemptPort, StepFlights, type Preempt } from './kit-flights.ts';
 import { HUNT_SEARCH_OUT, huntSearch, searchPorts } from './kit-search.ts';
 import { at as atLevel, type TagLike } from './levels.ts'; // a line's level (decision 0151)
-import { cutWords, plural } from './style.ts';
+import { cutWords, endLines, plural } from './style.ts';
 
 /** The job's phases while it waits out a night (`!get status`). */
 const PHASE_NIGHT = 'paused for the night';
@@ -412,7 +412,14 @@ export class ObtainController {
     this.alive = [];
     this.h.tables?.hold(true);
     // the end line goes past the chat rate limit (seen dropped once: the owner never saw how the job ended)
-    const sayEnd = (m: string, tag: TagLike = 'quiet'): void => (this.h.sayEnd ? this.h.sayEnd(m, tag) : reply(m, tag));
+    // Track RF52 (Realm check 48: `!get diamond_pickaxe`'s end 130 bytes in chat): past CHAT_END_BYTES the chat gets the
+    // short form (the line up to its first `; `), the panel and the log the whole line first
+    const sayEnd = (m: string, tag: TagLike = 'quiet'): void => {
+      const e = endLines(m);
+      if (e.full !== undefined) reply(e.full, 'verbose');
+      if (this.h.sayEnd) this.h.sayEnd(e.chat, tag);
+      else reply(e.chat, tag);
+    };
     void this.run(line, job).then(
       (end) => {
         if (this.job === job) this.job = undefined;

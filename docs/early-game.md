@@ -218,7 +218,7 @@ off:
 | `food 4 of 6: !food 2 got nothing (...)` | no animals left near; the job ended done with less food |
 | `...: !mine iron_ore 7 got nothing (mine iron_ore: failed: got 0 of 7 iron_ore: the 29 iron_ore I know near are left alone: 20 inside the protected area round home, 9 sand or gravel over it)` | the ore it knows is inside the base around home or under sand: `!goto` somewhere else and run the job again, or lower `protectRadius` |
 | `furnace: the walk home failed (...)`, `night: shelter unreachable (...), attempt 1/3` | the walk could not get there; the reason follows in brackets. A bot shut in a mine digs its own way out (up to 128 blocks) |
-| `craft: no free cell next to the bot for a crafting table`, `craft: made no ... (no_table)` | no room for the table; inside a `!get` job it walks home and tries again, typed by hand move the bot first |
+| `craft: no free cell next to the bot for a crafting table`, `craft: made no ... (no_table)` | no room for the table: no free cell by the feet, none on natural ground within 6 blocks and none on a built floor by the feet; inside a `!get` job it walks home and tries again, typed by hand move the bot first |
 | `bed: no two free cells in a row next to me for it`, `furnace: no free cell next to me for it` | move the bot to open, flat ground |
 | `bed: no bed carried (3 wool of one colour and 3 planks make one: !get bed)` | `!get bed` |
 | `night shell: 0 throwaway blocks for 10 open cells; standing in the open` | it has no blocks: give it 10 cobblestone or dirt, or `!set shellBlocks on` |

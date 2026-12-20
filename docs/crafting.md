@@ -217,13 +217,16 @@ changed nothing` in the overworld with andesite in the ground.
 1. Plan; nothing possible -> `missing` with the shortfall, no packet. A recipe whose ingredient the
    bot keeps (a golden apple's gold, a tool) answers `missing` too: kept items are not in the pool.
 2. A 3 x 3 recipe needs a table: one within reach of the eye (4.5) with a clear line from the eye to
-   its nearest face (a 0.2-block ray, no solid block on the way) is used as it stands; a table in the
-   13 x 6 x 13 scan box but out of reach or behind a wall is walked to (`goto getToBlock`, reach 3)
-   and checked again; else the carried `crafting_table` is placed on a free cell next to the feet
-   (the stash step's `boxSpots`: empty, empty above, a full block below that is not a container and
-   not a built block) with `PlaceSkill.place(p, { face: 'up', item: 'crafting_table' })`; none
-   carried but planks: a table is crafted first (a 2 x 2 recipe, in the inventory screen); else
-   `no_table`.
+   any of its faces the eye is in front of (a 0.2-block ray to the face's centre or a point 0.3 along
+   it, no solid block on the way; the face toward the eye first, then the others) is used as it stands,
+   and the click names the face it saw (a table with a furnace on its top and a chest on one side is
+   used by a clear side); a table in the 13 x 6 x 13 scan box but out of reach or behind a wall is
+   walked to (`goto getToBlock`, reach 3) and checked again; else the carried `crafting_table` is
+   set down (none carried but planks: a table is crafted first, a 2 x 2 recipe in the inventory
+   screen), in this order: a free cell next to the feet on natural ground; a free cell on natural
+   ground up to 6 blocks off, one up or down included, walked to by a near way first; a free cell next
+   to the feet on a built floor (planks, stone bricks), as the last choice. A table set down is picked
+   up after the craft as before. Nothing of the three: `no_table`.
 3. Open the screen (above), then batch by batch while something is wanted and possible: replan on the
    live inventory; **choose the output slot first** (a matching stack with room, else an empty slot,
    counting the slots the fill empties; none -> `inventory_full` before anything moves); fill the grid
@@ -364,10 +367,10 @@ Env: `CRAFT_BDS_HOST` (127.0.0.1), `CRAFT_BDS_PORT` (19208), `CRAFT_BDS_CONTAINE
   minute freshness window) still counts as full until `!chests clear` or the next read, so the bot
   may compact when it did not need to (harmless: storage blocks) or skip a compaction for a chest
   filled since (the unload then reports the overflow as before).
-- The table is placed on a cell next to the feet whose support is not a built block, so on a
-  fully built floor (planks, stone bricks) with no table within reach the 3 x 3 craft answers
-  `no_table`; the home usually has a table standing. (Track E1: a cover such as leaf litter is
-  cleared first, and leaves over the cell no longer matter.)
+- A table is set down on a built floor only when no natural ground is free within 6 blocks; it is
+  picked up after the craft, and a held table (the obtain job's `holdTables`) on a built floor is
+  swept up as any other. (Track E1: a cover such as leaf litter is cleared first, and leaves over the
+  cell no longer matter.)
 - Recipes whose ingredients carry an aux value in the name (`minecraft:coal:0`) are matched by name
   only (charcoal has its own recipe id); shulker-box dye recipes, smithing (netherite upgrades) and
   the furnace (docs/food.md) are not crafting here.

@@ -182,6 +182,17 @@ The default keeps `!build`'s step lines (they carry no level) on Discord and in 
 So a new command needs no tag for its answer or its start line, and **tags its end line `quiet`**. A wrapper of
 `chat.say` takes the tag and passes it on (`(m, tag) => say(m, tag)`); a guard test fails otherwise.
 
+**An end line in the game chat is short** (Track RF52, Realm check 48: an anvil's `made one` line of 151 bytes, a
+`!get` end of 130). `endLines(full, short?)` in style.ts: a line within `CHAT_END_BYTES` (80) goes as it is; a longer
+one goes whole at `verbose` first (the panel and the log) and its chat form at the end line's tag after it: the job's
+own short words when given (`get silk_touch_pickaxe: made one at the anvil (4 levels, slot 14)`), else the line up to
+its first `; ` or ` (` (`get diamond_pickaxe: done in 7 s, 1 step`), else cut after a whole word (`chatShort`). The
+farm's end line keeps its own rule (`FARM_CHAT_BYTES`, the same 80). The `!get` jobs (`sayEnd` in
+chat/commands-get.ts: the take from home, the Silk Touch pickaxe, the ender chest; the obtain job in
+commands-kit.ts) say their end so, a failed one at `quiet` with the `alert` priority: a failure an owner's command
+ends with reaches the owner (it went at `normal` before, which a panel command's chat never showed, and the job
+alerts' `reached no one` line was all that got there).
+
 **Replies to the person who asked.** `replyTo` (`whisper` | `chat`, default `whisper`): a reply to a command a
 player typed in the game is whispered to them; `chat` puts it in the public chat (at the whisper level still).
 A console, panel, Discord or queue command has no player to whisper to: its lines go to the chat. A whisper goes

@@ -371,6 +371,37 @@ export function planChain(index: Index, targets: readonly { item: string; n: num
   return { steps: s.steps, missing: [...s.missing.entries()].map(([item, n]) => ({ item, n })), left: s.pool, uses: s.uses };
 }
 
+/**
+ * Track RF52 (Realm check 48: the enchanting corner said `I lack 1 diamond block, 90 sugar cane and 168 rabbit hide`
+ * where the owner brings `2 diamonds and 42 books`): what `targets` lack, named at the level the caller plans with.
+ * `level(item)` names the items a player brings (the corner's books, diamonds, obsidian, planks): no recipe is followed
+ * below them (the chain's `raw` rule), so the lack is said as those items; each count is then cut by what the stock
+ * still makes of the item (paper and leather that make 10 of 42 books: `32 books`). Empty: nothing lacks.
+ */
+export function lackAt(index: Index, targets: readonly { item: string; n: number }[], slots: readonly (ItemStack | null | undefined)[], o: ChainOptions, level: (item: string) => boolean): ChainLeaf[] {
+  const p = planChain(index, targets, slots, { ...o, raw: level });
+  const out: ChainLeaf[] = [];
+  for (const m of p.missing) {
+    // (a tag, `planks`, is said as it is: no one recipe makes it)
+    if (index.byOutput(m.item).length === 0) {
+      out.push(m);
+      continue;
+    }
+    // the most of the item the stock makes over what is carried (bisected: whole crafts with nothing missing)
+    const have = carried(slots, m.item);
+    const makes = (k: number): boolean => k <= 0 || planChain(index, [{ item: m.item, n: have + k }], slots, o).missing.length === 0;
+    let lo = 0;
+    let hi = m.n;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (makes(mid)) lo = mid;
+      else hi = mid - 1;
+    }
+    if (m.n - lo > 0) out.push({ item: m.item, n: m.n - lo });
+  }
+  return out;
+}
+
 /** Track PV1: planChain's work since the start (its `need` calls and plans), for the tests and the benches. */
 export const chainStats = { calls: 0, plans: 0 };
 

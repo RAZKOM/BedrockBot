@@ -331,7 +331,7 @@ describe('the Silk Touch pickaxe', () => {
     expect(silkBaseOk(item('diamond_pickaxe', 1, FORTUNE))).toBe(false);
     expect(silkBaseOk(item('netherite_pickaxe', 1))).toBe(false);
     const recs = [rec(1, { enchanted_book: 9 }, { silk: {} }), rec(2, { enchanted_book: 23 }), rec(3, { enchanted_book: 5, diamond_pickaxe: 3 }, { silk: { enchanted_book: 2 } }), rec(4, { iron_block: 10, iron_ingot: 4 })];
-    expect(silkStock(recs)).toEqual({ books: 2, unread: 23, picks: 3, iron: 94, stored: 0 }); // (Track RF42: `stored`, none here)
+    expect(silkStock(recs)).toEqual({ books: 2, unread: 23, picks: 3, iron: 94, stored: 0, storedAway: 0 }); // (Track RF42: `stored`, none here; RF52: `storedAway`)
     expect(noSilkThere(recs[0]!)).toBe(true);
     expect(noSilkThere(recs[1]!)).toBe(false); // not read for Silk Touch yet
     expect(silkLine(false, { books: 0, unread: 71, picks: 3, iron: 0 })).toBe('Silk Touch pickaxe: none; no Silk Touch book known at home (71 books not read yet: !get silk_touch_pickaxe reads them)');

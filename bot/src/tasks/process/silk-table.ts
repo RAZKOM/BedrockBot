@@ -60,6 +60,13 @@ export interface TablePlanInput {
   lapis: number;
   /** For a corner: what its table and bookshelves lack after the chests at home (the craft chain's missing raw materials). */
   missing: readonly { item: string; n: number }[];
+  /**
+   * Track RF52 (Realm check 48: `I lack 1 diamond block, 90 sugar cane and 168 rabbit hide`): the same lack named at the
+   * level the corner is planned at (`2 diamonds and 42 books`: chain.ts lackAt); said instead of `missing` when given.
+   */
+  lack?: readonly { item: string; n: number }[];
+  /** Track RF52: bookshelves and an enchanting table carried or loose at home (the corner makes only the rest). */
+  stored?: { shelves: number; table: number };
   /** Books left for the rolls once the corner is made (books crafted from paper and leather counted). */
   rollBooks: number;
 }
@@ -67,6 +74,47 @@ export interface TablePlanInput {
 export type TablePlan = { ok: true; line: string; shelves: number; table: boolean; rolls: number } | { ok: false; line: string };
 
 const listText = (xs: readonly string[]): string => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+/** Track RF52: words for a count of an item (`2 diamonds`, `42 books`, `4 obsidian`, `48 planks`, `1 lapis lazuli`). */
+export function itemWords(n: number, item: string): string {
+  const w = item.replace(/^minecraft:/, '').replace(/_/g, ' ');
+  if (n === 1 || /(s|obsidian|lazuli|glass|wood|cane|leather)$/.test(w)) return `${n} ${w}`;
+  return `${n} ${w.endsWith('shelf') ? `${w.slice(0, -5)}shelves` : `${w}s`}`;
+}
+
+/**
+ * Track RF52 (Realm check 48): what the plan reads of the stock, carried and loose at home (`have`): plain books, lapis
+ * lazuli with each lapis block as 9 (`no lapis lazuli` with 2 blocks at home), the bookshelves and enchanting tables
+ * stored (6 bookshelves at home were not counted: the corner asked for 46 books where 28 do).
+ */
+export function tableStock(have: (name: string) => number): { books: number; lapis: number; stored: { shelves: number; table: number } } {
+  return { books: have('book'), lapis: have('lapis_lazuli') + 9 * have('lapis_block'), stored: { shelves: have(BOOKSHELF), table: have(ENCHANTING_TABLE) } };
+}
+
+/**
+ * Track RF52 (Realm check 48: after a failed corner 86 planks and a crafted crafting table stayed carried): what goes
+ * back into the chests at home at the job's end: of every name the job took out of them or crafted (`touched`), what
+ * is carried over the count it began with (`base`); an enchanted book never (the books made are stowed by themselves).
+ */
+export function leftoversOf(touched: Iterable<string>, base: ReadonlyMap<string, number>, carried: (name: string) => number): { name: string; n: number }[] {
+  const out: { name: string; n: number }[] = [];
+  for (const name of new Set(touched)) {
+    if (name === 'enchanted_book') continue;
+    const n = carried(name) - (base.get(name) ?? 0);
+    if (n > 0) out.push({ name, n });
+  }
+  return out;
+}
+
+/**
+ * Track RF52: what the corner's crafts take at the level it is planned at, after the bookshelves and the table stored
+ * (carried or loose at home): 3 books and 6 planks a bookshelf, 1 book, 4 obsidian and 2 diamonds the table.
+ */
+export function cornerNeeds(shelves: number, stored: { shelves: number; table: number } = { shelves: 0, table: 0 }): { shelves: number; table: number; books: number; planks: number; obsidian: number; diamonds: number } {
+  const make = Math.max(0, shelves - stored.shelves);
+  const table = stored.table > 0 ? 0 : 1;
+  return { shelves: make, table, books: 3 * make + table, planks: 6 * make, obsidian: 4 * table, diamonds: 2 * table };
+}
 
 /** The corner's words: `an enchanting table and 15 bookshelves`, `12 bookshelves` (3 standing). */
 function cornerWords(plan: CornerPlan): string {
@@ -92,8 +140,11 @@ export function tablePlan(i: TablePlanInput): TablePlan {
     return { ok: true, line: `${pre}: I roll books for Silk Touch at ${i.site.own ? 'my' : 'the'} enchanting table at ${fmt(i.site.at)} (${power === CORNER_SHELVES ? '15 bookshelves' : `power ${power}`}; ${levels})`, shelves: 0, table: false, rolls: Math.min(i.cap, i.rollBooks) };
   }
   const plan = i.site.plan;
-  const books = 3 * plan.shelves.length + 1;
-  if (i.missing.length) return { ok: false, line: `${pre}; ${cornerWords(plan)} need ${plural(books, 'book')}, 4 obsidian and 2 diamonds, and I lack ${listText(i.missing.map((m) => `${m.n} ${m.item.replace(/_/g, ' ')}`))} (not carried or in the chests at home)` };
+  const corner = cornerNeeds(plan.shelves.length, i.stored);
+  const books = corner.books;
+  const needText = listText([books > 0 ? plural(books, 'book') : '', corner.obsidian ? `${corner.obsidian} obsidian` : '', corner.diamonds ? plural(corner.diamonds, 'diamond') : ''].filter(Boolean));
+  const lack = i.lack?.length ? i.lack : i.missing;
+  if (i.missing.length) return { ok: false, line: `${pre}; ${cornerWords(plan)} need ${needText || 'nothing more'}, and I lack ${listText(lack.map((m) => itemWords(m.n, m.item)))} (not carried or in the chests at home)` };
   if (i.rollBooks < 1) return { ok: false, line: `${pre}; ${cornerWords(plan)} take ${plural(books, 'book')} of my ${i.books}, and none would be left to roll` };
   return { ok: true, line: `${pre}: I make ${cornerWords(plan)} (needs ${plural(books, 'book')}: have ${i.books}), then roll books for Silk Touch (${levels})`, shelves: plan.shelves.length, table: true, rolls: Math.min(i.cap, i.rollBooks) };
 }
@@ -256,7 +307,7 @@ export async function silkByTable(d: SilkTableDeps, plan: Extract<TablePlan, { o
     const books = await away();
     await d.putBack(['book', 'lapis_lazuli'], cancelled);
     // (no `it picks my ender chest up again` here: the line stays within one chat line with the books' note)
-    return done({ ok: true, line: `${HEAD}made one at ${at0}: a diamond pickaxe with Silk Touch (slot ${roll.slot}) after ${rollText(roll)}${books}`, ...(roll.slot !== undefined ? { slot: roll.slot } : {}), paid: roll.levels, roll });
+    return done({ ok: true, line: `${HEAD}made one at ${at0}: a diamond pickaxe with Silk Touch (slot ${roll.slot}) after ${rollText(roll)}${books}`, short: `${HEAD}made one at the enchanting table (${plural(roll.levels, 'level')})`, ...(roll.slot !== undefined ? { slot: roll.slot } : {}), paid: roll.levels, roll });
   }
   if (roll.ok && roll.got === 'book') {
     const p = pick >= 0 && bare(d.slots()[pick]?.name ?? '') === 'diamond_pickaxe' ? pick : -1;
@@ -266,7 +317,7 @@ export async function silkByTable(d: SilkTableDeps, plan: Extract<TablePlan, { o
     await d.putBack(['book', 'lapis_lazuli', ...(a.ok ? [] : ['enchanted_book'])], cancelled);
     const tail = a.line.startsWith(HEAD) ? a.line.slice(HEAD.length) : a.line;
     // the anvil's own line is long (its place, the ender chest): one line of what came of it, the books' note kept
-    if (a.ok) return done({ ...a, line: `${HEAD}made one: a diamond pickaxe with Silk Touch${a.slot !== undefined ? ` (slot ${a.slot})` : ''}, its book from ${at0} after ${rollText(roll)}, then ${plural(a.paid ?? SILK_BOOK_LEVELS, 'level')} at the anvil${books}`, paid: roll.levels + (a.paid ?? 0), roll });
+    if (a.ok) return done({ ...a, line: `${HEAD}made one: a diamond pickaxe with Silk Touch${a.slot !== undefined ? ` (slot ${a.slot})` : ''}, its book from ${at0} after ${rollText(roll)}, then ${plural(a.paid ?? SILK_BOOK_LEVELS, 'level')} at the anvil${books}`, short: `${HEAD}made one at the enchanting table and the anvil (${plural(roll.levels + (a.paid ?? SILK_BOOK_LEVELS), 'level')})`, paid: roll.levels + (a.paid ?? 0), roll });
     return done({ ok: false, line: `${HEAD}a Silk Touch book from ${at0} after ${rollText(roll)}; then ${tail}${books}`, roll });
   }
   const books = await away();

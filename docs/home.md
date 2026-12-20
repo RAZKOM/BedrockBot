@@ -415,8 +415,18 @@ Touch out of the chests at home (slot 4); it picks my ender chest up again`), an
 (`Silk Touch pickaxe: none carried; 1 in the chests at home (!get silk_touch_pickaxe takes it)`). Of several, the
 cheapest kind comes first, and of a kind the one with no Mending and the fewest other enchantments, so your own
 Mending pickaxe with Silk Touch is the last one it takes. While the bot carries an ender chest and no Silk Touch
-pickaxe, the home chore takes one back from the chests by itself when it is idle at home. Only when none is stored
-does `!get silk_touch_pickaxe` make one from what is at home.
+pickaxe, the home chore takes one back from the chests by itself when it is idle at home. It looks in every chest at
+home for it, a machine's chest too (one a hopper feeds or empties, which the bot otherwise leaves alone): a pickaxe it
+put away is its own wherever it lies. Only when none is stored does `!get silk_touch_pickaxe` make one from what is at
+home. While one is stored where the bot cannot take it (a chest it cannot reach, or one it did not come out of), it
+makes no other and says so instead, so no book or pickaxe of yours is spent on a second one:
+
+```
+get silk_touch_pickaxe: one lies in the chest at 40 64 -12, which I cannot reach (no path); I make no other one while it is there
+```
+
+Clear the way to that chest (or take the pickaxe out yourself) and ask again. `!vault status` says `Silk Touch
+pickaxe: none carried; 1 in a chest at home I cannot reach (clear the way, then !get silk_touch_pickaxe)`.
 
 **With a Silk Touch book at home**, it puts the book (the one with the lowest anvil cost) on a diamond pickaxe without
 Fortune from the chests, at the anvil by home, for 4 experience levels. It reads chests that hold enchanted books not
@@ -437,12 +447,17 @@ get silk_touch_pickaxe: no Silk Touch book at home: I make an enchanting table a
   chests, furnaces, machines, the ender chest and anything you built, and it never stands where it would close a way
   (nor make one over its bookshelves). The table takes 4 obsidian, 2 diamonds and a book, each bookshelf 6 planks and 3
   books; the bot takes them from the chests at home and crafts them (books from paper and leather when the chests hold
-  too few books). What is missing is said instead of the plan. The corner is the bot's own and stays; the `enchanting`
-  waypoint marks it, and `!enchant <item> at enchanting` uses it too.
+  too few books). Bookshelves and an enchanting table lying in the chests at home are used first, so it makes only the
+  rest. What is missing is said instead of the plan, in what to bring (`... need 28 books, 4 obsidian and 2 diamonds,
+  and I lack 2 diamonds and 24 books`: books, not the paper and leather they are made of). When it stops before the
+  corner stands, everything it took out of the chests or crafted for it (planks, books, a crafting table it made) goes
+  back. The corner is the bot's own and stays; the `enchanting` waypoint marks it, and `!enchant <item> at enchanting`
+  uses it too.
 - **The rolls.** A table offers three enchantments for the item on it, and the offers change only when something is
   enchanted there. Each round the bot puts a plain diamond pickaxe from the chests at home on the table (never the one
   it digs with) and reads its offers: one with Silk Touch that its levels pay is taken, and that pickaxe is the result.
   Else it enchants a book with the cheapest offer (1 level, 1 lapis), which brings new offers for the next round. A
+  lapis block counts as 9 lapis: the bot crafts it down when the loose lapis runs short. A
   book that gets Silk Touch goes onto the pickaxe at the anvil (4 levels more). A Silk Touch offer its levels do not
   pay yet is never rolled away: the bot stops and says the level it needs. On a test server it took 2 to 20 levels and as
   much lapis, 5 in the middle run, and most often the pickaxe got Silk Touch straight from the table.

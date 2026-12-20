@@ -10,7 +10,7 @@
 //   put back     what the job took out of the chests at home and did not use goes back into a chest holding that item
 //                (Track RF33's `put`); the enchanted books made go into the chest holding the most enchanted books
 import { isShulkerBox } from '../skills/container/chest.ts';
-import { carried, planChain } from '../skills/craft/chain.ts';
+import { carried, lackAt, planChain } from '../skills/craft/chain.ts';
 import { cornerSpot, type CornerPlan } from '../skills/enchant/corner.ts';
 import { TABLE_REACH } from '../skills/enchant/enchanter.ts';
 import { BOOKSHELF, ENCHANTING_TABLE, LAPIS, tablePower } from '../skills/enchant/table.ts';
@@ -22,7 +22,7 @@ import { buildKindsOf } from '../tasks/process/build.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { TABLE_NEAR } from '../tasks/process/enchant.ts';
 import { makeSilkPickaxe, type SilkDeps } from '../tasks/process/silk.ts';
-import { buildCorner, silkByTable, tablePlan, type SilkTableReport, type TablePlan, type TablePlanInput, type TableSite } from '../tasks/process/silk-table.ts';
+import { buildCorner, leftoversOf, silkByTable, tablePlan, tableStock, type SilkTableReport, type TablePlan, type TablePlanInput, type TableSite } from '../tasks/process/silk-table.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 import type { ItemStack, Vec3 } from '../world/types.ts';
 import { craftControlOf } from './commands-craft.ts';
@@ -32,11 +32,16 @@ import { waypointStoreOf } from './commands-nav.ts';
 
 /** The waypoint of the bot's own enchanting table. */
 export const ENCHANT_WAYPOINT = 'enchanting';
-/** The corner's materials as the chests at home hold them (the craft chain picks among them). */
-const MATERIALS = /^(book|paper|leather|rabbit_hide|sugar_cane|obsidian|diamond|diamond_block|crafting_table)$|_planks$|_log$|_wood$|_stem$|_hyphae$/;
+/**
+ * The corner's materials as the chests at home hold them (the craft chain picks among them). Track RF52: bookshelves and
+ * an enchanting table stored count (Realm check 48: 6 bookshelves in a chest at home were not counted).
+ */
+const MATERIALS = /^(book|paper|leather|rabbit_hide|sugar_cane|obsidian|diamond|diamond_block|crafting_table|bookshelf|enchanting_table)$|_planks$|_log$|_wood$|_stem$|_hyphae$/;
+/** Track RF52: the items the corner is planned at (its lack is said as these: `2 diamonds and 42 books`; chain.ts lackAt). */
+const CORNER_LEVEL = (item: string): boolean => /^(book|obsidian|diamond|planks)$|_planks$/.test(item);
 const PLAIN_PICK = 'diamond_pickaxe';
-/** What the corner's craft takes out of the chests at home and may leave over (put back after the job). */
-const CORNER_LEFTOVERS = ['book', 'paper', 'leather', 'obsidian', 'diamond', 'diamond_block'];
+/** Track RF52: lapis lazuli in blocks (9 each; crafted down when the rolls need them). */
+const LAPIS_BLOCK = 'lapis_block';
 
 const bare = (n: string): string => n.replace(/^minecraft:/, '');
 const same = (a: Vec3, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
@@ -103,7 +108,7 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
   const carriedPlain = (name: string): number => inv.slots.slice(0, 36).reduce((a, s) => a + (plainOf(s, name) ? s!.count : 0), 0);
 
   /** The craft chain for `targets` over what is carried and what the chests at home hold: what it lacks and what it takes from home. */
-  const chainWith = (targets: { item: string; n: number }[]): { missing: { item: string; n: number }[]; fromHome: Map<string, number>; left: Map<string, number> } | undefined => {
+  const chainWith = (targets: { item: string; n: number }[]): { missing: { item: string; n: number }[]; lack: { item: string; n: number }[]; fromHome: Map<string, number>; left: Map<string, number>; steps: string[] } | undefined => {
     const c = cc();
     if (!c) return undefined;
     const extra = homeStock((n) => MATERIALS.test(n));
@@ -123,7 +128,9 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
       const take = Math.min(v, used - mine);
       if (take > 0) fromHome.set(k, take);
     }
-    return { missing: plan.missing, fromHome, left: plan.left ?? new Map<string, number>() };
+    // Track RF52: what lacks, said at the corner's level (books, diamonds) rather than the chain's raw materials
+    const lack = plan.missing.length ? lackAt(c.recipes, targets, virtual, base, CORNER_LEVEL) : [];
+    return { missing: plan.missing, lack, fromHome, left: plan.left ?? new Map<string, number>(), steps: plan.steps.map((st) => st.item) };
   };
 
   /** The table to use by home: the waypoint's, the bot's own, else the strongest standing within TABLE_NEAR. */
@@ -149,9 +156,13 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
   const look = (): { input: TablePlanInput; site: TableSite } => {
     const level = world!.self.level;
     const cap = Number(d.settings.get('silkRollLevels'));
-    const books = carriedPlain('book') + (homeStock((n) => n === 'book').get('book') ?? 0);
-    const lapis = carriedPlain(LAPIS) + (homeStock((n) => n === LAPIS).get(LAPIS) ?? 0);
-    const input = (site: TableSite, missing: { item: string; n: number }[] = [], rollBooks = books): { input: TablePlanInput; site: TableSite } => ({ site, input: { level, cap: Number.isFinite(cap) ? cap : 30, site, books, lapis, missing, rollBooks } });
+    // Track RF52: lapis blocks count 9 each (crafted down when the rolls need them: takeRoll); stored bookshelves and
+    // enchanting tables count (the corner makes only the rest)
+    const home0 = homeStock((n) => n === 'book' || n === LAPIS || n === LAPIS_BLOCK || n === BOOKSHELF || n === ENCHANTING_TABLE);
+    const stock = tableStock((n) => carriedPlain(n) + (home0.get(n) ?? 0));
+    const books = stock.books;
+    const lapis = stock.lapis;
+    const input = (site: TableSite, missing: { item: string; n: number }[] = [], rollBooks = books, more: Pick<TablePlanInput, 'lack' | 'stored'> = {}): { input: TablePlanInput; site: TableSite } => ({ site, input: { level, cap: Number.isFinite(cap) ? cap : 30, site, books, lapis, missing, rollBooks, ...more } });
     if (!home()) return input({ kind: 'none', why: 'no home set (!home set)' });
     if (!w.homeNear()) return input({ kind: 'none', why: 'the chests at home are not in reach (!home go, then ask again)' });
     const s = standing();
@@ -168,7 +179,8 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
     if (!ch) return input({ kind: 'none', why: 'I cannot craft here' });
     // the books left for the rolls: those the chain leaves, and those its paper and leather still make
     const leftBooks = (ch.left.get('book') ?? 0) + Math.min(Math.floor((ch.left.get('paper') ?? 0) / 3), (ch.left.get('leather') ?? 0) + (ch.left.get('rabbit_hide') ?? 0) / 4);
-    return input(site, ch.missing, Math.floor(leftBooks));
+    // Track RF52: the bookshelves and the table stored lower what the corner needs (its line says the rest)
+    return input(site, ch.missing, Math.floor(leftBooks), { lack: ch.lack, stored: stock.stored });
   };
 
   /** Fetch from home what the chain takes from there, then craft the chain; undefined, or why not. */
@@ -181,6 +193,7 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
     if (ch.missing.length) return `missing ${ch.missing.map((m) => `${m.n} ${m.item}`).join(', ')}`;
     for (const [item, n] of ch.fromHome) {
       if (cancelled()) return 'stopped';
+      touch(item);
       const before = sp.loose(item);
       const r = await sp.ensure(item, before + n, { cancelled, home: true, boxes: false, pick: { skip: (r) => w.machine(r), looseOnly: true, accept: (st) => !st.enchants?.length } });
       log.info(`silk: ${n} ${item} out of the chests at home: ${sp.loose(item) - before} came${r.reason ? ` (${r.reason})` : ''}`);
@@ -188,6 +201,9 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
     if (cancelled()) return 'stopped';
     const plan = planChain(c.recipes, targets, inv.slots, c.chainOptions());
     if (plan.missing.length) return `after the chests at home still missing ${plan.missing.map((m) => `${m.n} ${m.item}`).join(', ')}`;
+    // what it crafts goes back too when the job leaves it over (the crafter's own table: crafted when none stood near)
+    touch('crafting_table');
+    for (const s of plan.steps) touch(s.item);
     for (const s of plan.steps) {
       if (cancelled()) return 'stopped';
       const r = await c.crafter.craft(s.item, s.n, cancelled);
@@ -197,10 +213,19 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
     return short ? `${carried(inv.slots, short.item)} of ${short.n} ${short.item} carried after the craft` : undefined;
   };
 
-  /** What the job took out of the chests at home, by name (put back at the end when unused). */
+  /**
+   * The plain items carried when the job began, by name; what it carries over that of a name it took out of the chests
+   * at home or crafted goes back at the end. Track RF52 (Realm check 48): after a failed corner the 86 planks and a
+   * crafted crafting table stayed carried (only CORNER_LEFTOVERS' six names went back); now every name the job touched.
+   */
   let base = new Map<string, number>();
-  const note = (names: readonly string[]): void => {
-    for (const n of names) if (!base.has(n)) base.set(n, carriedPlain(n));
+  const touched = new Set<string>();
+  const snapshot = (): void => {
+    base = new Map();
+    for (const st of inv.slots.slice(0, 36)) if (st && st.count > 0 && plainOf(st, bare(st.name))) base.set(bare(st.name), (base.get(bare(st.name)) ?? 0) + st.count);
+  };
+  const touch = (name: string): void => {
+    touched.add(bare(name));
   };
 
   const walkTo = async (at: Vec3): Promise<ReturnType<typeof nearWalk>> => {
@@ -232,8 +257,7 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
         if (pick().length) await putInto(name, pick, c);
         continue;
       }
-      const was = base.get(name);
-      if (was === undefined) continue;
+      const was = base.get(name) ?? 0;
       let over = carriedPlain(name) - was;
       if (over <= 0) continue;
       const pick = (): { slot: number; count: number; name: string }[] => {
@@ -255,14 +279,14 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
   };
 
   const run = async (plan: Extract<TablePlan, { ok: true }>, site: Exclude<TableSite, { kind: 'none' }>, cancelled: () => boolean): Promise<SilkTableReport> => {
-    base = new Map();
+    snapshot();
+    touched.clear();
     const r = await silkByTable(
       {
         slots: () => inv.slots,
         level: () => world!.self.level,
         cap: () => Number(d.settings.get('silkRollLevels')) || 0,
         makeItems: async (shelves, c) => {
-          note(CORNER_LEFTOVERS);
           return obtain(
             [
               { item: ENCHANTING_TABLE, n: 1 },
@@ -295,7 +319,7 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
         },
         power: (at) => tablePower(blockAt, at).power,
         takeRoll: async (books, lapis, c) => {
-          note(['book', LAPIS, PLAIN_PICK]);
+          for (const n of ['book', LAPIS, LAPIS_BLOCK, PLAIN_PICK]) touch(n);
           const sp = supplyOf(task);
           if (!sp) return { pick: -1, why: 'no supply layer' };
           const whys: string[] = [];
@@ -307,6 +331,17 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
             if (why) whys.push(`books: ${why}`);
           }
           if (!c() && carriedPlain(LAPIS) < lapis) await want(LAPIS, lapis);
+          // Track RF52: lapis blocks crafted down for the rest (9 a block)
+          if (!c() && carriedPlain(LAPIS) < lapis) {
+            const blocks = Math.ceil((lapis - carriedPlain(LAPIS)) / 9);
+            if (carriedPlain(LAPIS_BLOCK) < blocks) await want(LAPIS_BLOCK, blocks);
+            const cr = cc();
+            const k = Math.min(blocks, carriedPlain(LAPIS_BLOCK));
+            if (cr && k > 0 && !c()) {
+              const r = await cr.crafter.craft(LAPIS, 9 * k, c);
+              log.info(`silk: lapis from ${k} lapis block${k === 1 ? '' : 's'}: ${r.crafted} made${r.crafted < 9 * k ? ` (${String(r.reason).replace(/_/g, ' ')})` : ''}`);
+            }
+          }
           // a plain diamond pickaxe to read offers with: never the one carried (it may be the one the bot digs with)
           let pick = -1;
           if (!c() && !w.buildKeeps(PLAIN_PICK)) {
@@ -341,8 +376,9 @@ export function silkTable(d: CommandDeps, w: SilkTableWiring): SilkTable {
       site,
       cancelled,
     );
-    // the corner's leftovers (the rest of a diamond block, paper, leather) go back too
-    if (!cancelled() && site.kind === 'corner') await putBack(CORNER_LEFTOVERS, cancelled);
+    // the job's leftovers go back too: everything it took out of the chests at home or crafted and still carries over
+    // what it carried at the start (the rest of a diamond block, paper, planks, the crafter's table, lapis from a block)
+    if (!cancelled()) await putBack(leftoversOf(touched, base, carriedPlain).map((l) => l.name), cancelled);
     return r;
   };
 

@@ -33,10 +33,10 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { BlockInfo, ItemStack, PacketSource, Vec3 } from '../../world/types.ts';
 import { clickBlockTransaction, maxStackOf } from '../container/chest.ts';
-import { canHarvestCarried, tableSpots, type TableSpot } from './table-spot.ts';
+import { canHarvestCarried, tableSpots, tableSpotsNear, type TableSpot } from './table-spot.ts';
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';
 import type { DigOptions, DigResult } from '../dig/digger.ts';
-import { blockCenter, EYE_HEIGHT, faceToward, lookAngles } from '../dig/look.ts';
+import { blockCenter, EYE_HEIGHT, faceToward, facesFacing, lookAngles, type Face } from '../dig/look.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import { nearBlockBound, nearWalkWhy } from '../nav/nearway.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
@@ -915,12 +915,15 @@ export class Crafter {
     const off = containers.onOpen((c) => {
       if (table ? samePos(c.pos, table) : c.type === 'inventory') opened = c;
     });
+    // Track RF52: the click goes to a face in sight (any face the eye sees, not only the one toward it), looked at
+    const seen = table ? this.visibleFace(table) : undefined;
     const click = (t: Vec3): void => {
       const slot = world.inventory.selected;
-      source.queue('inventory_transaction', clickBlockTransaction({ pos: t, face: faceToward(this.eye(), t), hotbarSlot: slot, held: this.d.hotbar?.rawItem(slot), eye: this.eye(), blockRuntimeId: world.chunks.runtimeIdAt(t.x, t.y, t.z) ?? 0 }));
+      const face = seen?.face ?? faceToward(this.eye(), t);
+      source.queue('inventory_transaction', clickBlockTransaction({ pos: t, face, hotbarSlot: slot, held: this.d.hotbar?.rawItem(slot), eye: this.eye(), blockRuntimeId: world.chunks.runtimeIdAt(t.x, t.y, t.z) ?? 0 }));
     };
     if (table) {
-      loop.setCommand(lookAngles(this.eye(), blockCenter(table)));
+      loop.setCommand(lookAngles(this.eye(), seen?.point ?? blockCenter(table)));
       await loop.waitTicks(2);
       click(table);
     } else {
@@ -957,14 +960,38 @@ export class Crafter {
 
   // ---- the table ---------------------------------------------------------------------------------------
 
-  /** Is the straight line from the eye to the centre of `target`'s nearest face free of solid blocks? */
-  visible(target: Vec3): boolean {
+  /**
+   * A face of `target` the eye sees: a straight line from the eye to a point of it (the centre, then four points round
+   * it) free of solid blocks, over every face the eye is on the outer side of (facesFacing: the one toward the eye
+   * first). Track RF52 (Realm check 48): only the face most facing the eye was checked; a crafting table with a furnace
+   * on its top was refused from the side its clear south face looked to, and the craft ended `no_table`. The server
+   * opens a table by any face (the chest open sends whatever face is toward the eye), so any face seen will do.
+   */
+  visibleFace(target: Vec3): { face: Face; point: Vec3 } | undefined {
     const eye = this.eye();
-    const face = faceToward(eye, target);
     const c = blockCenter(target);
     const off: Record<number, Vec3> = { 0: { x: 0, y: -0.5, z: 0 }, 1: { x: 0, y: 0.5, z: 0 }, 2: { x: 0, y: 0, z: -0.5 }, 3: { x: 0, y: 0, z: 0.5 }, 4: { x: -0.5, y: 0, z: 0 }, 5: { x: 0.5, y: 0, z: 0 } };
-    const o = off[face] ?? { x: 0, y: 0, z: 0 };
-    const to = { x: c.x + o.x * 0.98, y: c.y + o.y * 0.98, z: c.z + o.z * 0.98 };
+    for (const face of facesFacing(eye, target)) {
+      const o = off[face]!;
+      // the face's centre, then four points 0.3 off it along the face (a cover over half of it hides only half)
+      const a1: Vec3 = o.x !== 0 ? { x: 0, y: 0.3, z: 0 } : { x: 0.3, y: 0, z: 0 };
+      const a2: Vec3 = o.z !== 0 ? { x: 0, y: 0.3, z: 0 } : { x: 0, y: 0, z: 0.3 };
+      const along: Vec3[] = [{ x: 0, y: 0, z: 0 }, a1, { x: -a1.x, y: -a1.y, z: -a1.z }, a2, { x: -a2.x, y: -a2.y, z: -a2.z }];
+      for (const a of along) {
+        const to = { x: c.x + o.x * 0.98 + a.x, y: c.y + o.y * 0.98 + a.y, z: c.z + o.z * 0.98 + a.z };
+        if (this.lineClear(eye, to, target)) return { face, point: { x: c.x + o.x + a.x, y: c.y + o.y + a.y, z: c.z + o.z + a.z } };
+      }
+    }
+    return undefined;
+  }
+
+  /** Is a face of `target` in sight (`visibleFace`)? */
+  visible(target: Vec3): boolean {
+    return this.visibleFace(target) !== undefined;
+  }
+
+  /** The straight line from `eye` to `to` (a 0.2-block ray) crosses no solid block but `target`'s own. */
+  private lineClear(eye: Vec3, to: Vec3, target: Vec3): boolean {
     const d = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z);
     const steps = Math.max(1, Math.ceil(d / 0.2));
     for (let i = 1; i < steps; i++) {
@@ -1040,8 +1067,13 @@ export class Crafter {
    * Cells next to the feet a table may go: empty or under a cover a hand clears (leaf litter, a flower), a full
    * non-built, non-container block below; no lid rule (skills/craft/table-spot.ts).
    */
-  tableSpots(): TableSpot[] {
-    return tableSpots((q) => this.d.world.blockAt(q), this.d.loop.state.pos, isBuiltBlock, (name) => canHarvestCarried(this.d.world.inventory.slots, name));
+  tableSpots(o: { builtFloor?: boolean } = {}): TableSpot[] {
+    return tableSpots((q) => this.d.world.blockAt(q), this.d.loop.state.pos, isBuiltBlock, (name) => canHarvestCarried(this.d.world.inventory.slots, name), o);
+  }
+
+  /** Track RF52: natural cells past the feet's ring for a table (skills/craft/table-spot.ts tableSpotsNear). */
+  tableSpotsNear(): TableSpot[] {
+    return tableSpotsNear((q) => this.d.world.blockAt(q), this.d.loop.state.pos, isBuiltBlock);
   }
 
   /** Place a carried crafting table (crafting one from planks first when none is carried) on a free cell. */
@@ -1066,11 +1098,45 @@ export class Crafter {
       if (!carried()) return undefined;
     }
     const spots = this.tableSpots();
-    if (spots.length === 0) {
-      this.log.info('craft: no free cell next to the bot for a crafting table');
-      return undefined;
+    if (spots.length > 0) return this.setTableOn(spots.slice(0, 3), cancelled);
+    // Track RF52 (Realm check 48: a storage room floored with planks, every cell by the feet over a built block): a
+    // natural cell a few blocks off, walked to by a near way; then, with none, the built floor by the feet (set down on
+    // it and picked up again after the craft, nothing dug)
+    const near = this.tableSpotsNear();
+    for (const s of near.slice(0, 3)) {
+      if (cancelled()) return undefined;
+      if (!sk.goto) break;
+      const bound = nearBlockBound(this.d.loop.state.pos, s.p);
+      this.phase = `walking to a cell for a crafting table at ${fmt(s.p)}`;
+      const w = await sk.goto({ type: 'getToBlock', p: s.p, reach: 3 }, { timeoutTicks: 400, ...bound });
+      if (cancelled()) return undefined;
+      if (!w.ok) {
+        this.log.info(`craft: a cell for the table at ${fmt(s.p)}: ${w.reason === 'unreachable' ? nearWalkWhy(w, bound.maxWay) : (w.reason ?? 'unreachable')}`);
+        continue;
+      }
+      // from where the walk ended, the ring's own cells first (the walk may have ended by a better one)
+      const here = this.tableSpots();
+      const p = await this.setTableOn(here.length ? here.slice(0, 2) : [s], cancelled);
+      if (p) {
+        this.log.info(`craft: no free cell next to the bot on natural ground: the table went ${Math.round(Math.hypot(p.x + 0.5 - this.d.loop.state.pos.x, p.z + 0.5 - this.d.loop.state.pos.z))} off at ${fmt(p)} after a short walk`);
+        return p;
+      }
     }
-    for (const { p, cover, dig } of spots.slice(0, 3)) {
+    const floor = this.tableSpots({ builtFloor: true });
+    if (floor.length > 0) {
+      const p = await this.setTableOn(floor.slice(0, 3), cancelled);
+      if (p) this.log.info(`craft: no natural ground near for a crafting table: set down on the built floor at ${fmt(p)} (picked up again after the craft)`);
+      return p;
+    }
+    this.log.info('craft: no free cell next to the bot for a crafting table');
+    return undefined;
+  }
+
+  /** Set the carried table down on the first of `spots` that takes it (a cover or a wall cell dug first). */
+  private async setTableOn(spots: readonly TableSpot[], cancelled: () => boolean): Promise<Vec3 | undefined> {
+    const sk = this.d.skills;
+    if (!sk) return undefined;
+    for (const { p, cover, dig } of spots) {
       if (cancelled()) return undefined;
       if (cover ?? dig) {
         // leaf litter, a flower: cleared by hand first (instant, nothing kept); a wall cell dug out

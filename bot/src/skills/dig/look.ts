@@ -49,6 +49,28 @@ export function faceToward(eye: Vec3, p: Vec3): Face {
   return axes[0]!.face;
 }
 
+/**
+ * Track RF52: the faces of block `p` whose outer side the eye is on (the ones it could see), `faceToward`'s first, then
+ * the rest by how far the eye is past each face's plane. On the Realm (check 48) a crafting table's top was the face
+ * toward the eye and a furnace stood on it; its south face, clear, was never tried.
+ */
+export function facesFacing(eye: Vec3, p: Vec3): Face[] {
+  const bx = Math.floor(p.x);
+  const by = Math.floor(p.y);
+  const bz = Math.floor(p.z);
+  const past: { face: Face; d: number }[] = [];
+  const axis = (e: number, lo: number, neg: Face, pos: Face): void => {
+    if (e < lo) past.push({ face: neg, d: lo - e });
+    else if (e > lo + 1) past.push({ face: pos, d: e - lo - 1 });
+  };
+  axis(eye.x, bx, FACE.west, FACE.east);
+  axis(eye.y, by, FACE.down, FACE.up);
+  axis(eye.z, bz, FACE.north, FACE.south);
+  const first = faceToward(eye, p);
+  past.sort((a, b) => Number(b.face === first) - Number(a.face === first) || b.d - a.d);
+  return past.map((x) => x.face);
+}
+
 /** Distance from the eye to the closest point of block `p`. */
 export function distanceToBlock(eye: Vec3, p: Vec3): number {
   const gap = (e: number, lo: number) => Math.max(lo - e, 0, e - (lo + 1));

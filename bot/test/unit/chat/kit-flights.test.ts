@@ -154,7 +154,11 @@ describe('Track E10: the obtain job and the flights', () => {
     const s = Number(/in (\d+) s: 3/.exec(end)![1]);
     expect(s).toBeGreaterThanOrEqual(FLIGHT_STEP_MIN_MS / 1000);
     expect(s).toBeLessThan(600);
-    expect(h.ends).toEqual([end]);
+    // (Track RF52: whole at the verbose level, the chat's form cut after a word through sayEnd)
+    expect(h.replies.at(-1)).toBe(end);
+    expect(h.ends).toHaveLength(1);
+    expect(end.startsWith(h.ends[0]!.replace(/\.\.\.$/, ''))).toBe(true);
+    expect(Buffer.byteLength(h.ends[0]!)).toBeLessThanOrEqual(80);
   });
 
   it('a step with a flight that is not mostly flight runs on; its flights are noted in the end line', async () => {

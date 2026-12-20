@@ -154,6 +154,33 @@ that has just felled trees, among leaf litter with leaves over it, does not find
   e2e (a one-wide stone tunnel, the furnace in its open cell) `!craft iron_pickaxe` dug a side cell and crafted in 5.6
   to 6.3 s.
 
+When the ring has no cell (a room floored with planks: every cell by the feet stands on a built block), two more tiers
+come before `no_table`:
+
+- `tableSpotsNear`: the cells within `TABLE_SPOT_NEAR` (6) of the feet, at the feet's height or one up or down,
+  outside the ring, by the same cell rules (natural ground under them), nearest first. The crafter walks to the first
+  three in turn (`getToBlock`, reach 3, within a near bound) and sets the table down from where it stands (the ring
+  there first, else the cell itself): `craft: no free cell next to the bot on natural ground: the table went 1 off at x
+  y z after a short walk`.
+- The ring again with built floors allowed (`tableSpots(..., { builtFloor: true })`; containers still not, no wall
+  dug): `craft: no natural ground near for a crafting table: set down on the built floor at x y z (picked up again
+  after the craft)`.
+
+Measured on bds-home (a plank floor round home): planks 2 round, the table went 1 off onto the grass and the craft took
+7.7 s with the walk; planks 9 round, the table stood on the planks by the feet, 5.9 s; on 02007377 both `no free cell
+next to the bot`, `no_table`.
+
+### Which face of a table
+
+The crafter's `visibleFace` (and `visible`) checks every face the eye is in front of (`look.ts facesFacing`: the face
+toward the eye first, as `faceToward` names it, then the others by how far the eye is past their planes), each by a
+0.2-block ray from the eye to the face's centre and to 4 points 0.3 along it; the first clear one is clicked and looked
+at. The server takes a click on any face the player can see. At a Realm home (Realm check 48) a table's top, the face
+toward the eye, was under a furnace and its west side a chest; its south face was clear. The top-only check found the
+table `not visible`, the crafter wanted its own, found no cell on the planked floor, and `!get silk_touch_pickaxe`
+ended `crafting 1 enchanting_table made 0 (no table)`. A table every face of which in sight is covered is still not
+used.
+
 ### A step lost to flights
 
 The job counts the flights while a step runs (`chat/kit-flights.ts`): the flee process holding the body, their time,
@@ -562,7 +589,8 @@ off), a snowy spruce taiga (snow layers, powder snow), mountains (spawn on a slo
   carries plus the ones it needs (`gather 4` with 2 carried gets 2: `gatherCommand`). The job's step list shows that
   total.
 - **The job's own table is used where it stands.** A table the crafter set down itself within reach is used again even
-  when the straight line from the eye to its nearest face crosses a block (a table in a notch of a pit: the click that
+  when no line from the eye to a face it can see is clear (any face counts: "Which face of a table"), as when the line
+  to its nearest face crosses a block (a table in a notch of a pit: the click that
   opened it when it was set down needs no line): `craft: our table at ... has no clear line to its face: used as it
   stands`. Other tables still need the line.
 
@@ -932,7 +960,7 @@ sit beside them.
   count), `kit-search.test.ts` (the legs, the standing cell, a flock found on the second leg, none, dusk).
 - Unit, wear and setbacks: `obtain-wear.test.ts` (the plan without worn tools, the placed furnaces, the death-return
   rule, the stacks recovered), `kit-setbacks.test.ts` (the job on a fake host: a pickaxe worn out in a step and
-  mid-step, the held table, a death with the setting off, on by day and on by night), `craft-crafter.test.ts` (the held
+  mid-step, the held table, a death with the setting off, on by day and on by night), `craft-crafter.test.ts` (Track RF52: a table used by a clear side with its top and another side covered, a table set down on natural ground past a plank floor and on the floor itself; the held
   table and its sweep, home's table kept, the wider drop pick-up; the own table in reach used with no clear line),
   `recover-process.test.ts`, `test-recovery.test.ts` (two respawn claims).
 - Unit, the farm: `farm-new.test.ts` (the site, the own base and the ore vein under it, the fence kind and the mixed

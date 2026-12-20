@@ -68,8 +68,14 @@ export interface SilkStock {
   picks: number;
   /** Iron in ingots' worth (blocks count 9). */
   iron: number;
-  /** Track RF42: Silk Touch pickaxes lying loose in the chests at home (`ChestRecord.silk`, any pickaxe kind; absent: none). */
+  /**
+   * Track RF42: Silk Touch pickaxes lying loose in the chests at home (`ChestRecord.silk`, any pickaxe kind; absent:
+   * none). Track RF52: a machine's chest too (`skip` is for the materials, never for a take-back: Realm check 48 had
+   * the bot's own in a hopper line's chest, unseen, and an owner's book spent on a new one).
+   */
   stored?: number;
+  /** Track RF52: Silk Touch pickaxes recorded in chests at home the bot cannot reach (none is made while one lies there). */
+  storedAway?: number;
 }
 
 /** Track RF42: the pickaxe kinds by the order a stored Silk Touch one is fetched in (the cheapest that does the job first). */
@@ -82,18 +88,27 @@ export function silkPicksIn(r: Pick<ChestRecord, 'silk'>): Record<string, number
   return out;
 }
 
-/** The stock in the read chests (`skip`: chests the job never opens, a machine's). */
+/** Track RF52: the Silk Touch pickaxes a chest's record holds loose, every kind. */
+const silkHeld = (r: ChestRecord): number => Object.values(silkPicksIn(r)).reduce((a, v) => a + v, 0);
+
+/**
+ * The stock in the read chests (`skip`: chests whose materials the job never takes, a machine's). Track RF52: the stored
+ * Silk Touch pickaxes count in every read chest, a machine's too (the take-back is a take, not a cooker's input).
+ */
 export function silkStock(records: readonly ChestRecord[], skip?: (r: ChestRecord) => boolean): SilkStock {
-  const out: SilkStock = { books: 0, unread: 0, picks: 0, iron: 0, stored: 0 };
+  const out: SilkStock = { books: 0, unread: 0, picks: 0, iron: 0, stored: 0, storedAway: 0 };
   for (const r of records) {
-    if (r.readAt <= 0 || skip?.(r)) continue;
+    if (r.readAt <= 0) continue;
+    const picks = silkHeld(r);
+    if (r.unreachable) out.storedAway = (out.storedAway ?? 0) + picks;
+    else out.stored = (out.stored ?? 0) + picks;
+    if (skip?.(r)) continue;
     const books = r.contents[ENCHANTED_BOOK] ?? 0;
     if (r.silk === undefined) out.unread += books;
     else out.books += r.silk[ENCHANTED_BOOK] ?? 0;
     // (Track RF42: a Silk Touch diamond pickaxe is no base: on the Realm `2 diamond pickaxes` counted the stored one)
     out.picks += Math.max(0, (r.contents[SILK_BASE] ?? 0) - (r.silk?.[SILK_BASE] ?? 0));
     out.iron += (r.contents.iron_ingot ?? 0) + 9 * (r.contents.iron_block ?? 0);
-    if (!r.unreachable) out.stored = (out.stored ?? 0) + Object.values(silkPicksIn(r)).reduce((a, v) => a + v, 0);
   }
   return out;
 }
@@ -137,6 +152,8 @@ export function silkLine(carried: boolean, s: SilkStock): string {
   if (carried) return 'Silk Touch pickaxe: carried';
   const stored = s.stored ?? 0;
   if (stored > 0) return `Silk Touch pickaxe: none carried; ${stored} in the chests at home (!get silk_touch_pickaxe takes ${stored === 1 ? 'it' : 'one'})`;
+  // Track RF52: one recorded where no walk gets to it: no other one is made while it lies there
+  if ((s.storedAway ?? 0) > 0) return `Silk Touch pickaxe: none carried; ${s.storedAway} in a chest at home I cannot reach (clear the way, then !get silk_touch_pickaxe)`;
   if (s.books > 0) return `Silk Touch pickaxe: none; ${plural(s.books, 'Silk Touch book')} at home (!get silk_touch_pickaxe)`;
   if (s.unread > 0) return `Silk Touch pickaxe: none; no Silk Touch book known at home (${plural(s.unread, 'book')} not read yet: !get silk_touch_pickaxe reads them)`;
   return 'Silk Touch pickaxe: none; no Silk Touch book at home (!get silk_touch_pickaxe makes one at an enchanting table)';
@@ -152,9 +169,10 @@ export interface SilkDeps {
   level(): number | undefined;
   /**
    * One item out of the chests at home that `accept` takes (read at the chest; `rank` higher first, `chest` the chest
-   * order by its memory): its player slot, or why none came.
+   * order by its memory): its player slot, or why none came. `anyChest` (Track RF52, a take-back): a machine's chest
+   * too (the wiring's `skip` keeps the job's materials out of one, never the bot's own pickaxe).
    */
-  take(name: string, pick: { accept: (st: ItemStack) => boolean; rank?: (st: ItemStack) => number; chest?: (r: ChestRecord) => number; skip?: (r: ChestRecord) => boolean }, cancelled: () => boolean): Promise<{ slot?: number; why?: string }>;
+  take(name: string, pick: { accept: (st: ItemStack) => boolean; rank?: (st: ItemStack) => number; chest?: (r: ChestRecord) => number; skip?: (r: ChestRecord) => boolean; anyChest?: boolean }, cancelled: () => boolean): Promise<{ slot?: number; why?: string }>;
   /** The anvil to use (by home, or near the bot). */
   anvil(): Vec3 | undefined;
   /** An anvil made out of the iron at home and set down beside the bot (only called with iron in plenty). */
@@ -171,6 +189,8 @@ export interface SilkReport {
   ok: boolean;
   /** The reply (`get silk_touch_pickaxe: ...`). */
   line: string;
+  /** Track RF52: the game chat's form when `line` is longer than CHAT_END_BYTES (chat/style.ts endLines). */
+  short?: string;
   /** Where the Silk Touch pickaxe is. */
   slot?: number;
   op?: AnvilOp;
@@ -193,6 +213,10 @@ export function silkPrecheck(d: Pick<SilkDeps, 'inventory' | 'records' | 'skip' 
   const have = silkSlot(d.inventory.slots);
   if (have >= 0) return { ok: true, line: `${HEAD}I carry one already (slot ${have})`, slot: have };
   const s = silkStock(d.records(), d.skip);
+  // Track RF52 (Realm check 48): never a new one while the chest memory holds one, a machine's chest or out of reach
+  // included (the take-back runs first: fetchSilkPickaxe; on the Realm an owner's book was spent beside the bot's own)
+  const kept = d.records().find((r) => r.readAt > 0 && silkHeld(r) > 0);
+  if (kept) return { ok: false, line: `${HEAD}one lies in the ${kept.kind.replace(/_/g, ' ')} at ${fmt(kept)}${kept.unreachable ? `, which I cannot reach (${kept.unreachable})` : ' (!get silk_touch_pickaxe takes it)'}; I make no other one while it is there`, short: `${HEAD}one lies at ${fmt(kept)}; I make no other` };
   // Track ST1: a Silk Touch book carried counts (the table's), and so does the pickaxe the table's job carries
   const bookCarried = d.inventory.slots.slice(0, 36).some((x) => isSilkBook(x));
   if (o.pick !== undefined && silkBaseOk(d.inventory.slots[o.pick])) s.picks += 1;
@@ -217,31 +241,56 @@ export function silkResult(r: SilkReport): SilkReport & { reason?: string } {
 }
 
 /**
+ * Track RF52: with no Silk Touch pickaxe recorded in a chest the bot reaches and one recorded in a chest it cannot reach,
+ * the refusal (nothing is made while it lies there); undefined otherwise.
+ */
+export function silkAway(records: readonly ChestRecord[]): SilkReport | undefined {
+  const held = records.filter((r) => r.readAt > 0 && silkHeld(r) > 0);
+  const a = held.find((r) => r.unreachable);
+  if (!a || held.some((r) => !r.unreachable)) return undefined;
+  return { ok: false, line: `${HEAD}one lies in the ${a.kind.replace(/_/g, ' ')} at ${fmt(a)}, which I cannot reach (${a.unreachable ?? 'no way'}); I make no other one while it is there`, short: `${HEAD}one lies at ${fmt(a)}, out of my reach` };
+}
+
+/**
  * Track RF42 (Realm check 40): a Silk Touch pickaxe already in the chests at home is taken back before one is made. On the
  * Realm the idle unload had stored the bot's own, `!vault status` said `none` and `!get silk_touch_pickaxe` planned a new
  * one from a book (refused: 3 levels of the 4). The chests the memory says hold one are asked (`ChestRecord.silk`), the
  * cheapest kind first (PICKAXE_KINDS), and of a kind the piece with no Mending and the fewest other enchantments: an
  * owner's Mending netherite pickaxe with Silk Touch is the last one taken. Undefined: none is stored (the make goes on).
+ *
+ * Track RF52 (Realm check 48): the bot's own, put in a chest of a hopper line, was skipped as a machine's chest (`skip`,
+ * the materials' rule) and an owner's Silk Touch book went onto an owner's pickaxe at the anvil. A take-back asks any
+ * read chest (`anyChest`: a machine's too; it is a take, not a cooker's input). One recorded only where no walk gets
+ * to it, or one that does not come out while the memory still holds it: a refusal (`ok: false`) that says where it
+ * lies, and nothing is made; a record the take proved stale (read again at the chest: none there) lets the make go on.
  */
-export async function fetchSilkPickaxe(d: Pick<SilkDeps, 'inventory' | 'records' | 'skip' | 'take' | 'log'>, cancelled: () => boolean): Promise<SilkReport | undefined> {
+export async function fetchSilkPickaxe(d: Pick<SilkDeps, 'inventory' | 'records' | 'take' | 'log'>, cancelled: () => boolean): Promise<SilkReport | undefined> {
   const have = silkSlot(d.inventory.slots);
   if (have >= 0) return { ok: true, line: `${HEAD}I carry one already (slot ${have})`, slot: have };
-  const recs = d.records().filter((r) => r.readAt > 0 && !r.unreachable && !(d.skip?.(r) ?? false));
+  const read = (): ChestRecord[] => d.records().filter((r) => r.readAt > 0 && silkHeld(r) > 0);
+  const recs = read().filter((r) => !r.unreachable);
+  if (!recs.length) return silkAway(d.records());
   const kinds = PICKAXE_KINDS.filter((k) => recs.some((r) => (silkPicksIn(r)[k] ?? 0) > 0));
-  if (!kinds.length) return undefined;
   let why: string | undefined;
   for (const kind of kinds) {
     const there = (r: ChestRecord): number => silkPicksIn(r)[kind] ?? 0;
     const rank = (st: ItemStack): number => -(1000 * Number((st.enchants ?? []).some((e) => e.id === ENCH_MENDING)) + 10 * (st.enchants?.length ?? 0));
-    const r = await d.take(kind, { accept: (st) => bare(st.name) === kind && isSilkPickaxe(st), rank, chest: there, skip: (rec) => there(rec) <= 0 }, cancelled);
+    const r = await d.take(kind, { accept: (st) => bare(st.name) === kind && isSilkPickaxe(st), rank, chest: there, skip: (rec) => there(rec) <= 0, anyChest: true }, cancelled);
     if (cancelled()) return { ok: false, line: `${HEAD}stopped`, interrupted: true };
     if (r.slot !== undefined && isSilkPickaxe(d.inventory.slots[r.slot] ?? null)) {
       d.log?.info(`silk: took the ${kind} with Silk Touch out of the chests at home (slot ${r.slot})`);
-      return { ok: true, line: `${HEAD}took the ${kind.replace(/_/g, ' ')} with Silk Touch out of the chests at home (slot ${r.slot}); it picks my ender chest up again`, slot: r.slot };
+      return { ok: true, line: `${HEAD}took the ${kind.replace(/_/g, ' ')} with Silk Touch out of the chests at home (slot ${r.slot}); it picks my ender chest up again`, short: `${HEAD}took mine back from the chests at home (slot ${r.slot})`, slot: r.slot };
     }
     why = r.why;
   }
-  return { ok: false, line: `${HEAD}the Silk Touch pickaxe in the chests at home did not come out (${why ?? 'none came'})` };
+  // the take read the chests again: a record still holding one stops the make (it is there, the take did not get it)
+  const still = read();
+  if (still.length === 0) {
+    d.log?.info(`silk: the Silk Touch pickaxe the chest memory held is gone (${why ?? 'none came'}): making one`);
+    return undefined;
+  }
+  const at = still.find((r) => !r.unreachable) ?? still[0]!;
+  return { ok: false, line: `${HEAD}the one in the ${at.kind.replace(/_/g, ' ')} at ${fmt(at)} did not come out (${why ?? 'none came'}); I make no other one while it is there`, short: `${HEAD}the one at ${fmt(at)} did not come out` };
 }
 
 /** The job (see the file comment): the Silk Touch pickaxe in a player slot, or why not. */
@@ -302,5 +351,5 @@ export async function makeSilkPickaxe(d: SilkDeps, cancelled: () => boolean, o: 
   const paid = r.levelsBefore !== undefined && r.levelsAfter !== undefined ? r.levelsBefore - r.levelsAfter : undefined;
   const now = r.item ?? d.inventory.slots[pick];
   if (!r.ok || !isSilkPickaxe(now ?? null)) return finish({ ok: false, line: `${HEAD}the anvil at ${fmt(at)} refused it (${r.reason ?? 'no Silk Touch on the result'}${r.left ? `; ${r.left} stayed in it` : ''}); the book and the pickaxe stay with me`, op });
-  return finish({ ok: true, line: `${HEAD}made one: a diamond pickaxe with Silk Touch for ${plural(paid ?? op.cost, 'level')} at the anvil at ${fmt(at)} (slot ${pick}); it picks my ender chest up again`, slot: pick, op, ...(paid !== undefined ? { paid } : {}) });
+  return finish({ ok: true, line: `${HEAD}made one: a diamond pickaxe with Silk Touch for ${plural(paid ?? op.cost, 'level')} at the anvil at ${fmt(at)} (slot ${pick}); it picks my ender chest up again`, short: `${HEAD}made one at the anvil (${plural(paid ?? op.cost, 'level')}, slot ${pick})`, slot: pick, op, ...(paid !== undefined ? { paid } : {}) });
 }

@@ -34,7 +34,7 @@ import type { ChatLine } from './text.ts';
 import type { TagLike } from './levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltInputsOf } from '../skills/food/smelt.ts';
-import { cutWords, plural } from './style.ts';
+import { cutWords, endLines, plural } from './style.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 
@@ -177,6 +177,18 @@ export function asked(f: Found, multi = false): string | undefined {
   return f.item;
 }
 
+/**
+ * Track RF52 (Realm check 48): a `!get` job's end line. It is the job's one end line, so it goes at the quiet level,
+ * failed or not (a failure went at the normal level: a command typed on the panel got its end into the game only
+ * through the job alerts' `reached no one` line), a failure with the alert priority; past CHAT_END_BYTES the chat gets
+ * the short form and the panel and the log the whole line (chat/style.ts endLines).
+ */
+export function sayEnd(reply: (m: string, tag?: TagLike) => void, line: string, short: string | undefined, failed: boolean): void {
+  const e = endLines(line, short);
+  if (e.full !== undefined) reply(e.full, 'verbose');
+  reply(e.chat, failed ? { level: 'quiet', priority: 'alert' } : 'quiet');
+}
+
 /** Everything `!get` needs from the bot, faked in the unit tests. */
 export interface GetHost {
   /** Run a chat command as the owner who typed `line` (`mine coal_ore 4`, no prefix). */
@@ -222,7 +234,7 @@ export class GetController {
    * Track ST1: with no Silk Touch book at home, Silk Touch at an enchanting table (tasks/process/silk-table.ts): `start`
    * is its plan line (what it makes and what it spends), said before anything moves; `from` the status's words.
    */
-  silkPickaxe: (() => { process: Process; done: Promise<{ ok: boolean; line: string } | undefined>; start?: string; from?: string } | { error: string }) | undefined;
+  silkPickaxe: (() => { process: Process; done: Promise<{ ok: boolean; line: string; short?: string } | undefined>; start?: string; from?: string } | { error: string }) | undefined;
   /** Track BK1: the stock step running (`!get stop`, `!get status`). */
   stockJob: { item: string; n: number; from: string; process: Process; startedAt: number } | undefined;
 
@@ -263,7 +275,7 @@ export class GetController {
         reply(`get ${item}: ${words}; ${rest} more to make`, 'quiet');
         if (this.obtain.run(line, item, rest, reply)) return;
       }
-      reply(`get ${item}: ${words}${rest > 0 ? `; ${rest} short` : ''}`, rest > 0 ? { level: 'normal', priority: 'alert' } : 'quiet');
+      sayEnd(reply, `get ${item}: ${words}${rest > 0 ? `; ${rest} short` : ''}`, undefined, rest > 0); // Track RF52: an end line is quiet (it reaches the owner)
     });
     return true;
   }
@@ -304,7 +316,7 @@ export class GetController {
       const got = Math.max(0, r.got);
       const words = got > 0 ? `took ${got} ${s.item}${r.what ? ` (${r.what})` : ''}` : `took no ${s.item}${r.why ? ` (${r.why})` : ''}`;
       const rest = n - got;
-      if (rest <= 0) return reply(`get ${s.item}: ${words}`, 'quiet');
+      if (rest <= 0) return sayEnd(reply, `get ${s.item}: ${words}`, undefined, false);
       reply(`get ${s.item}: ${words}; ${rest} more to get`, 'quiet');
       this.noStock = true;
       try {
@@ -329,7 +341,7 @@ export class GetController {
     void r.done.then((x) => {
       if (this.stockJob === job) this.stockJob = undefined;
       if (!x) return;
-      reply(x.line, x.ok ? 'quiet' : { level: 'normal', priority: 'alert' });
+      sayEnd(reply, x.line, x.short, !x.ok); // Track RF52: a failure's end at the quiet level too (RC48: `reached no one`), short in chat
     });
   }
 
@@ -346,7 +358,7 @@ export class GetController {
     void r.done.then((x) => {
       if (this.stockJob === job) this.stockJob = undefined;
       if (!x) return;
-      reply(x.got >= n ? `get ender_chest: made ${x.got}` : `get ender_chest: made ${x.got} of ${n}${x.why ? ` (${x.why})` : ''}`, x.got >= n ? 'quiet' : { level: 'normal', priority: 'alert' });
+      sayEnd(reply, x.got >= n ? `get ender_chest: made ${x.got}` : `get ender_chest: made ${x.got} of ${n}${x.why ? ` (${x.why})` : ''}`, undefined, x.got < n);
     });
   }
 

@@ -108,9 +108,18 @@ none, it sets up a corner of its own (`cornerSpot`):
   down the next time.
 - **The materials** (`chainWith`). The craft chain over what the bot carries and the loose stacks at home: the table
   from 4 obsidian, 2 diamonds and a book (a diamond block is uncrafted when the diamonds are short), each bookshelf from
-  6 planks and 3 books, books from paper and leather. What the chain lacks is the refusal's list; otherwise the bot
-  fetches the inputs (`Supply.ensure`, home, loose stacks only) and crafts the table and the bookshelves before the walk.
-  What is left of the books, paper, leather, obsidian and diamonds it took goes back into the chests.
+  6 planks and 3 books, books from paper and leather. Track RF52 (Realm check 48): bookshelves and an enchanting table
+  carried or loose at home count (`tableStock`, `cornerNeeds`: only the rest is made, and the plan line's need is the
+  rest's); lapis blocks count 9 each (`tableStock`; the roll's lapis take crafts blocks down for what the loose lapis
+  lacks). What the chain lacks is the refusal's list, said at the level the corner is planned at (`lackAt` in
+  skills/craft/chain.ts: the chain with `raw` set for books, obsidian, diamonds and planks, then for each, by bisection,
+  how many more of it the stock still makes): `I lack 2 diamonds and 24 books`, where the chain's raw list read `1
+  diamond_block, 90 sugar_cane and 168 rabbit_hide`; otherwise the bot fetches the inputs (`Supply.ensure`, home, loose
+  stacks only) and crafts the table and the bookshelves before the walk. At the job's end (done or failed, not
+  stopped) every name it took out of the chests or crafted (the fetches, the chain's steps, the crafter's own crafting
+  table, the roll's books, lapis and pickaxe) goes back as far as it is carried over what the bot carried when the job
+  began (`leftoversOf`; before, a fixed list of six names left 86 planks and a crafted table carried after a failed
+  corner); an enchanted book never (the books made are stowed by themselves).
 
 ## Rolling for Silk Touch
 

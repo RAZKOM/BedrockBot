@@ -221,6 +221,10 @@ interface Opts {
   lateAfter?: number;
   /** the first N clicks on a table go unanswered. */
   dropClicks?: number;
+  /** Track RF52: more blocks (a furnace on the table, a chest beside it). */
+  blocks?: [Vec3, BlockInfo][];
+  /** Track RF52: the floor under y -60 (default grass). */
+  floor?: (p: Vec3) => BlockInfo;
 }
 
 function harness(initial: (ItemStack | null)[], o: Opts = {}) {
@@ -240,7 +244,9 @@ function harness(initial: (ItemStack | null)[], o: Opts = {}) {
   const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
   if (o.tableAt) blocks.set(key(o.tableAt), TABLE);
   if (o.wallAt) for (let dy = 0; dy < 3; dy++) blocks.set(key({ ...o.wallAt, y: o.wallAt.y + dy }), STONE);
-  const blockAt = (p: Vec3): BlockInfo => blocks.get(key(p)) ?? (p.y < -60 ? GRASS : AIR);
+  for (const [p, b] of o.blocks ?? []) blocks.set(key(p), b);
+  const blockAt = (p: Vec3): BlockInfo => blocks.get(key(p)) ?? (p.y < -60 ? (o.floor?.(p) ?? GRASS) : AIR);
+  const faces: number[] = [];
   let ticks = 0;
   let dropped = 0;
   const source = {
@@ -265,6 +271,7 @@ function harness(initial: (ItemStack | null)[], o: Opts = {}) {
         });
       } else if (name === 'inventory_transaction') {
         const pos = (params as { transaction: { transaction_data: { block_position: Vec3 } } }).transaction.transaction_data.block_position;
+        faces.push((params as { transaction: { transaction_data: { face: number } } }).transaction.transaction_data.face);
         later.push(() => {
           if (blockAt(pos).name !== 'crafting_table') return;
           if ((o.dropClicks ?? 0) > dropped) {
@@ -388,7 +395,7 @@ function harness(initial: (ItemStack | null)[], o: Opts = {}) {
   };
   const cancelled = () => (o.cancelAfterBatches !== undefined ? requests().filter((r) => r.actions.some((a) => a.type_id === 'craft_recipe')).length >= o.cancelAfterBatches : false);
   const kinds = () => requests().map((q) => q.actions.map((a) => `${a.type_id}${a.source?.slot_type.container_id === 'crafting_input' && a.type_id === 'place' ? '<' : ''}`).join(','));
-  return { crafter, server, sent, requests, modelCounts, skillCalls, noted, cancelled, blockAt, blocks, windows, kinds, loop, raws, slots, gotoOpts };
+  return { crafter, server, sent, requests, modelCounts, skillCalls, noted, cancelled, blockAt, blocks, windows, kinds, loop, raws, slots, gotoOpts, faces };
 }
 
 /** The invariants every run must keep: nothing destroyed at close, the model equal to the server, no window left. */
@@ -808,7 +815,7 @@ describe('Track E4: the obtain job holds its table (holdTables) and sweeps it up
 
   // measured on a fresh mountain world, the held table stood in the pit the stone step dug; the line from the
   // eye to its nearest face crossed stone and the next craft refused it (no planks for another: no_table)
-  it('held: the own table in reach is used again with no clear line to its nearest face; a stranger table there is not', async () => {
+  it('held: the own table in reach is used again with no clear line to its nearest face; a stranger table there by a side in sight too', async () => {
     const h = harness([item('iron_ingot', 18, 1), item('crafting_table', 1, 2)], { goto: true });
     h.crafter.holdTables = true;
     const r1 = await h.crafter.craft('iron_block', 1);
@@ -820,13 +827,15 @@ describe('Track E4: the obtain job holds its table (holdTables) and sweeps it up
       if (q.x === 0 && q.z === 0) continue; // the bot's own cells
       h.blocks.set(`${q.x},${q.y},${q.z}`, STONE);
     }
-    expect(h.crafter.nearbyTable()).toBeUndefined();
     const r2 = await h.crafter.craft('iron_block', 1);
     expect(r2).toMatchObject({ ok: true, crafted: 1, table: { placed: true, held: true, pos: t } });
     expect(h.skillCalls.filter((c) => c.startsWith('place '))).toHaveLength(1);
-    // a table the bot did not set down, behind the same stone: not used (the line rule stands for other tables)
     h.crafter.pendingTables.splice(0);
     expect(h.crafter.ownTables(TABLE_REACH)).toEqual([]);
+    // Track RF52: the side toward the bot's own cells stays open, and any face in sight counts now (the base checked the
+    // top alone, stone over it, and refused a stranger table there): it is used by that side
+    expect(h.crafter.nearbyTable()).toEqual(t);
+    expect(h.crafter.visibleFace(t)?.face).not.toBe(1);
   });
 
   it('a table by home is kept (forgotten, not dug); one beyond the sweep radius is left and named; one taken by someone is forgotten', async () => {
@@ -872,5 +881,55 @@ describe('Track E4: the obtain job holds its table (holdTables) and sweeps it up
     expect(r).toMatchObject({ ok: true, table: { placed: true, pickedUp: true } });
     expect(radii).toEqual([3, 6]);
     expect(h.crafter.droppedTables).toEqual([]);
+  });
+});
+
+// Track RF52 (Realm check 48): at the demo base home, a storage room floored with planks, the room's crafting table had a
+// furnace on its top (the face toward the eye) and a chest on its east side; its south face was clear. The crafter
+// checked the top alone, found the table `not visible`, crafted its own and found no cell for it (every cell by the
+// feet over a built floor): `craft: no free cell next to the bot for a crafting table`, the craft `no_table`.
+describe('Track RF52: a table used by any face in sight; a table spot past the feet', () => {
+  const PLANKS: BlockInfo = { name: 'oak_planks', stateId: 5, states: {}, hardness: 2, solid: true, boxes: [[0, 0, 0, 1, 1, 1]] };
+  const FURNACE: BlockInfo = { name: 'furnace', stateId: 6, states: {}, hardness: 3.5, solid: true, boxes: [[0, 0, 0, 1, 1, 1]] };
+  const CHEST: BlockInfo = { name: 'chest', stateId: 7, states: {}, hardness: 2.5, solid: true, boxes: [[0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375]] };
+  /** planks under every cell within `r` of the feet's column, grass beyond */
+  const planks = (r: number) => (p: Vec3): BlockInfo => (p.y === -61 && Math.abs(p.x) <= r && Math.abs(p.z) <= r ? PLANKS : GRASS);
+
+  it('the Realm room: the table\'s top under a furnace and its west side a chest; its south face seen, clicked and used (before: no_table)', async () => {
+    // from the feet 0.5 -60 0.5 the table at 1 -60 -1 shows its top first (the eye 1.12 over it, 1 off on x and z)
+    const T = { x: 1, y: -60, z: -1 };
+    const h = harness([item('iron_ingot', 9, 1)], { tableAt: T, blocks: [[{ x: 1, y: -59, z: -1 }, FURNACE], [{ x: 0, y: -60, z: -1 }, CHEST]], floor: planks(8) });
+    expect(h.crafter.visibleFace(T)?.face).toBe(3); // south (2 north, 3 south, 4 west, 5 east, 1 up)
+    const r = await h.crafter.craft('iron_block', 1);
+    expect(r).toMatchObject({ ok: true, crafted: 1, table: { placed: false, pos: T } });
+    expect(h.faces).toEqual([3]);
+    expect(h.skillCalls).toEqual([]); // no table of its own, nothing set down
+    clean(h);
+    // every face it could see covered: not visible, as before
+    const shut = harness([item('iron_ingot', 9, 1)], { tableAt: T, blocks: [[{ x: 1, y: -59, z: -1 }, FURNACE], [{ x: 0, y: -60, z: -1 }, CHEST], [{ x: 1, y: -60, z: 0 }, STONE]], floor: planks(8) });
+    expect(shut.crafter.visible(T)).toBe(false);
+  });
+
+  it('no table near, a plank floor 2 round the feet: a natural cell 3 off walked to (a near way) and the table set down there, used and picked up (before: no_table)', async () => {
+    const h = harness([item('iron_ingot', 9, 1), item('oak_planks', 4, 2)], { goto: true, floor: planks(2) });
+    const r = await h.crafter.craft('iron_block', 1);
+    expect(r).toMatchObject({ ok: true, crafted: 1, table: { placed: true, pickedUp: true } });
+    expect(h.skillCalls[0]).toMatch(/^goto getToBlock -?\d+ -60 -?\d+$/);
+    const placed = h.skillCalls.find((c) => c.startsWith('place '))!;
+    const [x, , z] = placed.split(' ').slice(1, 4).map(Number);
+    expect(h.blockAt({ x: x!, y: -61, z: z! }).name).toBe('grass_block'); // never on the planks
+    expect(h.gotoOpts[0]?.maxWay).toBeDefined(); // a near way only
+    expect(h.server.counts()).toEqual({ iron_block: 1, crafting_table: 1 });
+    clean(h);
+  });
+
+  it('planks all round within 8 (no natural cell near): the table set down on the built floor by the feet and picked up again (before: no_table)', async () => {
+    const h = harness([item('iron_ingot', 9, 1), item('oak_planks', 4, 2)], { goto: true, floor: planks(8) });
+    const r = await h.crafter.craft('iron_block', 1);
+    expect(r).toMatchObject({ ok: true, crafted: 1, table: { placed: true, pickedUp: true } });
+    expect(h.skillCalls.filter((c) => c.startsWith('goto'))).toEqual([]); // nothing natural near: no walk
+    expect(h.skillCalls.filter((c) => c.startsWith('place ')).length).toBe(1);
+    expect(h.server.counts()).toEqual({ iron_block: 1, crafting_table: 1 });
+    clean(h);
   });
 });
