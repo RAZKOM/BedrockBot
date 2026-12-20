@@ -691,10 +691,10 @@ describe('fly: rockets by need and no silent walk (Track F23)', () => {
   });
 
   it('the trip home with no elytra: walked home and said why (Track RF62: within JOB_HOME_MAX); past it: not walked, said once', async () => {
-    const r = comeRig({ home: { x: 0, y: FEET, z: 200 }, slots: [item('firework_rocket', 64)] });
+    const r = comeRig({ home: { x: 0, y: FEET, z: 250 }, slots: [item('firework_rocket', 64)] });
     expect(await r.pve.returnHome('dawn')).toMatchObject({ ok: true });
     expect(r.homes).toEqual(['dawn']);
-    expect(r.said).toEqual(['walking to home (200 blocks), not flying: no elytra (I need one in the inventory or on my back)']);
+    expect(r.said).toEqual(['walking to home (250 blocks), not flying: no elytra (I need one in the inventory or on my back)']);
     const far = comeRig({ home: { x: 0, y: FEET, z: 300 }, slots: [item('firework_rocket', 64)] });
     expect(await far.pve.returnHome('dawn')).toMatchObject({ ok: false });
     expect(far.homes).toEqual([]);
